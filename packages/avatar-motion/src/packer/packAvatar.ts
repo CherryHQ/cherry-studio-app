@@ -5,7 +5,9 @@ import {
   ImageFormat,
   MipmapMode,
   Skia,
+  type SkCanvas,
   type SkImage,
+  type SkSurface,
 } from '@shopify/react-native-skia';
 
 import {
@@ -14,6 +16,7 @@ import {
   AVATAR_MOTION_SHEET_CELL_SIZE,
   AVATAR_MOTION_SINGLE_ATLAS_SIZE,
   DEFAULT_AVATAR_GRID_ORDER,
+  encodeAvatarArchive,
   type AvatarCellRole,
   type AvatarFrameSpec,
   type AvatarFrameStyle,
@@ -27,7 +30,6 @@ import {
   type AlphaAnalysis,
   type DrawRect,
 } from './analyzeAlpha';
-import { encodeAvatarArchive } from './archive';
 
 const PROBE_SIZE = 128;
 const QUADRANT_INSET_RATIO = 0.02;
@@ -37,7 +39,7 @@ const LOW_COVERAGE_WARNING_RATIO = 0.12;
 
 export type PackAvatarMotionInput = {
   mode: 'single' | 'state_sheet';
-  /** Local file URI to the transparent base character image. */
+  /** Local file URI to the transparent base character image (used for `single`). */
   baseImageUri: string;
   /** Local file URI to the 2x2 state expression sheet (required for `state_sheet`). */
   sheetImageUri?: string;
@@ -84,24 +86,41 @@ class ResourceBag {
   }
 }
 
-function probeCellAlpha(image: SkImage, srcRect: DrawRect, bag: ResourceBag): AlphaAnalysis {
-  const probeSurface = Skia.Surface.Make(PROBE_SIZE, PROBE_SIZE);
-  if (!probeSurface) {
-    throw new Error('Cannot allocate offscreen Skia probe surface.');
+function createClearSurface(
+  width: number,
+  height: number,
+  bag: ResourceBag,
+  label: string,
+): { surface: SkSurface; canvas: SkCanvas } {
+  const surface = Skia.Surface.Make(width, height);
+  if (!surface) {
+    throw new Error(`Cannot allocate offscreen Skia ${label} surface.`);
   }
-  bag.keep(probeSurface);
-  const canvas = probeSurface.getCanvas();
+  bag.keep(surface);
+  const canvas = surface.getCanvas();
   canvas.clear(Skia.Color(0x00000000));
+  return { surface, canvas };
+}
+
+function drawRectImage(canvas: SkCanvas, image: SkImage, src: DrawRect, dst: DrawRect): void {
   canvas.drawImageRectOptions(
     image,
-    Skia.XYWHRect(srcRect.x, srcRect.y, srcRect.width, srcRect.height),
-    Skia.XYWHRect(0, 0, PROBE_SIZE, PROBE_SIZE),
+    Skia.XYWHRect(src.x, src.y, src.width, src.height),
+    Skia.XYWHRect(dst.x, dst.y, dst.width, dst.height),
     FilterMode.Linear,
     MipmapMode.None,
   );
-  probeSurface.flush();
-  const snapshot = bag.keep(probeSurface.makeImageSnapshot());
-  const pixels = snapshot.readPixels(0, 0, {
+}
+
+function snapshotSurface(surface: SkSurface, bag: ResourceBag): SkImage {
+  surface.flush();
+  return bag.keep(surface.makeImageSnapshot());
+}
+
+function probeCellAlpha(image: SkImage, srcRect: DrawRect, bag: ResourceBag): AlphaAnalysis {
+  const { surface, canvas } = createClearSurface(PROBE_SIZE, PROBE_SIZE, bag, 'probe');
+  drawRectImage(canvas, image, srcRect, { x: 0, y: 0, width: PROBE_SIZE, height: PROBE_SIZE });
+  const pixels = snapshotSurface(surface, bag).readPixels(0, 0, {
     width: PROBE_SIZE,
     height: PROBE_SIZE,
     alphaType: AlphaType.Unpremul,
@@ -115,38 +134,27 @@ function probeCellAlpha(image: SkImage, srcRect: DrawRect, bag: ResourceBag): Al
 
 function renderCheckerboardQaPreview(
   atlasImage: SkImage,
-  atlasWidth: number,
-  atlasHeight: number,
+  atlasSize: number,
   bag: ResourceBag,
 ): Uint8Array {
-  const surface = Skia.Surface.Make(atlasWidth, atlasHeight);
-  if (!surface) {
-    throw new Error('Cannot allocate Skia QA preview surface.');
-  }
-  bag.keep(surface);
-  const canvas = surface.getCanvas();
+  const { surface, canvas } = createClearSurface(atlasSize, atlasSize, bag, 'QA preview');
   const lightPaint = bag.keep(Skia.Paint());
   lightPaint.setColor(Skia.Color('#EAECEF'));
   const darkPaint = bag.keep(Skia.Paint());
   darkPaint.setColor(Skia.Color('#D5D9DF'));
 
   const tile = 16;
-  for (let y = 0; y < atlasHeight; y += tile) {
-    for (let x = 0; x < atlasWidth; x += tile) {
-      const paint = ((x / tile + y / tile) & 1) === 0 ? lightPaint : darkPaint;
-      canvas.drawRect(Skia.XYWHRect(x, y, tile, tile), paint);
+  for (let y = 0; y < atlasSize; y += tile) {
+    for (let x = 0; x < atlasSize; x += tile) {
+      canvas.drawRect(
+        Skia.XYWHRect(x, y, tile, tile),
+        ((x / tile + y / tile) & 1) === 0 ? lightPaint : darkPaint,
+      );
     }
   }
-  canvas.drawImageRectOptions(
-    atlasImage,
-    Skia.XYWHRect(0, 0, atlasWidth, atlasHeight),
-    Skia.XYWHRect(0, 0, atlasWidth, atlasHeight),
-    FilterMode.Linear,
-    MipmapMode.None,
-  );
-  surface.flush();
-  const snapshot = bag.keep(surface.makeImageSnapshot());
-  return snapshot.encodeToBytes(ImageFormat.PNG, 100);
+  const fullRect: DrawRect = { x: 0, y: 0, width: atlasSize, height: atlasSize };
+  drawRectImage(canvas, atlasImage, fullRect, fullRect);
+  return snapshotSurface(surface, bag).encodeToBytes(ImageFormat.PNG, 100);
 }
 
 async function decodeImageFromUri(
@@ -161,6 +169,11 @@ async function decodeImageFromUri(
     throw new Error('Cannot decode avatar source image.');
   }
   return bag.keep(decoded);
+}
+
+function recordAlphaWarnings(alpha: AlphaAnalysis, warnings: Set<AvatarPackWarningCode>): void {
+  if (!alpha.hasTransparency) warnings.add('opaque_background');
+  if (alpha.coverageRatio < LOW_COVERAGE_WARNING_RATIO) warnings.add('low_coverage');
 }
 
 /**
@@ -181,243 +194,152 @@ export function packAvatarMotion(input: PackAvatarMotionInput): Promise<PackAvat
     const motionPreset: AvatarMotionPreset = input.motionPreset ?? 'lively';
 
     try {
-      const baseImage = await decodeImageFromUri(input.baseImageUri, bag, input.signal);
-      const baseRect: DrawRect = {
-        x: 0,
-        y: 0,
-        width: baseImage.width(),
-        height: baseImage.height(),
-      };
-      const baseAlpha = probeCellAlpha(baseImage, baseRect, bag);
-      if (baseAlpha.isEmpty) {
-        throw new Error('Base avatar image appears empty after alpha analysis.');
-      }
-      if (!baseAlpha.hasTransparency) {
-        warnings.add('opaque_background');
-      }
-      if (baseAlpha.coverageRatio < LOW_COVERAGE_WARNING_RATIO) {
-        warnings.add('low_coverage');
-      }
+      const atlasSize =
+        input.mode === 'single' ? AVATAR_MOTION_SINGLE_ATLAS_SIZE : AVATAR_MOTION_SHEET_ATLAS_SIZE;
+      const { surface: atlasSurface, canvas: atlasCanvas } = createClearSurface(
+        atlasSize,
+        atlasSize,
+        bag,
+        'atlas',
+      );
+
+      let frames: AvatarFrameSpec[];
+      let hasTransparency: boolean;
 
       if (input.mode === 'single') {
-        const atlasSize = AVATAR_MOTION_SINGLE_ATLAS_SIZE;
+        const baseImage = await decodeImageFromUri(input.baseImageUri, bag, input.signal);
+        const baseRect: DrawRect = {
+          x: 0,
+          y: 0,
+          width: baseImage.width(),
+          height: baseImage.height(),
+        };
+        const baseAlpha = probeCellAlpha(baseImage, baseRect, bag);
+        if (baseAlpha.isEmpty) {
+          throw new Error('Base avatar image appears empty after alpha analysis.');
+        }
+        recordAlphaWarnings(baseAlpha, warnings);
+
         const placement = computeNormalizedCellPlacement(
           baseAlpha,
           baseRect.width,
           baseRect.height,
           atlasSize,
         );
-
-        const atlasSurface = Skia.Surface.Make(atlasSize, atlasSize);
-        if (!atlasSurface) throw new Error('Cannot allocate single avatar atlas surface.');
-        bag.keep(atlasSurface);
-        const atlasCanvas = atlasSurface.getCanvas();
-        atlasCanvas.clear(Skia.Color(0x00000000));
-        atlasCanvas.drawImageRectOptions(
-          baseImage,
-          Skia.XYWHRect(
-            placement.src.x,
-            placement.src.y,
-            placement.src.width,
-            placement.src.height,
-          ),
-          Skia.XYWHRect(
-            placement.dst.x,
-            placement.dst.y,
-            placement.dst.width,
-            placement.dst.height,
-          ),
-          FilterMode.Linear,
-          MipmapMode.None,
-        );
-        atlasSurface.flush();
-        const atlasSnapshot = bag.keep(atlasSurface.makeImageSnapshot());
-        const atlasBytes = atlasSnapshot.encodeToBytes(ImageFormat.WEBP, WEBP_QUALITY);
-
-        const posterSurface = Skia.Surface.Make(
-          AVATAR_MOTION_POSTER_SIZE,
-          AVATAR_MOTION_POSTER_SIZE,
-        );
-        if (!posterSurface) throw new Error('Cannot allocate avatar poster surface.');
-        bag.keep(posterSurface);
-        const posterCanvas = posterSurface.getCanvas();
-        posterCanvas.clear(Skia.Color(0x00000000));
-        posterCanvas.drawImageRectOptions(
-          atlasSnapshot,
-          Skia.XYWHRect(0, 0, atlasSize, atlasSize),
-          Skia.XYWHRect(0, 0, AVATAR_MOTION_POSTER_SIZE, AVATAR_MOTION_POSTER_SIZE),
-          FilterMode.Linear,
-          MipmapMode.None,
-        );
-        posterSurface.flush();
-        const posterBytes = bag
-          .keep(posterSurface.makeImageSnapshot())
-          .encodeToBytes(ImageFormat.WEBP, WEBP_QUALITY);
-
-        const hasTransparency = baseAlpha.hasTransparency;
-        const manifest: AvatarMotionManifest = {
-          version: 1,
-          kind: 'single',
-          frameStyle: hasTransparency ? requestedStyle : 'circle',
-          motionPreset,
-          hasTransparency,
-          atlasSize: { width: atlasSize, height: atlasSize },
-          posterFile: 'poster.webp',
-          atlasFile: 'atlas.webp',
-          frames: [
-            {
-              role: 'idle',
-              src: { x: 0, y: 0, w: atlasSize, h: atlasSize },
-              anchor: { x: 0, y: 0 },
-            },
-          ],
-          provenance: {
-            ...(input.modelId ? { modelId: input.modelId } : {}),
-            createdAt: new Date().toISOString(),
+        drawRectImage(atlasCanvas, baseImage, placement.src, placement.dst);
+        hasTransparency = baseAlpha.hasTransparency;
+        frames = [
+          {
+            role: 'idle',
+            src: { x: 0, y: 0, w: atlasSize, h: atlasSize },
+            anchor: { x: 0, y: 0 },
           },
-        };
+        ];
+      } else {
+        // L2: 2x2 transparent expression sheet slicing + centroid alignment
+        const sheetImage = await decodeImageFromUri(input.sheetImageUri!, bag, input.signal);
+        const rawCellW = sheetImage.width() / 2;
+        const rawCellH = sheetImage.height() / 2;
+        const insetX = rawCellW * QUADRANT_INSET_RATIO;
+        const insetY = rawCellH * QUADRANT_INSET_RATIO;
+        const gridOrder = input.gridOrder ?? DEFAULT_AVATAR_GRID_ORDER;
 
-        const archiveBytes = encodeAvatarArchive({ manifest, posterBytes, atlasBytes });
-        const qaPreviewPngBytes = input.includeQaPreview
-          ? renderCheckerboardQaPreview(atlasSnapshot, atlasSize, atlasSize, bag)
-          : undefined;
-
-        return {
-          archiveBytes,
-          manifest,
-          posterBytes,
-          qaPreviewPngBytes,
-          warnings: [...warnings],
-        };
-      }
-
-      // L2: 2x2 transparent expression sheet slicing + centroid alignment
-      const sheetImage = await decodeImageFromUri(input.sheetImageUri!, bag, input.signal);
-      const sheetW = sheetImage.width();
-      const sheetH = sheetImage.height();
-      const rawCellW = sheetW / 2;
-      const rawCellH = sheetH / 2;
-      const insetX = rawCellW * QUADRANT_INSET_RATIO;
-      const insetY = rawCellH * QUADRANT_INSET_RATIO;
-      const gridOrder = input.gridOrder ?? DEFAULT_AVATAR_GRID_ORDER;
-
-      const cellSources: {
-        role: AvatarCellRole;
-        col: number;
-        row: number;
-        rect: DrawRect;
-        alpha: AlphaAnalysis;
-      }[] = [];
-
-      let allCellsTransparent = true;
-      for (let index = 0; index < 4; index += 1) {
-        const col = index % 2;
-        const row = Math.floor(index / 2);
-        const rect: DrawRect = {
-          x: col * rawCellW + insetX,
-          y: row * rawCellH + insetY,
-          width: Math.max(1, rawCellW - insetX * 2),
-          height: Math.max(1, rawCellH - insetY * 2),
-        };
-        const alpha = probeCellAlpha(sheetImage, rect, bag);
-        if (alpha.isEmpty) {
-          throw new Error(`State sheet cell ${index} (${gridOrder[index]}) is empty.`);
-        }
-        if (!alpha.hasTransparency) {
-          allCellsTransparent = false;
-          warnings.add('opaque_background');
-        }
-        if (alpha.coverageRatio < LOW_COVERAGE_WARNING_RATIO) {
-          warnings.add('low_coverage');
-        }
-        cellSources.push({ role: gridOrder[index]!, col, row, rect, alpha });
-      }
-
-      input.signal?.throwIfAborted();
-
-      const atlasSize = AVATAR_MOTION_SHEET_ATLAS_SIZE;
-      const cellSize = AVATAR_MOTION_SHEET_CELL_SIZE;
-      const atlasSurface = Skia.Surface.Make(atlasSize, atlasSize);
-      if (!atlasSurface) throw new Error('Cannot allocate 2x2 avatar atlas surface.');
-      bag.keep(atlasSurface);
-      const atlasCanvas = atlasSurface.getCanvas();
-      atlasCanvas.clear(Skia.Color(0x00000000));
-
-      const idleCell = cellSources.find((cell) => cell.role === 'idle') ?? cellSources[0]!;
-      const referenceHeightRatio = idleCell.alpha.bounds.height / idleCell.alpha.height;
-      const appliedScales: number[] = [];
-      const frames: AvatarFrameSpec[] = [];
-
-      for (const cell of cellSources) {
-        const placement = computeNormalizedCellPlacement(
-          cell.alpha,
-          cell.rect.width,
-          cell.rect.height,
-          cellSize,
-          { referenceHeightRatio },
-        );
-        appliedScales.push(placement.appliedScale);
-
-        const tileX = cell.col * cellSize;
-        const tileY = cell.row * cellSize;
-        atlasCanvas.drawImageRectOptions(
-          sheetImage,
-          Skia.XYWHRect(
-            cell.rect.x + placement.src.x,
-            cell.rect.y + placement.src.y,
-            placement.src.width,
-            placement.src.height,
-          ),
-          Skia.XYWHRect(
-            tileX + placement.dst.x,
-            tileY + placement.dst.y,
-            placement.dst.width,
-            placement.dst.height,
-          ),
-          FilterMode.Linear,
-          MipmapMode.None,
-        );
-
-        frames.push({
-          role: cell.role,
-          src: { x: tileX, y: tileY, w: cellSize, h: cellSize },
-          anchor: { x: 0, y: 0 },
+        const cellSources = gridOrder.map((role, index) => {
+          const col = index % 2;
+          const row = Math.floor(index / 2);
+          const rect: DrawRect = {
+            x: col * rawCellW + insetX,
+            y: row * rawCellH + insetY,
+            width: Math.max(1, rawCellW - insetX * 2),
+            height: Math.max(1, rawCellH - insetY * 2),
+          };
+          const alpha = probeCellAlpha(sheetImage, rect, bag);
+          if (alpha.isEmpty) {
+            throw new Error(`State sheet cell ${index} (${role}) is empty.`);
+          }
+          recordAlphaWarnings(alpha, warnings);
+          return { role, col, row, rect, alpha };
         });
+
+        input.signal?.throwIfAborted();
+        const cellSize = AVATAR_MOTION_SHEET_CELL_SIZE;
+        const idleCell = cellSources.find((cell) => cell.role === 'idle') ?? cellSources[0]!;
+        const referenceHeightRatio = idleCell.alpha.bounds.height / idleCell.alpha.height;
+        const appliedScales: number[] = [];
+
+        frames = cellSources.map((cell) => {
+          const placement = computeNormalizedCellPlacement(
+            cell.alpha,
+            cell.rect.width,
+            cell.rect.height,
+            cellSize,
+            { referenceHeightRatio },
+          );
+          appliedScales.push(placement.appliedScale);
+
+          const tileX = cell.col * cellSize;
+          const tileY = cell.row * cellSize;
+          drawRectImage(
+            atlasCanvas,
+            sheetImage,
+            {
+              x: cell.rect.x + placement.src.x,
+              y: cell.rect.y + placement.src.y,
+              width: placement.src.width,
+              height: placement.src.height,
+            },
+            {
+              x: tileX + placement.dst.x,
+              y: tileY + placement.dst.y,
+              width: placement.dst.width,
+              height: placement.dst.height,
+            },
+          );
+          return {
+            role: cell.role,
+            src: { x: tileX, y: tileY, w: cellSize, h: cellSize },
+            anchor: { x: 0, y: 0 },
+          };
+        });
+
+        const minScale = Math.min(...appliedScales);
+        const maxScale = Math.max(...appliedScales);
+        if (minScale > 0 && maxScale / minScale > MAX_SCALE_VARIANCE_RATIO) {
+          warnings.add('high_scale_variance');
+        }
+        hasTransparency = cellSources.every((cell) => cell.alpha.hasTransparency);
       }
 
-      const minScale = Math.min(...appliedScales);
-      const maxScale = Math.max(...appliedScales);
-      if (minScale > 0 && maxScale / minScale > MAX_SCALE_VARIANCE_RATIO) {
-        warnings.add('high_scale_variance');
-      }
-
-      atlasSurface.flush();
-      const atlasSnapshot = bag.keep(atlasSurface.makeImageSnapshot());
+      const atlasSnapshot = snapshotSurface(atlasSurface, bag);
       const atlasBytes = atlasSnapshot.encodeToBytes(ImageFormat.WEBP, WEBP_QUALITY);
 
-      // Extract idle frame directly as 256x256 poster.webp so list views match resting motion state.
+      // Extract idle frame as 256x256 poster.webp so list views match resting motion state.
       const idleFrame = frames.find((frame) => frame.role === 'idle') ?? frames[0]!;
-      const posterSurface = Skia.Surface.Make(AVATAR_MOTION_POSTER_SIZE, AVATAR_MOTION_POSTER_SIZE);
-      if (!posterSurface) throw new Error('Cannot allocate 2x2 avatar poster surface.');
-      bag.keep(posterSurface);
-      const posterCanvas = posterSurface.getCanvas();
-      posterCanvas.clear(Skia.Color(0x00000000));
-      posterCanvas.drawImageRectOptions(
-        atlasSnapshot,
-        Skia.XYWHRect(idleFrame.src.x, idleFrame.src.y, idleFrame.src.w, idleFrame.src.h),
-        Skia.XYWHRect(0, 0, AVATAR_MOTION_POSTER_SIZE, AVATAR_MOTION_POSTER_SIZE),
-        FilterMode.Linear,
-        MipmapMode.None,
+      const { surface: posterSurface, canvas: posterCanvas } = createClearSurface(
+        AVATAR_MOTION_POSTER_SIZE,
+        AVATAR_MOTION_POSTER_SIZE,
+        bag,
+        'poster',
       );
-      posterSurface.flush();
-      const posterBytes = bag
-        .keep(posterSurface.makeImageSnapshot())
-        .encodeToBytes(ImageFormat.WEBP, WEBP_QUALITY);
+      drawRectImage(
+        posterCanvas,
+        atlasSnapshot,
+        {
+          x: idleFrame.src.x,
+          y: idleFrame.src.y,
+          width: idleFrame.src.w,
+          height: idleFrame.src.h,
+        },
+        { x: 0, y: 0, width: AVATAR_MOTION_POSTER_SIZE, height: AVATAR_MOTION_POSTER_SIZE },
+      );
+      const posterBytes = snapshotSurface(posterSurface, bag).encodeToBytes(
+        ImageFormat.WEBP,
+        WEBP_QUALITY,
+      );
 
-      const hasTransparency = allCellsTransparent;
       const manifest: AvatarMotionManifest = {
         version: 1,
-        kind: 'state-sheet',
+        kind: input.mode === 'single' ? 'single' : 'state-sheet',
         frameStyle: hasTransparency ? requestedStyle : 'circle',
         motionPreset,
         hasTransparency,
@@ -431,17 +353,14 @@ export function packAvatarMotion(input: PackAvatarMotionInput): Promise<PackAvat
         },
       };
 
-      const archiveBytes = encodeAvatarArchive({ manifest, posterBytes, atlasBytes });
-      const qaPreviewPngBytes =
-        input.includeQaPreview !== false
-          ? renderCheckerboardQaPreview(atlasSnapshot, atlasSize, atlasSize, bag)
-          : undefined;
-
+      const includeQa = input.includeQaPreview ?? input.mode === 'state_sheet';
       return {
-        archiveBytes,
+        archiveBytes: encodeAvatarArchive({ manifest, posterBytes, atlasBytes }),
         manifest,
         posterBytes,
-        qaPreviewPngBytes,
+        qaPreviewPngBytes: includeQa
+          ? renderCheckerboardQaPreview(atlasSnapshot, atlasSize, bag)
+          : undefined,
         warnings: [...warnings],
       };
     } finally {

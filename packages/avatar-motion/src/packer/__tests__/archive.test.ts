@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from 'fflate';
 
 import type { AvatarMotionManifest } from '../../schema';
-import { decodeAvatarArchive, encodeAvatarArchive } from '../archive';
+import { decodeAvatarArchive, encodeAvatarArchive } from '../../schema/archive';
 
 const SAMPLE_MANIFEST: AvatarMotionManifest = {
   version: 1,

@@ -46,16 +46,19 @@ const STYLE_PROMPTS: Record<AvatarStudioStyleId, string> = {
     'high-craft 32-bit indie-game character bust sprite, bold readable silhouette, rich cohesive pixel shading, lively expression',
 };
 
-function draftDirectory(): Directory {
-  const dir = new Directory(Paths.cache, DRAFTS_DIRECTORY);
-  if (!dir.exists) {
-    dir.create({ idempotent: true, intermediates: true });
-  }
-  return dir;
-}
+const STATE_SHEET_PROMPT = [
+  'Using the attached character as the exact reference (identical identity, proportions, close-up framing, colors, material, and lighting), render a 2x2 expression sheet on a clean transparent background (alpha 0).',
+  'Arrange 4 identically sized close-up portraits inside 4 evenly spaced invisible quadrants with pure transparent gaps between them, keeping scale and bottom alignment consistent across all 4 poses:',
+  'Top-left: calm friendly neutral idle expression facing front.',
+  'Top-right: joyful happy smile with both eyes gently closed (works for blink and celebration).',
+  'Bottom-left: curious thoughtful thinking expression with a subtle head tilt.',
+  'Bottom-right: lively energetic speaking expression with a bright open smile.',
+].join(' ');
 
 function writeDraftFile(filename: string, bytes: Uint8Array): string {
-  const file = new File(draftDirectory(), filename);
+  const dir = new Directory(Paths.cache, DRAFTS_DIRECTORY);
+  if (!dir.exists) dir.create({ idempotent: true, intermediates: true });
+  const file = new File(dir, filename);
   file.writeSync(bytes);
   return file.uri;
 }
@@ -82,32 +85,21 @@ function buildBasePrompt(input: {
   ].join(' ');
 }
 
-function buildStateSheetPrompt(): string {
-  return [
-    'Using the attached character as the exact reference (identical identity, proportions, close-up framing, colors, material, and lighting), render a 2x2 expression sheet on a clean transparent background (alpha 0).',
-    'Arrange 4 identically sized close-up portraits inside 4 evenly spaced invisible quadrants with pure transparent gaps between them, keeping scale and bottom alignment consistent across all 4 poses:',
-    'Top-left: calm friendly neutral idle expression facing front.',
-    'Top-right: joyful happy smile with both eyes gently closed (works for blink and celebration).',
-    'Bottom-left: curious thoughtful thinking expression with a subtle head tilt.',
-    'Bottom-right: lively energetic speaking expression with a bright open smile.',
-  ].join(' ');
-}
-
 function buildImageParams(
   model: Model,
   mode: ImageGenerationMode,
   explicitPngRequired: boolean,
 ): ParamValues {
-  const strategy = createPaintingGenerationStrategy(model);
-  const supports = strategy.resolveParameters(mode === 'edit' ? 1 : 0, mode)?.definition.supports;
+  const supports = createPaintingGenerationStrategy(model).resolveParameters(
+    mode === 'edit' ? 1 : 0,
+    mode,
+  )?.definition.supports;
   const params: ParamValues = {};
 
   if (supports?.aspectRatio?.type === 'enum') {
-    if (supports.aspectRatio.options.includes('1:1')) {
-      params.aspectRatio = '1:1';
-    } else if (supports.aspectRatio.options.includes('ASPECT_1_1')) {
-      params.aspectRatio = 'ASPECT_1_1';
-    }
+    const { options } = supports.aspectRatio;
+    const ratio = ['1:1', 'ASPECT_1_1'].find((opt) => options.includes(opt));
+    if (ratio) params.aspectRatio = ratio;
   }
   if (supports?.size?.type === 'enum' && supports.size.options.includes('1024x1024')) {
     params.size = '1024x1024';
@@ -124,10 +116,12 @@ function buildImageParams(
   ) {
     params.background = 'transparent';
   }
-  if (supports?.outputFormat?.type === 'enum' && supports.outputFormat.options.includes('png')) {
-    if (explicitPngRequired || supports.outputFormat.default !== 'png') {
-      params.outputFormat = 'png';
-    }
+  if (
+    supports?.outputFormat?.type === 'enum' &&
+    supports.outputFormat.options.includes('png') &&
+    (explicitPngRequired || supports.outputFormat.default !== 'png')
+  ) {
+    params.outputFormat = 'png';
   }
   return params;
 }
@@ -159,154 +153,131 @@ export function createAvatarStudioModule(dependencies: {
     const rawId = await dependencies.preference.get('feature.paintings.default_model_id');
     if (!isUniqueModelId(rawId)) return { uniqueModelId: null };
     const stored = await dependencies.models.getById(rawId);
-    if (!stored) return { uniqueModelId: null };
-    return { model: ModelSchema.parse(stored), uniqueModelId: rawId };
+    return stored
+      ? { model: ModelSchema.parse(stored), uniqueModelId: rawId }
+      : { uniqueModelId: null };
   }
 
-  async function getCapability(): Promise<AvatarStudioCapabilitySnapshot> {
+  async function generateAndPackDraft(params: {
+    packMode: 'single' | 'state_sheet';
+    prompt: string;
+    referenceUri?: string;
+    existingBaseUri?: string;
+    motionPreset: AvatarMotionPreset;
+    frameStyle: AvatarFrameStyle;
+    leaseKey: string;
+    signal?: AbortSignal;
+  }): Promise<AvatarStudioDraft> {
+    const { signal } = params;
+    signal?.throwIfAborted();
     const { model, uniqueModelId } = await resolveConfiguredModel();
-    return {
-      capability: resolveAvatarMotionModelSupport(model),
-      modelName: model?.name ?? null,
-      uniqueModelId,
-    };
+    const capability = resolveAvatarMotionModelSupport(model);
+    if (
+      !model ||
+      !uniqueModelId ||
+      capability.tier === 'unavailable' ||
+      (params.packMode === 'state_sheet' && capability.tier !== 'state-sheet')
+    ) {
+      throw new Error(
+        params.packMode === 'state_sheet'
+          ? 'Configured drawing model does not support 2x2 expression sheet upgrades.'
+          : 'Configured drawing model does not support transparent avatar generation.',
+      );
+    }
+
+    const lease = dependencies.screenAwake?.acquire(params.leaseKey);
+    try {
+      const useReference = Boolean(params.referenceUri && capability.supportsStateSheet);
+      const strategy = createPaintingGenerationStrategy(model);
+      const mode: ImageGenerationMode = useReference
+        ? (strategy.resolveMode(1) ?? (params.packMode === 'state_sheet' ? 'edit' : 'generate'))
+        : 'generate';
+      const inputImages =
+        useReference && params.referenceUri
+          ? [await imageDataUrl(params.referenceUri, signal)]
+          : undefined;
+
+      const generated = await dependencies.ai.generateImage({
+        mode,
+        prompt: params.prompt,
+        paramValues: buildImageParams(model, mode, capability.explicitPngRequired),
+        ...(inputImages ? { inputImages } : {}),
+        requestOptions: { signal },
+        uniqueModelId,
+      });
+      signal?.throwIfAborted();
+
+      const first = generated.images[0];
+      if (!first) {
+        throw new Error('The image provider returned no avatar image.');
+      }
+
+      const draftId = randomUUID();
+      const ext = generatedImageExtension(first.mediaType);
+      const generatedUri = writeDraftFile(
+        `${draftId}.${params.packMode === 'single' ? 'base' : 'sheet'}.${ext}`,
+        toByteArray(first.base64),
+      );
+      const baseImageUri = params.existingBaseUri ?? generatedUri;
+
+      const packed = await packAvatarMotion({
+        mode: params.packMode,
+        baseImageUri,
+        sheetImageUri: params.packMode === 'state_sheet' ? generatedUri : undefined,
+        motionPreset: params.motionPreset,
+        frameStyle: params.frameStyle,
+        modelId: uniqueModelId,
+        includeQaPreview: false,
+        signal,
+      });
+      signal?.throwIfAborted();
+
+      return {
+        draftId,
+        cavatarUri: writeDraftFile(`${draftId}.cavatar`, packed.archiveBytes),
+        posterUri: writeDraftFile(`${draftId}.poster.webp`, packed.posterBytes),
+        baseImageUri,
+        manifest: packed.manifest,
+        warnings: packed.warnings,
+      };
+    } finally {
+      lease?.release();
+    }
   }
 
   return {
-    getCapability,
-
-    async generateBase(input, options) {
-      const signal = options?.signal;
-      signal?.throwIfAborted();
+    async getCapability(): Promise<AvatarStudioCapabilitySnapshot> {
       const { model, uniqueModelId } = await resolveConfiguredModel();
-      const capability = resolveAvatarMotionModelSupport(model);
-      if (!model || !uniqueModelId || capability.tier === 'unavailable') {
-        throw new Error('Configured drawing model does not support transparent avatar generation.');
-      }
-
-      const lease = dependencies.screenAwake?.acquire('avatar-studio-generate');
-      try {
-        const hasReference = Boolean(input.referenceImageUri && capability.supportsStateSheet);
-        const strategy = createPaintingGenerationStrategy(model);
-        const mode = hasReference ? (strategy.resolveMode(1) ?? 'generate') : 'generate';
-        const inputImages =
-          hasReference && input.referenceImageUri
-            ? [await imageDataUrl(input.referenceImageUri, signal)]
-            : undefined;
-
-        const generated = await dependencies.ai.generateImage({
-          mode,
-          prompt: buildBasePrompt(input),
-          paramValues: buildImageParams(model, mode, capability.explicitPngRequired),
-          ...(inputImages ? { inputImages } : {}),
-          requestOptions: { signal },
-          uniqueModelId,
-        });
-        signal?.throwIfAborted();
-
-        const first = generated.images[0];
-        if (!first) {
-          throw new Error('The image provider returned no avatar image.');
-        }
-
-        const draftId = randomUUID();
-        const baseExt = generatedImageExtension(first.mediaType);
-        const baseImageUri = writeDraftFile(
-          `${draftId}.base.${baseExt}`,
-          toByteArray(first.base64),
-        );
-
-        const packed = await packAvatarMotion({
-          mode: 'single',
-          baseImageUri,
-          motionPreset: input.motionPreset ?? 'lively',
-          frameStyle: input.frameStyle ?? 'bare',
-          modelId: uniqueModelId,
-          includeQaPreview: false,
-          signal,
-        });
-        signal?.throwIfAborted();
-
-        const cavatarUri = writeDraftFile(`${draftId}.cavatar`, packed.archiveBytes);
-        const posterUri = writeDraftFile(`${draftId}.poster.webp`, packed.posterBytes);
-
-        return {
-          draftId,
-          cavatarUri,
-          posterUri,
-          baseImageUri,
-          manifest: packed.manifest,
-          warnings: packed.warnings,
-        } satisfies AvatarStudioDraft;
-      } finally {
-        lease?.release();
-      }
+      return {
+        capability: resolveAvatarMotionModelSupport(model),
+        modelName: model?.name ?? null,
+        uniqueModelId,
+      };
     },
 
-    async upgradeStateSheet(input, options) {
-      const signal = options?.signal;
-      signal?.throwIfAborted();
-      const { model, uniqueModelId } = await resolveConfiguredModel();
-      const capability = resolveAvatarMotionModelSupport(model);
-      if (!model || !uniqueModelId || capability.tier !== 'state-sheet') {
-        throw new Error('Configured drawing model does not support 2x2 expression sheet upgrades.');
-      }
+    generateBase(input, options) {
+      return generateAndPackDraft({
+        packMode: 'single',
+        prompt: buildBasePrompt(input),
+        referenceUri: input.referenceImageUri,
+        motionPreset: input.motionPreset ?? 'lively',
+        frameStyle: input.frameStyle ?? 'bare',
+        leaseKey: 'avatar-studio-generate',
+        signal: options?.signal,
+      });
+    },
 
-      const lease = dependencies.screenAwake?.acquire('avatar-studio-upgrade');
-      try {
-        const strategy = createPaintingGenerationStrategy(model);
-        const mode = strategy.resolveMode(1) ?? 'edit';
-        const baseDataUrl = await imageDataUrl(input.baseImageUri, signal);
-
-        const generated = await dependencies.ai.generateImage({
-          mode,
-          prompt: buildStateSheetPrompt(),
-          paramValues: buildImageParams(model, mode, capability.explicitPngRequired),
-          inputImages: [baseDataUrl],
-          requestOptions: { signal },
-          uniqueModelId,
-        });
-        signal?.throwIfAborted();
-
-        const first = generated.images[0];
-        if (!first) {
-          throw new Error('The image provider returned no expression sheet image.');
-        }
-
-        const draftId = randomUUID();
-        const sheetExt = generatedImageExtension(first.mediaType);
-        const sheetUri = writeDraftFile(`${draftId}.sheet.${sheetExt}`, toByteArray(first.base64));
-
-        const packed = await packAvatarMotion({
-          mode: 'state_sheet',
-          baseImageUri: input.baseImageUri,
-          sheetImageUri: sheetUri,
-          motionPreset: input.motionPreset,
-          frameStyle: input.frameStyle,
-          modelId: uniqueModelId,
-          includeQaPreview: true,
-          signal,
-        });
-        signal?.throwIfAborted();
-
-        const cavatarUri = writeDraftFile(`${draftId}.cavatar`, packed.archiveBytes);
-        const posterUri = writeDraftFile(`${draftId}.poster.webp`, packed.posterBytes);
-        const qaPreviewUri = packed.qaPreviewPngBytes
-          ? writeDraftFile(`${draftId}.qa.png`, packed.qaPreviewPngBytes)
-          : undefined;
-
-        return {
-          draftId,
-          cavatarUri,
-          posterUri,
-          baseImageUri: input.baseImageUri,
-          qaPreviewUri,
-          manifest: packed.manifest,
-          warnings: packed.warnings,
-        } satisfies AvatarStudioDraft;
-      } finally {
-        lease?.release();
-      }
+    upgradeStateSheet(input, options) {
+      return generateAndPackDraft({
+        packMode: 'state_sheet',
+        prompt: STATE_SHEET_PROMPT,
+        referenceUri: input.baseImageUri,
+        existingBaseUri: input.baseImageUri,
+        motionPreset: input.motionPreset,
+        frameStyle: input.frameStyle,
+        leaseKey: 'avatar-studio-upgrade',
+        signal: options?.signal,
+      });
     },
 
     async updateDraftPresentation(input) {
@@ -315,31 +286,24 @@ export function createAvatarStudioModule(dependencies: {
         throw new Error('Draft avatar archive is no longer available.');
       }
       const decoded = decodeAvatarArchive(await source.bytes());
-      const nextFrameStyle: AvatarFrameStyle = decoded.manifest.hasTransparency
-        ? input.frameStyle
-        : 'circle';
-      const nextPreset: AvatarMotionPreset = input.motionPreset;
       const manifest = {
         ...decoded.manifest,
-        frameStyle: nextFrameStyle,
-        motionPreset: nextPreset,
+        frameStyle: decoded.manifest.hasTransparency ? input.frameStyle : ('circle' as const),
+        motionPreset: input.motionPreset,
       };
       const archiveBytes = encodeAvatarArchive({
         manifest,
         posterBytes: decoded.posterBytes,
         atlasBytes: decoded.atlasBytes,
       });
-      const nextUri = writeDraftFile(`${randomUUID()}.cavatar`, archiveBytes);
-      return { cavatarUri: nextUri, manifest };
+      return { cavatarUri: writeDraftFile(`${randomUUID()}.cavatar`, archiveBytes), manifest };
     },
 
     async discardDrafts(uris) {
       for (const uri of uris) {
         try {
           const file = new File(uri);
-          if (file.exists) {
-            file.delete();
-          }
+          if (file.exists) file.delete();
         } catch {
           // Best-effort draft cleanup.
         }

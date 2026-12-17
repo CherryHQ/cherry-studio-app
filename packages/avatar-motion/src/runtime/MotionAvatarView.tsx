@@ -54,19 +54,14 @@ type LoadedRuntimeAsset = {
 function resolveCellGridMap(
   manifest: AvatarMotionManifest,
 ): readonly [number, number, number, number] {
-  // Maps canonical role index (0..3) -> tile index (0..3) inside the 2x2 atlas.
   const map: [number, number, number, number] = [0, 0, 0, 0];
-  if (manifest.kind === 'single') {
-    return map;
-  }
+  if (manifest.kind === 'single') return map;
   const cellW = Math.max(1, manifest.atlasSize.width / 2);
   const cellH = Math.max(1, manifest.atlasSize.height / 2);
   for (const frame of manifest.frames) {
     const col = Math.round(frame.src.x / cellW);
     const row = Math.round(frame.src.y / cellH);
-    const tileIndex = Math.max(0, Math.min(3, row * 2 + col));
-    const roleIdx = CELL_ROLE_INDEX[frame.role];
-    map[roleIdx] = tileIndex;
+    map[CELL_ROLE_INDEX[frame.role]] = Math.max(0, Math.min(3, row * 2 + col));
   }
   return map;
 }
@@ -120,9 +115,7 @@ export const MotionAvatarView = memo(function MotionAvatarView({
         releaseAtlas = acquired.release;
         setLoaded({ extracted, atlasImage: acquired.image });
       } catch {
-        if (active) {
-          setLoaded(null);
-        }
+        if (active) setLoaded(null);
       }
     })();
 
@@ -164,19 +157,20 @@ export const MotionAvatarView = memo(function MotionAvatarView({
       stateCodeSV.set(nextCode);
       stateAgeSV.set(0);
     }
-  }, [state, stateAgeSV, stateCodeSV]);
-
-  useEffect(() => {
     energySV.set(encodeMotionPresetEnergy(effectivePreset));
-  }, [effectivePreset, energySV]);
-
-  useEffect(() => {
     sizeSV.set(size);
-  }, [size, sizeSV]);
-
-  useEffect(() => {
     isStateSheetSV.set(isStateSheet);
-  }, [isStateSheet, isStateSheetSV]);
+  }, [
+    effectivePreset,
+    energySV,
+    isStateSheet,
+    isStateSheetSV,
+    size,
+    sizeSV,
+    state,
+    stateAgeSV,
+    stateCodeSV,
+  ]);
 
   useEffect(() => {
     if (reactionTrigger !== prevReactionRef.current) {
@@ -242,31 +236,19 @@ export const MotionAvatarView = memo(function MotionAvatarView({
     ],
   }));
 
-  const tile0 = roleTileMap[0];
-  const tile1 = roleTileMap[1];
-  const tile2 = roleTileMap[2];
-  const tile3 = roleTileMap[3];
-
-  const atlasOffsetX = useDerivedValue(() => {
+  const [tile0, tile1, tile2, tile3] = roleTileMap;
+  const activeTile = useDerivedValue(() => {
     if (!isStateSheetSV.get()) return 0;
     const role = activeRoleIndexSV.get();
-    const tile = role === 1 ? tile1 : role === 2 ? tile2 : role === 3 ? tile3 : tile0;
-    return -(tile % 2) * size;
+    return role === 1 ? tile1 : role === 2 ? tile2 : role === 3 ? tile3 : tile0;
   });
-
-  const atlasOffsetY = useDerivedValue(() => {
-    if (!isStateSheetSV.get()) return 0;
-    const role = activeRoleIndexSV.get();
-    const tile = role === 1 ? tile1 : role === 2 ? tile2 : role === 3 ? tile3 : tile0;
-    return -Math.floor(tile / 2) * size;
-  });
+  const atlasOffsetX = useDerivedValue(() => -(activeTile.get() % 2) * sizeSV.get());
+  const atlasOffsetY = useDerivedValue(() => -Math.floor(activeTile.get() / 2) * sizeSV.get());
 
   const clipRect = useMemo(() => Skia.XYWHRect(0, 0, size, size), [size]);
   const clipCircle = useMemo(() => Skia.RRectXY(clipRect, size / 2, size / 2), [clipRect, size]);
-  const effectiveFrameStyle = manifest?.frameStyle ?? extractedFrameStyle;
-  const isCircle = effectiveFrameStyle === 'circle';
-  const atlasRenderW = isStateSheet ? size * 2 : size;
-  const atlasRenderH = isStateSheet ? size * 2 : size;
+  const isCircle = (manifest?.frameStyle ?? extractedFrameStyle) === 'circle';
+  const atlasRenderSize = isStateSheet ? size * 2 : size;
   const effectivePoster = fallbackPosterUri ?? posterUri ?? null;
 
   if (!shouldRunLoop || !loaded) {
@@ -302,9 +284,9 @@ export const MotionAvatarView = memo(function MotionAvatarView({
         <Group clip={isCircle ? clipCircle : clipRect}>
           <SkiaImage
             fit="fill"
-            height={atlasRenderH}
+            height={atlasRenderSize}
             image={loaded.atlasImage}
-            width={atlasRenderW}
+            width={atlasRenderSize}
             x={atlasOffsetX}
             y={atlasOffsetY}
           />
@@ -313,5 +295,3 @@ export const MotionAvatarView = memo(function MotionAvatarView({
     </Animated.View>
   );
 });
-
-export type MotionAvatarFrameStyle = AvatarFrameStyle;

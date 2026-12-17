@@ -22,7 +22,6 @@ export type AvatarStudioDraft = {
   cavatarUri: string;
   posterUri: string;
   baseImageUri: string;
-  qaPreviewUri?: string;
   manifest: AvatarMotionManifest;
   warnings: readonly AvatarPackWarningCode[];
 };

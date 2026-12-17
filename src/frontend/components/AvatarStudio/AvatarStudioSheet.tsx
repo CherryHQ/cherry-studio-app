@@ -29,52 +29,78 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
-import {
-  AVATAR_STUDIO_STYLES,
-  type AvatarStudioCapabilitySnapshot,
-  type AvatarStudioDraft,
-  type AvatarStudioStyleId,
+import type {
+  AvatarStudioCapabilitySnapshot,
+  AvatarStudioDraft,
+  AvatarStudioStyleId,
 } from '@/shared/contracts/avatarStudio';
 
 const logger = loggerService.withContext('AvatarStudioSheet');
-
 const MIRROR_BARE_SCALE = 1.12;
-const PREVIEW_STATES = [
-  'idle',
-  'thinking',
-  'searching',
-  'running',
-  'success',
-  'error',
-] as const satisfies readonly AvatarMotionState[];
 
-const STYLE_LABEL_KEYS: Record<AvatarStudioStyleId, string> = {
-  toy3d: 'avatarStudio.style.toy3d',
-  pet: 'avatarStudio.style.pet',
-  anime: 'avatarStudio.style.anime',
-  flat: 'avatarStudio.style.flat',
-  pixel: 'avatarStudio.style.pixel',
-};
+type ChipOption<T extends string> = { id: T; labelKey: string };
 
-const STATE_LABEL_KEYS: Record<(typeof PREVIEW_STATES)[number], string> = {
-  idle: 'avatarStudio.state.idle',
-  thinking: 'avatarStudio.state.thinking',
-  searching: 'avatarStudio.state.searching',
-  running: 'avatarStudio.state.running',
-  success: 'avatarStudio.state.success',
-  error: 'avatarStudio.state.error',
-};
+const STYLE_OPTIONS: readonly ChipOption<AvatarStudioStyleId>[] = [
+  { id: 'toy3d', labelKey: 'avatarStudio.style.toy3d' },
+  { id: 'pet', labelKey: 'avatarStudio.style.pet' },
+  { id: 'anime', labelKey: 'avatarStudio.style.anime' },
+  { id: 'flat', labelKey: 'avatarStudio.style.flat' },
+  { id: 'pixel', labelKey: 'avatarStudio.style.pixel' },
+];
 
-const PRESET_OPTIONS: readonly { id: AvatarMotionPreset; labelKey: string }[] = [
+const STATE_OPTIONS: readonly ChipOption<AvatarMotionState>[] = [
+  { id: 'idle', labelKey: 'avatarStudio.state.idle' },
+  { id: 'thinking', labelKey: 'avatarStudio.state.thinking' },
+  { id: 'searching', labelKey: 'avatarStudio.state.searching' },
+  { id: 'running', labelKey: 'avatarStudio.state.running' },
+  { id: 'success', labelKey: 'avatarStudio.state.success' },
+  { id: 'error', labelKey: 'avatarStudio.state.error' },
+];
+
+const PRESET_OPTIONS: readonly ChipOption<AvatarMotionPreset>[] = [
   { id: 'calm', labelKey: 'avatarStudio.motion.calm' },
   { id: 'lively', labelKey: 'avatarStudio.motion.lively' },
   { id: 'bouncy', labelKey: 'avatarStudio.motion.bouncy' },
 ];
 
-const FRAME_OPTIONS: readonly { id: AvatarFrameStyle; labelKey: string }[] = [
+const FRAME_OPTIONS: readonly ChipOption<AvatarFrameStyle>[] = [
   { id: 'bare', labelKey: 'avatarStudio.frame.bare' },
   { id: 'circle', labelKey: 'avatarStudio.frame.circle' },
 ];
+
+function OptionChips<T extends string>({
+  label,
+  options,
+  selectedId,
+  onSelect,
+  isDisabled,
+  translate,
+}: {
+  label: string;
+  options: readonly ChipOption<T>[];
+  selectedId: T;
+  onSelect: (id: T) => void;
+  isDisabled?: (id: T) => boolean;
+  translate: (key: string) => string;
+}) {
+  return (
+    <ContentStack gap="compact">
+      <Typography.Caption>{label}</Typography.Caption>
+      <Inline gap="compact" wrap>
+        {options.map((option) => (
+          <Chip.Selectable
+            disabled={isDisabled?.(option.id)}
+            key={option.id}
+            onSelectedChange={() => onSelect(option.id)}
+            selected={selectedId === option.id}
+          >
+            {translate(option.labelKey)}
+          </Chip.Selectable>
+        ))}
+      </Inline>
+    </ContentStack>
+  );
+}
 
 export type AvatarStudioSelection = {
   cavatarUri: string;
@@ -94,9 +120,7 @@ type StudioStep = 'compose' | 'generating-base' | 'preview' | 'upgrading-sheet';
 
 /**
  * Dedicated standalone creation flow for AI-generated mobile motion avatars:
- * Step 1: Compose (prompt / persona hint / optional photo reference + style chips)
- * Step 2: L1 live base preview (1 image, ready to apply immediately with breathing + tap bounce)
- * Step 3: Optional L2 2x2 4-expression upgrade (+1 image) & interactive state playground
+ * Compose -> L1 live base preview -> optional L2 2x2 expression upgrade -> Apply.
  */
 export function AvatarStudioSheet({
   agentName,
@@ -114,12 +138,10 @@ export function AvatarStudioSheet({
     useState<AvatarStudioCapabilitySnapshot | null>(null);
   const [isLoadingCapability, setIsLoadingCapability] = useState(open);
   const [prevOpen, setPrevOpen] = useState(open);
-
   const [step, setStep] = useState<StudioStep>('compose');
   const [prompt, setPrompt] = useState('');
   const [style, setStyle] = useState<AvatarStudioStyleId>('toy3d');
   const [referenceImageUri, setReferenceImageUri] = useState<string | null>(null);
-
   const [draft, setDraft] = useState<AvatarStudioDraft | null>(null);
   const [motionPreset, setMotionPreset] = useState<AvatarMotionPreset>('lively');
   const [frameStyle, setFrameStyle] = useState<AvatarFrameStyle>('bare');
@@ -148,18 +170,12 @@ export function AvatarStudioSheet({
     tempUrisRef.current.add(nextDraft.cavatarUri);
     tempUrisRef.current.add(nextDraft.posterUri);
     tempUrisRef.current.add(nextDraft.baseImageUri);
-    if (nextDraft.qaPreviewUri) {
-      tempUrisRef.current.add(nextDraft.qaPreviewUri);
-    }
   }, []);
 
   const cleanupUnusedDrafts = useCallback(() => {
-    const applied = appliedUrisRef.current;
-    const toDelete = [...tempUrisRef.current].filter((uri) => !applied.has(uri));
+    const toDelete = [...tempUrisRef.current].filter((uri) => !appliedUrisRef.current.has(uri));
     tempUrisRef.current.clear();
-    if (toDelete.length > 0) {
-      void avatarStudio.discardDrafts(toDelete);
-    }
+    if (toDelete.length > 0) void avatarStudio.discardDrafts(toDelete);
   }, [avatarStudio]);
 
   useEffect(() => {
@@ -175,17 +191,13 @@ export function AvatarStudioSheet({
     void avatarStudio
       .getCapability()
       .then((snapshot) => {
-        if (mounted) {
-          setCapabilitySnapshot(snapshot);
-        }
+        if (mounted) setCapabilitySnapshot(snapshot);
       })
       .catch((error) => {
         logger.warn('Failed to resolve avatar studio capability', { error });
       })
       .finally(() => {
-        if (mounted) {
-          setIsLoadingCapability(false);
-        }
+        if (mounted) setIsLoadingCapability(false);
       });
 
     return () => {
@@ -211,9 +223,7 @@ export function AvatarStudioSheet({
         selectionLimit: 1,
       });
       const uri = result.canceled ? undefined : result.assets[0]?.uri;
-      if (uri) {
-        setReferenceImageUri(uri);
-      }
+      if (uri) setReferenceImageUri(uri);
     } catch (error) {
       logger.warn('Reference image pick failed', { error });
     }
@@ -223,9 +233,7 @@ export function AvatarStudioSheet({
     const trimmedName = agentName.trim();
     const snippet = agentInstructions?.trim().slice(0, 120);
     const suggestion = snippet ? `${trimmedName ? `${trimmedName}: ` : ''}${snippet}` : trimmedName;
-    if (suggestion) {
-      setPrompt(suggestion);
-    }
+    if (suggestion) setPrompt(suggestion);
   }, [agentInstructions, agentName]);
 
   const handleGenerateBase = useCallback(async () => {
@@ -285,11 +293,7 @@ export function AvatarStudioSheet({
 
     try {
       const upgraded = await avatarStudio.upgradeStateSheet(
-        {
-          baseImageUri: draft.baseImageUri,
-          motionPreset,
-          frameStyle,
-        },
+        { baseImageUri: draft.baseImageUri, motionPreset, frameStyle },
         { signal: controller.signal },
       );
       if (controller.signal.aborted) return;
@@ -304,7 +308,6 @@ export function AvatarStudioSheet({
       if (controller.signal.aborted) return;
       logger.error('Failed to upgrade avatar expression sheet', error as Error);
       toast.show({ label: t('avatarStudio.error.upgradeFailed'), variant: 'danger' });
-      // Keep the working L1 draft intact so the user never loses their base character.
       setStep('preview');
     }
   }, [avatarStudio, draft, frameStyle, motionPreset, t, toast, trackDraftUris]);
@@ -347,17 +350,6 @@ export function AvatarStudioSheet({
     }
   }, [avatarStudio, draft, frameStyle, isApplying, motionPreset, onApply, onClose, t, toast]);
 
-  const handleOpenModelSettings = useCallback(() => {
-    onClose();
-    router.push('/settings/model');
-  }, [onClose, router]);
-
-  const handleCancelWork = useCallback(() => {
-    abortRef.current?.abort();
-    abortRef.current = null;
-    setStep(draft ? 'preview' : 'compose');
-  }, [draft]);
-
   const capability = capabilitySnapshot?.capability;
   const isAvailable = capability && capability.tier !== 'unavailable';
   const canUpgradeSheet = Boolean(
@@ -366,6 +358,8 @@ export function AvatarStudioSheet({
   const previewUnit = avatarMetrics.preview;
   const effectiveFrameStyle: AvatarFrameStyle =
     draft && !draft.manifest.hasTransparency ? 'circle' : frameStyle;
+  const translate = useCallback((key: string) => t(key), [t]);
+  const triggerReaction = useCallback(() => setReactionTrigger((count) => count + 1), []);
 
   const footer =
     !isAvailable || isLoadingCapability ? undefined : step === 'compose' ? (
@@ -379,7 +373,15 @@ export function AvatarStudioSheet({
         <Button.Label>{t('avatarStudio.actions.generate')}</Button.Label>
       </Button>
     ) : step === 'generating-base' || step === 'upgrading-sheet' ? (
-      <Button onPress={handleCancelWork} size="lg" variant="secondary">
+      <Button
+        onPress={() => {
+          abortRef.current?.abort();
+          abortRef.current = null;
+          setStep(draft ? 'preview' : 'compose');
+        }}
+        size="lg"
+        variant="secondary"
+      >
         <Button.Label>{t('common.cancel')}</Button.Label>
       </Button>
     ) : (
@@ -441,19 +443,25 @@ export function AvatarStudioSheet({
             description={t('avatarStudio.unavailable.description')}
             primaryAction={{
               children: t('avatarStudio.unavailable.openSettings'),
-              onPress: handleOpenModelSettings,
+              onPress: () => {
+                onClose();
+                router.push('/settings/model');
+              },
             }}
             title={t('avatarStudio.unavailable.title')}
           />
-        ) : step === 'generating-base' ? (
+        ) : step === 'generating-base' || step === 'upgrading-sheet' ? (
           <ContentState.Loading
-            description={t('avatarStudio.loading.baseDescription')}
-            title={t('avatarStudio.loading.baseTitle')}
-          />
-        ) : step === 'upgrading-sheet' ? (
-          <ContentState.Loading
-            description={t('avatarStudio.loading.upgradeDescription')}
-            title={t('avatarStudio.loading.upgradeTitle')}
+            description={t(
+              step === 'generating-base'
+                ? 'avatarStudio.loading.baseDescription'
+                : 'avatarStudio.loading.upgradeDescription',
+            )}
+            title={t(
+              step === 'generating-base'
+                ? 'avatarStudio.loading.baseTitle'
+                : 'avatarStudio.loading.upgradeTitle',
+            )}
           />
         ) : step === 'preview' && draft ? (
           <ContentStack gap="panel">
@@ -469,7 +477,7 @@ export function AvatarStudioSheet({
                     }
                     contentKind={effectiveFrameStyle === 'circle' ? 'image' : 'vector'}
                     height={previewUnit}
-                    onPress={() => setReactionTrigger((count) => count + 1)}
+                    onPress={triggerReaction}
                     testID="avatar-studio-preview-mirror"
                     width={previewUnit}
                   >
@@ -492,7 +500,7 @@ export function AvatarStudioSheet({
                 <AvatarNamePill
                   accessibilityLabel={agentName || t('avatarStudio.preview.defaultName')}
                   name={agentName || t('avatarStudio.preview.defaultName')}
-                  onPress={() => setReactionTrigger((count) => count + 1)}
+                  onPress={triggerReaction}
                 />
               </AvatarNamePill.Stack>
               <Typography.Caption align="center">
@@ -505,51 +513,28 @@ export function AvatarStudioSheet({
               ) : null}
             </ContentStack>
 
-            <ContentStack gap="compact">
-              <Typography.Caption>{t('avatarStudio.preview.statesLabel')}</Typography.Caption>
-              <Inline gap="compact" wrap>
-                {PREVIEW_STATES.map((state) => (
-                  <Chip.Selectable
-                    key={state}
-                    onSelectedChange={() => setPreviewState(state)}
-                    selected={previewState === state}
-                  >
-                    {t(STATE_LABEL_KEYS[state])}
-                  </Chip.Selectable>
-                ))}
-              </Inline>
-            </ContentStack>
-
-            <ContentStack gap="compact">
-              <Typography.Caption>{t('avatarStudio.preview.motionLabel')}</Typography.Caption>
-              <Inline gap="compact" wrap>
-                {PRESET_OPTIONS.map((option) => (
-                  <Chip.Selectable
-                    key={option.id}
-                    onSelectedChange={() => setMotionPreset(option.id)}
-                    selected={motionPreset === option.id}
-                  >
-                    {t(option.labelKey)}
-                  </Chip.Selectable>
-                ))}
-              </Inline>
-            </ContentStack>
-
-            <ContentStack gap="compact">
-              <Typography.Caption>{t('avatarStudio.preview.frameLabel')}</Typography.Caption>
-              <Inline gap="compact" wrap>
-                {FRAME_OPTIONS.map((option) => (
-                  <Chip.Selectable
-                    disabled={option.id === 'bare' && !draft.manifest.hasTransparency}
-                    key={option.id}
-                    onSelectedChange={() => setFrameStyle(option.id)}
-                    selected={effectiveFrameStyle === option.id}
-                  >
-                    {t(option.labelKey)}
-                  </Chip.Selectable>
-                ))}
-              </Inline>
-            </ContentStack>
+            <OptionChips
+              label={t('avatarStudio.preview.statesLabel')}
+              onSelect={setPreviewState}
+              options={STATE_OPTIONS}
+              selectedId={previewState}
+              translate={translate}
+            />
+            <OptionChips
+              label={t('avatarStudio.preview.motionLabel')}
+              onSelect={setMotionPreset}
+              options={PRESET_OPTIONS}
+              selectedId={motionPreset}
+              translate={translate}
+            />
+            <OptionChips
+              isDisabled={(id) => id === 'bare' && !draft.manifest.hasTransparency}
+              label={t('avatarStudio.preview.frameLabel')}
+              onSelect={setFrameStyle}
+              options={FRAME_OPTIONS}
+              selectedId={effectiveFrameStyle}
+              translate={translate}
+            />
           </ContentStack>
         ) : (
           <ContentStack gap="panel">
@@ -592,20 +577,13 @@ export function AvatarStudioSheet({
               ) : null}
             </Inline>
 
-            <ContentStack gap="compact">
-              <Typography.Caption>{t('avatarStudio.compose.styleLabel')}</Typography.Caption>
-              <Inline gap="compact" wrap>
-                {AVATAR_STUDIO_STYLES.map((styleId) => (
-                  <Chip.Selectable
-                    key={styleId}
-                    onSelectedChange={() => setStyle(styleId)}
-                    selected={style === styleId}
-                  >
-                    {t(STYLE_LABEL_KEYS[styleId])}
-                  </Chip.Selectable>
-                ))}
-              </Inline>
-            </ContentStack>
+            <OptionChips
+              label={t('avatarStudio.compose.styleLabel')}
+              onSelect={setStyle}
+              options={STYLE_OPTIONS}
+              selectedId={style}
+              translate={translate}
+            />
           </ContentStack>
         )}
       </SheetContent>
