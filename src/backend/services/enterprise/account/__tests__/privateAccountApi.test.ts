@@ -67,7 +67,7 @@ describe('private account protocol', () => {
         method: 'GET',
         path: '/client/version',
         credentials: 'omit',
-        redirect: 'error',
+        redirect: 'manual',
       }),
     );
   });
@@ -78,10 +78,11 @@ describe('private account protocol', () => {
     ['sends a malformed value', { status: 200, data: { browserSso: 'casdoor' } }],
     ['names another protocol', { status: 200, data: { browserSso: { protocol: 'saml' } } }],
     ['has no version endpoint', { status: 404, data: 'Not Found' }],
+    ['redirects', { status: 302, data: '', headers: { location: '/login' } }],
   ])('probes the token sign-in page when the version %s', async (_case, version) => {
     const probe = (status: number, location?: string) => {
       request.mockReset();
-      request.mockResolvedValueOnce({ ...version, headers: {} });
+      request.mockResolvedValueOnce({ headers: {}, ...version });
       request.mockResolvedValueOnce({ data: '', status, headers: location ? { location } : {} });
     };
     const api = createPrivateAccountApi('https://private.example.com/api');
@@ -93,6 +94,10 @@ describe('private account protocol', () => {
     ] as const) {
       probe(status, location);
       await expect(api.readSignInMethods()).resolves.toEqual({ sso: expected });
+      expect(request).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({ path: '/client/version', redirect: 'manual' }),
+      );
       expect(request).toHaveBeenLastCalledWith(
         expect.objectContaining({
           method: 'GET',

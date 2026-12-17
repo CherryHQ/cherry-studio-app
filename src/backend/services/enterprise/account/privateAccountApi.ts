@@ -110,7 +110,8 @@ export function createPrivateAccountApi(baseUrl: string) {
         method: 'GET',
         path: '/client/version',
         credentials: 'omit',
-        redirect: 'error',
+        // A redirect, such as a proxy sending unknown paths to a login page, names neither.
+        redirect: 'manual',
         maxResponseBytes: 1024 * 1024,
       });
       const parsed =
