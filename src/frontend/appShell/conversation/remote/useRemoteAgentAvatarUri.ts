@@ -9,6 +9,13 @@ import { useOptionalConversationSource } from '../ConversationSourceBoundary';
 const noopSubscribe = () => () => {};
 const getStandaloneEnabled = () => true;
 
+export function selectRemoteAgentAvatarDigest(
+  avatar: RemoteAgentAvatar | undefined,
+  colorScheme: 'light' | 'dark',
+): string | undefined {
+  return colorScheme === 'dark' ? (avatar?.darkDigest ?? avatar?.lightDigest) : avatar?.lightDigest;
+}
+
 export function useRemoteAgentAvatarUri(
   avatar: RemoteAgentAvatar | undefined,
   catalog: ConversationCatalog,
@@ -17,8 +24,7 @@ export function useRemoteAgentAvatarUri(
 ): string | undefined {
   const theme = useProductColorScheme();
   const contextSource = useOptionalConversationSource();
-  const digest =
-    theme === 'dark' ? (avatar?.darkDigest ?? avatar?.lightDigest) : avatar?.lightDigest;
+  const digest = selectRemoteAgentAvatarDigest(avatar, theme);
   const [resolved, setResolved] = useState<{
     catalog: ConversationCatalog;
     digest: string;

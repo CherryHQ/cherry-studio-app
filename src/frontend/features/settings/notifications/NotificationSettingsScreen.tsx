@@ -42,6 +42,8 @@ export default function NotificationSettingsScreen() {
     'chat.completion_notifications.enabled',
   );
   const isNotificationPermissionBlocked = permission ? isNotificationBlocked(permission) : false;
+  const supportsContinuedProcessing =
+    Platform.OS === 'ios' && Number.parseInt(String(Platform.Version), 10) >= 26;
 
   const reportSettingsFailure = () => {
     toast.show({ label: t('settings.notifications.completion.settingsFailed'), variant: 'danger' });
@@ -134,10 +136,14 @@ export default function NotificationSettingsScreen() {
               onPress={openBackgroundSettings}
             />
           </Section>
-          {Platform.OS === 'ios' && Number.parseInt(String(Platform.Version), 10) >= 26 ? (
-            <ContinuedProcessingSetting />
-          ) : null}
-          <Section footer={t('settings.notifications.liveActivity.description')}>
+          {supportsContinuedProcessing ? <ContinuedProcessingSetting /> : null}
+          <Section
+            footer={t(
+              supportsContinuedProcessing
+                ? 'settings.notifications.liveActivity.descriptionWithContinuedProcessing'
+                : 'settings.notifications.liveActivity.description',
+            )}
+          >
             <Section.SwitchItem
               label={t('settings.notifications.liveActivity.title')}
               onValueChange={setLiveActivityPreference}

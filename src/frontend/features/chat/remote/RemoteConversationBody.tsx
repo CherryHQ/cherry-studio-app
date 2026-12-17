@@ -5,8 +5,18 @@ import {
   ContentStack,
   useConversationLayout,
 } from '@cherrystudio/ui/layout';
+import { useProductColorScheme } from '@cherrystudio/ui/utils';
 import { router, useIsFocused, useIsPreview } from 'expo-router';
-import { type ComponentProps, memo, type ReactNode, useCallback, useMemo, useState } from 'react';
+import {
+  type ComponentProps,
+  memo,
+  type ReactNode,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -61,7 +71,7 @@ import {
   INITIAL_CONVERSATION_PRESENTER_STATE,
   type TerminalRowCache,
 } from './ConversationPresenter';
-import { remoteChatShareTarget } from './remoteChatShareTarget';
+import { prepareRemoteChatSelection, remoteChatShareTarget } from './remoteChatShareTarget';
 import { RemoteComposer } from './RemoteComposer';
 import { useRemoteChatTurns } from './useRemoteChatTurns';
 
@@ -230,6 +240,7 @@ export function RemoteConversationBody({
     surface?: 'default' | 'sheet';
   }) {
   const isSheet = surface === 'sheet';
+  const colorScheme = useProductColorScheme();
   const assistantAvatarUri = useRemoteAgentAvatarUri(agent?.remoteAvatar, source.catalog);
   const isPreview = useIsPreview();
   const isFocused = useIsFocused() && !isPreview;
@@ -238,10 +249,36 @@ export function RemoteConversationBody({
   const { t } = useTranslation();
   const dockClearance = useNavigationDockClearance();
   const session = opened.session;
-  const shareTarget = useMemo(
-    () => (session ? remoteChatShareTarget(session) : undefined),
-    [session],
+  const shareContext = useMemo(
+    () => ({
+      agentId: agent?.id ?? snapshot.agentId ?? target.agentId,
+      assistant: agent
+        ? {
+            avatarUri: assistantAvatarUri,
+            emoji: agent.emoji,
+            name: agent.name,
+            remoteAvatar: agent.remoteAvatar,
+          }
+        : undefined,
+      colorScheme,
+    }),
+    [agent, assistantAvatarUri, colorScheme, snapshot.agentId, target.agentId],
   );
+  const shareContextRef = useRef(shareContext);
+  useLayoutEffect(() => {
+    shareContextRef.current = shareContext;
+  }, [shareContext]);
+  const shareTarget = useMemo(() => {
+    if (!session) return undefined;
+    return {
+      ...remoteChatShareTarget(session),
+      prepareSelection: (ids: readonly string[], signal: AbortSignal) =>
+        prepareRemoteChatSelection(session, ids, signal, {
+          catalog: source.catalog,
+          readContext: () => shareContextRef.current,
+        }),
+    };
+  }, [session, source.catalog]);
   const existing = Boolean(target.sessionId);
   const activeDraftId = existing ? undefined : draftId;
   const workspaces = useConversationWorkspaces(agent?.ref);

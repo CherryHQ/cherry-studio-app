@@ -151,11 +151,13 @@ const actions = new Set([
   ...cardExtensions.actions.map((action) => action.name),
 ]);
 
+export const MAX_PROGRAM_SOURCE_LENGTH = 8192;
+
 // Validate edits against the same input limits as standalone programs before
 // the SDK merges statements or expands the component tree.
 export function programStatements(source: string) {
   check(
-    source.length <= 8192 &&
+    source.length <= MAX_PROGRAM_SOURCE_LENGTH &&
       source.trim() &&
       !source.includes(']]>openui:') &&
       !autoClose(source).wasIncomplete,
