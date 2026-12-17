@@ -30,7 +30,9 @@ import {
 } from '@/shared/data/types/builtInToolNames';
 import { createUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
 import {
+  BUILT_IN_HTML_SKILL_NAME,
   BUILT_IN_OFFICE_SKILL_NAME,
+  BUILT_IN_SKILL_NAMES,
   BUILT_IN_SKILL_TITLES,
   type BuiltInSkillName,
   SKILL_ACTIVE_MAX_CHARACTERS,
@@ -75,6 +77,7 @@ import {
   requireLoadedWorkflows,
   restoreLoadedWorkflows,
 } from '../tools/workflowTool';
+import { WRITE_FILE_TOOL_NAME } from '../tools/writeFileTool';
 import type { AgentDefinition, AgentDefinitionSource } from './agentDefinitions';
 import type { AgentImageGenerationPlan, AgentImageGenerationPort } from './agentImageGeneration';
 import { validateRuntimeContextCheckpointCandidate } from './contextCheckpoints';
@@ -187,7 +190,7 @@ export type TurnPlan = {
 type LiveTurnSkills = {
   agentId: string;
   budget: SkillInstructionBudget;
-  offer?: Pick<BuiltInSkillOffer, 'name' | 'id' | 'contentHash' | 'checkLibrary'>;
+  offers: Pick<BuiltInSkillOffer, 'name' | 'id' | 'contentHash' | 'checkLibrary'>[];
 };
 
 export type TurnSkillPlan = {
@@ -845,25 +848,24 @@ export async function prepareResolvedTurn(
   if (canUseSkills) {
     skills = await resolveTurnSkills(dependencies, agent, parsed.skillIds ?? [], receipts, signal);
     const live = scope.liveSkills?.agentId === agent.id ? scope.liveSkills : undefined;
-    const target = BUILT_IN_OFFICE_SKILL_NAME;
-    const previous = live?.offer;
-    const offer =
-      (!scope.recovering || previous?.name === target) &&
-      !parsed.skillAction &&
-      !skills.selected.length &&
-      skills !== EMPTY_TURN_SKILL_PLAN &&
-      !skills.scope.entries.some(({ name }) => name === target) &&
-      systemTools.some((tool) => canSuggestSkill(tool, target))
-        ? await resolveBuiltInOffer(
+    const offers =
+      !parsed.skillAction && !skills.selected.length && skills !== EMPTY_TURN_SKILL_PLAN
+        ? await resolveBuiltInOffers(
             dependencies,
             agent.id,
             parsed.sessionId,
-            target,
+            BUILT_IN_SKILL_NAMES.filter(
+              (name) =>
+                (!scope.recovering || live?.offers.some((offer) => offer.name === name)) &&
+                !skills.scope.entries.some((entry) => entry.name === name) &&
+                systemTools.some((tool) => canSuggestSkill(tool, name)) &&
+                (name !== BUILT_IN_HTML_SKILL_NAME || mentionsHtml(parsed.parts)),
+            ),
             signal,
-            previous,
+            live?.offers,
           )
-        : null;
-    if (offer) systemTools = withBuiltInOffer(systemTools, offer);
+        : [];
+    for (const offer of offers) systemTools = withBuiltInOffer(systemTools, offer);
     const expanding = createExpandingSkillScope(skills.scope);
     skills = {
       ...skills,
@@ -881,20 +883,17 @@ export async function prepareResolvedTurn(
             { contentHash: entry.contentHash, characters: [...instructions].length },
           ]),
         );
-      skills.live = live ?? {
+      const current = live ?? {
         agentId: agent.id,
         budget,
-        ...(offer
-          ? {
-              offer: {
-                name: offer.name,
-                id: offer.id,
-                contentHash: offer.contentHash,
-                checkLibrary: offer.checkLibrary,
-              },
-            }
-          : {}),
+        offers: offers.map(({ name, id, contentHash, checkLibrary }) => ({
+          name,
+          id,
+          contentHash,
+          checkLibrary,
+        })),
       };
+      skills.live = current;
       const source = dependencies.skills;
       const language = dependencies.appLanguage?.() ?? 'en-US';
       skillTools = createSkillTools(skills.scope, {
@@ -908,19 +907,23 @@ export async function prepareResolvedTurn(
             )
             .map((receipt) => receipt.skillId),
         ],
-        ...(offer && source
-          ? {
-              suggestion: {
-                ...offer,
-                language,
-                askUser: dependencies.askUser,
-                async refresh(signal) {
-                  const fresh = await source.resolve({ agentId: agent.id, signal });
-                  return expanding.include(fresh, offer.id, offer.contentHash);
-                },
+        suggestions: source
+          ? offers.map((offer) => ({
+              ...offer,
+              language,
+              askUser: dependencies.askUser,
+              async claim(signal: AbortSignal) {
+                // Take the turn's single question before yielding, including across tool refreshes.
+                if (!current.offers.length) return false;
+                current.offers = [];
+                return offer.claim(signal);
               },
-            }
-          : {}),
+              async refresh(signal: AbortSignal) {
+                const fresh = await source.resolve({ agentId: agent.id, signal });
+                return expanding.include(fresh, offer.id, offer.contentHash);
+              },
+            }))
+          : [],
         ...(dependencies.skillWorkflow && source
           ? {
               adaptation: {
@@ -1261,8 +1264,21 @@ function buildTurnUserParts(
   return userParts;
 }
 
+// write_file is always visible. A format mention in this request only makes an
+// optional suggestion discoverable. The model still has to check the deliverable.
+function mentionsHtml(parts: readonly AgentInputPart[]) {
+  return parts.some(
+    (part) =>
+      part.type === 'text' &&
+      /(?:^|[^a-z0-9</])html5?(?![a-z0-9])|\.htm(?![a-z0-9])/i.test(
+        part.text.replace(/```[\s\S]*?(?:```|$)|https?:\/\/\S+/gi, ' '),
+      ),
+  );
+}
+
 function canSuggestSkill(tool: RuntimeTool, name: BuiltInSkillName) {
   if (tool.ref.source !== 'builtin' || tool.approval === 'deny') return false;
+  if (name === BUILT_IN_HTML_SKILL_NAME) return tool.ref.capabilityId === WRITE_FILE_TOOL_NAME;
   return (
     name === BUILT_IN_OFFICE_SKILL_NAME &&
     tool.deferred &&
@@ -1271,7 +1287,10 @@ function canSuggestSkill(tool: RuntimeTool, name: BuiltInSkillName) {
 }
 
 function withBuiltInOffer(tools: readonly RuntimeTool[], offer: BuiltInSkillOffer) {
-  const purpose = 'an Office file.';
+  const purpose =
+    offer.name === BUILT_IN_HTML_SKILL_NAME
+      ? 'an explicitly requested standalone HTML file. Skip chat cards, code examples and explanations, or HTML used only as input.'
+      : 'an Office file.';
   const personal = offer.checkLibrary
     ? ' Check list_installed_skills with include_descriptions first. Respect manual, disabled and unbound choices.'
     : '';
@@ -1283,32 +1302,48 @@ function withBuiltInOffer(tools: readonly RuntimeTool[], offer: BuiltInSkillOffe
   );
 }
 
-async function resolveBuiltInOffer(
+async function resolveBuiltInOffers(
   deps: TurnPreparationDependencies,
   agentId: string,
   sessionId: string,
-  name: BuiltInSkillName,
+  names: readonly BuiltInSkillName[],
   signal: AbortSignal,
-  previous?: LiveTurnSkills['offer'],
-) {
-  if (!deps.skillWorkflow || deps.inheritedTask?.(sessionId)) return null;
+  previous?: LiveTurnSkills['offers'],
+): Promise<BuiltInSkillOffer[]> {
+  const workflow = deps.skillWorkflow;
+  if (!names.length || !workflow || deps.inheritedTask?.(sessionId)) return [];
+  const offers = await Promise.all(
+    names.map(async (name) => {
+      try {
+        const offer = await raceAbort(workflow.getBuiltInOffer(agentId, name), signal);
+        if (offer?.name !== name) return null;
+        if (
+          previous &&
+          !previous.some(
+            (original) =>
+              original.name === name &&
+              original.id === offer.id &&
+              original.contentHash === offer.contentHash &&
+              (original.checkLibrary || !offer.checkLibrary),
+          )
+        )
+          return null;
+        return offer;
+      } catch (error) {
+        signal.throwIfAborted();
+        logger.warn('Skipping the optional built-in Skill suggestion', error as Error);
+        return null;
+      }
+    }),
+  );
+  const available = offers.filter((offer) => offer !== null);
+  if (!available.length || !deps.store.subagents) return available;
   try {
-    const offer = await raceAbort(deps.skillWorkflow.getBuiltInOffer(agentId, name), signal);
-    if (offer?.name !== name) return null;
-    if (
-      previous &&
-      (previous.id !== offer.id ||
-        previous.contentHash !== offer.contentHash ||
-        (!previous.checkLibrary && offer.checkLibrary))
-    )
-      return null;
-    if (deps.store.subagents && (await raceAbort(deps.store.subagents.parentId(sessionId), signal)))
-      return null;
-    return offer;
+    return (await raceAbort(deps.store.subagents.parentId(sessionId), signal)) ? [] : available;
   } catch (error) {
     signal.throwIfAborted();
-    logger.warn('Skipping the optional built-in Skill suggestion', error as Error);
-    return null;
+    logger.warn('Skipping suggestions without a verified parent session', error as Error);
+    return [];
   }
 }
 

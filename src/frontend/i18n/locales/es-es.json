@@ -3206,6 +3206,7 @@
   "skills.approval.hideDetails": "Ocultar detalles",
   "skills.approval.installDescription": "Descargar la habilidad de la fuente que aparece a continuación, guardarla en tu biblioteca y activarla para el agente actual.",
   "skills.approval.showDetails": "Ver todos los detalles",
+  "skills.builtIn.html": "Habilidad integrada en Cherry Studio para crear y editar páginas HTML independientes.",
   "skills.builtIn.office": "Integrada en Cherry Studio. Crea y mejora archivos editables de PowerPoint, Word y Excel.",
   "skills.candidate.install": "Instalar",
   "skills.candidate.installing": "Instalando…",

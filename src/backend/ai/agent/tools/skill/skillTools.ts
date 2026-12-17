@@ -112,14 +112,12 @@ export function createSkillTools(
     budget?: SkillInstructionBudget;
     explicitSkillIds?: readonly string[];
     adaptation?: SkillAdaptationToolOptions;
-    suggestion?: BuiltInConsent;
+    suggestions?: readonly BuiltInConsent[];
   } = {},
 ): RuntimeTool[] {
   const budget: SkillInstructionBudget = options.budget ?? new Map();
   const explicit = new Set(options.explicitSkillIds);
   const loading = new Map<string, Promise<RuntimeToolResult>>();
-  const { suggestion } = options;
-  let decision: Promise<RuntimeToolResult> | undefined;
 
   function isLoaded(entry: SkillTurnEntry) {
     return budget.get(entry.id)?.contentHash === entry.contentHash;
@@ -226,31 +224,17 @@ export function createSkillTools(
         origin: explicit.has(entry.id) ? 'explicit' : 'automatic',
       },
     };
-    const pending = loading.get(entry.id);
-    if (pending) return pending;
-    const load = (async (): Promise<RuntimeToolResult> => {
-      const instructions = await scope.readInstructions(entry.id);
-      signal.throwIfAborted();
-      if (
-        scope.entries.find((current) => current.id === entry.id)?.contentHash !== entry.contentHash
-      )
-        return invalid(
-          'The local Skill changed while reading. Read its current instructions again.',
-        );
-      if (instructions === null) return invalid('The Skill package could not be read.');
-      return activate(entry, instructions, {
-        ...receipt,
-        alreadyLoaded: isLoaded(entry),
-        files: entry.files.filter((path) => path !== 'SKILL.md'),
-        instructionsInSystem: true,
-      });
-    })();
-    loading.set(entry.id, load);
-    try {
-      return await load;
-    } finally {
-      loading.delete(entry.id);
-    }
+    const instructions = await scope.readInstructions(entry.id);
+    signal.throwIfAborted();
+    if (scope.entries.find((current) => current.id === entry.id)?.contentHash !== entry.contentHash)
+      return invalid('The local Skill changed while reading. Read its current instructions again.');
+    if (instructions === null) return invalid('The Skill package could not be read.');
+    return activate(entry, instructions, {
+      ...receipt,
+      alreadyLoaded: isLoaded(entry),
+      files: entry.files.filter((path) => path !== 'SKILL.md'),
+      instructionsInSystem: true,
+    });
   }
 
   const tools: RuntimeTool[] = [
@@ -294,15 +278,21 @@ export function createSkillTools(
         const { input, signal } = call;
         const parsed = loadInputSchema.safeParse(input);
         if (!parsed.success) return invalid(`Invalid input: ${z.prettifyError(parsed.error)}`);
-        if (
-          suggestion &&
-          parsed.data.skill_id === suggestion.id &&
-          !scope.entries.some(({ id }) => id === suggestion.id)
-        ) {
-          signal.throwIfAborted();
-          return (decision ??= confirmSuggestion(suggestion, call));
+        const skillId = parsed.data.skill_id;
+        signal.throwIfAborted();
+        const pending = loading.get(skillId);
+        if (pending) return pending;
+        const offer = options.suggestions?.find(({ id }) => id === skillId);
+        const load =
+          offer && !scope.entries.some(({ id }) => id === skillId)
+            ? confirmSuggestion(offer, call)
+            : loadSkill(skillId, signal);
+        loading.set(skillId, load);
+        try {
+          return await load;
+        } finally {
+          loading.delete(skillId);
         }
-        return loadSkill(parsed.data.skill_id, signal);
       },
     },
     {

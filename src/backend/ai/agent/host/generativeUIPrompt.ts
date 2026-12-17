@@ -20,7 +20,7 @@ export const generativeUIPrompt = generateSystemPrompt({
   library: library.toSpec(),
   promptOptions: {
     preamble:
-      '## Interactive answers\nPrefer ordinary Markdown for simple answers. Use a mobile card only when interaction or visualization helps.',
+      '## Interactive answers\nPrefer Markdown for simple answers. Keep interactive answers in chat with a mobile card when interaction or visualization helps. Create HTML files only on explicit request.',
     inlineMode: true,
     editMode: true,
     bindings: true,

@@ -151,7 +151,7 @@ describe('AgentGlobalSkillService', () => {
     expect(page.items).toEqual([]);
   });
 
-  it.each(['cherry-office'])(
+  it.each(['cherry-office', 'cherry-html'])(
     'protects the app-owned %s and keeps bindings on upgrades',
     async (name) => {
       const agent = await agentService.create({ name: 'Writer' });
@@ -193,7 +193,16 @@ describe('AgentGlobalSkillService', () => {
     const b = await agentService.create({ name: 'B' });
     expect(await service.findBuiltInOffer(a.id, 'cherry-office')).toBeNull();
     await testDb.dbService.withWriteTx((tx) => service.saveBuiltInTx(tx, record('cherry-office')));
+    expect(await service.findBuiltInOffer(a.id, 'cherry-html')).toBeNull();
+    await testDb.dbService.withWriteTx((tx) => service.saveBuiltInTx(tx, record('cherry-html')));
+    const html = (await service.findBuiltInOffer(a.id, 'cherry-html'))!;
+    expect(html).toMatchObject({ folderName: 'cherry-html', checkLibrary: false });
+    await expect(install(record('cherry-html'))).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(
+      testDb.dbService.withWriteTx((tx) => service.deleteTx(tx, html.id)),
+    ).rejects.toMatchObject({ code: 'INVALID_OPERATION' });
     const offered = (await service.findBuiltInOffer(a.id, 'cherry-office'))!;
+    expect(offered.id).not.toBe(html.id);
     expect(offered).toMatchObject({ folderName: 'cherry-office', checkLibrary: false });
     const personal = await install(record('quarterly-decks'), [a.id]);
     expect((await service.findBuiltInOffer(a.id, 'cherry-office'))?.checkLibrary).toBe(false);

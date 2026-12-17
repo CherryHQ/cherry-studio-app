@@ -26,6 +26,7 @@ import {
 import { ErrorCode, isDataApiError } from '@/shared/data/api/errors';
 import {
   BUILT_IN_OFFICE_SKILL_NAME,
+  BUILT_IN_HTML_SKILL_NAME,
   BUILT_IN_SKILL_NAMES,
   type BuiltInSkillName,
   type Skill,
@@ -33,6 +34,7 @@ import {
 } from '@/shared/data/types/skill';
 import { cherryinSkillUrl, parseCherryinSkillUrl } from '@/shared/utils/cherryinSkills';
 
+import { cherryHtmlFiles } from './cherryHtml';
 import { cherryOfficeFiles } from './cherryOffice';
 import { adaptSkillPackage } from './skillAdaptation';
 import type { SkillCollectionArchive } from './skillArchive';
@@ -296,6 +298,7 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
 
   const bundledFiles = {
     [BUILT_IN_OFFICE_SKILL_NAME]: cherryOfficeFiles,
+    [BUILT_IN_HTML_SKILL_NAME]: cherryHtmlFiles,
   } satisfies Record<BuiltInSkillName, () => SkillPackageFiles>;
 
   async function provision(name: BuiltInSkillName) {

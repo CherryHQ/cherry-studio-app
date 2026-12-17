@@ -2,6 +2,7 @@ import type { TFunction } from 'i18next';
 
 import { isSkillsError, type SkillsError } from '@/shared/contracts/skills';
 import {
+  BUILT_IN_HTML_SKILL_NAME,
   BUILT_IN_OFFICE_SKILL_NAME,
   BUILT_IN_SKILL_NAMES,
   type Skill,
@@ -11,6 +12,7 @@ import {
 
 function builtInDescription(name: string, t: TFunction) {
   if (name === BUILT_IN_OFFICE_SKILL_NAME) return t('skills.builtIn.office');
+  if (name === BUILT_IN_HTML_SKILL_NAME) return t('skills.builtIn.html');
 }
 
 export function formatSkillDescription(

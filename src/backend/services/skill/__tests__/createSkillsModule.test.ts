@@ -609,12 +609,40 @@ describe('createSkillsModule', () => {
     expect(fakes.storage.reconcile).toHaveBeenCalledWith([]);
   });
 
-  it('installs Cherry Office offline once, without a binding, and restores a missing package', async () => {
+  it.each([
+    ['cherry-office', 'cherry-html'],
+    ['cherry-html', 'cherry-office'],
+  ])('keeps a personal %s and still installs %s', async (name, other) => {
+    const fakes = createFakes();
+    const module = createModule(fakes, []);
+    const saved = await module.create({
+      name,
+      description: 'My workflow',
+      instructions: 'Keep my instructions.',
+    });
+    await module.reconcileStorage();
+    expect(fakes.rows.size).toBe(2);
+    expect(fakes.rows.get(saved.id)).toEqual(saved);
+    expect(await module.instructionReader.read(saved)).toBe('Keep my instructions.');
+    expect(fakes.rows.get(other)).toMatchObject({ source: 'builtin' });
+    expect(fakes.bound).toEqual([]);
+  });
+
+  it('installs both app Skills offline, without bindings, and restores missing packages', async () => {
     const fakes = createFakes();
     const module = createModule(fakes, []);
     await module.reconcileStorage();
-    expect(fakes.published).toHaveLength(1);
+    expect(fakes.published).toHaveLength(2);
     const skill = fakes.rows.get('cherry-office')!;
+    const html = fakes.rows.get('cherry-html')!;
+    expect(html).toMatchObject({
+      name: 'cherry-html',
+      source: 'builtin',
+      author: 'Cherry Studio',
+      sourceUrl: null,
+      invocation: { modelInvocable: true, userInvocable: true },
+    });
+    expect(await module.instructionReader.read(html)).toContain('references/interactive.md');
     expect(skill).toMatchObject({
       name: 'cherry-office',
       source: 'builtin',
@@ -672,11 +700,19 @@ describe('createSkillsModule', () => {
       expect(saved.read()).toEqual(['cherry-office']);
       expect(await reopened.getBuiltInOffer(a.id, 'cherry-office')).toBeNull();
       expect(await reopened.getBuiltInOffer(b.id, 'cherry-office')).toBeNull();
+      const html = (await reopened.getBuiltInOffer(b.id, 'cherry-html'))!;
+      expect(html.id).not.toBe(first.id);
+      expect(await html.claim(signal)).toBe(true);
+      expect(saved.read()).toEqual(['cherry-office', 'cherry-html']);
+      expect(await reopened.getBuiltInOffer(a.id, 'cherry-html')).toBeNull();
       expect((await skills.listBindings(a.id)).items).toEqual([]);
       expect((await skills.listBindings(b.id)).items).toEqual([]);
       await skills.replaceBindings(a.id, { updates: [{ skillId: first.id, isEnabled: true }] });
       expect(await skills.listUsableForAgent(a.id)).toHaveLength(1);
       expect(await skills.listUsableForAgent(b.id)).toHaveLength(0);
+      expect(await html.enable(signal)).toBe(true);
+      expect(await skills.listUsableForAgent(b.id)).toMatchObject([{ skill: { id: html.id } }]);
+      expect(await skills.listUsableForAgent(a.id)).toMatchObject([{ skill: { id: first.id } }]);
     } finally {
       await uninstallTestHost();
       sqlite.close();

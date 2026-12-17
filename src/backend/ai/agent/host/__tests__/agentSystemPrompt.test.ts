@@ -434,6 +434,8 @@ test('local standard language replies advertise the native catalog even without 
   const context = { agentInstructions: '', appLanguage: 'en-US', tools: [] } as const;
   const prompt = buildAgentSystemPrompt(context);
   expect(prompt).toContain(generativeUIPrompt);
+  expect(prompt).toContain('Keep interactive answers in chat');
+  expect(prompt).toContain('Create HTML files only on explicit request');
   expect(prompt).not.toContain('ask_user_question');
   expect(buildAgentSystemPrompt({ ...context, mode: 'minimal' })).not.toContain('openui-lang');
   expect(buildAgentSystemPrompt({ ...context, kind: 'image' })).not.toContain('openui-lang');

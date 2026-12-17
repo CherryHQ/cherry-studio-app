@@ -1,4 +1,5 @@
 import { validateSkillPackage } from '@/backend/services/skill';
+import { cherryHtmlFiles } from '@/backend/services/skill/cherryHtml';
 import { cherryOfficeFiles } from '@/backend/services/skill/cherryOffice';
 import { AgentUserQuestionsSchema } from '@/shared/contracts/agent';
 import {
@@ -109,16 +110,18 @@ describe('skill tools', () => {
       const claim = jest.fn(async () => true);
       const limited = createSkillTools(scope, {
         budget: nearlyFullBudget(remaining),
-        suggestion: {
-          instructionLength: async () => 2_000,
-          name: 'cherry-office',
-          id: 'office',
-          language: 'en-US',
-          askUser,
-          claim,
-          enable: jest.fn(),
-          refresh: jest.fn(),
-        },
+        suggestions: [
+          {
+            instructionLength: async () => 2_000,
+            name: 'cherry-office',
+            id: 'office',
+            language: 'en-US',
+            askUser,
+            claim,
+            enable: jest.fn(),
+            refresh: jest.fn(),
+          },
+        ],
       });
       expect(await run(toolNamed(limited, 'load_skill'), { skill_id: 'office' })).toMatchObject({
         status: 'error',
@@ -143,19 +146,21 @@ describe('skill tools', () => {
       const askUser = jest.fn(async () => ({ answers: [] }));
       const created = createSkillTools(scope, {
         budget,
-        suggestion: {
-          id: 'office',
-          name: 'cherry-office',
-          language: 'en-US',
-          instructionLength: async () => {
-            if (scenario === 'unreadable') throw new Error('Missing entry');
-            return scenario === 'oversize' ? SKILL_INSTRUCTIONS_MAX_CHARACTERS + 1 : 100;
+        suggestions: [
+          {
+            id: 'office',
+            name: 'cherry-office',
+            language: 'en-US',
+            instructionLength: async () => {
+              if (scenario === 'unreadable') throw new Error('Missing entry');
+              return scenario === 'oversize' ? SKILL_INSTRUCTIONS_MAX_CHARACTERS + 1 : 100;
+            },
+            askUser,
+            claim,
+            enable: jest.fn(),
+            refresh: jest.fn(),
           },
-          askUser,
-          claim,
-          enable: jest.fn(),
-          refresh: jest.fn(),
-        },
+        ],
       });
       await run(toolNamed(created, 'load_skill'), { skill_id: 'office' });
       expect(claim).toHaveBeenCalledTimes(scenario === 'declined' ? 1 : 0);
@@ -172,31 +177,38 @@ describe('skill tools', () => {
     const enabled = jest.fn(async () => true);
     const limited = createSkillTools(expanding.scope, {
       budget: nearlyFullBudget(length),
-      suggestion: {
-        name: 'cherry-office',
-        id: office.id,
-        language: 'en-US',
-        instructionLength: async () => length,
-        claim: async () => true,
-        askUser: async () => {
-          expect(await run(toolNamed(limited, 'load_skill'), { skill_id: 'a' })).toMatchObject({
-            status: 'error',
-            message: expect.stringContaining('budget'),
-          });
-          return {
-            answers: [
-              { questionId: office.name, selectedOptionIds: ['enable'], text: '', skipped: false },
-            ],
-          };
+      suggestions: [
+        {
+          name: 'cherry-office',
+          id: office.id,
+          language: 'en-US',
+          instructionLength: async () => length,
+          claim: async () => true,
+          askUser: async () => {
+            expect(await run(toolNamed(limited, 'load_skill'), { skill_id: 'a' })).toMatchObject({
+              status: 'error',
+              message: expect.stringContaining('budget'),
+            });
+            return {
+              answers: [
+                {
+                  questionId: office.name,
+                  selectedOptionIds: ['enable'],
+                  text: '',
+                  skipped: false,
+                },
+              ],
+            };
+          },
+          enable: enabled,
+          refresh: async () =>
+            expanding.include(
+              { ...createScope([office]), readInstructions: async () => instructions },
+              office.id,
+              office.contentHash,
+            ),
         },
-        enable: enabled,
-        refresh: async () =>
-          expanding.include(
-            { ...createScope([office]), readInstructions: async () => instructions },
-            office.id,
-            office.contentHash,
-          ),
-      },
+      ],
     });
     expect(await loadedBody(limited, office.id)).toContain(instructions);
     expect(enabled).toHaveBeenCalledTimes(1);
@@ -379,7 +391,10 @@ describe('skill tools', () => {
     });
   });
 
-  it.each([{ name: 'cherry-office', bundle: cherryOfficeFiles }])(
+  it.each([
+    { name: 'cherry-office', bundle: cherryOfficeFiles },
+    { name: 'cherry-html', bundle: cherryHtmlFiles },
+  ])(
     'returns each $name resource in full with the default read window',
     async ({ name, bundle }) => {
       const files = bundle();
