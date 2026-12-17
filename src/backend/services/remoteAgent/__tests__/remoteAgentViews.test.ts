@@ -43,6 +43,9 @@ it('preserves valid avatar descriptors through the installed protocol and ignore
     avatar,
   ]);
   expect(projected.items.every((agent) => agent.emoji === '🧑🏽‍💻')).toBe(true);
+  expect(projectAgentPage(page, false).items.every((agent) => agent.avatar === undefined)).toBe(
+    true,
+  );
 });
 
 const issueResource = () => 'opaque-resource';
