@@ -14,15 +14,16 @@ import {
 import { useBackendModule } from '@/frontend/data';
 import type { SubagentActivity } from '@/shared/contracts/agent';
 
-import { pendingSubagent } from './subagentStatus';
+import { countWaitingSubagents, pendingSubagent } from './subagentStatus';
 
 type SubagentContextValue = {
   tasks: readonly SubagentActivity[];
   waiting?: SubagentActivity;
+  waitingCount?: number;
   open?: (task: SubagentActivity) => void;
 };
 const EMPTY: readonly SubagentActivity[] = [];
-const Subagents = createContext<SubagentContextValue>({ tasks: EMPTY });
+const Subagents = createContext<SubagentContextValue>({ tasks: EMPTY, waitingCount: 0 });
 export function useSubagents() {
   return use(Subagents);
 }
@@ -79,15 +80,19 @@ export function SubagentProvider({
   const [currentAnswerId, setCurrentAnswerId] = useState<string>();
   const readWaiting = () =>
     pendingSubagent(running, currentAnswerId, (id) => agent.getSessionStatus(id)?.status);
+  const readWaitingCount = () =>
+    countWaitingSubagents(running, (id) => agent.getSessionStatus(id)?.status);
   const waiting = useSyncExternalStore(subscribe, readWaiting, readWaiting);
+  const waitingCount = useSyncExternalStore(subscribe, readWaitingCount, readWaitingCount);
   if (waiting?.answerId !== currentAnswerId) setCurrentAnswerId(waiting?.answerId);
   const value = useMemo<SubagentContextValue>(
     () => ({
       tasks,
       waiting,
+      waitingCount,
       open: (task) => setSelected(task.answerId),
     }),
-    [tasks, waiting],
+    [tasks, waiting, waitingCount],
   );
   const detail = selected ? tasks.find((task) => task.answerId === selected) : undefined;
   return (

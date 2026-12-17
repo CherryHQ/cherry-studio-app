@@ -4051,4 +4051,78 @@ describe('SqliteAgentSessionStore message tree', () => {
       }),
     ).rejects.toMatchObject({ name: 'AbortError' });
   });
+
+  test('subagents.findStart restores read_only, file_entry_ids, and primed tools from persisted call input', async () => {
+    const childId = uuidv7();
+    const callId = 'call-subagent-1';
+    const turn = await store.reserveSubmission({
+      sessionId,
+      userMessageId: uuidv7(),
+      assistantMessageId: uuidv7(),
+      userParts: [{ id: uuidv7(), type: 'text', text: 'Delegate inspection', state: 'done' }],
+      ...RESERVATION_FACTS,
+    });
+    await store.finalizeAssistantMessage({
+      assistantMessageId: turn.assistantMessage.id,
+      turnId: turn.turnId,
+      status: 'success',
+      parts: [
+        {
+          id: uuidv7(),
+          type: 'dynamic-tool',
+          toolCallId: callId,
+          toolName: 'subagent',
+          title: 'Inspect report',
+          toolRef: { source: 'meta', name: 'subagent' },
+          state: 'output-available',
+          input: {
+            description: 'Inspect report',
+            prompt: 'Inspect report',
+            fork: true,
+            read_only: true,
+            file_entry_ids: [INPUT_FILE_ID],
+            tools: ['inspect_office_file', 'read_office_content'],
+          },
+          output: { value: { report: 'ok' }, artifacts: [] },
+        },
+      ],
+      usage: null,
+      error: null,
+      contextCheckpoint: null,
+      runtimeStats: { runtimeTiming: terminalTiming() },
+    });
+    await store.subagents!.create({
+      id: childId,
+      parentId: sessionId,
+      originId: turn.assistantMessage.id,
+      callId,
+      description: 'Inspect report',
+      modelId: MODEL_ID,
+      fork: true,
+      readOnly: true,
+      fileEntryIds: [INPUT_FILE_ID],
+      primedTools: ['inspect_office_file', 'read_office_content'],
+      runs: [
+        {
+          originId: turn.assistantMessage.id,
+          callId,
+          prompt: 'Inspect report',
+          workspaceFolderId: null,
+          userId: uuidv7(),
+          answerId: uuidv7(),
+          state: 'queued',
+        },
+      ],
+    });
+
+    const found = await store.subagents!.findStart(sessionId, childId, turn.assistantMessage.id);
+    expect(found).toEqual({
+      originId: turn.assistantMessage.id,
+      callId,
+      fork: true,
+      readOnly: true,
+      fileEntryIds: [INPUT_FILE_ID],
+      primedTools: ['inspect_office_file', 'read_office_content'],
+    });
+  });
 });

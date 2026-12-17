@@ -52,10 +52,11 @@ const mockChild = {
 };
 const mockAnswers = jest.fn((id?: string) => ({ answers: new Map(), isError: Boolean(id) }));
 let mockChildSnapshot: ConversationSnapshot;
+let mockWaitingCount = 1;
 jest.mock('@/frontend/components/Message', () => ({ AssistantMessage: () => null }));
 jest.mock('@/frontend/components/Subagent', () => ({
   ...jest.requireActual('@/frontend/components/Subagent/subagentStatus'),
-  useSubagents: () => ({ waiting: mockChild }),
+  useSubagents: () => ({ waiting: mockChild, waitingCount: mockWaitingCount }),
 }));
 jest.mock('../../../runtime', () => ({
   useAgentChatClient: () => ({}),
@@ -718,6 +719,31 @@ it('keeps the child question step and typed answers while both observations refr
   expect(composerMountCount).toBe(1);
   await show({ state: 'retired' });
   expect(queryByTestID('user-question-dock')).toHaveLength(0);
+});
+
+it('labels a subagent approval dock and collapsed banner with its task description and sibling pending count', async () => {
+  const parent = fixture();
+  const child = fixture();
+  mockWaitingCount = 2;
+  mockChildSnapshot = child.snapshot;
+  parent.update({ ...parent.snapshot, interactions: [] });
+  try {
+    await renderHost(parent, 'parent', false, undefined, LocalInteractionHost);
+    expect(findByTestID('interaction-dock-subtitle').props.children).toBe('Read notes');
+    expect(
+      renderer.root.findByProps({ children: 'chat.tool.approval.pendingCount' }),
+    ).toBeDefined();
+
+    await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
+    const collapsed = findByTestID('interaction-dock-collapsed');
+    expect(
+      collapsed.findAllByProps({
+        children: 'chat.interaction.pendingBanner:Read notes · Run shell',
+      }).length,
+    ).toBeGreaterThan(0);
+  } finally {
+    mockWaitingCount = 1;
+  }
 });
 
 it('offers a single stop while awaiting input and keeps the task open on failure', async () => {

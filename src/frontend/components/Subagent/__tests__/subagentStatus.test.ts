@@ -1,6 +1,11 @@
 import type { SubagentActivity } from '@/shared/contracts/agent';
 
-import { pendingSubagent, subagentStatus, summarizeSubagents } from '../subagentStatus';
+import {
+  countWaitingSubagents,
+  pendingSubagent,
+  subagentStatus,
+  summarizeSubagents,
+} from '../subagentStatus';
 
 function task(id: string, state: SubagentActivity['state'], originId = 'answer'): SubagentActivity {
   return {
@@ -107,4 +112,16 @@ test('stopped work leaves no running count or stale confirmation', () => {
     active: false,
     label: 'chat.message.stopped',
   });
+});
+
+test('countWaitingSubagents counts distinct running tasks awaiting approval or input', () => {
+  const a1 = task('a', 'running');
+  const a2 = { ...task('a', 'running'), answerId: 'result-a-2' };
+  const b = task('b', 'running');
+  const c = task('c', 'running');
+  expect(
+    countWaitingSubagents([a1, a2, b, c], (id) =>
+      id === 'a' ? 'awaiting-approval' : id === 'b' ? 'awaiting-input' : 'running',
+    ),
+  ).toBe(2);
 });

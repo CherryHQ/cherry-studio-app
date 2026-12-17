@@ -61,6 +61,8 @@ export type BuildAgentSystemPromptInput = {
   kind?: 'language' | 'image';
   agentInstructions: string;
   mode?: AgentMode;
+  delegated?: boolean;
+  readOnly?: boolean;
   appLanguage: LanguageVarious;
   tools: readonly RuntimeTool[];
   pluginGuides?: readonly PluginGuideSnapshot[];
@@ -68,11 +70,20 @@ export type BuildAgentSystemPromptInput = {
   toolDiscoveryWarnings?: readonly string[];
 };
 
+const DELEGATED_TASK_RULES = `## Delegated Task
+
+- You are handling one delegated task for the parent conversation. Stay within its scope and respect existing changes.
+- Your final message is a report returned to the parent model, not a direct reply to the user. Do not output interactive UI cards.
+- You cannot ask the user questions directly. If essential information is missing or you are blocked, stop and report the gap, partial results, and limitations clearly so the parent can decide or ask the user.
+- Return a concise, self-contained final report with findings, verified sources, files created or updated, and any limitations.`;
+
 /** Build one Host-owned application prompt from fixed policy and the frozen tool snapshot. */
 export function buildAgentSystemPrompt({
   agentInstructions,
   mode = DEFAULT_AGENT_MODE,
   kind = 'language',
+  delegated = false,
+  readOnly = false,
   appLanguage,
   tools,
   pluginGuides = [],
@@ -83,8 +94,15 @@ export function buildAgentSystemPrompt({
     mode === 'minimal' ? MINIMAL_CHAT_RULES : MOBILE_RUNTIME_RULES,
     buildResponseLanguageSection(appLanguage),
   ];
+  if (delegated) {
+    sections.push(
+      readOnly
+        ? `${DELEGATED_TASK_RULES}\n- This task is read-only. Inspect, compute, and synthesize without attempting writes or external mutations.`
+        : DELEGATED_TASK_RULES,
+    );
+  }
   if (mode === 'standard') {
-    if (kind === 'language') sections.push(generativeUIPrompt);
+    if (kind === 'language' && !delegated) sections.push(generativeUIPrompt);
     sections.push(
       ...buildCapabilitySections({ tools, pluginGuides, skills, toolDiscoveryWarnings }),
     );
@@ -370,15 +388,21 @@ Results from ${tools} carry an \`id\` for each source. When a factual statement 
 function buildManagedFilesSection(tools: readonly RuntimeTool[], canCompute: boolean): string {
   const officeTools = findBuiltInToolNames(tools, OFFICE_TOOL_NAMES);
   const canEditOffice = officeTools.some((name) => name.startsWith('edit_'));
+  const canWriteOffice =
+    canEditOffice ||
+    officeTools.some((name) => name.startsWith('create_') || name === 'run_office_script');
   const edit = tools.find(
     (tool) => tool.ref.source === 'builtin' && tool.ref.capabilityId === EDIT_FILE_TOOL_NAME,
   );
   const write = tools.find(
     (tool) => tool.ref.source === 'builtin' && tool.ref.capabilityId === WRITE_FILE_TOOL_NAME,
   );
-  const guidance = [
-    'Write only when the user explicitly asks to create, edit, save, export or download a file. Otherwise keep drafts and inline examples in chat. Confirm new files from successful results and artifacts. Use the saved name, never invent an absolute path or link.',
-  ];
+  const guidance: string[] = [];
+  if (edit || write || canWriteOffice) {
+    guidance.push(
+      'Write only when the user explicitly asks to create, edit, save, export or download a file. Otherwise keep drafts and inline examples in chat. Confirm new files from successful results and artifacts. Use the saved name, never invent an absolute path or link.',
+    );
+  }
   if (edit)
     guidance.push(
       `For existing text, call \`${edit.providerName}\` with its \`file_entry_id\`. Group related replacements in one atomic \`edits\` array.`,

@@ -1,8 +1,12 @@
 import { z } from 'zod';
 
+import { FileEntryIdSchema } from '@/shared/data/types/file';
 import { UniqueModelIdSchema } from '@/shared/data/types/model';
 
 import { AgentMessageViewSchema } from './views';
+
+export const SUBAGENT_MAX_SHARED_FILES = 16;
+export const SUBAGENT_MAX_PRIMED_TOOLS = 8;
 
 export const SubagentCommandSchema = z.discriminatedUnion('action', [
   z.strictObject({
@@ -10,7 +14,10 @@ export const SubagentCommandSchema = z.discriminatedUnion('action', [
     description: z.string().trim().min(1).max(120),
     prompt: z.string().trim().min(1).max(32_000),
     fork: z.boolean().default(false),
+    read_only: z.boolean().default(false),
     model: z.string().trim().min(1).optional(),
+    file_entry_ids: z.array(FileEntryIdSchema).max(SUBAGENT_MAX_SHARED_FILES).optional(),
+    tools: z.array(z.string().trim().min(1).max(128)).max(SUBAGENT_MAX_PRIMED_TOOLS).optional(),
   }),
   z.strictObject({
     action: z.literal('message'),
@@ -48,6 +55,9 @@ export const SubagentTaskSchema = z.object({
   callId: z.string(),
   description: z.string(),
   fork: z.boolean(),
+  readOnly: z.boolean().default(false),
+  fileEntryIds: z.array(FileEntryIdSchema).default([]),
+  primedTools: z.array(z.string()).default([]),
   modelId: UniqueModelIdSchema,
   runs: z.array(SubagentRunSchema).min(1),
 });

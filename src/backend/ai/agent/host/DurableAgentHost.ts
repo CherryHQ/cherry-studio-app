@@ -65,7 +65,7 @@ import { loggerService } from '@/shared/core/logger/LoggerService';
 import { isHealthToolRef } from '@/shared/data/types/builtInTool';
 import { FileEntryIdSchema, type FileEntryId, filenameExtension } from '@/shared/data/types/file';
 import { fileNameKey, workspacePathSegments } from '@/shared/data/types/fileLibrary';
-import type { UniqueModelId } from '@/shared/data/types/model';
+import { parseUniqueModelId, type UniqueModelId } from '@/shared/data/types/model';
 import type { PluginTextReference } from '@/shared/data/types/plugin';
 import type { SelectionTextReference } from '@/shared/data/types/selectionReference';
 import type { SkillTextReference } from '@/shared/data/types/skill';
@@ -521,12 +521,64 @@ export class DurableAgentHost implements AgentProtocol {
         store,
         tasks: store.subagents,
         enabled: () => ports.subagentsEnabled!(),
-        resolveModel: (name) => ports.resolveSubagentModel!(name),
+        resolveModel: (name, context) => this.resolveSubagentModel(name, context),
         status: (id) => this.getSessionStatus(id),
         isIsolated: (id) => this.recoveryFailures.has(id),
         submit: (task, run, steer, signal) => this.submitSubagent(task, run, steer, signal),
         stop: (sessionId, turnId) => this.cancelTurn({ sessionId, turnId }),
       });
+    }
+  }
+
+  private async resolveSubagentModel(
+    name: string,
+    { agentId, fallbackModelId }: { agentId: string; fallbackModelId: UniqueModelId },
+  ): Promise<UniqueModelId> {
+    const agent = await this.ports.agents.getAgent(agentId, fallbackModelId);
+    if (!agent) fail('AGENT_NOT_FOUND', `Agent does not exist: ${agentId}`);
+    const resolved = await this.ports.resolveSubagentModel!(name, {
+      allowedModelIds: agent.allowedModelIds ?? null,
+    });
+    if (agent.allowedModelIds && !agent.allowedModelIds.includes(resolved)) {
+      fail('CAPABILITY_UNSUPPORTED', `Model is not in the Agent's allowed pool: ${resolved}`);
+    }
+    try {
+      await this.conversations.preflightModel(parseUniqueModelId(resolved));
+    } catch {
+      fail(
+        'CAPABILITY_UNSUPPORTED',
+        'The selected model or provider endpoint cannot execute this turn.',
+      );
+    }
+    return resolved;
+  }
+
+  private async authorizeSubagentFiles(
+    identity: RuntimeExecutionIdentity,
+    fileEntryIds: readonly string[],
+    workspaceFolderId: string | null,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const uniqueIds = [...new Set(fileEntryIds)].map((id) => FileEntryIdSchema.parse(id));
+    if (!uniqueIds.length) return;
+    const key = executionKey(identity, identity.requestId);
+    const authorized = new Set<string>([
+      ...(await this.conversations.resourceFileEntryIds(identity)),
+      ...(this.prepared.get(key)?.plan.resources.fileEntryIds ?? []),
+      ...(this.admittedResources.get(key)?.files ?? []),
+    ]);
+    for (const id of uniqueIds) {
+      signal.throwIfAborted();
+      if (authorized.has(id)) continue;
+      if (workspaceFolderId && (await this.ports.workspaceContainsFile?.(workspaceFolderId, id)))
+        continue;
+      throw new Error(
+        'Only files authorized in this conversation or workspace can be shared with a subagent.',
+      );
+    }
+    const available = await raceAbort(this.ports.files.resolveAvailable(uniqueIds), signal);
+    if (uniqueIds.some((id) => !available.has(id))) {
+      throw new Error('One or more shared files are no longer available.');
     }
   }
 
@@ -545,11 +597,13 @@ export class DurableAgentHost implements AgentProtocol {
       modelId: task.modelId,
       parts: [{ type: 'text', text: run.prompt }],
     };
-    const result = await this.submitNative(
-      AgentSubmitMessageInputSchema.parse(input),
-      signal,
-      run.workspaceFolderId,
-    );
+    const result = await this.submitNative(AgentSubmitMessageInputSchema.parse(input), signal, {
+      workspaceFolderId: run.workspaceFolderId,
+      delegated: true,
+      readOnlyTools: task.readOnly,
+      authorizedFileEntryIds: task.fileEntryIds,
+      primedTools: task.primedTools,
+    });
     signal.throwIfAborted();
     if (steer) await this.steerQueuedInput({ sessionId: task.id, turnId: result.turnId });
   }
@@ -582,13 +636,26 @@ export class DurableAgentHost implements AgentProtocol {
       subagent: this.subagents
         ? async (identity, call, command, signal) => {
             const turn = await this.loadOwningTurn(identity);
+            const workspaceFolderId =
+              DurableTurnMetadataSchema.parse(turn.metadata).workspaceFolderId ?? null;
+            if (
+              command.action === 'start' &&
+              command.file_entry_ids?.length &&
+              !(await this.store.getSession(call.sessionId))
+            ) {
+              await this.authorizeSubagentFiles(
+                identity,
+                command.file_entry_ids,
+                workspaceFolderId,
+                signal,
+              );
+            }
             return this.subagents!.invoke(
               {
                 parentId: identity.sessionId,
                 originId: turn.assistantMessageId,
                 ...call,
-                workspaceFolderId:
-                  DurableTurnMetadataSchema.parse(turn.metadata).workspaceFolderId ?? null,
+                workspaceFolderId,
               },
               command,
               signal,
@@ -604,13 +671,18 @@ export class DurableAgentHost implements AgentProtocol {
             const key = executionKey(identity, identity.requestId);
             const cached = this.prepared.get(key);
             let folderId: string | null;
+            let readOnlyTools = false;
             if (cached && cached.turnId === identity.turnId) {
               folderId = cached.plan.workspaceFolderId ?? null;
+              readOnlyTools = cached.plan.readOnlyTools === true;
             } else {
               const turn = await this.loadOwningTurn(identity);
               signal.throwIfAborted();
-              folderId = DurableTurnMetadataSchema.parse(turn.metadata).workspaceFolderId ?? null;
+              const facts = DurableTurnMetadataSchema.parse(turn.metadata);
+              folderId = facts.workspaceFolderId ?? null;
+              readOnlyTools = facts.readOnlyTools === true;
             }
+            if (readOnlyTools) throw new Error('Read-only turns cannot save files.');
             return this.ports.writeToolOutput!({ ...output, folderId }, signal);
           }
         : undefined,
@@ -1417,7 +1489,10 @@ export class DurableAgentHost implements AgentProtocol {
   private submitNative(
     parsed: AgentSubmitMessageInput,
     ownerSignal?: AbortSignal,
-    workspaceFolderId?: string | null,
+    delegation?: Pick<
+      TurnScope,
+      'workspaceFolderId' | 'delegated' | 'readOnlyTools' | 'authorizedFileEntryIds' | 'primedTools'
+    >,
   ) {
     return this.admit(
       parsed.sessionId,
@@ -1430,7 +1505,7 @@ export class DurableAgentHost implements AgentProtocol {
           session.activeNodeId ?? null,
           current,
           signal,
-          workspaceFolderId,
+          delegation,
         );
       },
       ownerSignal,
@@ -1443,7 +1518,10 @@ export class DurableAgentHost implements AgentProtocol {
     parent: string | null,
     current: RuntimeLane[],
     signal: AbortSignal,
-    workspaceFolderId?: string | null,
+    delegation?: Pick<
+      TurnScope,
+      'workspaceFolderId' | 'delegated' | 'readOnlyTools' | 'authorizedFileEntryIds' | 'primedTools'
+    >,
   ) {
     const quote = parsed.parts.find((part) => part.type === 'text' && part.quotes);
     if (quote?.type === 'text' && quote.quotes) {
@@ -1465,7 +1543,18 @@ export class DurableAgentHost implements AgentProtocol {
       (first.mode !== 'native' || busy.length > 1 || !sameLane(busy[0], first.lane))
     )
       fail('SESSION_BUSY', 'Wait for the current answer before continuing another branch.');
-    const scope = { through: parent, readOnlyTools: answers.length > 1, workspaceFolderId };
+    const delegated =
+      delegation?.delegated ?? Boolean(await this.store.subagents?.parentId(parsed.sessionId));
+    const scope: TurnScope = {
+      through: parent,
+      readOnlyTools: delegation?.readOnlyTools === true || answers.length > 1,
+      workspaceFolderId: delegation?.workspaceFolderId,
+      ...(delegated ? { delegated: true } : {}),
+      ...(delegation?.authorizedFileEntryIds?.length
+        ? { authorizedFileEntryIds: delegation.authorizedFileEntryIds }
+        : {}),
+      ...(delegation?.primedTools?.length ? { primedTools: delegation.primedTools } : {}),
+    };
     const targets = await eachAnswer(
       answers,
       signal,
@@ -1494,6 +1583,11 @@ export class DurableAgentHost implements AgentProtocol {
         activeConfiguration,
         signal,
         scope.workspaceFolderId,
+        {
+          delegated: scope.delegated,
+          readOnlyTools: scope.readOnlyTools,
+          authorizedFileEntryIds: scope.authorizedFileEntryIds,
+        },
       );
       return { ...choice, reuseActiveConfiguration: true, plan, input };
     }
@@ -1880,16 +1974,13 @@ export class DurableAgentHost implements AgentProtocol {
     reserve?: () => Promise<ReserveSubmissionResult>,
   ) {
     const { sessionId } = input;
-    const child = await this.store.subagents?.parentId(sessionId);
+    const child =
+      targets.some(({ plan }) => plan.delegated === true) ||
+      Boolean(await this.store.subagents?.parentId(sessionId));
     if (child) {
       for (const { plan } of targets) {
+        plan.delegated = true;
         plan.subagents = false;
-        plan.agent = {
-          ...plan.agent,
-          instructions:
-            plan.agent.instructions +
-            '\nYou are handling one delegated task. Stay within its scope, respect existing changes, and return a self-contained final report with findings, sources, files and limitations to the parent.',
-        };
       }
     }
     for (const { plan } of targets)
@@ -2049,11 +2140,17 @@ export class DurableAgentHost implements AgentProtocol {
               userParts: plan.userParts as unknown as RuntimeJsonValue[],
               inferenceSnapshot: plan.inferenceSnapshot,
               workspaceFolderId: plan.workspaceFolderId ?? null,
-              referencedFileEntryIds: [...plan.resources.inputFiles.keys()],
+              referencedFileEntryIds: [
+                ...new Set([
+                  ...plan.resources.inputFiles.keys(),
+                  ...(plan.authorizedFileEntryIds ?? []),
+                ]),
+              ],
               hasHistoryBeforeActiveTurn: plan.hasMessages,
               parentMessageId: reserved.userMessage.parentId ?? null,
               userCreatedAt: reserved.userMessage.createdAt,
-              ...(targets.length > 1 ? { readOnlyTools: true } : {}),
+              ...(plan.delegated ? { delegated: true } : {}),
+              ...(targets.length > 1 || plan.readOnlyTools ? { readOnlyTools: true } : {}),
             },
           });
           state.lastAnswerId = assistant.id;
@@ -2164,7 +2261,9 @@ export class DurableAgentHost implements AgentProtocol {
           ownerTaskId: this.subagents?.ownerTaskId(sessionId),
           revision,
           configuration,
-          ...(plan.history.length > 0 || plan.runtimeContextCheckpoint
+          ...(plan.history.length > 0 ||
+          plan.runtimeContextCheckpoint ||
+          Boolean(plan.authorizedFileEntryIds?.length)
             ? {
                 history: {
                   history: toRuntimeHistory(
@@ -2223,6 +2322,8 @@ export class DurableAgentHost implements AgentProtocol {
         kind,
         agentInstructions: plan.agent.instructions,
         mode: plan.agent.mode,
+        delegated: plan.delegated,
+        readOnly: plan.readOnlyTools,
         appLanguage: this.ports.appLanguage(),
         tools: plan.tools,
         pluginGuides: plan.pluginGuides,
@@ -3345,6 +3446,8 @@ export class DurableAgentHost implements AgentProtocol {
         const { sessionId } = identity;
         const question = await this.store.getMessage(sessionId, turn.userMessageId);
         const runtimeFiles = await this.conversations.resourceFileEntryIds(identity);
+        const delegated =
+          facts.delegated === true || Boolean(await this.store.subagents?.parentId(sessionId));
         const plan = await prepareDurableTurn(
           this.preparation,
           {
@@ -3363,6 +3466,7 @@ export class DurableAgentHost implements AgentProtocol {
           signal,
           {
             through: question?.parentId ?? null,
+            delegated,
             readOnlyTools: facts.readOnlyTools === true,
             liveSkills: admitted?.skills,
           },
@@ -3526,10 +3630,16 @@ export class DurableAgentHost implements AgentProtocol {
     const waiting = states.find((state) => state.durableQuestion || state.question);
     const pending = waiting?.durableQuestion ?? waiting?.question;
     if (approval) {
+      const taskDescription =
+        approval.sessionId !== ownerId
+          ? this.subagents?.get(approval.sessionId)?.description
+          : undefined;
       background.setInteraction({
         kind: 'approval',
         id: approval.id,
-        title: approval.displayName,
+        title: taskDescription
+          ? `${taskDescription} · ${approval.displayName}`
+          : approval.displayName,
         requiresApp:
           isHealthToolRef(approval.toolRef) ||
           (approval.toolRef.source === 'builtin' &&

@@ -160,6 +160,9 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         originId: string;
         callId: string;
         fork: number;
+        readOnly: number;
+        fileEntryIds: string | null;
+        primedTools: string | null;
       }>(sql`
         WITH path AS (${messagePathIdsSql(parentId, through)}),
         calls AS (
@@ -167,12 +170,17 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
             json_extract(${validMessagePartPayload}, '$.toolRef.name') AS name,
             json_extract(${validMessagePartPayload}, '$.toolCallId') AS call_id,
             json_extract(${validMessagePartPayload}, '$.input.id') AS target,
-            json_extract(${validMessagePartPayload}, '$.input.fork') IS 1 AS fork
+            json_extract(${validMessagePartPayload}, '$.input.fork') IS 1 AS fork,
+            json_extract(${validMessagePartPayload}, '$.input.read_only') IS 1 AS read_only,
+            json_extract(${validMessagePartPayload}, '$.input.file_entry_ids') AS file_entry_ids,
+            json_extract(${validMessagePartPayload}, '$.input.tools') AS tools
           FROM agent_session_message_part AS part
           WHERE part.session_id = ${parentId} AND part.type = 'dynamic-tool'
             AND json_extract(${validMessagePartPayload}, '$.toolRef.source') = 'meta'
         )
-        SELECT calls.message_id AS "originId", calls.call_id AS "callId", calls.fork
+        SELECT calls.message_id AS "originId", calls.call_id AS "callId", calls.fork,
+          calls.read_only AS "readOnly", calls.file_entry_ids AS "fileEntryIds",
+          calls.tools AS "primedTools"
         FROM agent_session AS child
         JOIN calls ON calls.name = 'subagent' AND calls.call_id = child.spawn_tool_call_id
         WHERE child.id = ${id} AND child.owner_session_id = ${parentId} AND child.deleted_at IS NULL AND calls.on_path
@@ -184,7 +192,16 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
           )
         LIMIT 2
       `);
-      return rows.length === 1 ? rows[0] : undefined;
+      if (rows.length !== 1) return undefined;
+      const row = rows[0]!;
+      return {
+        originId: row.originId,
+        callId: row.callId,
+        fork: Boolean(row.fork),
+        readOnly: Boolean(row.readOnly),
+        fileEntryIds: parseJsonStringArray(row.fileEntryIds),
+        primedTools: parseJsonStringArray(row.primedTools),
+      };
     },
     create: (task: SubagentTask) =>
       this.dbService.withWriteTx(async (tx) => {
@@ -2075,4 +2092,16 @@ async function removeTurnRows(
       updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
     })
     .where(eq(agentSessionTable.id, sessionId));
+}
+
+function parseJsonStringArray(raw: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      : [];
+  } catch {
+    return [];
+  }
 }

@@ -440,3 +440,28 @@ test('local standard language replies advertise the native catalog even without 
   expect(buildAgentSystemPrompt({ ...context, mode: 'minimal' })).not.toContain('openui-lang');
   expect(buildAgentSystemPrompt({ ...context, kind: 'image' })).not.toContain('openui-lang');
 });
+
+test('delegated subagents omit generative UI instructions and get dedicated task rules', () => {
+  const prompt = buildAgentSystemPrompt({
+    agentInstructions: 'Be thorough.',
+    appLanguage: 'en-US',
+    delegated: true,
+    tools: [tool('read_file'), tool('write_file')],
+  });
+  expect(prompt).not.toContain('openui-lang');
+  expect(prompt).toContain('## Delegated Task');
+  expect(prompt).toContain('You cannot ask the user questions directly');
+  expect(prompt).toContain('<agent_instructions>\nBe thorough.\n</agent_instructions>');
+  expect(prompt).not.toContain('This task is read-only');
+
+  const readOnly = buildAgentSystemPrompt({
+    agentInstructions: '',
+    appLanguage: 'en-US',
+    delegated: true,
+    readOnly: true,
+    tools: [tool('read_file'), tool('inspect_office_file')],
+  });
+  expect(readOnly).toContain('This task is read-only');
+  expect(readOnly).toContain('Use Office tools for Office packages');
+  expect(readOnly).not.toContain('Write only when the user explicitly asks');
+});

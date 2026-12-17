@@ -1,2 +1,2 @@
 export { SubagentProvider, useSubagents, type SubagentDetailProps } from './SubagentProvider';
-export { subagentStatus, summarizeSubagents } from './subagentStatus';
+export { countWaitingSubagents, subagentStatus, summarizeSubagents } from './subagentStatus';

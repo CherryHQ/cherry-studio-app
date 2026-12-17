@@ -1579,11 +1579,23 @@ describe('Subagent tools', () => {
     }
   });
 
-  test('a continued child recovers its own pending question and stops with its new parent turn', async () => {
+  test('a continued child recovers its own pending approval and stops with its new parent turn', async () => {
     const steps: { name: string; arguments: JsonObject }[][] = [[delegate], [], []];
     const chat = delegatedChat(steps);
     const { host, sessionId, harness, ports, background } = chat;
-    ports.tools = { getTools: async ({ askUser }) => [createAskUserQuestionTool(askUser)] };
+    ports.tools = {
+      getTools: async () => [
+        {
+          ref: { source: 'builtin', capabilityId: 'write_file' },
+          providerName: 'write_file',
+          displayName: 'Write file',
+          description: 'Save a file.',
+          inputSchema: { type: 'object', properties: {} },
+          approval: 'ask',
+          execute: async () => ({ value: { saved: true }, artifacts: [] }),
+        },
+      ],
+    };
     const waiting = deferred<void>();
     const stop = host.subscribeSessionStatuses(() => {
       if (
@@ -1602,21 +1614,7 @@ describe('Subagent tools', () => {
       const [child] = await host.subagents!.activity(sessionId);
       steps.push(
         [{ name: 'message_subagent', arguments: { id: child!.id, message: 'Continue' } }],
-        [
-          {
-            name: 'ask_user_question',
-            arguments: {
-              questions: [
-                {
-                  id: 'format',
-                  question: 'Which format?',
-                  selection: 'single',
-                  options: [{ id: 'text', label: 'Text' }],
-                },
-              ],
-            },
-          },
-        ],
+        [{ name: 'write_file', arguments: {} }],
       );
       const followUp = await host.submitMessage(chat.input());
       await waiting.promise;
@@ -1683,35 +1681,13 @@ describe('Subagent tools', () => {
   );
 
   test.each([
-    ['awaiting-input', 'respond'],
-    ['awaiting-input', 'reopen'],
     ['awaiting-approval', 'respond'],
-    ['awaiting-input', 'stop'],
+    ['awaiting-approval', 'reopen'],
     ['awaiting-approval', 'stop'],
   ])(
     'the main chat shows %s and can finish after the user chooses to %s',
     async (status, action) => {
-      const question = status === 'awaiting-input';
-      const chat = delegatedChat([
-        [delegate],
-        [
-          question
-            ? {
-                name: 'ask_user_question',
-                arguments: {
-                  questions: [
-                    {
-                      id: 'format',
-                      question: 'Which format?',
-                      selection: 'single',
-                      options: [{ id: 'text', label: 'Text' }],
-                    },
-                  ],
-                },
-              }
-            : { name: 'write_file', arguments: {} },
-        ],
-      ]);
+      const chat = delegatedChat([[delegate], [{ name: 'write_file', arguments: {} }]]);
       const { host, sessionId, ports, background } = chat;
       const asked = deferred<void>();
       let leases = 0;
@@ -1748,6 +1724,9 @@ describe('Subagent tools', () => {
         await asked.promise;
         expect(host.getSessionStatus(sessionId)?.status).toBe(status);
         expect(leases).toBe(0);
+        expect(background.startTurn.mock.results[0]?.value?.setInteraction).toHaveBeenCalledWith(
+          expect.objectContaining({ kind: 'approval', title: 'Check notes · Write file' }),
+        );
         const [child] = await host.subagents!.activity(sessionId);
         if (action === 'reopen') {
           const sessions = await chat.state.storage.scanConversations(
@@ -1774,27 +1753,13 @@ describe('Subagent tools', () => {
         }
         const observation = await host.observeSession(child!.id, () => {});
         try {
-          if (question) {
-            const pending = observation.snapshot.pendingQuestion!;
-            await host.respondQuestion({
-              sessionId: child!.id,
-              turnId: pending.turnId,
-              toolCallId: pending.toolCallId,
-              answer: {
-                answers: [
-                  { questionId: 'format', selectedOptionIds: ['text'], text: '', skipped: false },
-                ],
-              },
-            });
-          } else {
-            const approval = observation.snapshot.pendingApprovals[0]!;
-            await host.respondApproval({
-              sessionId: child!.id,
-              turnId: approval.turnId,
-              approvalId: approval.id,
-              decision: 'approve',
-            });
-          }
+          const approval = observation.snapshot.pendingApprovals[0]!;
+          await host.respondApproval({
+            sessionId: child!.id,
+            turnId: approval.turnId,
+            approvalId: approval.id,
+            decision: 'approve',
+          });
           await done;
           expect(host.getSessionStatus(sessionId)?.status).toBe('completed');
         } finally {
@@ -1806,6 +1771,223 @@ describe('Subagent tools', () => {
       }
     },
   );
+
+  test('subagents enforce delegated tool boundaries, read_only mode, file_entry_ids sharing, and tool priming', async () => {
+    const sharedFileId = uuid();
+    const unauthorizedFileId = uuid();
+    const chat = delegatedChat([
+      [
+        {
+          name: 'subagent',
+          arguments: {
+            description: 'Inspect attachment',
+            prompt: 'Inspect the shared file',
+            read_only: true,
+            file_entry_ids: [sharedFileId],
+            tools: ['inspect_office_file', 'write_file', 'desktop_dispatch_task'],
+          },
+        },
+        {
+          name: 'subagent',
+          arguments: {
+            description: 'Unauthorized file',
+            prompt: 'Try reading another file',
+            file_entry_ids: [unauthorizedFileId],
+          },
+        },
+      ],
+      [{ name: 'inspect_office_file', arguments: {} }],
+    ]);
+    const inspect = jest.fn(async () => ({ value: { ok: true }, artifacts: [] }));
+    chat.ports.files = {
+      ...chat.ports.files,
+      resolveAvailable: jest.fn(async (ids) => {
+        const map = new Map();
+        if (ids.includes(sharedFileId)) {
+          map.set(sharedFileId, {
+            fileEntryId: sharedFileId,
+            name: 'report.txt',
+            mediaType: 'text/plain',
+            size: 12,
+          });
+        }
+        return map;
+      }),
+      readAsBytes: jest.fn(async () => new TextEncoder().encode('hello report')),
+    };
+    chat.ports.tools = {
+      getTools: async ({ askUser, resources }) => [
+        createAskUserQuestionTool(askUser),
+        {
+          ref: { source: 'builtin', capabilityId: 'desktop_dispatch_task' },
+          providerName: 'desktop_dispatch_task',
+          displayName: 'Dispatch to desktop',
+          description: 'Send to desktop.',
+          inputSchema: { type: 'object', properties: {} },
+          approval: 'ask',
+          deferred: true,
+          execute: async () => ({ value: null, artifacts: [] }),
+        },
+        {
+          ref: { source: 'builtin', capabilityId: 'write_file' },
+          providerName: 'write_file',
+          displayName: 'Write file',
+          description: 'Write file.',
+          inputSchema: { type: 'object', properties: {} },
+          approval: 'auto',
+          effect: 'write',
+          execute: async () => ({ value: null, artifacts: [] }),
+        },
+        {
+          ref: { source: 'builtin', capabilityId: 'inspect_office_file' },
+          providerName: 'inspect_office_file',
+          displayName: 'Inspect office',
+          description: 'Inspect.',
+          inputSchema: { type: 'object', properties: {} },
+          approval: 'auto',
+          effect: 'read',
+          deferred: true,
+          execute: async () => {
+            expect(resources.fileEntryIds.has(sharedFileId)).toBe(true);
+            return inspect();
+          },
+        },
+      ],
+    };
+    try {
+      await chat.host.initialize();
+      const done = chat.completed();
+      await chat.host.startSession({
+        ...chat.input(),
+        agentId: chat.agentId,
+        parts: [
+          { type: 'text', text: 'Check report' },
+          {
+            type: 'file',
+            fileEntryId: sharedFileId,
+            filename: 'report.txt',
+            mediaType: 'text/plain',
+          },
+        ],
+      });
+      await done;
+      expect(inspect).toHaveBeenCalledTimes(1);
+      // Child request 1 ran directly with primed inspect_office_file and without ask_user_question / write_file / openui-lang.
+      const childRequest = chat.state.requests[1]!;
+      const childTools = getCurrentTools(childRequest.messages).map((tool) => tool.name);
+      expect(childTools).toContain('inspect_office_file');
+      expect(childTools).not.toContain('ask_user_question');
+      expect(childTools).not.toContain('desktop_dispatch_task');
+      expect(childTools).not.toContain('write_file');
+      expect(JSON.stringify(childRequest.messages)).not.toContain('openui-lang');
+      // Unauthorized share failed before creating a second private session.
+      expect(await chat.harness.store.subagents.list(chat.sessionId)).toHaveLength(1);
+      expect(JSON.stringify(chat.state.requests.at(-1)!.messages)).toContain(
+        'Only files authorized in this conversation or workspace can be shared with a subagent.',
+      );
+    } finally {
+      await chat.close();
+    }
+  });
+
+  test('rejects disallowed subagent models without creating a child session and preserves read_only across restarts', async () => {
+    const disallowedModel = createUniqueModelId('other-provider', 'blocked-model');
+    const allowedModel = createUniqueModelId(reference.providerId, reference.modelId);
+    const steps: { name: string; arguments: JsonObject }[][] = [
+      [
+        {
+          name: 'subagent',
+          arguments: {
+            description: 'Disallowed model task',
+            prompt: 'Try disallowed model',
+            model: disallowedModel,
+          },
+        },
+        {
+          name: 'subagent',
+          arguments: {
+            description: 'Read-only check',
+            prompt: 'Inspect safely',
+            read_only: true,
+          },
+        },
+      ],
+      [],
+      [],
+    ];
+    const chat = delegatedChat(steps);
+    chat.ports.agents = {
+      getAgent: async (id) =>
+        id === chat.agentId
+          ? {
+              id,
+              name: 'Agent',
+              instructions: '',
+              mode: 'standard',
+              model: reference,
+              allowedModelIds: [allowedModel],
+              options: {},
+              toolApprovalMode: 'default',
+            }
+          : null,
+    };
+    chat.ports.resolveSubagentModel = async (name) => name as typeof allowedModel;
+    chat.ports.tools = {
+      getTools: async () => [
+        {
+          ref: { source: 'builtin', capabilityId: 'read_file' },
+          providerName: 'read_file',
+          displayName: 'Read file',
+          description: 'Read file.',
+          inputSchema: { type: 'object', properties: {} },
+          approval: 'auto',
+          effect: 'read',
+          execute: async () => ({ value: null, artifacts: [] }),
+        },
+        {
+          ref: { source: 'builtin', capabilityId: 'write_file' },
+          providerName: 'write_file',
+          displayName: 'Write file',
+          description: 'Write file.',
+          inputSchema: { type: 'object', properties: {} },
+          approval: 'auto',
+          effect: 'write',
+          execute: async () => ({ value: null, artifacts: [] }),
+        },
+      ],
+    };
+    try {
+      await chat.host.initialize();
+      const first = chat.completed();
+      await chat.start();
+      await first;
+      await chat.host.quiesce();
+
+      // Only the valid read_only task created a child session; the disallowed model failed fast.
+      const tasks = await chat.harness.store.subagents.list(chat.sessionId);
+      expect(tasks).toHaveLength(1);
+      expect(JSON.stringify(chat.state.requests[2]!.messages)).toContain('allowed pool');
+
+      // Suspend & resume (cold coordinator) then continue the child via message_subagent: read_only must remain enforced.
+      await chat.host.suspend();
+      await chat.host.resumeSuspended();
+      steps.push(
+        [{ name: 'message_subagent', arguments: { id: tasks[0]!.id, message: 'Double check' } }],
+        [],
+        [],
+      );
+      const second = chat.completed();
+      await chat.host.submitMessage(chat.input());
+      await second;
+
+      const resumedChildRequest = chat.state.requests.at(-2)!;
+      const resumedChildTools = getCurrentTools(resumedChildRequest.messages).map((t) => t.name);
+      expect(resumedChildTools).toContain('read_file');
+      expect(resumedChildTools).not.toContain('write_file');
+    } finally {
+      await chat.close();
+    }
+  });
 
   test('only the parent owns the public reply and background destination', async () => {
     const chat = delegatedChat([[delegate]]);
@@ -1846,6 +2028,9 @@ describe('Subagent tools', () => {
       description: 'Compare notes',
       modelId: 'mock::mock' as const,
       fork: false,
+      readOnly: false,
+      fileEntryIds: [],
+      primedTools: [],
       runs: [
         {
           originId: 'answer-delegate',

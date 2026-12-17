@@ -196,11 +196,14 @@ live listing fails closed.
 The snapshot contains the real executable callbacks. Pi cannot execute arbitrary application
 functions: every target must still exist in the current authorized catalog.
 
-MCP capabilities and built-in tools marked `deferred` (managed-file read/write/edit, file-library and
-workspace tools, Skill creation/installation/adaptation, Office operations, Health, Reminders,
-Calendar, Location, SSH, image generation and Agent management) register as upstream `deferred`
-tools. The system prompt's Tools On Demand section names each deferred built-in tool of the turn,
-because the model searches only for names it knows exist. Upstream `tool_search`
+MCP capabilities and built-in tools marked `deferred` (workspace search/folder creation, file-library
+search/read/management, Skill creation/installation/adaptation/inventory, Office operations, Health,
+Reminders, Calendar, Location, SSH, desktop dispatch, HTTP requests, file downloads, image
+generation, and Agent/MCP management) register as upstream `deferred` tools. Core file tools
+(`read_file`, `write_file`, `edit_file`, `search_file_content`, `list_workspace`,
+`transcribe_audio`), web search/fetch, `run_js`, `ask_user_question`, `load_workflow`, and bound
+Skill readers remain directly exposed. The system prompt's Tools On Demand section names each
+deferred built-in tool of the turn, because the model searches only for names it knows exist. Upstream `tool_search`
 ranks names, descriptions and parameter metadata with BM25, then loads matching real tools for the next model
 request through `control.addTools`. The default result limit is eight; the query must be nonempty.
 Loaded tools remain available in that Pi conversation, including after compaction, so the prompt
@@ -246,6 +249,32 @@ Configuration changes therefore still affect the next turn only.
 Mobile exposes no shell, device working directory, dynamic extension loader, or unrestricted filesystem.
 Code Mode can call only the authorized application tools; scripts have no direct network, device,
 or filesystem access.
+
+## Delegated Subagent Capabilities
+
+Subagents run through the same Host turn-preparation pipeline under an explicit delegated scope rather
+than inheriting the full main-conversation catalog:
+
+- **Main-conversation exclusions (`delegatable: false`)**: app and Agent configuration (`agent_*`,
+  `mcp_*`, `list_installed_skills`), Skill-library mutations (`create_skill`, `find_skills`,
+  `install_skill`, `adapt_skill`), structural global file-library writes (`library_create_folder`,
+  `library_move_item`, `library_rename_item`, `library_trash_item`, `library_restore_item`), SSH
+  (`ssh_*`), desktop dispatch (`desktop_*`), direct user questions (`ask_user_question`),
+  recursive subagent orchestration, and the interactive UI card prompt (`openui-lang`) are omitted
+  on both normal execution and crash recovery.
+- **Read-only delegation (`read_only: true`)**: keeps only `effect: 'read'` capabilities, bound
+  Skill readers, `load_workflow` for plugins with surviving read tools, and pure-compute `run_js`
+  (managed binary output writes are blocked).
+- **Explicit context transfer & priming**: fresh subagents (`fork: false`) may receive parent-
+  authorized `file_entry_ids` (validated against the parent's turn resource ledger or workspace
+  before child session creation) and up to eight deferred tool names via `tools` to expose eagerly
+  on round one after all policy filters run.
+- **Inherited history (`fork: true`)**: inherits the parent branch's latest valid compaction
+  checkpoint, post-checkpoint history, referenced file grants, active Skill receipts, and loaded
+  plugin workflow guides.
+- **Approval identity**: external write or consent approvals triggered by a subagent surface in the
+  main chat dock and background reply notification labeled with the originating subagent's task
+  description.
 
 ## Controlled File Ledger
 
