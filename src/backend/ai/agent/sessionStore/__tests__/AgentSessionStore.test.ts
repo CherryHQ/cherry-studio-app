@@ -4052,7 +4052,7 @@ describe('SqliteAgentSessionStore message tree', () => {
     ).rejects.toMatchObject({ name: 'AbortError' });
   });
 
-  test('subagents.findStart restores read_only, file_entry_ids, and primed tools from persisted call input', async () => {
+  test('subagents.findStart restores normalized delegation policy from settled receipt and fails closed without it', async () => {
     const childId = uuidv7();
     const callId = 'call-subagent-1';
     const turn = await store.reserveSubmission({
@@ -4075,15 +4075,31 @@ describe('SqliteAgentSessionStore message tree', () => {
           title: 'Inspect report',
           toolRef: { source: 'meta', name: 'subagent' },
           state: 'output-available',
+          // Raw model input may hold stringified booleans coerced by Pi before execution.
           input: {
             description: 'Inspect report',
             prompt: 'Inspect report',
-            fork: true,
-            read_only: true,
+            fork: 'true',
+            read_only: 'true',
             file_entry_ids: [INPUT_FILE_ID],
             tools: ['inspect_office_file', 'read_office_content'],
           },
-          output: { value: { report: 'ok' }, artifacts: [] },
+          output: {
+            value: {
+              id: childId,
+              report: 'ok',
+              delegation: {
+                fork: true,
+                readOnly: true,
+                fileEntryIds: [INPUT_FILE_ID],
+                primedTools: ['inspect_office_file', 'read_office_content'],
+                inheritedFileEntryIds: [ARTIFACT_FILE_ID],
+                inheritedSkillIds: ['skill-1'],
+                inheritedWorkflowIds: ['plugin:feishu-1'],
+              },
+            },
+            artifacts: [],
+          },
         },
       ],
       usage: null,
@@ -4102,6 +4118,9 @@ describe('SqliteAgentSessionStore message tree', () => {
       readOnly: true,
       fileEntryIds: [INPUT_FILE_ID],
       primedTools: ['inspect_office_file', 'read_office_content'],
+      inheritedFileEntryIds: [ARTIFACT_FILE_ID],
+      inheritedSkillIds: ['skill-1'],
+      inheritedWorkflowIds: ['plugin:feishu-1'],
       runs: [
         {
           originId: turn.assistantMessage.id,
@@ -4123,6 +4142,72 @@ describe('SqliteAgentSessionStore message tree', () => {
       readOnly: true,
       fileEntryIds: [INPUT_FILE_ID],
       primedTools: ['inspect_office_file', 'read_office_content'],
+      inheritedFileEntryIds: [ARTIFACT_FILE_ID],
+      inheritedSkillIds: ['skill-1'],
+      inheritedWorkflowIds: ['plugin:feishu-1'],
     });
+
+    // Missing canonical delegation record must fail closed rather than silently loosening read_only.
+    const unverifiedChildId = uuidv7();
+    const unverifiedCallId = 'call-subagent-missing-policy';
+    const turn2 = await store.reserveSubmission({
+      sessionId,
+      parentMessageId: turn.assistantMessage.id,
+      userMessageId: uuidv7(),
+      assistantMessageId: uuidv7(),
+      userParts: [{ id: uuidv7(), type: 'text', text: 'Legacy call', state: 'done' }],
+      ...RESERVATION_FACTS,
+    });
+    await store.finalizeAssistantMessage({
+      assistantMessageId: turn2.assistantMessage.id,
+      turnId: turn2.turnId,
+      status: 'success',
+      parts: [
+        {
+          id: uuidv7(),
+          type: 'dynamic-tool',
+          toolCallId: unverifiedCallId,
+          toolName: 'subagent',
+          title: 'Missing policy',
+          toolRef: { source: 'meta', name: 'subagent' },
+          state: 'output-available',
+          input: { description: 'Missing policy', prompt: 'Missing', read_only: true },
+          output: { value: { id: unverifiedChildId, report: 'ok' }, artifacts: [] },
+        },
+      ],
+      usage: null,
+      error: null,
+      contextCheckpoint: null,
+      runtimeStats: { runtimeTiming: terminalTiming() },
+    });
+    await store.subagents!.create({
+      id: unverifiedChildId,
+      parentId: sessionId,
+      originId: turn2.assistantMessage.id,
+      callId: unverifiedCallId,
+      description: 'Missing policy',
+      modelId: MODEL_ID,
+      fork: false,
+      readOnly: true,
+      fileEntryIds: [],
+      primedTools: [],
+      inheritedFileEntryIds: [],
+      inheritedSkillIds: [],
+      inheritedWorkflowIds: [],
+      runs: [
+        {
+          originId: turn2.assistantMessage.id,
+          callId: unverifiedCallId,
+          prompt: 'Missing',
+          workspaceFolderId: null,
+          userId: uuidv7(),
+          answerId: uuidv7(),
+          state: 'queued',
+        },
+      ],
+    });
+    expect(
+      await store.subagents!.findStart(sessionId, unverifiedChildId, turn2.assistantMessage.id),
+    ).toBeUndefined();
   });
 });

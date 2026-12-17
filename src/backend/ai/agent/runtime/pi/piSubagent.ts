@@ -62,6 +62,18 @@ function receipt(task: SubagentSummary) {
   };
 }
 
+function delegationRecord(task: SubagentSummary) {
+  return {
+    fork: task.fork,
+    readOnly: task.readOnly,
+    fileEntryIds: task.fileEntryIds,
+    primedTools: task.primedTools,
+    inheritedFileEntryIds: task.inheritedFileEntryIds,
+    inheritedSkillIds: task.inheritedSkillIds,
+    inheritedWorkflowIds: task.inheritedWorkflowIds,
+  };
+}
+
 export function createPiSubagentTools(execute: Execute): ToolRegistration[] {
   return Object.entries(tools).map(([action, [schema, name, description]]): ToolRegistration => {
     const { $schema: _dialect, ...parameters } = z.toJSONSchema(schema, { io: 'input' });
@@ -75,14 +87,22 @@ export function createPiSubagentTools(execute: Execute): ToolRegistration[] {
       async execute(args, api, context): Promise<ToolExecutionResult> {
         const command = SubagentCommandSchema.parse({ ...schema.parse(args), action });
         const { result, artifacts } = await execute(command, api, context);
-        const value = Array.isArray(result) ? result.map(receipt) : receipt(result);
+        const modelValue = Array.isArray(result) ? result.map(receipt) : receipt(result);
+        const value =
+          !Array.isArray(result) && command.action === 'start'
+            ? { ...modelValue, delegation: delegationRecord(result) }
+            : modelValue;
         return {
-          output: [{ type: 'text', text: JSON.stringify(value) }],
+          output: [{ type: 'text', text: JSON.stringify(modelValue) }],
           details: {
             kind: 'cherry.meta-tool-result',
             providerName: name,
             displayName: name,
-            output: { value, artifacts },
+            output: {
+              value,
+              ...(value !== modelValue ? { modelValue } : {}),
+              artifacts,
+            },
           },
         };
       },

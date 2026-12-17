@@ -194,6 +194,9 @@ export interface SubagentStore {
         readOnly: boolean;
         fileEntryIds: string[];
         primedTools: string[];
+        inheritedFileEntryIds?: string[];
+        inheritedSkillIds?: string[];
+        inheritedWorkflowIds?: string[];
       }
     | undefined
   >;

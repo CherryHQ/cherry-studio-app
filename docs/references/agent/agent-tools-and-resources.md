@@ -264,17 +264,24 @@ than inheriting the full main-conversation catalog:
   on both normal execution and crash recovery.
 - **Read-only delegation (`read_only: true`)**: keeps only `effect: 'read'` capabilities, bound
   Skill readers, `load_workflow` for plugins with surviving read tools, and pure-compute `run_js`
-  (managed binary output writes are blocked).
+  (managed binary output writes and automatic MCP result file-library writes are suppressed).
 - **Explicit context transfer & priming**: fresh subagents (`fork: false`) may receive parent-
   authorized `file_entry_ids` (validated against the parent's turn resource ledger or workspace
-  before child session creation) and up to eight deferred tool names via `tools` to expose eagerly
-  on round one after all policy filters run.
+  before child session creation, with a minimal `## Shared Files` metadata manifest surfaced in the
+  child prompt) and up to eight deferred tool names via `tools` (including MCP tools) to expose
+  eagerly on round one after all policy filters run.
 - **Inherited history (`fork: true`)**: inherits the parent branch's latest valid compaction
-  checkpoint, post-checkpoint history, referenced file grants, active Skill receipts, and loaded
-  plugin workflow guides.
+  checkpoint, post-checkpoint history, referenced file grants (retained even after the child creates
+  its own compaction checkpoint), and the parent's point-in-time active Skill receipts and loaded
+  plugin workflow guides (including loads completed earlier in the same parent turn).
+- **Private session isolation & fail-closed continuation**: public chat submission, edit, retry,
+  fork, and turn-deletion endpoints refuse private subagent sessions; continuations restore the
+  canonical host-validated delegation record persisted in the settled `subagent` receipt and fail
+  closed if it cannot be verified.
 - **Approval identity**: external write or consent approvals triggered by a subagent surface in the
-  main chat dock and background reply notification labeled with the originating subagent's task
-  description.
+  main chat dock (with task subtitle and exact aggregate pending approval count across waiting
+  subagents) and background reply notification labeled with the originating subagent's task
+  description across suspend and resume.
 
 ## Controlled File Ledger
 

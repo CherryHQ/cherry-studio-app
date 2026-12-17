@@ -14,16 +14,19 @@ import {
 import { useBackendModule } from '@/frontend/data';
 import type { SubagentActivity } from '@/shared/contracts/agent';
 
-import { countWaitingSubagents, pendingSubagent } from './subagentStatus';
+import { countPendingSubagentApprovals, pendingSubagent } from './subagentStatus';
 
 type SubagentContextValue = {
   tasks: readonly SubagentActivity[];
   waiting?: SubagentActivity;
-  waitingCount?: number;
+  otherPendingApprovalCount?: number;
   open?: (task: SubagentActivity) => void;
 };
 const EMPTY: readonly SubagentActivity[] = [];
-const Subagents = createContext<SubagentContextValue>({ tasks: EMPTY, waitingCount: 0 });
+const Subagents = createContext<SubagentContextValue>({
+  tasks: EMPTY,
+  otherPendingApprovalCount: 0,
+});
 export function useSubagents() {
   return use(Subagents);
 }
@@ -80,19 +83,23 @@ export function SubagentProvider({
   const [currentAnswerId, setCurrentAnswerId] = useState<string>();
   const readWaiting = () =>
     pendingSubagent(running, currentAnswerId, (id) => agent.getSessionStatus(id)?.status);
-  const readWaitingCount = () =>
-    countWaitingSubagents(running, (id) => agent.getSessionStatus(id)?.status);
   const waiting = useSyncExternalStore(subscribe, readWaiting, readWaiting);
-  const waitingCount = useSyncExternalStore(subscribe, readWaitingCount, readWaitingCount);
+  const readOtherPendingApprovals = () =>
+    countPendingSubagentApprovals(running, (id) => agent.getSessionStatus(id), waiting?.id);
+  const otherPendingApprovalCount = useSyncExternalStore(
+    subscribe,
+    readOtherPendingApprovals,
+    readOtherPendingApprovals,
+  );
   if (waiting?.answerId !== currentAnswerId) setCurrentAnswerId(waiting?.answerId);
   const value = useMemo<SubagentContextValue>(
     () => ({
       tasks,
       waiting,
-      waitingCount,
+      otherPendingApprovalCount,
       open: (task) => setSelected(task.answerId),
     }),
-    [tasks, waiting, waitingCount],
+    [tasks, waiting, otherPendingApprovalCount],
   );
   const detail = selected ? tasks.find((task) => task.answerId === selected) : undefined;
   return (

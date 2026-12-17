@@ -48,6 +48,17 @@ export function isActiveSubagentRun(run: Pick<SubagentRun, 'state'>) {
   return run.state === 'running' || run.state === 'queued' || run.state === 'stopping';
 }
 
+export const SubagentDelegationSchema = z.strictObject({
+  fork: z.boolean(),
+  readOnly: z.boolean(),
+  fileEntryIds: z.array(FileEntryIdSchema).default([]),
+  primedTools: z.array(z.string().min(1)).default([]),
+  inheritedFileEntryIds: z.array(FileEntryIdSchema).default([]),
+  inheritedSkillIds: z.array(z.string().min(1)).default([]),
+  inheritedWorkflowIds: z.array(z.string().min(1)).default([]),
+});
+export type SubagentDelegation = z.infer<typeof SubagentDelegationSchema>;
+
 export const SubagentTaskSchema = z.object({
   id: z.uuid(),
   parentId: z.string(),
@@ -58,6 +69,9 @@ export const SubagentTaskSchema = z.object({
   readOnly: z.boolean().default(false),
   fileEntryIds: z.array(FileEntryIdSchema).default([]),
   primedTools: z.array(z.string()).default([]),
+  inheritedFileEntryIds: z.array(FileEntryIdSchema).default([]),
+  inheritedSkillIds: z.array(z.string()).default([]),
+  inheritedWorkflowIds: z.array(z.string()).default([]),
   modelId: UniqueModelIdSchema,
   runs: z.array(SubagentRunSchema).min(1),
 });

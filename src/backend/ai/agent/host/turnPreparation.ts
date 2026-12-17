@@ -49,6 +49,7 @@ import type { AppLanguage } from '@/shared/utils/languages';
 
 import {
   createTurnResourceLedger,
+  type ManagedFileFact,
   type ManagedFileResolver,
   type TurnResourceLedger,
 } from '../resources/managedFileResolver';
@@ -145,6 +146,9 @@ export type TurnPreparationDependencies = {
         parentId: string;
         originId: string;
         fileEntryIds?: readonly string[];
+        inheritedFileEntryIds?: readonly string[];
+        inheritedSkillIds?: readonly string[];
+        inheritedWorkflowIds?: readonly string[];
       }
     | undefined;
   systemCapabilities: SystemCapabilitySource;
@@ -173,6 +177,8 @@ export type TurnPlan = {
   delegated?: boolean;
   readOnlyTools?: boolean;
   authorizedFileEntryIds?: readonly string[];
+  inheritedFileEntryIds?: readonly string[];
+  sharedFiles?: readonly ManagedFileFact[];
   subagents?: boolean;
   imageGeneration?: AgentImageGenerationPlan;
   resources: TurnResourceLedger;
@@ -270,6 +276,12 @@ export type TurnScope = {
   readOnlyTools?: boolean;
   /** Parent-authorized managed file IDs explicitly granted to a delegated task. */
   authorizedFileEntryIds?: readonly string[];
+  /** Parent file grants snapshotted when a forked subagent started. */
+  inheritedFileEntryIds?: readonly string[];
+  /** Parent active Skill IDs snapshotted when a forked subagent started. */
+  inheritedSkillIds?: readonly string[];
+  /** Parent loaded plugin workflow IDs snapshotted when a forked subagent started. */
+  inheritedWorkflowIds?: readonly string[];
   /** Deferred tool names to expose eagerly in the turn's first round. */
   primedTools?: readonly string[];
   recovering?: boolean;
@@ -297,8 +309,10 @@ async function resolveInheritedContext(
       contextTokensStale: ownContextTokensStale,
     };
   }
-  const granted = task.fileEntryIds ?? [];
-  if (!task.fork || ownCheckpoint) {
+  const granted = [
+    ...new Set([...(task.fileEntryIds ?? []), ...(task.inheritedFileEntryIds ?? [])]),
+  ];
+  if (!task.fork) {
     return {
       storedTurnContext: granted.length
         ? {
@@ -312,6 +326,28 @@ async function resolveInheritedContext(
   }
   const origin = await dependencies.store.getMessage?.(task.parentId, task.originId);
   if (!origin?.parentId) fail('MESSAGE_NOT_FOUND', 'Missing delegation question.');
+  if (ownCheckpoint) {
+    // Own compaction checkpoint supersedes parent message replay, never inherited file grants.
+    const parentReferenced =
+      task.inheritedFileEntryIds !== undefined
+        ? []
+        : (
+            await dependencies.store.loadRuntimeTurnContext(task.parentId, null, origin.parentId, {
+              includeReferencedFiles: true,
+              signal,
+            })
+          ).referencedFileEntryIds;
+    return {
+      storedTurnContext: {
+        ...own,
+        referencedFileEntryIds: [
+          ...new Set([...parentReferenced, ...granted, ...own.referencedFileEntryIds]),
+        ],
+      },
+      runtimeContextCheckpoint: ownCheckpoint,
+      contextTokensStale: ownContextTokensStale,
+    };
+  }
   const prefix = await loadTurnContext(
     dependencies,
     task.parentId,
@@ -595,7 +631,10 @@ export async function prepareQueuedTurn(
   activeConfiguration: RuntimeConversationConfiguration,
   signal: AbortSignal,
   workspaceFolderId?: string | null,
-  scope: Pick<TurnScope, 'delegated' | 'readOnlyTools' | 'authorizedFileEntryIds'> = {},
+  scope: Pick<
+    TurnScope,
+    'delegated' | 'readOnlyTools' | 'authorizedFileEntryIds' | 'inheritedFileEntryIds'
+  > = {},
 ): Promise<TurnPlan> {
   const { session, configuredAgent } = await loadTurnAgent(
     dependencies,
@@ -646,9 +685,10 @@ export async function prepareQueuedTurn(
     signal,
   );
   const grantedFiles = scope.authorizedFileEntryIds ?? [];
+  const inheritedFiles = scope.inheritedFileEntryIds ?? [];
   const resources = createTurnResourceLedger(
     inputFiles,
-    [...new Set([...grantedFiles, ...referencedFileEntryIds])],
+    [...new Set([...grantedFiles, ...inheritedFiles, ...referencedFileEntryIds])],
     availableFiles,
   );
   const agent = { ...configuredAgent, model, options };
@@ -728,6 +768,7 @@ export async function prepareQueuedTurn(
     ...(scope.delegated ? { delegated: true } : {}),
     ...(scope.readOnlyTools ? { readOnlyTools: true } : {}),
     ...(grantedFiles.length ? { authorizedFileEntryIds: grantedFiles } : {}),
+    ...(inheritedFiles.length ? { inheritedFileEntryIds: inheritedFiles } : {}),
     inferenceSnapshot,
     modelPreflight,
     runtimeContextCheckpoint: null,
@@ -796,9 +837,16 @@ export async function prepareResolvedTurn(
   const delegatedFiles = [
     ...new Set([...(scope.authorizedFileEntryIds ?? []), ...(inherited?.fileEntryIds ?? [])]),
   ];
+  const inheritedForkFiles = [
+    ...new Set([
+      ...(scope.inheritedFileEntryIds ?? []),
+      ...(inherited?.inheritedFileEntryIds ?? []),
+    ]),
+  ];
+  const extraFiles = [...new Set([...delegatedFiles, ...inheritedForkFiles])];
   let mergedAvailableFiles = availableFiles;
-  if (delegatedFiles.length > 0) {
-    const missingIds = delegatedFiles
+  if (extraFiles.length > 0) {
+    const missingIds = extraFiles
       .map((id) => FileEntryIdSchema.safeParse(id))
       .flatMap((result) =>
         result.success && !availableFiles.has(result.data) ? [result.data] : [],
@@ -808,9 +856,15 @@ export async function prepareResolvedTurn(
       mergedAvailableFiles = new Map([...availableFiles, ...resolved]);
     }
   }
+  const sharedFiles = delegatedFiles.flatMap((id) => {
+    const parsedId = FileEntryIdSchema.safeParse(id);
+    if (!parsedId.success) return [];
+    const resolved = mergedAvailableFiles.get(parsedId.data);
+    return resolved ? [resolved] : [];
+  });
   const resources = createTurnResourceLedger(
     inputFiles,
-    [...new Set([...delegatedFiles, ...storedTurnContext.referencedFileEntryIds])],
+    [...new Set([...extraFiles, ...storedTurnContext.referencedFileEntryIds])],
     mergedAvailableFiles,
   );
 
@@ -940,6 +994,7 @@ export async function prepareResolvedTurn(
             },
             signal,
             session.workspaceFolderId ?? null,
+            ...(scope.delegated && scope.readOnlyTools ? [{ readOnly: true }] : []),
           ),
           signal,
         );
@@ -964,7 +1019,17 @@ export async function prepareResolvedTurn(
     await Promise.all([resolveSystemTools(), resolveConfiguredTools()]);
   }
   if (canUseSkills) {
-    skills = await resolveTurnSkills(dependencies, agent, parsed.skillIds ?? [], receipts, signal);
+    const inheritedSkillIds = [
+      ...new Set([...(scope.inheritedSkillIds ?? []), ...(inherited?.inheritedSkillIds ?? [])]),
+    ];
+    skills = await resolveTurnSkills(
+      dependencies,
+      agent,
+      parsed.skillIds ?? [],
+      receipts,
+      signal,
+      inheritedSkillIds,
+    );
     const live = scope.liveSkills?.agentId === agent.id ? scope.liveSkills : undefined;
     const offers =
       !scope.delegated &&
@@ -1138,15 +1203,23 @@ export async function prepareResolvedTurn(
         : Promise.resolve([]),
       raceAbort(dependencies.store.loadWorkflowLoads(parsed.sessionId, scope.through), signal),
     ]);
+    const inheritedWorkflowIds = [
+      ...new Set([
+        ...(scope.inheritedWorkflowIds ?? []),
+        ...(inherited?.inheritedWorkflowIds ?? []),
+      ]),
+    ];
     workflowInstructions = restoreLoadedWorkflows(workflows, [
-      ...new Set([...inheritedLoads, ...ownLoads]),
+      ...new Set([...inheritedLoads, ...inheritedWorkflowIds, ...ownLoads]),
     ]);
   }
   // Prime explicitly requested deferred tools after every policy filter so priming never widens access.
   if (scope.primedTools?.length) {
     const primed = new Set(scope.primedTools);
     tools = tools.map((tool) =>
-      tool.deferred && primed.has(tool.providerName) ? { ...tool, deferred: false } : tool,
+      (tool.deferred ?? tool.ref.source === 'mcp') && primed.has(tool.providerName)
+        ? { ...tool, deferred: false }
+        : tool,
     );
   }
   const webTools = runtime.descriptor.capabilities.tools
@@ -1197,6 +1270,8 @@ export async function prepareResolvedTurn(
     ...(scope.delegated ? { delegated: true } : {}),
     ...(scope.readOnlyTools ? { readOnlyTools: true } : {}),
     ...(delegatedFiles.length ? { authorizedFileEntryIds: delegatedFiles } : {}),
+    ...(inheritedForkFiles.length ? { inheritedFileEntryIds: inheritedForkFiles } : {}),
+    ...(sharedFiles.length ? { sharedFiles } : {}),
     ...(canUseTools && !scope.readOnlyTools && !scope.delegated ? { subagents: true } : {}),
     resources,
     runtimeContextCheckpoint,
@@ -1515,6 +1590,7 @@ async function resolveTurnSkills(
   skillIds: readonly string[],
   activations: readonly SkillActivation[],
   signal: AbortSignal,
+  inheritedSkillIds: readonly string[] = [],
 ): Promise<TurnSkillPlan> {
   if (!dependencies.skills) {
     if (skillIds.length > 0) {
@@ -1554,10 +1630,24 @@ async function resolveTurnSkills(
   }
   // Earlier activations stay active while their Skill remains usable; a
   // removed or disabled Skill simply stops contributing instructions.
+  const inheritedActivations: SkillActivation[] = inheritedSkillIds.flatMap((skillId) => {
+    const entry = scope.entries.find((candidate) => candidate.id === skillId);
+    return entry
+      ? [
+          {
+            skillId: entry.id,
+            name: entry.name,
+            contentHash: entry.contentHash,
+            origin: 'automatic' as const,
+          },
+        ]
+      : [];
+  });
   const active = new Map<string, { entry: SkillTurnEntry; instructions: string }>();
-  for (const activation of activations.toReversed()) {
+  for (const activation of [...inheritedActivations, ...activations].toReversed()) {
     if (selected.length + active.size >= SKILL_ACTIVE_MAX_ENTRIES) break;
     if (
+      active.has(activation.skillId) ||
       !isSkillActivationCurrent(activation, scope) ||
       selected.some(({ entry }) => entry.id === activation.skillId)
     )

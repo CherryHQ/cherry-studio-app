@@ -23,7 +23,7 @@ import { ConversationInteractionHost } from './ConversationInteractionDock';
 
 // Keep the parent composer mounted. Only the decision card switches session and responder.
 export function LocalInteractionHost(props: ComponentProps<typeof ConversationInteractionHost>) {
-  const { waiting, waitingCount = 0 } = useSubagents();
+  const { waiting, otherPendingApprovalCount = 0 } = useSubagents();
   const { client, onSessionChanged } = useAgentChatClient();
   const [presentedAnswerId, setPresentedAnswerId] = useState<string>();
   const { freshness, interactions } = props.snapshot;
@@ -56,7 +56,7 @@ export function LocalInteractionHost(props: ComponentProps<typeof ConversationIn
   return (
     <ConversationInteractionHost
       {...props}
-      extraPendingCount={owner ? Math.max(0, waitingCount - 1) : 0}
+      extraPendingCount={owner ? otherPendingApprovalCount : 0}
       sessionId={owner?.id ?? props.sessionId}
       snapshot={snapshot}
       sourceLabel={owner?.description}

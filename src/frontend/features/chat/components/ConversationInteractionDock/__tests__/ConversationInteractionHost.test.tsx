@@ -52,11 +52,14 @@ const mockChild = {
 };
 const mockAnswers = jest.fn((id?: string) => ({ answers: new Map(), isError: Boolean(id) }));
 let mockChildSnapshot: ConversationSnapshot;
-let mockWaitingCount = 1;
+let mockOtherPendingApprovalCount = 0;
 jest.mock('@/frontend/components/Message', () => ({ AssistantMessage: () => null }));
 jest.mock('@/frontend/components/Subagent', () => ({
   ...jest.requireActual('@/frontend/components/Subagent/subagentStatus'),
-  useSubagents: () => ({ waiting: mockChild, waitingCount: mockWaitingCount }),
+  useSubagents: () => ({
+    waiting: mockChild,
+    otherPendingApprovalCount: mockOtherPendingApprovalCount,
+  }),
 }));
 jest.mock('../../../runtime', () => ({
   useAgentChatClient: () => ({}),
@@ -721,10 +724,10 @@ it('keeps the child question step and typed answers while both observations refr
   expect(queryByTestID('user-question-dock')).toHaveLength(0);
 });
 
-it('labels a subagent approval dock and collapsed banner with its task description and sibling pending count', async () => {
+it('labels a subagent approval dock and collapsed banner with its task description and aggregate pending approval count', async () => {
   const parent = fixture();
   const child = fixture();
-  mockWaitingCount = 2;
+  mockOtherPendingApprovalCount = 2;
   mockChildSnapshot = child.snapshot;
   parent.update({ ...parent.snapshot, interactions: [] });
   try {
@@ -742,7 +745,7 @@ it('labels a subagent approval dock and collapsed banner with its task descripti
       }).length,
     ).toBeGreaterThan(0);
   } finally {
-    mockWaitingCount = 1;
+    mockOtherPendingApprovalCount = 0;
   }
 });
 

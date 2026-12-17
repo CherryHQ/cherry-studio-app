@@ -337,6 +337,12 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
     if (exact) return exact.id;
     const matches = pool.filter((model) => model.modelId === name || model.name === name);
     if (matches.length === 1) return matches[0]!.id;
+    if (matches.length > 1) {
+      const suggestions = matches.slice(0, 10).map((m) => m.id);
+      throw new Error(
+        `Specify an enabled model by its unique provider::model ID. Available: ${suggestions.join(', ')}.`,
+      );
+    }
 
     if (
       allowedSet &&
@@ -351,16 +357,14 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
     }
 
     const query = name.toLowerCase();
-    const candidates = (
-      matches.length > 1
-        ? matches
-        : pool.filter(
-            (model) =>
-              model.id.toLowerCase().includes(query) ||
-              model.modelId.toLowerCase().includes(query) ||
-              model.name.toLowerCase().includes(query),
-          )
-    ).slice(0, 10);
+    const candidates = pool
+      .filter(
+        (model) =>
+          model.id.toLowerCase().includes(query) ||
+          model.modelId.toLowerCase().includes(query) ||
+          model.name.toLowerCase().includes(query),
+      )
+      .slice(0, 10);
     const suggestions = (candidates.length ? candidates : pool.slice(0, 10)).map((m) => m.id);
     throw new Error(
       suggestions.length

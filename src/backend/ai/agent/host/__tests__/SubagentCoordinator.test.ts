@@ -238,7 +238,21 @@ test('a restarted coordinator checks the requested branch without reading tool r
       title: 'Research',
       state: 'output-available',
       input: { prompt: 'Research' },
-      output: { value: {}, artifacts: [] },
+      output: {
+        value: {
+          id: child!.id,
+          delegation: {
+            fork: false,
+            readOnly: false,
+            fileEntryIds: [],
+            primedTools: [],
+            inheritedFileEntryIds: [],
+            inheritedSkillIds: [],
+            inheritedWorkflowIds: [],
+          },
+        },
+        artifacts: [],
+      },
     },
   ]);
   const next = uuid();
@@ -627,7 +641,21 @@ test('preserves read_only, file_entry_ids, and primed tools across start and res
         file_entry_ids: [fileId],
         tools: ['inspect_office_file'],
       },
-      output: { value: { id: child!.id }, artifacts: [] },
+      output: {
+        value: {
+          id: child!.id,
+          delegation: {
+            fork: false,
+            readOnly: true,
+            fileEntryIds: [fileId],
+            primedTools: ['inspect_office_file'],
+            inheritedFileEntryIds: [],
+            inheritedSkillIds: [],
+            inheritedWorkflowIds: [],
+          },
+        },
+        artifacts: [],
+      },
     },
   ]);
   const followOrigin = uuid();

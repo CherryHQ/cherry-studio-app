@@ -2263,6 +2263,11 @@ describe('Skill turn preparation', () => {
           ...tool('mcp_feishu_read', 'ask'),
           ref: { source: 'mcp', serverId: 'feishu-1', rawToolName: 'read' },
           effect: 'read',
+        },
+        {
+          ...tool('mcp_feishu_search', 'ask'),
+          ref: { source: 'mcp', serverId: 'feishu-1', rawToolName: 'search' },
+          effect: 'read',
           deferred: true,
         },
         {
@@ -2297,7 +2302,12 @@ describe('Skill turn preparation', () => {
         delegated: true,
         readOnlyTools: true,
         authorizedFileEntryIds: [FILE_ENTRY_ID],
-        primedTools: ['inspect_office_file', 'create_workbook', 'desktop_dispatch_task'],
+        primedTools: [
+          'inspect_office_file',
+          'mcp_feishu_read',
+          'create_workbook',
+          'desktop_dispatch_task',
+        ],
       },
     );
 
@@ -2305,11 +2315,21 @@ describe('Skill turn preparation', () => {
     expect(harness.getSystemTools).toHaveBeenCalledWith(
       expect.objectContaining({ delegated: true }),
     );
+    expect(harness.resolveRuntimeTools).toHaveBeenCalledWith(
+      AGENT_ID,
+      expect.any(Function),
+      expect.any(AbortSignal),
+      null,
+      { readOnly: true },
+    );
     expect(plan.delegated).toBe(true);
     expect(plan.readOnlyTools).toBe(true);
     expect(plan.subagents).toBeUndefined();
     expect(plan.resources.fileEntryIds.has(FILE_ENTRY_ID)).toBe(true);
     expect(plan.resources.availableFiles.has(FILE_ENTRY_ID)).toBe(true);
+    expect(plan.sharedFiles).toEqual([
+      expect.objectContaining({ fileEntryId: FILE_ENTRY_ID, name: 'notes.txt' }),
+    ]);
     const names = plan.tools.map((item) => item.providerName);
     expect(names).toEqual(
       expect.arrayContaining([
@@ -2342,6 +2362,12 @@ describe('Skill turn preparation', () => {
     }
     expect(plan.tools.find((item) => item.providerName === 'inspect_office_file')?.deferred).toBe(
       false,
+    );
+    expect(plan.tools.find((item) => item.providerName === 'mcp_feishu_read')?.deferred).toBe(
+      false,
+    );
+    expect(plan.tools.find((item) => item.providerName === 'mcp_feishu_search')?.deferred).toBe(
+      true,
     );
     expect(plan.pluginGuides.map((guide) => guide.serverId)).toEqual(['feishu-1']);
     expect(plan.mcpNamespaces.map((ns) => ns.serverId)).toEqual(['feishu-1']);
@@ -2476,6 +2502,41 @@ describe('Skill turn preparation', () => {
     expect(followUp.workflowInstructions).toEqual([
       { key: 'workflow:plugin:feishu-1', text: expect.stringContaining('Feishu workflow body') },
     ]);
+
+    // When the child later has its own compaction checkpoint, rebuilding skips parent history
+    // replay but still retains parent-inherited file grants.
+    const childCheckpoint = {
+      version: 1 as const,
+      anchorTurnId: 'child-turn-1',
+      payload: { kind: 'pi', messages: [] },
+    };
+    harness.getLatestContextCheckpoint.mockImplementation(async (sid) =>
+      sid === SESSION_ID
+        ? { assistantMessageId: 'child-answer-1', checkpoint: childCheckpoint }
+        : { assistantMessageId: 'older-answer', checkpoint },
+    );
+    harness.loadRuntimeTurnContext.mockImplementation(async (sid, afterTurnId) =>
+      sid === parentId && afterTurnId === null
+        ? {
+            anchorFound: true,
+            hasMessages: true,
+            history: [],
+            referencedFileEntryIds: [FILE_ENTRY_ID],
+          }
+        : sid === SESSION_ID
+          ? { anchorFound: true, hasMessages: true, history: [], referencedFileEntryIds: [] }
+          : EMPTY_CONTEXT,
+    );
+    const rebuiltAfterCompaction = await prepareTurn(
+      harness.dependencies,
+      textInput(),
+      new AbortController().signal,
+      undefined,
+      { delegated: true },
+    );
+    expect(rebuiltAfterCompaction.runtimeContextCheckpoint).toEqual(childCheckpoint);
+    expect(rebuiltAfterCompaction.history).toEqual([]);
+    expect(rebuiltAfterCompaction.resources.fileEntryIds.has(FILE_ENTRY_ID)).toBe(true);
   });
 });
 
@@ -2527,6 +2588,9 @@ function createHarness() {
     async (
       _agentId: string,
       _onUnavailable?: (warning: string) => void,
+      _signal?: AbortSignal,
+      _workspaceFolderId?: string | null,
+      _options?: { readOnly?: boolean },
     ): Promise<{
       tools: RuntimeTool[];
       pluginGuides: PluginGuideSnapshot[];

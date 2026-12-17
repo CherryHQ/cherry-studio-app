@@ -459,9 +459,20 @@ test('delegated subagents omit generative UI instructions and get dedicated task
     appLanguage: 'en-US',
     delegated: true,
     readOnly: true,
+    sharedFiles: [
+      {
+        fileEntryId: '00000000-0000-7000-8000-000000000010',
+        name: 'budget.xlsx',
+        mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        size: 4096,
+      },
+    ],
     tools: [tool('read_file'), tool('inspect_office_file')],
   });
   expect(readOnly).toContain('This task is read-only');
+  expect(readOnly).toContain('## Shared Files');
+  expect(readOnly).toContain('00000000-0000-7000-8000-000000000010');
+  expect(readOnly).toContain('budget.xlsx');
   expect(readOnly).toContain('Use Office tools for Office packages');
   expect(readOnly).not.toContain('Write only when the user explicitly asks');
 });

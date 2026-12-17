@@ -183,6 +183,8 @@ type LiveSession = {
   lane: RuntimeLane;
   /** Private conversations surface decisions through the parent's single background reply. */
   parentSessionId?: string;
+  /** Persisted task description (`agent_session.name`) for child approval attribution across restarts. */
+  subagentDescription?: string;
   waiters: Set<{ requestId: string; resolve: () => void; reject: (error: unknown) => void }>;
   users: Set<string>;
   /** Steered queued assistant placeholders already announced to live listeners. */
@@ -582,6 +584,15 @@ export class DurableAgentHost implements AgentProtocol {
     }
   }
 
+  private async assertPublicSession(sessionId: string): Promise<void> {
+    if (await this.store.subagents?.parentId(sessionId)) {
+      fail(
+        'CAPABILITY_UNSUPPORTED',
+        'Delegated task sessions can only be continued through the parent conversation.',
+      );
+    }
+  }
+
   private async submitSubagent(
     task: SubagentTask,
     run: SubagentRun,
@@ -602,6 +613,9 @@ export class DurableAgentHost implements AgentProtocol {
       delegated: true,
       readOnlyTools: task.readOnly,
       authorizedFileEntryIds: task.fileEntryIds,
+      inheritedFileEntryIds: task.inheritedFileEntryIds,
+      inheritedSkillIds: task.inheritedSkillIds,
+      inheritedWorkflowIds: task.inheritedWorkflowIds,
       primedTools: task.primedTools,
     });
     signal.throwIfAborted();
@@ -638,23 +652,40 @@ export class DurableAgentHost implements AgentProtocol {
             const turn = await this.loadOwningTurn(identity);
             const workspaceFolderId =
               DurableTurnMetadataSchema.parse(turn.metadata).workspaceFolderId ?? null;
-            if (
-              command.action === 'start' &&
-              command.file_entry_ids?.length &&
-              !(await this.store.getSession(call.sessionId))
-            ) {
-              await this.authorizeSubagentFiles(
-                identity,
-                command.file_entry_ids,
-                workspaceFolderId,
-                signal,
-              );
+            const key = executionKey(identity, identity.requestId);
+            if (command.action === 'message' || command.action === 'retry') {
+              await this.completedPartWrites.get(key)?.writeChain;
+              signal.throwIfAborted();
+            }
+            let inheritedFileEntryIds = call.inheritedFileEntryIds;
+            if (command.action === 'start' && !(await this.store.getSession(call.sessionId))) {
+              if (command.file_entry_ids?.length) {
+                await this.authorizeSubagentFiles(
+                  identity,
+                  command.file_entry_ids,
+                  workspaceFolderId,
+                  signal,
+                );
+              }
+              if (command.fork) {
+                const parentFiles = [
+                  ...(call.inheritedFileEntryIds ?? []),
+                  ...(await this.conversations.resourceFileEntryIds(identity)),
+                  ...(this.prepared.get(key)?.plan.resources.fileEntryIds ?? []),
+                  ...(this.admittedResources.get(key)?.files ?? []),
+                ];
+                inheritedFileEntryIds = [...new Set(parentFiles)].flatMap((id) => {
+                  const parsed = FileEntryIdSchema.safeParse(id);
+                  return parsed.success ? [parsed.data] : [];
+                });
+              }
             }
             return this.subagents!.invoke(
               {
                 parentId: identity.sessionId,
                 originId: turn.assistantMessageId,
                 ...call,
+                ...(inheritedFileEntryIds ? { inheritedFileEntryIds } : {}),
                 workspaceFolderId,
               },
               command,
@@ -1491,13 +1522,21 @@ export class DurableAgentHost implements AgentProtocol {
     ownerSignal?: AbortSignal,
     delegation?: Pick<
       TurnScope,
-      'workspaceFolderId' | 'delegated' | 'readOnlyTools' | 'authorizedFileEntryIds' | 'primedTools'
+      | 'workspaceFolderId'
+      | 'delegated'
+      | 'readOnlyTools'
+      | 'authorizedFileEntryIds'
+      | 'inheritedFileEntryIds'
+      | 'inheritedSkillIds'
+      | 'inheritedWorkflowIds'
+      | 'primedTools'
     >,
   ) {
     return this.admit(
       parsed.sessionId,
       'turn',
       async (signal) => {
+        if (!delegation?.delegated) await this.assertPublicSession(parsed.sessionId);
         const current = await this.syncSession(parsed.sessionId);
         const session = await this.requireSession(parsed.sessionId);
         return this.submitAdmitted(
@@ -1520,7 +1559,14 @@ export class DurableAgentHost implements AgentProtocol {
     signal: AbortSignal,
     delegation?: Pick<
       TurnScope,
-      'workspaceFolderId' | 'delegated' | 'readOnlyTools' | 'authorizedFileEntryIds' | 'primedTools'
+      | 'workspaceFolderId'
+      | 'delegated'
+      | 'readOnlyTools'
+      | 'authorizedFileEntryIds'
+      | 'inheritedFileEntryIds'
+      | 'inheritedSkillIds'
+      | 'inheritedWorkflowIds'
+      | 'primedTools'
     >,
   ) {
     const quote = parsed.parts.find((part) => part.type === 'text' && part.quotes);
@@ -1552,6 +1598,15 @@ export class DurableAgentHost implements AgentProtocol {
       ...(delegated ? { delegated: true } : {}),
       ...(delegation?.authorizedFileEntryIds?.length
         ? { authorizedFileEntryIds: delegation.authorizedFileEntryIds }
+        : {}),
+      ...(delegation?.inheritedFileEntryIds?.length
+        ? { inheritedFileEntryIds: delegation.inheritedFileEntryIds }
+        : {}),
+      ...(delegation?.inheritedSkillIds?.length
+        ? { inheritedSkillIds: delegation.inheritedSkillIds }
+        : {}),
+      ...(delegation?.inheritedWorkflowIds?.length
+        ? { inheritedWorkflowIds: delegation.inheritedWorkflowIds }
         : {}),
       ...(delegation?.primedTools?.length ? { primedTools: delegation.primedTools } : {}),
     };
@@ -1587,6 +1642,7 @@ export class DurableAgentHost implements AgentProtocol {
           delegated: scope.delegated,
           readOnlyTools: scope.readOnlyTools,
           authorizedFileEntryIds: scope.authorizedFileEntryIds,
+          inheritedFileEntryIds: scope.inheritedFileEntryIds,
         },
       );
       return { ...choice, reuseActiveConfiguration: true, plan, input };
@@ -2144,6 +2200,7 @@ export class DurableAgentHost implements AgentProtocol {
                 ...new Set([
                   ...plan.resources.inputFiles.keys(),
                   ...(plan.authorizedFileEntryIds ?? []),
+                  ...(plan.inheritedFileEntryIds ?? []),
                 ]),
               ],
               hasHistoryBeforeActiveTurn: plan.hasMessages,
@@ -2263,7 +2320,7 @@ export class DurableAgentHost implements AgentProtocol {
           configuration,
           ...(plan.history.length > 0 ||
           plan.runtimeContextCheckpoint ||
-          Boolean(plan.authorizedFileEntryIds?.length)
+          Boolean(plan.authorizedFileEntryIds?.length || plan.inheritedFileEntryIds?.length)
             ? {
                 history: {
                   history: toRuntimeHistory(
@@ -2324,6 +2381,7 @@ export class DurableAgentHost implements AgentProtocol {
         mode: plan.agent.mode,
         delegated: plan.delegated,
         readOnly: plan.readOnlyTools,
+        sharedFiles: plan.sharedFiles,
         appLanguage: this.ports.appLanguage(),
         tools: plan.tools,
         pluginGuides: plan.pluginGuides,
@@ -2337,6 +2395,7 @@ export class DurableAgentHost implements AgentProtocol {
     const parsed = AgentForkSessionInputSchema.parse(input);
     this.assertIdle(parsed.sessionId);
     return this.admit(parsed.sessionId, 'command', async () => {
+      await this.assertPublicSession(parsed.sessionId);
       await this.syncSession(parsed.sessionId, true);
       return this.copySession(parsed);
     });
@@ -2395,6 +2454,7 @@ export class DurableAgentHost implements AgentProtocol {
     const parsed = AgentRetryMessageInputSchema.parse(input);
     this.assertIdle(parsed.sessionId);
     return this.admit(parsed.sessionId, 'turn', async (signal) => {
+      await this.assertPublicSession(parsed.sessionId);
       const current = await this.syncSession(parsed.sessionId, true);
       const source = await this.requireSession(parsed.sessionId);
       const assistant = await this.store.getMessage(source.id, parsed.messageId);
@@ -2542,6 +2602,7 @@ export class DurableAgentHost implements AgentProtocol {
     const parsed = AgentEditUserMessageInputSchema.parse(input);
     this.assertIdle(parsed.sessionId);
     return this.admit(parsed.sessionId, 'turn', async (signal) => {
+      await this.assertPublicSession(parsed.sessionId);
       const current = await this.syncSession(parsed.sessionId, true);
       const session = await this.requireSession(parsed.sessionId);
       const edited = await this.store.getMessage(session.id, parsed.messageId);
@@ -2581,6 +2642,7 @@ export class DurableAgentHost implements AgentProtocol {
     const parsed = AgentEditMessageInputSchema.parse(input);
     this.assertIdle(parsed.sessionId);
     return this.admit(parsed.sessionId, 'command', async (signal) => {
+      await this.assertPublicSession(parsed.sessionId);
       const current = await this.syncSession(parsed.sessionId, true);
       const session = await this.requireSession(parsed.sessionId);
       const message = await this.store.getMessage(session.id, parsed.messageId);
@@ -2676,6 +2738,7 @@ export class DurableAgentHost implements AgentProtocol {
     const parsed = AgentDeleteTurnInputSchema.parse(input);
     this.assertIdle(parsed.sessionId);
     return this.admit(parsed.sessionId, 'command', async () => {
+      await this.assertPublicSession(parsed.sessionId);
       await this.syncSession(parsed.sessionId, true, { retireObsolete: false });
       const removed = await this.store.listTurnMessages(parsed.sessionId, parsed.turnId);
       const affectedParents = new Set(removed.map((row) => row.parentId ?? null));
@@ -3632,7 +3695,8 @@ export class DurableAgentHost implements AgentProtocol {
     if (approval) {
       const taskDescription =
         approval.sessionId !== ownerId
-          ? this.subagents?.get(approval.sessionId)?.description
+          ? (this.subagents?.get(approval.sessionId)?.description ??
+            this.liveStates(approval.sessionId)[0]?.subagentDescription)
           : undefined;
       background.setInteraction({
         kind: 'approval',
@@ -4180,9 +4244,14 @@ export class DurableAgentHost implements AgentProtocol {
       'ai.observe',
       { sessionId: lane.sessionId },
       async () => {
+        const parentSessionId = (await this.store.subagents?.parentId(lane.sessionId)) ?? undefined;
+        const subagentDescription = parentSessionId
+          ? (await this.store.getSession(lane.sessionId))?.name || undefined
+          : undefined;
         const state: LiveSession = {
           lane,
-          parentSessionId: (await this.store.subagents?.parentId(lane.sessionId)) ?? undefined,
+          parentSessionId,
+          subagentDescription,
           waiters: new Set(),
           users: new Set(),
           queuedAssistants: new Set(),
@@ -4979,7 +5048,12 @@ export class DurableAgentHost implements AgentProtocol {
       return;
     if (state) state.turn = turn.endedAt === null ? turn : null;
     this.publish(sessionId, { type: 'turn.updated', turn });
-    this.setStatus(sessionId, { turnId: turn.id, status: turn.status });
+    const pendingApprovalCount = state ? pendingApprovals(state).length : 0;
+    this.setStatus(sessionId, {
+      turnId: turn.id,
+      status: turn.status,
+      ...(pendingApprovalCount > 0 ? { pendingApprovalCount } : {}),
+    });
   }
 
   private async waitForOwner(lane: RuntimeLane, requestId: string, signal: AbortSignal) {
@@ -5045,7 +5119,12 @@ export class DurableAgentHost implements AgentProtocol {
   }
   private setStatus(sessionId: string, status: AgentSessionStatus | null) {
     const previous = this.statuses.get(sessionId);
-    if (previous?.turnId === status?.turnId && previous?.status === status?.status) return;
+    if (
+      previous?.turnId === status?.turnId &&
+      previous?.status === status?.status &&
+      previous?.pendingApprovalCount === status?.pendingApprovalCount
+    )
+      return;
     // Terminal outcomes are recorded by persistence, independently of the current UI status.
     if (
       status &&

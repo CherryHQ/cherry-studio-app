@@ -1,7 +1,7 @@
 import type { SubagentActivity } from '@/shared/contracts/agent';
 
 import {
-  countWaitingSubagents,
+  countPendingSubagentApprovals,
   pendingSubagent,
   subagentStatus,
   summarizeSubagents,
@@ -114,14 +114,19 @@ test('stopped work leaves no running count or stale confirmation', () => {
   });
 });
 
-test('countWaitingSubagents counts distinct running tasks awaiting approval or input', () => {
+test('countPendingSubagentApprovals sums exact approval counts across distinct sibling tasks', () => {
   const a1 = task('a', 'running');
   const a2 = { ...task('a', 'running'), answerId: 'result-a-2' };
   const b = task('b', 'running');
   const c = task('c', 'running');
-  expect(
-    countWaitingSubagents([a1, a2, b, c], (id) =>
-      id === 'a' ? 'awaiting-approval' : id === 'b' ? 'awaiting-input' : 'running',
-    ),
-  ).toBe(2);
+  const read = (id: string) =>
+    id === 'a'
+      ? { status: 'awaiting-approval' as const, pendingApprovalCount: 1 }
+      : id === 'b'
+        ? { status: 'awaiting-approval' as const, pendingApprovalCount: 2 }
+        : { status: 'running' as const };
+  // Showing A (1 local) + other(B=2) = 3; showing B (2 local) + other(A=1) = 3.
+  expect(1 + countPendingSubagentApprovals([a1, a2, b, c], read, 'a')).toBe(3);
+  expect(2 + countPendingSubagentApprovals([a1, a2, b, c], read, 'b')).toBe(3);
+  expect(countPendingSubagentApprovals([a1, a2, b, c], read)).toBe(3);
 });

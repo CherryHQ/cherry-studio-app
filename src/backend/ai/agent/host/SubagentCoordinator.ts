@@ -305,6 +305,9 @@ export class SubagentCoordinator implements SubagentProtocol {
       readOnly: start.readOnly,
       fileEntryIds: start.fileEntryIds,
       primedTools: start.primedTools,
+      inheritedFileEntryIds: start.inheritedFileEntryIds ?? [],
+      inheritedSkillIds: start.inheritedSkillIds ?? [],
+      inheritedWorkflowIds: start.inheritedWorkflowIds ?? [],
       modelId: child.model,
       description: child.name,
       runs: [newRun(context, prompt)],
@@ -349,6 +352,9 @@ export class SubagentCoordinator implements SubagentProtocol {
       readOnly: command.read_only,
       fileEntryIds: [...new Set(command.file_entry_ids ?? [])],
       primedTools: [...new Set(command.tools ?? [])],
+      inheritedFileEntryIds: [...new Set(context.inheritedFileEntryIds ?? [])],
+      inheritedSkillIds: [...new Set(context.inheritedSkillIds ?? [])],
+      inheritedWorkflowIds: [...new Set(context.inheritedWorkflowIds ?? [])],
       runs: [newRun(context, command.prompt)],
     };
     signal.throwIfAborted();
