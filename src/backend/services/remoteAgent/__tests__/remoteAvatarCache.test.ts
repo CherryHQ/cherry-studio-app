@@ -39,7 +39,7 @@ jest.mock('expo-file-system', () => {
       this.uri = destination.uri;
     }
     delete() {
-      mockFiles.delete(this.uri);
+      if (!mockFiles.delete(this.uri)) throw new Error('File does not exist');
     }
   }
   return { Directory, File, Paths: { cache: 'file:///cache' } };
@@ -144,4 +144,56 @@ it('falls back for invalid digests, invalid lengths, and failed requests', async
     ).resolves.toBeUndefined();
   }
   expect(mockFiles.size).toBe(0);
+});
+
+it('returns undefined without caching when the fetcher reports the avatar capability unavailable and allows later retry', async () => {
+  const { result } = avatar('eventually available');
+  const fetchAvatar = jest.fn().mockResolvedValueOnce(undefined).mockResolvedValueOnce(result);
+
+  await expect(resolveRemoteAvatarUri(result.digest, fetchAvatar)).resolves.toBeUndefined();
+  expect(mockFiles.size).toBe(0);
+  expect(peekCachedRemoteAvatarUri(result.digest)).toBeUndefined();
+
+  await expect(resolveRemoteAvatarUri(result.digest, fetchAvatar)).resolves.toBe(
+    path(result.digest),
+  );
+  expect(fetchAvatar).toHaveBeenCalledTimes(2);
+});
+
+it('isolates in-flight fetches across scopes while sharing verified results once cached', async () => {
+  const { result } = avatar('multi desktop avatar');
+  const slowUnavailable = Promise.withResolvers<undefined>();
+  const scopeA = {};
+  const scopeB = {};
+  const fetchA = jest.fn(() => slowUnavailable.promise);
+  const fetchB = jest.fn(async () => result);
+
+  const pendingA = resolveRemoteAvatarUri(result.digest, fetchA, undefined, scopeA);
+  const pendingB = resolveRemoteAvatarUri(result.digest, fetchB, undefined, scopeB);
+
+  await expect(pendingB).resolves.toBe(path(result.digest));
+  expect(fetchB).toHaveBeenCalledTimes(1);
+
+  slowUnavailable.resolve(undefined);
+  await expect(pendingA).resolves.toBeUndefined();
+  expect(peekCachedRemoteAvatarUri(result.digest)).toBe(path(result.digest));
+});
+
+it('coordinates corrupted disk cleanup across scopes without throwing when both recover', async () => {
+  const { bytes, result } = avatar('corrupted recovery');
+  const uri = path(result.digest);
+  mockFiles.set(uri, new Uint8Array(bytes.byteLength));
+  const scopeA = {};
+  const scopeB = {};
+  const fetchA = jest.fn(async () => result);
+  const fetchB = jest.fn(async () => result);
+
+  const [resolvedA, resolvedB] = await Promise.all([
+    resolveRemoteAvatarUri(result.digest, fetchA, undefined, scopeA),
+    resolveRemoteAvatarUri(result.digest, fetchB, undefined, scopeB),
+  ]);
+
+  expect(resolvedA).toBe(uri);
+  expect(resolvedB).toBe(uri);
+  expect(mockFiles.get(uri)).toEqual(bytes);
 });
