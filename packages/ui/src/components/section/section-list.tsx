@@ -27,8 +27,8 @@ export function SectionSlice({ children, first, last, gutter = 'none' }: Section
       className={cn(
         'overflow-hidden border-continuous bg-card',
         gutter === 'page' && 'mx-4',
-        first && 'rounded-t-2xl',
-        last && 'rounded-b-2xl',
+        first && 'rounded-t-2xl pt-1',
+        last && 'rounded-b-2xl pb-1',
       )}
     >
       {children}

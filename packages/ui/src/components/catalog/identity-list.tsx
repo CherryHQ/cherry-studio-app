@@ -6,6 +6,8 @@ import { Pressable, StyleSheet, View, type ViewProps } from 'react-native';
 import { ContentStack, Inline } from '../../layout/content-stack';
 import { PageContainer } from '../../layout/page-container';
 import { layoutSpacing } from '../../layout/spacing';
+import { cn } from '../../utils';
+import { pressSurface } from '../../utils/press-surface';
 import { ScrollInteractionBoundary, type ScrollInteractionHandlers } from '../scroll-interaction';
 import { SectionSeparator, SectionSlice } from '../section/section-list';
 import { SelectionIndicator } from '../selection-indicator';
@@ -194,11 +196,14 @@ function Row({
   const secondary = <SecondaryAction action={action} split={split} />;
   if (split)
     return (
-      <View className="flex-row items-center pr-2">
+      <View className="flex-row items-center py-0.5 pr-2 pl-1.5">
         <Pressable
           {...primary}
           accessibilityRole="button"
-          className="min-w-0 flex-1 flex-row items-center gap-3 px-4 py-3 active:bg-foreground/5"
+          className={cn(
+            'min-w-0 flex-1 flex-row items-center gap-3 px-2.5 py-2.5 active:bg-foreground/5',
+            pressSurface.card.itemRadiusClassName,
+          )}
         >
           {content}
         </Pressable>
@@ -212,17 +217,25 @@ function Row({
       accessibilityState={
         selection ? { checked: selection.selected, disabled: selection.locked } : undefined
       }
-      className="w-full active:bg-foreground/5"
+      className={cn('w-full', pressSurface.card.itemInsetClassName)}
       disabled={!!selection?.locked}
     >
-      <View className="min-w-0 flex-row items-center gap-3 px-4 py-3">
-        {content}
-        {selection ? (
-          <SelectionIndicator {...selection} />
-        ) : (
-          <Sortable.Exclusion>{secondary}</Sortable.Exclusion>
-        )}
-      </View>
+      {({ pressed }) => (
+        <View
+          className={cn(
+            'min-w-0 flex-row items-center gap-3 px-2.5 py-2.5',
+            pressSurface.card.itemRadiusClassName,
+            pressed && 'bg-foreground/5',
+          )}
+        >
+          {content}
+          {selection ? (
+            <SelectionIndicator {...selection} />
+          ) : (
+            <Sortable.Exclusion>{secondary}</Sortable.Exclusion>
+          )}
+        </View>
+      )}
     </Pressable>
   );
 }

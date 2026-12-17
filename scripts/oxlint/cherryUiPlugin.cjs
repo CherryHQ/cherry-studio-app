@@ -1129,5 +1129,191 @@ module.exports = {
         };
       },
     },
+    'no-square-press-background': {
+      meta: {
+        schema: [],
+        messages: {
+          square:
+            '[cherry-ui] Pressed background "{{token}}" must not use square corners -> Apply a non-zero concentric rounded-* class (or pressSurface from packages/ui/src/utils/press-surface.ts) -> See DESIGN.md#shape-and-spacing.',
+        },
+      },
+      create(context) {
+        const { sourceCode } = context;
+        const activeBgToken = /(?:^|:)active:bg-/;
+        const bgToken = /(?:^|:)bg-/;
+        const roundedNoneToken = /(?:^|:)rounded(?:-[tb][lr]?|-[lr])?-none$/;
+        const roundedToken = /(?:^|:)rounded(?:-[tb][lr]?|-[lr])?(?:-(?!none\b)[a-z0-9[\].]+)?$/;
+        const pressSurfaceRadiusProps = new Set(['itemRadiusClassName', 'outerRadiusClassName']);
+
+        function hasPressedCondition(node) {
+          node = unwrap(node);
+          if (!node) return false;
+          if (node.type === 'Identifier') return node.name === 'pressed';
+          if (node.type === 'MemberExpression') return memberName(node) === 'pressed';
+          if (node.type === 'UnaryExpression') return hasPressedCondition(node.argument);
+          if (node.type === 'LogicalExpression' || node.type === 'BinaryExpression') {
+            return hasPressedCondition(node.left) || hasPressedCondition(node.right);
+          }
+          return false;
+        }
+
+        function collectTokens(node, out, seen = new Set(), objectValues = false) {
+          node = unwrap(node);
+          if (!node) return;
+          if (node.type === 'Literal') {
+            if (typeof node.value === 'string') {
+              for (const token of node.value.split(/\s+/)) {
+                if (token) out.push(token);
+              }
+            }
+            return;
+          }
+          if (node.type === 'TemplateLiteral') {
+            for (const part of node.quasis) {
+              for (const token of (part.value.cooked ?? '').split(/\s+/)) {
+                if (token) out.push(token);
+              }
+            }
+            node.expressions.forEach((expr) => collectTokens(expr, out, seen));
+            return;
+          }
+          if (node.type === 'ConditionalExpression') {
+            collectTokens(node.consequent, out, seen);
+            collectTokens(node.alternate, out, seen);
+            return;
+          }
+          if (node.type === 'LogicalExpression') {
+            if (node.operator !== '&&') collectTokens(node.left, out, seen);
+            collectTokens(node.right, out, seen);
+            return;
+          }
+          if (node.type === 'ArrayExpression') {
+            node.elements.forEach((el) => collectTokens(el, out, seen));
+            return;
+          }
+          if (node.type === 'CallExpression' && node.callee.name === 'cn') {
+            node.arguments.forEach((arg) => collectTokens(arg, out, seen));
+            return;
+          }
+          if (node.type === 'ObjectExpression') {
+            for (const prop of node.properties) {
+              if (prop.type !== 'Property') continue;
+              if (objectValues) {
+                collectTokens(prop.value, out, seen);
+              } else if (prop.computed || prop.key?.type === 'Literal') {
+                collectTokens(prop.key, out, seen);
+              }
+            }
+            return;
+          }
+          if (node.type === 'Identifier') {
+            const resolved = localValue(sourceCode, node);
+            if (resolved && resolved !== node && !seen.has(resolved)) {
+              seen.add(resolved);
+              collectTokens(resolved, out, seen, objectValues);
+            }
+            return;
+          }
+          if (node.type === 'MemberExpression') {
+            const prop = memberName(node);
+            if (pressSurfaceRadiusProps.has(prop)) {
+              out.push('rounded-lg');
+              return;
+            }
+            const target = localValue(sourceCode, node.object);
+            if (target?.type === 'ObjectExpression' && !seen.has(target)) {
+              seen.add(target);
+              if (prop !== undefined) {
+                const match = target.properties.find((entry) => propertyName(entry) === prop);
+                if (match?.type === 'Property') collectTokens(match.value, out, seen);
+              } else {
+                collectTokens(target, out, seen, true);
+              }
+            }
+          }
+        }
+
+        function findPressedBg(node, seen = new Set()) {
+          node = unwrap(node);
+          if (!node) return undefined;
+          if (node.type === 'Literal' && typeof node.value === 'string') {
+            return node.value.split(/\s+/).find((token) => activeBgToken.test(token));
+          }
+          if (node.type === 'TemplateLiteral') {
+            for (const part of node.quasis) {
+              const found = (part.value.cooked ?? '')
+                .split(/\s+/)
+                .find((token) => activeBgToken.test(token));
+              if (found) return found;
+            }
+            for (const expr of node.expressions) {
+              const found = findPressedBg(expr, seen);
+              if (found) return found;
+            }
+            return undefined;
+          }
+          if (node.type === 'LogicalExpression') {
+            if (node.operator === '&&' && hasPressedCondition(node.left)) {
+              const branchTokens = [];
+              collectTokens(node.right, branchTokens);
+              const found = branchTokens.find((token) => bgToken.test(token));
+              if (found) return found;
+            }
+            return (
+              (node.operator !== '&&' ? findPressedBg(node.left, seen) : undefined) ??
+              findPressedBg(node.right, seen)
+            );
+          }
+          if (node.type === 'ConditionalExpression') {
+            if (hasPressedCondition(node.test)) {
+              const branchTokens = [];
+              collectTokens(node.consequent, branchTokens);
+              collectTokens(node.alternate, branchTokens);
+              const found = branchTokens.find((token) => bgToken.test(token));
+              if (found) return found;
+            }
+            return findPressedBg(node.consequent, seen) ?? findPressedBg(node.alternate, seen);
+          }
+          if (node.type === 'CallExpression' && node.callee.name === 'cn') {
+            for (const arg of node.arguments) {
+              const found = findPressedBg(arg, seen);
+              if (found) return found;
+            }
+            return undefined;
+          }
+          if (node.type === 'ArrayExpression') {
+            for (const el of node.elements) {
+              const found = findPressedBg(el, seen);
+              if (found) return found;
+            }
+            return undefined;
+          }
+          if (node.type === 'Identifier') {
+            const resolved = localValue(sourceCode, node);
+            if (resolved && resolved !== node && !seen.has(resolved)) {
+              seen.add(resolved);
+              return findPressedBg(resolved, seen);
+            }
+          }
+          return undefined;
+        }
+
+        return {
+          'JSXAttribute[name.name="className"]'(node) {
+            const expr =
+              node.value?.type === 'JSXExpressionContainer' ? node.value.expression : node.value;
+            const token = findPressedBg(expr);
+            if (!token) return;
+            const tokens = [];
+            collectTokens(expr, tokens);
+            const hasExplicitNone = tokens.some((entry) => roundedNoneToken.test(entry));
+            const hasRounded = tokens.some((entry) => roundedToken.test(entry));
+            if (hasExplicitNone || !hasRounded) {
+              context.report({ node, messageId: 'square', data: { token } });
+            }
+          },
+        };
+      },
+    },
   },
 };

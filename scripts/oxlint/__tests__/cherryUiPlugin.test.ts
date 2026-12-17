@@ -53,6 +53,22 @@ const pressScaleAllowed = [
   '<View accessibilityLabel="active:scale-95" />;',
 ];
 
+const uiFile = 'packages/ui/src/components/example.tsx';
+
+const squarePressBlocked = [
+  '<Pressable className="px-4 py-3 active:bg-secondary" />;',
+  '<Pressable className="rounded-none px-4 active:bg-secondary-active" />;',
+  '<View className={cn("px-4 py-3", pressed && "bg-secondary")} />;',
+  '<View className={`${pressed ? "bg-foreground/5" : ""} px-4`} />;',
+];
+
+const squarePressAllowed = [
+  '<Pressable className="rounded-2xl border-continuous px-3 py-2 active:bg-secondary-active" />;',
+  '<View className={cn("px-2.5 py-2.5", pressSurface.card.itemRadiusClassName, pressed && "bg-secondary")} />;',
+  '<Pressable className="px-4 py-3 active:opacity-60" />;',
+  'const base = "rounded-full px-3"; <Pressable className={cn(base, !disabled && "active:bg-secondary-active")} />;',
+];
+
 const caseKey = (filePath: string, source: string) => `${filePath}\0${source}`;
 let cached = new Map<string, LintDiagnostic[]>();
 
@@ -77,6 +93,8 @@ beforeAll(() => {
   for (const file of inputColorOutsideScope) add(file, input + '<Input cursorColor={tint} />;');
   for (const code of pressScaleBlocked) add(productFile, code);
   for (const code of pressScaleAllowed) add(productFile, code);
+  for (const code of squarePressBlocked) add(uiFile, code);
+  for (const code of squarePressAllowed) add(uiFile, code);
 
   cached = lintFilesInWaves([...unique.values()]);
 });
@@ -137,5 +155,22 @@ describe('cherry-motion/no-manual-press-scale', () => {
 
   it.each(pressScaleAllowed)('allows unrelated classes and text in %s', (code) => {
     expect(violations(code, rule)).toHaveLength(0);
+  });
+});
+
+describe('cherry-ui/no-square-press-background', () => {
+  const rule = 'cherry-ui/no-square-press-background';
+
+  it.each(squarePressBlocked)('blocks square-cornered pressed background in %s', (code) => {
+    expect(violations(code, rule, uiFile)).toMatchObject([
+      {
+        severity: 'error',
+        message: expect.stringContaining('must not use square corners'),
+      },
+    ]);
+  });
+
+  it.each(squarePressAllowed)('allows rounded or opacity press feedback in %s', (code) => {
+    expect(violations(code, rule, uiFile)).toHaveLength(0);
   });
 });

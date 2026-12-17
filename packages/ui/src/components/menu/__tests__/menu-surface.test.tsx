@@ -2,7 +2,10 @@ import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { pressSurface } from '../../../utils/press-surface';
 import { MenuSurface } from '../menu-surface';
+
+let mockResolvedRadius: { borderRadius?: number } = { borderRadius: 32 };
 
 jest.mock('../../surface/surface-frame/surface-frame', () => {
   const React = jest.requireActual('react');
@@ -15,11 +18,15 @@ jest.mock('../../surface/surface-frame/surface-frame', () => {
 });
 
 jest.mock('uniwind', () => ({
-  useResolveClassNames: () => ({ borderRadius: 32 }),
+  useResolveClassNames: () => mockResolvedRadius,
 }));
 
 describe('MenuSurface', () => {
   let renderer: ReactTestRenderer | undefined;
+
+  beforeEach(() => {
+    mockResolvedRadius = { borderRadius: 32 };
+  });
 
   afterEach(() => {
     act(() => renderer?.unmount());
@@ -39,11 +46,27 @@ describe('MenuSurface', () => {
     const classes = String(surfaceFrame.props.className).split(/\s+/);
 
     expect(classes).toContain('bg-popover');
+    expect(classes).toContain('rounded-4xl');
+    expect(classes).toContain('border-continuous');
     expect(classes).not.toContain('dark:bg-secondary');
     expect(surfaceFrame.props.fallbackOverlayClassName).toBe('dark:bg-secondary');
     expect(surfaceFrame.props.tintClassName).toBeUndefined();
     expect(surfaceFrame.props.tintColor).toBeUndefined();
     expect(surfaceFrame.props.cornerRadius).toBe(32);
+  });
+
+  it('falls back to the concentric rounded-4xl token radius when class resolution omits a number', () => {
+    mockResolvedRadius = {};
+    act(() => {
+      renderer = create(
+        <MenuSurface>
+          <Text>Item</Text>
+        </MenuSurface>,
+      );
+    });
+
+    const surfaceFrame = renderer!.root.findByProps({ testID: 'surface-frame' });
+    expect(surfaceFrame.props.cornerRadius).toBe(pressSurface.menu.outerRadiusPx);
   });
 
   it('forwards optional tintClassName to SurfaceFrame', () => {

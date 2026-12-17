@@ -9,6 +9,8 @@ import {
 } from 'react-native';
 import { useResolveClassNames } from 'uniwind';
 
+import { cn } from '../../utils';
+import { pressSurface } from '../../utils/press-surface';
 import { Button } from '../button';
 import { Spinner } from '../loading/spinner';
 import { Typography } from '../typography';
@@ -96,7 +98,10 @@ const DirectoryRow = memo(function DirectoryRow({
     <Pressable
       accessibilityLabel={rowLabel(number, preview)}
       accessibilityRole="button"
-      className="min-h-11 flex-row items-center gap-2 rounded-xl border-continuous py-2 pr-2.5 pl-2 active:bg-secondary"
+      className={cn(
+        'min-h-11 flex-row items-center gap-2 px-2.5 py-2 active:bg-secondary',
+        pressSurface.panel.itemRadiusClassName,
+      )}
       onPress={() => select(targetProgress)}
     >
       <Text
@@ -155,7 +160,7 @@ export function DirectoryList<T extends DirectoryItem>({
     }));
     return hasNextPage ? [{ kind: 'load-more' }, ...turnItems] : turnItems;
   }, [hasNextPage, rows, onSelect]);
-  const contentStyle = useResolveClassNames('pt-1.5 pr-3 pb-2.5 pl-2');
+  const contentStyle = useResolveClassNames('pt-1.5 pr-3 pb-1.5 pl-1.5');
   const verticalPadding =
     Number(contentStyle.paddingTop ?? 0) + Number(contentStyle.paddingBottom ?? 0);
   const minListHeight = Math.min(
