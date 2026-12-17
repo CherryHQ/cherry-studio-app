@@ -1,4 +1,10 @@
-import { expandSpawnNames, parseBoardMarkers, parseMentions, resolveWakeTargets } from './mentions';
+import {
+  expandSpawnNames,
+  isValidWorkerName,
+  parseBoardMarkers,
+  parseMentions,
+  resolveWakeTargets,
+} from './mentions';
 import {
   COORDINATOR_MEMBER_NAME,
   type CompleteSwarmInput,
@@ -16,6 +22,8 @@ import {
   type StopSwarmInput,
   type SwarmArtifactRef,
   type SwarmBoardMessage,
+  type SwarmCaller,
+  type SwarmDelegation,
   SwarmError,
   type SwarmMember,
   type SwarmMemberStatus,
@@ -28,7 +36,7 @@ const ALLOWED_TRANSITIONS: Readonly<Record<SwarmMemberStatus, readonly SwarmMemb
   working: ['working', 'waiting', 'blocked', 'done', 'stopped'],
   waiting: ['waiting', 'working', 'blocked', 'done', 'stopped'],
   blocked: ['blocked', 'working', 'waiting', 'done', 'stopped'],
-  done: ['done', 'working', 'stopped'],
+  done: ['done', 'working', 'blocked', 'stopped'],
   stopped: ['stopped'],
 };
 
@@ -191,7 +199,11 @@ export function resumeSwarmRun(run: SwarmRun, input: ResumeSwarmInput = {}): Swa
   const members = wasSettled
     ? run.members.map((member) => {
         if (member.role !== 'coordinator') return member;
-        const { stoppedAt: _clearedStoppedAt, ...rest } = member;
+        const {
+          stoppedAt: _clearedStoppedAt,
+          stoppedAtSeq: _clearedStoppedAtSeq,
+          ...rest
+        } = member;
         return {
           ...rest,
           status: 'working' as const,
@@ -203,6 +215,14 @@ export function resumeSwarmRun(run: SwarmRun, input: ResumeSwarmInput = {}): Swa
   const { endedAt: _clearedEndedAt, summary: _clearedSummary, ...baseRun } = run;
   return {
     ...baseRun,
+    ...(wasSettled
+      ? {
+          lifecycle: [
+            ...(run.lifecycle ?? []).filter((event) => event.seq >= (run.board[0]?.seq ?? 0)),
+            { kind: 'resumed' as const, seq: run.nextSeq, timestamp: now },
+          ],
+        }
+      : {}),
     ...(wasSettled ? {} : run.summary !== undefined ? { summary: run.summary } : {}),
     ...(nextOriginMessageId ? { originMessageId: nextOriginMessageId } : {}),
     ...(nextTemplateId ? { templateId: nextTemplateId } : {}),
@@ -268,6 +288,8 @@ export function spawnSwarmWorkers(run: SwarmRun, input: SpawnWorkersInput): Spaw
       author: ownerName,
       text: `@${spec.name} ${memberBrief}`,
       mentions: [spec.name],
+      brief: true,
+      wakeTargets: [spec.name],
       isBroadcast: false,
       markers: [],
       artifacts: [],
@@ -312,7 +334,12 @@ export function spawnSwarmWorkers(run: SwarmRun, input: SpawnWorkersInput): Spaw
 export function bindWorkerSession(
   run: SwarmRun,
   memberName: string,
-  binding: { readonly sessionId: string; readonly answerId?: string; readonly now?: number },
+  binding: {
+    readonly sessionId: string;
+    readonly answerId?: string;
+    readonly delegation?: SwarmDelegation;
+    readonly now?: number;
+  },
 ): SwarmRun {
   findMemberOrThrow(run, memberName);
   const now = binding.now ?? Date.now();
@@ -321,6 +348,7 @@ export function bindWorkerSession(
     members: updateMember(run.members, memberName, (member) => ({
       ...member,
       subagentSessionId: binding.sessionId,
+      ...(binding.delegation ? { delegation: binding.delegation } : {}),
       ...(binding.answerId ? { subagentAnswerId: binding.answerId } : {}),
       updatedAt: now,
     })),
@@ -366,7 +394,7 @@ export function postSwarmMessage(
   const artifacts = input.artifacts ?? [];
   const seq = activeRun.nextSeq;
 
-  const message: SwarmBoardMessage = {
+  const post: SwarmBoardMessage = {
     seq,
     swarmId: activeRun.id,
     author,
@@ -378,7 +406,12 @@ export function postSwarmMessage(
     createdAt: now,
   };
 
-  const wakeTargets = resolveWakeTargets(message, activeRun.members, activeRun.pendingDecisions);
+  const wakeTargets = input.suppressWake
+    ? []
+    : resolveWakeTargets(post, activeRun.members, activeRun.pendingDecisions).filter(
+        (name) => !input.executing?.has(name),
+      );
+  const message = { ...post, wakeTargets };
   const wakeSet = new Set(wakeTargets);
 
   const members = activeRun.members.map((member) => {
@@ -469,7 +502,7 @@ export function transitionMemberStatus(
       ...item,
       status: nextStatus,
       ...(options?.statusNote !== undefined ? { statusNote: options.statusNote } : {}),
-      ...(nextStatus === 'stopped' ? { stoppedAt: now } : {}),
+      ...(nextStatus === 'stopped' ? { stoppedAt: now, stoppedAtSeq: run.nextSeq - 1 } : {}),
       updatedAt: now,
     })),
     updatedAt: now,
@@ -486,7 +519,7 @@ export function registerSwarmDecision(run: SwarmRun, input: RegisterDecisionInpu
     );
   }
   const existing = run.pendingDecisions.find((item) => item.id === input.id);
-  if (existing?.status === 'pending') return run;
+  if (existing) return run;
 
   const now = input.now ?? Date.now();
   const title = input.title.trim();
@@ -498,6 +531,8 @@ export function registerSwarmDecision(run: SwarmRun, input: RegisterDecisionInpu
     title,
     ...(input.summary ? { summary: input.summary.trim() } : {}),
     ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+    ...(input.answerId ? { answerId: input.answerId } : {}),
+    ...(input.requestId ? { requestId: input.requestId } : {}),
     createdAt: now,
     status: 'pending',
   };
@@ -510,7 +545,7 @@ export function registerSwarmDecision(run: SwarmRun, input: RegisterDecisionInpu
       statusNote: title,
       updatedAt: now,
     })),
-    pendingDecisions: [...run.pendingDecisions.filter((item) => item.id !== input.id), decision],
+    pendingDecisions: [...run.pendingDecisions, decision],
     updatedAt: now,
   };
 }
@@ -527,7 +562,9 @@ export function resolveSwarmDecision(run: SwarmRun, input: ResolveDecisionInput)
 
   const now = input.now ?? Date.now();
   const pendingDecisions = run.pendingDecisions.map((item) =>
-    item.id === input.decisionId ? { ...item, status: input.status, resolvedAt: now } : item,
+    item.id === input.decisionId
+      ? { ...item, status: input.status, outcome: input.outcome, resolvedAt: now }
+      : item,
   );
   const stillBlocked = pendingDecisions.some(
     (item) => item.memberName === target.memberName && item.status === 'pending',
@@ -550,6 +587,29 @@ export function resolveSwarmDecision(run: SwarmRun, input: ResolveDecisionInput)
   };
 }
 
+export function isSwarmCaller(run: SwarmRun, caller: SwarmCaller): boolean {
+  if (caller.role !== 'worker')
+    return (
+      (caller.role === 'coordinator' || caller.role === 'user') &&
+      caller.sessionId === run.parentSessionId
+    );
+  return (
+    run.status === 'active' &&
+    caller.parentSessionId === run.parentSessionId &&
+    caller.swarmId === run.id &&
+    isValidWorkerName(caller.memberName) &&
+    Boolean(caller.answerId) &&
+    run.members.some(
+      (member) =>
+        member.role === 'worker' &&
+        member.status !== 'stopped' &&
+        member.name === caller.memberName &&
+        member.subagentSessionId === caller.sessionId &&
+        member.subagentAnswerId === caller.answerId,
+    )
+  );
+}
+
 export type StopMemberResult = {
   readonly run: SwarmRun;
   readonly stoppedMember: SwarmMember;
@@ -560,6 +620,8 @@ export type StopMemberResult = {
  * Enforces coordinator protection, strict helper ownership, and anti-cyclic stop invariants.
  */
 export function stopSwarmMember(run: SwarmRun, input: StopMemberInput): StopMemberResult {
+  if (!isSwarmCaller(run, input.actor))
+    throw new SwarmError('CYCLIC_OR_FORBIDDEN_STOP', 'Invalid caller identity.');
   const target = findMemberOrThrow(run, input.target);
   if (target.role === 'coordinator') {
     throw new SwarmError(
@@ -568,9 +630,8 @@ export function stopSwarmMember(run: SwarmRun, input: StopMemberInput): StopMemb
     );
   }
 
-  const actor = input.actor.trim();
-  if (actor !== COORDINATOR_MEMBER_NAME && actor !== USER_ACTOR_NAME) {
-    findMemberOrThrow(run, actor);
+  if (input.actor.role === 'worker') {
+    const actor = input.actor.memberName;
     if (actor === target.name) {
       throw new SwarmError(
         'CYCLIC_OR_FORBIDDEN_STOP',
@@ -599,6 +660,7 @@ export function stopSwarmMember(run: SwarmRun, input: StopMemberInput): StopMemb
     status: 'stopped',
     ...(input.reason ? { statusNote: input.reason } : {}),
     stoppedAt: now,
+    stoppedAtSeq: run.nextSeq - 1,
     updatedAt: now,
   };
 
@@ -628,6 +690,7 @@ export function completeSwarmRun(run: SwarmRun, input: CompleteSwarmInput): Swar
     mentions: [],
     isBroadcast: false,
     markers: ['done'],
+    roundCompleted: true,
     artifacts,
     createdAt: now,
   };
@@ -645,10 +708,21 @@ export function completeSwarmRun(run: SwarmRun, input: CompleteSwarmInput): Swar
     if (member.status === 'done' || member.status === 'waiting' || member.status === 'stopped') {
       return member;
     }
-    if (member.status === 'blocked') {
+    if (
+      member.status === 'blocked' &&
+      !run.pendingDecisions.some(
+        (item) => item.memberName === member.name && item.status === 'pending',
+      )
+    ) {
       return { ...member, status: 'waiting' as const, updatedAt: now };
     }
-    return { ...member, status: 'stopped' as const, stoppedAt: now, updatedAt: now };
+    return {
+      ...member,
+      status: 'stopped' as const,
+      stoppedAt: now,
+      stoppedAtSeq: seq,
+      updatedAt: now,
+    };
   });
 
   return {
@@ -676,6 +750,7 @@ export function stopSwarmRun(run: SwarmRun, input: StopSwarmInput = {}): SwarmRu
           status: 'stopped' as const,
           ...(input.reason ? { statusNote: input.reason } : {}),
           stoppedAt: now,
+          stoppedAtSeq: run.nextSeq - 1,
           updatedAt: now,
         },
   );
@@ -683,6 +758,15 @@ export function stopSwarmRun(run: SwarmRun, input: StopSwarmInput = {}): SwarmRu
   return {
     ...run,
     status: input.status ?? 'stopped',
+    lifecycle: [
+      ...(run.lifecycle ?? []).filter((event) => event.seq >= (run.board[0]?.seq ?? 0)),
+      {
+        kind: input.status ?? 'stopped',
+        seq: run.nextSeq - 1,
+        timestamp: now,
+        reason: input.reason,
+      },
+    ],
     ...(input.reason ? { summary: input.reason } : {}),
     members,
     pendingDecisions: cancelPendingDecisions(run.pendingDecisions, now),
@@ -694,10 +778,18 @@ export function stopSwarmRun(run: SwarmRun, input: StopSwarmInput = {}): SwarmRu
 /** Reconciles an active Swarm left behind after an OS kill or app restart. */
 export function reconcileInterruptedSwarm(run: SwarmRun, now = Date.now()): SwarmRun {
   if (run.status !== 'active') return run;
-  return stopSwarmRun(run, {
-    actor: USER_ACTOR_NAME,
+  const stopped = stopSwarmRun(run, {
     reason: 'Interrupted by application restart.',
     status: 'stopped',
     now,
   });
+  // Recovery has already checked the child turns. Idle workers have no turn to cancel.
+  return {
+    ...stopped,
+    members: stopped.members.map((member, index) =>
+      run.members[index]?.status === 'waiting' && member.role === 'worker'
+        ? run.members[index]!
+        : member,
+    ),
+  };
 }

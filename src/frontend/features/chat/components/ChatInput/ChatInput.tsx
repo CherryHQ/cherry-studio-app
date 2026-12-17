@@ -55,6 +55,7 @@ import { type AgentMode, DEFAULT_AGENT_MODE } from '@/shared/data/types/agent';
 import type { UniqueModelId } from '@/shared/data/types/model';
 import type { SkillAction } from '@/shared/data/types/skill';
 import { SshError } from '@/shared/data/types/ssh';
+import { buildSwarmContinuationPrompt } from '@/shared/swarm';
 import { isImageGenerationModel, isTextGenerationModel } from '@/shared/utils/modelPurpose';
 
 import type { ChatSubscriptionModelSource } from '../../chatSubscriptionRecovery';
@@ -68,6 +69,7 @@ import {
 } from '../../runtime';
 import { parseSwarmSlashCommand } from '../../swarm/swarmCommand';
 import { useSwarm } from '../../swarm/SwarmContext';
+import { SwarmLaunchSheet } from '../../swarm/SwarmLaunchSheet';
 import { ChatInputAccessories, ChatInputComposer, ChatInputSurface } from './ChatInputSurface';
 import { AudioAttachmentNotice } from './components/AudioAttachmentNotice';
 import {
@@ -524,9 +526,14 @@ const TextChatInput = memo(function TextChatInput({
   const openProviderSetup = useOpenProviderSetup(providerSetupReturnTo);
   const isParallel = replyModels !== null;
   const canLaunchSwarm = swarm.canLaunch && mode === 'standard' && !isParallel && !editing;
+  const [launcher, setLauncher] = useState({ open: false, nonce: 0, goal: '' });
+  const openLauncher = useCallback((goal: string) => {
+    setLauncher((previous) => ({ open: true, nonce: previous.nonce + 1, goal }));
+  }, []);
   const handleOpenSwarm = useCallback(() => {
-    swarm.openLauncher();
-  }, [swarm]);
+    if (swarm.primarySwarm) swarm.openWorkbench({ swarmId: swarm.primarySwarm.id, tab: 'stage' });
+    else openLauncher('');
+  }, [openLauncher, swarm]);
   const compatibleUsage = useMemo(
     () =>
       !isParallel &&
@@ -606,6 +613,39 @@ const TextChatInput = memo(function TextChatInput({
     closeModelPicker();
     openProviderSetup();
   }, [closeModelPicker, openProviderSetup]);
+  const sendOptions = useMemo(() => {
+    const modelId = replyModels?.[0] ?? modelOverrideId;
+    return {
+      ...(!sessionId && draftModelId ? { sessionModelId: draftModelId } : {}),
+      ...(modelId ? { modelId } : {}),
+      ...(replyModels ? { additionalModelIds: replyModels.slice(1) } : {}),
+      ...(reasoningEfforts.length > 0 && selectedModelId
+        ? {
+            reasoningEffortModelId: selectedModelId,
+            reasoningEffort: getChatInputReasoningEffortSnapshot(
+              reasoningEffort,
+              isReasoningEffortSelected,
+              reasoningEfforts,
+            ),
+          }
+        : {}),
+    };
+  }, [
+    draftModelId,
+    isReasoningEffortSelected,
+    modelOverrideId,
+    reasoningEffort,
+    reasoningEfforts,
+    replyModels,
+    selectedModelId,
+    sessionId,
+  ]);
+  const sendSwarmPrompt = useCallback(
+    async (prompt: string) => {
+      await sendMessage({ parts: [{ type: 'text', text: prompt }], ...sendOptions });
+    },
+    [sendMessage, sendOptions],
+  );
   const handleSendPress = useCallback(
     async ({ attachments, text }: ComposerSendPayload) => {
       if (editing)
@@ -630,13 +670,15 @@ const TextChatInput = memo(function TextChatInput({
         if (swarmCommand) {
           if (swarm.primarySwarm) {
             if (swarmCommand.goal.trim()) {
-              await swarm.continueSwarm(swarmCommand.goal);
+              await sendSwarmPrompt(
+                buildSwarmContinuationPrompt(swarm.primarySwarm, swarmCommand.goal.trim()),
+              );
             } else {
               swarm.openWorkbench({ swarmId: swarm.primarySwarm.id, tab: 'stage' });
             }
             return;
           }
-          swarm.openLauncher(swarmCommand.goal);
+          openLauncher(swarmCommand.goal);
           return;
         }
       }
@@ -699,25 +741,12 @@ const TextChatInput = memo(function TextChatInput({
         const appContexts = mode === 'standard' ? (mcpApps?.snapshot() ?? []) : [];
         for (const context of appContexts)
           parts.push({ type: 'text', text: toMcpAppContextText(context) });
-        const modelId = replyModels?.[0] ?? modelOverrideId;
         sshPreparation?.signal.throwIfAborted();
         const result = await sendMessage({
           parts,
-          ...(!sessionId && draftModelId ? { sessionModelId: draftModelId } : {}),
+          ...sendOptions,
           ...(skillAction ? { skillAction } : {}),
           ...(skills.length ? { skillIds: skills.map((skill) => skill.id) } : {}),
-          ...(modelId ? { modelId } : {}),
-          ...(replyModels ? { additionalModelIds: replyModels.slice(1) } : {}),
-          ...(reasoningEfforts.length > 0 && selectedModelId
-            ? {
-                reasoningEffortModelId: selectedModelId,
-                reasoningEffort: getChatInputReasoningEffortSnapshot(
-                  reasoningEffort,
-                  isReasoningEffortSelected,
-                  reasoningEfforts,
-                ),
-              }
-            : {}),
         });
         mcpApps?.consumed(appContexts);
         attempt?.finish(true);
@@ -728,7 +757,9 @@ const TextChatInput = memo(function TextChatInput({
     },
     [
       canLaunchSwarm,
-      draftModelId,
+      openLauncher,
+      sendOptions,
+      sendSwarmPrompt,
       editMessage,
       editing,
       isBusy,
@@ -736,12 +767,10 @@ const TextChatInput = memo(function TextChatInput({
       quoteActions,
       reasoningSelection,
       sessionId,
-      isReasoningEffortSelected,
       mcpApps,
       mode,
       modelOverrideId,
       prepareSshTarget,
-      reasoningEffort,
       reasoningEfforts,
       replyModels,
       selectedModelId,
@@ -853,6 +882,15 @@ const TextChatInput = memo(function TextChatInput({
           </ChatInputComposer>
         </ChatInputEffortOverlay>
       </ContentStack>
+      {canLaunchSwarm ? (
+        <SwarmLaunchSheet
+          initialGoal={launcher.goal}
+          onClose={() => setLauncher((previous) => ({ ...previous, open: false }))}
+          onLaunch={sendSwarmPrompt}
+          open={launcher.open}
+          openNonce={launcher.nonce}
+        />
+      ) : null}
       {restoreSshTarget ? (
         <Dialog
           open

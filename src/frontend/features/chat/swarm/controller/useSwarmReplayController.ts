@@ -57,7 +57,10 @@ export function useSwarmReplayController(
   }
 
   const timeline = useMemo(() => buildSwarmReplayTimeline(run), [run]);
-  const snapshot = useMemo(() => reconstructSwarmSnapshotAt(run, playheadSeq), [playheadSeq, run]);
+  const snapshot = useMemo(
+    () => reconstructSwarmSnapshotAt(run, playheadSeq, timeline),
+    [playheadSeq, run, timeline],
+  );
 
   // Auto-pause if the Stage is hidden or the timeline becomes empty while playing.
   if (isPlaying && (!active || timeline.totalSeq === 0)) {
@@ -74,7 +77,7 @@ export function useSwarmReplayController(
       setPlayheadSeq(null);
       return;
     }
-    const next = (playheadSeq ?? 0) + 1;
+    const next = snapshot.atSeq + 1;
     if (next >= timeline.totalSeq) {
       setIsPlaying(false);
       setPlayheadSeq(null);
@@ -96,28 +99,28 @@ export function useSwarmReplayController(
         setPlayheadSeq(null);
         return;
       }
-      const clamped = Math.max(0, Math.min(timeline.totalSeq, Math.round(seq)));
+      const clamped = Math.max(timeline.minSeq, Math.min(timeline.totalSeq, Math.round(seq)));
       setPlayheadSeq(clamped >= timeline.totalSeq ? null : clamped);
     },
-    [timeline.totalSeq],
+    [timeline.minSeq, timeline.totalSeq],
   );
 
   const seekRatio = useCallback(
     (ratio: number) => {
       const clampedRatio = Math.max(0, Math.min(1, ratio));
-      seek(Math.round(clampedRatio * timeline.totalSeq));
+      seek(timeline.minSeq + clampedRatio * (timeline.totalSeq - timeline.minSeq));
     },
-    [seek, timeline.totalSeq],
+    [seek, timeline.minSeq, timeline.totalSeq],
   );
 
   const play = useCallback(() => {
     if (!active || timeline.totalSeq === 0) return;
-    const startSeq = timeline.totalSeq > 1 ? 1 : 0;
+    const startSeq = timeline.minSeq;
     setPlayheadSeq((current) =>
       current === null || current >= timeline.totalSeq ? startSeq : current,
     );
     setIsPlaying(true);
-  }, [active, timeline.totalSeq]);
+  }, [active, timeline.minSeq, timeline.totalSeq]);
 
   const pause = useCallback(() => {
     setIsPlaying(false);

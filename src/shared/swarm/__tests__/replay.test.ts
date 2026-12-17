@@ -11,6 +11,7 @@ import {
   selectSwarmAuditReport,
   spawnSwarmWorkers,
   stopSwarmRun,
+  stopSwarmMember,
 } from '../index';
 
 describe('swarm replay & audit engine', () => {
@@ -237,5 +238,38 @@ describe('swarm replay & audit engine', () => {
     expect(atSeq1.activeEvent?.kind).toBe('decision_requested');
     expect(atSeq1.pendingDecisions.map((d) => d.id)).toEqual(['dec-anchor']);
     expect(atSeq1.members.find((m) => m.name === 'builder')?.status).toBe('blocked');
+  });
+
+  test('keeps completion, resume and permanent stops across rounds and clamps discarded history', () => {
+    let run = createSwarmRun({
+      id: 'rounds',
+      parentSessionId: 'parent',
+      title: 'Audit',
+      goal: 'Review',
+      maxBoardHistory: 20,
+    });
+    run = spawnSwarmWorkers(run, { name: 'lead', brief: 'Review' }).run;
+    run = postSwarmMessage(run, { author: 'lead', text: '[done]' }).run;
+    run = completeSwarmRun(run, { summary: 'First round' }); // #3
+    run = postSwarmMessage(run, { author: 'user', text: '@all next round' }).run;
+    run = stopSwarmMember(run, {
+      actor: { role: 'user', sessionId: 'parent' },
+      target: 'lead',
+    }).run;
+    run = postSwarmMessage(run, { author: 'user', text: '@lead update' }).run;
+    const timeline = buildSwarmReplayTimeline(run);
+    expect(reconstructSwarmSnapshotAt(run, 3, timeline).activeEvent?.kind).toBe('completed');
+    expect(reconstructSwarmSnapshotAt(run, 3, timeline).status).toBe('completed');
+    expect(reconstructSwarmSnapshotAt(run, 4, timeline).status).toBe('active');
+    expect(reconstructSwarmSnapshotAt(run, 3, timeline).members[0]?.status).toBe('done');
+    expect(timeline.events.map((event) => event.kind)).toEqual(
+      expect.arrayContaining(['resumed', 'member_stopped']),
+    );
+    expect(
+      reconstructSwarmSnapshotAt(run, 4, timeline).members.map((member) => member.status),
+    ).toEqual(['working', 'stopped']);
+    for (let i = 0; i < 25; i++) run = postSwarmMessage(run, { author: 'user', text: 'More' }).run;
+    expect(reconstructSwarmSnapshotAt(run, 0).atSeq).toBe(run.board[0]?.seq);
+    expect(reconstructSwarmSnapshotAt(run, 0).members[1]?.status).toBe('stopped');
   });
 });

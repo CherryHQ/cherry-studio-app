@@ -1,4 +1,4 @@
-import { COORDINATOR_MEMBER_NAME } from '@/shared/swarm';
+import { bindWorkerSession, spawnSwarmWorkers } from '@/shared/swarm';
 
 import {
   MemorySwarmStore,
@@ -6,63 +6,55 @@ import {
   type SwarmWorkerDispatchInput,
   type SwarmWorkerDispatchResult,
   type SwarmWorkerExecutor,
-  type SwarmWorkerSessionStatus,
 } from '../index';
+
+const coordinator = (sessionId: string) => ({ role: 'coordinator' as const, sessionId });
+const worker = (
+  swarmId: string,
+  parentSessionId: string,
+  memberName: string,
+  answerId: string,
+) => ({
+  role: 'worker' as const,
+  sessionId: `child-${memberName}`,
+  parentSessionId,
+  memberName,
+  swarmId,
+  answerId,
+});
 
 function createFakeExecutor(
   handler: (
     input: SwarmWorkerDispatchInput,
     helpers: {
       signal: AbortSignal;
-      emitStatus: (status: SwarmWorkerSessionStatus) => void;
       bind: (sessionId: string, answerId?: string) => Promise<void>;
     },
   ) => Promise<SwarmWorkerDispatchResult>,
 ) {
-  const statusBySession = new Map<string, SwarmWorkerSessionStatus>();
-  const listenersBySession = new Map<string, Set<() => void>>();
   const stoppedCalls: { parentSessionId: string; sessionId: string; answerId?: string }[] = [];
   const dispatchedInputs: SwarmWorkerDispatchInput[] = [];
 
-  const setStatus = (sessionId: string, status: SwarmWorkerSessionStatus) => {
-    statusBySession.set(sessionId, status);
-    const group = listenersBySession.get(sessionId);
-    if (group) {
-      for (const listener of [...group]) listener();
-    }
-  };
-
   const executor: SwarmWorkerExecutor = {
+    async assertStandardMode() {},
+    async reconcileWorker() {
+      return 'stopped';
+    },
     async dispatchWorker(input, signal, onSessionBound) {
       dispatchedInputs.push(input);
-      let boundId = input.existingSessionId ?? `child:${input.memberName}`;
       return handler(input, {
         signal,
         bind: async (sessionId, answerId = `ans:${sessionId}`) => {
-          boundId = sessionId;
           await onSessionBound?.({ sessionId, answerId });
         },
-        emitStatus: (status) => setStatus(boundId, status),
       });
     },
     async stopWorker(parentSessionId, sessionId, answerId) {
       stoppedCalls.push({ parentSessionId, sessionId, answerId });
     },
-    getSessionStatus(sessionId) {
-      return statusBySession.get(sessionId) ?? null;
-    },
-    subscribeSessionStatus(sessionId, listener) {
-      const group = listenersBySession.get(sessionId) ?? new Set<() => void>();
-      group.add(listener);
-      listenersBySession.set(sessionId, group);
-      return () => {
-        group.delete(listener);
-        if (group.size === 0) listenersBySession.delete(sessionId);
-      };
-    },
   };
 
-  return { executor, stoppedCalls, dispatchedInputs, setStatus };
+  return { executor, stoppedCalls, dispatchedInputs };
 }
 
 describe('SwarmService', () => {
@@ -77,13 +69,20 @@ describe('SwarmService', () => {
       releaseWorker = resolve;
     });
 
-    const fake = createFakeExecutor(async (input, { bind, emitStatus }) => {
+    const fake = createFakeExecutor(async (input, { bind }) => {
       const childId = `child-${input.memberName}`;
       await bind(childId, `ans-${input.memberName}`);
       if (input.memberName === 'researcher-1') {
-        emitStatus('awaiting-approval');
+        const approval = {
+          answerId: 'ans-researcher-1',
+          sessionId: childId,
+          kind: 'approval' as const,
+        };
+        service.recordWorkerDecision({ ...approval, requestId: 'first', status: 'pending' });
+        service.recordWorkerDecision({ ...approval, requestId: 'first', status: 'denied' });
+        service.recordWorkerDecision({ ...approval, requestId: 'second', status: 'pending' });
         await workerGate;
-        emitStatus('running');
+        service.recordWorkerDecision({ ...approval, requestId: 'second', status: 'approved' });
       }
       return {
         sessionId: childId,
@@ -105,6 +104,7 @@ describe('SwarmService', () => {
     });
 
     const spawnPromise = service.spawnWorkers({
+      caller: coordinator(created.parentSessionId),
       swarmId: created.id,
       name: 'researcher',
       brief: 'Collect evidence',
@@ -113,7 +113,7 @@ describe('SwarmService', () => {
 
     // Wait a tick for researcher-1 to bind and surface its pending approval decision
     await new Promise((resolve) => setTimeout(resolve, 20));
-    const midRun = await service.get(created.id);
+    const midRun = await store.get(created.id);
     expect(midRun?.pendingDecisions.filter((d) => d.status === 'pending')).toHaveLength(1);
     expect(midRun?.members.find((m) => m.name === 'researcher-1')?.status).toBe('blocked');
     expect(await service.resolveWorkerContext('child-researcher-1')).toEqual({
@@ -130,6 +130,10 @@ describe('SwarmService', () => {
       { fileEntryId: 'file-1', mediaType: 'text/markdown', filename: 'notes.md' },
     ]);
     expect(outcome.run.artifacts).toHaveLength(1);
+    expect(outcome.run.pendingDecisions.map((item) => [item.requestId, item.outcome])).toEqual([
+      ['first', 'denied'],
+      ['second', 'approved'],
+    ]);
     expect(outcome.run.pendingDecisions.every((d) => d.status !== 'pending')).toBe(true);
     expect(outcome.run.members.find((m) => m.name === 'researcher-1')?.status).toBe('done');
     expect(outcome.run.members.find((m) => m.name === 'researcher-2')?.status).toBe('done');
@@ -145,12 +149,12 @@ describe('SwarmService', () => {
 
     const fake = createFakeExecutor(async (input, { bind }) => {
       const childId = input.existingSessionId ?? `child-${input.memberName}`;
-      await bind(childId, `ans-${Date.now()}`);
+      await bind(childId, input.existingSessionId ? 'ans-2' : 'ans-1');
       if (input.existingSessionId) {
         // Worker explicitly posts [blocked] during follow-up run
         await service.postBoardMessage({
           swarmId: input.swarmId,
-          author: input.memberName,
+          caller: worker(input.swarmId, input.parentSessionId, input.memberName, 'ans-2'),
           text: '@coordinator [blocked] Still missing credentials.',
         });
         return {
@@ -178,6 +182,7 @@ describe('SwarmService', () => {
     });
 
     await service.spawnWorkers({
+      caller: coordinator(run.parentSessionId),
       swarmId: run.id,
       name: 'reviewer',
       brief: 'Review code',
@@ -185,7 +190,7 @@ describe('SwarmService', () => {
 
     const wakeOutcome = await service.postBoardMessage({
       swarmId: run.id,
-      author: COORDINATOR_MEMBER_NAME,
+      caller: coordinator(run.parentSessionId),
       text: '@reviewer check auth edge cases',
       readSince: 0,
     });
@@ -226,6 +231,7 @@ describe('SwarmService', () => {
     });
 
     const runningSpawn = service.spawnWorkers({
+      caller: coordinator(run.parentSessionId),
       swarmId: run.id,
       name: 'worker',
       brief: 'Long running',
@@ -233,14 +239,23 @@ describe('SwarmService', () => {
     });
 
     await new Promise((resolve) => setTimeout(resolve, 20));
-    await service.stopMember(run.id, 'worker-1', 'No longer needed');
+    await service.stopMember(
+      run.id,
+      'worker-1',
+      coordinator(run.parentSessionId),
+      'No longer needed',
+    );
     expect(fake.stoppedCalls).toContainEqual({
       parentSessionId: 'parent-3',
       sessionId: 'child-worker-1',
       answerId: 'ans-worker-1',
     });
 
-    const stopped = await service.stopSwarm(run.id, 'User stopped');
+    const stopped = await service.stopSwarm(
+      run.id,
+      { role: 'user', sessionId: run.parentSessionId },
+      'User stopped',
+    );
     expect(stopped?.status).toBe('stopped');
     await runningSpawn;
 
@@ -251,7 +266,7 @@ describe('SwarmService', () => {
       goal: 'Left running before crash',
     });
     await service.reconcileInterrupted();
-    const reconciled = await service.get(orphan.id);
+    const reconciled = await store.get(orphan.id);
     expect(reconciled?.status).toBe('stopped');
 
     await service.dispose();
@@ -289,7 +304,12 @@ describe('SwarmService', () => {
       await bind(childId, `ans-${input.memberName}`);
       await service.postBoardMessage({
         swarmId: input.swarmId,
-        author: input.memberName,
+        caller: worker(
+          input.swarmId,
+          input.parentSessionId,
+          input.memberName,
+          `ans-${input.memberName}`,
+        ),
         text: `@${input.memberName === 'helper' ? 'lead' : 'coordinator'} [done] Completed slice.`,
       });
       return {
@@ -313,6 +333,7 @@ describe('SwarmService', () => {
     });
 
     await service.spawnWorkers({
+      caller: coordinator(run.parentSessionId),
       swarmId: run.id,
       name: 'lead',
       brief: 'Coordinate helper',
@@ -321,9 +342,9 @@ describe('SwarmService', () => {
 
     // Worker spawns a helper; even if a worker-local originMessageId is supplied, parent origin must win
     const helperOutcome = await service.spawnWorkers({
+      caller: worker(run.id, run.parentSessionId, 'lead', 'ans-lead'),
       swarmId: run.id,
       name: 'helper',
-      ownerName: 'lead',
       brief: 'Assist lead',
       originMessageId: 'child-lead-local-msg',
     });
@@ -334,12 +355,18 @@ describe('SwarmService', () => {
 
     // Stopping a worker before onSessionBound commits still aborts its AbortController
     const slowPromise = service.spawnWorkers({
+      caller: coordinator(run.parentSessionId),
       swarmId: run.id,
       name: 'slow-worker',
       brief: 'Hang before bind',
     });
     await new Promise((resolve) => setTimeout(resolve, 15));
-    await service.stopMember(run.id, 'slow-worker', 'Cancelled early');
+    await service.stopMember(
+      run.id,
+      'slow-worker',
+      coordinator(run.parentSessionId),
+      'Cancelled early',
+    );
     await slowPromise;
     expect(abortedPreBind).toBe(true);
 
@@ -356,22 +383,36 @@ describe('SwarmService', () => {
       goal: 'Round 1 goal',
     });
     await service.spawnWorkers({
+      caller: coordinator(first.parentSessionId),
       swarmId: first.id,
       name: 'researcher',
       brief: 'Investigate',
     });
+    await store.saveRun(
+      bindWorkerSession((await store.get(first.id))!, 'researcher', {
+        sessionId: 'child-researcher',
+        answerId: 'a',
+      }),
+    );
     await service.postBoardMessage({
+      caller: worker(first.id, first.parentSessionId, 'researcher', 'a'),
       swarmId: first.id,
-      author: 'researcher',
       text: '@coordinator [done] Findings ready.',
     });
     await service.spawnWorkers({
+      caller: coordinator(first.parentSessionId),
       swarmId: first.id,
       name: 'temporary',
       brief: 'Temp worker',
     });
-    await service.stopMember(first.id, 'temporary', 'No longer needed');
+    await service.stopMember(
+      first.id,
+      'temporary',
+      coordinator(first.parentSessionId),
+      'No longer needed',
+    );
     const completed = await service.completeSwarm({
+      caller: coordinator(first.parentSessionId),
       swarmId: first.id,
       summary: 'Round 1 complete.',
     });
@@ -394,5 +435,101 @@ describe('SwarmService', () => {
     expect((await service.getBySession('session-single'))?.id).toBe(first.id);
 
     await service.dispose();
+  });
+
+  test('a done marker neither permits simultaneous dispatch nor hides the live turn from stop', async () => {
+    const store = new MemorySwarmStore();
+    const service = new SwarmService(store);
+    const run = await service.createSwarm({ parentSessionId: 'p', title: 'title', goal: 'g' });
+    const caller = coordinator('p');
+    let ready!: () => void;
+    const posted = new Promise<void>((resolve) => {
+      ready = resolve;
+    });
+    const fake = createFakeExecutor(async (input, { bind, signal }) => {
+      await bind('child-lead', 'answer');
+      await service.postBoardMessage({
+        swarmId: input.swarmId,
+        caller: worker(run.id, 'p', 'lead', 'answer'),
+        text: '[done]',
+      });
+      ready();
+      await new Promise<void>((resolve) =>
+        signal.addEventListener('abort', () => resolve(), { once: true }),
+      );
+      return { sessionId: 'child-lead', answerId: 'answer', state: 'stopped', files: [] };
+    });
+    service.configureExecutor(fake.executor);
+    const pending = service.spawnWorkers({ swarmId: run.id, caller, name: 'lead', brief: 'work' });
+    await posted;
+    const again = await service.postBoardMessage({ swarmId: run.id, caller, text: '@lead again' });
+    expect(again.wakeTargets).toEqual([]);
+    const stopped = await service.stopSwarm(run.id, caller);
+    await pending;
+    expect(stopped.members[1]?.status).toBe('stopped');
+    expect(fake.stoppedCalls).toEqual([
+      { sessionId: 'child-lead', parentSessionId: 'p', answerId: 'answer' },
+    ]);
+  });
+
+  test('automatic reports do not wake peers and nonstandard mode cannot post', async () => {
+    const store = new MemorySwarmStore();
+    const service = new SwarmService(store);
+    const fake = createFakeExecutor(async (input, { bind }) => {
+      const sessionId = 'child-' + input.memberName;
+      await bind(sessionId, 'answer');
+      return {
+        sessionId,
+        answerId: 'answer',
+        state: 'completed',
+        report: '@peer review',
+        files: [],
+      };
+    });
+    service.configureExecutor(fake.executor);
+    const run = await service.createSwarm({ parentSessionId: 'p', title: 'title', goal: 'g' });
+    const caller = coordinator('p');
+    for (const name of ['peer', 'lead'])
+      await service.spawnWorkers({ swarmId: run.id, caller, name, brief: 'work' });
+    expect((await store.get(run.id))?.members[1]?.status).toBe('done');
+    fake.executor.assertStandardMode = async () => {
+      throw new Error('mode');
+    };
+    await expect(
+      service.postUserMessage({ sessionId: 'p', swarmId: run.id, text: '@all' }),
+    ).rejects.toThrow('mode');
+    expect(fake.dispatchedInputs).toHaveLength(2);
+  });
+
+  test('recovery waits for live cancellation, preserves parked members and propagates errors', async () => {
+    const store = new MemorySwarmStore();
+    const service = new SwarmService(store);
+    const fake = createFakeExecutor(async () => {
+      throw new Error('unexpected');
+    });
+    service.configureExecutor(fake.executor);
+    const run = await service.createSwarm({ parentSessionId: 'p', title: 'title', goal: 'g' });
+    let active = spawnSwarmWorkers(run, { name: 'helper', brief: 'work', n: 3 }).run;
+    for (const name of ['helper-1', 'helper-2', 'helper-3'])
+      active = bindWorkerSession(active, name, {
+        sessionId: name,
+        answerId: 'a',
+        delegation: { callId: 'call', originId: 'o', lastOriginId: 'o' },
+      });
+    await store.saveRun(active);
+    fake.executor.reconcileWorker = async () => {
+      throw new Error('cannot stop');
+    };
+    await expect(service.reconcileInterrupted()).rejects.toThrow('cannot stop');
+    expect((await store.get(run.id))?.status).toBe('active');
+    fake.executor.reconcileWorker = async (_, sessionId) =>
+      sessionId === 'helper-1' ? 'completed' : sessionId === 'helper-2' ? 'stopped' : 'parked';
+    await service.reconcileInterrupted();
+    expect((await store.get(run.id))?.members.map((member) => member.status)).toEqual([
+      'stopped',
+      'done',
+      'stopped',
+      'waiting',
+    ]);
   });
 });

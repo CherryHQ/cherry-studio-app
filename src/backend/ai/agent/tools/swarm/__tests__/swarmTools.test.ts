@@ -1,4 +1,5 @@
 import { MemorySwarmStore, SwarmService } from '@/backend/services/swarm';
+import { bindWorkerSession } from '@/shared/swarm';
 
 import { createSwarmTools } from '../swarmTools';
 
@@ -87,20 +88,29 @@ describe('swarmTools', () => {
   });
 
   test('scopes worker tools to assigned swarm and blocks worker full-swarm stop', async () => {
-    const service = new SwarmService(new MemorySwarmStore());
+    const store = new MemorySwarmStore();
+    const service = new SwarmService(store);
     const run = await service.createSwarm({
       parentSessionId: 'session-1',
       title: 'Worker Scope Test',
       goal: 'Test isolation',
     });
-    await service.spawnWorkers({
+    const spawned = await service.spawnWorkers({
+      caller: { role: 'coordinator', sessionId: 'session-1' },
       swarmId: run.id,
       name: 'reviewer',
       brief: 'Review changes',
     });
 
+    await store.saveRun(
+      bindWorkerSession(spawned.run, 'reviewer', {
+        sessionId: 'child-session-1',
+        answerId: 'worker-answer',
+      }),
+    );
     const workerTools = createSwarmTools(service, {
       sessionId: 'child-session-1',
+      originMessageId: 'worker-answer',
       workerContext: {
         swarmId: run.id,
         memberName: 'reviewer',
@@ -117,6 +127,32 @@ describe('swarmTools', () => {
 
     const byName = new Map(workerTools.map((tool) => [tool.providerName, tool]));
 
+    for (const context of [
+      { sessionId: 'fork' },
+      {
+        sessionId: 'wrong-child',
+        workerContext: { swarmId: run.id, parentSessionId: 'session-1', memberName: 'reviewer' },
+      },
+    ]) {
+      const tools = createSwarmTools(service, context);
+      for (const tool of tools.filter((item) => item.providerName !== 'swarm_create')) {
+        const inputs: Record<string, object> = {
+          swarm_spawn: { name: 'other', brief: 'do it' },
+          swarm_complete: { summary: 'done' },
+          swarm_post: { text: 'bad' },
+          swarm_stop: { memberName: 'reviewer' },
+        };
+        const result = await tool.execute({
+          callId: 'bad',
+          input: { swarmId: run.id, ...inputs[tool.providerName] },
+          signal: abortSignal(),
+        });
+        expect(result.value).toMatchObject({ error: { code: 'SWARM_NOT_ACTIVE' } });
+      }
+    }
+    expect(await store.get(run.id)).toEqual(
+      expect.objectContaining({ status: 'active', nextSeq: 2 }),
+    );
     // Cross-swarm access is rejected
     const wrongSwarmRes = await byName.get('swarm_post')!.execute({
       callId: 'w1',

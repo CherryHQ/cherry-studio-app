@@ -39,12 +39,32 @@ export type SwarmPendingDecision = {
   readonly title: string;
   readonly summary?: string;
   readonly sessionId?: string;
+  readonly answerId?: string;
+  readonly requestId?: string;
   readonly createdAt: number;
   readonly resolvedAt?: number;
   readonly status: SwarmDecisionStatus;
+  readonly outcome?: 'approved' | 'denied' | 'answered';
 };
 
 export type SwarmDecision = SwarmPendingDecision;
+
+export type SwarmCaller =
+  | { readonly role: 'user' | 'coordinator'; readonly sessionId: string }
+  | {
+      readonly role: 'worker';
+      readonly sessionId: string;
+      readonly parentSessionId: string;
+      readonly swarmId: string;
+      readonly memberName: string;
+      readonly answerId?: string;
+    };
+
+export type SwarmDelegation = {
+  readonly callId: string;
+  readonly originId: string;
+  readonly lastOriginId: string;
+};
 
 export type SwarmMember = {
   readonly name: string;
@@ -58,6 +78,8 @@ export type SwarmMember = {
   readonly modelId?: string;
   readonly subagentSessionId?: string;
   readonly subagentAnswerId?: string;
+  readonly delegation?: SwarmDelegation;
+  readonly stoppedAtSeq?: number;
   readonly lastReadSeq: number;
   readonly lastPostedSeq: number;
   readonly createdAt: number;
@@ -66,6 +88,9 @@ export type SwarmMember = {
 };
 
 export type SwarmBoardMessage = {
+  readonly wakeTargets?: readonly string[];
+  readonly roundCompleted?: boolean;
+  readonly brief?: boolean;
   readonly seq: number;
   readonly swarmId: string;
   readonly author: string;
@@ -90,6 +115,12 @@ export type SwarmRun = {
   readonly nextSeq: number;
   readonly members: readonly SwarmMember[];
   readonly board: readonly SwarmBoardMessage[];
+  readonly lifecycle?: readonly {
+    readonly kind: 'resumed' | 'stopped' | 'failed';
+    readonly seq: number;
+    readonly timestamp: number;
+    readonly reason?: string;
+  }[];
   readonly artifacts: readonly SwarmArtifactRef[];
   readonly pendingDecisions: readonly SwarmPendingDecision[];
   readonly summary?: string;
@@ -122,6 +153,8 @@ export type SpawnWorkersInput = {
 };
 
 export type PostBoardMessageInput = {
+  readonly suppressWake?: boolean;
+  readonly executing?: ReadonlySet<string>;
   readonly author: string;
   readonly text: string;
   readonly artifacts?: readonly SwarmArtifactRef[];
@@ -141,17 +174,20 @@ export type RegisterDecisionInput = {
   readonly title: string;
   readonly summary?: string;
   readonly sessionId?: string;
+  readonly answerId?: string;
+  readonly requestId?: string;
   readonly now?: number;
 };
 
 export type ResolveDecisionInput = {
   readonly decisionId: string;
   readonly status: 'resolved' | 'cancelled';
+  readonly outcome?: 'approved' | 'denied' | 'answered';
   readonly now?: number;
 };
 
 export type StopMemberInput = {
-  readonly actor: string;
+  readonly actor: SwarmCaller;
   readonly target: string;
   readonly reason?: string;
   readonly now?: number;
@@ -164,7 +200,6 @@ export type CompleteSwarmInput = {
 };
 
 export type StopSwarmInput = {
-  readonly actor?: string;
   readonly reason?: string;
   readonly status?: 'stopped' | 'failed';
   readonly now?: number;

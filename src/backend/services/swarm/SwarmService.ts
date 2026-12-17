@@ -1,16 +1,12 @@
 import { v7 as uuidv7 } from 'uuid';
 
-import type {
-  SwarmModule,
-  SwarmPostUserMessageInput,
-  SwarmResolveDecisionInput,
-} from '@/shared/contracts/swarm';
+import type { SwarmModule, SwarmPostUserMessageInput } from '@/shared/contracts/swarm';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import {
   bindWorkerSession,
-  COORDINATOR_MEMBER_NAME,
   completeSwarmRun,
   createSwarmRun,
+  isSwarmCaller,
   postSwarmMessage,
   readSwarmBoard,
   reconcileInterruptedSwarm,
@@ -24,19 +20,20 @@ import {
   stopSwarmRun,
   type SwarmArtifactRef,
   type SwarmBoardMessage,
+  type SwarmCaller,
   type SwarmContextMode,
   SwarmError,
   type SwarmMember,
   type SwarmRun,
   type SwarmTemplateId,
   transitionMemberStatus,
-  USER_ACTOR_NAME,
 } from '@/shared/swarm';
 
 import type { SwarmStore, SwarmWorkerContextMatch } from './SwarmStore';
 import type {
   SwarmWorkerArtifactFile,
   SwarmWorkerDispatchResult,
+  SwarmWorkerDecisionEvent,
   SwarmWorkerExecutor,
 } from './SwarmWorkerExecutor';
 
@@ -56,7 +53,7 @@ export type SpawnSwarmWorkersParams = {
   readonly swarmId: string;
   readonly name: string;
   readonly brief: string;
-  readonly ownerName?: string;
+  readonly caller: SwarmCaller;
   readonly n?: number;
   readonly tasks?: readonly string[];
   readonly contextMode?: SwarmContextMode;
@@ -83,7 +80,7 @@ export type SpawnSwarmWorkersOutcome = {
 
 export type PostSwarmMessageParams = {
   readonly swarmId: string;
-  readonly author: string;
+  readonly caller: SwarmCaller;
   readonly text: string;
   readonly artifacts?: readonly SwarmArtifactRef[];
   readonly readSince?: number;
@@ -102,6 +99,7 @@ export type PostSwarmMessageOutcome = {
 };
 
 export type SwarmStatusQuery = {
+  readonly caller: SwarmCaller;
   readonly swarmId: string;
   readonly since?: number;
   readonly seqs?: readonly number[];
@@ -115,7 +113,18 @@ export type SwarmStatusOutcome = {
   readonly messages: readonly SwarmBoardMessage[];
 };
 
-type WorkerSessionRef = { readonly sessionId: string; readonly answerId?: string };
+type WorkerExecution = {
+  readonly swarmId: string;
+  readonly memberName: string;
+  readonly controller: AbortController;
+  sessionId?: string;
+  answerId?: string;
+  persistenceError?: unknown;
+};
+
+function actorName(caller: SwarmCaller): string {
+  return caller.role === 'worker' ? caller.memberName : caller.role;
+}
 
 function buildWorkerBootstrapPrompt(run: SwarmRun, member: SwarmMember): string {
   const peers = run.members
@@ -169,27 +178,13 @@ function toArtifactRefs(
   }));
 }
 
-function resolveParentOrigin(
-  actor: string,
-  callerOrigin?: string,
-  runOrigin?: string,
-): string | undefined {
-  return actor === COORDINATOR_MEMBER_NAME ? (callerOrigin ?? runOrigin) : runOrigin;
-}
-
-function collectActiveWorkerSessions(run: SwarmRun): WorkerSessionRef[] {
-  return run.members
-    .filter(
-      (member) =>
-        member.role === 'worker' &&
-        member.subagentSessionId &&
-        member.status !== 'done' &&
-        member.status !== 'stopped',
-    )
-    .map((worker) => ({
-      sessionId: worker.subagentSessionId!,
-      answerId: worker.subagentAnswerId,
-    }));
+function resolveParentOrigin(run: SwarmRun, caller: SwarmCaller, callerOrigin?: string) {
+  if (caller.role === 'user') return undefined;
+  if (caller.role !== 'worker') return callerOrigin;
+  return (
+    run.members.find((item) => item.name === caller.memberName)?.delegation?.lastOriginId ??
+    run.originMessageId
+  );
 }
 
 function findLatestWorkerMarker(
@@ -214,17 +209,19 @@ function findLatestWorkerMarker(
 export class SwarmService implements SwarmModule {
   private readonly locks = new Map<string, Promise<void>>();
   private readonly listeners = new Map<string, Set<() => void>>();
-  private readonly workerSubscriptions = new Map<string, () => void>();
-  private readonly activeRuns = new Set<{
-    readonly swarmId: string;
-    readonly memberName: string;
-    readonly controller: AbortController;
-  }>();
+  private readonly activeRuns = new Set<WorkerExecution>();
+  private detached = false;
+  private recovering = false;
   private executor: SwarmWorkerExecutor | undefined;
 
   constructor(private readonly store: SwarmStore) {}
 
   configureExecutor(executor: SwarmWorkerExecutor | undefined): void {
+    this.detached = !executor;
+    if (!executor) {
+      for (const entry of this.activeRuns) entry.controller.abort();
+      this.activeRuns.clear();
+    }
     this.executor = executor;
   }
 
@@ -256,7 +253,7 @@ export class SwarmService implements SwarmModule {
   ): Promise<SwarmRun> {
     await this.store.saveRun(run, newMessages);
     this.notify(run.parentSessionId);
-    return run;
+    return (await this.store.get(run.id)) ?? run;
   }
 
   private async withSwarmLock<T>(swarmId: string, operation: () => Promise<T>): Promise<T> {
@@ -277,10 +274,17 @@ export class SwarmService implements SwarmModule {
     }
   }
 
-  private async requireRun(swarmId: string): Promise<SwarmRun> {
+  private async requireRun(swarmId: string, caller: SwarmCaller): Promise<SwarmRun> {
     const run = await this.store.get(swarmId);
-    if (!run) throw new SwarmError('SWARM_NOT_ACTIVE', `Swarm "${swarmId}" does not exist.`);
+    if (!run || !isSwarmCaller(run, caller) || (this.recovering && caller.role === 'worker'))
+      throw new SwarmError('SWARM_NOT_ACTIVE', 'Swarm unavailable in this conversation.');
     return run;
+  }
+
+  private async assertDispatchAllowed(parentSessionId: string) {
+    if (this.detached || this.recovering)
+      throw new SwarmError('SWARM_NOT_ACTIVE', 'Swarm executor is unavailable.');
+    await this.executor?.assertStandardMode(parentSessionId);
   }
 
   async listBySession(parentSessionId: string): Promise<SwarmRun[]> {
@@ -290,10 +294,6 @@ export class SwarmService implements SwarmModule {
   async getBySession(parentSessionId: string): Promise<SwarmRun | null> {
     const runs = await this.store.listBySession(parentSessionId);
     return runs[0] ?? null;
-  }
-
-  async get(swarmId: string): Promise<SwarmRun | null> {
-    return this.store.get(swarmId);
   }
 
   async resolveWorkerContext(workerSessionId: string): Promise<SwarmWorkerContextMatch | null> {
@@ -306,10 +306,14 @@ export class SwarmService implements SwarmModule {
    */
   async createSwarm(params: CreateSwarmParams): Promise<SwarmRun> {
     return this.withSwarmLock(`session:${params.parentSessionId}`, async () => {
+      await this.assertDispatchAllowed(params.parentSessionId);
       const existing = await this.getBySession(params.parentSessionId);
       if (existing) {
         return this.withSwarmLock(existing.id, async () => {
-          const current = (await this.store.get(existing.id)) ?? existing;
+          const current = await this.requireRun(existing.id, {
+            role: 'coordinator',
+            sessionId: params.parentSessionId,
+          });
           const resumed = resumeSwarmRun(current, {
             title: params.title,
             goal: params.goal,
@@ -328,10 +332,12 @@ export class SwarmService implements SwarmModule {
 
   async spawnWorkers(params: SpawnSwarmWorkersParams): Promise<SpawnSwarmWorkersOutcome> {
     const { run, spawned } = await this.withSwarmLock(params.swarmId, async () => {
-      const result = spawnSwarmWorkers(await this.requireRun(params.swarmId), {
+      const current = await this.requireRun(params.swarmId, params.caller);
+      await this.assertDispatchAllowed(current.parentSessionId);
+      const result = spawnSwarmWorkers(current, {
         name: params.name,
         brief: params.brief,
-        ownerName: params.ownerName,
+        ownerName: actorName(params.caller),
         n: params.n,
         tasks: params.tasks,
         contextMode: params.contextMode,
@@ -349,11 +355,7 @@ export class SwarmService implements SwarmModule {
       };
     }
 
-    const originMessageId = resolveParentOrigin(
-      params.ownerName?.trim() || COORDINATOR_MEMBER_NAME,
-      params.originMessageId,
-      run.originMessageId,
-    );
+    const originMessageId = resolveParentOrigin(run, params.caller, params.originMessageId);
     const receipts = await Promise.all(
       spawned.map((member) =>
         this.executeWorkerRun({
@@ -377,8 +379,11 @@ export class SwarmService implements SwarmModule {
 
   async postBoardMessage(params: PostSwarmMessageParams): Promise<PostSwarmMessageOutcome> {
     const result = await this.withSwarmLock(params.swarmId, async () => {
-      const posted = postSwarmMessage(await this.requireRun(params.swarmId), {
-        author: params.author,
+      const current = await this.requireRun(params.swarmId, params.caller);
+      await this.assertDispatchAllowed(current.parentSessionId);
+      const posted = postSwarmMessage(current, {
+        executing: new Set(this.executions(current.id).map((entry) => entry.memberName)),
+        author: actorName(params.caller),
         text: params.text,
         artifacts: params.artifacts,
       });
@@ -392,9 +397,9 @@ export class SwarmService implements SwarmModule {
         .map((name) => result.run.members.find((member) => member.name === name))
         .filter((member): member is SwarmMember => Boolean(member && member.role === 'worker'));
       const originMessageId = resolveParentOrigin(
-        params.author,
+        result.run,
+        params.caller,
         params.originMessageId,
-        result.run.originMessageId,
       );
       wokenReceipts = await Promise.all(
         targets.map((member) =>
@@ -425,18 +430,18 @@ export class SwarmService implements SwarmModule {
   }
 
   async postUserMessage(input: SwarmPostUserMessageInput): Promise<SwarmRun | null> {
-    if (!(await this.store.get(input.swarmId))) return null;
+    if (!this.executor) throw new SwarmError('SWARM_NOT_ACTIVE', 'Swarm executor unavailable.');
     return (
       await this.postBoardMessage({
         swarmId: input.swarmId,
-        author: USER_ACTOR_NAME,
+        caller: { role: 'user', sessionId: input.sessionId },
         text: input.text,
       })
     ).run;
   }
 
   async getStatus(query: SwarmStatusQuery): Promise<SwarmStatusOutcome> {
-    const run = await this.requireRun(query.swarmId);
+    const run = await this.requireRun(query.swarmId, query.caller);
     return {
       run,
       overview: selectSwarmOverview(run),
@@ -449,99 +454,111 @@ export class SwarmService implements SwarmModule {
     };
   }
 
-  private async teardownRun(
-    swarmId: string,
-    transition: (current: SwarmRun) => {
-      readonly run: SwarmRun;
-      readonly newMessages?: readonly SwarmBoardMessage[];
-    },
-  ): Promise<SwarmRun> {
-    const { run, sessionsToStop } = await this.withSwarmLock(swarmId, async () => {
-      const current = await this.requireRun(swarmId);
-      const sessionsToStop = collectActiveWorkerSessions(current);
-      const next = transition(current);
-      await this.commitRun(next.run, next.newMessages);
-      return { run: next.run, sessionsToStop };
-    });
+  private executions(swarmId: string, memberName?: string) {
+    return [...this.activeRuns].filter(
+      (entry) => entry.swarmId === swarmId && (!memberName || entry.memberName === memberName),
+    );
+  }
 
-    this.abortRuns(run.id);
-    await this.stopWorkerSessions(run.parentSessionId, sessionsToStop);
-    return run;
+  // Stop admission as well as the actual child turn. A board marker is never
+  // proof of termination. Keep the lock until the host has accepted cancellation.
+  private async stopExecutions(run: SwarmRun, memberName?: string): Promise<SwarmRun> {
+    if (
+      this.detached ||
+      this.recovering ||
+      (!this.executor && run.members.some((member) => member.delegation))
+    )
+      throw new SwarmError('SWARM_NOT_ACTIVE', 'Swarm executor is unavailable.');
+    const entries = this.executions(run.id, memberName);
+    const executor = this.executor;
+    await Promise.all(
+      entries.map(async (entry) => {
+        entry.controller.abort(new Error('Swarm stopped.'));
+        if (entry.sessionId && entry.answerId)
+          await executor?.stopWorker(run.parentSessionId, entry.sessionId, entry.answerId);
+      }),
+    );
+    return entries.reduce(
+      (next, entry) => transitionMemberStatus(next, entry.memberName, 'stopped'),
+      run,
+    );
   }
 
   async completeSwarm(params: {
     readonly swarmId: string;
+    readonly caller: SwarmCaller;
     readonly summary: string;
     readonly artifacts?: readonly SwarmArtifactRef[];
   }): Promise<SwarmRun> {
-    return this.teardownRun(params.swarmId, (current) => {
-      const completed = completeSwarmRun(current, {
-        summary: params.summary,
-        artifacts: params.artifacts,
-      });
-      const finalMessage = completed.board.at(-1);
-      return { run: completed, newMessages: finalMessage ? [finalMessage] : [] };
+    return this.withSwarmLock(params.swarmId, async () => {
+      const current = await this.requireRun(params.swarmId, params.caller);
+      if (params.caller.role !== 'coordinator')
+        throw new SwarmError('SWARM_NOT_ACTIVE', 'Coordinator required.');
+      const completed = completeSwarmRun(await this.stopExecutions(current), params);
+      return this.commitRun(completed, completed.board.slice(-1));
     });
   }
 
   async stopMember(
     swarmId: string,
     memberName: string,
+    caller: SwarmCaller,
     reason?: string,
-    actor: string = USER_ACTOR_NAME,
-  ): Promise<SwarmRun | null> {
-    if (!(await this.store.get(swarmId))) return null;
-
-    const { run, stoppedMember } = await this.withSwarmLock(swarmId, async () => {
-      const stopped = stopSwarmMember(await this.requireRun(swarmId), {
-        actor,
-        target: memberName,
-        reason,
-      });
-      await this.commitRun(stopped.run);
-      return stopped;
+  ): Promise<SwarmRun> {
+    return this.withSwarmLock(swarmId, async () => {
+      const current = await this.requireRun(swarmId, caller);
+      const stopped = stopSwarmMember(current, { actor: caller, target: memberName, reason });
+      await this.stopExecutions(current, memberName);
+      return this.commitRun(stopped.run);
     });
-
-    this.abortRuns(run.id, memberName, `Swarm worker @${memberName} stopped.`);
-    if (stoppedMember.subagentSessionId) {
-      this.unsubscribeWorkerStatus(stoppedMember.subagentSessionId);
-      await this.stopWorkerSessions(run.parentSessionId, [
-        { sessionId: stoppedMember.subagentSessionId, answerId: stoppedMember.subagentAnswerId },
-      ]);
-    }
-    return run;
   }
 
-  async stopSwarm(
-    swarmId: string,
-    reason?: string,
-    actor: string = USER_ACTOR_NAME,
-  ): Promise<SwarmRun | null> {
-    if (!(await this.store.get(swarmId))) return null;
-    return this.teardownRun(swarmId, (current) => ({
-      run: stopSwarmRun(current, { actor, reason, status: 'stopped' }),
-    }));
-  }
-
-  async resolveDecision(input: SwarmResolveDecisionInput): Promise<SwarmRun | null> {
-    if (!(await this.store.get(input.swarmId))) return null;
-    return this.withSwarmLock(input.swarmId, async () =>
-      this.commitRun(
-        resolveSwarmDecision(await this.requireRun(input.swarmId), {
-          decisionId: input.decisionId,
-          status: input.status,
-        }),
-      ),
-    );
+  async stopSwarm(swarmId: string, caller: SwarmCaller, reason?: string): Promise<SwarmRun> {
+    return this.withSwarmLock(swarmId, async () => {
+      const current = await this.requireRun(swarmId, caller);
+      if (caller.role === 'worker')
+        throw new SwarmError('CYCLIC_OR_FORBIDDEN_STOP', 'Worker cannot stop Swarm.');
+      return this.commitRun(stopSwarmRun(await this.stopExecutions(current), { reason }));
+    });
   }
 
   async reconcileInterrupted(): Promise<void> {
-    for (const active of await this.store.listActive()) {
-      await this.withSwarmLock(active.id, async () => {
-        const current = await this.store.get(active.id);
-        if (!current || current.status !== 'active') return;
-        await this.commitRun(reconcileInterruptedSwarm(current));
-      });
+    const executor = this.executor;
+    if (!executor) return;
+    this.recovering = true;
+    try {
+      for (const active of await this.store.listActive()) {
+        // Drain earlier writes, then release the lock while Pi aborts. A recovered
+        // tool may itself need the lock to observe the recovery guard and exit.
+        const current = await this.withSwarmLock(active.id, () => this.store.get(active.id));
+        if (!current || current.status !== 'active' || this.executions(active.id).length) continue;
+        let next = current;
+        for (const member of current.members) {
+          if (this.executor !== executor) return;
+          if (!member.subagentSessionId || member.role !== 'worker') continue;
+          const state = await executor.reconcileWorker(
+            current.parentSessionId,
+            member.subagentSessionId,
+            {
+              swarmId: current.id,
+              memberName: member.name,
+              delegation: member.delegation,
+              previousAnswerId: member.subagentAnswerId,
+            },
+          );
+          if (member.status === 'stopped') continue;
+          if (state === 'stopped') next = transitionMemberStatus(next, member.name, 'stopped');
+          else if (state === 'completed' && member.status === 'working')
+            next = transitionMemberStatus(next, member.name, 'done');
+          else if (member.status !== 'done')
+            next = transitionMemberStatus(next, member.name, 'waiting');
+        }
+        await this.withSwarmLock(current.id, async () => {
+          if (this.executor === executor) await this.commitRun(reconcileInterruptedSwarm(next));
+        });
+      }
+    } finally {
+      this.recovering = false;
     }
   }
 
@@ -551,7 +568,7 @@ export class SwarmService implements SwarmModule {
     );
     await Promise.all(
       active.map((run) =>
-        this.stopSwarm(run.id, reason, COORDINATOR_MEMBER_NAME).catch(() => null),
+        this.stopSwarm(run.id, { role: 'coordinator', sessionId: parentSessionId }, reason),
       ),
     );
   }
@@ -563,99 +580,58 @@ export class SwarmService implements SwarmModule {
   }
 
   async dispose(): Promise<void> {
-    for (const entry of [...this.activeRuns]) entry.controller.abort(new Error('Swarm disposed.'));
-    this.activeRuns.clear();
-    for (const unsubscribe of [...this.workerSubscriptions.values()]) unsubscribe();
-    this.workerSubscriptions.clear();
+    this.configureExecutor(undefined);
     this.listeners.clear();
-    this.executor = undefined;
   }
 
-  private registerRun(
-    swarmId: string,
-    memberName: string,
-    controller: AbortController,
-  ): () => void {
-    const entry = { swarmId, memberName, controller };
-    this.activeRuns.add(entry);
-    return () => {
-      this.activeRuns.delete(entry);
-    };
-  }
-
-  private abortRuns(swarmId: string, memberName?: string, reason = 'Swarm stopped.'): void {
-    for (const entry of [...this.activeRuns]) {
-      if (entry.swarmId === swarmId && (!memberName || entry.memberName === memberName)) {
-        this.activeRuns.delete(entry);
-        entry.controller.abort(new Error(reason));
-      }
-    }
-  }
-
-  private unsubscribeWorkerStatus(sessionId: string): void {
-    const release = this.workerSubscriptions.get(sessionId);
-    if (!release) return;
-    this.workerSubscriptions.delete(sessionId);
-    release();
-  }
-
-  private observeWorkerDecisions(swarmId: string, memberName: string, sessionId: string): void {
-    const executor = this.executor;
-    if (!executor) return;
-    this.unsubscribeWorkerStatus(sessionId);
-
-    let activeDecisionId: string | undefined;
-    const syncStatus = () => {
-      const status = executor.getSessionStatus(sessionId);
-      const awaiting = status === 'awaiting-approval' || status === 'awaiting-input';
-      const kind = status === 'awaiting-approval' ? 'approval' : 'question';
-      const nextId = awaiting ? `swarm-decision:${sessionId}:${kind}` : undefined;
-      if (nextId === activeDecisionId) return;
-
-      const prevId = activeDecisionId;
-      activeDecisionId = nextId;
-      void this.withSwarmLock(swarmId, async () => {
-        const current = await this.store.get(swarmId);
-        if (!current) return;
-        let next = current;
-        if (prevId && next.pendingDecisions.some((item) => item.id === prevId)) {
-          next = resolveSwarmDecision(next, { decisionId: prevId, status: 'resolved' });
-        }
-        if (nextId) {
-          const member = next.members.find((item) => item.name === memberName);
-          if (next.status === 'active' && member && member.status !== 'stopped') {
-            next = registerSwarmDecision(next, {
-              id: nextId,
+  recordWorkerDecision(event: SwarmWorkerDecisionEvent): void {
+    const entry = [...this.activeRuns].find(
+      (item) => item.sessionId === event.sessionId && item.answerId === event.answerId,
+    );
+    if (!entry) return;
+    const { swarmId, memberName } = entry;
+    const { sessionId, answerId, kind, requestId, status } = event;
+    const id = JSON.stringify([sessionId, answerId, kind, requestId]);
+    void this.withSwarmLock(swarmId, async () => {
+      const current = await this.store.get(swarmId);
+      if (
+        !current ||
+        current.status !== 'active' ||
+        !this.activeRuns.has(entry) ||
+        !current.members.some(
+          (item) =>
+            item.name === memberName &&
+            item.status !== 'stopped' &&
+            item.subagentSessionId === sessionId &&
+            item.subagentAnswerId === answerId,
+        )
+      )
+        return;
+      const next =
+        status === 'pending'
+          ? registerSwarmDecision(current, {
+              id,
               memberName,
               kind,
-              title:
-                kind === 'approval'
-                  ? `@${memberName} requested tool approval`
-                  : `@${memberName} asked a question`,
               sessionId,
+              answerId,
+              requestId,
+              title:
+                event.title ||
+                (kind === 'approval'
+                  ? `@${memberName} requested tool approval`
+                  : `@${memberName} asked a question`),
+            })
+          : resolveSwarmDecision(current, {
+              decisionId: id,
+              status: status === 'cancelled' ? 'cancelled' : 'resolved',
+              outcome: status === 'cancelled' ? undefined : status,
             });
-          }
-        }
-        if (next !== current) await this.commitRun(next);
-      }).catch((error: unknown) => {
-        logger.warn('Failed to sync worker decision state', error as Error);
-      });
-    };
-
-    this.workerSubscriptions.set(sessionId, executor.subscribeSessionStatus(sessionId, syncStatus));
-    syncStatus();
-  }
-
-  private async stopWorkerSessions(
-    parentSessionId: string,
-    sessions: readonly WorkerSessionRef[],
-  ): Promise<void> {
-    if (!this.executor || sessions.length === 0) return;
-    await Promise.allSettled(
-      sessions.map((item) =>
-        this.executor!.stopWorker(parentSessionId, item.sessionId, item.answerId),
-      ),
-    );
+      if (next !== current) await this.commitRun(next);
+    }).catch((error: unknown) => {
+      entry.persistenceError = error;
+      logger.error('Failed to persist worker decision', error as Error);
+    });
   }
 
   private async executeWorkerRun(params: {
@@ -669,75 +645,115 @@ export class SwarmService implements SwarmModule {
     readonly signal?: AbortSignal;
   }): Promise<SpawnWorkerReceipt> {
     const controller = new AbortController();
-    const unregisterController = this.registerRun(params.swarmId, params.member.name, controller);
+    const entry: WorkerExecution = {
+      swarmId: params.swarmId,
+      memberName: params.member.name,
+      controller,
+    };
+    const executor = this.executor;
+    this.activeRuns.add(entry);
     const onParentAbort = () => controller.abort(params.signal?.reason);
     params.signal?.addEventListener('abort', onParentAbort, { once: true });
     if (params.signal?.aborted) controller.abort(params.signal.reason);
-
-    let boundSessionId = params.existingSessionId;
-    const startedAtSeq = (await this.store.get(params.swarmId))?.nextSeq ?? 1;
-
+    let result: SwarmWorkerDispatchResult;
     try {
-      const dispatchResult = await this.executor!.dispatchWorker(
-        {
-          parentSessionId: params.parentSessionId,
-          originMessageId: params.originMessageId,
-          swarmId: params.swarmId,
-          memberName: params.member.name,
-          prompt: params.prompt,
-          contextMode: params.member.contextMode,
-          modelId: params.member.modelId,
-          existingSessionId: params.existingSessionId,
-          workspaceFolderId: params.workspaceFolderId,
-        },
-        controller.signal,
-        async (binding) => {
-          boundSessionId = binding.sessionId;
-          this.observeWorkerDecisions(params.swarmId, params.member.name, binding.sessionId);
-          await this.withSwarmLock(params.swarmId, async () => {
-            const current = await this.store.get(params.swarmId);
-            if (!current) return;
-            await this.commitRun(bindWorkerSession(current, params.member.name, binding));
-          });
-        },
-      );
-      boundSessionId = dispatchResult.sessionId;
-      return await this.settleWorkerOutcome(
-        params.swarmId,
-        params.member.name,
-        startedAtSeq,
-        dispatchResult,
-      );
-    } catch (error) {
-      return await this.settleWorkerOutcome(params.swarmId, params.member.name, startedAtSeq, {
-        sessionId: boundSessionId ?? '',
-        answerId: '',
-        state: controller.signal.aborted ? 'stopped' : 'failed',
-        error: error instanceof Error ? error.message : 'Worker execution failed.',
-        files: [],
-      });
+      const current = await this.store.get(params.swarmId);
+      if (
+        !executor ||
+        current?.status !== 'active' ||
+        !current.members.some((item) => item.name === entry.memberName && item.status === 'working')
+      ) {
+        return { name: entry.memberName, status: 'stopped', files: [] };
+      }
+      const startedAtSeq = current.nextSeq;
+      try {
+        result = await executor.dispatchWorker(
+          {
+            parentSessionId: params.parentSessionId,
+            originMessageId: params.originMessageId,
+            swarmId: params.swarmId,
+            memberName: params.member.name,
+            prompt: params.prompt,
+            contextMode: params.member.contextMode,
+            modelId: params.member.modelId,
+            existingSessionId: params.existingSessionId,
+            previousAnswerId: params.member.subagentAnswerId,
+            delegation: params.member.delegation,
+            workspaceFolderId: params.workspaceFolderId,
+          },
+          controller.signal,
+          async (binding) => {
+            await this.withSwarmLock(params.swarmId, async () => {
+              controller.signal.throwIfAborted();
+              const run = await this.store.get(params.swarmId);
+              if (!run || run.status !== 'active' || !this.activeRuns.has(entry))
+                throw new Error('Swarm stopped.');
+              try {
+                await this.commitRun(bindWorkerSession(run, entry.memberName, binding));
+              } catch (error) {
+                entry.persistenceError = error;
+                throw error;
+              }
+              entry.sessionId = binding.sessionId;
+              entry.answerId = binding.answerId;
+            });
+          },
+        );
+      } catch (error) {
+        result = {
+          sessionId: entry.sessionId ?? params.existingSessionId ?? '',
+          answerId: entry.answerId ?? '',
+          state: controller.signal.aborted ? 'stopped' : 'failed',
+          error: error instanceof Error ? error.message : 'Worker execution failed.',
+          files: [],
+        };
+      }
+      if (entry.persistenceError) throw entry.persistenceError;
+      if (
+        params.signal?.aborted &&
+        this.activeRuns.has(entry) &&
+        entry.sessionId &&
+        entry.answerId
+      ) {
+        await executor.stopWorker(params.parentSessionId, entry.sessionId, entry.answerId);
+      }
+      return await this.settleWorkerOutcome(entry, startedAtSeq, result);
     } finally {
-      if (boundSessionId) this.unsubscribeWorkerStatus(boundSessionId);
       params.signal?.removeEventListener('abort', onParentAbort);
-      unregisterController();
+      this.activeRuns.delete(entry);
     }
   }
 
   private async settleWorkerOutcome(
-    swarmId: string,
-    memberName: string,
+    entry: WorkerExecution,
     startedAtSeq: number,
     result: SwarmWorkerDispatchResult,
   ): Promise<SpawnWorkerReceipt> {
+    const { swarmId, memberName } = entry;
     const finalStatus = await this.withSwarmLock(swarmId, async () => {
       const current = await this.store.get(swarmId);
       const member = current?.members.find((item) => item.name === memberName);
-      if (!current || !member) return 'stopped' as const;
+      if (
+        !current ||
+        !member ||
+        !this.activeRuns.has(entry) ||
+        (entry.answerId &&
+          (member.subagentSessionId !== entry.sessionId ||
+            member.subagentAnswerId !== entry.answerId ||
+            result.answerId !== entry.answerId ||
+            result.sessionId !== entry.sessionId))
+      )
+        return 'stopped' as const;
+      if (entry.persistenceError) throw entry.persistenceError;
 
       const now = Date.now();
       let next = current;
       for (const decision of next.pendingDecisions) {
-        if (decision.memberName === memberName && decision.status === 'pending') {
+        if (
+          decision.answerId === entry.answerId &&
+          decision.memberName === memberName &&
+          decision.status === 'pending'
+        ) {
           next = resolveSwarmDecision(next, {
             decisionId: decision.id,
             status: 'cancelled',
@@ -747,7 +763,7 @@ export class SwarmService implements SwarmModule {
       }
 
       if (next.status !== 'active' || member.status === 'stopped') {
-        await this.commitRun(next);
+        if (next !== current) await this.commitRun(next);
         return member.status;
       }
 
@@ -767,6 +783,7 @@ export class SwarmService implements SwarmModule {
           : `[blocked] ${result.error?.trim() || 'Worker execution failed.'}`;
         const posted = postSwarmMessage(next, {
           author: memberName,
+          suppressWake: true,
           text: `@${member.ownerName} ${markerText}`,
           artifacts,
           now,
@@ -793,6 +810,7 @@ export class SwarmService implements SwarmModule {
       }
 
       await this.commitRun(next, newMessage ? [newMessage] : []);
+      this.activeRuns.delete(entry);
       return next.members.find((item) => item.name === memberName)?.status ?? member.status;
     });
 

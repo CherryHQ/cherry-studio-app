@@ -50,11 +50,15 @@ export function selectPrimarySwarm(runs: readonly SwarmRun[]): SwarmRun | undefi
 export function findSwarmDecisionForSession(
   runs: readonly SwarmRun[],
   workerSessionId?: string,
+  requestId?: string,
 ): SwarmSessionDecisionMatch | undefined {
   if (!workerSessionId) return undefined;
   for (const run of runs) {
     const queue = selectPendingDecisionQueue(run);
-    const matchedDecision = queue.find((decision) => decision.sessionId === workerSessionId);
+    const matchedDecision = queue.find(
+      (decision) =>
+        decision.sessionId === workerSessionId && (!requestId || decision.requestId === requestId),
+    );
     const matchedMember =
       (matchedDecision
         ? run.members.find((member) => member.name === matchedDecision.memberName)
@@ -104,29 +108,37 @@ export function useSessionSwarms(sessionId?: string) {
 
   const stopSwarm = useCallback(
     async (swarmId: string, reason?: string) => {
-      const result = await swarmService.stopSwarm(swarmId, reason);
+      if (!sessionId) return null;
+      const result = await swarmService.stopSwarm(swarmId, { role: 'user', sessionId }, reason);
       invalidate();
       return result;
     },
-    [invalidate, swarmService],
+    [invalidate, sessionId, swarmService],
   );
 
   const stopMember = useCallback(
     async (swarmId: string, memberName: string, reason?: string) => {
-      const result = await swarmService.stopMember(swarmId, memberName, reason);
+      if (!sessionId) return null;
+      const result = await swarmService.stopMember(
+        swarmId,
+        memberName,
+        { role: 'user', sessionId },
+        reason,
+      );
       invalidate();
       return result;
     },
-    [invalidate, swarmService],
+    [invalidate, sessionId, swarmService],
   );
 
   const postUserMessage = useCallback(
     async (swarmId: string, text: string) => {
-      const result = await swarmService.postUserMessage({ swarmId, text });
+      if (!sessionId) return null;
+      const result = await swarmService.postUserMessage({ sessionId, swarmId, text });
       invalidate();
       return result;
     },
-    [invalidate, swarmService],
+    [invalidate, sessionId, swarmService],
   );
 
   return {

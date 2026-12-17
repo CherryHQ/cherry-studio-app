@@ -1,5 +1,6 @@
 import { Directory } from 'expo-file-system';
 
+import { LOCAL_PROFILE, setActiveProfile } from '@/shared/data/activeProfile';
 import {
   bindWorkerSession,
   completeSwarmRun,
@@ -17,6 +18,7 @@ type MockFsState = {
   files: Map<string, string>;
   sizeOverrides: Map<string, number>;
   failNextWrite: boolean;
+  failReplacement: boolean;
   moveCalls: MoveCallRecord[];
 };
 
@@ -30,6 +32,7 @@ jest.mock('expo-file-system', () => {
     files,
     sizeOverrides,
     failNextWrite: false,
+    failReplacement: false,
     moveCalls,
   };
 
@@ -96,6 +99,10 @@ jest.mock('expo-file-system', () => {
         throw new Error(`Destination exists: ${destination.uri}`);
       }
       moveCalls.push({ from: this.uri, to: destination.uri, overwrite: options?.overwrite });
+      if (state.failReplacement && destination.uri.endsWith('.json')) {
+        files.delete(destination.uri);
+        throw new Error('Replacement failed');
+      }
       files.set(destination.uri, content);
       files.delete(this.uri);
       this.uri = destination.uri;
@@ -151,10 +158,11 @@ describe('FileSwarmStore', () => {
     fsState.files.clear();
     fsState.sizeOverrides.clear();
     fsState.failNextWrite = false;
+    fsState.failReplacement = false;
     fsState.moveCalls.length = 0;
   });
 
-  test('writes snapshots atomically under <documents>/swarms and hydrates across restarts', async () => {
+  test('writes snapshots under the local profile and hydrates across restarts', async () => {
     const storeA = new FileSwarmStore();
     let run = createSwarmRun({
       id: 'swarm-alpha',
@@ -213,8 +221,8 @@ describe('FileSwarmStore', () => {
     expect((await reloaded.get('swarm-serial'))?.board).toHaveLength(1);
   });
 
-  test('prunes oldest finished swarms past maxRetainedFinished while preserving active runs', async () => {
-    const store = new FileSwarmStore({ maxRetainedFinished: 2 });
+  test('retains every conversation after 31 finished swarms', async () => {
+    const store = new FileSwarmStore();
 
     const active = createSwarmRun({
       id: 'swarm-active',
@@ -225,15 +233,13 @@ describe('FileSwarmStore', () => {
     });
     await store.saveRun(active);
 
-    for (const [id, endedAt] of [
-      ['swarm-done-1', 1000],
-      ['swarm-done-2', 2000],
-      ['swarm-done-3', 3000],
-    ] as const) {
+    for (let i = 1; i <= 31; i++) {
+      const id = `swarm-done-${i}`;
+      const endedAt = 1000 * i;
       const done = completeSwarmRun(
         createSwarmRun({
           id,
-          parentSessionId: 'session-1',
+          parentSessionId: id,
           title: id,
           goal: 'Finish',
           now: endedAt - 100,
@@ -244,10 +250,11 @@ describe('FileSwarmStore', () => {
     }
 
     expect(await store.get('swarm-active')).not.toBeNull();
-    expect(await store.get('swarm-done-1')).toBeNull();
+    expect(await store.get('swarm-done-1')).not.toBeNull();
+    expect(await new FileSwarmStore().listBySession('swarm-done-1')).toHaveLength(1);
     expect(await store.get('swarm-done-2')).not.toBeNull();
     expect(await store.get('swarm-done-3')).not.toBeNull();
-    expect(fsState.files.has('file:///documents/swarms/swarm-done-1.json')).toBe(false);
+    expect(fsState.files.has('file:///documents/swarms/swarm-done-1.json')).toBe(true);
     expect(fsState.files.has('file:///documents/swarms/swarm-active.json')).toBe(true);
   });
 
@@ -278,7 +285,7 @@ describe('FileSwarmStore', () => {
     expect(fsState.files.has('file:///documents/swarms/swarm-s2.json')).toBe(true);
   });
 
-  test('ignores corrupt, mismatched, oversized, and temp files during hydration and rejects unsafe IDs', async () => {
+  test('distinguishes corrupt and oversized snapshots from missing files and ignores temporary files', async () => {
     fsState.directories.add('file:///documents/swarms/');
     fsState.files.set('file:///documents/swarms/corrupt.json', '{not valid json');
     fsState.files.set(
@@ -294,6 +301,13 @@ describe('FileSwarmStore', () => {
 
     const store = new FileSwarmStore();
     expect(await store.listActive()).toEqual([]);
+    for (const id of ['corrupt', 'wrong-version', 'oversized']) {
+      await expect(store.get(id)).rejects.toThrow('Corrupt');
+      await expect(
+        store.saveRun(createSwarmRun({ id, parentSessionId: 'p', title: 'test', goal: 'test' })),
+      ).rejects.toThrow('Corrupt');
+    }
+    expect(await store.get('interrupted')).toBeNull();
 
     const unsafe = createSwarmRun({
       id: '../escape',
@@ -305,7 +319,7 @@ describe('FileSwarmStore', () => {
     await expect(store.saveRun(unsafe)).rejects.toThrow('Invalid swarm ID');
   });
 
-  test('supports explicit memory-only mode and retains in-memory state if disk write fails', async () => {
+  test('supports memory-only mode and surfaces write failures without publishing unsaved state', async () => {
     const memoryOnly = new FileSwarmStore({ rootDirectory: null });
     const run = createSwarmRun({
       id: 'swarm-mem',
@@ -321,8 +335,86 @@ describe('FileSwarmStore', () => {
     const customRoot = new Directory('file:///documents/custom-swarms');
     const diskStore = new FileSwarmStore({ rootDirectory: customRoot });
     fsState.failNextWrite = true;
-    await diskStore.saveRun(run);
-    expect(await diskStore.get('swarm-mem')).toEqual(run);
+    await expect(diskStore.saveRun(run)).rejects.toThrow('Simulated disk write error');
+    expect(await diskStore.get('swarm-mem')).toBeNull();
     expect(fsState.files.has('file:///documents/custom-swarms/swarm-mem.json.tmp')).toBe(false);
+  });
+
+  test('isolates identically named snapshots in local and enterprise profiles', async () => {
+    const run = createSwarmRun({ id: 'sw', parentSessionId: 'p', title: 'local', goal: 'g' });
+    await new FileSwarmStore().saveRun(run);
+    setActiveProfile({
+      id: 'corp',
+      identity: { deployment: 'corp', subject: 'employee', authentication: 'password' },
+      address: 'https://example.org',
+    });
+    try {
+      const enterprise = new FileSwarmStore();
+      expect(await enterprise.get(run.id)).toBeNull();
+      await enterprise.saveRun({ ...run, title: 'enterprise' });
+      expect(fsState.files.has('file:///documents/profiles/corp/swarms/sw.json')).toBe(true);
+    } finally {
+      setActiveProfile(LOCAL_PROFILE);
+    }
+    expect(await new FileSwarmStore().get(run.id)).toEqual(run);
+  });
+
+  test('retains the committed snapshot when replacement fails after rotation', async () => {
+    const run = createSwarmRun({ id: 'sw', parentSessionId: 'p', title: 'first', goal: 'g' });
+    const store = new FileSwarmStore();
+    await store.saveRun(run);
+    fsState.failReplacement = true;
+    await expect(store.saveRun({ ...run, title: 'second' })).rejects.toThrow('Replacement failed');
+    expect(await store.get(run.id)).toEqual(run);
+    expect(await new FileSwarmStore().get(run.id)).toEqual(run);
+  });
+
+  test.each(['missing', 'invalid'])(
+    'recovers from backup when the primary is %s',
+    async (failure) => {
+      const run = createSwarmRun({ id: 'sw', parentSessionId: 'p', title: 'v1', goal: 'g' });
+      const store = new FileSwarmStore();
+      await store.saveRun(run);
+      await store.saveRun({ ...run, title: 'v2' });
+      const path = 'file:///documents/swarms/sw.json';
+      if (failure === 'missing') fsState.files.delete(path);
+      else fsState.files.set(path, '{bad');
+      const recovered = new FileSwarmStore();
+      expect(await recovered.get('sw')).toEqual(run);
+      await recovered.saveRun({ ...run, title: 'v3' });
+      expect((await new FileSwarmStore().get('sw'))?.title).toBe('v3');
+      await recovered.deleteBySession('p');
+      expect(await new FileSwarmStore().get('sw')).toBeNull();
+    },
+  );
+
+  test('rejects hydrated reserved worker identities', async () => {
+    const run = createSwarmRun({ id: 'sw', parentSessionId: 'p', title: 'title', goal: 'g' });
+    const spawned = spawnSwarmWorkers(run, { name: 'lead', brief: 'work' }).run;
+    fsState.directories.add('file:///documents/swarms/');
+    fsState.files.set(
+      'file:///documents/swarms/sw.json',
+      JSON.stringify({
+        schemaVersion: 1,
+        run: { ...spawned, members: [run.members[0], { ...spawned.members[1], name: 'user' }] },
+      }),
+    );
+    await expect(new FileSwarmStore().get('sw')).rejects.toThrow('Corrupt');
+  });
+
+  test('trims oldest posts by serialized UTF-8 bytes, preserving the roster and cursor', async () => {
+    let run = createSwarmRun({ id: 'sw', parentSessionId: 'p', title: 'title', goal: 'g' });
+    run = spawnSwarmWorkers(run, { name: 'lead', brief: 'work' }).run;
+    const text = '字'.repeat(16_000);
+    for (let i = 0; i < 110; i++) run = postSwarmMessage(run, { author: 'user', text }).run;
+    const store = new FileSwarmStore();
+    await store.saveRun(run);
+    const payload = fsState.files.get('file:///documents/swarms/sw.json')!;
+    expect(new TextEncoder().encode(payload).byteLength).toBeLessThanOrEqual(5 * 1024 * 1024);
+    const restored = await new FileSwarmStore().get('sw');
+    expect(restored).toEqual(await store.get('sw'));
+    expect(restored?.members).toEqual(run.members);
+    expect(restored?.board[0]?.seq).toBeGreaterThan(1);
+    expect(restored?.board.at(-1)?.seq).toBe(run.nextSeq - 1);
   });
 });

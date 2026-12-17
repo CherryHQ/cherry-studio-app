@@ -280,11 +280,13 @@ export function createSystemCapabilitySource(
           .resolveWorkerContext(sessionId)
           .catch(() => null);
         if (!delegated || workerContext) {
-          const messageRef = resolveUsageAttribution?.().messageRef;
-          const originMessageId = messageRef?.kind === 'agent-session' ? messageRef.id : undefined;
           for (const tool of createSwarmTools(services.swarm, {
             sessionId,
-            originMessageId: workerContext ? undefined : originMessageId,
+            // The host binds the reserved assistant ID after preparing the tool catalog.
+            get originMessageId() {
+              const messageRef = resolveUsageAttribution?.().messageRef;
+              return messageRef?.kind === 'agent-session' ? messageRef.id : undefined;
+            },
             workspaceFolderId: fileAccess.folderId,
             workerContext,
           })) {

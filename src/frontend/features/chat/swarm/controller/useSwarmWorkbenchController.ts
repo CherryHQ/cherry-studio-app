@@ -19,10 +19,11 @@ import type { SwarmWorkbenchTab } from '../SwarmContext';
 export type SwarmBoardFilterMode = 'all' | 'done' | 'blocked' | `member:${string}`;
 
 export type SwarmWorkbenchControllerInput = {
+  readonly open: boolean;
   readonly swarm: SwarmRun;
   readonly activeTab: SwarmWorkbenchTab;
   readonly onChangeTab: (tab: SwarmWorkbenchTab) => void;
-  readonly onPostMessage: (swarmId: string, text: string) => Promise<SwarmRun | null>;
+  readonly onPostMessage?: (swarmId: string, text: string) => Promise<SwarmRun | null>;
   readonly onStopMember: (
     swarmId: string,
     memberName: string,
@@ -74,12 +75,13 @@ function toBoardFilter(mode: SwarmBoardFilterMode): SwarmBoardFilter | undefined
 export function useSwarmWorkbenchController({
   activeTab,
   onChangeTab,
+  open,
   onPostFailed,
   onPostMessage,
   onStopMember,
   onStopSwarm,
   swarm,
-}: SwarmWorkbenchControllerInput): SwarmWorkbenchController {
+}: SwarmWorkbenchControllerInput): SwarmWorkbenchController | null {
   const [trackedSwarmId, setTrackedSwarmId] = useState(swarm.id);
   const [boardFilter, setBoardFilter] = useState<SwarmBoardFilterMode>('all');
   const [boardDraft, setBoardDraft] = useState('');
@@ -100,12 +102,20 @@ export function useSwarmWorkbenchController({
   const postMessageAction = useAsyncAction();
 
   const isLive = swarm.status === 'active';
-  const overview = useMemo(() => selectSwarmOverview(swarm), [swarm]);
-  const roster = useMemo(() => selectSwarmRoster(swarm), [swarm]);
-  const auditReport = useMemo(() => selectSwarmAuditReport(swarm), [swarm]);
+  const projections = useMemo(
+    () =>
+      open
+        ? {
+            overview: selectSwarmOverview(swarm),
+            roster: selectSwarmRoster(swarm),
+            auditReport: selectSwarmAuditReport(swarm),
+          }
+        : null,
+    [open, swarm],
+  );
   const boardItems = useMemo(
-    () => selectSwarmBoard(swarm, toBoardFilter(boardFilter)),
-    [boardFilter, swarm],
+    () => (open ? selectSwarmBoard(swarm, toBoardFilter(boardFilter)) : []),
+    [boardFilter, open, swarm],
   );
 
   const insertMention = useCallback((memberName: string) => {
@@ -151,7 +161,7 @@ export function useSwarmWorkbenchController({
 
   const handlePostBoardMessage = useCallback(async () => {
     const trimmed = boardDraft.trim();
-    if (!trimmed) return;
+    if (!trimmed || !onPostMessage || !isLive) return;
     setActionError(undefined);
     const result = await postMessageAction.run(() => onPostMessage(swarm.id, trimmed));
     if (result.status === 'completed' && result.value) {
@@ -159,15 +169,14 @@ export function useSwarmWorkbenchController({
     } else if (result.status === 'failed' || (result.status === 'completed' && !result.value)) {
       onPostFailed?.();
     }
-  }, [boardDraft, onPostFailed, onPostMessage, postMessageAction, swarm.id]);
+  }, [boardDraft, isLive, onPostFailed, onPostMessage, postMessageAction, swarm.id]);
 
+  if (!projections) return null;
   return {
     activeTab,
     setActiveTab: onChangeTab,
     isLive,
-    overview,
-    roster,
-    auditReport,
+    ...projections,
     boardFilter,
     setBoardFilter,
     boardItems,

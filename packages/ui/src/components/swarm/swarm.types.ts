@@ -90,6 +90,7 @@ export type SwarmStageHandoffItem = {
 
 export type SwarmStagePlaybackProps = {
   readonly mode: 'live' | 'replay';
+  readonly minSeq?: number;
   readonly atSeq: number;
   readonly maxSeq: number;
   readonly isPlaying: boolean;

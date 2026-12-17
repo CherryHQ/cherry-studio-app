@@ -19,8 +19,8 @@ second LLM runtime and no duplicated provider or approval stack.
 | Homogeneous (`n`) / Sharded (`tasks`) Spawn | `swarm_spawn` expands `baseName` into `baseName-1..baseName-k` (each validated to `<= 24` chars, `[a-z0-9][a-z0-9_-]*`) and dispatches independent child runs in parallel. | `src/shared/swarm` (`expandSpawnNames`) + `SwarmService` |
 | Fresh vs. Fork Context | `contextMode: 'fresh' \| 'fork'` maps to `SubagentCommand.fork` (`false` for fresh, `true` for parent branch history inheritance). | `src/shared/swarm` + `SwarmService` + `SubagentCoordinator` |
 | Model Pinning | Per-worker `modelId` resolved through `MobileAgentHostPorts.resolveSubagentModel` (with fork preserving parent model per existing subagent invariant). | `SwarmService` + `SubagentCoordinator` |
-| Shared Message Board (`read_board`, `post_message`) | Ordered public `SwarmBoardMessage` feed with monotonic `seq` cursors, bounded ring retention (`maxBoardHistory`), `@mention` / `@all` routing, `[done]` / `[blocked]` markers, and `SwarmArtifactRef` handoffs stored in per-swarm JSON snapshots under `<documents>/swarms/` (zero SQLite DB migration). | `src/shared/swarm` + `FileSwarmStore` |
-| Wake-on-Mention (`swarm_wait`) | Posting `@<worker>`, `@<group-prefix>`, or `@all` transitions targeted `waiting` workers back to `working` and dispatches follow-up instructions to their existing private subagent session. | `src/shared/swarm` (`resolveWakeTargets`) + `SwarmService` |
+| Shared Message Board (`read_board`, `post_message`) | Ordered public `SwarmBoardMessage` feed with monotonic `seq` cursors, bounded ring retention (`maxBoardHistory`), `@mention` / `@all` routing, `[done]` / `[blocked]` markers, and `SwarmArtifactRef` handoffs stored in per-swarm JSON snapshots under `profileRoot()/swarms/` (zero SQLite DB migration). | `src/shared/swarm` + `FileSwarmStore` |
+| Wake-on-Mention (`swarm_wait`) | Posting `@<worker>`, `@<group-prefix>`, or `@all` transitions targeted `waiting` or `done` workers back to `working` and dispatches follow-up instructions to their existing private subagent session. | `src/shared/swarm` (`resolveWakeTargets`) + `SwarmService` |
 | Permanent Kill (`kill`) | `swarm_stop` (worker or full swarm) transitions targeted member(s) to terminal `stopped` and cancels their active `SubagentCoordinator` run. Stopped workers cannot be revived; spawn a new name instead. | `src/shared/swarm` + `SwarmService` |
 | Centralized User Decisions | Pending tool approvals and `ask_user_question` prompts from any worker session project into a single FIFO `Waiting for you` queue attributed to the exact `@workerName`, surfaced in the existing `LocalInteractionHost` dock. | `src/shared/swarm` + `SwarmService` + `LocalInteractionHost` |
 | Replay & Audit Engine | Pure deterministic timeline (`buildSwarmReplayTimeline`), point-in-time Stage snapshot reconstruction (`reconstructSwarmSnapshotAt`), and structured audit/deliverables ledger (`selectSwarmAuditReport`), strictly decoupled from UI skins. | `src/shared/swarm/replay.ts` |
@@ -50,9 +50,9 @@ src/shared/contracts/swarm.ts
 │ Backend (Zero SQLite Schema / Migration Changes)                        │
 │                                                                         │
 │ src/backend/services/swarm/                                             │
-│   FileSwarmStore (`<documents>/swarms/<swarmId>.json` atomic snapshots, │
-│   per-swarm write queue, bounded finished-run retention, graceful       │
-│   in-memory fallback), MemorySwarmStore, SwarmService.                  │
+│   FileSwarmStore (profile-scoped snapshots, serialized writes,         │
+│   backup recovery, bounded board history), MemorySwarmStore,           │
+│   SwarmService.                                                        │
 │   Receives `SwarmWorkerExecutor` port via injection (never imports      │
 │   `src/backend/ai/*` or `src/backend/data/db/*`).                       │
 │         ▲                                                               │
@@ -156,11 +156,12 @@ sequenceDiagram
   Host->>Swarm: swarm_spawn(name, brief, n/tasks, contextMode, model)
   Swarm->>Swarm: Persist roster + public @brief board post
   Swarm->>Sub: Dispatch child session(s) on PiDurableAgentRuntime
-  Sub-->>Swarm: Worker status = awaiting-approval / awaiting-input
+  Host-->>Swarm: Worker, answer and approval or question request IDs
   Swarm->>ChatUI: Notify subscribers (member=blocked, pendingDecision queued)
   ChatUI->>User: Centralized Waiting-for-you dock attributed to @worker
   User->>Host: Approve / Answer decision on worker session
-  Sub-->>Swarm: Worker status = running -> completed + report/artifacts
+  Host-->>Swarm: Confirmed decision outcome
+  Sub-->>Swarm: Completed worker report and artifacts
   Swarm->>Swarm: Record board update / artifacts, transition member -> done
   Host->>Swarm: swarm_complete(summary)
   Swarm->>ChatUI: Notify subscribers (run=completed, capsule settled)
@@ -174,39 +175,40 @@ sequenceDiagram
 | --- | --- | --- | --- | --- |
 | `swarm_create` | Coordinator only | write | `title`, `goal`, `templateId?`, `maxBoardHistory?` | Initializes a new `active` Swarm bound to `parentSessionId` with `coordinator` on the roster. |
 | `swarm_spawn` | Coordinator or Worker (helpers) | write | `swarmId`, `name`, `brief`, `n?`, `tasks?`, `contextMode?` (`fresh`\|`fork`), `model?` | Validates worker name(s), enforces uniqueness & `<= 24` char limit, posts public `@<name> <brief>` on the board, and executes each worker on `SubagentCoordinator` (using the parent conversation's `originMessageId` for both coordinator and helper spawns). |
-| `swarm_post` | Coordinator & Workers | write | `swarmId`, `text`, `artifacts?`, `readSince?` | Appends a monotonic `#seq` post, parses `@mentions`/`@all` and `[done]`/`[blocked]` markers, wakes targeted `waiting` workers, enforces bounded history, and optionally returns newer posts since `readSince`. |
+| `swarm_post` | Coordinator & Workers | write | `swarmId`, `text`, `artifacts?`, `readSince?` | Appends a monotonic `#seq` post, parses `@mentions`/`@all` and `[done]`/`[blocked]` markers, wakes targeted `waiting` or `done` workers, enforces bounded history, and optionally returns newer posts since `readSince`. |
 | `swarm_status` | Coordinator & Workers | read | `swarmId`, `since?`, `seqs?`, `limit?` | Returns projected overview, roster states, pending decisions, and board slice without mutating state. |
-| `swarm_complete` | Coordinator only | write | `swarmId`, `summary`, `artifacts?` | Records final coordinator synthesis on the board, transitions run to `completed`, cancels remaining pending decisions (parking `blocked` workers as `waiting`), stops still-`working` helpers, and keeps `waiting`/`done` workers parked for follow-up. |
+| `swarm_complete` | Coordinator only | write | `swarmId`, `summary`, `artifacts?` | Records final coordinator synthesis on the board, transitions run to `completed`, cancels remaining pending decisions (parking idle workers with no pending decision), stops live executions even after an early `[done]`, and keeps `waiting`/`done` workers parked for follow-up. |
 | `swarm_stop` | Coordinator, Worker (own helpers), or User | write | `swarmId`, `memberName?`, `reason?` | Stops one named worker (enforcing ownership and anti-cycle invariants) or stops the entire Swarm and tears down all active worker runs. |
 
 ### Naming, Addressing, and Board Rules
-- **Worker names**: lowercase `^[a-z0-9][a-z0-9_-]{0,23}$`, excluding `all`, `coordinator`, and `coordinator-*`.
+- **Worker names**: lowercase `^[a-z0-9][a-z0-9_-]{0,23}$`, excluding `user`, `all`, `coordinator`, and `coordinator-*`.
 - **Sharded / Homogeneous expansion**: `n > 1` or `tasks.length > 0` creates `<name>-1 .. <name>-<k>`; every expanded name is validated before any mutation commits.
-- **Mentions**: `@name` wakes an exact member; `@group` wakes `<group>-*` members when no exact member named `group` exists; `@all` broadcasts to all other active members. Email-like tokens (`user@example.com`) are ignored.
+- **Mentions**: `@name` wakes an exact member; `@group` wakes `<group>-*` members when no exact member named `group` exists; `@all` wakes idle `waiting` and `done` workers. Email-like tokens (`user@example.com`) are ignored.
 - **Markers**: `[done]` sets a non-coordinator author to `done` (unless `[blocked]` is also present); `[blocked]` sets the author to `blocked`.
 - **Bounded history**: `maxBoardHistory` defaults to `200` (clamped to `[20, 1000]`). Trimming drops oldest rows while preserving monotonic `seq` values (`nextSeq` never decrements).
 
 ## 5. Invariants and Failure / Interruption Recovery
 
 1. **No cyclic kills & strict ownership**:
+   - Coordinator and user calls must match the parent conversation. Worker calls must also match the Swarm, member, child session and answer bound by the host.
    - A worker may only stop helpers whose `ownerName` equals that worker's name (or descendants strictly owned by it).
    - A worker can never stop `coordinator`, itself, or an ancestor in its ownership chain.
    - Only `coordinator` or `user` may stop an arbitrary worker or stop the entire Swarm.
 2. **Non-revivable stopped workers**:
    - Once a member enters `stopped`, transitions out of `stopped` are rejected; spawning a fresh name creates a new roster entry.
 3. **Serialized mutations**:
-   - `SwarmService` serializes all mutations per `swarmId` through an in-memory promise chain before persisting atomically through `FileSwarmStore` (`<swarmId>.json.tmp` + `move`), preventing interleaved `seq` numbers or lost roster updates across parallel workers.
+   - `SwarmService` serializes all mutations per `swarmId` through an in-memory promise chain before persisting through `FileSwarmStore` (`<swarmId>.json.tmp` + `move`), preventing interleaved `seq` numbers or lost roster updates across parallel workers.
 4. **Zero-DB-migration file snapshot persistence & session-delete cleanup**:
-   - `FileSwarmStore` stores each Swarm snapshot atomically at `<documents>/swarms/<swarmId>.json` via `<swarmId>.json.tmp` + `move({ overwrite: true })` with a per-swarm serialized write queue, bounded retention of recent finished runs (`DEFAULT_MAX_RETAINED_FINISHED_SWARMS = 30`, never evicting active runs), and graceful in-memory fallback if filesystem access is unavailable.
+   - `FileSwarmStore` keeps one snapshot at `profileRoot()/swarms/<swarmId>.json` until parent deletion. The 5 MiB UTF-8 read/write limit trims the oldest board posts first. Before replacing the primary, the store moves a valid previous snapshot to `.bak`. A missing or corrupt primary can recover from this backup. Failed writes propagate to the caller before subscribers see the new state.
    - Core `cherry.db` schema and SQLite migrations remain completely untouched (`0` DDL changes).
-   - Deleting a parent Session calls `SwarmService.stopSwarmsForSession` before trashing and `SwarmService.deleteSwarmsForSession` immediately after `trashSession` succeeds, tearing down owned worker runs and removing the session's snapshot files cleanly.
+   - Deleting a parent Session calls `SwarmService.stopSwarmsForSession` before trashing and `SwarmService.deleteSwarmsForSession` after retiring the trashed conversation, tearing down owned worker runs and removing the session's snapshot files cleanly.
 5. **Process restart & suspend/resume recovery**:
-   - Inside `DurableAgentHost.initialize()` (when `this.accepting` becomes `true`, covering both cold boot and resume after suspend), the host attaches the `SwarmWorkerExecutor` and invokes `SwarmService.reconcileInterrupted()`, which scans `active` Swarms, transitions unfinished `working`/`waiting`/`blocked` members to `stopped`, cancels stale `pendingDecisions`, and marks the run `stopped` so the UI never displays a stuck spinner after app restart.
+   - On startup or resume, the host checks child ownership and live turns before publishing an interrupted Swarm as stopped. Active worker turns are aborted and outstanding decisions cancelled. Idle workers remain available for follow-up.
+   - Swarm snapshots retain the original spawn call and parent message references. Resumption checks them against the child session owner, spawn call, current parent branch and last answer. The host checks delegation permissions and standard mode again before dispatch.
    - `suspendInternal()` and `closeGeneration()` detach the executor alongside `SubagentCoordinator.suspend()`, and `stopMember` aborts per-`(swarmId, memberName)` `AbortController`s even before `onSessionBound` commits.
 6. **Centralized approval & question queue**:
-   - `SwarmService` observes child worker session status (`awaiting-approval`, `awaiting-input`) via `SwarmWorkerExecutor`.
-   - `resolveWakeTargets` excludes members with active pending decisions so `@mention` posts never dispatch overlapping runs while a worker is suspended awaiting user input.
-   - Swarm-owned dispatches set `allowSettledParent: true` on `SubagentCoordinator` so post-turn user board nudges (`@worker ...`) can cleanly wake workers after the Coordinator's turn has succeeded without permanently stopping them.
+   - The host supplies request IDs and actual outcomes for approvals and questions. The Workbench focuses the selected worker, answer and request in the interaction dock.
+   - An execution remains active until its turn settles, even after a `[done]` post. Mentions skip active workers and pending decisions. Automatic reports never dispatch work.
    - `LocalInteractionHost` keeps the existing single bottom decision card while surfacing `Swarm.DecisionBanner` attributing the active prompt to `@workerName`, showing queued pending count, and offering one-tap entry to the Swarm Workbench.
 
 ## 6. Strict 3-Layer Separation, Hybrid Avatar Policy & Mobile UI Contract
@@ -294,16 +296,16 @@ replay math, audit aggregation, or controller hooks:
 - [x] `src/shared/swarm/` has zero React, React Native, Expo, Drizzle, Pi, backend, or frontend imports (enforced in `oxlint.config.mts`).
 - [x] `packages/universal` is untouched.
 - [x] `src/backend/services/swarm` has zero imports from `src/backend/ai/*` (uses injected `SwarmWorkerExecutor` port).
-- [x] Antigravity 1-Conversation = 1-Persistent-Swarm model enforced: `resumeSwarmRun` reactivates settled Swarms preserving monotonic `nextSeq`, board/artifact history, and intact `waiting`/`done` workers without reviving `stopped` workers; `completeSwarmRun` keeps `waiting`/`done` workers parked (releasing `blocked` to `waiting`) while stopping only still-`working` helpers; `SwarmService.createSwarm` reuses the existing conversation Swarm; `DurableAgentHost` injects cache-stable `## Active Conversation Swarm` (`swarmId` and `title` only, delegating live state to `swarm_status`) on non-delegated turns; inline `SwarmMessageCard` renders in Swarm assistant rows; 1:1 composer entry avoids duplicates.
+- [x] Antigravity 1-Conversation = 1-Persistent-Swarm model enforced: `resumeSwarmRun` reactivates settled Swarms preserving monotonic `nextSeq`, board/artifact history, and intact `waiting`/`done` workers without reviving `stopped` workers; `completeSwarmRun` keeps `waiting`/`done` workers parked (including idle workers released from `blocked`) while stopping live turns; `SwarmService.createSwarm` reuses the existing conversation Swarm; `DurableAgentHost` injects cache-stable `## Active Conversation Swarm` (`swarmId` and `title` only, delegating live state to `swarm_status`) on non-delegated turns; inline `SwarmMessageCard` renders in Swarm assistant rows; 1:1 composer entry avoids duplicates.
 - [x] 60fps UI-thread Reanimated Honeycomb playback (`SwarmHoneycombCanvas`) animates traveling quadratic-Bezier handoff packets, recipient arrival pulse rings, flowing dashed cables, and spotlight breathing halos with full `open && activeTab === 'stage'`, `useLiveReducedMotion`, and `Rest = Silent` `cancelAnimation` guards.
-- [x] Zero SQLite schema / migration changes: `migrations/` and `src/backend/data/db/` are completely untouched; Swarm persistence uses `FileSwarmStore` (`<documents>/swarms/<swarmId>.json`) with atomic writes, bounded pruning, and session-delete cleanup.
+- [x] Zero SQLite schema / migration changes: `migrations/` and `src/backend/data/db/` are completely untouched; Swarm persistence uses `FileSwarmStore` (`profileRoot()/swarms/<swarmId>.json`) with recoverable writes, bounded board history, and session-delete cleanup.
 - [x] All 6 tools (`swarm_create`, `swarm_spawn`, `swarm_post`, `swarm_status`, `swarm_complete`, `swarm_stop`) are registered in `BUILT_IN_TOOL_CAPABILITY_IDS`, `BUILT_IN_TOOL_DESCRIPTORS`, `BUILT_IN_TOOL_TITLE_KEYS`, `builtInToolSource.ts`, and `agentSystemPrompt.ts`.
 - [x] All Swarm UI primitives live under `packages/ui/src/components/swarm/` (`kebab-case`, no hardcoded colors, no `export *`, documented in `docs/references/ui-capabilities.md`).
 - [x] Strict 3-layer UI separation enforced: Layer 1 pure Replay & Audit engine (`src/shared/swarm/replay.ts`) → Layer 2 headless React controllers (`src/frontend/features/chat/swarm/controller/` + `src/frontend/hooks/swarm/useSwarmPlaybackTimer.ts` + `resolveSwarmAvatarRenderMode`) → Layer 3 swappable presentational views (`Swarm.StageView`, `Swarm.BoardView`, `Swarm.AuditView`) bound by razor-thin `SwarmWorkbenchSheet.tsx`.
 - [x] Hybrid `CherryIpAvatar` Performance Policy enforced by `resolveSwarmAvatarRenderMode`: at most 1 active spotlight member on Stage renders `animated: true`; all other Stage, Board, Audit, Capsule, Dock, and Launch avatars render `animated: false` with semantic `CherryIpState`.
 - [x] Product UI in `src/frontend/features/chat/swarm/` uses zero raw RN primitives, zero presentation props (`size` owned by CherryUI `Swarm.*` render slots), and zero direct `useEffect` / raw `setInterval` (subscription & playback timer hooks live in `src/frontend/hooks/swarm/`).
 - [x] All 102 user-visible `chat.swarm.*` keys are translated across all 13 locale catalogs in `src/frontend/i18n/locales/*.json` with sorted keys, exact `{{...}}` placeholder parity, glossary compliance, 0 `[to be translated]`, and 0 unused keys.
-- [x] Worker session binding is awaited before `SubagentCoordinator.invoke` so child sessions resolve `workerContext` deterministically on turn 1, and Swarm dispatches omit `taskId` so `PiDurableRuntime` creates ownerless child conversations cleanly.
+- [x] Worker session binding is awaited inside `SubagentCoordinator.invoke` before child admission so child sessions resolve `workerContext` deterministically on turn 1, and Swarm dispatches omit `taskId` so `PiDurableRuntime` creates ownerless child conversations cleanly.
 - [x] Unit & state-machine tests written for `src/shared/swarm` (including `replay.test.ts`), `src/backend/services/swarm` (including `FileSwarmStore.test.ts`), `src/backend/ai/agent/tools/swarm`, and `src/frontend/features/chat/swarm` (including `resolveSwarmAvatarRenderMode` policy tests), plus existing test updates in `builtInToolSource.test.ts`, `createAppBootstrapRuntime.test.ts`, and `ChatScreen.test.tsx`.
 - [x] Static checks passed before commit: `npx oxlint` (0 warnings, 0 errors across all touched/new TS/TSX/MTS files), `npx oxfmt --check` (0 formatting diffs across all touched/new TS/TSX/MTS/JSON files), `git diff --check`, and purity/token/13-locale parity audits.
 

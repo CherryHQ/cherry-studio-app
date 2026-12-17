@@ -22,15 +22,18 @@ import type {
 } from './swarm.types';
 
 function ReplayScrubberBar({
+  active,
   labels,
   playback,
 }: {
+  readonly active: boolean;
   readonly labels: SwarmStageViewLabels;
   readonly playback: SwarmStagePlaybackProps;
 }) {
   const [trackWidth, setTrackWidth] = useState(0);
-  const ratio =
-    playback.maxSeq > 0 ? Math.max(0, Math.min(1, playback.atSeq / playback.maxSeq)) : 1;
+  const minSeq = playback.minSeq ?? 0;
+  const span = playback.maxSeq - minSeq;
+  const ratio = span > 0 ? Math.max(0, Math.min(1, (playback.atSeq - minSeq) / span)) : 1;
   const barCount = Math.max(1, playback.densityBuckets.length);
   const activeBarIndex =
     playback.maxSeq === 0
@@ -61,7 +64,7 @@ function ReplayScrubberBar({
     >
       <Inline gap="control" justify="between">
         <Inline gap="tight" size="remaining">
-          <ActivityDot active={playback.mode === 'live'} tone="primary" />
+          <ActivityDot active={active} tone="primary" />
           <Typography.Caption emphasis="medium" numberOfLines={1}>
             {playback.mode === 'live' ? labels.live : labels.replay}
           </Typography.Caption>
@@ -174,6 +177,11 @@ export function SwarmStageView({
   totalWorkers,
 }: SwarmStageViewProps) {
   const [pulseNonce, setPulseNonce] = useState(0);
+  const isLive = playback.mode === 'live';
+  const hasActiveMember = members.some(
+    (member) => member.status === 'working' || member.status === 'blocked',
+  );
+  const active = animate && (playback.isPlaying || (isLive && hasActiveMember));
   const memberItems = members.map((member, pos) => ({ member, divided: pos > 0 }));
   const decisionItems = pendingDecisions.map((item, pos) => ({ item, divided: pos > 0 }));
   const handoffItems = recentHandoffs.map((handoff, pos) => ({ handoff, divided: pos > 0 }));
@@ -185,6 +193,7 @@ export function SwarmStageView({
         clusterLabel={clusterLabel}
         delivery={delivery}
         deliveryEmptyLabel={labels.deliveryEmpty}
+        isLive={isLive}
         isPlaying={playback.isPlaying}
         members={members}
         onSelectMember={onSelectMember}
@@ -230,7 +239,7 @@ export function SwarmStageView({
         </View>
       ) : null}
 
-      <ReplayScrubberBar labels={labels} playback={playback} />
+      <ReplayScrubberBar active={active} labels={labels} playback={playback} />
 
       <View
         className="gap-3 rounded-2xl border-continuous bg-card p-3.5"

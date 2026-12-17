@@ -354,6 +354,7 @@ export type SwarmHoneycombCanvasProps = {
   readonly clusterLabel: string;
   readonly delivery?: SwarmStageDelivery;
   readonly deliveryEmptyLabel: string;
+  readonly isLive: boolean;
   readonly isPlaying?: boolean;
   readonly members: readonly SwarmStageMemberItem[];
   readonly playbackRate?: 1 | 2;
@@ -373,6 +374,7 @@ export function SwarmHoneycombCanvas({
   clusterLabel,
   delivery,
   deliveryEmptyLabel,
+  isLive,
   isPlaying = false,
   members,
   onSelectMember,
@@ -457,6 +459,7 @@ export function SwarmHoneycombCanvas({
   const hasActiveMember = members.some(
     (member) => member.status === 'working' || member.status === 'blocked',
   );
+  const shouldLoop = animate && !reducedMotion && (isPlaying || (isLive && hasActiveMember));
   const hasDeliveryArcs = deliveryArcs.length > 0;
   const deliverySignature = delivery
     ? `${delivery.seqLabel}:${delivery.fromMember}:${delivery.toMembers.join(',')}`
@@ -484,7 +487,6 @@ export function SwarmHoneycombCanvas({
     }
 
     const flightDuration = playbackRate === 2 ? PACKET_DURATION_2X_MS : PACKET_DURATION_1X_MS;
-    const shouldLoop = isPlaying || hasActiveMember;
 
     if (shouldLoop) {
       packetProgress.set(0);
@@ -538,17 +540,15 @@ export function SwarmHoneycombCanvas({
     animate,
     dashCycle,
     deliverySignature,
-    hasActiveMember,
     hasDeliveryArcs,
-    isPlaying,
+    shouldLoop,
     packetProgress,
     playbackRate,
     pulseNonce,
     reducedMotion,
   ]);
 
-  const shouldBreathe =
-    animate && !reducedMotion && Boolean(spotlightNode) && (isPlaying || hasActiveMember);
+  const shouldBreathe = shouldLoop && Boolean(spotlightNode);
 
   useEffect(() => {
     if (!shouldBreathe) {
@@ -695,7 +695,10 @@ export function SwarmHoneycombCanvas({
           >
             <View className="relative items-center justify-center">
               <View className="overflow-hidden rounded-full bg-secondary">
-                {renderAvatar(member.name, { isSpotlight: member.isSpotlight, size: 32 })}
+                {renderAvatar(member.name, {
+                  isSpotlight: shouldLoop && member.isSpotlight,
+                  size: 32,
+                })}
               </View>
               <View
                 className={cn(

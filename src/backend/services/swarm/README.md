@@ -5,9 +5,9 @@ Thin backend persistence and orchestration service over `@/shared/swarm` (`src/s
 ## Ownership
 
 - `FileSwarmStore` persists `SwarmRun` snapshots (including ordered `SwarmBoardMessage`
-  history) as per-swarm JSON files under `<documents>/swarms/<swarmId>.json` with zero SQLite
-  schema or migration changes, atomic `.tmp` + `move` writes, per-swarm write serialization,
-  bounded finished-run pruning (default 30), and automatic cleanup on parent session deletion.
+  history) under `profileRoot()/swarms/<swarmId>.json` without SQLite schema changes.
+  Writes are serialized per Swarm and retain a validated `.bak`. The store trims older
+  posts to fit the 5 MiB read/write limit and keeps the roster until parent deletion.
 - `SwarmService` serializes per-swarm mutations, delegates all state transitions and invariants
   to `@/shared/swarm`, projects live worker approval/question waits into the
   centralized pending-decision queue, and drives worker execution through an injected

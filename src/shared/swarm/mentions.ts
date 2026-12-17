@@ -8,6 +8,7 @@ import {
   SwarmError,
   type SwarmMember,
   type SwarmPendingDecision,
+  USER_ACTOR_NAME,
 } from './types';
 
 const WORKER_NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,23}$/;
@@ -26,7 +27,8 @@ export type MentionSegment =
 export function isValidWorkerName(name: string): boolean {
   if (!name || name.length > MAX_WORKER_NAME_LENGTH) return false;
   if (!WORKER_NAME_PATTERN.test(name)) return false;
-  if (name === ALL_MENTION_TARGET || name === COORDINATOR_MEMBER_NAME) return false;
+  if (name === USER_ACTOR_NAME || name === ALL_MENTION_TARGET || name === COORDINATOR_MEMBER_NAME)
+    return false;
   if (name.startsWith(`${COORDINATOR_MEMBER_NAME}-`)) return false;
   return true;
 }
@@ -36,7 +38,7 @@ export function assertValidWorkerName(name: string): string {
   if (!isValidWorkerName(normalized)) {
     throw new SwarmError(
       'INVALID_WORKER_NAME',
-      `Invalid worker name "${name}". Use lowercase a-z, 0-9, - or _ (1-${MAX_WORKER_NAME_LENGTH} chars), starting with a letter or digit, and never "all", "coordinator", or "coordinator-*".`,
+      `Invalid worker name "${name}". Use lowercase a-z, 0-9, - or _ (1-${MAX_WORKER_NAME_LENGTH} chars), starting with a letter or digit, and never "user", "all", "coordinator", or "coordinator-*".`,
     );
   }
   return normalized;
@@ -175,7 +177,7 @@ export function parseBoardMarkers(text: string): readonly SwarmBoardMarker[] {
  * - Never wakes the author.
  * - Never wakes terminal `stopped` members.
  * - Never wakes members with active pending user decisions (prevents overlapping runs while suspended).
- * - Wakes `waiting` members (and `done` or decision-free `blocked` members when explicitly re-mentioned).
+ * - Broadcasts wake parked and done members. Only a direct reply can unblock a decision-free worker.
  */
 export function resolveWakeTargets(
   message: Pick<SwarmBoardMessage, 'author' | 'mentions' | 'isBroadcast'>,
@@ -191,7 +193,7 @@ export function resolveWakeTargets(
   const targets: string[] = [];
 
   for (const member of members) {
-    if (member.name === message.author) continue;
+    if (member.role !== 'worker' || member.name === message.author) continue;
     if (member.status === 'stopped') continue;
     if (decisionBlocked.has(member.name)) continue;
 
@@ -202,7 +204,7 @@ export function resolveWakeTargets(
       continue;
     }
 
-    if (message.isBroadcast && member.status === 'waiting') {
+    if (message.isBroadcast && (member.status === 'waiting' || member.status === 'done')) {
       targets.push(member.name);
     }
   }

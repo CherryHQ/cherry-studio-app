@@ -462,14 +462,6 @@ function ResolvedChatContent({
     }),
     [agent.agent?.avatar, agent.agent?.avatarUri, agent.agent?.name],
   );
-  const handleLaunchSwarm = useCallback(
-    async (prompt: string) => {
-      await controls.sendMessage({
-        parts: [{ type: 'text', text: prompt }],
-      });
-    },
-    [controls],
-  );
   const inputPlaceholder = continuesShownAnswer ? t('chat.inputPlaceholderContinue') : undefined;
   const selectionHandoff = target.selectionHandoff;
   const composerChildren = useMemo(
@@ -509,7 +501,6 @@ function ResolvedChatContent({
       <SwarmProvider
         canLaunch={hasComposer && agent.agent?.mode === 'standard'}
         coordinator={coordinatorIdentity}
-        onLaunchPrompt={handleLaunchSwarm}
         sessionId={!isPreview ? sessionId : undefined}
       >
         <ChatScreenFocusObserver isPreview={isPreview} onFocusChange={focusSource.set} />

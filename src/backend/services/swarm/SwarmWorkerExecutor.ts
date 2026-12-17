@@ -1,4 +1,4 @@
-import type { SwarmContextMode } from '@/shared/swarm';
+import type { SwarmContextMode, SwarmDelegation } from '@/shared/swarm';
 
 export type SwarmWorkerDispatchInput = {
   readonly parentSessionId: string;
@@ -9,6 +9,8 @@ export type SwarmWorkerDispatchInput = {
   readonly contextMode: SwarmContextMode;
   readonly modelId?: string;
   readonly existingSessionId?: string;
+  readonly previousAnswerId?: string;
+  readonly delegation?: SwarmDelegation;
   readonly workspaceFolderId?: string | null;
 };
 
@@ -27,28 +29,37 @@ export type SwarmWorkerDispatchResult = {
   readonly files: readonly SwarmWorkerArtifactFile[];
 };
 
-export type SwarmWorkerSessionStatus =
-  | 'running'
-  | 'awaiting-approval'
-  | 'awaiting-input'
-  | 'cancelling'
-  | 'completed'
-  | 'failed'
-  | 'cancelled'
-  | 'interrupted'
-  | null;
+export type SwarmWorkerDecisionEvent = {
+  readonly sessionId: string;
+  readonly answerId: string;
+  readonly requestId: string;
+  readonly kind: 'approval' | 'question';
+  readonly status: 'pending' | 'approved' | 'denied' | 'answered' | 'cancelled';
+  readonly title?: string;
+};
 
 /**
  * Execution port implemented by `DurableAgentHost` over `SubagentCoordinator` and
  * `PiDurableAgentRuntime`. Keeps `src/backend/services/swarm` independent of `src/backend/ai`.
  */
 export interface SwarmWorkerExecutor {
+  assertStandardMode(parentSessionId: string): Promise<void>;
   dispatchWorker(
     input: SwarmWorkerDispatchInput,
     signal: AbortSignal,
-    onSessionBound?: (binding: { sessionId: string; answerId: string }) => Promise<void> | void,
+    onSessionBound?: (binding: {
+      sessionId: string;
+      answerId: string;
+      delegation?: SwarmDelegation;
+    }) => Promise<void> | void,
   ): Promise<SwarmWorkerDispatchResult>;
-  stopWorker(parentSessionId: string, sessionId: string, answerId?: string): Promise<void>;
-  getSessionStatus(sessionId: string): SwarmWorkerSessionStatus;
-  subscribeSessionStatus(sessionId: string, listener: () => void): () => void;
+  stopWorker(parentSessionId: string, sessionId: string, answerId: string): Promise<void>;
+  reconcileWorker(
+    parentSessionId: string,
+    sessionId: string,
+    worker: Pick<
+      SwarmWorkerDispatchInput,
+      'swarmId' | 'memberName' | 'delegation' | 'previousAnswerId'
+    >,
+  ): Promise<'stopped' | 'parked' | 'completed'>;
 }

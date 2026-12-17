@@ -14,6 +14,8 @@ import {
 export const DEFAULT_REPLAY_BUCKET_COUNT = 44;
 
 export type SwarmReplayEventKind =
+  | 'resumed'
+  | 'member_stopped'
   | 'brief'
   | 'handoff'
   | 'message'
@@ -43,6 +45,7 @@ export type SwarmReplayMilestone = {
 };
 
 export type SwarmReplayTimeline = {
+  readonly minSeq: number;
   readonly totalSeq: number;
   readonly events: readonly SwarmReplayEvent[];
   readonly densityBuckets: readonly number[];
@@ -68,6 +71,7 @@ export type SwarmReplayDelivery = {
 };
 
 export type SwarmReplaySnapshot = {
+  readonly status: SwarmRunStatus;
   readonly mode: 'live' | 'replay';
   readonly atSeq: number;
   readonly maxSeq: number;
@@ -104,6 +108,8 @@ export type SwarmAuditReport = {
 };
 
 const EVENT_KIND_ORDER: Readonly<Record<SwarmReplayEventKind, number>> = {
+  resumed: -1,
+  member_stopped: 4,
   brief: 0,
   message: 1,
   handoff: 2,
@@ -144,43 +150,9 @@ function anchorSeqForTimestamp(board: readonly SwarmBoardMessage[], timestamp: n
   return anchored;
 }
 
-function resolveFirstBriefSeqByWorker(run: SwarmRun): Map<string, number> {
-  const workerOwner = new Map<string, string>();
-  for (const member of run.members) {
-    if (member.role === 'worker') workerOwner.set(member.name, member.ownerName);
-  }
-  const firstBrief = new Map<string, number>();
-  for (const message of run.board) {
-    if (message.mentions.length !== 1) continue;
-    const target = message.mentions[0];
-    if (!target || firstBrief.has(target)) continue;
-    if (workerOwner.get(target) === message.author) {
-      firstBrief.set(target, message.seq);
-    }
-  }
-  return firstBrief;
-}
-
-function classifyBoardEvent(
-  run: SwarmRun,
-  message: SwarmBoardMessage,
-  totalSeq: number,
-  firstBriefByWorker: ReadonlyMap<string, number>,
-): SwarmReplayEventKind {
-  if (
-    run.status === 'completed' &&
-    message.author === COORDINATOR_MEMBER_NAME &&
-    message.markers.includes('done') &&
-    message.seq === totalSeq
-  ) {
-    return 'completed';
-  }
-  if (message.mentions.length === 1) {
-    const target = message.mentions[0];
-    if (target && firstBriefByWorker.get(target) === message.seq) {
-      return 'brief';
-    }
-  }
+function classifyBoardEvent(message: SwarmBoardMessage): SwarmReplayEventKind {
+  if (message.roundCompleted) return 'completed';
+  if (message.brief) return 'brief';
   if (
     message.markers.includes('done') ||
     message.artifacts.length > 0 ||
@@ -195,6 +167,7 @@ function classifyBoardEvent(
 
 function buildDensityBuckets(
   events: readonly SwarmReplayEvent[],
+  minSeq: number,
   totalSeq: number,
   bucketCount: number,
 ): readonly number[] {
@@ -202,11 +175,11 @@ function buildDensityBuckets(
   const buckets = Array.from({ length: count }, () => 0);
   if (events.length === 0) return buckets;
 
-  const span = Math.max(1, totalSeq);
+  const span = Math.max(1, totalSeq - minSeq + 1);
   let maxWeight = 0;
 
   for (const event of events) {
-    const clampedSeq = Math.max(1, Math.min(span, event.seq || 1));
+    const clampedSeq = Math.max(1, Math.min(span, event.seq - minSeq + 1));
     const bucketIndex =
       span === 1 ? count - 1 : Math.min(count - 1, Math.floor(((clampedSeq - 1) / span) * count));
     const weight = event.kind === 'message' ? 1 : 2;
@@ -229,14 +202,14 @@ export function buildSwarmReplayTimeline(
 ): SwarmReplayTimeline {
   const totalSeq = resolveTotalSeq(run);
   const memberNames = run.members.map((member) => member.name);
-  const firstBriefByWorker = resolveFirstBriefSeqByWorker(run);
+  const minSeq = run.board[0]?.seq ?? totalSeq;
   const events: SwarmReplayEvent[] = [];
 
   for (const message of run.board) {
     const toMembers = message.isBroadcast
       ? memberNames.filter((name) => name !== message.author)
       : [...message.mentions];
-    const kind = classifyBoardEvent(run, message, totalSeq, firstBriefByWorker);
+    const kind = classifyBoardEvent(message);
     const marker: SwarmBoardMarker | undefined = message.markers.includes('blocked')
       ? 'blocked'
       : message.markers.includes('done')
@@ -263,43 +236,62 @@ export function buildSwarmReplayTimeline(
   );
   for (const decision of sortedDecisions) {
     const requestedSeq = anchorSeqForTimestamp(run.board, decision.createdAt);
-    events.push({
-      seq: requestedSeq,
-      timestamp: decision.createdAt,
-      kind: 'decision_requested',
-      fromMember: decision.memberName,
-      toMembers: [USER_ACTOR_NAME],
-      summary: decision.title,
-      text: decision.summary ?? decision.title,
-      decisionId: decision.id,
-    });
+    if (requestedSeq >= minSeq)
+      events.push({
+        seq: requestedSeq,
+        timestamp: decision.createdAt,
+        kind: 'decision_requested',
+        fromMember: decision.memberName,
+        toMembers: [USER_ACTOR_NAME],
+        summary: decision.title,
+        text: decision.summary ?? decision.title,
+        decisionId: decision.id,
+      });
 
     if (decision.status !== 'pending') {
       const resolvedAt = decision.resolvedAt ?? decision.createdAt;
       const resolvedSeq = anchorSeqForTimestamp(run.board, resolvedAt);
-      events.push({
-        seq: resolvedSeq,
-        timestamp: resolvedAt,
-        kind: 'decision_resolved',
-        fromMember: USER_ACTOR_NAME,
-        toMembers: [decision.memberName],
-        summary: decision.title,
-        text: decision.title,
-        decisionId: decision.id,
-      });
+      if (resolvedSeq >= minSeq)
+        events.push({
+          seq: resolvedSeq,
+          timestamp: resolvedAt,
+          kind: 'decision_resolved',
+          fromMember: USER_ACTOR_NAME,
+          toMembers: [decision.memberName],
+          summary: decision.title,
+          text: decision.title,
+          decisionId: decision.id,
+        });
     }
   }
 
-  if (run.status === 'failed' || run.status === 'stopped') {
-    const summaryText = run.summary?.trim() || run.status;
+  for (const event of run.lifecycle ?? []) {
+    if (event.seq < minSeq || event.seq > totalSeq) continue;
+    const text = event.reason || event.kind;
     events.push({
-      seq: totalSeq,
-      timestamp: run.endedAt ?? run.updatedAt,
-      kind: run.status,
+      ...event,
       fromMember: COORDINATOR_MEMBER_NAME,
       toMembers: [],
-      summary: summarizeBoardText(summaryText),
-      text: summaryText,
+      summary: summarizeBoardText(text),
+      text,
+    });
+  }
+  for (const member of run.members) {
+    if (
+      member.role !== 'worker' ||
+      member.stoppedAtSeq === undefined ||
+      member.stoppedAtSeq < minSeq
+    )
+      continue;
+    const text = member.statusNote || `@${member.name}`;
+    events.push({
+      kind: 'member_stopped',
+      seq: member.stoppedAtSeq,
+      timestamp: member.stoppedAt ?? member.updatedAt,
+      fromMember: member.name,
+      toMembers: [],
+      summary: summarizeBoardText(text),
+      text,
     });
   }
 
@@ -325,9 +317,10 @@ export function buildSwarmReplayTimeline(
   }
 
   return {
+    minSeq,
     totalSeq,
     events,
-    densityBuckets: buildDensityBuckets(events, totalSeq, bucketCount),
+    densityBuckets: buildDensityBuckets(events, minSeq, totalSeq, bucketCount),
     milestones,
   };
 }
@@ -394,11 +387,13 @@ function selectSpotlightMemberName(
 export function reconstructSwarmSnapshotAt(
   run: SwarmRun,
   atSeq: number | null,
+  timeline = buildSwarmReplayTimeline(run),
 ): SwarmReplaySnapshot {
-  const timeline = buildSwarmReplayTimeline(run);
   const maxSeq = timeline.totalSeq;
   const isLive = atSeq === null || maxSeq === 0 || atSeq >= maxSeq;
-  const clampedSeq = isLive ? maxSeq : Math.max(0, Math.min(maxSeq, Math.floor(atSeq)));
+  const clampedSeq = isLive
+    ? maxSeq
+    : Math.max(timeline.minSeq, Math.min(maxSeq, Math.floor(atSeq)));
   const mode: 'live' | 'replay' = isLive ? 'live' : 'replay';
 
   const visibleMessages = isLive ? run.board : run.board.filter((msg) => msg.seq <= clampedSeq);
@@ -434,6 +429,7 @@ export function reconstructSwarmSnapshotAt(
   const decisionBlockedMembers = new Set(pendingDecisions.map((decision) => decision.memberName));
 
   // Replay per-member status & latest text up to `clampedSeq`.
+  let status: SwarmRunStatus = isLive ? run.status : 'active';
   const replayedStatus = new Map<string, SwarmMemberStatus>();
   const latestTextByMember = new Map<string, string>();
   const authoredCountByMember = new Map<string, number>();
@@ -452,7 +448,12 @@ export function reconstructSwarmSnapshotAt(
       } else if (message.markers.includes('done') && message.author !== COORDINATOR_MEMBER_NAME) {
         replayedStatus.set(message.author, 'done');
       }
-      for (const mentioned of message.mentions) {
+      if (message.roundCompleted) {
+        for (const [name, status] of replayedStatus) {
+          if (status === 'blocked') replayedStatus.set(name, 'waiting');
+        }
+      }
+      for (const mentioned of message.wakeTargets ?? []) {
         if (replayedStatus.has(mentioned) && !decisionBlockedMembers.has(mentioned)) {
           replayedStatus.set(mentioned, 'working');
         }
@@ -461,6 +462,28 @@ export function reconstructSwarmSnapshotAt(
   }
 
   if (!isLive) {
+    for (const event of visibleEvents) {
+      if (event.kind === 'resumed') {
+        status = 'active';
+        replayedStatus.set(COORDINATOR_MEMBER_NAME, 'working');
+      } else if (event.kind === 'completed') {
+        status = 'completed';
+        replayedStatus.set(COORDINATOR_MEMBER_NAME, 'done');
+      } else if (event.kind === 'stopped' || event.kind === 'failed') {
+        status = event.kind;
+        replayedStatus.set(COORDINATOR_MEMBER_NAME, 'stopped');
+      } else if (event.fromMember === COORDINATOR_MEMBER_NAME && event.marker === 'blocked') {
+        replayedStatus.set(COORDINATOR_MEMBER_NAME, 'blocked');
+      }
+    }
+    for (const member of run.members) {
+      if (
+        member.role === 'worker' &&
+        member.stoppedAtSeq !== undefined &&
+        member.stoppedAtSeq <= clampedSeq
+      )
+        replayedStatus.set(member.name, 'stopped');
+    }
     for (const memberName of decisionBlockedMembers) {
       if (replayedStatus.has(memberName)) {
         replayedStatus.set(memberName, 'blocked');
@@ -504,6 +527,7 @@ export function reconstructSwarmSnapshotAt(
 
   return {
     mode,
+    status,
     atSeq: clampedSeq,
     maxSeq,
     ...(activeEvent ? { activeEvent } : {}),

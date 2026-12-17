@@ -9,6 +9,7 @@ import {
   COORDINATOR_MEMBER_NAME,
   SwarmError,
   type SwarmArtifactRef,
+  type SwarmCaller,
   type SwarmTemplateId,
 } from '@/shared/swarm';
 
@@ -177,14 +178,16 @@ export function createSwarmTools(swarm: SwarmToolAccess, context: SwarmToolConte
   const isWorker = Boolean(context.workerContext);
   const actorName = context.workerContext?.memberName ?? COORDINATOR_MEMBER_NAME;
 
-  const assertWorkerSwarmScope = (swarmId: string) => {
-    if (context.workerContext && context.workerContext.swarmId !== swarmId) {
-      throw new SwarmError(
-        'SWARM_NOT_ACTIVE',
-        `Worker @${actorName} may only interact with its assigned swarm "${context.workerContext.swarmId}".`,
-      );
-    }
-  };
+  const caller: SwarmCaller = context.workerContext
+    ? {
+        ...context.workerContext,
+        role: 'worker',
+        sessionId: context.sessionId,
+        get answerId() {
+          return context.originMessageId;
+        },
+      }
+    : { role: 'coordinator', sessionId: context.sessionId };
 
   const tools: RuntimeTool[] = [];
 
@@ -238,12 +241,11 @@ export function createSwarmTools(swarm: SwarmToolAccess, context: SwarmToolConte
         signal.throwIfAborted();
         try {
           const parsed = spawnWorkersSchema.parse(input);
-          assertWorkerSwarmScope(parsed.swarmId);
           const outcome = await swarm.spawnWorkers({
             swarmId: parsed.swarmId,
             name: parsed.name,
             brief: parsed.brief,
-            ownerName: actorName,
+            caller,
             n: parsed.n,
             tasks: parsed.tasks,
             contextMode: parsed.contextMode,
@@ -283,10 +285,9 @@ export function createSwarmTools(swarm: SwarmToolAccess, context: SwarmToolConte
         signal.throwIfAborted();
         try {
           const parsed = postMessageSchema.parse(input);
-          assertWorkerSwarmScope(parsed.swarmId);
           const outcome = await swarm.postBoardMessage({
             swarmId: parsed.swarmId,
-            author: actorName,
+            caller,
             text: parsed.text,
             artifacts: normalizeArtifacts(actorName, parsed.artifacts),
             readSince: parsed.readSince,
@@ -331,8 +332,8 @@ export function createSwarmTools(swarm: SwarmToolAccess, context: SwarmToolConte
         signal.throwIfAborted();
         try {
           const parsed = statusSchema.parse(input);
-          assertWorkerSwarmScope(parsed.swarmId);
           const status = await swarm.getStatus({
+            caller,
             swarmId: parsed.swarmId,
             since: parsed.since,
             seqs: parsed.seqs,
@@ -390,6 +391,7 @@ export function createSwarmTools(swarm: SwarmToolAccess, context: SwarmToolConte
           try {
             const parsed = completeSwarmSchema.parse(input);
             const run = await swarm.completeSwarm({
+              caller,
               swarmId: parsed.swarmId,
               summary: parsed.summary,
               artifacts: normalizeArtifacts(COORDINATOR_MEMBER_NAME, parsed.artifacts),
@@ -421,13 +423,12 @@ export function createSwarmTools(swarm: SwarmToolAccess, context: SwarmToolConte
         signal.throwIfAborted();
         try {
           const parsed = stopSwarmSchema.parse(input);
-          assertWorkerSwarmScope(parsed.swarmId);
           if (parsed.memberName) {
             const run = await swarm.stopMember(
               parsed.swarmId,
               parsed.memberName,
+              caller,
               parsed.reason,
-              actorName,
             );
             if (!run) {
               throw new SwarmError('SWARM_NOT_ACTIVE', `Swarm "${parsed.swarmId}" does not exist.`);
@@ -449,7 +450,7 @@ export function createSwarmTools(swarm: SwarmToolAccess, context: SwarmToolConte
               'Only the coordinator or user may stop the entire swarm.',
             );
           }
-          const run = await swarm.stopSwarm(parsed.swarmId, parsed.reason, actorName);
+          const run = await swarm.stopSwarm(parsed.swarmId, caller, parsed.reason);
           if (!run) {
             throw new SwarmError('SWARM_NOT_ACTIVE', `Swarm "${parsed.swarmId}" does not exist.`);
           }

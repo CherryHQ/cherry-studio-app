@@ -21,9 +21,19 @@ import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AgentAvatar } from '@/frontend/components/Avatar';
-import { ALL_MENTION_TARGET, type SwarmRun, USER_ACTOR_NAME } from '@/shared/swarm';
+import { useSubagents } from '@/frontend/components/Subagent';
+import {
+  ALL_MENTION_TARGET,
+  type SwarmDecision,
+  type SwarmRun,
+  USER_ACTOR_NAME,
+} from '@/shared/swarm';
 
-import { useSwarmReplayController, useSwarmWorkbenchController } from './controller';
+import {
+  type SwarmWorkbenchController,
+  useSwarmReplayController,
+  useSwarmWorkbenchController,
+} from './controller';
 import {
   resolveSwarmAvatarConfig,
   resolveSwarmAvatarRenderMode,
@@ -47,7 +57,7 @@ export type SwarmWorkbenchSheetProps = {
   readonly coordinator: SwarmCoordinatorIdentity;
   readonly onChangeTab: (tab: SwarmWorkbenchTab) => void;
   readonly onClose: () => void;
-  readonly onPostMessage: (swarmId: string, text: string) => Promise<SwarmRun | null>;
+  readonly onPostMessage?: (swarmId: string, text: string) => Promise<SwarmRun | null>;
   readonly onStopMember: (
     swarmId: string,
     memberName: string,
@@ -63,17 +73,7 @@ export type SwarmWorkbenchSheetProps = {
  * (`useSwarmWorkbenchController` + `useSwarmReplayController`) to the 3 swappable
  * Honeycomb/Group-Chat/Task-Board presentational views.
  */
-export function SwarmWorkbenchSheet({
-  activeTab,
-  coordinator,
-  onChangeTab,
-  onClose,
-  onPostMessage,
-  onStopMember,
-  onStopSwarm,
-  open,
-  swarm,
-}: SwarmWorkbenchSheetProps) {
+export function SwarmWorkbenchSheet(props: SwarmWorkbenchSheetProps) {
   const { t } = useTranslation();
   const { toast } = useToast();
 
@@ -81,15 +81,21 @@ export function SwarmWorkbenchSheet({
     toast.show({ label: t('chat.swarm.board.postFailed'), variant: 'danger' });
   }, [t, toast]);
 
-  const workbench = useSwarmWorkbenchController({
-    swarm,
-    activeTab,
-    onChangeTab,
-    onPostMessage,
-    onStopMember,
-    onStopSwarm,
-    onPostFailed: handlePostFailed,
-  });
+  // Keep drafts and in-flight actions across closes without rebuilding hidden views.
+  const workbench = useSwarmWorkbenchController({ ...props, onPostFailed: handlePostFailed });
+  return workbench ? <SwarmWorkbenchContent {...props} workbench={workbench} /> : null;
+}
+
+function SwarmWorkbenchContent({
+  activeTab,
+  coordinator,
+  onClose,
+  onPostMessage,
+  open,
+  swarm,
+  workbench,
+}: SwarmWorkbenchSheetProps & { readonly workbench: SwarmWorkbenchController }) {
+  const { t } = useTranslation();
   const replay = useSwarmReplayController(swarm, { active: open && activeTab === 'stage' });
 
   const memberByName = useMemo(
@@ -157,6 +163,17 @@ export function SwarmWorkbenchSheet({
     [coordinator, memberByName],
   );
 
+  const { focusDecision } = useSubagents();
+  const respond = useCallback(
+    (decision: SwarmDecision) => {
+      const { sessionId, answerId, requestId, kind } = decision;
+      if (sessionId && answerId && requestId)
+        focusDecision?.({ sessionId, answerId, requestId, kind });
+      onClose();
+    },
+    [focusDecision, onClose],
+  );
+
   const stageDecisions = useMemo<readonly SwarmStageDecisionItem[]>(
     () =>
       replay.snapshot.pendingDecisions.map((decision) => ({
@@ -165,9 +182,9 @@ export function SwarmWorkbenchSheet({
         title: decision.title,
         kindLabel: getSwarmDecisionKindLabel(decision.kind, t),
         actionLabel: replay.snapshot.mode === 'live' ? t('chat.swarm.decision.respond') : undefined,
-        onPress: replay.snapshot.mode === 'live' ? onClose : undefined,
+        onPress: replay.snapshot.mode === 'live' ? () => respond(decision) : undefined,
       })),
-    [onClose, replay.snapshot.mode, replay.snapshot.pendingDecisions, t],
+    [respond, replay.snapshot.mode, replay.snapshot.pendingDecisions, t],
   );
 
   const boardDecisions = useMemo<readonly SwarmStageDecisionItem[]>(
@@ -178,9 +195,9 @@ export function SwarmWorkbenchSheet({
         title: decision.title,
         kindLabel: getSwarmDecisionKindLabel(decision.kind, t),
         actionLabel: t('chat.swarm.decision.respond'),
-        onPress: onClose,
+        onPress: () => respond(decision),
       })),
-    [onClose, t, workbench.overview.pendingDecisions],
+    [respond, t, workbench.overview.pendingDecisions],
   );
 
   const stageMembers = useMemo(
@@ -239,7 +256,7 @@ export function SwarmWorkbenchSheet({
   const stageClusterLabel =
     stageCounts.totalWorkers === 0
       ? t('chat.swarm.capsule.preparing')
-      : workbench.overview.status === 'completed' && replay.snapshot.mode === 'live'
+      : replay.snapshot.status === 'completed'
         ? t('chat.swarm.capsule.completedSummary', {
             done: stageCounts.doneWorkers,
             total: stageCounts.totalWorkers,
@@ -271,12 +288,17 @@ export function SwarmWorkbenchSheet({
         seqLabel: `#${event.seq}`,
         fromMember: event.fromMember,
         toMember: event.toMembers[0],
-        summary: event.summary,
+        summary:
+          event.kind === 'resumed'
+            ? getSwarmStatusLabel('active', t)
+            : event.kind === 'member_stopped'
+              ? getSwarmMemberStatusLabel('stopped', t)
+              : event.summary,
         timestampLabel: formatSwarmBoardTime(event.timestamp),
       });
     }
     return items;
-  }, [replay.timeline.events]);
+  }, [replay.timeline.events, t]);
 
   const boardFilters = useMemo<readonly SwarmBoardFilterOption[]>(
     () => [
@@ -307,7 +329,7 @@ export function SwarmWorkbenchSheet({
   );
 
   const mentionTargets = useMemo<readonly SwarmBoardMentionTarget[]>(() => {
-    if (!workbench.isLive) return [];
+    if (!workbench.isLive || !onPostMessage) return [];
     const targets = [
       ALL_MENTION_TARGET,
       ...swarm.members
@@ -318,7 +340,7 @@ export function SwarmWorkbenchSheet({
       name,
       onPress: () => workbench.insertMention(name),
     }));
-  }, [swarm.members, workbench]);
+  }, [onPostMessage, swarm.members, workbench]);
 
   const actionErrorText = workbench.actionError
     ? workbench.actionError.kind === 'stopSwarm'
@@ -358,7 +380,7 @@ export function SwarmWorkbenchSheet({
           testID="swarm-board-dock"
           totalWorkers={workbench.overview.totalWorkers}
         />
-        {workbench.isLive ? (
+        {workbench.isLive && onPostMessage ? (
           <Inline gap="compact">
             <ContentStack size="remaining">
               <Input
@@ -460,12 +482,16 @@ export function SwarmWorkbenchSheet({
             pendingDecisions={stageDecisions}
             playback={{
               mode: replay.snapshot.mode,
+              minSeq: replay.timeline.minSeq,
               atSeq: replay.snapshot.atSeq,
               maxSeq: replay.snapshot.maxSeq,
               isPlaying: replay.isPlaying,
               playbackRate: replay.playbackRate,
               densityBuckets: replay.timeline.densityBuckets,
-              milestoneLabel: replay.snapshot.activeEvent?.summary,
+              milestoneLabel:
+                replay.snapshot.activeEvent?.kind === 'member_stopped'
+                  ? getSwarmMemberStatusLabel('stopped', t)
+                  : replay.snapshot.activeEvent?.summary,
               onTogglePlay: replay.togglePlay,
               onCycleRate: replay.cyclePlaybackRate,
               onJumpToLive: replay.jumpToLive,
@@ -563,12 +589,17 @@ export function SwarmWorkbenchSheet({
                 id: decision.id,
                 memberLabel: `@${decision.memberName}`,
                 kindLabel: getSwarmDecisionKindLabel(decision.kind, t),
-                statusLabel: statusCopy.label,
-                statusTone: statusCopy.tone,
+                statusLabel:
+                  decision.outcome === 'denied'
+                    ? t('chat.tool.runDenied')
+                    : decision.outcome === 'approved'
+                      ? t('chat.tool.approved')
+                      : statusCopy.label,
+                statusTone: decision.outcome === 'denied' ? 'neutral' : statusCopy.tone,
                 title: decision.title,
                 actionLabel:
                   decision.status === 'pending' ? t('chat.swarm.decision.respond') : undefined,
-                onPress: decision.status === 'pending' ? onClose : undefined,
+                onPress: decision.status === 'pending' ? () => respond(decision) : undefined,
               };
             })}
             decisionsEmptyLabel={t('chat.swarm.audit.decisionsEmpty')}

@@ -16,7 +16,16 @@ import type { SubagentActivity } from '@/shared/contracts/agent';
 
 import { countPendingSubagentApprovals, pendingSubagent } from './subagentStatus';
 
+type DecisionFocus = {
+  sessionId: string;
+  answerId: string;
+  requestId: string;
+  kind: 'approval' | 'question';
+};
+
 type SubagentContextValue = {
+  focusDecision?: (target: DecisionFocus) => void;
+  focusedDecision?: DecisionFocus;
   tasks: readonly SubagentActivity[];
   waiting?: SubagentActivity;
   otherPendingApprovalCount?: number;
@@ -81,9 +90,19 @@ export function SubagentProvider({
   );
   // Status changes never fetch every child's conversation. Only the decision owner is observed.
   const [currentAnswerId, setCurrentAnswerId] = useState<string>();
+  const [focus, setFocus] = useState<DecisionFocus>();
+  const focusDecision = useCallback((target: DecisionFocus) => {
+    setCurrentAnswerId(target.answerId);
+    setFocus(target);
+  }, []);
   const readWaiting = () =>
     pendingSubagent(running, currentAnswerId, (id) => agent.getSessionStatus(id)?.status);
   const waiting = useSyncExternalStore(subscribe, readWaiting, readWaiting);
+  const focusedDecision =
+    focus && waiting?.answerId === focus.answerId && waiting.id === focus.sessionId
+      ? focus
+      : undefined;
+  if (focus && !focusedDecision) setFocus(undefined);
   const readOtherPendingApprovals = () =>
     countPendingSubagentApprovals(running, (id) => agent.getSessionStatus(id), waiting?.id);
   const otherPendingApprovalCount = useSyncExternalStore(
@@ -96,10 +115,12 @@ export function SubagentProvider({
     () => ({
       tasks,
       waiting,
+      focusDecision,
+      focusedDecision,
       otherPendingApprovalCount,
       open: (task) => setSelected(task.answerId),
     }),
-    [tasks, waiting, otherPendingApprovalCount],
+    [tasks, waiting, focusDecision, focusedDecision, otherPendingApprovalCount],
   );
   const detail = selected ? tasks.find((task) => task.answerId === selected) : undefined;
   return (

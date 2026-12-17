@@ -14,15 +14,17 @@ import { useSwarm } from './SwarmContext';
  */
 export const SwarmDecisionBannerOverlay = memo(function SwarmDecisionBannerOverlay({
   workerSessionId,
+  requestId,
 }: {
+  readonly requestId?: string;
   readonly workerSessionId?: string;
 }) {
   const { t } = useTranslation();
   const { coordinator, openWorkbench, swarms } = useSwarm();
 
   const match = useMemo(
-    () => findSwarmDecisionForSession(swarms, workerSessionId),
-    [swarms, workerSessionId],
+    () => findSwarmDecisionForSession(swarms, workerSessionId, requestId),
+    [swarms, workerSessionId, requestId],
   );
 
   if (!match) return null;

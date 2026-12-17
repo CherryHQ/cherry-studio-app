@@ -237,6 +237,10 @@ describe('swarm state machine & invariants', () => {
     }).run;
     expect(run.members.find((m) => m.name === 'researcher-2')?.status).toBe('blocked');
 
+    expect(
+      postSwarmMessage(run, { author: USER_ACTOR_NAME, text: '@all sync' }).wakeTargets,
+    ).toEqual(['researcher-1']);
+
     // Coordinator wakes @researcher-2 via @mention
     const wakePost = postSwarmMessage(run, {
       author: COORDINATOR_MEMBER_NAME,
@@ -247,9 +251,16 @@ describe('swarm state machine & invariants', () => {
     expect(wakePost.wakeTargets).toEqual(['researcher-2']);
     expect(run.members.find((m) => m.name === 'researcher-2')?.status).toBe('working');
 
-    // Group prefix @researcher wakes both workers, excluding stopped ones
+    expect(
+      postSwarmMessage(run, { author: USER_ACTOR_NAME, text: '@researcher-2 again' }).wakeTargets,
+    ).toEqual([]);
+    expect(
+      postSwarmMessage(run, { author: USER_ACTOR_NAME, text: '@all sync' }).wakeTargets,
+    ).toEqual(['researcher-1']);
+    run = transitionMemberStatus(run, 'researcher-2', 'waiting', { now: 1450 });
+    // Group mentions wake parked members once and exclude permanently stopped workers.
     run = stopSwarmMember(run, {
-      actor: COORDINATOR_MEMBER_NAME,
+      actor: { role: 'coordinator', sessionId: run.parentSessionId },
       target: 'researcher-1',
       now: 1500,
     }).run;
@@ -260,6 +271,7 @@ describe('swarm state machine & invariants', () => {
     });
     expect(groupMsg.wakeTargets).toEqual(['researcher-2']);
     expect(resolveWakeTargets(groupMsg.message, run.members)).toEqual(['researcher-2']);
+    expect(resolveWakeTargets(groupMsg.message, groupMsg.run.members)).toEqual([]);
 
     // Stopped worker cannot be revived or post
     expectSwarmError(
@@ -293,28 +305,41 @@ describe('swarm state machine & invariants', () => {
       now: 1200,
     }).run;
 
+    const caller = (memberName: string) => ({
+      role: 'worker' as const,
+      memberName,
+      sessionId: 'child-' + memberName,
+      answerId: 'answer-' + memberName,
+      swarmId: run.id,
+      parentSessionId: run.parentSessionId,
+    });
+    for (const name of ['lead', 'peer', 'helper']) run = bindWorkerSession(run, name, caller(name));
     // Coordinator cannot be individually stopped
     expectSwarmError(
-      () => stopSwarmMember(run, { actor: USER_ACTOR_NAME, target: COORDINATOR_MEMBER_NAME }),
+      () =>
+        stopSwarmMember(run, {
+          actor: { role: 'user', sessionId: run.parentSessionId },
+          target: COORDINATOR_MEMBER_NAME,
+        }),
       'CYCLIC_OR_FORBIDDEN_STOP',
     );
     // Self-stop rejected
     expectSwarmError(
-      () => stopSwarmMember(run, { actor: 'lead', target: 'lead' }),
+      () => stopSwarmMember(run, { actor: caller('lead'), target: 'lead' }),
       'CYCLIC_OR_FORBIDDEN_STOP',
     );
     // Child cannot stop ancestor (cyclic kill)
     expectSwarmError(
-      () => stopSwarmMember(run, { actor: 'helper', target: 'lead' }),
+      () => stopSwarmMember(run, { actor: caller('helper'), target: 'lead' }),
       'CYCLIC_OR_FORBIDDEN_STOP',
     );
     // Unrelated peer cannot stop helper
     expectSwarmError(
-      () => stopSwarmMember(run, { actor: 'peer', target: 'helper' }),
+      () => stopSwarmMember(run, { actor: caller('peer'), target: 'helper' }),
       'CYCLIC_OR_FORBIDDEN_STOP',
     );
     // Owner can stop its own helper
-    const stopped = stopSwarmMember(run, { actor: 'lead', target: 'helper', now: 1300 });
+    const stopped = stopSwarmMember(run, { actor: caller('lead'), target: 'helper', now: 1300 });
     expect(stopped.stoppedMember.status).toBe('stopped');
   });
 
@@ -457,7 +482,7 @@ describe('swarm state machine & invariants', () => {
     const settledReusable = completeSwarmRun(reusable, { summary: 'Round 1 done', now: 1300 });
     expect(settledReusable.members.find((m) => m.name === 'analyst')?.status).toBe('done');
     expect(settledReusable.members.find((m) => m.name === 'helper')?.status).toBe('waiting');
-    expect(settledReusable.members.find((m) => m.name === 'paused')?.status).toBe('waiting');
+    expect(settledReusable.members.find((m) => m.name === 'paused')?.status).toBe('stopped');
 
     const followUp = postSwarmMessage(settledReusable, {
       author: USER_ACTOR_NAME,
@@ -466,10 +491,10 @@ describe('swarm state machine & invariants', () => {
     });
     expect(followUp.run.status).toBe('active');
     expect(followUp.message.seq).toBe(settledReusable.nextSeq);
-    expect(followUp.wakeTargets).toEqual(['analyst', 'helper', 'paused']);
+    expect(followUp.wakeTargets).toEqual(['analyst', 'helper']);
     expect(followUp.run.members.find((m) => m.name === 'analyst')?.status).toBe('working');
     expect(followUp.run.members.find((m) => m.name === 'helper')?.status).toBe('working');
-    expect(followUp.run.members.find((m) => m.name === 'paused')?.status).toBe('working');
+    expect(followUp.run.members.find((m) => m.name === 'paused')?.status).toBe('stopped');
 
     // Coordinator follow-up spawn directly on a completed run also reactivates cleanly
     const spawnedAfterComplete = spawnSwarmWorkers(settledReusable, {

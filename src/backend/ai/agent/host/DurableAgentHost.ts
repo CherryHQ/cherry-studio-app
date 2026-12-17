@@ -227,6 +227,8 @@ type LiveSession = {
     }
   >;
   durableQuestion: AgentPendingQuestion | null;
+  durableQuestionAnswerId?: string;
+  answeringQuestion?: AgentPendingQuestion;
 };
 
 function pendingApprovals(state: LiveSession): AgentApprovalView[] {
@@ -366,7 +368,10 @@ export class DurableAgentHost implements AgentProtocol {
   configureSwarm(swarm: SwarmService): void {
     this.swarm = swarm;
     if (this.accepting) {
-      this.attachSwarmExecutor();
+      void this.attachSwarmExecutor().catch((error: unknown) => {
+        swarm.configureExecutor(undefined);
+        logger.error('Swarm recovery failed', error as Error);
+      });
     }
   }
 
@@ -382,37 +387,49 @@ export class DurableAgentHost implements AgentProtocol {
     };
   }
 
-  private attachSwarmExecutor(): void {
+  private async attachSwarmExecutor(): Promise<void> {
     if (!this.swarm) return;
     this.swarm.configureExecutor(this.createSwarmWorkerExecutor());
-    void this.swarm
-      .reconcileInterrupted()
-      .catch((error: unknown) =>
-        logger.warn('Failed to reconcile interrupted swarms', error as Error),
+    await this.swarm.reconcileInterrupted();
+  }
+
+  private async assertSwarmMode(parentSessionId: string) {
+    if (!this.accepting || this.suspended || this.deleting.has(parentSessionId))
+      throw new Error('Swarm dispatch unavailable.');
+    const session = await this.store.getSession(parentSessionId);
+    const agent = session && (await this.ports.agents.getAgent(session.agentId, session.model));
+    if (!session || agent?.mode !== 'standard') throw new Error('Swarm requires standard mode.');
+    return session;
+  }
+
+  private async stopSwarmTurn(sessionId: string, answerId: string) {
+    for (const state of await this.attachedLanes(sessionId)) {
+      const turn = [state.active, ...state.queue].find(
+        (item) => item?.assistantMessageId === answerId,
       );
+      if (turn) await this.cancelTurn({ sessionId, turnId: turn.identity.turnId });
+    }
   }
 
   private createSwarmWorkerExecutor(): SwarmWorkerExecutor {
     return {
+      assertStandardMode: async (parentId) => {
+        await this.assertSwarmMode(parentId);
+      },
       dispatchWorker: async (input, signal, onSessionBound) => {
+        const parent = await this.assertSwarmMode(input.parentSessionId);
         if (!this.subagents) {
           throw new Error('Subagent delegation is unavailable.');
         }
-        const activeOrigin = this.liveStates(input.parentSessionId).find((state) => state.active)
-          ?.active?.assistantMessageId;
-        const originId =
-          input.originMessageId ??
-          activeOrigin ??
-          (await this.store.getSession(input.parentSessionId))?.activeNodeId ??
-          undefined;
+        // Workbench posts target the selected branch, even if another lane is active.
+        const originId = input.originMessageId ?? parent.activeNodeId;
         if (!originId) {
           throw new Error('Missing parent assistant message for swarm worker dispatch.');
         }
         const sessionId = input.existingSessionId ?? uuidv7();
         const userId = uuidv7();
         const answerId = uuidv7();
-        const callId = `swarm:${input.swarmId}:${input.memberName}:${answerId}`;
-        await onSessionBound?.({ sessionId, answerId });
+        const callId = `swarm:${input.swarmId}:${input.memberName}:${originId}:${input.contextMode}:${answerId}`;
 
         const command = input.existingSessionId
           ? ({ action: 'message', id: input.existingSessionId, message: input.prompt } as const)
@@ -429,7 +446,16 @@ export class DurableAgentHost implements AgentProtocol {
           {
             parentId: input.parentSessionId,
             originId,
-            allowSettledParent: true,
+            swarm: {
+              id: input.swarmId,
+              memberName: input.memberName,
+              fork: input.contextMode === 'fork',
+              previousAnswerId: input.previousAnswerId,
+              delegation: input.delegation,
+              bind: async (delegation) => {
+                await onSessionBound?.({ sessionId, answerId, delegation });
+              },
+            },
             sessionId,
             userId,
             answerId,
@@ -461,14 +487,48 @@ export class DurableAgentHost implements AgentProtocol {
         };
       },
       stopWorker: async (parentSessionId, sessionId, answerId) => {
-        if (!this.subagents) return;
-        const resolvedAnswerId = answerId ?? this.subagents.get(sessionId)?.runs.at(-1)?.answerId;
-        if (!resolvedAnswerId) return;
-        await this.subagents.stopTask(parentSessionId, sessionId, resolvedAnswerId);
+        if ((await this.store.subagents?.parentId(sessionId)) !== parentSessionId) return;
+        await this.subagents?.stopTask(parentSessionId, sessionId, answerId);
+        // A detached invoke can already be marked stopped while Pi still owns the turn.
+        await this.stopSwarmTurn(sessionId, answerId);
       },
-      getSessionStatus: (sessionId) => this.getSessionStatus(sessionId)?.status ?? null,
-      subscribeSessionStatus: (sessionId, listener) =>
-        this.subscribeSessionStatus(sessionId, listener),
+      reconcileWorker: async (parentSessionId, sessionId, worker) => {
+        const children = await this.store.subagents?.list(parentSessionId);
+        const owned = children?.find((item) => item.id === sessionId);
+        if (
+          !owned?.callId?.startsWith(`swarm:${worker.swarmId}:${worker.memberName}:`) ||
+          (worker.delegation && owned.callId !== worker.delegation.callId)
+        )
+          return 'stopped';
+        // A recovered worker owns its entire child lane. Withdraw queued inputs
+        // together with the active turn so none can start during cancellation.
+        let interrupted = false;
+        for (const state of await this.attachedLanes(sessionId)) {
+          if (
+            state.active ||
+            state.queue.length ||
+            pendingApprovals(state).length ||
+            state.durableQuestion ||
+            state.question
+          ) {
+            await this.conversations.abort(state.lane);
+            interrupted = true;
+          }
+        }
+        if (interrupted || !worker.delegation) return 'stopped';
+        const child = await this.store.getSession(sessionId);
+        if (!child?.activeNodeId || child.activeNodeId !== worker.previousAnswerId)
+          return 'stopped';
+        const answer = await this.store.getMessage(sessionId, child.activeNodeId);
+        if (
+          answer?.role !== 'assistant' ||
+          answer.status === 'cancelled' ||
+          answer.status === 'pending' ||
+          answer.status === 'streaming'
+        )
+          return 'stopped';
+        return answer.status === 'success' ? 'completed' : 'parked';
+      },
     };
   }
 
@@ -1066,10 +1126,12 @@ export class DurableAgentHost implements AgentProtocol {
       }
       this.workWatch = work;
       this.protectWork(work.active);
+      this.conversations.resume();
+      await this.attachSwarmExecutor();
+      this.controller.signal.throwIfAborted();
+      if (this.suspended) throw new Error('Agent suspended during Swarm recovery.');
       this.accepting = true;
       initialized = true;
-      this.conversations.resume();
-      this.attachSwarmExecutor();
       this.reconcileScreenAwake();
       recovery?.end('ok');
       this.publishAccepting();
@@ -2995,7 +3057,6 @@ export class DurableAgentHost implements AgentProtocol {
         }
         if (!(await this.store.trashSession(sessionId)))
           fail('SESSION_NOT_FOUND', 'The session no longer exists.');
-        await this.swarm?.deleteSwarmsForSession(sessionId).catch(() => {});
         for (const childId of lockedChildren) {
           this.clearDeletedSessionMemory(childId);
         }
@@ -3004,6 +3065,7 @@ export class DurableAgentHost implements AgentProtocol {
           await this.retireDeletedSessionCopy(childId);
         }
         await this.retireDeletedSessionCopy(sessionId);
+        await this.swarm?.deleteSwarmsForSession(sessionId);
       } finally {
         for (const childId of lockedChildren) this.deleting.delete(childId);
       }
@@ -3042,6 +3104,7 @@ export class DurableAgentHost implements AgentProtocol {
           lockedSessions.add(sessionId);
         }
         for (const sessionId of next) {
+          await this.swarm?.stopSwarmsForSession(sessionId, 'Parent conversation deleted.');
           await this.subagents?.stopOwned(sessionId);
         }
         for (const sessionId of next) {
@@ -3055,6 +3118,7 @@ export class DurableAgentHost implements AgentProtocol {
       }
       for (const sessionId of uniqueSessionIds) {
         await this.retireDeletedSessionCopy(sessionId);
+        await this.swarm?.deleteSwarmsForSession(sessionId);
       }
       return result;
     } finally {
@@ -3404,15 +3468,29 @@ export class DurableAgentHost implements AgentProtocol {
         if (question?.toolCallId !== parsed.toolCallId || question.turnId !== parsed.turnId)
           continue;
         validateUserAnswers(question.question, parsed.answer);
-        if (
-          !(await this.conversations.respondQuestion(
+        const answerId = state.durableQuestionAnswerId;
+        state.answeringQuestion = question;
+        let delivered = false;
+        try {
+          delivered = await this.conversations.respondQuestion(
             state.lane,
             parsed.toolCallId,
             parsed.answer,
             parsed.turnId,
-          ))
-        )
-          fail('QUESTION_NOT_FOUND', 'The question is no longer pending.');
+          );
+          if (!delivered) fail('QUESTION_NOT_FOUND', 'The question is no longer pending.');
+        } finally {
+          state.answeringQuestion = undefined;
+          if (answerId && (delivered || state.durableQuestion !== question)) {
+            this.swarm?.recordWorkerDecision({
+              sessionId: parsed.sessionId,
+              answerId,
+              kind: 'question',
+              requestId: parsed.toolCallId,
+              status: delivered ? 'answered' : 'cancelled',
+            });
+          }
+        }
         return;
       }
     }
@@ -3814,6 +3892,14 @@ export class DurableAgentHost implements AgentProtocol {
       startedAt: Date.now(),
     };
     this.approvalWaits.set(key, [...(this.approvalWaits.get(key) ?? []), wait]);
+    const swarmApproval = {
+      sessionId: identity.sessionId,
+      answerId: identity.requestId,
+      requestId: view.id,
+      kind: 'approval' as const,
+      title: view.displayName,
+    };
+    this.swarm?.recordWorkerDecision({ ...swarmApproval, status: 'pending' });
     this.publish(identity.sessionId, { type: 'approval.requested', approval: view });
     this.publishCurrentStatus(identity.sessionId, state);
     this.updateBackgroundInteraction(identity.sessionId);
@@ -3827,6 +3913,7 @@ export class DurableAgentHost implements AgentProtocol {
       signal.removeEventListener('abort', abort);
       state.approvals.delete(approval.id);
       this.reconcileScreenAwake();
+      this.swarm?.recordWorkerDecision({ ...swarmApproval, status });
       // Every pending request leaves the client projection, even when another answer keeps running.
       this.publish(identity.sessionId, {
         type: 'approval.resolved',
@@ -3905,7 +3992,8 @@ export class DurableAgentHost implements AgentProtocol {
     const state = [...this.live.values()].find(
       (candidate) => candidate.active?.identity.turnId === call.turnId,
     );
-    if (!state) throw new Error('The question has no active owning input.');
+    if (!state?.active) throw new Error('The question has no active owning input.');
+    const answerId = state.active.assistantMessageId;
     const { sessionId } = state.lane;
     if (
       this.liveStates(sessionId).some(
@@ -3940,9 +4028,23 @@ export class DurableAgentHost implements AgentProtocol {
     });
     this.publishCurrentStatus(sessionId, state);
     this.updateBackgroundInteraction(sessionId);
+    const swarmQuestion = {
+      sessionId,
+      answerId,
+      requestId: call.toolCallId,
+      kind: 'question' as const,
+    };
+    this.swarm?.recordWorkerDecision({ ...swarmQuestion, status: 'pending' });
+    let answered = false;
     try {
-      return await response;
+      const result = await response;
+      answered = true;
+      return result;
     } finally {
+      this.swarm?.recordWorkerDecision({
+        ...swarmQuestion,
+        status: answered ? 'answered' : 'cancelled',
+      });
       state.question = null;
       this.reconcileScreenAwake();
       this.updateBackgroundInteraction(sessionId);
@@ -4678,14 +4780,24 @@ export class DurableAgentHost implements AgentProtocol {
         if (nextIds.has(id)) continue;
         changed = true;
         state.durableApprovals.delete(id);
+        const answerId = state.durableApprovalRequests.get(id);
         state.durableApprovalRequests.delete(id);
         const wait = state.durableApprovalWaits.get(id);
         if (wait) wait.completedAt = Date.now();
         state.durableApprovalWaits.delete(id);
         const response = state.durableApprovalResponses.get(id);
         state.durableApprovalResponses.delete(id);
-        const publish = (status: AgentApprovalView['status']) =>
+        const publish = (status: AgentApprovalView['status']) => {
+          if (answerId)
+            this.swarm?.recordWorkerDecision({
+              sessionId,
+              answerId,
+              requestId: id,
+              kind: 'approval',
+              status,
+            });
           this.publish(sessionId, { type: 'approval.resolved', approval: { ...previous, status } });
+        };
         // Pi may publish the removal while the signal delivery is still resolving.
         if (response)
           void response.delivered.then(
@@ -4718,6 +4830,14 @@ export class DurableAgentHost implements AgentProtocol {
         };
         state.durableApprovalWaits.set(view.id, wait);
         if (!previousWait) this.approvalWaits.set(key, [...waits, wait]);
+        this.swarm?.recordWorkerDecision({
+          sessionId,
+          answerId: approval.requestId,
+          requestId: view.id,
+          kind: 'approval',
+          status: 'pending',
+          title: view.displayName,
+        });
         this.publish(sessionId, { type: 'approval.requested', approval: view });
       }
     }
@@ -4727,7 +4847,32 @@ export class DurableAgentHost implements AgentProtocol {
         : null;
       if (JSON.stringify(state.durableQuestion) !== JSON.stringify(next)) {
         changed = true;
+        const previous = state.durableQuestion;
+        const answerId = state.durableQuestionAnswerId;
+        if (
+          previous &&
+          answerId &&
+          previous !== state.answeringQuestion &&
+          previous.toolCallId !== next?.toolCallId
+        ) {
+          this.swarm?.recordWorkerDecision({
+            sessionId,
+            answerId,
+            requestId: previous.toolCallId,
+            kind: 'question',
+            status: 'cancelled',
+          });
+        }
         state.durableQuestion = next;
+        state.durableQuestionAnswerId = question?.requestId;
+        if (question)
+          this.swarm?.recordWorkerDecision({
+            sessionId,
+            answerId: question.requestId,
+            requestId: question.toolCallId,
+            kind: 'question',
+            status: 'pending',
+          });
         this.publish(sessionId, {
           type: 'question.updated',
           question: pendingQuestion(this.liveStates(sessionId)),
