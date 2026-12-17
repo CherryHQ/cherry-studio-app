@@ -11,8 +11,8 @@ flowchart TD
   CONTRACTS["src/shared/contracts/sshCodingAgent.ts\nCredential-free contracts, enums, draft keys"]
   SSHRT["src/backend/services/ssh/SshRuntime.ts\nExisting SSH transport + host trust + SecureStore"]
   BGREPLY["src/backend/services/backgroundReply/BackgroundReplyRuntime.ts\nExisting Live Activity + completion/approval notifications"]
-  PURE["src/backend/services/sshCodingAgent/\nshellEscape, engineCatalog, hostProbe, protocolAdapter, bridgeSupervisor"]
-  RUNTIME["src/backend/services/sshCodingAgent/SshCodingAgentRuntime.ts\nPer-profile serialized SSH queue, probe cache, session supervisor, polling"]
+  PURE["src/backend/services/sshCodingAgent/\nshellEscape, engineCatalog, hostProbe, protocolAdapter, sessionReducer, bridgeSupervisor"]
+  RUNTIME["src/backend/services/sshCodingAgent/SshCodingAgentRuntime.ts + backgroundTurnSync.ts\nPer-profile serialized SSH queue, probe cache, session supervisor, polling"]
   CONV["src/frontend/appShell/conversation/sshAgent/\nConversationSource, ConversationSnapshot projector, sidebar overlay, hooks"]
   NAV["src/frontend/appShell/navigation/chat/sshAgentChatRoute.ts\nRoute encoding + deep link navigation"]
   SSHUI["src/frontend/features/plugin/ssh/SshCodingAgentsSection.tsx\nHost detail Coding Agents section"]
@@ -33,8 +33,8 @@ flowchart TD
 | Layer / Owner | Path | Responsibility | Dependency Constraints |
 | --- | --- | --- | --- |
 | Shared contracts | `src/shared/contracts/sshCodingAgent.ts`, `src/shared/contracts/backend.ts`, `src/shared/contracts/diagnostics.ts`, `src/shared/backgroundActivity/taskLink.ts` | Credential-free types for `Backend.sshCodingAgent`, `'ssh-agent'` diagnostic execution source, and `ssh-agent-chat` background task links | Platform- and React-independent; zero RN/Expo imports |
-| Pure protocol & bridge helpers | `src/backend/services/sshCodingAgent/{shellEscape,engineCatalog,hostProbe,protocolAdapter,bridgeSupervisor}.ts` | Engine catalog, permission/reasoning mappings, POSIX shell escaping & untrusted-ID validation, read-only host probe builder/parser, ACP & CLI stream normalizers, monotonic event reducer, detached `tmux`/`nohup` bridge script builder/parser | Zero React/RN/Expo imports; zero `export *`; zero `.toSorted()` |
-| App backend runtime | `src/backend/services/sshCodingAgent/SshCodingAgentRuntime.ts` | Composes `SshRuntime.execute` + `SshProfileService` + `BackgroundReplyRuntime`; owns per-profile serialized SSH queue, transient `busy` retry, revision-keyed probe cache, coalesced cursor polling, in-memory drafts, and status subscriptions | Never touches `modules/ssh`, SecureStore, or raw libssh2 directly; uses `linkAbortSignals`; no SQLite tables |
+| Pure protocol & bridge helpers | `src/backend/services/sshCodingAgent/{shellEscape,engineCatalog,hostProbe,protocolAdapter,sessionReducer,bridgeSupervisor}.ts` | Engine catalog, permission/reasoning mappings, POSIX shell escaping & untrusted-ID validation, read-only host probe builder/parser, ACP & CLI stream normalizers, monotonic event reducer, detached `tmux`/`nohup` bridge script builder/parser | Zero React/RN/Expo imports; zero `export *`; zero `.toSorted()` |
+| App backend runtime | `src/backend/services/sshCodingAgent/{SshCodingAgentRuntime,backgroundTurnSync}.ts` | Composes `SshRuntime.execute` + `SshProfileService` + `BackgroundReplyRuntime`; owns per-profile serialized SSH queue, transient `busy` retry, revision-keyed probe cache, single-shot cold-open hydration, coalesced cursor polling, in-memory drafts, and status subscriptions | Never touches `modules/ssh`, SecureStore, or raw libssh2 directly; uses `linkAbortSignals`; no SQLite tables |
 | Bootstrap assembly | `src/bootstrap/composition/createBackend.ts`, `src/bootstrap/runtime/createAppBootstrapRuntime.ts` | Lazily constructs `SshCodingAgentRuntime` via `deferModule` (`cherry-boundaries/typed-lazy-require`) and disposes it on runtime shutdown | Zero cold-start cost |
 | Conversation source | `src/frontend/appShell/conversation/sshAgent/{createSshAgentConversationSource,sshAgentConversationView,useSshCodingAgent,SshAgentCatalogOverlay,index}.ts(x)` | Implements `ConversationSource` (`kind: 'ssh-agent'`), `ConversationSnapshot` projector (text, reasoning, read-only tool & file-diff cards, pending approvals/questions), StrictMode-safe hooks with foreground resync, and sidebar catalog overlay | Reuses `ConversationSourceBoundary`, `ConversationProvider`, and `createConversationSources` |
 | Navigation & sidebar | `src/frontend/appShell/navigation/chat/{sshAgentChatRoute,conversationRoute,ChatSourceProvider,index}.ts(x)`, `src/frontend/appShell/backgroundActivity/{backgroundActivityNavigation,useBackgroundTaskNotifications/useVisibleBackgroundTask}.ts`, `src/frontend/appShell/sidebar/components/{Sidebar,SidebarConversationList,SidebarRecents}.tsx`, `src/app/(drawer)/(content)/(main)/(tabs)/(chat)/{_layout,ssh-agent}.tsx` | Exposes `/ssh-agent` chat route, deep-link routing, visible background task suppression, and sidebar SSH host coding agent entries & sessions alongside local/team sources | Route encoding stays inside `appShell/navigation/chat` |
@@ -42,7 +42,7 @@ flowchart TD
 
 ## Supported Engine Adapters & ACP Mapping
 
-All six engine descriptors live in `src/backend/services/sshCodingAgent/engineCatalog.ts` and normalize into one uniform event envelope (`NormalizedEnvelope`) and projection (`SessionProjection`) in `src/backend/services/sshCodingAgent/protocolAdapter.ts`:
+All six engine descriptors live in `src/backend/services/sshCodingAgent/engineCatalog.ts` and normalize into one uniform event envelope (`NormalizedEnvelope` in `protocolAdapter.ts`) and monotonic projection (`SessionProjection` in `sessionReducer.ts`, re-exported from `protocolAdapter.ts`):
 
 | Engine ID | Default Binary | Wire Stream Normalization | Permission Mode Mapping (`ask` / `auto-edit` / `plan` / `read-only`) | Reasoning Effort Mapping | Native ACP |
 | --- | --- | --- | --- | --- | --- |

@@ -1,5 +1,4 @@
 import {
-  Badge,
   BottomSheet,
   Button,
   Section,
@@ -143,10 +142,9 @@ export function SshAgentSessionSheet({
             <Section.Item
               label={t('sshCodingAgent.bridgeLabel')}
               trailing={
-                <Inline gap="compact">
-                  <Badge label={state.supervisor} tone="neutral" />
-                  <Badge label={`#${state.lastSeq}`} tone={state.alive ? 'positive' : 'neutral'} />
-                </Inline>
+                <Typography.Caption format="code" numberOfLines={1}>
+                  {`${state.supervisor} · #${state.lastSeq}`}
+                </Typography.Caption>
               }
             />
           </Section>

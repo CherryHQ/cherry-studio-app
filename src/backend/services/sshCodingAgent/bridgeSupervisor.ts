@@ -15,6 +15,7 @@ import {
 } from './protocolAdapter';
 import {
   escapePosixShellArg,
+  extractSentinelSection,
   validateBridgeCursor,
   validateCustomAcpArgv,
   validatePosixWorkingDirectory,
@@ -377,19 +378,7 @@ export function parseBridgePollOutput(
     afterSeq: number;
   },
 ): BridgePollResult {
-  const normalized = stdout.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-  const beginIndex = normalized.indexOf(BRIDGE_BEGIN_MARKER);
-  const endIndex =
-    beginIndex >= 0
-      ? normalized.indexOf(BRIDGE_END_MARKER, beginIndex + BRIDGE_BEGIN_MARKER.length)
-      : -1;
-  const section =
-    beginIndex >= 0
-      ? normalized.slice(
-          beginIndex + BRIDGE_BEGIN_MARKER.length,
-          endIndex >= 0 ? endIndex : undefined,
-        )
-      : normalized;
+  const section = extractSentinelSection(stdout, BRIDGE_BEGIN_MARKER, BRIDGE_END_MARKER);
 
   let supervisor: SshCodingAgentSupervisorKind | null = null;
   let status: SshCodingAgentLifecycleState = 'idle';
@@ -484,19 +473,7 @@ export function buildBridgeListSessionsCommand(): string {
 
 /** Parses remote sessions returned by `buildBridgeListSessionsCommand`. */
 export function parseBridgeListSessionsOutput(stdout: string): RemoteBridgeSessionMeta[] {
-  const normalized = stdout.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-  const beginIndex = normalized.indexOf(BRIDGE_BEGIN_MARKER);
-  const endIndex =
-    beginIndex >= 0
-      ? normalized.indexOf(BRIDGE_END_MARKER, beginIndex + BRIDGE_BEGIN_MARKER.length)
-      : -1;
-  const section =
-    beginIndex >= 0
-      ? normalized.slice(
-          beginIndex + BRIDGE_BEGIN_MARKER.length,
-          endIndex >= 0 ? endIndex : undefined,
-        )
-      : normalized;
+  const section = extractSentinelSection(stdout, BRIDGE_BEGIN_MARKER, BRIDGE_END_MARKER);
 
   const sessions: RemoteBridgeSessionMeta[] = [];
   for (const rawLine of section.split('\n')) {

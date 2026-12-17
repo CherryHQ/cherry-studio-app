@@ -128,6 +128,21 @@ export function SshCodingAgentsSection({
         ? 'nohup'
         : t('sshCodingAgent.supervisor.none')
     : undefined;
+  const hostSummaryLine = hostSnapshot?.report
+    ? [
+        hostSnapshot.report.os,
+        supervisorLabel
+          ? t('sshCodingAgent.supervisor.label', { supervisor: supervisorLabel })
+          : null,
+        gitInfo?.isGitRepo && gitInfo.branch
+          ? gitInfo.dirty
+            ? `${gitInfo.branch}*`
+            : gitInfo.branch
+          : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : undefined;
 
   return (
     <ContentStack gap="group" testID="ssh-coding-agents-section">
@@ -153,22 +168,10 @@ export function SshCodingAgentsSection({
         <Typography.Caption>{t('sshCodingAgent.verifyHostFirst')}</Typography.Caption>
       ) : null}
 
-      {hostSnapshot?.report ? (
-        <Inline gap="compact" wrap>
-          {hostSnapshot.report.os ? <Badge label={hostSnapshot.report.os} tone="neutral" /> : null}
-          {supervisorLabel ? (
-            <Badge
-              label={t('sshCodingAgent.supervisor.label', { supervisor: supervisorLabel })}
-              tone="neutral"
-            />
-          ) : null}
-          {gitInfo?.isGitRepo && gitInfo.branch ? (
-            <Badge
-              label={gitInfo.dirty ? `${gitInfo.branch}*` : gitInfo.branch}
-              tone={gitInfo.dirty ? 'warning' : 'positive'}
-            />
-          ) : null}
-        </Inline>
+      {hostSummaryLine ? (
+        <Typography.Caption format="code" numberOfLines={1}>
+          {hostSummaryLine}
+        </Typography.Caption>
       ) : null}
 
       <TextField label={t('sshCodingAgent.workingDirectory')} disabled={isBusy}>
@@ -196,19 +199,6 @@ export function SshCodingAgentsSection({
         />
       </TextField>
 
-      <TextField label={t('sshCodingAgent.customAcpCommand')} disabled={isBusy}>
-        <Input
-          accessibilityLabel={t('sshCodingAgent.customAcpCommand')}
-          placeholder={t('sshCodingAgent.customAcpPlaceholder')}
-          value={customAcpCommand}
-          onChangeText={setCustomAcpCommand}
-          autoCapitalize="none"
-          autoCorrect={false}
-          maxLength={1024}
-          testID="ssh-coding-agents-acp-command"
-        />
-      </TextField>
-
       <Section title={t('sshCodingAgent.enginesTitle')}>
         {catalog.map((engine) => {
           const probed = probedByEngine.get(engine.id);
@@ -216,14 +206,13 @@ export function SshCodingAgentsSection({
           const isInstalled = isCustomAcp
             ? Boolean(customAcpCommand.trim()) || Boolean(probed?.installed)
             : Boolean(probed?.installed);
-          const authTone =
-            probed?.authStatus === 'authenticated'
-              ? 'positive'
-              : probed?.authStatus === 'needs-login'
-                ? 'warning'
-                : 'neutral';
+          const needsLogin = probed?.installed && probed.authStatus === 'needs-login';
           const detailLine = probed?.installed
-            ? [probed.version ?? engine.defaultBinary, probed.binaryPath]
+            ? [
+                probed.version ?? engine.defaultBinary,
+                !needsLogin ? t(AUTH_STATUS_LABEL_KEYS[probed.authStatus]) : null,
+                probed.binaryPath,
+              ]
                 .filter(Boolean)
                 .join(' · ')
             : isCustomAcp
@@ -240,10 +229,8 @@ export function SshCodingAgentsSection({
               label={
                 <Inline gap="compact" wrap>
                   <Typography.Compact emphasis="medium">{engine.displayName}</Typography.Compact>
-                  {probed?.installed ? (
-                    <Badge label={t(AUTH_STATUS_LABEL_KEYS[probed.authStatus])} tone={authTone} />
-                  ) : hostSnapshot?.report && !isCustomAcp ? (
-                    <Badge label={t('sshCodingAgent.notInstalled')} tone="neutral" />
+                  {needsLogin ? (
+                    <Badge label={t(AUTH_STATUS_LABEL_KEYS['needs-login'])} tone="warning" />
                   ) : null}
                 </Inline>
               }
@@ -272,42 +259,64 @@ export function SshCodingAgentsSection({
         })}
       </Section>
 
+      <TextField label={t('sshCodingAgent.customAcpCommand')} disabled={isBusy}>
+        <Input
+          accessibilityLabel={t('sshCodingAgent.customAcpCommand')}
+          placeholder={t('sshCodingAgent.customAcpPlaceholder')}
+          value={customAcpCommand}
+          onChangeText={setCustomAcpCommand}
+          autoCapitalize="none"
+          autoCorrect={false}
+          maxLength={1024}
+          testID="ssh-coding-agents-acp-command"
+        />
+      </TextField>
+
       {hostSnapshot && hostSnapshot.sessions.length > 0 ? (
         <Section title={t('sshCodingAgent.sessionsTitle')}>
-          {hostSnapshot.sessions.map((session) => (
-            <Section.Item
-              key={session.sessionId}
-              density="compact"
-              leading={<Glyph icon={TerminalIcon} size="inline" tone="muted" />}
-              label={
-                <Typography.Compact numberOfLines={1}>
-                  {session.title || session.engineId}
-                </Typography.Compact>
-              }
-              description={
-                <Typography.Caption numberOfLines={1} format="code">
-                  {`${session.workingDirectory} · ${session.supervisor}`}
-                </Typography.Caption>
-              }
-              trailing={
-                <Badge
-                  label={t(PERMISSION_MODE_LABEL_KEYS[session.permissionMode])}
-                  tone={session.state === 'running' ? 'positive' : 'neutral'}
-                />
-              }
-              showChevron
-              onPress={() =>
-                router.push(
-                  sshAgentChatHref({
-                    profileId: profile.id,
-                    engineId: session.engineId,
-                    sessionId: session.sessionId,
-                  }),
-                )
-              }
-              testID={`ssh-coding-agent-session-${session.sessionId}`}
-            />
-          ))}
+          {hostSnapshot.sessions.map((session) => {
+            const isActive =
+              session.state === 'starting' ||
+              session.state === 'running' ||
+              session.state === 'awaiting-approval' ||
+              session.state === 'awaiting-input';
+            return (
+              <Section.Item
+                key={session.sessionId}
+                density="compact"
+                leading={<Glyph icon={TerminalIcon} size="inline" tone="muted" />}
+                label={
+                  <Typography.Compact numberOfLines={1}>
+                    {session.title || session.engineId}
+                  </Typography.Compact>
+                }
+                description={
+                  <Typography.Caption numberOfLines={1} format="code">
+                    {`${session.workingDirectory} · ${t(PERMISSION_MODE_LABEL_KEYS[session.permissionMode])}`}
+                  </Typography.Caption>
+                }
+                trailing={
+                  isActive ? (
+                    <Badge
+                      label={session.supervisor}
+                      tone={session.state === 'running' ? 'positive' : 'warning'}
+                    />
+                  ) : undefined
+                }
+                showChevron
+                onPress={() =>
+                  router.push(
+                    sshAgentChatHref({
+                      profileId: profile.id,
+                      engineId: session.engineId,
+                      sessionId: session.sessionId,
+                    }),
+                  )
+                }
+                testID={`ssh-coding-agent-session-${session.sessionId}`}
+              />
+            );
+          })}
         </Section>
       ) : null}
     </ContentStack>

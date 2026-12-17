@@ -39,12 +39,6 @@ export {
 } from './hostProbe';
 export {
   applyNormalizedEnvelope,
-  buildCancelControlPayload,
-  buildInteractionControlPayload,
-  buildPermissionModeControlPayload,
-  buildPromptControlPayload,
-  buildReasoningEffortControlPayload,
-  buildSlashCommandControlPayload,
   computeUnifiedDiffStats,
   createInitialSessionProjection,
   extractFileDiffFromPayload,
@@ -60,6 +54,7 @@ export {
   buildSafeEnvAssignments,
   escapePosixShellArg,
   escapePosixShellArgv,
+  extractSentinelSection,
   tokenizeCommandArgv,
   validateBridgeCursor,
   validateCustomAcpArgv,

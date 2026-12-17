@@ -345,6 +345,7 @@ describe('protocolAdapter', () => {
               name: 'Bash',
               input: { command: 'pnpm typecheck' },
             },
+            { type: 'text', text: 'Done.' },
           ],
         },
       }),
@@ -364,7 +365,10 @@ describe('protocolAdapter', () => {
       'reasoning',
       'text',
       'tool',
+      'text',
     ]);
+    const partIds = projection.messages[0].parts.map((part) => part.id);
+    expect(new Set(partIds).size).toBe(partIds.length);
     expect(projection.messages[0].tools).toHaveLength(1);
     expect(projection.messages[0].tools[0].id).toBe('toolu_multi');
   });

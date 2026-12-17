@@ -181,6 +181,20 @@ export function validateBridgeCursor(cursor: number): number {
   return cursor;
 }
 
+/** Extracts sentinel-framed stdout, normalizing line endings and ignoring surrounding shell noise. */
+export function extractSentinelSection(
+  stdout: string,
+  beginMarker: string,
+  endMarker: string,
+): string {
+  const normalized = stdout.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const beginIndex = normalized.indexOf(beginMarker);
+  if (beginIndex < 0) return normalized;
+  const contentStart = beginIndex + beginMarker.length;
+  const endIndex = normalized.indexOf(endMarker, contentStart);
+  return normalized.slice(contentStart, endIndex >= 0 ? endIndex : undefined);
+}
+
 /** Produces POSIX-safe `NAME='value'` assignments with strict env-name allowlisting. */
 export function buildSafeEnvAssignments(env: Readonly<Record<string, string>>): string[] {
   const assignments: string[] = [];

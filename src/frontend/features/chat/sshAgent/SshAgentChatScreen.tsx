@@ -1,6 +1,5 @@
 import type { CherryIpState } from '@cherrystudio/cherry-avatar';
 import {
-  Badge,
   Button,
   Composer,
   ComposerNotice,
@@ -10,7 +9,6 @@ import {
 } from '@cherrystudio/ui/components';
 import {
   ContentStack,
-  Inline,
   StateRegion,
   useConversationLayout,
   useDockInsets,
@@ -339,10 +337,9 @@ export function SshAgentChatScreen() {
                       title={displayName}
                       description={t('sshCodingAgent.emptySessionDescription')}
                     />
-                    <Inline gap="compact" wrap justify="center">
-                      <Badge label={state.supervisor} tone="neutral" />
-                      <Badge label={state.workingDirectory} tone="neutral" truncate />
-                    </Inline>
+                    <Typography.Caption format="code" align="center" numberOfLines={1}>
+                      {`${state.workingDirectory} · ${state.supervisor}`}
+                    </Typography.Caption>
                     <Typography.Caption align="center">
                       {t('sshCodingAgent.backgroundPersistenceNotice')}
                     </Typography.Caption>

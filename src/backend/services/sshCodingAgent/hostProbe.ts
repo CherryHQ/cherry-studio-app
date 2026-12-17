@@ -7,7 +7,11 @@ import {
 } from '@/shared/contracts/sshCodingAgent';
 
 import { ENGINE_CATALOG, isCodingAgentEngineId } from './engineCatalog';
-import { escapePosixShellArg, validatePosixWorkingDirectory } from './shellEscape';
+import {
+  escapePosixShellArg,
+  extractSentinelSection,
+  validatePosixWorkingDirectory,
+} from './shellEscape';
 
 export const HOST_PROBE_BEGIN_MARKER = '__CHERRY_CODING_AGENT_PROBE_BEGIN__';
 export const HOST_PROBE_END_MARKER = '__CHERRY_CODING_AGENT_PROBE_END__';
@@ -149,20 +153,7 @@ export function parseHostProbeOutput(
   stdout: string,
   options: ParseHostProbeOptions = {},
 ): SshCodingAgentHostProbeReport {
-  const normalized = stdout.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-  const beginIndex = normalized.indexOf(HOST_PROBE_BEGIN_MARKER);
-  const endIndex =
-    beginIndex >= 0
-      ? normalized.indexOf(HOST_PROBE_END_MARKER, beginIndex + HOST_PROBE_BEGIN_MARKER.length)
-      : -1;
-
-  const section =
-    beginIndex >= 0
-      ? normalized.slice(
-          beginIndex + HOST_PROBE_BEGIN_MARKER.length,
-          endIndex >= 0 ? endIndex : undefined,
-        )
-      : normalized;
+  const section = extractSentinelSection(stdout, HOST_PROBE_BEGIN_MARKER, HOST_PROBE_END_MARKER);
 
   let workingDirectory = options.fallbackWorkingDirectory?.trim() || '.';
   let hostname: string | null = null;
