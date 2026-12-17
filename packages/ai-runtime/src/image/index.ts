@@ -11,6 +11,10 @@ export {
   resolveImageTransport,
 } from '../provider/custom/imageTransportRegistry';
 export {
+  createOpenAICompatibleImageEditModel,
+  type OpenAICompatibleImageEditModelOptions,
+} from '../provider/custom/openaiCompatibleImageEditFallback';
+export {
   buildImageRequest,
   buildVendorProviderOptions,
 } from '../provider/custom/wire/buildImageRequest';
