@@ -688,7 +688,7 @@ function updateChart(chart, newLabels, newData) {
 }
 \`\`\`\n`;
 
-const dashboardFilters = `<!-- Anthropic, Apache-2.0 (LICENSE.txt). Cherry Studio adapted offline packaging, text-safe table cells and per-table sorting.
+const dashboardFilters = `<!-- Anthropic, Apache-2.0 (LICENSE.txt). Cherry Studio adapted offline packaging, inclusive report dates, text-safe table cells and per-table sorting.
 https://github.com/anthropics/knowledge-work-plugins/blob/f25a35d97b8f776bae5361a19172c4d23b7694d6/data/skills/build-dashboard/SKILL.md -->
 
 ## Filter and Interactivity Implementation
@@ -736,12 +736,35 @@ function getFilterValue(selectId) {
 \`\`\`
 
 \`\`\`javascript
-function filterByDateRange(data, dateField, startDate, endDate) {
+// Set timeZone to the report's IANA zone and label it on the dashboard.
+// Keep calendar dates as YYYY-MM-DD. Use a Z or explicit offset for instants.
+// Use timestamps without an offset only for known report-local times.
+function filterByDateRange(data, dateField, startDate, endDate, timeZone = 'UTC') {
+    if (!startDate && !endDate) return data;
+    const calendar = new Intl.DateTimeFormat('en-US', {
+        timeZone, year: 'numeric', month: '2-digit', day: '2-digit'
+    });
+
+    function reportDay(value) {
+        if (typeof value !== 'string') return null;
+        const date = value.slice(0, 10);
+        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) return null;
+        const midnight = new Date(date);
+        if (!Number.isFinite(midnight.getTime()) || midnight.toISOString().slice(0, 10) !== date) return null;
+        if (value === date) return date;
+        const stamp = value.replace(' ', 'T');
+        if (stamp[10] !== 'T') return null;
+        const zoned = /(?:Z|[+-]\\d{2}:?\\d{2})$/i.test(stamp);
+        const instant = new Date(zoned ? stamp : stamp + 'Z');
+        if (!Number.isFinite(instant.getTime())) return null;
+        if (!zoned || timeZone === 'UTC') return instant.toISOString().slice(0, 10);
+        const parts = Object.fromEntries(calendar.formatToParts(instant).map(p => [p.type, p.value]));
+        return [parts.year, parts.month, parts.day].join('-');
+    }
+
     return data.filter(row => {
-        const rowDate = new Date(row[dateField]);
-        if (startDate && rowDate < new Date(startDate)) return false;
-        if (endDate && rowDate > new Date(endDate)) return false;
-        return true;
+        const day = reportDay(row[dateField]);
+        return day !== null && (!startDate || day >= startDate) && (!endDate || day <= endDate);
     });
 }
 \`\`\`
@@ -755,11 +778,10 @@ applyFilters() {
     const startDate = document.getElementById('filter-date-start').value;
     const endDate = document.getElementById('filter-date-end').value;
 
-    this.filteredData = this.rawData.filter(row => {
+    const rows = filterByDateRange(this.rawData, 'date', startDate, endDate, this.timeZone);
+    this.filteredData = rows.filter(row => {
         if (region && row.region !== region) return false;
         if (category && row.category !== category) return false;
-        if (startDate && row.date < startDate) return false;
-        if (endDate && row.date > endDate) return false;
         return true;
     });
 

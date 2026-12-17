@@ -4,20 +4,32 @@ import { isSkillsError, type SkillsError } from '@/shared/contracts/skills';
 import {
   BUILT_IN_HTML_SKILL_NAME,
   BUILT_IN_OFFICE_SKILL_NAME,
+  BUILT_IN_SKILL_NAMES,
   type Skill,
   type SkillPackageIssue,
   type SkillSizeDetails,
 } from '@/shared/data/types/skill';
 
+function builtInDescription(name: string, t: TFunction) {
+  if (name === BUILT_IN_OFFICE_SKILL_NAME) return t('skills.builtIn.office');
+  if (name === BUILT_IN_HTML_SKILL_NAME) return t('skills.builtIn.html');
+}
+
 export function formatSkillDescription(
   skill: Pick<Skill, 'name' | 'source' | 'description'>,
   t: TFunction,
 ): string {
-  if (skill.source === 'builtin') {
-    if (skill.name === BUILT_IN_OFFICE_SKILL_NAME) return t('skills.builtIn.office');
-    if (skill.name === BUILT_IN_HTML_SKILL_NAME) return t('skills.builtIn.html');
-  }
+  if (skill.source === 'builtin') return builtInDescription(skill.name, t) ?? skill.description;
   return skill.description;
+}
+
+/** Match the same copy that the library renders, before the service paginates. */
+export function matchingBuiltInSkills(query: string, t: TFunction) {
+  const search = query.trim().toLowerCase();
+  if (!search) return [];
+  return BUILT_IN_SKILL_NAMES.filter((name) =>
+    builtInDescription(name, t)?.toLowerCase().includes(search),
+  );
 }
 
 export type SkillErrorSummary = Pick<SkillsError, 'details' | 'issues'> & {

@@ -11,10 +11,8 @@
 
 import type { AgentGlobalSkillService } from '@/backend/data/services/AgentGlobalSkillService';
 import {
-  decodeUtf8,
-  deriveSkillProfile,
   evaluateSkillLimitations,
-  parseSkillEntry,
+  formatSkillInstructions,
   type SkillStorage,
 } from '@/backend/services/skill';
 import { loggerService } from '@/shared/core/logger/LoggerService';
@@ -34,6 +32,9 @@ export type SkillTurnEntry = {
   files: readonly string[];
   limitations: SkillLimitations;
 };
+
+/** Per-request instruction charges. A reservation without a revision grants no read access. */
+export type SkillInstructionBudget = Map<string, { characters: number; contentHash?: string }>;
 
 export type SkillTurnScope = {
   entries: readonly SkillTurnEntry[];
@@ -97,32 +98,12 @@ export function createSkillScopeSource(deps: SkillScopeSourceDependencies): Skil
       return {
         entries: Object.freeze(entries),
         async readInstructions(skillId) {
-          const bytes = await readPackageFile(skillId, 'SKILL.md');
-          const text = bytes ? decodeUtf8(bytes) : null;
-          if (text === null) return null;
-          const parsed = parseSkillEntry(text);
-          if (!parsed || !('body' in parsed)) return null;
-          const compatibility = parsed.frontmatter.compatibility;
-          const { declaredTools } = deriveSkillProfile(parsed);
-          const { scripts, unavailableTools } = byId.get(skillId)!.limitations;
-          return [
-            typeof compatibility === 'string' && compatibility.trim()
-              ? `Package environment requirements (not verified): ${compatibility.trim()}`
-              : '',
-            declaredTools.length
-              ? `Tools declared by this Skill: ${declaredTools.join(', ')}. Use their currently offered definitions; discover plugin tools when needed. This declaration does not enable tools or bypass approval.`
-              : '',
-            // A count, not the paths: this text shares the instruction budget with the body.
-            scripts.length
-              ? `This app cannot run scripts. The ${scripts.length} script file(s) in this package can only be read.`
-              : '',
-            unavailableTools.length
-              ? `The package declares tools this app does not provide: ${unavailableTools.join(', ')}.`
-              : '',
-            parsed.body.trim(),
-          ]
-            .filter(Boolean)
-            .join('\n\n');
+          const entry = byId.get(skillId);
+          if (!entry) return null;
+          return formatSkillInstructions(
+            await readPackageFile(skillId, 'SKILL.md'),
+            entry.limitations,
+          );
         },
         async readFile(skillId, path) {
           return readPackageFile(skillId, path);

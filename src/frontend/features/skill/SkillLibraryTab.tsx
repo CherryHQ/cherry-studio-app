@@ -16,7 +16,7 @@ import { useAppSearch } from '@/frontend/appShell/search';
 import { ManagedMark, useManagedLabel, withResourcePolicy } from '@/frontend/components/Policy';
 import { useApiClient } from '@/frontend/data';
 import { useSkillsApi } from '@/frontend/hooks/skill';
-import { formatSkillDescription } from '@/frontend/utils/skillFeedback';
+import { formatSkillDescription, matchingBuiltInSkills } from '@/frontend/utils/skillFeedback';
 import { managedResourcePolicy } from '@/shared/data/managedPolicy';
 import type { SkillListItem } from '@/shared/data/types/skill';
 
@@ -51,7 +51,12 @@ export function useSkillLibrarySearch() {
       ),
       search: async ({ cursor, query, signal }) => {
         const page = await apiClient.get('/skills', {
-          query: { scope: 'library', search: query, cursor },
+          query: {
+            scope: 'library',
+            search: query,
+            localizedBuiltIns: matchingBuiltInSkills(query, t),
+            cursor,
+          },
           signal,
         });
         return { groups: [{ key: 'installed', items: page.items }], nextCursor: page.nextCursor };

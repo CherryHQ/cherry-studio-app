@@ -127,6 +127,99 @@ test('the summary and month bars follow the same station filter and reset togeth
   expectRepairs(125, [35, 41, 49]);
 });
 
+function dashboardDateFilters() {
+  const [dropdown, range, combined] = read('references/dashboard-filters.md')
+    .split('```javascript\n')
+    .slice(1)
+    .map((block) => block.split('```')[0]);
+  const input: Record<string, string> = {
+    'filter-region': 'all',
+    'filter-category': 'all',
+    'filter-date-start': '',
+    'filter-date-end': '',
+  };
+  const document = { getElementById: (id: string) => ({ value: input[id] }) };
+  const filters = runInNewContext(`${dropdown}\n${range}\n({ filterByDateRange, ${combined} })`, {
+    document,
+  });
+  return { input, filters };
+}
+
+test('date ranges include the whole final day and leave plain calendar dates unchanged', () => {
+  const { filters } = dashboardDateFilters();
+  const data = [
+    '2026-06-29T23:59:59Z',
+    '2026-06-30',
+    '2026-06-30T00:00:00Z',
+    '2026-06-30T12:00:00Z',
+    '2026-06-30T23:59:59.999Z',
+    '2026-07-01T00:00:00Z',
+    '2026-07-01T02:00:00+08:00',
+    '',
+    null,
+    'bad',
+    '2026-06-31',
+  ].map((at) => ({ at }));
+  const day = '2026-06-30';
+  expect(filters.filterByDateRange(data, 'at', day, day)).toEqual([...data.slice(1, 5), data[6]]);
+  expect(filters.filterByDateRange(data, 'at', '', day, 'Asia/Shanghai')).toEqual(data.slice(0, 4));
+  expect(filters.filterByDateRange(data, 'at', day, '', 'America/New_York')).toEqual([
+    data[1],
+    ...data.slice(3, 7),
+  ]);
+  expect(filters.filterByDateRange(data, 'at', '', '')).toEqual(data);
+});
+
+test('report-local times and dates stay in their calendar day across the daylight saving change', () => {
+  const { filters } = dashboardDateFilters();
+  const data = [
+    '2026-03-08',
+    '2026-03-08T00:01:00',
+    '2026-03-08 23:59:59',
+    '2026-03-08T04:59:59Z',
+    '2026-03-08T05:00:00Z',
+    '2026-03-09T03:59:59Z',
+    '2026-03-09T04:00:00Z',
+  ].map((date) => ({ date }));
+  const range = filters.filterByDateRange(
+    data,
+    'date',
+    '2026-03-08',
+    '2026-03-08',
+    'America/New_York',
+  );
+  expect(range).toEqual([...data.slice(0, 3), data[4], data[5]]);
+});
+
+test('combined filters share inclusive report dates and update every view on reset', () => {
+  const { filters, input } = dashboardDateFilters();
+  const rawData = [
+    { region: 'East', category: 'A', date: '2026-06-30T15:59:59Z' },
+    { region: 'East', category: 'A', date: '2026-06-30T16:00:00Z' },
+    { region: 'West', category: 'A', date: '2026-06-30' },
+    { region: 'East', category: 'B', date: '2026-06-30' },
+  ];
+  const dashboard = {
+    rawData,
+    filteredData: [],
+    timeZone: 'Asia/Shanghai',
+    renderKPIs: jest.fn(),
+    updateCharts: jest.fn(),
+    renderTable: jest.fn(),
+  };
+  input['filter-region'] = 'East';
+  input['filter-category'] = 'A';
+  input['filter-date-end'] = '2026-06-30';
+  filters.applyFilters.call(dashboard);
+  expect(dashboard.filteredData).toEqual([rawData[0]]);
+  input['filter-region'] = input['filter-category'] = 'all';
+  input['filter-date-end'] = '';
+  filters.applyFilters.call(dashboard);
+  expect(dashboard.filteredData).toEqual(rawData);
+  for (const render of [dashboard.renderKPIs, dashboard.updateCharts, dashboard.renderTable])
+    expect(render).toHaveBeenCalledTimes(2);
+});
+
 test('filtering clears obsolete comparisons and every series with no remaining data', () => {
   const scripts = read('references/dashboard-charts.md')
     .split('```javascript\n')

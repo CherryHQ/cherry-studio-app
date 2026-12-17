@@ -39,7 +39,11 @@ import { cherryOfficeFiles } from './cherryOffice';
 import { adaptSkillPackage } from './skillAdaptation';
 import type { SkillCollectionArchive } from './skillArchive';
 import { authorSkillPackage } from './skillAuthoring';
-import { deriveSkillProfile, evaluateSkillLimitations } from './skillCompatibility';
+import {
+  deriveSkillProfile,
+  evaluateSkillLimitations,
+  formatSkillInstructions,
+} from './skillCompatibility';
 import type { SkillMarketplace } from './skillMarketplace';
 import {
   computeContentHash,
@@ -90,6 +94,8 @@ export type BuiltInSkillOffer = {
   id: string;
   contentHash: string;
   checkLibrary: boolean;
+  /** Preflight exposes only the size of the pinned app-owned entry. */
+  instructionLength(): Promise<number | null>;
   claim(signal: AbortSignal): Promise<boolean>;
   enable(signal: AbortSignal): Promise<boolean>;
 };
@@ -346,6 +352,18 @@ export function createSkillsModule(deps: SkillsModuleDependencies): SkillsBacken
         contentHash,
         name,
         checkLibrary,
+        async instructionLength() {
+          const skill = await deps.skills.getById(id);
+          if (
+            skill.source !== 'builtin' ||
+            skill.folderName !== name ||
+            skill.contentHash !== contentHash
+          )
+            return null;
+          const bytes = await deps.storage.readFile(skill, 'SKILL.md');
+          const instructions = formatSkillInstructions(bytes, evaluateSkillLimitations(skill));
+          return instructions === null ? null : [...instructions].length;
+        },
         async claim(signal) {
           signal.throwIfAborted();
           const seen = deps.suggestions.read();
