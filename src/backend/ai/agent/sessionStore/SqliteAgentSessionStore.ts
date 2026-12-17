@@ -320,7 +320,11 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
       return row ? toAgentSessionView(row) : null;
     });
     if (session) {
-      publishDataApiChanges(['/agent-sessions', `/agent-sessions/${sessionId}`]);
+      publishDataApiChanges([
+        '/agent-sessions',
+        `/agent-sessions/${sessionId}`,
+        `/agents/${session.agentId}/sessions`,
+      ]);
     }
     return session;
   }
@@ -596,7 +600,12 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         : await tx.select().from(agentSessionTable).where(eq(agentSessionTable.id, sessionId));
       return row ? toAgentSessionView(row) : null;
     });
-    if (session) publishDataApiChanges(['/agent-sessions', `/agent-sessions/${sessionId}`]);
+    if (session)
+      publishDataApiChanges([
+        '/agent-sessions',
+        `/agent-sessions/${sessionId}`,
+        `/agents/${session.agentId}/sessions`,
+      ]);
     return session;
   }
 
@@ -763,7 +772,12 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
       return { session: toAgentSessionView(forkedWithBoundary), status: 'forked', messageCopies };
     });
     if (result.status === 'forked') {
-      publishDataApiChanges(['/agent-sessions', `/agent-sessions/${result.session.id}`]);
+      publishDataApiChanges([
+        '/agent-sessions',
+        `/agent-sessions/${result.session.id}`,
+        `/agent-sessions/${input.sessionId}`,
+        `/agents/${result.session.agentId}/sessions`,
+      ]);
     }
     return result;
   }
@@ -1763,7 +1777,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
   }
 
   async finalizeAssistantMessage(input: FinalizeAssistantMessageInput): Promise<AgentMessageView> {
-    const message = await this.dbService.withWriteTx(async (tx) => {
+    const { agentId, message } = await this.dbService.withWriteTx(async (tx) => {
       const [existing] = await tx
         .select({
           data: agentSessionMessageTable.data,
@@ -1808,7 +1822,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         parts: input.parts,
         timestampMs: row.updatedAt,
       });
-      await tx
+      const [session] = await tx
         .update(agentSessionTable)
         .set({
           lastActivityAt: sql`max(
@@ -1817,10 +1831,18 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
           )`,
           updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
         })
-        .where(eq(agentSessionTable.id, existing.sessionId));
-      return toRuntimeMessageView({ ...row, parts: input.parts });
+        .where(eq(agentSessionTable.id, existing.sessionId))
+        .returning({ agentId: agentSessionTable.agentId });
+      return {
+        agentId: session?.agentId,
+        message: toRuntimeMessageView({ ...row, parts: input.parts }),
+      };
     });
-    publishDataApiChanges(['/agent-sessions', `/agent-sessions/${message.sessionId}`]);
+    publishDataApiChanges([
+      '/agent-sessions',
+      `/agent-sessions/${message.sessionId}`,
+      ...(agentId ? [`/agents/${agentId}/sessions`] : []),
+    ]);
     return message;
   }
 }

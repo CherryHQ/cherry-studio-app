@@ -115,6 +115,16 @@ describe('DisclosureContent', () => {
     expect(onClosed).toHaveBeenCalledTimes(1);
   });
 
+  it('skips Reanimated hooks while collapsed before first expansion, then animates open cleanly', () => {
+    renderContent(null);
+    expect(useAnimatedStyle).not.toHaveBeenCalled();
+
+    renderContent(<Text>Revealed</Text>);
+    expect(useAnimatedStyle).toHaveBeenCalledTimes(1);
+    measure(72);
+    expect(mockWithTiming).toHaveBeenLastCalledWith(72, expect.any(Object), expect.any(Function));
+  });
+
   it('shows live content immediately on reversal and ignores the interrupted close', () => {
     renderContent(<Text>Old content</Text>);
     measure(72);

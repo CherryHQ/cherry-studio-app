@@ -758,7 +758,7 @@ export class ModelService {
 
   async update(providerId: string, modelId: string, dto: UpdateModelDto): Promise<Model> {
     providerRegistryService.assertReady();
-    return this.dbService.withWriteTx(async (tx) => {
+    const { changed, model, nameChanged } = await this.dbService.withWriteTx(async (tx) => {
       const [existing] = await tx
         .select()
         .from(userModelTable)
@@ -773,15 +773,31 @@ export class ModelService {
       const config = (await this.getProviderConfigs([providerId], tx)).get(providerId);
       const updates = this.buildUpdates(existing, dto, config);
       if (Object.keys(updates).length === 0) {
-        return enrichModelFromRegistry(existing, config);
+        return {
+          changed: false,
+          model: enrichModelFromRegistry(existing, config),
+          nameChanged: false,
+        };
       }
       const [row] = await tx
         .update(userModelTable)
         .set(updates)
         .where(and(eq(userModelTable.providerId, providerId), eq(userModelTable.modelId, modelId)))
         .returning();
-      return enrichModelFromRegistry(row, config);
+      return {
+        changed: true,
+        model: enrichModelFromRegistry(row, config),
+        nameChanged: 'name' in updates,
+      };
     });
+    if (changed) {
+      publishDataApiChanges([
+        '/models',
+        `/models/${model.id}`,
+        ...(nameChanged ? ['/agents'] : []),
+      ]);
+    }
+    return model;
   }
 
   async bulkUpdate(
@@ -791,7 +807,7 @@ export class ModelService {
       return [];
     }
     providerRegistryService.assertReady();
-    const rows = await this.dbService.withWriteTx(async (tx) => {
+    const { nameChanged, rows, updatedIds } = await this.dbService.withWriteTx(async (tx) => {
       await assertModelEndpointWrites(
         tx,
         items.map(({ patch, providerId }) => ({
@@ -800,6 +816,8 @@ export class ModelService {
         })),
       );
       const result: UserModelRow[] = [];
+      const changedIds: string[] = [];
+      let renamed = false;
       const configs = await this.getProviderConfigs(
         items.map((item) => item.providerId),
         tx,
@@ -830,9 +848,18 @@ export class ModelService {
           )
           .returning();
         result.push(row);
+        changedIds.push(row.id);
+        if ('name' in updates) renamed = true;
       }
-      return result;
+      return { nameChanged: renamed, rows: result, updatedIds: changedIds };
     });
+    if (updatedIds.length > 0) {
+      publishDataApiChanges([
+        '/models',
+        ...updatedIds.map((id) => `/models/${id}`),
+        ...(nameChanged ? ['/agents'] : []),
+      ]);
+    }
     return this.enrichModels(rows);
   }
 
@@ -871,6 +898,7 @@ export class ModelService {
         throw DataApiErrorFactory.notFound('Model', `${providerId}/${modelId}`);
       }
     });
+    publishDataApiChanges(['/models', `/models/${id}`, '/agents']);
   }
 
   async bulkDelete(items: { modelId: string; providerId: string }[]): Promise<void> {
@@ -919,6 +947,7 @@ export class ModelService {
         await tx.delete(userModelTable).where(inArray(userModelTable.id, idChunk));
       }
     });
+    publishDataApiChanges(['/models', ...ids.map((id) => `/models/${id}`), '/agents']);
   }
 
   async reconcileProviderModels(
@@ -930,6 +959,13 @@ export class ModelService {
     },
   ): Promise<ReconcileProviderModelsResult> {
     const result = await this.applyReconcile(providerId, input, providerConfig);
+    if (result.removedIds.length > 0 || result.inserted.length > 0) {
+      publishDataApiChanges([
+        '/models',
+        ...result.removedIds.map((id) => `/models/${id}`),
+        ...(result.removedIds.length > 0 ? ['/agents'] : []),
+      ]);
+    }
     return {
       added: await this.enrichModels(result.inserted),
       removedIds: result.removedIds,
