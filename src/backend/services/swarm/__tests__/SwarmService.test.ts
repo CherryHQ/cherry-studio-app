@@ -244,9 +244,9 @@ describe('SwarmService', () => {
     expect(stopped?.status).toBe('stopped');
     await runningSpawn;
 
-    // Create another un-stopped active swarm and reconcile it on restart
+    // Create another un-stopped active swarm on a separate conversation and reconcile it on restart
     const orphan = await service.createSwarm({
-      parentSessionId: 'parent-3',
+      parentSessionId: 'parent-3-orphan',
       title: 'Orphan Swarm',
       goal: 'Left running before crash',
     });

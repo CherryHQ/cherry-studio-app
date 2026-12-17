@@ -435,6 +435,20 @@ describe('swarm state machine & invariants', () => {
       now: 1000,
     });
     reusable = spawnSwarmWorkers(reusable, { name: 'analyst', brief: 'Analyze', now: 1100 }).run;
+    reusable = spawnSwarmWorkers(reusable, { name: 'helper', brief: 'Stand by', now: 1120 }).run;
+    reusable = spawnSwarmWorkers(reusable, {
+      name: 'paused',
+      brief: 'Wait approval',
+      now: 1130,
+    }).run;
+    reusable = transitionMemberStatus(reusable, 'helper', 'waiting', { now: 1150 });
+    reusable = registerSwarmDecision(reusable, {
+      id: 'dec-paused',
+      memberName: 'paused',
+      kind: 'question',
+      title: 'Need clarification',
+      now: 1160,
+    });
     reusable = postSwarmMessage(reusable, {
       author: 'analyst',
       text: '@coordinator [done] Round 1 complete.',
@@ -442,16 +456,20 @@ describe('swarm state machine & invariants', () => {
     }).run;
     const settledReusable = completeSwarmRun(reusable, { summary: 'Round 1 done', now: 1300 });
     expect(settledReusable.members.find((m) => m.name === 'analyst')?.status).toBe('done');
+    expect(settledReusable.members.find((m) => m.name === 'helper')?.status).toBe('waiting');
+    expect(settledReusable.members.find((m) => m.name === 'paused')?.status).toBe('waiting');
 
     const followUp = postSwarmMessage(settledReusable, {
       author: USER_ACTOR_NAME,
-      text: '@analyst Check one more angle',
+      text: '@analyst @helper @paused Check one more angle',
       now: 1400,
     });
     expect(followUp.run.status).toBe('active');
     expect(followUp.message.seq).toBe(settledReusable.nextSeq);
-    expect(followUp.wakeTargets).toEqual(['analyst']);
+    expect(followUp.wakeTargets).toEqual(['analyst', 'helper', 'paused']);
     expect(followUp.run.members.find((m) => m.name === 'analyst')?.status).toBe('working');
+    expect(followUp.run.members.find((m) => m.name === 'helper')?.status).toBe('working');
+    expect(followUp.run.members.find((m) => m.name === 'paused')?.status).toBe('working');
 
     // Coordinator follow-up spawn directly on a completed run also reactivates cleanly
     const spawnedAfterComplete = spawnSwarmWorkers(settledReusable, {

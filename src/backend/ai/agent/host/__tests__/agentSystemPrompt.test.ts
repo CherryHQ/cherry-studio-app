@@ -489,15 +489,6 @@ test('injects Active Conversation Swarm guidance only on non-delegated turns wit
   const conversationSwarm = {
     swarmId: 'swarm-conv-1',
     title: 'Architecture Review',
-    goal: 'Audit mobile sync',
-    status: 'completed' as const,
-    boardHeadSeq: 7,
-    pendingDecisionCount: 0,
-    members: [
-      { name: 'coordinator', role: 'coordinator' as const, status: 'done' as const },
-      { name: 'researcher', role: 'worker' as const, status: 'done' as const },
-      { name: 'retired', role: 'worker' as const, status: 'stopped' as const },
-    ],
   };
 
   const withSwarm = buildAgentSystemPrompt({
@@ -509,9 +500,7 @@ test('injects Active Conversation Swarm guidance only on non-delegated turns wit
   expect(withSwarm).toContain('## Active Conversation Swarm');
   expect(withSwarm).toContain('swarm-conv-1');
   expect(withSwarm).toContain('Architecture Review');
-  expect(withSwarm).toContain('#7');
-  expect(withSwarm).toContain('@researcher (done)');
-  expect(withSwarm).toContain('@retired (stopped)');
+  expect(withSwarm).toContain('Call `swarm_status` once');
   expect(withSwarm).toContain('default to continuing work inside this Swarm');
 
   const delegatedWithSwarm = buildAgentSystemPrompt({

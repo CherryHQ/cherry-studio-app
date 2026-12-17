@@ -6,7 +6,6 @@ import {
   WEB_FETCH_TOOL_NAME,
   WEB_SEARCH_TOOL_NAME,
 } from '@/shared/data/types/builtInToolNames';
-import type { SwarmMemberRole, SwarmMemberStatus, SwarmRunStatus } from '@/shared/swarm';
 
 import type { ManagedFileFact } from '../resources/managedFileResolver';
 import type { RuntimeTool } from '../runtime';
@@ -62,15 +61,6 @@ You are chatting inside Cherry Studio Mobile in minimal mode. You can answer que
 export type AgentSystemPromptSwarmContext = {
   readonly swarmId: string;
   readonly title: string;
-  readonly goal: string;
-  readonly status: SwarmRunStatus;
-  readonly boardHeadSeq: number;
-  readonly pendingDecisionCount: number;
-  readonly members: readonly {
-    readonly name: string;
-    readonly role: SwarmMemberRole;
-    readonly status: SwarmMemberStatus;
-  }[];
 };
 
 export type BuildAgentSystemPromptInput = {
@@ -278,19 +268,15 @@ Available on demand: ${onDemand.join(', ')}. When needed, call \`tool_search\` o
   }
 
   if (conversationSwarm) {
-    const rosterSummary = conversationSwarm.members
-      .map((member) => `@${member.name} (${member.status})`)
-      .join(', ');
     sections.push(`## Active Conversation Swarm
 
 - **Swarm ID**: \`${conversationSwarm.swarmId}\`
 - **Title**: ${conversationSwarm.title}
-- **Status**: ${conversationSwarm.status} | **Board head**: #${conversationSwarm.boardHeadSeq} | **Pending user decisions**: ${conversationSwarm.pendingDecisionCount}
-- **Roster**: ${rosterSummary || '@coordinator (working)'}
 - This conversation already has a persistent Swarm (\`${conversationSwarm.swarmId}\`) — **default to continuing work inside this Swarm** for follow-up user requests in this conversation.
-- Do NOT spawn a duplicate Swarm; reuse \`${conversationSwarm.swarmId}\` directly via \`swarm_post\`, \`swarm_spawn\`, and \`swarm_status\` (even if currently \`completed\` or \`stopped\`, posting or spawning reactivates it cleanly).
+- Call \`swarm_status\` once with \`swarmId: "${conversationSwarm.swarmId}"\` when you need live roster states, board head \`#seq\`, or pending user decisions; never poll in a loop.
+- Do NOT create a duplicate Swarm; reuse \`${conversationSwarm.swarmId}\` directly via \`swarm_post\`, \`swarm_spawn\`, and \`swarm_status\` (posting or spawning reactivates a settled Swarm cleanly).
 - Prefer reviving existing \`waiting\` or \`done\` workers via \`swarm_post\` (\`@name\`) to keep their context rather than spawning duplicate roles; only \`swarm_spawn\` new names for new work or when an old worker was permanently \`stopped\`.
-- Leave finished workers parked (\`waiting\` / \`done\`) rather than calling \`swarm_stop\` unless work is permanently over.`);
+- Leave reusable workers parked (\`waiting\` / \`done\`) rather than calling \`swarm_stop\` unless work is permanently over.`);
   }
 
   if (

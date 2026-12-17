@@ -642,9 +642,13 @@ export function completeSwarmRun(run: SwarmRun, input: CompleteSwarmInput): Swar
         updatedAt: now,
       };
     }
-    return member.status === 'done' || member.status === 'stopped'
-      ? member
-      : { ...member, status: 'stopped' as const, stoppedAt: now, updatedAt: now };
+    if (member.status === 'done' || member.status === 'waiting' || member.status === 'stopped') {
+      return member;
+    }
+    if (member.status === 'blocked') {
+      return { ...member, status: 'waiting' as const, updatedAt: now };
+    }
+    return { ...member, status: 'stopped' as const, stoppedAt: now, updatedAt: now };
   });
 
   return {

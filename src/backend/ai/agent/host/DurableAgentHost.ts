@@ -373,22 +373,11 @@ export class DurableAgentHost implements AgentProtocol {
     sessionId: string,
   ): Promise<AgentSystemPromptSwarmContext | undefined> {
     if (!this.swarm) return undefined;
-    const runs = await this.swarm.listBySession(sessionId).catch(() => []);
-    const swarm = runs[0];
+    const swarm = await this.swarm.getBySession(sessionId).catch(() => null);
     if (!swarm) return undefined;
     return {
       swarmId: swarm.id,
       title: swarm.title,
-      goal: swarm.goal,
-      status: swarm.status,
-      boardHeadSeq: Math.max(0, swarm.nextSeq - 1),
-      pendingDecisionCount: swarm.pendingDecisions.filter((item) => item.status === 'pending')
-        .length,
-      members: swarm.members.map((member) => ({
-        name: member.name,
-        role: member.role,
-        status: member.status,
-      })),
     };
   }
 

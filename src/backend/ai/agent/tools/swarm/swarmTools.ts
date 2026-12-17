@@ -383,7 +383,7 @@ export function createSwarmTools(swarm: SwarmToolAccess, context: SwarmToolConte
     tools.push(
       buildTool(
         'swarm_complete',
-        'Complete the Swarm after synthesizing worker outputs. Posts the final [done] coordinator summary to the board and cleanly retires any remaining waiting workers.',
+        'Complete the current Swarm round after synthesizing worker outputs. Posts the final [done] coordinator summary to the board, stops any still-working workers, and leaves waiting/done workers parked for follow-up.',
         completeSwarmSchema,
         async ({ input, signal }) => {
           signal.throwIfAborted();

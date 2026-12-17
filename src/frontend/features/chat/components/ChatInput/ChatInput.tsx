@@ -510,10 +510,6 @@ const TextChatInput = memo(function TextChatInput({
   const isParallel = replyModels !== null;
   const canLaunchSwarm = swarm.canLaunch && mode === 'standard' && !isParallel && !editing;
   const handleOpenSwarm = useCallback(() => {
-    if (swarm.primarySwarm) {
-      swarm.openWorkbench({ swarmId: swarm.primarySwarm.id, tab: 'stage' });
-      return;
-    }
     swarm.openLauncher();
   }, [swarm]);
   const compatibleUsage = useMemo(
