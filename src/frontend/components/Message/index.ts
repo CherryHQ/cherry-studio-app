@@ -22,6 +22,7 @@ export {
 export {
   DESKTOP_TASK_CARD_STATES,
   DESKTOP_TASK_PIP_STATUS_KEYS,
+  useDesktopAgentAvatarUri,
   useDesktopTaskPipViews,
   useLiveRemoteSessionPreview,
   useRecoveredRemoteDispatch,

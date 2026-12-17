@@ -20,6 +20,27 @@ export function peekCachedRemoteAvatarUri(digest: string): string | undefined {
   return cachedUris.get(digest);
 }
 
+/** Reads a verified remote Agent avatar already cached on disk without opening a desktop channel. */
+export async function readCachedRemoteAvatarUri(digest: string): Promise<string | undefined> {
+  if (!REMOTE_AGENT_AVATAR_DIGEST_PATTERN.test(digest)) return undefined;
+  const cached = peekCachedRemoteAvatarUri(digest);
+  if (cached) return cached;
+  const directory = new Directory(Paths.cache, 'RemoteAgentAvatars');
+  for (const ext of Object.values(extensions)) {
+    const file = new File(directory, `${digest}.${ext}`);
+    if (!file.exists) continue;
+    if (file.size > 0 && file.size <= REMOTE_AGENT_AVATAR_MAX_BYTES) {
+      const bytes = await file.bytes();
+      if (sha256Hex(bytes) === digest) {
+        cachedUris.set(digest, file.uri);
+        return file.uri;
+      }
+    }
+    file.delete();
+  }
+  return undefined;
+}
+
 async function readOrFetchAvatar(digest: string, fetchAvatar: FetchAvatar) {
   const directory = new Directory(Paths.cache, 'RemoteAgentAvatars');
   for (const ext of Object.values(extensions)) {

@@ -1,6 +1,12 @@
 import FileTextIcon from '@cherrystudio/app-icons/icons/file-text';
 import ImageIcon from '@cherrystudio/app-icons/icons/image';
-import { BottomSheet, Button, Typography, InteractionCard } from '@cherrystudio/ui/components';
+import {
+  BottomSheet,
+  Button,
+  Section,
+  Typography,
+  InteractionCard,
+} from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -18,7 +24,6 @@ import { readableDesktopTargetName } from '@/shared/utils/desktopTaskPipModel';
 
 const ignoreClose = () => undefined;
 const DESKTOP_BRIEF_PREVIEW_LENGTH = 800;
-const DESKTOP_BRIEF_DOCK_PREVIEW_LENGTH = 260;
 
 export type PendingToolApproval = {
   approvalId: string;
@@ -186,13 +191,7 @@ export function ToolApprovalContent({ approval }: { approval: PendingToolApprova
   return <MessageDetailValue title={t('chat.tool.arguments')} value={approval.input} />;
 }
 
-export function DesktopDispatchApproval({
-  input,
-  scrollable = false,
-}: {
-  input: DesktopDispatchApprovalInput;
-  scrollable?: boolean;
-}) {
+function DesktopDispatchApproval({ input }: { input: DesktopDispatchApprovalInput }) {
   const { t } = useTranslation();
   const [expandedBrief, setExpandedBrief] = useState(false);
   const {
@@ -222,74 +221,76 @@ export function DesktopDispatchApproval({
   ]
     .filter(Boolean)
     .join(', ');
-  const previewLimit = scrollable
-    ? DESKTOP_BRIEF_DOCK_PREVIEW_LENGTH
-    : DESKTOP_BRIEF_PREVIEW_LENGTH;
-  const isTruncated = text.length > previewLimit;
-  const shownText = isTruncated && !expandedBrief ? `${text.slice(0, previewLimit)}…` : text;
+  const isTruncated = text.length > DESKTOP_BRIEF_PREVIEW_LENGTH;
+  const shownText =
+    isTruncated && !expandedBrief ? `${text.slice(0, DESKTOP_BRIEF_PREVIEW_LENGTH)}…` : text;
   const isOverflowing = textCharLength > DESKTOP_DISPATCH_MAX_TEXT_LENGTH;
 
   return (
-    <InteractionCard.Review
-      header={
+    <>
+      <Section>
         <InteractionCard.Path
           accessibilityLabel={targetSummary}
           detail={resolvedWorkspace}
           source={resolvedConnection}
           target={resolvedAgent}
         />
-      }
-      scrollable={scrollable}
-    >
-      <InteractionCard.Summary
-        count={
-          isOverflowing
-            ? t('desktopDispatch.approval.characterCount', { count: textCharLength })
-            : undefined
-        }
-        title={title}
-      >
-        {shownText ? <MarkdownText markdown={shownText} /> : null}
-        {isTruncated ? (
-          <Inline align="start">
-            <Button
-              accessibilityState={{ expanded: expandedBrief }}
-              onPress={() => setExpandedBrief((current) => !current)}
-              size="inline"
-              variant="ghost"
+      </Section>
+      <Section>
+        <InteractionCard.Summary
+          count={
+            isOverflowing
+              ? t('desktopDispatch.approval.characterCount', { count: textCharLength })
+              : undefined
+          }
+          title={title}
+        >
+          {shownText ? <MarkdownText markdown={shownText} /> : null}
+          {isTruncated ? (
+            <Inline align="start">
+              <Button
+                accessibilityState={{ expanded: expandedBrief }}
+                onPress={() => setExpandedBrief((current) => !current)}
+                size="inline"
+                variant="ghost"
+              >
+                <Button.Label>
+                  {expandedBrief
+                    ? t('desktopDispatch.approval.hideDetails')
+                    : t('desktopDispatch.approval.showDetails')}
+                </Button.Label>
+              </Button>
+            </Inline>
+          ) : null}
+          {isOverflowing ? (
+            <Typography.Caption>
+              {t('desktopDispatch.approval.spillHint', { extension: '.md' })}
+            </Typography.Caption>
+          ) : null}
+          {attachments.length ? (
+            <Inline
+              accessibilityLabel={t('desktopDispatch.approval.attachments')}
+              align="stretch"
+              gap="compact"
+              wrap
             >
-              <Button.Label>
-                {expandedBrief
-                  ? t('desktopDispatch.approval.hideDetails')
-                  : t('desktopDispatch.approval.showDetails')}
-              </Button.Label>
-            </Button>
-          </Inline>
-        ) : null}
-        {isOverflowing ? (
-          <Typography.Caption>
-            {t('desktopDispatch.approval.spillHint', { extension: '.md' })}
-          </Typography.Caption>
-        ) : null}
-        {attachments.length ? (
-          <Inline
-            accessibilityLabel={t('desktopDispatch.approval.attachments')}
-            align="stretch"
-            gap="compact"
-            wrap
-          >
-            {attachments.map((file) => {
-              const Icon = file.mediaType.toLowerCase().startsWith('image/')
-                ? ImageIcon
-                : FileTextIcon;
-              return (
-                <InteractionCard.Attachment key={file.fileEntryId} icon={Icon} label={file.name} />
-              );
-            })}
-          </Inline>
-        ) : null}
-      </InteractionCard.Summary>
-    </InteractionCard.Review>
+              {attachments.map((file) => {
+                const Icon = file.mediaType.toLowerCase().startsWith('image/')
+                  ? ImageIcon
+                  : FileTextIcon;
+                return (
+                  <InteractionCard.Attachment
+                    key={file.fileEntryId}
+                    icon={Icon}
+                    label={file.name}
+                  />
+                );
+              })}
+            </Inline>
+          ) : null}
+        </InteractionCard.Summary>
+      </Section>
+    </>
   );
 }
 

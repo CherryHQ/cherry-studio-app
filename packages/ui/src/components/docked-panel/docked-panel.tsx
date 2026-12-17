@@ -44,7 +44,6 @@ export type DockedPanelProps = {
   handleLabel: string;
   handleHint: string;
   active: boolean;
-  attention?: boolean;
   initialDock?: PanelDock | null;
   onDockChange: (dock: PanelDock) => void;
   idPrefix?: string;
@@ -66,7 +65,6 @@ function Frame({
   handleHint,
   handleLabel,
   active,
-  attention = false,
   initialDock: storedDock,
   onDockChange,
   idPrefix = 'docked-panel',
@@ -103,7 +101,7 @@ function Frame({
   const panOffsetY = useSharedValue(0);
   const dragStart = useSharedValue({ x: 0, y: 0 });
   const breath = useBreathingOpacity({
-    active: (active || attention) && !isOpen,
+    active: active && !isOpen,
   });
   const { width, height } = viewport;
   const maxX = Math.max(0, width - HANDLE_WIDTH);
@@ -143,13 +141,6 @@ function Frame({
   const barStyle = useAnimatedStyle(() => ({
     opacity: (1 - wakeProgress.get()) * breath.get(),
     transform: [{ translateX: (HANDLE_WIDTH - BAR_WIDTH - 10) * edgeProgress.get() }],
-  }));
-  const tuckedIndicatorStyle = useAnimatedStyle(() => ({
-    opacity: 1 - wakeProgress.get(),
-    transform: [{ translateX: (HANDLE_WIDTH - BAR_WIDTH - 10) * edgeProgress.get() }],
-  }));
-  const breathOpacityStyle = useAnimatedStyle(() => ({
-    opacity: breath.get(),
   }));
   const capsuleStyle = useAnimatedStyle(() => ({
     opacity: wakeProgress.get(),
@@ -310,38 +301,19 @@ function Frame({
                 style={HANDLE_SIZE}
                 testID={`${idPrefix}-handle`}
               >
-                {attention ? (
-                  <Animated.View
-                    className="absolute left-[5px] items-center gap-1"
-                    style={[{ width: BAR_WIDTH }, tuckedIndicatorStyle]}
-                  >
-                    <View className="size-2 rounded-full bg-warning" />
-                    <Animated.View
-                      className="h-7 rounded-full bg-warning"
-                      style={[{ width: BAR_WIDTH }, breathOpacityStyle]}
-                    />
-                  </Animated.View>
-                ) : (
-                  <Animated.View
-                    className="absolute left-[5px] h-10 rounded-full bg-foreground"
-                    style={[{ width: BAR_WIDTH }, barStyle]}
-                  />
-                )}
+                <Animated.View
+                  className="absolute left-[5px] h-10 rounded-full bg-foreground"
+                  style={[{ width: BAR_WIDTH }, barStyle]}
+                />
                 <Animated.View style={capsuleStyle}>
                   <Surface
                     interactive
                     shape="pill"
                     tone="chrome"
-                    className={cn(
-                      'border bg-popover shadow-sm',
-                      attention ? 'border-warning-border' : 'border-border-subtle',
-                    )}
+                    className="border border-border-subtle bg-popover shadow-sm"
                   >
                     <View className="h-11 w-9 items-center justify-center">
-                      <Glyph icon={BoxIcon} tone={attention ? 'warning' : undefined} />
-                      {attention ? (
-                        <View className="absolute top-1.5 right-1.5 size-2 rounded-full bg-warning" />
-                      ) : null}
+                      <Glyph icon={BoxIcon} />
                     </View>
                   </Surface>
                 </Animated.View>

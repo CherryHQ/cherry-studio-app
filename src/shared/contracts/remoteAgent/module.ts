@@ -115,4 +115,10 @@ export interface RemoteAgentModule {
   subscribeDispatches?(connectionId: string, listener: () => void): () => void;
   peekLiveSession?(connectionId: string, sessionId: string): RemoteSessionLivePreview | undefined;
   subscribeLiveSession?(connectionId: string, sessionId: string, listener: () => void): () => void;
+  peekAvatarUri?(digest: string): string | undefined;
+  readAvatar?(
+    connectionId: string,
+    digest: string,
+    signal?: AbortSignal,
+  ): Promise<string | undefined>;
 }

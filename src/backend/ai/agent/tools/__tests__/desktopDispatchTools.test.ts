@@ -417,6 +417,7 @@ it('shows synchronous approval details based on discovery and turn file facts', 
     workspace: INPUT.workspace,
     connectionName: 'Work desktop',
     agentName: 'Desktop Agent',
+    agentEmoji: '🍒',
     workspaceName: 'Repository',
     title: 'Review notes',
     text: 'Read the report.',
@@ -472,15 +473,19 @@ it('spills the complete oversized UTF-16 brief after negotiating attachments', a
   expect(test.set).toHaveBeenCalledWith('desktop.dispatch.last_target', {
     ...TARGET,
     agentName: 'Desktop Agent',
+    agentEmoji: '🍒',
   });
   expect(test.source.dispose).toHaveBeenCalledTimes(1);
 });
 
 it('seeds verified names from saved lastTarget, ignores unverified model workspace names, and returns receipts without post-start discovery', async () => {
   const test = fixture();
+  const savedAvatar = { mediaType: 'image/webp' as const, lightDigest: 'a'.repeat(64) };
   test.get.mockResolvedValueOnce({
     ...TARGET,
     agentName: 'Desktop Agent',
+    agentEmoji: '🍒',
+    agentAvatar: savedAvatar,
     workspaceName: 'Repository',
   });
   await test.run('list_devices');
@@ -491,6 +496,8 @@ it('seeds verified names from saved lastTarget, ignores unverified model workspa
   expect(DesktopDispatchApprovalInputSchema.parse(approval)).toMatchObject({
     connectionName: 'Work desktop',
     agentName: 'Desktop Agent',
+    agentEmoji: '🍒',
+    agentAvatar: savedAvatar,
     workspaceName: 'Repository',
   });
   const savedReceipt = DesktopDispatchResultSchema.parse(
@@ -500,11 +507,15 @@ it('seeds verified names from saved lastTarget, ignores unverified model workspa
     status: 'dispatched',
     connectionName: 'Work desktop',
     agentName: 'Desktop Agent',
+    agentEmoji: '🍒',
+    agentAvatar: savedAvatar,
     workspaceName: 'Repository',
   });
   expect(test.set).toHaveBeenCalledWith('desktop.dispatch.last_target', {
     ...TARGET,
     agentName: 'Desktop Agent',
+    agentEmoji: '🍒',
+    agentAvatar: savedAvatar,
     workspaceName: 'Repository',
   });
   expect(test.source.listAgents).not.toHaveBeenCalled();

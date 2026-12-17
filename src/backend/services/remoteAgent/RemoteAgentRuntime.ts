@@ -26,6 +26,7 @@ import {
   type SessionLivePreview,
 } from './RemoteAgentScope';
 import { projectAgentPage } from './remoteAgentViews';
+import { peekCachedRemoteAvatarUri, readCachedRemoteAvatarUri } from './remoteAvatarCache';
 import { RemoteSessionReadCache } from './RemoteSessionReadCache';
 import type { RemoteUploadFiles } from './remoteUploads';
 
@@ -164,6 +165,23 @@ export class RemoteAgentRuntime extends BaseService implements RemoteAgentModule
     }
   }
 
+  peekAvatarUri(digest: string): string | undefined {
+    return peekCachedRemoteAvatarUri(digest);
+  }
+  async readAvatar(
+    connectionId: string,
+    digest: string,
+    signal?: AbortSignal,
+  ): Promise<string | undefined> {
+    if (signal?.aborted) return undefined;
+    const cached = await readCachedRemoteAvatarUri(digest).catch(() => undefined);
+    if (cached || signal?.aborted) return cached;
+    const entry = this.sources.get(connectionId);
+    if (!entry || entry.invalidated || entry.scope.getState().status === 'retired') {
+      return undefined;
+    }
+    return entry.scope.readAvatar(digest, signal);
+  }
   peekDispatch(
     connectionId: string,
     draftId: string,

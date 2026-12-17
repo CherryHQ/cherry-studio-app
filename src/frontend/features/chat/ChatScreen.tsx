@@ -429,7 +429,11 @@ function ResolvedChatContent({
       <ContentStack gap="compact" pointerEvents="box-none">
         {sessionId ? <LocalRuntimeStatus sessionId={sessionId} /> : null}
         {!isPreview && sessionId ? (
-          <DesktopTaskQuickBar messages={liveResourceMessages} sessionId={sessionId} />
+          <DesktopTaskQuickBar
+            key={sessionId}
+            messages={liveResourceMessages}
+            sessionId={sessionId}
+          />
         ) : null}
         <ChatInput
           agentId={resolvedAgentId}

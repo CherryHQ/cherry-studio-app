@@ -5,6 +5,7 @@ import type { DesktopConnectionService } from '@/backend/data/services/DesktopCo
 import { DesktopUnreachableError } from '@/backend/services/desktopConnections/remoteErrors';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import type {
+  RemoteAgentAvatar,
   RemoteAgentModule,
   RemoteAgentSource,
   RemoteDispatchReceipt,
@@ -121,6 +122,8 @@ export function createDesktopDispatchTools(
 ): RuntimeTool[] {
   const deviceNames = new Map(metadata.devices?.map(({ id, name }) => [id, name]));
   const agentNames = new Map<string, string>();
+  const agentEmojis = new Map<string, string>();
+  const agentAvatars = new Map<string, RemoteAgentAvatar>();
   const workspaceNames = new Map<string, string>();
   const { localSessionId } = metadata;
   const allowedSessions = [...initialDispatchedSessions];
@@ -135,6 +138,22 @@ export function createDesktopDispatchTools(
     return JSON.stringify([connectionId, agentId, workspaceId]);
   }
 
+  function rememberAgent(
+    connectionId: string,
+    agent: { id: string; name?: string; emoji?: string; avatar?: RemoteAgentAvatar },
+  ) {
+    const key = agentNameKey(connectionId, agent.id);
+    if (agent.name?.trim() && agent.name.trim() !== agent.id) {
+      agentNames.set(key, agent.name.trim());
+    }
+    if (agent.emoji?.trim()) {
+      agentEmojis.set(key, agent.emoji.trim());
+    }
+    if (agent.avatar) {
+      agentAvatars.set(key, agent.avatar);
+    }
+  }
+
   function seedLastTarget(raw: unknown): DesktopDispatchLastTarget | null {
     const parsed = DesktopDispatchLastTargetSchema.safeParse(raw);
     if (!parsed.success) return null;
@@ -142,6 +161,12 @@ export function createDesktopDispatchTools(
     const agentKey = agentNameKey(target.connectionId, target.agentId);
     if (target.agentName && target.agentName !== target.agentId && !agentNames.has(agentKey)) {
       agentNames.set(agentKey, target.agentName);
+    }
+    if (target.agentEmoji && !agentEmojis.has(agentKey)) {
+      agentEmojis.set(agentKey, target.agentEmoji);
+    }
+    if (target.agentAvatar && !agentAvatars.has(agentKey)) {
+      agentAvatars.set(agentKey, target.agentAvatar);
     }
     if (
       target.workspace.kind === 'registered' &&
@@ -177,11 +202,16 @@ export function createDesktopDispatchTools(
     const connectionId = input.connection_id;
     const agentId = input.agent_id;
     const workspace = input.workspace;
+    const agentKey = agentNameKey(connectionId, agentId);
+    const agentEmoji = agentEmojis.get(agentKey);
+    const agentAvatar = agentAvatars.get(agentKey);
     return DesktopDispatchApprovalInputSchema.parse({
       connectionId,
       connectionName: deviceNames.get(connectionId) || connectionId,
       agentId,
-      agentName: agentNames.get(agentNameKey(connectionId, agentId)) || agentId,
+      agentName: agentNames.get(agentKey) || agentId,
+      ...(agentEmoji ? { agentEmoji } : {}),
+      ...(agentAvatar ? { agentAvatar } : {}),
       workspace,
       workspaceName:
         workspace.kind === 'system'
@@ -277,11 +307,7 @@ export function createDesktopDispatchTools(
                 source.getState().attachments === undefined
               ) {
                 const page = await source.listAgents(undefined, boundedSignal);
-                for (const agent of page.items) {
-                  if (agent.name.trim()) {
-                    agentNames.set(agentNameKey(details.connectionId, agent.id), agent.name);
-                  }
-                }
+                for (const agent of page.items) rememberAgent(details.connectionId, agent);
               }
               if (
                 source.getState().attachments !== true ||
@@ -324,9 +350,10 @@ export function createDesktopDispatchTools(
               attachments: value.attachments,
             });
             if (operation.status === 'applied' || operation.status === 'pending') {
-              const resolvedAgentName = agentNames.get(
-                agentNameKey(details.connectionId, details.agentId),
-              );
+              const agentKey = agentNameKey(details.connectionId, details.agentId);
+              const resolvedAgentName = agentNames.get(agentKey);
+              const resolvedAgentEmoji = agentEmojis.get(agentKey);
+              const resolvedAgentAvatar = agentAvatars.get(agentKey);
               const resolvedWorkspaceName =
                 workspace.kind === 'registered'
                   ? workspaceNames.get(
@@ -334,12 +361,16 @@ export function createDesktopDispatchTools(
                     )
                   : undefined;
               if (resolvedAgentName) value.agentName = resolvedAgentName;
+              if (resolvedAgentEmoji) value.agentEmoji = resolvedAgentEmoji;
+              if (resolvedAgentAvatar) value.agentAvatar = resolvedAgentAvatar;
               if (resolvedWorkspaceName) value.workspaceName = resolvedWorkspaceName;
               await access.preference
                 .set(DESKTOP_DISPATCH_LAST_TARGET_KEY, {
                   connectionId: details.connectionId,
                   agentId: details.agentId,
                   ...(resolvedAgentName ? { agentName: resolvedAgentName } : {}),
+                  ...(resolvedAgentEmoji ? { agentEmoji: resolvedAgentEmoji } : {}),
+                  ...(resolvedAgentAvatar ? { agentAvatar: resolvedAgentAvatar } : {}),
                   workspace,
                   ...(resolvedWorkspaceName ? { workspaceName: resolvedWorkspaceName } : {}),
                 })
@@ -411,9 +442,14 @@ export function createDesktopDispatchTools(
           signal,
           async (source, boundedSignal) => {
             const page = await source.listAgents(cursor, boundedSignal);
-            const agents = page.items.map(({ id, name, emoji, model }) => {
-              agentNames.set(agentNameKey(connection_id, id), name);
-              return { id, name, emoji: emoji ?? null, modelName: model?.name ?? null };
+            const agents = page.items.map((agent) => {
+              rememberAgent(connection_id, agent);
+              return {
+                id: agent.id,
+                name: agent.name,
+                emoji: agent.emoji ?? null,
+                modelName: agent.model?.name ?? null,
+              };
             });
             return result({
               connectionId: connection_id,

@@ -465,7 +465,7 @@ describe('ChatArtifactsDrawer', () => {
     expect(mockBreathing).toHaveBeenLastCalledWith({ active: true });
   });
 
-  test('highlights awaiting-approval tasks in the handle and drawer rows', () => {
+  test('keeps awaiting-approval tasks prioritized in the drawer rows', () => {
     mockPreview = {
       connectionStatus: 'ready',
       current: true,
@@ -475,18 +475,6 @@ describe('ChatArtifactsDrawer', () => {
     };
     render(remoteResources);
     expect(mockBreathing).toHaveBeenLastCalledWith({ active: true });
-    const handle = identified('chat-artifacts-handle')[0];
-    expect(handle.props.accessibilityLabel).toBe(
-      'chat.artifactsDrawer.open, desktopDispatch.pip.status.awaiting-approval',
-    );
-    expect(
-      handle.findAll(
-        (node) =>
-          typeof node.props.className === 'string' &&
-          node.props.className.includes('size-2 rounded-full bg-warning'),
-      ).length,
-    ).toBeGreaterThanOrEqual(2);
-
     act(() => mockTap!(null, true));
     const approvalRow = renderer!.root.findAll(
       (node) =>
@@ -495,13 +483,6 @@ describe('ChatArtifactsDrawer', () => {
           'Needs review, desktopDispatch.pip.status.awaiting-approval',
     )[0];
     expect(approvalRow).toBeDefined();
-    expect(
-      approvalRow.findAll(
-        (node) =>
-          typeof node.props.className === 'string' &&
-          node.props.className.includes('bg-warning-subtle'),
-      ).length,
-    ).toBeGreaterThan(0);
   });
 
   test('keeps remote subscriptions stable across unchanged streaming re-renders and re-subscribes when targets change', () => {

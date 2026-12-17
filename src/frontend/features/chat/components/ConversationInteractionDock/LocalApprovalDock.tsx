@@ -6,11 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
 import { DesktopDispatchApprovalInputSchema } from '@/shared/data/types/desktopDispatchTool';
 
-import {
-  DesktopDispatchApproval,
-  type PendingToolApproval,
-  type ToolApprovalRespondInput,
-} from '../ToolApprovalSheet';
+import { type PendingToolApproval, type ToolApprovalRespondInput } from '../ToolApprovalSheet';
 import { summarizeToolApproval } from './dockPresentation';
 import { DockHeader, DockPreviewStrip } from './InteractionDockContent';
 
@@ -89,12 +85,11 @@ export function LocalApprovalDock({
           ? t('desktopDispatch.approval.confirm')
           : t('chat.tool.approval.continue');
   const denyLabel = t(isSkillApproval ? 'common.cancel' : 'chat.tool.approval.deny');
-  const desktopDispatch = isDesktopDispatch
-    ? DesktopDispatchApprovalInputSchema.safeParse(currentApproval.input).data
-    : undefined;
-  const desktopDispatchInvalid = isDesktopDispatch && !desktopDispatch;
+  const desktopDispatchInvalid =
+    isDesktopDispatch &&
+    !DesktopDispatchApprovalInputSchema.safeParse(currentApproval.input).success;
   const effectiveCanApprove = canApprove && !desktopDispatchInvalid;
-  const preview = isDesktopDispatch ? undefined : summarizeToolApproval(currentApproval, t);
+  const preview = desktopDispatchInvalid ? undefined : summarizeToolApproval(currentApproval, t);
 
   const submit = async (approved: boolean) => {
     const { approvalId } = currentApproval;
@@ -114,13 +109,7 @@ export function LocalApprovalDock({
   };
 
   const hasBody = Boolean(
-    consentText ||
-    desktopDispatch ||
-    desktopDispatchInvalid ||
-    preview ||
-    isLoading ||
-    isError ||
-    children,
+    consentText || desktopDispatchInvalid || preview || isLoading || isError || children,
   );
 
   return (
@@ -165,13 +154,7 @@ export function LocalApprovalDock({
           {consentText ? (
             <Typography.Description selectable>{consentText}</Typography.Description>
           ) : null}
-          {desktopDispatch ? (
-            <DesktopDispatchApproval
-              key={currentApproval.approvalId}
-              input={desktopDispatch}
-              scrollable
-            />
-          ) : desktopDispatchInvalid ? (
+          {desktopDispatchInvalid ? (
             <Typography.Description>
               {t('remoteAgent.interactionUnavailable')}
             </Typography.Description>

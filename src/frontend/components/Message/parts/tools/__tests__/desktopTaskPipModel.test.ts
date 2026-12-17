@@ -174,7 +174,8 @@ describe('buildDesktopTaskPipViewModel', () => {
     });
   });
 
-  test('suppresses raw fallback identifiers when display names match their IDs', () => {
+  test('suppresses raw fallback identifiers while preserving agent avatar metadata', () => {
+    const avatar = { mediaType: 'image/webp' as const, lightDigest: 'a'.repeat(64) };
     const view = buildDesktopTaskPipViewModel({
       output: {
         ...output,
@@ -182,6 +183,8 @@ describe('buildDesktopTaskPipViewModel', () => {
         connectionName: 'conn-uuid-123',
         agentId: 'agent-uuid-456',
         agentName: 'agent-uuid-456',
+        agentEmoji: '🛠️',
+        agentAvatar: avatar,
         workspace: { kind: 'registered', id: 'ws-uuid-789' },
         workspaceName: 'ws-uuid-789',
       },
@@ -189,6 +192,7 @@ describe('buildDesktopTaskPipViewModel', () => {
     expect(view.connectionName).toBeUndefined();
     expect(view.agentName).toBeUndefined();
     expect(view.workspaceName).toBeUndefined();
-    expect(view.promptPreview).toBe(output.promptPreview);
+    expect(view.agentEmoji).toBe('🛠️');
+    expect(view.agentAvatar).toEqual(avatar);
   });
 });

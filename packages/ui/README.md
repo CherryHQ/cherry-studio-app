@@ -1826,14 +1826,15 @@ divides attachment and tool actions. Use `BrandAvatar.Tile` for a catalog mark o
 glyph on a rounded card.
 
 `TranscriptMarker` keeps the spoken label when a completed divider has no visible text.
-`TaskCard` presents a receipt with optional summary, attachments, metadata, and attention/error
-notices. Provide `action` only for a reachable destination. Use `TaskCard.Strip` and
-`TaskCard.Pill` for compact live task shortcuts above the composer. Use `TaskCard.Result` for a
-saved entity with an edit action and optional primary action, and `TaskCard.Progress` to pair an
-operation label with its status above the details. `TaskCard.Operation` lists a selectable
-operation name, and `TaskCard.Preview` fits an image result without cropping. The caller resolves
-live data, approval state and navigation targets. Use `BackgroundPressExclusion fullWidth` to
-prevent a tap on a generated file from also activating the conversation background.
+`TaskCard` presents a compact two-line receipt with optional leading avatar artwork, metadata, and
+attention/error notices. Provide `action` only for a reachable destination. Use
+`TaskCard.AvatarDock` for compact active Agent avatars above the composer that exit downward when
+completed. Use `TaskCard.Result` for a saved entity with an edit action and optional primary action,
+and `TaskCard.Progress` to pair an operation label with its status above the details.
+`TaskCard.Operation` lists a selectable operation name, and `TaskCard.Preview` fits an image result
+without cropping. The caller resolves live data, approval state and navigation targets. Use
+`BackgroundPressExclusion fullWidth` to prevent a tap on a generated file from also activating the
+conversation background.
 
 `DocumentReader` keeps plain text and long source files virtualized. Supply formatted
 children when a host owns the renderer. `DocumentReader.Preview` shows four stable live

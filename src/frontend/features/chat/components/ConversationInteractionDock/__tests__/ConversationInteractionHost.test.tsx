@@ -1464,7 +1464,7 @@ it('submits a mixed local control batch through the existing question response',
   });
 });
 
-it('renders desktop dispatch approval directly in LocalApprovalDock without raw IDs or collapsed preview strip', async () => {
+it('renders desktop dispatch approval in LocalApprovalDock preview strip without raw fallback IDs', async () => {
   const test = fixture();
   test.read.mockResolvedValue({
     kind: 'json',
@@ -1495,10 +1495,8 @@ it('renders desktop dispatch approval directly in LocalApprovalDock without raw 
   await renderHost(test);
 
   expect(findByTestID('tool-approval-dock')).toBeDefined();
-  expect(queryByTestID('tool-approval-preview')).toHaveLength(0);
-  expect(renderer.root.findByProps({ children: 'Mac Studio' })).toBeDefined();
-  expect(renderer.root.findByProps({ children: 'cherry-studio-app' })).toBeDefined();
-  expect(renderer.root.findByProps({ children: 'Fix task card style' })).toBeDefined();
+  expect(findByTestID('tool-approval-preview')).toBeDefined();
+  expect(renderer.root.findByProps({ children: 'Mac Studio · Fix task card style' })).toBeDefined();
   expect(renderer.root.findAllByProps({ children: 'agent-uuid-1' })).toHaveLength(0);
 });
 

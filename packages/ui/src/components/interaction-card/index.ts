@@ -10,7 +10,7 @@ import {
 } from './frame';
 import { CardHeader, CollapsedBar, DetailValue } from './header';
 import { CardPreview } from './preview';
-import { Attachment, Details, Path, Review, Summary } from './review';
+import { Attachment, Details, Path, Summary } from './review';
 import { Answer, Response, SheetBody } from './sheet';
 
 export const InteractionCard = Object.assign(InteractionCardRoot, {
@@ -34,7 +34,6 @@ export const InteractionCard = Object.assign(InteractionCardRoot, {
   Attachment,
   Details,
   Path,
-  Review,
   Summary,
   SheetBody,
   Answer,

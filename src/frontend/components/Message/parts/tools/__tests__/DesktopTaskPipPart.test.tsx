@@ -11,6 +11,7 @@ import { DesktopTaskPipPart } from '../DesktopTaskPipPart';
 import type { ToolMessagePart } from '../toolPartState';
 
 let mockLivePreview: RemoteSessionLivePreview | undefined;
+let mockAvatarUri: string | undefined;
 const mockOpenSheet = jest.fn();
 
 jest.mock('react-i18next', () => ({
@@ -24,8 +25,18 @@ jest.mock('@/frontend/appShell/navigation/chat', () => ({
   OpenRemoteSessionSheetContext: jest.requireActual('react').createContext(undefined),
 }));
 
+jest.mock('@/frontend/components/Avatar', () => {
+  const { createElement } = jest.requireActual('react');
+  const { View } = jest.requireActual('react-native');
+  return {
+    AgentAvatar: (props: { emoji?: string; name: string; size?: number; uri?: string }) =>
+      createElement(View, { ...props, testID: 'desktop-agent-avatar' }),
+  };
+});
+
 jest.mock('../desktopTaskPipHooks', () => ({
   ...jest.requireActual('../desktopTaskPipHooks'),
+  useDesktopAgentAvatarUri: () => mockAvatarUri,
   useLiveRemoteSessionPreview: () => mockLivePreview,
   useRecoveredRemoteDispatch: () => undefined,
 }));
@@ -36,13 +47,11 @@ jest.mock('@cherrystudio/ui/components', () => {
   return {
     TaskCard: (props: {
       action?: { accessibilityLabel: string; onPress: () => void; testID?: string };
-      actionLabel?: string;
-      attachments?: string;
       metadata?: string;
       notice?: string;
+      renderAvatar?: (size: number) => React.ReactNode;
       state: string;
       status: string;
-      summary?: string;
       title: string;
     }) =>
       createElement(
@@ -53,13 +62,11 @@ jest.mock('@cherrystudio/ui/components', () => {
           state: props.state,
           testID: props.action?.testID ?? 'readonly-task-card',
         },
+        props.renderAvatar?.(20),
         createElement(MockText, null, props.title),
         createElement(MockText, null, props.status),
-        props.summary ? createElement(MockText, null, props.summary) : null,
         props.notice ? createElement(MockText, null, props.notice) : null,
-        props.actionLabel ? createElement(MockText, null, props.actionLabel) : null,
         props.metadata ? createElement(MockText, null, props.metadata) : null,
-        props.attachments ? createElement(MockText, null, props.attachments) : null,
       ),
   };
 });
@@ -70,11 +77,16 @@ const baseOutput: DesktopDispatchResult = {
   connectionName: 'Mac Studio',
   agentId: 'agent-uuid-1',
   agentName: 'Builder',
+  agentEmoji: '🤖',
+  agentAvatar: {
+    mediaType: 'image/webp',
+    lightDigest: 'a'.repeat(64),
+  },
   workspace: { kind: 'registered', id: 'ws-uuid-1', name: 'cherry-studio-app' },
   workspaceName: 'cherry-studio-app',
   sessionId: 'session-1',
   title: 'Polish task cards',
-  promptPreview: '**Update** the desktop dispatch receipt and quick bar.',
+  promptPreview: '**Update** the desktop dispatch receipt.',
   attachments: [
     {
       fileEntryId: '00000000-0000-7000-8000-000000000001',
@@ -103,6 +115,7 @@ describe('DesktopTaskPipPart', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockLivePreview = undefined;
+    mockAvatarUri = undefined;
   });
 
   afterEach(() => {
@@ -124,7 +137,8 @@ describe('DesktopTaskPipPart', () => {
       .filter((child): child is string => typeof child === 'string');
   }
 
-  test('renders cleaned summary, attachments, metadata, and strong approval notice without hiding target info', () => {
+  test('renders remote Agent avatar, cleaned metadata, and approval notice on lightweight TaskCard', () => {
+    mockAvatarUri = 'file:///cache/RemoteAgentAvatars/builder.webp';
     mockLivePreview = {
       connectionStatus: 'ready',
       current: true,
@@ -135,11 +149,17 @@ describe('DesktopTaskPipPart', () => {
 
     expect(texts).toContain('Polish task cards');
     expect(texts).toContain('desktopDispatch.pip.status.awaiting-approval');
-    expect(texts).toContain('Update the desktop dispatch receipt and quick bar.');
     expect(texts).toContain('desktopDispatch.pip.pendingApproval:{"title":"Run git push"}');
-    expect(texts).toContain('desktopDispatch.pip.resolveAction');
-    expect(texts).toContain('Mac Studio · Builder · cherry-studio-app');
-    expect(texts).toContain('desktopDispatch.pip.attachments:{"count":1}');
+    expect(texts).toContain(
+      'Mac Studio · Builder · cherry-studio-app · desktopDispatch.pip.attachments:{"count":1}',
+    );
+    const avatar = renderer!.root.findByProps({ testID: 'desktop-agent-avatar' });
+    expect(avatar.props).toMatchObject({
+      emoji: '🤖',
+      name: 'Builder',
+      size: 20,
+      uri: 'file:///cache/RemoteAgentAvatars/builder.webp',
+    });
 
     const card = renderer!.root.findByProps({ testID: 'desktop-task-pip-card' });
     act(() => card.props.onPress());
@@ -150,7 +170,7 @@ describe('DesktopTaskPipPart', () => {
     });
   });
 
-  test('omits opaque fallback IDs and translates closed backend failure codes', () => {
+  test('omits opaque fallback IDs, falls back from avatar when agent identity is unknown, and translates failure codes', () => {
     const texts = render(
       makePart({
         output: {
@@ -158,6 +178,8 @@ describe('DesktopTaskPipPart', () => {
           status: 'rejected',
           sessionId: undefined,
           agentName: baseOutput.agentId,
+          agentEmoji: undefined,
+          agentAvatar: undefined,
           workspaceName: 'ws-uuid-1',
           error: 'DESKTOP_TIMEOUT',
           errorMessage: 'Raw internal English timeout',
@@ -165,15 +187,16 @@ describe('DesktopTaskPipPart', () => {
       }),
     );
 
-    expect(texts).toContain('Mac Studio');
+    expect(texts).toContain('Mac Studio · desktopDispatch.pip.attachments:{"count":1}');
     expect(texts).toContain('desktopDispatch.pip.error.timeout');
     expect(texts).not.toContain('Raw internal English timeout');
     expect(texts.some((text) => text.includes('agent-uuid-1') || text.includes('ws-uuid-1'))).toBe(
       false,
     );
+    expect(renderer!.root.findAllByProps({ testID: 'desktop-agent-avatar' })).toHaveLength(0);
   });
 
-  test('renders non-output states as clean TaskCard receipts instead of raw tool JSON', () => {
+  test('renders non-output states cleanly without raw tool JSON and preserves interrupted unfinished status', () => {
     const denied = render(
       makePart({
         state: 'output-denied',
@@ -189,13 +212,10 @@ describe('DesktopTaskPipPart', () => {
 
     expect(denied).toContain('Deploy release');
     expect(denied).toContain('desktopDispatch.pip.status.denied');
-    expect(denied).toContain('Run deployment script');
     expect(
       denied.some((text) => text.includes('conn-uuid-1') || text.includes('agent-uuid-1')),
     ).toBe(false);
-  });
 
-  test('preserves unfinished unknown-result status when an in-flight dispatch is interrupted by the app', () => {
     const interrupted = render(
       withCherryMeta(
         makePart({

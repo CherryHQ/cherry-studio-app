@@ -73,22 +73,16 @@ function ArtifactsHandle({
   const [initialDock] = useState(() => cacheService.getPersist(DOCK_CACHE_KEY));
   const controller = useDockedPanel();
   useFocusedBackPress(controller.close, controller.isOpen);
-  const hasAttention = isFocused && sessions.some((view) => view.state === 'awaiting-approval');
   return (
     <DockedPanel
       {...position}
       idPrefix="chat-artifacts"
       active={isFocused && sessions.some((view) => isRemoteDispatchActive(view.state))}
-      attention={hasAttention}
       controller={controller}
       initialDock={initialDock}
       onDockChange={persistDock}
       handleHint={t('chat.artifactsDrawer.handleHint')}
-      handleLabel={
-        hasAttention
-          ? `${t('chat.artifactsDrawer.open')}, ${t('desktopDispatch.pip.status.awaiting-approval')}`
-          : t('chat.artifactsDrawer.open')
-      }
+      handleLabel={t('chat.artifactsDrawer.open')}
     >
       <DrawerSections fileEntryIds={fileEntryIds} onClose={controller.close} sessions={sessions} />
     </DockedPanel>
@@ -176,13 +170,11 @@ function RemoteSessionRow({
       title={title}
       status={status}
       state={
-        state === 'awaiting-approval'
-          ? 'attention'
-          : state === 'running' || state === 'completed'
-            ? state
-            : isRemoteDispatchActive(state)
-              ? 'active'
-              : 'inactive'
+        state === 'running' || state === 'completed'
+          ? state
+          : isRemoteDispatchActive(state)
+            ? 'active'
+            : 'inactive'
       }
       onPress={target && onOpen ? () => onOpen(target) : undefined}
     />

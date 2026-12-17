@@ -1,8 +1,9 @@
 import type { TaskCardProps } from '@cherrystudio/ui/components';
-import { useMemo, useSyncExternalStore } from 'react';
+import { useProductColorScheme } from '@cherrystudio/ui/utils';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 import { useBackendModule } from '@/frontend/data';
-import type { RemoteAgentModule } from '@/shared/contracts/remoteAgent';
+import type { RemoteAgentAvatar, RemoteAgentModule } from '@/shared/contracts/remoteAgent';
 
 import { buildDesktopTaskPipViewModel, type DesktopTaskPipViewModel } from './desktopTaskPipModel';
 
@@ -112,6 +113,41 @@ export function useRecoveredRemoteDispatch(
     connectionId && draftId && operationId ? [connectionId, draftId, operationId] : null,
   ]);
   return useRemoteSnapshots(recoveryKey, parseDispatchObservers)[0];
+}
+
+export function useDesktopAgentAvatarUri(
+  connectionId: string | undefined,
+  avatar: RemoteAgentAvatar | undefined,
+): string | undefined {
+  const theme = useProductColorScheme();
+  const agent = useBackendModule('remoteAgent');
+  const digest =
+    theme === 'dark' ? (avatar?.darkDigest ?? avatar?.lightDigest) : avatar?.lightDigest;
+  const cachedUri = digest ? agent?.peekAvatarUri?.(digest) : undefined;
+  const [resolved, setResolved] = useState<{
+    connectionId: string;
+    digest: string;
+    uri: string;
+  }>();
+
+  useEffect(() => {
+    if (!connectionId || !digest || cachedUri || !agent?.readAvatar) return;
+    const controller = new AbortController();
+    void agent
+      .readAvatar(connectionId, digest, controller.signal)
+      .then((uri) => {
+        if (uri && !controller.signal.aborted) {
+          setResolved({ connectionId, digest, uri });
+        }
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [agent, cachedUri, connectionId, digest]);
+
+  if (cachedUri) return cachedUri;
+  return resolved && resolved.connectionId === connectionId && resolved.digest === digest
+    ? resolved.uri
+    : undefined;
 }
 
 /** Read the same receipt and live sources as the inline PiP, even when the drawer is closed. */

@@ -19,7 +19,7 @@ export function useSessionDesktopTasks(sessionId: string, messages: readonly Mes
     params: { sessionId },
     queryKey: [...queryKeys.agentSessions.messages(sessionId), 'resources'],
   });
-  const { remoteSessions, fileEntryIds, liveKeys, persistedKeys } = useMemo(
+  const { remoteSessions, fileEntryIds } = useMemo(
     () => reconcileChatArtifactsDrawer(data, messages),
     [data, messages],
   );
@@ -35,9 +35,6 @@ export function useSessionDesktopTasks(sessionId: string, messages: readonly Mes
 
   return {
     fileEntryIds,
-    hasPersistedResources: data !== undefined,
-    liveKeys,
-    persistedKeys,
     remoteSessions,
     sessions,
   };

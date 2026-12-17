@@ -3,16 +3,17 @@ import { use, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { OpenRemoteSessionSheetContext } from '@/frontend/appShell/navigation/chat';
+import { AgentAvatar } from '@/frontend/components/Avatar';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
-import { stripMarkdownFormatting } from '@/shared/utils/markdownFormatting';
 
 import {
   DESKTOP_TASK_CARD_STATES,
   DESKTOP_TASK_PIP_STATUS_KEYS,
+  useDesktopAgentAvatarUri,
   useLiveRemoteSessionPreview,
   useRecoveredRemoteDispatch,
 } from './desktopTaskPipHooks';
-import { buildDesktopTaskPipViewModel } from './desktopTaskPipModel';
+import { buildDesktopTaskPipViewModel, type DesktopTaskPipViewModel } from './desktopTaskPipModel';
 import type { ToolMessagePart } from './toolPartState';
 
 export function DesktopTaskPipPart({ part }: { part: ToolMessagePart }) {
@@ -30,11 +31,18 @@ const DISPATCH_ERROR_KEYS: Record<string, string> = {
   REMOTE_TEXT_TOO_LONG: 'desktopDispatch.pip.error.textTooLong',
 };
 
-function summarizePrompt(preview: string | undefined, title: string): string | undefined {
-  if (!preview) return undefined;
-  const plain = stripMarkdownFormatting(preview).replace(/\s+/g, ' ').trim();
-  if (!plain || plain === title.trim()) return undefined;
-  return plain;
+function useDesktopAvatarRenderer(view: DesktopTaskPipViewModel, fallbackName: string) {
+  const avatarUri = useDesktopAgentAvatarUri(view.connectionId, view.agentAvatar);
+  const hasAgentIdentity = Boolean(view.agentAvatar || view.agentEmoji || view.agentName);
+  if (!hasAgentIdentity) return undefined;
+  return (size: number) => (
+    <AgentAvatar
+      emoji={view.agentEmoji}
+      name={view.agentName ?? fallbackName}
+      size={size}
+      uri={avatarUri}
+    />
+  );
 }
 
 function PendingDesktopTaskPip({ part }: { part: ToolMessagePart }) {
@@ -47,10 +55,7 @@ function PendingDesktopTaskPip({ part }: { part: ToolMessagePart }) {
       ? t('desktopDispatch.workspace.systemDefault')
       : view.workspaceName;
   const metadata = [connection, view.agentName, workspace].filter(Boolean).join(' · ');
-  const summary = summarizePrompt(view.promptPreview, title);
-  const attachments = view.attachmentCount
-    ? t('desktopDispatch.pip.attachments', { count: view.attachmentCount })
-    : undefined;
+  const renderAvatar = useDesktopAvatarRenderer(view, connection);
 
   const isSettledByApp = readCherryMeta(part)?.settledByApp === true;
   let state: TaskCardProps['state'] = 'running';
@@ -78,12 +83,11 @@ function PendingDesktopTaskPip({ part }: { part: ToolMessagePart }) {
 
   return (
     <TaskCard
-      attachments={attachments}
       metadata={metadata}
       notice={notice}
+      renderAvatar={renderAvatar}
       state={state}
       status={status}
-      summary={summary}
       title={title}
     />
   );
@@ -117,7 +121,6 @@ function DesktopTaskPip({ input, output }: { input: unknown; output: unknown }) 
   const attachments = view.attachmentCount
     ? t('desktopDispatch.pip.attachments', { count: view.attachmentCount })
     : undefined;
-  const summary = summarizePrompt(view.promptPreview, title);
   const target =
     view.canOpenModal && connectionId
       ? sessionId
@@ -127,7 +130,8 @@ function DesktopTaskPip({ input, output }: { input: unknown; output: unknown }) 
           : undefined
       : undefined;
 
-  const metadata = [connection, view.agentName, workspace].filter(Boolean).join(' · ');
+  const metadata = [connection, view.agentName, workspace, attachments].filter(Boolean).join(' · ');
+  const renderAvatar = useDesktopAvatarRenderer(view, connection);
   const failureNotice =
     view.state === 'failed' && (view.errorCode || !view.canOpenModal)
       ? t(
@@ -138,22 +142,16 @@ function DesktopTaskPip({ input, output }: { input: unknown; output: unknown }) 
   const notice = awaitingApproval
     ? view.pendingApprovalTitle
       ? t('desktopDispatch.pip.pendingApproval', { title: view.pendingApprovalTitle })
-      : t('desktopDispatch.pip.openToResolve')
+      : undefined
     : failureNotice;
 
   return (
     <TaskCard
-      actionLabel={
-        awaitingApproval && view.pendingApprovalTitle && target
-          ? t('desktopDispatch.pip.resolveAction')
-          : undefined
-      }
-      attachments={attachments}
       metadata={metadata}
       notice={notice}
+      renderAvatar={renderAvatar}
       state={DESKTOP_TASK_CARD_STATES[view.state]}
       status={status}
-      summary={summary}
       title={title}
       action={
         openSheet && target

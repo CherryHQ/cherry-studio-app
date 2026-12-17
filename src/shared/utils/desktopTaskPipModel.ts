@@ -1,4 +1,5 @@
 import type {
+  RemoteAgentAvatar,
   RemoteDispatchReceipt,
   RemoteSessionLivePreview,
 } from '@/shared/contracts/remoteAgent';
@@ -26,10 +27,10 @@ export type DesktopTaskPipViewModel = {
   connectionName?: string;
   agentId?: string;
   agentName?: string;
+  agentEmoji?: string;
+  agentAvatar?: RemoteAgentAvatar;
   workspaceKind?: 'registered' | 'system';
-  workspaceId?: string;
   workspaceName?: string;
-  promptPreview?: string;
   errorCode?: string;
   sessionId?: string;
   draftId?: string;
@@ -134,8 +135,9 @@ export function buildDesktopTaskPipViewModel({
       dispatch?.agentName ?? nonBlankText(loose.agentName),
       agentId,
     ),
+    agentEmoji: dispatch?.agentEmoji ?? nonBlankText(loose.agentEmoji),
+    agentAvatar: dispatch?.agentAvatar,
     workspaceKind,
-    workspaceId,
     workspaceName:
       workspaceKind === 'system'
         ? undefined
@@ -143,7 +145,6 @@ export function buildDesktopTaskPipViewModel({
             dispatch?.workspaceName ?? nonBlankText(loose.workspaceName ?? workspace.name),
             workspaceId,
           ),
-    promptPreview: nonBlankText(result?.promptPreview ?? approval?.text ?? loose.text),
     errorCode: rawErrorCode,
     sessionId,
     draftId: result?.draftId,
