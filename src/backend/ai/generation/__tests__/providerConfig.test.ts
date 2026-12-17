@@ -786,6 +786,138 @@ describe('resolved SDK configuration', () => {
       [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]: 'https://proxy.example.com/chat/v1',
     });
   });
+
+  it.each([
+    ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+    ENDPOINT_TYPE.OPENAI_RESPONSES,
+    ENDPOINT_TYPE.OPENAI_IMAGE_GENERATION,
+  ])(
+    'routes Doubao preset image models to the doubao image adapter regardless of %s endpoint',
+    async (endpoint) => {
+      const preset = providerRegistryService.loadProviders().find(({ id }) => id === 'doubao')!;
+      const input = createPresetProviderInput(preset);
+      const provider = createProvider({
+        id: 'doubao-copy',
+        presetProviderId: 'doubao',
+        defaultChatEndpoint: endpoint,
+        endpointConfigs: {
+          ...input.endpointConfigs,
+          [endpoint]: {
+            adapterFamily:
+              endpoint === ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS ? 'openai-compatible' : 'openai',
+            baseUrl: 'https://proxy.example.com/ark/v1',
+          },
+          [ENDPOINT_TYPE.ANTHROPIC_MESSAGES]: {
+            adapterFamily: 'anthropic',
+            baseUrl: 'https://ark.cn-beijing.volces.com/api/compatible',
+          },
+        },
+      });
+      const imageModel = {
+        ...createModel(provider.id, 'doubao-seedream-5-5-261028'),
+        capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+        endpointTypes: [endpoint],
+      };
+
+      const { config } = await resolveProviderAiSdkConfig(
+        provider,
+        imageModel,
+        createRuntime({ value: 'ark-key', apiKeySelection: { attribution: 'unknown' } }),
+        { modality: 'image' },
+      );
+
+      expect(config).toMatchObject({
+        providerId: 'doubao',
+        providerSettings: {
+          apiKey: 'ark-key',
+          baseURL: 'https://proxy.example.com/ark/v1',
+          ...(endpoint === ENDPOINT_TYPE.OPENAI_RESPONSES
+            ? { headers: { 'X-Api-Key': 'ark-key' } }
+            : {}),
+        },
+      });
+
+      const { config: anthropicConfig } = await resolveProviderAiSdkConfig(
+        provider,
+        {
+          ...imageModel,
+          endpointTypes: [ENDPOINT_TYPE.ANTHROPIC_MESSAGES],
+        },
+        createRuntime({ value: 'ark-key', apiKeySelection: { attribution: 'unknown' } }),
+        { modality: 'image' },
+      );
+      expect(anthropicConfig.providerId).toBe('anthropic');
+
+      const { config: textConfig } = await resolveProviderAiSdkConfig(
+        provider,
+        {
+          ...createModel(provider.id, 'doubao-1-5-pro'),
+          endpointTypes: [ENDPOINT_TYPE.OPENAI_RESPONSES],
+        },
+        createRuntime({ value: 'ark-key', apiKeySelection: { attribution: 'unknown' } }),
+      );
+      expect(textConfig.providerId).toBe('openai');
+    },
+  );
+
+  it.each([
+    {
+      adapterFamily: 'openai-compatible',
+      baseUrl: 'https://ark.cn-beijing.volces.com/api/v3/',
+      endpoint: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+    },
+    {
+      adapterFamily: 'openai',
+      baseUrl: 'https://ark.cn-shanghai.volces.com/api/v3',
+      endpoint: ENDPOINT_TYPE.OPENAI_RESPONSES,
+    },
+    {
+      adapterFamily: 'openai',
+      baseUrl: 'https://ark.ap-southeast.bytepluses.com/api/v3',
+      endpoint: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+    },
+  ])(
+    'routes custom Volcengine Ark image providers ($baseUrl, $adapterFamily) to doubao without hijacking text',
+    async ({ adapterFamily, baseUrl, endpoint }) => {
+      const provider = createProvider({
+        id: 'e3dcdf41-f0ce-4344-85f1-076331cadfa9',
+        defaultChatEndpoint: endpoint,
+        endpointConfigs: {
+          [endpoint]: { adapterFamily, baseUrl },
+        },
+      });
+      const imageModel = {
+        ...createModel(provider.id, 'doubao-seedream-5-5-261028'),
+        capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION, MODEL_CAPABILITY.IMAGE_RECOGNITION],
+        endpointTypes: [endpoint],
+      };
+
+      const { config: imageConfig } = await resolveProviderAiSdkConfig(
+        provider,
+        imageModel,
+        createRuntime({ value: 'ark-key', apiKeySelection: { attribution: 'unknown' } }),
+        { modality: 'image' },
+      );
+      expect(imageConfig).toMatchObject({
+        providerId: 'doubao',
+        providerSettings: {
+          apiKey: 'ark-key',
+          baseURL: baseUrl.replace(/\/+$/, ''),
+        },
+      });
+
+      const { config: textConfig } = await resolveProviderAiSdkConfig(
+        provider,
+        {
+          ...createModel(provider.id, 'doubao-seed-2-0'),
+          endpointTypes: [endpoint],
+        },
+        createRuntime({ value: 'ark-key', apiKeySelection: { attribution: 'unknown' } }),
+        { modality: 'text' },
+      );
+      expect(textConfig.providerId).not.toBe('doubao');
+    },
+  );
 });
 
 function createRuntime(

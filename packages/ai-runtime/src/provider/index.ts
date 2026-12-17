@@ -13,7 +13,7 @@ export {
   withoutTrailingApiVersion,
 } from '../utils/provider';
 export type { ProviderBaseUrlIssue } from '../utils/provider';
-export { stripArkUnsupportedIncludes } from './ark';
+export { stripArkUnsupportedIncludes, usesArkImageProtocol } from './ark';
 export {
   COPILOT_DEFAULT_HEADERS,
   COPILOT_EDITOR_VERSION,

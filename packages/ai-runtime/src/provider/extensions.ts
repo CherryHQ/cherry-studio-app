@@ -27,6 +27,7 @@ import {
 import type { OllamaProviderSettings } from 'ollama-ai-provider-v2';
 import { createVoyage, type VoyageProviderSettings } from 'voyage-ai-provider';
 
+import { createDoubaoProvider } from './ark';
 import { type AihubmixProviderSettings, createAihubmix } from './custom/aihubmix/aihubmixProvider';
 import {
   createDashScopeProvider,
@@ -331,10 +332,7 @@ export const ZhipuExtension = ProviderExtension.create({
 export const DoubaoExtension = ProviderExtension.create({
   name: 'doubao',
   supportsImageGeneration: true,
-  create: (settings) => {
-    const sdk: typeof import('@ai-sdk/bytedance') = require('@ai-sdk/bytedance');
-    return sdk.createByteDance(settings);
-  },
+  create: (settings) => createDoubaoProvider(settings),
 } as const satisfies ProviderExtensionConfig<ByteDanceProviderSettings, ProviderV3, 'doubao'>);
 
 /**
