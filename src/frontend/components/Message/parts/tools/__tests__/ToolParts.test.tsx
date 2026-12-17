@@ -77,6 +77,7 @@ jest.mock('../../UnknownPart', () => ({ UnknownPart: () => null }));
 
 jest.mock('../DesktopTaskPipPart', () => ({ DesktopTaskPipPart: () => null }));
 jest.mock('../AgentManagementToolPart', () => ({ AgentManagementToolPart: () => null }));
+jest.mock('../MiniAppMutationToolPart', () => ({ MiniAppMutationToolPart: () => null }));
 jest.mock('../SkillToolPart', () => ({ SkillToolPart: () => null }));
 
 jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => [0] }));

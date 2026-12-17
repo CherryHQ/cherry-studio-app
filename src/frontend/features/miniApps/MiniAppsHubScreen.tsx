@@ -6,7 +6,6 @@ import {
   Badge,
   Button,
   ContentState,
-  Glyph,
   Section,
   useAlert,
   useToast,
@@ -95,13 +94,12 @@ function MiniAppRow({
         <ActionMenu items={items}>
           <Button
             accessibilityLabel={t('common.more')}
-            shape="icon"
+            icon={<EllipsisIcon />}
+            shape="pill"
             size="sm"
             testID={`mini-app-row-menu-${app.id}`}
             variant="ghost"
-          >
-            <Glyph icon={EllipsisIcon} tone="muted" />
-          </Button>
+          />
         </ActionMenu>
       }
     />

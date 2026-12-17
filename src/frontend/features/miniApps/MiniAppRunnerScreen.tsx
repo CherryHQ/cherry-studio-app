@@ -1,7 +1,7 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import HistoryIcon from '@cherrystudio/app-icons/icons/history';
 import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
-import { MINI_APP_SHELL_ORIGIN, miniAppNavigationAction } from '@cherrystudio/mini-apps';
+import { miniAppNavigationAction } from '@cherrystudio/mini-apps';
 import {
   ContentState,
   DocumentReader,
@@ -69,7 +69,7 @@ function MiniAppRunnerBody({ detail }: { detail: MiniAppDetail }) {
     [toast],
   );
 
-  const { handleMessage, webViewRef, wrappedHtml } = useMiniAppWebViewBridge({
+  const { handleLoadEnd, handleMessage, source, webViewRef } = useMiniAppWebViewBridge({
     appId: detail.app.id,
     appName: detail.app.name,
     version: detail.app.currentVersion,
@@ -270,6 +270,7 @@ function MiniAppRunnerBody({ detail }: { detail: MiniAppDetail }) {
             mediaCapturePermissionGrantType="deny"
             onContentProcessDidTerminate={() => setHasFailed(true)}
             onError={() => setHasFailed(true)}
+            onLoadEnd={handleLoadEnd}
             onMessage={({ nativeEvent }) => void handleMessage(nativeEvent.data)}
             onOpenWindow={() => {}}
             onRenderProcessGone={() => setHasFailed(true)}
@@ -284,7 +285,7 @@ function MiniAppRunnerBody({ detail }: { detail: MiniAppDetail }) {
             )}
             setSupportMultipleWindows={false}
             sharedCookiesEnabled={false}
-            source={{ baseUrl: MINI_APP_SHELL_ORIGIN, html: wrappedHtml }}
+            source={source}
             startInLoadingState
             thirdPartyCookiesEnabled={false}
           />

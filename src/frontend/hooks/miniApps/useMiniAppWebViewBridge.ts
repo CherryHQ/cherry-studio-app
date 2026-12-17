@@ -1,4 +1,5 @@
 import {
+  MINI_APP_SHELL_ORIGIN,
   createMiniAppDataChangedScript,
   createMiniAppHtml,
   createMiniAppReceiveScript,
@@ -125,6 +126,7 @@ export function useMiniAppWebViewBridge({
   const [nonce] = useState(() => randomUUID());
   const [initialTheme] = useState(() => theme);
   const webViewRef = useRef<MiniAppWebSurfaceRef | null>(null);
+  const latestThemeRef = useRef(theme);
   const onNotifyRef = useRef(onNotify);
   const mountedRef = useRef(true);
 
@@ -151,9 +153,20 @@ export function useMiniAppWebViewBridge({
     [appId, appName, html, initialTheme, nonce, version],
   );
 
+  const source = useMemo(
+    () => ({ baseUrl: MINI_APP_SHELL_ORIGIN, html: wrappedHtml }),
+    [wrappedHtml],
+  );
+
   useEffect(() => {
+    latestThemeRef.current = theme;
     webViewRef.current?.injectJavaScript(createMiniAppThemeSyncScript(theme));
   }, [theme]);
+
+  // Re-sync the latest theme whenever the WebView reloads or remounts (e.g. rollback or manual reload).
+  const handleLoadEnd = useCallback(() => {
+    webViewRef.current?.injectJavaScript(createMiniAppThemeSyncScript(latestThemeRef.current));
+  }, []);
 
   useEffect(() => {
     return miniApps.subscribe((event) => {
@@ -187,8 +200,9 @@ export function useMiniAppWebViewBridge({
   );
 
   return {
+    handleLoadEnd,
     handleMessage,
+    source,
     webViewRef,
-    wrappedHtml,
   };
 }

@@ -62,6 +62,36 @@ describe('Mini App WebView bridge and sandbox security', () => {
     expect(wrapped).toContain("defineLocked(window,'cherryApp'");
   });
 
+  test('skips HTML comments and injects CSP + bridge ahead of pre-head scripts or quoted attributes', () => {
+    const commented = createMiniAppHtml({
+      app: { id: 'app-1', name: 'Commented', version: 1 },
+      html: '<!-- fake <head> and <meta name="viewport"> --><html><head data-x=">"><script>window.authored=1;</script></head><body>ok</body></html>',
+      nonce: 'nonce-1',
+      theme: THEME,
+    });
+    const commentEnd = commented.indexOf('-->');
+    const cspIdx = commented.indexOf('Content-Security-Policy');
+    const bridgeIdx = commented.indexOf('__cherryMiniAppInstalled');
+    const authoredIdx = commented.indexOf('window.authored=1');
+    expect(cspIdx).toBeGreaterThan(commentEnd);
+    expect(bridgeIdx).toBeGreaterThan(cspIdx);
+    expect(authoredIdx).toBeGreaterThan(bridgeIdx);
+    expect(commented.indexOf('viewport-fit=cover')).toBeGreaterThan(commentEnd);
+
+    const earlyScript = createMiniAppHtml({
+      app: { id: 'app-1', name: 'Early Script', version: 1 },
+      html: '<script>window.early=true;</script><html><head></head><body>hi</body></html>',
+      nonce: 'nonce-2',
+      theme: THEME,
+    });
+    const earlyCsp = earlyScript.indexOf('Content-Security-Policy');
+    const earlyBridge = earlyScript.indexOf('__cherryMiniAppInstalled');
+    const earlyAuthored = earlyScript.indexOf('window.early=true');
+    expect(earlyCsp).toBeGreaterThan(-1);
+    expect(earlyBridge).toBeGreaterThan(earlyCsp);
+    expect(earlyAuthored).toBeGreaterThan(earlyBridge);
+  });
+
   test('blocks all external navigation and subframe navigation', () => {
     expect(miniAppNavigationAction('about:blank', true)).toBe('allow');
     expect(miniAppNavigationAction(`${MINI_APP_SHELL_ORIGIN}/`, true)).toBe('allow');

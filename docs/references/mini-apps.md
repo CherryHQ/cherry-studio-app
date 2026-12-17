@@ -84,12 +84,12 @@ Registered in [builtInTool.ts](../../src/shared/data/types/builtInTool.ts), [bui
 
 | Tool | Approval | Effect | Purpose |
 | --- | --- | --- | --- |
-| `miniapp_list` | `auto` | `read` | Lists saved Mini Apps (ID, name, description, version, pinned state, table names) with optional `query` filter |
+| `miniapp_list` | `auto` | `read` | Lists saved Mini Apps (`id`, `name`, `description`, `icon`, `tone`, `pinnedToMore`, `currentVersion`, `updatedAt`) with optional `search` and `pinned_only` filters |
 | `miniapp_query` | `auto` | `read` | Reads KV (`kv_get`, `kv_list`) or table data (`tables_list`, `table_get`, `table_list`, `table_query`) scoped strictly to one `app_id` |
 | `miniapp_mutate` | `ask` | `write` | Executes one validated KV/table write (`kv_set`, `kv_delete`, `table_insert`, `table_update`, `table_delete`, `table_clear`) as `actor: 'agent'` and returns a structured undoable receipt |
 | `miniapp_undo` | `ask` | `write` | Reverts a specific `mutation_id` or the latest un-undone mutation for `app_id` |
 
-When `miniapp_mutate` resolves with `status: 'mutated'`, `partitionMessageParts` promotes the completed receipt into the message body and `MiniAppMutationToolPart` renders a native CherryUI `TaskCard.Result` with a one-tap **Undo** button (`miniApps.undoMutation`) and an **Open** button (`/mini-apps/[appId]`).
+When `miniapp_mutate` resolves with `status: 'ok'`, `partitionMessageParts` promotes the completed receipt into the message body and `MiniAppMutationToolPart` renders a native CherryUI `TaskCard.Result` with a one-tap **Undo** button (`miniApps.undoMutation`) and an **Open** button (`/mini-apps/[appId]`).
 
 ## Persistence, Versioning, And Undo Model
 
@@ -123,11 +123,11 @@ Defined in [miniApp.ts](../../src/backend/data/db/schemas/miniApp.ts) and migrat
 
 - Single UTF-8 JSON file (`*.cherryapp`) validated by `encodeCherryAppArchive` / `decodeCherryAppArchive` in [codec.ts](../../packages/mini-apps/src/codec.ts).
 - Carries `format: 'cherry-mini-app'`, `formatVersion: 1`, `manifest`, active `html`, optional version history (capped at 10), optional `data` (`kv` + `tables`), and an FNV-1a integrity `checksum`.
-- Export uses the existing `shareTextFile` helper ([shareFile.ts](../../src/frontend/appShell/fileExport/shareFile.ts)); import reads a picked `.cherryapp` file via `expo-document-picker` and `readFileText`, validates checksum and quotas, and installs it under a fresh local `appId` so imported apps never collide with existing data.
+- Export uses the existing `shareTextFile` helper ([shareFile.ts](../../src/frontend/appShell/fileExport/shareFile.ts)); import reads a picked `.cherryapp` file via `expo-document-picker` and `readMiniAppArchiveFile` ([readMiniAppArchiveFile.ts](../../src/frontend/hooks/miniApps/readMiniAppArchiveFile.ts), enforcing the 6 MiB `MINI_APP_MAX_ARCHIVE_BYTES` budget), validates checksum and quotas, and installs it under a fresh local `appId` so imported apps never collide with existing data.
 
 ## Security And Offline Isolation
 
-1. **Offline CSP Lockdown:** `createMiniAppHtml` prepends a strict `<meta http-equiv="Content-Security-Policy">` (`default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';`) so Mini Apps cannot phone home, load remote scripts/tracking pixels, submit forms, or nest iframes.
+1. **Offline CSP Lockdown:** `createMiniAppHtml` scans authored HTML while skipping HTML comments and quoted attributes so a strict `<meta http-equiv="Content-Security-Policy">` (`default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';`) and the `window.cherryApp` bootstrap ALWAYS land outside comments and ahead of any `<script>` tag. Mini Apps cannot phone home, load remote scripts/tracking pixels, submit forms, or nest iframes.
 2. **Runtime Network API Lockdown:** Before authored scripts execute, the injected bootstrap shadows `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `navigator.sendBeacon`, and `window.open` with non-writable stubs that reject/throw an explicit offline-sandbox error.
 3. **WebView Container Hardening:** The runner wraps `WebSurface` with `baseUrl: 'https://mini-app.invalid/'`, `incognito`, `sharedCookiesEnabled={false}`, `thirdPartyCookiesEnabled={false}`, `allowFileAccess={false}`, `allowFileAccessFromFileURLs={false}`, `allowUniversalAccessFromFileURLs={false}`, `geolocationEnabled={false}`, `mediaCapturePermissionGrantType="deny"`, `javaScriptCanOpenWindowsAutomatically={false}`, `setSupportMultipleWindows={false}`, and an `onShouldStartLoadWithRequest` gate that allows only `about:blank`, `https://mini-app.invalid/`, and same-document `#` fragments.
 4. **Nonce-Authenticated Bridge & Method Allowlist:** Each mount generates a fresh random UUID `nonce` captured privately in the bridge closure. Host `onMessage` rejects payloads over 512 KiB, verifies exact `nonce`, validates RPC method and parameters through `@cherrystudio/mini-apps`, and ALWAYS binds the request to the host-owned `appId` (the WebView never chooses or supplies an `appId`).
@@ -165,7 +165,7 @@ Defined in [miniApp.ts](../../src/backend/data/db/schemas/miniApp.ts) and migrat
 - `src/frontend/features/files/components/FileTextViewer.tsx`
 - `src/frontend/features/library/{FileLibraryScreen.tsx,hooks/useFileLibraryItemActions.ts,__tests__/FileLibraryScreen.test.tsx}`
 - `src/frontend/features/more/MoreScreen.tsx` + `__tests__/MoreScreen.test.tsx`
-- `src/frontend/components/Message/parts/{partitionMessageParts.ts,tools/toolPartState.ts,tools/ToolPartRenderer.tsx,tools/builtInTool/definitions.ts,tools/MiniAppMutationToolPart.tsx,tools/__tests__/MiniAppMutationToolPart.test.tsx,tools/__tests__/ToolPartRenderer.test.tsx}`
+- `src/frontend/components/Message/parts/{partitionMessageParts.ts,tools/toolPartState.ts,tools/ToolPartRenderer.tsx,tools/builtInTool/definitions.ts,tools/MiniAppMutationToolPart.tsx,tools/__tests__/MiniAppMutationToolPart.test.tsx,tools/__tests__/ToolPartRenderer.test.tsx,tools/__tests__/ToolParts.test.tsx}`
 - `src/app/_layout.tsx`, `src/app/mini-apps/[appId].tsx`, `src/app/(drawer)/(content)/(main)/(tabs)/mini-apps/{_layout,index}.tsx`
 - All 13 locale catalogs in `src/frontend/i18n/locales/*.json`
 

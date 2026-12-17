@@ -268,6 +268,103 @@ defineLocked(window,'cherryApp',api);
 })();`;
 }
 
+function findTagClose(html: string, start: number): number {
+  let quote: '"' | "'" | null = null;
+  for (let i = start; i < html.length; i += 1) {
+    const ch = html[i];
+    if (quote) {
+      if (ch === quote) quote = null;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '>') {
+      return i + 1;
+    }
+  }
+  return -1;
+}
+
+function stripHtmlComments(html: string): string {
+  return html.replace(/<!--[\s\S]*?(?:-->|$)/g, '');
+}
+
+type HtmlInjectionTarget =
+  | { kind: 'after-head'; index: number }
+  | { kind: 'after-html'; index: number }
+  | { kind: 'before-script'; index: number }
+  | { kind: 'wrap' };
+
+/**
+ * Scans authored HTML while skipping comments and quoted attributes so CSP and
+ * `window.cherryApp` network lockdown ALWAYS land outside comments and ahead of any `<script>`.
+ */
+function findMiniAppInjectionTarget(html: string): HtmlInjectionTarget {
+  let headEnd: number | null = null;
+  let htmlEnd: number | null = null;
+  let firstScriptStart: number | null = null;
+
+  let i = 0;
+  while (i < html.length) {
+    const lt = html.indexOf('<', i);
+    if (lt === -1) break;
+
+    if (html.startsWith('<!--', lt)) {
+      const commentEnd = html.indexOf('-->', lt + 4);
+      if (commentEnd === -1) break;
+      i = commentEnd + 3;
+      continue;
+    }
+
+    const next = html[lt + 1];
+    if (!next || !/[a-zA-Z]/.test(next)) {
+      i = lt + 1;
+      continue;
+    }
+
+    let nameEnd = lt + 1;
+    while (nameEnd < html.length && /[a-zA-Z0-9-]/.test(html[nameEnd]!)) {
+      nameEnd += 1;
+    }
+    const boundary = html[nameEnd];
+    const isValidTagBoundary =
+      boundary === undefined || boundary === '>' || boundary === '/' || /\s/.test(boundary);
+    if (!isValidTagBoundary) {
+      i = nameEnd;
+      continue;
+    }
+
+    const tagName = html.slice(lt + 1, nameEnd).toLowerCase();
+    const closeEnd = findTagClose(html, nameEnd);
+    if (closeEnd === -1) break;
+
+    if (tagName === 'script' && firstScriptStart === null) {
+      firstScriptStart = lt;
+      break;
+    }
+    if (tagName === 'html' && htmlEnd === null) {
+      htmlEnd = closeEnd;
+    } else if (tagName === 'head' && headEnd === null) {
+      headEnd = closeEnd;
+      break;
+    }
+
+    i = closeEnd;
+  }
+
+  if (firstScriptStart !== null) {
+    if (htmlEnd !== null && htmlEnd <= firstScriptStart) {
+      return { kind: 'after-html', index: htmlEnd };
+    }
+    return { kind: 'before-script', index: firstScriptStart };
+  }
+  if (headEnd !== null) {
+    return { kind: 'after-head', index: headEnd };
+  }
+  if (htmlEnd !== null) {
+    return { kind: 'after-html', index: htmlEnd };
+  }
+  return { kind: 'wrap' };
+}
+
 /**
  * Wraps authored HTML with offline CSP lockdown, mobile viewport fallback, Cherry theme tokens,
  * and the `window.cherryApp` bridge injected before any authored script can execute.
@@ -275,7 +372,7 @@ defineLocked(window,'cherryApp',api);
 export function createMiniAppHtml(input: CreateMiniAppHtmlInput): string {
   const html = validateMiniAppHtml(input.html);
   const cspTag = `<meta http-equiv="Content-Security-Policy" content="${escapeAttribute(buildMiniAppCsp())}">`;
-  const hasViewport = /<meta\s[^>]*name\s*=\s*["']viewport["']/i.test(html);
+  const hasViewport = /<meta\s[^>]*name\s*=\s*["']viewport["']/i.test(stripHtmlComments(html));
   const viewportTag = hasViewport
     ? ''
     : '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">';
@@ -286,17 +383,17 @@ export function createMiniAppHtml(input: CreateMiniAppHtmlInput): string {
   })}</script>`;
   const injection = `<meta charset="utf-8">${cspTag}${viewportTag}${bridgeTag}`;
 
-  const headMatch = /<head(\s[^>]*)?>/i.exec(html);
-  if (headMatch) {
-    const insertAt = headMatch.index + headMatch[0].length;
-    return `${html.slice(0, insertAt)}${injection}${html.slice(insertAt)}`;
+  const target = findMiniAppInjectionTarget(html);
+  switch (target.kind) {
+    case 'after-head':
+      return `${html.slice(0, target.index)}${injection}${html.slice(target.index)}`;
+    case 'after-html':
+      return `${html.slice(0, target.index)}<head>${injection}</head>${html.slice(target.index)}`;
+    case 'before-script':
+      return `${html.slice(0, target.index)}<head>${injection}</head>${html.slice(target.index)}`;
+    case 'wrap':
+      return `<!doctype html><html><head>${injection}</head><body>${html}</body></html>`;
   }
-  const htmlTagMatch = /<html(\s[^>]*)?>/i.exec(html);
-  if (htmlTagMatch) {
-    const insertAt = htmlTagMatch.index + htmlTagMatch[0].length;
-    return `${html.slice(0, insertAt)}<head>${injection}</head>${html.slice(insertAt)}`;
-  }
-  return `<!doctype html><html><head>${injection}</head><body>${html}</body></html>`;
 }
 
 export function createMiniAppReceiveScript(response: MiniAppBridgeResponse): string {
