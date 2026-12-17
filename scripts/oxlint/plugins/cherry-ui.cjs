@@ -13,5 +13,6 @@ module.exports = {
     'no-numeric-font-weight': rules['no-numeric-font-weight'],
     'no-identical-ternary-style': rules['no-identical-ternary-style'],
     'no-square-press-background': rules['no-square-press-background'],
+    'no-flattenable-rounded-view': rules['no-flattenable-rounded-view'],
   },
 };

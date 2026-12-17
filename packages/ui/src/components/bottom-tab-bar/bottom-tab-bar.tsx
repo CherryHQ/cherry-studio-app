@@ -118,6 +118,7 @@ export function BottomTabBar<TValue extends string>({
                   ? 'bg-secondary-active/75 dark:bg-secondary-active items-center justify-center rounded-full'
                   : 'items-center justify-center rounded-full'
               }
+              collapsable={false}
               style={{ height: BOTTOM_TAB_BAR_PILL_HEIGHT, width: BOTTOM_TAB_BAR_PILL_WIDTH }}
             >
               {item.renderIcon({ isActive })}

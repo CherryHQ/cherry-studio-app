@@ -44,6 +44,7 @@ export type AgentPickerSheetProps = {
   onClose: () => void;
   onClosed?: () => void;
   open: boolean;
+  renderAvatar?: (agent: AgentPickerItem, size: number) => ReactNode;
   testID?: string;
   title?: string;
 };
@@ -62,6 +63,7 @@ export function AgentPickerSheet({
   onClose,
   onClosed,
   open,
+  renderAvatar,
   testID = 'agent-picker',
   title,
 }: AgentPickerSheetProps) {
@@ -197,6 +199,7 @@ export function AgentPickerSheet({
                 }
                 onEdit={editAgent}
                 onSelect={selectAgent}
+                renderAvatar={renderAvatar}
                 selected={isSelected(agent)}
               />
             ))}
@@ -221,11 +224,13 @@ function AgentPickerRowView({
   agent,
   onEdit,
   onSelect,
+  renderAvatar,
   selected,
 }: {
   agent: AgentPickerItem;
   onEdit?: (agentId: string) => void;
   onSelect: (agent: AgentPickerItem) => void;
+  renderAvatar?: (agent: AgentPickerItem, size: number) => ReactNode;
   selected: boolean;
 }) {
   const { t } = useTranslation();
@@ -259,15 +264,19 @@ function AgentPickerRowView({
         </>
       }
       onPress={() => onSelect(agent)}
-      renderAvatar={(size) => (
-        <AgentAvatar
-          avatar={agent.avatar}
-          emoji={agent.emoji}
-          name={agent.name}
-          size={size}
-          uri={agent.avatarUri}
-        />
-      )}
+      renderAvatar={(size) =>
+        renderAvatar ? (
+          renderAvatar(agent, size)
+        ) : (
+          <AgentAvatar
+            avatar={agent.avatar}
+            emoji={agent.emoji}
+            name={agent.name}
+            size={size}
+            uri={agent.avatarUri}
+          />
+        )
+      }
       selected={selected}
     />
   );

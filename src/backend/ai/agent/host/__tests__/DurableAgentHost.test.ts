@@ -11126,4 +11126,149 @@ describe('quoted requests through durable execution', () => {
     expect(internals.screenSuppressedRequests.size).toBe(0);
     expect(internals.statusListeners.size).toBe(0);
   });
+
+  test('rebuilds an idle working copy when crossing pure mode or changing pure instructions without duplicating preparation', async () => {
+    let agentMode: 'standard' | 'pure' = 'standard';
+    let agentInstructions = '  Stay brief.  ';
+    const ensured: RuntimeConversationConfiguration[] = [];
+    const resolveTools = jest.fn(async () => ({ tools: [], pluginGuides: [] }));
+    const f = fixture({
+      runtimeTools: { resolve: resolveTools },
+      agents: {
+        getAgent: async (id) =>
+          id === f.agentId
+            ? {
+                id,
+                name: 'Agent',
+                instructions: agentInstructions,
+                mode: agentMode,
+                model: configuration.model,
+                options: {},
+                toolApprovalMode: 'default',
+              }
+            : null,
+      },
+    });
+    const originalEnsure = f.conversations.ensureConversation;
+    const ensureSpy = jest.fn(
+      async (seed: Parameters<typeof originalEnsure>[0], signal?: AbortSignal) => {
+        ensured.push(seed.configuration);
+        return originalEnsure(seed, signal);
+      },
+    );
+    f.conversations.ensureConversation = ensureSpy;
+    f.conversations.configuration = async () => ensured.at(-1) ?? configuration;
+    const configureSpy = jest.fn(async () => {});
+    f.conversations.configure = configureSpy;
+    try {
+      await f.host.initialize();
+      const firstAnswerId = uuid();
+      await f.host.startSession({
+        sessionId: f.sessionId,
+        agentId: f.agentId,
+        userMessageId: uuid(),
+        assistantMessageId: firstAnswerId,
+        parts: [{ type: 'text', text: 'First question' }],
+      });
+      const firstTurn = (await f.conversations.message(runtimeLane(f.sessionId), firstAnswerId))!
+        .turn;
+      f.emit({
+        ...firstTurn,
+        status: 'completed',
+        parts: [{ id: 't1', type: 'text', text: 'First answer', state: 'done' }],
+      });
+      await settle();
+
+      agentMode = 'pure';
+      const secondAnswerId = uuid();
+      await f.host.submitMessage({
+        sessionId: f.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: secondAnswerId,
+        parts: [{ type: 'text', text: 'Second question' }],
+      });
+
+      expect(f.conversations.discardConversation).toHaveBeenCalledTimes(1);
+      expect(configureSpy).not.toHaveBeenCalled();
+      expect(ensureSpy).toHaveBeenCalledTimes(2);
+      expect(ensured[0]?.promptMode).toBeUndefined();
+      expect(ensured[1]).toMatchObject({
+        promptMode: 'raw',
+        instructions: 'Stay brief.',
+        initialInstructions: [],
+        tools: [],
+      });
+
+      const secondTurn = (await f.conversations.message(runtimeLane(f.sessionId), secondAnswerId))!
+        .turn;
+      f.emit({
+        ...secondTurn,
+        status: 'completed',
+        parts: [{ id: 't2', type: 'text', text: 'Second answer', state: 'done' }],
+      });
+      await settle();
+
+      // Same mode and same instructions stay native without rebuilding.
+      const thirdAnswerId = uuid();
+      await f.host.submitMessage({
+        sessionId: f.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: thirdAnswerId,
+        parts: [{ type: 'text', text: 'Third question' }],
+      });
+      expect(f.conversations.discardConversation).toHaveBeenCalledTimes(1);
+      expect(ensureSpy).toHaveBeenCalledTimes(2);
+      expect(configureSpy).toHaveBeenCalledTimes(1);
+
+      const thirdTurn = (await f.conversations.message(runtimeLane(f.sessionId), thirdAnswerId))!
+        .turn;
+      f.emit({
+        ...thirdTurn,
+        status: 'completed',
+        parts: [{ id: 't3', type: 'text', text: 'Third answer', state: 'done' }],
+      });
+      await settle();
+
+      // Clearing instructions in pure mode rebuilds cleanly instead of emitting a section-removal patch.
+      agentInstructions = '   ';
+      const fourthAnswerId = uuid();
+      await f.host.submitMessage({
+        sessionId: f.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: fourthAnswerId,
+        parts: [{ type: 'text', text: 'Fourth question' }],
+      });
+      expect(f.conversations.discardConversation).toHaveBeenCalledTimes(2);
+      expect(ensureSpy).toHaveBeenCalledTimes(3);
+      expect(configureSpy).toHaveBeenCalledTimes(1);
+      expect(ensured[2]).toMatchObject({
+        promptMode: 'raw',
+        instructions: '',
+      });
+
+      const fourthTurn = (await f.conversations.message(runtimeLane(f.sessionId), fourthAnswerId))!
+        .turn;
+      f.emit({
+        ...fourthTurn,
+        status: 'completed',
+        parts: [{ id: 't4', type: 'text', text: 'Fourth answer', state: 'done' }],
+      });
+      await settle();
+
+      // Switching pure -> standard discovers configured tools once (no double prepareDurableTurn + prepareTurn).
+      resolveTools.mockClear();
+      agentMode = 'standard';
+      await f.host.submitMessage({
+        sessionId: f.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Fifth question' }],
+      });
+      expect(resolveTools).toHaveBeenCalledTimes(1);
+      expect(ensureSpy).toHaveBeenCalledTimes(4);
+      expect(ensured[3]?.promptMode).toBeUndefined();
+    } finally {
+      await f.host.close();
+    }
+  });
 });

@@ -195,6 +195,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
   private readonly unsubscribe: () => void;
   private readonly appStateSubscription?: { remove(): void };
   private stopped = false;
+  private avatarsSupported?: boolean;
   private preparing = 0;
   private readonly downloadAttachment = createAttachmentDownloader();
   private uploadAbort?: { id: string; controller: AbortController };
@@ -595,6 +596,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
   private onConnectionChanged() {
     const { reason: _previousReason, ...rest } = this.state;
     this.state = { ...rest, ...this.lease.getSnapshot() };
+    this.avatarsSupported = undefined;
     for (const [sessionId, observation] of this.observations) {
       this.stopObservation(observation);
       this.withdrawTargets(sessionId, observation);
@@ -705,6 +707,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
     }
   }
   private syncCapabilities(session: DesktopSession) {
+    this.avatarsSupported = session.agentAvatarsVersion === 1;
     const preupload = session.agentAttachmentSelections === true;
     const attachments = preupload && session.agentUploadsVersion === 1;
     const sessionModelSelection = session.agentSessionModelSelection === true;
@@ -792,12 +795,16 @@ export class RemoteAgentScope implements RemoteAgentSource {
   }
   async listAgents(cursor: string | undefined, signal: AbortSignal) {
     const page = await this.request('agent.agents.list', { cursor }, signal);
-    return projectAgentPage(page);
+    return projectAgentPage(page, this.avatarsSupported === true);
   }
   peekAvatarUri(digest: string) {
-    return this.stopped || this.lease.signal.aborted
-      ? undefined
-      : peekCachedRemoteAvatarUri(digest);
+    if (this.stopped || this.lease.signal.aborted || this.avatarsSupported === false) {
+      return undefined;
+    }
+    if (this.state.status === 'ready' && this.avatarsSupported !== true) {
+      return undefined;
+    }
+    return peekCachedRemoteAvatarUri(digest);
   }
   async readAvatar(digest: string, caller?: AbortSignal): Promise<string | undefined> {
     const linked = caller ? linkAbortSignals([caller, this.lease.signal]) : undefined;
@@ -805,12 +812,34 @@ export class RemoteAgentScope implements RemoteAgentSource {
     try {
       this.assertActive();
       signal.throwIfAborted();
-      const session = await this.ready(signal);
-      if (session.agentAvatarsVersion !== 1) return undefined;
-      return await resolveRemoteAvatarUri(
-        digest,
-        (digest) => this.call(session, 'agent.avatars.read', { digest }, this.lease.signal),
-        signal,
+      if (this.avatarsSupported === false) return undefined;
+      if (this.avatarsSupported === undefined && this.state.status === 'ready') {
+        const session = await this.ready(signal);
+        this.assertActive();
+        signal.throwIfAborted();
+        this.avatarsSupported = session.agentAvatarsVersion === 1;
+        if (session.agentAvatarsVersion !== 1) return undefined;
+      }
+      return await this.reads.share(JSON.stringify(['avatar', digest]), signal, (sharedSignal) =>
+        resolveRemoteAvatarUri(
+          digest,
+          async (digest) => {
+            this.assertActive();
+            sharedSignal.throwIfAborted();
+            const session = await this.ready(sharedSignal);
+            this.assertActive();
+            sharedSignal.throwIfAborted();
+            this.avatarsSupported = session.agentAvatarsVersion === 1;
+            if (session.agentAvatarsVersion !== 1) return undefined;
+            return this.reads.run(sharedSignal, async () => {
+              this.assertActive();
+              sharedSignal.throwIfAborted();
+              return this.call(session, 'agent.avatars.read', { digest }, sharedSignal);
+            });
+          },
+          sharedSignal,
+          { dedupe: false },
+        ),
       );
     } catch {
       return undefined;

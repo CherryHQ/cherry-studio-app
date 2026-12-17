@@ -534,7 +534,7 @@ function ResolvedChatContent({
               highlight={quoteNavigation.highlight}
             >
               <McpAppConversationProvider
-                enabled={hasComposer && agent.agent?.mode !== 'minimal'}
+                enabled={hasComposer && agent.agent?.mode === 'standard'}
                 agentId={resolvedAgentId}
               >
                 {/* An organization Agent's composer and answer pickers follow its policy. */}
@@ -615,7 +615,7 @@ function ResolvedChatContent({
                               hasComposer && target.kind === 'draft' && agent.agent
                                 ? {
                                     modelId: agent.agent.model,
-                                    modelType: agent.agent.mode === 'minimal' ? 'text' : 'all',
+                                    modelType: agent.agent.mode === 'standard' ? 'all' : 'text',
                                     returnTo: chatReturnToHref(target),
                                   }
                                 : undefined

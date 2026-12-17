@@ -46,6 +46,7 @@ export function ComposerPill({
       <Animated.View style={animatedStyle}>
         <View
           className={className ? `rounded-full ${className}` : 'rounded-full bg-secondary'}
+          collapsable={false}
           style={pillStyle}
         >
           {icon ? <View className="shrink-0">{icon}</View> : null}

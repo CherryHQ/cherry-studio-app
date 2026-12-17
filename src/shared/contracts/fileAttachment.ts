@@ -24,6 +24,7 @@ export const FileAttachmentIssueSchema = z.strictObject({
     'image-ocr-unsupported',
     'parser-unavailable',
     'parser-unsupported',
+    'pure-images-only',
   ]),
   fileEntryId: FileEntryIdSchema.optional(),
   name: z.string().optional(),
@@ -165,6 +166,8 @@ function fileAttachmentDiagnostic(issue: FileAttachmentIssue): string {
       return 'The document parser is unavailable. Rebuild the development client or select the built-in parser.';
     case 'parser-unsupported':
       return `${name} is not supported by the selected document parser.`;
+    case 'pure-images-only':
+      return `${name} cannot be attached in pure mode; only images are supported.`;
     default:
       return `${name}: ${issue.code}`;
   }

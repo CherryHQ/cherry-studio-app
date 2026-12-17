@@ -223,6 +223,7 @@ function SectionItem({
               surfaceSpec.itemRadiusClassName,
               pressed && 'bg-secondary',
             )}
+            collapsable={false}
           >
             {content}
           </View>

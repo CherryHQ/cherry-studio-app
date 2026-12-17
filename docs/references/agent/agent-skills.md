@@ -3,7 +3,7 @@
 Standard mode exposes Skill discovery, installation, authoring and reading only when the selected model
 supports native function calling, matching Desktop's tool-catalog gate. Models without function
 calling still support ordinary chat and supported direct images; explicit Skill selections and
-management requests fail before discovery. Minimal mode does not use Skills. **Add in chat** and **Create Skill**
+management requests fail before discovery. Minimal and pure modes do not use Skills. **Add in chat** and **Create Skill**
 are offered only while the current Agent is in standard mode; without a current Agent it uses a
 standard-mode Agent, and opens the Agent list with setup guidance when none exists.
 

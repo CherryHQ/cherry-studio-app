@@ -98,7 +98,7 @@ export function ChatInputMenu({
     openPanel('workspace');
   }
 
-  if (mode === 'minimal') {
+  if (mode !== 'standard') {
     return (
       <ChatToolsMenu
         allowCreateFolder={false}
