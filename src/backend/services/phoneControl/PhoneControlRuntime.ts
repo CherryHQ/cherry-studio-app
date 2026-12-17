@@ -27,7 +27,7 @@ import {
   type PhoneControlTaskResult,
   type PhoneOperatorAgent,
 } from './PhoneOperatorAgent';
-import { detectPhoneTakeover } from './PhoneSafetyGuard';
+import { detectPhoneTakeover } from './phoneSafetyGuard';
 import { TaskGate } from './TaskGate';
 
 const logger = loggerService.withContext('PhoneControl');

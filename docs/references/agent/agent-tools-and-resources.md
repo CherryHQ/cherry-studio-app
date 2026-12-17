@@ -3,7 +3,8 @@
 > Status: as-built. Mobile Agent execution is device-local only.
 
 The system catalog ships device calendar and reminders, iOS HealthKit reads, location, web search and fetch, image
-generation, `download_file`, plain HTTP requests, Agent management, `ask_user_question`, `write_file`, `edit_file`, `read_file`,
+generation, `download_file`, plain HTTP requests, Android APK phone control (`phone_list_apps`,
+`phone_run_task`), Agent management, `ask_user_question`, `write_file`, `edit_file`, `read_file`,
 `create_document`, `create_workbook`, `create_presentation`, and
 the JavaScript capability `run_js`, all using the settled `ToolRef` and `{ value, artifacts }`
 contracts. For each turn the
@@ -1019,6 +1020,20 @@ All HTTP statuses are returned, including non-followed redirects and 4xx/5xx res
 64 KiB of response bytes are retained, dropping an incomplete trailing UTF-8 character. Network
 failures and timeouts do not prove that a write was not applied; the model must inspect resulting
 state before considering another write. No configuration page or credential management is added.
+
+## Android Phone Control
+
+`phone_list_apps` and `phone_run_task` are built-in Android APK tools, withheld unless the build is
+an enabled APK distribution, the native module is present, `feature.phone_control.enabled` is true,
+and the turn runs under interactive UI provenance (`UNKNOWN_RUN_PROVENANCE` / unattended turns
+deny device automation).
+
+- `phone_list_apps` has base approval `auto` (`effect: 'read'`) and returns non-blocked launcher
+  apps (`packageName`, `label`, `isSystemApp`) so the model can resolve a requested app before
+  starting a task or supplying `packageName` in background virtual-display mode.
+- `phone_run_task` has base approval `ask` with `autoApprovalEligible: false`; Cherry owns task
+  gating, 120-second per-action confirmation sheets for external/payment/unknown actions, human
+  takeover, blocklist enforcement, and lock-screen cleanup.
 
 ## User Questions
 

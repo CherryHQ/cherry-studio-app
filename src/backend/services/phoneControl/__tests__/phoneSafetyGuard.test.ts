@@ -13,7 +13,7 @@ import {
   classifyPhoneAction,
   detectPhoneTakeover,
   extractTransactionContext,
-} from '../PhoneSafetyGuard';
+} from '../phoneSafetyGuard';
 
 function node(fields: Partial<PhoneControlUiTreeNode>): PhoneControlUiTreeNode {
   return {

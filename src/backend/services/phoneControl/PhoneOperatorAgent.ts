@@ -25,7 +25,7 @@ import {
   hasMeaningfulUiTree,
   isShortSwipe,
   targetsAt,
-} from './PhoneSafetyGuard';
+} from './phoneSafetyGuard';
 import type { TaskGate } from './TaskGate';
 
 const point = z.object({ x: z.number().min(0), y: z.number().min(0) });
