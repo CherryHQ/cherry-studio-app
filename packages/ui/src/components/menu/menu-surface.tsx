@@ -6,7 +6,11 @@ import { cn } from '../../utils';
 import { pressSurface } from '../../utils/press-surface';
 import { SurfaceFrame } from '../surface/surface-frame/surface-frame';
 
-const elevatedContentStyle = { flexShrink: 1, maxHeight: '100%' } as const;
+const elevatedContentStyle = {
+  borderCurve: 'continuous',
+  flexShrink: 1,
+  maxHeight: '100%',
+} as const;
 
 /**
  * Floating menu material: official interactive-free Liquid Glass on iOS 26+

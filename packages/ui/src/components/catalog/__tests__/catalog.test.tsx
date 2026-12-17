@@ -189,11 +189,13 @@ describe('Catalog', () => {
     });
 
     const splitPressable = renderer!.root.find(
-      (node) => node.props?.testID === 'split-row' && typeof node.props?.className === 'string',
+      (node) => node.props?.testID === 'split-row' && typeof node.props?.children === 'function',
     );
-    expect(splitPressable.props.className).toContain('rounded-lg');
-    expect(splitPressable.props.className).toContain('border-continuous');
-    expect(splitPressable.props.className).toContain('active:bg-foreground/5');
+    expect(splitPressable.props.className).toContain('py-0.5 pl-1.5');
+    const splitPressed = splitPressable.props.children({ pressed: true });
+    expect(splitPressed.props.className).toContain('rounded-lg');
+    expect(splitPressed.props.className).toContain('border-continuous');
+    expect(splitPressed.props.className).toContain('bg-foreground/5');
 
     const sortablePressable = renderer!.root.find(
       (node) => node.props?.testID === 'sortable-row' && typeof node.props?.children === 'function',

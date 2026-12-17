@@ -53,6 +53,7 @@ describe('MenuSurface', () => {
     expect(surfaceFrame.props.tintClassName).toBeUndefined();
     expect(surfaceFrame.props.tintColor).toBeUndefined();
     expect(surfaceFrame.props.cornerRadius).toBe(32);
+    expect(surfaceFrame.props.style).toMatchObject({ borderCurve: 'continuous' });
   });
 
   it('falls back to the concentric rounded-4xl token radius when class resolution omits a number', () => {

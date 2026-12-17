@@ -88,6 +88,11 @@ type SectionSurface = 'card' | 'plain';
 
 const SectionSurfaceContext = createContext<SectionSurface>('card');
 
+/** Internal scope for card-framed rows rendered inside a plain Section (e.g. AudioOptions). */
+export function SectionCardSurface({ children }: { children: ReactNode }) {
+  return <SectionSurfaceContext value="card">{children}</SectionSurfaceContext>;
+}
+
 const itemDensityStyles: Record<SectionItemDensity, string> = {
   compact: 'py-2',
   comfortable: 'py-4',
@@ -220,7 +225,7 @@ function SectionItem({
         {({ pressed }) => (
           <View
             className={cn(
-              'min-h-10 flex-row items-center gap-3',
+              'min-h-9 flex-row items-center gap-3',
               innerPaddingX,
               itemInsetDensityStyles[density],
               surfaceSpec.itemRadiusClassName,

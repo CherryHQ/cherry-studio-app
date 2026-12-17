@@ -196,16 +196,19 @@ function Row({
   const secondary = <SecondaryAction action={action} split={split} />;
   if (split)
     return (
-      <View className="flex-row items-center py-0.5 pr-2 pl-1.5">
-        <Pressable
-          {...primary}
-          accessibilityRole="button"
-          className={cn(
-            'min-w-0 flex-1 flex-row items-center gap-3 px-2.5 py-2.5 active:bg-foreground/5',
-            pressSurface.card.itemRadiusClassName,
+      <View className="flex-row items-center pr-2">
+        <Pressable {...primary} accessibilityRole="button" className="min-w-0 flex-1 py-0.5 pl-1.5">
+          {({ pressed }) => (
+            <View
+              className={cn(
+                'flex-row items-center gap-3 px-2.5 py-2.5',
+                pressSurface.card.itemRadiusClassName,
+                pressed && 'bg-foreground/5',
+              )}
+            >
+              {content}
+            </View>
           )}
-        >
-          {content}
         </Pressable>
         {secondary}
       </View>

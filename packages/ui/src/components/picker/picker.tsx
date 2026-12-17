@@ -267,7 +267,7 @@ function Result({
             'flex-row items-center gap-3',
             pressSurface.list.itemRadiusClassName,
             compact ? 'min-h-10 py-1.5' : 'min-h-13 py-2',
-            hasDefaultInset ? 'px-3' : 'px-2',
+            hasDefaultInset && 'px-3',
             selected && 'bg-secondary',
             pressed && 'bg-secondary-active dark:bg-secondary-active/50',
           )}

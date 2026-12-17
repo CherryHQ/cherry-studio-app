@@ -36,15 +36,23 @@ describe('Picker.Result press surface geometry', () => {
     expect(pressable.props.className).toContain('px-2 py-0.5');
     expect(pressable.props.style).toEqual({ paddingRight: 24 });
 
+    const restingSurface = pressable.props.children({ pressed: false });
+    const restingClasses = String(restingSurface.props.className).split(/\s+/);
+    expect(restingClasses).toContain('rounded-xl');
+    expect(restingClasses).toContain('border-continuous');
+    expect(restingClasses).toContain('bg-secondary');
+    expect(restingClasses).not.toContain('bg-secondary-active');
+    expect(restingSurface.props.style).toEqual({ paddingRight: 12 });
+
     const pressedSurface = pressable.props.children({ pressed: true });
-    expect(pressedSurface.props.className).toContain('rounded-xl');
-    expect(pressedSurface.props.className).toContain('border-continuous');
-    expect(pressedSurface.props.className).toContain('bg-secondary');
-    expect(pressedSurface.props.className).toContain('bg-secondary-active');
+    const pressedClasses = String(pressedSurface.props.className).split(/\s+/);
+    expect(pressedClasses).toContain('rounded-xl');
+    expect(pressedClasses).toContain('border-continuous');
+    expect(pressedClasses).toContain('bg-secondary-active');
     expect(pressedSurface.props.style).toEqual({ paddingRight: 12 });
   });
 
-  it('keeps embedded contentInset="none" rows rounded without negative horizontal bleed', () => {
+  it('keeps embedded contentInset="none" rows flush with zero added horizontal padding while preserving trailingInset', () => {
     act(() => {
       renderer = create(
         <Picker.Result
@@ -56,6 +64,7 @@ describe('Picker.Result press surface geometry', () => {
           multiple={false}
           onPress={jest.fn()}
           selected={false}
+          trailingInset={28}
         />,
       );
     });
@@ -66,11 +75,16 @@ describe('Picker.Result press surface geometry', () => {
     );
     expect(pressable.props.className).toContain('py-0.5');
     expect(pressable.props.className).not.toContain('px-2');
+    expect(pressable.props.style).toBeUndefined();
 
     const pressedSurface = pressable.props.children({ pressed: true });
-    expect(pressedSurface.props.className).toContain('rounded-xl');
-    expect(pressedSurface.props.className).toContain('border-continuous');
-    expect(pressedSurface.props.className).toContain('px-2');
+    const pressedClasses = String(pressedSurface.props.className).split(/\s+/);
+    expect(pressedClasses).toContain('rounded-xl');
+    expect(pressedClasses).toContain('border-continuous');
+    expect(pressedClasses).toContain('bg-secondary-active');
+    expect(pressedClasses).not.toContain('px-2');
+    expect(pressedClasses).not.toContain('px-3');
     expect(pressedSurface.props.className).not.toContain('-mx-');
+    expect(pressedSurface.props.style).toEqual({ paddingRight: 28 });
   });
 });

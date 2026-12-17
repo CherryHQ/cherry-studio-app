@@ -58,12 +58,28 @@ const uiFile = 'packages/ui/src/components/example.tsx';
 const squarePressBlocked = [
   '<Pressable className="px-4 py-3 active:bg-secondary" />;',
   '<Pressable className="rounded-none px-4 active:bg-secondary-active" />;',
+  '<Pressable className="rounded-t-xl px-4 active:bg-secondary" />;',
+  '<Pressable className="rounded-[0px] px-4 active:bg-secondary" />;',
+  '<Pressable className="active:rounded-none rounded-xl active:bg-secondary" />;',
+  '<Pressable className={cn(hasRadius && "rounded-xl", "active:bg-secondary")} />;',
+  '<Pressable className={cn(isPill && "rounded-full", !isPill && "active:bg-secondary")} />;',
   '<View className={cn("px-4 py-3", pressed && "bg-secondary")} />;',
+  '<View className={cn("px-4 py-3", pressed && !disabled && "bg-secondary")} />;',
+  '<View className={pressed ? "bg-secondary" : "rounded-xl"} />;',
   '<View className={`${pressed ? "bg-foreground/5" : ""} px-4`} />;',
+  '<Pressable className={cn({ "active:bg-secondary": enabled })} />;',
+  '<View className={cn({ "bg-secondary": pressed })} />;',
+  '<View className={cn("rounded-xl", { "rounded-none": flat, "bg-secondary": pressed })} />;',
 ];
 
 const squarePressAllowed = [
   '<Pressable className="rounded-2xl border-continuous px-3 py-2 active:bg-secondary-active" />;',
+  '<Pressable className="rounded-t-xl rounded-b-xl active:bg-secondary" />;',
+  '<Pressable className={cn(variant === "pill" && "rounded-full", variant === "pill" && "active:bg-secondary/60")} />;',
+  '<View className={pressed ? "bg-secondary rounded-xl" : "rounded-none"} />;',
+  '<View className={cn("rounded-xl", { "bg-secondary": pressed })} />;',
+  '<View className={cn("rounded-xl", pressed && !disabled && "bg-secondary")} />;',
+  '<View className={cn(!pressed && selected && "bg-secondary")} />;',
   '<View className={cn("px-2.5 py-2.5", pressSurface.card.itemRadiusClassName, pressed && "bg-secondary")} />;',
   '<Pressable className="px-4 py-3 active:opacity-60" />;',
   'const base = "rounded-full px-3"; <Pressable className={cn(base, !disabled && "active:bg-secondary-active")} />;',
