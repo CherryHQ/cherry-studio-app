@@ -1,22 +1,24 @@
 import type { ReactNode } from 'react';
-import { View } from 'react-native';
+import { TextInput, View } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { FULL_IMAGE_CROP } from '../crop-geometry';
 import { ImageEditor } from '../image-editor';
-import type { ImageEditorLabels } from '../image-editor.types';
+import type { ImageEditorLabels, ImageEditorTab } from '../image-editor.types';
 
 type PanEvent = {
   translationX: number;
   translationY: number;
   numberOfPointers: number;
+  x?: number;
+  y?: number;
   absoluteX?: number;
   absoluteY?: number;
 };
 type PanHandlers = {
-  onBegin: (event: { absoluteX?: number; absoluteY?: number }) => void;
+  onBegin: (event: { x?: number; y?: number; absoluteX?: number; absoluteY?: number }) => void;
   onStart: () => void;
   onTouchesDown: (event: {
     numberOfTouches: number;
@@ -26,19 +28,28 @@ type PanHandlers = {
   onEnd: (event: PanEvent, success: boolean) => void;
   onFinalize: (event: PanEvent, success: boolean) => void;
 };
+type TapHandlers = {
+  onEnd?: (event: { x: number; y: number }, success: boolean) => void;
+  onFinalize?: (event: unknown, success: boolean) => void;
+};
 const mockCreateSharedValue = jest.fn((value: unknown) => ({ value }));
 const mockPanMinDistance = jest.fn();
 
 jest.mock('react-native-gesture-handler', () => ({
   Gesture: {
     Race: (...gestures: object[]) => gestures,
+    Exclusive: (...gestures: object[]) => gestures,
     Tap: () => {
-      const tap = {
-        enabled: () => tap,
-        maxDuration: () => tap,
-        runOnJS: () => tap,
-        onFinalize: () => tap,
-      };
+      const target: { handlers: TapHandlers } = { handlers: {} };
+      const tap = new Proxy(target, {
+        get: (obj, prop: string) => {
+          if (prop === 'handlers') return obj.handlers;
+          return (argument: unknown) => {
+            if (prop.startsWith('on')) Object.assign(obj.handlers, { [prop]: argument });
+            return tap;
+          };
+        },
+      });
       return tap;
     },
     Pan: () => {
@@ -97,6 +108,7 @@ jest.mock('../image-crop-preview/image-crop-preview', () => {
 const labels: ImageEditorLabels = {
   cancel: 'Cancel',
   done: 'Done',
+  confirm: 'Done',
   loading: 'Loading',
   saving: 'Saving',
   title: 'Crop',
@@ -106,6 +118,8 @@ const labels: ImageEditorLabels = {
   redo: 'Redo',
   aspect: 'Crop',
   aspectRatio: 'Aspect ratio',
+  adjust: 'Adjust',
+  annotate: 'Annotate',
   direction: 'Direction',
   perspective: 'Perspective',
   compare: 'Compare',
@@ -125,19 +139,41 @@ const labels: ImageEditorLabels = {
   cropRight: 'Right edge',
   cropTop: 'Top edge',
   cropBottom: 'Bottom edge',
+  clearAnnotations: 'Clear annotations',
+  toolFreehand: 'Draw',
+  toolArrow: 'Arrow',
+  toolRect: 'Rectangle',
+  toolMosaic: 'Mosaic',
+  toolText: 'Text',
+  mosaicPixelate: 'Pixelate',
+  mosaicSolid: 'Solid',
+  mosaicBrush: 'Brush',
+  mosaicRect: 'Box',
+  colorRed: 'Red',
+  colorYellow: 'Yellow',
+  colorWhite: 'White',
+  colorBlack: 'Black',
+  strokeThin: 'Thin stroke',
+  strokeMedium: 'Medium stroke',
+  strokeThick: 'Thick stroke',
+  textPlaceholder: 'Add label…',
+  textHint: 'Tap image to add label',
+  textEdit: 'Edit label',
+  textDelete: 'Delete label',
 };
 
 let renderer: ReactTestRenderer;
 const onSubmit = jest.fn();
 const onCancel = jest.fn();
 
-function loadEditor(mode?: 'crop') {
+function loadEditor(mode?: 'crop', initialTab?: ImageEditorTab) {
   act(() => {
     renderer = create(
       <ImageEditor
         uri="file:///camera.jpg"
         labels={labels}
         mode={mode}
+        initialTab={initialTab}
         getGeometry={(_edit, source) => ({
           ...source,
           bounds: FULL_IMAGE_CROP,
@@ -181,6 +217,17 @@ function cropPan(): PanHandlers {
     .handlers;
 }
 
+function annotateGesture(): { pan: PanHandlers; tap?: TapHandlers } {
+  const detector = renderer.root
+    .findAllByType(GestureDetector)
+    .find(({ props }) => props.children.props.testID === 'image-annotate-canvas')!;
+  const gesture = detector.props.gesture;
+  if (Array.isArray(gesture)) {
+    return { pan: gesture[0].handlers as PanHandlers, tap: gesture[1].handlers as TapHandlers };
+  }
+  return { pan: gesture.handlers as PanHandlers };
+}
+
 function displayedCrop() {
   const index = mockCreateSharedValue.mock.calls.findIndex(
     ([initial]) => initial === FULL_IMAGE_CROP,
@@ -200,9 +247,9 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-test('crop mode submits the initial full frame and omits direction and perspective', () => {
+test('crop mode submits the initial full frame and omits adjust and annotate tabs', () => {
   loadEditor('crop');
-  for (const label of [labels.direction, labels.perspective]) {
+  for (const label of [labels.adjust, labels.annotate, labels.direction, labels.perspective]) {
     expect(renderer.root.findAllByProps({ accessibilityLabel: label })).toHaveLength(0);
   }
   pressDone();
@@ -354,15 +401,139 @@ test('accessibility actions increment and decrement the crop edge', () => {
   expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ crop: FULL_IMAGE_CROP }));
 });
 
-test('default edit mode cancels on Done when the image is untouched', () => {
+test('default edit mode exposes Crop, Adjust (Rotate/Perspective), and Annotate tabs and cancels when untouched', () => {
   loadEditor();
+  expect(
+    renderer.root.findAllByProps({ accessibilityLabel: labels.aspect }).length,
+  ).toBeGreaterThan(0);
+  expect(
+    renderer.root.findAllByProps({ accessibilityLabel: labels.adjust }).length,
+  ).toBeGreaterThan(0);
+  expect(
+    renderer.root.findAllByProps({ accessibilityLabel: labels.annotate }).length,
+  ).toBeGreaterThan(0);
+
+  act(() => findAction(labels.adjust).props.onPress());
   expect(
     renderer.root.findAllByProps({ accessibilityLabel: labels.direction }).length,
   ).toBeGreaterThan(0);
   expect(
     renderer.root.findAllByProps({ accessibilityLabel: labels.perspective }).length,
   ).toBeGreaterThan(0);
+
   pressDone();
   expect(onCancel).toHaveBeenCalledTimes(1);
   expect(onSubmit).not.toHaveBeenCalled();
+});
+
+test('annotate mode draws freehand, arrow, rect, mosaic, and text annotations with undo/redo/clear/compare', () => {
+  loadEditor(undefined, 'annotate');
+  expect(findAction(labels.clearAnnotations).props.disabled).toBe(true);
+
+  // 1. Freehand stroke in red.
+  act(() => {
+    const { pan } = annotateGesture();
+    pan.onBegin({ x: 20, y: 20 });
+    pan.onUpdate({ x: 100, y: 80, translationX: 80, translationY: 60, numberOfPointers: 1 });
+    pan.onEnd({ x: 100, y: 80, translationX: 80, translationY: 60, numberOfPointers: 1 }, true);
+    pan.onFinalize(
+      { x: 100, y: 80, translationX: 80, translationY: 60, numberOfPointers: 1 },
+      true,
+    );
+  });
+  expect(findAction(labels.clearAnnotations).props.disabled).toBe(false);
+  expect(findAction(labels.undo).props.disabled).toBe(false);
+
+  // 2. Multi-touch cancels an active arrow stroke without committing.
+  act(() => findAction(labels.toolArrow).props.onPress());
+  act(() => findAction(labels.colorYellow).props.onPress());
+  act(() => {
+    const { pan } = annotateGesture();
+    pan.onBegin({ x: 40, y: 40 });
+    pan.onTouchesDown({ numberOfTouches: 2 });
+    pan.onEnd({ x: 140, y: 140, translationX: 100, translationY: 100, numberOfPointers: 1 }, true);
+    pan.onFinalize(
+      { x: 140, y: 140, translationX: 100, translationY: 100, numberOfPointers: 1 },
+      true,
+    );
+  });
+
+  // 3. Draw a committed arrow, then a solid mosaic box.
+  act(() => {
+    const { pan } = annotateGesture();
+    pan.onBegin({ x: 40, y: 40 });
+    pan.onUpdate({ x: 140, y: 140, translationX: 100, translationY: 100, numberOfPointers: 1 });
+    pan.onEnd({ x: 140, y: 140, translationX: 100, translationY: 100, numberOfPointers: 1 }, true);
+    pan.onFinalize(
+      { x: 140, y: 140, translationX: 100, translationY: 100, numberOfPointers: 1 },
+      true,
+    );
+  });
+
+  act(() => findAction(labels.toolMosaic).props.onPress());
+  act(() => findAction(labels.mosaicSolid).props.onPress());
+  act(() => findAction(labels.mosaicRect).props.onPress());
+  act(() => {
+    const { pan } = annotateGesture();
+    pan.onBegin({ x: 10, y: 150 });
+    pan.onUpdate({ x: 110, y: 190, translationX: 100, translationY: 40, numberOfPointers: 1 });
+    pan.onEnd({ x: 110, y: 190, translationX: 100, translationY: 40, numberOfPointers: 1 }, true);
+    pan.onFinalize(
+      { x: 110, y: 190, translationX: 100, translationY: 40, numberOfPointers: 1 },
+      true,
+    );
+  });
+
+  // 4. Add a text label via tap and confirm composer.
+  act(() => findAction(labels.toolText).props.onPress());
+  act(() => {
+    annotateGesture().tap?.onEnd?.({ x: 100, y: 60 }, true);
+  });
+  const input = renderer.root.findByType(TextInput);
+  act(() => input.props.onChangeText('Bug here'));
+  const confirmButtons = renderer.root
+    .findAllByProps({ accessibilityLabel: labels.confirm })
+    .filter((button) => typeof button.props.onPress === 'function');
+  act(() => confirmButtons.at(-1)!.props.onPress());
+
+  // 5. Hold-to-compare disables tools while pressed and releases cleanly.
+  const compare = renderer.root.findAllByProps({ accessibilityLabel: labels.compare })[0];
+  act(() => compare.props.onPressIn());
+  expect(findAction(labels.clearAnnotations).props.disabled).toBe(true);
+  act(() => compare.props.onPressOut());
+  expect(findAction(labels.clearAnnotations).props.disabled).toBe(false);
+
+  // 6. Clear annotations removes them in one undoable step; Undo brings all 4 back.
+  act(() => findAction(labels.clearAnnotations).props.onPress());
+  expect(findAction(labels.clearAnnotations).props.disabled).toBe(true);
+  act(() => findAction(labels.undo).props.onPress());
+  expect(findAction(labels.clearAnnotations).props.disabled).toBe(false);
+
+  pressDone();
+  expect(onSubmit).toHaveBeenCalledTimes(1);
+  const submitted = onSubmit.mock.calls[0][0];
+  expect(submitted.annotations).toHaveLength(4);
+  expect(submitted.annotations.map((item: { kind: string }) => item.kind)).toEqual([
+    'freehand',
+    'arrow',
+    'mosaic',
+    'text',
+  ]);
+  expect(submitted.annotations[1]).toMatchObject({
+    kind: 'arrow',
+    color: 'yellow',
+    start: { x: 0.2, y: 0.2 },
+    end: { x: 0.7, y: 0.7 },
+  });
+  expect(submitted.annotations[2]).toMatchObject({
+    kind: 'mosaic',
+    style: 'solid',
+    shape: 'rect',
+    color: 'black',
+  });
+  expect(submitted.annotations[3]).toMatchObject({
+    kind: 'text',
+    text: 'Bug here',
+    position: { x: 0.5, y: 0.3 },
+  });
 });

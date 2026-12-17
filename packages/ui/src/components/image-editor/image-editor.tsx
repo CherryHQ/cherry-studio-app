@@ -4,26 +4,45 @@ import CropIcon from '@cherrystudio/app-icons/icons/crop';
 import EyeIcon from '@cherrystudio/app-icons/icons/eye';
 import FlipHorizontalIcon from '@cherrystudio/app-icons/icons/flip-horizontal';
 import FlipVerticalIcon from '@cherrystudio/app-icons/icons/flip-vertical';
+import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
 import RedoIcon from '@cherrystudio/app-icons/icons/redo-2';
 import RotateCwIcon from '@cherrystudio/app-icons/icons/rotate-cw';
 import SlidersHorizontalIcon from '@cherrystudio/app-icons/icons/sliders-horizontal';
 import UndoIcon from '@cherrystudio/app-icons/icons/undo-2';
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 
+import { haptics } from '../../haptics';
 import { Image } from '../image';
 import { ActionMenu } from '../menu';
+import {
+  createAnnotationId,
+  MAX_ANNOTATIONS,
+  scaleTextFontRatioForCrop,
+  TEXT_FONT_RATIOS,
+  type AnnotationColorId,
+  type AnnotationStrokeSize,
+  type AnnotationTool,
+  type ImageAnnotationItem,
+  type MosaicShape,
+  type MosaicStyle,
+  type NormalizedPoint,
+  type TextAnnotation,
+} from './annotations';
 import { fitCrop, INITIAL_IMAGE_EDIT, mirrorImageEdit, rotateImageEdit } from './crop-geometry';
 import { ImageAdjustmentSlider } from './image-adjustment-slider';
+import { ImageAnnotateCanvas } from './image-annotate-canvas';
+import { AnnotationTextComposer, ImageAnnotationToolbar } from './image-annotation-toolbar';
 import { ImageCropCanvas } from './image-crop-canvas';
 import type {
   ImageCrop,
   ImageEdit,
   ImageEditGeometry,
   ImageEditorLabels,
+  ImageEditorTab,
 } from './image-editor.types';
 
-type Tool = 'aspect' | 'direction' | 'perspective';
+type AdjustSection = 'direction' | 'perspective';
 type Aspect =
   | 'free'
   | 'original'
@@ -35,6 +54,8 @@ type Aspect =
   | '9:16'
   | '16:9';
 type Snapshot = { edit: ImageEdit; aspect: Aspect };
+type TextDraft = { id?: string; position: NormalizedPoint; text: string };
+
 const INITIAL_SNAPSHOT: Snapshot = { edit: INITIAL_IMAGE_EDIT, aspect: 'free' };
 const ASPECTS: readonly Aspect[] = [
   'free',
@@ -48,10 +69,10 @@ const ASPECTS: readonly Aspect[] = [
   '16:9',
 ];
 const QUICK_ASPECTS: readonly Aspect[] = ['free', 'original', '1:1', '3:4', '16:9'];
-const TOOLS = [
-  { value: 'aspect', Icon: CropIcon },
-  { value: 'direction', Icon: RotateCwIcon },
-  { value: 'perspective', Icon: SlidersHorizontalIcon },
+const MODE_TABS = [
+  { value: 'crop', Icon: CropIcon, labelKey: 'aspect' },
+  { value: 'adjust', Icon: SlidersHorizontalIcon, labelKey: 'adjust' },
+  { value: 'annotate', Icon: PencilIcon, labelKey: 'annotate' },
 ] as const;
 const ROTATED_ASPECTS: Record<Aspect, Aspect> = {
   free: 'free',
@@ -65,12 +86,25 @@ const ROTATED_ASPECTS: Record<Aspect, Aspect> = {
   '16:9': '9:16',
 };
 
-/** Local editing and history; the caller supplies the geometry shared with its pixel writer. */
+function withAnnotations(
+  baseEdit: ImageEdit,
+  annotations: readonly ImageAnnotationItem[],
+): ImageEdit {
+  if (annotations.length === 0) {
+    if (!baseEdit.annotations) return baseEdit;
+    const { annotations: _omitted, ...rest } = baseEdit;
+    return rest;
+  }
+  return { ...baseEdit, annotations };
+}
+
+/** Local editing, annotation, and history; the caller supplies the geometry shared with its pixel writer. */
 export function ImageEditor({
   uri,
   labels,
   getGeometry,
   mode = 'edit',
+  initialTab = 'crop',
   isSaving = false,
   onCancel,
   onSubmit,
@@ -80,6 +114,7 @@ export function ImageEditor({
   labels: ImageEditorLabels;
   getGeometry: (edit: ImageEdit, source: { width: number; height: number }) => ImageEditGeometry;
   mode?: 'edit' | 'crop';
+  initialTab?: ImageEditorTab;
   isSaving?: boolean;
   onCancel: () => void;
   onSubmit: (edit: ImageEdit) => void;
@@ -93,13 +128,25 @@ export function ImageEditor({
     future: [] as Snapshot[],
   });
   const [preview, setPreview] = useState<ImageEdit | null>(null);
-  const [tool, setTool] = useState<Tool>('aspect');
+  const [tab, setTab] = useState<ImageEditorTab>(mode === 'crop' ? 'crop' : initialTab);
+  const [adjustSection, setAdjustSection] = useState<AdjustSection>('direction');
+  const [annotationTool, setAnnotationTool] = useState<AnnotationTool>('freehand');
+  const [annotationColor, setAnnotationColor] = useState<AnnotationColorId>('red');
+  const [mosaicColor, setMosaicColor] = useState<AnnotationColorId>('black');
+  const [annotationStrokeSize, setAnnotationStrokeSize] = useState<AnnotationStrokeSize>('medium');
+  const [mosaicStyle, setMosaicStyle] = useState<MosaicStyle>('pixelate');
+  const [mosaicShape, setMosaicShape] = useState<MosaicShape>('brush');
+  const [textDraft, setTextDraft] = useState<TextDraft | null>(null);
   const [isComparing, setIsComparing] = useState(false);
   const [isDraggingCrop, setIsDraggingCrop] = useState(false);
+  const [isDrawingAnnotation, setIsDrawingAnnotation] = useState(false);
   const [isPreviewReady, setIsPreviewReady] = useState(true);
+  const annotationSeqRef = useRef(1);
   const screen = useWindowDimensions();
+
   const { aspect } = history.present;
   const edit = preview ?? history.present.edit;
+  const annotations = edit.annotations ?? [];
   const geometry = useMemo(
     () => (sourceSize ? getGeometry(edit, sourceSize) : null),
     [edit, getGeometry, sourceSize],
@@ -107,9 +154,18 @@ export function ImageEditor({
   const ready =
     sourceSize !== null && geometry !== null && viewport.width > 0 && viewport.height > 0;
   const disabled = isSaving || !ready;
-  const compareDisabled = disabled || preview !== null || isDraggingCrop || !isPreviewReady;
+  const isInteracting = isDraggingCrop || isDrawingAnnotation;
+  const compareDisabled = disabled || preview !== null || isInteracting || !isPreviewReady;
   const actionDisabled = compareDisabled || isComparing;
   const dirty = JSON.stringify(edit) !== JSON.stringify(INITIAL_IMAGE_EDIT);
+  const activeColor = annotationTool === 'mosaic' ? mosaicColor : annotationColor;
+
+  const nextAnnotationId = useCallback(() => {
+    const id = createAnnotationId(annotationSeqRef.current);
+    annotationSeqRef.current += 1;
+    return id;
+  }, []);
+
   const aspectRatio = (nextAspect: Aspect, nextEdit: ImageEdit): number | undefined => {
     if (nextAspect === 'free' || !sourceSize) return undefined;
     if (nextAspect === 'original')
@@ -147,7 +203,120 @@ export function ImageEditor({
     },
     [aspect],
   );
+  const commitEdit = useCallback((transform: (currentEdit: ImageEdit) => ImageEdit) => {
+    setPreview(null);
+    setHistory((current) => {
+      const nextEdit = transform(current.present.edit);
+      const next = { edit: nextEdit, aspect: current.present.aspect };
+      if (JSON.stringify(next) === JSON.stringify(current.present)) return current;
+      return { past: [...current.past.slice(-49), current.present], present: next, future: [] };
+    });
+  }, []);
   const commitCrop = useCallback((crop: ImageCrop) => commit({ ...edit, crop }), [commit, edit]);
+
+  const handleAddAnnotation = useCallback(
+    (item: ImageAnnotationItem) => {
+      commitEdit((currentEdit) => {
+        const current = currentEdit.annotations ?? [];
+        if (current.length >= MAX_ANNOTATIONS) return currentEdit;
+        return withAnnotations(currentEdit, [...current, item]);
+      });
+    },
+    [commitEdit],
+  );
+
+  const handleMoveTextAnnotation = useCallback(
+    (id: string, position: NormalizedPoint) => {
+      commitEdit((currentEdit) => {
+        const current = currentEdit.annotations ?? [];
+        const next = current.map((item) =>
+          item.kind === 'text' && item.id === id ? { ...item, position } : item,
+        );
+        return withAnnotations(currentEdit, next);
+      });
+    },
+    [commitEdit],
+  );
+
+  const handleClearAnnotations = useCallback(() => {
+    setTextDraft(null);
+    commitEdit((currentEdit) => withAnnotations(currentEdit, []));
+  }, [commitEdit]);
+
+  const handleSelectColor = useCallback(
+    (color: AnnotationColorId) => {
+      if (annotationTool === 'mosaic') {
+        setMosaicColor(color);
+      } else {
+        setAnnotationColor(color);
+      }
+    },
+    [annotationTool],
+  );
+
+  const handleTapTextCanvas = useCallback((position: NormalizedPoint) => {
+    setTextDraft({ position, text: '' });
+  }, []);
+
+  const handleSelectTextAnnotation = useCallback((item: TextAnnotation) => {
+    setAnnotationColor(item.color);
+    setTextDraft({ id: item.id, position: item.position, text: item.text });
+  }, []);
+
+  const handleConfirmTextDraft = useCallback(() => {
+    if (!textDraft || !geometry) {
+      setTextDraft(null);
+      return;
+    }
+    const trimmed = textDraft.text.trim();
+    if (trimmed.length === 0) {
+      setTextDraft(null);
+      return;
+    }
+    commitEdit((currentEdit) => {
+      const current = currentEdit.annotations ?? [];
+      const fontSize = scaleTextFontRatioForCrop(
+        TEXT_FONT_RATIOS[annotationStrokeSize],
+        currentEdit.crop,
+        geometry.width,
+        geometry.height,
+      );
+      if (textDraft.id) {
+        const next = current.map((item) =>
+          item.kind === 'text' && item.id === textDraft.id
+            ? { ...item, text: trimmed, color: annotationColor, fontSize }
+            : item,
+        );
+        return withAnnotations(currentEdit, next);
+      }
+      if (current.length >= MAX_ANNOTATIONS) return currentEdit;
+      const nextItem: TextAnnotation = {
+        id: nextAnnotationId(),
+        kind: 'text',
+        color: annotationColor,
+        fontSize,
+        position: textDraft.position,
+        text: trimmed,
+      };
+      return withAnnotations(currentEdit, [...current, nextItem]);
+    });
+    setTextDraft(null);
+  }, [annotationColor, annotationStrokeSize, commitEdit, geometry, nextAnnotationId, textDraft]);
+
+  const handleDeleteTextDraft = useCallback(() => {
+    if (!textDraft?.id) {
+      setTextDraft(null);
+      return;
+    }
+    const targetId = textDraft.id;
+    commitEdit((currentEdit) => {
+      const current = currentEdit.annotations ?? [];
+      const next = current.filter((item) => item.id !== targetId);
+      return withAnnotations(currentEdit, next);
+    });
+    setTextDraft(null);
+  }, [commitEdit, textDraft]);
+
   const physicalRatio = aspectRatio(aspect, edit);
   const normalizedRatio =
     geometry && physicalRatio ? (physicalRatio * geometry.height) / geometry.width : undefined;
@@ -191,6 +360,7 @@ export function ImageEditor({
           </Text>
         </Pressable>
       </View>
+
       <View className="flex-1 px-4 py-1">
         <View
           className="flex-1 items-center justify-center"
@@ -199,22 +369,48 @@ export function ImageEditor({
           }
         >
           {ready ? (
-            <ImageCropCanvas
-              key={uri}
-              disabled={isSaving || isComparing || preview !== null || !isPreviewReady}
-              isDragging={isDraggingCrop}
-              edit={edit}
-              geometry={geometry}
-              ratio={normalizedRatio}
-              labels={labels}
-              source={{ uri, ...sourceSize }}
-              width={viewport.width}
-              height={viewport.height}
-              onChange={commitCrop}
-              onDragStateChange={setIsDraggingCrop}
-              onPreviewReadyChange={setIsPreviewReady}
-              onError={onError}
-            />
+            tab === 'annotate' && mode === 'edit' ? (
+              <ImageAnnotateCanvas
+                key={`annotate-${uri}`}
+                disabled={isSaving || isComparing || preview !== null || !isPreviewReady}
+                edit={edit}
+                geometry={geometry}
+                source={{ uri, ...sourceSize }}
+                width={viewport.width}
+                height={viewport.height}
+                activeTool={annotationTool}
+                activeColor={activeColor}
+                activeStrokeSize={annotationStrokeSize}
+                mosaicStyle={mosaicStyle}
+                mosaicShape={mosaicShape}
+                selectedTextId={textDraft?.id ?? null}
+                nextAnnotationId={nextAnnotationId}
+                onAddAnnotation={handleAddAnnotation}
+                onMoveTextAnnotation={handleMoveTextAnnotation}
+                onTapTextCanvas={handleTapTextCanvas}
+                onSelectTextAnnotation={handleSelectTextAnnotation}
+                onDrawingStateChange={setIsDrawingAnnotation}
+                onPreviewReadyChange={setIsPreviewReady}
+                onError={onError}
+              />
+            ) : (
+              <ImageCropCanvas
+                key={uri}
+                disabled={isSaving || isComparing || preview !== null || !isPreviewReady}
+                isDragging={isDraggingCrop}
+                edit={edit}
+                geometry={geometry}
+                ratio={normalizedRatio}
+                labels={labels}
+                source={{ uri, ...sourceSize }}
+                width={viewport.width}
+                height={viewport.height}
+                onChange={commitCrop}
+                onDragStateChange={setIsDraggingCrop}
+                onPreviewReadyChange={setIsPreviewReady}
+                onError={onError}
+              />
+            )
           ) : (
             <>
               <Image
@@ -247,6 +443,7 @@ export function ImageEditor({
           ) : null}
         </View>
       </View>
+
       <View className="flex-row items-center justify-between px-4">
         <View className="flex-row">
           <UtilityAction
@@ -254,6 +451,7 @@ export function ImageEditor({
             disabled={actionDisabled || history.past.length === 0}
             onPress={() => {
               setPreview(null);
+              setTextDraft(null);
               setHistory((current) =>
                 current.past.length
                   ? {
@@ -272,6 +470,7 @@ export function ImageEditor({
             disabled={actionDisabled || history.future.length === 0}
             onPress={() => {
               setPreview(null);
+              setTextDraft(null);
               setHistory((current) =>
                 current.future.length
                   ? {
@@ -306,15 +505,19 @@ export function ImageEditor({
             accessibilityRole="button"
             accessibilityState={{ disabled: actionDisabled || !dirty }}
             disabled={actionDisabled || !dirty}
-            onPress={() => commit(INITIAL_IMAGE_EDIT, 'free')}
+            onPress={() => {
+              setTextDraft(null);
+              commit(INITIAL_IMAGE_EDIT, 'free');
+            }}
             className="min-h-11 min-w-11 items-center justify-center px-1 active:opacity-70 disabled:opacity-40"
           >
             <Text className="text-xs text-muted-foreground">{labels.reset}</Text>
           </Pressable>
         </View>
       </View>
+
       <View className="gap-1 px-5 py-1">
-        {tool === 'aspect' ? (
+        {tab === 'crop' ? (
           <View className="flex-row items-center justify-between gap-1">
             {quickAspects.map((value) => (
               <Pressable
@@ -364,9 +567,52 @@ export function ImageEditor({
               </Pressable>
             </ActionMenu>
           </View>
-        ) : (
+        ) : tab === 'adjust' ? (
           <>
-            {tool === 'direction' ? (
+            <View className="flex-row items-center gap-2 pb-1">
+              {(
+                [
+                  { value: 'direction', label: labels.direction, Icon: RotateCwIcon },
+                  { value: 'perspective', label: labels.perspective, Icon: SlidersHorizontalIcon },
+                ] as const
+              ).map(({ value, label, Icon }) => {
+                const selected = adjustSection === value;
+                return (
+                  <Pressable
+                    key={value}
+                    accessibilityRole="button"
+                    accessibilityLabel={label}
+                    accessibilityState={{ selected, disabled: actionDisabled }}
+                    disabled={actionDisabled}
+                    onPress={() => {
+                      haptics.selection();
+                      setAdjustSection(value);
+                    }}
+                    className={
+                      selected
+                        ? 'min-h-11 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 rounded-xl bg-secondary px-2 active:opacity-70 disabled:opacity-40'
+                        : 'min-h-11 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 rounded-xl px-2 active:opacity-70 disabled:opacity-40'
+                    }
+                  >
+                    <Icon
+                      className={
+                        selected ? 'size-4 text-foreground' : 'size-4 text-muted-foreground'
+                      }
+                    />
+                    <Text
+                      className={
+                        selected
+                          ? 'shrink text-center text-xs font-medium text-foreground'
+                          : 'shrink text-center text-xs text-muted-foreground'
+                      }
+                    >
+                      {label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            {adjustSection === 'direction' ? (
               <View className="flex-row items-center gap-2">
                 <DirectionAction
                   label={labels.rotate}
@@ -393,7 +639,7 @@ export function ImageEditor({
                 />
               </View>
             ) : null}
-            {(tool === 'direction'
+            {(adjustSection === 'direction'
               ? (['straighten'] as const)
               : (['horizontal', 'vertical'] as const)
             ).map((field) => (
@@ -416,40 +662,80 @@ export function ImageEditor({
               />
             ))}
           </>
+        ) : (
+          <View className="gap-1.5">
+            {textDraft ? (
+              <AnnotationTextComposer
+                value={textDraft.text}
+                isEditingExisting={Boolean(textDraft.id)}
+                labels={labels}
+                onChangeText={(text) =>
+                  setTextDraft((current) => (current ? { ...current, text } : current))
+                }
+                onCancel={() => setTextDraft(null)}
+                onConfirm={handleConfirmTextDraft}
+                onDelete={textDraft.id ? handleDeleteTextDraft : undefined}
+              />
+            ) : null}
+            <ImageAnnotationToolbar
+              activeTool={annotationTool}
+              activeColor={activeColor}
+              activeStrokeSize={annotationStrokeSize}
+              mosaicStyle={mosaicStyle}
+              mosaicShape={mosaicShape}
+              hasAnnotations={annotations.length > 0}
+              disabled={actionDisabled}
+              labels={labels}
+              onSelectTool={(nextTool) => {
+                setAnnotationTool(nextTool);
+                if (nextTool !== 'text') setTextDraft(null);
+              }}
+              onSelectColor={handleSelectColor}
+              onSelectStrokeSize={setAnnotationStrokeSize}
+              onSelectMosaicStyle={setMosaicStyle}
+              onSelectMosaicShape={setMosaicShape}
+              onClearAnnotations={handleClearAnnotations}
+            />
+          </View>
         )}
       </View>
+
       {mode === 'edit' ? (
         <View
           accessibilityRole="tablist"
           className="flex-row items-center justify-evenly gap-2 px-5 py-1"
         >
-          {TOOLS.map(({ value, Icon }) => (
+          {MODE_TABS.map(({ value, Icon, labelKey }) => (
             <Pressable
               key={value}
               accessibilityRole="tab"
-              accessibilityLabel={labels[value]}
-              accessibilityState={{ selected: tool === value, disabled: actionDisabled }}
+              accessibilityLabel={labels[labelKey]}
+              accessibilityState={{ selected: tab === value, disabled: actionDisabled }}
               disabled={actionDisabled}
               className={
-                tool === value
+                tab === value
                   ? 'min-h-11 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 rounded-xl bg-secondary px-2 active:opacity-70 disabled:opacity-40'
                   : 'min-h-11 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 rounded-xl px-2 active:opacity-70 disabled:opacity-40'
               }
-              onPress={() => setTool(value)}
+              onPress={() => {
+                haptics.selection();
+                setTextDraft(null);
+                setTab(value);
+              }}
             >
               <Icon
                 className={
-                  tool === value ? 'size-5 text-foreground' : 'size-5 text-muted-foreground'
+                  tab === value ? 'size-5 text-foreground' : 'size-5 text-muted-foreground'
                 }
               />
               <Text
                 className={
-                  tool === value
+                  tab === value
                     ? 'shrink text-center text-xs font-medium text-foreground'
                     : 'shrink text-center text-xs text-muted-foreground'
                 }
               >
-                {labels[value]}
+                {labels[labelKey]}
               </Text>
             </Pressable>
           ))}
