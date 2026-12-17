@@ -184,7 +184,7 @@ test.each([
   await expect(response).resolves.toBe('deny');
 });
 
-test('expires an unanswered confirmation after two minutes and ignores late approval', async () => {
+test('expires an unanswered confirmation after ten minutes and ignores late approval', async () => {
   jest.useFakeTimers();
   const onChange = jest.fn();
   const gate = new TaskGate(onChange, provenance);
@@ -192,7 +192,7 @@ test('expires an unanswered confirmation after two minutes and ignores late appr
     gate.start();
     const restore = jest.fn();
     const response = gate.requestConfirmation(pending, new AbortController().signal, restore);
-    jest.advanceTimersByTime(119_999);
+    jest.advanceTimersByTime(599_999);
     expect(gate.status).toBe('confirming');
     jest.advanceTimersByTime(1);
     gate.respondToConfirmation(pending.id, true);
@@ -210,6 +210,31 @@ test('expires an unanswered confirmation after two minutes and ignores late appr
     gate.stop();
     jest.useRealTimers();
   }
+});
+
+test('supports direct manual control pause, clean hand-back, and restoring prior pause state', () => {
+  const onChange = jest.fn();
+  const gate = new TaskGate(onChange, provenance);
+  gate.start();
+  expect(gate.beginManualControl()).toBe(true);
+  expect(gate.status).toBe('paused');
+  expect(gate.manualControl).toBe(true);
+  gate.endManualControl(false);
+  expect(gate.status).toBe('running');
+  expect(gate.manualControl).toBe(false);
+
+  // If already waiting for the user before manual control, passive collapse restores waiting_user.
+  gate.pause('login');
+  expect(gate.beginManualControl()).toBe(true);
+  gate.endManualControl(false);
+  expect(gate.status).toBe('waiting_user');
+  expect(gate.pauseReason).toBe('login');
+  expect(gate.manualControl).toBe(false);
+
+  // Explicit resume exits waiting_user cleanly.
+  expect(gate.beginManualControl()).toBe(true);
+  gate.endManualControl(true);
+  expect(gate.status).toBe('running');
 });
 
 test('only the unanswered part of a confirmation is timed', async () => {

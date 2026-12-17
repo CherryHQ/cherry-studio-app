@@ -22,6 +22,7 @@ import {
   classifyPhoneAction,
   detectPhoneTakeover,
   extractTransactionContext,
+  findNodeByRef,
   hasMeaningfulUiTree,
   isShortSwipe,
   targetsAt,
@@ -29,12 +30,53 @@ import {
 import type { TaskGate } from './TaskGate';
 
 const point = z.object({ x: z.number().min(0), y: z.number().min(0) });
+const coordSpace = z.enum(['display', 'normalized']).optional();
 const gestureDuration = z.number().int().min(1).max(5_000).optional();
+const pressKeyEnum = z.enum([
+  'back',
+  'home',
+  'enter',
+  'search',
+  'del',
+  'forward_del',
+  'tab',
+  'escape',
+  'dpad_up',
+  'dpad_down',
+  'dpad_left',
+  'dpad_right',
+  'dpad_center',
+]);
+
 const action = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('tap'), ...point.shape, durationMs: gestureDuration }),
-  z.object({ type: z.literal('long_press'), ...point.shape, durationMs: gestureDuration }),
-  z.object({ type: z.literal('swipe'), from: point, to: point, durationMs: gestureDuration }),
+  z.object({ type: z.literal('tap'), ...point.shape, durationMs: gestureDuration, coordSpace }),
+  z.object({
+    type: z.literal('double_tap'),
+    ...point.shape,
+    durationMs: gestureDuration,
+    coordSpace,
+  }),
+  z.object({
+    type: z.literal('long_press'),
+    ...point.shape,
+    durationMs: gestureDuration,
+    coordSpace,
+  }),
+  z.object({
+    type: z.literal('tap_ref'),
+    ref: z.string().regex(/^@?e[1-9]\d{0,3}$/i),
+    refAction: z.enum(['click', 'long_click', 'scroll_forward', 'scroll_backward']).optional(),
+  }),
+  z.object({
+    type: z.literal('swipe'),
+    from: point,
+    to: point,
+    durationMs: gestureDuration,
+    coordSpace,
+  }),
   z.object({ type: z.literal('input_text'), text: z.string().max(16_384) }),
+  z.object({ type: z.literal('clear_text') }),
+  z.object({ type: z.literal('press_key'), key: pressKeyEnum }),
   z.object({
     type: z.literal('launch_app'),
     packageName: z
@@ -126,24 +168,78 @@ type OperatorTask = {
 
 const CAPTURE_RETRY_MS = 250;
 const MAX_CAPTURE_ATTEMPTS = 4;
+const MAX_STUCK_STREAK = 5;
 const RESTRICTED_ACTION = 'Phone Control policy denied a restricted action for this run.';
+
+/** Standard Android file/media pickers that target apps legitimately launch in-task. */
+const ALLOWED_IN_TASK_PICKERS = new Set([
+  'com.android.documentsui',
+  'com.google.android.documentsui',
+  'com.google.android.providers.media.module',
+  'com.android.providers.media.module',
+]);
 
 function waitForCapture() {
   return new Promise<void>((resolve) => setTimeout(resolve, CAPTURE_RETRY_MS));
 }
 
-function normalizeGesture(
-  action: PhoneControlActionRequest,
+function scaleNormalizedCoord(value: number, displayExtent: number): number {
+  if (displayExtent <= 1) return 0;
+  const clamped = Math.max(0, Math.min(999, value));
+  return Math.round((clamped / 999) * (displayExtent - 1));
+}
+
+function resolveActionCoordinates(
+  raw: PhoneControlActionRequest,
   screen: PhoneControlObservation,
 ): PhoneControlActionRequest {
-  if (action.type !== 'swipe' || !isShortSwipe(action, screen)) return action;
-  const { from, durationMs } = action;
+  if (raw.type === 'tap' || raw.type === 'double_tap' || raw.type === 'long_press') {
+    if (raw.coordSpace !== 'normalized') return raw;
+    const { coordSpace: _cs, ...rest } = raw;
+    return {
+      ...rest,
+      x: scaleNormalizedCoord(raw.x, screen.width),
+      y: scaleNormalizedCoord(raw.y, screen.height),
+    };
+  }
+  if (raw.type === 'swipe' && raw.coordSpace === 'normalized') {
+    const { coordSpace: _cs, ...rest } = raw;
+    return {
+      ...rest,
+      from: {
+        x: scaleNormalizedCoord(raw.from.x, screen.width),
+        y: scaleNormalizedCoord(raw.from.y, screen.height),
+      },
+      to: {
+        x: scaleNormalizedCoord(raw.to.x, screen.width),
+        y: scaleNormalizedCoord(raw.to.y, screen.height),
+      },
+    };
+  }
+  return raw;
+}
+
+function normalizeGesture(
+  raw: PhoneControlActionRequest,
+  screen: PhoneControlObservation,
+): PhoneControlActionRequest {
+  const scaled = resolveActionCoordinates(raw, screen);
+  if (scaled.type !== 'swipe' || !isShortSwipe(scaled, screen)) return scaled;
+  const { from, durationMs } = scaled;
   return {
     type: durationMs && durationMs >= 500 ? 'long_press' : 'tap',
     x: from.x,
     y: from.y,
     ...(durationMs ? { durationMs } : {}),
   };
+}
+
+function screenSignature(screen: PhoneControlObservation): string {
+  const treeKey = screen.uiTree
+    .slice(0, 24)
+    .map((n) => `${n.text ?? n.contentDescription ?? ''}@${n.bounds.left},${n.bounds.top}`)
+    .join('|');
+  return `${screen.packageName ?? ''}:${screen.activityName ?? ''}:${screen.visualGrid ?? treeKey}`;
 }
 
 export function isInitialCherryWindow(
@@ -215,6 +311,11 @@ export class PhoneOperatorAgent {
       let attempts = 0;
       let captureFailures = 0;
       let wantsScreenshot = true;
+      let lastScreenSig = '';
+      let lastActionKey = '';
+      let prevActionKey = '';
+      let lastActionType: PhoneControlActionRequest['type'] | null = null;
+      let stuckStreak = 0;
       const retryCapture = async () => {
         wantsScreenshot = true;
         if (++captureFailures >= MAX_CAPTURE_ATTEMPTS) {
@@ -227,7 +328,6 @@ export class PhoneOperatorAgent {
       let feedback: string | undefined;
       let previousGeneration = gate.generation;
 
-      // Read-backs, screenshot requests and rejected actions also consume the decision budget.
       const decisionBudget = request.maxSteps * 2 + 6;
       while (attempts < decisionBudget) {
         await gate.waitForResume(signal);
@@ -238,6 +338,7 @@ export class PhoneOperatorAgent {
           wantsScreenshot = true;
           isVerifying = false;
           captureFailures = 0;
+          stuckStreak = 0;
           previousGeneration = generation;
         }
 
@@ -273,9 +374,11 @@ export class PhoneOperatorAgent {
         }
 
         if (!gate.isCurrent(generation)) continue;
-        const preview = surface.mode === 'virtual_display' && task.isPreviewActive?.();
+        // Native PhoneControlPreviewView renders virtual display directly; only ask for JPEG when the model needs it.
+        const previewNeedsJpeg =
+          surface.mode === 'foreground_accessibility' && task.isPreviewActive?.();
         const captured: PhoneControlObservation | null = await this.driver
-          .captureState(surface.displayId, wantsScreenshot || !!preview)
+          .captureState(surface.displayId, wantsScreenshot || !!previewNeedsJpeg)
           .catch(() => null);
         if (!gate.isCurrent(generation)) continue;
         const startingOnCherry = isInitialCherryWindow(
@@ -324,7 +427,11 @@ export class PhoneOperatorAgent {
           if (gate.isCurrent(generation)) await retryCapture();
           continue;
         }
-        if (targetApp && screen.packageName !== targetApp.packageName) {
+        if (
+          targetApp &&
+          screen.packageName !== targetApp.packageName &&
+          !ALLOWED_IN_TASK_PICKERS.has(screen.packageName)
+        ) {
           if (Date.now() < launchSettlesAt) {
             await waitForCapture();
             continue;
@@ -335,7 +442,6 @@ export class PhoneOperatorAgent {
         const availableApps = targetApp
           ? []
           : apps.filter((app) => !task.isAppBlocked(app.packageName));
-        // Only the initial app chooser can use the installed-app list as its entire input.
         const choosingApp = startingOnCherry && availableApps.length > 0 && !isVerifying;
         const needsPixels: boolean = !hasMeaningfulUiTree(screen.uiTree);
         if (!choosingApp && needsPixels && decide.acceptsImages === false) {
@@ -359,6 +465,30 @@ export class PhoneOperatorAgent {
         task.onObservation(screen);
         if (!gate.isCurrent(generation)) continue;
 
+        const currentSig = screenSignature(screen);
+        const repeatedNonScroll =
+          Boolean(lastActionKey) &&
+          lastActionKey === prevActionKey &&
+          lastActionType !== 'swipe' &&
+          lastActionType !== 'wait';
+        if (lastScreenSig && currentSig === lastScreenSig && repeatedNonScroll) {
+          stuckStreak++;
+          if (stuckStreak >= MAX_STUCK_STREAK) {
+            return finish(
+              'error',
+              'The screen stopped changing after repeated actions. Please check the app state.',
+            );
+          }
+          if (stuckStreak >= 3) {
+            wantsScreenshot = true;
+            feedback =
+              'Warning: The screen did not change after repeating the previous action. Try a different control (@eN), scroll, or press back.';
+          }
+        } else {
+          stuckStreak = 0;
+        }
+        lastScreenSig = currentSig;
+
         attempts++;
         let decision: Awaited<ReturnType<PhoneOperatorDecider>>;
         try {
@@ -367,7 +497,6 @@ export class PhoneOperatorAgent {
               goal: request.goal,
               targetApp,
               apps: availableApps,
-              // A frame requested only for the local preview need not go to the model.
               observation:
                 wantsScreenshot || needsPixels
                   ? screen
@@ -393,7 +522,6 @@ export class PhoneOperatorAgent {
           continue;
         }
         if (decision.type === 'error') return finish('error', decision.summary);
-        // The protected launcher exposes only installed apps. It cannot verify a screen result.
         if (
           choosingApp &&
           (decision.type !== 'action' ||
@@ -427,7 +555,13 @@ export class PhoneOperatorAgent {
           );
         }
 
+        const resolvedDecisionAction = resolveActionCoordinates(decision.action, screen);
         const proposed = normalizeGesture(decision.action, screen);
+        if (proposed.type === 'tap_ref' && !findNodeByRef(proposed.ref, screen)) {
+          wantsScreenshot = true;
+          feedback = `Element ${proposed.ref} is not present in the current uiTree. Choose a valid ref or normalized coordinates.`;
+          continue;
+        }
         if (proposed.type === 'launch_app' && task.isAppBlocked(proposed.packageName))
           return blocked(proposed.packageName);
         if (
@@ -450,18 +584,12 @@ export class PhoneOperatorAgent {
           feedback = 'That action is outside the installed apps or the requested target app.';
           continue;
         }
-        // Preserve both endpoints and the original gesture distance for the risk decision.
         const risk = classifyPhoneAction(
-          decision.action,
+          resolvedDecisionAction,
           screen,
           decision.description,
           decision.sensitiveAction,
         );
-        const needsTargetCheck =
-          proposed.type === 'tap' ||
-          proposed.type === 'long_press' ||
-          (proposed.type === 'swipe' && risk.level !== 'change') ||
-          proposed.type === 'input_text';
         const actionKind = risk.sensitive.kind ?? 'other';
         const approval = gate.approval.evaluate(risk, {
           actionKind,
@@ -542,7 +670,18 @@ export class PhoneOperatorAgent {
           }
           confirmationToken = id;
         }
-        if (needsTargetCheck || confirmationToken) {
+        // Preserve tree-only pre-dispatch verification for pointer/input actions to prevent
+        // clickjacking races (e.g. a checkout dialog appearing between decision and dispatch).
+        const needsTargetCheck =
+          Boolean(confirmationToken) ||
+          proposed.type === 'tap' ||
+          proposed.type === 'double_tap' ||
+          proposed.type === 'tap_ref' ||
+          proposed.type === 'long_press' ||
+          (proposed.type === 'swipe' && risk.level !== 'change') ||
+          proposed.type === 'input_text' ||
+          proposed.type === 'clear_text';
+        if (needsTargetCheck) {
           const current = await this.driver.captureState(surface.displayId, verifyPixels);
           if (!gate.isCurrent(generation)) continue;
           if (current?.packageName && task.isAppBlocked(current.packageName))
@@ -575,7 +714,7 @@ export class PhoneOperatorAgent {
             !current ||
             !isSameActionTarget(proposed, screen, current) ||
             (verifyPixels && !isSameVisualTarget(proposed, screen, current)) ||
-            (!risk.payment && classifyPhoneAction(decision.action, current).payment)
+            (!risk.payment && classifyPhoneAction(resolvedDecisionAction, current).payment)
           ) {
             wantsScreenshot = true;
             isVerifying = false;
@@ -602,7 +741,9 @@ export class PhoneOperatorAgent {
               ...approvedBounds(proposed, screen),
             }
           : proposed;
-        // launch_app can start an installed app without targeting Cherry's protected window.
+        prevActionKey = lastActionKey;
+        lastActionKey = JSON.stringify(proposed);
+        lastActionType = proposed.type;
         if (proposed.type === 'launch_app') markLaunch();
         const dispatchResult: Promise<PhoneControlActionResult> =
           startingOnCherry && proposed.type === 'home'
@@ -664,8 +805,6 @@ export class PhoneOperatorAgent {
   }
 }
 
-// Sorting the readable summary loses field assignments. Bind each value to its observed
-// control too, including recipient and order labels in languages the cue matcher may miss.
 function transactionFields(screen: PhoneControlObservation) {
   return screen.uiTree
     .filter(
@@ -713,8 +852,10 @@ function isSameActionTarget(
     original.height !== current.height
   )
     return false;
-  const before = actionTargets(action, original).map(({ index: _index, ...node }) => node);
-  const after = actionTargets(action, current).map(({ index: _index, ...node }) => node);
+  const before = actionTargets(action, original).map(
+    ({ index: _index, ref: _ref, ...node }) => node,
+  );
+  const after = actionTargets(action, current).map(({ index: _index, ref: _ref, ...node }) => node);
   return JSON.stringify(before) === JSON.stringify(after);
 }
 
@@ -742,9 +883,14 @@ function isSameVisualTarget(
   const points =
     action.type === 'swipe'
       ? [action.from, action.to]
-      : action.type === 'tap' || action.type === 'long_press'
+      : action.type === 'tap' || action.type === 'double_tap' || action.type === 'long_press'
         ? [action]
-        : [];
+        : action.type === 'tap_ref'
+          ? (() => {
+              const target = findNodeByRef(action.ref, original);
+              return target ? [target.center] : [];
+            })()
+          : [];
   if (
     !points.length ||
     !before ||
@@ -780,7 +926,6 @@ function isSameVisualTarget(
 }
 
 function actionScopeKey(action: PhoneControlActionRequest, screen: PhoneControlObservation) {
-  // Use observed window and control identity. The model's description cannot widen a grant.
   const targets = actionTargets(action, screen).map(
     ({ resourceId, text, contentDescription, bounds }) => [
       resourceId,
@@ -795,7 +940,7 @@ function actionScopeKey(action: PhoneControlActionRequest, screen: PhoneControlO
 function confirmationPreview(action: PhoneControlActionRequest, screen: PhoneControlObservation) {
   if (!screen.screenshotBase64) return {};
   const point =
-    action.type === 'tap' || action.type === 'long_press'
+    action.type === 'tap' || action.type === 'double_tap' || action.type === 'long_press'
       ? action
       : action.type === 'swipe'
         ? action.from

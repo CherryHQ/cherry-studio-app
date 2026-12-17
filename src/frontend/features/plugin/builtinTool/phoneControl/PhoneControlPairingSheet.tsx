@@ -1,4 +1,5 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
+import CopyIcon from '@cherrystudio/app-icons/icons/copy';
 import {
   Badge,
   BottomSheet,
@@ -11,14 +12,14 @@ import {
   Typography,
   useToast,
 } from '@cherrystudio/ui/components';
-import { CardContainer, ContentStack, Inline } from '@cherrystudio/ui/layout';
+import { ActionRow, CardContainer, ContentStack, Inline } from '@cherrystudio/ui/layout';
+import * as Clipboard from 'expo-clipboard';
 import { useFocusEffect } from 'expo-router';
 import { type ReactNode, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
-import { useElapsedTime } from '@/frontend/hooks/useElapsedTime';
 import type { PhoneControlPairingPhase, PhoneControlState } from '@/shared/contracts/phoneControl';
 
 import { getPairingPhase, openGuidedPairingSettings, pairingErrorKey } from './guidedPairing';
@@ -183,6 +184,28 @@ export function PhoneControlPairingSheet({
           {!connected ? (
             <>
               <PairingStep number={1} title={t('phoneControl.guided.enableWireless')}>
+                {state.lastSelfCheck ? (
+                  <Inline gap="compact" wrap>
+                    <Badge
+                      label={t(
+                        state.lastSelfCheck.wifiConnected
+                          ? 'phoneControl.guided.preflight.wifiReady'
+                          : 'phoneControl.guided.preflight.wifiMissing',
+                      )}
+                      tone={state.lastSelfCheck.wifiConnected ? 'neutral' : 'warning'}
+                    />
+                    {state.lastSelfCheck.wirelessDebuggingEnabled != null ? (
+                      <Badge
+                        label={t(
+                          state.lastSelfCheck.wirelessDebuggingEnabled
+                            ? 'phoneControl.guided.preflight.wirelessOn'
+                            : 'phoneControl.guided.preflight.wirelessOff',
+                        )}
+                        tone={state.lastSelfCheck.wirelessDebuggingEnabled ? 'neutral' : 'warning'}
+                      />
+                    ) : null}
+                  </Inline>
+                ) : null}
                 {openSettingsButton}
               </PairingStep>
               <PairingStep number={2} title={t('phoneControl.guided.chooseCode')}>
@@ -246,30 +269,22 @@ function PairingStep({
   );
 }
 
-// HelperHub issues a new nonce on each request. Start counting before the bridge round trip.
-const USB_COMMAND_TTL_MS = 120_000;
+// HelperHub writes a 24-hour USB bootstrap script on each request.
+const USB_COMMAND_VALID_HOURS = 24;
 
 function UsbInstructions({ getCommand }: { getCommand(): Promise<string | null> }) {
   const { t } = useTranslation();
+  const { toast } = useToast();
   const [command, setCommand] = useState<{
     text: string;
     issuedAt: number;
-    lifetime: number;
   } | null>();
   const { run, cancel, isRunning } = useAsyncAction();
   const refresh = useCallback(async () => {
     const issuedAt = Date.now();
     const outcome = await run(getCommand);
     if (outcome.status === 'completed') {
-      setCommand(
-        outcome.value
-          ? {
-              text: outcome.value,
-              issuedAt,
-              lifetime: USB_COMMAND_TTL_MS - (Date.now() - issuedAt),
-            }
-          : null,
-      );
+      setCommand(outcome.value ? { text: outcome.value, issuedAt } : null);
     } else if (outcome.status === 'failed') setCommand(null);
   }, [getCommand, run]);
 
@@ -280,6 +295,16 @@ function UsbInstructions({ getCommand }: { getCommand(): Promise<string | null> 
     }, [cancel, refresh]),
   );
 
+  const copyCommand = async () => {
+    if (!command?.text) return;
+    try {
+      await Clipboard.setStringAsync(command.text);
+      toast.show({ label: t('phoneControl.helper.copied', 'Command copied'), variant: 'success' });
+    } catch {
+      toast.show({ label: t('phoneControl.settings.saveFailed'), variant: 'danger' });
+    }
+  };
+
   if (command === undefined) return null;
   return (
     <ContentStack gap="compact">
@@ -287,39 +312,37 @@ function UsbInstructions({ getCommand }: { getCommand(): Promise<string | null> 
         {t(command ? 'phoneControl.helper.usb' : 'phoneControl.setup.background.usbInstructions')}
       </Typography.Description>
       {command ? (
-        <UsbCommand key={command.issuedAt} text={command.text} lifetime={command.lifetime} />
+        <>
+          <Section.Callout>
+            <Typography.Compact format="code" selectable>
+              {command.text}
+            </Typography.Compact>
+          </Section.Callout>
+          <Typography.Description format="numeric">
+            {t('phoneControl.helper.validForHours', { hours: USB_COMMAND_VALID_HOURS })}
+          </Typography.Description>
+        </>
       ) : null}
-      <Button
-        variant="secondary"
-        loading={isRunning}
-        onPress={() => void refresh()}
-        testID="phone-control-usb-refresh"
-      >
-        <Button.Label>{t('phoneControl.helper.refreshCommand')}</Button.Label>
-      </Button>
+      <ActionRow>
+        {command ? (
+          <Button
+            icon={<CopyIcon />}
+            onPress={() => void copyCommand()}
+            testID="phone-control-usb-copy"
+            variant="secondary"
+          >
+            <Button.Label>{t('common.copy', 'Copy')}</Button.Label>
+          </Button>
+        ) : null}
+        <Button
+          variant="secondary"
+          loading={isRunning}
+          onPress={() => void refresh()}
+          testID="phone-control-usb-refresh"
+        >
+          <Button.Label>{t('phoneControl.helper.refreshCommand')}</Button.Label>
+        </Button>
+      </ActionRow>
     </ContentStack>
-  );
-}
-
-function UsbCommand({ text, lifetime }: { text: string; lifetime: number }) {
-  const { t } = useTranslation();
-  const elapsed = useElapsedTime(true);
-  const seconds = Math.ceil((lifetime - elapsed) / 1000);
-  if (seconds <= 0) {
-    return (
-      <Typography.Compact tone="warning">{t('phoneControl.helper.expired')}</Typography.Compact>
-    );
-  }
-  return (
-    <>
-      <Section.Callout>
-        <Typography.Compact format="code" selectable>
-          {text}
-        </Typography.Compact>
-      </Section.Callout>
-      <Typography.Description format="numeric">
-        {t('phoneControl.helper.validFor', { seconds })}
-      </Typography.Description>
-    </>
   );
 }

@@ -98,7 +98,7 @@ test.each([JSON.stringify([complete]), '<think>' + JSON.stringify(complete), '{"
   },
 );
 
-test('ignores decisions inside reasoning blocks and strips extra keys from the chosen action', async () => {
+test('ignores decisions inside reasoning blocks, defaults omitted coordSpace to normalized, and strips extra keys', async () => {
   const action = { type: 'swipe', from: { x: 1, y: 2 }, to: { x: 3, y: 4 }, durationMs: 200 };
   const decision = { type: 'action', action, description: 'Scroll notes' };
   const answer = JSON.stringify({
@@ -108,7 +108,17 @@ test('ignores decisions inside reasoning blocks and strips extra keys from the c
   });
   await expect(
     decideFrom(`<think>\n${JSON.stringify(complete)}\n</think><think>{}</think>Next: ${answer}`),
-  ).resolves.toEqual(decision);
+  ).resolves.toEqual({
+    ...decision,
+    action: { ...action, coordSpace: 'normalized' },
+  });
+
+  const explicitDisplay = {
+    type: 'action',
+    action: { type: 'tap', x: 50, y: 25, coordSpace: 'display' },
+    description: 'Tap exact pixel',
+  };
+  await expect(decideFrom(JSON.stringify(explicitDisplay))).resolves.toEqual(explicitDisplay);
 });
 
 test.each([
@@ -178,7 +188,8 @@ test.each(['image', 'text', 'unavailable', 'unset'] as const)(
     for (const [index, [{ model, input, history }]] of execute.mock.calls.entries()) {
       const image = capability !== 'unset';
       expect(model).toBe(capability === 'image' ? preferredModel : turnModel);
-      expect(history).toEqual([]);
+      if (index === 0) expect(history).toEqual([]);
+      else expect(history).toHaveLength(1);
       const [context, ...attachments] = input;
       expect(context?.type).toBe('text');
       if (context?.type !== 'text') throw new Error('Missing model context');

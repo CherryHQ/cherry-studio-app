@@ -35,18 +35,46 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+internal class AdbKeyUnreadableException(cause: Throwable) : Exception("Stored ADB key is unreadable; re-pairing required", cause)
+
 internal class LocalAdbKeyStore(context: Context) {
   private val storage = AtomicFile(File(context.noBackupFilesDir, "phone-control-adb-identity"))
   private val random = SecureRandom()
   val hasIdentity: Boolean get() = storage.baseFile.isFile
 
-  fun loadOrCreate(): KeyStore.PrivateKeyEntry = synchronized(identityLock) {
-    if (hasIdentity) load() else generate()
+  /** For reconnecting to an already paired daemon: never silently rotate a corrupted key. */
+  fun forConnect(): KeyStore.PrivateKeyEntry = synchronized(identityLock) {
+    if (!hasIdentity) return generate()
+    try {
+      load()
+    } catch (error: Exception) {
+      throw AdbKeyUnreadableException(error)
+    }
   }
 
+  /** For interactive pairing: automatically recover from corrupted/invalidated keystore material by generating a fresh key. */
+  fun forPairing(): KeyStore.PrivateKeyEntry = synchronized(identityLock) {
+    if (!hasIdentity) return generate()
+    try {
+      load()
+    } catch (_: Exception) {
+      deleteWrappingKey()
+      generate()
+    }
+  }
+
+  fun loadOrCreate(): KeyStore.PrivateKeyEntry = forConnect()
+
   fun reset(): KeyStore.PrivateKeyEntry = synchronized(identityLock) {
-    // Creating the replacement atomically also preserves the previous file if rotation fails.
+    deleteWrappingKey()
     generate()
+  }
+
+  private fun deleteWrappingKey() {
+    runCatching {
+      val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+      if (store.containsAlias(WRAPPING_ALIAS)) store.deleteEntry(WRAPPING_ALIAS)
+    }
   }
 
   private fun load(): KeyStore.PrivateKeyEntry = DataInputStream(storage.openRead()).use { input ->
@@ -115,14 +143,13 @@ internal class LocalAdbKeyStore(context: Context) {
   }
 
   private fun selfSignedCertificate(pair: KeyPair): X509Certificate {
-    val subject = X500Name("CN=Cherry Phone Control")
+    val subject = X500Name("CN=CherryPhoneControl")
     val algorithm = AlgorithmIdentifier(PKCSObjectIdentifiers.sha256WithRSAEncryption, DERNull.INSTANCE)
     val now = System.currentTimeMillis()
     val validity = sequence(
       ASN1UTCTime(Date(now - TimeUnit.DAYS.toMillis(1))),
       ASN1UTCTime(Date(now + TimeUnit.DAYS.toMillis(3650))),
     )
-    // X.509 v1 needs no extensions and is sufficient for the ADB TLS client identity.
     val body = sequence(
       ASN1Integer(BigInteger(159, random).setBit(158)),
       algorithm, subject, validity, subject, SubjectPublicKeyInfo.getInstance(pair.public.encoded),

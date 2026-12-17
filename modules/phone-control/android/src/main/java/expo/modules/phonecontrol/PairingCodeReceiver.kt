@@ -13,12 +13,11 @@ class PairingCodeReceiver : BroadcastReceiver() {
     val pending = goAsync()
     CoroutineScope(Dispatchers.Main.immediate).launch {
       try {
-        withTimeoutOrNull(8_000) {
+        withTimeoutOrNull(8_500) {
           val session = PhoneControlPairingNotifier.active
           if (session == null) {
-            PhoneControlPairingNotifier.notifyExpiredReply(context, intent)
+            PhoneControlPairingNotifier.handleColdReply(context, intent)?.join()
           } else {
-            // The session owns pairing IO. Timeout only ends the broadcast's wait.
             session.submit(intent)?.join()
           }
         }

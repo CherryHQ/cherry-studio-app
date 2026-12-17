@@ -14,6 +14,7 @@ import type {
   PhoneControlPipState,
   PhoneControlSelfCheck,
   PhoneControlState,
+  PhoneControlTakeoverReason,
   PhoneControlTaskStep,
 } from '@/shared/contracts/phoneControl';
 import { loggerService } from '@/shared/core/logger/LoggerService';
@@ -33,11 +34,27 @@ import { TaskGate } from './TaskGate';
 const logger = loggerService.withContext('PhoneControl');
 const LEASE_TAG = 'phone-control';
 const PAIRING_TIMEOUT_MS = 300_000;
-const PAIRING_TERMINAL_PHASES = new Set(['idle', 'connected', 'failed', 'error', 'cancelled']);
+// Keep the KeepAlive lease alive across retryable 'failed' pairing attempts while the notification stays active.
+const PAIRING_TERMINAL_PHASES = new Set(['idle', 'connected', 'error', 'cancelled']);
 const ENABLED = 'feature.phone_control.enabled';
 const BLOCKED_PACKAGES = 'feature.phone_control.blocked_packages';
 const MAX_RECENT_STEPS = 8;
+const COMPLETION_LINGER_MS = 3_000;
 const FOREGROUND = { mode: 'foreground_accessibility', displayId: 0 } as const;
+
+const PAUSE_CAPSULE_DETAIL: Record<PhoneControlTakeoverReason, string> = {
+  login: 'Sign in required',
+  captcha: 'Verification required',
+  payment: 'Payment approval required',
+  system_dialog: 'System prompt needs attention',
+  user_interrupt: 'Paused by touch',
+  app_conflict: 'App switched or in use',
+  shell_disconnected: 'Helper reconnecting',
+  sensitive_action: 'Confirmation required',
+  confirmation_timeout: 'Confirmation timed out',
+  manual: 'Paused',
+  unknown: 'Needs attention',
+};
 
 const IDLE_STATE: PhoneControlState = {
   status: 'idle',
@@ -54,6 +71,11 @@ const IDLE_STATE: PhoneControlState = {
   recentSteps: Object.freeze([]),
   latestScreenshotBase64: null,
   latestScreenshotUpdatedAt: null,
+  manualControl: false,
+  handedOffToMain: false,
+  audioMuted: false,
+  previewRedacted: false,
+  completedAt: null,
   pauseReason: null,
   pauseDetail: null,
   pendingConfirmation: null,
@@ -79,6 +101,8 @@ type ActiveTask = {
   surface?: PhoneControlSurface;
   lastWindow?: string;
   lastPackageName?: string;
+  mutedPackageName?: string;
+  movedMainTaskId?: number;
   capsuleEnabled: boolean;
   capsuleWork: Promise<unknown>;
   handoff?: Promise<boolean>;
@@ -101,9 +125,19 @@ export class PhoneControlRuntime implements PhoneControlModule {
   private pairingSubscription?: { remove(): void };
   private pairingLease?: KeepAliveLease;
   private pairingTimer?: ReturnType<typeof setTimeout>;
+  private completionTimer?: ReturnType<typeof setTimeout>;
   private pairingWork = Promise.resolve();
 
   constructor(private readonly deps: RuntimeDependencies) {}
+
+  setBootRestoreEnabled = (enabled: boolean) => {
+    if (this.disposal || this.deps.isAvailable?.() === false) return Promise.resolve();
+    return this.deps.driver.setBootRestoreEnabled(enabled).catch(() => undefined);
+  };
+
+  private syncBootRestoreEnabled() {
+    return this.setBootRestoreEnabled(Boolean(this.deps.preference.readCached(ENABLED)));
+  }
 
   getSnapshot = (): PhoneControlState => this.snapshot;
 
@@ -122,9 +156,9 @@ export class PhoneControlRuntime implements PhoneControlModule {
   };
 
   runSelfCheck = async () => {
+    void this.syncBootRestoreEnabled();
     const request = ++this.selfCheckRequest;
     const check = await this.deps.driver.runSelfCheck().catch((error: unknown) => {
-      // Do not advertise old permissions as ready after a failed refresh.
       if (request === this.selfCheckRequest && !this.disposal) {
         const { pairingStatus } = this.snapshot;
         this.publish({
@@ -153,6 +187,12 @@ export class PhoneControlRuntime implements PhoneControlModule {
     )
       return false;
     return driver.reconnectHelper();
+  };
+
+  repairAccessibility = async () => {
+    const ok = await this.deps.driver.repairAccessibility();
+    if (ok) void this.runSelfCheck().catch(() => undefined);
+    return ok;
   };
 
   private async checkExecution(mode: PhoneControlMode, check: PhoneControlSelfCheck) {
@@ -246,6 +286,13 @@ export class PhoneControlRuntime implements PhoneControlModule {
     this.pairingLease = undefined;
   }
 
+  private clearCompletionTimer() {
+    if (this.completionTimer) {
+      clearTimeout(this.completionTimer);
+      this.completionTimer = undefined;
+    }
+  }
+
   private clearPairingSubscription() {
     this.releasePairingLease();
     this.pairingSubscription?.remove();
@@ -260,6 +307,38 @@ export class PhoneControlRuntime implements PhoneControlModule {
   };
   resumeTask = () => this.startResume(false);
   resumeOnMainScreen = () => this.startResume(true);
+
+  beginManualControl = async () => {
+    const task = this.active;
+    if (!task || task.surface?.mode !== 'virtual_display' || task.movedMainTaskId != null)
+      return false;
+    return task.gate.beginManualControl();
+  };
+
+  endManualControl = async (options?: { resume?: boolean }) => {
+    const task = this.active;
+    if (!task || !task.gate.manualControl) return;
+    task.gate.endManualControl(options?.resume ?? true);
+  };
+
+  toggleAudioMute = async () => {
+    const task = this.active;
+    const pkg = task?.mutedPackageName ?? this.snapshot.targetPackageName;
+    if (!task || task.surface?.mode !== 'virtual_display' || !pkg) return false;
+    const nextMuted = !this.snapshot.audioMuted;
+    const ok = await this.deps.driver.setAudioMuted(pkg, nextMuted).catch(() => false);
+    if (ok) {
+      task.mutedPackageName = nextMuted ? pkg : undefined;
+      this.publish({ audioMuted: nextMuted });
+    }
+    return ok;
+  };
+
+  sendVirtualBackKey = async () => {
+    const task = this.active;
+    if (!task?.surface || task.surface.mode !== 'virtual_display') return false;
+    return this.deps.driver.sendKey(task.surface.displayId, 'back').catch(() => false);
+  };
 
   private async startResume(onMainScreen: boolean) {
     const task = this.active;
@@ -293,7 +372,6 @@ export class PhoneControlRuntime implements PhoneControlModule {
         signal.throwIfAborted();
         await raceAbort(driver.performAction({ type: 'home' }, 0, target), signal);
       }
-      // Launch success is not foreground evidence. Never publish these display-zero probes.
       for (let attempt = 0; attempt < 5; attempt++) {
         if (attempt)
           await raceAbort(new Promise<void>((resolve) => setTimeout(resolve, 300)), signal);
@@ -340,17 +418,32 @@ export class PhoneControlRuntime implements PhoneControlModule {
         gate.pause('unknown', 'accessibility_required');
         return false;
       }
-      // A helper can disconnect while the operator is paused and no captures are running.
       if (task.surface?.mode === 'virtual_display') {
         const available = await driver.isSurfaceAvailable(task.surface, current).catch(() => false);
         if (gate.generation !== generation) return false;
-        if (available && gate.pauseReason !== 'app_conflict') {
+        if (available && task.movedMainTaskId) {
+          const movedBack = await driver
+            .returnTaskToVirtual(task.movedMainTaskId, task.surface.displayId)
+            .catch(() => false);
+          if (gate.generation !== generation) return false;
+          if (movedBack) {
+            task.movedMainTaskId = undefined;
+            this.publish({ handedOffToMain: false });
+            if (task.mutedPackageName && this.snapshot.audioMuted) {
+              void driver.setAudioMuted(task.mutedPackageName, true).catch(() => false);
+            }
+            gate.resume();
+            return true;
+          }
+        }
+        if (available && !task.movedMainTaskId && gate.pauseReason !== 'app_conflict') {
           gate.resume();
           return true;
         }
         task.resumeMode = 'virtual_display';
+        task.movedMainTaskId = undefined;
         task.surface = undefined;
-        this.publish({ displayId: null });
+        this.publish({ displayId: null, handedOffToMain: false });
         await driver.destroyVirtualDisplay().catch(() => undefined);
         if (gate.generation !== generation) return false;
       }
@@ -389,7 +482,12 @@ export class PhoneControlRuntime implements PhoneControlModule {
           return false;
         }
         task.resumeMode = undefined;
+        task.movedMainTaskId = undefined;
+        this.publish({ handedOffToMain: false });
         this.setSurface(task, surface);
+        if (task.mutedPackageName && this.snapshot.audioMuted) {
+          void driver.setAudioMuted(task.mutedPackageName, true).catch(() => false);
+        }
         restored = true;
       } finally {
         if (!restored) await driver.destroyVirtualDisplay().catch(() => undefined);
@@ -429,11 +527,18 @@ export class PhoneControlRuntime implements PhoneControlModule {
         return false;
       }
       if (onMainScreen) {
+        if (task.mutedPackageName) {
+          await this.deps.driver.setAudioMuted(task.mutedPackageName, false).catch(() => false);
+          task.mutedPackageName = undefined;
+          this.publish({ audioMuted: false });
+        }
         if (task.surface?.mode === 'virtual_display') {
           await this.deps.driver.destroyVirtualDisplay();
           if (gate.generation !== generation) return false;
         }
         task.resumeMode = undefined;
+        task.movedMainTaskId = undefined;
+        this.publish({ handedOffToMain: false });
         this.setSurface(task, FOREGROUND);
       }
     }
@@ -472,11 +577,28 @@ export class PhoneControlRuntime implements PhoneControlModule {
     if (task.handoff) return task.handoff;
     if (task.resuming) return false;
 
-    // Keep a resume from racing a change of display. The operator reobserves after the switch.
     const handoff = Promise.resolve().then(async () => {
       if (task.gate.isFinished || this.isAppBlocked(targetPackageName)) return false;
+      // Non-destructive moveTask first so virtual display stays alive and resume returns the exact task state.
+      if (task.surface?.mode === 'virtual_display') {
+        const movedTaskId = await this.deps.driver
+          .moveTaskToMain(task.surface.displayId)
+          .catch(() => -1);
+        if (movedTaskId > 0) {
+          task.movedMainTaskId = movedTaskId;
+          this.publish({ handedOffToMain: true });
+          // Restore target-app audio while the user interacts with it on the main screen.
+          if (task.mutedPackageName) {
+            void this.deps.driver.setAudioMuted(task.mutedPackageName, false).catch(() => false);
+          }
+          return true;
+        }
+      }
       const launched = await this.deps.driver.bringAppToForeground(targetPackageName);
       if (launched && task.surface?.mode === 'virtual_display') {
+        if (task.mutedPackageName) {
+          void this.deps.driver.setAudioMuted(task.mutedPackageName, false).catch(() => false);
+        }
         await this.deps.driver.destroyVirtualDisplay();
         task.resumeMode = 'virtual_display';
         this.setSurface(task, FOREGROUND);
@@ -518,30 +640,47 @@ export class PhoneControlRuntime implements PhoneControlModule {
     if (request.targetPackageName && this.isAppBlocked(request.targetPackageName))
       return Promise.resolve({ ...phoneControlAppBlocked(request.targetPackageName), steps: [] });
 
+    const hadPendingLinger = this.completionTimer !== undefined;
+    this.clearCompletionTimer();
+    if (
+      hadPendingLinger &&
+      !this.deps.preference.readCached('feature.phone_control.floating_capsule_enabled')
+    ) {
+      void this.deps.driver.hideCapsule().catch(() => undefined);
+    }
     const controller = new AbortController();
-    let publishedGeneration = 0;
     const gate = new TaskGate(
       (state) => {
         if (gate.isFinished) controller.abort(new Error('Phone Control task ended.'));
-        const shouldClearScreenshot = publishedGeneration !== gate.generation;
-        publishedGeneration = gate.generation;
         const lostDisplay =
           state.status === 'waiting_user' &&
           state.pauseReason === 'shell_disconnected' &&
           task.surface?.mode === 'virtual_display';
         if (lostDisplay) {
           task.resumeMode = 'virtual_display';
+          task.movedMainTaskId = undefined;
           task.surface = undefined;
+        }
+        const redactForSecurity =
+          state.pauseReason === 'login' ||
+          state.pauseReason === 'payment' ||
+          state.pauseReason === 'captcha';
+        if (redactForSecurity && task.surface?.mode === 'virtual_display') {
+          void this.deps.driver.setPreviewRedacted(task.surface.displayId, true).catch(() => {});
         }
         this.publish({
           ...state,
-          ...(lostDisplay && { displayId: null }),
+          ...(lostDisplay && { displayId: null, handedOffToMain: false }),
           ...(state.pauseReason === 'confirmation_timeout' &&
             this.snapshot.pipState === 'closed' && {
               pipState: 'collapsed' as const,
             }),
-          ...(shouldClearScreenshot
-            ? { latestScreenshotBase64: null, latestScreenshotUpdatedAt: null }
+          ...(redactForSecurity
+            ? {
+                previewRedacted: true,
+                latestScreenshotBase64: null,
+                latestScreenshotUpdatedAt: null,
+              }
             : {}),
         });
       },
@@ -586,8 +725,14 @@ export class PhoneControlRuntime implements PhoneControlModule {
   dispose = () => {
     return (this.disposal ??= Promise.resolve().then(async () => {
       this.releasePairingLease();
+      const hadPendingLinger = this.completionTimer !== undefined;
+      this.clearCompletionTimer();
       try {
-        await Promise.all([this.stopTask(), this.stopGuidedPairing()]);
+        await Promise.all([
+          this.stopTask(),
+          this.stopGuidedPairing(),
+          ...(hadPendingLinger ? [this.deps.driver.hideCapsule().catch(() => undefined)] : []),
+        ]);
       } finally {
         this.listeners.clear();
         this.conversationListeners.clear();
@@ -613,7 +758,9 @@ export class PhoneControlRuntime implements PhoneControlModule {
 
       subscriptions.push({
         remove: preference.subscribeChange(ENABLED)(() => {
-          if (!isEnabled()) gate.stop();
+          const nextEnabled = isEnabled();
+          void this.setBootRestoreEnabled(nextEnabled);
+          if (!nextEnabled) gate.stop();
         }),
       });
       await this.assertEnabled();
@@ -631,7 +778,14 @@ export class PhoneControlRuntime implements PhoneControlModule {
               return;
             }
           }
-          // A different app may already be visible alongside the task in a full-display frame.
+          if (task.surface?.mode === 'virtual_display') {
+            void driver.setPreviewRedacted(task.surface.displayId, true).catch(() => {});
+          }
+          this.publish({
+            previewRedacted: true,
+            latestScreenshotBase64: null,
+            latestScreenshotUpdatedAt: null,
+          });
           gate.invalidateObservation();
         }),
       });
@@ -658,7 +812,6 @@ export class PhoneControlRuntime implements PhoneControlModule {
       const visionModel = UniqueModelIdSchema.safeParse(visionModelId);
       if (visionModelId && !visionModel.success) throw new Error('vision_model_unavailable');
 
-      // A new virtual display has no app to observe until a specific target is launched.
       if (preferredMode === 'virtual_display' && !targetApp)
         throw new Error('Background mode requires package_name from phone_list_apps.');
       const check = await this.checkExecution(preferredMode, initialCheck);
@@ -672,14 +825,22 @@ export class PhoneControlRuntime implements PhoneControlModule {
       this.setSurface(task, surface);
       signal.throwIfAborted();
 
+      if (surface.mode === 'virtual_display' && targetApp) {
+        const muted = await driver.setAudioMuted(targetApp.packageName, true).catch(() => false);
+        if (muted) {
+          task.mutedPackageName = targetApp.packageName;
+          this.publish({ audioMuted: true });
+        }
+      }
+
       if (shouldStayAwake) awake = screenAwake.acquire(LEASE_TAG);
       alive = keepAlive.acquire(LEASE_TAG, (error) => {
         logger.warn('Phone Control keep-alive failed', { error });
         gate.pause('unknown', 'keep_alive_failed');
       });
       task.capsuleEnabled = shouldShowCapsule && check.overlayPermissionGranted;
-      const openTask = (expand = true) => {
-        if (expand) this.setPipState('expanded');
+      // Never auto-pop expanded PiP / modal sheets when switching back to Cherry.
+      const openTask = () => {
         void driver.bringCherryToForeground(ownPackageName).catch((error: unknown) => {
           logger.warn('Could not open Cherry for Phone Control', { error });
         });
@@ -708,15 +869,16 @@ export class PhoneControlRuntime implements PhoneControlModule {
       };
       subscriptions.push(
         driver.addListener('onPhoneControlCapsuleAction', ({ action }) => {
-          if (action === 'open') openTask(true);
-          if (action === 'review_confirm' || action === 'open_confirmation') openTask(false);
+          if (action === 'open' || action === 'review_confirm' || action === 'open_confirmation') {
+            openTask();
+          }
           if (action === 'user_done') void resumeFromCapsule();
           if (action === 'stop') gate.stop();
         }),
       );
       subscriptions.push(
         driver.addListener('onUserTouchInterrupt', ({ displayId, reason }) => {
-          if (!task.surface || gate.status === 'confirming') return;
+          if (!task.surface || gate.status === 'confirming' || gate.manualControl) return;
           if (
             displayId === task.surface.displayId ||
             (reason === 'app_conflict' && task.surface.mode === 'virtual_display')
@@ -737,9 +899,8 @@ export class PhoneControlRuntime implements PhoneControlModule {
               gate.blockApp(packageName);
               return;
             }
+            if (gate.manualControl) return;
             if (gate.status === 'confirming') {
-              // Cherry is brought to display 0 to ask for confirmation. Revalidate the target
-              // after returning. Only an unexpected package change on the task display ends review.
               if (
                 task.surface.mode === 'virtual_display' &&
                 task.lastPackageName &&
@@ -805,24 +966,33 @@ export class PhoneControlRuntime implements PhoneControlModule {
           task.lastWindow = windowIdentity(screen.packageName, screen.activityName);
           task.lastPackageName = screen.packageName;
           if (screen.packageName === ownPackageName) {
+            if (task.surface?.mode === 'virtual_display') {
+              void driver.setPreviewRedacted(task.surface.displayId, true).catch(() => {});
+            }
             this.publish({
               targetPackageName: null,
               targetAppLabel: null,
+              previewRedacted: true,
               latestScreenshotBase64: null,
               latestScreenshotUpdatedAt: null,
             });
             return;
           }
+          const redacted = Boolean(screen.blockedReason || screen.hasPasswordField);
+          if (task.surface?.mode === 'virtual_display') {
+            void driver.setPreviewRedacted(task.surface.displayId, redacted).catch(() => {});
+          }
           this.publish({
             targetPackageName: targetApp?.packageName ?? screen.packageName ?? null,
             targetAppLabel: targetApp?.label ?? screen.appLabel ?? screen.packageName ?? null,
-            ...(screen.screenshotBase64
-              ? {
-                  latestScreenshotBase64: screen.screenshotBase64,
-                  latestScreenshotUpdatedAt: screen.capturedAt,
-                }
-              : task.surface?.mode === 'virtual_display'
-                ? { latestScreenshotBase64: null, latestScreenshotUpdatedAt: null }
+            previewRedacted: redacted,
+            ...(redacted
+              ? { latestScreenshotBase64: null, latestScreenshotUpdatedAt: null }
+              : screen.screenshotBase64
+                ? {
+                    latestScreenshotBase64: screen.screenshotBase64,
+                    latestScreenshotUpdatedAt: screen.capturedAt,
+                  }
                 : {}),
           });
         },
@@ -845,24 +1015,65 @@ export class PhoneControlRuntime implements PhoneControlModule {
     } finally {
       for (const subscription of subscriptions) subscription.remove();
       const hadCapsule = task.capsuleEnabled;
+      const completedNormally = gate.status === 'completed';
       task.capsuleEnabled = false;
       await Promise.allSettled([task.handoff, task.resuming, task.capsuleWork]);
       const cleaned = await Promise.allSettled([
+        ...(task.mutedPackageName ? [driver.setAudioMuted(task.mutedPackageName, false)] : []),
         ...(task.surface?.mode === 'virtual_display' ? [driver.destroyVirtualDisplay()] : []),
-        ...(hadCapsule ? [driver.hideCapsule()] : []),
+        ...(hadCapsule && !completedNormally ? [driver.hideCapsule()] : []),
       ]);
       for (const result of cleaned) {
         if (result.status === 'rejected')
           logger.warn('Phone Control native cleanup failed', { error: result.reason });
       }
       awake?.release();
-      alive?.release(gate.status === 'completed' ? 'completed' : undefined);
-      this.publish({
-        displayId: null,
-        capsuleState: 'hidden',
-        latestScreenshotBase64: null,
-        latestScreenshotUpdatedAt: null,
-      });
+      alive?.release(completedNormally ? 'completed' : undefined);
+      if (completedNormally) {
+        const completedAt = Date.now();
+        this.publish({
+          displayId: null,
+          manualControl: false,
+          handedOffToMain: false,
+          audioMuted: false,
+          completedAt,
+          ...(hadCapsule ? { capsuleState: 'pill' as const } : { capsuleState: 'hidden' as const }),
+        });
+        if (hadCapsule) {
+          void driver
+            .updateCapsule({
+              state: 'pill',
+              detail: this.snapshot.currentActionLabel ?? undefined,
+              busy: false,
+              needUser: false,
+              confirming: false,
+              completed: true,
+            })
+            .catch(() => undefined);
+        }
+        this.completionTimer = setTimeout(() => {
+          this.completionTimer = undefined;
+          if (this.active) return;
+          if (hadCapsule) void driver.hideCapsule().catch(() => undefined);
+          this.publish({
+            capsuleState: 'hidden',
+            pipState: 'closed',
+            latestScreenshotBase64: null,
+            latestScreenshotUpdatedAt: null,
+          });
+        }, COMPLETION_LINGER_MS);
+        this.completionTimer.unref?.();
+      } else {
+        this.publish({
+          displayId: null,
+          manualControl: false,
+          handedOffToMain: false,
+          audioMuted: false,
+          capsuleState: 'hidden',
+          latestScreenshotBase64: null,
+          latestScreenshotUpdatedAt: null,
+        });
+      }
     }
   }
 
@@ -887,6 +1098,7 @@ export class PhoneControlRuntime implements PhoneControlModule {
       mode: surface.mode,
       displayId: surface.displayId,
       currentActionLabel: null,
+      previewRedacted: false,
     });
   }
 
@@ -903,16 +1115,19 @@ export class PhoneControlRuntime implements PhoneControlModule {
     const next = { ...this.snapshot, ...patch };
     const needUser =
       next.status === 'paused' || next.status === 'waiting_user' || next.status === 'confirming';
-    if (task?.capsuleEnabled) {
+    if (task?.capsuleEnabled && next.status !== 'completed') {
       const state = needUser ? 'card' : next.status === 'running' ? 'pill' : 'hidden';
-      // Native cards provide their own localized fallback when no model label is available.
+      const pauseReasonText = next.pauseReason ? PAUSE_CAPSULE_DETAIL[next.pauseReason] : undefined;
       const detail =
         next.pendingConfirmation?.summary ??
-        (needUser ? undefined : (next.currentActionLabel ?? undefined));
+        (needUser ? pauseReasonText : (next.currentActionLabel ?? undefined));
+      const previousPauseText = this.snapshot.pauseReason
+        ? PAUSE_CAPSULE_DETAIL[this.snapshot.pauseReason]
+        : undefined;
       const previousDetail =
         this.snapshot.pendingConfirmation?.summary ??
         (this.snapshot.capsuleState === 'card'
-          ? undefined
+          ? previousPauseText
           : (this.snapshot.currentActionLabel ?? undefined));
       if (
         state !== this.snapshot.capsuleState ||

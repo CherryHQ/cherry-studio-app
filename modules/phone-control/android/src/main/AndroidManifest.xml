@@ -1,11 +1,17 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:tools="http://schemas.android.com/tools">
   <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
   <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <uses-permission android:name="android.permission.WAKE_LOCK" />
   <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+  <uses-permission
+    android:name="android.permission.WRITE_SECURE_SETTINGS"
+    tools:ignore="ProtectedPermissions" />
 
   <queries>
     <intent>
@@ -13,10 +19,11 @@
       <category android:name="android.intent.category.LAUNCHER" />
     </intent>
     <intent>
-      <action android:name="android.settings.SETTINGS" />
+      <action android:name="android.intent.action.MAIN" />
+      <category android:name="android.intent.category.HOME" />
     </intent>
     <intent>
-      <action android:name="android.settings.WIFI_DEBUGGING_SETTINGS" />
+      <action android:name="android.settings.SETTINGS" />
     </intent>
     <intent>
       <action android:name="android.settings.APPLICATION_DEVELOPMENT_SETTINGS" />
@@ -39,11 +46,18 @@
 
   <application>
     <receiver android:name=".PairingCodeReceiver" android:exported="false" />
+    <receiver android:name=".PhoneControlBootReceiver" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED" />
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+        <action android:name="android.intent.action.USER_UNLOCKED" />
+      </intent-filter>
+    </receiver>
     <provider
       android:name=".HelperHandoffProvider"
       android:authorities="${applicationId}.phonecontrol.handoff"
       android:exported="true"
-      android:permission="android.permission.DUMP" />
+      android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
     <service
       android:name=".PhoneControlAccessibilityService"
       android:label="@string/phone_control_service_label"

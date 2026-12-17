@@ -5,6 +5,7 @@ import { isHelperConnected } from '@/shared/contracts/phoneControl';
 import type {
   PhoneControlActionRequest,
   PhoneControlActionResult,
+  PhoneControlKeyName,
   PhoneControlMode,
   PhoneControlObservation,
   PhoneControlPairingOptions,
@@ -50,11 +51,14 @@ export class PhoneControlDriver {
       supportsImeIsolation: check.supportsImeIsolation ?? null,
     };
   };
+
   reconnectHelper = () => this.native.reconnectHelper();
+  repairAccessibility = () => this.native.repairAccessibility?.() ?? Promise.resolve(false);
+  setBootRestoreEnabled = (enabled: boolean) =>
+    this.native.setBootRestoreEnabled?.(enabled) ?? Promise.resolve();
   listInstalledApps = () => this.native.listInstalledApps();
 
   setBlockedPackages(packages: string[]): Promise<void> {
-    // Serialize preference changes. A new task can retry a previously failed sync.
     const apply = () => this.native.setBlockedPackages(packages);
     this.blockListReady = this.blockListReady.then(apply, apply);
     return this.blockListReady;
@@ -104,12 +108,26 @@ export class PhoneControlDriver {
   launchApp = (packageName: string, displayId: number) =>
     this.native.launchApp(packageName, displayId);
 
+  setAudioMuted = (packageName: string, muted: boolean) =>
+    this.native.setAudioMuted?.(packageName, muted) ?? Promise.resolve(false);
+
+  moveTaskToMain = (displayId: number) =>
+    this.native.moveTaskToMain?.(displayId) ?? Promise.resolve(-1);
+
+  returnTaskToVirtual = (taskId: number, displayId: number) =>
+    this.native.returnTaskToVirtual?.(taskId, displayId) ?? Promise.resolve(false);
+
+  sendKey = (displayId: number, key: PhoneControlKeyName) =>
+    this.native.sendKey?.(displayId, key) ?? Promise.resolve(false);
+
+  setPreviewRedacted = (displayId: number, redacted: boolean) =>
+    this.native.setPreviewRedacted?.(displayId, redacted) ?? Promise.resolve();
+
   async openHomeFromCherry(
     ownPackageName: string,
     signal: AbortSignal,
   ): Promise<PhoneControlActionResult> {
     signal.throwIfAborted();
-    // Home navigation leaves Cherry without sending any input to its protected window.
     const leftCherry = Promise.withResolvers<void>();
     const subscription = this.addListener('onWindowStateEvent', ({ displayId, packageName }) => {
       if (displayId === 0 && packageName && packageName !== ownPackageName) leftCherry.resolve();
@@ -117,9 +135,8 @@ export class PhoneControlDriver {
     try {
       const launch = startActivityAsync('android.intent.action.MAIN', {
         category: 'android.intent.category.HOME',
-        flags: 0x10000000, // FLAG_ACTIVITY_NEW_TASK
+        flags: 0x10000000,
       });
-      // An activity result can arrive only after Cherry returns to the foreground.
       await raceAbort(
         Promise.race([leftCherry.promise, launch]),
         AbortSignal.any([signal, AbortSignal.timeout(2_500)]),

@@ -1082,3 +1082,77 @@ test('reuses task approval for the same observed control and asks again when it 
   ]);
   expect(task.perform.mock.calls[1]?.[0].confirmationToken).not.toBe(approvals[0]?.id);
 });
+
+test('resolves normalized 0..999 coordinates and supports tap_ref, double_tap, clear_text, and press_key', async () => {
+  const task = setup();
+  const baseScreen = observe('Open draft', true, 1);
+  baseScreen.uiTree[0]!.ref = '@e1';
+  task.capture.mockResolvedValue(baseScreen);
+  task.decide
+    .mockResolvedValueOnce({
+      type: 'action',
+      action: { type: 'tap', x: 139, y: 39, coordSpace: 'normalized' },
+      description: 'Tap normalized button',
+    })
+    .mockResolvedValueOnce({
+      type: 'action',
+      action: { type: 'tap_ref', ref: '@e1', refAction: 'click' },
+      description: 'Click @e1',
+    })
+    .mockResolvedValueOnce({
+      type: 'action',
+      action: { type: 'double_tap', x: 50, y: 25 },
+      description: 'Double tap button',
+    })
+    .mockResolvedValueOnce({
+      type: 'action',
+      action: { type: 'clear_text' },
+      description: 'Clear input',
+    })
+    .mockResolvedValueOnce({
+      type: 'action',
+      action: { type: 'press_key', key: 'enter' },
+      description: 'Submit search',
+    })
+    .mockResolvedValue(complete);
+
+  await expect(task.run()).resolves.toMatchObject({ status: 'completed' });
+  expect(task.perform).toHaveBeenNthCalledWith(1, { type: 'tap', x: 50, y: 25 }, 0, packageName);
+  expect(task.perform).toHaveBeenNthCalledWith(
+    2,
+    { type: 'tap_ref', ref: '@e1', refAction: 'click' },
+    0,
+    packageName,
+  );
+  expect(task.perform).toHaveBeenNthCalledWith(
+    3,
+    { type: 'double_tap', x: 50, y: 25 },
+    0,
+    packageName,
+  );
+  expect(task.perform).toHaveBeenNthCalledWith(4, { type: 'clear_text' }, 0, packageName);
+  expect(task.perform).toHaveBeenNthCalledWith(
+    5,
+    { type: 'press_key', key: 'enter' },
+    0,
+    packageName,
+  );
+});
+
+test('warns and aborts when repeating the same non-scroll action yields no screen change', async () => {
+  const task = setup();
+  task.capture.mockResolvedValue(observe('Open draft', true, 1));
+  task.decide.mockResolvedValue({
+    type: 'action',
+    action: tap,
+    description: 'Tap unchanging button',
+  });
+
+  await expect(task.run()).resolves.toMatchObject({
+    status: 'error',
+    summary: 'The screen stopped changing after repeated actions. Please check the app state.',
+  });
+  expect(task.decide.mock.calls.some(([input]) => input.feedback?.includes('did not change'))).toBe(
+    true,
+  );
+});

@@ -120,6 +120,14 @@ function PhoneControlSettings() {
         }
       });
   };
+  const repairAccessibility = async () => {
+    const repaired = await phone.repairAccessibility?.().catch(() => false);
+    check.refresh();
+    if (!repaired) {
+      openSettings(phone.openAccessibilitySettings);
+    }
+  };
+  const accessibilityZombie = selfCheck?.accessibilityStatus === 'enabled_not_running';
   let nextStep: { label: string; onPress(): void } | undefined;
   if (readiness === 'setup') {
     if (!selfCheck?.platformSupported) {
@@ -128,6 +136,11 @@ function PhoneControlSettings() {
       nextStep = {
         label: t('phoneControl.mode.useForeground'),
         onPress: () => void savePreference(() => setMode('foreground_accessibility')),
+      };
+    } else if (accessibilityZombie) {
+      nextStep = {
+        label: t('phoneControl.setup.accessibility.repair', 'Repair Accessibility service'),
+        onPress: () => void repairAccessibility(),
       };
     } else if (!selfCheck.accessibilityEnabled) {
       nextStep = {
@@ -197,7 +210,12 @@ function PhoneControlSettings() {
                     </Typography.SubsectionTitle>
                   </Inline>
                 }
-                onValueChange={(value) => void savePreference(() => setEnabled(value))}
+                onValueChange={(value) =>
+                  void savePreference(async () => {
+                    await setEnabled(value);
+                    await phone.setBootRestoreEnabled?.(value);
+                  })
+                }
                 testID="phone-control-enable"
                 value={enabled}
               />
@@ -239,9 +257,22 @@ function PhoneControlSettings() {
           />
           <PhoneControlCheckItem
             check={check}
-            accessibilityHint={t('phoneControl.setup.accessibility.description')}
+            accessibilityHint={t(
+              accessibilityZombie
+                ? 'phoneControl.setup.accessibility.repairDescription'
+                : 'phoneControl.setup.accessibility.description',
+            )}
+            description={
+              accessibilityZombie
+                ? t('phoneControl.setup.accessibility.repairDescription')
+                : undefined
+            }
             label={t('phoneControl.selfCheck.accessibility')}
-            onPress={() => openSettings(phone.openAccessibilitySettings)}
+            onPress={() =>
+              accessibilityZombie
+                ? void repairAccessibility()
+                : openSettings(phone.openAccessibilitySettings)
+            }
             ready={selfCheck?.accessibilityEnabled}
             testID="phone-control-open-accessibility"
           />

@@ -122,6 +122,12 @@ function setup({
       imeIsolationSupported: true,
     })),
     destroyVirtualDisplay: jest.fn(async () => {}),
+    setAudioMuted: jest.fn(async () => true),
+    moveTaskToMain: jest.fn(async () => -1),
+    returnTaskToVirtual: jest.fn(async () => false),
+    sendKey: jest.fn(async () => true),
+    setPreviewRedacted: jest.fn(async () => {}),
+    repairAccessibility: jest.fn(async () => true),
     updateCapsule: jest.fn<Promise<boolean>, Parameters<PhoneControlNativeModule['updateCapsule']>>(
       async () => true,
     ),
@@ -426,8 +432,8 @@ test.each(['stop', 'dispose'] as const)(
   },
 );
 
-test.each(['connected', 'error', 'cancelled', 'failed', 'idle', 'stop', 'dispose'] as const)(
-  'releases the guided pairing lease once on %s',
+test.each(['connected', 'error', 'cancelled', 'idle', 'stop', 'dispose'] as const)(
+  'releases the guided pairing lease once on %s (keeping lease alive across retryable failed phase)',
   async (phase) => {
     const { runtime, events, native, keepAlive, keepAliveRelease } = setup();
     native.startGuidedPairing.mockImplementation(async () => {
@@ -440,6 +446,11 @@ test.each(['connected', 'error', 'cancelled', 'failed', 'idle', 'stop', 'dispose
     expect(keepAlive.acquire).toHaveBeenCalledTimes(1);
     expect(native.startGuidedPairing).toHaveBeenCalledTimes(1);
     events.emit('onPairingStatusChanged', { phase: 'code_ready', updatedAt: 2 });
+    events.emit('onPairingStatusChanged', {
+      phase: 'failed',
+      message: 'invalid_pairing_code',
+      updatedAt: 2.5,
+    });
     expect(keepAliveRelease).not.toHaveBeenCalled();
     if (phase === 'stop') await runtime.stopGuidedPairing();
     else if (phase === 'dispose') await runtime.dispose();
@@ -842,19 +853,33 @@ test.each(['completion', 'stop', 'dispose'] as const)(
 
     const status = end === 'completion' ? 'completed' : 'stopped';
     await expect(result).resolves.toMatchObject({ status });
-    expect(runtime.getSnapshot()).toMatchObject({
-      status,
-      displayId: null,
-      capsuleState: 'hidden',
-      latestScreenshotBase64: null,
-    });
+    if (end === 'completion') {
+      expect(runtime.getSnapshot()).toMatchObject({
+        status,
+        displayId: null,
+        capsuleState: 'pill',
+      });
+      expect(native.updateCapsule).toHaveBeenLastCalledWith(
+        expect.objectContaining({ state: 'pill', completed: true }),
+      );
+      expect(native.hideCapsule).not.toHaveBeenCalled();
+    } else {
+      expect(runtime.getSnapshot()).toMatchObject({
+        status,
+        displayId: null,
+        capsuleState: 'hidden',
+        latestScreenshotBase64: null,
+      });
+      expect(native.hideCapsule).toHaveBeenCalledTimes(1);
+    }
     expect(task.keepAliveRelease).toHaveBeenCalledTimes(1);
     expect(task.keepAliveRelease).toHaveBeenCalledWith(
       status === 'completed' ? 'completed' : undefined,
     );
     expect(task.screenAwakeRelease).toHaveBeenCalledTimes(1);
     expect(native.destroyVirtualDisplay).toHaveBeenCalledTimes(1);
-    expect(native.hideCapsule).toHaveBeenCalledTimes(1);
+    expect(native.setAudioMuted).toHaveBeenCalledWith(app.packageName, true);
+    expect(native.setAudioMuted).toHaveBeenLastCalledWith(app.packageName, false);
     expect(events.eventNames()).toEqual([]);
     if (end === 'dispose') {
       await expect(runtime.runTask(request, new AbortController().signal)).resolves.toMatchObject({
@@ -914,7 +939,8 @@ test('native touch and capsule events pause, resume, reveal and stop the active 
   });
 
   events.emit('onPhoneControlCapsuleAction', { action: 'open' });
-  expect(runtime.getSnapshot().pipState).toBe('expanded');
+  // Switching back to Cherry keeps the user's current PiP state and never auto-expands.
+  expect(runtime.getSnapshot().pipState).toBe('collapsed');
   events.emit('onUserTouchInterrupt', { displayId: 0, reason: 'user_interrupt' });
   expect(runtime.getSnapshot().status).toBe('running');
 
@@ -928,7 +954,7 @@ test('native touch and capsule events pause, resume, reveal and stop the active 
   expect(runtime.getSnapshot()).toMatchObject({
     status: 'paused',
     pauseReason: 'user_interrupt',
-    latestScreenshotBase64: null,
+    latestScreenshotBase64: 'bm90ZXM=',
   });
 
   const resumed = Promise.withResolvers<void>();
@@ -1345,7 +1371,7 @@ test.each(['pinned', 'rejected', 'create failed'] as const)(
       expect(runtime.getSnapshot()).toMatchObject({
         status: 'waiting_user',
         pauseReason: 'app_conflict',
-        pipState: 'expanded',
+        pipState: 'collapsed',
         taskId,
         pauseDetail: 'virtual_display_conflict',
       });
@@ -1440,7 +1466,7 @@ test('an unanswered confirmation stops the task and releases both leases', async
 });
 
 test.each(['collapsed', 'expanded', 'closed'] as const)(
-  'updates local preview frames after tree-based actions while the preview is %s',
+  'skips preview-only virtual-display JPEGs because native PhoneControlPreviewView renders directly (%s)',
   async (pipState) => {
     const task = setup({ preferences: { 'feature.phone_control.mode': 'virtual_display' } });
     const { runtime, native } = task;
@@ -1474,16 +1500,77 @@ test.each(['collapsed', 'expanded', 'closed'] as const)(
     await task.entered;
     expect(native.captureState.mock.calls).toEqual([
       [8, true],
-      [8, pipState !== 'closed'],
+      [8, false],
     ]);
-    expect(runtime.getSnapshot().latestScreenshotBase64).toBe(
-      pipState === 'closed' ? null : 'frame2',
-    );
     expect(task.decide.mock.calls[1]?.[0].observation.screenshotBase64).toBeUndefined();
     task.complete();
     await expect(result).resolves.toMatchObject({ status: 'completed' });
   },
 );
+
+test('supports direct manual control, audio mute toggle, and virtual Back key', async () => {
+  const task = setup({ preferences: { 'feature.phone_control.mode': 'virtual_display' } });
+  const { runtime, native } = task;
+  const { result } = await task.start();
+  expect(runtime.getSnapshot().audioMuted).toBe(true);
+
+  await expect(runtime.beginManualControl()).resolves.toBe(true);
+  expect(runtime.getSnapshot()).toMatchObject({ status: 'paused', manualControl: true });
+
+  await expect(runtime.sendVirtualBackKey()).resolves.toBe(true);
+  expect(native.sendKey).toHaveBeenCalledWith(8, 'back');
+
+  await expect(runtime.toggleAudioMute()).resolves.toBe(true);
+  expect(runtime.getSnapshot().audioMuted).toBe(false);
+  expect(native.setAudioMuted).toHaveBeenLastCalledWith(app.packageName, false);
+
+  await runtime.endManualControl();
+  expect(runtime.getSnapshot()).toMatchObject({ status: 'running', manualControl: false });
+
+  task.complete();
+  await expect(result).resolves.toMatchObject({ status: 'completed' });
+});
+
+test('hands off to main screen non-destructively via moveTaskToMain and returns to the live virtual display on resume', async () => {
+  const task = setup({ preferences: { 'feature.phone_control.mode': 'virtual_display' } });
+  const { runtime, native } = task;
+  native.moveTaskToMain.mockResolvedValueOnce(42);
+  native.returnTaskToVirtual.mockResolvedValueOnce(true);
+
+  const { result } = await task.start();
+  expect(runtime.getSnapshot()).toMatchObject({
+    mode: 'virtual_display',
+    displayId: 8,
+    audioMuted: true,
+    handedOffToMain: false,
+  });
+
+  await expect(runtime.bringTargetAppToForeground()).resolves.toBe(true);
+  expect(native.moveTaskToMain).toHaveBeenCalledWith(8);
+  expect(native.destroyVirtualDisplay).not.toHaveBeenCalled();
+  expect(native.setAudioMuted).toHaveBeenLastCalledWith(app.packageName, false);
+  expect(runtime.getSnapshot()).toMatchObject({
+    status: 'paused',
+    mode: 'virtual_display',
+    displayId: 8,
+    handedOffToMain: true,
+  });
+  await expect(runtime.beginManualControl()).resolves.toBe(false);
+
+  await expect(runtime.resumeTask()).resolves.toBe(true);
+  expect(native.returnTaskToVirtual).toHaveBeenCalledWith(42, 8);
+  expect(native.destroyVirtualDisplay).not.toHaveBeenCalled();
+  expect(native.setAudioMuted).toHaveBeenLastCalledWith(app.packageName, true);
+  expect(runtime.getSnapshot()).toMatchObject({
+    status: 'running',
+    mode: 'virtual_display',
+    displayId: 8,
+    handedOffToMain: false,
+  });
+
+  task.complete();
+  await expect(result).resolves.toMatchObject({ status: 'completed' });
+});
 
 test('stopping during a pending main-display probe cannot recreate or resume the background task', async () => {
   const task = setup({ preferences: { 'feature.phone_control.mode': 'virtual_display' } });

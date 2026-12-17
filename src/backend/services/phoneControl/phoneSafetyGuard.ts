@@ -38,6 +38,10 @@ const SENSITIVE_TARGETS: readonly [PhoneControlSensitiveActionKind, RegExp][] = 
 
 const PASSWORD = /\b(?:password|passwd|passcode|pwd)\b|密码/i;
 const LOGIN = /\b(?:login|log in|sign in|signin|authenticate)\b|登[录陆]|请登录/i;
+const LOGIN_PROMPT = /^(?:please\s+(?:log|sign)\s+in|请登录|请先登录)$/i;
+const LOGIN_BUTTON = /^(?:log in|sign in|login|signin|请登录|登录|登陆)$/i;
+const LOGIN_CREDENTIAL_FIELD =
+  /\b(?:phone|mobile|email|username|account|userid|login|account.?id)\b|手机号|邮箱|用户名|账号|账户/i;
 const CAPTCHA =
   /\b(?:captcha|recaptcha|verification code|security code|verify (?:your identity|you are human)|one time (?:code|password)|otp|2fa)\b|验证码|人机验证|安全验证|身份验证/i;
 const PAYMENT_PROMPT =
@@ -64,8 +68,8 @@ function normalize(value: string) {
 }
 
 function labels(node: PhoneControlUiTreeNode): string[] {
-  return [node.text, node.contentDescription, node.resourceId].filter((label): label is string =>
-    Boolean(label?.trim()),
+  return [node.text, node.contentDescription, node.hintText, node.resourceId].filter(
+    (label): label is string => Boolean(label?.trim()),
   );
 }
 
@@ -74,6 +78,7 @@ export function hasMeaningfulUiTree(nodes: PhoneControlUiTreeNode[]) {
     (node) =>
       node.text?.trim() ||
       node.contentDescription?.trim() ||
+      node.hintText?.trim() ||
       ((node.clickable || node.editable) && node.resourceId?.trim()),
   );
 }
@@ -102,7 +107,6 @@ export function extractTransactionContext(
     if (matches.includes(label) || ORDER_BUTTON.test(label)) continue;
     const cue = label.match(TRANSACTION_DETAIL)?.[0];
     if (!matches.length && !cue && !TRANSACTION_DETAIL.test(resource)) continue;
-    // Some accessibility trees expose the field name and its value as adjacent nodes.
     const split = cue && /^\s*(?:id|no\.?|number|name)?[\s:：#]*$/i.test(label.replace(cue, ''));
     const next = rows[index + 1]?.label;
     const detail = split && next ? label + ' ' + next : label;
@@ -120,13 +124,11 @@ export function extractTransactionContext(
     ...sortedDetails,
   ];
   const summary = lines.join('\n');
-  // Never let two transactions share an approval because a differing suffix was truncated.
   if (summary.length > MAX_TRANSACTION_SUMMARY_LENGTH || lines.length > 10) return null;
   return { amounts: sortedAmounts, details: sortedDetails, summary };
 }
 
 function hasPaymentSignals(observation: PhoneControlObservation) {
-  // Incomplete or oversized details can still require payment takeover.
   const activity = normalize(observation.activityName ?? '');
   if (PAYMENT_SCREEN.test(activity) || PAYMENT_PROMPT.test(activity)) return true;
   return observation.uiTree.some((node) =>
@@ -142,18 +144,37 @@ function hasPaymentSignals(observation: PhoneControlObservation) {
   );
 }
 
+export function findNodeByRef(
+  ref: string,
+  observation: PhoneControlObservation,
+): PhoneControlUiTreeNode | undefined {
+  const normalized = ref.trim().toLowerCase();
+  const numeric = Number.parseInt(normalized.replace(/^@?e/, ''), 10);
+  return observation.uiTree.find(
+    (node) =>
+      node.ref?.toLowerCase() === normalized ||
+      (Number.isSafeInteger(numeric) && numeric > 0 && node.index === numeric - 1),
+  );
+}
+
 export function actionTargets(
   action: PhoneControlActionRequest,
   observation: PhoneControlObservation,
 ): PhoneControlUiTreeNode[] {
-  if (action.type === 'input_text')
+  if (action.type === 'input_text' || action.type === 'clear_text')
     return observation.uiTree.filter((node) => node.editable && node.focused);
+  if (action.type === 'tap_ref') {
+    const node = findNodeByRef(action.ref, observation);
+    return node ? [node] : [];
+  }
   if (action.type === 'swipe') {
     return [
       ...new Set([...targetsAt(action.from, observation), ...targetsAt(action.to, observation)]),
     ];
   }
-  if (action.type !== 'tap' && action.type !== 'long_press') return [];
+  if (action.type !== 'tap' && action.type !== 'double_tap' && action.type !== 'long_press') {
+    return [];
+  }
   return targetsAt(action, observation);
 }
 
@@ -221,7 +242,6 @@ function detectSensitiveTarget(evidence: string[], confidence: SensitiveTarget['
     const normalized = normalize(label);
     return BENIGN_CONTROL.test(normalized) ? [] : [{ label, normalized }];
   });
-  // A payment or deletion cue outranks any other label on the same control.
   for (const [kind, pattern] of SENSITIVE_TARGETS) {
     const hit = candidates.find(
       ({ label, normalized }) =>
@@ -246,6 +266,8 @@ export function classifyPhoneAction(
     return { level: 'read', payment: false, sensitive: NO_SENSITIVE_TARGET };
   if (
     (action.type !== 'tap' &&
+      action.type !== 'double_tap' &&
+      action.type !== 'tap_ref' &&
       action.type !== 'long_press' &&
       action.type !== 'swipe' &&
       action.type !== 'input_text') ||
@@ -257,7 +279,6 @@ export function classifyPhoneAction(
   const targets = actionTargets(action, observation);
   const screenEvidence = targets.flatMap((node) => {
     const evidence = labels(node);
-    // An unambiguous search action can qualify a generic label or id.
     return evidence.some((label) => BENIGN_CONTROL.test(normalize(label)))
       ? evidence.filter((label) => !GENERIC_SUBMISSION.test(normalize(label)))
       : evidence;
@@ -337,16 +358,35 @@ export function detectPhoneTakeover(
   }
   if (CAPTCHA.test(activity) || visibleLabels.some((label) => CAPTCHA.test(label)))
     return 'captcha';
+
+  // Trigger login takeover on real authentication screens/prompts — never on a public home feed
+  // that merely shows a top-right "Sign in" / "登录" link without credential inputs.
+  const hasPasswordControl = nodes.some(
+    ({ resourceId, editable, text, contentDescription, hintText }) =>
+      [
+        resourceId,
+        editable ? text : undefined,
+        editable ? contentDescription : undefined,
+        editable ? hintText : undefined,
+      ].some((label) => label && PASSWORD.test(normalize(label))),
+  );
+  const hasExplicitLoginPrompt = visibleLabels.some((label) => LOGIN_PROMPT.test(label));
+  const hasLoginForm =
+    visibleLabels.some((label) => LOGIN_BUTTON.test(label)) &&
+    nodes.some(
+      (node) =>
+        node.editable &&
+        (labels(node).some((label) => LOGIN_CREDENTIAL_FIELD.test(normalize(label))) ||
+          nodes.filter((item) => item.editable).length >= 2),
+    );
   if (
     observation.hasPasswordField ||
-    nodes.some(({ resourceId, editable, text, contentDescription }) =>
-      [resourceId, editable ? text : undefined, editable ? contentDescription : undefined].some(
-        (label) => label && PASSWORD.test(normalize(label)),
-      ),
-    ) ||
+    hasPasswordControl ||
     LOGIN.test(activity) ||
-    visibleLabels.some((label) => /^(?:log in|sign in|login|signin|请登录|登录|登陆)$/i.test(label))
-  )
+    hasExplicitLoginPrompt ||
+    hasLoginForm
+  ) {
     return 'login';
+  }
   return null;
 }

@@ -30,6 +30,7 @@ function getOemBackgroundItem(oemFamily: PhoneControlOemFamily | undefined, t: T
         description: t('phoneControl.setup.vivo.backgroundDescription'),
       };
     case 'huawei':
+    case 'honor':
       return {
         label: t('phoneControl.setup.huawei.openBackground'),
         description: t('phoneControl.setup.huawei.backgroundDescription'),

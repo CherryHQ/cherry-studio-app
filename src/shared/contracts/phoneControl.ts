@@ -48,11 +48,14 @@ export type PhoneControlOemFamily =
   | 'oppo'
   | 'vivo'
   | 'samsung'
+  | 'honor'
   | 'huawei'
   | 'google'
   | 'other';
 
 export type PhoneControlBlockedReason = 'system_dialog' | 'protected_app' | 'keyguard';
+
+export type PhoneControlAccessibilityStatus = 'on' | 'enabled_not_running' | 'off';
 
 type PhoneControlHelperStatus = 'connected' | 'disconnected' | 'unavailable';
 
@@ -69,10 +72,17 @@ export interface PhoneControlSelfCheck {
   model: string | null;
   oemFamily: PhoneControlOemFamily;
   accessibilityEnabled: boolean;
+  accessibilityStatus?: PhoneControlAccessibilityStatus;
   overlayPermissionGranted: boolean;
+  systemOverlayPermissionGranted?: boolean;
   batteryOptimizationIgnored: boolean;
   supportsRestrictedSettingsUnlock: boolean;
   wirelessDebuggingSettingsAvailable: boolean;
+  developerOptionsEnabled?: boolean;
+  usbDebuggingEnabled?: boolean;
+  wirelessDebuggingEnabled?: boolean | null;
+  wifiConnected?: boolean;
+  writeSecureSettingsGranted?: boolean;
   helperConnected: boolean;
   helperStatus: PhoneControlHelperStatus;
   canCreateVirtualDisplay: boolean;
@@ -101,15 +111,20 @@ type PhoneControlBounds = { left: number; top: number; right: number; bottom: nu
 
 export interface PhoneControlUiTreeNode {
   index: number;
+  ref?: string;
   className?: string;
   text?: string;
   contentDescription?: string;
+  hintText?: string;
+  isShowingHintText?: boolean;
   resourceId?: string;
   bounds: PhoneControlBounds;
   center: PhoneControlPoint;
   clickable: boolean;
+  longClickable?: boolean;
   editable: boolean;
   scrollable: boolean;
+  enabled?: boolean;
   checked?: boolean;
   focused?: boolean;
 }
@@ -134,10 +149,44 @@ export interface PhoneControlObservation {
   capturedAt: number;
 }
 
+export type PhoneControlKeyName =
+  | 'back'
+  | 'home'
+  | 'enter'
+  | 'search'
+  | 'del'
+  | 'forward_del'
+  | 'tab'
+  | 'escape'
+  | 'dpad_up'
+  | 'dpad_down'
+  | 'dpad_left'
+  | 'dpad_right'
+  | 'dpad_center';
+
 type PhoneControlAction =
-  | { type: 'tap' | 'long_press'; x: number; y: number; durationMs?: number }
-  | { type: 'swipe'; from: PhoneControlPoint; to: PhoneControlPoint; durationMs?: number }
+  | {
+      type: 'tap' | 'double_tap' | 'long_press';
+      x: number;
+      y: number;
+      durationMs?: number;
+      coordSpace?: 'display' | 'normalized';
+    }
+  | {
+      type: 'tap_ref';
+      ref: string;
+      refAction?: 'click' | 'long_click' | 'scroll_forward' | 'scroll_backward';
+    }
+  | {
+      type: 'swipe';
+      from: PhoneControlPoint;
+      to: PhoneControlPoint;
+      durationMs?: number;
+      coordSpace?: 'display' | 'normalized';
+    }
   | { type: 'input_text'; text: string }
+  | { type: 'clear_text' }
+  | { type: 'press_key'; key: PhoneControlKeyName }
   | { type: 'launch_app'; packageName: string }
   | { type: 'wait'; durationMs: number }
   | { type: 'back' | 'home' | 'recents' };
@@ -232,6 +281,7 @@ export interface PhoneControlShellGrantResult {
   ok: boolean;
   accessibilityGranted: boolean;
   batteryWhitelisted: boolean;
+  writeSecureSettingsGranted?: boolean;
   message?: string;
 }
 
@@ -251,6 +301,11 @@ export interface PhoneControlState {
   recentSteps: readonly PhoneControlTaskStep[];
   latestScreenshotBase64: string | null;
   latestScreenshotUpdatedAt: number | null;
+  manualControl?: boolean;
+  handedOffToMain?: boolean;
+  audioMuted?: boolean;
+  previewRedacted?: boolean;
+  completedAt?: number | null;
   pauseReason: PhoneControlTakeoverReason | null;
   pauseDetail: PhoneControlPauseDetail | null;
   pendingConfirmation: PhoneControlPendingConfirmation | null;
@@ -265,6 +320,8 @@ export interface PhoneControlModule {
   subscribe(listener: () => void): () => void;
   subscribeOpenConversation(listener: (conversationId: string) => void): () => void;
   reconnectHelper(): Promise<boolean>;
+  repairAccessibility?(): Promise<boolean>;
+  setBootRestoreEnabled?(enabled: boolean): Promise<void>;
   runSelfCheck(): Promise<PhoneControlSelfCheck>;
   listInstalledApps(): Promise<PhoneControlAppInfo[]>;
   openAccessibilitySettings(): Promise<boolean>;
@@ -286,6 +343,10 @@ export interface PhoneControlModule {
   resumeOnMainScreen(): Promise<boolean>;
   stopTask(): Promise<void>;
   setPipState(state: PhoneControlPipState): void;
+  beginManualControl?(): Promise<boolean>;
+  endManualControl?(options?: { resume?: boolean }): Promise<void>;
+  toggleAudioMute?(): Promise<boolean>;
+  sendVirtualBackKey?(): Promise<boolean>;
   respondToConfirmation(id: string, choice: ActionApprovalChoice | boolean): Promise<void>;
   bringTargetAppToForeground(): Promise<boolean>;
 }

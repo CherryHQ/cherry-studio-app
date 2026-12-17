@@ -1,1 +1,1 @@
-export { usePhoneControl } from './usePhoneControl';
+export { useManualControlLease, usePhoneControl } from './usePhoneControl';

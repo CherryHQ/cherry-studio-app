@@ -19,10 +19,16 @@ type GateState = Readonly<{
   pauseReason: PhoneControlTakeoverReason | null;
   pauseDetail: PhoneControlPauseDetail | null;
   pendingConfirmation: PhoneControlPendingConfirmation | null;
+  manualControl: boolean;
   errorMessage: string | null;
 }>;
 
-const CLEAR_PAUSE = { pauseReason: null, pauseDetail: null, pendingConfirmation: null };
+const CLEAR_PAUSE = {
+  pauseReason: null,
+  pauseDetail: null,
+  pendingConfirmation: null,
+  manualControl: false,
+};
 
 export class TaskGate {
   private state: GateState = { status: 'idle', ...CLEAR_PAUSE, errorMessage: null };
@@ -35,6 +41,11 @@ export class TaskGate {
     resolve(choice: ActionApprovalChoice): void;
   };
   private blockedPackage?: string;
+  private preManualPause?: {
+    status: 'paused' | 'waiting_user';
+    pauseReason: PhoneControlTakeoverReason | null;
+    pauseDetail: PhoneControlPauseDetail | null;
+  };
   private readonly confirmationTimeoutMs: number;
   readonly approval: ActionApprovalGate;
 
@@ -43,7 +54,7 @@ export class TaskGate {
     provenance: ActionRunProvenance,
     settings?: ActionApprovalSettings & { confirmationTimeoutMs?: number },
   ) {
-    this.confirmationTimeoutMs = settings?.confirmationTimeoutMs ?? 120_000;
+    this.confirmationTimeoutMs = settings?.confirmationTimeoutMs ?? 600_000;
     this.approval = new ActionApprovalGate(provenance, settings);
   }
 
@@ -73,6 +84,10 @@ export class TaskGate {
     return this.state.pauseReason;
   }
 
+  get manualControl() {
+    return this.state.manualControl;
+  }
+
   get isFinished() {
     return this.status === 'completed' || this.status === 'stopped' || this.status === 'error';
   }
@@ -90,15 +105,58 @@ export class TaskGate {
     if (
       this.status !== 'running' &&
       this.status !== 'confirming' &&
+      !this.state.manualControl &&
       this.state.pauseReason === reason &&
       (!detail || this.state.pauseDetail === detail)
     )
       return;
     const status = reason === 'manual' || reason === 'user_interrupt' ? 'paused' : 'waiting_user';
-    this.invalidate({ status, pauseReason: reason, pauseDetail: detail ?? null });
+    this.invalidate({
+      status,
+      pauseReason: reason,
+      pauseDetail: detail ?? null,
+      manualControl: false,
+    });
+  }
+
+  beginManualControl(): boolean {
+    if (this.status === 'idle' || this.isFinished || this.status === 'confirming') return false;
+    if (this.state.manualControl) return true;
+    this.preManualPause =
+      this.status === 'paused' || this.status === 'waiting_user'
+        ? {
+            status: this.status,
+            pauseReason: this.state.pauseReason,
+            pauseDetail: this.state.pauseDetail,
+          }
+        : undefined;
+    this.invalidate({
+      status: 'paused',
+      pauseReason: this.state.pauseReason ?? 'manual',
+      pauseDetail: this.state.pauseDetail,
+      manualControl: true,
+    });
+    return true;
+  }
+
+  endManualControl(resumeIfPaused = true) {
+    if (!this.state.manualControl || this.isFinished) return;
+    const prior = this.preManualPause;
+    this.preManualPause = undefined;
+    if (!resumeIfPaused && prior) {
+      this.publish({
+        status: prior.status,
+        pauseReason: prior.pauseReason,
+        pauseDetail: prior.pauseDetail,
+        manualControl: false,
+      });
+      return;
+    }
+    this.publish({ status: 'running', ...CLEAR_PAUSE });
   }
 
   resume() {
+    this.preManualPause = undefined;
     if (this.status === 'paused' || this.status === 'waiting_user')
       this.publish({ status: 'running', ...CLEAR_PAUSE });
   }
@@ -109,7 +167,11 @@ export class TaskGate {
 
   stop(error?: Error) {
     if (this.isFinished) return;
-    this.invalidate({ status: error ? 'error' : 'stopped', errorMessage: error?.message ?? null });
+    this.invalidate({
+      status: error ? 'error' : 'stopped',
+      manualControl: false,
+      errorMessage: error?.message ?? null,
+    });
   }
 
   invalidateObservation() {
@@ -157,6 +219,7 @@ export class TaskGate {
       status: 'confirming',
       pauseReason: 'sensitive_action',
       pendingConfirmation: pending,
+      manualControl: false,
     });
     try {
       const choice = await raceAbort(response, signal).finally(() => clearTimeout(timeout));
@@ -176,6 +239,7 @@ export class TaskGate {
     this.invalidate({
       status: 'stopped',
       pauseReason: 'confirmation_timeout',
+      manualControl: false,
       errorMessage: 'confirmation_timeout',
     });
   }
@@ -183,7 +247,6 @@ export class TaskGate {
   respondToConfirmation(id: string, choice: ActionApprovalChoice | boolean) {
     const pending = this.state.pendingConfirmation;
     if (this.status !== 'confirming' || pending?.id !== id || !this.confirmation) return;
-    // A delayed timer can run after the first tap on return from the background.
     if (Date.now() >= this.confirmation.expiresAt) return this.expireConfirmation(id);
     const allowed = choice === true || choice === 'once';
     const taskWide =

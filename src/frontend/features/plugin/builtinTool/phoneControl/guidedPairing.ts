@@ -54,6 +54,12 @@ export function pairingErrorKey(message?: string) {
       return 'phoneControl.setup.pairing.connectServiceUnavailable';
     case 'manual_pairing_required':
       return 'phoneControl.setup.pairing.manualPairingRequired';
+    case 'wifi_disconnected':
+      return 'phoneControl.setup.pairing.wifiDisconnected';
+    case 'wireless_debugging_off':
+      return 'phoneControl.setup.pairing.wirelessDebuggingOff';
+    case 'pairing_key_unreadable':
+      return 'phoneControl.setup.pairing.keyUnreadable';
     case 'timeout':
     case 'pairing_timeout':
       return 'phoneControl.setup.pairing.timeout';

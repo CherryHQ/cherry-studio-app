@@ -491,7 +491,10 @@ export { TurnDirectory } from './turn-directory/turn-directory';
 export type { TurnDirectoryProps } from './turn-directory/turn-directory';
 export { useTurnDirectory } from './turn-directory/use-turn-directory';
 export { FloatingPreviewDock } from './floating-preview-dock';
-export type { FloatingPreviewDockProps } from './floating-preview-dock';
+export type {
+  FloatingPreviewDockProps,
+  FloatingPreviewDockToolbarLabels,
+} from './floating-preview-dock';
 export { DockedPanel } from './docked-panel/docked-panel';
 export type { DockedPanelProps } from './docked-panel/docked-panel';
 export { useDockedPanel } from './docked-panel/use-docked-panel';

@@ -368,10 +368,18 @@ describe('detectPhoneTakeover', () => {
     expect(detectPhoneTakeover({ ...screen(), ...fields })).toBe(reason);
   });
 
-  test('keeps ordinary browsing and checkout navigation available', () => {
+  test('keeps ordinary browsing, public feed login links, and checkout navigation available', () => {
     expect(
       detectPhoneTakeover(screen(node({ text: 'Account settings' }), node({ text: 'Checkout' }))),
     ).toBeNull();
+    expect(
+      detectPhoneTakeover(screen(node({ text: '登录' }), node({ text: '推荐视频' }))),
+    ).toBeNull();
+    expect(
+      detectPhoneTakeover(
+        screen(node({ text: 'Sign in' }), node({ editable: true, hintText: 'Phone number' })),
+      ),
+    ).toBe('login');
   });
 });
 

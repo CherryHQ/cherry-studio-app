@@ -5,8 +5,11 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 
@@ -19,11 +22,38 @@ internal class AndroidOemSetup(private val context: Context) {
 
   fun supportsRestrictedSettingsUnlock(): Boolean = Build.VERSION.SDK_INT >= 33
 
-  fun hasWirelessDebuggingSettings(): Boolean = Build.VERSION.SDK_INT >= 30 && runCatching {
-    Intent(WIFI_DEBUGGING_SETTINGS).resolveActivity(context.packageManager) != null
+  /** Check actual Android 11+ wireless debugging settings presence rather than non-existent intent action. */
+  fun hasWirelessDebuggingSettings(): Boolean = Build.VERSION.SDK_INT >= 30 && (
+    runCatching { Settings.Global.getString(context.contentResolver, "adb_wifi_enabled") != null }.getOrDefault(false) ||
+      runCatching {
+        Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).resolveActivity(context.packageManager) != null
+      }.getOrDefault(false)
+    )
+
+  fun isDeveloperOptionsEnabled(): Boolean = runCatching {
+    Settings.Global.getInt(context.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1
   }.getOrDefault(false)
 
-  fun needsOemShellSecuritySetting(): Boolean = oemFamily in setOf("xiaomi", "oppo")
+  fun isUsbDebuggingEnabled(): Boolean = runCatching {
+    Settings.Global.getInt(context.contentResolver, Settings.Global.ADB_ENABLED, 0) == 1
+  }.getOrDefault(false)
+
+  fun isWirelessDebuggingEnabled(): Boolean? = runCatching {
+    val raw = Settings.Global.getString(context.contentResolver, "adb_wifi_enabled") ?: return@runCatching null
+    raw == "1"
+  }.getOrNull()
+
+  fun isWifiConnected(): Boolean = runCatching {
+    val cm = context.getSystemService(ConnectivityManager::class.java) ?: return@runCatching false
+    val active = cm.activeNetwork
+    if (active != null && cm.getNetworkCapabilities(active)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) {
+      return@runCatching true
+    }
+    @Suppress("DEPRECATION")
+    cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }
+  }.getOrDefault(false)
+
+  fun needsOemShellSecuritySetting(): Boolean = oemFamily in setOf("xiaomi", "oppo", "vivo")
 
   fun openAccessibility(): Boolean = open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) || openAppDetails()
 
@@ -40,11 +70,19 @@ internal class AndroidOemSetup(private val context: Context) {
 
   fun openOemBackgroundSettings(): Boolean = open(*backgroundSettings()) || openBatteryOptimization()
 
-  fun openWirelessDebugging(): Boolean = open(
-    Intent(WIFI_DEBUGGING_SETTINGS),
-    Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
-    Intent(Settings.ACTION_SETTINGS),
-  )
+  /** Jump straight to Developer Options highlighting Wireless Debugging (AOSP fragment args standard). */
+  fun openWirelessDebugging(): Boolean {
+    val highlightArgs = Bundle().apply { putString(":settings:fragment_args_key", "toggle_adb_wireless") }
+    val devWithHighlight = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).apply {
+      putExtra(":settings:fragment_args_key", "toggle_adb_wireless")
+      putExtra(":settings:show_fragment_args", highlightArgs)
+    }
+    return open(
+      devWithHighlight,
+      Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS),
+      Intent(Settings.ACTION_SETTINGS),
+    )
+  }
 
   fun openOemDeveloperSecuritySettings(): Boolean =
     open(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) || openAppDetails()
@@ -69,9 +107,11 @@ internal class AndroidOemSetup(private val context: Context) {
       activity("com.iqoo.secure", ".ui.phoneoptimize.BgStartUpManager"),
       activity("com.vivo.permissionmanager", ".activity.BgStartUpManagerActivity"),
     )
-    "huawei" -> arrayOf(
+    "honor" -> arrayOf(
       activity("com.hihonor.systemmanager", ".appcontrol.activity.StartupAppControlActivity"),
       activity("com.hihonor.systemmanager", ".startupmgr.ui.StartupNormalAppListActivity"),
+    )
+    "huawei" -> arrayOf(
       activity("com.huawei.systemmanager", ".startupmgr.ui.StartupNormalAppListActivity"),
       activity("com.huawei.systemmanager", ".optimize.process.ProtectActivity"),
     )
@@ -89,6 +129,9 @@ internal class AndroidOemSetup(private val context: Context) {
       activity("com.coloros.oppoguardelf", "com.coloros.powermanager.fuelgaue.PowerUsageModelActivity"),
     )
     "vivo" -> arrayOf(activity("com.vivo.abe", "com.vivo.applicationbehaviorengine.ui.ExcessivePowerManagerActivity"))
+    "honor" -> arrayOf(
+      activity("com.hihonor.systemmanager", ".appcontrol.activity.StartupAppControlActivity"),
+    )
     "huawei" -> arrayOf(activity("com.huawei.systemmanager", ".optimize.process.ProtectActivity"))
     "samsung" -> arrayOf(
       activity("com.samsung.android.lool", "com.samsung.android.sm.ui.battery.BatteryActivity"),
@@ -121,7 +164,9 @@ internal class AndroidOemSetup(private val context: Context) {
   private fun open(vararg candidates: Intent): Boolean {
     for (intent in candidates) {
       try {
-        if (context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY) == null) continue
+        // Explicit OEM components often omit CATEGORY_DEFAULT; only require MATCH_DEFAULT_ONLY for implicit intents.
+        val flags = if (intent.component != null) 0 else PackageManager.MATCH_DEFAULT_ONLY
+        if (context.packageManager.resolveActivity(intent, flags) == null) continue
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         return true
       } catch (_: SecurityException) {
@@ -134,15 +179,14 @@ internal class AndroidOemSetup(private val context: Context) {
   }
 
   companion object {
-    private const val WIFI_DEBUGGING_SETTINGS = "android.settings.WIFI_DEBUGGING_SETTINGS"
-
     fun detectOemFamily(): String = listOf(Build.MANUFACTURER, Build.BRAND).firstNotNullOfOrNull { name ->
       when (name.trim().lowercase()) {
         "xiaomi", "redmi", "poco" -> "xiaomi"
         "oppo", "oneplus", "realme" -> "oppo"
         "vivo", "iqoo" -> "vivo"
         "samsung" -> "samsung"
-        "huawei", "honor" -> "huawei"
+        "honor" -> "honor"
+        "huawei" -> "huawei"
         "google" -> "google"
         else -> null
       }

@@ -29,8 +29,10 @@ const mockSetPipState = jest.fn();
 
 jest.mock('../../../../../modules/phone-control', () => ({
   isPhoneControlAvailable: () => mockPhoneControlAvailable(),
+  PhoneControlPreviewView: 'PhoneControlPreviewView',
 }));
 jest.mock('@/frontend/hooks/phoneControl', () => ({
+  useManualControlLease: jest.fn(),
   usePhoneControl: () => ({
     state: mockPhoneState(),
     bringTargetAppToForeground: mockTakeOver,
@@ -225,14 +227,18 @@ jest.mock('expo-router/react-navigation', () => ({ useHeaderHeight: () => 52 }))
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,
   default: { View: jest.requireActual('react-native').View },
+  cancelAnimation: jest.fn(),
   Easing: { bezier: () => () => 0, linear: () => 0 },
   Extrapolation: { CLAMP: 'clamp' },
-  ReduceMotion: { System: 'system' },
+  ReduceMotion: { System: 'system', Never: 'never' },
   interpolate: () => 1,
   useAnimatedStyle: () => ({}),
   useAnimatedReaction: jest.fn(),
   useDerivedValue: (get: () => number) => ({ get }),
+  useReducedMotion: () => false,
+  withRepeat: (value: unknown) => value,
   withSpring: (value: unknown) => value,
+  withTiming: (value: unknown) => value,
   useSharedValue: (initial: unknown) => {
     const { useRef } = jest.requireActual('react');
     return useRef({
@@ -578,7 +584,7 @@ describe('ChatScreen composer dock wiring', () => {
     expect(mockRespond).toHaveBeenCalledWith('review', 'once');
   });
 
-  it('expands the collapsed PiP on tap and takes over from the expanded BottomSheet preview', async () => {
+  it('expands the collapsed PiP on tap and takes over from the expanded floating PiP preview', async () => {
     mockPhoneControlAvailable.mockReturnValue(true);
     mockPhoneState.mockReturnValue({
       status: 'running',
@@ -596,7 +602,10 @@ describe('ChatScreen composer dock wiring', () => {
     expect(
       renderer!.root.findAllByProps({ testID: 'phone-control-preview-takeover' }),
     ).toHaveLength(0);
-    const pip = renderer!.root.findByProps({ testID: 'phone-control-pip-collapsed' });
+    const pip = renderer!.root.find(
+      (node) =>
+        node.type === 'TactilePressable' && node.props.testID === 'phone-control-pip-collapsed',
+    );
     await act(async () => {
       pip.props.onPress();
     });

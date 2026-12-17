@@ -92,7 +92,15 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         ],
       },
     },
-    android: { ...config.android, package: `${config.android!.package}${suffix}` },
+    android: {
+      ...config.android,
+      package: `${config.android!.package}${suffix}`,
+      blockedPermissions: androidPhoneControlEnabled
+        ? (config.android?.blockedPermissions ?? []).filter(
+            (permission) => permission !== 'android.permission.RECEIVE_BOOT_COMPLETED',
+          )
+        : config.android?.blockedPermissions,
+    },
     plugins: [
       [
         './scripts/withAppUpdates.js',

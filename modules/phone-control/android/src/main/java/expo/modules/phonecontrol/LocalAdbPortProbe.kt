@@ -26,6 +26,8 @@ import java.nio.channels.SocketChannel
 import java.util.TreeSet
 import java.util.concurrent.TimeUnit
 
+internal data class AdbEndpoint(val host: String, val port: Int)
+
 internal object LocalAdbPortProbe {
   private const val LOOPBACK = "127.0.0.1"
   private const val TIMEOUT_MS = 300
@@ -36,31 +38,38 @@ internal object LocalAdbPortProbe {
   private const val PORT_RANGE_FILE = "/proc/sys/net/ipv4/ip_local_port_range"
   private val FALLBACK_RANGE = 30_000..65_535
 
-  // Wireless debugging is available only on releases where app access to /proc/net is restricted.
-  suspend fun findConnectPort(excluded: Set<Int>): Int? = runInterruptible(Dispatchers.IO) {
-    publishedPort()?.takeIf { it !in excluded && offersAdbTls(it) }
+  suspend fun findConnectEndpoint(context: Context, excluded: Set<AdbEndpoint>): AdbEndpoint? = runInterruptible(Dispatchers.IO) {
+    val port = publishedPort() ?: return@runInterruptible null
+    for (host in localHosts(context)) {
+      val endpoint = AdbEndpoint(host, port)
+      if (endpoint in excluded) continue
+      val address = ownAddress(host) ?: continue
+      if (offersAdbTls(address, port)) return@runInterruptible endpoint
+    }
+    null
   }
 
-  suspend fun scanLocalConnectPorts(
+  suspend fun scanLocalConnectEndpoints(
     context: Context,
-    excluded: Set<Int>,
+    excluded: Set<AdbEndpoint>,
     budgetMs: Long = 8_000L,
-  ): List<Int> = withContext(Dispatchers.IO) {
+  ): List<AdbEndpoint> = withContext(Dispatchers.IO) {
     val ctx = currentCoroutineContext()
     val deadline = SystemClock.elapsedRealtime() + budgetMs
     val ports = readEphemeralRange()
-    val found = linkedSetOf<Int>()
+    val found = linkedSetOf<AdbEndpoint>()
     for (host in localHosts(context)) {
       val address = ownAddress(host) ?: continue
+      val excludedPorts = excluded.asSequence().filter { it.host == host }.map { it.port }.toSet()
       var first = ports.first
       while (first <= ports.last && ctx.isActive) {
         val left = deadline - SystemClock.elapsedRealtime()
         if (left <= 0L) return@withContext found.toList()
         val last = (first.toLong() + PORT_BATCH_SIZE - 1).coerceAtMost(ports.last.toLong()).toInt()
-        val openPorts = sweep(address, first..last, excluded, SystemClock.elapsedRealtime() + left) { ctx.isActive }
+        val openPorts = sweep(address, first..last, excludedPorts, SystemClock.elapsedRealtime() + left) { ctx.isActive }
         for (port in openPorts) {
           if (SystemClock.elapsedRealtime() >= deadline || !ctx.isActive) return@withContext found.toList()
-          if (offersAdbTls(address, port)) found += port
+          if (offersAdbTls(address, port)) found += AdbEndpoint(host, port)
         }
         if (found.isNotEmpty()) return@withContext found.toList()
         if (last == ports.last) break
@@ -105,7 +114,7 @@ internal object LocalAdbPortProbe {
   }
 
   @Suppress("DEPRECATION")
-  private fun localHosts(context: Context): List<String> {
+  fun localHosts(context: Context): List<String> {
     val wifiHosts = runCatching {
       val cm = context.getSystemService(ConnectivityManager::class.java) ?: return@runCatching emptyList()
       cm.allNetworks
@@ -190,9 +199,6 @@ internal object LocalAdbPortProbe {
 
   private fun selfConnected(socket: Socket, port: Int): Boolean =
     socket.localPort == port && socket.localAddress == socket.inetAddress
-
-  // Negotiate only the ADB transport header. A listening socket alone does not identify wireless ADB.
-  private fun offersAdbTls(port: Int): Boolean = offersAdbTls(InetAddress.getByName(LOOPBACK), port)
 
   private fun offersAdbTls(address: InetAddress, port: Int): Boolean = try {
     SocketChannel.open().use { channel ->

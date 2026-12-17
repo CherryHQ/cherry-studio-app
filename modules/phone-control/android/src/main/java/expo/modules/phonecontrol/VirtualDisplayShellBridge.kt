@@ -4,8 +4,13 @@ import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.graphics.Point
 import android.hardware.display.DisplayManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
@@ -15,6 +20,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
 import android.view.Display
 import android.view.KeyEvent
@@ -26,6 +32,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.joinAll
@@ -38,52 +45,152 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.DataInputStream
 import java.io.EOFException
-import java.io.IOException
 import java.net.ConnectException
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.NoRouteToHostException
+import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.cert.Certificate
+import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
 import kotlin.coroutines.resume
+
+/** Process-scoped host so guided pairing, persistent shell bridge, and watchdog survive RN Activity reloads. */
+internal object PhoneControlBridgeHost {
+  val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+  private val statusListeners = CopyOnWriteArraySet<(Map<String, Any>) -> Unit>()
+  @Volatile private var instance: VirtualDisplayShellBridge? = null
+
+  fun getOrCreate(context: Context): VirtualDisplayShellBridge {
+    val existing = instance
+    if (existing != null) return existing
+    return synchronized(this) {
+      instance ?: VirtualDisplayShellBridge(context.applicationContext, scope) { payload ->
+        for (listener in statusListeners) runCatching { listener(payload) }
+      }.also { bridge ->
+        instance = bridge
+        PhoneControlDisplayRegistry.setInputTarget(bridge)
+      }
+    }
+  }
+
+  fun addPairingListener(listener: (Map<String, Any>) -> Unit) {
+    statusListeners.add(listener)
+  }
+
+  fun removePairingListener(listener: (Map<String, Any>) -> Unit) {
+    statusListeners.remove(listener)
+  }
+}
 
 @Suppress("DEPRECATION") // NSD resolveService and real display dimensions work on all supported APIs.
 internal class VirtualDisplayShellBridge(
   private val context: Context,
   private val scope: CoroutineScope,
   private val emitPairingStatus: (Map<String, Any>) -> Unit,
-) {
-  private val displayManager = context.getSystemService(DisplayManager::class.java)
+) : PhoneControlDisplayRegistry.DirectInputTarget {
+  private val app = context.applicationContext
+  private val displayManager = app.getSystemService(DisplayManager::class.java)
+  private val oemSetup = AndroidOemSetup(app)
   private val handler = Handler(Looper.getMainLooper())
-  private val pairingPreferences = context.getSharedPreferences("phone_control_pairing", Context.MODE_PRIVATE)
-  private val identity = LocalAdbKeyStore(context)
+  private val pairingPreferences = app.getSharedPreferences("phone_control_pairing", Context.MODE_PRIVATE)
+  private val identity = LocalAdbKeyStore(app)
   private val displayLifecycle = Mutex()
-  private var activeDisplay: AgentDisplay? = null
+  @Volatile private var activeDisplay: AgentDisplay? = null
   private var generation = 0L
-  private var freshAfterMs: Long? = null
-  private var framePackage: String? = null
-  private var framesRedacted = false
-  private var keepAwake: Job? = null
+  @Volatile private var freshAfterMs: Long? = null
+  @Volatile private var framePackage: String? = null
+  @Volatile private var framesRedacted = false
   private val discoveryLock = Mutex()
   private val connectionLock = Mutex()
-  private var nextReconnectAt = 0L
-  private var wirelessNonce: String? = null
-  private var pairing = false
-  private val isPaired: Boolean get() = identity.hasIdentity && pairingPreferences.getBoolean("paired", false)
+  @Volatile private var nextReconnectAt = 0L
+  @Volatile private var pairing = false
+  internal val isPaired: Boolean get() = identity.hasIdentity && pairingPreferences.getBoolean("paired", false)
+  internal val isBootRestoreEnabled: Boolean
+    get() = pairingPreferences.getBoolean("boot_restore_enabled", false)
+
+  fun setBootRestoreEnabled(enabled: Boolean) {
+    pairingPreferences.edit().putBoolean("boot_restore_enabled", enabled).apply()
+  }
+
+  internal fun isWifiConnected(): Boolean = oemSetup.isWifiConnected()
   private var guidedPairing: PhoneControlPairingNotifier? = null
   private var settingsOpened = false
-  @Volatile private var closed = false
+  private var watchdogJob: Job? = null
   private var adb: LocalAdbClient? = null // Guarded by adbLock.
 
+  private val autoOn = WirelessDebuggingAutoOn(
+    canWrite = { hasWriteSecureSettings(app) },
+    read = { oemSetup.isWirelessDebuggingEnabled() },
+    write = {
+      runCatching {
+        Settings.Global.putInt(app.contentResolver, "adb_wifi_enabled", 1)
+      }.getOrDefault(false)
+    },
+  )
+
+  private val adbWifiObserver = object : ContentObserver(handler) {
+    override fun onChange(selfChange: Boolean) {
+      if (autoOn.writing) return
+      if (oemSetup.isWirelessDebuggingEnabled() == true) {
+        autoOn.reset()
+        nextReconnectAt = 0L
+        triggerWatchdogReconnect()
+      }
+    }
+  }
+
+  private val wifiCallback = object : ConnectivityManager.NetworkCallback() {
+    override fun onAvailable(network: Network) {
+      autoOn.reset()
+      nextReconnectAt = 0L
+      triggerWatchdogReconnect()
+    }
+  }
+
   init {
+    HelperHub.init(app)
     scope.launch {
       HelperHub.connections.collect { shell ->
+        if (shell != null) {
+          autoOn.reset()
+          nextReconnectAt = 0L
+          withContext(Dispatchers.IO) { HelperHub.writeUsbStartScript(app) }
+        }
         val active = activeDisplay ?: return@collect
         if (!sameHelper(active.owner, shell)) destroy(active)
+      }
+    }
+    registerWatchers()
+  }
+
+  private fun registerWatchers() {
+    if (Build.VERSION.SDK_INT < 31) return
+    runCatching {
+      val uri = Settings.Global.getUriFor("adb_wifi_enabled")
+      if (uri != null) app.contentResolver.registerContentObserver(uri, false, adbWifiObserver)
+    }
+    runCatching {
+      val cm = app.getSystemService(ConnectivityManager::class.java) ?: return@runCatching
+      val req = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
+      cm.registerNetworkCallback(req, wifiCallback)
+    }
+  }
+
+  private fun triggerWatchdogReconnect() {
+    handler.post {
+      if (!isPaired || pairing || HelperHub.shell != null || !supportsVirtualDisplay) return@post
+      if (watchdogJob?.isActive == true) return@post
+      watchdogJob = scope.launch {
+        delay(400L)
+        if (isPaired && !pairing && HelperHub.shell == null) {
+          reconnectHelperIfPaired()
+        }
       }
     }
   }
@@ -95,7 +202,7 @@ internal class VirtualDisplayShellBridge(
 
   val supportsVirtualDisplay: Boolean
     get() = Build.VERSION.SDK_INT >= 31 &&
-      context.packageManager.hasSystemFeature(PackageManager.FEATURE_ACTIVITIES_ON_SECONDARY_DISPLAYS)
+      app.packageManager.hasSystemFeature(PackageManager.FEATURE_ACTIVITIES_ON_SECONDARY_DISPLAYS)
 
   suspend fun helperCapabilities(): Bundle? = callHelper<Bundle?>(HelperHub.shell, null) { shell ->
     if (shell.version != PhoneControlProtocol.VERSION) return@callHelper null
@@ -111,45 +218,50 @@ internal class VirtualDisplayShellBridge(
     )
   }
 
-  fun size(displayId: Int): Point? =
-    displayManager.getDisplay(displayId)?.let { display -> Point().also(display::getRealSize) }
+  fun size(displayId: Int): Point? {
+    val active = activeDisplay?.takeIf { it.id == displayId }
+    if (active != null) {
+      val (w, h) = active.logicalSize()
+      if (w > 0 && h > 0) return Point(w, h)
+    }
+    return displayManager.getDisplay(displayId)?.let { display -> Point().also(display::getRealSize) }
+  }
+
+  fun latestLumaGrid(id: Int): IntArray? = activeDisplay?.takeIf { it.id == id }?.latestLumaGrid()
 
   suspend fun create(options: Map<String, Any?>): Map<String, Any?> {
-    if (!supportsVirtualDisplay || closed || pairing) return status()
+    if (!supportsVirtualDisplay || pairing) return status()
     return createDisplay(options)
   }
 
   private suspend fun createDisplay(options: Map<String, Any?>): Map<String, Any?> = displayLifecycle.withLock {
     val shell = HelperHub.shell ?: return@withLock status()
-    if (displayId != null || closed || pairing) return@withLock status()
+    if (displayId != null || pairing) return@withLock status()
     destroyLocked()
     val defaultSize = size(Display.DEFAULT_DISPLAY) ?: return@withLock status()
     val width = (options["width"] as? Number)?.toInt() ?: defaultSize.x
     val height = (options["height"] as? Number)?.toInt() ?: defaultSize.y
-    val density = (options["densityDpi"] as? Number)?.toInt() ?: context.resources.displayMetrics.densityDpi
+    val density = (options["densityDpi"] as? Number)?.toInt() ?: app.resources.displayMetrics.densityDpi
     if (width !in 1..4096 || height !in 1..4096 || density !in 72..1000) return@withLock status()
 
-    val target = runCatching { AgentDisplay(shell, width, height, ++generation) }.getOrNull()
+    val target = runCatching { AgentDisplay(displayManager, shell, width, height, ++generation) }.getOrNull()
       ?: return@withLock status()
     var retained = false
     try {
       val created = callHelper(shell, false) { target.create(density, trusted = true) }
-      if (created && !closed && sameHelper(shell, HelperHub.shell)) {
+      if (created && sameHelper(shell, HelperHub.shell)) {
         activeDisplay = target
         retained = true
-        if (options["keepScreenAwake"] != false) {
-          keepAwake = scope.launch {
-            while (activeDisplay === target && sameHelper(shell, HelperHub.shell)) {
-              callHelper(shell, false) { it.pokeDisplay(target.id) }
-              delay(4_000)
-            }
-          }
-        }
       }
     } finally {
       if (!retained) release(target)
     }
     status()
+  }
+
+  suspend fun resizeDisplay(id: Int, width: Int, height: Int, dpi: Int): Boolean = displayLifecycle.withLock {
+    val target = activeDisplay?.takeIf { it.id == id && id == displayId } ?: return@withLock false
+    withContext(Dispatchers.IO) { target.resize(width, height, dpi) }
   }
 
   suspend fun destroy() = displayLifecycle.withLock { destroyLocked() }
@@ -159,8 +271,6 @@ internal class VirtualDisplayShellBridge(
   }
 
   private suspend fun destroyLocked() {
-    keepAwake?.cancel()
-    keepAwake = null
     val active = activeDisplay
     activeDisplay = null
     freshAfterMs = null
@@ -180,27 +290,38 @@ internal class VirtualDisplayShellBridge(
     }
   }
 
-  fun invalidateFrames(id: Int) {
+  fun invalidateFrames(id: Int, redact: Boolean = false) {
     val target = activeDisplay?.takeIf { it.id == id } ?: return
-    framesRedacted = true
-    target.invalidate()
+    if (redact) {
+      framesRedacted = true
+      target.setRedacted(true)
+      target.invalidate(clearPreview = true)
+    } else {
+      target.invalidate(clearPreview = false)
+    }
+  }
+
+  fun setDisplayRedacted(id: Int, redacted: Boolean) {
+    val target = activeDisplay?.takeIf { it.id == id } ?: return
+    framesRedacted = redacted
+    target.setRedacted(redacted)
+    if (redacted) target.invalidate(clearPreview = true)
   }
 
   fun observeFramePackage(id: Int, owner: String) {
-    if (activeDisplay?.id != id) return
+    val target = activeDisplay?.takeIf { it.id == id } ?: return
     if (framesRedacted || (framePackage != null && framePackage != owner)) {
-      // Frames may have arrived while the previous owner or password field was still visible.
       requestFreshFrame(id)
     }
     framePackage = owner
     framesRedacted = false
+    target.setRedacted(false)
   }
 
   fun requestFreshFrame(id: Int) {
     val target = activeDisplay?.takeIf { it.id == id && id == displayId } ?: return
-    target.invalidate()
+    target.invalidate(clearPreview = false)
     target.discardPendingImages()
-    // The IPC has returned. Drop queued buffers and exclude even the current millisecond.
     freshAfterMs = SystemClock.elapsedRealtime() + 1L
   }
 
@@ -222,7 +343,7 @@ internal class VirtualDisplayShellBridge(
     }
     val target = activeDisplay?.takeIf { it.id == requestedDisplay && displayId == requestedDisplay } ?: return false
     val component = intent.component ?: return false
-    target.invalidate()
+    target.invalidate(clearPreview = false)
     return onDisplay(requestedDisplay) {
       it.launchApp(requestedDisplay, component.packageName, component.flattenToShortString())
     }
@@ -231,14 +352,46 @@ internal class VirtualDisplayShellBridge(
   suspend fun bringToFront(packageName: String): Boolean =
     callHelper(HelperHub.shell, false) { it.bringToFront(packageName) }
 
-  suspend fun sendTap(id: Int, x: Int, y: Int): Boolean = onDisplay(id) { it.injectTap(id, x, y) }
+  suspend fun moveTask(taskId: Int, targetDisplayId: Int): Boolean =
+    callHelper(HelperHub.shell, false) { it.moveTask(taskId, targetDisplayId) }
 
-  suspend fun sendSwipe(id: Int, x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int): Boolean =
-    onDisplay(id) { it.injectSwipe(id, x1, y1, x2, y2, durationMs) }
+  suspend fun topTaskId(displayId: Int): Int =
+    callHelper(HelperHub.shell, -1) { it.topTaskId(displayId) }
 
-  suspend fun sendBack(id: Int): Boolean = onDisplay(id) { it.injectKey(id, KeyEvent.KEYCODE_BACK) }
+  suspend fun watchMainScreen(windowMs: Int): Int =
+    callHelper(HelperHub.shell, -1) { it.watchMainScreen(windowMs) }
 
-  suspend fun sendHome(id: Int): Boolean = onDisplay(id) { it.injectKey(id, KeyEvent.KEYCODE_HOME) }
+  suspend fun mainScreenArrivals(sinceUptimeMs: Long): Bundle? =
+    callHelper<Bundle?>(HelperHub.shell, null) { it.mainScreenArrivals(sinceUptimeMs) }
+
+  suspend fun setAudioMuted(packageName: String, muted: Boolean): Boolean =
+    callHelper(HelperHub.shell, false) { it.setAudioMuted(packageName, muted) }
+
+  override suspend fun injectTouchEvent(
+    displayId: Int,
+    action: Int,
+    downTime: Long,
+    eventTime: Long,
+    pointerIds: IntArray,
+    xs: FloatArray,
+    ys: FloatArray,
+  ): Boolean {
+    val target = activeDisplay?.takeIf { it.id == displayId && this.displayId == displayId } ?: return false
+    return callHelper(target.owner, false) {
+      it.injectTouchEvent(displayId, action, downTime, eventTime, pointerIds, xs, ys)
+    }
+  }
+
+  override suspend fun sendTap(displayId: Int, x: Int, y: Int): Boolean = onDisplay(displayId) { it.injectTap(displayId, x, y) }
+
+  override suspend fun sendSwipe(displayId: Int, x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Int): Boolean =
+    onDisplay(displayId) { it.injectSwipe(displayId, x1, y1, x2, y2, durationMs) }
+
+  suspend fun sendKey(id: Int, keyCode: Int): Boolean = onDisplay(id) { it.injectKey(id, keyCode) }
+
+  suspend fun sendBack(id: Int): Boolean = sendKey(id, KeyEvent.KEYCODE_BACK)
+
+  suspend fun sendHome(id: Int): Boolean = sendKey(id, KeyEvent.KEYCODE_HOME)
 
   suspend fun topPackage(id: Int): String? {
     val target = activeDisplay?.takeIf { it.id == id && displayId == id } ?: return null
@@ -253,7 +406,7 @@ internal class VirtualDisplayShellBridge(
   }
 
   suspend fun inputTextViaClipboard(
-    id: Int, text: String, expectedPackage: String, safeToType: () -> Boolean,
+    id: Int, text: String, expectedPackage: String, safeToType: () -> Boolean, replaceExisting: Boolean = true,
   ): Boolean {
     val target = activeDisplay?.takeIf { it.id == id && displayId == id } ?: return false
     if (text.length > 16_384 || topPackage(id) != expectedPackage || !safeToType()) return false
@@ -263,6 +416,11 @@ internal class VirtualDisplayShellBridge(
       if (callHelper(target.owner, -1) { it.setClipText(text) } != 0) return false
       delay(80)
       if (topPackage(id) != expectedPackage || !safeToType()) return false
+      // Select existing text with Ctrl+A before pasting so replacement semantics match ACTION_SET_TEXT.
+      if (replaceExisting) {
+        onDisplay(id) { it.injectCtrlKey(id, KeyEvent.KEYCODE_A) }
+        delay(50)
+      }
       pasted = onDisplay(id) { it.injectCtrlKey(id, KeyEvent.KEYCODE_V) }
       if (pasted) delay(150)
     } finally {
@@ -271,12 +429,17 @@ internal class VirtualDisplayShellBridge(
     return pasted && restored
   }
 
+  suspend fun clearTextOnDisplay(id: Int): Boolean {
+    val selected = onDisplay(id) { it.injectCtrlKey(id, KeyEvent.KEYCODE_A) }
+    if (selected) delay(40)
+    return onDisplay(id) { it.injectKey(id, KeyEvent.KEYCODE_DEL) }
+  }
+
   private suspend fun onDisplay(id: Int, call: (IPhoneControlShell) -> Boolean): Boolean {
     val target = activeDisplay?.takeIf { it.id == id && displayId == id } ?: return false
     try {
       return callHelper(target.owner, false, call)
     } finally {
-      // A lost reply can still mean input was injected. Never reuse an in-flight frame.
       if (activeDisplay === target) requestFreshFrame(id)
     }
   }
@@ -291,22 +454,24 @@ internal class VirtualDisplayShellBridge(
     a?.asBinder() == b?.asBinder()
 
   fun getHelperLaunchCommand(): String? {
-    if (Build.VERSION.SDK_INT < 31 || closed) return null
+    if (Build.VERSION.SDK_INT < 31) return null
+    HelperHub.writeUsbStartScript(app)?.let { return it }
     val nonce = HelperHub.issueNonce()
-    return runCatching { HelperHub.buildHelperLaunchCommand(context, nonce).usb }.getOrElse {
+    return runCatching { HelperHub.buildHelperLaunchCommand(app, nonce).usb }.getOrElse {
       HelperHub.revokeNonce(nonce)
       null
     }
   }
 
-  suspend fun grantRecommendedPermissions(): Bundle {
-    val packageName = context.packageName
+  suspend fun grantRecommendedPermissions(forceRestart: Boolean = PhoneControlAccessibilityService.instance == null): Bundle {
+    val packageName = app.packageName
+    val shouldRestart = forceRestart && PhoneControlAccessibilityService.instance == null
     val result = callHelper<Bundle?>(HelperHub.shell, null) {
-      it.grantRecommendedPermissions(packageName, phoneControlAccessibilityComponent(packageName))
+      it.grantRecommendedPermissions(packageName, phoneControlAccessibilityComponent(packageName), shouldRestart)
     }
     if (result != null) return result
-    if (pairing || closed) return permissionGrantResult(false, false, "shell_grant_unavailable")
-    val script = permissionGrantCommand(packageName, Process.myUid() / 100_000)
+    if (pairing) return permissionGrantResult(false, false, "shell_grant_unavailable")
+    val script = permissionGrantCommand(packageName, Process.myUid() / 100_000, forceRestart = shouldRestart)
     val output = runAdbIo<String?>(null, timeoutMs = 8_000, requireConnection = true) { client ->
       client.openStream("shell,v2,raw:$script").use { stream ->
         val input = DataInputStream(stream.openInputStream())
@@ -325,20 +490,19 @@ internal class VirtualDisplayShellBridge(
         null
       }
     } ?: return permissionGrantResult(false, false, "shell_grant_unavailable")
-    return readPermissionGrant(context, packageName, output)
+    return readPermissionGrant(app, packageName, output)
   }
 
   suspend fun startGuidedPairing(): Boolean {
-    if (closed || Build.VERSION.SDK_INT < 30) return false
+    if (Build.VERSION.SDK_INT < 30) return false
     stopGuidedPairing(emitIdle = false)
-    if (closed || pairing) return false
+    if (pairing) return false
     settingsOpened = false
-    guidedPairing = PhoneControlPairingNotifier(context, this, scope, emitPairingStatus).also { it.start() }
+    guidedPairing = PhoneControlPairingNotifier(app, this, scope, emitPairingStatus).also { it.start() }
     return true
   }
 
   suspend fun prepareWirelessSettings() {
-    // The JS runtime can reuse a searching/code_ready subscription on a second tap.
     if (guidedPairing?.accepting != true) return
     if (settingsOpened) startGuidedPairing()
     settingsOpened = true
@@ -351,33 +515,36 @@ internal class VirtualDisplayShellBridge(
     jobs?.joinAll()
   }
 
-  suspend fun discoverPairingPorts(): List<Int> = discoverLocalPorts(PAIRING_SERVICE, 180_000)
+  suspend fun discoverPairingEndpoints(): List<AdbEndpoint> = discoverLocalEndpoints(PAIRING_SERVICE, 180_000)
 
-  suspend fun discoverPairingPort(): Int? = discoverPairingPorts().firstOrNull()
-
-  suspend fun waitForPairingDialog(): Boolean = discoverPairingPort() != null
+  suspend fun waitForPairingDialog(): Boolean = discoverPairingEndpoints().isNotEmpty()
 
   private enum class PairOutcome { PAIRED, UNREACHABLE, REJECTED }
 
-  private suspend fun pairPort(port: Int, code: String): PairOutcome =
-    runAdbIo(PairOutcome.UNREACHABLE, timeoutMs = 10_000, freshClient = true) { client ->
+  private suspend fun pairEndpoint(endpoint: AdbEndpoint, code: String): PairOutcome =
+    runAdbIo(PairOutcome.UNREACHABLE, timeoutMs = 10_000, freshClient = true, forPairing = true) { client ->
       try {
-        if (client.pair(LOOPBACK, port, code)) PairOutcome.PAIRED else PairOutcome.REJECTED
+        client.setHostAddress(endpoint.host)
+        if (client.pair(endpoint.host, endpoint.port, code)) PairOutcome.PAIRED else PairOutcome.REJECTED
       } catch (error: Exception) {
-        val cause = error.cause
+        val cause = error.cause ?: error
+        val msg = (error.message.orEmpty() + " " + cause.message.orEmpty()).lowercase()
         when {
           error is ConnectException || error is NoRouteToHostException || error is SocketTimeoutException ||
-            cause is ConnectException || cause is NoRouteToHostException || cause is SocketTimeoutException -> {
-            Log.w(TAG, "Pairing port $port unreachable: ${error.javaClass.simpleName}")
+            error is SocketException || error is EOFException ||
+            cause is ConnectException || cause is NoRouteToHostException || cause is SocketTimeoutException ||
+            cause is SocketException || cause is EOFException -> {
+            Log.w(TAG, "Pairing endpoint ${endpoint.host}:${endpoint.port} unreachable/closed: ${error.javaClass.simpleName}")
             PairOutcome.UNREACHABLE
           }
-          error is SSLException || error is EOFException || error is IOException -> {
-            Log.w(TAG, "Pairing port $port rejected/failed: ${error.javaClass.simpleName}: ${error.message}")
+          msg.contains("spake") || msg.contains("wrong") || msg.contains("bad") || msg.contains("auth") ||
+            msg.contains("decrypt") || msg.contains("tag mismatch") || error is SSLException -> {
+            Log.w(TAG, "Pairing endpoint ${endpoint.host}:${endpoint.port} rejected code: ${error.javaClass.simpleName}")
             PairOutcome.REJECTED
           }
           else -> {
-            Log.w(TAG, "Pairing port $port rejected: ${error.javaClass.simpleName}: ${error.message}")
-            PairOutcome.REJECTED
+            Log.w(TAG, "Pairing endpoint ${endpoint.host}:${endpoint.port} failed: ${error.javaClass.simpleName}: ${error.message}")
+            PairOutcome.UNREACHABLE
           }
         }
       }
@@ -388,13 +555,14 @@ internal class VirtualDisplayShellBridge(
     requestedPairingPort: Int?,
     requestedConnectPort: Int?,
     resetPairing: Boolean,
-    observedPairingPorts: List<Int> = emptyList(),
+    observedPairingEndpoints: List<AdbEndpoint> = emptyList(),
     method: String = "manual_code",
     onConnecting: () -> Unit = {},
   ): Map<String, Any> {
-    if (Build.VERSION.SDK_INT < 30 || closed) return pairingResult(false, false, "wireless_debugging_unsupported")
+    if (Build.VERSION.SDK_INT < 30) return pairingResult(false, false, "wireless_debugging_unsupported")
     if (pairing) return pairingResult(false, false, "pairing_in_progress")
-    if (code != null && !PAIRING_CODE.matches(code)) return pairingResult(false, false, "invalid_pairing_code")
+    val normalizedCode = if (code != null) PhoneControlPairingNotifier.normalizePairingCode(code) else null
+    if (code != null && normalizedCode == null) return pairingResult(false, false, "invalid_pairing_code")
     if (requestedPairingPort != null && requestedPairingPort !in 1..65535) {
       return pairingResult(false, false, "invalid_pairing_port")
     }
@@ -405,9 +573,8 @@ internal class VirtualDisplayShellBridge(
     pairing = true
     try {
       return connectionLock.withLock {
-        if (closed) return@withLock pairingResult(false, false, "wireless_debugging_unsupported")
         if (resetPairing && !clearPairing()) return@withLock pairingResult(false, false, "pairing_reset_failed")
-        if (!resetPairing && code == null && requestedConnectPort == null) {
+        if (!resetPairing && normalizedCode == null && requestedConnectPort == null) {
           if (helperCapabilities() != null) {
             return@withLock pairingResult(isPaired, true, method = "existing_shell")
           }
@@ -415,19 +582,22 @@ internal class VirtualDisplayShellBridge(
             return@withLock afterAdbConnect("existing_shell")
           }
         }
-        if (!isPaired && code == null && requestedConnectPort == null) {
+        if (!isPaired && normalizedCode == null && requestedConnectPort == null) {
           return@withLock pairingResult(false, false, "manual_pairing_required")
         }
-        val effectiveMethod = if (code == null) "existing_shell" else method
-        if (code != null) {
-          val initialPorts = (listOfNotNull(requestedPairingPort) + observedPairingPorts).distinct()
-          val tried = mutableSetOf<Int>()
+        val effectiveMethod = if (normalizedCode == null) "existing_shell" else method
+        if (normalizedCode != null) {
+          val requestedEndpoints = requestedPairingPort?.let { port ->
+            LocalAdbPortProbe.localHosts(app).map { AdbEndpoint(it, port) }
+          }.orEmpty()
+          val initialEndpoints = (requestedEndpoints + observedPairingEndpoints).distinct()
+          val tried = mutableSetOf<AdbEndpoint>()
           var paired = false
           var rejected = false
-          suspend fun tryPorts(ports: List<Int>): Boolean {
-            for (port in ports) {
-              if (closed || !tried.add(port)) continue
-              when (pairPort(port, code)) {
+          suspend fun tryEndpoints(endpoints: List<AdbEndpoint>): Boolean {
+            for (ep in endpoints) {
+              if (!tried.add(ep)) continue
+              when (pairEndpoint(ep, normalizedCode)) {
                 PairOutcome.PAIRED -> {
                   paired = true
                   return true
@@ -441,22 +611,31 @@ internal class VirtualDisplayShellBridge(
             }
             return false
           }
-          tryPorts(initialPorts)
+          tryEndpoints(initialEndpoints)
           if (!paired && !rejected && requestedPairingPort == null) {
-            val discovered = discoverLocalPorts(PAIRING_SERVICE, 4_500, requestedPairingPort)
-            tryPorts(discovered)
+            val discovered = discoverLocalEndpoints(PAIRING_SERVICE, 4_500)
+            tryEndpoints(discovered)
           }
           if (!paired) {
             val reason = if (rejected) "pairing_failed" else "pairing_service_unavailable"
             return@withLock pairingResult(false, false, reason, effectiveMethod)
           }
-          pairingPreferences.edit().putBoolean("paired", true).apply()
+          pairingPreferences.edit().putBoolean("paired", true).commit()
           Log.i(TAG, "Wireless ADB pairing succeeded ($effectiveMethod)")
         }
         onConnecting()
+        if (!oemSetup.isWifiConnected() && requestedConnectPort == null) {
+          return@withLock pairingResult(isPaired, false, "wifi_disconnected", effectiveMethod)
+        }
+        if (oemSetup.isWirelessDebuggingEnabled() == false && requestedConnectPort == null) {
+          if (!autoOn.ensureEnabled(oemSetup.isWifiConnected())) {
+            return@withLock pairingResult(isPaired, false, "wireless_debugging_off", effectiveMethod)
+          }
+        }
         when (connectCandidates(requestedConnectPort, 3_500)) {
           ShellConnection.CONNECTED -> afterAdbConnect(effectiveMethod)
-          ShellConnection.UNAUTHORIZED -> pairingResult(false, false, "pairing_unauthorized", effectiveMethod)
+          ShellConnection.KEY_UNREADABLE -> pairingResult(false, false, "pairing_key_unreadable", effectiveMethod)
+          ShellConnection.UNAUTHORIZED -> pairingResult(isPaired, false, "pairing_unauthorized", effectiveMethod)
           ShellConnection.UNAVAILABLE -> pairingResult(isPaired, false, "connect_service_unavailable", effectiveMethod)
           ShellConnection.FAILED -> pairingResult(isPaired, false, "shell_connection_failed", effectiveMethod)
         }
@@ -467,24 +646,36 @@ internal class VirtualDisplayShellBridge(
   }
 
   private suspend fun connectCandidates(
-    requestedConnectPort: Int?, discoveryMs: Long, alreadyAuthenticated: Boolean = false,
+    requestedConnectPort: Int?,
+    discoveryMs: Long,
+    alreadyAuthenticated: Boolean = false,
   ): ShellConnection {
     val paired = isPaired
-    val attempted = mutableSetOf<Int>()
+    val attempted = mutableSetOf<AdbEndpoint>()
     var unauthorized = false
-    suspend fun attempt(ports: List<Int>): Boolean {
-      for (port in ports) {
-        if (closed || !attempted.add(port)) continue
-        var result = connectShell(port, paired)
-        if ((result == ShellConnection.UNAUTHORIZED || result == ShellConnection.FAILED) && !closed) {
+    var keyUnreadable = false
+
+    suspend fun attempt(endpoints: List<AdbEndpoint>): Boolean {
+      for (ep in endpoints) {
+        if (!attempted.add(ep)) continue
+        var result = connectShell(ep, paired)
+        if ((result == ShellConnection.UNAUTHORIZED || result == ShellConnection.FAILED)) {
           delay(TLS_RETRY_DELAY_MS)
-          result = connectShell(port, paired)
+          result = connectShell(ep, paired)
         }
         when (result) {
           ShellConnection.CONNECTED -> {
-            pairingPreferences.edit().putBoolean("paired", true).putInt("lastConnectPort", port).apply()
-            Log.i(TAG, "Connected to wireless ADB on port $port")
+            pairingPreferences.edit()
+              .putBoolean("paired", true)
+              .putString("lastConnectHost", ep.host)
+              .putInt("lastConnectPort", ep.port)
+              .apply()
+            Log.i(TAG, "Connected to wireless ADB on ${ep.host}:${ep.port}")
             return true
+          }
+          ShellConnection.KEY_UNREADABLE -> {
+            keyUnreadable = true
+            return false
           }
           ShellConnection.UNAUTHORIZED -> unauthorized = true
           else -> Unit
@@ -493,36 +684,49 @@ internal class VirtualDisplayShellBridge(
       return false
     }
 
-    if (requestedConnectPort != null &&
-      attempt(discoverLocalPorts(CONNECT_SERVICE, discoveryMs, requestedConnectPort))
-    ) {
-      return ShellConnection.CONNECTED
+    if (requestedConnectPort != null) {
+      val explicit = LocalAdbPortProbe.localHosts(app).map { AdbEndpoint(it, requestedConnectPort) }
+      if (attempt(explicit)) return ShellConnection.CONNECTED
+      if (keyUnreadable) return ShellConnection.KEY_UNREADABLE
     }
     if (paired) {
+      val lastHost = pairingPreferences.getString("lastConnectHost", LOOPBACK) ?: LOOPBACK
       val lastPort = pairingPreferences.getInt("lastConnectPort", 0)
-      if (lastPort in 1..65535 && attempt(listOf(lastPort))) return ShellConnection.CONNECTED
+      if (lastPort in 1..65535) {
+        val lastCandidates = listOf(AdbEndpoint(lastHost, lastPort), AdbEndpoint(LOOPBACK, lastPort)).distinct()
+        if (attempt(lastCandidates)) return ShellConnection.CONNECTED
+        if (keyUnreadable) return ShellConnection.KEY_UNREADABLE
+      }
     }
-    val publishedPort = LocalAdbPortProbe.findConnectPort(attempted)
-    if (publishedPort != null && attempt(listOf(publishedPort))) return ShellConnection.CONNECTED
-    if (attempt(discoverLocalPorts(CONNECT_SERVICE, discoveryMs))) {
-      return ShellConnection.CONNECTED
+    val published = LocalAdbPortProbe.findConnectEndpoint(app, attempted)
+    if (published != null && attempt(listOf(published))) return ShellConnection.CONNECTED
+    if (keyUnreadable) return ShellConnection.KEY_UNREADABLE
+
+    val discovered = discoverLocalEndpoints(CONNECT_SERVICE, discoveryMs)
+    if (attempt(discovered)) return ShellConnection.CONNECTED
+    if (keyUnreadable) return ShellConnection.KEY_UNREADABLE
+
+    if (paired && oemSetup.isWifiConnected() && oemSetup.isWirelessDebuggingEnabled() != false) {
+      val scanned = LocalAdbPortProbe.scanLocalConnectEndpoints(app, attempted)
+      if (scanned.isNotEmpty() && attempt(scanned)) return ShellConnection.CONNECTED
+      if (keyUnreadable) return ShellConnection.KEY_UNREADABLE
     }
-    if (paired) {
-      val scannedPorts = LocalAdbPortProbe.scanLocalConnectPorts(context, attempted)
-      if (scannedPorts.isNotEmpty() && attempt(scannedPorts)) return ShellConnection.CONNECTED
-    }
-    // A failed relaunch cannot undo authentication already proved during this attempt.
-    if (closed || alreadyAuthenticated) return ShellConnection.FAILED
-    if (unauthorized) {
-      pairingPreferences.edit().putBoolean("paired", false).apply()
-      return ShellConnection.UNAUTHORIZED
-    }
+    if (alreadyAuthenticated) return ShellConnection.FAILED
+    // Never wipe pairingPreferences("paired") on transient UNAUTHORIZED — user can re-enable wireless debugging without losing pairing state.
+    if (unauthorized) return ShellConnection.UNAUTHORIZED
     return if (attempted.isEmpty()) ShellConnection.UNAVAILABLE else ShellConnection.FAILED
   }
 
   private suspend fun afterAdbConnect(method: String): Map<String, Any> {
     if (Build.VERSION.SDK_INT < 31) return pairingResult(true, true, method = method)
     val attached = helperCapabilities() != null || reconnectHelperIfPairedLocked(adbConnected = true)
+    if (attached) {
+      // Quietly grant WRITE_SECURE_SETTINGS and ensure battery whitelist once shell is alive
+      // without killing a healthy running AccessibilityService.
+      scope.launch(Dispatchers.IO) {
+        runCatching { grantRecommendedPermissions(forceRestart = false) }
+      }
+    }
     val failure = when {
       attached -> null
       !isPaired -> "pairing_unauthorized"
@@ -532,21 +736,24 @@ internal class VirtualDisplayShellBridge(
   }
 
   suspend fun reconnectHelperIfPaired(): Boolean {
-    if (closed || pairing || !supportsVirtualDisplay) return false
+    if (pairing || !supportsVirtualDisplay) return false
     return connectionLock.withLock {
-      if (closed || pairing) return@withLock false
+      if (pairing) return@withLock false
       if (HelperHub.shell != null) return@withLock helperCapabilities() != null
       isPaired && reconnectHelperIfPairedLocked(adbConnected = false)
     }
   }
 
-  // Only connection setup can be retried. A lost Binder reply never authorizes another input action.
   private suspend fun reconnectHelperIfPairedLocked(adbConnected: Boolean): Boolean {
     if (!adbConnected && SystemClock.elapsedRealtime() < nextReconnectAt) return false
+    if (!adbConnected) {
+      if (!oemSetup.isWifiConnected()) return false
+      if (oemSetup.isWirelessDebuggingEnabled() == false && !autoOn.ensureEnabled(true)) return false
+    }
     var authenticated = adbConnected
     try {
       repeat(RECONNECT_ATTEMPTS) { attempt ->
-        if (closed || !isPaired || (!adbConnected && pairing)) return false
+        if (!isPaired || (!adbConnected && pairing)) return false
         if (HelperHub.shell != null) return helperCapabilities() != null
         val attached = withTimeoutOrNull(RECONNECT_TIMEOUT_MS) {
           val reuse = attempt == 0 && (adbConnected || runAdbIo(false, requireConnection = true) { true })
@@ -554,7 +761,7 @@ internal class VirtualDisplayShellBridge(
             return@withTimeoutOrNull false
           }
           authenticated = true
-          !closed && (helperCapabilities() != null || (HelperHub.shell == null && launchHelper()))
+          helperCapabilities() != null || (HelperHub.shell == null && launchHelper())
         }
         if (attached == true) return true
       }
@@ -566,11 +773,12 @@ internal class VirtualDisplayShellBridge(
 
   private suspend fun launchHelper(): Boolean {
     val nonce = HelperHub.issueNonce()
-    wirelessNonce = nonce
     var launcher: AdbStream? = null
     var attached: Boolean
     try {
-      val launch = runCatching { HelperHub.buildHelperLaunchCommand(context, nonce) }.getOrNull() ?: return false
+      val launch = withContext(Dispatchers.IO) {
+        runCatching { HelperHub.buildHelperLaunchCommand(app, nonce) }.getOrNull()
+      } ?: return false
       val started = runAdbIo(false, timeoutMs = 6_000, requireConnection = true) { client ->
         val stream = client.openStream("exec:sh -c ${shellQuote(launch.detached)}")
         launcher = stream
@@ -581,57 +789,61 @@ internal class VirtualDisplayShellBridge(
         Log.i(TAG, "Helper launch stream opened")
         true
       }
-      // The detached script can exit between write and flush. Only the Binder confirms attachment.
-      if (closed || (!started && launcher == null)) return false
+      if (!started && launcher == null) return false
       withTimeoutOrNull(HELPER_HANDOFF_TIMEOUT_MS) {
         HelperHub.connections.first { it?.asBinder()?.isBinderAlive == true }
       }
     } finally {
       HelperHub.revokeNonce(nonce)
-      // Cancellation may race the handoff after the provider consumed the nonce.
-      attached = !closed && HelperHub.shell != null && withContext(NonCancellable) { helperCapabilities() != null }
+      attached = HelperHub.shell != null && withContext(NonCancellable) { helperCapabilities() != null }
       Log.i(TAG, if (attached) "Helper handoff received" else "Helper handoff failed or timed out")
-      if (!attached) HelperHub.resetHelper(nonce)
-      if (!attached && wirelessNonce == nonce) wirelessNonce = null
       withContext(Dispatchers.IO + NonCancellable) { runCatching { launcher?.close() } }
     }
     return attached
   }
 
-  private fun detachWirelessHelper() {
-    wirelessNonce?.let(HelperHub::resetHelper)
-    wirelessNonce = null
-  }
-
   private suspend fun clearPairing(): Boolean {
     destroy()
-    HelperHub.resetHelper()
-    wirelessNonce = null
+    HelperHub.resetHelper(app, shutdown = true)
     nextReconnectAt = 0L
+    autoOn.reset()
     return withContext(Dispatchers.IO) {
       synchronized(adbLock) {
         runCatching {
           disconnectLocked()
           clearTlsIdentity()
           identity.reset()
-          check(pairingPreferences.edit().remove("paired").remove("lastConnectPort").commit())
+          check(
+            pairingPreferences.edit()
+              .remove("paired")
+              .remove("lastConnectHost")
+              .remove("lastConnectPort")
+              .commit(),
+          )
+          // Refresh usb-start.sh with a fresh nonce so the on-disk script never holds a revoked token.
+          runCatching { HelperHub.writeUsbStartScript(app) }
         }.isSuccess
       }
     }
   }
 
-  private enum class ShellConnection { CONNECTED, UNAUTHORIZED, FAILED, UNAVAILABLE }
+  private enum class ShellConnection { CONNECTED, UNAUTHORIZED, KEY_UNREADABLE, FAILED, UNAVAILABLE }
 
-  private suspend fun connectShell(port: Int, paired: Boolean): ShellConnection {
+  private suspend fun connectShell(endpoint: AdbEndpoint, paired: Boolean): ShellConnection {
     val timeoutSeconds = if (paired) 5L else 20L
     return runAdbIo(
-      ShellConnection.FAILED, timeoutMs = TimeUnit.SECONDS.toMillis(timeoutSeconds) + 3_000, freshClient = true,
+      ShellConnection.FAILED,
+      timeoutMs = TimeUnit.SECONDS.toMillis(timeoutSeconds) + 3_000,
+      freshClient = true,
+      forPairing = false,
+      onKeyUnreadable = { ShellConnection.KEY_UNREADABLE },
     ) { client ->
+      client.setHostAddress(endpoint.host)
       client.setTimeout(timeoutSeconds, TimeUnit.SECONDS)
       client.setThrowOnUnauthorised(paired)
       var connected = false
       try {
-        connected = client.connect(LOOPBACK, port) && !closed
+        connected = client.connect(endpoint.host, endpoint.port)
         if (connected) ShellConnection.CONNECTED else ShellConnection.FAILED
       } catch (_: AdbAuthenticationFailedException) {
         ShellConnection.UNAUTHORIZED
@@ -648,19 +860,25 @@ internal class VirtualDisplayShellBridge(
     timeoutMs: Long = 8_000,
     requireConnection: Boolean = false,
     freshClient: Boolean = false,
+    forPairing: Boolean = false,
+    onKeyUnreadable: (() -> T)? = null,
     operation: (LocalAdbClient) -> T,
   ): T = withTimeoutOrNull(timeoutMs) {
     runInterruptible(Dispatchers.IO) {
       synchronized(adbLock) {
         try {
-          if (closed || (requireConnection && adb?.isConnected != true)) return@synchronized fallback
+          if (requireConnection && adb?.isConnected != true) return@synchronized fallback
           if (freshClient) disconnectLocked()
-          val client = adb ?: LocalAdbClient(identity.loadOrCreate()).also { adb = it }
+          val client = adb ?: LocalAdbClient(
+            if (forPairing) identity.forPairing() else identity.forConnect(),
+          ).also { adb = it }
           if (tlsClient !== client) {
             clearTlsIdentity()
             tlsClient = client
           }
           operation(client)
+        } catch (_: AdbKeyUnreadableException) {
+          onKeyUnreadable?.invoke() ?: fallback
         } catch (interrupted: InterruptedException) {
           throw interrupted
         } catch (error: Exception) {
@@ -680,22 +898,19 @@ internal class VirtualDisplayShellBridge(
       .toSet()
   }.getOrDefault(emptySet())
 
-  private suspend fun discoverLocalPorts(type: String, timeoutMs: Long, requestedPort: Int? = null): List<Int> {
-    if (requestedPort != null) return listOf(requestedPort)
+  private suspend fun discoverLocalEndpoints(type: String, timeoutMs: Long): List<AdbEndpoint> {
     return discoveryLock.withLock {
-      val nsd = context.getSystemService(NsdManager::class.java)
-      val resolved = linkedMapOf<ServiceKey, Int>()
+      val nsd = app.getSystemService(NsdManager::class.java)
+      val resolved = linkedMapOf<ServiceKey, List<AdbEndpoint>>()
       val services = mutableMapOf<ServiceKey, NsdServiceInfo>()
       val watches = mutableMapOf<ServiceKey, () -> Unit>()
       val queue = ArrayDeque<NsdServiceInfo>()
       var discovery: NsdManager.DiscoveryListener? = null
       var settle: Runnable? = null
       val multicastLock: WifiManager.MulticastLock? = runCatching {
-        context.applicationContext.getSystemService(WifiManager::class.java)
-          ?.createMulticastLock("Cherry:PhoneControlDiscovery")
+        app.getSystemService(WifiManager::class.java)?.createMulticastLock("Cherry:PhoneControlDiscovery")
       }.getOrNull()
       try {
-        // Discovery may still work without a lock on devices that deny multicast control.
         runCatching { multicastLock?.acquire() }
         withTimeoutOrNull(timeoutMs) {
           suspendCancellableCoroutine<Unit> { continuation ->
@@ -707,9 +922,14 @@ internal class VirtualDisplayShellBridge(
               val key = serviceKey(candidate)
               if (!continuation.isActive || services[key] !== candidate) return
               resolved.remove(key)
-              val addresses = if (hosts.any { it.isLoopbackAddress }) emptySet() else currentLocalAddresses()
-              if (port in 1..65535 && hosts.any { it.isLoopbackAddress || it in addresses }) {
-                resolved[key] = port
+              if (port !in 1..65535) return
+              val localAddrs = currentLocalAddresses()
+              val matchedHosts = hosts.filter { it.isLoopbackAddress || it in localAddrs }
+                .mapNotNull { (it as? Inet4Address)?.hostAddress ?: it.hostAddress }
+                .distinct()
+              if (matchedHosts.isNotEmpty()) {
+                // Prefer actual resolved Wi-Fi IPv4 host AND loopback as backup.
+                resolved[key] = (matchedHosts + LOOPBACK).distinct().map { AdbEndpoint(it, port) }
                 if (settle == null) {
                   settle = Runnable {
                     settle = null
@@ -730,7 +950,6 @@ internal class VirtualDisplayShellBridge(
                       resolveNext()
                     }
                   }
-
                   override fun onServiceResolved(service: NsdServiceInfo) {
                     handler.post {
                       resolving = false
@@ -768,7 +987,8 @@ internal class VirtualDisplayShellBridge(
                   if (key in services || services.size >= MAX_DISCOVERY_QUEUE) return@post
                   services[key] = service
                   if (Build.VERSION.SDK_INT >= 34) {
-                    val stop = watchService(nsd, service,
+                    val stop = watchService(
+                      nsd, service,
                       update = { info -> update(service, info.port, info.hostAddresses) },
                       lost = { if (services[key] === service) resolved.remove(key) },
                       failed = {
@@ -776,7 +996,8 @@ internal class VirtualDisplayShellBridge(
                           services.remove(key)
                           watches.remove(key)
                         }
-                      })
+                      },
+                    )
                     if (stop != null) watches[key] = stop else services.remove(key)
                   } else {
                     queue.addLast(service)
@@ -793,13 +1014,18 @@ internal class VirtualDisplayShellBridge(
             }
           }
         }
-        // A match near the overall deadline still counts even if the settling window was cut short.
-        resolved.values.reversed().distinct()
+        withContext(Dispatchers.Main.immediate) {
+          resolved.values.reversed().flatten().distinct()
+        }
       } finally {
-        settle?.let { handler.removeCallbacks(it) }
-        discovery?.let { runCatching { nsd.stopServiceDiscovery(it) } }
-        watches.values.toList().forEach { it() }
-        services.clear()
+        withContext(Dispatchers.Main.immediate + NonCancellable) {
+          settle?.let { handler.removeCallbacks(it) }
+          discovery?.let { runCatching { nsd.stopServiceDiscovery(it) } }
+          watches.values.toList().forEach { it() }
+          watches.clear()
+          services.clear()
+          queue.clear()
+        }
         if (multicastLock?.isHeld == true) runCatching { multicastLock.release() }
       }
     }
@@ -812,8 +1038,11 @@ internal class VirtualDisplayShellBridge(
 
   @android.annotation.TargetApi(34)
   private fun watchService(
-    nsd: NsdManager, service: NsdServiceInfo, update: (NsdServiceInfo) -> Unit,
-    lost: () -> Unit, failed: () -> Unit,
+    nsd: NsdManager,
+    service: NsdServiceInfo,
+    update: (NsdServiceInfo) -> Unit,
+    lost: () -> Unit,
+    failed: () -> Unit,
   ): (() -> Unit)? {
     val callback = object : NsdManager.ServiceInfoCallback {
       override fun onServiceUpdated(info: NsdServiceInfo) = update(info)
@@ -822,25 +1051,11 @@ internal class VirtualDisplayShellBridge(
       override fun onServiceInfoCallbackUnregistered() = Unit
     }
     return try {
-      nsd.registerServiceInfoCallback(service, context.mainExecutor, callback)
+      nsd.registerServiceInfoCallback(service, app.mainExecutor, callback)
       fun stop() { runCatching { nsd.unregisterServiceInfoCallback(callback) } }
       ::stop
     } catch (_: RuntimeException) {
       null
-    }
-  }
-
-  suspend fun close() {
-    closed = true
-    stopGuidedPairing(emitIdle = false)
-    destroy()
-    detachWirelessHelper()
-    withContext(Dispatchers.IO) {
-      synchronized(adbLock) {
-        val ownsTlsContext = adb != null && tlsClient === adb
-        disconnectLocked()
-        if (ownsTlsContext) runCatching { clearTlsIdentity() }
-      }
     }
   }
 
@@ -870,7 +1085,7 @@ internal class VirtualDisplayShellBridge(
 
     override fun getPrivateKey(): PrivateKey = identity.privateKey
     override fun getCertificate(): Certificate = identity.certificate
-    override fun getDeviceName(): String = "Cherry Phone Control"
+    override fun getDeviceName(): String = "CherryPhoneControl"
   }
 
   companion object {
@@ -878,8 +1093,6 @@ internal class VirtualDisplayShellBridge(
     private var tlsClient: LocalAdbClient? = null
 
     private fun clearTlsIdentity() {
-      // This is a field in the pinned library, so hidden Android API enforcement does not apply.
-      // Fail pairing closed if the field is unavailable rather than presenting a stale certificate.
       val field = Class.forName("io.github.muntashirakon.adb.SslUtils").getDeclaredField("sslContext")
       field.isAccessible = true
       field.set(null, null)
@@ -890,7 +1103,6 @@ internal class VirtualDisplayShellBridge(
     private const val LOOPBACK = "127.0.0.1"
     private const val PAIRING_SERVICE = "_adb-tls-pairing._tcp"
     private const val CONNECT_SERVICE = "_adb-tls-connect._tcp"
-    private val PAIRING_CODE = Regex("[0-9]{6}")
     private const val SHELL_STDOUT = 1
     private const val SHELL_EXIT = 3
     private const val MAX_SHELL_OUTPUT = 64 * 1024
