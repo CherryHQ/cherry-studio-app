@@ -8,12 +8,17 @@ const toneClassNames: Record<SurfaceTone, string> = {
   popover: 'border border-border-subtle bg-popover shadow-md',
 };
 
+const continuousBorderStyle = { borderCurve: 'continuous' } as const;
+
 // Native glass and clipping need the 8px radius scale from design-tokens/scripts/build-native-css.ts.
-const shapeSpecs: Record<SurfaceShape, { className: string; cornerRadius: number }> = {
-  card: { className: 'rounded-3xl border-continuous', cornerRadius: 17.6 },
+const shapeSpecs: Record<
+  SurfaceShape,
+  { className: string; cornerRadius: number; continuous?: boolean }
+> = {
+  card: { className: 'rounded-3xl border-continuous', cornerRadius: 17.6, continuous: true },
   circle: { className: 'rounded-full', cornerRadius: 9999 },
   pill: { className: 'rounded-full', cornerRadius: 9999 },
-  rounded: { className: 'rounded-2xl border-continuous', cornerRadius: 14.4 },
+  rounded: { className: 'rounded-2xl border-continuous', cornerRadius: 14.4, continuous: true },
 };
 
 export function Surface({
@@ -28,6 +33,11 @@ export function Surface({
   const toneClassName = toneClassNames[tone];
   const shapeSpec = shapeSpecs[shape];
   const resolvedClassName = cn(toneClassName, shapeSpec.className, className);
+  const resolvedStyle = shapeSpec.continuous
+    ? style
+      ? [continuousBorderStyle, style]
+      : continuousBorderStyle
+    : style;
 
   return (
     <SurfaceFrame
@@ -35,7 +45,7 @@ export function Surface({
       cornerRadius={shapeSpec.cornerRadius}
       fallbackOverlayClassName={tone === 'popover' ? 'dark:bg-secondary' : undefined}
       interactive={interactive}
-      style={style}
+      style={resolvedStyle}
       testID={testID}
       tintClassName={tone !== 'chrome' && tone !== 'popover' ? toneClassName : undefined}
     >

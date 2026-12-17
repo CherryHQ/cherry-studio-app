@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ContentStack } from '../../layout/content-stack';
 import { layoutSpacing } from '../../layout/spacing';
 import { cn } from '../../utils/cn';
+import { pressSurface } from '../../utils/press-surface';
 import { DisclosureChevron, DisclosureContent } from '../disclosure';
 import { ScrollInteractionBoundary } from '../scroll-interaction';
 import { TactilePressable, type TactilePressableProps } from '../tactile-pressable';
@@ -66,13 +67,15 @@ function Group({
         accessibilityLabel={title}
         accessibilityHint={subtitle}
         accessibilityState={{ expanded }}
+        className="py-0.5"
         onPress={onToggle}
         testID={toggleTestID}
       >
         {({ pressed }) => (
           <View
             className={cn(
-              'flex-row items-center gap-3 rounded-xl px-3 py-2.5',
+              'flex-row items-center gap-3 px-3 py-2',
+              pressSurface.list.itemRadiusClassName,
               pressed && 'bg-secondary',
             )}
           >
@@ -115,11 +118,17 @@ type ItemProps = Omit<
 /** Pass through link events and refs injected by the host router. */
 function Item({ title, timestamp, selected, ...linkProps }: ItemProps) {
   return (
-    <TactilePressable accessibilityRole="link" {...linkProps} accessibilityState={{ selected }}>
+    <TactilePressable
+      accessibilityRole="link"
+      {...linkProps}
+      accessibilityState={{ selected }}
+      className="py-0.5"
+    >
       {({ pressed }) => (
         <View
           className={cn(
-            'flex-row items-center gap-3 rounded-xl px-3 py-2.5',
+            'flex-row items-center gap-3 px-3 py-2',
+            pressSurface.list.itemRadiusClassName,
             (pressed || selected) && 'bg-secondary',
           )}
         >

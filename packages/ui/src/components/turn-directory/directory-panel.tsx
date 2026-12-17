@@ -3,6 +3,8 @@ import type { ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { Inline } from '../../layout/content-stack';
+import { cn } from '../../utils';
+import { pressSurface } from '../../utils/press-surface';
 import { BackgroundPressExclusion } from '../background-press';
 import { Button } from '../button';
 import { Spinner } from '../loading/spinner';
@@ -34,7 +36,10 @@ export function DirectoryPanel({
 }: DirectoryPanelProps) {
   return (
     <View
-      className="max-h-full w-75 max-w-full shrink rounded-3xl border-continuous shadow-md"
+      className={cn(
+        'max-h-full w-75 max-w-full shrink shadow-md',
+        pressSurface.panel.outerRadiusClassName,
+      )}
       testID={testID}
     >
       <Surface
@@ -43,7 +48,9 @@ export function DirectoryPanel({
         style={SURFACE_SHRINK_STYLE}
         tone="popover"
       >
-        <BackgroundPressExclusion className="shrink overflow-hidden rounded-3xl border-continuous">
+        <BackgroundPressExclusion
+          className={cn('shrink overflow-hidden', pressSurface.panel.outerRadiusClassName)}
+        >
           <View className="flex-row items-center justify-between gap-2 border-border-subtle border-b py-2 pr-2.5 pl-4">
             <Inline gap="snug" size="remaining">
               <Typography.Caption emphasis="strong" fit="compress" tone="popover" numberOfLines={1}>

@@ -239,5 +239,16 @@ describe('Accordion', () => {
     expect(itemA.findAll((node) => node.props.tone === 'chrome')).toHaveLength(0);
     expect(itemA.props.className).toContain('bg-card');
     expect(itemA.props.className).toContain('rounded-2xl');
+
+    const collapsedHighlight = triggerA().props.children({ pressed: true });
+    expect(triggerA().props.className).toContain('p-1.5');
+    expect(collapsedHighlight.props.className).toContain('rounded-lg');
+    expect(collapsedHighlight.props.className).toContain('border-continuous');
+    expect(collapsedHighlight.props.className).toContain('bg-secondary/60');
+
+    const expandedHighlight = triggerB().props.children({ pressed: true });
+    expect(expandedHighlight.props.className).toContain('rounded-xl');
+    expect(expandedHighlight.props.className).toContain('border-continuous');
+    expect(expandedHighlight.props.className).toContain('bg-secondary/60');
   });
 });
