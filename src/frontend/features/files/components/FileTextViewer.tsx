@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 
 import type { ChatTarget } from '@/frontend/appShell/navigation/chat';
 import type { FileEntryKind } from '@/frontend/components/FileEntryPreview';
+import { HtmlFullscreenModal } from '@/frontend/components/FullscreenContent';
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import { queryKeys } from '@/frontend/data';
 import { readFileText } from '@/frontend/utils/readFileText';
@@ -40,6 +41,7 @@ export function FileTextViewer({
   const { toast } = useToast();
   const [isSourceVisible, setIsSourceVisible] = useState(false);
   const [hasHtmlFailed, setHasHtmlFailed] = useState(false);
+  const [isHtmlFullscreen, setIsHtmlFullscreen] = useState(false);
   const textQuery = useQuery({
     gcTime: 60_000,
     networkMode: 'always',
@@ -81,6 +83,13 @@ export function FileTextViewer({
       },
     });
     if (isHtml && !content.isTruncated) {
+      if (showHtml) {
+        items.push({
+          id: 'html-fullscreen',
+          label: t('chat.fullscreen.expandHtml'),
+          onPress: () => setIsHtmlFullscreen(true),
+        });
+      }
       items.push({
         id: 'html-source',
         label: t(showHtml ? 'fileViewer.showSource' : 'fileViewer.showPage'),
@@ -150,6 +159,14 @@ export function FileTextViewer({
             {t('fileViewer.addToChat')}
           </Button>
         </PageFooter>
+      ) : null}
+      {content && showHtml && isHtmlFullscreen ? (
+        <HtmlFullscreenModal
+          html={content.text}
+          onClose={() => setIsHtmlFullscreen(false)}
+          open
+          title={file.entry.filename}
+        />
       ) : null}
     </>
   );

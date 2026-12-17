@@ -153,4 +153,11 @@ describe('PartMarkdown', () => {
       renderer!.root.findByType('MarkdownText' as never).props.selectionAction,
     ).toBeUndefined();
   });
+
+  test('defaults selectable to false and honors explicit selectable=true', () => {
+    render('Answer', false, true);
+    expect(renderer!.root.findByType('MarkdownText' as never).props.selectable).toBe(false);
+    render('Answer', false, true, true);
+    expect(renderer!.root.findByType('MarkdownText' as never).props.selectable).toBe(true);
+  });
 });

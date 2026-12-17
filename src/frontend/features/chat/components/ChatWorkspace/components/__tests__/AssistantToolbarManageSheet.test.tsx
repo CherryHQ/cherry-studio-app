@@ -171,8 +171,8 @@ describe('AssistantToolbarManageSheet', () => {
     render();
     act(() => renderer.root.findByProps({ testID: 'toolbar-manage-unpin-copy' }).props.onPress());
     const next = onChange.mock.lastCall![0];
-    expect(next.pinned).toEqual(['readAloud', 'retry', 'answerWith', 'fork']);
-    expect(next.overflow).toEqual(['copy', 'edit', 'translate', 'share', 'delete']);
+    expect(next.pinned).toEqual(['selectText', 'readAloud', 'retry', 'fork']);
+    expect(next.overflow).toEqual(['copy', 'answerWith', 'edit', 'translate', 'share', 'delete']);
     act(() =>
       renderer.update(
         <AssistantToolbarManageSheet config={next} onChange={onChange} onClose={onClose} open />,
@@ -182,8 +182,8 @@ describe('AssistantToolbarManageSheet', () => {
     expect(plus.props.disabled).toBe(false);
     act(() => plus.props.onPress());
     expect(onChange.mock.lastCall![0]).toEqual({
-      pinned: ['readAloud', 'retry', 'answerWith', 'fork', 'share'],
-      overflow: ['copy', 'edit', 'translate', 'delete'],
+      pinned: ['selectText', 'readAloud', 'retry', 'fork', 'share'],
+      overflow: ['copy', 'answerWith', 'edit', 'translate', 'delete'],
     });
     expect(onChange).toHaveBeenCalledTimes(2);
   });
@@ -193,7 +193,7 @@ describe('AssistantToolbarManageSheet', () => {
     const buttons = renderer.root
       .findAllByType('Button')
       .filter((button) => button.props.testID.startsWith('toolbar-manage-pin-'));
-    expect(buttons).toHaveLength(3);
+    expect(buttons).toHaveLength(4);
     expect(buttons.every((button) => button.props.disabled)).toBe(true);
     expect(renderer.root.findAllByType('Section').map((section) => section.props.footer)).toContain(
       'chat.messageActions.managePinnedLimitHint:5',
@@ -214,8 +214,8 @@ describe('AssistantToolbarManageSheet', () => {
     act(() => group.props.onReorder({ fromIndex: 1, toIndex: 0 }));
     expect(onChange.mock.lastCall![0][zone]).toEqual(
       zone === 'pinned'
-        ? ['readAloud', 'copy', 'retry', 'answerWith', 'fork']
-        : ['translate', 'edit', 'share', 'delete'],
+        ? ['selectText', 'copy', 'readAloud', 'retry', 'fork']
+        : ['edit', 'answerWith', 'translate', 'share', 'delete'],
     );
     expect(onChange).toHaveBeenCalledTimes(1);
   });
@@ -250,6 +250,7 @@ describe('AssistantToolbarManageSheet', () => {
     render();
     const groups = renderer.root.findAllByType('SortableGroup');
     expect(groups.find((group) => group.props.groupId === 'overflow')!.props.itemIds).toEqual([
+      'answerWith',
       'edit',
       'translate',
       'share',
@@ -280,7 +281,7 @@ describe('AssistantToolbarManageSheet', () => {
         .findAllByType('SectionItem')
         .some((item) => item.props.label === 'chat.messageActions.managePinnedEmpty'),
     ).toBe(true);
-    expect(renderer.root.findAllByType('SortableItem')).toHaveLength(8);
+    expect(renderer.root.findAllByType('SortableItem')).toHaveLength(9);
     expect(renderer.root.findAllByType('Button').every((button) => !button.props.disabled)).toBe(
       true,
     );

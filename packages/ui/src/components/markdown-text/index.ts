@@ -5,5 +5,6 @@ export {
   type MarkdownAccessibilityLabels,
   type MarkdownBlockRenderer,
   type MarkdownSelectionAction,
+  type MarkdownTableExpandEvent,
   type MarkdownTextProps,
 } from './components/markdown-text';

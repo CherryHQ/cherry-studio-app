@@ -1,6 +1,8 @@
 import type MarkdownIt from 'markdown-it';
 import type { Env } from 'markdown-it';
 
+import { hasMarkdownTable } from './markdown-tables';
+
 // Parse block boundaries only; native Markdown still owns all ordinary text rendering.
 let parser: InstanceType<typeof MarkdownIt> | undefined;
 
@@ -13,6 +15,7 @@ function getParser() {
 
 export type MarkdownPart =
   | { kind: 'markdown'; key: string; markdown: string }
+  | { kind: 'table'; key: string; markdown: string }
   | {
       kind: 'block';
       pending?: true;
@@ -21,6 +24,11 @@ export type MarkdownPart =
       markdown: string;
       source: string;
     };
+
+export type SplitMarkdownBlocksOptions = {
+  /** Also split settled top-level GFM pipe tables into `table` parts. */
+  splitTables?: boolean;
+};
 
 type BlockRegistry = Readonly<Record<string, unknown>>;
 
@@ -55,10 +63,12 @@ export function splitMarkdownBlocks(
   markdown: string,
   isStreaming: boolean,
   registry: BlockRegistry,
+  options?: SplitMarkdownBlocksOptions,
 ): MarkdownPart[] {
   const unchanged: MarkdownPart[] = [{ kind: 'markdown', key: '0', markdown }];
+  const splitTables = Boolean(options?.splitTables) && hasMarkdownTable(markdown);
   const partial = isStreaming ? pendingLanguage(markdown, registry) : undefined;
-  if (!partial && !hasRegisteredFence(markdown, registry)) return unchanged;
+  if (!partial && !hasRegisteredFence(markdown, registry) && !splitTables) return unchanged;
 
   const environment: Env = {};
   const tokens = getParser().parse(markdown, environment);
@@ -71,8 +81,33 @@ export function splitMarkdownBlocks(
   const parts: MarkdownPart[] = [];
   // Expanding a citation changes prose offsets but not the identity of later cards.
   const counts = new Map<string, number>();
+  let tableCount = 0;
   let copiedUntil = 0;
   for (const token of tokens) {
+    if (splitTables && token.type === 'table_open' && token.level === 0 && token.map) {
+      const [firstLine, endLine] = token.map;
+      const start = lineStarts[firstLine];
+      const end = lineStarts[endLine] ?? markdown.length;
+      // Keep an actively growing table at the streaming tail inside the streaming renderer.
+      if (isStreaming && end === markdown.length && !/\r?\n[ \t]*\r?\n$/.test(markdown)) {
+        continue;
+      }
+      if (start > copiedUntil) {
+        parts.push({
+          kind: 'markdown',
+          key: String(copiedUntil),
+          markdown: markdown.slice(copiedUntil, start),
+        });
+      }
+      copiedUntil = end;
+      parts.push({
+        kind: 'table',
+        key: `table:${tableCount}`,
+        markdown: markdown.slice(start, end).trimEnd(),
+      });
+      tableCount += 1;
+      continue;
+    }
     if (token.type !== 'fence' || token.level !== 0 || !token.map) continue;
     const [firstLine, endLine] = token.map;
     const language =
@@ -138,7 +173,7 @@ export function splitMarkdownBlocks(
     })
     .join('\n');
   return parts
-    .filter((part) => part.kind === 'block' || part.markdown.trim())
+    .filter((part) => part.kind !== 'markdown' || part.markdown.trim())
     .map((part) =>
       part.kind === 'markdown' && references
         ? { ...part, markdown: `${references}\n\n${part.markdown}` }

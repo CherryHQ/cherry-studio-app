@@ -30,6 +30,8 @@ type TextPartProps = {
   part: Extract<CherryMessagePart, { type: 'text' }>;
   renderMode?: MessagePartRenderMode;
   resolvedText?: ResolvedCitationText;
+  /** Defaults to `false` in the chat transcript so scroll and drawer swipe never trigger accidental text selection. */
+  selectable?: boolean;
 };
 
 function renderMentionSegments(segments: readonly MentionSegment[]) {
@@ -59,11 +61,13 @@ function PlainTextWithMentions({
   references,
   quotes,
   quoteAuthorName,
+  selectable = false,
 }: {
   text: string;
   references?: unknown[];
   quotes?: unknown[];
   quoteAuthorName?: string;
+  selectable?: boolean;
 }) {
   const { t } = useTranslation();
   const segments = splitTextReferences(text, references, quotes);
@@ -73,7 +77,7 @@ function PlainTextWithMentions({
 
   return (
     <>
-      <Typography.Body accessibilityLabel={text} selectable>
+      <Typography.Body accessibilityLabel={text} selectable={selectable}>
         {segments.map((segment) => {
           if (!segment.reference) return renderMentionSegments(splitToolMentions(segment.text));
           if (segment.reference.type === 'quote')
@@ -138,6 +142,7 @@ export function TextPart({
   part,
   renderMode = 'markdown',
   resolvedText,
+  selectable = false,
 }: TextPartProps) {
   const getBlocks = use(MessageBlockContext);
   const blocks = useMemo(
@@ -150,7 +155,7 @@ export function TextPart({
     // Every legacy tool mention contains this delimiter, even when its label is empty.
     if (!meta?.references?.length && !meta?.quotes?.length && !text.includes('](tool://')) {
       return (
-        <Typography.Body accessibilityLabel={text} selectable>
+        <Typography.Body accessibilityLabel={text} selectable={selectable}>
           {text}
         </Typography.Body>
       );
@@ -162,6 +167,7 @@ export function TextPart({
         references={meta?.references}
         quotes={meta?.quotes}
         quoteAuthorName={meta?.quoteAuthor?.name}
+        selectable={selectable}
       />
     );
   }
@@ -172,6 +178,7 @@ export function TextPart({
       isStreaming={isStreaming}
       markdown={resolvedText?.markdown ?? part.text}
       messageId={messageId}
+      selectable={selectable}
     />
   );
 }

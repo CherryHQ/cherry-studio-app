@@ -12,8 +12,8 @@ import {
 describe('assistant toolbar configuration', () => {
   test('preserves defaults and stable normalized snapshots', () => {
     expect(defaults).toEqual({
-      pinned: ['copy', 'readAloud', 'retry', 'answerWith', 'fork'],
-      overflow: ['edit', 'translate', 'share', 'delete'],
+      pinned: ['copy', 'selectText', 'readAloud', 'retry', 'fork'],
+      overflow: ['answerWith', 'edit', 'translate', 'share', 'delete'],
     });
     expect(normalize(defaults)).toBe(defaults);
     expect(ASSISTANT_TOOLBAR_MAX_PINNED).toBe(5);
@@ -40,14 +40,26 @@ describe('assistant toolbar configuration', () => {
       }),
     ).toEqual({
       pinned: ['share', 'copy'],
-      overflow: ['edit', 'readAloud', 'retry', 'answerWith', 'fork', 'translate', 'delete'],
+      overflow: [
+        'edit',
+        'selectText',
+        'readAloud',
+        'retry',
+        'answerWith',
+        'fork',
+        'translate',
+        'delete',
+      ],
     });
   });
 
   test('moves excess pins to the beginning of overflow in order without mutating input', () => {
     const raw = { pinned: [...ASSISTANT_MESSAGE_ACTION_IDS], overflow: ['edit', 'copy'] };
     const original = structuredClone(raw);
-    expect(normalize(raw)).toEqual(defaults);
+    expect(normalize(raw)).toEqual({
+      pinned: ['copy', 'selectText', 'readAloud', 'retry', 'answerWith'],
+      overflow: ['fork', 'edit', 'translate', 'share', 'delete'],
+    });
     expect(raw).toEqual(original);
   });
 
@@ -56,6 +68,7 @@ describe('assistant toolbar configuration', () => {
       pinned: ['copy'],
       overflow: [
         'share',
+        'selectText',
         'readAloud',
         'retry',
         'answerWith',
@@ -70,7 +83,17 @@ describe('assistant toolbar configuration', () => {
   test('inserts newly known IDs before locked actions while preserving user order', () => {
     expect(normalize({ pinned: ['share'], overflow: ['translate', 'delete', 'copy'] })).toEqual({
       pinned: ['share'],
-      overflow: ['translate', 'copy', 'readAloud', 'retry', 'answerWith', 'fork', 'edit', 'delete'],
+      overflow: [
+        'translate',
+        'copy',
+        'selectText',
+        'readAloud',
+        'retry',
+        'answerWith',
+        'fork',
+        'edit',
+        'delete',
+      ],
     });
   });
 
@@ -84,14 +107,14 @@ describe('assistant toolbar configuration', () => {
   test('unpins to the front and pins to the end, retaining all other order', () => {
     const next = unpin(defaults, 'readAloud');
     expect(next).toEqual({
-      pinned: ['copy', 'retry', 'answerWith', 'fork'],
-      overflow: ['readAloud', 'edit', 'translate', 'share', 'delete'],
+      pinned: ['copy', 'selectText', 'retry', 'fork'],
+      overflow: ['readAloud', 'answerWith', 'edit', 'translate', 'share', 'delete'],
     });
     expect(pin(next, 'translate')).toEqual({
-      pinned: ['copy', 'retry', 'answerWith', 'fork', 'translate'],
-      overflow: ['readAloud', 'edit', 'share', 'delete'],
+      pinned: ['copy', 'selectText', 'retry', 'fork', 'translate'],
+      overflow: ['readAloud', 'answerWith', 'edit', 'share', 'delete'],
     });
-    expect(defaults.pinned).toEqual(['copy', 'readAloud', 'retry', 'answerWith', 'fork']);
+    expect(defaults.pinned).toEqual(['copy', 'selectText', 'readAloud', 'retry', 'fork']);
   });
 
   test('ignores full pins, already pinned actions, unpinned actions, and locked actions', () => {
@@ -107,22 +130,22 @@ describe('assistant toolbar configuration', () => {
     const broken = { pinned: ['delete', 'copy'], overflow: ['share', 'share'] } as typeof defaults;
     expect(pin(broken, 'share').pinned).toEqual(['copy', 'share']);
     expect(unpin(broken, 'copy').overflow.slice(0, 2)).toEqual(['copy', 'share']);
-    expect(reorder(broken, 'overflow', 1, 0).overflow.slice(0, 2)).toEqual(['readAloud', 'share']);
+    expect(reorder(broken, 'overflow', 1, 0).overflow.slice(0, 2)).toEqual(['selectText', 'share']);
   });
 
   test('reorders only within the selected zone', () => {
     expect(reorder(defaults, 'pinned', 4, 0)).toEqual({
-      pinned: ['fork', 'copy', 'readAloud', 'retry', 'answerWith'],
+      pinned: ['fork', 'copy', 'selectText', 'readAloud', 'retry'],
       overflow: defaults.overflow,
     });
-    expect(reorder(defaults, 'overflow', 2, 0)).toEqual({
+    expect(reorder(defaults, 'overflow', 3, 0)).toEqual({
       pinned: defaults.pinned,
-      overflow: ['share', 'edit', 'translate', 'delete'],
+      overflow: ['share', 'answerWith', 'edit', 'translate', 'delete'],
     });
     expect(reorder(defaults, 'pinned', 0, 4).pinned).toEqual([
+      'selectText',
       'readAloud',
       'retry',
-      'answerWith',
       'fork',
       'copy',
     ]);
@@ -144,8 +167,8 @@ describe('assistant toolbar configuration', () => {
   });
 
   test('cannot move delete or move an item past delete', () => {
-    expect(reorder(defaults, 'overflow', 3, 0)).toBe(defaults);
-    expect(reorder(defaults, 'overflow', 0, 3)).toBe(defaults);
+    expect(reorder(defaults, 'overflow', 4, 0)).toBe(defaults);
+    expect(reorder(defaults, 'overflow', 0, 4)).toBe(defaults);
     const empty = normalize({ pinned: [], overflow: [] });
     expect(reorder(empty, 'pinned', 0, 1)).toBe(empty);
   });

@@ -23,6 +23,10 @@ jest.mock('react-i18next', () => ({ useTranslation: () => mockUseTranslation() }
 jest.mock('@/frontend/utils/openExternalUrl', () => ({
   openExternalUrl: (url: string) => mockOpenExternalUrl(url),
 }));
+jest.mock('@/frontend/components/FullscreenContent', () => ({
+  TableFullscreenModal: (props: Record<string, unknown>) =>
+    jest.requireActual('react').createElement('TableFullscreenModal', props),
+}));
 
 describe('MarkdownText adapter', () => {
   beforeEach(() => {
@@ -42,13 +46,17 @@ describe('MarkdownText adapter', () => {
             unwrap: 'translated:common.disableLineWrap',
             wrap: 'translated:common.wrapLines',
           },
+          table: {
+            expand: 'translated:chat.fullscreen.expandTable',
+          },
         },
         blockRenderers: { mermaid: expect.any(Function) },
         citationLinkPrefix: 'cite:',
         fontSizeStep: 1,
         isStreaming: false,
         markdown: '[Cherry](https://cherry-ai.com)',
-        selectable: true,
+        onExpandTable: expect.any(Function),
+        selectable: false,
         selectionMenuLabels: {
           copy: 'translated:common.copy',
           copyAsMarkdown: 'translated:common.copyAsMarkdown',
@@ -141,4 +149,27 @@ it('keeps Mermaid and scopes extra renderers to one Markdown host', () => {
       blockRenderers: { mermaid: expect.any(Function), 'openui-lang': render },
     }),
   );
+});
+
+it('opens and closes TableFullscreenModal on demand when a table expand trigger fires', () => {
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(<MarkdownText markdown="| A | B |\n| - | - |\n| 1 | 2 |" />);
+  });
+  expect(renderer.root.findAllByType('TableFullscreenModal' as never)).toHaveLength(0);
+
+  const onExpandTable = mockCherryMarkdownText.mock.lastCall?.[0].onExpandTable as (event: {
+    markdown: string;
+    tableKey: string;
+  }) => void;
+  act(() => onExpandTable({ markdown: '| A | B |\n| - | - |\n| 1 | 2 |', tableKey: 'table:0' }));
+  const modal = renderer.root.findByType('TableFullscreenModal' as never);
+  expect(modal.props).toMatchObject({
+    markdown: '| A | B |\n| - | - |\n| 1 | 2 |',
+    open: true,
+  });
+
+  act(() => modal.props.onClose());
+  expect(renderer.root.findAllByType('TableFullscreenModal' as never)).toHaveLength(0);
+  act(() => renderer.unmount());
 });

@@ -2,11 +2,21 @@ import {
   MarkdownText as CherryMarkdownText,
   type MarkdownBlockRenderer,
   type MarkdownSelectionAction,
+  type MarkdownTableExpandEvent,
 } from '@cherrystudio/ui/components';
 import { normalizeFontSizeStep } from '@cherrystudio/ui/utils';
-import { createContext, memo, type PropsWithChildren, use, useMemo } from 'react';
+import {
+  createContext,
+  memo,
+  type PropsWithChildren,
+  use,
+  useCallback,
+  useMemo,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { TableFullscreenModal } from '@/frontend/components/FullscreenContent';
 import { MermaidBlock } from '@/frontend/components/MermaidDiagram';
 import { usePreference } from '@/frontend/data/hooks';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
@@ -34,6 +44,9 @@ function useMarkdownTextConfig() {
       codeBlock: {
         unwrap: t('common.disableLineWrap'),
         wrap: t('common.wrapLines'),
+      },
+      table: {
+        expand: t('chat.fullscreen.expandTable'),
       },
     }),
     [t],
@@ -80,26 +93,39 @@ function ConfiguredMarkdownText({
   fontSizeStep,
   isStreaming = false,
   markdown,
-  selectable = true,
+  selectable = false,
   selectionAction,
 }: MarkdownTextProps & { config: MarkdownTextConfig }) {
+  const [expandedTable, setExpandedTable] = useState<string | null>(null);
+  const handleExpandTable = useCallback((event: MarkdownTableExpandEvent) => {
+    setExpandedTable(event.markdown);
+  }, []);
+  const handleCloseTable = useCallback(() => {
+    setExpandedTable(null);
+  }, []);
   const renderers = useMemo(
     () => (blocks ? { ...blocks, ...blockRenderers } : blockRenderers),
     [blocks],
   );
   return (
-    <CherryMarkdownText
-      accessibilityLabels={config.accessibilityLabels}
-      citationLinkPrefix={CITATION_LINK_PREFIX}
-      fontSizeStep={normalizeFontSizeStep(fontSizeStep ?? config.fontSizeStep)}
-      isStreaming={isStreaming}
-      markdown={markdown}
-      onLinkPress={handleLinkPress}
-      blockRenderers={renderers}
-      selectable={selectable}
-      selectionAction={selectionAction}
-      selectionMenuLabels={config.selectionMenuLabels}
-    />
+    <>
+      <CherryMarkdownText
+        accessibilityLabels={config.accessibilityLabels}
+        citationLinkPrefix={CITATION_LINK_PREFIX}
+        fontSizeStep={normalizeFontSizeStep(fontSizeStep ?? config.fontSizeStep)}
+        isStreaming={isStreaming}
+        markdown={markdown}
+        onExpandTable={handleExpandTable}
+        onLinkPress={handleLinkPress}
+        blockRenderers={renderers}
+        selectable={selectable}
+        selectionAction={selectionAction}
+        selectionMenuLabels={config.selectionMenuLabels}
+      />
+      {expandedTable ? (
+        <TableFullscreenModal markdown={expandedTable} onClose={handleCloseTable} open />
+      ) : null}
+    </>
   );
 }
 

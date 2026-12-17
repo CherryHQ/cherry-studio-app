@@ -218,6 +218,7 @@ export type {
   MarkdownAccessibilityLabels,
   MarkdownBlockRenderer,
   MarkdownSelectionAction,
+  MarkdownTableExpandEvent,
   MarkdownTextProps,
 } from './markdown-text';
 export { ActionMenu, ContextMenu, ContextMenuExclusion, PopoverMenu } from './menu';
@@ -604,6 +605,21 @@ export type {
   AgentCreationHeroVariant,
 } from './agent-creation';
 export { NavigationFrame } from './navigation-dock/frame';
+export { FullscreenContentViewer } from './fullscreen-content-viewer';
+export type {
+  FullscreenContentMediaProps,
+  FullscreenContentTableProps,
+  FullscreenContentTriggerProps,
+  FullscreenContentViewerLabels,
+  FullscreenContentViewerProps,
+} from './fullscreen-content-viewer';
+export { TextSelectionSheet } from './text-selection-sheet';
+export type { TextSelectionSheetLabels, TextSelectionSheetProps } from './text-selection-sheet';
+export { ToolImageThumbnailStrip } from './tool-image-thumbnail-strip';
+export type {
+  ToolImageThumbnailItem,
+  ToolImageThumbnailStripProps,
+} from './tool-image-thumbnail-strip';
 export { VoiceVisualizer } from './voice-visualizer';
 export type {
   VoiceVisualColorScheme,

@@ -45,7 +45,7 @@ export function PartMarkdown({
   isStreaming,
   markdown,
   messageId,
-  selectable = true,
+  selectable = false,
 }: PartMarkdownProps) {
   const isLiveTailVisible = useMessageListLiveTailVisible(isStreaming);
   const action = useMessageSelectionAction();

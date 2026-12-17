@@ -20,6 +20,8 @@ export type BarChartProps = {
   points: readonly BarChartPoint[];
   color?: keyof typeof barColors;
   height?: number;
+  /** Semantic height preset when callers outside packages/ui need an expanded fullscreen chart. */
+  size?: 'default' | 'expanded';
   isEmpty?: boolean;
   selectedIndex?: number;
   onSelectIndex: (index: number | undefined) => void;
@@ -32,7 +34,8 @@ export type BarChartProps = {
 export function BarChart({
   points,
   color = 1,
-  height = 128,
+  height,
+  size = 'default',
   isEmpty: empty = false,
   selectedIndex,
   onSelectIndex,
@@ -41,6 +44,7 @@ export function BarChart({
   accessibilityValueText,
   testID,
 }: BarChartProps) {
+  const resolvedHeight = height ?? (size === 'expanded' ? 220 : 128);
   const bars = empty ? [] : points;
   const isEmpty = bars.length === 0;
   // The parent owns selection, including updates from other charts. Keep the gesture
@@ -94,7 +98,7 @@ export function BarChart({
             ref={ref}
             onLayout={onLayout}
             className="flex-1"
-            style={{ height }}
+            style={{ height: resolvedHeight }}
             accessible
             accessibilityRole={isEmpty ? 'image' : 'adjustable'}
             accessibilityLabel={accessibilityLabel}
@@ -142,7 +146,7 @@ export function BarChart({
                     <View
                       key={fraction}
                       className="w-4 rounded-t-sm border border-dashed border-border-strong bg-secondary"
-                      style={{ height: height * fraction * 0.8 }}
+                      style={{ height: resolvedHeight * fraction * 0.8 }}
                     />
                   ))}
                 </View>
@@ -163,7 +167,9 @@ export function BarChart({
                     ) : null}
                     <View
                       className={`overflow-hidden rounded-t-sm ${point.segments?.length ? '' : barColors[color]}`}
-                      style={{ height: point.value ? (point.value / (ceiling || 1)) * height : 0 }}
+                      style={{
+                        height: point.value ? (point.value / (ceiling || 1)) * resolvedHeight : 0,
+                      }}
                     >
                       {point.segments?.map(({ color, value }) => (
                         <View
@@ -179,7 +185,7 @@ export function BarChart({
             </View>
           </View>
         </GestureDetector>
-        <View className="justify-between" style={{ height }}>
+        <View className="justify-between" style={{ height: resolvedHeight }}>
           {[1, 0.5, 0].map((fraction) => (
             <Text className="text-muted-foreground text-xs" key={fraction}>
               {max === 0 && fraction > 0 ? '' : formatTick(ceiling * fraction)}

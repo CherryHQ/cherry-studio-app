@@ -1,6 +1,7 @@
 import AtSignIcon from '@cherrystudio/app-icons/icons/at-sign';
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
 import LanguagesIcon from '@cherrystudio/app-icons/icons/languages';
+import MessageSquareTextIcon from '@cherrystudio/app-icons/icons/message-square-text';
 import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
 import RotateCcwIcon from '@cherrystudio/app-icons/icons/rotate-ccw';
 import ShareIcon from '@cherrystudio/app-icons/icons/share';
@@ -22,6 +23,7 @@ import {
 
 const ACTION_PRESENTATION = {
   copy: { Icon: CopyIcon, label: 'common.copy' },
+  selectText: { Icon: MessageSquareTextIcon, label: 'chat.messageActions.selectText' },
   readAloud: { Icon: Volume2Icon, label: 'voice.speech.start' },
   retry: { Icon: RotateCcwIcon, label: 'chat.messageActions.regenerate' },
   answerWith: { Icon: AtSignIcon, label: 'chat.messageActions.answerWith' },

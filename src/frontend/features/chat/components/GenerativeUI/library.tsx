@@ -1,9 +1,17 @@
-import { Badge, BarChart, LineChart, Typography } from '@cherrystudio/ui/components';
+import {
+  Badge,
+  BarChart,
+  FullscreenContentViewer,
+  LineChart,
+  Typography,
+} from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { createLibrary, defineComponent } from '@openuidev/react-lang';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 
+import { ChartFullscreenModal } from '@/frontend/components/FullscreenContent';
 import {
   cardComponents,
   cardExtensions,
@@ -22,7 +30,9 @@ function chart(name: 'LineChart' | 'BarChart') {
     name,
     ...cardComponents[name],
     component: function Chart({ props: { title, labels, values } }) {
+      const { t } = useTranslation();
       const [index, setIndex] = useState<number>();
+      const [isFullscreen, setIsFullscreen] = useState(false);
       if (
         !labels?.length ||
         !values?.length ||
@@ -57,7 +67,14 @@ function chart(name: 'LineChart' | 'BarChart') {
       const summary = `${selected.label} · ${selected.value}`;
       return (
         <ContentStack gap="compact">
-          <Typography.Body emphasis="medium">{title}</Typography.Body>
+          <Inline align="center" gap="compact" justify="between">
+            <Typography.Body emphasis="medium">{title}</Typography.Body>
+            <FullscreenContentViewer.Trigger
+              accessibilityLabel={t('chat.fullscreen.expandChart')}
+              onPress={() => setIsFullscreen(true)}
+              testID="generative-chart-expand"
+            />
+          </Inline>
           {name === 'LineChart' ? (
             <LineChart accessibilityLabel={title} points={points} />
           ) : (
@@ -73,6 +90,15 @@ function chart(name: 'LineChart' | 'BarChart') {
               />
             </>
           )}
+          {isFullscreen ? (
+            <ChartFullscreenModal
+              kind={name}
+              onClose={() => setIsFullscreen(false)}
+              open
+              points={points}
+              title={title}
+            />
+          ) : null}
         </ContentStack>
       );
     },

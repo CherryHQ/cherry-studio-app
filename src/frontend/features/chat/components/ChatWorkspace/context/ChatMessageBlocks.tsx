@@ -2,6 +2,7 @@ import type { MarkdownBlockRenderer } from '@cherrystudio/ui/components';
 import { normalizeLatexDelimiters, splitMarkdownBlocks } from '@cherrystudio/ui/markdown';
 import { createContext, lazy, Suspense, use, useMemo, type PropsWithChildren } from 'react';
 
+import { HtmlPreviewBlock } from '@/frontend/components/FullscreenContent';
 import {
   MessageBlockContext,
   type MessageBlockFactory,
@@ -100,6 +101,11 @@ function NativeCard({
   );
 }
 
+const htmlBlockRenderer: MarkdownBlockRenderer = ({ fallback, isStreaming, source }) =>
+  isStreaming ? fallback : <HtmlPreviewBlock fallback={fallback} source={source} />;
+
+const sharedHtmlBlocks: MessageBlockFactory = () => ({ html: htmlBlockRenderer });
+
 function localBlocks(sessionId: string): MessageBlockFactory {
   return (messageId, partKey) => {
     const render: MarkdownBlockRenderer = (block) => (
@@ -108,7 +114,7 @@ function localBlocks(sessionId: string): MessageBlockFactory {
       </Suspense>
     );
     render.streamingFallback = pending;
-    return { 'openui-lang': render };
+    return { html: htmlBlockRenderer, 'openui-lang': render };
   };
 }
 
@@ -117,7 +123,10 @@ export function ChatMessageBlocks({
   sessionId,
   messages = emptyHistory,
 }: PropsWithChildren<{ sessionId?: string; messages?: readonly MessageListItem[] }>) {
-  const blocks = useMemo(() => (sessionId ? localBlocks(sessionId) : undefined), [sessionId]);
+  const blocks = useMemo(
+    () => (sessionId ? localBlocks(sessionId) : sharedHtmlBlocks),
+    [sessionId],
+  );
   return (
     <History value={messages}>
       <MessageBlockContext value={blocks}>{children}</MessageBlockContext>

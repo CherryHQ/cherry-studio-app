@@ -149,7 +149,7 @@ describe('MarkdownText', () => {
           flavor: 'github',
           markdown: 'Hello',
           md4cFlags: { latexMath: true, superscript: true, underline: false },
-          selectable: true,
+          selectable: false,
           streamingAnimation: isStreaming,
         }),
       );
@@ -498,7 +498,7 @@ describe('MarkdownText', () => {
     act(() => renderer.update(view(prefix + '正文继续', false)));
     expect(blocks()[0]).toBe(first);
     expect(blocks()[1]).toBe(tail);
-    expect(blocks().every((b) => b.props.selectable && !b.props.streamingAnimation)).toBe(true);
+    expect(blocks().every((b) => !b.props.selectable && !b.props.streamingAnimation)).toBe(true);
     expect(
       blocks()
         .map((b) => b.props.markdown)
@@ -592,6 +592,62 @@ describe('MarkdownText', () => {
       ['After', true],
     ]);
     expect(renderer.root.findByType('MermaidDiagram').props.source).toBe('flowchart LR\nA --> B\n');
+    act(() => renderer.unmount());
+  });
+
+  test('disables native text selection and contextMenuItems by default, and restores both when selectable=true', () => {
+    const onSelectionAction = jest.fn();
+    const renderer = render(
+      <MarkdownText
+        fontSizeStep={0}
+        markdown="Browsing text"
+        onLinkPress={jest.fn()}
+        selectionAction={{ label: 'Quote', onPress: onSelectionAction }}
+      />,
+    );
+    const defaultProps = renderer.root.findByType('EnrichedMarkdownText').props;
+    expect(defaultProps.selectable).toBe(false);
+    expect(defaultProps.contextMenuItems).toBeUndefined();
+
+    act(() => {
+      renderer.update(
+        <MarkdownText
+          fontSizeStep={0}
+          markdown="Browsing text"
+          onLinkPress={jest.fn()}
+          selectable
+          selectionAction={{ label: 'Quote', onPress: onSelectionAction }}
+        />,
+      );
+    });
+    const selectableProps = renderer.root.findByType('EnrichedMarkdownText').props;
+    expect(selectableProps.selectable).toBe(true);
+    expect(selectableProps.contextMenuItems).toHaveLength(1);
+    act(() => selectableProps.contextMenuItems[0].onPress({ text: 'Browsing' }));
+    expect(onSelectionAction).toHaveBeenCalledWith('Browsing');
+    act(() => renderer.unmount());
+  });
+
+  test('renders a fullscreen expand trigger above settled GFM tables when onExpandTable is provided', () => {
+    const onExpandTable = jest.fn();
+    const tableMarkdown = '| Metric | Value |\n| --- | ---: |\n| Latency | 42ms |';
+    const renderer = render(
+      <MarkdownText
+        accessibilityLabels={{ table: { expand: 'Expand table' } }}
+        fontSizeStep={0}
+        markdown={`Intro\n\n${tableMarkdown}\n\nOutro`}
+        onExpandTable={onExpandTable}
+        onLinkPress={jest.fn()}
+      />,
+    );
+
+    const trigger = renderer.root.findByProps({ testID: 'markdown-table-expand' });
+    expect(trigger.props.accessibilityLabel).toBe('Expand table');
+    act(() => trigger.props.onPress());
+    expect(onExpandTable).toHaveBeenCalledWith({
+      markdown: tableMarkdown,
+      tableKey: 'table:0',
+    });
     act(() => renderer.unmount());
   });
 });

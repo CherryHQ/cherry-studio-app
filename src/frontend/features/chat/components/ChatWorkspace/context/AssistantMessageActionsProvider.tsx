@@ -42,6 +42,7 @@ import type { ChatShareTranslations } from '../../../share/chatShareTarget';
 import type { SpeechContext } from '../../../voice/useMessageSpeech';
 import { getSendErrorCodeLabelKey } from '../../ChatInput/utils/sendErrorLabel';
 import { AssistantToolbarManageSheet } from '../components/AssistantToolbarManageSheet';
+import { MessageTextSelectionSheet } from '../components/MessageTextSelectionSheet';
 import { useMessageTranslationStore } from '../translation/MessageTranslationProvider';
 import { copyAssistantMessageText } from '../utils/copyAssistantMessageText';
 import {
@@ -68,8 +69,16 @@ type AssistantMessageActionsState = {
   speechSource?: SpeechSourceRef;
 };
 
+type TextSelectionTarget = {
+  messageId: string;
+  onQuote?: (text: string) => void;
+  text: string;
+};
+
 type AssistantMessageActions = {
   openToolbarManager: () => void;
+  /** Opens the dedicated free-selection sheet for a settled message. */
+  openTextSelection?: (input: TextSelectionTarget) => void;
   /** Resolves conversation and agent metadata on demand when read-aloud starts. */
   getSpeechContext?: () => SpeechContext | undefined;
   editAnswer?: (input: { messageId: string }) => void;
@@ -516,6 +525,16 @@ export function ChatMessageActionsProvider({
   }, []);
   const closeToolbarManager = useCallback(() => setIsToolbarManagerOpen(false), []);
   const handleToolbarManagerClosed = useCallback(() => setIsToolbarManagerMounted(false), []);
+  const [textSelectionTarget, setTextSelectionTarget] = useState<TextSelectionTarget | null>(null);
+  const [isTextSelectionOpen, setIsTextSelectionOpen] = useState(false);
+  const openTextSelection = useCallback((target: TextSelectionTarget) => {
+    if (!target.text.trim()) return;
+    Keyboard.dismiss();
+    setTextSelectionTarget(target);
+    setIsTextSelectionOpen(true);
+  }, []);
+  const closeTextSelection = useCallback(() => setIsTextSelectionOpen(false), []);
+  const handleTextSelectionClosed = useCallback(() => setTextSelectionTarget(null), []);
   const changeToolbarConfig = useCallback(
     (next: AssistantMessageToolbarConfig) => {
       void setToolbarConfig(next, { optimistic: true }).catch(() => {
@@ -557,6 +576,29 @@ export function ChatMessageActionsProvider({
     [copiedMessages, runCopy, t, toast],
   );
 
+  const handleTextSelectionCopy = useCallback(
+    (selectedText: string) => {
+      if (!textSelectionTarget) return;
+      void copyAssistantMessage({
+        messageId: textSelectionTarget.messageId,
+        text: selectedText,
+        notifySuccess: true,
+      });
+      setIsTextSelectionOpen(false);
+    },
+    [copyAssistantMessage, textSelectionTarget],
+  );
+  const handleTextSelectionQuote = useMemo(
+    () =>
+      textSelectionTarget?.onQuote
+        ? (selectedText: string) => {
+            textSelectionTarget.onQuote?.(selectedText);
+            setIsTextSelectionOpen(false);
+          }
+        : undefined,
+    [textSelectionTarget],
+  );
+
   const stateValue = useMemo(
     () => ({ isAssistantToolbarEnabled, speechSource, toolbarConfig }),
     [isAssistantToolbarEnabled, speechSource, toolbarConfig],
@@ -570,6 +612,7 @@ export function ChatMessageActionsProvider({
       editQuestion,
       forkFromAssistantMessage,
       getSpeechContext,
+      openTextSelection,
       retryAssistantMessage,
       selectBranch,
       shareAssistantMessage,
@@ -583,6 +626,7 @@ export function ChatMessageActionsProvider({
       editQuestion,
       forkFromAssistantMessage,
       getSpeechContext,
+      openTextSelection,
       retryAssistantMessage,
       selectBranch,
       shareAssistantMessage,
@@ -603,6 +647,16 @@ export function ChatMessageActionsProvider({
             onClose={closeToolbarManager}
             onClosed={handleToolbarManagerClosed}
             open={isAssistantToolbarEnabled && isToolbarManagerOpen}
+          />
+        ) : null}
+        {textSelectionTarget ? (
+          <MessageTextSelectionSheet
+            onClose={closeTextSelection}
+            onClosed={handleTextSelectionClosed}
+            onCopy={handleTextSelectionCopy}
+            onQuote={handleTextSelectionQuote}
+            open={isAssistantToolbarEnabled && isTextSelectionOpen}
+            text={textSelectionTarget.text}
           />
         ) : null}
       </AssistantMessageActionsContext>

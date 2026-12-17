@@ -1,4 +1,5 @@
 import { MessagePart } from '@cherrystudio/ui/components';
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
@@ -6,6 +7,8 @@ import { MessageDetailText } from '@/frontend/components/MessageDetail';
 import { DeferredToolOutputBoundary } from './DeferredToolOutputBoundary';
 import { getFileToolRejection } from './fileToolContentPresentation';
 import { GenericToolPart } from './GenericToolPart';
+import { ToolActivityImageStrip } from './ToolActivityImageStrip';
+import { extractToolImages } from './toolImageAttachments';
 import {
   getToolName,
   isRecord,
@@ -32,6 +35,7 @@ export function ReadFileToolPart(detailProps: ToolPartDetailProps) {
       part.output.hasErrorMessage === true
     : getFileToolRejection(part) !== null;
   const ocrStatus = useReadFileOcrStatus(part);
+  const toolImages = useMemo(() => extractToolImages([part]), [part]);
 
   if (read === null && !isRejected) {
     return <GenericToolPart {...detailProps} runningStatusText={ocrStatus} />;
@@ -44,6 +48,9 @@ export function ReadFileToolPart(detailProps: ToolPartDetailProps) {
         statusText={t('chat.builtinTool.file.readDone')}
         testID="read-file-tool-part"
         title={t('chat.builtinTool.file.read')}
+        trailingAccessory={
+          toolImages.length > 0 ? <ToolActivityImageStrip images={toolImages} /> : undefined
+        }
       >
         <DeferredToolOutputBoundary {...detailProps}>
           {(resolvedPart) => {

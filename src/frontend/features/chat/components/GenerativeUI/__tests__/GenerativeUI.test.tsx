@@ -19,6 +19,11 @@ function MockCard({
 jest.mock('@cherrystudio/ui/components', () => ({
   Button: 'Button',
   BarChart: 'BarChart',
+  FullscreenContentViewer: Object.assign('FullscreenContentViewer', {
+    Media: 'FullscreenContentMedia',
+    Table: 'FullscreenContentTable',
+    Trigger: 'FullscreenContentTrigger',
+  }),
   LineChart: 'LineChart',
   Input: 'Input',
   Slider: 'Slider',
@@ -57,6 +62,10 @@ jest.mock('@cherrystudio/ui/layout', () => ({
   Inline: 'Inline',
 }));
 jest.mock('@logger', () => ({ loggerService: { withContext: () => ({ error: jest.fn() }) } }));
+jest.mock('@/frontend/components/FullscreenContent', () => ({
+  ChartFullscreenModal: (props: Record<string, unknown>) =>
+    jest.requireActual('react').createElement('ChartFullscreenModal', props),
+}));
 
 const send = jest.fn(async (_text: string) => {});
 jest.mock('react-i18next', () => ({
@@ -1061,4 +1070,26 @@ test('hides a dynamic chart with mismatched query length instead of crashing the
   host.usage.mockReturnValueOnce([1200, 1500, 1800]);
   await act(async () => root.findByType('Slider').props.onValueChange(3));
   expect(root.findByType('BarChart').props.points).toHaveLength(3);
+});
+
+test('opens ChartFullscreenModal when tapping the expand trigger on BarChart or LineChart', () => {
+  const root = mount(coffee);
+  expect(root.findAllByType('ChartFullscreenModal' as never)).toHaveLength(0);
+
+  const trigger = root.findByProps({ testID: 'generative-chart-expand' });
+  act(() => trigger.props.onPress());
+
+  const modal = root.findByType('ChartFullscreenModal' as never);
+  expect(modal.props).toMatchObject({
+    kind: 'BarChart',
+    open: true,
+    title: 'Daily',
+  });
+  expect(modal.props.points).toEqual([
+    { key: '0', label: 'Sales', value: 750 },
+    { key: '1', label: 'Costs', value: 550 },
+  ]);
+
+  act(() => modal.props.onClose());
+  expect(root.findAllByType('ChartFullscreenModal' as never)).toHaveLength(0);
 });

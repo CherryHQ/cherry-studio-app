@@ -2,6 +2,7 @@ import { reorderLocally } from '@/shared/utils/reorder';
 
 export const ASSISTANT_MESSAGE_ACTION_IDS = [
   'copy',
+  'selectText',
   'readAloud',
   'retry',
   'answerWith',
@@ -19,8 +20,8 @@ export type AssistantMessageToolbarConfig = {
   overflow: AssistantMessageActionId[];
 };
 export const DEFAULT_ASSISTANT_MESSAGE_TOOLBAR_CONFIG: AssistantMessageToolbarConfig = {
-  pinned: ['copy', 'readAloud', 'retry', 'answerWith', 'fork'],
-  overflow: ['edit', 'translate', 'share', 'delete'],
+  pinned: ['copy', 'selectText', 'readAloud', 'retry', 'fork'],
+  overflow: ['answerWith', 'edit', 'translate', 'share', 'delete'],
 };
 
 export function isLockedOverflowAction(id: AssistantMessageActionId): boolean {

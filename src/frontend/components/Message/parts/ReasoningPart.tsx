@@ -269,7 +269,8 @@ function ReasoningText({
 }) {
   const { t } = useTranslation();
   if (!text) return <ContentState.Loading title={t('chat.reasoningStatus.thinking')} />;
-  if (variant === 'full') return <MarkdownText isStreaming={isStreaming} markdown={text} />;
+  if (variant === 'full')
+    return <MarkdownText isStreaming={isStreaming} markdown={text} selectable />;
 
   if (
     !isStreaming &&

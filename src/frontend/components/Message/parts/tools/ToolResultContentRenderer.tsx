@@ -110,6 +110,7 @@ function ToolResultContentItem({
       return (
         <MarkdownText
           markdown={formatMessagePartValue(content.content, TOOL_RESULT_PREVIEW_LENGTH - 64)}
+          selectable
         />
       );
     case 'resource-link':

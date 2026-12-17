@@ -18,7 +18,9 @@ import {
   type MessageProcessItem,
 } from './partitionMessageParts';
 import { SubagentProcess } from './tools/SubagentProcess';
+import { ToolActivityImageStrip } from './tools/ToolActivityImageStrip';
 import { ToolGroupPart } from './tools/ToolGroupPart';
+import { extractToolImages } from './tools/toolImageAttachments';
 import {
   getToolDisplayState,
   getToolName,
@@ -82,6 +84,7 @@ export const ProcessGroupPart = memo(
       () => groups.flatMap((group) => (group.kind === 'tools' ? group.tools : [])),
       [groups],
     );
+    const toolImages = useMemo(() => extractToolImages(tools), [tools]);
     const latestActivityPart = findLatestActivityPart(messageParts);
 
     const renderItem = ({ index, key, part }: ProcessGroupItem) => (
@@ -193,6 +196,9 @@ export const ProcessGroupPart = memo(
         statusText={showWriteIssue ? t('chat.process.fileWriteIssue') : statusText}
         statusTone={showWriteIssue ? 'warning' : undefined}
         title={title}
+        trailingAccessory={
+          toolImages.length > 0 ? <ToolActivityImageStrip images={toolImages} /> : undefined
+        }
       >
         {content}
       </MessagePart.Process>

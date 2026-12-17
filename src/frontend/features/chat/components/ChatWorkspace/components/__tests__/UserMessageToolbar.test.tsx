@@ -32,6 +32,7 @@ jest.mock('expo-router', () => ({
 
 jest.mock('@cherrystudio/app-icons/icons/check', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/copy', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/message-square-text', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/pencil', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/share', () => () => null);
 
@@ -87,12 +88,13 @@ describe('UserMessageToolbar', () => {
     renderer = undefined;
   });
 
-  test('renders copy, edit, and share in order for a settled editable user message', () => {
+  test('renders copy, select text, edit, and share in order for a settled editable user message', () => {
     renderToolbar(createUserMessage('success', 'Question'));
 
     const buttons = renderer!.root.findAllByType('Button');
     expect(buttons.map((button) => button.props.testID)).toEqual([
       'user-message-copy',
+      'user-message-select-text',
       'user-message-edit',
       'user-message-share',
     ]);
@@ -100,7 +102,23 @@ describe('UserMessageToolbar', () => {
       expect(button.props.size).toBe('xs');
       expect(button.props.variant).toBe('ghost');
     }
-    expect(buttons[1].props.accessibilityLabel).toBe('chat.messageActions.editQuestionAction');
+    expect(buttons[1].props.accessibilityLabel).toBe('chat.messageActions.selectText');
+    expect(buttons[2].props.accessibilityLabel).toBe('chat.messageActions.editQuestionAction');
+  });
+
+  test('opens the dedicated free text selection sheet when pressing select text', () => {
+    renderToolbar(createUserMessage('success', 'Question body'));
+    expect(renderer!.root.findAllByType('MessageTextSelectionSheet' as never)).toHaveLength(0);
+
+    act(() => {
+      renderer!.root.findByProps({ testID: 'user-message-select-text' }).props.onPress();
+    });
+
+    const sheet = renderer!.root.findByType('MessageTextSelectionSheet' as never);
+    expect(sheet.props).toMatchObject({
+      open: true,
+      text: 'Question body',
+    });
   });
 
   test('copies projected text and shows copied feedback', async () => {
@@ -159,11 +177,12 @@ describe('UserMessageToolbar', () => {
 
     expect(renderer!.root.findAllByType('Button').map((button) => button.props.testID)).toEqual([
       'user-message-copy',
+      'user-message-select-text',
       'user-message-share',
     ]);
   });
 
-  test('keeps share on attachment-only messages while omitting copy and edit', () => {
+  test('keeps share on attachment-only messages while omitting copy, select text, and edit', () => {
     renderToolbar({
       id: 'user-1',
       role: 'user',
@@ -172,6 +191,7 @@ describe('UserMessageToolbar', () => {
     });
 
     expect(renderer!.root.findAllByProps({ testID: 'user-message-copy' })).toHaveLength(0);
+    expect(renderer!.root.findAllByProps({ testID: 'user-message-select-text' })).toHaveLength(0);
     expect(renderer!.root.findAllByProps({ testID: 'user-message-edit' })).toHaveLength(0);
     act(() => {
       renderer!.root.findByProps({ testID: 'user-message-share' }).props.onPress();
@@ -262,3 +282,7 @@ jest.mock('@/frontend/data/hooks', () => ({
   ],
 }));
 jest.mock('../AssistantToolbarManageSheet', () => ({ AssistantToolbarManageSheet: () => null }));
+jest.mock('../MessageTextSelectionSheet', () => ({
+  MessageTextSelectionSheet: (props: object) =>
+    jest.requireActual('react').createElement('MessageTextSelectionSheet', props),
+}));
