@@ -186,6 +186,10 @@ jest.mock('@cherrystudio/ui/components', () => {
     Label: ({ children }: { children: React.ReactNode }) => children,
   });
   return {
+    AvatarNamePill: Object.assign((props: object) => createElement('AvatarNamePill', props), {
+      Stack: ({ avatar, children }: { avatar: React.ReactNode; children?: React.ReactNode }) =>
+        createElement('AvatarNamePillStack', {}, avatar, children),
+    }),
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
     Toolbar: jest.requireActual('@cherrystudio/ui/components').Toolbar,
@@ -256,7 +260,7 @@ describe('MainHeaderAgentLabel', () => {
     renderer = undefined;
   });
 
-  it('uses the route Agent mirror before a Session exists without rendering a name label', async () => {
+  it('uses the route Agent mirror and name pill before a Session exists', async () => {
     mockAgentId = 'agent-1';
     mockSessionAgentId = undefined;
     mockSessionId = undefined;
@@ -274,6 +278,11 @@ describe('MainHeaderAgentLabel', () => {
     expect(label?.props.variant).toBe('mirror');
     expect(label?.props.onPress).toBeUndefined();
     expect(label?.children).toEqual([]);
+
+    const pill = renderer?.root.findByProps({ testID: 'current-agent-name-pill' });
+    expect(pill?.props.name).toBe('Peanut');
+    expect(pill?.props.accessibilityLabel).toBe('Peanut');
+    expect(pill?.props.onPress).toBeUndefined();
   });
 
   it('edits the current Agent directly from its name', async () => {

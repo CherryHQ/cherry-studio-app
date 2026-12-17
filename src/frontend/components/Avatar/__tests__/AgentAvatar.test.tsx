@@ -176,8 +176,8 @@ test('mirror variant triggers playful tap reactions while letting live cherrySta
     expect(mirror.props).toMatchObject({
       accessibilityLabel: 'Mirror Bot',
       active: false,
-      height: 64,
-      width: 64,
+      height: 52,
+      width: 52,
     });
     expect(tree.root.findByType('cherry-ip-avatar' as never).props).toMatchObject({
       outfit: 'mochi',
