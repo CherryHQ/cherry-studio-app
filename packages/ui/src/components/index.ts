@@ -59,6 +59,17 @@ export {
 export type { BottomTabBarItem, BottomTabBarProps } from './bottom-tab-bar';
 export { Breadcrumbs } from './breadcrumbs';
 export type { BreadcrumbItem, BreadcrumbsProps } from './breadcrumbs';
+export { BrowserChrome } from './browser-chrome';
+export type {
+  BrowserChromeOmniBarProps,
+  BrowserChromeQuickDialItem,
+  BrowserChromeShellProps,
+  BrowserChromeStartPageProps,
+  BrowserChromeTabCard,
+  BrowserChromeTabGridProps,
+  BrowserChromeTakeoverBanner,
+  BrowserChromeToolbarProps,
+} from './browser-chrome';
 export { Button } from './button';
 export type {
   ButtonLabelProps,

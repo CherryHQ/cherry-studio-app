@@ -1,4 +1,5 @@
 import {
+  BROWSER_START_PAGE_URL,
   BrowserActionError,
   type BrowserActionErrorCode,
   type BrowserBookmark,
@@ -17,6 +18,7 @@ import {
   DEFAULT_BROWSER_HOME_URL,
   type GeneralPageExtractionResult,
   isBrowserActionError,
+  isBrowserStartPageUrl,
   parseBridgeMessage,
   PerSiteSerialQueue,
   type SerialQueueOptions,
@@ -71,7 +73,7 @@ export type AgentBrowserRuntimeOptions = {
 
 function normalizeBrowserUrl(raw: string): string {
   const trimmed = raw.trim();
-  if (!trimmed) return DEFAULT_BROWSER_HOME_URL;
+  if (isBrowserStartPageUrl(trimmed)) return BROWSER_START_PAGE_URL;
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
   if (/^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?(?:\/.*)?$/i.test(trimmed)) {
     return `https://${trimmed}`;
@@ -119,8 +121,8 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
       queue: new PerSiteSerialQueue(options?.queueOptions),
     });
 
-    const initialTab = this.createTab('tab-1', DEFAULT_BROWSER_HOME_URL, {
-      title: 'Xiaohongshu',
+    const initialTab = this.createTab('tab-1', BROWSER_START_PAGE_URL, {
+      title: '',
       isLoading: false,
     });
     this.tabs = [initialTab];
@@ -208,10 +210,11 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
     rawUrl: string,
     options?: { uaMode?: UserAgentMode; title?: string; activate?: boolean },
   ): BrowserTab => {
+    const startPage = isBrowserStartPageUrl(rawUrl);
     const tab = this.createTab(`tab-${++this.sequence + 1}`, rawUrl, {
       title: options?.title,
       uaMode: options?.uaMode,
-      isLoading: true,
+      isLoading: !startPage,
     });
     this.tabs = [...(this.tabs.length >= MAX_TABS ? this.tabs.slice(1) : this.tabs), tab];
     if (options?.activate !== false) this.activeTabId = tab.id;
@@ -227,8 +230,7 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
 
   closeTab = (tabId: string): void => {
     if (this.tabs.length <= 1) {
-      this.navigateTab(tabId, DEFAULT_BROWSER_HOME_URL, { title: 'Xiaohongshu', uaMode: 'auto' });
-      this.updateTab(tabId, { isLoading: false });
+      this.navigateTab(tabId, BROWSER_START_PAGE_URL, { title: '', uaMode: 'auto' });
       return;
     }
     const index = this.tabs.findIndex((tab) => tab.id === tabId);
@@ -248,15 +250,18 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
     options?: { title?: string; uaMode?: UserAgentMode },
   ): void => {
     const nextUrl = normalizeBrowserUrl(rawUrl);
-    const siteId = this.matchSocialUrl(nextUrl);
+    const startPage = isBrowserStartPageUrl(nextUrl);
+    const siteId = startPage ? undefined : this.matchSocialUrl(nextUrl);
     this.patchTab(tabId, (tab) => ({
       ...tab,
       sourceUri: nextUrl,
       navigationSequence: tab.navigationSequence + 1,
       url: nextUrl,
-      ...(options?.title !== undefined ? { title: options.title } : {}),
+      ...(options?.title !== undefined ? { title: options.title } : startPage ? { title: '' } : {}),
       ...(options?.uaMode !== undefined ? { uaMode: options.uaMode } : {}),
-      isLoading: true,
+      canGoBack: startPage ? false : tab.canGoBack,
+      canGoForward: startPage ? false : tab.canGoForward,
+      isLoading: !startPage,
       siteId,
     }));
   };
@@ -519,17 +524,18 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
     options: { title?: string; uaMode?: UserAgentMode; isLoading: boolean },
   ): BrowserTab {
     const url = normalizeBrowserUrl(rawUrl);
-    const siteId = this.matchSocialUrl(url);
+    const startPage = isBrowserStartPageUrl(url);
+    const siteId = startPage ? undefined : this.matchSocialUrl(url);
     return {
       id,
       sourceUri: url,
       navigationSequence: 1,
       url,
-      title: options.title?.trim() || url,
+      title: options.title?.trim() || (startPage ? '' : url),
       uaMode: options.uaMode ?? 'auto',
       canGoBack: false,
       canGoForward: false,
-      isLoading: options.isLoading,
+      isLoading: startPage ? false : options.isLoading,
       ...(siteId ? { siteId } : {}),
       updatedAt: Date.now(),
     };

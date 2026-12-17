@@ -32,7 +32,7 @@ flowchart TD
 | App backend runtime | `src/backend/services/agentBrowser/AgentBrowserRuntime.ts` | Bridges `SiteAdapterEngine` to the live mounted WebView surface, tracks tabs/bookmarks/UA overrides/channel login state, executes per-domain cookie & storage clears, and queues interactive takeover handoffs (`login_required`, `captcha_required`, `risk_control_blocked`, `publish_confirmation`). |
 | Built-in Agent tools | `src/backend/ai/agent/tools/browser/socialBrowserTools.ts` and `src/backend/ai/agent/tools/web/webLookup.ts` | Exposes `social_search`, `social_read_post`, `social_trending`, `social_prepare_publish`, and `browser_open_for_login`; upgrades `web_fetch` with optional Tier 2/Tier 3 fallback while keeping Tier 1 fast HTTP unchanged when sufficient. |
 | Bundled mobile Skill | `packages/mobile-skills/skills/cherry-social-research/` | Guides cross-platform opinion synthesis (Xiaohongshu, Zhihu, Bilibili, Reddit, X) and safe semi-auto social drafting. |
-| Frontend Browser & Takeover UI | `src/frontend/features/browser/` and `src/frontend/appShell/agentBrowser/` | Multi-tab persistent-login browser reachable from More Hub (`/browser`, separating commanded `sourceUri` from observed `url`) with crisp 2-bar mobile chrome (2-action `RouteHeader` for channels & tabs + single-row pill address bar `[←] [URL] [↻] [Bookmarks] [UA]` and `Rest = Silent` sign-in strip hidden once signed in), `AgentBrowserRunnerHost` (mounted before `<RootStack />` behind opaque screens), `AgentBrowserTakeoverHost` (mounted in `PostSplashOverlays` with validated draft-only replay), and chat login/CAPTCHA handoff cards. |
+| Frontend Browser & Takeover UI | `packages/ui/src/components/browser-chrome/`, `src/frontend/features/browser/`, and `src/frontend/appShell/agentBrowser/` | Full-bleed headerless mobile browser reachable from More Hub (`/browser`, `headerShown: false`, separating commanded `sourceUri` from observed `url`): razor-thin `2px` loading hairline (`Rest = Silent`), native 4-column Quick-Dial Start Page with quiet `bg-success` signed-in dots, floating thumb-zone Bottom Pill Omni-bar (`AA` Page Settings sheet + centered lock/hostname + inline URL editing + Reload/Stop), classic 5-slot bottom toolbar (`←`, `→`, `✦` Channels, `[N]` 2-column Visual Multi-Tab Card Grid, `···` More/Exit menu), `AgentBrowserRunnerHost` (mounted before `<RootStack />` behind opaque screens), `AgentBrowserTakeoverHost` (mounted in `PostSplashOverlays` with validated draft-only replay), and chat login/CAPTCHA handoff cards. |
 
 ## OpenCLI / bb-browser / Agent-Reach Pattern Adaptation
 
@@ -164,7 +164,7 @@ execution per site key (concurrency = 1) with deterministic base delay plus boun
   `creator.xiaohongshu.com`, `mp.weixin.qq.com`, `member.bilibili.com`, `zhuanlan.zhihu.com`,
   `weibo.com`, `web.okjike.com`, `x.com`, `twitter.com`, `studio.youtube.com`.
 - **Default Mobile UA** applies to ordinary mobile-friendly web pages and article views.
-- Users can cycle **Auto / Desktop / Mobile** manually per tab from the single-row pill address bar (`Monitor` icon highlights softly in monochrome when Desktop UA is active and stays quiet at rest in Mobile UA).
+- Users can select **Auto (Recommended) / Desktop / Mobile** manually per tab from the `AA` **Page Settings** sheet opened from the bottom Omni-bar (`AA` highlights softly in monochrome when Desktop UA is active and stays quiet at rest in Mobile UA).
 
 ## Privacy And Cookie Isolation
 

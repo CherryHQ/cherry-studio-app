@@ -1,4 +1,10 @@
-import { BRIDGE_MESSAGE_CHANNEL, PUBLISH_CONFIRMATION_STATUS } from '@cherrystudio/agent-browser';
+import {
+  BRIDGE_MESSAGE_CHANNEL,
+  BROWSER_START_PAGE_URL,
+  formatBrowserHostname,
+  isBrowserStartPageUrl,
+  PUBLISH_CONFIRMATION_STATUS,
+} from '@cherrystudio/agent-browser';
 
 import { AgentBrowserRuntime } from '../AgentBrowserRuntime';
 
@@ -8,6 +14,10 @@ describe('AgentBrowserRuntime', () => {
 
     const initial = runtime.getSnapshot();
     expect(initial.tabs).toHaveLength(1);
+    expect(isBrowserStartPageUrl(initial.tabs[0].sourceUri)).toBe(true);
+    expect(initial.tabs[0].isLoading).toBe(false);
+    expect(formatBrowserHostname('https://www.zhihu.com/hot')).toBe('zhihu.com');
+    expect(formatBrowserHostname(BROWSER_START_PAGE_URL)).toBe('');
     expect(initial.bookmarks.some((b) => b.url.includes('creator.xiaohongshu.com'))).toBe(true);
 
     const newTab = runtime.openTab('mp.weixin.qq.com', { title: 'WeChat MP' });
@@ -47,6 +57,9 @@ describe('AgentBrowserRuntime', () => {
 
     runtime.closeTab(newTab.id);
     expect(runtime.getSnapshot().tabs).toHaveLength(1);
+    runtime.closeTab(runtime.getSnapshot().tabs[0].id);
+    expect(runtime.getSnapshot().tabs[0].sourceUri).toBe(BROWSER_START_PAGE_URL);
+    expect(runtime.getSnapshot().tabs[0].isLoading).toBe(false);
     runtime.dispose();
   });
 

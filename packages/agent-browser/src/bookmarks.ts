@@ -1,7 +1,35 @@
 import { createDefaultSiteAdapters } from './adapters/registry';
 import type { BrowserBookmark, ChannelSessionStatus, SiteId, SiteTier } from './types';
 
+export const BROWSER_START_PAGE_URL = 'about:blank';
 export const DEFAULT_BROWSER_HOME_URL = 'https://www.xiaohongshu.com/explore';
+
+/** Ordered 8-portal Quick-Dial IDs displayed in the 4x2 mobile Browser Start Page grid. */
+export const QUICK_DIAL_BOOKMARK_IDS = [
+  'creator-xhs',
+  'social-zhihu',
+  'social-bilibili',
+  'creator-x',
+  'social-reddit',
+  'social-youtube',
+  'social-weibo',
+  'social-douban',
+] as const;
+
+export function isBrowserStartPageUrl(url: string): boolean {
+  const trimmed = url.trim().toLowerCase();
+  return !trimmed || trimmed === BROWSER_START_PAGE_URL;
+}
+
+export function formatBrowserHostname(url: string): string {
+  if (isBrowserStartPageUrl(url)) return '';
+  try {
+    const parsed = new URL(url);
+    return parsed.hostname.replace(/^www\./i, '');
+  } catch {
+    return url.trim();
+  }
+}
 
 export const DEFAULT_BROWSER_BOOKMARKS: readonly BrowserBookmark[] = [
   {

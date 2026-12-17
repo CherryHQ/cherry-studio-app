@@ -15,7 +15,7 @@ export default function BrowserStackLayout() {
         screenOptions={withCrossTabStackOptions(appearance.form)}
         UNSTABLE_router={mainModuleStackRouterOverride}
       >
-        <Stack.Screen name="index" options={appearance.moduleStack} />
+        <Stack.Screen name="index" options={{ ...appearance.moduleStack, headerShown: false }} />
       </Stack>
     </NavRouteHeaderScope>
   );
