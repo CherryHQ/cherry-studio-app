@@ -1,5 +1,5 @@
-import { type ReactNode, useCallback, useEffect } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { type ReactNode, use, useCallback, useEffect } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   ReduceMotion,
@@ -14,12 +14,15 @@ import Animated, {
 import { avatarMetrics } from '../../layout/avatar-metrics';
 import { useAmbientMotion } from '../../motion-preferences';
 import { ambientMotion, duration, easing, spring } from '../../motion/tokens';
+import { useThemeColor } from '../../utils/use-theme-color';
 import { Image } from '../image';
 import { Surface } from '../surface';
 import { TactilePressable } from '../tactile-pressable';
+import { AvatarStackContext } from './avatar-name-pill';
 import type { AvatarImageProps } from './avatar.types';
 
-const MIRROR_EMOJI_SCALE = 0.56;
+const MIRROR_EMOJI_SCALE = 0.76;
+const STACK_BARE_SEAT_OFFSET = 5;
 
 export type AvatarMirrorContentKind = 'vector' | 'image' | 'emoji';
 
@@ -65,6 +68,8 @@ export function AvatarMirror({
   testID,
   width = avatarMetrics.mirror.width,
 }: AvatarMirrorProps) {
+  const stack = use(AvatarStackContext);
+  const shadowColor = useThemeColor('constant-black');
   const resolvedContentKind =
     contentKind ?? (source ? 'image' : emoji !== undefined ? 'emoji' : 'vector');
   const mirrorUnit = Math.min(width, height);
@@ -130,50 +135,79 @@ export function AvatarMirror({
     };
   });
 
-  const mirrorBody = (
-    <View className="relative rounded-full shadow-md" style={{ height, width }}>
-      <Surface
-        className="border-border/40 bg-card/85 dark:bg-card/80"
-        interactive={Boolean(onPress)}
-        shape="circle"
-        style={{ height, width }}
-        tone="chrome"
-      >
-        <View className="relative flex-1 overflow-hidden rounded-full">
-          {source ? (
-            <Animated.View style={[StyleSheet.absoluteFill, imageAnimatedStyle]}>
-              <Image
-                accessibilityIgnoresInvertColors
-                cachePolicy={cachePolicy}
-                contentFit="cover"
-                contentPosition="top"
-                recyclingKey={recyclingKey}
-                source={source}
-                style={StyleSheet.absoluteFill}
-              />
-            </Animated.View>
-          ) : resolvedContentKind === 'image' ? (
-            <Animated.View style={[StyleSheet.absoluteFill, imageAnimatedStyle]}>
-              {children}
-            </Animated.View>
-          ) : children ? (
-            <View className="flex-1 items-center justify-center">{children}</View>
-          ) : (
-            <View className="flex-1 items-center justify-center">
-              <Text style={{ fontSize: Math.round(mirrorUnit * MIRROR_EMOJI_SCALE) }}>
-                {emoji ?? ''}
-              </Text>
-            </View>
-          )}
+  const isBareStacked = Boolean(stack && !source && resolvedContentKind !== 'image');
 
-          {/* Tap specular sweep */}
-          <Animated.View
-            className="absolute -top-4 -bottom-4 w-7 bg-constant-white/25"
-            pointerEvents="none"
-            style={sheenAnimatedStyle}
+  const innerArtwork = isBareStacked ? (
+    <View
+      className="relative flex-1 items-center justify-center"
+      style={[styles.bareSeat, { shadowColor }]}
+    >
+      {children ? (
+        children
+      ) : (
+        <Text style={{ fontSize: Math.round(mirrorUnit * MIRROR_EMOJI_SCALE) }}>{emoji ?? ''}</Text>
+      )}
+    </View>
+  ) : (
+    <View className="relative flex-1 overflow-hidden rounded-full">
+      {source ? (
+        <Animated.View style={[StyleSheet.absoluteFill, imageAnimatedStyle]}>
+          <Image
+            accessibilityIgnoresInvertColors
+            cachePolicy={cachePolicy}
+            contentFit="cover"
+            contentPosition="top"
+            recyclingKey={recyclingKey}
+            source={source}
+            style={StyleSheet.absoluteFill}
           />
+        </Animated.View>
+      ) : resolvedContentKind === 'image' ? (
+        <Animated.View style={[StyleSheet.absoluteFill, imageAnimatedStyle]}>
+          {children}
+        </Animated.View>
+      ) : children ? (
+        <View className="flex-1 items-center justify-center">{children}</View>
+      ) : (
+        <View className="flex-1 items-center justify-center">
+          <Text style={{ fontSize: Math.round(mirrorUnit * MIRROR_EMOJI_SCALE) }}>
+            {emoji ?? ''}
+          </Text>
         </View>
-      </Surface>
+      )}
+
+      {/* Tap specular sweep */}
+      <Animated.View
+        className="absolute -top-4 -bottom-4 w-7 bg-foreground/10 dark:bg-constant-white/25"
+        pointerEvents="none"
+        style={sheenAnimatedStyle}
+      />
+    </View>
+  );
+
+  const mirrorBody = (
+    <View
+      className={
+        isBareStacked
+          ? 'relative'
+          : stack
+            ? 'relative rounded-full shadow-xs shadow-constant-black/10 dark:shadow-constant-black/40'
+            : 'relative rounded-full shadow-md'
+      }
+      style={{ height, width }}
+    >
+      {stack ? (
+        innerArtwork
+      ) : (
+        <Surface
+          interactive={Boolean(onPress)}
+          shape="circle"
+          style={{ height, width }}
+          tone="chrome"
+        >
+          {innerArtwork}
+        </Surface>
+      )}
       {badge ? (
         <View className="absolute -right-0.5 -bottom-0.5" pointerEvents="none">
           {badge}
@@ -183,6 +217,23 @@ export function AvatarMirror({
   );
 
   if (onPress) {
+    if (stack) {
+      return (
+        <Pressable
+          accessible
+          accessibilityLabel={accessibilityLabel}
+          accessibilityRole="button"
+          hitSlop={8}
+          onPress={handlePress}
+          onPressIn={stack.handlePressIn}
+          onPressOut={stack.handlePressOut}
+          testID={testID}
+        >
+          {mirrorBody}
+        </Pressable>
+      );
+    }
+
     return (
       <TactilePressable
         accessible
@@ -208,3 +259,12 @@ export function AvatarMirror({
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  bareSeat: {
+    shadowOffset: { height: 2, width: 0 },
+    shadowOpacity: 0.14,
+    shadowRadius: 4,
+    transform: [{ translateY: STACK_BARE_SEAT_OFFSET }],
+  },
+});
