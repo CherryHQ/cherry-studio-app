@@ -1647,18 +1647,30 @@ export class DurableAgentHost implements AgentProtocol {
       );
       return { ...choice, reuseActiveConfiguration: true, plan, input };
     }
-    const plan =
-      choice.mode === 'rebuild'
-        ? await prepareTurn(this.preparation, input, signal, undefined, scope)
-        : await prepareDurableTurn(
-            this.preparation,
-            input,
-            choice.mode === 'fork'
-              ? await this.store.listReferencedFileEntryIds(input.sessionId, scope.through)
-              : await this.conversations.resourceFileEntryIds(choice.lane),
-            signal,
-            scope,
-          );
+    if (choice.mode === 'rebuild') {
+      const plan = await prepareTurn(this.preparation, input, signal, undefined, scope);
+      return { ...choice, plan, input };
+    }
+    const sourceLane = choice.mode === 'fork' ? choice.from.lane : choice.lane;
+    const existingConfiguration = await this.conversations.configuration(sourceLane);
+    const referencedFileEntryIds =
+      choice.mode === 'fork'
+        ? await this.store.listReferencedFileEntryIds(input.sessionId, scope.through)
+        : await this.conversations.resourceFileEntryIds(choice.lane);
+    const plan = await prepareDurableTurn(
+      this.preparation,
+      input,
+      referencedFileEntryIds,
+      signal,
+      scope,
+    );
+    const previousPromptMode = existingConfiguration.promptMode ?? 'managed';
+    const nextPromptMode = plan.agent.mode === 'pure' ? 'raw' : 'managed';
+    if (previousPromptMode !== nextPromptMode) {
+      // Rebuild when crossing managed/raw boundaries so prior runtime sections and managed media labels drop cleanly.
+      const rebuilt = await prepareTurn(this.preparation, input, signal, undefined, scope);
+      return { lane: choice.lane, mode: 'rebuild', plan: rebuilt, input };
+    }
     return { ...choice, plan, input };
   }
 
@@ -2361,6 +2373,7 @@ export class DurableAgentHost implements AgentProtocol {
     const kind = plan.imageGeneration ? 'image' : 'language';
     return {
       kind,
+      ...(plan.agent.mode === 'pure' ? { promptMode: 'raw' as const } : {}),
       model: plan.agent.model,
       options: plan.agent.options,
       tools: plan.imageGeneration

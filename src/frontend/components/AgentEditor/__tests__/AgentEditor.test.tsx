@@ -542,6 +542,9 @@ describe('default workspace folder', () => {
     await act(async () => pressable('minimal').props.onPress());
     expect(row()).toBeUndefined();
     act(() => pressable('agent.mode.title').props.onPress());
+    await act(async () => pressable('pure').props.onPress());
+    expect(row()).toBeUndefined();
+    act(() => pressable('agent.mode.title').props.onPress());
     await act(async () => pressable('standard').props.onPress());
     expect(value()).toBe('Workspace');
 

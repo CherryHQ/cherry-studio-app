@@ -178,6 +178,7 @@ export function assertAttachmentRequestSupported(
   model: RuntimeModelPreflight,
   mode: AgentMode = 'standard',
 ): void {
+  const acceptsImages = model.inputModalities.includes('image');
   const currentFiles = input.flatMap((part) => {
     if (part.type !== 'file') return [];
     const file = resources.inputFiles.get(part.fileEntryId);
@@ -185,7 +186,22 @@ export function assertAttachmentRequestSupported(
       fail('ATTACHMENT_UNAVAILABLE', 'An attached file is no longer available.', {
         code: 'unavailable',
       });
-    if (mode === 'minimal' && isAudioMediaType(file.mediaType)) {
+    if (mode === 'pure') {
+      if (!isAiSupportedImageMediaType(file.mediaType)) {
+        fail('CAPABILITY_UNSUPPORTED', 'Pure mode only supports image attachments.', {
+          code: 'pure-images-only',
+          fileEntryId: file.fileEntryId,
+          name: file.name,
+        });
+      }
+      if (!acceptsImages) {
+        fail('CAPABILITY_UNSUPPORTED', 'The selected model does not support image attachments.', {
+          code: 'model-unsupported',
+          fileEntryId: file.fileEntryId,
+          name: file.name,
+        });
+      }
+    } else if (mode === 'minimal' && isAudioMediaType(file.mediaType)) {
       fail('CAPABILITY_UNSUPPORTED', 'Audio attachments require standard mode.', {
         code: 'audio-requires-standard',
         fileEntryId: file.fileEntryId,
@@ -209,7 +225,6 @@ export function assertAttachmentRequestSupported(
       code: 'runtime-unsupported',
     });
   }
-  const acceptsImages = model.inputModalities.includes('image');
   const historicalImages = acceptsImages
     ? historicalFiles.filter((file) => fileAttachmentMode(file) === 'image')
     : [];
@@ -252,6 +267,9 @@ export async function resolveRuntimeContentAttachments(
   selectedModel?: RuntimeModel,
   mode: AgentMode = 'standard',
 ): Promise<RuntimeAttachmentContents> {
+  if (mode === 'pure') {
+    return new Map();
+  }
   const providerDocuments =
     mode === 'standard' &&
     documentParserMode === 'deepseek' &&

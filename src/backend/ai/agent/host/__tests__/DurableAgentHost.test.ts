@@ -11126,4 +11126,97 @@ describe('quoted requests through durable execution', () => {
     expect(internals.screenSuppressedRequests.size).toBe(0);
     expect(internals.statusListeners.size).toBe(0);
   });
+
+  test('rebuilds an idle working copy with raw promptMode when switching an Agent into pure mode', async () => {
+    let agentMode: 'standard' | 'pure' = 'standard';
+    const ensured: RuntimeConversationConfiguration[] = [];
+    const f = fixture({
+      agents: {
+        getAgent: async (id) =>
+          id === f.agentId
+            ? {
+                id,
+                name: 'Agent',
+                instructions: '  Stay brief.  ',
+                mode: agentMode,
+                model: configuration.model,
+                options: {},
+                toolApprovalMode: 'default',
+              }
+            : null,
+      },
+    });
+    const originalEnsure = f.conversations.ensureConversation;
+    const ensureSpy = jest.fn(
+      async (seed: Parameters<typeof originalEnsure>[0], signal?: AbortSignal) => {
+        ensured.push(seed.configuration);
+        return originalEnsure(seed, signal);
+      },
+    );
+    f.conversations.ensureConversation = ensureSpy;
+    f.conversations.configuration = async () => ensured.at(-1) ?? configuration;
+    const configureSpy = jest.fn(async () => {});
+    f.conversations.configure = configureSpy;
+    try {
+      await f.host.initialize();
+      const firstAnswerId = uuid();
+      await f.host.startSession({
+        sessionId: f.sessionId,
+        agentId: f.agentId,
+        userMessageId: uuid(),
+        assistantMessageId: firstAnswerId,
+        parts: [{ type: 'text', text: 'First question' }],
+      });
+      const firstTurn = (await f.conversations.message(runtimeLane(f.sessionId), firstAnswerId))!
+        .turn;
+      f.emit({
+        ...firstTurn,
+        status: 'completed',
+        parts: [{ id: 't1', type: 'text', text: 'First answer', state: 'done' }],
+      });
+      await settle();
+
+      agentMode = 'pure';
+      const secondAnswerId = uuid();
+      await f.host.submitMessage({
+        sessionId: f.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: secondAnswerId,
+        parts: [{ type: 'text', text: 'Second question' }],
+      });
+
+      expect(f.conversations.discardConversation).toHaveBeenCalledTimes(1);
+      expect(configureSpy).not.toHaveBeenCalled();
+      expect(ensureSpy).toHaveBeenCalledTimes(2);
+      expect(ensured[0]?.promptMode).toBeUndefined();
+      expect(ensured[1]).toMatchObject({
+        promptMode: 'raw',
+        instructions: 'Stay brief.',
+        initialInstructions: [],
+        tools: [],
+      });
+
+      const secondTurn = (await f.conversations.message(runtimeLane(f.sessionId), secondAnswerId))!
+        .turn;
+      f.emit({
+        ...secondTurn,
+        status: 'completed',
+        parts: [{ id: 't2', type: 'text', text: 'Second answer', state: 'done' }],
+      });
+      await settle();
+
+      await f.host.submitMessage({
+        sessionId: f.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Third question' }],
+      });
+
+      expect(f.conversations.discardConversation).toHaveBeenCalledTimes(1);
+      expect(ensureSpy).toHaveBeenCalledTimes(2);
+      expect(configureSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      await f.host.close();
+    }
+  });
 });

@@ -651,6 +651,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     }
     return {
       kind: stored.kind,
+      ...(stored.promptMode ? { promptMode: stored.promptMode } : {}),
       model: { ...stored.model },
       instructions: stored.instructions,
       initialInstructions: stored.initialInstructions,
@@ -690,6 +691,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
               contextCheckpoint: seed.history.contextCheckpoint,
             },
             model,
+            { rawMedia: configuration.promptMode === 'raw' },
           ),
           model,
           this.ports?.imageProcessor,
@@ -782,6 +784,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         resume: input.resume,
       },
       model,
+      { rawMedia: configuration.promptMode === 'raw' },
     );
     const prompt = assembled.resume?.length
       ? {
@@ -1479,23 +1482,29 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         }),
       );
     }
+    const isRawPrompt = configuration.promptMode === 'raw';
     const modelId = configuration.model.modelId.trim();
     const capabilities: Extension = {
       ...extension,
       // Keep the shared hooks and catalog so authorization and failure groups span both owners.
       tools: capabilityTools,
-      sections: [
-        section(
-          'cherry-runtime',
-          () => `${configuration.instructions}${webInstructions(configuration.webTools, routes)}`,
-          { tag: false },
-        ),
-        ...(extension.sections ?? []),
-        CURRENT_DATE_SECTION,
-        ...(configuration.kind !== 'image' && modelId
-          ? [section('model', () => `You are powered by the model ${modelId}.`)]
-          : []),
-      ],
+      sections: isRawPrompt
+        ? configuration.instructions.length > 0
+          ? [section('cherry-runtime', () => configuration.instructions, { tag: false })]
+          : []
+        : [
+            section(
+              'cherry-runtime',
+              () =>
+                `${configuration.instructions}${webInstructions(configuration.webTools, routes)}`,
+              { tag: false },
+            ),
+            ...(extension.sections ?? []),
+            CURRENT_DATE_SECTION,
+            ...(configuration.kind !== 'image' && modelId
+              ? [section('model', () => `You are powered by the model ${modelId}.`)]
+              : []),
+          ],
       hooks: [
         ...(extension.hooks ?? []),
         hook(CompactionTask, {

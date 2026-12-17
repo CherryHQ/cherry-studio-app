@@ -129,6 +129,20 @@ test('an attached image names its managed file, in the prompt and in rebuilt his
   expect(conversation.history[0]).toMatchObject({ role: 'user', content: [label, pixels] });
 });
 
+test('raw media mode omits the managed image label in prompts and rebuilt history', () => {
+  const pixels = { type: 'image', data: 'cGl4ZWxz', mimeType: 'image/png' };
+  const conversation = toPiConversation(
+    request({
+      history: [{ turnId: 'earlier', messages: [{ role: 'user', parts: [image] }] }],
+      input: [{ type: 'text', text: 'Compare them.' }, image],
+    }),
+    model,
+    { rawMedia: true },
+  );
+  expect(conversation.prompt.content).toEqual([{ type: 'text', text: 'Compare them.' }, pixels]);
+  expect(conversation.history[0]).toMatchObject({ role: 'user', content: [pixels] });
+});
+
 test('an image omitted for a text-only model still names its managed file', () => {
   const conversation = toPiConversation(request({ input: [image] }), {
     input: ['text'],

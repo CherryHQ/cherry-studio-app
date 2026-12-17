@@ -110,15 +110,15 @@ export function parseAgentAutoConfigureDraft(
     ? approvalResult.data
     : DEFAULT_AGENT_TOOL_APPROVAL_MODE;
 
-  const isMinimal = mode === 'minimal';
+  const isStandard = mode === 'standard';
 
   return {
     description: raw.description.trim(),
     instructions,
     mode,
     toolApprovalMode,
-    mcpServerIds: isMinimal ? [] : keepKnown(raw.mcpServerIds, catalogs.mcpServers),
-    skillIds: isMinimal ? [] : keepKnown(raw.skillIds, catalogs.skills),
+    mcpServerIds: isStandard ? keepKnown(raw.mcpServerIds, catalogs.mcpServers) : [],
+    skillIds: isStandard ? keepKnown(raw.skillIds, catalogs.skills) : [],
   };
 }
 

@@ -112,8 +112,9 @@ export async function fitWorkingPiEntries(
 export function createWorkingPiEntries(
   request: PiConversationInput & { contextCheckpoint: RuntimeContextCheckpoint | null },
   model: Pick<Model<Api>, 'api' | 'id' | 'provider' | 'input'>,
+  options?: { rawMedia?: boolean },
 ): EntryDraft[] {
-  const conversation = toPiConversation(request, model);
+  const conversation = toPiConversation(request, model, options);
   const checkpoint = request.contextCheckpoint;
   const working = readPiContextCheckpoint(checkpoint?.payload);
   if (working)

@@ -646,10 +646,24 @@ export async function prepareQueuedTurn(
   const requestedModel = overrides.modelId
     ? parseUniqueModelId(overrides.modelId)
     : configuredAgent.model;
-  assertMinimalModeRequestSupported(configuredAgent, parsed);
+  assertModeRequestSupported(configuredAgent, parsed);
 
   const { model, options } = activeConfiguration;
   const isImage = activeConfiguration.kind === 'image';
+  const activePromptMode = activeConfiguration.promptMode ?? 'managed';
+  if (
+    configuredAgent.mode === 'pure' &&
+    (isImage ||
+      activePromptMode !== 'raw' ||
+      activeConfiguration.tools.length > 0 ||
+      activeConfiguration.mcpNamespaces?.length ||
+      activeConfiguration.initialInstructions?.length)
+  ) {
+    fail('SESSION_BUSY', 'Wait for the current turn before switching to pure mode.', true);
+  }
+  if (configuredAgent.mode !== 'pure' && activePromptMode === 'raw') {
+    fail('SESSION_BUSY', 'Wait for the current turn before leaving pure mode.', true);
+  }
   if (
     configuredAgent.mode === 'minimal' &&
     (isImage ||
@@ -819,7 +833,7 @@ export async function prepareResolvedTurn(
       'CAPABILITY_UNSUPPORTED',
       'Multi-model replies support chat models without Skills or image generation.',
     );
-  assertMinimalModeRequestSupported(agent, parsed);
+  assertModeRequestSupported(agent, parsed);
   const usageAttribution = createTurnUsageAttribution(agent);
   const runtime = dependencies.runtime;
   const { availableFiles, inputFiles, parts } = await resolveTurnManagedInput(
@@ -880,8 +894,11 @@ export async function prepareResolvedTurn(
   if (imageGeneration) {
     if (scope.readOnlyTools)
       fail('CAPABILITY_UNSUPPORTED', 'Multi-model replies do not support image generation.');
-    if (agent.mode === 'minimal') {
-      fail('CAPABILITY_UNSUPPORTED', 'Minimal mode requires a chat model.');
+    if (agent.mode !== 'standard') {
+      fail(
+        'CAPABILITY_UNSUPPORTED',
+        `${agent.mode === 'pure' ? 'Pure' : 'Minimal'} mode requires a chat model.`,
+      );
     }
     if (parsed.skillIds?.length || parsed.skillAction)
       fail('CAPABILITY_UNSUPPORTED', 'Skills cannot be used with image generation.');
@@ -1222,9 +1239,17 @@ export async function prepareResolvedTurn(
         : tool,
     );
   }
-  const webTools = runtime.descriptor.capabilities.tools
+  const resolvedWebTools = runtime.descriptor.capabilities.tools
     ? await raceAbort(Promise.resolve(dependencies.webTools?.()), signal)
     : undefined;
+  const webTools =
+    resolvedWebTools && agent.mode === 'pure'
+      ? {
+          modelTools: resolvedWebTools.modelTools,
+          clientSearchAvailable: false,
+          clientFetchAvailable: false,
+        }
+      : resolvedWebTools;
   const inferenceSnapshot = createAgentInferenceSnapshot({
     model: await resolveTurnInferenceModel(dependencies, agent.model, signal),
     options: agent.options,
@@ -1320,15 +1345,17 @@ function resolveTurnOverrides(
   };
 }
 
-function assertMinimalModeRequestSupported(
+function assertModeRequestSupported(
   agent: AgentDefinition,
   parsed: AgentSubmitMessageInput | AgentStartSessionInput,
 ) {
-  if (agent.mode === 'minimal' && (parsed.skillIds?.length || parsed.skillAction)) {
-    fail('CAPABILITY_UNSUPPORTED', 'Minimal mode does not support Skills.');
+  if (agent.mode === 'standard') return;
+  const label = agent.mode === 'pure' ? 'Pure' : 'Minimal';
+  if (parsed.skillIds?.length || parsed.skillAction) {
+    fail('CAPABILITY_UNSUPPORTED', `${label} mode does not support Skills.`);
   }
-  if (agent.mode === 'minimal' && parsed.imageGeneration) {
-    fail('CAPABILITY_UNSUPPORTED', 'Minimal mode does not support image generation.');
+  if (parsed.imageGeneration) {
+    fail('CAPABILITY_UNSUPPORTED', `${label} mode does not support image generation.`);
   }
 }
 
