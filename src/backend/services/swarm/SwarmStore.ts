@@ -12,6 +12,7 @@ export interface SwarmStore {
   listActive(): Promise<SwarmRun[]>;
   findWorkerContext(workerSessionId: string): Promise<SwarmWorkerContextMatch | null>;
   saveRun(run: SwarmRun, newMessages?: readonly SwarmBoardMessage[]): Promise<void>;
+  deleteBySession?(parentSessionId: string): Promise<void>;
 }
 
 /** In-memory store for deterministic unit testing and host-less environments. */
@@ -49,5 +50,13 @@ export class MemorySwarmStore implements SwarmStore {
 
   async saveRun(run: SwarmRun): Promise<void> {
     this.runs.set(run.id, run);
+  }
+
+  async deleteBySession(parentSessionId: string): Promise<void> {
+    for (const [id, run] of this.runs.entries()) {
+      if (run.parentSessionId === parentSessionId) {
+        this.runs.delete(id);
+      }
+    }
   }
 }

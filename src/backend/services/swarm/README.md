@@ -4,8 +4,10 @@ Thin backend persistence and orchestration service over `@/shared/swarm` (`src/s
 
 ## Ownership
 
-- `SqliteSwarmStore` persists `SwarmRun` and ordered `SwarmBoardMessage` rows in `cherry.db`
-  (`agent_swarm` and `agent_swarm_message`), cascading deletion from `agent_session`.
+- `FileSwarmStore` persists `SwarmRun` snapshots (including ordered `SwarmBoardMessage`
+  history) as per-swarm JSON files under `<documents>/swarms/<swarmId>.json` with zero SQLite
+  schema or migration changes, atomic `.tmp` + `move` writes, per-swarm write serialization,
+  bounded finished-run pruning (default 30), and automatic cleanup on parent session deletion.
 - `SwarmService` serializes per-swarm mutations, delegates all state transitions and invariants
   to `@/shared/swarm`, projects live worker approval/question waits into the
   centralized pending-decision queue, and drives worker execution through an injected

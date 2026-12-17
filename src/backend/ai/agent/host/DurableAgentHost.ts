@@ -2935,6 +2935,7 @@ export class DurableAgentHost implements AgentProtocol {
         }
         if (!(await this.store.trashSession(sessionId)))
           fail('SESSION_NOT_FOUND', 'The session no longer exists.');
+        await this.swarm?.deleteSwarmsForSession(sessionId).catch(() => {});
         for (const childId of lockedChildren) {
           this.clearDeletedSessionMemory(childId);
         }

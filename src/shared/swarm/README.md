@@ -10,8 +10,9 @@ selectors for Cherry Studio Mobile's Agent Swarm collaboration system.
 - **Narrowest owner**: Agent Swarm is an app-local multi-agent orchestration module rather than a
   standalone WebView runtime or cross-platform library, so its pure reducer and contracts live in
   `src/shared/swarm/` alongside `src/shared/contracts/swarm.ts` (per `docs/references/code-organization.md`).
-- **Adapters live in `src/backend`**: SQLite storage, serialized execution, and `SubagentCoordinator`
-  orchestration live in `src/backend/services/swarm/` and `src/backend/ai/agent/tools/swarm/`.
+- **Adapters live in `src/backend`**: Zero-DB file snapshot storage (`FileSwarmStore`),
+  serialized execution, and `SubagentCoordinator` orchestration live in
+  `src/backend/services/swarm/` and `src/backend/ai/agent/tools/swarm/`.
 
 ## Public Entrypoint
 

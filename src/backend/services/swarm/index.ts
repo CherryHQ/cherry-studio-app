@@ -1,4 +1,9 @@
-export { SqliteSwarmStore } from './SqliteSwarmStore';
+export {
+  DEFAULT_MAX_RETAINED_FINISHED_SWARMS,
+  FileSwarmStore,
+  SWARM_STORAGE_DIRECTORY_NAME,
+} from './FileSwarmStore';
+export type { FileSwarmStoreOptions } from './FileSwarmStore';
 export { SwarmService } from './SwarmService';
 export type {
   CreateSwarmParams,

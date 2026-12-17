@@ -19,7 +19,7 @@ second LLM runtime and no duplicated provider or approval stack.
 | Homogeneous (`n`) / Sharded (`tasks`) Spawn | `swarm_spawn` expands `baseName` into `baseName-1..baseName-k` (each validated to `<= 24` chars, `[a-z0-9][a-z0-9_-]*`) and dispatches independent child runs in parallel. | `src/shared/swarm` (`expandSpawnNames`) + `SwarmService` |
 | Fresh vs. Fork Context | `contextMode: 'fresh' \| 'fork'` maps to `SubagentCommand.fork` (`false` for fresh, `true` for parent branch history inheritance). | `src/shared/swarm` + `SwarmService` + `SubagentCoordinator` |
 | Model Pinning | Per-worker `modelId` resolved through `MobileAgentHostPorts.resolveSubagentModel` (with fork preserving parent model per existing subagent invariant). | `SwarmService` + `SubagentCoordinator` |
-| Shared Message Board (`read_board`, `post_message`) | Ordered public `SwarmBoardMessage` feed with monotonic `seq` cursors, bounded ring retention (`maxBoardHistory`), `@mention` / `@all` routing, `[done]` / `[blocked]` markers, and `SwarmArtifactRef` handoffs persisted in SQLite. | `src/shared/swarm` + `SqliteSwarmStore` |
+| Shared Message Board (`read_board`, `post_message`) | Ordered public `SwarmBoardMessage` feed with monotonic `seq` cursors, bounded ring retention (`maxBoardHistory`), `@mention` / `@all` routing, `[done]` / `[blocked]` markers, and `SwarmArtifactRef` handoffs stored in per-swarm JSON snapshots under `<documents>/swarms/` (zero SQLite DB migration). | `src/shared/swarm` + `FileSwarmStore` |
 | Wake-on-Mention (`swarm_wait`) | Posting `@<worker>`, `@<group-prefix>`, or `@all` transitions targeted `waiting` workers back to `working` and dispatches follow-up instructions to their existing private subagent session. | `src/shared/swarm` (`resolveWakeTargets`) + `SwarmService` |
 | Permanent Kill (`kill`) | `swarm_stop` (worker or full swarm) transitions targeted member(s) to terminal `stopped` and cancels their active `SubagentCoordinator` run. Stopped workers cannot be revived; spawn a new name instead. | `src/shared/swarm` + `SwarmService` |
 | Centralized User Decisions | Pending tool approvals and `ask_user_question` prompts from any worker session project into a single FIFO `Waiting for you` queue attributed to the exact `@workerName`, surfaced in the existing `LocalInteractionHost` dock. | `src/shared/swarm` + `SwarmService` + `LocalInteractionHost` |
@@ -47,16 +47,14 @@ src/shared/contracts/swarm.ts
          ▲
          │
 ┌────────┴────────────────────────────────────────────────────────────────┐
-│ Backend                                                                 │
+│ Backend (Zero SQLite Schema / Migration Changes)                        │
 │                                                                         │
-│ src/backend/data/db/schemas/agentSwarm.ts + migration 0028              │
-│   Drizzle tables `agent_swarm` and `agent_swarm_message`                │
-│   (ON DELETE CASCADE from `agent_session.id`).                          │
-│         ▲                                                               │
 │ src/backend/services/swarm/                                             │
-│   SqliteSwarmStore, MemorySwarmStore, SwarmService.                     │
+│   FileSwarmStore (`<documents>/swarms/<swarmId>.json` atomic snapshots, │
+│   per-swarm write queue, bounded finished-run retention, graceful       │
+│   in-memory fallback), MemorySwarmStore, SwarmService.                  │
 │   Receives `SwarmWorkerExecutor` port via injection (never imports      │
-│   `src/backend/ai/*`).                                                  │
+│   `src/backend/ai/*` or `src/backend/data/db/*`).                       │
 │         ▲                                                               │
 │ src/backend/ai/agent/tools/swarm/ + DurableAgentHost                    │
 │   6 built-in tools (`swarm_create`, `swarm_spawn`, `swarm_post`,        │
@@ -145,7 +143,7 @@ sequenceDiagram
   participant User
   participant ChatUI as ChatScreen / SwarmUI
   participant Host as DurableAgentHost (Coordinator)
-  participant Swarm as SwarmService + SQLite
+  participant Swarm as SwarmService + FileSwarmStore
   participant Sub as SubagentCoordinator (PiDurable)
 
   User->>ChatUI: /swarm <goal> or Composer Tools -> Agent Swarm
@@ -195,10 +193,11 @@ sequenceDiagram
 2. **Non-revivable stopped workers**:
    - Once a member enters `stopped`, transitions out of `stopped` are rejected; spawning a fresh name creates a new roster entry.
 3. **Serialized mutations**:
-   - `SwarmService` serializes all mutations per `swarmId` through an in-memory promise chain before persisting to SQLite (`DbService.withWriteTx`), preventing interleaved `seq` numbers or lost roster updates across parallel workers.
-4. **Durable persistence & cascade deletion**:
-   - `agent_swarm.parent_session_id` references `agent_session(id) ON DELETE CASCADE`; `agent_swarm_message.swarm_id` references `agent_swarm(id) ON DELETE CASCADE`.
-   - Deleting a parent Session removes its Swarms and Board messages cleanly; `MobileAgentHost` also stops owned subagent runs before deletion.
+   - `SwarmService` serializes all mutations per `swarmId` through an in-memory promise chain before persisting atomically through `FileSwarmStore` (`<swarmId>.json.tmp` + `move`), preventing interleaved `seq` numbers or lost roster updates across parallel workers.
+4. **Zero-DB-migration file snapshot persistence & session-delete cleanup**:
+   - `FileSwarmStore` stores each Swarm snapshot atomically at `<documents>/swarms/<swarmId>.json` via `<swarmId>.json.tmp` + `move({ overwrite: true })` with a per-swarm serialized write queue, bounded retention of recent finished runs (`DEFAULT_MAX_RETAINED_FINISHED_SWARMS = 30`, never evicting active runs), and graceful in-memory fallback if filesystem access is unavailable.
+   - Core `cherry.db` schema and SQLite migrations remain completely untouched (`0` DDL changes).
+   - Deleting a parent Session calls `SwarmService.stopSwarmsForSession` before trashing and `SwarmService.deleteSwarmsForSession` immediately after `trashSession` succeeds, tearing down owned worker runs and removing the session's snapshot files cleanly.
 5. **Process restart & suspend/resume recovery**:
    - Inside `DurableAgentHost.initialize()` (when `this.accepting` becomes `true`, covering both cold boot and resume after suspend), the host attaches the `SwarmWorkerExecutor` and invokes `SwarmService.reconcileInterrupted()`, which scans `active` Swarms, transitions unfinished `working`/`waiting`/`blocked` members to `stopped`, cancels stale `pendingDecisions`, and marks the run `stopped` so the UI never displays a stuck spinner after app restart.
    - `suspendInternal()` and `closeGeneration()` detach the executor alongside `SubagentCoordinator.suspend()`, and `stopMember` aborts per-`(swarmId, memberName)` `AbortController`s even before `onSessionBound` commits.
@@ -272,7 +271,7 @@ replay math, audit aggregation, or controller hooks:
 - [x] `src/shared/swarm/` has zero React, React Native, Expo, Drizzle, Pi, backend, or frontend imports (enforced in `oxlint.config.mts`).
 - [x] `packages/universal` is untouched.
 - [x] `src/backend/services/swarm` has zero imports from `src/backend/ai/*` (uses injected `SwarmWorkerExecutor` port).
-- [x] SQLite schema `src/backend/data/db/schemas/agentSwarm.ts` exports `AgentSwarmRow`, `InsertAgentSwarmRow`, `AgentSwarmMessageRow`, `InsertAgentSwarmMessageRow`, with migration `0028_agent_swarm.sql` registered in `_journal.json` and `migrations.ts`.
+- [x] Zero SQLite schema / migration changes: `migrations/` and `src/backend/data/db/` are completely untouched; Swarm persistence uses `FileSwarmStore` (`<documents>/swarms/<swarmId>.json`) with atomic writes, bounded pruning, and session-delete cleanup.
 - [x] All 6 tools (`swarm_create`, `swarm_spawn`, `swarm_post`, `swarm_status`, `swarm_complete`, `swarm_stop`) are registered in `BUILT_IN_TOOL_CAPABILITY_IDS`, `BUILT_IN_TOOL_DESCRIPTORS`, `BUILT_IN_TOOL_TITLE_KEYS`, `builtInToolSource.ts`, and `agentSystemPrompt.ts`.
 - [x] All Swarm UI primitives live under `packages/ui/src/components/swarm/` (`kebab-case`, no hardcoded colors, no `export *`, documented in `docs/references/ui-capabilities.md`).
 - [x] Strict 3-layer UI separation enforced: Layer 1 pure Replay & Audit engine (`src/shared/swarm/replay.ts`) → Layer 2 headless React controllers (`src/frontend/features/chat/swarm/controller/` + `src/frontend/hooks/swarm/useSwarmPlaybackTimer.ts` + `resolveSwarmAvatarRenderMode`) → Layer 3 swappable presentational views (`Swarm.StageView`, `Swarm.BoardView`, `Swarm.AuditView`) bound by razor-thin `SwarmWorkbenchSheet.tsx`.
@@ -280,7 +279,7 @@ replay math, audit aggregation, or controller hooks:
 - [x] Product UI in `src/frontend/features/chat/swarm/` uses zero raw RN primitives, zero presentation props (`size` owned by CherryUI `Swarm.*` render slots), and zero direct `useEffect` / raw `setInterval` (subscription & playback timer hooks live in `src/frontend/hooks/swarm/`).
 - [x] All 100 user-visible `chat.swarm.*` keys are translated across all 13 locale catalogs in `src/frontend/i18n/locales/*.json` with sorted keys, exact `{{...}}` placeholder parity, glossary compliance, 0 `[to be translated]`, and 0 unused keys.
 - [x] Worker session binding is awaited before `SubagentCoordinator.invoke` so child sessions resolve `workerContext` deterministically on turn 1, and Swarm dispatches omit `taskId` so `PiDurableRuntime` creates ownerless child conversations cleanly.
-- [x] Unit & state-machine tests written for `src/shared/swarm` (including `replay.test.ts`), `src/backend/services/swarm`, `src/backend/ai/agent/tools/swarm`, and `src/frontend/features/chat/swarm` (including `resolveSwarmAvatarRenderMode` policy tests), plus existing test updates in `builtInToolSource.test.ts`, `createAppBootstrapRuntime.test.ts`, `migrations.test.ts`, and `ChatScreen.test.tsx`.
+- [x] Unit & state-machine tests written for `src/shared/swarm` (including `replay.test.ts`), `src/backend/services/swarm` (including `FileSwarmStore.test.ts`), `src/backend/ai/agent/tools/swarm`, and `src/frontend/features/chat/swarm` (including `resolveSwarmAvatarRenderMode` policy tests), plus existing test updates in `builtInToolSource.test.ts`, `createAppBootstrapRuntime.test.ts`, and `ChatScreen.test.tsx`.
 - [x] Static checks passed before commit: `npx oxlint` (0 warnings, 0 errors across all touched/new TS/TSX/MTS files), `npx oxfmt --check` (0 formatting diffs across all touched/new TS/TSX/MTS/JSON files), `git diff --check`, and purity/token/13-locale parity audits.
 
 ## 8. Skipped Checks
@@ -288,6 +287,6 @@ replay math, audit aggregation, or controller hooks:
 The following commands are intentionally skipped in this authoring turn per task authorization
 guardrails (independent verifiers are also read-only) and are deferred to authorized CI / local test execution:
 - `pnpm typecheck` / `tsc --noEmit`
-- `pnpm test` / `jest` (including the new unit suites under `src/shared/swarm/__tests__/`, `src/backend/services/swarm/__tests__/`, `src/backend/ai/agent/tools/swarm/__tests__/`, and `src/frontend/features/chat/swarm/__tests__/`, plus updated `migrations.test.ts`, `ChatScreen.test.tsx`, `builtInToolSource.test.ts`, and `createAppBootstrapRuntime.test.ts`)
+- `pnpm test` / `jest` (including the new unit suites under `src/shared/swarm/__tests__/`, `src/backend/services/swarm/__tests__/`, `src/backend/ai/agent/tools/swarm/__tests__/`, and `src/frontend/features/chat/swarm/__tests__/`, plus updated `ChatScreen.test.tsx`, `builtInToolSource.test.ts`, and `createAppBootstrapRuntime.test.ts`)
 - `pnpm check:changed`, `pnpm i18n:check`, `pnpm ui:check-boundaries`, `pnpm design:check`
 - Native builds, Metro bundling, and simulator/device verification (light/dark/Reduce Motion visual QA).

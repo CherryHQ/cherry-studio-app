@@ -516,10 +516,10 @@ export function createBackend(
 
   const getSwarm = deferModule(() => {
     const {
-      SqliteSwarmStore,
+      FileSwarmStore,
       SwarmService,
     }: typeof import('@/backend/services/swarm') = require('@/backend/services/swarm');
-    return new SwarmService(new SqliteSwarmStore(dbService));
+    return new SwarmService(new FileSwarmStore());
   });
 
   let configuredAgent: MobileAgentHost | undefined;

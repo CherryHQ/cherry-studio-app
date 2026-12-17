@@ -1,4 +1,5 @@
-import { createOrderedUuid } from '@/backend/data/db/schemas';
+import { v7 as uuidv7 } from 'uuid';
+
 import type {
   SwarmModule,
   SwarmPostUserMessageInput,
@@ -294,7 +295,7 @@ export class SwarmService implements SwarmModule {
   }
 
   async createSwarm(params: CreateSwarmParams): Promise<SwarmRun> {
-    const swarmId = createOrderedUuid();
+    const swarmId = uuidv7();
     return this.withSwarmLock(swarmId, () =>
       this.commitRun(createSwarmRun({ id: swarmId, ...params })),
     );
@@ -528,6 +529,12 @@ export class SwarmService implements SwarmModule {
         this.stopSwarm(run.id, reason, COORDINATOR_MEMBER_NAME).catch(() => null),
       ),
     );
+  }
+
+  async deleteSwarmsForSession(parentSessionId: string): Promise<void> {
+    await this.stopSwarmsForSession(parentSessionId, 'Parent conversation deleted.');
+    await this.store.deleteBySession?.(parentSessionId);
+    this.notify(parentSessionId);
   }
 
   async dispose(): Promise<void> {
