@@ -1876,6 +1876,7 @@
   "phoneControl.confirmation.taskNotice": "This allows matching actions on the same control in this app until the task ends.",
   "phoneControl.confirmation.timeout": "Confirmation timed out. The task stopped without performing the action.",
   "phoneControl.confirmation.title": "Confirm phone action",
+  "phoneControl.guided.autoPair": "Keep the code window open. Cherry Studio will read it automatically and return once connected, or you can enter it in the notification.",
   "phoneControl.guided.chooseCode": "Choose “Pair device with pairing code”",
   "phoneControl.guided.codeReady": "Enter the code in the Cherry Studio notification.",
   "phoneControl.guided.connecting": "Connecting to the background screen…",

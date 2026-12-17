@@ -1876,6 +1876,7 @@
   "phoneControl.confirmation.taskNotice": "Görev bitene kadar bu uygulamadaki aynı denetim öğesinde aynı tür işlemlere izin verilir.",
   "phoneControl.confirmation.timeout": "Onay süresi doldu. İşlem yapılmadan görev durduruldu.",
   "phoneControl.confirmation.title": "Telefondaki işlemi onayla",
+  "phoneControl.guided.autoPair": "Kod penceresini açık tutun. Cherry Studio kodu otomatik olarak okuyup bağlanınca geri döner; isterseniz bildirime de girebilirsiniz.",
   "phoneControl.guided.chooseCode": "“Cihazı eşleme koduyla eşle” seçeneğine dokunun",
   "phoneControl.guided.codeReady": "Kodu Cherry Studio bildirimine girin.",
   "phoneControl.guided.connecting": "Arka plan ekranına bağlanılıyor…",

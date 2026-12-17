@@ -1876,6 +1876,7 @@
   "phoneControl.confirmation.taskNotice": "Bis zum Ende der Aufgabe sind gleichartige Aktionen am selben Bedienelement dieser App erlaubt.",
   "phoneControl.confirmation.timeout": "Die Bestätigungsfrist ist abgelaufen. Die Aufgabe wurde ohne Ausführung der Aktion gestoppt.",
   "phoneControl.confirmation.title": "Aktion auf dem Smartphone bestätigen",
+  "phoneControl.guided.autoPair": "Lass das Codefenster geöffnet. Cherry Studio liest den Code automatisch aus und kehrt nach der Verbindung zurück, oder du gibst ihn direkt in der Benachrichtigung ein.",
   "phoneControl.guided.chooseCode": "„Gerät mit Kopplungscode koppeln“ wählen",
   "phoneControl.guided.codeReady": "Gib den Code in der Benachrichtigung von Cherry Studio ein.",
   "phoneControl.guided.connecting": "Verbindung zum Hintergrundbildschirm wird hergestellt…",

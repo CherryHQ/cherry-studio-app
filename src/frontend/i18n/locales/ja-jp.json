@@ -1851,6 +1851,7 @@
   "phoneControl.confirmation.taskNotice": "このタスクが終了するまで、このアプリの同じ操作対象に対する同種の操作を許可します。",
   "phoneControl.confirmation.timeout": "確認がタイムアウトしました。操作は実行されず、タスクは停止しました。",
   "phoneControl.confirmation.title": "スマートフォンの操作を確認",
+  "phoneControl.guided.autoPair": "コードの画面を開いたままにしてください。Cherry Studio が自動で読み取り接続後に戻ります。通知から直接入力することもできます。",
   "phoneControl.guided.chooseCode": "「ペア設定コードによるデバイスのペア設定」を選ぶ",
   "phoneControl.guided.codeReady": "Cherry Studio の通知にコードを入力してください。",
   "phoneControl.guided.connecting": "バックグラウンド画面に接続中…",

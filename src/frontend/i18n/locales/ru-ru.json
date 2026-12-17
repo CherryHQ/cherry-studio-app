@@ -1926,6 +1926,7 @@
   "phoneControl.confirmation.taskNotice": "Однотипные действия с тем же элементом в этом приложении разрешены до завершения задачи.",
   "phoneControl.confirmation.timeout": "Время подтверждения истекло. Задача остановлена, действие не выполнено.",
   "phoneControl.confirmation.title": "Подтвердите действие на телефоне",
+  "phoneControl.guided.autoPair": "Оставьте окно с кодом открытым. Cherry Studio автоматически считает его и вернётся после подключения, либо введите код прямо в уведомлении.",
   "phoneControl.guided.chooseCode": "Выберите «Подключить устройство с помощью кода подключения»",
   "phoneControl.guided.codeReady": "Введите код в уведомлении Cherry Studio.",
   "phoneControl.guided.connecting": "Подключение к фоновому экрану…",

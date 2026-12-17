@@ -1876,6 +1876,7 @@
   "phoneControl.confirmation.taskNotice": "Επιτρέπονται ενέργειες του ίδιου τύπου στο ίδιο στοιχείο της εφαρμογής μέχρι να ολοκληρωθεί η εργασία.",
   "phoneControl.confirmation.timeout": "Ο χρόνος επιβεβαίωσης έληξε. Η εργασία σταμάτησε χωρίς να εκτελεστεί η ενέργεια.",
   "phoneControl.confirmation.title": "Επιβεβαίωση ενέργειας στο τηλέφωνο",
+  "phoneControl.guided.autoPair": "Κρατήστε ανοιχτό το παράθυρο του κωδικού. Το Cherry Studio θα τον διαβάσει αυτόματα και θα επιστρέψει μόλις συνδεθεί, ή μπορείτε να τον πληκτρολογήσετε στην ειδοποίηση.",
   "phoneControl.guided.chooseCode": "Επιλέξτε «Σύζευξη συσκευής με κωδικό σύζευξης»",
   "phoneControl.guided.codeReady": "Πληκτρολογήστε τον κωδικό στην ειδοποίηση του Cherry Studio.",
   "phoneControl.guided.connecting": "Σύνδεση με την οθόνη παρασκηνίου…",

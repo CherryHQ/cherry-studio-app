@@ -76,6 +76,16 @@ class PhoneControlAccessibilityService : AccessibilityService() {
 
   override fun onAccessibilityEvent(event: AccessibilityEvent) {
     if (Build.VERSION.SDK_INT < 30) return
+    val pairingListener = pairingWindowListener
+    if (pairingListener != null &&
+      (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+        event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
+        event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) &&
+      (event.packageName == null || event.packageName?.toString() == settingsPackage)
+    ) {
+      pairingListener()
+    }
+    if (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) return
     val emit = eventListener ?: return
     val displayId = eventDisplayId(event) ?: return
     when (event.eventType) {
@@ -137,6 +147,89 @@ class PhoneControlAccessibilityService : AccessibilityService() {
 
   internal fun forgetDisplay(displayId: Int) {
     observedWindows.remove(displayId)?.let { activities.remove(it.id) }
+  }
+
+  internal fun readSettingsWindowTexts(): List<List<String>> {
+    if (Build.VERSION.SDK_INT < 30) return emptyList()
+    if (getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) return emptyList()
+    val target = settingsPackage ?: return emptyList()
+    val displays = windowsOnAllDisplays
+    val results = mutableListOf<List<String>>()
+    try {
+      for (window in displays[Display.DEFAULT_DISPLAY].orEmpty()) {
+        val root = runCatching { window.root }.getOrNull() ?: continue
+        try {
+          if (root.packageName?.toString() != target) continue
+          val texts = collectSettingsTexts(root)
+          if (texts.isNotEmpty()) results += texts
+        } finally {
+          root.recycle()
+        }
+      }
+      return results
+    } finally {
+      for (index in 0 until displays.size()) displays.valueAt(index).forEach { it.recycle() }
+    }
+  }
+
+  private fun collectSettingsTexts(root: AccessibilityNodeInfo): List<String> {
+    val texts = mutableListOf<String>()
+    val queue = ArrayDeque<AccessibilityNodeInfo>()
+    queue.addLast(root)
+    var visited = 0
+    try {
+      while (queue.isNotEmpty() && visited < MAX_PAIRING_NODES) {
+        val node = queue.removeFirst()
+        visited++
+        try {
+          if (isSensitiveNode(node)) continue
+          node.text?.toString()?.takeIf { it.isNotBlank() }?.let { texts += it }
+          for (index in 0 until node.childCount) {
+            if (visited + queue.size >= MAX_PAIRING_NODES) break
+            node.getChild(index)?.let { queue.addLast(it) }
+          }
+        } finally {
+          if (node !== root) node.recycle()
+        }
+      }
+    } finally {
+      while (queue.isNotEmpty()) {
+        val remaining = queue.removeFirst()
+        if (remaining !== root) remaining.recycle()
+      }
+    }
+    return texts
+  }
+
+  internal fun isSettingsInForeground(): Boolean {
+    if (Build.VERSION.SDK_INT < 30) return false
+    val target = settingsPackage ?: return false
+    val displays = windowsOnAllDisplays
+    try {
+      val apps = displays[Display.DEFAULT_DISPLAY].orEmpty()
+        .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+        .sortedByDescending { it.layer }
+      val selected = apps.firstOrNull { it.isActive } ?: apps.firstOrNull { it.isFocused } ?: apps.firstOrNull()
+      val root = runCatching { selected?.root }.getOrNull() ?: return false
+      return try {
+        root.packageName?.toString() == target
+      } finally {
+        root.recycle()
+      }
+    } finally {
+      for (index in 0 until displays.size()) displays.valueAt(index).forEach { it.recycle() }
+    }
+  }
+
+  internal fun returnToCherry(): Boolean {
+    if (Build.VERSION.SDK_INT < 30) return false
+    val launch = packageManager.getLaunchIntentForPackage(packageName) ?: return false
+    launch.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+    suppressLaunchTouch()
+    return runCatching {
+      startActivity(launch)
+      true
+    }.getOrDefault(false)
   }
 
   private fun isActivity(packageName: String, className: String): Boolean = try {
@@ -517,12 +610,14 @@ class PhoneControlAccessibilityService : AccessibilityService() {
     private const val MAX_VISITED_NODES = 1_500
     private const val MAX_DEPTH = 35
     private const val MAX_TRACKED_WINDOWS = 64
+    private const val MAX_PAIRING_NODES = 400
     private const val CHERRY_TOUCH_GRACE_MS = 140L
 
     internal var instance: PhoneControlAccessibilityService? = null
       private set
     @Volatile internal var blockedPackages: Set<String> = emptySet()
     internal var eventListener: ((String, Map<String, Any>) -> Unit)? = null
+    @Volatile internal var pairingWindowListener: (() -> Unit)? = null
     internal var watchedVirtualPackage: String? = null
     internal var lastCherryOverlayTouchAt = Long.MIN_VALUE
   }

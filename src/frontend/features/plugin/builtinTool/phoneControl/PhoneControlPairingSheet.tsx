@@ -75,7 +75,12 @@ export function PhoneControlPairingSheet({
       return () => {
         cancel();
         const latest = phone.getSnapshot();
-        if (getPairingPhase(latest.pairingStatus, latest.lastSelfCheck) !== 'connected') {
+        const latestPhase = getPairingPhase(latest.pairingStatus, latest.lastSelfCheck);
+        if (
+          latestPhase !== 'connected' &&
+          latestPhase !== 'pairing' &&
+          latestPhase !== 'connecting'
+        ) {
           void phone.stopGuidedPairing?.().catch(() => {});
         }
       };
@@ -182,7 +187,11 @@ export function PhoneControlPairingSheet({
               </PairingStep>
               <PairingStep number={2} title={t('phoneControl.guided.chooseCode')}>
                 <Typography.Description>
-                  {t('phoneControl.guided.notification')}
+                  {t(
+                    state.lastSelfCheck?.accessibilityEnabled
+                      ? 'phoneControl.guided.autoPair'
+                      : 'phoneControl.guided.notification',
+                  )}
                 </Typography.Description>
               </PairingStep>
               <PairingStep number={3} title={t('phoneControl.guided.status')}>

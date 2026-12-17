@@ -32,7 +32,7 @@ import { TaskGate } from './TaskGate';
 
 const logger = loggerService.withContext('PhoneControl');
 const LEASE_TAG = 'phone-control';
-const PAIRING_TIMEOUT_MS = 120_000;
+const PAIRING_TIMEOUT_MS = 300_000;
 const PAIRING_TERMINAL_PHASES = new Set(['idle', 'connected', 'failed', 'error', 'cancelled']);
 const ENABLED = 'feature.phone_control.enabled';
 const BLOCKED_PACKAGES = 'feature.phone_control.blocked_packages';

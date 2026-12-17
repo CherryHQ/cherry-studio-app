@@ -1851,6 +1851,7 @@
   "phoneControl.confirmation.taskNotice": "Các thao tác cùng loại trên cùng một nút điều khiển trong ứng dụng này được phép cho đến khi tác vụ kết thúc.",
   "phoneControl.confirmation.timeout": "Đã hết thời gian xác nhận. Tác vụ đã dừng và thao tác chưa được thực hiện.",
   "phoneControl.confirmation.title": "Xác nhận thao tác trên điện thoại",
+  "phoneControl.guided.autoPair": "Giữ cửa sổ mã ghép nối mở. Cherry Studio sẽ tự động đọc và quay lại sau khi kết nối, hoặc bạn cũng có thể nhập mã ngay trong thông báo.",
   "phoneControl.guided.chooseCode": "Chọn “Ghép nối thiết bị bằng mã ghép nối”",
   "phoneControl.guided.codeReady": "Nhập mã vào thông báo của Cherry Studio.",
   "phoneControl.guided.connecting": "Đang kết nối với màn hình nền riêng…",

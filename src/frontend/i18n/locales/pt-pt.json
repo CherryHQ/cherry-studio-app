@@ -1901,6 +1901,7 @@
   "phoneControl.confirmation.taskNotice": "As ações do mesmo tipo no mesmo controlo desta aplicação são permitidas até ao fim da tarefa.",
   "phoneControl.confirmation.timeout": "O prazo de confirmação terminou. A tarefa foi interrompida sem executar a ação.",
   "phoneControl.confirmation.title": "Confirmar ação no telemóvel",
+  "phoneControl.guided.autoPair": "Mantenha a janela do código aberta. O Cherry Studio irá lê-lo automaticamente e regressar após a ligação, ou pode introduzi-lo na notificação.",
   "phoneControl.guided.chooseCode": "Escolha «Emparelhar dispositivo com código de emparelhamento»",
   "phoneControl.guided.codeReady": "Introduza o código na notificação do Cherry Studio.",
   "phoneControl.guided.connecting": "A ligar ao ecrã em segundo plano…",

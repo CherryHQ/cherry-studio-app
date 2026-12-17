@@ -1851,6 +1851,7 @@
   "phoneControl.confirmation.taskNotice": "在本次任務結束前，允許對此應用程式中的同一控制項執行同類操作。",
   "phoneControl.confirmation.timeout": "確認逾時，任務已停止，未執行該操作。",
   "phoneControl.confirmation.title": "確認手機操作",
+  "phoneControl.guided.autoPair": "保持配對碼視窗開啟。Cherry Studio 會自動讀取並在連線後返回，你也可以在通知列直接輸入配對碼。",
   "phoneControl.guided.chooseCode": "輕觸「使用配對碼配對裝置」",
   "phoneControl.guided.codeReady": "請在 Cherry Studio 通知中輸入配對碼。",
   "phoneControl.guided.connecting": "正在連接背景畫面…",

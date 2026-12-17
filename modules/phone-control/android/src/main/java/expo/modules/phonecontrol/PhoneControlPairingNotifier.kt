@@ -12,10 +12,14 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -30,7 +34,13 @@ internal class PhoneControlPairingNotifier(
   private val session = Uri.Builder().scheme("cherry-pairing").authority(context.packageName)
     .appendPath(UUID.randomUUID().toString()).build()
   private var discovery: Job? = null
+  private var readerJob: Job? = null
   private var submission: Job? = null
+  private val readerSignals = MutableSharedFlow<Unit>(
+    extraBufferCapacity = 1,
+    onBufferOverflow = BufferOverflow.DROP_OLDEST,
+  )
+  private val triedCodes = mutableSetOf<String>()
   private var pairingPorts = emptyList<Int>()
   private val pairingPort get() = pairingPorts.firstOrNull()
   private var alerts = 0
@@ -57,9 +67,34 @@ internal class PhoneControlPairingNotifier(
     }
     status("searching", if (posted) null else "notifications_unavailable")
     search()
+    startAutoReader()
+  }
+
+  private fun startAutoReader() {
+    readerJob?.cancel()
+    PhoneControlAccessibilityService.pairingWindowListener = { readerSignals.tryEmit(Unit) }
+    readerJob = scope.launch {
+      readerSignals.tryEmit(Unit)
+      readerSignals.collectLatest {
+        delay(AUTO_READ_SETTLE_MS)
+        if (active !== this@PhoneControlPairingNotifier || !accepting) return@collectLatest
+        val accessibility = PhoneControlAccessibilityService.instance ?: return@collectLatest
+        val windows = accessibility.readSettingsWindowTexts()
+        val attempt = PhoneControlPairingScreen.selectAttempt(
+          windows = windows,
+          hasDiscoveredPort = pairingPorts.isNotEmpty(),
+          triedCodes = triedCodes,
+        ) ?: return@collectLatest
+        val (code, screenPort) = attempt
+        triedCodes += code
+        Log.i(TAG, "Auto-read pairing dialog from Settings (screenPort=${screenPort != null}, discovered=${pairingPorts.size})")
+        submitCode(code, explicitPort = screenPort, fromAutoRead = true)
+      }
+    }
   }
 
   private fun search(prompt: Int = R.string.phone_control_pairing_reply) {
+    discovery?.cancel()
     discovery = scope.launch {
       val ports = bridge.discoverPairingPorts()
       if (active !== this@PhoneControlPairingNotifier || !accepting) return@launch
@@ -69,14 +104,21 @@ internal class PhoneControlPairingNotifier(
         status("failed", if (posted) "pairing_service_unavailable" else "notifications_unavailable")
         return@launch
       }
+      readerSignals.tryEmit(Unit)
+      if (PhoneControlAccessibilityService.instance != null) {
+        // Give accessibility auto-read a brief head start before alerting the user with a notification.
+        delay(AUTO_READ_GRACE_MS)
+        if (active !== this@PhoneControlPairingNotifier || !accepting) return@launch
+      }
       if (!show(prompt, alert = true)) {
         status("failed", "notifications_unavailable")
         return@launch
       }
       manager.cancel(QUIET_ID)
       status("code_ready")
-      while (alerts < MAX_ALERTS) {
+      while (alerts < MAX_ALERTS && accepting) {
         delay(20_000)
+        if (active !== this@PhoneControlPairingNotifier || !accepting) return@launch
         // Honor a dismissal even if Android keeps the process alive.
         if (!runCatching { manager.activeNotifications.any { it.id == READY_ID } }.getOrDefault(false)) {
           stop()
@@ -88,6 +130,7 @@ internal class PhoneControlPairingNotifier(
         }
       }
       delay(NOTIFICATION_TIMEOUT_MS)
+      if (active !== this@PhoneControlPairingNotifier || !accepting) return@launch
       status("failed", "pairing_timeout")
       stop(emitIdle = false)
     }
@@ -101,22 +144,36 @@ internal class PhoneControlPairingNotifier(
     }
     if (intent.action != REPLY ||
       context.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return null
-    val postedPort = intent.getIntExtra(PORT, 0)
-    if (postedPort != 0 && postedPort != pairingPort) return null
-    val code = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(CODE)?.toString()?.trim()
+    val postedPort = intent.getIntExtra(PORT, 0).takeIf { it in 1..65535 }
+    val code = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(CODE)?.toString()
+      ?.filterNot(Char::isWhitespace)
     if (code == null || !Regex("[0-9]{6}").matches(code)) {
       status("failed", "invalid_pairing_code")
       show(R.string.phone_control_pairing_invalid)
       return null
     }
+    triedCodes += code
+    return submitCode(code, explicitPort = postedPort, fromAutoRead = false)
+  }
+
+  private fun submitCode(code: String, explicitPort: Int?, fromAutoRead: Boolean): Job {
     discovery?.cancel()
     accepting = false
     status("pairing")
     show(R.string.phone_control_pairing_working)
+    val candidateObserved = (listOfNotNull(explicitPort) + pairingPorts).distinct()
+    val method = if (fromAutoRead) "auto_dialog" else "manual_code"
     return scope.launch {
       val result = try {
-        bridge.pairAndConnect(code, null, null, resetPairing = false, observedPairingPorts = pairingPorts,
-          onConnecting = { status("connecting") })
+        bridge.pairAndConnect(
+          code,
+          null,
+          null,
+          resetPairing = false,
+          observedPairingPorts = candidateObserved,
+          method = method,
+          onConnecting = { status("connecting") },
+        )
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (_: Exception) {
@@ -124,17 +181,32 @@ internal class PhoneControlPairingNotifier(
       }
       if (active !== this@PhoneControlPairingNotifier) return@launch
       if (result["connected"] == true) {
+        if (PhoneControlAccessibilityService.pairingWindowListener != null) {
+          PhoneControlAccessibilityService.pairingWindowListener = null
+        }
+        readerJob?.cancel()
         status("connected")
         show(if (bridge.supportsVirtualDisplay) R.string.phone_control_pairing_success
           else R.string.phone_control_pairing_connected)
+        val accessibility = PhoneControlAccessibilityService.instance
+        if (accessibility?.isSettingsInForeground() == true) {
+          delay(RETURN_TO_APP_SETTLE_MS)
+          if (active === this@PhoneControlPairingNotifier &&
+            PhoneControlAccessibilityService.instance?.isSettingsInForeground() == true
+          ) {
+            accessibility.returnToCherry()
+          }
+        }
       } else {
         accepting = true
-        pairingPorts = emptyList()
-        status("failed", result["message"] as? String ?: "pairing_failed")
+        val failureMessage = result["message"] as? String ?: "pairing_failed"
+        if (failureMessage == "pairing_service_unavailable") pairingPorts = emptyList()
+        status("failed", failureMessage)
         val prompt = if (result["paired"] == true) R.string.phone_control_pairing_connect_error
           else R.string.phone_control_pairing_invalid
         show(prompt)
-        search(prompt)
+        if (pairingPorts.isEmpty()) search(prompt)
+        readerSignals.tryEmit(Unit)
       }
     }.also { submission = it }
   }
@@ -142,13 +214,15 @@ internal class PhoneControlPairingNotifier(
   fun stop(emitIdle: Boolean = true): List<Job> {
     if (active !== this) return emptyList()
     active = null
+    PhoneControlAccessibilityService.pairingWindowListener = null
     discovery?.cancel()
+    readerJob?.cancel()
     submission?.cancel()
     manager.cancel(QUIET_ID)
     manager.cancel(READY_ID)
     pairingPorts = emptyList()
     if (emitIdle) status("idle")
-    return listOfNotNull(discovery, submission)
+    return listOfNotNull(discovery, readerJob, submission)
   }
 
   private fun status(phase: String, message: String? = null) = emit(buildMap {
@@ -178,7 +252,7 @@ internal class PhoneControlPairingNotifier(
       .setContentTitle(context.getString(R.string.phone_control_pairing_title))
       .setContentText(context.getString(message))
       .setStyle(Notification.BigTextStyle().bigText(context.getString(message)))
-      .setVisibility(Notification.VISIBILITY_SECRET)
+      .setVisibility(Notification.VISIBILITY_PRIVATE)
       .setShowWhen(false)
       .setOnlyAlertOnce(!shouldAlert)
       .setTimeoutAfter(if (!accepting && message != R.string.phone_control_pairing_working) 8_000L else NOTIFICATION_TIMEOUT_MS)
@@ -192,9 +266,10 @@ internal class PhoneControlPairingNotifier(
       val pending = PendingIntent.getBroadcast(context, 0, intent, flags)
       val hint = context.getString(R.string.phone_control_pairing_reply)
       val action = Notification.Action.Builder(null, hint, pending)
-        .addRemoteInput(RemoteInput.Builder(CODE).setLabel(hint).build())
+        .addRemoteInput(RemoteInput.Builder(CODE).setLabel(hint).setAllowFreeFormInput(true).build())
         .setAllowGeneratedReplies(false)
-      if (Build.VERSION.SDK_INT >= 31) action.setAuthenticationRequired(true)
+        .setSemanticAction(Notification.Action.SEMANTIC_ACTION_REPLY)
+      if (Build.VERSION.SDK_INT >= 31) action.setAuthenticationRequired(false)
       builder.addAction(action.build())
     }
     manager.notify(id, builder.build())
@@ -234,12 +309,16 @@ internal class PhoneControlPairingNotifier(
       }
     }
 
+    private const val TAG = "CherryPhonePairing"
     private const val QUIET_CHANNEL = "phone_control_pairing"
     private const val READY_CHANNEL = "phone_control_pairing_code"
     internal const val QUIET_ID = 0x504301
     internal const val READY_ID = 0x504302
     private const val MAX_ALERTS = 3
-    private const val NOTIFICATION_TIMEOUT_MS = 150_000L
+    private const val AUTO_READ_GRACE_MS = 5_000L
+    private const val AUTO_READ_SETTLE_MS = 300L
+    private const val RETURN_TO_APP_SETTLE_MS = 350L
+    private const val NOTIFICATION_TIMEOUT_MS = 300_000L
     private const val DISMISS = "expo.modules.phonecontrol.PAIRING_DISMISSED"
     private const val REPLY = "expo.modules.phonecontrol.PAIRING_REPLY"
     private const val PORT = "pairingPort"

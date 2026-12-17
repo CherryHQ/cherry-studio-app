@@ -450,7 +450,7 @@ test.each(['connected', 'error', 'cancelled', 'failed', 'idle', 'stop', 'dispose
   },
 );
 
-test('bounds pairing protection to 120 seconds and clears timers when restarting', async () => {
+test('bounds pairing protection to 300 seconds and clears timers when restarting', async () => {
   jest.useFakeTimers();
   const { runtime, keepAliveRelease } = setup();
   try {
@@ -458,7 +458,7 @@ test('bounds pairing protection to 120 seconds and clears timers when restarting
     jest.advanceTimersByTime(5000);
     await runtime.stopGuidedPairing();
     await runtime.startGuidedPairing();
-    jest.advanceTimersByTime(119999);
+    jest.advanceTimersByTime(299999);
     expect(keepAliveRelease).toHaveBeenCalledTimes(1);
     jest.advanceTimersByTime(1);
     expect(keepAliveRelease).toHaveBeenCalledTimes(2);

@@ -39,6 +39,7 @@ const bridge = kotlinSource('PhoneControlModule');
 const oemSetup = kotlinSource('AndroidOemSetup');
 const virtualDisplay = kotlinSource('VirtualDisplayShellBridge');
 const service = kotlinSource('PhoneControlAccessibilityService');
+const pairingScreen = kotlinSource('PhoneControlPairingScreen');
 const shell = kotlinSource('PhoneControlShellService');
 const helper = kotlinSource('PhoneControlHelperProcess');
 const hub = kotlinSource('HelperHub');
@@ -268,10 +269,22 @@ test('scopes direct replies to the current pairing session and releases the broa
   );
   expect(notifier).toMatch(/manager.notify\(id, builder.build\(\)\)\s*readyNotification = ready/);
   expect(notifier).toMatch(
-    /bridge.pairAndConnect\(code, null, null, resetPairing = false, observedPairingPorts = pairingPorts/,
+    /bridge\.pairAndConnect\(\s*code,\s*null,\s*null,\s*resetPairing = false,\s*observedPairingPorts = candidateObserved/,
+  );
+  expect(notifier).toContain('setAllowFreeFormInput(true)');
+  expect(notifier).toContain('SEMANTIC_ACTION_REPLY');
+  expect(notifier).toMatch(
+    /fun stop\([\s\S]*?pairingWindowListener = null[\s\S]*?discovery\?\.cancel\(\)[\s\S]*?manager\.cancel\(READY_ID\)/,
   );
   expect(notifier).toMatch(
-    /fun stop\([\s\S]*?discovery\?\.cancel\(\)[\s\S]*?manager.cancel\(READY_ID\)/,
+    /isSettingsInForeground\(\) == true[\s\S]*?accessibility\.returnToCherry\(\)/,
+  );
+  expect(pairingScreen).toContain('codes.singleOrNull()');
+  expect(pairingScreen).toContain('ports.singleOrNull()');
+  expect(pairingScreen).not.toMatch(/\bLog\./);
+  expect(config).toContain('typeWindowContentChanged');
+  expect(service).toMatch(
+    /pairingWindowListener[\s\S]*?TYPE_WINDOW_CONTENT_CHANGED[\s\S]*?event\.eventType == AccessibilityEvent\.TYPE_WINDOW_CONTENT_CHANGED\) return/,
   );
   expect(notifier).toContain('MAX_ALERTS = 3');
   expect(receiver).toMatch(
@@ -309,6 +322,7 @@ test('scopes direct replies to the current pairing session and releases the broa
 test('publishes code readiness only after the alert posts and replaces stale discovery on restart', () => {
   const notifier = kotlinSource('PhoneControlPairingNotifier');
   const search = notifier.split('private fun search(')[1]?.split('fun submit(')[0];
+  expect(search).toMatch(/delay\(AUTO_READ_GRACE_MS\)/);
   expect(search).toMatch(
     /if \(!show\(prompt, alert = true\)\) \{[^}]*status\("failed", "notifications_unavailable"\)[^}]*return@launch\s*\}\s*manager.cancel\(QUIET_ID\)\s*status\("code_ready"\)/,
   );
@@ -321,7 +335,7 @@ test('publishes code readiness only after the alert posts and replaces stale dis
   expect(virtualDisplay).toContain('if (settingsOpened) startGuidedPairing()');
   expect(notifier).toMatch(/intent.action == DISMISS\) \{\s*stop\(\)/);
   expect(search).toMatch(
-    /delay\(NOTIFICATION_TIMEOUT_MS\)\s*status\("failed", "pairing_timeout"\)\s*stop\(emitIdle = false\)/,
+    /delay\(NOTIFICATION_TIMEOUT_MS\)[\s\S]*?status\("failed", "pairing_timeout"\)\s*stop\(emitIdle = false\)/,
   );
 });
 
@@ -435,18 +449,26 @@ test('discovers only on-device ADB endpoints and probes the TLS greeting before 
   expect(virtualDisplay).toContain('nsd.resolveService(');
   expect(virtualDisplay).toContain('it.isLoopbackAddress || it in addresses');
   expect(virtualDisplay).toMatch(
-    /discoverLocalPorts\(CONNECT_SERVICE,[\s\S]*?LocalAdbPortProbe.findConnectPort\([\s\S]*?getInt\("lastConnectPort"/,
+    /getInt\("lastConnectPort"[\s\S]*?LocalAdbPortProbe\.findConnectPort\([\s\S]*?discoverLocalPorts\(CONNECT_SERVICE,[\s\S]*?LocalAdbPortProbe\.scanLocalConnectPorts\(/,
   );
   const probe = kotlinSource('LocalAdbPortProbe');
   expect(probe).not.toContain('/proc/net/tcp');
+  expect(probe).toContain('android.os.SystemProperties');
   expect(probe).toContain('"/system/bin/getprop", "service.adb.tls.port"');
   expect(probe).toMatch(/publishedPort\(\)\?\.takeIf \{ it !in excluded && offersAdbTls\(it\)/);
+  expect(probe).toContain('fun scanLocalConnectPorts(');
+  expect(probe).toContain('NetworkCapabilities.TRANSPORT_WIFI');
+  expect(probe).toContain('NetworkInterface.getNetworkInterfaces()');
+  expect(probe).toMatch(/if \(parsed\.isLoopbackAddress\) return parsed/);
   const discovery = virtualDisplay.split('private suspend fun discoverLocalPorts(')[1]!;
   expect(discovery).toMatch(
-    /requestedPort != null\) return listOf\(requestedPort\)[\s\S]*?createMulticastLock[\s\S]*?try \{[\s\S]*?multicastLock\?\.acquire\(\)[\s\S]*?nsd.discoverServices[\s\S]*?finally \{[\s\S]*?multicastLock.release\(\)/,
+    /requestedPort != null\) return listOf\(requestedPort\)[\s\S]*?discoveryLock\.withLock[\s\S]*?createMulticastLock[\s\S]*?try \{[\s\S]*?multicastLock\?\.acquire\(\)[\s\S]*?nsd.discoverServices[\s\S]*?finally \{[\s\S]*?multicastLock.release\(\)/,
   );
   expect(probe).toContain('SocketChannel.open()');
-  expect(probe.match(/InetSocketAddress\(([^,]+),/g)).toEqual(['InetSocketAddress("127.0.0.1",']);
+  expect(probe.match(/InetSocketAddress\(([^,]+),/g)).toEqual([
+    'InetSocketAddress(address,',
+    'InetSocketAddress(address,',
+  ]);
   expect(probe).toContain('reply.getInt(0) == stls');
   expect(probe).toContain('reply.getInt(20) == stls.inv()');
 });
@@ -458,15 +480,16 @@ test('settles local discovery, drops lost services and tries other ports before 
     /onServiceLost\(service: NsdServiceInfo\)[\s\S]*?resolved.remove\(key\)/,
   );
   expect(discovery).toContain('resolved.values.reversed().distinct()');
-  expect(virtualDisplay).toMatch(
-    /for \(port in pairingPorts\)[\s\S]*?it.pair\(LOOPBACK, port, code\)[\s\S]*?break/,
-  );
+  expect(virtualDisplay).toMatch(/fun pairPort\([\s\S]*?client\.pair\(LOOPBACK, port, code\)/);
+  expect(virtualDisplay).toMatch(/for \(port in ports\)[\s\S]*?pairPort\(port, code\)/);
+  expect(virtualDisplay).toContain('HELPER_HANDOFF_TIMEOUT_MS = 15_000L');
   const connect = virtualDisplay
     .split('private suspend fun connectCandidates(')[1]
     ?.split('private suspend fun')[0];
+  expect(connect).toContain('delay(TLS_RETRY_DELAY_MS)');
   expect(connect).toMatch(/ShellConnection\.UNAUTHORIZED -> unauthorized = true/);
   expect(connect).toMatch(
-    /findConnectPort\([\s\S]*?if \(unauthorized\) \{[^}]*putBoolean\("paired", false\)/,
+    /scanLocalConnectPorts\([\s\S]*?if \(unauthorized\) \{[^}]*putBoolean\("paired", false\)/,
   );
   expect(connect).toContain('return ShellConnection.CONNECTED');
 });
@@ -544,7 +567,7 @@ test('accepts explicit loopback ports and rotates the TLS identity in process', 
   expect(virtualDisplay).toMatch(
     /discoverLocalPorts\(PAIRING_SERVICE, [^,]+, requestedPairingPort\)/,
   );
-  expect(virtualDisplay).toContain('it.pair(LOOPBACK, port, code)');
+  expect(virtualDisplay).toContain('client.pair(LOOPBACK, port, code)');
   expect(virtualDisplay).toMatch(
     /discoverLocalPorts\(CONNECT_SERVICE, [^,]+, requestedConnectPort\)/,
   );
@@ -890,6 +913,9 @@ test('guards accessibility callbacks and API 30 entry points on Android 8–10',
     ['mayCaptureDisplay', '?.displayId'],
     ['dispatchTouch', '.setDisplayId(displayId)'],
     ['screenshot', 'takeScreenshot(displayId'],
+    ['readSettingsWindowTexts', 'windowsOnAllDisplays'],
+    ['isSettingsInForeground', 'windowsOnAllDisplays'],
+    ['returnToCherry', 'getLaunchIntentForPackage('],
   ] as const) {
     const start = service.indexOf('fun ' + (name === 'withCurrentRoot' ? '<T> ' : '') + name + '(');
     expect(start).toBeGreaterThan(0);

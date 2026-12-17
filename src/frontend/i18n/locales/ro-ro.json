@@ -1901,6 +1901,7 @@
   "phoneControl.confirmation.taskNotice": "Acțiunile de același tip asupra aceluiași element din această aplicație sunt permise până la sfârșitul sarcinii.",
   "phoneControl.confirmation.timeout": "Timpul de confirmare a expirat. Sarcina s-a oprit fără a executa acțiunea.",
   "phoneControl.confirmation.title": "Confirmă acțiunea pe telefon",
+  "phoneControl.guided.autoPair": "Lasă fereastra codului deschisă. Cherry Studio îl va citi automat și va reveni după conectare, sau îl poți introduce în notificare.",
   "phoneControl.guided.chooseCode": "Alege „Asociază dispozitivul folosind codul de asociere”",
   "phoneControl.guided.codeReady": "Introdu codul în notificarea Cherry Studio.",
   "phoneControl.guided.connecting": "Se stabilește conexiunea la ecranul de fundal…",

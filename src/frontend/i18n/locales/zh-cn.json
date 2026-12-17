@@ -1851,6 +1851,7 @@
   "phoneControl.confirmation.taskNotice": "本次任务结束前，允许对该应用内的同一控件执行同类操作。",
   "phoneControl.confirmation.timeout": "确认超时，任务已停止，未执行该操作。",
   "phoneControl.confirmation.title": "确认手机操作",
+  "phoneControl.guided.autoPair": "保持配对码窗口打开。Cherry Studio 会自动读取并在连接后返回，你也可以在通知栏直接输入配对码。",
   "phoneControl.guided.chooseCode": "点按「使用配对码配对设备」",
   "phoneControl.guided.codeReady": "请在 Cherry Studio 通知中输入配对码。",
   "phoneControl.guided.connecting": "正在连接后台屏幕…",
