@@ -53,6 +53,7 @@ import {
   type ChatTurnNavigator,
   ChatWorkspace,
 } from './components/ChatWorkspace';
+import { DesktopTaskQuickBar } from './components/DesktopTaskQuickBar';
 import { LocalRuntimeStatus } from './components/LocalRuntimeStatus';
 import { LocalInteractionHost, SubagentDetail } from './components/SubagentActivity';
 import { ChatContinuationContext } from './context/ChatContinuationContext';
@@ -423,6 +424,17 @@ function ResolvedChatContent({
   );
   const inputPlaceholder = continuesShownAnswer ? t('chat.inputPlaceholderContinue') : undefined;
   const selectionHandoff = target.selectionHandoff;
+  const composerFloatingAccessory = useMemo(
+    () =>
+      !isPreview && sessionId ? (
+        <DesktopTaskQuickBar
+          key={sessionId}
+          messages={liveResourceMessages}
+          sessionId={sessionId}
+        />
+      ) : null,
+    [isPreview, liveResourceMessages, sessionId],
+  );
   const composerChildren = useMemo(
     () => (
       <ContentStack gap="compact" pointerEvents="box-none">
@@ -582,6 +594,7 @@ function ResolvedChatContent({
                       <LocalInteractionHost
                         onComposerHiddenChange={setComposerHidden}
                         composerDockProps={composerDockProps}
+                        floatingAccessory={composerFloatingAccessory}
                         sessionId={sessionId}
                         snapshot={interactionSnapshot}
                       >

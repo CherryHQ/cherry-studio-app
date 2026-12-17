@@ -19,7 +19,6 @@ import {
 
 import { ChatShareDragSelection } from '../../share/ChatShareDragSelection';
 import { useChatShareFooterHeight, useIsChatShareSelecting } from '../../share/chatShareSelection';
-import { DesktopTaskQuickBar } from '../DesktopTaskQuickBar';
 import type { ChatTurnNavigator } from './chatTurns';
 import { ChatArtifactsDrawer } from './components/ChatArtifactsDrawer';
 import { ChatHistoryErrorBanner } from './components/ChatHistoryErrorBanner';
@@ -143,14 +142,6 @@ export function ChatTranscript({
         <TranscriptEdges
           bottomTestID="chat-transcript-bottom-scrim"
           bottomAccessoryHeight={composer && !isSelecting ? visualBottomAccessoryHeight : undefined}
-        />
-      ) : null}
-      {artifactsSessionId && showTranscriptOverlays ? (
-        <DesktopTaskQuickBar
-          key={`desktop-tasks:${artifactsSessionId}`}
-          bottomAccessoryHeight={composer && !isSelecting ? visualBottomAccessoryHeight : undefined}
-          messages={artifactsMessages ?? list.messages}
-          sessionId={artifactsSessionId}
         />
       ) : null}
       {artifactsSessionId && showTranscriptOverlays ? (

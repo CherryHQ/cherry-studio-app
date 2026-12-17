@@ -4,7 +4,6 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   ReduceMotion,
-  type SharedValue,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
@@ -17,6 +16,7 @@ import { useLiveReducedMotion } from '../../../motion-preferences';
 import { duration, easing, pressMotion, spring } from '../../../motion/tokens';
 import { cn } from '../../../utils';
 import { BackgroundPressExclusion } from '../../background-press';
+import { composerHorizontalScreenInset } from '../../composer/utils/composer-dock-layout';
 import { ActivityDot } from '../../progress/activity-dot';
 import { SurfaceFrame } from '../../surface/surface-frame/surface-frame';
 import { useTactilePress } from '../../tactile-pressable';
@@ -27,7 +27,6 @@ const DOCK_AVATAR_SIZE = 32;
 const DOCK_GAP_ABOVE_ACCESSORY = 12;
 const ENTER_OFFSET_Y = 20;
 const EXIT_DROP_Y = 56;
-const HORIZONTAL_INSET = 16;
 
 export type TaskAvatarDockItem = {
   id: string;
@@ -40,8 +39,6 @@ export type TaskAvatarDockItem = {
 
 export type TaskAvatarDockProps = {
   accessibilityLabel: string;
-  bottomAccessoryHeight?: SharedValue<number>;
-  gap?: number;
   items: readonly TaskAvatarDockItem[];
   testID?: string;
 };
@@ -186,17 +183,11 @@ function TaskAvatarSlot({
 }
 
 /**
- * Floating circular buttons for currently active Agent tasks pinned above the composer without any
- * horizontal bar background. Finished buttons drop downward behind the composer with spring physics
- * and unmount.
+ * Floating circular buttons for currently active Agent tasks hosted inside `ComposerDock`'s
+ * `floatingAccessory` slot (no horizontal bar background, sharing the composer's sticky transform).
+ * Finished buttons drop downward behind the composer surface with spring physics and unmount.
  */
-export function TaskAvatarDock({
-  accessibilityLabel,
-  bottomAccessoryHeight,
-  gap = DOCK_GAP_ABOVE_ACCESSORY,
-  items,
-  testID,
-}: TaskAvatarDockProps) {
+export function TaskAvatarDock({ accessibilityLabel, items, testID }: TaskAvatarDockProps) {
   const [transition, setTransition] = useState<{
     prevItems: readonly TaskAvatarDockItem[];
     exiting: readonly TaskAvatarDockItem[];
@@ -227,17 +218,13 @@ export function TaskAvatarDock({
     });
   }, []);
 
-  const wrapStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: -((bottomAccessoryHeight?.get() ?? 0) + gap) }],
-  }));
-
   if (items.length === 0 && exiting.length === 0) return null;
 
   return (
-    <Animated.View
+    <View
       accessibilityLabel={accessibilityLabel}
       pointerEvents="box-none"
-      style={[styles.wrap, wrapStyle]}
+      style={styles.row}
       testID={testID}
     >
       {items.map((item) => (
@@ -246,25 +233,23 @@ export function TaskAvatarDock({
       {exiting.map((item) => (
         <TaskAvatarSlot key={item.id} exiting item={item} onExited={handleExited} />
       ))}
-    </Animated.View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  row: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    flexWrap: 'wrap-reverse',
+    gap: 10,
+    paddingBottom: DOCK_GAP_ABOVE_ACCESSORY,
+    paddingHorizontal: composerHorizontalScreenInset,
+  },
   surface: {
     alignItems: 'center',
     height: BUTTON_SIZE,
     justifyContent: 'center',
     width: BUTTON_SIZE,
-  },
-  wrap: {
-    alignItems: 'center',
-    bottom: 0,
-    flexDirection: 'row',
-    flexWrap: 'wrap-reverse',
-    gap: 10,
-    left: HORIZONTAL_INSET,
-    position: 'absolute',
-    right: HORIZONTAL_INSET,
   },
 });
