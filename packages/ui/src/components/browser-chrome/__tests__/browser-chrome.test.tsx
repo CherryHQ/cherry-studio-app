@@ -96,6 +96,7 @@ describe('BrowserChrome', () => {
           loading={false}
           loadingLabel="Loading"
           omniBar={{
+            navigationKey: 'tab-1:1',
             hostname: 'creator.xiaohongshu.com',
             rawUrl: 'https://creator.xiaohongshu.com/publish/publish',
             isSecure: true,
@@ -147,6 +148,7 @@ describe('BrowserChrome', () => {
     });
     const input = root.findByType(TextInput);
     expect(input.props.value).toBe('https://creator.xiaohongshu.com/publish/publish');
+    expect(input.props.className).toContain('text-foreground');
     act(() => {
       input.props.onChangeText('zhihu.com/hot');
     });
@@ -155,7 +157,13 @@ describe('BrowserChrome', () => {
     });
     expect(onSubmitUrl).toHaveBeenCalledWith('zhihu.com/hot');
 
-    // Update to loading + active takeover -> both hairline and assist bar appear
+    // Re-enter edit mode, then switch tab (navigationKey changes) -> inline draft resets cleanly
+    act(() => {
+      root.findByProps({ testID: 'browser-omnibar-display' }).props.onPress();
+    });
+    expect(root.findAllByProps({ testID: 'browser-omnibar-editing' })).toHaveLength(1);
+
+    // Update to loading + active takeover + new navigationKey -> hairline/assist appear & edit draft closes
     act(() => {
       renderer!.update(
         <BrowserChrome.Shell
@@ -167,12 +175,13 @@ describe('BrowserChrome', () => {
             onPress: onTakeoverPress,
           }}
           omniBar={{
-            hostname: 'creator.xiaohongshu.com',
-            rawUrl: 'https://creator.xiaohongshu.com/publish/publish',
+            navigationKey: 'tab-2:1',
+            hostname: 'zhihu.com',
+            rawUrl: 'https://www.zhihu.com/hot',
             isSecure: true,
             isStartPage: false,
             isLoading: true,
-            isDesktopUa: true,
+            isDesktopUa: false,
             labels: OMNI_LABELS,
             onOpenPageSettings,
             onSubmitUrl,
@@ -196,6 +205,8 @@ describe('BrowserChrome', () => {
       );
     });
 
+    expect(root.findAllByProps({ testID: 'browser-omnibar-editing' })).toHaveLength(0);
+    expect(root.findAllByProps({ testID: 'browser-omnibar' })).toHaveLength(1);
     expect(root.findAllByProps({ testID: 'browser-loading-hairline' })).toHaveLength(1);
     expect(root.findAllByProps({ testID: 'browser-channels-signed-in-dot' })).toHaveLength(0);
     act(() => {

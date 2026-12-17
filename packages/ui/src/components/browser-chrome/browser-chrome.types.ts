@@ -26,6 +26,8 @@ export type BrowserChromeTakeoverBanner = {
 };
 
 export type BrowserChromeOmniBarProps = {
+  /** Stable tab + navigation identity; changing it resets any open inline edit draft. */
+  navigationKey?: string;
   hostname: string;
   rawUrl: string;
   isSecure: boolean;

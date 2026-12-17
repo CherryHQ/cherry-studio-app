@@ -69,12 +69,14 @@ export function AgentBrowserScreen() {
   const webViewRef = useRef<WebView>(null);
   const pendingMoreActionRef = useRef<'bookmarks' | 'channels' | 'closeBrowser' | null>(null);
   const [activeSheet, setActiveSheet] = useState<ActiveSheet>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [failedNavigationKey, setFailedNavigationKey] = useState<string | null>(null);
 
   const activeTab = useMemo(
     () => state.tabs.find((tab) => tab.id === state.activeTabId) ?? state.tabs[0],
     [state.activeTabId, state.tabs],
   );
+  const navigationKey = `${activeTab.id}:${activeTab.navigationSequence}`;
+  const loadFailed = failedNavigationKey === navigationKey;
   const isStartPage = isBrowserStartPageUrl(activeTab.sourceUri);
   const platform = resolveBrowserPlatform();
   const uaPolicy = useMemo(
@@ -155,7 +157,7 @@ export function AgentBrowserScreen() {
 
   const handleSubmitUrl = useCallback(
     (raw: string) => {
-      setLoadFailed(false);
+      setFailedNavigationKey(null);
       agentBrowser.navigateTab(activeTab.id, raw);
     },
     [activeTab.id, agentBrowser],
@@ -163,7 +165,7 @@ export function AgentBrowserScreen() {
 
   const handleOpenBookmark = useCallback(
     (bookmark: BrowserBookmark) => {
-      setLoadFailed(false);
+      setFailedNavigationKey(null);
       agentBrowser.navigateTab(activeTab.id, bookmark.url, {
         title: bookmark.title,
         uaMode: bookmark.preferredUaMode ?? 'auto',
@@ -179,7 +181,7 @@ export function AgentBrowserScreen() {
         handleOpenBookmark(bookmark);
         return;
       }
-      setLoadFailed(false);
+      setFailedNavigationKey(null);
       agentBrowser.navigateTab(activeTab.id, item.url, { title: item.title });
     },
     [activeTab.id, agentBrowser, handleOpenBookmark, state.bookmarks],
@@ -187,7 +189,7 @@ export function AgentBrowserScreen() {
 
   const handleOpenChannelUrl = useCallback(
     (url: string, title: string, desktop: boolean) => {
-      setLoadFailed(false);
+      setFailedNavigationKey(null);
       agentBrowser.openTab(url, {
         title,
         uaMode: desktop ? 'desktop' : 'auto',
@@ -198,15 +200,15 @@ export function AgentBrowserScreen() {
   );
 
   const handleBack = useCallback(() => {
-    if (activeTab.canGoBack) {
-      webViewRef.current?.goBack();
+    if (activeTab.canGoBack && !loadFailed && webViewRef.current) {
+      webViewRef.current.goBack();
       return;
     }
     if (!isStartPage) {
-      setLoadFailed(false);
+      setFailedNavigationKey(null);
       agentBrowser.navigateTab(activeTab.id, BROWSER_START_PAGE_URL);
     }
-  }, [activeTab.canGoBack, activeTab.id, agentBrowser, isStartPage]);
+  }, [activeTab.canGoBack, activeTab.id, agentBrowser, isStartPage, loadFailed]);
 
   const handleNavigationStateChange = useCallback(
     (navState: WebViewNavigation) => {
@@ -224,6 +226,7 @@ export function AgentBrowserScreen() {
 
   const handleSelectUaMode = useCallback(
     (mode: UserAgentMode) => {
+      setFailedNavigationKey(null);
       agentBrowser.setTabUaMode(activeTab.id, mode);
     },
     [activeTab.id, agentBrowser],
@@ -252,6 +255,7 @@ export function AgentBrowserScreen() {
 
   const omniBar = useMemo(
     () => ({
+      navigationKey,
       hostname: formatBrowserHostname(activeTab.url),
       rawUrl: activeTab.url,
       isSecure: activeTab.url.startsWith('https://'),
@@ -269,7 +273,7 @@ export function AgentBrowserScreen() {
       onOpenPageSettings: () => setActiveSheet('pageSettings'),
       onSubmitUrl: handleSubmitUrl,
       onReload: () => {
-        setLoadFailed(false);
+        setFailedNavigationKey(null);
         webViewRef.current?.reload();
       },
       onStop: () => {
@@ -284,6 +288,7 @@ export function AgentBrowserScreen() {
       agentBrowser,
       handleSubmitUrl,
       isStartPage,
+      navigationKey,
       t,
       uaPolicy.effectiveKind,
     ],
@@ -292,7 +297,7 @@ export function AgentBrowserScreen() {
   const toolbar = useMemo(
     () => ({
       canGoBack: !isStartPage || activeTab.canGoBack,
-      canGoForward: !isStartPage && activeTab.canGoForward,
+      canGoForward: !isStartPage && !loadFailed && activeTab.canGoForward,
       tabCount: state.tabs.length,
       hasSignedInChannel: signedInSites.size > 0,
       labels: {
@@ -313,6 +318,7 @@ export function AgentBrowserScreen() {
       activeTab.canGoForward,
       handleBack,
       isStartPage,
+      loadFailed,
       signedInSites.size,
       state.tabs.length,
       t,
@@ -364,7 +370,7 @@ export function AgentBrowserScreen() {
               primaryAction={{
                 children: t('common.retry'),
                 onPress: () => {
-                  setLoadFailed(false);
+                  setFailedNavigationKey(null);
                   webViewRef.current?.reload();
                 },
               }}
@@ -380,7 +386,7 @@ export function AgentBrowserScreen() {
             incognito={false}
             javaScriptEnabled
             onError={() => {
-              setLoadFailed(true);
+              setFailedNavigationKey(navigationKey);
               agentBrowser.updateTab(activeTab.id, { isLoading: false });
             }}
             onLoadEnd={() => agentBrowser.updateTab(activeTab.id, { isLoading: false })}
@@ -454,7 +460,7 @@ export function AgentBrowserScreen() {
           pendingMoreActionRef.current = 'channels';
         }}
         onOpenStartPage={() => {
-          setLoadFailed(false);
+          setFailedNavigationKey(null);
           agentBrowser.navigateTab(activeTab.id, BROWSER_START_PAGE_URL);
         }}
         open={activeSheet === 'more'}

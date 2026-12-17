@@ -166,6 +166,7 @@ function OmniBar({
             autoCapitalize="none"
             autoCorrect={false}
             autoFocus
+            className="min-h-9 px-1 py-1 text-sm text-foreground"
             keyboardType="url"
             onChangeText={setDraft}
             onSubmitEditing={handleSubmit}
@@ -412,7 +413,7 @@ function Shell({
         style={{ paddingBottom: bottomPadding }}
       >
         {takeoverBanner ? <TakeoverAssistBar banner={takeoverBanner} /> : null}
-        <OmniBar {...omniBar} />
+        <OmniBar key={omniBar.navigationKey} {...omniBar} />
         <BottomToolbar {...toolbar} />
       </View>
       <KeyboardSpacer bottomInset={bottomPadding} />
