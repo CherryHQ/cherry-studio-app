@@ -81,13 +81,16 @@ const SUBSCHEMA_KEYS = new Set([
  * array, or where Draft 2020-12 `prefixItems` is emitted. Fail at schema construction
  * time so non-portable `z.tuple(...)` definitions never reach model requests.
  */
-function assertPortableToolSchema(value: unknown, path = '$'): void {
+export function assertPortableToolSchema(value: unknown, path = '$'): void {
   if (Array.isArray(value)) {
     value.forEach((entry, index) => assertPortableToolSchema(entry, `${path}[${index}]`));
     return;
   }
   if (!value || typeof value !== 'object') return;
   const node = value as Record<string, unknown>;
+  if ('$schema' in node) {
+    throw new Error(`Tool input schema at ${path} includes non-portable "$schema".`);
+  }
   if ('prefixItems' in node) {
     throw new Error(`Tool input schema at ${path} uses non-portable "prefixItems".`);
   }

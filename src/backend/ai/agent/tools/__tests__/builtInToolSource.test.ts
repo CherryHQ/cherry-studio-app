@@ -30,6 +30,7 @@ import {
   type SystemCapabilitySourceDependencies,
 } from '../builtInToolSource';
 import type { ConfiguredPaintingModel } from '../painting';
+import { assertPortableToolSchema } from '../runtimeToolSchema';
 
 // Catalog scenarios supply their own permission reader. Native authorization is
 // covered at the DevicePermissions boundary, outside this catalog test.
@@ -1397,62 +1398,11 @@ describe('createSystemCapabilitySource', () => {
       }),
     });
 
-    const schemaMapKeys = new Set([
-      'properties',
-      'patternProperties',
-      '$defs',
-      'definitions',
-      'dependencies',
-      'dependentSchemas',
-    ]);
-    const subschemaKeys = new Set([
-      'items',
-      'prefixItems',
-      'additionalItems',
-      'unevaluatedItems',
-      'contains',
-      'additionalProperties',
-      'unevaluatedProperties',
-      'propertyNames',
-      'allOf',
-      'anyOf',
-      'oneOf',
-      'not',
-      'if',
-      'then',
-      'else',
-      'contentSchema',
-    ]);
-    const assertPortable = (value: unknown, path: string) => {
-      if (Array.isArray(value)) {
-        value.forEach((item, index) => assertPortable(item, `${path}[${index}]`));
-        return;
-      }
-      if (!value || typeof value !== 'object') return;
-      const node = value as Record<string, unknown>;
-      expect(node).not.toHaveProperty('$schema');
-      expect(node).not.toHaveProperty('prefixItems');
-      if ('items' in node) {
-        expect(typeof node.items).toBe('object');
-        expect(node.items).not.toBeNull();
-        expect(Array.isArray(node.items)).toBe(false);
-      }
-      for (const [key, child] of Object.entries(node)) {
-        if (schemaMapKeys.has(key) && child && typeof child === 'object' && !Array.isArray(child)) {
-          for (const [propKey, propSchema] of Object.entries(child as Record<string, unknown>)) {
-            assertPortable(propSchema, `${path}.${key}.${propKey}`);
-          }
-        } else if (subschemaKeys.has(key)) {
-          assertPortable(child, `${path}.${key}`);
-        }
-      }
-    };
-
     const actualNames = new Set(tools.map((tool) => tool.providerName));
     const expectedNames = new Set(BUILT_IN_TOOL_DESCRIPTORS.map((d) => d.capabilityId));
     expect(actualNames).toEqual(expectedNames);
     for (const tool of tools) {
-      assertPortable(tool.inputSchema, tool.providerName);
+      expect(() => assertPortableToolSchema(tool.inputSchema, tool.providerName)).not.toThrow();
     }
   });
 });

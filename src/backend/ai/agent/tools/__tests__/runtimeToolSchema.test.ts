@@ -1,6 +1,10 @@
 import * as z from 'zod';
 
-import { toRuntimeInputSchema, toolValidationError } from '../runtimeToolSchema';
+import {
+  assertPortableToolSchema,
+  toRuntimeInputSchema,
+  toolValidationError,
+} from '../runtimeToolSchema';
 
 describe('toRuntimeInputSchema', () => {
   test('drops what only repeats a type and keeps real constraints', () => {
@@ -67,6 +71,15 @@ describe('toRuntimeInputSchema', () => {
       required: ['items', 'prefixItems'],
       additionalProperties: false,
     });
+  });
+
+  test('assertPortableToolSchema rejects $schema markers and non-object items', () => {
+    expect(() =>
+      assertPortableToolSchema({ $schema: 'https://json-schema.org/draft/2020-12/schema' }),
+    ).toThrow(/\$schema/);
+    expect(() => assertPortableToolSchema({ type: 'array', items: [{ type: 'string' }] })).toThrow(
+      /items must be a JSON Schema object/,
+    );
   });
 });
 

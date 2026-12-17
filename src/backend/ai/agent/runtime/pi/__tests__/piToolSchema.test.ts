@@ -358,3 +358,63 @@ test('collapses legacy Draft 2020-12 and Draft-07 tuple array schemas into objec
     },
   });
 });
+
+test('preserves prefix and tail schemas when normalizing open tuples and boolean items', () => {
+  const open2020: Tool = {
+    name: 'open_2020',
+    description: '',
+    parameters: {
+      type: 'object',
+      properties: {
+        tuple: {
+          type: 'array',
+          prefixItems: [{ type: 'string' }],
+          items: { type: 'number' },
+        },
+        booleanItems: {
+          type: 'array',
+          items: false,
+        },
+      },
+    },
+  };
+  expect(sanitize(open2020, 'openai-completions').parameters).toEqual({
+    type: 'object',
+    properties: {
+      tuple: {
+        type: 'array',
+        items: { anyOf: [{ type: 'string' }, { type: 'number' }] },
+      },
+      booleanItems: {
+        type: 'array',
+        items: {},
+      },
+    },
+  });
+
+  const openDraft07: Tool = {
+    name: 'open_draft07',
+    description: '',
+    parameters: {
+      type: 'object',
+      properties: {
+        tuple: {
+          type: 'array',
+          items: [{ type: 'string' }],
+          additionalItems: { type: 'integer', exclusiveMinimum: 0 },
+        },
+      },
+    },
+  };
+  const expectedDraft07 = {
+    type: 'object',
+    properties: {
+      tuple: {
+        type: 'array',
+        items: { anyOf: [{ type: 'string' }, { type: 'integer' }] },
+      },
+    },
+  };
+  expect(sanitize(openDraft07, 'openai-completions').parameters).toEqual(expectedDraft07);
+  expect(sanitize(openDraft07, 'google-generative-ai').parameters).toEqual(expectedDraft07);
+});

@@ -149,7 +149,9 @@ function sanitizeTool(tool: Tool, api: SupportedPiApi, isGeminiChat: boolean): T
       Object.entries(flattened.schema).flatMap(([key, child]) => {
         if (
           UNSUPPORTED_KEYWORDS.has(key) ||
-          (isGemini && GEMINI_UNSUPPORTED_KEYWORDS.has(key)) ||
+          (isGemini &&
+            GEMINI_UNSUPPORTED_KEYWORDS.has(key) &&
+            !(key === 'additionalItems' && Array.isArray(flattened.schema.items))) ||
           (isGeminiChat && key === 'propertyNames') ||
           (isStrict && STRICT_UNSUPPORTED_KEYWORDS.has(key)) ||
           (key === 'pattern' && !isPortablePattern(child)) ||
@@ -173,30 +175,26 @@ function sanitizeTool(tool: Tool, api: SupportedPiApi, isGeminiChat: boolean): T
 }
 
 /**
- * Older persisted sessions and third-party schemas can carry Draft 2020-12 `prefixItems`
- * with `items: false` or Draft-07 tuple `items: [...]`. Providers such as Moonshot reject
- * non-object `items`, so collapse tuple schemas into a single object `items` schema.
+ * Older persisted sessions and third-party schemas can carry Draft 2020-12 `prefixItems`,
+ * Draft-07 tuple `items: [...]`, or boolean/non-object `items`. Providers such as Moonshot
+ * reject non-object `items`, so collapse tuple schemas (preserving any open-tuple tail schema)
+ * into a single object `items` schema.
  */
 function normalizeTupleArraySchema(schema: Schema): Schema {
-  if (
-    !('prefixItems' in schema) &&
-    !Array.isArray(schema.items) &&
-    typeof schema.items !== 'boolean'
-  ) {
+  if (!('prefixItems' in schema) && (!('items' in schema) || isSchema(schema.items))) {
     return schema;
   }
-  const tupleCandidates = Array.isArray(schema.prefixItems)
-    ? schema.prefixItems
-    : Array.isArray(schema.items)
-      ? schema.items
-      : [];
-  const existingItems = isSchema(schema.items) ? schema.items : undefined;
-  const { prefixItems: _prefix, additionalItems: _additional, items: _items, ...rest } = schema;
-  if (existingItems) {
-    return { ...rest, items: existingItems };
+  const candidates: unknown[] = [];
+  if (Array.isArray(schema.prefixItems)) candidates.push(...schema.prefixItems);
+  if (Array.isArray(schema.items)) {
+    candidates.push(...schema.items);
+    if (isSchema(schema.additionalItems)) candidates.push(schema.additionalItems);
+  } else if (isSchema(schema.items)) {
+    candidates.push(schema.items);
   }
+  const { prefixItems: _prefix, additionalItems: _additional, items: _items, ...rest } = schema;
   const unique = new Map<string, Schema>();
-  for (const candidate of tupleCandidates) {
+  for (const candidate of candidates) {
     if (!isSchema(candidate)) continue;
     const key = JSON.stringify(candidate);
     if (!unique.has(key)) unique.set(key, candidate);
