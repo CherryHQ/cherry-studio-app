@@ -13,6 +13,13 @@ const mockRouteHeader = jest.fn();
 let mockPlatformOS: 'ios' | 'android' = 'ios';
 let mockShellMode: NavigationShellLayoutState['shellMode'];
 let mockPinnedTabs: NavigationShellLayoutState['pinnedTabs'];
+let mockPinnedMiniApps: {
+  id: string;
+  name: string;
+  icon: string;
+  tone: string;
+  currentVersion: number;
+}[] = [];
 
 jest.mock('react-native', () => {
   const actual = jest.requireActual('react-native');
@@ -74,6 +81,12 @@ jest.mock('@/frontend/appShell/navigationShell', () => ({
   useRootNavigationDockClearance: () => (mockShellMode === 'compact-dock' ? 68 : 0),
   NavCardBadge: () => null,
 }));
+jest.mock('@/frontend/components/MiniAppBadge', () => ({
+  MiniAppBadge: () => null,
+}));
+jest.mock('@/frontend/hooks/miniApps', () => ({
+  usePinnedMiniApps: () => ({ data: mockPinnedMiniApps }),
+}));
 
 describe('MoreScreen tab customization', () => {
   let renderer: ReactTestRenderer | undefined;
@@ -90,6 +103,7 @@ describe('MoreScreen tab customization', () => {
     mockPlatformOS = 'ios';
     mockShellMode = 'compact-dock';
     mockPinnedTabs = ['agents'];
+    mockPinnedMiniApps = [];
   });
 
   afterEach(() => {
@@ -122,6 +136,7 @@ describe('MoreScreen tab customization', () => {
       'more-module-card-skills',
       'more-module-card-drawings',
       'more-module-card-files',
+      'more-module-card-miniApps',
       'more-module-card-mcp',
       'more-module-card-plugins',
       'more-module-card-builtinTools',
@@ -188,4 +203,31 @@ describe('MoreScreen tab customization', () => {
       });
     },
   );
+
+  test('renders pinned Mini Apps as direct-launch tiles without extra drag gesture detectors', () => {
+    mockPinnedMiniApps = [
+      {
+        id: 'app-water',
+        name: 'Water Tracker',
+        icon: 'heart-pulse',
+        tone: 'teal',
+        currentVersion: 2,
+      },
+    ];
+    const screen = render();
+    const detectors = screen.findAllByType('GestureDetector' as never);
+    for (const detector of detectors) {
+      const directChild = detector.children[0] as ReactTestInstance;
+      expect(directChild.props.testID).toMatch(/^more-module-card-/);
+    }
+
+    const [tile] = screen.findAllByProps({ testID: 'more-pinned-mini-app-app-water' });
+    act(() => {
+      tile.props.onPress();
+    });
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/mini-apps/[appId]',
+      params: { appId: 'app-water' },
+    });
+  });
 });

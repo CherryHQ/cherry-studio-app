@@ -330,7 +330,11 @@ export type {
 export { ShimmerText } from './shimmer-text';
 export type { ShimmerTextProps } from './shimmer-text';
 export { ShortcutGrid } from './shortcut-grid/shortcut-grid';
-export type { ShortcutGridProps, ShortcutTileProps } from './shortcut-grid/shortcut-grid';
+export type {
+  ShortcutGridProps,
+  ShortcutStaticTileProps,
+  ShortcutTileProps,
+} from './shortcut-grid/shortcut-grid';
 export { Skeleton } from './skeleton';
 export type { SkeletonAnimation, SkeletonAnimationContextValue, SkeletonProps } from './skeleton';
 export { SlideToConfirm } from './slide-to-confirm';

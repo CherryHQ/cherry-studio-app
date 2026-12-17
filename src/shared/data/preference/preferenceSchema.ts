@@ -47,6 +47,7 @@ export const NAVIGATION_PINNABLE_TAB_IDS = [
   'skills',
   'drawings',
   'files',
+  'miniApps',
   'mcp',
   'plugins',
   'builtinTools',

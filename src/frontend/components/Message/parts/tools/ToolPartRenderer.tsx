@@ -14,6 +14,7 @@ import { GenericToolPart } from './GenericToolPart';
 import { isMcpToolPart, McpToolPart } from './McpToolPart';
 import { MessageWebSearchContext } from './MessageWebSearchContext';
 import { isMetaToolPart, MetaToolPartRenderer } from './metaTool/MetaToolPartRenderer';
+import { MiniAppMutationToolPart } from './MiniAppMutationToolPart';
 import { isReadFileToolPart, ReadFileToolPart } from './ReadFileToolPart';
 import { isRunJsToolPart, RunJsToolPart } from './RunJsToolPart';
 import { SkillToolPart } from './SkillToolPart';
@@ -24,6 +25,7 @@ import {
   isAgentMutationToolPart,
   isDesktopDispatchToolPart,
   isGeneratingImageToolPart,
+  isMiniAppMutationToolPart,
   isProviderWebSearchToolPart,
   isSubagentToolPart,
   isUserQuestionToolPart,
@@ -122,6 +124,10 @@ export function ToolPartRenderer({
 
   if (isAgentMutationToolPart(part)) {
     return <AgentManagementToolPart {...detailProps} />;
+  }
+
+  if (isMiniAppMutationToolPart(part)) {
+    return <MiniAppMutationToolPart {...detailProps} />;
   }
 
   return <GenericToolPart {...detailProps} />;

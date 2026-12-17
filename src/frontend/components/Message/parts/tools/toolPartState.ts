@@ -149,6 +149,11 @@ export function isAgentMutationToolPart(part: ToolMessagePart) {
   return name === 'agent_create' || name === 'agent_update';
 }
 
+/** A Mini App data mutation whose one-tap undo receipt belongs directly in the transcript body. */
+export function isMiniAppMutationToolPart(part: ToolMessagePart) {
+  return getToolName(part) === 'miniapp_mutate';
+}
+
 /** A provider-executed web search; its renderer suppresses it entirely. */
 export function isProviderWebSearchToolPart(part: ToolMessagePart) {
   return (

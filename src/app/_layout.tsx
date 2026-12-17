@@ -248,6 +248,11 @@ function RootStack() {
         name="files/[fileEntryId]"
         options={routeOptions.opaqueHeader}
       />
+      <Stack.Screen
+        getId={({ params }) => getSingleRouteParam(params?.appId)}
+        name="mini-apps/[appId]"
+        options={routeOptions.opaqueHeader}
+      />
       <Stack.Screen name="share-destination" options={routeOptions.opaqueHeader} />
       <Stack.Screen name="mermaid-diagram" options={routeOptions.opaqueHeader} />
       <Stack.Screen name="edit-reply" options={routeOptions.opaqueHeader} />

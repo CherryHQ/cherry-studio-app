@@ -13,6 +13,7 @@ describe('resolveSidebarDestination', () => {
     ['/paintings', 'paintings'],
     ['/plugins/github', 'plugins'],
     ['/mcp/s1', 'mcp'],
+    ['/mini-apps', 'miniApps'],
     ['/tools/ocr', 'builtinTools'],
     ['/ssh/p1', 'ssh'],
     ['/skills', 'skills'],

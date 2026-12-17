@@ -1,0 +1,11 @@
+{
+  "name": "@cherrystudio/mini-apps",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Standalone offline Mini Apps protocol, manifest codec, isolated storage, versioning, and WebView bridge for Cherry Mobile",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

@@ -5,6 +5,7 @@ import {
   isAgentMutationToolPart,
   isDesktopDispatchToolPart,
   isGeneratingImageToolPart,
+  isMiniAppMutationToolPart,
   isProviderWebSearchToolPart,
   isToolMessagePart,
   isUserQuestionToolPart,
@@ -140,6 +141,7 @@ export function partitionMessageParts(
       (isUserQuestionToolPart(part) ||
         isGeneratingImageToolPart(part) ||
         ((isAgentMutationToolPart(part) ||
+          isMiniAppMutationToolPart(part) ||
           isSkillAdaptationToolPart(part) ||
           isDesktopDispatchToolPart(part)) &&
           part.state === 'output-available'))

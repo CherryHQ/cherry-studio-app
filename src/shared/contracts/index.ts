@@ -198,6 +198,23 @@ export type {
   McpServerRuntimeSummary,
   McpToolSummary,
 } from './mcp';
+export {
+  MiniAppMutationOpKindSchema,
+  MiniAppMutationToolResultSchema,
+  MiniAppUndoToolResultSchema,
+} from './miniApps';
+export type {
+  MiniAppBridgeHandleResult,
+  MiniAppChangeEvent,
+  MiniAppDetail,
+  MiniAppExportResult,
+  MiniAppMutationToolResult,
+  MiniAppUndoToolResult,
+  MiniAppsModule,
+  SaveMiniAppFromFileInput,
+  SaveMiniAppHtmlInput,
+  UpdateMiniAppMetadataInput,
+} from './miniApps';
 export { ModelPullError, ModelPullTimeoutError, isModelPullTimeoutError } from './models';
 export type {
   ChatModelCheckFailure,

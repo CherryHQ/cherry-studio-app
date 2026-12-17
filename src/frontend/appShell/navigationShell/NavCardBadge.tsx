@@ -7,6 +7,7 @@ const moduleTones = {
   skills: 'green',
   drawings: 'amber',
   files: 'teal',
+  miniApps: 'indigo',
   mcp: 'indigo',
   plugins: 'violet',
   builtinTools: 'slate',

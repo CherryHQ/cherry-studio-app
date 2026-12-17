@@ -38,6 +38,7 @@ describe('dockTabs', () => {
       'skills',
       'drawings',
       'files',
+      'miniApps',
       'mcp',
       'plugins',
       'builtinTools',
@@ -51,6 +52,7 @@ describe('dockTabs', () => {
     expect(resolveDockTabs(five)).toEqual(['chat', 'agents', 'drawings', 'files', 'more']);
     expect(resolveMoreModules(five)).toEqual([
       'skills',
+      'miniApps',
       'mcp',
       'plugins',
       'builtinTools',
@@ -117,6 +119,7 @@ describe('dockTabs', () => {
     expect(resolveNavDestination('/skills/abc')).toBe('skills');
     expect(resolveNavDestination('/agent-market/foo')).toBe('agentMarket');
     expect(resolveNavDestination('/mcp/1')).toBe('mcp');
+    expect(resolveNavDestination('/mini-apps/1')).toBe('miniApps');
     expect(resolveNavDestination('/tools/ocr')).toBe('builtinTools');
     expect(resolveNavDestination('/ssh/1')).toBe('ssh');
     expect(resolveNavDestination('/paintings/123')).toBe('drawings');

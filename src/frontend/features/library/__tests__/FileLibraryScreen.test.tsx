@@ -106,6 +106,10 @@ jest.mock('@/frontend/components/InlineSearch', () => {
   };
 });
 
+jest.mock('@/frontend/components/MiniAppBadge', () => ({
+  SaveMiniAppSheet: () => null,
+}));
+
 jest.mock('@/frontend/components/Selection', () => ({
   SelectionProvider: ({ children }: { children?: ReactNode }) => children,
   useSelectionActions: () => ({ enterEditing: jest.fn(), exitEditing: mockExitEditing }),

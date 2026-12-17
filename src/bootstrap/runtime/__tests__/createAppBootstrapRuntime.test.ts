@@ -15,7 +15,7 @@ jest.mock('@/backend/services/appUpdate/runningUpdate', () => ({
 }));
 
 const mockBackend = { kind: 'backend' };
-const mockAgentHostDependencies = { configureVoice: jest.fn() };
+const mockAgentHostDependencies = { configureMiniApps: jest.fn(), configureVoice: jest.fn() };
 const mockDataApiDependencies = { kind: 'data-api-dependencies' };
 const mockDataApi = { kind: 'data-api' };
 const mockDataApiHandlers = { kind: 'handlers' };
@@ -354,6 +354,7 @@ describe('createAppBootstrapRuntime', () => {
       expect(agent.getSessionStatusIds()).toEqual(['session']);
       expect(mockAgent.configureSkills).toHaveBeenCalledTimes(1);
       expect(mockAgentHostDependencies.configureVoice).toHaveBeenCalledTimes(1);
+      expect(mockAgentHostDependencies.configureMiniApps).toHaveBeenCalledTimes(1);
     } finally {
       await runtime.dispose();
     }

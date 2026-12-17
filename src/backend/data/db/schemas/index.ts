@@ -17,6 +17,13 @@ import { fileEntryTable } from './file';
 import { fileFolderTable, libraryFileTable } from './fileLibrary';
 import { jobTable } from './job';
 import { mcpServerTable } from './mcpServer';
+import {
+  miniAppKvTable,
+  miniAppMutationLogTable,
+  miniAppTable,
+  miniAppTableRowTable,
+  miniAppVersionTable,
+} from './miniApp';
 import { pluginAuthorizationTable } from './pluginAuthorization';
 import { preferenceTable } from './preference';
 import { userModelTable } from './userModel';
@@ -57,6 +64,25 @@ export { jobTable } from './job';
 export type { InsertJobRow, JobRow } from './job';
 export { mcpServerTable } from './mcpServer';
 export type { InsertMcpServerRow, McpServerRow } from './mcpServer';
+export {
+  miniAppKvTable,
+  miniAppMutationLogTable,
+  miniAppTable,
+  miniAppTableRowTable,
+  miniAppVersionTable,
+} from './miniApp';
+export type {
+  InsertMiniAppKvRow,
+  InsertMiniAppMutationLogRow,
+  InsertMiniAppRow,
+  InsertMiniAppTableRowRow,
+  InsertMiniAppVersionRow,
+  MiniAppKvRow,
+  MiniAppMutationLogRow,
+  MiniAppRow,
+  MiniAppTableRowRow,
+  MiniAppVersionRow,
+} from './miniApp';
 export { creationTable } from './creation';
 export type { CreationRow, InsertCreationRow } from './creation';
 export { creationBoardTable } from './creationBoard';
@@ -112,6 +138,11 @@ export const schema = {
   libraryFileTable,
   jobTable,
   mcpServerTable,
+  miniAppTable,
+  miniAppVersionTable,
+  miniAppKvTable,
+  miniAppTableRowTable,
+  miniAppMutationLogTable,
   pluginAuthorizationTable,
   creationTable,
   creationBoardTable,

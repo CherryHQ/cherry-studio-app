@@ -15,6 +15,7 @@ const routeIds: NavTabId[] = [
   'skills',
   'drawings',
   'files',
+  'miniApps',
   'mcp',
   'plugins',
   'builtinTools',

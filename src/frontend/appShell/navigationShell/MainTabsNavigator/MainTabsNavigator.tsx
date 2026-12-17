@@ -27,6 +27,7 @@ export function MainTabsNavigator() {
       <Tabs.Screen name={NAV_ROUTE_MANIFEST.skills.stackRoute} />
       <Tabs.Screen name={NAV_ROUTE_MANIFEST.drawings.stackRoute} />
       <Tabs.Screen name={NAV_ROUTE_MANIFEST.files.stackRoute} />
+      <Tabs.Screen name={NAV_ROUTE_MANIFEST.miniApps.stackRoute} />
       <Tabs.Screen name={NAV_ROUTE_MANIFEST.mcp.stackRoute} />
       <Tabs.Screen name={NAV_ROUTE_MANIFEST.plugins.stackRoute} />
       <Tabs.Screen name={NAV_ROUTE_MANIFEST.builtinTools.stackRoute} />

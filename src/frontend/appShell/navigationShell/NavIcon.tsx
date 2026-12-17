@@ -13,6 +13,8 @@ import NavMarketplaceIcon from '@cherrystudio/app-icons/icons/nav-marketplace';
 import NavMarketplaceFilledIcon from '@cherrystudio/app-icons/icons/nav-marketplace-filled';
 import NavMcpIcon from '@cherrystudio/app-icons/icons/nav-mcp';
 import NavMcpFilledIcon from '@cherrystudio/app-icons/icons/nav-mcp-filled';
+import NavMiniAppsIcon from '@cherrystudio/app-icons/icons/nav-mini-apps';
+import NavMiniAppsFilledIcon from '@cherrystudio/app-icons/icons/nav-mini-apps-filled';
 import NavMoreIcon from '@cherrystudio/app-icons/icons/nav-more';
 import NavMoreFilledIcon from '@cherrystudio/app-icons/icons/nav-more-filled';
 import NavPluginsIcon from '@cherrystudio/app-icons/icons/nav-plugins';
@@ -41,6 +43,7 @@ const NAV_ICON_BY_TAB = {
   agentMarket: { filled: NavMarketplaceFilledIcon, outline: NavMarketplaceIcon },
   drawings: { filled: NavDrawingsFilledIcon, outline: NavDrawingsIcon },
   files: { filled: NavFilesFilledIcon, outline: NavFilesIcon },
+  miniApps: { filled: NavMiniAppsFilledIcon, outline: NavMiniAppsIcon },
   plugins: { filled: NavPluginsFilledIcon, outline: NavPluginsIcon },
   mcp: { filled: NavMcpFilledIcon, outline: NavMcpIcon },
   builtinTools: { filled: NavToolsFilledIcon, outline: NavToolsIcon },

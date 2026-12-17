@@ -19,6 +19,8 @@ import {
   useRootNavigationDockClearance,
   VERTICAL_RAIL_WIDTH,
 } from '@/frontend/appShell/navigationShell';
+import { MiniAppBadge } from '@/frontend/components/MiniAppBadge';
+import { usePinnedMiniApps } from '@/frontend/hooks/miniApps';
 
 function DraggableMoreModuleCard({
   id,
@@ -63,6 +65,8 @@ export function MoreScreen() {
   const { pinnedTabs, shellMode } = useNavigationShellLayout();
   const { dragState } = useNavigationShellInteraction();
   const [armedCardId, setArmedCardId] = useState<MoreModuleId | null>(null);
+  const pinnedMiniAppsQuery = usePinnedMiniApps();
+  const pinnedMiniApps = pinnedMiniAppsQuery.data ?? [];
 
   const handleCardArmedChange = useCallback((id: MoreModuleId, armed: boolean) => {
     setArmedCardId((current) => (armed ? id : current === id ? null : current));
@@ -102,6 +106,23 @@ export function MoreScreen() {
             maxColumns={hasVerticalFold ? 2 : 3}
             scrollEnabled={!dragState && !armedCardId}
             scrollHandlers={scrollHandlers}
+            secondaryChildren={
+              pinnedMiniApps.length > 0
+                ? pinnedMiniApps.map((app) => (
+                    <ShortcutGrid.StaticTile
+                      key={app.id}
+                      icon={<MiniAppBadge icon={app.icon} tone={app.tone} />}
+                      label={app.name}
+                      onPress={() =>
+                        router.push({ pathname: '/mini-apps/[appId]', params: { appId: app.id } })
+                      }
+                      subtitle={`v${app.currentVersion}`}
+                      testID={`more-pinned-mini-app-${app.id}`}
+                    />
+                  ))
+                : undefined
+            }
+            secondaryTitle={pinnedMiniApps.length > 0 ? t('miniApps.section.pinned') : undefined}
             trailingClearance={trailingClearance}
             wide={isWideUnfolded}
           >

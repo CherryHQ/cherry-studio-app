@@ -6,6 +6,7 @@ import { ToolPartRenderer } from '../ToolPartRenderer';
 import type { ToolMessagePart } from '../toolPartState';
 
 jest.mock('../AgentManagementToolPart', () => mockCreateToolPart('AgentManagementToolPart'));
+jest.mock('../MiniAppMutationToolPart', () => mockCreateToolPart('MiniAppMutationToolPart'));
 jest.mock('../DesktopTaskPipPart', () => mockCreateToolPart('DesktopTaskPipPart'));
 jest.mock('../GenericToolPart', () => mockCreateToolPart('GenericToolPart'));
 jest.mock('../FileToolContent', () => mockCreateToolPart('FileToolContent'));
@@ -56,6 +57,7 @@ describe('ToolPartRenderer', () => {
     ['ask_user_question', 'UserQuestionPart'],
     ['agent_create', 'AgentManagementToolPart'],
     ['agent_update', 'AgentManagementToolPart'],
+    ['miniapp_mutate', 'MiniAppMutationToolPart'],
     ['load_skill', 'SkillToolPart'],
     ['find_skills', 'SkillToolPart'],
     ['install_skill', 'SkillToolPart'],

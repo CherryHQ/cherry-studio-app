@@ -99,6 +99,10 @@ export const BUILT_IN_TOOL_CAPABILITY_IDS = [
   'mcp_get_server',
   'mcp_create_server',
   'mcp_update_server',
+  'miniapp_list',
+  'miniapp_query',
+  'miniapp_mutate',
+  'miniapp_undo',
 ] as const;
 
 export type BuiltInToolCapabilityId = (typeof BUILT_IN_TOOL_CAPABILITY_IDS)[number];
@@ -296,6 +300,10 @@ export const BUILT_IN_TOOL_DESCRIPTORS: readonly BuiltInToolDescriptor[] = [
   describe('mcp_get_server', 'auto', { effect: 'read' }),
   describe('mcp_create_server', 'ask', { autoApprovalEligible: false }),
   describe('mcp_update_server', 'ask', { autoApprovalEligible: false }),
+  describe('miniapp_list', 'auto', { effect: 'read' }),
+  describe('miniapp_query', 'auto', { effect: 'read' }),
+  describe('miniapp_mutate', 'ask'),
+  describe('miniapp_undo', 'ask'),
 ];
 
 const HEALTH_TOOL_IDS = new Set<string>(

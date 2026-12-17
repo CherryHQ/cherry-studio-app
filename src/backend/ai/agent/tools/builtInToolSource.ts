@@ -78,6 +78,7 @@ import { createSearchFileContentTool, createFileLibraryTools } from './fileLibra
 import { createFilePartHandler } from './fileWriteParts';
 import { createHttpRequestTool } from './httpRequestTool';
 import { createMcpManagementTools, type McpManagementAccess } from './mcpManagementTools';
+import { createMiniAppTools, type MiniAppToolsAccess } from './miniAppTools';
 import { officeFiles } from './officeFiles';
 import { createOfficeTools } from './officeTools';
 import {
@@ -155,6 +156,7 @@ export type SystemCapabilitySourceDependencies = DeviceToolDependencies & {
   supportsToolCalling(model: RuntimeModel): Promise<boolean>;
   agentConfiguration?: AgentConfigurationAccess;
   desktopDispatch?: DesktopDispatchAccess;
+  miniApps?: MiniAppToolsAccess;
 };
 
 /**
@@ -165,6 +167,7 @@ export type SystemCapabilitySourceDependencies = DeviceToolDependencies & {
  */
 export type SystemCapabilityServices = {
   mcpManagement?: McpManagementAccess;
+  miniApps?: MiniAppToolsAccess;
   voice?: Pick<VoiceModule, 'getReadyTranscriptionEngine' | 'transcribeAudio'>;
   ssh?: SshToolAccess;
   desktopDispatch?: DesktopDispatchAccess;
@@ -247,6 +250,9 @@ export function createSystemCapabilitySource(
       if (services.mcpManagement) {
         for (const tool of createMcpManagementTools(services.mcpManagement))
           catalog.set(tool.providerName, tool);
+      }
+      if (deps.miniApps) {
+        for (const tool of createMiniAppTools(deps.miniApps)) catalog.set(tool.providerName, tool);
       }
       if (deps.desktopDispatch && sessionId) {
         const devices = await deps.desktopDispatch.connections
@@ -593,6 +599,7 @@ function resolveDependencies(
     trash: overrides.trash ?? services.trash,
     agentConfiguration: overrides.agentConfiguration ?? services.agentConfiguration,
     desktopDispatch: overrides.desktopDispatch ?? services.desktopDispatch,
+    miniApps: overrides.miniApps ?? services.miniApps,
     devicePermissions: overrides.devicePermissions ?? devicePermissions,
     jsSandbox: overrides.jsSandbox !== undefined ? overrides.jsSandbox : createJsSandbox(),
     painting: overrides.painting ?? productionPaintingDependencies(services),

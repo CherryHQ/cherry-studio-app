@@ -79,6 +79,7 @@ it already exists.
 | Private Agent working materials | Upstream `CodemodeStoreDoc` via Code Mode `store/load`; successful preparation calls precede execution/checking, never library files or backups |
 | Managed-file and library reader media/pagination instructions | `buildFileReadInstructions` in `src/backend/ai/agent/tools/readFileTool.ts`; each deferred reader includes the complete rules for its parser and model image support |
 | Isolated JavaScript execution | `createJsSandbox` in `src/backend/services/jsSandbox` |
+| Offline HTML Mini Apps manifest, `.cherryapp` codec, isolated storage protocol, version retention and `window.cherryApp` bridge | `@cherrystudio/mini-apps`; app SQLite persistence and workflows in `src/backend/services/miniApps` (`Backend.miniApps`); see [Mini Apps](./mini-apps.md) |
 | SSH commands, remote files, authentication and pooled native connections | `SshRuntime` in `src/backend/services/ssh` and `modules/ssh`; `sshFileStorage` owns bounded transfer staging and exact-byte library imports |
 | Durable SSH connection configuration | `SshProfileService` in `src/backend/data/services`, with a dedicated MMKV store and a validated portable backup snapshot; credentials remain in SecureStore |
 | Generating, checking, inventorying and patching bounded DOCX/XLSX/PPTX files | `src/backend/services/office`; the Agent tools own source/image authorization, source hashes and file publication |
@@ -181,6 +182,7 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | Composer attachment drafts from managed files | `createReadyAttachmentDraft` in `src/frontend/components/Composer/utils/composerAttachments.ts` |
 | Adding resolved MCP text and binary content to a draft | `addMcpContentToDraft` in `src/frontend/components/McpContent` |
 | Theme-aware MCP brand icon | `useMcpIcon` in `src/frontend/hooks/mcp/useMcpIcon.ts` |
+| Mini App icon badge and Save-as-Mini-App sheet | `MiniAppBadge` and `SaveMiniAppSheet` in `src/frontend/components/MiniAppBadge`, shared by file viewer, file library, More Hub, Mini Apps hub, and chat mutation receipts |
 | Applying what the user may change (organization-owned resources, profile capabilities) to UI: locked groups, locked controls and the organization mark | `PolicyScope`, `PolicyGroup`, `withPolicy` and the gates in `src/frontend/components/Policy`, over CherryUI `LockedGroup` and the components' `locked` variants |
 | Frontend debounced actions | `createDebouncedAction` in `src/frontend/utils/scheduling.ts` |
 | Scheduled publications and streaming text intervals | `createScheduledFlush` and `getStreamingTextIntervalMs` in `src/shared/utils/scheduling.ts` |

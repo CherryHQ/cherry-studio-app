@@ -53,6 +53,7 @@ import type { SshRuntime } from '@/backend/services/ssh';
 import type { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
 import { createBackgroundTaskUrl } from '@/shared/backgroundActivity/taskLink';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
+import type { MiniAppsModule } from '@/shared/contracts/miniApps';
 import type { VoiceModule } from '@/shared/contracts/voice';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import type { LanguageVarious } from '@/shared/data/preference';
@@ -269,9 +270,15 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
   }
 
   private voice: VoiceModule | undefined;
+  private miniApps: MiniAppsModule | undefined;
 
   configureVoice(voice: VoiceModule): void {
     this.voice = voice;
+    this.lazyTools = undefined;
+  }
+
+  configureMiniApps(miniApps: MiniAppsModule): void {
+    this.miniApps = miniApps;
     this.lazyTools = undefined;
   }
 
@@ -284,6 +291,7 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
         files: fileContent,
       },
       voice: this.voice,
+      miniApps: this.miniApps,
       ai: this.aiService,
       model: modelService,
       preference: this.preferenceService,

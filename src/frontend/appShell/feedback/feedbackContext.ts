@@ -28,6 +28,7 @@ const FEATURE_ROUTES: readonly [string, DiagnosticFeedbackFeature][] = [
   ['/paintings', 'paintings'],
   ['/drawings', 'paintings'],
   ['/library', 'files'],
+  ['/mini-apps', 'files'],
   ['/files', 'files'],
   ['/trash', 'files'],
   ['/share', 'files'],

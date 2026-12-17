@@ -31,6 +31,10 @@ const LAYOUT_LOADERS = {
     jest.requireActual<typeof import('@/app/(drawer)/(content)/(main)/(tabs)/library/_layout')>(
       '@/app/(drawer)/(content)/(main)/(tabs)/library/_layout',
     ).default,
+  'mini-apps': () =>
+    jest.requireActual<typeof import('@/app/(drawer)/(content)/(main)/(tabs)/mini-apps/_layout')>(
+      '@/app/(drawer)/(content)/(main)/(tabs)/mini-apps/_layout',
+    ).default,
   more: () =>
     jest.requireActual<typeof import('@/app/(drawer)/(content)/(main)/(tabs)/more/_layout')>(
       '@/app/(drawer)/(content)/(main)/(tabs)/more/_layout',
@@ -206,6 +210,7 @@ describe('titled main tab stack layouts', () => {
         'skills',
         'drawings',
         'library',
+        'mini-apps',
         'devices',
         'more',
       ] as const) {

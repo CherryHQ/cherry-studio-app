@@ -42,6 +42,8 @@ export type ShortcutGridProps = {
   bottomClearance: number;
   trailingClearance?: number;
   emptyLabel?: string;
+  secondaryTitle?: string;
+  secondaryChildren?: ReactNode;
   hint: string;
   hintTestID?: string;
   scrollEnabled: boolean;
@@ -55,6 +57,8 @@ function ShortcutGridRoot({
   bottomClearance,
   trailingClearance = 0,
   emptyLabel,
+  secondaryTitle,
+  secondaryChildren,
   hint,
   hintTestID,
   scrollEnabled,
@@ -105,6 +109,18 @@ function ShortcutGridRoot({
         >
           {children}
         </ColumnGrid>
+        {secondaryChildren ? (
+          <View className="mt-6 gap-3">
+            {secondaryTitle ? (
+              <Typography.Caption emphasis="medium" tone="subtle">
+                {secondaryTitle}
+              </Typography.Caption>
+            ) : null}
+            <ColumnGrid columns={resolvedColumns} gap="group">
+              {secondaryChildren}
+            </ColumnGrid>
+          </View>
+        ) : null}
         <Text
           className="mt-8 text-center text-xs leading-5 text-muted-foreground"
           testID={hintTestID}
@@ -151,4 +167,36 @@ function Tile({ gesture, icon, label, onPress, state = 'idle', testID }: Shortcu
   );
 }
 
-export const ShortcutGrid = Object.assign(ShortcutGridRoot, { Tile });
+export type ShortcutStaticTileProps = {
+  icon: ReactNode;
+  label: string;
+  subtitle?: string;
+  onPress: () => void;
+  testID?: string;
+};
+
+function StaticTile({ icon, label, subtitle, onPress, testID }: ShortcutStaticTileProps) {
+  return (
+    <Pressable
+      accessibilityLabel={subtitle ? `${label}, ${subtitle}` : label}
+      accessibilityRole="button"
+      className="min-h-29 w-full grow flex-col items-start justify-between rounded-3xl border-continuous border border-border-subtle bg-card p-4 active:opacity-80"
+      onPress={onPress}
+      testID={testID}
+    >
+      <View className="w-full gap-0.5">
+        <Typography.Body emphasis="medium" numberOfLines={2}>
+          {label}
+        </Typography.Body>
+        {subtitle ? (
+          <Typography.Caption tone="subtle" numberOfLines={1}>
+            {subtitle}
+          </Typography.Caption>
+        ) : null}
+      </View>
+      <View className="-ml-0.5">{icon}</View>
+    </Pressable>
+  );
+}
+
+export const ShortcutGrid = Object.assign(ShortcutGridRoot, { StaticTile, Tile });

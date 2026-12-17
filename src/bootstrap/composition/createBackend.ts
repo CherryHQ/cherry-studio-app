@@ -75,7 +75,7 @@ function deferModule<T>(create: () => T) {
 export function createBackend(
   services: BackendServices,
   infrastructure: {
-    agentHostDependencies: Pick<AgentHostDependencies, 'configureVoice'>;
+    agentHostDependencies: Pick<AgentHostDependencies, 'configureMiniApps' | 'configureVoice'>;
     backgroundExecution: BackgroundExecutionModule;
     dbService: DbService;
     resourceScopes: ResourceScopeCoordinator;
@@ -491,6 +491,22 @@ export function createBackend(
       preference,
       getLocales().map((locale) => locale.languageTag),
     );
+  const getMiniApps = deferModule(() => {
+    const {
+      createMiniAppsModule,
+      readMiniAppHtmlFile,
+    }: typeof import('@/backend/services/miniApps') = require('@/backend/services/miniApps');
+    return createMiniAppsModule({
+      db: dbService,
+      assertWritable: () => storageMutationGate.assertWritable(),
+      files: {
+        resolve: services.fileContent.resolve,
+        readText: readMiniAppHtmlFile,
+      },
+    });
+  });
+  const miniApps = createLazyServicePort<Backend['miniApps']>(getMiniApps);
+
   const getVoice = deferModule(() => {
     const {
       createVoice,
@@ -524,6 +540,7 @@ export function createBackend(
     const agent = services.agent;
     agent.configureSkills(getSkills());
     infrastructure.agentHostDependencies.configureVoice(voice);
+    infrastructure.agentHostDependencies.configureMiniApps(miniApps);
     configuredAgent = agent;
     agent.subscribeAccepting(notifyAccepting);
     if (agent.isAccepting()) notifyAccepting();
@@ -733,6 +750,7 @@ export function createBackend(
       },
       file: createLazyServicePort<Backend['file']>(getFile),
       mcp: createLazyServicePort<Backend['mcp']>(() => services.mcpRuntime),
+      miniApps,
       models: createLazyServicePort<Backend['models']>(getModels),
       paintings: createLazyServicePort<Backend['paintings']>(getPaintings),
       permissions: createLazyServicePort<Backend['permissions']>(() => services.devicePermissions),

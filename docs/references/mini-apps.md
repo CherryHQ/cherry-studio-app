@@ -1,0 +1,193 @@
+# Mini Apps
+
+> Status: implemented in source on branch `feat/m1-mini-apps` (base `cce5bf99ec`); typecheck, Jest test execution, native builds, and simulator/device visual acceptance were intentionally skipped under this task's static-only authorization and remain pending verification.
+
+Mini Apps (**我的小应用**) turn AI-generated standalone HTML pages (produced via Cherry HTML / `write_file`) into persistent, offline-first personal tools inside Cherry Studio Mobile. Each saved Mini App owns isolated structured storage, bounded version snapshots, reversible mutation history, portable `.cherryapp` export/import, and optional Agent read/write integration from chat.
+
+## Scope And Explicit Non-Goals
+
+- **In scope:**
+  - Save any complete managed `text/html` file as a persistent Mini App (name, description, icon, badge tone, optional More Hub pin, or save as a new version of an existing Mini App) from `/files/[fileEntryId]` and Library file actions.
+  - Dedicated workspace package `@cherrystudio/mini-apps` (`packages/mini-apps`, pure TypeScript, zero React/React Native/Expo/Node-only imports).
+  - SQLite persistence via Drizzle migration `0028_mini_apps.sql` and a thin backend workflow module (`src/backend/services/miniApps`, exposed on `Backend['miniApps']`).
+  - Built-in Agent tools (`miniapp_list`, `miniapp_query`, `miniapp_mutate`, `miniapp_undo`) with native CherryUI one-tap undo receipts in chat.
+  - Full-screen sandboxed Mini App runner (`/mini-apps/[appId]`) with minimal header (Back, Edit with AI, Version History / Data Undo, More menu) and More Hub integration (`/mini-apps` module + pinned Mini App direct-launch tiles on More Hub).
+- **Explicit non-goals:**
+  - **No inline HTML sandbox rendering inside chat bubbles.** Existing `GenerativeUI` and chat transcript rendering remain untouched; chat surfaces only native CherryUI `TaskCard.Result` mutation receipts for `miniapp_mutate`.
+  - **No edits to `packages/universal`.** The frozen universal inventory stays unchanged.
+  - **No remote cloud hosting, external store, or outbound network access for Mini Apps.** Mini Apps execute strictly offline inside their sandboxed WebView.
+
+## Architecture And Package Boundary
+
+```text
+packages/mini-apps (@cherrystudio/mini-apps, pure TS, zero RN/Expo)
+  ├── types.ts            Core domain types, icon/tone vocabularies, size/retention limits
+  ├── validation.ts       Input validation, prototype-key guards, HTML title extractor, FNV-1a hash
+  ├── versioning.ts       10-version snapshot retention & rollback planner (preserves user data)
+  ├── storageProtocol.ts  Isolated per-appId KV + table query/mutation engine & undo log controller
+  ├── codec.ts            .cherryapp v1 portable JSON archive encoder/decoder with checksum
+  └── bridge.ts           Offline CSP, network lockdown, window.cherryApp injector & RPC framing
+          ▲
+          │ imported by
+          ├── src/shared/contracts/miniApps.ts         App-wide Backend['miniApps'] & tool receipt contracts
+          ├── src/backend/data/db/schemas/miniApp.ts   Drizzle SQLite tables (migration 0028_mini_apps.sql)
+          ├── src/backend/services/miniApps/           SqliteMiniAppStore + createMiniAppsModule + pub/sub
+          ├── src/backend/ai/agent/tools/miniAppTools.ts Built-in Agent tools (list/query/mutate/undo)
+          └── src/frontend/
+                ├── components/MiniAppBadge/           Shared icon badge & SaveMiniAppSheet
+                ├── hooks/miniApps/                    React Query hooks + WebView bridge controller
+                ├── features/miniApps/                 MiniAppsHubScreen, MiniAppRunnerScreen, History/Edit sheets
+                ├── features/files/ & library/         Save-as-Mini-App triggers on complete HTML files
+                ├── features/more/ & navigationShell/  Mini Apps hub tile + pinned Mini App direct-launch tiles
+                └── components/Message/parts/tools/    MiniAppMutationToolPart (native one-tap undo receipt)
+```
+
+### Dependency Rules
+
+- `packages/mini-apps/src/**` is pure TypeScript with zero imports from `react`, `react-native`, `expo`, `@expo/*`, or `@/*` app paths (enforced in [oxlint.config.mts](../../oxlint.config.mts)).
+- `src/frontend/**` accesses Mini Apps exclusively through `useBackendModule('miniApps')` wrapped by hooks in `src/frontend/hooks/miniApps/` — never touching SQLite or backend services directly.
+- Independent feature page trees (`files`, `library`, `more`, `miniApps`) never import each other; shared UI (`MiniAppBadge`, `SaveMiniAppSheet`) lives in `src/frontend/components/MiniAppBadge`.
+- All `useEffect` subscriptions and WebView message bridge wiring live inside `src/frontend/hooks/miniApps/`, keeping `src/frontend/features/miniApps/**` free of raw effects and timers per `cherry-page/no-use-effect`.
+- All UI controls use CherryUI primitives (`WebSurface`, `Button`, `Section`, `BottomSheet`, `SheetContent`, `IconPickerBottomSheet`, `ShortcutGrid`, `TaskCard`, `Tabs`, `Chip`, `Badge`, `Typography`, `Glyph`, `ContentState`, `Dialog`) and semantic design tokens with zero hardcoded colors.
+
+## Public Contracts
+
+### 1. Injected `window.cherryApp` WebView Bridge
+
+Injected before authored HTML scripts execute inside the sandboxed runner (`createMiniAppHtml` in [bridge.ts](../../packages/mini-apps/src/bridge.ts)). The object is deeply frozen (`Object.freeze`) and holds the session `nonce` privately inside its closure so user scripts cannot forge raw host messages.
+
+| Surface | Signature | Semantics |
+| --- | --- | --- |
+| `window.cherryApp.version` | `'1.0'` | Bridge protocol version |
+| `window.cherryApp.app` | `{ id, name, version }` | Immutable active Mini App metadata |
+| `window.cherryApp.theme` | `{ colorScheme: 'light' \| 'dark', tokens: MiniAppThemeColorTokens }` | Live Cherry semantic tokens; also written to `:root` as `--cherry-*` CSS custom properties and `data-cherry-theme` |
+| `window.cherryApp.onThemeChange(cb)` | `(cb: (theme) => void) => () => void` | Fires live when app light/dark theme changes |
+| `window.cherryApp.onDataChange(cb)` | `(cb: (event) => void) => () => void` | Fires when chat Agent or host mutates/undoes this app's data |
+| `window.cherryApp.kv.get(key)` | `Promise<JsonValue \| null>` | Reads one isolated KV value for this `appId` |
+| `window.cherryApp.kv.set(key, value)` | `Promise<{ mutationId: string }>` | Sets one KV value and appends an undo log entry |
+| `window.cherryApp.kv.delete(key)` | `Promise<{ mutationId: string \| null }>` | Deletes one KV key (returns `null` if absent) and logs undo inverse |
+| `window.cherryApp.kv.list(prefix?)` | `Promise<MiniAppKvEntry[]>` | Lists KV entries for this `appId`, optionally filtered by prefix |
+| `window.cherryApp.tables.listTables()` | `Promise<string[]>` | Lists table names currently storing rows for this `appId` |
+| `window.cherryApp.tables.list(table, options?)` | `Promise<MiniAppTableRow[]>` | Lists rows in `table` with optional `orderBy`, `orderDirection`, `limit`, `offset` |
+| `window.cherryApp.tables.get(table, id)` | `Promise<MiniAppTableRow \| null>` | Fetches a single row by `id` |
+| `window.cherryApp.tables.insert(table, data, id?)` | `Promise<{ row, mutationId }>` | Inserts one JSON object row and records undo inverse |
+| `window.cherryApp.tables.update(table, id, patch, options?)` | `Promise<{ row, mutationId }>` | Shallow-merges (default) or replaces row data and records undo inverse |
+| `window.cherryApp.tables.delete(table, id)` | `Promise<{ deleted, mutationId }>` | Deletes a row and records full previous row in undo inverse |
+| `window.cherryApp.tables.clear(table)` | `Promise<{ deletedCount, mutationId }>` | Clears all rows in `table` and snapshots removed rows for undo |
+| `window.cherryApp.tables.query(table, filter)` | `Promise<MiniAppTableRow[]>` | Filters rows (`where` equality/contains/numeric comparisons + sort + pagination) |
+| `window.cherryApp.undo(mutationId?)` | `Promise<MiniAppUndoResult>` | Reverts the specified or latest non-undone data mutation for this `appId` |
+| `window.cherryApp.notify(message, tone?)` | `void` | Shows a bounded native Cherry toast notification (`default \| success \| danger`) |
+
+### 2. Built-In Agent Tools
+
+Registered in [builtInTool.ts](../../src/shared/data/types/builtInTool.ts), [builtInToolTitles.ts](../../src/shared/data/types/builtInToolTitles.ts), and [miniAppTools.ts](../../src/backend/ai/agent/tools/miniAppTools.ts). All four are deferred tools discovered via tool search and enforce portable JSON Schema (`assertPortableToolSchema`).
+
+| Tool | Approval | Effect | Purpose |
+| --- | --- | --- | --- |
+| `miniapp_list` | `auto` | `read` | Lists saved Mini Apps (ID, name, description, version, pinned state, table names) with optional `query` filter |
+| `miniapp_query` | `auto` | `read` | Reads KV (`kv_get`, `kv_list`) or table data (`tables_list`, `table_get`, `table_list`, `table_query`) scoped strictly to one `app_id` |
+| `miniapp_mutate` | `ask` | `write` | Executes one validated KV/table write (`kv_set`, `kv_delete`, `table_insert`, `table_update`, `table_delete`, `table_clear`) as `actor: 'agent'` and returns a structured undoable receipt |
+| `miniapp_undo` | `ask` | `write` | Reverts a specific `mutation_id` or the latest un-undone mutation for `app_id` |
+
+When `miniapp_mutate` resolves with `status: 'mutated'`, `partitionMessageParts` promotes the completed receipt into the message body and `MiniAppMutationToolPart` renders a native CherryUI `TaskCard.Result` with a one-tap **Undo** button (`miniApps.undoMutation`) and an **Open** button (`/mini-apps/[appId]`).
+
+## Persistence, Versioning, And Undo Model
+
+### SQLite Tables (`0028_mini_apps.sql`)
+
+Defined in [miniApp.ts](../../src/backend/data/db/schemas/miniApp.ts) and migrated via [0028_mini_apps.sql](../../migrations/sqlite-drizzle/0028_mini_apps.sql). Because all five tables live inside `cherry.db`, existing SQLite backup/restore normalization ([backupDatabase.ts](../../src/backend/data/db/backupDatabase.ts)) automatically preserves Mini Apps, their versions, their isolated data, and their undo logs.
+
+1. **`mini_app`**: Primary metadata (`id`, `name`, `description`, `icon`, `tone`, `pinned_to_more`, soft `source_file_entry_id`, `source_filename`, `current_version`, `latest_html_hash`, `created_at`, `updated_at`). `source_file_entry_id` is intentionally non-FK so trashing or deleting the original HTML file never breaks or deletes a saved Mini App.
+2. **`mini_app_version`**: Versioned HTML snapshots (`id`, `app_id` FK cascade, `version`, `html`, `html_hash`, `summary`, `source_file_entry_id`, `restored_from_version`, `created_at`) with unique `(app_id, version)`.
+3. **`mini_app_kv`**: Isolated key-value store with composite primary key `(app_id, key)`, FK cascade on `app_id`.
+4. **`mini_app_table_row`**: Isolated lightweight document tables with composite primary key `(app_id, table_name, row_id)`, FK cascade on `app_id`, indexed on `(app_id, table_name, updated_at)`.
+5. **`mini_app_mutation_log`**: Ordered undo ledger (`id`, `app_id` FK cascade, `actor`, `summary`, `op`, `inverse`, `undone_at`, `created_at`) indexed on `(app_id, created_at)`.
+
+### Version Snapshot Retention And Rollback
+
+- Saving a new HTML version increments `current_version` monotonically (`currentVersion + 1`), inserts the snapshot inside a single `dbService.withWriteTx` transaction, and prunes any older snapshots beyond the newest **10 versions** (`MINI_APP_MAX_VERSIONS = 10`).
+- **Rollback preserves all user data:** rolling back to version `V` copies version `V`'s HTML into a new head version (`currentVersion + 1`, `restoredFromVersion: V`) inside `mini_app_version` and updates `mini_app.current_version`, **without touching `mini_app_kv`, `mini_app_table_row`, or `mini_app_mutation_log`**. Because rollback appends a new head version, the rollback itself is reversible.
+
+### Mutation Undo Model
+
+- Every KV or table write captures its exact pre-mutation inverse inside the same SQLite write transaction (`withWriteTx`):
+  - `kv.set` on new key → inverse `kv.delete`; on existing key → inverse `kv.restore(previousValue)`.
+  - `kv.delete` on existing key → inverse `kv.restore(previousValue)`; on absent key → no-op (no log row).
+  - `table.insert` → inverse `table.deleteRow(table, rowId)`.
+  - `table.update` → inverse `table.restoreRows(table, [previousRow])`.
+  - `table.delete` / `table.clear` → inverse `table.restoreRows(table, removedRows)`.
+- `undoMutation(appId, mutationId?)` validates `entry.appId === appId`, rejects double-undo (`already_undone`), replays the exact inverse inside one write transaction, and marks `undone_at`.
+- Mutation logs retain the latest **100 entries** per app (`MINI_APP_MAX_MUTATION_LOG = 100`).
+
+### `.cherryapp` Portable Archive Codec
+
+- Single UTF-8 JSON file (`*.cherryapp`) validated by `encodeCherryAppArchive` / `decodeCherryAppArchive` in [codec.ts](../../packages/mini-apps/src/codec.ts).
+- Carries `format: 'cherry-mini-app'`, `formatVersion: 1`, `manifest`, active `html`, optional version history (capped at 10), optional `data` (`kv` + `tables`), and an FNV-1a integrity `checksum`.
+- Export uses the existing `shareTextFile` helper ([shareFile.ts](../../src/frontend/appShell/fileExport/shareFile.ts)); import reads a picked `.cherryapp` file via `expo-document-picker` and `readFileText`, validates checksum and quotas, and installs it under a fresh local `appId` so imported apps never collide with existing data.
+
+## Security And Offline Isolation
+
+1. **Offline CSP Lockdown:** `createMiniAppHtml` prepends a strict `<meta http-equiv="Content-Security-Policy">` (`default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';`) so Mini Apps cannot phone home, load remote scripts/tracking pixels, submit forms, or nest iframes.
+2. **Runtime Network API Lockdown:** Before authored scripts execute, the injected bootstrap shadows `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `navigator.sendBeacon`, and `window.open` with non-writable stubs that reject/throw an explicit offline-sandbox error.
+3. **WebView Container Hardening:** The runner wraps `WebSurface` with `baseUrl: 'https://mini-app.invalid/'`, `incognito`, `sharedCookiesEnabled={false}`, `thirdPartyCookiesEnabled={false}`, `allowFileAccess={false}`, `allowFileAccessFromFileURLs={false}`, `allowUniversalAccessFromFileURLs={false}`, `geolocationEnabled={false}`, `mediaCapturePermissionGrantType="deny"`, `javaScriptCanOpenWindowsAutomatically={false}`, `setSupportMultipleWindows={false}`, and an `onShouldStartLoadWithRequest` gate that allows only `about:blank`, `https://mini-app.invalid/`, and same-document `#` fragments.
+4. **Nonce-Authenticated Bridge & Method Allowlist:** Each mount generates a fresh random UUID `nonce` captured privately in the bridge closure. Host `onMessage` rejects payloads over 512 KiB, verifies exact `nonce`, validates RPC method and parameters through `@cherrystudio/mini-apps`, and ALWAYS binds the request to the host-owned `appId` (the WebView never chooses or supplies an `appId`).
+5. **Per-`appId` Storage Isolation:** Every SQL query and composite primary key includes `app_id`. Cross-app reads, writes, or undos are structurally impossible from `window.cherryApp`, and `undoMutation` verifies `entry.appId === appId`.
+6. **Input & Archive Hygiene:** Prototype-pollution keys (`__proto__`, `constructor`, `prototype`) are rejected in table rows, filters, and `.cherryapp` archives. Strict byte limits bound HTML (`2 MiB`), KV/row payloads (`256 KiB`), archive imports (`6 MiB`), and bridge responses.
+
+## Files Changed And Audit Checklist
+
+### Core Package & Workspace Wiring
+- `packages/mini-apps/package.json`, `packages/mini-apps/README.md`
+- `packages/mini-apps/src/{types,validation,versioning,storageProtocol,codec,bridge,index}.ts`
+- `packages/mini-apps/src/__tests__/{codec,bridge,storageProtocol,versioning}.test.ts`
+- `package.json` (`dependencies` + `expo.doctor.reactNativeDirectoryCheck.exclude`), `tsconfig.json`, `jest.config.js`, `oxlint.config.mts`, `docs/references/shared-building-blocks.md`
+
+### Backend, Persistence & Agent Tools
+- `src/backend/data/db/schemas/miniApp.ts`, `src/backend/data/db/schemas/index.ts`
+- `migrations/sqlite-drizzle/0028_mini_apps.sql`, `migrations/sqlite-drizzle/meta/_journal.json`, `src/backend/data/db/migrations.ts`
+- `src/shared/contracts/miniApps.ts`, `src/shared/contracts/backend.ts`, `src/shared/contracts/index.ts`
+- `src/backend/services/miniApps/{SqliteMiniAppStore,createMiniAppsModule,readMiniAppHtmlFile,index}.ts`
+- `src/backend/services/miniApps/__tests__/miniAppsModule.test.ts`
+- `src/bootstrap/composition/createBackend.ts`, `src/bootstrap/runtime/__tests__/createAppBootstrapRuntime.test.ts`, `src/backend/ai/agent/host/AgentHostDependencies.ts`
+- `src/backend/ai/agent/tools/miniAppTools.ts`, `src/backend/ai/agent/tools/builtInToolSource.ts`, `src/backend/ai/agent/tools/__tests__/{miniAppTools,builtInToolSource}.test.ts`
+- `src/shared/data/types/builtInTool.ts`, `src/shared/data/types/builtInToolTitles.ts`
+
+### Frontend UI, Navigation, Receipts & Locales
+- `packages/app-icons/src/icons/{nav-mini-apps,nav-mini-apps-filled}.tsx`
+- `packages/ui/src/components/shortcut-grid/shortcut-grid.tsx`, `packages/ui/src/components/index.ts` (`secondaryTitle`/`secondaryChildren` + `ShortcutGrid.StaticTile`)
+- `src/shared/data/preference/preferenceSchema.ts` (`'miniApps'` in `NAVIGATION_PINNABLE_TAB_IDS`)
+- `src/frontend/appShell/navigationShell/{navRouteManifest,dockTabs,NavIcon,NavCardBadge}.ts(x)` + `MainTabsNavigator/{MainTabsNavigator,MainTabsNavigator.ios}.tsx` + updated tests (`dockTabs.test.ts`, `mainTabStackLayouts.test.tsx`, `MainTabsNavigator.ios.test.tsx`, `sidebarDestination.test.ts`)
+- `src/frontend/appShell/feedback/feedbackContext.ts`
+- `src/frontend/data/queryKeys/{miniApps,index}.ts`
+- `src/frontend/components/MiniAppBadge/{miniAppIcons,MiniAppBadge,SaveMiniAppSheet,index}.ts(x)`
+- `src/frontend/hooks/miniApps/{readMiniAppArchiveFile,useMiniApps,useMiniAppWebViewBridge,index}.ts`
+- `src/frontend/features/miniApps/{MiniAppsHubScreen,MiniAppRunnerScreen,index}.ts(x)` + `components/{MiniAppHistorySheet,MiniAppEditSheet}.tsx`
+- `src/frontend/features/files/components/FileTextViewer.tsx`
+- `src/frontend/features/library/{FileLibraryScreen.tsx,hooks/useFileLibraryItemActions.ts,__tests__/FileLibraryScreen.test.tsx}`
+- `src/frontend/features/more/MoreScreen.tsx` + `__tests__/MoreScreen.test.tsx`
+- `src/frontend/components/Message/parts/{partitionMessageParts.ts,tools/toolPartState.ts,tools/ToolPartRenderer.tsx,tools/builtInTool/definitions.ts,tools/MiniAppMutationToolPart.tsx,tools/__tests__/MiniAppMutationToolPart.test.tsx,tools/__tests__/ToolPartRenderer.test.tsx}`
+- `src/app/_layout.tsx`, `src/app/mini-apps/[appId].tsx`, `src/app/(drawer)/(content)/(main)/(tabs)/mini-apps/{_layout,index}.tsx`
+- All 13 locale catalogs in `src/frontend/i18n/locales/*.json`
+
+### Audit Checklist
+- [x] Pure TS package `@cherrystudio/mini-apps` contains zero RN/Expo/Node-only imports and is guarded by Oxlint boundary rules.
+- [x] `packages/universal` is untouched and inline chat HTML rendering is not introduced.
+- [x] SQLite Drizzle schema matches `0028_mini_apps.sql` table names, column nullability, composite PKs, named indexes, and `ON DELETE CASCADE` FKs.
+- [x] Version rollback preserves user KV and table data; retention caps snapshots at 10.
+- [x] Every mutation records a deterministic inverse and prevents double-undo or cross-app undo.
+- [x] WebView enforces offline CSP, runtime network lockdown, nonced bridge, disabled file/cookie/media access, and navigation blocking.
+- [x] Built-in tools (`miniapp_list`, `miniapp_query`, `miniapp_mutate`, `miniapp_undo`) have portable schemas, titles, icons, and native one-tap undo receipts.
+- [x] All 13 locale catalogs updated with sorted flat keys and zero placeholders.
+- [x] Static checks (`npx oxlint`, `npx oxfmt --check`, `git diff --check`) verified clean.
+
+## Intentionally Skipped Checks
+
+Per the active task's strict static-only authorization guardrails, the following checks were **NOT executed** by the author and must be run in authorized verification:
+
+- `pnpm install` (workspace link generation for `@cherrystudio/mini-apps`; TypeScript/Jest path mappings were added in `tsconfig.json` and `jest.config.js` so typecheck and Jest can resolve the package before install, while Metro bundling on device requires `pnpm install`).
+- `pnpm typecheck` / `pnpm typecheck:app`
+- `pnpm test` / `jest` (including `packages/mini-apps/src/__tests__/*`, `src/backend/services/miniApps/__tests__/*`, `src/backend/ai/agent/tools/__tests__/miniAppTools.test.ts`, `schemaSqlEquivalence.test.ts`, `migrations.test.ts`, `navRouteManifest.test.ts`, `dockTabs.test.ts`, `NavIcon.test.tsx`, `MoreScreen.test.tsx`, and `builtInToolSource.test.ts`)
+- `pnpm check:changed` / `pnpm i18n:check` / `pnpm design:check` / `pnpm docs:check-links` / `pnpm ui:check-boundaries`
+- Native builds, simulator runs, and Light/Dark/Reduce-Motion device visual verification.
+
+Related: [File Preview And Viewer](./file-preview-and-viewer.md), [Code Organization](./code-organization.md), [Shared Building Blocks](./shared-building-blocks.md), [Design Spec](../../DESIGN.md).

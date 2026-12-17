@@ -1365,6 +1365,13 @@ describe('createSystemCapabilitySource', () => {
           servers: { list: jest.fn(), getById: jest.fn() },
           mutations: { createServer: jest.fn(), updateServer: jest.fn() },
         },
+        miniApps: {
+          get: jest.fn(),
+          list: jest.fn(),
+          mutateData: jest.fn(),
+          queryData: jest.fn(),
+          undoMutation: jest.fn(),
+        },
         ssh: {
           isAvailable: () => true,
           listAgentConnections: async () => [],

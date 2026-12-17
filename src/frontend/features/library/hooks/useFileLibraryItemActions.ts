@@ -13,8 +13,17 @@ export type LibrarySelection =
   | { kind: 'folder'; folder: FileFolder }
   | { kind: 'file'; file: LibraryFile };
 
+function isHtmlLibraryFile(file: LibraryFile): boolean {
+  const mediaType = file.entry.mediaType.toLowerCase();
+  if (mediaType.includes('html')) return true;
+  return /\.(html?|xhtml)$/i.test(file.name);
+}
+
 /** Row menus own file actions; transcription runs in the library’s cancellable progress panel. */
-export function useFileLibraryItemActions(onTranscribe: (file: LibraryFile) => void) {
+export function useFileLibraryItemActions(
+  onTranscribe: (file: LibraryFile) => void,
+  onSaveMiniApp?: (file: LibraryFile) => void,
+) {
   const { t } = useTranslation();
   const { toast } = useToast();
   const { alert } = useAlert();
@@ -141,6 +150,16 @@ export function useFileLibraryItemActions(onTranscribe: (file: LibraryFile) => v
             },
           ]
         : []),
+      ...(selection.kind === 'file' && isHtmlLibraryFile(selection.file) && onSaveMiniApp
+        ? [
+            {
+              id: 'save-mini-app',
+              label: t('miniApps.save.action'),
+              disabled: isPending || isDeletionPending,
+              onPress: () => onSaveMiniApp(selection.file),
+            },
+          ]
+        : []),
       ...(selection.kind === 'file' && isAudioMediaType(selection.file.entry.mediaType)
         ? [
             {
@@ -175,6 +194,7 @@ export function useFileLibraryItemActions(onTranscribe: (file: LibraryFile) => v
       enterEditing,
       isDeletionPending,
       isPending,
+      onSaveMiniApp,
       onTranscribe,
       rename,
       selectIds,

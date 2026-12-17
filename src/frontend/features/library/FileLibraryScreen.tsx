@@ -15,6 +15,7 @@ import {
 } from '@/frontend/components/FileFolderBreadcrumbs';
 import { FileFolderPicker, useCreateFileFolder } from '@/frontend/components/FileFolderPicker';
 import { InlineSearch } from '@/frontend/components/InlineSearch';
+import { SaveMiniAppSheet } from '@/frontend/components/MiniAppBadge';
 import {
   SelectionProvider,
   useSelectionActions,
@@ -22,6 +23,7 @@ import {
 } from '@/frontend/components/Selection';
 import { useQuery } from '@/frontend/data/hooks';
 import { useDebouncedValue } from '@/frontend/hooks/useDebouncedValue';
+import type { LibraryFile } from '@/shared/data/types/fileLibrary';
 
 import { AudioTranscriptionSheet } from './components/AudioTranscriptionSheet';
 import { FileLibraryList } from './components/FileLibraryList';
@@ -47,8 +49,9 @@ function FileLibraryScreenBody() {
   const [browseMode, setBrowseMode] = useState<FileLibraryBrowseMode>('recent');
   const isBrowsingFolders = browseMode === 'folders';
   const [folderId, setFolderId] = useState<string | null>(null);
+  const [miniAppSource, setMiniAppSource] = useState<LibraryFile | null>(null);
   const transcription = useAudioTranscription();
-  const itemActions = useFileLibraryItemActions(transcription.start);
+  const itemActions = useFileLibraryItemActions(transcription.start, setMiniAppSource);
   const { moving } = itemActions;
   const folders = useQuery('/files/folders');
   const { requestCreate, isCreating } = useCreateFileFolder(isBrowsingFolders ? folderId : null);
@@ -256,6 +259,17 @@ function FileLibraryScreenBody() {
           selectedFolderId={
             moving.kind === 'folder' ? moving.folder.parentId : moving.file.folderId
           }
+        />
+      ) : null}
+      {miniAppSource ? (
+        <SaveMiniAppSheet
+          defaultName={miniAppSource.name.replace(/\.(html?|xhtml)$/i, '')}
+          fileEntryId={miniAppSource.entry.id}
+          onClose={() => setMiniAppSource(null)}
+          onSaved={(saved) =>
+            router.push({ pathname: '/mini-apps/[appId]', params: { appId: saved.id } })
+          }
+          open
         />
       ) : null}
     </>

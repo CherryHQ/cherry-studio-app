@@ -50,6 +50,7 @@ export const MORE_MODULE_IDS: readonly MoreModuleId[] = [
   'skills',
   'drawings',
   'files',
+  'miniApps',
   'mcp',
   'plugins',
   'builtinTools',
