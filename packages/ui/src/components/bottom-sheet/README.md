@@ -151,7 +151,9 @@ with `active={false}` on the covered sheet and `size="full"` on the child.
 `size="content"` wraps short content in a scroll view and measures the body, handle/header, footer
 and safe-area space, capped at the available height. Fixed and semantic sizes remain available.
 `initialFocusRef` selects the first focus target; `returnFocusRef` restores focus after dismissal.
-`onClose` reports an interactive dismissal once it settles. `onClosed` also runs for controlled
-closures, after focus restoration, so a caller can wait before opening a native picker or focusing
-its input. An overlay allocates its native portal on first opening and then keeps its content
-mounted during controlled hiding, preserving scroll state across file previews.
+`onDismissStart` runs synchronously when a user dismissal starts (close button, scrim tap, swipe
+down, or Back/Escape), before the close motion settles, so callers can abort in-flight work
+immediately. `onClose` reports an interactive dismissal once it settles. `onClosed` also runs for
+controlled closures, after focus restoration, so a caller can wait before opening a native picker or
+focusing its input. An overlay allocates its native portal on first opening and then keeps its
+content mounted during controlled hiding, preserving scroll state across file previews.
