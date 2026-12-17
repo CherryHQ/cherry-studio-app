@@ -1709,8 +1709,9 @@ Use `Offer` to keep the controls visible while plan details scroll. `Tabs varian
 presents a choice with equal-width targets. `Offer.Consent` gives the checkbox its own
 accessible label and hit area. Only the checkbox toggles consent. Keep linked terms in the
 adjacent text so opening a document leaves the decision unchanged.
-`Order` owns the receipt, confirmation status and back affordance. A new quote, consent,
-payment capability, store activity, legal links and all amounts remain host decisions.
+`Order` owns the checkout `Sheet`, receipt, loading state, confirmation status and policy link. A
+new quote, consent, payment capability, store activity, legal links and all amounts remain host
+decisions.
 
 `Usage` shares the account mark and remaining-balance tracks between detail and overview.
 Use `Usage.Comparison` with a number only when a comparison is available. The host owns
