@@ -35,10 +35,8 @@ export function DrawerRow({
   return (
     <View
       className={cn(
-        'flex-row items-center py-2.5',
-        pressSurface.list.itemRadiusClassName,
+        'relative flex-row items-center py-2.5',
         pressed !== undefined && 'w-full',
-        pressed && 'bg-sidebar-accent',
         disabled && 'opacity-40',
       )}
       style={{
@@ -47,6 +45,15 @@ export function DrawerRow({
         paddingRight: flushEnd ? 0 : SIDEBAR_ROW_INSET,
       }}
     >
+      {pressed ? (
+        <View
+          pointerEvents="none"
+          className={cn(
+            'absolute inset-x-0 inset-y-0.5 bg-sidebar-accent',
+            pressSurface.list.itemRadiusClassName,
+          )}
+        />
+      ) : null}
       {leading}
       <Inline gap="compact" size="remaining">
         {children}

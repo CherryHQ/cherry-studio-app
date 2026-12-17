@@ -46,8 +46,14 @@ export function DrawerBranchLeading({ leading, depth }: { leading?: ReactNode; d
   );
 }
 
+export type DrawerBranchCanvasOptions = { pressed?: boolean };
+export type DrawerBranchRenderCanvas = (
+  content: ReactNode,
+  options?: DrawerBranchCanvasOptions,
+) => ReactNode;
+
 type DrawerBranchFrameProps = {
-  children: (renderCanvas: (content: ReactNode) => ReactNode) => ReactNode;
+  children: (renderCanvas: DrawerBranchRenderCanvas) => ReactNode;
   position?: DrawerBranchPosition;
   leading?: ReactNode;
   selected?: boolean;
@@ -81,7 +87,23 @@ const sidebarRowFrameClassName = cn(
   'relative min-h-11 flex-row items-stretch',
   pressSurface.list.itemRadiusClassName,
 );
-const renderFlatCanvas = (content: ReactNode) => content;
+const renderFlatCanvas: DrawerBranchRenderCanvas = (content, options) =>
+  options === undefined ? (
+    content
+  ) : (
+    <View className="relative">
+      {options.pressed ? (
+        <View
+          pointerEvents="none"
+          className={cn(
+            'absolute inset-x-0 inset-y-0.5 bg-sidebar-accent',
+            pressSurface.list.itemRadiusClassName,
+          )}
+        />
+      ) : null}
+      {content}
+    </View>
+  );
 
 function FlatSidebarRowFrame({
   children,
@@ -133,16 +155,27 @@ function PositionedDrawerBranchFrame({
         className="min-w-0 flex-1 overflow-hidden"
         onLayout={(event) => width.set(event.nativeEvent.layout.width)}
       >
-        {children((content) => (
-          <Animated.View className="relative" style={canvasStyle}>
-            {content}
-            <DrawerBranchRail
-              position={position}
-              height={height}
-              leading={Boolean(leading)}
-              selected={selected}
-            />
-          </Animated.View>
+        {children((content, options) => (
+          <View className="relative">
+            {options?.pressed ? (
+              <View
+                pointerEvents="none"
+                className={cn(
+                  'absolute inset-x-0 inset-y-0.5 bg-sidebar-accent',
+                  pressSurface.list.itemRadiusClassName,
+                )}
+              />
+            ) : null}
+            <Animated.View className="relative" style={canvasStyle}>
+              {content}
+              <DrawerBranchRail
+                position={position}
+                height={height}
+                leading={Boolean(leading)}
+                selected={selected}
+              />
+            </Animated.View>
+          </View>
         ))}
       </View>
       {disclosure}

@@ -940,21 +940,33 @@ function SidebarSessionChildren({
     activePath.find((item) => item.forkedFromSessionId === parent.ref.sessionId),
   );
   const rowLeading = <Drawer.Indent leading={leading} depth={depth} />;
-  const footer = query.isError ? (
-    <LoadMore leading={rowLeading} label={t('common.retry')} onPress={() => void query.refetch()} />
-  ) : query.hasNextPage ? (
-    <LoadMore
-      leading={rowLeading}
-      disabled={query.isFetchingNextPage}
-      onPress={() => void query.fetchNextPage()}
-    />
-  ) : query.isLoading ? (
-    <Drawer.Row leading={rowLeading}>
-      <Typography.Description fit="remaining" numberOfLines={1}>
-        {t('session.list.loading')}
-      </Typography.Description>
-    </Drawer.Row>
-  ) : null;
+  const hasFooter = query.isError || query.hasNextPage || query.isLoading;
+  const renderFooter = (
+    renderCanvas: (content: ReactNode, options?: { pressed?: boolean }) => ReactNode,
+  ) =>
+    query.isError ? (
+      <LoadMore
+        leading={rowLeading}
+        label={t('common.retry')}
+        onPress={() => void query.refetch()}
+        renderCanvas={renderCanvas}
+      />
+    ) : query.hasNextPage ? (
+      <LoadMore
+        leading={rowLeading}
+        disabled={query.isFetchingNextPage}
+        onPress={() => void query.fetchNextPage()}
+        renderCanvas={renderCanvas}
+      />
+    ) : query.isLoading ? (
+      renderCanvas(
+        <Drawer.Row leading={rowLeading}>
+          <Typography.Description fit="remaining" numberOfLines={1}>
+            {t('session.list.loading')}
+          </Typography.Description>
+        </Drawer.Row>,
+      )
+    ) : null;
   return (
     <>
       {onSelect ? null : (
@@ -972,7 +984,7 @@ function SidebarSessionChildren({
           onSelect={onSelect}
           depth={depth}
           ancestorContinuations={ancestorContinuations}
-          hasFollowingSibling={index < sessions.length - 1 || Boolean(footer)}
+          hasFollowingSibling={index < sessions.length - 1 || hasFooter}
           activeChatSource={activeChatSource}
           activePath={activePath}
           openTeam={openTeam}
@@ -980,12 +992,14 @@ function SidebarSessionChildren({
           visible={visible}
         />
       ))}
-      {footer ? (
+      {hasFooter ? (
         <Drawer.Branch
           position={{ kind: 'continuation', depth, ancestorContinuations }}
           leading={leading}
         >
-          {(renderCanvas) => renderCanvas(<Drawer.Inset role="content">{footer}</Drawer.Inset>)}
+          {(renderCanvas) => (
+            <Drawer.Inset role="content">{renderFooter(renderCanvas)}</Drawer.Inset>
+          )}
         </Drawer.Branch>
       ) : null}
     </>
@@ -1084,10 +1098,11 @@ function DestinationSessionRow({
                         leading
                       )
                     }
-                    pressed={pressed}
+                    pressed={false}
                   >
                     <SidebarSessionContent title={session.title} status={status} />
                   </Drawer.Row>,
+                  { pressed },
                 )
               }
             </Drawer.Button>
@@ -1247,7 +1262,9 @@ const SidebarSessionRow = memo(function SidebarSessionRow({
       },
     });
   }
-  const renderRow = (renderCanvas: (content: ReactNode) => ReactNode) => (
+  const renderRow = (
+    renderCanvas: (content: ReactNode, options?: { pressed?: boolean }) => ReactNode,
+  ) => (
     <ContextMenu.Trigger
       accessibilityLabel={accessibilityLabel}
       accessibilityValue={
@@ -1277,7 +1294,7 @@ const SidebarSessionRow = memo(function SidebarSessionRow({
             leading={
               position ? <Drawer.Indent leading={leading} depth={position.depth} /> : leading
             }
-            pressed={pressed}
+            pressed={false}
           >
             <SidebarSessionContent
               isCloud={isCloud}
@@ -1294,6 +1311,7 @@ const SidebarSessionRow = memo(function SidebarSessionRow({
               </Drawer.Selection>
             ) : null}
           </Drawer.Row>,
+          { pressed },
         )
       }
     </ContextMenu.Trigger>
@@ -1392,12 +1410,14 @@ function LoadMore({
   disabled,
   leading,
   label,
+  renderCanvas,
   testID,
 }: {
   onPress(): void;
   disabled?: boolean;
   leading?: ReactNode;
   label?: string;
+  renderCanvas?: (content: ReactNode, options?: { pressed?: boolean }) => ReactNode;
   testID?: string;
 }) {
   const { t } = useTranslation();
@@ -1410,13 +1430,16 @@ function LoadMore({
       disabled={disabled}
       onPress={onPress}
     >
-      {({ pressed }) => (
-        <Drawer.Row pressed={pressed} leading={leading}>
-          <Typography.Description fit="remaining" numberOfLines={1}>
-            {label ?? t('session.list.loadMore')}
-          </Typography.Description>
-        </Drawer.Row>
-      )}
+      {({ pressed }) => {
+        const row = (
+          <Drawer.Row pressed={renderCanvas ? false : pressed} leading={leading}>
+            <Typography.Description fit="remaining" numberOfLines={1}>
+              {label ?? t('session.list.loadMore')}
+            </Typography.Description>
+          </Drawer.Row>
+        );
+        return renderCanvas ? renderCanvas(row, { pressed }) : row;
+      }}
     </Drawer.Button>
   );
 }
