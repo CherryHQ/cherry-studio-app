@@ -81,6 +81,15 @@ function cloneJson<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
+function setOwnProperty<T>(target: Record<string, T>, key: string, value: T): void {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+}
+
 function defaultMiniAppsRoot(): readonly string[] {
   return [Paths.document.uri, 'mini-apps'];
 }
@@ -299,7 +308,7 @@ function createDataStorageTx(
 
     async setKv(appId, entry) {
       const data = await loadData(appId, true);
-      data.kv[entry.key] = cloneJson(entry);
+      setOwnProperty(data.kv, entry.key, cloneJson(entry));
     },
 
     async deleteKv(appId, key) {
@@ -332,8 +341,10 @@ function createDataStorageTx(
 
     async upsertTableRow(appId, row) {
       const data = await loadData(appId, true);
-      if (!Object.hasOwn(data.tables, row.table)) data.tables[row.table] = {};
-      data.tables[row.table]![row.id] = cloneJson(row);
+      if (!Object.hasOwn(data.tables, row.table)) {
+        setOwnProperty(data.tables, row.table, {});
+      }
+      setOwnProperty(data.tables[row.table]!, row.id, cloneJson(row));
     },
 
     async deleteTableRow(appId, table, id) {

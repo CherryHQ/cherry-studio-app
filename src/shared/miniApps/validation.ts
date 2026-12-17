@@ -194,7 +194,7 @@ export function validateTableName(table: unknown): string {
 }
 
 export function validateRowId(id: unknown): string {
-  return validateBoundedToken(id, 'Row id', MINI_APP_MAX_ROW_ID_LENGTH);
+  return validateBoundedToken(id, 'Row id', MINI_APP_MAX_ROW_ID_LENGTH, true);
 }
 
 function sanitizeJsonValueInternal(value: unknown, depth: number): MiniAppJsonValue {

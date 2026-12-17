@@ -243,4 +243,28 @@ describe('FileMiniAppStore (filesystem layout, atomicity, and concurrency)', () 
       cleanup();
     }
   });
+
+  test('rejects reserved prototype keys as row ids without mutating table maps', async () => {
+    const { store, storage, cleanup } = setup();
+    try {
+      const app = await store.saveAppVersion({ name: 'Notes', html: '<html>notes</html>' });
+      for (const reservedId of ['__proto__', 'constructor', 'prototype']) {
+        await expect(
+          storage.mutate(
+            app.id,
+            { kind: 'table.insert', table: 'notes', id: reservedId, data: { title: 'x' } },
+            { actor: 'app' },
+          ),
+        ).rejects.toMatchObject({ code: 'invalid_input' });
+      }
+      expect(await storage.query(app.id, { kind: 'table.list', table: 'notes' })).toEqual({
+        kind: 'table.list',
+        table: 'notes',
+        rows: [],
+        total: 0,
+      });
+    } finally {
+      cleanup();
+    }
+  });
 });
