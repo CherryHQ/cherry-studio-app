@@ -72,4 +72,38 @@ describe('createTabBarNavigationCoordinator', () => {
     expect(coordinator.getEffectiveValue()).toBe('agents');
     coordinator.cancel();
   });
+
+  it('defers rollback while a navigation transition is still pending and avoids bouncing on slow commits', () => {
+    const onReconcile = jest.fn();
+    const coordinator = createTabBarNavigationCoordinator<'chat' | 'agents' | 'more'>('chat', {
+      onReconcile,
+      reconcileMs: 320,
+    });
+    const run = jest.fn();
+
+    coordinator.scheduleNavigation('agents', run, { immediate: true, isTabSwitch: true });
+    coordinator.setTransitionPending(true);
+
+    jest.advanceTimersByTime(500);
+    expect(onReconcile).not.toHaveBeenCalled();
+    expect(coordinator.getEffectiveValue()).toBe('agents');
+
+    // Slow commit succeeds before transition finishes settling: no bounce-back.
+    coordinator.syncCommittedValue('agents');
+    coordinator.setTransitionPending(false);
+    expect(onReconcile).not.toHaveBeenCalled();
+    expect(coordinator.getEffectiveValue()).toBe('agents');
+
+    // If the transition finishes after the timeout without committing, reconcile runs immediately.
+    coordinator.scheduleNavigation('more', run, { immediate: true, isTabSwitch: true });
+    coordinator.setTransitionPending(true);
+    jest.advanceTimersByTime(400);
+    expect(onReconcile).not.toHaveBeenCalled();
+
+    coordinator.setTransitionPending(false);
+    expect(onReconcile).toHaveBeenCalledTimes(1);
+    expect(onReconcile).toHaveBeenCalledWith('agents');
+    expect(coordinator.getEffectiveValue()).toBe('agents');
+    coordinator.cancel();
+  });
 });

@@ -11,6 +11,8 @@ import {
   createChatComposerHandoff,
   createNewConversationHref,
   parseChatRoute,
+  useIsChatFocused,
+  useOptionalChatSource,
   useStartNewChat,
 } from '@/frontend/appShell/navigation/chat';
 import { AgentAvatar } from '@/frontend/components/Avatar';
@@ -82,12 +84,16 @@ export function MainHeaderAgentLabel({
   pressed?: boolean;
 }) {
   const { t } = useTranslation();
+  const chatSource = useOptionalChatSource();
+  const chatFocused = useIsChatFocused();
+  const animated = chatSource ? chatFocused : true;
   const label = agent.isCloud ? `${agent.name}, ${t('teamAgent.cloudExecution')}` : agent.name;
   return (
     <AvatarNamePill.Stack
       avatar={
         <AgentAvatar
           accessibilityLabel={label}
+          animated={animated}
           avatar={agent.avatar}
           badge={agent.isCloud ? <CloudMark /> : undefined}
           cherryState={agentActivity}

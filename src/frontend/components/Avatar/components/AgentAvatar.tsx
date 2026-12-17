@@ -100,9 +100,10 @@ function AgentMirrorAvatar({
 
   const effectiveCherryState = cherryState !== 'idle' ? cherryState : (tapState ?? 'idle');
   const isMirrorActive =
-    effectiveCherryState === 'thinking' ||
-    effectiveCherryState === 'searching' ||
-    effectiveCherryState === 'running';
+    animated &&
+    (effectiveCherryState === 'thinking' ||
+      effectiveCherryState === 'searching' ||
+      effectiveCherryState === 'running');
   const mirrorUnit = Math.min(avatarMetrics.mirror.width, avatarMetrics.mirror.height);
 
   return (

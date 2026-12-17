@@ -1,14 +1,15 @@
 import { NavigationDock } from '@cherrystudio/ui/components';
 
-import { useNavigationShell } from './state';
+import { useNavigationShell, useNavigationShellLayout } from './state';
 import { useNavigationDock } from './useNavigationDock';
 
 export function VerticalNavRail() {
-  const shell = useNavigationShell();
-  if (shell.isOnboardingBlocking || shell.shellMode !== 'vertical-rail') return null;
-  return <VerticalNavRailContent shell={shell} />;
+  const { isOnboardingBlocking, shellMode } = useNavigationShellLayout();
+  if (isOnboardingBlocking || shellMode !== 'vertical-rail') return null;
+  return <VerticalNavRailContent />;
 }
-function VerticalNavRailContent({ shell }: { shell: ReturnType<typeof useNavigationShell> }) {
+function VerticalNavRailContent() {
+  const shell = useNavigationShell();
   const dock = useNavigationDock(shell, shell.isVerticalRailVisible);
   return <NavigationDock.Rail {...dock} />;
 }

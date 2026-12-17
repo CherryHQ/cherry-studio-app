@@ -4,13 +4,13 @@ import {
   memo,
   type ReactNode,
   type RefObject,
-  startTransition,
   useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  useTransition,
 } from 'react';
 import {
   I18nManager,
@@ -206,6 +206,7 @@ export function BottomTabBarLoupe<TValue extends string>({
 
   const captureRef = useRef<ViewInstance>(null);
   const [navCoordinator] = useState(() => createTabBarNavigationCoordinator(value));
+  const [isNavigationPending, startNavigationTransition] = useTransition();
 
   const visibleItems = useMemo(() => items.filter((item) => !item.detached), [items]);
   const slotCount = visibleItems.length;
@@ -286,6 +287,10 @@ export function BottomTabBarLoupe<TValue extends string>({
   }, [navCoordinator, value]);
 
   useLayoutEffect(() => {
+    navCoordinator.setTransitionPending(isNavigationPending);
+  }, [isNavigationPending, navCoordinator]);
+
+  useLayoutEffect(() => {
     if (
       !shouldCaptureSnapshot ||
       snapshotKey === null ||
@@ -341,7 +346,7 @@ export function BottomTabBarLoupe<TValue extends string>({
       navCoordinator.scheduleNavigation(
         nextValue,
         () => {
-          startTransition(() => {
+          startNavigationTransition(() => {
             onValueChange(nextValue);
           });
         },

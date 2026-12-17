@@ -32,6 +32,8 @@ export function createTabBarNavigationCoordinator<TValue extends string>(
   let pendingRaf: number | null = null;
   let pendingTimeout: ReturnType<typeof setTimeout> | null = null;
   let reconcileTimeout: ReturnType<typeof setTimeout> | null = null;
+  let transitionPending = false;
+  let deferredReconcileTarget: TValue | undefined;
 
   const reconcileMs = coordinatorOptions.reconcileMs ?? DEFAULT_RECONCILE_MS;
   let onReconcile = coordinatorOptions.onReconcile;
@@ -52,6 +54,7 @@ export function createTabBarNavigationCoordinator<TValue extends string>(
       clearTimeout(reconcileTimeout);
       reconcileTimeout = null;
     }
+    deferredReconcileTarget = undefined;
   };
 
   const cancel = () => {
@@ -59,21 +62,29 @@ export function createTabBarNavigationCoordinator<TValue extends string>(
     clearReconcile();
   };
 
+  const runReconcile = (targetValue: TValue) => {
+    if (
+      pendingTargetValue === targetValue ||
+      dispatchedTargetValue === targetValue ||
+      supersededValues.size > 0
+    ) {
+      pendingTargetValue = undefined;
+      dispatchedTargetValue = undefined;
+      supersededValues.clear();
+      staleCommit = false;
+      onReconcile?.(currentValue);
+    }
+  };
+
   const scheduleReconcile = (targetValue: TValue) => {
     clearReconcile();
     reconcileTimeout = setTimeout(() => {
       reconcileTimeout = null;
-      if (
-        pendingTargetValue === targetValue ||
-        dispatchedTargetValue === targetValue ||
-        supersededValues.size > 0
-      ) {
-        pendingTargetValue = undefined;
-        dispatchedTargetValue = undefined;
-        supersededValues.clear();
-        staleCommit = false;
-        onReconcile?.(currentValue);
+      if (transitionPending) {
+        deferredReconcileTarget = targetValue;
+        return;
       }
+      runReconcile(targetValue);
     }, reconcileMs);
   };
 
@@ -182,6 +193,14 @@ export function createTabBarNavigationCoordinator<TValue extends string>(
     },
     setScrubActive: (active: boolean) => {
       scrubActive = active;
+    },
+    setTransitionPending: (pending: boolean) => {
+      transitionPending = pending;
+      if (!pending && deferredReconcileTarget !== undefined) {
+        const targetValue = deferredReconcileTarget;
+        deferredReconcileTarget = undefined;
+        runReconcile(targetValue);
+      }
     },
     syncCommittedValue: (nextValue: TValue | undefined) => {
       currentValue = nextValue;

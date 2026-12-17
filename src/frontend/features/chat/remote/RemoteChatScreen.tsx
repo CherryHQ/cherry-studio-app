@@ -2,7 +2,15 @@ import type { CherryIpState } from '@cherrystudio/cherry-avatar';
 import { ContentState } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
 import { router, useLocalSearchParams } from 'expo-router';
-import { type ComponentProps, type RefObject, createContext, use, useMemo, useState } from 'react';
+import {
+  type ComponentProps,
+  type RefObject,
+  createContext,
+  use,
+  useCallback,
+  useMemo,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, type ViewInstance } from 'react-native';
 
@@ -104,17 +112,22 @@ function RemoteHeader(props: {
 }) {
   const { agent, agents, navigation } = use(HeaderContext)!;
   const [pickerOpen, setPickerOpen] = useState(false);
+  const agentId = agent?.id;
+  const handleNewChat = useCallback(() => {
+    navigation?.startNewChat(agentId);
+  }, [agentId, navigation]);
+  const handleAgentPress = useCallback(() => {
+    Keyboard.dismiss();
+    setPickerOpen(true);
+  }, []);
   if (!navigation) return <MainHeaderView {...props} agent={agent} />;
   return (
     <>
       <MainHeaderView
         {...props}
         agent={agent}
-        onNewChat={() => navigation.startNewChat(agent?.id)}
-        onAgentPress={() => {
-          Keyboard.dismiss();
-          setPickerOpen(true);
-        }}
+        onNewChat={handleNewChat}
+        onAgentPress={handleAgentPress}
       />
       <AgentPickerSheet
         testID="main-header-agent-picker"
