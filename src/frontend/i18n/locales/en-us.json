@@ -675,8 +675,6 @@
   "chat.fullscreen.expandHtml": "View HTML fullscreen",
   "chat.fullscreen.expandTable": "View table fullscreen",
   "chat.fullscreen.exportFailed": "Could not export content",
-  "chat.fullscreen.htmlShowCode": "Show code",
-  "chat.fullscreen.htmlShowPreview": "Show preview",
   "chat.fullscreen.htmlTitle": "HTML preview",
   "chat.fullscreen.imageTitle": "Image",
   "chat.fullscreen.landscape": "Switch to landscape",

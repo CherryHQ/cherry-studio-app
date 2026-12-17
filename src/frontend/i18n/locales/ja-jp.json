@@ -671,8 +671,6 @@
   "chat.fullscreen.expandHtml": "HTML を全画面表示",
   "chat.fullscreen.expandTable": "テーブルを全画面表示",
   "chat.fullscreen.exportFailed": "コンテンツを書き出せませんでした",
-  "chat.fullscreen.htmlShowCode": "コードを表示",
-  "chat.fullscreen.htmlShowPreview": "プレビューを表示",
   "chat.fullscreen.htmlTitle": "HTML プレビュー",
   "chat.fullscreen.imageTitle": "画像",
   "chat.fullscreen.landscape": "横向きに切り替え",

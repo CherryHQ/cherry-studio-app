@@ -118,31 +118,33 @@ export function TextSelectionSheet({
       footer={
         <View className="flex-row items-center gap-2.5">
           {onQuote ? (
+            <View className="flex-1">
+              <Button
+                disabled={!targetText.trim()}
+                haptic="light"
+                icon={<Glyph icon={MessageSquareTextIcon} size="inherit" />}
+                onPress={handleQuote}
+                size="default"
+                testID={`${testID}-quote`}
+                variant="secondary"
+              >
+                <Button.Label numberOfLines={1}>{quoteLabel}</Button.Label>
+              </Button>
+            </View>
+          ) : null}
+          <View className="flex-1">
             <Button
-              className="flex-1"
               disabled={!targetText.trim()}
               haptic="light"
-              icon={<Glyph icon={MessageSquareTextIcon} size="inherit" />}
-              onPress={handleQuote}
-              size="md"
-              testID={`${testID}-quote`}
-              variant="secondary"
+              icon={<Glyph icon={CopyIcon} size="inherit" />}
+              onPress={handleCopy}
+              size="default"
+              testID={`${testID}-copy`}
+              variant="default"
             >
-              <Button.Label numberOfLines={1}>{quoteLabel}</Button.Label>
+              <Button.Label numberOfLines={1}>{copyLabel}</Button.Label>
             </Button>
-          ) : null}
-          <Button
-            className="flex-1"
-            disabled={!targetText.trim()}
-            haptic="light"
-            icon={<Glyph icon={CopyIcon} size="inherit" />}
-            onPress={handleCopy}
-            size="md"
-            testID={`${testID}-copy`}
-            variant="default"
-          >
-            <Button.Label numberOfLines={1}>{copyLabel}</Button.Label>
-          </Button>
+          </View>
         </View>
       }
       onClose={onClose}

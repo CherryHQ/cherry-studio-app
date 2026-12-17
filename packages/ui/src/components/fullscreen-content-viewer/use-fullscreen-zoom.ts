@@ -124,6 +124,19 @@ export function useFullscreenZoom({
     savedY.set(0);
   }, [notifyZoomChange, savedX, savedY, scale, translateX, translateY, wasZoomed]);
 
+  const resetImmediate = useCallback(() => {
+    cancelAnimation(scale);
+    cancelAnimation(translateX);
+    cancelAnimation(translateY);
+    pinchActive.set(false);
+    wasZoomed.set(false);
+    scale.set(1);
+    translateX.set(0);
+    translateY.set(0);
+    savedX.set(0);
+    savedY.set(0);
+  }, [pinchActive, savedX, savedY, scale, translateX, translateY, wasZoomed]);
+
   const pan = useMemo(
     () =>
       Gesture.Pan()
@@ -308,5 +321,6 @@ export function useFullscreenZoom({
     animatedStyle,
     gesture,
     reset: resetFromJs,
+    resetImmediate,
   };
 }

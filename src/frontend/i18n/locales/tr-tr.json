@@ -675,8 +675,6 @@
   "chat.fullscreen.expandHtml": "HTML içeriğini tam ekranda görüntüle",
   "chat.fullscreen.expandTable": "Tabloyu tam ekranda görüntüle",
   "chat.fullscreen.exportFailed": "İçerik dışa aktarılamadı",
-  "chat.fullscreen.htmlShowCode": "Kodu göster",
-  "chat.fullscreen.htmlShowPreview": "Önizlemeyi göster",
   "chat.fullscreen.htmlTitle": "HTML önizlemesi",
   "chat.fullscreen.imageTitle": "Görsel",
   "chat.fullscreen.landscape": "Yatay görünüme geç",

@@ -671,8 +671,6 @@
   "chat.fullscreen.expandHtml": "全屏查看 HTML",
   "chat.fullscreen.expandTable": "全屏查看表格",
   "chat.fullscreen.exportFailed": "无法导出内容",
-  "chat.fullscreen.htmlShowCode": "查看代码",
-  "chat.fullscreen.htmlShowPreview": "查看预览",
   "chat.fullscreen.htmlTitle": "HTML 预览",
   "chat.fullscreen.imageTitle": "图片",
   "chat.fullscreen.landscape": "切换为横屏",

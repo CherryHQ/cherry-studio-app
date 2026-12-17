@@ -683,8 +683,6 @@
   "chat.fullscreen.expandHtml": "Открыть HTML на весь экран",
   "chat.fullscreen.expandTable": "Открыть таблицу на весь экран",
   "chat.fullscreen.exportFailed": "Не удалось экспортировать содержимое",
-  "chat.fullscreen.htmlShowCode": "Показать код",
-  "chat.fullscreen.htmlShowPreview": "Показать предпросмотр",
   "chat.fullscreen.htmlTitle": "Предпросмотр HTML",
   "chat.fullscreen.imageTitle": "Изображение",
   "chat.fullscreen.landscape": "Альбомная ориентация",

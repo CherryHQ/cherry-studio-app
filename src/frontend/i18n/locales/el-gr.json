@@ -675,8 +675,6 @@
   "chat.fullscreen.expandHtml": "Προβολή HTML σε πλήρη οθόνη",
   "chat.fullscreen.expandTable": "Προβολή πίνακα σε πλήρη οθόνη",
   "chat.fullscreen.exportFailed": "Δεν ήταν δυνατή η εξαγωγή περιεχομένου",
-  "chat.fullscreen.htmlShowCode": "Εμφάνιση κώδικα",
-  "chat.fullscreen.htmlShowPreview": "Εμφάνιση προεπισκόπησης",
   "chat.fullscreen.htmlTitle": "Προεπισκόπηση HTML",
   "chat.fullscreen.imageTitle": "Εικόνα",
   "chat.fullscreen.landscape": "Εναλλαγή σε οριζόντιο προσανατολισμό",

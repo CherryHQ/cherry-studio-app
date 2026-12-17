@@ -671,8 +671,6 @@
   "chat.fullscreen.expandHtml": "全螢幕檢視 HTML",
   "chat.fullscreen.expandTable": "全螢幕檢視表格",
   "chat.fullscreen.exportFailed": "無法匯出內容",
-  "chat.fullscreen.htmlShowCode": "檢視程式碼",
-  "chat.fullscreen.htmlShowPreview": "檢視預覽",
   "chat.fullscreen.htmlTitle": "HTML 預覽",
   "chat.fullscreen.imageTitle": "圖片",
   "chat.fullscreen.landscape": "切換為橫向",

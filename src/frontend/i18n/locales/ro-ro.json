@@ -679,8 +679,6 @@
   "chat.fullscreen.expandHtml": "Vizualizează HTML pe tot ecranul",
   "chat.fullscreen.expandTable": "Vizualizează tabelul pe tot ecranul",
   "chat.fullscreen.exportFailed": "Nu s-a putut exporta conținutul",
-  "chat.fullscreen.htmlShowCode": "Arată codul",
-  "chat.fullscreen.htmlShowPreview": "Arată previzualizarea",
   "chat.fullscreen.htmlTitle": "Previzualizare HTML",
   "chat.fullscreen.imageTitle": "Imagine",
   "chat.fullscreen.landscape": "Comută la orientare orizontală",

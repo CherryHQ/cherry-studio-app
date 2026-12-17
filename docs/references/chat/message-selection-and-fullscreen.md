@@ -114,23 +114,26 @@ scrolling:
 A reusable, theme-tokenized, i18n-free fullscreen stage primitive exported from
 `@cherrystudio/ui/components` with a companion compound `FullscreenContentViewer.Trigger` button:
 
-- **Presentation**: Fullscreen `Modal` (`presentationStyle="fullScreen"`,
-  `supportedOrientations={['portrait', 'landscape']}`) wrapped in `GestureHandlerRootView` and
-  `SurfaceStatusBar`, with safe-area-aware monochrome top and bottom chrome (`bg-background`,
-  `border-border-subtle`, zero literal colors).
+- **Presentation**: Fullscreen CherryUI `<Portal>` overlay (`accessibilityViewIsModal`,
+  `usePortalBackgroundIsolation(open)`, `useNavigationOverlay(open, onClose, open)`, Android
+  `BackHandler`, and `SurfaceStatusBar`) hosted inside the root `<Portal.Provider>` so CherryUI
+  `<Toast>` and `<Alert>` dialogs (including the `photos.write` permission prompt) always render
+  above the viewer rather than behind a native `Modal`, with safe-area-aware monochrome top and
+  bottom chrome (`bg-background`, `border-border-subtle`, zero literal colors).
 - **Interaction Modes**:
   - `interaction="zoom-pan"` (Markdown tables & `GenerativeUI` charts): UI-thread Reanimated
     pinch-zoom (`1x`–`4x` with bounded overscale and `gestureMotion.zoomSettle` spring under
     `ReduceMotion.System`), continuous 2D pan clamped to content bounds, double-tap `2.25x` / `1x`
-    toggle, and an on-demand Zoom Reset control when zoomed.
+    toggle, synchronous shared-value reset on close/reopen, and an on-demand Zoom Reset control when
+    zoomed.
   - `interaction="interactive"` (Interactive HTML preview): full-bleed interactive container that
     hands scrolling, pinch-zoom, and DOM interaction directly to `WebSurface` without gesture
     stealing.
 - **Landscape Viewing Toggle**:
-  - Supports natural hardware orientation changes (`supportedOrientations={['portrait', 'landscape']}`)
-    plus an explicit in-chrome **Landscape** toggle button that rotates the logical stage 90° and
-    swaps viewport width/height (remapping pan deltas `(dx, dy) -> (dy, -dx)` into the rotated
-    frame), making wide tables, charts, and HTML pages readable even with OS Rotation Lock enabled.
+  - Supports natural device rotation plus an explicit in-chrome **Landscape** toggle button that
+    rotates the logical stage 90° and swaps viewport width/height (remapping pan/focal coordinates
+    from the unrotated stage into the rotated frame), making wide tables, charts, and HTML pages
+    readable even with OS Rotation Lock enabled.
 - **Action Bar Callbacks** (rendered conditionally when provided by the host):
   - **Copy as Markdown** (`onCopyMarkdown`)
   - **Copy as CSV** (`onCopyCsv`)
@@ -159,14 +162,15 @@ A reusable, theme-tokenized, i18n-free fullscreen stage primitive exported from
      `Button` so card submit-button semantics stay isolated).
    - Opens `ChartFullscreenModal` with expanded `BarChart` / `LineChart` stage, pinch-zoom, 2D pan,
      landscape toggle, Copy as Markdown (2-column data table), Copy as CSV, Save image, and Share.
-3. **Interactive HTML Previews**:
-   - `src/frontend/components/FullscreenContent/HtmlPreviewBlock.tsx` renders complete top-level
-     ```` ```html ```` fences in chat (registered in `ChatMessageBlocks`) using `WebSurface` with
-     the same hardened `htmlNavigationAction` sandbox policy as `FileHtmlBody`, offering inline
-     Preview/Code toggle, Copy source, and `FullscreenContentViewer.Trigger` into fullscreen mode.
-   - `FileTextViewer.tsx` (`FileHtmlBody`) also exposes a fullscreen toggle button when viewing
-     HTML files, opening the same `HtmlFullscreenModal` with landscape viewing, Copy source, Save
-     image, and Share.
+3. **Interactive HTML Viewer (Zero Inline Chat WebView Sandbox)**:
+   - `src/frontend/components/FullscreenContent/HtmlPreviewBlock.tsx` keeps settled ```` ```html ````
+     fences in chat rendered as the standard native code block `fallback` inline — **never**
+     mounting an inline `WebView` sandbox in chat bubbles (preserving `GenerativeUI` as the sole
+     inline interactive card surface) — with a quiet monochrome `FullscreenContentViewer.Trigger`
+     above the code block that mounts `HtmlFullscreenModal` only on explicit user tap.
+   - `FileTextViewer.tsx` (`FileHtmlBody`) shares `SandboxedHtmlSurface` (`htmlNavigationAction`
+     sandbox policy) and exposes a fullscreen toggle action when viewing HTML files, opening the
+     same `HtmlFullscreenModal` with landscape viewing, Copy HTML, Save image, and Share (`.html`).
 
 ## 5. Tool Image Thumbnail Strip Spec
 

@@ -400,12 +400,32 @@ test('normalizes stored toolbar configuration into a stable cached snapshot with
   await service._doInit();
   expect(service.getAll()[key]).toEqual({
     pinned: ['copy'],
-    overflow: ['share', 'readAloud', 'retry', 'answerWith', 'fork', 'edit', 'translate', 'delete'],
+    overflow: [
+      'share',
+      'selectText',
+      'readAloud',
+      'retry',
+      'answerWith',
+      'fork',
+      'edit',
+      'translate',
+      'delete',
+    ],
   });
   const normalized = service.getCachedValue(key);
   expect(normalized).toEqual({
     pinned: ['copy'],
-    overflow: ['share', 'readAloud', 'retry', 'answerWith', 'fork', 'edit', 'translate', 'delete'],
+    overflow: [
+      'share',
+      'selectText',
+      'readAloud',
+      'retry',
+      'answerWith',
+      'fork',
+      'edit',
+      'translate',
+      'delete',
+    ],
   });
   expect(service.getCachedValue(key)).toBe(normalized);
   expect(await service.get(key)).toBe(normalized);

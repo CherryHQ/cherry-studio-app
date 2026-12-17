@@ -5,23 +5,27 @@ import Minimize2Icon from '@cherrystudio/app-icons/icons/minimize-2';
 import RotateCwIcon from '@cherrystudio/app-icons/icons/rotate-cw';
 import ShareIcon from '@cherrystudio/app-icons/icons/share';
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import { type ReactNode, type Ref, useState } from 'react';
+import { type ReactNode, type Ref, useEffect, useId, useLayoutEffect, useState } from 'react';
 import {
+  BackHandler,
   type LayoutChangeEvent,
-  Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
   View,
   type ViewInstance,
 } from 'react-native';
-import { GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
+import { GestureDetector } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { MarkdownTableAlignment } from '../../markdown/markdown-tables';
 import { Button } from '../button';
 import { Image } from '../image';
+import { Portal } from '../portal';
+import { useNavigationOverlay } from '../portal/overlay-navigation';
+import { usePortalBackgroundIsolation } from '../portal/portal-accessibility';
 import { SurfaceStatusBar } from '../surface-status-bar';
 import { Glyph } from '../typography/glyph';
 import {
@@ -106,6 +110,7 @@ function Viewer({
   title,
 }: FullscreenContentViewerProps) {
   const insets = useSafeAreaInsets();
+  const portalId = useId();
   const [viewerState, setViewerState] = useState({
     isLandscape: false,
     isZoomed: false,
@@ -113,6 +118,9 @@ function Viewer({
   });
   const [stageLayout, setStageLayout] = useState(ZERO_SIZE);
   const [contentLayout, setContentLayout] = useState(ZERO_SIZE);
+
+  usePortalBackgroundIsolation(open);
+  useNavigationOverlay(open, onClose, open);
 
   if (viewerState.open !== open) {
     setViewerState({ isLandscape: false, isZoomed: false, open });
@@ -135,6 +143,24 @@ function Viewer({
     stage: stageLayout,
     viewport: logicalViewport,
   });
+  const { resetImmediate } = zoom;
+
+  useLayoutEffect(() => {
+    if (!open) {
+      resetImmediate();
+    }
+  }, [open, resetImmediate]);
+
+  useEffect(() => {
+    if (!open || Platform.OS !== 'android') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      onClose();
+      return true;
+    });
+    return () => {
+      subscription.remove();
+    };
+  }, [onClose, open]);
 
   if (!open) return null;
 
@@ -172,82 +198,102 @@ function Viewer({
       : styles.fill;
 
   return (
-    <Modal
-      navigationBarTranslucent
-      onRequestClose={onClose}
-      presentationStyle="fullScreen"
-      statusBarTranslucent
-      supportedOrientations={['portrait', 'landscape']}
-      visible={open}
-    >
-      <GestureHandlerRootView style={styles.fill}>
+    <Portal name={`fullscreen-content-viewer-${portalId}`}>
+      <View
+        accessibilityViewIsModal
+        className="bg-background"
+        onAccessibilityEscape={onClose}
+        style={StyleSheet.absoluteFill}
+        testID={testID}
+      >
         <SurfaceStatusBar />
-        <View className="flex-1 bg-background" onAccessibilityEscape={onClose} testID={testID}>
-          <View
-            className="border-b border-border-subtle bg-background"
-            style={{
-              paddingLeft: Math.max(insets.left, 12),
-              paddingRight: Math.max(insets.right, 12),
-              paddingTop: insets.top,
-            }}
-          >
-            <View className="min-h-12 flex-row items-center justify-between gap-2 py-1.5">
-              <Button
-                accessibilityLabel={labels.close}
-                haptic="light"
-                icon={<Glyph icon={XIcon} size="control" tone="default" />}
-                onPress={onClose}
-                shape="pill"
-                size="sm"
-                testID={`${testID}-close`}
-                variant="ghost"
-              />
-              {title ? (
-                <Text
-                  accessibilityRole="header"
-                  className="min-w-0 flex-1 text-center font-medium text-foreground text-sm"
-                  numberOfLines={1}
-                >
-                  {title}
-                </Text>
-              ) : (
-                <View className="flex-1" />
-              )}
-              <View className="flex-row items-center gap-1">
-                {interaction === 'zoom-pan' && isZoomed ? (
-                  <Button
-                    accessibilityLabel={labels.resetZoom ?? labels.close}
-                    haptic="light"
-                    icon={<Glyph icon={Minimize2Icon} size="inline" tone="default" />}
-                    onPress={zoom.reset}
-                    shape="pill"
-                    size="sm"
-                    testID={`${testID}-reset-zoom`}
-                    variant="secondary"
-                  />
-                ) : null}
+        <View
+          className="border-b border-border-subtle bg-background"
+          style={{
+            paddingLeft: Math.max(insets.left, 12),
+            paddingRight: Math.max(insets.right, 12),
+            paddingTop: insets.top,
+          }}
+        >
+          <View className="min-h-12 flex-row items-center justify-between gap-2 py-1.5">
+            <Button
+              accessibilityLabel={labels.close}
+              haptic="light"
+              icon={<Glyph icon={XIcon} size="control" tone="default" />}
+              onPress={onClose}
+              shape="pill"
+              size="sm"
+              testID={`${testID}-close`}
+              variant="ghost"
+            />
+            {title ? (
+              <Text
+                accessibilityRole="header"
+                className="min-w-0 flex-1 text-center font-medium text-foreground text-sm"
+                numberOfLines={1}
+              >
+                {title}
+              </Text>
+            ) : (
+              <View className="flex-1" />
+            )}
+            <View className="flex-row items-center gap-1">
+              {interaction === 'zoom-pan' && isZoomed ? (
                 <Button
-                  accessibilityLabel={isLandscape ? labels.portrait : labels.landscape}
-                  accessibilityState={{ selected: isLandscape }}
-                  haptic="selection"
-                  icon={
-                    <Glyph
-                      icon={RotateCwIcon}
-                      size="inline"
-                      tone={isLandscape ? 'default' : 'muted'}
-                    />
-                  }
-                  onPress={toggleLandscape}
+                  accessibilityLabel={labels.resetZoom ?? labels.close}
+                  haptic="light"
+                  icon={<Glyph icon={Minimize2Icon} size="inline" tone="default" />}
+                  onPress={zoom.reset}
                   shape="pill"
                   size="sm"
-                  testID={`${testID}-landscape`}
-                  variant={isLandscape ? 'secondary' : 'ghost'}
+                  testID={`${testID}-reset-zoom`}
+                  variant="secondary"
                 />
+              ) : null}
+              <Button
+                accessibilityLabel={isLandscape ? labels.portrait : labels.landscape}
+                accessibilityState={{ selected: isLandscape }}
+                haptic="selection"
+                icon={
+                  <Glyph
+                    icon={RotateCwIcon}
+                    size="inline"
+                    tone={isLandscape ? 'default' : 'muted'}
+                  />
+                }
+                onPress={toggleLandscape}
+                shape="pill"
+                size="sm"
+                testID={`${testID}-landscape`}
+                variant={isLandscape ? 'secondary' : 'ghost'}
+              />
+            </View>
+          </View>
+        </View>
+
+        {interaction === 'interactive' ? (
+          <View
+            className="flex-1 items-center justify-center overflow-hidden bg-background"
+            onLayout={handleStageLayout}
+            testID={`${testID}-stage`}
+          >
+            <View
+              className="items-center justify-center overflow-hidden"
+              style={stageFrameStyle}
+              testID={`${testID}-orientation-frame`}
+            >
+              <View
+                ref={captureRef}
+                className="size-full bg-background"
+                collapsable={false}
+                testID={`${testID}-interactive-content`}
+              >
+                {children}
               </View>
             </View>
           </View>
-
-          {interaction === 'interactive' ? (
+        ) : (
+          <GestureDetector gesture={zoom.gesture}>
             <View
               className="flex-1 items-center justify-center overflow-hidden bg-background"
               onLayout={handleStageLayout}
@@ -258,121 +304,98 @@ function Viewer({
                 style={stageFrameStyle}
                 testID={`${testID}-orientation-frame`}
               >
-                <View
-                  ref={captureRef}
-                  className="size-full bg-background"
-                  collapsable={false}
-                  testID={`${testID}-interactive-content`}
-                >
-                  {children}
-                </View>
+                <Animated.View style={zoom.animatedStyle}>
+                  <View
+                    ref={captureRef}
+                    className="items-center bg-background p-4"
+                    collapsable={false}
+                    onLayout={handleContentLayout}
+                    style={
+                      logicalViewport.width > 0 ? { minWidth: logicalViewport.width } : undefined
+                    }
+                    testID={`${testID}-zoom-content`}
+                  >
+                    {children}
+                  </View>
+                </Animated.View>
               </View>
             </View>
-          ) : (
-            <GestureDetector gesture={zoom.gesture}>
-              <View
-                className="flex-1 items-center justify-center overflow-hidden bg-background"
-                onLayout={handleStageLayout}
-                testID={`${testID}-stage`}
-              >
-                <View
-                  className="items-center justify-center overflow-hidden"
-                  style={stageFrameStyle}
-                  testID={`${testID}-orientation-frame`}
-                >
-                  <Animated.View style={zoom.animatedStyle}>
-                    <View
-                      ref={captureRef}
-                      className="items-center bg-background p-4"
-                      collapsable={false}
-                      onLayout={handleContentLayout}
-                      style={
-                        logicalViewport.width > 0 ? { minWidth: logicalViewport.width } : undefined
-                      }
-                      testID={`${testID}-zoom-content`}
-                    >
-                      {children}
-                    </View>
-                  </Animated.View>
-                </View>
-              </View>
-            </GestureDetector>
-          )}
+          </GestureDetector>
+        )}
 
-          {hasActions ? (
-            <View
-              className="border-t border-border-subtle bg-background"
-              style={{
-                paddingBottom: Math.max(insets.bottom, 12),
-                paddingLeft: insets.left,
-                paddingRight: insets.right,
-              }}
+        {hasActions ? (
+          <View
+            className="border-t border-border-subtle bg-background"
+            style={{
+              paddingBottom: Math.max(insets.bottom, 12),
+              paddingLeft: insets.left,
+              paddingRight: insets.right,
+            }}
+          >
+            <ScrollView
+              contentContainerClassName="flex-row items-center gap-2 px-4 pt-2.5"
+              horizontal
+              showsHorizontalScrollIndicator={false}
             >
-              <ScrollView
-                contentContainerClassName="flex-row items-center gap-2 px-4 pt-2.5"
-                horizontal
-                showsHorizontalScrollIndicator={false}
-              >
-                {onCopyMarkdown && labels.copyMarkdown ? (
-                  <Button
-                    haptic="light"
-                    icon={<Glyph icon={CopyIcon} size="inherit" />}
-                    onPress={onCopyMarkdown}
-                    shape="pill"
-                    size="sm"
-                    testID={`${testID}-copy-markdown`}
-                    variant="secondary"
-                  >
-                    <Button.Label numberOfLines={1}>{labels.copyMarkdown}</Button.Label>
-                  </Button>
-                ) : null}
-                {onCopyCsv && labels.copyCsv ? (
-                  <Button
-                    haptic="light"
-                    icon={<Glyph icon={FileSpreadsheetIcon} size="inherit" />}
-                    onPress={onCopyCsv}
-                    shape="pill"
-                    size="sm"
-                    testID={`${testID}-copy-csv`}
-                    variant="secondary"
-                  >
-                    <Button.Label numberOfLines={1}>{labels.copyCsv}</Button.Label>
-                  </Button>
-                ) : null}
-                {onSaveImage && labels.saveImage ? (
-                  <Button
-                    haptic="light"
-                    icon={<Glyph icon={DownloadIcon} size="inherit" />}
-                    loading={isSavingImage}
-                    onPress={onSaveImage}
-                    shape="pill"
-                    size="sm"
-                    testID={`${testID}-save-image`}
-                    variant="secondary"
-                  >
-                    <Button.Label numberOfLines={1}>{labels.saveImage}</Button.Label>
-                  </Button>
-                ) : null}
-                {onShare && labels.share ? (
-                  <Button
-                    haptic="light"
-                    icon={<Glyph icon={ShareIcon} size="inherit" />}
-                    loading={isSharing}
-                    onPress={onShare}
-                    shape="pill"
-                    size="sm"
-                    testID={`${testID}-share`}
-                    variant="default"
-                  >
-                    <Button.Label numberOfLines={1}>{labels.share}</Button.Label>
-                  </Button>
-                ) : null}
-              </ScrollView>
-            </View>
-          ) : null}
-        </View>
-      </GestureHandlerRootView>
-    </Modal>
+              {onCopyMarkdown && labels.copyMarkdown ? (
+                <Button
+                  haptic="light"
+                  icon={<Glyph icon={CopyIcon} size="inherit" />}
+                  onPress={onCopyMarkdown}
+                  shape="pill"
+                  size="sm"
+                  testID={`${testID}-copy-markdown`}
+                  variant="secondary"
+                >
+                  <Button.Label numberOfLines={1}>{labels.copyMarkdown}</Button.Label>
+                </Button>
+              ) : null}
+              {onCopyCsv && labels.copyCsv ? (
+                <Button
+                  haptic="light"
+                  icon={<Glyph icon={FileSpreadsheetIcon} size="inherit" />}
+                  onPress={onCopyCsv}
+                  shape="pill"
+                  size="sm"
+                  testID={`${testID}-copy-csv`}
+                  variant="secondary"
+                >
+                  <Button.Label numberOfLines={1}>{labels.copyCsv}</Button.Label>
+                </Button>
+              ) : null}
+              {onSaveImage && labels.saveImage ? (
+                <Button
+                  haptic="light"
+                  icon={<Glyph icon={DownloadIcon} size="inherit" />}
+                  loading={isSavingImage}
+                  onPress={onSaveImage}
+                  shape="pill"
+                  size="sm"
+                  testID={`${testID}-save-image`}
+                  variant="secondary"
+                >
+                  <Button.Label numberOfLines={1}>{labels.saveImage}</Button.Label>
+                </Button>
+              ) : null}
+              {onShare && labels.share ? (
+                <Button
+                  haptic="light"
+                  icon={<Glyph icon={ShareIcon} size="inherit" />}
+                  loading={isSharing}
+                  onPress={onShare}
+                  shape="pill"
+                  size="sm"
+                  testID={`${testID}-share`}
+                  variant="default"
+                >
+                  <Button.Label numberOfLines={1}>{labels.share}</Button.Label>
+                </Button>
+              ) : null}
+            </ScrollView>
+          </View>
+        ) : null}
+      </View>
+    </Portal>
   );
 }
 

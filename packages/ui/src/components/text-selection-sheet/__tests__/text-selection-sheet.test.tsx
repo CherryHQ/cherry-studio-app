@@ -35,13 +35,15 @@ jest.mock('../../button', () => {
     children,
     disabled,
     onPress,
+    size,
     testID,
   }: {
     children?: ReactNode;
     disabled?: boolean;
     onPress?: () => void;
+    size?: string;
     testID?: string;
-  }) => React.createElement(Pressable, { disabled, onPress, testID }, children);
+  }) => React.createElement(Pressable, { disabled, onPress, size, testID }, children);
   Button.Label = ({ children }: { children?: ReactNode }) =>
     React.createElement(RNText, null, children);
   return { Button };
@@ -96,8 +98,12 @@ describe('TextSelectionSheet', () => {
       'Press and drag to select',
     );
 
-    // Without a range selection, Copy acts on the whole text.
-    act(() => renderer!.root.findByProps({ testID: 'text-selection-sheet-copy' }).props.onPress());
+    // Without a range selection, Copy acts on the whole text using valid CherryUI Button sizes.
+    const copyButton = renderer!.root.findByProps({ testID: 'text-selection-sheet-copy' });
+    const quoteButton = renderer!.root.findByProps({ testID: 'text-selection-sheet-quote' });
+    expect(copyButton.props.size).toBe('default');
+    expect(quoteButton.props.size).toBe('default');
+    act(() => copyButton.props.onPress());
     expect(onCopy).toHaveBeenLastCalledWith('First paragraph.\n\nSecond paragraph.');
 
     // Selecting a range updates hint/labels and narrows Copy & Quote to the selected slice.

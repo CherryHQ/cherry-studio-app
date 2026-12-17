@@ -1,6 +1,6 @@
 import { type FullscreenContentViewerLabels, useToast } from '@cherrystudio/ui/components';
 import * as Clipboard from 'expo-clipboard';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ViewInstance } from 'react-native';
 
@@ -45,8 +45,17 @@ export function useFullscreenExportActions({
   const { toast } = useToast();
   const saveImagesToPhotos = useSaveImagesToPhotos();
   const stageRef = useRef<ViewInstance>(null);
+  const captureReleaseRef = useRef<(() => void) | undefined>(undefined);
   const [isSavingImage, setIsSavingImage] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
+
+  const releaseTrackedCapture = useCallback(() => {
+    const release = captureReleaseRef.current;
+    captureReleaseRef.current = undefined;
+    release?.();
+  }, []);
+
+  useEffect(() => releaseTrackedCapture, [releaseTrackedCapture]);
 
   const onCopyMarkdown = useMemo(
     () =>
@@ -90,21 +99,20 @@ export function useFullscreenExportActions({
   const onSaveImage = useCallback(() => {
     if (isSavingImage) return;
     setIsSavingImage(true);
-    let releaseCaptureFile: (() => void) | undefined;
     void saveImagesToPhotos(async () => {
       if (!stageRef.current) return null;
+      releaseTrackedCapture();
       const captured = await captureViewToPng(stageRef);
-      releaseCaptureFile = captured.release;
+      captureReleaseRef.current = captured.release;
       return [{ uri: captured.uri }];
     })
       .catch((error) => {
         logger.warn('Fullscreen image save failed', error as Error);
       })
       .finally(() => {
-        releaseCaptureFile?.();
         setIsSavingImage(false);
       });
-  }, [isSavingImage, saveImagesToPhotos]);
+  }, [isSavingImage, releaseTrackedCapture, saveImagesToPhotos]);
 
   const onShare = useCallback(() => {
     if (isSharing) return;

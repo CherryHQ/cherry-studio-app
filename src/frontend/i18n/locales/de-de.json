@@ -675,8 +675,6 @@
   "chat.fullscreen.expandHtml": "HTML im Vollbild anzeigen",
   "chat.fullscreen.expandTable": "Tabelle im Vollbild anzeigen",
   "chat.fullscreen.exportFailed": "Inhalt konnte nicht exportiert werden",
-  "chat.fullscreen.htmlShowCode": "Code anzeigen",
-  "chat.fullscreen.htmlShowPreview": "Vorschau anzeigen",
   "chat.fullscreen.htmlTitle": "HTML-Vorschau",
   "chat.fullscreen.imageTitle": "Bild",
   "chat.fullscreen.landscape": "Zum Querformat wechseln",

@@ -1,11 +1,25 @@
 import type { ReactNode } from 'react';
-import { Text } from 'react-native';
+import { BackHandler, Platform, Text } from 'react-native';
+import { cancelAnimation } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { FullscreenContentViewer } from '../fullscreen-content-viewer';
 
+const mockUsePortalBackgroundIsolation = jest.fn();
+const mockUseNavigationOverlay = jest.fn();
+
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 16, left: 0, right: 0, top: 24 }),
+}));
+jest.mock('../../portal', () => ({
+  Portal: ({ children }: { children?: ReactNode }) => children,
+}));
+jest.mock('../../portal/portal-accessibility', () => ({
+  usePortalBackgroundIsolation: (open: boolean) => mockUsePortalBackgroundIsolation(open),
+}));
+jest.mock('../../portal/overlay-navigation', () => ({
+  useNavigationOverlay: (active: boolean, dismiss?: () => void, isOpen?: boolean) =>
+    mockUseNavigationOverlay(active, dismiss, isOpen),
 }));
 
 jest.mock('react-native-reanimated', () => {
@@ -85,6 +99,8 @@ describe('FullscreenContentViewer', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+    jest.restoreAllMocks();
+    jest.clearAllMocks();
   });
 
   test('renders nothing while closed', () => {
@@ -213,5 +229,42 @@ describe('FullscreenContentViewer', () => {
     expect(trigger.props.accessibilityLabel).toBe('View fullscreen');
     act(() => trigger.props.onPress());
     expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  test('isolates background via Portal, handles Android back press, and resets zoom shared values on close', () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    const onClose = jest.fn();
+    const remove = jest.fn();
+    let hardwareBackCallback: (() => boolean) | undefined;
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => {
+      hardwareBackCallback = handler;
+      return { remove };
+    });
+
+    act(() => {
+      renderer = create(
+        <FullscreenContentViewer labels={labels} onClose={onClose} open>
+          <Text>Zoomable content</Text>
+        </FullscreenContentViewer>,
+      );
+    });
+
+    expect(mockUsePortalBackgroundIsolation).toHaveBeenLastCalledWith(true);
+    expect(mockUseNavigationOverlay).toHaveBeenLastCalledWith(true, onClose, true);
+    expect(hardwareBackCallback?.()).toBe(true);
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    jest.mocked(cancelAnimation).mockClear();
+    act(() => {
+      renderer!.update(
+        <FullscreenContentViewer labels={labels} onClose={onClose} open={false}>
+          <Text>Zoomable content</Text>
+        </FullscreenContentViewer>,
+      );
+    });
+
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(mockUsePortalBackgroundIsolation).toHaveBeenLastCalledWith(false);
+    expect(cancelAnimation).toHaveBeenCalledTimes(3);
   });
 });
