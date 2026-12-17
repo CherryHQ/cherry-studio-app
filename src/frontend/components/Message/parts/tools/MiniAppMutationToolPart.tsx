@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { MiniAppBadge } from '@/frontend/components/MiniAppBadge';
 import { useMiniAppActions, useMiniAppMutationsLog } from '@/frontend/hooks/miniApps';
+import { miniAppErrorMessage, miniAppMutationSummary } from '@/frontend/utils/miniAppFeedback';
 import {
   MiniAppMutationToolResultSchema,
   type MiniAppMutationToolResult,
@@ -42,7 +43,13 @@ function MiniAppMutationReceiptCard({ receipt }: { receipt: MiniAppMutationToolR
     ),
   );
   const isUndone = localUndone || persistedUndone;
-  const canUndo = Boolean(receipt.undoable && receipt.mutationId && !isUndone && !isUndoing);
+  const latestActiveId = mutationsQuery.data?.find((entry) => entry.undoneAt === null)?.id;
+  const canUndo =
+    receipt.undoable &&
+    receipt.mutationId === latestActiveId &&
+    !mutationsQuery.isError &&
+    !isUndone &&
+    !isUndoing;
 
   const openApp = useCallback(() => {
     router.push({ pathname: '/mini-apps/[appId]', params: { appId: receipt.appId } });
@@ -63,7 +70,7 @@ function MiniAppMutationReceiptCard({ receipt }: { receipt: MiniAppMutationToolR
         return;
       }
       toast.show({
-        label: error instanceof Error ? error.message : t('miniApps.history.undoFailed'),
+        label: miniAppErrorMessage(t, error, t('miniApps.history.undoFailed')),
         variant: 'danger',
       });
     } finally {
@@ -89,7 +96,9 @@ function MiniAppMutationReceiptCard({ receipt }: { receipt: MiniAppMutationToolR
       )}
       title={receipt.appName}
       status={t(isUndone ? 'miniApps.receipt.undone' : 'miniApps.receipt.saved')}
-      summary={receipt.summary}
+      summary={
+        receipt.summary || miniAppMutationSummary(t, receipt.opKind, receipt.key ?? receipt.table)
+      }
       metadata={metadata}
       edit={
         canUndo

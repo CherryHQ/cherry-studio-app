@@ -1,4 +1,5 @@
 import {
+  MINI_APP_MAX_BRIDGE_MESSAGE_BYTES,
   MINI_APP_MAX_KV_KEYS,
   MINI_APP_MAX_MUTATION_LOG,
   MINI_APP_MAX_ROWS_PER_TABLE,
@@ -22,6 +23,7 @@ import {
   type MiniAppUndoResult,
 } from './types';
 import {
+  utf8ByteLength,
   validateJsonObject,
   validateJsonValue,
   validateKvKey,
@@ -155,29 +157,25 @@ export function applyTableQuery(
     if (cmp !== 0) return cmp * direction;
     return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
   });
-  const offset =
-    typeof query.offset === 'number' && Number.isInteger(query.offset) && query.offset > 0
-      ? query.offset
-      : 0;
-  const limit = clampPositiveInt(query.limit, 100, 500);
-  return { rows: filtered.slice(offset, offset + limit), total: filtered.length };
+  return { rows: listPage(filtered, query), total: filtered.length };
 }
 
-function defaultMutationSummary(op: MiniAppMutationOp): string {
-  switch (op.kind) {
-    case 'kv.set':
-      return `Set "${op.key}"`;
-    case 'kv.delete':
-      return `Deleted "${op.key}"`;
-    case 'table.insert':
-      return `Added row to ${op.table}`;
-    case 'table.update':
-      return `Updated row in ${op.table}`;
-    case 'table.delete':
-      return `Deleted row from ${op.table}`;
-    case 'table.clear':
-      return `Cleared ${op.table}`;
+// Leave room for the query/bridge envelope and stop before serializing a multi-MiB result.
+function listPage<T>(items: readonly T[], options: { limit?: number; offset?: number }): T[] {
+  const offset = clampPositiveInt(options.offset, 0, items.length);
+  const limit = clampPositiveInt(options.limit, 50, 500);
+  let remaining = MINI_APP_MAX_BRIDGE_MESSAGE_BYTES - 2048;
+  const page: T[] = [];
+  for (const item of items.slice(offset, offset + limit)) {
+    remaining -= utf8ByteLength(JSON.stringify(item)) + 1;
+    if (remaining < 0) {
+      if (!page.length)
+        throw new MiniAppProtocolError('quota_exceeded', 'Entry exceeds response limit.');
+      break;
+    }
+    page.push(item);
   }
+  return page;
 }
 
 /** Validates quotas/values and writes a full KV + table snapshot into an active write transaction. */
@@ -372,9 +370,8 @@ export function createMiniAppStorageController(
               typeof request.prefix === 'string' && request.prefix.length > 0
                 ? request.prefix
                 : undefined;
-            const limit = clampPositiveInt(request.limit, 200, 500);
             const entries = await tx.listKv(appId, prefix);
-            return { kind: 'kv.list', entries: entries.slice(0, limit) };
+            return { kind: 'kv.list', entries: listPage(entries, request), total: entries.length };
           }
           case 'tables.list':
             return { kind: 'tables.list', tables: await tx.listTables(appId) };
@@ -399,7 +396,7 @@ export function createMiniAppStorageController(
 
     async mutate(rawAppId, op, meta) {
       const appId = validateMiniAppId(rawAppId);
-      const summary = validateMiniAppSummary(meta.summary, defaultMutationSummary(op));
+      const summary = validateMiniAppSummary(meta.summary);
       return adapter.withWrite(async (tx) => {
         const now = getNow();
         const applied = await applyMutationOp(tx, appId, op, now, adapter.createId);
@@ -419,7 +416,10 @@ export function createMiniAppStorageController(
             appId,
             actor: meta.actor,
             summary,
-            op,
+            op:
+              'key' in op
+                ? { kind: op.kind, key: op.key.trim() }
+                : { kind: op.kind, table: op.table },
             inverse: applied.inverse,
             undoneAt: null,
             createdAt: now,
@@ -471,7 +471,20 @@ export function createMiniAppStorageController(
           );
         }
 
+        if (mutationId && (await tx.getLatestUndoableMutation(appId))?.id !== entry.id) {
+          throw new MiniAppProtocolError(
+            'not_latest',
+            'Only the latest active mutation can be undone.',
+          );
+        }
+
         const { inverse } = entry;
+        if (!inverse) {
+          throw new MiniAppProtocolError(
+            'corrupt_storage',
+            'Missing undo data for active mutation.',
+          );
+        }
         switch (inverse.kind) {
           case 'kv.restore':
             await tx.setKv(appId, {
@@ -623,7 +636,10 @@ export function createInMemoryMiniAppStorageAdapter(options?: {
     },
     async markMutationUndone(appId, mutationId, undoneAt) {
       const found = appLogs(appId).find((entry) => entry.id === mutationId);
-      if (found) found.undoneAt = undoneAt;
+      if (found) {
+        found.undoneAt = undoneAt;
+        found.inverse = null;
+      }
     },
   };
 

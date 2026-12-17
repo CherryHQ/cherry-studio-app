@@ -19,6 +19,7 @@ import { recordSentryBreadcrumb } from '@/frontend/appShell/observability';
 import { BackendProvider } from '@/frontend/data/BackendProvider';
 import { cacheService } from '@/frontend/data/CacheService';
 import { DataApiProvider } from '@/frontend/data/DataApiProvider';
+import { MiniAppQueryBridge } from '@/frontend/data/MiniAppQueryBridge';
 import { PreferenceProvider } from '@/frontend/data/PreferenceProvider';
 import { ProviderRegistryQueryBridge } from '@/frontend/data/ProviderRegistryQueryBridge';
 import { SkillQueryBridge } from '@/frontend/data/SkillQueryBridge';
@@ -180,6 +181,7 @@ export function AppBootstrapProvider({
       <DataApiProvider dataApi={runtime.dataApi}>
         {postReadyRuntime === runtime && (
           <>
+            <MiniAppQueryBridge />
             <SkillQueryBridge />
             <ProviderRegistryQueryBridge />
           </>

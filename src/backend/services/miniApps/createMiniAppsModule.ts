@@ -26,6 +26,7 @@ import {
 import { FileMiniAppStore, type MiniAppFileSystem } from './FileMiniAppStore';
 
 export type MiniAppsFilePort = {
+  getLibraryFileId(id: string): Promise<string | null>;
   resolve(id: FileEntryId): Promise<ResolvedFile | null>;
   readText(uri: string, maxBytes: number): Promise<string>;
 };
@@ -34,7 +35,7 @@ export type CreateMiniAppsModuleDependencies = {
   files: MiniAppsFilePort;
   store?: FileMiniAppStore;
   fs?: MiniAppFileSystem;
-  rootPath?: () => readonly string[];
+  rootPath: () => readonly string[];
   assertWritable?: () => void;
   createId?: () => string;
   now?: () => number;
@@ -103,6 +104,7 @@ export function createMiniAppsModule(deps: CreateMiniAppsModuleDependencies): Mi
           result: await moduleApi.queryData(appId, {
             kind: 'kv.list',
             prefix: asOptionalString(params.prefix),
+            offset: typeof params.offset === 'number' ? params.offset : undefined,
             limit: typeof params.limit === 'number' ? params.limit : undefined,
           }),
         };
@@ -208,7 +210,9 @@ export function createMiniAppsModule(deps: CreateMiniAppsModuleDependencies): Mi
 
     get: (appId) => store.getAppDetail(appId),
 
-    findBySourceFile: (fileEntryId) => store.findAppBySourceFile(fileEntryId),
+    async findBySourceFile(fileEntryId) {
+      return store.findAppBySourceFile(fileEntryId, await deps.files.getLibraryFileId(fileEntryId));
+    },
 
     async saveFromFile(input) {
       const resolved = await deps.files.resolve(input.fileEntryId as FileEntryId);
@@ -242,7 +246,14 @@ export function createMiniAppsModule(deps: CreateMiniAppsModuleDependencies): Mi
         : input.name?.trim() ||
           extractHtmlTitle(input.html) ||
           (input.sourceFilename ? stripHtmlExtension(input.sourceFilename) : 'Mini App');
-      const saved = await store.saveAppVersion({ ...input, name: derivedName });
+      const sourceLibraryFileId = input.sourceFileEntryId
+        ? await deps.files.getLibraryFileId(input.sourceFileEntryId)
+        : input.sourceFileEntryId;
+      const saved = await store.saveAppVersion({
+        ...input,
+        sourceLibraryFileId,
+        name: derivedName,
+      });
       emit({ appId: saved.id, kind: input.existingAppId ? 'version' : 'saved' });
       return saved;
     },

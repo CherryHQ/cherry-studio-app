@@ -17,6 +17,7 @@ import type { MessageQuote } from '@/shared/contracts/agent';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
 
+import { htmlCodeBlocks } from './CodePart';
 import { MessageBlockContext } from './MessageBlockContext';
 import type { MessagePartRenderMode } from './MessageParts';
 import { PartMarkdown } from './PartMarkdown';
@@ -141,7 +142,10 @@ export function TextPart({
 }: TextPartProps) {
   const getBlocks = use(MessageBlockContext);
   const blocks = useMemo(
-    () => (messageId && answerKey && getBlocks ? getBlocks(messageId, answerKey) : undefined),
+    () =>
+      messageId && answerKey
+        ? { ...getBlocks?.(messageId, answerKey), ...htmlCodeBlocks }
+        : undefined,
     [getBlocks, answerKey, messageId],
   );
   if (renderMode === 'plainText') {

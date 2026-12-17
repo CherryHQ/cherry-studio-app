@@ -2,7 +2,6 @@ export const MINI_APP_FORMAT = 'cherry-mini-app' as const;
 export const MINI_APP_FORMAT_VERSION = 1 as const;
 export const MINI_APP_BRIDGE_CHANNEL = 'cherry-mini-app' as const;
 export const MINI_APP_BRIDGE_VERSION = '1.0' as const;
-export const MINI_APP_SHELL_ORIGIN = 'https://mini-app.invalid' as const;
 
 export const MINI_APP_MAX_VERSIONS = 10;
 export const MINI_APP_MAX_MUTATION_LOG = 100;
@@ -13,6 +12,7 @@ export const MINI_APP_MAX_KEY_LENGTH = 128;
 export const MINI_APP_MAX_TABLE_NAME_LENGTH = 64;
 export const MINI_APP_MAX_ROW_ID_LENGTH = 128;
 export const MINI_APP_MAX_HTML_BYTES = 2 * 1024 * 1024;
+export const MINI_APP_MAX_DATA_BYTES = 4 * 1024 * 1024;
 export const MINI_APP_MAX_VALUE_BYTES = 256 * 1024;
 export const MINI_APP_MAX_BRIDGE_MESSAGE_BYTES = 512 * 1024;
 export const MINI_APP_MAX_ARCHIVE_BYTES = 6 * 1024 * 1024;
@@ -65,6 +65,9 @@ export type MiniAppErrorCode =
   | 'quota_exceeded'
   | 'not_found'
   | 'already_undone'
+  | 'not_latest'
+  | 'corrupt_storage'
+  | 'unsupported_schema'
   | 'invalid_archive'
   | 'isolation_violation'
   | 'unsupported_method'
@@ -96,6 +99,7 @@ export type MiniAppManifest = {
 export type MiniAppRecord = MiniAppManifest & {
   id: string;
   sourceFileEntryId: string | null;
+  sourceLibraryFileId: string | null;
   currentVersion: number;
   latestHtmlHash: string;
   createdAt: number;
@@ -150,7 +154,7 @@ export type MiniAppTableQuery = MiniAppTableListOptions & {
 
 export type MiniAppQueryRequest =
   | { kind: 'kv.get'; key: string }
-  | { kind: 'kv.list'; prefix?: string; limit?: number }
+  | { kind: 'kv.list'; prefix?: string; limit?: number; offset?: number }
   | { kind: 'tables.list' }
   | { kind: 'table.get'; table: string; id: string }
   | { kind: 'table.list'; table: string; options?: MiniAppTableListOptions }
@@ -158,7 +162,7 @@ export type MiniAppQueryRequest =
 
 export type MiniAppQueryResult =
   | { kind: 'kv.get'; key: string; found: boolean; value: MiniAppJsonValue | null }
-  | { kind: 'kv.list'; entries: MiniAppKvEntry[] }
+  | { kind: 'kv.list'; entries: MiniAppKvEntry[]; total: number }
   | { kind: 'tables.list'; tables: string[] }
   | { kind: 'table.get'; table: string; id: string; row: MiniAppTableRow | null }
   | { kind: 'table.list'; table: string; rows: MiniAppTableRow[]; total: number }
@@ -183,8 +187,11 @@ export type MiniAppMutationLogEntry = {
   appId: string;
   actor: MiniAppActor;
   summary: string;
-  op: MiniAppMutationOp;
-  inverse: MiniAppUndoInverse;
+  op:
+    | { kind: 'kv.set' | 'kv.delete'; key: string }
+    | { kind: 'table.insert' | 'table.update' | 'table.delete' | 'table.clear'; table: string };
+  /** Released after undo to avoid counting the restored data twice. */
+  inverse: MiniAppUndoInverse | null;
   undoneAt: number | null;
   createdAt: number;
 };

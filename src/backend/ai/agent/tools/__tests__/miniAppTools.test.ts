@@ -23,6 +23,7 @@ function createToolsHarness() {
     rootPath: () => ['file:///documents', 'mini-apps'],
     files: {
       resolve: async () => null,
+      getLibraryFileId: async () => null,
       readText: async () => '',
     },
     now: () => {
@@ -72,7 +73,8 @@ describe('Mini App built-in Agent tools', () => {
     });
 
     const listRes = await tools.miniapp_list!.execute({
-      callId: 'c1',
+      turnId: 'turn-1',
+      toolCallId: 'c1',
       input: { search: 'expense' },
       signal: SIGNAL,
     });
@@ -83,7 +85,8 @@ describe('Mini App built-in Agent tools', () => {
     });
 
     const mutateRes = await tools.miniapp_mutate!.execute({
-      callId: 'c2',
+      turnId: 'turn-1',
+      toolCallId: 'c2',
       input: {
         app_id: app.id,
         operation: 'table_insert',
@@ -111,7 +114,8 @@ describe('Mini App built-in Agent tools', () => {
     });
 
     const queryRes = await tools.miniapp_query!.execute({
-      callId: 'c3',
+      turnId: 'turn-1',
+      toolCallId: 'c3',
       input: {
         app_id: app.id,
         operation: 'table_query',
@@ -132,7 +136,8 @@ describe('Mini App built-in Agent tools', () => {
     });
 
     const undoRes = await tools.miniapp_undo!.execute({
-      callId: 'c4',
+      turnId: 'turn-1',
+      toolCallId: 'c4',
       input: { app_id: app.id, mutation_id: parsedReceipt.mutationId! },
       signal: SIGNAL,
     });
@@ -148,7 +153,8 @@ describe('Mini App built-in Agent tools', () => {
     });
 
     const afterUndo = await tools.miniapp_query!.execute({
-      callId: 'c5',
+      turnId: 'turn-1',
+      toolCallId: 'c5',
       input: { app_id: app.id, operation: 'table_get', table: 'items', row_id: 'row-1' },
       signal: SIGNAL,
     });
@@ -163,7 +169,8 @@ describe('Mini App built-in Agent tools', () => {
     const app = await miniApps.saveHtml({ name: 'Counter', html: '<p>0</p>' });
 
     const badJson = await tools.miniapp_mutate!.execute({
-      callId: 'c1',
+      turnId: 'turn-1',
+      toolCallId: 'c1',
       input: {
         app_id: app.id,
         operation: 'kv_set',
@@ -175,7 +182,8 @@ describe('Mini App built-in Agent tools', () => {
     expect(badJson.value).toMatchObject({ status: 'error', code: 'miniapp_error' });
 
     const missing = await tools.miniapp_query!.execute({
-      callId: 'c2',
+      turnId: 'turn-1',
+      toolCallId: 'c2',
       input: { app_id: 'does-not-exist', operation: 'tables_list' },
       signal: SIGNAL,
     });

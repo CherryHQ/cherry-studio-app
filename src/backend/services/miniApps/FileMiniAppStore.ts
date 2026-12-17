@@ -1,8 +1,12 @@
-import { Directory, File, Paths } from 'expo-file-system';
+import { Directory, File } from 'expo-file-system';
 import { v4 as uuidv4 } from 'uuid';
+import * as z from 'zod';
 
 import type { MiniAppDetail, UpdateMiniAppMetadataInput } from '@/shared/contracts/miniApps';
 import {
+  MINI_APP_BADGE_TONES,
+  MINI_APP_ICON_IDS,
+  MINI_APP_MAX_DATA_BYTES,
   MINI_APP_MAX_VERSIONS,
   MiniAppProtocolError,
   computeContentHash,
@@ -10,6 +14,7 @@ import {
   normalizeMiniAppTone,
   planVersionRollback,
   retainLatestVersions,
+  utf8ByteLength,
   validateMiniAppDescription,
   validateMiniAppHtml,
   validateMiniAppId,
@@ -28,6 +33,7 @@ import {
   type MiniAppVersionSnapshot,
   type MiniAppVersionSummary,
 } from '@/shared/miniApps';
+import { safeParseJson } from '@/shared/utils/safeParseJson';
 
 /** Minimal file-system port owned by `FileMiniAppStore`; tests swap in memory or temp-dir adapters. */
 export interface MiniAppFileSystem {
@@ -41,7 +47,7 @@ export interface MiniAppFileSystem {
 
 export type FileMiniAppStoreDependencies = {
   fs?: MiniAppFileSystem;
-  rootPath?: () => readonly string[];
+  rootPath: () => readonly string[];
   assertWritable?: () => void;
   createId?: () => string;
   now?: () => number;
@@ -56,6 +62,7 @@ export type SaveMiniAppVersionRecordInput = {
   tone?: MiniAppBadgeTone;
   pinnedToMore?: boolean;
   sourceFileEntryId?: string | null;
+  sourceLibraryFileId?: string | null;
   sourceFilename?: string | null;
   summary?: string;
 };
@@ -90,11 +97,7 @@ function setOwnProperty<T>(target: Record<string, T>, key: string, value: T): vo
   });
 }
 
-function defaultMiniAppsRoot(): readonly string[] {
-  return [Paths.document.uri, 'mini-apps'];
-}
-
-/** Expo `Directory`/`File` implementation with unique-temp write-and-move atomic commits. */
+/** Expo can remove the destination before moving the staged file. JSON recovery lives in the store. */
 export const expoMiniAppFileSystem: MiniAppFileSystem = {
   exists: (path) => new File(...path).exists || new Directory(...path).exists,
   isDirectory: (path) => new Directory(...path).exists,
@@ -206,62 +209,97 @@ export function createInMemoryMiniAppFileSystem(): MiniAppFileSystem {
   };
 }
 
-function parseManifest(raw: string | null): StoredMiniAppManifest | null {
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as Partial<StoredMiniAppManifest> | null;
-    if (
-      !parsed ||
-      typeof parsed !== 'object' ||
-      parsed.schemaVersion !== 1 ||
-      !parsed.app ||
-      !Array.isArray(parsed.versions)
-    ) {
-      return null;
-    }
-    const app: MiniAppRecord = {
-      ...parsed.app,
-      icon: normalizeMiniAppIcon(parsed.app.icon),
-      tone: normalizeMiniAppTone(parsed.app.tone),
-      pinnedToMore: Boolean(parsed.app.pinnedToMore),
-      sourceFileEntryId: parsed.app.sourceFileEntryId ?? null,
-      sourceFilename: parsed.app.sourceFilename ?? null,
-    };
-    const versions = parsed.versions
-      .map((entry) => ({
-        ...entry,
-        sourceFileEntryId: entry.sourceFileEntryId ?? null,
-        restoredFromVersion: entry.restoredFromVersion ?? null,
-      }))
-      .sort((left, right) => right.version - left.version);
-    return { schemaVersion: 1, app, versions };
-  } catch {
-    return null;
-  }
-}
+const VersionSchema = z.object({
+  id: z.string().min(1),
+  appId: z.string(),
+  version: z.int().positive(),
+  htmlHash: z.string(),
+  summary: z.string(),
+  sourceFileEntryId: z.string().nullable(),
+  restoredFromVersion: z.int().positive().nullable(),
+  createdAt: z.number(),
+});
 
-function parseStoredData(raw: string | null): StoredMiniAppData {
-  if (!raw) return emptyStoredData();
-  try {
-    const parsed = JSON.parse(raw) as Partial<StoredMiniAppData> | null;
-    if (!parsed || typeof parsed !== 'object' || parsed.schemaVersion !== 1) {
-      return emptyStoredData();
-    }
-    return {
-      schemaVersion: 1,
-      kv: parsed.kv && typeof parsed.kv === 'object' ? parsed.kv : {},
-      tables: parsed.tables && typeof parsed.tables === 'object' ? parsed.tables : {},
-      mutations: Array.isArray(parsed.mutations) ? parsed.mutations : [],
-    };
-  } catch {
-    return emptyStoredData();
-  }
+const ManifestSchema = z.object({
+  schemaVersion: z.literal(1),
+  app: z.object({
+    id: z.string(),
+    name: z.string().min(1),
+    description: z.string(),
+    icon: z.enum(MINI_APP_ICON_IDS),
+    tone: z.enum(MINI_APP_BADGE_TONES),
+    pinnedToMore: z.boolean(),
+    sourceFileEntryId: z.string().nullable(),
+    sourceLibraryFileId: z.string().nullable().default(null),
+    sourceFilename: z.string().nullable(),
+    currentVersion: z.int().positive(),
+    latestHtmlHash: z.string(),
+    createdAt: z.number(),
+    updatedAt: z.number(),
+  }),
+  versions: z.array(VersionSchema).min(1).max(MINI_APP_MAX_VERSIONS),
+});
+
+const RowSchema = z.object({
+  table: z.string(),
+  id: z.string(),
+  data: z.record(z.string(), z.json()),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+});
+
+const MutationSchema = z.object({
+  id: z.string().min(1),
+  appId: z.string(),
+  actor: z.enum(['app', 'agent', 'user']),
+  summary: z.string(),
+  op: z.union([
+    z.object({ kind: z.enum(['kv.set', 'kv.delete']), key: z.string() }),
+    z.object({
+      kind: z.enum(['table.insert', 'table.update', 'table.delete', 'table.clear']),
+      table: z.string(),
+    }),
+  ]),
+  inverse: z
+    .discriminatedUnion('kind', [
+      z.object({
+        kind: z.literal('kv.restore'),
+        key: z.string(),
+        value: z.json(),
+        updatedAt: z.number(),
+      }),
+      z.object({ kind: z.literal('kv.delete'), key: z.string() }),
+      z.object({
+        kind: z.literal('table.restoreRows'),
+        table: z.string(),
+        rows: z.array(RowSchema),
+      }),
+      z.object({ kind: z.literal('table.deleteRow'), table: z.string(), id: z.string() }),
+    ])
+    .nullable(),
+  undoneAt: z.number().nullable(),
+  createdAt: z.number(),
+});
+
+const DataSchema = z.object({
+  schemaVersion: z.literal(1),
+  kv: z.record(z.string(), z.object({ key: z.string(), value: z.json(), updatedAt: z.number() })),
+  tables: z.record(z.string(), z.record(z.string(), RowSchema)),
+  mutations: z.array(MutationSchema),
+});
+
+function corruptStorage(file: string) {
+  return new MiniAppProtocolError(
+    'corrupt_storage',
+    `Unreadable Mini App ${file}. Original file preserved.`,
+  );
 }
 
 function applyMetadataPatch(
   existing: MiniAppRecord,
   patch: UpdateMiniAppMetadataInput & {
     sourceFileEntryId?: string | null;
+    sourceLibraryFileId?: string | null;
     sourceFilename?: string | null;
   },
   now: number,
@@ -277,6 +315,9 @@ function applyMetadataPatch(
     ...(patch.pinnedToMore !== undefined ? { pinnedToMore: patch.pinnedToMore } : {}),
     ...(patch.sourceFileEntryId !== undefined
       ? { sourceFileEntryId: patch.sourceFileEntryId }
+      : {}),
+    ...(patch.sourceLibraryFileId !== undefined
+      ? { sourceLibraryFileId: patch.sourceLibraryFileId }
       : {}),
     ...(patch.sourceFilename !== undefined ? { sourceFilename: patch.sourceFilename } : {}),
     updatedAt: now,
@@ -391,21 +432,24 @@ function createDataStorageTx(
     async markMutationUndone(appId, mutationId, undoneAt) {
       const data = await loadData(appId, true);
       const found = data.mutations.find((entry) => entry.id === mutationId);
-      if (found) found.undoneAt = undoneAt;
+      if (found) {
+        found.undoneAt = undoneAt;
+        found.inverse = null;
+      }
     },
   };
 }
 
 /**
- * Durable, app-isolated filesystem store rooted under `<documents>/mini-apps/<appId>/`.
+ * Durable, app-isolated filesystem store rooted under `<profileRoot>/mini-apps/<appId>/`.
  *
  * Layout per app:
  * - `manifest.json`: metadata + bounded version summaries (newest-first, max 10)
  * - `versions/v<n>.html`: standalone HTML snapshots kept completely outside `cherry.db`
  * - `data.json`: isolated KV entries, lightweight tables, and mutation undo ledger
  *
- * All mutations per `appId` are serialized through an async mutex and committed via
- * atomic temp-file write-and-move so concurrent updates never race or corrupt state.
+ * All mutations per `appId` are serialized through an async mutex and backed by
+ * the previous valid JSON snapshot while replacing a primary file.
  */
 export class FileMiniAppStore {
   private readonly fs: MiniAppFileSystem;
@@ -415,9 +459,9 @@ export class FileMiniAppStore {
   private readonly now: () => number;
   private readonly appLocks = new Map<string, Promise<void>>();
 
-  constructor(deps: FileMiniAppStoreDependencies = {}) {
+  constructor(deps: FileMiniAppStoreDependencies) {
     this.fs = deps.fs ?? expoMiniAppFileSystem;
-    this.rootPath = deps.rootPath ?? defaultMiniAppsRoot;
+    this.rootPath = deps.rootPath;
     this.assertWritable = deps.assertWritable ?? (() => {});
     this.createId = deps.createId ?? (() => uuidv4());
     this.now = deps.now ?? (() => Date.now());
@@ -433,14 +477,6 @@ export class FileMiniAppStore {
 
   private appDir(appId: string): readonly string[] {
     return [...this.rootPath(), appId];
-  }
-
-  private manifestPath(appId: string): readonly string[] {
-    return [...this.rootPath(), appId, 'manifest.json'];
-  }
-
-  private dataPath(appId: string): readonly string[] {
-    return [...this.rootPath(), appId, 'data.json'];
   }
 
   private versionPath(appId: string, version: number): readonly string[] {
@@ -473,20 +509,111 @@ export class FileMiniAppStore {
     }
   }
 
+  // Only the locked writer may rotate a verified primary into the backup. Loading a
+  // backup never rewrites a damaged primary or races a writer doing its final move.
+  private async readJson<T>(
+    appId: string,
+    file: 'manifest.json' | 'data.json',
+    schema: z.ZodType<T>,
+    forWrite: boolean,
+  ) {
+    const dir = this.appDir(appId);
+    const primary = await this.fs.readText([...dir, file]);
+    let parsed = primary === null ? null : safeParseJson(primary);
+    const parsedPrimary = parsed?.ok;
+    if (!parsed?.ok) {
+      if (primary !== null && forWrite) throw corruptStorage(file);
+      const backup = await this.fs.readText([...dir, file + '.bak']);
+      if (backup === null && primary === null) return null;
+      if (backup === null) throw corruptStorage(file);
+      parsed = safeParseJson(backup);
+    }
+    if (!parsed.ok) throw corruptStorage(file);
+    const value = parsed.value;
+    if (
+      value &&
+      typeof value === 'object' &&
+      'schemaVersion' in value &&
+      value.schemaVersion !== 1
+    ) {
+      throw new MiniAppProtocolError(
+        'unsupported_schema',
+        `Unsupported Mini App ${file} schema version.`,
+      );
+    }
+    const result = schema.safeParse(value);
+    if (!result.success) throw corruptStorage(file);
+    return { value: result.data, primary, recovered: !parsedPrimary };
+  }
+
+  private async loadManifest(appId: string, forWrite: boolean) {
+    const snapshot = await this.readJson(appId, 'manifest.json', ManifestSchema, forWrite);
+    if (!snapshot) return null;
+    const { app, versions } = snapshot.value;
+    if (
+      app.id !== appId ||
+      versions.some((v) => v.appId !== appId) ||
+      versions[0]?.version !== app.currentVersion ||
+      versions[0].htmlHash !== app.latestHtmlHash
+    ) {
+      throw corruptStorage('manifest.json');
+    }
+    if (snapshot.recovered) {
+      // A successful newer commit may have evicted the oldest HTML in this backup.
+      snapshot.value.versions = versions.filter((v) =>
+        this.fs.exists(this.versionPath(appId, v.version)),
+      );
+      if (snapshot.value.versions[0]?.version !== app.currentVersion)
+        throw corruptStorage('manifest.json');
+    }
+    return snapshot;
+  }
+
   private async readManifest(appId: string): Promise<StoredMiniAppManifest | null> {
-    return parseManifest(await this.fs.readText(this.manifestPath(appId)));
+    return (await this.loadManifest(appId, false))?.value ?? null;
   }
 
-  private async writeManifest(appId: string, manifest: StoredMiniAppManifest): Promise<void> {
-    await this.fs.writeTextAtomic(this.manifestPath(appId), JSON.stringify(manifest));
+  private async requireManifestForWrite(appId: string) {
+    const snapshot = await this.loadManifest(appId, true);
+    if (!snapshot)
+      throw new MiniAppProtocolError('not_found', `Mini App "${appId}" was not found.`);
+    return snapshot;
   }
 
-  private async readDataFile(appId: string): Promise<StoredMiniAppData> {
-    return parseStoredData(await this.fs.readText(this.dataPath(appId)));
+  private async readDataFile(appId: string, forWrite: boolean) {
+    const snapshot = await this.readJson(appId, 'data.json', DataSchema, forWrite);
+    if (!snapshot) return { value: emptyStoredData(), primary: null };
+    const { kv, tables, mutations } = snapshot.value;
+    if (
+      Object.entries(kv).some(([key, entry]) => entry.key !== key) ||
+      Object.entries(tables).some(([table, rows]) =>
+        Object.entries(rows).some(([id, row]) => row.table !== table || row.id !== id),
+      ) ||
+      mutations.some(
+        (entry) => entry.appId !== appId || (entry.undoneAt === null && !entry.inverse),
+      )
+    ) {
+      throw corruptStorage('data.json');
+    }
+    return snapshot;
   }
 
-  private async writeDataFile(appId: string, data: StoredMiniAppData): Promise<void> {
-    await this.fs.writeTextAtomic(this.dataPath(appId), JSON.stringify(data));
+  private async writeJson(
+    appId: string,
+    file: 'manifest.json' | 'data.json',
+    value: StoredMiniAppManifest | StoredMiniAppData,
+    previous: string | null,
+  ) {
+    const raw = JSON.stringify(value);
+    if (file === 'data.json' && utf8ByteLength(raw) > MINI_APP_MAX_DATA_BYTES) {
+      throw new MiniAppProtocolError(
+        'quota_exceeded',
+        'Mini App data and undo history exceed the storage limit.',
+      );
+    }
+    const dir = this.appDir(appId);
+    if (previous !== null) await this.fs.writeTextAtomic([...dir, file + '.bak'], previous);
+    await this.fs.writeTextAtomic([...dir, file], raw);
   }
 
   private safeRemove(path: readonly string[]): void {
@@ -521,7 +648,7 @@ export class FileMiniAppStore {
             const appId = validateMiniAppId(rawAppId);
             const cached = cache.get(appId);
             if (cached) return cached;
-            const loaded = await this.readDataFile(appId);
+            const { value: loaded } = await this.readDataFile(appId, false);
             cache.set(appId, loaded);
             return loaded;
           }),
@@ -529,9 +656,11 @@ export class FileMiniAppStore {
       },
       withWrite: async (fn) => {
         this.assertWritable();
-        let lockedAppId: string | null = null;
-        let releaseLock: (() => void) | null = null;
-        let stagedData: StoredMiniAppData | null = null;
+        const transaction: {
+          appId?: string;
+          release?: () => void;
+          snapshot?: { value: StoredMiniAppData; primary: string | null };
+        } = {};
         let dirty = false;
 
         const loadStaged = async (
@@ -539,31 +668,30 @@ export class FileMiniAppStore {
           mutating: boolean,
         ): Promise<StoredMiniAppData> => {
           const appId = validateMiniAppId(rawAppId);
-          if (lockedAppId === null) {
-            lockedAppId = appId;
-            releaseLock = await this.acquireAppLock(appId);
-            if (!this.fs.exists(this.manifestPath(appId))) {
-              throw new MiniAppProtocolError('not_found', `Mini App "${appId}" was not found.`);
-            }
-            stagedData = await this.readDataFile(appId);
-          } else if (lockedAppId !== appId) {
+          if (!transaction.appId) {
+            transaction.appId = appId;
+            transaction.release = await this.acquireAppLock(appId);
+            await this.requireManifestForWrite(appId);
+            transaction.snapshot = await this.readDataFile(appId, true);
+          } else if (transaction.appId !== appId) {
             throw new MiniAppProtocolError(
               'isolation_violation',
               'Mini App write transaction cannot span multiple apps.',
             );
           }
           if (mutating) dirty = true;
-          return stagedData!;
+          return transaction.snapshot!.value;
         };
 
         try {
           const result = await fn(createDataStorageTx(loadStaged));
-          if (dirty && lockedAppId && stagedData) {
-            await this.writeDataFile(lockedAppId, stagedData);
+          const { appId, snapshot } = transaction;
+          if (dirty && appId && snapshot) {
+            await this.writeJson(appId, 'data.json', snapshot.value, snapshot.primary);
           }
           return result;
         } finally {
-          releaseLock?.();
+          transaction.release?.();
         }
       },
     };
@@ -604,12 +732,23 @@ export class FileMiniAppStore {
     return manifest ? cloneJson(manifest.app) : null;
   }
 
-  async findAppBySourceFile(fileEntryId: string): Promise<MiniAppRecord | null> {
+  async findAppBySourceFile(
+    fileEntryId: string,
+    libraryFileId: string | null,
+  ): Promise<MiniAppRecord | null> {
     const manifests = await this.readAllManifests();
     const matches = manifests
       .map((entry) => entry.app)
-      .filter((app) => app.sourceFileEntryId === fileEntryId)
-      .sort((left, right) => right.updatedAt - left.updatedAt);
+      .filter(
+        (app) =>
+          app.sourceFileEntryId === fileEntryId ||
+          (libraryFileId !== null && app.sourceLibraryFileId === libraryFileId),
+      )
+      .sort(
+        (left, right) =>
+          Number(right.sourceFileEntryId === fileEntryId) -
+            Number(left.sourceFileEntryId === fileEntryId) || right.updatedAt - left.updatedAt,
+      );
     return matches[0] ? cloneJson(matches[0]) : null;
   }
 
@@ -668,10 +807,7 @@ export class FileMiniAppStore {
     if (input.existingAppId) {
       const appId = validateMiniAppId(input.existingAppId);
       return this.withAppLock(appId, async () => {
-        const manifest = await this.readManifest(appId);
-        if (!manifest) {
-          throw new MiniAppProtocolError('not_found', `Mini App "${appId}" was not found.`);
-        }
+        const { value: manifest, primary } = await this.requireManifestForWrite(appId);
         const nextVersion =
           manifest.versions.reduce(
             (max, entry) => Math.max(max, entry.version),
@@ -682,7 +818,7 @@ export class FileMiniAppStore {
           appId,
           version: nextVersion,
           htmlHash,
-          summary: validateMiniAppSummary(input.summary, `Version v${nextVersion}`),
+          summary: validateMiniAppSummary(input.summary),
           sourceFileEntryId:
             input.sourceFileEntryId !== undefined
               ? input.sourceFileEntryId
@@ -703,7 +839,12 @@ export class FileMiniAppStore {
         const versionFile = this.versionPath(appId, nextVersion);
         await this.fs.writeTextAtomic(versionFile, html);
         try {
-          await this.writeManifest(appId, { schemaVersion: 1, app: updatedApp, versions: kept });
+          await this.writeJson(
+            appId,
+            'manifest.json',
+            { schemaVersion: 1, app: updatedApp, versions: kept },
+            primary,
+          );
         } catch (error) {
           this.safeRemove(versionFile);
           throw error;
@@ -720,6 +861,9 @@ export class FileMiniAppStore {
 
     const appId = validateMiniAppId(this.createId());
     return this.withAppLock(appId, async () => {
+      if (this.fs.exists(this.appDir(appId))) {
+        throw new MiniAppProtocolError('invalid_input', 'Mini App directory already exists.');
+      }
       const app: MiniAppRecord = {
         id: appId,
         name: validateMiniAppName(input.name),
@@ -728,6 +872,7 @@ export class FileMiniAppStore {
         tone: normalizeMiniAppTone(input.tone),
         pinnedToMore: Boolean(input.pinnedToMore),
         sourceFileEntryId: input.sourceFileEntryId ?? null,
+        sourceLibraryFileId: input.sourceLibraryFileId ?? null,
         sourceFilename: input.sourceFilename ?? null,
         currentVersion: 1,
         latestHtmlHash: htmlHash,
@@ -739,14 +884,19 @@ export class FileMiniAppStore {
         appId,
         version: 1,
         htmlHash,
-        summary: validateMiniAppSummary(input.summary, 'Initial save'),
+        summary: validateMiniAppSummary(input.summary),
         sourceFileEntryId: input.sourceFileEntryId ?? null,
         restoredFromVersion: null,
         createdAt: now,
       };
       try {
         await this.fs.writeTextAtomic(this.versionPath(appId, 1), html);
-        await this.writeManifest(appId, { schemaVersion: 1, app, versions: [firstVersion] });
+        await this.writeJson(
+          appId,
+          'manifest.json',
+          { schemaVersion: 1, app, versions: [firstVersion] },
+          null,
+        );
       } catch (error) {
         this.safeRemove(this.appDir(appId));
         throw error;
@@ -760,12 +910,9 @@ export class FileMiniAppStore {
     const validId = validateMiniAppId(appId);
     const now = this.now();
     return this.withAppLock(validId, async () => {
-      const manifest = await this.readManifest(validId);
-      if (!manifest) {
-        throw new MiniAppProtocolError('not_found', `Mini App "${validId}" was not found.`);
-      }
+      const { value: manifest, primary } = await this.requireManifestForWrite(validId);
       const updatedApp = applyMetadataPatch(manifest.app, patch, now);
-      await this.writeManifest(validId, { ...manifest, app: updatedApp });
+      await this.writeJson(validId, 'manifest.json', { ...manifest, app: updatedApp }, primary);
       return cloneJson(updatedApp);
     });
   }
@@ -775,10 +922,7 @@ export class FileMiniAppStore {
     const validId = validateMiniAppId(appId);
     const now = this.now();
     return this.withAppLock(validId, async () => {
-      const manifest = await this.readManifest(validId);
-      if (!manifest) {
-        throw new MiniAppProtocolError('not_found', `Mini App "${validId}" was not found.`);
-      }
+      const { value: manifest, primary } = await this.requireManifestForWrite(validId);
       const snapshots: MiniAppVersionSnapshot[] = [];
       for (const entry of manifest.versions) {
         const html = await this.fs.readText(this.versionPath(validId, entry.version));
@@ -790,7 +934,7 @@ export class FileMiniAppStore {
         appId: validId,
         version: plan.nextVersion,
         htmlHash: plan.htmlHash,
-        summary: plan.summary,
+        summary: '',
         sourceFileEntryId: plan.sourceFileEntryId,
         restoredFromVersion: plan.restoredFromVersion,
         createdAt: now,
@@ -811,7 +955,12 @@ export class FileMiniAppStore {
       const versionFile = this.versionPath(validId, plan.nextVersion);
       await this.fs.writeTextAtomic(versionFile, plan.html);
       try {
-        await this.writeManifest(validId, { schemaVersion: 1, app: updatedApp, versions: kept });
+        await this.writeJson(
+          validId,
+          'manifest.json',
+          { schemaVersion: 1, app: updatedApp, versions: kept },
+          primary,
+        );
       } catch (error) {
         this.safeRemove(versionFile);
         throw error;
@@ -838,7 +987,7 @@ export class FileMiniAppStore {
     });
   }
 
-  /** Atomically imports a decoded `.cherryapp` archive (metadata, versions, and optional data). */
+  /** Publishes the manifest last when importing a decoded `.cherryapp` archive (metadata, versions, and optional data). */
   async importArchive(decoded: DecodedCherryAppArchive): Promise<MiniAppRecord> {
     this.assertWritable();
     const now = this.now();
@@ -846,7 +995,7 @@ export class FileMiniAppStore {
     const archiveVersions =
       decoded.versions.length > 0
         ? decoded.versions
-        : [{ version: 1, html: decoded.html, summary: 'Imported', createdAt: now }];
+        : [{ version: 1, html: decoded.html, summary: '', createdAt: now }];
     const sortedVersions = [...archiveVersions]
       .sort((left, right) => left.version - right.version)
       .slice(-MINI_APP_MAX_VERSIONS);
@@ -863,6 +1012,9 @@ export class FileMiniAppStore {
     );
 
     return this.withAppLock(appId, async () => {
+      if (this.fs.exists(this.appDir(appId))) {
+        throw new MiniAppProtocolError('invalid_input', 'Mini App directory already exists.');
+      }
       const app: MiniAppRecord = {
         id: appId,
         name: decoded.manifest.name,
@@ -871,6 +1023,7 @@ export class FileMiniAppStore {
         tone: decoded.manifest.tone,
         pinnedToMore: decoded.manifest.pinnedToMore,
         sourceFileEntryId: null,
+        sourceLibraryFileId: null,
         sourceFilename: decoded.manifest.sourceFilename,
         currentVersion: head.version,
         latestHtmlHash: headHash,
@@ -896,14 +1049,19 @@ export class FileMiniAppStore {
         const hasData =
           Object.keys(stagedData.kv).length > 0 || Object.keys(stagedData.tables).length > 0;
         if (hasData) {
-          await this.writeDataFile(appId, stagedData);
+          await this.writeJson(appId, 'data.json', stagedData, null);
         }
         // Commit manifest last so listApps() never sees a partially imported directory.
-        await this.writeManifest(appId, {
-          schemaVersion: 1,
-          app,
-          versions: summaries.sort((left, right) => right.version - left.version),
-        });
+        await this.writeJson(
+          appId,
+          'manifest.json',
+          {
+            schemaVersion: 1,
+            app,
+            versions: summaries.sort((left, right) => right.version - left.version),
+          },
+          null,
+        );
       } catch (error) {
         this.safeRemove(this.appDir(appId));
         throw error;

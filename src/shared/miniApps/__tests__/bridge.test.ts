@@ -6,7 +6,8 @@ import {
   createMiniAppThemeSyncScript,
   extractHtmlTitle,
   MINI_APP_BRIDGE_CHANNEL,
-  MINI_APP_SHELL_ORIGIN,
+  miniAppOrigin,
+  MINI_APP_MAX_BRIDGE_MESSAGE_BYTES,
   miniAppNavigationAction,
   parseMiniAppBridgeMessage,
   type MiniAppThemePayload,
@@ -119,14 +120,24 @@ describe('Mini App WebView bridge and sandbox security', () => {
     );
   });
 
+  test('separates profiles and apps while keeping the same origin across reloads', () => {
+    const origin = miniAppOrigin('local', 'app-1');
+    expect(miniAppOrigin('local', 'app-1')).toBe(origin);
+    expect(miniAppOrigin('local', 'APP-1')).not.toBe(origin);
+    const other = miniAppOrigin('enterprise', 'app-1');
+    expect(other).not.toBe(origin);
+    expect(miniAppNavigationAction(other, origin)).toBe('block');
+  });
+
   test('blocks all external navigation and subframe navigation', () => {
-    expect(miniAppNavigationAction('about:blank', true)).toBe('allow');
-    expect(miniAppNavigationAction(`${MINI_APP_SHELL_ORIGIN}/`, true)).toBe('allow');
-    expect(miniAppNavigationAction(`${MINI_APP_SHELL_ORIGIN}/#section`, true)).toBe('allow');
-    expect(miniAppNavigationAction('https://example.com', true)).toBe('block');
-    expect(miniAppNavigationAction('javascript:alert(1)', true)).toBe('block');
-    expect(miniAppNavigationAction('file:///etc/passwd', true)).toBe('block');
-    expect(miniAppNavigationAction(`${MINI_APP_SHELL_ORIGIN}/`, false)).toBe('block');
+    const origin = miniAppOrigin('local', 'app-1');
+    expect(miniAppNavigationAction('about:blank', origin, true)).toBe('allow');
+    expect(miniAppNavigationAction(`${origin}/`, origin, true)).toBe('allow');
+    expect(miniAppNavigationAction(`${origin}/#section`, origin, true)).toBe('allow');
+    expect(miniAppNavigationAction('https://example.com', origin, true)).toBe('block');
+    expect(miniAppNavigationAction('javascript:alert(1)', origin, true)).toBe('block');
+    expect(miniAppNavigationAction('file:///etc/passwd', origin, true)).toBe('block');
+    expect(miniAppNavigationAction(`${origin}/`, origin, false)).toBe('block');
   });
 
   test('authenticates bridge messages by exact nonce and method allowlist', () => {
@@ -178,6 +189,17 @@ describe('Mini App WebView bridge and sandbox security', () => {
       summary: 'Added item',
     });
     expect(dataSync).toContain('__cherryMiniAppDataChanged');
+  });
+
+  test('bounds the final response after script escaping', () => {
+    const script = createMiniAppReceiveScript({
+      id: 'req-1',
+      ok: true,
+      result: '<'.repeat(MINI_APP_MAX_BRIDGE_MESSAGE_BYTES / 2),
+    });
+    expect(script).toContain('quota_exceeded');
+    expect(script).toContain('req-1');
+    expect(script.length).toBeLessThan(MINI_APP_MAX_BRIDGE_MESSAGE_BYTES);
   });
 
   test('extracts decoded HTML titles safely', () => {

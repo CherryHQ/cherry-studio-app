@@ -1,15 +1,24 @@
 import type { WebSurface } from '@cherrystudio/ui/components';
 import { useProductColorScheme, useThemeColor } from '@cherrystudio/ui/utils';
 import { randomUUID } from 'expo-crypto';
-import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ComponentRef,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import { useBackendModule } from '@/frontend/data';
+import { getActiveProfile } from '@/shared/data/activeProfile';
 import {
-  MINI_APP_SHELL_ORIGIN,
   createMiniAppDataChangedScript,
   createMiniAppHtml,
   createMiniAppReceiveScript,
   createMiniAppThemeSyncScript,
+  miniAppOrigin,
   parseMiniAppBridgeMessage,
   type MiniAppNotifyTone,
   type MiniAppThemePayload,
@@ -128,18 +137,22 @@ export function useMiniAppWebViewBridge({
   const webViewRef = useRef<MiniAppWebSurfaceRef | null>(null);
   const latestThemeRef = useRef(theme);
   const onNotifyRef = useRef(onNotify);
-  const mountedRef = useRef(true);
+  const generation = useRef(0);
 
   useEffect(() => {
     onNotifyRef.current = onNotify;
   }, [onNotify]);
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
+  const handleLoadStart = useCallback(() => {
+    generation.current += 1;
   }, []);
+
+  useLayoutEffect(
+    () => () => {
+      generation.current += 1;
+    },
+    [],
+  );
 
   // Build HTML against the initial theme so live theme switches push CSS variables without reloading the page.
   const wrappedHtml = useMemo(
@@ -154,8 +167,8 @@ export function useMiniAppWebViewBridge({
   );
 
   const source = useMemo(
-    () => ({ baseUrl: MINI_APP_SHELL_ORIGIN, html: wrappedHtml }),
-    [wrappedHtml],
+    () => ({ baseUrl: miniAppOrigin(getActiveProfile().id, appId), html: wrappedHtml }),
+    [appId, wrappedHtml],
   );
 
   useEffect(() => {
@@ -188,9 +201,10 @@ export function useMiniAppWebViewBridge({
   const handleMessage = useCallback(
     async (rawData: string) => {
       const request = parseMiniAppBridgeMessage(rawData, nonce);
-      if (!request) return;
+      if (!request || !webViewRef.current) return;
+      const requestGeneration = generation.current;
       const handled = await miniApps.handleBridgeRequest(appId, request);
-      if (!mountedRef.current) return;
+      if (requestGeneration !== generation.current || !webViewRef.current) return;
       webViewRef.current?.injectJavaScript(createMiniAppReceiveScript(handled.response));
       if (handled.notify) {
         onNotifyRef.current?.(handled.notify);
@@ -200,6 +214,7 @@ export function useMiniAppWebViewBridge({
   );
 
   return {
+    handleLoadStart,
     handleLoadEnd,
     handleMessage,
     source,

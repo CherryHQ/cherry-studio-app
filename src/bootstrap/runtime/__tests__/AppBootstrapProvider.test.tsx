@@ -92,6 +92,7 @@ function makeRuntime(
     runPostReadyTasks,
     runtime: {
       backend: {
+        miniApps: { subscribe: () => () => {} },
         skills: { subscribeChanges: () => () => {} },
         backup: { getState: () => backupState, subscribe: () => () => {} },
       } as unknown as Backend,

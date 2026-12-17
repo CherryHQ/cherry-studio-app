@@ -37,7 +37,6 @@ describe('version retention and rollback planning', () => {
       html: '<html><body>v1</body></html>',
       htmlHash: 'hash-1',
       sourceFileEntryId: null,
-      summary: 'Restored from v1',
     });
   });
 

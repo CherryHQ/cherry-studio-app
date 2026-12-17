@@ -5,7 +5,6 @@ export {
   useMiniAppDetail,
   useMiniAppMutationsLog,
   useMiniAppsList,
-  useMiniAppsSubscription,
   usePinnedMiniApps,
 } from './useMiniApps';
 export {

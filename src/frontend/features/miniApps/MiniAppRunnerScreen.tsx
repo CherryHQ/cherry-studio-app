@@ -15,49 +15,29 @@ import { useTranslation } from 'react-i18next';
 import { shareTextFile } from '@/frontend/appShell/fileExport/shareFile';
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
 import { chatHref, createChatComposerHandoff } from '@/frontend/appShell/navigation/chat';
+import { useBackendModule } from '@/frontend/data';
 import { useAgentsApi } from '@/frontend/hooks/agent';
 import {
   useMiniAppActions,
   useMiniAppDetail,
   useMiniAppWebViewBridge,
 } from '@/frontend/hooks/miniApps';
+import { miniAppErrorMessage } from '@/frontend/utils/miniAppFeedback';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import type { MiniAppDetail } from '@/shared/contracts/miniApps';
 import { miniAppNavigationAction } from '@/shared/miniApps';
 
 import { MiniAppEditSheet } from './components/MiniAppEditSheet';
 import { MiniAppHistorySheet } from './components/MiniAppHistorySheet';
+import { prepareMiniAppEdit } from './prepareMiniAppEdit';
 
 // Route every navigation attempt through `miniAppNavigationAction` so external requests are blocked.
 const ORIGIN_WHITELIST = ['*'];
-const MAX_INLINE_EDIT_HTML_CHARS = 12_000;
 
-function buildEditWithAiDraft(detail: MiniAppDetail, intro: string): string {
-  const header = [
-    intro,
-    `Mini App: "${detail.app.name}" (id: ${detail.app.id}, version: v${detail.app.currentVersion})`,
-    'Preserve offline standalone HTML compatibility and existing window.cherryApp.kv / window.cherryApp.tables data keys.',
-  ].join('\n');
-  if (detail.html.length <= MAX_INLINE_EDIT_HTML_CHARS) {
-    return `${header}\n\n\`\`\`html\n${detail.html}\n\`\`\`\n\n`;
-  }
-  return `${header}\n\n`;
-}
-
-function MiniAppRunnerBody({ detail }: { detail: MiniAppDetail }) {
+// The bridge and its WebView must share a lifetime, including source toggles and retries.
+function MiniAppWebView({ detail, onFailure }: { detail: MiniAppDetail; onFailure: () => void }) {
   const { t } = useTranslation();
-  const router = useRouter();
-  const { alert } = useAlert();
   const { toast } = useToast();
-  const actions = useMiniAppActions();
-  const agents = useAgentsApi();
-
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [editOpen, setEditOpen] = useState(false);
-  const [isSourceVisible, setIsSourceVisible] = useState(false);
-  const [hasFailed, setHasFailed] = useState(false);
-  const [reloadCount, setReloadCount] = useState(0);
-
   const handleNotify = useCallback(
     (notice: { message: string; tone: 'default' | 'success' | 'danger' }) => {
       toast.show({
@@ -68,13 +48,66 @@ function MiniAppRunnerBody({ detail }: { detail: MiniAppDetail }) {
     [toast],
   );
 
-  const { handleLoadEnd, handleMessage, source, webViewRef } = useMiniAppWebViewBridge({
-    appId: detail.app.id,
-    appName: detail.app.name,
-    version: detail.app.currentVersion,
-    html: detail.html,
-    onNotify: handleNotify,
-  });
+  const { handleLoadStart, handleLoadEnd, handleMessage, source, webViewRef } =
+    useMiniAppWebViewBridge({
+      appId: detail.app.id,
+      appName: detail.app.name,
+      version: detail.app.currentVersion,
+      html: detail.html,
+      onNotify: handleNotify,
+    });
+
+  return (
+    <WebSurface
+      ref={webViewRef}
+      surface="page"
+      allowFileAccess={false}
+      allowFileAccessFromFileURLs={false}
+      allowUniversalAccessFromFileURLs={false}
+      contentMode="mobile"
+      geolocationEnabled={false}
+      incognito
+      javaScriptCanOpenWindowsAutomatically={false}
+      mediaCapturePermissionGrantType="deny"
+      onContentProcessDidTerminate={onFailure}
+      onError={onFailure}
+      onLoadStart={handleLoadStart}
+      onLoadEnd={handleLoadEnd}
+      onMessage={({ nativeEvent }) => void handleMessage(nativeEvent.data)}
+      onOpenWindow={() => {}}
+      onRenderProcessGone={onFailure}
+      onShouldStartLoadWithRequest={({ url, isTopFrame }) =>
+        miniAppNavigationAction(url, source.baseUrl, isTopFrame) === 'allow'
+      }
+      originWhitelist={ORIGIN_WHITELIST}
+      renderLoading={() => (
+        <StateRegion placement="cover" spacing="panel">
+          <ContentState.Loading title={t('miniApps.runner.loading')} />
+        </StateRegion>
+      )}
+      setSupportMultipleWindows={false}
+      sharedCookiesEnabled={false}
+      source={source}
+      startInLoadingState
+      thirdPartyCookiesEnabled={false}
+    />
+  );
+}
+
+function MiniAppRunnerBody({ detail }: { detail: MiniAppDetail }) {
+  const { t } = useTranslation();
+  const router = useRouter();
+  const { alert } = useAlert();
+  const { toast } = useToast();
+  const actions = useMiniAppActions();
+  const agents = useAgentsApi();
+  const files = useBackendModule('file');
+
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [isSourceVisible, setIsSourceVisible] = useState(false);
+  const [hasFailed, setHasFailed] = useState(false);
+  const [reloadCount, setReloadCount] = useState(0);
 
   const handleReload = useCallback(() => {
     setHasFailed(false);
@@ -92,17 +125,21 @@ function MiniAppRunnerBody({ detail }: { detail: MiniAppDetail }) {
         router.push('/agents');
         return;
       }
-      const composerHandoff = createChatComposerHandoff({
-        attachments: [],
-        draft: buildEditWithAiDraft(detail, t('miniApps.runner.editWithAiPrompt')),
+      const prompt = t('miniApps.runner.editWithAiPrompt', {
+        appId: detail.app.id,
+        name: detail.app.name,
+        version: detail.app.currentVersion,
       });
+      const composerHandoff = createChatComposerHandoff(
+        await prepareMiniAppEdit(detail, prompt, files),
+      );
       const href = chatHref({ agentId: targetAgent.id, composerHandoff, kind: 'draft' });
       if (router.canDismiss()) router.dismissTo(href);
       else router.replace(href);
     } catch {
       toast.show({ label: t('miniApps.toast.actionFailed'), variant: 'danger' });
     }
-  }, [agents, detail, router, t, toast]);
+  }, [agents, detail, files, router, t, toast]);
 
   const handleTogglePin = useCallback(() => {
     void actions
@@ -128,7 +165,7 @@ function MiniAppRunnerBody({ detail }: { detail: MiniAppDetail }) {
       };
     }).catch((error: unknown) => {
       toast.show({
-        label: error instanceof Error ? error.message : t('miniApps.toast.exportFailed'),
+        label: miniAppErrorMessage(t, error, t('miniApps.toast.exportFailed')),
         variant: 'danger',
       });
     });
@@ -252,38 +289,15 @@ function MiniAppRunnerBody({ detail }: { detail: MiniAppDetail }) {
             />
           </StateRegion>
         ) : (
-          <WebSurface
-            key={`${detail.app.id}:${detail.app.currentVersion}:${reloadCount}`}
-            ref={webViewRef}
-            surface="page"
-            allowFileAccess={false}
-            allowFileAccessFromFileURLs={false}
-            allowUniversalAccessFromFileURLs={false}
-            contentMode="mobile"
-            geolocationEnabled={false}
-            incognito
-            javaScriptCanOpenWindowsAutomatically={false}
-            mediaCapturePermissionGrantType="deny"
-            onContentProcessDidTerminate={() => setHasFailed(true)}
-            onError={() => setHasFailed(true)}
-            onLoadEnd={handleLoadEnd}
-            onMessage={({ nativeEvent }) => void handleMessage(nativeEvent.data)}
-            onOpenWindow={() => {}}
-            onRenderProcessGone={() => setHasFailed(true)}
-            onShouldStartLoadWithRequest={({ url, isTopFrame }) =>
-              miniAppNavigationAction(url, isTopFrame) === 'allow'
-            }
-            originWhitelist={ORIGIN_WHITELIST}
-            renderLoading={() => (
-              <StateRegion placement="cover" spacing="panel">
-                <ContentState.Loading title={t('miniApps.runner.loading')} />
-              </StateRegion>
-            )}
-            setSupportMultipleWindows={false}
-            sharedCookiesEnabled={false}
-            source={source}
-            startInLoadingState
-            thirdPartyCookiesEnabled={false}
+          <MiniAppWebView
+            key={JSON.stringify([
+              detail.app.id,
+              detail.app.currentVersion,
+              detail.app.name,
+              reloadCount,
+            ])}
+            detail={detail}
+            onFailure={() => setHasFailed(true)}
           />
         )}
       </PageContainer>
@@ -321,20 +335,30 @@ export function MiniAppRunnerScreen() {
     );
   }
 
-  if (!detailQuery.data) {
+  if (detailQuery.isError || !detailQuery.data) {
     return (
       <>
         <RouteHeader title={t('miniApps.title')} />
         <PageContainer flex gutter="none" surface="background">
           <StateRegion placement="center" spacing="panel">
-            <ContentState.Empty
-              description={t('miniApps.runner.notFoundDescription')}
-              primaryAction={{
-                children: t('common.back'),
-                onPress: () => router.back(),
-              }}
-              title={t('miniApps.runner.notFoundTitle')}
-            />
+            {detailQuery.isError ? (
+              <ContentState.Error
+                title={miniAppErrorMessage(t, detailQuery.error, t('miniApps.loadFailed'))}
+                primaryAction={{
+                  children: t('common.retry'),
+                  onPress: () => void detailQuery.refetch(),
+                }}
+              />
+            ) : (
+              <ContentState.Empty
+                description={t('miniApps.runner.notFoundDescription')}
+                primaryAction={{
+                  children: t('common.back'),
+                  onPress: () => router.back(),
+                }}
+                title={t('miniApps.runner.notFoundTitle')}
+              />
+            )}
           </StateRegion>
         </PageContainer>
       </>

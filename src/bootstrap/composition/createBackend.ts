@@ -496,10 +496,19 @@ export function createBackend(
       createMiniAppsModule,
       readMiniAppHtmlFile,
     }: typeof import('@/backend/services/miniApps') = require('@/backend/services/miniApps');
+    const {
+      profileRoot,
+    }: typeof import('@/backend/data/storage/storagePaths') = require('@/backend/data/storage/storagePaths');
+    const {
+      FileLibraryService,
+    }: typeof import('@/backend/data/services/FileLibraryService') = require('@/backend/data/services/FileLibraryService');
+    const library = new FileLibraryService(dbService);
     return createMiniAppsModule({
+      rootPath: () => [profileRoot().uri, 'mini-apps'],
       assertWritable: () => storageMutationGate.assertWritable(),
       files: {
         resolve: services.fileContent.resolve,
+        getLibraryFileId: async (id) => (await library.fileForEntry(id))?.id ?? null,
         readText: readMiniAppHtmlFile,
       },
     });

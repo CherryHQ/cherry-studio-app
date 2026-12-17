@@ -1,8 +1,9 @@
+import { sha256HexOfText } from '@/shared/utils/sha256';
+
 import {
   MINI_APP_BRIDGE_CHANNEL,
   MINI_APP_BRIDGE_VERSION,
   MINI_APP_MAX_BRIDGE_MESSAGE_BYTES,
-  MINI_APP_SHELL_ORIGIN,
   MiniAppProtocolError,
   type MiniAppBridgeMethod,
   type MiniAppBridgeRequest,
@@ -70,15 +71,25 @@ export function buildMiniAppCsp(): string {
   return MINI_APP_CSP;
 }
 
+// Hash both identifiers together so case folding, separators and long ids cannot alias hosts.
+export function miniAppOrigin(profileId: string, appId: string): string {
+  const host = sha256HexOfText(JSON.stringify([profileId, appId])).slice(0, 48);
+  return `https://${host}.miniapp.cherrystudio.invalid`;
+}
+
 /** Navigation policy for the Mini App WebView: stays strictly inside the initial offline shell. */
-export function miniAppNavigationAction(url: string, isTopFrame = true): 'allow' | 'block' {
+export function miniAppNavigationAction(
+  url: string,
+  origin: string,
+  isTopFrame = true,
+): 'allow' | 'block' {
   if (!isTopFrame) return 'block';
   if (url === 'about:blank' || url.startsWith('about:blank#')) return 'allow';
   if (
-    url === MINI_APP_SHELL_ORIGIN ||
-    url === `${MINI_APP_SHELL_ORIGIN}/` ||
-    url.startsWith(`${MINI_APP_SHELL_ORIGIN}/#`) ||
-    url.startsWith(`${MINI_APP_SHELL_ORIGIN}#`)
+    url === origin ||
+    url === `${origin}/` ||
+    url.startsWith(`${origin}/#`) ||
+    url.startsWith(`${origin}#`)
   ) {
     return 'allow';
   }
@@ -226,7 +237,7 @@ const api=Object.freeze({
     get:function(key){return callHost('kv.get',{key:key}).then(function(r){return r&&r.found?r.value:null;});},
     set:function(key,value){return callHost('kv.set',{key:key,value:value});},
     delete:function(key){return callHost('kv.delete',{key:key});},
-    list:function(prefix){return callHost('kv.list',prefix?{prefix:prefix}:{}).then(function(r){return (r&&r.entries)||[];});}
+    list:function(prefix,options){return callHost('kv.list',{prefix:prefix,limit:options&&options.limit,offset:options&&options.offset}).then(function(r){return (r&&r.entries)||[];});}
   }),
   tables:Object.freeze({
     listTables:function(){return callHost('tables.list',{}).then(function(r){return (r&&r.tables)||[];});},
@@ -358,7 +369,16 @@ export function createMiniAppHtml(input: CreateMiniAppHtmlInput): string {
 }
 
 export function createMiniAppReceiveScript(response: MiniAppBridgeResponse): string {
-  return invokeBridgeHook('__cherryMiniAppReceive', response);
+  const script = invokeBridgeHook('__cherryMiniAppReceive', response);
+  if (utf8ByteLength(script) <= MINI_APP_MAX_BRIDGE_MESSAGE_BYTES) return script;
+  return invokeBridgeHook('__cherryMiniAppReceive', {
+    id: response.id,
+    ok: false,
+    error: {
+      code: 'quota_exceeded',
+      message: 'Bridge response exceeds the byte limit. Request a smaller page.',
+    },
+  });
 }
 
 export function createMiniAppThemeSyncScript(theme: MiniAppThemePayload): string {

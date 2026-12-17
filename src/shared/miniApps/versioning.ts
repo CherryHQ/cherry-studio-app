@@ -32,7 +32,6 @@ export type VersionRollbackPlan = {
   html: string;
   htmlHash: string;
   sourceFileEntryId: string | null;
-  summary: string;
 };
 
 /**
@@ -65,6 +64,5 @@ export function planVersionRollback(
     html: target.html,
     htmlHash: target.htmlHash,
     sourceFileEntryId: target.sourceFileEntryId,
-    summary: `Restored from v${target.version}`,
   };
 }

@@ -1,8 +1,22 @@
-import { Input, Tabs, TextField, useToast } from '@cherrystudio/ui/components';
+import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
+import {
+  ActionMenu,
+  BottomSheet,
+  Button,
+  ContentState,
+  Input,
+  TextField,
+  useToast,
+} from '@cherrystudio/ui/components';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useMiniAppActions, useMiniAppBySourceFile } from '@/frontend/hooks/miniApps';
+import {
+  useMiniAppActions,
+  useMiniAppBySourceFile,
+  useMiniAppsList,
+} from '@/frontend/hooks/miniApps';
+import { miniAppErrorMessage } from '@/frontend/utils/miniAppFeedback';
 import {
   DEFAULT_MINI_APP_ICON,
   DEFAULT_MINI_APP_TONE,
@@ -12,9 +26,10 @@ import {
 
 import { type MiniAppMetadataDraft, MiniAppMetadataSheet } from './MiniAppMetadataSheet';
 
-export type SaveMiniAppSheetProps = {
+type MiniAppSource = { fileEntryId: string; html?: never } | { html: string; fileEntryId?: never };
+
+export type SaveMiniAppSheetProps = MiniAppSource & {
   open: boolean;
-  fileEntryId: string;
   defaultName: string;
   onClose: () => void;
   onSaved?: (app: MiniAppRecord) => void;
@@ -32,27 +47,31 @@ const SAVE_TEST_IDS = {
 } as const;
 
 function SaveMiniAppSheetForm({
+  apps,
   defaultName,
-  existingApp,
-  fileEntryId,
+  matchedApp,
   onClose,
   onSaved,
-}: {
-  defaultName: string;
-  existingApp: MiniAppRecord | null;
-  fileEntryId: string;
-  onClose: () => void;
-  onSaved?: (app: MiniAppRecord) => void;
+  ...source
+}: SaveMiniAppSheetProps & {
+  apps: MiniAppRecord[];
+  matchedApp: MiniAppRecord | null;
 }) {
   const { t } = useTranslation();
   const { toast } = useToast();
   const actions = useMiniAppActions();
-
-  const [mode, setMode] = useState<'new' | 'update'>(existingApp ? 'update' : 'new');
+  const [existingApp, setExistingApp] = useState(matchedApp);
   const [summary, setSummary] = useState('');
 
-  const isUpdate = Boolean(existingApp && mode === 'update');
+  const isUpdate = existingApp !== null;
   const existingAppId = existingApp?.id;
+  const targetLabel = (app: MiniAppRecord) =>
+    `${app.name} · ${t('miniApps.save.modeUpdate', { version: app.currentVersion + 1 })}`;
+  const selectTarget = (app: MiniAppRecord | null) => {
+    if (existingAppId === app?.id) return;
+    setExistingApp(app);
+    setSummary('');
+  };
 
   const initialValues = useMemo<MiniAppMetadataDraft>(
     () => ({
@@ -68,12 +87,11 @@ function SaveMiniAppSheetForm({
   const handleSubmit = useCallback(
     async (draft: MiniAppMetadataDraft) => {
       try {
-        const saved = await actions.saveFromFile({
-          fileEntryId,
-          existingAppId: isUpdate ? existingAppId : undefined,
-          ...draft,
-          summary: summary.trim() || undefined,
-        });
+        const input = { ...draft, existingAppId, summary: summary.trim() || undefined };
+        const saved =
+          source.fileEntryId !== undefined
+            ? await actions.saveFromFile({ ...input, fileEntryId: source.fileEntryId })
+            : await actions.saveHtml({ ...input, html: source.html });
         toast.show({
           label: t(isUpdate ? 'miniApps.save.updatedToast' : 'miniApps.save.savedToast', {
             name: saved.name,
@@ -84,16 +102,17 @@ function SaveMiniAppSheetForm({
         onSaved?.(saved);
       } catch (error) {
         toast.show({
-          label: error instanceof Error ? error.message : t('miniApps.save.failed'),
+          label: miniAppErrorMessage(t, error, t('miniApps.save.failed')),
           variant: 'danger',
         });
       }
     },
-    [actions, existingAppId, fileEntryId, isUpdate, onClose, onSaved, summary, t, toast],
+    [actions, existingAppId, source, isUpdate, onClose, onSaved, summary, t, toast],
   );
 
   return (
     <MiniAppMetadataSheet
+      key={existingAppId ?? 'new'}
       afterDescriptionFields={
         isUpdate ? (
           <TextField label={t('miniApps.fields.versionSummary')}>
@@ -114,52 +133,63 @@ function SaveMiniAppSheetForm({
       testIDs={SAVE_TEST_IDS}
       title={t('miniApps.save.title')}
       topFields={
-        existingApp ? (
-          <Tabs
-            accessibilityLabel={t('miniApps.save.modeLabel')}
-            items={[
-              {
-                value: 'update',
-                label: t('miniApps.save.modeUpdate', {
-                  version: existingApp.currentVersion + 1,
-                }),
-                testID: 'save-mini-app-mode-update',
-              },
-              {
-                value: 'new',
-                label: t('miniApps.save.modeNew'),
-                testID: 'save-mini-app-mode-new',
-              },
-            ]}
-            onValueChange={setMode}
-            value={mode}
-          />
+        apps.length ? (
+          <TextField label={t('miniApps.save.modeLabel')}>
+            <ActionMenu
+              items={[
+                {
+                  id: 'new',
+                  checked: !existingApp,
+                  label: t('miniApps.save.modeNew'),
+                  onPress: () => selectTarget(null),
+                },
+                ...apps.map((app) => ({
+                  id: 'update-' + app.id,
+                  checked: existingAppId === app.id,
+                  label: targetLabel(app),
+                  onPress: () => selectTarget(app),
+                })),
+              ]}
+            >
+              <Button variant="secondary" icon={<ChevronDownIcon />} testID="save-mini-app-target">
+                {existingApp ? targetLabel(existingApp) : t('miniApps.save.modeNew')}
+              </Button>
+            </ActionMenu>
+          </TextField>
         ) : undefined
       }
     />
   );
 }
 
-/** Controlled sheet that turns any standalone HTML file into a persistent offline Mini App. */
-export function SaveMiniAppSheet({
-  defaultName,
-  fileEntryId,
-  onClose,
-  onSaved,
-  open,
-}: SaveMiniAppSheetProps) {
-  const existingQuery = useMiniAppBySourceFile(fileEntryId, open);
+function SaveMiniAppTargets(props: SaveMiniAppSheetProps) {
+  const { t } = useTranslation();
+  const apps = useMiniAppsList();
+  const match = useMiniAppBySourceFile(props.fileEntryId);
+  if (!apps.data || (props.fileEntryId && match.data === undefined)) {
+    return (
+      <BottomSheet open onClose={props.onClose} title={t('miniApps.save.title')} size="medium">
+        {apps.isError || match.isError ? (
+          <ContentState.Error
+            title={miniAppErrorMessage(t, apps.error ?? match.error, t('miniApps.loadFailed'))}
+            primaryAction={{
+              children: t('common.retry'),
+              onPress: () => {
+                if (apps.isError) void apps.refetch();
+                if (match.isError) void match.refetch();
+              },
+            }}
+          />
+        ) : (
+          <ContentState.Loading title={t('miniApps.loading')} />
+        )}
+      </BottomSheet>
+    );
+  }
+  return <SaveMiniAppSheetForm {...props} apps={apps.data} matchedApp={match.data ?? null} />;
+}
 
-  if (!open) return null;
-
-  return (
-    <SaveMiniAppSheetForm
-      key={`${fileEntryId}:${existingQuery.data?.id ?? 'new'}`}
-      defaultName={defaultName}
-      existingApp={existingQuery.data ?? null}
-      fileEntryId={fileEntryId}
-      onClose={onClose}
-      onSaved={onSaved}
-    />
-  );
+/** Only open sheets observe the catalog. Inline HTML has no file lineage to infer a target from. */
+export function SaveMiniAppSheet(props: SaveMiniAppSheetProps) {
+  return props.open ? <SaveMiniAppTargets key={props.fileEntryId} {...props} /> : null;
 }

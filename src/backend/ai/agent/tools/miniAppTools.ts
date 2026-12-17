@@ -23,6 +23,8 @@ export type MiniAppToolsAccess = Pick<
 >;
 
 const listSchema = z.strictObject({
+  limit: z.number().int().min(1).max(100).optional().describe('Page size, defaults to 50.'),
+  offset: z.number().int().min(0).optional().describe('Skip this many matching apps.'),
   search: z
     .string()
     .trim()
@@ -82,7 +84,9 @@ const querySchema = z.strictObject({
     .min(0)
     .max(5_000)
     .optional()
-    .describe('Pagination offset for table_list or table_query.'),
+    .describe(
+      'Pagination offset for kv_list, table_list or table_query. Advance by the number returned until total is reached.',
+    ),
 });
 
 const mutateSchema = z.strictObject({
@@ -144,12 +148,10 @@ const undoSchema = z.strictObject({
     .min(1)
     .max(128)
     .optional()
-    .describe(
-      'Specific mutation id from a previous miniapp_mutate call, or omit to undo the latest mutation.',
-    ),
+    .describe('Optional guard. If provided it must identify the latest active mutation.'),
 });
 
-function ok(value: Record<string, unknown>): RuntimeToolResult {
+function ok(value: RuntimeToolResult['value']): RuntimeToolResult {
   return { value, artifacts: [] };
 }
 
@@ -196,7 +198,7 @@ function buildQueryRequest(input: z.infer<typeof querySchema>): MiniAppQueryRequ
       if (!input.key) throw new Error('key is required for kv_get.');
       return { kind: 'kv.get', key: input.key };
     case 'kv_list':
-      return { kind: 'kv.list', prefix: input.prefix, limit: input.limit };
+      return { kind: 'kv.list', prefix: input.prefix, limit: input.limit, offset: input.offset };
     case 'tables_list':
       return { kind: 'tables.list' };
     case 'table_get':
@@ -323,10 +325,13 @@ export function createMiniAppTools(miniApps: MiniAppToolsAccess): RuntimeTool[] 
           pinnedOnly: input.pinned_only,
           search: input.search,
         });
+        const offset = input.offset ?? 0;
+        const page = apps.slice(offset, offset + (input.limit ?? 50));
         return ok({
           status: 'ok',
-          count: apps.length,
-          apps: apps.map((app) => ({
+          count: page.length,
+          total: apps.length,
+          apps: page.map((app) => ({
             id: app.id,
             name: app.name,
             description: app.description,
@@ -401,7 +406,7 @@ export function createMiniAppTools(miniApps: MiniAppToolsAccess): RuntimeTool[] 
 
     tool(
       'miniapp_undo',
-      'Undo the latest (or specified) data mutation on a saved Mini App, restoring previous KV or table state.',
+      'Undo only the latest active data mutation on a saved Mini App, restoring previous KV or table state.',
       undoSchema,
       'ask',
       async (input) => {

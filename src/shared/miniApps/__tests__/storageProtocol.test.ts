@@ -1,7 +1,9 @@
 import {
   createInMemoryMiniAppStorageAdapter,
   createMiniAppStorageController,
+  MINI_APP_MAX_BRIDGE_MESSAGE_BYTES,
   MiniAppProtocolError,
+  utf8ByteLength,
 } from '../index';
 
 describe('MiniAppStorageController', () => {
@@ -62,6 +64,13 @@ describe('MiniAppStorageController', () => {
       value: 25,
     });
 
+    await expect(storage.undo('app-1', m1.mutationId!)).rejects.toMatchObject({
+      code: 'not_latest',
+    });
+    expect(await storage.query('app-1', { kind: 'kv.get', key: 'goal' })).toMatchObject({
+      value: 25,
+    });
+
     const undo2 = await storage.undo('app-1', m2.mutationId!);
     expect(undo2).toMatchObject({ undone: true, mutationId: m2.mutationId });
     expect(await storage.query('app-1', { kind: 'kv.get', key: 'goal' })).toMatchObject({
@@ -81,6 +90,32 @@ describe('MiniAppStorageController', () => {
       found: false,
       value: null,
     });
+  });
+
+  test('uses bounded pages for multibyte KV and table data and stores only operation metadata', async () => {
+    const { storage } = setup();
+    const value = '水'.repeat(70_000);
+    for (const key of ['a', 'b', 'c']) {
+      await storage.mutate('app-1', { kind: 'kv.set', key, value }, { actor: 'app' });
+      await storage.mutate(
+        'app-1',
+        { kind: 'table.insert', id: key, table: 't', data: { value } },
+        { actor: 'app' },
+      );
+    }
+    const first = await storage.query('app-1', { kind: 'kv.list' });
+    expect(utf8ByteLength(JSON.stringify(first))).toBeLessThan(MINI_APP_MAX_BRIDGE_MESSAGE_BYTES);
+    expect(first).toMatchObject({ total: 3, entries: [{ key: 'a' }, { key: 'b' }] });
+    expect(await storage.query('app-1', { kind: 'kv.list', offset: 2 })).toMatchObject({
+      total: 3,
+      entries: [{ key: 'c' }],
+    });
+    const page = await storage.query('app-1', { kind: 'table.list', table: 't' });
+    expect(page.kind === 'table.list' && page.rows).toHaveLength(2);
+    expect(page).toMatchObject({ total: 3 });
+    const [latest] = await storage.listMutations('app-1');
+    expect(latest?.op).toEqual({ kind: 'table.insert', table: 't' });
+    expect(latest?.summary).toBe('');
   });
 
   test('supports table insert, shallow-merge update, structured query, delete, clear, and full undo', async () => {
@@ -148,7 +183,9 @@ describe('MiniAppStorageController', () => {
 
     // Cross-app undo rejects
     await expect(storage.undo('app-2', updated.mutationId!)).rejects.toBeInstanceOf(
+      MINI_APP_MAX_BRIDGE_MESSAGE_BYTES,
       MiniAppProtocolError,
+      utf8ByteLength,
     );
   });
 });

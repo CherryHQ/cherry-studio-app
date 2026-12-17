@@ -15,9 +15,15 @@ function createHarness() {
   const fs = createInMemoryMiniAppFileSystem();
   let tick = 1_700_000_000_000;
   let seq = 0;
-  const mockFiles = new Map<string, { filename: string; mediaType: string; content: string }>();
+  const mockFiles = new Map<
+    string,
+    { filename: string; mediaType: string; content: string; libraryId?: string }
+  >();
 
   const files: MiniAppsFilePort = {
+    async getLibraryFileId(id) {
+      return mockFiles.get(id)?.libraryId ?? null;
+    },
     async resolve(id: FileEntryId) {
       const item = mockFiles.get(id);
       if (!item) return null;
@@ -95,6 +101,43 @@ describe('MiniAppsModule (file-backed integration)', () => {
     await expect(module.saveFromFile({ fileEntryId: 'file-txt-1' })).rejects.toMatchObject({
       code: 'invalid_input',
     });
+  });
+
+  test('matches file versions by library identity and keeps the chosen app data on HTML updates', async () => {
+    const { module, mockFiles } = createHarness();
+    const file = { filename: 'counter.html', mediaType: 'text/html', libraryId: 'counter' };
+    mockFiles.set('entry-1', { ...file, content: '<p>v1</p>' });
+    const original = await module.saveFromFile({ fileEntryId: 'entry-1' });
+    await module.mutateData(
+      original.id,
+      { kind: 'kv.set', key: 'count', value: 25 },
+      { actor: 'app' },
+    );
+    mockFiles.delete('entry-1');
+    mockFiles.set('entry-2', { ...file, content: '<p>v2</p>' });
+    mockFiles.set('other', { ...file, libraryId: 'other', content: '<p>other</p>' });
+    expect(await module.findBySourceFile('other')).toBeNull();
+    const matched = await module.findBySourceFile('entry-2');
+    expect(matched?.id).toBe(original.id);
+    const updated = await module.saveFromFile({
+      fileEntryId: 'entry-2',
+      existingAppId: matched?.id,
+    });
+    expect(updated).toMatchObject({
+      id: original.id,
+      currentVersion: 2,
+      sourceFileEntryId: 'entry-2',
+      sourceLibraryFileId: 'counter',
+    });
+    await module.saveHtml({ html: '<p>inline</p>', existingAppId: original.id });
+    expect(await module.get(original.id)).toMatchObject({
+      html: '<p>inline</p>',
+      app: { currentVersion: 3 },
+    });
+    expect(await module.queryData(original.id, { kind: 'kv.get', key: 'count' })).toMatchObject({
+      value: 25,
+    });
+    expect(await module.list()).toHaveLength(1);
   });
 
   test('retains only the newest 10 HTML versions and preserves user KV + table data on rollback', async () => {
@@ -241,7 +284,7 @@ describe('MiniAppsModule (file-backed integration)', () => {
     );
 
     const exported = await module.exportArchive(original.id, { includeData: true });
-    expect(exported.filename).toBe('habit-loop.cherryapp');
+    expect(exported.filename).toBe('Habit-Loop.cherryapp');
 
     const imported = await module.importArchive(exported.content);
     expect(imported.id).not.toBe(original.id);

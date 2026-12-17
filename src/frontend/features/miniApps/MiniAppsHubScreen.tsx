@@ -24,6 +24,7 @@ import {
   useMiniAppActions,
   useMiniAppsList,
 } from '@/frontend/hooks/miniApps';
+import { miniAppErrorMessage } from '@/frontend/utils/miniAppFeedback';
 import type { MiniAppRecord } from '@/shared/miniApps';
 
 import { MiniAppEditSheet } from './components/MiniAppEditSheet';
@@ -156,7 +157,7 @@ export function MiniAppsHubScreen() {
         };
       }).catch((error: unknown) => {
         toast.show({
-          label: error instanceof Error ? error.message : t('miniApps.toast.exportFailed'),
+          label: miniAppErrorMessage(t, error, t('miniApps.toast.exportFailed')),
           variant: 'danger',
         });
       });
@@ -205,7 +206,7 @@ export function MiniAppsHubScreen() {
       router.push({ pathname: '/mini-apps/[appId]', params: { appId: imported.id } });
     } catch (error) {
       toast.show({
-        label: error instanceof Error ? error.message : t('miniApps.import.failed'),
+        label: miniAppErrorMessage(t, error, t('miniApps.import.failed')),
         variant: 'danger',
       });
     } finally {
@@ -252,7 +253,7 @@ export function MiniAppsHubScreen() {
                 children: t('common.retry'),
                 onPress: () => void listQuery.refetch(),
               }}
-              title={t('miniApps.loadFailed')}
+              title={miniAppErrorMessage(t, listQuery.error, t('miniApps.loadFailed'))}
             />
           </StateRegion>
         ) : apps.length === 0 ? (

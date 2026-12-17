@@ -7,6 +7,7 @@ import {
   MiniAppMetadataSheet,
 } from '@/frontend/components/MiniAppBadge';
 import { useMiniAppActions } from '@/frontend/hooks/miniApps';
+import { miniAppErrorMessage } from '@/frontend/utils/miniAppFeedback';
 import type { MiniAppRecord } from '@/shared/miniApps';
 
 export type MiniAppEditSheetProps = {
@@ -45,7 +46,7 @@ function MiniAppEditSheetForm({ app, onClose }: { app: MiniAppRecord; onClose: (
         onClose();
       } catch (error) {
         toast.show({
-          label: error instanceof Error ? error.message : t('miniApps.edit.failed'),
+          label: miniAppErrorMessage(t, error, t('miniApps.edit.failed')),
           variant: 'danger',
         });
       }

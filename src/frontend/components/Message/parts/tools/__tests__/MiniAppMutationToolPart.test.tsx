@@ -96,7 +96,7 @@ function makeMutationPart(overrides: Partial<ToolMessagePart> = {}): ToolMessage
 describe('MiniAppMutationToolPart', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockMutations = [];
+    mockMutations = [{ id: 'mut-1', undoneAt: null }];
     mockUndoMutation.mockResolvedValue({
       undone: true,
       mutationId: 'mut-1',
@@ -115,6 +115,19 @@ describe('MiniAppMutationToolPart', () => {
       );
     });
     expect(renderer!.root.findAllByType('GenericToolPart' as never)).toHaveLength(1);
+    act(() => renderer?.unmount());
+  });
+
+  it('keeps the open action but hides undo after a newer edit', () => {
+    mockMutations.unshift({ id: 'mut-2', undoneAt: null });
+    let renderer: ReactTestRenderer | undefined;
+    act(() => {
+      renderer = create(<MiniAppMutationToolPart part={makeMutationPart()} />);
+    });
+    expect(renderer!.root.findAllByProps({ testID: 'mini-app-receipt-undo-button' })).toHaveLength(
+      0,
+    );
+    expect(renderer!.root.findByProps({ testID: 'mini-app-receipt-open-secondary' })).toBeTruthy();
     act(() => renderer?.unmount());
   });
 

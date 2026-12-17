@@ -15,6 +15,7 @@ import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useMiniAppActions, useMiniAppMutationsLog } from '@/frontend/hooks/miniApps';
+import { miniAppErrorMessage, miniAppMutationSummary } from '@/frontend/utils/miniAppFeedback';
 import type { MiniAppActor, MiniAppVersionSummary } from '@/shared/miniApps';
 
 export type MiniAppHistorySheetProps = {
@@ -77,7 +78,7 @@ export function MiniAppHistorySheet({
             })
             .catch((error: unknown) => {
               toast.show({
-                label: error instanceof Error ? error.message : t('miniApps.history.restoreFailed'),
+                label: miniAppErrorMessage(t, error, t('miniApps.history.restoreFailed')),
                 variant: 'danger',
               });
             })
@@ -102,7 +103,7 @@ export function MiniAppHistorySheet({
         }
       } catch (error) {
         toast.show({
-          label: error instanceof Error ? error.message : t('miniApps.history.undoFailed'),
+          label: miniAppErrorMessage(t, error, t('miniApps.history.undoFailed')),
           variant: 'danger',
         });
       } finally {
@@ -115,6 +116,7 @@ export function MiniAppHistorySheet({
   if (!open) return null;
 
   const mutations = mutationsQuery.data ?? [];
+  const latestActiveId = mutations.find((entry) => entry.undoneAt === null)?.id;
 
   return (
     <BottomSheet
@@ -196,6 +198,14 @@ export function MiniAppHistorySheet({
             <StateRegion placement="center" spacing="panel">
               <ContentState.Loading title={t('miniApps.loading')} />
             </StateRegion>
+          ) : mutationsQuery.isError ? (
+            <ContentState.Error
+              title={miniAppErrorMessage(t, mutationsQuery.error, t('miniApps.loadFailed'))}
+              primaryAction={{
+                children: t('common.retry'),
+                onPress: () => void mutationsQuery.refetch(),
+              }}
+            />
           ) : mutations.length === 0 ? (
             <StateRegion placement="center" spacing="panel">
               <ContentState.Empty
@@ -212,14 +222,21 @@ export function MiniAppHistorySheet({
                     key={entry.id}
                     description={`${t(ACTOR_LABEL_KEYS[entry.actor])} · ${formatTimestamp(entry.createdAt)}`}
                     inset="none"
-                    label={entry.summary}
+                    label={
+                      entry.summary ||
+                      miniAppMutationSummary(
+                        t,
+                        entry.op.kind,
+                        'key' in entry.op ? entry.op.key : entry.op.table,
+                      )
+                    }
                     labelAccessory={
                       isUndone ? (
                         <Badge label={t('miniApps.history.undoneBadge')} tone="neutral" />
                       ) : undefined
                     }
                     trailing={
-                      isUndone ? undefined : (
+                      entry.id !== latestActiveId ? undefined : (
                         <Button
                           disabled={busyId !== null}
                           onPress={() => void handleUndoMutation(entry.id)}
