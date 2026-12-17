@@ -559,7 +559,8 @@ const SidebarSessionList = memo(function SidebarSessionList({
   const overlaySessions = overlay?.sessions;
   const overlaySelectedSessionId = overlay?.selectedSessionId;
   const groupExpanded = use(SidebarDisclosureExpanded);
-  const query = useConversationSessions(agentRef, groupExpanded && sessionsEnabled, {
+  const queryEnabled = groupExpanded && sessionsEnabled;
+  const query = useConversationSessions(agentRef, queryEnabled, {
     includeBranches: !isSessionTreeEnabled,
   });
   const [showAll, setShowAll] = useState(false);
@@ -570,7 +571,8 @@ const SidebarSessionList = memo(function SidebarSessionList({
   if (query.isLoading && !wasLoading) setWasLoading(true);
   else if (!query.isPending && wasLoading) setWasLoading(false);
   const leading = useMemo(() => (agentRef ? <Drawer.IconSlot /> : undefined), [agentRef]);
-  const { hasNextPage, isFetching, isFetchingNextPage, fetchNextPage, isError } = query;
+  const { hasNextPage, isEnabled, isFetching, isFetchingNextPage, fetchNextPage, isError } = query;
+  const canPaginate = queryEnabled && isEnabled !== false;
   const pendingFetchNextPageRef = useRef(false);
   const sessions = useMemo(
     () => (overlaySessions ? mergeCatalogSessions(query.items, overlaySessions) : query.items),
@@ -715,7 +717,9 @@ const SidebarSessionList = memo(function SidebarSessionList({
     [shownSessions],
   );
   const loadMore = useCallback(() => {
-    if (isFetchingNextPage || isError || (!hasUnshownSessions && !hasNextPage)) return;
+    if (!canPaginate || isFetchingNextPage || isError || (!hasUnshownSessions && !hasNextPage)) {
+      return;
+    }
     const next = limit + appSidebar.recentSessionLimit;
     setShowAll(true);
     setLimit(next);
@@ -724,6 +728,7 @@ const SidebarSessionList = memo(function SidebarSessionList({
       else void fetchNextPage({ cancelRefetch: false });
     }
   }, [
+    canPaginate,
     fetchNextPage,
     hasNextPage,
     hasUnshownSessions,
@@ -735,14 +740,14 @@ const SidebarSessionList = memo(function SidebarSessionList({
   ]);
   useEffect(() => {
     if (!pendingFetchNextPageRef.current) return;
-    if (isError || !hasNextPage || limit <= query.items.length) {
+    if (!canPaginate || isError || !hasNextPage || limit <= query.items.length) {
       pendingFetchNextPageRef.current = false;
       return;
     }
     if (isFetching) return;
     pendingFetchNextPageRef.current = false;
     void fetchNextPage({ cancelRefetch: false });
-  }, [fetchNextPage, hasNextPage, isError, isFetching, limit, query.items.length]);
+  }, [canPaginate, fetchNextPage, hasNextPage, isError, isFetching, limit, query.items.length]);
   useEffect(() => {
     registerEndReachedHandler?.(showAll ? loadMore : undefined);
     return () => registerEndReachedHandler?.();

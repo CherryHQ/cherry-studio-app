@@ -1491,3 +1491,47 @@ it('defers fetchNextPage while a background refetch is in flight and resumes wit
   expect(fetchNextPage).toHaveBeenCalledTimes(1);
   expect(fetchNextPage).toHaveBeenCalledWith({ cancelRefetch: false });
 });
+
+it('drops deferred pagination if the group collapses while a background refetch is still in flight', () => {
+  mockRetainDisclosureContent = true;
+  mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
+  const fetchNextPage = jest.fn(async () => {});
+  const sessions = Array.from({ length: 12 }, (_, index) => ({
+    ...mockSession,
+    ref: { ...mockSession.ref, sessionId: `collapse-bg-${index}` },
+  }));
+  const queryResult = {
+    data: {},
+    items: sessions,
+    isPending: false,
+    isSuccess: true,
+    isError: false,
+    isEnabled: true,
+    isFetching: true,
+    isFetchingNextPage: false,
+    hasNextPage: true,
+    fetchNextPage,
+  };
+  mockSessions.mockImplementation(() => queryResult);
+
+  act(() => {
+    renderer.update(
+      <SidebarConversationList mode="agents" showLoading registerEndReachedHandler={jest.fn()} />,
+    );
+  });
+  press('sidebar-agent-agent-1');
+  press('sidebar-sessions-view-all');
+  expect(fetchNextPage).not.toHaveBeenCalled();
+
+  // Collapse the group while the disclosure animation keeps the list mounted, then finish refetch.
+  press('sidebar-agent-agent-1');
+  queryResult.isEnabled = false;
+  queryResult.isFetching = false;
+  mockSelectedSessionId = 'collapse-bg-0';
+  act(() => {
+    renderer.update(
+      <SidebarConversationList mode="agents" showLoading registerEndReachedHandler={jest.fn()} />,
+    );
+  });
+  expect(fetchNextPage).not.toHaveBeenCalled();
+});
