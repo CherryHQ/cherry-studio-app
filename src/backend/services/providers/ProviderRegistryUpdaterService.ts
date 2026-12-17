@@ -249,7 +249,7 @@ export class ProviderRegistryUpdaterService extends BaseService {
       if (this.stopped || providerRegistryService.isReady() || this.applyInFlight) {
         return;
       }
-      if (this.clearTransientFailuresUpTo(cutoffSeq)) {
+      if (this.clearTransientFailuresUpTo(cutoffSeq, Math.max(Date.now(), nextRetryAt))) {
         this.backgroundNetworkRetries += 1;
         this.startBackgroundUpdate();
         return;
@@ -288,10 +288,14 @@ export class ProviderRegistryUpdaterService extends BaseService {
     return now < failure.failedAt + cooldownMs;
   }
 
-  private clearTransientFailuresUpTo(cutoffSeq: number): boolean {
+  private clearTransientFailuresUpTo(cutoffSeq: number, dueAt?: number): boolean {
     let cleared = false;
     for (const [source, failure] of this.failedSources) {
-      if (failure.transientNetwork && failure.attemptSeq <= cutoffSeq) {
+      if (
+        failure.transientNetwork &&
+        failure.attemptSeq <= cutoffSeq &&
+        (dueAt === undefined || failure.failedAt + INITIAL_NETWORK_COOLDOWN_MS <= dueAt)
+      ) {
         this.failedSources.delete(source);
         cleared = true;
       }

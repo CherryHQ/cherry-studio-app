@@ -868,6 +868,45 @@ it('reschedules initial background retry when an interleaved ensureReady superse
   }
 });
 
+it('only retries sources whose transient cooldown has matured when two sources fail at staggered times', async () => {
+  jest.useFakeTimers();
+  try {
+    mockGetRegion.mockResolvedValue('CN');
+    const networkFailure = new HttpError('Offline', { kind: 'network' });
+    let rejectFallback!: (error: Error) => void;
+    let fallbackStarted!: () => void;
+    const waitingOnFallback = new Promise<void>((resolve) => {
+      fallbackStarted = resolve;
+    });
+
+    mockRequest.mockImplementation((source: string) => {
+      if (source.includes('gitcode')) {
+        return Promise.reject(networkFailure);
+      }
+      fallbackStarted();
+      return new Promise((_resolve, reject) => {
+        rejectFallback = reject;
+      });
+    });
+
+    // T=0: gitcode fails; T=2.9s: github fails with a transient error.
+    await updater.start();
+    await waitingOnFallback;
+    await jest.advanceTimersByTimeAsync(2_900);
+    rejectFallback(networkFailure);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(mockRequest.mock.calls.filter(([source]) => source.includes('gitcode'))).toHaveLength(1);
+    expect(mockRequest.mock.calls.filter(([source]) => source.includes('github'))).toHaveLength(1);
+
+    // At T=3.0s only gitcode's cooldown has expired; github must remain cooled down until T=5.9s.
+    await jest.advanceTimersByTimeAsync(100);
+    expect(mockRequest.mock.calls.filter(([source]) => source.includes('gitcode'))).toHaveLength(2);
+    expect(mockRequest.mock.calls.filter(([source]) => source.includes('github'))).toHaveLength(1);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it('cold-starts from the active slot parsed cache without reading raw snapshots or running Zod', async () => {
   const cached = snapshot(2);
   const parsedSnapshot = providerRegistryService.parseRemoteSnapshot({
