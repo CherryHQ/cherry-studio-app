@@ -144,7 +144,7 @@ Defined in [miniApp.ts](../../src/backend/data/db/schemas/miniApp.ts) and migrat
 
 ### Backend, Persistence & Agent Tools
 - `src/backend/data/db/schemas/miniApp.ts`, `src/backend/data/db/schemas/index.ts`
-- `migrations/sqlite-drizzle/0028_mini_apps.sql`, `migrations/sqlite-drizzle/meta/_journal.json`, `src/backend/data/db/migrations.ts`
+- `migrations/sqlite-drizzle/0028_mini_apps.sql`, `migrations/sqlite-drizzle/meta/_journal.json`, `src/backend/data/db/migrations.ts`, `src/backend/data/db/__tests__/migrations.test.ts`
 - `src/shared/contracts/miniApps.ts`, `src/shared/contracts/backend.ts`, `src/shared/contracts/index.ts`
 - `src/backend/services/miniApps/{SqliteMiniAppStore,createMiniAppsModule,readMiniAppHtmlFile,index}.ts`
 - `src/backend/services/miniApps/__tests__/miniAppsModule.test.ts`
