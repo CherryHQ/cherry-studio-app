@@ -12,8 +12,7 @@ const docxAnchor = z.strictObject({
     .string()
     .regex(/^[A-Fa-f0-9]{8}$/)
     .optional(),
-  charRange: z
-    .tuple([z.int().nonnegative(), z.int().nonnegative()])
+  charRange: (z.array(z.int().nonnegative()).length(2) as unknown as z.ZodType<[number, number]>)
     .optional()
     .describe(
       'Optional UTF-16 range from the preview. Reads still return the complete paragraph; edits stay inside this range.',
