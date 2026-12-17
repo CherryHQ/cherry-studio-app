@@ -7,8 +7,10 @@ import {
   useIsStreaming,
   useTriggerAction,
 } from '@openuidev/react-lang';
-import { createContext, use, useRef, useState } from 'react';
+import { createContext, use, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 
 import { ChatContinuationContext } from '../../context/ChatContinuationContext';
 import type { CardSource } from './inputState';
@@ -25,6 +27,7 @@ function plainLabel(value: string) {
 
 export type CardHost = {
   previous?: () => CardSource | undefined;
+  subscribeHistory?: (listener: () => void) => () => void;
   usage: (limit: number) => number[];
   copy: (text: string) => Promise<void>;
   share: () => void;
@@ -72,7 +75,7 @@ export function useCardActions(fields: Field[], host: CardHost | undefined, enab
   const [result, setResult] = useState<Submission>();
   const submissionText = useSubmissionText();
   const available = enabled && !!continuation && !continuation.busy;
-  function onAction(event: ActionEvent) {
+  const onAction = useCommittedCallback((event: ActionEvent) => {
     if (!available || !continuation || inFlight.current) return;
     if (event.type === 'ShareAnswer') return host?.share();
     if (event.type === 'open_url') {
@@ -99,8 +102,12 @@ export function useCardActions(fields: Field[], host: CardHost | undefined, enab
       .finally(() => {
         inFlight.current = false;
       });
-  }
-  return { onAction, value: { fields, enabled: available, result } };
+  });
+  const value = useMemo(
+    () => ({ fields, enabled: available, result }),
+    [available, fields, result],
+  );
+  return { onAction, value };
 }
 
 function ActionButton({

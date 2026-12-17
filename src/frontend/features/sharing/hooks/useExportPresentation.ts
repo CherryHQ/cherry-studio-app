@@ -17,7 +17,7 @@ export function useExportPresentation(
   const label = t('documentExport.document');
   const excerptLabel = t('sharing.imageExcerpt');
   const [fontStep] = usePreference('ui.font_size_step');
-  const { width, typography, colors } = useExportAppearance({
+  const { colorScheme, width, typography, colors } = useExportAppearance({
     fontStep,
     imageWidth: isImage ? IMAGE_LAYOUT_WIDTH : undefined,
     isMessageCard,
@@ -28,6 +28,7 @@ export function useExportPresentation(
   );
   return useMemo<ExportPresentation>(
     () => ({
+      colorScheme,
       width,
       typography,
       watermark: createWatermark(),
@@ -41,6 +42,16 @@ export function useExportPresentation(
         : undefined,
       colors,
     }),
-    [width, typography, colors, createWatermark, excerptLabel, isImage, isMessageCard, label],
+    [
+      colorScheme,
+      width,
+      typography,
+      colors,
+      createWatermark,
+      excerptLabel,
+      isImage,
+      isMessageCard,
+      label,
+    ],
   );
 }

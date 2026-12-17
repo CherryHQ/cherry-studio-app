@@ -9,6 +9,7 @@ import {
   type ConversationPhotoSource,
 } from '../../materials/conversation-photo';
 import { EdgeGuard } from '../../materials/edge-guard';
+import { GestureTouchBarrier } from '../../utils/gesture-touch-barrier';
 import { ProgressiveBlur } from '../progressive-blur';
 import { ScrollInteractionBoundary } from '../scroll-interaction';
 import { DrawerBranchScrollView, type RenderDrawerViewport } from './branch-viewport';
@@ -163,15 +164,7 @@ export function DrawerFooter({
     transform: [{ translateY: 8 * (1 - progress.get()) }],
   }));
   return (
-    <View
-      className="absolute right-0 bottom-0 left-0 z-2"
-      pointerEvents="box-none"
-      style={{
-        paddingBottom: bottomPadding,
-        paddingEnd: insetEnd,
-        paddingStart: insetStart,
-      }}
-    >
+    <View className="absolute right-0 bottom-0 left-0 z-2" pointerEvents="box-none">
       {overPhoto ? (
         <View
           className="absolute inset-x-0 bottom-0"
@@ -189,39 +182,49 @@ export function DrawerFooter({
       ) : (
         <EdgeGuard.Sidebar edge="bottom" height={backgroundHeight} fadeHeight={fadeHeight} />
       )}
-      <View onLayout={(event) => onDockHeightChange(event.nativeEvent.layout.height)}>
-        <Animated.View
-          accessibilityElementsHidden={isSelecting}
-          className={
-            isWideRail
-              ? 'flex-row items-center justify-end'
-              : 'flex-row items-center justify-between gap-2'
-          }
-          importantForAccessibility={isSelecting ? 'no-hide-descendants' : 'auto'}
-          pointerEvents={isSelecting ? 'none' : 'auto'}
-          style={normalStyle}
+      <GestureTouchBarrier>
+        <View
+          style={{
+            paddingBottom: bottomPadding,
+            paddingEnd: insetEnd,
+            paddingStart: insetStart,
+          }}
         >
-          {leading}
-          <View
-            className={
-              isWideRail
-                ? 'flex-row items-center gap-2'
-                : 'min-w-0 flex-1 flex-row items-center justify-end gap-2'
-            }
-          >
-            {children}
+          <View onLayout={(event) => onDockHeightChange(event.nativeEvent.layout.height)}>
+            <Animated.View
+              accessibilityElementsHidden={isSelecting}
+              className={
+                isWideRail
+                  ? 'flex-row items-center justify-end'
+                  : 'flex-row items-center justify-between gap-2'
+              }
+              importantForAccessibility={isSelecting ? 'no-hide-descendants' : 'auto'}
+              pointerEvents={isSelecting ? 'none' : 'auto'}
+              style={normalStyle}
+            >
+              {leading}
+              <View
+                className={
+                  isWideRail
+                    ? 'flex-row items-center gap-2'
+                    : 'min-w-0 flex-1 flex-row items-center justify-end gap-2'
+                }
+              >
+                {children}
+              </View>
+            </Animated.View>
+            <Animated.View
+              accessibilityElementsHidden={!isSelecting}
+              className="absolute inset-0 flex-row items-center justify-between gap-2"
+              importantForAccessibility={isSelecting ? 'auto' : 'no-hide-descendants'}
+              pointerEvents={isSelecting ? 'auto' : 'none'}
+              style={selectionStyle}
+            >
+              {selection}
+            </Animated.View>
           </View>
-        </Animated.View>
-        <Animated.View
-          accessibilityElementsHidden={!isSelecting}
-          className="absolute inset-0 flex-row items-center justify-between gap-2"
-          importantForAccessibility={isSelecting ? 'auto' : 'no-hide-descendants'}
-          pointerEvents={isSelecting ? 'auto' : 'none'}
-          style={selectionStyle}
-        >
-          {selection}
-        </Animated.View>
-      </View>
+        </View>
+      </GestureTouchBarrier>
     </View>
   );
 }

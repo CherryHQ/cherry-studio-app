@@ -166,7 +166,7 @@ export function OnboardingScreen() {
           >
             {t('account.login.sso')}
           </FirstUse.Button>
-          {signInButton('secondary')}
+          {server.canUsePassword ? signInButton('secondary') : null}
         </>
       ) : (
         signInButton('primary')

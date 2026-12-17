@@ -178,7 +178,7 @@ const UsagePending = defineDocFamily<{ ids: string[] }, null>({
 });
 
 /** Managed-file authorization is rebuilt from Cherry and extended by admitted inputs/tools. */
-const ResourceScope = defineDoc<{ fileEntryIds: string[] }>({
+export const ResourceScope = defineDoc<{ fileEntryIds: string[] }>({
   kind: 'cherry.resources',
   version: 1,
   scope: 'conversation',

@@ -99,6 +99,9 @@ export function ConversationSourceScope({
 }: PropsWithChildren<{ value: ConversationSource }>) {
   return <SourceContext value={value}>{children}</SourceContext>;
 }
+export function useOptionalConversationSource() {
+  return use(SourceContext);
+}
 export function useConversationSource() {
   const source = use(SourceContext);
   if (!source) throw new Error('ConversationSourceBoundary is required');

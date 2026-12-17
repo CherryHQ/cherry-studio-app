@@ -188,6 +188,9 @@ export type RuntimeSubagentCall = {
   sessionId: string;
   userId: string;
   answerId: string;
+  inheritedFileEntryIds?: string[];
+  inheritedSkillIds?: string[];
+  inheritedWorkflowIds?: string[];
 };
 
 /** Callbacks are reconstructed for the current process; never serialized with a conversation. */

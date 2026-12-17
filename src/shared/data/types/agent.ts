@@ -26,6 +26,10 @@ export type AgentToolApprovalMode = z.infer<typeof AgentToolApprovalModeSchema>;
 export const DEFAULT_AGENT_TOOL_APPROVAL_MODE: AgentToolApprovalMode = 'auto';
 export const CHERRY_AGENT_AVATAR = '🍒';
 export const DEEPSEEK_AGENT_AVATAR = 'builtin:deepseek';
+export const DEFAULT_EMPTY_AGENT_AVATAR = {
+  outfit: 'mochi',
+  color: 'cherry',
+} as const;
 
 /** Emoji content only; managed file references still require the avatar image workflow. */
 export const AgentEmojiAvatarSchema = z

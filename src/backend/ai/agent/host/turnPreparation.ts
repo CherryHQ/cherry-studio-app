@@ -31,11 +31,13 @@ import {
 } from '@/shared/contracts/agent';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import { loggerService } from '@/shared/core/logger/LoggerService';
+import { isDelegatableBuiltInCapability } from '@/shared/data/types/builtInTool';
 import {
   OFFICE_AUTHORING_TOOL_NAMES,
   WEB_FETCH_TOOL_NAME,
   WEB_SEARCH_TOOL_NAME,
 } from '@/shared/data/types/builtInToolNames';
+import { FileEntryIdSchema } from '@/shared/data/types/file';
 import { createUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
 import {
   SKILL_ACTIVE_MAX_CHARACTERS,
@@ -47,6 +49,7 @@ import type { AppLanguage } from '@/shared/utils/languages';
 
 import {
   createTurnResourceLedger,
+  type ManagedFileFact,
   type ManagedFileResolver,
   type TurnResourceLedger,
 } from '../resources/managedFileResolver';
@@ -68,6 +71,7 @@ import type {
 } from '../sessionStore/AgentSessionStore';
 import { ASK_USER_QUESTION_TOOL_NAME, type AskUserQuestion } from '../tools/askUserQuestionTool';
 import type { SystemCapabilitySource } from '../tools/builtInToolSource';
+import { RUN_JS_TOOL_NAME } from '../tools/runJsTool';
 import type { AgentRuntimeToolResolver } from '../tools/runtimeTools';
 import {
   createSkillTools,
@@ -136,7 +140,17 @@ export type TurnPreparationDependencies = {
     Partial<Pick<AgentSessionStore, 'loadDispatchedDesktopSessions' | 'getMessage'>> & {
       subagents?: Pick<SubagentStore, 'parentId'>;
     };
-  inheritedTask?(id: string): { fork: boolean; parentId: string; originId: string } | undefined;
+  inheritedTask?(id: string):
+    | {
+        fork: boolean;
+        parentId: string;
+        originId: string;
+        fileEntryIds?: readonly string[];
+        inheritedFileEntryIds?: readonly string[];
+        inheritedSkillIds?: readonly string[];
+        inheritedWorkflowIds?: readonly string[];
+      }
+    | undefined;
   systemCapabilities: SystemCapabilitySource;
   webTools?(): Promise<RuntimeWebTools>;
 };
@@ -160,6 +174,11 @@ export type TurnPlan = {
   /** Canonicalized input parts: file parts rewritten to verified managed facts. */
   inputParts: AgentInputPart[];
   modelPreflight: RuntimeModelPreflight | null;
+  delegated?: boolean;
+  readOnlyTools?: boolean;
+  authorizedFileEntryIds?: readonly string[];
+  inheritedFileEntryIds?: readonly string[];
+  sharedFiles?: readonly ManagedFileFact[];
   subagents?: boolean;
   imageGeneration?: AgentImageGenerationPlan;
   resources: TurnResourceLedger;
@@ -252,30 +271,105 @@ export type TurnScope = {
   through?: string | null;
   /** A delegated turn inherits the originating workspace, including an explicit unbound workspace. */
   workspaceFolderId?: string | null;
+  /** True for a delegated subagent session across initial execution, follow-ups, and recovery. */
+  delegated?: boolean;
   readOnlyTools?: boolean;
+  /** Parent-authorized managed file IDs explicitly granted to a delegated task. */
+  authorizedFileEntryIds?: readonly string[];
+  /** Parent file grants snapshotted when a forked subagent started. */
+  inheritedFileEntryIds?: readonly string[];
+  /** Parent active Skill IDs snapshotted when a forked subagent started. */
+  inheritedSkillIds?: readonly string[];
+  /** Parent loaded plugin workflow IDs snapshotted when a forked subagent started. */
+  inheritedWorkflowIds?: readonly string[];
+  /** Deferred tool names to expose eagerly in the turn's first round. */
+  primedTools?: readonly string[];
   recovering?: boolean;
   liveSkills?: LiveTurnSkills;
 };
 
 // A native continuation already contains the prefix. Only import it when rebuilding from Cherry.
-async function withInheritedHistory(
-  { store, inheritedTask }: TurnPreparationDependencies,
+async function resolveInheritedContext(
+  dependencies: TurnPreparationDependencies,
   sessionId: string,
   own: StoredRuntimeTurnContext,
+  ownCheckpoint: RuntimeContextCheckpoint | null,
+  ownContextTokensStale: boolean,
   signal: AbortSignal,
-): Promise<StoredRuntimeTurnContext> {
-  const task = inheritedTask?.(sessionId);
-  if (!task?.fork) return own;
-  const origin = await store.getMessage?.(task.parentId, task.originId);
+): Promise<{
+  storedTurnContext: StoredRuntimeTurnContext;
+  runtimeContextCheckpoint: RuntimeContextCheckpoint | null;
+  contextTokensStale: boolean;
+}> {
+  const task = dependencies.inheritedTask?.(sessionId);
+  if (!task) {
+    return {
+      storedTurnContext: own,
+      runtimeContextCheckpoint: ownCheckpoint,
+      contextTokensStale: ownContextTokensStale,
+    };
+  }
+  const granted = [
+    ...new Set([...(task.fileEntryIds ?? []), ...(task.inheritedFileEntryIds ?? [])]),
+  ];
+  if (!task.fork) {
+    return {
+      storedTurnContext: granted.length
+        ? {
+            ...own,
+            referencedFileEntryIds: [...new Set([...granted, ...own.referencedFileEntryIds])],
+          }
+        : own,
+      runtimeContextCheckpoint: ownCheckpoint,
+      contextTokensStale: ownContextTokensStale,
+    };
+  }
+  const origin = await dependencies.store.getMessage?.(task.parentId, task.originId);
   if (!origin?.parentId) fail('MESSAGE_NOT_FOUND', 'Missing delegation question.');
-  const prefix = await store.loadRuntimeTurnContext(task.parentId, null, origin.parentId, {
+  if (ownCheckpoint) {
+    // Own compaction checkpoint supersedes parent message replay, never inherited file grants.
+    const parentReferenced =
+      task.inheritedFileEntryIds !== undefined
+        ? []
+        : (
+            await dependencies.store.loadRuntimeTurnContext(task.parentId, null, origin.parentId, {
+              includeReferencedFiles: true,
+              signal,
+            })
+          ).referencedFileEntryIds;
+    return {
+      storedTurnContext: {
+        ...own,
+        referencedFileEntryIds: [
+          ...new Set([...parentReferenced, ...granted, ...own.referencedFileEntryIds]),
+        ],
+      },
+      runtimeContextCheckpoint: ownCheckpoint,
+      contextTokensStale: ownContextTokensStale,
+    };
+  }
+  const prefix = await loadTurnContext(
+    dependencies,
+    task.parentId,
     signal,
-    includeReferencedFiles: true,
-  });
+    undefined,
+    origin.parentId,
+    { includeReferencedFiles: true },
+  );
   return {
-    ...own,
-    history: [...prefix.history, ...own.history],
-    referencedFileEntryIds: [...prefix.referencedFileEntryIds, ...own.referencedFileEntryIds],
+    storedTurnContext: {
+      ...own,
+      history: [...prefix.storedTurnContext.history, ...own.history],
+      referencedFileEntryIds: [
+        ...new Set([
+          ...prefix.storedTurnContext.referencedFileEntryIds,
+          ...granted,
+          ...own.referencedFileEntryIds,
+        ]),
+      ],
+    },
+    runtimeContextCheckpoint: prefix.runtimeContextCheckpoint,
+    contextTokensStale: ownContextTokensStale || prefix.contextTokensStale,
   };
 }
 
@@ -295,22 +389,29 @@ export async function prepareTurn(
     scope.workspaceFolderId,
   );
 
-  const { storedTurnContext, runtimeContextCheckpoint, contextTokensStale } = await loadTurnContext(
+  const ownContext = await loadTurnContext(
     dependencies,
     sessionId,
     signal,
     excludeCheckpointMessageId,
     scope.through,
   );
+  const { storedTurnContext, runtimeContextCheckpoint, contextTokensStale } =
+    await resolveInheritedContext(
+      dependencies,
+      sessionId,
+      ownContext.storedTurnContext,
+      ownContext.runtimeContextCheckpoint,
+      ownContext.contextTokensStale,
+      signal,
+    );
 
   return prepareResolvedTurn(
     dependencies,
     parsed,
     session,
     configuredAgent,
-    runtimeContextCheckpoint
-      ? storedTurnContext
-      : await withInheritedHistory(dependencies, sessionId, storedTurnContext, signal),
+    storedTurnContext,
     runtimeContextCheckpoint,
     documentParserMode,
     signal,
@@ -458,16 +559,26 @@ export async function prepareInitialTurn(
     referencedFileEntryIds: [],
   };
 
+  const inherited = await resolveInheritedContext(
+    dependencies,
+    parsed.sessionId,
+    emptyContext,
+    null,
+    false,
+    signal,
+  );
+
   return prepareResolvedTurn(
     dependencies,
     parsed,
     session,
     configuredAgent,
-    await withInheritedHistory(dependencies, parsed.sessionId, emptyContext, signal),
-    null,
+    inherited.storedTurnContext,
+    inherited.runtimeContextCheckpoint,
     documentParserMode,
     signal,
     { ...scope, through: null },
+    inherited.contextTokensStale,
   );
 }
 
@@ -520,6 +631,10 @@ export async function prepareQueuedTurn(
   activeConfiguration: RuntimeConversationConfiguration,
   signal: AbortSignal,
   workspaceFolderId?: string | null,
+  scope: Pick<
+    TurnScope,
+    'delegated' | 'readOnlyTools' | 'authorizedFileEntryIds' | 'inheritedFileEntryIds'
+  > = {},
 ): Promise<TurnPlan> {
   const { session, configuredAgent } = await loadTurnAgent(
     dependencies,
@@ -569,7 +684,13 @@ export async function prepareQueuedTurn(
     history,
     signal,
   );
-  const resources = createTurnResourceLedger(inputFiles, referencedFileEntryIds, availableFiles);
+  const grantedFiles = scope.authorizedFileEntryIds ?? [];
+  const inheritedFiles = scope.inheritedFileEntryIds ?? [];
+  const resources = createTurnResourceLedger(
+    inputFiles,
+    [...new Set([...grantedFiles, ...inheritedFiles, ...referencedFileEntryIds])],
+    availableFiles,
+  );
   const agent = { ...configuredAgent, model, options };
   const documentParserMode = dependencies.documentParserMode();
   const basePlan = {
@@ -644,6 +765,10 @@ export async function prepareQueuedTurn(
   });
   return {
     ...basePlan,
+    ...(scope.delegated ? { delegated: true } : {}),
+    ...(scope.readOnlyTools ? { readOnlyTools: true } : {}),
+    ...(grantedFiles.length ? { authorizedFileEntryIds: grantedFiles } : {}),
+    ...(inheritedFiles.length ? { inheritedFileEntryIds: inheritedFiles } : {}),
     inferenceSnapshot,
     modelPreflight,
     runtimeContextCheckpoint: null,
@@ -703,10 +828,44 @@ export async function prepareResolvedTurn(
     storedTurnContext.history,
     signal,
   );
+  const inherited = dependencies.inheritedTask?.(parsed.sessionId);
+  let forkOrigin: { parentId: string; through: string } | undefined;
+  if (inherited?.fork) {
+    const origin = await dependencies.store.getMessage?.(inherited.parentId, inherited.originId);
+    if (origin?.parentId) forkOrigin = { parentId: inherited.parentId, through: origin.parentId };
+  }
+  const delegatedFiles = [
+    ...new Set([...(scope.authorizedFileEntryIds ?? []), ...(inherited?.fileEntryIds ?? [])]),
+  ];
+  const inheritedForkFiles = [
+    ...new Set([
+      ...(scope.inheritedFileEntryIds ?? []),
+      ...(inherited?.inheritedFileEntryIds ?? []),
+    ]),
+  ];
+  const extraFiles = [...new Set([...delegatedFiles, ...inheritedForkFiles])];
+  let mergedAvailableFiles = availableFiles;
+  if (extraFiles.length > 0) {
+    const missingIds = extraFiles
+      .map((id) => FileEntryIdSchema.safeParse(id))
+      .flatMap((result) =>
+        result.success && !availableFiles.has(result.data) ? [result.data] : [],
+      );
+    if (missingIds.length > 0) {
+      const resolved = await raceAbort(dependencies.files.resolveAvailable(missingIds), signal);
+      mergedAvailableFiles = new Map([...availableFiles, ...resolved]);
+    }
+  }
+  const sharedFiles = delegatedFiles.flatMap((id) => {
+    const parsedId = FileEntryIdSchema.safeParse(id);
+    if (!parsedId.success) return [];
+    const resolved = mergedAvailableFiles.get(parsedId.data);
+    return resolved ? [resolved] : [];
+  });
   const resources = createTurnResourceLedger(
     inputFiles,
-    storedTurnContext.referencedFileEntryIds,
-    availableFiles,
+    [...new Set([...extraFiles, ...storedTurnContext.referencedFileEntryIds])],
+    mergedAvailableFiles,
   );
 
   const imageGeneration = await dependencies.imageGeneration?.prepare({
@@ -768,32 +927,42 @@ export async function prepareResolvedTurn(
   const failedMcpServerIds = new Set<string>();
   const toolDiscoveryWarnings: string[] = [];
   // A multi-model answer runs beside others, so it never loads Skills or plugin workflows.
-  const canUseSkills = canUseTools && !scope.readOnlyTools;
+  // Read-only delegated subagents may still read bound Skills and read-only plugin tools.
+  const canUseSkills = canUseTools && (!scope.readOnlyTools || scope.delegated === true);
   let receipts: ReturnType<typeof latestSkillActivations> = [];
   if (canUseTools) {
     // Read prior Skill receipts only when this turn can use tools and Skills.
-    if (dependencies.skills && canUseSkills)
-      receipts = latestSkillActivations(
-        await raceAbort(
-          dependencies.store.loadSkillActivations(parsed.sessionId, scope.through),
-          signal,
-        ),
-      );
+    if (dependencies.skills && canUseSkills) {
+      const [inheritedActivations, ownActivations] = await Promise.all([
+        forkOrigin
+          ? raceAbort(
+              dependencies.store.loadSkillActivations(forkOrigin.parentId, forkOrigin.through),
+              signal,
+            )
+          : Promise.resolve([]),
+        raceAbort(dependencies.store.loadSkillActivations(parsed.sessionId, scope.through), signal),
+      ]);
+      receipts = latestSkillActivations([...inheritedActivations, ...ownActivations]);
+    }
     const resolveSystemTools = async () => {
       try {
-        const dispatchedDesktopSessions = await raceAbort(
-          dependencies.store.loadDispatchedDesktopSessions?.(parsed.sessionId, scope.through) ?? [],
-          signal,
-        ).catch((error: unknown) => {
-          signal.throwIfAborted();
-          logger.warn('Failed to restore dispatched desktop sessions', error as Error);
-          return [];
-        });
+        const dispatchedDesktopSessions = scope.delegated
+          ? []
+          : await raceAbort(
+              dependencies.store.loadDispatchedDesktopSessions?.(parsed.sessionId, scope.through) ??
+                [],
+              signal,
+            ).catch((error: unknown) => {
+              signal.throwIfAborted();
+              logger.warn('Failed to restore dispatched desktop sessions', error as Error);
+              return [];
+            });
         systemTools = await raceAbort(
           dependencies.systemCapabilities.getTools({
             sessionId: parsed.sessionId,
             workspaceFolderId: session.workspaceFolderId ?? null,
             agentId: agent.id,
+            delegated: scope.delegated,
             askUser: dependencies.askUser,
             model: agent.model,
             acceptsImages: modelPreflight.inputModalities.includes('image'),
@@ -825,6 +994,7 @@ export async function prepareResolvedTurn(
             },
             signal,
             session.workspaceFolderId ?? null,
+            ...(scope.delegated && scope.readOnlyTools ? [{ readOnly: true }] : []),
           ),
           signal,
         );
@@ -849,10 +1019,23 @@ export async function prepareResolvedTurn(
     await Promise.all([resolveSystemTools(), resolveConfiguredTools()]);
   }
   if (canUseSkills) {
-    skills = await resolveTurnSkills(dependencies, agent, parsed.skillIds ?? [], receipts, signal);
+    const inheritedSkillIds = [
+      ...new Set([...(scope.inheritedSkillIds ?? []), ...(inherited?.inheritedSkillIds ?? [])]),
+    ];
+    skills = await resolveTurnSkills(
+      dependencies,
+      agent,
+      parsed.skillIds ?? [],
+      receipts,
+      signal,
+      inheritedSkillIds,
+    );
     const live = scope.liveSkills?.agentId === agent.id ? scope.liveSkills : undefined;
     const offers =
-      !parsed.skillAction && !skills.selected.length && skills !== EMPTY_TURN_SKILL_PLAN
+      !scope.delegated &&
+      !parsed.skillAction &&
+      !skills.selected.length &&
+      skills !== EMPTY_TURN_SKILL_PLAN
         ? await resolveBuiltInOffers(
             dependencies,
             agent.id,
@@ -876,7 +1059,7 @@ export async function prepareResolvedTurn(
       findAndInstall: parsed.skillAction === 'find-and-install',
       create: parsed.skillAction === 'create',
     };
-    if (skills.scope.entries.length > 0 || dependencies.skillWorkflow) {
+    if (skills.scope.entries.length > 0 || (!scope.delegated && dependencies.skillWorkflow)) {
       const loaded = [...skills.selected, ...(skills.active?.values() ?? [])];
       const budget: SkillInstructionBudget =
         live?.budget ??
@@ -927,7 +1110,7 @@ export async function prepareResolvedTurn(
               },
             }))
           : [],
-        ...(dependencies.skillWorkflow && source
+        ...(!scope.delegated && dependencies.skillWorkflow && source
           ? {
               adaptation: {
                 workflow: dependencies.skillWorkflow,
@@ -942,7 +1125,7 @@ export async function prepareResolvedTurn(
           : {}),
       });
     }
-    if (dependencies.skillWorkflow && dependencies.skills) {
+    if (!scope.delegated && dependencies.skillWorkflow && dependencies.skills) {
       skillTools = [
         ...skillTools,
         createSkillCreationTool(dependencies.skillWorkflow, { deferred: !skills.create }),
@@ -976,26 +1159,67 @@ export async function prepareResolvedTurn(
     [...systemTools, ...configuredTools, ...skillTools],
     agent.toolApprovalMode,
   );
+  if (scope.delegated) {
+    tools = tools.filter(
+      (tool) =>
+        tool.ref.source !== 'builtin' || isDelegatableBuiltInCapability(tool.ref.capabilityId),
+    );
+  }
   // Parallel answers run side by side, so they only use tools declared read-only. Connected
   // reads keep the Agent's approval mode; a built-in read that still asks after it is a consent,
   // such as location or health data, and stays out. SSH is scoped to a single-model chat.
-  if (scope.readOnlyTools)
+  // Delegated read-only subagents also keep read-only Skills, plugin workflows, and pure compute.
+  if (scope.readOnlyTools && scope.delegated) {
+    tools = tools.filter(
+      (tool) =>
+        tool.effect === 'read' ||
+        (tool.ref.source === 'builtin' && tool.ref.capabilityId === RUN_JS_TOOL_NAME),
+    );
+    const survivingMcpServers = new Set(
+      tools.flatMap((tool) => (tool.ref.source === 'mcp' ? [tool.ref.serverId] : [])),
+    );
+    pluginGuides = pluginGuides.filter((guide) => survivingMcpServers.has(guide.serverId));
+    mcpNamespaces = mcpNamespaces.filter((namespace) =>
+      survivingMcpServers.has(namespace.serverId),
+    );
+  } else if (scope.readOnlyTools) {
     tools = tools.filter(
       (tool) =>
         tool.effect === 'read' &&
         (tool.ref.source !== 'builtin' ||
           (tool.approval === 'auto' && !tool.ref.capabilityId.startsWith('ssh_'))),
     );
+  }
   let workflowInstructions: TurnPlan['workflowInstructions'] = [];
   if (pluginGuides.length > 0) {
     const workflows = getPluginWorkflows(pluginGuides);
     tools = [...requireLoadedWorkflows(tools, workflows), createLoadWorkflowTool(workflows)];
-    workflowInstructions = restoreLoadedWorkflows(
-      workflows,
-      await raceAbort(
-        dependencies.store.loadWorkflowLoads(parsed.sessionId, scope.through),
-        signal,
-      ),
+    const [inheritedLoads, ownLoads] = await Promise.all([
+      forkOrigin
+        ? raceAbort(
+            dependencies.store.loadWorkflowLoads(forkOrigin.parentId, forkOrigin.through),
+            signal,
+          )
+        : Promise.resolve([]),
+      raceAbort(dependencies.store.loadWorkflowLoads(parsed.sessionId, scope.through), signal),
+    ]);
+    const inheritedWorkflowIds = [
+      ...new Set([
+        ...(scope.inheritedWorkflowIds ?? []),
+        ...(inherited?.inheritedWorkflowIds ?? []),
+      ]),
+    ];
+    workflowInstructions = restoreLoadedWorkflows(workflows, [
+      ...new Set([...inheritedLoads, ...inheritedWorkflowIds, ...ownLoads]),
+    ]);
+  }
+  // Prime explicitly requested deferred tools after every policy filter so priming never widens access.
+  if (scope.primedTools?.length) {
+    const primed = new Set(scope.primedTools);
+    tools = tools.map((tool) =>
+      (tool.deferred ?? tool.ref.source === 'mcp') && primed.has(tool.providerName)
+        ? { ...tool, deferred: false }
+        : tool,
     );
   }
   const webTools = runtime.descriptor.capabilities.tools
@@ -1043,7 +1267,12 @@ export async function prepareResolvedTurn(
     inferenceSnapshot,
     inputParts: parts,
     modelPreflight,
-    ...(canUseTools && !scope.readOnlyTools ? { subagents: true } : {}),
+    ...(scope.delegated ? { delegated: true } : {}),
+    ...(scope.readOnlyTools ? { readOnlyTools: true } : {}),
+    ...(delegatedFiles.length ? { authorizedFileEntryIds: delegatedFiles } : {}),
+    ...(inheritedForkFiles.length ? { inheritedFileEntryIds: inheritedForkFiles } : {}),
+    ...(sharedFiles.length ? { sharedFiles } : {}),
+    ...(canUseTools && !scope.readOnlyTools && !scope.delegated ? { subagents: true } : {}),
     resources,
     runtimeContextCheckpoint,
     ...(contextTokensStale ? { contextTokensStale: true } : {}),
@@ -1361,6 +1590,7 @@ async function resolveTurnSkills(
   skillIds: readonly string[],
   activations: readonly SkillActivation[],
   signal: AbortSignal,
+  inheritedSkillIds: readonly string[] = [],
 ): Promise<TurnSkillPlan> {
   if (!dependencies.skills) {
     if (skillIds.length > 0) {
@@ -1400,10 +1630,24 @@ async function resolveTurnSkills(
   }
   // Earlier activations stay active while their Skill remains usable; a
   // removed or disabled Skill simply stops contributing instructions.
+  const inheritedActivations: SkillActivation[] = inheritedSkillIds.flatMap((skillId) => {
+    const entry = scope.entries.find((candidate) => candidate.id === skillId);
+    return entry
+      ? [
+          {
+            skillId: entry.id,
+            name: entry.name,
+            contentHash: entry.contentHash,
+            origin: 'automatic' as const,
+          },
+        ]
+      : [];
+  });
   const active = new Map<string, { entry: SkillTurnEntry; instructions: string }>();
-  for (const activation of activations.toReversed()) {
+  for (const activation of [...inheritedActivations, ...activations].toReversed()) {
     if (selected.length + active.size >= SKILL_ACTIVE_MAX_ENTRIES) break;
     if (
+      active.has(activation.skillId) ||
       !isSkillActivationCurrent(activation, scope) ||
       selected.some(({ entry }) => entry.id === activation.skillId)
     )

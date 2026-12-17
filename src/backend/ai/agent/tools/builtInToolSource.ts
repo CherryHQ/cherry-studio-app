@@ -131,6 +131,8 @@ export type SystemCapabilitySource = {
     workspaceFolderId?: string | null;
     sessionId?: string;
     agentId?: string;
+    /** Delegated subagents omit main-conversation capabilities without querying their backends. */
+    delegated?: boolean;
     /** The Host's response channel for `ask_user_question`. */
     askUser: AskUserQuestion;
     documentParserMode: DocumentParserMode;
@@ -212,6 +214,7 @@ export function createSystemCapabilitySource(
       workspaceFolderId,
       sessionId,
       agentId,
+      delegated,
       askUser,
       model,
       acceptsImages,
@@ -246,11 +249,11 @@ export function createSystemCapabilitySource(
         transcriptionEngine ?? null,
         sessionId,
       );
-      if (services.mcpManagement) {
+      if (!delegated && services.mcpManagement) {
         for (const tool of createMcpManagementTools(services.mcpManagement))
           catalog.set(tool.providerName, tool);
       }
-      if (deps.desktopDispatch && sessionId) {
+      if (!delegated && deps.desktopDispatch && sessionId) {
         const devices = await deps.desktopDispatch.connections
           .list()
           .then(({ items }) => items.filter(isDispatchDevice))
@@ -272,7 +275,7 @@ export function createSystemCapabilitySource(
             catalog.set(tool.providerName, tool);
         }
       }
-      if (sessionId && services.ssh?.isAvailable()) {
+      if (!delegated && sessionId && services.ssh?.isAvailable()) {
         const listConnections = createSshListConnectionsTool(services.ssh, sessionId);
         catalog.set(listConnections.providerName, listConnections);
         const target = await services.ssh.resolveAgentTarget(sessionId);
@@ -289,7 +292,9 @@ export function createSystemCapabilitySource(
         }
       }
       return BUILT_IN_TOOL_DESCRIPTORS.flatMap((descriptor) =>
-        bindBuiltInTool(descriptor, catalog.get(descriptor.capabilityId), scope, resources),
+        delegated && descriptor.delegatable === false
+          ? []
+          : bindBuiltInTool(descriptor, catalog.get(descriptor.capabilityId), scope, resources),
       );
     },
   };
