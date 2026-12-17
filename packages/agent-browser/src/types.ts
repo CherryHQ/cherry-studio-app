@@ -302,6 +302,11 @@ export interface SiteAdapter {
 
 export type BrowserTab = {
   id: string;
+  /** Commanded navigation URI fed to the WebView source; only updated on explicit navigation. */
+  sourceUri: string;
+  /** Monotonic counter incremented on explicit commanded navigations to support reloading the same URI. */
+  navigationSequence: number;
+  /** Observed current URL reported by WebView navigation events (displayed in the address bar). */
   url: string;
   title: string;
   uaMode: UserAgentMode;

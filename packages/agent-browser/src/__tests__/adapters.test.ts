@@ -1,4 +1,5 @@
 import { createDefaultSiteAdapterRegistry, SiteAdapterEngine } from '../adapters/registry';
+import { buildDraftReplayScript } from '../bridgeProtocol';
 import { assertDraftOnlyScript, assertPublishGateCompliance } from '../publishGate';
 import {
   BrowserActionError,
@@ -213,5 +214,41 @@ describe('SiteAdapterRegistry & Hard Publish Safety Invariant', () => {
       url: 'https://weibo.com/',
     });
     expect(toHandoffDescriptor(captchaErr)?.reason).toBe('captcha_required');
+  });
+
+  it('rejects cross-site targetUrl on prepare_publish and validates draft replay scripts', async () => {
+    const bridge = createMockBridge(async () => ({
+      ok: true,
+      finalUrl: 'https://creator.xiaohongshu.com/publish/publish',
+      title: 'Creator',
+      data: {},
+    }));
+    const engine = new SiteAdapterEngine(bridge, { queueOptions: { sleep: async () => {} } });
+
+    await expect(
+      engine.run('xiaohongshu', 'prepare_publish', {
+        site: 'xiaohongshu',
+        body: 'Draft text',
+        targetUrl: 'https://evil.example.com/phish',
+      }),
+    ).rejects.toMatchObject({ code: 'navigation_blocked' });
+
+    expect(() =>
+      engine.buildDraftFillPlan({
+        site: 'xiaohongshu',
+        body: 'Draft text',
+        targetUrl: 'https://unrelated.example/editor',
+      }),
+    ).toThrow(BrowserActionError);
+
+    const plan = engine.buildDraftFillPlan({
+      site: 'xiaohongshu',
+      title: 'Safe draft',
+      body: 'Valid body',
+      targetUrl: 'https://creator.xiaohongshu.com/publish/publish',
+    });
+    const replayScript = buildDraftReplayScript('xiaohongshu', plan.script);
+    expect(replayScript).toContain('async function()');
+    expect(() => assertDraftOnlyScript('xiaohongshu', replayScript)).not.toThrow();
   });
 });

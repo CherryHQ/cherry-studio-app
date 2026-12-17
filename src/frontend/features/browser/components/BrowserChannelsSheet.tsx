@@ -44,7 +44,7 @@ export function BrowserChannelsSheet({
   onClearChannel: (siteId: SiteId) => Promise<void>;
 }) {
   const { t } = useTranslation();
-  const alert = useAlert();
+  const { alert } = useAlert();
   const { toast } = useToast();
   const [clearingSiteId, setClearingSiteId] = useState<SiteId | null>(null);
 

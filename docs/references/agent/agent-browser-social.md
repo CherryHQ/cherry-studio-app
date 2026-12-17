@@ -21,8 +21,8 @@ flowchart TD
     Engine --> UA["Domain UA Policy\n(Creator portals -> Desktop UA)"]
     Engine --> Gate["Hard Publish Gate\n(awaiting_user_publish_confirmation)"]
     Engine --> Bridge
-    Bridge --> Host["AgentBrowserHost / AgentBrowserScreen\n(Persistent WKWebView / Android WebView)"]
-    Host -->|Login / CAPTCHA / Pre-Publish| Overlay["Mandatory User Preview & Takeover Overlay"]
+    Bridge --> Host["AgentBrowserRunnerHost / AgentBrowserScreen\n(Persistent WKWebView / Android WebView)"]
+    Host -->|Login / CAPTCHA / Pre-Publish| Overlay["AgentBrowserTakeoverHost\n(Mandatory User Preview & Takeover + Draft Replay)"]
 ```
 
 | Layer | Owner | Responsibility |
@@ -32,7 +32,7 @@ flowchart TD
 | App backend runtime | `src/backend/services/agentBrowser/AgentBrowserRuntime.ts` | Bridges `SiteAdapterEngine` to the live mounted WebView surface, tracks tabs/bookmarks/UA overrides/channel login state, executes per-domain cookie & storage clears, and queues interactive takeover handoffs (`login_required`, `captcha_required`, `risk_control_blocked`, `publish_confirmation`). |
 | Built-in Agent tools | `src/backend/ai/agent/tools/browser/socialBrowserTools.ts` and `src/backend/ai/agent/tools/web/webLookup.ts` | Exposes `social_search`, `social_read_post`, `social_trending`, `social_prepare_publish`, and `browser_open_for_login`; upgrades `web_fetch` with optional Tier 2/Tier 3 fallback while keeping Tier 1 fast HTTP unchanged when sufficient. |
 | Bundled mobile Skill | `packages/mobile-skills/skills/cherry-social-research/` | Guides cross-platform opinion synthesis (Xiaohongshu, Zhihu, Bilibili, Reddit, X) and safe semi-auto social drafting. |
-| Frontend Browser & Takeover UI | `src/frontend/features/browser/` and `src/frontend/appShell/agentBrowser/` | Multi-tab persistent-login browser reachable from More Hub (`/browser`), bookmarks for creator portals, Desktop/Mobile/Auto UA toggle, channel login status & per-domain cookie clear manager, app-wide headless WebView runner + User Preview & Takeover sheet, and chat login/CAPTCHA handoff cards. |
+| Frontend Browser & Takeover UI | `src/frontend/features/browser/` and `src/frontend/appShell/agentBrowser/` | Multi-tab persistent-login browser reachable from More Hub (`/browser`, separating commanded `sourceUri` from observed `url`), bookmarks for creator portals, Desktop/Mobile/Auto UA toggle, channel login status & per-domain cookie clear manager, `AgentBrowserRunnerHost` (mounted before `<RootStack />` behind opaque screens), `AgentBrowserTakeoverHost` (mounted in `PostSplashOverlays` with validated draft-only replay), and chat login/CAPTCHA handoff cards. |
 
 ## OpenCLI / bb-browser / Agent-Reach Pattern Adaptation
 
@@ -138,9 +138,11 @@ Every publish/compose workflow enforces two independent barriers:
      - `autoPublished: false`
      - `requiresUserConfirmation: true`
      - `handoffUrl` pointing to the creator editor tab
-   - `AgentBrowserRuntime` then opens the **User Preview & Takeover Overlay** showing the live
-     pre-filled WebView so the human user personally reviews the draft and taps the platform's own
-     Publish button if they choose to publish.
+   - `AgentBrowserRuntime` validates `targetUrl` against the adapter's own domains (rejecting
+     cross-site URLs with `navigation_blocked`), attaches the statically verified draft-only replay
+     script (`draftFillScript`) onto the takeover request, and opens the **User Preview & Takeover
+     Overlay** so the visible creator WebView displays the pre-filled draft for the human user to
+     review and manually tap Publish if ready.
 
 ### Per-Site Serial Execution And Jittered Throttling
 
@@ -197,14 +199,15 @@ execution per site key (concurrency = 1) with deterministic base delay plus boun
 - [x] Bundled `cherry-social-research` Skill is registered in `packages/mobile-skills` with
       `LICENSE.txt`, valid frontmatter, and 13-language opt-in copy.
 - [x] In-app persistent WebView Browser (`src/frontend/features/browser/AgentBrowserScreen.tsx`),
-      More Hub entry (`/browser`), and app-shell Takeover Overlay
-      (`src/frontend/appShell/agentBrowser/AgentBrowserHost.tsx`) follow CherryUI and `DESIGN.md`.
+      More Hub entry (`/browser`), background runner (`AgentBrowserRunnerHost` before `<RootStack />`),
+      and app-shell Takeover Overlay (`AgentBrowserTakeoverHost` in
+      `src/frontend/appShell/agentBrowser/AgentBrowserHost.tsx`) follow CherryUI and `DESIGN.md`.
 - [x] All user-visible strings are translated into all 13 catalogs under `src/frontend/i18n/locales/`.
 
 ## Intentionally Skipped Checks
 
 Per the active task's authorization guardrails, the following runtime/execution checks were
-intentionally skipped by the author and deferred to `@verifier-core`:
+intentionally skipped by the author and deferred to authorized CI / local test execution:
 
 - `pnpm test` / `jest` (including new unit suites under `packages/agent-browser/src/__tests__/`,
   `src/backend/services/agentBrowser/__tests__/`, `src/backend/ai/agent/tools/browser/__tests__/`,

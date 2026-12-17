@@ -7,6 +7,7 @@ import {
   type BrowserPageEvalResult,
   type BrowserTab,
   buildDomainStorageClearScript,
+  buildDraftReplayScript,
   buildEvalWrapperScript,
   buildGeneralPageExtractScript,
   type ChannelSessionStatus,
@@ -49,6 +50,7 @@ const MAX_TABS = 12;
 
 type PendingEvalEntry = {
   command: AgentBrowserBridgeCommand;
+  timeoutMs: number;
   resolve: (value: BrowserPageEvalResult<unknown>) => void;
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout> | null;
@@ -99,6 +101,8 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
     this.onClearNativeCookies = options?.onClearNativeCookies;
     const initialTab: BrowserTab = {
       id: 'tab-1',
+      sourceUri: DEFAULT_BROWSER_HOME_URL,
+      navigationSequence: 1,
       url: DEFAULT_BROWSER_HOME_URL,
       title: 'Xiaohongshu',
       uaMode: 'auto',
@@ -211,6 +215,8 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
     const id = `tab-${++this.sequence + 1}`;
     const tab: BrowserTab = {
       id,
+      sourceUri: url,
+      navigationSequence: 1,
       url,
       title: options?.title?.trim() || url,
       uaMode: options?.uaMode ?? 'auto',
@@ -237,12 +243,11 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
 
   closeTab = (tabId: string): void => {
     if (this.tabs.length <= 1) {
-      this.updateTab(tabId, {
-        url: DEFAULT_BROWSER_HOME_URL,
+      this.navigateTab(tabId, DEFAULT_BROWSER_HOME_URL, {
         title: 'Xiaohongshu',
         uaMode: 'auto',
-        isLoading: false,
       });
+      this.updateTab(tabId, { isLoading: false });
       return;
     }
     const index = this.tabs.findIndex((tab) => tab.id === tabId);
@@ -254,6 +259,32 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
       if (fallback) this.activeTabId = fallback.id;
     }
     this.publish();
+  };
+
+  navigateTab = (
+    tabId: string,
+    rawUrl: string,
+    options?: { title?: string; uaMode?: UserAgentMode },
+  ): void => {
+    const nextUrl = normalizeBrowserUrl(rawUrl);
+    const siteId = this.matchSocialUrl(nextUrl);
+    let changed = false;
+    this.tabs = this.tabs.map((tab) => {
+      if (tab.id !== tabId) return tab;
+      changed = true;
+      return {
+        ...tab,
+        sourceUri: nextUrl,
+        navigationSequence: tab.navigationSequence + 1,
+        url: nextUrl,
+        ...(options?.title !== undefined ? { title: options.title } : {}),
+        ...(options?.uaMode !== undefined ? { uaMode: options.uaMode } : {}),
+        isLoading: true,
+        ...(siteId ? { siteId } : { siteId: undefined }),
+        updatedAt: Date.now(),
+      };
+    });
+    if (changed) this.publish();
   };
 
   updateTab = (
@@ -280,7 +311,18 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
   };
 
   setTabUaMode = (tabId: string, mode: UserAgentMode): void => {
-    this.updateTab(tabId, { uaMode: mode });
+    let changed = false;
+    this.tabs = this.tabs.map((tab) => {
+      if (tab.id !== tabId) return tab;
+      changed = true;
+      return {
+        ...tab,
+        sourceUri: tab.url,
+        uaMode: mode,
+        updatedAt: Date.now(),
+      };
+    });
+    if (changed) this.publish();
   };
 
   addBookmark = (bookmark: Omit<BrowserBookmark, 'id'>): BrowserBookmark => {
@@ -325,7 +367,7 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
     if (this.onClearNativeCookies) {
       await this.onClearNativeCookies(channel.domain);
     }
-    this.updateChannelState(siteId, 'login_required', undefined);
+    this.updateChannelState(siteId, 'login_required', null);
   };
 
   markChannelSignedIn = (siteId: SiteId, accountLabel?: string): void => {
@@ -416,6 +458,8 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
     signal?: AbortSignal,
   ): Promise<SocialDraftPreparationResult> => {
     try {
+      const draftPlan = this.engine.buildDraftFillPlan(payload);
+      const draftFillScript = buildDraftReplayScript(payload.site, draftPlan.script);
       const prepared = await this.engine.run(payload.site, 'prepare_publish', payload, signal);
       // Mandatory User Preview & Takeover gate: open the pre-filled editor for explicit user review.
       this.openTab(prepared.handoffUrl, {
@@ -437,6 +481,8 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
           warnings: prepared.warnings,
           draftSaved: prepared.draftSaved,
         },
+        draftFillScript,
+        draftFillWaitMs: draftPlan.waitAfterLoadMs ?? 800,
       });
       return prepared;
     } catch (error) {
@@ -603,6 +649,7 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
     return new Promise((resolve, reject) => {
       const entry: PendingEvalEntry = {
         command,
+        timeoutMs,
         resolve: resolve as (value: BrowserPageEvalResult<unknown>) => void,
         reject,
         timer: null,
@@ -619,7 +666,7 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
             this.cleanupEntry(entry);
             this.activePending = null;
             reject(signal.reason ?? new Error('Aborted'));
-            this.pumpNextCommand(timeoutMs);
+            this.pumpNextCommand();
           }
         };
         signal.addEventListener('abort', onAbort, { once: true });
@@ -628,12 +675,12 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
 
       this.pendingQueue.push(entry);
       if (!this.activePending) {
-        this.pumpNextCommand(timeoutMs);
+        this.pumpNextCommand();
       }
     });
   }
 
-  private pumpNextCommand(timeoutMs = DEFAULT_EVAL_TIMEOUT_MS): void {
+  private pumpNextCommand(): void {
     if (this.activePending || this.pendingQueue.length === 0) {
       this.publish();
       return;
@@ -648,7 +695,7 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
           next.command.url,
         );
       }
-    }, timeoutMs);
+    }, next.timeoutMs);
     this.publish();
   }
 
@@ -688,18 +735,19 @@ export class AgentBrowserRuntime implements AgentBrowserModule {
   private updateChannelState(
     siteId: SiteId,
     state: ChannelSessionStatus['state'],
-    accountLabel?: string,
+    accountLabel?: string | null,
   ): void {
-    this.channels = this.channels.map((channel) =>
-      channel.siteId === siteId
-        ? {
-            ...channel,
-            state,
-            ...(accountLabel !== undefined ? { accountLabel } : {}),
-            lastCheckedAt: Date.now(),
-          }
-        : channel,
-    );
+    this.channels = this.channels.map((channel) => {
+      if (channel.siteId !== siteId) return channel;
+      const { accountLabel: previousLabel, ...rest } = channel;
+      const nextLabel = accountLabel === null ? undefined : (accountLabel ?? previousLabel);
+      return {
+        ...rest,
+        state,
+        ...(nextLabel !== undefined ? { accountLabel: nextLabel } : {}),
+        lastCheckedAt: Date.now(),
+      };
+    });
     this.publish();
   }
 

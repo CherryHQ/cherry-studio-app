@@ -1,8 +1,11 @@
 # Agent Browser App Shell
 
-`AgentBrowserHost` mounts once inside `PostSplashOverlays` (`src/app/_layout.tsx`). It owns:
+This module splits the Agent Browser app-shell hosts along `src/app/_layout.tsx`'s stacking order:
 
-- The background persistent-cookie `WebSurface.Renderer` registered with `Backend.agentBrowser` for
-  Tier 2 social site adapter reads and Tier 3 WebView fallbacks.
-- The app-wide mandatory **User Preview & Takeover Overlay** whenever a tool or `web_fetch` triggers
-  `login_required`, `captcha_required`, `risk_control_blocked`, or `publish_confirmation`.
+- `AgentBrowserRunnerHost`: mounts **before** `<RootStack />` (alongside `<MermaidRendererHost />`)
+  after startup idle so opaque screens cover its persistent-cookie `WebSurface.Renderer` during
+  background Tier 2 social site adapter reads, Tier 3 WebView fallbacks, and per-domain storage clears.
+- `AgentBrowserTakeoverHost`: mounts inside `PostSplashOverlays` **after** `<RootStack />` to
+  present the mandatory **User Preview & Takeover Overlay** (with validated draft-only fill replay)
+  whenever a tool or `web_fetch` triggers `login_required`, `captcha_required`,
+  `risk_control_blocked`, or `publish_confirmation`.

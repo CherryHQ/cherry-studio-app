@@ -340,7 +340,7 @@ export function createSiteAdapter(definition: SiteAdapterDefinition): SiteAdapte
             );
           }
           return definition.buildTrending(input as SiteCommandInputMap['trending']);
-        case 'prepare_publish':
+        case 'prepare_publish': {
           if (!definition.buildPreparePublish) {
             throw new BrowserActionError(
               'command_unsupported',
@@ -348,7 +348,24 @@ export function createSiteAdapter(definition: SiteAdapterDefinition): SiteAdapte
               { siteId: definition.site },
             );
           }
-          return definition.buildPreparePublish(input as SiteCommandInputMap['prepare_publish']);
+          const draftInput = input as SiteCommandInputMap['prepare_publish'];
+          if (draftInput.targetUrl) {
+            const targetHost = extractHostname(draftInput.targetUrl);
+            const isHttp = /^https?:\/\//i.test(draftInput.targetUrl.trim());
+            const matchesSite =
+              isHttp &&
+              Boolean(targetHost) &&
+              definition.domains.some((domain) => hostMatchesPattern(targetHost, domain));
+            if (!matchesSite) {
+              throw new BrowserActionError(
+                'navigation_blocked',
+                `Cross-site targetUrl "${draftInput.targetUrl}" is not allowed for ${definition.site}.`,
+                { siteId: definition.site, url: draftInput.targetUrl },
+              );
+            }
+          }
+          return definition.buildPreparePublish(draftInput);
+        }
       }
     },
     normalizeResult<TCommand extends SiteCommand>(

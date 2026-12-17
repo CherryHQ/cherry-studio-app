@@ -14,6 +14,8 @@ import {
   type SiteCommandInputMap,
   type SiteCommandOutputMap,
   type SiteId,
+  type SiteScriptPlan,
+  type SocialDraftPayload,
   type SocialDraftPreparationResult,
   type SocialPost,
   type SocialSearchResult,
@@ -102,6 +104,27 @@ export class SiteAdapterEngine {
     return this.registry.matchUrl(url);
   }
 
+  /**
+   * Builds and statically validates the draft-only fill plan for a site.
+   * Enforces same-site `targetUrl` ownership and the hard draft-only script invariant
+   * so visible preview/takeover surfaces can safely replay the exact draft fill.
+   */
+  buildDraftFillPlan(payload: SocialDraftPayload): SiteScriptPlan {
+    const adapter = this.registry.get(payload.site);
+    if (!adapter) {
+      throw new BrowserActionError(
+        'adapter_unavailable',
+        `No site adapter registered for "${payload.site}".`,
+        { siteId: payload.site },
+      );
+    }
+    this.assertSameSitePublishTarget(adapter, payload.targetUrl);
+    const plan = adapter.buildCommand('prepare_publish', payload);
+    this.assertSameSitePublishTarget(adapter, plan.targetUrl);
+    assertDraftOnlyScript(payload.site, plan.script);
+    return plan;
+  }
+
   async run<TCommand extends SiteCommand>(
     site: SiteId,
     command: TCommand,
@@ -117,8 +140,14 @@ export class SiteAdapterEngine {
       );
     }
 
+    if (command === 'prepare_publish') {
+      const draftInput = input as SiteCommandInputMap['prepare_publish'];
+      this.assertSameSitePublishTarget(adapter, draftInput.targetUrl);
+    }
+
     const plan = adapter.buildCommand(command, input);
     if (command === 'prepare_publish') {
+      this.assertSameSitePublishTarget(adapter, plan.targetUrl);
       assertDraftOnlyScript(site, plan.script);
     }
 
@@ -170,6 +199,18 @@ export class SiteAdapterEngine {
         return assertPublishGateCompliance(
           normalized as SocialDraftPreparationResult,
         ) as SiteCommandOutputMap[TCommand];
+    }
+  }
+
+  private assertSameSitePublishTarget(adapter: SiteAdapter, targetUrl?: string): void {
+    if (!targetUrl) return;
+    const trimmed = targetUrl.trim();
+    if (!/^https?:\/\//i.test(trimmed) || !adapter.matchUrl(trimmed)) {
+      throw new BrowserActionError(
+        'navigation_blocked',
+        `Cross-site targetUrl "${targetUrl}" does not match ${adapter.site} domains.`,
+        { siteId: adapter.site, url: targetUrl },
+      );
     }
   }
 }

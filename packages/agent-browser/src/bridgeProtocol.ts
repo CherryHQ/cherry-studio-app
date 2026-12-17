@@ -1,4 +1,5 @@
-import type { BrowserActionErrorCode } from './types';
+import { assertDraftOnlyScript } from './publishGate';
+import type { BrowserActionErrorCode, SiteId } from './types';
 
 export const BRIDGE_MESSAGE_CHANNEL = 'cherry-agent-browser-v1';
 
@@ -86,6 +87,23 @@ ${scriptBody}
 }
 
 /**
+ * Wraps a draft-only fill script body for replay inside the visible User Preview & Takeover
+ * WebView so the user sees the pre-filled editor fields before personally tapping Publish.
+ * Always re-validates the hard draft-only invariant before wrapping.
+ */
+export function buildDraftReplayScript(site: SiteId, scriptBody: string): string {
+  assertDraftOnlyScript(site, scriptBody);
+  return `(function(){
+  Promise.resolve().then(function() {
+    return (async function() {
+${scriptBody}
+    })();
+  }).catch(function() {});
+  true;
+})();`;
+}
+
+/**
  * Tier-3 general persistent WebView readability & gate detection script.
  * Extracts main article/body text and flags login walls or CAPTCHA gates without bypassing them.
  */
@@ -155,6 +173,23 @@ export function buildDomainStorageClearScript(requestId: string): string {
       }));
     }
   } catch (_e) {}
+  true;
+})();`;
+}
+
+/**
+ * Wraps a draft-only fill script body for replay inside the visible User Preview & Takeover
+ * WebView so the user sees the pre-filled editor fields before personally tapping Publish.
+ * Always re-validates the hard draft-only invariant before wrapping.
+ */
+export function buildDraftReplayScript(site: SiteId, scriptBody: string): string {
+  assertDraftOnlyScript(site, scriptBody);
+  return `(function(){
+  Promise.resolve().then(function() {
+    return (async function() {
+${scriptBody}
+    })();
+  }).catch(function() {});
   true;
 })();`;
 }

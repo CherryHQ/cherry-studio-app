@@ -12,10 +12,29 @@ describe('AgentBrowserRuntime', () => {
 
     const newTab = runtime.openTab('mp.weixin.qq.com', { title: 'WeChat MP' });
     expect(newTab.url).toBe('https://mp.weixin.qq.com');
+    expect(newTab.sourceUri).toBe('https://mp.weixin.qq.com');
+    expect(newTab.navigationSequence).toBe(1);
     expect(runtime.getSnapshot().activeTabId).toBe(newTab.id);
 
+    // Passive navigation updates observed url without mutating commanded sourceUri or sequence.
+    runtime.updateTab(newTab.id, { url: 'https://mp.weixin.qq.com/s/article-1', canGoBack: true });
+    const afterLinkClick = runtime.getSnapshot().tabs.find((t) => t.id === newTab.id)!;
+    expect(afterLinkClick.url).toBe('https://mp.weixin.qq.com/s/article-1');
+    expect(afterLinkClick.sourceUri).toBe('https://mp.weixin.qq.com');
+    expect(afterLinkClick.navigationSequence).toBe(1);
+
+    // Explicit navigateTab updates sourceUri and bumps navigationSequence.
+    runtime.navigateTab(newTab.id, 'https://mp.weixin.qq.com/cgi-bin/home');
+    const afterCommanded = runtime.getSnapshot().tabs.find((t) => t.id === newTab.id)!;
+    expect(afterCommanded.sourceUri).toBe('https://mp.weixin.qq.com/cgi-bin/home');
+    expect(afterCommanded.navigationSequence).toBe(2);
+
+    // Toggling UA syncs sourceUri to current observed url so the active page reloads in the new UA.
+    runtime.updateTab(newTab.id, { url: 'https://mp.weixin.qq.com/s/article-2' });
     runtime.setTabUaMode(newTab.id, 'desktop');
-    expect(runtime.getSnapshot().tabs.find((t) => t.id === newTab.id)?.uaMode).toBe('desktop');
+    const afterUaToggle = runtime.getSnapshot().tabs.find((t) => t.id === newTab.id)!;
+    expect(afterUaToggle.uaMode).toBe('desktop');
+    expect(afterUaToggle.sourceUri).toBe('https://mp.weixin.qq.com/s/article-2');
 
     const added = runtime.addBookmark({
       title: 'Docs',
@@ -73,6 +92,9 @@ describe('AgentBrowserRuntime', () => {
     expect(takeover?.reason).toBe('publish_confirmation');
     expect(takeover?.siteId).toBe('xiaohongshu');
     expect(takeover?.url).toBe('https://creator.xiaohongshu.com/publish/publish');
+    expect(takeover?.draftFillScript).toBeDefined();
+    expect(takeover?.draftFillScript).toContain('旅行攻略');
+    expect(takeover?.draftFillWaitMs).toBeGreaterThan(0);
 
     runtime.resolveTakeover(takeover!.id, 'completed');
     expect(runtime.getSnapshot().activeTakeover).toBeNull();
@@ -141,16 +163,50 @@ describe('AgentBrowserRuntime', () => {
       );
     });
 
-    runtime.markChannelSignedIn('xiaohongshu');
+    runtime.markChannelSignedIn('xiaohongshu', '@alice');
+    expect(
+      runtime.getSnapshot().channels.find((c) => c.siteId === 'xiaohongshu')?.accountLabel,
+    ).toBe('@alice');
     await runtime.clearChannelSession('xiaohongshu');
 
     expect(onClearNativeCookies).toHaveBeenCalledWith('xiaohongshu.com');
-    expect(runtime.getSnapshot().channels.find((c) => c.siteId === 'xiaohongshu')?.state).toBe(
-      'login_required',
-    );
+    const cleared = runtime.getSnapshot().channels.find((c) => c.siteId === 'xiaohongshu');
+    expect(cleared?.state).toBe('login_required');
+    expect(cleared?.accountLabel).toBeUndefined();
 
     unsubscribe();
     unregister();
     runtime.dispose();
+  });
+
+  it('preserves per-command timeoutMs across queued commands even when an earlier command aborts', async () => {
+    jest.useFakeTimers();
+    try {
+      const runtime = new AgentBrowserRuntime({ queueOptions: { sleep: async () => {} } });
+      const unregister = runtime.registerBridge('test-webview');
+
+      const controller = new AbortController();
+      const first = runtime.extractReadablePage(
+        'https://example.com/slow',
+        { timeoutMs: 20_000 },
+        controller.signal,
+      );
+      const second = runtime.extractReadablePage('https://example.com/fast', { timeoutMs: 500 });
+
+      // Abort the first command; the queued second command must still use its own 500ms timeout.
+      const firstAssertion = expect(first).rejects.toThrow('cancelled');
+      const secondAssertion = expect(second).rejects.toMatchObject({ code: 'page_timeout' });
+
+      controller.abort(new Error('cancelled'));
+      await firstAssertion;
+
+      jest.advanceTimersByTime(600);
+      await secondAssertion;
+
+      unregister();
+      runtime.dispose();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

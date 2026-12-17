@@ -3213,7 +3213,7 @@
   "skills.approval.showDetails": "查看完整詳情",
   "skills.builtIn.html": "Cherry Studio 官方內建技能，可製作和修改獨立的 HTML 網頁檔案。",
   "skills.builtIn.office": "Cherry Studio 官方內建技能，可製作和改善可編輯的簡報、文件和試算表。",
-  "skills.builtIn.socialResearch": "內建於 Cherry Studio。跨社群平台研究真實評價，並在人工確認下安全準備草稿。",
+  "skills.builtIn.socialResearch": "Cherry Studio 官方內建技能，可跨社群平台研究真實評價，並在人工確認下安全準備草稿。",
   "skills.candidate.install": "安裝",
   "skills.candidate.installing": "安裝中…",
   "skills.candidate.invalidPackage": "此技能套件無法安裝。",

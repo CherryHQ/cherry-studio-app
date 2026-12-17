@@ -21,6 +21,7 @@ import {
   resolveBrowserPlatform,
   useAgentBrowserBridge,
   useAgentBrowserState,
+  useTakeoverDraftReplay,
 } from '@/frontend/hooks/agentBrowser';
 import type { AgentBrowserTakeoverRequest } from '@/shared/contracts/agentBrowser';
 
@@ -30,6 +31,7 @@ function TakeoverOverlaySheet({ takeover }: { takeover: AgentBrowserTakeoverRequ
   const { t } = useTranslation();
   const router = useRouter();
   const agentBrowser = useBackendModule('agentBrowser');
+  const previewWebViewRef = useRef<WebView>(null);
   const platform = resolveBrowserPlatform();
   const uaPolicy = useMemo(
     () =>
@@ -40,6 +42,8 @@ function TakeoverOverlaySheet({ takeover }: { takeover: AgentBrowserTakeoverRequ
       ),
     [platform, takeover.reason, takeover.url],
   );
+  const previewSource = useMemo(() => ({ uri: takeover.url }), [takeover.url]);
+  const handlePreviewLoadEnd = useTakeoverDraftReplay(previewWebViewRef, takeover);
 
   const isPublishGate = takeover.reason === 'publish_confirmation';
   const titleKey = isPublishGate
@@ -158,14 +162,17 @@ function TakeoverOverlaySheet({ takeover }: { takeover: AgentBrowserTakeoverRequ
 
         <ContentStack size="viewport">
           <WebSurface
+            key={takeover.id}
+            ref={previewWebViewRef}
             surface="page"
             contentMode={uaPolicy.effectiveKind === 'desktop' ? 'desktop' : 'mobile'}
             domStorageEnabled
             incognito={false}
             javaScriptEnabled
+            onLoadEnd={handlePreviewLoadEnd}
             originWhitelist={ORIGIN_WHITELIST}
             sharedCookiesEnabled
-            source={{ uri: takeover.url }}
+            source={previewSource}
             thirdPartyCookiesEnabled
             userAgent={uaPolicy.userAgent}
           />
@@ -176,11 +183,10 @@ function TakeoverOverlaySheet({ takeover }: { takeover: AgentBrowserTakeoverRequ
 }
 
 /**
- * App-wide persistent-cookie WebView bridge host and mandatory User Preview & Takeover presenter.
- * Keeps background Tier 2/3 adapter reads alive using the same WKWebView / Android WebView cookie
- * store as the interactive Agent Browser screen.
+ * Background persistent-cookie WebView runner mounted BEFORE `<RootStack />` (alongside
+ * `<MermaidRendererHost />`) so opaque screens always cover the offscreen `WebSurface.Renderer`.
  */
-export function AgentBrowserHost() {
+export function AgentBrowserRunnerHost() {
   const state = useAgentBrowserState();
   const hiddenWebViewRef = useRef<WebView>(null);
   const { handleError, handleLoadEnd, handleMessage, resolvedUa } = useAgentBrowserBridge(
@@ -188,29 +194,37 @@ export function AgentBrowserHost() {
     hiddenWebViewRef,
     state.pendingCommand,
   );
+  const commandUrl = state.pendingCommand?.url;
+  const runnerSource = useMemo(() => (commandUrl ? { uri: commandUrl } : undefined), [commandUrl]);
+
+  if (!state.pendingCommand || !resolvedUa || !runnerSource) return null;
 
   return (
-    <>
-      {state.pendingCommand && resolvedUa ? (
-        <WebSurface.Renderer
-          key={state.pendingCommand.requestId}
-          ref={hiddenWebViewRef}
-          contentMode={resolvedUa.effectiveKind === 'desktop' ? 'desktop' : 'mobile'}
-          domStorageEnabled
-          incognito={false}
-          javaScriptEnabled
-          onError={handleError}
-          onHttpError={handleError}
-          onLoadEnd={handleLoadEnd}
-          onMessage={handleMessage}
-          originWhitelist={ORIGIN_WHITELIST}
-          sharedCookiesEnabled
-          source={{ uri: state.pendingCommand.url }}
-          thirdPartyCookiesEnabled
-          userAgent={resolvedUa.userAgent}
-        />
-      ) : null}
-      {state.activeTakeover ? <TakeoverOverlaySheet takeover={state.activeTakeover} /> : null}
-    </>
+    <WebSurface.Renderer
+      key={state.pendingCommand.requestId}
+      ref={hiddenWebViewRef}
+      contentMode={resolvedUa.effectiveKind === 'desktop' ? 'desktop' : 'mobile'}
+      domStorageEnabled
+      incognito={false}
+      javaScriptEnabled
+      onError={handleError}
+      onHttpError={handleError}
+      onLoadEnd={handleLoadEnd}
+      onMessage={handleMessage}
+      originWhitelist={ORIGIN_WHITELIST}
+      sharedCookiesEnabled
+      source={runnerSource}
+      thirdPartyCookiesEnabled
+      userAgent={resolvedUa.userAgent}
+    />
   );
+}
+
+/**
+ * App-wide mandatory User Preview & Takeover sheet presenter mounted inside `PostSplashOverlays`
+ * above `<RootStack />`.
+ */
+export function AgentBrowserTakeoverHost() {
+  const state = useAgentBrowserState();
+  return state.activeTakeover ? <TakeoverOverlaySheet takeover={state.activeTakeover} /> : null;
 }

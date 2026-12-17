@@ -32,6 +32,9 @@ export type AgentBrowserTakeoverRequest = {
   title: string;
   message: string;
   draftSummary?: AgentBrowserTakeoverDraftSummary;
+  /** Validated draft-only script replayed in the visible preview WebView so filled fields persist. */
+  draftFillScript?: string;
+  draftFillWaitMs?: number;
   createdAt: number;
 };
 
@@ -77,6 +80,11 @@ export interface AgentBrowserModule {
   ): BrowserTab;
   selectTab(tabId: string): void;
   closeTab(tabId: string): void;
+  navigateTab(
+    tabId: string,
+    url: string,
+    options?: { title?: string; uaMode?: UserAgentMode },
+  ): void;
   updateTab(
     tabId: string,
     patch: Partial<

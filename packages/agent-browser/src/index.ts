@@ -34,6 +34,7 @@ export {
 export {
   BRIDGE_MESSAGE_CHANNEL,
   buildDomainStorageClearScript,
+  buildDraftReplayScript,
   buildEvalWrapperScript,
   buildGeneralPageExtractScript,
   parseBridgeMessage,

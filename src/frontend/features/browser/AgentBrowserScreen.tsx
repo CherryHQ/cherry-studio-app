@@ -65,9 +65,10 @@ export function AgentBrowserScreen() {
 
   const platform = resolveBrowserPlatform();
   const uaPolicy = useMemo(
-    () => resolveUserAgentPolicy(activeTab.url, activeTab.uaMode, platform),
-    [activeTab.uaMode, activeTab.url, platform],
+    () => resolveUserAgentPolicy(activeTab.sourceUri, activeTab.uaMode, platform),
+    [activeTab.sourceUri, activeTab.uaMode, platform],
   );
+  const webViewSource = useMemo(() => ({ uri: activeTab.sourceUri }), [activeTab.sourceUri]);
 
   const addressValue =
     addressDraft && addressDraft.tabId === activeTab.id ? addressDraft.text : activeTab.url;
@@ -77,7 +78,7 @@ export function AgentBrowserScreen() {
     if (!trimmed) return;
     setLoadFailed(false);
     setAddressDraft(null);
-    agentBrowser.updateTab(activeTab.id, { url: trimmed, isLoading: true });
+    agentBrowser.navigateTab(activeTab.id, trimmed);
   }, [activeTab.id, addressValue, agentBrowser]);
 
   const handleToggleUa = useCallback(() => {
@@ -104,11 +105,9 @@ export function AgentBrowserScreen() {
     (bookmark: BrowserBookmark) => {
       setLoadFailed(false);
       setAddressDraft(null);
-      agentBrowser.updateTab(activeTab.id, {
-        url: bookmark.url,
+      agentBrowser.navigateTab(activeTab.id, bookmark.url, {
         title: bookmark.title,
         uaMode: bookmark.preferredUaMode ?? 'auto',
-        isLoading: true,
       });
     },
     [activeTab.id, agentBrowser],
@@ -299,7 +298,7 @@ export function AgentBrowserScreen() {
               </StateRegion>
             ) : (
               <WebSurface
-                key={`${activeTab.id}-${uaPolicy.effectiveKind}`}
+                key={`${activeTab.id}-${uaPolicy.effectiveKind}-${activeTab.navigationSequence}`}
                 ref={webViewRef}
                 surface="page"
                 contentMode={uaPolicy.effectiveKind === 'desktop' ? 'desktop' : 'mobile'}
@@ -315,7 +314,7 @@ export function AgentBrowserScreen() {
                   </StateRegion>
                 )}
                 sharedCookiesEnabled
-                source={{ uri: activeTab.url }}
+                source={webViewSource}
                 startInLoadingState
                 thirdPartyCookiesEnabled
                 userAgent={uaPolicy.userAgent}
