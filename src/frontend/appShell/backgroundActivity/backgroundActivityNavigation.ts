@@ -1,6 +1,6 @@
 import type { Href } from 'expo-router';
 
-import { chatHref, remoteChatHref } from '@/frontend/appShell/navigation/chat';
+import { chatHref, remoteChatHref, sshAgentChatHref } from '@/frontend/appShell/navigation/chat';
 import { parseBackgroundTaskUrl } from '@/shared/backgroundActivity/taskLink';
 
 /** Maps a task link to the route that owns it; anything else opens nothing. */
@@ -9,6 +9,8 @@ export function backgroundActivityHref(url: unknown, scheme: string): Href | und
   switch (link?.kind) {
     case 'remote-chat':
       return remoteChatHref({ connectionId: link.connectionId, sessionId: link.sessionId });
+    case 'ssh-agent-chat':
+      return sshAgentChatHref({ profileId: link.profileId, sessionId: link.sessionId });
     case 'chat':
       return chatHref({ kind: 'session', sessionId: link.sessionId });
     case 'painting':

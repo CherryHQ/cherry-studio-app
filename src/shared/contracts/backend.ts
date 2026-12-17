@@ -21,6 +21,7 @@ import type { ProvidersModule } from './providers';
 import type { RemoteAgentModule } from './remoteAgent';
 import type { SkillsModule } from './skills';
 import type { SshModule } from './ssh';
+import type { SshCodingAgentModule } from './sshCodingAgent';
 import type { SystemEntryModule } from './systemEntry';
 import type { TeamAgentModule } from './teamAgent';
 import type { TranslationModule } from './translation';
@@ -33,6 +34,7 @@ export interface Backend {
   readonly teamAgent: TeamAgentModule;
   readonly cloud: CloudModule;
   readonly ssh: SshModule;
+  readonly sshCodingAgent: SshCodingAgentModule;
   readonly backgroundExecution: BackgroundExecutionModule;
   readonly appUpdate: AppUpdateModule;
   readonly backup: BackupModule;

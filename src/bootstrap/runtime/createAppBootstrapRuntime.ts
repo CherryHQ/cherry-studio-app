@@ -381,6 +381,7 @@ export function createAppBootstrapRuntime(
     disposeSkills,
     disposeVoice,
     disposeDiagnostics,
+    disposeSshCodingAgent,
     initializeSkills,
     hasPendingSkillStorageWork,
     hasPendingDeepseekImport,
@@ -412,6 +413,9 @@ export function createAppBootstrapRuntime(
     isSshAvailable: host.container.isOverridden('SshRuntime')
       ? () => getSsh().isAvailable()
       : isSshNativeAvailable,
+    get backgroundReplies() {
+      return host.container.get<BackgroundReplyRuntime>('BackgroundReplyRuntime');
+    },
     get desktopStore() {
       return getDesktopStore();
     },
@@ -595,6 +599,7 @@ export function createAppBootstrapRuntime(
         unsubscribeVisibleTask();
         unsubscribeAccount();
         configuredTeamAgent?.dispose();
+        disposeSshCodingAgent();
         await Promise.all([
           disposeSystemEntry(),
           disposeSkills(),

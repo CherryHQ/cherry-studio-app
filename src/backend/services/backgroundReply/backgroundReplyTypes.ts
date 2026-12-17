@@ -68,6 +68,7 @@ export type BackgroundReplyTurn = {
 
 export type BackgroundReplyTurnInput = {
   connectionId?: string;
+  sshProfileId?: string;
   agentId: string;
   agentName: string;
   sessionId: string;

@@ -11,6 +11,7 @@ const titleKeys = new Map<string, string>([
   ['edit', 'chat.builtinTool.file.edit'],
   ['Edit', 'chat.builtinTool.file.edit'],
   ['MultiEdit', 'chat.builtinTool.file.edit'],
+  ['file_diff', 'sshCodingAgent.diff.title'],
   ['bash', 'remoteAgent.tool.runCommand'],
   ['Bash', 'remoteAgent.tool.runCommand'],
   ['pwsh', 'remoteAgent.tool.runCommand'],

@@ -16,6 +16,7 @@ import type {
 import type { DbService } from '@/backend/data/db/DbService';
 import type { DesktopConnectionService } from '@/backend/data/services/DesktopConnectionService';
 import type { AgentAvatars } from '@/backend/services/agents/createAgentAvatars';
+import type { BackgroundReplyLifecycle } from '@/backend/services/backgroundReply/backgroundReplyTypes';
 import type { BackupRuntime } from '@/backend/services/backup';
 import type {
   DesktopConnectionManager,
@@ -57,6 +58,7 @@ export type BackendComposition = {
   disposeAgentTemplates(): Promise<void>;
   disposeUuRemote(): Promise<void>;
   disposeDiagnostics(): Promise<void>;
+  disposeSshCodingAgent(): void;
   dataApiDependencies: {
     agentAvatars: AgentAvatars;
     mcpServerMutations: McpServerMutations;
@@ -86,6 +88,7 @@ export function createBackend(
     desktopConnections: DesktopConnectionRuntime;
     ssh: SshRuntime;
     isSshAvailable?: () => boolean;
+    backgroundReplies?: Pick<BackgroundReplyLifecycle, 'startTurn' | 'clearSession'>;
     desktopStore: DesktopConnectionService;
     desktopConnectionManager: DesktopConnectionManager;
     remoteAgent: RemoteAgentRuntime;
@@ -545,6 +548,17 @@ export function createBackend(
   const ssh = createLazyServicePort<Backend['ssh']>(() => infrastructure.ssh, {
     isAvailable: infrastructure.isSshAvailable ?? (() => infrastructure.ssh.isAvailable()),
   });
+  const getSshCodingAgent = deferModule(() => {
+    const {
+      SshCodingAgentRuntime,
+    }: typeof import('@/backend/services/sshCodingAgent') = require('@/backend/services/sshCodingAgent');
+    return new SshCodingAgentRuntime({
+      ssh,
+      profiles: services.sshProfile,
+      backgroundReplies: infrastructure.backgroundReplies,
+    });
+  });
+  const sshCodingAgent = createLazyServicePort<Backend['sshCodingAgent']>(getSshCodingAgent);
   const voice = createLazyServicePort<Backend['voice']>(() => getVoice().module);
   const teamAgent = createLazyServicePort<Backend['teamAgent']>(() => infrastructure.teamAgent);
   let plugins: Backend['plugins'] | undefined;
@@ -668,6 +682,9 @@ export function createBackend(
     disposeAgentTemplates: () => getAgentTemplates.peek()?.dispose() ?? Promise.resolve(),
     disposeUuRemote: () => getUuRemote.peek()?.dispose() ?? Promise.resolve(),
     disposeDiagnostics: () => getDiagnostics.peek()?.dispose() ?? Promise.resolve(),
+    disposeSshCodingAgent: () => {
+      getSshCodingAgent.peek()?.dispose();
+    },
     disposeDeepseekImport: () => getDeepseekImport.peek()?.dispose() ?? Promise.resolve(),
     hasPendingDeepseekImport: () => getDeepseekImport.peek()?.hasPendingStorageWork() ?? false,
     disposeSystemEntry: () => getSystemEntry.peek()?.dispose() ?? Promise.resolve(),
@@ -719,6 +736,7 @@ export function createBackend(
       },
       uuRemote: createLazyServicePort<Backend['uuRemote']>(() => getUuRemote().module),
       ssh,
+      sshCodingAgent,
       diagnostics: createLazyServicePort<Backend['diagnostics']>(() => getDiagnostics().module),
       get documentExport() {
         if (!documentExport) {

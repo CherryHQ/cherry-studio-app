@@ -6,9 +6,11 @@
 export type BackgroundTaskLink =
   | { kind: 'chat'; sessionId: string }
   | { kind: 'painting'; paintingId: string }
-  | { kind: 'remote-chat'; connectionId: string; sessionId: string };
+  | { kind: 'remote-chat'; connectionId: string; sessionId: string }
+  | { kind: 'ssh-agent-chat'; profileId: string; sessionId: string };
 
 const PAINTINGS_SEGMENT = 'paintings';
+const SSH_AGENT_SEGMENT = 'ssh-agent';
 
 /** Builds the URL a task notification or Live Activity opens. */
 export function createBackgroundTaskUrl(scheme: string, link: BackgroundTaskLink): string {
@@ -17,6 +19,8 @@ export function createBackgroundTaskUrl(scheme: string, link: BackgroundTaskLink
       return `${scheme}:///?sessionId=${encodeURIComponent(link.sessionId)}`;
     case 'remote-chat':
       return `${scheme}://remote?connectionId=${encodeURIComponent(link.connectionId)}&sessionId=${encodeURIComponent(link.sessionId)}`;
+    case 'ssh-agent-chat':
+      return `${scheme}://${SSH_AGENT_SEGMENT}?profileId=${encodeURIComponent(link.profileId)}&sessionId=${encodeURIComponent(link.sessionId)}`;
     case 'painting':
       return `${scheme}://${PAINTINGS_SEGMENT}?paintingId=${encodeURIComponent(link.paintingId)}`;
   }
@@ -47,6 +51,12 @@ export function parseBackgroundTaskUrl(
         ? { kind: 'remote-chat', connectionId, sessionId }
         : undefined;
     }
+    if (segments.length === 1 && segments[0] === SSH_AGENT_SEGMENT) {
+      const params = parseQuery(query);
+      const profileId = params.get('profileId');
+      const sessionId = params.get('sessionId');
+      return profileId && sessionId ? { kind: 'ssh-agent-chat', profileId, sessionId } : undefined;
+    }
     if (segments.length === 2 && segments[0] === PAINTINGS_SEGMENT) {
       // Legacy task links pointed to the image viewer without an image id.
       const paintingId = decodeURIComponent(segments[1] ?? '');
@@ -69,6 +79,8 @@ export function isSameBackgroundTask(
   if (!left || !right || left.kind !== right.kind) return false;
   if (left.kind === 'remote-chat' && right.kind === 'remote-chat')
     return left.connectionId === right.connectionId && left.sessionId === right.sessionId;
+  if (left.kind === 'ssh-agent-chat' && right.kind === 'ssh-agent-chat')
+    return left.profileId === right.profileId && left.sessionId === right.sessionId;
   return left.kind === 'chat' && right.kind === 'chat'
     ? left.sessionId === right.sessionId
     : left.kind === 'painting' && right.kind === 'painting' && left.paintingId === right.paintingId;

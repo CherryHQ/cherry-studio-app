@@ -10,6 +10,11 @@ import {
   parseRemoteChatRoute,
   type RemoteChatRouteParams,
 } from './remoteChatRoute';
+import {
+  parseSshAgentChatRoute,
+  sshAgentChatHref,
+  type SshAgentChatRouteParams,
+} from './sshAgentChatRoute';
 import { parseTeamChatRoute, teamChatHref, type TeamChatRouteParams } from './teamChatRoute';
 
 export type NewConversationTarget = {
@@ -47,6 +52,12 @@ export function createNewConversationHref(target: NewConversationTarget) {
       agentId: target.agentId,
       sessionId: undefined,
     });
+  if (target.source.kind === 'ssh-agent')
+    return sshAgentChatHref({
+      profileId: target.source.profileId,
+      engineId: target.agentId,
+      sessionId: undefined,
+    });
   return target.source.kind === 'local'
     ? createLocalNewConversationHref(target.agentId)
     : createDesktopNewConversationHref(target.source.connectionId, target.agentId);
@@ -56,17 +67,22 @@ export function createNewConversationHref(target: NewConversationTarget) {
 export function conversationHref(ref: ConversationRef) {
   if (ref.source.kind === 'team')
     return teamChatHref({ bindingId: ref.source.bindingId, sessionId: ref.sessionId });
+  if (ref.source.kind === 'ssh-agent')
+    return sshAgentChatHref({ profileId: ref.source.profileId, sessionId: ref.sessionId });
   return ref.source.kind === 'local'
     ? chatHref({ kind: 'session', sessionId: ref.sessionId })
     : remoteChatHref({ connectionId: ref.source.connectionId, sessionId: ref.sessionId });
 }
 /** Navigation is the only presentation boundary that encodes conversation routes. */
 export function useConversationTarget(source: ConversationSourceRef) {
-  const params = useGlobalSearchParams<RemoteChatRouteParams & TeamChatRouteParams>();
+  const params = useGlobalSearchParams<
+    RemoteChatRouteParams & TeamChatRouteParams & SshAgentChatRouteParams
+  >();
   const pathname = usePathname();
   const local = parseChatRoute(params);
   const remote = parseRemoteChatRoute(params);
   const team = parseTeamChatRoute(params);
+  const sshAgent = parseSshAgentChatRoute(params);
   const target =
     source.kind === 'local'
       ? pathname === '/' && local.status === 'ready'
@@ -76,9 +92,13 @@ export function useConversationTarget(source: ConversationSourceRef) {
         ? pathname === '/team' && team.bindingId === source.bindingId
           ? team
           : undefined
-        : pathname === '/remote' && remote.connectionId === source.connectionId
-          ? remote
-          : undefined;
+        : source.kind === 'ssh-agent'
+          ? pathname === '/ssh-agent' && sshAgent.profileId === source.profileId
+            ? { sessionId: sshAgent.sessionId, agentId: sshAgent.engineId }
+            : undefined
+          : pathname === '/remote' && remote.connectionId === source.connectionId
+            ? remote
+            : undefined;
   return {
     sessionId: target && 'sessionId' in target ? target.sessionId : undefined,
     agentId: target && 'agentId' in target ? target.agentId : undefined,

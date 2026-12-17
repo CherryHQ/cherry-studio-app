@@ -48,6 +48,12 @@ export {
   type TeamChatRouteParams,
 } from './teamChatRoute';
 export {
+  sshAgentChatHref,
+  parseSshAgentChatRoute,
+  type SshAgentChatTarget,
+  type SshAgentChatRouteParams,
+} from './sshAgentChatRoute';
+export {
   type AgentChatDraftHandoff,
   createAgentChatDraftHandoffState,
   useAgentChatDraftHandoffReceipt,

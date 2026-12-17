@@ -131,6 +131,7 @@ const mockDisposeAppUpdate = jest.fn(async () => {});
 const mockDisposeAgentTemplates = jest.fn(async () => {});
 const mockDisposeUuRemote = jest.fn(async () => {});
 const mockDisposeDiagnostics = jest.fn(async () => {});
+const mockDisposeSshCodingAgent = jest.fn();
 const mockDisposeDeepseekImport = jest.fn(async () => {});
 const mockHasPendingDeepseekImport = jest.fn(() => false);
 const mockInitializeSkills = jest.fn(async (): Promise<void> => undefined);
@@ -151,6 +152,7 @@ const mockCreateBackend = jest.fn((_services: unknown, _dependencies: object) =>
   disposeAgentTemplates: mockDisposeAgentTemplates,
   disposeUuRemote: mockDisposeUuRemote,
   disposeDiagnostics: mockDisposeDiagnostics,
+  disposeSshCodingAgent: mockDisposeSshCodingAgent,
 }));
 
 jest.mock('@/backend/data/DataApiService', () => ({

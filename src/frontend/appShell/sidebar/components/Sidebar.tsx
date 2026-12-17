@@ -309,7 +309,8 @@ function SidebarContent({
       if (!route) return;
       const { isOnSettings, isOverlay, router, source } = route;
       const href = createNewConversationHref(target);
-      const replace = (source === 'team') !== (target.source.kind === 'team');
+      const targetChatKind = target.source.kind === 'desktop' ? 'remote' : target.source.kind;
+      const replace = source !== targetChatKind;
       Keyboard.dismiss();
       if (isOnSettings) {
         cancelPending();

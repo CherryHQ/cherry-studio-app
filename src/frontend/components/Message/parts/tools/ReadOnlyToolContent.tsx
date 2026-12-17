@@ -32,6 +32,23 @@ type ReadOnlyToolContentProps = {
 export function ReadOnlyToolContent({ name, input, output, failed }: ReadOnlyToolContentProps) {
   const { t } = useTranslation();
   const value = unwrapCitationOutput(output);
+  const fileDiff = parseFileDiffOutput(value);
+  if (fileDiff) {
+    const diffSummary = `${fileDiff.path} (+${fileDiff.additions} / -${fileDiff.deletions})`;
+    return (
+      <>
+        <MessageDetailText
+          language="diff"
+          title={diffSummary}
+          value={fileDiff.unifiedDiff}
+          variant="code"
+        />
+        {fileDiff.rawOutput !== undefined ? (
+          <GenericToolContent output={fileDiff.rawOutput} />
+        ) : null}
+      </>
+    );
+  }
   if (isCommandToolName(name)) {
     const parsed = parseCommandOutput(value, failed);
     const command = readCommandInput(input) ?? parsed.command;
@@ -139,4 +156,34 @@ function resolveToolError(
     if (typeof value.error === 'string' && value.error.trim()) return value.error;
   }
   return fallback;
+}
+
+type ParsedFileDiffOutput = {
+  path: string;
+  unifiedDiff: string;
+  additions: number;
+  deletions: number;
+  rawOutput?: unknown;
+};
+
+function parseFileDiffOutput(value: unknown): ParsedFileDiffOutput | null {
+  if (
+    !isRecord(value) ||
+    value.kind !== 'file-diff' ||
+    typeof value.path !== 'string' ||
+    typeof value.unifiedDiff !== 'string' ||
+    !value.path.trim() ||
+    !value.unifiedDiff.trim()
+  ) {
+    return null;
+  }
+  return {
+    path: value.path.trim(),
+    unifiedDiff: value.unifiedDiff,
+    additions:
+      typeof value.additions === 'number' && Number.isFinite(value.additions) ? value.additions : 0,
+    deletions:
+      typeof value.deletions === 'number' && Number.isFinite(value.deletions) ? value.deletions : 0,
+    ...('rawOutput' in value ? { rawOutput: value.rawOutput } : {}),
+  };
 }

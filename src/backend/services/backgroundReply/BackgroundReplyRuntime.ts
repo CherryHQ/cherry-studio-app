@@ -659,16 +659,24 @@ function normalizeTurnInput(input: BackgroundReplyTurnInput): {
   return {
     actorName: input.agentName,
     conversationTitle: input.sessionTitle,
-    deepLinkUrl: input.connectionId
+    deepLinkUrl: input.sshProfileId
       ? createBackgroundTaskUrl(resolveScheme({}), {
-          kind: 'remote-chat',
-          connectionId: input.connectionId,
+          kind: 'ssh-agent-chat',
+          profileId: input.sshProfileId,
           sessionId: input.sessionId,
         })
-      : sessionTaskUrl(input.sessionId),
-    key: input.connectionId
-      ? JSON.stringify([input.connectionId, input.sessionId])
-      : input.sessionId,
+      : input.connectionId
+        ? createBackgroundTaskUrl(resolveScheme({}), {
+            kind: 'remote-chat',
+            connectionId: input.connectionId,
+            sessionId: input.sessionId,
+          })
+        : sessionTaskUrl(input.sessionId),
+    key: input.sshProfileId
+      ? JSON.stringify(['ssh-agent', input.sshProfileId, input.sessionId])
+      : input.connectionId
+        ? JSON.stringify([input.connectionId, input.sessionId])
+        : input.sessionId,
   };
 }
 
