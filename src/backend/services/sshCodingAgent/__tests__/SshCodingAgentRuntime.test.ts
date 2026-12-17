@@ -1,9 +1,11 @@
+import { Buffer } from 'node:buffer';
 import { randomUUID as mockRandomUUID } from 'node:crypto';
 
 import type {
   BackgroundReplyLifecycle,
   BackgroundReplyTurn,
 } from '@/backend/services/backgroundReply/backgroundReplyTypes';
+import { sshCodingAgentDraftKey } from '@/shared/contracts/sshCodingAgent';
 import {
   SshError,
   type SshCommandInput,
@@ -28,6 +30,21 @@ function okResult(stdout: string): SshCommandResult {
     exitCode: 0,
     truncated: false,
   };
+}
+
+function pollResult(status: string, content = '', offset = 0): SshCommandResult {
+  const bytes = Buffer.from(content);
+  return okResult(
+    [
+      BRIDGE_BEGIN_MARKER,
+      'SUPERVISOR|tmux',
+      `STATUS|${status}`,
+      `ALIVE|${status === 'running' ? 1 : 0}`,
+      `BYTES|${offset + bytes.length}`,
+      `DATA|${bytes.toString('base64')}`,
+      BRIDGE_END_MARKER,
+    ].join('\n'),
+  );
 }
 
 function makeProfile(overrides: Partial<SshProfile> = {}): SshProfile {
@@ -121,7 +138,16 @@ describe('SshCodingAgentRuntime', () => {
           ].join('\n'),
         );
       }
-      return okResult([BRIDGE_BEGIN_MARKER, BRIDGE_END_MARKER].join('\n'));
+      if (input.command.includes('for d in "$ROOT"/*')) {
+        return okResult(
+          [
+            BRIDGE_BEGIN_MARKER,
+            'ROW|idle|tmux|0|{"sessionId":"ca_rev01","engineId":"codex","permissionMode":"read-only"}',
+            BRIDGE_END_MARKER,
+          ].join('\n'),
+        );
+      }
+      return pollResult('idle');
     });
 
     const report = await runtime.probeHost(profile.id);
@@ -140,116 +166,150 @@ describe('SshCodingAgentRuntime', () => {
     handle.dispose();
   });
 
-  it('drives session start, streaming polls, approvals without cursor skip, steer/queue, and background replies', async () => {
-    let pollStage = 0;
-    const pollAfterSeqs: number[] = [];
-    const controlPayloads: Record<string, unknown>[] = [];
-
-    execute.mockImplementation(async (_ref, input) => {
-      if (input.command.includes('mkdir -p "$DIR"') && input.command.includes('meta.json')) {
-        return okResult([BRIDGE_BEGIN_MARKER, 'SUPERVISOR|tmux', BRIDGE_END_MARKER].join('\n'));
-      }
-      if (input.command.includes('cat > "$DIR/prompt.txt"')) {
-        return okResult([BRIDGE_BEGIN_MARKER, 'DISPATCHED|1', BRIDGE_END_MARKER].join('\n'));
-      }
-      if (input.command.includes('cat >> "$DIR/inbox.ndjson"')) {
-        if (input.stdin) {
-          controlPayloads.push(JSON.parse(input.stdin.trim()) as Record<string, unknown>);
-        }
-        return okResult([BRIDGE_BEGIN_MARKER, 'CONTROL_ACCEPTED|1', BRIDGE_END_MARKER].join('\n'));
-      }
-      if (input.command.includes("sed -n '")) {
-        const match = input.command.match(/sed -n '(\d+),/);
-        if (match) pollAfterSeqs.push(Number.parseInt(match[1], 10) - 1);
-        pollStage += 1;
-        if (pollStage === 1) {
-          return okResult(
-            [
-              BRIDGE_BEGIN_MARKER,
-              'SUPERVISOR|tmux',
-              'STATUS|idle',
-              'ALIVE|0',
-              'TOTAL|1',
-              `EVENT|1|${JSON.stringify({ seq: 1, timestamp: '2026-12-17T10:00:00.000Z', event: { type: 'session.started', sessionId: 'ca_1', engineId: 'claude-code', workingDirectory: '/srv/app' } })}`,
-              BRIDGE_END_MARKER,
-            ].join('\n'),
-          );
-        }
-        if (pollStage === 2) {
-          return okResult(
-            [
-              BRIDGE_BEGIN_MARKER,
-              'SUPERVISOR|tmux',
-              'STATUS|awaiting-approval',
-              'PID|100',
-              'ALIVE|1',
-              'TOTAL|3',
-              `EVENT|2|${JSON.stringify({ type: 'content_block_delta', delta: { type: 'text_delta', text: 'Need permission.' } })}`,
-              `EVENT|3|${JSON.stringify({ type: 'control_request', request_id: 'appr_1', request: { tool_name: 'Bash', title: 'Run tests' } })}`,
-              BRIDGE_END_MARKER,
-            ].join('\n'),
-          );
-        }
-        return okResult(
-          [
-            BRIDGE_BEGIN_MARKER,
-            'SUPERVISOR|tmux',
-            'STATUS|idle',
-            'ALIVE|0',
-            'TOTAL|5',
-            `EVENT|4|${JSON.stringify({ type: 'content_block_delta', delta: { type: 'text_delta', text: ' All green.' } })}`,
-            `EVENT|5|${JSON.stringify({ timestamp: '2026-12-17T10:02:00.000Z', event: { type: 'turn.completed', turnId: 'turn_1' } })}`,
-            BRIDGE_END_MARKER,
-          ].join('\n'),
-        );
-      }
-      return okResult([BRIDGE_BEGIN_MARKER, BRIDGE_END_MARKER].join('\n'));
-    });
-
-    const summary = await runtime.startSession({
-      profileId: profile.id,
-      engineId: 'claude-code',
-      workingDirectory: '/srv/app',
-      permissionMode: 'ask',
-    });
-    expect(summary.supervisor).toBe('tmux');
-
+  it('queues one-shot follow-ups locally, suppresses controls and projects active tools safely', async () => {
+    const output = [
+      { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Hello' } },
+      {
+        type: 'assistant',
+        message: { content: [{ type: 'tool_use', id: 'tool1', name: 'Bash' }] },
+      },
+      { type: 'control_request', request_id: 'perm1', request: { tool_name: 'Bash' } },
+    ]
+      .map((item) => JSON.stringify(item) + '\n')
+      .join('');
+    execute
+      .mockResolvedValueOnce(okResult('SUPERVISOR|tmux'))
+      .mockResolvedValueOnce(pollResult('idle'))
+      .mockResolvedValueOnce(okResult('DISPATCHED|1'))
+      .mockResolvedValueOnce(pollResult('running', output))
+      .mockResolvedValueOnce(
+        pollResult('idle', '{"event":{"type":"turn.completed"}}\n', Buffer.byteLength(output)),
+      )
+      .mockResolvedValueOnce(okResult('DISPATCHED|1'));
+    const summary = await runtime.startSession({ profileId: profile.id, engineId: 'claude-code' });
     const handle = runtime.openConversation(profile.id, summary.sessionId);
     await handle.refresh();
-    await handle.send('Run the test suite', 'send');
-    expect(backgroundReplies.startTurn).toHaveBeenCalledWith(
-      expect.objectContaining({
-        sshProfileId: profile.id,
-        sessionId: summary.sessionId,
-      }),
-    );
-
-    // Poll receives text + approval request (seq 2..3).
+    await handle.send('First');
     await handle.refresh();
-    expect(handle.getState().lifecycleState).toBe('awaiting-approval');
-    expect(handle.getState().lastSeq).toBe(3);
-    expect(backgroundTurn.awaitApproval).toHaveBeenCalledTimes(1);
-
-    // Steer with bare slash command '/compact' must NOT pass '/compact' as args.
-    await handle.send('/compact', 'steer');
-    expect(controlPayloads.at(-1)).toMatchObject({
-      kind: 'slash_command',
-      command: '/compact',
+    expect(handle.getState().pendingInteractions).toEqual([]);
+    expect(backgroundTurn.update).toHaveBeenCalledWith({
+      parts: [
+        expect.objectContaining({ type: 'text', id: expect.any(String), state: 'streaming' }),
+        expect.objectContaining({
+          type: 'dynamic-tool',
+          id: expect.any(String),
+          state: 'running',
+          title: 'Bash',
+          toolRef: { source: 'meta', name: 'ssh_agent_tool' },
+        }),
+      ],
     });
-    expect(controlPayloads.at(-1)?.args).toBeUndefined();
-
-    // Responding to approval must NOT increment lastSeq (remains 3 so seq 4 is not skipped!).
-    await handle.respond('appr_1', { kind: 'approve' });
-    expect(handle.getState().pendingInteractions).toHaveLength(0);
-    expect(handle.getState().lastSeq).toBe(3);
-
-    // Next poll must request afterSeq === 3 (starting at line 4) and finish background turn.
+    await expect(handle.send('/compact', 'steer')).rejects.toMatchObject({ code: 'command' });
+    await expect(handle.respond('perm1', { kind: 'approve' })).rejects.toMatchObject({
+      code: 'command',
+    });
+    await handle.send('Follow up', 'queue');
+    expect(handle.getState().queuedPrompts).toEqual(['Follow up']);
+    expect(execute).toHaveBeenCalledTimes(4);
     await handle.refresh();
-    expect(pollAfterSeqs.at(-1)).toBe(3);
-    expect(handle.getState().lifecycleState).toBe('idle');
-    expect(handle.getState().lastSeq).toBe(5);
     expect(backgroundTurn.finish).toHaveBeenCalledWith('completed');
+    expect(handle.getState().queuedPrompts).toEqual([]);
+    handle.dispose();
+  });
 
+  it('keeps an ACP approval until an acknowledged decision is replayed without skipping events', async () => {
+    const id = 'b'.repeat(32);
+    const request =
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id,
+        method: 'session/request_permission',
+        params: { toolCall: { title: 'Edit file' } },
+      }) + '\n';
+    const resolution =
+      JSON.stringify({
+        event: { type: 'interaction.resolved', interactionId: id, outcome: 'approved' },
+      }) + '\n';
+    execute
+      .mockResolvedValueOnce(okResult('SUPERVISOR|tmux'))
+      .mockResolvedValueOnce(pollResult('idle'))
+      .mockResolvedValueOnce(okResult('DISPATCHED|1'))
+      .mockResolvedValueOnce(pollResult('running', request))
+      .mockResolvedValueOnce(okResult(''))
+      .mockResolvedValueOnce(okResult(`CONTROL_ACCEPTED|${id}`))
+      .mockResolvedValueOnce(pollResult('running', resolution, Buffer.byteLength(request)));
+    const summary = await runtime.startSession({
+      profileId: profile.id,
+      engineId: 'acp',
+      customAcpCommand: 'agent --stdio',
+    });
+    const handle = runtime.openConversation(profile.id, summary.sessionId);
+    await handle.refresh();
+    await handle.send('Edit');
+    await handle.refresh();
+    expect(backgroundTurn.awaitApproval).toHaveBeenCalledTimes(1);
+    await expect(handle.respond(id, { kind: 'approve' })).rejects.toMatchObject({
+      code: 'command',
+    });
+    expect(handle.getState().pendingInteractions).toHaveLength(1);
+    expect(handle.getState().lastSeq).toBe(1);
+    await handle.respond(id, { kind: 'approve' });
+    expect(handle.getState().pendingInteractions).toHaveLength(0);
+    expect(handle.getState().lastSeq).toBe(2);
+    handle.dispose();
+  });
+
+  it('preserves permission settings and active state on failed remote writes or stop', async () => {
+    const failure = { ...okResult(''), exitCode: 1 };
+    execute
+      .mockResolvedValueOnce(okResult('SUPERVISOR|tmux'))
+      .mockResolvedValueOnce(pollResult('idle'))
+      .mockResolvedValueOnce(failure)
+      .mockResolvedValueOnce(okResult(''))
+      .mockResolvedValueOnce(okResult('DISPATCHED|1'))
+      .mockResolvedValueOnce(failure);
+    const summary = await runtime.startSession({
+      profileId: profile.id,
+      engineId: 'codex',
+      permissionMode: 'auto-edit',
+    });
+    const handle = runtime.openConversation(profile.id, summary.sessionId);
+    await handle.refresh();
+    await expect(handle.setPermissionMode('read-only')).rejects.toMatchObject({ code: 'command' });
+    expect(handle.getState().permissionMode).toBe('auto-edit');
+    expect(runtime.getHostSnapshot(profile.id)?.sessions[0].permissionMode).toBe('auto-edit');
+    await handle.setPermissionMode('read-only');
+    expect(handle.getState().permissionMode).toBe('read-only');
+    expect(runtime.getHostSnapshot(profile.id)?.sessions[0].permissionMode).toBe('read-only');
+    await handle.send('Run');
+    await expect(handle.cancel()).rejects.toMatchObject({ code: 'command' });
+    expect(handle.getState().lifecycleState).toBe('running');
+    expect(backgroundTurn.finish).not.toHaveBeenCalled();
+    handle.dispose();
+  });
+
+  it('retries a truncated page at the same offset and reports failed refreshes and exit errors', async () => {
+    const event = '{"event":{"type":"error","message":"Missing binary","exitCode":127}}\n';
+    execute
+      .mockResolvedValueOnce(okResult('SUPERVISOR|tmux'))
+      .mockResolvedValueOnce({ ...pollResult('idle', 'bogus\n'), truncated: true })
+      .mockResolvedValueOnce(pollResult('failed', event))
+      .mockResolvedValueOnce(pollResult('failed', '', Buffer.byteLength(event)))
+      .mockRejectedValueOnce(new SshError('connection'));
+    const summary = await runtime.startSession({ profileId: profile.id, engineId: 'codex' });
+    const handle = runtime.openConversation(profile.id, summary.sessionId);
+    await expect(handle.refresh()).resolves.toBe(false);
+    expect(execute.mock.calls[2][1].command).toContain('COUNT=32768');
+    expect(execute.mock.calls[2][1].command).toContain('tail -c +1 ');
+    expect(handle.getState()).toMatchObject({
+      lastSeq: 1,
+      exitCode: 127,
+      errorMessage: 'Missing binary',
+    });
+    await expect(handle.refresh()).resolves.toBe(false);
+    expect(handle.getState().errorMessage).toBe('Missing binary');
+    await expect(handle.refresh()).resolves.toBe(false);
+    expect(handle.getState().errorCode).toBe('connection');
     handle.dispose();
   });
 
@@ -259,7 +319,7 @@ describe('SshCodingAgentRuntime', () => {
       sessionId: 'ca_cold01',
       engineId: 'codex',
       workingDirectory: '/srv/app',
-      permissionMode: 'plan',
+      permissionMode: 'read-only',
       createdAt: '2026-12-17T09:00:00.000Z',
       updatedAt: '2026-12-17T09:30:00.000Z',
       title: 'Cold-opened Codex',
@@ -275,21 +335,13 @@ describe('SshCodingAgentRuntime', () => {
       if (input.command.includes('rm -rf -- "$DIR"')) {
         return okResult([BRIDGE_BEGIN_MARKER, 'DELETED|1', BRIDGE_END_MARKER].join('\n'));
       }
-      return okResult(
-        [
-          BRIDGE_BEGIN_MARKER,
-          'SUPERVISOR|tmux',
-          'STATUS|idle',
-          'ALIVE|0',
-          'TOTAL|1',
-          BRIDGE_END_MARKER,
-        ].join('\n'),
-      );
+      return pollResult('idle');
     });
 
     const handle = runtime.openConversation(profile.id, 'ca_cold01');
     await handle.refresh();
     expect(handle.getState().engineId).toBe('codex');
+    expect(handle.getState().permissionMode).toBe('read-only');
     expect(runtime.getHostSnapshot(profile.id)?.sessions.map((s) => s.sessionId)).toEqual([
       'ca_cold01',
     ]);
@@ -299,11 +351,11 @@ describe('SshCodingAgentRuntime', () => {
     await handle.refresh();
     expect(listCalls).toBe(1);
 
-    runtime.writeDraft(`ssh-agent:${profile.id}:ca_cold01`, 'unsent draft');
+    runtime.writeDraft(sshCodingAgentDraftKey(profile.id, 'ca_cold01'), 'unsent draft');
     await runtime.deleteSession(profile.id, 'ca_cold01');
     expect(handle.getState().phase).toBe('retired');
     expect(runtime.getHostSnapshot(profile.id)?.sessions).toEqual([]);
-    expect(runtime.readDraft(`ssh-agent:${profile.id}:ca_cold01`)).toBe('');
+    expect(runtime.readDraft(sshCodingAgentDraftKey(profile.id, 'ca_cold01'))).toBe('');
     handle.dispose();
   });
 });

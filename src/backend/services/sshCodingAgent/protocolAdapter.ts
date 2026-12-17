@@ -1,13 +1,8 @@
 import type {
   SshCodingAgentEngineId,
   SshCodingAgentFileDiff,
-  SshCodingAgentInteractionResponse,
   SshCodingAgentLifecycleState,
   SshCodingAgentPendingInteraction,
-  SshCodingAgentPermissionMode,
-  SshCodingAgentQuestionItem,
-  SshCodingAgentReasoningEffort,
-  SshCodingAgentSendMode,
   SshCodingAgentSlashCommand,
   SshCodingAgentToolCall,
   SshCodingAgentToolState,
@@ -62,7 +57,6 @@ export type NormalizedSessionEvent =
       outcome: 'approved' | 'denied' | 'answered' | 'expired';
     }
   | { type: 'slash.catalog'; commands: readonly SshCodingAgentSlashCommand[] }
-  | { type: 'queue.updated'; queuedPrompts: readonly string[] }
   | {
       type: 'turn.completed';
       turnId?: string;
@@ -70,7 +64,7 @@ export type NormalizedSessionEvent =
       usage?: SshCodingAgentUsageSummary;
     }
   | { type: 'turn.cancelled'; turnId?: string; reason?: string }
-  | { type: 'error'; code?: string; message: string; recoverable?: boolean }
+  | { type: 'error'; code?: string; message: string; exitCode?: number; recoverable?: boolean }
   | { type: 'heartbeat' }
   | { type: 'batch'; events: readonly NormalizedSessionEvent[] };
 
@@ -79,34 +73,6 @@ export type NormalizedEnvelope = {
   timestamp: string;
   event: NormalizedSessionEvent;
 };
-
-export type ClientControlPayload =
-  | {
-      kind: 'prompt';
-      requestId: string;
-      text: string;
-      mode: SshCodingAgentSendMode;
-      permissionMode: SshCodingAgentPermissionMode;
-      reasoningEffort?: SshCodingAgentReasoningEffort;
-    }
-  | { kind: 'cancel'; requestId: string; reason?: string }
-  | {
-      kind: 'set_permission_mode';
-      requestId: string;
-      permissionMode: SshCodingAgentPermissionMode;
-    }
-  | {
-      kind: 'set_reasoning_effort';
-      requestId: string;
-      reasoningEffort: SshCodingAgentReasoningEffort;
-    }
-  | {
-      kind: 'interaction_response';
-      requestId: string;
-      interactionId: string;
-      response: SshCodingAgentInteractionResponse;
-    }
-  | { kind: 'slash_command'; requestId: string; command: string; args?: string };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -288,47 +254,20 @@ function normalizeToolState(
   }
 }
 
-function normalizeQuestionItems(raw: unknown): SshCodingAgentQuestionItem[] {
-  if (!Array.isArray(raw)) return [];
-  const items: SshCodingAgentQuestionItem[] = [];
-  for (let index = 0; index < raw.length; index++) {
-    const entry = raw[index];
-    if (!isRecord(entry)) continue;
-    const question =
-      readString(entry.question) ?? readString(entry.prompt) ?? readString(entry.text);
-    if (!question) continue;
-    const rawOptions = Array.isArray(entry.options) ? entry.options : [];
-    const options = rawOptions.flatMap((option, optIdx) => {
-      if (typeof option === 'string') return [{ id: option, label: option }];
-      if (!isRecord(option)) return [];
-      const label = readString(option.label) ?? readString(option.title) ?? readString(option.id);
-      if (!label) return [];
-      const description = readString(option.description);
-      return [
-        {
-          id: readString(option.id) ?? label ?? `opt-${optIdx}`,
-          label,
-          ...(description ? { description } : {}),
-        },
-      ];
-    });
-    const header = readString(entry.header);
-    items.push({
-      id: readString(entry.id) ?? question ?? `q-${index}`,
-      ...(header ? { header } : {}),
-      question,
-      ...(typeof entry.multiple === 'boolean' ? { multiple: entry.multiple } : {}),
-      options,
-    });
-  }
-  return items;
-}
-
 function normalizeAcpJsonRpc(
   parsed: Record<string, unknown>,
   seq: number,
   timestamp: string,
 ): NormalizedSessionEvent | null {
+  if (!parsed.method && parsed.id !== undefined) {
+    if (isRecord(parsed.error)) {
+      return { type: 'error', message: readString(parsed.error.message) ?? 'ACP request failed' };
+    }
+    const sessionId = isRecord(parsed.result) && readString(parsed.result.sessionId);
+    return sessionId
+      ? { type: 'session.started', engineId: 'acp', sessionId, externalSessionId: sessionId }
+      : null;
+  }
   const method = readString(parsed.method);
   const params = isRecord(parsed.params) ? parsed.params : undefined;
   if (!method || !params) return null;
@@ -402,7 +341,7 @@ function normalizeAcpJsonRpc(
             name: rawName.startsWith('/') ? rawName : `/${rawName}`,
             description: readString(item.description) ?? '',
             ...(hint ? { argumentHint: hint } : {}),
-            supportsInSession: true,
+            supportsInSession: false,
           },
         ];
       });
@@ -412,10 +351,8 @@ function normalizeAcpJsonRpc(
 
   if (method === 'session/request_permission') {
     const id =
-      readString(parsed.id) ??
-      (typeof parsed.id === 'number' ? String(parsed.id) : undefined) ??
-      readString(params.requestId) ??
-      `acp-perm-${seq}`;
+      readString(parsed.id) ?? (typeof parsed.id === 'number' ? String(parsed.id) : undefined);
+    if (!id) return null;
     const toolCall = isRecord(params.toolCall) ? params.toolCall : undefined;
     const toolName = readString(toolCall?.kind);
     return makeApprovalEvent(
@@ -436,7 +373,6 @@ function normalizeAcpJsonRpc(
 function normalizeClaudeStreamEvent(
   parsed: Record<string, unknown>,
   seq: number,
-  timestamp: string,
 ): NormalizedSessionEvent | null {
   const type = readString(parsed.type);
   if (type === 'system' && readString(parsed.subtype) === 'init') {
@@ -510,35 +446,6 @@ function normalizeClaudeStreamEvent(
           : {}),
       };
     }
-  }
-  if (type === 'control_request') {
-    const request = isRecord(parsed.request) ? parsed.request : parsed;
-    const id = readString(parsed.request_id) ?? readString(request.id) ?? `perm-${seq}`;
-    const questions = normalizeQuestionItems(request.questions);
-    if (questions.length > 0) {
-      return {
-        type: 'interaction.request',
-        interaction: {
-          id,
-          kind: 'question',
-          title: readString(request.title) ?? questions[0].question,
-          questions,
-          createdAt: timestamp,
-        },
-      };
-    }
-    const toolName = readString(request.tool_name) ?? readString(request.toolName);
-    return makeApprovalEvent(
-      id,
-      readString(request.title) ?? toolName ?? 'Approval required',
-      timestamp,
-      {
-        toolName,
-        description: readString(request.description),
-        input: request.input,
-        diff: extractFileDiffFromPayload(request.input ?? request),
-      },
-    );
   }
   if (type === 'result') {
     if (parsed.is_error === true || parsed.subtype === 'error_during_execution') {
@@ -645,11 +552,57 @@ function normalizeCodexStreamEvent(
   return null;
 }
 
+function normalizeOpenCodeEvent(
+  parsed: Record<string, unknown>,
+  seq: number,
+): NormalizedSessionEvent | null {
+  const part = isRecord(parsed.part) ? parsed.part : {};
+  const sessionId = readString(parsed.sessionID) ?? readString(part.sessionID);
+  const events: NormalizedSessionEvent[] = [];
+  if (sessionId) {
+    events.push({
+      type: 'session.started',
+      engineId: 'opencode',
+      sessionId,
+      externalSessionId: sessionId,
+    });
+  }
+  if (parsed.type === 'tool_use') {
+    const state = isRecord(part.state) ? part.state : {};
+    events.push({
+      type: 'tool.start',
+      tool: {
+        id: readString(part.callID) ?? readString(part.id) ?? `tool-${seq}`,
+        name: readString(part.tool) ?? 'tool',
+        title: readString(state.title),
+        state: normalizeToolState(state.status, 'input-ready'),
+        input: state.input,
+        output: state.output,
+        errorText: readString(state.error),
+        diff: extractFileDiffFromPayload(state.input),
+      },
+    });
+  } else if (parsed.type === 'error') {
+    const error = isRecord(parsed.error) ? parsed.error : parsed;
+    const data = isRecord(error.data) ? error.data : error;
+    events.push({ type: 'error', message: readString(data.message) ?? 'OpenCode run failed' });
+  } else if (parsed.type !== 'step_finish') {
+    // A run may contain many steps. Only the supervisor can confirm process completion.
+    const event = normalizeGenericCliEvent(
+      'opencode',
+      { ...parsed, text: part.text ?? parsed.text },
+      seq,
+    );
+    if (event) events.push(event);
+  }
+  if (events.length < 2) return events[0] ?? null;
+  return { type: 'batch', events };
+}
+
 function normalizeGenericCliEvent(
   engineId: SshCodingAgentEngineId,
   parsed: Record<string, unknown>,
   seq: number,
-  timestamp: string,
 ): NormalizedSessionEvent | null {
   const type = readString(parsed.type);
   if (type === 'init') {
@@ -703,15 +656,6 @@ function normalizeGenericCliEvent(
     const diff = extractFileDiffFromPayload(parsed);
     return diff ? { type: 'file.diff', diff } : null;
   }
-  if (type === 'permission') {
-    const toolName = readString(parsed.tool);
-    return makeApprovalEvent(
-      readString(parsed.id) ?? `perm-${seq}`,
-      readString(parsed.title) ?? toolName ?? 'Approval required',
-      timestamp,
-      { toolName, input: parsed.input, diff: extractFileDiffFromPayload(parsed) },
-    );
-  }
   if (type === 'result' || type === 'step_finish') {
     return {
       type: 'turn.completed',
@@ -761,19 +705,15 @@ export function normalizeEngineLine(
       }
 
       const event =
-        (parsed.jsonrpc === '2.0' || typeof parsed.method === 'string'
+        engineId === 'acp'
           ? normalizeAcpJsonRpc(parsed, fallbackSeq, fallbackTimestamp)
-          : null) ??
-        (engineId === 'claude-code'
-          ? normalizeClaudeStreamEvent(parsed, fallbackSeq, fallbackTimestamp)
-          : engineId === 'codex'
-            ? normalizeCodexStreamEvent(parsed, fallbackSeq)
-            : null) ??
-        normalizeGenericCliEvent(engineId, parsed, fallbackSeq, fallbackTimestamp) ??
-        (engineId !== 'claude-code'
-          ? normalizeClaudeStreamEvent(parsed, fallbackSeq, fallbackTimestamp)
-          : null) ??
-        (engineId !== 'codex' ? normalizeCodexStreamEvent(parsed, fallbackSeq) : null);
+          : engineId === 'opencode'
+            ? normalizeOpenCodeEvent(parsed, fallbackSeq)
+            : ((engineId === 'claude-code'
+                ? normalizeClaudeStreamEvent(parsed, fallbackSeq)
+                : engineId === 'codex'
+                  ? normalizeCodexStreamEvent(parsed, fallbackSeq)
+                  : null) ?? normalizeGenericCliEvent(engineId, parsed, fallbackSeq));
 
       return event ? { seq: fallbackSeq, timestamp: fallbackTimestamp, event } : null;
     } catch {

@@ -37,40 +37,28 @@ export function toSessionStatus(
   }
 }
 
-export function toBackgroundReplyMessage(projection: SessionProjection): BackgroundReplyMessage {
-  let latestAssistant: SessionProjection['messages'][number] | undefined;
-  for (let index = projection.messages.length - 1; index >= 0; index -= 1) {
-    if (projection.messages[index].role === 'assistant') {
-      latestAssistant = projection.messages[index];
-      break;
+function toBackgroundReplyMessage(projection: SessionProjection): BackgroundReplyMessage {
+  const message = projection.messages.at(-1);
+  const parts: BackgroundReplyMessage['parts'] = [];
+  if (message?.role !== 'assistant' || message.status !== 'streaming') return { parts };
+  for (const part of message.parts) {
+    if (part.type !== 'tool') {
+      parts.push(part);
+      continue;
     }
+    // Only active tools affect notifications. Remote inputs and results stay in the transcript.
+    const tool = message.tools.find((item) => item.id === part.toolId);
+    if (tool?.state !== 'streaming' && tool?.state !== 'input-ready') continue;
+    parts.push({
+      id: part.id,
+      type: 'dynamic-tool',
+      toolCallId: tool.id,
+      toolName: 'ssh_agent_tool',
+      toolRef: { source: 'meta', name: 'ssh_agent_tool' },
+      title: tool.title ?? tool.name,
+      state: 'running',
+    });
   }
-  if (!latestAssistant) return { parts: [] };
-  const parts: BackgroundReplyMessage['parts'] = latestAssistant.parts.flatMap((part) => {
-    if (part.type === 'text') return [{ type: 'text' as const, text: part.text }];
-    if (part.type === 'reasoning') return [{ type: 'reasoning' as const, text: part.text }];
-    const tool = latestAssistant.tools.find((item) => item.id === part.toolId);
-    if (!tool) return [];
-    return [
-      {
-        type: 'dynamic-tool' as const,
-        toolName: tool.name,
-        toolCallId: tool.id,
-        state:
-          tool.state === 'failed'
-            ? ('output-error' as const)
-            : tool.state === 'completed'
-              ? ('output-available' as const)
-              : ('input-available' as const),
-        input: tool.input,
-        ...(tool.state === 'failed'
-          ? { errorText: tool.errorText ?? '' }
-          : tool.state === 'completed'
-            ? { output: tool.output }
-            : {}),
-      },
-    ];
-  });
   return { parts };
 }
 

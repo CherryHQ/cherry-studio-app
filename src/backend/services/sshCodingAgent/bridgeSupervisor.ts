@@ -1,3 +1,5 @@
+import { toByteArray } from 'base64-js';
+
 import type {
   SshCodingAgentEngineId,
   SshCodingAgentLifecycleState,
@@ -7,12 +9,13 @@ import type {
   SshCodingAgentSupervisorKind,
 } from '@/shared/contracts/sshCodingAgent';
 
-import { buildEngineTurnShellCommand, isCodingAgentEngineId } from './engineCatalog';
+import { ACP_COORDINATOR } from './acpCoordinator';
 import {
-  normalizeEngineLine,
-  type ClientControlPayload,
-  type NormalizedEnvelope,
-} from './protocolAdapter';
+  buildEngineTurnShellCommand,
+  isCodingAgentEngineId,
+  validatePermissionMode,
+} from './engineCatalog';
+import { normalizeEngineLine, type NormalizedEnvelope } from './protocolAdapter';
 import {
   escapePosixShellArg,
   extractSentinelSection,
@@ -27,8 +30,7 @@ export const BRIDGE_END_MARKER = '__CHERRY_CODING_AGENT_BRIDGE_END__';
 export const BRIDGE_STATE_ROOT =
   '${XDG_STATE_HOME:-$HOME/.local/state}/cherry-coding-agent/sessions';
 
-const MAX_POLL_LINES = 500;
-const DEFAULT_POLL_LINES = 200;
+export const POLL_BYTES = 64 * 1024;
 
 export type BridgePollResult = {
   sessionId: string;
@@ -38,7 +40,9 @@ export type BridgePollResult = {
   state: SshCodingAgentLifecycleState;
   lastSeq: number;
   envelopes: readonly NormalizedEnvelope[];
-  truncated: boolean;
+  bytesRead: number;
+  remainder: Uint8Array;
+  totalBytes: number;
 };
 
 export type RemoteBridgeSessionMeta = Omit<SshCodingAgentSessionSummary, 'profileId'> & {
@@ -66,7 +70,7 @@ export type BridgeStartSessionOptions = {
 
 /**
  * Initializes the remote session directory and metadata (`meta.json`, `events.ndjson`,
- * `inbox.ndjson`, `status`) so detached turns and reconnect polling have a durable host-side anchor.
+ * `status`) so detached turns and reconnect polling have a durable host-side anchor.
  */
 export function buildBridgeInitSessionCommand(options: BridgeStartSessionOptions): string {
   const sessionId = validateSafeSessionId(options.sessionId);
@@ -80,7 +84,7 @@ export function buildBridgeInitSessionCommand(options: BridgeStartSessionOptions
     sessionId,
     engineId: options.engineId,
     workingDirectory,
-    permissionMode: options.permissionMode,
+    permissionMode: validatePermissionMode(options.engineId, options.permissionMode),
     ...(options.reasoningEffort ? { reasoningEffort: options.reasoningEffort } : {}),
     ...(customAcpArgv ? { customAcpArgv } : {}),
     ...(options.title ? { title: options.title } : {}),
@@ -102,15 +106,18 @@ export function buildBridgeInitSessionCommand(options: BridgeStartSessionOptions
   return [
     'set -e',
     `DIR=${dir}`,
+    'umask 077',
+    'command -v base64 >/dev/null',
+    ...(customAcpArgv ? ['command -v python3 >/dev/null'] : []),
     'mkdir -p "$DIR"',
     'if command -v tmux >/dev/null 2>&1; then SUP=tmux; else SUP=nohup; fi',
     'printf "%s\\n" "$SUP" > "$DIR/supervisor"',
     'printf "idle\\n" > "$DIR/status"',
-    `printf '%s\\n' ${escapePosixShellArg(metaPayload)} > "$DIR/meta.json"`,
+    `printf '%s\\n' ${escapePosixShellArg(metaPayload)} > "$DIR/meta.tmp"`,
+    'mv "$DIR/meta.tmp" "$DIR/meta.json"',
     'if [ ! -f "$DIR/events.ndjson" ]; then',
     `  printf '%s\\n' ${escapePosixShellArg(startedEnvelope)} > "$DIR/events.ndjson"`,
     'fi',
-    'touch "$DIR/inbox.ndjson"',
     `printf '%s\\n' ${escapePosixShellArg(BRIDGE_BEGIN_MARKER)}`,
     'printf "SUPERVISOR|%s\\n" "$SUP"',
     `printf "SESSION|%s\\n" ${escapePosixShellArg(sessionId)}`,
@@ -175,174 +182,176 @@ export function buildBridgeDispatchTurnCommand(options: BridgeDispatchTurnOption
   });
 
   const isAcp = options.engineId === 'acp';
-  const stdinPayload = isAcp
-    ? [
-        JSON.stringify({
-          jsonrpc: '2.0',
-          id: `${turnId}:init`,
-          method: 'initialize',
-          params: { protocolVersion: 1 },
-        }),
-        JSON.stringify({
-          jsonrpc: '2.0',
-          id: `${turnId}:session`,
-          method: options.externalSessionId ? 'session/load' : 'session/new',
-          params: {
-            cwd: workingDirectory,
-            ...(options.externalSessionId ? { sessionId: options.externalSessionId } : {}),
-            mode: options.permissionMode,
-          },
-        }),
-        JSON.stringify({
-          jsonrpc: '2.0',
-          id: `${turnId}:prompt`,
-          method: 'session/prompt',
-          params: {
-            sessionId: options.externalSessionId ?? sessionId,
-            prompt: [{ type: 'text', text: options.prompt }],
-          },
-        }),
-      ].join('\n') + '\n'
-    : options.prompt;
+  const launch = isAcp
+    ? `python3 -I -u "$DIR/acp.py" "$DIR" ${escapedEngineInvocation} >> "$DIR/events.ndjson"`
+    : `PROMPT=$(cat "$DIR/prompt.txt"; printf x)
+PROMPT=\${PROMPT%x}
+set -- ${escapedEngineInvocation}
+GROUP=""
+if command -v setsid >/dev/null 2>&1; then
+  set -- setsid "$@"
+  GROUP="-"
+fi
+"$@" </dev/null >> "$DIR/events.ndjson" &
+CHILD=$!
+printf '%s%s\\n' "$GROUP" "$CHILD" > "$RUN/target.tmp"
+mv "$RUN/target.tmp" "$RUN/target"
+wait "$CHILD"`;
 
-  const runnerScript = [
-    '#!/bin/sh',
-    'set +e',
-    `DIR=${dir}`,
-    'echo $$ > "$DIR/pid"',
-    'printf "running\\n" > "$DIR/status"',
-    `cd -- ${escapePosixShellArg(workingDirectory)} || { printf "failed\\n" > "$DIR/status"; exit 1; }`,
-    ...(isAcp
-      ? [
-          `${escapedEngineInvocation} < "$DIR/acp_turn.ndjson" >> "$DIR/events.ndjson" 2>> "$DIR/stderr.log"`,
-        ]
-      : [
-          'PROMPT=$(cat "$DIR/prompt.txt"; printf x)',
-          'PROMPT=${PROMPT%x}',
-          `${escapedEngineInvocation} >> "$DIR/events.ndjson" 2>> "$DIR/stderr.log"`,
-        ]),
-    'EXIT_CODE=$?',
-    'if [ "$EXIT_CODE" -eq 0 ]; then',
-    '  printf "idle\\n" > "$DIR/status"',
-    `  printf '{"timestamp":"%s","event":{"type":"turn.completed","turnId":%s}}\\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" ${escapePosixShellArg(JSON.stringify(turnId))} >> "$DIR/events.ndjson"`,
-    'elif [ "$EXIT_CODE" -eq 130 ] || [ "$EXIT_CODE" -eq 143 ]; then',
-    '  printf "idle\\n" > "$DIR/status"',
-    `  printf '{"timestamp":"%s","event":{"type":"turn.cancelled","turnId":%s}}\\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" ${escapePosixShellArg(JSON.stringify(turnId))} >> "$DIR/events.ndjson"`,
-    'else',
-    '  printf "failed\\n" > "$DIR/status"',
-    `  printf '{"timestamp":"%s","event":{"type":"error","message":"Remote agent exited with code %s","recoverable":true}}\\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$EXIT_CODE" >> "$DIR/events.ndjson"`,
-    'fi',
-    'rm -f "$DIR/pid"',
-  ].join('\n');
+  const runnerScript = `#!/bin/sh
+DIR=${dir}
+RUN="$DIR/run"
+exec 2>> "$DIR/stderr.log"
+echo $$ > "$RUN/pid"
+printf 'running\\n' > "$DIR/status"
+if cd ${escapePosixShellArg(workingDirectory)}; then
+  ${launch}
+  CODE=$?
+else
+  CODE=1
+fi
+# Keep the cancellation target until the whole process group has gone away.
+if [ -f "$RUN/target" ]; then
+  TARGET=$(cat "$RUN/target")
+  while kill -0 "$TARGET" 2>/dev/null; do sleep 1; done
+fi
+if [ -n "$(tail -c 1 "$DIR/events.ndjson")" ]; then printf '\\n' >> "$DIR/events.ndjson"; fi
+if [ -f "$RUN/cancel" ] || [ "$CODE" -eq 130 ] || [ "$CODE" -eq 143 ]; then
+  EVENT='{"type":"turn.cancelled","turnId":"${turnId}"}'
+  STATUS=idle
+elif [ "$CODE" -eq 0 ]; then
+  EVENT='{"type":"turn.completed","turnId":"${turnId}"}'
+  STATUS=idle
+else
+  EVENT=$(printf '{"type":"error","message":"Remote agent exited with code %s","exitCode":%s,"recoverable":true}' "$CODE" "$CODE")
+  STATUS=failed
+fi
+printf '{"timestamp":"%s","event":%s}\\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$EVENT" >> "$DIR/events.ndjson"
+printf '%s\\n' "$STATUS" > "$DIR/status"
+rm -rf -- "$RUN"`;
 
-  const stdinTargetFile = isAcp ? '"$DIR/acp_turn.ndjson"' : '"$DIR/prompt.txt"';
   const command = [
     'set -e',
+    'umask 077',
     `DIR=${dir}`,
-    'mkdir -p "$DIR"',
-    `cat > ${stdinTargetFile}`,
-    `printf '%s\\n' ${escapePosixShellArg(turnStartedLine)} >> "$DIR/events.ndjson"`,
+    'test -f "$DIR/meta.json"',
+    'mkdir "$DIR/run"',
+    'trap \'rmdir "$DIR/run" 2>/dev/null || true\' EXIT',
+    // A stale client must never launch with a more permissive cached mode.
+    `grep -Fq ${escapePosixShellArg(`"permissionMode":${JSON.stringify(options.permissionMode)}`)} "$DIR/meta.json"`,
+    'cat > "$DIR/prompt.txt"',
+    ...(isAcp ? [`printf '%s\\n' ${escapePosixShellArg(ACP_COORDINATOR)} > "$DIR/acp.py"`] : []),
     `printf '%s\\n' ${escapePosixShellArg(runnerScript)} > "$DIR/run_turn.sh"`,
-    'chmod 700 "$DIR/run_turn.sh"',
+    `printf '%s\\n' ${escapePosixShellArg(turnStartedLine)} >> "$DIR/events.ndjson"`,
+    'trap \'echo failed > "$DIR/status"; rmdir "$DIR/run" 2>/dev/null || true\' EXIT',
+    'printf "starting\\n" > "$DIR/status"',
     'if command -v tmux >/dev/null 2>&1; then',
-    `  tmux kill-session -t ${escapePosixShellArg(tmuxName)} >/dev/null 2>&1 || true`,
-    `  tmux new-session -d -s ${escapePosixShellArg(tmuxName)} "sh \\"$DIR/run_turn.sh\\""`,
+    `  tmux new-session -d -s ${escapePosixShellArg(tmuxName)} sh "$DIR/run_turn.sh"`,
     '  printf "tmux\\n" > "$DIR/supervisor"',
     'else',
+    '  command -v nohup >/dev/null',
     '  nohup sh "$DIR/run_turn.sh" </dev/null >/dev/null 2>&1 &',
     '  printf "nohup\\n" > "$DIR/supervisor"',
     'fi',
+    'trap - EXIT',
     `printf '%s\\n' ${escapePosixShellArg(BRIDGE_BEGIN_MARKER)}`,
     'printf "DISPATCHED|1\\n"',
     `printf '%s\\n' ${escapePosixShellArg(BRIDGE_END_MARKER)}`,
   ].join('\n');
 
-  return {
-    command,
-    stdin: stdinPayload,
-  };
+  return { command, stdin: options.prompt };
 }
 
-/**
- * Appends a structured client control payload (steer, queue, approval/question response,
- * permission mode update, slash command) to `inbox.ndjson` via `stdin` without shell expansion.
- */
+/** Publish one decision and wait for the coordinator to flush it to the ACP process. */
 export function buildBridgeSendControlCommand(input: {
   sessionId: string;
-  payload: ClientControlPayload;
+  interactionId: string;
+  decision: 'approve' | 'deny';
 }): { command: string; stdin: string } {
-  const sessionId = validateSafeSessionId(input.sessionId);
-  const dir = sessionDirExpr(sessionId);
-  const serialized = JSON.stringify({
-    ...input.payload,
-    sentAt: new Date().toISOString(),
-  });
-  const command = [
-    'set -e',
-    `DIR=${dir}`,
-    'mkdir -p "$DIR"',
-    'cat >> "$DIR/inbox.ndjson"',
-    `printf '%s\\n' ${escapePosixShellArg(BRIDGE_BEGIN_MARKER)}`,
-    'printf "CONTROL_ACCEPTED|1\\n"',
-    `printf '%s\\n' ${escapePosixShellArg(BRIDGE_END_MARKER)}`,
-  ].join('\n');
-
+  const dir = sessionDirExpr(validateSafeSessionId(input.sessionId));
+  if (!/^[a-f0-9]{32}$/.test(input.interactionId)) throw new Error('Invalid ACP request token');
   return {
-    command,
-    stdin: `${serialized}\n`,
+    command: `set -e
+umask 077
+DIR=${dir}
+TOKEN=${input.interactionId}
+RUN="$DIR/run"
+test "$(cat "$RUN/pending")" = "$TOKEN"
+TMP="$DIR/response.$$"
+trap 'rm -f "$TMP"' EXIT
+cat > "$TMP"
+ln "$TMP" "$RUN/$TOKEN"
+for n in 1 2 3 4 5; do
+  sleep 1
+  if [ -f "$DIR/ack-$TOKEN" ]; then
+    rm -f "$DIR/ack-$TOKEN"
+    printf 'CONTROL_ACCEPTED|%s\\n' "$TOKEN"
+    exit 0
+  fi
+done
+rm -f "$RUN/$TOKEN"
+exit 1`,
+    stdin: JSON.stringify({ decision: input.decision }),
   };
 }
 
-export type BridgePollCommandOptions = {
+/** Keep all metadata, including the engine session id and original argv, on the remote host. */
+export function buildBridgeUpdateSettingsCommand(input: {
   sessionId: string;
-  afterSeq: number;
-  maxLines?: number;
-};
+  permissionMode: SshCodingAgentPermissionMode;
+  patch:
+    | { permissionMode: SshCodingAgentPermissionMode }
+    | { reasoningEffort: SshCodingAgentReasoningEffort };
+}): string {
+  const dir = sessionDirExpr(validateSafeSessionId(input.sessionId));
+  const field = 'permissionMode' in input.patch ? 'permissionMode' : 'reasoningEffort';
+  const value =
+    'permissionMode' in input.patch ? input.patch.permissionMode : input.patch.reasoningEffort;
+  // meta.json is a single compact JSON object written by this bridge. Only these enum
+  // fields and updatedAt change. An escaped string inside a title cannot match a field.
+  const update = `s/,"${field}":"[a-z-]*"//;s/,"updatedAt":"[^"]*"/,"${field}":"${value}","updatedAt":"${new Date().toISOString()}"/`;
+  return `set -e
+umask 077
+DIR=${dir}
+mkdir "$DIR/run"
+TMP="$DIR/meta.$$"
+trap 'rm -f "$TMP"; rmdir "$DIR/run"' EXIT
+grep -Fq ${escapePosixShellArg(`"permissionMode":${JSON.stringify(input.permissionMode)}`)} "$DIR/meta.json"
+sed ${escapePosixShellArg(update)} "$DIR/meta.json" > "$TMP"
+grep -Fq ${escapePosixShellArg(`"${field}":"${value}"`)} "$TMP"
+mv "$TMP" "$DIR/meta.json"`;
+}
 
-/**
- * Reads new lines from `events.ndjson` strictly after `afterSeq` (1-based line cursor)
- * along with supervisor liveness and current status. Safe to call repeatedly after mobile reconnect.
- */
-export function buildBridgePollCommand(options: BridgePollCommandOptions): string {
-  const sessionId = validateSafeSessionId(options.sessionId);
-  const afterSeq = validateBridgeCursor(options.afterSeq);
-  const rawMax = options.maxLines ?? DEFAULT_POLL_LINES;
-  const maxLines = Math.max(1, Math.min(MAX_POLL_LINES, Math.floor(rawMax)));
-  const startLine = afterSeq + 1;
-  const endLine = afterSeq + maxLines;
-  const dir = sessionDirExpr(sessionId);
-  const tmuxName = tmuxSessionName(sessionId);
-
-  return [
-    'set +e',
-    `DIR=${dir}`,
-    `printf '%s\\n' ${escapePosixShellArg(BRIDGE_BEGIN_MARKER)}`,
-    `printf "SESSION|%s\\n" ${escapePosixShellArg(sessionId)}`,
-    'if [ ! -d "$DIR" ]; then',
-    '  printf "STATUS|stopped\\n"',
-    '  printf "ALIVE|0\\n"',
-    '  printf "TOTAL|0\\n"',
-    `  printf '%s\\n' ${escapePosixShellArg(BRIDGE_END_MARKER)}`,
-    '  exit 0',
-    'fi',
-    'SUP=$(cat "$DIR/supervisor" 2>/dev/null | head -n 1)',
-    'STATUS=$(cat "$DIR/status" 2>/dev/null | head -n 1)',
-    'PID=$(cat "$DIR/pid" 2>/dev/null | head -n 1)',
-    'ALIVE=0',
-    'if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then ALIVE=1; fi',
-    `if [ "$ALIVE" -eq 0 ] && [ "$SUP" = "tmux" ] && command -v tmux >/dev/null 2>&1 && tmux has-session -t ${escapePosixShellArg(tmuxName)} 2>/dev/null; then ALIVE=1; fi`,
-    'TOTAL=0',
-    'if [ -f "$DIR/events.ndjson" ]; then TOTAL=$(wc -l < "$DIR/events.ndjson" | tr -d " "); fi',
-    'printf "SUPERVISOR|%s\\n" "${SUP:-nohup}"',
-    'printf "STATUS|%s\\n" "${STATUS:-idle}"',
-    'printf "PID|%s\\n" "${PID:-}"',
-    'printf "ALIVE|%s\\n" "$ALIVE"',
-    'printf "TOTAL|%s\\n" "${TOTAL:-0}"',
-    `if [ -f "$DIR/events.ndjson" ] && [ "${startLine}" -le "$TOTAL" ]; then`,
-    `  sed -n '${startLine},${endLine}p' "$DIR/events.ndjson" | awk -v start=${startLine} '{ printf "EVENT|%d|%s\\n", start + NR - 1, $0 }'`,
-    'fi',
-    `printf '%s\\n' ${escapePosixShellArg(BRIDGE_END_MARKER)}`,
-  ].join('\n');
+export function buildBridgePollCommand(options: {
+  sessionId: string;
+  offset: number;
+  maxBytes?: number;
+}): string {
+  const dir = sessionDirExpr(validateSafeSessionId(options.sessionId));
+  const offset = validateBridgeCursor(options.offset);
+  const bytes = Math.max(
+    1,
+    Math.min(POLL_BYTES, validateBridgeCursor(options.maxBytes ?? POLL_BYTES)),
+  );
+  // Base64 keeps the SSH text transport from decoding a partial UTF-8 codepoint.
+  return `set -e
+DIR=${dir}
+LOG="$DIR/events.ndjson"
+printf '%s\\n' ${escapePosixShellArg(BRIDGE_BEGIN_MARKER)}
+STATUS=$(cat "$DIR/status")
+PID=$(cat "$DIR/run/pid" 2>/dev/null || true)
+ALIVE=0
+if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then ALIVE=1; fi
+printf 'SUPERVISOR|%s\\n' "$(cat "$DIR/supervisor")"
+if [ "$STATUS" = running ] && [ "$ALIVE" = 0 ]; then STATUS=$(cat "$DIR/status"); fi
+printf 'STATUS|%s\\n' "$STATUS"
+printf 'PID|%s\\nALIVE|%s\\n' "$PID" "$ALIVE"
+TOTAL=$(wc -c < "$LOG")
+COUNT=$((TOTAL - ${offset}))
+if [ "$COUNT" -gt ${bytes} ]; then COUNT=${bytes}; fi
+printf 'BYTES|%s\\nDATA|' "$TOTAL"
+if [ "$COUNT" -gt 0 ]; then tail -c +${offset + 1} "$LOG" | head -c "$COUNT" | base64 | tr -d '\\r\\n'; fi
+printf '\\n%s\\n' ${escapePosixShellArg(BRIDGE_END_MARKER)}`;
 }
 
 function parseSessionState(raw: string): SshCodingAgentLifecycleState {
@@ -366,86 +375,76 @@ function parseSupervisor(raw: string): SshCodingAgentSupervisorKind | null {
   return null;
 }
 
-/**
- * Parses sentinel-framed output from `buildBridgePollCommand`, reconstructing monotonic
- * `NormalizedEnvelope[]` and reconciling crashed supervisors (`running` while `alive === false`).
- */
+/** Only newline-terminated bytes count toward the durable replay cursor. */
 export function parseBridgePollOutput(
   stdout: string,
   options: {
     sessionId: string;
     engineId: SshCodingAgentEngineId;
     afterSeq: number;
+    offset: number;
+    remainder?: Uint8Array;
+    maxBytes?: number;
   },
 ): BridgePollResult {
   const section = extractSentinelSection(stdout, BRIDGE_BEGIN_MARKER, BRIDGE_END_MARKER);
-
-  let supervisor: SshCodingAgentSupervisorKind | null = null;
-  let status: SshCodingAgentLifecycleState = 'idle';
-  let pid: number | null = null;
-  let alive = false;
-  let totalLines = options.afterSeq;
+  const fields = new Map(
+    section
+      .trim()
+      .split('\n')
+      .map((line) => {
+        const sep = line.indexOf('|');
+        return [line.slice(0, sep), line.slice(sep + 1).trim()] as const;
+      }),
+  );
+  const status = fields.get('STATUS');
+  const data = fields.get('DATA');
+  const total = Number(fields.get('BYTES'));
+  if (
+    !stdout.includes(BRIDGE_BEGIN_MARKER) ||
+    !stdout.includes(BRIDGE_END_MARKER) ||
+    !status ||
+    data === undefined ||
+    !/^[A-Za-z0-9+/]*={0,2}$/.test(data) ||
+    !Number.isSafeInteger(total) ||
+    total < options.offset
+  ) {
+    throw new Error('Incomplete SSH event page');
+  }
+  const page = toByteArray(data);
+  if (page.length !== Math.min(total - options.offset, options.maxBytes ?? POLL_BYTES)) {
+    throw new Error('Unexpected SSH event page length');
+  }
+  const previous = options.remainder ?? new Uint8Array();
+  const bytes = new Uint8Array(previous.length + page.length);
+  bytes.set(previous);
+  bytes.set(page, previous.length);
+  const end = bytes.lastIndexOf(10) + 1;
   const envelopes: NormalizedEnvelope[] = [];
-  let maxSeq = options.afterSeq;
-
-  for (const rawLine of section.split('\n')) {
-    if (!rawLine) continue;
-    const firstSep = rawLine.indexOf('|');
-    if (firstSep <= 0) continue;
-    const kind = rawLine.slice(0, firstSep);
-    const rest = rawLine.slice(firstSep + 1);
-
-    switch (kind) {
-      case 'SUPERVISOR':
-        supervisor = parseSupervisor(rest.trim());
-        break;
-      case 'STATUS':
-        status = parseSessionState(rest.trim());
-        break;
-      case 'PID': {
-        const parsedPid = Number.parseInt(rest.trim(), 10);
-        pid = Number.isSafeInteger(parsedPid) && parsedPid > 0 ? parsedPid : null;
-        break;
-      }
-      case 'ALIVE':
-        alive = rest.trim() === '1';
-        break;
-      case 'TOTAL': {
-        const parsedTotal = Number.parseInt(rest.trim(), 10);
-        if (Number.isSafeInteger(parsedTotal) && parsedTotal >= 0) totalLines = parsedTotal;
-        break;
-      }
-      case 'EVENT': {
-        const secondSep = rest.indexOf('|');
-        if (secondSep <= 0) continue;
-        const seqNum = Number.parseInt(rest.slice(0, secondSep), 10);
-        const payload = rest.slice(secondSep + 1);
-        const lineSeq = Number.isSafeInteger(seqNum) && seqNum > 0 ? seqNum : maxSeq + 1;
-        const envelope = normalizeEngineLine(options.engineId, payload, lineSeq);
-        if (envelope) {
-          // The 1-based line number in events.ndjson is the authoritative replay cursor.
-          envelopes.push({ ...envelope, seq: lineSeq });
-        }
-        if (lineSeq > maxSeq) maxSeq = lineSeq;
-        break;
-      }
-      default:
-        break;
+  let lastSeq = options.afterSeq;
+  if (end) {
+    const lines = new TextDecoder('utf-8', { fatal: true })
+      .decode(bytes.subarray(0, end - 1))
+      .split('\n');
+    for (const line of lines) {
+      lastSeq++;
+      const envelope = normalizeEngineLine(options.engineId, line, lastSeq);
+      if (envelope) envelopes.push({ ...envelope, seq: lastSeq });
     }
   }
-
-  const reconciledState: SshCodingAgentLifecycleState =
-    status === 'running' && !alive ? 'failed' : status;
-
+  const pid = Number(fields.get('PID'));
+  const alive = fields.get('ALIVE') === '1';
   return {
     sessionId: options.sessionId,
+    supervisor: parseSupervisor(fields.get('SUPERVISOR') ?? ''),
+    pid: Number.isSafeInteger(pid) && pid > 0 ? pid : null,
     alive,
-    supervisor,
-    pid,
-    state: reconciledState,
-    lastSeq: Math.max(maxSeq, options.afterSeq),
+    state: status === 'running' && !alive ? 'failed' : parseSessionState(status),
+    lastSeq,
     envelopes,
-    truncated: totalLines > Math.max(maxSeq, options.afterSeq),
+    bytesRead: page.length,
+    remainder: bytes.slice(end),
+    totalBytes: total,
   };
 }
 
@@ -493,13 +492,14 @@ export function parseBridgeListSessionsOutput(stdout: string): RemoteBridgeSessi
       if (!sessionId || !isCodingAgentEngineId(rawEngineId)) continue;
       validateSafeSessionId(sessionId);
       const rawMode = parsed.permissionMode;
-      const permissionMode: SshCodingAgentPermissionMode =
+      const permissionMode: SshCodingAgentPermissionMode | undefined =
         rawMode === 'ask' ||
         rawMode === 'auto-edit' ||
         rawMode === 'plan' ||
         rawMode === 'read-only'
           ? rawMode
-          : 'ask';
+          : undefined;
+      if (!permissionMode) continue;
       const rawEffort = parsed.reasoningEffort;
       const reasoningEffort: SshCodingAgentReasoningEffort | undefined =
         rawEffort === 'low' || rawEffort === 'medium' || rawEffort === 'high' || rawEffort === 'max'
@@ -538,49 +538,50 @@ export function parseBridgeListSessionsOutput(stdout: string): RemoteBridgeSessi
   return [...sessions].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
 }
 
-/** Sends a graceful interrupt (`SIGINT`) or forced termination (`SIGTERM` + `tmux kill-session`). */
+/** The runner owns reaping and final event publication. Never signal the wrapper itself. */
 export function buildBridgeStopCommand(options: { sessionId: string; force?: boolean }): string {
-  const sessionId = validateSafeSessionId(options.sessionId);
-  const dir = sessionDirExpr(sessionId);
-  const tmuxName = tmuxSessionName(sessionId);
-  const signal = options.force ? 'TERM' : 'INT';
-
-  return [
-    'set +e',
-    `DIR=${dir}`,
-    'if [ -f "$DIR/pid" ]; then',
-    '  PID=$(cat "$DIR/pid" 2>/dev/null | head -n 1)',
-    `  if [ -n "$PID" ]; then kill -${signal} "$PID" 2>/dev/null || true; fi`,
-    'fi',
-    options.force
-      ? `if command -v tmux >/dev/null 2>&1; then tmux kill-session -t ${escapePosixShellArg(tmuxName)} 2>/dev/null || true; fi`
-      : `if command -v tmux >/dev/null 2>&1 && tmux has-session -t ${escapePosixShellArg(tmuxName)} 2>/dev/null; then tmux send-keys -t ${escapePosixShellArg(tmuxName)} C-c 2>/dev/null || true; fi`,
-    options.force
-      ? 'if [ -d "$DIR" ]; then printf "stopped\\n" > "$DIR/status"; rm -f "$DIR/pid"; fi'
-      : 'if [ -d "$DIR" ]; then printf "idle\\n" > "$DIR/status"; fi',
-    `printf '%s\\n' ${escapePosixShellArg(BRIDGE_BEGIN_MARKER)}`,
-    'printf "STOPPED|1\\n"',
-    `printf '%s\\n' ${escapePosixShellArg(BRIDGE_END_MARKER)}`,
-  ].join('\n');
+  const dir = sessionDirExpr(validateSafeSessionId(options.sessionId));
+  return `set -e
+DIR=${dir}
+RUN="$DIR/run"
+if [ -d "$RUN" ]; then
+  for n in 1 2 3 4 5; do
+    if [ ! -d "$RUN" ] || [ -s "$RUN/target" ]; then break; fi
+    sleep 1
+  done
+  if [ -d "$RUN" ]; then
+    PID=$(cat "$RUN/pid")
+    case "$PID" in ''|0*|1|*[!0-9]*) exit 1 ;; esac
+    kill -0 "$PID" 2>/dev/null || exit 1
+    TARGET=$(cat "$RUN/target")
+    ID=\${TARGET#-}
+    case "$ID" in ''|0*|1|*[!0-9]*) exit 1 ;; esac
+    touch "$RUN/cancel"
+    if kill -0 "$TARGET" 2>/dev/null; then
+      kill -TERM "$TARGET" 2>/dev/null || ! kill -0 "$TARGET" 2>/dev/null
+      for n in 1 2 3; do
+        if ! kill -0 "$TARGET" 2>/dev/null; then break; fi
+        sleep 1
+      done
+      if kill -0 "$TARGET" 2>/dev/null; then
+        kill -KILL "$TARGET" 2>/dev/null || ! kill -0 "$TARGET" 2>/dev/null
+      fi
+    fi
+    for n in 1 2 3 4 5; do
+      if [ ! -d "$RUN" ] && ! kill -0 "$TARGET" 2>/dev/null; then break; fi
+      sleep 1
+    done
+    if kill -0 "$TARGET" 2>/dev/null || [ -d "$RUN" ]; then exit 1; fi
+  fi
+elif [ -d "$DIR" ]; then
+  case "$(cat "$DIR/status")" in idle|completed|stopped|failed) ;; *) exit 1 ;; esac
+fi
+if [ -d "$DIR" ]; then printf '%s\\n' ${options.force ? 'stopped' : 'idle'} > "$DIR/status"; fi
+printf 'STOPPED|1\\n'`;
 }
 
-/** Terminates any running supervisor and permanently deletes the remote session state directory. */
 export function buildBridgeDeleteSessionCommand(options: { sessionId: string }): string {
-  const sessionId = validateSafeSessionId(options.sessionId);
-  const dir = sessionDirExpr(sessionId);
-  const tmuxName = tmuxSessionName(sessionId);
-
-  return [
-    'set +e',
-    `DIR=${dir}`,
-    'if [ -f "$DIR/pid" ]; then',
-    '  PID=$(cat "$DIR/pid" 2>/dev/null | head -n 1)',
-    '  if [ -n "$PID" ]; then kill -TERM "$PID" 2>/dev/null || true; fi',
-    'fi',
-    `if command -v tmux >/dev/null 2>&1; then tmux kill-session -t ${escapePosixShellArg(tmuxName)} 2>/dev/null || true; fi`,
-    'if [ -d "$DIR" ]; then rm -rf -- "$DIR"; fi',
-    `printf '%s\\n' ${escapePosixShellArg(BRIDGE_BEGIN_MARKER)}`,
-    'printf "DELETED|1\\n"',
-    `printf '%s\\n' ${escapePosixShellArg(BRIDGE_END_MARKER)}`,
-  ].join('\n');
+  return `${buildBridgeStopCommand({ ...options, force: true })}
+rm -rf -- "$DIR"
+printf 'DELETED|1\\n'`;
 }

@@ -2,6 +2,7 @@ import type { JsonValue } from '@/shared/contracts/agent';
 import type {
   SshCodingAgentConversation,
   SshCodingAgentConversationState,
+  SshCodingAgentPermissionMode,
   SshCodingAgentMessage,
   SshCodingAgentToolCall,
 } from '@/shared/contracts/sshCodingAgent';
@@ -15,6 +16,13 @@ import type {
   ConversationSnapshot,
   ResourceRead,
 } from '../contracts';
+
+export const PERMISSION_LABEL_KEYS = {
+  ask: 'sshCodingAgent.permission.ask',
+  'auto-edit': 'sshCodingAgent.permission.autoEdit',
+  plan: 'sshCodingAgent.permission.plan',
+  'read-only': 'sshCodingAgent.permission.readOnly',
+} as const satisfies Record<SshCodingAgentPermissionMode, string>;
 
 function toJsonValue(value: unknown): JsonValue {
   if (
@@ -210,72 +218,42 @@ export function createSshAgentConversationProjector(scope: string) {
               },
             ]
           : [],
-      interactions: conversation
-        ? state.pendingInteractions.map((pending) =>
-            pending.kind === 'approval'
-              ? {
-                  id: pending.id,
-                  kind: 'decision' as const,
-                  title: pending.title,
-                  ...(pending.toolName ? { toolName: pending.toolName } : {}),
-                  state: 'pending' as const,
-                  input: inlineResource({
-                    ...(pending.description ? { description: pending.description } : {}),
-                    ...(pending.input !== undefined ? { input: pending.input } : {}),
-                    ...(pending.diff
-                      ? {
-                          path: pending.diff.path,
-                          unifiedDiff: pending.diff.unifiedDiff,
-                          additions: pending.diff.additions,
-                          deletions: pending.diff.deletions,
-                        }
-                      : {}),
-                  })!,
-                  respond: wrapAction<ConversationInteractionResponse>((reply) => {
-                    if (reply.kind === 'approve') {
-                      return conversation.respond(pending.id, { kind: 'approve' });
-                    }
-                    if (reply.kind === 'deny') {
-                      return conversation.respond(pending.id, {
-                        kind: 'deny',
-                        reason: reply.reason,
-                      });
-                    }
-                    return Promise.reject(new Error('Unsupported approval response'));
-                  }),
-                }
-              : {
-                  id: pending.id,
-                  kind: 'question' as const,
-                  title: pending.title,
-                  state: 'pending' as const,
-                  input: {
-                    kind: 'inline' as const,
-                    value: {
-                      kind: 'question' as const,
-                      questions: pending.questions.map((item) => ({
-                        ...(item.header ? { header: item.header } : {}),
-                        question: item.question,
-                        multiple: Boolean(item.multiple),
-                        options: item.options.map((opt) => ({
-                          label: opt.label,
-                          ...(opt.description ? { description: opt.description } : {}),
-                        })),
-                      })),
-                    },
-                  },
-                  respond: wrapAction<ConversationInteractionResponse>((reply) => {
-                    if (reply.kind === 'answer') {
-                      return conversation.respond(pending.id, {
-                        kind: 'answer',
-                        answers: reply.answers,
-                      });
-                    }
-                    return Promise.reject(new Error('Unsupported question response'));
-                  }),
-                },
-          )
-        : [],
+      interactions:
+        conversation && state.capabilities.approvals
+          ? state.pendingInteractions
+              .filter((pending) => pending.kind === 'approval')
+              .map((pending) => ({
+                id: pending.id,
+                kind: 'decision' as const,
+                title: pending.title,
+                ...(pending.toolName ? { toolName: pending.toolName } : {}),
+                state: 'pending' as const,
+                input: inlineResource({
+                  ...(pending.description ? { description: pending.description } : {}),
+                  ...(pending.input !== undefined ? { input: pending.input } : {}),
+                  ...(pending.diff
+                    ? {
+                        path: pending.diff.path,
+                        unifiedDiff: pending.diff.unifiedDiff,
+                        additions: pending.diff.additions,
+                        deletions: pending.diff.deletions,
+                      }
+                    : {}),
+                })!,
+                respond: wrapAction<ConversationInteractionResponse>((reply) => {
+                  if (reply.kind === 'approve') {
+                    return conversation.respond(pending.id, { kind: 'approve' });
+                  }
+                  if (reply.kind === 'deny') {
+                    return conversation.respond(pending.id, {
+                      kind: 'deny',
+                      reason: reply.reason,
+                    });
+                  }
+                  return Promise.reject(new Error('Unsupported approval response'));
+                }),
+              }))
+          : [],
     };
   };
 }

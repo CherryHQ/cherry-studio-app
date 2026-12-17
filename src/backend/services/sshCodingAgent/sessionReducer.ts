@@ -29,7 +29,7 @@ export type SessionProjection = {
   pendingInteractions: readonly SshCodingAgentPendingInteraction[];
   queuedPrompts: readonly string[];
   slashCommands: readonly SshCodingAgentSlashCommand[];
-  lastError: { code?: string; message: string; recoverable?: boolean } | null;
+  lastError: { code?: string; message: string; exitCode?: number; recoverable?: boolean } | null;
 };
 
 /** Creates an empty initial projection hydrated with the engine's default slash catalog. */
@@ -315,6 +315,12 @@ function applyNormalizedEvent(
     }
 
     case 'interaction.request': {
+      if (
+        !getEngineDescriptor(base.engineId).capabilities.approvals ||
+        event.interaction.kind !== 'approval'
+      ) {
+        return base;
+      }
       const exists = base.pendingInteractions.some((item) => item.id === event.interaction.id);
       const nextPending = exists
         ? base.pendingInteractions.map((item) =>
@@ -347,15 +353,13 @@ function applyNormalizedEvent(
     case 'slash.catalog':
       return { ...base, slashCommands: event.commands };
 
-    case 'queue.updated':
-      return { ...base, queuedPrompts: event.queuedPrompts };
-
     case 'turn.completed':
       return {
         ...base,
         activeTurnId: null,
         ...(event.modelName ? { modelName: event.modelName } : {}),
-        state: deriveInteractionState(base.pendingInteractions, 'idle'),
+        state: base.lastError ? 'failed' : 'idle',
+        pendingInteractions: [],
         messages: finalizeStreamingMessages(base.messages, 'success', {
           modelName: event.modelName,
           usage: event.usage,
@@ -365,6 +369,7 @@ function applyNormalizedEvent(
     case 'turn.cancelled':
       return {
         ...base,
+        lastError: null,
         activeTurnId: null,
         pendingInteractions: [],
         state: 'idle',
@@ -374,11 +379,13 @@ function applyNormalizedEvent(
     case 'error':
       return {
         ...base,
-        activeTurnId: event.recoverable ? base.activeTurnId : null,
+        activeTurnId: null,
+        pendingInteractions: [],
         state: 'failed',
         lastError: {
           ...(event.code ? { code: event.code } : {}),
-          message: event.message,
+          message: base.lastError?.message ?? event.message,
+          exitCode: event.exitCode,
           ...(event.recoverable !== undefined ? { recoverable: event.recoverable } : {}),
         },
         messages: finalizeStreamingMessages(base.messages, 'error'),

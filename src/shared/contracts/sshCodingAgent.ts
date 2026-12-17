@@ -39,6 +39,7 @@ export type SshCodingAgentEngineCapabilities = {
   acpNative: boolean;
   resumeSession: boolean;
   steer: boolean;
+  approvals: boolean;
   queue: boolean;
   cancel: boolean;
   fileDiffs: boolean;
@@ -202,6 +203,10 @@ export type SshCodingAgentConversationPhase = 'loading' | 'current' | 'error' | 
 
 export type SshCodingAgentConversationState = {
   phase: SshCodingAgentConversationPhase;
+  capabilities: Pick<
+    SshCodingAgentEngineCapabilities,
+    'approvals' | 'permissionModes' | 'reasoningEfforts'
+  >;
   profileId: string;
   profileName: string;
   sessionId: string;
@@ -221,6 +226,7 @@ export type SshCodingAgentConversationState = {
   submitting: boolean;
   errorCode?: string;
   errorMessage?: string;
+  exitCode?: number;
 };
 
 export type SshCodingAgentSendMode = 'send' | 'steer' | 'queue';
@@ -240,7 +246,7 @@ export interface SshCodingAgentConversation {
   readonly sessionId: string;
   getState(): SshCodingAgentConversationState;
   subscribe(listener: () => void): () => void;
-  refresh(): Promise<void>;
+  refresh(): Promise<boolean>;
   send(text: string, mode?: SshCodingAgentSendMode): Promise<void>;
   cancel(): Promise<void>;
   respond(interactionId: string, response: SshCodingAgentInteractionResponse): Promise<void>;

@@ -11,7 +11,7 @@ function makeConversation(): jest.Mocked<SshCodingAgentConversation> {
     sessionId: 'ca_1',
     getState: jest.fn(),
     subscribe: jest.fn(() => () => {}),
-    refresh: jest.fn().mockResolvedValue(undefined),
+    refresh: jest.fn().mockResolvedValue(true),
     send: jest.fn().mockResolvedValue(undefined),
     cancel: jest.fn().mockResolvedValue(undefined),
     respond: jest.fn().mockResolvedValue(undefined),
@@ -30,6 +30,7 @@ describe('createSshAgentConversationProjector', () => {
       profileName: 'Build Box',
       sessionId: 'ca_1',
       engineId: 'claude-code',
+      capabilities: { approvals: false, permissionModes: ['auto-edit'], reasoningEfforts: [] },
       workingDirectory: '/srv/app',
       supervisor: 'tmux',
       permissionMode: 'auto-edit',
@@ -126,14 +127,15 @@ describe('createSshAgentConversationProjector', () => {
     });
   });
 
-  it('projects pending approvals and questions and forwards responses to the conversation', async () => {
+  it('only exposes supported ACP approvals and suppresses one-shot interactions', async () => {
     const conversation = makeConversation();
     const state: SshCodingAgentConversationState = {
       phase: 'current',
       profileId: 'prof-1',
       profileName: 'Build Box',
       sessionId: 'ca_1',
-      engineId: 'codex',
+      engineId: 'acp',
+      capabilities: { approvals: true, permissionModes: ['ask'], reasoningEfforts: [] },
       workingDirectory: '/srv/app',
       supervisor: 'nohup',
       permissionMode: 'ask',
@@ -170,26 +172,25 @@ describe('createSshAgentConversationProjector', () => {
     };
 
     const project = createSshAgentConversationProjector('prof-1:ca_1');
-    const snapshot = project(state, conversation, 'Codex · Build Box');
+    const snapshot = project(state, conversation, 'ACP · Build Box');
+    const cli = project(
+      {
+        ...state,
+        engineId: 'codex',
+        capabilities: { ...state.capabilities, approvals: false },
+      },
+      conversation,
+      'Codex · Build Box',
+    );
+    expect(cli.interactions).toEqual([]);
 
     expect(snapshot.executions).toHaveLength(1);
     expect(snapshot.executions[0].state).toBe('awaiting-approval');
-    expect(snapshot.interactions).toHaveLength(2);
+    expect(snapshot.interactions).toHaveLength(1);
     expect(snapshot.interactions[0].kind).toBe('decision');
-    expect(snapshot.interactions[1].kind).toBe('question');
 
     const approvalOutcome = await snapshot.interactions[0].respond?.execute({ kind: 'approve' });
     expect(approvalOutcome).toEqual({ state: 'applied', value: undefined });
     expect(conversation.respond).toHaveBeenCalledWith('appr_1', { kind: 'approve' });
-
-    const answerOutcome = await snapshot.interactions[1].respond?.execute({
-      kind: 'answer',
-      answers: { 'Which branch?': 'main' },
-    });
-    expect(answerOutcome).toEqual({ state: 'applied', value: undefined });
-    expect(conversation.respond).toHaveBeenCalledWith('q_1', {
-      kind: 'answer',
-      answers: { 'Which branch?': 'main' },
-    });
   });
 });

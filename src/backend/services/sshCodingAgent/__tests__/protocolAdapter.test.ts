@@ -1,6 +1,7 @@
 import {
   buildEngineTurnArgv,
   buildEngineTurnShellCommand,
+  listEngineSummaries,
   mapPermissionModeToEngineFlags,
   mapReasoningEffortToEngineFlags,
 } from '../engineCatalog';
@@ -13,10 +14,11 @@ import {
 
 describe('engineCatalog mappings', () => {
   it('maps normalized permission modes onto engine-specific CLI flags', () => {
-    expect(mapPermissionModeToEngineFlags('claude-code', 'ask')).toEqual([
-      '--permission-mode',
-      'default',
-    ]);
+    for (const engine of listEngineSummaries()) {
+      expect(engine.capabilities.steer).toBe(false);
+      expect(engine.capabilities.approvals).toBe(engine.id === 'acp');
+      if (engine.id !== 'acp') expect(engine.capabilities.permissionModes).not.toContain('ask');
+    }
     expect(mapPermissionModeToEngineFlags('claude-code', 'auto-edit')).toEqual([
       '--permission-mode',
       'acceptEdits',
@@ -28,33 +30,54 @@ describe('engineCatalog mappings', () => {
       'Edit,Write,Bash',
     ]);
 
-    expect(mapPermissionModeToEngineFlags('codex', 'ask')).toEqual([
-      '--ask-for-approval',
-      'on-request',
-    ]);
+    expect(() => mapPermissionModeToEngineFlags('codex', 'ask')).toThrow();
     expect(mapPermissionModeToEngineFlags('codex', 'auto-edit')).toEqual([
-      '--ask-for-approval',
-      'on-failure',
       '--sandbox',
       'workspace-write',
+      '-c',
+      'approval_policy="never"',
     ]);
     expect(mapPermissionModeToEngineFlags('codex', 'read-only')).toEqual([
-      '--ask-for-approval',
-      'never',
       '--sandbox',
       'read-only',
+      '-c',
+      'approval_policy="never"',
     ]);
+    const resumed = buildEngineTurnArgv({
+      engineId: 'codex',
+      prompt: 'Continue',
+      externalSessionId: 'thread_1',
+      permissionMode: 'read-only',
+    });
+    expect(resumed.indexOf('--sandbox')).toBeLessThan(resumed.indexOf('resume'));
+    expect(resumed).not.toContain('--ask-for-approval');
 
     expect(mapPermissionModeToEngineFlags('gemini-cli', 'auto-edit')).toEqual([
       '--approval-mode',
       'auto_edit',
     ]);
-    expect(mapPermissionModeToEngineFlags('opencode', 'plan')).toEqual(['--permission', 'plan']);
+    expect(() => mapPermissionModeToEngineFlags('opencode', 'plan')).toThrow();
+    for (const mode of ['read-only', 'auto-edit'] as const) {
+      const argv = buildEngineTurnArgv({
+        engineId: 'opencode',
+        prompt: 'Run',
+        permissionMode: mode,
+      });
+      expect(argv).not.toContain('--permission');
+      expect(argv[0]).toBe('env');
+      expect(JSON.parse(argv[1].slice('OPENCODE_PERMISSION='.length))).toMatchObject({
+        '*': 'deny',
+        bash: 'deny',
+        task: 'deny',
+        external_directory: 'deny',
+        edit: mode === 'auto-edit' ? 'allow' : 'deny',
+      });
+    }
     expect(mapPermissionModeToEngineFlags('qwen-code', 'auto-edit')).toEqual([
       '--approval-mode',
       'auto-edit',
     ]);
-    expect(mapPermissionModeToEngineFlags('acp', 'read-only')).toEqual([]);
+    expect(mapPermissionModeToEngineFlags('acp', 'ask')).toEqual([]);
   });
 
   it('maps reasoning effort onto Claude Code and Codex CLI flags', () => {
@@ -96,7 +119,7 @@ describe('engineCatalog mappings', () => {
 
     const shellCmd = buildEngineTurnShellCommand({
       engineId: 'codex',
-      permissionMode: 'plan',
+      permissionMode: 'read-only',
       reasoningEffort: 'medium',
       externalSessionId: 'thread_99',
     });
@@ -113,7 +136,7 @@ describe('engineCatalog mappings', () => {
     const opencodeDashArgv = buildEngineTurnArgv({
       engineId: 'opencode',
       prompt: '- fix bug in parser',
-      permissionMode: 'ask',
+      permissionMode: 'read-only',
     });
     expect(opencodeDashArgv.slice(-2)).toEqual(['--', '- fix bug in parser']);
 
@@ -121,7 +144,7 @@ describe('engineCatalog mappings', () => {
       buildEngineTurnArgv({
         engineId: 'claude-code',
         prompt: 'hello',
-        permissionMode: 'ask',
+        permissionMode: 'read-only',
         externalSessionId: '--dangerously-skip-permissions',
       }),
     ).toThrow(/external session ID/i);
@@ -132,6 +155,18 @@ describe('protocolAdapter', () => {
   const ts = '2026-12-17T10:00:00.000Z';
 
   it('normalizes ACP JSON-RPC 2.0 streaming chunks, tool diffs, slash catalogs, and permission requests', () => {
+    expect(
+      normalizeEngineLine(
+        'acp',
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: 'session/new',
+          result: { sessionId: 'engine-session' },
+        }),
+        1,
+        ts,
+      )?.event,
+    ).toMatchObject({ type: 'session.started', externalSessionId: 'engine-session' });
     const text = normalizeEngineLine(
       'acp',
       JSON.stringify({
@@ -221,12 +256,12 @@ describe('protocolAdapter', () => {
     expect(commands?.event).toEqual({
       type: 'slash.catalog',
       commands: [
-        { name: '/compact', description: 'Compact context', supportsInSession: true },
+        { name: '/compact', description: 'Compact context', supportsInSession: false },
         {
           name: '/deploy',
           description: 'Deploy preview',
           argumentHint: '<env>',
-          supportsInSession: true,
+          supportsInSession: false,
         },
       ],
     });
@@ -255,7 +290,7 @@ describe('protocolAdapter', () => {
     }
   });
 
-  it('normalizes Claude Code stream-json events including Edit diff synthesis and control requests', () => {
+  it('normalizes Claude Code stream-json events with Edit diff synthesis and no interactive controls', () => {
     const init = normalizeEngineLine(
       'claude-code',
       JSON.stringify({
@@ -326,10 +361,7 @@ describe('protocolAdapter', () => {
       3,
       ts,
     );
-    expect(questionReq?.event.type).toBe('interaction.request');
-    if (questionReq?.event.type === 'interaction.request') {
-      expect(questionReq.event.interaction.kind).toBe('question');
-    }
+    expect(questionReq).toBeNull();
 
     const multiBlock = normalizeEngineLine(
       'claude-code',
@@ -357,7 +389,7 @@ describe('protocolAdapter', () => {
       sessionId: 'ca_multi',
       engineId: 'claude-code',
       workingDirectory: '/repo',
-      permissionMode: 'ask',
+      permissionMode: 'read-only',
     });
     projection = applyNormalizedEnvelope(projection, multiBlock!);
     expect(projection.messages).toHaveLength(1);
@@ -425,7 +457,38 @@ describe('protocolAdapter', () => {
       4,
       ts,
     );
-    expect(opencodePerm?.event.type).toBe('interaction.request');
+    expect(opencodePerm).toBeNull();
+
+    let openCode = createInitialSessionProjection({
+      sessionId: 'local',
+      engineId: 'opencode',
+      workingDirectory: '.',
+      permissionMode: 'read-only',
+    });
+    for (const [index, entry] of [
+      { type: 'text', part: { text: 'Remote answer' } },
+      {
+        type: 'tool_use',
+        part: { callID: 'call1', tool: 'read', state: { status: 'completed', output: 'ok' } },
+      },
+      { type: 'step_finish', part: { reason: 'tool-calls' } },
+    ].entries()) {
+      const event = normalizeEngineLine(
+        'opencode',
+        JSON.stringify({ ...entry, sessionID: 'ses_1' }),
+        index + 1,
+        ts,
+      );
+      openCode = applyNormalizedEnvelope(openCode, event!);
+    }
+    expect(openCode.externalSessionId).toBe('ses_1');
+    expect(openCode.state).toBe('running');
+    expect(openCode.messages[0].parts[0]).toMatchObject({ text: 'Remote answer' });
+    expect(openCode.messages[0].tools[0]).toMatchObject({
+      id: 'call1',
+      name: 'read',
+      state: 'completed',
+    });
 
     const qwenFinish = normalizeEngineLine(
       'qwen-code',
@@ -447,7 +510,7 @@ describe('protocolAdapter', () => {
   it('applies envelopes monotonically so replayed cursors never duplicate text or tools', () => {
     let projection = createInitialSessionProjection({
       sessionId: 'ca_1',
-      engineId: 'claude-code',
+      engineId: 'acp',
       workingDirectory: '/repo',
       permissionMode: 'ask',
     });

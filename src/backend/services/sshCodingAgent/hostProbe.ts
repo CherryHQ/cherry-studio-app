@@ -92,12 +92,14 @@ export function buildHostProbeCommand(options: HostProbeCommandOptions = {}): st
         authChecks.push(`[ -n "\${${envVar}:-}" ]`);
       }
     }
+    const configChecks: string[] = [];
     for (const configPath of descriptor.authConfigPaths) {
       const expandedHome = configPath.startsWith('$HOME/')
         ? `"$HOME"/${escapePosixShellArg(configPath.slice('$HOME/'.length))}`
         : escapePosixShellArg(configPath);
-      authChecks.push(`[ -s ${expandedHome} ]`);
+      configChecks.push(`[ -s ${expandedHome} ]`);
     }
+    const configCondition = configChecks.join(' || ') || 'false';
     const authCondition = authChecks.length > 0 ? authChecks.join(' || ') : 'false';
 
     lines.push(
@@ -106,7 +108,7 @@ export function buildHostProbeCommand(options: HostProbeCommandOptions = {}): st
       `  printf "ENGINE|${engineId}|path|%s\\n" "$BIN"`,
       `  VER=$("$BIN" ${versionFlags} 2>/dev/null | head -n 1 | tr "\\r\\n" "  ")`,
       `  printf "ENGINE|${engineId}|version|%s\\n" "$VER"`,
-      `  if ${authCondition}; then printf "ENGINE|${engineId}|auth|authenticated\\n"; else printf "ENGINE|${engineId}|auth|needs-login\\n"; fi`,
+      `  if ${authCondition}; then printf "ENGINE|${engineId}|auth|authenticated\\n"; elif ${configCondition}; then printf "ENGINE|${engineId}|auth|unknown\\n"; else printf "ENGINE|${engineId}|auth|needs-login\\n"; fi`,
       'else',
       `  printf "ENGINE|${engineId}|installed|0\\n"`,
       `  printf "ENGINE|${engineId}|auth|unknown\\n"`,

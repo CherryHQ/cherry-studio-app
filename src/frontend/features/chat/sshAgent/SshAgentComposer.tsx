@@ -11,32 +11,26 @@ import {
   useToast,
 } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useSshAgentComposerDraft } from '@/frontend/appShell/conversation/sshAgent';
+import {
+  PERMISSION_LABEL_KEYS,
+  useSshAgentComposerDraft,
+} from '@/frontend/appShell/conversation/sshAgent';
 import {
   ComposerSurface,
   useComposerActions,
   useComposerState,
 } from '@/frontend/components/Composer';
 import {
-  SSH_CODING_AGENT_PERMISSION_MODES,
   type SshCodingAgentConversation,
   type SshCodingAgentConversationState,
   type SshCodingAgentModule,
-  type SshCodingAgentPermissionMode,
   type SshCodingAgentSendMode,
 } from '@/shared/contracts/sshCodingAgent';
 
 import { ChatInputSurface } from '../components/ChatInput';
-
-const PERMISSION_LABEL_KEYS = {
-  ask: 'sshCodingAgent.permission.ask',
-  'auto-edit': 'sshCodingAgent.permission.autoEdit',
-  plan: 'sshCodingAgent.permission.plan',
-  'read-only': 'sshCodingAgent.permission.readOnly',
-} as const satisfies Record<SshCodingAgentPermissionMode, string>;
 
 export function SshAgentComposer({
   conversation,
@@ -55,7 +49,6 @@ export function SshAgentComposer({
   const { toast } = useToast();
   const { draft } = useComposerState();
   const { setDraft } = useComposerActions();
-  const [busyMode, setBusyMode] = useState<'steer' | 'queue'>('steer');
   const lifetime = useSshAgentComposerDraft({ module, draftKey, draft });
 
   const isStreaming =
@@ -64,7 +57,7 @@ export function SshAgentComposer({
     state.lifecycleState === 'awaiting-approval' ||
     state.lifecycleState === 'awaiting-input';
 
-  const canSend = state.phase !== 'retired' && !state.submitting && Boolean(draft.trim());
+  const canSend = state.phase === 'current' && !state.submitting && Boolean(draft.trim());
 
   const slashItems = useMemo<readonly MenuItem[]>(
     () => [
@@ -76,25 +69,7 @@ export function SshAgentComposer({
           setDraft(insertion);
         },
       })),
-      ...(isStreaming
-        ? [
-            {
-              id: 'mode-steer',
-              group: 'busyMode',
-              checked: busyMode === 'steer',
-              label: t('sshCodingAgent.sendMode.steer'),
-              onPress: () => setBusyMode('steer'),
-            },
-            {
-              id: 'mode-queue',
-              group: 'busyMode',
-              checked: busyMode === 'queue',
-              label: t('sshCodingAgent.sendMode.queue'),
-              onPress: () => setBusyMode('queue'),
-            },
-          ]
-        : []),
-      ...SSH_CODING_AGENT_PERMISSION_MODES.map((mode) => ({
+      ...state.capabilities.permissionModes.map((mode) => ({
         id: `perm:${mode}`,
         group: 'permission',
         checked: state.permissionMode === mode,
@@ -109,9 +84,8 @@ export function SshAgentComposer({
       })),
     ],
     [
-      busyMode,
+      state.capabilities.permissionModes,
       conversation,
-      isStreaming,
       lifetime,
       setDraft,
       state.permissionMode,
@@ -122,7 +96,7 @@ export function SshAgentComposer({
   );
 
   const handleSend = async ({ text }: { text: string }) => {
-    const sendMode: SshCodingAgentSendMode = isStreaming ? busyMode : 'send';
+    const sendMode: SshCodingAgentSendMode = isStreaming ? 'queue' : 'send';
     await conversation.send(text, sendMode);
     if (lifetime.current) {
       module.clearDraft(draftKey);
@@ -151,7 +125,7 @@ export function SshAgentComposer({
         </Inline>
       ) : null}
 
-      {state.errorCode && state.phase !== 'loading' ? (
+      {state.errorCode && state.phase === 'current' && state.lifecycleState !== 'failed' ? (
         <ComposerNotice.Retry
           title={t('sshCodingAgent.connectionLost')}
           description={t('sshCodingAgent.reconnectDescription', { seq: state.lastSeq })}
@@ -175,23 +149,24 @@ export function SshAgentComposer({
           onStop={handleStop}
           placeholder={
             isStreaming
-              ? t(
-                  busyMode === 'steer'
-                    ? 'sshCodingAgent.composer.steerPlaceholder'
-                    : 'sshCodingAgent.composer.queuePlaceholder',
-                )
+              ? t('sshCodingAgent.composer.queuePlaceholder')
               : t('sshCodingAgent.composer.placeholder')
           }
           leadingAction={
-            <ActionMenu items={slashItems}>
-              <Composer.Action
-                accessibilityLabel={t('sshCodingAgent.slashMenu')}
-                transparent
-                testID="ssh-agent-slash-trigger"
-              >
-                <Glyph icon={TerminalIcon} size="action" />
-              </Composer.Action>
-            </ActionMenu>
+            !isStreaming &&
+            state.phase === 'current' &&
+            !state.submitting &&
+            slashItems.length > 0 ? (
+              <ActionMenu items={slashItems}>
+                <Composer.Action
+                  accessibilityLabel={t('sshCodingAgent.slashMenu')}
+                  transparent
+                  testID="ssh-agent-slash-trigger"
+                >
+                  <Glyph icon={TerminalIcon} size="action" />
+                </Composer.Action>
+              </ActionMenu>
+            ) : undefined
           }
           trailingAction={
             <Composer.Action

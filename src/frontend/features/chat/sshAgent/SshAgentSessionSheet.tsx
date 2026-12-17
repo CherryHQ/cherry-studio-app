@@ -12,21 +12,13 @@ import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { PERMISSION_LABEL_KEYS } from '@/frontend/appShell/conversation/sshAgent';
 import {
-  SSH_CODING_AGENT_PERMISSION_MODES,
-  SSH_CODING_AGENT_REASONING_EFFORTS,
   type SshCodingAgentConversation,
   type SshCodingAgentConversationState,
   type SshCodingAgentPermissionMode,
   type SshCodingAgentReasoningEffort,
 } from '@/shared/contracts/sshCodingAgent';
-
-const PERMISSION_LABEL_KEYS = {
-  ask: 'sshCodingAgent.permission.ask',
-  'auto-edit': 'sshCodingAgent.permission.autoEdit',
-  plan: 'sshCodingAgent.permission.plan',
-  'read-only': 'sshCodingAgent.permission.readOnly',
-} as const satisfies Record<SshCodingAgentPermissionMode, string>;
 
 const EFFORT_LABEL_KEYS = {
   low: 'sshCodingAgent.effort.low',
@@ -57,6 +49,13 @@ export function SshAgentSessionSheet({
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
 
+  const settingsDisabled =
+    busy ||
+    state.submitting ||
+    state.phase !== 'current' ||
+    !['idle', 'completed', 'stopped', 'failed'].includes(state.lifecycleState);
+  const { permissionModes, reasoningEfforts } = state.capabilities;
+
   const handlePermissionChange = async (mode: SshCodingAgentPermissionMode) => {
     if (mode === state.permissionMode || busy) return;
     setBusy(true);
@@ -85,8 +84,12 @@ export function SshAgentSessionSheet({
     if (busy) return;
     setBusy(true);
     try {
-      await conversation.refresh();
-      toast.show({ label: t('sshCodingAgent.resynced'), variant: 'success' });
+      const success = await conversation.refresh();
+      toast.show(
+        success
+          ? { label: t('sshCodingAgent.resynced'), variant: 'success' }
+          : { label: t('sshCodingAgent.error.resyncFailed'), variant: 'danger' },
+      );
     } catch {
       toast.show({ label: t('sshCodingAgent.error.resyncFailed'), variant: 'danger' });
     } finally {
@@ -149,37 +152,43 @@ export function SshAgentSessionSheet({
             />
           </Section>
 
+          {state.lifecycleState === 'failed' && state.errorMessage ? (
+            <Typography.Caption selectable>{state.errorMessage}</Typography.Caption>
+          ) : null}
+
           <ContentStack gap="compact">
             <Typography.Compact emphasis="medium">
               {t('sshCodingAgent.permission.title')}
             </Typography.Compact>
             <Tabs<SshCodingAgentPermissionMode>
               accessibilityLabel={t('sshCodingAgent.permission.title')}
-              items={SSH_CODING_AGENT_PERMISSION_MODES.map((mode) => ({
+              items={permissionModes.map((mode) => ({
                 value: mode,
                 label: t(PERMISSION_LABEL_KEYS[mode]),
-                disabled: busy,
+                disabled: settingsDisabled,
               }))}
               value={state.permissionMode}
               onValueChange={(mode) => void handlePermissionChange(mode)}
             />
           </ContentStack>
 
-          <ContentStack gap="compact">
-            <Typography.Compact emphasis="medium">
-              {t('sshCodingAgent.effort.title')}
-            </Typography.Compact>
-            <Tabs<SshCodingAgentReasoningEffort>
-              accessibilityLabel={t('sshCodingAgent.effort.title')}
-              items={SSH_CODING_AGENT_REASONING_EFFORTS.map((effort) => ({
-                value: effort,
-                label: t(EFFORT_LABEL_KEYS[effort]),
-                disabled: busy,
-              }))}
-              value={state.reasoningEffort ?? 'medium'}
-              onValueChange={(effort) => void handleEffortChange(effort)}
-            />
-          </ContentStack>
+          {reasoningEfforts.length > 0 ? (
+            <ContentStack gap="compact">
+              <Typography.Compact emphasis="medium">
+                {t('sshCodingAgent.effort.title')}
+              </Typography.Compact>
+              <Tabs<SshCodingAgentReasoningEffort>
+                accessibilityLabel={t('sshCodingAgent.effort.title')}
+                items={reasoningEfforts.map((effort) => ({
+                  value: effort,
+                  label: t(EFFORT_LABEL_KEYS[effort]),
+                  disabled: settingsDisabled,
+                }))}
+                value={state.reasoningEffort ?? 'medium'}
+                onValueChange={(effort) => void handleEffortChange(effort)}
+              />
+            </ContentStack>
+          ) : null}
 
           <Inline gap="compact">
             <ContentStack size="remaining">

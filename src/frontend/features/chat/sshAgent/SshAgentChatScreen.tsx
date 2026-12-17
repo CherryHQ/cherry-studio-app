@@ -158,7 +158,9 @@ export function SshAgentChatScreen() {
     initialScrollTarget: 'end',
     loadOlder: noPage,
     loadNewer: noPage,
-    retry: () => conversation?.refresh() ?? Promise.resolve(),
+    retry: async () => {
+      await conversation?.refresh();
+    },
   };
 
   const handleStartNewSession = useCallback(async () => {
@@ -176,7 +178,7 @@ export function SshAgentChatScreen() {
         profileId: target.profileId,
         engineId: resolvedEngineId,
         workingDirectory: state?.workingDirectory ?? profile?.remoteDirectory ?? '.',
-        permissionMode: state?.permissionMode ?? 'ask',
+        permissionMode: state?.permissionMode,
       });
       openSshAgent({
         profileId: target.profileId,
@@ -347,8 +349,14 @@ export function SshAgentChatScreen() {
                 </Composer.Clearance>
               )}
 
-              {state.lifecycleState === 'failed' && state.errorMessage ? (
-                <ComposerNotice variant="failure">{state.errorMessage}</ComposerNotice>
+              {state.lifecycleState === 'failed' ? (
+                <ComposerNotice variant="failure">
+                  {state.exitCode === 127
+                    ? t('sshCodingAgent.notInstalled')
+                    : state.exitCode !== undefined
+                      ? t('ssh.command.exit', { code: state.exitCode })
+                      : t('sshCodingAgent.error.runFailed')}
+                </ComposerNotice>
               ) : null}
             </ComposerDismissArea>
 

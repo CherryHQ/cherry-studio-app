@@ -25,6 +25,9 @@ describe('hostProbe', () => {
       expect(cmd).toContain('[ -n "${ANTHROPIC_API_KEY:-}" ]');
       expect(cmd).toContain('[ -n "${OPENAI_API_KEY:-}" ]');
       expect(cmd).toContain('[ -s "$HOME"/\'.claude.json\' ]');
+      expect(cmd).toContain(
+        `elif [ -s "$HOME"/'.codex/auth.json' ] || [ -s "$HOME"/'.codex/config.toml' ]; then printf "ENGINE|codex|auth|unknown`,
+      );
       expect(cmd).not.toMatch(/\bcat\b/);
       expect(cmd).not.toMatch(/\bprintenv\b/);
       expect(cmd).not.toContain('echo "$ANTHROPIC_API_KEY"');

@@ -47,12 +47,13 @@ import {
   buildBridgePollCommand,
   buildBridgeSendControlCommand,
   buildBridgeStopCommand,
+  buildBridgeUpdateSettingsCommand,
+  POLL_BYTES,
   parseBridgeListSessionsOutput,
   parseBridgePollOutput,
 } from './bridgeSupervisor';
-import { getEngineDescriptor, listEngineSummaries } from './engineCatalog';
+import { getEngineDescriptor, listEngineSummaries, validatePermissionMode } from './engineCatalog';
 import { buildHostProbeCommand, parseHostProbeOutput } from './hostProbe';
-import type { ClientControlPayload } from './protocolAdapter';
 import {
   applyNormalizedEnvelope,
   createInitialSessionProjection,
@@ -113,7 +114,8 @@ type ManagedSession = {
   errorMessage?: string;
   refCount: number;
   pollTimer?: ReturnType<typeof setTimeout>;
-  inFlightPoll?: Promise<void>;
+  inFlightPoll?: Promise<boolean>;
+  eventOffset: number;
   backgroundTurn?: BackgroundReplyTurn;
   listeners: Set<() => void>;
   cachedState?: SshCodingAgentConversationState;
@@ -157,6 +159,7 @@ function buildConversationState(managed: ManagedSession): SshCodingAgentConversa
     const { projection } = managed;
     managed.cachedState = {
       phase: managed.phase,
+      capabilities: getEngineDescriptor(managed.engineId).capabilities,
       profileId: managed.profileId,
       profileName: managed.profileName,
       sessionId: managed.sessionId,
@@ -175,6 +178,7 @@ function buildConversationState(managed: ManagedSession): SshCodingAgentConversa
       slashCommands: projection.slashCommands,
       submitting: managed.submitting,
       ...(managed.errorCode ? { errorCode: managed.errorCode } : {}),
+      exitCode: projection.lastError?.exitCode,
       ...(managed.errorMessage ? { errorMessage: managed.errorMessage } : {}),
     };
   }
@@ -335,7 +339,11 @@ export class SshCodingAgentRuntime implements SshCodingAgentModule {
     const workingDirectory = validatePosixWorkingDirectory(
       input.workingDirectory?.trim() || profile.remoteDirectory || '.',
     );
-    const permissionMode: SshCodingAgentPermissionMode = input.permissionMode ?? 'ask';
+    const descriptor = getEngineDescriptor(input.engineId);
+    const permissionMode = validatePermissionMode(
+      input.engineId,
+      input.permissionMode ?? descriptor.capabilities.permissionModes[0],
+    );
     const customAcpArgv =
       input.engineId === 'acp'
         ? validateCustomAcpArgv(tokenizeCommandArgv(input.customAcpCommand ?? ''))
@@ -361,7 +369,7 @@ export class SshCodingAgentRuntime implements SshCodingAgentModule {
         cwd: workingDirectory,
         timeout_seconds: CONTROL_TIMEOUT_SECONDS,
       },
-      { signal, requireZeroExit: true },
+      { signal },
     );
 
     const summary: SshCodingAgentSessionSummary = {
@@ -392,22 +400,26 @@ export class SshCodingAgentRuntime implements SshCodingAgentModule {
 
   stopSession = async (profileId: string, sessionId: string, force = false): Promise<void> => {
     const profile = await this.resolveVerifiedProfile(profileId);
-    await this.executeSerialized(profile, {
+    const result = await this.runSshCommand(profile, {
       command: buildBridgeStopCommand({ sessionId, force }),
       timeout_seconds: CONTROL_TIMEOUT_SECONDS,
     });
+    if (!result.stdout.split(/\r?\n/).includes('STOPPED|1')) throw new SshError('command');
     const managed = this.sessions.get(sessionKey(profileId, sessionId));
     const nextState: SshCodingAgentLifecycleState = force ? 'stopped' : 'idle';
     if (managed) {
+      this.clearPollTimer(managed);
       managed.alive = false;
       managed.projection = {
         ...managed.projection,
         state: nextState,
         activeTurnId: null,
         pendingInteractions: [],
+        queuedPrompts: [],
       };
       this.finishBackgroundTurn(managed, 'cancelled');
       this.emitSessionUpdate(managed);
+      this.schedulePoll(managed, 0);
     }
     this.patchHostSessionSummary(profileId, sessionId, {
       state: nextState,
@@ -467,6 +479,7 @@ export class SshCodingAgentRuntime implements SshCodingAgentModule {
         }),
         phase: 'loading',
         hydrated: Boolean(summary),
+        eventOffset: 0,
         alive: false,
         submitting: false,
         refCount: 0,
@@ -655,9 +668,10 @@ export class SshCodingAgentRuntime implements SshCodingAgentModule {
         }
       });
     this.profileQueues.set(profile.id, run);
-    void run.finally(() => {
+    const clearQueue = () => {
       if (this.profileQueues.get(profile.id) === run) this.profileQueues.delete(profile.id);
-    });
+    };
+    void run.then(clearQueue, clearQueue);
     return run;
   }
 
@@ -666,35 +680,20 @@ export class SshCodingAgentRuntime implements SshCodingAgentModule {
     input: SshCommandInput,
     options?: {
       signal?: AbortSignal;
-      requireZeroExit?: boolean;
+      allowTruncated?: boolean;
       fallbackError?: 'command' | 'connection';
     },
   ): Promise<SshCommandResult> {
     const result = await this.executeSerialized(profile, input, options?.signal);
-    const failedExit = options?.requireZeroExit && (result.exitCode ?? 0) !== 0;
-    if (result.state !== 'exited' || result.error || failedExit) {
+    if (
+      result.state !== 'exited' ||
+      result.error ||
+      result.exitCode !== 0 ||
+      (result.truncated && !options?.allowTruncated)
+    ) {
       throw new SshError(result.error ?? options?.fallbackError ?? 'command');
     }
     return result;
-  }
-
-  private async sendControl(
-    profile: SshProfile,
-    sessionId: string,
-    payload: ClientControlPayload,
-    options?: { ignoreError?: boolean },
-  ): Promise<void> {
-    const control = buildBridgeSendControlCommand({ sessionId, payload });
-    const promise = this.runSshCommand(profile, {
-      command: control.command,
-      stdin: control.stdin,
-      timeout_seconds: CONTROL_TIMEOUT_SECONDS,
-    });
-    if (options?.ignoreError) {
-      await promise.catch(() => {});
-      return;
-    }
-    await promise;
   }
 
   private async fetchSessionsForProfile(
@@ -715,44 +714,6 @@ export class SshCodingAgentRuntime implements SshCodingAgentModule {
     });
   }
 
-  private async sendInFlightControl(
-    profile: SshProfile,
-    managed: ManagedSession,
-    text: string,
-    mode: 'queue' | 'steer',
-  ): Promise<void> {
-    const requestId = makeSafeId('req');
-    let payload: ClientControlPayload;
-    if (mode === 'steer' && text.startsWith('/')) {
-      const spaceIndex = text.search(/\s/);
-      const command = spaceIndex === -1 ? text : text.slice(0, spaceIndex);
-      const args = spaceIndex === -1 ? undefined : text.slice(spaceIndex + 1).trim() || undefined;
-      payload = { kind: 'slash_command', requestId, command, ...(args ? { args } : {}) };
-    } else {
-      payload = {
-        kind: 'prompt',
-        requestId,
-        text,
-        mode,
-        permissionMode: managed.projection.permissionMode,
-        ...(managed.projection.reasoningEffort
-          ? { reasoningEffort: managed.projection.reasoningEffort }
-          : {}),
-      };
-    }
-
-    await this.sendControl(profile, managed.sessionId, payload);
-    if (mode === 'queue') {
-      managed.projection = {
-        ...managed.projection,
-        queuedPrompts: [...managed.projection.queuedPrompts, text],
-      };
-    }
-    managed.submitting = false;
-    this.emitSessionUpdate(managed);
-    if (mode === 'steer') this.schedulePoll(managed, 300);
-  }
-
   private async sendPrompt(
     managed: ManagedSession,
     rawText: string,
@@ -760,23 +721,23 @@ export class SshCodingAgentRuntime implements SshCodingAgentModule {
   ): Promise<void> {
     const text = rawText.trim();
     if (!text) return;
-    const profile = await this.resolveVerifiedProfile(managed.profileId);
-    managed.profileRevision = profile.revision;
-    managed.profileName = profile.name;
+    if (managed.phase !== 'current' || managed.submitting || mode === 'steer') {
+      throw new SshError('command');
+    }
+    if (isActiveLifecycleState(managed.projection.state)) {
+      if (mode !== 'queue') throw new SshError('busy');
+      managed.projection = {
+        ...managed.projection,
+        queuedPrompts: [...managed.projection.queuedPrompts, text],
+      };
+      this.emitSessionUpdate(managed);
+      return;
+    }
     managed.submitting = true;
-    managed.errorCode = undefined;
-    managed.errorMessage = undefined;
     this.emitSessionUpdate(managed);
-
     try {
-      if (
-        isActiveLifecycleState(managed.projection.state) &&
-        (mode === 'queue' || mode === 'steer')
-      ) {
-        await this.sendInFlightControl(profile, managed, text, mode);
-        return;
-      }
-
+      const profile = await this.resolveVerifiedProfile(managed.profileId);
+      if (profile.revision !== managed.profileRevision) throw new SshError('cancelled');
       const turnId = makeSafeId('turn');
       const dispatch = buildBridgeDispatchTurnCommand({
         sessionId: managed.sessionId,
@@ -791,21 +752,24 @@ export class SshCodingAgentRuntime implements SshCodingAgentModule {
         customAcpArgv: managed.customAcpArgv,
       });
 
-      await this.runSshCommand(
-        profile,
-        {
-          command: dispatch.command,
-          stdin: dispatch.stdin,
-          cwd: managed.projection.workingDirectory,
-          timeout_seconds: CONTROL_TIMEOUT_SECONDS,
-        },
-        { requireZeroExit: true },
-      );
+      await this.runSshCommand(profile, {
+        command: dispatch.command,
+        stdin: dispatch.stdin,
+        cwd: managed.projection.workingDirectory,
+        timeout_seconds: CONTROL_TIMEOUT_SECONDS,
+      });
 
       managed.phase = 'current';
       managed.alive = true;
       managed.submitting = false;
-      managed.projection = { ...managed.projection, state: 'running', activeTurnId: turnId };
+      managed.errorCode = undefined;
+      managed.errorMessage = undefined;
+      managed.projection = {
+        ...managed.projection,
+        state: 'running',
+        activeTurnId: turnId,
+        lastError: null,
+      };
       managed.backgroundTurn = startBackgroundReplyTurn({
         replies: this.deps.backgroundReplies,
         previousTurn: managed.backgroundTurn,
@@ -834,13 +798,6 @@ export class SshCodingAgentRuntime implements SshCodingAgentModule {
   }
 
   private async cancelTurn(managed: ManagedSession): Promise<void> {
-    const profile = await this.resolveVerifiedProfile(managed.profileId);
-    await this.sendControl(
-      profile,
-      managed.sessionId,
-      { kind: 'cancel', requestId: makeSafeId('cancel'), reason: 'user-cancelled' },
-      { ignoreError: true },
-    );
     await this.stopSession(managed.profileId, managed.sessionId, false);
   }
 
@@ -849,31 +806,32 @@ export class SshCodingAgentRuntime implements SshCodingAgentModule {
     interactionId: string,
     response: SshCodingAgentInteractionResponse,
   ): Promise<void> {
+    if (
+      managed.phase !== 'current' ||
+      !getEngineDescriptor(managed.engineId).capabilities.approvals ||
+      response.kind === 'answer' ||
+      !managed.projection.pendingInteractions.some(
+        (item) => item.id === interactionId && item.kind === 'approval',
+      )
+    ) {
+      throw new SshError('command');
+    }
     const profile = await this.resolveVerifiedProfile(managed.profileId);
-    await this.sendControl(profile, managed.sessionId, {
-      kind: 'interaction_response',
-      requestId: makeSafeId('resp'),
+    if (profile.revision !== managed.profileRevision) throw new SshError('cancelled');
+    const control = buildBridgeSendControlCommand({
+      sessionId: managed.sessionId,
       interactionId,
-      response,
+      decision: response.kind,
     });
-    // Remove resolved interaction locally without advancing the remote `events.ndjson` line cursor.
-    const remaining = managed.projection.pendingInteractions.filter(
-      (item) => item.id !== interactionId,
-    );
-    const nextState: SshCodingAgentLifecycleState =
-      remaining.length === 0 &&
-      (managed.projection.state === 'awaiting-approval' ||
-        managed.projection.state === 'awaiting-input')
-        ? 'running'
-        : managed.projection.state;
-    managed.projection = {
-      ...managed.projection,
-      pendingInteractions: remaining,
-      state: nextState,
-    };
-    managed.backgroundTurn?.setInteraction(undefined);
-    this.emitSessionUpdate(managed);
-    this.schedulePoll(managed, 300);
+    const result = await this.runSshCommand(profile, {
+      ...control,
+      timeout_seconds: CONTROL_TIMEOUT_SECONDS,
+    });
+    if (!result.stdout.split(/\r?\n/).includes(`CONTROL_ACCEPTED|${interactionId}`)) {
+      throw new SshError('command');
+    }
+    // Only the coordinator's interaction.resolved event retires the request, including on replay.
+    await this.pollSession(managed);
   }
 
   private async updateSessionSetting(
@@ -882,35 +840,47 @@ export class SshCodingAgentRuntime implements SshCodingAgentModule {
       | { permissionMode: SshCodingAgentPermissionMode }
       | { reasoningEffort: SshCodingAgentReasoningEffort },
   ): Promise<void> {
-    managed.projection = { ...managed.projection, ...patch };
-    this.patchHostSessionSummary(managed.profileId, managed.sessionId, patch);
+    if (
+      managed.phase !== 'current' ||
+      managed.submitting ||
+      isActiveLifecycleState(managed.projection.state)
+    ) {
+      throw new SshError('busy');
+    }
+    const { capabilities } = getEngineDescriptor(managed.engineId);
+    if ('permissionMode' in patch) {
+      validatePermissionMode(managed.engineId, patch.permissionMode);
+    } else if (!capabilities.reasoningEfforts.includes(patch.reasoningEffort)) {
+      throw new SshError('command');
+    }
+    managed.submitting = true;
     this.emitSessionUpdate(managed);
-    const profile = await this.resolveVerifiedProfile(managed.profileId);
-    await this.sendControl(
-      profile,
-      managed.sessionId,
-      'permissionMode' in patch
-        ? {
-            kind: 'set_permission_mode',
-            requestId: makeSafeId('perm'),
-            permissionMode: patch.permissionMode,
-          }
-        : {
-            kind: 'set_reasoning_effort',
-            requestId: makeSafeId('effort'),
-            reasoningEffort: patch.reasoningEffort,
-          },
-    );
+    try {
+      const profile = await this.resolveVerifiedProfile(managed.profileId);
+      if (profile.revision !== managed.profileRevision) throw new SshError('cancelled');
+      await this.runSshCommand(profile, {
+        command: buildBridgeUpdateSettingsCommand({
+          sessionId: managed.sessionId,
+          permissionMode: managed.projection.permissionMode,
+          patch,
+        }),
+        timeout_seconds: CONTROL_TIMEOUT_SECONDS,
+      });
+      managed.projection = { ...managed.projection, ...patch };
+      this.patchHostSessionSummary(managed.profileId, managed.sessionId, patch);
+    } finally {
+      managed.submitting = false;
+      this.emitSessionUpdate(managed);
+    }
   }
 
   private async hydrateColdSession(profile: SshProfile, managed: ManagedSession): Promise<void> {
     if (managed.hydrated) return;
-    const discovered = await this.fetchSessionsForProfile(profile).catch(() => null);
-    if (discovered === null) return;
-    managed.hydrated = true;
+    const discovered = await this.fetchSessionsForProfile(profile);
     this.upsertHostSnapshot(profile, { sessions: discovered });
     const match = discovered.find((item) => item.sessionId === managed.sessionId);
-    if (!match) return;
+    if (!match) throw new SshError('not-found');
+    managed.hydrated = true;
     managed.engineId = match.engineId;
     managed.supervisor = match.supervisor;
     managed.workingDirectory = match.workingDirectory;
@@ -928,8 +898,8 @@ export class SshCodingAgentRuntime implements SshCodingAgentModule {
     };
   }
 
-  private pollSession(managed: ManagedSession): Promise<void> {
-    if (this.disposed || managed.phase === 'retired') return Promise.resolve();
+  private pollSession(managed: ManagedSession): Promise<boolean> {
+    if (this.disposed || managed.phase === 'retired') return Promise.resolve(false);
     if (managed.inFlightPoll) return managed.inFlightPoll;
     const run = this.runPollSession(managed).finally(() => {
       if (managed.inFlightPoll === run) managed.inFlightPoll = undefined;
@@ -938,7 +908,7 @@ export class SshCodingAgentRuntime implements SshCodingAgentModule {
     return run;
   }
 
-  private async runPollSession(managed: ManagedSession): Promise<void> {
+  private async runPollSession(managed: ManagedSession): Promise<boolean> {
     this.clearPollTimer(managed);
     try {
       const profile = await this.resolveVerifiedProfile(managed.profileId);
@@ -946,43 +916,82 @@ export class SshCodingAgentRuntime implements SshCodingAgentModule {
       managed.profileName = profile.name;
       await this.hydrateColdSession(profile, managed);
 
-      const result = await this.runSshCommand(
-        profile,
-        {
-          command: buildBridgePollCommand({
-            sessionId: managed.sessionId,
-            afterSeq: managed.projection.lastSeq,
-          }),
-          timeout_seconds: POLL_TIMEOUT_SECONDS,
-        },
-        { fallbackError: 'connection' },
-      );
-      const poll = parseBridgePollOutput(result.stdout, {
-        sessionId: managed.sessionId,
-        engineId: managed.engineId,
-        afterSeq: managed.projection.lastSeq,
-      });
-
-      const previousState = managed.projection.state;
-      let nextProjection = managed.projection;
-      for (const envelope of poll.envelopes) {
-        nextProjection = applyNormalizedEnvelope(nextProjection, envelope);
+      const initial = managed.projection;
+      const previousState = initial.state;
+      let nextProjection = initial;
+      let offset = managed.eventOffset;
+      let remainder: Uint8Array | undefined;
+      let maxBytes = POLL_BYTES;
+      // Drain the snapshot seen on the first page. New output belongs to the next refresh.
+      let snapshot: ReturnType<typeof parseBridgePollOutput> | undefined;
+      for (;;) {
+        const result = await this.runSshCommand(
+          profile,
+          {
+            command: buildBridgePollCommand({ sessionId: managed.sessionId, offset, maxBytes }),
+            timeout_seconds: POLL_TIMEOUT_SECONDS,
+          },
+          { fallbackError: 'connection', allowTruncated: true },
+        );
+        if (this.disposed || managed.phase === 'retired') return false;
+        if (result.truncated) {
+          if (maxBytes <= 1024) throw new SshError('command');
+          maxBytes = Math.floor(maxBytes / 2);
+          continue;
+        }
+        const page = parseBridgePollOutput(result.stdout, {
+          sessionId: managed.sessionId,
+          engineId: managed.engineId,
+          afterSeq: nextProjection.lastSeq,
+          offset,
+          maxBytes,
+          remainder,
+        });
+        snapshot ??= page;
+        for (const envelope of page.envelopes) {
+          nextProjection = applyNormalizedEnvelope(nextProjection, envelope);
+        }
+        nextProjection = { ...nextProjection, lastSeq: page.lastSeq };
+        offset += page.bytesRead;
+        remainder = page.remainder;
+        if (offset >= snapshot.totalBytes) break;
+        if (!page.bytesRead) throw new SshError('command');
+        maxBytes = Math.min(maxBytes, snapshot.totalBytes - offset);
       }
-      if (poll.lastSeq > nextProjection.lastSeq) {
-        nextProjection = { ...nextProjection, lastSeq: poll.lastSeq };
+      if (
+        managed.projection.activeTurnId !== initial.activeTurnId ||
+        managed.projection.state !== initial.state
+      ) {
+        return false;
       }
-      if (poll.state === 'failed' || poll.state === 'stopped') {
-        nextProjection = { ...nextProjection, state: poll.state, activeTurnId: null };
-      } else if (poll.state === 'idle' && nextProjection.state === 'running' && !poll.alive) {
-        nextProjection = { ...nextProjection, state: 'idle', activeTurnId: null };
+      // Commit complete lines only. An incomplete tail is re-read on the next refresh.
+      if (remainder.length && !isActiveLifecycleState(snapshot.state))
+        throw new SshError('command');
+      if (isActiveLifecycleState(snapshot.state)) {
+        if (!isActiveLifecycleState(nextProjection.state))
+          nextProjection = { ...nextProjection, state: snapshot.state };
+      } else {
+        nextProjection = {
+          ...nextProjection,
+          state: snapshot.state === 'idle' && nextProjection.lastError ? 'failed' : snapshot.state,
+          activeTurnId: null,
+          pendingInteractions: [],
+        };
       }
-
-      managed.projection = nextProjection;
-      managed.alive = poll.alive;
-      if (poll.supervisor) managed.supervisor = poll.supervisor;
+      managed.eventOffset = offset - remainder.length;
+      managed.projection = {
+        ...nextProjection,
+        permissionMode: managed.projection.permissionMode,
+        reasoningEffort: managed.projection.reasoningEffort,
+        queuedPrompts: managed.projection.queuedPrompts,
+      };
+      managed.alive = snapshot.alive;
+      if (snapshot.supervisor) managed.supervisor = snapshot.supervisor;
       managed.phase = 'current';
-      managed.errorCode = undefined;
-      managed.errorMessage = undefined;
+      managed.errorCode =
+        nextProjection.lastError?.code ??
+        (nextProjection.state === 'failed' ? 'command' : undefined);
+      managed.errorMessage = nextProjection.lastError?.message;
 
       syncBackgroundReplyTurn({
         turn: managed.backgroundTurn,
@@ -1011,23 +1020,25 @@ export class SshCodingAgentRuntime implements SshCodingAgentModule {
         managed.projection = { ...managed.projection, queuedPrompts: remaining };
         this.emitSessionUpdate(managed);
         void this.sendPrompt(managed, nextPrompt, 'send').catch(() => {});
-        return;
+        return true;
       }
 
-      if (poll.truncated) {
-        this.schedulePoll(managed, 150);
-      } else if (isActiveLifecycleState(managed.projection.state)) {
+      if (isActiveLifecycleState(managed.projection.state)) {
         const waiting =
           managed.projection.state === 'awaiting-approval' ||
           managed.projection.state === 'awaiting-input';
         this.schedulePoll(managed, waiting ? WAITING_POLL_INTERVAL_MS : ACTIVE_POLL_INTERVAL_MS);
       }
+      return !managed.errorCode;
     } catch (error) {
-      if (this.disposed || managed.phase === 'retired') return;
+      if (this.disposed || managed.phase === 'retired') return false;
       managed.errorCode = error instanceof SshError ? error.code : 'connection';
-      managed.errorMessage = error instanceof Error ? error.message : undefined;
+      managed.errorMessage =
+        managed.projection.lastError?.message ??
+        (error instanceof Error ? error.message : undefined);
       if (managed.phase === 'loading') managed.phase = 'error';
       this.emitSessionUpdate(managed);
+      return false;
     }
   }
 

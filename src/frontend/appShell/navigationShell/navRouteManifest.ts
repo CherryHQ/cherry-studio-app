@@ -33,9 +33,9 @@ export type NavRouteSpec = {
  */
 export const NAV_ROUTE_MANIFEST = {
   chat: {
-    exactRootPathnames: ['/', '/remote', '/team'],
+    exactRootPathnames: ['/', '/remote', '/team', '/ssh-agent'],
     href: '/',
-    pathPrefixes: ['/', '/remote', '/team', '/scheduled-tasks'],
+    pathPrefixes: ['/', '/remote', '/team', '/ssh-agent', '/scheduled-tasks'],
     stackRoute: '(chat)',
     titleKey: 'navigation.chat',
   },

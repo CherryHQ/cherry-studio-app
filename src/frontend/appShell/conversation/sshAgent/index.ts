@@ -4,7 +4,10 @@ export {
   useOptionalSshAgentCatalogOverlay,
   type SshAgentCatalogOverlay,
 } from './SshAgentCatalogOverlay';
-export { createSshAgentConversationProjector } from './sshAgentConversationView';
+export {
+  createSshAgentConversationProjector,
+  PERMISSION_LABEL_KEYS,
+} from './sshAgentConversationView';
 export {
   useSshAgentComposerDraft,
   useSshAgentConversation,

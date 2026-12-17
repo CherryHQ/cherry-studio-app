@@ -1,5 +1,4 @@
 import {
-  buildSafeEnvAssignments,
   escapePosixShellArg,
   escapePosixShellArgv,
   tokenizeCommandArgv,
@@ -110,22 +109,13 @@ describe('shellEscape', () => {
     });
   });
 
-  describe('validateBridgeCursor and buildSafeEnvAssignments', () => {
+  describe('validateBridgeCursor', () => {
     it('validates non-negative safe integer cursors', () => {
       expect(validateBridgeCursor(0)).toBe(0);
       expect(validateBridgeCursor(42)).toBe(42);
       expect(() => validateBridgeCursor(-1)).toThrow();
       expect(() => validateBridgeCursor(1.5)).toThrow();
       expect(() => validateBridgeCursor(Number.NaN)).toThrow();
-    });
-
-    it('allowlists uppercase environment variable names and escapes values', () => {
-      expect(buildSafeEnvAssignments({ TERM: 'xterm-256color', LANG: "en_US.UTF-8'" })).toEqual([
-        "TERM='xterm-256color'",
-        "LANG='en_US.UTF-8'\\'''",
-      ]);
-      expect(() => buildSafeEnvAssignments({ 'BAD;NAME': '1' })).toThrow();
-      expect(() => buildSafeEnvAssignments({ lowercase: '1' })).toThrow();
     });
   });
 });

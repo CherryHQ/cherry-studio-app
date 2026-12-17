@@ -1,7 +1,6 @@
 const SAFE_SESSION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const SAFE_EXTERNAL_SESSION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,255}$/;
 const SAFE_BINARY_PATH_PATTERN = /^[A-Za-z0-9._/@+~-][A-Za-z0-9._/@+~:-]{0,511}$/;
-const SAFE_ENV_NAME_PATTERN = /^[A-Z_][A-Z0-9_]{0,63}$/;
 const MAX_WORKING_DIRECTORY_LENGTH = 4096;
 const MAX_CUSTOM_ACP_ARGS = 32;
 const MAX_CUSTOM_ACP_ARG_LENGTH = 1024;
@@ -193,16 +192,4 @@ export function extractSentinelSection(
   const contentStart = beginIndex + beginMarker.length;
   const endIndex = normalized.indexOf(endMarker, contentStart);
   return normalized.slice(contentStart, endIndex >= 0 ? endIndex : undefined);
-}
-
-/** Produces POSIX-safe `NAME='value'` assignments with strict env-name allowlisting. */
-export function buildSafeEnvAssignments(env: Readonly<Record<string, string>>): string[] {
-  const assignments: string[] = [];
-  for (const [key, value] of Object.entries(env)) {
-    if (!SAFE_ENV_NAME_PATTERN.test(key)) {
-      throw new Error(`Invalid environment variable name: ${key}`);
-    }
-    assignments.push(`${key}=${escapePosixShellArg(value)}`);
-  }
-  return assignments;
 }

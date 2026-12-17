@@ -17,7 +17,6 @@ import {
 export type EngineDescriptor = SshCodingAgentEngineSummary & {
   binaryCandidates: readonly string[];
   versionArgs: readonly string[];
-  acpArgs?: readonly string[];
   authEnvVars: readonly string[];
   authConfigPaths: readonly string[];
 };
@@ -26,27 +25,27 @@ const COMMON_SLASH_COMMANDS: readonly SshCodingAgentSlashCommand[] = [
   {
     name: '/status',
     description: 'Inspect current session, model, and workspace status',
-    supportsInSession: true,
+    supportsInSession: false,
   },
   {
     name: '/diff',
     description: 'Show pending file edits and repository diff',
-    supportsInSession: true,
+    supportsInSession: false,
   },
   {
     name: '/compact',
     description: 'Summarize conversation history to free context window',
-    supportsInSession: true,
+    supportsInSession: false,
   },
   {
     name: '/clear',
     description: 'Clear current conversation context',
-    supportsInSession: true,
+    supportsInSession: false,
   },
   {
     name: '/plan',
     description: 'Switch into planning mode before editing files',
-    supportsInSession: true,
+    supportsInSession: false,
   },
 ];
 
@@ -65,10 +64,11 @@ export const ENGINE_CATALOG: Readonly<Record<SshCodingAgentEngineId, EngineDescr
       streaming: true,
       reasoning: true,
       reasoningEfforts: ['low', 'medium', 'high', 'max'],
-      permissionModes: ['ask', 'auto-edit', 'plan', 'read-only'],
+      permissionModes: ['read-only', 'auto-edit', 'plan'],
       acpNative: false,
       resumeSession: true,
-      steer: true,
+      steer: false,
+      approvals: false,
       queue: true,
       cancel: true,
       fileDiffs: true,
@@ -78,12 +78,12 @@ export const ENGINE_CATALOG: Readonly<Record<SshCodingAgentEngineId, EngineDescr
           name: '/model',
           description: 'Switch active Claude model',
           argumentHint: '<model>',
-          supportsInSession: true,
+          supportsInSession: false,
         },
         {
           name: '/review',
           description: 'Review current changes or pull request',
-          supportsInSession: true,
+          supportsInSession: false,
         },
       ],
     },
@@ -102,10 +102,11 @@ export const ENGINE_CATALOG: Readonly<Record<SshCodingAgentEngineId, EngineDescr
       streaming: true,
       reasoning: true,
       reasoningEfforts: ['low', 'medium', 'high', 'max'],
-      permissionModes: ['ask', 'auto-edit', 'plan', 'read-only'],
+      permissionModes: ['read-only', 'auto-edit'],
       acpNative: false,
       resumeSession: true,
-      steer: true,
+      steer: false,
+      approvals: false,
       queue: true,
       cancel: true,
       fileDiffs: true,
@@ -114,13 +115,13 @@ export const ENGINE_CATALOG: Readonly<Record<SshCodingAgentEngineId, EngineDescr
         {
           name: '/review',
           description: 'Run code review on the working tree',
-          supportsInSession: true,
+          supportsInSession: false,
         },
         {
           name: '/model',
           description: 'Select active OpenAI Codex model',
           argumentHint: '<model>',
-          supportsInSession: true,
+          supportsInSession: false,
         },
       ],
     },
@@ -131,7 +132,6 @@ export const ENGINE_CATALOG: Readonly<Record<SshCodingAgentEngineId, EngineDescr
     defaultBinary: 'gemini',
     binaryCandidates: ['gemini'],
     versionArgs: ['--version'],
-    acpArgs: ['--experimental-acp'],
     authEnvVars: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'],
     authConfigPaths: ['$HOME/.gemini/oauth_creds.json', '$HOME/.gemini/settings.json'],
     authHint: 'Run `gemini` once to authenticate or set GEMINI_API_KEY on the host.',
@@ -139,11 +139,12 @@ export const ENGINE_CATALOG: Readonly<Record<SshCodingAgentEngineId, EngineDescr
     capabilities: {
       streaming: true,
       reasoning: true,
-      reasoningEfforts: ['low', 'medium', 'high'],
-      permissionModes: ['ask', 'auto-edit', 'plan', 'read-only'],
-      acpNative: true,
+      reasoningEfforts: [],
+      permissionModes: ['read-only', 'auto-edit', 'plan'],
+      acpNative: false,
       resumeSession: true,
-      steer: true,
+      steer: false,
+      approvals: false,
       queue: true,
       cancel: true,
       fileDiffs: true,
@@ -152,7 +153,7 @@ export const ENGINE_CATALOG: Readonly<Record<SshCodingAgentEngineId, EngineDescr
         {
           name: '/memory',
           description: 'Show or refresh GEMINI.md project memory',
-          supportsInSession: true,
+          supportsInSession: false,
         },
       ],
     },
@@ -163,7 +164,6 @@ export const ENGINE_CATALOG: Readonly<Record<SshCodingAgentEngineId, EngineDescr
     defaultBinary: 'opencode',
     binaryCandidates: ['opencode'],
     versionArgs: ['--version'],
-    acpArgs: ['acp'],
     authEnvVars: ['OPENCODE_API_KEY', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY'],
     authConfigPaths: [
       '$HOME/.local/share/opencode/auth.json',
@@ -174,11 +174,12 @@ export const ENGINE_CATALOG: Readonly<Record<SshCodingAgentEngineId, EngineDescr
     capabilities: {
       streaming: true,
       reasoning: true,
-      reasoningEfforts: ['low', 'medium', 'high'],
-      permissionModes: ['ask', 'auto-edit', 'plan', 'read-only'],
-      acpNative: true,
+      reasoningEfforts: [],
+      permissionModes: ['read-only', 'auto-edit'],
+      acpNative: false,
       resumeSession: true,
-      steer: true,
+      steer: false,
+      approvals: false,
       queue: true,
       cancel: true,
       fileDiffs: true,
@@ -187,7 +188,7 @@ export const ENGINE_CATALOG: Readonly<Record<SshCodingAgentEngineId, EngineDescr
         {
           name: '/init',
           description: 'Initialize repository agent instructions',
-          supportsInSession: true,
+          supportsInSession: false,
         },
       ],
     },
@@ -198,7 +199,6 @@ export const ENGINE_CATALOG: Readonly<Record<SshCodingAgentEngineId, EngineDescr
     defaultBinary: 'qwen',
     binaryCandidates: ['qwen', 'qwen-code'],
     versionArgs: ['--version'],
-    acpArgs: ['--experimental-acp'],
     authEnvVars: ['DASHSCOPE_API_KEY', 'OPENAI_API_KEY', 'QWEN_API_KEY'],
     authConfigPaths: ['$HOME/.qwen/oauth_creds.json', '$HOME/.qwen/settings.json'],
     authHint: 'Run `qwen` to sign in or set DASHSCOPE_API_KEY on the host.',
@@ -206,11 +206,12 @@ export const ENGINE_CATALOG: Readonly<Record<SshCodingAgentEngineId, EngineDescr
     capabilities: {
       streaming: true,
       reasoning: true,
-      reasoningEfforts: ['low', 'medium', 'high'],
-      permissionModes: ['ask', 'auto-edit', 'plan', 'read-only'],
-      acpNative: true,
+      reasoningEfforts: [],
+      permissionModes: ['read-only', 'auto-edit', 'plan'],
+      acpNative: false,
       resumeSession: true,
-      steer: true,
+      steer: false,
+      approvals: false,
       queue: true,
       cancel: true,
       fileDiffs: true,
@@ -219,7 +220,7 @@ export const ENGINE_CATALOG: Readonly<Record<SshCodingAgentEngineId, EngineDescr
         {
           name: '/help',
           description: 'List available Qwen Code commands',
-          supportsInSession: true,
+          supportsInSession: false,
         },
       ],
     },
@@ -237,15 +238,16 @@ export const ENGINE_CATALOG: Readonly<Record<SshCodingAgentEngineId, EngineDescr
     capabilities: {
       streaming: true,
       reasoning: true,
-      reasoningEfforts: ['low', 'medium', 'high', 'max'],
-      permissionModes: ['ask', 'auto-edit', 'plan', 'read-only'],
+      reasoningEfforts: [],
+      permissionModes: ['ask'],
       acpNative: true,
       resumeSession: true,
-      steer: true,
+      steer: false,
+      approvals: true,
       queue: true,
       cancel: true,
       fileDiffs: true,
-      slashCommands: COMMON_SLASH_COMMANDS,
+      slashCommands: [],
     },
   },
 };
@@ -272,56 +274,39 @@ export function listEngineSummaries(): readonly SshCodingAgentEngineSummary[] {
   });
 }
 
-/** Maps Cherry Mobile's normalized permission mode onto each engine's native CLI flags. */
+export function validatePermissionMode(
+  engineId: SshCodingAgentEngineId,
+  mode: SshCodingAgentPermissionMode,
+): SshCodingAgentPermissionMode {
+  if (!getEngineDescriptor(engineId).capabilities.permissionModes.includes(mode)) {
+    throw new Error('Unsupported permission mode');
+  }
+  return mode;
+}
+
+/** Only advertise modes that can be applied by the selected transport. */
 export function mapPermissionModeToEngineFlags(
   engineId: SshCodingAgentEngineId,
   mode: SshCodingAgentPermissionMode,
 ): readonly string[] {
+  validatePermissionMode(engineId, mode);
   switch (engineId) {
     case 'claude-code':
-      switch (mode) {
-        case 'ask':
-          return ['--permission-mode', 'default'];
-        case 'auto-edit':
-          return ['--permission-mode', 'acceptEdits'];
-        case 'plan':
-          return ['--permission-mode', 'plan'];
-        case 'read-only':
-          return ['--permission-mode', 'plan', '--disallowedTools', 'Edit,Write,Bash'];
-      }
+      if (mode === 'read-only')
+        return ['--permission-mode', 'plan', '--disallowedTools', 'Edit,Write,Bash'];
+      return ['--permission-mode', mode === 'auto-edit' ? 'acceptEdits' : 'plan'];
     case 'codex':
-      switch (mode) {
-        case 'ask':
-          return ['--ask-for-approval', 'on-request'];
-        case 'auto-edit':
-          return ['--ask-for-approval', 'on-failure', '--sandbox', 'workspace-write'];
-        case 'plan':
-          return ['--ask-for-approval', 'untrusted', '--sandbox', 'read-only'];
-        case 'read-only':
-          return ['--ask-for-approval', 'never', '--sandbox', 'read-only'];
-      }
+      return [
+        '--sandbox',
+        mode === 'auto-edit' ? 'workspace-write' : 'read-only',
+        '-c',
+        'approval_policy="never"',
+      ];
     case 'gemini-cli':
-      switch (mode) {
-        case 'ask':
-          return ['--approval-mode', 'default'];
-        case 'auto-edit':
-          return ['--approval-mode', 'auto_edit'];
-        case 'plan':
-        case 'read-only':
-          return ['--approval-mode', 'plan'];
-      }
-    case 'opencode':
-      return ['--permission', mode];
+      return ['--approval-mode', mode === 'auto-edit' ? 'auto_edit' : 'plan'];
     case 'qwen-code':
-      switch (mode) {
-        case 'ask':
-          return ['--approval-mode', 'default'];
-        case 'auto-edit':
-          return ['--approval-mode', 'auto-edit'];
-        case 'plan':
-        case 'read-only':
-          return ['--approval-mode', 'plan'];
-      }
+      return ['--approval-mode', mode === 'auto-edit' ? 'auto-edit' : 'plan'];
+    case 'opencode':
     case 'acp':
       return [];
   }
@@ -372,9 +357,10 @@ function buildEngineTurnParts(
   const descriptor = ENGINE_CATALOG[engineId];
   const permissionFlags = mapPermissionModeToEngineFlags(engineId, permissionMode);
   const effortFlags = mapReasoningEffortToEngineFlags(engineId, reasoningEffort);
-  const safeExternalSessionId = externalSessionId
-    ? validateSafeExternalSessionId(externalSessionId)
-    : undefined;
+  const safeExternalSessionId =
+    engineId !== 'acp' && externalSessionId
+      ? validateSafeExternalSessionId(externalSessionId)
+      : undefined;
   const resolveBinary = () =>
     binaryPath?.trim() ? validateSafeBinaryPath(binaryPath) : descriptor.defaultBinary;
 
@@ -395,10 +381,10 @@ function buildEngineTurnParts(
       return [
         resolveBinary(),
         'exec',
-        ...(safeExternalSessionId ? ['resume', safeExternalSessionId] : []),
         '--json',
         ...permissionFlags,
         ...effortFlags,
+        ...(safeExternalSessionId ? ['resume', safeExternalSessionId] : []),
         '--',
         PROMPT_SLOT_SENTINEL,
       ];
@@ -412,17 +398,30 @@ function buildEngineTurnParts(
         ...(safeExternalSessionId ? ['--resume', safeExternalSessionId] : []),
         ...permissionFlags,
       ];
-    case 'opencode':
+    case 'opencode': {
+      const permission = JSON.stringify({
+        '*': 'deny',
+        bash: 'deny',
+        task: 'deny',
+        external_directory: 'deny',
+        read: { '*': 'allow', '*.env': 'deny', '*.env.*': 'deny', '*.env.example': 'allow' },
+        glob: 'allow',
+        grep: 'allow',
+        list: 'allow',
+        edit: permissionMode === 'auto-edit' ? 'allow' : 'deny',
+      });
       return [
+        'env',
+        `OPENCODE_PERMISSION=${permission}`,
         resolveBinary(),
         'run',
         '--format',
         'json',
         ...(safeExternalSessionId ? ['--session', safeExternalSessionId] : []),
-        ...permissionFlags,
         '--',
         PROMPT_SLOT_SENTINEL,
       ];
+    }
     case 'qwen-code':
       return [
         resolveBinary(),

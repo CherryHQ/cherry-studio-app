@@ -18,6 +18,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
+  PERMISSION_LABEL_KEYS,
   useSshCodingAgentHost,
   useSshCodingAgentModule,
 } from '@/frontend/appShell/conversation/sshAgent';
@@ -30,13 +31,6 @@ import {
   type SshCodingAgentProbedEngine,
 } from '@/shared/contracts/sshCodingAgent';
 import type { SshProfile } from '@/shared/data/types/ssh';
-
-const PERMISSION_MODE_LABEL_KEYS = {
-  ask: 'sshCodingAgent.permission.ask',
-  'auto-edit': 'sshCodingAgent.permission.autoEdit',
-  plan: 'sshCodingAgent.permission.plan',
-  'read-only': 'sshCodingAgent.permission.readOnly',
-} as const satisfies Record<SshCodingAgentPermissionMode, string>;
 
 const AUTH_STATUS_LABEL_KEYS = {
   authenticated: 'sshCodingAgent.auth.ready',
@@ -61,7 +55,7 @@ export function SshCodingAgentsSection({
   const action = useSshAction();
 
   const [workingDirectory, setWorkingDirectory] = useState(profile.remoteDirectory || '.');
-  const [permissionMode, setPermissionMode] = useState<SshCodingAgentPermissionMode>('ask');
+  const [permissionMode, setPermissionMode] = useState<SshCodingAgentPermissionMode>('read-only');
   const [customAcpCommand, setCustomAcpCommand] = useState('');
 
   const catalog = sshCodingAgent.listEngineCatalog();
@@ -191,7 +185,7 @@ export function SshCodingAgentsSection({
           accessibilityLabel={t('sshCodingAgent.permission.title')}
           items={SSH_CODING_AGENT_PERMISSION_MODES.map((mode) => ({
             value: mode,
-            label: t(PERMISSION_MODE_LABEL_KEYS[mode]),
+            label: t(PERMISSION_LABEL_KEYS[mode]),
             disabled: isBusy,
           }))}
           value={permissionMode}
@@ -220,7 +214,9 @@ export function SshCodingAgentsSection({
               : hostSnapshot?.report
                 ? t('sshCodingAgent.notInstalled')
                 : engine.defaultBinary;
-          const canLaunch = canConnect && !isBusy && (isInstalled || !hostSnapshot?.report);
+          const supportsMode = engine.capabilities.permissionModes.includes(permissionMode);
+          const canLaunch =
+            supportsMode && canConnect && !isBusy && (isInstalled || !hostSnapshot?.report);
 
           return (
             <Section.Item
@@ -229,6 +225,14 @@ export function SshCodingAgentsSection({
               label={
                 <Inline gap="compact" wrap>
                   <Typography.Compact emphasis="medium">{engine.displayName}</Typography.Compact>
+                  {!supportsMode ? (
+                    <Badge
+                      label={engine.capabilities.permissionModes
+                        .map((mode) => t(PERMISSION_LABEL_KEYS[mode]))
+                        .join(' / ')}
+                      tone="neutral"
+                    />
+                  ) : null}
                   {needsLogin ? (
                     <Badge label={t(AUTH_STATUS_LABEL_KEYS['needs-login'])} tone="warning" />
                   ) : null}
@@ -292,7 +296,7 @@ export function SshCodingAgentsSection({
                 }
                 description={
                   <Typography.Caption numberOfLines={1} format="code">
-                    {`${session.workingDirectory} · ${t(PERMISSION_MODE_LABEL_KEYS[session.permissionMode])}`}
+                    {`${session.workingDirectory} · ${t(PERMISSION_LABEL_KEYS[session.permissionMode])}`}
                   </Typography.Caption>
                 }
                 trailing={

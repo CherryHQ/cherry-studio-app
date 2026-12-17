@@ -1,3 +1,5 @@
+import { Buffer } from 'node:buffer';
+
 import {
   BRIDGE_BEGIN_MARKER,
   BRIDGE_END_MARKER,
@@ -8,6 +10,7 @@ import {
   buildBridgePollCommand,
   buildBridgeSendControlCommand,
   buildBridgeStopCommand,
+  buildBridgeUpdateSettingsCommand,
   parseBridgeListSessionsOutput,
   parseBridgePollOutput,
 } from '../bridgeSupervisor';
@@ -32,7 +35,7 @@ describe('bridgeSupervisor', () => {
       expect(command).toContain(`printf '%s\\n' '${BRIDGE_BEGIN_MARKER}'`);
       expect(command).toContain(`printf '%s\\n' '${BRIDGE_END_MARKER}'`);
       expect(command).toContain('events.ndjson');
-      expect(command).toContain('inbox.ndjson');
+      expect(command).not.toContain('inbox.ndjson');
     });
 
     it('rejects path-traversal session IDs and invalid custom ACP argv', () => {
@@ -41,7 +44,7 @@ describe('bridgeSupervisor', () => {
           sessionId: '../escape',
           engineId: 'claude-code',
           workingDirectory: '.',
-          permissionMode: 'ask',
+          permissionMode: 'read-only',
         }),
       ).toThrow(/Invalid session ID/);
 
@@ -71,7 +74,7 @@ describe('bridgeSupervisor', () => {
         engineId: 'claude-code',
         workingDirectory: '/workspace',
         prompt: maliciousPrompt,
-        permissionMode: 'ask',
+        permissionMode: 'read-only',
         reasoningEffort: 'high',
       });
 
@@ -93,7 +96,7 @@ describe('bridgeSupervisor', () => {
         engineId: 'codex',
         workingDirectory: '/workspace',
         prompt: hugeQuotes,
-        permissionMode: 'plan',
+        permissionMode: 'read-only',
       });
 
       expect(stdin).toBe(hugeQuotes);
@@ -115,28 +118,24 @@ describe('bridgeSupervisor', () => {
       expect(command).toContain(`'\\''--'\\'' "$PROMPT"`);
     });
 
-    it('dispatches custom ACP turns with JSON-RPC NDJSON on stdin and rejects NUL bytes', () => {
+    it('dispatches a single ACP stdio coordinator and rejects NUL bytes', () => {
       const { command, stdin } = buildBridgeDispatchTurnCommand({
         sessionId: 'ca_acp02',
         turnId: 'turn_3',
         engineId: 'acp',
         workingDirectory: '/workspace',
         prompt: 'Inspect tests',
-        permissionMode: 'read-only',
+        permissionMode: 'ask',
         customAcpArgv: ['/usr/local/bin/my-acp', '--stdio'],
       });
 
-      expect(command).toContain('cat > "$DIR/acp_turn.ndjson"');
-      expect(command).toContain("'/usr/local/bin/my-acp' '--stdio' < \"$DIR/acp_turn.ndjson\"");
-      const lines = stdin
-        .trim()
-        .split('\n')
-        .map((line) => JSON.parse(line) as { method: string });
-      expect(lines.map((entry) => entry.method)).toEqual([
-        'initialize',
-        'session/new',
-        'session/prompt',
-      ]);
+      expect(stdin).toBe('Inspect tests');
+      expect(command).toContain('python3 -I -u "$DIR/acp.py"');
+      expect(command).toContain('session = call("session/new", setup)["sessionId"]');
+      expect(command).toContain('call("session/prompt", {"sessionId": session');
+      expect(command).toContain('get("loadSession") is not True');
+      expect(command).toContain('meta["externalSessionId"] = session');
+      expect(command).not.toContain('acp_turn.ndjson');
 
       expect(() =>
         buildBridgeDispatchTurnCommand({
@@ -145,90 +144,100 @@ describe('bridgeSupervisor', () => {
           engineId: 'claude-code',
           workingDirectory: '.',
           prompt: 'bad\0prompt',
-          permissionMode: 'ask',
+          permissionMode: 'read-only',
         }),
       ).toThrow(/NUL/);
     });
   });
 
   describe('buildBridgeSendControlCommand', () => {
-    it('writes control payloads through stdin into inbox.ndjson', () => {
-      const { command, stdin } = buildBridgeSendControlCommand({
+    it('only sends a decision for the active token and requires the coordinator acknowledgement', () => {
+      const input = {
         sessionId: 'ca_ctrl01',
-        payload: {
-          kind: 'interaction_response',
-          requestId: 'req_1',
-          interactionId: 'perm_1',
-          response: { kind: 'approve' },
-        },
-      });
-
-      expect(command).toContain('cat >> "$DIR/inbox.ndjson"');
-      const parsed = JSON.parse(stdin.trim()) as Record<string, unknown>;
-      expect(parsed.kind).toBe('interaction_response');
-      expect(parsed.interactionId).toBe('perm_1');
+        interactionId: 'a'.repeat(32),
+        decision: 'approve' as const,
+      };
+      const { command, stdin } = buildBridgeSendControlCommand(input);
+      expect(command).toContain('test "$(cat "$RUN/pending")" = "$TOKEN"');
+      expect(command).toContain('if [ -f "$DIR/ack-$TOKEN" ]');
+      expect(JSON.parse(stdin)).toEqual({ decision: 'approve' });
+      expect(() =>
+        buildBridgeSendControlCommand({ ...input, interactionId: '../pending' }),
+      ).toThrow();
     });
   });
 
-  describe('buildBridgePollCommand and parseBridgePollOutput', () => {
-    it('replays strictly after cursor, uses authoritative line numbers, and detects truncation', () => {
-      const pollCmd = buildBridgePollCommand({
-        sessionId: 'ca_poll01',
-        afterSeq: 4,
-        maxLines: 50,
-      });
-      expect(pollCmd).toContain('sed -n \'5,54p\' "$DIR/events.ndjson"');
+  it('checks the prior mode and replaces metadata atomically', () => {
+    const command = buildBridgeUpdateSettingsCommand({
+      sessionId: 'ca_test',
+      permissionMode: 'auto-edit',
+      patch: { permissionMode: 'read-only' },
+    });
+    expect(command).toContain('"permissionMode":"auto-edit"');
+    expect(command).toContain('"permissionMode":"read-only"');
+    expect(command).toContain('mv "$TMP" "$DIR/meta.json"');
+  });
 
-      const stdout = [
-        'MOTD noise before marker',
+  describe('byte-bounded event replay', () => {
+    const options = {
+      sessionId: 'ca_poll01',
+      engineId: 'claude-code' as const,
+      offset: 0,
+      afterSeq: 4,
+    };
+    function frame(data: Buffer, total: number, alive = true) {
+      return [
+        'MOTD',
         BRIDGE_BEGIN_MARKER,
-        'SESSION|ca_poll01',
         'SUPERVISOR|tmux',
         'STATUS|running',
         'PID|4321',
-        'ALIVE|1',
-        'TOTAL|10',
-        `EVENT|5|${JSON.stringify({ seq: 9999, event: { type: 'text.delta', delta: 'Chunk A' } })}`,
-        `EVENT|6|${JSON.stringify({ type: 'content_block_delta', delta: { type: 'text_delta', text: 'Chunk B' } })}`,
+        `ALIVE|${alive ? 1 : 0}`,
+        `BYTES|${total}`,
+        `DATA|${data.toString('base64')}`,
         BRIDGE_END_MARKER,
       ].join('\n');
+    }
 
-      const parsed = parseBridgePollOutput(stdout, {
-        sessionId: 'ca_poll01',
-        engineId: 'claude-code',
-        afterSeq: 4,
+    it('reassembles an oversized line split inside UTF-8 and ignores embedded sequence numbers', () => {
+      const first = JSON.stringify({ seq: 9999, event: { type: 'text.delta', delta: 'A' } }) + '\n';
+      const delta = 'x'.repeat(40_000) + '中文' + 'y'.repeat(40_000);
+      const log = Buffer.from(
+        first + JSON.stringify({ event: { type: 'text.delta', delta } }) + '\n',
+      );
+      const split = log.indexOf('中文') + 1;
+      const cmd = buildBridgePollCommand({ sessionId: options.sessionId, offset: 4 });
+      expect(cmd).toContain('tail -c +5');
+      expect(cmd).toContain('COUNT=65536');
+      const page = parseBridgePollOutput(frame(log.subarray(0, split), log.length), {
+        ...options,
+        maxBytes: split,
       });
-
-      expect(parsed.alive).toBe(true);
-      expect(parsed.supervisor).toBe('tmux');
-      expect(parsed.pid).toBe(4321);
-      expect(parsed.state).toBe('running');
-      expect(parsed.lastSeq).toBe(6);
-      expect(parsed.truncated).toBe(true);
-      expect(parsed.envelopes.map((entry) => entry.seq)).toEqual([5, 6]);
+      expect(page.lastSeq).toBe(5);
+      expect(page.envelopes[0].seq).toBe(5);
+      expect(page.totalBytes).toBeGreaterThan(page.bytesRead);
+      const next = parseBridgePollOutput(frame(log.subarray(split), log.length), {
+        ...options,
+        afterSeq: page.lastSeq,
+        offset: page.bytesRead,
+        remainder: page.remainder,
+      });
+      expect(next.envelopes).toMatchObject([{ seq: 6, event: { type: 'text.delta', delta } }]);
+      expect(next.remainder.length).toBe(0);
+      expect(next.totalBytes).toBe(page.bytesRead + next.bytesRead);
     });
 
-    it('transitions crashed sessions (status=running while alive=0) to failed', () => {
-      const stdout = [
-        BRIDGE_BEGIN_MARKER,
-        'SESSION|ca_crash',
-        'SUPERVISOR|nohup',
-        'STATUS|running',
-        'PID|9999',
-        'ALIVE|0',
-        'TOTAL|3',
-        BRIDGE_END_MARKER,
-      ].join('\n');
-
-      const parsed = parseBridgePollOutput(stdout, {
-        sessionId: 'ca_crash',
-        engineId: 'codex',
-        afterSeq: 3,
+    it('rejects incomplete pages and detects crashed supervisors', () => {
+      const empty = Buffer.alloc(0);
+      expect(() => parseBridgePollOutput(frame(empty, 100), options)).toThrow();
+      expect(() =>
+        parseBridgePollOutput(frame(empty, 0).replace(BRIDGE_END_MARKER, ''), options),
+      ).toThrow();
+      expect(parseBridgePollOutput(frame(empty, 0, false), options)).toMatchObject({
+        state: 'failed',
+        lastSeq: 4,
+        alive: false,
       });
-
-      expect(parsed.alive).toBe(false);
-      expect(parsed.state).toBe('failed');
-      expect(parsed.truncated).toBe(false);
     });
   });
 
@@ -240,7 +249,7 @@ describe('bridgeSupervisor', () => {
         sessionId: 'ca_older',
         engineId: 'codex',
         workingDirectory: '/srv/a',
-        permissionMode: 'plan',
+        permissionMode: 'read-only',
         createdAt: '2026-12-16T08:00:00.000Z',
         updatedAt: '2026-12-16T08:30:00.000Z',
         title: 'Older session',
@@ -249,7 +258,7 @@ describe('bridgeSupervisor', () => {
         sessionId: 'ca_newer',
         engineId: 'acp',
         workingDirectory: '/srv/b',
-        permissionMode: 'auto-edit',
+        permissionMode: 'ask',
         customAcpArgv: ['my-acp', '--stdio'],
         createdAt: '2026-12-17T09:00:00.000Z',
         updatedAt: '2026-12-17T09:45:00.000Z',
@@ -276,18 +285,20 @@ describe('bridgeSupervisor', () => {
   describe('buildBridgeStopCommand and buildBridgeDeleteSessionCommand', () => {
     it('supports graceful interrupt and forced termination', () => {
       const graceful = buildBridgeStopCommand({ sessionId: 'ca_stop01', force: false });
-      expect(graceful).toContain('kill -INT');
-      expect(graceful).toContain("tmux send-keys -t 'cherry_ca_ca_stop01' C-c");
-
+      expect(graceful).toContain('TARGET=$(cat "$RUN/target")');
+      expect(graceful).toContain('kill -TERM "$TARGET"');
+      expect(graceful).toContain('kill -KILL "$TARGET"');
+      expect(graceful).toContain(
+        'if kill -0 "$TARGET" 2>/dev/null || [ -d "$RUN" ]; then exit 1; fi',
+      );
       const forced = buildBridgeStopCommand({ sessionId: 'ca_stop01', force: true });
-      expect(forced).toContain('kill -TERM');
-      expect(forced).toContain("tmux kill-session -t 'cherry_ca_ca_stop01'");
+      expect(forced).toContain('stopped > "$DIR/status"');
     });
 
     it('stops supervisors, removes the session directory, and rejects unsafe session IDs on delete', () => {
       const del = buildBridgeDeleteSessionCommand({ sessionId: 'ca_del01' });
       expect(del).toContain('kill -TERM');
-      expect(del).toContain("tmux kill-session -t 'cherry_ca_ca_del01'");
+      expect(del).toContain('kill -KILL "$TARGET"');
       expect(del).toContain('rm -rf -- "$DIR"');
       expect(del).toContain('DELETED|1');
       expect(() => buildBridgeDeleteSessionCommand({ sessionId: '../etc' })).toThrow(
