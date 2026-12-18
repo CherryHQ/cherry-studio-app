@@ -579,8 +579,8 @@ through `tool_search`. The `health` Agent capability contains these tools:
 | `health_get_record` | Record details, waveform/route/quantity points and attachments |
 
 All personal-data tools require application approval even in automatic approval mode. Only public
-catalog discovery can run automatically. The approval sheet names the receiving model service and
-explains sharing and conversation retention; it blocks approval when that service cannot be
+catalog discovery can run automatically. The approval dock names the receiving model service and
+explains sharing and conversation retention. It blocks approval when that service cannot be
 resolved. The first-run Agent enables health; manually created Agents start with it disabled.
 Existing Agents retain their stored preference. Android has no Health Connect bridge or health entry.
 
@@ -991,9 +991,9 @@ again if its pixels are needed. Arbitrary paths and directory enumeration remain
 ## Approval And Failure Policy
 
 Tool configuration, OS permission, turn resource ledger, and per-call approval are independent
-gates. All must allow execution. `auto` skips only the interactive approval sheet; it does not
-bypass the other gates, expose a missing tool, or broaden application-managed data access. `deny`
-is fail-closed and no callback runs.
+gates. All must allow execution. `auto` skips the interactive decision only for calls eligible for
+automatic approval. It cannot bypass the other gates, expose a missing tool, or broaden
+application-managed data access. `deny` is fail-closed and no callback runs.
 
 Every callback receives the turn `AbortSignal`, applies a capability-specific timeout, redacts
 credentials and private payloads from errors, and returns portable values. Cancellation propagates
