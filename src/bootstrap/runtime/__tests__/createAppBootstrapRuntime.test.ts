@@ -70,6 +70,7 @@ const mockEnterpriseAccount = {
   },
 };
 const mockStorageBoot = jest.fn(() => ({ restoring: false, resetCaches: false }));
+const mockResetStorageGenerationCaches = jest.fn();
 const mockCommitStorageBoot = jest.fn();
 const mockFailStorageBoot = jest.fn();
 const mockRejectStorageCandidate = jest.fn();
@@ -155,6 +156,10 @@ const mockCreateBackend = jest.fn((_services: unknown, _dependencies: object) =>
 
 jest.mock('@/backend/data/DataApiService', () => ({
   DataApiService: jest.fn(() => mockDataApi),
+}));
+jest.mock('@/backend/data/profile', () => ({
+  ...jest.requireActual('@/backend/data/profile'),
+  resetStorageGenerationCaches: () => mockResetStorageGenerationCaches(),
 }));
 jest.mock('@/backend/data/storage/storagePaths', () => ({
   getStorageBoot: () => mockStorageBoot(),
@@ -756,6 +761,7 @@ describe('createAppBootstrapRuntime', () => {
     await Promise.race([initializing, boot]);
     expect(mockValidateRestoringStorage).toHaveBeenCalledTimes(1);
     expect(mockCache.resetForRestore).toHaveBeenCalledTimes(1);
+    expect(mockResetStorageGenerationCaches).toHaveBeenCalledTimes(1);
     expect(mockServices.sshProfile.initialize).toHaveBeenCalledTimes(1);
     expect(mockCommitStorageBoot).not.toHaveBeenCalled();
     initialized();
@@ -770,6 +776,7 @@ describe('createAppBootstrapRuntime', () => {
     try {
       await runtime.initialize();
 
+      expect(mockResetStorageGenerationCaches).not.toHaveBeenCalled();
       expect(mockServices.sshProfile.initialize).not.toHaveBeenCalled();
       expect(mockInitializeSkills).not.toHaveBeenCalled();
       expect(mockCleanupStorageAfterBoot).not.toHaveBeenCalled();
@@ -794,8 +801,32 @@ describe('createAppBootstrapRuntime', () => {
     expect(mockRejectStorageCandidate).toHaveBeenCalledTimes(1);
     // The current store's caches still describe it; only a restored store resets them.
     expect(mockCache.resetForRestore).not.toHaveBeenCalled();
+    expect(mockResetStorageGenerationCaches).not.toHaveBeenCalled();
     expect(mockInitializeAppRuntime).toHaveBeenCalledTimes(1);
     expect(mockFailStorageBoot).not.toHaveBeenCalled();
+    await runtime.dispose();
+  });
+
+  test('also clears derived files on the first boot after an interrupted restore', async () => {
+    mockStorageBoot.mockReturnValue({ restoring: false, resetCaches: true });
+    const runtime = createRuntime();
+    await runtime.initialize();
+    expect(mockResetStorageGenerationCaches).toHaveBeenCalledTimes(1);
+    expect(mockValidateRestoringStorage).not.toHaveBeenCalled();
+    await runtime.dispose();
+  });
+
+  test('does not open a restored store when clearing derived files fails', async () => {
+    const install = jest.spyOn(application, 'install');
+    mockStorageBoot.mockReturnValue({ restoring: true, resetCaches: true });
+    mockResetStorageGenerationCaches.mockImplementationOnce(() => {
+      throw new Error('Cache unavailable');
+    });
+    const runtime = createRuntime();
+    await expect(runtime.initialize()).rejects.toMatchObject({ code: 'restart-required' });
+    expect(install).not.toHaveBeenCalled();
+    expect(mockCommitStorageBoot).not.toHaveBeenCalled();
+    expect(mockFailStorageBoot).toHaveBeenCalledTimes(1);
     await runtime.dispose();
   });
 
