@@ -130,6 +130,7 @@ overrides:
   react-native-svg: 15.16.0
 
 patchedDependencies:
+  '@ai-sdk/bytedance@1.0.29': d7bf4bc0c72d7cb1487f17563cfa0fe85147f3829a70d1ed190a689f5538e40a
   '@ai-sdk/google@3.0.132': 1ed3687e2d89e23c532cd3c714fe51fc90cb69b3184f6452ebb937c581173f7e
   '@ai-sdk/openai-compatible@2.0.72': d0f57234ddb6fe5fd9ffbc891dbd89284faf76dde04480257d999bfc4ed7aa60
   '@ai-sdk/openai@3.0.137': 7cd708a3162bfef6a8fe5c7dc5039fcf14843cc09eb0499bb8fa14b23a42f28c
@@ -786,7 +787,7 @@ importers:
         version: 3.0.103(zod@4.6.6)
       '@ai-sdk/bytedance':
         specifier: 1.0.29
-        version: 1.0.29(zod@4.6.6)
+        version: 1.0.29(patch_hash=d7bf4bc0c72d7cb1487f17563cfa0fe85147f3829a70d1ed190a689f5538e40a)(zod@4.6.6)
       '@ai-sdk/cerebras':
         specifier: ^2.0.54
         version: 2.0.54(zod@4.6.6)
@@ -11587,7 +11588,7 @@ snapshots:
       '@ai-sdk/provider-utils': 4.0.64(zod@4.6.6)
       zod: 4.6.6
 
-  '@ai-sdk/bytedance@1.0.29(zod@4.6.6)':
+  '@ai-sdk/bytedance@1.0.29(patch_hash=d7bf4bc0c72d7cb1487f17563cfa0fe85147f3829a70d1ed190a689f5538e40a)(zod@4.6.6)':
     dependencies:
       '@ai-sdk/provider': 3.0.19
       '@ai-sdk/provider-utils': 4.0.64(zod@4.6.6)
