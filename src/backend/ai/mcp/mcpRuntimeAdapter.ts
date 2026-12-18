@@ -1,4 +1,4 @@
-import * as z from 'zod';
+import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/client/validators/cf-worker';
 
 import type {
   RuntimeError,
@@ -11,6 +11,7 @@ import type {
 import { raceAbort } from '@/backend/utils/raceAbort';
 import { projectMcpModelContent } from '@/shared/contracts/mcpContent';
 import type { PluginErrorReason } from '@/shared/contracts/plugins';
+import { loggerService } from '@/shared/core/logger/LoggerService';
 import { fnv1a32 } from '@/shared/utils/fnv1a';
 
 import type { TraceRecorder } from '../observability';
@@ -19,6 +20,7 @@ import { endMcpTrace } from './endMcpTrace';
 export const MCP_TOOL_CALL_TIMEOUT_MS = 60 * 1000;
 export const MCP_TOOL_RESULT_MAX_BYTES = 256 * 1024;
 
+const logger = loggerService.withContext('mcpRuntimeAdapter');
 const MCP_PROVIDER_NAME_MAX_LENGTH = 63;
 const MCP_RESULT_PREVIEW_MAX_BYTES = 8 * 1024;
 const MCP_RESULT_PREVIEW_MAX_DEPTH = 5;
@@ -152,30 +154,73 @@ export function createMcpProviderName(ref: Extract<RuntimeToolRef, { source: 'mc
   return `${prefix}${readableName.slice(0, readableLimit)}_${digest}`;
 }
 
-/**
- * Clone and compile an MCP input schema while keeping the exposed value plain JSON.
- * Unsupported or non-JSON schemas fail before a Runtime tool can be created.
- */
-export function prepareMcpInputSchema(value: unknown): RuntimeJsonValue {
-  return compileMcpInputSchema(value).inputSchema;
+type JsonObject = Record<string, RuntimeJsonValue>;
+
+function isPlainJsonObject(value: unknown): value is JsonObject {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    isRuntimeJsonValue(value)
+  );
 }
 
-function compileMcpInputSchema(value: unknown): {
-  inputSchema: RuntimeJsonValue;
-  inputValidator: z.ZodType;
-} {
-  if (!isRuntimeJsonValue(value) || Array.isArray(value) || value === null) {
+/** Only malformed roots prevent discovery. Keep the original schema for the model. */
+export function prepareMcpInputSchema(value: unknown): JsonObject {
+  if (!isPlainJsonObject(value)) throw invalidSchemaError();
+  const { type } = value;
+  if (
+    (typeof type === 'string' && type !== 'object') ||
+    (Array.isArray(type) && !type.includes('object'))
+  )
     throw invalidSchemaError();
-  }
+  return JSON.parse(JSON.stringify(value));
+}
 
-  const inputSchema = JSON.parse(JSON.stringify(value)) as RuntimeJsonValue;
+// The validator annotates its schema. Copy it and translate OpenAPI nullable only on schema nodes.
+function validatorSchema(value: RuntimeJsonValue, isMap = false): RuntimeJsonValue {
+  if (Array.isArray(value)) return value.map((item) => validatorSchema(item));
+  if (value === null || typeof value !== 'object') return value;
+  const copy = Object.fromEntries(
+    Object.entries(value).map(([key, child]) => {
+      if (!isMap && ['enum', 'const', 'default', 'examples'].includes(key)) return [key, child];
+      const childIsMap =
+        !isMap &&
+        [
+          '$defs',
+          'definitions',
+          'properties',
+          'patternProperties',
+          'dependentSchemas',
+          'dependencies',
+        ].includes(key);
+      return [key, validatorSchema(child, childIsMap)];
+    }),
+  );
+  if (isMap || copy.nullable !== true) return copy;
+  delete copy.nullable;
+  return { anyOf: [copy, { type: 'null' }] };
+}
+
+export function compileMcpInputSchema(schema: JsonObject): (input: unknown) => boolean {
+  const draft =
+    typeof schema.$schema === 'string' && /draft-0[67]/.test(schema.$schema) ? '7' : '2020-12';
   try {
-    return {
-      inputSchema,
-      inputValidator: z.fromJSONSchema(inputSchema as Parameters<typeof z.fromJSONSchema>[0]),
+    const validator = new CfWorkerJsonSchemaValidator({ draft }).getValidator(
+      validatorSchema(schema) as JsonObject,
+    );
+    return (input) => {
+      if (!isPlainJsonObject(input)) return false;
+      try {
+        return validator(input).valid;
+      } catch {
+        logger.warn('MCP input validation failed. Deferring validation to the server.');
+        return true;
+      }
     };
   } catch {
-    throw invalidSchemaError();
+    logger.warn('Could not compile MCP input schema. Deferring validation to the server.');
+    return isPlainJsonObject;
   }
 }
 
@@ -230,7 +275,8 @@ export function createMcpRuntimeTools(
     }
     providerNames.add(providerName);
 
-    const { inputSchema, inputValidator } = compileMcpInputSchema(descriptor.inputSchema);
+    const inputSchema = prepareMcpInputSchema(descriptor.inputSchema);
+    const inputValidator = compileMcpInputSchema(inputSchema);
     const effect = descriptor.effect;
     // A bundled plugin's policy declares reads and writes. A remote server can only hint a
     // read, which lets parallel answers run the tool under the Agent's own approval mode.
@@ -288,7 +334,7 @@ async function executeMcpRuntimeTool(input: {
   pluginId?: string;
   effect: McpExecutableToolDescriptor['effect'];
   discovered: McpToolInvocationSnapshot;
-  inputValidator: z.ZodType;
+  inputValidator: (input: RuntimeJsonValue) => boolean;
   invoke: McpToolInvocationCapability['invoke'];
   storeResult?: McpToolInvocationCapability['storeResult'];
   ref: Extract<RuntimeToolRef, { source: 'mcp' }>;
@@ -313,7 +359,7 @@ async function executeMcpRuntimeTool(input: {
     });
   try {
     if (call.signal.aborted) throw cancelledError();
-    if (!input.inputValidator.safeParse(call.input).success) {
+    if (!input.inputValidator(call.input)) {
       throw new McpRuntimeToolError(
         'mcp_tool_input_invalid',
         'The MCP tool input did not match its JSON Schema.',

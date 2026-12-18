@@ -488,6 +488,12 @@ async function connectRemoteMcpClient(
           'The MCP tool is no longer available.',
           false,
         );
+      // A server may have already executed a write when its result diverges from outputSchema.
+      let pinnedDefinition = toolDefinition;
+      if (toolDefinition.outputSchema !== undefined) {
+        const { outputSchema: _ignored, ...rest } = toolDefinition;
+        pinnedDefinition = rest;
+      }
       return interactive(() =>
         client.callTool(
           { name, arguments: args },
@@ -495,7 +501,7 @@ async function connectRemoteMcpClient(
             signal: options.abortSignal,
             timeout: input.elicit ? 10 * 60 * 1000 : 60_000,
             // A pinned definition also disables the SDK's HEADER_MISMATCH refresh-and-retry path.
-            toolDefinition,
+            toolDefinition: pinnedDefinition,
           },
         ),
       );
