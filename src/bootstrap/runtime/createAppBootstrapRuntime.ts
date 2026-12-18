@@ -383,7 +383,9 @@ export function createAppBootstrapRuntime(
     disposeVoice,
     disposeDiagnostics,
     initializeSkills,
+    hasPendingPaintingStorageWork,
     hasPendingSkillStorageWork,
+    hasPendingSystemShareImport,
     hasPendingDeepseekImport,
     disposeDeepseekImport,
   } = createBackend(services, {
@@ -481,7 +483,9 @@ export function createAppBootstrapRuntime(
     () =>
       resolveAgent().hasPendingStorageWork() ||
       services.jobRuntime.hasPendingStorageWork() ||
+      hasPendingPaintingStorageWork() ||
       hasPendingSkillStorageWork() ||
+      hasPendingSystemShareImport() ||
       hasPendingDeepseekImport() ||
       getSsh().hasPendingStorageWork() ||
       getProviderCatalog().hasPendingStorageWork() ||

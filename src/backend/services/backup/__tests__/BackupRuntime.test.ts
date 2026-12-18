@@ -1,5 +1,6 @@
 import { File, Paths } from 'expo-file-system';
 
+import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import type { DbService } from '@/backend/data/db/DbService';
 import { FileDownloadError } from '@/backend/services/download';
 import { hashLocalFile } from '@/backend/services/file/fileHash';
@@ -101,6 +102,19 @@ test('publishes progress through its own state rather than the lifecycle state',
 
   expect(phases).toEqual(['validating', 'idle']);
   expect(runtime.getState()).toEqual({ phase: 'idle', completed: 0, total: 0 });
+});
+
+test('refuses capture before freezing or draining the Agent when a storage owner is busy', async () => {
+  const runtime = new BackupRuntime({} as DbService);
+  const quiesce = jest.fn();
+  const resume = jest.fn();
+  runtime.configure(() => true, resume, quiesce);
+
+  await expect(runtime.createBackup()).rejects.toMatchObject({ code: 'busy' });
+  expect(quiesce).not.toHaveBeenCalled();
+  expect(resume).not.toHaveBeenCalled();
+  expect(storageMutationGate.isFrozen).toBe(false);
+  expect(runtime.getState().phase).toBe('idle');
 });
 
 test('keeps a fixed two-pass byte scale across hashing and packing with percentage deduplication', async () => {
