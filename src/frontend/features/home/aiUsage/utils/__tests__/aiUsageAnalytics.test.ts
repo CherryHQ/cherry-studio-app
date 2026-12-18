@@ -8,6 +8,7 @@ import type {
 import {
   customUsageRange,
   formatUsageCost,
+  shiftUsageRange,
   usageGroupFilters,
   usageKnownMetricValue,
   usagePoints,
@@ -53,6 +54,15 @@ describe('usage analytics presentation', () => {
     expect(range.to - range.from).toBeGreaterThan(366 * 86_400_000);
   });
 
+  test.each(['today', '7d', '30d'] as const)('steps %s by inclusive local days', (period) => {
+    const range = usageRange(period, new Date(2026, 0, 2, 17));
+    const previous = shiftUsageRange(range, -1);
+    const span = period === 'today' ? 1 : period === '7d' ? 7 : 30;
+    expect(previous.from).toBe(new Date(2026, 0, 3 - 2 * span).getTime());
+    expect(previous.to).toBe(range.from - 1);
+    expect(shiftUsageRange(previous, 1)).toEqual(range);
+  });
+
   test('fills calendar days across DST without shifting record drill-down boundaries', () => {
     if (process.env.TZ !== 'America/New_York') {
       // Jest sandboxes process.env; set the real timezone before Node starts.
@@ -76,6 +86,13 @@ describe('usage analytics presentation', () => {
     }
 
     const range = usageRange('7d', new Date(2026, 2, 10, 12));
+    const previous = shiftUsageRange(range, -1);
+    expect(previous.from).toBe(new Date(2026, 1, 25).getTime());
+    expect(previous.to + 1).toBe(range.from);
+    expect(shiftUsageRange(previous, 1)).toEqual(range);
+    const fall = shiftUsageRange(usageRange('today', new Date(2026, 10, 2)), -1);
+    expect(fall.from).toBe(new Date(2026, 10, 1).getTime());
+    expect(fall.to - fall.from + 1).toBe(25 * 60 * 60 * 1000);
     const points = usagePoints([], range, null, 'day', 'tokens');
     expect(points.map((point) => point.date)).toEqual([
       '2026-03-04',

@@ -192,6 +192,7 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
       'src/backend/ai/agent/tools/skill/__tests__/skillTools.test.ts',
       'src/backend/services/office/__tests__/cherryOffice.test.ts',
       'src/backend/services/skill/__tests__/cherryHtml.test.ts',
+      'src/backend/services/skill/__tests__/cherryFootprintReport.test.ts',
     ],
   },
   {

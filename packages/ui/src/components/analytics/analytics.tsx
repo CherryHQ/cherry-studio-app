@@ -9,6 +9,13 @@ import { Typography } from '../typography';
 import { Glyph } from '../typography/glyph';
 import { Composition } from './composition';
 import { Amount, Column, Columns, Figure, PairTrack, Value } from './details';
+import {
+  FootprintAnalyticsSurface,
+  FootprintBreakdownCard,
+  FootprintFilterBar,
+  FootprintPulseHeader,
+  FootprintQuietLink,
+} from './footprint';
 import { Ranking, Samples } from './ranking';
 import { Records, RecordHeader, RecordFooter, RecordRow, DisclosureRow } from './records';
 import {
@@ -102,4 +109,9 @@ export const Analytics = {
   Column,
   Value,
   Amount,
+  FootprintPulseHeader,
+  FootprintFilterBar,
+  FootprintAnalyticsSurface,
+  FootprintBreakdownCard,
+  FootprintQuietLink,
 } as const;

@@ -8,6 +8,14 @@ export type {
   AccordionTriggerProps,
   AccordionVariant,
 } from './accordion';
+export {
+  ActivityHeatmap,
+  type ActivityHeatmapCellItem,
+  type ActivityHeatmapIntensity,
+  type ActivityHeatmapProps,
+  type ActivityHeatmapSelection,
+  type ActivityHeatmapWeekItem,
+} from './activity-heatmap';
 export { Alert, useAlert } from './alert';
 export type {
   AlertConfirmOptions,
@@ -138,6 +146,12 @@ export { DateRangePicker } from './date-range-picker';
 export type { DateRangePickerProps, DateRangeValue } from './date-range-picker';
 export { Dialog } from './dialog';
 export type { DialogProps } from './dialog';
+export {
+  EditorialCoverShelf,
+  type EditorialCoverItem,
+  type EditorialCoverShelfProps,
+  type EditorialCoverTone,
+} from './editorial-cover-shelf';
 export { FileBrowserRow } from './file-browser-row';
 export type {
   FileBrowserRowProps,
@@ -286,6 +300,13 @@ export type {
 } from './progressive-blur';
 export { RadioGroup } from './radio-group';
 export type { RadioGroupItemProps, RadioGroupItemState, RadioGroupProps } from './radio-group';
+export {
+  ReportStoryCard,
+  type ReportStoryCardProps,
+  type ReportStoryMetricItem,
+  type ReportStoryPosterProps,
+  type ReportStorySlideItem,
+} from './report-story-card';
 export { RollingNumber } from './rolling-number';
 export type { RollingNumberProps } from './rolling-number';
 export { Surface } from './surface';

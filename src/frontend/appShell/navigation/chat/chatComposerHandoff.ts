@@ -5,12 +5,13 @@ import type {
   ComposerInitialAttachment,
 } from '@/frontend/components/Composer/utils/composerAttachments';
 import type { OfficeSelection } from '@/shared/data/types/selectionReference';
-import type { SkillAction } from '@/shared/data/types/skill';
+import type { SkillAction, SkillListItem } from '@/shared/data/types/skill';
 
 export type ChatComposerHandoff = {
   attachments: readonly ComposerInitialAttachment[];
   draft: string;
   skillAction?: SkillAction;
+  skill?: Pick<SkillListItem, 'id' | 'name'>;
   /** An Office preview selection the composer shows as a chip ahead of the draft. */
   selection?: { label: string; selection: OfficeSelection };
 };

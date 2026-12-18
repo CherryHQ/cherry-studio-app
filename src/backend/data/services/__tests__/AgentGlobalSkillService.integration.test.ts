@@ -151,7 +151,7 @@ describe('AgentGlobalSkillService', () => {
     expect(page.items).toEqual([]);
   });
 
-  it.each(['cherry-office', 'cherry-html'])(
+  it.each(['cherry-office', 'cherry-html', 'cherry-footprint-report'])(
     'protects the app-owned %s and keeps bindings on upgrades',
     async (name) => {
       const agent = await agentService.create({ name: 'Writer' });

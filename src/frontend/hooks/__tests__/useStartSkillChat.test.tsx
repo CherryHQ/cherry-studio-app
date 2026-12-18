@@ -2,6 +2,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { useStartSkillChat } from '../useStartSkillChat';
 
+const mockGet = jest.fn();
 const mockRefetch = jest.fn();
 const mockReplace = jest.fn();
 const mockPush = jest.fn();
@@ -21,6 +22,10 @@ jest.mock('expo-router', () => ({
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
+jest.mock('@/frontend/data', () => ({
+  useApiClient: () => ({ get: mockGet }),
+  usePersistCache: () => ['last'],
+}));
 jest.mock('@/frontend/hooks/agent', () => ({
   useAgentApiById: (id: string | undefined) => ({
     agent: id && mockCurrentAgent?.id === id ? mockCurrentAgent : undefined,
@@ -32,6 +37,10 @@ jest.mock('@/frontend/hooks/agent', () => ({
 }));
 jest.mock('@/frontend/appShell/navigation/chat', () => ({
   parseChatRoute: () => mockRoute,
+  createNewConversationHref: ({ agentId }: { agentId: string }) => ({
+    pathname: '/',
+    params: { agentId, draftId: 'new-draft' },
+  }),
   createChatComposerHandoff: (value: unknown) => mockHandoff(value),
   chatHref: (value: unknown) => value,
 }));
@@ -165,6 +174,43 @@ describe('Skill installation chat', () => {
       composerHandoff: 'handoff',
     });
   });
+
+  test.each([true, false])(
+    'seeds the report draft with only a composer-visible built-in (available: %s)',
+    async (available) => {
+      const name = 'cherry-footprint-report';
+      const skill = { id: 'report-id', name };
+      mockRoute = { status: 'empty' };
+      mockRefetch.mockResolvedValue({
+        data: { items: [mockCurrentAgent, { id: 'last', mode: 'standard' }] },
+      });
+      mockGet.mockResolvedValue({
+        items: [
+          { ...skill, id: 'other', source: 'marketplace' },
+          ...(available ? [{ ...skill, source: 'builtin' }] : []),
+        ],
+      });
+      render();
+      await act(async () => {
+        await skillChat.open({
+          skillName: name,
+          draft: 'Use cherry-footprint-report with this summary',
+        });
+      });
+      expect(mockGet).toHaveBeenCalledWith('/skills', {
+        query: { agentId: 'last', scope: 'composer', search: name },
+      });
+      expect(mockHandoff).toHaveBeenCalledWith({
+        draft: 'Use cherry-footprint-report with this summary',
+        attachments: [],
+        ...(available ? { skill } : {}),
+      });
+      expect(mockReplace).toHaveBeenCalledWith({
+        pathname: '/',
+        params: { agentId: 'last', draftId: 'new-draft', composerHandoff: 'handoff' },
+      });
+    },
+  );
 
   test('opens Agent setup with guidance when no standard Agent exists', async () => {
     mockRoute = { status: 'empty' };

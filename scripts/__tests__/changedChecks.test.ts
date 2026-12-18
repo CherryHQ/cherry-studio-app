@@ -69,6 +69,10 @@ describe('planChangedChecks', () => {
     ['packages/mobile-skills/skills/cherry-office/SKILL.md', 'cherryOffice.test.ts'],
     ['packages/mobile-skills/skills/cherry-html/references/dashboard.md', 'cherryHtml.test.ts'],
     ['packages/mobile-skills/skills/cherry-html/LICENSE.txt', 'files.test.ts'],
+    [
+      'packages/mobile-skills/skills/cherry-footprint-report/SKILL.md',
+      'cherryFootprintReport.test.ts',
+    ],
     ['.rnstorybook/main.ts', 'entry.test.ts'],
     ['.rnstorybook/storybook.requires.ts', 'entry.test.ts'],
     ['packages/ui/stories/foundations/colors.stories.tsx', 'tokens.test.ts'],
