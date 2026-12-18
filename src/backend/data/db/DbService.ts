@@ -195,16 +195,9 @@ export class DbService extends BaseService {
     }
   }
 
-  getDb(): Database {
-    return this.db;
-  }
-
+  /** Native statements inside an existing transaction or read only. Standalone queries use withRead. */
   getSqlite(): SQLite.SQLiteDatabase {
     return this.sqlite;
-  }
-
-  private get db(): Database {
-    return this.openConnection.db;
   }
 
   private get sqlite(): SQLite.SQLiteDatabase {

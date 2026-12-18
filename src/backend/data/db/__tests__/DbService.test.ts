@@ -342,9 +342,6 @@ describe('DbService connection lifecycle', () => {
     await expect(service.withReadDb(async () => 'never-runs')).rejects.toThrow(
       'Database transaction failed and could not be rolled back',
     );
-    expect(() => service.getDb()).toThrow(
-      'Database transaction failed and could not be rolled back',
-    );
     expect(() => service.getSqlite()).toThrow(
       'Database transaction failed and could not be rolled back',
     );
@@ -413,9 +410,10 @@ describe('DbService connection lifecycle', () => {
       return 'ok';
     });
     await Promise.resolve();
-    expect(receivedDb).toBe(service.getDb());
+    expect(receivedDb).toBeDefined();
 
-    const write = service.withWriteTx(async () => {
+    const write = service.withWriteTx(async (tx) => {
+      expect(tx).toBe(receivedDb);
       events.push('write:run');
     });
     const queuedRead = service.withReadDb(async () => {

@@ -101,7 +101,6 @@ describe('ModelService', () => {
     };
     const writes = jest.fn();
     const service = await createService({
-      getDb: () => db,
       withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
       withWriteTx: writes,
     } as unknown as DbService);
@@ -219,7 +218,6 @@ describe('ModelService', () => {
           select: () => ({ from: () => ({ where: () => ({ limit: async () => [row] }) }) }),
         };
         const service = await createService({
-          getDb: () => db,
           withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
         } as unknown as DbService);
 
@@ -269,7 +267,6 @@ describe('ModelService', () => {
       })),
     };
     const dbService = {
-      getDb: () => db,
       withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
     } as unknown as DbService;
     const service = await createService(dbService);
@@ -627,7 +624,6 @@ describe('ModelService', () => {
     ]);
     const sqliteReader = { getAllAsync };
     const service = await createService({
-      getDb: () => db,
       getSqlite: () => sqliteReader,
       withRead: async <T>(callback: (reader: typeof sqliteReader) => Promise<T>) =>
         callback(sqliteReader),
@@ -706,7 +702,6 @@ describe('ModelService', () => {
     });
     await installTestHost({
       DbService: {
-        getDb: () => db,
         withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
         withWriteTx: jest.fn(),
       } as unknown as DbService,
@@ -795,7 +790,6 @@ describe('ModelService', () => {
       }),
     };
     const service = await createService({
-      getDb: () => db,
       withRead: async () => [],
       withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
       withWriteTx: jest.fn(),

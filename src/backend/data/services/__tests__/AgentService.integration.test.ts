@@ -46,7 +46,6 @@ describe('AgentService persistence', () => {
       { casing: 'snake_case', schema },
     ) as unknown as Database;
     dbService = {
-      getDb: () => database,
       withReadDb: async <T>(callback: (db: Database) => Promise<T>) => callback(database),
       withWriteTx: async <T>(callback: (tx: Database) => Promise<T>) => {
         sqlite.exec('BEGIN IMMEDIATE');

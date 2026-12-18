@@ -105,7 +105,6 @@ export function createTestDb(sqlite: DatabaseSync): TestDb {
   };
 
   const dbService = {
-    getDb: () => database,
     getSqlite: () => ({
       getAllAsync: async (sql: string, params: SQLInputValue[]) =>
         sqlite.prepare(sql).all(...params),
