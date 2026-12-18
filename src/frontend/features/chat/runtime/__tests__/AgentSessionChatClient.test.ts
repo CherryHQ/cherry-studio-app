@@ -213,6 +213,7 @@ function protocolWithObservation(
     deleteSession: jest.fn(),
     deleteTurn: jest.fn(),
     editUserMessage: jest.fn(),
+    saveUserMessageEdit: jest.fn(),
     forkSession: jest.fn(),
     retryMessage: jest.fn(),
     editMessage: jest.fn(),
@@ -769,6 +770,92 @@ describe('AgentSessionChatClient', () => {
     expect(changed).toEqual(['session-1']);
     expect(client.getState('session-1').isSubmitting).toBe(false);
     unsubscribe();
+  });
+
+  test('commits an in-place user edit under the submission guard and refreshes transcript queries', async () => {
+    const edited: AgentMessageView = {
+      ...userMessage(),
+      parts: [{ id: 'input-0', state: 'done', text: 'Fixed typo', type: 'text' }],
+      editHistory: [{ revision: 0, text: 'Hello', editedAt: 1_700_000_000_000 }],
+      updatedAt: '2026-08-25T00:00:05.000Z',
+    };
+    const protocol = protocolWithObservation(async () => ({
+      snapshot: snapshot(),
+      unsubscribe: jest.fn(),
+    }));
+    const changed: string[] = [];
+    const saved = deferred<AgentMessageView>();
+    protocol.saveUserMessageEdit.mockImplementation(() => saved.promise);
+    const client = new AgentSessionChatClient(protocol, {
+      onTranscriptChanged: (sessionId) => changed.push(sessionId),
+    });
+    const unsubscribe = client.subscribe('session-1', () => undefined);
+    try {
+      const request = client.saveUserMessageEdit({
+        sessionId: 'session-1',
+        messageId: 'user-1',
+        text: 'Fixed typo',
+        expectedText: 'Hello',
+      });
+      expect(client.getState('session-1').isSubmitting).toBe(true);
+      saved.resolve(edited);
+      await expect(request).resolves.toEqual(edited);
+      expect(protocol.saveUserMessageEdit).toHaveBeenCalledWith({
+        sessionId: 'session-1',
+        messageId: 'user-1',
+        text: 'Fixed typo',
+        expectedText: 'Hello',
+      });
+      expect(changed).toEqual(['session-1']);
+      expect(client.getState('session-1').isSubmitting).toBe(false);
+    } finally {
+      unsubscribe();
+      client.dispose();
+    }
+  });
+
+  test('retains an in-place edited live user message until persisted history catches up', async () => {
+    let publish!: (event: AgentEvent) => void;
+    const protocol = protocolWithObservation(async (_sessionId, listener) => {
+      publish = listener;
+      return { snapshot: snapshot(), unsubscribe: jest.fn() };
+    });
+    const client = new AgentSessionChatClient(protocol);
+    try {
+      await client.observe('session-1');
+      const stalePersisted = userMessage();
+      const editedLive: AgentMessageView = {
+        ...stalePersisted,
+        parts: [{ id: 'input-0', state: 'done', text: 'Updated in place', type: 'text' }],
+        editHistory: [{ revision: 0, text: 'Hello', editedAt: 1_700_000_000_000 }],
+        updatedAt: '2026-08-25T00:00:05.000Z',
+      };
+      publish({ type: 'message.edited', message: editedLive });
+
+      // Stale history page before refetch must not evict the freshly edited user row.
+      client.reconcilePersistedMessages('session-1', [stalePersisted]);
+      expect(client.getState('session-1').liveMessages).toEqual([editedLive]);
+
+      // A full history can roll over without changing its length or timestamp.
+      const full = Array.from({ length: 20 }, (_, revision) => ({
+        revision,
+        text: 'Earlier text',
+        editedAt: 1_700_000_000_000 + revision,
+      }));
+      const latest = {
+        ...editedLive,
+        editHistory: [full[0]!, ...full.slice(2), { ...full[19]!, revision: 20 }],
+      };
+      publish({ type: 'message.edited', message: latest });
+      client.reconcilePersistedMessages('session-1', [{ ...editedLive, editHistory: full }]);
+      expect(client.getState('session-1').liveMessages).toEqual([latest]);
+
+      // Once persisted history carries the edit and updatedAt, the live overlay releases.
+      client.reconcilePersistedMessages('session-1', [latest]);
+      expect(client.getState('session-1').liveMessages).toEqual([]);
+    } finally {
+      client.dispose();
+    }
   });
 
   test('starts a durable Session without leaving an ownerless observation before navigation', async () => {

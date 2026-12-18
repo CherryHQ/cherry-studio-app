@@ -130,6 +130,16 @@ export type EditMessageInput = AgentEditMessageInput & {
   contextCheckpoints: { assistantMessageId: string; checkpoint: RuntimeContextCheckpoint }[];
 };
 
+export type SaveUserMessageEditInput = {
+  sessionId: string;
+  messageId: string;
+  parts: AgentMessagePart[];
+  /** Optional snapshot of the text being replaced, rejecting concurrent edits. */
+  expectedText?: string;
+  expectedRevision: number;
+  editedAt?: number;
+};
+
 export type EditMessageResult =
   | { status: 'edited'; message: AgentMessageView }
   | { status: 'session-not-found' | 'message-not-found' | 'conflict' };
@@ -306,6 +316,13 @@ export interface AgentSessionStore {
    * text, saves refreshed copy checkpoints and advances the history revision.
    */
   editMessage(input: EditMessageInput): Promise<EditMessageResult>;
+
+  /**
+   * Atomically edits a settled user message's text in place ("Save Only"), records the
+   * prior text revision in `data.editHistory`, refreshes searchable text, clears downstream
+   * checkpoints, and advances `runtimeRevision` without touching subsequent replies.
+   */
+  saveUserMessageEdit(input: SaveUserMessageEditInput): Promise<EditMessageResult>;
 
   /**
    * Remove an unexecuted reservation after the Runtime confirms withdrawal. Unlike deleting

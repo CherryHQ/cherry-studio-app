@@ -16,6 +16,7 @@ import { FileEntryIdSchema } from '@/shared/data/types/file';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
 import type { ChatSubscriptionModelChoice } from '../../../chatSubscriptionRecovery';
+import type { ChatEditingTarget } from '../../../context/ChatEditingProvider';
 import { createQuoteMention, readQuoteMentions } from '../../../quotes/quoteMentions';
 import { ChatInput } from '../ChatInput';
 import { ChatInputSshSheet } from '../components/ChatInputSsh';
@@ -23,11 +24,17 @@ import { createPluginMentionUrl } from '../utils/pluginMentions';
 import { createSelectionMention } from '../utils/selectionMentions';
 import { createSkillMentionUrl } from '../utils/skillMentions';
 import { createSshMention } from '../utils/sshMentions';
-let mockEditing: { messageId: string; initialText: string; attachmentCount: number } | null = null;
+let mockEditing: ChatEditingTarget | null = null;
 let mockDraft = '';
 let mockReasoningEfforts: ChatInputReasoningEffort[] = [];
 const mockSelectReasoningEffort = jest.fn();
 const mockEditMessage = jest.fn();
+const mockSaveMessageEdit = jest.fn();
+const mockSaveAction = {
+  availability: { state: 'enabled' as const },
+  execute: mockSaveMessageEdit,
+};
+const mockToastShow = jest.fn();
 jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
 jest.mock('@test/cherry-ui/surface', () =>
   jest.requireActual('@test/cherry-ui').forward('Surface'),
@@ -54,13 +61,18 @@ jest.mock('@cherrystudio/ui/components', () => ({
   Dialog: (props: object) => jest.requireActual('react').createElement('Dialog', props),
   Surface: ({ children, ...props }: { children?: ReactNode }) =>
     jest.requireActual('react').createElement('Surface', props, children),
+  useToast: () => ({ toast: { show: mockToastShow } }),
 }));
 jest.mock('../hooks/useChatEditDraft', () => ({
   useChatEditDraft: () => ({
     editing: mockEditing,
     cancelEdit: jest.fn(),
-    submitEdit: (_text: string, _isBusy: boolean, send: (messageId: string) => Promise<void>) =>
-      send(mockEditing!.messageId),
+    submitEdit: (
+      _text: string,
+      _isBusy: boolean,
+      send: (messageId: string) => Promise<void>,
+      _options?: { saveOnly?: boolean },
+    ) => send(mockEditing!.messageId),
   }),
 }));
 
@@ -89,7 +101,7 @@ let mockPickerApi: {
 };
 const mockFinish = jest.fn();
 const mockCapture = jest.fn(() => ({ fields: mockFields, finish: mockFinish }));
-const mockQuoteActions = { capture: mockCapture };
+const mockQuoteActions = { capture: mockCapture, getFields: () => mockFields };
 const mockSend = jest.fn();
 const mockNoop = jest.fn();
 const mockFocusSource = createComposerValue(true);
@@ -339,6 +351,7 @@ beforeEach(() => {
   mockControls.isApprovalPending = false;
   mockControls.isBusy = false;
   mockEditMessage.mockResolvedValue(undefined);
+  mockSaveMessageEdit.mockResolvedValue({ state: 'applied', value: undefined });
   mockFields = fields;
   mockSend.mockResolvedValue(undefined);
 });
@@ -910,6 +923,136 @@ test('busy question edit cannot be sent even when its text changed', async () =>
   await mount();
   const composer = renderer.root.findByType('TextComposer' as never);
   expect(composer.props.canSend).toBe(false);
+});
+
+test('dual-mode question editing keeps Save only inside the single-row pill and routes primary send to Save & resend', async () => {
+  mockEditing = {
+    messageId: 'question',
+    initialText: 'Original question',
+    attachmentCount: 0,
+    saveQuestionEdit: mockSaveAction,
+  };
+  mockDraft = 'Changed question';
+  await mount();
+
+  const banner = renderer.root.findByProps({ testID: 'chat-input-editing-banner' });
+  expect(banner.type).toBe('Surface');
+  expect(banner.props.shape).toBe('pill');
+  const saveOnly = banner.findByProps({ testID: 'chat-input-editing-save-only' });
+  expect(banner.findByProps({ testID: 'chat-input-editing-cancel' })).toBeDefined();
+  expect(renderer.root.findAllByProps({ testID: 'chat-input-editing-save-resend' })).toHaveLength(
+    0,
+  );
+  expect(saveOnly.props).toMatchObject({
+    disabled: false,
+    shape: 'pill',
+    size: 'xs',
+    variant: 'secondary',
+    children: 'chat.input.editing.saveOnly',
+  });
+
+  const composer = renderer.root.findByType('TextComposer' as never);
+  expect(composer.props.canSend).toBe(true);
+  expect(composer.props.labels).toMatchObject({
+    send: 'chat.input.editing.saveAndResend',
+    sendFailed: 'chat.messageActions.editQuestionFailed',
+  });
+
+  await act(async () => {
+    saveOnly.props.onPress();
+    await Promise.resolve();
+  });
+  expect(mockSaveMessageEdit).toHaveBeenCalledWith({
+    text: 'Changed question',
+    quoteFields: {},
+  });
+  expect(mockEditMessage).not.toHaveBeenCalled();
+  expect(mockSend).not.toHaveBeenCalled();
+
+  await act(async () => {
+    await composer.props.onSend({ text: 'Changed question', attachments: [] });
+  });
+  expect(mockEditMessage).toHaveBeenCalledWith(
+    expect.objectContaining({ messageId: 'question', sessionId: 's', text: 'Changed question' }),
+  );
+  expect(mockSaveMessageEdit).toHaveBeenCalledTimes(1);
+});
+
+test('both edit actions keep the surviving quote ID and a newly inserted quote at their actual offsets', async () => {
+  const prefix = '12345678901234567890123456789012';
+  const first = { ...fields.quotes![0]!, id: 'first', text: prefix + 'A' };
+  const kept = { ...first, id: 'second', text: prefix + 'B' };
+  const added = { ...first, id: 'third', text: 'New' };
+  mockFields = { quotes: [first, kept, added], quoteAuthor: fields.quoteAuthor };
+  mockEditing = {
+    messageId: 'question',
+    initialText: `${createQuoteMention(first)} ${createQuoteMention(kept)}`,
+    saveQuestionEdit: mockSaveAction,
+  };
+  mockDraft = `  ${createQuoteMention(kept)} + ${createQuoteMention(added)}  `;
+  await mount();
+  const label = `“${prefix}…”`;
+  const edit = {
+    text: `${label} + “New”`,
+    quoteFields: {
+      quoteAuthor: fields.quoteAuthor,
+      quotes: [
+        { ...kept, reference: { label, offset: 0 } },
+        { ...added, reference: { label: '“New”', offset: label.length + 3 } },
+      ],
+    },
+  };
+  await act(async () => {
+    renderer.root.findByProps({ testID: 'chat-input-editing-save-only' }).props.onPress();
+  });
+  expect(mockSaveMessageEdit).toHaveBeenCalledWith(edit);
+  await act(async () =>
+    renderer.root.findByType('TextComposer' as never).props.onSend({
+      text: mockDraft.trim(),
+      attachments: [],
+    }),
+  );
+  expect(mockEditMessage).toHaveBeenCalledWith(expect.objectContaining(edit));
+});
+
+test('disables primary resend when canSaveAndResend is false while keeping inline Save only usable', async () => {
+  mockEditing = {
+    messageId: 'question',
+    initialText: 'Original question',
+    attachmentCount: 0,
+    saveQuestionEdit: mockSaveAction,
+    canSaveAndResend: false,
+  };
+  mockDraft = 'Changed question';
+  await mount();
+
+  const composer = renderer.root.findByType('TextComposer' as never);
+  expect(composer.props.canSend).toBe(false);
+  const saveOnly = renderer.root.findByProps({ testID: 'chat-input-editing-save-only' });
+  expect(saveOnly.props.disabled).toBe(false);
+
+  await act(async () => {
+    saveOnly.props.onPress();
+    await Promise.resolve();
+  });
+  expect(mockSaveMessageEdit).toHaveBeenCalledWith({
+    text: 'Changed question',
+    quoteFields: {},
+  });
+  expect(mockEditMessage).not.toHaveBeenCalled();
+});
+
+test('omits Save only when the message target does not support in-place edits and disables resend while unchanged', async () => {
+  mockEditing = {
+    messageId: 'question',
+    initialText: 'Original question',
+    attachmentCount: 0,
+  };
+  mockDraft = 'Original question';
+  await mount();
+
+  expect(renderer.root.findAllByProps({ testID: 'chat-input-editing-save-only' })).toHaveLength(0);
+  expect(renderer.root.findByType('TextComposer' as never).props.canSend).toBe(false);
 });
 
 test.each(['text', 'image'] as const)(

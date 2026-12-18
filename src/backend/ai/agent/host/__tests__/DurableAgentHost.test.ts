@@ -7136,6 +7136,184 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     }
   });
 
+  test('saveUserMessageEdit rejects delegated sessions before reading the target', async () => {
+    const state = fixture();
+    const original = await state.reserve('completed');
+    await state.host.initialize();
+    try {
+      jest.spyOn(state.store.subagents, 'parentId').mockResolvedValue(uuid());
+      const read = jest.spyOn(state.store, 'getMessage');
+      await expect(
+        state.host.saveUserMessageEdit({
+          sessionId: state.sessionId,
+          messageId: original.userMessageId,
+          text: 'Private edit',
+        }),
+      ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+      expect(read).not.toHaveBeenCalledWith(state.sessionId, original.userMessageId);
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('saveUserMessageEdit edits a settled question in place without deleting replies, preserves siblings on event, and detaches obsolete copies', async () => {
+    const state = fixture();
+    const original = await state.reserve('completed', [
+      { id: 'question', type: 'text', text: 'Original typo', state: 'done' },
+    ]);
+    await state.store.finalizeAssistantMessage({
+      assistantMessageId: original.assistantMessageId,
+      status: 'success',
+      parts: [{ id: 'answer', type: 'text', text: 'Existing answer', state: 'done' }],
+      usage: null,
+      error: null,
+      contextCheckpoint: null,
+      runtimeStats: { runtimeTiming: { startedAt: 1, completedAt: 2, spans: [] } },
+    });
+    // Add a sibling user question under the same root parent so siblings preservation is exercised.
+    const siblingTurn = await state.store.reserveSubmission({
+      sessionId: state.sessionId,
+      parentMessageId: null,
+      userMessageId: uuid(),
+      assistantMessageId: uuid(),
+      userParts: [{ id: 'sibling-q', type: 'text', text: 'Sibling question', state: 'done' }],
+      modelId: inferenceSnapshot.model.uniqueModelId,
+      inferenceSnapshot,
+    });
+    await state.store.finalizeAssistantMessage({
+      assistantMessageId: siblingTurn.assistantMessage.id,
+      status: 'success',
+      parts: [{ id: 'sibling-a', type: 'text', text: 'Sibling answer', state: 'done' }],
+      usage: null,
+      error: null,
+      contextCheckpoint: null,
+      runtimeStats: { runtimeTiming: { startedAt: 3, completedAt: 4, spans: [] } },
+    });
+    await state.store.selectMessage(state.sessionId, original.assistantMessageId);
+
+    await state.host.initialize();
+    const events: AgentEvent[] = [];
+    const observation = await state.host.observeSession(state.sessionId, (event) =>
+      events.push(event),
+    );
+    try {
+      const updated = await state.host.saveUserMessageEdit({
+        sessionId: state.sessionId,
+        messageId: original.userMessageId,
+        text: 'Corrected question',
+        expectedText: 'Original typo',
+      });
+
+      expect(updated).toMatchObject({
+        id: original.userMessageId,
+        parts: [{ id: 'question', type: 'text', text: 'Corrected question', state: 'done' }],
+        editHistory: [{ revision: 0, text: 'Original typo', editedAt: expect.any(Number) }],
+      });
+      expect(updated.siblings?.map((sibling) => sibling.id)).toEqual([
+        original.userMessageId,
+        siblingTurn.userMessage.id,
+      ]);
+
+      // Subsequent reply and selected branch remain intact, and no new turn was submitted.
+      const listed = await state.store.listMessages(state.sessionId);
+      expect(listed.map((row) => row.id)).toEqual([
+        original.userMessageId,
+        original.assistantMessageId,
+      ]);
+      expect(state.conversations.submit).not.toHaveBeenCalled();
+      expect(state.conversations.discardConversation).toHaveBeenCalled();
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          type: 'message.edited',
+          message: expect.objectContaining({
+            id: original.userMessageId,
+            editHistory: [{ revision: 0, text: 'Original typo', editedAt: expect.any(Number) }],
+            siblings: expect.arrayContaining([
+              expect.objectContaining({ id: original.userMessageId }),
+              expect.objectContaining({ id: siblingTurn.userMessage.id }),
+            ]),
+          }),
+        }),
+      );
+
+      // Submitting the same text is a clean no-op without recording a duplicate revision.
+      const revisionAfterEdit = await state.store.getRuntimeRevision(state.sessionId);
+      const noop = await state.host.saveUserMessageEdit({
+        sessionId: state.sessionId,
+        messageId: original.userMessageId,
+        text: 'Corrected question',
+        expectedText: 'Corrected question',
+      });
+      expect(noop.editHistory).toHaveLength(1);
+      expect(await state.store.getRuntimeRevision(state.sessionId)).toBe(revisionAfterEdit);
+    } finally {
+      observation.unsubscribe();
+      await state.host.close();
+    }
+  });
+
+  test('save-only preserves distinct quote revisions even when their visible text is identical', async () => {
+    const state = fixture();
+    const original = await state.reserve('completed', [
+      { id: 'question', type: 'text', text: '“same…”', state: 'done' },
+    ]);
+    await state.host.initialize();
+    try {
+      await state.store.finalizeAssistantMessage({
+        assistantMessageId: original.assistantMessageId,
+        status: 'success',
+        parts: [],
+        usage: null,
+        error: null,
+        contextCheckpoint: null,
+        runtimeStats: { runtimeTiming: { startedAt: 1, completedAt: 2, spans: [] } },
+      });
+      const input = {
+        sessionId: state.sessionId,
+        messageId: original.userMessageId,
+        expectedText: '“same…”',
+        text: '“same…”',
+      };
+      const quoteFields = {
+        quotes: [
+          {
+            id: 'q',
+            sourceMessageId: original.assistantMessageId,
+            text: 'same prefix, full original text',
+            reference: { label: input.text, offset: 0 },
+          },
+        ],
+        quoteAuthor: { role: 'assistant' as const, name: 'Agent' },
+      };
+      await state.host.saveUserMessageEdit({ ...input, quoteFields });
+      const cleared = await state.host.saveUserMessageEdit({ ...input, quoteFields: {} });
+      expect(cleared.parts[0]).not.toHaveProperty('quotes');
+      expect(cleared.editHistory?.[1]).toMatchObject({
+        revision: 1,
+        text: input.text,
+        quoteFields,
+      });
+      await expect(
+        state.host.saveUserMessageEdit({
+          ...input,
+          quoteFields: {
+            ...quoteFields,
+            quotes: [{ ...quoteFields.quotes[0]!, sourceMessageId: original.userMessageId }],
+          },
+        }),
+      ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+      const restored = await state.host.saveUserMessageEdit({
+        ...input,
+        quoteFields: cleared.editHistory![1]!.quoteFields,
+      });
+      expect(restored.parts[0]).toMatchObject(quoteFields);
+      expect(restored.editHistory).toHaveLength(3);
+      expect(state.conversations.submit).not.toHaveBeenCalled();
+    } finally {
+      await state.host.close();
+    }
+  });
+
   test('editing a question remaps surviving quotes and drops removed ones', async () => {
     const state = fixture();
     const quotedAnswerId = uuid();
@@ -7187,6 +7365,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
         sessionId: state.sessionId,
         messageId: original.userMessageId,
         text: `Explain ${keptLabel} briefly`,
+        quoteFields: { ...quoteFields, quotes: [quoteFields.quotes[0]!] },
       });
 
       const question = (await state.store.listMessages(state.sessionId)).find(

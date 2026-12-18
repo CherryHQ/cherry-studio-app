@@ -33,6 +33,7 @@ export type ChatMessageRowState = Readonly<
     canEditAnswer?: boolean;
     /** Sent questions the reader can branch and send again with edited text. */
     canEditQuestion?: boolean;
+    canRestoreQuestion?: boolean;
     isEditAnswerUnavailable?: boolean;
     isEditQuestionUnavailable?: boolean;
     showsTimestamp: boolean;
@@ -83,6 +84,7 @@ function isSameRow(left: ChatMessageRowState, right: ChatMessageRowState) {
     left.canAnswerWith === right.canAnswerWith &&
     left.canEditAnswer === right.canEditAnswer &&
     left.canEditQuestion === right.canEditQuestion &&
+    left.canRestoreQuestion === right.canRestoreQuestion &&
     left.isEditAnswerUnavailable === right.isEditAnswerUnavailable &&
     left.isEditQuestionUnavailable === right.isEditQuestionUnavailable &&
     left.editingContext === right.editingContext &&
@@ -123,6 +125,11 @@ function reconcileRows(
     const { actions } = message;
     const editAnswer = actions.editAnswer?.availability;
     const editQuestion = actions.editQuestion?.availability;
+    const saveQuestionEdit = actions.saveQuestionEdit?.availability;
+    const questionEditModes = [editQuestion, saveQuestionEdit].filter(
+      (availability): availability is NonNullable<typeof availability> =>
+        availability !== undefined,
+    );
     const candidate: ChatMessageRowState = {
       canRetry: Boolean(
         actions.retry && !isRetryModelWithdrawn(message, actionPolicy?.allowedModelIds ?? null),
@@ -131,16 +138,23 @@ function reconcileRows(
         ? canAnswerWithModel(message, actionPolicy)
         : Boolean(actions.answerWith),
       canEditAnswer: Boolean(actions.editAnswer),
-      canEditQuestion: Boolean(actions.editQuestion),
+      canEditQuestion: questionEditModes.length > 0,
+      canRestoreQuestion: Boolean(
+        !actionPolicy?.isSessionEditUnavailable &&
+        saveQuestionEdit &&
+        (saveQuestionEdit.state === 'enabled' || saveQuestionEdit.reason === 'busy'),
+      ),
       isEditAnswerUnavailable: Boolean(
         editAnswer &&
         (actionPolicy?.isSessionEditUnavailable ||
           (editAnswer.state === 'disabled' && editAnswer.reason !== 'busy')),
       ),
       isEditQuestionUnavailable: Boolean(
-        editQuestion &&
+        questionEditModes.length > 0 &&
         (actionPolicy?.isSessionEditUnavailable ||
-          (editQuestion.state === 'disabled' && editQuestion.reason !== 'busy')),
+          questionEditModes.every(
+            (availability) => availability.state === 'disabled' && availability.reason !== 'busy',
+          )),
       ),
       editingContext:
         editingIndex < 0 || index < editingIndex

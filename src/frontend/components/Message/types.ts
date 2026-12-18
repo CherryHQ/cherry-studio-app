@@ -11,6 +11,7 @@ import type { CitationSource } from '@/frontend/utils/messageCitations';
 import type { FileAttachmentReport } from '@/shared/contracts/fileAttachment';
 import type { MessageUsageSummary } from '@/shared/contracts/messageUsage';
 import type { CherryMessagePart, MessageStats, MessageStatus } from '@/shared/data/types/message';
+import type { MessageEditHistory } from '@/shared/data/types/messageEditHistory';
 import type { MessageTranslations } from '@/shared/data/types/messageTranslation';
 import type { Model } from '@/shared/data/types/model';
 
@@ -28,6 +29,7 @@ export type MessageListItem = Readonly<{
     parts?: readonly CherryMessagePart[];
     citationSources?: readonly CitationSource[];
     translations?: MessageTranslations;
+    editHistory?: MessageEditHistory;
   }>;
   id: string;
   /** Files a pending reply waits on while the send prepares them, such as scanned PDFs. */

@@ -12,7 +12,8 @@ import {
   createReadyAttachmentDraft,
   type ComposerAttachmentReady,
 } from '@/frontend/components/Composer/utils/composerAttachments';
-import { AgentProtocolError } from '@/shared/contracts/agent';
+import { AgentProtocolError, type QuoteFields } from '@/shared/contracts/agent';
+import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import { FileEntrySchema } from '@/shared/data/types/file';
 
 import {
@@ -35,6 +36,18 @@ jest.mock('@cherrystudio/ui/components', () => ({
   useComposerExpansion: () => null,
   useToast: () => ({ toast: { show: mockToastShow } }),
 }));
+
+const mockApi = { get: jest.fn() };
+let mockLeaf: string | undefined;
+let mockFields: QuoteFields = {};
+const mockQuotes = {
+  getFields: () => mockFields,
+  restoreQuote: (fields: QuoteFields) => {
+    mockFields = fields;
+  },
+};
+jest.mock('@/frontend/data', () => ({ useApiClient: () => mockApi }));
+jest.mock('../../../../quotes/ChatQuoteContext', () => ({ useChatQuoteActions: () => mockQuotes }));
 
 const mockFocus = jest.fn();
 const mockToastShow = jest.fn();
@@ -64,7 +77,7 @@ type EditMessage = (messageId: string, text: string) => Promise<void>;
 function Probe({ ref, editMessage }: { ref: Ref<ProbeHandle>; editMessage?: EditMessage }) {
   const { inputRef } = useComposerMeta();
   useImperativeHandle(inputRef, () => ({ focus: mockFocus }) as never, []);
-  const editDraft = useChatEditDraft();
+  const editDraft = useChatEditDraft('session', mockLeaf);
   const editing = useChatEditing();
   const composerActions = useComposerActions();
   const { attachments, draft } = useComposerState();
@@ -112,7 +125,12 @@ const missingMessage = new AgentProtocolError({
 const acceptEdit = async () => {};
 
 describe('useChatEditDraft', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockFields = {};
+    mockLeaf = undefined;
+    mockApi.get.mockResolvedValue({ items: [{ id: target.messageId }] });
+  });
   test('beginning an edit stashes the draft and attachments and loads the question', () => {
     const { probeRef, renderer } = render('Interrupted draft');
     expect(probeRef.current?.draft).toBe('Interrupted draft');
@@ -194,10 +212,11 @@ describe('useChatEditDraft', () => {
       expect(probeRef.current?.attachmentCount).toBe(0);
       expect(mockFocus).toHaveBeenCalledTimes(2);
       act(() => probeRef.current?.setDraft('Revised second question'));
-      // Re-selecting the same target must not overwrite an in-progress revision.
+      // A refresh before reselecting must not silently replace the conflict baseline.
       act(() =>
-        probeRef.current?.beginEdit({ messageId: 'user-2', initialText: 'Second question' }),
+        probeRef.current?.beginEdit({ messageId: 'user-2', initialText: 'Concurrent change' }),
       );
+      expect(probeRef.current?.editing?.initialText).toBe('Second question');
       expect(probeRef.current?.draft).toBe('Revised second question');
       if (exit === 'commit') {
         act(() => probeRef.current?.setDraft(''));
@@ -301,6 +320,110 @@ describe('useChatEditDraft', () => {
     });
     expect(send).not.toHaveBeenCalled();
     expect(probeRef.current?.editing).toEqual(target);
+    act(() => renderer.unmount());
+  });
+
+  test('loads an earlier quote on the same question, then restores the interrupted quote and files only when the question leaves the path', async () => {
+    mockLeaf = 'leaf-a';
+    const quote = {
+      id: 'past',
+      sourceMessageId: '00000000-0000-7000-8000-000000000001',
+      text: 'Past',
+      reference: { label: '“Past”', offset: 0 },
+    };
+    const quoteFields: QuoteFields = { quotes: [quote], quoteAuthor: { role: 'assistant' } };
+    const originalFields = { ...quoteFields, quotes: [{ ...quote, id: 'draft' }] };
+    mockFields = originalFields;
+    const interrupted = '[“Past”](quote://draft)';
+    const { probeRef, renderer } = render(interrupted);
+    await act(async () => probeRef.current?.beginEdit(target));
+    expect(mockFields).toEqual({});
+    await act(async () =>
+      probeRef.current?.beginEdit({
+        ...target,
+        quoteFields,
+        restoredText: '[“Past”](quote://past)',
+      }),
+    );
+    expect(probeRef.current?.draft).toBe('[“Past”](quote://past)');
+    expect(mockFields).toEqual(quoteFields);
+    mockLeaf = 'another-answer';
+    await act(async () => probeRef.current?.setDraft('Still editing'));
+    expect(probeRef.current?.draft).toBe('Still editing');
+    expect(mockApi.get).toHaveBeenLastCalledWith(
+      '/agent-sessions/session/messages',
+      expect.objectContaining({
+        query: { aroundMessageId: target.messageId, aroundMode: 'exact', limit: 1 },
+      }),
+    );
+    mockApi.get.mockRejectedValueOnce(
+      DataApiErrorFactory.notFound('AgentSessionMessage', target.messageId),
+    );
+    mockLeaf = 'another-question';
+    await act(async () => probeRef.current?.setDraft('Newer edit'));
+    expect(probeRef.current?.editing).toBeNull();
+    expect(probeRef.current?.draft).toBe(interrupted);
+    expect(probeRef.current?.attachmentCount).toBe(1);
+    expect(mockFields).toEqual(originalFields);
+    act(() => renderer.unmount());
+  });
+
+  test('save-only keeps the submitted buffer and further typing on rejection', async () => {
+    const { probeRef, renderer } = render('Interrupted draft');
+    act(() => probeRef.current?.beginEdit(target));
+    act(() => probeRef.current?.setDraft('Attempted save'));
+    let reject!: (error: Error) => void;
+    const pending = new Promise<void>((_, fail) => {
+      reject = fail;
+    });
+    const result = probeRef.current!.submitEdit('Attempted save', false, () => pending, {
+      saveOnly: true,
+    });
+    expect(probeRef.current?.draft).toBe('Attempted save');
+    act(() => probeRef.current?.setDraft((text) => text + ' with more input'));
+    await act(async () => {
+      reject(new Error('Conflict'));
+      await expect(result).rejects.toThrow('Conflict');
+    });
+    expect(probeRef.current?.draft).toBe('Attempted save with more input');
+    expect(probeRef.current?.editing).toEqual(target);
+    act(() => renderer.unmount());
+  });
+
+  test('save-only restores the interrupted draft on success and keeps the edit on error', async () => {
+    const { probeRef, renderer } = render('Interrupted draft');
+    act(() => probeRef.current?.beginEdit(target));
+    act(() => probeRef.current?.setDraft('Revised in place'));
+
+    await act(() =>
+      probeRef.current!.submitEdit('Revised in place', false, acceptEdit, { saveOnly: true }),
+    );
+    expect(probeRef.current?.editing).toBeNull();
+    expect(probeRef.current?.draft).toBe('Interrupted draft');
+    expect(probeRef.current?.attachmentCount).toBe(1);
+
+    act(() => probeRef.current?.beginEdit(target));
+    act(() => probeRef.current?.setDraft('Attempted save'));
+    const busyError = new AgentProtocolError({
+      code: 'SESSION_BUSY',
+      message: 'Busy',
+      retryable: true,
+    });
+    await act(async () => {
+      await expect(
+        probeRef.current!.submitEdit(
+          'Attempted save',
+          false,
+          async () => {
+            throw busyError;
+          },
+          { saveOnly: true },
+        ),
+      ).rejects.toBe(busyError);
+    });
+    expect(probeRef.current?.editing).toEqual(target);
+    expect(probeRef.current?.draft).toBe('Attempted save');
+    expect(probeRef.current?.attachmentCount).toBe(0);
     act(() => renderer.unmount());
   });
 });

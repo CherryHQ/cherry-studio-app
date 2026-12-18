@@ -37,13 +37,13 @@ import {
 
 import { useChatEditing } from '../../../context/ChatEditingProvider';
 import { editReplyHref } from '../../../editReply/editReplyRoute';
+import { restoreQuoteMentions } from '../../../quotes/quoteMentions';
 import { useIsChatShareSelecting } from '../../../share/chatShareSelection';
 import type { ChatShareTranslations } from '../../../share/chatShareTarget';
 import type { SpeechContext } from '../../../voice/useMessageSpeech';
 import { getSendErrorCodeLabelKey } from '../../ChatInput/utils/sendErrorLabel';
 import { AssistantToolbarManageSheet } from '../components/AssistantToolbarManageSheet';
 import { useMessageTranslationStore } from '../translation/MessageTranslationProvider';
-import { copyAssistantMessageText } from '../utils/copyAssistantMessageText';
 import {
   canAnswerWithModel,
   ChatMessageRowActionPolicy,
@@ -53,13 +53,6 @@ import {
 /** Matches the Session title column, which the fork input also caps at 255. */
 const SESSION_TITLE_MAX_LENGTH = 255;
 const logger = loggerService.withContext('AssistantMessageActions');
-
-/** The visible text an edit starts from; mentions arrive as their label text. */
-function editInitialText(message: ConversationMessage): string {
-  return message.state === 'pending'
-    ? ''
-    : copyAssistantMessageText(message.display.data.parts ?? []);
-}
 
 type AssistantMessageActionsState = {
   toolbarConfig: AssistantMessageToolbarConfig;
@@ -90,8 +83,8 @@ type AssistantMessageActions = {
   selectBranch?: (input: { messageId: string; targetId: string }) => Promise<boolean>;
   /** Chooses a model that adds one more answer to this answer's question. */
   answerWithModel?: (input: { messageId: string }) => void;
-  /** Opens the composer to branch and resubmit a previously sent question. */
-  editQuestion?: (input: { messageId: string }) => void;
+  /** Opens the current question or a selected revision in the composer. */
+  editQuestion?: (input: { messageId: string; revision?: number }) => void;
 };
 
 const AssistantMessageActionsStateContext = createContext<AssistantMessageActionsState | null>(
@@ -407,17 +400,33 @@ export function AssistantMessageActionsProvider({
   // its current send settings define the new answer.
   const { beginEdit } = useChatEditing();
   const editQuestion = useCallback(
-    ({ messageId }: { messageId: string }) => {
+    ({ messageId, revision }: { messageId: string; revision?: number }) => {
       const current = latest.current;
       if (current.isBusy || current.actionPolicy.isSessionEditUnavailable) return;
       const message = current.messages.find((message) => message.key === messageId);
-      if (message?.actions.editQuestion?.availability.state === 'enabled')
-        beginEdit({
-          messageId,
-          initialText: editInitialText(message),
-          attachmentCount: (message.display.data.parts ?? []).filter((part) => part.type === 'file')
-            .length,
-        });
+      if (!message?.editableQuestion) return;
+      const { editQuestion: resend, saveQuestionEdit } = message.actions;
+      const canSaveAndResend = resend?.availability.state === 'enabled';
+      const canSaveOnly = saveQuestionEdit?.availability.state === 'enabled';
+      if (!canSaveOnly && !canSaveAndResend) return;
+      const selected =
+        revision === undefined
+          ? undefined
+          : message.display.data.editHistory?.find((entry) => entry.revision === revision);
+      if (revision !== undefined && (!selected || !canSaveOnly)) return;
+      const { text, quoteFields } = message.editableQuestion;
+      beginEdit({
+        messageId,
+        initialText: restoreQuoteMentions(text, quoteFields?.quotes),
+        quoteFields: selected ? selected.quoteFields : quoteFields,
+        restoredText: selected
+          ? restoreQuoteMentions(selected.text, selected.quoteFields?.quotes)
+          : undefined,
+        attachmentCount: (message.display.data.parts ?? []).filter((part) => part.type === 'file')
+          .length,
+        ...(canSaveOnly ? { saveQuestionEdit } : {}),
+        ...(!canSaveAndResend ? { canSaveAndResend: false } : {}),
+      });
     },
     [beginEdit],
   );

@@ -137,6 +137,7 @@ function createMessages(): ConversationMessage[] {
   return [
     {
       key: 'user-1',
+      editableQuestion: { text: 'Question' },
       state: 'success',
       completeness: 'complete',
       display: {
@@ -493,6 +494,74 @@ describe('AssistantMessageActionsProvider', () => {
       initialText: 'Question',
       attachmentCount: 0,
     });
+  });
+
+  test('forwards save-only capability to composer edit mode when saveQuestionEdit is provided', () => {
+    const messages = createMessages();
+    messages[0] = {
+      ...messages[0]!,
+      actions: {
+        ...messages[0]!.actions,
+        saveQuestionEdit: {
+          availability: { state: 'enabled' },
+          execute: async () => ({ state: 'applied', value: undefined }),
+        },
+      },
+    };
+    act(() => {
+      renderer = create(<ProviderHarness messages={messages} probeRef={probeRef} />);
+    });
+    act(() => probeRef.current?.actions.editQuestion!({ messageId: 'user-1' }));
+
+    expect(mockBeginEdit).toHaveBeenCalledWith({
+      messageId: 'user-1',
+      initialText: 'Question',
+      attachmentCount: 0,
+      saveQuestionEdit: messages[0]!.actions.saveQuestionEdit,
+    });
+  });
+
+  test('restoring the original uses its quotes but keeps the current edit baseline', () => {
+    const messages = createMessages();
+    const question = messages[0]!;
+    const revision = {
+      text: '“Past”',
+      editedAt: 1,
+      revision: 0,
+      quoteFields: {
+        quotes: [
+          {
+            id: 'past',
+            text: 'Past',
+            sourceMessageId: '00000000-0000-7000-8000-000000000001',
+            reference: { label: '“Past”', offset: 0 },
+          },
+        ],
+        quoteAuthor: { role: 'assistant' as const },
+      },
+    };
+    question.editableQuestion = { text: 'Explain [cite:1]' };
+    question.display = {
+      ...question.display,
+      data: { ...question.display.data, editHistory: [revision] },
+    };
+    question.actions.saveQuestionEdit = {
+      availability: { state: 'enabled' },
+      execute: async () => ({ state: 'applied', value: undefined }),
+    };
+    act(() => {
+      renderer = create(<ProviderHarness messages={messages} probeRef={probeRef} />);
+    });
+    act(() => probeRef.current?.actions.editQuestion!({ messageId: 'user-1', revision: 0 }));
+    expect(mockBeginEdit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messageId: 'user-1',
+        initialText: 'Explain [cite:1]',
+        restoredText: '[“Past”](quote://past)',
+        quoteFields: revision.quoteFields,
+        saveQuestionEdit: question.actions.saveQuestionEdit,
+      }),
+    );
   });
 
   test('disables message actions during share selection and restores them on cancellation', () => {

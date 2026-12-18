@@ -355,6 +355,7 @@ export function useAgentChatControls(
       draftAdmissionWait.current = null;
     };
   }, [composerKey, sessionId, agentId]);
+  const activeNodeId = useAgentSessionSelection(client, sessionId, selectActiveNodeId);
   const activeTurnStatus = useAgentSessionSelection(client, sessionId, selectActiveTurnStatus);
   const observationStatus = useAgentSessionSelection(client, sessionId, selectObservationStatus);
   const isComposerBusy = useAgentSessionSelection(client, sessionId, selectComposerBusy);
@@ -617,6 +618,7 @@ export function useAgentChatControls(
       canSend,
       isApprovalPending,
       editMessage,
+      activeNodeId,
       isBusy,
       sendMessage: send,
     }),
@@ -630,6 +632,7 @@ export function useAgentChatControls(
       isApprovalPending,
       isBusy,
       pendingSend,
+      activeNodeId,
       send,
     ],
   );
@@ -649,6 +652,10 @@ function useAgentSessionSelection<TValue>(
     [client, select, sessionId],
   );
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+function selectActiveNodeId(state: AgentSessionChatState) {
+  return state.snapshot?.session.activeNodeId;
 }
 
 function selectActiveTurnStatus(state: AgentSessionChatState) {

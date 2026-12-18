@@ -7,6 +7,7 @@ import type {
   AgentUserQuestions,
   AgentUserAnswers,
   JsonValue,
+  QuoteFields,
 } from '@/shared/contracts/agent';
 import type { ExecutionFailure } from '@/shared/contracts/aiFailure';
 import type {
@@ -161,11 +162,14 @@ export type ConversationImageResult = {
   createdAt: string;
   images: readonly { fileEntryId: string; mediaType: string; name: string }[];
 };
+type EditableQuestion = { text: string; quoteFields?: QuoteFields };
 export type ConversationMessage = {
   key: string;
   state: AgentMessageView['status'];
   completeness: 'complete' | 'partial';
   display: MessageListItem;
+  /** Canonical user text and references, independent of copy and display formatting. */
+  editableQuestion?: EditableQuestion;
   /** A completed image-model result that may become the composer editing target. */
   imageResult?: ConversationImageResult;
   tools?: readonly {
@@ -192,7 +196,9 @@ export type ConversationMessage = {
     /** Adds one more answer to this answer's question, from the chosen model. */
     answerWith?: ConversationAction<{ modelId: UniqueModelId }, void>;
     /** Sends the edited text as a sibling question of this message; the original stays. */
-    editQuestion?: ConversationAction<{ text: string }, void>;
+    editQuestion?: ConversationAction<EditableQuestion, void>;
+    /** Edits this user question's text in place without re-running or deleting subsequent replies. */
+    saveQuestionEdit?: ConversationAction<EditableQuestion, void>;
     remove?: ConversationAction<void, void>;
     fork?: ConversationAction<{ title?: string }, ConversationRef>;
     /** Shows the branch containing another alternative at this message's branch point. */

@@ -10,6 +10,7 @@ import { Typography } from '../../typography';
 import { Glyph } from '../../typography/glyph';
 
 export function ComposerEditingBanner({
+  action,
   cancelLabel,
   cancelTestID,
   detail,
@@ -17,6 +18,7 @@ export function ComposerEditingBanner({
   testID,
   title,
 }: {
+  action?: ReactNode;
   cancelLabel: string;
   cancelTestID?: string;
   detail?: string;
@@ -44,15 +46,18 @@ export function ComposerEditingBanner({
               </>
             ) : null}
           </Inline>
-          <Button
-            accessibilityLabel={cancelLabel}
-            icon={<Glyph icon={XIcon} tone="muted" />}
-            onPress={onCancel}
-            shape="pill"
-            size="xs"
-            testID={cancelTestID}
-            variant="ghost"
-          />
+          <View className="shrink-0 flex-row items-center gap-1">
+            {action}
+            <Button
+              accessibilityLabel={cancelLabel}
+              icon={<Glyph icon={XIcon} tone="muted" />}
+              onPress={onCancel}
+              shape="pill"
+              size="xs"
+              testID={cancelTestID}
+              variant="ghost"
+            />
+          </View>
         </View>
       </Surface>
     </View>

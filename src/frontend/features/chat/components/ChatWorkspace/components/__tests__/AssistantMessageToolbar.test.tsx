@@ -82,6 +82,7 @@ const mockAnswerWith = jest.fn();
 let mockIsSessionBusy = false;
 const mockForkSession = jest.fn(async (_input: unknown) => undefined);
 const mockDeleteTurn = jest.fn(async (_input: unknown): Promise<void> => undefined);
+const mockSelectBranch = jest.fn(async (_input: unknown): Promise<void> => undefined);
 /** Captures the confirm request so a test can accept it the way a user would. */
 const mockAlertConfirm = jest.fn<void, [{ onConfirm: () => void }]>();
 const mockCopyAssistantMessageText = jest.mocked(copyAssistantMessageText);
@@ -102,10 +103,15 @@ jest.mock('@cherrystudio/app-icons/icons/copy', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/git-fork', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/trash-2', () => () => null);
 
+jest.mock('@test/cherry-ui/tactile-pressable', () =>
+  jest.requireActual('@test/cherry-ui').forward('TactilePressable'),
+);
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
     MessageActions: jest.requireActual('@cherrystudio/ui/components').MessageActions,
+    VersionStepper: jest.requireActual('@cherrystudio/ui/components').VersionStepper,
 
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
@@ -115,6 +121,17 @@ jest.mock('@cherrystudio/ui/components', () => {
     Button: (props: { icon?: unknown }) => createElement('Button', props, props.icon as never),
     OptionPickerBottomSheet: (props: object) => createElement('OptionPickerBottomSheet', props),
     Spinner: (props: object) => createElement('Spinner', props),
+    TactilePressable: ({
+      children,
+      ...props
+    }: {
+      children?: React.ReactNode | ((state: { pressed: boolean }) => React.ReactNode);
+    }) =>
+      createElement(
+        'TactilePressable',
+        props,
+        typeof children === 'function' ? children({ pressed: false }) : children,
+      ),
     useAlert: () => ({ alert: { confirm: mockAlertConfirm } }),
     useToast: () => mockToast,
   };
@@ -672,6 +689,25 @@ describe('AssistantMessageToolbar', () => {
     expect(renderer!.root.findAllByType('OptionPickerBottomSheet')).toHaveLength(0);
   });
 
+  test('leaves multi-answer navigation to the answer group', () => {
+    const branched: MessageListItem = {
+      ...createMessage('success', 'Second answer'),
+      id: 'assistant-2',
+      branch: {
+        key: 'answers:user-1',
+        siblings: [
+          { id: 'assistant-1', modelId: 'qwen::qwen3-max', status: 'success' },
+          { id: 'assistant-2', modelId: 'qwen::qwen3-max', status: 'success' },
+          { id: 'assistant-3', modelId: 'openai::gpt-5', status: 'success' },
+        ],
+      },
+    };
+    renderToolbar(branched, true, undefined, true);
+
+    const toolbar = renderer!.root.findByProps({ testID: 'assistant-message-toolbar' });
+    expect(toolbar.findAllByProps({ testID: 'assistant-version-navigation' })).toHaveLength(0);
+  });
+
   function menuItem(id: string) {
     return (
       renderer!.root.findByType('ActionMenu' as never).props.items as {
@@ -688,6 +724,7 @@ describe('AssistantMessageToolbar', () => {
     message: MessageListItem,
     retryable = true,
     allowedModelIds?: UniqueModelId[],
+    selectableBranch = false,
   ) {
     act(() => {
       const messages: ConversationMessage[] = [
@@ -700,6 +737,17 @@ describe('AssistantMessageToolbar', () => {
             editAnswer: {
               availability: { state: 'enabled' },
             },
+            ...(selectableBranch
+              ? {
+                  select: {
+                    availability: { state: 'enabled' as const },
+                    execute: async (input: { messageId: string }) => {
+                      await mockSelectBranch(input);
+                      return { state: 'applied' as const, value: undefined };
+                    },
+                  },
+                }
+              : {}),
             ...(retryable
               ? {
                   answerWith: {

@@ -5,6 +5,7 @@
 import { ReasoningEffortOptionSchema } from '@cherrystudio/universal/types/aiSdk';
 import * as z from 'zod';
 
+import { QuoteFieldsSchema } from '@/shared/data/types/message';
 import { UniqueModelIdSchema } from '@/shared/data/types/model';
 import { SkillActionSchema, SkillIdSchema } from '@/shared/data/types/skill';
 
@@ -146,6 +147,7 @@ export const AgentEditUserMessageInputSchema = z.strictObject({
    * the edited text and carried file parts stay attached.
    */
   text: z.string().min(1),
+  quoteFields: QuoteFieldsSchema.optional(),
   /** Optional override for this edit while a conversation model selection is being saved. */
   modelId: UniqueModelIdSchema.optional(),
   additionalReplies: AgentAdditionalRepliesSchema.optional(),
@@ -163,6 +165,19 @@ export const AgentEditUserMessageInputSchema = z.strictObject({
   skillAction: SkillActionSchema.optional(),
 });
 export type AgentEditUserMessageInput = z.infer<typeof AgentEditUserMessageInputSchema>;
+/** In-place ("Save Only") text edit of a settled user question without re-running replies. */
+export const AgentSaveUserMessageEditInputSchema = z.strictObject({
+  sessionId: z.string().min(1),
+  messageId: z.string().min(1),
+  text: z
+    .string()
+    .max(1_000_000)
+    .refine((text) => text.trim().length > 0),
+  quoteFields: QuoteFieldsSchema.optional(),
+  /** Optional snapshot of the text being edited, rejecting concurrent edits. */
+  expectedText: z.string().optional(),
+});
+export type AgentSaveUserMessageEditInput = z.infer<typeof AgentSaveUserMessageEditInputSchema>;
 const AgentReplyPartEditSchema = z.strictObject({
   /** A text part of the answer; reasoning, files and tool receipts are not editable. */
   id: z.string().min(1),

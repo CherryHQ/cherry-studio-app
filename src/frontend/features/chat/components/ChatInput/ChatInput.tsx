@@ -5,12 +5,14 @@ import {
   Dialog,
   Typography,
   Composer,
+  useToast,
 } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { randomUUID } from 'expo-crypto';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Keyboard } from 'react-native';
 
 import type { ConversationImageResult } from '@/frontend/appShell/conversation';
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
@@ -50,6 +52,7 @@ import { useBackendModule } from '@/frontend/data';
 import { useAgentApiById, useAgentSession, useAgentSessionMutations } from '@/frontend/hooks/agent';
 import { formatSshTarget, sshErrorLabel, useSshTargetCleared } from '@/frontend/hooks/ssh';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
+import { AgentProtocolError } from '@/shared/contracts/agent';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { type AgentMode, DEFAULT_AGENT_MODE } from '@/shared/data/types/agent';
 import type { UniqueModelId } from '@/shared/data/types/model';
@@ -84,7 +87,11 @@ import { useChatSelectionHandoff } from './hooks/useChatSelectionHandoff';
 import { useSshTargetRestore } from './hooks/useSshTargetRestore';
 import { toAgentInputParts } from './utils/agentInputParts';
 import { deriveContextUsage, resolveContextInputBudget } from './utils/contextUsage';
-import { buildEditUserMessageInput } from './utils/editSubmission';
+import {
+  buildEditUserMessageInput,
+  readEditedQuestion,
+  saveEditedQuestion,
+} from './utils/editSubmission';
 import { readPluginMentions } from './utils/pluginMentions';
 import { readSelectionMentions } from './utils/selectionMentions';
 import { getSendErrorLabelKey, ParallelSshSendError } from './utils/sendErrorLabel';
@@ -120,6 +127,7 @@ export const ChatInput = memo(function ChatInput({
   subscriptionModelSource,
 }: ChatInputProps) {
   const { t } = useTranslation();
+  const { toast } = useToast();
   const quoteActions = useChatQuoteActions();
   const imageAttempt = useRef<ReturnType<NonNullable<typeof quoteActions>['capture']> | undefined>(
     undefined,
@@ -136,7 +144,7 @@ export const ChatInput = memo(function ChatInput({
     imageAttempt.current = undefined;
   }, []);
   useChatSelectionHandoff(selectionHandoff);
-  const { setDraft } = useComposerActions();
+  const { getState: getComposerState, setDraft } = useComposerActions();
   const previousAgentId = useRef(agentId);
   useLayoutEffect(() => {
     if (previousAgentId.current === agentId) return;
@@ -144,8 +152,10 @@ export const ChatInput = memo(function ChatInput({
     setDraft(removeSkillMentions);
   }, [agentId, setDraft]);
   const { cancel, canSend, editMessage, isApprovalPending, isBusy, sendMessage } = controls;
-  const edit = useChatEditDraft();
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+  const edit = useChatEditDraft(sessionId, controls.activeNodeId);
   const { cancelEdit, editing, submitEdit } = edit;
+  const saveQuestionEdit = editing?.saveQuestionEdit;
   const editingInitialTrimmed = editing?.initialText.trim();
   const canSendEdit = useComposerDraftSelector((draft) =>
     editingInitialTrimmed === undefined
@@ -287,13 +297,16 @@ export const ChatInput = memo(function ChatInput({
     async (input: PaintingInputSubmission) => {
       // An edit submitted from the painting presentation still branches from
       // the edited question; the current model and image settings go with it.
-      if (editing)
+      if (editing) {
+        if (editing.canSaveAndResend === false) return;
         return submitEdit(input.prompt, isBusy, (messageId) =>
           editMessage(
             buildEditUserMessageInput({
               sessionId,
               messageId,
               text: input.prompt,
+              quoteFields: quoteActions?.getFields(),
+              originalQuoteFields: editing.quoteFields,
               attachmentCount: input.attachments.length,
               mode,
               replyModels: null,
@@ -304,6 +317,7 @@ export const ChatInput = memo(function ChatInput({
             }),
           ),
         );
+      }
       const attempt = imageAttempt.current;
       try {
         const result = await submitMessage({
@@ -328,6 +342,7 @@ export const ChatInput = memo(function ChatInput({
       editing,
       isBusy,
       mode,
+      quoteActions,
       reasoningEfforts,
       reasoningSelection,
       sessionId,
@@ -338,6 +353,56 @@ export const ChatInput = memo(function ChatInput({
   const cancelGeneration = useCallback(() => {
     void cancel();
   }, [cancel]);
+  const handleSaveOnly = useCallback(async () => {
+    if (
+      !editing ||
+      saveQuestionEdit?.availability.state !== 'enabled' ||
+      !sessionId ||
+      isSavingEdit
+    )
+      return;
+    const { draft, isSubmitting } = getComposerState();
+    const trimmed = draft.trim();
+    if (isBusy || isSubmitting || !trimmed || trimmed === editing.initialText.trim()) return;
+    Keyboard.dismiss();
+    setIsSavingEdit(true);
+    try {
+      await submitEdit(
+        draft,
+        isBusy,
+        () =>
+          saveEditedQuestion(
+            saveQuestionEdit,
+            readEditedQuestion(trimmed, quoteActions?.getFields(), editing.quoteFields),
+          ),
+        { saveOnly: true },
+      );
+    } catch (error) {
+      if (
+        (error instanceof AgentProtocolError && error.view.code === 'CANCELLED') ||
+        (error instanceof Error && error.name === 'AbortError')
+      ) {
+        return;
+      }
+      toast.show({
+        label: t(getSendErrorLabelKey(error) ?? 'chat.messageActions.editQuestionFailed'),
+        variant: 'danger',
+      });
+    } finally {
+      setIsSavingEdit(false);
+    }
+  }, [
+    editing,
+    getComposerState,
+    isBusy,
+    isSavingEdit,
+    quoteActions,
+    saveQuestionEdit,
+    sessionId,
+    submitEdit,
+    t,
+    toast,
+  ]);
   const textControls = useMemo(
     () => ({ ...controls, sendMessage: submitMessage }),
     [controls, submitMessage],
@@ -349,6 +414,7 @@ export const ChatInput = memo(function ChatInput({
     isImageGenerationModel(selectedModelItem.model) &&
     !skillAction,
   );
+  const canResendEdit = editing?.canSaveAndResend !== false;
   const canAttachInPureMode =
     mode === 'pure' &&
     Boolean(
@@ -365,11 +431,32 @@ export const ChatInput = memo(function ChatInput({
     <PaintingInputProvider result={latestImageResult}>
       <ContentStack gap="compact" pointerEvents="box-none">
         <ChatInputQueue sessionId={sessionId} />
-        {/* The edit banner owns the session above the text/image switch, so
-            it stays visible and cancellable in either presentation. */}
+        {/* Single-row floating edit pill: Save only stays inline beside Cancel, while
+            the Composer's own primary send button commits Save & resend. */}
         {editing ? (
           <BackgroundPressExclusion>
             <Composer.EditingBanner
+              action={
+                saveQuestionEdit ? (
+                  <Button
+                    disabled={
+                      !canSendEdit ||
+                      isSavingEdit ||
+                      !sessionId ||
+                      saveQuestionEdit.availability.state !== 'enabled'
+                    }
+                    haptic="light"
+                    loading={isSavingEdit}
+                    onPress={() => void handleSaveOnly()}
+                    shape="pill"
+                    size="xs"
+                    testID="chat-input-editing-save-only"
+                    variant="secondary"
+                  >
+                    {t('chat.input.editing.saveOnly')}
+                  </Button>
+                ) : undefined
+              }
               title={t('chat.input.editing.title')}
               detail={
                 (editing.attachmentCount ?? 0) > 0
@@ -386,7 +473,12 @@ export const ChatInput = memo(function ChatInput({
         {isPaintingMode && selectedModelItem ? (
           <PaintingInput
             onLinkPress={quoteActions?.previewQuote}
-            canSend={!controls.isApprovalPending && (!editing || canSendEdit) && canSend}
+            canSend={
+              !controls.isApprovalPending &&
+              (!editing || (canResendEdit && canSendEdit)) &&
+              !isSavingEdit &&
+              canSend
+            }
             dismissKeyboardOnSend={dismissKeyboardOnSend}
             menu={
               <ChatInputMenu
@@ -401,7 +493,7 @@ export const ChatInput = memo(function ChatInput({
             modelSelection={modelSelection}
             onCancel={cancelGeneration}
             onGenerate={generateImage}
-            preparePrompt={prepareImagePrompt}
+            preparePrompt={editing ? undefined : prepareImagePrompt}
             onSubmissionSettled={finishImageAttempt}
             attachmentsEnabled={!editing}
             status={isBusy ? 'generating' : 'idle'}
@@ -418,7 +510,7 @@ export const ChatInput = memo(function ChatInput({
             mode={mode}
             canAttachInPureMode={canAttachInPureMode}
             contextUsage={contextUsage}
-            canSendEdit={canSendEdit}
+            canSendEdit={canSendEdit && canResendEdit && !isSavingEdit}
             edit={edit}
             agentId={agentId}
             skillAction={skillAction}
@@ -601,13 +693,16 @@ const TextChatInput = memo(function TextChatInput({
   }, [closeModelPicker, openProviderSetup]);
   const handleSendPress = useCallback(
     async ({ attachments, text }: ComposerSendPayload) => {
-      if (editing)
+      if (editing) {
+        if (editing.canSaveAndResend === false) return;
         return submitEdit(text, isBusy, (messageId) =>
           editMessage(
             buildEditUserMessageInput({
               sessionId,
               messageId,
               text,
+              quoteFields: quoteActions?.getFields(),
+              originalQuoteFields: editing.quoteFields,
               attachmentCount: attachments.length,
               mode,
               replyModels,
@@ -618,6 +713,7 @@ const TextChatInput = memo(function TextChatInput({
             }),
           ),
         );
+      }
       const attempt = quoteActions?.capture(text);
       try {
         const plugins =
@@ -729,6 +825,17 @@ const TextChatInput = memo(function TextChatInput({
       submitEdit,
     ],
   );
+  const editComposerLabels = useMemo(
+    () =>
+      editing
+        ? {
+            send: t('chat.input.editing.saveAndResend'),
+            sendFailed: t('chat.messageActions.editQuestionFailed'),
+            stop: t('chat.input.action.stopGenerating'),
+          }
+        : undefined,
+    [editing, t],
+  );
   const getSendErrorLabel = useCallback(
     (error: unknown) => {
       if (error instanceof SshError) return sshErrorLabel(error, t);
@@ -760,6 +867,7 @@ const TextChatInput = memo(function TextChatInput({
             }
             dismissKeyboardOnSend={dismissKeyboardOnSend}
             getSendErrorLabel={getSendErrorLabel}
+            labels={editComposerLabels}
             onSend={handleSendPress}
             onStop={handleStop}
             streaming={isBusy}

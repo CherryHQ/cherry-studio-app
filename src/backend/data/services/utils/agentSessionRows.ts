@@ -20,6 +20,7 @@ import {
   type AgentSessionEntity,
   AgentSessionEntitySchema,
 } from '@/shared/data/api/schemas/agentSessions';
+import { readMessageEditHistory } from '@/shared/data/types/messageEditHistory';
 import { readMessageTranslations } from '@/shared/data/types/messageTranslation';
 
 import { timestampToISO } from './rowMappers';
@@ -124,6 +125,7 @@ function parseNullableJson<TValue>(value: string | null): TValue | null {
 
 export function toAgentMessageView(row: AgentMessageViewRow): AgentMessageView {
   const translations = readMessageTranslations(row.data?.translations);
+  const editHistory = readMessageEditHistory(row.data?.editHistory);
   return AgentMessageViewSchema.parse({
     id: row.id,
     sessionId: row.sessionId,
@@ -134,6 +136,7 @@ export function toAgentMessageView(row: AgentMessageViewRow): AgentMessageView {
     status: row.status,
     parts: row.parts,
     ...(translations ? { translations } : {}),
+    ...(editHistory ? { editHistory } : {}),
     stats: row.stats ?? null,
     modelId: row.modelId,
     inferenceSnapshot: readAgentInferenceSnapshot(row.inferenceSnapshot),

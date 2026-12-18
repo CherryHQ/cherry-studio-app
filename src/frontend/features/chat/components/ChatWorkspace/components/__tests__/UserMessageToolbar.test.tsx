@@ -123,7 +123,7 @@ describe('UserMessageToolbar', () => {
   });
 
   test('opens composer edit mode when pressing edit', () => {
-    renderToolbar(createUserMessage('success', 'Original question'));
+    renderToolbar(createUserMessage('success', 'Original [cite:1] question'));
 
     act(() => {
       renderer!.root.findByProps({ testID: 'user-message-edit' }).props.onPress();
@@ -131,7 +131,7 @@ describe('UserMessageToolbar', () => {
 
     expect(mockBeginEdit).toHaveBeenCalledWith({
       messageId: 'user-1',
-      initialText: 'Original question',
+      initialText: 'Original [cite:1] question',
       attachmentCount: 0,
     });
   });
@@ -203,22 +203,25 @@ describe('UserMessageToolbar', () => {
 
   function renderToolbar(message: MessageListItem, isToolbarEnabled = true) {
     act(() => {
+      const text = message.data.parts?.find((part) => part.type === 'text')?.text.trim();
       const messages: ConversationMessage[] = [
         {
           key: message.id,
           state: message.status === 'pending' ? 'pending' : 'success',
           completeness: 'complete',
           display: message,
-          actions: mockHasEditAction
-            ? {
-                editQuestion: {
-                  availability: mockQuestionEnabled
-                    ? { state: 'enabled' }
-                    : { state: 'disabled', reason: 'synchronizing' },
-                  execute: async () => ({ state: 'applied', value: undefined }),
-                },
-              }
-            : {},
+          editableQuestion: text ? { text } : undefined,
+          actions:
+            mockHasEditAction && text
+              ? {
+                  editQuestion: {
+                    availability: mockQuestionEnabled
+                      ? { state: 'enabled' }
+                      : { state: 'disabled', reason: 'synchronizing' },
+                    execute: async () => ({ state: 'applied', value: undefined }),
+                  },
+                }
+              : {},
         },
       ];
       const tree = (

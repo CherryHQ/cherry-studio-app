@@ -17,6 +17,7 @@ import {
   AgentDeleteTurnInputSchema,
   AgentEditUserMessageInputSchema,
   AgentEditMessageInputSchema,
+  AgentSaveUserMessageEditInputSchema,
   AgentEventSchema,
   AgentForkSessionInputSchema,
   AgentInputPartSchema,
@@ -48,6 +49,7 @@ import {
   type AgentMessagePart,
   type AgentMessageSibling,
   type AgentMessageView,
+  type MessageQuote,
   type AgentPendingQuestion,
   type AgentProtocol,
   type AgentQueuedInput,
@@ -57,8 +59,6 @@ import {
   type AgentStartSessionInput,
   type AgentSubmitMessageInput,
   type AgentTurnView,
-  type MessageQuote,
-  type QuoteAuthor,
 } from '@/shared/contracts/agent';
 import { BackupError } from '@/shared/contracts/backup';
 import { loggerService } from '@/shared/core/logger/LoggerService';
@@ -66,15 +66,16 @@ import { isHealthToolRef } from '@/shared/data/types/builtInTool';
 import { FileEntryIdSchema, type FileEntryId, filenameExtension } from '@/shared/data/types/file';
 import { fileNameKey, workspacePathSegments } from '@/shared/data/types/fileLibrary';
 import { parseUniqueModelId, type UniqueModelId } from '@/shared/data/types/model';
-import type { PluginTextReference } from '@/shared/data/types/plugin';
-import type { SelectionTextReference } from '@/shared/data/types/selectionReference';
-import type { SkillTextReference } from '@/shared/data/types/skill';
-import type { SshTextReference } from '@/shared/data/types/ssh';
 import type { TraceContext } from '@/shared/data/types/trace';
 import { projectAgentMessageDisplay } from '@/shared/utils/agentMessageDisplay';
 import { applyReplyEdits } from '@/shared/utils/assistantReply';
 import { deepEqual } from '@/shared/utils/deepEqual';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
+import {
+  buildEditedUserInput,
+  userMessageEditSnapshot,
+  remapUserMessageTextParts,
+} from '@/shared/utils/userMessageEdit';
 
 import type { ManagedFileResolver } from '../resources/managedFileResolver';
 import {
@@ -1552,6 +1553,14 @@ export class DurableAgentHost implements AgentProtocol {
     );
   }
 
+  private async assertQuoteSources(sessionId: string, quotes: readonly MessageQuote[]) {
+    for (const sourceMessageId of new Set(quotes.map((item) => item.sourceMessageId))) {
+      const source = await this.store.getMessage(sessionId, sourceMessageId);
+      if (source?.role !== 'assistant')
+        fail('CAPABILITY_UNSUPPORTED', 'The quoted answer is unavailable.');
+    }
+  }
+
   /** The shared submission path: a new question plans its answers and reserves them. */
   private async submitAdmitted(
     parsed: AgentSubmitMessageInput,
@@ -1571,13 +1580,8 @@ export class DurableAgentHost implements AgentProtocol {
     >,
   ) {
     const quote = parsed.parts.find((part) => part.type === 'text' && part.quotes);
-    if (quote?.type === 'text' && quote.quotes) {
-      for (const sourceMessageId of new Set(quote.quotes.map((item) => item.sourceMessageId))) {
-        const source = await this.store.getMessage(parsed.sessionId, sourceMessageId);
-        if (source?.role !== 'assistant')
-          fail('CAPABILITY_UNSUPPORTED', 'The quoted answer is unavailable.');
-      }
-    }
+    if (quote?.type === 'text' && quote.quotes)
+      await this.assertQuoteSources(parsed.sessionId, quote.quotes);
     const answers = replyTargets(parsed);
     const busy = this.busyLanes(parsed.sessionId);
     if (busy.length && answers.length > 1)
@@ -2641,7 +2645,7 @@ export class DurableAgentHost implements AgentProtocol {
       const edited = await this.store.getMessage(session.id, parsed.messageId);
       if (!edited || edited.role !== 'user')
         fail('MESSAGE_NOT_FOUND', 'The edited question is unavailable.');
-      const parts = editedUserInput(edited.parts, parsed.text);
+      const parts = buildEditedUserInput(edited.parts, parsed.text, parsed.quoteFields);
       // Question editing is a normal new submission from an explicit parent.
       // Omitted composer overrides follow the current conversation model.
       const edit: AgentSubmitMessageInput = {
@@ -2668,6 +2672,95 @@ export class DurableAgentHost implements AgentProtocol {
       // The edited row keeps its own answers; the new question branches from
       // the edited row's parent and the shared path selects its answer.
       await this.submitAdmitted(edit, edited.parentId ?? null, current, signal);
+    });
+  }
+
+  async saveUserMessageEdit(
+    input: Parameters<AgentProtocol['saveUserMessageEdit']>[0],
+  ): Promise<AgentMessageView> {
+    const parsed = AgentSaveUserMessageEditInputSchema.parse(input);
+    this.assertIdle(parsed.sessionId);
+    return this.admit(parsed.sessionId, 'command', async (signal) => {
+      await this.assertPublicSession(parsed.sessionId);
+      const current = await this.syncSession(parsed.sessionId, true);
+      const session = await this.requireSession(parsed.sessionId);
+      const message = await this.store.getMessage(session.id, parsed.messageId);
+      if (!message) fail('MESSAGE_NOT_FOUND', 'The edited question is unavailable.');
+      const isSettled = message.status !== 'pending' && message.status !== 'streaming';
+      const { text: currentText, quoteFields } = userMessageEditSnapshot(message.parts);
+      if (message.role !== 'user' || !isSettled || !currentText) {
+        fail('MESSAGE_CONFLICT', 'Only settled user questions can be edited in place.');
+      }
+      if (parsed.expectedText !== undefined && currentText !== parsed.expectedText.trim()) {
+        fail('MESSAGE_CONFLICT', 'The question changed before the edit was saved.');
+      }
+      const nextText = parsed.text.trim();
+      if (
+        nextText === currentText &&
+        (!parsed.quoteFields || deepEqual(parsed.quoteFields, quoteFields ?? {}))
+      )
+        return message;
+      if (parsed.quoteFields?.quotes) {
+        // A retained snapshot survives deletion of its source. Only new selections
+        // need to resolve to an answer in this session.
+        const stored = [
+          ...(quoteFields?.quotes ?? []),
+          ...(message.editHistory ?? []).flatMap((entry) => entry.quoteFields?.quotes ?? []),
+        ];
+        const added = parsed.quoteFields.quotes.filter(
+          (quote) =>
+            !stored.some(
+              (prior) =>
+                prior.id === quote.id &&
+                prior.sourceMessageId === quote.sourceMessageId &&
+                prior.text === quote.text,
+            ),
+        );
+        await this.assertQuoteSources(session.id, added);
+      }
+      const revision = await this.store.getRuntimeRevision(session.id);
+      if (revision === null) fail('SESSION_NOT_FOUND', 'The session no longer exists.');
+      signal.throwIfAborted();
+
+      const parts = remapUserMessageTextParts(message.parts, nextText, parsed.quoteFields);
+      const result = await this.store.saveUserMessageEdit({
+        sessionId: session.id,
+        messageId: message.id,
+        parts,
+        expectedText: parsed.expectedText,
+        expectedRevision: revision,
+      });
+      if (result.status === 'session-not-found')
+        fail('SESSION_NOT_FOUND', 'The session no longer exists.');
+      if (result.status === 'message-not-found')
+        fail('MESSAGE_NOT_FOUND', 'The edited question is unavailable.');
+      if (result.status !== 'edited')
+        fail('MESSAGE_CONFLICT', 'The question changed before the edit was saved.');
+
+      // Advancing runtimeRevision invalidates cached Pi copies so future turns rebuild from the edited question.
+      for (const lane of current) {
+        await this.detachLane(lane).catch((error: unknown) =>
+          logger.warn('Deferred obsolete working-copy cleanup', error as Error),
+        );
+      }
+      const siblings = await this.store.listBranchSiblings(
+        session.id,
+        result.message.parentId ?? null,
+      );
+      const editedMessage = siblings.length > 1 ? { ...result.message, siblings } : result.message;
+      this.publish(session.id, { type: 'message.edited', message: editedMessage });
+      const updatedSession = await this.store.getSession(session.id);
+      if (updatedSession) {
+        this.publish(session.id, { type: 'session.updated', session: updatedSession });
+        const usageState = await this.applyCachedStoredContextUsage(updatedSession);
+        if (!usageState.stale) {
+          this.publishContextUsages(session.id);
+          if (usageState.pending)
+            this.scheduleStoredContextUsageRefresh(updatedSession, usageState.pending);
+        }
+      }
+      this.ports.durableStorage?.notifyTranscript(session.id);
+      return editedMessage;
     });
   }
 
@@ -5793,151 +5886,4 @@ function userInput(parts: AgentMessageView['parts']): AgentInputPart[] {
       ];
     return [];
   });
-}
-
-/** Every stored reference kind an edit may carry onto the replacement text. */
-type InlineReferenceEntry =
-  | { kind: 'plugin'; reference: PluginTextReference }
-  | { kind: 'skill'; reference: SkillTextReference }
-  | { kind: 'selection'; reference: SelectionTextReference }
-  | { kind: 'ssh'; reference: SshTextReference }
-  | {
-      kind: 'quote';
-      quote: MessageQuote;
-      reference: NonNullable<MessageQuote['reference']>;
-      author?: QuoteAuthor;
-    };
-
-/**
- * The replacement input of an edited question: its text collapses into one text
- * part and the original file parts stay attached. Inline
- * references survive when their mention still occurs in the edited text,
- * matched independently against the new text, then ordered by new offset.
- * Reused ranges are excluded so mentions cannot overlap;
- * mentions the user removed are dropped.
- */
-function editedUserInput(parts: AgentMessageView['parts'], text: string): AgentInputPart[] {
-  const texts = parts.flatMap((part) => (part.type === 'text' ? [part] : []));
-  const pluginEntries: InlineReferenceEntry[] = texts.flatMap((part) =>
-    (part.pluginReferences ?? []).map(
-      (reference): InlineReferenceEntry => ({ kind: 'plugin', reference }),
-    ),
-  );
-  const skillEntries: InlineReferenceEntry[] = texts.flatMap((part) =>
-    (part.skillReferences ?? []).map(
-      (reference): InlineReferenceEntry => ({ kind: 'skill', reference }),
-    ),
-  );
-  const selectionEntries: InlineReferenceEntry[] = texts.flatMap((part) =>
-    (part.selectionReferences ?? []).map(
-      (reference): InlineReferenceEntry => ({ kind: 'selection', reference }),
-    ),
-  );
-  const sshEntries: InlineReferenceEntry[] = texts.flatMap((part) =>
-    (part.sshReferences ?? []).map(
-      (reference): InlineReferenceEntry => ({ kind: 'ssh', reference }),
-    ),
-  );
-  // A quote's inline label is a truncated excerpt; the stored quote carries
-  // the full selected text, so surviving labels must remap the whole quote.
-  const quoteEntries: InlineReferenceEntry[] = texts.flatMap((part) =>
-    (part.quotes ?? []).flatMap((quote): InlineReferenceEntry[] =>
-      quote.reference
-        ? [{ kind: 'quote', quote, reference: quote.reference, author: part.quoteAuthor }]
-        : [],
-    ),
-  );
-  // Quotes without an inline reference lead the request as a whole; the edit
-  // buffer never shows them as mentions, so they carry over unchanged.
-  const floatingQuotes = texts.flatMap((part) =>
-    (part.quotes ?? [])
-      .filter((quote) => !quote.reference)
-      .map((quote) => ({ quote, author: part.quoteAuthor })),
-  );
-  const ordered = [
-    ...pluginEntries,
-    ...skillEntries,
-    ...selectionEntries,
-    ...sshEntries,
-    ...quoteEntries,
-  ].sort((left, right) => left.reference.offset - right.reference.offset);
-  const kept: InlineReferenceEntry[] = [];
-  const ranges: { start: number; end: number }[] = [];
-  for (const entry of ordered) {
-    const label = entry.reference.label;
-    if (!label.length) continue;
-    let offset = text.indexOf(label);
-    while (
-      offset >= 0 &&
-      ranges.some((range) => offset < range.end && offset + label.length > range.start)
-    )
-      offset = text.indexOf(label, offset + 1);
-    if (offset < 0) continue;
-    ranges.push({ start: offset, end: offset + label.length });
-    switch (entry.kind) {
-      case 'plugin':
-        kept.push({ kind: 'plugin', reference: { ...entry.reference, offset } });
-        break;
-      case 'skill':
-        kept.push({ kind: 'skill', reference: { ...entry.reference, offset } });
-        break;
-      case 'selection':
-        kept.push({ kind: 'selection', reference: { ...entry.reference, offset } });
-        break;
-      case 'ssh':
-        kept.push({ kind: 'ssh', reference: { ...entry.reference, offset } });
-        break;
-      case 'quote':
-        kept.push({
-          kind: 'quote',
-          quote: entry.quote,
-          reference: { ...entry.reference, offset },
-          author: entry.author,
-        });
-        break;
-    }
-  }
-  kept.sort((left, right) => left.reference.offset - right.reference.offset);
-  const pluginReferences = kept.flatMap((entry) =>
-    entry.kind === 'plugin' ? [entry.reference] : [],
-  );
-  const skillReferences = kept.flatMap((entry) =>
-    entry.kind === 'skill' ? [entry.reference] : [],
-  );
-  const selectionReferences = kept.flatMap((entry) =>
-    entry.kind === 'selection' ? [entry.reference] : [],
-  );
-  const sshReferences = kept.flatMap((entry) => (entry.kind === 'ssh' ? [entry.reference] : []));
-  const quotes = [
-    ...kept.flatMap((entry) =>
-      entry.kind === 'quote' ? [{ ...entry.quote, reference: entry.reference }] : [],
-    ),
-    ...floatingQuotes.map((entry) => entry.quote),
-  ];
-  const quoteAuthor =
-    kept.find((entry) => entry.kind === 'quote')?.author ?? floatingQuotes[0]?.author;
-  return [
-    AgentInputPartSchema.parse({
-      type: 'text',
-      text,
-      // Quotes and their author are stored as a pair; never emit one alone.
-      ...(quotes.length && quoteAuthor ? { quotes, quoteAuthor } : {}),
-      ...(pluginReferences.length ? { pluginReferences } : {}),
-      ...(skillReferences.length ? { skillReferences } : {}),
-      ...(selectionReferences.length ? { selectionReferences } : {}),
-      ...(sshReferences.length ? { sshReferences } : {}),
-    }),
-    ...parts.flatMap((part) =>
-      part.type === 'file'
-        ? [
-            AgentInputPartSchema.parse({
-              type: part.type,
-              fileEntryId: part.fileEntryId,
-              mediaType: part.mediaType,
-              ...(part.filename !== undefined ? { filename: part.filename } : {}),
-            }),
-          ]
-        : [],
-    ),
-  ];
 }

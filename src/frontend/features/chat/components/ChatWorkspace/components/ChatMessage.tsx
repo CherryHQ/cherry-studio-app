@@ -1,15 +1,17 @@
 import {
   BackgroundPressExclusion,
   Button,
+  EditedHistoryDisclosure,
+  type EditedHistoryRevision,
   Typography,
   MessageAuthor,
   MessageActions,
   MessageBubble,
   MessageFooter,
-  PageControls,
+  VersionStepper,
 } from '@cherrystudio/ui/components';
 import { Inline, ContentStack, avatarMetrics } from '@cherrystudio/ui/layout';
-import { memo, type ReactNode } from 'react';
+import { memo, type ReactNode, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AgentAvatar, ModelAvatar } from '@/frontend/components/Avatar';
@@ -25,8 +27,11 @@ import { MessageQuoteHighlight } from '../../../quotes/MessageQuoteHighlight';
 import { MessageQuotePreview } from '../../../quotes/MessageQuotePreview';
 import { ChatShareSelectionRow } from '../../../share/ChatShareControls';
 import { useIsChatShareSelecting } from '../../../share/chatShareSelection';
-import { useAssistantMessageActions } from '../context/AssistantMessageActionsProvider';
-import type { ChatSubscriptionPrompt } from '../context/ChatMessageRowContext';
+import {
+  useAssistantMessageActions,
+  useMessageActionsBusy,
+} from '../context/AssistantMessageActionsProvider';
+import { type ChatSubscriptionPrompt, useChatMessageRow } from '../context/ChatMessageRowContext';
 import { MessageTranslationContent } from '../translation/MessageTranslation';
 import { AssistantMessageToolbar } from './AssistantMessageToolbar';
 import { MessageAnswerGroup } from './MessageAnswerGroup';
@@ -205,7 +210,7 @@ function AssistantMessageFooter({
 /** The versions of an edited question, also available during generation. */
 function UserQuestionBranch({ message }: { message: MessageListItem }) {
   const { t, i18n } = useTranslation();
-  const locale = i18n.resolvedLanguage ?? i18n.language;
+  const locale = i18n?.resolvedLanguage ?? i18n?.language;
   const { selectBranch } = useAssistantMessageActions();
   const preserveReadingPosition = useMessageListDisclosureToggle();
   const siblings = message.questionBranch?.siblings;
@@ -219,7 +224,9 @@ function UserQuestionBranch({ message }: { message: MessageListItem }) {
   const previous = siblings[index - 1];
   const next = siblings[index + 1];
   return (
-    <PageControls
+    <VersionStepper
+      current={index + 1}
+      total={siblings.length}
       previousLabel={t('chat.branch.previousQuestion')}
       nextLabel={t('chat.branch.nextQuestion')}
       countLabel={`${(index + 1).toLocaleString(locale)}/${siblings.length.toLocaleString(locale)}`}
@@ -227,6 +234,82 @@ function UserQuestionBranch({ message }: { message: MessageListItem }) {
       onPrevious={previous ? () => show(previous) : undefined}
       onNext={next ? () => show(next) : undefined}
       testID="question-version"
+    />
+  );
+}
+
+/** Quiet `Edited` cue beneath an in-place edited user message that reveals prior text revisions. */
+function UserMessageEditHistory({
+  editHistory,
+  messageId,
+  isMessageActionsEnabled,
+}: {
+  editHistory: NonNullable<MessageListItem['data']['editHistory']>;
+  isMessageActionsEnabled: boolean;
+  messageId: string;
+}) {
+  const { t } = useTranslation();
+  const preserveReadingPosition = useMessageListDisclosureToggle();
+  const [expanded, setExpanded] = useState(false);
+  const { editQuestion } = useAssistantMessageActions();
+  const { canRestoreQuestion } = useChatMessageRow(messageId);
+  const busy = useMessageActionsBusy();
+  const revisions = useMemo(() => {
+    const items: EditedHistoryRevision[] = [];
+    for (let index = editHistory.length - 1; index >= 0; index -= 1) {
+      const { revision, text, editedAt } = editHistory[index]!;
+      items.push({
+        id: `${messageId}:edit:${revision}`,
+        label:
+          revision === 0
+            ? t('chat.message.editHistoryOriginal')
+            : t('chat.message.editHistoryRevision', { index: revision }),
+        text,
+        timestampLabel: formatMessageCreatedAt(new Date(editedAt).toISOString()),
+        action:
+          expanded && isMessageActionsEnabled && canRestoreQuestion && editQuestion ? (
+            <Button
+              disabled={busy}
+              onPress={() => {
+                preserveReadingPosition();
+                setExpanded(false);
+                editQuestion({ messageId, revision });
+              }}
+              size="xs"
+              testID={`user-message-restore-${revision}`}
+              variant="secondary"
+            >
+              {t('chat.message.editHistoryRestore')}
+            </Button>
+          ) : undefined,
+      });
+    }
+    return items;
+  }, [
+    busy,
+    canRestoreQuestion,
+    editHistory,
+    editQuestion,
+    expanded,
+    isMessageActionsEnabled,
+    messageId,
+    preserveReadingPosition,
+    t,
+  ]);
+
+  return (
+    <EditedHistoryDisclosure
+      accessibilityHint={t('chat.message.editHistoryHint')}
+      align="end"
+      label={t('chat.message.edited')}
+      expanded={expanded}
+      onExpandedChange={(next) => {
+        preserveReadingPosition();
+        setExpanded(next);
+      }}
+      revisions={revisions}
+      testID="user-message-edit-history"
+      title={t('chat.message.editHistoryTitle')}
     />
   );
 }
@@ -300,6 +383,14 @@ export const ChatMessage = memo(function ChatMessage({
           message={message}
           quote={quoteFields?.quotes ? <MessageQuotePreview fields={quoteFields} /> : undefined}
         />
+        {!isSelecting && message.data.editHistory?.length ? (
+          <UserMessageEditHistory
+            editHistory={message.data.editHistory}
+            isMessageActionsEnabled={isMessageActionsEnabled}
+            key={message.id}
+            messageId={message.id}
+          />
+        ) : null}
         {accessories}
         <UserMessageFooter isMessageActionsEnabled={isMessageActionsEnabled} message={message} />
       </ContentStack>
