@@ -56,6 +56,10 @@ export const SetAgentAvatarSchema = z.union([
     preset: CherryIpOutfitIdSchema,
     color: CherryIpColorIdSchema.optional(),
   }),
+  z.strictObject({
+    /** Local `.cavatar` motion avatar archive URI; the workflow validates and stores it. */
+    motionSourceUri: z.string().min(1),
+  }),
 ]);
 export type SetAgentAvatarDto = z.infer<typeof SetAgentAvatarSchema>;
 

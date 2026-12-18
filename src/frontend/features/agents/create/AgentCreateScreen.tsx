@@ -20,6 +20,7 @@ import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
 import { chatHref } from '@/frontend/appShell/navigation/chat';
 import { AgentEditor } from '@/frontend/components/AgentEditor';
 import { AgentAvatar, AgentAvatarPickerSheet } from '@/frontend/components/Avatar';
+import type { AvatarStudioSelection } from '@/frontend/components/AvatarStudio';
 import {
   ModelPickerDrawer,
   ModelPickerIcon,
@@ -155,12 +156,28 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
       ...current,
       avatar: pickRandomCherryIpAvatar(current.avatar),
       avatarUri: null,
+      avatarMotionUri: null,
+      avatarMotionFrameStyle: null,
     }));
     setPopTrigger((count) => count + 1);
   }, []);
 
   const handleSelectImage = useCallback((sourceUri: string) => {
-    setDraft((current) => ({ ...current, avatarUri: sourceUri }));
+    setDraft((current) => ({
+      ...current,
+      avatarUri: sourceUri,
+      avatarMotionUri: null,
+      avatarMotionFrameStyle: null,
+    }));
+  }, []);
+
+  const handleSelectMotionAvatar = useCallback((selection: AvatarStudioSelection) => {
+    setDraft((current) => ({
+      ...current,
+      avatarUri: selection.posterUri,
+      avatarMotionUri: selection.cavatarUri,
+      avatarMotionFrameStyle: selection.frameStyle,
+    }));
   }, []);
 
   const handleSelectPreset = useCallback((outfit: CherryIpOutfitId, color: CherryIpColorId) => {
@@ -168,6 +185,8 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
       ...current,
       avatar: tagCherryIpAvatar(outfit, color),
       avatarUri: null,
+      avatarMotionUri: null,
+      avatarMotionFrameStyle: null,
     }));
   }, []);
 
@@ -310,6 +329,8 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
               animated
               avatar={draft.avatar}
               cherryState={cherryState}
+              motionFrame={draft.avatarMotionFrameStyle}
+              motionUri={draft.avatarMotionUri}
               name={draft.name}
               size={avatarSize}
               uri={draft.avatarUri}
@@ -398,6 +419,8 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
               animated={isCelebrating}
               avatar={createdSummary.avatar}
               cherryState={isCelebrating ? 'success' : 'idle'}
+              motionFrame={createdSummary.avatarMotionFrameStyle}
+              motionUri={createdSummary.avatarMotionUri}
               name={createdSummary.name}
               size={avatarSize}
               uri={createdSummary.avatarUri}
@@ -443,6 +466,8 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
             animated={isFocused && !isAvatarPickerOpen}
             avatar={draft.avatar}
             cherryState="idle"
+            motionFrame={draft.avatarMotionFrameStyle}
+            motionUri={draft.avatarMotionUri}
             name={draft.name}
             size={avatarSize}
             uri={draft.avatarUri}
@@ -462,12 +487,16 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
         startCreateLabel={t('agent.create.wizard.startCreate')}
       />
       <AgentAvatarPickerSheet
+        agentInstructions={draft.purpose}
         agentName={draft.name}
         currentAvatar={draft.avatar}
+        currentAvatarMotionFrame={draft.avatarMotionFrameStyle}
+        currentAvatarMotionUri={draft.avatarMotionUri}
         currentAvatarUri={draft.avatarUri}
         onClose={() => setIsAvatarPickerOpen(false)}
         onImagePickError={handleAvatarPickError}
         onSelectImage={handleSelectImage}
+        onSelectMotionAvatar={handleSelectMotionAvatar}
         onSelectPreset={handleSelectPreset}
         open={isAvatarPickerOpen}
       />

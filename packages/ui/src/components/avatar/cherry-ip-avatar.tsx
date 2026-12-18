@@ -1,3 +1,4 @@
+import { AVATAR_BREATH_PERIOD_SEC } from '@cherrystudio/avatar-motion/schema';
 import {
   advanceCherryIpRig,
   CHERRY_IP_COLORS,
@@ -42,8 +43,8 @@ import { useAmbientMotion } from '../../motion-preferences';
 const FRAME_INTERVAL_MS = 33;
 const REACTION_GAZE_HOLD_MS = 1100;
 const MAX_STATIC_FRAME_CACHE_ENTRIES = 256;
-/** Matches `@cherrystudio/cherry-avatar`'s 3.85s idle breathing cycle on the UI thread. */
-const IDLE_BREATH_HALF_CYCLE_MS = 1925;
+/** Matches the shared resting breath cycle on the UI thread. */
+const IDLE_BREATH_HALF_CYCLE_MS = Math.round((AVATAR_BREATH_PERIOD_SEC * 1000) / 2);
 const IDLE_BOB_RATIO = 3.9 / 140;
 const IDLE_SQUASH_X = 0.018;
 const IDLE_SQUASH_Y = 0.022;

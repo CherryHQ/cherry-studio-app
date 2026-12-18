@@ -66,7 +66,7 @@ export function useAgentAutoSave(agentId: string | undefined, isFocused: boolean
             failed.current.set(key, save);
             toast.show({
               label: t(
-                key === 'avatarUri' || key === 'avatar'
+                key === 'avatarUri' || key === 'avatarMotionUri' || key === 'avatar'
                   ? 'agent.toast.avatarSaveFailed'
                   : 'agent.toast.saveFailed',
               ),
@@ -129,6 +129,13 @@ export function useAgentAutoSave(agentId: string | undefined, isFocused: boolean
         if (typeof value === 'string' && value) {
           schedule(key, () => setAgentAvatar(agentId, value));
         }
+      } else if (key === 'avatarMotionUri') {
+        if (typeof value === 'string' && value) {
+          schedule(key, () => setAgentAvatar(agentId, { motionSourceUri: value }));
+        }
+      } else if (key === 'avatarMotionFrameStyle') {
+        // Derived from the `.cavatar` archive manifest; persisted alongside `avatarMotionUri`.
+        return;
       } else if (key === 'avatar') {
         if (typeof value === 'string') {
           const spec = parseCherryIpAvatarSpec(value);
