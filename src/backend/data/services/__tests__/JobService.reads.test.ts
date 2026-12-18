@@ -1,8 +1,8 @@
 import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
-import { DbService } from '@/backend/data/db/DbService';
-import { createServiceTestDatabase } from '@/backend/data/serviceTestDatabase';
+import type { DbService } from '@/backend/data/db/DbService';
 
 import { JobService } from '../JobService';
+import { createQueuedTestDb } from './_queuedDb';
 
 const job = {
   id: 'delayed-job',
@@ -16,18 +16,11 @@ const job = {
 describe('JobService read isolation', () => {
   const jobs = new JobService();
   let db: DbService;
-  let store: ReturnType<typeof createServiceTestDatabase>;
+  let store: ReturnType<typeof createQueuedTestDb>;
 
   beforeEach(async () => {
-    store = createServiceTestDatabase();
-    db = new DbService();
-    // Use the production reader/writer queue with the test store's single SQLite connection.
-    Object.assign(db, {
-      connection: {
-        db: store.database,
-        sqlite: { execAsync: async (sql: string) => store.sqlite.exec(sql) },
-      },
-    });
+    store = createQueuedTestDb();
+    db = store.dbService;
     await installTestHost({ DbService: db });
   });
 

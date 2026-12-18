@@ -3,7 +3,8 @@ import { useQuery as useQueryResource, useQueryClient } from '@tanstack/react-qu
 import { useCallback, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { queryKeys, useBackendModule } from '@/frontend/data';
+import { useBackendModule } from '@/frontend/data';
+import { enableProvider } from '@/frontend/data/providers/enableProvider';
 import { refreshProviderModelQueries } from '@/frontend/data/providers/refreshProviderModelQueries';
 import { useProviderRegistryRefresh } from '@/frontend/data/providers/useProviderRegistryRefresh';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
@@ -99,7 +100,7 @@ export function useProviderAutoSync({
             const toAdd = selectInitialModelsToAutoAdd(result.preview.added);
             if (toAdd.length > 0) {
               await modelsModule.reconcile(providerId, { toAdd, toRemove: [] });
-              await refreshProviderModelQueries(queryClient, providerId);
+              await refreshProviderModelQueries(queryClient);
             }
           }
         }
@@ -107,14 +108,7 @@ export function useProviderAutoSync({
         signal.throwIfAborted();
         if (needsInitialProvision && provider && !provider.isEnabled) {
           try {
-            await providersModule.enable(providerId);
-            await Promise.all([
-              queryClient.invalidateQueries({ queryKey: queryKeys.providers.detail(providerId) }),
-              queryClient.invalidateQueries({ queryKey: queryKeys.providers.list() }),
-              queryClient.invalidateQueries({ queryKey: queryKeys.providers.page() }),
-              queryClient.invalidateQueries({ queryKey: queryKeys.providers.catalog() }),
-              queryClient.invalidateQueries({ queryKey: queryKeys.models.list() }),
-            ]);
+            await enableProvider(providersModule, queryClient, providerId);
           } catch {
             // Leave provider disabled silently if backend preconditions (e.g. no-models) aren't met yet.
           }
@@ -183,7 +177,7 @@ export function useProviderAutoSync({
           }
           return next;
         });
-        await refreshProviderModelQueries(queryClient, providerId);
+        await refreshProviderModelQueries(queryClient);
         queryClient.setQueryData<ProviderAutoSyncResult>(queryKey, (previous) =>
           previous
             ? {

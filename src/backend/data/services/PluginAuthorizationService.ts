@@ -16,20 +16,18 @@ export class PluginAuthorizationService {
   private get dbService() {
     return application.get('DbService');
   }
-  private get db() {
-    return this.dbService.getDb();
-  }
-
   async listConnections(): Promise<PluginConnection[]> {
-    const rows = await this.db
-      .select({
-        pluginId: pluginAuthorizationTable.pluginId,
-        accountLabel: pluginAuthorizationTable.accountLabel,
-        connectedAt: pluginAuthorizationTable.createdAt,
-        serverId: mcpServerTable.id,
-      })
-      .from(pluginAuthorizationTable)
-      .innerJoin(mcpServerTable, eq(mcpServerTable.authorizationId, pluginAuthorizationTable.id));
+    const rows = await this.dbService.withReadDb((db) =>
+      db
+        .select({
+          pluginId: pluginAuthorizationTable.pluginId,
+          accountLabel: pluginAuthorizationTable.accountLabel,
+          connectedAt: pluginAuthorizationTable.createdAt,
+          serverId: mcpServerTable.id,
+        })
+        .from(pluginAuthorizationTable)
+        .innerJoin(mcpServerTable, eq(mcpServerTable.authorizationId, pluginAuthorizationTable.id)),
+    );
     return rows.map((row) => ({
       ...row,
       connectedAt: new Date(row.connectedAt).toISOString(),
@@ -37,41 +35,45 @@ export class PluginAuthorizationService {
   }
 
   async getAuthorizedGrant(pluginId: PluginId, authorizationId: string) {
-    const [row] = await this.db
-      .select({ grant: pluginAuthorizationTable })
-      .from(pluginAuthorizationTable)
-      .innerJoin(mcpServerTable, eq(mcpServerTable.authorizationId, pluginAuthorizationTable.id))
-      .where(
-        and(
-          eq(pluginAuthorizationTable.id, authorizationId),
-          eq(pluginAuthorizationTable.pluginId, pluginId),
-          eq(mcpServerTable.builtinId, pluginId),
-          eq(mcpServerTable.isEnabled, true),
-        ),
-      )
-      .limit(1);
+    const [row] = await this.dbService.withReadDb((db) =>
+      db
+        .select({ grant: pluginAuthorizationTable })
+        .from(pluginAuthorizationTable)
+        .innerJoin(mcpServerTable, eq(mcpServerTable.authorizationId, pluginAuthorizationTable.id))
+        .where(
+          and(
+            eq(pluginAuthorizationTable.id, authorizationId),
+            eq(pluginAuthorizationTable.pluginId, pluginId),
+            eq(mcpServerTable.builtinId, pluginId),
+            eq(mcpServerTable.isEnabled, true),
+          ),
+        )
+        .limit(1),
+    );
     if (!row) throw new Error('Plugin authorization is no longer available.');
     return row.grant;
   }
 
   /** Backend-only state, including disabled connections that still own their grant. */
   async getCurrentGrant(pluginId: PluginId, authMethod?: string) {
-    const [row] = await this.db
-      .select({
-        id: pluginAuthorizationTable.id,
-        authMethod: pluginAuthorizationTable.authMethod,
-        credentialReference: pluginAuthorizationTable.credentialReference,
-      })
-      .from(pluginAuthorizationTable)
-      .innerJoin(mcpServerTable, eq(mcpServerTable.authorizationId, pluginAuthorizationTable.id))
-      .where(
-        and(
-          eq(pluginAuthorizationTable.pluginId, pluginId),
-          authMethod ? eq(pluginAuthorizationTable.authMethod, authMethod) : undefined,
-          eq(mcpServerTable.builtinId, pluginId),
-        ),
-      )
-      .limit(1);
+    const [row] = await this.dbService.withReadDb((db) =>
+      db
+        .select({
+          id: pluginAuthorizationTable.id,
+          authMethod: pluginAuthorizationTable.authMethod,
+          credentialReference: pluginAuthorizationTable.credentialReference,
+        })
+        .from(pluginAuthorizationTable)
+        .innerJoin(mcpServerTable, eq(mcpServerTable.authorizationId, pluginAuthorizationTable.id))
+        .where(
+          and(
+            eq(pluginAuthorizationTable.pluginId, pluginId),
+            authMethod ? eq(pluginAuthorizationTable.authMethod, authMethod) : undefined,
+            eq(mcpServerTable.builtinId, pluginId),
+          ),
+        )
+        .limit(1),
+    );
     return row;
   }
 

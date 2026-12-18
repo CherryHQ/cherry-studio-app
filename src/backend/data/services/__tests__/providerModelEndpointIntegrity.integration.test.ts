@@ -27,7 +27,7 @@ describe('custom provider model endpoint integrity', () => {
       PreferenceService: { get: jest.fn(async () => null) } as unknown as PreferenceService,
     });
     models = new ModelService();
-    providers = new ProviderService();
+    providers = new ProviderService(async () => {});
   });
 
   afterEach(async () => {

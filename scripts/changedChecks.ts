@@ -80,6 +80,7 @@ export type ParsedCliArgs = {
   full: boolean;
   cache: boolean;
   noTests: boolean;
+  contractsOnly: boolean;
   json: boolean;
   dryRun: boolean;
   githubOutputs: boolean;
@@ -205,7 +206,70 @@ export const NON_IMPORT_AI_RUNTIME_RULES: readonly NonImportMappingRule[] = [
   ),
 ];
 
+// Keep ordinary PRs on exact, deterministic suites. Reuse the local mappings so the
+// planner and the worker cannot disagree on which contract a changed file owns.
+const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
+  {
+    description: 'Oxlint boundary and CherryUI config',
+    matches: (filePath) =>
+      filePath === 'oxlint.config.mts' ||
+      (filePath.startsWith('scripts/oxlint/') && !isTestPath(filePath)),
+    tests: [
+      'scripts/__tests__/architectureBoundaries.test.ts',
+      'scripts/__tests__/cherryUiPlugin.test.ts',
+      'scripts/oxlint/__tests__/cherryUiPlugin.test.ts',
+    ],
+  },
+  {
+    description: 'SQLite migration and Drizzle schema equivalence',
+    matches: (file) =>
+      isMigrationInput(file) || /^src\/backend\/data\/db\/schemas\/[^/]+\.ts$/.test(file),
+    tests: ['src/backend/data/db/__tests__/schemaSqlEquivalence.test.ts'],
+  },
+  patchRule(
+    ['@legendapp/list'],
+    [
+      'scripts/__tests__/legendListDragCancelPatch.test.ts',
+      'src/frontend/components/Message/list/__tests__/legendListDragCancel.test.tsx',
+    ],
+  ),
+  patchRule(
+    ['@openrouter/ai-sdk-provider'],
+    [
+      'scripts/__tests__/openRouterImagePatch.test.ts',
+      'scripts/__tests__/patchReapplication.test.ts',
+    ],
+  ),
+  patchRule(
+    ['@react-native-masked-view/masked-view', 'expo', 'expo-widgets'],
+    [
+      'scripts/__tests__/nativePlatformPatches.test.ts',
+      'scripts/__tests__/patchReapplication.test.ts',
+    ],
+  ),
+  patchRule(
+    ['react-native-reanimated'],
+    [
+      'scripts/__tests__/reanimatedRefPatch.test.ts',
+      'scripts/__tests__/patchReapplication.test.ts',
+    ],
+  ),
+  {
+    description: 'Check selection and CI wiring',
+    matches: (file) =>
+      file === 'scripts/changedChecks.ts' || file === '.github/workflows/pr-ci.yml',
+    tests: ['scripts/__tests__/changedChecks.test.ts'],
+  },
+  {
+    description: 'Agent runtime contracts',
+    matches: (file) =>
+      /^src\/backend\/ai\/agent\/runtime\/(?:runtimeSchemas|types|toolResults)\.ts$/.test(file),
+    tests: ['src/backend/ai/agent/runtime/__tests__/runtimeContracts.test.ts'],
+  },
+];
+
 export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
+  ...APP_CONTRACT_RULES,
   {
     description: 'Bundled mobile Skill content and executable examples',
     matches: (filePath) => filePath.startsWith('packages/mobile-skills/skills/'),
@@ -306,13 +370,6 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
     ['@ai-sdk/openai-compatible', 'ai'],
     ['src/backend/ai/__tests__/behavior/AiService.generateImage.test.ts'],
   ),
-  patchRule(
-    ['@legendapp/list'],
-    [
-      'scripts/__tests__/legendListDragCancelPatch.test.ts',
-      'src/frontend/components/Message/list/__tests__/legendListDragCancel.test.tsx',
-    ],
-  ),
   patchRule(['expo-router'], ['src/frontend/appShell/header/__tests__/toolbarSpacerPatch.test.ts']),
   patchRule(
     ['react-native-keyboard-controller'],
@@ -323,18 +380,6 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
   ),
   patchRule(['react-native-quick-crypto'], ['scripts/__tests__/nativeDownloadCache.test.ts']),
   patchRule(['react-native-webrtc'], ['scripts/__tests__/webRtcAndroidPackage.test.ts']),
-  // Only guard against reapplication to installed files. No suite exercises the OpenRouter
-  // media type response, Android mask/fetch limits, iOS widget availability or native ref lookup.
-  patchRule(
-    [
-      '@openrouter/ai-sdk-provider',
-      '@react-native-masked-view/masked-view',
-      'expo',
-      'expo-widgets',
-      'react-native-reanimated',
-    ],
-    ['scripts/__tests__/patchReapplication.test.ts'],
-  ),
   patchRule(
     ['react-native-enriched-markdown'],
     [
@@ -481,17 +526,6 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
       'scripts/__tests__/reactNativeTextCache.test.ts',
       'src/backend/services/permissions/__tests__/androidPhotoPermissions.test.ts',
       'src/bootstrap/__tests__/voiceConfiguration.test.ts',
-    ],
-  },
-  {
-    description: 'Oxlint boundary and CherryUI config',
-    matches: (filePath) =>
-      filePath === 'oxlint.config.mts' ||
-      (filePath.startsWith('scripts/oxlint/') && !isTestPath(filePath)),
-    tests: [
-      'scripts/__tests__/architectureBoundaries.test.ts',
-      'scripts/__tests__/cherryUiPlugin.test.ts',
-      'scripts/oxlint/__tests__/cherryUiPlugin.test.ts',
     ],
   },
   {
@@ -884,12 +918,29 @@ function cherryUiAdapterSuites(rootDir: string): string[] {
   return splitNullSeparatedPaths(result.stdout).filter(isAppJestRelatedTarget);
 }
 
+function selectAppContracts(paths: string[]): string[] {
+  const all = paths.some((file) => APP_JEST_FULL_FILES.has(file));
+  const tests = new Set<string>();
+  for (const rule of APP_CONTRACT_RULES) {
+    if (all || paths.some((file) => rule.matches(file) || rule.tests.includes(file))) {
+      for (const suite of rule.tests) tests.add(suite);
+    }
+  }
+  // Include removed and newly registered patches, even before a package has a mapping.
+  if (paths.some((file) => file.startsWith('patches/') && file.endsWith('.patch'))) {
+    tests.add('scripts/__tests__/changedChecks.test.ts');
+    tests.add('scripts/__tests__/patchReapplication.test.ts');
+  }
+  return [...tests].sort();
+}
+
 export function planChangedChecks(
   rawFiles: readonly ChangedFile[],
   options: {
     rootDir?: string;
     full?: boolean;
     noTests?: boolean;
+    contractsOnly?: boolean;
     fallbackReasons?: readonly string[];
   } = {},
 ): ChangedChecksPlan {
@@ -911,6 +962,9 @@ export function planChangedChecks(
     fullReasons.push(reason);
   }
   const forcedFull = fullReasons.length > 0;
+  // A missing baseline retains the existing full-plan fallback for every worker.
+  const contractsOnly = options.contractsOnly && !forcedFull;
+  const skipRelated = noTests || contractsOnly;
 
   const globalDepsTriggers = paths.filter((p) => GLOBAL_BOTH_FULL_FILES.has(p));
   for (const trigger of globalDepsTriggers) {
@@ -920,7 +974,7 @@ export function planChangedChecks(
   const aiRuntimeTriggers = paths.filter(
     (p) => !GLOBAL_BOTH_FULL_FILES.has(p) && AI_RUNTIME_VITEST_FULL_FILES.has(p),
   );
-  if (!noTests) {
+  if (!skipRelated) {
     for (const trigger of aiRuntimeTriggers) {
       fullReasons.push(`ai-runtime test config changed: ${trigger}`);
     }
@@ -929,7 +983,7 @@ export function planChangedChecks(
   const appTriggers = paths.filter(
     (p) => !GLOBAL_BOTH_FULL_FILES.has(p) && APP_JEST_FULL_FILES.has(p),
   );
-  if (!noTests) {
+  if (!skipRelated) {
     for (const trigger of appTriggers) {
       fullReasons.push(`app Jest config changed: ${trigger}`);
     }
@@ -956,7 +1010,7 @@ export function planChangedChecks(
       !isTestPath(file.path),
   );
   if (
-    !noTests &&
+    !skipRelated &&
     deletedAiRuntimeSource &&
     !forcedFull &&
     globalDepsTriggers.length === 0 &&
@@ -972,7 +1026,7 @@ export function planChangedChecks(
     deletedAiRuntimeSource;
 
   let aiRuntimePlan: ChangedChecksPlan['tests']['aiRuntime'];
-  if (noTests) {
+  if (skipRelated) {
     aiRuntimePlan = { mode: 'skip', targets: [], explicitTests: [] };
   } else if (aiRuntimeFull) {
     aiRuntimePlan = { mode: 'full', targets: [], explicitTests: [] };
@@ -996,6 +1050,20 @@ export function planChangedChecks(
   let appPlan: ChangedChecksPlan['tests']['app'];
   if (noTests) {
     appPlan = { mode: 'skip', relatedTargets: [], explicitTests: [] };
+  } else if (contractsOnly) {
+    const explicitTests = selectAppContracts(paths);
+    if (options.rootDir) {
+      for (const suite of explicitTests) {
+        if (!existsSync(path.join(options.rootDir, suite))) {
+          throw new Error(`Missing required contract suite: ${suite}`);
+        }
+      }
+    }
+    appPlan = {
+      mode: explicitTests.length ? 'incremental' : 'skip',
+      relatedTargets: [],
+      explicitTests,
+    };
   } else if (appFull) {
     appPlan = { mode: 'full', relatedTargets: [], explicitTests: [] };
   } else {
@@ -1511,6 +1579,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
   let full = false;
   let cache = false;
   let noTests = false;
+  let contractsOnly = false;
   let json = false;
   let dryRun = false;
   let githubOutputs = false;
@@ -1521,6 +1590,8 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
       full = true;
     } else if (arg === '--cache') {
       cache = true;
+    } else if (arg === '--contracts-only') {
+      contractsOnly = true;
     } else if (arg === '--no-tests') {
       noTests = true;
     } else if (arg === '--json') {
@@ -1554,11 +1625,15 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
 
   if (!command) {
     throw new Error(
-      'Usage: node scripts/changedChecks.ts <plan|test|typecheck|lint|all> [--base <ref>] [--head <ref>] [--full] [--cache] [--no-tests] [--json] [--dry-run] [--github-outputs]',
+      'Usage: node scripts/changedChecks.ts <plan|test|typecheck|lint|all> [--base <ref>] [--head <ref>] [--full] [--cache] [--no-tests | --contracts-only] [--json] [--dry-run] [--github-outputs]',
     );
   }
 
-  return { command, base, head, full, cache, noTests, json, dryRun, githubOutputs };
+  if (contractsOnly && (noTests || full)) {
+    throw new Error('--contracts-only cannot be combined with --no-tests or --full');
+  }
+
+  return { command, base, head, full, cache, noTests, contractsOnly, json, dryRun, githubOutputs };
 }
 
 function executeSubprocess(step: SubprocessCommand, rootDir: string, dryRun: boolean): number {
@@ -1598,6 +1673,7 @@ export function runCli(argv: readonly string[], rootDir = defaultRepoRoot()): nu
     rootDir,
     full: parsed.full || collected.fallbackFull,
     noTests: parsed.noTests,
+    contractsOnly: parsed.contractsOnly,
     fallbackReasons: collected.fallbackReasons,
   });
 

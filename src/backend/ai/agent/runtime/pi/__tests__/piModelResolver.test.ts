@@ -49,13 +49,13 @@ const mockListApiKeys = jest.fn();
 const mockBoundStreamFn = jest.fn();
 const mockBindPiStream = jest.fn<ReturnType<BindPiStream>, Parameters<BindPiStream>>();
 
-jest.mock('@/backend/data/services/ModelService', () => ({
+jest.mock('@/backend/services/providers/modelData', () => ({
   modelService: {
     getById: (...args: unknown[]) => mockGetModelById(...args),
     getResolvedById: (...args: unknown[]) => mockGetResolvedModelById(...args),
   },
 }));
-jest.mock('@/backend/data/services/ProviderService', () => ({
+jest.mock('@/backend/services/providers/providerData', () => ({
   providerService: {
     getAuthConfig: (...args: unknown[]) => mockGetAuthConfig(...args),
     getByProviderId: (...args: unknown[]) => mockGetProviderById(...args),

@@ -58,10 +58,6 @@ export class FileEntryService {
     return this.hostDbService ?? application.get('DbService');
   }
 
-  private get db() {
-    return this.dbService.getDb();
-  }
-
   withWriteTx<TValue>(callback: (tx: Database) => Promise<TValue>): Promise<TValue> {
     return this.dbService.withWriteTx(callback);
   }
@@ -71,7 +67,7 @@ export class FileEntryService {
   }
 
   findTrashedById(id: FileEntryId, deletedAt: number): Promise<FileEntry | null> {
-    return this.findByIdTx(this.db, id, deletedAt);
+    return this.dbService.withReadDb((db) => this.findByIdTx(db, id, deletedAt));
   }
 
   /** `null` requires an active entry; a timestamp requires the same trash incarnation. */
@@ -107,10 +103,12 @@ export class FileEntryService {
       return [];
     }
 
-    const rows = await this.db
-      .select()
-      .from(fileEntryTable)
-      .where(and(inArray(fileEntryTable.id, uniqueIds), isNull(fileEntryTable.deletedAt)));
+    const rows = await this.dbService.withReadDb((db) =>
+      db
+        .select()
+        .from(fileEntryTable)
+        .where(and(inArray(fileEntryTable.id, uniqueIds), isNull(fileEntryTable.deletedAt))),
+    );
     return rows.map(rowToFileEntry);
   }
 

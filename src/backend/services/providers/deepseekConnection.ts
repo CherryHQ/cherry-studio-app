@@ -1,6 +1,6 @@
 import { getBaseUrl } from '@cherrystudio/ai-runtime/provider';
 
-import { providerService } from '@/backend/data/services/ProviderService';
+import { providerService } from '@/backend/services/providers/providerData';
 import type { Provider } from '@/shared/data/types/provider';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 

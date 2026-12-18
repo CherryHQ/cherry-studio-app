@@ -327,7 +327,7 @@ function mapModel(
 export class DesktopConnectionService {
   // Workflows bind the originating host's database; API reads use the active host.
   constructor(
-    private readonly database?: Pick<DbService, 'getDb' | 'withWriteTx'>,
+    private readonly database?: Pick<DbService, 'withReadDb' | 'withWriteTx'>,
     private readonly accountCapabilities?: (
       provider: ProviderAccountIdentity,
     ) => ProviderAccountCapabilities,
@@ -337,15 +337,10 @@ export class DesktopConnectionService {
     return this.database ?? application.get('DbService');
   }
 
-  private get db() {
-    return this.dbService.getDb();
-  }
-
   async list(): Promise<{ items: DesktopConnection[]; total: number }> {
-    const rows = await this.db
-      .select()
-      .from(desktopConnectionTable)
-      .orderBy(asc(desktopConnectionTable.createdAt));
+    const rows = await this.dbService.withReadDb((db) =>
+      db.select().from(desktopConnectionTable).orderBy(asc(desktopConnectionTable.createdAt)),
+    );
     return { items: rows.map(rowToConnection), total: rows.length };
   }
 
@@ -354,11 +349,9 @@ export class DesktopConnectionService {
   }
 
   async getRow(id: string): Promise<DesktopConnectionRow> {
-    const [row] = await this.db
-      .select()
-      .from(desktopConnectionTable)
-      .where(eq(desktopConnectionTable.id, id))
-      .limit(1);
+    const [row] = await this.dbService.withReadDb((db) =>
+      db.select().from(desktopConnectionTable).where(eq(desktopConnectionTable.id, id)).limit(1),
+    );
     if (!row) throw DataApiErrorFactory.notFound('DesktopConnection', id);
     return row;
   }
@@ -549,15 +542,18 @@ export class DesktopConnectionService {
   }
 
   async preview(snapshot: DesktopProvidersSnapshot): Promise<DesktopImportPreview> {
-    const [providerRows, modelRows] = await Promise.all([
-      this.db
+    const [providerRows, modelRows] = await this.dbService.withReadDb(async (db) => {
+      const providers = await db
         .select({
           endpointConfigs: userProviderTable.endpointConfigs,
           id: userProviderTable.providerId,
         })
-        .from(userProviderTable),
-      this.db.select({ id: userModelTable.id, notes: userModelTable.notes }).from(userModelTable),
-    ]);
+        .from(userProviderTable);
+      const models = await db
+        .select({ id: userModelTable.id, notes: userModelTable.notes })
+        .from(userModelTable);
+      return [providers, models] as const;
+    });
     // Retained mobile endpoints widen what an update accepts, so judge against them.
     const existingProviders = new Map(providerRows.map((row) => [row.id, row.endpointConfigs]));
     const existingNotesById = new Map(modelRows.map((row) => [row.id, row.notes]));

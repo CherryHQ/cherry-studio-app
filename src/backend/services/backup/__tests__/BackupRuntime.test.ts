@@ -104,6 +104,10 @@ test('publishes progress through its own state rather than the lifecycle state',
   expect(runtime.getState()).toEqual({ phase: 'idle', completed: 0, total: 0 });
 });
 
+function backupDatabase(): DbService {
+  return { withRead: (read) => read({} as ReturnType<DbService['getSqlite']>) } as DbService;
+}
+
 test('refuses capture before freezing or draining the Agent when a storage owner is busy', async () => {
   const runtime = new BackupRuntime({} as DbService);
   const quiesce = jest.fn();
@@ -118,7 +122,7 @@ test('refuses capture before freezing or draining the Agent when a storage owner
 });
 
 test('keeps a fixed two-pass byte scale across hashing and packing with percentage deduplication', async () => {
-  const runtime = new BackupRuntime({ getSqlite: () => ({}) } as DbService);
+  const runtime = new BackupRuntime(backupDatabase());
   runtime.configure(
     () => false,
     () => {},
@@ -182,7 +186,7 @@ test('keeps a fixed two-pass byte scale across hashing and packing with percenta
 });
 
 test.each([0, 1])('handles a zero-byte inventory with pack total %i', async (packTotal) => {
-  const runtime = new BackupRuntime({ getSqlite: () => ({}) } as DbService);
+  const runtime = new BackupRuntime(backupDatabase());
   runtime.configure(
     () => false,
     () => {},
@@ -220,7 +224,7 @@ test('cancels during inventory yield before hashing or determinate progress', as
   jest.useFakeTimers();
   let sizes: jest.SpyInstance | undefined;
   try {
-    const runtime = new BackupRuntime({ getSqlite: () => ({}) } as DbService);
+    const runtime = new BackupRuntime(backupDatabase());
     runtime.configure(
       () => false,
       () => {},
@@ -257,7 +261,7 @@ test('cancels during inventory yield before hashing or determinate progress', as
 test.each([NaN, Infinity, -1, 1.5, Number.MAX_SAFE_INTEGER + 1])(
   'rejects invalid captured size %p before hashing or determinate progress',
   async (size) => {
-    const runtime = new BackupRuntime({ getSqlite: () => ({}) } as DbService);
+    const runtime = new BackupRuntime(backupDatabase());
     runtime.configure(
       () => false,
       () => {},
@@ -287,7 +291,7 @@ test.each([false, true])(
         if (uri.includes('/cloud-export-')) throw new Error('Cleanup failed');
       });
     }
-    const runtime = new BackupRuntime({ getSqlite: () => ({}) } as DbService);
+    const runtime = new BackupRuntime(backupDatabase());
     runtime.configure(
       () => false,
       () => {},
@@ -369,7 +373,7 @@ test.each([false, true])(
 
 test('downloads and validates cloud backup for restore, rejecting invalid names and oversized archives', async () => {
   mockSecureStore.clear();
-  const runtime = new BackupRuntime({ getSqlite: () => ({}) } as DbService);
+  const runtime = new BackupRuntime(backupDatabase());
   runtime.configure(
     () => false,
     () => {},

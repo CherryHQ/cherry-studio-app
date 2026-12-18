@@ -574,6 +574,8 @@ function resolveStoredLimitSource(
 }
 
 export class ModelService {
+  constructor(private readonly prepareRegistry?: () => Promise<void>) {}
+
   /**
    * Resolved per call rather than injected once, so the instance holds no
    * reference to a particular host generation and a replaced host cannot leave
@@ -613,14 +615,6 @@ export class ModelService {
     return configs;
   }
 
-  private async ensureRegistryReady(): Promise<void> {
-    if (providerRegistryService.isReady()) return;
-    if (application.current?.container.has('ProviderRegistryUpdaterService')) {
-      await application.get('ProviderRegistryUpdaterService').ensureReady();
-    }
-    providerRegistryService.assertReady();
-  }
-
   private async enrichModels(
     rows: UserModelRow[],
     options?: { allowStoredFallback?: boolean },
@@ -631,7 +625,8 @@ export class ModelService {
         const configs = await this.getProviderConfigs(rows.map((row) => row.providerId));
         return rows.map((row) => materializeStoredModel(row, configs.get(row.providerId)));
       }
-      await this.ensureRegistryReady();
+      await this.prepareRegistry?.();
+      providerRegistryService.assertReady();
     }
     const configs = await this.getProviderConfigs(rows.map((row) => row.providerId));
     return rows.map((row) => enrichModelFromRegistry(row, configs.get(row.providerId)));
@@ -1239,8 +1234,6 @@ guardMethods(ModelService, {
     }),
   createFromRegistry: (input) => assertUserOwnedProvider(input.providerId),
 });
-
-export const modelService = new ModelService();
 
 function chunks<TValue>(values: TValue[], size: number): TValue[][] {
   const result: TValue[][] = [];

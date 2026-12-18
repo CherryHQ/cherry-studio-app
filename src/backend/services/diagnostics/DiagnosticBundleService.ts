@@ -236,7 +236,7 @@ export class DiagnosticBundleService
       }
       let plugins;
       try {
-        const state = await readDiagnosticPluginState(this.database);
+        const state = await readDiagnosticPluginState(this.database, this.abort.signal);
         if (state.truncated) collection.warnings.add('plugin_snapshot_truncated');
         plugins = {
           capturedAt: new Date().toISOString(),
@@ -251,6 +251,7 @@ export class DiagnosticBundleService
           })),
         };
       } catch {
+        this.abort.signal.throwIfAborted();
         collection.warnings.add('plugin_snapshot_failed');
       }
       const system = collectDiagnosticSystemInfo(collection.warnings);

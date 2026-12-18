@@ -1,7 +1,7 @@
 /** CRUD for remote MCP connections and shared plugin availability controls.
  * Plugin authorization owns built-in creation, credential changes, and deletion. */
 
-import { and, asc, eq, ne, type SQL, sql } from 'drizzle-orm';
+import { and, asc, eq, ne, type SQL } from 'drizzle-orm';
 
 import { application } from '@/backend/core/application/Application';
 import type { Database } from '@/backend/data/db/DbService';
@@ -65,16 +65,10 @@ export class McpServerService {
     return application.get('DbService');
   }
 
-  private get db() {
-    return this.dbService.getDb();
-  }
-
   async getById(id: string): Promise<McpServer> {
-    const [row] = await this.db
-      .select()
-      .from(mcpServerTable)
-      .where(eq(mcpServerTable.id, id))
-      .limit(1);
+    const [row] = await this.dbService.withReadDb((db) =>
+      db.select().from(mcpServerTable).where(eq(mcpServerTable.id, id)).limit(1),
+    );
 
     if (!row) {
       throw DataApiErrorFactory.notFound('McpServer', id);
@@ -93,22 +87,14 @@ export class McpServerService {
     }
 
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
-    const [rows, countRows] = await Promise.all([
-      this.db
-        .select()
-        .from(mcpServerTable)
-        .where(whereClause)
-        .orderBy(asc(mcpServerTable.createdAt)),
-      this.db
-        .select({ count: sql<number>`count(*)` })
-        .from(mcpServerTable)
-        .where(whereClause),
-    ]);
+    const rows = await this.dbService.withReadDb((db) =>
+      db.select().from(mcpServerTable).where(whereClause).orderBy(asc(mcpServerTable.createdAt)),
+    );
 
     return {
       items: rows.map(rowToMcpServer),
       page: 1,
-      total: countRows[0]?.count ?? 0,
+      total: rows.length,
     };
   }
 

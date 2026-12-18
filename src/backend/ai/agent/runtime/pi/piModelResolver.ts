@@ -29,19 +29,20 @@ import { fetch as expoFetch } from 'expo/fetch';
 import { createDevMockFetch } from '@/backend/ai/provider/devMockProviderFetch';
 import { resolveProviderConnection } from '@/backend/ai/provider/providerConnection';
 import { application } from '@/backend/core/application/Application';
-import { modelService, type ResolvedModelLimitSources } from '@/backend/data/services/ModelService';
+import type { ResolvedModelLimitSources } from '@/backend/data/services/ModelService';
 import {
   projectRuntimeReasoning,
   providerRegistryService,
 } from '@/backend/data/services/ProviderRegistryService';
-import { providerService } from '@/backend/data/services/ProviderService';
 import {
   DeepseekDocumentUnavailableError,
   uploadDeepseekDocument,
 } from '@/backend/services/file/deepseekFiles';
 import { fileContent } from '@/backend/services/file/fileContent';
 import { createDeepseekConnection } from '@/backend/services/providers/deepseekConnection';
+import { modelService } from '@/backend/services/providers/modelData';
 import { getProviderConfigurationIssue } from '@/backend/services/providers/providerConfiguration';
+import { providerService } from '@/backend/services/providers/providerData';
 import type { VertexAuthClient } from '@/backend/services/providers/vertex';
 import { normalizeKnownEndpointUrl } from '@/backend/utils/normalizeKnownEndpointUrl';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';

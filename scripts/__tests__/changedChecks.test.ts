@@ -114,6 +114,11 @@ describe('registered patch coverage', () => {
     ['react-native-quick-crypto', 'nativeDownloadCache.test.ts'],
     ['react-native-webrtc', 'webRtcAndroidPackage.test.ts'],
     ['@google__genai', 'piVertexNative.test.ts'],
+    ['@openrouter__ai-sdk-provider', 'openRouterImagePatch.test.ts'],
+    ['@react-native-masked-view__masked-view', 'nativePlatformPatches.test.ts'],
+    ['expo', 'nativePlatformPatches.test.ts'],
+    ['expo-widgets', 'nativePlatformPatches.test.ts'],
+    ['react-native-reanimated', 'reanimatedRefPatch.test.ts'],
     ['expo-widgets', 'patchReapplication.test.ts'],
   ])('selects the %s regression suite %s', (pkg, suite) => {
     const { app } = planChangedChecks([{ path: `patches/${pkg}@1.0.0.patch`, exists: true }]).tests;
@@ -549,6 +554,9 @@ describe('planChangedChecks', () => {
     expect(plan.tests.app.explicitTests).toContain(
       'src/backend/data/db/__tests__/backupMigrationLineage.test.ts',
     );
+    expect(plan.tests.app.explicitTests).toContain(
+      'src/backend/data/db/__tests__/schemaSqlEquivalence.test.ts',
+    );
   });
 
   it.each(['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml'])(
@@ -829,10 +837,117 @@ describe('planChangedChecks', () => {
       full: false,
       cache: false,
       noTests: true,
+      contractsOnly: false,
       json: true,
       dryRun: false,
       githubOutputs: true,
     });
+  });
+});
+
+describe('ordinary PR contract checks', () => {
+  const plan = (...paths: string[]) =>
+    planChangedChecks(
+      paths.map((file) => ({ path: file, exists: true })),
+      { contractsOnly: true },
+    );
+
+  it('plans and executes the same bounded suites on a mixed PR without traversing imports', () => {
+    const workflow = readFileSync(path.join(REPO_ROOT, '.github/workflows/pr-ci.yml'), 'utf8');
+    for (const command of ['plan', 'test']) {
+      expect(workflow).toContain(
+        `node scripts/changedChecks.ts ${command} --base HEAD^1 --head HEAD --contracts-only`,
+      );
+      expect(parseCliArgs([command, '--contracts-only']).contractsOnly).toBe(true);
+    }
+    const mixed = plan(
+      'src/frontend/Screen.tsx',
+      'scripts/oxlint/plugins/cherry-boundaries.cjs',
+      'patches/expo-widgets@58.0.26.patch',
+      'scripts/changedChecks.ts',
+    );
+    expect(mixed.outputs.run_test).toBe(true);
+    expect(mixed.tests.aiRuntime.mode).toBe('skip');
+    expect(mixed.tests.app.relatedTargets).toEqual([]);
+    expect(mixed.tests.app.explicitTests).toEqual([
+      'scripts/__tests__/architectureBoundaries.test.ts',
+      'scripts/__tests__/changedChecks.test.ts',
+      'scripts/__tests__/cherryUiPlugin.test.ts',
+      'scripts/__tests__/nativePlatformPatches.test.ts',
+      'scripts/__tests__/patchReapplication.test.ts',
+      'scripts/oxlint/__tests__/cherryUiPlugin.test.ts',
+    ]);
+    expect(buildExecutionCommands(mixed).test.map((step) => step.args)).toEqual([
+      ['exec', 'jest', '--runTestsByPath', ...mixed.tests.app.explicitTests],
+    ]);
+  });
+
+  it('keeps dependency updates bounded and skips unrelated UI changes', () => {
+    const deps = plan('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json');
+    expect(deps.tests.app.mode).toBe('incremental');
+    expect(deps.tests.app.explicitTests).toContain('scripts/__tests__/changedChecks.test.ts');
+    expect(deps.tests.aiRuntime.mode).toBe('skip');
+    expect(deps.typecheck.app).toBe(true);
+    expect(plan('src/frontend/Screen.tsx', 'docs/features/README.md').outputs.run_test).toBe(false);
+  });
+
+  it('selects contracts on direct edits, source changes and newly added or removed patches', () => {
+    const runtime = 'src/backend/ai/agent/runtime/__tests__/runtimeContracts.test.ts';
+    expect(plan(runtime).tests.app.explicitTests).toEqual([runtime]);
+    expect(plan('src/backend/ai/agent/runtime/toolResults.ts').tests.app.explicitTests).toEqual([
+      runtime,
+    ]);
+    for (const exists of [true, false]) {
+      const patch = planChangedChecks([{ path: 'patches/unmapped@1.patch', exists }], {
+        contractsOnly: true,
+      });
+      expect(patch.tests.app.explicitTests).toEqual([
+        'scripts/__tests__/changedChecks.test.ts',
+        'scripts/__tests__/patchReapplication.test.ts',
+      ]);
+    }
+  });
+
+  it.each([
+    'migrations/sqlite-drizzle/0000_initial.sql',
+    'migrations/sqlite-drizzle/meta/_journal.json',
+    'src/backend/data/db/migrations.ts',
+    'src/backend/data/db/schemas/agent.ts',
+  ])('compares the migrated database with the schema when editing or removing %s', (file) => {
+    for (const exists of [true, false]) {
+      const { app } = planChangedChecks([{ path: file, exists }], { contractsOnly: true }).tests;
+      expect(app.explicitTests).toEqual([
+        'src/backend/data/db/__tests__/schemaSqlEquivalence.test.ts',
+      ]);
+    }
+  });
+
+  it('checks the installed list patch and drag cancellation once on a version change', () => {
+    const { app } = planChangedChecks(
+      [
+        { path: 'patches/@legendapp__list@1.0.0.patch', exists: false },
+        { path: 'patches/@legendapp__list@2.0.0.patch', exists: true },
+      ],
+      { contractsOnly: true },
+    ).tests;
+    expect(app.explicitTests).toEqual([
+      'scripts/__tests__/changedChecks.test.ts',
+      'scripts/__tests__/legendListDragCancelPatch.test.ts',
+      'scripts/__tests__/patchReapplication.test.ts',
+      'src/frontend/components/Message/list/__tests__/legendListDragCancel.test.tsx',
+    ]);
+  });
+
+  it('rejects an absent required suite and contradictory switches', () => {
+    expect(() =>
+      planChangedChecks([{ path: 'scripts/changedChecks.ts', exists: true }], {
+        rootDir: makeTempRepo(),
+        contractsOnly: true,
+      }),
+    ).toThrow('Missing required contract suite');
+    for (const flag of ['--no-tests', '--full']) {
+      expect(() => parseCliArgs(['plan', '--contracts-only', flag])).toThrow('--contracts-only');
+    }
   });
 });
 

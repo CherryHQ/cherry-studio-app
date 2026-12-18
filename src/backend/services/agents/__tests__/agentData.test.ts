@@ -2,9 +2,9 @@ import { installTestHost, uninstallTestHost } from '@/backend/core/application/t
 import type { Database } from '@/backend/data/db/DbService';
 import { CLOUD_PROVIDER_ID, CloudModelSchema, type CloudState } from '@/shared/contracts/cloud';
 
-import { agentService } from '../AgentService';
+import { agentService } from '../agentData';
 
-jest.mock('../utils/orderKey', () => ({
+jest.mock('@/backend/data/services/utils/orderKey', () => ({
   insertWithOrderKey: async (_tx: unknown, _table: unknown, values: object) => values,
 }));
 

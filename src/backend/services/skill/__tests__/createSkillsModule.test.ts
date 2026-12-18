@@ -10,7 +10,7 @@ import {
   AgentGlobalSkillService,
   type SkillInstallRecord,
 } from '@/backend/data/services/AgentGlobalSkillService';
-import { agentService } from '@/backend/data/services/AgentService';
+import { agentService } from '@/backend/services/agents/agentData';
 import type { HttpClient } from '@/backend/services/http';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import { CHERRY_SKILL_COMPATIBILITY, type Skill } from '@/shared/data/types/skill';

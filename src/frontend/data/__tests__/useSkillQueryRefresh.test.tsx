@@ -2,20 +2,24 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppState, type AppStateStatus } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { Backend } from '@/shared/contracts';
+import type { ApiClient } from '@/shared/data/api/types';
 
-import { BackendProvider } from '../BackendProvider';
-import { SKILL_BACKGROUND_REFRESH_MS, SkillQueryBridge } from '../SkillQueryBridge';
+import { DataApiProvider } from '../DataApiProvider';
+import { SKILL_BACKGROUND_REFRESH_MS } from '../useSkillQueryRefresh';
 
 let mockDataChanged: (paths: readonly string[]) => void;
 const mockDataUnsubscribe = jest.fn();
-const mockDataApi = {
+const mockDataApi: ApiClient = {
+  delete: jest.fn(),
+  get: jest.fn(),
+  patch: jest.fn(),
+  post: jest.fn(),
+  put: jest.fn(),
   subscribeChanges(listener: typeof mockDataChanged) {
     mockDataChanged = listener;
     return mockDataUnsubscribe;
   },
 };
-jest.mock('../DataApiProvider', () => ({ useApiClient: () => mockDataApi }));
 
 const skillsKey = ['/skills'];
 const instructionsKey = ['/skills/skill-1/instructions'];
@@ -44,24 +48,22 @@ beforeEach(() => {
   });
 });
 
-async function mount(state: AppStateStatus = 'active') {
+async function mount(state: AppStateStatus = 'active', ready = true, dataApi = mockDataApi) {
   AppState.currentState = state;
-  const backend = {
-    skills: {
-      subscribeChanges(listener: () => void) {
-        skillsChanged = listener;
-        return skillsUnsubscribe;
-      },
+  const skills = {
+    subscribeChanges(listener: () => void) {
+      skillsChanged = listener;
+      return skillsUnsubscribe;
     },
-  } as unknown as Backend;
+  };
   await act(async () => {
-    renderer = create(
+    const tree = (
       <QueryClientProvider client={client}>
-        <BackendProvider backend={backend}>
-          <SkillQueryBridge />
-        </BackendProvider>
-      </QueryClientProvider>,
+        <DataApiProvider dataApi={dataApi} skills={ready ? skills : undefined} />
+      </QueryClientProvider>
     );
+    if (renderer) renderer.update(tree);
+    else renderer = create(tree);
   });
 }
 
@@ -108,11 +110,26 @@ it.each([
   '/models',
   '/providers/provider-1',
   '/skills-extra',
-])('ignores a %s change', async (path) => {
+])('does not invalidate skills for a %s change', async (path) => {
   await mount();
   mockDataChanged([path]);
   await jest.advanceTimersByTimeAsync(300);
-  expect(client.invalidateQueries).not.toHaveBeenCalled();
+  expect(client.getQueryState(skillsKey)?.isInvalidated).toBe(false);
+  expect(client.getQueryState(agentSkillsKey)?.isInvalidated).toBe(false);
+  expect(client.getQueryState(modelsKey)?.isInvalidated).toBe(path === '/models');
+});
+
+it('keeps mixed changes queued when post-ready listeners start', async () => {
+  await mount('active', false);
+  expect(AppState.addEventListener).not.toHaveBeenCalled();
+  mockDataChanged(['/models', '/agents/agent-1/skills']);
+  await jest.advanceTimersByTimeAsync(150);
+  await mount();
+  await jest.advanceTimersByTimeAsync(150);
+  expect(client.getQueryState(modelsKey)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(skillsKey)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(agentSkillsKey)?.isInvalidated).toBe(true);
+  expect(mockDataUnsubscribe).not.toHaveBeenCalled();
 });
 
 it('refreshes immediately after a skills change and cancels the queued refresh', async () => {
@@ -124,6 +141,18 @@ it('refreshes immediately after a skills change and cancels the queued refresh',
   expect(client.getQueryState(skillsKey)?.isInvalidated).toBe(true);
   await jest.advanceTimersByTimeAsync(300);
   expect(client.invalidateQueries).toHaveBeenCalledTimes(1);
+});
+
+it('drops queued changes from a replaced data client', async () => {
+  await mount();
+  mockDataChanged(['/models', '/skills']);
+  await mount('active', true, { ...mockDataApi });
+  await jest.advanceTimersByTimeAsync(300);
+  expect(client.invalidateQueries).not.toHaveBeenCalled();
+  mockDataChanged(['/skills']);
+  await jest.advanceTimersByTimeAsync(300);
+  expect(client.invalidateQueries).toHaveBeenCalledTimes(1);
+  expect(client.getQueryState(modelsKey)?.isInvalidated).toBe(false);
 });
 
 it('cleans up subscriptions and cancels a queued refresh on unmount', async () => {

@@ -6,15 +6,11 @@ import { queryKeys } from '../queryKeys';
  * Refresh management/detail queries, enabled-model checks, and the cross-provider picker.
  * Prefix predicates cover concrete detail paths, which do not share the list query key.
  */
-export async function refreshProviderModelQueries(queryClient: QueryClient, providerId: string) {
+export async function refreshProviderModelQueries(queryClient: QueryClient) {
   await Promise.all([
     queryClient.invalidateQueries({
       predicate: ({ queryKey }) =>
         typeof queryKey[0] === 'string' && queryKey[0].startsWith('/models/'),
-    }),
-    queryClient.invalidateQueries({ queryKey: queryKeys.models.list({ providerId }) }),
-    queryClient.invalidateQueries({
-      queryKey: queryKeys.models.list({ enabled: true, providerId }),
     }),
     queryClient.invalidateQueries({ queryKey: queryKeys.models.list() }),
     refreshConversationModelQueriesAfterRemoval(queryClient),
