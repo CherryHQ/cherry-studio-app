@@ -72,7 +72,6 @@ export interface ScheduledRunReportData {
   taskName?: string;
   runId: string;
   firedAt: string;
-  failed?: boolean;
 }
 
 export interface CodePartData {

@@ -907,7 +907,6 @@
   "chat.runtime.retrying": "O pedido falhou. A tentar novamente automaticamente…",
   "chat.runtime.sessionRecoveryFailed": "Não foi possível ler os dados de execução desta conversa. Os registos foram preservados. Inicie uma nova conversa para continuar ou envie um relatório de diagnóstico.",
   "chat.runtime.sessionUnavailable": "O armazenamento local de conversas está temporariamente indisponível. Os registos foram preservados. Reabra a aplicação para tentar novamente ou envie um relatório de diagnóstico.",
-  "chat.scheduledTaskMarker.failed": "{{label}} · Falhou",
   "chat.scheduledTaskMarker.named": "Tarefa agendada · {{task}}",
   "chat.scheduledTaskMarker.unnamed": "Tarefa agendada",
   "chat.share.assistant": "Assistente",

@@ -8,7 +8,6 @@ export const ScheduledRunReportDataSchema: z.ZodType<ScheduledRunReportData> = z
   taskName: z.string().min(1).optional(),
   runId: z.string().min(1),
   firedAt: z.iso.datetime(),
-  failed: z.boolean().optional(),
 });
 
 /**

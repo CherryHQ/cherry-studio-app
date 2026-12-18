@@ -6,13 +6,12 @@ import type {
   RemoteTaskView,
 } from '@/shared/contracts/remoteAgent';
 
-export type TaskBadgeTone = 'neutral' | 'positive' | 'warning';
+type TaskBadge = { label: string; tone: 'neutral' | 'positive' | 'warning' };
 
-export type TaskRunPresentation = {
+export type TaskItemPresentation = {
   title: string;
   description?: string;
-  badgeLabel: string;
-  badgeTone: TaskBadgeTone;
+  badge?: TaskBadge;
   timestamp?: string;
 };
 
@@ -25,10 +24,7 @@ export function formatTaskTimestamp(
   return Number.isFinite(parsed) ? dates.format(new Date(parsed)) : undefined;
 }
 
-export function taskStatusBadge(
-  status: RemoteTaskStatus,
-  t: TFunction,
-): { label: string; tone: TaskBadgeTone } | undefined {
+export function taskStatusBadge(status: RemoteTaskStatus, t: TFunction): TaskBadge | undefined {
   switch (status) {
     case 'active':
       return undefined;
@@ -58,7 +54,7 @@ export function taskRunPresentation(
   run: RemoteTaskRunView,
   dates: Intl.DateTimeFormat,
   t: TFunction,
-): TaskRunPresentation {
+): TaskItemPresentation {
   const badge = taskRunBadge(run, t);
   const summary = run.summary?.trim() || undefined;
   const failure = run.status === 'failed' ? run.failureMessage?.trim() || undefined : undefined;
@@ -73,19 +69,18 @@ export function taskRunPresentation(
   } else if (failure) {
     title = failure;
     description = unavailable;
-  } else if (run.status === 'completed' && !run.resultSessionId && !run.resultUnavailable) {
-    title = t('remoteTasks.runFallback.noReport');
   } else if (unavailable) {
     title = unavailable;
+  } else if (run.status === 'completed' && !run.resultSessionId) {
+    title = t('remoteTasks.runFallback.noReport');
   } else {
     title = badge.label;
   }
 
   return {
     title,
-    ...(description ? { description } : {}),
-    badgeLabel: badge.label,
-    badgeTone: badge.tone,
+    description,
+    badge: title === badge.label ? undefined : badge,
     timestamp: formatTaskTimestamp(dates, run.startedAt ?? run.scheduledAt),
   };
 }
@@ -93,7 +88,7 @@ export function taskRunPresentation(
 function taskRunBadge(
   run: Pick<RemoteTaskRunView, 'status' | 'cancelRequested'>,
   t: TFunction,
-): { label: string; tone: TaskBadgeTone } {
+): TaskBadge {
   switch (run.status) {
     case 'queued':
       return {

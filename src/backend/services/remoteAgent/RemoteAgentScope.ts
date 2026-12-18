@@ -1062,10 +1062,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
           if (!scheduledTask) {
             const presentation = readPresentationPart(part);
             if (presentation?.type === 'data-scheduled-run-report') {
-              scheduledTask = {
-                taskId: presentation.data.taskId,
-                ...(presentation.data.taskName ? { name: presentation.data.taskName } : {}),
-              };
+              scheduledTask = { name: presentation.data.taskName };
             }
           }
         }

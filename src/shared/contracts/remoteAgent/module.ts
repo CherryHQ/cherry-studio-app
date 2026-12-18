@@ -25,7 +25,7 @@ export type RemoteHistoryIndexItem = {
   id: string;
   role: RemoteMessageView['role'];
   preview?: string;
-  scheduledTask?: { taskId: string; name?: string };
+  scheduledTask?: { name?: string };
 };
 
 /** One retained credential-free scope. Disposing observations never cancels desktop execution. */

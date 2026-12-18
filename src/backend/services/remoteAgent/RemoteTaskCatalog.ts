@@ -64,11 +64,6 @@ function projectTask(task: AgentResult<'agent.tasks.list'>['items'][number]): Re
 
 function projectTaskRun(run: TaskRun): RemoteTaskRunView {
   const status = run.status === 'completed' && run.outcome === 'skipped' ? 'skipped' : run.status;
-  const startedAt = run.startedAt ?? null;
-  const finishedAt =
-    run.status === 'completed' || run.status === 'failed' || run.status === 'cancelled'
-      ? (run.finishedAt ?? null)
-      : null;
   const cancelRequested =
     (run.status === 'queued' || run.status === 'running') && run.cancelRequested ? true : undefined;
   const failureMessage = run.status === 'failed' ? run.failure.message : null;
@@ -77,12 +72,10 @@ function projectTaskRun(run: TaskRun): RemoteTaskRunView {
   const resultUnavailable = run.resultLocation.kind === 'unavailable' ? true : undefined;
   return {
     id: run.runId,
-    taskId: run.taskId,
     status,
     ...(cancelRequested ? { cancelRequested } : {}),
     scheduledAt: run.scheduledAt,
-    startedAt,
-    finishedAt,
+    startedAt: run.startedAt ?? null,
     summary: run.summary ?? null,
     ...(failureMessage !== null ? { failureMessage } : {}),
     ...(resultSessionId ? { resultSessionId } : {}),

@@ -3,7 +3,7 @@ import type { PropsWithChildren, ReactNode } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ContentStack } from '../../layout/content-stack';
+import { ContentStack, Inline } from '../../layout/content-stack';
 import { layoutSpacing } from '../../layout/spacing';
 import { cn } from '../../utils/cn';
 import { pressSurface } from '../../utils/press-surface';
@@ -142,6 +142,7 @@ function Item({
   interactive = true,
   ...linkProps
 }: ItemProps) {
+  const time = timestamp ? <Typography.Caption>{timestamp}</Typography.Caption> : null;
   const rowContent = (pressed: boolean) => (
     <View
       className={cn(
@@ -152,18 +153,27 @@ function Item({
       collapsable={false}
     >
       <View className="w-7" />
-      <ContentStack gap="detail" size="remaining">
-        <View className="flex-row items-center gap-2">
+      {badge || description ? (
+        <ContentStack gap="detail" size="remaining">
+          <Typography.Body numberOfLines={2}>{title}</Typography.Body>
+          {description ? (
+            <Typography.Caption numberOfLines={2}>{description}</Typography.Caption>
+          ) : null}
+          {badge || time ? (
+            <Inline gap="wrapped" justify="between" wrap>
+              {badge}
+              {time}
+            </Inline>
+          ) : null}
+        </ContentStack>
+      ) : (
+        <Inline gap="compact" size="remaining">
           <Typography.Body fit="remaining" numberOfLines={1}>
             {title}
           </Typography.Body>
-          {badge}
-          {timestamp ? <Typography.Caption>{timestamp}</Typography.Caption> : null}
-        </View>
-        {description ? (
-          <Typography.Caption numberOfLines={2}>{description}</Typography.Caption>
-        ) : null}
-      </ContentStack>
+          {time}
+        </Inline>
+      )}
     </View>
   );
 

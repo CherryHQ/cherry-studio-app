@@ -42,7 +42,6 @@ export function readPresentationPart(part: AgentPart): PresentationPart | undefi
         ...(taskName ? { taskName } : {}),
         runId: dataRecord.runId,
         firedAt: dataRecord.firedAt,
-        ...(typeof dataRecord.failed === 'boolean' ? { failed: dataRecord.failed } : {}),
       },
     });
     return parsed.success && parsed.data.type === 'data-scheduled-run-report'

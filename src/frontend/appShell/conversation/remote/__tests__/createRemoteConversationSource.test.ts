@@ -233,7 +233,6 @@ it('keeps task-run cursors scoped to their task and separate from task-session c
   const test = fixture();
   const run = {
     id: 'run-1',
-    taskId: 'task',
     status: 'completed' as const,
     scheduledAt: '2026-12-17T08:00:00.000Z',
     summary: 'Done',

@@ -71,7 +71,6 @@ test('projects scheduled-run report metadata while stripping private report pros
           taskId: 'task-2',
           runId: 'run-2',
           firedAt: '2026-12-17T09:00:00.000Z',
-          failed: true,
         },
       }),
     ),
@@ -82,7 +81,6 @@ test('projects scheduled-run report metadata while stripping private report pros
       taskId: 'task-2',
       runId: 'run-2',
       firedAt: '2026-12-17T09:00:00.000Z',
-      failed: true,
     },
   });
   expect(

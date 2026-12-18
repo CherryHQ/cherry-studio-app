@@ -335,7 +335,30 @@ it('lists bound and reported task conversations directly in the ordinary session
   await test.source.drain();
 });
 
-it('extracts scheduled-task identity without report prose for historyIndex turn previews', async () => {
+it('keeps linked conversations available when the desktop lacks run history', async () => {
+  const { source, request, lease, projection } = fixture();
+  try {
+    request.mockRejectedValueOnce(
+      new RemoteFailureError({ reason: 'UPGRADE_REQUIRED', message: 'Run history unavailable' }),
+    );
+    await expect(source.tasks.listRuns('task', undefined, lease.signal)).rejects.toMatchObject({
+      code: 'UPGRADE_REQUIRED',
+      method: 'agent.tasks.runs.list',
+    });
+    expect(source.getState().reason).toBeUndefined();
+    request.mockResolvedValueOnce({ items: [projection.session], nextCursor: null });
+    await expect(source.tasks.listSessions('task', undefined, lease.signal)).resolves.toMatchObject(
+      {
+        items: [{ id: 's' }],
+      },
+    );
+  } finally {
+    source.dispose();
+    await source.drain();
+  }
+});
+
+it('extracts the scheduled-task name without report prose for historyIndex turn previews', async () => {
   const test = fixture();
   const original = test.request.getMockImplementation()!;
   test.request.mockImplementation(async (method, params) => {
@@ -391,7 +414,7 @@ it('extracts scheduled-task identity without report prose for historyIndex turn 
     {
       id: 'm-report',
       role: 'user',
-      scheduledTask: { taskId: 'task-1', name: 'Morning brief' },
+      scheduledTask: { name: 'Morning brief' },
     },
   ]);
   test.source.dispose();

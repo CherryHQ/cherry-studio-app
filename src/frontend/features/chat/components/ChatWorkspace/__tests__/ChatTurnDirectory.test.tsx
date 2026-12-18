@@ -935,9 +935,9 @@ describe('ChatTurnDirectory', () => {
           {
             id: 'turn-named',
             preview: '',
-            scheduledTask: { taskId: 'task-1', name: 'Daily Digest' },
+            scheduledTask: { name: 'Daily Digest' },
           },
-          { id: 'turn-unnamed', preview: '', scheduledTask: { taskId: 'task-2' } },
+          { id: 'turn-unnamed', preview: '', scheduledTask: {} },
           { id: 'turn-empty', preview: '' },
         ],
       })),

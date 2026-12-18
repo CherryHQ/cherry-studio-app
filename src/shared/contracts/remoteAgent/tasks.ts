@@ -26,12 +26,10 @@ export type RemoteTaskRunStatus =
 
 export type RemoteTaskRunView = {
   id: string;
-  taskId: string;
   status: RemoteTaskRunStatus;
   cancelRequested?: boolean;
   scheduledAt: string;
   startedAt?: string | null;
-  finishedAt?: string | null;
   summary?: string | null;
   failureMessage?: string | null;
   resultSessionId?: string;

@@ -895,7 +895,6 @@
   "chat.runtime.retrying": "Yêu cầu thất bại. Đang tự động thử lại…",
   "chat.runtime.sessionRecoveryFailed": "Không thể đọc dữ liệu thực thi của cuộc trò chuyện này. Các bản ghi đã được giữ lại. Hãy bắt đầu cuộc trò chuyện mới để tiếp tục hoặc gửi báo cáo chẩn đoán.",
   "chat.runtime.sessionUnavailable": "Bộ nhớ cuộc trò chuyện cục bộ tạm thời không khả dụng. Các bản ghi đã được giữ lại. Hãy mở lại ứng dụng để thử lại hoặc gửi báo cáo chẩn đoán.",
-  "chat.scheduledTaskMarker.failed": "{{label}} · Thất bại",
   "chat.scheduledTaskMarker.named": "Tác vụ theo lịch · {{task}}",
   "chat.scheduledTaskMarker.unnamed": "Tác vụ theo lịch",
   "chat.share.assistant": "Trợ lý",

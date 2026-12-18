@@ -907,7 +907,6 @@
   "chat.runtime.retrying": "Solicitarea a eșuat. Se reîncearcă automat…",
   "chat.runtime.sessionRecoveryFailed": "Datele de execuție ale acestei conversații nu au putut fi citite. Înregistrările au fost păstrate. Începeți o conversație nouă pentru a continua sau trimiteți un raport de diagnostic.",
   "chat.runtime.sessionUnavailable": "Stocarea locală a conversațiilor este temporar indisponibilă. Înregistrările au fost păstrate. Redeschideți aplicația pentru a încerca din nou sau trimiteți un raport de diagnostic.",
-  "chat.scheduledTaskMarker.failed": "{{label}} · Eșuat",
   "chat.scheduledTaskMarker.named": "Sarcină programată · {{task}}",
   "chat.scheduledTaskMarker.unnamed": "Sarcină programată",
   "chat.share.assistant": "Asistent",

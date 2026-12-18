@@ -1846,7 +1846,9 @@ edge behind the sheet input without capturing touches.
 `SessionHistory.Page` contains a scroll interaction boundary, `SessionHistory.Group` a
 controlled disclosure with an optional trailing badge, `SessionHistory.SectionLabel` a
 subheading inside an expanded group, and `SessionHistory.Item` an interactive link target
-or passive (`interactive={false}`) status row. `Toolbar.Session`
+or passive (`interactive={false}`) status row. Plain items keep the title and timestamp on
+one line. With a badge or description, the title gets up to two lines above the details,
+and the badge and timestamp can wrap together below. `Toolbar.Session`
 switches between a named identity with activity and a selection count. Keep routing,
 selection keys and formatted timestamps in the host.
 

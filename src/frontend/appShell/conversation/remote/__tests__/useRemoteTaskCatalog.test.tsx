@@ -88,7 +88,6 @@ it('deduplicates overlapping run pages after a new run starts between desktop of
   jest.useFakeTimers();
   const [first, overlap, last] = ['r1', 'r2', 'r3'].map((id) => ({
     id,
-    taskId: 'task',
     status: 'completed' as const,
     scheduledAt: '2026-12-17T08:00:00.000Z',
   }));

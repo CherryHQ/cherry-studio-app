@@ -60,12 +60,11 @@ describe('taskRunSummary', () => {
     ).toContain('remoteTasks.subtitle:');
   });
 
-  it('formats completed runs without a report, failed runs, unavailable conversations, and cancelling runs', () => {
+  it('keeps status badges alongside distinct run summaries, failures, and fallbacks', () => {
     expect(
       taskRunPresentation(
         {
           id: 'r1',
-          taskId: 't1',
           status: 'completed',
           scheduledAt: '2026-12-17T08:00:00.000Z',
           summary: null,
@@ -75,15 +74,13 @@ describe('taskRunSummary', () => {
       ),
     ).toMatchObject({
       title: 'remoteTasks.runFallback.noReport',
-      badgeLabel: 'remoteTasks.runStatus.completed',
-      badgeTone: 'positive',
+      badge: { label: 'remoteTasks.runStatus.completed', tone: 'positive' },
     });
 
     expect(
       taskRunPresentation(
         {
           id: 'r2',
-          taskId: 't1',
           status: 'failed',
           scheduledAt: '2026-12-17T08:00:00.000Z',
           summary: 'Checked inbox',
@@ -95,15 +92,13 @@ describe('taskRunSummary', () => {
     ).toMatchObject({
       title: 'Checked inbox',
       description: 'API timeout',
-      badgeLabel: 'remoteTasks.runStatus.failed',
-      badgeTone: 'warning',
+      badge: { label: 'remoteTasks.runStatus.failed', tone: 'warning' },
     });
 
     expect(
       taskRunPresentation(
         {
           id: 'r3',
-          taskId: 't1',
           status: 'completed',
           scheduledAt: '2026-12-17T08:00:00.000Z',
           summary: 'Daily digest sent',
@@ -116,23 +111,48 @@ describe('taskRunSummary', () => {
       title: 'Daily digest sent',
       description: 'remoteTasks.runFallback.unavailable',
     });
+  });
 
-    expect(
-      taskRunPresentation(
+  it.each([
+    ['queued', false, 'queued'],
+    ['queued', true, 'cancelling'],
+    ['running', false, 'running'],
+    ['running', true, 'cancelling'],
+    ['skipped', false, 'skipped'],
+    ['cancelled', false, 'cancelled'],
+    ['failed', false, 'failed'],
+  ] as const)(
+    'shows %s (cancel requested: %s) only once without a summary',
+    (status, cancelRequested, label) => {
+      const scheduledAt = '2026-12-17T08:00:00.000Z';
+      const view = taskRunPresentation(
+        { id: 'run', status, cancelRequested, scheduledAt },
+        dates,
+        t,
+      );
+      expect(view).toEqual({
+        title: `remoteTasks.runStatus.${label}`,
+        timestamp: dates.format(new Date(scheduledAt)),
+      });
+    },
+  );
+
+  it.each([null, ' remoteTasks.runStatus.completed '])(
+    'shows completed only once for a linked run with summary %p',
+    (summary) => {
+      const view = taskRunPresentation(
         {
-          id: 'r4',
-          taskId: 't1',
-          status: 'running',
-          cancelRequested: true,
+          id: 'run',
+          status: 'completed',
           scheduledAt: '2026-12-17T08:00:00.000Z',
+          resultSessionId: 'report',
+          summary,
         },
         dates,
         t,
-      ),
-    ).toMatchObject({
-      title: 'remoteTasks.runStatus.cancelling',
-      badgeLabel: 'remoteTasks.runStatus.cancelling',
-      badgeTone: 'neutral',
-    });
-  });
+      );
+      expect(view.title).toBe('remoteTasks.runStatus.completed');
+      expect(view.badge).toBeUndefined();
+    },
+  );
 });

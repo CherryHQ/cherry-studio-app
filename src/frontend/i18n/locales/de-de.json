@@ -901,7 +901,6 @@
   "chat.runtime.retrying": "Anfrage fehlgeschlagen. Neuer Versuch wird automatisch gestartet…",
   "chat.runtime.sessionRecoveryFailed": "Die Ausführungsdaten dieser Unterhaltung konnten nicht gelesen werden. Die Einträge bleiben erhalten. Starten Sie eine neue Unterhaltung oder senden Sie einen Diagnosebericht.",
   "chat.runtime.sessionUnavailable": "Der lokale Unterhaltungsspeicher ist vorübergehend nicht verfügbar. Die Einträge bleiben erhalten. Öffnen Sie die App erneut, um es noch einmal zu versuchen, oder senden Sie einen Diagnosebericht.",
-  "chat.scheduledTaskMarker.failed": "{{label}} · Fehlgeschlagen",
   "chat.scheduledTaskMarker.named": "Geplante Aufgabe · {{task}}",
   "chat.scheduledTaskMarker.unnamed": "Geplante Aufgabe",
   "chat.share.assistant": "Assistent",

@@ -901,7 +901,6 @@
   "chat.runtime.retrying": "İstek başarısız oldu. Otomatik olarak yeniden deneniyor…",
   "chat.runtime.sessionRecoveryFailed": "Bu sohbetin yürütme verileri okunamadı. Kayıtları korundu. Devam etmek için yeni bir sohbet başlatın veya tanılama raporu gönderin.",
   "chat.runtime.sessionUnavailable": "Yerel sohbet depolaması geçici olarak kullanılamıyor. Kayıtlarınız korundu. Tekrar denemek için uygulamayı yeniden açın veya tanılama raporu gönderin.",
-  "chat.scheduledTaskMarker.failed": "{{label}} · Başarısız",
   "chat.scheduledTaskMarker.named": "Zamanlanmış görev · {{task}}",
   "chat.scheduledTaskMarker.unnamed": "Zamanlanmış görev",
   "chat.share.assistant": "Asistan",

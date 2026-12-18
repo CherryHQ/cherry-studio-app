@@ -115,7 +115,7 @@ export type RemoteTurnPage = {
   items: readonly {
     id: string;
     preview: string;
-    scheduledTask?: { taskId: string; name?: string };
+    scheduledTask?: { name?: string };
     position: HistoryPosition;
   }[];
   next?: HistoryPosition;
