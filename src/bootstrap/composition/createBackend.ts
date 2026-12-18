@@ -647,9 +647,41 @@ export function createBackend(
     });
   });
 
+  let pendingFileImports = 0;
+  const getStorage = deferModule(() => {
+    const {
+      createStorageModule,
+    }: typeof import('@/backend/services/storage') = require('@/backend/services/storage');
+    return createStorageModule({
+      getWorkingStorageSize: () => agent.getWorkingStorageSize(),
+      clearWorkingStorage: () => agent.clearWorkingStorage(),
+      leases: {
+        isBackupActive: () => infrastructure.backup.getState().phase !== 'idle',
+        hasPendingAgentWork: () => configuredAgent?.hasPendingStorageWork() ?? false,
+        hasPendingSshStorageWork: () => infrastructure.ssh.hasPendingStorageWork(),
+        hasPendingFileImport: () => pendingFileImports > 0,
+        hasActiveDocumentExport: () => documentExport?.hasActiveWork() ?? false,
+        hasPendingDeepseekImport: () => getDeepseekImport.peek()?.hasPendingStorageWork() ?? false,
+        hasPendingSkillStorageWork: () => skillStorageWrites.size > 0,
+        isVoiceActive: () => {
+          const current = getVoice.peek();
+          return current ? current.module.getActivity().kind !== 'idle' : false;
+        },
+      },
+    });
+  });
+
   const getFile = deferModule((): Backend['file'] => ({
     observeFileOcr: services.fileContent.observeFileOcr,
-    createInternalEntry: services.fileContent.createInternalEntry,
+    async createInternalEntry(input) {
+      // Picker and MCP sources stay live until the managed copy is complete.
+      pendingFileImports++;
+      try {
+        return await services.fileContent.createInternalEntry(input);
+      } finally {
+        pendingFileImports--;
+      }
+    },
     prepareWorkspaceAttachment: services.fileContent.prepareWorkspaceAttachment,
     editImage: services.fileContent.editImage,
     delete: services.fileContent.delete,
@@ -755,6 +787,7 @@ export function createBackend(
       get skills() {
         return getSkills();
       },
+      storage: createLazyServicePort<Backend['storage']>(getStorage),
       translation: createLazyServicePort<Backend['translation']>(getTranslation),
       get webSearch() {
         return services.webSearch;

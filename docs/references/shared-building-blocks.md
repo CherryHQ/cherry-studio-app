@@ -87,6 +87,7 @@ it already exists.
 | Long-lived service lifecycle | `BaseService` in `src/backend/core/lifecycle/BaseService.ts` |
 | Desktop scheduled-task metadata, conversation membership and association caching | `RemoteTaskCatalog` in `src/backend/services/remoteAgent`, exposed through the existing Agent source's read-only `tasks` capability |
 | Recoverable library file deletion, retention, and permanent removal | [File Trash](./data/trash.md), owned by `TrashRuntime` and `TrashService` |
+| Categorized local storage breakdown and lease-safe cache cleanup | `Backend.storage` (`createStorageModule`) in `src/backend/services/storage`; see [Local Storage Management](./data/storage-management.md) |
 | Durable background jobs | [Job Runtime](./job-runtime.md) |
 | Logging | `loggerService` in `src/shared/core/logger` |
 | Diagnostic event identity and versions | `src/backend/utils/diagnosticContext.ts`; bootstrap supplies an in-memory reader, logs and traces capture it before persistence |
@@ -105,7 +106,7 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | --- | --- |
 | Screen-level inline search and shared sheet/embedded search rows | `InlineSearch` (prefers native iOS `Stack.SearchBar` on narrow native screens, falling back on wide windows, inline panes, embedded mode, and Android) and `SearchRow` (`@/frontend/components/InlineSearch/SearchRow` over CherryUI `Picker.Search` + `SearchField`) in `src/frontend/components/InlineSearch` |
 | Model selection and chat capability filtering | `ModelPickerDrawer` in `src/frontend/components/ModelPicker`; use its existing `chat` variant for the filter menu and capability badges |
-| Work progress and resource limits | CherryUI `ProgressBar`, `ProgressTrack` and `CapacityMeter`. Supply confirmed progress, severity and localized labels. |
+| Work progress and resource limits | CherryUI `ProgressBar`, `ProgressTrack`, `CapacityMeter`, and `StorageBreakdownBar`. Supply confirmed progress, severity, or categorized sizes and localized labels. |
 | Activity and recovery | CherryUI `ActivityDot`, `PlaybackWaveform`, `NoticeLine` and `RecoveryNotice`. Keep retry commands and data sources in the feature. |
 | Cherry empty-state artwork | CherryUI `EmptyIllustration` (`@cherrystudio/ui/components`). The caller confirms the empty state and passes the artwork to CherryUI `ContentState.Empty`. |
 | Provider selection | `ProviderPickerDrawer` in `src/frontend/components/ProviderPicker`; caller-owned candidates/search, matching model-picker sheet and row visuals |
