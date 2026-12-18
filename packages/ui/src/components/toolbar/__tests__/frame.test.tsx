@@ -5,6 +5,9 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { avatarMetrics } from '../../../layout/avatar-metrics';
 import { OverlayToolbar, ToolbarHangingLabel, ToolbarTitleHitArea } from '../frame';
 
+const PressableType = ((Pressable as unknown as { type?: unknown }).type ??
+  Pressable) as typeof Pressable;
+
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0, top: 32 }),
 }));
@@ -100,7 +103,7 @@ describe('OverlayToolbar', () => {
       );
     });
 
-    const hitArea = renderer!.root.findByType(Pressable);
+    const hitArea = renderer!.root.findByType(PressableType);
     expect(hitArea.props.accessible).toBe(false);
     expect(StyleSheet.flatten(hitArea.props.style)).toMatchObject({
       height: 44,
