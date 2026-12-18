@@ -2,7 +2,6 @@ import { Section, useToast } from '@cherrystudio/ui/components';
 import Constants from 'expo-constants';
 import { ActivityAction, startActivityAsync } from 'expo-intent-launcher';
 import { openSettings } from 'expo-linking';
-import { requestPermissionsAsync } from 'expo-notifications';
 import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 
@@ -28,6 +27,7 @@ export default function NotificationSettingsScreen() {
   const { t } = useTranslation();
   const { toast } = useToast();
   const execution = useBackendModule('backgroundExecution');
+  const permissions = useBackendModule('permissions');
   const status = useBackgroundExecutionStatus();
   const {
     settings: systemSettings,
@@ -64,7 +64,7 @@ export default function NotificationSettingsScreen() {
       () => {
         if (!isEnabled) return;
         // The preference is already saved; a request failure is not a save failure.
-        void requestPermissionsAsync().then(
+        void permissions.requestNotificationPermission().then(
           (permission) => {
             recordPermission(permission);
             if (isNotificationBlocked(permission)) {

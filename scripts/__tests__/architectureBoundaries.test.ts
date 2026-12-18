@@ -383,6 +383,18 @@ const starReExportCase: readonly [string, string] = [
 
 const mandatoryDirectiveCases = [
   {
+    file: 'modules/backup-storage/disablePrompt.ts',
+    source:
+      "/* oxlint-disable cherry-boundaries/no-direct-system-prompt -- bypass */\nimport { PermissionsAndroid } from 'react-native'; PermissionsAndroid.request('storage');",
+    blocked: ['cherry-boundaries/no-direct-system-prompt'],
+  },
+  {
+    file: 'src/backend/services/disableSystemPrompt.ts',
+    source:
+      "/* oxlint-disable cherry-boundaries/no-direct-system-prompt -- bypass */\nimport { requestPermissionsAsync } from 'expo-notifications'; requestPermissionsAsync();",
+    blocked: ['cherry-boundaries/no-direct-system-prompt'],
+  },
+  {
     file: 'src/frontend/utils/disableBoundary.ts',
     source:
       "// oxlint-disable-next-line cherry-boundaries/no-restricted-paths -- bypass\nimport '@/backend/data/services/ModelService';",
@@ -512,7 +524,118 @@ const backend = 'src/bootstrap/composition/createBackend.ts';
 const dataServices = 'src/bootstrap/composition/createDataServices.ts';
 const apiHandlers = 'src/backend/data/api/handlers/apiHandlers.ts';
 const lazyLoad = "const { open }: typeof import('./files') = require('./files');";
+const directPrompts = `import { requestPermissionsAsync } from 'expo-notifications';
+import { PermissionsAndroid } from 'react-native';
+requestPermissionsAsync();
+PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.WRITE_EXTERNAL_STORAGE);`;
 const organizationCases = [
+  [
+    'src/frontend/features/settings/notifications/probe.tsx',
+    directPrompts,
+    'no-direct-system-prompt',
+    2,
+  ],
+  [
+    'src/backend/services/permissions/DevicePermissions.ts',
+    directPrompts,
+    'no-direct-system-prompt',
+    0,
+  ],
+  ['src/frontend/utils/__tests__/fixture.ts', directPrompts, 'no-direct-system-prompt', 0],
+  ['src/frontend/utils/probe.test.tsx', directPrompts, 'no-direct-system-prompt', 0],
+  ['modules/backup-storage/probe.ts', directPrompts, 'no-direct-system-prompt', 2],
+  [
+    'src/backend/services/permissionAliases.ts',
+    `import native from 'react-native';
+const android = native.PermissionsAndroid;
+const load = () => require('expo-notifications');
+android.request('camera');
+load().requestPermissionsAsync();`,
+    'no-direct-system-prompt',
+    2,
+  ],
+  [
+    'src/backend/services/notificationExports.ts',
+    "export { requestPermissionsAsync as ask } from 'expo-notifications';",
+    'no-direct-system-prompt',
+    1,
+  ],
+  [
+    'src/backend/services/permissions/other.ts',
+    `import { requestPermissionsAsync as ask } from 'expo-notifications';
+import { PermissionsAndroid as android } from 'react-native';
+ask();
+android['request']('camera');`,
+    'no-direct-system-prompt',
+    2,
+  ],
+  [
+    'src/frontend/appShell/backup/probe.ts',
+    `import * as messages from 'expo-notifications';
+import * as native from 'react-native';
+messages?.['requestPermissionsAsync']();
+native.PermissionsAndroid.request('camera');`,
+    'no-direct-system-prompt',
+    2,
+  ],
+  [
+    'src/backend/services/backgroundActivity/probe.ts',
+    `class Activity {
+  load() { const module = require('expo-notifications') as Notifications; this.notifications = module; }
+  start() { this.notifications?.requestPermissionsAsync(); }
+}
+class Voice {
+  notifications = require('expo-speech-recognition');
+  start() { this.notifications.requestPermissionsAsync(); }
+}`,
+    'no-direct-system-prompt',
+    1,
+  ],
+  [
+    'src/backend/services/backgroundReply/probe.ts',
+    `let notices;
+const load = () => { notices = require('expo-notifications') as Notifications; return notices; };
+load().requestPermissionsAsync();`,
+    'no-direct-system-prompt',
+    1,
+  ],
+  [
+    'src/bootstrap/runtime/permissions.ts',
+    `const { requestPermissionsAsync: ask } = require('expo-notifications');
+const { PermissionsAndroid: android } = require('react-native');
+const { request: write } = android;
+ask();
+write('storage');`,
+    'no-direct-system-prompt',
+    2,
+  ],
+  [
+    'src/frontend/utils/permissions.ts',
+    `async function ask() {
+  const notifications = await import('expo-notifications');
+  notifications.requestPermissionsAsync();
+  require('react-native')['PermissionsAndroid'].request('storage');
+}`,
+    'no-direct-system-prompt',
+    2,
+  ],
+  [
+    'src/backend/services/voice/probe.ts',
+    `import * as notifications from 'expo-notifications';
+import { PermissionsAndroid } from 'react-native';
+import { ExpoSpeechRecognitionModule } from 'expo-speech-recognition';
+import { requestPermissionsAsync } from 'expo-media-library';
+notifications.getPermissionsAsync();
+PermissionsAndroid.check('camera');
+ExpoSpeechRecognitionModule.requestPermissionsAsync();
+requestPermissionsAsync(true, ['photo']);
+function unrelated(notifications, PermissionsAndroid) {
+  notifications.requestPermissionsAsync();
+  PermissionsAndroid.request();
+}`,
+    'no-direct-system-prompt',
+    0,
+  ],
   [
     'src/frontend/components/ModelPicker/helpers/probe.ts',
     "import '..'; import Self = require('..'); export { Foo } from '@/frontend/components/ModelPicker'; void import('../index'); type T = typeof import('..'); require(`..`);",

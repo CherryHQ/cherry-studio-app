@@ -1,15 +1,22 @@
 import { Directory, File } from 'expo-file-system';
-import { PermissionsAndroid, Platform } from 'react-native';
+import { Platform } from 'react-native';
 
 import type { BackupExport } from '@/shared/contracts/backup';
+import type { PermissionsModule } from '@/shared/contracts/permissions';
 
 import { getBackupStorage } from '../../../../modules/backup-storage';
 
 export type BackupSaveDestination = 'downloads' | 'files';
 
+function getDownloadWriter() {
+  if (Platform.OS !== 'android') return undefined;
+  const saveToDownloads = getBackupStorage()?.saveToDownloads;
+  return typeof saveToDownloads === 'function' ? saveToDownloads : undefined;
+}
+
 /** Whether the current native build can save backup exports directly to Android Downloads. */
 export function canSaveBackupToDownloads(): boolean {
-  return Platform.OS === 'android' && typeof getBackupStorage()?.saveToDownloads === 'function';
+  return getDownloadWriter() !== undefined;
 }
 
 /**
@@ -19,23 +26,15 @@ export function canSaveBackupToDownloads(): boolean {
  */
 export async function saveBackupExport(
   exported: Pick<BackupExport, 'uri' | 'filename'>,
+  permissions: Pick<PermissionsModule, 'requestLegacyDownloadWriteAccess'>,
 ): Promise<BackupSaveDestination> {
-  if (Platform.OS === 'android') {
-    const saveToDownloads = getBackupStorage()?.saveToDownloads;
-    if (saveToDownloads) {
-      const apiLevel =
-        typeof Platform.Version === 'number' ? Platform.Version : Number(Platform.Version);
-      if (apiLevel >= 29) {
-        await saveToDownloads(exported.uri, exported.filename);
-        return 'downloads';
-      }
-      const permission = await PermissionsAndroid.request(
-        PermissionsAndroid.PERMISSIONS.WRITE_EXTERNAL_STORAGE,
-      );
-      if (permission === PermissionsAndroid.RESULTS.GRANTED) {
-        await saveToDownloads(exported.uri, exported.filename);
-        return 'downloads';
-      }
+  const saveToDownloads = getDownloadWriter();
+  if (saveToDownloads) {
+    const canWrite =
+      Number(Platform.Version) < 29 ? await permissions.requestLegacyDownloadWriteAccess() : true;
+    if (canWrite) {
+      await saveToDownloads(exported.uri, exported.filename);
+      return 'downloads';
     }
   }
 

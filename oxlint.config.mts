@@ -734,6 +734,15 @@ export function createOxlintConfig(options?: {
         rules: { 'cherry-boundaries/no-export-all': 'error' },
       },
       {
+        files: ['**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}'],
+        excludeFiles: [
+          'src/backend/services/permissions/DevicePermissions.ts',
+          '**/__tests__/**',
+          '**/*.test.{js,jsx,mjs,cjs,ts,tsx,mts,cts}',
+        ],
+        rules: { 'cherry-boundaries/no-direct-system-prompt': 'error' },
+      },
+      {
         files: ['src/**/*.{ts,tsx}'],
         excludeFiles: ['**/__tests__/**', '**/*.test.{ts,tsx}'],
         rules: {
