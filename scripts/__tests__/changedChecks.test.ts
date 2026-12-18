@@ -164,6 +164,12 @@ describe('planChangedChecks', () => {
     ['modules/crash-reporting/ios/CrashReportingModule.swift', 'reportingGates.test.ts'],
     ['modules/crash-reporting/android/build.gradle', 'sdkVersions.test.ts'],
     ['modules/system-integration/ios/ContinuedProcessing.swift', 'continuedProcessing.test.ts'],
+    ['modules/health-access/ios/HealthAccessModule.swift', 'authorizationPresenter.test.ts'],
+    ['scripts/withSystemIntegration.js', 'shareExtensionSources.test.ts'],
+    [
+      'modules/voice-input/android/src/main/java/expo/modules/voiceinput/VoiceInputModule.kt',
+      'androidNativeWork.test.ts',
+    ],
     [
       'modules/voice-input/android/src/main/res/drawable/ic_voice_play.xml',
       'speechPlaybackNativeContract.test.ts',
@@ -936,6 +942,31 @@ describe('ordinary PR contract checks', () => {
       'scripts/__tests__/patchReapplication.test.ts',
       'src/frontend/components/Message/list/__tests__/legendListDragCancel.test.tsx',
     ]);
+  });
+
+  it.each([
+    'modules/system-integration/android/src/main/AndroidManifest.xml',
+    'modules/system-integration/android/src/main/java/expo/modules/systemintegration/BackgroundTaskActions.kt',
+    'modules/system-integration/android/src/main/java/expo/modules/systemintegration/BackgroundExecution.kt',
+    'src/backend/services/backgroundActivity/AndroidBackgroundActivityRuntime.ts',
+    'patches/react-native-background-actions@4.1.0.patch',
+  ])('checks Android background notifications locally and on PRs for %s', (file) => {
+    const suite =
+      'src/backend/services/backgroundActivity/__tests__/androidBackgroundNativePatch.test.ts';
+    for (const contractsOnly of [false, true]) {
+      for (const exists of [true, false]) {
+        const { app } = planChangedChecks([{ path: file, exists }], { contractsOnly }).tests;
+        expect(app.explicitTests).toContain(suite);
+      }
+    }
+  });
+
+  it('skips unrelated native sources in the same Android module', () => {
+    expect(
+      plan(
+        'modules/system-integration/android/src/main/java/expo/modules/systemintegration/Other.kt',
+      ).outputs.run_test,
+    ).toBe(false);
   });
 
   it('rejects an absent required suite and contradictory switches', () => {

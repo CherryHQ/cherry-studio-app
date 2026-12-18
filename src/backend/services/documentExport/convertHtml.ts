@@ -13,6 +13,7 @@ import {
 } from '@/shared/contracts/documentExport';
 import type { ResolvedFile } from '@/shared/contracts/file';
 import { readableFilename } from '@/shared/data/types/file';
+import { exportFileUri } from '@/shared/utils/exportFileUri';
 
 import type { DocumentExportDependencies } from './createDocumentExportSession';
 import { createImagePresentation } from './imagePresentation';
@@ -32,7 +33,7 @@ export async function convertHtml(
     extension: input.format === 'image' ? 'png' : 'pptx',
     fallback: 'document',
   });
-  const file = new File(directory, filename);
+  const file = new File(exportFileUri(directory, filename));
   let pages = 0;
   let expectedTotal: number | undefined;
   let outputBytes = 0;

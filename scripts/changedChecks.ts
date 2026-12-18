@@ -206,6 +206,10 @@ export const NON_IMPORT_AI_RUNTIME_RULES: readonly NonImportMappingRule[] = [
   ),
 ];
 
+const ANDROID_BACKGROUND_TESTS = [
+  'src/backend/services/backgroundActivity/__tests__/androidBackgroundNativePatch.test.ts',
+];
+
 // Keep ordinary PRs on exact, deterministic suites. Reuse the local mappings so the
 // planner and the worker cannot disagree on which contract a changed file owns.
 const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
@@ -259,6 +263,39 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     matches: (file) =>
       file === 'scripts/changedChecks.ts' || file === '.github/workflows/pr-ci.yml',
     tests: ['scripts/__tests__/changedChecks.test.ts'],
+  },
+  {
+    description: 'iOS share extension prebuild',
+    matches: (file) =>
+      file === 'scripts/withSystemIntegration.js' ||
+      /^modules\/system-integration\/ios\/(?:Core|ShareExtension)\/.+\.swift$/.test(file),
+    tests: ['scripts/__tests__/shareExtensionSources.test.ts'],
+  },
+  {
+    description: 'HealthKit authorization lifecycle',
+    matches: (file) => file === 'modules/health-access/ios/HealthAccessModule.swift',
+    tests: ['modules/health-access/__tests__/authorizationPresenter.test.ts'],
+  },
+  patchRule(['react-native-background-actions'], ANDROID_BACKGROUND_TESTS),
+  {
+    description: 'Android background notifications',
+    matches: (file) =>
+      [
+        'modules/system-integration/android/src/main/AndroidManifest.xml',
+        'modules/system-integration/android/src/main/java/expo/modules/systemintegration/BackgroundTaskActions.kt',
+        'modules/system-integration/android/src/main/java/expo/modules/systemintegration/BackgroundExecution.kt',
+        'src/backend/services/backgroundActivity/AndroidBackgroundActivityRuntime.ts',
+      ].includes(file),
+    tests: ANDROID_BACKGROUND_TESTS,
+  },
+  {
+    description: 'Android diagnostics and audio lifecycle',
+    matches: (file) =>
+      file ===
+        'modules/diagnostics/android/src/main/java/expo/modules/diagnostics/DiagnosticsModule.kt' ||
+      file ===
+        'modules/voice-input/android/src/main/java/expo/modules/voiceinput/VoiceInputModule.kt',
+    tests: ['scripts/__tests__/androidNativeWork.test.ts'],
   },
   {
     description: 'Agent runtime contracts',
@@ -472,10 +509,6 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
     ['src/backend/ai/agent/runtime/pi/__tests__/piVertexNative.test.ts'],
   ),
   patchRule(['drizzle-orm'], ['src/backend/data/db/__tests__/drizzleExpoSessionPatch.test.ts']),
-  patchRule(
-    ['react-native-background-actions'],
-    ['src/backend/services/backgroundActivity/__tests__/androidBackgroundNativePatch.test.ts'],
-  ),
   patchRule(
     ['react-native-anydoc'],
     ['src/backend/services/file/__tests__/anydocNativePatch.test.ts'],

@@ -203,9 +203,9 @@ before the download starts, and legacy cleanup of absent files fails for the sam
 The patch preserves canonical path containment and the existing model location. Remove it when
 upstream includes this private storage root. Changes to the patch select
 `expoFilePermissions.test.ts` for the installed source and patch hash in `pnpm test:changed`.
-[Full CI](./testing-and-ci.md#remote-coverage-and-local-exceptions) also checks reapplication.
-Ordinary PR checks skip these tests. Verify first download, cancellation, retry, deletion and
-download after deletion in a new Android package.
+[Ordinary PR checks](./testing-and-ci.md#pull-request-ci) check patch mappings and reapplication.
+The installed-source check runs locally and in full CI. Verify first download, cancellation,
+retry, deletion and download after deletion in a new Android package.
 
 ### Android Fetch Request Body Patch
 
