@@ -261,6 +261,22 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     tests: ['scripts/__tests__/changedChecks.test.ts'],
   },
   {
+    description: 'iOS share extension prebuild',
+    matches: (file) =>
+      file === 'scripts/withSystemIntegration.js' ||
+      /^modules\/system-integration\/ios\/(?:Core|ShareExtension)\/.+\.swift$/.test(file),
+    tests: ['scripts/__tests__/shareExtensionSources.test.ts'],
+  },
+  {
+    description: 'Android diagnostics and audio lifecycle',
+    matches: (file) =>
+      file ===
+        'modules/diagnostics/android/src/main/java/expo/modules/diagnostics/DiagnosticsModule.kt' ||
+      file ===
+        'modules/voice-input/android/src/main/java/expo/modules/voiceinput/VoiceInputModule.kt',
+    tests: ['scripts/__tests__/androidNativeWork.test.ts'],
+  },
+  {
     description: 'Agent runtime contracts',
     matches: (file) =>
       /^src\/backend\/ai\/agent\/runtime\/(?:runtimeSchemas|types|toolResults)\.ts$/.test(file),
