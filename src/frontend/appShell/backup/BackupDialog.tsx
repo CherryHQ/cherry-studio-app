@@ -6,6 +6,7 @@ import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useBackendModule } from '@/frontend/data';
 import { useBackupState } from '@/frontend/hooks/useBackupState';
 import type { BackupExport, BackupPreview, BackupState } from '@/shared/contracts/backup';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
@@ -39,6 +40,7 @@ export function BackupDialog() {
   const { toast } = useToast();
   const report = useBackupErrorReporter();
   const { backup, state } = useBackupState();
+  const permissions = useBackendModule('permissions');
   const [pendingAction, setPendingAction] = useState<ExportAction>();
   const runningTitle = RUNNING_PHASE_TITLES[state.phase];
   const exported = state.phase === 'exported' ? state.exported : undefined;
@@ -62,7 +64,7 @@ export function BackupDialog() {
     setPendingAction(action);
     try {
       if (action === 'save') {
-        const destination = await saveBackupExport(target);
+        const destination = await saveBackupExport(target, permissions);
         toast.show({
           label: t(destination === 'downloads' ? 'backup.savedToDownloads' : 'backup.saved'),
           variant: 'success',

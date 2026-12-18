@@ -2,6 +2,7 @@ export const GLOBAL_MANDATORY_RULES = {
   rules: [
     'cherry/require-todo-issue-ref',
     'cherry/no-disable-mandatory-rules',
+    'cherry-boundaries/no-direct-system-prompt',
     'unicorn/no-abusive-eslint-disable',
   ],
   prefixes: [],
