@@ -619,11 +619,14 @@ function resolveImageDownloadSettings(
 ): GeneratedImageDownloadSettings | undefined {
   const { baseURL } = providerSettings;
   if (providerId === 'google' || providerId === 'aihubmix') return { baseURL };
-  if (providerId !== 'newapi' && providerId !== 'openai-compatible') return undefined;
+  if (providerId !== 'newapi' && providerId !== 'openai-compatible' && providerId !== 'doubao') {
+    return undefined;
+  }
 
   const { apiKey, headers: providerHeaders } = providerSettings as AppProviderSettingsMap[
     | 'newapi'
-    | 'openai-compatible'];
+    | 'openai-compatible'
+    | 'doubao'];
   const { authorization, 'x-goog-api-key': googleApiKey } = {
     ...normalizeHeaders({
       ...(apiKey && { Authorization: `Bearer ${apiKey}` }),

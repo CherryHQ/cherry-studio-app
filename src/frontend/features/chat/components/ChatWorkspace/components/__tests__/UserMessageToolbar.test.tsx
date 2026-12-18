@@ -179,6 +179,18 @@ describe('UserMessageToolbar', () => {
     expect(mockShare).toHaveBeenCalledWith('user-1', undefined);
   });
 
+  test('stays hidden for empty user messages without text or file attachments', () => {
+    renderToolbar({
+      id: 'user-empty',
+      role: 'user',
+      status: 'success',
+      data: { parts: [] },
+    });
+
+    expect(renderer!.toJSON()).toBeNull();
+    expect(renderer!.root.findAllByType('Button')).toHaveLength(0);
+  });
+
   test('invokes share with the message id', () => {
     renderToolbar(createUserMessage('success', 'Question'));
 

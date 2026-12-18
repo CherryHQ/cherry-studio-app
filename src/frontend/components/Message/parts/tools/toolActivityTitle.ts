@@ -56,6 +56,9 @@ export function getToolActivityTitle(
       const target = readLabel(part.input.query);
       return target ? t('chat.toolActivity.searchWeb', { target }) : undefined;
     }
+    case 'desktop_dispatch_task': {
+      return readLabel(part.input.title);
+    }
     default:
       return undefined;
   }

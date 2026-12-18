@@ -1,4 +1,4 @@
-import type { RemoteTaskView } from '@/shared/contracts/remoteAgent';
+import type { RemoteTaskRunView, RemoteTaskView } from '@/shared/contracts/remoteAgent';
 
 import type { CatalogCursor, CatalogPage, ConversationSummary } from '../contracts';
 
@@ -13,4 +13,9 @@ export interface RemoteTaskCatalogQueries {
     cursor: CatalogCursor | undefined,
     signal: AbortSignal,
   ): Promise<CatalogPage<ConversationSummary>>;
+  listRuns(
+    taskId: string,
+    cursor: CatalogCursor | undefined,
+    signal: AbortSignal,
+  ): Promise<CatalogPage<RemoteTaskRunView>>;
 }

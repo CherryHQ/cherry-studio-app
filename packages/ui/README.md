@@ -420,9 +420,9 @@ also includes `open` for callers that use one error reporter for both operations
 logging, or translation dependency.
 
 `FileAttachmentPreview` is the compact horizontal result variant. It requires the same `onPress`
-callback while showing filename metadata and a caller-supplied category label. It accepts metadata
-without a resolved URI, and `disabled` covers pending transfers or unavailable sources; square
-thumbnail callers continue to use `FilePreview`.
+callback while showing the shared file-type icon preset, filename metadata, and a caller-supplied
+category label. It accepts metadata without a resolved URI, and `disabled` covers pending transfers
+or unavailable sources; square thumbnail callers continue to use `FilePreview`.
 
 `FilePreview` has four explicit visual variants. The default `thumbnail` uses the plugin and
 platform rendering described above. `icon` keeps image thumbnails but represents other files with
@@ -1479,6 +1479,10 @@ imports stay independent of the generated icon registries.
 `AvatarRing` takes a decorative image and an optional fraction. A visible rim glints once,
 then follows the fraction. Reduced motion switches immediately. Identity lookup, active
 entitlements, and the choice of artwork remain with the caller.
+`AvatarNamePill` presents a centered single-line Semibold name inside a floating `Surface tone="chrome"`
+pill paired beneath `AvatarMirror`. `AvatarNamePill.Stack` seats bare IP/emoji artwork directly
+onto the glass pill's upper edge with an alpha-contour contact shadow (and full-bleed circular
+clipping for photos) using `avatarMetrics.namePill.mirrorOverlap` and unified spring press scale.
 
 `ThemeChoices` previews scoped themes. The caller owns the saved preference and labels.
 Pair `ToolbarLabel.Measure` with `ToolbarLabel.Title` or `ToolbarLabel.Detail` so both
@@ -1504,6 +1508,8 @@ reopen. The host owns data, actions, route selection, matches and connection sta
 
 Supply actions, identity and selection labels. `Toolbar.Inline` centers titles between even sides.
 `Toolbar.Overlay` owns safe-area padding and keeps the same action clearance during selection.
+`Toolbar.HangingLabel` centers a floating header stack against the 44pt iOS navigation bar row,
+paired with `Toolbar.TitleHitArea` so upper-avatar taps over the transparent bar trigger unified press feedback.
 Use `Toolbar.iosOptions` for a transparent native toolbar that follows the window appearance.
 `Toolbar.Item` picks the system material or the fallback when mounted in a native toolbar view. The routing adapter still provides native items,
 platform availability, action order and template images. `Toolbar.Group` uses non-overlapping
@@ -1709,8 +1715,9 @@ Use `Offer` to keep the controls visible while plan details scroll. `Tabs varian
 presents a choice with equal-width targets. `Offer.Consent` gives the checkbox its own
 accessible label and hit area. Only the checkbox toggles consent. Keep linked terms in the
 adjacent text so opening a document leaves the decision unchanged.
-`Order` owns the receipt, confirmation status and back affordance. A new quote, consent,
-payment capability, store activity, legal links and all amounts remain host decisions.
+`Order` owns the checkout `Sheet`, receipt, loading state, confirmation status and policy link. A
+new quote, consent, payment capability, store activity, legal links and all amounts remain host
+decisions.
 
 `Usage` shares the account mark and remaining-balance tracks between detail and overview.
 Use `Usage.Comparison` with a number only when a comparison is available. The host owns
@@ -1819,13 +1826,16 @@ divides attachment and tool actions. Use `BrandAvatar.Tile` for a catalog mark o
 glyph on a rounded card.
 
 `TranscriptMarker` keeps the spoken label when a completed divider has no visible text.
-`TaskCard` presents a receipt. Provide `action` only for a reachable destination. Use
-`TaskCard.Result` for a saved entity with an edit action and optional primary action,
+`TaskCard` presents a compact two-line receipt with optional leading avatar artwork, metadata, and
+attention/error notices. Provide `action` only for a reachable destination. Use
+`TaskCard.AvatarDock` for floating circular active Agent buttons pinned above the composer without
+a horizontal background bar, exiting downward when completed. Use `TaskCard.Result` for a saved
+entity with an edit action and optional primary action,
 and `TaskCard.Progress` to pair an operation label with its status above the details.
-`TaskCard.Operation` lists a selectable operation name, and `TaskCard.Preview`
-fits an image result without cropping. The caller resolves live data, approval state
-and navigation targets. Use `BackgroundPressExclusion fullWidth` to prevent a tap on
-a generated file from also activating the conversation background.
+`TaskCard.Operation` lists a selectable operation name, and `TaskCard.Preview` fits an image result
+without cropping. The caller resolves live data, approval state and navigation targets. Use
+`BackgroundPressExclusion fullWidth` to prevent a tap on a generated file from also activating the
+conversation background.
 
 `DocumentReader` keeps plain text and long source files virtualized. Supply formatted
 children when a host owns the renderer. `DocumentReader.Preview` shows four stable live
@@ -1837,7 +1847,11 @@ retry action to `ComposerNotice.Retry`. `Composer.SheetBackdrop` fills the safe
 edge behind the sheet input without capturing touches.
 
 `SessionHistory.Page` contains a scroll interaction boundary, `SessionHistory.Group` a
-controlled disclosure, and `SessionHistory.Item` a link target. `Toolbar.Session`
+controlled disclosure with an optional trailing badge, `SessionHistory.SectionLabel` a
+subheading inside an expanded group, and `SessionHistory.Item` an interactive link target
+or passive (`interactive={false}`) status row. Plain items keep the title and timestamp on
+one line. With a badge or description, the title gets up to two lines above the details,
+and the badge and timestamp can wrap together below. `Toolbar.Session`
 switches between a named identity with activity and a selection count. Keep routing,
 selection keys and formatted timestamps in the host.
 

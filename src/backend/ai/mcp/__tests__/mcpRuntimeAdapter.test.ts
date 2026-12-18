@@ -114,6 +114,44 @@ describe('MCP Runtime adapter', () => {
     ).toThrow('provider name collision');
   });
 
+  it('accepts nullable fields without changing the exposed schema or accepting wrong types', async () => {
+    const inputSchema = {
+      $defs: { term: { type: 'string' } },
+      properties: {
+        query: { type: 'string', nullable: true },
+        kind: { enum: ['run'], nullable: true },
+        term: { $ref: '#/$defs/term', nullable: true },
+      },
+      anyOf: [{ required: ['query'] }],
+    };
+    const invoke = jest.fn(async () => null);
+    const tool = createTool({ invoke }, { inputSchema });
+    const call = { signal: new AbortController().signal, toolCallId: 'call', turnId: 'turn' };
+    await tool.execute({ ...call, input: { query: null, kind: null, term: null } });
+    expect(tool.inputSchema).toEqual(inputSchema);
+    await expect(tool.execute({ ...call, input: { query: 42 } })).rejects.toMatchObject({
+      code: 'mcp_tool_input_invalid',
+    });
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([null, 'text', 42, ['array']])(
+    'rejects non-object input %j even with a permissive schema',
+    async (input) => {
+      const invoke = jest.fn();
+      const tool = createTool({ invoke }, { inputSchema: {} });
+      await expect(
+        tool.execute({
+          input,
+          signal: new AbortController().signal,
+          toolCallId: 'call',
+          turnId: 'turn',
+        }),
+      ).rejects.toMatchObject({ code: 'mcp_tool_input_invalid' });
+      expect(invoke).not.toHaveBeenCalled();
+    },
+  );
+
   it('fails closed on invalid schemas and validates input before invocation', async () => {
     const invoke = jest.fn(async () => null);
     const capability = { invoke };
@@ -506,6 +544,39 @@ describe('MCP Runtime adapter', () => {
     expect(serialized).toContain('binary string omitted');
     expect(serialized).not.toContain('A'.repeat(1024));
     expect(() => JSON.parse(serialized)).not.toThrow();
+  });
+
+  it('marks MCP tools deferred by default and passes readOnly through to result storage', async () => {
+    const storeResult = jest.fn(async () => ({
+      value: {
+        content: [{ type: 'text', text: '[MCP binary content omitted in read-only mode]' }],
+      },
+      artifacts: [],
+      images: [],
+    }));
+    const [tool] = createMcpRuntimeTools(
+      [{ approval: 'ask', readOnly: true, workspaceFolderId: 'ws-1', descriptor: descriptor() }],
+      {
+        invoke: async () => ({
+          content: [{ type: 'image', data: 'abc', mimeType: 'image/png' }],
+        }),
+        storeResult,
+      },
+    );
+    expect(tool!.deferred).toBe(true);
+    const result = await tool!.execute({
+      input: { query: 'chart' },
+      signal: new AbortController().signal,
+      toolCallId: 'call-ro',
+      turnId: 'turn-ro',
+    });
+    expect(storeResult).toHaveBeenCalledWith(expect.anything(), expect.any(AbortSignal), 'ws-1', {
+      readOnly: true,
+    });
+    expect(result.artifacts).toEqual([]);
+    expect(result.modelContent).toEqual([
+      { type: 'text', text: '[MCP image omitted in read-only mode]' },
+    ]);
   });
 });
 

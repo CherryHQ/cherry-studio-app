@@ -1319,6 +1319,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
             `/providers/${CLOUD_PROVIDER_ID}`,
             '/models',
             ...ids.map((id) => `/models/${id}`),
+            ...(ids.length > 0 ? ['/agents'] : []),
           ]);
         } finally {
           this.writingCatalog = false;

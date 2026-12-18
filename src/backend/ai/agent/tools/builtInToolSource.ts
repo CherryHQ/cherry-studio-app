@@ -62,6 +62,7 @@ import { createAgentManagementTools, type AgentManagementData } from './agentMan
 import { type AskUserQuestion, createAskUserQuestionTool } from './askUserQuestionTool';
 import {
   createDesktopDispatchTools,
+  DESKTOP_DISPATCH_LAST_TARGET_KEY,
   isDispatchDevice,
   type DesktopDispatchAccess,
 } from './desktopDispatchTools';
@@ -134,6 +135,8 @@ export type SystemCapabilitySource = {
     sessionId?: string;
     provenance?: ActionRunProvenance;
     agentId?: string;
+    /** Delegated subagents omit main-conversation capabilities without querying their backends. */
+    delegated?: boolean;
     /** The Host's response channel for `ask_user_question`. */
     askUser: AskUserQuestion;
     documentParserMode: DocumentParserMode;
@@ -218,6 +221,7 @@ export function createSystemCapabilitySource(
       sessionId,
       provenance = UNKNOWN_RUN_PROVENANCE,
       agentId,
+      delegated,
       askUser,
       model,
       acceptsImages,
@@ -234,7 +238,7 @@ export function createSystemCapabilitySource(
 
       const [scope, phoneControl] = await Promise.all([
         resolveScope(deps),
-        resolvePhoneControl(deps),
+        delegated ? undefined : resolvePhoneControl(deps),
       ]);
       const fileAccess = new WorkspaceFileAccess(workspaceFolderId ?? null, resources);
       const workspaceName = workspaceFolderId
@@ -263,11 +267,11 @@ export function createSystemCapabilitySource(
           catalog.set(tool.providerName, tool);
         }
       }
-      if (services.mcpManagement) {
+      if (!delegated && services.mcpManagement) {
         for (const tool of createMcpManagementTools(services.mcpManagement))
           catalog.set(tool.providerName, tool);
       }
-      if (deps.desktopDispatch && sessionId) {
+      if (!delegated && deps.desktopDispatch && sessionId) {
         const devices = await deps.desktopDispatch.connections
           .list()
           .then(({ items }) => items.filter(isDispatchDevice))
@@ -279,17 +283,25 @@ export function createSystemCapabilitySource(
             return [];
           });
         if (devices.length) {
+          const lastTarget = await Promise.resolve(
+            deps.desktopDispatch.preference.get(DESKTOP_DISPATCH_LAST_TARGET_KEY),
+          ).catch(() => null);
           for (const tool of createDesktopDispatchTools(
             deps.desktopDispatch,
             fileAccess,
             managedFileResolver,
             dispatchedDesktopSessions ?? [],
-            { devices, availableFiles: resources.availableFiles, localSessionId: sessionId },
+            {
+              devices,
+              availableFiles: resources.availableFiles,
+              lastTarget,
+              localSessionId: sessionId,
+            },
           ))
             catalog.set(tool.providerName, tool);
         }
       }
-      if (sessionId && services.ssh?.isAvailable()) {
+      if (!delegated && sessionId && services.ssh?.isAvailable()) {
         const listConnections = createSshListConnectionsTool(services.ssh, sessionId);
         catalog.set(listConnections.providerName, listConnections);
         const target = await services.ssh.resolveAgentTarget(sessionId);
@@ -306,7 +318,9 @@ export function createSystemCapabilitySource(
         }
       }
       return BUILT_IN_TOOL_DESCRIPTORS.flatMap((descriptor) =>
-        bindBuiltInTool(descriptor, catalog.get(descriptor.capabilityId), scope, resources),
+        delegated && descriptor.delegatable === false
+          ? []
+          : bindBuiltInTool(descriptor, catalog.get(descriptor.capabilityId), scope, resources),
       );
     },
   };

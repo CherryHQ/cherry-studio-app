@@ -4,13 +4,13 @@ import {
   memo,
   type ReactNode,
   type RefObject,
-  startTransition,
   useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  useTransition,
 } from 'react';
 import {
   I18nManager,
@@ -181,6 +181,7 @@ export function BottomTabBarLoupe<TValue extends string>({
   containerRef,
   interactive = true,
   items,
+  navigationPending = false,
   onLayout,
   onValueChange,
   renderItemWrapper,
@@ -206,6 +207,8 @@ export function BottomTabBarLoupe<TValue extends string>({
 
   const captureRef = useRef<ViewInstance>(null);
   const [navCoordinator] = useState(() => createTabBarNavigationCoordinator(value));
+  const [isNavigationPending, startNavigationTransition] = useTransition();
+  const isTransitionPending = navigationPending || isNavigationPending;
 
   const visibleItems = useMemo(() => items.filter((item) => !item.detached), [items]);
   const slotCount = visibleItems.length;
@@ -286,6 +289,10 @@ export function BottomTabBarLoupe<TValue extends string>({
   }, [navCoordinator, value]);
 
   useLayoutEffect(() => {
+    navCoordinator.setTransitionPending(isTransitionPending);
+  }, [isTransitionPending, navCoordinator]);
+
+  useLayoutEffect(() => {
     if (
       !shouldCaptureSnapshot ||
       snapshotKey === null ||
@@ -341,7 +348,7 @@ export function BottomTabBarLoupe<TValue extends string>({
       navCoordinator.scheduleNavigation(
         nextValue,
         () => {
-          startTransition(() => {
+          startNavigationTransition(() => {
             onValueChange(nextValue);
           });
         },
@@ -375,7 +382,7 @@ export function BottomTabBarLoupe<TValue extends string>({
     if (!reducedMotion) return;
     scrubActive.set(false);
     scrubLastSlot.set(-1);
-    navCoordinator.setScrubActive(false);
+    navCoordinator.endScrub(false);
   }, [navCoordinator, reducedMotion, scrubActive, scrubLastSlot]);
 
   useLayoutEffect(() => {
@@ -503,7 +510,6 @@ export function BottomTabBarLoupe<TValue extends string>({
 
   const finishScrub = useCallback(
     (commit: boolean, logicalIndex: number) => {
-      navCoordinator.setScrubActive(false);
       velocityStretch.set(reducedMotion ? 0 : withSpring(0, LOUPE_SCRUB_SPRING));
       velocityX.set(reducedMotion ? 0 : withSpring(0, LOUPE_SCRUB_SPRING));
       lensProgress.set(reducedMotion ? 0 : withTiming(0, LOUPE_SETTLE_TIMING));
@@ -511,19 +517,19 @@ export function BottomTabBarLoupe<TValue extends string>({
       const committedValue = navCoordinator.getValue();
       const targetItem = commit && logicalIndex >= 0 ? visibleItems[logicalIndex] : undefined;
       const targetValue = targetItem && !targetItem.disabled ? targetItem.value : committedValue;
+      const shouldNavigate = commit && targetValue !== undefined && targetValue !== committedValue;
+      navCoordinator.endScrub(shouldNavigate);
       const resolvedIndex = visibleItems.findIndex((item) => item.value === targetValue);
 
       if (resolvedIndex >= 0 && rowWidth > 0) {
         const targetX = computeSlotPillX(resolvedIndex, slotCount, rowWidth, pillWidth, isRTL);
         pillX.set(reducedMotion ? targetX : withSpring(targetX, PILL_SLIDE_SPRING));
-        if (commit) {
-          navCoordinator.setLastAnimatedIndex(resolvedIndex);
-        }
+        navCoordinator.setLastAnimatedIndex(resolvedIndex);
       }
 
       setScrubHoveredValue(null);
 
-      if (commit && targetValue !== undefined && targetValue !== committedValue) {
+      if (shouldNavigate) {
         commitTabChange(targetValue, {
           immediate: reducedMotion,
           isTabSwitch: true,

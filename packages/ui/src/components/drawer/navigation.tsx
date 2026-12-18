@@ -4,6 +4,7 @@ import { Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 
 import { cn } from '../../utils';
+import { pressSurface } from '../../utils/press-surface';
 import { DrawerPressable } from './pressable';
 
 type DrawerNavigationProps = {
@@ -37,17 +38,23 @@ export function DrawerNavigation({
         testID={testID}
       >
         {({ pressed }) => (
-          <View
-            className={cn(
-              'mx-2 flex-row items-center gap-4 rounded-xl px-3 py-2.5',
-              isSelected && 'bg-secondary/70',
-              pressed && 'bg-sidebar-accent',
-            )}
-          >
-            <Icon className="size-4.5 text-sidebar-foreground" strokeWidth={1.6} />
-            <Text className={cn('text-base text-sidebar-foreground', isSelected && 'font-medium')}>
-              {label}
-            </Text>
+          <View className={pressSurface.list.itemInsetClassName}>
+            <View
+              className={cn(
+                'flex-row items-center gap-4 px-3 py-2',
+                pressSurface.list.itemRadiusClassName,
+                isSelected && 'bg-secondary/70',
+                pressed && 'bg-sidebar-accent',
+              )}
+              collapsable={false}
+            >
+              <Icon className="size-4.5 text-sidebar-foreground" strokeWidth={1.6} />
+              <Text
+                className={cn('text-base text-sidebar-foreground', isSelected && 'font-medium')}
+              >
+                {label}
+              </Text>
+            </View>
           </View>
         )}
       </DrawerPressable>

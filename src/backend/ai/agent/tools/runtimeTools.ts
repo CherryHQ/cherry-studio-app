@@ -34,6 +34,7 @@ export type AgentRuntimeToolResolver = {
     onUnavailable?: (warning: string) => void,
     signal?: AbortSignal,
     workspaceFolderId?: string | null,
+    options?: { readOnly?: boolean },
   ): Promise<{
     tools: RuntimeTool[];
     pluginGuides: readonly PluginGuideSnapshot[];
@@ -53,7 +54,7 @@ export function createAgentRuntimeToolResolver(input: {
   getMcpRuntime(): McpRuntimeToolCapability;
 }): AgentRuntimeToolResolver {
   return {
-    async resolve(agentId, onUnavailable, signal, workspaceFolderId) {
+    async resolve(agentId, onUnavailable, signal, workspaceFolderId, options) {
       const [{ items }, { items: connectedServers }] = await Promise.all([
         input.bindings.list(agentId),
         input.servers.list(),
@@ -186,6 +187,7 @@ export function createAgentRuntimeToolResolver(input: {
         tools: mcpRuntime.createRuntimeTools(
           selections.map((selection) => ({
             ...selection,
+            ...(options?.readOnly ? { readOnly: true } : {}),
             workspaceFolderId,
             descriptor: {
               ...selection.descriptor,

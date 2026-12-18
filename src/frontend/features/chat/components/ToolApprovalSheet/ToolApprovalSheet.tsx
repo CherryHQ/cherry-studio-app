@@ -20,6 +20,7 @@ import {
   DesktopDispatchApprovalInputSchema,
 } from '@/shared/data/types/desktopDispatchTool';
 import { CreateSkillInputSchema } from '@/shared/data/types/skill';
+import { readableDesktopTargetName } from '@/shared/utils/desktopTaskPipModel';
 
 const ignoreClose = () => undefined;
 const DESKTOP_BRIEF_PREVIEW_LENGTH = 800;
@@ -83,6 +84,9 @@ export function ToolApprovalSheet({
   const isSkillApproval =
     approval.toolName === 'create_skill' || approval.toolName === 'install_skill';
   const isDesktopDispatch = approval.toolName === 'desktop_dispatch_task';
+  const desktopDispatchInvalid =
+    isDesktopDispatch && !DesktopDispatchApprovalInputSchema.safeParse(approval.input).success;
+  const effectiveCanApprove = canApprove && !desktopDispatchInvalid;
   const approveLabel =
     approval.toolName === 'create_skill'
       ? t('skills.create.name')
@@ -93,7 +97,7 @@ export function ToolApprovalSheet({
           : t('chat.tool.approval.continue');
   const submit = async (approved: boolean) => {
     const { approvalId } = approval;
-    if (!canDecide || (approved && !canApprove) || submitting.current.has(approvalId)) {
+    if (!canDecide || (approved && !effectiveCanApprove) || submitting.current.has(approvalId)) {
       return;
     }
     submitting.current.add(approvalId);
@@ -114,7 +118,7 @@ export function ToolApprovalSheet({
       footer={
         <ToolApprovalSheetActions
           canRespond={canDecide}
-          canApprove={canApprove}
+          canApprove={effectiveCanApprove}
           isSubmitting={response.isSubmitting}
           approveLabel={approveLabel}
           denyLabel={t(isSkillApproval ? 'common.cancel' : 'chat.tool.approval.deny')}
@@ -145,17 +149,10 @@ export function ToolApprovalContent({ approval }: { approval: PendingToolApprova
   const { t } = useTranslation();
   if (approval.toolName === 'desktop_dispatch_task') {
     const dispatch = DesktopDispatchApprovalInputSchema.safeParse(approval.input);
-    if (dispatch.success)
-      return (
-        <>
-          <DesktopDispatchApproval input={dispatch.data} />
-          <ToolApprovalArguments
-            value={approval.input}
-            showLabel={t('desktopDispatch.approval.showDetails')}
-            hideLabel={t('desktopDispatch.approval.hideDetails')}
-          />
-        </>
-      );
+    if (dispatch.success) return <DesktopDispatchApproval input={dispatch.data} />;
+    return (
+      <Typography.Description>{t('remoteAgent.interactionUnavailable')}</Typography.Description>
+    );
   }
   if (approval.toolName === 'create_skill') {
     const skill = CreateSkillInputSchema.safeParse(approval.input);
@@ -196,39 +193,76 @@ export function ToolApprovalContent({ approval }: { approval: PendingToolApprova
 
 function DesktopDispatchApproval({ input }: { input: DesktopDispatchApprovalInput }) {
   const { t } = useTranslation();
-  const { connectionName, agentName, workspaceName, title, text, textCharLength, attachments } =
-    input;
+  const [expandedBrief, setExpandedBrief] = useState(false);
+  const {
+    connectionId,
+    connectionName,
+    agentId,
+    agentName,
+    workspaceName,
+    title,
+    text,
+    textCharLength,
+    attachments,
+  } = input;
+  const resolvedConnection =
+    readableDesktopTargetName(connectionName, connectionId) ??
+    t('desktopDispatch.approval.unverifiedTarget', { id: connectionId });
+  const resolvedAgent =
+    readableDesktopTargetName(agentName, agentId) ??
+    t('desktopDispatch.approval.unverifiedTarget', { id: agentId });
   const resolvedWorkspace =
     input.workspace.kind === 'system'
       ? t('desktopDispatch.workspace.systemDefault')
-      : workspaceName;
+      : (readableDesktopTargetName(workspaceName, input.workspace.id) ??
+        t('desktopDispatch.approval.unverifiedTarget', { id: input.workspace.id }));
   const targetSummary = [
-    `${t('desktopDispatch.approval.desktop')}: ${connectionName}`,
-    `${t('desktopDispatch.approval.agent')}: ${agentName}`,
+    `${t('desktopDispatch.approval.desktop')}: ${resolvedConnection}`,
+    `${t('desktopDispatch.approval.agent')}: ${resolvedAgent}`,
     `${t('desktopDispatch.approval.workspace')}: ${resolvedWorkspace}`,
   ].join(', ');
-  const preview =
-    text.length > DESKTOP_BRIEF_PREVIEW_LENGTH
-      ? `${text.slice(0, DESKTOP_BRIEF_PREVIEW_LENGTH)}…`
-      : text;
+  const isTruncated = text.length > DESKTOP_BRIEF_PREVIEW_LENGTH;
+  const shownText =
+    isTruncated && !expandedBrief ? `${text.slice(0, DESKTOP_BRIEF_PREVIEW_LENGTH)}…` : text;
+  const isOverflowing = textCharLength > DESKTOP_DISPATCH_MAX_TEXT_LENGTH;
 
   return (
     <>
       <Section>
         <InteractionCard.Path
           accessibilityLabel={targetSummary}
-          source={connectionName}
-          target={agentName}
           detail={resolvedWorkspace}
+          source={resolvedConnection}
+          target={resolvedAgent}
         />
       </Section>
       <Section>
         <InteractionCard.Summary
+          count={
+            isOverflowing
+              ? t('desktopDispatch.approval.characterCount', { count: textCharLength })
+              : undefined
+          }
           title={title}
-          count={t('desktopDispatch.approval.characterCount', { count: textCharLength })}
         >
-          <MarkdownText markdown={preview} />
-          {textCharLength > DESKTOP_DISPATCH_MAX_TEXT_LENGTH ? (
+          {shownText ? <MarkdownText markdown={shownText} /> : null}
+          {isTruncated ? (
+            <Inline align="start">
+              <Button
+                accessibilityState={{ expanded: expandedBrief }}
+                onPress={() => setExpandedBrief((current) => !current)}
+                size="inline"
+                variant="ghost"
+              >
+                <Button.Label>
+                  {expandedBrief
+                    ? t('desktopDispatch.approval.hideDetails')
+                    : t('desktopDispatch.approval.showDetails')}
+                </Button.Label>
+              </Button>
+            </Inline>
+          ) : null}
+          {isOverflowing ? (
             <Typography.Caption>
               {t('desktopDispatch.approval.spillHint', { extension: '.md' })}
             </Typography.Caption>

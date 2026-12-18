@@ -11,11 +11,12 @@ import {
 import { Pressable as GesturePressable } from 'react-native-gesture-handler';
 
 import { cn } from '../../utils';
+import { pressSurface } from '../../utils/press-surface';
 import { useMenuInteraction } from './menu-interaction';
 
 const ROW_CLASS_NAMES = {
-  compact: 'min-h-11 flex-row items-center gap-2.5 rounded-xl px-3 py-2',
-  default: 'min-h-14 flex-row items-center gap-3 rounded-2xl px-3 py-2',
+  compact: `min-h-11 flex-row items-center gap-2.5 px-3 py-2 ${pressSurface.menu.itemRadiusClassName}`,
+  default: `min-h-14 flex-row items-center gap-3 px-3 py-2 ${pressSurface.menu.itemRadiusClassName}`,
 } as const;
 
 export type MenuRowVariant = keyof typeof ROW_CLASS_NAMES;
@@ -106,6 +107,7 @@ export function MenuRow({
           // row's geometry and pressed/disabled styling on a native View here.
           <View
             className={cn(rowClassName, pressed && 'bg-secondary-active', disabled && 'opacity-40')}
+            collapsable={false}
           >
             {content}
           </View>

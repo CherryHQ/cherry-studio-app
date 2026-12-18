@@ -23,7 +23,14 @@ export type {
 export { AnchoredDrawer } from './anchored-drawer';
 export type { AnchoredDrawerProps } from './anchored-drawer';
 export { Avatar } from './avatar';
-export { AvatarMirror, type AvatarMirrorContentKind, type AvatarMirrorProps } from './avatar';
+export {
+  AvatarMirror,
+  AvatarNamePill,
+  type AvatarMirrorContentKind,
+  type AvatarMirrorProps,
+  type AvatarNamePillProps,
+  type AvatarNamePillStackProps,
+} from './avatar';
 export type {
   AvatarBadgePlacement,
   AvatarBadgeProps,
@@ -577,6 +584,10 @@ export { TranscriptMarker } from './message-part/components/transcript-marker';
 export type { TranscriptMarkerProps } from './message-part/components/transcript-marker';
 export { TaskCard } from './message-part/components/task-card';
 export type { TaskCardProps } from './message-part/components/task-card';
+export type {
+  TaskAvatarDockItem,
+  TaskAvatarDockProps,
+} from './message-part/components/task-avatar-dock';
 export { DocumentReader } from './document-reader/document-reader';
 export type { DocumentReaderProps } from './document-reader/document-reader';
 export { ComposerNotice } from './composer/components/composer-notice';

@@ -64,4 +64,31 @@ describe('MCP result retention', () => {
     expect(oversized.fullTextFileEntryId).toBeUndefined();
     expect(mockCreateInternalEntry).not.toHaveBeenCalled();
   });
+
+  it('never writes images or overflow text to the file library in read-only mode', async () => {
+    const pngBase64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const result = await storeMcpResultFiles(
+      {
+        content: [
+          { type: 'image', data: pngBase64, mimeType: 'image/png' },
+          { type: 'text', text: 'y'.repeat(70_000) },
+        ],
+      },
+      signal(),
+      'workspace-1',
+      { readOnly: true },
+    );
+
+    expect(mockCreateInternalEntry).not.toHaveBeenCalled();
+    expect(result.artifacts).toEqual([]);
+    expect(result.images).toEqual([]);
+    expect(result.fullTextFileEntryId).toBeUndefined();
+    expect(result.value).toEqual({
+      content: [
+        { type: 'text', text: '[MCP binary content omitted in read-only mode]' },
+        { type: 'text', text: 'y'.repeat(70_000) },
+      ],
+    });
+  });
 });

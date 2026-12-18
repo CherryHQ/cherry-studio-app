@@ -13,7 +13,7 @@ import {
 } from '@cherrystudio/ui/components';
 import { avatarMetrics } from '@cherrystudio/ui/layout';
 import { useTransientValue } from '@cherrystudio/ui/utils';
-import { type ReactNode, useCallback, useState } from 'react';
+import { memo, type ReactNode, useCallback, useMemo, useState } from 'react';
 
 import {
   AgentEmojiAvatarSchema,
@@ -23,7 +23,7 @@ import {
 
 const DEEPSEEK_AVATAR_IMAGE = require('@/assets/avatars/deepseek.webp');
 const AGENT_AVATAR_SIZE = 40;
-const MIRROR_VECTOR_SCALE = 0.82;
+const MIRROR_VECTOR_SCALE = 1.12;
 const PLAYFUL_TAP_STATES: readonly CherryIpState[] = [
   'success',
   'thinking',
@@ -102,9 +102,10 @@ function AgentMirrorAvatar({
 
   const effectiveCherryState = cherryState !== 'idle' ? cherryState : (tapState ?? 'idle');
   const isMirrorActive =
-    effectiveCherryState === 'thinking' ||
-    effectiveCherryState === 'searching' ||
-    effectiveCherryState === 'running';
+    animated &&
+    (effectiveCherryState === 'thinking' ||
+      effectiveCherryState === 'searching' ||
+      effectiveCherryState === 'running');
   const mirrorUnit = Math.min(avatarMetrics.mirror.width, avatarMetrics.mirror.height);
 
   return (
@@ -140,7 +141,7 @@ function AgentMirrorAvatar({
  * resolved image, bundled image, Cherry IP preset, configured emoji, or the
  * empty-avatar fallback (red mochi). Rendered without neutral background fills.
  */
-export function AgentAvatar({
+export const AgentAvatar = memo(function AgentAvatar({
   accessibilityLabel,
   animated,
   avatar,
@@ -160,7 +161,7 @@ export function AgentAvatar({
   const label = accessibilityLabel ?? name;
 
   const builtInImage = avatar === DEEPSEEK_AGENT_AVATAR ? DEEPSEEK_AVATAR_IMAGE : undefined;
-  const source = uri ? { uri } : builtInImage;
+  const source = useMemo(() => (uri ? { uri } : builtInImage), [builtInImage, uri]);
   const explicitCherrySpec = source
     ? undefined
     : (parseCherryIpAvatarSpec(emoji?.trim()) ?? parseCherryIpAvatarSpec(avatar ?? undefined));
@@ -170,7 +171,13 @@ export function AgentAvatar({
       : emoji?.trim() ||
         (avatar && AgentEmojiAvatarSchema.safeParse(avatar).success ? avatar : undefined);
   const cherrySpec =
-    explicitCherrySpec ?? (!source && !avatarEmoji ? DEFAULT_EMPTY_AGENT_AVATAR : undefined);
+    explicitCherrySpec ??
+    (!source && !avatarEmoji
+      ? {
+          color: DEFAULT_EMPTY_AGENT_AVATAR.color,
+          outfit: DEFAULT_EMPTY_AGENT_AVATAR.outfit,
+        }
+      : undefined);
 
   if (variant === 'mirror') {
     return (
@@ -215,4 +222,4 @@ export function AgentAvatar({
       testID={testID}
     />
   );
-}
+});

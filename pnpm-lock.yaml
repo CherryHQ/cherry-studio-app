@@ -130,6 +130,7 @@ overrides:
   react-native-svg: 15.16.0
 
 patchedDependencies:
+  '@ai-sdk/bytedance@1.0.29': d7bf4bc0c72d7cb1487f17563cfa0fe85147f3829a70d1ed190a689f5538e40a
   '@ai-sdk/google@3.0.132': 1ed3687e2d89e23c532cd3c714fe51fc90cb69b3184f6452ebb937c581173f7e
   '@ai-sdk/openai-compatible@2.0.72': d0f57234ddb6fe5fd9ffbc891dbd89284faf76dde04480257d999bfc4ed7aa60
   '@ai-sdk/openai@3.0.137': 7cd708a3162bfef6a8fe5c7dc5039fcf14843cc09eb0499bb8fa14b23a42f28c
@@ -267,18 +268,21 @@ importers:
       '@cherrystudio/mermaid-webview':
         specifier: workspace:*
         version: link:packages/mermaid-webview
+      '@cherrystudio/mobile-skills':
+        specifier: workspace:*
+        version: link:packages/mobile-skills
       '@cherrystudio/provider-registry':
-        specifier: 0.10.2
-        version: 0.10.2(zod@4.6.6)
+        specifier: 0.10.4
+        version: 0.10.4(zod@4.6.6)
       '@cherrystudio/relay-client':
         specifier: 0.1.0
         version: 0.1.0
       '@cherrystudio/remote-protocol':
-        specifier: 0.13.0
-        version: 0.13.0(zod@4.6.6)
+        specifier: 0.14.1
+        version: 0.14.1(zod@4.6.6)
       '@cherrystudio/remote-transport':
-        specifier: 0.3.0
-        version: 0.3.0(zod@4.6.6)
+        specifier: 0.3.2
+        version: 0.3.2(zod@4.6.6)
       '@cherrystudio/ui':
         specifier: workspace:*
         version: link:packages/ui
@@ -783,7 +787,7 @@ importers:
         version: 3.0.103(zod@4.6.6)
       '@ai-sdk/bytedance':
         specifier: 1.0.29
-        version: 1.0.29(zod@4.6.6)
+        version: 1.0.29(patch_hash=d7bf4bc0c72d7cb1487f17563cfa0fe85147f3829a70d1ed190a689f5538e40a)(zod@4.6.6)
       '@ai-sdk/cerebras':
         specifier: ^2.0.54
         version: 2.0.54(zod@4.6.6)
@@ -830,8 +834,8 @@ importers:
         specifier: 0.1.15
         version: 0.1.15(@ai-sdk/anthropic@3.0.103(zod@4.6.6))(@ai-sdk/google@3.0.132(patch_hash=1ed3687e2d89e23c532cd3c714fe51fc90cb69b3184f6452ebb937c581173f7e)(zod@4.6.6))(@ai-sdk/openai-compatible@2.0.72(patch_hash=d0f57234ddb6fe5fd9ffbc891dbd89284faf76dde04480257d999bfc4ed7aa60)(zod@4.6.6))(@ai-sdk/openai@3.0.137(patch_hash=7cd708a3162bfef6a8fe5c7dc5039fcf14843cc09eb0499bb8fa14b23a42f28c)(zod@4.6.6))(zod@4.6.6)
       '@cherrystudio/provider-registry':
-        specifier: 0.10.2
-        version: 0.10.2(zod@4.6.6)
+        specifier: 0.10.4
+        version: 0.10.4(zod@4.6.6)
       '@cherrystudio/universal':
         specifier: workspace:*
         version: link:../universal
@@ -940,6 +944,8 @@ importers:
       vite:
         specifier: 8.4.2
         version: 8.4.2(@types/node@25.9.5)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.47.1)(tsx@4.22.0)(yaml@2.9.0)
+
+  packages/mobile-skills: {}
 
   packages/ui:
     dependencies:
@@ -1065,8 +1071,8 @@ importers:
   packages/universal:
     dependencies:
       '@cherrystudio/provider-registry':
-        specifier: 0.10.2
-        version: 0.10.2(zod@4.6.6)
+        specifier: 0.10.4
+        version: 0.10.4(zod@4.6.6)
       zod:
         specifier: 4.6.6
         version: 4.6.6
@@ -1931,8 +1937,8 @@ packages:
       react: ^19.0.0
       react-dom: ^19.0.0
 
-  '@cherrystudio/provider-registry@0.10.2':
-    resolution: {integrity: sha512-7NwtcwRULl6v1mU0kKV49yvRjQIu2TdsZq3D+TOzRwPoxOhyjqzkTdOGZmzHt51DzP7UUzHNeJILWaSvPs3f8A==}
+  '@cherrystudio/provider-registry@0.10.4':
+    resolution: {integrity: sha512-HFusWQgiK68TKfWewGzzeIUgmYWQoU8y5LIM6Z0DD3w7Sve9JSmagVCOoPkHkvFMgrGSglkqObv71YSGvBVQdw==}
     peerDependencies:
       zod: ^4.4.3
 
@@ -1942,13 +1948,13 @@ packages:
   '@cherrystudio/relay-protocol@0.1.0':
     resolution: {integrity: sha512-u1hdLAdPbqf23HA2lEru69vLIqcv1XbNsUIk9vq66b+9Ww2uMBSxYIsqjQo8MKQGURrjg6Pl1VWCX9P41VMtwA==}
 
-  '@cherrystudio/remote-protocol@0.13.0':
-    resolution: {integrity: sha512-52y716DoLNKXur3XxhbNlCpWg1CJyE8bIzlyiI3dz/Zyvw9ZFdzaf5CZF36hjqNJbJAtCrCzF6yKpLkVKiYZ+Q==}
+  '@cherrystudio/remote-protocol@0.14.1':
+    resolution: {integrity: sha512-bWvCqcw1Pjp2jI5mWVc/Jgr4BkrHX8L2SGDrOZ+XZcr4T2p88UUqnZJPx3umdQgiunG6OgA/z9vJO/UDcV7bRQ==}
     peerDependencies:
       zod: ^4.3.4
 
-  '@cherrystudio/remote-transport@0.3.0':
-    resolution: {integrity: sha512-kmnPoBDToboELZ47sTgwPE7MgUTxapfWB6fu1heGJhrcM8zG+7ATxI9fTDu0ApQJZCrU8hvJikWfRn7DpvhvMQ==}
+  '@cherrystudio/remote-transport@0.3.2':
+    resolution: {integrity: sha512-BBBjMZVTcz6GezcWTYVucrbzXeP7FXZgHQ1tFh3/NJTo6CC56Ge3auUw5YhE1FC12PjdDuWGiLbcb4IbjYHuzg==}
 
   '@cherrystudio/web-search@0.9.1':
     resolution: {integrity: sha512-taXM6bRmSoDQ/Fm1NWQOHwHMWJJFz9Qi54KMJJzjf+GvdvTwbNuzq7djkJjVwuNDGnGFLyaNIi87blbE2hgrSg==}
@@ -11582,7 +11588,7 @@ snapshots:
       '@ai-sdk/provider-utils': 4.0.64(zod@4.6.6)
       zod: 4.6.6
 
-  '@ai-sdk/bytedance@1.0.29(zod@4.6.6)':
+  '@ai-sdk/bytedance@1.0.29(patch_hash=d7bf4bc0c72d7cb1487f17563cfa0fe85147f3829a70d1ed190a689f5538e40a)(zod@4.6.6)':
     dependencies:
       '@ai-sdk/provider': 3.0.19
       '@ai-sdk/provider-utils': 4.0.64(zod@4.6.6)
@@ -12642,7 +12648,7 @@ snapshots:
       yaml: 2.9.0
       zod: 4.6.6
 
-  '@cherrystudio/provider-registry@0.10.2(zod@4.6.6)':
+  '@cherrystudio/provider-registry@0.10.4(zod@4.6.6)':
     dependencies:
       semver: 7.8.5
       zod: 4.6.6
@@ -12655,14 +12661,14 @@ snapshots:
 
   '@cherrystudio/relay-protocol@0.1.0': {}
 
-  '@cherrystudio/remote-protocol@0.13.0(zod@4.6.6)':
+  '@cherrystudio/remote-protocol@0.14.1(zod@4.6.6)':
     dependencies:
       json-canonicalize: 3.0.1
       zod: 4.6.6
 
-  '@cherrystudio/remote-transport@0.3.0(zod@4.6.6)':
+  '@cherrystudio/remote-transport@0.3.2(zod@4.6.6)':
     dependencies:
-      '@cherrystudio/remote-protocol': 0.13.0(zod@4.6.6)
+      '@cherrystudio/remote-protocol': 0.14.1(zod@4.6.6)
       '@libp2p/crypto': 5.1.23
       '@libp2p/interface': 3.3.0
       '@libp2p/noise': 17.0.2

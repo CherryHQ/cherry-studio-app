@@ -5,6 +5,7 @@ import Animated from 'react-native-reanimated';
 import { haptics } from '../../haptics';
 import { pressMotion } from '../../motion';
 import { cn } from '../../utils';
+import { pressSurface } from '../../utils/press-surface';
 import { useTactilePress } from '../button/use-tactile-press';
 import { DisclosureChevron } from '../disclosure/disclosure-chevron';
 import { DisclosureContent } from '../disclosure/disclosure-content';
@@ -176,42 +177,53 @@ function AccordionItem({ children, disabled = false, testID, value }: AccordionI
 AccordionItem.displayName = 'Accordion.Item';
 
 function AccordionTrigger({ children, subtitle, testID }: AccordionTriggerProps) {
-  const { toggleItem } = useAccordionContext();
+  const { toggleItem, variant } = useAccordionContext();
   const { disabled, expanded, value } = useAccordionItemContext();
   const { animatedStyle, handlePressIn, handlePressOut } = useTactilePress({
     disabled,
     scaleTo: pressMotion.subtleScale,
   });
+  const highlightRadiusClassName =
+    variant === 'pills' && expanded
+      ? pressSurface.panel.itemRadiusClassName
+      : pressSurface.card.itemRadiusClassName;
 
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ disabled: disabled || undefined, expanded }}
-      className="active:bg-secondary/60"
+      className={cn('min-h-12', pressSurface.card.containerPaddingClassName)}
       disabled={disabled}
       onPress={() => toggleItem(value)}
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}
       testID={testID}
     >
-      <Animated.View
-        className="min-h-12 flex-row items-center justify-between gap-3 px-4 py-3"
-        style={animatedStyle}
-      >
-        <View className="min-w-0 flex-1 gap-0.5">
-          {typeof children === 'string' || typeof children === 'number' ? (
-            <Text className="font-medium text-base text-foreground">{children}</Text>
-          ) : (
-            children
-          )}
-          {subtitle ? (
-            <Text className="text-xs text-muted-foreground" numberOfLines={2}>
-              {subtitle}
-            </Text>
-          ) : null}
+      {({ pressed }) => (
+        <View
+          className={cn(highlightRadiusClassName, pressed && 'bg-secondary/60')}
+          collapsable={false}
+        >
+          <Animated.View
+            className="min-h-9 flex-row items-center justify-between gap-3 px-2.5 py-1.5"
+            style={animatedStyle}
+          >
+            <View className="min-w-0 flex-1 gap-0.5">
+              {typeof children === 'string' || typeof children === 'number' ? (
+                <Text className="font-medium text-base text-foreground">{children}</Text>
+              ) : (
+                children
+              )}
+              {subtitle ? (
+                <Text className="text-xs text-muted-foreground" numberOfLines={2}>
+                  {subtitle}
+                </Text>
+              ) : null}
+            </View>
+            <DisclosureChevron expanded={expanded} />
+          </Animated.View>
         </View>
-        <DisclosureChevron expanded={expanded} />
-      </Animated.View>
+      )}
     </Pressable>
   );
 }

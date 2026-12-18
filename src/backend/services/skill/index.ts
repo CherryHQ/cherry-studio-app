@@ -1,5 +1,14 @@
-export { createSkillsModule, type SkillsBackend } from './createSkillsModule';
-export { deriveSkillProfile, evaluateSkillLimitations } from './skillCompatibility';
+export {
+  createSkillsModule,
+  type AgentSkillWorkflow,
+  type BuiltInSkillOffer,
+  type SkillsBackend,
+} from './createSkillsModule';
+export {
+  deriveSkillProfile,
+  evaluateSkillLimitations,
+  formatSkillInstructions,
+} from './skillCompatibility';
 export { createSkillMarketplace } from './skillMarketplace';
 export { createCherryinSkillClient } from './cherryinSkillClient';
 export { createCherryinSkillSource } from './cherryinSkillSource';

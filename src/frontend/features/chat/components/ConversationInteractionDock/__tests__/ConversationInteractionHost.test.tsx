@@ -52,10 +52,14 @@ const mockChild = {
 };
 const mockAnswers = jest.fn((id?: string) => ({ answers: new Map(), isError: Boolean(id) }));
 let mockChildSnapshot: ConversationSnapshot;
+let mockOtherPendingApprovalCount = 0;
 jest.mock('@/frontend/components/Message', () => ({ AssistantMessage: () => null }));
 jest.mock('@/frontend/components/Subagent', () => ({
   ...jest.requireActual('@/frontend/components/Subagent/subagentStatus'),
-  useSubagents: () => ({ waiting: mockChild }),
+  useSubagents: () => ({
+    waiting: mockChild,
+    otherPendingApprovalCount: mockOtherPendingApprovalCount,
+  }),
 }));
 jest.mock('../../../runtime', () => ({
   useAgentChatClient: () => ({}),
@@ -718,6 +722,31 @@ it('keeps the child question step and typed answers while both observations refr
   expect(composerMountCount).toBe(1);
   await show({ state: 'retired' });
   expect(queryByTestID('user-question-dock')).toHaveLength(0);
+});
+
+it('labels a subagent approval dock and collapsed banner with its task description and aggregate pending approval count', async () => {
+  const parent = fixture();
+  const child = fixture();
+  mockOtherPendingApprovalCount = 2;
+  mockChildSnapshot = child.snapshot;
+  parent.update({ ...parent.snapshot, interactions: [] });
+  try {
+    await renderHost(parent, 'parent', false, undefined, LocalInteractionHost);
+    expect(findByTestID('interaction-dock-subtitle').props.children).toBe('Read notes');
+    expect(
+      renderer.root.findByProps({ children: 'chat.tool.approval.pendingCount' }),
+    ).toBeDefined();
+
+    await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
+    const collapsed = findByTestID('interaction-dock-collapsed');
+    expect(
+      collapsed.findAllByProps({
+        children: 'chat.interaction.pendingBanner:Read notes · Run shell',
+      }).length,
+    ).toBeGreaterThan(0);
+  } finally {
+    mockOtherPendingApprovalCount = 0;
+  }
 });
 
 it('offers a single stop while awaiting input and keeps the task open on failure', async () => {
@@ -1433,4 +1462,75 @@ it('submits a mixed local control batch through the existing question response',
       ],
     },
   });
+});
+
+it('renders desktop dispatch approval in LocalApprovalDock preview strip without raw fallback IDs', async () => {
+  const test = fixture();
+  test.read.mockResolvedValue({
+    kind: 'json',
+    complete: true,
+    value: {
+      connectionId: 'conn-uuid-1',
+      connectionName: 'Mac Studio',
+      agentId: 'agent-uuid-1',
+      agentName: 'agent-uuid-1',
+      workspace: { kind: 'registered', id: 'ws-uuid-1' },
+      workspaceName: 'cherry-studio-app',
+      title: 'Fix task card style',
+      text: 'Update the desktop dispatch card and quick bar.',
+      textCharLength: 46,
+      attachments: [],
+    },
+  });
+  test.update({
+    ...test.snapshot,
+    interactions: [
+      {
+        ...test.snapshot.interactions[0],
+        toolName: 'desktop_dispatch_task',
+        title: 'Dispatch task to desktop',
+      },
+    ],
+  });
+  await renderHost(test);
+
+  expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(findByTestID('tool-approval-preview')).toBeDefined();
+  expect(
+    renderer.root.findByProps({
+      children: 'Mac Studio › desktopDispatch.approval.unverifiedTarget · Fix task card style',
+    }),
+  ).toBeDefined();
+});
+
+it('does not leak raw desktop dispatch arguments in LocalApprovalDock when approval payload is invalid', async () => {
+  const test = fixture();
+  test.read.mockResolvedValue({
+    kind: 'json',
+    complete: true,
+    value: {
+      connection_id: 'conn-raw-1',
+      agent_id: 'agent-raw-1',
+      title: '   ',
+    },
+  });
+  test.update({
+    ...test.snapshot,
+    interactions: [
+      {
+        ...test.snapshot.interactions[0],
+        toolName: 'desktop_dispatch_task',
+        title: 'Dispatch task to desktop',
+      },
+    ],
+  });
+  await renderHost(test);
+
+  expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(queryByTestID('tool-approval-preview')).toHaveLength(0);
+  expect(
+    renderer.root.findByProps({ children: 'remoteAgent.interactionUnavailable' }),
+  ).toBeDefined();
+  expect(findByTestID('tool-approval-approve').props.disabled).toBe(true);
+  expect(findByTestID('tool-approval-deny').props.disabled).toBe(false);
 });

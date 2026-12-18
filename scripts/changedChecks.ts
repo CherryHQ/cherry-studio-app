@@ -172,6 +172,11 @@ const ROOT_JEST_RELATED_FILES = new Set([
 
 export const NON_IMPORT_AI_RUNTIME_RULES: readonly NonImportMappingRule[] = [
   {
+    description: '@ai-sdk/bytedance patch',
+    matches: (filePath) => filePath.startsWith('patches/@ai-sdk__bytedance@'),
+    tests: ['packages/ai-runtime/src/provider/__tests__/bytedanceImagePatch.test.ts'],
+  },
+  {
     description: '@ai-sdk/google patch',
     matches: (filePath) => filePath.startsWith('patches/@ai-sdk__google@'),
     tests: ['packages/ai-runtime/src/provider/__tests__/googleImageRoutingPatch.test.ts'],
@@ -184,6 +189,16 @@ export const NON_IMPORT_AI_RUNTIME_RULES: readonly NonImportMappingRule[] = [
 ];
 
 export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
+  {
+    description: 'Bundled mobile Skill content and executable examples',
+    matches: (filePath) => filePath.startsWith('packages/mobile-skills/skills/'),
+    tests: [
+      'packages/mobile-skills/src/__tests__/files.test.ts',
+      'src/backend/ai/agent/tools/skill/__tests__/skillTools.test.ts',
+      'src/backend/services/office/__tests__/cherryOffice.test.ts',
+      'src/backend/services/skill/__tests__/cherryHtml.test.ts',
+    ],
+  },
   {
     description: 'Storybook entry wiring',
     matches: (filePath) =>
@@ -207,6 +222,13 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
     description: 'Composer placeholder contrast',
     matches: (filePath) => filePath === 'packages/design-tokens/src/styles/native.css',
     tests: ['packages/ui/src/components/composer/__tests__/composer.test.tsx'],
+  },
+  {
+    description: 'Concentric press-surface geometry',
+    matches: (filePath) =>
+      filePath === 'packages/design-tokens/src/styles/native.css' ||
+      filePath === 'packages/design-tokens/src/styles/shadcn.css',
+    tests: ['packages/ui/src/utils/__tests__/press-surface.test.ts'],
   },
   {
     description: 'Initial typography variables',

@@ -1,8 +1,10 @@
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { KeyboardController, KeyboardEvents } from 'react-native-keyboard-controller';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { easing } from '../../../motion';
+import { GestureTouchBarrier } from '../../../utils/gesture-touch-barrier';
+import { pressSurface } from '../../../utils/press-surface';
 import { popoverCloseMotion, popoverOpenMotion } from '../menu-motion';
 import { PopoverMenu } from '../popover-menu/popover-menu';
 
@@ -229,6 +231,25 @@ describe.each([false, true])('PopoverMenu (native presses: %s)', (shouldUseNativ
     expect(rowSub).toBeTruthy();
     expect(rowSub.props.accessibilityValue).toEqual({ text: 'Pro · 80%' });
     expect(rowSub.findByType(Text).props.numberOfLines).toBe(1);
+
+    const scrollView = renderer!.root.findByType(ScrollView);
+    expect(scrollView.props.contentContainerClassName).toContain(
+      pressSurface.menu.containerPaddingClassName,
+    );
+    const headerButton = renderer!.root.findByProps({
+      accessibilityRole: 'button',
+      testID: 'menu-header',
+    });
+    for (const target of [headerButton, rowSub]) {
+      const surface = shouldUseNativePresses ? target.props.children({ pressed: true }) : target;
+      const surfaceClasses = String(surface.props.className);
+      expect(surfaceClasses).toContain('rounded-2xl');
+      expect(surfaceClasses).toContain('border-continuous');
+      if (shouldUseNativePresses) {
+        expect(target.props.children({ pressed: false }).props.collapsable).toBe(false);
+        expect(surface.props.collapsable).toBe(false);
+      }
+    }
 
     act(() => {
       renderer!.root
@@ -492,5 +513,24 @@ describe.each([false, true])('PopoverMenu (native presses: %s)', (shouldUseNativ
     act(() => showListener?.(KeyboardController.state()));
     expect(renderer!.root.findAllByProps({ testID: 'account-popover' })).toHaveLength(0);
     expect(remove).toHaveBeenCalledTimes(2);
+  });
+
+  it('wraps the popover trigger in GestureTouchBarrier', () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+
+    act(() => {
+      renderer = create(
+        <PopoverMenu
+          items={[{ id: 'sub', label: 'Subscription', onPress: jest.fn(), testID: 'row-sub' }]}
+          menuTestID="account-popover"
+          testID="avatar-trigger"
+        >
+          <View />
+        </PopoverMenu>,
+      );
+    });
+
+    const barrier = renderer!.root.findByType(GestureTouchBarrier);
+    expect(barrier.findByType('AnchoredTriggerMock' as never).props.testID).toBe('avatar-trigger');
   });
 });

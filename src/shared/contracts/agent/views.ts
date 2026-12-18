@@ -13,6 +13,7 @@ import { MessageStatsSchema } from '@/shared/data/types/message';
 import { MessageTranslationsSchema } from '@/shared/data/types/messageTranslation';
 import { UniqueModelIdSchema } from '@/shared/data/types/model';
 import { PluginTextReferenceSchema } from '@/shared/data/types/plugin';
+import { ScheduledRunReportDataSchema } from '@/shared/data/types/scheduledRunReport';
 import { SelectionTextReferenceSchema } from '@/shared/data/types/selectionReference';
 import {
   SkillActionSchema,
@@ -252,6 +253,7 @@ export const AgentSessionStatusSchema = z
   .strictObject({
     turnId: AgentTurnViewSchema.shape.id,
     status: AgentTurnViewSchema.shape.status,
+    pendingApprovalCount: z.number().int().nonnegative().optional(),
   })
   .readonly();
 export type AgentSessionStatus = z.infer<typeof AgentSessionStatusSchema>;
@@ -440,6 +442,11 @@ export const AgentMessagePartSchema = z.discriminatedUnion('type', [
     id: z.string().min(1),
     type: z.literal('data-compaction-anchor'),
     data: CompactionAnchorDataSchema,
+  }),
+  z.strictObject({
+    id: z.string().min(1),
+    type: z.literal('data-scheduled-run-report'),
+    data: ScheduledRunReportDataSchema,
   }),
   z
     .strictObject({

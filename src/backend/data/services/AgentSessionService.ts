@@ -99,7 +99,11 @@ export class AgentSessionService {
         .returning();
       return updated;
     });
-    publishDataApiChanges(['/agent-sessions', `/agent-sessions/${id}`]);
+    publishDataApiChanges([
+      '/agent-sessions',
+      `/agent-sessions/${id}`,
+      `/agents/${row.agentId}/sessions`,
+    ]);
     return toAgentSessionEntity(row);
   }
 

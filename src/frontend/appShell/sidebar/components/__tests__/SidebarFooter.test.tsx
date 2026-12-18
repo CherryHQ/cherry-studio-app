@@ -63,7 +63,11 @@ jest.mock('@cherrystudio/ui/components', () => ({
 }));
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockRouterPush }) }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-jest.mock('react-native-gesture-handler', () => ({ Pressable: 'GesturePressable' }));
+jest.mock('react-native-gesture-handler', () => ({
+  GestureDetector: ({ children }: { children?: ReactNode }) => children,
+  Pressable: 'GesturePressable',
+  useTapGesture: (config: unknown) => config,
+}));
 jest.mock('react-native-reanimated', () => ({
   ...jest.requireActual('react-native-reanimated/mock'),
   __esModule: true,

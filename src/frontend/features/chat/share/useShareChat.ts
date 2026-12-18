@@ -37,6 +37,7 @@ export function useShareChat(target: ChatShareTarget | undefined) {
             const { messages } = data;
             const options: ChatExportOptions = {
               title: data.title?.trim() || t('chat.share.documentTitle'),
+              assistantAvatar: data.assistantAvatar,
               translations: target.translations,
               labels: {
                 user: t('chat.share.user'),
@@ -44,6 +45,10 @@ export function useShareChat(target: ChatShareTarget | undefined) {
                 sources: (count) => t('chat.sources.count', { count }),
                 file: t('chat.share.file'),
                 status: t('chat.share.status'),
+                scheduledTask: (taskName) =>
+                  taskName
+                    ? t('chat.scheduledTaskMarker.named', { task: taskName })
+                    : t('chat.scheduledTaskMarker.unnamed'),
                 translation: (language) =>
                   t('chat.translation.result', {
                     language: APP_LANGUAGES.find(({ value }) => value === language)?.label,

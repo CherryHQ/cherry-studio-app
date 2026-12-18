@@ -1,13 +1,13 @@
 import { CacheService, createInMemoryKvStorage } from '@/frontend/data/CacheService';
-import { generativeUIExample } from '@/shared/data/types/generativeUI';
+import { cardExamples } from '@/shared/data/types/generativeUI';
 
 import { inputState, savedCard } from '../inputState';
 import { readProgram } from '../program';
 
 test('a cold cache reload keeps edits, drops unknown keys, and resets to message defaults', () => {
   const storage = createInMemoryKvStorage();
-  const { fields } = readProgram(generativeUIExample)!;
-  const restore = () => inputState('one', generativeUIExample, fields, new CacheService(storage));
+  const { fields } = readProgram(cardExamples.budget)!;
+  const restore = () => inputState('one', cardExamples.budget, fields, new CacheService(storage));
   restore().save({ $days: 8, extra: 'unknown', total: 720 });
   expect(restore().initialState).toEqual({ $days: 8 });
   restore().save({ $days: 3 });
@@ -18,8 +18,8 @@ test('a cold cache reload keeps edits, drops unknown keys, and resets to message
 
 test('the profile cache evicts stale edits and isolates identical programs', () => {
   const cache = new CacheService(createInMemoryKvStorage());
-  const { fields } = readProgram(generativeUIExample)!;
-  const open = (i: number) => inputState(String(i), generativeUIExample, fields, cache);
+  const { fields } = readProgram(cardExamples.budget)!;
+  const open = (i: number) => inputState(String(i), cardExamples.budget, fields, cache);
   for (let i = 0; i < 65; i++) open(i).save({ $days: 6 });
   expect(open(0).initialState).toEqual({});
   expect(open(64).initialState).toEqual({ $days: 6 });
@@ -27,8 +27,8 @@ test('the profile cache evicts stale edits and isolates identical programs', () 
 
 test('migrates legacy values to an SDK message and restores local navigation state', () => {
   const cache = new CacheService(createInMemoryKvStorage());
-  const { fields } = readProgram(generativeUIExample)!;
-  const card = { scope: 'previous', source: generativeUIExample };
+  const { fields } = readProgram(cardExamples.budget)!;
+  const card = { scope: 'previous', source: cardExamples.budget };
   const open = () => inputState(card.scope, card.source, fields, cache, undefined, { $page: 0 });
   const key = 'chat.interactive_inputs';
   open().save({ $days: 5 });

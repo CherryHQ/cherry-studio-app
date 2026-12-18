@@ -8,6 +8,7 @@ import { ContentStack } from '../../layout/content-stack';
 import { getSidebarSurface } from '../../materials/sidebar-surface';
 import { fadeExit, fadeFastEnter, rowLayoutTransition } from '../../motion/presets';
 import { cn } from '../../utils';
+import { pressSurface } from '../../utils/press-surface';
 import { useThemeColor } from '../../utils/use-theme-color';
 import { DisclosureChevron } from '../disclosure';
 import { getDrawerBranchLayout } from './branch-layout';
@@ -45,8 +46,14 @@ export function DrawerBranchLeading({ leading, depth }: { leading?: ReactNode; d
   );
 }
 
+export type DrawerBranchCanvasOptions = { pressed?: boolean };
+export type DrawerBranchRenderCanvas = (
+  content: ReactNode,
+  options?: DrawerBranchCanvasOptions,
+) => ReactNode;
+
 type DrawerBranchFrameProps = {
-  children: (renderCanvas: (content: ReactNode) => ReactNode) => ReactNode;
+  children: (renderCanvas: DrawerBranchRenderCanvas) => ReactNode;
   position?: DrawerBranchPosition;
   leading?: ReactNode;
   selected?: boolean;
@@ -76,8 +83,11 @@ export function DrawerBranchFrame({
   );
 }
 
-const sidebarRowFrameClassName = 'relative min-h-11 flex-row items-stretch rounded-xl';
-const renderFlatCanvas = (content: ReactNode) => content;
+const sidebarRowFrameClassName = cn(
+  'relative min-h-11 flex-row items-stretch',
+  pressSurface.list.itemRadiusClassName,
+);
+const renderFlatCanvas: DrawerBranchRenderCanvas = (content) => content;
 
 function FlatSidebarRowFrame({
   children,
@@ -129,16 +139,27 @@ function PositionedDrawerBranchFrame({
         className="min-w-0 flex-1 overflow-hidden"
         onLayout={(event) => width.set(event.nativeEvent.layout.width)}
       >
-        {children((content) => (
-          <Animated.View className="relative" style={canvasStyle}>
-            {content}
-            <DrawerBranchRail
-              position={position}
-              height={height}
-              leading={Boolean(leading)}
-              selected={selected}
-            />
-          </Animated.View>
+        {children((content, options) => (
+          <View className="relative">
+            {options?.pressed ? (
+              <View
+                pointerEvents="none"
+                className={cn(
+                  'absolute inset-x-0 inset-y-0.5 bg-sidebar-accent',
+                  pressSurface.list.itemRadiusClassName,
+                )}
+              />
+            ) : null}
+            <Animated.View className="relative" style={canvasStyle}>
+              {content}
+              <DrawerBranchRail
+                position={position}
+                height={height}
+                leading={Boolean(leading)}
+                selected={selected}
+              />
+            </Animated.View>
+          </View>
         ))}
       </View>
       {disclosure}

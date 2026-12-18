@@ -370,3 +370,58 @@ test('only active catalog consumers retain the local change subscription', () =>
   expect(f.changes.size).toBe(0);
   f.source.dispose();
 });
+
+test('scopes known session changes to their Agent, keeps bulk/unknown changes broad, and refreshes agents on model changes', async () => {
+  const f = fixture();
+  const changed = jest.fn();
+  const release = f.source.catalog.subscribe!(changed);
+  const agents = await f.source.catalog.listAgents(undefined, f.signal);
+  const agentRef = agents.items[0]!.ref;
+  const leafSession = { ...session, id: 'leaf', hasChildren: false };
+  f.api.get.mockResolvedValueOnce({ items: [session, leafSession], nextCursor: null });
+  await f.source.catalog.listSessions({ agent: agentRef }, undefined, f.signal);
+
+  for (const listener of f.changes) listener(['/agent-sessions', '/agent-sessions/session']);
+  expect(changed).toHaveBeenLastCalledWith('sessions', agentRef);
+  changed.mockClear();
+
+  const preview = f.source.catalog.previewSession!({ source: f.source.ref, sessionId: 'session' });
+  await preview.rename!.execute({ title: 'Renamed' });
+  expect(changed).toHaveBeenLastCalledWith('sessions', agentRef);
+  changed.mockClear();
+
+  const leafPreview = f.source.catalog.previewSession!({ source: f.source.ref, sessionId: 'leaf' });
+  await leafPreview.remove!.execute(undefined);
+  expect(changed).toHaveBeenLastCalledWith('sessions', agentRef);
+  changed.mockClear();
+
+  // Explicit agent-scoped session path (e.g. forkSession) scopes without invalidating agents.
+  for (const listener of f.changes) {
+    listener(['/agent-sessions', '/agent-sessions/fork-1', '/agents/agent/sessions']);
+  }
+  expect(changed).toHaveBeenCalledTimes(1);
+  expect(changed).toHaveBeenLastCalledWith('sessions', agentRef);
+  changed.mockClear();
+
+  // Unknown session ID without an agent scope or bulk root-only change falls back to unscoped invalidation.
+  for (const listener of f.changes) listener(['/agent-sessions', '/agent-sessions/unseen']);
+  expect(changed).toHaveBeenLastCalledWith('sessions');
+  changed.mockClear();
+
+  for (const listener of f.changes) listener(['/agent-sessions']);
+  expect(changed).toHaveBeenLastCalledWith('sessions');
+  changed.mockClear();
+
+  // Unrelated /models or /agents/:id/tool-bindings updates do not refresh the local Agent catalog.
+  for (const listener of f.changes) {
+    listener(['/models', '/models/openai::gpt-5', '/agents/agent/tool-bindings']);
+  }
+  expect(changed).not.toHaveBeenCalled();
+
+  // Model name/removal changes publish /agents and refresh the local Agent catalog.
+  for (const listener of f.changes) listener(['/models', '/agents']);
+  expect(changed).toHaveBeenLastCalledWith('agents');
+
+  release();
+  f.source.dispose();
+});

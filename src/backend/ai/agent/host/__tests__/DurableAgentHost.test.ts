@@ -9,6 +9,7 @@ import {
 } from '@/backend/services/diagnostics/diagnosticMetadata';
 import type { KeepAliveLease } from '@/backend/services/keepAlive/KeepAliveCoordinator';
 import { KeepAliveInterruptionError } from '@/backend/services/keepAlive/KeepAliveInterruptionError';
+import type { AgentSkillWorkflow } from '@/backend/services/skill';
 import {
   AgentEventSchema,
   AgentProtocolError,
@@ -19,7 +20,6 @@ import {
 } from '@/shared/contracts/agent';
 import { AiRequestError } from '@/shared/contracts/aiFailure';
 import { BackupError } from '@/shared/contracts/backup';
-import type { SkillsModule } from '@/shared/contracts/skills';
 import { installLogWriter, loggerService } from '@/shared/core/logger/LoggerService';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import { createAiFailure } from '@/shared/utils/createAiFailure';
@@ -2025,6 +2025,157 @@ describe('durable tool diagnostics', () => {
       await f.host.close();
     }
   });
+  test.each([
+    'initial plan',
+    'after approval',
+    'partial MCP outage',
+    'replaced package',
+    'revoked tool',
+  ])('Cherry Office respects the live offer and the current scope (%s)', async (scenario) => {
+    const id = uuidv4();
+    const office = {
+      id,
+      name: 'cherry-office',
+      folderName: 'cherry-office',
+      description: 'Office files',
+      contentHash: 'directory-sha256:abc',
+      files: ['SKILL.md', 'references/presentation.md'],
+      invocation: { modelInvocable: true, userInvocable: true },
+      limitations: { scripts: [], unavailableTools: [] },
+    };
+    const enable = jest.fn(async () => true);
+    const claim = jest.fn(async () => true);
+    let revision = office.contentHash;
+    let canWrite = true;
+    const state = fixture({
+      runtimeTools: {
+        resolve: async () => ({
+          tools: [],
+          pluginGuides: [],
+          unavailableServerIds: scenario === 'partial MCP outage' ? ['unrelated-server'] : [],
+        }),
+      },
+      tools: {
+        getTools: async () =>
+          !canWrite
+            ? []
+            : [
+                {
+                  ref: { source: 'builtin', capabilityId: 'run_office_script' },
+                  providerName: 'run_office_script',
+                  displayName: 'Office',
+                  description: 'Create a deck.',
+                  deferred: true,
+                  inputSchema: { type: 'object' },
+                  approval: 'auto',
+                  execute: async () => ({ value: null, artifacts: [] }),
+                },
+              ],
+      },
+      skills: {
+        resolve: async () => ({
+          entries: enable.mock.calls.length ? [office] : [],
+          readInstructions: async () => 'Create editable slides.',
+          readFile: async () => null,
+        }),
+      },
+    });
+    state.host.configureSkills({
+      getBuiltInOffer: async () => ({
+        name: 'cherry-office',
+        id,
+        claim,
+        instructionLength: async () => 23,
+        contentHash: revision,
+        checkLibrary: false,
+        enable,
+      }),
+    } as unknown as AgentSkillWorkflow);
+    await state.host.initialize();
+    try {
+      await state.host.startSession({
+        sessionId: state.sessionId,
+        agentId: state.agentId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Create a deck for the board.' }],
+      });
+      const [turn] = state.copies.get(state.sessionId)!.turns;
+      const signal = new AbortController().signal;
+      if (scenario !== 'initial plan' && scenario !== 'partial MCP outage') {
+        const approvalId = uuid();
+        const approval = state.execution()!.requestApproval(
+          turn.identity,
+          {
+            id: approvalId,
+            turnId: turn.identity.turnId,
+            toolCallId: 'search',
+            toolRef: { source: 'mcp', serverId: 'unrelated-server', rawToolName: 'search' },
+            displayName: 'Search',
+            input: {},
+            status: 'pending',
+          },
+          signal,
+        );
+        await settle();
+        if (scenario === 'replaced package') revision = 'directory-sha256:updated';
+        if (scenario === 'revoked tool') canWrite = false;
+        await state.host.respondApproval({
+          sessionId: state.sessionId,
+          turnId: turn.identity.turnId,
+          approvalId,
+          decision: 'approve',
+        });
+        await approval;
+      }
+      const load = await state
+        .execution()!
+        .resolveTool(turn.identity, { source: 'builtin', capabilityId: 'load_skill' }, signal);
+      const request = { turnId: turn.identity.turnId, toolCallId: 'load-office' };
+      const response = load.execute({ ...request, input: { skill_id: id }, signal });
+      await settle();
+      expect(enable).not.toHaveBeenCalled();
+      if (scenario === 'replaced package' || scenario === 'revoked tool') {
+        expect(claim).not.toHaveBeenCalled();
+        expect((await response).value).toMatchObject({ status: 'error' });
+        return;
+      }
+      expect(claim).toHaveBeenCalledTimes(1);
+      await state.host.respondQuestion({
+        sessionId: state.sessionId,
+        ...request,
+        answer: {
+          answers: [
+            {
+              questionId: 'cherry-office',
+              selectedOptionIds: ['enable'],
+              text: '',
+              skipped: false,
+            },
+          ],
+        },
+      });
+      expect((await response).instructions?.text).toContain('Create editable slides.');
+      expect(enable).toHaveBeenCalledTimes(1);
+      const list = await state
+        .execution()!
+        .resolveTool(
+          turn.identity,
+          { source: 'builtin', capabilityId: 'list_skill_files' },
+          signal,
+        );
+      const result = await list.execute({
+        ...request,
+        toolCallId: 'list-office',
+        input: { skill_id: id },
+        signal,
+      });
+      expect(result.value).toMatchObject({ files: ['SKILL.md', 'references/presentation.md'] });
+    } finally {
+      await state.host.close();
+    }
+  });
+
   test('a follow-up can queue during a skill load and use the skill once the turn settles', async () => {
     const skill = {
       id: uuidv4(),
@@ -2391,7 +2542,7 @@ describe('durable tool diagnostics', () => {
       'rejects an explicit $change change before submitting or configuring Pi',
       async ({ input }) => {
         const f = fixture({ skills: { resolve: jest.fn() } });
-        f.host.configureSkills({ create: jest.fn() } as unknown as SkillsModule);
+        f.host.configureSkills({ create: jest.fn() } as unknown as AgentSkillWorkflow);
         await f.reserve('running');
         const configure = jest.spyOn(f.conversations, 'configure');
         const reserve = jest.spyOn(f.store, 'reserveSubmission');
@@ -3411,6 +3562,26 @@ describe('durable tool diagnostics', () => {
         { name: 'result.csv', data: 'a,b', folderId: workspaceFolderId },
         signal,
       );
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('blocks Code Mode writeToolOutput during read-only turns', async () => {
+    const writeToolOutput = jest.fn();
+    const state = fixture({ writeToolOutput });
+    const turn = await state.reserve('running');
+    turn.metadata = { ...turn.metadata, readOnlyTools: true };
+    await state.host.initialize();
+    try {
+      await expect(
+        state.execution()!.writeToolOutput!(
+          turn.identity,
+          { name: 'result.csv', data: 'a,b' },
+          new AbortController().signal,
+        ),
+      ).rejects.toThrow('Read-only turns cannot save files.');
+      expect(writeToolOutput).not.toHaveBeenCalled();
     } finally {
       await state.host.close();
     }
@@ -10954,5 +11125,150 @@ describe('quoted requests through durable execution', () => {
     expect(internals.forksToName.size).toBe(0);
     expect(internals.screenSuppressedRequests.size).toBe(0);
     expect(internals.statusListeners.size).toBe(0);
+  });
+
+  test('rebuilds an idle working copy when crossing pure mode or changing pure instructions without duplicating preparation', async () => {
+    let agentMode: 'standard' | 'pure' = 'standard';
+    let agentInstructions = '  Stay brief.  ';
+    const ensured: RuntimeConversationConfiguration[] = [];
+    const resolveTools = jest.fn(async () => ({ tools: [], pluginGuides: [] }));
+    const f = fixture({
+      runtimeTools: { resolve: resolveTools },
+      agents: {
+        getAgent: async (id) =>
+          id === f.agentId
+            ? {
+                id,
+                name: 'Agent',
+                instructions: agentInstructions,
+                mode: agentMode,
+                model: configuration.model,
+                options: {},
+                toolApprovalMode: 'default',
+              }
+            : null,
+      },
+    });
+    const originalEnsure = f.conversations.ensureConversation;
+    const ensureSpy = jest.fn(
+      async (seed: Parameters<typeof originalEnsure>[0], signal?: AbortSignal) => {
+        ensured.push(seed.configuration);
+        return originalEnsure(seed, signal);
+      },
+    );
+    f.conversations.ensureConversation = ensureSpy;
+    f.conversations.configuration = async () => ensured.at(-1) ?? configuration;
+    const configureSpy = jest.fn(async () => {});
+    f.conversations.configure = configureSpy;
+    try {
+      await f.host.initialize();
+      const firstAnswerId = uuid();
+      await f.host.startSession({
+        sessionId: f.sessionId,
+        agentId: f.agentId,
+        userMessageId: uuid(),
+        assistantMessageId: firstAnswerId,
+        parts: [{ type: 'text', text: 'First question' }],
+      });
+      const firstTurn = (await f.conversations.message(runtimeLane(f.sessionId), firstAnswerId))!
+        .turn;
+      f.emit({
+        ...firstTurn,
+        status: 'completed',
+        parts: [{ id: 't1', type: 'text', text: 'First answer', state: 'done' }],
+      });
+      await settle();
+
+      agentMode = 'pure';
+      const secondAnswerId = uuid();
+      await f.host.submitMessage({
+        sessionId: f.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: secondAnswerId,
+        parts: [{ type: 'text', text: 'Second question' }],
+      });
+
+      expect(f.conversations.discardConversation).toHaveBeenCalledTimes(1);
+      expect(configureSpy).not.toHaveBeenCalled();
+      expect(ensureSpy).toHaveBeenCalledTimes(2);
+      expect(ensured[0]?.promptMode).toBeUndefined();
+      expect(ensured[1]).toMatchObject({
+        promptMode: 'raw',
+        instructions: 'Stay brief.',
+        initialInstructions: [],
+        tools: [],
+      });
+
+      const secondTurn = (await f.conversations.message(runtimeLane(f.sessionId), secondAnswerId))!
+        .turn;
+      f.emit({
+        ...secondTurn,
+        status: 'completed',
+        parts: [{ id: 't2', type: 'text', text: 'Second answer', state: 'done' }],
+      });
+      await settle();
+
+      // Same mode and same instructions stay native without rebuilding.
+      const thirdAnswerId = uuid();
+      await f.host.submitMessage({
+        sessionId: f.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: thirdAnswerId,
+        parts: [{ type: 'text', text: 'Third question' }],
+      });
+      expect(f.conversations.discardConversation).toHaveBeenCalledTimes(1);
+      expect(ensureSpy).toHaveBeenCalledTimes(2);
+      expect(configureSpy).toHaveBeenCalledTimes(1);
+
+      const thirdTurn = (await f.conversations.message(runtimeLane(f.sessionId), thirdAnswerId))!
+        .turn;
+      f.emit({
+        ...thirdTurn,
+        status: 'completed',
+        parts: [{ id: 't3', type: 'text', text: 'Third answer', state: 'done' }],
+      });
+      await settle();
+
+      // Clearing instructions in pure mode rebuilds cleanly instead of emitting a section-removal patch.
+      agentInstructions = '   ';
+      const fourthAnswerId = uuid();
+      await f.host.submitMessage({
+        sessionId: f.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: fourthAnswerId,
+        parts: [{ type: 'text', text: 'Fourth question' }],
+      });
+      expect(f.conversations.discardConversation).toHaveBeenCalledTimes(2);
+      expect(ensureSpy).toHaveBeenCalledTimes(3);
+      expect(configureSpy).toHaveBeenCalledTimes(1);
+      expect(ensured[2]).toMatchObject({
+        promptMode: 'raw',
+        instructions: '',
+      });
+
+      const fourthTurn = (await f.conversations.message(runtimeLane(f.sessionId), fourthAnswerId))!
+        .turn;
+      f.emit({
+        ...fourthTurn,
+        status: 'completed',
+        parts: [{ id: 't4', type: 'text', text: 'Fourth answer', state: 'done' }],
+      });
+      await settle();
+
+      // Switching pure -> standard discovers configured tools once (no double prepareDurableTurn + prepareTurn).
+      resolveTools.mockClear();
+      agentMode = 'standard';
+      await f.host.submitMessage({
+        sessionId: f.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Fifth question' }],
+      });
+      expect(resolveTools).toHaveBeenCalledTimes(1);
+      expect(ensureSpy).toHaveBeenCalledTimes(4);
+      expect(ensured[3]?.promptMode).toBeUndefined();
+    } finally {
+      await f.host.close();
+    }
   });
 });

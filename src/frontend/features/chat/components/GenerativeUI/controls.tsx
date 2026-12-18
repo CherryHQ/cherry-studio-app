@@ -3,23 +3,32 @@ import {
   InteractionCard,
   SelectField,
   Slider,
+  Stepper,
   Switch,
+  Tabs,
   Typography,
 } from '@cherrystudio/ui/components';
-import { ContentStack, Inline } from '@cherrystudio/ui/layout';
+import { ContentStack, Inline, useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
 import { parseStructuredRules, validate } from '@openuidev/lang-core';
 import { defineComponent, useFormValidation, useStateField } from '@openuidev/react-lang';
-import { useLayoutEffect, useState } from 'react';
+import { useLayoutEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
+import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import { cardComponents } from '@/shared/data/types/generativeUI';
 
 function useValidation(label: string, value: string | number | undefined, constraints: unknown) {
   const form = useFormValidation();
   const { registerField, unregisterField, clearFieldError } = form ?? {};
-  const rules = parseStructuredRules(constraints);
+  const constraintsJson = constraints == null ? '' : JSON.stringify(constraints);
+  const rules = useMemo(
+    () => parseStructuredRules(constraintsJson ? JSON.parse(constraintsJson) : undefined),
+    [constraintsJson],
+  );
+  const getValue = useCommittedCallback(() => value);
   useLayoutEffect(() => {
-    registerField?.(label, rules, () => value);
-  }, [label, registerField, rules, value]);
+    registerField?.(label, rules, getValue);
+  }, [getValue, label, registerField, rules]);
   useLayoutEffect(
     () => () => {
       unregisterField?.(label);
@@ -134,13 +143,58 @@ const toggle = defineComponent({
   },
 });
 
+const stepper = defineComponent({
+  name: 'Stepper',
+  ...cardComponents.Stepper,
+  component: function Count({ props: { label, value, min, max } }) {
+    const { t } = useTranslation();
+    const field = useStateField(label, value);
+    if (field.value === undefined) return null;
+    return (
+      <Inline justify="between" gap="compact" wrap>
+        <Typography.Body fit="compress">{label}</Typography.Body>
+        <Stepper
+          decreaseLabel={t('chat.interactive.decrease', { label })}
+          increaseLabel={t('chat.interactive.increase', { label })}
+          min={min}
+          max={max}
+          value={field.value}
+          onValueChange={field.setValue}
+        />
+      </Inline>
+    );
+  },
+});
+
+const tabs = defineComponent({
+  name: 'Tabs',
+  ...cardComponents.Tabs,
+  component: function Views({ props: { label, value, options } }) {
+    const field = useStateField(label, value);
+    const preserveReadingPosition = useMessageListDisclosureToggle();
+    if (field.value === undefined) return null;
+    return (
+      <Tabs
+        accessibilityLabel={label}
+        items={options.map((option, index) => ({ label: option, value: String(index) }))}
+        value={String(field.value)}
+        onValueChange={(next) => {
+          preserveReadingPosition();
+          field.setValue(Number(next));
+        }}
+      />
+    );
+  },
+});
+
 function choice(name: 'RadioGroup' | 'Select' | 'CheckboxGroup') {
-  return defineComponent({
+  return defineComponent<(typeof cardComponents)[typeof name]['props']>({
     name,
     ...cardComponents[name],
     component: function Choice({ props: { label, value, options } }) {
       const field = useStateField(label, value);
       const [expanded, setExpanded] = useState(false);
+      const preserveReadingPosition = useMessageListDisclosureToggle();
       if (field.value === undefined) return null;
       const selected = Array.isArray(field.value) ? field.value : [field.value];
       return (
@@ -149,7 +203,10 @@ function choice(name: 'RadioGroup' | 'Select' | 'CheckboxGroup') {
             <SelectField
               accessibilityLabel={label}
               accessibilityState={{ expanded }}
-              onPress={() => setExpanded(!expanded)}
+              onPress={() => {
+                preserveReadingPosition();
+                setExpanded(!expanded);
+              }}
             >
               <SelectField.Label>{label}</SelectField.Label>
               <SelectField.Value>
@@ -176,6 +233,7 @@ function choice(name: 'RadioGroup' | 'Select' | 'CheckboxGroup') {
                           checked ? selected.filter((i) => i !== index) : [...selected, index],
                         );
                       } else {
+                        if (name === 'Select') preserveReadingPosition();
                         field.setValue(index);
                         setExpanded(false);
                       }
@@ -192,6 +250,8 @@ function choice(name: 'RadioGroup' | 'Select' | 'CheckboxGroup') {
 
 export const controls = {
   TextField: textField,
+  Stepper: stepper,
+  Tabs: tabs,
   Input: numberControl('Input'),
   Slider: numberControl('Slider'),
   Switch: toggle,

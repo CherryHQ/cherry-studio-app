@@ -225,6 +225,61 @@ describe('createSystemModelSupport', () => {
     expect(isModelSupportedBySystem(provider, model)).toBe(false);
   });
 
+  it.each([
+    {
+      id: 'doubao-copy',
+      presetProviderId: 'doubao',
+      baseUrl: 'https://proxy.example.com/v1',
+      expected: 'doubao',
+    },
+    {
+      id: 'custom-ark',
+      baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+      expected: 'doubao',
+    },
+    {
+      id: 'doubao',
+      presetProviderId: 'openai',
+      baseUrl: 'https://proxy.example.com/v1',
+      expected: 'openai-compatible',
+    },
+  ])(
+    'uses $expected for $id images and respects the model endpoint override',
+    ({ id, presetProviderId, baseUrl, expected }) => {
+      const { isModelSupportedBySystem } = supportWith(jest.fn().mockReturnValue(false));
+      const provider = createProvider({
+        id,
+        presetProviderId,
+        endpointConfigs: {
+          [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]: { adapterFamily: 'openai-compatible', baseUrl },
+          [ENDPOINT_TYPE.ANTHROPIC_MESSAGES]: {
+            adapterFamily: 'anthropic',
+            baseUrl: 'https://ark.cn-beijing.volces.com/api/compatible',
+          },
+        },
+      });
+      const model = createModel({
+        providerId: id,
+        capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+        endpointTypes: undefined,
+      });
+      const getExtension = jest.spyOn(extensionRegistry, 'get');
+      try {
+        expect(isModelSupportedBySystem(provider, model)).toBe(true);
+        expect(getExtension).toHaveBeenLastCalledWith(expected);
+        expect(
+          isModelSupportedBySystem(provider, {
+            ...model,
+            endpointTypes: [ENDPOINT_TYPE.ANTHROPIC_MESSAGES],
+          }),
+        ).toBe(false);
+        expect(getExtension).toHaveBeenLastCalledWith('anthropic');
+      } finally {
+        getExtension.mockRestore();
+      }
+    },
+  );
+
   it('rejects models that only serve unsupported product capabilities', () => {
     const supportsLanguageModel = jest.fn().mockReturnValue(true);
     const { isModelSupportedBySystem } = supportWith(supportsLanguageModel);

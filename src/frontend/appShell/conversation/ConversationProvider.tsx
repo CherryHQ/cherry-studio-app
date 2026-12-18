@@ -6,6 +6,7 @@ import { cacheService } from '@/frontend/data/CacheService';
 
 import { subscribeCatalogDirectoryChanges } from './conversationCatalogCache';
 import { createConversationSources } from './createConversationSources';
+import { retainLocalCatalogSubscription } from './useConversationCatalog';
 
 const ConversationContext = createContext<ReturnType<typeof createConversationSources> | null>(
   null,
@@ -44,6 +45,10 @@ export function ConversationProvider({ children }: PropsWithChildren) {
     }),
   );
   useEffect(() => subscribeCatalogDirectoryChanges(api, queryClient), [api, queryClient]);
+  useEffect(() => {
+    const local = sources.peek({ kind: 'local' });
+    return local ? retainLocalCatalogSubscription(queryClient, local) : undefined;
+  }, [queryClient, sources]);
   useEffect(() => {
     let key: string | undefined;
     let unsubscribeTeam: (() => void) | undefined;

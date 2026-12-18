@@ -16,9 +16,11 @@ import { ShimmerText } from '../../shimmer-text';
 import { useTactilePress } from '../../tactile-pressable';
 import { Typography } from '../../typography';
 import { Glyph } from '../../typography/glyph';
+import { TaskAvatarDock } from './task-avatar-dock';
 
 const CARD_BASE_CLASS =
   'gap-1 overflow-hidden rounded-2xl border-continuous border border-border px-3.5 py-3';
+const CARD_AVATAR_SIZE = 20;
 
 const CARD_CLASS =
   'gap-2.5 overflow-hidden rounded-2xl border-continuous border border-border bg-card p-3.5';
@@ -29,8 +31,10 @@ type CardAction = { onPress: () => void; testID?: string; accessibilityLabel: st
 
 export type TaskCardProps = {
   title: string;
-  metadata: string;
+  metadata?: string;
   notice?: string;
+  /** Optional leading avatar renderer such as the remote Agent avatar; falls back to a desktop glyph. */
+  renderAvatar?: (size: number) => ReactNode;
   state: 'running' | 'attention' | 'completed' | 'failed' | 'neutral';
   status: string;
   /** Omit for a read-only receipt without a valid navigation target. */
@@ -81,34 +85,49 @@ function TaskStatus({
   );
 }
 
-function TaskCardRoot({ action, title, state, status, metadata, notice }: TaskCardProps) {
+function TaskCardRoot({
+  action,
+  renderAvatar,
+  title,
+  state,
+  status,
+  metadata,
+  notice,
+}: TaskCardProps) {
   const canOpen = Boolean(action);
   const { animatedStyle, handlePressIn, handlePressOut } = useTactilePress({
     scaleTo: pressMotion.subtleScale,
   });
+  const avatar = renderAvatar?.(CARD_AVATAR_SIZE);
 
   const content = (
     <>
       <Inline gap="control" justify="between">
         <Inline gap="compact" size="remaining">
-          <Glyph icon={MonitorIcon} tone="muted" fixed />
+          {avatar ?? <Glyph icon={MonitorIcon} tone="muted" fixed />}
           <Typography.Compact emphasis="medium" fit="remaining" numberOfLines={1}>
             {title}
           </Typography.Compact>
         </Inline>
         <TaskStatus canOpen={canOpen} state={state} status={status} />
       </Inline>
-      <View className="pl-6">
-        {notice ? (
-          <Typography.Caption emphasis="medium" tone="warning" numberOfLines={1}>
-            {notice}
-          </Typography.Caption>
-        ) : (
-          <Typography.Caption tone="subtle" numberOfLines={1}>
-            {metadata}
-          </Typography.Caption>
-        )}
-      </View>
+      {notice || metadata ? (
+        <View className={avatar ? 'pl-7' : 'pl-6'}>
+          {notice ? (
+            <Typography.Caption
+              emphasis="medium"
+              tone={state === 'failed' ? 'destructive' : 'warning'}
+              numberOfLines={1}
+            >
+              {notice}
+            </Typography.Caption>
+          ) : (
+            <Typography.Caption tone="subtle" numberOfLines={1}>
+              {metadata}
+            </Typography.Caption>
+          )}
+        </View>
+      ) : null}
     </>
   );
 
@@ -250,4 +269,10 @@ function Operation({ children, testID }: { children: string; testID?: string }) 
   );
 }
 
-export const TaskCard = Object.assign(TaskCardRoot, { Result, Progress, Preview, Operation });
+export const TaskCard = Object.assign(TaskCardRoot, {
+  Result,
+  Progress,
+  Preview,
+  Operation,
+  AvatarDock: TaskAvatarDock,
+});

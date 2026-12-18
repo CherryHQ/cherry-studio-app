@@ -4,7 +4,11 @@ import { fileContent } from '@/backend/services/file/fileContent';
 import type { JsSandbox } from '@/backend/services/jsSandbox';
 import { createPhoneControl } from '@/backend/services/phoneControl';
 import { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
-import type { DevicePermissionScope, SystemPermissionState } from '@/shared/contracts';
+import {
+  HEALTH_PERMISSION_SCOPES,
+  type DevicePermissionScope,
+  type SystemPermissionState,
+} from '@/shared/contracts';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 import {
@@ -12,6 +16,7 @@ import {
   type PreferenceKeyType,
   type PreferenceSchema,
 } from '@/shared/data/preference';
+import { BUILT_IN_TOOL_DESCRIPTORS } from '@/shared/data/types/builtInTool';
 import { FileEntrySchema } from '@/shared/data/types/file';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import type { SshTarget } from '@/shared/data/types/ssh';
@@ -28,6 +33,7 @@ import {
   type SystemCapabilitySourceDependencies,
 } from '../builtInToolSource';
 import type { ConfiguredPaintingModel } from '../painting';
+import { assertPortableToolSchema } from '../runtimeToolSchema';
 
 // Catalog scenarios supply their own permission reader. Native authorization is
 // covered at the DevicePermissions boundary, outside this catalog test.
@@ -155,6 +161,11 @@ describe('createSystemCapabilitySource', () => {
       phoneTools(await resolve({ phoneControlEnabled: true }, { ...android, platform: 'ios' })),
     ).toEqual([]);
 
+    available.mockClear();
+    expect(
+      phoneTools(await resolve({ phoneControlEnabled: true }, { ...android, delegated: true })),
+    ).toEqual([]);
+    expect(available).not.toHaveBeenCalled();
     available.mockReturnValueOnce(false);
     expect(phoneTools(await resolve({ phoneControlEnabled: true }, android))).toEqual([]);
     const tools = phoneTools(await resolve({ phoneControlEnabled: true }, android));
@@ -347,6 +358,7 @@ describe('createSystemCapabilitySource', () => {
     for (const name of ['mcp_create_server', 'mcp_update_server'])
       expect(tools.find((tool) => tool.providerName === name)).toMatchObject({
         approval: 'ask',
+        autoApprovalEligible: false,
         effect: 'write',
         deferred: true,
       });
@@ -428,12 +440,18 @@ describe('createSystemCapabilitySource', () => {
       effect: 'read',
       deferred: true,
     });
-    for (const name of ['agent_set_avatar', 'agent_set_mcp_binding'])
-      expect(tools.find((tool) => tool.providerName === name)).toMatchObject({
-        approval: 'ask',
-        effect: 'write',
-        deferred: true,
-      });
+    expect(tools.find((tool) => tool.providerName === 'agent_set_avatar')).toMatchObject({
+      approval: 'ask',
+      autoApprovalEligible: true,
+      effect: 'write',
+      deferred: true,
+    });
+    expect(tools.find((tool) => tool.providerName === 'agent_set_mcp_binding')).toMatchObject({
+      approval: 'ask',
+      autoApprovalEligible: false,
+      effect: 'write',
+      deferred: true,
+    });
   });
 
   test('offers frequent file tools directly and defers library management with its approval policy', async () => {
@@ -779,6 +797,94 @@ describe('createSystemCapabilitySource', () => {
     expect(capabilityIds(searchOnly)).toContain('web_search');
     expect(capabilityIds(searchOnly)).not.toContain('web_fetch');
     expect(approvalOf(searchOnly, 'web_search')).toBe('auto');
+  });
+
+  test('omits main-conversation capabilities for delegated subagents without querying SSH or desktop backends', async () => {
+    const ssh = {
+      isAvailable: jest.fn(() => true),
+      listAgentConnections: jest.fn(),
+      resolveAgentTarget: jest.fn(),
+      executeForAgent: jest.fn(),
+      filesForAgent: jest.fn(),
+      downloadForAgent: jest.fn(),
+      uploadForAgent: jest.fn(),
+    };
+    const desktopConnections = {
+      list: jest.fn(async () => ({ items: [] })),
+      getById: jest.fn(),
+    };
+    const source = createSystemCapabilitySource(
+      {
+        ...SERVICES,
+        ssh: ssh as never,
+        mcpManagement: {
+          servers: { list: jest.fn(), getById: jest.fn() },
+          mutations: { create: jest.fn(), update: jest.fn() },
+        } as never,
+        desktopDispatch: {
+          connections: desktopConnections,
+          remoteAgent: { open: jest.fn() },
+          preference: { get: jest.fn(), set: jest.fn() },
+          createTextArtifact: jest.fn(),
+        } as never,
+      },
+      dependencies({
+        deviceAccess: { 'calendar.read': 'granted', 'calendar.write': 'granted' },
+        webSearchProviders: { searchKeywords: true, fetchUrls: true },
+      }),
+    );
+
+    const tools = await source.getTools({
+      sessionId: 'child-session',
+      agentId: 'agent-1',
+      delegated: true,
+      askUser: noAskUser,
+      documentParserMode: 'anydoc',
+      model: MODEL,
+      acceptsImages: true,
+      resources: TURN_RESOURCES,
+    });
+    const ids = capabilityIds(tools);
+
+    expect(ssh.isAvailable).not.toHaveBeenCalled();
+    expect(ssh.resolveAgentTarget).not.toHaveBeenCalled();
+    expect(desktopConnections.list).not.toHaveBeenCalled();
+    for (const excluded of [
+      'ask_user_question',
+      'ssh_list_connections',
+      'ssh_execute',
+      'desktop_list_devices',
+      'desktop_dispatch_task',
+      'agent_list',
+      'agent_update',
+      'agent_set_mcp_binding',
+      'mcp_list_servers',
+      'mcp_create_server',
+      'list_installed_skills',
+      'library_create_folder',
+      'library_move_item',
+      'library_rename_item',
+      'library_trash_item',
+      'library_restore_item',
+    ]) {
+      expect(ids).not.toContain(excluded);
+    }
+    for (const kept of [
+      'read_file',
+      'write_file',
+      'edit_file',
+      'search_file_content',
+      'library_search_files',
+      'library_read_file',
+      'library_list_folders',
+      'library_list_trash',
+      'web_search',
+      'web_fetch',
+      'calendar_list_events',
+      'calendar_create_event',
+    ]) {
+      expect(ids).toContain(kept);
+    }
   });
 
   test('offers both configured web tools', async () => {
@@ -1476,6 +1582,128 @@ describe('createSystemCapabilitySource', () => {
     expect(known.value).toMatchObject({ status: 'ok', text: 'a\nb', totalLines: 2 });
     expect(unknown.value).toMatchObject({ status: 'error' });
   });
+
+  test('exports portable JSON Schemas with object items for every built-in tool', async () => {
+    jest.spyOn(fileLibraryService, 'folder').mockResolvedValue({
+      id: 'folder-1',
+      parentId: null,
+      name: 'Workspace',
+      createdAt: 1,
+      updatedAt: 1,
+      deletedAt: null,
+    } as never);
+    const sshProfile: SshTarget = {
+      selectionId: 'selection',
+      profile: {
+        id: 'connection',
+        revision: 'revision',
+        name: 'Router',
+        host: 'router.local',
+        port: 22,
+        username: 'admin',
+        authMethod: 'password',
+        fingerprint: 'SHA256:key',
+        isEnabled: true,
+        remoteDirectory: '/srv/project',
+        aiPermissions: { read: true, writeAndExecute: true },
+      },
+    };
+    const source = createSystemCapabilitySource(
+      {
+        ...SERVICES,
+        agentConfiguration: {
+          create: jest.fn(),
+          get: jest.fn(),
+          list: jest.fn(),
+          update: jest.fn(),
+        } as unknown as SystemCapabilityServices['agentConfiguration'],
+        mcpManagement: {
+          servers: { list: jest.fn(), getById: jest.fn() },
+          mutations: { createServer: jest.fn(), updateServer: jest.fn() },
+        },
+        ssh: {
+          isAvailable: () => true,
+          listAgentConnections: async () => [],
+          resolveAgentTarget: async () => sshProfile,
+          executeForAgent: jest.fn(),
+          filesForAgent: jest.fn(),
+          downloadForAgent: jest.fn(),
+          uploadForAgent: jest.fn(),
+        },
+        desktopDispatch: {
+          connections: {
+            list: async () => ({
+              items: [
+                {
+                  id: 'pc',
+                  name: 'Work',
+                  defaultName: 'Desktop',
+                  alias: 'Work',
+                  configuredEndpoints: [],
+                  lastFetchedAt: null,
+                  status: 'paired',
+                  capabilities: ['agent'],
+                },
+              ],
+              total: 1,
+            }),
+            getById: jest.fn(),
+          },
+          remoteAgent: { open: jest.fn() },
+          preference: { get: jest.fn(), set: jest.fn() },
+          createTextArtifact: jest.fn(),
+        },
+      },
+      {
+        ...dependencies({
+          deviceAccess: {
+            'calendar.read': 'granted',
+            'calendar.write': 'granted',
+            ...Object.fromEntries(
+              HEALTH_PERMISSION_SCOPES.map((scope) => [scope, 'granted' as const]),
+            ),
+            'location.read': 'granted',
+            'reminders.read': 'granted',
+            'reminders.write': 'granted',
+          },
+          jsSandbox: { run: jest.fn(), files: true, startBridge: jest.fn() },
+          paintingModel: paintingModel(),
+          voice: {
+            getReadyTranscriptionEngine: async () => 'sensevoice',
+            transcribeAudio: jest.fn(),
+          },
+          webSearchProviders: { fetchUrls: true, searchKeywords: true },
+          workspaceFolderId: 'folder-1',
+        }),
+        platform: 'ios',
+      },
+    );
+    const iosTools = await source.getTools({
+      sessionId: 'session-1',
+      acceptsImages: true,
+      askUser: noAskUser,
+      documentParserMode: 'builtin',
+      model: MODEL,
+      resources: TURN_RESOURCES,
+      workspaceFolderId: 'folder-1',
+      resolveUsageAttribution: () => ({
+        source: { type: 'agent', id: 'agent', name: 'Agent', icon: null },
+        messageRef: null,
+      }),
+    });
+    jest.spyOn(phoneControlBridge, 'isPhoneControlAvailable').mockReturnValue(true);
+    const androidTools = await resolve(
+      { phoneControlEnabled: true },
+      { platform: 'android', phoneControl: { listApps: jest.fn(), runTask: jest.fn() } },
+    );
+    const tools = [...iosTools, ...androidTools];
+    const actualNames = new Set(tools.map((tool) => tool.providerName));
+    const expectedNames = new Set(BUILT_IN_TOOL_DESCRIPTORS.map((d) => d.capabilityId));
+    expect(actualNames).toEqual(expectedNames);
+    for (const tool of tools) {
+      expect(() => assertPortableToolSchema(tool.inputSchema, tool.providerName)).not.toThrow();
+    }
+  });
 });
 
 type Scenario = {
@@ -1498,6 +1726,7 @@ async function resolve(
     ssh?: SystemCapabilityServices['ssh'];
     phoneControl?: SystemCapabilityServices['phoneControl'];
     provenance?: ActionRunProvenance;
+    delegated?: boolean;
     mcpManagement?: SystemCapabilityServices['mcpManagement'];
     sessionId?: string;
     documentParserMode?: DocumentParserMode;
@@ -1515,6 +1744,7 @@ async function resolve(
   );
   return source.getTools({
     sessionId: options.sessionId,
+    delegated: options.delegated,
     ...(options.provenance && { provenance: options.provenance }),
     acceptsImages: options.acceptsImages ?? true,
     askUser: options.askUser ?? noAskUser,

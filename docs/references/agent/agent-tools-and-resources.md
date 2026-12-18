@@ -197,11 +197,14 @@ live listing fails closed.
 The snapshot contains the real executable callbacks. Pi cannot execute arbitrary application
 functions: every target must still exist in the current authorized catalog.
 
-MCP capabilities and built-in tools marked `deferred` (managed-file read/write/edit, file-library and
-workspace tools, Skill creation/installation/adaptation, Office operations, Health, Reminders,
-Calendar, Location, SSH, image generation and Agent management) register as upstream `deferred`
-tools. The system prompt's Tools On Demand section names each deferred built-in tool of the turn,
-because the model searches only for names it knows exist. Upstream `tool_search`
+MCP capabilities and built-in tools marked `deferred` (workspace search/folder creation, file-library
+search/read/management, Skill creation/installation/adaptation/inventory, Office operations, Health,
+Reminders, Calendar, Location, SSH, desktop dispatch, HTTP requests, file downloads, image
+generation, and Agent/MCP management) register as upstream `deferred` tools. Core file tools
+(`read_file`, `write_file`, `edit_file`, `search_file_content`, `list_workspace`,
+`transcribe_audio`), web search/fetch, `run_js`, `ask_user_question`, `load_workflow`, and bound
+Skill readers remain directly exposed. The system prompt's Tools On Demand section names each
+deferred built-in tool of the turn, because the model searches only for names it knows exist. Upstream `tool_search`
 ranks names, descriptions and parameter metadata with BM25, then loads matching real tools for the next model
 request through `control.addTools`. The default result limit is eight; the query must be nonempty.
 Loaded tools remain available in that Pi conversation, including after compaction, so the prompt
@@ -247,6 +250,39 @@ Configuration changes therefore still affect the next turn only.
 Mobile exposes no shell, device working directory, dynamic extension loader, or unrestricted filesystem.
 Code Mode can call only the authorized application tools; scripts have no direct network, device,
 or filesystem access.
+
+## Delegated Subagent Capabilities
+
+Subagents run through the same Host turn-preparation pipeline under an explicit delegated scope rather
+than inheriting the full main-conversation catalog:
+
+- **Main-conversation exclusions (`delegatable: false`)**: app and Agent configuration (`agent_*`,
+  `mcp_*`, `list_installed_skills`), Skill-library mutations (`create_skill`, `find_skills`,
+  `install_skill`, `adapt_skill`), structural global file-library writes (`library_create_folder`,
+  `library_move_item`, `library_rename_item`, `library_trash_item`, `library_restore_item`), SSH
+  (`ssh_*`), desktop dispatch (`desktop_*`), Android phone control (`phone_*`), direct user questions
+  (`ask_user_question`), recursive subagent orchestration, and the interactive UI card prompt
+  (`openui-lang`) are omitted on both normal execution and crash recovery.
+- **Read-only delegation (`read_only: true`)**: keeps only `effect: 'read'` capabilities, bound
+  Skill readers, `load_workflow` for plugins with surviving read tools, and pure-compute `run_js`
+  (managed binary output writes and automatic MCP result file-library writes are suppressed).
+- **Explicit context transfer & priming**: fresh subagents (`fork: false`) may receive parent-
+  authorized `file_entry_ids` (validated against the parent's turn resource ledger or workspace
+  before child session creation, with a minimal `## Shared Files` metadata manifest surfaced in the
+  child prompt) and up to eight deferred tool names via `tools` (including MCP tools) to expose
+  eagerly on round one after all policy filters run.
+- **Inherited history (`fork: true`)**: inherits the parent branch's latest valid compaction
+  checkpoint, post-checkpoint history, referenced file grants (retained even after the child creates
+  its own compaction checkpoint), and the parent's point-in-time active Skill receipts and loaded
+  plugin workflow guides (including loads completed earlier in the same parent turn).
+- **Private session isolation & fail-closed continuation**: public chat submission, edit, retry,
+  fork, and turn-deletion endpoints refuse private subagent sessions; continuations restore the
+  canonical host-validated delegation record persisted in the settled `subagent` receipt and fail
+  closed if it cannot be verified.
+- **Approval identity**: external write or consent approvals triggered by a subagent surface in the
+  main chat dock (with task subtitle and exact aggregate pending approval count across waiting
+  subagents) and background reply notification labeled with the originating subagent's task
+  description across suspend and resume.
 
 ## Controlled File Ledger
 
@@ -1080,17 +1116,20 @@ background execution or recovery after the operating system terminates the app.
 ## MCP Connection Management
 
 `mcp_list_servers`, `mcp_get_server`, `mcp_create_server`, and `mcp_update_server` are deferred
-application tools. Reads are automatic; writes follow the Agent's existing approval preference.
-They use the same saved connections and mutation owner as the MCP settings page, so endpoint or
-header changes retire the previous authenticated connection and release a replaced OAuth grant.
-Successful writes invalidate the connection Data API queries even without a visible chat subscriber.
+application tools. Reads are automatic; writes always require approval (`autoApprovalEligible:
+false`) and are not promoted by the Agent's global `auto` mode. They use the same saved connections
+and mutation owner as the MCP settings page, so endpoint or header changes retire the previous
+authenticated connection and release a replaced OAuth grant. Successful writes invalidate the
+connection Data API queries even without a visible chat subscriber.
 
 Creation supports remote Streamable HTTP configuration only: name, HTTP(S) endpoint, optional
 static headers, enablement and disabled tool names. An omitted enablement keeps the existing
 disabled-by-default creation behavior. Mobile does not install or run stdio executables.
 Updates require a fresh `updatedAt`; the write transaction rejects concurrent changes. Unspecified
-fields stay unchanged; supplying `headers` replaces the whole map. These tools cannot create
-OAuth grants, configure bundled plugin authorizations, or bind a connection to an Agent.
+fields stay unchanged, except changing `endpointUrl` clears stored headers (alongside OAuth grants)
+unless `headers` is explicitly supplied; supplying `headers` replaces the whole map. These tools
+cannot create OAuth grants, configure bundled plugin authorizations, or bind a connection to an
+Agent.
 
 Receipts expose endpoint origin, header names, enablement and version metadata, never full URLs,
 header values or OAuth references. Saving does not verify connectivity, authentication or execution.
@@ -1166,8 +1205,10 @@ that binding version (or explicit `null` for creation), rechecks it in the write
 preserves every unrelated binding and per-tool override. New bindings start at `ask`; existing
 denials are preserved. A disabled server stays disabled. Binding changes invalidate the Agent's
 binding query and enter subsequent tool catalogs; they do not expand the active turn's snapshot.
-These three tools are deferred, with automatic reads and the existing Agent approval preference
-for writes. They do not configure connections or perform external authorization.
+These three tools are deferred, with automatic reads. `agent_set_avatar` follows the Agent's
+approval preference, while `agent_set_mcp_binding` always requires approval
+(`autoApprovalEligible: false`) and is not promoted by global `auto` mode. They do not configure
+connections or perform external authorization.
 Validation, resource and persistence failures use the Runtime's call-failure envelope so Pi,
 Code Mode and transcript projection all preserve the failed outcome. Failure messages remain
 sanitized and uncertain writes require reading current state before another write.

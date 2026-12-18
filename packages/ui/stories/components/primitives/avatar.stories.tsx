@@ -1,5 +1,5 @@
 import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
-import { Avatar } from '@cherrystudio/ui/components';
+import { Avatar, AvatarMirror, AvatarNamePill } from '@cherrystudio/ui/components';
 import type { Meta, StoryObj } from '@storybook/react-native';
 import { ScrollView, Text, View } from 'react-native';
 import { ScopedTheme } from 'uniwind';
@@ -36,6 +36,20 @@ function ThemePreview({
             <Avatar accessibilityLabel="Large rounded workspace" shape="rounded" size={56}>
               <Avatar.Fallback>WS</Avatar.Fallback>
             </Avatar>
+          </View>
+        </View>
+
+        <View className="gap-3">
+          <Text className="text-sm font-medium text-muted-foreground">Floating Name Pill</Text>
+          <View className="items-center rounded-2xl bg-secondary p-4">
+            <AvatarNamePill.Stack avatar={<AvatarMirror accessibilityLabel="Today" emoji="🧢" />}>
+              <AvatarNamePill name="Today" />
+            </AvatarNamePill.Stack>
+          </View>
+          <View className="flex-row flex-wrap items-center gap-3">
+            <AvatarNamePill name="A" />
+            <AvatarNamePill name="默认助手" />
+            <AvatarNamePill name="Very Long Assistant Name That Ellipsizes Cleanly" />
           </View>
         </View>
       </View>

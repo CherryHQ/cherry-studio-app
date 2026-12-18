@@ -1,6 +1,15 @@
 import type { MarkdownBlockRenderer } from '@cherrystudio/ui/components';
 import { normalizeLatexDelimiters, splitMarkdownBlocks } from '@cherrystudio/ui/markdown';
-import { createContext, lazy, Suspense, use, useMemo, type PropsWithChildren } from 'react';
+import {
+  createContext,
+  lazy,
+  Suspense,
+  use,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  type PropsWithChildren,
+} from 'react';
 
 import {
   MessageBlockContext,
@@ -10,16 +19,48 @@ import {
 } from '@/frontend/components/Message';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 
+import type { CardHost } from '../../GenerativeUI';
 import { CardLoading } from '../../GenerativeUI/CardLoading';
-import type { CardHost } from '../../GenerativeUI/ContinueAnswer';
 import { getMessageTokenUsage } from '../utils/messageUsage';
 import { useAssistantMessageActions } from './AssistantMessageActionsProvider';
 
 const pending = <CardLoading />;
 const Card = lazy(async () => ({ default: (await import('../../GenerativeUI')).GenerativeUI }));
 
+type HistoryStore = {
+  read: () => readonly MessageListItem[];
+  subscribe: (listener: () => void) => () => void;
+};
+
 const emptyHistory: readonly MessageListItem[] = [];
-const History = createContext(emptyHistory);
+const emptyHistoryStore: HistoryStore = {
+  read: () => emptyHistory,
+  subscribe: () => () => {},
+};
+const History = createContext<HistoryStore>(emptyHistoryStore);
+
+function createHistoryStore(initial: readonly MessageListItem[]) {
+  let current = initial;
+  let published = initial;
+  const listeners = new Set<() => void>();
+  return {
+    read: () => current,
+    record(next: readonly MessageListItem[]) {
+      current = next;
+    },
+    publish() {
+      if (published === current) return;
+      published = current;
+      for (const listener of listeners) listener();
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
 
 function scope(sessionId: string, messageId: string, partKey: string, blockKey: string) {
   return JSON.stringify([sessionId, messageId, partKey, blockKey]);
@@ -68,7 +109,7 @@ function NativeCard({
   messageId: string;
   partKey: string;
 }) {
-  const messages = use(History);
+  const history = use(History);
   const { copyAssistantMessage, shareAssistantMessage } = useAssistantMessageActions();
   const host = useMemo<CardHost>(
     () => ({
@@ -80,7 +121,8 @@ function NativeCard({
         }
       },
       usage: (limit) =>
-        messages
+        history
+          .read()
           .filter((m) => m.role === 'assistant' && m.status === 'success')
           .slice(-limit)
           .flatMap((m) => {
@@ -91,9 +133,10 @@ function NativeCard({
                 : undefined);
             return totalTokens !== undefined ? [totalTokens] : [];
           }),
-      previous: () => previousCard(messages, sessionId, messageId),
+      previous: () => previousCard(history.read(), sessionId, messageId),
+      subscribeHistory: history.subscribe,
     }),
-    [copyAssistantMessage, shareAssistantMessage, messages, sessionId, messageId],
+    [copyAssistantMessage, history, messageId, sessionId, shareAssistantMessage],
   );
   return (
     <Card {...block} host={host} scope={scope(sessionId, messageId, partKey, block.blockKey)} />
@@ -117,9 +160,16 @@ export function ChatMessageBlocks({
   sessionId,
   messages = emptyHistory,
 }: PropsWithChildren<{ sessionId?: string; messages?: readonly MessageListItem[] }>) {
+  const [history] = useState(() => createHistoryStore(messages));
+  // Cards mounting in the same commit read this render's snapshot directly;
+  // publish wakes waiting cards that mounted from an earlier commit.
+  history.record(messages);
+  useLayoutEffect(() => {
+    history.publish();
+  }, [history, messages]);
   const blocks = useMemo(() => (sessionId ? localBlocks(sessionId) : undefined), [sessionId]);
   return (
-    <History value={messages}>
+    <History value={history}>
       <MessageBlockContext value={blocks}>{children}</MessageBlockContext>
     </History>
   );

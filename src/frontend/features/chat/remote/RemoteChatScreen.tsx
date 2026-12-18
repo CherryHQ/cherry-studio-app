@@ -2,7 +2,15 @@ import type { CherryIpState } from '@cherrystudio/cherry-avatar';
 import { ContentState } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
 import { router, useLocalSearchParams } from 'expo-router';
-import { type ComponentProps, type RefObject, createContext, use, useMemo, useState } from 'react';
+import {
+  type ComponentProps,
+  type RefObject,
+  createContext,
+  use,
+  useCallback,
+  useMemo,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, type ViewInstance } from 'react-native';
 
@@ -13,8 +21,10 @@ import {
   useResolvedConversationAgent,
 } from '@/frontend/appShell/conversation';
 import {
+  type RemoteConversationSource,
   remoteDraftKey,
   useConversation,
+  useRemoteAgentAvatarUri,
   useRemoteConversationSource,
 } from '@/frontend/appShell/conversation/remote';
 import { MainHeaderView } from '@/frontend/appShell/header';
@@ -24,7 +34,8 @@ import {
   type RemoteChatTarget,
 } from '@/frontend/appShell/navigation/chat';
 import { useSidebarPresence } from '@/frontend/appShell/sidebar';
-import { AgentPickerSheet } from '@/frontend/components/AgentPicker';
+import { type AgentPickerItem, AgentPickerSheet } from '@/frontend/components/AgentPicker';
+import { AgentAvatar } from '@/frontend/components/Avatar';
 
 import { ChatScreenFrame } from '../components/ChatScreenFrame';
 import { RemoteConversationBody, useRemoteConversation } from './RemoteConversationBody';
@@ -91,6 +102,36 @@ function UnresolvedRemoteHeader(props: {
   return <MainHeaderView {...props} />;
 }
 
+function RemoteAgentPickerAvatar({
+  agent,
+  enabled,
+  source,
+  size,
+}: {
+  agent: AgentPickerItem;
+  enabled: boolean;
+  source: RemoteConversationSource;
+  size: number;
+}) {
+  // Pass source.state explicitly because BottomSheet portals outside ConversationSourceBoundary,
+  // and pause reads while the retained sheet is dismissed so queued picker reads never starve chat.
+  const remoteAvatarUri = useRemoteAgentAvatarUri(
+    agent.remoteAvatar,
+    source.catalog,
+    source.state,
+    enabled,
+  );
+  return (
+    <AgentAvatar
+      avatar={agent.avatar}
+      emoji={agent.emoji}
+      name={agent.name}
+      size={size}
+      uri={remoteAvatarUri ?? agent.avatarUri}
+    />
+  );
+}
+
 const HeaderContext = createContext<{
   agent?: AgentSummary;
   agents: ComponentProps<typeof AgentPickerSheet>['catalog'];
@@ -103,18 +144,42 @@ function RemoteHeader(props: {
   selection?: { selectedCount: number; onExit(): void };
 }) {
   const { agent, agents, navigation } = use(HeaderContext)!;
+  const source = useRemoteConversationSource();
+  const remoteAvatarUri = useRemoteAgentAvatarUri(
+    agent?.remoteAvatar,
+    source.catalog,
+    source.state,
+  );
+  const headerAgent = useMemo(
+    () =>
+      agent && remoteAvatarUri && agent.avatarUri !== remoteAvatarUri
+        ? { ...agent, avatarUri: remoteAvatarUri }
+        : agent,
+    [agent, remoteAvatarUri],
+  );
   const [pickerOpen, setPickerOpen] = useState(false);
-  if (!navigation) return <MainHeaderView {...props} agent={agent} />;
+  const agentId = agent?.id;
+  const handleNewChat = useCallback(() => {
+    navigation?.startNewChat(agentId);
+  }, [agentId, navigation]);
+  const handleAgentPress = useCallback(() => {
+    Keyboard.dismiss();
+    setPickerOpen(true);
+  }, []);
+  const renderPickerAvatar = useCallback(
+    (item: AgentPickerItem, size: number) => (
+      <RemoteAgentPickerAvatar agent={item} enabled={pickerOpen} source={source} size={size} />
+    ),
+    [pickerOpen, source],
+  );
+  if (!navigation) return <MainHeaderView {...props} agent={headerAgent} />;
   return (
     <>
       <MainHeaderView
         {...props}
-        agent={agent}
-        onNewChat={() => navigation.startNewChat(agent?.id)}
-        onAgentPress={() => {
-          Keyboard.dismiss();
-          setPickerOpen(true);
-        }}
+        agent={headerAgent}
+        onNewChat={handleNewChat}
+        onAgentPress={handleAgentPress}
       />
       <AgentPickerSheet
         testID="main-header-agent-picker"
@@ -123,6 +188,7 @@ function RemoteHeader(props: {
         open={pickerOpen}
         onClose={() => setPickerOpen(false)}
         onSelect={navigation.selectAgent}
+        renderAvatar={renderPickerAvatar}
       />
     </>
   );

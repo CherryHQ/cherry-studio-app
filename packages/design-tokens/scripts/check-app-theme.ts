@@ -44,6 +44,8 @@ const colorLiteralAllowlist: Record<string, string> = {
     'artwork: keep the fixed welcome mark colors aligned with the supplied vector',
   'packages/ui/src/components/avatar/cherry-ip-avatar.tsx':
     'artwork: celebratory star accent gold (#FFB62E) from the Cherry IP vector spec',
+  'src/backend/services/phoneControl/phoneAvatar.ts':
+    'artwork: Android overlay mirrors the Cherry IP avatar’s fixed gold celebration stars',
 };
 
 const forbiddenPatterns = [

@@ -326,6 +326,10 @@ jest.mock('expo-router', () => ({
   useRouter: () => ({ push: jest.fn() }),
 }));
 
+jest.mock('expo-router/react-navigation', () => ({
+  useHeaderHeight: () => 0,
+}));
+
 jest.mock('@/frontend/appShell/header', () => ({ MainHeader: () => null }));
 jest.mock('@/frontend/appShell/sidebar', () => ({ useSidebarPresence: () => 'closed' }));
 
@@ -405,6 +409,12 @@ jest.mock('@/frontend/hooks/file', () =>
 );
 
 jest.mock('../components/FileWorkspaceSheet', () => ({ FileWorkspaceSheet: () => null }));
+
+jest.mock('../hooks/useSessionDesktopTasks', () => ({
+  SessionDesktopTasksProvider: ({ children }: { children?: React.ReactNode }) => children,
+}));
+
+jest.mock('../components/DesktopTaskQuickBar', () => ({ DesktopTaskQuickBar: () => null }));
 
 jest.mock('../components/LocalRuntimeStatus', () => ({ LocalRuntimeStatus: () => null }));
 

@@ -7,8 +7,10 @@ import {
   useIsStreaming,
   useTriggerAction,
 } from '@openuidev/react-lang';
-import { createContext, use, useRef, useState } from 'react';
+import { createContext, use, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 
 import { ChatContinuationContext } from '../../context/ChatContinuationContext';
 import type { CardSource } from './inputState';
@@ -25,6 +27,7 @@ function plainLabel(value: string) {
 
 export type CardHost = {
   previous?: () => CardSource | undefined;
+  subscribeHistory?: (listener: () => void) => () => void;
   usage: (limit: number) => number[];
   copy: (text: string) => Promise<void>;
   share: () => void;
@@ -72,7 +75,7 @@ export function useCardActions(fields: Field[], host: CardHost | undefined, enab
   const [result, setResult] = useState<Submission>();
   const submissionText = useSubmissionText();
   const available = enabled && !!continuation && !continuation.busy;
-  function onAction(event: ActionEvent) {
+  const onAction = useCommittedCallback((event: ActionEvent) => {
     if (!available || !continuation || inFlight.current) return;
     if (event.type === 'ShareAnswer') return host?.share();
     if (event.type === 'open_url') {
@@ -99,20 +102,22 @@ export function useCardActions(fields: Field[], host: CardHost | undefined, enab
       .finally(() => {
         inFlight.current = false;
       });
-  }
-  return { onAction, value: { fields, enabled: available, result } };
+  });
+  const value = useMemo(
+    () => ({ fields, enabled: available, result }),
+    [available, fields, result],
+  );
+  return { onAction, value };
 }
 
 function ActionButton({
   label,
   plan,
   variant,
-  message,
 }: {
   label: string;
   plan?: ActionPlan;
   variant?: 'primary' | 'secondary';
-  message?: string;
 }) {
   const { t } = useTranslation();
   const form = useFormValidation();
@@ -132,8 +137,9 @@ function ActionButton({
         (step.type === 'run' && step.refType === 'mutation'),
     ) ?? [];
   const intent = outbound[0];
-  const request = intent?.type === 'continue_conversation' ? intent.message : message;
-  const context = intent?.type === 'continue_conversation' ? intent.context : undefined;
+  const continuation = intent?.type === 'continue_conversation' ? intent : undefined;
+  const request = continuation?.message ?? (plan ? undefined : label);
+  const context = continuation?.context;
   const text =
     request && submissionText(fields, (key) => getValue(undefined, key), request, context);
   const sent = !!text && text === result?.text && result.status === 'sent';
@@ -149,9 +155,8 @@ function ActionButton({
     (submitting && invalid) ||
     (!!request && !text);
   if (outbound.length > 1 || (plan && !plan.steps.length)) return null;
-  let caption = label;
+  let caption = request ?? label;
   let detail = contextText(context);
-  if (intent?.type === 'continue_conversation') caption = intent.message;
   if (intent?.type === 'open_url') {
     if (!/^https:\/\//i.test(intent.url)) return null;
     detail = intent.url;
@@ -193,19 +198,8 @@ export function CardButton({
   props: { label: string; action?: unknown; variant?: 'primary' | 'secondary' };
 }) {
   // The action schema describes the wire value. Renderer evaluates it to a plan.
-  if (props.action === undefined) return <ActionButton label={props.label} message={props.label} />;
+  if (props.action === undefined) return <ActionButton label={props.label} />;
   const plan = props.action as ActionPlan | null;
   if (!Array.isArray(plan?.steps)) return null;
   return <ActionButton label={props.label} plan={plan} variant={props.variant} />;
-}
-
-export function ContinueAnswer({ title }: { title: string }) {
-  const { t } = useTranslation();
-  if (!use(ChatContinuationContext)) return null;
-  return (
-    <ActionButton
-      label={t('chat.interactive.submit')}
-      message={t('chat.interactive.continue', { title: plainLabel(title) })}
-    />
-  );
 }

@@ -6,15 +6,15 @@ import { CardContainer } from '../../layout/card-container';
 import { KEYBOARD_CLEARANCE_GAP } from '../../layout/keyboard-geometry';
 import { KeyboardSpacer } from '../../layout/keyboard-spacer';
 import { SHEET_GEOMETRY, SHEET_SURFACE_STYLE } from '../../layout/sheet-geometry';
-import { INLINE_SCROLL_INSETS } from '../../layout/spacing';
 import { BackgroundPressExclusion } from '../background-press';
 import { Skeleton } from '../skeleton';
 import { Typography } from '../typography';
 
 const TOP_CLEARANCE_OFFSET = 72;
 const MIN_SHEET_HEIGHT = 240;
+const INLINE_LOADING_STYLE = { minHeight: 180 } as const;
 
-// Keep the title and action reachable while a long form scrolls inside the chat.
+// Let the transcript own vertical scrolling so inline cards never fight or trap list drags.
 export function InlineCard({
   busy = false,
   children,
@@ -27,9 +27,6 @@ export function InlineCard({
   footer?: ReactNode;
   loadingLabel?: string;
 }>) {
-  const { height } = useWindowDimensions();
-  const { top, bottom } = useSafeAreaInsets();
-  const maxHeight = Math.max(120, Math.min(560, Math.round((height - top - bottom) / 2)));
   return (
     <CardContainer bordered className="gap-3">
       {loadingLabel ? (
@@ -39,7 +36,7 @@ export function InlineCard({
           accessibilityLabel={loadingLabel}
           accessibilityState={{ busy: true }}
           className="justify-between gap-3"
-          style={{ minHeight: Math.min(maxHeight, 180) }}
+          style={INLINE_LOADING_STYLE}
         >
           <Typography.Description>{loadingLabel}</Typography.Description>
           <Skeleton className="h-4 w-2/3 rounded-md" />
@@ -49,23 +46,13 @@ export function InlineCard({
       ) : (
         <>
           <Typography.Heading>{title}</Typography.Heading>
-          <ScrollView
-            contentContainerStyle={INLINE_SCROLL_INSETS.content}
-            nestedScrollEnabled
-            alwaysBounceVertical={false}
-            keyboardDismissMode="on-drag"
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator
-            style={{ ...INLINE_SCROLL_INSETS.viewport, maxHeight }}
+          <View
+            pointerEvents={busy ? 'none' : 'auto'}
+            accessibilityElementsHidden={busy}
+            importantForAccessibility={busy ? 'no-hide-descendants' : 'auto'}
           >
-            <View
-              pointerEvents={busy ? 'none' : 'auto'}
-              accessibilityElementsHidden={busy}
-              importantForAccessibility={busy ? 'no-hide-descendants' : 'auto'}
-            >
-              {children}
-            </View>
-          </ScrollView>
+            {children}
+          </View>
           {busy ? <Skeleton className="h-4 w-2/3 rounded-md" /> : null}
           {footer}
         </>

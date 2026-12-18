@@ -3,7 +3,7 @@
 Status: **Mobile declares published `@cherrystudio/ai-core@2.6.4` and
 `@cherrystudio/ai-sdk-provider@0.1.15`; Expo and device acceptance
 of those artifacts is pending. Mobile does not mirror Desktop's conversation Runtime.
-Mobile consumes `@cherrystudio/provider-registry@0.10.2` for catalog schemas, queries, and trusted
+Mobile consumes `@cherrystudio/provider-registry@0.10.4` for catalog schemas, queries, and trusted
 provider data. Mobile retains its loader, product extensions, and persisted-data projection.
 The registry compatibility baseline is `2.1.11`; device acceptance is separate from package
 and Metro checks.**
@@ -99,7 +99,7 @@ by itself is not a reason to change the Mobile graph.
 
 ## Published Provider Registry
 
-`@cherrystudio/provider-registry@0.10.2` supplies pure schemas, reasoning rules, and `createRegistry`
+`@cherrystudio/provider-registry@0.10.4` supplies pure schemas, reasoning rules, and `createRegistry`
 through its root entry. Mobile bundles trusted providers through `./data/providers`; the `./node`
 filesystem loader and the complete model catalog stay outside the application bundle. Test-only
 fixtures use the package's JSON exports.
@@ -110,7 +110,7 @@ OAuth metadata, adapter differences, and legacy flags. `providerRegistryProjecti
 existing persisted endpoint and feature shapes. Portable URL rules live in the existing
 `@cherrystudio/universal/utils/url` owner. Mobile does not retain the upstream source or generator.
 
-The `0.10.2` upgrade adds Google `gemini-nano-banana-3` with `8K` resolution, `background`
+The `0.10.4` upgrade adds dedicated reasoning effort inference and catalog definitions for `gpt-6.3-astra` (omitting unsupported `none` effort and restricting efforts to `low`/`medium`/`high`/`xhigh`/`max`). The `0.10.2` upgrade adds Google `gemini-nano-banana-3` with `8K` resolution, `background`
 (`auto`/`transparent`/`opaque`), `outputFormat` (`auto`/`svg`), and an `upscale` mode
 (`requirePrompt: false`, `maxInputImages: 14`), consumed across `AiService`, `ai-runtime`, and
 `paintingGenerationStrategy`. The `0.10.1` upgrade aligns Seedream 5.5's `addWatermark` default to `false` (matching Mobile's

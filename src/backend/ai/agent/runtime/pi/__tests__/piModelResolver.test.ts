@@ -143,6 +143,108 @@ describe('Pi model resolver', () => {
     resolver = createPiModelResolver();
   });
 
+  test.each(['none', 'medium'] as const)(
+    'recovers a rejected gpt-6-sol effort %s and remembers only the rejected request shape',
+    async (reasoningEffort) => {
+      const endpoint = ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS;
+      const modelId = 'gpt-6-sol';
+      const providerId = 'test-provider';
+      const [registryModel] = providerRegistryService.resolveModels(providerId, [modelId]);
+      mockGetModelById.mockResolvedValue(
+        makeModel(endpoint, {
+          ...registryModel,
+          modelId,
+          apiModelId: modelId,
+          providerId,
+          id: `${providerId}::${modelId}`,
+          endpointTypes: [endpoint],
+        }),
+      );
+      const requests: Record<string, unknown>[] = [];
+      const { bindPiStream } =
+        jest.requireActual<typeof import('../piApiAdapters')>('../piApiAdapters');
+      async function send(host: string, toolCount: number, reject: boolean) {
+        mockGetProviderById.mockResolvedValue(
+          makeProvider(endpoint, `https://${host}.test/v1`, 'openai-compatible'),
+        );
+        mockBindPiStream.mockImplementationOnce((adapter, binding) =>
+          bindPiStream(
+            {
+              ...adapter,
+              loadStreamSimple: async () =>
+                streamOpenaiCompletions as Awaited<ReturnType<typeof adapter.loadStreamSimple>>,
+            },
+            {
+              ...binding,
+              fetch: async (_url, init) => {
+                const body = JSON.parse(String(init?.body));
+                requests.push(body);
+                if (reject && 'reasoning_effort' in body) {
+                  return new Response(
+                    JSON.stringify({
+                      error: {
+                        type: 'invalid_request_error',
+                        param: 'reasoning_effort',
+                        message: 'Rejected',
+                      },
+                    }),
+                    {
+                      status: 400,
+                      headers: { 'content-type': 'application/json' },
+                    },
+                  );
+                }
+                const event = {
+                  id: 'fixture',
+                  object: 'chat.completion.chunk',
+                  created: 1,
+                  model: modelId,
+                  choices: [{ index: 0, delta: { content: 'OK' }, finish_reason: 'stop' }],
+                };
+                return new Response(`data: ${JSON.stringify(event)}\n\ndata: [DONE]\n\n`, {
+                  headers: { 'content-type': 'text/event-stream' },
+                });
+              },
+            },
+          ),
+        );
+        const resolution = await resolver.resolveModel(
+          { modelId, providerId },
+          { reasoningEffort },
+          'session-1',
+        );
+        const stream = await resolution.streamFn(
+          resolution.model,
+          normalizeContext({
+            systemPrompt: 'Help.',
+            messages: [{ role: 'user', content: 'Hello', timestamp: 1 }],
+            tools: Array.from({ length: toolCount }, (_, i) => ({
+              name: `tool_${i}`,
+              description: 'Test',
+              parameters: { type: 'object', properties: {} },
+            })),
+          }),
+          { reasoning: reasoningEffort === 'none' ? undefined : reasoningEffort },
+        );
+        return stream.result();
+      }
+      const result = await send('relay', 8, true);
+      expect(requests[0]).toMatchObject({ model: modelId, reasoning_effort: reasoningEffort });
+      expect(requests[0].tools).toHaveLength(8);
+      expect(result).toMatchObject({ stopReason: 'stop', content: [{ type: 'text', text: 'OK' }] });
+      const expected = { ...requests[0] };
+      delete expected.reasoning_effort;
+      expect(requests[1]).toEqual(expected);
+      await send('relay', 8, true);
+      await send('relay', 0, false);
+      await send('supported', 8, false);
+      expect(requests).toHaveLength(5);
+      expect(requests[2]).toEqual(expected);
+      expect(requests[3].reasoning_effort).toBe(reasoningEffort);
+      expect(requests[4].reasoning_effort).toBe(reasoningEffort);
+    },
+  );
+
   test('reads a renamed Responses PDF only at the attached revision', async () => {
     const endpoint = ENDPOINT_TYPE.OPENAI_RESPONSES;
     mockGetProviderById.mockResolvedValue(
@@ -2832,6 +2934,112 @@ describe('Pi model resolver', () => {
     expect(unknownPreflight.configuredContextWindow).toBeUndefined();
     expect(unknownPreflight.configuredMaxOutputTokens).toBeUndefined();
   });
+
+  test.each([
+    {
+      apiModelId: 'openai/gpt-6.3-astra',
+      baseUrl: 'https://open.cherryin.ai/v1',
+      emptyCatalog: false,
+      endpointType: ENDPOINT_TYPE.OPENAI_RESPONSES,
+      expectedLowPayload: { reasoning: { effort: 'low' } },
+      providerId: 'cherryin',
+    },
+    {
+      apiModelId: 'openai/gpt-6.3-astra',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      emptyCatalog: false,
+      endpointType: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+      expectedLowPayload: { reasoning: { effort: 'low' } },
+      providerId: 'openrouter',
+    },
+    {
+      apiModelId: 'gpt-6.3-astra',
+      baseUrl: 'https://relay.example.com/v1',
+      emptyCatalog: true,
+      endpointType: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+      expectedLowPayload: { reasoning_effort: 'low' },
+      providerId: 'custom-provider',
+    },
+    {
+      apiModelId: 'gpt-6.3-astra@openai',
+      baseUrl: 'https://gateway.example.com/v1',
+      emptyCatalog: true,
+      endpointType: ENDPOINT_TYPE.OPENAI_RESPONSES,
+      expectedLowPayload: { reasoning: { effort: 'low' } },
+      providerId: 'enterprise',
+    },
+  ])(
+    'omits unsupported reasoning.effort=none on $providerId ($apiModelId, emptyCatalog=$emptyCatalog)',
+    async ({ apiModelId, baseUrl, emptyCatalog, endpointType, expectedLowPayload, providerId }) => {
+      if (emptyCatalog) {
+        providerRegistryService.installRemoteSnapshot(
+          providerRegistryService.parseRemoteSnapshot({
+            models: { version: 'empty-astra-pi-test', models: [] },
+            providerModels: { version: 'empty-astra-pi-test', overrides: [] },
+          }),
+        );
+      }
+
+      const adapterFamily =
+        endpointType === ENDPOINT_TYPE.OPENAI_RESPONSES ? 'openai-responses' : 'openai-compatible';
+      const provider = makeProvider(endpointType, baseUrl, adapterFamily);
+      provider.id = providerId;
+      mockGetProviderById.mockResolvedValue(provider);
+
+      const [resolvedRegistryModel] = providerRegistryService.resolveModels(providerId, [
+        apiModelId,
+      ]);
+      const model = makeModel(endpointType, {
+        ...resolvedRegistryModel,
+        apiModelId,
+        endpointTypes: [endpointType],
+        id: `${providerId}::${apiModelId}`,
+        modelId: apiModelId,
+        providerId,
+      });
+      mockGetResolvedModelById.mockResolvedValueOnce({
+        limitSources: { contextWindow: 'catalog', maxOutputTokens: 'catalog' },
+        model,
+      });
+
+      const resolver = createPiModelResolver({
+        resolveAuth: async () => undefined,
+      });
+      await resolver.resolveModel(
+        { modelId: apiModelId, providerId },
+        { reasoningEffort: 'none' },
+        'session-1',
+      );
+
+      const requestParameters = mockBindPiStream.mock.calls.at(-1)?.[1].requestParameters;
+      expect(requestParameters?.selection).toBe('none');
+      expect(requestParameters?.model.reasoning?.selectableEfforts).not.toContain('none');
+      expect(requestParameters?.model.reasoning?.selectableEfforts).toEqual(
+        expect.arrayContaining(['low', 'medium', 'high', 'xhigh', 'max']),
+      );
+      const api =
+        endpointType === ENDPOINT_TYPE.OPENAI_RESPONSES ? 'openai-responses' : 'openai-completions';
+      const payload = applyPiRequestParameters(
+        { model: 'mock-id', reasoning: { effort: 'none' }, reasoning_effort: 'none' },
+        api,
+        requestParameters!,
+        undefined,
+        undefined,
+      );
+      expect(payload).not.toHaveProperty('reasoning_effort');
+      expect(payload).not.toHaveProperty('reasoningEffort');
+      expect(payload).not.toHaveProperty('reasoning');
+
+      const lowPayload = applyPiRequestParameters(
+        { model: 'mock-id' },
+        api,
+        { ...requestParameters!, selection: 'low' },
+        undefined,
+        undefined,
+      );
+      expect(lowPayload).toMatchObject(expectedLowPayload);
+    },
+  );
 });
 
 function makeProvider(

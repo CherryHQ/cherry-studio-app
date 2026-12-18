@@ -1,5 +1,8 @@
 import type { AiFailureReason } from '@/shared/contracts/aiFailure';
-import { readProviderErrorDiagnostics } from '@/shared/utils/providerDiagnostics';
+import {
+  diagnosticProviderCode,
+  readProviderErrorDiagnostics,
+} from '@/shared/utils/providerDiagnostics';
 
 const AI_FAILURE_TITLE_KEYS = {
   auth: 'chat.errorPart.reason.auth',
@@ -60,6 +63,25 @@ export type AiFailureDetail = {
   responseBody?: string;
 };
 
+export function readProviderFailureSummary(data: AiFailureData) {
+  const source = readRecord(data.source);
+  if (source?.layer !== 'provider') return undefined;
+  const context = readRecord(data.context);
+  const provider = readProviderErrorDiagnostics(
+    readText(context?.responseBody),
+    readText(data.message),
+  );
+  const sourceCode = diagnosticProviderCode(source.code);
+  return {
+    ...provider,
+    status: readInteger(context?.statusCode),
+    code:
+      provider.providerCode ??
+      provider.providerType ??
+      (sourceCode && !PLACEHOLDER_SOURCE_CODES.has(sourceCode) ? sourceCode : undefined),
+  };
+}
+
 /**
  * Diagnostic detail for the error sheet, read from the persisted failure
  * snapshot. Only facts that exist become rows, in a fixed reading order.
@@ -71,8 +93,7 @@ export function readAiFailureDetail(data: AiFailureData): AiFailureDetail {
   const sourceCode = readText(source?.code);
   const message = readText(data.message);
   const responseBody = readText(context?.responseBody);
-  const provider =
-    layer === 'provider' ? readProviderErrorDiagnostics(responseBody, message) : undefined;
+  const provider = readProviderFailureSummary(data);
   const providerCode = provider?.providerCode;
   const displaySourceCode =
     provider && (sourceCode === undefined || PLACEHOLDER_SOURCE_CODES.has(sourceCode))
@@ -96,6 +117,7 @@ export function readAiFailureDetail(data: AiFailureData): AiFailureDetail {
   addFact('chat.errorPart.detail.name', readText(source?.name) ?? readText(data.name));
   addFact('chat.errorPart.detail.stage', readText(context?.stage));
   addFact('chat.errorPart.detail.status', readInteger(context?.statusCode));
+  addFact('chat.errorPart.detail.parameter', provider?.parameter);
   addFact('chat.errorPart.detail.provider', readText(context?.providerId));
   addFact('chat.errorPart.detail.model', readText(context?.modelId));
   addFact('chat.errorPart.detail.protocol', readText(context?.protocol));
