@@ -22,8 +22,8 @@ import { useTranslation } from 'react-i18next';
 
 import { ErrorBoundary } from '@/frontend/components/ErrorBoundary';
 
+import { type CardHost, CardActions, useCardActions } from './cardActions';
 import { CardLoading } from './CardLoading';
-import { type CardHost, CardActions, ContinueAnswer, useCardActions } from './ContinueAnswer';
 import { inputState, savedCard } from './inputState';
 import { library } from './library';
 import { type Field, MAX_PROGRAM_SOURCE_LENGTH, programStatements, readProgram } from './program';
@@ -89,15 +89,7 @@ const loading = <CardLoading />;
 
 // The last chunk may also introduce a new binding. Keep earlier content
 // mounted while OpenUI initializes its value, even after the fence closes.
-function BoundContent({
-  fields,
-  title,
-  canSubmit,
-}: {
-  fields: Field[];
-  title: string;
-  canSubmit: boolean;
-}) {
+function BoundContent({ fields, title }: { fields: Field[]; title: string }) {
   const { t } = useTranslation();
   const query = useRendererQuery();
   const streaming = useIsStreaming();
@@ -112,8 +104,6 @@ function BoundContent({
           <Button variant="secondary" loading={query.isRetrying} onPress={query.retry}>
             {t('common.retry')}
           </Button>
-        ) : canSubmit && !busy ? (
-          <ContinueAnswer title={title} />
         ) : null
       }
     >
@@ -288,11 +278,7 @@ const Program = memo(function Program({
           publishObservability={false}
           onError={handleError}
         >
-          <BoundContent
-            title={program.title}
-            fields={program.fields}
-            canSubmit={!!inputs && !!program.fields.length && !program.hasContinuation}
-          />
+          <BoundContent title={program.title} fields={program.fields} />
         </Renderer>
       </CardActions>
     </FormValidationContext>

@@ -2,6 +2,7 @@ import {
   ACTION_STEPS,
   type ASTNode,
   autoClose,
+  isReactiveSchema,
   parseExpression,
   split,
   tokenize,
@@ -90,7 +91,7 @@ function field(
     check(node.k === 'Bool');
     return { ...base, initial: node.v, accepts: (v): v is boolean => typeof v === 'boolean' };
   }
-  if (name === 'Slider' || name === 'Input') {
+  if (name === 'Slider' || name === 'Input' || name === 'Stepper') {
     const min = number(lower, resolve, depth);
     const max = number(upper, resolve, depth);
     check(min < max);
@@ -105,7 +106,7 @@ function field(
   check(
     resolvedOptions.node.k === 'Arr' &&
       resolvedOptions.node.els.length >= 2 &&
-      resolvedOptions.node.els.length <= 8,
+      resolvedOptions.node.els.length <= (name === 'Tabs' ? 3 : 8),
   );
   const options = resolvedOptions.node.els.map((option) =>
     label(option, resolve, resolvedOptions.depth + 1),
@@ -217,7 +218,6 @@ export function readProgram(source: string, streaming = false) {
     let budget = 768;
     let oneTimeBudget = 0;
     let components = 0;
-    let hasContinuation = false;
     let cardTitle = '';
 
     function resolve(node: ASTNode, depth: number): ResolvedNode {
@@ -352,8 +352,7 @@ export function readProgram(source: string, streaming = false) {
         }
         if (name === 'Button') {
           let maxDepth = data(args[0]);
-          if (!args[1]) hasContinuation = true;
-          else {
+          if (args[1]) {
             check(args[1].k === 'Comp' || args[1].k === 'Ref');
             maxDepth = Math.max(maxDepth, visit(args[1], depth + 1, 'action', iterator));
           }
@@ -361,17 +360,36 @@ export function readProgram(source: string, streaming = false) {
             cardComponents.Button.props.shape.variant.parse(label(args[2], resolve, depth + 1));
           return maxDepth;
         }
-        if (name === 'BarChart' || name === 'LineChart') {
-          const [, labels, values] = args;
+        if (
+          name === 'BarChart' ||
+          name === 'LineChart' ||
+          name === 'Breakdown' ||
+          name === 'MetricGroup'
+        ) {
+          const [labels, values] = args.slice(-2);
           if (labels.k === 'Arr' && values.k === 'Arr')
             check(
               labels.els.length >= 2 &&
-                labels.els.length <= 8 &&
+                labels.els.length <= (name === 'MetricGroup' ? 4 : 8) &&
                 labels.els.length === values.els.length,
             );
-          return args.reduce((maxDepth, arg) => Math.max(maxDepth, data(arg)), depth);
         }
-        if (name === 'Metric' || name === 'Text' || name === 'Badge') {
+        if (name === 'Table') {
+          const [headers, rows] = args;
+          if (headers.k === 'Arr') check(headers.els.length >= 2 && headers.els.length <= 3);
+          if (rows.k === 'Arr') {
+            check(rows.els.length && rows.els.length <= 8);
+            if (headers.k === 'Arr') {
+              for (const row of rows.els)
+                if (row.k === 'Arr') check(row.els.length === headers.els.length);
+            }
+          }
+        }
+        if (name === 'Steps' && args[0].k === 'Arr') {
+          check(args[0].els.length && args[0].els.length <= 8);
+        }
+        // A displayed value can depend on a field without owning that binding.
+        if (!('value' in shape && isReactiveSchema(shape.value))) {
           return args.reduce((maxDepth, arg) => Math.max(maxDepth, data(arg)), depth);
         }
         check(!iterator);
@@ -447,7 +465,6 @@ export function readProgram(source: string, streaming = false) {
           case 'BinOp':
             return check(child.left.k !== 'Null' && child.right.k !== 'Null');
           case 'Comp':
-            if (child.name === 'ToAssistant') hasContinuation = true;
             return check(
               functions.has(child.name) || (kind === 'action' && actions.has(child.name)),
             );
@@ -475,7 +492,6 @@ export function readProgram(source: string, streaming = false) {
       title: cardTitle,
       fields: [...fields.values()],
       response,
-      hasContinuation,
     };
   } catch {
     return null;

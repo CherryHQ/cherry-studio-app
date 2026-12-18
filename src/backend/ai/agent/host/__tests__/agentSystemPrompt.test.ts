@@ -1,3 +1,5 @@
+import { cardComponents, cardExamples } from '@/shared/data/types/generativeUI';
+
 import type { RuntimeTool } from '../../runtime';
 import { buildAgentSystemPrompt } from '../agentSystemPrompt';
 import { generativeUIPrompt } from '../generativeUIPrompt';
@@ -466,6 +468,19 @@ test('local standard language replies advertise the native catalog even without 
   expect(prompt).not.toContain('ask_user_question');
   expect(buildAgentSystemPrompt({ ...context, mode: 'minimal' })).not.toContain('openui-lang');
   expect(buildAgentSystemPrompt({ ...context, kind: 'image' })).not.toContain('openui-lang');
+});
+
+test('interactive guidance stays within the native catalog and makes follow-ups explicit', () => {
+  for (const name of Object.keys(cardComponents)) {
+    expect(generativeUIPrompt).toContain(`\n${name}(`);
+  }
+  for (const source of Object.values(cardExamples)) {
+    expect(generativeUIPrompt).toContain(['```openui-lang', source, '```'].join('\n'));
+  }
+  expect(generativeUIPrompt).toContain('No automatic submit');
+  expect(generativeUIPrompt).not.toMatch(
+    /FormControl\(|SelectItem\(|Confirm and continue|create_tool/,
+  );
 });
 
 test('delegated subagents omit generative UI instructions and get dedicated task rules', () => {

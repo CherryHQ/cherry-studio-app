@@ -3,13 +3,16 @@ import {
   InteractionCard,
   SelectField,
   Slider,
+  Stepper,
   Switch,
+  Tabs,
   Typography,
 } from '@cherrystudio/ui/components';
 import { ContentStack, Inline, useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
 import { parseStructuredRules, validate } from '@openuidev/lang-core';
 import { defineComponent, useFormValidation, useStateField } from '@openuidev/react-lang';
 import { useLayoutEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import { cardComponents } from '@/shared/data/types/generativeUI';
@@ -140,8 +143,52 @@ const toggle = defineComponent({
   },
 });
 
+const stepper = defineComponent({
+  name: 'Stepper',
+  ...cardComponents.Stepper,
+  component: function Count({ props: { label, value, min, max } }) {
+    const { t } = useTranslation();
+    const field = useStateField(label, value);
+    if (field.value === undefined) return null;
+    return (
+      <Inline justify="between" gap="compact" wrap>
+        <Typography.Body fit="compress">{label}</Typography.Body>
+        <Stepper
+          decreaseLabel={t('chat.interactive.decrease', { label })}
+          increaseLabel={t('chat.interactive.increase', { label })}
+          min={min}
+          max={max}
+          value={field.value}
+          onValueChange={field.setValue}
+        />
+      </Inline>
+    );
+  },
+});
+
+const tabs = defineComponent({
+  name: 'Tabs',
+  ...cardComponents.Tabs,
+  component: function Views({ props: { label, value, options } }) {
+    const field = useStateField(label, value);
+    const preserveReadingPosition = useMessageListDisclosureToggle();
+    if (field.value === undefined) return null;
+    return (
+      <Tabs
+        accessibilityLabel={label}
+        items={options.map((option, index) => ({ label: option, value: String(index) }))}
+        value={String(field.value)}
+        onValueChange={(next) => {
+          preserveReadingPosition();
+          field.setValue(Number(next));
+        }}
+      />
+    );
+  },
+});
+
 function choice(name: 'RadioGroup' | 'Select' | 'CheckboxGroup') {
-  return defineComponent({
+  return defineComponent<(typeof cardComponents)[typeof name]['props']>({
     name,
     ...cardComponents[name],
     component: function Choice({ props: { label, value, options } }) {
@@ -203,6 +250,8 @@ function choice(name: 'RadioGroup' | 'Select' | 'CheckboxGroup') {
 
 export const controls = {
   TextField: textField,
+  Stepper: stepper,
+  Tabs: tabs,
   Input: numberControl('Input'),
   Slider: numberControl('Slider'),
   Switch: toggle,

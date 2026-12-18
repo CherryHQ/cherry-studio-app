@@ -3,7 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { MessageBlockContext } from '@/frontend/components/Message';
 
-import type { CardHost } from '../../GenerativeUI/ContinueAnswer';
+import type { CardHost } from '../../GenerativeUI';
 import { ChatMessageBlocks, previousCard } from '../context/ChatMessageBlocks';
 
 const mockCard = jest.fn((_props: { host?: CardHost }) => 'Ready');
