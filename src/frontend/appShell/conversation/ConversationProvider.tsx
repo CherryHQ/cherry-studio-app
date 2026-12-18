@@ -17,6 +17,7 @@ export function ConversationProvider({ children }: PropsWithChildren) {
   const agent = useBackendModule('agent');
   const remoteAgent = useBackendModule('remoteAgent');
   const teamAgent = useBackendModule('teamAgent');
+  const sshCodingAgent = useBackendModule('sshCodingAgent');
   const account = useBackendModule('account');
   const api = useApiClient();
   const queryClient = useQueryClient();
@@ -25,6 +26,7 @@ export function ConversationProvider({ children }: PropsWithChildren) {
       agent,
       remoteAgent,
       teamAgent,
+      sshCodingAgent,
       api,
       readMarks: {
         get: (id) => cacheService.get(`chat.last_seen_turn.${id}`),

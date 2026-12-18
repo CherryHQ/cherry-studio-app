@@ -126,6 +126,9 @@ jest.mock('@/frontend/appShell/conversation/team', () => {
     useOptionalTeamCatalogOverlay: () => mockTeamOverlay,
   };
 });
+jest.mock('@/frontend/appShell/conversation/sshAgent', () => ({
+  useOptionalSshAgentCatalogOverlay: () => null,
+}));
 jest.mock('@/frontend/appShell/navigation/chat', () => ({
   useConversationTarget: () => ({ sessionId: mockSelectedSessionId }),
   useOptionalChatSource: () => mockChatSource,

@@ -1,5 +1,6 @@
 import type { AgentProtocol } from '@/shared/contracts/agent';
 import type { RemoteAgentModule } from '@/shared/contracts/remoteAgent';
+import type { SshCodingAgentModule } from '@/shared/contracts/sshCodingAgent';
 import type { TeamAgentModule } from '@/shared/contracts/teamAgent';
 import type { ApiClient } from '@/shared/data/api/types';
 
@@ -8,6 +9,7 @@ import { ConversationReadError } from './conversationState';
 import { createLocalConversationSource } from './local/createLocalConversationSource';
 import type { ConversationReadMarks } from './local/localConversationPreview';
 import { createRemoteConversationSource } from './remote/createRemoteConversationSource';
+import { createSshAgentConversationSource } from './sshAgent/createSshAgentConversationSource';
 import { createTeamConversationSource } from './team/createTeamConversationSource';
 
 /** The only source-kind dispatch. Construction never opens a desktop channel. */
@@ -15,6 +17,7 @@ export function createConversationSources(input: {
   agent: AgentProtocol;
   remoteAgent: RemoteAgentModule;
   teamAgent: TeamAgentModule;
+  sshCodingAgent?: SshCodingAgentModule;
   api: ApiClient;
   readMarks?: ConversationReadMarks;
   onSessionChanged(sessionId: string): void;
@@ -33,6 +36,12 @@ export function createConversationSources(input: {
       if (ref.kind === 'local') return { source: local, release() {} };
       if (ref.kind === 'team') {
         const source = createTeamConversationSource(ref.bindingId, input.teamAgent);
+        return { source, release: () => source.dispose() };
+      }
+      if (ref.kind === 'ssh-agent') {
+        if (!input.sshCodingAgent)
+          throw new ConversationReadError({ code: 'unsupported', retry: 'none' });
+        const source = createSshAgentConversationSource(ref.profileId, input.sshCodingAgent);
         return { source, release: () => source.dispose() };
       }
       const remote = await input.remoteAgent.open(

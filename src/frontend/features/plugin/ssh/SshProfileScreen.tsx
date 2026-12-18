@@ -32,6 +32,7 @@ import {
 
 import { PluginPage } from '../components/PluginPage';
 import { SshAgentPicker } from './SshAgentPicker';
+import { SshCodingAgentsSection } from './SshCodingAgentsSection';
 import { SshHostTrustDialog } from './SshHostTrustDialog';
 
 export function SshProfileScreen() {
@@ -446,6 +447,13 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
             </Button>
             <TextField.Description>{t('ssh.localNetworkNotice')}</TextField.Description>
           </TextField>
+        ) : null}
+        {profile ? (
+          <SshCodingAgentsSection
+            profile={profile}
+            canConnect={canConnect}
+            disabled={action.busy}
+          />
         ) : null}
         {hostProbe && profile ? (
           <SshHostTrustDialog

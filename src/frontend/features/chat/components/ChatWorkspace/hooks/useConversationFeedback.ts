@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
 
-import type { ConversationSnapshot } from '@/frontend/appShell/conversation';
+import type { ConversationSnapshot, ConversationSourceRef } from '@/frontend/appShell/conversation';
 import {
   feedbackFailureContext,
   feedbackTimestamp,
@@ -16,7 +16,7 @@ export function useConversationFeedback({
   sessionId,
   snapshot,
 }: {
-  executionSource: 'local' | 'desktop' | 'team';
+  executionSource: ConversationSourceRef['kind'];
   messages: readonly MessageListItem[];
   sessionId?: string;
   snapshot: ConversationSnapshot;

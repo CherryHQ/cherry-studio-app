@@ -1,8 +1,10 @@
+import TerminalIcon from '@cherrystudio/app-icons/icons/terminal';
 import {
   ContextMenu,
   ContentState,
   DisclosureChevron,
   DisclosureContent,
+  Glyph,
   SelectionIndicator,
   Drawer,
   type RenderDrawerViewport,
@@ -51,6 +53,7 @@ import {
   useConversationAgentStatus,
 } from '@/frontend/appShell/conversation';
 import { useRemoteAgentAvatarUri } from '@/frontend/appShell/conversation/remote';
+import { useOptionalSshAgentCatalogOverlay } from '@/frontend/appShell/conversation/sshAgent';
 import {
   TeamCatalogErrorNotice,
   useOptionalTeamCatalogOverlay,
@@ -200,16 +203,19 @@ function SidebarAgentGroups({
   const { t } = useTranslation();
   const query = useConversationAgents();
   const teamOverlay = useOptionalTeamCatalogOverlay();
+  const sshOverlay = useOptionalSshAgentCatalogOverlay();
   const teamSource = teamOverlay?.source;
   const teamAgents = teamOverlay?.agents;
+  const sshAgents = sshOverlay?.agents;
   const notice =
     !onSelect && teamOverlay?.isAgentsError ? (
       <TeamCatalogErrorNotice onRetry={teamOverlay.refetchAgents} />
     ) : null;
-  const items = useMemo(
-    () => (!onSelect && teamAgents ? mergeCatalogAgents(query.items, teamAgents) : query.items),
-    [onSelect, query.items, teamAgents],
-  );
+  const items = useMemo(() => {
+    if (onSelect) return query.items;
+    const withTeam = teamAgents ? mergeCatalogAgents(query.items, teamAgents) : query.items;
+    return sshAgents?.length ? mergeCatalogAgents(withTeam, sshAgents) : withTeam;
+  }, [onSelect, query.items, sshAgents, teamAgents]);
   if (query.isPending && !items.length)
     return (
       <>
@@ -248,7 +254,10 @@ function SidebarAgentGroups({
         <Drawer.Caption role="notice">{t('remoteAgent.cachedCatalog')}</Drawer.Caption>
       ) : null}
       {items.map((agent) => {
-        const key = `${agent.source?.kind ?? 'local'}:${agent.id}`;
+        const key =
+          agent.source?.kind === 'ssh-agent'
+            ? `ssh-agent:${agent.source.profileId}:${agent.id}`
+            : `${agent.source?.kind ?? 'local'}:${agent.id}`;
         const group = (
           <SidebarAgentGroup
             key={key}
@@ -257,13 +266,24 @@ function SidebarAgentGroups({
             showLoading={showLoading}
           />
         );
-        return agent.source?.kind === 'team' && teamSource ? (
-          <ConversationSourceScope key={key} value={teamSource}>
-            {group}
-          </ConversationSourceScope>
-        ) : (
-          group
-        );
+        if (agent.source?.kind === 'team' && teamSource) {
+          return (
+            <ConversationSourceScope key={key} value={teamSource}>
+              {group}
+            </ConversationSourceScope>
+          );
+        }
+        if (agent.source?.kind === 'ssh-agent') {
+          const sshSource = sshOverlay?.sourcesByProfileId.get(agent.source.profileId);
+          if (sshSource) {
+            return (
+              <ConversationSourceScope key={key} value={sshSource}>
+                {group}
+              </ConversationSourceScope>
+            );
+          }
+        }
+        return group;
       })}
       {query.isError ? (
         <Drawer.Inset>
@@ -462,11 +482,13 @@ function SidebarAgentRowContent({
   status?: ConversationListStatus;
 }) {
   const isCloud = agent.source?.kind === 'team';
+  const isSshAgent = agent.source?.kind === 'ssh-agent';
   return (
     <Drawer.Row pressed={pressed} leading={leading}>
       <Inline gap="snug" size="remaining">
         <Drawer.Label>{agent.name}</Drawer.Label>
         {isCloud ? <CloudMark /> : null}
+        {isSshAgent ? <Glyph icon={TerminalIcon} size="indicator" tone="muted" /> : null}
       </Inline>
       {status ? <SidebarSessionStatus status={status} /> : null}
       {children}
@@ -549,7 +571,7 @@ const SidebarSessionList = memo(function SidebarSessionList({
   header,
   renderViewport,
 }: {
-  activeChatSource?: 'local' | 'remote' | 'team';
+  activeChatSource?: 'local' | 'remote' | 'team' | 'ssh-agent';
   activePath?: readonly ConversationSummary[];
   openTeam?: (target: TeamChatTarget) => void;
   selectedSessionId?: string;
@@ -560,10 +582,13 @@ const SidebarSessionList = memo(function SidebarSessionList({
   const refreshBranchLayout = useDrawerBranchLayoutRefresh();
   const source = useConversationSource();
   const teamOverlay = useOptionalTeamCatalogOverlay();
+  const sshOverlay = useOptionalSshAgentCatalogOverlay();
   const overlay = !agentRef && !onSelect ? teamOverlay : null;
+  const activeSshOverlay = !agentRef && !onSelect ? sshOverlay : null;
   const overlaySource = overlay?.source;
   const overlaySessions = overlay?.sessions;
   const overlaySelectedSessionId = overlay?.selectedSessionId;
+  const sshOverlaySessions = activeSshOverlay?.sessions;
   const groupExpanded = use(SidebarDisclosureExpanded);
   const queryEnabled = groupExpanded && sessionsEnabled;
   const query = useConversationSessions(agentRef, queryEnabled, {
@@ -580,10 +605,14 @@ const SidebarSessionList = memo(function SidebarSessionList({
   const { hasNextPage, isEnabled, isFetching, isFetchingNextPage, fetchNextPage, isError } = query;
   const canPaginate = queryEnabled && isEnabled !== false;
   const pendingFetchNextPageRef = useRef(false);
-  const sessions = useMemo(
-    () => (overlaySessions ? mergeCatalogSessions(query.items, overlaySessions) : query.items),
-    [overlaySessions, query.items],
-  );
+  const sessions = useMemo(() => {
+    const withTeam = overlaySessions
+      ? mergeCatalogSessions(query.items, overlaySessions)
+      : query.items;
+    return sshOverlaySessions?.length
+      ? mergeCatalogSessions(withTeam, sshOverlaySessions)
+      : withTeam;
+  }, [overlaySessions, query.items, sshOverlaySessions]);
   const root = activePath[0];
   const includedRoot =
     isSessionTreeEnabled && (!agentRef || root?.agentId === agentId) ? root : undefined;
@@ -624,7 +653,12 @@ const SidebarSessionList = memo(function SidebarSessionList({
     (session: ConversationSummary) => {
       const id = session.ref.sessionId;
       const itemKey = sidebarSessionKey(session);
-      if (canShowBranches && session.hasChildren && session.ref.source.kind !== 'team')
+      if (
+        canShowBranches &&
+        session.hasChildren &&
+        session.ref.source.kind !== 'team' &&
+        session.ref.source.kind !== 'ssh-agent'
+      )
         return (
           <SidebarSessionTreeNode
             key={itemKey}
@@ -662,6 +696,32 @@ const SidebarSessionList = memo(function SidebarSessionList({
             />
           </ConversationSourceScope>
         );
+      if (
+        activeSshOverlay &&
+        session.ref.source.kind === 'ssh-agent' &&
+        source.ref.kind !== 'ssh-agent'
+      ) {
+        const sshSource = activeSshOverlay.sourcesByProfileId.get(session.ref.source.profileId);
+        if (sshSource) {
+          const sshSelectedId = activeSshOverlay.selectedSessionIdsByProfileId.get(
+            session.ref.source.profileId,
+          );
+          return (
+            <ConversationSourceScope key={itemKey} value={sshSource}>
+              <SidebarSessionRow
+                animateLayout={!isSessionTreeEnabled}
+                session={session}
+                selectionKey={JSON.stringify([sshSource.scope, id])}
+                leading={leading}
+                selected={id === sshSelectedId}
+                activeChatSource={activeChatSource}
+                openTeam={openTeam}
+                retainRoot={retainRoot}
+              />
+            </ConversationSourceScope>
+          );
+        }
+      }
       return (
         <SidebarSessionRow
           key={itemKey}
@@ -679,6 +739,7 @@ const SidebarSessionList = memo(function SidebarSessionList({
     [
       activeChatSource,
       activePath,
+      activeSshOverlay,
       canShowBranches,
       isSessionTreeEnabled,
       leading,
@@ -702,6 +763,7 @@ const SidebarSessionList = memo(function SidebarSessionList({
     () => ({
       activeChatSource,
       activePath,
+      activeSshOverlay,
       canShowBranches,
       openTeam,
       overlaySelectedSessionId,
@@ -711,6 +773,7 @@ const SidebarSessionList = memo(function SidebarSessionList({
     [
       activeChatSource,
       activePath,
+      activeSshOverlay,
       canShowBranches,
       openTeam,
       overlaySelectedSessionId,
@@ -864,7 +927,9 @@ const SidebarSessionList = memo(function SidebarSessionList({
 });
 
 function sidebarSessionKey(session: ConversationSummary) {
-  return `${session.ref.source.kind}:${session.ref.sessionId}`;
+  return session.ref.source.kind === 'ssh-agent'
+    ? `ssh-agent:${session.ref.source.profileId}:${session.ref.sessionId}`
+    : `${session.ref.source.kind}:${session.ref.sessionId}`;
 }
 
 type SidebarSessionTreeNodeProps = {
@@ -874,7 +939,7 @@ type SidebarSessionTreeNodeProps = {
   depth?: number;
   ancestorContinuations?: readonly DrawerBranchAncestor[];
   hasFollowingSibling?: boolean;
-  activeChatSource?: 'local' | 'remote' | 'team';
+  activeChatSource?: 'local' | 'remote' | 'team' | 'ssh-agent';
   activePath: readonly ConversationSummary[];
   openTeam?: (target: TeamChatTarget) => void;
   selectedSessionId?: string;
@@ -1241,7 +1306,7 @@ const SidebarSessionRow = memo(function SidebarSessionRow({
   selectionKey: string;
   leading?: ReactNode;
   selected: boolean;
-  activeChatSource?: 'local' | 'remote' | 'team';
+  activeChatSource?: 'local' | 'remote' | 'team' | 'ssh-agent';
   openTeam?: (target: TeamChatTarget) => void;
   position?: DrawerBranchPosition;
   branch?: DrawerBranchAction;
@@ -1277,9 +1342,8 @@ const SidebarSessionRow = memo(function SidebarSessionRow({
   const deleted = (selectionFlags & 8) !== 0;
   if (deleted) return null;
   const isCloud = session.ref.source.kind === 'team';
-  const replace = activeChatSource
-    ? (source.ref.kind === 'team') !== (activeChatSource === 'team')
-    : false;
+  const targetChatKind = source.ref.kind === 'desktop' ? 'remote' : source.ref.kind;
+  const replace = activeChatSource ? targetChatKind !== activeChatSource : false;
   const baseLabel = session.title || t('session.list.untitled');
   const accessibilityLabel = isCloud ? `${baseLabel}, ${t('teamAgent.cloudExecution')}` : baseLabel;
   const menu: ContextMenuLinkItem[] = [];

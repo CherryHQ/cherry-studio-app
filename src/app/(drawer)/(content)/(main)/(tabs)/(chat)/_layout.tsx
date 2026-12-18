@@ -7,7 +7,7 @@ import {
   withCrossTabStackOptions,
 } from '@/frontend/appShell/navigationShell';
 
-const CHAT_ROOT_ROUTE_NAMES = ['index', 'remote', 'team'] as const;
+const CHAT_ROOT_ROUTE_NAMES = ['index', 'remote', 'team', 'ssh-agent'] as const;
 
 /**
  * Native-stack host for the chat surface. The drawer scene itself renders no

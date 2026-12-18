@@ -11,10 +11,18 @@ describe.each(['cherrystudio', 'cherrystudio-dev', 'cherrystudio-preview'])(
         connectionId: 'pc & 1',
         sessionId: 'session?2&3',
       } as const;
+      const sshAgent = {
+        kind: 'ssh-agent-chat',
+        profileId: 'prof & 1',
+        sessionId: 'ca_1?2&3',
+      } as const;
 
       expect(parseBackgroundTaskUrl(createBackgroundTaskUrl(scheme, chat), scheme)).toEqual(chat);
       expect(parseBackgroundTaskUrl(createBackgroundTaskUrl(scheme, remote), scheme)).toEqual(
         remote,
+      );
+      expect(parseBackgroundTaskUrl(createBackgroundTaskUrl(scheme, sshAgent), scheme)).toEqual(
+        sshAgent,
       );
       expect(parseBackgroundTaskUrl(createBackgroundTaskUrl(scheme, painting), scheme)).toEqual(
         painting,
@@ -46,6 +54,8 @@ describe.each(['cherrystudio', 'cherrystudio-dev', 'cherrystudio-preview'])(
       expect(parseBackgroundTaskUrl(`${scheme}://settings`, scheme)).toBeUndefined();
       expect(parseBackgroundTaskUrl(`${scheme}://remote?sessionId=s`, scheme)).toBeUndefined();
       expect(parseBackgroundTaskUrl(`${scheme}://remote?connectionId=pc`, scheme)).toBeUndefined();
+      expect(parseBackgroundTaskUrl(`${scheme}://ssh-agent?sessionId=s`, scheme)).toBeUndefined();
+      expect(parseBackgroundTaskUrl(`${scheme}://ssh-agent?profileId=p`, scheme)).toBeUndefined();
       expect(parseBackgroundTaskUrl(`${scheme}://paintings/p/extra`, scheme)).toBeUndefined();
       expect(parseBackgroundTaskUrl(`${scheme}:///?agentId=a`, scheme)).toBeUndefined();
       expect(parseBackgroundTaskUrl(`${scheme}:///?sessionId=`, scheme)).toBeUndefined();
@@ -67,4 +77,8 @@ test('notification identity includes the task kind and compares decoded ids', ()
   expect(isSameBackgroundTask(remote, { ...remote })).toBe(true);
   expect(isSameBackgroundTask(remote, { ...remote, connectionId: 'other-pc' })).toBe(false);
   expect(isSameBackgroundTask(chat, remote)).toBe(false);
+  const sshAgent = { kind: 'ssh-agent-chat', profileId: 'p1', sessionId: 'same' } as const;
+  expect(isSameBackgroundTask(sshAgent, { ...sshAgent })).toBe(true);
+  expect(isSameBackgroundTask(sshAgent, { ...sshAgent, profileId: 'p2' })).toBe(false);
+  expect(isSameBackgroundTask(remote, sshAgent)).toBe(false);
 });

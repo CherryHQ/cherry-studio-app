@@ -15,6 +15,7 @@ export function useVisibleBackgroundTask(task: BackgroundTaskLink | undefined, e
   const taskKind = task?.kind;
   const taskId = task?.kind === 'painting' ? task.paintingId : task?.sessionId;
   const connectionId = task?.kind === 'remote-chat' ? task.connectionId : undefined;
+  const profileId = task?.kind === 'ssh-agent-chat' ? task.profileId : undefined;
 
   useFocusEffect(
     useCallback(() => {
@@ -22,9 +23,11 @@ export function useVisibleBackgroundTask(task: BackgroundTaskLink | undefined, e
       const target: BackgroundTaskLink =
         taskKind === 'remote-chat'
           ? { kind: taskKind, connectionId: connectionId!, sessionId: taskId }
-          : taskKind === 'chat'
-            ? { kind: taskKind, sessionId: taskId }
-            : { kind: taskKind, paintingId: taskId };
+          : taskKind === 'ssh-agent-chat'
+            ? { kind: taskKind, profileId: profileId!, sessionId: taskId }
+            : taskKind === 'chat'
+              ? { kind: taskKind, sessionId: taskId }
+              : { kind: taskKind, paintingId: taskId };
       let release: (() => void) | undefined;
       const sync = () => {
         release?.();
@@ -37,6 +40,6 @@ export function useVisibleBackgroundTask(task: BackgroundTaskLink | undefined, e
         release?.();
         appState.remove();
       };
-    }, [connectionId, enabled, taskId, taskKind]),
+    }, [connectionId, enabled, profileId, taskId, taskKind]),
   );
 }

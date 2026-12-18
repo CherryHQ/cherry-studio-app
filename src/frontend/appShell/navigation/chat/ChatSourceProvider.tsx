@@ -24,21 +24,29 @@ import {
   type RemoteChatTarget,
 } from './remoteChatRoute';
 import {
+  parseSshAgentChatRoute,
+  sshAgentChatHref,
+  type SshAgentChatRouteParams,
+  type SshAgentChatTarget,
+} from './sshAgentChatRoute';
+import {
   parseTeamChatRoute,
   teamChatHref,
   type TeamChatTarget,
   type TeamChatRouteParams,
 } from './teamChatRoute';
 
-type ChatSource = 'local' | 'remote' | 'team';
+type ChatSource = 'local' | 'remote' | 'team' | 'ssh-agent';
 export type FocusSource = { get(): boolean; subscribe(listener: () => void): () => void };
 
 type ChatSourceNavigation = {
   source: ChatSource;
   remoteTarget: RemoteChatTarget;
   teamTarget: TeamChatTarget;
+  sshAgentTarget: SshAgentChatTarget;
   openLocal(target: ChatTarget): void;
   openTeam(target: TeamChatTarget): void;
+  openSshAgent(target: SshAgentChatTarget): void;
   viewMode: 'sessions' | 'agents';
   remoteViewMode: 'sessions' | 'agents';
   setViewMode(mode: 'sessions' | 'agents'): Promise<void>;
@@ -78,10 +86,13 @@ function sameChatTarget(a: ChatTarget | undefined, b: ChatTarget | undefined) {
 export function ChatSourceProvider({ children }: PropsWithChildren) {
   const router = useRouter();
   const pathname = usePathname();
-  const params = useGlobalSearchParams<RemoteChatRouteParams & TeamChatRouteParams>();
-  const isChatFocused = pathname === '/' || pathname === '/remote' || pathname === '/team';
+  const params = useGlobalSearchParams<
+    RemoteChatRouteParams & TeamChatRouteParams & SshAgentChatRouteParams
+  >();
+  const isChatFocused =
+    pathname === '/' || pathname === '/remote' || pathname === '/team' || pathname === '/ssh-agent';
   const [coveredChat, setCoveredChat] = useState<{
-    params: RemoteChatRouteParams & TeamChatRouteParams;
+    params: RemoteChatRouteParams & TeamChatRouteParams & SshAgentChatRouteParams;
     pathname: string;
   }>(() => (isChatFocused ? { params, pathname } : { params: {}, pathname: '/' }));
   // Keep the last chat behind other pages, even when the covering route has chat-like params.
@@ -92,7 +103,13 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
   if (nextChat) setCoveredChat(nextChat);
   const chat = nextChat ?? coveredChat;
   const rawSource: ChatSource =
-    chat.pathname === '/team' ? 'team' : chat.pathname === '/remote' ? 'remote' : 'local';
+    chat.pathname === '/team'
+      ? 'team'
+      : chat.pathname === '/ssh-agent'
+        ? 'ssh-agent'
+        : chat.pathname === '/remote'
+          ? 'remote'
+          : 'local';
   const {
     connections,
     error: connectionsError,
@@ -123,26 +140,52 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
     () => ({ bindingId: teamBindingId, agentId: teamAgentId, sessionId: teamSessionId }),
     [teamBindingId, teamAgentId, teamSessionId],
   );
+  const {
+    profileId: sshProfileId,
+    engineId: sshEngineId,
+    sessionId: sshSessionId,
+  } = parseSshAgentChatRoute(source === 'ssh-agent' ? chat.params : {});
+  const sshAgentTarget = useMemo(
+    () => ({ profileId: sshProfileId, engineId: sshEngineId, sessionId: sshSessionId }),
+    [sshEngineId, sshProfileId, sshSessionId],
+  );
   const localRoute = useMemo(() => parseChatRoute(chat.params), [chat.params]);
   const nextLocalChat =
     source === 'local' && localRoute.status === 'ready' ? localRoute.target : undefined;
   const [stableLocalChat, setStableLocalChat] = useState<ChatTarget | undefined>(nextLocalChat);
   if (!sameChatTarget(stableLocalChat, nextLocalChat)) setStableLocalChat(nextLocalChat);
-  const deviceSelection = useRef({ localRoute, pathname, remoteTarget, source, teamTarget });
+  const deviceSelection = useRef({
+    localRoute,
+    pathname,
+    remoteTarget,
+    source,
+    sshAgentTarget,
+    teamTarget,
+  });
   useLayoutEffect(() => {
-    deviceSelection.current = { localRoute, pathname, remoteTarget, source, teamTarget };
-  }, [localRoute, pathname, remoteTarget, source, teamTarget]);
+    deviceSelection.current = {
+      localRoute,
+      pathname,
+      remoteTarget,
+      source,
+      sshAgentTarget,
+      teamTarget,
+    };
+  }, [localRoute, pathname, remoteTarget, source, sshAgentTarget, teamTarget]);
   const lastLocal = useRef<ChatTarget | undefined>(undefined);
   const lastRemote = useRef<RemoteChatTarget | undefined>(undefined);
   const lastTeam = useRef<TeamChatTarget | undefined>(undefined);
-  const lastPhoneKind = useRef<'local' | 'team'>('local');
+  const lastSshAgent = useRef<SshAgentChatTarget | undefined>(undefined);
+  const lastPhoneKind = useRef<'local' | 'team' | 'ssh-agent'>('local');
   const [localViewMode, setLocalViewMode] = usePreference('ui.sidebar.recent_view_mode');
   const [remoteViewMode, setRemoteViewMode] = useState<'sessions' | 'agents'>('agents');
   const openLocal = useCallback(
     (target: ChatTarget) => {
-      const { pathname, remoteTarget, source, teamTarget } = deviceSelection.current;
+      const { pathname, remoteTarget, source, sshAgentTarget, teamTarget } =
+        deviceSelection.current;
       Keyboard.dismiss();
       if (source === 'team') lastTeam.current = teamTarget;
+      if (source === 'ssh-agent') lastSshAgent.current = sshAgentTarget;
       if (source === 'remote') lastRemote.current = remoteTarget;
       lastLocal.current = target;
       lastPhoneKind.current = 'local';
@@ -153,10 +196,12 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
   );
   const openTeam = useCallback(
     (target: TeamChatTarget) => {
-      const { localRoute, pathname, remoteTarget, source } = deviceSelection.current;
+      const { localRoute, pathname, remoteTarget, source, sshAgentTarget } =
+        deviceSelection.current;
       Keyboard.dismiss();
       if (source === 'local' && localRoute.status === 'ready')
         lastLocal.current = localRoute.target;
+      if (source === 'ssh-agent') lastSshAgent.current = sshAgentTarget;
       if (source === 'remote') lastRemote.current = remoteTarget;
       lastTeam.current = target;
       lastPhoneKind.current = 'team';
@@ -171,6 +216,26 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
     },
     [router],
   );
+  const openSshAgent = useCallback(
+    (target: SshAgentChatTarget) => {
+      const { localRoute, pathname, remoteTarget, source, teamTarget } = deviceSelection.current;
+      Keyboard.dismiss();
+      if (source === 'local' && localRoute.status === 'ready')
+        lastLocal.current = localRoute.target;
+      if (source === 'team') lastTeam.current = teamTarget;
+      if (source === 'remote') lastRemote.current = remoteTarget;
+      lastSshAgent.current = target;
+      lastPhoneKind.current = 'ssh-agent';
+      if (pathname === '/ssh-agent')
+        router.setParams({
+          profileId: target.profileId,
+          engineId: target.engineId,
+          sessionId: target.sessionId,
+        });
+      else router.replace(sshAgentChatHref(target));
+    },
+    [router],
+  );
 
   const openRemote = useCallback(
     (target: RemoteChatTarget) => {
@@ -182,17 +247,20 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
   );
   const selectDevice = useCallback(
     (connectionId?: string) => {
-      const { localRoute, remoteTarget, source, teamTarget } = deviceSelection.current;
+      const { localRoute, remoteTarget, source, sshAgentTarget, teamTarget } =
+        deviceSelection.current;
       if (!connectionId) {
         if (source !== 'remote') return;
         Keyboard.dismiss();
         lastRemote.current = remoteTarget;
         router.replace(
-          lastPhoneKind.current === 'team' && lastTeam.current
-            ? teamChatHref(lastTeam.current)
-            : lastLocal.current
-              ? chatHref(lastLocal.current)
-              : '/',
+          lastPhoneKind.current === 'ssh-agent' && lastSshAgent.current
+            ? sshAgentChatHref(lastSshAgent.current)
+            : lastPhoneKind.current === 'team' && lastTeam.current
+              ? teamChatHref(lastTeam.current)
+              : lastLocal.current
+                ? chatHref(lastLocal.current)
+                : '/',
         );
         return;
       }
@@ -202,6 +270,9 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
       if (source === 'team') {
         lastTeam.current = teamTarget;
         lastPhoneKind.current = 'team';
+      } else if (source === 'ssh-agent') {
+        lastSshAgent.current = sshAgentTarget;
+        lastPhoneKind.current = 'ssh-agent';
       } else if (source === 'local') {
         lastPhoneKind.current = 'local';
       }
@@ -258,8 +329,10 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
       source,
       remoteTarget,
       teamTarget,
+      sshAgentTarget,
       openLocal,
       openTeam,
+      openSshAgent,
       selectDevice,
       viewMode: source === 'remote' ? remoteViewMode : localViewMode,
       remoteViewMode,
@@ -269,8 +342,10 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
       source,
       remoteTarget,
       teamTarget,
+      sshAgentTarget,
       openLocal,
       openTeam,
+      openSshAgent,
       selectDevice,
       localViewMode,
       remoteViewMode,

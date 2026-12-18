@@ -11,6 +11,7 @@ import { type ReactNode, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ConversationSourceBoundary } from '@/frontend/appShell/conversation';
+import { SshAgentCatalogOverlayProvider } from '@/frontend/appShell/conversation/sshAgent';
 import { TeamCatalogOverlayProvider } from '@/frontend/appShell/conversation/team';
 import { useChatSource } from '@/frontend/appShell/navigation/chat';
 
@@ -35,7 +36,9 @@ function SidebarTeamCatalogOverlay({
   const visible = useSidebarPresence() !== 'closed';
   return (
     <TeamCatalogOverlayProvider enabled={visible} loadSessions={loadSessions}>
-      {children}
+      <SshAgentCatalogOverlayProvider enabled={visible} loadSessions={loadSessions}>
+        {children}
+      </SshAgentCatalogOverlayProvider>
     </TeamCatalogOverlayProvider>
   );
 }

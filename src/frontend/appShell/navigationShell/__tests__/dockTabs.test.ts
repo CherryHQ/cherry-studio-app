@@ -114,6 +114,7 @@ describe('dockTabs', () => {
     expect(resolveNavDestination('/')).toBe('chat');
     expect(resolveNavDestination('/remote')).toBe('chat');
     expect(resolveNavDestination('/team')).toBe('chat');
+    expect(resolveNavDestination('/ssh-agent')).toBe('chat');
     expect(resolveNavDestination('/skills/abc')).toBe('skills');
     expect(resolveNavDestination('/agent-market/foo')).toBe('agentMarket');
     expect(resolveNavDestination('/mcp/1')).toBe('mcp');
@@ -126,6 +127,7 @@ describe('dockTabs', () => {
     expect(isRootNavPathname('/')).toBe(true);
     expect(isRootNavPathname('/remote')).toBe(true);
     expect(isRootNavPathname('/team')).toBe(true);
+    expect(isRootNavPathname('/ssh-agent')).toBe(true);
     expect(isRootNavPathname('/more')).toBe(true);
     expect(isRootNavPathname('/agents')).toBe(true);
     expect(isRootNavPathname('/agents/1/edit')).toBe(false);
@@ -141,6 +143,7 @@ describe('dockTabs', () => {
 
     expect(resolveCompactLeadingAction('/', ['agents'])).toBe('drawer');
     expect(resolveCompactLeadingAction('/team', ['agents'])).toBe('drawer');
+    expect(resolveCompactLeadingAction('/ssh-agent', ['agents'])).toBe('drawer');
     expect(resolveCompactLeadingAction('/agents', ['agents'])).toBe('drawer');
     expect(resolveCompactLeadingAction('/more', ['agents'])).toBe('drawer');
     expect(resolveCompactLeadingAction('/drawings', ['agents'])).toBe('back');
