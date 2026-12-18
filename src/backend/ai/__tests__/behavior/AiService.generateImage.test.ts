@@ -997,213 +997,224 @@ describe('AiService.generateImage AI SDK contract', () => {
     },
   );
 
-  test('routes custom Volcengine Ark Seedream edits to /images/generations and preserves usage/partial results', async () => {
-    const endpoint = ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS;
-    const fixture = createContractFixture({
-      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION, MODEL_CAPABILITY.IMAGE_RECOGNITION],
-      modelId: 'doubao-seedream-5-5-261028',
-      modelOverrides: { endpointTypes: [endpoint] },
-      providerOverrides: {
-        id: 'e3dcdf41-f0ce-4344-85f1-076331cadfa9',
-        defaultChatEndpoint: endpoint,
-        endpointConfigs: {
-          [endpoint]: {
-            adapterFamily: 'openai-compatible',
-            baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
-          },
+  describe.each([
+    {
+      id: 'custom-ark',
+      endpoint: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+      adapterFamily: 'openai-compatible',
+      baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+    },
+    {
+      id: 'doubao-copy',
+      presetProviderId: 'doubao',
+      endpoint: ENDPOINT_TYPE.OPENAI_RESPONSES,
+      adapterFamily: 'openai',
+      baseUrl: 'https://proxy.example.com/ark/v1',
+    },
+  ])(
+    'Ark image requests through $id',
+    ({ id, presetProviderId, endpoint, adapterFamily, baseUrl }) => {
+      const reference = `data:image/png;base64,${PNG_BASE64}`;
+      test.each([
+        ['generate', []],
+        ['generate', [reference, 'data:image/png;base64,AQID']],
+        ['edit', [reference]],
+      ] as const)(
+        'posts JSON to /images/generations for %s with inputs %j',
+        async (mode, inputImages) => {
+          const fixture = createContractFixture({
+            capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION, MODEL_CAPABILITY.IMAGE_RECOGNITION],
+            modelId: 'doubao-seedream-5-5-261028',
+            modelOverrides: { endpointTypes: [endpoint] },
+            providerOverrides: {
+              id,
+              presetProviderId,
+              defaultChatEndpoint: endpoint,
+              endpointConfigs: { [endpoint]: { adapterFamily, baseUrl } },
+            },
+          });
+          const fetch = inputImages.length ? nativeFetch : jest.mocked(globalThis.fetch);
+          fetch.mockResolvedValueOnce(
+            Response.json({
+              data: [
+                { base64_json: PNG_BASE64 },
+                { base64_json: PNG_BASE64, error: { code: 'OutputImageSensitiveContentDetected' } },
+              ],
+              usage: { input_tokens: -1, output_tokens: 16384, total_tokens: 16384 },
+            }),
+          );
+
+          await expect(
+            new AiService(fixture.services).generateImage({
+              inputImages: [...inputImages],
+              mode,
+              paramValues: { imageResolution: '2K' },
+              prompt: 'A watercolor scene.',
+              uniqueModelId: fixture.model.id,
+            }),
+          ).resolves.toMatchObject({
+            images: [{ base64: PNG_BASE64, mediaType: 'image/png' }],
+            usage: { outputTokens: 16384, totalTokens: 16384 },
+          });
+          expect(fixture.spies.recordInvocation).toHaveBeenCalledWith(
+            expect.objectContaining({
+              imageCount: 1,
+              usage: { outputTokens: 16384, totalTokens: 16384 },
+            }),
+          );
+          expect(fetch).toHaveBeenCalledTimes(1);
+          const request = new Request(...fetch.mock.calls[0]);
+          expect(request.url).toBe(`${baseUrl}/images/generations`);
+          expect(request.method).toBe('POST');
+          expect(request.headers.get('content-type')).toBe('application/json');
+          if (adapterFamily === 'openai') {
+            expect(request.headers.get('x-api-key')).toBe('contract-key');
+          }
+          const body = await request.json();
+          expect(body).toMatchObject({
+            model: fixture.model.modelId,
+            prompt: 'A watercolor scene.',
+            size: '2K',
+            response_format: 'b64_json',
+          });
+          if (!inputImages.length) expect(body).not.toHaveProperty('image');
+          else expect(body.image).toEqual(inputImages.length === 1 ? reference : inputImages);
         },
-      },
-    });
-    const expoFetchMock = jest
-      .mocked(jest.requireMock('expo/fetch').fetch)
-      .mockImplementation(async () =>
-        Response.json({
-          data: [
-            { b64_json: PNG_BASE64 },
-            { error: { code: 'OutputImageSensitiveContentDetected', message: 'Filtered' } },
-          ],
-          usage: { output_tokens: 16384, total_tokens: 16384 },
-        }),
       );
+    },
+  );
 
-    await expect(
-      new AiService(fixture.services).generateImage({
-        inputImages: [`data:image/png;base64,${PNG_BASE64}`],
-        mode: 'edit',
-        paramValues: { imageResolution: '2K' },
-        prompt: 'Repaint in watercolor.',
-        uniqueModelId: fixture.model.id,
-      }),
-    ).resolves.toMatchObject({
-      images: [{ base64: PNG_BASE64, mediaType: 'image/png' }],
-      usage: { outputTokens: 16384, totalTokens: 16384 },
-    });
-
-    expect(expoFetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = expoFetchMock.mock.calls[0];
-    expect(url).toBe('https://ark.cn-beijing.volces.com/api/v3/images/generations');
-    expect(JSON.parse(init!.body as string)).toMatchObject({
-      model: 'doubao-seedream-5-5-261028',
-      prompt: 'Repaint in watercolor.',
-      size: '2K',
-      image: `data:image/png;base64,${PNG_BASE64}`,
-      response_format: 'b64_json',
-    });
-  });
-
-  test('routes Doubao preset with openai-responses endpoint and custom proxy host edits to /images/generations', async () => {
-    const endpoint = ENDPOINT_TYPE.OPENAI_RESPONSES;
-    const fixture = createContractFixture({
-      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION, MODEL_CAPABILITY.IMAGE_RECOGNITION],
-      modelId: 'doubao-seedream-5-5-261028',
-      modelOverrides: { endpointTypes: [endpoint] },
-      providerOverrides: {
-        id: 'doubao-copy',
-        presetProviderId: 'doubao',
-        defaultChatEndpoint: endpoint,
-        endpointConfigs: {
-          [endpoint]: {
-            adapterFamily: 'openai',
-            baseUrl: 'https://proxy.example.com/ark/v1',
-          },
+  test.each([
+    {
+      data: [{}],
+      message: 'Invalid JSON response',
+      code: 'runtime_error',
+      retryable: false,
+    },
+    {
+      data: [
+        { error: { code: 'OutputImageSensitiveContentDetected' } },
+        { error: { code: 'InternalServiceError', message: 'Upstream busy' } },
+      ],
+      message: 'Upstream busy',
+      code: 'InternalServiceError',
+      retryable: true,
+    },
+  ])(
+    'reports Ark failure $message without recording any generated images',
+    async ({ data, message, code, retryable }) => {
+      const fixture = seedreamFixture();
+      jest.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json({ data }));
+      await expect(
+        new AiService(fixture.services).generateImage({
+          mode: 'generate',
+          paramValues: {},
+          prompt: 'A cherry blossom.',
+          uniqueModelId: fixture.model.id,
+        }),
+      ).rejects.toMatchObject({
+        name: 'AiRequestError',
+        message,
+        detail: {
+          retryable,
+          failure: { source: { code }, context: { stage: 'submit', statusCode: 200 } },
         },
-      },
-    });
-    const expoFetchMock = jest
-      .mocked(jest.requireMock('expo/fetch').fetch)
-      .mockImplementation(async () => Response.json({ data: [{ b64_json: PNG_BASE64 }] }));
+      });
+      expect(fixture.spies.recordInvocation).not.toHaveBeenCalled();
+    },
+  );
 
-    await expect(
-      new AiService(fixture.services).generateImage({
-        inputImages: [`data:image/png;base64,${PNG_BASE64}`],
-        mode: 'edit',
-        paramValues: { imageResolution: '2K' },
-        prompt: 'Keep lighting.',
-        uniqueModelId: fixture.model.id,
-      }),
-    ).resolves.toMatchObject({ images: [{ base64: PNG_BASE64, mediaType: 'image/png' }] });
-
-    expect(expoFetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = expoFetchMock.mock.calls[0];
-    expect(url).toBe('https://proxy.example.com/ark/v1/images/generations');
-    expect(JSON.parse(init!.body as string)).toMatchObject({
-      model: 'doubao-seedream-5-5-261028',
-      prompt: 'Keep lighting.',
-      size: '2K',
-      image: `data:image/png;base64,${PNG_BASE64}`,
-      response_format: 'b64_json',
-    });
-  });
-
-  test('downloads Doubao proxy data[].url results via downloadGeneratedImage with same-origin auth, cancellation, and empty-batch usage guard', async () => {
-    const endpoint = ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS;
-    const fixture = createContractFixture({
-      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
-      modelId: 'doubao-seedream-5-5-261028',
-      modelOverrides: { endpointTypes: [endpoint] },
-      providerOverrides: {
-        id: 'doubao-copy',
-        presetProviderId: 'doubao',
-        defaultChatEndpoint: endpoint,
-        endpointConfigs: {
-          [endpoint]: {
-            adapterFamily: 'openai-compatible',
-            baseUrl: 'https://proxy.example.com/ark/v1',
-          },
-        },
-      },
-    });
+  describe('Doubao proxy image downloads', () => {
+    const url = 'https://proxy.example.com/ark/images/output.png';
     const imageBytes = Uint8Array.from(atob(PNG_BASE64), (byte) => byte.charCodeAt(0));
-    const abortController = new AbortController();
-    let downloadSignal: AbortSignal | undefined;
-    jest
-      .mocked(globalThis.fetch)
-      .mockResolvedValueOnce(
+
+    function generate(imageUrl: string, signal?: AbortSignal) {
+      const endpoint = ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS;
+      const fixture = createContractFixture({
+        capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+        modelId: 'doubao-seedream-5-5-261028',
+        modelOverrides: { endpointTypes: [endpoint] },
+        providerOverrides: {
+          id: 'doubao-copy',
+          presetProviderId: 'doubao',
+          endpointConfigs: {
+            [endpoint]: {
+              adapterFamily: 'openai-compatible',
+              baseUrl: 'https://proxy.example.com/ark/v1',
+            },
+          },
+        },
+      });
+      jest.mocked(globalThis.fetch).mockResolvedValueOnce(
         Response.json({
-          data: [{ url: 'https://proxy.example.com/ark/images/output.png' }],
+          data: [{ url: imageUrl }],
           usage: { output_tokens: 2048, total_tokens: 2048 },
         }),
-      )
-      .mockResolvedValueOnce(
-        Response.json({
-          data: [{ url: 'https://proxy.example.com/ark/images/expired.png' }],
-        }),
-      )
-      .mockResolvedValueOnce(
-        Response.json({
-          data: [{ url: 'https://proxy.example.com/ark/images/aborted.png' }],
-        }),
-      )
-      .mockResolvedValueOnce(Response.json({ data: [{}] }));
-    nativeFetch
-      .mockResolvedValueOnce(new Response(imageBytes))
-      .mockResolvedValueOnce(new Response('expired', { status: 403 }))
-      .mockImplementationOnce(async (input) => {
-        downloadSignal = input instanceof Request ? input.signal : undefined;
-        abortController.abort();
-        throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
-      });
-
-    await expect(
-      new AiService(fixture.services).generateImage({
+      );
+      return new AiService(fixture.services).generateImage({
         mode: 'generate',
         paramValues: {},
         prompt: 'A cherry blossom.',
+        requestOptions: { signal },
         uniqueModelId: fixture.model.id,
-      }),
-    ).resolves.toMatchObject({
-      images: [{ base64: PNG_BASE64, mediaType: 'image/png' }],
-      usage: { outputTokens: 2048, totalTokens: 2048 },
+      });
+    }
+
+    test.each([
+      [url, 'Bearer contract-key'],
+      ['https://cdn.example.com/image.png', null],
+    ] as const)('only sends auth to the provider origin for %s', async (imageUrl, auth) => {
+      nativeFetch.mockResolvedValueOnce(new Response(imageBytes));
+      await expect(generate(imageUrl)).resolves.toMatchObject({
+        images: [{ base64: PNG_BASE64, mediaType: 'image/png' }],
+        usage: { outputTokens: 2048, totalTokens: 2048 },
+      });
+      expect(nativeFetch).toHaveBeenCalledTimes(1);
+      const download = new Request(...nativeFetch.mock.calls[0]);
+      expect(download.url).toBe(imageUrl);
+      expect(download.headers.get('authorization')).toBe(auth);
     });
 
-    expect(nativeFetch).toHaveBeenCalledTimes(1);
-    const downloadedRequest = nativeFetch.mock.calls[0]?.[0];
-    expect(
-      downloadedRequest instanceof Request ? downloadedRequest.url : String(downloadedRequest),
-    ).toBe('https://proxy.example.com/ark/images/output.png');
-    expect(
-      downloadedRequest instanceof Request
-        ? downloadedRequest.headers.get('authorization')
-        : (nativeFetch.mock.calls[0]?.[1]?.headers as Record<string, string> | undefined)
-            ?.authorization,
-    ).toBe('Bearer contract-key');
-
-    await expect(
-      new AiService(fixture.services).generateImage({
-        mode: 'generate',
-        paramValues: {},
-        prompt: 'Expired link.',
-        uniqueModelId: fixture.model.id,
-      }),
-    ).rejects.toMatchObject({
-      name: 'AiRequestError',
-      message: 'Image download failed: HTTP 403',
+    test('classifies HTTP 403 as a non-retryable download failure', async () => {
+      nativeFetch.mockResolvedValueOnce(new Response('expired', { status: 403 }));
+      await expect(generate(url)).rejects.toMatchObject({
+        name: 'AiRequestError',
+        message: 'Image download failed: HTTP 403',
+        detail: {
+          retryable: false,
+          failure: {
+            source: { code: 'image_download_failed' },
+            context: { statusCode: 403, stage: 'download' },
+          },
+        },
+      });
     });
 
-    await expect(
-      new AiService(fixture.services).generateImage({
-        mode: 'generate',
-        paramValues: {},
-        prompt: 'Cancelled download.',
-        requestOptions: { signal: abortController.signal },
-        uniqueModelId: fixture.model.id,
-      }),
-    ).rejects.toMatchObject({ name: 'AbortError' });
-    expect(downloadSignal).toBeDefined();
-    expect(downloadSignal?.aborted).toBe(true);
-
-    const callsBeforeEmpty = fixture.spies.recordInvocation.mock.calls.length;
-    await expect(
-      new AiService(fixture.services).generateImage({
-        mode: 'generate',
-        paramValues: {},
-        prompt: 'Empty item.',
-        uniqueModelId: fixture.model.id,
-      }),
-    ).rejects.toMatchObject({
-      name: 'AiRequestError',
+    test('rejects downloads larger than the 30 MiB cap', async () => {
+      nativeFetch.mockResolvedValueOnce(
+        new Response(imageBytes, {
+          headers: { 'content-length': String(30 * 1024 * 1024 + 1) },
+        }),
+      );
+      await expect(generate(url)).rejects.toMatchObject({
+        detail: {
+          failure: { source: { code: 'image_download_failed' }, context: { stage: 'download' } },
+        },
+      });
     });
-    expect(fixture.spies.recordInvocation).toHaveBeenCalledTimes(callsBeforeEmpty);
+
+    test('propagates cancellation to the active download', async () => {
+      const controller = new AbortController();
+      let abortedDuringDownload = false;
+      nativeFetch.mockImplementationOnce(async (input, init) => {
+        const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+        controller.abort();
+        abortedDuringDownload = signal?.aborted === true;
+        throw new DOMException('Aborted', 'AbortError');
+      });
+      await expect(generate(url, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+      expect(abortedDuringDownload).toBe(true);
+    });
   });
 
   test('maps input data URLs into image-edit files without using HTTP', async () => {

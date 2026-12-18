@@ -246,7 +246,7 @@ export {
   ZhipuExtension,
   extensions,
 } from './extensions';
-export { getAiSdkProviderId, registerProviderExtensions } from './factory';
+export { registerProviderExtensions } from './factory';
 export { resolveGatewayRoute } from './gatewayRouting';
 export type { GatewayModelRoute } from './gatewayRouting';
 export {

@@ -347,7 +347,7 @@ export async function resolveProviderAiSdkConfig(
       })),
     },
     {
-      match: (p, id) => isPreset(p, 'doubao') && id === 'openai',
+      match: (p, id) => (p.presetProviderId ?? p.id) === 'doubao' && id === 'openai',
       build: withSelectedApiKey((builderContext) => {
         const config = buildGenericProviderConfig(builderContext);
         config.providerSettings.fetch = (input: RequestInfo | URL, init?: RequestInit) =>

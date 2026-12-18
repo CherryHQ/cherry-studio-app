@@ -172,6 +172,11 @@ const ROOT_JEST_RELATED_FILES = new Set([
 
 export const NON_IMPORT_AI_RUNTIME_RULES: readonly NonImportMappingRule[] = [
   {
+    description: '@ai-sdk/bytedance patch',
+    matches: (filePath) => filePath.startsWith('patches/@ai-sdk__bytedance@'),
+    tests: ['packages/ai-runtime/src/provider/__tests__/bytedanceImagePatch.test.ts'],
+  },
+  {
     description: '@ai-sdk/google patch',
     matches: (filePath) => filePath.startsWith('patches/@ai-sdk__google@'),
     tests: ['packages/ai-runtime/src/provider/__tests__/googleImageRoutingPatch.test.ts'],
