@@ -377,6 +377,24 @@ describe('DbService connection lifecycle', () => {
     await expect(service.withWriteTx(async () => 'recovered')).resolves.toBe('recovered');
   });
 
+  test('detached work waits for queued writes through rollback without taking another lock', async () => {
+    const events: string[] = [];
+    const execAsync = async (sql: string) => {
+      events.push(sql);
+    };
+    mockOpenDatabaseSync.mockReturnValue({ ...mockOpenDatabaseSync(), execAsync });
+    const service = new DbService();
+    await service._doInit();
+    const first = service.withWriteTx(async () => {
+      throw new Error('rollback');
+    });
+    const waiting = service.waitForQueuedWrites().then(() => events.push('settled'));
+    const later = service.withWriteTx(async () => {});
+
+    await Promise.all([expect(first).rejects.toThrow('rollback'), waiting, later]);
+    expect(events).toEqual(['BEGIN IMMEDIATE', 'ROLLBACK', 'settled', 'BEGIN IMMEDIATE', 'COMMIT']);
+  });
+
   test('gates Drizzle reads through withReadDb with the same reader-writer isolation as withRead', async () => {
     const execAsync = jest.fn(async () => {});
     mockOpenDatabaseSync.mockReturnValue({ ...mockOpenDatabaseSync(), execAsync });

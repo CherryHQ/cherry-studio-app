@@ -287,6 +287,14 @@ export class DbService extends BaseService {
     });
   }
 
+  /**
+   * Detached work can wait for writes already queued to commit or roll back without taking a lock.
+   * Never await this from a transaction or read callback. Later reads still need their own gate.
+   */
+  waitForQueuedWrites(): Promise<void> {
+    return this.writeTail;
+  }
+
   async withWriteTx<TValue>(fn: (tx: Database) => Promise<TValue>): Promise<TValue> {
     this.assertAcceptingWork();
     this.pendingWrites += 1;

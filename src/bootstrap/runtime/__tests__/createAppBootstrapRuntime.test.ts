@@ -3,12 +3,18 @@ import { Platform } from 'react-native';
 import { application } from '@/backend/core/application/Application';
 import { ApplicationHost } from '@/backend/core/application/ApplicationHost';
 import { ServiceContainer } from '@/backend/core/lifecycle/ServiceContainer';
+import { jobService } from '@/backend/data/services/JobService';
+import { modelService } from '@/backend/data/services/ModelService';
 import type { BackgroundActivityEnvironmentConfig } from '@/backend/services/backgroundActivity/BackgroundActivityEnvironment';
 import type { RelayGrantProvider } from '@/backend/services/cloud';
 import type { DesktopConnectionManager } from '@/backend/services/desktopConnections';
 import { TeamAgentRuntime } from '@/backend/services/teamAgent';
 import type { BackendInfrastructure } from '@/bootstrap/composition/createBackendServices';
 import { createAppBootstrapRuntime } from '@/bootstrap/runtime/createAppBootstrapRuntime';
+import type { JobSnapshot } from '@/shared/data/api/schemas/jobs';
+import { createUniqueModelId, type Model } from '@/shared/data/types/model';
+
+import * as systemIntegration from '../../../../modules/system-integration';
 
 jest.mock('@/backend/services/appUpdate/runningUpdate', () => ({
   runningUpdate: { channel: 'production-ios' },
@@ -38,7 +44,7 @@ const mockAgentRuntime = { kind: 'agent-runtime' };
 const mockAi = { kind: 'ai' };
 const mockTraces = { kind: 'traces' };
 const mockCache = { kind: 'cache', resetForRestore: jest.fn() };
-const mockDb = { kind: 'db' };
+const mockDb = { kind: 'db', withWriteTx: jest.fn() };
 const mockTrash = { configure: jest.fn(), entries: {}, hasPendingStorageWork: () => false };
 const mockBackup = { configure: jest.fn() };
 const mockCloud = {
@@ -142,6 +148,8 @@ const mockCreateBackend = jest.fn((_services: unknown, _dependencies: object) =>
   resolveAgent: () => (mockCreateBackendServices.mock.lastCall?.[0] as BackendInfrastructure).agent,
   initializeSkills: mockInitializeSkills,
   hasPendingSkillStorageWork: () => false,
+  hasPendingPaintingStorageWork: () => false,
+  hasPendingSystemShareImport: () => false,
   hasPendingDeepseekImport: mockHasPendingDeepseekImport,
   disposeDeepseekImport: mockDisposeDeepseekImport,
   dataApiDependencies: mockDataApiDependencies,
@@ -569,6 +577,94 @@ describe('createAppBootstrapRuntime', () => {
       await runtime.dispose();
     }
   });
+
+  test('checks share imports lazily and blocks backup only from acceptance through native acknowledgement', async () => {
+    const runtime = createRuntimeWithRealComposition();
+    const hasActiveWork = mockBackup.configure.mock.lastCall![0] as () => boolean;
+    const id = '42f7f701-37d6-4731-b7a8-8e7f3040be55';
+    const completing = Promise.withResolvers<void>();
+    const acknowledged = Promise.withResolvers<void>();
+    const native = jest.spyOn(systemIntegration, 'getSystemIntegration').mockReturnValue({
+      addListener: jest.fn(),
+      claimNextEntry: async () => ({
+        version: 1,
+        id,
+        createdAt: Date.now(),
+        kind: 'share.receive',
+        text: 'hello',
+        files: [],
+      }),
+      completeEntry: () => {
+        completing.resolve();
+        return acknowledged.promise;
+      },
+      releaseEntry: async () => {},
+    });
+    try {
+      expect(hasActiveWork()).toBe(false);
+      expect(native).not.toHaveBeenCalled();
+      const shares = runtime.backend.systemEntry;
+      await shares.claimNext();
+      expect(hasActiveWork()).toBe(false);
+      const accepting = shares.accept(id);
+      await completing.promise;
+      const busy = hasActiveWork();
+      acknowledged.resolve();
+      await accepting;
+      expect(busy).toBe(true);
+      expect(hasActiveWork()).toBe(false);
+    } finally {
+      acknowledged.resolve();
+      await runtime.dispose();
+    }
+  });
+
+  test.each(['commit', 'rollback'])(
+    'blocks backup from painting admission through %s',
+    async (outcome) => {
+      const runtime = createRuntimeWithRealComposition();
+      const hasActiveWork = mockBackup.configure.mock.lastCall![0] as () => boolean;
+      const modelId = createUniqueModelId('openai', 'image-1');
+      jest.spyOn(modelService, 'getById').mockResolvedValue({
+        id: modelId,
+        imageGeneration: { modes: { generate: { supports: {} } } },
+      } as Model);
+      jest.spyOn(jobService, 'findActiveByIdempotencyKeyTx').mockResolvedValue({
+        id: 'job-1',
+        input: { paintingId: 'painting-1', boardId: 'board-1' },
+      } as JobSnapshot);
+      const queued = Promise.withResolvers<void>();
+      const begin = Promise.withResolvers<void>();
+      mockDb.withWriteTx.mockImplementationOnce(async (operation) => {
+        queued.resolve();
+        await begin.promise;
+        const result = await operation({});
+        expect(hasActiveWork()).toBe(true);
+        if (outcome === 'rollback') throw new Error('commit failed');
+        return result;
+      });
+      try {
+        expect(hasActiveWork()).toBe(false);
+        const start = runtime.backend.paintings.startGeneration({
+          modelId,
+          modelName: 'Image',
+          fileEntryIds: [],
+          paramValues: {},
+          prompt: 'draw',
+        });
+        await queued.promise;
+        const busyWhileQueued = hasActiveWork();
+        begin.resolve();
+        if (outcome === 'rollback') await expect(start).rejects.toThrow('commit failed');
+        else await expect(start).resolves.toMatchObject({ jobId: 'job-1' });
+        expect(busyWhileQueued).toBe(true);
+        expect(hasActiveWork()).toBe(false);
+      } finally {
+        begin.resolve();
+        await runtime.dispose();
+      }
+    },
+  );
 
   test('includes a pending DeepSeek import in backup admission', async () => {
     const runtime = createRuntime();

@@ -47,7 +47,9 @@ export type BackendComposition = {
   backend: Backend;
   resolveAgent(): MobileAgentHost;
   initializeSkills(): Promise<void>;
+  hasPendingPaintingStorageWork(): boolean;
   hasPendingSkillStorageWork(): boolean;
+  hasPendingSystemShareImport(): boolean;
   hasPendingDeepseekImport(): boolean;
   disposeDeepseekImport(): Promise<void>;
   disposeSkills(): Promise<void>;
@@ -70,6 +72,11 @@ export type BackendComposition = {
 function deferModule<T>(create: () => T) {
   let instance: T | undefined;
   return Object.assign(() => (instance ??= create()), { peek: () => instance });
+}
+
+function trackStorageWrite<T>(writes: Set<Promise<unknown>>, pending: Promise<T>): Promise<T> {
+  writes.add(pending);
+  return pending.finally(() => writes.delete(pending));
 }
 
 export function createBackend(
@@ -275,6 +282,7 @@ export function createBackend(
       }),
     });
   });
+  const paintingStorageWrites = new Set<Promise<unknown>>();
   const getPaintings = deferModule(() => {
     const {
       createPaintingsModule,
@@ -283,7 +291,9 @@ export function createBackend(
       get scopes() {
         return infrastructure.resourceScopes;
       },
-      db: { withWriteTx: (fn) => dbService.withWriteTx(fn) },
+      db: {
+        withWriteTx: (fn) => trackStorageWrite(paintingStorageWrites, dbService.withWriteTx(fn)),
+      },
       files: services.fileContent,
       jobs: {
         cancelGenerate: async (jobId) => {
@@ -458,12 +468,7 @@ export function createBackend(
             if (skillsStopped) throw new Error('Skill storage has stopped');
             return fn(tx);
           });
-          skillStorageWrites.add(pending);
-          try {
-            return await pending;
-          } finally {
-            skillStorageWrites.delete(pending);
-          }
+          return trackStorageWrite(skillStorageWrites, pending);
         },
       },
       skills: services.agentGlobalSkill,
@@ -703,6 +708,8 @@ export function createBackend(
     disposeDeepseekImport: () => getDeepseekImport.peek()?.dispose() ?? Promise.resolve(),
     hasPendingDeepseekImport: () => getDeepseekImport.peek()?.hasPendingStorageWork() ?? false,
     disposeSystemEntry: () => getSystemEntry.peek()?.dispose() ?? Promise.resolve(),
+    hasPendingSystemShareImport: () => getSystemEntry.peek()?.module.isReceiving() ?? false,
+    hasPendingPaintingStorageWork: () => paintingStorageWrites.size > 0,
     hasPendingSkillStorageWork: () => skillStorageWrites.size > 0,
     disposeSkills: async () => {
       skillsStopped = true;

@@ -1,3 +1,4 @@
+import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import type { SystemSharedFile } from '@/shared/contracts';
 
 import type {
@@ -108,6 +109,48 @@ test('an import failure on accept leaves the share staged for a later claim', as
   expect(native.releaseEntry).toHaveBeenCalledWith(id);
   expect(native.completeEntry).not.toHaveBeenCalled();
   await runtime.dispose();
+});
+
+test('a frozen accept releases the reservation without starting an import and can be retried', async () => {
+  const { runtime, native, importFiles } = setup();
+  const receiving = jest.fn();
+  runtime.module.subscribeReceiving(receiving);
+  await runtime.module.claimNext();
+  const thaw = storageMutationGate.freeze();
+  try {
+    await expect(runtime.module.accept(id)).rejects.toThrow('System share import failed');
+    expect(importFiles).not.toHaveBeenCalled();
+    expect(receiving).not.toHaveBeenCalled();
+    expect(native.releaseEntry).toHaveBeenCalledWith(id);
+    expect(native.completeEntry).not.toHaveBeenCalled();
+  } finally {
+    thaw();
+  }
+
+  await runtime.module.claimNext();
+  await expect(runtime.module.accept(id)).resolves.toMatchObject({ files: [file] });
+  expect(native.completeEntry).toHaveBeenCalledWith(id);
+  await runtime.dispose();
+});
+
+test('a freeze while importing keeps staging even when the last file succeeds', async () => {
+  const { runtime, native, importFiles } = setup();
+  const imported = Promise.withResolvers<SystemSharedFile[]>();
+  importFiles.mockReturnValueOnce(imported.promise);
+  await runtime.module.claimNext();
+  const accepting = runtime.module.accept(id);
+  expect(importFiles).toHaveBeenCalledTimes(1);
+  const thaw = storageMutationGate.freeze();
+  try {
+    imported.resolve([file]);
+    await expect(accepting).rejects.toThrow('System share import failed');
+    expect(native.completeEntry).not.toHaveBeenCalled();
+    expect(native.releaseEntry).toHaveBeenCalledWith(id);
+    expect(runtime.module.isReceiving()).toBe(false);
+  } finally {
+    thaw();
+    await runtime.dispose();
+  }
 });
 
 test('an invalid entry does not block the next valid share in the same pass', async () => {

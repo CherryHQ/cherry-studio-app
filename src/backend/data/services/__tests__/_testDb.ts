@@ -112,6 +112,7 @@ export function createTestDb(sqlite: DatabaseSync): TestDb {
     }),
     withRead: async <TValue>(fn: (reader: unknown) => Promise<TValue>) => fn(dbService.getSqlite()),
     withReadDb: async <TValue>(fn: (db: Database) => Promise<TValue>) => fn(database),
+    waitForQueuedWrites: () => writeTail,
     withWriteTx,
   } as unknown as DbService;
   return {
