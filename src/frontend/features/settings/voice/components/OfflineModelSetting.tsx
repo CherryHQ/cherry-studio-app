@@ -11,7 +11,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useBackendModule } from '@/frontend/data';
+import { queryKeys, useBackendModule } from '@/frontend/data';
+import { refreshVoiceQueries } from '@/frontend/data/voice/refreshVoiceQueries';
 import { VoiceError, type VoiceModelModule } from '@/shared/contracts/voice';
 
 const STATUS_KEYS = {
@@ -39,7 +40,7 @@ export function OfflineModelSetting() {
   const { alert } = useAlert();
   const { toast } = useToast();
   const status = useQuery({
-    queryKey: ['voice', 'engine-status', 'dictation', 'sensevoice'],
+    queryKey: queryKeys.voice.engineStatus('dictation', 'sensevoice'),
     queryFn: ({ signal }) => voice.getEngineStatus('dictation', 'sensevoice', { signal }),
     staleTime: 0,
   });
@@ -75,7 +76,7 @@ export function OfflineModelSetting() {
           });
       })
       .finally(() => {
-        void queryClient.invalidateQueries({ queryKey: ['voice'] });
+        void refreshVoiceQueries(queryClient);
       });
   };
   return (

@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useBackendModule, usePreference } from '@/frontend/data';
+import { queryKeys, useBackendModule, usePreference } from '@/frontend/data';
 import type { VoiceEngineId } from '@/shared/contracts/voice';
 
 import { useSpeechVoicePreview } from '../hooks/useSpeechVoicePreview';
@@ -24,12 +24,12 @@ export function SpeechVoiceSetting({ engine }: { engine: VoiceEngineId }) {
     setIsPickerOpen(false);
   };
   const status = useQuery({
-    queryKey: ['voice', 'engine-status', 'speech', engine],
+    queryKey: queryKeys.voice.engineStatus('speech', engine),
     queryFn: ({ signal }) => voice.getEngineStatus('speech', engine, { signal }),
   });
   const unavailable = status.data === 'unsupported' || status.data === 'needs-service';
   const voices = useQuery({
-    queryKey: ['voice', 'voices', engine, i18n.resolvedLanguage],
+    queryKey: queryKeys.voice.voices(engine, i18n.resolvedLanguage),
     queryFn: ({ signal }) => voice.listVoices(engine, { signal }),
     enabled: status.data === 'ready',
   });

@@ -35,7 +35,7 @@ function ModelDetailsView({ model, provider }: { model: Model; provider: Provide
   const { t } = useTranslation();
   const router = useRouter();
   const settings = useSavedModelSettings(model, provider);
-  const management = useProviderModelManagement(provider.id, [model], [model], () => router.back());
+  const management = useProviderModelManagement([model], [model], () => router.back());
   const purpose = t(
     isTextGenerationModel(model)
       ? 'settings.provider.models.section.chat'

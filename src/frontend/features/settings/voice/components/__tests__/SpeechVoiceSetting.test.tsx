@@ -14,6 +14,7 @@ const mockSpeak = jest.fn<Promise<void>, [string, SpeakOptions]>(() => new Promi
 const mockVoice = { speak: mockSpeak };
 
 jest.mock('@/frontend/data', () => ({
+  queryKeys: jest.requireActual('@/frontend/data/queryKeys').queryKeys,
   useBackendModule: () => mockVoice,
   usePreference: (key: string) =>
     key === 'feature.voice.system_voice'

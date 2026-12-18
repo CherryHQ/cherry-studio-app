@@ -12,7 +12,7 @@ import {
   type ProviderModelEndpointSelection,
 } from '../utils/providerModelEndpoint';
 
-export function useProviderModelEndpointUpdate(providerId: string) {
+export function useProviderModelEndpointUpdate() {
   const { t } = useTranslation();
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -34,7 +34,7 @@ export function useProviderModelEndpointUpdate(providerId: string) {
           },
           params: { uniqueModelId: model.id },
         });
-        await refreshProviderModelQueries(queryClient, providerId);
+        await refreshProviderModelQueries(queryClient);
         return true;
       } catch {
         toast.show({
@@ -46,7 +46,7 @@ export function useProviderModelEndpointUpdate(providerId: string) {
         setUpdatingModelId(undefined);
       }
     },
-    [providerId, queryClient, t, toast, updateModel, updatingModelId],
+    [queryClient, t, toast, updateModel, updatingModelId],
   );
 
   return { updateEndpoint, updatingModelId };
