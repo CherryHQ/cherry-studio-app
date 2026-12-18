@@ -99,7 +99,8 @@ pnpm check:changed
 ```
 
 The [planner](../../scripts/changedChecks.ts) includes committed, staged, unstaged and untracked
-changes against `main`. `pnpm check:changed` and ordinary PR CI use `--no-tests`.
+changes against `main`. `pnpm check:changed` uses `--no-tests`. Preview the ordinary PR selection
+with `pnpm check:plan --contracts-only`.
 
 - Translation keys, UI boundaries and theme checks scan affected sources. Relevant deletions,
   shared configuration, catalogs, public entry points and rule changes select full checks for
@@ -154,8 +155,12 @@ same commit as the change itself.
 
 [PR CI](../../.github/workflows/pr-ci.yml) runs on non-draft PRs targeting `main` when they open,
 receive new commits, reopen, or are marked ready for review. By default, it uses
-`scripts/changedChecks.ts` with `--no-tests` to run scoped typechecks, incremental lint and format
-checks, and triggered specialized checks. This path skips unit tests.
+`scripts/changedChecks.ts` with `--contracts-only` to run scoped typechecks, incremental lint and
+format checks, triggered specialized checks and the affected contract suites. The planner and
+test worker use the same flag. Changes to lint rules, the check planner, Agent runtime contracts
+or dependency patches select explicit test paths. Dependency and Jest configuration changes
+select the bounded contract set. Unrelated changes skip the test job. If Git cannot establish
+the comparison base, the existing full-plan fallback applies.
 
 The `lint` job installs project dependencies when the plan calls for Node-based checks. Markdown
 changes and file deletions select `docs:check-links` and require this install. A plan limited to
