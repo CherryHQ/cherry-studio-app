@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 
 import { raceAbort } from '@/backend/utils/raceAbort';
-import type { PhoneControlSelfCheck } from '@/shared/contracts/phoneControl';
+import type { PhoneCompanionContext, PhoneControlSelfCheck } from '@/shared/contracts/phoneControl';
 import {
   PreferenceDefaults,
   type PreferenceSchema,
@@ -12,6 +12,7 @@ import {
   getPhoneControl,
   type PhoneControlNativeModule,
 } from '../../../../../modules/phone-control';
+import { phoneAvatar } from '../phoneAvatar';
 import { PhoneControlDriver } from '../PhoneControlDriver';
 import { PhoneControlRuntime } from '../PhoneControlRuntime';
 import { PhoneOperatorAgent, type PhoneOperatorDecider } from '../PhoneOperatorAgent';
@@ -49,7 +50,9 @@ const available: PhoneControlSelfCheck = {
   issues: [],
   checkedAt: 1,
 };
-type PreferenceKey = Extract<keyof PreferenceSchema, `feature.phone_control.${string}`>;
+type PreferenceKey =
+  | Extract<keyof PreferenceSchema, `feature.phone_control.${string}`>
+  | 'feature.voice.background_reading';
 type Decision = Awaited<ReturnType<PhoneOperatorDecider>>;
 
 function setup({
@@ -148,7 +151,9 @@ function setup({
   const screenAwake = { acquire: jest.fn(() => ({ release: screenAwakeRelease })) };
   const values = { ...PreferenceDefaults, 'feature.phone_control.enabled': true, ...preferences };
   const prepareDecision = jest.fn(async () => decide);
+  const speak = jest.fn(async () => {});
   const runtime = new PhoneControlRuntime({
+    speak,
     driver,
     confirmationTimeoutMs,
     operator: new PhoneOperatorAgent(driver, prepareDecision),
@@ -168,6 +173,7 @@ function setup({
   });
   return {
     runtime,
+    speak,
     native,
     events,
     prepareDecision,
@@ -1590,4 +1596,137 @@ test('stopping during a pending main-display probe cannot recreate or resume the
   expect(native.launchApp).toHaveBeenCalledTimes(1);
   expect(native.bringCherryToForeground).not.toHaveBeenCalled();
   expect(task.keepAliveRelease).toHaveBeenCalledTimes(1);
+});
+
+const companion: PhoneCompanionContext = {
+  agentId: 'assistant',
+  conversationId: 'chat',
+  model: createUniqueModelId('chat', 'turn'),
+  avatar: 'cherry-ip:whale:cobalt',
+  dark: false,
+  labels: {
+    prompt: 'Speak',
+    missingApp: 'Name an app',
+    unavailable: 'Unavailable',
+    failed: 'Failed',
+    missingModel: 'Select model',
+    speech: {
+      title: 'Voice',
+      subtitle: 'Cherry Studio',
+      channelName: 'Voice',
+      play: 'Play',
+      pause: 'Pause',
+      stop: 'Stop',
+    },
+  },
+};
+
+test.each([true, false])(
+  'the opt-in avatar runs a spoken task once and respects background reading (%s)',
+  async (readAloud) => {
+    const task = setup({
+      preferences: {
+        'feature.phone_control.companion_enabled': true,
+        'feature.voice.background_reading': readAloud,
+        'feature.phone_control.mode': 'virtual_display',
+      },
+    });
+    const { runtime, native, events } = task;
+    runtime.setCompanionContext(companion);
+    expect(native.updateCapsule).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        state: 'ball',
+        avatar: phoneAvatar(companion.avatar, 'idle'),
+        sleepingAvatar: phoneAvatar(companion.avatar, 'sleeping'),
+      }),
+    );
+    events.emit('onPhoneVoiceCommand', { text: 'Open Notes' });
+    await task.entered;
+    events.emit('onPhoneVoiceCommand', { text: 'Open Notes again' });
+    expect(runtime.getSnapshot()).toMatchObject({
+      conversationId: 'chat',
+      goal: 'Open Notes',
+      targetPackageName: app.packageName,
+    });
+    expect(native.launchApp).toHaveBeenCalledTimes(1);
+    expect(task.prepareDecision.mock.calls).toHaveLength(1);
+    expect(native.updateCapsule).toHaveBeenCalledWith(
+      expect.objectContaining({ state: 'pill', avatar: phoneAvatar(companion.avatar, 'thinking') }),
+    );
+    task.complete();
+    await new Promise(setImmediate);
+    expect(native.updateCapsule).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        completed: true,
+        avatar: phoneAvatar(companion.avatar, 'success'),
+      }),
+    );
+    expect(task.speak).toHaveBeenCalledTimes(readAloud ? 1 : 0);
+    expect(native.listInstalledApps).toHaveBeenCalledTimes(1);
+    expect(runtime.getSnapshot().voiceResult).toBeNull();
+    const open = jest.fn();
+    runtime.subscribeOpenConversation(open);
+    events.emit('onPhoneControlCapsuleAction', { action: 'open' });
+    expect(open).toHaveBeenCalledWith('chat');
+    expect(runtime.getSnapshot().voiceResult?.summary).toBe('Read-back confirmed the notes');
+    runtime.setPipState('closed');
+    expect(runtime.getSnapshot().voiceResult).toBeNull();
+    await runtime.dispose();
+    expect(events.listenerCount('onPhoneVoiceCommand')).toBe(0);
+  },
+);
+
+test.each(['disabled', 'missing', 'ambiguous', 'blocked', 'cancelled', 'substring'])(
+  'voice entry leaves apps untouched when %s',
+  async (scenario) => {
+    const task = setup({
+      preferences: {
+        'feature.phone_control.companion_enabled': scenario !== 'disabled',
+        'feature.phone_control.mode': 'virtual_display',
+      },
+    });
+    const { runtime, native, events } = task;
+    runtime.setCompanionContext(companion);
+    if (scenario === 'ambiguous')
+      native.listInstalledApps.mockResolvedValue([app, { ...app, packageName: 'com.other.notes' }]);
+    if (scenario === 'blocked') task.block(app.packageName);
+    if (scenario === 'cancelled') task.disable();
+    const text =
+      scenario === 'missing'
+        ? 'Read the page'
+        : scenario === 'substring'
+          ? 'Read footnotes'
+          : 'Open Notes';
+    events.emit('onPhoneVoiceCommand', { text });
+    await new Promise(setImmediate);
+    expect(native.launchApp).not.toHaveBeenCalled();
+    expect(native.createVirtualDisplay).not.toHaveBeenCalled();
+    expect(task.prepareDecision).not.toHaveBeenCalled();
+    if (scenario === 'disabled') expect(native.updateCapsule).not.toHaveBeenCalled();
+    await runtime.dispose();
+  },
+);
+
+test('a foreground capsule tap pauses in place and a single hand-back continues', async () => {
+  const task = setup();
+  const { result } = await task.start();
+  task.events.emit('onPhoneControlCapsuleAction', { action: 'pause' });
+  expect(task.runtime.getSnapshot()).toMatchObject({ status: 'paused', pauseReason: 'manual' });
+  expect(task.native.bringCherryToForeground).not.toHaveBeenCalled();
+  task.events.emit('onPhoneControlCapsuleAction', { action: 'user_done' });
+  task.complete();
+  await expect(result).resolves.toMatchObject({ status: 'completed' });
+});
+
+test('discards an in-flight native tree-first capture if app access changes', async () => {
+  const { native } = setup();
+  const pending = Promise.withResolvers<Awaited<ReturnType<typeof native.captureState>>>();
+  const captureForDecision = jest.fn(() => pending.promise);
+  const driver = new PhoneControlDriver({ ...native, captureForDecision });
+  const result = driver.captureForDecision(0);
+  await new Promise(setImmediate);
+  await driver.setBlockedPackages([app.packageName]);
+  pending.resolve(await native.captureState(0, false));
+  expect(captureForDecision).toHaveBeenCalledWith(0);
+  await expect(result).resolves.toBeNull();
 });

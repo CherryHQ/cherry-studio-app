@@ -9,6 +9,8 @@ import type { ScreenAwakePort } from '@/backend/services/screenAwake';
 import { raceAbort } from '@/backend/utils/raceAbort';
 import { isHelperConnected } from '@/shared/contracts/phoneControl';
 import type {
+  PhoneCompanionContext,
+  PhoneControlAppInfo,
   PhoneControlMode,
   PhoneControlModule,
   PhoneControlPipState,
@@ -17,9 +19,11 @@ import type {
   PhoneControlTakeoverReason,
   PhoneControlTaskStep,
 } from '@/shared/contracts/phoneControl';
+import type { VoiceModule } from '@/shared/contracts/voice';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { parseUniqueModelId, UniqueModelIdSchema } from '@/shared/data/types/model';
 
+import { phoneAvatar } from './phoneAvatar';
 import { phoneControlAppBlocked } from './phoneControlAppAccess';
 import type { PhoneControlDriver, PhoneControlSurface } from './PhoneControlDriver';
 import {
@@ -37,6 +41,8 @@ const PAIRING_TIMEOUT_MS = 300_000;
 // Keep the KeepAlive lease alive across retryable 'failed' pairing attempts while the notification stays active.
 const PAIRING_TERMINAL_PHASES = new Set(['idle', 'connected', 'error', 'cancelled']);
 const ENABLED = 'feature.phone_control.enabled';
+const FLOATING = 'feature.phone_control.floating_capsule_enabled';
+const COMPANION = 'feature.phone_control.companion_enabled';
 const BLOCKED_PACKAGES = 'feature.phone_control.blocked_packages';
 const MAX_RECENT_STEPS = 8;
 const COMPLETION_LINGER_MS = 3_000;
@@ -81,12 +87,15 @@ const IDLE_STATE: PhoneControlState = {
   pendingConfirmation: null,
   pipState: 'closed',
   capsuleState: 'hidden',
+  operatorPhase: undefined,
+  voiceResult: null,
   errorMessage: null,
   lastSelfCheck: null,
 };
 
 type RuntimeDependencies = {
   driver: PhoneControlDriver;
+  speak?: VoiceModule['speak'];
   operator: PhoneOperatorAgent;
   preference: Pick<PreferenceService, 'get' | 'readCached' | 'subscribeChange'>;
   ownPackageName?: string;
@@ -98,6 +107,7 @@ type RuntimeDependencies = {
 
 type ActiveTask = {
   gate: TaskGate;
+  context?: PhoneCompanionContext;
   surface?: PhoneControlSurface;
   lastWindow?: string;
   lastPackageName?: string;
@@ -118,13 +128,18 @@ export type PhoneControlToolPort = Pick<PhoneControlRuntime, 'listApps' | 'runTa
 export class PhoneControlRuntime implements PhoneControlModule {
   private snapshot: PhoneControlState = Object.freeze(IDLE_STATE);
   private readonly listeners = new Set<() => void>();
-  private readonly conversationListeners = new Set<(id: string) => void>();
+  private readonly conversationListeners = new Set<(id: string, draftAgentId?: string) => void>();
+  private companion?: PhoneCompanionContext;
+  private companionSubscriptions: (() => void)[] = [];
+  private voiceListener?: { remove(): void };
+  private speech?: AbortController;
   private active?: ActiveTask;
   private disposal?: Promise<void>;
   private selfCheckRequest = 0;
   private pairingSubscription?: { remove(): void };
   private pairingLease?: KeepAliveLease;
   private pairingTimer?: ReturnType<typeof setTimeout>;
+  private completionSubscription?: { remove(): void };
   private completionTimer?: ReturnType<typeof setTimeout>;
   private pairingWork = Promise.resolve();
 
@@ -148,12 +163,148 @@ export class PhoneControlRuntime implements PhoneControlModule {
     };
   };
 
-  subscribeOpenConversation = (listener: (id: string) => void) => {
+  subscribeOpenConversation = (listener: (id: string, draftAgentId?: string) => void) => {
     this.conversationListeners.add(listener);
     return () => {
       this.conversationListeners.delete(listener);
     };
   };
+
+  setCompanionContext = (context: PhoneCompanionContext | null) => {
+    if (this.disposal || this.deps.isAvailable?.() === false) return;
+    this.companion = context ?? undefined;
+    if (!this.companionSubscriptions.length && context) {
+      this.companionSubscriptions = ([ENABLED, FLOATING, COMPANION] as const).map((key) =>
+        this.deps.preference.subscribeChange(key)(this.refreshCompanion),
+      );
+    }
+    this.refreshCompanion();
+  };
+
+  private companionEnabled() {
+    const { preference } = this.deps;
+    return (
+      !this.disposal &&
+      !!this.companion &&
+      preference.readCached(ENABLED) &&
+      preference.readCached(FLOATING) &&
+      preference.readCached(COMPANION)
+    );
+  }
+
+  private refreshCompanion = () => {
+    const { driver } = this.deps;
+    const context = this.companion;
+    if (!context || !this.companionEnabled()) {
+      this.speech?.abort();
+      if (this.voiceListener) {
+        this.voiceListener.remove();
+        this.voiceListener = undefined;
+        if (!this.active) void driver.hideCapsule().catch(() => undefined);
+      }
+      return;
+    }
+    this.voiceListener ??= driver.addListener('onPhoneVoiceCommand', ({ text }) => {
+      void this.handleVoiceCommand(text.trim()).catch(() => {
+        if (this.companion) this.voiceError(this.companion.labels.failed);
+      });
+    });
+    if (this.active || this.completionTimer) return;
+    void driver
+      .updateCapsule({
+        state: 'ball',
+        detail: context.labels.prompt,
+        avatar: phoneAvatar(context.avatar, 'idle', context.dark),
+        sleepingAvatar: phoneAvatar(context.avatar, 'sleeping', context.dark),
+      })
+      .catch(() => undefined);
+  };
+
+  private voiceError(detail: string) {
+    if (!this.companion || !this.companionEnabled() || this.active) return;
+    this.clearCompletionTimer();
+    void this.deps.driver
+      .updateCapsule({
+        state: 'pill',
+        detail,
+        avatar: phoneAvatar(this.companion.avatar, 'error', this.companion.dark),
+      })
+      .catch(() => undefined);
+    this.completionTimer = setTimeout(() => {
+      this.completionTimer = undefined;
+      this.refreshCompanion();
+    }, COMPLETION_LINGER_MS);
+    this.completionTimer.unref?.();
+  }
+
+  private async handleVoiceCommand(goal: string) {
+    const context = this.companion;
+    if (!context || !this.companionEnabled() || this.active || this.completionTimer) return;
+    this.speech?.abort();
+    if (!goal || goal.length > 4000) return this.voiceError(context.labels.unavailable);
+    const { preference, driver } = this.deps;
+    const model = UniqueModelIdSchema.safeParse(
+      context.model ??
+        preference.readCached('agent.default_model_id') ??
+        preference.readCached('feature.phone_control.vision_model_id'),
+    );
+    if (!model.success) return this.voiceError(context.labels.missingModel);
+    const apps = await driver.listInstalledApps();
+    if (this.companion !== context || !this.companionEnabled() || this.active) return;
+    const spoken = goal.toLowerCase();
+    const matches = apps.filter(({ label }) => {
+      const name = label.trim().toLowerCase();
+      const index = spoken.indexOf(name);
+      if (index < 0 || !name) return false;
+      // Do not launch an app named "Line" for a phrase like "read the headlines".
+      const before = spoken[index - 1] ?? '';
+      const after = spoken[index + name.length] ?? '';
+      return (
+        !(/[a-z0-9]/.test(before) && /^[a-z0-9]/.test(name)) &&
+        !(/[a-z0-9]/.test(after) && /[a-z0-9]$/.test(name))
+      );
+    });
+    const target = matches[0]?.packageName;
+    if (
+      matches.length > 1 ||
+      (target && (target === this.deps.ownPackageName || this.isAppBlocked(target))) ||
+      (!target && preference.readCached('feature.phone_control.mode') === 'virtual_display')
+    ) {
+      return this.voiceError(context.labels.missingApp);
+    }
+    // Only an explicit tap and final system transcript take this path. Agent-originated
+    // requests still use phone_run_task and its normal outer approval policy.
+    const result = await this.startTask(
+      {
+        goal,
+        conversationId: context.conversationId,
+        targetPackageName: target,
+        model: parseUniqueModelId(model.data),
+        maxSteps: 12,
+        provenance: { origin: 'ui', attendance: 'interactive' },
+      },
+      new AbortController().signal,
+      { context, apps },
+    );
+    if (!this.companionEnabled() || this.active || this.companion?.agentId !== context.agentId)
+      return;
+    if (
+      result.status === 'completed' &&
+      preference.readCached('feature.voice.background_reading')
+    ) {
+      this.speech = new AbortController();
+      await this.deps
+        .speak?.(result.summary, {
+          inputFormat: 'plainText',
+          key: 'phone-control',
+          signal: this.speech.signal,
+          systemLabels: context.labels.speech,
+        })
+        .catch(() => undefined);
+    } else if (result.status !== 'completed' && result.status !== 'stopped') {
+      this.voiceError(context.labels.failed);
+    }
+  }
 
   runSelfCheck = async () => {
     void this.syncBootRestoreEnabled();
@@ -174,6 +325,7 @@ export class PhoneControlRuntime implements PhoneControlModule {
     this.publish({
       lastSelfCheck: Object.freeze({ ...check, issues }),
     });
+    this.refreshCompanion();
     return check;
   };
 
@@ -287,6 +439,8 @@ export class PhoneControlRuntime implements PhoneControlModule {
   }
 
   private clearCompletionTimer() {
+    this.completionSubscription?.remove();
+    this.completionSubscription = undefined;
     if (this.completionTimer) {
       clearTimeout(this.completionTimer);
       this.completionTimer = undefined;
@@ -555,7 +709,7 @@ export class PhoneControlRuntime implements PhoneControlModule {
   };
 
   setPipState = (pipState: PhoneControlPipState) => {
-    this.publish({ pipState });
+    this.publish({ pipState, ...(pipState === 'closed' && { voiceResult: null }) });
   };
 
   respondToConfirmation: PhoneControlModule['respondToConfirmation'] = async (id, choice) => {
@@ -620,9 +774,13 @@ export class PhoneControlRuntime implements PhoneControlModule {
     return apps.filter((app) => !this.isAppBlocked(app.packageName));
   };
 
-  runTask = (
+  runTask = (request: PhoneControlTaskRequest, signal: AbortSignal) =>
+    this.startTask(request, signal);
+
+  private startTask = (
     request: PhoneControlTaskRequest,
     signal: AbortSignal,
+    voice?: { context: PhoneCompanionContext; apps: PhoneControlAppInfo[] },
   ): Promise<PhoneControlTaskResult> => {
     if (this.active)
       return Promise.resolve({
@@ -640,6 +798,8 @@ export class PhoneControlRuntime implements PhoneControlModule {
     if (request.targetPackageName && this.isAppBlocked(request.targetPackageName))
       return Promise.resolve({ ...phoneControlAppBlocked(request.targetPackageName), steps: [] });
 
+    this.speech?.abort();
+    if (this.voiceListener) void this.deps.driver.hideCapsule().catch(() => undefined);
     const hadPendingLinger = this.completionTimer !== undefined;
     this.clearCompletionTimer();
     if (
@@ -695,15 +855,17 @@ export class PhoneControlRuntime implements PhoneControlModule {
     const abort = () => gate.stop();
     const task: ActiveTask = {
       gate,
+      context: voice?.context ?? this.companion,
       keepScreenAwake: false,
       launchSettlesAt: 0,
       capsuleEnabled: false,
       capsuleWork: Promise.resolve(),
       done: Promise.resolve()
-        .then(() => this.executeTask(task, request, controller.signal))
+        .then(() => this.executeTask(task, request, controller.signal, voice?.apps))
         .finally(() => {
           signal.removeEventListener('abort', abort);
           this.active = undefined;
+          if (!this.completionTimer) this.refreshCompanion();
         }),
     };
     this.active = task;
@@ -724,6 +886,9 @@ export class PhoneControlRuntime implements PhoneControlModule {
 
   dispose = () => {
     return (this.disposal ??= Promise.resolve().then(async () => {
+      for (const unsubscribe of this.companionSubscriptions) unsubscribe();
+      this.companionSubscriptions = [];
+      this.refreshCompanion();
       this.releasePairingLease();
       const hadPendingLinger = this.completionTimer !== undefined;
       this.clearCompletionTimer();
@@ -744,8 +909,21 @@ export class PhoneControlRuntime implements PhoneControlModule {
     task: ActiveTask,
     request: PhoneControlTaskRequest,
     signal: AbortSignal,
+    voiceApps?: PhoneControlAppInfo[],
   ): Promise<PhoneControlTaskResult> {
     const { driver, operator, preference, screenAwake, keepAlive, ownPackageName } = this.deps;
+    let voiceResult: string | undefined;
+    const revealConversation = () => {
+      if (!request.conversationId && !voiceApps) return;
+      for (const listener of this.conversationListeners) {
+        try {
+          if (request.conversationId) listener(request.conversationId);
+          else listener('', task.context?.agentId);
+        } catch (error) {
+          logger.warn('Could not open the Phone Control conversation', { error });
+        }
+      }
+    };
     const isEnabled = () => preference.readCached(ENABLED);
     const { gate } = task;
     const subscriptions: { remove(): void }[] = [];
@@ -801,7 +979,7 @@ export class PhoneControlRuntime implements PhoneControlModule {
           preference.get('feature.phone_control.floating_capsule_enabled'),
           preference.get('feature.phone_control.vision_model_id'),
           this.runSelfCheck(),
-          driver.listInstalledApps(),
+          voiceApps ?? driver.listInstalledApps(),
         ]);
       signal.throwIfAborted();
       if (!initialCheck.platformSupported)
@@ -844,15 +1022,7 @@ export class PhoneControlRuntime implements PhoneControlModule {
         void driver.bringCherryToForeground(ownPackageName).catch((error: unknown) => {
           logger.warn('Could not open Cherry for Phone Control', { error });
         });
-        if (request.conversationId) {
-          for (const listener of this.conversationListeners) {
-            try {
-              listener(request.conversationId);
-            } catch (error) {
-              logger.warn('Could not open the Phone Control conversation', { error });
-            }
-          }
-        }
+        revealConversation();
       };
       const resumeFromCapsule = async () => {
         if (task.resuming || (gate.status !== 'paused' && gate.status !== 'waiting_user')) return;
@@ -872,6 +1042,7 @@ export class PhoneControlRuntime implements PhoneControlModule {
           if (action === 'open' || action === 'review_confirm' || action === 'open_confirmation') {
             openTask();
           }
+          if (action === 'pause') gate.pause('manual');
           if (action === 'user_done') void resumeFromCapsule();
           if (action === 'stop') gate.stop();
         }),
@@ -958,7 +1129,7 @@ export class PhoneControlRuntime implements PhoneControlModule {
           if (!task.surface) throw new Error('Phone Control has no active display.');
           return task.surface;
         },
-        isPreviewActive: () => this.snapshot.pipState !== 'closed',
+        isPreviewActive: () => this.snapshot.pipState === 'expanded',
         onLaunchSettling: (until) => {
           task.launchSettlesAt = until;
         },
@@ -996,11 +1167,13 @@ export class PhoneControlRuntime implements PhoneControlModule {
                 : {}),
           });
         },
+        onPhase: (operatorPhase) => this.publish({ operatorPhase }),
         onAction: (currentActionLabel) => this.publish({ currentActionLabel }),
         onStep: (step) => this.recordStep(step),
       });
       if (gate.appBlocked)
         return { ...phoneControlAppBlocked(gate.appBlocked), steps: result.steps };
+      if (voiceApps && result.status === 'completed') voiceResult = result.summary;
       if (result.status === 'error' || result.status === 'action_denied')
         gate.stop(new Error(result.summary));
       if (result.status === 'stopped') gate.stop();
@@ -1040,10 +1213,23 @@ export class PhoneControlRuntime implements PhoneControlModule {
           ...(hadCapsule ? { capsuleState: 'pill' as const } : { capsuleState: 'hidden' as const }),
         });
         if (hadCapsule) {
+          const summary = voiceResult;
+          const agentId = task.context?.agentId;
+          if (summary && agentId && this.companionEnabled()) {
+            this.completionSubscription = driver.addListener(
+              'onPhoneControlCapsuleAction',
+              ({ action }) => {
+                if (action !== 'open' || !this.companionEnabled() || this.active) return;
+                this.publish({ voiceResult: { summary, agentId } });
+                revealConversation();
+              },
+            );
+          }
           void driver
             .updateCapsule({
               state: 'pill',
-              detail: this.snapshot.currentActionLabel ?? undefined,
+              detail: voiceResult ?? this.snapshot.currentActionLabel ?? undefined,
+              avatar: phoneAvatar(task.context?.avatar, 'success', task.context?.dark),
               busy: false,
               needUser: false,
               confirming: false,
@@ -1052,9 +1238,10 @@ export class PhoneControlRuntime implements PhoneControlModule {
             .catch(() => undefined);
         }
         this.completionTimer = setTimeout(() => {
-          this.completionTimer = undefined;
+          this.clearCompletionTimer();
           if (this.active) return;
-          if (hadCapsule) void driver.hideCapsule().catch(() => undefined);
+          if (this.companionEnabled()) this.refreshCompanion();
+          else if (hadCapsule) void driver.hideCapsule().catch(() => undefined);
           this.publish({
             capsuleState: 'hidden',
             pipState: 'closed',
@@ -1132,15 +1319,19 @@ export class PhoneControlRuntime implements PhoneControlModule {
       if (
         state !== this.snapshot.capsuleState ||
         detail !== previousDetail ||
+        next.operatorPhase !== this.snapshot.operatorPhase ||
         (next.status === 'confirming') !== (this.snapshot.status === 'confirming')
       ) {
         next.capsuleState = state;
+        const expression = needUser ? 'paused' : (next.operatorPhase ?? 'running');
         task.capsuleWork = task.capsuleWork
           .then(async () => {
             if (task.capsuleEnabled)
               await this.deps.driver.updateCapsule({
                 state,
                 detail,
+                avatar: phoneAvatar(task.context?.avatar, expression, task.context?.dark),
+                pauseOnTap: next.mode === 'foreground_accessibility',
                 busy: state === 'pill',
                 needUser,
                 confirming: next.status === 'confirming',

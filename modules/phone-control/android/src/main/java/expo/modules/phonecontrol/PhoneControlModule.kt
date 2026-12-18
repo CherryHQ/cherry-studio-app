@@ -69,6 +69,7 @@ class PhoneControlModule : Module() {
   }
 
   private val emitAccessibilityEvent: (String, Map<String, Any>) -> Unit = { name, payload ->
+    if (payload["blockedReason"] == "keyguard") handler.post { PhoneVoiceActivity.cancel() }
     val displayId = payload["displayId"]
     val bridge = getBridge()
     if (displayId == Display.DEFAULT_DISPLAY || displayId == bridge?.displayId) {
@@ -90,6 +91,7 @@ class PhoneControlModule : Module() {
     Name("PhoneControl")
     Events(
       "onPhoneControlCapsuleAction",
+      "onPhoneVoiceCommand",
       "onUserTouchInterrupt",
       "onWindowStateEvent",
       "onPairingCodeDetected",
@@ -145,6 +147,7 @@ class PhoneControlModule : Module() {
         if (PhoneControlAccessibilityService.unbindListener === onAccessibilityUnbind) {
           PhoneControlAccessibilityService.unbindListener = null
         }
+        PhoneVoiceActivity.cancel()
         uninstallForegroundTracker()
         overlay?.dispose()
         overlay = null
@@ -183,6 +186,9 @@ class PhoneControlModule : Module() {
       withContext(Dispatchers.Main.immediate) {
         runExclusive(false) { launchApp(packageName, displayId) }
       }
+    }
+    AsyncFunction("captureForDecision") Coroutine { displayId: Int ->
+      withContext(Dispatchers.Main.immediate) { capture(displayId, null) }
     }
     AsyncFunction("captureState") Coroutine { displayId: Int, includeScreenshot: Boolean ->
       withContext(Dispatchers.Main.immediate) { capture(displayId, includeScreenshot) }
@@ -305,6 +311,7 @@ class PhoneControlModule : Module() {
       stopPairingWatch()
     }.runOnQueue(Queues.MAIN)
     AsyncFunction("updateCapsule") { update: Map<String, Any?> ->
+      if (update["state"] != "ball") PhoneVoiceActivity.cancel()
       if (update["state"] == "hidden") {
         overlay?.hide()
         true
@@ -314,8 +321,14 @@ class PhoneControlModule : Module() {
         val updated = runCatching {
           if (app == null) return@runCatching false
           val capsule = overlay ?: FloatingCapsuleOverlay(app) { action ->
-            if (action == "open" || action == "review_confirm") bringCherryToForeground()
-            sendEvent("onPhoneControlCapsuleAction", mapOf("action" to action))
+            if (action == "listen") {
+              if (hasUnlockedDevice()) PhoneVoiceActivity.listen(app) { text ->
+                if (hasUnlockedDevice()) sendEvent("onPhoneVoiceCommand", mapOf("text" to text))
+              }
+            } else {
+              if (action == "open" || action == "review_confirm") bringCherryToForeground()
+              sendEvent("onPhoneControlCapsuleAction", mapOf("action" to action))
+            }
           }.also {
             it.setAppInForeground(appInForeground)
             overlay = it
@@ -330,6 +343,7 @@ class PhoneControlModule : Module() {
       }
     }.runOnQueue(Queues.MAIN)
     AsyncFunction("hideCapsule") {
+      PhoneVoiceActivity.cancel()
       overlay?.hide()
       Unit
     }.runOnQueue(Queues.MAIN)
@@ -643,6 +657,10 @@ class PhoneControlModule : Module() {
     val app = activityContext ?: return false
     if (!canLaunchPackage(app, packageName)) return false
     val bridge = getBridge() ?: return false
+    if (displayId == Display.DEFAULT_DISPLAY) {
+      val active = service?.currentWindow(displayId)
+      if (active?.packageName == packageName && active.blockedReason == null) return true
+    }
     val intent = app.packageManager.getLaunchIntentForPackage(packageName) ?: return false
     service?.suppressLaunchTouch()
     if (displayId == Display.DEFAULT_DISPLAY) return bridge.launch(intent, displayId, app)
@@ -682,7 +700,14 @@ class PhoneControlModule : Module() {
   private fun canLaunchPackage(app: Context, packageName: String): Boolean =
     Build.VERSION.SDK_INT >= 30 && hasUnlockedDevice() && !protectedPackage(packageName, app)
 
-  private suspend fun capture(displayId: Int, includeScreenshot: Boolean): Map<String, Any>? {
+  // null means tree-first. A UI-less window needs pixels in this same observation.
+  private fun needsImage(requested: Boolean?, screen: PhoneControlAccessibilityService.Screen?) =
+    requested ?: screen?.nodes.orEmpty().none { node ->
+      node["text"] != null || node["contentDescription"] != null || node["hintText"] != null ||
+        (node["resourceId"] != null && (node["clickable"] == true || node["editable"] == true))
+    }
+
+  private suspend fun capture(displayId: Int, includeScreenshot: Boolean?): Map<String, Any>? {
     val bridge = getBridge() ?: return null
     if (Build.VERSION.SDK_INT < 30 || !ownsDisplay(displayId)) return null
     if (displayId > Display.DEFAULT_DISPLAY) return captureVirtual(bridge, displayId, includeScreenshot)
@@ -692,7 +717,7 @@ class PhoneControlModule : Module() {
     val window = screen.window
     var screenshot: PhoneControlScreenshot? = null
     if (window.blockedReason != null || screen.hasPasswordField) bridge.invalidateFrames(displayId, redact = true)
-    if (window.blockedReason == null && includeScreenshot && !screen.hasPasswordField) {
+    if (window.blockedReason == null && needsImage(includeScreenshot, screen) && !screen.hasPasswordField) {
       val needsConceal = Build.VERSION.SDK_INT < 34 && overlay != null
       if (needsConceal) {
         overlay?.conceal()
@@ -728,6 +753,7 @@ class PhoneControlModule : Module() {
         put("blockedReason", current.blockedReason)
       } else {
         put("uiTree", screen.nodes)
+        put("keyboardVisible", screen.keyboardVisible)
         put("hasPasswordField", screen.hasPasswordField)
         screenshot?.let {
           put("screenshotBase64", it.base64)
@@ -744,7 +770,7 @@ class PhoneControlModule : Module() {
     app?.let { Intent(Settings.ACTION_SETTINGS).resolveActivity(it.packageManager)?.packageName } == owner
 
   private suspend fun captureVirtual(
-    bridge: VirtualDisplayShellBridge, id: Int, includeScreenshot: Boolean,
+    bridge: VirtualDisplayShellBridge, id: Int, includeScreenshot: Boolean?,
   ): Map<String, Any>? {
     val size = bridge.size(id) ?: return null
     val snapshot = mutableMapOf<String, Any>(
@@ -776,7 +802,7 @@ class PhoneControlModule : Module() {
     val safeDisplay = accessibility != null && window != null &&
       accessibility.mayExposeScreenshot(id, window, fullDisplay = true)
     if (sensitive || !safeDisplay) bridge.invalidateFrames(id, redact = true) else bridge.observeFramePackage(id, owner)
-    val pixels = if (includeScreenshot && !sensitive && safeDisplay && accessibility != null && window != null) {
+    val pixels = if (needsImage(includeScreenshot, screen) && !sensitive && safeDisplay && accessibility != null && window != null) {
       bridge.capture(id, window.visibleSinceMs)
         ?: if (accessibility.currentWindow(id) == window) {
           accessibility.screenshot(id, window, size)
@@ -796,6 +822,7 @@ class PhoneControlModule : Module() {
     snapshot["packageName"] = owner
     appLabel(owner)?.let { snapshot["appLabel"] = it }
     activity?.let { snapshot["activityName"] = it }
+    snapshot["keyboardVisible"] = screen?.keyboardVisible == true
     snapshot["uiTree"] = screen?.nodes ?: emptyList<Map<String, Any>>()
     if (screen != null) snapshot["hasPasswordField"] = sensitive
     if (pixels != null) {
@@ -939,6 +966,9 @@ class PhoneControlModule : Module() {
         ) {
           return actionResult(false, "target_changed")
         }
+        if (window != null && accessibility?.canTouch(id, window, from, to) != true) {
+          return actionResult(false, "target_covered")
+        }
         val defaultDuration = when (type) {
           "tap", "double_tap" -> 60L
           "long_press" -> 650L
@@ -966,27 +996,28 @@ class PhoneControlModule : Module() {
           accessibility.mayExposeScreenshot(id, window, fullDisplay = false)
         if (!safeToType()) return actionResult(false, "target_changed")
         beforeDispatch()?.let { return actionResult(false, it) }
-        val applied = accessibility.setText(id, window, text)
-        if (applied) {
-          if (virtual) bridge.requestFreshFrame(id)
-          true
-        } else {
-          if (!accessibility.hasFocusedEditableNode(id)) return actionResult(false, "no_focused_input")
-          if (!virtual || currentPackage == null) return actionResult(false, "action_rejected")
-          val before = accessibility.focusedInputSignature(id)
-          fun canPaste(): Boolean = safeToType() && accessibility.hasFocusedEditableNode(id) &&
-            accessibility.focusedInputSignature(id) == before
-          val pasted = bridge.inputTextViaClipboard(id, text, currentPackage, ::canPaste, replaceExisting = true)
-          if (!safeToType()) return actionResult(false, "target_changed")
-          if (!accessibility.hasFocusedEditableNode(id)) return actionResult(false, "no_focused_input")
-          if (!pasted) return actionResult(false, "action_rejected")
-          val after = accessibility.focusedInputSignature(id)
-          val value = after.first ?: return actionResult(false, "input_unverified")
-          if (after == before || (value != text && (text.isEmpty() || !value.contains(text)))) {
-            return actionResult(false, "input_unverified")
-          }
-          true
+        if (!accessibility.hasFocusedEditableNode(id)) return actionResult(false, "no_focused_input")
+        val before = accessibility.focusedInputSignature(id)
+        fun unchanged() = safeToType() && accessibility.hasFocusedEditableNode(id) &&
+          accessibility.focusedInputSignature(id) == before
+        // A dispatched write can settle asynchronously. Never paste over an uncertain write.
+        val accepted = when {
+          before.first == text -> true
+          accessibility.setText(id, window, text) -> true
+          !unchanged() -> return actionResult(false, "target_changed")
+          virtual && currentPackage != null ->
+            bridge.inputTextViaClipboard(id, text, currentPackage, ::unchanged, replaceExisting = true)
+          !virtual -> accessibility.commitFocusedText(window, text)
+          else -> false
         }
+        if (virtual) bridge.requestFreshFrame(id)
+        for (attempt in 0..3) {
+          if (attempt > 0) delay(100)
+          if (!safeToType()) return actionResult(false, "target_changed")
+          if (accessibility.focusedInputSignature(id).first == text) return actionResult(true)
+          if (!accepted) break
+        }
+        return actionResult(false, "input_unverified")
       }
       "clear_text" -> {
         if (accessibility == null || window == null) return actionResult(false, "no_focused_input")
@@ -1002,7 +1033,14 @@ class PhoneControlModule : Module() {
         val keyName = request["key"] as? String ?: return actionResult(false, "invalid_action")
         val keyCode = mapKeyCode(keyName) ?: return actionResult(false, "invalid_action")
         beforeDispatch()?.let { return actionResult(false, it) }
-        if (id == Display.DEFAULT_DISPLAY) {
+        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER && token == null) return actionResult(false, "confirmation_required")
+        if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_SEARCH) {
+          if (accessibility == null || window == null) return actionResult(false, "no_focused_input")
+          val searchOnly = request["requireSearchAction"] == true
+          if (!searchOnly && token == null) return actionResult(false, "confirmation_required")
+          accessibility.submitEditor(id, window, searchOnly) ||
+            (!searchOnly && virtual && accessibility.hasFocusedEditableNode(id) && bridge.sendKey(id, keyCode))
+        } else if (id == Display.DEFAULT_DISPLAY) {
           when (keyCode) {
             KeyEvent.KEYCODE_BACK -> accessibility?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK) == true
             KeyEvent.KEYCODE_HOME -> accessibility?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME) == true
@@ -1013,6 +1051,9 @@ class PhoneControlModule : Module() {
         }
       }
       "back", "home", "recents" -> {
+        if (request["requireKeyboardVisible"] == true &&
+          (window == null || accessibility?.hasKeyboard(id, window) != true)
+        ) return actionResult(false, "keyboard_changed")
         if (type == "recents" && id != Display.DEFAULT_DISPLAY) {
           return actionResult(false, "display_navigation_unavailable")
         }

@@ -1,3 +1,4 @@
+import type { SpeakSystemLabels } from '@/shared/contracts/voice';
 import type { ActionApprovalChoice, ActionRiskLevel } from '@/shared/utils/actionRiskPolicy';
 
 export type PhoneControlMode = 'foreground_accessibility' | 'virtual_display';
@@ -127,6 +128,7 @@ export interface PhoneControlUiTreeNode {
   enabled?: boolean;
   checked?: boolean;
   focused?: boolean;
+  searchAction?: boolean;
 }
 
 export interface PhoneControlObservation {
@@ -142,6 +144,7 @@ export interface PhoneControlObservation {
   /** A blocked window must omit its UI content and screenshot. */
   blockedReason?: PhoneControlBlockedReason;
   hasPasswordField?: boolean;
+  keyboardVisible?: boolean;
   screenshotBase64?: string;
   /** Row-major 16×16 mean luma, two lowercase hex digits per cell, before JPEG encoding. */
   visualGrid?: string;
@@ -196,6 +199,8 @@ export type PhoneControlActionRequest = PhoneControlAction & {
   /** If provided, the current window must belong to this package before input is dispatched. */
   expectedPackageName?: string;
   expectedActivityName?: string;
+  requireSearchAction?: boolean;
+  requireKeyboardVisible?: boolean;
   /** One-time approval nonce. Native validates the current target and consumes it before dispatch. */
   confirmationToken?: string;
   expectedTargetBounds?: PhoneControlBounds;
@@ -311,14 +316,35 @@ export interface PhoneControlState {
   pendingConfirmation: PhoneControlPendingConfirmation | null;
   pipState: PhoneControlPipState;
   capsuleState: PhoneControlCapsuleState;
+  voiceResult?: { summary: string; agentId: string } | null;
+  operatorPhase?: 'thinking' | 'searching' | 'running';
   errorMessage: string | null;
   lastSelfCheck: PhoneControlSelfCheck | null;
 }
 
+export interface PhoneCompanionContext {
+  agentId: string;
+  conversationId?: string;
+  avatar: string | null;
+  dark: boolean;
+  model: string | null;
+  labels: {
+    prompt: string;
+    unavailable: string;
+    missingApp: string;
+    missingModel: string;
+    failed: string;
+    speech: SpeakSystemLabels;
+  };
+}
+
 export interface PhoneControlModule {
+  setCompanionContext(context: PhoneCompanionContext | null): void;
   getSnapshot(): PhoneControlState;
   subscribe(listener: () => void): () => void;
-  subscribeOpenConversation(listener: (conversationId: string) => void): () => void;
+  subscribeOpenConversation(
+    listener: (conversationId: string, draftAgentId?: string) => void,
+  ): () => void;
   reconnectHelper(): Promise<boolean>;
   repairAccessibility?(): Promise<boolean>;
   setBootRestoreEnabled?(enabled: boolean): Promise<void>;

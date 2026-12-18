@@ -134,6 +134,7 @@ export interface PreferenceSchema {
   'feature.phone_control.confirm_sensitive_actions': boolean;
   'feature.phone_control.keep_screen_awake': boolean;
   'feature.phone_control.floating_capsule_enabled': boolean;
+  'feature.phone_control.companion_enabled': boolean;
   'feature.translate.model_id': string | null;
   /** Null disables voice input and keeps the composer's send action. */
   'feature.voice.dictation_engine': VoiceEngineId | null;
@@ -215,6 +216,7 @@ export const PreferenceDefaults = {
   'feature.phone_control.confirm_sensitive_actions': true,
   'feature.phone_control.keep_screen_awake': true,
   'feature.phone_control.floating_capsule_enabled': true,
+  'feature.phone_control.companion_enabled': false,
   'feature.translate.model_id': null,
   'chat.deepseek.safety_check': false,
   'feature.voice.dictation_engine': null,
@@ -293,6 +295,7 @@ export const DEVICE_LOCAL_PREFERENCE_KEYS = [
   'feature.phone_control.confirm_sensitive_actions',
   'feature.phone_control.keep_screen_awake',
   'feature.phone_control.floating_capsule_enabled',
+  'feature.phone_control.companion_enabled',
   // Engine support and system voices differ per device.
   'feature.voice.dictation_engine',
   'feature.voice.speech_engine',

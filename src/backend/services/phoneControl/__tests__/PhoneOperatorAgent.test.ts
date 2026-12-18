@@ -1087,6 +1087,7 @@ test('resolves normalized 0..999 coordinates and supports tap_ref, double_tap, c
   const task = setup();
   const baseScreen = observe('Open draft', true, 1);
   baseScreen.uiTree[0]!.ref = '@e1';
+  Object.assign(baseScreen.uiTree[0]!, { editable: true, focused: true, searchAction: true });
   task.capture.mockResolvedValue(baseScreen);
   task.decide
     .mockResolvedValueOnce({
@@ -1133,7 +1134,7 @@ test('resolves normalized 0..999 coordinates and supports tap_ref, double_tap, c
   expect(task.perform).toHaveBeenNthCalledWith(4, { type: 'clear_text' }, 0, packageName);
   expect(task.perform).toHaveBeenNthCalledWith(
     5,
-    { type: 'press_key', key: 'enter' },
+    { type: 'press_key', key: 'enter', requireSearchAction: true },
     0,
     packageName,
   );
@@ -1155,4 +1156,164 @@ test('warns and aborts when repeating the same non-scroll action yields no scree
   expect(task.decide.mock.calls.some(([input]) => input.feedback?.includes('did not change'))).toBe(
     true,
   );
+});
+
+test.each([true, false])(
+  'uses the same guarded actions for planned and single-step searches (planned: %s)',
+  async (planned) => {
+    const task = setup();
+    jest
+      .spyOn(task.driver, 'captureForDecision')
+      .mockImplementation((id) => task.driver.captureState(id, false));
+    task.capture.mockImplementation(async (_id, include) => {
+      const n = task.perform.mock.calls.length;
+      const screen = observe(n === 3 ? 'Results' : n === 2 ? 'coffee' : 'Search', include, n);
+      if (n === 1 || n === 2) {
+        Object.assign(screen.uiTree[0]!, {
+          index: 4,
+          editable: true,
+          focused: true,
+          hintText: 'Search',
+          searchAction: true,
+        });
+      }
+      return screen;
+    });
+    task.perform.mockImplementation(async () => {
+      task.gate.invalidateObservation();
+      return { ok: true };
+    });
+    if (planned) {
+      task.decide
+        .mockResolvedValueOnce({
+          type: 'plan',
+          steps: [
+            { type: 'tap', label: 'Search' },
+            { type: 'fill', label: 'Search', text: 'coffee' },
+            { type: 'search', label: 'Search' },
+            { type: 'see', label: 'Results' },
+          ],
+        })
+        .mockResolvedValue({ ...complete, evidence: 'Results' });
+    } else {
+      task.decide
+        .mockResolvedValueOnce({
+          type: 'action',
+          action: { type: 'tap_ref', ref: '@e1' },
+          description: 'Search',
+        })
+        .mockResolvedValueOnce({
+          type: 'action',
+          action: { type: 'input_text', text: 'coffee' },
+          description: 'Enter query',
+        })
+        .mockResolvedValueOnce({
+          type: 'action',
+          action: { type: 'press_key', key: 'search' },
+          description: 'Search',
+        })
+        .mockResolvedValue(complete);
+    }
+    await expect(task.run()).resolves.toMatchObject({ status: 'completed' });
+    expect(task.decide).toHaveBeenCalledTimes(planned ? 2 : 5);
+    expect(task.perform.mock.calls.map(([action]) => action)).toEqual([
+      { type: 'tap_ref', ref: '@e1' },
+      { type: 'input_text', text: 'coffee' },
+      { type: 'press_key', key: 'search', requireSearchAction: true },
+    ]);
+    expect(task.capture.mock.calls.filter(([, pixels]) => pixels)).toHaveLength(planned ? 0 : 1);
+  },
+);
+
+test('waits for a page locally and only hides a keyboard that is still visible', async () => {
+  const task = setup();
+  let reads = 0;
+  task.capture.mockImplementation(async (_id, include) => {
+    const n = task.perform.mock.calls.length;
+    const text = n === 0 ? 'Editing' : n === 2 ? 'Finished' : ++reads > 1 ? 'Next page' : 'Loading';
+    return { ...observe(text, include, n), keyboardVisible: n === 0 };
+  });
+  task.decide
+    .mockResolvedValueOnce({ type: 'plan', steps: [{ type: 'tap', label: 'Next page' }] })
+    .mockResolvedValue({ ...complete, evidence: 'Finished' });
+  jest.useFakeTimers();
+  try {
+    const done = task.run();
+    await jest.advanceTimersByTimeAsync(500);
+    await expect(done).resolves.toMatchObject({ status: 'completed' });
+    expect(task.decide).toHaveBeenCalledTimes(2);
+    expect(task.perform.mock.calls.map(([action]) => action)).toEqual([
+      { type: 'back', requireKeyboardVisible: true },
+      { type: 'tap_ref', ref: '@e1' },
+    ]);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test.each(['duplicate', 'send', 'changed', 'unverified input', 'takeover'])(
+  'discards the rest of a plan on %s without replaying the first action',
+  async (scenario) => {
+    const task = setup();
+    const label = scenario === 'send' ? 'Send' : 'Open draft';
+    task.capture.mockImplementation(async (_id, include) => {
+      if (!task.perform.mock.calls.length) {
+        const screen = observe('Search', include, 1);
+        Object.assign(screen.uiTree[0]!, { editable: true, focused: true });
+        return screen;
+      }
+      if (scenario === 'duplicate') return observeRows(0, label, label);
+      const screen = observe(label, include, 2);
+      if (scenario === 'changed') screen.packageName = 'com.example.other';
+      return screen;
+    });
+    task.perform.mockImplementation(async () => {
+      if (scenario === 'takeover') {
+        task.gate.pause('manual');
+        task.gate.resume();
+      }
+      return { ok: scenario !== 'unverified input' };
+    });
+    task.decide
+      .mockResolvedValueOnce({
+        type: 'plan',
+        steps: [
+          { type: 'fill', label: 'Search', text: 'coffee' },
+          { type: 'tap', label },
+        ],
+      })
+      .mockResolvedValue({ type: 'error', summary: 'Replan' });
+    await expect(task.run()).resolves.toMatchObject({ status: 'error', summary: 'Replan' });
+    expect(task.perform).toHaveBeenCalledTimes(1);
+    expect(task.decide).toHaveBeenCalledTimes(2);
+  },
+);
+
+test('does not certify an outdated success label from the preceding observation', async () => {
+  const task = setup();
+  task.decide
+    .mockImplementationOnce(async () => {
+      task.setLabel('Try again');
+      return { ...complete, evidence: 'Open draft' };
+    })
+    .mockResolvedValue({ type: 'error', summary: 'The result changed' });
+  await expect(task.run()).resolves.toMatchObject({ status: 'error' });
+  expect(task.decide.mock.calls[1]?.[0].isVerifying).toBe(false);
+});
+
+test('a submit key without native search metadata requires user confirmation', async () => {
+  const { task, confirmations } = setupReview();
+  const screen = observe('Draft', true, 1);
+  Object.assign(screen.uiTree[0]!, { editable: true, focused: true });
+  task.capture.mockResolvedValue(screen);
+  task.decide
+    .mockResolvedValueOnce({
+      type: 'action',
+      action: { type: 'press_key', key: 'enter' },
+      description: 'Search',
+    })
+    .mockResolvedValue(complete);
+  await expect(task.run()).resolves.toMatchObject({ status: 'completed' });
+  expect(confirmations).toMatchObject([{ riskLevel: 'unknown', allowTaskWide: false }]);
+  expect(task.perform.mock.calls[0]?.[0].confirmationToken).toBe(confirmations[0]?.id);
 });

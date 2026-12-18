@@ -147,16 +147,25 @@ export class PhoneControlDriver {
     }
   }
 
-  captureState = async (
-    displayId: number,
-    includeScreenshot: boolean,
-  ): Promise<PhoneControlObservation | null> => {
+  // Older development clients need the original first frame until their native module is updated.
+  captureForDecision = (displayId: number) => {
+    const native = this.native;
+    const capture = native.captureForDecision;
+    return capture
+      ? this.readState(() => capture.call(native, displayId))
+      : this.captureState(displayId, true);
+  };
+
+  captureState = (displayId: number, includeScreenshot: boolean) =>
+    this.readState(() => this.native.captureState(displayId, includeScreenshot));
+
+  private async readState(capture: () => Promise<PhoneControlObservation | null>) {
     const ready = this.blockListReady;
     await ready;
     if (ready !== this.blockListReady) return null;
-    const screen = await this.native.captureState(displayId, includeScreenshot);
+    const screen = await capture();
     return ready === this.blockListReady ? screen : null;
-  };
+  }
 
   performAction = (
     action: PhoneControlActionRequest,

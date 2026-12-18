@@ -33,6 +33,9 @@ type PhoneControlVirtualDisplayOptions = {
 
 export type PhoneControlCapsuleUpdate = {
   state: PhoneControlCapsuleState;
+  avatar?: string;
+  sleepingAvatar?: string;
+  pauseOnTap?: boolean;
   detail?: string;
   busy?: boolean;
   needUser?: boolean;
@@ -72,8 +75,9 @@ export type PhoneControlPreviewViewProps = {
 
 type PhoneControlNativeEvents = {
   onPairingStatusChanged: (event: PhoneControlPairingStatus) => void;
+  onPhoneVoiceCommand: (event: { text: string }) => void;
   onPhoneControlCapsuleAction: (event: {
-    action: 'open' | 'review_confirm' | 'open_confirmation' | 'stop' | 'user_done';
+    action: 'pause' | 'open' | 'review_confirm' | 'open_confirmation' | 'stop' | 'user_done';
   }) => void;
   onUserTouchInterrupt: (event: {
     displayId: number;
@@ -99,6 +103,7 @@ export interface PhoneControlNativeModule extends Pick<
   listInstalledApps(): Promise<PhoneControlAppInfo[]>;
   setBlockedPackages(packages: string[]): Promise<void>;
   launchApp(packageName: string, displayId: number): Promise<boolean>;
+  captureForDecision?(displayId: number): Promise<PhoneControlObservation | null>;
   captureState(
     displayId: number,
     includeScreenshot: boolean,

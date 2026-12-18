@@ -234,6 +234,7 @@ const methods = [
   'setBlockedPackages',
   'launchApp',
   'captureState',
+  'captureForDecision',
   'performAction',
   'createVirtualDisplay',
   'destroyVirtualDisplay',
@@ -282,6 +283,7 @@ test('registers the methods, native preview view, and event names used by the Ja
   expect(events?.match(/"[^"]+"/g)?.map((name) => name.slice(1, -1))).toEqual(
     expect.arrayContaining([
       'onPhoneControlCapsuleAction',
+      'onPhoneVoiceCommand',
       'onUserTouchInterrupt',
       'onWindowStateEvent',
       'onPairingCodeDetected',
@@ -506,7 +508,9 @@ test('returns a stable inert bridge when the Expo native module is unavailable',
   expect(requireOptionalNativeModule).toHaveBeenCalledWith('PhoneControl');
   expect(getPhoneControl()).toBe(fallback);
   expect(isPhoneControlAvailable()).toBe(false);
-  for (const method of methods.filter((method) => method !== 'grantRecommendedPermissions')) {
+  for (const method of methods.filter(
+    (method) => method !== 'grantRecommendedPermissions' && method !== 'captureForDecision',
+  )) {
     expect(fallback[method]).toEqual(expect.any(Function));
   }
 
@@ -579,3 +583,19 @@ test.each([
     else expect(requireOptionalNativeModule).not.toHaveBeenCalled();
   },
 );
+
+test('only a private, tapped and unlocked system speech prompt can initiate a voice command', () => {
+  const voice = kotlinSource('PhoneVoiceActivity');
+  expect(manifest).toMatch(
+    /<activity\b[^>]*android:name="\.PhoneVoiceActivity"[^>]*android:exported="false"/,
+  );
+  expect(voice).toContain('PackageManager.MATCH_SYSTEM_ONLY');
+  expect(voice).toContain('RecognizerIntent.ACTION_RECOGNIZE_SPEECH');
+  expect(bridge).toMatch(
+    /action == "listen"[\s\S]*?hasUnlockedDevice\(\)\) PhoneVoiceActivity.listen/,
+  );
+  expect(bridge).toContain('if (hasUnlockedDevice()) sendEvent("onPhoneVoiceCommand"');
+  expect(config).toContain('flagInputMethodEditor');
+  expect(service).toContain('EditorInfo.IME_ACTION_SEARCH');
+  expect(bridge).toContain('accessibility.focusedInputSignature(id).first == text');
+});

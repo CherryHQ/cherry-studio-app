@@ -82,6 +82,7 @@ function PhoneControlSettings() {
     'feature.phone_control.confirm_sensitive_actions',
   );
   const [screenAwake, setScreenAwake] = usePreference('feature.phone_control.keep_screen_awake');
+  const [companion, setCompanion] = usePreference('feature.phone_control.companion_enabled');
   const [floatingCapsule, setFloatingCapsule] = usePreference(
     'feature.phone_control.floating_capsule_enabled',
   );
@@ -323,6 +324,13 @@ function PhoneControlSettings() {
             label={t('phoneControl.settings.floatingCapsule')}
             onValueChange={(value) => void savePreference(() => setFloatingCapsule(value))}
             value={floatingCapsule}
+          />
+          <Section.SwitchItem
+            disabled={isSaving || !enabled || !floatingCapsule}
+            label={t('phoneControl.settings.voiceCompanion')}
+            description={t('phoneControl.settings.voiceCompanionDescription')}
+            onValueChange={(value) => void savePreference(() => setCompanion(value))}
+            value={companion}
           />
           <PhoneControlAppAccess listInstalledApps={phone.listInstalledApps} />
         </Section>

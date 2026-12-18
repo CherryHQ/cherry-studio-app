@@ -15,6 +15,9 @@
 
   <queries>
     <intent>
+      <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+    </intent>
+    <intent>
       <action android:name="android.intent.action.MAIN" />
       <category android:name="android.intent.category.LAUNCHER" />
     </intent>
@@ -45,6 +48,12 @@
   </queries>
 
   <application>
+    <activity
+      android:name=".PhoneVoiceActivity"
+      android:exported="false"
+      android:excludeFromRecents="true"
+      android:taskAffinity=""
+      android:theme="@android:style/Theme.Translucent.NoTitleBar" />
     <receiver android:name=".PairingCodeReceiver" android:exported="false" />
     <receiver android:name=".PhoneControlBootReceiver" android:exported="true">
       <intent-filter>

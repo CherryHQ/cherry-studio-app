@@ -306,6 +306,16 @@ function UsbInstructions({ getCommand }: { getCommand(): Promise<string | null> 
   };
 
   if (command === undefined) return null;
+  const refreshButton = (
+    <Button
+      variant="secondary"
+      loading={isRunning}
+      onPress={() => void refresh()}
+      testID="phone-control-usb-refresh"
+    >
+      <Button.Label>{t('phoneControl.helper.refreshCommand')}</Button.Label>
+    </Button>
+  );
   return (
     <ContentStack gap="compact">
       <Typography.Description>
@@ -323,8 +333,8 @@ function UsbInstructions({ getCommand }: { getCommand(): Promise<string | null> 
           </Typography.Description>
         </>
       ) : null}
-      <ActionRow>
-        {command ? (
+      {command ? (
+        <ActionRow>
           <Button
             icon={<CopyIcon />}
             onPress={() => void copyCommand()}
@@ -333,16 +343,11 @@ function UsbInstructions({ getCommand }: { getCommand(): Promise<string | null> 
           >
             <Button.Label>{t('common.copy', 'Copy')}</Button.Label>
           </Button>
-        ) : null}
-        <Button
-          variant="secondary"
-          loading={isRunning}
-          onPress={() => void refresh()}
-          testID="phone-control-usb-refresh"
-        >
-          <Button.Label>{t('phoneControl.helper.refreshCommand')}</Button.Label>
-        </Button>
-      </ActionRow>
+          {refreshButton}
+        </ActionRow>
+      ) : (
+        refreshButton
+      )}
     </ContentStack>
   );
 }

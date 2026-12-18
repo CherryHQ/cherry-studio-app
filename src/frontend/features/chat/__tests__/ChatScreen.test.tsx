@@ -26,6 +26,7 @@ const mockTakeOver = jest.fn(async () => true);
 const mockResumeMain = jest.fn(async () => true);
 const mockRespond = jest.fn(async () => {});
 const mockSetPipState = jest.fn();
+const mockSetCompanionContext = jest.fn();
 
 jest.mock('../../../../../modules/phone-control', () => ({
   isPhoneControlAvailable: () => mockPhoneControlAvailable(),
@@ -44,6 +45,7 @@ jest.mock('@/frontend/hooks/phoneControl', () => ({
 jest.mock('@/frontend/appShell/navigation', () => ({ useFocusedBackPress: jest.fn() }));
 jest.mock('@test/cherry-ui/use-theme-color', () => ({
   useThemeColor: () => ['green', 'white'],
+  useProductColorScheme: () => 'light',
 }));
 jest.mock('@test/cherry-ui/bottom-sheet', () => ({
   BottomSheet: ({
@@ -82,7 +84,7 @@ jest.mock('@tanstack/react-query', () => ({
 }));
 jest.mock('@/frontend/data', () => ({
   useApiClient: () => mockShareApi,
-  useBackendModule: () => ({ getTarget: () => null }),
+  useBackendModule: () => ({ getTarget: () => null, setCompanionContext: mockSetCompanionContext }),
   usePersistCache: jest.requireActual('@/frontend/data/hooks/useCache').usePersistCache,
   useCache: jest.requireActual('@/frontend/data/hooks/useCache').useCache,
   useQuery: (path: string, options?: { enabled?: boolean }) => {
@@ -532,7 +534,15 @@ describe('ChatScreen composer dock wiring', () => {
     act(() => {
       renderer = create(<ChatScreen />);
     });
-    const preview = () => renderer!.root.findAllByProps({ testID: 'phone-control-pip-collapsed' });
+    // The dock remains mounted to preserve its position. Only the visible button can expand it.
+    const preview = () =>
+      renderer!.root.findAllByProps({
+        testID: 'phone-control-pip-collapsed',
+        accessibilityRole: 'button',
+      });
+    expect(mockSetCompanionContext).toHaveBeenCalledWith(
+      expect.objectContaining({ agentId: 'agent-1', conversationId: 'session-1' }),
+    );
     expect(preview()).toHaveLength(0);
     mockComposerPresented = false;
     act(() => renderer!.update(<ChatScreen />));

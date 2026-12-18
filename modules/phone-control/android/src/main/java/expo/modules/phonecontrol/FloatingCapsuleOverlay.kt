@@ -109,6 +109,8 @@ internal class FloatingCapsuleOverlay(
   private var imeTopPx: Int? = PhoneControlAccessibilityService.lastImeTop
   private var current: Update? = null
   private var builtState: String? = null
+  private var builtAvatar: String? = null
+  private var avatarView: ImageView? = null
   private var builtDockRight: Boolean = dockOnRight
   private var builtDark: Boolean = false
   private var builtConfirming: Boolean = false
@@ -158,6 +160,10 @@ internal class FloatingCapsuleOverlay(
 
   private data class Update(
     val state: String,
+    val voice: Boolean,
+    val avatar: String?,
+    val sleepingAvatar: String?,
+    val pauseOnTap: Boolean,
     val detail: String?,
     val busy: Boolean,
     val needUser: Boolean,
@@ -198,7 +204,7 @@ internal class FloatingCapsuleOverlay(
       detachView()
     } else {
       current?.let { active ->
-        if (canDisplayOverlay()) renderAndAttach(active, animateEnter = true)
+        if (canDisplayOverlay() && renderAndAttach(active, animateEnter = true)) scheduleIdleDim(active)
       }
     }
   }
@@ -264,11 +270,15 @@ internal class FloatingCapsuleOverlay(
       edgeTucked = false
     }
     val effectiveState = when {
-      requestedState == "pill" && edgeTucked -> "edge"
+      (requestedState == "pill" || requestedState == "ball") && edgeTucked -> "edge"
       else -> requestedState
     }
     val next = Update(
       state = effectiveState,
+      voice = requestedState == "ball",
+      avatar = values["avatar"] as? String,
+      sleepingAvatar = values["sleepingAvatar"] as? String,
+      pauseOnTap = values["pauseOnTap"] == true,
       detail = (values["detail"] as? String)?.take(240),
       busy = values["busy"] == true,
       needUser = values["needUser"] == true,
@@ -291,7 +301,7 @@ internal class FloatingCapsuleOverlay(
       prev.state == "pill" && next.state == "pill" &&
       prev.busy == next.busy && prev.needUser == next.needUser &&
       prev.confirming == next.confirming && prev.completed == next.completed &&
-      prev.detail != next.detail
+      prev.avatar == next.avatar && prev.detail != next.detail
     if (textOnlyChange) {
       val elapsed = SystemClock.uptimeMillis() - lastTextUpdateAt
       if (elapsed < TEXT_THROTTLE_MS) {
@@ -358,11 +368,13 @@ internal class FloatingCapsuleOverlay(
     contentHost = null
     ringOverlay = null
     pillTextView = null
+    avatarView = null
     barTitleView = null
     barSubtitleView = null
     barPrimaryButton = null
     params = null
     builtState = null
+    builtAvatar = null
     builtConfirming = false
     idleDimmed = false
     surfaceAlphaProgress = 1f
@@ -406,6 +418,7 @@ internal class FloatingCapsuleOverlay(
       else -> dp(48)
     }
     val innerMaxWidth = when (update.state) {
+      "ball" -> dp(48)
       "edge" -> dp(20)
       "pill" -> (maxScreenWidth * 0.60f).roundToInt().coerceIn(dp(120), dp(240))
       else -> (maxScreenWidth - dp(28)).coerceIn(dp(220), dp(380))
@@ -414,6 +427,7 @@ internal class FloatingCapsuleOverlay(
     val needsRebuild =
       root == null ||
         builtState != update.state ||
+        (avatarView == null && builtAvatar != update.avatar) ||
         builtDockRight != dockOnRight ||
         builtDark != dark ||
         (update.state == "card" && builtConfirming != update.confirming)
@@ -427,7 +441,9 @@ internal class FloatingCapsuleOverlay(
       builtConfirming = update.confirming
     } else {
       bindContent(view, update, palette, innerMaxWidth, innerHeight)
+      if (builtAvatar != update.avatar) setAvatarFrame(update)
     }
+    builtAvatar = update.avatar
     updateAccessibility(view, update)
 
     val horizontalPad = view.paddingLeft + view.paddingRight
@@ -520,6 +536,9 @@ internal class FloatingCapsuleOverlay(
     innerHeight: Int,
   ) {
     view.removeAllViews()
+    avatarView = null
+    ringOverlay = null
+    pillTextView = null
     applyOuterPadding(view, update.state)
     view.isClickable = update.state != "card"
     view.setOnClickListener(
@@ -527,11 +546,15 @@ internal class FloatingCapsuleOverlay(
         "edge" -> View.OnClickListener {
           edgeTucked = false
           setIdleDimmed(false)
-          current?.let { active -> applyUpdateNow(active.copy(state = "pill")) }
+          current?.let { active -> applyUpdateNow(active.copy(state = if (active.voice) "ball" else "pill")) }
+        }
+        "ball" -> View.OnClickListener {
+          setIdleDimmed(false)
+          onAction("listen")
         }
         "pill" -> View.OnClickListener {
           setIdleDimmed(false)
-          onAction("open")
+          onAction(if (current?.pauseOnTap == true) "pause" else "open")
         }
         else -> null
       },
@@ -563,6 +586,10 @@ internal class FloatingCapsuleOverlay(
           ChevronTabView(windowContext, dockOnRight, if (update.needUser) palette.warning else palette.accent),
           FrameLayout.LayoutParams(dp(12), dp(18), Gravity.CENTER),
         )
+        outerHolder.addView(card, FrameLayout.LayoutParams(innerMaxWidth, innerHeight))
+      }
+      "ball" -> {
+        card.addView(cherryLogoView(palette, false), FrameLayout.LayoutParams(dp(42), dp(42), Gravity.CENTER))
         outerHolder.addView(card, FrameLayout.LayoutParams(innerMaxWidth, innerHeight))
       }
       "pill" -> {
@@ -715,7 +742,24 @@ internal class FloatingCapsuleOverlay(
       )
     }
 
+  private fun setAvatarFrame(update: Update): Boolean {
+    val view = avatarView ?: return false
+    val data = (if (idleDimmed) update.sleepingAvatar else null) ?: update.avatar ?: return false
+    val bitmap = runCatching { phoneAvatar(data, dp(48)) }.getOrNull() ?: return false
+    view.setImageBitmap(bitmap)
+    if (ValueAnimator.areAnimatorsEnabled()) {
+      view.scaleX = 0.88f
+      view.scaleY = 0.88f
+      view.animate().scaleX(1f).scaleY(1f).setDuration(FADE_MS).start()
+    }
+    return true
+  }
+
   private fun cherryLogoView(palette: Palette, warning: Boolean): View {
+    val image = ImageView(windowContext)
+    avatarView = image
+    if (current?.let(::setAvatarFrame) == true) return image
+    avatarView = null
     val icon = appIcon
     return if (icon != null) {
       ImageView(windowContext).apply {
@@ -774,6 +818,7 @@ internal class FloatingCapsuleOverlay(
   private fun setIdleDimmed(dimmed: Boolean) {
     if (idleDimmed == dimmed) return
     idleDimmed = dimmed
+    current?.takeIf { it.state == "ball" }?.let(::setAvatarFrame)
     val target = if (dimmed) 0.52f else 1f
     alphaAnimator?.cancel()
     if (!ValueAnimator.areAnimatorsEnabled()) {
@@ -1277,7 +1322,7 @@ internal class FloatingCapsuleOverlay(
             persistDock()
             val effective = pendingUpdate ?: active
             val shouldTuck =
-              effective.state == "pill" &&
+              (effective.state == "pill" || effective.state == "ball") &&
                 !effective.needUser &&
                 !effective.confirming &&
                 (event.rawX <= bounds.left + dp(12) || event.rawX >= bounds.right - dp(12))
@@ -1315,7 +1360,7 @@ internal class FloatingCapsuleOverlay(
   }
 
   companion object {
-    private val STATES = setOf("edge", "pill", "card")
+    private val STATES = setOf("edge", "ball", "pill", "card")
     private const val PREFS_NAME = "phone_control_capsule_dock"
     private const val KEY_DOCK_RIGHT = "dockRight"
     private const val KEY_DOCK_Y = "dockY"

@@ -34,6 +34,7 @@ export class TaskGate {
   private state: GateState = { status: 'idle', ...CLEAR_PAUSE, errorMessage: null };
   private epoch = 0;
   private observation = new AbortController();
+  private interruptions = 0;
   private readonly waiters = new Set<() => void>();
   private confirmation?: {
     id: string;
@@ -70,6 +71,10 @@ export class TaskGate {
 
   get status() {
     return this.state.status;
+  }
+
+  get interruptionCount() {
+    return this.interruptions;
   }
 
   get generation() {
@@ -259,6 +264,7 @@ export class TaskGate {
   }
 
   private invalidate(patch: Partial<GateState>) {
+    if (patch.status !== 'running') this.interruptions++;
     this.epoch++;
     const previous = this.observation;
     this.observation = new AbortController();

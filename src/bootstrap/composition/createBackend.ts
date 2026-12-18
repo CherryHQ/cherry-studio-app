@@ -524,6 +524,7 @@ export function createBackend(
       createPhoneOperatorDecider,
     }: typeof import('@/backend/ai/agent/phoneControl/createPhoneOperatorDecider') = require('@/backend/ai/agent/phoneControl/createPhoneOperatorDecider');
     return createPhoneControl({
+      speak: (text, options) => getVoice().module.speak(text, options),
       preference: services.preference,
       prepareDecision: (...args) =>
         createPhoneOperatorDecider(infrastructure.languageServing)(...args),

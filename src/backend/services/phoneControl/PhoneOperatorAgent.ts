@@ -17,6 +17,7 @@ import {
 
 import { phoneControlAppBlocked } from './phoneControlAppAccess';
 import type { PhoneControlDriver, PhoneControlSurface } from './PhoneControlDriver';
+import { PhonePlan, phonePlanSchema } from './phonePlan';
 import {
   actionTargets,
   classifyPhoneAction,
@@ -25,6 +26,7 @@ import {
   findNodeByRef,
   hasMeaningfulUiTree,
   isShortSwipe,
+  isSubmissionKey,
   targetsAt,
 } from './phoneSafetyGuard';
 import type { TaskGate } from './TaskGate';
@@ -97,12 +99,17 @@ export const phoneOperatorDecisionSchema = z.discriminatedUnion('type', [
     description: z.string().trim().min(1).max(240),
     sensitiveAction: z.enum(['send', 'pay', 'order', 'delete', 'publish', 'other']).optional(),
   }),
+  phonePlanSchema,
   z.object({ type: z.literal('capture') }),
   z.object({
     type: z.literal('takeover'),
     reason: z.enum(['login', 'captcha', 'payment', 'system_dialog', 'unknown']),
   }),
-  z.object({ type: z.literal('complete'), summary: z.string().trim().min(1).max(2_000) }),
+  z.object({
+    type: z.literal('complete'),
+    evidence: z.string().trim().min(1).max(240).optional(),
+    summary: z.string().trim().min(1).max(2_000),
+  }),
   z.object({ type: z.literal('error'), summary: z.string().trim().min(1).max(2_000) }),
 ]);
 
@@ -162,6 +169,7 @@ type OperatorTask = {
   isPreviewActive?(): boolean;
   onLaunchSettling?(until: number): void;
   onObservation(observation: PhoneControlObservation): void;
+  onPhase?(phase: 'thinking' | 'searching' | 'running'): void;
   onAction(description: string): void;
   onStep(step: PhoneControlTaskStep): void;
 };
@@ -310,7 +318,8 @@ export class PhoneOperatorAgent {
       };
       let attempts = 0;
       let captureFailures = 0;
-      let wantsScreenshot = true;
+      // A meaningful accessibility tree is sufficient for the first decision, too.
+      let wantsScreenshot: boolean | 'auto' = 'auto';
       let lastScreenSig = '';
       let lastActionKey = '';
       let prevActionKey = '';
@@ -327,6 +336,17 @@ export class PhoneOperatorAgent {
       let isVerifying = false;
       let feedback: string | undefined;
       let previousGeneration = gate.generation;
+      let queued: PhonePlan | undefined;
+      let planInterruptions = gate.interruptionCount;
+      let completion:
+        | {
+            summary: string;
+            evidence: string;
+            packageName: string;
+            activityName?: string;
+            signature: string;
+          }
+        | undefined;
 
       const decisionBudget = request.maxSteps * 2 + 6;
       while (attempts < decisionBudget) {
@@ -335,7 +355,9 @@ export class PhoneOperatorAgent {
         const observationSignal = gate.observationSignal;
         const surface = task.getSurface();
         if (previousGeneration !== generation) {
-          wantsScreenshot = true;
+          if (planInterruptions !== gate.interruptionCount) queued = undefined;
+          completion = undefined;
+          wantsScreenshot = queued ? false : 'auto';
           isVerifying = false;
           captureFailures = 0;
           stuckStreak = 0;
@@ -377,9 +399,11 @@ export class PhoneOperatorAgent {
         // Native PhoneControlPreviewView renders virtual display directly; only ask for JPEG when the model needs it.
         const previewNeedsJpeg =
           surface.mode === 'foreground_accessibility' && task.isPreviewActive?.();
-        const captured: PhoneControlObservation | null = await this.driver
-          .captureState(surface.displayId, wantsScreenshot || !!previewNeedsJpeg)
-          .catch(() => null);
+        const captured: PhoneControlObservation | null = await (
+          wantsScreenshot === 'auto' && !previewNeedsJpeg
+            ? this.driver.captureForDecision(surface.displayId)
+            : this.driver.captureState(surface.displayId, !!wantsScreenshot || !!previewNeedsJpeg)
+        ).catch(() => null);
         if (!gate.isCurrent(generation)) continue;
         const startingOnCherry = isInitialCherryWindow(
           surface,
@@ -444,13 +468,20 @@ export class PhoneOperatorAgent {
           : apps.filter((app) => !task.isAppBlocked(app.packageName));
         const choosingApp = startingOnCherry && availableApps.length > 0 && !isVerifying;
         const needsPixels: boolean = !hasMeaningfulUiTree(screen.uiTree);
-        if (!choosingApp && needsPixels && decide.acceptsImages === false) {
+        if (
+          queued &&
+          (screen.packageName !== queued.packageName || screen.displayId !== queued.displayId)
+        ) {
+          queued = undefined;
+          feedback = 'The active app changed. Reassess the goal on this screen.';
+        }
+        if (!queued && !choosingApp && needsPixels && decide.acceptsImages === false) {
           return finish(
             'error',
             'Selected model cannot inspect screens without UI text; select a vision-capable model.',
           );
         }
-        if (!choosingApp && needsPixels && !screen.screenshotBase64?.trim()) {
+        if (!queued && !choosingApp && needsPixels && !screen.screenshotBase64?.trim()) {
           if (wantsScreenshot) await retryCapture();
           else wantsScreenshot = true;
           continue;
@@ -465,8 +496,24 @@ export class PhoneOperatorAgent {
         task.onObservation(screen);
         if (!gate.isCurrent(generation)) continue;
 
+        if (completion) {
+          const expected = completion;
+          completion = undefined;
+          if (
+            expected.packageName === screen.packageName &&
+            expected.activityName === screen.activityName &&
+            expected.signature === transactionFields(screen) &&
+            hasEvidence(screen, expected.evidence)
+          ) {
+            gate.complete();
+            return finish('completed', expected.summary);
+          }
+          isVerifying = false;
+          feedback = 'The result changed. Check the new observation before completing.';
+        }
         const currentSig = screenSignature(screen);
         const repeatedNonScroll =
+          !queued &&
           Boolean(lastActionKey) &&
           lastActionKey === prevActionKey &&
           lastActionType !== 'swipe' &&
@@ -489,32 +536,76 @@ export class PhoneOperatorAgent {
         }
         lastScreenSig = currentSig;
 
-        attempts++;
-        let decision: Awaited<ReturnType<PhoneOperatorDecider>>;
-        try {
-          decision = await decide(
-            {
-              goal: request.goal,
-              targetApp,
-              apps: availableApps,
-              observation:
-                wantsScreenshot || needsPixels
-                  ? screen
-                  : { ...screen, screenshotBase64: undefined, visualGrid: undefined },
-              recentSteps: steps.slice(-8),
-              remainingActions: request.maxSteps - steps.length,
-              isVerifying,
-              feedback,
-            },
-            observationSignal,
-          );
-        } catch (error) {
-          if (!gate.isCurrent(generation)) continue;
-          throw error;
+        let decision: Awaited<ReturnType<PhoneOperatorDecider>> | undefined;
+        let plan: PhonePlan | undefined = queued;
+        queued = undefined;
+        let local: ReturnType<PhonePlan['next']> | undefined = plan?.next(screen);
+        let dismissKeyboard = false;
+        if (local === 'done') {
+          plan = undefined;
+          local = undefined;
+          feedback = 'Plan finished. Evaluate the actual result.';
         }
-        if (!gate.isCurrent(generation)) continue;
-        if (task.isAppBlocked(screen.packageName)) return blocked(screen.packageName);
+        if (!plan) {
+          attempts++;
+          task.onPhase?.('thinking');
+          try {
+            decision = await decide(
+              {
+                goal: request.goal,
+                targetApp,
+                apps: availableApps,
+                observation:
+                  wantsScreenshot || needsPixels
+                    ? screen
+                    : { ...screen, screenshotBase64: undefined, visualGrid: undefined },
+                recentSteps: steps.slice(-8),
+                remainingActions: request.maxSteps - steps.length,
+                isVerifying,
+                feedback,
+              },
+              observationSignal,
+            );
+          } catch (error) {
+            if (!gate.isCurrent(generation)) continue;
+            throw error;
+          }
+          if (!gate.isCurrent(generation)) continue;
+          if (task.isAppBlocked(screen.packageName)) return blocked(screen.packageName);
 
+          if (decision.type === 'plan') {
+            if (choosingApp || decision.steps.length > request.maxSteps - steps.length) {
+              feedback = 'Choose the app first and stay within remainingActions.';
+              continue;
+            }
+            plan = new PhonePlan(decision.steps, screen.packageName, screen.displayId);
+            planInterruptions = gate.interruptionCount;
+          }
+        }
+        if (plan) {
+          local ??= plan.next(screen);
+          if (local === 'wait') {
+            task.onPhase?.('searching');
+            queued = plan;
+            wantsScreenshot = false;
+            await waitForCapture();
+            continue;
+          }
+          if (local === 'dismissKeyboard') {
+            dismissKeyboard = true;
+            decision = { type: 'action', action: { type: 'back' }, description: 'Hide keyboard' };
+          } else if (typeof local === 'string') {
+            feedback =
+              local === 'done'
+                ? 'Plan finished. Evaluate the actual result.'
+                : 'Plan stopped (' +
+                  local +
+                  '). Re-evaluate the latest screen. Do not repeat committed steps.';
+            wantsScreenshot = needsPixels;
+            continue;
+          } else decision = local;
+        }
+        if (!decision || decision.type === 'plan') continue;
         if (decision.type === 'takeover') {
           if (decision.reason === 'payment' && !mayReviewPayment)
             return finish('action_denied', RESTRICTED_ACTION);
@@ -535,7 +626,17 @@ export class PhoneOperatorAgent {
             gate.complete();
             return finish('completed', decision.summary);
           }
-          wantsScreenshot = true;
+          const evidence: string | undefined = decision.evidence;
+          if (evidence && !needsPixels && hasEvidence(screen, evidence) && !steps.at(-1)?.failed) {
+            completion = {
+              summary: decision.summary,
+              evidence,
+              packageName: screen.packageName,
+              activityName: screen.activityName,
+              signature: transactionFields(screen),
+            };
+          }
+          wantsScreenshot = !completion;
           isVerifying = true;
           feedback =
             'Verify the requested result against this fresh observation before completing.';
@@ -590,6 +691,18 @@ export class PhoneOperatorAgent {
           decision.description,
           decision.sensitiveAction,
         );
+        if (isSubmissionKey(proposed) && !actionTargets(proposed, screen).length) {
+          feedback =
+            'No focused editor for submission. Inspect the screen and use a visible button.';
+          wantsScreenshot = true;
+          continue;
+        }
+        if (plan && risk.level !== 'change' && risk.level !== 'read') {
+          feedback =
+            'A plan encountered a sensitive or uncertain action. Reconsider it as a single action.';
+          wantsScreenshot = true;
+          continue;
+        }
         const actionKind = risk.sensitive.kind ?? 'other';
         const approval = gate.approval.evaluate(risk, {
           actionKind,
@@ -607,10 +720,26 @@ export class PhoneOperatorAgent {
           (approval.decision === 'ask' || approval.grantedForTask) &&
           needsVisualTargetCheck(proposed, screen);
         if (approval.decision === 'ask') {
-          if (!screen.screenshotBase64?.trim() && (!wantsScreenshot || verifyPixels)) {
+          if (!screen.screenshotBase64?.trim() && verifyPixels) {
             wantsScreenshot = true;
             feedback = 'Check the target on the fresh screen before requesting confirmation.';
             continue;
+          }
+          let preview = screen;
+          if (!screen.screenshotBase64?.trim() && wantsScreenshot !== true) {
+            const fresh = await this.driver.captureState(surface.displayId, true);
+            if (!gate.isCurrent(generation)) continue;
+            if (
+              !fresh ||
+              !isSameActionTarget(proposed, screen, fresh) ||
+              detectPhoneTakeover(fresh) ||
+              task.isAppBlocked(screen.packageName) ||
+              transactionFields(screen) !== transactionFields(fresh)
+            ) {
+              wantsScreenshot = true;
+              continue;
+            }
+            preview = fresh;
           }
           const id = uuid();
           let returnedToTarget = surface.mode === 'virtual_display';
@@ -627,7 +756,7 @@ export class PhoneOperatorAgent {
               packageName: screen.packageName,
               appLabel: screen.appLabel,
               targetDescription: risk.sensitive.summary ?? undefined,
-              ...confirmationPreview(proposed, screen),
+              ...confirmationPreview(proposed, preview),
               ...(txBefore && {
                 transactionContext: txBefore,
                 transactionSummary: txBefore.summary,
@@ -680,7 +809,8 @@ export class PhoneOperatorAgent {
           proposed.type === 'long_press' ||
           (proposed.type === 'swipe' && risk.level !== 'change') ||
           proposed.type === 'input_text' ||
-          proposed.type === 'clear_text';
+          proposed.type === 'clear_text' ||
+          isSubmissionKey(proposed);
         if (needsTargetCheck) {
           const current = await this.driver.captureState(surface.displayId, verifyPixels);
           if (!gate.isCurrent(generation)) continue;
@@ -713,6 +843,7 @@ export class PhoneOperatorAgent {
           if (
             !current ||
             !isSameActionTarget(proposed, screen, current) ||
+            (plan && !plan.stillMatches(current)) ||
             (verifyPixels && !isSameVisualTarget(proposed, screen, current)) ||
             (!risk.payment && classifyPhoneAction(resolvedDecisionAction, current).payment)
           ) {
@@ -723,6 +854,7 @@ export class PhoneOperatorAgent {
           }
         }
 
+        task.onPhase?.('running');
         task.onAction(decision.description);
         if (!gate.isCurrent(generation)) continue;
         if (!task.isEnabled()) {
@@ -733,7 +865,7 @@ export class PhoneOperatorAgent {
         if (proposed.type === 'launch_app' && task.isAppBlocked(proposed.packageName))
           return blocked(proposed.packageName);
         if (choice === 'task') approval.record(choice);
-        const dispatch = confirmationToken
+        const dispatch: PhoneControlActionRequest = confirmationToken
           ? {
               ...proposed,
               confirmationToken,
@@ -741,6 +873,10 @@ export class PhoneOperatorAgent {
               ...approvedBounds(proposed, screen),
             }
           : proposed;
+        if (dismissKeyboard) dispatch.requireKeyboardVisible = true;
+        if (isSubmissionKey(proposed) && !confirmationToken) {
+          dispatch.requireSearchAction = true;
+        }
         prevActionKey = lastActionKey;
         lastActionKey = JSON.stringify(proposed);
         lastActionType = proposed.type;
@@ -763,7 +899,9 @@ export class PhoneOperatorAgent {
           !result.ok,
         );
         if (proposed.type === 'launch_app' && result.ok) markLaunch();
-        wantsScreenshot = needsPixels || !result.ok;
+        if (plan && !plan.finished && result.ok && planInterruptions === gate.interruptionCount)
+          queued = plan;
+        wantsScreenshot = !queued && (needsPixels || !result.ok);
         isVerifying = false;
         feedback = result.ok
           ? 'The action was dispatched. Check the screen to determine what happened.'
@@ -803,6 +941,15 @@ export class PhoneOperatorAgent {
     }
     return true;
   }
+}
+
+function hasEvidence(screen: PhoneControlObservation, label: string) {
+  return screen.uiTree.some(
+    (node) =>
+      !node.editable &&
+      !node.isShowingHintText &&
+      (node.text?.trim() === label || node.contentDescription?.trim() === label),
+  );
 }
 
 function transactionFields(screen: PhoneControlObservation) {

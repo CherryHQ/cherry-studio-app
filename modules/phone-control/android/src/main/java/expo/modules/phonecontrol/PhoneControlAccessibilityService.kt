@@ -22,6 +22,8 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.Base64
 import android.view.Display
+import android.view.KeyEvent
+import android.view.inputmethod.EditorInfo
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -50,6 +52,7 @@ class PhoneControlAccessibilityService : AccessibilityService() {
     val nodes: List<Map<String, Any>>,
     val hasPasswordField: Boolean,
     val fingerprint: String = "",
+    val keyboardVisible: Boolean = false,
   )
 
   private val handler = Handler(Looper.getMainLooper())
@@ -321,10 +324,10 @@ class PhoneControlAccessibilityService : AccessibilityService() {
 
   internal fun currentWindow(displayId: Int): Window? {
     if (Build.VERSION.SDK_INT < 30) return null
-    return withCurrentRoot(displayId) { window, _ -> window }
+    return withCurrentRoot(displayId) { window, _, _ -> window }
   }
 
-  internal fun treeFingerprint(displayId: Int): String = withCurrentRoot(displayId) { window, root ->
+  internal fun treeFingerprint(displayId: Int): String = withCurrentRoot(displayId) { window, root, _ ->
     if (root == null) return@withCurrentRoot "${window.packageName}:${window.activityName}:empty"
     val sb = StringBuilder(256)
     sb.append(window.packageName).append('|').append(window.activityName).append('|')
@@ -342,8 +345,30 @@ class PhoneControlAccessibilityService : AccessibilityService() {
     sb.toString()
   } ?: ""
 
-  internal fun readScreen(displayId: Int): Screen? = withCurrentRoot(displayId) { window, root ->
+  private fun coveringWindows(windows: List<AccessibilityWindowInfo>, window: Window): List<AccessibilityWindowInfo> {
+    val layer = windows.first { it.id == window.id }.layer
+    return windows.filter { it.layer > layer && it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }
+  }
+
+  internal fun hasKeyboard(displayId: Int, expected: Window): Boolean =
+    withCurrentRoot(displayId) { window, root, windows ->
+      root != null && window == expected &&
+        coveringWindows(windows, window).any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+    } == true
+
+  internal fun canTouch(displayId: Int, expected: Window, from: Pair<Float, Float>, to: Pair<Float, Float>): Boolean =
+    withCurrentRoot(displayId) { window, root, windows ->
+      root != null && window == expected && coveringWindows(windows, window).none {
+        val rect = Rect().also(it::getBoundsInScreen)
+        rect.contains(from.first.toInt(), from.second.toInt()) || rect.contains(to.first.toInt(), to.second.toInt())
+      }
+    } == true
+
+  internal fun readScreen(displayId: Int): Screen? = withCurrentRoot(displayId) { window, root, windows ->
     if (root == null) return@withCurrentRoot Screen(window, emptyList(), false, "")
+    val above = coveringWindows(windows, window)
+    val keyboardVisible = above.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+    val covers = above.map { Rect().also(it::getBoundsInScreen) }
     val nodes = mutableListOf<Map<String, Any>>()
     val refs = HashMap<Int, Pair<Rect, String?>>()
     val fingerprint = StringBuilder(256)
@@ -354,6 +379,7 @@ class PhoneControlAccessibilityService : AccessibilityService() {
         hasPasswordField = true
       } else if (node.isVisibleToUser) {
         val bounds = Rect().also(node::getBoundsInScreen)
+        if (covers.any { it.contains(bounds.centerX(), bounds.centerY()) }) return@visit
         if (!bounds.isEmpty && nodes.size < MAX_NODES) {
           val ownText = node.text?.toString()?.take(MAX_NODE_TEXT)?.takeIf { it.isNotBlank() }
           val desc = node.contentDescription?.toString()?.take(MAX_NODE_TEXT)?.takeIf { it.isNotBlank() }
@@ -389,13 +415,14 @@ class PhoneControlAccessibilityService : AccessibilityService() {
             put("scrollable", node.isScrollable)
             if (!node.isEnabled) put("enabled", false)
             if (node.isCheckable) put("checked", node.isChecked)
-            if (node.isFocusable) put("focused", node.isFocused)
+            if (node.isFocusable || node.isFocused) put("focused", node.isFocused)
+            if (node.isFocused && node.isEditable && isSearchEditor(displayId, node)) put("searchAction", true)
           }
         }
       }
     }
     refBoundsByDisplay[displayId] = refs
-    Screen(window, nodes, hasPasswordField, fingerprint.toString())
+    Screen(window, nodes, hasPasswordField, fingerprint.toString(), keyboardVisible)
   }
 
   private fun collectDescendantLabel(container: AccessibilityNodeInfo): String? {
@@ -444,8 +471,10 @@ class PhoneControlAccessibilityService : AccessibilityService() {
       else -> AccessibilityNodeInfo.ACTION_CLICK
     }
     var foundNode = false
-    val performed = withCurrentRoot(displayId) { _, root ->
-      if (root == null) return@withCurrentRoot false
+    val performed = withCurrentRoot(displayId) { window, root, windows ->
+      if (root == null || coveringWindows(windows, window).any {
+          Rect().also(it::getBoundsInScreen).contains(center.x, center.y)
+        }) return@withCurrentRoot false
       var matched = false
       visit(root) { node ->
         if (matched || !node.isVisibleToUser || isSensitiveNode(node)) return@visit
@@ -485,7 +514,7 @@ class PhoneControlAccessibilityService : AccessibilityService() {
 
   /** Fast splash-screen skip detector using targeted findAccessibilityNodeInfosByText/ByViewId. */
   internal fun findSplashSkipTarget(displayId: Int): Pair<Boolean, Point?> {
-    return withCurrentRoot(displayId) { window, root ->
+    return withCurrentRoot(displayId) { window, root, _ ->
       if (root == null || window.blockedReason != null) return@withCurrentRoot false to null
       val pkg = window.packageName ?: return@withCurrentRoot false to null
       val displayBounds = Rect().also(root::getBoundsInScreen)
@@ -533,7 +562,7 @@ class PhoneControlAccessibilityService : AccessibilityService() {
   }
 
   private inline fun <T> withFocusedEditableNode(displayId: Int, read: (AccessibilityNodeInfo) -> T): T? =
-    withCurrentRoot(displayId) { window, root ->
+    withCurrentRoot(displayId) { window, root, _ ->
       val node = root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return@withCurrentRoot null
       try {
         if (node.windowId != window.id || !node.isFocused || !node.isEditable || !node.isEnabled ||
@@ -545,6 +574,47 @@ class PhoneControlAccessibilityService : AccessibilityService() {
       }
     }
 
+  private fun isSearchEditor(displayId: Int, node: AccessibilityNodeInfo): Boolean {
+    if (displayId != Display.DEFAULT_DISPLAY || Build.VERSION.SDK_INT < 33) return false
+    val info = inputMethod?.currentInputEditorInfo ?: return false
+    return info.packageName == node.packageName?.toString() &&
+      (info.imeOptions and EditorInfo.IME_MASK_ACTION) == EditorInfo.IME_ACTION_SEARCH &&
+      info.actionLabel == null
+  }
+
+  internal fun commitFocusedText(window: Window, text: String): Boolean {
+    if (Build.VERSION.SDK_INT < 33 || text.length > MAX_INPUT_TEXT ||
+      currentWindow(Display.DEFAULT_DISPLAY) != window) return false
+    return withFocusedEditableNode(Display.DEFAULT_DISPLAY) { node ->
+      val method = inputMethod ?: return@withFocusedEditableNode false
+      if (method.currentInputEditorInfo?.packageName != window.packageName || node.windowId != window.id)
+        return@withFocusedEditableNode false
+      val connection = method.currentInputConnection ?: return@withFocusedEditableNode false
+      connection.setSelection(0, if (node.isShowingHintText) 0 else node.text?.length ?: 0)
+      connection.commitText(text, 1, null)
+      true
+    } == true
+  }
+
+  internal fun submitEditor(displayId: Int, window: Window, requireSearch: Boolean): Boolean =
+    withFocusedEditableNode(displayId) { node ->
+      if (node.windowId != window.id || node.packageName?.toString() != window.packageName) return@withFocusedEditableNode false
+      if (requireSearch && !isSearchEditor(displayId, node)) return@withFocusedEditableNode false
+      if (displayId == Display.DEFAULT_DISPLAY && Build.VERSION.SDK_INT >= 33) {
+        val method = inputMethod
+        val connection = method?.currentInputConnection
+        if (connection != null && method?.currentInputEditorInfo?.packageName == window.packageName) {
+          if (requireSearch) connection.performEditorAction(EditorInfo.IME_ACTION_SEARCH)
+          else if (!node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)) {
+            connection.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+            connection.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+          }
+          return@withFocusedEditableNode true
+        }
+      }
+      !requireSearch && node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+    } == true
+
   internal fun hasFocusedEditableNode(displayId: Int): Boolean =
     withFocusedEditableNode(displayId) { true } ?: false
 
@@ -555,7 +625,7 @@ class PhoneControlAccessibilityService : AccessibilityService() {
     } ?: (null to null)
 
   internal fun setText(displayId: Int, expectedWindow: Window, text: String): Boolean =
-    withCurrentRoot(displayId) { window, root ->
+    withCurrentRoot(displayId) { window, root, _ ->
       if (root == null || window != expectedWindow || text.length > MAX_INPUT_TEXT) return@withCurrentRoot false
       val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
       if (focused != null) {
@@ -677,7 +747,7 @@ class PhoneControlAccessibilityService : AccessibilityService() {
   }
 
   internal fun hasSensitiveWindowContent(displayId: Int): Boolean =
-    withCurrentRoot(displayId) { window, root ->
+    withCurrentRoot(displayId) { window, root, _ ->
       window.blockedReason != null || (root != null && hasSensitiveContent(root))
     } ?: false
 
@@ -686,7 +756,7 @@ class PhoneControlAccessibilityService : AccessibilityService() {
     expectedWindow: Window,
     fullDisplay: Boolean = Build.VERSION.SDK_INT < 34,
   ): Boolean =
-    withCurrentRoot(displayId, fullDisplay) { window, root ->
+    withCurrentRoot(displayId, fullDisplay) { window, root, _ ->
       window == expectedWindow && root != null && !hasSensitiveContent(root)
     } ?: false
 
@@ -754,7 +824,7 @@ class PhoneControlAccessibilityService : AccessibilityService() {
   }
 
   internal fun matchesTarget(displayId: Int, expectedWindow: Window, target: Rect, focusedEditor: Boolean): Boolean =
-    withCurrentRoot(displayId) { window, root ->
+    withCurrentRoot(displayId) { window, root, _ ->
       if (root == null || window != expectedWindow) return@withCurrentRoot false
       var matched = false
       visit(root) { node ->
@@ -777,11 +847,11 @@ class PhoneControlAccessibilityService : AccessibilityService() {
   private inline fun <T> withCurrentRoot(
     displayId: Int,
     fullDisplay: Boolean = false,
-    read: (Window, AccessibilityNodeInfo?) -> T,
+    read: (Window, AccessibilityNodeInfo?, List<AccessibilityWindowInfo>) -> T,
   ): T? {
     if (Build.VERSION.SDK_INT < 30) return null
     if (getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) {
-      return read(observe(displayId, Window(-1, null, null, Rect(), "keyguard")), null)
+      return read(observe(displayId, Window(-1, null, null, Rect(), "keyguard")), null, emptyList())
     }
     val displays = windowsOnAllDisplays
     try {
@@ -792,7 +862,7 @@ class PhoneControlAccessibilityService : AccessibilityService() {
         try {
           val owner = root?.packageName?.toString() ?: continue
           if (isSystemDialogPackage(owner) || (owner == "android" && isAlertDialog(root))) {
-            return read(observe(displayId, Window(blocker.id, owner, null, Rect(), "system_dialog")), null)
+            return read(observe(displayId, Window(blocker.id, owner, null, Rect(), "system_dialog")), null, displayWindows)
           }
         } finally {
           root?.recycle()
@@ -818,7 +888,7 @@ class PhoneControlAccessibilityService : AccessibilityService() {
         val bounds = Rect().also(selected::getBoundsInScreen)
         val window = observe(displayId, Window(selected.id, owner, activity, bounds, blocked))
         if (fullDisplay && !mayCaptureDisplay(displayWindows, selected.id)) return null
-        return read(window, root.takeIf { blocked == null })
+        return read(window, root.takeIf { blocked == null }, displayWindows)
       } finally {
         root.recycle()
       }

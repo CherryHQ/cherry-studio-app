@@ -341,7 +341,7 @@ function TopMinimizedPill({
               {warning ? (
                 <View className="size-2 shrink-0 rounded-full bg-warning" />
               ) : (
-                <Glyph icon={MonitorIcon} size="compact" tone="muted" />
+                <Glyph icon={MonitorIcon} size="inline" tone="muted" />
               )}
               <Typography.Compact emphasis="medium" fit="shrink" numberOfLines={1} tone={tone}>
                 {label}
@@ -981,23 +981,26 @@ function PipWindow({
           </GestureDetector>
 
           {expandedProps && hasFooterCard ? (
-            <Surface
-              className="w-full gap-1.5 border border-border-strong px-2.5 py-2 shadow-md"
+            <View
               onLayout={(event) => {
                 const nextH = Math.round(event.nativeEvent.layout.height);
                 if (nextH > 0) setFooterHeight((prev) => (prev === nextH ? prev : nextH));
               }}
-              shape="card"
-              tone="popover"
             >
-              {expandedProps.status ? (
-                <View className="flex-row items-center justify-between gap-2">
-                  {expandedProps.status}
-                </View>
-              ) : null}
-              {expandedProps.children}
-              {expandedProps.actions}
-            </Surface>
+              <Surface
+                className="w-full gap-1.5 border border-border-strong px-2.5 py-2 shadow-md"
+                shape="card"
+                tone="popover"
+              >
+                {expandedProps.status ? (
+                  <View className="flex-row items-center justify-between gap-2">
+                    {expandedProps.status}
+                  </View>
+                ) : null}
+                {expandedProps.children}
+                {expandedProps.actions}
+              </Surface>
+            </View>
           ) : null}
         </BackgroundPressExclusion>
       </Animated.View>

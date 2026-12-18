@@ -37,7 +37,11 @@ export function useBackgroundActivityNavigation(): void {
 
   useEffect(() => {
     if (!navigationKey || !isPhoneControlAvailable()) return;
-    return phoneControl.subscribeOpenConversation((sessionId) => {
+    return phoneControl.subscribeOpenConversation((sessionId, draftAgentId) => {
+      if (!sessionId && draftAgentId) {
+        openDestination(chatHref({ kind: 'draft', agentId: draftAgentId }));
+        return;
+      }
       if (!isBackgroundTaskVisible({ kind: 'chat', sessionId })) {
         openDestination(chatHref({ kind: 'session', sessionId }));
       }

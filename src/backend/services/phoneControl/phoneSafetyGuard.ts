@@ -161,7 +161,7 @@ export function actionTargets(
   action: PhoneControlActionRequest,
   observation: PhoneControlObservation,
 ): PhoneControlUiTreeNode[] {
-  if (action.type === 'input_text' || action.type === 'clear_text')
+  if (action.type === 'input_text' || action.type === 'clear_text' || isSubmissionKey(action))
     return observation.uiTree.filter((node) => node.editable && node.focused);
   if (action.type === 'tap_ref') {
     const node = findNodeByRef(action.ref, observation);
@@ -256,6 +256,13 @@ function isPayment(kind: PhoneControlSensitiveActionKind | null) {
   return kind === 'pay' || kind === 'order';
 }
 
+export function isSubmissionKey(action: PhoneControlActionRequest) {
+  return (
+    action.type === 'press_key' &&
+    (action.key === 'enter' || action.key === 'search' || action.key === 'dpad_center')
+  );
+}
+
 export function classifyPhoneAction(
   action: PhoneControlActionRequest | { type: 'read' | 'capture' },
   observation: PhoneControlObservation,
@@ -264,6 +271,28 @@ export function classifyPhoneAction(
 ): PhoneActionRisk {
   if (action.type === 'read' || action.type === 'capture' || action.type === 'wait')
     return { level: 'read', payment: false, sensitive: NO_SENSITIVE_TARGET };
+  if (action.type === 'press_key' && isSubmissionKey(action)) {
+    const fields = actionTargets(action, observation);
+    const explicitSearch =
+      action.key !== 'dpad_center' &&
+      fields.length === 1 &&
+      fields[0]?.searchAction &&
+      !declaredKind &&
+      !detectSensitiveTarget(description ? [description] : [], 'low').kind;
+    if (explicitSearch) return { level: 'change', payment: false, sensitive: NO_SENSITIVE_TARGET };
+    const payment = hasPaymentSignals(observation) || isPayment(declaredKind ?? null);
+    return {
+      level: payment ? 'irreversible' : 'unknown',
+      payment,
+      requiresAsk: true,
+      transactionContext: payment ? extractTransactionContext(observation) : undefined,
+      sensitive: {
+        kind: payment ? 'pay' : (declaredKind ?? 'other'),
+        confidence: 'low',
+        summary: description ?? null,
+      },
+    };
+  }
   if (
     (action.type !== 'tap' &&
       action.type !== 'double_tap' &&

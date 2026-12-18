@@ -1,5 +1,7 @@
 import {
   ActivityDot,
+  BottomSheet,
+  SheetContent,
   Button,
   FloatingPreviewDock,
   type FloatingPreviewDockProps,
@@ -27,16 +29,35 @@ import {
 import { PhoneControlConfirmationSheet } from './PhoneControlConfirmationSheet';
 
 type PhoneControlOverlayProps = {
+  agentId?: string;
   sessionId?: string;
   composerHeight?: FloatingPreviewDockProps['composerHeight'];
 };
 
-export function PhoneControlOverlay({ sessionId, composerHeight }: PhoneControlOverlayProps) {
+export function PhoneControlOverlay({
+  agentId,
+  sessionId,
+  composerHeight,
+}: PhoneControlOverlayProps) {
   const { t } = useTranslation();
   const isFocused = useIsFocused();
   const phone = usePhoneControl();
   const { state } = phone;
   const ownSession = !state.conversationId || state.conversationId === sessionId;
+  if (state.voiceResult && ownSession && state.voiceResult.agentId === agentId) {
+    return (
+      <BottomSheet
+        title={t('phoneControl.overlay.completed')}
+        open={isFocused}
+        onClose={() => phone.setPipState('closed')}
+        size="content"
+      >
+        <SheetContent.Fields layout="editor">
+          <Typography.Body selectable>{state.voiceResult.summary}</Typography.Body>
+        </SheetContent.Fields>
+      </BottomSheet>
+    );
+  }
   const notice = taskNotice(state);
   const active =
     state.status === 'running' ||

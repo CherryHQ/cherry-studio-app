@@ -23,6 +23,7 @@ export const AgentToolApprovalModeSchema = z.enum(['default', 'auto']);
 export type AgentToolApprovalMode = z.infer<typeof AgentToolApprovalModeSchema>;
 
 export const DEFAULT_AGENT_TOOL_APPROVAL_MODE: AgentToolApprovalMode = 'auto';
+export const DEFAULT_EMPTY_AGENT_AVATAR = { color: 'cherry', outfit: 'mochi' } as const;
 export const CHERRY_AGENT_AVATAR = '🍒';
 export const DEEPSEEK_AGENT_AVATAR = 'builtin:deepseek';
 
