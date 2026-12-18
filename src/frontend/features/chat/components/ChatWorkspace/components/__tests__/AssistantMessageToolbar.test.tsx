@@ -100,6 +100,7 @@ jest.mock('expo-router', () => ({
 jest.mock('@cherrystudio/app-icons/icons/check', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/copy', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/git-fork', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/message-square-text', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/trash-2', () => () => null);
 
 jest.mock('@cherrystudio/ui/components', () => {
@@ -269,10 +270,56 @@ describe('AssistantMessageToolbar', () => {
     expect(onRender).not.toHaveBeenCalled();
   });
 
+  test('opens the dedicated text selection sheet from the default overflow menu and when pinned', () => {
+    renderToolbar(createMessage('success', 'Selectable answer'));
+    expect(renderer!.root.findAllByType('MessageTextSelectionSheet' as never)).toHaveLength(0);
+    expect(renderer!.root.findAllByProps({ testID: 'assistant-message-select-text' })).toHaveLength(
+      0,
+    );
+
+    const overflowAction = menuItem('selectText');
+    expect(overflowAction).toMatchObject({
+      id: 'selectText',
+      label: 'chat.messageActions.selectText',
+    });
+    act(() => overflowAction?.onPress());
+    expect(renderer!.root.findByType('MessageTextSelectionSheet' as never).props).toMatchObject({
+      open: true,
+      text: 'Selectable answer',
+    });
+
+    mockToolbarConfig = {
+      pinned: ['copy', 'selectText'],
+      overflow: [
+        'readAloud',
+        'retry',
+        'answerWith',
+        'fork',
+        'edit',
+        'translate',
+        'share',
+        'delete',
+      ],
+    };
+    renderToolbar(createMessage('success', 'Pinned selectable answer'));
+    const selectButton = renderer!.root.findByProps({ testID: 'assistant-message-select-text' });
+    expect(selectButton.props).toMatchObject({
+      accessibilityLabel: 'chat.messageActions.selectText',
+      size: 'xs',
+      variant: 'ghost',
+    });
+    act(() => selectButton.props.onPress());
+    expect(renderer!.root.findByType('MessageTextSelectionSheet' as never).props).toMatchObject({
+      open: true,
+      text: 'Pinned selectable answer',
+    });
+  });
+
   test('keeps the direct branch action reachable on a message with nothing to copy', () => {
     renderToolbar(createMessage('success', '   '));
 
     expect(renderer?.root.findAllByProps({ testID: 'assistant-message-copy' })).toHaveLength(0);
+    expect(menuItem('selectText')).toBeUndefined();
     expect(
       renderer?.root.findAllByProps({ testID: 'assistant-message-toolbar' }).length,
     ).toBeGreaterThan(0);
@@ -489,7 +536,7 @@ describe('AssistantMessageToolbar', () => {
   test('renders custom pinned order and all moved actions in overflow order', async () => {
     mockToolbarConfig = {
       pinned: ['share', 'translate', 'edit'],
-      overflow: ['fork', 'answerWith', 'readAloud', 'copy', 'retry', 'delete'],
+      overflow: ['fork', 'answerWith', 'selectText', 'readAloud', 'copy', 'retry', 'delete'],
     };
     mockMessageTranslation = {
       state: { status: 'idle', visible: false },
@@ -505,7 +552,16 @@ describe('AssistantMessageToolbar', () => {
     ]);
     expect(
       renderer!.root.findByType('ActionMenu').props.items.map((item: { id: string }) => item.id),
-    ).toEqual(['fork', 'answerWith', 'readAloud', 'copy', 'retry', 'delete', 'manage']);
+    ).toEqual([
+      'fork',
+      'answerWith',
+      'selectText',
+      'readAloud',
+      'copy',
+      'retry',
+      'delete',
+      'manage',
+    ]);
     expect(renderer!.root.findByProps({ testID: 'assistant-message-edit' }).props.disabled).toBe(
       false,
     );
@@ -800,4 +856,8 @@ jest.mock('@/frontend/data/hooks', () => ({
 jest.mock('../AssistantToolbarManageSheet', () => ({
   AssistantToolbarManageSheet: (props: object) =>
     jest.requireActual('react').createElement('AssistantToolbarManageSheet', props),
+}));
+jest.mock('../MessageTextSelectionSheet', () => ({
+  MessageTextSelectionSheet: (props: object) =>
+    jest.requireActual('react').createElement('MessageTextSelectionSheet', props),
 }));

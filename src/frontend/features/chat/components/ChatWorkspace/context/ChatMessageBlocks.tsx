@@ -11,6 +11,7 @@ import {
   type PropsWithChildren,
 } from 'react';
 
+import { HtmlCodeFullscreenBlock } from '@/frontend/components/FullscreenContent';
 import {
   MessageBlockContext,
   type MessageBlockFactory,
@@ -143,6 +144,11 @@ function NativeCard({
   );
 }
 
+const htmlBlockRenderer: MarkdownBlockRenderer = ({ fallback, isStreaming, source }) =>
+  isStreaming ? fallback : <HtmlCodeFullscreenBlock fallback={fallback} source={source} />;
+
+const sharedHtmlBlocks: MessageBlockFactory = () => ({ html: htmlBlockRenderer });
+
 function localBlocks(sessionId: string): MessageBlockFactory {
   return (messageId, partKey) => {
     const render: MarkdownBlockRenderer = (block) => (
@@ -151,7 +157,7 @@ function localBlocks(sessionId: string): MessageBlockFactory {
       </Suspense>
     );
     render.streamingFallback = pending;
-    return { 'openui-lang': render };
+    return { html: htmlBlockRenderer, 'openui-lang': render };
   };
 }
 
@@ -167,7 +173,10 @@ export function ChatMessageBlocks({
   useLayoutEffect(() => {
     history.publish();
   }, [history, messages]);
-  const blocks = useMemo(() => (sessionId ? localBlocks(sessionId) : undefined), [sessionId]);
+  const blocks = useMemo(
+    () => (sessionId ? localBlocks(sessionId) : sharedHtmlBlocks),
+    [sessionId],
+  );
   return (
     <History value={history}>
       <MessageBlockContext value={blocks}>{children}</MessageBlockContext>

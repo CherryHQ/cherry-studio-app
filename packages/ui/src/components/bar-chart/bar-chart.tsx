@@ -1,9 +1,10 @@
-import { useLayoutEffect, useMemo } from 'react';
+import { use, useLayoutEffect, useMemo } from 'react';
 import { Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSharedValue } from 'react-native-reanimated';
 
 import { DRAG_SLOP } from '../../utils/drag-slop';
+import { ZoomGestureContext } from '../fullscreen-content-viewer/zoom-gesture-context';
 import { barColors } from './series';
 import { useMeasuredWidth } from './use-measured-width';
 
@@ -20,6 +21,8 @@ export type BarChartProps = {
   points: readonly BarChartPoint[];
   color?: keyof typeof barColors;
   height?: number;
+  /** Semantic height preset when callers outside packages/ui need an expanded fullscreen chart. */
+  size?: 'default' | 'expanded';
   isEmpty?: boolean;
   selectedIndex?: number;
   onSelectIndex: (index: number | undefined) => void;
@@ -32,7 +35,8 @@ export type BarChartProps = {
 export function BarChart({
   points,
   color = 1,
-  height = 128,
+  height,
+  size = 'default',
   isEmpty: empty = false,
   selectedIndex,
   onSelectIndex,
@@ -41,6 +45,7 @@ export function BarChart({
   accessibilityValueText,
   testID,
 }: BarChartProps) {
+  const resolvedHeight = height ?? (size === 'expanded' ? 220 : 128);
   const bars = empty ? [] : points;
   const isEmpty = bars.length === 0;
   // The parent owns selection, including updates from other charts. Keep the gesture
@@ -55,6 +60,7 @@ export function BarChart({
   const magnitude = max > 0 ? 10 ** Math.floor(Math.log10(max)) : 1;
   const ceiling = (Math.ceil((max / magnitude) * 2) * magnitude) / 2;
   const pointCount = bars.length;
+  const { doubleTap, isZoomed, pan: stagePan } = use(ZoomGestureContext) ?? {};
   const gesture = useMemo(() => {
     const select = (x: number) => {
       if (width <= 0) return;
@@ -71,7 +77,7 @@ export function BarChart({
       });
     // Let the native recognizer reject vertical swipes before the chart captures scrolling.
     const pan = Gesture.Pan()
-      .enabled(!isEmpty)
+      .enabled(!isEmpty && !isZoomed)
       .activeOffsetX([-DRAG_SLOP, DRAG_SLOP])
       .failOffsetY([-DRAG_SLOP, DRAG_SLOP])
       .runOnJS(true)
@@ -83,8 +89,23 @@ export function BarChart({
       .onEnd((_event, success) => {
         if (!success) onSelectIndex(beforeDrag.get());
       });
+    if (doubleTap && stagePan) {
+      tap.requireExternalGestureToFail(doubleTap);
+      pan.maxPointers(1);
+      if (!isZoomed) pan.blocksExternalGesture(stagePan);
+    }
     return Gesture.Race(pan, tap);
-  }, [beforeDrag, isEmpty, onSelectIndex, pointCount, selection, width]);
+  }, [
+    beforeDrag,
+    doubleTap,
+    isEmpty,
+    isZoomed,
+    onSelectIndex,
+    pointCount,
+    selection,
+    stagePan,
+    width,
+  ]);
 
   return (
     <View className="gap-2">
@@ -94,7 +115,7 @@ export function BarChart({
             ref={ref}
             onLayout={onLayout}
             className="flex-1"
-            style={{ height }}
+            style={{ height: resolvedHeight }}
             accessible
             accessibilityRole={isEmpty ? 'image' : 'adjustable'}
             accessibilityLabel={accessibilityLabel}
@@ -142,7 +163,7 @@ export function BarChart({
                     <View
                       key={fraction}
                       className="w-4 rounded-t-sm border border-dashed border-border-strong bg-secondary"
-                      style={{ height: height * fraction * 0.8 }}
+                      style={{ height: resolvedHeight * fraction * 0.8 }}
                     />
                   ))}
                 </View>
@@ -163,7 +184,9 @@ export function BarChart({
                     ) : null}
                     <View
                       className={`overflow-hidden rounded-t-sm ${point.segments?.length ? '' : barColors[color]}`}
-                      style={{ height: point.value ? (point.value / (ceiling || 1)) * height : 0 }}
+                      style={{
+                        height: point.value ? (point.value / (ceiling || 1)) * resolvedHeight : 0,
+                      }}
                     >
                       {point.segments?.map(({ color, value }) => (
                         <View
@@ -179,7 +202,7 @@ export function BarChart({
             </View>
           </View>
         </GestureDetector>
-        <View className="justify-between" style={{ height }}>
+        <View className="justify-between" style={{ height: resolvedHeight }}>
           {[1, 0.5, 0].map((fraction) => (
             <Text className="text-muted-foreground text-xs" key={fraction}>
               {max === 0 && fraction > 0 ? '' : formatTick(ceiling * fraction)}

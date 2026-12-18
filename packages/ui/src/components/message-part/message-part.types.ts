@@ -15,6 +15,8 @@ export type MessagePartStatusProps = {
   expanded?: boolean;
   onPress?: () => void;
   testID?: string;
+  /** Optional interactive accessory rendered as a sibling on the trailing edge (never nested inside Pressable). */
+  trailingAccessory?: ReactNode;
 };
 
 export type MessagePartReasoningProps = {
@@ -39,6 +41,8 @@ export type MessagePartProcessProps = {
   statusTone?: MessagePartTone;
   title: string;
   testID?: string;
+  /** Shown on the trailing edge only while the process row is collapsed. */
+  trailingAccessory?: ReactNode;
 };
 
 export type MessagePartToolGroupProps = {
@@ -56,6 +60,8 @@ export type MessagePartToolGroupProps = {
   statusTone?: MessagePartTone;
   testID?: string;
   title: string;
+  /** Shown on the trailing edge only while the tool-group row is collapsed. */
+  trailingAccessory?: ReactNode;
 };
 
 export type MessagePartDetailProps = {
@@ -93,6 +99,8 @@ export type MessagePartSummaryProps = {
   title: string;
   /** Use static text when adjacent content already shows live progress. */
   titleAnimation?: 'none' | 'shimmer';
+  /** Compact trailing accessory (such as tool image thumbnails) rendered beside the summary trigger. */
+  trailingAccessory?: ReactNode;
 };
 
 export type MessagePartToolProps = Omit<MessagePartSummaryProps, 'imageSource' | 'onPress'> & {

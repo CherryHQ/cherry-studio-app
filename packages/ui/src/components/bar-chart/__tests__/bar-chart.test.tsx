@@ -1,5 +1,7 @@
+import { Gesture } from 'react-native-gesture-handler';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { ZoomGestureContext } from '../../fullscreen-content-viewer/zoom-gesture-context';
 import { BarChart, type BarChartPoint } from '../index';
 
 jest.mock('react-native-reanimated', () => {
@@ -118,6 +120,26 @@ test('the native recognizer waits for horizontal travel and yields vertical drag
   expect(tap.maxDistance).toBeGreaterThan(0);
   expect(pan.activeOffsetX).toEqual([-tap.maxDistance, tap.maxDistance]);
   expect(pan.failOffsetY).toEqual([-tap.maxDistance, tap.maxDistance]);
+});
+
+test('defers single taps to fullscreen zoom and only scrubs at the original scale', () => {
+  expect(gestures().tap.requireExternalGestureToFail).toBeUndefined();
+  const doubleTap = Gesture.Tap();
+  const pan = Gesture.Pan();
+  const fullscreen = (isZoomed: boolean) => (
+    <ZoomGestureContext value={{ doubleTap, isZoomed, pan }}>{chart()}</ZoomGestureContext>
+  );
+  act(() => renderer.update(fullscreen(false)));
+  expect(gestures().tap.requireExternalGestureToFail).toBe(doubleTap);
+  expect(gestures().pan.enabled).toBe(true);
+  expect(gestures().pan.blocksExternalGesture).toBe(pan);
+  expect(gestures().pan.maxPointers).toBe(1);
+  act(() => renderer.update(fullscreen(true)));
+  expect(gestures().tap.requireExternalGestureToFail).toBe(doubleTap);
+  expect(gestures().pan.enabled).toBe(false);
+  expect(gestures().pan.blocksExternalGesture).toBeUndefined();
+  act(() => renderer.update(fullscreen(false)));
+  expect(gestures().pan.enabled).toBe(true);
 });
 
 test('a vertical drag rejects the tap even without a parent scroll view', () => {

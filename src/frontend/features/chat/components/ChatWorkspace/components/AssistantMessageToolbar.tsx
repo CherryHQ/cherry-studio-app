@@ -3,6 +3,7 @@ import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import LanguagesIcon from '@cherrystudio/app-icons/icons/languages';
+import MessageSquareTextIcon from '@cherrystudio/app-icons/icons/message-square-text';
 import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
 import RotateCcwIcon from '@cherrystudio/app-icons/icons/rotate-ccw';
 import ShareIcon from '@cherrystudio/app-icons/icons/share';
@@ -24,7 +25,7 @@ import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
-import type { MessageListItem } from '@/frontend/components/Message';
+import { type MessageListItem, useMessageSelectionAction } from '@/frontend/components/Message';
 import type { AssistantMessageActionId } from '@/shared/data/types/assistantMessageToolbar';
 import { APP_LANGUAGES, type AppLanguage } from '@/shared/utils/languages';
 
@@ -74,10 +75,12 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
     deleteMessageTurn,
     forkFromAssistantMessage,
     getSpeechContext,
+    openTextSelection,
     retryAssistantMessage,
     shareAssistantMessage,
     openToolbarManager,
   } = useAssistantMessageActions();
+  const selectionAction = useMessageSelectionAction();
   const translation = useMessageTranslation(message);
   const isSettled = isAssistantToolbarEnabled && message.status !== 'pending';
   const canCopy = useMemo(
@@ -129,6 +132,28 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
             ),
             onPress: () => copy(),
             testID: 'assistant-message-copy',
+          },
+        }
+      : {}),
+    ...(canCopy && openTextSelection
+      ? {
+          selectText: {
+            id: 'selectText',
+            label: t('chat.messageActions.selectText'),
+            icon: <Glyph icon={MessageSquareTextIcon} size="message" tone="muted" />,
+            onPress: () =>
+              openTextSelection({
+                messageId: message.id,
+                text: copyAssistantMessageText(
+                  message.data.parts ?? [],
+                  message.data.citationSources,
+                ),
+                onQuote: selectionAction
+                  ? (selectedText) =>
+                      selectionAction.onPress({ messageId: message.id, text: selectedText })
+                  : undefined,
+              }),
+            testID: 'assistant-message-select-text',
           },
         }
       : {}),

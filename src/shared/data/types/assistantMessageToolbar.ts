@@ -6,6 +6,7 @@ export const ASSISTANT_MESSAGE_ACTION_IDS = [
   'retry',
   'answerWith',
   'fork',
+  'selectText',
   'edit',
   'translate',
   'share',
@@ -20,7 +21,7 @@ export type AssistantMessageToolbarConfig = {
 };
 export const DEFAULT_ASSISTANT_MESSAGE_TOOLBAR_CONFIG: AssistantMessageToolbarConfig = {
   pinned: ['copy', 'readAloud', 'retry', 'answerWith', 'fork'],
-  overflow: ['edit', 'translate', 'share', 'delete'],
+  overflow: ['selectText', 'edit', 'translate', 'share', 'delete'],
 };
 
 export function isLockedOverflowAction(id: AssistantMessageActionId): boolean {

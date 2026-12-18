@@ -8,6 +8,9 @@ export type MessageSelectionAction = {
 /** One host action beside Copy in the native menu of a message's selected Markdown text. */
 const MessageSelectionActionContext = createContext<MessageSelectionAction | undefined>(undefined);
 
+/** Transcript rows with a dedicated selection sheet opt out of native selection. */
+export const MessageTextSelectableContext = createContext(true);
+
 export function MessageSelectionActionProvider({
   action,
   children,

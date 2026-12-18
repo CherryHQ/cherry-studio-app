@@ -1,25 +1,27 @@
 import { ContentState, WebSurface } from '@cherrystudio/ui/components';
 import { StateRegion } from '@cherrystudio/ui/layout';
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import {
+  HTML_MOBILE_VIEWPORT_SCRIPT,
+  HTML_ORIGIN_WHITELIST,
+  htmlNavigationAction,
+} from '@/frontend/utils/htmlNavigation';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 
-import { htmlNavigationAction } from '../utils/htmlNavigation';
+type SandboxedHtmlSurfaceProps = {
+  html: string;
+  onFailure?: () => void;
+};
 
-// All navigation reaches our policy instead of the wrapper opening unknown schemes.
-const ORIGIN_WHITELIST = ['*'];
-const MOBILE_VIEWPORT_SCRIPT = `
-  if (!document.querySelector('meta[name="viewport"]')) {
-    var viewport = document.createElement('meta');
-    viewport.name = 'viewport';
-    viewport.content = 'width=device-width, initial-scale=1';
-    document.head.appendChild(viewport);
-  }
-  true;
-`;
-
-export function FileHtmlBody({ html, onFailure }: { html: string; onFailure: () => void }) {
+/**
+ * Sandboxed interactive HTML surface shared by chat HTML previews, fullscreen HTML viewers, and
+ * the file viewer. Blocks file URLs, disables cookies, and routes top-level http(s) links outside.
+ */
+export function SandboxedHtmlSurface({ html, onFailure }: SandboxedHtmlSurfaceProps) {
   const { t } = useTranslation();
+  const source = useMemo(() => ({ html }), [html]);
 
   return (
     <WebSurface
@@ -29,7 +31,7 @@ export function FileHtmlBody({ html, onFailure }: { html: string; onFailure: () 
       allowUniversalAccessFromFileURLs={false}
       contentMode="mobile"
       incognito
-      injectedJavaScript={MOBILE_VIEWPORT_SCRIPT}
+      injectedJavaScript={HTML_MOBILE_VIEWPORT_SCRIPT}
       javaScriptCanOpenWindowsAutomatically={false}
       onContentProcessDidTerminate={onFailure}
       onError={onFailure}
@@ -44,14 +46,14 @@ export function FileHtmlBody({ html, onFailure }: { html: string; onFailure: () 
         if (action === 'external') void openExternalUrl(url);
         return action === 'allow';
       }}
-      originWhitelist={ORIGIN_WHITELIST}
+      originWhitelist={HTML_ORIGIN_WHITELIST}
       renderLoading={() => (
         <StateRegion placement="cover" spacing="panel">
           <ContentState.Loading title={t('fileViewer.loading')} />
         </StateRegion>
       )}
       sharedCookiesEnabled={false}
-      source={{ html }}
+      source={source}
       startInLoadingState
       thirdPartyCookiesEnabled={false}
     />

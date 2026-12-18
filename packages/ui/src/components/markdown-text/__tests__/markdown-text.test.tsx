@@ -22,6 +22,11 @@ jest.mock('react-native-streamdown', () => {
   return { StreamdownText: jest.fn((props: object) => createElement('StreamdownText', props)) };
 });
 
+jest.mock('@cherrystudio/app-icons/icons/maximize', () => {
+  const { createElement } = jest.requireActual('react');
+  return (props: object) => createElement('MaximizeIcon', props);
+});
+
 let mockTheme = 'light';
 
 jest.mock('uniwind', () => ({
@@ -38,7 +43,7 @@ jest.mock('uniwind', () => ({
         'font-semibold': { fontWeight: 600 },
         'font-medium': { fontWeight: 500 },
       }) as Record<string, object>
-    )[name],
+    )[name] ?? {},
   useUniwind: () => ({ theme: mockTheme }),
 }));
 
@@ -592,6 +597,67 @@ describe('MarkdownText', () => {
       ['After', true],
     ]);
     expect(renderer.root.findByType('MermaidDiagram').props.source).toBe('flowchart LR\nA --> B\n');
+    act(() => renderer.unmount());
+  });
+
+  test('explicitly disabling native selection suppresses menu items and clearing the override restores them', () => {
+    const onSelectionAction = jest.fn();
+    const renderer = render(
+      <MarkdownText
+        fontSizeStep={0}
+        markdown="Browsing text"
+        onLinkPress={jest.fn()}
+        selectable={false}
+        selectionAction={{ label: 'Quote', onPress: onSelectionAction }}
+      />,
+    );
+    const browsingProps = renderer.root.findByType('EnrichedMarkdownText').props;
+    expect(browsingProps.selectable).toBe(false);
+    expect(browsingProps.contextMenuItems).toBeUndefined();
+
+    act(() => {
+      renderer.update(
+        <MarkdownText
+          fontSizeStep={0}
+          markdown="Browsing text"
+          onLinkPress={jest.fn()}
+          selectionAction={{ label: 'Quote', onPress: onSelectionAction }}
+        />,
+      );
+    });
+    const selectableProps = renderer.root.findByType('EnrichedMarkdownText').props;
+    expect(selectableProps.selectable).toBe(true);
+    expect(selectableProps.contextMenuItems).toHaveLength(1);
+    act(() => selectableProps.contextMenuItems[0].onPress({ text: 'Browsing' }));
+    expect(onSelectionAction).toHaveBeenCalledWith('Browsing');
+    act(() => renderer.unmount());
+  });
+
+  test('renders referenced links in split tables and expands only the raw table source', () => {
+    const onExpandTable = jest.fn();
+    const tableMarkdown = '| Metric | Value |\n| --- | ---: |\n| [Docs][d] | 42ms |';
+    const renderer = render(
+      <MarkdownText
+        accessibilityLabels={{ table: { expand: 'Expand table' } }}
+        fontSizeStep={0}
+        markdown={`Intro\n\n${tableMarkdown}\n\n[d]: https://example.org/docs`}
+        onExpandTable={onExpandTable}
+        onLinkPress={jest.fn()}
+      />,
+    );
+
+    const renderedTable = renderer.root.findAllByType('EnrichedMarkdownText')[1].props.markdown;
+    expect(renderedTable).toContain('[D]: <https://example.org/docs>');
+    expect(renderedTable).toContain(tableMarkdown);
+    const trigger = renderer.root.findByProps({ testID: 'markdown-table-expand' });
+    expect(trigger.props.accessibilityLabel).toBe('Expand table');
+    expect(trigger.findByType('MaximizeIcon' as never)).toBeDefined();
+    expect(trigger.findAllByType('Text' as never)).toHaveLength(0);
+    act(() => trigger.props.onPress());
+    expect(onExpandTable).toHaveBeenCalledWith({
+      markdown: tableMarkdown,
+      tableKey: 'table:0',
+    });
     act(() => renderer.unmount());
   });
 });

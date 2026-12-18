@@ -22,6 +22,12 @@ function MockCard({
 jest.mock('@cherrystudio/ui/components', () => ({
   Button: 'Button',
   BarChart: 'BarChart',
+  FullscreenContentViewer: Object.assign('FullscreenContentViewer', {
+    Frame: 'FullscreenContentFrame',
+    Media: 'FullscreenContentMedia',
+    Table: 'FullscreenContentTable',
+    Trigger: 'FullscreenContentTrigger',
+  }),
   LineChart: 'LineChart',
   Input: 'Input',
   Slider: 'Slider',
@@ -62,6 +68,10 @@ jest.mock('@cherrystudio/ui/layout', () => ({
   useMessageListDisclosureToggle: () => mockPreserveReadingPosition,
 }));
 jest.mock('@logger', () => ({ loggerService: { withContext: () => ({ error: jest.fn() }) } }));
+jest.mock('@/frontend/components/FullscreenContent', () => ({
+  ChartFullscreenModal: (props: Record<string, unknown>) =>
+    jest.requireActual('react').createElement('ChartFullscreenModal', props),
+}));
 
 const send = jest.fn(async (_text: string) => {});
 jest.mock('react-i18next', () => ({
@@ -1217,4 +1227,31 @@ test('toggling a Select control notifies the message list disclosure hook', () =
   expect(mockPreserveReadingPosition).toHaveBeenCalledTimes(1);
   act(() => renderer.root.findAllByType('Option')[1].props.onPress());
   expect(mockPreserveReadingPosition).toHaveBeenCalledTimes(2);
+});
+
+test('shares the selected bar between the inline chart and the fullscreen viewer', () => {
+  const root = mount(coffee);
+  expect(root.findAllByType('ChartFullscreenModal' as never)).toHaveLength(0);
+  act(() => root.findByType('BarChart').props.onSelectIndex(0));
+
+  const trigger = root.findByProps({ testID: 'generative-chart-expand' });
+  expect(trigger.props.surface).toBe('inline');
+  act(() => trigger.props.onPress());
+
+  const modal = root.findByType('ChartFullscreenModal' as never);
+  expect(modal.props).toMatchObject({
+    kind: 'BarChart',
+    open: true,
+    selectedIndex: 0,
+    title: 'Daily',
+  });
+  expect(modal.props.points).toEqual([
+    { key: '0', label: 'Sales', value: 750 },
+    { key: '1', label: 'Costs', value: 550 },
+  ]);
+
+  act(() => modal.props.onSelectIndex(1));
+  act(() => modal.props.onClose());
+  expect(root.findByType('BarChart').props.selectedIndex).toBe(1);
+  expect(root.findAllByType('ChartFullscreenModal' as never)).toHaveLength(0);
 });

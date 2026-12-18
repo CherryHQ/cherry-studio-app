@@ -33,11 +33,33 @@ export function MessagePartStatus({
   expanded,
   onPress,
   testID,
+  trailingAccessory,
 }: MessagePartStatusProps) {
   const density = useContext(MessagePartStatusDensityContext);
   const densityClassName = statusDensityClassName[density];
 
   if (onPress) {
+    if (trailingAccessory) {
+      return (
+        <BackgroundPressExclusion className={statusFrameClassName}>
+          <View className="flex-row items-center gap-1">
+            <Pressable
+              accessibilityLabel={accessibilityLabel}
+              accessibilityRole="button"
+              accessibilityState={expanded === undefined ? undefined : { expanded }}
+              className={`min-w-0 flex-1 ${statusClassName} ${densityClassName} active:opacity-80`}
+              hitSlop={density === 'compact' ? 6 : 4}
+              onPress={onPress}
+              testID={testID}
+            >
+              {children}
+            </Pressable>
+            <View className="shrink-0 pr-2">{trailingAccessory}</View>
+          </View>
+        </BackgroundPressExclusion>
+      );
+    }
+
     return (
       <BackgroundPressExclusion className={statusFrameClassName}>
         <Pressable
@@ -62,6 +84,7 @@ export function MessagePartStatus({
       testID={testID}
     >
       {children}
+      {trailingAccessory ? <View className="ml-auto shrink-0">{trailingAccessory}</View> : null}
     </View>
   );
 }

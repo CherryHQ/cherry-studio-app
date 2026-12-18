@@ -1,4 +1,5 @@
 import { MessagePart, Typography } from '@cherrystudio/ui/components';
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -21,6 +22,8 @@ import {
   normalizeMcpResult,
 } from './mcpResult';
 import { parseFunctionCallToolName } from './mcpToolName';
+import { ToolActivityImageStrip } from './ToolActivityImageStrip';
+import { extractToolImages } from './toolImageAttachments';
 import {
   getToolDisplayState,
   getToolName,
@@ -42,6 +45,7 @@ export function McpToolPart(detailProps: ToolPartDetailProps) {
   const isRemoteError =
     part.state === 'output-available' && isRecord(part.output) && part.output.isError === true;
   const statusText = getMcpToolStatusText(part, isRemoteError, t);
+  const toolImages = useMemo(() => extractToolImages([part]), [part]);
 
   return (
     <MessagePart.Tool
@@ -53,6 +57,9 @@ export function McpToolPart(detailProps: ToolPartDetailProps) {
       )}
       testID="mcp-tool-part"
       title={title}
+      trailingAccessory={
+        toolImages.length > 0 ? <ToolActivityImageStrip images={toolImages} /> : undefined
+      }
     >
       <DeferredToolOutputBoundary {...detailProps}>
         {(resolvedPart) => (

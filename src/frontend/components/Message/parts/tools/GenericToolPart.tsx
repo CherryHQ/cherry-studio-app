@@ -1,4 +1,5 @@
 import { hasMessagePartValue, MessagePart, Typography } from '@cherrystudio/ui/components';
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { MessageDetailText, MessageDetailValue } from '@/frontend/components/MessageDetail';
@@ -6,6 +7,8 @@ import { readCherryMeta } from '@/shared/data/types/uiParts';
 
 import { getBuiltInToolDisplay } from './builtInTool/builtInToolDisplay';
 import { DeferredToolOutputBoundary } from './DeferredToolOutputBoundary';
+import { ToolActivityImageStrip } from './ToolActivityImageStrip';
+import { extractToolImages } from './toolImageAttachments';
 import {
   getToolDisplayState,
   getToolName,
@@ -37,6 +40,7 @@ export function GenericToolPart({ runningStatusText, ...detailProps }: GenericTo
       (part.state === 'input-available' && part.progress
         ? t('chat.tool.running')
         : getToolStatusText(part, t)));
+  const toolImages = useMemo(() => extractToolImages([part]), [part]);
 
   return (
     <MessagePart.Tool
@@ -47,6 +51,9 @@ export function GenericToolPart({ runningStatusText, ...detailProps }: GenericTo
       title={title}
       titleAnimation={
         part.state === 'input-streaming' && toolName === 'edit_file' ? 'none' : 'shimmer'
+      }
+      trailingAccessory={
+        toolImages.length > 0 ? <ToolActivityImageStrip images={toolImages} /> : undefined
       }
     >
       {part.progress ? <ToolProgress progress={part.progress} /> : null}

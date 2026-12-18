@@ -46,7 +46,7 @@ Backend.documentExport.
   in source view. `DocumentReader` in `@cherrystudio/ui/components` renders plain text and source
   as a virtualized list of bounded blocks. Copy uses the displayed source text and explicitly says
   when it is partial. Sharing exports the complete original file.
-- `FileHtmlBody` loads strings through `react-native-webview`, with local file access and cookie
+- `SandboxedHtmlSurface` keeps the same WebView mounted across fullscreen changes, with local file access and cookie
   sharing disabled, and no app message bridge. Web links leave through `openExternalUrl`; other
   navigations are blocked. Load/process failures show the source, and the user can switch manually.
 - `FileDocumentViewer` renders PDF, DOCX, PPTX, XLSX and RTF through `FileDocumentPreview`, the trusted

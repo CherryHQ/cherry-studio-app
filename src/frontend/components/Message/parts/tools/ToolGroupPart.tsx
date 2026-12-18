@@ -2,13 +2,15 @@ import BrainIcon from '@cherrystudio/app-icons/icons/brain';
 import WrenchIcon from '@cherrystudio/app-icons/icons/wrench';
 import { MessagePart } from '@cherrystudio/ui/components';
 import { useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
-import { memo, type ReactNode } from 'react';
+import { memo, type ReactNode, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
 
 import { getBuiltInToolDisplay } from './builtInTool/builtInToolDisplay';
+import { ToolActivityImageStrip } from './ToolActivityImageStrip';
 import { getToolActivityTitle } from './toolActivityTitle';
+import { extractToolImages } from './toolImageAttachments';
 import {
   deriveToolGroupSummary,
   getToolDisplayState,
@@ -111,6 +113,7 @@ export const ToolGroupPart = memo(
       isRunning && !liveStatusText && summary.dangerCount === 0,
     );
     const presentation = display.toolName ? getBuiltInToolDisplay(display.toolName) : undefined;
+    const toolImages = useMemo(() => extractToolImages(tools), [tools]);
 
     return (
       <MessagePart.ToolGroup
@@ -127,6 +130,9 @@ export const ToolGroupPart = memo(
         statusText={statusText}
         statusTone={summary.approvalCount || showWriteIssue ? 'warning' : 'default'}
         title={display.title}
+        trailingAccessory={
+          toolImages.length > 0 ? <ToolActivityImageStrip images={toolImages} /> : undefined
+        }
       >
         {children}
       </MessagePart.ToolGroup>

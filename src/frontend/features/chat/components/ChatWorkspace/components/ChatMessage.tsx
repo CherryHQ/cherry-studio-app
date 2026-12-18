@@ -16,6 +16,7 @@ import { AgentAvatar, ModelAvatar } from '@/frontend/components/Avatar';
 import {
   AssistantMessage,
   type MessageListItem,
+  MessageTextSelectableContext,
   UserMessage,
   useMessageListDisclosureToggle,
 } from '@/frontend/components/Message';
@@ -332,7 +333,9 @@ export const ChatMessage = memo(function ChatMessage({
         continuation={editingContext === 'continuation' && !isSelecting}
         edgeTestID="editing-continuation-edge"
       >
-        <ChatShareSelectionRow message={message}>{content}</ChatShareSelectionRow>
+        <MessageTextSelectableContext value={!isMessageActionsEnabled && !isSelecting}>
+          <ChatShareSelectionRow message={message}>{content}</ChatShareSelectionRow>
+        </MessageTextSelectableContext>
       </MessageBubble.Group>
     </ContentStack>
   );

@@ -38,6 +38,31 @@ export async function capturePng(
   }
 }
 
+/** Captures an on-screen view reference to a temporary PNG file URI without dimension assertions. */
+export async function captureViewToPng(
+  view: Parameters<typeof captureRef>[0],
+): Promise<{ uri: string; release: () => void }> {
+  let screenshotUri: string | undefined;
+  const release = () => {
+    if (!screenshotUri) return;
+    const uri = screenshotUri;
+    screenshotUri = undefined;
+    try {
+      releaseCapture(uri);
+    } catch {
+      /* Best-effort native cache cleanup. */
+    }
+  };
+
+  try {
+    screenshotUri = await captureRef(view, { format: 'png', result: 'tmpfile' });
+    return { uri: new File(screenshotUri).uri, release };
+  } catch (error) {
+    release();
+    throw error;
+  }
+}
+
 /** Read exact dimensions without loading or decoding the full PNG in JavaScript. */
 export function readPngDimensions(uri: string) {
   const handle = new File(uri).open(FileMode.ReadOnly);

@@ -5,6 +5,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { splitToolMentions } from '@/frontend/utils/toolMentions';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 
+import { MessageTextSelectableContext } from '../MessageSelectionActionContext';
 import { TextPart } from '../TextPart';
 import { splitTextReferences } from '../textReferences';
 
@@ -65,19 +66,28 @@ describe('TextPart', () => {
     expect(markdown.props.isStreaming).toBe(false);
   });
 
-  test('renders ordinary text as one selectable Text without parsing or mounting the popover', () => {
+  test('follows the transcript selection policy for ordinary text', () => {
     act(() => {
-      renderer = create(<TextPart isStreaming={false} part={part} renderMode="plainText" />);
+      renderer = create(
+        <MessageTextSelectableContext value={false}>
+          <TextPart isStreaming={false} part={part} renderMode="plainText" />
+        </MessageTextSelectableContext>,
+      );
     });
 
     expect(renderer!.root.findByType(Text).props).toMatchObject({
       accessibilityLabel: part.text,
       children: part.text,
-      selectable: true,
+      selectable: false,
     });
     expect(splitTextReferences).not.toHaveBeenCalled();
     expect(splitToolMentions).not.toHaveBeenCalled();
     expect(renderer!.root.findAllByType('AnchoredInfoPopover')).toHaveLength(0);
+
+    act(() => {
+      renderer!.update(<TextPart isStreaming={false} part={part} renderMode="plainText" />);
+    });
+    expect(renderer!.root.findByType(Text).props.selectable).toBe(true);
   });
 
   test('decorates a recorded inline reference without a quote', () => {
@@ -104,7 +114,7 @@ describe('TextPart', () => {
     ).toBe(label);
   });
 
-  test('keeps the selectable message label intact and its inline skill icon decorative', () => {
+  test('keeps the message label intact and its inline skill icon decorative', () => {
     const reference = { type: 'skill-action', action: 'create', label: 'Create skill', offset: 0 };
     const text = `${reference.label} for this project`;
     act(() => {
@@ -112,12 +122,13 @@ describe('TextPart', () => {
         <TextPart
           isStreaming={false}
           renderMode="plainText"
+          selectable={false}
           part={{ ...part, text, providerMetadata: { cherry: { references: [reference] } } }}
         />,
       );
     });
 
-    expect(renderer!.root.findByProps({ accessibilityLabel: text }).props.selectable).toBe(true);
+    expect(renderer!.root.findByProps({ accessibilityLabel: text }).props.selectable).toBe(false);
     expect(renderer!.root.findByType(Image).props).toMatchObject({
       accessible: false,
       accessibilityIgnoresInvertColors: true,

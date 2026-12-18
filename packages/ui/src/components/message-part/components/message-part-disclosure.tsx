@@ -38,6 +38,7 @@ export function MessagePartProcess({
   statusTone = 'default',
   testID = 'process',
   title,
+  trailingAccessory,
 }: MessagePartProcessProps) {
   const [localOpen, setLocalOpen] = useState(defaultExpanded);
   const isRunning = state === 'running';
@@ -59,6 +60,7 @@ export function MessagePartProcess({
         expanded={isRunning ? undefined : isOpen}
         onPress={isRunning ? undefined : toggle}
         testID={isRunning ? testID : `${testID}-trigger`}
+        trailingAccessory={!isRunning && !isOpen ? trailingAccessory : undefined}
       >
         <Text className={`min-w-0 shrink text-sm ${colorClassName}`} numberOfLines={1}>
           {title}
@@ -132,6 +134,7 @@ export function MessagePartToolGroup({
   statusTone = 'default',
   testID = 'tool-group',
   title,
+  trailingAccessory,
 }: MessagePartToolGroupProps) {
   const [localOpen, setLocalOpen] = useState(false);
   const isRunning = state === 'running';
@@ -156,6 +159,7 @@ export function MessagePartToolGroup({
         expanded={isOpen}
         onPress={toggle}
         testID={`${testID}-trigger`}
+        trailingAccessory={!isOpen ? trailingAccessory : undefined}
       >
         {imageSource ? (
           <Image className="size-3.5 shrink-0" contentFit="contain" source={imageSource} />
@@ -202,6 +206,7 @@ export function MessagePartTool({
   testID = 'tool-part',
   title,
   titleAnimation,
+  trailingAccessory,
 }: MessagePartToolProps) {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -216,6 +221,7 @@ export function MessagePartTool({
         testID={testID}
         title={title}
         titleAnimation={titleAnimation}
+        trailingAccessory={trailingAccessory}
       />
       {isOpen ? (
         <MessagePartDetail
@@ -242,6 +248,7 @@ export function MessagePartSummary({
   testID = 'message-part-summary',
   title,
   titleAnimation = 'shimmer',
+  trailingAccessory,
 }: MessagePartSummaryProps) {
   const colorClassName = toneClassName[statusTone];
   const isRunning = state === 'running';
@@ -251,6 +258,7 @@ export function MessagePartSummary({
       accessibilityLabel={statusText ? `${title}, ${statusText}` : title}
       onPress={onPress}
       testID={`${testID}-trigger`}
+      trailingAccessory={trailingAccessory}
     >
       {imageSource ? (
         <Image

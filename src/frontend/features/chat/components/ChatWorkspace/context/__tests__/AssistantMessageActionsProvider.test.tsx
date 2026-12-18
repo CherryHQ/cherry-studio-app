@@ -280,10 +280,60 @@ describe('AssistantMessageActionsProvider', () => {
       'retry',
       'answerWith',
       'fork',
+      'selectText',
       'edit',
       'translate',
       'delete',
     ]);
+  });
+
+  test('mounts the text selection sheet on demand and routes copy and quote actions', async () => {
+    const dismiss = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
+    const onQuote = jest.fn();
+    renderProvider();
+    expect(renderer!.root.findAllByType('MessageTextSelectionSheet' as never)).toHaveLength(0);
+
+    act(() =>
+      probeRef.current!.actions.openTextSelection?.({
+        messageId: 'assistant-1',
+        onQuote,
+        text: 'Paragraph one\n\nParagraph two',
+      }),
+    );
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    const sheet = renderer!.root.findByType('MessageTextSelectionSheet' as never);
+    expect(sheet.props).toMatchObject({
+      open: true,
+      text: 'Paragraph one\n\nParagraph two',
+    });
+
+    await act(async () => {
+      sheet.props.onCopy('Paragraph one');
+      await Promise.resolve();
+    });
+    expect(mockSetStringAsync).toHaveBeenCalledWith('Paragraph one');
+    expect(mockToastShow).toHaveBeenCalledWith({
+      label: 'chat.messageActions.copied',
+      variant: 'success',
+    });
+    expect(renderer!.root.findByType('MessageTextSelectionSheet' as never).props.open).toBe(false);
+
+    act(() =>
+      probeRef.current!.actions.openTextSelection?.({
+        messageId: 'assistant-1',
+        onQuote,
+        text: 'Quote target',
+      }),
+    );
+    act(() =>
+      renderer!.root.findByType('MessageTextSelectionSheet' as never).props.onQuote('target'),
+    );
+    expect(onQuote).toHaveBeenCalledWith('target');
+    expect(renderer!.root.findByType('MessageTextSelectionSheet' as never).props.open).toBe(false);
+
+    act(() => renderer!.root.findByType('MessageTextSelectionSheet' as never).props.onClosed());
+    expect(renderer!.root.findAllByType('MessageTextSelectionSheet' as never)).toHaveLength(0);
+    dismiss.mockRestore();
   });
 
   test('mounts the manager on demand and unmounts only after it finishes closing', () => {
@@ -307,7 +357,17 @@ describe('AssistantMessageActionsProvider', () => {
     act(() => probeRef.current!.actions.openToolbarManager());
     const next = {
       pinned: ['share'],
-      overflow: ['copy', 'readAloud', 'retry', 'answerWith', 'fork', 'edit', 'translate', 'delete'],
+      overflow: [
+        'copy',
+        'readAloud',
+        'retry',
+        'answerWith',
+        'fork',
+        'selectText',
+        'edit',
+        'translate',
+        'delete',
+      ],
     } satisfies AssistantMessageToolbarConfig;
     const sheet = renderer!.root.findByType('AssistantToolbarManageSheet');
     await act(async () => sheet.props.onChange(next));
@@ -796,4 +856,8 @@ jest.mock('@/frontend/data/hooks', () => ({
 jest.mock('../../components/AssistantToolbarManageSheet', () => ({
   AssistantToolbarManageSheet: (props: object) =>
     jest.requireActual('react').createElement('AssistantToolbarManageSheet', props),
+}));
+jest.mock('../../components/MessageTextSelectionSheet', () => ({
+  MessageTextSelectionSheet: (props: object) =>
+    jest.requireActual('react').createElement('MessageTextSelectionSheet', props),
 }));

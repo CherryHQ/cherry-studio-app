@@ -23,9 +23,14 @@ import { normalizeLatexDelimiters } from '../../../markdown';
 import { splitMarkdownBlocks } from '../../../markdown/split-markdown-blocks';
 import { createStreamingProseSplitter } from '../../../markdown/split-streaming-prose';
 import { resolveTypographyScale, type TypographySizeStep } from '../../../utils/typography-scale';
+import {
+  FullscreenContentFrame,
+  FullscreenContentTrigger,
+} from '../../fullscreen-content-viewer/fullscreen-content-trigger';
 import { resolveSyntaxColors } from '../utils/syntax-colors';
 
 const StreamingMarkdown = memo(StreamdownText);
+const EMPTY_BLOCK_RENDERERS: Readonly<Record<string, MarkdownBlockRenderer>> = {};
 
 const MD4C_FLAGS = { latexMath: true, superscript: true, underline: false } as const;
 
@@ -63,6 +68,14 @@ export type MarkdownAccessibilityLabels = {
     unwrap: string;
     wrap: string;
   };
+  table?: {
+    expand: string;
+  };
+};
+
+export type MarkdownTableExpandEvent = {
+  markdown: string;
+  tableKey: string;
 };
 
 /** One app action shown beside Copy in the native menu of selected text. */
@@ -94,9 +107,12 @@ export type MarkdownTextProps = {
   fontSizeStep: TypographySizeStep;
   isStreaming?: boolean;
   markdown: string;
+  /** Optional handler enabling a compact fullscreen expand trigger above settled GFM tables. */
+  onExpandTable?: (event: MarkdownTableExpandEvent) => void;
   onLinkPress: (url: string) => void;
   /** Lowercase fence languages. Omit to keep native Markdown rendering for the whole document. */
   blockRenderers?: Readonly<Record<string, MarkdownBlockRenderer>>;
+  /** Defaults to native selection. Gesture-sensitive hosts can provide a separate selection surface. */
   selectable?: boolean;
   selectionAction?: MarkdownSelectionAction;
   selectionMenuLabels?: MarkdownSelectionMenuLabels;
@@ -408,6 +424,7 @@ function ThemedMarkdownContent({
   fontSizeStep,
   isStreaming = false,
   markdown,
+  onExpandTable,
   onLinkPress,
   blockRenderers,
   selectable = true,
@@ -460,24 +477,34 @@ function ThemedMarkdownContent({
     [isStreaming, markdown],
   );
 
+  const codeBlockLabels = accessibilityLabels?.codeBlock;
+  const rendererAccessibilityLabels = useMemo(
+    () => (codeBlockLabels ? { codeBlock: codeBlockLabels } : undefined),
+    [codeBlockLabels],
+  );
   const splitStreamingProse = useMemo(
     () => (hasStreamed ? createStreamingProseSplitter() : undefined),
     [hasStreamed],
   );
   const parts = useMemo(() => {
-    if (!blockRenderers) return undefined;
-    const blocks = splitMarkdownBlocks(normalizedMarkdown, isStreaming, blockRenderers);
+    if (!blockRenderers && !onExpandTable) return undefined;
+    const blocks = splitMarkdownBlocks(
+      normalizedMarkdown,
+      isStreaming,
+      blockRenderers ?? EMPTY_BLOCK_RENDERERS,
+      { splitTables: Boolean(onExpandTable) },
+    );
     return splitStreamingProse ? splitStreamingProse(blocks) : blocks;
-  }, [isStreaming, normalizedMarkdown, blockRenderers, splitStreamingProse]);
+  }, [isStreaming, normalizedMarkdown, blockRenderers, onExpandTable, splitStreamingProse]);
 
   // Remount native markdown views when the active theme changes so already-mounted
   // conversations never retain stale dark/light foreground colors in cached segments.
   const renderMarkdown = (markdown: string, key: string, isTail: boolean) => (
     <MarkdownRenderer
       key={`${sharedTheme.theme}:${key}`}
-      accessibilityLabels={accessibilityLabels}
+      accessibilityLabels={rendererAccessibilityLabels}
       allowTrailingMargin={false}
-      contextMenuItems={contextMenuItems}
+      contextMenuItems={selectable ? contextMenuItems : undefined}
       enableBlockContextMenu={enableBlockContextMenu}
       flavor={flavor}
       markdown={markdown}
@@ -499,7 +526,7 @@ function ThemedMarkdownContent({
     />
   );
 
-  if (!parts || !blockRenderers) return renderMarkdown(normalizedMarkdown, '0', true);
+  if (!parts) return renderMarkdown(normalizedMarkdown, '0', true);
 
   // The wrapper stays mounted while fences complete, so streamed segments keep their native views.
   // Each segment drops its trailing margin. Restore the 12-point paragraph or code block gap.
@@ -508,7 +535,27 @@ function ThemedMarkdownContent({
       {parts.map((part, index) => {
         const isTail = index === parts.length - 1;
         if (part.kind === 'markdown') return renderMarkdown(part.markdown, part.key, isTail);
-        const renderBlock = blockRenderers[part.language];
+        if (part.kind === 'table') {
+          const tableNode = renderMarkdown(part.renderMarkdown ?? part.markdown, part.key, isTail);
+          if (!onExpandTable) return <Fragment key={part.key}>{tableNode}</Fragment>;
+          return (
+            <FullscreenContentFrame
+              key={part.key}
+              inset="tight"
+              trigger={
+                <FullscreenContentTrigger
+                  accessibilityLabel={accessibilityLabels?.table?.expand ?? 'Fullscreen'}
+                  onPress={() => onExpandTable({ markdown: part.markdown, tableKey: part.key })}
+                  testID="markdown-table-expand"
+                />
+              }
+            >
+              {tableNode}
+            </FullscreenContentFrame>
+          );
+        }
+        const renderBlock = blockRenderers?.[part.language];
+        if (!renderBlock) return renderMarkdown(part.markdown, part.key, isTail);
         return (
           <Fragment key={part.key}>
             {renderBlock({
