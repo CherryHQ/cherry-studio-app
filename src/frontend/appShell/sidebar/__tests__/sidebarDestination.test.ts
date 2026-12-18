@@ -15,6 +15,7 @@ describe('resolveSidebarDestination', () => {
     ['/mcp/s1', 'mcp'],
     ['/tools/ocr', 'builtinTools'],
     ['/ssh/p1', 'ssh'],
+    ['/browser', 'browser'],
     ['/skills', 'skills'],
     ['/agent-market/t1', 'agentMarket'],
     ['/trash', 'library'],

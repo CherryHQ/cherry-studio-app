@@ -7,6 +7,7 @@
     "experimentalDecorators": true,
     "types": ["jest"],
     "paths": {
+      "@cherrystudio/agent-browser": ["./packages/agent-browser/src/index.ts"],
       "@cherrystudio/design-tokens/contract": [
         "./packages/design-tokens/scripts/theme-contract.ts"
       ],

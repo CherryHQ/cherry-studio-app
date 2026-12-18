@@ -56,6 +56,10 @@ export function getToolActivityTitle(
       const target = readLabel(part.input.query);
       return target ? t('chat.toolActivity.searchWeb', { target }) : undefined;
     }
+    case 'social_search': {
+      const target = readLabel(part.input.query);
+      return target ? t('chat.toolActivity.searchSocial', { target }) : undefined;
+    }
     default:
       return undefined;
   }

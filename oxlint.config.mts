@@ -590,6 +590,7 @@ export function createOxlintConfig(options?: {
           'src/**/*.{js,jsx,mjs,cjs,ts,tsx}',
           'packages/ui/src/**/*.{js,jsx,mjs,cjs,ts,tsx}',
           'packages/universal/src/**/*.{js,jsx,mjs,cjs,ts,tsx}',
+          'packages/agent-browser/src/**/*.{js,jsx,mjs,cjs,ts,tsx}',
           'packages/ai-runtime/src/**/*.{js,jsx,mjs,cjs,ts,tsx}',
         ],
         excludeFiles: ['packages/ui/src/scripts/**'],
@@ -747,6 +748,7 @@ export function createOxlintConfig(options?: {
         files: [
           'src/**/*.{js,jsx,ts,tsx}',
           'packages/ai-runtime/src/provider/**/*.{js,jsx,ts,tsx}',
+          'packages/agent-browser/src/**/*.{js,jsx,ts,tsx}',
           'packages/ui/src/**/*.{js,jsx,ts,tsx}',
         ],
         rules: { 'cherry-boundaries/no-export-all': 'error' },
@@ -960,6 +962,28 @@ export function createOxlintConfig(options?: {
         [
           {
             target: 'packages/universal/src',
+            from: 'src',
+            message: 'Packages must not depend on app code.',
+          },
+        ],
+      ),
+      restrictedImports(
+        ['packages/agent-browser/src/**/*.{ts,tsx}'],
+        [
+          {
+            group: ['@/*', '@/*/**', '@logger'],
+            message:
+              '@cherrystudio/agent-browser must not depend on app code; the dependency direction is app -> package.',
+          },
+          {
+            ...sharedPlatformIndependence,
+            message:
+              '@cherrystudio/agent-browser is a pure TypeScript engine and must remain React- and Expo-independent.',
+          },
+        ],
+        [
+          {
+            target: 'packages/agent-browser/src',
             from: 'src',
             message: 'Packages must not depend on app code.',
           },

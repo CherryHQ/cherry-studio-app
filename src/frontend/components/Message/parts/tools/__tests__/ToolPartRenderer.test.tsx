@@ -5,6 +5,17 @@ import type { CherryMessagePart } from '@/shared/data/types/message';
 import { ToolPartRenderer } from '../ToolPartRenderer';
 import type { ToolMessagePart } from '../toolPartState';
 
+jest.mock('../AgentBrowserToolPart', () => ({
+  ...mockCreateToolPart('AgentBrowserToolPart'),
+  isAgentBrowserToolPart: (part: ToolMessagePart) =>
+    [
+      'social_search',
+      'social_read_post',
+      'social_trending',
+      'social_prepare_publish',
+      'browser_open_for_login',
+    ].includes(mockGetToolName(part)),
+}));
 jest.mock('../AgentManagementToolPart', () => mockCreateToolPart('AgentManagementToolPart'));
 jest.mock('../DesktopTaskPipPart', () => mockCreateToolPart('DesktopTaskPipPart'));
 jest.mock('../GenericToolPart', () => mockCreateToolPart('GenericToolPart'));
@@ -45,6 +56,9 @@ describe('ToolPartRenderer', () => {
   it.each([
     ['web_search', 'WebSearchToolPart'],
     ['web_fetch', 'WebSearchToolPart'],
+    ['social_search', 'AgentBrowserToolPart'],
+    ['social_prepare_publish', 'AgentBrowserToolPart'],
+    ['browser_open_for_login', 'AgentBrowserToolPart'],
     ['meta', 'MetaToolPartRenderer'],
     ['mcp', 'McpToolPart'],
     ['edit_file', 'EditFileToolPart'],

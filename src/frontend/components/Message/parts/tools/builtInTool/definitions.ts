@@ -94,4 +94,9 @@ export const builtInToolIconNames = {
   codemode: 'code',
   web_fetch: 'web',
   http_request: 'web',
+  social_search: 'web',
+  social_read_post: 'web',
+  social_trending: 'web',
+  social_prepare_publish: 'fileEdit',
+  browser_open_for_login: 'web',
 } as const satisfies Record<BuiltInToolTitleName, BuiltInToolIconName>;

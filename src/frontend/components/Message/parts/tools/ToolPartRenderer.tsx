@@ -6,6 +6,7 @@ import type { CherryMessagePart } from '@/shared/data/types/message';
 import { imageParamsAspectRatio } from '@/shared/utils/imageGenerationParams';
 
 import { PendingImagePart } from '../PendingImagePart';
+import { AgentBrowserToolPart, isAgentBrowserToolPart } from './AgentBrowserToolPart';
 import { AgentManagementToolPart } from './AgentManagementToolPart';
 import { DesktopTaskPipPart } from './DesktopTaskPipPart';
 import { EditFileToolPart, isEditFileToolPart } from './EditFileToolPart';
@@ -62,6 +63,10 @@ export function ToolPartRenderer({
     // The sheet mounts under the root PortalHost. Capture the stable handle in the row.
     const store = use(MessageWebSearchContext);
     return <WebSearchToolPart messageParts={messageParts} part={part} store={store} />;
+  }
+
+  if (isAgentBrowserToolPart(part)) {
+    return <AgentBrowserToolPart part={part} />;
   }
 
   if (isSubagentToolPart(part)) return <SubagentToolPart {...detailProps} />;

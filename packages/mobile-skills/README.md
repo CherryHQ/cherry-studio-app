@@ -8,6 +8,7 @@ and license.
 | --- | --- | --- |
 | Cherry Office | [SKILL.md](skills/cherry-office/SKILL.md) | Editable presentations, documents and spreadsheets |
 | Cherry HTML | [SKILL.md](skills/cherry-html/SKILL.md) | Explicit requests for standalone HTML files |
+| Cherry Social Research | [SKILL.md](skills/cherry-social-research/SKILL.md) | Cross-platform social opinion research and semi-auto draft publishing |
 
 ## Public entries
 

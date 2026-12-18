@@ -26,6 +26,7 @@ exports. See the [package manifest](../../packages/ui/package.json) for other en
 | Empty screen, recoverable inline problem or transient undo | `ContentState`, `RecoveryNotice`, `useToast` |
 | Known progress, compact completion track or unknown duration | `ProgressBar`, `ProgressTrack`, `Spinner` |
 | Route, drawer, toolbar and peer navigation | `NavigationFrame`, `Drawer`, `Toolbar`, `NavigationDock`, `ShortcutGrid`, `Tabs` |
+| Full-bleed mobile Agent Browser chrome, Start Page Quick-Dial, and 2-column visual tab grid | `BrowserChrome` |
 | Catalog, grouped directory, dense choices or identities | `Catalog`, `DirectoryList`, `CompactList`, `IdentityList` |
 | Theme samples and photo placement at conversation or drawer width | `ThemeChoices`, `ConversationPreview`, `SidebarPreview` |
 | Editable identity, animated Cherry IP avatar, glass mirror frame, floating name pill, preset picker, brand mark or status ring | `IdentityAvatar`, `CherryIpAvatar`, `AvatarMirror`, `AvatarNamePill`, `AvatarPresetPickerSheet`, `BrandAvatar`, `AvatarRing` |

@@ -43,6 +43,7 @@ describe('dockTabs', () => {
       'builtinTools',
       'devices',
       'ssh',
+      'browser',
       'agentMarket',
     ]);
 
@@ -56,6 +57,7 @@ describe('dockTabs', () => {
       'builtinTools',
       'devices',
       'ssh',
+      'browser',
       'agentMarket',
     ]);
     expect(canPinTab(five, 'plugins')).toBe(false);
@@ -119,6 +121,7 @@ describe('dockTabs', () => {
     expect(resolveNavDestination('/mcp/1')).toBe('mcp');
     expect(resolveNavDestination('/tools/ocr')).toBe('builtinTools');
     expect(resolveNavDestination('/ssh/1')).toBe('ssh');
+    expect(resolveNavDestination('/browser')).toBe('browser');
     expect(resolveNavDestination('/paintings/123')).toBe('drawings');
     expect(resolveNavDestination('/devices/pc-1')).toBe('devices');
     expect(resolveNavDestination('/more')).toBe('more');

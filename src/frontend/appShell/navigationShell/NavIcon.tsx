@@ -1,6 +1,8 @@
 import type { LucideIconComponent } from '@cherrystudio/app-icons';
 import NavAgentsIcon from '@cherrystudio/app-icons/icons/nav-agents';
 import NavAgentsFilledIcon from '@cherrystudio/app-icons/icons/nav-agents-filled';
+import NavBrowserIcon from '@cherrystudio/app-icons/icons/nav-browser';
+import NavBrowserFilledIcon from '@cherrystudio/app-icons/icons/nav-browser-filled';
 import NavChatIcon from '@cherrystudio/app-icons/icons/nav-chat';
 import NavChatFilledIcon from '@cherrystudio/app-icons/icons/nav-chat-filled';
 import NavDevicesIcon from '@cherrystudio/app-icons/icons/nav-devices';
@@ -46,6 +48,7 @@ const NAV_ICON_BY_TAB = {
   builtinTools: { filled: NavToolsFilledIcon, outline: NavToolsIcon },
   devices: { filled: NavDevicesFilledIcon, outline: NavDevicesIcon },
   ssh: { filled: NavSshFilledIcon, outline: NavSshIcon },
+  browser: { filled: NavBrowserFilledIcon, outline: NavBrowserIcon },
 } as const satisfies Record<NavTabId, DualStateIconEntry>;
 
 /** Route identity selects the artwork. The dock supplies all rendering parameters. */

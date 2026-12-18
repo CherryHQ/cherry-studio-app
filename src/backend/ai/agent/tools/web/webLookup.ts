@@ -9,6 +9,12 @@
  * access for the affected service this turn. Cancellation still propagates to the caller.
  */
 
+import {
+  type BrowserHandoffDescriptor,
+  routeWebFetch,
+  type Tier1FetchOutcome,
+} from '@cherrystudio/agent-browser';
+
 import { isAbortError, toWebSearchFailure } from '@/backend/services/webSearch/utils/errors';
 import type { WebSearchConfigErrorCode } from '@/backend/services/webSearch/WebSearchConfigError';
 import {
@@ -16,6 +22,7 @@ import {
   WebSearchServiceDriftError,
   type WebSearchServiceIdentity,
 } from '@/backend/services/webSearch/WebSearchService';
+import type { AgentBrowserModule } from '@/shared/contracts/agentBrowser';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import type {
   WebSearchCapability,
@@ -32,6 +39,12 @@ const logger = loggerService.withContext('WebLookup');
 
 /** The narrowest slice of the search service these lookups need. */
 export type WebLookupService = Pick<WebSearchService, 'fetchUrls' | 'searchKeywords'>;
+
+/** Optional Tier-2 / Tier-3 persistent Agent Browser bridge for authenticated & JS-heavy URLs. */
+export type WebLookupBrowserPort = Pick<
+  AgentBrowserModule,
+  'extractReadablePage' | 'isBridgeReady' | 'matchSocialUrl' | 'readSocialPost'
+>;
 
 export const WEB_SEARCH_DESCRIPTION = `Search the web for current information, news, and real-time data.
 
@@ -80,6 +93,7 @@ export type WebLookupError = {
   providerId?: WebSearchProviderId;
   failures: WebSearchFailure[];
   results: WebSearchOutput;
+  handoffs?: BrowserHandoffDescriptor[];
 };
 export type WebLookupResult = WebSearchOutput | WebLookupError;
 
@@ -102,6 +116,9 @@ export const WEB_PROVIDER_CONFIGURATION_ERROR_NOTE =
 
 export const WEB_NETWORK_ERROR_NOTE =
   'Web access failed because of the current network environment. Tell the user to check their network connection and try again; do not retry automatically or provide configuration-specific guidance.';
+
+export const WEB_BROWSER_HANDOFF_NOTE =
+  'One or more URLs require user sign-in or verification in Cherry Agent Browser. Ask the user to open the login handoff card to sign in or verify, then retry once they confirm; never attempt to bypass verification.';
 
 const WEB_NETWORK_ERROR_MESSAGE = 'Web access failed. Check your network connection and try again.';
 const WEB_PROVIDER_NOT_CONFIGURED_MESSAGE =
@@ -195,6 +212,7 @@ export function createWebLookupError(
   capability: WebSearchCapability,
   results: WebSearchOutput = [],
   providerId?: WebSearchProviderId,
+  handoffs?: BrowserHandoffDescriptor[],
 ): WebLookupError {
   const message = failures
     .map((failure) => `${failure.input}: ${failure.message}`)
@@ -206,6 +224,7 @@ export function createWebLookupError(
     failures,
     results,
     ...(providerId ? { providerId } : {}),
+    ...(handoffs && handoffs.length > 0 ? { handoffs } : {}),
   };
   const configFailure = failures.find((failure) => failure.kind === 'configuration');
   if (configFailure?.code && Object.hasOwn(WEB_CONFIG_ERROR_PRESENTATION, configFailure.code)) {
@@ -227,6 +246,9 @@ export function createWebLookupError(
 
 /** Explain the failure without changing the shared stop policy. */
 function webLookupNote(error: WebLookupError): string {
+  if (error.handoffs?.length) {
+    return WEB_BROWSER_HANDOFF_NOTE;
+  }
   if (error.i18nKey === 'web_lookup_network_error' || hasProxyFakeIpFailure(error.failures)) {
     return WEB_NETWORK_ERROR_NOTE;
   }
@@ -274,6 +296,7 @@ export function webLookupToolResult(
         retryable: false,
         capability: output.capability,
         ...(output.providerId ? { providerId: output.providerId } : {}),
+        ...(output.handoffs?.length ? { handoffs: output.handoffs } : {}),
         failures: output.failures,
         results: output.results,
       },
@@ -310,6 +333,7 @@ function mapResponse(response: WebSearchResponse): WebLookupResult {
 type WebLookupOptions = {
   providerId?: WebSearchProviderId;
   expectedServiceIdentity?: WebSearchServiceIdentity;
+  agentBrowser?: WebLookupBrowserPort;
 };
 
 export async function searchWeb(
@@ -341,20 +365,131 @@ export async function fetchWeb(
   signal?: AbortSignal,
   options?: WebLookupOptions,
 ): Promise<WebLookupResult> {
-  const { providerId, expectedServiceIdentity } = options ?? {};
-  try {
-    const response = await webSearchService.fetchUrls(
-      { urls, ...(providerId ? { providerId } : {}) },
-      { signal, ...(expectedServiceIdentity ? { expectedServiceIdentity } : {}) },
-    );
-    return mapResponse(response);
-  } catch (error) {
-    if (signal?.aborted || isAbortError(error) || error instanceof WebSearchServiceDriftError)
-      throw error;
-    logger.error('webSearchService.fetchUrls failed', error as Error, { urls });
-    return createWebLookupError(
-      urls.map((url) => toWebSearchFailure(url, error)),
-      'fetchUrls',
-    );
+  const { providerId, expectedServiceIdentity, agentBrowser } = options ?? {};
+  if (!agentBrowser) {
+    try {
+      const response = await webSearchService.fetchUrls(
+        { urls, ...(providerId ? { providerId } : {}) },
+        { signal, ...(expectedServiceIdentity ? { expectedServiceIdentity } : {}) },
+      );
+      return mapResponse(response);
+    } catch (error) {
+      if (signal?.aborted || isAbortError(error) || error instanceof WebSearchServiceDriftError)
+        throw error;
+      logger.error('webSearchService.fetchUrls failed', error as Error, { urls });
+      return createWebLookupError(
+        urls.map((url) => toWebSearchFailure(url, error)),
+        'fetchUrls',
+      );
+    }
   }
+
+  let resolvedProviderId: WebSearchProviderId | undefined = providerId;
+  const tier1FailuresByUrl = new Map<string, WebSearchFailure>();
+
+  const routed = await routeWebFetch(
+    urls,
+    {
+      fetchTier1Http: async (url, reqSignal): Promise<Tier1FetchOutcome> => {
+        try {
+          const response = await webSearchService.fetchUrls(
+            { urls: [url], ...(providerId ? { providerId } : {}) },
+            { signal: reqSignal, ...(expectedServiceIdentity ? { expectedServiceIdentity } : {}) },
+          );
+          resolvedProviderId = response.providerId ?? resolvedProviderId;
+          const firstResult = response.results[0];
+          const firstFailure = response.failures?.[0];
+          if (firstFailure) {
+            tier1FailuresByUrl.set(url, firstFailure);
+          }
+          if (firstResult && !firstFailure) {
+            return {
+              ok: true,
+              document: {
+                url: firstResult.url,
+                title: firstResult.title,
+                content: firstResult.content,
+                ...(firstResult.truncated ? { truncated: true } : {}),
+              },
+            };
+          }
+          return {
+            ok: false,
+            errorMessage: firstFailure?.message ?? 'Empty Tier 1 HTTP fetch result.',
+            errorCode: firstFailure ? firstFailure.code : 'extraction_empty',
+            httpStatus: firstFailure?.status,
+          };
+        } catch (error) {
+          if (
+            reqSignal?.aborted ||
+            isAbortError(error) ||
+            error instanceof WebSearchServiceDriftError
+          ) {
+            throw error;
+          }
+          const failure = toWebSearchFailure(url, error);
+          tier1FailuresByUrl.set(url, failure);
+          return {
+            ok: false,
+            errorMessage: failure.message,
+            errorCode: failure.code,
+            httpStatus: failure.status,
+          };
+        }
+      },
+      adapterEngine: {
+        isBridgeReady: () => agentBrowser.isBridgeReady(),
+        matchUrl: (url) => {
+          const site = agentBrowser.matchSocialUrl(url);
+          if (!site) return undefined;
+          return {
+            site,
+            supportedCommands: ['read_post'],
+          };
+        },
+        run: (site, _command, input, reqSignal) =>
+          agentBrowser.readSocialPost(
+            {
+              url: input.url,
+              site,
+              includeComments: input.includeComments,
+              maxComments: input.maxComments,
+            },
+            reqSignal,
+          ),
+      },
+      browserBridge: {
+        isReady: () => agentBrowser.isBridgeReady(),
+        extractReadablePage: (url, opts, reqSignal) =>
+          agentBrowser.extractReadablePage(url, opts, reqSignal),
+      },
+    },
+    signal,
+  );
+
+  const prefix = newCitePrefix();
+  const results: WebSearchOutput = routed.documents.map((doc, index) => ({
+    id: citeId(prefix, index),
+    title: doc.title,
+    url: doc.url,
+    content: doc.content,
+    ...(doc.truncated ? { truncated: true } : {}),
+  }));
+
+  if (routed.failures.length === 0) {
+    return results;
+  }
+
+  const failures: WebSearchFailure[] = routed.failures.map((item) => {
+    const existing = tier1FailuresByUrl.get(item.url);
+    if (item.tier === 'tier1_http' && existing) return existing;
+    return {
+      input: item.url,
+      kind: item.handoff ? 'http' : 'unknown',
+      message: item.message,
+      ...(item.code ? { code: item.code } : {}),
+    };
+  });
+
+  return createWebLookupError(failures, 'fetchUrls', results, resolvedProviderId, routed.handoffs);
 }

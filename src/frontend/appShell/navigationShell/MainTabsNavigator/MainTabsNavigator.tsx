@@ -32,6 +32,7 @@ export function MainTabsNavigator() {
       <Tabs.Screen name={NAV_ROUTE_MANIFEST.builtinTools.stackRoute} />
       <Tabs.Screen name={NAV_ROUTE_MANIFEST.devices.stackRoute} />
       <Tabs.Screen name={NAV_ROUTE_MANIFEST.ssh.stackRoute} />
+      <Tabs.Screen name={NAV_ROUTE_MANIFEST.browser.stackRoute} />
       <Tabs.Screen name={NAV_ROUTE_MANIFEST.agentMarket.stackRoute} />
       <Tabs.Screen name={NAV_ROUTE_MANIFEST.more.stackRoute} />
     </Tabs>

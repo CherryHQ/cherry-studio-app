@@ -121,6 +121,13 @@ export type {
   QuoteAuthor,
   QuoteFields,
 } from './agent';
+export type {
+  AgentBrowserBridgeCommand,
+  AgentBrowserModule,
+  AgentBrowserStateSnapshot,
+  AgentBrowserTakeoverRequest,
+  OpenForLoginInput,
+} from './agentBrowser';
 export type { AgentTemplatesModule } from './agentTemplates';
 export type { Backend, BackendModule, BackendModuleKey } from './backend';
 export type { DesktopConnectionsModule, DesktopPairingProgress } from './desktopConnections';

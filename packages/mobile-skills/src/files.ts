@@ -1,6 +1,7 @@
 import {
   BUILT_IN_HTML_SKILL_NAME,
   BUILT_IN_OFFICE_SKILL_NAME,
+  BUILT_IN_SOCIAL_RESEARCH_SKILL_NAME,
   type BuiltInSkillName,
 } from './catalog';
 
@@ -31,6 +32,12 @@ const sources = {
     'references/interactive.md': require('../skills/cherry-html/references/interactive.md'),
     'references/presentation.md': require('../skills/cherry-html/references/presentation.md'),
     'references/delivery.md': require('../skills/cherry-html/references/delivery.md'),
+  }),
+  [BUILT_IN_SOCIAL_RESEARCH_SKILL_NAME]: () => ({
+    'SKILL.md': require('../skills/cherry-social-research/SKILL.md'),
+    'LICENSE.txt': require('../skills/cherry-social-research/LICENSE.txt'),
+    'references/cross-platform-research.md': require('../skills/cherry-social-research/references/cross-platform-research.md'),
+    'references/semi-auto-publishing.md': require('../skills/cherry-social-research/references/semi-auto-publishing.md'),
   }),
 } satisfies Record<BuiltInSkillName, () => Record<string, string>>;
 

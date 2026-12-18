@@ -12,6 +12,7 @@ const moduleTones = {
   builtinTools: 'slate',
   devices: 'red',
   ssh: 'slate',
+  browser: 'teal',
   agentMarket: 'blue',
 } as const satisfies Record<MoreModuleId, string>;
 

@@ -88,6 +88,7 @@ module.exports = {
     '^@cherrystudio/ui/icons/providers$': '<rootDir>/packages/ui/src/icons-webp/providers/index.ts',
     '^@cherrystudio/file-preview/core$':
       '<rootDir>/packages/file-preview-webview/node_modules/@cherrystudio/file-preview/dist/core.js',
+    '^@cherrystudio/agent-browser$': '<rootDir>/packages/agent-browser/src/index.ts',
     '^@cherrystudio/universal/(.*)$': '<rootDir>/packages/universal/src/$1',
     '^@cherrystudio/mcp-app-webview$': '<rootDir>/packages/mcp-app-webview/src/index.ts',
     '^@cherrystudio/ai-runtime/(.*)$': '<rootDir>/packages/ai-runtime/src/$1/index.ts',

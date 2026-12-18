@@ -152,6 +152,7 @@ export function MainTabsNavigator() {
       <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.builtinTools.stackRoute} />
       <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.devices.stackRoute} />
       <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.ssh.stackRoute} />
+      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.browser.stackRoute} />
       <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.agentMarket.stackRoute} />
       <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.more.stackRoute} />
     </IosMainTabs>

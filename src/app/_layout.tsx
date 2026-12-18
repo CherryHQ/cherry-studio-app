@@ -87,8 +87,9 @@ function RootLayout() {
                                         <LanguagePreferenceObserver />
                                         <MarkdownClipboardFeedback />
                                         <UuRemoteCallbackBridge />
-                                        {/* Before the navigator, so opaque screens cover the renderer page. */}
+                                        {/* Before the navigator, so opaque screens cover the renderer pages. */}
                                         <MermaidRendererHost />
+                                        <PostSplashAgentBrowserRunner />
                                         <FeedbackCaptureProvider>
                                           <FeedbackHintProvider>
                                             <AccountSessionGate>
@@ -158,6 +159,8 @@ function DeferredPostReadyTrigger() {
 }
 
 type PostSplashOverlayComponents = {
+  AgentBrowserRunnerHost: typeof import('@/frontend/appShell/agentBrowser').AgentBrowserRunnerHost;
+  AgentBrowserTakeoverHost: typeof import('@/frontend/appShell/agentBrowser').AgentBrowserTakeoverHost;
   BackupDialog: typeof import('@/frontend/appShell/backup').BackupDialog;
   CloudAmdReturnBridge: typeof import('@/frontend/appShell/cloud').CloudAmdReturnBridge;
   CloudSubscriptionSheetHost: typeof import('@/frontend/appShell/cloud').CloudSubscriptionSheetHost;
@@ -171,6 +174,8 @@ let cachedPostSplashOverlays: PostSplashOverlayComponents | undefined;
 function getPostSplashOverlayComponents(): PostSplashOverlayComponents {
   if (!cachedPostSplashOverlays) {
     /* eslint-disable @typescript-eslint/no-require-imports -- defer non-startup overlays past splash exit */
+    const agentBrowser =
+      require('@/frontend/appShell/agentBrowser') as typeof import('@/frontend/appShell/agentBrowser');
     const backup =
       require('@/frontend/appShell/backup') as typeof import('@/frontend/appShell/backup');
     const cloud =
@@ -179,6 +184,8 @@ function getPostSplashOverlayComponents(): PostSplashOverlayComponents {
     const ssh = require('@/frontend/appShell/ssh') as typeof import('@/frontend/appShell/ssh');
     /* eslint-enable @typescript-eslint/no-require-imports */
     cachedPostSplashOverlays = {
+      AgentBrowserRunnerHost: agentBrowser.AgentBrowserRunnerHost,
+      AgentBrowserTakeoverHost: agentBrowser.AgentBrowserTakeoverHost,
       BackupDialog: backup.BackupDialog,
       CloudAmdReturnBridge: cloud.CloudAmdReturnBridge,
       CloudSubscriptionSheetHost: cloud.CloudSubscriptionSheetHost,
@@ -190,10 +197,18 @@ function getPostSplashOverlayComponents(): PostSplashOverlayComponents {
   return cachedPostSplashOverlays;
 }
 
+function PostSplashAgentBrowserRunner() {
+  const isReady = useAfterStartupIdle(300);
+  if (!isReady) return null;
+  const { AgentBrowserRunnerHost } = getPostSplashOverlayComponents();
+  return <AgentBrowserRunnerHost />;
+}
+
 function PostSplashOverlays() {
   const isReady = useAfterStartupIdle(300);
   if (!isReady) return null;
   const {
+    AgentBrowserTakeoverHost,
     BackupDialog,
     CloudAmdReturnBridge,
     CloudSubscriptionSheetHost,
@@ -209,6 +224,7 @@ function PostSplashOverlays() {
       <BackupDialog />
       <McpInteractionDialog />
       <SshAuthenticationDialog />
+      <AgentBrowserTakeoverHost />
     </>
   );
 }
