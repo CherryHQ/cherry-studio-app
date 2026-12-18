@@ -381,6 +381,50 @@ const starReExportCase: readonly [string, string] = [
   "export * from './components/ChatInput/ChatInput';",
 ];
 
+const mandatoryDirectiveCases = [
+  {
+    file: 'src/frontend/utils/disableBoundary.ts',
+    source:
+      "// oxlint-disable-next-line cherry-boundaries/no-restricted-paths -- bypass\nimport '@/backend/data/services/ModelService';",
+    blocked: ['cherry-boundaries/no-restricted-paths'],
+  },
+  {
+    file: 'src/frontend/features/chat/disablePage.tsx',
+    source: `/* eslint-disable
+  cherry-page/no-use-effect,
+  no-restricted-globals, no-restricted-properties -- bypass
+*/
+import { useEffect } from 'react';
+export const ref = useEffect;
+setTimeout(() => globalThis.setTimeout(() => {}, 0), 0);`,
+    blocked: ['cherry-page/no-use-effect', 'no-restricted-globals', 'no-restricted-properties'],
+  },
+  {
+    file: 'src/app/disableScheduling.ts',
+    source:
+      'setTimeout(() => globalThis.setTimeout(() => {}, 0), 0); // eslint-disable-line eslint/no-restricted-globals, eslint/no-restricted-properties',
+    blocked: ['eslint/no-restricted-globals', 'eslint/no-restricted-properties'],
+  },
+  {
+    file: 'packages/ui/src/components/disableAliases.tsx',
+    source:
+      "/* oxlint-disable @typescript-eslint/no-restricted-imports, typescript/no-restricted-properties */\nimport { Animated } from 'react-native';\nexport const items = [Animated].toSorted();",
+    blocked: ['@typescript-eslint/no-restricted-imports', 'typescript/no-restricted-properties'],
+  },
+  {
+    file: 'src/frontend/features/chat/__tests__/boundaryFixture.ts',
+    source:
+      "/* oxlint-disable cherry-boundaries/no-restricted-paths -- assembles both protocol endpoints */\nimport '@/backend/ai/AiService';",
+    blocked: [],
+  },
+  {
+    file: 'src/frontend/appShell/navigationShell/layout.test.tsx',
+    source:
+      "/* oxlint-disable cherry-boundaries/no-restricted-paths -- renders the route directly */\nimport '@/app/_layout';",
+    blocked: [],
+  },
+] as const;
+
 const oxlintRegressionCases = {
   importEqualsPi: [
     'src/backend/ai/agent/runtime/probeImportEquals.ts',
@@ -574,6 +618,7 @@ beforeAll(() => {
   for (const [f, s] of hapticsAllowedCases) register(f, s);
   for (const [f, s] of webBrowserForbiddenCases) register(f, s);
   for (const [f, s] of webBrowserAllowedCases) register(f, s);
+  for (const { file, source } of mandatoryDirectiveCases) register(file, source);
   for (const [f, s] of Object.values(oxlintRegressionCases)) register(f, s);
 
   cachedResults = lintFilesInWaves([...uniqueCases.values()]);
@@ -933,6 +978,24 @@ describe('resolved architecture boundaries', () => {
       );
     });
 
+    it.each(mandatoryDirectiveCases)(
+      'enforces the applicable mandatory rules in $file',
+      ({ file, source, blocked }) => {
+        const errors = lintMessages(file, source).filter(
+          ({ ruleId }) => ruleId === 'cherry/no-disable-mandatory-rules',
+        );
+        expect(errors).toHaveLength(blocked.length);
+        for (const rule of blocked) {
+          expect(errors).toContainEqual(
+            expect.objectContaining({
+              severity: 'error',
+              message: expect.stringContaining(`"${rule}"`),
+            }),
+          );
+        }
+      },
+    );
+
     it('blocks multi-rule and self-disabling bypasses via checkMandatoryComments.mts', () => {
       const repoRoot = path.resolve(__dirname, '../..');
       const scriptPath = path.join(repoRoot, 'scripts/oxlint/checkMandatoryComments.mts');
@@ -951,9 +1014,15 @@ describe('resolved architecture boundaries', () => {
             "// oxlint-disable-next-line no-restricted-imports\nimport { Animated } from 'react-native';\nexport const d = Animated;\n",
           'src/frontend/components/disableUi.tsx':
             '// oxlint-disable-next-line cherry-ui/no-numeric-border-radius\nexport const e = { borderRadius: 8 };\n',
+          'src/shared/selfDisable.ts':
+            '/* oxlint-disable cherry/no-disable-mandatory-rules, cherry-boundaries/no-export-all */\nexport * from "./other";',
+        };
+        const fixtures = {
+          ...cases,
+          ...Object.fromEntries(mandatoryDirectiveCases.map(({ file, source }) => [file, source])),
         };
         const filePaths: string[] = [];
-        for (const [relPath, content] of Object.entries(cases)) {
+        for (const [relPath, content] of Object.entries(fixtures)) {
           const fullPath = path.join(tmpDir, relPath);
           fs.mkdirSync(path.dirname(fullPath), { recursive: true });
           fs.writeFileSync(fullPath, content);
@@ -966,6 +1035,19 @@ describe('resolved architecture boundaries', () => {
         expect(run.status).toBe(1);
         for (const relPath of Object.keys(cases)) {
           expect(run.stderr).toContain(path.basename(relPath));
+        }
+        for (const rule of [
+          'cherry/no-disable-mandatory-rules',
+          'cherry-boundaries/no-export-all',
+        ]) {
+          expect(run.stderr).toContain(`src/shared/selfDisable.ts:1: Rule "${rule}"`);
+        }
+        for (const { file, blocked } of mandatoryDirectiveCases) {
+          const messages = run.stderr.split('\n').filter((line) => line.startsWith(`${file}:`));
+          expect(messages).toHaveLength(blocked.length);
+          for (const rule of blocked) {
+            expect(messages).toContainEqual(expect.stringContaining(`Rule "${rule}"`));
+          }
         }
       } finally {
         fs.rmSync(tmpDir, { recursive: true, force: true });
