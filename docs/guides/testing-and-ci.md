@@ -162,7 +162,9 @@ format checks, triggered specialized checks and the affected contract suites. Th
 test worker use the same flag. Changes to lint rules, the check planner, Agent runtime contracts,
 database schemas, migrations or dependency patches select explicit test paths. For example, a
 change to the `@legendapp/list` patch checks both patch integrity and whether dragging cancels
-automatic scrolling. Dependency and Jest configuration changes
+automatic scrolling. The Android background notification suite runs when the background actions
+patch, native receiver, notification bridge, system integration manifest or app notification
+runtime changes. Dependency and Jest configuration changes
 select the bounded contract set. Unrelated changes skip the test job. If Git cannot establish
 the comparison base, the existing full-plan fallback applies.
 

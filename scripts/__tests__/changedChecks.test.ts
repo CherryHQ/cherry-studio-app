@@ -944,6 +944,31 @@ describe('ordinary PR contract checks', () => {
     ]);
   });
 
+  it.each([
+    'modules/system-integration/android/src/main/AndroidManifest.xml',
+    'modules/system-integration/android/src/main/java/expo/modules/systemintegration/BackgroundTaskActions.kt',
+    'modules/system-integration/android/src/main/java/expo/modules/systemintegration/BackgroundExecution.kt',
+    'src/backend/services/backgroundActivity/AndroidBackgroundActivityRuntime.ts',
+    'patches/react-native-background-actions@4.1.0.patch',
+  ])('checks Android background notifications locally and on PRs for %s', (file) => {
+    const suite =
+      'src/backend/services/backgroundActivity/__tests__/androidBackgroundNativePatch.test.ts';
+    for (const contractsOnly of [false, true]) {
+      for (const exists of [true, false]) {
+        const { app } = planChangedChecks([{ path: file, exists }], { contractsOnly }).tests;
+        expect(app.explicitTests).toContain(suite);
+      }
+    }
+  });
+
+  it('skips unrelated native sources in the same Android module', () => {
+    expect(
+      plan(
+        'modules/system-integration/android/src/main/java/expo/modules/systemintegration/Other.kt',
+      ).outputs.run_test,
+    ).toBe(false);
+  });
+
   it('rejects an absent required suite and contradictory switches', () => {
     expect(() =>
       planChangedChecks([{ path: 'scripts/changedChecks.ts', exists: true }], {
