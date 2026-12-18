@@ -19,8 +19,8 @@ import {
 } from '@/frontend/components/Message';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 
+import type { CardHost } from '../../GenerativeUI';
 import { CardLoading } from '../../GenerativeUI/CardLoading';
-import type { CardHost } from '../../GenerativeUI/ContinueAnswer';
 import { getMessageTokenUsage } from '../utils/messageUsage';
 import { useAssistantMessageActions } from './AssistantMessageActionsProvider';
 

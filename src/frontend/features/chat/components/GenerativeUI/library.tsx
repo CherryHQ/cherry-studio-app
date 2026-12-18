@@ -10,8 +10,9 @@ import {
   type GenerativeComponent,
 } from '@/shared/data/types/generativeUI';
 
-import { CardButton } from './ContinueAnswer';
+import { CardButton } from './cardActions';
 import { controls } from './controls';
+import { presentation } from './presentation';
 
 // New bindings can spend one render waiting for the OpenUI store to initialize.
 // Keep already rendered siblings mounted while a dependent value is pending.
@@ -81,6 +82,7 @@ function chart(name: 'LineChart' | 'BarChart') {
 
 const content = {
   ...controls,
+  ...presentation,
   Button: defineComponent({ name: 'Button', ...cardComponents.Button, component: CardButton }),
   BarChart: chart('BarChart'),
   LineChart: chart('LineChart'),
