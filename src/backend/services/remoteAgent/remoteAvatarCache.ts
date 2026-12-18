@@ -16,9 +16,52 @@ const extensions = { 'image/webp': 'webp', 'image/png': 'png' } as const;
 const cachedUris = new Map<string, string>();
 const pendingDiskReads = new Map<string, Promise<string | undefined>>();
 const pendingReads = new Map<string, Promise<string | undefined>>();
+const avatarListeners = new Map<string, Set<() => void>>();
+
+function storeCachedAvatarUri(digest: string, uri: string | undefined) {
+  if (!uri || cachedUris.get(digest) === uri) return uri;
+  cachedUris.set(digest, uri);
+  const listeners = avatarListeners.get(digest);
+  if (listeners) {
+    for (const listener of [...listeners]) listener();
+  }
+  return uri;
+}
 
 export function peekCachedRemoteAvatarUri(digest: string): string | undefined {
   return cachedUris.get(digest);
+}
+
+/** Subscribes to passive verified avatar cache updates for a specific digest. */
+export function subscribeCachedRemoteAvatarUri(digest: string, listener: () => void): () => void {
+  if (!REMOTE_AGENT_AVATAR_DIGEST_PATTERN.test(digest)) return () => {};
+  let listeners = avatarListeners.get(digest);
+  if (!listeners) {
+    listeners = new Set();
+    avatarListeners.set(digest, listeners);
+  }
+  listeners.add(listener);
+  return () => {
+    const current = avatarListeners.get(digest);
+    if (!current) return;
+    current.delete(listener);
+    if (current.size === 0) avatarListeners.delete(digest);
+  };
+}
+
+/** Reads a verified remote Agent avatar already cached on disk without opening a desktop channel. */
+export async function readCachedRemoteAvatarUri(
+  digest: string,
+  signal?: AbortSignal,
+): Promise<string | undefined> {
+  if (signal?.aborted || !REMOTE_AGENT_AVATAR_DIGEST_PATTERN.test(digest)) return undefined;
+  const cached = peekCachedRemoteAvatarUri(digest);
+  if (cached) return cached;
+
+  const pending = readVerifiedDiskAvatar(digest)
+    .then((uri) => storeCachedAvatarUri(digest, uri))
+    .catch(() => undefined);
+  return signal ? raceAbort(pending, signal).catch(() => undefined) : pending;
 }
 
 const avatarDirectory = () => new Directory(Paths.cache, 'RemoteAgentAvatars');
@@ -93,10 +136,7 @@ export async function resolveRemoteAvatarUri(
 
   const run = () =>
     readOrFetchAvatar(digest, fetchAvatar)
-      .then((uri) => {
-        if (uri) cachedUris.set(digest, uri);
-        return uri;
-      })
+      .then((uri) => storeCachedAvatarUri(digest, uri))
       .catch(() => undefined);
 
   let pending: Promise<string | undefined>;

@@ -20,7 +20,10 @@ export {
   type DesktopTaskPipViewModel,
 } from './desktopTaskPip';
 export {
+  DESKTOP_TASK_CARD_STATES,
   DESKTOP_TASK_PIP_STATUS_KEYS,
+  useDesktopAgentAvatarUri,
+  useDesktopAgentAvatarUris,
   useDesktopTaskPipViews,
   useLiveRemoteSessionPreview,
   useRecoveredRemoteDispatch,

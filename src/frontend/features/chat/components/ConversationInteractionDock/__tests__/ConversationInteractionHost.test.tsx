@@ -1463,3 +1463,74 @@ it('submits a mixed local control batch through the existing question response',
     },
   });
 });
+
+it('renders desktop dispatch approval in LocalApprovalDock preview strip without raw fallback IDs', async () => {
+  const test = fixture();
+  test.read.mockResolvedValue({
+    kind: 'json',
+    complete: true,
+    value: {
+      connectionId: 'conn-uuid-1',
+      connectionName: 'Mac Studio',
+      agentId: 'agent-uuid-1',
+      agentName: 'agent-uuid-1',
+      workspace: { kind: 'registered', id: 'ws-uuid-1' },
+      workspaceName: 'cherry-studio-app',
+      title: 'Fix task card style',
+      text: 'Update the desktop dispatch card and quick bar.',
+      textCharLength: 46,
+      attachments: [],
+    },
+  });
+  test.update({
+    ...test.snapshot,
+    interactions: [
+      {
+        ...test.snapshot.interactions[0],
+        toolName: 'desktop_dispatch_task',
+        title: 'Dispatch task to desktop',
+      },
+    ],
+  });
+  await renderHost(test);
+
+  expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(findByTestID('tool-approval-preview')).toBeDefined();
+  expect(
+    renderer.root.findByProps({
+      children: 'Mac Studio › desktopDispatch.approval.unverifiedTarget · Fix task card style',
+    }),
+  ).toBeDefined();
+});
+
+it('does not leak raw desktop dispatch arguments in LocalApprovalDock when approval payload is invalid', async () => {
+  const test = fixture();
+  test.read.mockResolvedValue({
+    kind: 'json',
+    complete: true,
+    value: {
+      connection_id: 'conn-raw-1',
+      agent_id: 'agent-raw-1',
+      title: '   ',
+    },
+  });
+  test.update({
+    ...test.snapshot,
+    interactions: [
+      {
+        ...test.snapshot.interactions[0],
+        toolName: 'desktop_dispatch_task',
+        title: 'Dispatch task to desktop',
+      },
+    ],
+  });
+  await renderHost(test);
+
+  expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(queryByTestID('tool-approval-preview')).toHaveLength(0);
+  expect(
+    renderer.root.findByProps({ children: 'remoteAgent.interactionUnavailable' }),
+  ).toBeDefined();
+  expect(findByTestID('tool-approval-approve').props.disabled).toBe(true);
+  expect(findByTestID('tool-approval-deny').props.disabled).toBe(false);
+});

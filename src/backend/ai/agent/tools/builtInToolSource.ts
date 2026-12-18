@@ -59,6 +59,7 @@ import { createAgentManagementTools, type AgentManagementData } from './agentMan
 import { type AskUserQuestion, createAskUserQuestionTool } from './askUserQuestionTool';
 import {
   createDesktopDispatchTools,
+  DESKTOP_DISPATCH_LAST_TARGET_KEY,
   isDispatchDevice,
   type DesktopDispatchAccess,
 } from './desktopDispatchTools';
@@ -263,12 +264,20 @@ export function createSystemCapabilitySource(
             return [];
           });
         if (devices.length) {
+          const lastTarget = await Promise.resolve(
+            deps.desktopDispatch.preference.get(DESKTOP_DISPATCH_LAST_TARGET_KEY),
+          ).catch(() => null);
           for (const tool of createDesktopDispatchTools(
             deps.desktopDispatch,
             fileAccess,
             managedFileResolver,
             dispatchedDesktopSessions ?? [],
-            { devices, availableFiles: resources.availableFiles, localSessionId: sessionId },
+            {
+              devices,
+              availableFiles: resources.availableFiles,
+              lastTarget,
+              localSessionId: sessionId,
+            },
           ))
             catalog.set(tool.providerName, tool);
         }
