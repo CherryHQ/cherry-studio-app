@@ -2499,6 +2499,8 @@
   "settings.fontSize.sliderLabel": "フォント サイズ レベル",
   "settings.fontSize.title": "フォントサイズ",
   "settings.general.title": "一般設定",
+  "settings.haptics.saveFailed": "触覚フィードバックの設定を保存できませんでした。もう一度お試しください。",
+  "settings.haptics.title": "触覚フィードバック",
   "settings.items.aboutUs": "このアプリについて",
   "settings.items.appLanguage": "アプリ言語",
   "settings.items.appearance": "外観",

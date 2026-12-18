@@ -2553,6 +2553,8 @@
   "settings.fontSize.sliderLabel": "Nível de tamanho da letra",
   "settings.fontSize.title": "Tamanho da letra",
   "settings.general.title": "Geral",
+  "settings.haptics.saveFailed": "Não foi possível guardar a definição de resposta tátil. Tente novamente.",
+  "settings.haptics.title": "Resposta tátil",
   "settings.items.aboutUs": "Sobre nós",
   "settings.items.appLanguage": "Idioma da aplicação",
   "settings.items.appearance": "Aparência",

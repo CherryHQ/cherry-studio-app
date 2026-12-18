@@ -35,13 +35,9 @@ jest.mock('@/frontend/components/Composer', () => ({
   useComposerEvents: jest.fn(),
   useComposerPresentationActions: () => ({ runInputReplacement: (fn: () => void) => fn() }),
 }));
-const mockChatInputSurface = jest.fn(
-  ({ secondaryAction }: { secondaryAction: ReactNode; onStop?: () => void }) => secondaryAction,
-);
 jest.mock('../../components/ChatInput', () => ({
   ChatInputAccessories: () => null,
-  ChatInputSurface: (props: { secondaryAction: ReactNode; onStop?: () => void }) =>
-    mockChatInputSurface(props),
+  ChatInputSurface: ({ secondaryAction }: { secondaryAction: ReactNode }) => secondaryAction,
 }));
 jest.mock('../RemoteComposerMenu', () => ({ RemoteComposerMenu: () => null }));
 jest.mock('@/frontend/data', () => ({ useBackendModule: () => ({}) }));
@@ -577,7 +573,7 @@ test('UndeliveredMessageRow and conversationFailureKey distinguish missing Agent
   );
 });
 
-test('RemoteComposer allows sending while an execution is cancellable when desktop provides a send target', () => {
+test('RemoteComposer allows sending while an execution is cancellable when desktop provides a send target', async () => {
   type Props = ComponentProps<typeof RemoteComposer>;
   mockText.set('Next question');
   const enabledSend: Props['send'] = { availability: { state: 'enabled' }, execute: jest.fn() };
@@ -607,7 +603,9 @@ test('RemoteComposer allows sending while an execution is cancellable when deskt
   expect(surfaceProps.streaming).toBe(true);
   expect(surfaceProps.canSend).toBe(true);
   expect(surfaceProps.allowFollowUp).toBe(true);
-  expect(mockChatInputSurface.mock.lastCall?.[0].onStop).toBe(surfaceProps.onStop);
+  await act(async () => surfaceProps.onStop());
+  expect(cancelAction.execute).toHaveBeenCalledTimes(1);
+  expect(enabledSend.execute).not.toHaveBeenCalled();
 
   // When desktop has not granted an idle send target, stay strictly stop-only.
   const busySend: Props['send'] = {
@@ -638,5 +636,7 @@ test('RemoteComposer allows sending while an execution is cancellable when deskt
   expect(busySurfaceProps.streaming).toBe(true);
   expect(busySurfaceProps.canSend).toBe(false);
   expect(busySurfaceProps.allowFollowUp).toBe(false);
-  expect(mockChatInputSurface.mock.lastCall?.[0].onStop).toBeUndefined();
+  await act(async () => busySurfaceProps.onStop());
+  expect(cancelAction.execute).toHaveBeenCalledTimes(2);
+  expect(busySend.execute).not.toHaveBeenCalled();
 });

@@ -2553,6 +2553,8 @@
   "settings.fontSize.sliderLabel": "Niveau de taille de police",
   "settings.fontSize.title": "Taille de la police",
   "settings.general.title": "Général",
+  "settings.haptics.saveFailed": "Impossible d’enregistrer le réglage du retour haptique. Veuillez réessayer.",
+  "settings.haptics.title": "Retour haptique",
   "settings.items.aboutUs": "À propos de nous",
   "settings.items.appLanguage": "Langue de l'application",
   "settings.items.appearance": "Apparence",

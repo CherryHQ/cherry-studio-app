@@ -2526,6 +2526,8 @@
   "settings.fontSize.sliderLabel": "Επίπεδο μεγέθους γραμματοσειράς",
   "settings.fontSize.title": "Μέγεθος γραμματοσειράς",
   "settings.general.title": "Γενικές ρυθμίσεις",
+  "settings.haptics.saveFailed": "Δεν ήταν δυνατή η αποθήκευση της ρύθμισης απτικής ανάδρασης. Δοκιμάστε ξανά.",
+  "settings.haptics.title": "Απτική ανάδραση",
   "settings.items.aboutUs": "Σχετικά με εμάς",
   "settings.items.appLanguage": "Γλώσσα εφαρμογής",
   "settings.items.appearance": "Εμφάνιση",

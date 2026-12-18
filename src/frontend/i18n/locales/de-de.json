@@ -2526,6 +2526,8 @@
   "settings.fontSize.sliderLabel": "Schriftgrößenstufe",
   "settings.fontSize.title": "Schriftgröße",
   "settings.general.title": "Allgemein",
+  "settings.haptics.saveFailed": "Die Einstellung für haptisches Feedback konnte nicht gespeichert werden. Bitte versuche es erneut.",
+  "settings.haptics.title": "Haptisches Feedback",
   "settings.items.aboutUs": "Über uns",
   "settings.items.appLanguage": "App-Sprache",
   "settings.items.appearance": "Erscheinung",

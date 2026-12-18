@@ -135,7 +135,7 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | Live motion preferences | `useLiveReducedMotion` and `useAmbientMotion` from `@cherrystudio/ui/motion-preferences` track system changes. Product imports of Reanimated's `useReducedMotion` are blocked. |
 | Image zoom and translation bounds | CherryUI `ZoomableImage` and `AnnotatedImage` own clipping, gesture priority, resets and image-space hit testing. Features supply host insets and handle edits. |
 | Before-and-after text previews | `TextChangePreview` in `src/frontend/components/TextChangePreview` supplies localized question and skill labels to CherryUI `TextChange` |
-| Semantic haptic feedback | `@cherrystudio/ui/haptics` in `packages/ui/src/haptics.ts` (`triggerHaptic`, `haptics`, `HapticIntent`) |
+| Semantic hardware-tiered haptic feedback | `@cherrystudio/ui/haptics` in `packages/ui/src/haptics.ts` (`haptics`, `triggerHaptic`, `setHapticsEnabled`, `cancelHaptics`, `getHapticsHardwareTier`); pure policy/rhythm engine in `packages/ui/src/haptics/`, optional Android motor probe in `modules/system-integration/haptics.ts`, and preference/conversation observers in `src/frontend/appShell/haptics`; see [Haptics System](./haptics-system.md) |
 | File/folder row presentation and path navigation | CherryUI `FileBrowserRow` and `Breadcrumbs`, shared by library folders and SSH files; callers own local or remote identities and file operations |
 | Preserving reading position before expanding message content or switching answers | `useMessageListDisclosureToggle` from `@cherrystudio/ui/layout` |
 | Controlled calendar range selection | CherryUI `DateRangePicker`; caller-owned drafts, presets and calendar-day boundaries |

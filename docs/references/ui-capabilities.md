@@ -115,9 +115,11 @@ directly to `entering`, `exiting` or `layout`. Chaining modifiers mutates the sh
 
 | Use case | Public exports |
 | --- | --- |
-| Trigger a semantic intent or call a named effect directly | `triggerHaptic`, `haptics` |
+| Trigger a semantic intent, call a named cue directly, or cancel an in-flight rhythm | `triggerHaptic`, `haptics`, `cancelHaptics` |
+| Synchronize the user haptic toggle from app shell or inspect resolved actuator capability | `setHapticsEnabled`, `isHapticsEnabled`, `getHapticsHardwareTier` |
 
-Trigger feedback when the action commits. Reserve success, warning and error for confirmed outcomes.
+Trigger feedback when the action commits. Hardware tiering adapts intents to linear actuators and
+rotor motors automatically; see [Hardware-Tiered Interaction Haptics System](./haptics-system.md).
 
 ## Utilities
 

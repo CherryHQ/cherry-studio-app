@@ -2580,6 +2580,8 @@
   "settings.fontSize.sliderLabel": "Уровень размера шрифта",
   "settings.fontSize.title": "Размер шрифта",
   "settings.general.title": "Общие настройки",
+  "settings.haptics.saveFailed": "Не удалось сохранить настройку тактильного отклика. Попробуйте ещё раз.",
+  "settings.haptics.title": "Тактильный отклик",
   "settings.items.aboutUs": "О нас",
   "settings.items.appLanguage": "Язык приложения",
   "settings.items.appearance": "Внешний вид",

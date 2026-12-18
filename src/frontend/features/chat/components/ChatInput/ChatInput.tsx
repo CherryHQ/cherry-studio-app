@@ -789,7 +789,6 @@ const TextChatInput = memo(function TextChatInput({
                   ? t(skillAction === 'create' ? 'skills.create.hint' : 'skills.find.hint')
                   : placeholder
               }
-              onStop={handleStop}
               leadingAction={
                 mode !== 'pure' || canAttachInPureMode ? (
                   <ChatInputMenu
