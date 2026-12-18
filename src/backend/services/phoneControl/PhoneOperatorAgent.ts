@@ -159,6 +159,7 @@ type OperatorTask = {
   request: PhoneControlTaskRequest;
   visionModel?: PhoneOperatorModel;
   targetApp?: PhoneControlAppInfo;
+  continuingOnDisplay?: boolean;
   apps: readonly PhoneControlAppInfo[];
   isAppBlocked(packageName: string): boolean;
   ownPackageName?: string;
@@ -310,7 +311,7 @@ export class PhoneOperatorAgent {
 
     try {
       const decide = await this.prepareDecision(request.model, signal, task.visionModel);
-      let pendingLaunch = targetApp;
+      let pendingLaunch = task.continuingOnDisplay ? undefined : targetApp;
       let launchSettlesAt = 0;
       const markLaunch = () => {
         launchSettlesAt = Date.now() + MAX_CAPTURE_ATTEMPTS * CAPTURE_RETRY_MS;
@@ -475,6 +476,8 @@ export class PhoneOperatorAgent {
           queued = undefined;
           feedback = 'The active app changed. Reassess the goal on this screen.';
         }
+        task.onObservation(screen);
+        if (!gate.isCurrent(generation)) continue;
         if (!queued && !choosingApp && needsPixels && decide.acceptsImages === false) {
           return finish(
             'error',
@@ -493,9 +496,6 @@ export class PhoneOperatorAgent {
             label: screen.appLabel ?? screen.packageName,
           };
         }
-        task.onObservation(screen);
-        if (!gate.isCurrent(generation)) continue;
-
         if (completion) {
           const expected = completion;
           completion = undefined;

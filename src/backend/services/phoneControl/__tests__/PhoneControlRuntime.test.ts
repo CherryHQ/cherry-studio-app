@@ -1514,6 +1514,147 @@ test.each(['collapsed', 'expanded', 'closed'] as const)(
   },
 );
 
+test('a failed lookup leaves the chat display live and the next request reads it without reopening the app', async () => {
+  const task = setup({ preferences: { 'feature.phone_control.mode': 'virtual_display' } });
+  const { runtime, native, decide } = task;
+  const chat = { ...request, conversationId: 'notes-chat' };
+  const signal = new AbortController().signal;
+  decide.mockResolvedValueOnce({ type: 'error', summary: 'Note not found' });
+  const initial = runtime.runTask(chat, signal);
+  runtime.setPipState('expanded');
+  await expect(initial).resolves.toMatchObject({ status: 'error' });
+  expect(runtime.getSnapshot()).toMatchObject({
+    status: 'error',
+    displayId: 8,
+    pipState: 'expanded',
+  });
+  expect(native.destroyVirtualDisplay).not.toHaveBeenCalled();
+  expect(task.keepAliveRelease).toHaveBeenCalledTimes(1);
+  expect(native.setAudioMuted).toHaveBeenLastCalledWith(app.packageName, false);
+
+  runtime.setPipState('closed');
+  const next = runtime.runTask({ ...chat, goal: 'Read the next note' }, signal);
+  await task.entered;
+  expect(runtime.getSnapshot()).toMatchObject({
+    status: 'running',
+    pipState: 'closed',
+    displayId: 8,
+  });
+  expect(native.getVirtualDisplayStatus).toHaveBeenCalled();
+  expect(native.launchApp).toHaveBeenCalledTimes(1);
+  expect(native.createVirtualDisplay).toHaveBeenCalledTimes(1);
+  expect(decide.mock.calls[1]?.[0]).toMatchObject({
+    recentSteps: [],
+    observation: { displayId: 8 },
+  });
+  task.complete();
+  await expect(next).resolves.toMatchObject({ status: 'completed' });
+  runtime.setPipState('collapsed');
+  expect(runtime.getSnapshot().displayId).toBe(8);
+  await runtime.stopTask();
+  expect(native.destroyVirtualDisplay).toHaveBeenCalledTimes(1);
+  expect(runtime.getSnapshot()).toMatchObject({ displayId: null, pipState: 'closed' });
+  await runtime.dispose();
+  expect(native.destroyVirtualDisplay).toHaveBeenCalledTimes(1);
+});
+
+test('finishing the companion animation leaves the expanded chat display in place', async () => {
+  jest.useFakeTimers();
+  const task = setup({ preferences: { 'feature.phone_control.mode': 'virtual_display' } });
+  const { runtime, native } = task;
+  try {
+    task.complete();
+    const result = runtime.runTask(
+      { ...request, conversationId: 'notes' },
+      new AbortController().signal,
+    );
+    runtime.setPipState('expanded');
+    await jest.advanceTimersByTimeAsync(10_000);
+    await expect(result).resolves.toMatchObject({ status: 'completed' });
+    expect(runtime.getSnapshot()).toMatchObject({
+      capsuleState: 'hidden',
+      pipState: 'expanded',
+      displayId: 8,
+    });
+    expect(native.destroyVirtualDisplay).not.toHaveBeenCalled();
+    expect(task.screenAwakeRelease).toHaveBeenCalledTimes(1);
+    expect(task.keepAliveRelease).toHaveBeenCalledTimes(1);
+  } finally {
+    await runtime.dispose();
+    jest.useRealTimers();
+  }
+});
+
+test('recreates a missing screen before continuing in the same chat', async () => {
+  const { runtime, native, decide } = setup({
+    preferences: { 'feature.phone_control.mode': 'virtual_display' },
+  });
+  const chat = { ...request, conversationId: 'notes' };
+  const signal = new AbortController().signal;
+  decide.mockResolvedValue({ type: 'error', summary: 'Not found' });
+  await runtime.runTask(chat, signal);
+  native.getVirtualDisplayStatus.mockResolvedValueOnce({
+    displayId: -1,
+    independentFocusSupported: false,
+    imeIsolationSupported: false,
+  });
+  await runtime.runTask(chat, signal);
+  expect(native.destroyVirtualDisplay).toHaveBeenCalledTimes(1);
+  expect(native.launchApp).toHaveBeenCalledTimes(2);
+  expect(native.createVirtualDisplay).toHaveBeenCalledTimes(2);
+  await runtime.dispose();
+});
+
+test('never attaches the previous chat display when Android cannot close it', async () => {
+  const { runtime, native, decide } = setup({
+    preferences: { 'feature.phone_control.mode': 'virtual_display' },
+  });
+  const signal = new AbortController().signal;
+  decide.mockResolvedValue({ type: 'error', summary: 'Not found' });
+  await runtime.runTask({ ...request, conversationId: 'first' }, signal);
+  native.destroyVirtualDisplay.mockRejectedValue(new Error('could not release'));
+  const result = await runtime.runTask({ ...request, conversationId: 'other' }, signal);
+  expect(result.status).toBe('error');
+  expect(runtime.getSnapshot().displayId).toBeNull();
+  expect(native.createVirtualDisplay).toHaveBeenCalledTimes(1);
+  expect(decide).toHaveBeenCalledTimes(1);
+  await runtime.dispose();
+});
+
+test.each(['disable', 'block', 'lock', 'dispose', 'disconnect', 'change chat'] as const)(
+  'releases an idle virtual screen on %s',
+  async (reason) => {
+    const task = setup({ preferences: { 'feature.phone_control.mode': 'virtual_display' } });
+    const { runtime, native, events } = task;
+    task.decide.mockResolvedValue({ type: 'error', summary: 'Not found' });
+    const signal = new AbortController().signal;
+    await runtime.runTask({ ...request, conversationId: 'first' }, signal);
+    expect(native.destroyVirtualDisplay).not.toHaveBeenCalled();
+    if (reason === 'disable') task.disable();
+    if (reason === 'block') task.block(app.packageName);
+    if (reason === 'lock')
+      events.emit('onWindowStateEvent', { displayId: 0, blockedReason: 'keyguard' });
+    if (reason === 'dispose') await runtime.dispose();
+    if (reason === 'disconnect') {
+      native.getSelfCheck.mockResolvedValueOnce({
+        ...available,
+        helperConnected: false,
+        helperStatus: 'disconnected',
+      });
+      await runtime.runSelfCheck();
+    }
+    if (reason === 'change chat') {
+      await runtime.runTask({ ...request, conversationId: 'second' }, signal);
+      expect(native.launchApp).toHaveBeenCalledTimes(2);
+      expect(native.destroyVirtualDisplay.mock.invocationCallOrder[0]).toBeLessThan(
+        native.createVirtualDisplay.mock.invocationCallOrder[1]!,
+      );
+    } else expect(runtime.getSnapshot().displayId).toBeNull();
+    expect(native.destroyVirtualDisplay).toHaveBeenCalledTimes(1);
+    await runtime.dispose();
+  },
+);
+
 test('supports direct manual control, audio mute toggle, and virtual Back key', async () => {
   const task = setup({ preferences: { 'feature.phone_control.mode': 'virtual_display' } });
   const { runtime, native } = task;

@@ -188,8 +188,7 @@ test.each(['image', 'text', 'unavailable', 'unset'] as const)(
     for (const [index, [{ model, input, history }]] of execute.mock.calls.entries()) {
       const image = capability !== 'unset';
       expect(model).toBe(capability === 'image' ? preferredModel : turnModel);
-      if (index === 0) expect(history).toEqual([]);
-      else expect(history).toHaveLength(1);
+      expect(history).toEqual([]);
       const [context, ...attachments] = input;
       expect(context?.type).toBe('text');
       if (context?.type !== 'text') throw new Error('Missing model context');
@@ -209,6 +208,50 @@ test.each(['image', 'text', 'unavailable', 'unset'] as const)(
     expect(session.close).toHaveBeenCalledTimes(2);
   },
 );
+
+test('after a swipe the next isolated request sees the new screen and executed steps only', async () => {
+  const swipe = {
+    type: 'action',
+    action: { type: 'swipe', from: { x: 500, y: 800 }, to: { x: 500, y: 250 }, durationMs: 300 },
+    description: 'Scroll the feed',
+  };
+  const first = modelSession(JSON.stringify(swipe));
+  const next = modelSession(JSON.stringify(complete));
+  const { signal } = new AbortController();
+  const decide = await createPhoneOperatorDecider({
+    preflightModel: async () => textPreflight,
+    open: jest.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(next),
+  })(turnModel, signal);
+  const context = { goal: 'Read the feed', apps: [], remainingActions: 12, isVerifying: false };
+  await decide({ ...context, observation, recentSteps: [] }, signal);
+  const recentSteps = [{ stepIndex: 1, action: 'swipe', timestamp: 2 }] as const;
+  await decide(
+    {
+      ...context,
+      observation: { ...observation, uiTree: [{ ...observation.uiTree[0]!, text: 'Next post' }] },
+      recentSteps,
+      remainingActions: 11,
+      feedback: 'Check the screen after scrolling.',
+    },
+    signal,
+  );
+  const [request] = next.execute.mock.calls[0]!;
+  expect(request).toMatchObject({
+    history: [],
+    tools: [],
+    contextCheckpoint: null,
+    limits: { modelCalls: 1, toolCalls: 0 },
+  });
+  const [input] = request.input;
+  if (input?.type !== 'text') throw new Error('Missing screen context');
+  expect(JSON.parse(input.text)).toMatchObject({
+    recentSteps,
+    remainingActions: 11,
+    feedback: 'Check the screen after scrolling.',
+    screen: { uiTree: [expect.objectContaining({ text: 'Next post' })] },
+  });
+  expect(input.text).not.toContain('Open draft');
+});
 
 test('preserves cancellation while checking the dedicated model without opening another provider', async () => {
   const controller = new AbortController();

@@ -10,7 +10,6 @@ import { safeParseJson } from '@/shared/utils/safeParseJson';
 import {
   raceAbort,
   type AgentRuntime,
-  type RuntimeHistoryTurn,
   type RuntimeInputPart,
   type RuntimeOutputPart,
 } from '../runtime';
@@ -37,7 +36,6 @@ Use only the supplied installed packages. Respect the target app and action budg
 const MAX_ANSWER_CHARACTERS = 24_000;
 const MAX_DECISION_MS = 45_000;
 const MAX_PARSE_RETRIES = 2;
-const MAX_HISTORY_TURNS = 8;
 
 function toNormalized(value: number, extent: number): number {
   if (extent <= 1) return 0;
@@ -92,8 +90,6 @@ export function createPhoneOperatorDecider(
     }
     const acceptsImages = preflight.inputModalities.includes('image');
     if (visionModel && !acceptsImages) throw new Error('vision_model_not_multimodal');
-
-    const rollingHistory: RuntimeHistoryTurn[] = [];
 
     const decide: PhoneOperatorDecider = async ({ observation, ...context }, observationSignal) => {
       const {
@@ -161,31 +157,17 @@ export function createPhoneOperatorDecider(
       let lastError: unknown;
       let retryHint: string | undefined;
       for (let attempt = 0; attempt <= MAX_PARSE_RETRIES; attempt++) {
-        const historySnapshot = rollingHistory.slice(-MAX_HISTORY_TURNS);
         try {
           const rawDecision = await runDecision(
             runtime,
             {
               model,
               input: makeInput(retryHint),
-              history: historySnapshot,
               maxOutputTokens: Math.min(1_400, preflight.maxOutputTokens),
             },
             observationSignal,
           );
-          const decision = normalizeDeciderCoordSpace(rawDecision);
-          const compactObs = `Screen ${screen.packageName ?? 'unknown'} (${screen.activityName ?? ''}) nodes=${screen.uiTree.length}`;
-          rollingHistory.push({
-            turnId: uuid(),
-            messages: [
-              { role: 'user', parts: [{ type: 'text', text: compactObs }] },
-              { role: 'assistant', parts: [{ type: 'text', text: JSON.stringify(decision) }] },
-            ],
-          });
-          if (rollingHistory.length > MAX_HISTORY_TURNS) {
-            rollingHistory.splice(0, rollingHistory.length - MAX_HISTORY_TURNS);
-          }
-          return decision;
+          return normalizeDeciderCoordSpace(rawDecision);
         } catch (error) {
           if (observationSignal.aborted) throw error;
           lastError = error;
@@ -212,12 +194,10 @@ async function runDecision(
   {
     model,
     input,
-    history,
     maxOutputTokens,
   }: {
     model: Parameters<PreparePhoneOperatorDecider>[0];
     input: RuntimeInputPart[];
-    history: RuntimeHistoryTurn[];
     maxOutputTokens: number;
   },
   signal: AbortSignal,
@@ -244,7 +224,8 @@ async function runDecision(
       turnId,
       model,
       input,
-      history,
+      // Each isolated request carries executed steps and feedback in its current input.
+      history: [],
       contextCheckpoint: null,
       limits: { modelCalls: 1, toolCalls: 0 },
       instructions: INSTRUCTIONS,

@@ -107,6 +107,7 @@ type RuntimeDependencies = {
 
 type ActiveTask = {
   gate: TaskGate;
+  canRetainDisplay: boolean;
   context?: PhoneCompanionContext;
   surface?: PhoneControlSurface;
   lastWindow?: string;
@@ -134,6 +135,8 @@ export class PhoneControlRuntime implements PhoneControlModule {
   private voiceListener?: { remove(): void };
   private speech?: AbortController;
   private active?: ActiveTask;
+  private retainedDisplay?: { surface: PhoneControlSurface; unsubscribe(): void };
+  private displayClosed = Promise.resolve(true);
   private disposal?: Promise<void>;
   private selfCheckRequest = 0;
   private pairingSubscription?: { remove(): void };
@@ -320,6 +323,8 @@ export class PhoneControlRuntime implements PhoneControlModule {
       throw error;
     });
     if (request !== this.selfCheckRequest || this.disposal) return check;
+    if (this.retainedDisplay && (!check.accessibilityEnabled || !isHelperConnected(check)))
+      void this.closeRetainedDisplay();
     const issues = [...check.issues];
     Object.freeze(issues);
     this.publish({
@@ -703,10 +708,70 @@ export class PhoneControlRuntime implements PhoneControlModule {
 
   stopTask = async () => {
     const task = this.active;
-    if (!task) return;
-    task.gate.stop();
-    await task.done;
+    if (task) {
+      task.gate.stop();
+      await task.done;
+      if (this.active) return;
+    }
+    await this.closeRetainedDisplay();
   };
+
+  // The chat may keep its screen between requests. A finished task owns no input,
+  // approval, wake lock, or model session while the display is parked.
+  private retainDisplay(surface: PhoneControlSurface, target: string) {
+    const { driver, preference } = this.deps;
+    const close = () => {
+      if (this.retainedDisplay?.surface === surface) void this.closeRetainedDisplay();
+    };
+    const enabled = preference.subscribeChange(ENABLED)(() => {
+      if (!preference.readCached(ENABLED)) close();
+    });
+    const mode = preference.subscribeChange('feature.phone_control.mode')(close);
+    const blocked = preference.subscribeChange(BLOCKED_PACKAGES)(() => {
+      if (this.isAppBlocked(target)) close();
+    });
+    const window = driver.addListener('onWindowStateEvent', (event) => {
+      if (
+        event.blockedReason === 'keyguard' ||
+        (event.displayId === surface.displayId &&
+          (event.blockedReason || (event.packageName && event.packageName !== target)))
+      )
+        close();
+    });
+    const interrupt = driver.addListener('onUserTouchInterrupt', ({ reason }) => {
+      if (reason === 'app_conflict') close();
+    });
+    this.retainedDisplay = {
+      surface,
+      unsubscribe() {
+        enabled();
+        mode();
+        blocked();
+        window.remove();
+        interrupt.remove();
+      },
+    };
+  }
+
+  private closeRetainedDisplay() {
+    if (!this.retainedDisplay) return this.displayClosed;
+    this.retainedDisplay.unsubscribe();
+    this.retainedDisplay = undefined;
+    this.displayClosed = this.deps.driver.destroyVirtualDisplay().then(
+      () => true,
+      (error: unknown) => {
+        logger.warn('Could not close the retained phone display', { error });
+        return false;
+      },
+    );
+    this.publish({
+      displayId: null,
+      pipState: 'closed',
+      latestScreenshotBase64: null,
+      latestScreenshotUpdatedAt: null,
+    });
+    return this.displayClosed;
+  }
 
   setPipState = (pipState: PhoneControlPipState) => {
     this.publish({ pipState, ...(pipState === 'closed' && { voiceResult: null }) });
@@ -808,6 +873,21 @@ export class PhoneControlRuntime implements PhoneControlModule {
     ) {
       void this.deps.driver.hideCapsule().catch(() => undefined);
     }
+    const canRetainDisplay =
+      !voice &&
+      !!request.conversationId &&
+      request.provenance.origin === 'ui' &&
+      request.provenance.attendance === 'interactive';
+    const retained =
+      canRetainDisplay &&
+      request.conversationId === this.snapshot.conversationId &&
+      request.targetPackageName === this.snapshot.targetPackageName
+        ? this.retainedDisplay
+        : undefined;
+    if (retained) {
+      retained.unsubscribe();
+      this.retainedDisplay = undefined;
+    } else void this.closeRetainedDisplay();
     const controller = new AbortController();
     const gate = new TaskGate(
       (state) => {
@@ -855,6 +935,8 @@ export class PhoneControlRuntime implements PhoneControlModule {
     const abort = () => gate.stop();
     const task: ActiveTask = {
       gate,
+      canRetainDisplay,
+      surface: retained?.surface,
       context: voice?.context ?? this.companion,
       keepScreenAwake: false,
       launchSettlesAt: 0,
@@ -877,7 +959,12 @@ export class PhoneControlRuntime implements PhoneControlModule {
       conversationId: request.conversationId ?? null,
       targetPackageName: request.targetPackageName ?? null,
       maxSteps: request.maxSteps,
-      pipState: 'collapsed',
+      pipState: retained ? this.snapshot.pipState : 'collapsed',
+      ...(retained && {
+        mode: retained.surface.mode,
+        displayId: retained.surface.displayId,
+        targetAppLabel: this.snapshot.targetAppLabel,
+      }),
       lastSelfCheck: this.snapshot.lastSelfCheck,
     });
     gate.start();
@@ -913,6 +1000,7 @@ export class PhoneControlRuntime implements PhoneControlModule {
   ): Promise<PhoneControlTaskResult> {
     const { driver, operator, preference, screenAwake, keepAlive, ownPackageName } = this.deps;
     let voiceResult: string | undefined;
+    let keepDisplay = false;
     const revealConversation = () => {
       if (!request.conversationId && !voiceApps) return;
       for (const listener of this.conversationListeners) {
@@ -995,11 +1083,30 @@ export class PhoneControlRuntime implements PhoneControlModule {
       const check = await this.checkExecution(preferredMode, initialCheck);
       signal.throwIfAborted();
       task.keepScreenAwake = shouldStayAwake;
-      const surface = await driver.prepareExecutionSurface({
-        preferredMode,
-        keepScreenAwake: shouldStayAwake,
-        selfCheck: check,
-      });
+      // Android can return an existing display from createVirtualDisplay. Never let
+      // a different chat inherit one whose teardown failed.
+      if (!(await this.displayClosed)) {
+        await driver.destroyVirtualDisplay();
+        this.displayClosed = Promise.resolve(true);
+      }
+      if (
+        task.surface &&
+        (preferredMode !== 'virtual_display' ||
+          !(await driver.isSurfaceAvailable(task.surface, check).catch(() => false)))
+      ) {
+        await driver.destroyVirtualDisplay();
+        task.surface = undefined;
+        this.publish({ displayId: null });
+      }
+      signal.throwIfAborted();
+      const continuingOnDisplay = !!task.surface;
+      const surface =
+        task.surface ??
+        (await driver.prepareExecutionSurface({
+          preferredMode,
+          keepScreenAwake: shouldStayAwake,
+          selfCheck: check,
+        }));
       this.setSurface(task, surface);
       signal.throwIfAborted();
 
@@ -1117,6 +1224,7 @@ export class PhoneControlRuntime implements PhoneControlModule {
 
       const result = await operator.run({
         request,
+        continuingOnDisplay,
         visionModel: visionModel.success ? parseUniqueModelId(visionModel.data) : undefined,
         gate,
         signal,
@@ -1174,6 +1282,13 @@ export class PhoneControlRuntime implements PhoneControlModule {
       if (gate.appBlocked)
         return { ...phoneControlAppBlocked(gate.appBlocked), steps: result.steps };
       if (voiceApps && result.status === 'completed') voiceResult = result.summary;
+      keepDisplay =
+        task.canRetainDisplay &&
+        (result.status === 'completed' || result.status === 'error') &&
+        !!targetApp &&
+        task.lastPackageName === targetApp.packageName &&
+        task.movedMainTaskId == null &&
+        !this.snapshot.previewRedacted;
       if (result.status === 'error' || result.status === 'action_denied')
         gate.stop(new Error(result.summary));
       if (result.status === 'stopped') gate.stop();
@@ -1190,6 +1305,18 @@ export class PhoneControlRuntime implements PhoneControlModule {
       const hadCapsule = task.capsuleEnabled;
       const completedNormally = gate.status === 'completed';
       task.capsuleEnabled = false;
+      if (
+        keepDisplay &&
+        !this.disposal &&
+        task.surface?.mode === 'virtual_display' &&
+        request.targetPackageName &&
+        isEnabled() &&
+        !this.isAppBlocked(request.targetPackageName) &&
+        preference.readCached('feature.phone_control.mode') === 'virtual_display'
+      ) {
+        this.retainDisplay(task.surface, request.targetPackageName);
+        task.surface = undefined;
+      }
       await Promise.allSettled([task.handoff, task.resuming, task.capsuleWork]);
       const cleaned = await Promise.allSettled([
         ...(task.mutedPackageName ? [driver.setAudioMuted(task.mutedPackageName, false)] : []),
@@ -1205,7 +1332,7 @@ export class PhoneControlRuntime implements PhoneControlModule {
       if (completedNormally) {
         const completedAt = Date.now();
         this.publish({
-          displayId: null,
+          displayId: this.retainedDisplay?.surface.displayId ?? null,
           manualControl: false,
           handedOffToMain: false,
           audioMuted: false,
@@ -1244,7 +1371,7 @@ export class PhoneControlRuntime implements PhoneControlModule {
           else if (hadCapsule) void driver.hideCapsule().catch(() => undefined);
           this.publish({
             capsuleState: 'hidden',
-            pipState: 'closed',
+            ...(!this.retainedDisplay && { pipState: 'closed' as const }),
             latestScreenshotBase64: null,
             latestScreenshotUpdatedAt: null,
           });
@@ -1252,7 +1379,7 @@ export class PhoneControlRuntime implements PhoneControlModule {
         this.completionTimer.unref?.();
       } else {
         this.publish({
-          displayId: null,
+          displayId: this.retainedDisplay?.surface.displayId ?? null,
           manualControl: false,
           handedOffToMain: false,
           audioMuted: false,

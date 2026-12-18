@@ -19,6 +19,7 @@ jest.mock('../../background-press', () => ({ BackgroundPressExclusion: 'Exclusio
 jest.mock('../../button', () => ({ Button: 'Button' }));
 jest.mock('../../surface', () => ({ Surface: 'Surface' }));
 jest.mock('../../tactile-pressable', () => ({ TactilePressable: 'Target' }));
+jest.mock('../../menu', () => ({ ActionMenu: 'Menu' }));
 jest.mock('../../image', () => ({ Image: 'Image' }));
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 44, bottom: 34 }),
@@ -50,6 +51,16 @@ jest.mock('react-native-reanimated', () => ({
 }));
 
 const height = (value: number) => ({ get: () => value }) as SharedValue<number>;
+const toolbarLabels = {
+  back: 'Back',
+  more: 'More',
+  hide: 'Hide',
+  controlStart: 'Take over',
+  controlResume: 'Hand back',
+  smaller: 'Smaller',
+  larger: 'Larger',
+  reset: 'Reset size',
+};
 let renderer: ReactTestRenderer;
 
 function renderDock(props: FloatingPreviewDockProps) {
@@ -57,6 +68,11 @@ function renderDock(props: FloatingPreviewDockProps) {
     renderer = create(<FloatingPreviewDock {...props} />);
   });
   return renderer.root;
+}
+
+function pressMenuItem(id: string) {
+  const menu = renderer.root.find((node) => node.type === 'Menu');
+  menu.props.items.find((item: { id: string }) => item.id === id).onPress();
 }
 
 afterEach(() => {
@@ -111,7 +127,6 @@ it('anchors the minimized pill at the top-right below the header inset', () => {
   const root = renderDock({
     variant: 'pill',
     label: 'Notes',
-    countLabel: '2/10',
     topInset: 92,
     onPress,
     testID: 'pill',
@@ -131,8 +146,6 @@ it('anchors the collapsed PiP at the top-right by default, renders native previe
   const onTakeOver = jest.fn();
   const root = renderDock({
     variant: 'collapsed',
-    title: 'Notes',
-    countLabel: '1/5',
     expandLabel: 'Expand Notes',
     onExpand,
     testID: 'pip-collapsed',
@@ -165,8 +178,6 @@ it('keeps native previewSlot mounted in the same frame across collapsed <-> expa
   const slot = <View testID="persistent-native-preview" />;
   const root = renderDock({
     variant: 'collapsed',
-    title: 'Notes',
-    countLabel: '1/5',
     expandLabel: 'Expand Notes',
     onExpand: jest.fn(),
     testID: 'pip-collapsed',
@@ -182,8 +193,7 @@ it('keeps native previewSlot mounted in the same frame across collapsed <-> expa
     renderer.update(
       <FloatingPreviewDock
         variant="expanded"
-        title="Notes"
-        countLabel="1/5"
+        toolbarLabels={toolbarLabels}
         closeLabel="Collapse"
         onCollapse={jest.fn()}
         testID="pip-expanded"
@@ -207,19 +217,14 @@ it('renders expanded PiP as an in-place floating viewport with toolbar, resize c
   const onBack = jest.fn();
   const root = renderDock({
     variant: 'expanded',
-    title: 'Notes',
-    countLabel: '1/5',
-    status: 'Active',
-    actions: null,
+    toolbarLabels,
     closeLabel: 'Collapse',
     onCollapse,
     onHide,
-    onToggleSound,
+    menuItems: [{ id: 'sound', label: 'Unmute', onPress: onToggleSound }],
     onToggleManualControl,
     onBack,
-    canManualControl: true,
     manualControl: true,
-    soundOn: false,
     testID: 'pip-expanded',
     preview: {
       previewSlot: <View testID="native-preview-slot" />,
@@ -229,16 +234,20 @@ it('renders expanded PiP as an in-place floating viewport with toolbar, resize c
   });
 
   expect(root.findByProps({ testID: 'pip-expanded' })).toBeTruthy();
+  const viewport = root.findByProps({ testID: 'pip-window' });
+  expect(viewport.findAllByProps({ testID: 'pip-toolbar' })).toHaveLength(0);
+  expect(root.findAllByProps({ testID: 'pip-attention' })).toHaveLength(0);
+  expect(root.findAllByProps({ testID: 'pip-label' })).toHaveLength(0);
   const initialStyle = StyleSheet.flatten(root.findByProps({ testID: 'pip-window' }).props.style);
 
   act(() => {
-    root.findByProps({ testID: 'pip-size-larger' }).props.onPress();
+    pressMenuItem('pip-size-larger');
   });
   const enlargedStyle = StyleSheet.flatten(root.findByProps({ testID: 'pip-window' }).props.style);
   expect(enlargedStyle.width).toBeGreaterThanOrEqual(initialStyle.width);
 
   act(() => {
-    root.findByProps({ testID: 'pip-size-reset' }).props.onPress();
+    pressMenuItem('pip-size-reset');
   });
   expect(StyleSheet.flatten(root.findByProps({ testID: 'pip-window' }).props.style).width).toBe(
     initialStyle.width,
@@ -248,7 +257,7 @@ it('renders expanded PiP as an in-place floating viewport with toolbar, resize c
   expect(onBack).toHaveBeenCalledTimes(1);
   expect(root.findByProps({ testID: 'pip-drag-handle' }).props.pointerEvents).toBe('auto');
 
-  root.findByProps({ testID: 'pip-unmute' }).props.onPress();
+  pressMenuItem('sound');
   expect(onToggleSound).toHaveBeenCalledTimes(1);
 
   root.findByProps({ testID: 'pip-control-toggle' }).props.onPress();
@@ -264,8 +273,7 @@ it('renders expanded PiP as an in-place floating viewport with toolbar, resize c
 it('preserves state when hidden and restores cleanly', () => {
   const baseProps: FloatingPreviewDockProps = {
     variant: 'expanded',
-    title: 'Notes',
-    countLabel: '1/5',
+    toolbarLabels,
     closeLabel: 'Collapse',
     onCollapse: jest.fn(),
     testID: 'pip-expanded',
@@ -281,7 +289,7 @@ it('preserves state when hidden and restores cleanly', () => {
   ).width;
 
   act(() => {
-    root.findByProps({ testID: 'pip-size-smaller' }).props.onPress();
+    pressMenuItem('pip-size-smaller');
   });
   const smallerWidth = StyleSheet.flatten(
     root.findByProps({ testID: 'pip-window' }).props.style,

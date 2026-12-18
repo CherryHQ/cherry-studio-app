@@ -1,22 +1,19 @@
 import ArrowLeftIcon from '@cherrystudio/app-icons/icons/arrow-left';
+import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import EyeOffIcon from '@cherrystudio/app-icons/icons/eye-off';
-import MinusIcon from '@cherrystudio/app-icons/icons/minus';
 import MonitorIcon from '@cherrystudio/app-icons/icons/monitor';
 import MousePointerClickIcon from '@cherrystudio/app-icons/icons/mouse-pointer-click';
-import PlusIcon from '@cherrystudio/app-icons/icons/plus';
-import RotateCcwIcon from '@cherrystudio/app-icons/icons/rotate-ccw';
-import Volume2Icon from '@cherrystudio/app-icons/icons/volume-2';
+import SquareIcon from '@cherrystudio/app-icons/icons/square';
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import {
   type ComponentType,
   type ReactNode,
   useCallback,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useState,
 } from 'react';
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   ReduceMotion,
@@ -37,6 +34,7 @@ import { BackgroundPressExclusion } from '../background-press';
 import { Button } from '../button';
 import { composerContentGap } from '../composer/utils/composer-dock-layout';
 import { Image } from '../image';
+import { ActionMenu, type MenuItem } from '../menu';
 import { Surface } from '../surface';
 import { TactilePressable } from '../tactile-pressable';
 import { Typography } from '../typography';
@@ -44,16 +42,15 @@ import { Glyph } from '../typography/glyph';
 
 const EDGE_MARGIN = 12;
 const TOP_GAP = 8;
-const COLLAPSED_PORTRAIT_WIDTH = 76;
+const COLLAPSED_PORTRAIT_WIDTH = 84;
 const COLLAPSED_LANDSCAPE_WIDTH = 220;
 const EXPANDED_PORTRAIT_WIDTH = 220;
 const EXPANDED_LANDSCAPE_WIDTH = 320;
-const COLLAPSED_INSET = 8;
-const EXPANDED_INSET = 8;
-const MIN_CONTROL_TOOLBAR_WIDTH = 196;
+const FRAME_INSET = 4;
+const TOOLBAR_HEIGHT = 48;
+const TOOLBAR_GAP = 8;
 const DEFAULT_ASPECT = 2.2;
 const DECELERATION = 0.998;
-const DEFAULT_SLIM_FOOTER_HEIGHT = 48;
 const SCALE_STEP = 1.2;
 const PIP_SNAP_SPRING = { ...spring.settle, reduceMotion: ReduceMotion.System };
 
@@ -144,16 +141,14 @@ type CloseAction = {
 };
 
 export type FloatingPreviewDockToolbarLabels = {
-  back?: string;
-  mute?: string;
-  unmute?: string;
-  hide?: string;
-  controlStart?: string;
-  controlResume?: string;
-  collapse?: string;
-  smaller?: string;
-  larger?: string;
-  reset?: string;
+  back: string;
+  more: string;
+  hide: string;
+  controlStart: string;
+  controlResume: string;
+  smaller: string;
+  larger: string;
+  reset: string;
 };
 
 type FloatingPreviewDockThumbnail = {
@@ -170,17 +165,12 @@ type FloatingPreviewDockThumbnail = {
 };
 
 type PreviewCardProps = {
-  title: string;
-  countLabel: string;
   tone?: 'warning';
-  completed?: boolean;
   frameAspect?: number | null;
   preview: FloatingPreviewDockThumbnail;
 } & (
   | {
       variant: 'collapsed';
-      closeLabel?: string;
-      onClose?: () => void;
       expandLabel: string;
       onExpand: () => void;
     }
@@ -190,16 +180,12 @@ type PreviewCardProps = {
       onCollapse: () => void;
       onHide?: () => void;
       manualControl?: boolean;
-      canManualControl?: boolean;
-      soundOn?: boolean;
       onBack?: () => void;
-      onToggleSound?: () => void;
       onToggleManualControl?: () => void;
-      controlHint?: string | null;
-      toolbarLabels?: FloatingPreviewDockToolbarLabels;
-      status?: ReactNode;
-      children?: ReactNode;
-      actions?: ReactNode;
+      toolbarLabels: FloatingPreviewDockToolbarLabels;
+      stop?: { label: string; onPress: () => void; disabled?: boolean };
+      menuItems?: readonly MenuItem[];
+      attention?: ReactNode;
     }
 );
 
@@ -210,7 +196,6 @@ export type FloatingPreviewDockProps = DockAnchor & { testID?: string } & (
         variant: 'pill';
         label: string;
         accessibilityLabel?: string;
-        countLabel?: string;
         tone?: 'warning';
         onPress: () => void;
       }
@@ -301,7 +286,6 @@ function NoticeBanner({
 
 function TopMinimizedPill({
   accessibilityLabel,
-  countLabel,
   label,
   onPress,
   testID,
@@ -309,7 +293,6 @@ function TopMinimizedPill({
   topOffset,
 }: {
   accessibilityLabel?: string;
-  countLabel?: string;
   label: string;
   onPress: () => void;
   testID?: string;
@@ -346,11 +329,6 @@ function TopMinimizedPill({
               <Typography.Compact emphasis="medium" fit="shrink" numberOfLines={1} tone={tone}>
                 {label}
               </Typography.Compact>
-              {countLabel ? (
-                <Typography.Caption emphasis="medium" format="numeric" tone="muted">
-                  {countLabel}
-                </Typography.Caption>
-              ) : null}
             </TactilePressable>
           </Surface>
         </BackgroundPressExclusion>
@@ -408,16 +386,11 @@ function PipWindow({
   const expandedProps = expanded ? props : null;
   const collapsedProps = !expanded ? props : null;
   const warning = props.tone === 'warning';
-  const completed = Boolean(props.completed);
   const manualControl = Boolean(expandedProps?.manualControl);
-  const canManualControl = Boolean(expandedProps?.canManualControl);
-  const hasFooterCard = Boolean(
-    expandedProps && (expandedProps.status || expandedProps.children || expandedProps.actions),
-  );
-
+  const [attentionHeight, setAttentionHeight] = useState(0);
+  const attention = expandedProps?.attention;
   const window = useWindowDimensions();
   const [layout, setLayout] = useState({ width: window.width, height: window.height });
-  const [footerHeight, setFooterHeight] = useState(DEFAULT_SLIM_FOOTER_HEIGHT);
   const containerWidth = useSharedValue(window.width);
   const containerHeight = useSharedValue(window.height);
 
@@ -428,10 +401,12 @@ function PipWindow({
 
   const topBound = expanded ? safeTop + EDGE_MARGIN : collapsedTop;
   const expandedBottomBound = safeBottom + EDGE_MARGIN;
-  const footerReserve = hasFooterCard ? Math.min(footerHeight, 108) + 8 : 0;
+  const controlsHeight = expanded
+    ? TOOLBAR_HEIGHT + TOOLBAR_GAP + (attention ? attentionHeight + TOOLBAR_GAP : 0)
+    : 0;
   const availableWidth = Math.max(1, layout.width - EDGE_MARGIN * 2);
   const availableHeight = expanded
-    ? Math.max(1, layout.height - topBound - expandedBottomBound - footerReserve)
+    ? Math.max(1, layout.height - topBound - expandedBottomBound - controlsHeight)
     : Math.max(1, layout.height - collapsedTop - EDGE_MARGIN * 2);
 
   const baseWidth = expanded
@@ -440,21 +415,15 @@ function PipWindow({
     : landscape
       ? COLLAPSED_LANDSCAPE_WIDTH
       : COLLAPSED_PORTRAIT_WIDTH;
-  const fitted = fitPipSize(
-    baseWidth,
-    aspect,
-    availableWidth,
-    availableHeight,
-    expanded ? EXPANDED_INSET : COLLAPSED_INSET,
-  );
-  const minWidth =
-    expanded && canManualControl ? Math.min(MIN_CONTROL_TOOLBAR_WIDTH, availableWidth) : 0;
-  const viewportWidth = Math.max(fitted.width, minWidth);
+  const fitted = fitPipSize(baseWidth, aspect, availableWidth, availableHeight, FRAME_INSET);
+  const viewportWidth = fitted.width;
   const viewportHeight = fitted.height;
-  const columnWidth = hasFooterCard
-    ? Math.min(availableWidth, Math.max(viewportWidth, 232))
+  // Fit the preview independently from the controls so narrow phones never stretch.
+  const toolbarWidth = manualControl && expandedProps?.onBack ? 292 : 248;
+  const columnWidth = expanded
+    ? Math.min(availableWidth, Math.max(viewportWidth, toolbarWidth))
     : viewportWidth;
-  const totalHeight = viewportHeight + (hasFooterCard ? footerHeight + 8 : 0);
+  const totalHeight = viewportHeight + controlsHeight;
 
   const colWidthSv = useSharedValue(columnWidth);
   const totalHeightSv = useSharedValue(totalHeight);
@@ -496,30 +465,6 @@ function PipWindow({
     committedScaleSv.set(expandedScale);
     livePinchScale.set(1);
   }, [committedScaleSv, expandedScale, livePinchScale]);
-
-  // Lift out of bottom corners on completion so the lingering PiP never obscures reply cards.
-  useEffect(() => {
-    if (!completed) return;
-    if (cornerY.get() !== 1) return;
-    const bottomInset = isExpandedSv.get() ? expandedBottomSv.get() : bottomOffset.get();
-    const maxY = Math.max(
-      0,
-      containerHeight.get() - topBoundSv.get() - bottomInset - totalHeightSv.get(),
-    );
-    cornerY.set(0);
-    snapOffsetY.set(maxY);
-    snapOffsetY.set(withSpring(0, PIP_SNAP_SPRING));
-  }, [
-    bottomOffset,
-    completed,
-    containerHeight,
-    cornerY,
-    expandedBottomSv,
-    isExpandedSv,
-    snapOffsetY,
-    topBoundSv,
-    totalHeightSv,
-  ]);
 
   const commitScale = useCallback(
     (next: number) => {
@@ -630,15 +575,12 @@ function PipWindow({
   );
 
   // Screen surface drag/pinch disables during manualControl so 100% of touches flow to native view;
-  // top toolbar pan activates exclusively during manualControl to avoid competing with screenPanGesture.
+  // The detached toolbar stays draggable without stealing gestures from the virtual screen.
   const screenPanGesture = useMemo(
     () => createPanGesture(!manualControl),
     [createPanGesture, manualControl],
   );
-  const toolbarPanGesture = useMemo(
-    () => createPanGesture(expanded && manualControl),
-    [createPanGesture, expanded, manualControl],
-  );
+  const toolbarPanGesture = useMemo(() => createPanGesture(expanded), [createPanGesture, expanded]);
 
   const pinchGesture = useMemo(
     () =>
@@ -691,21 +633,38 @@ function PipWindow({
     };
   });
 
-  // Apply pinch scale exclusively to the viewport frame (never distorting the footer card).
+  // Apply pinch scale exclusively to the viewport frame (leaving controls at their native size).
   const pinchFrameStyle = useAnimatedStyle(() => ({
     transform: [{ scale: livePinchScale.get() }],
   }));
 
-  const borderClass = manualControl
-    ? 'border-2 border-primary'
-    : completed
-      ? 'border border-border-strong'
-      : warning
-        ? 'border-2 border-warning'
-        : 'border-2 border-success';
-
-  const labels = expandedProps?.toolbarLabels ?? {};
-
+  const labels = expandedProps?.toolbarLabels;
+  const menuItems: MenuItem[] = expandedProps
+    ? [
+        ...(expandedProps.menuItems ?? []),
+        {
+          id: 'pip-size-smaller',
+          group: 'size',
+          label: expandedProps.toolbarLabels.smaller,
+          disabled: expandedScale <= PIP_MIN_SCALE,
+          onPress: () => commitScale(expandedScale / SCALE_STEP),
+        },
+        {
+          id: 'pip-size-larger',
+          group: 'size',
+          label: expandedProps.toolbarLabels.larger,
+          disabled: expandedScale >= PIP_MAX_SCALE,
+          onPress: () => commitScale(expandedScale * SCALE_STEP),
+        },
+        {
+          id: 'pip-size-reset',
+          group: 'size',
+          label: expandedProps.toolbarLabels.reset,
+          disabled: expandedScale === 1,
+          onPress: () => commitScale(1),
+        },
+      ]
+    : [];
   const screenContent = props.preview.previewSlot ? (
     <View className="size-full" pointerEvents={expanded ? 'auto' : 'none'} testID="pip-frame">
       {props.preview.previewSlot}
@@ -744,7 +703,7 @@ function PipWindow({
     >
       {expandedProps ? (
         <Pressable
-          accessibilityLabel={labels.collapse ?? expandedProps.closeLabel}
+          accessibilityLabel={expandedProps.closeLabel}
           accessibilityRole="button"
           className="absolute inset-0 bg-scrim opacity-30"
           onPress={expandedProps.onCollapse}
@@ -752,18 +711,93 @@ function PipWindow({
         />
       ) : null}
       <Animated.View
-        className="absolute right-3 items-center gap-1.5"
+        className="absolute right-3 items-center"
         pointerEvents="box-none"
         style={[{ top: topBound, width: columnWidth }, positionStyle]}
       >
-        <BackgroundPressExclusion className="items-center gap-1.5">
+        <BackgroundPressExclusion fullWidth className="items-center gap-2">
+          {expandedProps && labels ? (
+            <GestureDetector gesture={toolbarPanGesture}>
+              <View
+                className="w-full flex-row items-center justify-between rounded-full bg-popover px-1 shadow-md"
+                style={{ height: TOOLBAR_HEIGHT }}
+                testID="pip-toolbar"
+              >
+                {expandedProps.onHide ? (
+                  <PipToolbarButton
+                    icon={EyeOffIcon}
+                    label={labels.hide}
+                    onPress={expandedProps.onHide}
+                    testID="pip-close"
+                  />
+                ) : null}
+                {manualControl && expandedProps.onBack ? (
+                  <PipToolbarButton
+                    icon={ArrowLeftIcon}
+                    label={labels.back}
+                    onPress={expandedProps.onBack}
+                    testID="pip-back"
+                  />
+                ) : null}
+                <View
+                  className="h-full flex-1 items-center justify-center"
+                  pointerEvents="auto"
+                  testID="pip-drag-handle"
+                >
+                  <View className="h-1 w-5 rounded-full bg-border-strong" />
+                </View>
+                {expandedProps.onToggleManualControl ? (
+                  <PipToolbarButton
+                    active={manualControl}
+                    icon={MousePointerClickIcon}
+                    label={manualControl ? labels.controlResume : labels.controlStart}
+                    onPress={expandedProps.onToggleManualControl}
+                    testID="pip-control-toggle"
+                  />
+                ) : null}
+                {expandedProps.stop ? (
+                  <PipToolbarButton
+                    icon={SquareIcon}
+                    label={expandedProps.stop.label}
+                    disabled={expandedProps.stop.disabled}
+                    onPress={expandedProps.stop.onPress}
+                    testID="pip-stop"
+                  />
+                ) : null}
+                <ActionMenu actionTiming="onSelect" items={menuItems}>
+                  <View
+                    accessibilityLabel={labels.more}
+                    accessibilityRole="button"
+                    className="size-11 shrink items-center justify-center"
+                    testID="pip-more"
+                  >
+                    <Glyph icon={EllipsisIcon} size="control" />
+                  </View>
+                </ActionMenu>
+                <PipToolbarButton
+                  icon={XIcon}
+                  label={expandedProps.closeLabel}
+                  onPress={expandedProps.onCollapse}
+                  testID="pip-collapse"
+                />
+              </View>
+            </GestureDetector>
+          ) : null}
+          {attention ? (
+            <View
+              className="w-full gap-2 rounded-2xl bg-popover p-3 shadow-sm"
+              testID="pip-attention"
+              onLayout={(event) => setAttentionHeight(Math.ceil(event.nativeEvent.layout.height))}
+            >
+              {attention}
+            </View>
+          ) : null}
           <GestureDetector gesture={screenGesture}>
             <Animated.View
               className={cn(
-                'overflow-hidden border-continuous bg-popover p-1 shadow-lg',
-                expanded ? 'rounded-3xl' : 'rounded-2xl',
-                borderClass,
-                completed ? 'opacity-85' : undefined,
+                'border-continuous p-0.5 shadow-md',
+                expanded ? 'rounded-4xl' : 'rounded-2xl',
+                manualControl ? 'bg-primary' : 'bg-border-strong',
               )}
               style={[{ width: viewportWidth, height: viewportHeight }, pinchFrameStyle]}
               testID="pip-window"
@@ -771,7 +805,7 @@ function PipWindow({
               <View
                 className={cn(
                   'size-full overflow-hidden border-continuous bg-secondary',
-                  expanded ? 'rounded-2xl' : 'rounded-xl',
+                  expanded ? 'rounded-3xl' : 'rounded-xl',
                 )}
               >
                 {screenContent}
@@ -780,228 +814,29 @@ function PipWindow({
                     accessibilityLabel={props.preview.action.label}
                     accessibilityRole="button"
                     className="absolute inset-0"
-                    contentClassName="size-full items-center justify-end pb-10"
                     disabled={props.preview.action.disabled}
                     onPress={props.preview.action.onPress}
                     testID={props.preview.action.testID}
-                  >
-                    <View
-                      className="rounded-full bg-constant-black/65 px-3 py-1"
-                      pointerEvents="none"
-                    >
-                      <Text className="text-xs font-medium text-constant-white">
-                        {props.preview.action.label}
-                      </Text>
-                    </View>
-                  </TactilePressable>
+                  />
                 ) : null}
               </View>
-
-              {/* Collapsed tap target overlay: preserves the exact same mounted previewSlot underneath. */}
               {collapsedProps ? (
-                <>
-                  <TactilePressable
-                    accessibilityLabel={collapsedProps.expandLabel}
-                    accessibilityRole="button"
-                    accessibilityState={{ expanded: false }}
-                    accessibilityValue={{ text: props.countLabel }}
-                    className="absolute inset-0"
-                    contentClassName="size-full"
-                    onPress={collapsedProps.onExpand}
-                    testID={props.testID}
-                  />
-                  <View
-                    className="absolute inset-x-1.5 bottom-1.5 flex-row items-center justify-center gap-1 rounded-full bg-constant-black/65 px-1.5 py-0.5"
-                    pointerEvents="none"
-                  >
-                    <View
-                      className={cn(
-                        'size-1.5 shrink-0 rounded-full',
-                        completed ? 'bg-muted-foreground' : warning ? 'bg-warning' : 'bg-success',
-                      )}
-                    />
-                    <Text
-                      className="shrink text-xs font-medium text-constant-white tabular-nums"
-                      numberOfLines={1}
-                    >
-                      {props.countLabel || props.title}
-                    </Text>
-                  </View>
-                </>
+                <TactilePressable
+                  accessibilityLabel={collapsedProps.expandLabel}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: false }}
+                  className="absolute inset-0"
+                  contentClassName="size-full"
+                  onPress={collapsedProps.onExpand}
+                  testID={props.testID}
+                />
               ) : null}
-
-              {/* Expanded top floating glass toolbar (draggable even while manualControl is active). */}
-              {expandedProps ? (
-                <>
-                  <GestureDetector gesture={toolbarPanGesture}>
-                    <View
-                      className="absolute inset-x-2 top-2 flex-row items-center gap-1"
-                      pointerEvents="box-none"
-                    >
-                      {manualControl && expandedProps.onBack ? (
-                        <PipToolbarButton
-                          icon={ArrowLeftIcon}
-                          label={labels.back ?? 'Back'}
-                          onPress={expandedProps.onBack}
-                          testID="pip-back"
-                        />
-                      ) : null}
-                      {expandedProps.onToggleSound ? (
-                        <PipToolbarButton
-                          dimmed={!expandedProps.soundOn}
-                          icon={Volume2Icon}
-                          label={
-                            expandedProps.soundOn
-                              ? (labels.mute ?? 'Mute')
-                              : (labels.unmute ?? 'Unmute')
-                          }
-                          onPress={expandedProps.onToggleSound}
-                          testID={expandedProps.soundOn ? 'pip-mute' : 'pip-unmute'}
-                        />
-                      ) : null}
-                      {expandedProps.onHide ? (
-                        <PipToolbarButton
-                          icon={EyeOffIcon}
-                          label={labels.hide ?? 'Hide'}
-                          onPress={expandedProps.onHide}
-                          testID="pip-close"
-                        />
-                      ) : null}
-                      {manualControl ? (
-                        <View
-                          className="h-6 min-w-8 flex-1 items-center justify-center"
-                          pointerEvents="auto"
-                          testID="pip-drag-handle"
-                        >
-                          <View className="h-1 w-7 rounded-full bg-popover-foreground/45" />
-                        </View>
-                      ) : (
-                        <View className="flex-1" pointerEvents="none" />
-                      )}
-                      {canManualControl && expandedProps.onToggleManualControl ? (
-                        <PipToolbarButton
-                          active={manualControl}
-                          icon={MousePointerClickIcon}
-                          label={
-                            manualControl
-                              ? (labels.controlResume ?? 'Hand back')
-                              : (labels.controlStart ?? 'Direct control')
-                          }
-                          onPress={expandedProps.onToggleManualControl}
-                          testID="pip-control-toggle"
-                        />
-                      ) : null}
-                      <PipToolbarButton
-                        icon={XIcon}
-                        label={labels.collapse ?? expandedProps.closeLabel}
-                        onPress={expandedProps.onCollapse}
-                        testID="pip-collapse"
-                      />
-                    </View>
-                  </GestureDetector>
-
-                  {expandedProps.controlHint ? (
-                    <View
-                      accessibilityLiveRegion="polite"
-                      className="absolute top-10 right-2 max-w-44 rounded-xl border border-border-strong bg-popover/95 px-2.5 py-1 shadow-sm"
-                      pointerEvents="none"
-                      testID="pip-control-hint"
-                    >
-                      <Typography.Caption numberOfLines={2}>
-                        {expandedProps.controlHint}
-                      </Typography.Caption>
-                    </View>
-                  ) : null}
-
-                  {/* Single non-overlapping bottom overlay row: flex-1 truncating label + shrink-0 resize cluster. */}
-                  <View
-                    className="absolute inset-x-2 bottom-2 flex-row items-center justify-between gap-1.5"
-                    pointerEvents="box-none"
-                  >
-                    <View
-                      className="min-w-0 flex-1 flex-row items-center gap-1 rounded-full bg-popover/90 px-2 py-0.5 shadow-sm"
-                      pointerEvents="none"
-                      testID="pip-label"
-                    >
-                      <View
-                        className={cn(
-                          'size-1.5 shrink-0 rounded-full',
-                          manualControl
-                            ? 'bg-primary'
-                            : completed
-                              ? 'bg-muted-foreground'
-                              : warning
-                                ? 'bg-warning'
-                                : 'bg-success',
-                        )}
-                      />
-                      <Typography.Caption emphasis="medium" fit="shrink" numberOfLines={1}>
-                        {props.title}
-                      </Typography.Caption>
-                      {props.countLabel ? (
-                        <Typography.Caption format="numeric" tone="muted">
-                          {props.countLabel}
-                        </Typography.Caption>
-                      ) : null}
-                    </View>
-
-                    <View className="shrink-0 flex-row items-center gap-1">
-                      <PipToolbarButton
-                        icon={MinusIcon}
-                        label={labels.smaller ?? 'Smaller'}
-                        onPress={() =>
-                          onExpandedScaleChange(clampPipScale(expandedScale / SCALE_STEP))
-                        }
-                        testID="pip-size-smaller"
-                      />
-                      <PipToolbarButton
-                        icon={PlusIcon}
-                        label={labels.larger ?? 'Larger'}
-                        onPress={() =>
-                          onExpandedScaleChange(clampPipScale(expandedScale * SCALE_STEP))
-                        }
-                        testID="pip-size-larger"
-                      />
-                      <PipToolbarButton
-                        icon={RotateCcwIcon}
-                        label={labels.reset ?? 'Reset size'}
-                        onPress={() => onExpandedScaleChange(1)}
-                        testID="pip-size-reset"
-                      />
-                    </View>
-                  </View>
-                </>
-              ) : null}
-
               <WarningBreathFrame
-                active={warning && !manualControl && !completed}
-                className={expanded ? 'rounded-3xl' : 'rounded-2xl'}
+                active={warning && !manualControl}
+                className={expanded ? 'rounded-4xl' : 'rounded-2xl'}
               />
             </Animated.View>
           </GestureDetector>
-
-          {expandedProps && hasFooterCard ? (
-            <View
-              onLayout={(event) => {
-                const nextH = Math.round(event.nativeEvent.layout.height);
-                if (nextH > 0) setFooterHeight((prev) => (prev === nextH ? prev : nextH));
-              }}
-            >
-              <Surface
-                className="w-full gap-1.5 border border-border-strong px-2.5 py-2 shadow-md"
-                shape="card"
-                tone="popover"
-              >
-                {expandedProps.status ? (
-                  <View className="flex-row items-center justify-between gap-2">
-                    {expandedProps.status}
-                  </View>
-                ) : null}
-                {expandedProps.children}
-                {expandedProps.actions}
-              </Surface>
-            </View>
-          ) : null}
         </BackgroundPressExclusion>
       </Animated.View>
     </View>
@@ -1010,44 +845,39 @@ function PipWindow({
 
 function PipToolbarButton({
   active = false,
-  dimmed = false,
+  disabled,
   icon: Icon,
   label,
   onPress,
   testID,
 }: {
   active?: boolean;
-  dimmed?: boolean;
+  disabled?: boolean;
   icon: ComponentType<{ className?: string }>;
   label: string;
   onPress: () => void;
   testID?: string;
 }) {
   return (
-    <Pressable
+    <TactilePressable
       accessibilityLabel={label}
       accessibilityRole="button"
-      accessibilityState={active ? { selected: true } : undefined}
-      className={cn(
-        'size-6 items-center justify-center rounded-full shadow-sm active:opacity-75',
-        active ? 'bg-primary' : 'border border-border-strong bg-popover/90',
-        dimmed ? 'opacity-65' : undefined,
-      )}
-      hitSlop={6}
+      accessibilityState={{ selected: active, disabled }}
+      className="size-11 shrink"
+      contentClassName="size-full items-center justify-center"
+      disabled={disabled}
       onPress={onPress}
       testID={testID}
     >
-      <Icon
-        className={cn(
-          'size-3',
-          active
-            ? 'text-primary-foreground'
-            : dimmed
-              ? 'text-muted-foreground'
-              : 'text-popover-foreground',
-        )}
-      />
-    </Pressable>
+      <View
+        collapsable={false}
+        className={cn('size-9 items-center justify-center rounded-full', active && 'bg-primary')}
+      >
+        <Icon
+          className={cn('size-5', active ? 'text-primary-foreground' : 'text-popover-foreground')}
+        />
+      </View>
+    </TactilePressable>
   );
 }
 
@@ -1070,14 +900,6 @@ function ExpandedFallbackPreview({ preview }: { preview: FloatingPreviewDockThum
           <Typography.Caption align="center">{unavailableLabel}</Typography.Caption>
         </View>
       )}
-      {action ? (
-        <View
-          className="absolute bottom-10 self-center rounded-full bg-constant-black/65 px-3 py-1"
-          pointerEvents="none"
-        >
-          <Text className="text-xs font-medium text-constant-white">{action.label}</Text>
-        </View>
-      ) : null}
     </View>
   );
 

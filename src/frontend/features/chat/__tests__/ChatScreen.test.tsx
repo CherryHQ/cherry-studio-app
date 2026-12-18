@@ -26,6 +26,7 @@ const mockTakeOver = jest.fn(async () => true);
 const mockResumeMain = jest.fn(async () => true);
 const mockRespond = jest.fn(async () => {});
 const mockSetPipState = jest.fn();
+const mockStopPhone = jest.fn(async () => {});
 const mockSetCompanionContext = jest.fn();
 
 jest.mock('../../../../../modules/phone-control', () => ({
@@ -40,6 +41,7 @@ jest.mock('@/frontend/hooks/phoneControl', () => ({
     resumeOnMainScreen: mockResumeMain,
     respondToConfirmation: mockRespond,
     setPipState: mockSetPipState,
+    stopTask: mockStopPhone,
   }),
 }));
 jest.mock('@/frontend/appShell/navigation', () => ({ useFocusedBackPress: jest.fn() }));
@@ -65,6 +67,7 @@ jest.mock('@test/cherry-ui/bottom-sheet', () => ({
       : null,
 }));
 jest.mock('@test/cherry-ui/image', () => ({ Image: 'Image' }));
+jest.mock('@test/cherry-ui/menu', () => ({ ActionMenu: 'ActionMenu' }));
 jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
 jest.mock('@test/cherry-ui/background-press', () => ({ BackgroundPressExclusion: 'Exclusion' }));
 jest.mock('@test/cherry-ui/surface', () => ({ Surface: 'Surface' }));
@@ -606,19 +609,24 @@ describe('ChatScreen composer dock wiring', () => {
 
   it('expands the collapsed PiP on tap and takes over from the expanded floating PiP preview', async () => {
     mockPhoneControlAvailable.mockReturnValue(true);
-    mockPhoneState.mockReturnValue({
+    const state = {
       status: 'running',
       taskId: 'task',
       conversationId: 'session-1',
       mode: 'virtual_display',
-      pipState: 'collapsed',
       targetPackageName: 'app.notes',
       latestScreenshotBase64: 'bm90ZXM=',
+      stepCount: 3,
+      maxSteps: 12,
+      currentActionLabel: 'Scroll notes',
       recentSteps: [],
-    });
+    } as const;
+    mockPhoneState.mockReturnValue({ ...state, pipState: 'collapsed' });
     act(() => {
       renderer = create(<ChatScreen />);
     });
+    expect(visibleText()).not.toContain('phoneControl.overlay.stepProgress');
+    expect(visibleText()).not.toContain('Scroll notes');
     expect(
       renderer!.root.findAllByProps({ testID: 'phone-control-preview-takeover' }),
     ).toHaveLength(0);
@@ -631,19 +639,12 @@ describe('ChatScreen composer dock wiring', () => {
     });
     expect(mockSetPipState).toHaveBeenCalledWith('expanded');
 
-    mockPhoneState.mockReturnValue({
-      status: 'running',
-      taskId: 'task',
-      conversationId: 'session-1',
-      mode: 'virtual_display',
-      pipState: 'expanded',
-      targetPackageName: 'app.notes',
-      latestScreenshotBase64: 'bm90ZXM=',
-      recentSteps: [],
-    });
+    mockPhoneState.mockReturnValue({ ...state, pipState: 'expanded' });
     act(() => {
       renderer!.update(<ChatScreen />);
     });
+    expect(visibleText()).not.toContain('phoneControl.overlay.stepProgress');
+    expect(visibleText()).not.toContain('Scroll notes');
     const preview = renderer!.root.findByProps({ testID: 'phone-control-preview-takeover' });
     expect(preview.props.accessibilityLabel).toBe('phoneControl.overlay.tapToTakeOver');
     await act(async () => {
@@ -652,6 +653,50 @@ describe('ChatScreen composer dock wiring', () => {
     expect(mockTakeOver).toHaveBeenCalledTimes(1);
     expect(mockSetPipState).toHaveBeenLastCalledWith('collapsed');
   });
+
+  it.each(['error', 'completed'] as const)(
+    'keeps the virtual screen restorable after %s until explicitly closed',
+    async (status) => {
+      mockPhoneControlAvailable.mockReturnValue(true);
+      const state = {
+        taskId: 'task',
+        conversationId: 'session-1',
+        mode: 'virtual_display',
+        displayId: 8,
+        status,
+        targetAppLabel: 'Notes',
+      } as const;
+      mockPhoneState.mockReturnValue({ ...state, pipState: 'expanded' });
+      act(() => {
+        renderer = create(<ChatScreen />);
+      });
+      expect(
+        renderer!.root.findByProps({ testID: 'phone-control-native-preview' }).props.displayId,
+      ).toBe(8);
+      expect(renderer!.root.findAllByProps({ testID: 'pip-stop' })).toHaveLength(0);
+      act(() => renderer!.root.findByProps({ testID: 'pip-close' }).props.onPress());
+      expect(mockSetPipState).toHaveBeenLastCalledWith('closed');
+      mockPhoneState.mockReturnValue({ ...state, pipState: 'closed' });
+      act(() => renderer!.update(<ChatScreen />));
+      expect(
+        renderer!.root.findAllByProps({ testID: 'phone-control-native-preview' }),
+      ).toHaveLength(0);
+      const show = renderer!.root.find(
+        (node) =>
+          node.type === 'TactilePressable' && node.props.testID === 'phone-control-pip-closed',
+      );
+      act(() => show.props.onPress());
+      expect(mockSetPipState).toHaveBeenLastCalledWith('collapsed');
+      expect(mockStopPhone).not.toHaveBeenCalled();
+      mockPhoneState.mockReturnValue({ ...state, pipState: 'expanded' });
+      act(() => renderer!.update(<ChatScreen />));
+      const menu = renderer!.root.find((node) => node.type === 'ActionMenu');
+      await act(async () => {
+        menu.props.items.find((item: { id: string }) => item.id === 'close-display').onPress();
+      });
+      expect(mockStopPhone).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('offers a main-screen continuation and hides diagnostic text on a virtual display conflict', async () => {
     mockPhoneControlAvailable.mockReturnValue(true);

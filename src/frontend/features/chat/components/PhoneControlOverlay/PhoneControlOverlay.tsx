@@ -1,5 +1,5 @@
 import {
-  ActivityDot,
+  type MenuItem,
   BottomSheet,
   SheetContent,
   Button,
@@ -10,8 +10,7 @@ import {
   useComposerExpansion,
   useToast,
 } from '@cherrystudio/ui/components';
-import { ActionRow, Inline, toolbarMetrics, useHeaderInset } from '@cherrystudio/ui/layout';
-import { feedbackDuration, useTransientValue } from '@cherrystudio/ui/utils';
+import { toolbarMetrics, useHeaderInset } from '@cherrystudio/ui/layout';
 import { useIsFocused } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { Fragment, useCallback, useRef, useState } from 'react';
@@ -64,7 +63,8 @@ export function PhoneControlOverlay({
     state.status === 'paused' ||
     state.status === 'waiting_user' ||
     state.status === 'confirming' ||
-    state.status === 'completed';
+    state.status === 'completed' ||
+    (state.status === 'error' && state.mode === 'virtual_display' && state.displayId != null);
   const showPip =
     (ownSession && (active || !!notice)) || state.pauseReason === 'confirmation_timeout';
   if (!showPip && !state.pendingConfirmation) return null;
@@ -75,7 +75,7 @@ export function PhoneControlOverlay({
     t('phoneControl.overlay.app', 'Phone screen');
 
   return (
-    <Fragment key={state.taskId}>
+    <Fragment key={state.mode === 'virtual_display' ? state.displayId : state.taskId}>
       {showPip ? (
         <PhoneControlPip
           appLabel={appLabel}
@@ -148,22 +148,21 @@ function PhoneControlPip({
   const { isRunning, run } = useAsyncAction();
   const { state, setPipState } = phone;
   const { pendingConfirmation, pipState, status } = state;
-  const completed = status === 'completed';
+  const finished = status === 'completed' || status === 'error';
+  const hasDisplay = state.mode === 'virtual_display' && state.displayId != null;
   const waiting = status === 'waiting_user';
   const redacted = Boolean(state.previewRedacted);
   const manualControl = Boolean(state.manualControl) && !redacted;
   const needsAttention = (waiting || status === 'paused') && !manualControl;
   const [frameAspect, setFrameAspect] = useState<number | null>(null);
-  const controlHint = useTransientValue<string>(feedbackDuration.delivered, state.taskId);
   const ownedManualRef = useRef(false);
 
   const pipVisible = isFocused && !expansion?.state.isPresented && !pendingConfirmation;
   const expanded = pipVisible && !notice && pipState === 'expanded';
-  const virtualDisplayLive =
-    state.mode === 'virtual_display' && state.displayId != null && !completed;
+  const activeDisplay = hasDisplay && !finished;
   // Never allow blind direct touch on redacted screens or while the target task is handed off to the main screen.
   const canManualControl =
-    virtualDisplayLive &&
+    activeDisplay &&
     !redacted &&
     !state.handedOffToMain &&
     PhoneControlPreviewView != null &&
@@ -195,14 +194,13 @@ function PhoneControlPip({
     const outcome = await run(phone.beginManualControl);
     if (outcome.status === 'completed' && outcome.value) {
       ownedManualRef.current = true;
-      controlHint.show(t('phoneControl.overlay.manualControlActive', 'Manual control active'));
     } else if (outcome.status === 'failed' || outcome.status === 'completed') {
       toast.show({
         label: t('phoneControl.overlay.actionFailed', 'Could not change the phone task'),
         variant: 'danger',
       });
     }
-  }, [canManualControl, controlHint, manualControl, phone.beginManualControl, run, t, toast]);
+  }, [canManualControl, manualControl, phone.beginManualControl, run, t, toast]);
 
   const toggleManualControl = useCallback(async () => {
     if (manualControl) {
@@ -210,9 +208,7 @@ function PhoneControlPip({
       const outcome = await run(
         () => phone.endManualControl?.({ resume: true }) ?? Promise.resolve(),
       );
-      if (outcome.status === 'completed') {
-        controlHint.show(t('phoneControl.overlay.progress', 'In progress'));
-      } else if (outcome.status === 'failed') {
+      if (outcome.status === 'failed') {
         toast.show({
           label: t('phoneControl.overlay.actionFailed', 'Could not change the phone task'),
           variant: 'danger',
@@ -221,7 +217,7 @@ function PhoneControlPip({
       return;
     }
     await startManualControl();
-  }, [controlHint, manualControl, phone, run, startManualControl, t, toast]);
+  }, [manualControl, phone, run, startManualControl, t, toast]);
 
   const toggleSound = useCallback(() => {
     void phone.toggleAudioMute?.().catch(() => {});
@@ -313,33 +309,13 @@ function PhoneControlPip({
     );
   }
 
-  const countLabel =
-    state.maxSteps == null
-      ? String(state.stepCount)
-      : t('phoneControl.overlay.stepProgress', '{{step}}/{{max}}', {
-          step: state.stepCount,
-          max: state.maxSteps,
-        });
-
   if (pipState === 'closed') {
-    if (completed) return null;
+    if (finished && !hasDisplay) return null;
     return (
       <FloatingPreviewDock
         {...anchor}
         variant="pill"
-        accessibilityLabel={
-          waiting
-            ? t('phoneControl.overlay.needsYou', 'Needs you')
-            : t('phoneControl.overlay.show', 'Show screen')
-        }
-        countLabel={countLabel}
-        label={
-          waiting
-            ? t('phoneControl.overlay.needsYou', 'Needs you')
-            : status === 'paused'
-              ? t('phoneControl.overlay.paused', 'Paused')
-              : appLabel
-        }
+        label={needsAttention ? t('phoneControl.overlay.needsYou') : t('phoneControl.overlay.show')}
         tone={needsAttention ? 'warning' : undefined}
         onPress={collapse}
         testID="phone-control-pip-closed"
@@ -351,12 +327,11 @@ function PhoneControlPip({
   const nativePreviewSlot =
     PhoneControlPreviewView != null &&
     state.mode === 'virtual_display' &&
-    (state.displayId != null || completed) ? (
+    (hasDisplay || finished) ? (
       <PhoneControlPreviewView
-        cornerRadius={expanded ? 14 : 10}
         displayId={state.displayId}
         expanded={expanded}
-        fallbackBase64={completed ? state.latestScreenshotBase64 : null}
+        fallbackBase64={!hasDisplay && finished ? state.latestScreenshotBase64 : null}
         interactive={expanded && manualControl && !redacted}
         onFrameMetrics={handleFrameMetrics}
         onTapToTakeOver={
@@ -373,12 +348,10 @@ function PhoneControlPip({
 
   const toolbarLabels: FloatingPreviewDockToolbarLabels = {
     back: t('phoneControl.overlay.action.back', 'Back'),
-    mute: t('phoneControl.overlay.mute', 'Mute'),
-    unmute: t('phoneControl.overlay.unmute', 'Restore sound'),
+    more: t('common.more'),
     hide: t('phoneControl.overlay.hide', 'Hide screen'),
     controlStart: t('phoneControl.overlay.manualControlStart', 'Direct control'),
     controlResume: t('phoneControl.overlay.manualControlResume', 'Hand back'),
-    collapse: t('phoneControl.overlay.collapse', 'Collapse'),
     smaller: t('phoneControl.overlay.sizeSmaller', 'Smaller'),
     larger: t('phoneControl.overlay.sizeLarger', 'Larger'),
     reset: t('phoneControl.overlay.sizeReset', 'Reset size'),
@@ -386,9 +359,6 @@ function PhoneControlPip({
 
   const card = {
     ...anchor,
-    title: appLabel,
-    countLabel,
-    completed,
     frameAspect,
     tone: needsAttention ? ('warning' as const) : undefined,
     preview: {
@@ -411,8 +381,6 @@ function PhoneControlPip({
     return (
       <FloatingPreviewDock
         {...card}
-        closeLabel={t('phoneControl.overlay.hide', 'Hide screen')}
-        onClose={hide}
         variant="collapsed"
         expandLabel={t('phoneControl.overlay.expand', 'Expand {{app}} screen', { app: appLabel })}
         onExpand={() => setPipState('expanded')}
@@ -421,66 +389,77 @@ function PhoneControlPip({
     );
   }
 
-  // Keep expanded footer slim (1-2 compact lines max) so the viewport can freely zoom to 1.8x.
-  const latestStep = state.recentSteps?.[state.recentSteps.length - 1];
-  const latestStepText = latestStep
-    ? (() => {
-        const [key, fallback] = STEP_ACTION_KEYS[latestStep.action];
-        if (latestStep.failed) {
-          return t('phoneControl.overlay.stepFailed', { action: t(key, fallback) });
-        }
-        return latestStep.action === 'launch_app'
-          ? t(key, fallback)
-          : latestStep.detail || t(key, fallback);
-      })()
-    : null;
-  const primaryHintText = message ? t(message) : state.currentActionLabel;
-  const secondaryStepText =
-    latestStepText && (latestStep?.failed || !primaryHintText) ? latestStepText : null;
-
+  const menuItems: MenuItem[] = [
+    ...(activeDisplay && phone.toggleAudioMute
+      ? [
+          {
+            id: 'sound',
+            label:
+              state.audioMuted === false
+                ? t('phoneControl.overlay.mute')
+                : t('phoneControl.overlay.unmute'),
+            onPress: toggleSound,
+          },
+        ]
+      : []),
+    ...(finished && hasDisplay
+      ? [
+          {
+            id: 'close-display',
+            label: t('phoneControl.overlay.closeDisplay'),
+            onPress: () => void stop(),
+            disabled: isRunning,
+            destructive: true,
+          },
+        ]
+      : []),
+    ...(status === 'running'
+      ? [
+          {
+            id: 'take-over',
+            label: state.targetPackageName
+              ? t('phoneControl.overlay.bringToFront')
+              : taskActionLabel,
+            onPress: () => void runTaskAction(),
+            disabled: isRunning,
+          },
+        ]
+      : []),
+  ];
+  const failedStep = state.recentSteps?.at(-1);
   return (
     <FloatingPreviewDock
       {...card}
-      canManualControl={canManualControl}
-      closeLabel={t('phoneControl.overlay.collapse', 'Collapse')}
-      controlHint={controlHint.value ?? null}
+      closeLabel={t('phoneControl.overlay.collapse')}
       manualControl={manualControl}
       onBack={manualControl && phone.sendVirtualBackKey ? sendVirtualBack : undefined}
       onCollapse={collapse}
       onHide={hide}
       onToggleManualControl={canManualControl ? () => void toggleManualControl() : undefined}
-      onToggleSound={virtualDisplayLive && phone.toggleAudioMute ? toggleSound : undefined}
-      soundOn={state.audioMuted === false}
       testID="phone-control-pip-expanded"
       toolbarLabels={toolbarLabels}
       variant="expanded"
-      status={
-        <Inline gap="compact">
-          <ActivityDot
-            active={status === 'running'}
-            tone={manualControl ? 'primary' : needsAttention ? 'warning' : 'primary'}
-          />
-          <Typography.Caption
-            emphasis="medium"
-            fit="shrink"
-            numberOfLines={1}
-            tone={needsAttention ? 'warning' : 'default'}
-          >
-            {completed
-              ? t('phoneControl.overlay.completed', 'Completed')
-              : manualControl
-                ? t('phoneControl.overlay.manualControlActive', 'Manual control active')
-                : waiting
-                  ? t('phoneControl.overlay.needsYou', 'Needs you')
-                  : status === 'paused'
-                    ? t('phoneControl.overlay.paused', 'Paused')
-                    : t('phoneControl.overlay.progress', 'In progress')}
-          </Typography.Caption>
-        </Inline>
+      menuItems={menuItems}
+      stop={
+        finished
+          ? undefined
+          : {
+              label: t('phoneControl.overlay.stop'),
+              disabled: isRunning,
+              onPress: () => void stop(),
+            }
       }
-      actions={
-        completed ? undefined : (
-          <ActionRow>
+      attention={
+        needsAttention ? (
+          <>
+            {message ? <Typography.Caption>{t(message)}</Typography.Caption> : null}
+            {failedStep?.failed ? (
+              <Typography.Caption tone="warning">
+                {t('phoneControl.overlay.stepFailed', {
+                  action: t(...STEP_ACTION_KEYS[failedStep.action]),
+                })}
+              </Typography.Caption>
+            ) : null}
             {canUseMainScreen ? (
               <Button
                 disabled={isRunning}
@@ -491,30 +470,14 @@ function PhoneControlPip({
                 <Button.Label>{t('phoneControl.overlay.resumeMain')}</Button.Label>
               </Button>
             ) : (
-              <Button
-                disabled={isRunning || status === 'confirming'}
-                onPress={() => void runTaskAction()}
-                size="sm"
-              >
+              <Button disabled={isRunning} onPress={() => void runTaskAction()} size="sm">
                 <Button.Label>{taskActionLabel}</Button.Label>
               </Button>
             )}
-            <Button disabled={isRunning} onPress={() => void stop()} size="sm" variant="secondary">
-              <Button.Label>{t('phoneControl.overlay.stop', 'Stop')}</Button.Label>
-            </Button>
-          </ActionRow>
-        )
+          </>
+        ) : undefined
       }
-    >
-      {primaryHintText ? (
-        <Typography.Caption numberOfLines={2}>{primaryHintText}</Typography.Caption>
-      ) : null}
-      {secondaryStepText ? (
-        <Typography.Caption numberOfLines={1} tone={latestStep?.failed ? 'warning' : 'muted'}>
-          {secondaryStepText}
-        </Typography.Caption>
-      ) : null}
-    </FloatingPreviewDock>
+    />
   );
 }
 
