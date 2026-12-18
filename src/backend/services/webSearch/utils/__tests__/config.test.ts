@@ -1,4 +1,4 @@
-import { providerService } from '@/backend/data/services/ProviderService';
+import { providerService } from '@/backend/services/providers/providerData';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import type { PreferenceSchema, PreferenceKeyType } from '@/shared/data/preference';
 import type { Provider } from '@/shared/data/types/provider';
@@ -12,7 +12,7 @@ import {
 
 type PreferenceMap = Partial<PreferenceSchema>;
 
-jest.mock('@/backend/data/services/ProviderService', () => ({
+jest.mock('@/backend/services/providers/providerData', () => ({
   providerService: {
     listApiKeys: jest.fn(),
     getByProviderId: jest.fn(),

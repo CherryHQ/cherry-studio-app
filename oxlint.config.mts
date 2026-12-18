@@ -743,6 +743,11 @@ export function createOxlintConfig(options?: {
         rules: { 'cherry-boundaries/no-direct-system-prompt': 'error' },
       },
       {
+        files: ['src/backend/data/**/*.{js,jsx,ts,tsx}'],
+        excludeFiles: ['**/__tests__/**', '**/*.test.{js,jsx,ts,tsx}'],
+        rules: { 'cherry-boundaries/data-service-access': 'error' },
+      },
+      {
         files: ['src/**/*.{ts,tsx}'],
         excludeFiles: ['**/__tests__/**', '**/*.test.{ts,tsx}'],
         rules: {

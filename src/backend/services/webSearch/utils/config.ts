@@ -1,7 +1,7 @@
 import { getBaseUrl } from '@cherrystudio/ai-runtime/provider';
 
-import { providerService } from '@/backend/data/services/ProviderService';
 import { deepseekServiceBaseUrl } from '@/backend/services/providers/deepseekConnection';
+import { providerService } from '@/backend/services/providers/providerData';
 import { ErrorCode, isDataApiError } from '@/shared/data/api/errors';
 import type { PreferenceSchema, PreferenceKeyType } from '@/shared/data/preference';
 import {

@@ -5,9 +5,9 @@ import { installTestHost, uninstallTestHost } from '@/backend/core/application/t
 import type { PreferenceService } from '@/backend/data/PreferenceService';
 import { AgentToolBindingSchema } from '@/shared/data/types/agentToolBinding';
 
-import { agentService } from '../AgentService';
 import { AgentToolBindingService } from '../AgentToolBindingService';
 import { McpServerService } from '../McpServerService';
+import { agentService } from './_testAgentService';
 import { createTestDb, type TestDb } from './_testDb';
 
 jest.mock('uuid', () => ({ v4: mockRandomUUID, v7: mockRandomUUID }));

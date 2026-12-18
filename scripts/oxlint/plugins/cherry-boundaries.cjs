@@ -138,6 +138,51 @@ function createModuleLoadVisitors(onModuleLoad) {
   };
 }
 
+// Resolving a runtime by name bypasses import boundaries. Only direct, typed data dependencies
+// and the coordinator that fences Data API deletes belong in this layer.
+const dataDependencies = new Set([
+  'DbService',
+  'CacheService',
+  'PreferenceService',
+  'ResourceScopeCoordinator',
+]);
+
+function dataServiceAccess(context) {
+  const report = (node) =>
+    context.report({
+      node,
+      message:
+        'Pass workflow decisions into data services. Resolve only data dependencies through application.get().',
+    });
+  return createModuleLoadVisitors((node, source) => {
+    if (!/(?:^|\/)core\/application\/Application(?:\.[cm]?[jt]s)?$/.test(source)) return;
+    if (node.importKind === 'type' || node.exportKind === 'type' || node.type === 'TSImportType')
+      return;
+    if (node.type !== 'ImportDeclaration') return report(node);
+    for (const specifier of node.specifiers) {
+      if (specifier.importKind === 'type') continue;
+      if (specifier.imported?.name !== 'application') {
+        report(specifier);
+        continue;
+      }
+      const [binding] = context.sourceCode.getDeclaredVariables(specifier);
+      for (const { identifier } of binding?.references ?? []) {
+        const access = identifier.parent;
+        const call = access.parent;
+        if (
+          access.type !== 'MemberExpression' ||
+          access.object !== identifier ||
+          (access.computed ? staticString(access.property) : access.property.name) !== 'get' ||
+          call.type !== 'CallExpression' ||
+          call.callee !== access ||
+          !dataDependencies.has(staticString(call.arguments[0]))
+        )
+          report(identifier);
+      }
+    }
+  });
+}
+
 // Follow only the two native exports. Speech and media permissions use the same method name.
 function systemPromptVisitors(context) {
   const { sourceCode } = context;
@@ -422,6 +467,10 @@ function findCaseMismatch(resolvedPath, rootDir) {
 module.exports = {
   meta: { name: 'cherry-boundaries' },
   rules: {
+    'data-service-access': {
+      meta: { type: 'problem', schema: [] },
+      create: dataServiceAccess,
+    },
     'no-direct-system-prompt': {
       meta: { type: 'problem', schema: [] },
       create: systemPromptVisitors,

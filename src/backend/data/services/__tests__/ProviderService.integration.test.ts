@@ -17,9 +17,8 @@ describe('ProviderService integration', () => {
     await installTestHost({
       CacheService: cacheService,
       DbService: testDatabase.dbService,
-      ProviderCatalogRuntime: { ensureReady: async () => {} },
     });
-    service = new ProviderService();
+    service = new ProviderService(async () => {});
   });
 
   afterEach(async () => {

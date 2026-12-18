@@ -15,12 +15,13 @@ import {
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { DbService } from '@/backend/data/db/DbService';
-import { AgentService } from '@/backend/data/services/AgentService';
+import type { AgentService } from '@/backend/data/services/AgentService';
 import {
   SshProfileService,
   sshProfileService,
   toSshProfile,
 } from '@/backend/data/services/SshProfileService';
+import { createAgentData } from '@/backend/services/agents/agentData';
 import type {
   KeepAliveLease,
   KeepAliveSource,
@@ -205,7 +206,7 @@ export class SshRuntime extends BaseService implements SshModule {
     private readonly agents: Pick<
       AgentService,
       'getDefaultSshProfileId' | 'clearDefaultSshProfile' | 'clearDefaultSshProfiles'
-    > = new AgentService(database),
+    > = createAgentData(database),
   ) {
     super();
   }

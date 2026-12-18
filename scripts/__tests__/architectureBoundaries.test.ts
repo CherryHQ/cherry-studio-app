@@ -528,7 +528,40 @@ const directPrompts = `import { requestPermissionsAsync } from 'expo-notificatio
 import { PermissionsAndroid } from 'react-native';
 requestPermissionsAsync();
 PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.WRITE_EXTERNAL_STORAGE);`;
+const dataAccess = "import { application as app } from '@/backend/core/application/Application';";
 const organizationCases = [
+  [
+    'src/backend/data/services/probe.ts',
+    `${dataAccess} app.get('ProviderCatalogRuntime'); app.get('ProviderRegistryUpdaterService'); app['get']('CloudRuntime');`,
+    'data-service-access',
+    3,
+  ],
+  [
+    'src/backend/data/services/aliases.ts',
+    `import { application } from '../../core/application/Application';
+    const { get } = application; application.current?.container.get('CloudRuntime'); application.get(name);`,
+    'data-service-access',
+    3,
+  ],
+  [
+    'src/backend/data/services/indirect.ts',
+    "const { application } = require('@/backend/core/application/Application');",
+    'data-service-access',
+    1,
+  ],
+  [
+    'src/backend/data/api/handlers/allowed.ts',
+    `${dataAccess} app.get('DbService'); app.get('CacheService'); app.get('PreferenceService');
+    app.get('ResourceScopeCoordinator'); function local(app) { return app.get('CloudRuntime'); }`,
+    'data-service-access',
+    0,
+  ],
+  [
+    'src/backend/services/providers/probe.ts',
+    `${dataAccess} app.get('ProviderCatalogRuntime');`,
+    'data-service-access',
+    0,
+  ],
   [
     'src/frontend/features/settings/notifications/probe.tsx',
     directPrompts,

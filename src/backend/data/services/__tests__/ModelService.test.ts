@@ -657,7 +657,7 @@ describe('ModelService', () => {
     ]);
   });
 
-  test('waits for ProviderRegistryUpdaterService on getById so execution reads receive preset capabilities', async () => {
+  test('waits for registry preparation on getById so execution reads receive preset capabilities', async () => {
     const row: UserModelRow = {
       createdAt: 0,
       updatedAt: 0,
@@ -706,9 +706,8 @@ describe('ModelService', () => {
         withWriteTx: jest.fn(),
       } as unknown as DbService,
       PreferenceService: { get: jest.fn(async () => null) } as unknown as PreferenceService,
-      ProviderRegistryUpdaterService: { ensureReady } as never,
     });
-    const service = new ModelService();
+    const service = new ModelService(ensureReady);
     providerRegistryService.clearRemoteSnapshot();
 
     const model = await service.getById('openai::gpt-4o');

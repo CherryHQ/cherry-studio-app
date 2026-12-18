@@ -511,7 +511,6 @@ async function createReadService(
 ): Promise<ProviderService> {
   const sqliteReader = { getAllAsync };
   await installTestHost({
-    ProviderCatalogRuntime: { ensureReady: async () => {} },
     CacheService: createCacheService(),
     DbService: {
       getSqlite: () => sqliteReader,
@@ -520,7 +519,7 @@ async function createReadService(
       withReadDb: async <T>(callback: (database: object) => Promise<T>) => callback(db),
     } as unknown as DbService,
   });
-  return new ProviderService();
+  return new ProviderService(async () => {});
 }
 
 async function createService(tx: object): Promise<ProviderService> {
@@ -531,7 +530,7 @@ async function createService(tx: object): Promise<ProviderService> {
       withWriteTx: async (callback: (transaction: object) => Promise<unknown>) => callback(tx),
     } as unknown as DbService,
   });
-  return new ProviderService();
+  return new ProviderService(async () => {});
 }
 
 function apiKey(id: string, key: string, isEnabled = true): ApiKeyEntry {
@@ -562,7 +561,7 @@ async function createRotationService(
         callback(writeTransaction ?? {}),
     } as unknown as DbService,
   });
-  return new ProviderService();
+  return new ProviderService(async () => {});
 }
 
 function createCacheService(): CacheService {

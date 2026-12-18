@@ -24,6 +24,13 @@ runtime dependencies. That concrete graph is private to bootstrap. Resource oper
 handlers in `src/backend/data/api`, while `src/bootstrap/composition/createBackend.ts` exposes only
 orchestration that qualifies for a frontend-visible `XxxModule` in `src/shared/contracts`.
 
+The service layer supplies workflow decisions when it creates the entity services.
+`providers/providerData.ts` waits for catalog seeding before listing providers.
+`providers/modelData.ts` prepares the registry for execution, while list previews can use stored
+labels. `agents/agentData.ts` checks Cloud availability before inheriting a saved default.
+Resolve these dependencies on the active host at call time, or on the originating host for
+a lifecycle-owned import. Do not look up workflow runtimes from the data layer.
+
 ## Database Access
 
 Use `DbService.withReadDb` for standalone Drizzle queries and `withRead` for native async reads.

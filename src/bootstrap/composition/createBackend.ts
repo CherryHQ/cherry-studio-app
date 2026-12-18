@@ -113,7 +113,9 @@ export function createBackend(
     const {
       DeepseekImportRuntime,
     }: typeof import('@/backend/services/deepseekImport') = require('@/backend/services/deepseekImport');
-    return new DeepseekImportRuntime(dbService, services.preference);
+    return new DeepseekImportRuntime(dbService, services.preference, {
+      cloudState: () => infrastructure.cloud.getState(),
+    });
   });
   const getLanguageServing = () => infrastructure.prepareLanguageServing();
   // Capture this host's database; late work never resolves a replacement host.
