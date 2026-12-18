@@ -182,7 +182,19 @@ export type {
 export { Image } from './image';
 export type { ImageProps, ImageSource } from './image';
 export { ImageEditor } from './image-editor';
-export type { ImageCrop, ImageEdit, ImageEditorLabels } from './image-editor';
+export type {
+  AnnotationColorId,
+  AnnotationStrokeSize,
+  AnnotationTool,
+  ImageAnnotationItem,
+  ImageCrop,
+  ImageEdit,
+  ImageEditGeometry,
+  ImageEditorLabels,
+  ImageEditorTab,
+  MosaicShape,
+  MosaicStyle,
+} from './image-editor';
 export { ImagePreviewToolbar } from './image-preview-toolbar';
 export { AnchoredInfoPopover, InfoPopover } from './info-popover';
 export type { InfoPopoverAnchor, InfoPopoverProps } from './info-popover';
