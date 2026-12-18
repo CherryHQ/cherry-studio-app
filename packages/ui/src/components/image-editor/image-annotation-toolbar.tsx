@@ -193,6 +193,7 @@ export function ImageAnnotationToolbar({
                   className="size-11 items-center justify-center rounded-full active:opacity-70 disabled:opacity-40"
                 >
                   <View
+                    collapsable={false}
                     className={
                       selected
                         ? 'size-8 items-center justify-center rounded-full border-2 border-foreground p-1'
