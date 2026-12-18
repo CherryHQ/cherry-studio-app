@@ -25,6 +25,7 @@
           "@cherrystudio/ai-runtime",
           "@cherrystudio/app-icons",
           "@cherrystudio/cherry-avatar",
+          "@cherrystudio/cloud-signing",
           "@cherrystudio/crash-reporting",
           "@cherrystudio/design-tokens",
           "@cherrystudio/device-location",
@@ -39,6 +40,7 @@
           "@cherrystudio/mermaid-webview",
           "@cherrystudio/mobile-skills",
           "@cherrystudio/pdf-text-extractor",
+          "@cherrystudio/ssh",
           "@cherrystudio/store-billing",
           "@cherrystudio/system-integration",
           "@cherrystudio/ui",
@@ -46,6 +48,7 @@
           "@cherrystudio/voice-input",
           "app-update",
           "backup-storage",
+          "relay-socket",
           "remote-discovery"
         ]
       }

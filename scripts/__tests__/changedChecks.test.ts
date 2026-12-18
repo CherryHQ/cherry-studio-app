@@ -1,7 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+
+import { parse } from 'yaml';
 
 import {
   buildExecutionCommands,
@@ -9,6 +11,8 @@ import {
   EXPLICIT_NON_IMPORT_TEST_PATHS,
   formatGithubOutputs,
   formatGithubStepSummary,
+  NON_IMPORT_AI_RUNTIME_RULES,
+  NON_IMPORT_APP_RULES,
   parseCliArgs,
   planChangedChecks,
 } from '../changedChecks';
@@ -59,6 +63,82 @@ describe('changedChecks path guardrail', () => {
       (relPath) => !existsSync(path.join(REPO_ROOT, relPath)),
     );
     expect(missing).toEqual([]);
+  });
+});
+
+describe('registered patch coverage', () => {
+  const { patchedDependencies } = parse(
+    readFileSync(path.join(REPO_ROOT, 'pnpm-workspace.yaml'), 'utf8'),
+  ) as { patchedDependencies: Record<string, string> };
+  const patches = Object.entries(patchedDependencies).map(([spec, file]) => ({
+    name: spec.slice(0, spec.lastIndexOf('@')),
+    file,
+  }));
+  const rules = [...NON_IMPORT_APP_RULES, ...NON_IMPORT_AI_RUNTIME_RULES];
+
+  it('requires a mapping for every registered package and rejects retired mappings', () => {
+    expect(new Set(rules.flatMap((rule) => rule.patchPackages ?? []))).toEqual(
+      new Set(patches.map(({ name }) => name)),
+    );
+  });
+
+  it.each(patches)(
+    'selects the right runners for $file, deletion and version upgrades',
+    ({ name, file }) => {
+      const suites = rules
+        .filter((rule) => rule.patchPackages?.includes(name))
+        .flatMap((rule) => rule.tests)
+        .sort();
+      expect(suites.length).toBeGreaterThan(0);
+      const app = suites.filter((suite) => !suite.startsWith('packages/ai-runtime/'));
+      const aiRuntime = suites.filter((suite) => suite.startsWith('packages/ai-runtime/'));
+      const { tests } = planChangedChecks([{ path: file, exists: true }]);
+      expect(tests.app.explicitTests).toEqual(app);
+      expect(tests.aiRuntime.explicitTests).toEqual(aiRuntime);
+      expect(tests.app.mode).toBe(app.length ? 'incremental' : 'skip');
+      expect(tests.aiRuntime.mode).toBe(aiRuntime.length ? 'incremental' : 'skip');
+      expect(planChangedChecks([{ path: file, exists: false }]).tests).toEqual(tests);
+      const upgraded = file.replace(/@[^@/]+\.patch$/, '@999.0.0.patch');
+      expect(planChangedChecks([{ path: upgraded, exists: true }]).tests).toEqual(tests);
+    },
+  );
+
+  it.each([
+    ['@legendapp__list', 'legendListDragCancelPatch.test.ts'],
+    ['@legendapp__list', 'legendListDragCancel.test.tsx'],
+    ['@noble__hashes', 'metroPackageExports.test.ts'],
+    ['multiformats', 'metroPackageExports.test.ts'],
+    ['expo-router', 'toolbarSpacerPatch.test.ts'],
+    ['react-native-keyboard-controller', 'chatComposerInset.test.ts'],
+    ['react-native-keyboard-controller', 'chatKeyboardAndroid.test.ts'],
+    ['react-native-quick-crypto', 'nativeDownloadCache.test.ts'],
+    ['react-native-webrtc', 'webRtcAndroidPackage.test.ts'],
+    ['@google__genai', 'piVertexNative.test.ts'],
+    ['expo-widgets', 'patchReapplication.test.ts'],
+  ])('selects the %s regression suite %s', (pkg, suite) => {
+    const { app } = planChangedChecks([{ path: `patches/${pkg}@1.0.0.patch`, exists: true }]).tests;
+    expect(app.explicitTests.map((file) => path.basename(file))).toContain(suite);
+  });
+
+  it.each([
+    ['@ai-sdk__openai-compatible', 'src/utils/__tests__/image-request-routing.test.ts'],
+    ['ai', 'src/provider/custom/__tests__/dashscopeTransport.test.ts'],
+  ])('runs both image consumers once when upgrading %s', (pkg, runtimeSuite) => {
+    const plan = planChangedChecks([
+      { path: `patches/${pkg}@1.0.0.patch`, exists: false },
+      { path: `patches/${pkg}@2.0.0.patch`, exists: true },
+    ]);
+    expect(
+      buildExecutionCommands(plan, { rootDir: REPO_ROOT }).test.map(({ args }) => args),
+    ).toEqual([
+      ['--filter', '@cherrystudio/ai-runtime', 'exec', 'vitest', 'run', runtimeSuite],
+      [
+        'exec',
+        'jest',
+        '--runTestsByPath',
+        'src/backend/ai/__tests__/behavior/AiService.generateImage.test.ts',
+      ],
+    ]);
   });
 });
 
@@ -433,6 +513,8 @@ describe('planChangedChecks', () => {
 
     const unmappedPatchPlan = planChangedChecks([
       { path: 'patches/foo@1.0.0.patch', exists: true },
+      { path: 'patches/@earendil-works__pi-unknown@1.0.0.patch', exists: true },
+      { path: 'patches/@cherryinternal__accounts-portal@1.0.0.patch', exists: false },
     ]);
     expect(unmappedPatchPlan.tests.aiRuntime.mode).toBe('skip');
     expect(unmappedPatchPlan.tests.app.mode).toBe('skip');

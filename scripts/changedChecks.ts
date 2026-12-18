@@ -94,6 +94,7 @@ export type SubprocessCommand = {
 
 type NonImportMappingRule = {
   description: string;
+  patchPackages?: readonly string[];
   matches: (filePath: string) => boolean;
   tests: readonly string[];
 };
@@ -170,22 +171,38 @@ const ROOT_JEST_RELATED_FILES = new Set([
   'index.ts',
 ]);
 
+function patchRule(packages: string[], tests: string[]): NonImportMappingRule {
+  const prefixes = packages.map((name) => `patches/${name.replace('/', '__')}@`);
+  return {
+    description: `${packages.join(' / ')} patch`,
+    patchPackages: packages,
+    matches: (filePath) =>
+      filePath.endsWith('.patch') && prefixes.some((prefix) => filePath.startsWith(prefix)),
+    tests,
+  };
+}
+
 export const NON_IMPORT_AI_RUNTIME_RULES: readonly NonImportMappingRule[] = [
-  {
-    description: '@ai-sdk/bytedance patch',
-    matches: (filePath) => filePath.startsWith('patches/@ai-sdk__bytedance@'),
-    tests: ['packages/ai-runtime/src/provider/__tests__/bytedanceImagePatch.test.ts'],
-  },
-  {
-    description: '@ai-sdk/google patch',
-    matches: (filePath) => filePath.startsWith('patches/@ai-sdk__google@'),
-    tests: ['packages/ai-runtime/src/provider/__tests__/googleImageRoutingPatch.test.ts'],
-  },
-  {
-    description: '@ai-sdk/openai patch',
-    matches: (filePath) => filePath.startsWith('patches/@ai-sdk__openai@'),
-    tests: ['packages/ai-runtime/src/provider/__tests__/openaiImageUrlPatch.test.ts'],
-  },
+  patchRule(
+    ['@ai-sdk/bytedance'],
+    ['packages/ai-runtime/src/provider/__tests__/bytedanceImagePatch.test.ts'],
+  ),
+  patchRule(
+    ['@ai-sdk/google'],
+    ['packages/ai-runtime/src/provider/__tests__/googleImageRoutingPatch.test.ts'],
+  ),
+  patchRule(
+    ['@ai-sdk/openai'],
+    ['packages/ai-runtime/src/provider/__tests__/openaiImageUrlPatch.test.ts'],
+  ),
+  patchRule(
+    ['@ai-sdk/openai-compatible'],
+    ['packages/ai-runtime/src/utils/__tests__/image-request-routing.test.ts'],
+  ),
+  patchRule(
+    ['ai'],
+    ['packages/ai-runtime/src/provider/custom/__tests__/dashscopeTransport.test.ts'],
+  ),
 ];
 
 export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
@@ -285,15 +302,42 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
       ].includes(filePath),
     tests: ['src/backend/services/voice/__tests__/speechPlaybackNativeContract.test.ts'],
   },
-  {
-    description: 'accounts-portal patch',
-    matches: (filePath) => filePath.startsWith('patches/@cherryinternal__accounts-portal@'),
-    tests: ['scripts/__tests__/accountsPortalIdentityTokens.test.ts'],
-  },
-  {
-    description: 'react-native-enriched-markdown patch',
-    matches: (filePath) => filePath.startsWith('patches/react-native-enriched-markdown@'),
-    tests: [
+  patchRule(
+    ['@ai-sdk/openai-compatible', 'ai'],
+    ['src/backend/ai/__tests__/behavior/AiService.generateImage.test.ts'],
+  ),
+  patchRule(
+    ['@legendapp/list'],
+    [
+      'scripts/__tests__/legendListDragCancelPatch.test.ts',
+      'src/frontend/components/Message/list/__tests__/legendListDragCancel.test.tsx',
+    ],
+  ),
+  patchRule(['expo-router'], ['src/frontend/appShell/header/__tests__/toolbarSpacerPatch.test.ts']),
+  patchRule(
+    ['react-native-keyboard-controller'],
+    [
+      'src/frontend/components/Message/list/__tests__/chatComposerInset.test.ts',
+      'src/frontend/components/Message/list/__tests__/chatKeyboardAndroid.test.ts',
+    ],
+  ),
+  patchRule(['react-native-quick-crypto'], ['scripts/__tests__/nativeDownloadCache.test.ts']),
+  patchRule(['react-native-webrtc'], ['scripts/__tests__/webRtcAndroidPackage.test.ts']),
+  // Only guard against reapplication to installed files. No suite exercises the OpenRouter
+  // media type response, Android mask/fetch limits, iOS widget availability or native ref lookup.
+  patchRule(
+    [
+      '@openrouter/ai-sdk-provider',
+      '@react-native-masked-view/masked-view',
+      'expo',
+      'expo-widgets',
+      'react-native-reanimated',
+    ],
+    ['scripts/__tests__/patchReapplication.test.ts'],
+  ),
+  patchRule(
+    ['react-native-enriched-markdown'],
+    [
       'scripts/__tests__/enrichedMarkdownAccessibility.test.ts',
       'scripts/__tests__/enrichedMarkdownAtomicLinks.test.ts',
       'scripts/__tests__/enrichedMarkdownInlineMath.test.ts',
@@ -307,147 +351,110 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
       'packages/ui/src/components/composer/__tests__/paste-input-native-patch.test.ts',
       'packages/ui/src/components/markdown-text/__tests__/markdown-native-patch.test.ts',
     ],
-  },
-  {
-    description: 'react-native-screens patch',
-    matches: (filePath) => filePath.startsWith('patches/react-native-screens@'),
-    tests: [
+  ),
+  patchRule(
+    ['react-native-screens'],
+    [
       'scripts/__tests__/androidWindowCompatibility.test.ts',
       'src/frontend/appShell/header/__tests__/reactNativeScreensPatch.test.ts',
       'src/frontend/appShell/header/__tests__/toolbarSpacerPatch.test.ts',
     ],
-  },
-  {
-    description: 'react-native patch',
-    matches: (filePath) => filePath.startsWith('patches/react-native@'),
-    tests: [
+  ),
+  patchRule(
+    ['react-native'],
+    [
       'scripts/__tests__/reactNativeRendererShutdown.test.ts',
       'scripts/__tests__/reactNativeTextCache.test.ts',
       'src/bootstrap/preboot/__tests__/abortSignal.test.ts',
     ],
-  },
-  {
-    description: 'expo-modules-core patch',
-    matches: (filePath) => filePath.startsWith('patches/expo-modules-core@'),
-    tests: [
+  ),
+  patchRule(
+    ['expo-modules-core'],
+    [
       'scripts/__tests__/expoFilePermissions.test.ts',
       'scripts/__tests__/expoModulesCoreSwiftCompatibility.test.ts',
     ],
-  },
-  {
-    description: 'react-native-skia patch',
-    matches: (filePath) => filePath.startsWith('patches/@shopify__react-native-skia@'),
-    tests: [
+  ),
+  patchRule(
+    ['@shopify/react-native-skia'],
+    [
       'scripts/__tests__/skiaCompilerMemory.test.ts',
       'scripts/__tests__/skiaViewScreenshotPatch.test.ts',
     ],
-  },
-  {
-    description: 'sherpa-onnx patch',
-    matches: (filePath) => filePath.startsWith('patches/@siteed__sherpa-onnx.rn@'),
-    tests: ['scripts/__tests__/sherpaPrebuiltCache.test.ts'],
-  },
-  {
-    description: 'nitro-modules / nitrogen patch',
-    matches: (filePath) =>
-      filePath.startsWith('patches/react-native-nitro-modules@') ||
-      filePath.startsWith('patches/nitrogen@'),
-    tests: [
+  ),
+  patchRule(['@siteed/sherpa-onnx.rn'], ['scripts/__tests__/sherpaPrebuiltCache.test.ts']),
+  patchRule(
+    ['react-native-nitro-modules', 'nitrogen'],
+    [
       'scripts/__tests__/nitroIosCompatibility.test.ts',
       'packages/ui/src/components/menu/__tests__/nitro-view-props-patch.test.ts',
     ],
-  },
-  {
-    description: 'react-native-gesture-handler patch',
-    matches: (filePath) => filePath.startsWith('patches/react-native-gesture-handler@'),
-    tests: ['scripts/__tests__/gestureHandlerPressablePatch.test.ts'],
-  },
-  {
-    description: 'metro / metro-runtime patch',
-    matches: (filePath) =>
-      filePath.startsWith('patches/metro@') || filePath.startsWith('patches/metro-runtime@'),
-    tests: ['scripts/__tests__/metroPackageExports.test.ts'],
-  },
-  {
-    description: 'uniwind patch',
-    matches: (filePath) => filePath.startsWith('patches/uniwind@'),
-    tests: ['scripts/__tests__/uniwindAssetRegistry.test.ts'],
-  },
-  {
-    description: 'expo-quick-look patch',
-    matches: (filePath) => filePath.startsWith('patches/@magrinj__expo-quick-look@'),
-    tests: ['packages/ui/src/components/file-preview/__tests__/open-file.test.ts'],
-  },
-  {
-    description: 'expo-paste-input patch',
-    matches: (filePath) => filePath.startsWith('patches/expo-paste-input@'),
-    tests: ['packages/ui/src/components/composer/__tests__/paste-input-native-patch.test.ts'],
-  },
-  {
-    description: 'react-native-streamdown patch',
-    matches: (filePath) => filePath.startsWith('patches/react-native-streamdown@'),
-    tests: ['packages/ui/src/components/markdown-text/__tests__/streamdown-patch.test.tsx'],
-  },
-  {
-    description: 'chord patch',
-    matches: (filePath) => filePath.startsWith('patches/@earendil-works__chord@'),
-    tests: ['src/backend/ai/agent/runtime/pi/__tests__/piChordPatch.test.ts'],
-  },
-  {
-    description: 'pi-* patch',
-    matches: (filePath) => filePath.startsWith('patches/@earendil-works__pi-'),
-    tests: [
+  ),
+  patchRule(
+    ['react-native-gesture-handler'],
+    ['scripts/__tests__/gestureHandlerPressablePatch.test.ts'],
+  ),
+  patchRule(
+    ['@noble/hashes', 'metro', 'metro-runtime', 'multiformats'],
+    ['scripts/__tests__/metroPackageExports.test.ts'],
+  ),
+  patchRule(['uniwind'], ['scripts/__tests__/uniwindAssetRegistry.test.ts']),
+  patchRule(
+    ['@magrinj/expo-quick-look'],
+    ['packages/ui/src/components/file-preview/__tests__/open-file.test.ts'],
+  ),
+  patchRule(
+    ['expo-paste-input'],
+    ['packages/ui/src/components/composer/__tests__/paste-input-native-patch.test.ts'],
+  ),
+  patchRule(
+    ['react-native-streamdown'],
+    ['packages/ui/src/components/markdown-text/__tests__/streamdown-patch.test.tsx'],
+  ),
+  patchRule(
+    ['@earendil-works/chord'],
+    ['src/backend/ai/agent/runtime/pi/__tests__/piChordPatch.test.ts'],
+  ),
+  patchRule(
+    ['@earendil-works/pi-ai', '@earendil-works/pi-codemode', '@earendil-works/pi-durable'],
+    [
       'src/backend/ai/agent/runtime/pi/__tests__/piReactNativePatches.test.ts',
       'src/backend/ai/agent/runtime/pi/__tests__/piToolSearch.test.ts',
     ],
-  },
-  {
-    description: 'vertex-sdk patch',
-    matches: (filePath) => filePath.startsWith('patches/@anthropic-ai__vertex-sdk@'),
-    tests: ['src/backend/ai/agent/runtime/pi/__tests__/piVertexNative.test.ts'],
-  },
-  {
-    description: 'drizzle-orm patch',
-    matches: (filePath) => filePath.startsWith('patches/drizzle-orm@'),
-    tests: ['src/backend/data/db/__tests__/drizzleExpoSessionPatch.test.ts'],
-  },
-  {
-    description: 'react-native-background-actions patch',
-    matches: (filePath) => filePath.startsWith('patches/react-native-background-actions@'),
-    tests: [
-      'src/backend/services/backgroundActivity/__tests__/androidBackgroundNativePatch.test.ts',
-    ],
-  },
-  {
-    description: 'react-native-anydoc patch',
-    matches: (filePath) => filePath.startsWith('patches/react-native-anydoc@'),
-    tests: ['src/backend/services/file/__tests__/anydocNativePatch.test.ts'],
-  },
-  {
-    description: 'react-native-file-hash patch',
-    matches: (filePath) => filePath.startsWith('patches/@preeternal__react-native-file-hash@'),
-    tests: ['src/backend/services/file/__tests__/fileHashNativePatch.test.ts'],
-  },
-  {
-    description: 'expo-calendar patch',
-    matches: (filePath) => filePath.startsWith('patches/expo-calendar@'),
-    tests: ['src/backend/services/permissions/__tests__/calendarNativePatch.test.ts'],
-  },
-  {
-    description: 'expo-app-metrics patch',
-    matches: (filePath) => filePath.startsWith('patches/expo-app-metrics@'),
-    tests: ['src/frontend/appShell/observability/__tests__/configureObserve.test.ts'],
-  },
-  {
-    description: 'expo-observe patch',
-    matches: (filePath) => filePath.startsWith('patches/expo-observe@'),
-    tests: ['src/frontend/appShell/observability/__tests__/observeNativePatch.test.ts'],
-  },
-  {
-    description: 'react-native-drawer-layout patch',
-    matches: (filePath) => filePath.startsWith('patches/react-native-drawer-layout@'),
-    tests: ['src/frontend/appShell/sidebar/__tests__/drawerNativePatch.test.ts'],
-  },
+  ),
+  patchRule(
+    ['@anthropic-ai/vertex-sdk', '@google/genai'],
+    ['src/backend/ai/agent/runtime/pi/__tests__/piVertexNative.test.ts'],
+  ),
+  patchRule(['drizzle-orm'], ['src/backend/data/db/__tests__/drizzleExpoSessionPatch.test.ts']),
+  patchRule(
+    ['react-native-background-actions'],
+    ['src/backend/services/backgroundActivity/__tests__/androidBackgroundNativePatch.test.ts'],
+  ),
+  patchRule(
+    ['react-native-anydoc'],
+    ['src/backend/services/file/__tests__/anydocNativePatch.test.ts'],
+  ),
+  patchRule(
+    ['@preeternal/react-native-file-hash'],
+    ['src/backend/services/file/__tests__/fileHashNativePatch.test.ts'],
+  ),
+  patchRule(
+    ['expo-calendar'],
+    ['src/backend/services/permissions/__tests__/calendarNativePatch.test.ts'],
+  ),
+  patchRule(
+    ['expo-app-metrics'],
+    ['src/frontend/appShell/observability/__tests__/configureObserve.test.ts'],
+  ),
+  patchRule(
+    ['expo-observe'],
+    ['src/frontend/appShell/observability/__tests__/observeNativePatch.test.ts'],
+  ),
+  patchRule(
+    ['react-native-drawer-layout'],
+    ['src/frontend/appShell/sidebar/__tests__/drawerNativePatch.test.ts'],
+  ),
   {
     description: 'database migrations',
     matches: isMigrationInput,
