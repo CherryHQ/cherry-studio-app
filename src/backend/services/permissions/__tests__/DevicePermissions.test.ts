@@ -277,6 +277,21 @@ describe('DevicePermissions', () => {
     expect(MediaLibrary.requestPermissionsAsync).toHaveBeenCalledTimes(1);
   });
 
+  test('a stalled HealthKit dismissal stops this batch and releases the next request', async () => {
+    jest.mocked(ImagePicker.getCameraPermissionsAsync).mockResolvedValue(unrequested as never);
+    jest.mocked(MediaLibrary.getPermissionsAsync).mockResolvedValue(unrequested as never);
+    const timeout = new Error('Health authorization sheet did not finish dismissing');
+    health.request.mockRejectedValueOnce(timeout);
+    const failed = service.request(['health.steps.read', 'camera.read']);
+    const next = service.request(['photos.write']);
+
+    await expect(failed).rejects.toBe(timeout);
+    await next;
+    expect(ImagePicker.requestCameraPermissionsAsync).not.toHaveBeenCalled();
+    expect(MediaLibrary.requestPermissionsAsync).toHaveBeenCalledTimes(1);
+    expect(service.isPresentingSystemPrompt()).toBe(false);
+  });
+
   test('does not describe completed HealthKit inquiries as read grants', async () => {
     await expect(service.request(['health.steps.read'])).resolves.toEqual({
       'health.steps.read': { state: 'requested', canAskAgain: false },

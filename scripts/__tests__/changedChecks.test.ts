@@ -164,6 +164,12 @@ describe('planChangedChecks', () => {
     ['modules/crash-reporting/ios/CrashReportingModule.swift', 'reportingGates.test.ts'],
     ['modules/crash-reporting/android/build.gradle', 'sdkVersions.test.ts'],
     ['modules/system-integration/ios/ContinuedProcessing.swift', 'continuedProcessing.test.ts'],
+    ['modules/health-access/ios/HealthAccessModule.swift', 'authorizationPresenter.test.ts'],
+    ['scripts/withSystemIntegration.js', 'shareExtensionSources.test.ts'],
+    [
+      'modules/voice-input/android/src/main/java/expo/modules/voiceinput/VoiceInputModule.kt',
+      'androidNativeWork.test.ts',
+    ],
     [
       'modules/voice-input/android/src/main/res/drawable/ic_voice_play.xml',
       'speechPlaybackNativeContract.test.ts',

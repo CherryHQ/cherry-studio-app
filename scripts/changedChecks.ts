@@ -268,6 +268,11 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
     tests: ['scripts/__tests__/shareExtensionSources.test.ts'],
   },
   {
+    description: 'HealthKit authorization lifecycle',
+    matches: (file) => file === 'modules/health-access/ios/HealthAccessModule.swift',
+    tests: ['modules/health-access/__tests__/authorizationPresenter.test.ts'],
+  },
+  {
     description: 'Android diagnostics and audio lifecycle',
     matches: (file) =>
       file ===
