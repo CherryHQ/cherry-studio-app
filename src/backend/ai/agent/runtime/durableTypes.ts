@@ -273,6 +273,8 @@ export type RuntimeDurableToolBlueprint = Pick<
 export type RuntimeConversationConfiguration = {
   /** Direct image requests execute as a single unsafe capability, without a language-model request. */
   kind?: 'language' | 'image';
+  /** 'raw' omits runtime-owned system sections (date, model identity, web guidance) and managed image labels. */
+  promptMode?: 'managed' | 'raw';
   model: RuntimeModel;
   instructions: string;
   /** Host-owned replaceable system sections, seeded once for this configuration. */
@@ -458,9 +460,15 @@ export interface DurableAgentRuntime {
   estimateStoredContextUsage(input: {
     model: RuntimeModel;
     instructions: string;
+    promptMode?: 'managed' | 'raw';
     history: RuntimeHistoryTurn[];
     contextCheckpoint: RuntimeContextCheckpoint | null;
   }): number;
+  /** True when an opaque context checkpoint can rebuild cleanly under the target prompt mode. */
+  isContextCheckpointCompatible?(
+    checkpoint: RuntimeContextCheckpoint,
+    promptMode: 'managed' | 'raw',
+  ): boolean;
   initialize(
     database: RuntimeSqlDatabase,
     ports: RuntimeExecutionPorts,

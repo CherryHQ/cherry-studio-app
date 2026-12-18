@@ -34,7 +34,7 @@ export const agentTable = sqliteTable(
     name: text().notNull(),
     // System instructions supplied to every turn
     instructions: text().notNull().default(''),
-    mode: text({ enum: ['standard', 'minimal'] })
+    mode: text({ enum: ['standard', 'minimal', 'pure'] })
       .$type<AgentMode>()
       .notNull()
       .default(DEFAULT_AGENT_MODE),

@@ -241,11 +241,14 @@ describe.each([false, true])('PopoverMenu (native presses: %s)', (shouldUseNativ
       testID: 'menu-header',
     });
     for (const target of [headerButton, rowSub]) {
-      const surfaceClasses = shouldUseNativePresses
-        ? String(target.props.children({ pressed: true }).props.className)
-        : String(target.props.className);
+      const surface = shouldUseNativePresses ? target.props.children({ pressed: true }) : target;
+      const surfaceClasses = String(surface.props.className);
       expect(surfaceClasses).toContain('rounded-2xl');
       expect(surfaceClasses).toContain('border-continuous');
+      if (shouldUseNativePresses) {
+        expect(target.props.children({ pressed: false }).props.collapsable).toBe(false);
+        expect(surface.props.collapsable).toBe(false);
+      }
     }
 
     act(() => {

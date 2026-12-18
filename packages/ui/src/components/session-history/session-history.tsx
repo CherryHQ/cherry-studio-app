@@ -80,6 +80,7 @@ function Group({
               pressSurface.list.itemRadiusClassName,
               pressed && 'bg-secondary',
             )}
+            collapsable={false}
           >
             <View className="w-7 items-center">
               <ClockIcon className="size-4.75 text-foreground" />
@@ -148,6 +149,7 @@ function Item({
         pressSurface.list.itemRadiusClassName,
         interactive && (pressed || selected) && 'bg-secondary',
       )}
+      collapsable={false}
     >
       <View className="w-7" />
       <ContentStack gap="detail" size="remaining">

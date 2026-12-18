@@ -4226,6 +4226,61 @@ describe('Persistent Agent facade', () => {
     }
   });
 
+  test('raw promptMode omits runtime date, model, and web sections and forwards custom instructions verbatim', async () => {
+    const state = fixture();
+    const runtime = state.create();
+    const opened = jest.spyOn(PiDurableRuntime, 'open');
+    const customLane = runtimeLane('raw-custom-session');
+    try {
+      await runtime.initialize(state.database, state.ports);
+      await runtime.ensureConversation({
+        ...seed,
+        configuration: {
+          ...seed.configuration,
+          promptMode: 'raw',
+          instructions: '',
+          webTools: {
+            modelTools: 'preferred',
+            clientSearchAvailable: false,
+            clientFetchAvailable: false,
+          },
+        },
+      });
+      await submitAndWait(runtime, input('empty-raw'));
+
+      const registry = opened.mock.calls[0]![1].registry!;
+      expect(registry.snapshot().extension('cherry.capabilities:session')?.sections ?? []).toEqual(
+        [],
+      );
+      expect(getCurrentSystemPrompt(state.requests[0]!.messages) ?? '').toBe('');
+
+      await runtime.ensureConversation({
+        ...seed,
+        lane: customLane,
+        configuration: {
+          ...seed.configuration,
+          promptMode: 'raw',
+          instructions: 'Respond concisely.',
+          webTools: {
+            modelTools: 'preferred',
+            clientSearchAvailable: false,
+            clientFetchAvailable: false,
+          },
+        },
+      });
+      await submitAndWait(runtime, input('custom-raw'), 'completed', customLane);
+
+      const customPrompt = getCurrentSystemPrompt(state.requests[1]!.messages);
+      expect(customPrompt).toBe('Respond concisely.');
+      expect(customPrompt).not.toContain('<current-date>');
+      expect(customPrompt).not.toContain('<model>');
+      expect(customPrompt).not.toContain('Live web search');
+    } finally {
+      opened.mockRestore();
+      await runtime.close();
+    }
+  });
+
   test.each(['openai-responses', 'openai-completions'] as const)(
     'preserves the %s request prefix across midnight and reopen, updating only the date',
     async (api) => {
@@ -7761,6 +7816,39 @@ describe('Native web tools', () => {
       }
     },
   );
+
+  test('routes provider-native web search in raw promptMode without external functions or web prompt text', async () => {
+    const response = sse([...item(0, answer), completed]);
+    const state = nativeFixture([response]);
+    const runtime = state.create();
+    await runtime.initialize(state.database, state.ports);
+    const pureLane = runtimeLane('pure-session');
+    try {
+      await runtime.ensureConversation({
+        ...seed,
+        lane: pureLane,
+        configuration: {
+          ...configuration,
+          promptMode: 'raw',
+          instructions: '',
+          tools: [],
+          webTools: {
+            modelTools: 'fallback',
+            clientSearchAvailable: false,
+            clientFetchAvailable: false,
+          },
+        },
+      });
+      await submitAndWait(runtime, input('pure'), 'completed', pureLane);
+
+      const [pure] = state.payloads;
+      expect(pure!.tools).toEqual([expect.objectContaining({ type: 'web_search' })]);
+      expect(pure!.instructions ?? '').toBe('');
+      expect((await runtime.message(pureLane, 'answer-pure'))?.turn.status).toBe('completed');
+    } finally {
+      await runtime.close();
+    }
+  });
 
   test.each([
     ['deepseek-chat', 'openai-completions', streamCompletions],

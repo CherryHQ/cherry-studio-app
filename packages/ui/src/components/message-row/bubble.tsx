@@ -63,6 +63,7 @@ function Bubble({
                 ? 'self-end rounded-3xl bg-transparent'
                 : 'self-end rounded-3xl bg-chat-user'
             }
+            collapsable={false}
             style={styles.bubble}
           >
             {editingContext === 'question' ? (

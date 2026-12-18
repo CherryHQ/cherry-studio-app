@@ -38,6 +38,7 @@ function LockedTabs<TValue extends string>({
               layout === 'hug' ? 'px-4' : 'flex-1 px-2',
               item.value === value && 'border border-border-strong',
             )}
+            collapsable={false}
             key={item.value}
           >
             <Text
