@@ -13,8 +13,8 @@ directly into the main chat composer.
   - BYOK provider setup: `testID:onboarding-use-own-provider`
   - Private deployment login: `testID:onboarding-private-login`, address input
     `testID:account-private-address`, continue `testID:onboarding-private-continue`, SSO
-    `testID:onboarding-sso` (when supported), password sign-in `testID:onboarding-sign-in`,
-    change server `testID:account-private-change-server`
+    `testID:onboarding-sso` (when supported), password sign-in `testID:onboarding-sign-in`
+    (absent when the deployment requires SSO), change server `testID:account-private-change-server`
   - Skip setup: `testID:onboarding-skip`
 - Privacy consent is persisted only when the user commits an action on the login screen (sign-in,
   BYOK, private deployment inspection, or skip).

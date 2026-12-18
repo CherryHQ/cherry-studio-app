@@ -8,7 +8,7 @@ import {
   isRemoteDispatchActive,
   reconcileChatArtifactsDrawer,
   sortDesktopTaskPipViews,
-} from '../chatArtifactsDrawerModel';
+} from '../../../../../utils/sessionDesktopDispatches';
 
 const result: DesktopDispatchResult = {
   status: 'dispatched',

@@ -10,21 +10,22 @@ import {
 } from '@/shared/contracts/remoteAgent';
 import { sha256Hex } from '@/shared/utils/sha256';
 
-type FetchAvatar = (digest: string) => Promise<DesktopResult<'agent.avatars.read'>>;
+type FetchAvatar = (digest: string) => Promise<DesktopResult<'agent.avatars.read'> | undefined>;
 
 const extensions = { 'image/webp': 'webp', 'image/png': 'png' } as const;
 const cachedUris = new Map<string, string>();
-const pendingReads = new Map<string, Promise<string | undefined>>();
 const pendingDiskReads = new Map<string, Promise<string | undefined>>();
+const pendingReads = new Map<string, Promise<string | undefined>>();
 const avatarListeners = new Map<string, Set<() => void>>();
 
-function storeCachedAvatarUri(digest: string, uri: string) {
-  const previous = cachedUris.get(digest);
+function storeCachedAvatarUri(digest: string, uri: string | undefined) {
+  if (!uri || cachedUris.get(digest) === uri) return uri;
   cachedUris.set(digest, uri);
-  if (previous === uri) return;
   const listeners = avatarListeners.get(digest);
-  if (!listeners) return;
-  for (const listener of [...listeners]) listener();
+  if (listeners) {
+    for (const listener of [...listeners]) listener();
+  }
+  return uri;
 }
 
 export function peekCachedRemoteAvatarUri(digest: string): string | undefined {
@@ -48,20 +49,6 @@ export function subscribeCachedRemoteAvatarUri(digest: string, listener: () => v
   };
 }
 
-async function readVerifiedAvatarFromDisk(digest: string): Promise<string | undefined> {
-  const directory = new Directory(Paths.cache, 'RemoteAgentAvatars');
-  for (const ext of Object.values(extensions)) {
-    const file = new File(directory, `${digest}.${ext}`);
-    if (!file.exists) continue;
-    if (file.size > 0 && file.size <= REMOTE_AGENT_AVATAR_MAX_BYTES) {
-      const bytes = await file.bytes();
-      if (sha256Hex(bytes) === digest) return file.uri;
-    }
-    file.delete();
-  }
-  return undefined;
-}
-
 /** Reads a verified remote Agent avatar already cached on disk without opening a desktop channel. */
 export async function readCachedRemoteAvatarUri(
   digest: string,
@@ -71,25 +58,47 @@ export async function readCachedRemoteAvatarUri(
   const cached = peekCachedRemoteAvatarUri(digest);
   if (cached) return cached;
 
-  let pending = pendingDiskReads.get(digest);
-  if (!pending) {
-    pending = readVerifiedAvatarFromDisk(digest)
-      .then((uri) => {
-        if (uri) storeCachedAvatarUri(digest, uri);
-        return uri;
-      })
-      .catch(() => undefined)
-      .finally(() => pendingDiskReads.delete(digest));
-    pendingDiskReads.set(digest, pending);
-  }
+  const pending = readVerifiedDiskAvatar(digest)
+    .then((uri) => storeCachedAvatarUri(digest, uri))
+    .catch(() => undefined);
   return signal ? raceAbort(pending, signal).catch(() => undefined) : pending;
 }
 
+const avatarDirectory = () => new Directory(Paths.cache, 'RemoteAgentAvatars');
+
+function readVerifiedDiskAvatar(digest: string): Promise<string | undefined> {
+  let pending = pendingDiskReads.get(digest);
+  if (!pending) {
+    pending = (async () => {
+      const directory = avatarDirectory();
+      for (const ext of Object.values(extensions)) {
+        const file = new File(directory, `${digest}.${ext}`);
+        if (!file.exists) continue;
+        if (file.size > 0 && file.size <= REMOTE_AGENT_AVATAR_MAX_BYTES) {
+          const bytes = await file.bytes();
+          if (sha256Hex(bytes) === digest) return file.uri;
+        }
+        if (file.exists) {
+          try {
+            file.delete();
+          } catch {
+            // Concurrent eviction already removed the invalid file.
+          }
+        }
+      }
+      return undefined;
+    })().finally(() => pendingDiskReads.delete(digest));
+    pendingDiskReads.set(digest, pending);
+  }
+  return pending;
+}
+
 async function readOrFetchAvatar(digest: string, fetchAvatar: FetchAvatar) {
-  const diskUri = await readVerifiedAvatarFromDisk(digest);
+  const diskUri = await readVerifiedDiskAvatar(digest);
   if (diskUri) return diskUri;
 
   const result = await fetchAvatar(digest);
+  if (!result) return undefined;
   const bytes = toByteArray(result.dataBase64);
   if (
     result.digest !== digest ||
@@ -100,7 +109,7 @@ async function readOrFetchAvatar(digest: string, fetchAvatar: FetchAvatar) {
   )
     return undefined;
 
-  const directory = new Directory(Paths.cache, 'RemoteAgentAvatars');
+  const directory = avatarDirectory();
   directory.create({ intermediates: true, idempotent: true });
   const file = new File(directory, `${digest}.${extensions[result.mediaType]}`);
   const temporary = new File(directory, `${randomUUID()}.part`);
@@ -119,21 +128,28 @@ export async function resolveRemoteAvatarUri(
   digest: string,
   fetchAvatar: FetchAvatar,
   signal?: AbortSignal,
+  options?: { dedupe?: boolean },
 ): Promise<string | undefined> {
   if (signal?.aborted || !REMOTE_AGENT_AVATAR_DIGEST_PATTERN.test(digest)) return undefined;
   const cached = peekCachedRemoteAvatarUri(digest);
   if (cached) return cached;
 
-  let pending = pendingReads.get(digest);
-  if (!pending) {
-    pending = readOrFetchAvatar(digest, fetchAvatar)
-      .then((uri) => {
-        if (uri) storeCachedAvatarUri(digest, uri);
-        return uri;
-      })
-      .catch(() => undefined)
-      .finally(() => pendingReads.delete(digest));
-    pendingReads.set(digest, pending);
+  const run = () =>
+    readOrFetchAvatar(digest, fetchAvatar)
+      .then((uri) => storeCachedAvatarUri(digest, uri))
+      .catch(() => undefined);
+
+  let pending: Promise<string | undefined>;
+  if (options?.dedupe === false) {
+    pending = run();
+  } else {
+    const existing = pendingReads.get(digest);
+    if (existing) {
+      pending = existing;
+    } else {
+      pending = run().finally(() => pendingReads.delete(digest));
+      pendingReads.set(digest, pending);
+    }
   }
   // A disappearing avatar detaches its caller while other surfaces can finish the same read.
   return signal ? raceAbort(pending, signal).catch(() => undefined) : pending;

@@ -52,6 +52,7 @@ export function AudioOptions({ options }: { options: readonly AudioOption[] }) {
                   pressSurface.card.outerRadiusClassName,
                   isPreviewing && 'bg-secondary/60',
                 )}
+                collapsable={false}
                 key={id}
               >
                 <Button

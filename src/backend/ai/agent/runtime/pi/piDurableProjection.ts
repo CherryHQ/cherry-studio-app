@@ -84,6 +84,7 @@ export const PiConfigurationSchema = z
   .object({
     version: z.union([z.literal(1), z.literal(2)]),
     kind: z.enum(['language', 'image']).default('language'),
+    promptMode: z.enum(['managed', 'raw']).optional(),
     model: z.object({ providerId: z.string().min(1), modelId: z.string().min(1) }),
     instructions: z.string(),
     initialInstructions: z

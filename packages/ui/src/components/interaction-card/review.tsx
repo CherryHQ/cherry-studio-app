@@ -14,8 +14,8 @@ export function Path({
 }: {
   accessibilityLabel: string;
   source: string;
-  target?: string;
-  detail?: string;
+  target: string;
+  detail: string;
 }) {
   return (
     <View
@@ -28,26 +28,18 @@ export function Path({
         <Typography.Compact emphasis="medium" fit="shrink" numberOfLines={1}>
           {source}
         </Typography.Compact>
-        {target ? (
-          <>
-            <Typography.Compact fit="fixed" tone="subtle">
-              ›
-            </Typography.Compact>
-            <Typography.Compact fit="shrink" numberOfLines={1}>
-              {target}
-            </Typography.Compact>
-          </>
-        ) : null}
-        {detail ? (
-          <>
-            <Typography.Compact fit="fixed" tone="subtle">
-              ·
-            </Typography.Compact>
-            <Typography.Description fit="compress" numberOfLines={1}>
-              {detail}
-            </Typography.Description>
-          </>
-        ) : null}
+        <Typography.Compact fit="fixed" tone="subtle">
+          ›
+        </Typography.Compact>
+        <Typography.Compact fit="shrink" numberOfLines={1}>
+          {target}
+        </Typography.Compact>
+        <Typography.Compact fit="fixed" tone="subtle">
+          ·
+        </Typography.Compact>
+        <Typography.Description fit="compress" numberOfLines={1}>
+          {detail}
+        </Typography.Description>
       </Inline>
     </View>
   );

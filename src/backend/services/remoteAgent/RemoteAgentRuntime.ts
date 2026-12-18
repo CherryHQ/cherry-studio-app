@@ -146,7 +146,7 @@ export class RemoteAgentRuntime extends BaseService implements RemoteAgentModule
     const page = lease.ready(lease.signal).then(async (session) => {
       const result = await session.request('agent.agents.list', {}, lease.signal);
       lease.signal.throwIfAborted();
-      return projectAgentPage(result);
+      return projectAgentPage(result, session.agentAvatarsVersion === 1);
     });
     this.preparedAgents.set(lease.scope, page);
     const discard = () => {

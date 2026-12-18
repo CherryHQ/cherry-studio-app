@@ -34,7 +34,10 @@ import {
   useSessionDesktopTasks,
   useSharedSessionDesktopTasks,
 } from '../../../../hooks/useSessionDesktopTasks';
-import { desktopTaskSheetTarget, isRemoteDispatchActive } from './chatArtifactsDrawerModel';
+import {
+  desktopTaskSheetTarget,
+  isRemoteDispatchActive,
+} from '../../../../utils/sessionDesktopDispatches';
 
 const DOCK_CACHE_KEY = 'chat.artifacts_handle_dock';
 function persistDock(dock: PanelDock) {

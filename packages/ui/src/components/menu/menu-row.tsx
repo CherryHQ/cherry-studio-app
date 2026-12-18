@@ -107,6 +107,7 @@ export function MenuRow({
           // row's geometry and pressed/disabled styling on a native View here.
           <View
             className={cn(rowClassName, pressed && 'bg-secondary-active', disabled && 'opacity-40')}
+            collapsable={false}
           >
             {content}
           </View>

@@ -86,6 +86,30 @@ describe('buildAgentSystemPrompt', () => {
     expect(prompt).toContain('Install only when the user intends to add a Skill');
   });
 
+  test('pure mode sends zero app prompt when instructions are blank and forwards custom instructions verbatim', () => {
+    expect(
+      buildAgentSystemPrompt({
+        mode: 'pure',
+        agentInstructions: '   ',
+        appLanguage: 'zh-CN',
+        tools: [tool('web_search'), tool('read_file'), mcpTool()],
+        pluginGuides: [
+          { pluginId: 'example', serverId: 'server-1', revision: 1, content: 'Plugin guide body.' },
+        ],
+        toolDiscoveryWarnings: ['Discovery failed.'],
+      }),
+    ).toBe('');
+
+    expect(
+      buildAgentSystemPrompt({
+        mode: 'pure',
+        agentInstructions: '  Respond in haiku only.  ',
+        appLanguage: 'zh-CN',
+        tools: [tool('web_search')],
+      }),
+    ).toBe('Respond in haiku only.');
+  });
+
   test('minimal mode adds web research and citations while ignoring non-web capabilities', () => {
     const prompt = buildAgentSystemPrompt({
       mode: 'minimal',

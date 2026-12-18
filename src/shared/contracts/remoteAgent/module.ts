@@ -47,7 +47,6 @@ export interface RemoteAgentSource {
     }>
   >;
   peekAvatarUri?(digest: string): string | undefined;
-  subscribeAvatarUri?(digest: string, listener: () => void): () => void;
   readAvatar?(digest: string, signal?: AbortSignal): Promise<string | undefined>;
   listModels(
     agentId: string,

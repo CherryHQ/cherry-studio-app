@@ -93,6 +93,11 @@ export function buildAgentSystemPrompt({
   skills,
   toolDiscoveryWarnings = [],
 }: BuildAgentSystemPromptInput): string {
+  const configuredInstructions = agentInstructions.trim();
+  if (mode === 'pure') {
+    return configuredInstructions;
+  }
+
   const sections = [
     mode === 'minimal' ? MINIMAL_CHAT_RULES : MOBILE_RUNTIME_RULES,
     buildResponseLanguageSection(appLanguage),
@@ -125,7 +130,6 @@ ${JSON.stringify(manifest)}`);
     sections.push(...buildWebSections(tools));
   }
 
-  const configuredInstructions = agentInstructions.trim();
   if (configuredInstructions) {
     sections.push(`## Agent Instructions
 

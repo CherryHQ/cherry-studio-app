@@ -235,6 +235,7 @@ function TaskAvatarSlot({
               style={styles.surface}
             >
               <View
+                collapsable={false}
                 className={cn(
                   'size-9 items-center justify-center rounded-full',
                   isAttention ? 'border-[1.5px] border-warning' : undefined,

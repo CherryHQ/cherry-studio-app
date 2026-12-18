@@ -1,6 +1,6 @@
 import type { TaskCardProps } from '@cherrystudio/ui/components';
 import { useProductColorScheme } from '@cherrystudio/ui/utils';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
 
 import { useBackendModule } from '@/frontend/data';
 import type { RemoteAgentAvatar, RemoteAgentModule } from '@/shared/contracts/remoteAgent';
@@ -145,19 +145,13 @@ export function useDesktopAgentAvatarUris(
 ): readonly (string | undefined)[] {
   const theme = useProductColorScheme();
   const agent = useBackendModule('remoteAgent');
-  const avatarKey = JSON.stringify(
-    targets.map(({ connectionId, agentAvatar }) => {
-      const digest = selectAvatarDigest(agentAvatar, theme);
-      return connectionId && digest ? ([connectionId, digest] satisfies AvatarTargetKey) : null;
-    }),
-  );
-  const cachedUris = useRemoteSnapshots(avatarKey, parseAvatarObservers);
-  const [fallbackUris, setFallbackUris] = useState<Readonly<Record<string, string>>>({});
-
+  const targetEntries = targets.map(({ connectionId, agentAvatar }) => {
+    const digest = selectAvatarDigest(agentAvatar, theme);
+    return connectionId && digest ? ([connectionId, digest] satisfies AvatarTargetKey) : null;
+  });
+  const cachedUris = useRemoteSnapshots(JSON.stringify(targetEntries), parseAvatarObservers);
   const missingReadKey = JSON.stringify(
-    (JSON.parse(avatarKey) as (AvatarTargetKey | null)[]).filter((target, index) =>
-      Boolean(target && !cachedUris[index]),
-    ),
+    targetEntries.filter((target, index) => target !== null && !cachedUris[index]),
   );
 
   useEffect(() => {
@@ -170,25 +164,12 @@ export function useDesktopAgentAvatarUris(
       const dedupeKey = `${connectionId}:${digest}`;
       if (seen.has(dedupeKey)) continue;
       seen.add(dedupeKey);
-      void agent
-        .readAvatar(connectionId, digest, controller.signal)
-        .then((uri) => {
-          if (!uri || controller.signal.aborted || agent.peekAvatarUri?.(digest) === uri) return;
-          setFallbackUris((current) =>
-            current[digest] === uri ? current : { ...current, [digest]: uri },
-          );
-        })
-        .catch(() => undefined);
+      void agent.readAvatar(connectionId, digest, controller.signal).catch(() => undefined);
     }
     return () => controller.abort();
   }, [agent, missingReadKey]);
 
-  return useMemo(() => {
-    const parsed = JSON.parse(avatarKey) as (AvatarTargetKey | null)[];
-    return parsed.map(
-      (target, index) => cachedUris[index] ?? (target ? fallbackUris[target[1]] : undefined),
-    );
-  }, [avatarKey, cachedUris, fallbackUris]);
+  return cachedUris;
 }
 
 export function useDesktopAgentAvatarUri(

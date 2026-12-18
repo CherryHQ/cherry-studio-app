@@ -56,6 +56,7 @@ import {
 import { raceAbort } from '../runtime';
 import type {
   AgentRuntime,
+  DurableAgentRuntime,
   RuntimeContextCheckpoint,
   RuntimeConversationConfiguration,
   RuntimeMcpNamespace,
@@ -124,7 +125,8 @@ export type TurnPreparationDependencies = {
   inferenceModel: AgentInferenceModelResolver;
   imageGeneration?: AgentImageGenerationPort;
   /** The Host keeps the engine binding; preparation consumes that local Runtime. */
-  runtime: Pick<AgentRuntime, 'descriptor' | 'preflightModel'>;
+  runtime: Pick<AgentRuntime, 'descriptor' | 'preflightModel'> &
+    Pick<DurableAgentRuntime, 'isContextCheckpointCompatible'>;
   runtimeTools: AgentRuntimeToolResolver;
   /** Optional so tests and hosts without a Skill library prepare turns unchanged. */
   skills?: SkillScopeSource;
@@ -373,21 +375,23 @@ async function resolveInheritedContext(
   };
 }
 
+export type LoadedTurnAgent = {
+  session: Pick<AgentSessionView, 'agentId' | 'model' | 'name' | 'workspaceFolderId'>;
+  configuredAgent: AgentDefinition;
+};
+
 export async function prepareTurn(
   dependencies: TurnPreparationDependencies,
   parsed: AgentSubmitMessageInput,
   signal: AbortSignal,
   excludeCheckpointMessageId?: string,
   scope: TurnScope = {},
+  preloadedAgent?: LoadedTurnAgent,
 ): Promise<TurnPlan> {
   const documentParserMode = dependencies.documentParserMode();
   const { sessionId } = parsed;
-  const { session, configuredAgent } = await loadTurnAgent(
-    dependencies,
-    parsed,
-    signal,
-    scope.workspaceFolderId,
-  );
+  const { session, configuredAgent } =
+    preloadedAgent ?? (await loadTurnAgent(dependencies, parsed, signal, scope.workspaceFolderId));
 
   const ownContext = await loadTurnContext(
     dependencies,
@@ -395,6 +399,7 @@ export async function prepareTurn(
     signal,
     excludeCheckpointMessageId,
     scope.through,
+    configuredAgent.mode === 'pure' ? { promptMode: 'raw' } : undefined,
   );
   const { storedTurnContext, runtimeContextCheckpoint, contextTokensStale } =
     await resolveInheritedContext(
@@ -420,12 +425,12 @@ export async function prepareTurn(
   );
 }
 
-async function loadTurnAgent(
+export async function loadTurnAgent(
   dependencies: TurnPreparationDependencies,
   parsed: AgentSubmitMessageInput,
   signal: AbortSignal,
   workspaceFolderId?: string | null,
-) {
+): Promise<LoadedTurnAgent> {
   const session = await raceAbort(dependencies.store.getSession(parsed.sessionId), signal);
   if (!session) fail('SESSION_NOT_FOUND', `Session does not exist: ${parsed.sessionId}`);
   const configuredAgent = await raceAbort(
@@ -446,20 +451,23 @@ async function loadTurnAgent(
  * Runtime has already summarized.
  */
 export async function loadTurnContext(
-  dependencies: Pick<TurnPreparationDependencies, 'store'>,
+  dependencies: Pick<TurnPreparationDependencies, 'store'> &
+    Partial<Pick<TurnPreparationDependencies, 'runtime'>>,
   sessionId: string,
   signal: AbortSignal,
   /** A retry skips the answer it replaces: that summary describes discarded content. */
   excludeCheckpointMessageId?: string,
   through?: string | null,
-  options?: { includeReferencedFiles?: boolean },
+  options?: { includeReferencedFiles?: boolean; promptMode?: 'managed' | 'raw' },
 ): Promise<{
   storedTurnContext: StoredRuntimeTurnContext;
   runtimeContextCheckpoint: RuntimeContextCheckpoint | null;
   contextTokensStale: boolean;
 }> {
+  const { promptMode = 'managed', ...storeOptions } = options ?? {};
+  const hasStoreOptions = storeOptions.includeReferencedFiles !== undefined;
   const storedContextCandidate = await raceAbort(
-    options
+    hasStoreOptions
       ? dependencies.store.getLatestContextCheckpoint(
           sessionId,
           excludeCheckpointMessageId,
@@ -476,14 +484,23 @@ export async function loadTurnContext(
   const checkpointValidation = storedContextCandidate
     ? validateRuntimeContextCheckpointCandidate(storedContextCandidate.checkpoint)
     : null;
-  const requestedCheckpoint = checkpointValidation?.checkpoint ?? null;
+  const checkpointIncompatible = Boolean(
+    checkpointValidation?.checkpoint &&
+    dependencies.runtime?.isContextCheckpointCompatible?.(
+      checkpointValidation.checkpoint,
+      promptMode,
+    ) === false,
+  );
+  const requestedCheckpoint = checkpointIncompatible
+    ? null
+    : (checkpointValidation?.checkpoint ?? null);
   const storedTurnContext = await raceAbort(
-    options
+    hasStoreOptions
       ? dependencies.store.loadRuntimeTurnContext(
           sessionId,
           requestedCheckpoint?.anchorTurnId ?? null,
           through,
-          { ...options, signal },
+          { ...storeOptions, signal },
         )
       : dependencies.store.loadRuntimeTurnContext(
           sessionId,
@@ -517,6 +534,7 @@ export async function loadTurnContext(
     contextTokensStale:
       resolvedCheckpoint === null &&
       (runtimeContextIssue !== null ||
+        checkpointIncompatible ||
         excludeCheckpointMessageId !== undefined ||
         hasPriorCompaction),
   };
@@ -594,14 +612,12 @@ export async function prepareDurableTurn(
   options?: {
     hasMessages?: boolean;
     recovering?: boolean;
+    preloadedAgent?: LoadedTurnAgent;
   },
 ): Promise<TurnPlan> {
-  const { session, configuredAgent } = await loadTurnAgent(
-    dependencies,
-    parsed,
-    signal,
-    workspaceFolderId,
-  );
+  const { session, configuredAgent } =
+    options?.preloadedAgent ??
+    (await loadTurnAgent(dependencies, parsed, signal, workspaceFolderId));
   return prepareResolvedTurn(
     dependencies,
     parsed,
@@ -646,10 +662,34 @@ export async function prepareQueuedTurn(
   const requestedModel = overrides.modelId
     ? parseUniqueModelId(overrides.modelId)
     : configuredAgent.model;
-  assertMinimalModeRequestSupported(configuredAgent, parsed);
+  assertModeRequestSupported(configuredAgent, parsed);
 
   const { model, options } = activeConfiguration;
   const isImage = activeConfiguration.kind === 'image';
+  const activePromptMode = activeConfiguration.promptMode ?? 'managed';
+  if (
+    configuredAgent.mode === 'pure' &&
+    (isImage ||
+      activePromptMode !== 'raw' ||
+      activeConfiguration.tools.length > 0 ||
+      activeConfiguration.mcpNamespaces?.length ||
+      activeConfiguration.initialInstructions?.length)
+  ) {
+    fail('SESSION_BUSY', 'Wait for the current turn before switching to pure mode.', true);
+  }
+  if (
+    configuredAgent.mode === 'pure' &&
+    activeConfiguration.instructions !== configuredAgent.instructions.trim()
+  ) {
+    fail(
+      'SESSION_BUSY',
+      'Wait for the current turn before changing instructions in pure mode.',
+      true,
+    );
+  }
+  if (configuredAgent.mode !== 'pure' && activePromptMode === 'raw') {
+    fail('SESSION_BUSY', 'Wait for the current turn before leaving pure mode.', true);
+  }
   if (
     configuredAgent.mode === 'minimal' &&
     (isImage ||
@@ -819,7 +859,7 @@ export async function prepareResolvedTurn(
       'CAPABILITY_UNSUPPORTED',
       'Multi-model replies support chat models without Skills or image generation.',
     );
-  assertMinimalModeRequestSupported(agent, parsed);
+  assertModeRequestSupported(agent, parsed);
   const usageAttribution = createTurnUsageAttribution(agent);
   const runtime = dependencies.runtime;
   const { availableFiles, inputFiles, parts } = await resolveTurnManagedInput(
@@ -880,8 +920,11 @@ export async function prepareResolvedTurn(
   if (imageGeneration) {
     if (scope.readOnlyTools)
       fail('CAPABILITY_UNSUPPORTED', 'Multi-model replies do not support image generation.');
-    if (agent.mode === 'minimal') {
-      fail('CAPABILITY_UNSUPPORTED', 'Minimal mode requires a chat model.');
+    if (agent.mode !== 'standard') {
+      fail(
+        'CAPABILITY_UNSUPPORTED',
+        `${agent.mode === 'pure' ? 'Pure' : 'Minimal'} mode requires a chat model.`,
+      );
     }
     if (parsed.skillIds?.length || parsed.skillAction)
       fail('CAPABILITY_UNSUPPORTED', 'Skills cannot be used with image generation.');
@@ -1222,9 +1265,17 @@ export async function prepareResolvedTurn(
         : tool,
     );
   }
-  const webTools = runtime.descriptor.capabilities.tools
+  const resolvedWebTools = runtime.descriptor.capabilities.tools
     ? await raceAbort(Promise.resolve(dependencies.webTools?.()), signal)
     : undefined;
+  const webTools =
+    resolvedWebTools && agent.mode === 'pure'
+      ? {
+          modelTools: resolvedWebTools.modelTools,
+          clientSearchAvailable: false,
+          clientFetchAvailable: false,
+        }
+      : resolvedWebTools;
   const inferenceSnapshot = createAgentInferenceSnapshot({
     model: await resolveTurnInferenceModel(dependencies, agent.model, signal),
     options: agent.options,
@@ -1320,15 +1371,17 @@ function resolveTurnOverrides(
   };
 }
 
-function assertMinimalModeRequestSupported(
+function assertModeRequestSupported(
   agent: AgentDefinition,
   parsed: AgentSubmitMessageInput | AgentStartSessionInput,
 ) {
-  if (agent.mode === 'minimal' && (parsed.skillIds?.length || parsed.skillAction)) {
-    fail('CAPABILITY_UNSUPPORTED', 'Minimal mode does not support Skills.');
+  if (agent.mode === 'standard') return;
+  const label = agent.mode === 'pure' ? 'Pure' : 'Minimal';
+  if (parsed.skillIds?.length || parsed.skillAction) {
+    fail('CAPABILITY_UNSUPPORTED', `${label} mode does not support Skills.`);
   }
-  if (agent.mode === 'minimal' && parsed.imageGeneration) {
-    fail('CAPABILITY_UNSUPPORTED', 'Minimal mode does not support image generation.');
+  if (parsed.imageGeneration) {
+    fail('CAPABILITY_UNSUPPORTED', `${label} mode does not support image generation.`);
   }
 }
 
