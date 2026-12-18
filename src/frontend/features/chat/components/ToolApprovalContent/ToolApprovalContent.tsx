@@ -1,19 +1,12 @@
 import FileTextIcon from '@cherrystudio/app-icons/icons/file-text';
 import ImageIcon from '@cherrystudio/app-icons/icons/image';
-import {
-  BottomSheet,
-  Button,
-  Section,
-  Typography,
-  InteractionCard,
-} from '@cherrystudio/ui/components';
+import { Button, Section, Typography, InteractionCard } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
-import { type ReactNode, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import { MessageDetailValue } from '@/frontend/components/MessageDetail';
-import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
 import {
   DESKTOP_DISPATCH_MAX_TEXT_LENGTH,
   type DesktopDispatchApprovalInput,
@@ -22,7 +15,6 @@ import {
 import { CreateSkillInputSchema } from '@/shared/data/types/skill';
 import { readableDesktopTargetName } from '@/shared/utils/desktopTaskPipModel';
 
-const ignoreClose = () => undefined;
 const DESKTOP_BRIEF_PREVIEW_LENGTH = 800;
 
 export type PendingToolApproval = {
@@ -36,114 +28,6 @@ export type ToolApprovalRespondInput = {
   approvalId: string;
   approved: boolean;
 };
-
-type ToolApprovalSheetProps = {
-  approvals: readonly PendingToolApproval[];
-  isOpen: boolean;
-  canRespond?: boolean;
-  canApprove?: boolean;
-  children?: ReactNode;
-  onRespond: (input: ToolApprovalRespondInput) => Promise<void>;
-};
-
-/** Shows one tool approval at a time, regardless of its source. */
-export function ToolApprovalSheet({
-  approvals,
-  isOpen,
-  canRespond = true,
-  canApprove = true,
-  children,
-  onRespond,
-}: ToolApprovalSheetProps) {
-  const { t } = useTranslation();
-  // Keep the last request mounted during the sheet's close animation.
-  const [lastApproval, setLastApproval] = useState<PendingToolApproval | undefined>(approvals[0]);
-  const [response, setResponse] = useState({
-    approvalId: approvals[0]?.approvalId,
-    isSubmitting: false,
-  });
-  const submitting = useRef(new Set<string>());
-  if (approvals[0] && approvals[0] !== lastApproval) {
-    setLastApproval(approvals[0]);
-  }
-  if (approvals[0] && approvals[0].approvalId !== response.approvalId) {
-    setResponse({
-      approvalId: approvals[0].approvalId,
-      isSubmitting: false,
-    });
-  }
-  const approval = approvals[0] ?? lastApproval;
-
-  if (!approval) {
-    return null;
-  }
-
-  const isCurrent = isOpen && approvals[0]?.approvalId === approval.approvalId;
-  const canDecide = isCurrent && canRespond && !response.isSubmitting;
-  const titleKey = getBuiltInToolTitleKey(approval.toolName ?? '');
-  const isSkillApproval =
-    approval.toolName === 'create_skill' || approval.toolName === 'install_skill';
-  const isDesktopDispatch = approval.toolName === 'desktop_dispatch_task';
-  const desktopDispatchInvalid =
-    isDesktopDispatch && !DesktopDispatchApprovalInputSchema.safeParse(approval.input).success;
-  const effectiveCanApprove = canApprove && !desktopDispatchInvalid;
-  const approveLabel =
-    approval.toolName === 'create_skill'
-      ? t('skills.create.name')
-      : approval.toolName === 'install_skill'
-        ? t('skills.candidate.install')
-        : isDesktopDispatch
-          ? t('desktopDispatch.approval.confirm')
-          : t('chat.tool.approval.continue');
-  const submit = async (approved: boolean) => {
-    const { approvalId } = approval;
-    if (!canDecide || (approved && !effectiveCanApprove) || submitting.current.has(approvalId)) {
-      return;
-    }
-    submitting.current.add(approvalId);
-    setResponse((current) => ({ ...current, isSubmitting: true }));
-    try {
-      await onRespond({ approvalId, approved });
-    } finally {
-      submitting.current.delete(approvalId);
-      setResponse((current) =>
-        current.approvalId === approvalId ? { ...current, isSubmitting: false } : current,
-      );
-    }
-  };
-
-  return (
-    <BottomSheet
-      dismissible={false}
-      footer={
-        <ToolApprovalSheetActions
-          canRespond={canDecide}
-          canApprove={effectiveCanApprove}
-          isSubmitting={response.isSubmitting}
-          approveLabel={approveLabel}
-          denyLabel={t(isSkillApproval ? 'common.cancel' : 'chat.tool.approval.deny')}
-          onRespond={(approved) => void submit(approved)}
-        />
-      }
-      onClose={ignoreClose}
-      headerAction={
-        approvals.length > 1 ? (
-          <Typography.Compact tone="subtle">
-            {t('chat.tool.approval.pendingCount', { count: approvals.length })}
-          </Typography.Compact>
-        ) : undefined
-      }
-      open={isOpen}
-      size={approval.toolName === 'create_skill' || isDesktopDispatch ? 'large' : 'medium'}
-      title={titleKey ? t(titleKey) : approval.displayName}
-    >
-      <InteractionCard.SheetBody key={approval.approvalId} layout="approval">
-        <ToolApprovalContent approval={approval} />
-        {children}
-      </InteractionCard.SheetBody>
-    </BottomSheet>
-  );
-}
 
 export function ToolApprovalContent({ approval }: { approval: PendingToolApproval }) {
   const { t } = useTranslation();
@@ -311,41 +195,5 @@ function ToolApprovalArguments({
     >
       <MessageDetailValue title={t('chat.tool.arguments')} value={value} />
     </InteractionCard.Details>
-  );
-}
-
-function ToolApprovalSheetActions({
-  canRespond,
-  canApprove,
-  isSubmitting,
-  approveLabel,
-  denyLabel,
-  onRespond,
-}: {
-  canRespond: boolean;
-  canApprove: boolean;
-  isSubmitting: boolean;
-  approveLabel: string;
-  denyLabel: string;
-  onRespond: (approved: boolean) => void;
-}) {
-  return (
-    <Inline align="stretch" gap="item">
-      <ContentStack size="fill">
-        <Button disabled={!canRespond} onPress={() => onRespond(false)} variant="secondary">
-          <Button.Label>{denyLabel}</Button.Label>
-        </Button>
-      </ContentStack>
-      <ContentStack size="fill">
-        <Button
-          disabled={!canRespond || !canApprove}
-          loading={isSubmitting}
-          onPress={() => onRespond(true)}
-          variant="default"
-        >
-          <Button.Label>{approveLabel}</Button.Label>
-        </Button>
-      </ContentStack>
-    </Inline>
   );
 }

@@ -11,7 +11,7 @@ import { DesktopDispatchApprovalInputSchema } from '@/shared/data/types/desktopD
 import { CreateSkillInputSchema } from '@/shared/data/types/skill';
 import { readableDesktopTargetName } from '@/shared/utils/desktopTaskPipModel';
 
-import type { PendingToolApproval } from '../ToolApprovalSheet';
+import type { PendingToolApproval } from '../ToolApprovalContent';
 
 export type DockPreviewSummary = {
   kind: 'code' | 'summary';
