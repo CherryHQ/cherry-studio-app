@@ -5561,6 +5561,7 @@ function isCompletedAgentMessagePart(part: AgentMessagePart): boolean {
     case 'file':
     case 'source-url':
     case 'data-search-suggestions':
+    case 'data-scheduled-run-report':
     case 'data-error':
       return true;
   }

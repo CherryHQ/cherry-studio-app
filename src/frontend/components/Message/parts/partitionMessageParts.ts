@@ -125,7 +125,10 @@ export function partitionMessageParts(
       return;
     }
 
-    if (part.type === 'data-compaction-anchor' && part.data.phase !== 'in-loop') {
+    if (
+      (part.type === 'data-compaction-anchor' && part.data.phase !== 'in-loop') ||
+      part.type === 'data-scheduled-run-report'
+    ) {
       boundaries.push({ index, kind: 'part', part });
       return;
     }
@@ -185,6 +188,7 @@ function findResultTextStartIndex(parts: readonly CherryMessagePart[]): number |
       part.type === 'data-search-suggestions' ||
       part.type === 'data-error' ||
       part.type === 'data-compaction-anchor' ||
+      part.type === 'data-scheduled-run-report' ||
       (part.type === 'file' && startIndex === undefined) ||
       isInvisiblePart(part)
     ) {

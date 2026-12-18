@@ -10,6 +10,7 @@ import { ErrorPart } from './ErrorPart';
 import { FilePart } from './FilePart';
 import type { MessagePartRenderMode } from './MessageParts';
 import { ReasoningPart } from './ReasoningPart';
+import { ScheduledRunReportPart } from './ScheduledRunReportPart';
 import { SourceUrlPart } from './SourceUrlPart';
 import { TextPart } from './TextPart';
 import { ToolPartRenderer } from './tools/ToolPartRenderer';
@@ -55,6 +56,8 @@ export const MessagePartRenderer = memo(function MessagePartRenderer({
   switch (part.type) {
     case 'data-compaction-anchor':
       return <CompactionAnchorPart data={part.data} />;
+    case 'data-scheduled-run-report':
+      return <ScheduledRunReportPart data={part.data} />;
     case 'text':
       return (
         <TextPart

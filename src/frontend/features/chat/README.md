@@ -88,9 +88,9 @@ are submitted as file parts and stay separate from the text draft; text controls
 
 ## Local and remote presentation
 
-`remote/RemoteTaskSessionScreen` verifies membership in the selected scheduled task before
-mounting the shared remote chat with its existing Session. Its composer sends follow-ups to that
-Session and its header keeps the Agent fixed. The task list belongs to `remoteTask/`.
+`remote/RemoteTaskSessionScreen` opens an existing desktop conversation from the scheduled-task
+route and mounts the shared remote chat with its composer. Its header keeps the task's Agent fixed.
+The task list belongs to `remoteTask/`.
 
 `remote/RemoteChatScreen` keeps the `/remote` route, page frame, header and composer layout. It
 retains a desktop ConversationSource, opens a route Session through the remote-only hooks in

@@ -67,6 +67,13 @@ export interface CompactionAnchorData {
 
 export type CompactionAnchorPartData = CompactionAnchorData;
 
+export interface ScheduledRunReportData {
+  taskId: string;
+  taskName?: string;
+  runId: string;
+  firedAt: string;
+}
+
 export interface CodePartData {
   content: string;
   language: string;
@@ -77,6 +84,7 @@ export type CherryDataPartTypes = {
   code: CodePartData;
   compact: CompactPartData;
   'compaction-anchor': CompactionAnchorPartData;
+  'scheduled-run-report': ScheduledRunReportData;
   error: ErrorPartData;
   translation: TranslationPartData;
   video: VideoPartData;
