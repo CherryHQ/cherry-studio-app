@@ -4,7 +4,7 @@ import {
   useComposerExpansion,
   useToast,
 } from '@cherrystudio/ui/components';
-import { ConversationFrame } from '@cherrystudio/ui/layout';
+import { ContentStack, ConversationFrame } from '@cherrystudio/ui/layout';
 import {
   type ComponentProps,
   memo,
@@ -51,6 +51,7 @@ type ConversationInteractionHostProps = {
   composerDockProps: Omit<ComponentProps<typeof ComposerDock>, 'children'>;
   extraPendingCount?: number;
   onComposerHiddenChange?: (hidden: boolean) => void;
+  overlayHeader?: ReactNode;
   isSheet?: boolean;
   sessionId?: string;
   snapshot: ConversationInteractionSnapshot;
@@ -135,6 +136,7 @@ export const ConversationInteractionHost = memo(function ConversationInteraction
   extraPendingCount = 0,
   isSheet = false,
   onComposerHiddenChange,
+  overlayHeader,
   sessionId,
   snapshot,
   sourceLabel,
@@ -284,6 +286,7 @@ export const ConversationInteractionHost = memo(function ConversationInteraction
           onFailuresConsumed={handleFailuresConsumed}
           onHeightChange={handleExpandedDockHeightChange}
           onOverlayChange={handleOverlayChange}
+          overlayHeader={overlayHeader}
           snapshot={snapshot}
           sourceLabel={sourceLabel}
         />
@@ -298,6 +301,7 @@ function ActiveConversationInteractionOverlay({
   onFailuresConsumed,
   onHeightChange,
   onOverlayChange,
+  overlayHeader,
   snapshot,
   sourceLabel,
 }: {
@@ -308,6 +312,7 @@ function ActiveConversationInteractionOverlay({
   ) => void;
   onHeightChange: (height: number) => void;
   onOverlayChange: (state: DockOverlayState) => void;
+  overlayHeader?: ReactNode;
   snapshot: ConversationInteractionSnapshot;
   sourceLabel?: string;
 }) {
@@ -788,5 +793,16 @@ function ActiveConversationInteractionOverlay({
 
   useLayoutEffect(() => () => onOverlayChange(INACTIVE_OVERLAY), [onOverlayChange]);
 
-  return <InteractionCard.Overlay>{activeDockNode}</InteractionCard.Overlay>;
+  return (
+    <InteractionCard.Overlay>
+      {showExpandedDock && overlayHeader ? (
+        <ContentStack gap="compact" pointerEvents="box-none">
+          {overlayHeader}
+          {activeDockNode}
+        </ContentStack>
+      ) : (
+        activeDockNode
+      )}
+    </InteractionCard.Overlay>
+  );
 }

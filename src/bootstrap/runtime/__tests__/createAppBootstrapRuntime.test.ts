@@ -15,7 +15,7 @@ jest.mock('@/backend/services/appUpdate/runningUpdate', () => ({
 }));
 
 const mockBackend = { kind: 'backend' };
-const mockAgentHostDependencies = { configureVoice: jest.fn() };
+const mockAgentHostDependencies = { configureSwarm: jest.fn(), configureVoice: jest.fn() };
 const mockDataApiDependencies = { kind: 'data-api-dependencies' };
 const mockDataApi = { kind: 'data-api' };
 const mockDataApiHandlers = { kind: 'handlers' };
@@ -32,6 +32,7 @@ const mockAgent = {
   interrupt: jest.fn(async (_reason: Error) => {}),
   hasPendingStorageWork: () => false,
   configureSkills: jest.fn(),
+  configureSwarm: jest.fn(),
   getSessionStatusIds: jest.fn(() => ['session']),
 };
 const mockAgentRuntime = { kind: 'agent-runtime' };
@@ -126,6 +127,7 @@ const mockServices = {
 const mockInitializeAppRuntime = jest.fn(async (_services: unknown) => undefined);
 const mockDisposeSystemEntry = jest.fn(async () => {});
 const mockDisposeSkills = jest.fn(async () => {});
+const mockDisposeSwarm = jest.fn(async () => {});
 const mockDisposeVoice = jest.fn(async () => {});
 const mockDisposeAppUpdate = jest.fn(async () => {});
 const mockDisposeAgentTemplates = jest.fn(async () => {});
@@ -146,6 +148,7 @@ const mockCreateBackend = jest.fn((_services: unknown, _dependencies: object) =>
   dataApiDependencies: mockDataApiDependencies,
   disposeSystemEntry: mockDisposeSystemEntry,
   disposeSkills: mockDisposeSkills,
+  disposeSwarm: mockDisposeSwarm,
   disposeVoice: mockDisposeVoice,
   disposeAppUpdate: mockDisposeAppUpdate,
   disposeAgentTemplates: mockDisposeAgentTemplates,

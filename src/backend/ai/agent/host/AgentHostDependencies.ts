@@ -70,6 +70,7 @@ import {
 } from '../tools/builtInToolSource';
 import type { FileLibraryTrashAccess } from '../tools/fileLibraryManagementTools';
 import { createAgentRuntimeToolResolver } from '../tools/runtimeTools';
+import type { SwarmToolAccess } from '../tools/swarm';
 import { type AgentDefinitionSource, createAgentTableDefinitionSource } from './agentDefinitions';
 import { createAgentImageGeneration } from './agentImageGeneration';
 import { AgentSessionNaming } from './AgentSessionNaming';
@@ -271,9 +272,15 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
   }
 
   private voice: VoiceModule | undefined;
+  private swarm: SwarmToolAccess | undefined;
 
   configureVoice(voice: VoiceModule): void {
     this.voice = voice;
+    this.lazyTools = undefined;
+  }
+
+  configureSwarm(swarm: SwarmToolAccess): void {
+    this.swarm = swarm;
     this.lazyTools = undefined;
   }
 
@@ -285,6 +292,7 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
         servers: mcpServerService,
         files: fileContent,
       },
+      swarm: this.swarm,
       voice: this.voice,
       ai: this.aiService,
       model: modelService,

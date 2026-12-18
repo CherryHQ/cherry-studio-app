@@ -51,6 +51,7 @@ export type BackendComposition = {
   hasPendingDeepseekImport(): boolean;
   disposeDeepseekImport(): Promise<void>;
   disposeSkills(): Promise<void>;
+  disposeSwarm(): Promise<void>;
   disposeSystemEntry(): Promise<void>;
   disposeVoice(): Promise<void>;
   disposeAppUpdate(): Promise<void>;
@@ -75,7 +76,7 @@ function deferModule<T>(create: () => T) {
 export function createBackend(
   services: BackendServices,
   infrastructure: {
-    agentHostDependencies: Pick<AgentHostDependencies, 'configureVoice'>;
+    agentHostDependencies: Pick<AgentHostDependencies, 'configureSwarm' | 'configureVoice'>;
     backgroundExecution: BackgroundExecutionModule;
     dbService: DbService;
     resourceScopes: ResourceScopeCoordinator;
@@ -513,6 +514,14 @@ export function createBackend(
     });
   });
 
+  const getSwarm = deferModule(() => {
+    const {
+      FileSwarmStore,
+      SwarmService,
+    }: typeof import('@/backend/services/swarm') = require('@/backend/services/swarm');
+    return new SwarmService(new FileSwarmStore());
+  });
+
   let configuredAgent: MobileAgentHost | undefined;
   const acceptingListeners = new Set<() => void>();
   const notifyAccepting = () => {
@@ -522,8 +531,11 @@ export function createBackend(
     if (configuredAgent) return configuredAgent;
     getLanguageServing();
     const agent = services.agent;
+    const swarm = getSwarm();
     agent.configureSkills(getSkills());
+    agent.configureSwarm(swarm);
     infrastructure.agentHostDependencies.configureVoice(voice);
+    infrastructure.agentHostDependencies.configureSwarm(swarm);
     configuredAgent = agent;
     agent.subscribeAccepting(notifyAccepting);
     if (agent.isAccepting()) notifyAccepting();
@@ -669,6 +681,7 @@ export function createBackend(
     disposeUuRemote: () => getUuRemote.peek()?.dispose() ?? Promise.resolve(),
     disposeDiagnostics: () => getDiagnostics.peek()?.dispose() ?? Promise.resolve(),
     disposeDeepseekImport: () => getDeepseekImport.peek()?.dispose() ?? Promise.resolve(),
+    disposeSwarm: () => getSwarm.peek()?.dispose() ?? Promise.resolve(),
     hasPendingDeepseekImport: () => getDeepseekImport.peek()?.hasPendingStorageWork() ?? false,
     disposeSystemEntry: () => getSystemEntry.peek()?.dispose() ?? Promise.resolve(),
     hasPendingSkillStorageWork: () => skillStorageWrites.size > 0,
@@ -755,6 +768,7 @@ export function createBackend(
       get skills() {
         return getSkills();
       },
+      swarm: createLazyServicePort<Backend['swarm']>(getSwarm),
       translation: createLazyServicePort<Backend['translation']>(getTranslation),
       get webSearch() {
         return services.webSearch;
