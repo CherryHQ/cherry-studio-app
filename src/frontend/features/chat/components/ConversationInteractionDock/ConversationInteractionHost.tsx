@@ -30,7 +30,7 @@ import type { InteractionForm, InteractionQuestion } from '@/shared/contracts/in
 import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
 
 import type { FormSubmission } from '../RemoteInteractionSheet/useRemoteInteractionForm';
-import type { ToolApprovalRespondInput } from '../ToolApprovalSheet';
+import type { ToolApprovalRespondInput } from '../ToolApprovalContent';
 import type {
   QuestionFormAnswer,
   QuestionFormQuestion,
