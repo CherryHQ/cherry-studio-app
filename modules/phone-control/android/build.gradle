@@ -1,0 +1,38 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.phonecontrol'
+version = '1.0.0'
+
+android {
+  namespace 'expo.modules.phonecontrol'
+  buildFeatures {
+    aidl true
+  }
+  defaultConfig {
+    consumerProguardFiles 'proguard-rules.pro'
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+// The app also needs these repositories when it resolves the module's runtime classpath.
+rootProject.allprojects {
+  repositories {
+    maven {
+      url 'https://jitpack.io'
+      content {
+        includeGroup 'com.github.MuntashirAkon'
+        includeGroup 'com.github.MuntashirAkon.spake2-java'
+      }
+    }
+  }
+}
+
+dependencies {
+  implementation 'com.github.MuntashirAkon:libadb-android:3.1.1'
+  implementation 'org.bouncycastle:bcprov-jdk15to18:1.81'
+  implementation 'org.conscrypt:conscrypt-android:2.5.3'
+}

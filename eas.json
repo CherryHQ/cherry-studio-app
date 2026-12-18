@@ -11,7 +11,8 @@
       "node": "24.19.0",
       "pnpm": "12.2.1",
       "env": {
-        "PROFILE": "development"
+        "PROFILE": "development",
+        "PHONE_CONTROL_APK_ENABLED": "true"
       },
       "android": {
         "buildType": "apk",
@@ -36,7 +37,8 @@
       "node": "24.19.0",
       "pnpm": "12.2.1",
       "env": {
-        "PROFILE": "preview"
+        "PROFILE": "preview",
+        "PHONE_CONTROL_APK_ENABLED": "true"
       },
       "android": {
         "buildType": "apk",
@@ -56,7 +58,7 @@
       },
       "android": {
         "channel": "production-apk",
-        "env": { "APK_UPDATES_ENABLED": "true" },
+        "env": { "APK_UPDATES_ENABLED": "true", "PHONE_CONTROL_APK_ENABLED": "true" },
         "buildType": "apk",
         "withoutCredentials": false,
         "credentialsSource": "remote",
@@ -72,7 +74,11 @@
       "extends": "production",
       "android": {
         "channel": "production-domestic-stores",
-        "env": { "APK_UPDATES_ENABLED": "false", "DOMESTIC_STORES_ENABLED": "true" }
+        "env": {
+          "APK_UPDATES_ENABLED": "false",
+          "DOMESTIC_STORES_ENABLED": "true",
+          "PHONE_CONTROL_APK_ENABLED": "false"
+        }
       }
     },
     "production-google-play": {
@@ -82,7 +88,7 @@
       },
       "android": {
         "channel": "production-google-play",
-        "env": { "APK_UPDATES_ENABLED": "false" },
+        "env": { "APK_UPDATES_ENABLED": "false", "PHONE_CONTROL_APK_ENABLED": "false" },
         "buildType": "app-bundle",
         "gradleCommand": ":app:bundleRelease -PreactNativeArchitectures=arm64-v8a -Dorg.gradle.jvmargs=-Xmx8192m"
       }
@@ -95,7 +101,7 @@
       },
       "android": {
         "channel": "test-apk",
-        "env": { "APK_UPDATES_ENABLED": "false" }
+        "env": { "APK_UPDATES_ENABLED": "false", "PHONE_CONTROL_APK_ENABLED": "true" }
       },
       "ios": {
         "channel": "test-ios"
@@ -109,7 +115,7 @@
       },
       "android": {
         "channel": "test-google-play",
-        "env": { "APK_UPDATES_ENABLED": "false" }
+        "env": { "APK_UPDATES_ENABLED": "false", "PHONE_CONTROL_APK_ENABLED": "false" }
       },
       "ios": {
         "channel": "test-ios"

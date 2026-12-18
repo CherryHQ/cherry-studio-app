@@ -459,6 +459,15 @@ describe('buildAgentSystemPrompt', () => {
   });
 });
 
+test('maps the installed package name to the required background phone task argument', () => {
+  const prompt = buildAgentSystemPrompt({
+    agentInstructions: '',
+    appLanguage: 'en-US',
+    tools: [tool('phone_list_apps'), tool('phone_run_task')],
+  });
+  expect(prompt).toMatch(/phone_list_apps.*packageName.*package_name.*background mode/i);
+});
+
 test('local standard language replies advertise the native catalog even without tools', () => {
   const context = { agentInstructions: '', appLanguage: 'en-US', tools: [] } as const;
   const prompt = buildAgentSystemPrompt(context);

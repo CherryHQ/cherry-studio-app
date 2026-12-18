@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { RouteHeader } from '@/frontend/appShell/header';
 import { useRootNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
 
-import { BuiltinToolGroup } from '../components/BuiltinToolGroup';
+import { BuiltinToolGroup } from './components/BuiltinToolGroup';
 
 export function BuiltinToolListScreen() {
   const { t } = useTranslation();

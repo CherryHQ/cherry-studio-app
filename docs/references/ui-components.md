@@ -14,6 +14,7 @@ feature component into the package.
 | Session or route identity, branch relationships, permissions and persistence | `Drawer`, `Toolbar` and `NavigationDock` handle gesture cancellation, measured labels and placement. |
 | Ordered messages, a persisted anchor and the selected answer | `TranscriptList` and `AnswerCarousel` own visible geometry, scroll following, reader presentation and selection. |
 | Image resources, lineage, selected node and actions | `Gallery`, `MediaBoard`, `MediaWorkspace` and `AnnotatedImage` handle camera bounds, zoom, hit testing and focus presentation. |
+| Screenshot, display coordinates, preview state and actions | `GestureTargetPreview` scales the gesture with the image. `FloatingPreviewDock` positions the preview above the composer and separates thumbnail activation from expansion. |
 | Persisted preferences and current system settings | The UI package resolves color, materials, live motion eligibility and platform fallback. A transient motion restriction must leave the saved choice intact. |
 
 Application services, navigation modules and domain types stay outside the package. Native routes,

@@ -2,17 +2,23 @@ import type { LucideIconComponent } from '@cherrystudio/app-icons';
 import FileTextIcon from '@cherrystudio/app-icons/icons/file-text';
 import ImageIcon from '@cherrystudio/app-icons/icons/image';
 import LinkIcon from '@cherrystudio/app-icons/icons/link';
+import NavDevicesIcon from '@cherrystudio/app-icons/icons/nav-devices';
 import SearchIcon from '@cherrystudio/app-icons/icons/search';
 
 import type { WebSearchCapability } from '@/shared/data/types/webSearch';
 
-export type BuiltinToolId = 'fetchUrls' | 'webSearch' | 'documentParser' | 'ocr';
+export type BuiltinToolId = 'fetchUrls' | 'webSearch' | 'documentParser' | 'ocr' | 'phoneControl';
 
 type BuiltinTool = {
   capability?: WebSearchCapability;
   glyph: LucideIconComponent;
   nameKey: `plugins.builtinTools.${BuiltinToolId}.name`;
-  pathname: '/tools/fetch-urls' | '/tools/web-search' | '/tools/document-parser' | '/tools/ocr';
+  pathname:
+    | '/tools/fetch-urls'
+    | '/tools/web-search'
+    | '/tools/document-parser'
+    | '/tools/ocr'
+    | '/tools/phone-control';
   providerLabelKey?:
     | 'settings.websearch.fetchUrlsProvider'
     | 'settings.websearch.provider.selection';
@@ -49,6 +55,12 @@ export const BUILTIN_TOOLS = {
     pathname: '/tools/ocr',
     summaryKey: 'plugins.builtinTools.ocr.summary',
   },
+  phoneControl: {
+    glyph: NavDevicesIcon,
+    nameKey: 'plugins.builtinTools.phoneControl.name',
+    pathname: '/tools/phone-control',
+    summaryKey: 'plugins.builtinTools.phoneControl.summary',
+  },
 } as const satisfies Record<BuiltinToolId, BuiltinTool>;
 
 export const BUILTIN_TOOL_IDS = [
@@ -56,4 +68,5 @@ export const BUILTIN_TOOL_IDS = [
   'fetchUrls',
   'documentParser',
   'ocr',
+  'phoneControl',
 ] as const satisfies readonly BuiltinToolId[];

@@ -12,7 +12,7 @@ import {
   requestForegroundPermissionsAsync,
 } from 'expo-location';
 import { getPermissionsAsync, requestPermissionsAsync } from 'expo-media-library';
-import { Linking, Platform } from 'react-native';
+import { Linking, PermissionsAndroid, Platform } from 'react-native';
 
 import {
   canRequestDevicePermission,
@@ -150,6 +150,17 @@ export class DevicePermissions implements PermissionsModule {
   ): Promise<PermissionStatuses> {
     const unique = [...new Set(scopes)];
     return this.runWithSystemPrompt(() => this.requestPermissions(unique, signal, options), signal);
+  }
+
+  async requestAndroidNotificationAccess(signal?: AbortSignal): Promise<boolean> {
+    if (Platform.OS !== 'android') return false;
+    if (Number(Platform.Version) < 33) return true;
+    return this.runWithSystemPrompt(async () => {
+      const permission = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
+      if (await PermissionsAndroid.check(permission)) return true;
+      signal?.throwIfAborted();
+      return (await PermissionsAndroid.request(permission)) === PermissionsAndroid.RESULTS.GRANTED;
+    }, signal);
   }
 
   requestLocalNetworkAccess(signal?: AbortSignal): Promise<void> {

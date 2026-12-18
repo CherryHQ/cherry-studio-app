@@ -968,6 +968,7 @@ describe('turn preparation', () => {
     expect(harness.getSystemTools).toHaveBeenCalledWith({
       workspaceFolderId: null,
       sessionId: SESSION_ID,
+      provenance: { origin: 'ui', attendance: 'interactive' },
       agentId: AGENT.id,
       askUser: harness.askUser,
       model: OVERRIDE_MODEL,

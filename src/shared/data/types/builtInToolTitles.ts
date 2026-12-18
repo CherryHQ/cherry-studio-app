@@ -80,6 +80,8 @@ export const BUILT_IN_TOOL_TITLE_KEYS = {
   reminder_list_collections: 'chat.builtinTool.reminders.listLists',
   reminder_list_items: 'chat.builtinTool.reminders.list',
   reminder_update_item: 'chat.builtinTool.reminders.update',
+  phone_list_apps: 'tools.builtIn.phoneListApps',
+  phone_run_task: 'tools.builtIn.phoneRunTask',
   location_get_current: 'chat.builtinTool.location.current',
   health_list_data_types: 'chat.builtinTool.health.listDataTypes',
   health_query_data: 'chat.builtinTool.health.queryData',

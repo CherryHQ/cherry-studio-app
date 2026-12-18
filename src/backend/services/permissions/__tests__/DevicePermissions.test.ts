@@ -2,7 +2,7 @@ import * as Calendar from 'expo-calendar';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import * as MediaLibrary from 'expo-media-library';
-import { Platform } from 'react-native';
+import { PermissionsAndroid, Platform } from 'react-native';
 
 import type { DevicePermissionStatus, HealthDataType } from '@/shared/contracts';
 
@@ -80,6 +80,54 @@ describe('DevicePermissions', () => {
   afterEach(() => {
     Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatform });
     Object.defineProperty(Platform, 'Version', { configurable: true, value: originalVersion });
+  });
+
+  describe('Android notification access', () => {
+    const permission = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
+
+    beforeEach(() => {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+      Object.defineProperty(Platform, 'Version', { configurable: true, value: 33 });
+      jest.spyOn(PermissionsAndroid, 'check').mockResolvedValue(true);
+      jest.spyOn(PermissionsAndroid, 'request').mockResolvedValue('denied');
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    test('older Android opens settings without requesting notification access', async () => {
+      Object.defineProperty(Platform, 'Version', { configurable: true, value: 32 });
+      await expect(service.requestAndroidNotificationAccess()).resolves.toBe(true);
+      expect(PermissionsAndroid.check).not.toHaveBeenCalled();
+      expect(PermissionsAndroid.request).not.toHaveBeenCalled();
+    });
+
+    test('keeps previously granted notification access without a prompt', async () => {
+      await expect(service.requestAndroidNotificationAccess()).resolves.toBe(true);
+      expect(PermissionsAndroid.check).toHaveBeenCalledWith(permission);
+      expect(PermissionsAndroid.request).not.toHaveBeenCalled();
+    });
+
+    test('waits for other system prompts and reports a notification refusal', async () => {
+      const finish = createDeferred();
+      const previous = service.runWithSystemPrompt(() => finish.promise);
+      jest.mocked(PermissionsAndroid.check).mockResolvedValueOnce(false);
+      const access = service.requestAndroidNotificationAccess();
+      await Promise.resolve();
+      expect(PermissionsAndroid.check).not.toHaveBeenCalled();
+      finish.resolve();
+      await previous;
+      await expect(access).resolves.toBe(false);
+      expect(PermissionsAndroid.request).toHaveBeenCalledWith(permission);
+    });
+
+    test('dismissal during the permission check prevents the system prompt', async () => {
+      const controller = new AbortController();
+      jest.mocked(PermissionsAndroid.check).mockImplementationOnce(async () => {
+        controller.abort();
+        return false;
+      });
+      await expect(service.requestAndroidNotificationAccess(controller.signal)).rejects.toThrow();
+      expect(PermissionsAndroid.request).not.toHaveBeenCalled();
+    });
   });
 
   test('deduplicates scopes and batches health status reads without requesting access', async () => {

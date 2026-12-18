@@ -69,6 +69,8 @@ export const BUILT_IN_TOOL_CAPABILITY_IDS = [
   'http_request',
   'inspect_office_file',
   'location_get_current',
+  'phone_list_apps',
+  'phone_run_task',
   'read_file',
   'search_file_content',
   'read_office_content',
@@ -126,8 +128,8 @@ export type BuiltInToolDescriptor = {
   effect?: 'read';
   /**
    * False keeps main-conversation capabilities (app configuration, global library structure writes,
-   * SSH, desktop dispatch, and direct user questions) out of delegated subagents. Absent means
-   * delegatable.
+   * SSH, desktop dispatch, phone control, and direct user questions) out of delegated subagents.
+   * Absent means delegatable.
    */
   delegatable?: boolean;
 };
@@ -269,6 +271,16 @@ export const BUILT_IN_TOOL_DESCRIPTORS: readonly BuiltInToolDescriptor[] = [
   describe('location_get_current', 'auto', {
     permissionScopes: ['location.read'],
     effect: 'read',
+  }),
+  describe('phone_list_apps', 'auto', {
+    platforms: ['android'],
+    effect: 'read',
+    delegatable: false,
+  }),
+  describe('phone_run_task', 'ask', {
+    delegatable: false,
+    platforms: ['android'],
+    autoApprovalEligible: false,
   }),
   describe(WEB_SEARCH_TOOL_NAME, 'auto', {
     requiresWebSearchCapability: 'searchKeywords',

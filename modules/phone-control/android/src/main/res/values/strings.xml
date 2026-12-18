@@ -1,0 +1,20 @@
+<resources>
+  <string name="phone_control_service_label">Cherry Phone Control</string>
+  <string name="phone_control_service_description">Lets Cherry read the screen and interact with apps when you use Phone Control.</string>
+  <string name="phone_control_capsule_label">Cherry Phone Control</string>
+  <string name="phone_control_takeover_label">Action needed</string>
+  <string name="phone_control_stop">Stop</string>
+  <string name="phone_control_user_done">Done</string>
+  <string name="phone_control_review_confirm">Review</string>
+  <string name="phone_control_pairing_channel">Wireless debugging pairing codes</string>
+  <string name="phone_control_pairing_title">Pair Cherry Phone Control</string>
+  <string name="phone_control_pairing_searching">Open Wireless debugging and choose Pair device with pairing code.</string>
+  <string name="phone_control_pairing_reply">Enter 6-digit pairing code</string>
+  <string name="phone_control_pairing_working">Pairing and connecting…</string>
+  <string name="phone_control_pairing_success">Background helper connected</string>
+  <string name="phone_control_pairing_retry">Pairing expired. Tap to reopen Phone Control and try again with a new code.</string>
+  <string name="phone_control_pairing_invalid">Check the six-digit code. If it expired, open a new pairing dialog.</string>
+  <string name="phone_control_pairing_not_found">Pairing service not found. Open the pairing dialog and reply with the code.</string>
+  <string name="phone_control_pairing_connect_error">Paired, but could not connect. Check Wireless debugging and try again.</string>
+  <string name="phone_control_pairing_connected">Wireless debugging connected</string>
+</resources>

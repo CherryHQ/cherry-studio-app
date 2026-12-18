@@ -70,6 +70,8 @@ export const builtInToolIconNames = {
   reminder_create_item: 'reminders',
   calendar_delete_event: 'calendar',
   reminder_delete_item: 'reminders',
+  phone_list_apps: 'fileText',
+  phone_run_task: 'code',
   location_get_current: 'location',
   health_list_data_types: 'health',
   health_query_data: 'health',

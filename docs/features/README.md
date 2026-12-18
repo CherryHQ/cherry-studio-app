@@ -20,6 +20,7 @@ user reaches and verifies product behavior.
 | [Settings And Appearance](./settings-and-appearance.md) | Open settings, switch dark/light theme, language, persistence across full restart | `.maestro/flows/appearance-persistence.yaml` + `agent-device` |
 | [Files And Sharing](./files-and-sharing.md) | Browse file library, attach files, preview documents, export/share conversations | `agent-device` + Jest suites |
 | [Voice And Background](./voice-and-background.md) | Dictation capture/elapsed status, read-aloud cancel, background/foreground handoff | `agent-device` + Jest suites |
+| [Android Phone Control](./phone-control.md) | APK-only Phone Control setup, wireless pairing, virtual display execution, safety takeover | `agent-device` + Jest suites |
 
 ## Maintenance Contract
 

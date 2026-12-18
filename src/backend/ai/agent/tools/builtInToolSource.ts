@@ -29,6 +29,7 @@ import { fileContent } from '@/backend/services/file/fileContent';
 import { createJsSandbox, type JsSandbox } from '@/backend/services/jsSandbox';
 import { paintingFileStorage } from '@/backend/services/paintings/paintingFileStorage';
 import { devicePermissions } from '@/backend/services/permissions';
+import type { PhoneControlToolPort } from '@/backend/services/phoneControl';
 import type { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
 import {
   canRequestDevicePermission,
@@ -47,7 +48,9 @@ import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispa
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import type { WebSearchCapability } from '@/shared/data/types/webSearch';
+import { type ActionRunProvenance, UNKNOWN_RUN_PROVENANCE } from '@/shared/utils/actionRiskPolicy';
 
+import { isPhoneControlAvailable } from '../../../../../modules/phone-control';
 import type { TurnToolResources } from '../resources/managedFileResolver';
 import { managedFileResolver } from '../resources/managedFileResolver';
 import type { RuntimeModel, RuntimeTool } from '../runtime';
@@ -87,6 +90,7 @@ import {
   type PaintingToolDependencies,
   resolveConfiguredPaintingModel,
 } from './painting';
+import { createPhoneListAppsTool, createPhoneRunTaskTool } from './phoneControlTools';
 import { createReadFileContentReader, createReadFileTool } from './readFileTool';
 import { createRunJsTool } from './runJsTool';
 import { createSkillInventoryTool } from './skill/skillInventoryTool';
@@ -129,6 +133,7 @@ export type SystemCapabilitySource = {
   getTools(input: {
     workspaceFolderId?: string | null;
     sessionId?: string;
+    provenance?: ActionRunProvenance;
     agentId?: string;
     /** Delegated subagents omit main-conversation capabilities without querying their backends. */
     delegated?: boolean;
@@ -147,6 +152,7 @@ export type SystemCapabilitySource = {
 export type SystemCapabilitySourceDependencies = DeviceToolDependencies & {
   webSearch: SystemCapabilityServices['webSearch'];
   voice?: Pick<VoiceModule, 'getReadyTranscriptionEngine' | 'transcribeAudio'>;
+  phoneControl?: PhoneControlToolPort;
   agents: AgentManagementData;
   skillLibrary: Pick<AgentGlobalSkillService, 'list' | 'countLibrary'>;
   trash: FileLibraryTrashAccess;
@@ -169,6 +175,7 @@ export type SystemCapabilitySourceDependencies = DeviceToolDependencies & {
 export type SystemCapabilityServices = {
   mcpManagement?: McpManagementAccess;
   voice?: Pick<VoiceModule, 'getReadyTranscriptionEngine' | 'transcribeAudio'>;
+  phoneControl?: PhoneControlToolPort;
   ssh?: SshToolAccess;
   desktopDispatch?: DesktopDispatchAccess;
   ai: PaintingToolDependencies['ai'];
@@ -212,6 +219,7 @@ export function createSystemCapabilitySource(
     async getTools({
       workspaceFolderId,
       sessionId,
+      provenance = UNKNOWN_RUN_PROVENANCE,
       agentId,
       delegated,
       askUser,
@@ -228,7 +236,10 @@ export function createSystemCapabilitySource(
         return [];
       }
 
-      const scope = await resolveScope(deps);
+      const [scope, phoneControl] = await Promise.all([
+        resolveScope(deps),
+        delegated ? undefined : resolvePhoneControl(deps),
+      ]);
       const fileAccess = new WorkspaceFileAccess(workspaceFolderId ?? null, resources);
       const workspaceName = workspaceFolderId
         ? (await fileAccess.library.folder(workspaceFolderId))?.name
@@ -248,6 +259,14 @@ export function createSystemCapabilitySource(
         transcriptionEngine ?? null,
         sessionId,
       );
+      if (phoneControl) {
+        for (const tool of [
+          createPhoneListAppsTool(phoneControl),
+          createPhoneRunTaskTool(phoneControl, model, sessionId, provenance),
+        ]) {
+          catalog.set(tool.providerName, tool);
+        }
+      }
       if (!delegated && services.mcpManagement) {
         for (const tool of createMcpManagementTools(services.mcpManagement))
           catalog.set(tool.providerName, tool);
@@ -506,6 +525,17 @@ function bindTurnResources(tool: RuntimeTool, resources: TurnToolResources): Run
   };
 }
 
+async function resolvePhoneControl(deps: SystemCapabilitySourceDependencies) {
+  if (deps.platform !== 'android' || !deps.phoneControl || !isPhoneControlAvailable()) return;
+  const enabled = await deps.preference
+    .get('feature.phone_control.enabled')
+    .catch((error: unknown) => {
+      logger.warn('Phone Control preference lookup failed; omitting phone tools', { error });
+      return false;
+    });
+  return enabled === true ? deps.phoneControl : undefined;
+}
+
 async function resolveScope(deps: SystemCapabilitySourceDependencies): Promise<BuiltInToolScope> {
   const [deviceAccess, paintingModel, webScope] = await Promise.all([
     resolveDeviceAccess(deps),
@@ -602,6 +632,7 @@ function resolveDependencies(
 ): SystemCapabilitySourceDependencies {
   return {
     voice: overrides.voice ?? services.voice,
+    phoneControl: overrides.phoneControl ?? services.phoneControl,
     agents: overrides.agents ?? agentService,
     skillLibrary: overrides.skillLibrary ?? agentGlobalSkillService,
     trash: overrides.trash ?? services.trash,
