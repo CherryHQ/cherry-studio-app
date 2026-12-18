@@ -554,6 +554,9 @@ describe('planChangedChecks', () => {
     expect(plan.tests.app.explicitTests).toContain(
       'src/backend/data/db/__tests__/backupMigrationLineage.test.ts',
     );
+    expect(plan.tests.app.explicitTests).toContain(
+      'src/backend/data/db/__tests__/schemaSqlEquivalence.test.ts',
+    );
   });
 
   it.each(['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml'])(
@@ -903,6 +906,36 @@ describe('ordinary PR contract checks', () => {
         'scripts/__tests__/patchReapplication.test.ts',
       ]);
     }
+  });
+
+  it.each([
+    'migrations/sqlite-drizzle/0000_initial.sql',
+    'migrations/sqlite-drizzle/meta/_journal.json',
+    'src/backend/data/db/migrations.ts',
+    'src/backend/data/db/schemas/agent.ts',
+  ])('compares the migrated database with the schema when editing or removing %s', (file) => {
+    for (const exists of [true, false]) {
+      const { app } = planChangedChecks([{ path: file, exists }], { contractsOnly: true }).tests;
+      expect(app.explicitTests).toEqual([
+        'src/backend/data/db/__tests__/schemaSqlEquivalence.test.ts',
+      ]);
+    }
+  });
+
+  it('checks the installed list patch and drag cancellation once on a version change', () => {
+    const { app } = planChangedChecks(
+      [
+        { path: 'patches/@legendapp__list@1.0.0.patch', exists: false },
+        { path: 'patches/@legendapp__list@2.0.0.patch', exists: true },
+      ],
+      { contractsOnly: true },
+    ).tests;
+    expect(app.explicitTests).toEqual([
+      'scripts/__tests__/changedChecks.test.ts',
+      'scripts/__tests__/legendListDragCancelPatch.test.ts',
+      'scripts/__tests__/patchReapplication.test.ts',
+      'src/frontend/components/Message/list/__tests__/legendListDragCancel.test.tsx',
+    ]);
   });
 
   it('rejects an absent required suite and contradictory switches', () => {

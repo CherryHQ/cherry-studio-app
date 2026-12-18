@@ -106,7 +106,9 @@ with `pnpm check:plan --contracts-only`.
   shared configuration, catalogs, public entry points and rule changes select full checks for
   the affected scope. Running a check without file arguments checks its entire scope.
 - [Migration checks](../../scripts/checkMigrations.ts) protect released signatures, journal order
-  and bundle mappings. Run the affected upgrade and restore tests for database behavior.
+  and bundle mappings. Both local test selection and ordinary PRs also compare the migrated
+  database with Drizzle after migration or table definition changes. Run the affected upgrade
+  and restore tests for database behavior.
 - [Organization checks](../../scripts/checkCodeOrganization.ts) keep path aliases and the
   universal package inventory aligned. Oxlint checks module imports, table types and lazy loads.
 
@@ -157,8 +159,10 @@ same commit as the change itself.
 receive new commits, reopen, or are marked ready for review. By default, it uses
 `scripts/changedChecks.ts` with `--contracts-only` to run scoped typechecks, incremental lint and
 format checks, triggered specialized checks and the affected contract suites. The planner and
-test worker use the same flag. Changes to lint rules, the check planner, Agent runtime contracts
-or dependency patches select explicit test paths. Dependency and Jest configuration changes
+test worker use the same flag. Changes to lint rules, the check planner, Agent runtime contracts,
+database schemas, migrations or dependency patches select explicit test paths. For example, a
+change to the `@legendapp/list` patch checks both patch integrity and whether dragging cancels
+automatic scrolling. Dependency and Jest configuration changes
 select the bounded contract set. Unrelated changes skip the test job. If Git cannot establish
 the comparison base, the existing full-plan fallback applies.
 

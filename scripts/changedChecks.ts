@@ -220,6 +220,19 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
       'scripts/oxlint/__tests__/cherryUiPlugin.test.ts',
     ],
   },
+  {
+    description: 'SQLite migration and Drizzle schema equivalence',
+    matches: (file) =>
+      isMigrationInput(file) || /^src\/backend\/data\/db\/schemas\/[^/]+\.ts$/.test(file),
+    tests: ['src/backend/data/db/__tests__/schemaSqlEquivalence.test.ts'],
+  },
+  patchRule(
+    ['@legendapp/list'],
+    [
+      'scripts/__tests__/legendListDragCancelPatch.test.ts',
+      'src/frontend/components/Message/list/__tests__/legendListDragCancel.test.tsx',
+    ],
+  ),
   patchRule(
     ['@openrouter/ai-sdk-provider'],
     [
@@ -356,13 +369,6 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
   patchRule(
     ['@ai-sdk/openai-compatible', 'ai'],
     ['src/backend/ai/__tests__/behavior/AiService.generateImage.test.ts'],
-  ),
-  patchRule(
-    ['@legendapp/list'],
-    [
-      'scripts/__tests__/legendListDragCancelPatch.test.ts',
-      'src/frontend/components/Message/list/__tests__/legendListDragCancel.test.tsx',
-    ],
   ),
   patchRule(['expo-router'], ['src/frontend/appShell/header/__tests__/toolbarSpacerPatch.test.ts']),
   patchRule(
