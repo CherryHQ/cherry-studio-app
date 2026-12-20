@@ -437,7 +437,17 @@ describe('buildAgentSystemPrompt', () => {
       tools: [tool('run_js')],
     });
     expect(prompt).toContain('## JavaScript Sandbox');
+    expect(prompt).toContain('Plot supplied data directly in Trend');
+    expect(prompt).toContain('Do not call tools when the user asks for no tools');
     expect(prompt).toContain('Follow its declared environment and tool-access contract');
+    const delegated = buildAgentSystemPrompt({
+      agentInstructions: '',
+      delegated: true,
+      appLanguage: 'en-US',
+      tools: [tool('run_js')],
+    });
+    expect(delegated).not.toContain('Trend');
+    expect(delegated).toContain('call the JavaScript tool directly');
     expect(
       buildAgentSystemPrompt({ agentInstructions: '', appLanguage: 'en-US', tools: [] }),
     ).not.toContain('## JavaScript Sandbox');
@@ -474,9 +484,10 @@ test('interactive guidance stays within the native catalog and makes follow-ups 
   for (const name of Object.keys(cardComponents)) {
     expect(generativeUIPrompt).toContain(`\n${name}(`);
   }
-  for (const source of Object.values(cardExamples)) {
+  for (const source of [cardExamples.comparisonTrend, cardExamples.budget]) {
     expect(generativeUIPrompt).toContain(['```openui-lang', source, '```'].join('\n'));
   }
+  expect(generativeUIPrompt).not.toContain(cardExamples.trend);
   expect(generativeUIPrompt).toContain('No automatic submit');
   expect(generativeUIPrompt).not.toMatch(
     /FormControl\(|SelectItem\(|Confirm and continue|create_tool/,

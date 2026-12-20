@@ -14,6 +14,25 @@ function key({ scope, source }: CardSource) {
   return sha256HexOfText(JSON.stringify([scope, source]));
 }
 
+// The folded reader can stay mounted behind an expanded answer. Observe only
+// its own persisted blocks, including eviction and restoration to defaults.
+export function observeCardInputs<T>(cards: CardSource[], project: () => T) {
+  const keys = cards.map(key);
+  let previous: { values: unknown[]; result: T } | undefined;
+  return {
+    subscribe: (notify: () => void) => cacheService.subscribe(CACHE_KEY, notify),
+    getSnapshot() {
+      const inputs = cacheService.getPersist(CACHE_KEY);
+      const values = keys.map((id) => inputs[id]);
+      if (previous && values.every((value, i) => value === previous?.values[i])) {
+        return previous.result;
+      }
+      previous = { values, result: project() };
+      return previous.result;
+    },
+  };
+}
+
 export function savedCard(card: CardSource, cache: Cache = cacheService) {
   const saved = cache.getPersist(CACHE_KEY)?.[key(card)];
   // Older profiles stored the field values directly.

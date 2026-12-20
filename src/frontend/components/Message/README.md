@@ -6,6 +6,16 @@ history, message rows and parts, viewport following, and scroll restoration.
 
 ## Public Interface
 
+- `Message/agentParts` projects persisted Agent parts and their source IDs into the same
+  display slots for chat, citations and export.
+- `Message/interactive` validates inline answer programs and restores accepted inputs. The
+  lazy chat renderer owns native components and the conversation host owns file access,
+  citations, tools and explicit actions.
+- `Message/interactive/text` reads answer blocks for copy, quote and export. It uses the
+  session, message, answer slot and block ordinal used by the renderer. Changes stay in
+  the profile cache. Only an explicit quote or follow-up leaves the message, and copying
+  and exporting do not run tools or include private text drafts.
+
 - `MessageList` renders a virtualized history from `MessageListItem` values and delegates
   every row to the feature-owned `renderMessage` function.
 - `useMessageListDisclosureToggle` leaves live-edge following before a reader changes inline

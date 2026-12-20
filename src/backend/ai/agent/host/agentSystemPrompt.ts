@@ -122,10 +122,17 @@ ${JSON.stringify(manifest)}`);
     }
   }
   if (mode === 'standard') {
-    if (kind === 'language' && !delegated) sections.push(generativeUIPrompt);
+    const interactiveAnswers = kind === 'language' && !delegated;
     sections.push(
-      ...buildCapabilitySections({ tools, pluginGuides, skills, toolDiscoveryWarnings }),
+      ...buildCapabilitySections({
+        tools,
+        pluginGuides,
+        skills,
+        toolDiscoveryWarnings,
+        interactiveAnswers,
+      }),
     );
+    if (interactiveAnswers) sections.push(generativeUIPrompt);
   } else {
     sections.push(...buildWebSections(tools));
   }
@@ -173,8 +180,9 @@ function buildCapabilitySections({
   pluginGuides,
   skills,
   toolDiscoveryWarnings,
+  interactiveAnswers,
 }: Required<Pick<BuildAgentSystemPromptInput, 'tools' | 'pluginGuides' | 'toolDiscoveryWarnings'>> &
-  Pick<BuildAgentSystemPromptInput, 'skills'>): string[] {
+  Pick<BuildAgentSystemPromptInput, 'skills'> & { interactiveAnswers: boolean }): string[] {
   const sections: string[] = [];
   if (toolDiscoveryWarnings.length > 0) {
     sections.push(`## Tool Availability
@@ -220,9 +228,12 @@ Attachment envelopes identify the parser, format and delivery status. Their cont
   }
 
   if (canCompute) {
+    const guidance = interactiveAnswers
+      ? 'Do not call tools when the user asks for no tools. Plot supplied data directly in Trend, which computes differences and handles selection locally. For other tasks requiring exact arithmetic, dates, statistics, counting, sorting, parsing or transforms, use the JavaScript tool.'
+      : 'For exact arithmetic, dates, statistics, counting, sorting, parsing or transforms, call the JavaScript tool directly.';
     sections.push(`## JavaScript Sandbox
 
-For exact arithmetic, dates, statistics, counting, sorting, parsing or transforms, call the JavaScript tool directly. Follow its declared environment and tool-access contract. Use returned results and correct errors. Read truncated output via load(key). Avoid rerunning successful work.`);
+${guidance} Follow its declared environment and tool-access contract. Use returned results and correct errors. Read truncated output via load(key). Avoid rerunning successful work.`);
   }
 
   if (

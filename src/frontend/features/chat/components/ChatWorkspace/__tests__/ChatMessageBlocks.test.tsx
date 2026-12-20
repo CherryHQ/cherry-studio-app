@@ -4,9 +4,13 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { MessageBlockContext } from '@/frontend/components/Message';
 
 import type { CardHost } from '../../GenerativeUI';
+import { photoEntry } from '../context/CardMedia';
 import { ChatMessageBlocks, previousCard } from '../context/ChatMessageBlocks';
 
 const mockCard = jest.fn((_props: { host?: CardHost }) => 'Ready');
+
+jest.mock('@/frontend/components/FileEntryPreview', () => ({}));
+jest.mock('@cherrystudio/ui/layout', () => ({ ContentStack: 'Stack' }));
 
 jest.mock('@/frontend/components/Message', () => ({
   ...jest.requireActual('@/frontend/components/Message/parts/MessageBlockContext'),
@@ -267,4 +271,36 @@ test('a card mounting in the same render as a history update reads the new snaps
     scope: JSON.stringify(['s', 'a1', 'answer:0', 'block:openui-lang:0']),
   });
   act(() => renderer.unmount());
+});
+
+test('photo numbers refer only to the adjacent question, including missing image slots', () => {
+  const id = '00000000-0000-7000-8000-000000000001';
+  const missing = {
+    type: 'file',
+    mediaType: 'IMAGE/PNG',
+    url: 'https://example.org/unknown',
+  } as const;
+  const image = {
+    ...missing,
+    mediaType: 'image/png',
+    providerMetadata: { cherry: { fileEntryId: id } },
+  };
+  const document = { ...image, mediaType: 'application/pdf' };
+  const messages = [
+    {
+      id: 'question',
+      role: 'user',
+      status: 'success',
+      data: { parts: [document, missing, image] },
+    },
+    { id: 'answer', role: 'assistant', status: 'pending', data: {} },
+    { id: 'follow-up', role: 'user', status: 'success', data: {} },
+    { id: 'next', role: 'assistant', status: 'pending', data: {} },
+  ] as const;
+  expect(photoEntry(messages, 'answer', 1)).toBeUndefined();
+  expect(photoEntry(messages, 'answer', 2)).toBe(id);
+  expect(photoEntry(messages, 'answer', 3)).toBeUndefined();
+  expect(photoEntry(messages, 'next', 2)).toBeUndefined();
+  expect(photoEntry(messages, 'follow-up', 1)).toBeUndefined();
+  expect(photoEntry(messages, 'unknown', 1)).toBeUndefined();
 });

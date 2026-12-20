@@ -10,7 +10,12 @@ import {
 } from '@cherrystudio/ui/components';
 import { ContentStack, Inline, useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
 import { parseStructuredRules, validate } from '@openuidev/lang-core';
-import { defineComponent, useFormValidation, useStateField } from '@openuidev/react-lang';
+import {
+  defineComponent,
+  useFormValidation,
+  useIsStreaming,
+  useStateField,
+} from '@openuidev/react-lang';
 import { useLayoutEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -49,12 +54,14 @@ const textField = defineComponent({
   ...cardComponents.TextField,
   component: function TextField({ props: { label, value, rules } }) {
     const field = useStateField(label, value);
+    const streaming = useIsStreaming();
     const validation = useValidation(label, field.value, rules);
     if (field.value === undefined) return null;
     return (
       <ContentStack gap="compact">
         <Typography.Body>{label}</Typography.Body>
         <Input
+          editable={!streaming}
           accessibilityLabel={label}
           value={field.value}
           invalid={validation.invalid}
@@ -75,6 +82,7 @@ function numberControl(name: 'Input' | 'Slider') {
     ...cardComponents[name],
     component: function NumberControl({ props: { label, value, min, max } }) {
       const field = useStateField(label, value);
+      const streaming = useIsStreaming();
       const [draft, setDraft] = useState<string>();
       const validation = useValidation(label, draft === undefined ? field.value : undefined, {
         required: true,
@@ -110,6 +118,7 @@ function numberControl(name: 'Input' | 'Slider') {
             />
           ) : (
             <Input
+              editable={!streaming}
               accessibilityLabel={label}
               keyboardType="number-pad"
               value={draft ?? String(field.value)}
@@ -176,6 +185,9 @@ const tabs = defineComponent({
     return (
       <Tabs
         accessibilityLabel={label}
+        layout={
+          options.length === 2 && options.every((option) => option.length <= 5) ? 'hug' : 'fill'
+        }
         items={options.map((option, index) => ({ label: option, value: String(index) }))}
         value={String(field.value)}
         onValueChange={(next) => {

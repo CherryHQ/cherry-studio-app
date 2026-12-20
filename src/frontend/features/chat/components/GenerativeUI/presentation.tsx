@@ -10,6 +10,7 @@ import { ContentStack, Inline, useMessageListDisclosureToggle } from '@cherrystu
 import { defineComponent } from '@openuidev/react-lang';
 import { useTranslation } from 'react-i18next';
 
+import { formatMeasurement } from '@/frontend/components/Message/interactive';
 import { cardComponents } from '@/shared/data/types/generativeUI';
 
 // Labels can repeat. Keep row identity independent of live values and unrelated inserts.
@@ -28,7 +29,8 @@ function displayKeys(labels: readonly (string | number)[]) {
 const metrics = defineComponent({
   name: 'MetricGroup',
   ...cardComponents.MetricGroup,
-  component: ({ props }) => {
+  component: function Metrics({ props }) {
+    const { i18n } = useTranslation();
     const result = cardComponents.MetricGroup.props.safeParse(props);
     if (!result.success) return null;
     const { labels, values } = result.data;
@@ -37,7 +39,11 @@ const metrics = defineComponent({
     return (
       <Analytics.Columns>
         {labels.map((label, index) => (
-          <Analytics.Value key={keys[index]} label={label} value={String(values[index])} />
+          <Analytics.Value
+            key={keys[index]}
+            label={label}
+            value={formatMeasurement(values[index], i18n.resolvedLanguage ?? i18n.language)}
+          />
         ))}
       </Analytics.Columns>
     );
@@ -47,37 +53,25 @@ const metrics = defineComponent({
 const table = defineComponent({
   name: 'Table',
   ...cardComponents.Table,
-  component: ({ props }) => {
+  component: function Table({ props }) {
+    const { i18n } = useTranslation();
     const result = cardComponents.Table.props.safeParse(props);
     if (!result.success) return null;
     const { headers, rows } = result.data;
     if (rows.some((row) => row.length !== headers.length)) return null;
-    const columns = displayKeys(headers);
-    const rowKeys = displayKeys(rows.map((row) => row[0]));
+    const locale = i18n.resolvedLanguage ?? i18n.language;
+    const rowKeys = displayKeys(rows.map((row) => formatMeasurement(row[0], locale)));
     return (
-      <ContentStack gap="compact">
-        <Inline align="start" gap="compact">
-          {headers.map((header, index) => (
-            <Typography.Caption key={columns[index]} fit="remaining" emphasis="medium">
-              {header}
-            </Typography.Caption>
-          ))}
-        </Inline>
-        {rows.map((row, index) => (
-          <Inline key={rowKeys[index]} align="start" gap="compact">
-            {row.map((cell, column) => (
-              <Typography.Compact
-                key={columns[column]}
-                fit="remaining"
-                format="numeric"
-                accessibilityLabel={`${headers[column]}, ${cell}`}
-              >
-                {cell}
-              </Typography.Compact>
-            ))}
-          </Inline>
-        ))}
-      </ContentStack>
+      <Analytics.Table
+        headers={headers}
+        rows={rows.map((row, i) => ({
+          key: rowKeys[i],
+          cells: row.map((value) => ({
+            text: formatMeasurement(value, locale),
+            numeric: typeof value !== 'string',
+          })),
+        }))}
+      />
     );
   },
 });
@@ -169,7 +163,7 @@ const details = defineComponent({
     const result = cardComponents.Details.props.safeParse(props);
     if (!result.success) return null;
     return (
-      <Accordion type="single" onValueChange={preserveReadingPosition}>
+      <Accordion type="single" variant="inline" onValueChange={preserveReadingPosition}>
         <Accordion.Item value="details">
           <Accordion.Trigger>{result.data.title}</Accordion.Trigger>
           <Accordion.Content>
@@ -203,11 +197,25 @@ export const presentation = {
   ValueRow: defineComponent({
     name: 'ValueRow',
     ...cardComponents.ValueRow,
-    component: ({ props }) => {
+    component: function Detail({ props }) {
+      const { i18n } = useTranslation();
       const result = cardComponents.ValueRow.props.safeParse(props);
-      return result.success ? (
-        <ValueRow label={result.data.label} value={String(result.data.value)} variant="detail" />
-      ) : null;
+      if (!result.success) return null;
+      const { label, value, detail } = result.data;
+      const text = formatMeasurement(value, i18n.resolvedLanguage ?? i18n.language);
+      return detail ? (
+        <Inline justify="between" wrap gap="compact">
+          <ContentStack gap="detail" size="contained">
+            <Typography.Body emphasis="medium">{label}</Typography.Body>
+            <Typography.Description>{detail}</Typography.Description>
+          </ContentStack>
+          <Typography.Heading format="numeric" fit="compress">
+            {text}
+          </Typography.Heading>
+        </Inline>
+      ) : (
+        <ValueRow label={label} value={text} variant="detail" />
+      );
     },
   }),
   Steps: steps,
