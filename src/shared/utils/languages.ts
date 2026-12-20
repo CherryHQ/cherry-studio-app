@@ -13,6 +13,7 @@ export const APP_LANGUAGES = [
   { value: 'ro-RO', label: 'Română' },
   { value: 'vi-VN', label: 'Tiếng Việt' },
   { value: 'tr-TR', label: 'Türkçe' },
+  { value: 'it-IT', label: 'Italiano' },
 ] as const;
 
 export type AppLanguage = (typeof APP_LANGUAGES)[number]['value'];

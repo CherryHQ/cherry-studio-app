@@ -3,6 +3,7 @@ import { resolveAppLanguage } from '../languages';
 describe('app language resolution', () => {
   test('an explicit preference wins over device languages', () => {
     expect(resolveAppLanguage('ja-JP', ['zh-CN'])).toBe('ja-JP');
+    expect(resolveAppLanguage('it-IT', ['en-US'])).toBe('it-IT');
     expect(resolveAppLanguage('tr-TR', ['en-US'])).toBe('tr-TR');
   });
 
@@ -11,6 +12,10 @@ describe('app language resolution', () => {
     expect(resolveAppLanguage(null, ['en-GB', 'zh-TW'])).toBe('en-US');
     expect(resolveAppLanguage(null, ['pt-BR'])).toBe('pt-PT');
     expect(resolveAppLanguage(null, [])).toBe('en-US');
+  });
+
+  test.each(['it-IT', 'it-CH', 'it'])('matches Italian device language %s', (language) => {
+    expect(resolveAppLanguage(null, [language])).toBe('it-IT');
   });
 
   test.each([

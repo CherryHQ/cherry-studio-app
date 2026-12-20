@@ -74,6 +74,13 @@ const copy: Record<
     'Activer et utiliser',
     'Non, ne plus demander',
   ],
+  'it-IT': [
+    'Attivare {{name}} per questo agente?',
+    'Questa competenza integrata ti aiuta a creare presentazioni, documenti e fogli di calcolo modificabili. Verrà usata subito e resterà attiva solo per questo agente.',
+    'Questa competenza integrata ti aiuta a creare pagine HTML autonome. Verrà usata subito e resterà attiva solo per questo agente.',
+    'Attiva e usa',
+    'No, non chiederlo più',
+  ],
   'pt-PT': [
     'Ativar o {{name}} para este agente?',
     'Esta competência integrada ajuda a criar apresentações, documentos e folhas de cálculo editáveis. Será utilizada agora e ficará ativa apenas para este agente.',

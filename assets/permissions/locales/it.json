@@ -1,0 +1,11 @@
+{
+  "ios": {
+    "NSCalendarsFullAccessUsageDescription": "Su tua richiesta in chat, Cherry Studio legge e gestisce gli eventi del calendario, ad esempio per consultare gli impegni di oggi o spostare una riunione, e invia i dettagli pertinenti al servizio di IA che hai scelto.",
+    "NSCalendarsUsageDescription": "Su tua richiesta in chat, Cherry Studio legge e gestisce gli eventi del calendario, ad esempio per consultare gli impegni di oggi o spostare una riunione, e invia i dettagli pertinenti al servizio di IA che hai scelto.",
+    "NSCalendarsWriteOnlyAccessUsageDescription": "Cherry Studio aggiunge al calendario gli eventi che richiedi in chat, ad esempio una riunione domani alle 10, usando i dettagli forniti dal servizio di IA che hai scelto.",
+    "NSLocalNetworkUsageDescription": "Consenti a Cherry Studio di connettersi all’app desktop di Cherry Studio, ai provider di IA, ai server MCP e ai dispositivi SSH come router e NAS sulla rete locale.",
+    "NSLocationWhenInUseUsageDescription": "Solo mentre usi l’app e su tua richiesta, Cherry Studio invia la posizione e l’indirizzo attuali al servizio di IA che hai scelto per rispondere a domande come «Quali ristoranti ci sono qui vicino?».",
+    "NSRemindersFullAccessUsageDescription": "Su tua richiesta in chat, Cherry Studio legge e gestisce i promemoria, ad esempio per elencare le attività di oggi o ricordarti di fare la spesa, e invia i dettagli pertinenti al servizio di IA che hai scelto.",
+    "NSRemindersUsageDescription": "Su tua richiesta in chat, Cherry Studio legge e gestisce i promemoria, ad esempio per elencare le attività di oggi o ricordarti di fare la spesa, e invia i dettagli pertinenti al servizio di IA che hai scelto."
+  }
+}

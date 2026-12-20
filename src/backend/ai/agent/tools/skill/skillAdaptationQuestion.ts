@@ -58,6 +58,12 @@ const copy: Record<AppLanguage, readonly [string, string, string, string]> = {
     'Enregistrer et continuer',
     'Garder sans modification',
   ],
+  'it-IT': [
+    'Modificare questa competenza?',
+    'Controlla le modifiche qui sotto. Se le salvi, si applicheranno a tutti gli agenti che usano questa competenza.',
+    'Salva e continua',
+    'Lascia invariata',
+  ],
   'pt-PT': [
     'Adaptar esta competência?',
     'Reveja as alterações abaixo. Ao guardar, serão aplicadas a todos os agentes que utilizam esta competência.',
