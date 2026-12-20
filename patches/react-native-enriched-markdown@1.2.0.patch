@@ -3817,7 +3817,7 @@ index e51807d..5346d94 100644
          emph_mark_types[n_emph_mark_types++] = _T('=');
      if(ctx->parser.flags & ENRMRKD_FLAG_INSERT)
 diff --git a/ios/EnrichedMarkdown.mm b/ios/EnrichedMarkdown.mm
-index feaff1d..a8a1b24 100644
+index feaff1d913..7633ee50d2 100644
 --- a/ios/EnrichedMarkdown.mm
 +++ b/ios/EnrichedMarkdown.mm
 @@ -9,7 +9,6 @@
@@ -3845,6 +3845,15 @@ index feaff1d..a8a1b24 100644
  @interface EnrichedMarkdown () <RCTEnrichedMarkdownViewProtocol, UITextViewDelegate, ENRMImageLayoutObserver>
  + (ENRMMd4cFlags *)flagsFromProps:(const EnrichedMarkdownMd4cFlagsStruct &)props;
  - (void)emitLinkPress:(NSString *)url;
+@@ -106,7 +102,7 @@ - (ENRMSelectionCopyHandler)selectionCopyHandler;
+ @end
+ 
+ #if !TARGET_OS_OSX
+-@interface EnrichedMarkdown () <ENRMLinkContextMenuSource>
++@interface EnrichedMarkdown () <ENRMLinkContextMenuSource, UIGestureRecognizerDelegate>
+ @end
+ #endif
+ 
 @@ -134,6 +130,9 @@ @implementation EnrichedMarkdown {
    ENRMBlockSlotRevealController *_blockSlotReveal;
  
@@ -3985,7 +3994,18 @@ index feaff1d..a8a1b24 100644
    [_renderCoordinator scheduleRender:render apply:apply];
  }
  
-@@ -1312,12 +1308,7 @@ - (void)updateTableView:(TableContainerView *)view withSegment:(ENRMTableSegment
+@@ -1242,6 +1238,10 @@ - (EnrichedMarkdownInternalText *)createTextViewForRenderedSegment:(ENRMRenderRe
+   view.onSelectionCopy = [self selectionCopyHandler];
+ 
+   ENRMTapRecognizer *tapRecognizer = [[ENRMTapRecognizer alloc] initWithTarget:self action:@selector(textTapped:)];
++#if !TARGET_OS_OSX
++  tapRecognizer.name = @"ENRMContentTap";
++  tapRecognizer.delegate = self;
++#endif
+   [view.textView addGestureRecognizer:tapRecognizer];
+ 
+ #if !TARGET_OS_OSX
+@@ -1312,12 +1312,7 @@ - (void)updateTableView:(TableContainerView *)view withSegment:(ENRMTableSegment
  {
    view.writingDirectionMode = _writingDirectionMode;
    view.resolvedLayoutDirection = _resolvedLayoutDirection;
@@ -3998,7 +4018,7 @@ index feaff1d..a8a1b24 100644
  }
  
  #if ENRICHED_MARKDOWN_MATH
-@@ -1363,41 +1354,6 @@ - (ENRMCodeBlockContainerView *)createCodeBlockViewForSegment:(ENRMCodeBlockSegm
+@@ -1363,41 +1358,6 @@ - (ENRMCodeBlockContainerView *)createCodeBlockViewForSegment:(ENRMCodeBlockSegm
    return _codeBlockWrapState.indices;
  }
  
@@ -4040,7 +4060,7 @@ index feaff1d..a8a1b24 100644
  - (void)layoutSubviews
  {
    [super layoutSubviews];
-@@ -1414,13 +1370,12 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
+@@ -1414,13 +1374,12 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
  
    BOOL markdownChanged = oldViewProps.markdown != newViewProps.markdown;
    if (markdownChanged) {
@@ -4055,7 +4075,16 @@ index feaff1d..a8a1b24 100644
      }
    }
  
-@@ -1549,15 +1504,6 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
+@@ -1536,6 +1495,8 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
+   _dynamicBlockProps.enableLinkPreview = newViewProps.enableLinkPreview;
+   _dynamicBlockProps.enableBlockContextMenu = newViewProps.enableBlockContextMenu;
+   _dynamicBlockProps.enableCodeBlockPress = newViewProps.enableCodeBlockPress;
++  _dynamicBlockProps.enableImagePress = newViewProps.enableImagePress;
++  _dynamicBlockProps.enableTextPress = newViewProps.enableTextPress;
+ 
+   if ([_codeBlockWrapState updateEnabled:newViewProps.enableCodeBlockWrapToggle]) {
+     [self setNeedsLayout];
+@@ -1549,15 +1510,6 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
        [_blockSlotReveal cancel];
        [self applyBlockSlotReveal];
        [self setNeedsLayout];
@@ -4071,7 +4100,7 @@ index feaff1d..a8a1b24 100644
      }
    }
  
-@@ -1600,6 +1546,10 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
+@@ -1600,6 +1552,10 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
    // menu-open. (_selectionMenuLabels also feeds the text selection menu above.)
    _dynamicBlockProps.copyLabel = _selectionMenuLabels.copyLabel;
    _dynamicBlockProps.copyAsMarkdownLabel = _selectionMenuLabels.copyAsMarkdownLabel;
@@ -4082,7 +4111,7 @@ index feaff1d..a8a1b24 100644
  
    if (ENRMAccessibilityLabelsChanged(oldViewProps.accessibilityLabels, newViewProps.accessibilityLabels)) {
      _accessibilityLabels = [[ENRMAccessibilityLabels alloc] init];
-@@ -1664,7 +1614,11 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
+@@ -1664,7 +1620,11 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
      [self pushWritingDirectionToTableSegments];
    }
  
@@ -4095,7 +4124,7 @@ index feaff1d..a8a1b24 100644
      _pendingStyleFingerprint =
          computeStyleFingerprint(newViewProps.markdownStyle) ^ std::hash<bool>{}(newViewProps.allowTrailingMargin);
      // Rendered in finalizeUpdates, once per transaction (see
-@@ -1708,15 +1662,9 @@ - (void)prepareForRecycle
+@@ -1708,15 +1668,9 @@ - (void)prepareForRecycle
    const auto resetProps = std::make_shared<const EnrichedMarkdownProps>();
    _props = resetProps;
    [_renderCoordinator invalidate];
@@ -4112,6 +4141,135 @@ index feaff1d..a8a1b24 100644
      [segment removeFromSuperview];
    }
    [_segmentViews removeAllObjects];
+@@ -1755,6 +1709,10 @@ - (void)prepareForRecycle
+   _spoilerOverlay =
+       ENRMSpoilerOverlayFromString([[NSString alloc] initWithUTF8String:resetProps->spoilerOverlay.c_str()]);
+   _dirtyFlags = ENRMDirtyNone;
++  _enableImagePress = NO;
++  _enableTextPress = NO;
++  _dynamicBlockProps.enableImagePress = NO;
++  _dynamicBlockProps.enableTextPress = NO;
+ 
+   [super prepareForRecycle];
+ }
+@@ -1786,6 +1744,16 @@ - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event
+ }
+ #endif
+ 
++- (BOOL)hasTextViewTapAction:(ENRMPlatformTextView *)textView atPoint:(CGPoint)point
++{
++  if (!textView) {
++    return NO;
++  }
++  BOOL noSelection = textView.selectedRange.length == 0;
++  return isPointOnTextTapAction(textView, point, _enableTaskListItemToggle ? _config : nil, YES, _enableImagePress, NO,
++                                _enableTextPress && noSelection);
++}
++
+ - (facebook::react::SharedTouchEventEmitter)touchEventEmitterAtPoint:(CGPoint)point
+ {
+   for (RCTUIView *segment in _segmentViews) {
+@@ -1814,9 +1782,7 @@ - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event
+ #endif
+     if (isInsideView) {
+       // Only where textTapped would emit, so a parent Pressable still gets the rest, as on Android.
+-      BOOL isTextPress = _enableTextPress && textSegment.textView.selectedRange.length == 0 &&
+-                         textPressIndexAtPoint(textSegment.textView, segmentPoint) != NSNotFound;
+-      if (isTextPress || isPointOnInteractiveElement(textSegment.textView, segmentPoint, _enableImagePress, NO)) {
++      if ([self hasTextViewTapAction:textSegment.textView atPoint:segmentPoint]) {
+         return nil;
+       }
+       break;
+@@ -1989,6 +1955,17 @@ - (void)textTapped:(ENRMTapRecognizer *)recognizer
+   }
+ }
+ 
++#if !TARGET_OS_OSX
++- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch
++{
++  if (![gestureRecognizer.name isEqualToString:@"ENRMContentTap"]) {
++    return YES;
++  }
++  ENRMPlatformTextView *textView = (ENRMPlatformTextView *)gestureRecognizer.view;
++  return [self hasTextViewTapAction:textView atPoint:[touch locationInView:textView]];
++}
++#endif
++
+ // TODO: Remove API_AVAILABLE(ios(16.0)) guard when the minimum iOS deployment target in RN is bumped to 16.
+ #if !TARGET_OS_OSX
+ - (UIMenu *)textView:(UITextView *)textView
+diff --git a/ios/EnrichedMarkdownText.mm b/ios/EnrichedMarkdownText.mm
+index fcddeb03cd..78caab6395 100644
+--- a/ios/EnrichedMarkdownText.mm
++++ b/ios/EnrichedMarkdownText.mm
+@@ -80,7 +80,7 @@ - (ENRMSelectionCopyHandler)selectionCopyHandler;
+ @end
+ 
+ #if !TARGET_OS_OSX
+-@interface EnrichedMarkdownText () <ENRMLinkContextMenuSource>
++@interface EnrichedMarkdownText () <ENRMLinkContextMenuSource, UIGestureRecognizerDelegate>
+ @end
+ #endif
+ 
+@@ -418,6 +418,10 @@ - (void)setupTextView
+ #endif
+ 
+   ENRMTapRecognizer *tapRecognizer = [[ENRMTapRecognizer alloc] initWithTarget:self action:@selector(textTapped:)];
++#if !TARGET_OS_OSX
++  tapRecognizer.name = @"ENRMContentTap";
++  tapRecognizer.delegate = self;
++#endif
+   [_textView addGestureRecognizer:tapRecognizer];
+ 
+   self.contentView = _textView;
+@@ -965,15 +969,22 @@ - (void)prepareForRecycle
+   return EnrichedMarkdownText.class;
+ }
+ 
++- (BOOL)hasTextViewTapActionAtPoint:(CGPoint)point
++{
++  if (!_textView) {
++    return NO;
++  }
++  BOOL noSelection = _textView.selectedRange.length == 0;
++  return isPointOnTextTapAction(_textView, point, _enableTaskListItemToggle ? _config : nil, YES, _enableImagePress,
++                                _enableCodeBlockPress && noSelection, _enableTextPress && noSelection);
++}
++
+ - (facebook::react::SharedTouchEventEmitter)touchEventEmitterAtPoint:(CGPoint)point
+ {
+   if (_textView) {
+     CGPoint textViewPoint = [self convertPoint:point toView:_textView];
+     // Only where textTapped would emit, so a parent Pressable still gets the rest, as on Android.
+-    BOOL isTextPress = _enableTextPress && _textView.selectedRange.length == 0 &&
+-                       textPressIndexAtPoint(_textView, textViewPoint) != NSNotFound;
+-    if (isTextPress ||
+-        isPointOnInteractiveElement(_textView, textViewPoint, _enableImagePress, _enableCodeBlockPress)) {
++    if ([self hasTextViewTapActionAtPoint:textViewPoint]) {
+       return nil;
+     }
+   }
+@@ -1123,6 +1134,20 @@ - (void)textTapped:(ENRMTapRecognizer *)recognizer
+   }
+ }
+ 
++#if !TARGET_OS_OSX
++- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch
++{
++  if (![gestureRecognizer.name isEqualToString:@"ENRMContentTap"]) {
++    return YES;
++  }
++  ENRMPlatformTextView *textView = (ENRMPlatformTextView *)gestureRecognizer.view;
++  if (!textView || textView != _textView) {
++    return NO;
++  }
++  return [self hasTextViewTapActionAtPoint:[touch locationInView:textView]];
++}
++#endif
++
+ #pragma mark - UITextViewDelegate (Link Interaction)
+ 
+ #if !TARGET_OS_OSX
 diff --git a/ios/attachments/ENRMMathInlineAttachment.h b/ios/attachments/ENRMMathInlineAttachment.h
 index bccb200..bf8476b 100644
 --- a/ios/attachments/ENRMMathInlineAttachment.h
@@ -5394,12 +5552,64 @@ index a555419..112282a 100644
  #endif
      case MarkdownNodeTypeSpoiler:
        return [[ENRMSpoilerRenderer alloc] initWithRendererFactory:self config:_config];
+diff --git a/ios/segments/ENRMBlockquoteContainerView.mm b/ios/segments/ENRMBlockquoteContainerView.mm
+index 41956f00cb..30d34a6215 100644
+--- a/ios/segments/ENRMBlockquoteContainerView.mm
++++ b/ios/segments/ENRMBlockquoteContainerView.mm
+@@ -116,7 +116,7 @@ @interface ENRMBlockquoteContainerView ()
+ @end
+ 
+ #if !TARGET_OS_OSX
+-@interface ENRMBlockquoteContainerView () <UITextViewDelegate, ENRMLinkContextMenuSource>
++@interface ENRMBlockquoteContainerView () <UITextViewDelegate, ENRMLinkContextMenuSource, UIGestureRecognizerDelegate>
+ @end
+ #endif
+ 
+@@ -391,6 +391,10 @@ - (ENRMSegmentViewRegistry *)buildChildRegistry
+ - (void)attachLinkTapToTextView:(EnrichedMarkdownInternalText *)view
+ {
+   ENRMTapRecognizer *tap = [[ENRMTapRecognizer alloc] initWithTarget:self action:@selector(handleTextTap:)];
++#if !TARGET_OS_OSX
++  tap.name = @"ENRMContentTap";
++  tap.delegate = self;
++#endif
+   [view.textView addGestureRecognizer:tap];
+ #if !TARGET_OS_OSX
+   view.textView.delegate = self;
+@@ -427,6 +431,23 @@ - (void)handleTextTap:(ENRMTapRecognizer *)recognizer
+   }
+ }
+ 
++#if !TARGET_OS_OSX
++- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch
++{
++  if (![gestureRecognizer.name isEqualToString:@"ENRMContentTap"]) {
++    return YES;
++  }
++  ENRMPlatformTextView *textView = (ENRMPlatformTextView *)gestureRecognizer.view;
++  if (!textView) {
++    return NO;
++  }
++  BOOL allowImagePress = self.dynamicProps ? self.dynamicProps.enableImagePress : self.onImagePress != nil;
++  BOOL allowTextPress = self.dynamicProps ? self.dynamicProps.enableTextPress : self.onTextPress != nil;
++  return isPointOnTextTapAction(textView, [touch locationInView:textView], nil, NO, allowImagePress, NO,
++                                allowTextPress && textView.selectedRange.length == 0);
++}
++#endif
++
+ - (CGFloat)measureHeight:(CGFloat)maxWidth
+ {
+   return [self computeContentHeightForWidth:MAX(maxWidth - self.contentInsets.left - self.contentInsets.right, 0)];
 diff --git a/ios/segments/ENRMDynamicBlockProps.h b/ios/segments/ENRMDynamicBlockProps.h
-index abf4ab3..fd3715d 100644
+index abf4ab3f89..31758ba3b0 100644
 --- a/ios/segments/ENRMDynamicBlockProps.h
 +++ b/ios/segments/ENRMDynamicBlockProps.h
-@@ -30,6 +30,8 @@ NS_ASSUME_NONNULL_BEGIN
+@@ -28,8 +28,12 @@ NS_ASSUME_NONNULL_BEGIN
+ @property (nonatomic, assign) BOOL enableLinkPreview;
+ @property (nonatomic, assign) BOOL enableBlockContextMenu;
  @property (nonatomic, assign) BOOL enableCodeBlockPress;
++@property (nonatomic, assign) BOOL enableImagePress;
++@property (nonatomic, assign) BOOL enableTextPress;
  @property (nonatomic, copy, nullable, getter=menuCopyLabel) NSString *copyLabel;
  @property (nonatomic, copy, nullable, getter=menuCopyAsMarkdownLabel) NSString *copyAsMarkdownLabel;
 +@property (nonatomic, copy, nullable, getter=menuCopyCellLabel) NSString *copyCellLabel;
@@ -5407,8 +5617,30 @@ index abf4ab3..fd3715d 100644
  @end
  
  NS_ASSUME_NONNULL_END
+diff --git a/ios/segments/ENRMTableIOSGridView.h b/ios/segments/ENRMTableIOSGridView.h
+index bda3a64d53..318b07530c 100644
+--- a/ios/segments/ENRMTableIOSGridView.h
++++ b/ios/segments/ENRMTableIOSGridView.h
+@@ -22,6 +22,8 @@ typedef NS_ENUM(NSInteger, ENRMTableIOSItemKind) {
+ @property (nonatomic, copy, nullable) NSString *title;
+ /// The item's frame in grid coordinates.
+ @property (nonatomic, assign) CGRect frame;
++/// YES when the tested point landed inside the tapped glyph/attachment bounds.
++@property (nonatomic, assign) BOOL hitsGlyph;
+ @end
+ 
+ @interface ENRMTableIOSRowData : NSObject
+@@ -37,6 +39,8 @@ typedef NS_ENUM(NSInteger, ENRMTableIOSItemKind) {
+ @property (nonatomic, copy, nullable) ENRMTableIOSLinkBlock onLinkTap;
+ @property (nonatomic, copy, nullable) ENRMTableIOSLinkBlock onLinkLongTap;
+ @property (nonatomic, copy, nullable) void (^onImageTap)(NSString *url, NSString *altText);
++/// Predicate controlling whether image hits claim tap touches when image press is enabled.
++@property (nonatomic, copy, nullable) BOOL (^isImageTapEnabled)(void);
+ /// Asked when a touch lands on a link: a link with a menu is left to the context-menu
+ /// interaction, so the long-press recognizer must not take that touch.
+ @property (nonatomic, copy, nullable) BOOL (^hasLinkContextMenu)(NSString *url);
 diff --git a/ios/segments/ENRMTableIOSGridView.m b/ios/segments/ENRMTableIOSGridView.m
-index 7a49023..2e0dede 100644
+index 7a49023fe4..6fd4e1b57b 100644
 --- a/ios/segments/ENRMTableIOSGridView.m
 +++ b/ios/segments/ENRMTableIOSGridView.m
 @@ -3,15 +3,15 @@
@@ -5438,14 +5670,50 @@ index 7a49023..2e0dede 100644
      [self addGestureRecognizer:tap];
  
      UILongPressGestureRecognizer *longPress =
-@@ -258,11 +259,19 @@ - (void)handleTap:(UITapGestureRecognizer *)recognizer
+@@ -196,8 +197,11 @@ - (BOOL)cellAtPoint:(CGPoint)point
+ 
+   NSRange glyphRange = [layoutManager glyphRangeForCharacterRange:itemRange actualCharacterRange:NULL];
+   CGRect frame = [layoutManager boundingRectForGlyphRange:glyphRange inTextContainer:textContainer];
+-  // Links keep nearest-glyph hits; an image needs the tap inside its bounds.
+-  if (imageURL && !CGRectContainsPoint(frame, local))
++  CGRect tappedGlyphFrame = [layoutManager boundingRectForGlyphRange:NSMakeRange(glyphIndex, 1)
++                                                      inTextContainer:textContainer];
++  BOOL hitsGlyph = imageURL ? CGRectContainsPoint(frame, local) : CGRectContainsPoint(tappedGlyphFrame, local);
++  // Images require tapping inside their rendered bounds.
++  if (imageURL && !hitsGlyph)
+     return nil;
+ 
+   ENRMTableIOSItemHit *hit = [[ENRMTableIOSItemHit alloc] init];
+@@ -206,6 +210,7 @@ - (BOOL)cellAtPoint:(CGPoint)point
+   hit.title = linkURL ? linkTitleAtIndex(text, charIndex)
+                       : [text attribute:@"imageAltText" atIndex:charIndex effectiveRange:NULL];
+   hit.frame = CGRectOffset(frame, textRect.origin.x, textRect.origin.y);
++  hit.hitsGlyph = hitsGlyph;
+   return hit;
+ }
+ 
+@@ -246,7 +251,7 @@ - (void)handleTap:(UITapGestureRecognizer *)recognizer
+   if (recognizer.state != UIGestureRecognizerStateEnded)
+     return;
+   ENRMTableIOSItemHit *hit = [self itemAtPoint:[recognizer locationInView:self]];
+-  if (!hit)
++  if (!hit || !hit.hitsGlyph)
+     return;
+   if (hit.kind == ENRMTableIOSItemKindLink) {
+     if (self.onLinkTap)
+@@ -258,11 +263,24 @@ - (void)handleTap:(UITapGestureRecognizer *)recognizer
  
  - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch
  {
 +  CGPoint point = [touch locationInView:self];
 +  if ([gestureRecognizer isKindOfClass:[UITapGestureRecognizer class]]) {
-+    // Plain cells have no tap action and must leave scrolling eligible.
-+    return [self itemAtPoint:point] != nil;
++    // Plain cells, padding beside/after links, and disabled images have no tap action.
++    ENRMTableIOSItemHit *hit = [self itemAtPoint:point];
++    if (!hit || !hit.hitsGlyph)
++      return NO;
++    if (hit.kind == ENRMTableIOSItemKindImage)
++      return !self.isImageTapEnabled || self.isImageTapEnabled();
++    return YES;
 +  }
    if (![gestureRecognizer isKindOfClass:[UILongPressGestureRecognizer class]])
      return YES;
@@ -5462,7 +5730,7 @@ index 7a49023..2e0dede 100644
  
  - (void)handleLongPress:(UILongPressGestureRecognizer *)recognizer
 diff --git a/ios/segments/TableContainerView.m b/ios/segments/TableContainerView.m
-index 1499704..8c6efc9 100644
+index 1499704f39..30b2b90fe5 100644
 --- a/ios/segments/TableContainerView.m
 +++ b/ios/segments/TableContainerView.m
 @@ -31,6 +31,15 @@ @interface TableCellData : NSObject
@@ -5493,7 +5761,18 @@ index 1499704..8c6efc9 100644
  
    NSString *_cachedMarkdown;
  
-@@ -472,6 +486,11 @@ - (void)renderGridMacOS
+@@ -325,6 +339,10 @@ - (void)setupScrollView
+     if (strongSelf.onImagePress)
+       strongSelf.onImagePress(url, altText);
+   };
++  iosGridView.isImageTapEnabled = ^BOOL {
++    TableContainerView *strongSelf = weakSelf;
++    return strongSelf != nil && strongSelf.dynamicProps.enableImagePress && strongSelf.onImagePress != nil;
++  };
+   iosGridView.hasLinkContextMenu =
+       ^BOOL(NSString *url) { return [weakSelf.dynamicProps.linkContextMenus hasMenuForURL:url]; };
+   iosGridView.onLinkLongTap = ^(NSString *url) {
+@@ -472,6 +490,11 @@ - (void)renderGridMacOS
  
  - (void)renderGridIOS
  {
@@ -5505,7 +5784,7 @@ index 1499704..8c6efc9 100644
    _gridContainer.frame = CGRectMake(0, 0, _totalTableWidth, _totalTableHeight);
    _gridContainer.layer.cornerRadius = self.config.tableBorderRadius;
    _gridContainer.layer.masksToBounds = YES;
-@@ -484,7 +503,8 @@ - (void)renderGridIOS
+@@ -484,7 +507,8 @@ - (void)renderGridIOS
  
      ENRMTableIOSRowData *rowData = [[ENRMTableIOSRowData alloc] init];
      rowData.backgroundColor = [self backgroundColorForRowIsHeader:isHeaderRow bodyRowIndex:bodyRowIndex];
@@ -5515,7 +5794,7 @@ index 1499704..8c6efc9 100644
      [rowDataArray addObject:rowData];
  
      if (!isHeaderRow) {
-@@ -493,8 +513,9 @@ - (void)renderGridIOS
+@@ -493,8 +517,9 @@ - (void)renderGridIOS
    }
  
    ENRMTableIOSGridView *gridView = (ENRMTableIOSGridView *)_gridContainer;
@@ -5526,7 +5805,7 @@ index 1499704..8c6efc9 100644
                   rowHeights:_rowHeights
                  borderColor:self.config.tableBorderColor
                  borderWidth:self.config.tableBorderWidth
-@@ -611,6 +632,33 @@ - (void)contextMenuInteraction:(UIContextMenuInteraction *)interaction
+@@ -611,6 +636,33 @@ - (void)contextMenuInteraction:(UIContextMenuInteraction *)interaction
    [_linkMenuLift endWithAnimator:animator];
  }
  
@@ -5560,7 +5839,7 @@ index 1499704..8c6efc9 100644
  - (UIContextMenuConfiguration *)contextMenuInteraction:(UIContextMenuInteraction *)interaction
                          configurationForMenuAtLocation:(CGPoint)location
  {
-@@ -628,6 +676,11 @@ - (UIContextMenuConfiguration *)contextMenuInteraction:(UIContextMenuInteraction
+@@ -628,6 +680,11 @@ - (UIContextMenuConfiguration *)contextMenuInteraction:(UIContextMenuInteraction
    if (!self.dynamicProps.enableBlockContextMenu) {
      return nil;
    }
@@ -5572,7 +5851,7 @@ index 1499704..8c6efc9 100644
    return [UIContextMenuConfiguration
        configurationWithIdentifier:nil
                    previewProvider:nil
-@@ -644,7 +697,27 @@ - (UIContextMenuConfiguration *)contextMenuInteraction:(UIContextMenuInteraction
+@@ -644,7 +701,27 @@ - (UIContextMenuConfiguration *)contextMenuInteraction:(UIContextMenuInteraction
                                          identifier:nil
                                             handler:^(__kindof UIAction *action) { [self copyTableToPasteboard]; }];
  
@@ -5601,7 +5880,7 @@ index 1499704..8c6efc9 100644
                     }];
  }
  #endif // !TARGET_OS_OSX
-@@ -732,13 +805,7 @@ - (NSString *)buildPlainTextFromRows
+@@ -732,13 +809,7 @@ - (NSString *)buildPlainTextFromRows
    NSMutableString *result = [NSMutableString string];
  
    for (NSArray<TableCellData *> *row in _rows) {
@@ -5616,7 +5895,7 @@ index 1499704..8c6efc9 100644
    }
  
    return [result copy];
-@@ -790,22 +857,35 @@ - (CGFloat)alignOffsetForFreeSpace:(CGFloat)freeSpace
+@@ -790,22 +861,35 @@ - (CGFloat)alignOffsetForFreeSpace:(CGFloat)freeSpace
  - (void)layoutSubviews
  {
    [super layoutSubviews];
@@ -5655,7 +5934,7 @@ index 1499704..8c6efc9 100644
      CGFloat alignOffset = [self alignOffsetForFreeSpace:containerWidth - overhang * 2 - _totalTableWidth];
      _scrollView.contentInset = UIEdgeInsetsZero;
      _scrollView.contentOffset = CGPointZero;
-@@ -813,6 +893,10 @@ - (void)layoutSubviews
+@@ -813,6 +897,10 @@ - (void)layoutSubviews
      _scrollView.scrollEnabled = (_totalTableWidth > containerWidth);
      _gridContainer.frame = CGRectMake(overhang + alignOffset, 0, _totalTableWidth, _totalTableHeight);
    }
@@ -5666,6 +5945,364 @@ index 1499704..8c6efc9 100644
  #else
    CGFloat overhang = MAX(self.config.tableHorizontalOverflow, 0);
    CGFloat containerWidth = self.bounds.size.width;
+diff --git a/ios/utils/ENRMTextHitTest.h b/ios/utils/ENRMTextHitTest.h
+index 3f00233077..b1c6dc1497 100644
+--- a/ios/utils/ENRMTextHitTest.h
++++ b/ios/utils/ENRMTextHitTest.h
+@@ -15,6 +15,9 @@ NSUInteger ENRMCharacterIndexForTap(ENRMPlatformTextView *textView, ENRMTapRecog
+ /// Returns the character index in textView's text storage corresponding to
+ /// the given point (in textView coordinates), or NSNotFound if out of range.
+ NSUInteger ENRMCharacterIndexAtPoint(ENRMPlatformTextView *textView, CGPoint point);
++/// Returns the character index only when `point` falls directly inside a glyph's
++/// bounding rect (in textView coordinates), avoiding snapping whitespace to links.
++NSUInteger ENRMCharacterIndexStrictlyAtPoint(ENRMPlatformTextView *textView, CGPoint point);
+ 
+ #ifdef __cplusplus
+ }
+diff --git a/ios/utils/ENRMTextHitTest.m b/ios/utils/ENRMTextHitTest.m
+index d73646fed8..18d7c2714e 100644
+--- a/ios/utils/ENRMTextHitTest.m
++++ b/ios/utils/ENRMTextHitTest.m
+@@ -1,9 +1,14 @@
+ #import "ENRMTextHitTest.h"
+ 
++static CGPoint ENRMAdjustedTextContainerPoint(ENRMPlatformTextView *textView, CGPoint point)
++{
++  return CGPointMake(point.x - textView.textContainerInset.left, point.y - textView.textContainerInset.top);
++}
++
+ NSUInteger ENRMCharacterIndexAtPoint(ENRMPlatformTextView *textView, CGPoint point)
+ {
+   NSLayoutManager *layoutManager = textView.layoutManager;
+-  CGPoint adjusted = CGPointMake(point.x - textView.textContainerInset.left, point.y - textView.textContainerInset.top);
++  CGPoint adjusted = ENRMAdjustedTextContainerPoint(textView, point);
+ 
+   NSUInteger index = [layoutManager characterIndexForPoint:adjusted
+                                            inTextContainer:textView.textContainer
+@@ -13,8 +18,31 @@ NSUInteger ENRMCharacterIndexAtPoint(ENRMPlatformTextView *textView, CGPoint poi
+   return index < length ? index : NSNotFound;
+ }
+ 
++NSUInteger ENRMCharacterIndexStrictlyAtPoint(ENRMPlatformTextView *textView, CGPoint point)
++{
++  NSUInteger length = ENRMGetAttributedText(textView).length;
++  if (length == 0)
++    return NSNotFound;
++
++  NSLayoutManager *layoutManager = textView.layoutManager;
++  CGPoint adjusted = ENRMAdjustedTextContainerPoint(textView, point);
++  NSUInteger glyphIndex = [layoutManager glyphIndexForPoint:adjusted
++                                           inTextContainer:textView.textContainer
++                            fractionOfDistanceThroughGlyph:NULL];
++  if (glyphIndex >= layoutManager.numberOfGlyphs)
++    return NSNotFound;
++
++  CGRect glyphRect = [layoutManager boundingRectForGlyphRange:NSMakeRange(glyphIndex, 1)
++                                              inTextContainer:textView.textContainer];
++  if (!CGRectContainsPoint(glyphRect, adjusted))
++    return NSNotFound;
++
++  NSUInteger index = [layoutManager characterIndexForGlyphAtIndex:glyphIndex];
++  return index < length ? index : NSNotFound;
++}
++
+ NSUInteger ENRMCharacterIndexForTap(ENRMPlatformTextView *textView, ENRMTapRecognizer *recognizer)
+ {
+   CGPoint location = [recognizer locationInView:textView];
+-  return ENRMCharacterIndexAtPoint(textView, location);
++  return ENRMCharacterIndexStrictlyAtPoint(textView, location);
+ }
+diff --git a/ios/utils/LinkTapUtils.h b/ios/utils/LinkTapUtils.h
+index af45e3f969..e4fc1da105 100644
+--- a/ios/utils/LinkTapUtils.h
++++ b/ios/utils/LinkTapUtils.h
+@@ -2,6 +2,8 @@
+ 
+ #import "ENRMUIKit.h"
+ 
++@class StyleConfig;
++
+ NS_ASSUME_NONNULL_BEGIN
+ 
+ #ifdef __cplusplus
+@@ -40,12 +42,11 @@ NSUInteger textPressIndexAtPoint(ENRMPlatformTextView *textView, CGPoint point);
+ /// textPressIndexAtPoint for the tap location.
+ NSUInteger textPressIndexAtTapLocation(ENRMPlatformTextView *textView, ENRMTapRecognizer *recognizer);
+ 
+-/// Returns YES if the point (in textView coordinates) is on a link or task list
+-/// checkbox. When `includeImages` is YES, images also count as interactive
+-/// (used to stop a parent press handler once `onImagePress` is enabled), and
+-/// likewise `includeCodeBlock` for `onCodeBlockPress`.
+-BOOL isPointOnInteractiveElement(ENRMPlatformTextView *textView, CGPoint point, BOOL includeImages,
+-                                 BOOL includeCodeBlock);
++/// Returns YES if a content tap at `point` (in textView coordinates) would
++/// trigger a native text-view tap action for the enabled handlers.
++BOOL isPointOnTextTapAction(ENRMPlatformTextView *textView, CGPoint point, StyleConfig *_Nullable taskListConfig,
++                            BOOL includeSpoilers, BOOL includeImages, BOOL includeCodeBlock,
++                            BOOL includeTextPress);
+ 
+ #ifdef __cplusplus
+ }
+diff --git a/ios/utils/LinkTapUtils.m b/ios/utils/LinkTapUtils.m
+index 933d898169..5eeea708bd 100644
+--- a/ios/utils/LinkTapUtils.m
++++ b/ios/utils/LinkTapUtils.m
+@@ -2,6 +2,8 @@
+ #import "ENRMLinkPillAttachment.h"
+ #import "ENRMSpoilerTapUtils.h"
+ #import "ENRMTextHitTest.h"
++#import "StyleConfig.h"
++#import "TaskListTapUtils.h"
+ 
+ NSString *_Nullable linkURLAtTapLocation(ENRMPlatformTextView *textView, ENRMTapRecognizer *recognizer)
+ {
+@@ -109,15 +111,25 @@ NSUInteger textPressIndexAtTapLocation(ENRMPlatformTextView *textView, ENRMTapRe
+   return textPressIndexAtPoint(textView, [recognizer locationInView:textView]);
+ }
+ 
+-BOOL isPointOnInteractiveElement(ENRMPlatformTextView *textView, CGPoint point, BOOL includeImages,
+-                                 BOOL includeCodeBlock)
++BOOL isPointOnTextTapAction(ENRMPlatformTextView *textView, CGPoint point, StyleConfig *_Nullable taskListConfig,
++                            BOOL includeSpoilers, BOOL includeImages, BOOL includeCodeBlock,
++                            BOOL includeTextPress)
+ {
+-  NSUInteger charIndex = ENRMCharacterIndexAtPoint(textView, point);
++  if (taskListConfig && isPointOnTaskListCheckbox(textView, point, taskListConfig))
++    return YES;
++
++  if (includeTextPress && textPressIndexAtPoint(textView, point) != NSNotFound)
++    return YES;
++
++  NSUInteger charIndex = ENRMCharacterIndexStrictlyAtPoint(textView, point);
+   if (charIndex == NSNotFound)
+     return NO;
+ 
+   NSDictionary *attrs = [ENRMGetAttributedText(textView) attributesAtIndex:charIndex effectiveRange:NULL];
+-  if (attrs[@"linkURL"] != nil || [attrs[@"TaskItem"] boolValue] || attrs[SpoilerAttributeName] != nil)
++  if (attrs[@"linkURL"] != nil)
++    return YES;
++
++  if (includeSpoilers && attrs[SpoilerAttributeName] != nil)
+     return YES;
+ 
+   if (includeImages && attrs[@"imageURL"] != nil)
+diff --git a/ios/utils/TaskListTapUtils.h b/ios/utils/TaskListTapUtils.h
+index 2d42c180a3..deecf752a9 100644
+--- a/ios/utils/TaskListTapUtils.h
++++ b/ios/utils/TaskListTapUtils.h
+@@ -17,6 +17,9 @@ typedef struct {
+   NSRange itemRange;
+ } TaskListHitTestResult;
+ 
++BOOL isPointOnTaskListCheckbox(ENRMPlatformTextView *textView, CGPoint tapPoint, StyleConfig *_Nullable config);
++TaskListHitTestResult taskListHitTestWithConfig(ENRMPlatformTextView *textView, ENRMTapRecognizer *recognizer,
++                                                StyleConfig *_Nullable config);
+ TaskListHitTestResult taskListHitTest(ENRMPlatformTextView *textView, ENRMTapRecognizer *recognizer);
+ 
+ NSRange taskListItemFullRange(ENRMPlatformTextView *textView, NSInteger taskIndex);
+diff --git a/ios/utils/TaskListTapUtils.m b/ios/utils/TaskListTapUtils.m
+index 7ddd389544..d969ebba39 100644
+--- a/ios/utils/TaskListTapUtils.m
++++ b/ios/utils/TaskListTapUtils.m
+@@ -6,44 +6,138 @@
+ #import "StyleConfig.h"
+ #include <TargetConditionals.h>
+ 
+-TaskListHitTestResult taskListHitTest(ENRMPlatformTextView *textView, ENRMTapRecognizer *recognizer)
++static BOOL taskListCheckboxAttributesAtPoint(ENRMPlatformTextView *textView, CGPoint tapPoint,
++                                                StyleConfig *_Nullable config,
++                                                NSUInteger *_Nullable outCharIndex,
++                                                NSDictionary *_Nullable __autoreleasing *_Nullable outAttributes)
+ {
+-  const TaskListHitTestResult notFound = {.found = NO, .index = 0, .checked = NO, .itemRange = {0, 0}};
+-
+   NSLayoutManager *layoutManager = textView.layoutManager;
+   NSTextContainer *textContainer = textView.textContainer;
+-  CGPoint tapPoint = [recognizer locationInView:textView];
+ 
+   NSUInteger glyphIndex = [layoutManager glyphIndexForPoint:tapPoint inTextContainer:textContainer];
+   NSUInteger charIndex = [layoutManager characterIndexForGlyphAtIndex:glyphIndex];
+ 
+   NSAttributedString *attrText = ENRMGetAttributedText(textView);
+   if (charIndex >= attrText.length) {
+-    return notFound;
++    return NO;
+   }
+ 
+   NSDictionary *attributes = [attrText attributesAtIndex:charIndex effectiveRange:NULL];
+-  BOOL isTaskItem = [attributes[TaskItemAttribute] boolValue];
++  if (![attributes[TaskItemAttribute] boolValue]) {
++    return NO;
++  }
+ 
+-  if (!isTaskItem) {
+-    return notFound;
++  // The checkbox is only drawn at the anchor paragraph's start marker on its first line
++  // fragment; continuation lines and follow-up paragraphs share indent without a checkbox.
++  NSRange paraRange = [attrText.string paragraphRangeForRange:NSMakeRange(charIndex, 0)];
++  NSArray *markers = [attrText attribute:ListItemMarkerStartAttribute atIndex:paraRange.location effectiveRange:NULL];
++  ENRMListMarkerDescriptor *taskMarker = nil;
++  if ([markers isKindOfClass:[NSArray class]]) {
++    for (ENRMListMarkerDescriptor *marker in markers) {
++      if (marker.isTask) {
++        taskMarker = marker;
++        break;
++      }
++    }
++  }
++  if (!taskMarker) {
++    return NO;
++  }
++  NSUInteger firstGlyph = [layoutManager glyphIndexForCharacterAtIndex:paraRange.location];
++  if (firstGlyph >= layoutManager.numberOfGlyphs) {
++    return NO;
++  }
++  CGRect firstLineRect = [layoutManager lineFragmentRectForGlyphAtIndex:firstGlyph effectiveRange:NULL];
++  CGFloat containerY = tapPoint.y - textView.textContainerInset.top;
++  if (containerY < CGRectGetMinY(firstLineRect) || containerY > CGRectGetMaxY(firstLineRect)) {
++    return NO;
++  }
++
++  CGFloat checkboxGap = config ? [config effectiveListGapWidth] : 0;
++  CGFloat checkboxSize = config ? [config taskListCheckboxSize] : 0;
++#if !TARGET_OS_OSX
++  if (checkboxSize > 0) {
++    CGPoint firstGlyphLoc = [layoutManager locationForGlyphAtIndex:firstGlyph];
++    CGFloat baselineY = firstLineRect.origin.y + firstGlyphLoc.y;
++    NSDictionary *anchorAttrs = [attrText attributesAtIndex:paraRange.location effectiveRange:NULL];
++    NSTextAttachment *attachment = anchorAttrs[NSAttachmentAttributeName];
++    if ([attachment isKindOfClass:[NSTextAttachment class]]) {
++      baselineY += [attachment attachmentBoundsForTextContainer:textContainer
++                                           proposedLineFragment:firstLineRect
++                                                  glyphPosition:firstGlyphLoc
++                                                 characterIndex:paraRange.location]
++                       .origin.y;
++    }
++    UIFont *font = anchorAttrs[NSFontAttributeName];
++    if (!font) {
++      font = attributes[NSFontAttributeName];
++    }
++    CGFloat capHalf = [font isKindOfClass:[UIFont class]] ? font.capHeight / 2.0 : checkboxSize / 4.0;
++    CGFloat centerY = baselineY - capHalf;
++    CGFloat minY = centerY - checkboxSize / 2.0 - 4.0;
++    CGFloat maxY = centerY + checkboxSize / 2.0 + 4.0;
++    if (containerY < minY || containerY > maxY) {
++      return NO;
++    }
+   }
++#endif
+ 
+   NSParagraphStyle *style = attributes[NSParagraphStyleAttributeName];
+   CGFloat checkboxWidth = style ? style.firstLineHeadIndent : 0;
+ 
+   BOOL isRTL = ENRMParagraphIsRTL(style);
+-  if (isRTL) {
++  if (checkboxSize > 0) {
++    CGFloat originX = textView.textContainerInset.left;
++    if (isRTL) {
++      CGFloat textEdgeX = originX + textContainer.size.width - taskMarker.indent;
++      CGFloat maxX = textEdgeX + checkboxGap + checkboxSize + 4.0;
++      if (tapPoint.x < textEdgeX || tapPoint.x > maxX) {
++        return NO;
++      }
++    } else {
++      CGFloat textStartX = originX + taskMarker.indent;
++      CGFloat minX = MAX(0.0, textStartX - checkboxGap - checkboxSize - 4.0);
++      if (tapPoint.x < minX || tapPoint.x > textStartX) {
++        return NO;
++      }
++    }
++  } else if (isRTL) {
+     CGFloat viewWidth = textView.bounds.size.width;
+     if (tapPoint.x <= viewWidth - checkboxWidth) {
+-      return notFound;
++      return NO;
+     }
+   } else {
+     if (tapPoint.x >= checkboxWidth) {
+-      return notFound;
++      return NO;
+     }
+   }
+ 
++  if (outCharIndex) {
++    *outCharIndex = charIndex;
++  }
++  if (outAttributes) {
++    *outAttributes = attributes;
++  }
++  return YES;
++}
++
++BOOL isPointOnTaskListCheckbox(ENRMPlatformTextView *textView, CGPoint tapPoint, StyleConfig *_Nullable config)
++{
++  return taskListCheckboxAttributesAtPoint(textView, tapPoint, config, NULL, NULL);
++}
++
++TaskListHitTestResult taskListHitTestWithConfig(ENRMPlatformTextView *textView, ENRMTapRecognizer *recognizer,
++                                                StyleConfig *_Nullable config)
++{
++  const TaskListHitTestResult notFound = {.found = NO, .index = 0, .checked = NO, .itemRange = {0, 0}};
++  NSUInteger charIndex = NSNotFound;
++  NSDictionary *attributes = nil;
++  if (!taskListCheckboxAttributesAtPoint(textView, [recognizer locationInView:textView], config, &charIndex,
++                                         &attributes)) {
++    return notFound;
++  }
++
++  NSAttributedString *attrText = ENRMGetAttributedText(textView);
+   NSInteger taskIndex = [attributes[TaskIndexAttribute] integerValue];
+ 
+   NSRange fullItemRange = taskListItemFullRange(textView, taskIndex);
+@@ -58,6 +152,11 @@ TaskListHitTestResult taskListHitTest(ENRMPlatformTextView *textView, ENRMTapRec
+                                  .itemRange = fullItemRange};
+ }
+ 
++TaskListHitTestResult taskListHitTest(ENRMPlatformTextView *textView, ENRMTapRecognizer *recognizer)
++{
++  return taskListHitTestWithConfig(textView, recognizer, nil);
++}
++
+ NSRange taskListItemFullRange(ENRMPlatformTextView *textView, NSInteger taskIndex)
+ {
+   NSAttributedString *attrText = ENRMGetAttributedText(textView);
+@@ -108,10 +207,11 @@ NSRange taskListItemFullRange(ENRMPlatformTextView *textView, NSInteger taskInde
+   return [result stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+ }
+ 
+-BOOL handleTaskListTap(ENRMPlatformTextView *textView, ENRMTapRecognizer *recognizer,
+-                       void (^handler)(NSInteger index, BOOL checked, NSString *itemText))
++static BOOL handleTaskListTapWithConfig(ENRMPlatformTextView *textView, ENRMTapRecognizer *recognizer,
++                                        StyleConfig *_Nullable config,
++                                        void (^handler)(NSInteger index, BOOL checked, NSString *itemText))
+ {
+-  TaskListHitTestResult hit = taskListHitTest(textView, recognizer);
++  TaskListHitTestResult hit = taskListHitTestWithConfig(textView, recognizer, config);
+   if (!hit.found)
+     return NO;
+ 
+@@ -120,6 +220,12 @@ BOOL handleTaskListTap(ENRMPlatformTextView *textView, ENRMTapRecognizer *recogn
+   return YES;
+ }
+ 
++BOOL handleTaskListTap(ENRMPlatformTextView *textView, ENRMTapRecognizer *recognizer,
++                       void (^handler)(NSInteger index, BOOL checked, NSString *itemText))
++{
++  return handleTaskListTapWithConfig(textView, recognizer, nil, handler);
++}
++
+ NSString *toggleTaskListItemAtIndex(NSString *markdown, NSInteger targetIndex, BOOL checked)
+ {
+   NSRegularExpression *regex = [NSRegularExpression regularExpressionWithPattern:@"^([ \\t]*[-*+][ \\t]+)\\[[ xX]\\]"
+@@ -235,7 +341,7 @@ BOOL handleTaskListTapWithSharedLogic(ENRMPlatformTextView *textView, ENRMTapRec
+                                       void (^eventEmitterBlock)(NSInteger index, BOOL checked, NSString *itemText),
+                                       void (^renderBlock)(NSString *updatedMarkdown))
+ {
+-  return handleTaskListTap(textView, recognizer, ^(NSInteger index, BOOL checked, NSString *itemText) {
++  return handleTaskListTapWithConfig(textView, recognizer, config, ^(NSInteger index, BOOL checked, NSString *itemText) {
+     BOOL newChecked = !checked;
+ 
+     NSString *updatedMarkdown = toggleTaskListItemAtIndex(*cachedMarkdown, index, newChecked);
 diff --git a/lib/module/EnrichedMarkdownNativeComponent.ts b/lib/module/EnrichedMarkdownNativeComponent.ts
 index a23d117..91e3103 100644
 --- a/lib/module/EnrichedMarkdownNativeComponent.ts

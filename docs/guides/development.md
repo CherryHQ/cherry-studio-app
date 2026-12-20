@@ -109,6 +109,7 @@ upstream ships an equivalent.
 | Input link presses with local text-range bounds (native recognizers, emitters, JS and NativeComponent spec) | Product feature | Inline message quotes, #1729 | Not upstream in 1.2.0 | Upstream exposes input link taps and their bounds without intercepting non-link caret taps |
 | Table scrollbar that does not fade | Product customization | #606 | Not upstream | Never, unless the design changes |
 | Generic `linkVariantUtils`, `!TARGET_OS_OSX` guard | Build compatibility | #606 | Not upstream | Upstream builds without them |
+| iOS Markdown content tap recognizers claim only interactive targets (`"ENRMContentTap"`) | Bug fix | #2609 | Not upstream | Upstream gates `EnrichedMarkdownText`, `EnrichedMarkdown`, and `ENRMBlockquoteContainerView` tap recognizers in `gestureRecognizer:shouldReceiveTouch:` (using strict glyph bounds, checkbox hit-testing, and live `ENRMDynamicBlockProps`) and keeps `BackgroundPressView`'s `"ENRMContentTap"` arbitration aligned |
 
 `scripts/__tests__/enrichedMarkdown*.test.ts` and `patchReapplication.test.ts` guard the installed
 source text, not behavior.

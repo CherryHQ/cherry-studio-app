@@ -87,6 +87,12 @@ private final class BackgroundPressView: UIView, UIGestureRecognizerDelegate {
         while let view = target, view !== host {
             // A nearer area or exclusion owns this touch.
             if Self.owners.object(forKey: view) != nil { return false }
+            if view is UIControl { return false }
+            // Clearing an existing read-only text selection should stay with UIKit's text interaction
+            // rather than also dismissing input or toggling transcript selection mode.
+            if let textView = view as? UITextView, !textView.isEditable, textView.selectedRange.length > 0 {
+                return false
+            }
             // A touch that stops momentum or joins a drag is not a background tap.
             if let scroll = view as? UIScrollView, scroll.isDragging || scroll.isDecelerating {
                 return false
@@ -100,6 +106,60 @@ private final class BackgroundPressView: UIView, UIGestureRecognizerDelegate {
         _ gestureRecognizer: UIGestureRecognizer,
         shouldRequireFailureOf otherGestureRecognizer: UIGestureRecognizer
     ) -> Bool {
-        otherGestureRecognizer is UIPanGestureRecognizer
+        if otherGestureRecognizer is UIPanGestureRecognizer { return true }
+        guard gestureRecognizer === tap,
+              let host,
+              let otherView = otherGestureRecognizer.view,
+              otherView !== host,
+              otherView.isDescendant(of: host),
+              !isInsideControl(otherView, below: host),
+              let otherTap = otherGestureRecognizer as? UITapGestureRecognizer
+        else {
+            return false
+        }
+        // Explicitly yield to interactive Markdown/descendant taps; only UIKit's read-only text-view
+        // single-tap recognizer (selection clearing) is allowed not to block background taps.
+        return !isReadOnlyTextViewSingleTap(otherView, otherTap)
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        guard let host,
+              let otherView = otherGestureRecognizer.view,
+              otherView !== host,
+              otherView.isDescendant(of: host),
+              !isInsideControl(otherView, below: host)
+        else {
+            return false
+        }
+        // Interactive Markdown taps (links, spoilers, checkboxes, images, code blocks) claim
+        // touches exclusively; only UIKit's read-only text-view single-tap and long-press
+        // recognizers may coexist so tapping plain prose still dismisses without blocking selection.
+        if gestureRecognizer === tap {
+            guard let otherTap = otherGestureRecognizer as? UITapGestureRecognizer else {
+                return false
+            }
+            return isReadOnlyTextViewSingleTap(otherView, otherTap)
+        }
+        if gestureRecognizer === longPress {
+            return otherGestureRecognizer is UILongPressGestureRecognizer
+        }
+        return false
+    }
+
+    private func isReadOnlyTextViewSingleTap(_ view: UIView, _ otherTap: UITapGestureRecognizer) -> Bool {
+        guard let textView = view as? UITextView, !textView.isEditable else { return false }
+        return otherTap.numberOfTapsRequired == 1 && otherTap.name != "ENRMContentTap"
+    }
+
+    private func isInsideControl(_ view: UIView, below host: UIView) -> Bool {
+        var current: UIView? = view
+        while let candidate = current, candidate !== host {
+            if candidate is UIControl { return true }
+            current = candidate.superview
+        }
+        return false
     }
 }

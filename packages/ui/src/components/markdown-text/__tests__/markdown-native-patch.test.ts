@@ -139,8 +139,14 @@ describe('native Markdown table interaction patch', () => {
         /- \(BOOL\)gestureRecognizer:\(UIGestureRecognizer \*\)gestureRecognizer shouldReceiveTouch:\(UITouch \*\)touch/g,
       ),
     ).toHaveLength(1);
+    const tableShouldReceive = grid
+      .split(
+        '- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:',
+      )[1]
+      ?.split('- (void)handleLongPress:')[0];
     expect(grid).not.toContain('linkURLAtPoint:');
-    expect(grid).toContain('return [self itemAtPoint:point] != nil;');
+    expect(tableShouldReceive).toContain('ENRMTableIOSItemHit *hit = [self itemAtPoint:point];');
+    expect(tableShouldReceive).toMatch(/if\s*\(!hit\s*\|\|\s*!hit\.hitsGlyph\)\s*return NO;/);
     expect(grid).toContain('NSString *url = [self linkAtPoint:point].url;');
     expect(grid).toContain('return !(self.hasLinkContextMenu && self.hasLinkContextMenu(url));');
   });
@@ -446,4 +452,168 @@ test('ships the Android rich-text clipboard fallback without falling back to Tex
   );
   expect(menuItem).toContain('SelectionCopyResult.Failed -> true');
   expect(menuItem).toContain('SelectionCopyResult.Empty -> super.onTextContextMenuItem(id)');
+});
+
+// Native-source patch guards; iOS UIKit gesture arbitration still needs rebuilt-client device acceptance.
+describe('native Markdown iOS content tap arbitration patch', () => {
+  const iosRoot = 'node_modules/react-native-enriched-markdown/ios';
+
+  test('gates iOS content tap recognizers directly inside each tap-registration site', () => {
+    const markdownText = readFileSync(`${iosRoot}/EnrichedMarkdownText.mm`, 'utf8');
+    const markdown = readFileSync(`${iosRoot}/EnrichedMarkdown.mm`, 'utf8');
+    const blockquote = readFileSync(`${iosRoot}/segments/ENRMBlockquoteContainerView.mm`, 'utf8');
+    const dynamicProps = readFileSync(`${iosRoot}/segments/ENRMDynamicBlockProps.h`, 'utf8');
+    const textHitTest = readFileSync(`${iosRoot}/utils/ENRMTextHitTest.m`, 'utf8');
+    const linkTapUtils = readFileSync(`${iosRoot}/utils/LinkTapUtils.m`, 'utf8');
+    const taskTapUtils = readFileSync(`${iosRoot}/utils/TaskListTapUtils.m`, 'utf8');
+    const tableGrid = readFileSync(`${iosRoot}/segments/ENRMTableIOSGridView.m`, 'utf8');
+    const tableContainer = readFileSync(`${iosRoot}/segments/TableContainerView.m`, 'utf8');
+    const backgroundPressSwift = readFileSync(
+      'packages/ui/ios/background-press-view.swift',
+      'utf8',
+    );
+
+    const setupTextView = markdownText
+      .split('- (void)setupTextView\n{')[1]
+      ?.split('- (void)renderMarkdownContent:')[0];
+    const createSegmentText = markdown
+      .split('- (EnrichedMarkdownInternalText *)createTextViewForRenderedSegment:')[1]
+      ?.split('- (TableContainerView *)createTableViewForSegment:')[0];
+    const attachBlockquoteTap = blockquote
+      .split('- (void)attachLinkTapToTextView:')[1]
+      ?.split('- (void)handleTextTap:')[0];
+
+    const markdownTextHelper = markdownText
+      .split('- (BOOL)hasTextViewTapActionAtPoint:')[1]
+      ?.split('- (facebook::react::SharedTouchEventEmitter)touchEventEmitterAtPoint:')[0];
+    const markdownTextTouch = markdownText
+      .split('gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:')[1]
+      ?.split('#pragma mark -')[0];
+    const markdownHelper = markdown
+      .split('- (BOOL)hasTextViewTapAction:')[1]
+      ?.split('- (facebook::react::SharedTouchEventEmitter)touchEventEmitterAtPoint:')[0];
+    const markdownTouch = markdown
+      .split('gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:')[1]
+      ?.split('// TODO: Remove API_AVAILABLE')[0];
+    const blockquoteTouch = blockquote
+      .split('gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:')[1]
+      ?.split('- (CGFloat)measureHeight:')[0];
+
+    expect(setupTextView).toMatch(
+      /tapRecognizer\.name = @"ENRMContentTap";\s*tapRecognizer\.delegate = self;/,
+    );
+    expect(createSegmentText).toMatch(
+      /tapRecognizer\.name = @"ENRMContentTap";\s*tapRecognizer\.delegate = self;/,
+    );
+    expect(attachBlockquoteTap).toMatch(/tap\.name = @"ENRMContentTap";\s*tap\.delegate = self;/);
+
+    for (const source of [markdownText, markdown, blockquote]) {
+      expect(source).toContain('UIGestureRecognizerDelegate>');
+    }
+    for (const body of [markdownTextTouch, markdownTouch, blockquoteTouch]) {
+      expect(body).toMatch(
+        /if\s*\(!\[gestureRecognizer\.name isEqualToString:@"ENRMContentTap"\]\)\s*\{\s*return YES;/,
+      );
+    }
+    expect(markdownTextHelper).toContain(
+      'isPointOnTextTapAction(_textView, point, _enableTaskListItemToggle ? _config : nil, YES, _enableImagePress,',
+    );
+    expect(markdownTextHelper).toContain(
+      '_enableCodeBlockPress && noSelection, _enableTextPress && noSelection);',
+    );
+    expect(markdownText).toContain('if ([self hasTextViewTapActionAtPoint:textViewPoint])');
+    expect(markdownTextTouch).toContain(
+      'return [self hasTextViewTapActionAtPoint:[touch locationInView:textView]];',
+    );
+    expect(markdownHelper).toContain(
+      'isPointOnTextTapAction(textView, point, _enableTaskListItemToggle ? _config : nil, YES, _enableImagePress, NO,',
+    );
+    expect(markdownHelper).toContain('_enableTextPress && noSelection);');
+    expect(markdown).toContain(
+      'if ([self hasTextViewTapAction:textSegment.textView atPoint:segmentPoint])',
+    );
+    expect(markdownTouch).toContain(
+      'return [self hasTextViewTapAction:textView atPoint:[touch locationInView:textView]];',
+    );
+    expect(blockquoteTouch).toContain(
+      'isPointOnTextTapAction(textView, [touch locationInView:textView], nil, NO, allowImagePress, NO,',
+    );
+    expect(blockquoteTouch).toContain('allowTextPress && textView.selectedRange.length == 0);');
+
+    expect(dynamicProps).toContain('@property (nonatomic, assign) BOOL enableImagePress;');
+    expect(dynamicProps).toContain('@property (nonatomic, assign) BOOL enableTextPress;');
+    expect(markdown).toContain(
+      '_dynamicBlockProps.enableImagePress = newViewProps.enableImagePress;',
+    );
+    expect(markdown).toContain(
+      '_dynamicBlockProps.enableTextPress = newViewProps.enableTextPress;',
+    );
+    expect(blockquoteTouch).toContain('self.dynamicProps ? self.dynamicProps.enableImagePress');
+    expect(blockquoteTouch).toContain('self.dynamicProps ? self.dynamicProps.enableTextPress');
+
+    const checkboxAttributesBody = taskTapUtils
+      .split('static BOOL taskListCheckboxAttributesAtPoint(')[1]
+      ?.split('BOOL isPointOnTaskListCheckbox(')[0];
+    const checkboxHelperBody = taskTapUtils
+      .split('BOOL isPointOnTaskListCheckbox(')[1]
+      ?.split('TaskListHitTestResult taskListHitTestWithConfig(')[0];
+    expect(checkboxAttributesBody).toContain('ListItemMarkerStartAttribute');
+    expect(checkboxAttributesBody).toContain('paragraphRangeForRange:');
+    expect(checkboxAttributesBody).toContain('lineFragmentRectForGlyphAtIndex:firstGlyph');
+    expect(checkboxAttributesBody).toContain('CGFloat centerY = baselineY - capHalf;');
+    expect(checkboxAttributesBody).toContain('checkboxSize > 0');
+    expect(checkboxHelperBody).toContain('taskListCheckboxAttributesAtPoint(');
+    expect(checkboxHelperBody).not.toContain('taskListItemFullRange(');
+    expect(taskTapUtils).toContain('taskListHitTestWithConfig(textView, recognizer, config)');
+
+    const textTapActionBody = linkTapUtils.split('BOOL isPointOnTextTapAction(')[1];
+    expect(textHitTest).toContain('ENRMCharacterIndexStrictlyAtPoint(');
+    expect(textHitTest).toContain('CGRectContainsPoint(glyphRect, adjusted)');
+    expect(textHitTest).toContain('return ENRMCharacterIndexStrictlyAtPoint(textView, location);');
+    expect(linkTapUtils).not.toContain('isPointOnInteractiveElement');
+    expect(textTapActionBody).toContain(
+      'isPointOnTaskListCheckbox(textView, point, taskListConfig)',
+    );
+    expect(textTapActionBody).toContain(
+      'NSUInteger charIndex = ENRMCharacterIndexStrictlyAtPoint(textView, point);',
+    );
+    expect(textTapActionBody).toMatch(
+      /if\s*\(charIndex == NSNotFound\)\s*return NO;[\s\S]*return includeCodeBlock && attrs\[@"codeBlockText"\] != nil;\s*\}/,
+    );
+
+    const tableHandleTap = tableGrid
+      .split('- (void)handleTap:(UITapGestureRecognizer *)recognizer')[1]
+      ?.split('- (BOOL)gestureRecognizer:')[0];
+    const tableShouldReceive = tableGrid
+      .split(
+        '- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:',
+      )[1]
+      ?.split('- (void)handleLongPress:')[0];
+    expect(tableHandleTap).toMatch(/if\s*\(!hit\s*\|\|\s*!hit\.hitsGlyph\)\s*return;/);
+    expect(tableGrid).toContain(
+      'CGRect tappedGlyphFrame = [layoutManager boundingRectForGlyphRange:NSMakeRange(glyphIndex, 1)',
+    );
+    expect(tableGrid).toContain(
+      'BOOL hitsGlyph = imageURL ? CGRectContainsPoint(frame, local) : CGRectContainsPoint(tappedGlyphFrame, local);',
+    );
+    expect(tableShouldReceive).toContain('if (!hit || !hit.hitsGlyph)');
+    expect(tableShouldReceive).toContain('hit.kind == ENRMTableIOSItemKindImage');
+    expect(tableShouldReceive).toContain('!self.isImageTapEnabled || self.isImageTapEnabled()');
+    expect(tableContainer).toContain(
+      'strongSelf != nil && strongSelf.dynamicProps.enableImagePress && strongSelf.onImagePress != nil',
+    );
+
+    const simultaneousBody = backgroundPressSwift
+      .split('shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer')[1]
+      ?.split('private func isReadOnlyTextViewSingleTap')[0];
+    expect(backgroundPressSwift).toContain('shouldRequireFailureOf');
+    expect(backgroundPressSwift).toContain(
+      'return !isReadOnlyTextViewSingleTap(otherView, otherTap)',
+    );
+    expect(simultaneousBody).toContain('return isReadOnlyTextViewSingleTap(otherView, otherTap)');
+    expect(backgroundPressSwift).toContain('otherTap.name != "ENRMContentTap"');
+    expect(backgroundPressSwift).toContain(
+      '!textView.isEditable, textView.selectedRange.length > 0',
+    );
+  });
 });

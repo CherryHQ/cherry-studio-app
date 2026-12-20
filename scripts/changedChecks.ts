@@ -303,6 +303,18 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
       /^src\/backend\/ai\/agent\/runtime\/(?:runtimeSchemas|types|toolResults)\.ts$/.test(file),
     tests: ['src/backend/ai/agent/runtime/__tests__/runtimeContracts.test.ts'],
   },
+  {
+    description: 'BackgroundPressView iOS native gesture arbitration contract',
+    matches: (file) => file === 'packages/ui/ios/background-press-view.swift',
+    tests: [
+      'packages/ui/src/components/background-press/__tests__/background-press.test.tsx',
+      'packages/ui/src/components/markdown-text/__tests__/markdown-native-patch.test.ts',
+    ],
+  },
+  patchRule(
+    ['react-native-enriched-markdown'],
+    ['packages/ui/src/components/markdown-text/__tests__/markdown-native-patch.test.ts'],
+  ),
 ];
 
 export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
@@ -431,7 +443,6 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
       'scripts/__tests__/enrichedMarkdownYamlScanner.test.ts',
       'packages/ui/src/components/composer/__tests__/composer-native-patch.test.ts',
       'packages/ui/src/components/composer/__tests__/paste-input-native-patch.test.ts',
-      'packages/ui/src/components/markdown-text/__tests__/markdown-native-patch.test.ts',
     ],
   ),
   patchRule(
