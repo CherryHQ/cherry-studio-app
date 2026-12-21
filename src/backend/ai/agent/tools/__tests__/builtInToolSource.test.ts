@@ -660,6 +660,41 @@ describe('createSystemCapabilitySource', () => {
     expect(capabilityIds(tools)).not.toContain('web_fetch');
   });
 
+  test('keeps unrelated built-in tools when fetchUrls provider is a malformed array and resolveServiceIdentity runs', async () => {
+    const preferences: PreferenceSchema = {
+      ...PreferenceDefaults,
+      'chat.web_search.default_fetch_urls_provider': [
+        'jina',
+      ] as unknown as PreferenceSchema['chat.web_search.default_fetch_urls_provider'],
+    };
+    const preferenceReader = {
+      get: jest.fn(async (key: PreferenceKeyType) => preferences[key]),
+    } as unknown as PreferenceService;
+    const service = new WebSearchService(preferenceReader);
+    const deps = dependencies({});
+    const source = createSystemCapabilitySource(SERVICES, {
+      ...deps,
+      preference: preferenceReader,
+      webSearch: {
+        fetchUrls: jest.fn(),
+        searchKeywords: jest.fn(),
+        resolveServiceIdentity: service.resolveServiceIdentity.bind(service),
+      },
+    });
+    const tools = await source.getTools({
+      sessionId: 'session-1',
+      agentId: 'agent-1',
+      askUser: noAskUser,
+      documentParserMode: 'anydoc',
+      model: MODEL,
+      acceptsImages: true,
+      resources: TURN_RESOURCES,
+    });
+    expect(capabilityIds(tools)).not.toContain('web_fetch');
+    expect(capabilityIds(tools)).toContain('read_file');
+    expect(capabilityIds(tools)).toContain('write_file');
+  });
+
   test('omits main-conversation capabilities for delegated subagents without querying SSH or desktop backends', async () => {
     const ssh = {
       isAvailable: jest.fn(() => true),

@@ -1,9 +1,17 @@
 import type {
   ModelWebToolsPreference,
+  NavigationPinTabId,
   PreferenceKeyType,
   PreferenceSchema,
 } from './preferenceSchema';
-import { PreferenceDefaults } from './preferenceSchema';
+import { NAVIGATION_PINNABLE_TAB_IDS, PreferenceDefaults } from './preferenceSchema';
+
+export const MAX_NAVIGATION_PINNED_TABS = 3;
+
+const PINNABLE_TAB_SET = new Set<string>(NAVIGATION_PINNABLE_TAB_IDS);
+const LEGACY_PINNED_TAB_MIGRATION: Readonly<Record<string, NavigationPinTabId>> = {
+  marketplace: 'skills',
+};
 
 /**
  * Type guard: narrow a string to DB-backed preference keys.
@@ -26,4 +34,28 @@ export function getPreferenceKeys(): PreferenceKeyType[] {
 export function resolveModelWebToolsPreference(value: unknown): ModelWebToolsPreference {
   if (value === undefined) return 'preferred';
   return value === 'preferred' || value === 'fallback' || value === 'disabled' ? value : 'disabled';
+}
+
+/** Sanitizes persisted middle tabs: migrates legacy IDs, keeps valid unique IDs with `agents`, capped at 3. */
+export function normalizeNavigationPinnedTabs(raw: unknown): NavigationPinTabId[] {
+  const unique: NavigationPinTabId[] = [];
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (typeof item !== 'string') continue;
+      const migrated = Object.hasOwn(LEGACY_PINNED_TAB_MIGRATION, item)
+        ? LEGACY_PINNED_TAB_MIGRATION[item]
+        : item;
+      if (PINNABLE_TAB_SET.has(migrated)) {
+        const typed = migrated as NavigationPinTabId;
+        if (!unique.includes(typed)) unique.push(typed);
+      }
+    }
+  }
+  if (!unique.includes('agents')) {
+    return (['agents', ...unique] as NavigationPinTabId[]).slice(0, MAX_NAVIGATION_PINNED_TABS);
+  }
+  if (unique.indexOf('agents') >= MAX_NAVIGATION_PINNED_TABS) {
+    return [...unique.slice(0, MAX_NAVIGATION_PINNED_TABS - 1), 'agents'];
+  }
+  return unique.slice(0, MAX_NAVIGATION_PINNED_TABS);
 }

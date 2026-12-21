@@ -134,7 +134,8 @@ export function remapEditedTextReferences(
       .filter((quote) => !quote.reference)
       .map((quote) => ({ quote, author: part.quoteAuthor })),
   );
-  // Prefer longer labels first so a short mention cannot claim a substring inside a quote/longer chip.
+  // Prefer longer labels first so a short mention cannot claim a substring inside a quote/longer chip,
+  // and pick the non-overlapping match closest to the original offset so untouched occurrences stay put.
   const ordered = [...fieldEntries, ...quoteEntries].sort(
     (left, right) =>
       right.reference.label.length - left.reference.label.length ||
@@ -145,21 +146,33 @@ export function remapEditedTextReferences(
   for (const entry of ordered) {
     const label = entry.reference.label;
     if (!label.length) continue;
+    let bestOffset = -1;
+    let bestDistance = Number.POSITIVE_INFINITY;
     let offset = nextText.indexOf(label);
-    while (
-      offset >= 0 &&
-      ranges.some((range) => offset < range.end && offset + label.length > range.start)
-    )
+    while (offset >= 0) {
+      if (!ranges.some((range) => offset < range.end && offset + label.length > range.start)) {
+        const distance = Math.abs(offset - entry.reference.offset);
+        if (distance < bestDistance) {
+          bestOffset = offset;
+          bestDistance = distance;
+          if (distance === 0) break;
+        }
+      }
       offset = nextText.indexOf(label, offset + 1);
-    if (offset < 0) continue;
-    ranges.push({ start: offset, end: offset + label.length });
+    }
+    if (bestOffset < 0) continue;
+    ranges.push({ start: bestOffset, end: bestOffset + label.length });
     if (entry.kind === 'field') {
-      kept.push({ kind: 'field', field: entry.field, reference: { ...entry.reference, offset } });
+      kept.push({
+        kind: 'field',
+        field: entry.field,
+        reference: { ...entry.reference, offset: bestOffset },
+      });
     } else {
       kept.push({
         kind: 'quote',
         quote: entry.quote,
-        reference: { ...entry.reference, offset },
+        reference: { ...entry.reference, offset: bestOffset },
         author: entry.author,
       });
     }

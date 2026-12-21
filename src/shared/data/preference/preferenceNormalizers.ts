@@ -16,7 +16,7 @@ import {
   type PreferenceSchema,
 } from './preferenceSchema';
 import { ThemeMode } from './preferenceTypes';
-import { resolveModelWebToolsPreference } from './preferenceUtils';
+import { normalizeNavigationPinnedTabs, resolveModelWebToolsPreference } from './preferenceUtils';
 
 export type PreferenceValueNormalizerMap = {
   readonly [K in PreferenceKeyType]?: (value: unknown) => PreferenceSchema[K];
@@ -60,12 +60,7 @@ export const PREFERENCE_VALUE_NORMALIZERS = {
     value === 'none' || value === 'cutoff'
       ? value
       : PreferenceDefaults['chat.web_search.compression.method'],
-  'ui.navigation.pinned_tabs': (value) =>
-    Array.isArray(value)
-      ? (value.filter(
-          (item): item is string => typeof item === 'string',
-        ) as PreferenceSchema['ui.navigation.pinned_tabs'])
-      : PreferenceDefaults['ui.navigation.pinned_tabs'],
+  'ui.navigation.pinned_tabs': normalizeNavigationPinnedTabs,
 } as const satisfies PreferenceValueNormalizerMap;
 
 export function normalizePreferenceValue<K extends PreferenceKeyType>(

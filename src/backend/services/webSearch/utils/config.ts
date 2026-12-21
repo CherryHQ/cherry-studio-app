@@ -5,6 +5,7 @@ import { providerService } from '@/backend/services/providers/providerData';
 import { ErrorCode, isDataApiError } from '@/shared/data/api/errors';
 import type { PreferenceSchema, PreferenceKeyType } from '@/shared/data/preference';
 import {
+  isWebSearchProviderId,
   WEB_SEARCH_DEFAULT_PROVIDER_PREFERENCE_KEYS,
   WEB_SEARCH_PROVIDER_PRESET_MAP,
   type WebSearchProviderPreset,
@@ -43,10 +44,10 @@ export async function getProviderOverrides(
 function getWebSearchProviderPresetById(
   providerId: WebSearchProvider['id'],
 ): WebSearchProviderPreset {
-  if (!Object.hasOwn(WEB_SEARCH_PROVIDER_PRESET_MAP, providerId)) {
+  if (!isWebSearchProviderId(providerId)) {
     throw new WebSearchConfigError(
       'provider_unknown',
-      `Unknown web search provider: ${providerId}`,
+      `Unknown web search provider: ${String(providerId)}`,
     );
   }
 

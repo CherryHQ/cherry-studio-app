@@ -701,4 +701,25 @@ describe('writeInTx and optimistic set concurrency', () => {
     expect(service.readCached('ui.theme_mode')).toBe('dark');
     expect(db.writeCount).toBe(0);
   });
+
+  test('normalizes malformed and legacy ui.navigation.pinned_tabs using shared rules without rewriting storage', async () => {
+    const db = createFakeDbService([
+      {
+        key: 'ui.navigation.pinned_tabs',
+        value: ['__proto__', 'marketplace', 'files', 'mcp', 'agents'],
+      },
+    ]);
+    const service = new PreferenceService(db);
+    await service._doInit();
+
+    expect(service.readCached('ui.navigation.pinned_tabs')).toEqual(['skills', 'files', 'agents']);
+    expect(db.writeCount).toBe(0);
+
+    const nonArrayDb = createFakeDbService([{ key: 'ui.navigation.pinned_tabs', value: 123 }]);
+    const nonArrayService = new PreferenceService(nonArrayDb);
+    await nonArrayService._doInit();
+
+    expect(nonArrayService.readCached('ui.navigation.pinned_tabs')).toEqual(['agents']);
+    expect(nonArrayDb.writeCount).toBe(0);
+  });
 });

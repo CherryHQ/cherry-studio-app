@@ -188,4 +188,56 @@ describe('message inline references', () => {
       quotes: [{ ...quote, reference: { label: '“飞书使用说明”', offset: 0 } }],
     });
   });
+
+  test('preserves untouched original positions when a longer label appears earlier in edited text', () => {
+    const pluginRef = { type: 'plugin' as const, pluginId: 'notion', label: 'Notion', offset: 0 };
+    const skillRef = { type: 'skill' as const, skillId: 'on-call', label: 'on-call', offset: 14 };
+    const nextText = 'Notion-call / on-call';
+
+    expect(
+      remapEditedTextReferences(
+        [{ pluginReferences: [pluginRef], skillReferences: [skillRef] }],
+        nextText,
+      ),
+    ).toEqual({
+      pluginReferences: [{ ...pluginRef, offset: 0 }],
+      skillReferences: [{ ...skillRef, offset: 14 }],
+      quotes: [],
+    });
+  });
+
+  test('picks closest non-overlapping positions after prepending text', () => {
+    const pluginRef = { type: 'plugin' as const, pluginId: 'notion', label: 'Notion', offset: 0 };
+    const skillRef = { type: 'skill' as const, skillId: 'on-call', label: 'on-call', offset: 14 };
+    const nextText = 'Hi Notion-call / on-call';
+
+    expect(
+      remapEditedTextReferences(
+        [{ pluginReferences: [pluginRef], skillReferences: [skillRef] }],
+        nextText,
+      ),
+    ).toEqual({
+      pluginReferences: [{ ...pluginRef, offset: 3 }],
+      skillReferences: [{ ...skillRef, offset: 17 }],
+      quotes: [],
+    });
+  });
+
+  test('still prefers a longer quote when a shorter mention is prefixed and moved after it', () => {
+    const pluginRef = { type: 'plugin' as const, pluginId: 'feishu', label: '飞书', offset: 1 };
+    const quote = {
+      id: 'q1',
+      sourceMessageId: '00000000-0000-7000-8000-000000000001',
+      text: '飞书使用说明全文',
+      reference: { label: '“飞书使用说明”', offset: 4 },
+    };
+    const nextText = '“飞书使用说明” 飞书';
+
+    expect(
+      remapEditedTextReferences([{ pluginReferences: [pluginRef], quotes: [quote] }], nextText),
+    ).toEqual({
+      pluginReferences: [{ ...pluginRef, offset: nextText.lastIndexOf('飞书') }],
+      quotes: [{ ...quote, reference: { label: '“飞书使用说明”', offset: 0 } }],
+    });
+  });
 });
