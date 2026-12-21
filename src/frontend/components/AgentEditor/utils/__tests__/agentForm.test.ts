@@ -22,6 +22,8 @@ describe('createAgentFormState', () => {
     // also what the form renders.
     expect(state).toEqual({
       avatar: 'agent-avatar-file:a.b.webp',
+      avatarMotionFrameStyle: null,
+      avatarMotionUri: null,
       avatarUri: 'file:///documents/agent-avatars/a.b.webp',
       defaultSshProfileId: null,
       defaultWorkspaceFolderId: null,
