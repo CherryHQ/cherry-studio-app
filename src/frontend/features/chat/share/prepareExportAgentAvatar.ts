@@ -1,15 +1,10 @@
-import { parseCherryIpAvatarSpec } from '@cherrystudio/cherry-avatar';
 import { fromByteArray, toByteArray } from 'base64-js';
 import { Asset } from 'expo-asset';
 import { File } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 
 import type { TranscriptAvatar } from '@/frontend/appShell/conversation';
-import {
-  AgentEmojiAvatarSchema,
-  DEEPSEEK_AGENT_AVATAR,
-  DEFAULT_EMPTY_AGENT_AVATAR,
-} from '@/shared/data/types/agent';
+import { resolveAgentFallbackArtwork } from '@/shared/data/types/agentAvatar';
 import { assertValidExportImage, MAX_EXPORT_IMAGE_BYTES } from '@/shared/utils/inspectExportImage';
 
 const DEEPSEEK_AVATAR_IMAGE = require('@/assets/avatars/deepseek.webp');
@@ -42,31 +37,24 @@ export async function prepareExportAgentAvatar(
     const base64 = await readAvatarImageBase64(input.avatarUri, signal);
     if (base64) return { kind: 'image', base64 };
   }
-  if (input.avatar === DEEPSEEK_AGENT_AVATAR) {
+  let artwork = resolveAgentFallbackArtwork({
+    avatar: input.avatar,
+    emoji: input.emoji,
+    maxEmojiLength: MAX_REMOTE_TEXT_AVATAR_LENGTH,
+  });
+  if (artwork.kind === 'builtin') {
     const base64 = await readDeepseekAvatarBase64(signal);
     if (base64) return { kind: 'image', base64 };
+    artwork = resolveAgentFallbackArtwork({
+      avatar: null,
+      emoji: input.emoji,
+      maxEmojiLength: MAX_REMOTE_TEXT_AVATAR_LENGTH,
+    });
   }
-  const trimmedEmoji = input.emoji?.trim();
-  const cherrySpec =
-    parseCherryIpAvatarSpec(trimmedEmoji) ?? parseCherryIpAvatarSpec(input.avatar ?? undefined);
-  if (cherrySpec) {
-    return { kind: 'cherry-ip', outfit: cherrySpec.outfit, color: cherrySpec.color };
+  if (artwork.kind === 'cherryIp') {
+    return { kind: 'cherry-ip', outfit: artwork.outfit, color: artwork.color };
   }
-  const avatarEmoji =
-    (trimmedEmoji && trimmedEmoji.length <= MAX_REMOTE_TEXT_AVATAR_LENGTH
-      ? trimmedEmoji
-      : undefined) ??
-    (input.avatar && AgentEmojiAvatarSchema.safeParse(input.avatar).success
-      ? input.avatar
-      : undefined);
-  if (avatarEmoji) {
-    return { kind: 'emoji', value: avatarEmoji };
-  }
-  return {
-    kind: 'cherry-ip',
-    outfit: DEFAULT_EMPTY_AGENT_AVATAR.outfit,
-    color: DEFAULT_EMPTY_AGENT_AVATAR.color,
-  };
+  return { kind: 'emoji', value: artwork.value };
 }
 
 function validBase64(value: string | undefined): string | undefined {
