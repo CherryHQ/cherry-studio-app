@@ -1,7 +1,7 @@
 ---
 name: cherry-avatar
 description: Create, animate, or upgrade a custom transparent animated avatar for a Cherry Agent using native image generation and on-device Skia `.cavatar` packing.
-compatibility: Designed for Cherry Studio App in standard mode with a transparent-capable drawing model and tool calling.
+compatibility: Designed for Cherry Studio App in standard mode with a model that supports tool calling.
 license: See LICENSE.txt
 metadata:
   author: Cherry Studio

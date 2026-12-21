@@ -1,8 +1,7 @@
 import {
-  BUILT_IN_AVATAR_SKILL_NAME,
-  BUILT_IN_HTML_SKILL_NAME,
-  BUILT_IN_OFFICE_SKILL_NAME,
   BUILT_IN_SKILL_NAMES,
+  BUILT_IN_SKILLS,
+  isBuiltInSkillName,
 } from '@cherrystudio/mobile-skills';
 import type { TFunction } from 'i18next';
 
@@ -10,9 +9,7 @@ import { isSkillsError, type SkillsError } from '@/shared/contracts/skills';
 import type { Skill, SkillPackageIssue, SkillSizeDetails } from '@/shared/data/types/skill';
 
 function builtInDescription(name: string, t: TFunction) {
-  if (name === BUILT_IN_OFFICE_SKILL_NAME) return t('skills.builtIn.office');
-  if (name === BUILT_IN_HTML_SKILL_NAME) return t('skills.builtIn.html');
-  if (name === BUILT_IN_AVATAR_SKILL_NAME) return t('skills.builtIn.avatar');
+  return isBuiltInSkillName(name) ? t(BUILT_IN_SKILLS[name].descriptionKey) : undefined;
 }
 
 export function formatSkillDescription(
