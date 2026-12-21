@@ -163,3 +163,18 @@ export {
   type QuoteAuthor,
   type QuoteFields,
 } from './messageQuote';
+
+export {
+  TEXT_REFERENCE_FIELD_NAMES,
+  TEXT_REFERENCE_SCHEMAS,
+  collectTextReferences,
+  hasTextReferences,
+  hasValidTextReferenceRanges,
+  parseTextReferenceValue,
+  pickTextReferenceFields,
+  remapEditedTextReferences,
+  textReferenceFields,
+  type TextReferenceField,
+  type TextReferenceFields,
+  type TextReferenceValue,
+} from './textReferences';
