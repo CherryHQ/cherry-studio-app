@@ -12,8 +12,9 @@ import { useBackendModule } from '@/frontend/data';
 import { useMiniApp } from '@/frontend/hooks/miniApps';
 import { toMiniAppDockTabId } from '@/shared/data/preference/preferenceSchema';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
-import type { MiniAppPreview } from '@/shared/miniApp';
+import { compareSemver, type MiniAppPermissionLeaf, type MiniAppPreview } from '@/shared/miniApp';
 
+import { MiniAppIcon } from './MiniAppIcon';
 import { MiniAppInstallSheet, type MiniAppInstallConfirmOptions } from './MiniAppInstallSheet';
 
 export type MiniAppPackToolPartInput = {
@@ -26,12 +27,14 @@ type PackedMiniAppOutput = {
   fileEntryId: string;
   filename: string;
   size: number;
+  iconDataUrl: string | null;
   manifest: {
     id: string;
     name: string;
     description: string;
     version: string;
     permissions: string[];
+    network: string[];
   };
 };
 
@@ -55,6 +58,7 @@ function parsePackedOutput(output: unknown): PackedMiniAppOutput | null {
     fileEntryId: output.fileEntryId,
     filename: output.filename,
     size: typeof output.size === 'number' ? output.size : 0,
+    iconDataUrl: typeof output.iconDataUrl === 'string' ? output.iconDataUrl : null,
     manifest: {
       id: manifest.id,
       name: manifest.name,
@@ -62,6 +66,9 @@ function parsePackedOutput(output: unknown): PackedMiniAppOutput | null {
       version: manifest.version,
       permissions: Array.isArray(manifest.permissions)
         ? manifest.permissions.filter((p): p is string => typeof p === 'string')
+        : [],
+      network: Array.isArray(manifest.network)
+        ? manifest.network.filter((h): h is string => typeof h === 'string')
         : [],
     },
   };
@@ -88,6 +95,34 @@ export function MiniAppPackToolPart({ part }: { part: MiniAppPackToolPartInput }
   const installed = installedQuery.data ?? null;
   const dockTabId = packed ? toMiniAppDockTabId(packed.manifest.id) : null;
   const isPinnedToDock = dockTabId ? pinnedTabs.includes(dockTabId) : false;
+  const isAlreadyApplied = Boolean(
+    packed &&
+    installed &&
+    installed.source.kind === 'agent' &&
+    installed.source.fileEntryId === packed.fileEntryId,
+  );
+  const hasEscalatedPermissions = Boolean(
+    packed &&
+    installed &&
+    packed.manifest.permissions.some(
+      (perm) => !installed.grantedPermissions.includes(perm as MiniAppPermissionLeaf),
+    ),
+  );
+  const hasNewNetworkHosts = Boolean(
+    packed &&
+    installed &&
+    packed.manifest.network.some((host) => !installed.networkHosts.includes(host)),
+  );
+  const isDowngrade = Boolean(
+    packed && installed && compareSemver(installed.manifest.version, packed.manifest.version) > 0,
+  );
+  const canOneTapUpdate = Boolean(
+    installed &&
+    !isAlreadyApplied &&
+    !hasEscalatedPermissions &&
+    !hasNewNetworkHosts &&
+    !isDowngrade,
+  );
   const errorMessage =
     part.errorText ??
     (isRecord(part.output) &&
@@ -118,6 +153,42 @@ export function MiniAppPackToolPart({ part }: { part: MiniAppPackToolPartInput }
       });
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleOneTapUpdate = async () => {
+    if (!packed || !installed) return;
+    const parsedId = FileEntryIdSchema.safeParse(packed.fileEntryId);
+    if (!parsedId.success) return;
+    setInstalling(true);
+    setInstallError(null);
+    try {
+      const uri = await fileModule.getUri(parsedId.data);
+      if (!uri) {
+        toast.show({ label: t('filePreview.unavailable'), variant: 'danger' });
+        return;
+      }
+      const grantedOptionalPermissions = installed.optionalPermissions.filter((perm) =>
+        installed.grantedPermissions.includes(perm),
+      );
+      const updated = await miniApps.installFromFile(
+        { uri, filename: packed.filename, fileEntryId: packed.fileEntryId },
+        {
+          grantedOptionalPermissions,
+          clearExistingData: false,
+        },
+      );
+      toast.show({
+        label: t('miniApps.install.updated', { version: updated.manifest.version }),
+        variant: 'success',
+      });
+    } catch (error) {
+      toast.show({
+        label: error instanceof Error ? error.message : t('miniApps.error.installFailed'),
+        variant: 'danger',
+      });
+    } finally {
+      setInstalling(false);
     }
   };
 
@@ -194,25 +265,98 @@ export function MiniAppPackToolPart({ part }: { part: MiniAppPackToolPartInput }
         title={t('miniApps.tool.pack')}
       >
         <ContentStack gap="compact">
-          <Inline align="center" gap="compact" wrap>
-            <Typography.Body emphasis="strong">{packed.manifest.name}</Typography.Body>
-            <Badge label={`v${packed.manifest.version}`} />
+          <Inline align="center" gap="item">
+            <MiniAppIcon
+              iconDataUrl={packed.iconDataUrl ?? installed?.iconDataUrl}
+              name={packed.manifest.name}
+              variant="row"
+            />
+            <ContentStack gap="compact">
+              <Inline align="center" gap="compact" wrap>
+                <Typography.Body emphasis="strong">{packed.manifest.name}</Typography.Body>
+                <Badge label={`v${packed.manifest.version}`} />
+                {isAlreadyApplied ? (
+                  <Badge label={t('miniApps.install.upToDate')} tone="positive" />
+                ) : null}
+              </Inline>
+              {packed.manifest.description ? (
+                <Typography.Description>{packed.manifest.description}</Typography.Description>
+              ) : null}
+            </ContentStack>
           </Inline>
-          {packed.manifest.description ? (
-            <Typography.Description>{packed.manifest.description}</Typography.Description>
-          ) : null}
           <Inline gap="compact" wrap>
-            <Button
-              disabled={loading}
-              loading={loading}
-              onPress={() => void openInstallPreview()}
-              size="sm"
-              testID="miniapp-pack-install-button"
-            >
-              {t('miniApps.install.previewAndInstall')}
-            </Button>
-            {installed && dockTabId ? (
+            {!installed ? (
+              <Button
+                disabled={loading}
+                loading={loading}
+                onPress={() => void openInstallPreview()}
+                size="sm"
+                testID="miniapp-pack-install-button"
+              >
+                {t('miniApps.install.previewAndInstall')}
+              </Button>
+            ) : isAlreadyApplied ? (
               <>
+                <Button
+                  onPress={() =>
+                    router.push(
+                      isPinnedToDock
+                        ? {
+                            pathname: '/mini-apps/pinned/[appId]',
+                            params: { appId: installed.id },
+                          }
+                        : { pathname: '/mini-apps/[appId]', params: { appId: installed.id } },
+                    )
+                  }
+                  size="sm"
+                >
+                  {t('miniApps.detail.open')}
+                </Button>
+                {dockTabId ? (
+                  <Button
+                    onPress={() =>
+                      isPinnedToDock ? unpinTabFromDock(dockTabId) : pinTabToDock(dockTabId)
+                    }
+                    size="sm"
+                    variant="secondary"
+                  >
+                    {isPinnedToDock
+                      ? t('miniApps.detail.unpinFromDock')
+                      : t('miniApps.detail.pinToDock')}
+                  </Button>
+                ) : null}
+                <Button
+                  disabled={loading}
+                  loading={loading}
+                  onPress={() => void openInstallPreview()}
+                  size="sm"
+                  testID="miniapp-pack-install-button"
+                  variant="secondary"
+                >
+                  {t('miniApps.install.inspect')}
+                </Button>
+              </>
+            ) : canOneTapUpdate ? (
+              <>
+                <Button
+                  disabled={installing || loading}
+                  loading={installing}
+                  onPress={() => void handleOneTapUpdate()}
+                  size="sm"
+                  testID="miniapp-pack-one-tap-update-button"
+                >
+                  {t('miniApps.install.oneTapUpdate')}
+                </Button>
+                <Button
+                  disabled={loading || installing}
+                  loading={loading}
+                  onPress={() => void openInstallPreview()}
+                  size="sm"
+                  testID="miniapp-pack-install-button"
+                  variant="secondary"
+                >
+                  {t('miniApps.install.inspect')}
+                </Button>
                 <Button
                   onPress={() =>
                     router.push(
@@ -229,19 +373,62 @@ export function MiniAppPackToolPart({ part }: { part: MiniAppPackToolPartInput }
                 >
                   {t('miniApps.detail.open')}
                 </Button>
+                {dockTabId ? (
+                  <Button
+                    onPress={() =>
+                      isPinnedToDock ? unpinTabFromDock(dockTabId) : pinTabToDock(dockTabId)
+                    }
+                    size="sm"
+                    variant="secondary"
+                  >
+                    {isPinnedToDock
+                      ? t('miniApps.detail.unpinFromDock')
+                      : t('miniApps.detail.pinToDock')}
+                  </Button>
+                ) : null}
+              </>
+            ) : (
+              <>
+                <Button
+                  disabled={loading}
+                  loading={loading}
+                  onPress={() => void openInstallPreview()}
+                  size="sm"
+                  testID="miniapp-pack-install-button"
+                >
+                  {t('miniApps.install.reviewUpdate')}
+                </Button>
                 <Button
                   onPress={() =>
-                    isPinnedToDock ? unpinTabFromDock(dockTabId) : pinTabToDock(dockTabId)
+                    router.push(
+                      isPinnedToDock
+                        ? {
+                            pathname: '/mini-apps/pinned/[appId]',
+                            params: { appId: installed.id },
+                          }
+                        : { pathname: '/mini-apps/[appId]', params: { appId: installed.id } },
+                    )
                   }
                   size="sm"
                   variant="secondary"
                 >
-                  {isPinnedToDock
-                    ? t('miniApps.detail.unpinFromDock')
-                    : t('miniApps.detail.pinToDock')}
+                  {t('miniApps.detail.open')}
                 </Button>
+                {dockTabId ? (
+                  <Button
+                    onPress={() =>
+                      isPinnedToDock ? unpinTabFromDock(dockTabId) : pinTabToDock(dockTabId)
+                    }
+                    size="sm"
+                    variant="secondary"
+                  >
+                    {isPinnedToDock
+                      ? t('miniApps.detail.unpinFromDock')
+                      : t('miniApps.detail.pinToDock')}
+                  </Button>
+                ) : null}
               </>
-            ) : null}
+            )}
           </Inline>
         </ContentStack>
       </MessagePart.Tool>

@@ -7,9 +7,16 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import * as z from 'zod';
 
+import { fileLibraryService } from '@/backend/data/services/FileLibraryService';
 import { fileContent } from '@/backend/services/file/fileContent';
 import { validateMiniAppFiles, writeMiniAppZipFile } from '@/backend/services/miniApp';
-import type { FileEntry, FileEntryProvenance } from '@/shared/data/types/file';
+import { FileMiniAppStore } from '@/backend/services/miniApp/FileMiniAppStore';
+import {
+  type FileEntry,
+  type FileEntryId,
+  FileEntryIdSchema,
+  type FileEntryProvenance,
+} from '@/shared/data/types/file';
 import {
   isMiniAppError,
   MINI_APP_LIMITS,
@@ -35,7 +42,7 @@ const fileEntrySchema = z.strictObject({
     .min(1)
     .max(256)
     .describe(
-      'Relative POSIX package path such as manifest.json, index.html, style.css, or app.js.',
+      'Relative POSIX package path such as manifest.json, index.html, style.css, app.js, or a static icon.svg (xmlns="http://www.w3.org/2000/svg", viewBox="0 0 64 64").',
     ),
   content: z.string().describe('UTF-8 file content.'),
 });
@@ -59,6 +66,7 @@ export type MiniAppPackFilesPort = {
   createFileEntry(
     input: {
       folderId?: string | null;
+      baseFileEntryId?: FileEntryId;
       uri: string;
       mediaType: string;
       name: string;
@@ -67,6 +75,21 @@ export type MiniAppPackFilesPort = {
     },
     signal?: AbortSignal,
   ): Promise<FileEntry>;
+  findActiveByName?: (
+    folderId: string | null,
+    name: string,
+  ) => Promise<{ currentEntryId: FileEntryId; mediaType: string } | null>;
+  getFolderIdForEntry?: (id: FileEntryId) => Promise<string | null | undefined>;
+  delete?: (id: FileEntryId) => Promise<unknown>;
+};
+
+export type MiniAppPackStorePort = Pick<FileMiniAppStore, 'getRecord'>;
+
+const defaultFilesPort: MiniAppPackFilesPort = {
+  createFileEntry: (input, signal) => fileContent.createFileEntry(input, signal),
+  findActiveByName: (folderId, name) => fileLibraryService.findActiveFileByName(folderId, name),
+  getFolderIdForEntry: async (id) => (await fileLibraryService.fileForEntry(id))?.folderId,
+  delete: (id) => fileContent.delete(id),
 };
 
 const utf8Encoder = new TextEncoder();
@@ -75,7 +98,7 @@ function invalid(code: string, message: string): RuntimeToolResult {
   return { value: { status: 'error', code, message }, artifacts: [] };
 }
 
-function buildOutputFilename(appId: string, version: string, requested?: string): string {
+function buildOutputFilename(appId: string, requested?: string): string {
   if (requested) {
     const clean = requested.replace(/[^A-Za-z0-9._-]/g, '-').replace(/^\.+/, '');
     if (clean) {
@@ -83,19 +106,20 @@ function buildOutputFilename(appId: string, version: string, requested?: string)
     }
   }
   const slug = appId.split('.').slice(-1)[0] || 'miniapp';
-  return `${slug}-${version}.miniapp`;
+  return `${slug}.miniapp`;
 }
 
 export function createMiniAppPackTool(
-  filesPort: MiniAppPackFilesPort = fileContent,
+  filesPort: MiniAppPackFilesPort = defaultFilesPort,
   workspaceFolderId?: string | null,
+  miniAppStore: MiniAppPackStorePort | undefined = new FileMiniAppStore(),
 ): RuntimeTool {
   return {
     ref: { source: 'builtin', capabilityId: MINI_APP_PACK_TOOL_NAME },
     providerName: MINI_APP_PACK_TOOL_NAME,
     displayName: 'Pack MiniApp',
     description:
-      'Validate and package a Cherry Studio MiniApp (manifest.json, index.html, and optional relative CSS/JS/SVG assets) into a standard installable .miniapp archive.',
+      'Validate and package a Cherry Studio MiniApp (manifest.json, index.html, static icon.svg with xmlns="http://www.w3.org/2000/svg" and viewBox="0 0 64 64", and optional relative CSS/JS assets) into a standard installable .miniapp archive. Automatically overwrites the previous archive for the same app so only the latest version is kept.',
     inputSchema: toRuntimeInputSchema(miniAppPackInputSchema),
     approval: 'auto',
     async execute({ input, signal }) {
@@ -131,8 +155,8 @@ export function createMiniAppPackTool(
         fileMap.set(safePath, bytes);
       }
 
-      // If manifest.icon.path is declared without a matching sha256 yet, auto-fill the digest
-      // from the bundled icon bytes so AI-authored packages always have valid checksums.
+      // Always refresh the icon SHA-256 checksum from the bundled icon bytes (and auto-wire
+      // icon.svg when omitted) so AI-authored packages and icon edits never fail with stale hashes.
       const manifestRawBytes = fileMap.get('manifest.json');
       if (manifestRawBytes) {
         const parsedManifestJson = safeParseJson(new TextDecoder().decode(manifestRawBytes));
@@ -148,10 +172,22 @@ export function createMiniAppPackTool(
             const iconPath =
               typeof iconObj.path === 'string' ? normalizePackagePath(iconObj.path) : null;
             const iconBytes = iconPath ? fileMap.get(iconPath) : undefined;
-            if (iconPath && iconBytes && (!iconObj.sha256 || typeof iconObj.sha256 !== 'string')) {
+            if (iconPath && iconBytes) {
               const updatedManifest = {
                 ...obj,
                 icon: { path: iconPath, sha256: sha256Hex(iconBytes) },
+              };
+              fileMap.set(
+                'manifest.json',
+                utf8Encoder.encode(`${JSON.stringify(updatedManifest, null, 2)}\n`),
+              );
+            }
+          } else if (obj.icon === undefined) {
+            const defaultIconBytes = fileMap.get('icon.svg');
+            if (defaultIconBytes) {
+              const updatedManifest = {
+                ...obj,
+                icon: { path: 'icon.svg', sha256: sha256Hex(defaultIconBytes) },
               };
               fileMap.set(
                 'manifest.json',
@@ -173,11 +209,26 @@ export function createMiniAppPackTool(
       }
 
       signal.throwIfAborted();
-      const filename = buildOutputFilename(
-        validated.manifest.id,
-        validated.manifest.version,
-        parsed.data.filename,
-      );
+      const targetFolderId = workspaceFolderId ?? null;
+      const filename = buildOutputFilename(validated.manifest.id, parsed.data.filename);
+      const foundByName = await filesPort.findActiveByName?.(targetFolderId, filename);
+      const existingByName = foundByName?.mediaType === MINI_APP_MEDIA_TYPE ? foundByName : null;
+
+      let previousInstalledEntryId: FileEntryId | null = null;
+      if (miniAppStore) {
+        try {
+          const installed = await miniAppStore.getRecord(validated.manifest.id);
+          if (installed?.source.kind === 'agent' && installed.source.fileEntryId) {
+            const parsedEntryId = FileEntryIdSchema.safeParse(installed.source.fileEntryId);
+            if (parsedEntryId.success) {
+              previousInstalledEntryId = parsedEntryId.data;
+            }
+          }
+        } catch {
+          // Best-effort lookup; packing still proceeds if store metadata is unavailable.
+        }
+      }
+
       const tempDir = new Directory(Paths.cache, 'MiniAppPackTemp');
       if (!tempDir.exists) tempDir.create({ intermediates: true, idempotent: true });
       const tempFile = new File(
@@ -189,23 +240,62 @@ export function createMiniAppPackTool(
         await writeMiniAppZipFile(tempFile, validated.files, signal);
         signal.throwIfAborted();
         const entry = await filesPort.createFileEntry(
-          {
-            folderId: workspaceFolderId ?? null,
-            uri: tempFile.uri,
-            mediaType: MINI_APP_MEDIA_TYPE,
-            name: filename,
-            provenance: 'generated',
-            aiOperation: 'generate',
-          },
+          existingByName
+            ? {
+                folderId: targetFolderId,
+                baseFileEntryId: existingByName.currentEntryId,
+                uri: tempFile.uri,
+                mediaType: MINI_APP_MEDIA_TYPE,
+                name: filename,
+                provenance: 'generated',
+                aiOperation: 'edit',
+              }
+            : {
+                folderId: targetFolderId,
+                uri: tempFile.uri,
+                mediaType: MINI_APP_MEDIA_TYPE,
+                name: filename,
+                provenance: 'generated',
+                aiOperation: previousInstalledEntryId ? 'edit' : 'generate',
+              },
           signal,
         );
 
+        let prunedLegacy = false;
+        if (existingByName && existingByName.currentEntryId !== entry.id) {
+          try {
+            await filesPort.delete?.(existingByName.currentEntryId);
+          } catch {
+            // Best-effort cleanup of superseded archive version.
+          }
+        }
+        if (
+          previousInstalledEntryId &&
+          previousInstalledEntryId !== entry.id &&
+          previousInstalledEntryId !== existingByName?.currentEntryId
+        ) {
+          try {
+            const previousFolderId =
+              await filesPort.getFolderIdForEntry?.(previousInstalledEntryId);
+            if (previousFolderId === targetFolderId) {
+              await filesPort.delete?.(previousInstalledEntryId);
+              prunedLegacy = true;
+            }
+          } catch {
+            // Best-effort cleanup of legacy versioned archive filename.
+          }
+        }
+
+        const replaced = Boolean(existingByName || prunedLegacy);
+
         const value: RuntimeJsonValue = {
           status: 'packed',
+          replaced,
           fileEntryId: entry.id,
           filename: entry.filename,
           size: entry.size,
           fileCount: validated.files.size,
+          iconDataUrl: validated.iconDataUrl,
           manifest: {
             id: validated.manifest.id,
             name: resolveLocalizedText(validated.manifest.name, 'en'),
@@ -225,7 +315,7 @@ export function createMiniAppPackTool(
               ref: { kind: 'managed-file', fileEntryId: entry.id },
               mediaType: entry.mediaType,
               name: entry.filename,
-              kind: 'created',
+              kind: replaced ? 'derived' : 'created',
             },
           ],
         };

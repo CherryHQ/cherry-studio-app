@@ -17,7 +17,7 @@ import {
   useNavigationShellActions,
   useNavigationShellLayout,
 } from '@/frontend/appShell/navigationShell/state';
-import { formatMiniAppPermissionLabel } from '@/frontend/components/MiniApp';
+import { formatMiniAppPermissionLabel, MiniAppIcon } from '@/frontend/components/MiniApp';
 import { ModelPickerDrawer } from '@/frontend/components/ModelPicker';
 import { useBackendModule } from '@/frontend/data';
 import { useMiniAppUsage } from '@/frontend/hooks/miniApps';
@@ -171,19 +171,22 @@ export function MiniAppDetailSheet({
         title={appName}
       >
         <SheetContent layout="sections">
-          <ContentStack gap="compact">
-            <Inline align="center" gap="compact" wrap>
-              <Badge label={`v${app.manifest.version}`} />
-              {app.pinned ? <Badge label={t('miniApps.detail.pinned')} tone="positive" /> : null}
-              {isPinnedToDock ? (
-                <Badge label={t('miniApps.detail.pinnedToDock')} tone="positive" />
+          <Inline align="center" gap="item">
+            <MiniAppIcon iconDataUrl={app.iconDataUrl} name={appName} variant="header" />
+            <ContentStack gap="compact">
+              <Inline align="center" gap="compact" wrap>
+                <Badge label={`v${app.manifest.version}`} />
+                {app.pinned ? <Badge label={t('miniApps.detail.pinned')} tone="positive" /> : null}
+                {isPinnedToDock ? (
+                  <Badge label={t('miniApps.detail.pinnedToDock')} tone="positive" />
+                ) : null}
+              </Inline>
+              <Typography.Caption format="code">{app.id}</Typography.Caption>
+              {appDescription ? (
+                <Typography.Description>{appDescription}</Typography.Description>
               ) : null}
-            </Inline>
-            <Typography.Caption format="code">{app.id}</Typography.Caption>
-            {appDescription ? (
-              <Typography.Description>{appDescription}</Typography.Description>
-            ) : null}
-          </ContentStack>
+            </ContentStack>
+          </Inline>
 
           <Inline gap="compact" wrap>
             {onOpenApp ? (

@@ -1,5 +1,6 @@
 import { File, FileMode } from 'expo-file-system';
 
+import { isStaticDownloadedSvg } from '@/backend/services/file/svgDownloadFormat';
 import { extractZipEntries, readZipDirectory, type ZipSource } from '@/backend/utils/zipReader';
 import { writeZipFile, type ZipWriteEntry } from '@/backend/utils/zipWriter';
 import {
@@ -252,6 +253,15 @@ export function validateMiniAppFiles(
       throw new MiniAppError(
         'InvalidArgument',
         'MiniApp icon SHA-256 digest does not match manifest.',
+      );
+    }
+    if (
+      mediaTypeForMiniAppAsset(parsed.manifest.icon.path) === 'image/svg+xml' &&
+      !isStaticDownloadedSvg(iconBytes)
+    ) {
+      throw new MiniAppError(
+        'InvalidArgument',
+        'MiniApp SVG icon must be a valid static SVG (xmlns="http://www.w3.org/2000/svg", without scripts or external references).',
       );
     }
     if (iconBytes.byteLength <= MINI_APP_LIMITS.maxInlineImageBytes) {

@@ -19,8 +19,10 @@ changes.
     `network`, `clipboard`, `notification`, `on`), package-relative `fetch('./...')` bridge shim,
     reload generation guards, and runtime error forwarding.
 - **Backend workflow** (`src/backend/services/miniApp/`):
-  - `miniAppArchive.ts`: Reuses shared `zipReader`, `zipWriter`, and `sha256` to enforce Desktop
-    archive limits, single wrapper-folder descent, and icon SHA-256 verification.
+  - `miniAppArchive.ts`: Reuses shared `zipReader`, `zipWriter`, `sha256`, and
+    `isStaticDownloadedSvg` to enforce Desktop archive limits, single wrapper-folder descent, icon
+    SHA-256 verification, and static SVG icon safety (`xmlns="http://www.w3.org/2000/svg"`, no
+    scripts or external references).
   - `FileMiniAppStore.ts`: Persists installed apps and per-app KV/file data under
     `storageDirectory()/Data/MiniApps/` (profile-isolated and measured by `Backend.storage`), using
     `.bak` last-known-good backups and corrupt-JSON refusal.
@@ -43,10 +45,19 @@ changes.
     capsule controls (`Surface` + `HeaderIconButton` + `ActionMenu`: leading back/drawer circle on
     the left, `Edit with AI` + `More` pill on the right) and injects live `--cherry-top-inset` and
     `--cherry-dock-inset` CSS variables via the bridge.
-  - Built-in Skill `cherry-miniapp` in `packages/mobile-skills/skills/cherry-miniapp/SKILL.md`.
+  - Built-in Skill `cherry-miniapp` in `packages/mobile-skills/skills/cherry-miniapp/SKILL.md`
+    (with static `./icon.svg` authoring spec: `viewBox="0 0 64 64"`, pure static SVG primitives,
+    centered safe padding).
+  - Explicit MiniApp vs standalone single-page HTML selection: `turnPreparation.ts` offers
+    `cherry-miniapp` whenever `mini_app_pack` is available (no keyword matching), and
+    `agentSystemPrompt.ts` instructs the Agent to ask the user to choose between an installable
+    `.miniapp` and a standalone `.html` file via `ask_user_question` when the request is ambiguous.
   - Agent tools `mini_app_pack` (`src/backend/ai/agent/tools/miniAppPackTool.ts`) and
     `mini_app_read` (`src/backend/ai/agent/tools/miniAppReadTool.ts`) for conversational creation
-    and in-place iteration.
-  - Shared install sheet & chat tool card in `src/frontend/components/MiniApp/`.
+    and in-place iteration. `mini_app_pack` writes canonical `<slug>.miniapp` archives, refreshes
+    icon SHA-256 hashes (auto-wiring `icon.svg` when omitted), and automatically overwrites and
+    prunes previous versions in the same folder so only the latest version is retained.
+  - Shared `MiniAppIcon`, install sheet, and chat tool card (with one-tap **Update** when no new
+    permissions, network hosts, or downgrade are introduced) in `src/frontend/components/MiniApp/`.
   - Hub, Detail sheet, and fullscreen/docked `<WebSurface>` runner (with permanent `Edit with AI`
     action) in `src/frontend/features/miniApps/`.

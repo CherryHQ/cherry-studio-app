@@ -20,10 +20,12 @@ import { useTranslation } from 'react-i18next';
 
 import {
   formatMiniAppPermissionLabel,
+  MiniAppIcon,
   MiniAppInstallSheet,
   type MiniAppInstallConfirmOptions,
 } from '@/frontend/components/MiniApp';
 import { useBackendModule } from '@/frontend/data';
+import { useMiniApp } from '@/frontend/hooks/miniApps';
 import { resolveLocalizedText } from '@/shared/miniApp';
 
 import type { FileViewerSource } from '../fileViewerSource';
@@ -48,12 +50,24 @@ export function FileMiniAppViewer({ file }: { file: FileViewerSource }) {
   });
 
   const preview = previewQuery.data ?? null;
+  const installedQuery = useMiniApp(preview?.manifest.id);
+  const installed = installedQuery.data ?? null;
+  const canOneTapUpdate = Boolean(
+    preview?.existing &&
+    preview.existing.disposition !== 'downgrade' &&
+    installed &&
+    preview.requiredPermissions.every((perm) => installed.grantedPermissions.includes(perm)) &&
+    preview.networkHosts.every((host) => installed.networkHosts.includes(host)),
+  );
+  const title = preview
+    ? resolveLocalizedText(preview.manifest.name, locale) || preview.manifest.id
+    : '';
 
   const handleConfirm = async (options: MiniAppInstallConfirmOptions) => {
     setInstalling(true);
     setInstallError(null);
     try {
-      const installed = await miniApps.installFromFile(
+      const installedApp = await miniApps.installFromFile(
         {
           uri: file.uri,
           filename: file.entry.filename,
@@ -67,10 +81,43 @@ export function FileMiniAppViewer({ file }: { file: FileViewerSource }) {
       setSheetOpen(false);
       toast.show({ label: t('miniApps.install.success'), variant: 'success' });
       if (options.openAfterInstall) {
-        router.push({ pathname: '/mini-apps/[appId]', params: { appId: installed.id } });
+        router.push({ pathname: '/mini-apps/[appId]', params: { appId: installedApp.id } });
       }
     } catch (error) {
       setInstallError(error instanceof Error ? error.message : t('miniApps.error.installFailed'));
+    } finally {
+      setInstalling(false);
+    }
+  };
+
+  const handleOneTapUpdate = async () => {
+    if (!preview || !installed) return;
+    setInstalling(true);
+    setInstallError(null);
+    try {
+      const grantedOptionalPermissions = installed.optionalPermissions.filter((perm) =>
+        installed.grantedPermissions.includes(perm),
+      );
+      const updated = await miniApps.installFromFile(
+        {
+          uri: file.uri,
+          filename: file.entry.filename,
+          fileEntryId: file.kind === 'managed' ? file.entry.id : undefined,
+        },
+        {
+          grantedOptionalPermissions,
+          clearExistingData: false,
+        },
+      );
+      toast.show({
+        label: t('miniApps.install.updated', { version: updated.manifest.version }),
+        variant: 'success',
+      });
+    } catch (error) {
+      toast.show({
+        label: error instanceof Error ? error.message : t('miniApps.error.installFailed'),
+        variant: 'danger',
+      });
     } finally {
       setInstalling(false);
     }
@@ -101,22 +148,46 @@ export function FileMiniAppViewer({ file }: { file: FileViewerSource }) {
           </StateRegion>
         ) : (
           <ScrollPage gap="page">
-            <ContentStack gap="compact">
-              <Inline align="center" gap="compact" wrap>
-                <Typography.Heading>
-                  {resolveLocalizedText(preview.manifest.name, locale) || preview.manifest.id}
-                </Typography.Heading>
-                <Badge label={`v${preview.manifest.version}`} />
-              </Inline>
-              <Typography.Caption format="code">{preview.manifest.id}</Typography.Caption>
-              <Typography.Description>
-                {resolveLocalizedText(preview.manifest.description, locale)}
-              </Typography.Description>
-            </ContentStack>
+            <Inline align="center" gap="item">
+              <MiniAppIcon iconDataUrl={preview.iconDataUrl} name={title} variant="header" />
+              <ContentStack gap="compact">
+                <Inline align="center" gap="compact" wrap>
+                  <Typography.Heading>{title}</Typography.Heading>
+                  <Badge label={`v${preview.manifest.version}`} />
+                </Inline>
+                <Typography.Caption format="code">{preview.manifest.id}</Typography.Caption>
+                <Typography.Description>
+                  {resolveLocalizedText(preview.manifest.description, locale)}
+                </Typography.Description>
+              </ContentStack>
+            </Inline>
 
-            <Button onPress={() => setSheetOpen(true)} size="lg">
-              {t('miniApps.install.previewAndInstall')}
-            </Button>
+            {canOneTapUpdate ? (
+              <Inline gap="compact" wrap>
+                <Button
+                  disabled={installing}
+                  loading={installing}
+                  onPress={() => void handleOneTapUpdate()}
+                  size="lg"
+                >
+                  {t('miniApps.install.oneTapUpdate')}
+                </Button>
+                <Button
+                  disabled={installing}
+                  onPress={() => setSheetOpen(true)}
+                  size="lg"
+                  variant="secondary"
+                >
+                  {t('miniApps.install.inspect')}
+                </Button>
+              </Inline>
+            ) : (
+              <Button onPress={() => setSheetOpen(true)} size="lg">
+                {preview.existing
+                  ? t('miniApps.install.reviewUpdate')
+                  : t('miniApps.install.previewAndInstall')}
+              </Button>
+            )}
 
             <Section title={t('miniApps.permissions.requiredTitle')}>
               {preview.requiredPermissions.length === 0 ? (

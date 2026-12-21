@@ -424,7 +424,7 @@ function createCatalog(
           })
         : undefined,
     ),
-    createMiniAppPackTool(fileContent, fileAccess.folderId),
+    createMiniAppPackTool(undefined, fileAccess.folderId),
     createMiniAppReadTool(),
     ...(transcriptionEngine && deps.voice
       ? [createTranscribeAudioTool(deps.voice, fileAccess, transcriptionEngine)]

@@ -1089,8 +1089,7 @@ export async function prepareResolvedTurn(
                 (!scope.recovering || live?.offers.some((offer) => offer.name === name)) &&
                 !skills.scope.entries.some((entry) => entry.name === name) &&
                 systemTools.some((tool) => canSuggestSkill(tool, name)) &&
-                (name !== BUILT_IN_HTML_SKILL_NAME || mentionsHtml(parsed.parts)) &&
-                (name !== BUILT_IN_MINIAPP_SKILL_NAME || mentionsMiniApp(parsed.parts)),
+                (name !== BUILT_IN_HTML_SKILL_NAME || mentionsHtml(parsed.parts)),
             ),
             signal,
             live?.offers,
@@ -1563,16 +1562,6 @@ function mentionsHtml(parts: readonly AgentInputPart[]) {
   );
 }
 
-function mentionsMiniApp(parts: readonly AgentInputPart[]) {
-  return parts.some(
-    (part) =>
-      part.type === 'text' &&
-      /(?:mini\s*-?\s*app|\.miniapp|小程序|看板|追踪器|小工具|仪表盘|planner|tracker|dashboard|widget)/i.test(
-        part.text.replace(/```[\s\S]*?(?:```|$)|https?:\/\/\S+/gi, ' '),
-      ),
-  );
-}
-
 function canSuggestSkill(tool: RuntimeTool, name: BuiltInSkillName) {
   if (tool.ref.source !== 'builtin' || tool.approval === 'deny') return false;
   if (name === BUILT_IN_HTML_SKILL_NAME) return tool.ref.capabilityId === WRITE_FILE_TOOL_NAME;
@@ -1589,7 +1578,7 @@ function withBuiltInOffer(tools: readonly RuntimeTool[], offer: BuiltInSkillOffe
     offer.name === BUILT_IN_HTML_SKILL_NAME
       ? 'an explicitly requested standalone HTML file. Skip chat cards, code examples and explanations, or HTML used only as input.'
       : offer.name === BUILT_IN_MINIAPP_SKILL_NAME
-        ? 'a portable Cherry Studio MiniApp (.miniapp) package using window.cherry.'
+        ? 'an installable Cherry Studio MiniApp (.miniapp) package after the user explicitly asks for or chooses a MiniApp.'
         : 'an Office file.';
   const personal = offer.checkLibrary
     ? ' Check list_installed_skills with include_descriptions first. Respect manual, disabled and unbound choices.'

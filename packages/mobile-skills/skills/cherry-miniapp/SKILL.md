@@ -14,8 +14,9 @@ Build portable, installable `.miniapp` packages that follow the official Cherry 
 
 ## When to use this Skill
 
-- Use this Skill when the user asks to create, design, or modify a MiniApp (小程序 / interactive local app / AI-powered mini tool) that they want to install, reuse, persist data in, or call Cherry's AI from.
-- For one-off static pages or reports with no persistence or `window.cherry` capabilities, prefer `cherry-html` or plain chat responses instead.
+- Use this Skill when the user explicitly asks to create, design, or modify a MiniApp (小程序 / installable `.miniapp` local app), or after the user chooses a MiniApp when offered the two-option choice.
+- When the user asks for a single-page HTML file or an interactive custom tool, app, dashboard, or widget without locking in either a MiniApp or a standalone HTML-only file (and is not editing an existing installed MiniApp), ask the user via `ask_user_question` (or briefly in text if unavailable) to choose between: (1) an installable Cherry MiniApp (`.miniapp`, reusable, pinnable to the bottom dock, with persistent storage, app/AI capabilities, and a custom SVG icon) or (2) a standalone single-page HTML file (`.html`, lightweight one-off page).
+- Do not guess by keywords alone; wait for the user's choice before generating the package.
 
 ## Package Structure
 
@@ -23,7 +24,19 @@ A `.miniapp` archive is a standard ZIP with `manifest.json` and the entry HTML a
 
 - `manifest.json`: Required metadata and permissions.
 - `index.html`: Entry HTML (`manifest.entry`).
-- `./style.css`, `./app.js`, `./icon.svg` (optional): Keep code modular when the app has substantial styling or logic.
+- `./icon.svg`: Custom static SVG icon (recommended by default for new MiniApps).
+- `./style.css`, `./app.js` (optional): Keep code modular when the app has substantial styling or logic.
+
+## App Icon (`./icon.svg`)
+
+Generate a bespoke static `./icon.svg` by default for new MiniApps (and update it whenever the user asks to design or customize the icon). Declare `"icon": { "path": "icon.svg" }` in `manifest.json` — `mini_app_pack` automatically computes/updates its SHA-256 checksum (and auto-wires `icon.svg` if omitted).
+
+SVG icon rules:
+- Include `xmlns="http://www.w3.org/2000/svg"` and a square `viewBox="0 0 64 64"`.
+- Use only pure static vector primitives (`rect`, `circle`, `ellipse`, `path`, `polygon`, `line`, `g`, `defs`, `linearGradient`, `radialGradient`, `clipPath`, `stop`).
+- Keep the main motif centered with roughly 15% safe padding on all sides so rounded-square clipping never crops it.
+- Never use `<script>`, `<foreignObject>`, event-handler attributes (`on*`), `<!DOCTYPE>`/`<!ENTITY>`, or external URLs.
+- Keep the icon compact (target <= 8 KB).
 
 ### `manifest.json` Schema
 
@@ -86,4 +99,4 @@ On Cherry Mobile, MiniApps can also call existing app capabilities safely withou
 
 When updating an installed MiniApp, call `mini_app_read` first (with `appId`, or omit `appId` to list installed apps) to inspect its current files, `manifest.id`, and `storageKeys`. Keep the same `manifest.id`, bump `version`, and preserve existing `cherry.storage` key schemas so user data survives upgrades.
 
-Once the files are ready, call `mini_app_pack` with the complete `files` array (`manifest.json`, `index.html`, and any local `./` assets). The tool validates the manifest, generates the `.miniapp` archive, and renders an installable MiniApp card directly in chat.
+Once the files are ready, call `mini_app_pack` with the complete `files` array (`manifest.json`, `index.html`, `./icon.svg`, and any local `./` assets). The tool validates the manifest and static SVG icon, auto-overwrites the latest `.miniapp` archive for that app in the file library, and renders an install / one-tap update card directly in chat.

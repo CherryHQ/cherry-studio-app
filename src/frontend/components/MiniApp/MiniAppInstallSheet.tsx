@@ -16,6 +16,7 @@ import {
   type MiniAppPreview,
 } from '@/shared/miniApp';
 
+import { MiniAppIcon } from './MiniAppIcon';
 import { formatMiniAppDisposition, formatMiniAppPermissionLabel } from './permissionLabels';
 
 export type MiniAppInstallConfirmOptions = {
@@ -147,24 +148,27 @@ function MiniAppInstallSheetContent({
       title={t('miniApps.install.title')}
     >
       <SheetContent layout="sections">
-        <ContentStack gap="compact">
-          <Inline align="center" gap="compact" wrap>
-            <Typography.Heading>{appName}</Typography.Heading>
-            <Badge label={`v${preview.manifest.version}`} />
-            {preview.existing ? (
-              <Badge
-                label={t('miniApps.install.installedVersion', {
-                  version: preview.existing.version,
-                })}
-                tone={preview.existing.disposition === 'downgrade' ? 'warning' : 'positive'}
-              />
+        <Inline align="center" gap="item">
+          <MiniAppIcon iconDataUrl={preview.iconDataUrl} name={appName} variant="header" />
+          <ContentStack gap="compact">
+            <Inline align="center" gap="compact" wrap>
+              <Typography.Heading>{appName}</Typography.Heading>
+              <Badge label={`v${preview.manifest.version}`} />
+              {preview.existing ? (
+                <Badge
+                  label={t('miniApps.install.installedVersion', {
+                    version: preview.existing.version,
+                  })}
+                  tone={preview.existing.disposition === 'downgrade' ? 'warning' : 'positive'}
+                />
+              ) : null}
+            </Inline>
+            <Typography.Caption format="code">{preview.manifest.id}</Typography.Caption>
+            {appDescription ? (
+              <Typography.Description>{appDescription}</Typography.Description>
             ) : null}
-          </Inline>
-          <Typography.Caption format="code">{preview.manifest.id}</Typography.Caption>
-          {appDescription ? (
-            <Typography.Description>{appDescription}</Typography.Description>
-          ) : null}
-        </ContentStack>
+          </ContentStack>
+        </Inline>
 
         {error ? <SheetContent.Error>{error}</SheetContent.Error> : null}
 

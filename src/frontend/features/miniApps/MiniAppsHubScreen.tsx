@@ -24,6 +24,7 @@ import { RouteHeader } from '@/frontend/appShell/header';
 import { chatHref, createChatComposerHandoff } from '@/frontend/appShell/navigation/chat';
 import { useRootNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
 import {
+  MiniAppIcon,
   MiniAppInstallSheet,
   type MiniAppInstallConfirmOptions,
 } from '@/frontend/components/MiniApp';
@@ -203,6 +204,7 @@ export function MiniAppsHubScreen() {
         key={app.id}
         description={description || app.id}
         label={title}
+        leading={<MiniAppIcon iconDataUrl={app.iconDataUrl} name={title} variant="row" />}
         onPress={() => openRunner(app.id)}
         testID={`miniapp-row-${app.id}`}
         trailing={

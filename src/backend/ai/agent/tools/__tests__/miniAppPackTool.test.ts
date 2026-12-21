@@ -86,7 +86,11 @@ describe('mini_app_pack tool', () => {
             }),
           },
           { path: 'index.html', content: '<!doctype html><html><body>Habits</body></html>' },
-          { path: 'icon.svg', content: '<svg xmlns="http://www.w3.org/2000/svg"></svg>' },
+          {
+            path: 'icon.svg',
+            content:
+              '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="20"/></svg>',
+          },
         ],
       },
     });
@@ -94,15 +98,17 @@ describe('mini_app_pack tool', () => {
     expect(createFileEntry).toHaveBeenCalledWith(
       expect.objectContaining({
         mediaType: MINI_APP_MEDIA_TYPE,
-        name: 'habits-1.0.0.miniapp',
+        name: 'habits.miniapp',
         provenance: 'generated',
       }),
       expect.any(AbortSignal),
     );
     expect(result.value).toMatchObject({
       status: 'packed',
+      replaced: false,
       fileEntryId: '11111111-1111-4111-8111-111111111111',
-      filename: 'habits-1.0.0.miniapp',
+      filename: 'habits.miniapp',
+      iconDataUrl: expect.stringContaining('data:image/svg+xml;base64,'),
       manifest: {
         id: 'local.cherry.habits',
         name: 'Habit Tracker',
@@ -110,9 +116,132 @@ describe('mini_app_pack tool', () => {
       },
     });
     expect(result.artifacts).toHaveLength(1);
+    expect(result.artifacts[0]?.kind).toBe('created');
     expect(result.artifacts[0]?.ref).toEqual({
       kind: 'managed-file',
       fileEntryId: '11111111-1111-4111-8111-111111111111',
+    });
+  });
+
+  it('auto-wires icon.svg, recomputes stale hashes, overwrites previous version, and prunes superseded entries', async () => {
+    const oldEntryId = '22222222-2222-4222-8222-222222222222';
+    const newEntryId = '33333333-3333-4333-8333-333333333333';
+    const legacyEntryId = '44444444-4444-4444-8444-444444444444';
+    const createFileEntry = jest.fn(async (input) => ({
+      id: newEntryId,
+      filename: input.name,
+      mediaType: input.mediaType,
+      size: 2048,
+      provenance: input.provenance,
+      createdAt: 2,
+      updatedAt: 2,
+    }));
+    const findActiveByName = jest.fn(async () => ({
+      currentEntryId: oldEntryId,
+      mediaType: MINI_APP_MEDIA_TYPE,
+    }));
+    const getFolderIdForEntry = jest.fn(async (id: string) =>
+      id === legacyEntryId ? null : 'other-folder',
+    );
+    const del = jest.fn(async () => {});
+    const miniAppStore = {
+      getRecord: jest.fn(async () => ({
+        source: { kind: 'agent', fileEntryId: legacyEntryId },
+      })),
+    };
+
+    const tool = createMiniAppPackTool(
+      { createFileEntry, findActiveByName, getFolderIdForEntry, delete: del } as never,
+      null,
+      miniAppStore as never,
+    );
+
+    const result = await tool.execute({
+      toolCallId: 'call-3',
+      turnId: 'turn-2',
+      signal: new AbortController().signal,
+      input: {
+        files: [
+          {
+            path: 'manifest.json',
+            content: JSON.stringify({
+              id: 'local.cherry.habits',
+              name: 'Habit Tracker',
+              description: 'Track daily habits',
+              version: '1.1.0',
+              entry: 'index.html',
+              permissions: ['storage.*'],
+            }),
+          },
+          { path: 'index.html', content: '<!doctype html><html><body>Habits v2</body></html>' },
+          {
+            path: 'icon.svg',
+            content:
+              '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="10" y="10" width="44" height="44" rx="10"/></svg>',
+          },
+        ],
+      },
+    });
+
+    expect(createFileEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        baseFileEntryId: oldEntryId,
+        name: 'habits.miniapp',
+        aiOperation: 'edit',
+      }),
+      expect.any(AbortSignal),
+    );
+    expect(del).toHaveBeenCalledWith(oldEntryId);
+    expect(del).toHaveBeenCalledWith(legacyEntryId);
+    expect(result.value).toMatchObject({
+      status: 'packed',
+      replaced: true,
+      fileEntryId: newEntryId,
+      iconDataUrl: expect.stringContaining('data:image/svg+xml;base64,'),
+    });
+    expect(result.artifacts[0]?.kind).toBe('derived');
+  });
+
+  it('refreshes stale icon sha256 when editing an existing icon', async () => {
+    const createFileEntry = jest.fn(async (input) => ({
+      id: '55555555-5555-4555-8555-555555555555',
+      filename: input.name,
+      mediaType: input.mediaType,
+      size: 1000,
+      provenance: input.provenance,
+      createdAt: 1,
+      updatedAt: 1,
+    }));
+    const tool = createMiniAppPackTool({ createFileEntry } as never, null);
+    const result = await tool.execute({
+      toolCallId: 'call-4',
+      turnId: 'turn-3',
+      signal: new AbortController().signal,
+      input: {
+        files: [
+          {
+            path: 'manifest.json',
+            content: JSON.stringify({
+              id: 'local.cherry.stale',
+              name: 'Stale Hash',
+              description: 'Edited icon',
+              version: '1.0.1',
+              entry: 'index.html',
+              icon: { path: 'icon.svg', sha256: '0'.repeat(64) },
+            }),
+          },
+          { path: 'index.html', content: '<!doctype html><html><body>Hi</body></html>' },
+          {
+            path: 'icon.svg',
+            content:
+              '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="16"/></svg>',
+          },
+        ],
+      },
+    });
+    expect(result.value).toMatchObject({
+      status: 'packed',
+      iconDataUrl: expect.stringContaining('data:image/svg+xml;base64,'),
     });
   });
 
