@@ -8,7 +8,10 @@ import type { HeaderToolbarAction } from '../../components/HeaderAction';
 
 export type MainHeaderViewProps = {
   agent?: Pick<Agent, 'name'> &
-    Partial<Pick<Agent, 'avatar' | 'avatarUri'>> & { emoji?: string; isCloud?: boolean };
+    Partial<Pick<Agent, 'avatar' | 'avatarUri' | 'avatarMotionUri' | 'avatarMotionFrameStyle'>> & {
+      emoji?: string;
+      isCloud?: boolean;
+    };
   agentActivity?: CherryIpState;
   blurTarget: RefObject<ViewInstance | null>;
   hidden?: boolean;

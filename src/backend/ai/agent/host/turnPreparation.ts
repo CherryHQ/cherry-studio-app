@@ -9,6 +9,7 @@
  */
 
 import {
+  BUILT_IN_AVATAR_SKILL_NAME,
   BUILT_IN_HTML_SKILL_NAME,
   BUILT_IN_OFFICE_SKILL_NAME,
   BUILT_IN_SKILL_NAMES,
@@ -32,6 +33,8 @@ import {
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import {
+  AVATAR_PACK_TOOL_NAME,
+  GENERATE_IMAGE_TOOL_NAME,
   OFFICE_AUTHORING_TOOL_NAMES,
   WEB_FETCH_TOOL_NAME,
   WEB_SEARCH_TOOL_NAME,
@@ -1525,6 +1528,7 @@ function mentionsHtml(parts: readonly AgentInputPart[]) {
 function canSuggestSkill(tool: RuntimeTool, name: BuiltInSkillName) {
   if (tool.ref.source !== 'builtin' || tool.approval === 'deny') return false;
   if (name === BUILT_IN_HTML_SKILL_NAME) return tool.ref.capabilityId === WRITE_FILE_TOOL_NAME;
+  if (name === BUILT_IN_AVATAR_SKILL_NAME) return tool.ref.capabilityId === AVATAR_PACK_TOOL_NAME;
   return (
     name === BUILT_IN_OFFICE_SKILL_NAME &&
     tool.deferred &&
@@ -1532,17 +1536,29 @@ function canSuggestSkill(tool: RuntimeTool, name: BuiltInSkillName) {
   );
 }
 
+function canAdvertiseSkill(tool: RuntimeTool, name: BuiltInSkillName) {
+  if (canSuggestSkill(tool, name)) return true;
+  return (
+    name === BUILT_IN_AVATAR_SKILL_NAME &&
+    tool.ref.source === 'builtin' &&
+    tool.approval !== 'deny' &&
+    tool.ref.capabilityId === GENERATE_IMAGE_TOOL_NAME
+  );
+}
+
 function withBuiltInOffer(tools: readonly RuntimeTool[], offer: BuiltInSkillOffer) {
   const purpose =
     offer.name === BUILT_IN_HTML_SKILL_NAME
       ? 'an explicitly requested standalone HTML file. Skip chat cards, code examples and explanations, or HTML used only as input.'
-      : 'an Office file.';
+      : offer.name === BUILT_IN_AVATAR_SKILL_NAME
+        ? 'a custom transparent animated avatar for a Cherry Agent.'
+        : 'an Office file.';
   const personal = offer.checkLibrary
     ? ' Check list_installed_skills with include_descriptions first. Respect manual, disabled and unbound choices.'
     : '';
   const guidance = `Consider the optional ${BUILT_IN_SKILL_TITLES[offer.name]} Skill only when creating or substantially redesigning ${purpose} Prefer matching personal Skills.${personal} Only if none fits, load_skill with skill_id "${offer.id}" can offer it once. Do not ask separately. Skip reads, small edits and declined offers.`;
   return tools.map((tool) =>
-    canSuggestSkill(tool, offer.name)
+    canAdvertiseSkill(tool, offer.name)
       ? { ...tool, description: `${tool.description} ${guidance}` }
       : tool,
   );

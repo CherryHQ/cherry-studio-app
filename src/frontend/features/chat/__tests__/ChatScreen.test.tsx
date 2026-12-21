@@ -144,6 +144,7 @@ jest.mock('@cherrystudio/ui/components', () => ({
   ContentState: {
     Error: () => null,
   },
+  useToast: () => ({ toast: { show: jest.fn() } }),
   getComposerBottomPadding: () => 38,
   getComposerKeyboardStickyOffset: () => 26,
 }));
@@ -212,7 +213,11 @@ jest.mock('@/frontend/components/Composer', () => ({
   },
 }));
 
-jest.mock('@/frontend/components/Message', () => ({ AssistantMessage: () => null }));
+jest.mock('@cherrystudio/ui/haptics', () => ({ haptics: { success: jest.fn() } }));
+jest.mock('@/frontend/components/Message', () => ({
+  AssistantMessage: () => null,
+  MotionAvatarActionProvider: ({ children }: { children?: React.ReactNode }) => children,
+}));
 jest.mock('@/frontend/components/McpApp', () => ({
   McpAppConversationProvider: ({ children }: { children?: React.ReactNode }) => children,
 }));
@@ -264,6 +269,7 @@ jest.mock('@/frontend/hooks/agent', () => ({
     isLoading: Boolean(sessionId) && mockSessionIsLoading,
     refetch: mockSessionRefetch,
   }),
+  useAgentMutations: () => ({ setAgentAvatar: jest.fn() }),
   useAgentSessionStatus: () => ({ status: mockSessionStatus }),
 }));
 

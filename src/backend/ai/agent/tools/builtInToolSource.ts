@@ -47,6 +47,7 @@ import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispa
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import type { WebSearchCapability } from '@/shared/data/types/webSearch';
+import { resolveAvatarMotionModelSupport } from '@/shared/utils/avatarMotionSupport';
 
 import type { TurnToolResources } from '../resources/managedFileResolver';
 import { managedFileResolver } from '../resources/managedFileResolver';
@@ -57,6 +58,7 @@ import {
 } from './agentConfigurationTools';
 import { createAgentManagementTools, type AgentManagementData } from './agentManagementTools';
 import { type AskUserQuestion, createAskUserQuestionTool } from './askUserQuestionTool';
+import { createAvatarPackTool } from './avatar';
 import {
   createDesktopDispatchTools,
   DESKTOP_DISPATCH_LAST_TARGET_KEY,
@@ -329,6 +331,12 @@ export function resolveApproval(
     return null;
   }
   if (
+    descriptor.requiresAvatarMotionModel &&
+    resolveAvatarMotionModelSupport(scope.paintingModel?.model).tier === 'unavailable'
+  ) {
+    return null;
+  }
+  if (
     descriptor.requiresWebSearchCapability &&
     !scope.webSearchAvailability[descriptor.requiresWebSearchCapability]
   ) {
@@ -458,6 +466,21 @@ function createCatalog(
       resources,
       resolveUsageAttribution,
     ),
+    ...(resolveAvatarMotionModelSupport(scope.paintingModel?.model).tier !== 'unavailable'
+      ? [
+          createAvatarPackTool(
+            {
+              files: {
+                createInternalEntry: deps.painting.files.createInternalEntry,
+                discard: deps.painting.files.discard,
+                resolve: deps.painting.files.resolve,
+              },
+            },
+            fileAccess,
+            scope.paintingModel?.uniqueModelId,
+          ),
+        ]
+      : []),
   ];
   return new Map(
     tools.flatMap((tool) =>

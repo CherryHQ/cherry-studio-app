@@ -1,6 +1,7 @@
 import CameraIcon from '@cherrystudio/app-icons/icons/camera';
 import ImageIcon from '@cherrystudio/app-icons/icons/image';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
+import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
 import type { CherryIpColorId, CherryIpOutfitId } from '@cherrystudio/cherry-avatar';
 import type { ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -42,6 +43,7 @@ export type AvatarPresetPickerSheetProps = {
   emojiPlaceholder?: string;
   emojiValue?: string;
   photosLabel: string;
+  aiGenerateLabel?: string;
   outfits: readonly AvatarPresetOutfitOption[];
   colors: readonly AvatarPresetColorOption[];
   selectedColor: CherryIpColorId;
@@ -52,6 +54,7 @@ export type AvatarPresetPickerSheetProps = {
   onSelectColor: (id: CherryIpColorId) => void;
   onSelectCamera: () => void;
   onSelectPhotos: () => void;
+  onSelectAiGenerate?: () => void;
 };
 
 /**
@@ -73,6 +76,7 @@ export function AvatarPresetPickerSheet({
   emojiPlaceholder,
   emojiValue,
   photosLabel,
+  aiGenerateLabel,
   outfits,
   colors,
   selectedColor,
@@ -83,6 +87,7 @@ export function AvatarPresetPickerSheet({
   onSelectColor,
   onSelectCamera,
   onSelectPhotos,
+  onSelectAiGenerate,
 }: AvatarPresetPickerSheetProps) {
   return (
     <BottomSheet
@@ -187,6 +192,17 @@ export function AvatarPresetPickerSheet({
               testID="agent-avatar-emoji-input"
               value={emojiValue ?? ''}
             />
+          ) : null}
+          {onSelectAiGenerate && aiGenerateLabel ? (
+            <Button
+              icon={<SparklesIcon />}
+              onPress={onSelectAiGenerate}
+              size="sm"
+              testID="cherry-avatar-ai-generate"
+              variant="default"
+            >
+              <Button.Label>{aiGenerateLabel}</Button.Label>
+            </Button>
           ) : null}
           <View className="flex-row gap-3">
             <View className="flex-1">
