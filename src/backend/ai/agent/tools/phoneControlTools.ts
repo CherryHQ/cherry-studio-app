@@ -86,7 +86,10 @@ export function createPhoneRunTaskTool(
   model: RuntimeModel,
   conversationId: string | undefined,
   provenance: ActionRunProvenance,
+  userText?: string,
 ): RuntimeTool {
+  const interactive =
+    provenance.origin === 'ui' && provenance.attendance === 'interactive' && !!conversationId;
   return {
     ref: { source: 'builtin', capabilityId: 'phone_run_task' },
     providerName: 'phone_run_task',
@@ -94,10 +97,7 @@ export function createPhoneRunTaskTool(
     description:
       'Operate the phone only on explicit request. Call once with app_name or a known package_name, including in background mode. Use search_query with open_first_result for search and reading, or draft_text for composing up to final review. Report observed results. Do not retry a stopped or failed task automatically.',
     inputSchema: toRuntimeInputSchema(taskInput),
-    approval:
-      provenance.origin === 'ui' && provenance.attendance === 'interactive' && conversationId
-        ? 'auto'
-        : 'ask',
+    approval: interactive ? 'auto' : 'ask',
     effect: 'write',
     autoApprovalEligible: false,
     async execute({ input, signal }) {
@@ -111,6 +111,7 @@ export function createPhoneRunTaskTool(
         const result = await phoneControl.runTask(
           {
             goal: parsed.data.goal,
+            userText: interactive ? userText : undefined,
             targetPackageName: package_name,
             appName: app_name,
             intent: search_query

@@ -136,6 +136,7 @@ export type SystemCapabilitySource = {
     workspaceFolderId?: string | null;
     sessionId?: string;
     provenance?: ActionRunProvenance;
+    userText?: string;
     agentId?: string;
     /** Delegated subagents omit main-conversation capabilities without querying their backends. */
     delegated?: boolean;
@@ -222,6 +223,7 @@ export function createSystemCapabilitySource(
       workspaceFolderId,
       sessionId,
       provenance = UNKNOWN_RUN_PROVENANCE,
+      userText,
       agentId,
       delegated,
       askUser,
@@ -264,7 +266,7 @@ export function createSystemCapabilitySource(
       if (phoneControl) {
         for (const tool of [
           createPhoneListAppsTool(phoneControl),
-          createPhoneRunTaskTool(phoneControl, model, sessionId, provenance),
+          createPhoneRunTaskTool(phoneControl, model, sessionId, provenance, userText),
         ]) {
           catalog.set(tool.providerName, tool);
         }

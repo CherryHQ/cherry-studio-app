@@ -422,6 +422,28 @@ test('treats feedback submission as an external action', () => {
   });
 });
 
+test('a verified creation tab resolves publish wording without silencing payment or real posting', () => {
+  const tabs = ['Home', 'Shop', 'Post', 'Inbox', 'Profile'].map((contentDescription, index) =>
+    node({
+      index,
+      contentDescription,
+      center: { x: index * 72 + 36, y: 600 },
+      bounds: { left: index * 72, right: (index + 1) * 72, top: 560, bottom: 640 },
+    }),
+  );
+  const action = { type: 'tap_ref', ref: '@e3' } as const;
+  expect(classifyPhoneAction(action, screen(...tabs), '点击发布入口', 'publish').level).toBe(
+    'change',
+  );
+  expect(
+    classifyPhoneAction({ type: 'tap', x: 180, y: 600 }, screen(...tabs), 'New post').level,
+  ).toBe('change');
+  expect(classifyPhoneAction(action, screen(...tabs), 'Pay and publish').payment).toBe(true);
+  expect(classifyPhoneAction(action, screen(...tabs, node({ editable: true })), 'Post').level).toBe(
+    'external',
+  );
+});
+
 test.each(['发布', '发日常', '发笔记'])(
   'keeps %s protected without a verified creation tab',
   (contentDescription) => {

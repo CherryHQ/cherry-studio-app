@@ -1023,6 +1023,7 @@ export async function prepareResolvedTurn(
           dependencies.systemCapabilities.getTools({
             sessionId: parsed.sessionId,
             provenance: turnProvenance(scope),
+            userText: parts.length === 1 && parts[0]?.type === 'text' ? parts[0].text : undefined,
             workspaceFolderId: session.workspaceFolderId ?? null,
             agentId: agent.id,
             delegated: scope.delegated,

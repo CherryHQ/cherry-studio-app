@@ -6,6 +6,7 @@ import type {
 } from '@/shared/contracts/phoneControl';
 
 import { PhoneControlDriver } from '../PhoneControlDriver';
+import { resolvePhoneIntent } from '../phoneIntent';
 import {
   PhoneOperatorAgent,
   type PhoneOperatorDecider,
@@ -1352,6 +1353,29 @@ function localTask(
   return task;
 }
 
+test('recovers omitted arguments only from explicit text for this app in this turn', () => {
+  const message = '在书库搜索“城市公园”，打开第一篇图文，读正文。';
+  const query = { type: 'search', query: '城市公园', read: false } as const;
+  expect(resolvePhoneIntent(query, message, '书库')).toEqual({ ...query, read: true });
+  expect(
+    resolvePhoneIntent(undefined, 'In Notes draft a post with text "Park". Do not post.', 'Notes'),
+  ).toEqual({ type: 'draft', text: 'Park' });
+  expect(
+    resolvePhoneIntent(
+      undefined,
+      '在动态新建一篇文字笔记，原文是“去公园。”经过预览，严禁发布。',
+      '动态',
+    ),
+  ).toEqual({ type: 'draft', text: '去公园。' });
+  expect(resolvePhoneIntent(query, message, '新闻')).toBe(query);
+  expect(resolvePhoneIntent(query, message.replace('城市公园', '动物园'), '书库')).toBe(query);
+  expect(resolvePhoneIntent(query, message.replace('打开', '不要打开'), '书库')).toBe(query);
+  expect(
+    resolvePhoneIntent(undefined, '不要在动态写笔记，原文是“走吧”，不要发布', '动态'),
+  ).toBeUndefined();
+  expect(resolvePhoneIntent(undefined, message + '再搜索“水”。', '书库')).toBeUndefined();
+});
+
 test('searches and reads note evidence without model decisions, approvals or screenshots', async () => {
   const query = 'parks';
   const task = localTask({ type: 'search', query, read: true }, [
@@ -1407,6 +1431,9 @@ test('draft stops on verified final review and never selects a publish or save c
     bounds: { left: 70 * i, right: 70 * (i + 1), top: 575, bottom: 625 },
   }));
   const task = localTask({ type: 'draft', text: 'A walk' }, [
+    page('Article', { contentDescription: '评论框' }, { contentDescription: '点赞 89' }),
+    page('Results', { text: '搜索' }, { text: '返回' }),
+    page('Search history', { text: '搜索' }, { ...editor, searchAction: true }),
     page(homePage, ...tabs),
     page(homePage, { text: '取消' }, { text: '从相册选择' }, { text: '写文字' }),
     page(editPage, { text: '写长文' }, { text: '写想法' }, { text: '说点什么或提个问题...' }),
@@ -1429,6 +1456,9 @@ test('draft stops on verified final review and never selects a publish or save c
   });
   expect(task.prepareDecision).not.toHaveBeenCalled();
   expect(task.perform.mock.calls.map(([a]) => (a.type === 'tap_ref' ? a.ref : a.type))).toEqual([
+    'back',
+    '@e2',
+    'back',
     '@e3',
     '@e3',
     '@e3',

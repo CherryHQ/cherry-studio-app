@@ -8,6 +8,52 @@ import type { PhoneOperatorDecider } from './PhoneOperatorAgent';
 export type PhoneIntent =
   | { type: 'search'; query: string; read: boolean }
   | { type: 'draft'; text: string };
+
+// A model can omit optional fields or split one request into separate calls. Only fill
+// gaps from a single explicitly quoted value in this turn for the resolved app.
+export function resolvePhoneIntent(
+  intent?: PhoneIntent,
+  userText?: string,
+  label?: string,
+): PhoneIntent | undefined {
+  if (!userText || !label || intent?.type === 'draft') return intent;
+  const parts = /^([^“”"]*)(?:“([^“”"]+)”|"([^“”"]+)")([^“”"]*)$/.exec(userText);
+  if (!parts) return intent;
+  const prefix = parts[1]!.trim();
+  const value = parts[2] ?? parts[3]!;
+  const suffix = parts[4]!.trim();
+  if (
+    !value.trim() ||
+    !prefix.toLowerCase().includes(label.toLowerCase()) ||
+    /不要|禁止|别|无需|不用|不想|不许|\b(?:never|not|don't|avoid)\b/i.test(prefix)
+  )
+    return intent;
+  if (
+    /(?:搜索|搜尋|查找|\bsearch(?: for)?)\s*[:：]?\s*$/i.test(prefix) &&
+    /^[，,。.\s]*(?:然后|并|再|and\s+|then\s+)?(?:打开|阅读|查看|点开|open\s+|read\s+)(?:第一[条篇个项]|(?:the\s+)?first\b)/i.test(
+      suffix,
+    ) &&
+    value.length <= 200 &&
+    (!intent || intent.query === value)
+  ) {
+    return { type: 'search', query: value, read: true };
+  }
+  if (
+    !intent &&
+    value.length <= 300 &&
+    /(?:新建|创建|撰写|写)[^，。.!?]{0,20}(?:文字|笔记|草稿|帖子)|\b(?:draft|compose|write)\b/i.test(
+      prefix,
+    ) &&
+    /(?:正文|原文|内容|文案|文字|text|content)(?:是|为| is)?\s*[:：]?\s*$/i.test(prefix) &&
+    /(?:严禁|不要|禁止|不许|不)(?:发布|发送)|(?:do not|don't|never) (?:post|publish|send)/i.test(
+      suffix,
+    )
+  ) {
+    return { type: 'draft', text: value };
+  }
+  return intent;
+}
+
 type Decision = Awaited<ReturnType<PhoneOperatorDecider>>;
 type Stage =
   | 'start'
@@ -280,9 +326,15 @@ function draft(screen: Screen, text: string, stage: Stage): Step | undefined {
   if (stage === 'start') {
     const entry = nodes.find((n) => isComposeTab(screen, n)) ?? control(screen, COMPOSE);
     if (entry) return tap(entry, 'Open creator', 'compose');
+    const query = searchField(screen);
     if (
-      (control(screen, SEARCH) && !nodes.some((n) => matches(n, /^(首页|home|主页)$/i))) ||
-      nodes.some((n) => matches(n, /^(评论框|add a comment|like|点赞)( .*)?$/i))
+      !fields.some((n) => n.text && !n.isShowingHintText && n !== query) &&
+      !nodes.some((n) => matches(n, /^(首页|home|主页)$/i)) &&
+      nodes.some(
+        (n) =>
+          n.clickable &&
+          (matches(n, SEARCH) || matches(n, /^(评论框|add a comment|like|点赞)( .*)?$/i)),
+      )
     ) {
       return (
         tap(control(screen, BACK), 'Back', 'start') ?? {

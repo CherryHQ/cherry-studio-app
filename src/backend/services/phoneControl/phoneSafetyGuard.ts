@@ -308,15 +308,14 @@ export function classifyPhoneAction(
 
   const transactionContext = extractTransactionContext(observation);
   const targets = actionTargets(action, observation);
+  const composeTab =
+    action.type === 'tap' ||
+    (action.type === 'tap_ref' && (!action.refAction || action.refAction === 'click'))
+      ? targets.find((node) => isComposeTab(observation, node))
+      : undefined;
   const screenEvidence = targets.flatMap((node) => {
     const evidence = labels(node).filter(
-      (label) =>
-        !(
-          action.type === 'tap_ref' &&
-          (!action.refAction || action.refAction === 'click') &&
-          /^(发布|發佈|post)$/i.test(label) &&
-          isComposeTab(observation, node)
-        ),
+      (label) => node !== composeTab || !/^(发布|發佈|post)$/i.test(label),
     );
     return evidence.some((label) => BENIGN_CONTROL.test(normalize(label)))
       ? evidence.filter((label) => !GENERIC_SUBMISSION.test(normalize(label)))
@@ -347,7 +346,12 @@ export function classifyPhoneAction(
     confidence: 'low',
     summary: described.summary ?? description ?? null,
   };
-  const evidence = [target, described, declared];
+  // The model may describe opening the composer as "publish". Only the verified
+  // navigation tab can disambiguate that wording. Keep all other risk signals.
+  const evidence = [
+    target,
+    ...[described, declared].filter((hint) => !composeTab || hint.kind !== 'publish'),
+  ];
   const financial = evidence.find(({ kind }) => isPayment(kind));
   if (financial)
     return { level: 'irreversible', payment: true, transactionContext, sensitive: financial };

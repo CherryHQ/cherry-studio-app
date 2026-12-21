@@ -15,7 +15,7 @@ const completed = {
   steps: [{ stepIndex: 1, action: 'tap', detail: 'Open the note', timestamp: 1 }],
 } satisfies Awaited<ReturnType<PhoneControlToolPort['runTask']>>;
 
-function setup() {
+function setup(userText?: string) {
   const listApps = jest
     .fn<ReturnType<PhoneControlToolPort['listApps']>, []>()
     .mockResolvedValue(apps);
@@ -34,10 +34,16 @@ function setup() {
     list: (input: RuntimeJsonValue = {}) => execute(createPhoneListAppsTool(port), input),
     run: (input: RuntimeJsonValue) =>
       execute(
-        createPhoneRunTaskTool(port, model, 'conversation', {
-          origin: 'ui',
-          attendance: 'interactive',
-        }),
+        createPhoneRunTaskTool(
+          port,
+          model,
+          'conversation',
+          {
+            origin: 'ui',
+            attendance: 'interactive',
+          },
+          userText,
+        ),
         input,
       ),
   };
@@ -179,7 +185,8 @@ test('explains how to supply the installed package for a background task', () =>
 });
 
 test('forwards structured intent without a separate app lookup tool', async () => {
-  const tool = setup();
+  const userText = '在小红书搜索“城市公园”，打开第一篇图文';
+  const tool = setup(userText);
   await tool.run({
     goal: 'Read',
     app_name: '小红书',
@@ -189,6 +196,7 @@ test('forwards structured intent without a separate app lookup tool', async () =
   expect(tool.runTask).toHaveBeenCalledWith(
     expect.objectContaining({
       appName: '小红书',
+      userText,
       intent: { type: 'search', query: '城市公园', read: true },
     }),
     tool.controller.signal,

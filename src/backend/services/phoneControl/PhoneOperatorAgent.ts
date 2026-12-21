@@ -17,7 +17,12 @@ import {
 
 import { phoneControlAppBlocked } from './phoneControlAppAccess';
 import type { PhoneControlDriver, PhoneControlSurface } from './PhoneControlDriver';
-import { confirmsInput, type PhoneIntent, PhoneIntentPlan } from './phoneIntent';
+import {
+  confirmsInput,
+  type PhoneIntent,
+  PhoneIntentPlan,
+  resolvePhoneIntent,
+} from './phoneIntent';
 import { PhonePlan, phonePlanSchema } from './phonePlan';
 import {
   actionTargets,
@@ -122,6 +127,7 @@ export type PhoneControlTaskRequest = {
   conversationId?: string;
   targetPackageName?: string;
   appName?: string;
+  userText?: string;
   intent?: PhoneIntent;
   maxSteps: number;
   provenance: ActionRunProvenance;
@@ -313,8 +319,9 @@ export class PhoneOperatorAgent {
     };
 
     try {
+      const taskIntent = resolvePhoneIntent(request.intent, request.userText, targetApp?.label);
       let intent =
-        request.intent && targetApp && new PhoneIntentPlan(request.intent, targetApp.packageName);
+        taskIntent && targetApp && new PhoneIntentPlan(taskIntent, targetApp.packageName);
       let decide = intent
         ? undefined
         : await this.prepareDecision(request.model, signal, task.visionModel);
@@ -729,7 +736,7 @@ export class PhoneOperatorAgent {
           wantsScreenshot = true;
           continue;
         }
-        if (request.intent && risk.level !== 'change' && risk.level !== 'read' && !risk.payment)
+        if (taskIntent && risk.level !== 'change' && risk.level !== 'read' && !risk.payment)
           return finish('action_denied', 'Could not verify a safe navigation target.');
         if (plan && risk.level !== 'change' && risk.level !== 'read') {
           feedback =
@@ -874,13 +881,15 @@ export class PhoneOperatorAgent {
               continue;
             }
           }
+          const currentRisk = current && classifyPhoneAction(resolvedDecisionAction, current);
           if (
             !current ||
             !isSameActionTarget(proposed, screen, current) ||
             (plan && !plan.stillMatches(current)) ||
             (intent && JSON.stringify(step) !== JSON.stringify(intent.next(current))) ||
             (verifyPixels && !isSameVisualTarget(proposed, screen, current)) ||
-            (!risk.payment && classifyPhoneAction(resolvedDecisionAction, current).payment)
+            (!risk.payment && currentRisk?.payment) ||
+            (risk.level === 'change' && currentRisk?.level !== 'change')
           ) {
             wantsScreenshot = true;
             isVerifying = false;
