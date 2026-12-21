@@ -46,7 +46,7 @@ export function DirectoryPanel({
         className="shrink border border-border-subtle bg-popover"
         shape="card"
         style={SURFACE_SHRINK_STYLE}
-        tone="popover"
+        tone="popover-tinted"
       >
         <BackgroundPressExclusion
           className={cn('shrink overflow-hidden', pressSurface.panel.outerRadiusClassName)}
