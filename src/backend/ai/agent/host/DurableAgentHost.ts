@@ -37,6 +37,8 @@ import {
   AgentSubmitMessageInputSchema,
   AgentToolResultSchema,
   AgentUserAnswersSchema,
+  pickTextReferenceFields,
+  remapEditedTextReferences,
   validateUserAnswers,
   type SubagentTask,
   type SubagentRun,
@@ -57,8 +59,6 @@ import {
   type AgentStartSessionInput,
   type AgentSubmitMessageInput,
   type AgentTurnView,
-  type MessageQuote,
-  type QuoteAuthor,
 } from '@/shared/contracts/agent';
 import { BackupError } from '@/shared/contracts/backup';
 import { loggerService } from '@/shared/core/logger/LoggerService';
@@ -66,10 +66,6 @@ import { isHealthToolRef } from '@/shared/data/types/builtInTool';
 import { FileEntryIdSchema, type FileEntryId, filenameExtension } from '@/shared/data/types/file';
 import { fileNameKey, workspacePathSegments } from '@/shared/data/types/fileLibrary';
 import { parseUniqueModelId, type UniqueModelId } from '@/shared/data/types/model';
-import type { PluginTextReference } from '@/shared/data/types/plugin';
-import type { SelectionTextReference } from '@/shared/data/types/selectionReference';
-import type { SkillTextReference } from '@/shared/data/types/skill';
-import type { SshTextReference } from '@/shared/data/types/ssh';
 import type { TraceContext } from '@/shared/data/types/trace';
 import { projectAgentMessageDisplay } from '@/shared/utils/agentMessageDisplay';
 import { applyReplyEdits } from '@/shared/utils/assistantReply';
@@ -5853,10 +5849,7 @@ function userInput(parts: AgentMessageView['parts']): AgentInputPart[] {
           type: part.type,
           text: part.text,
           ...(part.quotes ? { quotes: part.quotes, quoteAuthor: part.quoteAuthor } : {}),
-          ...(part.pluginReferences ? { pluginReferences: part.pluginReferences } : {}),
-          ...(part.skillReferences ? { skillReferences: part.skillReferences } : {}),
-          ...(part.selectionReferences ? { selectionReferences: part.selectionReferences } : {}),
-          ...(part.sshReferences ? { sshReferences: part.sshReferences } : {}),
+          ...pickTextReferenceFields(part),
         }),
       ];
     if (part.type === 'file')
@@ -5872,19 +5865,6 @@ function userInput(parts: AgentMessageView['parts']): AgentInputPart[] {
   });
 }
 
-/** Every stored reference kind an edit may carry onto the replacement text. */
-type InlineReferenceEntry =
-  | { kind: 'plugin'; reference: PluginTextReference }
-  | { kind: 'skill'; reference: SkillTextReference }
-  | { kind: 'selection'; reference: SelectionTextReference }
-  | { kind: 'ssh'; reference: SshTextReference }
-  | {
-      kind: 'quote';
-      quote: MessageQuote;
-      reference: NonNullable<MessageQuote['reference']>;
-      author?: QuoteAuthor;
-    };
-
 /**
  * The replacement input of an edited question: its text collapses into one text
  * part and the original file parts stay attached. Inline
@@ -5895,114 +5875,16 @@ type InlineReferenceEntry =
  */
 function editedUserInput(parts: AgentMessageView['parts'], text: string): AgentInputPart[] {
   const texts = parts.flatMap((part) => (part.type === 'text' ? [part] : []));
-  const pluginEntries: InlineReferenceEntry[] = texts.flatMap((part) =>
-    (part.pluginReferences ?? []).map(
-      (reference): InlineReferenceEntry => ({ kind: 'plugin', reference }),
-    ),
-  );
-  const skillEntries: InlineReferenceEntry[] = texts.flatMap((part) =>
-    (part.skillReferences ?? []).map(
-      (reference): InlineReferenceEntry => ({ kind: 'skill', reference }),
-    ),
-  );
-  const selectionEntries: InlineReferenceEntry[] = texts.flatMap((part) =>
-    (part.selectionReferences ?? []).map(
-      (reference): InlineReferenceEntry => ({ kind: 'selection', reference }),
-    ),
-  );
-  const sshEntries: InlineReferenceEntry[] = texts.flatMap((part) =>
-    (part.sshReferences ?? []).map(
-      (reference): InlineReferenceEntry => ({ kind: 'ssh', reference }),
-    ),
-  );
-  // A quote's inline label is a truncated excerpt; the stored quote carries
-  // the full selected text, so surviving labels must remap the whole quote.
-  const quoteEntries: InlineReferenceEntry[] = texts.flatMap((part) =>
-    (part.quotes ?? []).flatMap((quote): InlineReferenceEntry[] =>
-      quote.reference
-        ? [{ kind: 'quote', quote, reference: quote.reference, author: part.quoteAuthor }]
-        : [],
-    ),
-  );
-  // Quotes without an inline reference lead the request as a whole; the edit
-  // buffer never shows them as mentions, so they carry over unchanged.
-  const floatingQuotes = texts.flatMap((part) =>
-    (part.quotes ?? [])
-      .filter((quote) => !quote.reference)
-      .map((quote) => ({ quote, author: part.quoteAuthor })),
-  );
-  const ordered = [
-    ...pluginEntries,
-    ...skillEntries,
-    ...selectionEntries,
-    ...sshEntries,
-    ...quoteEntries,
-  ].sort((left, right) => left.reference.offset - right.reference.offset);
-  const kept: InlineReferenceEntry[] = [];
-  const ranges: { start: number; end: number }[] = [];
-  for (const entry of ordered) {
-    const label = entry.reference.label;
-    if (!label.length) continue;
-    let offset = text.indexOf(label);
-    while (
-      offset >= 0 &&
-      ranges.some((range) => offset < range.end && offset + label.length > range.start)
-    )
-      offset = text.indexOf(label, offset + 1);
-    if (offset < 0) continue;
-    ranges.push({ start: offset, end: offset + label.length });
-    switch (entry.kind) {
-      case 'plugin':
-        kept.push({ kind: 'plugin', reference: { ...entry.reference, offset } });
-        break;
-      case 'skill':
-        kept.push({ kind: 'skill', reference: { ...entry.reference, offset } });
-        break;
-      case 'selection':
-        kept.push({ kind: 'selection', reference: { ...entry.reference, offset } });
-        break;
-      case 'ssh':
-        kept.push({ kind: 'ssh', reference: { ...entry.reference, offset } });
-        break;
-      case 'quote':
-        kept.push({
-          kind: 'quote',
-          quote: entry.quote,
-          reference: { ...entry.reference, offset },
-          author: entry.author,
-        });
-        break;
-    }
-  }
-  kept.sort((left, right) => left.reference.offset - right.reference.offset);
-  const pluginReferences = kept.flatMap((entry) =>
-    entry.kind === 'plugin' ? [entry.reference] : [],
-  );
-  const skillReferences = kept.flatMap((entry) =>
-    entry.kind === 'skill' ? [entry.reference] : [],
-  );
-  const selectionReferences = kept.flatMap((entry) =>
-    entry.kind === 'selection' ? [entry.reference] : [],
-  );
-  const sshReferences = kept.flatMap((entry) => (entry.kind === 'ssh' ? [entry.reference] : []));
-  const quotes = [
-    ...kept.flatMap((entry) =>
-      entry.kind === 'quote' ? [{ ...entry.quote, reference: entry.reference }] : [],
-    ),
-    ...floatingQuotes.map((entry) => entry.quote),
-  ];
-  const quoteAuthor =
-    kept.find((entry) => entry.kind === 'quote')?.author ?? floatingQuotes[0]?.author;
+  const remapped = remapEditedTextReferences(texts, text);
   return [
     AgentInputPartSchema.parse({
       type: 'text',
       text,
       // Quotes and their author are stored as a pair; never emit one alone.
-      ...(quotes.length && quoteAuthor ? { quotes, quoteAuthor } : {}),
-      ...(pluginReferences.length ? { pluginReferences } : {}),
-      ...(skillReferences.length ? { skillReferences } : {}),
-      ...(selectionReferences.length ? { selectionReferences } : {}),
-      ...(sshReferences.length ? { sshReferences } : {}),
+      ...(remapped.quotes.length && remapped.quoteAuthor
+        ? { quotes: remapped.quotes, quoteAuthor: remapped.quoteAuthor }
+        : {}),
+      ...pickTextReferenceFields(remapped, { omitEmpty: true }),
     }),
     ...parts.flatMap((part) =>
       part.type === 'file'

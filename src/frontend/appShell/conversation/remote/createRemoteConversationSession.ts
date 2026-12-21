@@ -5,6 +5,7 @@ import {
   type CitationSource,
   collectScopedSourceUrlCitations,
 } from '@/frontend/utils/messageCitations';
+import type { TextReferenceField } from '@/shared/contracts/agent';
 import type {
   RemoteAttachment,
   RemoteAgentSource,
@@ -61,6 +62,12 @@ export const REMOTE_INPUT_POLICY = {
   modelSelection: false,
   textLimit: { unit: 'utf16-units' as const, value: 32768 },
 };
+const REMOTE_UNSUPPORTED_TEXT_REFERENCE_FIELDS = [
+  'pluginReferences',
+  'selectionReferences',
+  'sshReferences',
+] as const satisfies readonly TextReferenceField[];
+
 export function remoteInput(input: ConversationInput): {
   text: string;
   attachments?: RemoteAttachment[];
@@ -75,9 +82,7 @@ export function remoteInput(input: ConversationInput): {
         'quoteAuthor' in part ||
         (part.type !== 'text' && part.type !== 'file') ||
         (part.type === 'text' &&
-          (part.pluginReferences?.length ||
-            part.selectionReferences?.length ||
-            part.sshReferences?.length)),
+          REMOTE_UNSUPPORTED_TEXT_REFERENCE_FIELDS.some((field) => Boolean(part[field]?.length))),
     )
   )
     throw new ConversationReadError({ code: 'unsupported', retry: 'revise-input' });
