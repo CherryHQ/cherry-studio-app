@@ -1212,6 +1212,7 @@ export function planChangedChecks(
           p === 'src/shared/data/types/builtInToolTitles.ts' ||
           p === 'src/shared/data/types/agentAvatar.ts' ||
           p === 'src/backend/ai/agent/host/builtInSkillOffers.ts' ||
+          p === 'src/backend/ai/agent/tools/builtInToolRegistry.ts' ||
           p === 'src/backend/data/storage/storageResources.ts' ||
           p === 'src/shared/contracts/diagnostics.ts' ||
           p === 'packages/avatar-motion/src/schema/container.ts' ||

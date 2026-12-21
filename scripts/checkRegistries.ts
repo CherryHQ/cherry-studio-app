@@ -151,6 +151,33 @@ function checkBuiltInTools(): void {
     [],
     `builtInToolIconNames is missing entries for: ${missingIcons.join(', ')}`,
   );
+
+  const registrySource = readText('src/backend/ai/agent/tools/builtInToolRegistry.ts');
+  const registeredIds: string[] = [];
+  for (const match of registrySource.matchAll(/\bcapabilities:\s*\[([\s\S]*?)\]/g)) {
+    const tokens = match[1]
+      .split(',')
+      .map((raw) => raw.replace(/\/\/.*$/gm, '').trim())
+      .filter(Boolean);
+    for (const token of tokens) {
+      registeredIds.push(resolveToken(token, constants));
+    }
+  }
+  assertUnique(registeredIds, 'BUILT_IN_TOOL_FAMILIES capabilities');
+  const idSet = new Set(capabilityIds);
+  const registeredSet = new Set(registeredIds);
+  const missingRegistered = capabilityIds.filter((id) => !registeredSet.has(id));
+  const extraRegistered = registeredIds.filter((id) => !idSet.has(id));
+  assert.deepEqual(
+    missingRegistered,
+    [],
+    `BUILT_IN_TOOL_FAMILIES is missing capabilities: ${missingRegistered.join(', ')}`,
+  );
+  assert.deepEqual(
+    extraRegistered,
+    [],
+    `BUILT_IN_TOOL_FAMILIES contains undeclared capabilities: ${extraRegistered.join(', ')}`,
+  );
 }
 
 function extractNavigatorScreens(repoPath: string, tagName: string): string[] {
