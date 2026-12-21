@@ -62,6 +62,8 @@
   "agent.avatar.colors.ink": "Ink",
   "agent.avatar.colors.pink": "Pink",
   "agent.avatar.colors.violet": "Violet",
+  "agent.avatar.emojiLabel": "Emoji",
+  "agent.avatar.emojiPlaceholder": "Enter an emoji",
   "agent.avatar.outfits.cloud": "Cloud Puff",
   "agent.avatar.outfits.flame": "Ember",
   "agent.avatar.outfits.fox": "Minimal Kit",

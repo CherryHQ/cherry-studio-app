@@ -87,8 +87,8 @@ export function useAgentMutations() {
   );
 
   /**
-   * The avatar is either a managed file or a Cherry IP preset, written after the
-   * record exists — on create that means after the POST returns an id.
+   * The avatar is a managed file, a Cherry IP preset, or a single emoji, written
+   * after the record exists — on create that means after the POST returns an id.
    */
   const setAgentAvatar = useCallback(
     (id: string, input: string | SetAgentAvatarDto) => {

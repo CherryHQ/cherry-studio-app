@@ -62,6 +62,8 @@
   "agent.avatar.colors.ink": "Чернильный",
   "agent.avatar.colors.pink": "Розовый",
   "agent.avatar.colors.violet": "Фиолетовый",
+  "agent.avatar.emojiLabel": "Эмодзи",
+  "agent.avatar.emojiPlaceholder": "Введите эмодзи",
   "agent.avatar.outfits.cloud": "Облачко",
   "agent.avatar.outfits.flame": "Огонёк",
   "agent.avatar.outfits.fox": "Лисёнок",

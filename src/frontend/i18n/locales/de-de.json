@@ -62,6 +62,8 @@
   "agent.avatar.colors.ink": "Tinte",
   "agent.avatar.colors.pink": "Rosa",
   "agent.avatar.colors.violet": "Violett",
+  "agent.avatar.emojiLabel": "Emoji",
+  "agent.avatar.emojiPlaceholder": "Emoji eingeben",
   "agent.avatar.outfits.cloud": "Wolke",
   "agent.avatar.outfits.flame": "Glut",
   "agent.avatar.outfits.fox": "Fuchs",

@@ -44,7 +44,7 @@ export type UpdateAgentDto = z.infer<typeof UpdateAgentSchema>;
 /**
  * The avatar write channel, kept off the CRUD DTOs because setting an image is
  * a workflow (normalize → store → update column → drop the previous file) and
- * switching to a Cherry IP preset also cleans up any replaced managed image.
+ * switching to a Cherry IP preset or emoji also cleans up any replaced managed image.
  */
 export const SetAgentAvatarSchema = z.union([
   z.strictObject({
@@ -59,6 +59,10 @@ export const SetAgentAvatarSchema = z.union([
   z.strictObject({
     /** Local `.cavatar` motion avatar archive URI; the workflow validates and stores it. */
     motionSourceUri: z.string().min(1),
+  }),
+  z.strictObject({
+    /** Single emoji entered by the user. */
+    emoji: AgentEmojiAvatarSchema,
   }),
 ]);
 export type SetAgentAvatarDto = z.infer<typeof SetAgentAvatarSchema>;

@@ -103,13 +103,14 @@ plus `allowEmptySend` and `isSendEnabled` — see `canSend` below.
   Painting uses `expandable`, with a compact-height flow placeholder. Both keep the same dock
   mounted during manual expansion.
   Other floating surfaces can use CherryUI's `useComposerDockLayout` inset primitive.
-- `ComposerDismissArea` — ends editing on a completed, unhandled background press. Scrolling and
-  child controls cancel the press inside CherryUI's native `BackgroundPressArea`, including a touch
-  that stops momentum. Message text still dismisses; message controls and the scroll-to-bottom
-  button use `BackgroundPressExclusion`. Recognition is disabled outside editing, and repeated
-  dismissal cannot blur the same editing session twice.
-  Nested message lists use `keyboardShouldPersistTaps="always"` so this boundary owns dismissal for
-  both chat and painting. Native boundary changes require a development-client rebuild.
+- `ComposerDismissArea` — ends editing on a completed tap anywhere inside the message area
+  (`mode="dismiss"` on CherryUI's native `BackgroundPressArea`). Dragging and long presses cancel
+  dismissal without blocking text selection or descendant controls; tapping links or buttons still
+  runs them and dismisses the keyboard alongside. Recognition is disabled outside editing, and
+  repeated dismissal cannot blur the same editing session twice.
+  Nested message lists use `keyboardDismissMode="on-drag"` and `keyboardShouldPersistTaps="always"`
+  so dragging dismisses through the scroll view and tapping dismisses through this boundary for both
+  chat and painting. Native boundary changes require a development-client rebuild.
 - `utils/composerAttachments` is deep-imported on purpose (see `index.ts`).
 
 ## What is deliberately *not* pluggable

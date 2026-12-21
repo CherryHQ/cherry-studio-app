@@ -62,6 +62,8 @@
   "agent.avatar.colors.ink": "Encre",
   "agent.avatar.colors.pink": "Rose",
   "agent.avatar.colors.violet": "Violet",
+  "agent.avatar.emojiLabel": "Emoji",
+  "agent.avatar.emojiPlaceholder": "Saisir un emoji",
   "agent.avatar.outfits.cloud": "Nuage",
   "agent.avatar.outfits.flame": "Braise",
   "agent.avatar.outfits.fox": "Renard",

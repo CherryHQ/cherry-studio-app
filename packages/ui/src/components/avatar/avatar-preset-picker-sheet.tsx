@@ -8,6 +8,7 @@ import { Pressable, Text, View } from 'react-native';
 
 import { BottomSheet } from '../bottom-sheet';
 import { Button } from '../button';
+import { Input } from '../input';
 import { CherryIpAvatar } from './cherry-ip-avatar';
 
 const PREVIEW_SIZE = 88;
@@ -38,11 +39,16 @@ export type AvatarPresetPickerSheetProps = {
   presetsLabel: string;
   colorGroupLabel: string;
   cameraLabel: string;
+  emojiAccessibilityLabel?: string;
+  emojiPlaceholder?: string;
+  emojiValue?: string;
   photosLabel: string;
   aiGenerateLabel?: string;
   outfits: readonly AvatarPresetOutfitOption[];
   colors: readonly AvatarPresetColorOption[];
   selectedColor: CherryIpColorId;
+  onBlurEmojiInput?: () => void;
+  onChangeEmojiText?: (text: string) => void;
   onRandom: () => void;
   onSelectOutfit: (id: CherryIpOutfitId) => void;
   onSelectColor: (id: CherryIpColorId) => void;
@@ -53,7 +59,7 @@ export type AvatarPresetPickerSheetProps = {
 
 /**
  * Presentation bottom sheet for selecting an animated Cherry IP character,
- * palette swatch, or custom camera/photo avatar.
+ * palette swatch, optional native keyboard emoji, or custom camera/photo avatar.
  */
 export function AvatarPresetPickerSheet({
   open,
@@ -66,11 +72,16 @@ export function AvatarPresetPickerSheet({
   presetsLabel,
   colorGroupLabel,
   cameraLabel,
+  emojiAccessibilityLabel,
+  emojiPlaceholder,
+  emojiValue,
   photosLabel,
   aiGenerateLabel,
   outfits,
   colors,
   selectedColor,
+  onBlurEmojiInput,
+  onChangeEmojiText,
   onRandom,
   onSelectOutfit,
   onSelectColor,
@@ -79,7 +90,14 @@ export function AvatarPresetPickerSheet({
   onSelectAiGenerate,
 }: AvatarPresetPickerSheetProps) {
   return (
-    <BottomSheet onClose={onClose} open={open} size="content" testID={testID} title={title}>
+    <BottomSheet
+      avoidKeyboard={Boolean(onChangeEmojiText)}
+      onClose={onClose}
+      open={open}
+      size="content"
+      testID={testID}
+      title={title}
+    >
       <View className="gap-5 px-4 pb-2">
         <View className="items-center gap-3">
           {renderCustomPreview ? (
@@ -162,6 +180,19 @@ export function AvatarPresetPickerSheet({
         </View>
 
         <View className="gap-3 border-t border-border pt-4">
+          {onChangeEmojiText ? (
+            <Input
+              accessibilityLabel={emojiAccessibilityLabel ?? emojiPlaceholder ?? title}
+              autoCapitalize="none"
+              autoCorrect={false}
+              onBlur={onBlurEmojiInput}
+              onChangeText={onChangeEmojiText}
+              placeholder={emojiPlaceholder}
+              returnKeyType="done"
+              testID="agent-avatar-emoji-input"
+              value={emojiValue ?? ''}
+            />
+          ) : null}
           {onSelectAiGenerate && aiGenerateLabel ? (
             <Button
               icon={<SparklesIcon />}

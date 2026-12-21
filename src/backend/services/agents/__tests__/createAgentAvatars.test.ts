@@ -115,3 +115,17 @@ it('compensates a newly stored motion archive when the column write fails', asyn
 
   expect(f.motion.remove).toHaveBeenCalledWith(storedName);
 });
+
+it('persists an emoji avatar and deletes the previous managed image file', async () => {
+  const f = fixture();
+  const updated = { ...current, avatar: '🚀', avatarUri: null };
+  f.agents.setAvatar.mockResolvedValue(updated);
+
+  const result = await f.avatars.setAvatar('agent', { emoji: '🚀' });
+
+  expect(f.images.create).not.toHaveBeenCalled();
+  expect(f.agents.setAvatar).toHaveBeenCalledWith('agent', '🚀', {});
+  expect(f.images.remove).toHaveBeenCalledWith('previous.webp');
+  expect(result.avatar).toBe('🚀');
+  expect(result.avatarUri).toBeNull();
+});
