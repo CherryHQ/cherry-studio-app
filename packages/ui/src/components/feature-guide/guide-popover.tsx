@@ -103,12 +103,9 @@ export function GuidePopover({
       <MenuSurface>
         <View className="gap-3 p-4">
           <View className="gap-1.5">
-            {labels.versionBadge || labels.progress ? (
-              <View className="flex-row items-center justify-between gap-2">
-                {labels.versionBadge ? <Badge label={labels.versionBadge} /> : <View />}
-                {labels.progress ? (
-                  <Typography.Caption format="numeric">{labels.progress}</Typography.Caption>
-                ) : null}
+            {labels.versionBadge ? (
+              <View className="flex-row items-center">
+                <Badge label={labels.versionBadge} />
               </View>
             ) : null}
             <Typography.Body emphasis="strong">{title}</Typography.Body>

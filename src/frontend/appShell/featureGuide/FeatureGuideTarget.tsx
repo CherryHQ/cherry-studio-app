@@ -8,6 +8,7 @@ import { FeatureGuideContext } from './FeatureGuideContext';
 export type FeatureGuideTargetProps = {
   children: ReactNode;
   enabled?: boolean;
+  fill?: boolean;
   targetId: GuideTargetId;
 };
 
@@ -18,6 +19,7 @@ export type FeatureGuideTargetProps = {
 export function FeatureGuideTarget({
   children,
   enabled = true,
+  fill = false,
   targetId,
 }: FeatureGuideTargetProps) {
   const context = use(FeatureGuideContext);
@@ -32,5 +34,9 @@ export function FeatureGuideTarget({
 
   if (!context || !enabled) return <>{children}</>;
 
-  return <GuideTarget onRegister={onRegister}>{children}</GuideTarget>;
+  return (
+    <GuideTarget fill={fill} onRegister={onRegister}>
+      {children}
+    </GuideTarget>
+  );
 }

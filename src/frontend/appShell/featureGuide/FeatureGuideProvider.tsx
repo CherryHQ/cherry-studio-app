@@ -377,10 +377,6 @@ export function FeatureGuideProvider({
           labels={{
             done: t('featureGuide.actions.done'),
             next: t('featureGuide.actions.next'),
-            progress:
-              totalSteps > 1
-                ? t('featureGuide.stepProgress', { current: stepIndex + 1, total: totalSteps })
-                : undefined,
             skip: t('featureGuide.actions.skip'),
             versionBadge: showVersionBadge ? `v${activeStepEntry.guideVersion}` : undefined,
           }}

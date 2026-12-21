@@ -110,6 +110,8 @@ export type GuidePlacement = 'auto' | 'above' | 'below';
 /** Compile-time registry of anchorable controls across the app. */
 export type GuideTargetId =
   | 'chat.composer_plus'
+  | 'chat.agent_header'
+  | 'nav.dock_more'
   | 'chat.model_selector'
   | 'chat.sidebar_toggle'
   | 'chat.voice_button'
@@ -350,7 +352,7 @@ Because the `<Svg>` mask itself has `pointerEvents="none"`, touch interception i
 
 - Reuses [getAnchoredPanelLayout](../../packages/ui/src/components/menu/anchored-panel-layout.ts) for automatic `above` / `below` placement, safe-area inset clamping (`useSafeAreaInsets`), and horizontal bounds on both phones and wide/foldable windows.
 - Renders inside [MenuSurface](../../packages/ui/src/components/menu/menu-surface.tsx) (`bg-popover` + `rounded-4xl` + native Liquid Glass support on iOS 26+ with opaque dark/light fallback). `MenuSurface` already wraps its content in `GestureTouchBarrier`, preventing Android gesture and drawer bleed-through.
-- Typography and spacing strictly follow [Design Spec](../../DESIGN.md): `text-base font-semibold text-foreground` for the step title, `text-sm text-muted-foreground` for the 1–2 line description, `text-xs text-muted-foreground` for step progress (`1 / 3`), and CherryUI `Button` primitives for `Next` / `Done` / `Skip`.
+- Typography and spacing strictly follow [Design Spec](../../DESIGN.md): `text-base font-semibold text-foreground` for the step title, `text-sm text-muted-foreground` for the 1–2 line description, and CherryUI `Button` primitives for `Next` / `Done` / `Skip`.
 
 ### 5.4 Motion, Haptics & Accessibility
 
@@ -437,7 +439,7 @@ When implementation begins, extend [architectureBoundaries.test.ts](../../script
 
 - **Internationalization**: Follow [Internationalization](../guides/internationalization.md). Every `titleKey` and `bodyKey` lives under a `featureGuide.*` namespace and must be translated into all supported locales in the same change that introduces or updates a guide. Keep copy short (title ≤ 24 chars, body ≤ 2 lines) so popovers never clip under `FontSizeStep` 0/1/2.
 - **Diagnostics & Initial Scope**:
-  - The initial catalog ships only the first-use `new-user` 2-step chat spotlight tour (`chat.composer_plus`, `chat.agent_header` — controls always visible at rest even before adding a model provider); formal-release upgrade guides can be appended to `guideCatalog.ts` as releases ship. No manual replay entry is exposed in Settings.
+  - The initial catalog ships only the first-use `new-user` 3-step chat spotlight tour (`chat.agent_header`, `chat.composer_plus`, `nav.dock_more` — controls always visible at rest even before adding a model provider); formal-release upgrade guides can be appended to `guideCatalog.ts` as releases ship. No manual replay entry is exposed in Settings.
   - Record lightweight structured breadcrumb logs via `loggerService` (`guide_started`, `guide_step_skipped`, `guide_completed`, `guide_dismissed`) without logging user content.
 - **Stable `testID` Contract** (for [Feature Map](../features/README.md) and `pnpm verify:device`):
   - `feature-guide-overlay` (spotlight mask container)

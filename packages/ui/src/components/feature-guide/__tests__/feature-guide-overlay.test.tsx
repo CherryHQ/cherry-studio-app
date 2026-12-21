@@ -89,7 +89,6 @@ describe('FeatureGuide CherryUI primitives', () => {
           labels={{
             done: 'Done',
             next: 'Next',
-            progress: '1 / 3',
             skip: 'Skip',
             versionBadge: 'v0.9.0',
           }}
@@ -106,7 +105,6 @@ describe('FeatureGuide CherryUI primitives', () => {
     const json = JSON.stringify(renderer!.toJSON());
     expect(json).toContain('Model Picker');
     expect(json).toContain('v0.9.0');
-    expect(json).toContain('1 / 3');
 
     const nextButton = renderer!.root.findByProps({ testID: 'feature-guide-next' });
     act(() => {

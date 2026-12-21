@@ -15,6 +15,7 @@ export type GuideTargetMeasure = () => Promise<GuideAnchorRect | null>;
 
 export type GuideTargetProps = {
   children: ReactNode;
+  fill?: boolean;
   onRegister: (measure: GuideTargetMeasure) => () => void;
 };
 
@@ -33,7 +34,6 @@ export type SpotlightOverlayProps = {
 export type GuidePopoverLabels = {
   done: string;
   next: string;
-  progress?: string;
   skip?: string;
   versionBadge?: string;
 };

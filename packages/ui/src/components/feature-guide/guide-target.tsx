@@ -7,7 +7,7 @@ import type { GuideAnchorRect, GuideTargetProps } from './feature-guide.types';
  * Wraps a target control without changing visual appearance or flex geometry.
  * `collapsable={false}` guarantees accurate window coordinates on Android Fabric.
  */
-export function GuideTarget({ children, onRegister }: GuideTargetProps) {
+export function GuideTarget({ children, fill = false, onRegister }: GuideTargetProps) {
   const viewRef = useRef<ViewInstance>(null);
 
   const measure = useCallback(
@@ -36,7 +36,7 @@ export function GuideTarget({ children, onRegister }: GuideTargetProps) {
   useEffect(() => onRegister(measure), [measure, onRegister]);
 
   return (
-    <View collapsable={false} ref={viewRef}>
+    <View className={fill ? 'h-full w-full' : undefined} collapsable={false} ref={viewRef}>
       {children}
     </View>
   );

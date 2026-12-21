@@ -4,7 +4,7 @@ export type GuideAudience = 'new-user' | 'upgraded-user' | 'all';
 export type GuidePlacement = 'auto' | 'above' | 'below';
 
 /** Compile-time registry of anchorable controls across the app. */
-export type GuideTargetId = 'chat.composer_plus' | 'chat.agent_header';
+export type GuideTargetId = 'chat.composer_plus' | 'chat.agent_header' | 'nav.dock_more';
 
 /** Organic user actions that satisfy and suppress related guides. */
 export type GuideActionId = 'composer.plus_opened' | 'chat.agent_header_opened';
