@@ -94,6 +94,11 @@ import { createAgentSkillBindingDraft } from './utils/agentSkillSettings';
 import { createAgentToolBindingDraft } from './utils/agentToolSettings';
 
 const EMPTY_FOLDERS: readonly FileFolder[] = [];
+const CLEARED_AVATAR_FIELDS = {
+  avatarUri: null,
+  avatarMotionUri: null,
+  avatarMotionFrameStyle: null,
+} as const;
 const logger = loggerService.withContext('AgentEditor');
 // Organization providers cannot be added from here.
 const AddProviderButton = withCapability('providerSettings', Button);
@@ -445,11 +450,6 @@ function AgentEditForm({
     },
     [updateForm],
   );
-  const CLEARED_AVATAR_FIELDS = {
-    avatarUri: null,
-    avatarMotionUri: null,
-    avatarMotionFrameStyle: null,
-  } as const;
   const handleAvatarSelect = useCallback(
     (sourceUri: string) => {
       setForm((current) => ({
