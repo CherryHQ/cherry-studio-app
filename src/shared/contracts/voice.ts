@@ -88,6 +88,21 @@ export interface VoiceModelModule {
 
 export type SpeechVoice = { id: string; name: string; language?: string };
 
+export const DEEPSEEK_SPEECH_VOICES = [
+  { id: 'stella', name: 'Stella' },
+  { id: 'tide', name: 'Tide' },
+] as const;
+export type DeepseekSpeechVoiceId = (typeof DEEPSEEK_SPEECH_VOICES)[number]['id'];
+export const DEFAULT_DEEPSEEK_SPEECH_VOICE: DeepseekSpeechVoiceId = 'stella';
+
+export function isDeepseekSpeechVoiceId(value: unknown): value is DeepseekSpeechVoiceId {
+  return DEEPSEEK_SPEECH_VOICES.some((voice) => voice.id === value);
+}
+
+export function normalizeDeepseekSpeechVoice(value: unknown): DeepseekSpeechVoiceId {
+  return isDeepseekSpeechVoiceId(value) ? value : DEFAULT_DEEPSEEK_SPEECH_VOICE;
+}
+
 export const SPEECH_PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2] as const;
 export type SpeechPlaybackRate = (typeof SPEECH_PLAYBACK_RATES)[number];
 export const DEFAULT_SPEECH_PLAYBACK_RATE: SpeechPlaybackRate = 1;

@@ -130,12 +130,30 @@ function checkBuiltInTools(): void {
   const titlesStart = titlesSource.indexOf('export const BUILT_IN_TOOL_TITLE_KEYS = {');
   const titlesEnd = titlesSource.indexOf('} as const satisfies Record<', titlesStart);
   assert(titlesStart >= 0 && titlesEnd > titlesStart, 'Could not locate BUILT_IN_TOOL_TITLE_KEYS');
-  const titleKeys = new Set(parseRecordKeys(titlesSource.slice(titlesStart, titlesEnd)));
+  const titlesBody = titlesSource.slice(titlesStart, titlesEnd);
+  const titleKeys = new Set(parseRecordKeys(titlesBody));
   const missingTitles = capabilityIds.filter((id) => !titleKeys.has(id));
   assert.deepEqual(
     missingTitles,
     [],
     `BUILT_IN_TOOL_TITLE_KEYS is missing entries for: ${missingTitles.join(', ')}`,
+  );
+
+  const enCatalog = JSON.parse(readText('src/frontend/i18n/locales/en-us.json')) as Record<
+    string,
+    string
+  >;
+  const missingTitleTranslations: string[] = [];
+  for (const match of titlesBody.matchAll(/:\s*'([^']+)'/g)) {
+    const translationKey = match[1];
+    if (!Object.hasOwn(enCatalog, translationKey) || enCatalog[translationKey].length === 0) {
+      missingTitleTranslations.push(translationKey);
+    }
+  }
+  assert.deepEqual(
+    missingTitleTranslations,
+    [],
+    `BUILT_IN_TOOL_TITLE_KEYS references missing/empty en-us.json keys: ${[...new Set(missingTitleTranslations)].join(', ')}`,
   );
 
   const definitionsSource = readText(
