@@ -1393,8 +1393,6 @@
   "featureGuide.tour.agentHeader.title": "Agent settings",
   "featureGuide.tour.composerPlus.body": "Attach photos, files, plugins, skills, or a workspace folder here.",
   "featureGuide.tour.composerPlus.title": "Tools and attachments",
-  "featureGuide.tour.modelSelector.body": "Tap here to switch models or pick models for this message.",
-  "featureGuide.tour.modelSelector.title": "Switch models",
   "feedback.shakeHint.enable": "Enable",
   "feedback.shakeHint.enabled": "Shake your phone now to capture the page and give feedback.",
   "feedback.shakeHint.ignore": "Don’t show again",

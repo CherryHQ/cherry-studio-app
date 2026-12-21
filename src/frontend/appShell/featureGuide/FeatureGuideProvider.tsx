@@ -65,7 +65,7 @@ export function FeatureGuideProvider({
 }: FeatureGuideProviderProps) {
   const { t } = useTranslation();
   const overlayNavigation = useOverlayNavigation();
-  const scheduleFrame = useNextFrame();
+  const { schedule: scheduleNextFrame } = useNextFrame();
 
   const [storage] = useState<GuideStoragePort>(() => providedStorage ?? createCacheGuideStorage());
   const [registry] = useState(createGuideTargetRegistry);
@@ -263,7 +263,7 @@ export function FeatureGuideProvider({
 
     const retryFlush = createScheduledFlush(() => {
       if (settled || runId !== measurementRunRef.current) return;
-      scheduleFrame(() => {
+      scheduleNextFrame(() => {
         void attemptMeasure();
       });
     });
@@ -314,7 +314,7 @@ export function FeatureGuideProvider({
       }
     });
 
-    scheduleFrame(() => {
+    scheduleNextFrame(() => {
       void attemptMeasure();
     });
 
@@ -330,7 +330,7 @@ export function FeatureGuideProvider({
     getPersistedState,
     machine.status,
     registry,
-    scheduleFrame,
+    scheduleNextFrame,
   ]);
 
   const handlePrimaryPress = useCallback(() => {

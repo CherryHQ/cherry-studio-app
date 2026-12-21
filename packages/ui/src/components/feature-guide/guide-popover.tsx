@@ -48,6 +48,9 @@ export function GuidePopover({
   const [panelHeight, setPanelHeight] = useState(0);
   const { progress } = useMenuMotion(visible, panelHeight > 0);
 
+  const anchorCenterX = anchor.x + anchor.width / 2;
+  const isCenteredAnchor = Math.abs(anchorCenterX - width / 2) < width * 0.15;
+
   const layout = getAnchoredPanelLayout({
     anchor: {
       height: anchor.height,
@@ -58,12 +61,19 @@ export function GuidePopover({
     height,
     insets,
     panelHeight,
-    preferredAlign: anchor.x + anchor.width / 2 < width / 2 ? 'start' : 'end',
+    preferredAlign: anchorCenterX < width / 2 ? 'start' : 'end',
     preferredMaxHeight: PREFERRED_MAX_HEIGHT,
     preferredPlacement: placement === 'auto' ? 'below' : placement,
     preferredWidth: PREFERRED_WIDTH,
     width,
   });
+
+  const left = isCenteredAnchor
+    ? Math.max(
+        insets.left + 16,
+        Math.min(anchorCenterX - layout.width / 2, width - insets.right - 16 - layout.width),
+      )
+    : layout.left;
 
   const lift = layout.opensAbove ? 6 : -6;
   const animatedStyle = useAnimatedStyle(() => {
@@ -85,7 +95,7 @@ export function GuidePopover({
         setPanelHeight((current) => (current === next ? current : next));
       }}
       style={[
-        { left: layout.left, maxHeight: layout.maxHeight, top: layout.top, width: layout.width },
+        { left, maxHeight: layout.maxHeight, top: layout.top, width: layout.width },
         animatedStyle,
       ]}
       testID={testID}

@@ -1393,8 +1393,6 @@
   "featureGuide.tour.agentHeader.title": "Agent ayarları",
   "featureGuide.tour.composerPlus.body": "Buradan fotoğraf, dosya, eklenti, beceri veya çalışma alanı klasörü ekleyin.",
   "featureGuide.tour.composerPlus.title": "Araçlar ve ekler",
-  "featureGuide.tour.modelSelector.body": "Model değiştirmek veya bu mesaj için model seçmek üzere buraya dokunun.",
-  "featureGuide.tour.modelSelector.title": "Model değiştir",
   "feedback.shakeHint.enable": "Etkinleştir",
   "feedback.shakeHint.enabled": "Sayfanın görüntüsünü alıp geri bildirim göndermek için telefonunuzu sallayın.",
   "feedback.shakeHint.ignore": "Bir daha gösterme",

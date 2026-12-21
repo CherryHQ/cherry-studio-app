@@ -20,19 +20,12 @@ export const FEATURE_GUIDE_CATALOG: readonly GuideDefinition[] = [
     priority: 100,
     steps: [
       {
-        id: 'core.chat_basics.model_selector',
-        targetId: 'chat.model_selector',
-        titleKey: 'featureGuide.tour.modelSelector.title',
-        bodyKey: 'featureGuide.tour.modelSelector.body',
-        shape: 'pill',
-        placement: 'above',
-      },
-      {
         id: 'core.chat_basics.composer_plus',
         targetId: 'chat.composer_plus',
         titleKey: 'featureGuide.tour.composerPlus.title',
         bodyKey: 'featureGuide.tour.composerPlus.body',
         shape: 'circle',
+        padding: 6,
         placement: 'above',
       },
       {
@@ -40,7 +33,8 @@ export const FEATURE_GUIDE_CATALOG: readonly GuideDefinition[] = [
         targetId: 'chat.agent_header',
         titleKey: 'featureGuide.tour.agentHeader.title',
         bodyKey: 'featureGuide.tour.agentHeader.body',
-        shape: 'pill',
+        shape: 'rounded',
+        padding: 8,
         placement: 'below',
       },
     ],

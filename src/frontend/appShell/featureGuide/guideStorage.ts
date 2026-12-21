@@ -41,7 +41,10 @@ export function createCacheGuideStorage(): GuideStoragePort {
         const value = cacheService.getPersist('feature_guide.state');
         return isValidPersistedState(value) ? value : DEFAULT_FEATURE_GUIDE_STATE;
       } catch (error) {
-        logger.warn('Failed to read feature guide state; using in-memory fallback', error);
+        logger.warn(
+          'Failed to read feature guide state; using in-memory fallback',
+          error instanceof Error ? error : { error: String(error) },
+        );
         memoryFallback = DEFAULT_FEATURE_GUIDE_STATE;
         return memoryFallback;
       }
@@ -54,7 +57,10 @@ export function createCacheGuideStorage(): GuideStoragePort {
       try {
         cacheService.setPersist('feature_guide.state', next);
       } catch (error) {
-        logger.warn('Failed to persist feature guide state; using in-memory fallback', error);
+        logger.warn(
+          'Failed to persist feature guide state; using in-memory fallback',
+          error instanceof Error ? error : { error: String(error) },
+        );
         memoryFallback = next;
       }
     },

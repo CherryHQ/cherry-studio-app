@@ -1412,8 +1412,6 @@
   "featureGuide.tour.agentHeader.title": "Paramètres de l’Agent",
   "featureGuide.tour.composerPlus.body": "Joignez ici des photos, fichiers, plugins, compétences ou un dossier d’espace de travail.",
   "featureGuide.tour.composerPlus.title": "Outils et pièces jointes",
-  "featureGuide.tour.modelSelector.body": "Appuyez ici pour changer de modèle ou choisir des modèles pour ce message.",
-  "featureGuide.tour.modelSelector.title": "Changer de modèle",
   "feedback.shakeHint.enable": "Activer",
   "feedback.shakeHint.enabled": "Secouez votre téléphone pour capturer la page et envoyer un commentaire.",
   "feedback.shakeHint.ignore": "Ne plus afficher",

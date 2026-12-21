@@ -1374,8 +1374,6 @@
   "featureGuide.tour.agentHeader.title": "助理設定",
   "featureGuide.tour.composerPlus.body": "在這裡加入圖片、檔案、外掛、技能或工作區資料夾。",
   "featureGuide.tour.composerPlus.title": "工具與附件",
-  "featureGuide.tour.modelSelector.body": "點擊這裡切換模型，或為這則訊息選擇模型。",
-  "featureGuide.tour.modelSelector.title": "切換模型",
   "feedback.shakeHint.enable": "開啟",
   "feedback.shakeHint.enabled": "現在搖動手機，即可截圖並回報問題。",
   "feedback.shakeHint.ignore": "不再提示",

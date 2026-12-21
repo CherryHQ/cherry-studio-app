@@ -1374,8 +1374,6 @@
   "featureGuide.tour.agentHeader.title": "助手设置",
   "featureGuide.tour.composerPlus.body": "在这里添加图片、文件、插件、技能或工作区文件夹。",
   "featureGuide.tour.composerPlus.title": "工具与附件",
-  "featureGuide.tour.modelSelector.body": "点击这里切换模型，或为本条消息选择模型。",
-  "featureGuide.tour.modelSelector.title": "切换模型",
   "feedback.shakeHint.enable": "开启",
   "feedback.shakeHint.enabled": "现在摇动手机，即可截图并反馈问题。",
   "feedback.shakeHint.ignore": "不再提示",

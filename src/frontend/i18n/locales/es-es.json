@@ -1412,8 +1412,6 @@
   "featureGuide.tour.agentHeader.title": "Ajustes del Agent",
   "featureGuide.tour.composerPlus.body": "Adjunta aquí fotos, archivos, complementos, habilidades o una carpeta del espacio de trabajo.",
   "featureGuide.tour.composerPlus.title": "Herramientas y adjuntos",
-  "featureGuide.tour.modelSelector.body": "Toca aquí para cambiar de modelo o elegir modelos para este mensaje.",
-  "featureGuide.tour.modelSelector.title": "Cambiar modelo",
   "feedback.shakeHint.enable": "Activar",
   "feedback.shakeHint.enabled": "Agita el teléfono para capturar la página y enviar comentarios.",
   "feedback.shakeHint.ignore": "No volver a mostrar",

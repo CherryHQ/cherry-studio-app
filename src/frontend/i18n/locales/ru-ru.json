@@ -1431,8 +1431,6 @@
   "featureGuide.tour.agentHeader.title": "Настройки Agent",
   "featureGuide.tour.composerPlus.body": "Здесь можно прикрепить фото, файлы, плагины, навыки или папку рабочей области.",
   "featureGuide.tour.composerPlus.title": "Инструменты и вложения",
-  "featureGuide.tour.modelSelector.body": "Нажмите здесь, чтобы переключить модель или выбрать модели для этого сообщения.",
-  "featureGuide.tour.modelSelector.title": "Переключение модели",
   "feedback.shakeHint.enable": "Включить",
   "feedback.shakeHint.enabled": "Встряхните телефон, чтобы сделать снимок страницы и отправить отзыв.",
   "feedback.shakeHint.ignore": "Больше не показывать",

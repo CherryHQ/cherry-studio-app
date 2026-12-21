@@ -4,13 +4,10 @@ export type GuideAudience = 'new-user' | 'upgraded-user' | 'all';
 export type GuidePlacement = 'auto' | 'above' | 'below';
 
 /** Compile-time registry of anchorable controls across the app. */
-export type GuideTargetId = 'chat.model_selector' | 'chat.composer_plus' | 'chat.agent_header';
+export type GuideTargetId = 'chat.composer_plus' | 'chat.agent_header';
 
 /** Organic user actions that satisfy and suppress related guides. */
-export type GuideActionId =
-  | 'chat.model_switched'
-  | 'composer.plus_opened'
-  | 'chat.agent_header_opened';
+export type GuideActionId = 'composer.plus_opened' | 'chat.agent_header_opened';
 
 /** Route or surface scope in which a guide is eligible to appear. */
 export type GuideScopeId = 'chat' | 'sidebar' | 'settings';

@@ -2,7 +2,6 @@ import { Composer } from '@cherrystudio/ui/components';
 import { avatarMetrics } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
 
-import { FeatureGuideTarget, useRecordGuideAction } from '@/frontend/appShell/featureGuide';
 import { ComposerModelPill } from '@/frontend/components/Composer';
 import {
   ModelPickerIcon,
@@ -28,39 +27,30 @@ export function ChatInputModelPill({
   onPress: () => void;
   replyModels: readonly UniqueModelId[] | null;
 }) {
-  const recordGuideAction = useRecordGuideAction();
-  const handlePress = () => {
-    recordGuideAction('chat.model_switched');
-    onPress();
-  };
   if (!replyModels)
     return (
-      <FeatureGuideTarget targetId="chat.model_selector">
-        <ComposerModelPill
-          disabled={disabled}
-          icon={
-            model ? (
-              <ModelPickerIcon
-                model={model.model}
-                provider={model.provider}
-                size={avatarMetrics.control}
-              />
-            ) : undefined
-          }
-          label={model?.model.name}
-          onPress={handlePress}
-        />
-      </FeatureGuideTarget>
+      <ComposerModelPill
+        disabled={disabled}
+        icon={
+          model ? (
+            <ModelPickerIcon
+              model={model.model}
+              provider={model.provider}
+              size={avatarMetrics.control}
+            />
+          ) : undefined
+        }
+        label={model?.model.name}
+        onPress={onPress}
+      />
     );
   return (
-    <FeatureGuideTarget targetId="chat.model_selector">
-      <StackedReplyModelPill
-        disabled={disabled}
-        onClearReplyModels={onClearReplyModels}
-        onPress={handlePress}
-        replyModels={replyModels}
-      />
-    </FeatureGuideTarget>
+    <StackedReplyModelPill
+      disabled={disabled}
+      onClearReplyModels={onClearReplyModels}
+      onPress={onPress}
+      replyModels={replyModels}
+    />
   );
 }
 

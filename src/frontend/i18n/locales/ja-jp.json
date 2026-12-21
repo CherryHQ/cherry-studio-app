@@ -1374,8 +1374,6 @@
   "featureGuide.tour.agentHeader.title": "Agent 設定",
   "featureGuide.tour.composerPlus.body": "写真、ファイル、プラグイン、スキル、またはワークスペースフォルダをここから添付できます。",
   "featureGuide.tour.composerPlus.title": "ツールと添付ファイル",
-  "featureGuide.tour.modelSelector.body": "ここをタップしてモデルを切り替えたり、このメッセージで使うモデルを選択できます。",
-  "featureGuide.tour.modelSelector.title": "モデルを切り替え",
   "feedback.shakeHint.enable": "有効にする",
   "feedback.shakeHint.enabled": "スマートフォンを振ると、画面を撮影してフィードバックできます。",
   "feedback.shakeHint.ignore": "今後表示しない",

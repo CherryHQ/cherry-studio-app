@@ -437,7 +437,7 @@ When implementation begins, extend [architectureBoundaries.test.ts](../../script
 
 - **Internationalization**: Follow [Internationalization](../guides/internationalization.md). Every `titleKey` and `bodyKey` lives under a `featureGuide.*` namespace and must be translated into all supported locales in the same change that introduces or updates a guide. Keep copy short (title ≤ 24 chars, body ≤ 2 lines) so popovers never clip under `FontSizeStep` 0/1/2.
 - **Diagnostics & Initial Scope**:
-  - The initial catalog ships only the first-use `new-user` 3-step chat spotlight tour; formal-release upgrade guides can be appended to `guideCatalog.ts` as releases ship. No manual replay entry is exposed in Settings.
+  - The initial catalog ships only the first-use `new-user` 2-step chat spotlight tour (`chat.composer_plus`, `chat.agent_header` — controls always visible at rest even before adding a model provider); formal-release upgrade guides can be appended to `guideCatalog.ts` as releases ship. No manual replay entry is exposed in Settings.
   - Record lightweight structured breadcrumb logs via `loggerService` (`guide_started`, `guide_step_skipped`, `guide_completed`, `guide_dismissed`) without logging user content.
 - **Stable `testID` Contract** (for [Feature Map](../features/README.md) and `pnpm verify:device`):
   - `feature-guide-overlay` (spotlight mask container)
@@ -468,6 +468,6 @@ When implementation begins, extend [architectureBoundaries.test.ts](../../script
    - Wire `FeatureGuideProvider` and `FeatureGuideHost` in `src/app/_layout.tsx` behind `PostSplashOverlays` / `useAfterStartupIdle(300)` and `OverlayNavigationProvider`.
    - Add boundary checks to [architectureBoundaries.test.ts](../../scripts/__tests__/architectureBoundaries.test.ts) and update [Shared Building Blocks](./shared-building-blocks.md).
 4. **Phase 4 — Initial Guide Catalog & Verification**
-   - Define the initial `new-user` main-screen spotlight tour (3 steps) and attach `FeatureGuideTarget` / `useRecordGuideAction` to the chosen controls.
+   - Define the initial `new-user` main-screen spotlight tour (2 steps) and attach `FeatureGuideTarget` / `useRecordGuideAction` to the chosen controls.
    - Add multi-locale `featureGuide.*` translations across all 13 UI locales.
    - Run `pnpm design:check`, `pnpm i18n:check`, `pnpm check:changed`, targeted Jest suites, and light/dark device verification.
