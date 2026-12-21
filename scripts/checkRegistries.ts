@@ -179,7 +179,27 @@ function checkNavigationScreens(): void {
   );
 }
 
+function checkFeatureAvatarPrefixes(): void {
+  const featuresRoot = join(ROOT, 'src/frontend/features');
+  const rawPrefixRe = /['"`]agent-avatar-(?:file|motion):/;
+  const offenders: string[] = [];
+  for (const fullPath of listFilesRecursively(featuresRoot)) {
+    const relPath = relative(ROOT, fullPath).split(sep).join('/');
+    if (!/\.(ts|tsx)$/.test(relPath) || /\.(test|stories|d)\.(ts|tsx)$/.test(relPath)) continue;
+    if (relPath.split('/').includes('__tests__')) continue;
+    if (rawPrefixRe.test(readFileSync(fullPath, 'utf8'))) {
+      offenders.push(relPath);
+    }
+  }
+  assert.deepEqual(
+    offenders,
+    [],
+    `Use isManagedAgentAvatar()/parseAgentAvatar() from @/shared/data/types/agentAvatar instead of raw avatar prefixes in: ${offenders.join(', ')}`,
+  );
+}
+
 checkBuiltInSkills();
 checkBuiltInTools();
 checkNavigationScreens();
+checkFeatureAvatarPrefixes();
 console.log('Registry integrity checks passed.');

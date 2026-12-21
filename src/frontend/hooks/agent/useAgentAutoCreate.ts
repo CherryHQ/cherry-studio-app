@@ -12,12 +12,10 @@ import type {
 import {
   type AgentMode,
   type AgentToolApprovalMode,
-  AgentCherryIpAvatarSchema,
-  AgentEmojiAvatarSchema,
-  DEEPSEEK_AGENT_AVATAR,
   DEFAULT_AGENT_MODE,
   DEFAULT_AGENT_TOOL_APPROVAL_MODE,
 } from '@/shared/data/types/agent';
+import { isCreateAgentAvatarLiteral } from '@/shared/data/types/agentAvatar';
 import type { McpServer } from '@/shared/data/types/mcpServer';
 import type { UniqueModelId } from '@/shared/data/types/model';
 import type { SkillListItem } from '@/shared/data/types/skill';
@@ -89,14 +87,6 @@ function isBindableMcpServer(server: Pick<McpServer, 'endpointUrl' | 'origin' | 
     server.isEnabled &&
     server.origin !== 'builtin' &&
     /^https?:\/\//i.test(server.endpointUrl ?? '')
-  );
-}
-
-function isCreateAvatarLiteral(value: string): boolean {
-  return (
-    value === DEEPSEEK_AGENT_AVATAR ||
-    AgentCherryIpAvatarSchema.safeParse(value).success ||
-    AgentEmojiAvatarSchema.safeParse(value).success
   );
 }
 
@@ -297,7 +287,7 @@ export function useAgentAutoCreate({
       let created;
       try {
         created = await createAgent({
-          ...(!draft.avatarUri && isCreateAvatarLiteral(draft.avatar)
+          ...(!draft.avatarUri && isCreateAgentAvatarLiteral(draft.avatar)
             ? { avatar: draft.avatar }
             : {}),
           instructions: resolved.instructions,
