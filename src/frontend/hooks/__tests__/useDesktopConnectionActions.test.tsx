@@ -84,6 +84,7 @@ describe('useDesktopConnectionActions', () => {
     )[0].predicate;
     expect(predicate({ queryKey: ['/desktop-connections'] })).toBe(true);
     expect(predicate({ queryKey: ['/providers'] })).toBe(false);
+    expect(predicate({ queryKey: ['providers', 'catalog'] })).toBe(false);
   });
 
   it('invalidates affected queries and returns undefined on unmount abort, while rethrowing live failures', async () => {
@@ -124,5 +125,7 @@ describe('useDesktopConnectionActions', () => {
     )[0].predicate;
     expect(predicate({ queryKey: ['/providers/p1'] })).toBe(true);
     expect(predicate({ queryKey: ['/models'] })).toBe(true);
+    expect(predicate({ queryKey: ['providers', 'catalog'] })).toBe(true);
+    expect(predicate({ queryKey: ['providers', 'account', 'p1'] })).toBe(false);
   });
 });

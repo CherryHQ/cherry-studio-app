@@ -300,7 +300,7 @@ function checkStorageResources(): void {
   const avatarMotionBlock = avatarMotionMatch[1];
   assert(
     /resetOnProfileChange:\s*true/.test(avatarMotionBlock) &&
-      /resetOnStorageRestore:\s*true/.test(avatarMotionBlock) &&
+      /restoreReset:\s*'generic'/.test(avatarMotionBlock) &&
       /clear:\s*\{\s*kind:\s*'protected'\s*\}/.test(avatarMotionBlock),
     'avatarMotionCache must be protected and reset on profile change and storage restore',
   );
