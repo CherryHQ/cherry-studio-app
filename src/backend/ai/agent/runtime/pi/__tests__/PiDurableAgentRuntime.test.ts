@@ -4464,66 +4464,6 @@ describe('Persistent Agent facade', () => {
     }
   });
 
-  test('removes earlier tools from a direct answer request and restores them on the next turn', async () => {
-    const state = fixture();
-    const notes: RuntimeTool = {
-      ref: { source: 'mcp', serverId: 'notes', rawToolName: 'read' },
-      providerName: 'mcp_notes_read',
-      displayName: 'Read notes',
-      description: 'Read notes.',
-      inputSchema: { type: 'object' },
-      approval: 'auto',
-      execute: async () => ({ value: null, artifacts: [] }),
-    };
-    const { host, runtime, harness, sessionId, agentId, ports } = durableHostFixture(state, {
-      resolve: async () => ({ tools: [notes], pluginGuides: [] }),
-    });
-    ports.scriptSandbox = testScriptSandbox;
-    ports.tools = { getTools: async () => [createRunJsTool()] };
-    ports.webTools = async () => ({
-      modelTools: 'preferred',
-      clientSearchAvailable: true,
-      clientFetchAvailable: true,
-    });
-    const ask = async (text: string, first = false) => {
-      const request = {
-        sessionId,
-        userMessageId: uuid(),
-        assistantMessageId: uuid(),
-        parts: [{ type: 'text' as const, text }],
-      };
-      const done = deferred<void>();
-      const unsubscribe = host.subscribeSessionStatus(sessionId, () => {
-        if (host.getSessionStatus(sessionId)?.status === 'completed') done.resolve();
-      });
-      try {
-        if (first) await host.startSession({ ...request, agentId });
-        else await host.submitMessage(request);
-        await done.promise;
-        return state.requests.at(-1)!.messages;
-      } finally {
-        unsubscribe();
-      }
-    };
-    try {
-      await host.initialize();
-      const initial = await ask('Check available files.', true);
-      const offered = getCurrentTools(initial).map(({ name }) => name);
-      expect(offered).toEqual(expect.arrayContaining(['codemode', 'tool_search']));
-      const direct = await ask('比较工作日 33 人、周末 73 人。不要用工具。');
-      expect(getCurrentTools(direct)).toEqual([]);
-      expect(resolveTranscriptTools(direct, 'additions').requestTools).toEqual([]);
-      expect(getCurrentSystemPrompt(direct)).toContain('## Interactive answers');
-      expect((await runtime.configuration(runtimeLane(sessionId))).webTools).toBeUndefined();
-      const next = await ask('Check available files again.');
-      expect(getCurrentTools(next).map(({ name }) => name)).toEqual(offered);
-      expect(state.requests).toHaveLength(3);
-    } finally {
-      await host.close();
-      harness.cleanup();
-    }
-  });
-
   test('queues and steers follow-up input behind an active turn when tools declare effect', async () => {
     const state = fixture();
     const firstStream = new AssistantMessageEventStream();

@@ -437,17 +437,7 @@ describe('buildAgentSystemPrompt', () => {
       tools: [tool('run_js')],
     });
     expect(prompt).toContain('## JavaScript Sandbox');
-    expect(prompt).toContain('Plot supplied data directly in Trend');
-    expect(prompt).toContain('Do not call tools when the user asks for no tools');
     expect(prompt).toContain('Follow its declared environment and tool-access contract');
-    const delegated = buildAgentSystemPrompt({
-      agentInstructions: '',
-      delegated: true,
-      appLanguage: 'en-US',
-      tools: [tool('run_js')],
-    });
-    expect(delegated).not.toContain('Trend');
-    expect(delegated).toContain('call the JavaScript tool directly');
     expect(
       buildAgentSystemPrompt({ agentInstructions: '', appLanguage: 'en-US', tools: [] }),
     ).not.toContain('## JavaScript Sandbox');

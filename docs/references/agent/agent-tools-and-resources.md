@@ -56,16 +56,6 @@ The application owns two different representations:
 - A turn-local **Runtime tool** contains the provider-safe name, description, JSON Schema, approval
   mode, and execution callback Pi can use for one immutable turn.
 
-In standard chat, a direct instruction such as “不要用工具” or “No tools” at the start or end of
-the user's request excludes tools from that reply. The Host checks the original user text before
-expanding references or discovering tools. It omits the function catalog, web tools and subagents
-for that turn. A chart request by itself keeps the usual capabilities. Explicit skill requests and
-delegated tasks follow their existing policies.
-
-Queued messages share the active turn's fixed tool catalog. If the new instruction would change
-tool availability, the Host returns a retryable `SESSION_BUSY` so the user can send the message
-after the current turn finishes. The next turn resolves its own catalog from the new request.
-
 Every executable tool also has an application-stable identity:
 
 ```ts
