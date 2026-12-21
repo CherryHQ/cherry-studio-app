@@ -344,18 +344,14 @@ type NormalizedInheritedPreferenceKey = PreferenceKeysMatching<{
 }>;
 
 const INHERITED_PREFERENCE_NORMALIZERS: {
-  readonly [K in NormalizedInheritedPreferenceKey]: (
-    value: PreferenceSchema[K],
-  ) => PreferenceSchema[K];
+  readonly [K in NormalizedInheritedPreferenceKey]: (value: unknown) => PreferenceSchema[K];
 } = {
   'file.document_parser.mode': (value) =>
-    value === 'deepseek' ? DEFAULT_DOCUMENT_PARSER_MODE : value,
+    value === 'anydoc' || value === 'builtin' ? value : DEFAULT_DOCUMENT_PARSER_MODE,
 };
 
 /** Normalizes provider-bound inherited preferences before seeding a fresh profile. */
-export function normalizeInheritedPreferences<
-  T extends Partial<Record<PreferenceKeyType, unknown>>,
->(
+export function normalizeInheritedPreferences<T extends Partial<PreferenceSchema>>(
   values: T,
 ): {
   [K in keyof T]: K extends NormalizedInheritedPreferenceKey ? PreferenceSchema[K] : T[K];
@@ -365,9 +361,7 @@ export function normalizeInheritedPreferences<
     INHERITED_PREFERENCE_NORMALIZERS,
   ) as NormalizedInheritedPreferenceKey[]) {
     if (!Object.hasOwn(values, key) || values[key] === undefined) continue;
-    const normalized = INHERITED_PREFERENCE_NORMALIZERS[key](
-      values[key] as PreferenceSchema[typeof key],
-    );
+    const normalized = INHERITED_PREFERENCE_NORMALIZERS[key](values[key]);
     if (normalized !== values[key]) {
       next ??= { ...values };
       next[key] = normalized;

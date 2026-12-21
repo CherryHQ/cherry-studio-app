@@ -382,16 +382,22 @@ describe('createAppBootstrapRuntime', () => {
     });
     const runtime = createRuntime();
     try {
-      expect(composition.moduleLifecycles.map((entry) => entry.id)).toEqual([
-        'systemEntry',
-        'skills',
-        'painting',
-        'voice',
-        'appUpdate',
-        'agentTemplates',
-        'uuRemote',
-        'diagnostics',
-        'deepseekImport',
+      expect(
+        composition.moduleLifecycles.map((entry) => ({
+          id: entry.id,
+          backup: entry.backup.kind,
+          dispose: entry.dispose.kind,
+        })),
+      ).toEqual([
+        { id: 'systemEntry', backup: 'tracked', dispose: 'beforeHost' },
+        { id: 'skills', backup: 'tracked', dispose: 'beforeHost' },
+        { id: 'painting', backup: 'tracked', dispose: 'none' },
+        { id: 'voice', backup: 'none', dispose: 'beforeHost' },
+        { id: 'appUpdate', backup: 'none', dispose: 'beforeHost' },
+        { id: 'agentTemplates', backup: 'none', dispose: 'beforeHost' },
+        { id: 'uuRemote', backup: 'none', dispose: 'beforeHost' },
+        { id: 'diagnostics', backup: 'none', dispose: 'beforeHost' },
+        { id: 'deepseekImport', backup: 'tracked', dispose: 'beforeHost' },
       ]);
       expect(composition.hasPendingStorageWork()).toBe(false);
       expect(mockDeepseekImportConstructor).not.toHaveBeenCalled();
@@ -404,7 +410,7 @@ describe('createAppBootstrapRuntime', () => {
   });
 
   test('real backend composition blocks backup on tracked module work and drains dispose before uninstall', async () => {
-    let finishDispose!: () => void;
+    let finishDispose: (() => void) | undefined;
     mockDisposeDeepseekImport.mockImplementationOnce(
       () =>
         new Promise<void>((resolve) => {
@@ -429,11 +435,12 @@ describe('createAppBootstrapRuntime', () => {
       await Promise.resolve();
       expect(mockDisposeDeepseekImport).toHaveBeenCalledTimes(1);
       expect(uninstall).not.toHaveBeenCalled();
-      finishDispose();
+      finishDispose?.();
       await disposing;
       expect(uninstall).toHaveBeenCalled();
     } finally {
       mockHasPendingDeepseekImport.mockReturnValue(false);
+      finishDispose?.();
       await runtime.dispose();
     }
   });
