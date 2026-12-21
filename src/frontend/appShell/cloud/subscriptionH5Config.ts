@@ -1,10 +1,6 @@
-import { resolveOriginBoundHttpsUrl } from '@/shared/contracts/cloud';
+import { parseHttpsUrl, resolveOriginBoundHttpsUrl } from '@/shared/contracts/cloud';
 
-const MAX_URL_LENGTH = 2048;
-
-function hasControlChars(value: string): boolean {
-  return /\p{Cc}/u.test(value);
-}
+const MAX_DEV_URL_LENGTH = 2048;
 
 function isDevHttpHost(hostname: string): boolean {
   const normalized = hostname.toLowerCase();
@@ -19,34 +15,35 @@ function isDevHttpHost(hostname: string): boolean {
   return a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31);
 }
 
+function isAllowedDevHttpUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > MAX_DEV_URL_LENGTH || /\p{Cc}/u.test(trimmed)) {
+    return false;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return (
+      parsed.protocol === 'http:' &&
+      !parsed.username &&
+      !parsed.password &&
+      isDevHttpHost(parsed.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function isAllowedSubscriptionH5Url(
   rawUrl: string,
   options?: { trustedOrigin?: string; allowDevHosts?: boolean },
 ): boolean {
-  const trimmed = rawUrl.trim();
-  if (!trimmed || trimmed.length > MAX_URL_LENGTH || hasControlChars(trimmed)) {
-    return false;
-  }
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return false;
-  }
-  if (parsed.username || parsed.password) {
-    return false;
-  }
   if (options?.allowDevHosts) {
-    if (parsed.protocol === 'https:') return true;
-    return parsed.protocol === 'http:' && isDevHttpHost(parsed.hostname);
-  }
-  if (parsed.protocol !== 'https:') {
-    return false;
+    return parseHttpsUrl(rawUrl) !== undefined || isAllowedDevHttpUrl(rawUrl);
   }
   if (options?.trustedOrigin !== undefined) {
-    return resolveOriginBoundHttpsUrl(trimmed, options.trustedOrigin) !== undefined;
+    return resolveOriginBoundHttpsUrl(rawUrl, options.trustedOrigin) !== undefined;
   }
-  return true;
+  return parseHttpsUrl(rawUrl) !== undefined;
 }
 
 /**

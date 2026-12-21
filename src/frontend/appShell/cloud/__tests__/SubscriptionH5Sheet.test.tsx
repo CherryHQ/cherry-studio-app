@@ -179,7 +179,10 @@ test('completes ready handshake, dispatches state, enforces agreement, and handl
 
   post(root, { type: 'ready' });
   expect(root.findAllByProps({ testID: 'subscription-h5-loading' })).toHaveLength(0);
-  expect(mockInjectJavaScript).toHaveBeenCalled();
+  expect(mockInjectJavaScript).toHaveBeenCalledTimes(1);
+
+  post(root, { type: 'ready' });
+  expect(mockInjectJavaScript).toHaveBeenCalledTimes(2);
 
   const webView = root.findByType('MockWebSurface' as never);
   expect(webView.props.injectedJavaScriptBeforeContentLoaded).toBe(

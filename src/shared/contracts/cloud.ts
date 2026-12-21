@@ -144,7 +144,7 @@ export const PlanSchema = z.object({
     })
     .optional(),
 });
-function parseHttpsUrl(value: string): URL | undefined {
+export function parseHttpsUrl(value: string): URL | undefined {
   const trimmed = value.trim();
   if (!trimmed || trimmed.length > 2048 || /\p{Cc}/u.test(trimmed)) return undefined;
   try {

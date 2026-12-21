@@ -85,7 +85,7 @@ export function CloudSubscriptionRoute() {
   );
 
   return request && currentPage?.request === request ? (
-    currentPage.h5Url && !currentPage.summary.isSubscribed ? (
+    currentPage.h5Url ? (
       <SubscriptionH5Sheet
         {...currentPage}
         h5Url={currentPage.h5Url}

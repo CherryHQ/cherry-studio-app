@@ -1,4 +1,4 @@
-import { ContentState, Order, WebSurface } from '@cherrystudio/ui/components';
+import { ContentState, WebSurface } from '@cherrystudio/ui/components';
 import {
   ContentStack,
   PageContainer,
@@ -6,7 +6,7 @@ import {
   useEmbeddedViewport,
 } from '@cherrystudio/ui/layout';
 import { loggerService } from '@logger';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -25,11 +25,11 @@ import {
 } from './subscriptionH5Bridge';
 import { isSameSubscriptionH5Origin } from './subscriptionH5Config';
 import {
+  SubscriptionCheckoutSheet,
   SubscriptionSheet,
-  type SubscriptionSheetActionProps,
   type SubscriptionSheetProps,
+  usePresentedCheckout,
 } from './SubscriptionSheet';
-import type { SubscriptionSheetRequest } from './subscriptionSheetStore';
 
 const logger = loggerService.withContext('SubscriptionH5Sheet');
 
@@ -76,53 +76,18 @@ export function SubscriptionH5Sheet({
   }
   const phase = phaseState.phase;
 
-  const { activePlan, availablePaidPlans, featuredAvailablePlan, isSubscribed } = summary;
+  const { availablePaidPlans, featuredAvailablePlan } = summary;
   const selectedPlan =
     availablePaidPlans.find((plan) => plan.id === (controlledPlanId ?? entry.planId)) ??
     featuredAvailablePlan ??
     availablePaidPlans[0];
-  const actionPlan = isSubscribed ? activePlan : selectedPlan;
   const actionProps = useMemo(
-    () => (typeof providedActions === 'function' ? providedActions(actionPlan) : providedActions),
-    [actionPlan, providedActions],
+    () => (typeof providedActions === 'function' ? providedActions(selectedPlan) : providedActions),
+    [providedActions, selectedPlan],
   );
 
-  const checkout = actionProps?.checkoutPanel;
-  const checkoutScopeKey = actionProps?.checkoutScopeKey;
-  const [checkoutExit, setCheckoutExit] = useState<{
-    request: SubscriptionSheetRequest | null;
-    scopeKey: string | undefined;
-    panel: NonNullable<SubscriptionSheetActionProps['checkoutPanel']>;
-    settled: boolean;
-  }>();
-  const canRetainClosingCheckout = Boolean(
-    checkoutExit &&
-    !checkoutExit.settled &&
-    checkoutExit.request === request &&
-    checkoutExit.scopeKey === checkoutScopeKey &&
-    !actionProps?.requiresSignIn,
-  );
-  if (
-    checkout &&
-    (checkoutExit?.request !== request ||
-      checkoutExit.scopeKey !== checkoutScopeKey ||
-      checkoutExit.panel !== checkout)
-  ) {
-    setCheckoutExit({ request, scopeKey: checkoutScopeKey, panel: checkout, settled: false });
-  } else if (!checkout && checkoutExit && !canRetainClosingCheckout) {
-    setCheckoutExit(undefined);
-  }
-  const presentedCheckout =
-    checkout ?? (canRetainClosingCheckout ? checkoutExit?.panel : undefined);
-  const isCheckoutPresented = Boolean(presentedCheckout);
-  const dismissedCheckoutRef = useRef<NonNullable<
-    SubscriptionSheetActionProps['checkoutPanel']
-  > | null>(null);
-  const dismissPresentedCheckout = () => {
-    if (!presentedCheckout || dismissedCheckoutRef.current === presentedCheckout) return;
-    dismissedCheckoutRef.current = presentedCheckout;
-    presentedCheckout.onDismiss();
-  };
+  const checkoutSheet = usePresentedCheckout(request, actionProps);
+  const { isCheckoutPresented } = checkoutSheet;
 
   const language = i18n.resolvedLanguage ?? i18n.language;
   const safeArea = useMemo(
@@ -176,25 +141,20 @@ export function SubscriptionH5Sheet({
     );
   };
 
+  const onReadyTimeout = useEffectEvent(() => fallbackToNative('ready_timeout', readyTimeoutMs));
+
   useEffect(() => {
-    if (isSubscribed || phase !== 'loading') return;
-    const timer = setTimeout(() => {
-      logger.warn(`Falling back to native subscription sheet: ready timeout (${readyTimeoutMs}ms)`);
-      setPhaseState((current) =>
-        current.url === h5Url && current.phase === 'loading'
-          ? { url: h5Url, phase: 'fallback' }
-          : current,
-      );
-    }, readyTimeoutMs);
+    if (phase !== 'loading') return;
+    const timer = setTimeout(onReadyTimeout, readyTimeoutMs);
     return () => clearTimeout(timer);
-  }, [h5Url, isSubscribed, phase, readyTimeoutMs]);
+  }, [h5Url, phase, readyTimeoutMs]);
 
   useEffect(() => {
-    if (isSubscribed || phase !== 'ready') return;
+    if (phase !== 'ready') return;
     webViewRef.current?.injectJavaScript(createSubscriptionH5DispatchScript(bridgeState));
-  }, [bridgeState, isSubscribed, phase]);
+  }, [bridgeState, phase]);
 
-  if (isSubscribed || phase === 'fallback') {
+  if (phase === 'fallback') {
     return <SubscriptionSheet {...sheetProps} />;
   }
 
@@ -202,7 +162,7 @@ export function SubscriptionH5Sheet({
     ? 'CNY'
     : summary.planAllowanceGroups.some((group) => group.kind === 'USD')
       ? 'USD'
-      : actionPlan?.subscription_price?.currency;
+      : selectedPlan?.subscription_price?.currency;
   const legalContext = {
     region: actionProps?.region,
     currency: allowanceCurrency,
@@ -216,12 +176,11 @@ export function SubscriptionH5Sheet({
     const actionsBusy = Boolean(actionProps?.isPrimaryBusy || actionProps?.isRestoreBusy);
     switch (command.type) {
       case 'ready':
-        setPhaseState((current) =>
-          current.url === h5Url && current.phase === 'loading'
-            ? { url: h5Url, phase: 'ready' }
-            : current,
-        );
-        webViewRef.current?.injectJavaScript(createSubscriptionH5DispatchScript(bridgeState));
+        if (phase === 'ready') {
+          webViewRef.current?.injectJavaScript(createSubscriptionH5DispatchScript(bridgeState));
+        } else {
+          setPhaseState({ url: h5Url, phase: 'ready' });
+        }
         break;
       case 'select_plan':
         if (isCheckoutPresented) return;
@@ -243,7 +202,7 @@ export function SubscriptionH5Sheet({
         const requestedPlan = command.planId
           ? availablePaidPlans.find((plan) => plan.id === command.planId)
           : undefined;
-        actionProps.onPrimaryAction(requestedPlan ?? actionPlan);
+        actionProps.onPrimaryAction(requestedPlan ?? selectedPlan);
         break;
       }
       case 'restore':
@@ -298,27 +257,7 @@ export function SubscriptionH5Sheet({
         ) : null}
       </ContentStack>
 
-      {presentedCheckout ? (
-        <Order.Sheet
-          closeLabel={t('common.close')}
-          footer={presentedCheckout.footer}
-          onClose={dismissPresentedCheckout}
-          onClosed={() => {
-            if (dismissedCheckoutRef.current === presentedCheckout) {
-              dismissedCheckoutRef.current = null;
-            }
-            setCheckoutExit((current) =>
-              current?.panel === presentedCheckout ? { ...current, settled: true } : current,
-            );
-          }}
-          onDismissStart={dismissPresentedCheckout}
-          open={Boolean(checkout)}
-          testID="alipay-checkout-sheet"
-          title={presentedCheckout.title}
-        >
-          {presentedCheckout.body}
-        </Order.Sheet>
-      ) : null}
+      <SubscriptionCheckoutSheet checkout={checkoutSheet} />
     </PageContainer>
   );
 }
