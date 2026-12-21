@@ -171,10 +171,48 @@ describe('isAssistantMessageWaiting', () => {
           ],
           interactions: [],
           liveMessages: [
-            { display: { id: 'm-parallel' } } as unknown as {
-              display: { id: string };
+            { display: { id: 'm-parallel', role: 'assistant' } } as unknown as {
+              display: { id: string; role: 'assistant' };
             } as never,
           ],
+        },
+      ),
+    ).toBe(false);
+
+    const parallelMessages = [
+      { display: { id: 'm-model-a', role: 'assistant' } },
+      { display: { id: 'm-model-b', role: 'assistant' } },
+    ] as unknown as Parameters<typeof isAssistantMessageWaiting>[1]['liveMessages'];
+
+    expect(
+      isAssistantMessageWaiting(
+        { id: 'm-model-a', status: 'pending', parts: [] },
+        {
+          executions: [{ id: 't-1', assistantMessageId: 'm-model-a', state: 'awaiting-approval' }],
+          interactions: [],
+          liveMessages: parallelMessages,
+        },
+      ),
+    ).toBe(true);
+
+    expect(
+      isAssistantMessageWaiting(
+        { id: 'm-model-b', status: 'pending', parts: [] },
+        {
+          executions: [{ id: 't-1', assistantMessageId: 'm-model-a', state: 'awaiting-approval' }],
+          interactions: [],
+          liveMessages: parallelMessages,
+        },
+      ),
+    ).toBe(false);
+
+    expect(
+      isAssistantMessageWaiting(
+        { id: 'm-model-b', status: 'pending', parts: [] },
+        {
+          executions: [{ id: 't-1', state: 'awaiting-approval' }],
+          interactions: [],
+          liveMessages: parallelMessages,
         },
       ),
     ).toBe(false);
@@ -186,8 +224,8 @@ describe('isAssistantMessageWaiting', () => {
           executions: [{ id: 't-1', state: 'awaiting-approval' }],
           interactions: [],
           liveMessages: [
-            { display: { id: 'm-live' } } as unknown as {
-              display: { id: string };
+            { display: { id: 'm-live', role: 'assistant' } } as unknown as {
+              display: { id: string; role: 'assistant' };
             } as never,
           ],
         },

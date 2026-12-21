@@ -99,6 +99,7 @@ export type ConversationFreshness =
   | { state: 'retired' };
 export type ConversationExecution = {
   id: string;
+  assistantMessageId?: string;
   failure?: ExecutionFailure;
   persistenceFailure?: ExecutionFailure;
   state:

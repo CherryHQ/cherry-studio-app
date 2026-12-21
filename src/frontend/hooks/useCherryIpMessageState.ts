@@ -32,8 +32,25 @@ export function isAssistantMessageWaiting(
   ) {
     return true;
   }
-  const isLiveMessage = snapshot.liveMessages.some((entry) => entry.display.id === message.id);
-  if (!isLiveMessage || snapshot.executions.length === 0) return false;
+  const hasExecutionAttribution = snapshot.executions.some(
+    (execution) => execution.assistantMessageId !== undefined,
+  );
+  if (hasExecutionAttribution) {
+    const owned = snapshot.executions.find(
+      (execution) => execution.assistantMessageId === message.id,
+    );
+    return owned ? isWaitingExecutionState(owned.state) : false;
+  }
+  const liveAssistants = snapshot.liveMessages.filter(
+    (entry) => entry.display.role === 'assistant',
+  );
+  if (
+    liveAssistants.length !== 1 ||
+    liveAssistants[0]?.display.id !== message.id ||
+    snapshot.executions.length === 0
+  ) {
+    return false;
+  }
   return snapshot.executions.every((execution) => isWaitingExecutionState(execution.state));
 }
 
