@@ -22,10 +22,8 @@ export const EMPTY_AVATAR_PROJECTION: AgentAvatarProjection = {
 };
 
 export type ManagedAgentAvatarHandler = {
-  create(sourceUri: string, agentId: string): Promise<string>;
   resolveUri(storedName: string): Promise<string | undefined>;
   resolveProjection(storedName: string): Promise<AgentAvatarProjection>;
-  remove(storedName: string): Promise<boolean>;
 };
 
 export type AgentAvatarRegistry = Record<ManagedAgentAvatarKind, ManagedAgentAvatarHandler>;
@@ -33,7 +31,8 @@ export type AgentAvatarRegistry = Record<ManagedAgentAvatarKind, ManagedAgentAva
 /**
  * Matches a persisted `agent.avatar` value to its managed storage handler.
  * Static image names slice directly after the prefix to stay compatible with
- * existing unit test fixtures; motion archives enforce strict UUID format.
+ * existing unit test fixtures (filename validation delegates to `images.resolve`);
+ * motion archives enforce strict UUID format.
  */
 export function matchManagedAgentAvatar(
   avatar: string | null | undefined,
@@ -54,17 +53,14 @@ export function createAgentAvatarRegistry(dependencies: {
   const { images, motion } = dependencies;
   return {
     image: {
-      create: (sourceUri, agentId) => images.create(sourceUri, agentId),
       resolveUri: (storedName) => images.resolve(storedName),
       resolveProjection: async (storedName) => ({
         avatarUri: (await images.resolve(storedName)) ?? null,
         avatarMotionUri: null,
         avatarMotionFrameStyle: null,
       }),
-      remove: (storedName) => images.remove(storedName),
     },
     motion: {
-      create: (sourceUri, agentId) => motion.create(sourceUri, agentId),
       resolveUri: async (storedName) => (await motion.resolvePoster(storedName))?.posterUri,
       resolveProjection: async (storedName) => {
         const [motionUri, poster] = await Promise.all([
@@ -77,7 +73,6 @@ export function createAgentAvatarRegistry(dependencies: {
           avatarMotionFrameStyle: poster?.frameStyle ?? null,
         };
       },
-      remove: (storedName) => motion.remove(storedName),
     },
   };
 }

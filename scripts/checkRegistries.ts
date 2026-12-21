@@ -227,13 +227,30 @@ function checkStorageResources(): void {
   assert(cacheEnd > cacheStart, 'Could not locate end of CACHE_STORAGE_RESOURCES');
   const cacheBody = source.slice(cacheStart, cacheEnd);
 
-  const cacheNames = [...cacheBody.matchAll(/name:\s*'([^']+)'/g)].map((match) => match[1]);
+  const cacheConstants = new Map<string, string>([
+    ...parseStringConstants(readText('src/shared/contracts/diagnostics.ts')),
+    ...parseStringConstants(readText('packages/avatar-motion/src/schema/container.ts')),
+  ]);
+  const cacheNames = [...cacheBody.matchAll(/name:\s*(?:'([^']+)'|([A-Z0-9_]+))/g)].map((match) => {
+    if (match[1] !== undefined) return match[1];
+    const resolved = cacheConstants.get(match[2]);
+    assert(
+      resolved !== undefined,
+      `Unknown cache name constant "${match[2]}" in CACHE_STORAGE_RESOURCES`,
+    );
+    return resolved;
+  });
   assert(cacheNames.length > 0, 'No cache storage resources found');
   assertUnique(cacheNames, 'CACHE_STORAGE_RESOURCES names');
 
+  const avatarMotionMatch = cacheBody.match(/avatarMotionCache:\s*\{([\s\S]*?)\n  \},/);
+  assert(avatarMotionMatch, 'avatarMotionCache must be registered in CACHE_STORAGE_RESOURCES');
+  const avatarMotionBlock = avatarMotionMatch[1];
   assert(
-    /avatarMotionCache:\s*\{[\s\S]*?clear:\s*\{\s*kind:\s*'protected'\s*\}/.test(cacheBody),
-    'avatarMotionCache must be registered in CACHE_STORAGE_RESOURCES as protected',
+    /resetOnProfileChange:\s*true/.test(avatarMotionBlock) &&
+      /resetOnStorageRestore:\s*true/.test(avatarMotionBlock) &&
+      /clear:\s*\{\s*kind:\s*'protected'\s*\}/.test(avatarMotionBlock),
+    'avatarMotionCache must be protected and reset on profile change and storage restore',
   );
 }
 
