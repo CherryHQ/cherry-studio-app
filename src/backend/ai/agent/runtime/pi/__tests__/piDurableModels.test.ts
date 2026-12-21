@@ -6,7 +6,7 @@ import { createTraceRecorder } from '../../../../observability/__tests__/_traceR
 import { toAgentErrorView } from '../../../host/runtimeProjection';
 import type { RuntimeModelPreflight, RuntimeOptions } from '../../types';
 import { bindPiStream, resolvePiApiAdapter } from '../piApiAdapters';
-import { summarizePiCompaction } from '../piCompaction';
+import { extractTruncatedCompactionSummary, summarizePiCompaction } from '../piCompaction';
 import { createPiDurableModels, measuredStream } from '../piDurableModels';
 import { readPiTerminalError } from '../piModelError';
 import type { PiModelResolution } from '../piModelTypes';
@@ -800,6 +800,115 @@ describe('Pi durable model bridge', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  test('accepts truncated <summary> output when stopReason is length', async () => {
+    const completeSimple = jest
+      .fn<Promise<AssistantMessage>, Parameters<Models['completeSimple']>>()
+      .mockResolvedValueOnce({
+        ...emptyAssistantMessage(wire),
+        stopReason: 'length',
+        content: [
+          {
+            type: 'text',
+            text: '<analysis>internal scratchpad</analysis>\n<summary>Preserved key context',
+          },
+        ],
+      });
+    const summary = await summarizePiCompaction(
+      [{ role: 'user', content: 'Remember this', timestamp: 1 }],
+      { completeSimple },
+      wire,
+      { limits: preflight, sessionId: 'session', signal: new AbortController().signal },
+    );
+    expect(summary).toBe('Preserved key context');
+    expect(completeSimple).toHaveBeenCalledTimes(1);
+  });
+
+  test('retries concisely without <analysis> when output budget is exhausted before <summary>', async () => {
+    const completeSimple = jest
+      .fn<Promise<AssistantMessage>, Parameters<Models['completeSimple']>>()
+      .mockResolvedValueOnce({
+        ...emptyAssistantMessage(wire),
+        stopReason: 'length',
+        content: [
+          {
+            type: 'text',
+            text: 'Sure, here is the summary:\n<analysis>long scratchpad cut off before summary',
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        ...emptyAssistantMessage(wire),
+        stopReason: 'stop',
+        content: [{ type: 'text', text: '<summary>Recovered summary</summary>' }],
+      });
+    expect(extractTruncatedCompactionSummary('Sure, here is the summary:\n<analysis>cut off')).toBe(
+      '',
+    );
+    const summary = await summarizePiCompaction(
+      [{ role: 'user', content: 'Remember this', timestamp: 1 }],
+      { completeSimple },
+      wire,
+      { limits: preflight, sessionId: 'session', signal: new AbortController().signal },
+    );
+    expect(summary).toBe('Recovered summary');
+    expect(completeSimple).toHaveBeenCalledTimes(2);
+    const retryPrompt = String(completeSimple.mock.calls[1]![1].messages[1]!.content);
+    expect(retryPrompt).toContain('Output only the <summary>...</summary> block.');
+    expect(retryPrompt).not.toContain('In your <analysis>');
+  });
+
+  test('preserves literal <analysis> text inside a completed <summary>', async () => {
+    const completeSimple = jest
+      .fn<Promise<AssistantMessage>, Parameters<Models['completeSimple']>>()
+      .mockResolvedValueOnce({
+        ...emptyAssistantMessage(wire),
+        stopReason: 'stop',
+        content: [
+          {
+            type: 'text',
+            text: '<summary>Preserve literal <analysis> tags inside prompt docs.</summary>',
+          },
+        ],
+      });
+    const summary = await summarizePiCompaction(
+      [{ role: 'user', content: 'Keep format note', timestamp: 1 }],
+      { completeSimple },
+      wire,
+      { limits: preflight, sessionId: 'session', signal: new AbortController().signal },
+    );
+    expect(summary).toBe('Preserve literal <analysis> tags inside prompt docs.');
+  });
+
+  test('throws structured PiCompactionError when truncated compaction produces no summary after retry', async () => {
+    const completeSimple = jest
+      .fn<Promise<AssistantMessage>, Parameters<Models['completeSimple']>>()
+      .mockResolvedValue({
+        ...emptyAssistantMessage(wire),
+        stopReason: 'length',
+        content: [{ type: 'text', text: '<analysis>still no summary' }],
+      });
+    await expect(
+      summarizePiCompaction(
+        [{ role: 'user', content: 'Remember this', timestamp: 1 }],
+        { completeSimple },
+        wire,
+        { limits: preflight, sessionId: 'session', signal: new AbortController().signal },
+      ),
+    ).rejects.toMatchObject({
+      name: 'PiCompactionError',
+      runtimeError: {
+        code: 'output_length_limit',
+        origin: 'provider',
+        context: {
+          providerId: wire.provider,
+          modelId: wire.id,
+          finishReason: 'length',
+        },
+      },
+    });
+    expect(completeSimple).toHaveBeenCalledTimes(2);
   });
 
   test('records configuration failures that happen before resolving the provider transport', async () => {
