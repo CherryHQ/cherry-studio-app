@@ -61,6 +61,8 @@
   "agent.avatar.colors.ink": "Đen mực",
   "agent.avatar.colors.pink": "Hồng",
   "agent.avatar.colors.violet": "Tím",
+  "agent.avatar.emojiLabel": "Biểu tượng cảm xúc",
+  "agent.avatar.emojiPlaceholder": "Nhập một biểu tượng cảm xúc",
   "agent.avatar.outfits.cloud": "Đám mây",
   "agent.avatar.outfits.flame": "Đốm lửa",
   "agent.avatar.outfits.fox": "Cáo nhỏ",

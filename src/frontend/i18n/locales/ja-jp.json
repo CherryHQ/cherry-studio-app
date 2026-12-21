@@ -61,6 +61,8 @@
   "agent.avatar.colors.ink": "インク",
   "agent.avatar.colors.pink": "ピンク",
   "agent.avatar.colors.violet": "バイオレット",
+  "agent.avatar.emojiLabel": "絵文字",
+  "agent.avatar.emojiPlaceholder": "絵文字を入力",
   "agent.avatar.outfits.cloud": "クラウド",
   "agent.avatar.outfits.flame": "エンバー",
   "agent.avatar.outfits.fox": "ミニマルキット",

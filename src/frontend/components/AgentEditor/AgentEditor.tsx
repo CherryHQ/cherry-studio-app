@@ -452,6 +452,13 @@ function AgentEditForm({
     },
     [saveField],
   );
+  const handleEmojiAvatarSelect = useCallback(
+    (emoji: string) => {
+      setForm((current) => ({ ...current, avatar: emoji, avatarUri: null }));
+      saveField('avatar', emoji);
+    },
+    [saveField],
+  );
   const handleToolBindingsChange = useCallback(
     (bindings: WriteAgentToolBinding[]) => {
       setToolBindings(bindings);
@@ -878,6 +885,7 @@ function AgentEditForm({
         currentAvatarUri={form.avatarUri}
         onClose={() => setIsAvatarPickerOpen(false)}
         onImagePickError={reportAvatarPickError}
+        onSelectEmoji={handleEmojiAvatarSelect}
         onSelectImage={handleAvatarSelect}
         onSelectPreset={handlePresetAvatarSelect}
         open={isAvatarPickerOpen}

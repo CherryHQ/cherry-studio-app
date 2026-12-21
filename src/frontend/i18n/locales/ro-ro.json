@@ -61,6 +61,8 @@
   "agent.avatar.colors.ink": "Cerneală",
   "agent.avatar.colors.pink": "Roz",
   "agent.avatar.colors.violet": "Violet",
+  "agent.avatar.emojiLabel": "Emoji",
+  "agent.avatar.emojiPlaceholder": "Introdu un emoji",
   "agent.avatar.outfits.cloud": "Nor",
   "agent.avatar.outfits.flame": "Jăratic",
   "agent.avatar.outfits.fox": "Vulpiță",

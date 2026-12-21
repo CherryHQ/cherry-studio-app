@@ -61,6 +61,8 @@
   "agent.avatar.colors.ink": "Μελάνι",
   "agent.avatar.colors.pink": "Ροζ",
   "agent.avatar.colors.violet": "Βιολετί",
+  "agent.avatar.emojiLabel": "Emoji",
+  "agent.avatar.emojiPlaceholder": "Εισαγάγετε ένα emoji",
   "agent.avatar.outfits.cloud": "Συννεφάκι",
   "agent.avatar.outfits.flame": "Φλόγα",
   "agent.avatar.outfits.fox": "Αλεπουδάκι",

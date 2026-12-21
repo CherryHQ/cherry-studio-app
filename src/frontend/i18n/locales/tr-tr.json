@@ -61,6 +61,8 @@
   "agent.avatar.colors.ink": "Mürekkep",
   "agent.avatar.colors.pink": "Pembe",
   "agent.avatar.colors.violet": "Menekşe",
+  "agent.avatar.emojiLabel": "Emoji",
+  "agent.avatar.emojiPlaceholder": "Bir emoji girin",
   "agent.avatar.outfits.cloud": "Bulut",
   "agent.avatar.outfits.flame": "Kor",
   "agent.avatar.outfits.fox": "Tilki",
