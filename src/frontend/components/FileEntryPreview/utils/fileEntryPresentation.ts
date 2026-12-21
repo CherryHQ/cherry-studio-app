@@ -54,6 +54,26 @@ export function canPreviewDocument(entry: Pick<FileEntry, 'mediaType'>): boolean
   return inAppDocumentMediaTypes.has(entry.mediaType.split(';')[0]?.trim().toLowerCase() ?? '');
 }
 
+export type FileEntryPresentation = {
+  readonly kind: FileEntryKind;
+  readonly open: 'inApp' | 'system';
+  readonly viewer: 'image' | 'document' | 'text';
+  readonly inline: 'image' | 'attachment';
+};
+
+/** Unified classification, opening mode, viewer route, and inline representation for a file entry. */
+export function resolveFilePresentation(
+  entry: Pick<FileEntry, 'mediaType'>,
+): FileEntryPresentation {
+  const kind = fileEntryPreviewKind(entry);
+  const open =
+    kind === 'audio' || (kind === 'document' && !canPreviewDocument(entry)) ? 'system' : 'inApp';
+  const viewer =
+    kind === 'image' ? 'image' : kind === 'document' || kind === 'audio' ? 'document' : 'text';
+  const inline = kind === 'image' ? 'image' : 'attachment';
+  return { kind, open, viewer, inline };
+}
+
 /**
  * The whole mapping from a managed entry to CherryUI's neutral descriptor, so
  * every caller classifies and labels files the same way.

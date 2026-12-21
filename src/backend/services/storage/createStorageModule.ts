@@ -6,6 +6,10 @@ import {
   profileRoot,
   storageDirectory,
 } from '@/backend/data/storage/storagePaths';
+import {
+  cacheResourcesForCategory,
+  durableResourcesForCategory,
+} from '@/backend/data/storage/storageResources';
 import { getActiveDownloadDestinations } from '@/backend/services/download';
 import { SENSE_VOICE_DIRECTORY } from '@/backend/services/voice/senseVoiceAssets';
 import { getActiveDiagnosticTemporaryRootUri } from '@/backend/utils/diagnosticTemporaryFiles';
@@ -45,13 +49,6 @@ import { TEMP_CACHE_DIRECTORY_SPECS, TEMP_CACHE_ROOT_ENTRY_SPECS } from './tempC
 const logger = loggerService.withContext('StorageModule');
 
 const CHERRY_DATABASE_FILES = ['cherry.db', 'cherry.db-wal', 'cherry.db-shm'] as const;
-const CONVERSATION_STORAGE_SUBDIRS = [
-  ['user-avatar'],
-  ['agent-avatars'],
-  ['provider-avatars'],
-] as const;
-const CHAT_BACKGROUND_SUBDIR = 'chat-backgrounds';
-const MANAGED_FILES_SUBDIR = ['Data', 'Files'] as const;
 const DELETE_YIELD_EVERY = 32;
 
 export type StoragePathsConfig = {
@@ -207,13 +204,17 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
     }
 
     const storageDirUri = paths.getStorageDirectoryUri();
+    const profileDirUri = paths.getProfileRootUri();
+    const cacheDirUri = paths.getCacheRootUri();
     const dirs = await sumDirectories(
       [
-        ...CONVERSATION_STORAGE_SUBDIRS.map((segments) => joinFileUri(storageDirUri, ...segments)),
-        joinFileUri(paths.getProfileRootUri(), CHAT_BACKGROUND_SUBDIR),
-        joinFileUri(paths.getCacheRootUri(), 'FilePreviewImages'),
-        joinFileUri(paths.getCacheRootUri(), 'FilePreview'),
-        joinFileUri(paths.getCacheRootUri(), 'RemoteAgentAvatars'),
+        ...durableResourcesForCategory('conversations').map((resource) =>
+          joinFileUri(
+            resource.root === 'storage' ? storageDirUri : profileDirUri,
+            ...resource.segments,
+          ),
+        ),
+        ...cacheResourcesForCategory('conversations').map((name) => joinFileUri(cacheDirUri, name)),
       ],
       signal,
     );
@@ -230,12 +231,17 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
   async function measureFiles(signal?: AbortSignal): Promise<StorageCategoryBreakdown> {
     signal?.throwIfAborted();
     const storageDirUri = paths.getStorageDirectoryUri();
+    const profileDirUri = paths.getProfileRootUri();
+    const cacheDirUri = paths.getCacheRootUri();
     const totals = await sumDirectories(
       [
-        joinFileUri(storageDirUri, ...MANAGED_FILES_SUBDIR),
-        joinFileUri(storageDirUri, 'Data', 'Skills'),
-        joinFileUri(paths.getCacheRootUri(), 'RemoteAttachments'),
-        joinFileUri(paths.getCacheRootUri(), 'SshPreviews'),
+        ...durableResourcesForCategory('files').map((resource) =>
+          joinFileUri(
+            resource.root === 'storage' ? storageDirUri : profileDirUri,
+            ...resource.segments,
+          ),
+        ),
+        ...cacheResourcesForCategory('files').map((name) => joinFileUri(cacheDirUri, name)),
       ],
       signal,
     );
@@ -315,18 +321,29 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
     measureConversations,
     measureFiles,
     measureVoiceModels,
-    (signal?: AbortSignal) =>
-      measureReadOnlyDirectory(
+    (signal?: AbortSignal) => {
+      const resource = durableResourcesForCategory('miniApps')[0];
+      return measureReadOnlyDirectory(
         'miniApps',
-        joinFileUri(paths.getStorageDirectoryUri(), 'Data', 'MiniApps'),
+        resource
+          ? joinFileUri(
+              resource.root === 'storage'
+                ? paths.getStorageDirectoryUri()
+                : paths.getProfileRootUri(),
+              ...resource.segments,
+            )
+          : null,
         signal,
-      ),
-    (signal?: AbortSignal) =>
-      measureReadOnlyDirectory(
+      );
+    },
+    (signal?: AbortSignal) => {
+      const cacheName = cacheResourcesForCategory('browserData')[0];
+      return measureReadOnlyDirectory(
         'browserData',
-        joinFileUri(paths.getCacheRootUri(), 'AgentBrowserCache'),
+        cacheName ? joinFileUri(paths.getCacheRootUri(), cacheName) : null,
         signal,
-      ),
+      );
+    },
     measureTempCache,
   ] as const;
 

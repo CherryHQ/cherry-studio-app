@@ -13,9 +13,10 @@ import { randomUUID } from 'expo-crypto';
 import { Directory, File } from 'expo-file-system';
 
 import { storageDirectory } from '@/backend/data/storage/storagePaths';
+import { DURABLE_STORAGE_RESOURCES } from '@/backend/data/storage/storageResources';
 
 const logger = loggerService.withContext('AgentAvatarMotionStorage');
-export const AGENT_AVATARS_DIRECTORY = 'agent-avatars';
+export const AGENT_AVATARS_DIRECTORY = DURABLE_STORAGE_RESOURCES.agentAvatars.segments[0];
 
 export type AgentAvatarMotionStorage = {
   /** Validates and stores a `.cavatar` archive, returning `{agentId}.{uuid}.cavatar`. */

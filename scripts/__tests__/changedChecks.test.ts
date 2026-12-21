@@ -270,6 +270,15 @@ describe('planChangedChecks', () => {
     expect(plan.specialized.registries).toBe(true);
   });
 
+  it.each([
+    'src/shared/contracts/diagnostics.ts',
+    'packages/avatar-motion/src/schema/container.ts',
+  ])('runs the registry integrity check when cache constant source %s changes', (filePath) => {
+    const plan = planChangedChecks([{ path: filePath, exists: true }]);
+
+    expect(plan.specialized.registries).toBe(true);
+  });
+
   it('runs only actionlint for non-release workflow changes', () => {
     const plan = planChangedChecks([{ path: '.github/workflows/branch-build.yml', exists: true }]);
 

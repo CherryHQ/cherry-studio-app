@@ -198,8 +198,65 @@ function checkFeatureAvatarPrefixes(): void {
   );
 }
 
+function checkStorageResources(): void {
+  const source = readText('src/backend/data/storage/storageResources.ts');
+
+  const durableStart = source.indexOf('export const DURABLE_STORAGE_RESOURCES = {');
+  const durableEnd = source.indexOf('export const CACHE_STORAGE_RESOURCES = {');
+  assert(
+    durableStart >= 0 && durableEnd > durableStart,
+    'Could not locate DURABLE_STORAGE_RESOURCES',
+  );
+  const durableBody = source.slice(durableStart, durableEnd);
+
+  const durablePaths: string[] = [];
+  for (const match of durableBody.matchAll(
+    /root:\s*'(storage|profile)',\s*segments:\s*\[([^\]]+)\]/g,
+  )) {
+    const segments = [...match[2].matchAll(/'([^']+)'/g)].map((part) => part[1]);
+    durablePaths.push(`${match[1]}:${segments.join('/')}`);
+  }
+  assert(durablePaths.length > 0, 'No durable storage resources found');
+  assertUnique(durablePaths, 'DURABLE_STORAGE_RESOURCES paths');
+
+  const backupPrefixes = [...durableBody.matchAll(/prefix:\s*'([^']+)'/g)].map((match) => match[1]);
+  assertUnique(backupPrefixes, 'DURABLE_STORAGE_RESOURCES backup prefixes');
+
+  const cacheStart = durableEnd;
+  const cacheEnd = source.indexOf('const durableEntries:', cacheStart);
+  assert(cacheEnd > cacheStart, 'Could not locate end of CACHE_STORAGE_RESOURCES');
+  const cacheBody = source.slice(cacheStart, cacheEnd);
+
+  const cacheConstants = new Map<string, string>([
+    ...parseStringConstants(readText('src/shared/contracts/diagnostics.ts')),
+    ...parseStringConstants(readText('packages/avatar-motion/src/schema/container.ts')),
+  ]);
+  const cacheNames = [...cacheBody.matchAll(/name:\s*(?:'([^']+)'|([A-Z0-9_]+))/g)].map((match) => {
+    if (match[1] !== undefined) return match[1];
+    const resolved = cacheConstants.get(match[2]);
+    assert(
+      resolved !== undefined,
+      `Unknown cache name constant "${match[2]}" in CACHE_STORAGE_RESOURCES`,
+    );
+    return resolved;
+  });
+  assert(cacheNames.length > 0, 'No cache storage resources found');
+  assertUnique(cacheNames, 'CACHE_STORAGE_RESOURCES names');
+
+  const avatarMotionMatch = cacheBody.match(/avatarMotionCache:\s*\{([\s\S]*?)\n  \},/);
+  assert(avatarMotionMatch, 'avatarMotionCache must be registered in CACHE_STORAGE_RESOURCES');
+  const avatarMotionBlock = avatarMotionMatch[1];
+  assert(
+    /resetOnProfileChange:\s*true/.test(avatarMotionBlock) &&
+      /resetOnStorageRestore:\s*true/.test(avatarMotionBlock) &&
+      /clear:\s*\{\s*kind:\s*'protected'\s*\}/.test(avatarMotionBlock),
+    'avatarMotionCache must be protected and reset on profile change and storage restore',
+  );
+}
+
 checkBuiltInSkills();
 checkBuiltInTools();
 checkNavigationScreens();
 checkFeatureAvatarPrefixes();
+checkStorageResources();
 console.log('Registry integrity checks passed.');

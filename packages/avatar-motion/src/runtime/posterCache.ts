@@ -1,12 +1,11 @@
 import { Directory, File, Paths } from 'expo-file-system';
 
 import {
+  AVATAR_MOTION_CACHE_DIRECTORY,
   AvatarMotionManifestSchema,
   decodeAvatarArchive,
   type AvatarMotionManifest,
 } from '../schema';
-
-const CACHE_DIR_NAME = 'avatar-motion-cache';
 
 export type ExtractedAvatarAssets = {
   cacheKey: string;
@@ -29,7 +28,7 @@ function cacheKeyForAvatarUri(uri: string): string {
 }
 
 function cacheDirectoryForKey(cacheKey: string): Directory {
-  return new Directory(Paths.cache, CACHE_DIR_NAME, cacheKey);
+  return new Directory(Paths.cache, AVATAR_MOTION_CACHE_DIRECTORY, cacheKey);
 }
 
 /**

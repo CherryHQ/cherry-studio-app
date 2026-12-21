@@ -1,4 +1,3 @@
-import { parseAvatarMotionStoredName } from '@cherrystudio/avatar-motion/schema';
 import { tagCherryIpAvatar } from '@cherrystudio/cherry-avatar';
 
 import type { AgentService } from '@/backend/data/services/AgentService';
@@ -9,10 +8,14 @@ import type { Agent } from '@/shared/data/types/agent';
 
 import { agentAvatarMotions, type AgentAvatarMotionStorage } from './agentAvatarMotionStorage';
 import {
+  createAgentAvatarRegistry,
+  EMPTY_AVATAR_PROJECTION,
+  matchManagedAgentAvatar,
+} from './agentAvatarRegistry';
+import {
   removeAgentAvatar,
   replaceAgentAvatar,
   replaceAgentMotionAvatar,
-  resolveAgentAvatarUri,
 } from './agentAvatarStorage';
 
 type AgentAvatarData = Pick<AgentService, 'getById' | 'setAvatar'>;
@@ -43,33 +46,19 @@ export function createAgentAvatars(dependencies: {
   motion?: AgentAvatarMotionStorage;
 }): AgentAvatars {
   const { agents, images, motion = agentAvatarMotions } = dependencies;
+  const registry = createAgentAvatarRegistry({ images, motion });
   const resolveUri = async (avatar: null | string): Promise<null | string> => {
-    const motionName = parseAvatarMotionStoredName(avatar);
-    if (motionName) {
-      const poster = await motion.resolvePoster(motionName);
-      return poster?.posterUri ?? null;
-    }
-    return (await resolveAgentAvatarUri(images, avatar)) ?? null;
+    const matched = matchManagedAgentAvatar(avatar);
+    return matched ? ((await registry[matched.kind].resolveUri(matched.storedName)) ?? null) : null;
   };
   const withUri = async (agent: Agent): Promise<Agent> => {
-    const motionName = parseAvatarMotionStoredName(agent.avatar);
-    if (motionName) {
-      const [motionUri, poster] = await Promise.all([
-        motion.resolve(motionName),
-        motion.resolvePoster(motionName),
-      ]);
-      return {
-        ...agent,
-        avatarUri: poster?.posterUri ?? null,
-        avatarMotionUri: motionUri ?? null,
-        avatarMotionFrameStyle: poster?.frameStyle ?? null,
-      };
-    }
+    const matched = matchManagedAgentAvatar(agent.avatar);
+    const projection = matched
+      ? await registry[matched.kind].resolveProjection(matched.storedName)
+      : EMPTY_AVATAR_PROJECTION;
     return {
       ...agent,
-      avatarUri: (await resolveAgentAvatarUri(images, agent.avatar)) ?? null,
-      avatarMotionUri: null,
-      avatarMotionFrameStyle: null,
+      ...projection,
     };
   };
 
