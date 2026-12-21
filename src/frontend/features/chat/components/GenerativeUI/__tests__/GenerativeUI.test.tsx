@@ -2,13 +2,13 @@ import { Renderer } from '@openuidev/react-lang';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { readProgram } from '@/frontend/components/Message/interactive';
-import { cardExamples, generativeUI } from '@/shared/data/types/generativeUI';
+import { cardComponents, cardDefinitions, cardExamples } from '@/shared/data/types/generativeUI';
 
 import { GenerativeUI } from '..';
 import { ChatContinuationContext } from '../../../context/ChatContinuationContext';
 import { readPluginMentions } from '../../ChatInput/utils/pluginMentions';
 import { readSkillMentions } from '../../ChatInput/utils/skillMentions';
-import { components } from '../library';
+import { library } from '../library';
 
 const mockCardRender = jest.fn();
 
@@ -128,12 +128,16 @@ afterEach(() => {
   jest.clearAllMocks();
 });
 
-test('all registered signatures match the shared catalog in positional order', () => {
-  for (const [key, definition] of Object.entries(components)) {
-    expect(definition.name).toBe(key);
-    expect(Object.keys(definition.props.shape)).toEqual(
-      generativeUI[definition.name as keyof typeof generativeUI],
-    );
+test('every native renderer uses the shared positional schema and declared root', () => {
+  expect(library.root).toBe('Card');
+  expect(Object.keys(library.components)).toEqual(Object.keys(cardComponents));
+  for (const { name, props, parameters, required } of cardDefinitions.values()) {
+    const native = library.components[name];
+    expect(native.name).toBe(name);
+    expect(native.props).toBe(props);
+    expect(typeof native.component).toBe('function');
+    expect(parameters.map(({ key }) => key)).toEqual(Object.keys(props.shape));
+    expect(parameters.every(({ optional }, index) => optional === index >= required)).toBe(true);
   }
 });
 
@@ -1231,7 +1235,7 @@ test('an unresolved edit resolves through subscribeHistory without replacing hos
   expect(listeners.size).toBe(0);
 });
 
-test('cached validation keeps persisted input state isolated per scope across remounts', () => {
+test('cached validation keeps in-memory input state isolated per scope across remounts', () => {
   const source =
     'root = Card("Share",[Slider("Days",$days,1,9),Metric("Cost",$days*10)])\n$days = 3';
   act(() => {

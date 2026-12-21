@@ -64,15 +64,27 @@ const numeric = () =>
 const choice = () => z.object({ label, value: reactive(z.number()), options: z.array(z.string()) });
 const chart = () => z.object({ title, labels: z.array(value), values: z.array(z.number()) });
 
+// Sharing is an explicit property of every component. A new view must opt in
+// to a projection before it can contribute values to a quote or an export.
 export const cardComponents = {
-  Card: { description: 'Inline group, empty title allowed', props: z.object({ title, children }) },
-  Stack: { description: 'Vertical group', props: z.object({ children }) },
+  Card: {
+    summary: 'group',
+    description: 'Inline group, empty title allowed',
+    props: z.object({ title, children }),
+  },
+  Stack: { summary: 'group', description: 'Vertical group', props: z.object({ children }) },
   Grid: {
+    summary: 'group',
     description: 'Adaptive peers or a primary view with a supporting detail',
     props: z.object({ children, layout: z.enum(['equal', 'primary']).optional() }),
   },
-  Disclosure: { description: 'Expandable group', props: z.object({ title, children }) },
+  Disclosure: {
+    summary: 'omit',
+    description: 'Expandable group',
+    props: z.object({ title, children }),
+  },
   Pages: {
+    summary: 'page',
     description: 'Local pages, selected key is one of 1–8 distinct labels',
     props: z.object({
       label,
@@ -81,32 +93,53 @@ export const cardComponents = {
       children,
     }),
   },
-  Row: { description: 'Wrapping row for short items', props: z.object({ children }) },
-  Heading: { description: 'Section heading', props: z.object({ text: z.string() }) },
-  Text: { description: 'Plain text', props: z.object({ text: value }) },
-  Caption: { description: 'Assumption, unit or source note', props: z.object({ text: value }) },
-  Badge: { description: 'Short tag', props: z.object({ text: value }) },
+  Row: {
+    summary: 'group',
+    description: 'Wrapping row for short items',
+    props: z.object({ children }),
+  },
+  Heading: {
+    summary: 'text',
+    description: 'Section heading',
+    props: z.object({ text: z.string() }),
+  },
+  Text: { summary: 'text', description: 'Plain text', props: z.object({ text: value }) },
+  Caption: {
+    summary: 'text',
+    description: 'Assumption, unit or source note',
+    props: z.object({ text: value }),
+  },
+  Badge: { summary: 'text', description: 'Short tag', props: z.object({ text: value }) },
   Details: {
+    summary: 'omit',
     description: 'Expandable explanation, initially collapsed',
     props: z.object({ title, text: z.string() }),
   },
   Steps: {
+    summary: 'steps',
     description: '1–8 ordered instructions or milestones',
     props: z.object({ items: z.array(z.string()).min(1).max(8) }),
   },
   ValueRow: {
+    summary: 'metric',
     description: 'Label, amount and optional supporting detail',
     props: z.object({ label, value: measurement, detail: z.string().optional() }),
   },
   Table: {
+    summary: 'table',
     description: '2–3 short headers and 1–8 rows of matching width',
     props: z.object({
       headers: z.array(z.string()).min(2).max(3),
       rows: z.array(z.array(measurement).min(2).max(3)).min(1).max(8),
     }),
   },
-  Metric: { description: 'One prominent result', props: z.object({ label, value: measurement }) },
+  Metric: {
+    summary: 'metric',
+    description: 'One prominent result',
+    props: z.object({ label, value: measurement }),
+  },
   MetricGroup: {
+    summary: 'series',
     description: '2–4 matching labels and values, wraps on narrow screens',
     props: z.object({
       labels: z.array(z.string()).min(2).max(4),
@@ -114,16 +147,23 @@ export const cardComponents = {
     }),
   },
   Progress: {
+    summary: 'progress',
     description: 'Completion from 0 to 100, in percent',
     props: z.object({ label, percent: z.number() }),
   },
   Breakdown: {
+    summary: 'series',
     description: '2–8 parts of a whole, matching labels and nonnegative amounts',
     props: chart(),
   },
-  BarChart: { description: '2–8 matching labels and nonnegative values', props: chart() },
-  LineChart: { description: '2–8 matching labels and values', props: chart() },
+  BarChart: {
+    summary: 'series',
+    description: '2–8 matching labels and nonnegative values',
+    props: chart(),
+  },
+  LineChart: { summary: 'series', description: '2–8 matching labels and values', props: chart() },
   Trend: {
+    summary: 'trend',
     description: 'Shared scale, 2–31 unique time keys, 1–3 named series of numbers or nulls',
     props: z.object({
       label,
@@ -135,10 +175,12 @@ export const cardComponents = {
     }),
   },
   Drawing: {
+    summary: 'drawing',
     description: 'Accessible description and 1–12 drawing commands',
     props: z.object({ description, shapes: z.array(shape).min(1).max(12) }),
   },
   Photo: {
+    summary: 'photo',
     description:
       'Image number (1-based) from this question, caption and optional [x,y,label] marks',
     props: z.object({
@@ -148,10 +190,12 @@ export const cardComponents = {
     }),
   },
   Source: {
+    summary: 'source',
     description: 'Exact citation id from this reply and a short note',
     props: z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{1,120}$/), note: description }),
   },
   Diagram: {
+    summary: 'page',
     description: '2–8 ordered steps with details and optional directed links between keys',
     props: z.object({
       label,
@@ -164,10 +208,11 @@ export const cardComponents = {
         .optional(),
     }),
   },
-  Input: { description: 'Bounded integer', props: numeric() },
-  Slider: { description: 'Bounded integer', props: numeric() },
-  Stepper: { description: 'Adjust a count by one', props: numeric() },
+  Input: { summary: 'field', description: 'Bounded integer', props: numeric() },
+  Slider: { summary: 'field', description: 'Bounded integer', props: numeric() },
+  Stepper: { summary: 'field', description: 'Adjust a count by one', props: numeric() },
   TextField: {
+    summary: 'omit',
     description: 'Short, non-sensitive text with optional validation rules.',
     props: z.object({
       label,
@@ -187,17 +232,24 @@ export const cardComponents = {
     }),
   },
   Switch: {
+    summary: 'field',
     description: 'Boolean toggle',
     props: z.object({ label, value: reactive(z.boolean()) }),
   },
-  Tabs: { description: '2–3 short view names, zero-based index', props: choice() },
-  Select: { description: 'Single zero-based option index', props: choice() },
-  RadioGroup: { description: 'Single zero-based option index', props: choice() },
+  Tabs: {
+    summary: 'field',
+    description: '2–3 short view names, zero-based index',
+    props: choice(),
+  },
+  Select: { summary: 'field', description: 'Single zero-based option index', props: choice() },
+  RadioGroup: { summary: 'field', description: 'Single zero-based option index', props: choice() },
   CheckboxGroup: {
+    summary: 'field',
     description: 'Array of zero-based option indices',
     props: z.object({ label, value: reactive(z.array(z.number())), options: z.array(z.string()) }),
   },
   Button: {
+    summary: 'omit',
     description: 'A tap without an action sends the label and all inputs to the assistant.',
     props: z.object({
       label,
@@ -205,11 +257,29 @@ export const cardComponents = {
       variant: z.enum(['primary', 'secondary']).optional(),
     }),
   },
-};
+} as const;
 
 export type GenerativeComponent = keyof typeof cardComponents;
-export const generativeUI = Object.fromEntries(
-  Object.entries(cardComponents).map(([name, spec]) => [name, Object.keys(spec.props.shape)]),
+export const cardRoot = 'Card' satisfies GenerativeComponent;
+
+function describeCard(name: GenerativeComponent) {
+  const definition = cardComponents[name];
+  const parameters = Object.entries(definition.props.shape).map(([key, schema]) => ({
+    key,
+    optional: schema.isOptional(),
+  }));
+  return {
+    ...definition,
+    name,
+    parameters,
+    required: parameters.findLastIndex((param) => !param.optional) + 1,
+    childrenIndex: parameters.findIndex((param) => param.key === 'children'),
+  };
+}
+
+// Parse positional arguments with the same order and optionality shown to the model.
+export const cardDefinitions: ReadonlyMap<string, ReturnType<typeof describeCard>> = new Map(
+  (Object.keys(cardComponents) as GenerativeComponent[]).map((name) => [name, describeCard(name)]),
 );
 
 export const cardExtensions = {

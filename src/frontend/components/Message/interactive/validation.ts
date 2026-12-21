@@ -1,18 +1,26 @@
 import { createLibrary, createParser, defineComponent } from '@openuidev/lang-core';
 
-import { cardComponents, cardExtensions } from '@/shared/data/types/generativeUI';
+import {
+  cardDefinitions,
+  cardExtensions,
+  cardRoot,
+  type GenerativeComponent,
+} from '@/shared/data/types/generativeUI';
 
 import { MAX_PROGRAM_SOURCE_LENGTH, readProgram } from './program';
 
 // A headless catalog lets copy and export validate the same programs without
 // importing React Native views or instantiating a query or mutation provider.
-export const catalog = createLibrary({
-  root: 'Card',
-  components: Object.entries(cardComponents).map(([name, definition]) =>
-    defineComponent<typeof definition.props, null>({ ...definition, name, component: null }),
-  ),
-  ...cardExtensions,
-});
+export function cardLibraryDefinition<R>(render: (name: GenerativeComponent) => R) {
+  return {
+    root: cardRoot,
+    components: [...cardDefinitions.values()].map(({ name, props, description }) =>
+      defineComponent<typeof props, R>({ name, props, description, component: render(name) }),
+    ),
+    ...cardExtensions,
+  };
+}
+export const catalog = createLibrary(cardLibraryDefinition(() => null));
 export const schema = catalog.toJSONSchema();
 const parser = createParser(schema, catalog.root);
 

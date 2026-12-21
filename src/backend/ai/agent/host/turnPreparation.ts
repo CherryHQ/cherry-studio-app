@@ -108,6 +108,7 @@ import {
   resolveRuntimeContentAttachments,
 } from './turnAttachments';
 import type { RuntimeAttachmentContents } from './turnRuntimeInput';
+import { requestsToolFreeReply } from './turnToolPolicy';
 
 const logger = loggerService.withContext('AgentTurnPreparation');
 
@@ -650,7 +651,7 @@ export async function prepareQueuedTurn(
   scope: Pick<
     TurnScope,
     'delegated' | 'readOnlyTools' | 'authorizedFileEntryIds' | 'inheritedFileEntryIds'
-  > = {},
+  > & { activeInput?: Pick<AgentSubmitMessageInput, 'parts' | 'skillIds' | 'skillAction'> } = {},
 ): Promise<TurnPlan> {
   const { session, configuredAgent } = await loadTurnAgent(
     dependencies,
@@ -667,6 +668,22 @@ export async function prepareQueuedTurn(
   const { model, options } = activeConfiguration;
   const isImage = activeConfiguration.kind === 'image';
   const activePromptMode = activeConfiguration.promptMode ?? 'managed';
+  // A queued message cannot replace the active model's tool catalog.
+  if (!isImage) {
+    const toolFree = requestsToolFreeReply(configuredAgent, parsed, scope.delegated);
+    const hasTools =
+      activeConfiguration.tools.length ||
+      activeConfiguration.webTools ||
+      activeConfiguration.subagents ||
+      activeConfiguration.mcpNamespaces?.length;
+    const incompatible = toolFree
+      ? hasTools
+      : !hasTools &&
+        scope.activeInput &&
+        requestsToolFreeReply(configuredAgent, scope.activeInput, scope.delegated);
+    if (incompatible)
+      fail('SESSION_BUSY', 'Wait for the current turn before changing tool availability.', true);
+  }
   if (
     configuredAgent.mode === 'pure' &&
     (isImage ||
@@ -948,8 +965,9 @@ export async function prepareResolvedTurn(
     fail('CAPABILITY_UNSUPPORTED', 'Image generation is unavailable for this Agent.');
   }
   const modelPreflight = await preflightTurnModel(runtime, agent.model, signal);
-  // Desktop skips the whole function-tool catalog when the model cannot consume it.
+  const toolFree = requestsToolFreeReply(agent, parsed, scope.delegated);
   const canUseTools =
+    !toolFree &&
     agent.mode === 'standard' &&
     runtime.descriptor.capabilities.tools &&
     modelPreflight.supportsTools;
@@ -1265,9 +1283,10 @@ export async function prepareResolvedTurn(
         : tool,
     );
   }
-  const resolvedWebTools = runtime.descriptor.capabilities.tools
-    ? await raceAbort(Promise.resolve(dependencies.webTools?.()), signal)
-    : undefined;
+  const resolvedWebTools =
+    !toolFree && runtime.descriptor.capabilities.tools
+      ? await raceAbort(Promise.resolve(dependencies.webTools?.()), signal)
+      : undefined;
   const webTools =
     resolvedWebTools && agent.mode === 'pure'
       ? {

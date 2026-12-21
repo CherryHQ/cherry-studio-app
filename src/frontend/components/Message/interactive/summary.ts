@@ -1,8 +1,8 @@
 import { createStore, dataSources, evaluateRoot, isElementNode } from '@openuidev/lang-core';
 
-import { cardComponents } from '@/shared/data/types/generativeUI';
+import { cardComponents, cardDefinitions } from '@/shared/data/types/generativeUI';
 
-import { type CardSource, inputState, savedCard } from './inputState';
+import { acceptedEdits, cachedCard, type CardSource } from './inputState';
 import { formatMeasurement, measurementFormatter } from './measurement';
 import {
   canShareValues,
@@ -30,10 +30,10 @@ export function interruptedSummary(source: string, incomplete: string) {
 }
 
 const functions = Object.fromEntries(
-  Object.entries(schema.functions ?? {}).flatMap(([name, spec]) => {
-    const fn = catalog.functions?.[name]?.fn;
-    return fn ? [[name, { ...spec, fn }]] : [];
-  }),
+  Object.entries(schema.functions ?? {}).map(([name, spec]) => [
+    name,
+    { ...spec, fn: catalog.functions[name].fn },
+  ]),
 );
 
 const text = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '');
@@ -51,18 +51,11 @@ function fieldDisplay(field: Field, value: unknown, labels: AnswerLabels) {
 // renderer. Evaluation is read-only. It has neither tools nor an action host.
 export function summarizeCard(card: CardSource, labels: AnswerLabels) {
   try {
-    const { content } = savedCard(card);
-    const validated = readValidatedStatic(content);
+    const cached = cachedCard(card);
+    const validated = readValidatedStatic(cached?.content ?? card.source);
     if (!validated) return;
     const { program, result } = validated;
-    const { initialState } = inputState(
-      card.scope,
-      card.source,
-      program.fields,
-      undefined,
-      undefined,
-      result.stateDeclarations,
-    );
+    const initialState = acceptedEdits(program.fields, result.stateDeclarations, cached?.state);
     const fields = new Map(program.fields.map((f) => [f.label, f]));
     const privateKeys = new Set(program.fields.filter(isTextDraft).map((f) => f.key));
     const store = createStore();
@@ -86,21 +79,21 @@ export function summarizeCard(card: CardSource, labels: AnswerLabels) {
       if (Array.isArray(value)) return value.flatMap(lines);
       if (!isElementNode(value)) return [];
       const { typeName: name, props: p, componentId } = value;
-      const field = fields.get(text(p.label));
-      const selected = field && fieldDisplay(field, getState(field.key), labels);
-      if (name === 'Card' || name === 'Row' || name === 'Stack' || name === 'Grid') {
+      const projection = cardDefinitions.get(name)?.summary;
+      if (!projection || projection === 'omit') return [];
+      if (projection === 'group') {
         return [text(p.title), ...lines(p.children)];
       }
       const deps = componentId ? sources?.[componentId] : undefined;
       if (!canShareValues(deps, program.fields)) return [];
-      switch (name) {
-        case 'Button':
-        case 'TextField':
-        case 'Disclosure':
-        case 'Details':
-          return [];
-        case 'Pages':
-        case 'Diagram': {
+      const field = fields.get(text(p.label));
+      const selected = field && fieldDisplay(field, getState(field.key), labels);
+      switch (projection) {
+        case 'text':
+          return [text(p.text)];
+        case 'field':
+          return selected ? [join(p.label, selected)] : [];
+        case 'page': {
           if (!Array.isArray(p.keys)) return [];
           const index = p.keys.indexOf(selected);
           if (index < 0) return [];
@@ -109,7 +102,7 @@ export function summarizeCard(card: CardSource, labels: AnswerLabels) {
             return [heading, text(p.details[index])];
           return [heading, ...lines(Array.isArray(p.children) ? p.children[index] : undefined)];
         }
-        case 'Trend': {
+        case 'trend': {
           const parsed = cardComponents.Trend.props.omit({ value: true }).safeParse(p);
           if (!parsed.success || !selected) return [];
           const { label, keys, names, series, options } = parsed.data;
@@ -124,15 +117,12 @@ export function summarizeCard(card: CardSource, labels: AnswerLabels) {
           }
           return [join(label, selected), ...rows];
         }
-        case 'LineChart':
-        case 'BarChart':
-        case 'Breakdown':
-        case 'MetricGroup': {
+        case 'series': {
           const values = p.values;
           if (!Array.isArray(p.labels) || !Array.isArray(values)) return [];
           return [text(p.title), ...p.labels.map((label, i) => join(label, measure(values[i])))];
         }
-        case 'Table': {
+        case 'table': {
           const parsed = cardComponents.Table.props.safeParse(p);
           if (!parsed.success) return [];
           const { headers, rows } = parsed.data;
@@ -140,28 +130,25 @@ export function summarizeCard(card: CardSource, labels: AnswerLabels) {
             row.map((cell, i) => headers[i] + ' ' + measure(cell)).join(' · '),
           );
         }
-        case 'Metric':
-        case 'ValueRow':
+        case 'metric':
           return [join(p.label, measure(p.value), p.detail)];
-        case 'Progress':
+        case 'progress':
           return [join(p.label, text(p.percent) + '%')];
-        case 'Steps':
+        case 'steps':
           return Array.isArray(p.items)
             ? p.items.map((item, i) => String(i + 1) + '. ' + text(item))
             : [];
-        case 'Photo':
+        case 'photo':
           return [
             text(p.caption),
             ...(Array.isArray(p.marks)
               ? p.marks.map((mark) => (Array.isArray(mark) ? text(mark[2]) : ''))
               : []),
           ];
-        case 'Source':
+        case 'source':
           return [text(p.note)];
-        case 'Drawing':
+        case 'drawing':
           return [text(p.description)];
-        default:
-          return selected ? [join(p.label, selected)] : [text(p.text)];
       }
     }
     const summary = lines(root)

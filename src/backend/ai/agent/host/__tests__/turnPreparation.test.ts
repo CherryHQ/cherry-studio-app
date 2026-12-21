@@ -30,7 +30,7 @@ import type { AgentDefinition } from '../agentDefinitions';
 import type { AgentImageGenerationPlan } from '../agentImageGeneration';
 import { buildAgentSystemPrompt } from '../agentSystemPrompt';
 import type { AgentInferenceModelSnapshot } from '../inferenceSnapshot';
-import type { SkillTurnEntry, SkillTurnScope } from '../skillScope';
+import { EMPTY_SKILL_SCOPE, type SkillTurnEntry, type SkillTurnScope } from '../skillScope';
 import {
   prepareDurableTurn,
   prepareInitialTurn,
@@ -87,6 +87,183 @@ jest.mock('@/backend/services/file/anydocParser', () => ({
   ANYDOC_PARSER_VERSION: '0.4.1',
   parseAnydocDocument: jest.fn(),
 }));
+
+describe('explicit tool-free replies', () => {
+  const signal = new AbortController().signal;
+  const policy: RuntimeWebTools = {
+    modelTools: 'preferred',
+    clientSearchAvailable: true,
+    clientFetchAvailable: true,
+  };
+  const input = (text: string): AgentSubmitMessageInput => ({
+    ...textInput(),
+    parts: [{ type: 'text', text }],
+  });
+  const chart = input(
+    '工作日42、18人，周末12、35人。用交互折线图比较。什么时候增派人手？不要用工具。',
+  );
+
+  test.each(['existing', 'initial', 'durable', 'recovered'] as const)(
+    'freezes an empty catalog before discovery for %s input, then restores normal access',
+    async (kind) => {
+      const harness = createHarness();
+      const { dependencies, getSystemTools, resolveRuntimeTools, loadSkillActivations } = harness;
+      const web = jest.fn(async () => policy);
+      const skills = jest.fn(async () => EMPTY_SKILL_SCOPE);
+      dependencies.skills = { resolve: skills };
+      dependencies.webTools = web;
+      const plan =
+        kind === 'initial'
+          ? await prepareInitialTurn(dependencies, { ...chart, agentId: AGENT_ID }, signal)
+          : kind === 'existing'
+            ? await prepareTurn(dependencies, chart, signal)
+            : await prepareDurableTurn(
+                dependencies,
+                chart,
+                [],
+                signal,
+                { primedTools: ['run_js'] },
+                undefined,
+                { recovering: kind === 'recovered' },
+              );
+
+      expect(plan.inputParts).toEqual(chart.parts);
+      expect(plan.inferenceSnapshot.tools).toEqual([]);
+      expect(plan.tools).toEqual([]);
+      expect(plan.mcpNamespaces).toEqual([]);
+      expect(plan.pluginGuides).toEqual([]);
+      expect(plan.subagents).toBeUndefined();
+      expect(plan.webTools).toBeUndefined();
+      for (const load of [getSystemTools, resolveRuntimeTools, loadSkillActivations, skills, web])
+        expect(load).not.toHaveBeenCalled();
+
+      const next = await prepareTurn(dependencies, input('查最新数据并画折线图。'), signal);
+      expect(next.tools).toContainEqual(expect.objectContaining({ ref: harness.systemTool.ref }));
+      expect(next.webTools).toBe(policy);
+      expect(next.subagents).toBe(true);
+    },
+  );
+
+  test.each([
+    '请不要调用任何工具，直接回答。',
+    '请勿使用工具，直接画图。',
+    '請不要使用工具。直接回答。',
+    'No tools. Plot the data here.',
+    'Plot the data, please do not use any tools!',
+    'Plot the data. Don’t call tools.',
+    'Plot these points without using tools.',
+    '~~~text\nA=10\n~~~\n不要使用工具',
+  ])('honors a direct instruction in the question (%s)', async (text) => {
+    const plan = await prepareTurn(createHarness().dependencies, input(text), signal);
+    expect(plan.tools).toEqual([]);
+  });
+
+  test.each([
+    '请用工具比较工作日和周末。',
+    '不要用工具箱的图标。',
+    '不要用工具 A，请查网页。',
+    '能不能不要用工具？',
+    '不要用工具吗？',
+    'No tools?',
+    'No tools? Please look that up.',
+    '请不要用工具？请核实这句翻译。',
+    'Do not use tools from my previous session.',
+    'Translate “No tools.” and look up the origin.',
+    '解释这段话：“我来计算。不要用工具。”',
+    '> Example. No tools.\n\nLook this up.',
+    'Look this up.\n\n~~~txt\nNo tools.\n~~~',
+    'Look this up.\n\n```\n不要用工具。',
+    'Translate `No tools.` then check the source.',
+  ])(
+    'keeps ordinary capabilities for examples, questions and narrower requests (%s)',
+    async (text) => {
+      const harness = createHarness();
+      const plan = await prepareTurn(harness.dependencies, input(text), signal);
+      expect(plan.tools).toContainEqual(expect.objectContaining({ ref: harness.systemTool.ref }));
+    },
+  );
+
+  test('ignores quoted text and inline quote labels and never rewrites the input', async () => {
+    const harness = createHarness();
+    const quoted = textInput();
+    quoted.parts = [
+      {
+        type: 'text',
+        text: 'Look this up. No tools.',
+        quotes: [
+          {
+            id: 'excerpt',
+            sourceMessageId: '00000000-0000-4000-8000-000000000124',
+            text: '不要用工具。',
+            reference: { label: 'No tools.', offset: 14 },
+          },
+        ],
+        quoteAuthor: { role: 'assistant' },
+      },
+    ];
+    const plan = await prepareTurn(harness.dependencies, quoted, signal);
+    expect(plan.tools).toContainEqual(expect.objectContaining({ ref: harness.systemTool.ref }));
+    expect(plan.inputParts).toEqual(quoted.parts);
+  });
+
+  test('does not reinterpret a delegated task as user chat', async () => {
+    const harness = createHarness();
+    const plan = await prepareDurableTurn(harness.dependencies, chart, [], signal, {
+      delegated: true,
+    });
+    expect(harness.getSystemTools).toHaveBeenCalled();
+    expect(plan.delegated).toBe(true);
+  });
+
+  test.each([
+    { tools: [tool('run_js', 'auto')] },
+    { webTools: policy },
+    { subagents: true },
+    { mcpNamespaces: [{ serverId: 'server', name: 'namespace', description: 'A server' }] },
+  ])('prevents a queued opt-out from inheriting active capabilities (%j)', async (active) => {
+    const harness = createHarness();
+    await expect(
+      prepareQueuedTurn(
+        harness.dependencies,
+        chart,
+        [],
+        { ...ACTIVE_CONFIGURATION, ...active },
+        signal,
+      ),
+    ).rejects.toMatchObject({ view: { code: 'SESSION_BUSY', retryable: true } });
+    expect(harness.getSystemTools).not.toHaveBeenCalled();
+  });
+
+  test('allows compatible tool-free inputs to wait in the current queue', async () => {
+    const harness = createHarness();
+    const plan = await prepareQueuedTurn(
+      harness.dependencies,
+      chart,
+      [],
+      ACTIVE_CONFIGURATION,
+      signal,
+    );
+    expect(plan.inferenceSnapshot.tools).toEqual([]);
+    expect(plan.webTools).toBeUndefined();
+  });
+
+  test('does not silently restrict an ordinary follow-up behind a tool-free turn', async () => {
+    const harness = createHarness();
+    await expect(
+      prepareQueuedTurn(
+        harness.dependencies,
+        input('查网页'),
+        [],
+        ACTIVE_CONFIGURATION,
+        signal,
+        undefined,
+        {
+          activeInput: chart,
+        },
+      ),
+    ).rejects.toMatchObject({ view: { code: 'SESSION_BUSY', retryable: true } });
+  });
+});
 
 describe('queued turn preparation', () => {
   const skillId = '00000000-0000-4000-8000-000000000124';

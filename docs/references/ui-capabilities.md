@@ -36,7 +36,7 @@ exports. See the [package manifest](../../packages/ui/package.json) for other en
 | Dictation, voice feedback and playback | `RecordingControl`, `VoiceVisualizer`, `PlaybackBar` |
 | Browse files, select folders or read documents | `FileCollection`, `FileTree`, `DocumentReader`, `FilePreview` |
 | Still image, zoom, annotation or crop | `Image`, `AttachmentImage`, `ZoomableImage`, `AnnotatedImage`, `ImageEditor` |
-| Inline answer, vector illustration or expandable steps | `InteractionCard.Inline`, `Drawing`, `Accordion` |
+| Inline answer (`InteractionCard.Inline`) or vector illustration | `InteractionCard`, `Drawing` |
 | Media grid, lineage or focused editing | `Gallery`, `MediaBoard`, `MediaWorkspace`, `MediaToolbar` |
 | First launch, sign-in, verification and startup | `FirstUse`, `SignInPage`, `Verification`, `ProgressPage` |
 | Usage trends, composition or a single limit | `Analytics`, `BarChart`, `LineChart`, `CapacityMeter`, `StorageBreakdownBar` |

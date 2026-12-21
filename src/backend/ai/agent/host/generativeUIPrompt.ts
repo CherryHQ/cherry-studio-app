@@ -1,12 +1,10 @@
-import { cardComponents, cardExamples } from '@/shared/data/types/generativeUI';
+import { cardDefinitions, cardExamples } from '@/shared/data/types/generativeUI';
 
 // The positional wire contract is shared with the renderer. Expanding nested
 // object schemas for every amount, table cell and vector would crowd out examples.
-const signatures = Object.entries(cardComponents)
-  .map(([name, { props }]) => {
-    const args = Object.entries(props.shape).map(
-      ([key, schema]) => key + (schema.isOptional() ? '?' : ''),
-    );
+const signatures = [...cardDefinitions.values()]
+  .map(({ name, parameters }) => {
+    const args = parameters.map(({ key, optional }) => key + (optional ? '?' : ''));
     return name + '(' + args.join(',') + ')';
   })
   .join('\n');

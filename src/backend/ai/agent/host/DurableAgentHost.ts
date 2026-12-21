@@ -1629,9 +1629,11 @@ export class DurableAgentHost implements AgentProtocol {
     signal: AbortSignal,
     scope: TurnScope,
   ): Promise<ReplyTarget> {
-    if (choice.mode === 'native' && this.isBusy(choice.lane)) {
+    const busy = choice.mode === 'native' && this.busyTurn(choice.lane);
+    if (busy) {
       const activeConfiguration = await this.conversations.configuration(choice.lane);
       const referencedFileEntryIds = await this.conversations.resourceFileEntryIds(choice.lane);
+      const { userParts } = DurableTurnMetadataSchema.parse(busy.metadata);
       const plan = await prepareQueuedTurn(
         this.preparation,
         input,
@@ -1640,6 +1642,7 @@ export class DurableAgentHost implements AgentProtocol {
         signal,
         scope.workspaceFolderId,
         {
+          activeInput: { parts: userInput(userParts), ...submittedSkills(userParts) },
           delegated: scope.delegated,
           readOnlyTools: scope.readOnlyTools,
           authorizedFileEntryIds: scope.authorizedFileEntryIds,
@@ -1726,9 +1729,13 @@ export class DurableAgentHost implements AgentProtocol {
     return { answerId: latest?.assistantMessageId, usedAt: latest?.updatedAt ?? 0 };
   }
 
-  private isBusy(lane: RuntimeLane) {
+  private busyTurn(lane: RuntimeLane) {
     const state = this.live.get(laneKey(lane));
-    return Boolean(state?.active || state?.queue.length);
+    return state?.active ?? state?.queue[0];
+  }
+
+  private isBusy(lane: RuntimeLane) {
+    return !!this.busyTurn(lane);
   }
 
   private liveStates(sessionId: string) {

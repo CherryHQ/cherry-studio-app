@@ -12,7 +12,8 @@ import {
 import {
   cardComponents,
   cardExtensions,
-  type GenerativeComponent,
+  cardDefinitions,
+  cardRoot,
 } from '@/shared/data/types/generativeUI';
 
 export type FieldValue = number | boolean | number[] | string;
@@ -241,7 +242,7 @@ export function readProgram(source: string, streaming = false) {
       declarations.set(id, node);
     }
     const root = declarations.get('root');
-    check(root?.k === 'Comp' && root.name === 'Card');
+    check(root?.k === 'Comp' && root.name === cardRoot);
     type CachedValidation = { cost: number; maxDepth: number };
     const fields = new Map<string, Field>();
     const used = new Set(['root']);
@@ -340,10 +341,10 @@ export function readProgram(source: string, streaming = false) {
           );
           return Math.max(data(args[0]), visit(args[2], depth + 1, kind, label(args[1])));
         }
-        check(++components <= 24 && Object.hasOwn(cardComponents, name));
-        const shape = cardComponents[name as GenerativeComponent].props.shape;
-        const props = Object.values(shape);
-        check(args.length <= props.length && props.slice(args.length).every((p) => p.isOptional()));
+        const definition = cardDefinitions.get(name);
+        check(++components <= 24 && definition);
+        const { parameters, required, childrenIndex, props } = definition;
+        check(args.length >= required && args.length <= parameters.length);
         const bindField = () => {
           check(!iterator);
           const input = field(name, args, declarations, resolve, depth + 1);
@@ -355,20 +356,13 @@ export function readProgram(source: string, streaming = false) {
           fields.set(input.key, input);
           used.add(input.key);
         };
-        if (
-          name === 'Card' ||
-          name === 'Row' ||
-          name === 'Stack' ||
-          name === 'Grid' ||
-          name === 'Disclosure' ||
-          name === 'Pages'
-        ) {
-          if (name === 'Card') {
+        if (childrenIndex >= 0) {
+          if (name === cardRoot) {
             check(depth === 0);
             cardTitle =
               args[0].k === 'Str' && args[0].v === '' ? '' : label(args[0], resolve, depth + 1);
           }
-          const children = name === 'Grid' ? args[0] : args[args.length - 1];
+          const children = args[childrenIndex];
           if (name === 'Grid' && args[1])
             cardComponents.Grid.props.shape.layout.parse(label(args[1], resolve, depth + 1));
           if (name === 'Disclosure') label(args[0], resolve, depth + 1);
@@ -424,12 +418,8 @@ export function readProgram(source: string, streaming = false) {
             cardComponents.Button.props.shape.variant.parse(label(args[2], resolve, depth + 1));
           return maxDepth;
         }
-        if (
-          name === 'BarChart' ||
-          name === 'LineChart' ||
-          name === 'Breakdown' ||
-          name === 'MetricGroup'
-        ) {
+        const { shape } = props;
+        if ('labels' in shape && 'values' in shape) {
           const [labels, values] = args.slice(-2);
           if (labels.k === 'Arr' && values.k === 'Arr')
             check(

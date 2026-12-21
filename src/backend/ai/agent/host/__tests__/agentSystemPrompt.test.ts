@@ -481,8 +481,11 @@ test('local standard language replies advertise the native catalog even without 
 });
 
 test('interactive guidance stays within the native catalog and makes follow-ups explicit', () => {
-  for (const name of Object.keys(cardComponents)) {
-    expect(generativeUIPrompt).toContain(`\n${name}(`);
+  for (const [name, { props }] of Object.entries(cardComponents)) {
+    const parameters = Object.entries(props.shape).map(([key, param]) =>
+      param.isOptional() ? key + '?' : key,
+    );
+    expect(generativeUIPrompt).toContain(`\n${name}(${parameters.join(',')})\n`);
   }
   for (const source of [cardExamples.comparisonTrend, cardExamples.budget]) {
     expect(generativeUIPrompt).toContain(['```openui-lang', source, '```'].join('\n'));

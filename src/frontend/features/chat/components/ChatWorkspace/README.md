@@ -50,7 +50,7 @@ Several answers to one question are equal-height cards. Swiping settles on an an
 so the next message continues it; only the reader's own swipe chooses, never a scroll that ends
 after layout. A card previews the result text the full answer shows outside its process, with
 citations resolved as in the answer, and names its length when it folds. For local interactive
-results, its read-only preview follows saved inputs from that specific answer. The full reader
+results, its read-only preview follows in-memory edits to that answer until eviction or app restart. The full reader
 owns the native controls. The shown answer uses the composer for its running state and stop action; other cards show their own running or failed state.
 
 Tapping any card opens that answer in full over the whole screen: the model and the answers' dots

@@ -1,4 +1,4 @@
-export { readValidatedStatic } from './validation';
+export { cardLibraryDefinition, readValidatedStatic } from './validation';
 export {
   canShareValues,
   type Field,
@@ -7,5 +7,5 @@ export {
   programStatements,
   readProgram,
 } from './program';
-export { type CardSource, inputState, savedCard } from './inputState';
+export { type CardSource, type CardRevision, inputState, cachedCard } from './inputState';
 export { formatMeasurement, measurementFormatter } from './measurement';

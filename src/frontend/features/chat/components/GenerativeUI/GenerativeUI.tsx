@@ -13,7 +13,8 @@ import {
 import { ErrorBoundary } from '@/frontend/components/ErrorBoundary';
 import {
   inputState,
-  savedCard,
+  cachedCard,
+  type CardRevision,
   type FieldValue,
   readValidatedStatic,
   programStatements,
@@ -37,7 +38,7 @@ function validatedProgram(
   source: string,
   streaming: boolean,
   scope?: string,
-  revision?: Parameters<typeof inputState>[4],
+  revision?: CardRevision,
   program?: ReturnType<typeof readProgram>,
 ) {
   if (streaming) {
@@ -52,13 +53,13 @@ function validatedProgram(
   } = validated;
   const inputs =
     scope && (revision || Object.keys(stateDeclarations).length)
-      ? inputState(scope, source, parsed.fields, undefined, revision, stateDeclarations)
+      ? inputState(scope, source, parsed.fields, { revision, defaults: stateDeclarations })
       : undefined;
   return { ...parsed, inputs };
 }
 
 // Merge only finished edits. A complete standalone answer always owns fresh state.
-// Cache the merged SDK message under this answer so it can outlive its source page.
+// Keep a merged revision in memory while the original answer is offscreen.
 function applyEdit(
   source: string,
   scope?: string,
@@ -67,8 +68,8 @@ function applyEdit(
   if (!scope || !host) return { program: null, waitingForBase: false };
   try {
     const changes = programStatements(source);
-    const stored = savedCard({ scope, source });
-    if (stored.saved && stored.content.trim() !== source.trim()) {
+    const stored = cachedCard({ scope, source });
+    if (stored?.content) {
       return {
         program: validatedProgram(stored.content, false, scope, { patch: source, inherited: {} }),
         waitingForBase: false,
@@ -77,13 +78,14 @@ function applyEdit(
     if (!host.previous) return { program: null, waitingForBase: false };
     const previous = host.previous();
     if (!previous) return { program: null, waitingForBase: true };
-    const base = savedCard(previous);
-    const original = readProgram(base.content);
+    const base = cachedCard(previous);
+    const content = base?.content ?? previous.source;
+    const original = readProgram(content);
     if (!original) return { program: null, waitingForBase: false };
     if (!changes.some((change) => original.ids.has(change.id))) {
       return { program: null, waitingForBase: false };
     }
-    const merged = mergeStatements(base.content, source);
+    const merged = mergeStatements(content, source);
     const next = readProgram(merged);
     if (!next) return { program: null, waitingForBase: false };
     const inherited: Record<string, unknown> = {};
@@ -95,7 +97,7 @@ function applyEdit(
         prior.inspection === inspection &&
         JSON.stringify(prior.options) === JSON.stringify(options)
       )
-        inherited[key] = base.state[key];
+        inherited[key] = base?.state[key];
     }
     return {
       program: validatedProgram(merged, false, scope, { patch: source, inherited }, next),
@@ -223,7 +225,7 @@ const Program = memo(function Program({
     return {
       ...inputs,
       initialState,
-      persistRevision: () => {
+      rememberRevision: () => {
         if (saved) return;
         saved = true;
         inputs.save(initialState);
@@ -240,7 +242,7 @@ const Program = memo(function Program({
           isStreaming={streaming}
           initialState={settled?.initialState}
           onStateUpdate={streaming ? remember : settled?.save}
-          onParseResult={settled?.persistRevision}
+          onParseResult={settled?.rememberRevision}
           library={library}
           publishObservability={false}
           onError={handleError}
