@@ -94,6 +94,11 @@ import { createAgentSkillBindingDraft } from './utils/agentSkillSettings';
 import { createAgentToolBindingDraft } from './utils/agentToolSettings';
 
 const EMPTY_FOLDERS: readonly FileFolder[] = [];
+const CLEARED_AVATAR_FIELDS = {
+  avatarUri: null,
+  avatarMotionUri: null,
+  avatarMotionFrameStyle: null,
+} as const;
 const logger = loggerService.withContext('AgentEditor');
 // Organization providers cannot be added from here.
 const AddProviderButton = withCapability('providerSettings', Button);
@@ -449,9 +454,8 @@ function AgentEditForm({
     (sourceUri: string) => {
       setForm((current) => ({
         ...current,
+        ...CLEARED_AVATAR_FIELDS,
         avatarUri: sourceUri,
-        avatarMotionUri: null,
-        avatarMotionFrameStyle: null,
       }));
       saveField('avatarUri', sourceUri);
     },
@@ -481,10 +485,8 @@ function AgentEditForm({
       const nextAvatar = tagCherryIpAvatar(outfit, color);
       setForm((current) => ({
         ...current,
+        ...CLEARED_AVATAR_FIELDS,
         avatar: nextAvatar,
-        avatarUri: null,
-        avatarMotionUri: null,
-        avatarMotionFrameStyle: null,
       }));
       saveField('avatar', nextAvatar);
     },
@@ -494,10 +496,8 @@ function AgentEditForm({
     (emoji: string) => {
       setForm((current) => ({
         ...current,
+        ...CLEARED_AVATAR_FIELDS,
         avatar: emoji,
-        avatarUri: null,
-        avatarMotionUri: null,
-        avatarMotionFrameStyle: null,
       }));
       saveField('avatar', emoji);
     },

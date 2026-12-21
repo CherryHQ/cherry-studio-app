@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next';
 
 import {
+  getWebSearchCredentialPolicy,
   WEB_SEARCH_PROVIDER_PRESET_MAP,
   type WebSearchProviderPreset,
 } from '@/shared/data/presets/webSearchProviders';
@@ -47,17 +48,17 @@ export function getWebSearchProviderDetailSections(
   capability: WebSearchCapability,
 ): readonly WebSearchProviderDetailSection[] {
   const sections: WebSearchProviderDetailSection[] = [];
+  const credentialPolicy = getWebSearchCredentialPolicy(provider.id);
 
-  if (provider.id === 'zhipu') {
-    // Zhipu search authenticates with the Zhipu model provider's key.
+  if (credentialPolicy.kind === 'providerKeys') {
     sections.push({ type: 'zhipuApiKeyShortcut' });
-  } else if (provider.type === 'api' && provider.id !== 'fetch' && provider.id !== 'searxng') {
+  } else if (credentialPolicy.kind === 'apiKeys') {
     sections.push({ type: 'apiKeys' });
   }
   if (getWebSearchProviderCapability(provider, capability)?.apiHost !== undefined) {
     sections.push({ type: 'apiHost' });
   }
-  if (provider.id === 'searxng') {
+  if (credentialPolicy.kind === 'basicAuth') {
     sections.push({ type: 'basicAuth' });
   }
 

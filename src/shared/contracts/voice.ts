@@ -7,6 +7,46 @@ export type VoiceEngineId = (typeof VOICE_ENGINES)[number];
 /** Dictation captures speech; transcription reads audio files; speech reads text aloud. */
 export type VoiceCapability = 'dictation' | 'speech' | 'transcription';
 
+export type VoiceEngineDefinition = {
+  readonly capabilities: readonly VoiceCapability[];
+  readonly automaticSelection: boolean;
+  readonly setup: 'system' | 'model' | 'provider';
+};
+
+export const VOICE_ENGINE_DEFINITIONS = {
+  system: {
+    capabilities: ['dictation', 'transcription', 'speech'],
+    automaticSelection: true,
+    setup: 'system',
+  },
+  sensevoice: {
+    capabilities: ['dictation', 'transcription'],
+    automaticSelection: true,
+    setup: 'model',
+  },
+  deepseek: {
+    capabilities: ['dictation', 'transcription', 'speech'],
+    automaticSelection: false,
+    setup: 'provider',
+  },
+} as const satisfies Record<VoiceEngineId, VoiceEngineDefinition>;
+
+export function voiceEnginesForCapability(capability: VoiceCapability): readonly VoiceEngineId[] {
+  return VOICE_ENGINES.filter((engine) =>
+    (VOICE_ENGINE_DEFINITIONS[engine].capabilities as readonly VoiceCapability[]).includes(
+      capability,
+    ),
+  );
+}
+
+export function automaticVoiceEnginesForCapability(
+  capability: VoiceCapability,
+): readonly VoiceEngineId[] {
+  return voiceEnginesForCapability(capability).filter(
+    (engine) => VOICE_ENGINE_DEFINITIONS[engine].automaticSelection,
+  );
+}
+
 /** Dictation is opt-in; speech finds a supported engine; transcription defaults to SenseVoice. */
 export const VOICE_ENGINE_PREFERENCE = {
   dictation: 'feature.voice.dictation_engine',

@@ -1668,7 +1668,24 @@ describe('createSystemCapabilitySource', () => {
             'reminders.write': 'granted',
           },
           jsSandbox: { run: jest.fn(), files: true, startBridge: jest.fn() },
-          paintingModel: paintingModel(),
+          paintingModel: (() => {
+            const basePainting = paintingModel();
+            return {
+              ...basePainting,
+              model: {
+                ...basePainting.model,
+                imageGeneration: {
+                  modes: {
+                    generate: {
+                      supports: {
+                        background: { type: 'enum', options: ['auto', 'transparent', 'opaque'] },
+                      },
+                    },
+                  },
+                },
+              },
+            };
+          })(),
           voice: {
             getReadyTranscriptionEngine: async () => 'sensevoice',
             transcribeAudio: jest.fn(),

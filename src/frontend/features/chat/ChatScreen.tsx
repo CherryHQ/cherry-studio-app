@@ -41,6 +41,7 @@ import { useFileWorkspace } from '@/frontend/hooks/file';
 import { citationIds, collectCitationSources } from '@/frontend/utils/messageCitations';
 import { DOCUMENT_EXPORT_MAX_SECTIONS } from '@/shared/contracts/documentExport';
 import { agentPolicy } from '@/shared/data/managedPolicy';
+import { isManagedAgentAvatar } from '@/shared/data/types/agentAvatar';
 
 import { isPhoneControlAvailable } from '../../../../modules/phone-control';
 import type { ChatSubscriptionModelChoice } from './chatSubscriptionRecovery';
@@ -351,7 +352,7 @@ function ResolvedChatContent({
                 // If a managed avatar file rotated during preparation, refresh once from the Agent record.
                 if (
                   prepared.kind !== 'image' &&
-                  snapshot.assistantAvatar?.startsWith('agent-avatar-file:') &&
+                  isManagedAgentAvatar(snapshot.assistantAvatar) &&
                   snapshot.session.agentId
                 ) {
                   try {

@@ -45,6 +45,7 @@ export type ChangedChecksPlan = {
   specialized: {
     actionlint: boolean;
     organization: boolean;
+    registries: boolean;
     migrations: boolean;
     i18n: boolean;
     uiBoundaries: boolean;
@@ -1205,6 +1206,32 @@ export function planChangedChecks(
           p === 'tsconfig.json' ||
           (p.startsWith('packages/universal/src/') && TSX_OR_TS_RE.test(p) && !isTestPath(p)),
       ),
+    registries:
+      forcedFull ||
+      paths.some(
+        (p) =>
+          p === 'scripts/checkRegistries.ts' ||
+          p.startsWith('packages/mobile-skills/') ||
+          p === 'src/frontend/i18n/locales/en-us.json' ||
+          p === 'src/shared/data/types/builtInTool.ts' ||
+          p === 'src/shared/data/types/builtInToolNames.ts' ||
+          p === 'src/shared/data/types/builtInToolTitles.ts' ||
+          p === 'src/shared/data/preference/preferenceSchema.ts' ||
+          p === 'src/shared/data/types/agentAvatar.ts' ||
+          p === 'src/shared/contracts/agent/textReferences.ts' ||
+          p === 'src/backend/ai/agent/host/builtInSkillOffers.ts' ||
+          p === 'src/backend/ai/agent/tools/builtInToolRegistry.ts' ||
+          p === 'src/backend/data/storage/storageResources.ts' ||
+          p === 'src/shared/contracts/diagnostics.ts' ||
+          p === 'packages/avatar-motion/src/schema/container.ts' ||
+          p === 'src/backend/services/backup/backupResources.ts' ||
+          p === 'src/backend/services/backup/backupFormat.ts' ||
+          p === 'src/frontend/components/Message/parts/artifactRegistry.tsx' ||
+          p === 'src/frontend/components/Message/parts/tools/builtInTool/definitions.ts' ||
+          p === 'src/frontend/components/FileEntryPreview/utils/fileEntryPresentation.ts' ||
+          p.startsWith('src/frontend/appShell/navigationShell/') ||
+          p.startsWith('src/frontend/features/'),
+      ),
     migrations:
       forcedFull || paths.some((p) => isMigrationInput(p) || p === 'scripts/checkMigrations.ts'),
     i18n: needsSourceCheck(i18nScope),
@@ -1480,6 +1507,13 @@ export function buildExecutionCommands(
       label: 'Code organization check',
       command: 'node',
       args: ['scripts/checkCodeOrganization.ts'],
+    });
+  }
+  if (specialized.registries) {
+    lintCommands.push({
+      label: 'Registry integrity check',
+      command: 'node',
+      args: ['scripts/checkRegistries.ts'],
     });
   }
   if (specialized.migrations) {

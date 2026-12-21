@@ -8,14 +8,7 @@
  * and the stage is testable without a Host instance.
  */
 
-import {
-  BUILT_IN_AVATAR_SKILL_NAME,
-  BUILT_IN_HTML_SKILL_NAME,
-  BUILT_IN_OFFICE_SKILL_NAME,
-  BUILT_IN_SKILL_NAMES,
-  BUILT_IN_SKILL_TITLES,
-  type BuiltInSkillName,
-} from '@cherrystudio/mobile-skills';
+import { BUILT_IN_SKILL_NAMES, type BuiltInSkillName } from '@cherrystudio/mobile-skills';
 
 import type { AiUsageAttribution, AiUsageAttributionResolver } from '@/backend/ai/AiService';
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
@@ -32,13 +25,7 @@ import {
 } from '@/shared/contracts/agent';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import { loggerService } from '@/shared/core/logger/LoggerService';
-import {
-  AVATAR_PACK_TOOL_NAME,
-  GENERATE_IMAGE_TOOL_NAME,
-  OFFICE_AUTHORING_TOOL_NAMES,
-  WEB_FETCH_TOOL_NAME,
-  WEB_SEARCH_TOOL_NAME,
-} from '@/shared/data/types/builtInToolNames';
+import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@/shared/data/types/builtInToolNames';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 import { createUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
 import {
@@ -86,9 +73,13 @@ import {
   requireLoadedWorkflows,
   restoreLoadedWorkflows,
 } from '../tools/workflowTool';
-import { WRITE_FILE_TOOL_NAME } from '../tools/writeFileTool';
 import type { AgentDefinition, AgentDefinitionSource } from './agentDefinitions';
 import type { AgentImageGenerationPlan, AgentImageGenerationPort } from './agentImageGeneration';
+import {
+  canSuggestBuiltInSkill,
+  matchesBuiltInSkillInput,
+  withBuiltInSkillOffer,
+} from './builtInSkillOffers';
 import { validateRuntimeContextCheckpointCandidate } from './contextCheckpoints';
 import {
   createAgentInferenceSnapshot,
@@ -1108,14 +1099,14 @@ export async function prepareResolvedTurn(
               (name) =>
                 (!scope.recovering || live?.offers.some((offer) => offer.name === name)) &&
                 !skills.scope.entries.some((entry) => entry.name === name) &&
-                systemTools.some((tool) => canSuggestSkill(tool, name)) &&
-                (name !== BUILT_IN_HTML_SKILL_NAME || mentionsHtml(parsed.parts)),
+                systemTools.some((tool) => canSuggestBuiltInSkill(tool, name)) &&
+                matchesBuiltInSkillInput(name, parsed.parts),
             ),
             signal,
             live?.offers,
           )
         : [];
-    for (const offer of offers) systemTools = withBuiltInOffer(systemTools, offer);
+    for (const offer of offers) systemTools = withBuiltInSkillOffer(systemTools, offer);
     const expanding = createExpandingSkillScope(skills.scope);
     skills = {
       ...skills,
@@ -1532,57 +1523,6 @@ function buildTurnUserParts(
       };
   }
   return userParts;
-}
-
-// write_file is always visible. A format mention in this request only makes an
-// optional suggestion discoverable. The model still has to check the deliverable.
-function mentionsHtml(parts: readonly AgentInputPart[]) {
-  return parts.some(
-    (part) =>
-      part.type === 'text' &&
-      /(?:^|[^a-z0-9</])html5?(?![a-z0-9])|\.htm(?![a-z0-9])/i.test(
-        part.text.replace(/```[\s\S]*?(?:```|$)|https?:\/\/\S+/gi, ' '),
-      ),
-  );
-}
-
-function canSuggestSkill(tool: RuntimeTool, name: BuiltInSkillName) {
-  if (tool.ref.source !== 'builtin' || tool.approval === 'deny') return false;
-  if (name === BUILT_IN_HTML_SKILL_NAME) return tool.ref.capabilityId === WRITE_FILE_TOOL_NAME;
-  if (name === BUILT_IN_AVATAR_SKILL_NAME) return tool.ref.capabilityId === AVATAR_PACK_TOOL_NAME;
-  return (
-    name === BUILT_IN_OFFICE_SKILL_NAME &&
-    tool.deferred &&
-    OFFICE_AUTHORING_TOOL_NAMES.has(tool.ref.capabilityId)
-  );
-}
-
-function canAdvertiseSkill(tool: RuntimeTool, name: BuiltInSkillName) {
-  if (canSuggestSkill(tool, name)) return true;
-  return (
-    name === BUILT_IN_AVATAR_SKILL_NAME &&
-    tool.ref.source === 'builtin' &&
-    tool.approval !== 'deny' &&
-    tool.ref.capabilityId === GENERATE_IMAGE_TOOL_NAME
-  );
-}
-
-function withBuiltInOffer(tools: readonly RuntimeTool[], offer: BuiltInSkillOffer) {
-  const purpose =
-    offer.name === BUILT_IN_HTML_SKILL_NAME
-      ? 'an explicitly requested standalone HTML file. Skip chat cards, code examples and explanations, or HTML used only as input.'
-      : offer.name === BUILT_IN_AVATAR_SKILL_NAME
-        ? 'a custom transparent animated avatar for a Cherry Agent.'
-        : 'an Office file.';
-  const personal = offer.checkLibrary
-    ? ' Check list_installed_skills with include_descriptions first. Respect manual, disabled and unbound choices.'
-    : '';
-  const guidance = `Consider the optional ${BUILT_IN_SKILL_TITLES[offer.name]} Skill only when creating or substantially redesigning ${purpose} Prefer matching personal Skills.${personal} Only if none fits, load_skill with skill_id "${offer.id}" can offer it once. Do not ask separately. Skip reads, small edits and declined offers.`;
-  return tools.map((tool) =>
-    canAdvertiseSkill(tool, offer.name)
-      ? { ...tool, description: `${tool.description} ${guidance}` }
-      : tool,
-  );
 }
 
 async function resolveBuiltInOffers(

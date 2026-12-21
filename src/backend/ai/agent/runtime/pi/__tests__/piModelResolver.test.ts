@@ -2603,6 +2603,14 @@ describe('Pi model resolver', () => {
       'https://api.poe.com/v1/',
       undefined,
     ],
+    [
+      'zai',
+      ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+      'glm-5-4',
+      'openai-compatible',
+      'https://api.z.ai/api/paas/v4/',
+      'web:zai',
+    ],
   ] as const)(
     'identifies native web services only on the full official %s %s endpoint (%s %s %s)',
     async (id, endpoint, modelId, family, url, failureGroup) => {
@@ -2625,6 +2633,27 @@ describe('Pi model resolver', () => {
       }
     },
   );
+
+  test('resolves seeded zai provider native web search with the zhipu dialect and web:zai failure group', async () => {
+    const endpoint = ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS;
+    mockGetProviderById.mockResolvedValue({
+      ...makeProvider(endpoint, 'https://api.z.ai/api/paas/v4/', 'openai-compatible'),
+      id: 'zai',
+      presetProviderId: 'zhipu',
+    });
+    mockGetModelById.mockResolvedValue(
+      makeModel(endpoint, { apiModelId: 'glm-5-4', modelId: 'glm-5-4' }),
+    );
+
+    expect(
+      await resolver.nativeWebTools?.({ providerId: 'zai', modelId: 'glm-5-4' }, {}),
+    ).toMatchObject({
+      search: true,
+      fetch: false,
+      dialect: 'zhipu',
+      failureGroup: 'web:zai',
+    });
+  });
 
   test.each([
     ['gemini-3-flash-preview', true],

@@ -13,7 +13,11 @@ import {
   resolveModelWebToolsPreference,
   ThemeMode,
 } from '..';
-import { INHERITABLE_PREFERENCE_KEYS, DEVICE_LOCAL_PREFERENCE_KEYS } from '../preferenceSchema';
+import {
+  DEVICE_LOCAL_PREFERENCE_KEYS,
+  INHERITABLE_PREFERENCE_KEYS,
+  normalizeInheritedPreferences,
+} from '../preferenceSchema';
 
 describe('preference schema', () => {
   // The schema used to be generated from desktop's classification.json, which
@@ -189,4 +193,37 @@ test('haptics toggle defaults on, inherits across new profiles, and stays device
   expect(getDefaultValue(key)).toBe(true);
   expect(INHERITABLE_PREFERENCE_KEYS).toContain(key);
   expect(DEVICE_LOCAL_PREFERENCE_KEYS).toContain(key);
+});
+
+test('normalizeInheritedPreferences coerces deepseek and invalid parser values to anydoc', () => {
+  expect(
+    normalizeInheritedPreferences({
+      'file.document_parser.mode': 'deepseek',
+      'ui.haptics.enabled': false,
+    }),
+  ).toEqual({
+    'file.document_parser.mode': 'anydoc',
+    'ui.haptics.enabled': false,
+  });
+  expect(
+    normalizeInheritedPreferences({
+      'file.document_parser.mode': 'invalid' as never,
+    }),
+  ).toEqual({
+    'file.document_parser.mode': 'anydoc',
+  });
+  expect(
+    normalizeInheritedPreferences({
+      'file.document_parser.mode': 'anydoc',
+    }),
+  ).toEqual({
+    'file.document_parser.mode': 'anydoc',
+  });
+  expect(
+    normalizeInheritedPreferences({
+      'file.document_parser.mode': 'builtin',
+    }),
+  ).toEqual({
+    'file.document_parser.mode': 'builtin',
+  });
 });
