@@ -271,7 +271,7 @@ export function MiniAppPackToolPart({ part }: { part: MiniAppPackToolPartInput }
               name={packed.manifest.name}
               variant="row"
             />
-            <ContentStack gap="compact">
+            <ContentStack gap="compact" size="remaining">
               <Inline align="center" gap="compact" wrap>
                 <Typography.Body emphasis="strong">{packed.manifest.name}</Typography.Body>
                 <Badge label={`v${packed.manifest.version}`} />

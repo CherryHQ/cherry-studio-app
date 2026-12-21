@@ -1,4 +1,8 @@
-import { canPreviewDocument, fileEntryPreviewKind } from '../fileEntryPresentation';
+import {
+  canPreviewDocument,
+  fileEntryExtensionLabel,
+  fileEntryPreviewKind,
+} from '../fileEntryPresentation';
 
 describe('fileEntryPreviewKind', () => {
   it.each([
@@ -50,4 +54,14 @@ describe('canPreviewDocument', () => {
       expect(canPreviewDocument({ filename: 'file', mediaType })).toBe(false);
     },
   );
+});
+
+describe('fileEntryExtensionLabel', () => {
+  it('preserves the full MINIAPP extension label without truncating to MINIA', () => {
+    expect(fileEntryExtensionLabel({ filename: 'sky-raiders.miniapp' })).toBe('MINIAPP');
+  });
+
+  it('keeps the 5-character cap for other extensions', () => {
+    expect(fileEntryExtensionLabel({ filename: 'archive.markdown' })).toBe('MARKD');
+  });
 });

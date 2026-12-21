@@ -44,7 +44,7 @@ export function FloatingWebChrome({
       testID={testID}
     >
       {leadingAction ? (
-        <Surface interactive shape="circle" tone="chrome">
+        <Surface className="border border-border/60" interactive shape="circle" tone="default">
           <HeaderIconButton
             accessibilityLabel={leadingAction.accessibilityLabel}
             onPress={leadingAction.onPress}
@@ -58,7 +58,7 @@ export function FloatingWebChrome({
       )}
 
       {hasTrailingPill && primaryAction && menuItems ? (
-        <Surface interactive shape="pill" tone="chrome">
+        <Surface className="border border-border/60" interactive shape="pill" tone="default">
           <View className="flex-row items-center">
             <HeaderIconButton
               accessibilityLabel={primaryAction.accessibilityLabel}
@@ -80,7 +80,7 @@ export function FloatingWebChrome({
           </View>
         </Surface>
       ) : fallbackAction ? (
-        <Surface interactive shape="circle" tone="chrome">
+        <Surface className="border border-border/60" interactive shape="circle" tone="default">
           <HeaderIconButton
             accessibilityLabel={fallbackAction.accessibilityLabel}
             onPress={fallbackAction.onPress}

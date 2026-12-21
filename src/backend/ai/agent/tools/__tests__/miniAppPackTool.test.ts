@@ -245,6 +245,132 @@ describe('mini_app_pack tool', () => {
     });
   });
 
+  it('packs files referenced by managed file_entry_id and rejects unauthorized or ambiguous entries', async () => {
+    const manifestId = '66666666-6666-4666-8666-666666666666';
+    const htmlId = '77777777-7777-4777-8777-777777777777';
+    const iconId = '88888888-8888-4888-8888-888888888888';
+    const enc = new TextEncoder();
+    const contents = new Map<string, Uint8Array>([
+      [
+        manifestId,
+        enc.encode(
+          JSON.stringify({
+            id: 'local.cherry.sky-raiders',
+            name: 'Sky Raiders',
+            description: '3D flight combat',
+            version: '1.0.0',
+            entry: 'index.html',
+          }),
+        ),
+      ],
+      [htmlId, enc.encode('<!doctype html><html><body>Sky Raiders</body></html>')],
+      [
+        iconId,
+        enc.encode(
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="20"/></svg>',
+        ),
+      ],
+    ]);
+    const createFileEntry = jest.fn(async (input) => ({
+      id: '99999999-9999-4999-8999-999999999999',
+      filename: input.name,
+      mediaType: input.mediaType,
+      size: 2345,
+      provenance: input.provenance,
+      createdAt: 1,
+      updatedAt: 1,
+    }));
+    const sourceFiles = {
+      access: {
+        resolveRead: jest.fn(async ({ file_entry_id }: { file_entry_id?: string }) => {
+          if (!file_entry_id || !contents.has(file_entry_id)) {
+            throw new Error('The file is not part of this conversation.');
+          }
+          return file_entry_id;
+        }),
+      },
+      resolver: {
+        resolveAvailable: jest.fn(
+          async (ids: readonly string[]) =>
+            new Map(
+              ids
+                .filter((id) => contents.has(id))
+                .map((id) => [
+                  id,
+                  {
+                    fileEntryId: id,
+                    name: id,
+                    mediaType: 'text/plain',
+                    size: contents.get(id)!.byteLength,
+                  },
+                ]),
+            ),
+        ),
+        readAsBytes: jest.fn(async (fact: { fileEntryId: string }) =>
+          contents.get(fact.fileEntryId),
+        ),
+      },
+    };
+
+    const tool = createMiniAppPackTool(
+      { createFileEntry } as never,
+      null,
+      undefined,
+      sourceFiles as never,
+    );
+
+    const ok = await tool.execute({
+      toolCallId: 'call-ref-ok',
+      turnId: 'turn-1',
+      signal: new AbortController().signal,
+      input: {
+        files: [
+          { path: 'manifest.json', file_entry_id: manifestId },
+          { path: 'index.html', file_entry_id: htmlId },
+          { path: 'icon.svg', file_entry_id: iconId },
+        ],
+      },
+    });
+    expect(ok.value).toMatchObject({
+      status: 'packed',
+      filename: 'sky-raiders.miniapp',
+      fileCount: 3,
+      iconDataUrl: expect.stringContaining('data:image/svg+xml;base64,'),
+    });
+
+    const unauthorized = await tool.execute({
+      toolCallId: 'call-ref-denied',
+      turnId: 'turn-1',
+      signal: new AbortController().signal,
+      input: {
+        files: [
+          { path: 'manifest.json', file_entry_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' },
+          { path: 'index.html', file_entry_id: htmlId },
+        ],
+      },
+    });
+    expect(unauthorized.value).toMatchObject({
+      status: 'error',
+      code: 'unauthorized_file',
+    });
+
+    const both = await tool.execute({
+      toolCallId: 'call-ref-both',
+      turnId: 'turn-1',
+      signal: new AbortController().signal,
+      input: {
+        files: [
+          { path: 'manifest.json', content: '{}', file_entry_id: manifestId },
+          { path: 'index.html', file_entry_id: htmlId },
+        ],
+      },
+    });
+    expect(both.value).toMatchObject({
+      status: 'error',
+      code: 'invalid_tool_input',
+    });
+  });
+
   it('returns actionable error values when manifest.json is missing or invalid', async () => {
     const tool = createMiniAppPackTool({ createFileEntry: jest.fn() } as never, null);
     const result = await tool.execute({

@@ -54,9 +54,11 @@ changes.
     `.miniapp` and a standalone `.html` file via `ask_user_question` when the request is ambiguous.
   - Agent tools `mini_app_pack` (`src/backend/ai/agent/tools/miniAppPackTool.ts`) and
     `mini_app_read` (`src/backend/ai/agent/tools/miniAppReadTool.ts`) for conversational creation
-    and in-place iteration. `mini_app_pack` writes canonical `<slug>.miniapp` archives, refreshes
-    icon SHA-256 hashes (auto-wiring `icon.svg` when omitted), and automatically overwrites and
-    prunes previous versions in the same folder so only the latest version is retained.
+    and in-place iteration. `mini_app_pack` accepts either inline `{ path, content }` or authorized
+    `{ path, file_entry_id }` references (for large multi-file apps written via `write_file`), writes
+    canonical `<slug>.miniapp` archives, refreshes icon SHA-256 hashes (auto-wiring `icon.svg` when
+    omitted), and automatically overwrites and prunes previous versions in the same folder so only
+    the latest version is retained.
   - Shared `MiniAppIcon`, install sheet, and chat tool card (with one-tap **Update** when no new
     permissions, network hosts, or downgrade are introduced) in `src/frontend/components/MiniApp/`.
   - Hub, Detail sheet, and fullscreen/docked `<WebSurface>` runner (with permanent `Edit with AI`

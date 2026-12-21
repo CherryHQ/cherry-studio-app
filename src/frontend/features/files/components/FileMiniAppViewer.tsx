@@ -52,8 +52,15 @@ export function FileMiniAppViewer({ file }: { file: FileViewerSource }) {
   const preview = previewQuery.data ?? null;
   const installedQuery = useMiniApp(preview?.manifest.id);
   const installed = installedQuery.data ?? null;
+  const isAlreadyApplied = Boolean(
+    installed &&
+    file.kind === 'managed' &&
+    installed.source.kind === 'agent' &&
+    installed.source.fileEntryId === file.entry.id,
+  );
   const canOneTapUpdate = Boolean(
     preview?.existing &&
+    !isAlreadyApplied &&
     preview.existing.disposition !== 'downgrade' &&
     installed &&
     preview.requiredPermissions.every((perm) => installed.grantedPermissions.includes(perm)) &&
@@ -150,10 +157,13 @@ export function FileMiniAppViewer({ file }: { file: FileViewerSource }) {
           <ScrollPage gap="page">
             <Inline align="center" gap="item">
               <MiniAppIcon iconDataUrl={preview.iconDataUrl} name={title} variant="header" />
-              <ContentStack gap="compact">
+              <ContentStack gap="compact" size="remaining">
                 <Inline align="center" gap="compact" wrap>
                   <Typography.Heading>{title}</Typography.Heading>
                   <Badge label={`v${preview.manifest.version}`} />
+                  {isAlreadyApplied ? (
+                    <Badge label={t('miniApps.install.upToDate')} tone="positive" />
+                  ) : null}
                 </Inline>
                 <Typography.Caption format="code">{preview.manifest.id}</Typography.Caption>
                 <Typography.Description>
@@ -162,7 +172,21 @@ export function FileMiniAppViewer({ file }: { file: FileViewerSource }) {
               </ContentStack>
             </Inline>
 
-            {canOneTapUpdate ? (
+            {isAlreadyApplied && installed ? (
+              <Inline gap="compact" wrap>
+                <Button
+                  onPress={() =>
+                    router.push({ pathname: '/mini-apps/[appId]', params: { appId: installed.id } })
+                  }
+                  size="lg"
+                >
+                  {t('miniApps.detail.open')}
+                </Button>
+                <Button onPress={() => setSheetOpen(true)} size="lg" variant="secondary">
+                  {t('miniApps.install.inspect')}
+                </Button>
+              </Inline>
+            ) : canOneTapUpdate ? (
               <Inline gap="compact" wrap>
                 <Button
                   disabled={installing}

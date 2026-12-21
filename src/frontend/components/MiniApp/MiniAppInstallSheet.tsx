@@ -150,7 +150,7 @@ function MiniAppInstallSheetContent({
       <SheetContent layout="sections">
         <Inline align="center" gap="item">
           <MiniAppIcon iconDataUrl={preview.iconDataUrl} name={appName} variant="header" />
-          <ContentStack gap="compact">
+          <ContentStack gap="compact" size="remaining">
             <Inline align="center" gap="compact" wrap>
               <Typography.Heading>{appName}</Typography.Heading>
               <Badge label={`v${preview.manifest.version}`} />

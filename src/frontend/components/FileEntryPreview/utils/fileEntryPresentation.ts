@@ -8,7 +8,10 @@ export function fileEntryDisplayName(entry: Pick<FileEntry, 'filename'>): string
 }
 
 export function fileEntryExtensionLabel(entry: Pick<FileEntry, 'filename'>): string {
-  return filenameExtension(entry.filename)?.slice(0, 5).toUpperCase() ?? '';
+  const ext = filenameExtension(entry.filename);
+  if (!ext) return '';
+  if (ext.toLowerCase() === 'miniapp') return 'MINIAPP';
+  return ext.slice(0, 5).toUpperCase();
 }
 
 export type FileEntryKind = 'audio' | 'document' | 'html' | 'image' | 'markdown' | 'text';

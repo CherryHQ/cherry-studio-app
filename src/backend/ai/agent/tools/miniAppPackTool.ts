@@ -26,8 +26,10 @@ import {
 import { safeParseJson } from '@/shared/utils/safeParseJson';
 import { sha256Hex } from '@/shared/utils/sha256';
 
+import type { ManagedFileResolver } from '../resources/managedFileResolver';
 import type { RuntimeJsonValue, RuntimeTool, RuntimeToolResult } from '../runtime';
 import { toolValidationError, toRuntimeInputSchema } from './runtimeToolSchema';
+import type { WorkspaceFileAccess } from './workspaceFileAccess';
 
 export const MINI_APP_PACK_TOOL_NAME = 'mini_app_pack';
 export const MINI_APP_MEDIA_TYPE = 'application/vnd.cherry-studio.miniapp+zip';
@@ -35,17 +37,31 @@ export const MINI_APP_MEDIA_TYPE = 'application/vnd.cherry-studio.miniapp+zip';
 const MAX_PACK_FILES = 64;
 const MAX_SINGLE_TEXT_FILE_BYTES = 1_048_576;
 
-const fileEntrySchema = z.strictObject({
-  path: z
-    .string()
-    .trim()
-    .min(1)
-    .max(256)
-    .describe(
-      'Relative POSIX package path such as manifest.json, index.html, style.css, app.js, or a static icon.svg (xmlns="http://www.w3.org/2000/svg", viewBox="0 0 64 64").',
-    ),
-  content: z.string().describe('UTF-8 file content.'),
-});
+const fileEntrySchema = z
+  .strictObject({
+    path: z
+      .string()
+      .trim()
+      .min(1)
+      .max(256)
+      .describe(
+        'Relative POSIX package path such as manifest.json, index.html, style.css, app.js, or a static icon.svg (xmlns="http://www.w3.org/2000/svg", viewBox="0 0 64 64").',
+      ),
+    content: z
+      .string()
+      .optional()
+      .describe('Inline UTF-8 file content. Provide either content or file_entry_id, not both.'),
+    file_entry_id: z
+      .uuid()
+      .optional()
+      .describe(
+        'Managed fileEntryId from write_file or this conversation/workspace. Preferred for large multi-file apps so you do not re-emit large code inline.',
+      ),
+  })
+  .refine(
+    (item) => (item.content !== undefined) !== (item.file_entry_id !== undefined),
+    'Provide exactly one of content or file_entry_id for each package file.',
+  );
 
 export const miniAppPackInputSchema = z.strictObject({
   files: z
@@ -85,6 +101,11 @@ export type MiniAppPackFilesPort = {
 
 export type MiniAppPackStorePort = Pick<FileMiniAppStore, 'getRecord'>;
 
+export type MiniAppPackSourceFilesPort = {
+  access: Pick<WorkspaceFileAccess, 'resolveRead'>;
+  resolver: Pick<ManagedFileResolver, 'resolveAvailable' | 'readAsBytes'>;
+};
+
 const defaultFilesPort: MiniAppPackFilesPort = {
   createFileEntry: (input, signal) => fileContent.createFileEntry(input, signal),
   findActiveByName: (folderId, name) => fileLibraryService.findActiveFileByName(folderId, name),
@@ -113,13 +134,14 @@ export function createMiniAppPackTool(
   filesPort: MiniAppPackFilesPort = defaultFilesPort,
   workspaceFolderId?: string | null,
   miniAppStore: MiniAppPackStorePort | undefined = new FileMiniAppStore(),
+  sourceFiles?: MiniAppPackSourceFilesPort,
 ): RuntimeTool {
   return {
     ref: { source: 'builtin', capabilityId: MINI_APP_PACK_TOOL_NAME },
     providerName: MINI_APP_PACK_TOOL_NAME,
     displayName: 'Pack MiniApp',
     description:
-      'Validate and package a Cherry Studio MiniApp (manifest.json, index.html, static icon.svg with xmlns="http://www.w3.org/2000/svg" and viewBox="0 0 64 64", and optional relative CSS/JS assets) into a standard installable .miniapp archive. Automatically overwrites the previous archive for the same app so only the latest version is kept.',
+      'Validate and package a Cherry Studio MiniApp (manifest.json, index.html, static icon.svg with xmlns="http://www.w3.org/2000/svg" and viewBox="0 0 64 64", and optional relative CSS/JS assets) into a standard installable .miniapp archive. Each file accepts either inline content or an authorized file_entry_id from write_file (preferred for large multi-file apps). Automatically overwrites the previous archive for the same app so only the latest version is kept.',
     inputSchema: toRuntimeInputSchema(miniAppPackInputSchema),
     approval: 'auto',
     async execute({ input, signal }) {
@@ -131,9 +153,6 @@ export function createMiniAppPackTool(
       const fileMap = new Map<string, Uint8Array>();
       let totalBytes = 0;
       for (const item of parsed.data.files) {
-        if (item.content.includes('\0')) {
-          return invalid('invalid_file', `File "${item.path}" contains NUL characters.`);
-        }
         const safePath = normalizePackagePath(item.path);
         if (!safePath) {
           return invalid('invalid_path', `Unsafe or reserved package path: ${item.path}`);
@@ -141,12 +160,60 @@ export function createMiniAppPackTool(
         if (fileMap.has(safePath)) {
           return invalid('duplicate_path', `Duplicate package file path: ${safePath}`);
         }
-        const bytes = utf8Encoder.encode(item.content);
-        if (bytes.byteLength > MAX_SINGLE_TEXT_FILE_BYTES) {
-          return invalid(
-            'file_too_large',
-            `File "${safePath}" exceeds the 1 MiB per-file authoring limit.`,
-          );
+
+        let bytes: Uint8Array;
+        if (item.file_entry_id !== undefined) {
+          if (!sourceFiles) {
+            return invalid(
+              'unavailable',
+              'Managed file references are unavailable in this runtime.',
+            );
+          }
+          let resolvedId: FileEntryId;
+          try {
+            resolvedId = await sourceFiles.access.resolveRead({
+              file_entry_id: item.file_entry_id,
+            });
+          } catch (error) {
+            return invalid(
+              'unauthorized_file',
+              error instanceof Error ? error.message : 'File is not accessible in this turn.',
+            );
+          }
+          signal.throwIfAborted();
+          const fact = (await sourceFiles.resolver.resolveAvailable([resolvedId])).get(resolvedId);
+          if (!fact) {
+            return invalid(
+              'file_not_found',
+              `Referenced file "${item.path}" (${item.file_entry_id}) is unavailable.`,
+            );
+          }
+          const loaded = await sourceFiles.resolver.readAsBytes(fact, signal);
+          if (!loaded) {
+            return invalid(
+              'file_unavailable',
+              `Could not read bytes for "${item.path}" (${item.file_entry_id}).`,
+            );
+          }
+          if (loaded.byteLength > MINI_APP_LIMITS.maxIconBytes) {
+            return invalid(
+              'file_too_large',
+              `File "${safePath}" exceeds the 5 MiB per-file limit.`,
+            );
+          }
+          bytes = loaded;
+        } else {
+          const content = item.content ?? '';
+          if (content.includes('\0')) {
+            return invalid('invalid_file', `File "${item.path}" contains NUL characters.`);
+          }
+          bytes = utf8Encoder.encode(content);
+          if (bytes.byteLength > MAX_SINGLE_TEXT_FILE_BYTES) {
+            return invalid(
+              'file_too_large',
+              `File "${safePath}" exceeds the 1 MiB per-file authoring limit.`,
+            );
+          }
         }
         totalBytes += bytes.byteLength;
         if (totalBytes > MINI_APP_LIMITS.maxExtractedBytes) {

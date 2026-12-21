@@ -173,7 +173,7 @@ export function MiniAppDetailSheet({
         <SheetContent layout="sections">
           <Inline align="center" gap="item">
             <MiniAppIcon iconDataUrl={app.iconDataUrl} name={appName} variant="header" />
-            <ContentStack gap="compact">
+            <ContentStack gap="compact" size="remaining">
               <Inline align="center" gap="compact" wrap>
                 <Badge label={`v${app.manifest.version}`} />
                 {app.pinned ? <Badge label={t('miniApps.detail.pinned')} tone="positive" /> : null}
