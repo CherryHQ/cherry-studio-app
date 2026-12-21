@@ -1211,13 +1211,16 @@ export function planChangedChecks(
           p === 'src/shared/data/types/builtInToolNames.ts' ||
           p === 'src/shared/data/types/builtInToolTitles.ts' ||
           p === 'src/shared/data/types/agentAvatar.ts' ||
+          p === 'src/shared/contracts/agent/textReferences.ts' ||
           p === 'src/backend/ai/agent/host/builtInSkillOffers.ts' ||
+          p === 'src/backend/ai/agent/tools/builtInToolRegistry.ts' ||
           p === 'src/backend/data/storage/storageResources.ts' ||
           p === 'src/shared/contracts/diagnostics.ts' ||
           p === 'packages/avatar-motion/src/schema/container.ts' ||
           p === 'src/backend/services/backup/backupResources.ts' ||
           p === 'src/backend/services/backup/backupFormat.ts' ||
           p === 'src/frontend/components/Message/parts/artifactRegistry.tsx' ||
+          p === 'src/frontend/components/Message/parts/tools/builtInTool/definitions.ts' ||
           p === 'src/frontend/components/FileEntryPreview/utils/fileEntryPresentation.ts' ||
           p.startsWith('src/frontend/appShell/navigationShell/') ||
           p.startsWith('src/frontend/features/'),

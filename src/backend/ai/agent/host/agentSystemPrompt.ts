@@ -1,11 +1,7 @@
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
 import type { LanguageVarious } from '@/shared/data/preference';
 import { type AgentMode, DEFAULT_AGENT_MODE } from '@/shared/data/types/agent';
-import {
-  OFFICE_AUTHORING_TOOL_NAMES,
-  WEB_FETCH_TOOL_NAME,
-  WEB_SEARCH_TOOL_NAME,
-} from '@/shared/data/types/builtInToolNames';
+import { builtInToolsWithPromptRole } from '@/shared/data/types/builtInTool';
 
 import type { ManagedFileFact } from '../resources/managedFileResolver';
 import type { RuntimeTool } from '../runtime';
@@ -37,20 +33,9 @@ You operate inside Cherry Studio Mobile. Runtime and application capability rule
 - Follow tool descriptions and input schemas. Report failures and partial results honestly; never invent actions, results, citations, files, links or device state.
 - Lead with the result; keep responses easy to read on a phone.`;
 
-const CITABLE_WEB_TOOL_NAMES = new Set([WEB_SEARCH_TOOL_NAME, WEB_FETCH_TOOL_NAME]);
-const OFFICE_TOOL_NAMES = new Set([
-  ...OFFICE_AUTHORING_TOOL_NAMES,
-  'inspect_office_file',
-  'read_office_content',
-  'edit_document',
-  'edit_workbook',
-  'edit_presentation',
-]);
-const MANAGED_FILE_TOOL_NAMES = new Set([
-  WRITE_FILE_TOOL_NAME,
-  EDIT_FILE_TOOL_NAME,
-  ...OFFICE_TOOL_NAMES,
-]);
+const CITABLE_WEB_TOOL_NAMES = builtInToolsWithPromptRole('citableWeb');
+const OFFICE_TOOL_NAMES = builtInToolsWithPromptRole('office');
+const MANAGED_FILE_TOOL_NAMES = builtInToolsWithPromptRole('managedFile');
 
 const MINIMAL_CHAT_RULES = `# Cherry Studio Mobile Runtime
 

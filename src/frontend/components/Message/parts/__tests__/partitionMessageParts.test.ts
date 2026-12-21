@@ -147,6 +147,38 @@ describe('partitionMessageParts', () => {
     ]);
   });
 
+  test('places aliased built-in tools by canonical capability id', () => {
+    const pendingImage = {
+      type: 'dynamic-tool',
+      toolName: 'generate_image_alias',
+      toolRef: { source: 'builtin', capabilityId: 'generate_image' },
+      toolCallId: 'image-aliased',
+      state: 'input-available',
+      input: { prompt: 'A cat' },
+    } as const;
+    const agentUpdate = {
+      type: 'dynamic-tool',
+      toolName: 'agent_update_alias',
+      toolRef: { source: 'builtin', capabilityId: 'agent_update' },
+      toolCallId: 'agent-aliased',
+      state: 'output-available',
+      input: {},
+      output: {},
+    } as const;
+    const officeScript = {
+      type: 'dynamic-tool',
+      toolName: 'run_office_script_alias',
+      toolRef: { source: 'builtin', capabilityId: 'run_office_script' },
+      toolCallId: 'office-aliased',
+      state: 'output-available',
+      input: {},
+      output: {},
+    } as const;
+    const partition = partitionMessageParts([pendingImage, agentUpdate, officeScript]);
+    expect(partition.body.map(({ part }) => part)).toEqual([pendingImage, agentUpdate]);
+    expect(partition.process.map(({ part }) => part)).toEqual([officeScript]);
+  });
+
   test('keeps adaptation receipts visible outside the collapsed process with or without model prose', () => {
     const receipt = tool('adapt_skill');
     for (const parts of [
