@@ -12,7 +12,7 @@ import {
   type ChatTarget,
   useLocalChat,
 } from '@/frontend/appShell/navigation/chat';
-import { fileEntryPreviewKind, useResolvedFile } from '@/frontend/components/FileEntryPreview';
+import { resolveFilePresentation, useResolvedFile } from '@/frontend/components/FileEntryPreview';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import { type FileEntryId, FileEntryIdSchema } from '@/shared/data/types/file';
 
@@ -155,15 +155,15 @@ function FileViewerContent({
   imageEditRequestId?: string;
   sourceChat?: ChatTarget;
 }) {
-  const kind = fileEntryPreviewKind(file.entry);
-  return kind === 'image' ? (
+  const { kind, viewer } = resolveFilePresentation(file.entry);
+  return viewer === 'image' ? (
     <FileImageViewer
       file={file}
       imageEditRequestId={imageEditRequestId}
       key={`${file.entry.updatedAt}:${file.uri}`}
       sourceChat={sourceChat}
     />
-  ) : kind === 'document' || kind === 'audio' ? (
+  ) : viewer === 'document' ? (
     <FileDocumentViewer file={file} sourceChat={sourceChat} key={file.entry.id} />
   ) : (
     <FileTextViewer
