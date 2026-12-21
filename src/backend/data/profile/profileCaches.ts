@@ -1,13 +1,15 @@
 import { Directory, Paths } from 'expo-file-system';
 
 import {
+  CACHE_ROOT_TEMP_RESOURCES,
+  type CacheRootTempResource,
   PROFILE_RESET_CACHE_DIRECTORIES,
   STORAGE_GENERATION_CACHE_DIRECTORIES,
 } from '@/backend/data/storage/storageResources';
 
-const UUID = '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}';
-const TEMPORARY_DIRECTORY = new RegExp(`^(?:backup-schema|deepseek-import)-${UUID}$`);
-const TEMPORARY_FILE = new RegExp(`^(?:mcp-${UUID}|deepseek-(?:asr|speech)-${UUID}\\.wav)$`);
+const PROFILE_RESET_ROOT_ENTRIES: readonly CacheRootTempResource[] = Object.values(
+  CACHE_ROOT_TEMP_RESOURCES,
+).filter((resource) => resource.resetOnProfileChange);
 
 function deleteCacheDirectories(names: readonly string[]): void {
   for (const name of names) {
@@ -25,7 +27,13 @@ export function resetStorageGenerationCaches(): void {
 export function resetProfileCaches(): void {
   deleteCacheDirectories(PROFILE_RESET_CACHE_DIRECTORIES);
   for (const entry of Paths.cache.list()) {
-    const pattern = entry instanceof Directory ? TEMPORARY_DIRECTORY : TEMPORARY_FILE;
-    if (pattern.test(entry.name)) entry.delete();
+    const entryKind = entry instanceof Directory ? 'directory' : 'file';
+    if (
+      PROFILE_RESET_ROOT_ENTRIES.some(
+        (spec) => spec.kind === entryKind && spec.profileResetPattern.test(entry.name),
+      )
+    ) {
+      entry.delete();
+    }
   }
 }

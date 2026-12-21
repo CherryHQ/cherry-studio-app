@@ -1,10 +1,41 @@
 import type { CherryIpState } from '@cherrystudio/cherry-avatar';
 import { useEffect, useMemo, useState } from 'react';
 
+import type { ConversationSnapshot } from '@/frontend/appShell/conversation';
 import { deriveCherryIpStateFromMessage } from '@/frontend/components/Avatar/utils/deriveCherryIpState';
+import { isToolMessagePart } from '@/frontend/components/Message/parts/tools/toolPartState';
 import type { CherryMessagePart, MessageStatus } from '@/shared/data/types/message';
 
 const CHERRY_IP_SUCCESS_HOLD_MS = 3500;
+
+function isWaitingExecutionState(state: ConversationSnapshot['executions'][number]['state']) {
+  return state === 'awaiting-input' || state === 'awaiting-approval';
+}
+
+/**
+ * Determines whether a live assistant message is paused on a pending interaction
+ * or awaiting execution state, avoiding cross-talk across parallel or historic turns.
+ */
+export function isAssistantMessageWaiting(
+  message: { id: string; status: MessageStatus; parts?: readonly CherryMessagePart[] } | undefined,
+  snapshot: Pick<ConversationSnapshot, 'executions' | 'interactions' | 'liveMessages'>,
+): boolean {
+  if (!message || message.status !== 'pending') return false;
+  const toolCallIds = new Set(
+    (message.parts ?? []).flatMap((part) => (isToolMessagePart(part) ? [part.toolCallId] : [])),
+  );
+  if (
+    toolCallIds.size > 0 &&
+    snapshot.interactions.some(
+      (interaction) => interaction.state === 'pending' && toolCallIds.has(interaction.id),
+    )
+  ) {
+    return true;
+  }
+  const isLiveMessage = snapshot.liveMessages.some((entry) => entry.display.id === message.id);
+  if (!isLiveMessage || snapshot.executions.length === 0) return false;
+  return snapshot.executions.every((execution) => isWaitingExecutionState(execution.state));
+}
 
 /**
  * Derives live Cherry IP avatar animation state and active flag for a single
@@ -14,6 +45,7 @@ export function useCherryIpMessageState(
   messageId: string,
   status: MessageStatus,
   parts: readonly CherryMessagePart[] | undefined,
+  executionWaiting = false,
 ): { animated: boolean; cherryState: CherryIpState } {
   const isTurnActive = status === 'pending';
   const [completion, setCompletion] = useState(() => ({
@@ -53,8 +85,15 @@ export function useCherryIpMessageState(
   }, [completion.justCompleted, messageId]);
 
   const cherryState = useMemo(
-    () => deriveCherryIpStateFromMessage(status, parts, completion.justCompleted, isTurnActive),
-    [status, parts, completion.justCompleted, isTurnActive],
+    () =>
+      deriveCherryIpStateFromMessage(
+        status,
+        parts,
+        completion.justCompleted,
+        isTurnActive,
+        executionWaiting,
+      ),
+    [status, parts, completion.justCompleted, isTurnActive, executionWaiting],
   );
 
   return {

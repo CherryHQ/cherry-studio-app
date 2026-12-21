@@ -22,12 +22,14 @@ export type DurableStorageResource = {
   readonly legacyCleanup: boolean;
 };
 
+export type CacheRestoreResetMode = 'generic' | 'custom' | 'none';
+
 export type CacheStorageResource = {
   readonly kind: 'cache';
   readonly name: string;
   readonly category: CacheStorageCategoryId | null;
   readonly resetOnProfileChange: boolean;
-  readonly resetOnStorageRestore: boolean;
+  readonly restoreReset: CacheRestoreResetMode;
   readonly clear:
     | { readonly kind: 'protected' }
     | {
@@ -36,6 +38,55 @@ export type CacheStorageResource = {
         readonly preserveActiveDiagnosticRoot?: true;
       };
 };
+
+export type CacheRootTempResource = {
+  readonly kind: 'directory' | 'file';
+  readonly clearPattern: RegExp;
+  readonly profileResetPattern: RegExp;
+  readonly leases: readonly StorageLeaseKind[];
+  readonly resetOnProfileChange: boolean;
+};
+
+const CACHE_TEMP_UUID = '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}';
+
+/** Single source of truth for generated top-level entries directly inside `Paths.cache`. */
+export const CACHE_ROOT_TEMP_RESOURCES = {
+  deepseekImport: {
+    kind: 'directory',
+    clearPattern: /^deepseek-import-[\da-f-]+$/i,
+    profileResetPattern: new RegExp(`^deepseek-import-${CACHE_TEMP_UUID}$`),
+    leases: ['deepseek-import', 'download'],
+    resetOnProfileChange: true,
+  },
+  deepseekAsr: {
+    kind: 'file',
+    clearPattern: /^deepseek-asr-[\da-f-]+\.wav$/i,
+    profileResetPattern: new RegExp(`^deepseek-asr-${CACHE_TEMP_UUID}\\.wav$`),
+    leases: ['voice'],
+    resetOnProfileChange: true,
+  },
+  deepseekSpeech: {
+    kind: 'file',
+    clearPattern: new RegExp(`^deepseek-speech-${CACHE_TEMP_UUID}\\.wav$`),
+    profileResetPattern: new RegExp(`^deepseek-speech-${CACHE_TEMP_UUID}\\.wav$`),
+    leases: ['voice'],
+    resetOnProfileChange: true,
+  },
+  mcpTempFile: {
+    kind: 'file',
+    clearPattern: new RegExp(`^mcp-${CACHE_TEMP_UUID}$`, 'i'),
+    profileResetPattern: new RegExp(`^mcp-${CACHE_TEMP_UUID}$`),
+    leases: ['file-import', 'storage-gate'],
+    resetOnProfileChange: true,
+  },
+  backupSchema: {
+    kind: 'directory',
+    clearPattern: /^backup-schema-[\da-f-]{36}$/i,
+    profileResetPattern: new RegExp(`^backup-schema-${CACHE_TEMP_UUID}$`),
+    leases: ['backup', 'storage-gate'],
+    resetOnProfileChange: true,
+  },
+} as const satisfies Record<string, CacheRootTempResource>;
 
 export type AllowlistedTempCacheSpec = {
   readonly name: string;
@@ -117,7 +168,7 @@ export const CACHE_STORAGE_RESOURCES = {
     name: 'DocumentExport',
     category: null,
     resetOnProfileChange: true,
-    resetOnStorageRestore: true,
+    restoreReset: 'generic',
     clear: { kind: 'allowlisted', leases: ['document-export', 'download'] },
   },
   documentExportStitch: {
@@ -125,7 +176,7 @@ export const CACHE_STORAGE_RESOURCES = {
     name: 'DocumentExportStitch',
     category: null,
     resetOnProfileChange: true,
-    resetOnStorageRestore: false,
+    restoreReset: 'none',
     clear: { kind: 'allowlisted', leases: ['document-export'] },
   },
   htmlConversion: {
@@ -133,7 +184,7 @@ export const CACHE_STORAGE_RESOURCES = {
     name: 'HtmlConversion',
     category: null,
     resetOnProfileChange: true,
-    resetOnStorageRestore: false,
+    restoreReset: 'none',
     clear: { kind: 'allowlisted', leases: ['document-export'] },
   },
   imageExports: {
@@ -141,7 +192,7 @@ export const CACHE_STORAGE_RESOURCES = {
     name: 'ImageExports',
     category: null,
     resetOnProfileChange: true,
-    resetOnStorageRestore: false,
+    restoreReset: 'none',
     clear: { kind: 'allowlisted', leases: ['document-export'] },
   },
   fileExports: {
@@ -149,7 +200,7 @@ export const CACHE_STORAGE_RESOURCES = {
     name: 'FileExports',
     category: null,
     resetOnProfileChange: true,
-    resetOnStorageRestore: true,
+    restoreReset: 'generic',
     clear: { kind: 'allowlisted', leases: ['document-export', 'agent-working-storage'] },
   },
   officeJobs: {
@@ -157,7 +208,7 @@ export const CACHE_STORAGE_RESOURCES = {
     name: 'OfficeJobs',
     category: null,
     resetOnProfileChange: true,
-    resetOnStorageRestore: false,
+    restoreReset: 'none',
     clear: {
       kind: 'allowlisted',
       leases: ['document-export', 'agent-working-storage', 'storage-gate'],
@@ -168,7 +219,7 @@ export const CACHE_STORAGE_RESOURCES = {
     name: 'WecomFiles',
     category: null,
     resetOnProfileChange: true,
-    resetOnStorageRestore: true,
+    restoreReset: 'generic',
     clear: {
       kind: 'allowlisted',
       leases: ['document-export', 'agent-working-storage', 'download'],
@@ -179,7 +230,7 @@ export const CACHE_STORAGE_RESOURCES = {
     name: 'TextExports',
     category: null,
     resetOnProfileChange: true,
-    resetOnStorageRestore: false,
+    restoreReset: 'none',
     clear: { kind: 'protected' },
   },
 
@@ -189,7 +240,7 @@ export const CACHE_STORAGE_RESOURCES = {
     name: 'SshTransfers',
     category: null,
     resetOnProfileChange: true,
-    resetOnStorageRestore: false,
+    restoreReset: 'none',
     clear: { kind: 'allowlisted', leases: ['ssh', 'storage-gate'] },
   },
   sshPreviews: {
@@ -197,7 +248,7 @@ export const CACHE_STORAGE_RESOURCES = {
     name: 'SshPreviews',
     category: 'files',
     resetOnProfileChange: true,
-    resetOnStorageRestore: false,
+    restoreReset: 'none',
     clear: { kind: 'protected' },
   },
 
@@ -207,7 +258,7 @@ export const CACHE_STORAGE_RESOURCES = {
     name: 'ModelImages',
     category: null,
     resetOnProfileChange: true,
-    resetOnStorageRestore: false,
+    restoreReset: 'none',
     clear: { kind: 'allowlisted', leases: ['agent-working-storage', 'storage-gate'] },
   },
   imageEdits: {
@@ -215,7 +266,7 @@ export const CACHE_STORAGE_RESOURCES = {
     name: 'ImageEdits',
     category: null,
     resetOnProfileChange: true,
-    resetOnStorageRestore: false,
+    restoreReset: 'none',
     clear: { kind: 'allowlisted', leases: ['storage-gate'] },
   },
   imagePicker: {
@@ -223,7 +274,7 @@ export const CACHE_STORAGE_RESOURCES = {
     name: 'ImagePicker',
     category: null,
     resetOnProfileChange: true,
-    resetOnStorageRestore: false,
+    restoreReset: 'none',
     clear: { kind: 'allowlisted', leases: ['file-import'] },
   },
   documentPicker: {
@@ -231,7 +282,7 @@ export const CACHE_STORAGE_RESOURCES = {
     name: 'DocumentPicker',
     category: null,
     resetOnProfileChange: true,
-    resetOnStorageRestore: false,
+    restoreReset: 'none',
     clear: { kind: 'allowlisted', leases: ['backup', 'file-import'] },
   },
   imageManipulator: {
@@ -239,7 +290,7 @@ export const CACHE_STORAGE_RESOURCES = {
     name: 'ImageManipulator',
     category: null,
     resetOnProfileChange: true,
-    resetOnStorageRestore: false,
+    restoreReset: 'none',
     clear: { kind: 'allowlisted', leases: [] },
   },
   pdfText: {
@@ -247,7 +298,7 @@ export const CACHE_STORAGE_RESOURCES = {
     name: 'PdfText',
     category: null,
     resetOnProfileChange: true,
-    resetOnStorageRestore: false,
+    restoreReset: 'custom',
     clear: { kind: 'allowlisted', leases: [] },
   },
   deepseekFiles: {
@@ -255,7 +306,7 @@ export const CACHE_STORAGE_RESOURCES = {
     name: 'DeepseekFiles',
     category: null,
     resetOnProfileChange: true,
-    resetOnStorageRestore: true,
+    restoreReset: 'generic',
     clear: { kind: 'allowlisted', leases: ['agent-working-storage'] },
   },
   mcpToolCatalog: {
@@ -263,7 +314,7 @@ export const CACHE_STORAGE_RESOURCES = {
     name: 'mcp-tool-catalog',
     category: null,
     resetOnProfileChange: true,
-    resetOnStorageRestore: true,
+    restoreReset: 'generic',
     clear: { kind: 'allowlisted', leases: [] },
   },
 
@@ -273,7 +324,7 @@ export const CACHE_STORAGE_RESOURCES = {
     name: 'backups',
     category: null,
     resetOnProfileChange: true,
-    resetOnStorageRestore: false,
+    restoreReset: 'none',
     clear: { kind: 'allowlisted', leases: ['backup', 'storage-gate'] },
   },
   skillStaging: {
@@ -281,7 +332,7 @@ export const CACHE_STORAGE_RESOURCES = {
     name: 'SkillStaging',
     category: null,
     resetOnProfileChange: true,
-    resetOnStorageRestore: false,
+    restoreReset: 'none',
     clear: { kind: 'allowlisted', leases: ['skill-staging', 'storage-gate'] },
   },
   diagnostics: {
@@ -289,7 +340,7 @@ export const CACHE_STORAGE_RESOURCES = {
     name: 'Diagnostics',
     category: null,
     resetOnProfileChange: true,
-    resetOnStorageRestore: false,
+    restoreReset: 'none',
     clear: { kind: 'allowlisted', leases: [], preserveActiveDiagnosticRoot: true },
   },
   diagnosticScreenshots: {
@@ -297,7 +348,7 @@ export const CACHE_STORAGE_RESOURCES = {
     name: DIAGNOSTIC_SCREENSHOT_DIRECTORY,
     category: null,
     resetOnProfileChange: true,
-    resetOnStorageRestore: false,
+    restoreReset: 'none',
     clear: { kind: 'protected' },
   },
 
@@ -307,7 +358,7 @@ export const CACHE_STORAGE_RESOURCES = {
     name: 'FilePreviewImages',
     category: 'conversations',
     resetOnProfileChange: true,
-    resetOnStorageRestore: false,
+    restoreReset: 'custom',
     clear: { kind: 'protected' },
   },
   filePreview: {
@@ -315,7 +366,7 @@ export const CACHE_STORAGE_RESOURCES = {
     name: 'FilePreview',
     category: 'conversations',
     resetOnProfileChange: false,
-    resetOnStorageRestore: false,
+    restoreReset: 'none',
     clear: { kind: 'protected' },
   },
   filePreviews: {
@@ -323,7 +374,7 @@ export const CACHE_STORAGE_RESOURCES = {
     name: 'FilePreviews',
     category: null,
     resetOnProfileChange: true,
-    resetOnStorageRestore: false,
+    restoreReset: 'none',
     clear: { kind: 'protected' },
   },
   remoteAgentAvatars: {
@@ -331,7 +382,7 @@ export const CACHE_STORAGE_RESOURCES = {
     name: 'RemoteAgentAvatars',
     category: 'conversations',
     resetOnProfileChange: true,
-    resetOnStorageRestore: false,
+    restoreReset: 'none',
     clear: { kind: 'protected' },
   },
   remoteAttachments: {
@@ -339,7 +390,7 @@ export const CACHE_STORAGE_RESOURCES = {
     name: 'RemoteAttachments',
     category: 'files',
     resetOnProfileChange: true,
-    resetOnStorageRestore: false,
+    restoreReset: 'none',
     clear: { kind: 'protected' },
   },
   agentBrowserCache: {
@@ -347,7 +398,7 @@ export const CACHE_STORAGE_RESOURCES = {
     name: 'AgentBrowserCache',
     category: 'browserData',
     resetOnProfileChange: false,
-    resetOnStorageRestore: false,
+    restoreReset: 'none',
     clear: { kind: 'protected' },
   },
   avatarMotionCache: {
@@ -355,7 +406,7 @@ export const CACHE_STORAGE_RESOURCES = {
     name: AVATAR_MOTION_CACHE_DIRECTORY,
     category: 'conversations',
     resetOnProfileChange: true,
-    resetOnStorageRestore: true,
+    restoreReset: 'generic',
     clear: { kind: 'protected' },
   },
 } as const satisfies Record<string, CacheStorageResource>;
@@ -367,7 +418,7 @@ export const LEGACY_CLEANUP_STORAGE_SUBDIRS: readonly (readonly [string, ...stri
   durableEntries.flatMap((resource) => (resource.legacyCleanup ? [resource.segments] : []));
 
 export const STORAGE_GENERATION_CACHE_DIRECTORIES: readonly string[] = cacheEntries.flatMap(
-  (resource) => (resource.resetOnStorageRestore ? [resource.name] : []),
+  (resource) => (resource.restoreReset === 'generic' ? [resource.name] : []),
 );
 
 export const PROFILE_RESET_CACHE_DIRECTORIES: readonly string[] = cacheEntries.flatMap(

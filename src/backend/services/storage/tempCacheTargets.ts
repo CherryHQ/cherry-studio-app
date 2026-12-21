@@ -1,6 +1,7 @@
 import {
   ALLOWLISTED_TEMP_CACHE_SPECS,
   type AllowlistedTempCacheSpec,
+  CACHE_ROOT_TEMP_RESOURCES,
 } from '@/backend/data/storage/storageResources';
 import type { StorageLeaseKind } from '@/shared/contracts/storage';
 
@@ -21,27 +22,13 @@ export const TEMP_CACHE_DIRECTORY_SPECS: readonly TempCacheDirectorySpec[] =
   ALLOWLISTED_TEMP_CACHE_SPECS;
 
 /**
- * Explicit allowlist of top-level generated temp entries directly inside `Paths.cache`.
+ * Explicit allowlist of top-level generated temp entries directly inside `Paths.cache`,
+ * derived from `CACHE_ROOT_TEMP_RESOURCES`.
  */
-export const TEMP_CACHE_ROOT_ENTRY_SPECS: readonly TempCacheRootEntrySpec[] = [
-  {
-    pattern: /^deepseek-import-[\da-f-]+$/i,
-    kind: 'directory',
-    leases: ['deepseek-import', 'download'],
-  },
-  {
-    pattern: /^deepseek-asr-[\da-f-]+\.wav$/i,
-    kind: 'file',
-    leases: ['voice'],
-  },
-  {
-    pattern: /^mcp-[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i,
-    kind: 'file',
-    leases: ['file-import', 'storage-gate'],
-  },
-  {
-    pattern: /^backup-schema-[\da-f-]{36}$/i,
-    kind: 'directory',
-    leases: ['backup', 'storage-gate'],
-  },
-];
+export const TEMP_CACHE_ROOT_ENTRY_SPECS: readonly TempCacheRootEntrySpec[] = Object.values(
+  CACHE_ROOT_TEMP_RESOURCES,
+).map((resource) => ({
+  pattern: resource.clearPattern,
+  kind: resource.kind,
+  leases: resource.leases,
+}));
