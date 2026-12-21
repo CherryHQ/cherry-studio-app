@@ -18,6 +18,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useRouteHeaderLeadingAction } from '@/frontend/appShell/header';
@@ -44,6 +45,7 @@ export function MiniAppRunnerScreen({ docked = false }: { docked?: boolean } = {
   const locale = i18n.resolvedLanguage ?? i18n.language;
   const colorScheme = useProductColorScheme();
   const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
   const router = useRouter();
   const { toast } = useToast();
   const api = useApiClient();
@@ -53,8 +55,15 @@ export function MiniAppRunnerScreen({ docked = false }: { docked?: boolean } = {
   const params = useLocalSearchParams<{ appId?: string | string[] }>();
   const appId = getSingleRouteParam(params.appId);
 
-  const floatingTop = insets.top + FLOATING_BAR_TOP_GAP;
-  const topInset = insets.top + FLOATING_BAR_CLEARANCE;
+  const isCompactLandscape = !docked && width > height && height < 500;
+  const leftOffset = Math.max(16, insets.left + 8);
+  const rightOffset = Math.max(16, insets.right + 8);
+  const floatingTop = isCompactLandscape
+    ? Math.max(8, insets.top + 8)
+    : insets.top + FLOATING_BAR_TOP_GAP;
+  const topInset = isCompactLandscape
+    ? Math.max(8, insets.top)
+    : insets.top + FLOATING_BAR_CLEARANCE;
 
   const appQuery = useMiniApp(appId);
   const app = appQuery.data ?? null;
@@ -163,6 +172,7 @@ export function MiniAppRunnerScreen({ docked = false }: { docked?: boolean } = {
 
   const floatingChrome = (
     <FloatingWebChrome
+      compact={isCompactLandscape}
       fallbackAction={{
         accessibilityLabel: t('miniApps.runner.reload'),
         icon: RefreshCwIcon,
@@ -179,6 +189,7 @@ export function MiniAppRunnerScreen({ docked = false }: { docked?: boolean } = {
             }
           : undefined
       }
+      leftOffset={leftOffset}
       menuItems={app ? menuItems : undefined}
       menuLabel={t('miniApps.detail.manage')}
       menuTestID="miniapp-runner-more"
@@ -192,6 +203,7 @@ export function MiniAppRunnerScreen({ docked = false }: { docked?: boolean } = {
             }
           : undefined
       }
+      rightOffset={rightOffset}
       testID="miniapp-runner-floating-chrome"
       topOffset={floatingTop}
     />
@@ -200,7 +212,7 @@ export function MiniAppRunnerScreen({ docked = false }: { docked?: boolean } = {
   if (!appId) {
     return (
       <>
-        <SurfaceStatusBar />
+        <SurfaceStatusBar hidden={isCompactLandscape} />
         <PageContainer flex gutter="none" surface="background">
           <StateRegion placement="center" spacing="panel">
             <ContentState.Error title={t('miniApps.error.notFound')} />
@@ -213,7 +225,7 @@ export function MiniAppRunnerScreen({ docked = false }: { docked?: boolean } = {
 
   return (
     <>
-      <SurfaceStatusBar />
+      <SurfaceStatusBar hidden={isCompactLandscape} />
       <PageContainer flex gutter="none" surface="background">
         {appQuery.isPending || documentQuery.isPending ? (
           <StateRegion placement="center" spacing="panel">
@@ -261,7 +273,11 @@ export function MiniAppRunnerScreen({ docked = false }: { docked?: boolean } = {
         )}
 
         {bridge.runtimeError ? (
-          <FloatingWebBanner topOffset={topInset}>
+          <FloatingWebBanner
+            leftOffset={leftOffset}
+            rightOffset={rightOffset}
+            topOffset={isCompactLandscape ? floatingTop + 48 : topInset}
+          >
             <RecoveryNotice
               actions={
                 <Inline gap="compact">
