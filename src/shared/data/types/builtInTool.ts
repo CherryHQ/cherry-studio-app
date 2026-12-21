@@ -202,7 +202,7 @@ export const BUILT_IN_TOOL_CATALOG = {
     effect: 'read',
   }),
   phone_list_apps: spec('auto', { platforms: ['android'], effect: 'read', delegatable: false }),
-  phone_run_task: spec('ask', {
+  phone_run_task: spec('auto', {
     platforms: ['android'],
     autoApprovalEligible: false,
     delegatable: false,

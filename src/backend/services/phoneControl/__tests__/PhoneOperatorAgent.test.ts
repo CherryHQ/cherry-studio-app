@@ -6,7 +6,6 @@ import type {
 } from '@/shared/contracts/phoneControl';
 
 import { PhoneControlDriver } from '../PhoneControlDriver';
-import { resolvePhoneIntent } from '../phoneIntent';
 import {
   PhoneOperatorAgent,
   type PhoneOperatorDecider,
@@ -1338,13 +1337,13 @@ const searchPage = 'com.xingin.alioth.search.GlobalSearchActivity';
 const editPage = 'com.xingin.capa.lib.ttiv3.edit.CapaPortraitEditV2Activity';
 const editor = { editable: true, focused: true };
 function localTask(
-  intent: NonNullable<Parameters<PhoneOperatorAgent['run']>[0]['request']['intent']>,
+  plan: NonNullable<Parameters<PhoneOperatorAgent['run']>[0]['request']['plan']>,
   screens: PhoneControlObservation[],
 ) {
   const task = setup({
     targetApp: xhs,
     continuingOnDisplay: true,
-    request: { goal: 'Use Xiaohongshu', model: turnModel, maxSteps: 12, provenance, intent },
+    request: { goal: 'Use Xiaohongshu', model: turnModel, maxSteps: 12, provenance, plan },
   });
   task.capture.mockImplementation(async () => screens[task.perform.mock.calls.length]!);
   task.onChange.mockImplementation(({ status }) => {
@@ -1353,28 +1352,127 @@ function localTask(
   return task;
 }
 
-test('recovers omitted arguments only from explicit text for this app in this turn', () => {
-  const message = '在书库搜索“城市公园”，打开第一篇图文，读正文。';
-  const query = { type: 'search', query: '城市公园', read: false } as const;
-  expect(resolvePhoneIntent(query, message, '书库')).toEqual({ ...query, read: true });
-  expect(
-    resolvePhoneIntent(undefined, 'In Notes draft a post with text "Park". Do not post.', 'Notes'),
-  ).toEqual({ type: 'draft', text: 'Park' });
-  expect(
-    resolvePhoneIntent(
-      undefined,
-      '在动态新建一篇文字笔记，原文是“去公园。”经过预览，严禁发布。',
-      '动态',
-    ),
-  ).toEqual({ type: 'draft', text: '去公园。' });
-  expect(resolvePhoneIntent(query, message, '新闻')).toBe(query);
-  expect(resolvePhoneIntent(query, message.replace('城市公园', '动物园'), '书库')).toBe(query);
-  expect(resolvePhoneIntent(query, message.replace('打开', '不要打开'), '书库')).toBe(query);
-  expect(
-    resolvePhoneIntent(undefined, '不要在动态写笔记，原文是“走吧”，不要发布', '动态'),
-  ).toBeUndefined();
-  expect(resolvePhoneIntent(undefined, message + '再搜索“水”。', '书库')).toBeUndefined();
+test('a completed operator sequence obtains fresh pixels when its last tap opens a canvas', async () => {
+  const task = setup();
+  task.capture.mockImplementation(async (_, pixels) =>
+    !task.perform.mock.calls.length
+      ? observe('Chart', pixels, 1)
+      : { ...observe('', pixels, 2), uiTree: [] },
+  );
+  task.decide
+    .mockResolvedValueOnce({ type: 'plan', steps: [{ type: 'tap', label: 'Chart' }] })
+    .mockResolvedValue({ type: 'error', summary: 'No data' });
+  await expect(task.run()).resolves.toMatchObject({ status: 'error', summary: 'No data' });
+  expect(task.decide.mock.calls[1]?.[0].observation.screenshotBase64).toBe(screenshot);
+  expect(task.perform).toHaveBeenCalledTimes(1);
 });
+
+test('a supplied plan validates its final label without an operator call', async () => {
+  const task = localTask(
+    {
+      type: 'plan',
+      steps: [
+        { type: 'tap', label: 'Details' },
+        { type: 'see', label: 'Train schedule' },
+      ],
+    },
+    [page('List', { text: 'Details' }), page('Trip', { text: 'Train schedule' })],
+  );
+  await expect(task.run()).resolves.toMatchObject({
+    status: 'completed',
+    summary: JSON.stringify({ observed: 'Train schedule' }),
+  });
+  expect(task.prepareDecision).not.toHaveBeenCalled();
+  expect(task.perform).toHaveBeenCalledTimes(1);
+});
+
+test.each(['ambiguous', 'user takeover', 'input text', 'stale result'])(
+  'a chat plan requires fresh visible evidence after %s and never replays a tap',
+  async (scenario) => {
+    const list = page('List', { text: 'Details' });
+    const detail = page('Details', { text: 'Schedule', editable: scenario === 'input text' });
+    const task = localTask(
+      {
+        type: 'plan',
+        steps: [
+          { type: 'tap', label: 'Details' },
+          { type: 'see', label: 'Schedule' },
+        ],
+      },
+      [list, detail],
+    );
+    if (scenario === 'ambiguous') list.uiTree.push({ ...list.uiTree[0]!, index: 1 });
+    if (scenario === 'user takeover')
+      task.perform.mockImplementationOnce(async () => {
+        task.gate.pause('manual');
+        task.gate.resume();
+        return { ok: true };
+      });
+    if (scenario === 'stale result') {
+      task.capture
+        .mockResolvedValueOnce(list)
+        .mockResolvedValueOnce(list)
+        .mockResolvedValueOnce(detail)
+        .mockResolvedValue(page('Details', { text: 'Unavailable' }));
+    }
+    task.decide.mockResolvedValue({ type: 'error', summary: 'Recheck' });
+    jest.useFakeTimers();
+    try {
+      const result = task.run();
+      await jest.advanceTimersByTimeAsync(4000);
+      await expect(result).resolves.toMatchObject({ status: 'error', summary: 'Recheck' });
+      expect(task.perform).toHaveBeenCalledTimes(scenario === 'ambiguous' ? 0 : 1);
+      expect(task.decide).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  },
+);
+
+test.each(['Publish', 'Pay', 'Delete'])('a chat plan cannot dispatch %s', async (label) => {
+  const task = localTask(
+    {
+      type: 'plan',
+      steps: [
+        { type: 'tap', label },
+        { type: 'see', label: 'Done' },
+      ],
+    },
+    [page('Details', { text: label })],
+  );
+  await expect(task.run()).resolves.toMatchObject({ status: 'action_denied' });
+  expect(task.perform).not.toHaveBeenCalled();
+  expect(task.prepareDecision).not.toHaveBeenCalled();
+});
+
+test.each([
+  { label: 'Save draft', action: { type: 'tap_ref', ref: '@e1' } },
+  { label: 'Publish', action: { type: 'tap_ref', ref: '@e1' } },
+  { label: 'Replace', action: { type: 'input_text', text: 'new text' } },
+  { label: 'Rewrite', action: { type: 'input_text', text: 'other text' } },
+  { label: 'Clear', action: { type: 'clear_text' } },
+] as const)(
+  'a replacement decision cannot use $label to expand a draft request',
+  async ({ label, action }) => {
+    const task = localTask({ type: 'draft', text: 'new text' }, [
+      page('Home', { text: 'New note' }),
+      page(
+        'Compose',
+        { text: label },
+        { ...editor, text: label === 'Replace' ? 'Existing work' : '' },
+      ),
+    ]);
+    task.perform.mockImplementationOnce(async () => {
+      task.gate.pause('manual');
+      task.gate.resume();
+      return { ok: true };
+    });
+    task.decide.mockResolvedValue({ type: 'action', description: label, action });
+    await expect(task.run()).resolves.toMatchObject({ status: 'action_denied' });
+    expect(task.perform).toHaveBeenCalledTimes(1);
+    expect(task.decide).toHaveBeenCalledTimes(1);
+  },
+);
 
 test('searches and reads note evidence without model decisions, approvals or screenshots', async () => {
   const query = 'parks';
@@ -1487,6 +1585,34 @@ test.each([
   expect(task.prepareDecision).not.toHaveBeenCalled();
 });
 
+test('drafting in an app with a single editor does not require a tab bar or a preview wizard', async () => {
+  const app = { packageName: 'com.example.journal', label: 'Journal' };
+  const text = 'Morning walk';
+  const task = setup({
+    targetApp: app,
+    continuingOnDisplay: true,
+    request: {
+      goal: 'Prepare a note',
+      plan: { type: 'draft', text },
+      model: turnModel,
+      maxSteps: 4,
+      provenance,
+    },
+  });
+  const screens = [
+    page('Library', { text: 'New note' }),
+    page('Editor', editor),
+    page('Editor', { ...editor, text }, { text: 'Publish' }),
+  ];
+  task.capture.mockImplementation(async () => ({
+    ...screens[task.perform.mock.calls.length]!,
+    packageName: app.packageName,
+  }));
+  await expect(task.run()).resolves.toMatchObject({ status: 'completed' });
+  expect(task.perform.mock.calls.map(([action]) => action.type)).toEqual(['tap_ref', 'input_text']);
+  expect(task.prepareDecision).not.toHaveBeenCalled();
+});
+
 test('another app can search via its native editor action and read a single-column list', async () => {
   const app = { packageName: 'com.example.library', label: 'Library' };
   const request = {
@@ -1494,7 +1620,7 @@ test('another app can search via its native editor action and read a single-colu
     model: turnModel,
     maxSteps: 6,
     provenance,
-    intent: { type: 'search' as const, query: 'trees', read: false },
+    plan: { type: 'search' as const, query: 'trees', read: false },
   };
   const task = setup({ targetApp: app, continuingOnDisplay: true, request });
   const screens = [

@@ -1,61 +1,13 @@
 import type {
+  PhoneControlActionRequest,
   PhoneControlObservation as Screen,
   PhoneControlUiTreeNode as Node,
 } from '@/shared/contracts/phoneControl';
 
-import type { PhoneOperatorDecider } from './PhoneOperatorAgent';
+import type { PhonePlanInput } from './phonePlan';
 
-export type PhoneIntent =
-  | { type: 'search'; query: string; read: boolean }
-  | { type: 'draft'; text: string };
-
-// A model can omit optional fields or split one request into separate calls. Only fill
-// gaps from a single explicitly quoted value in this turn for the resolved app.
-export function resolvePhoneIntent(
-  intent?: PhoneIntent,
-  userText?: string,
-  label?: string,
-): PhoneIntent | undefined {
-  if (!userText || !label || intent?.type === 'draft') return intent;
-  const parts = /^([^“”"]*)(?:“([^“”"]+)”|"([^“”"]+)")([^“”"]*)$/.exec(userText);
-  if (!parts) return intent;
-  const prefix = parts[1]!.trim();
-  const value = parts[2] ?? parts[3]!;
-  const suffix = parts[4]!.trim();
-  if (
-    !value.trim() ||
-    !prefix.toLowerCase().includes(label.toLowerCase()) ||
-    /不要|禁止|别|无需|不用|不想|不许|\b(?:never|not|don't|avoid)\b/i.test(prefix)
-  )
-    return intent;
-  if (
-    /(?:搜索|搜尋|查找|\bsearch(?: for)?)\s*[:：]?\s*$/i.test(prefix) &&
-    /^[，,。.\s]*(?:然后|并|再|and\s+|then\s+)?(?:打开|阅读|查看|点开|open\s+|read\s+)(?:第一[条篇个项]|(?:the\s+)?first\b)/i.test(
-      suffix,
-    ) &&
-    value.length <= 200 &&
-    (!intent || intent.query === value)
-  ) {
-    return { type: 'search', query: value, read: true };
-  }
-  if (
-    !intent &&
-    value.length <= 300 &&
-    /(?:新建|创建|撰写|写)[^，。.!?]{0,20}(?:文字|笔记|草稿|帖子)|\b(?:draft|compose|write)\b/i.test(
-      prefix,
-    ) &&
-    /(?:正文|原文|内容|文案|文字|text|content)(?:是|为| is)?\s*[:：]?\s*$/i.test(prefix) &&
-    /(?:严禁|不要|禁止|不许|不)(?:发布|发送)|(?:do not|don't|never) (?:post|publish|send)/i.test(
-      suffix,
-    )
-  ) {
-    return { type: 'draft', text: value };
-  }
-  return intent;
-}
-
-type Decision = Awaited<ReturnType<PhoneOperatorDecider>>;
-type Stage =
+type PhoneIntent = Exclude<PhonePlanInput, { type: 'plan' }>;
+export type Stage =
   | 'start'
   | 'query'
   | 'entered'
@@ -68,8 +20,9 @@ type Stage =
   | 'preview'
   | 'review';
 type Step =
-  | (Extract<Decision, { type: 'action' }> & { next: Stage })
-  | Extract<Decision, { type: 'complete' | 'error' }>;
+  | { type: 'action'; action: PhoneControlActionRequest; description: string; next: Stage }
+  | { type: 'complete'; summary: string }
+  | { type: 'error'; summary: string };
 
 const SEARCH = /^(search|find|搜索|搜尋|搜一搜|查找)$/i;
 const BACK = /^(back|返回)$/i;
@@ -78,12 +31,17 @@ const COMPOSE =
 const TEXT = /^(write text|text|text post|写文字|文字|纯文字|文字笔记)$/i;
 const NEXT = /^(next|preview|review|下一步|预览|预覽)$/i;
 const PUBLISH = /^(publish|post|share|send|发布|發佈|发笔记|发日常|发表|發表|发送|分享)$/i;
+const SAVE_DRAFT = /^(存草稿|保存草稿|save draft|save as draft)$/i;
 const PREVIEW = /^(preview|review|预览|预覽|确认内容)$/i;
 
 function matches(node: Node, pattern: RegExp) {
   return [node.text, node.hintText, node.contentDescription].some(
     (s) => s && pattern.test(s.trim()),
   );
+}
+
+export function isSaveDraft(node: Node) {
+  return matches(node, SAVE_DRAFT) || /save[_-]?(?:as[_-]?)?draft/i.test(node.resourceId ?? '');
 }
 
 function unique(nodes: Node[]) {
@@ -371,10 +329,7 @@ function draft(screen: Screen, text: string, stage: Stage): Step | undefined {
     const publish = nodes.some(
       (n) => n.clickable && matches(n, PUBLISH) && !isComposeTab(screen, n),
     );
-    if (
-      publish &&
-      (fields.length || nodes.some((n) => matches(n, /^(存草稿|保存草稿|save draft)$/i)))
-    )
+    if (publish && (fields.length || nodes.some(isSaveDraft)))
       return {
         type: 'complete',
         summary: 'Text entered and verified. Reached final review. Nothing published or saved.',
@@ -397,32 +352,13 @@ function draft(screen: Screen, text: string, stage: Stage): Step | undefined {
   }
 }
 
-// Only advance after native dispatch. The same resolver is applied to the fresh pre-dispatch tree.
-export class PhoneIntentPlan {
-  private stage: Stage = 'start';
-  private scrolls = 0;
-  private waitingSince?: number;
-  constructor(
-    private readonly intent: PhoneIntent,
-    private readonly packageName: string,
-  ) {}
-  next(screen: Screen): Step | undefined {
-    if (screen.packageName !== this.packageName) return;
-    return this.intent.type === 'search'
-      ? search(screen, this.intent, this.stage, this.scrolls)
-      : draft(screen, this.intent.text, this.stage);
-  }
-  waiting() {
-    this.waitingSince ??= Date.now();
-    return (
-      Date.now() - this.waitingSince <
-      (this.stage === 'preview' || this.stage === 'results' ? 6000 : 2500)
-    );
-  }
-  commit(step: Extract<Step, { type: 'action' }>) {
-    if (this.stage !== step.next) this.scrolls = 0;
-    if (step.action.type === 'swipe') this.scrolls++;
-    this.stage = step.next;
-    this.waitingSince = undefined;
-  }
+export function resolvePhoneIntent(
+  screen: Screen,
+  intent: PhoneIntent,
+  stage: Stage,
+  scrolls: number,
+) {
+  return intent.type === 'search'
+    ? search(screen, intent, stage, scrolls)
+    : draft(screen, intent.text, stage);
 }

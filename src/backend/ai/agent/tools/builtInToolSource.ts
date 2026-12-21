@@ -51,7 +51,6 @@ import type { WebSearchCapability } from '@/shared/data/types/webSearch';
 import { type ActionRunProvenance, UNKNOWN_RUN_PROVENANCE } from '@/shared/utils/actionRiskPolicy';
 import { resolveAvatarMotionModelSupport } from '@/shared/utils/avatarMotionSupport';
 
-import { isPhoneControlAvailable } from '../../../../../modules/phone-control';
 import { managedFileResolver, type TurnToolResources } from '../resources/managedFileResolver';
 import type { RuntimeModel, RuntimeTool } from '../runtime';
 import type { AgentConfigurationAccess } from './agentConfigurationTools';
@@ -105,7 +104,6 @@ export type SystemCapabilitySource = {
     workspaceFolderId?: string | null;
     sessionId?: string;
     provenance?: ActionRunProvenance;
-    userText?: string;
     agentId?: string;
     /** Delegated subagents omit main-conversation capabilities without querying their backends. */
     delegated?: boolean;
@@ -192,7 +190,6 @@ export function createSystemCapabilitySource(
       workspaceFolderId,
       sessionId,
       provenance = UNKNOWN_RUN_PROVENANCE,
-      userText,
       agentId,
       delegated,
       askUser,
@@ -209,10 +206,7 @@ export function createSystemCapabilitySource(
         return [];
       }
 
-      const [scope, phoneControl] = await Promise.all([
-        resolveScope(deps),
-        delegated ? undefined : resolvePhoneControl(deps),
-      ]);
+      const scope = await resolveScope(deps);
       const fileAccess = new WorkspaceFileAccess(workspaceFolderId ?? null, resources);
       const workspaceName = workspaceFolderId
         ? (await fileAccess.library.folder(workspaceFolderId))?.name
@@ -235,10 +229,8 @@ export function createSystemCapabilitySource(
         readContent,
         deviceDeps: { devicePermissions: deps.devicePermissions },
         sessionId,
-        phoneControl,
         model,
         provenance,
-        userText,
         delegated: Boolean(delegated),
         dispatchedDesktopSessions: dispatchedDesktopSessions ?? [],
       });
@@ -320,9 +312,6 @@ function bindBuiltInTool(
   resources: TurnToolResources,
 ): RuntimeTool[] {
   const policy = resolveApproval(descriptor, scope);
-  // Phone Control resolves consent from the live turn and checks each action at dispatch.
-  if (policy && tool && descriptor.capabilityId === 'phone_run_task')
-    policy.approval = tool.approval;
   return policy && tool
     ? [bindTurnResources({ ...tool, ...policy, effect: descriptor.effect ?? 'write' }, resources)]
     : [];
@@ -354,17 +343,6 @@ function bindTurnResources(tool: RuntimeTool, resources: TurnToolResources): Run
       return output;
     },
   };
-}
-
-async function resolvePhoneControl(deps: SystemCapabilitySourceDependencies) {
-  if (deps.platform !== 'android' || !deps.phoneControl || !isPhoneControlAvailable()) return;
-  const enabled = await deps.preference
-    .get('feature.phone_control.enabled')
-    .catch((error: unknown) => {
-      logger.warn('Phone Control preference lookup failed; omitting phone tools', { error });
-      return false;
-    });
-  return enabled === true ? deps.phoneControl : undefined;
 }
 
 async function resolveScope(deps: SystemCapabilitySourceDependencies): Promise<BuiltInToolScope> {

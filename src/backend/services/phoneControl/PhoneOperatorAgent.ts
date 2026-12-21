@@ -17,13 +17,14 @@ import {
 
 import { phoneControlAppBlocked } from './phoneControlAppAccess';
 import type { PhoneControlDriver, PhoneControlSurface } from './PhoneControlDriver';
+import { confirmsInput } from './phoneIntent';
 import {
-  confirmsInput,
-  type PhoneIntent,
-  PhoneIntentPlan,
-  resolvePhoneIntent,
-} from './phoneIntent';
-import { PhonePlan, phonePlanSchema } from './phonePlan';
+  allowsPlanAction,
+  hasEvidence,
+  PhonePlan,
+  type PhonePlanInput,
+  phonePlanSchema,
+} from './phonePlan';
 import {
   actionTargets,
   classifyPhoneAction,
@@ -127,8 +128,7 @@ export type PhoneControlTaskRequest = {
   conversationId?: string;
   targetPackageName?: string;
   appName?: string;
-  userText?: string;
-  intent?: PhoneIntent;
+  plan?: PhonePlanInput;
   maxSteps: number;
   provenance: ActionRunProvenance;
 };
@@ -144,6 +144,7 @@ export type PhoneControlTaskResult = {
 
 type DecisionInput = {
   goal: string;
+  operation?: PhonePlanInput;
   targetApp?: PhoneControlAppInfo;
   apps: readonly PhoneControlAppInfo[];
   observation: PhoneControlObservation;
@@ -319,12 +320,11 @@ export class PhoneOperatorAgent {
     };
 
     try {
-      const taskIntent = resolvePhoneIntent(request.intent, request.userText, targetApp?.label);
-      let intent =
-        taskIntent && targetApp && new PhoneIntentPlan(taskIntent, targetApp.packageName);
-      let decide = intent
-        ? undefined
-        : await this.prepareDecision(request.model, signal, task.visionModel);
+      let queued: PhonePlan | undefined =
+        request.plan &&
+        targetApp &&
+        new PhonePlan('task', request.plan, targetApp.packageName, task.getSurface().displayId);
+      let decide: PhoneOperatorDecider | undefined;
       let pendingLaunch = task.continuingOnDisplay ? undefined : targetApp;
       let launchSettlesAt = 0;
       const markLaunch = () => {
@@ -351,7 +351,6 @@ export class PhoneOperatorAgent {
       let isVerifying = false;
       let feedback: string | undefined;
       let previousGeneration = gate.generation;
-      let queued: PhonePlan | undefined;
       let planInterruptions = gate.interruptionCount;
       let completion:
         | {
@@ -382,6 +381,12 @@ export class PhoneOperatorAgent {
         if (!task.isEnabled()) {
           gate.stop();
           return finish('stopped', 'Phone Control task stopped.');
+        }
+        // Check the selected model before opening an app for a model-led task.
+        // A retained display is observed first, even if the model is unavailable.
+        if (pendingLaunch && !queued && !decide) {
+          decide = await this.prepareDecision(request.model, signal, task.visionModel);
+          if (!gate.isCurrent(generation)) continue;
         }
         if (pendingLaunch) {
           const app = pendingLaunch;
@@ -415,11 +420,11 @@ export class PhoneOperatorAgent {
         const previewNeedsJpeg =
           surface.mode === 'foreground_accessibility' && task.isPreviewActive?.();
         const captured: PhoneControlObservation | null = await (
-          !intent && wantsScreenshot === 'auto' && !previewNeedsJpeg
+          !queued && wantsScreenshot === 'auto' && !previewNeedsJpeg
             ? this.driver.captureForDecision(surface.displayId)
             : this.driver.captureState(
                 surface.displayId,
-                (!intent && !!wantsScreenshot) || !!previewNeedsJpeg,
+                (!queued && !!wantsScreenshot) || !!previewNeedsJpeg,
               )
         ).catch(() => null);
         if (!gate.isCurrent(generation)) continue;
@@ -486,27 +491,8 @@ export class PhoneOperatorAgent {
           : apps.filter((app) => !task.isAppBlocked(app.packageName));
         const choosingApp = startingOnCherry && availableApps.length > 0 && !isVerifying;
         const needsPixels: boolean = !hasMeaningfulUiTree(screen.uiTree);
-        if (
-          queued &&
-          (screen.packageName !== queued.packageName || screen.displayId !== queued.displayId)
-        ) {
-          queued = undefined;
-          feedback = 'The active app changed. Reassess the goal on this screen.';
-        }
         task.onObservation(screen);
         if (!gate.isCurrent(generation)) continue;
-        if (!queued && !choosingApp && needsPixels && decide?.acceptsImages === false) {
-          return finish(
-            'error',
-            'Selected model cannot inspect screens without UI text; select a vision-capable model.',
-          );
-        }
-        if (!intent && !queued && !choosingApp && needsPixels && !screen.screenshotBase64?.trim()) {
-          if (wantsScreenshot) await retryCapture();
-          else wantsScreenshot = true;
-          continue;
-        }
-        captureFailures = 0;
         if (!startingOnCherry) {
           observedApp = {
             packageName: screen.packageName,
@@ -528,9 +514,34 @@ export class PhoneOperatorAgent {
           isVerifying = false;
           feedback = 'The result changed. Check the new observation before completing.';
         }
+        let plan: PhonePlan | undefined = queued;
+        queued = undefined;
+        let local: ReturnType<PhonePlan['next']> | undefined = plan?.next(screen);
+        if (local === 'done') {
+          plan = undefined;
+          local = undefined;
+          feedback = 'Plan finished. Evaluate the actual result.';
+        }
+        if (!plan) {
+          decide ??= await this.prepareDecision(request.model, signal, task.visionModel);
+          if (!gate.isCurrent(generation)) continue;
+          if (!choosingApp && needsPixels) {
+            if (decide.acceptsImages === false)
+              return finish(
+                'error',
+                'Selected model cannot inspect screens without UI text; select a vision-capable model.',
+              );
+            if (!screen.screenshotBase64?.trim()) {
+              if (wantsScreenshot) await retryCapture();
+              else wantsScreenshot = true;
+              continue;
+            }
+          }
+        }
+        captureFailures = 0;
         const currentSig = screenSignature(screen);
         const repeatedNonScroll =
-          !queued &&
+          !plan &&
           Boolean(lastActionKey) &&
           lastActionKey === prevActionKey &&
           lastActionType !== 'swipe' &&
@@ -554,44 +565,15 @@ export class PhoneOperatorAgent {
         lastScreenSig = currentSig;
 
         let decision: Awaited<ReturnType<PhoneOperatorDecider>> | undefined;
-        let plan: PhonePlan | undefined = queued;
-        queued = undefined;
-        let local: ReturnType<PhonePlan['next']> | undefined = plan?.next(screen);
         let dismissKeyboard = false;
-        if (local === 'done') {
-          plan = undefined;
-          local = undefined;
-          feedback = 'Plan finished. Evaluate the actual result.';
-        }
-        const step: ReturnType<PhoneIntentPlan['next']> = intent?.next(screen);
-        if (intent && !step) {
-          if (intent.waiting()) {
-            task.onPhase?.('searching');
-            await waitForCapture();
-            continue;
-          }
-          // An unfamiliar layout needs one fresh assessment, never a restarted task.
-          intent = undefined;
-          feedback =
-            'Continue from the current screen. Do not repeat committed actions, send, publish or save.';
-          decide = await this.prepareDecision(request.model, signal, task.visionModel);
-          wantsScreenshot = 'auto';
-          continue;
-        }
-        if (step?.type === 'complete') {
-          gate.complete();
-          return finish('completed', step.summary);
-        }
-        if (step) {
-          decision = step;
-          attempts++;
-        } else if (!plan && decide) {
+        if (!plan && decide) {
           attempts++;
           task.onPhase?.('thinking');
           try {
             decision = await decide(
               {
                 goal: request.goal,
+                ...(request.plan && { operation: request.plan }),
                 targetApp,
                 apps: availableApps,
                 observation:
@@ -617,7 +599,7 @@ export class PhoneOperatorAgent {
               feedback = 'Choose the app first and stay within remainingActions.';
               continue;
             }
-            plan = new PhonePlan(decision.steps, screen.packageName, screen.displayId);
+            plan = new PhonePlan('operator', decision, screen.packageName, screen.displayId);
             planInterruptions = gate.interruptionCount;
           }
         }
@@ -630,19 +612,30 @@ export class PhoneOperatorAgent {
             await waitForCapture();
             continue;
           }
-          if (local === 'dismissKeyboard') {
+          if (typeof local !== 'string') {
+            if (local.type === 'complete') {
+              gate.complete();
+              return finish('completed', local.summary);
+            }
+            if (local.type === 'observed') {
+              decision = {
+                type: 'complete',
+                evidence: local.label,
+                summary: JSON.stringify({ observed: local.label }),
+              };
+            } else decision = local;
+            attempts++;
+          } else if (local === 'dismissKeyboard') {
             dismissKeyboard = true;
             decision = { type: 'action', action: { type: 'back' }, description: 'Hide keyboard' };
-          } else if (typeof local === 'string') {
+          } else {
             feedback =
               local === 'done'
                 ? 'Plan finished. Evaluate the actual result.'
-                : 'Plan stopped (' +
-                  local +
-                  '). Re-evaluate the latest screen. Do not repeat committed steps.';
-            wantsScreenshot = needsPixels;
+                : `Plan stopped (${local}). Inspect the current screen. Do not repeat completed actions.`;
+            wantsScreenshot = 'auto';
             continue;
-          } else decision = local;
+          }
         }
         if (!decision || decision.type === 'plan') continue;
         if (decision.type === 'takeover') {
@@ -736,7 +729,11 @@ export class PhoneOperatorAgent {
           wantsScreenshot = true;
           continue;
         }
-        if (taskIntent && risk.level !== 'change' && risk.level !== 'read' && !risk.payment)
+        if (
+          request.plan &&
+          ((risk.level !== 'change' && risk.level !== 'read') ||
+            !allowsPlanAction(request.plan, resolvedDecisionAction, screen))
+        )
           return finish('action_denied', 'Could not verify a safe navigation target.');
         if (plan && risk.level !== 'change' && risk.level !== 'read') {
           feedback =
@@ -831,8 +828,12 @@ export class PhoneOperatorAgent {
           );
           if (!gate.isCurrent(generation)) continue;
           if (choice === 'deny') {
-            gate.stop();
-            return finish('stopped', 'The user declined the sensitive action.');
+            const keepDisplay = surface.mode === 'virtual_display' && !risk.payment;
+            if (!keepDisplay) gate.stop();
+            return finish(
+              keepDisplay ? 'action_denied' : 'stopped',
+              'The user declined the sensitive action.',
+            );
           }
           if (!returnedToTarget) {
             gate.pause('app_conflict', 'return_to_app');
@@ -844,6 +845,7 @@ export class PhoneOperatorAgent {
         // clickjacking races (e.g. a checkout dialog appearing between decision and dispatch).
         const needsTargetCheck =
           Boolean(confirmationToken) ||
+          Boolean(plan && !dismissKeyboard) ||
           proposed.type === 'tap' ||
           proposed.type === 'double_tap' ||
           proposed.type === 'tap_ref' ||
@@ -885,8 +887,7 @@ export class PhoneOperatorAgent {
           if (
             !current ||
             !isSameActionTarget(proposed, screen, current) ||
-            (plan && !plan.stillMatches(current)) ||
-            (intent && JSON.stringify(step) !== JSON.stringify(intent.next(current))) ||
+            (plan && !dismissKeyboard && !plan.stillMatches(current, local)) ||
             (verifyPixels && !isSameVisualTarget(proposed, screen, current)) ||
             (!risk.payment && currentRisk?.payment) ||
             (risk.level === 'change' && currentRisk?.level !== 'change')
@@ -952,17 +953,16 @@ export class PhoneOperatorAgent {
           result.ok ? decision.description : `Action failed: ${result.message ?? 'unknown'}`,
           !result.ok,
         );
-        if (step?.type === 'action') {
-          if (!result.ok)
-            return finish(
-              'error',
-              `Could not verify ${step.description}: ${result.message ?? 'action failed'}.`,
-            );
-          intent?.commit(step);
-        }
+        if (request.plan && !result.ok && result.message !== 'app_conflict')
+          return finish(
+            'error',
+            `Could not verify ${decision.description} (${result.message ?? 'action failed'}).`,
+          );
         if (proposed.type === 'launch_app' && result.ok) markLaunch();
-        if (plan && !plan.finished && result.ok && planInterruptions === gate.interruptionCount)
+        if (plan && result.ok && planInterruptions === gate.interruptionCount) {
+          if (local && typeof local !== 'string' && local.type === 'action') plan.commit(local);
           queued = plan;
+        }
         wantsScreenshot = !queued && (needsPixels || !result.ok);
         isVerifying = false;
         feedback = result.ok
@@ -1003,15 +1003,6 @@ export class PhoneOperatorAgent {
     }
     return true;
   }
-}
-
-function hasEvidence(screen: PhoneControlObservation, label: string) {
-  return screen.uiTree.some(
-    (node) =>
-      !node.editable &&
-      !node.isShowingHintText &&
-      (node.text?.trim() === label || node.contentDescription?.trim() === label),
-  );
 }
 
 function transactionFields(screen: PhoneControlObservation) {

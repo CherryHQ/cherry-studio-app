@@ -468,6 +468,8 @@ test('runs a named app directly and avoids repeated tasks', () => {
   expect(prompt).toMatch(
     /app_name.*directly.*package_name.*Only use .*phone_list_apps.*unknown label/i,
   );
+  for (const type of ['search', 'draft', 'plan', 'operate'])
+    expect(prompt).toContain('"type":"' + type + '"');
   expect(prompt).toContain('never restart a failed or stopped task');
 });
 

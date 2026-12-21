@@ -1059,17 +1059,25 @@ state before considering another write. No configuration page or credential mana
 
 ## Android Phone Control
 
-`phone_list_apps` and `phone_run_task` are built-in Android APK tools, withheld unless the build is
-an enabled APK distribution, the native module is present, `feature.phone_control.enabled` is true,
-and the turn runs under interactive UI provenance (`UNKNOWN_RUN_PROVENANCE` / unattended turns
-deny device automation).
+The Phone Control family is available in the main conversation on supported Android APK builds.
+It requires a linked native module and `feature.phone_control.enabled`. Delegated runs skip the
+family before reading settings or accessing Android.
 
-- `phone_list_apps` has base approval `auto` (`effect: 'read'`) and returns non-blocked launcher
-  apps (`packageName`, `label`, `isSystemApp`) so the model can resolve a requested app before
-  starting a task or supplying `packageName` in background virtual-display mode.
-- `phone_run_task` has base approval `ask` with `autoApprovalEligible: false`; Cherry owns task
-  gating, 120-second per-action confirmation sheets for external/payment/unknown actions, human
-  takeover, blocklist enforcement, and lock-screen cleanup.
+- `phone_list_apps` is a read. It only lists unblocked launcher apps. A unique `app_name` or a
+  known `package_name` can be passed directly to `phone_run_task`. Background tasks require a
+  resolved app. An invalid follow-up leaves an existing chat display intact.
+- `phone_run_task` takes a goal and one `operation`. Use `search` with a query and a Boolean `read`
+  for results or the first article, `draft` for verbatim text up to final review, `plan` for an
+  explicit sequence ending in visible evidence, or `operate` for an open-ended task. Both the
+  chat and the operator can propose a sequence. The runtime checks the current app, display,
+  target and risk before dispatch. A layout change discards the remaining sequence. The operator
+  can continue from current evidence within the original task limits.
+- Starting a task from an interactive on-device conversation needs no extra tool approval. The
+  live turn keeps its origin across tool refreshes. Unattended, unknown, recovered without live
+  provenance, and remote requests require tool approval and cannot dispatch sensitive actions.
+  Global auto-approval cannot override this requirement. Ordinary navigation and text entry run
+  locally. Payments and uncertain targets require individual review or handoff. Task grants
+  expire with the task even when the chat keeps its virtual display.
 
 ## User Questions
 

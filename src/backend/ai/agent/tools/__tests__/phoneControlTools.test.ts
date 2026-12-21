@@ -15,7 +15,8 @@ const completed = {
   steps: [{ stepIndex: 1, action: 'tap', detail: 'Open the note', timestamp: 1 }],
 } satisfies Awaited<ReturnType<PhoneControlToolPort['runTask']>>;
 
-function setup(userText?: string) {
+const operate = { type: 'operate' } as const;
+function setup() {
   const listApps = jest
     .fn<ReturnType<PhoneControlToolPort['listApps']>, []>()
     .mockResolvedValue(apps);
@@ -34,16 +35,10 @@ function setup(userText?: string) {
     list: (input: RuntimeJsonValue = {}) => execute(createPhoneListAppsTool(port), input),
     run: (input: RuntimeJsonValue) =>
       execute(
-        createPhoneRunTaskTool(
-          port,
-          model,
-          'conversation',
-          {
-            origin: 'ui',
-            attendance: 'interactive',
-          },
-          userText,
-        ),
+        createPhoneRunTaskTool(port, model, 'conversation', {
+          origin: 'ui',
+          attendance: 'interactive',
+        }),
         input,
       ),
   };
@@ -81,18 +76,30 @@ test('wraps an app listing error in a JSON-safe result', async () => {
 });
 
 test.each<RuntimeJsonValue>([
-  {},
-  { goal: '  ' },
-  { goal: 'a'.repeat(4_001) },
-  { goal: 'Read a note', package_name: '  ' },
-  { goal: 'Read a note', package_name: 123 },
-  { goal: 'Read a note', max_steps: 0 },
-  { goal: 'Read a note', max_steps: 31 },
-  { goal: 'Read a note', max_steps: 1.5 },
-  { goal: 'Read a note', max_steps: '2' },
-  { goal: 'Read a note', unrelated: true },
-  { goal: 'Read', open_first_result: true },
-  { goal: 'Read', search_query: 'sun', draft_text: 'park' },
+  { operation: operate },
+  { operation: operate, goal: '  ' },
+  { operation: operate, goal: 'a'.repeat(4_001) },
+  { operation: operate, goal: 'Read a note', package_name: '  ' },
+  { operation: operate, goal: 'Read a note', package_name: 123 },
+  { operation: operate, goal: 'Read a note', max_steps: 0 },
+  { operation: operate, goal: 'Read a note', max_steps: 31 },
+  { operation: operate, goal: 'Read a note', max_steps: 1.5 },
+  { operation: operate, goal: 'Read a note', max_steps: '2' },
+  { operation: operate, goal: 'Read a note', unrelated: true },
+  { goal: 'Read' },
+  { goal: 'Read', app_name: 'Library', operation: { type: 'search', query: 'sun' } },
+  { goal: 'Read', operation: { type: 'search', query: 'sun', read: true } },
+  {
+    goal: 'Read',
+    app_name: 'Library',
+    operation: { type: 'search', query: 'sun', read: true, text: 'post' },
+  },
+  { goal: 'Write', app_name: 'Notes', operation: { type: 'draft', text: '   ' } },
+  {
+    goal: 'Check',
+    app_name: 'Notes',
+    operation: { type: 'plan', steps: [{ type: 'tap', label: 'Done' }] },
+  },
 ])('rejects invalid task arguments without starting work: %#', async (input) => {
   const tool = setup();
   await expect(tool.run(input)).resolves.toMatchObject({
@@ -105,7 +112,12 @@ test.each<RuntimeJsonValue>([
 test('delegates the normalized goal, package, action budget, model, conversation and cancellation', async () => {
   const tool = setup();
   await expect(
-    tool.run({ goal: '  Read a note  ', package_name: ' com.example.notes ', max_steps: 30 }),
+    tool.run({
+      operation: operate,
+      goal: '  Read a note  ',
+      package_name: ' com.example.notes ',
+      max_steps: 30,
+    }),
   ).resolves.toEqual({
     value: completed,
     artifacts: [],
@@ -122,7 +134,7 @@ test('delegates the normalized goal, package, action budget, model, conversation
     tool.controller.signal,
   );
 
-  await tool.run({ goal: 'Read a note' });
+  await tool.run({ operation: operate, goal: 'Read a note' });
   expect(tool.runTask).toHaveBeenLastCalledWith(
     expect.objectContaining({ maxSteps: 12, targetPackageName: undefined }),
     tool.controller.signal,
@@ -134,11 +146,11 @@ test('returns a clean error result when the task port throws', async () => {
   tool.runTask
     .mockRejectedValueOnce(new Error('Task unavailable'))
     .mockRejectedValueOnce({ retryable: false });
-  await expect(tool.run({ goal: 'Read a note' })).resolves.toEqual({
+  await expect(tool.run({ operation: operate, goal: 'Read a note' })).resolves.toEqual({
     value: { status: 'error', message: 'Task unavailable' },
     artifacts: [],
   });
-  await expect(tool.run({ goal: 'Read a note' })).resolves.toEqual({
+  await expect(tool.run({ operation: operate, goal: 'Read a note' })).resolves.toEqual({
     value: { status: 'error', message: 'Android Phone Control failed.' },
     artifacts: [],
   });
@@ -148,7 +160,9 @@ test('propagates cancellation without executing the tool or wrapping it as an er
   const tool = setup();
   tool.controller.abort(new Error('Turn cancelled'));
   await expect(tool.list()).rejects.toThrow('Turn cancelled');
-  await expect(tool.run({ goal: 'Read a note' })).rejects.toThrow('Turn cancelled');
+  await expect(tool.run({ operation: operate, goal: 'Read a note' })).rejects.toThrow(
+    'Turn cancelled',
+  );
   expect(tool.listApps).not.toHaveBeenCalled();
   expect(tool.runTask).not.toHaveBeenCalled();
 });
@@ -162,7 +176,7 @@ test('returns app access denial as structured feedback to the calling model', as
     steps: [],
   } as const;
   tool.runTask.mockResolvedValueOnce({ ...result, steps: [] });
-  await expect(tool.run({ goal: 'Open the notes' })).resolves.toEqual({
+  await expect(tool.run({ operation: operate, goal: 'Open the notes' })).resolves.toEqual({
     value: result,
     artifacts: [],
   });
@@ -184,21 +198,21 @@ test('explains how to supply the installed package for a background task', () =>
   });
 });
 
-test('forwards structured intent without a separate app lookup tool', async () => {
-  const userText = '在小红书搜索“城市公园”，打开第一篇图文';
-  const tool = setup(userText);
-  await tool.run({
-    goal: 'Read',
-    app_name: '小红书',
-    search_query: ' 城市公园 ',
-    open_first_result: true,
-  });
+test.each<RuntimeJsonValue>([
+  { type: 'search', query: 'City parks', read: true },
+  { type: 'draft', text: ' A walk in the park. ' },
+  {
+    type: 'plan',
+    steps: [
+      { type: 'tap', label: 'City parks' },
+      { type: 'see', label: 'Park hours' },
+    ],
+  },
+])('forwards a single $type plan without a separate app lookup', async (operation) => {
+  const tool = setup();
+  await tool.run({ goal: 'Use Guide', app_name: 'Guide', operation });
   expect(tool.runTask).toHaveBeenCalledWith(
-    expect.objectContaining({
-      appName: '小红书',
-      userText,
-      intent: { type: 'search', query: '城市公园', read: true },
-    }),
+    expect.objectContaining({ appName: 'Guide', plan: operation }),
     tool.controller.signal,
   );
   expect(tool.listApps).not.toHaveBeenCalled();

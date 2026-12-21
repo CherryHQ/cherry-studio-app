@@ -6,17 +6,17 @@ import {
   type CherryIpState,
   computeCherryIpFrame,
   createCherryIpRig,
-  parseCherryIpAvatarSpec,
   resolveCherryIpPalette,
 } from '@cherrystudio/cherry-avatar';
 
 import { DEFAULT_EMPTY_AGENT_AVATAR } from '@/shared/data/types/agent';
+import { resolveAgentFallbackArtwork } from '@/shared/data/types/agentAvatar';
 
 // The Android overlay has no React root. Send one still frame per expression change,
 // using the same rig, palette and layer order as CherryIpAvatar.
 export function phoneAvatar(avatar: string | null | undefined, state: CherryIpState, dark = false) {
-  const { outfit, color } =
-    parseCherryIpAvatarSpec(avatar ?? undefined) ?? DEFAULT_EMPTY_AGENT_AVATAR;
+  const artwork = resolveAgentFallbackArtwork({ avatar });
+  const { outfit, color } = artwork.kind === 'cherryIp' ? artwork : DEFAULT_EMPTY_AGENT_AVATAR;
   const palette = resolveCherryIpPalette(color, dark);
   const rig = createCherryIpRig({
     outfit,

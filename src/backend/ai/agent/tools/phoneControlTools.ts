@@ -1,10 +1,10 @@
 import * as z from 'zod';
 
-import type { PhoneControlToolPort } from '@/backend/services/phoneControl';
-import type { ActionRunProvenance } from '@/shared/utils/actionRiskPolicy';
+import { phoneOperationSchema, type PhoneControlToolPort } from '@/backend/services/phoneControl';
+import { type ActionRunProvenance, isInteractiveDeviceRun } from '@/shared/utils/actionRiskPolicy';
 
 import { raceAbort, type RuntimeModel, type RuntimeTool, type RuntimeToolResult } from '../runtime';
-import { toRuntimeInputSchema } from './runtimeToolSchema';
+import { toolValidationError, toRuntimeInputSchema } from './runtimeToolSchema';
 
 const listInput = z.strictObject({});
 const taskInput = z.strictObject({
@@ -21,24 +21,9 @@ const taskInput = z.strictObject({
     .max(255)
     .optional()
     .describe('Exact installed app label. Resolved locally without listing apps.'),
-  search_query: z
-    .string()
-    .trim()
-    .min(1)
-    .max(200)
-    .optional()
-    .describe('For in-app search, supply the exact query without quotes.'),
-  open_first_result: z
-    .boolean()
-    .optional()
-    .describe('With search_query, open and read the first result when requested.'),
-  draft_text: z
-    .string()
-    .trim()
-    .min(1)
-    .max(300)
-    .optional()
-    .describe('Exact text for a new text-only draft up to final review. Never send or publish.'),
+  operation: phoneOperationSchema.describe(
+    'search with read=true for the first result, draft for exact text up to review, plan for known non-sensitive steps ending in see, or operate for other goals.',
+  ),
   package_name: z
     .string()
     .trim()
@@ -68,7 +53,7 @@ export function createPhoneListAppsTool(phoneControl: PhoneControlToolPort): Run
     autoApprovalEligible: true,
     async execute({ input, signal }) {
       const parsed = listInput.safeParse(input);
-      if (!parsed.success) return failure(z.prettifyError(parsed.error));
+      if (!parsed.success) return failure(toolValidationError(parsed.error));
       try {
         signal.throwIfAborted();
         const apps = await raceAbort(phoneControl.listApps(), signal);
@@ -86,40 +71,38 @@ export function createPhoneRunTaskTool(
   model: RuntimeModel,
   conversationId: string | undefined,
   provenance: ActionRunProvenance,
-  userText?: string,
 ): RuntimeTool {
-  const interactive =
-    provenance.origin === 'ui' && provenance.attendance === 'interactive' && !!conversationId;
   return {
     ref: { source: 'builtin', capabilityId: 'phone_run_task' },
     providerName: 'phone_run_task',
     displayName: 'Run Android phone task',
     description:
-      'Operate the phone only on explicit request. Call once with app_name or a known package_name, including in background mode. Use search_query with open_first_result for search and reading, or draft_text for composing up to final review. Report observed results. Do not retry a stopped or failed task automatically.',
+      'Operate the phone only on explicit request. One call covers the whole task. Supply app_name or a known package_name, including in background mode. Never retry a stopped or failed task automatically.',
     inputSchema: toRuntimeInputSchema(taskInput),
-    approval: interactive ? 'auto' : 'ask',
+    approval: 'auto',
+    requiresApproval: () => !conversationId || !isInteractiveDeviceRun(provenance),
     effect: 'write',
     autoApprovalEligible: false,
     async execute({ input, signal }) {
       const parsed = taskInput.safeParse(input);
-      if (!parsed.success) return failure(z.prettifyError(parsed.error));
+      if (!parsed.success) return failure(toolValidationError(parsed.error));
       try {
         signal.throwIfAborted();
-        const { app_name, package_name, search_query, open_first_result, draft_text } = parsed.data;
-        if ((search_query && draft_text) || (open_first_result && !search_query))
-          return failure('Choose either a search or a draft.');
+        const { goal, app_name, package_name, operation, max_steps = 12 } = parsed.data;
+        if (operation.type !== 'operate' && !app_name && !package_name)
+          return failure('Choose an app for a local plan.');
+        if (
+          operation.type === 'plan' &&
+          (operation.steps.at(-1)?.type !== 'see' || operation.steps.length > max_steps)
+        )
+          return failure('Provide a plan within max_steps ending with a visible result (see).');
         const result = await phoneControl.runTask(
           {
-            goal: parsed.data.goal,
-            userText: interactive ? userText : undefined,
+            goal,
             targetPackageName: package_name,
             appName: app_name,
-            intent: search_query
-              ? { type: 'search', query: search_query, read: !!open_first_result }
-              : draft_text
-                ? { type: 'draft', text: draft_text }
-                : undefined,
-            maxSteps: parsed.data.max_steps ?? 12,
+            plan: operation.type === 'operate' ? undefined : operation,
+            maxSteps: max_steps,
             conversationId,
             model,
             provenance,

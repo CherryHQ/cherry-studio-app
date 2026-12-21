@@ -182,9 +182,14 @@ describe('createSystemCapabilitySource', () => {
     ]);
     const signal = new AbortController().signal;
     const runTask = tools.find((tool) => tool.providerName === 'phone_run_task')!;
+    expect(runTask.requiresApproval?.({})).toBe(false);
     await expect(
       runTask.execute({
-        input: { goal: 'Check the weather', package_name: 'com.example.weather' },
+        input: {
+          goal: 'Check the weather',
+          operation: { type: 'operate' },
+          package_name: 'com.example.weather',
+        },
         turnId: 'turn',
         toolCallId: 'phone-call',
         signal,
@@ -280,10 +285,10 @@ describe('createSystemCapabilitySource', () => {
           },
         );
         const tool = tools.find(({ providerName }) => providerName === 'phone_run_task')!;
-        expect(tool.approval).toBe('ask');
+        expect(tool.requiresApproval?.({})).toBe(true);
         await expect(
           tool.execute({
-            input: { goal: 'Check a draft' },
+            input: { goal: 'Check a draft', operation: { type: 'operate' } },
             signal: new AbortController().signal,
             toolCallId: 'phone-call',
             turnId: 'turn',

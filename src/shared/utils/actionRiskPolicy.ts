@@ -27,12 +27,16 @@ export type ActionApprovalPolicy = Readonly<{
   allowTaskWide: boolean;
 }>;
 
+export function isInteractiveDeviceRun(provenance: ActionRunProvenance) {
+  return provenance.origin === 'ui' && provenance.attendance === 'interactive';
+}
+
 export function decideActionApproval(
   risk: ActionRisk,
   provenance: ActionRunProvenance,
   settings: ActionApprovalSettings = {},
 ): ActionApprovalPolicy {
-  const onDevice = provenance.origin === 'ui' && provenance.attendance === 'interactive';
+  const onDevice = isInteractiveDeviceRun(provenance);
   const { level, payment, requiresAsk } = risk;
   if (!onDevice && (payment || requiresAsk || (level !== 'read' && level !== 'change')))
     return { decision: 'deny', allowTaskWide: false };

@@ -1,6 +1,6 @@
 import type { AiUsageAttributionResolver } from '@/backend/ai/AiService';
 import { fileContent } from '@/backend/services/file/fileContent';
-import type { PhoneControlToolPort } from '@/backend/services/phoneControl';
+import { isPhoneControlAvailable } from '@/backend/services/phoneControl';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import type { VoiceEngineId } from '@/shared/contracts/voice';
 import { loggerService } from '@/shared/core/logger/LoggerService';
@@ -78,8 +78,6 @@ export type BuiltInToolFactoryContext = {
   readonly sessionId: string | undefined;
   readonly model: RuntimeModel;
   readonly provenance: ActionRunProvenance;
-  readonly userText?: string;
-  readonly phoneControl?: PhoneControlToolPort;
   readonly delegated: boolean;
   readonly dispatchedDesktopSessions: readonly DesktopDispatchSessionRef[];
 };
@@ -289,13 +287,22 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
     id: 'phoneControl',
     capabilities: ['phone_list_apps', 'phone_run_task'],
     delegated: false,
-    create: ({ phoneControl, model, sessionId, provenance, userText }) =>
-      phoneControl
+    async create({ deps, model, sessionId, provenance }) {
+      const { phoneControl, platform, preference } = deps;
+      if (platform !== 'android' || !phoneControl || !isPhoneControlAvailable()) return [];
+      const enabled = await preference
+        .get('feature.phone_control.enabled')
+        .catch((error: unknown) => {
+          logger.warn('Phone Control preference lookup failed; omitting phone tools', { error });
+          return false;
+        });
+      return enabled === true
         ? [
             createPhoneListAppsTool(phoneControl),
-            createPhoneRunTaskTool(phoneControl, model, sessionId, provenance, userText),
+            createPhoneRunTaskTool(phoneControl, model, sessionId, provenance),
           ]
-        : [],
+        : [];
+    },
   },
   {
     id: 'location',

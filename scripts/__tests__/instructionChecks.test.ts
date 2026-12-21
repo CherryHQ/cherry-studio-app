@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { buildAgentsSkillsGitignore, buildClaudeSkillsGitignore } from '../skillsCommon';
 
 const temporaryRoots: string[] = [];
-const tsx = require.resolve('tsx');
+const tsxCli = require.resolve('tsx/cli');
 
 function writeFiles(root: string, files: Record<string, string>) {
   for (const [relativePath, content] of Object.entries(files)) {
@@ -37,7 +37,7 @@ function createFixture(files: Record<string, string> = {}) {
 }
 
 function runCheck(root: string, script: string) {
-  const result = spawnSync(process.execPath, ['--import', tsx, join(root, 'scripts', script)], {
+  const result = spawnSync(process.execPath, [tsxCli, join(root, 'scripts', script)], {
     cwd: root,
     encoding: 'utf8',
   });

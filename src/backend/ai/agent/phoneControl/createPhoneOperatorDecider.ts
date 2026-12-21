@@ -31,7 +31,7 @@ Available actions:
 - launch_app: {"type":"launch_app","packageName":"..."}
 - wait: {"type":"wait","durationMs":1000}
 - back / home / recents
-Use only the supplied installed packages. Respect the target app and action budget. Avoid repeating an action that did not change the screen. Pause at real sign-in/password, verification/captcha, payment authorization, or system permission screens. Do not enter secrets, approve permissions, bypass takeovers, or perform additional tasks.`;
+Use only the supplied installed packages. Respect the target app and action budget. If an operation is supplied, continue it from the observed progress. Preserve its exact text. Never send, publish, or save a draft. Avoid repeating an action that did not change the screen. Pause at real sign-in/password, verification/captcha, payment authorization, or system permission screens. Do not enter secrets, approve permissions, bypass takeovers, or perform additional tasks.`;
 
 const MAX_ANSWER_CHARACTERS = 24_000;
 const MAX_DECISION_MS = 45_000;

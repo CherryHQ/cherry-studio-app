@@ -22,6 +22,7 @@ import type {
 import type { VoiceModule } from '@/shared/contracts/voice';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { parseUniqueModelId, UniqueModelIdSchema } from '@/shared/data/types/model';
+import { isInteractiveDeviceRun } from '@/shared/utils/actionRiskPolicy';
 
 import { phoneAvatar } from './phoneAvatar';
 import { phoneControlAppBlocked } from './phoneControlAppAccess';
@@ -113,7 +114,7 @@ type RuntimeDependencies = {
 
 type ActiveTask = {
   gate: TaskGate;
-  canRetainDisplay: boolean;
+  displayOwner?: string;
   context?: PhoneCompanionContext;
   surface?: PhoneControlSurface;
   lastWindow?: string;
@@ -141,7 +142,12 @@ export class PhoneControlRuntime implements PhoneControlModule {
   private voiceListener?: { remove(): void };
   private speech?: AbortController;
   private active?: ActiveTask;
-  private retainedDisplay?: { surface: PhoneControlSurface; unsubscribe(): void };
+  private retainedDisplay?: {
+    surface: PhoneControlSurface;
+    conversationId: string;
+    packageName: string;
+    unsubscribe(): void;
+  };
   private displayClosed = Promise.resolve(true);
   private disposal?: Promise<void>;
   private selfCheckRequest = 0;
@@ -724,7 +730,7 @@ export class PhoneControlRuntime implements PhoneControlModule {
 
   // The chat may keep its screen between requests. A finished task owns no input,
   // approval, wake lock, or model session while the display is parked.
-  private retainDisplay(surface: PhoneControlSurface, target: string) {
+  private retainDisplay(surface: PhoneControlSurface, target: string, conversationId: string) {
     const { driver, preference } = this.deps;
     const close = () => {
       if (this.retainedDisplay?.surface === surface) void this.closeRetainedDisplay();
@@ -749,6 +755,8 @@ export class PhoneControlRuntime implements PhoneControlModule {
     });
     this.retainedDisplay = {
       surface,
+      conversationId,
+      packageName: target,
       unsubscribe() {
         enabled();
         mode();
@@ -850,11 +858,24 @@ export class PhoneControlRuntime implements PhoneControlModule {
     signal: AbortSignal,
   ): Promise<PhoneControlTaskResult> => {
     const name = request.appName?.trim().toLowerCase();
-    if (!name) return this.startTask(request, signal);
+    if (
+      !name &&
+      (!this.retainedDisplay || request.targetPackageName === this.retainedDisplay.packageName)
+    )
+      return this.startTask(request, signal);
+    if (!name && !request.targetPackageName)
+      return {
+        status: 'error',
+        summary: 'Background mode requires an app_name or package_name.',
+        steps: [],
+      };
+
+    if (request.targetPackageName && this.isAppBlocked(request.targetPackageName))
+      return { ...phoneControlAppBlocked(request.targetPackageName), steps: [] };
     const apps = await raceAbort(this.listApps(), signal);
     const matches = apps.filter(
       (app) =>
-        app.label.trim().toLowerCase() === name &&
+        (!name || app.label.trim().toLowerCase() === name) &&
         (!request.targetPackageName || app.packageName === request.targetPackageName),
     );
     if (matches.length !== 1)
@@ -898,15 +919,12 @@ export class PhoneControlRuntime implements PhoneControlModule {
     ) {
       void this.deps.driver.hideCapsule().catch(() => undefined);
     }
-    const canRetainDisplay =
-      !voice &&
-      !!request.conversationId &&
-      request.provenance.origin === 'ui' &&
-      request.provenance.attendance === 'interactive';
+    const displayOwner =
+      !voice && isInteractiveDeviceRun(request.provenance) ? request.conversationId : undefined;
     const retained =
-      canRetainDisplay &&
-      request.conversationId === this.snapshot.conversationId &&
-      request.targetPackageName === this.snapshot.targetPackageName
+      displayOwner &&
+      displayOwner === this.retainedDisplay?.conversationId &&
+      request.targetPackageName === this.retainedDisplay.packageName
         ? this.retainedDisplay
         : undefined;
     if (retained) {
@@ -960,7 +978,7 @@ export class PhoneControlRuntime implements PhoneControlModule {
     const abort = () => gate.stop();
     const task: ActiveTask = {
       gate,
-      canRetainDisplay,
+      displayOwner,
       surface: retained?.surface,
       context: voice ?? this.companion,
       keepScreenAwake: false,
@@ -1105,7 +1123,7 @@ export class PhoneControlRuntime implements PhoneControlModule {
       if (visionModelId && !visionModel.success) throw new Error('vision_model_unavailable');
 
       if (preferredMode === 'virtual_display' && !targetApp)
-        throw new Error('Background mode requires package_name from phone_list_apps.');
+        throw new Error('Background mode requires an app_name or package_name.');
       const check = await this.checkExecution(preferredMode, initialCheck);
       signal.throwIfAborted();
       task.keepScreenAwake = shouldStayAwake;
@@ -1309,7 +1327,6 @@ export class PhoneControlRuntime implements PhoneControlModule {
         return { ...phoneControlAppBlocked(gate.appBlocked), steps: result.steps };
       if (voice && result.status === 'completed') voiceResult = result.summary;
       keepDisplay =
-        task.canRetainDisplay &&
         (result.status === 'completed' ||
           result.status === 'error' ||
           result.status === 'action_denied') &&
@@ -1335,6 +1352,7 @@ export class PhoneControlRuntime implements PhoneControlModule {
       task.capsuleEnabled = false;
       if (
         keepDisplay &&
+        task.displayOwner &&
         !this.disposal &&
         task.surface?.mode === 'virtual_display' &&
         request.targetPackageName &&
@@ -1342,7 +1360,7 @@ export class PhoneControlRuntime implements PhoneControlModule {
         !this.isAppBlocked(request.targetPackageName) &&
         preference.readCached('feature.phone_control.mode') === 'virtual_display'
       ) {
-        this.retainDisplay(task.surface, request.targetPackageName);
+        this.retainDisplay(task.surface, request.targetPackageName, task.displayOwner);
         task.surface = undefined;
       }
       await Promise.allSettled([task.handoff, task.resuming, task.capsuleWork]);

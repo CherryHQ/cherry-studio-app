@@ -52,10 +52,15 @@ Accessibility Service, with risk-tiered user confirmation and human takeover con
 - Returning from Android Settings refreshes self-check readiness automatically; switching back from a
   pairing notification retry deep link (`$scheme:///tools/phone-control?pairing=retry`) reopens the
   pairing entry cleanly.
-- Payment/checkout actions (including generic confirmation buttons paired with checkout amounts)
-  and unknown external actions always pause in confirmation sheet with screenshot reticle or swipe
-  vector preview, never auto-approved across a whole task, and time out after 120 seconds if
-  unanswered.
+- In an interactive conversation, search, opening an article and typing in an empty editor
+  should proceed without an extra approval. Verify the article content or the text on the review
+  screen. A draft request must stop before publishing or saving.
+- After a completed task, a failed lookup or refusal of a non-payment action, the chat can keep
+  its virtual display. Hiding and restoring the preview preserves that display. The same chat
+  and app can resume without reopening the app. Stopping the display, locking the device,
+  blocking the app or disabling Phone Control releases it.
+- A payment or unknown target requires individual confirmation or takeover. Confirmation expires
+  after ten minutes. A changed payment target invalidates a prior approval.
 - Tapping `testID:phone-control-preview-takeover` brings the target app to Display 0 for manual
   user input; resuming from the floating capsule returns to the virtual display or offers
   `tap testID:phone-control-resume-main` on app conflict.

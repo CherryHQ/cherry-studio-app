@@ -376,7 +376,7 @@ test('a resume during background setup cannot restore the target on the main scr
   expect(native.captureState.mock.calls.every(([id]) => id === 8)).toBe(true);
 });
 
-test('requires an explicit package for background tasks before opening any display', async () => {
+test('requires a resolved app for background tasks before opening any display', async () => {
   const task = setup({ preferences: { 'feature.phone_control.mode': 'virtual_display' } });
   task.complete();
   const result = await task.runtime.runTask(
@@ -385,7 +385,7 @@ test('requires an explicit package for background tasks before opening any displ
   );
   expect(result).toMatchObject({
     status: 'error',
-    summary: expect.stringMatching(/package_name.*phone_list_apps/),
+    summary: expect.stringMatching(/app_name.*package_name/),
     steps: [],
   });
   expect(task.native.createVirtualDisplay).not.toHaveBeenCalled();
@@ -1568,6 +1568,55 @@ test('a failed lookup leaves the chat display live and the next request reads it
   expect(native.destroyVirtualDisplay).toHaveBeenCalledTimes(1);
 });
 
+test('declining a non-payment action cancels input but keeps the chat display until explicitly closed', async () => {
+  const { runtime, native, decide, keepAliveRelease } = setup({
+    preferences: { 'feature.phone_control.mode': 'virtual_display' },
+  });
+  decide.mockResolvedValue({
+    type: 'action',
+    action: { type: 'tap', x: 10, y: 20 },
+    description: 'Publish',
+  });
+  const unsubscribe = runtime.subscribe(() => {
+    const id = runtime.getSnapshot().pendingConfirmation?.id;
+    if (id) void runtime.respondToConfirmation(id, 'deny');
+  });
+  const result = await runtime.runTask(
+    { ...request, conversationId: 'notes' },
+    new AbortController().signal,
+  );
+  unsubscribe();
+  expect(result.status).toBe('action_denied');
+  expect(runtime.getSnapshot()).toMatchObject({ displayId: 8, pendingConfirmation: null });
+  expect(native.performAction).not.toHaveBeenCalled();
+  expect(native.destroyVirtualDisplay).not.toHaveBeenCalled();
+  expect(keepAliveRelease).toHaveBeenCalledTimes(1);
+  await runtime.stopTask();
+  expect(native.destroyVirtualDisplay).toHaveBeenCalledTimes(1);
+  await runtime.dispose();
+});
+
+test('a model failure on a follow-up leaves the verified display available for the next request', async () => {
+  const { runtime, native, decide, prepareDecision } = setup({
+    preferences: { 'feature.phone_control.mode': 'virtual_display' },
+  });
+  const chat = { ...request, conversationId: 'notes' };
+  const signal = new AbortController().signal;
+  decide.mockResolvedValue({ type: 'error', summary: 'Not found' });
+  await runtime.runTask(chat, signal);
+  prepareDecision.mockRejectedValueOnce(new Error('model offline'));
+  await expect(runtime.runTask(chat, signal)).resolves.toMatchObject({
+    status: 'error',
+    summary: 'model offline',
+  });
+  expect(runtime.getSnapshot().displayId).toBe(8);
+  await runtime.runTask(chat, signal);
+  expect(native.createVirtualDisplay).toHaveBeenCalledTimes(1);
+  expect(native.launchApp).toHaveBeenCalledTimes(1);
+  expect(native.destroyVirtualDisplay).not.toHaveBeenCalled();
+  await runtime.dispose();
+});
+
 test('finishing the companion animation leaves the expanded chat display in place', async () => {
   jest.useFakeTimers();
   const task = setup({ preferences: { 'feature.phone_control.mode': 'virtual_display' } });
@@ -1747,6 +1796,13 @@ test('stopping during a pending main-display probe cannot recreate or resume the
   expect(native.launchApp).toHaveBeenCalledTimes(1);
   expect(native.bringCherryToForeground).not.toHaveBeenCalled();
   expect(task.keepAliveRelease).toHaveBeenCalledTimes(1);
+});
+
+test('the overlay uses the shared Cherry avatar and falls back for non-vector artwork', () => {
+  const idle = phoneAvatar(undefined, 'idle');
+  expect(phoneAvatar('🍒', 'idle')).toBe(idle);
+  expect(phoneAvatar('cherry-ip:whale:cobalt', 'idle')).not.toBe(idle);
+  expect(phoneAvatar(undefined, 'thinking')).not.toBe(idle);
 });
 
 const companion: PhoneCompanionContext = {
@@ -1975,6 +2031,15 @@ test('resolves a unique local label once and keeps its display on an ambiguous f
   await runtime.runTask(named, signal);
   expect(native.listInstalledApps).toHaveBeenCalledTimes(1);
   expect(native.launchApp).toHaveBeenCalledWith(app.packageName, 8);
+  for (const invalid of [
+    { ...named, appName: undefined },
+    { ...named, appName: undefined, targetPackageName: 'missing' },
+  ]) {
+    await expect(runtime.runTask(invalid, signal)).resolves.toMatchObject({
+      status: 'error',
+      steps: [],
+    });
+  }
   native.listInstalledApps.mockResolvedValueOnce([app, { ...app, packageName: 'other' }]);
   await expect(runtime.runTask(named, signal)).resolves.toMatchObject({
     status: 'error',
