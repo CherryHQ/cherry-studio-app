@@ -269,7 +269,9 @@ export function SubscriptionH5Sheet({
     <PageContainer flex gutter="none" surface="background">
       <ContentStack pointerEvents={isCheckoutPresented ? 'none' : 'auto'} size="fill">
         <WebSurface
+          injectedJavaScript={SUBSCRIPTION_H5_BOOTSTRAP_SCRIPT}
           injectedJavaScriptBeforeContentLoaded={SUBSCRIPTION_H5_BOOTSTRAP_SCRIPT}
+          javaScriptCanOpenWindowsAutomatically={false}
           javaScriptEnabled
           onError={(event) => fallbackToNative('webview_error', event.nativeEvent.description)}
           onHttpError={(event) => {
@@ -278,6 +280,7 @@ export function SubscriptionH5Sheet({
             }
           }}
           onMessage={handleMessage}
+          onOpenWindow={() => {}}
           onRenderProcessGone={() => fallbackToNative('render_process_gone')}
           onShouldStartLoadWithRequest={(navRequest) =>
             isSameSubscriptionH5Origin(navRequest.url, h5Url)

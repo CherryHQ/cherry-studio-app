@@ -169,7 +169,9 @@ export function buildSubscriptionH5State({
       ...(priceLabel ? { priceLabel } : {}),
       ...(isSelected && actionProps?.offerBadge ? { offerBadge: actionProps.offerBadge } : {}),
       ...(storeDescription ? { storeDescription } : {}),
-      canPurchase: plan.purchase_available !== false,
+      canPurchase:
+        plan.purchase_available !== false ||
+        (isSelected && Boolean(actionProps?.canResumePendingOrder)),
     };
   });
 

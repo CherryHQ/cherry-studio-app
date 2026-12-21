@@ -1,4 +1,4 @@
-const PRODUCTION_ALLOWED_HOSTS = ['cherryai.com.cn', 'cherryai.com'] as const;
+const PRODUCTION_ALLOWED_HOSTS = ['cherryai.com.cn', 'cherryai.com', 'cherry-ai.com'] as const;
 const MAX_URL_LENGTH = 2048;
 
 function hasControlChars(value: string): boolean {

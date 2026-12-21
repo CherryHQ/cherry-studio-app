@@ -31,6 +31,9 @@ describe('subscriptionH5Config', () => {
   test('enforces HTTPS Cherry domains in production and allows dev LAN hosts when opted in', () => {
     expect(isAllowedSubscriptionH5Url('https://cherryai.com.cn/app/subscription')).toBe(true);
     expect(isAllowedSubscriptionH5Url('https://cloud.cherryai.com/paywall')).toBe(true);
+    expect(isAllowedSubscriptionH5Url('https://cloud-dev.cherry-ai.com/app/subscription')).toBe(
+      true,
+    );
     expect(isAllowedSubscriptionH5Url('http://cherryai.com.cn/app/subscription')).toBe(false);
     expect(isAllowedSubscriptionH5Url('https://evil.example.com/subscription')).toBe(false);
     expect(isAllowedSubscriptionH5Url('https://user:pass@cherryai.com/subscription')).toBe(false);
@@ -71,6 +74,13 @@ describe('subscriptionH5Config', () => {
         isSubscribed: false,
       }),
     ).toBe('https://cloud.cherryai.com.cn/app/subscription');
+
+    expect(
+      resolveSubscriptionH5Url({
+        serverUrl: 'https://cloud-dev.cherry-ai.com/app/subscription',
+        isSubscribed: false,
+      }),
+    ).toBe('https://cloud-dev.cherry-ai.com/app/subscription');
 
     expect(
       resolveSubscriptionH5Url({
@@ -232,5 +242,53 @@ describe('subscriptionH5Bridge', () => {
     const script = createSubscriptionH5DispatchScript(state);
     expect(script).toContain('\\u003cX\\u003e');
     expect(script).not.toContain('<X>');
+  });
+
+  test('keeps selected plan purchasable when resuming a pending order', () => {
+    const unavailablePlan = {
+      id: 'plus',
+      display_name: 'Cherry Plus',
+      is_free: false,
+      purchase_available: false,
+    };
+    const otherUnavailablePlan = {
+      id: 'pro',
+      display_name: 'Cherry Pro',
+      is_free: false,
+      purchase_available: false,
+    };
+    const summary: CloudSubscriptionSummary = {
+      isEligible: true,
+      isSubscribed: false,
+      availablePaidPlans: [unavailablePlan, otherUnavailablePlan],
+      featuredAvailablePlan: unavailablePlan,
+      activeQuotaWindows: [],
+      includedModels: [],
+      planAllowanceGroups: [],
+      freeModels: [],
+    };
+    const state = buildSubscriptionH5State({
+      summary,
+      selectedPlan: unavailablePlan,
+      request: { source: 'settings' },
+      actionProps: {
+        region: 'cn',
+        canResumePendingOrder: true,
+        onPrimaryAction: jest.fn(),
+      },
+      language: 'zh-CN',
+      t: i18n.t,
+      theme: 'light',
+      platform: 'android',
+      safeArea: { top: 0, right: 0, bottom: 0, left: 0 },
+      isSignedIn: true,
+    });
+
+    expect(state.primaryActionMode).toBe('subscribe');
+    expect(state.canResumePendingOrder).toBe(true);
+    expect(state.plans.map((p) => ({ id: p.id, canPurchase: p.canPurchase }))).toEqual([
+      { id: 'plus', canPurchase: true },
+      { id: 'pro', canPurchase: false },
+    ]);
   });
 });

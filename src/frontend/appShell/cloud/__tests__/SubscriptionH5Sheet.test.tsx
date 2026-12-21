@@ -8,6 +8,7 @@ import en from '@/frontend/i18n/locales/en-us.json';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 
 import type { CloudPlanSummary, CloudSubscriptionSummary } from '../cloudSubscriptionSummary';
+import { SUBSCRIPTION_H5_BOOTSTRAP_SCRIPT } from '../subscriptionH5Bridge';
 import { SubscriptionH5Sheet } from '../SubscriptionH5Sheet';
 
 const mockInjectJavaScript = jest.fn();
@@ -181,6 +182,11 @@ test('completes ready handshake, dispatches state, enforces agreement, and handl
   expect(mockInjectJavaScript).toHaveBeenCalled();
 
   const webView = root.findByType('MockWebSurface' as never);
+  expect(webView.props.injectedJavaScriptBeforeContentLoaded).toBe(
+    SUBSCRIPTION_H5_BOOTSTRAP_SCRIPT,
+  );
+  expect(webView.props.injectedJavaScript).toBe(SUBSCRIPTION_H5_BOOTSTRAP_SCRIPT);
+  expect(webView.props.javaScriptCanOpenWindowsAutomatically).toBe(false);
   expect(
     webView.props.onShouldStartLoadWithRequest({
       url: 'https://cloud.cherryai.com.cn/app/subscription?tab=pro',
