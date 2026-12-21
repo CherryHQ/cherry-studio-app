@@ -117,7 +117,9 @@ export function resolveToolPartPlacement(part: ToolMessagePart): ToolPartPlaceme
   if (isProviderWebSearchToolPart(part)) {
     return 'invisible';
   }
-  const presentation = getBuiltInToolPresentation(getToolName(part));
+  const lookupName =
+    part.toolRef?.source === 'builtin' ? part.toolRef.capabilityId : getToolName(part);
+  const presentation = getBuiltInToolPresentation(lookupName);
   switch (presentation?.placement) {
     case 'dispatchesOnOutput':
       return isDesktopDispatchToolPart(part) && part.state === 'output-available'
