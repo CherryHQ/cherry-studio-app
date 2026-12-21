@@ -5,4 +5,6 @@ export const PROVIDER_ID_ALIASES: Readonly<Record<string, string>> = {
   // Cherry Cloud subscription models without their own artwork, such as Auto, show the official Cherry mark.
   // Mirrors desktop PR #26737 until the next `pnpm design:sync`.
   'cherryai-subscription': 'cherry',
+  // AMD GPU Cloud Global reuses the AMD GPU Cloud artwork until the next `pnpm design:sync`.
+  'amd-tokenlab': 'radeon-cloud',
 };

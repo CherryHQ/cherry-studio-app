@@ -590,3 +590,26 @@ describe('gpt-6.3-astra reasoning support from @cherrystudio/provider-registry@0
     }
   });
 });
+
+describe('provider-registry@0.11.0 additions', () => {
+  test('includes amd-tokenlab provider and its 8 models', () => {
+    const providerIds = providerRegistryService.loadProviders().map(({ id }) => id);
+    expect(providerIds).toContain('amd-tokenlab');
+
+    const models = providerRegistryService.listProviderRegistryModels({
+      providerId: 'amd-tokenlab',
+    });
+    expect(models).toHaveLength(8);
+    expect(models.map(({ presetModelId }) => presetModelId)).toContain('deepseek-v4-1-flash');
+  });
+
+  test('declares web-search server tool for zai GLM-5.4', () => {
+    expect(
+      providerRegistryService.resolveServerTools(
+        { id: 'zai', presetProviderId: 'zhipu' },
+        'glm-5.4',
+        ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+      ),
+    ).toContain('web-search');
+  });
+});
