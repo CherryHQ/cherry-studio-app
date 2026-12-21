@@ -194,6 +194,7 @@ describe('ProfileSettingsScreen', () => {
     expect(renderer!.root.findByType('ProfileAvatarImage' as never)).toBeTruthy();
     expect(renderer!.root.findByType(TextInput).props.value).toBe('Ada');
     expect(sections).toHaveLength(1);
+    expect(sections[0].props.footer).toBe('settings.profile.localStorageFooter');
     expect(items).toHaveLength(1);
     expect(renderTextContent(items[0].props.label)).toBe('account.cloudAccount');
     expect(items[0].props.description).toBe('account.signInDescription');
@@ -212,6 +213,7 @@ describe('ProfileSettingsScreen', () => {
     const { items, sections } = renderProfile();
 
     expect(sections).toHaveLength(2);
+    expect(sections[0].props.footer).toBe('settings.profile.localStorageFooter');
     expect(items).toHaveLength(5);
     expect(renderTextContent(items[0].props.label)).toBe('account.cloudAccount');
     expect(items[0].props.description).toBe('Ada Lovelace');

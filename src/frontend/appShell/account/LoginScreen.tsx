@@ -1,6 +1,6 @@
 import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import { Button, SignInPage } from '@cherrystudio/ui/components';
+import { Button, SignInPage, Typography } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
 
@@ -151,6 +151,11 @@ export function LoginScreen({ onLeave, onSignedIn, purpose, returnTo }: LoginScr
           ) : null}
         </ContentStack>
       )}
+      <Typography.Description testID="login-local-storage-notice">
+        {t(
+          isPrivate || isExpired ? 'backup.warning.localOnly' : 'account.login.localStorageNotice',
+        )}
+      </Typography.Description>
     </SignInPage>
   );
 }

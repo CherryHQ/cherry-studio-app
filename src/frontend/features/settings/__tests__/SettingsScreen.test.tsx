@@ -181,6 +181,17 @@ describe('SettingsScreen', () => {
     renderer = undefined;
   });
 
+  it('warns about local data loss and links to manual backups', () => {
+    act(() => {
+      renderer = create(<SettingsScreen />);
+    });
+    expect(renderer!.root.findByProps({ footer: 'backup.warning.localOnly' })).toBeDefined();
+    const row = renderer!.root.findByProps({ testID: 'settings-data' });
+    expect(row.props.description).toBe('settings.data.localOnlySummary');
+    act(() => row.props.onPress());
+    expect(mockPush).toHaveBeenCalledWith('/settings/data');
+  });
+
   it('opens trash directly from the dedicated Settings row', () => {
     act(() => {
       renderer = create(<SettingsScreen />);

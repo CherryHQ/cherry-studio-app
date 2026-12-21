@@ -217,9 +217,10 @@ export default function SettingsScreen() {
             onPress={() => router.push('/settings/permissions')}
           />
         </Section>
-        <Section>
+        <Section footer={t('backup.warning.localOnly')}>
           <Section.Item
             label={t('settings.data.title')}
+            description={t('settings.data.localOnlySummary')}
             leading={<Glyph icon={DatabaseIcon} />}
             onPress={() => router.push('/settings/data')}
             testID="settings-data"

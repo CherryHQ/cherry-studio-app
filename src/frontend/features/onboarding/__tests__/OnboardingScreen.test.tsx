@@ -109,6 +109,7 @@ jest.mock('@cherrystudio/ui/components', () => {
       },
     ),
     Typography: {
+      Caption: ({ children }: { children?: ReactNode }) => children,
       Span: ({ children, ...props }: { children?: ReactNode }) =>
         createElement('TypographySpan', props, children),
     },
@@ -282,6 +283,9 @@ it('shows hero login with inline privacy checked by default without persisting o
   const { client, renderer, unmount } = await renderScreen();
   const page = findByTestId(renderer.root, 'onboarding-account');
   expect(page.props.variant).toBe('welcome');
+  expect(findByTestId(renderer.root, 'onboarding-local-storage-notice').props.children).toBe(
+    'account.login.localStorageNotice',
+  );
   expect(findByTestId(renderer.root, 'onboarding-analytics').props.accessibilityState).toEqual({
     checked: true,
     disabled: false,

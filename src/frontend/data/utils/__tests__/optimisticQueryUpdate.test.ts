@@ -2,6 +2,7 @@ import { type InfiniteData, QueryClient } from '@tanstack/react-query';
 
 import type { CursorPaginationResponse } from '@/shared/data/api/types';
 
+import { queryKeys } from '../../queryKeys';
 import {
   dataApiCollectionFilters,
   removeItemsFromCountedList,
@@ -60,6 +61,27 @@ describe('optimistic query updates', () => {
       'b',
       'c',
     ]);
+  });
+
+  it('deletes sessions without changing cached backup turn stats', async () => {
+    const statsKey = queryKeys.agentSessions.backupTurnStats('session-1');
+    const stats = { sessionUserTurns: 50, totalUserTurns: 75 };
+    const listKey = queryKeys.agentSessions.list();
+    queryClient.setQueryData(statsKey, stats);
+    queryClient.setQueryData(listKey, {
+      pageParams: [undefined],
+      pages: [page(item('session-1'), item('session-2'))],
+    });
+
+    await expect(
+      updateQueriesOptimistically<InfiniteData<CursorPaginationResponse<Item>, string | undefined>>(
+        queryClient,
+        dataApiCollectionFilters('/agent-sessions'),
+        (current) => removeItemsFromInfiniteData(current, new Set(['session-1'])),
+      ),
+    ).resolves.toHaveLength(1);
+    expect(queryClient.getQueryData(statsKey)).toBe(stats);
+    expect(readInfiniteIds(queryClient.getQueryData(listKey))).toEqual(['session-2']);
   });
 
   it('updates counted lists while excluding derived queries with the same root key', async () => {

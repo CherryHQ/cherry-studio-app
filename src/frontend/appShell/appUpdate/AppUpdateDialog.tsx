@@ -1,4 +1,5 @@
 import {
+  RecoveryNotice,
   MarkdownText,
   type MarkdownTextProps,
   Typography,
@@ -27,6 +28,7 @@ import { appUpdateReleaseNotesQueryOptions, useAppUpdateDownload } from './appUp
 export type AppUpdateDialogActions = {
   cancel(): Promise<void>;
   close(): void;
+  openBackupSettings?(): void;
   install(): Promise<void>;
   checkAndStart(): Promise<void>;
   openBrowserDownload(release: ApkUpdateRelease): Promise<void>;
@@ -140,6 +142,28 @@ function AppUpdateDialogContent({
             : t('appUpdate.confirmTitle')
       }
     >
+      <RecoveryNotice
+        variant="card"
+        tone="warning"
+        testID="app-update-overwrite-warning"
+        message={t('appUpdate.overwriteInstallWarning')}
+        actions={
+          requiredVersion === null &&
+          actions.openBackupSettings &&
+          (transfer.status === 'idle' ||
+            transfer.status === 'ready' ||
+            transfer.status === 'failed') ? (
+            <Button
+              testID="app-update-backup"
+              variant="secondary"
+              size="sm"
+              onPress={actions.openBackupSettings}
+            >
+              {t('appUpdate.backupFirst')}
+            </Button>
+          ) : null
+        }
+      />
       {current ? (
         <>
           <Typography.Description>

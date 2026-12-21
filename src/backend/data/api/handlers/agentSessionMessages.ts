@@ -21,6 +21,7 @@ export function createAgentSessionMessageHandlers(
     | 'readSelection'
     | 'readTranscript'
     | 'readTurns'
+    | 'readBackupTurnStats'
     | 'saveTranslation'
   >,
   avatars?: Pick<AgentAvatars, 'resolveUri'>,
@@ -48,6 +49,14 @@ export function createAgentSessionMessageHandlers(
     return result;
   };
   return {
+    '/agent-sessions/backup-turn-stats': {
+      GET: async ({ query, signal }) => {
+        signal?.throwIfAborted();
+        const stats = await service.readBackupTurnStats(query?.sessionId, signal);
+        signal?.throwIfAborted();
+        return stats;
+      },
+    },
     '/agent-sessions/:sessionId/messages/:messageId/tool-outputs/:toolCallId': {
       GET: readToolOutput,
     },

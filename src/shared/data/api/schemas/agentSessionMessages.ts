@@ -128,7 +128,12 @@ type AgentToolOutputGet = {
   response: AgentToolOutputDetail;
 };
 
+export type BackupTurnStats = { totalUserTurns: number; sessionUserTurns: number };
+
 export type AgentSessionMessageSchemas = {
+  '/agent-sessions/backup-turn-stats': {
+    GET: { query?: { sessionId?: string }; response: BackupTurnStats };
+  };
   '/agent-sessions/:sessionId/messages/:messageId/tool-outputs/:toolCallId': {
     GET: AgentToolOutputGet;
   };

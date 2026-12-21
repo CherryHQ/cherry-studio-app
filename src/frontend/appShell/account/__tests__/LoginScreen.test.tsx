@@ -22,6 +22,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     ({ children, ...props }: { children?: ReactNode }) =>
       createElement(name, props, children);
   return {
+    Typography: { Description: host('Description') },
     Button: host('Button'),
     Glyph: host('Glyph'),
     Input: host('Input'),
@@ -109,6 +110,9 @@ it.each([
       canUsePassword,
     });
     const root = await render('sign-in');
+    expect(root.findByProps({ testID: 'login-local-storage-notice' }).props.children).toBe(
+      'account.login.localStorageNotice',
+    );
     const button = (label: string) =>
       root.find(
         (node) =>
@@ -139,6 +143,9 @@ it('drops the password form of an expired session once its deployment requires s
     new Promise<PrivateServer>((resolve) => (answer = resolve)),
   );
   const root = await render('expired');
+  expect(root.findByProps({ testID: 'login-local-storage-notice' }).props.children).toBe(
+    'backup.warning.localOnly',
+  );
   expect(mockAccount.inspectPrivateServer).toHaveBeenCalledWith('https://private.example.com');
   expect(signInMethods(root)).toEqual({
     username: true,

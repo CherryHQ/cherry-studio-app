@@ -5,6 +5,32 @@ import type { ApiImplementation } from '@/shared/data/api/types';
 import { createAgentSessionMessageHandlers } from '../agentSessionMessages';
 
 describe('agent session message handlers', () => {
+  test('routes backup stats ahead of a previously registered session detail route', async () => {
+    const stats = { totalUserTurns: 1200, sessionUserTurns: 50 };
+    const readBackupTurnStats = jest.fn(async () => stats);
+    const handlers = createAgentSessionMessageHandlers({
+      readBackupTurnStats,
+    } as unknown as AgentSessionMessageService);
+    const detail = jest.fn();
+    const api = new DataApiService({
+      lazyGroups: [
+        {
+          prefixes: ['agent-sessions'],
+          load: () =>
+            ({
+              '/agent-sessions/:id': { GET: detail, PATCH: jest.fn(), DELETE: jest.fn() },
+            }) as Partial<ApiImplementation>,
+        },
+        { prefixes: ['agent-sessions'], load: () => handlers as Partial<ApiImplementation> },
+      ],
+    });
+    await expect(
+      api.get('/agent-sessions/backup-turn-stats', { query: { sessionId: 's' } }),
+    ).resolves.toEqual(stats);
+    expect(readBackupTurnStats).toHaveBeenCalledWith('s', undefined);
+    expect(detail).not.toHaveBeenCalled();
+  });
+
   test('parses pagination and delegates the parent session id', async () => {
     const service = {
       listByCursor: jest.fn(async () => ({ items: [] })),

@@ -13,6 +13,7 @@ import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 
 import { canSaveBackupToDownloads, saveBackupExport } from './saveBackupExport';
 import { useBackupErrorReporter } from './useBackupErrorReporter';
+import { useRecordBackupCompletion } from './useBackupReminder';
 
 const RUNNING_PHASE_TITLES: Partial<Record<BackupState['phase'], string>> = {
   capturing: 'backup.progress.export',
@@ -38,6 +39,7 @@ type ExportAction = 'save' | 'share';
 export function BackupDialog() {
   const { t } = useTranslation();
   const { toast } = useToast();
+  const recordCompletion = useRecordBackupCompletion();
   const report = useBackupErrorReporter();
   const { backup, state } = useBackupState();
   const permissions = useBackendModule('permissions');
@@ -79,6 +81,7 @@ export function BackupDialog() {
           UTI: 'public.zip-archive',
         });
       }
+      recordCompletion();
     } catch (error) {
       // Both platforms reject a dismissed folder picker with a "cancelled" error.
       if (!/cancel/i.test(String(error))) {

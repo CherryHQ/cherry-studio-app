@@ -48,6 +48,12 @@ jest.mock('@cherrystudio/ui/shell', () => ({
   Spinner: () => null,
 }));
 jest.mock('@cherrystudio/ui/components', () => ({
+  RecoveryNotice: ({ message, actions }: { message: string; actions: ReactNode }) => (
+    <>
+      {message}
+      {actions}
+    </>
+  ),
   ProgressBar: jest.requireActual('@cherrystudio/ui/components').ProgressBar,
   Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   MarkdownText: ({ markdown }: { markdown: string }) => markdown,
@@ -72,6 +78,7 @@ const apkRelease: ApkUpdateRelease = {
   checksumUrl: 'https://gitcode.com/CherryHQ/cherry-studio-app/releases/download/v2.0.0/SHA256SUMS',
 };
 const actions = {
+  openBackupSettings: jest.fn(),
   cancel: jest.fn(),
   close: jest.fn(),
   install: jest.fn(),
@@ -109,6 +116,8 @@ test.each(['android', 'ios'] as const)(
     await act(async () => {
       renderer = create(tree(null, required));
     });
+    expect(rendered()).toContain('appUpdate.overwriteInstallWarning');
+    expect(rendered()).not.toContain('appUpdate.backupFirst');
     expect(rendered()).toContain('appUpdate.download');
     expect(rendered()).not.toContain('appUpdate.later');
     expect(rendered().includes('appUpdate.exit')).toBe(os === 'android');
@@ -139,6 +148,9 @@ test('an open update dialog requests and displays release notes', async () => {
   expect(mockUpdate.releaseNotes).toHaveBeenCalledWith(release, 'en-us');
   expect(rendered()).toContain('Release notes');
   expect(rendered()).toContain('appUpdate.currentVersion');
+  expect(rendered()).toContain('appUpdate.overwriteInstallWarning');
+  renderer.root.findByProps({ testID: 'app-update-backup' }).props.onPress();
+  expect(actions.openBackupSettings).toHaveBeenCalledTimes(1);
   expect(rendered()).toContain('appUpdate.openStore');
   expect(renderer.root.findAllByType(MarkdownText)).toHaveLength(0);
 });
@@ -201,6 +213,7 @@ test('a reopened transfer shows its own release notes', async () => {
   expect(mockUpdate.releaseNotes).toHaveBeenCalledWith(apkRelease, 'en-us');
   expect(rendered()).toContain('APK release notes');
   expect(rendered()).toContain('appUpdate.downloadInBackground');
+  expect(rendered()).not.toContain('appUpdate.backupFirst');
 });
 
 test.each([
@@ -216,14 +229,16 @@ test.each([
     expect(rendered()).toContain(messageKey);
     const buttons = renderer.root.findAllByType(Button);
     expect(buttons.map((button) => button.props.testID)).toEqual([
+      'app-update-backup',
       'app-update-retry',
       'app-update-browser-download',
       'app-update-later',
     ]);
-    expect(buttons[0]?.props.variant).toBe('default');
-    expect(buttons[1]?.props.variant).toBe('secondary');
+    expect(buttons[0]?.props.variant).toBe('secondary');
+    expect(buttons[1]?.props.variant).toBe('default');
+    expect(buttons[2]?.props.variant).toBe('secondary');
 
-    await act(async () => buttons[1]?.props.onPress?.());
+    await act(async () => buttons[2]?.props.onPress?.());
     expect(actions.openBrowserDownload).toHaveBeenCalledWith(apkRelease);
   },
 );

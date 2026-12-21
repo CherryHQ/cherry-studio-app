@@ -26,6 +26,7 @@ import {
   type AgentSessionMessagePage,
   type AgentSessionResources,
   type AgentSessionTurns,
+  type BackupTurnStats,
   type ListAgentSessionMessagesQueryParams,
   ListAgentSessionMessagesQuerySchema,
   SaveAgentMessageTranslationSchema,
@@ -458,6 +459,27 @@ export class AgentSessionMessageService {
       dispatches.push({ messageId, toolCallId, input, output });
     }
     return { dispatches, files: [...fileIds].map((fileEntryId) => ({ fileEntryId })) };
+  }
+
+  async readBackupTurnStats(sessionId?: string, signal?: AbortSignal) {
+    const sessionCount = sessionId
+      ? sql`(SELECT COUNT(*) FROM (${messagePathRowsSql(sessionId)}) AS path
+          JOIN agent_session_message AS m ON m.id = path.id
+          WHERE m.role = 'user')`
+      : sql`0`;
+    const [stats] = await this.dbService.withRead(
+      (sqlite) =>
+        readSqliteRows<BackupTurnStats>(
+          sqlite,
+          sql`SELECT COUNT(*) AS "totalUserTurns", ${sessionCount} AS "sessionUserTurns"
+            FROM agent_session_message AS m
+            JOIN agent_session AS s ON s.id = m.session_id
+            WHERE m.role = 'user' AND s.deleted_at IS NULL`,
+          signal,
+        ),
+      signal,
+    );
+    return stats;
   }
 
   async readTurns(sessionId: string, signal?: AbortSignal): Promise<AgentSessionTurns> {

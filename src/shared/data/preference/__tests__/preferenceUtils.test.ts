@@ -20,6 +20,13 @@ import {
 } from '../preferenceSchema';
 
 describe('preference schema', () => {
+  test('keeps backup reminder progress local to this device', () => {
+    const key = 'app.backup.reminder_dismissed_turns';
+    expect(getDefaultValue(key)).toBe(0);
+    expect(DEVICE_LOCAL_PREFERENCE_KEYS).toContain(key);
+    expect(INHERITABLE_PREFERENCE_KEYS).not.toContain(key);
+  });
+
   // The schema used to be generated from desktop's classification.json, which
   // guaranteed the key shape. It is hand-maintained now, and no lint rule in
   // this repository checks it, so the convention is pinned here instead.

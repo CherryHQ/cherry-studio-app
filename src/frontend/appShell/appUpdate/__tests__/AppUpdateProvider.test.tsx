@@ -18,6 +18,9 @@ import { RequiredUpdateContext } from '../requiredUpdate';
 
 type AppUpdateDialogProps = Parameters<typeof AppUpdateDialog>[0];
 
+const mockPush = jest.fn();
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
+
 let mockAlert = { confirm: jest.fn((_options: AlertConfirmOptions) => {}) };
 const mockToast = { show: jest.fn((_options: ToastShowOptions) => 'update') };
 const mockUpdate = {
@@ -182,6 +185,9 @@ test('a recorded release opens the dialog without another request', async () => 
 
   expect(mockUpdate.check).not.toHaveBeenCalled();
   expect(mockDialog.release).toMatchObject({ id: latestRelease.id });
+  act(() => mockDialog.actions.openBackupSettings?.());
+  expect(mockDialog.release).toBeNull();
+  expect(mockPush).toHaveBeenCalledWith('/settings/data');
 });
 
 test('a manual App Store check does not reopen an offer from a previous storefront', async () => {
@@ -419,6 +425,7 @@ test('a required launch waits for the update action and keeps its store destinat
   await launch();
   expect(mockDialog.requiredVersion).toBe('2.0.0');
   expect(requiredUpdate).toBe(true);
+  expect(mockDialog.actions.openBackupSettings).toBeUndefined();
   expect(mockUpdate.check).not.toHaveBeenCalled();
   await act(async () => mockDialog.actions.checkAndStart());
   expect(mockUpdate.openStore).toHaveBeenCalledWith(expect.objectContaining(store));

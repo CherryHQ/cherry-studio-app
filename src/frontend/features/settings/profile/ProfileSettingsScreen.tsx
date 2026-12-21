@@ -176,7 +176,10 @@ export default function ProfileSettingsScreen() {
           value={nameDraft}
         />
       </Profile.Header>
-      <Section title={t('account.title')}>
+      <Section
+        title={t('account.title')}
+        footer={state.isEnterprise ? undefined : t('settings.profile.localStorageFooter')}
+      >
         <Section.Item
           density="comfortable"
           description={cardDescription}

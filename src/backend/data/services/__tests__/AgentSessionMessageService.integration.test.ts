@@ -339,6 +339,31 @@ describe('AgentSessionMessageService persistence', () => {
     });
   });
 
+  test('counts all user messages but only the active branch for a session, excluding deleted sessions', async () => {
+    for (const [createdAt, id] of ['first', 'answer', 'alternate'].entries()) {
+      insertMessage(sqlite, {
+        createdAt,
+        id,
+        text: id,
+        role: id === 'answer' ? 'assistant' : 'user',
+      });
+    }
+    sqlite.exec("UPDATE agent_session SET active_node_id = 'answer' WHERE id = 'session-1'");
+    await expect(agentSessionMessageService.readBackupTurnStats('session-1')).resolves.toEqual({
+      totalUserTurns: 2,
+      sessionUserTurns: 1,
+    });
+    await expect(agentSessionMessageService.readBackupTurnStats()).resolves.toEqual({
+      totalUserTurns: 2,
+      sessionUserTurns: 0,
+    });
+    sqlite.exec("UPDATE agent_session SET deleted_at = 1 WHERE id = 'session-1'");
+    await expect(agentSessionMessageService.readBackupTurnStats('session-1')).resolves.toEqual({
+      totalUserTurns: 0,
+      sessionUserTurns: 0,
+    });
+  });
+
   test('reads and deduplicates resources along the selected parent chain across message pages', async () => {
     for (const [index, id] of ['root', 'older', 'question', 'newer', 'alternate'].entries()) {
       insertMessage(sqlite, {

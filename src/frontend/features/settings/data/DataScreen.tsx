@@ -1,4 +1,4 @@
-import { Section, Typography } from '@cherrystudio/ui/components';
+import { Button, RecoveryNotice, Section, Typography } from '@cherrystudio/ui/components';
 import { useQuery } from '@tanstack/react-query';
 import * as DocumentPicker from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
@@ -6,7 +6,11 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { backupContentNoticeKey, useBackupErrorReporter } from '@/frontend/appShell/backup';
+import {
+  backupContentNoticeKey,
+  useBackupErrorReporter,
+  useBackupReminder,
+} from '@/frontend/appShell/backup';
 import { useBackupState } from '@/frontend/hooks/useBackupState';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
@@ -21,6 +25,7 @@ export function DataScreen() {
   const { backup, state } = useBackupState();
   const [clearing, setClearing] = useState(false);
   const busy = state.phase !== 'idle' || clearing;
+  const reminder = useBackupReminder();
   const available = backup.isAvailable();
   const { data: cloudSettings } = useQuery({
     queryKey: CLOUD_BACKUP_SETTINGS_KEY,
@@ -67,6 +72,29 @@ export function DataScreen() {
 
   return (
     <SettingsScrollPage gap="section" headerProps={{ title: t('settings.data.title') }}>
+      <RecoveryNotice
+        variant="card"
+        tone="warning"
+        testID="settings-data-uninstall-warning"
+        message={
+          reminder.shouldRemind
+            ? t('backup.reminder.dataTurns', { count: reminder.turnCount })
+            : t(available ? 'backup.warning.manualBackup' : 'backup.warning.localOnly')
+        }
+        actions={
+          reminder.shouldRemind ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={!available || busy}
+              onPress={create}
+              testID="settings-data-backup-now"
+            >
+              {t('backup.create')}
+            </Button>
+          ) : null
+        }
+      />
       <LocalStorageSection disabled={busy} onClearingChange={setClearing} />
       <Section
         title={t('backup.title')}

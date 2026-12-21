@@ -14,7 +14,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
-import { useBackupErrorReporter } from '@/frontend/appShell/backup';
+import { useBackupErrorReporter, useRecordBackupCompletion } from '@/frontend/appShell/backup';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { useBackupState } from '@/frontend/hooks/useBackupState';
 import {
@@ -86,6 +86,7 @@ function S3BackupForm({ summary }: { summary: S3BackupConfigSummary | null }) {
   const { t } = useTranslation();
   const { alert } = useAlert();
   const { toast } = useToast();
+  const recordCompletion = useRecordBackupCompletion();
   const report = useBackupErrorReporter();
   const queryClient = useQueryClient();
   const { backup, state } = useBackupState();
@@ -203,6 +204,7 @@ function S3BackupForm({ summary }: { summary: S3BackupConfigSummary | null }) {
     void runUpload(async ({ isCurrent }) => {
       try {
         await persistCloudBackupChange(backup.uploadBackupToCloud('s3'), queryClient, 's3');
+        recordCompletion();
         if (!isCurrent()) return;
         toast.show({ label: t('backup.cloud.uploadSuccess'), variant: 'success' });
       } catch (error) {

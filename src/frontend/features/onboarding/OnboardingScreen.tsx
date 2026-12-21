@@ -1,4 +1,4 @@
-import { FirstUse, useToast } from '@cherrystudio/ui/components';
+import { FirstUse, Typography, useToast } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
@@ -220,6 +220,9 @@ export function OnboardingScreen() {
             />
           ) : null}
           {loginFooter}
+          <Typography.Caption testID="onboarding-local-storage-notice">
+            {t(isPrivate ? 'backup.warning.localOnly' : 'account.login.localStorageNotice')}
+          </Typography.Caption>
         </>
       }
       onBack={!busy && !restored && isPrivate ? form.switchMethod : undefined}

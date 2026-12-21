@@ -1,5 +1,6 @@
 import { useAlert, useToast } from '@cherrystudio/ui/shell';
 import { isCancelledError, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRouter } from 'expo-router';
 import {
   createContext,
   type PropsWithChildren,
@@ -62,6 +63,7 @@ function RequiredVersionObserver({
  */
 export function AppUpdateProvider({ children }: PropsWithChildren) {
   const appUpdate = useBackendModule('appUpdate');
+  const router = useRouter();
   const queryClient = useQueryClient();
   const { alert } = useAlert();
   const { toast } = useToast();
@@ -164,8 +166,23 @@ export function AppUpdateProvider({ children }: PropsWithChildren) {
       }
     };
 
-    return { cancel, close, install, checkAndStart, openBrowserDownload, start };
-  }, [appUpdate, queryClient, alert, toast, t, requiredVersion]);
+    const openBackupSettings =
+      requiredVersion !== null
+        ? undefined
+        : () => {
+            close();
+            router.push('/settings/data');
+          };
+    return {
+      openBackupSettings,
+      cancel,
+      close,
+      install,
+      checkAndStart,
+      openBrowserDownload,
+      start,
+    };
+  }, [appUpdate, queryClient, alert, toast, t, requiredVersion, router]);
 
   const actions = useMemo<AppUpdateActions>(() => {
     const open = (next: AppUpdateRelease) => {

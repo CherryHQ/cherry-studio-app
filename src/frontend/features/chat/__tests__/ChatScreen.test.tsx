@@ -335,6 +335,7 @@ jest.mock('../hooks/useSessionDesktopTasks', () => ({
 
 jest.mock('../components/DesktopTaskQuickBar', () => ({ DesktopTaskQuickBar: () => null }));
 
+jest.mock('../components/BackupReminderBanner', () => ({ BackupReminderBanner: () => null }));
 jest.mock('../components/LocalRuntimeStatus', () => ({ LocalRuntimeStatus: () => null }));
 
 jest.mock('../components/ChatInput', () => ({

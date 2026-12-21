@@ -43,6 +43,7 @@ import { agentPolicy } from '@/shared/data/managedPolicy';
 import { isManagedAgentAvatar } from '@/shared/data/types/agentAvatar';
 
 import type { ChatSubscriptionModelChoice } from './chatSubscriptionRecovery';
+import { BackupReminderBanner } from './components/BackupReminderBanner';
 import { ChatHeader } from './components/ChatHeader';
 import { ChatInput } from './components/ChatInput';
 import { createSelectionMention } from './components/ChatInput/utils/selectionMentions';
@@ -488,6 +489,7 @@ function ResolvedChatContent({
   const composerChildren = useMemo(
     () => (
       <ContentStack gap="compact" pointerEvents="box-none">
+        {!isPreview && sessionId ? <BackupReminderBanner sessionId={sessionId} /> : null}
         {sessionId ? <LocalRuntimeStatus sessionId={sessionId} /> : null}
         <ChatInput
           agentId={resolvedAgentId}
@@ -508,6 +510,7 @@ function ResolvedChatContent({
       controls,
       imageResult,
       inputPlaceholder,
+      isPreview,
       resolvedAgentId,
       selectionHandoff,
       sessionId,

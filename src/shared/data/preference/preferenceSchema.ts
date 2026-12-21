@@ -68,6 +68,7 @@ export type EnterpriseDefaultModels = Pick<
 >;
 
 export interface PreferenceSchema {
+  'app.backup.reminder_dismissed_turns': number;
   /** Device-local opt-in to foreground shake detection and feedback screenshots. */
   'app.feedback.shake_enabled': boolean;
   'app.feedback.shake_hint_decision': 'unseen' | 'accepted' | 'ignored';
@@ -167,6 +168,7 @@ export interface PreferenceSchema {
 }
 
 export const PreferenceDefaults = {
+  'app.backup.reminder_dismissed_turns': 0,
   'app.feedback.shake_enabled': false,
   'app.feedback.shake_hint_decision': 'unseen',
   'app.keep_screen_on.enabled': false,
@@ -247,6 +249,7 @@ export type PreferenceLifecycle = {
  * Adding a key to `PreferenceSchema` fails typecheck until both policies are declared here.
  */
 export const PREFERENCE_LIFECYCLE = {
+  'app.backup.reminder_dismissed_turns': { inherit: 'never', restore: 'keepDeviceValue' },
   'app.feedback.shake_enabled': { inherit: 'copy', restore: 'keepDeviceValue' },
   'app.feedback.shake_hint_decision': { inherit: 'copy', restore: 'keepDeviceValue' },
   'app.keep_screen_on.enabled': { inherit: 'never', restore: 'keepDeviceValue' },
