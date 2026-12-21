@@ -709,6 +709,7 @@ const DIRECT_NATIVE_WEB_PROVIDERS = new Set([
   'grok',
   'doubao',
   'zhipu',
+  'zai',
   'dashscope',
   'qwencloud',
   'perplexity',
@@ -903,8 +904,8 @@ function resolveWebDialect(
         return undefined;
       if (preset === 'qwencloud' && QWENCLOUD_RESPONSES_ONLY_SEARCH.test(wireModelId))
         return undefined;
-      return preset === 'zhipu' ||
-        preset === 'dashscope' ||
+      if (preset === 'zhipu' || preset === 'zai') return 'zhipu';
+      return preset === 'dashscope' ||
         preset === 'qwencloud' ||
         preset === 'openrouter' ||
         preset === 'perplexity'

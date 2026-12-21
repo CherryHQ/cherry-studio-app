@@ -42,6 +42,7 @@ describe('WebP icon registry', () => {
       PROVIDER_ICONS['github-copilot'],
     );
     expect(resolveProviderIcon('cherryai-subscription')).toBe(PROVIDER_ICONS.cherry);
+    expect(resolveProviderIcon('amd-tokenlab')).toBe(PROVIDER_ICONS['radeon-cloud']);
   });
 
   test('keeps broad model family names token-bounded', () => {

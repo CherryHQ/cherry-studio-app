@@ -27,6 +27,7 @@ describe('provider WebP icon registry', () => {
     expect(resolveProviderIcon('tokenhub')).toBe(PROVIDER_ICONS['tencent-cloud-ti']);
     expect(resolveProviderIcon('cherry')).toBe(PROVIDER_ICONS.cherry);
     expect(resolveProviderIcon('cherryai-subscription')).toBe(PROVIDER_ICONS.cherry);
+    expect(resolveProviderIcon('amd-tokenlab')).toBe(PROVIDER_ICONS['radeon-cloud']);
   });
 
   test('resolves provider icons inferred from model ids', () => {
