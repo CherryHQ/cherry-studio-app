@@ -2,6 +2,7 @@ import { createContext, type PropsWithChildren, type ReactNode, use } from 'reac
 import { Platform, View } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, { Extrapolation, interpolate, useAnimatedStyle } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ProgressiveBlur } from '../components/progressive-blur';
 import { ConversationEdgeContext, useConversationEdge } from '../materials/conversation-edge';
@@ -11,12 +12,25 @@ import {
   type ConversationPhotoSource,
 } from '../materials/conversation-photo';
 import { useFullScreenLayerProgress, useIsFullScreenLayerPresented } from './full-screen-layer';
-import { ReadingFrame } from './reading-frame';
 
 /** By this point of a layer's growth, an in-app header has faded out under it. */
 const HEADER_FADE_END = 0.5;
 
 const ConversationSurface = createContext<'default' | 'sheet' | 'inline'>('inline');
+
+function ConversationColumn({ children, overlay }: PropsWithChildren<{ overlay?: boolean }>) {
+  const { left, right } = useSafeAreaInsets();
+  return (
+    <View
+      className={overlay ? 'absolute inset-0' : 'flex-1'}
+      collapsable={false}
+      pointerEvents={overlay ? 'box-none' : undefined}
+      style={{ paddingLeft: left, paddingRight: right }}
+    >
+      {children}
+    </View>
+  );
+}
 
 // The greeting moves above the keyboard. Keep the crop fixed and protect its new location.
 function KeyboardVeil() {
@@ -52,7 +66,7 @@ function Content({
         </>
       ) : null}
       <ConversationPhotoContext value={Boolean(background)}>
-        <ReadingFrame>{children}</ReadingFrame>
+        <ConversationColumn>{children}</ConversationColumn>
       </ConversationPhotoContext>
     </ProgressiveBlur.Target>
   );
@@ -87,7 +101,7 @@ function Frame({
       <>
         {renderHeader()}
         <View className={`flex-1 ${bodySurfaceClassName}`}>
-          <ReadingFrame>{children}</ReadingFrame>
+          <ConversationColumn>{children}</ConversationColumn>
         </View>
       </>
     );
@@ -115,14 +129,14 @@ function Frame({
   );
 }
 
-/** Match the reading column without narrowing the native sampling target on wide screens. */
+/** Keep floating controls inside horizontal safe areas without narrowing the native sampling target. */
 function Controls({ children, composerHidden }: PropsWithChildren<{ composerHidden?: boolean }>) {
   const surface = use(ConversationSurface);
   const edge = useConversationEdge();
   if (surface === 'inline') return children;
   return (
     <ConversationEdgeContext value={surface === 'default' && !composerHidden ? edge : undefined}>
-      <ReadingFrame overlay>{children}</ReadingFrame>
+      <ConversationColumn overlay>{children}</ConversationColumn>
     </ConversationEdgeContext>
   );
 }
