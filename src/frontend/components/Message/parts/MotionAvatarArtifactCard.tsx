@@ -15,15 +15,15 @@ const PREVIEW_STATES = [
 
 const STATE_LABEL_KEYS: Record<
   (typeof PREVIEW_STATES)[number],
-  | 'avatarStudio.state.idle'
-  | 'avatarStudio.state.thinking'
-  | 'avatarStudio.state.running'
-  | 'avatarStudio.state.success'
+  | 'avatarMotion.state.idle'
+  | 'avatarMotion.state.thinking'
+  | 'avatarMotion.state.running'
+  | 'avatarMotion.state.success'
 > = {
-  idle: 'avatarStudio.state.idle',
-  thinking: 'avatarStudio.state.thinking',
-  running: 'avatarStudio.state.running',
-  success: 'avatarStudio.state.success',
+  idle: 'avatarMotion.state.idle',
+  thinking: 'avatarMotion.state.thinking',
+  running: 'avatarMotion.state.running',
+  success: 'avatarMotion.state.success',
 };
 
 /**
@@ -87,8 +87,8 @@ export function MotionAvatarArtifactCard({ name, uri }: { name: string; uri: str
             <Button.Label>
               {t(
                 applyStatus === 'applied'
-                  ? 'avatarStudio.actions.applied'
-                  : 'avatarStudio.actions.apply',
+                  ? 'avatarMotion.actions.applied'
+                  : 'avatarMotion.actions.apply',
               )}
             </Button.Label>
           </Button>

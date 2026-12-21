@@ -34,9 +34,12 @@ import { Keyboard } from 'react-native';
 import type { HeaderToolbarAction } from '@/frontend/appShell/header';
 import { RouteHeader } from '@/frontend/appShell/header/RouteHeader';
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
-import { chatHref } from '@/frontend/appShell/navigation/chat';
+import {
+  chatHref,
+  createChatComposerHandoff,
+  createNewConversationHref,
+} from '@/frontend/appShell/navigation/chat';
 import { AgentAvatar, AgentAvatarPickerSheet } from '@/frontend/components/Avatar';
-import type { AvatarStudioSelection } from '@/frontend/components/AvatarStudio';
 import { FileWorkspaceFolderSheet } from '@/frontend/components/FileFolderPicker';
 import {
   ModelPickerDrawer,
@@ -454,18 +457,26 @@ function AgentEditForm({
     },
     [saveField],
   );
-  const handleMotionAvatarSelect = useCallback(
-    (selection: AvatarStudioSelection) => {
-      setForm((current) => ({
-        ...current,
-        avatarUri: selection.posterUri,
-        avatarMotionUri: selection.cavatarUri,
-        avatarMotionFrameStyle: selection.frameStyle,
-      }));
-      saveField('avatarMotionUri', selection.cavatarUri);
-    },
-    [saveField],
-  );
+  const canGenerateAiAvatar =
+    Boolean(agentId) && form.mode === 'standard' && agentPolicy(agent).canEdit('avatar');
+  const handleGenerateAiAvatar = useCallback(() => {
+    if (!agentId) return;
+    const trimmedName = form.name.trim();
+    const draft = trimmedName
+      ? t('avatarMotion.chatDraftPrompt', { name: trimmedName })
+      : t('avatarMotion.chatDraftPromptDefault');
+    const composerHandoff = createChatComposerHandoff({ attachments: [], draft });
+    setIsAvatarPickerOpen(false);
+    if (presentation.presentation === 'sheet') {
+      presentation.onClose();
+      const { params } = createNewConversationHref({ agentId, source: { kind: 'local' } });
+      router.setParams({ ...params, composerHandoff });
+    } else {
+      const href = chatHref({ agentId, composerHandoff, kind: 'draft' });
+      if (router.canDismiss()) router.dismissTo(href);
+      else router.replace(href);
+    }
+  }, [agentId, form.name, presentation, router, t]);
   const handlePresetAvatarSelect = useCallback(
     (outfit: CherryIpOutfitId, color: CherryIpColorId) => {
       const nextAvatar = tagCherryIpAvatar(outfit, color);
@@ -547,20 +558,7 @@ function AgentEditForm({
     // A failure here is reported but does not keep the form open: the agent is
     // already saved, and a second Save from a create form would create a second
     // agent.
-    if (
-      savedAgentId &&
-      form.avatarMotionUri &&
-      form.avatarMotionUri !== (agent?.avatarMotionUri ?? null)
-    ) {
-      try {
-        await setAgentAvatar(savedAgentId, { motionSourceUri: form.avatarMotionUri });
-      } catch (error) {
-        logger.error('Failed to save agent motion avatar', error as Error, {
-          agentId: savedAgentId,
-        });
-        toast.show({ label: t('agent.toast.avatarSaveFailed'), variant: 'danger' });
-      }
-    } else if (savedAgentId && form.avatarUri && form.avatarUri !== (agent?.avatarUri ?? null)) {
+    if (savedAgentId && form.avatarUri && form.avatarUri !== (agent?.avatarUri ?? null)) {
       try {
         await setAgentAvatar(savedAgentId, form.avatarUri);
       } catch (error) {
@@ -587,7 +585,6 @@ function AgentEditForm({
       router.back();
     }
   }, [
-    agent?.avatarMotionUri,
     agent?.avatarUri,
     alert,
     createAgent,
@@ -921,16 +918,15 @@ function AgentEditForm({
         </ContentStack>
       </Profile.Editor>
       <AgentAvatarPickerSheet
-        agentInstructions={form.instructions}
         agentName={form.name}
         currentAvatar={form.avatar}
         currentAvatarMotionFrame={form.avatarMotionFrameStyle}
         currentAvatarMotionUri={form.avatarMotionUri}
         currentAvatarUri={form.avatarUri}
         onClose={() => setIsAvatarPickerOpen(false)}
+        onGenerateAiAvatar={canGenerateAiAvatar ? handleGenerateAiAvatar : undefined}
         onImagePickError={reportAvatarPickError}
         onSelectImage={handleAvatarSelect}
-        onSelectMotionAvatar={handleMotionAvatarSelect}
         onSelectPreset={handlePresetAvatarSelect}
         open={isAvatarPickerOpen}
       />

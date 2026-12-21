@@ -586,19 +586,6 @@ export function createBackend(
     });
   });
 
-  const getAvatarStudio = deferModule(() => {
-    const {
-      createAvatarStudioModule,
-    }: typeof import('@/backend/services/agents') = require('@/backend/services/agents');
-    return createAvatarStudioModule({
-      ai: services.ai,
-      preference: services.preference,
-      models: services.model,
-      providers: services.provider,
-      screenAwake: infrastructure.screenAwake,
-    });
-  });
-
   const getAgentAutoConfigure = deferModule(() => {
     const {
       createAgentAutoConfigureModule,
@@ -758,7 +745,6 @@ export function createBackend(
       agentAutoConfigure:
         createLazyServicePort<Backend['agentAutoConfigure']>(getAgentAutoConfigure),
       agentTemplates: createLazyServicePort<Backend['agentTemplates']>(getAgentTemplates),
-      avatarStudio: createLazyServicePort<Backend['avatarStudio']>(getAvatarStudio),
       remoteAgent,
       get desktopConnections() {
         if (!desktopConnections) {

@@ -1,4 +1,3 @@
-import type { AvatarFrameStyle } from '@cherrystudio/avatar-motion/schema';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { loggerService } from '@logger';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -32,8 +31,6 @@ const DEFAULT_CELEBRATION_HOLD_MS = 3500;
 export type AgentCreateDraft = {
   avatar: string;
   avatarUri: string | null;
-  avatarMotionUri?: string | null;
-  avatarMotionFrameStyle?: AvatarFrameStyle | null;
   name: string;
   purpose: string;
   model: UniqueModelId | null;
@@ -64,8 +61,6 @@ export type CreatedAgentSummary = {
   name: string;
   avatar: string;
   avatarUri: string | null;
-  avatarMotionUri?: string | null;
-  avatarMotionFrameStyle?: AvatarFrameStyle | null;
   description: string;
   instructionsState: 'generated' | 'filled' | 'empty';
   model: UniqueModelId | null;
@@ -302,7 +297,7 @@ export function useAgentAutoCreate({
       let created;
       try {
         created = await createAgent({
-          ...(!draft.avatarUri && !draft.avatarMotionUri && isCreateAvatarLiteral(draft.avatar)
+          ...(!draft.avatarUri && isCreateAvatarLiteral(draft.avatar)
             ? { avatar: draft.avatar }
             : {}),
           instructions: resolved.instructions,
@@ -320,17 +315,7 @@ export function useAgentAutoCreate({
         return { status: 'save-failed' };
       }
 
-      if (draft.avatarMotionUri) {
-        try {
-          created = await setAgentAvatar(created.id, { motionSourceUri: draft.avatarMotionUri });
-        } catch (error) {
-          logger.warn('Failed to store motion avatar for auto-created agent', {
-            agentId: created.id,
-            error,
-          });
-          onAvatarSaveFailed?.();
-        }
-      } else if (draft.avatarUri) {
+      if (draft.avatarUri) {
         try {
           await setAgentAvatar(created.id, draft.avatarUri);
         } catch (error) {
@@ -398,9 +383,6 @@ export function useAgentAutoCreate({
           name: created.name,
           avatar: created.avatar ?? draft.avatar,
           avatarUri: created.avatarUri ?? draft.avatarUri,
-          avatarMotionUri: created.avatarMotionUri ?? draft.avatarMotionUri ?? null,
-          avatarMotionFrameStyle:
-            created.avatarMotionFrameStyle ?? draft.avatarMotionFrameStyle ?? null,
           description: resolved.description,
           instructionsState,
           model: created.model ?? draft.model,

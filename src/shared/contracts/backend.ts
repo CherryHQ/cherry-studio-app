@@ -3,7 +3,6 @@ import type { AgentProtocol } from './agent';
 import type { AgentAutoConfigureModule } from './agentAutoConfigure';
 import type { AgentTemplatesModule } from './agentTemplates';
 import type { AppUpdateModule } from './appUpdate';
-import type { AvatarStudioModule } from './avatarStudio';
 import type { BackgroundExecutionModule } from './backgroundExecution';
 import type { BackupModule } from './backup';
 import type { CloudModule } from './cloud';
@@ -43,7 +42,6 @@ export interface Backend {
   readonly agent: AgentProtocol;
   readonly agentAutoConfigure: AgentAutoConfigureModule;
   readonly agentTemplates: AgentTemplatesModule;
-  readonly avatarStudio: AvatarStudioModule;
   readonly remoteAgent: RemoteAgentModule;
   readonly desktopConnections: DesktopConnectionsModule;
   readonly uuRemote: UuRemoteModule;
