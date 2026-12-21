@@ -1,4 +1,5 @@
 import {
+  type ReactNode,
   type Ref,
   useImperativeHandle,
   useEffect,
@@ -13,6 +14,7 @@ import { useResolveClassNames } from 'uniwind';
 
 import {
   createTranscriptChannel,
+  NativeMessage,
   NativeTranscript,
   parseTranscriptEvent,
   type TranscriptAction,
@@ -24,20 +26,24 @@ import { DockSpacer } from '../../layout/keyboard-spacer';
 import { resolveTypographyScale } from '../../utils/typography-scale';
 import { useCommittedCallback } from '../../utils/use-committed-callback';
 import { useThemeColor } from '../../utils/use-theme-color';
+import { Row } from './row';
 
 export type NshTranscriptRow = TranscriptRow;
 export type NshTranscriptAction = TranscriptAction;
 export type NshTranscriptLabels = TranscriptLabels;
 export type NshTranscriptHandle = { scrollToMessage: (id: string) => Promise<boolean> };
-export const isNshTranscriptAvailable = NativeTranscript !== null;
+export const isNshTranscriptAvailable = NativeTranscript !== null && NativeMessage !== null;
 
 const defaultScale = resolveTypographyScale(0);
 const fill = { flex: 1 };
+// Yoga measures at the reader width. The native slot owns placement inside the scrolling cell.
+const inlineFrame = { position: 'absolute', top: 0, left: 0, right: 0 } as const;
 // NSH allows 10 s for initial evaluation and 2 s per callback. Recover if no error or ack arrives.
 const RESPONSE_TIMEOUT_MS = 12_000;
 
 type Props = {
   rows: readonly TranscriptRow[];
+  renderInlineRow: (index: number) => ReactNode;
   ref?: Ref<NshTranscriptHandle>;
   initialMessageId?: string;
   initialOffset?: number;
@@ -64,6 +70,7 @@ type Props = {
 export function NshTranscript({
   ref,
   rows,
+  renderInlineRow,
   scrollProgress,
   initialMessageId,
   initialOffset,
@@ -167,7 +174,8 @@ export function NshTranscript({
     channel.offer({ rows, appearance, initialMessageId, initialOffset, enteringMessageId });
   }, [appearance, channel, enteringMessageId, initialMessageId, initialOffset, rows]);
 
-  const ids = useMemo(() => new Set(rows.map((row) => row.id)), [rows]);
+  const [inlineIds, setInlineIds] = useState<string[]>([]);
+  const indexById = useMemo(() => new Map(rows.map((row, index) => [row.id, index])), [rows]);
   const receive = useCommittedCallback(({ nativeEvent }: { nativeEvent: { data: string } }) => {
     if (retired.current) return;
     const event = parseTranscriptEvent(nativeEvent.data);
@@ -179,20 +187,23 @@ export function NshTranscript({
       case 'older':
         onLoadOlder?.();
         break;
+      case 'inline':
+        setInlineIds([...new Set(event.ids)]);
+        break;
       case 'visible':
         onVisibleContent({
-          images: event.images.filter((id) => ids.has(id)),
-          reasoning: event.reasoning.filter((id) => ids.has(id)),
+          images: event.images.filter((id) => indexById.has(id)),
+          reasoning: event.reasoning.filter((id) => indexById.has(id)),
         });
         break;
       case 'position':
-        if (!event.id || ids.has(event.id)) {
+        if (!event.id || indexById.has(event.id)) {
           scrollProgress.set(event.progress);
           onPosition(event.id || undefined, event.offset);
         }
         break;
       default:
-        if (ids.has(event.id)) onAction(event);
+        if (indexById.has(event.id)) onAction(event);
     }
   });
 
@@ -223,7 +234,20 @@ export function NshTranscript({
           testID="chat-nsh-transcript"
           onTranscript={receive}
           onFailure={fail}
-        />
+        >
+          {inlineIds.map((id) => {
+            // An old viewport notification may arrive after a replacement or a history jump.
+            const index = indexById.get(id);
+            if (!NativeMessage || index === undefined || !rows[index].meta?.inline) return null;
+            return (
+              <NativeMessage key={id} messageId={id} style={inlineFrame}>
+                <Row role="assistant" insets={undefined}>
+                  {renderInlineRow(index)}
+                </Row>
+              </NativeMessage>
+            );
+          })}
+        </NativeTranscript>
       ) : null}
       <DockSpacer height={dockHeight} />
     </View>

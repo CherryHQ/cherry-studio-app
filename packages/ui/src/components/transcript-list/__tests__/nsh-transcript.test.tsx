@@ -17,6 +17,7 @@ import { NshTranscript, type NshTranscriptHandle } from '../nsh-transcript';
 jest.mock('../../../../../../modules/nsh-transcript', () => ({
   ...jest.requireActual('../../../../../../modules/nsh-transcript/channel'),
   ...jest.requireActual('../../../../../../modules/nsh-transcript/protocol'),
+  NativeMessage: (props: object) => jest.requireActual('react').createElement('MessageView', props),
   NativeTranscript: (props: object) =>
     jest.requireActual('react').createElement('ReaderView', props),
 }));
@@ -43,6 +44,7 @@ function show(...rows: TranscriptRow[]) {
     <NshTranscript
       ref={ref}
       rows={rows}
+      renderInlineRow={(index) => rows[index].id}
       labels={appearance.labels}
       autoCollapse
       busy={false}
@@ -121,6 +123,29 @@ test('coalesces updates and only accepts events for the latest window', () => {
   expect(progress.set).toHaveBeenCalledWith(0.3);
   emit({ kind: 'older' });
   expect(onLoadOlder).toHaveBeenCalledTimes(1);
+});
+
+test('mounts only requested interactive rows and keeps their identity across history changes', () => {
+  const first = { ...answer(''), meta: { inline: true as const } };
+  const second = { ...first, id: 'b' };
+  show(question, first, second);
+  const children = () => renderer!.root.findAllByType('MessageView' as never);
+  expect(children()).toHaveLength(0);
+  emit({ kind: 'inline', ids: ['a', 'unknown', 'q', 'a'] });
+  const original = children()[0];
+  expect(children().map((child) => child.props.messageId)).toEqual(['a']);
+  expect(original.props.children.props.children).toBe('a');
+  emit({ kind: 'inline', ids: ['a', 2] });
+  expect(children()).toEqual([original]);
+  emit({ kind: 'inline', ids: ['a', 'b'] });
+  show({ ...question, id: 'older' }, question, { ...first, pending: false }, second);
+  expect(children()[0]).toBe(original);
+  expect(children().map((child) => child.props.children.props.children)).toEqual(['a', 'b']);
+  show(question, answer('ordinary'), second);
+  emit({ kind: 'inline', ids: ['a', 'b'] });
+  expect(children().map((child) => child.props.messageId)).toEqual(['b']);
+  emit({ kind: 'inline', ids: [] });
+  expect(children()).toHaveLength(0);
 });
 
 test('does not time out in the background and retires a silent view once after resuming', async () => {

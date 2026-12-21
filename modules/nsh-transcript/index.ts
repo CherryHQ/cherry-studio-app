@@ -1,5 +1,6 @@
 import { requireNativeView } from 'expo';
 import Constants from 'expo-constants';
+import type { ReactNode } from 'react';
 import type { NativeSyntheticEvent, StyleProp, ViewStyle } from 'react-native';
 
 export { createTranscriptChannel } from './channel';
@@ -12,6 +13,7 @@ export type {
 } from './protocol';
 
 type NativeTranscriptProps = {
+  children?: ReactNode;
   packet: string;
   style: StyleProp<ViewStyle>;
   testID?: string;
@@ -20,6 +22,16 @@ type NativeTranscriptProps = {
 };
 
 // The build profile that links the native view also exposes its setting.
-export const NativeTranscript = Constants.expoConfig?.extra?.includeNshTranscript
-  ? requireNativeView<NativeTranscriptProps>('NshTranscript')
+const enabled = Constants.expoConfig?.extra?.includeNshTranscript;
+export const NativeTranscript = enabled
+  ? requireNativeView<NativeTranscriptProps>('NshTranscript', 'NshTranscriptView')
+  : null;
+
+type NativeMessageProps = {
+  messageId: string;
+  style: StyleProp<ViewStyle>;
+  children: ReactNode;
+};
+export const NativeMessage = enabled
+  ? requireNativeView<NativeMessageProps>('NshTranscript', 'NshMessageView')
   : null;

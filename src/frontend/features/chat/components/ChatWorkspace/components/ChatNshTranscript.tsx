@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { ErrorBoundary } from '@/frontend/components/ErrorBoundary';
 import {
   type MessageListItem,
+  MessageListRow,
   type MessageRenderer,
   messageListMemory,
   MessageStepDetail,
@@ -153,6 +154,9 @@ function Reader({
         autoCollapse={autoCollapse}
         labels={labels}
         rows={rows}
+        renderInlineRow={(index) => (
+          <MessageListRow message={messages[index]} renderMessage={renderMessage} />
+        )}
         initialMessageId={anchor?.key}
         initialOffset={anchor ? Math.max(0, anchor.offset + props.contentTopInset) : undefined}
         onPosition={(id, offset) =>

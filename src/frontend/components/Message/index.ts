@@ -1,4 +1,5 @@
 export { MessageList, messageListMemory } from './MessageList';
+export { MessageListRow } from './list/MessageListRow';
 export { useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
 export { MessageBlockContext, type MessageBlockFactory } from './parts/MessageBlockContext';
 export { MessageFailureReportProvider } from './parts/MessageFailureReportContext';

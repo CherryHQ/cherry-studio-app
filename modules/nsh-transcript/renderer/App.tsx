@@ -1,4 +1,15 @@
-import { batch, host, List, type ListRef, mount, signal, View } from 'nsh';
+import {
+  batch,
+  effect,
+  host,
+  linkedSignal,
+  List,
+  type ListRef,
+  mount,
+  nativeComponent,
+  signal,
+  View,
+} from 'nsh';
 
 import type { TranscriptEvent, TranscriptPacket, TranscriptRow } from '../protocol';
 import { Icon } from './icons';
@@ -10,6 +21,40 @@ function post(event: TranscriptEvent) {
 
 function sameIds(left: string[], right: string[]) {
   return left.length === right.length && left.every((id, index) => id === right[index]);
+}
+
+const ESTIMATED_ROW_HEIGHT = 180;
+const MessageSlot = nativeComponent<
+  { messageId: string },
+  { sizeChange: { messageId: string; height: number } }
+>('cherry.message', {
+  props: ['messageId'],
+  events: ['sizeChange'],
+});
+
+function InlineMessage(props: { cell: Cell; bind: (id: string) => () => void }) {
+  effect(() => props.bind(props.cell.id));
+  // The cell is recycled. Keep the last measurement with the message so returning to a
+  // tall card does not collapse it to a placeholder while React remounts its contents.
+  const height = linkedSignal(() => props.cell.inlineHeight ?? ESTIMATED_ROW_HEIGHT);
+  return (
+    <MessageSlot
+      testID="nsh-inline-message"
+      class="w-full"
+      style={{ height: height() }}
+      messageId={props.cell.id}
+      onSizeChange={(event) => {
+        if (
+          event.messageId !== props.cell.id ||
+          !Number.isFinite(event.height) ||
+          event.height <= 0
+        )
+          return;
+        props.cell.inlineHeight = event.height;
+        height.set(event.height);
+      }}
+    />
+  );
 }
 
 function App() {
@@ -30,6 +75,28 @@ function App() {
   let visible = new Set<string>();
   let imageRows: string[] = [];
   let reasoningRows: string[] = [];
+
+  // Include the list's overscan so a card can be measured before it becomes visible.
+  // A jump can recycle many cells at once. Send their final bindings together so React
+  // never mounts intermediate assignments or drops a card that only changed position.
+  const mounted = new Set<string>();
+  let inlineScheduled = false;
+  function reportInline() {
+    if (inlineScheduled) return;
+    inlineScheduled = true;
+    requestAnimationFrame(() => {
+      inlineScheduled = false;
+      post({ kind: 'inline', ids: Array.from(mounted) });
+    });
+  }
+  function bindMessage(id: string) {
+    mounted.add(id);
+    reportInline();
+    return () => {
+      mounted.delete(id);
+      reportInline();
+    };
+  }
 
   // Only the visible portion of history can request thumbnails and expanded previews.
   // A stream can change a row's parts without changing its key or the viewport.
@@ -96,10 +163,12 @@ function App() {
         const cell = byId.get(row.id);
         if (cell) {
           const previous = cell.row();
+          const meta = keepMeta ? previous.meta : row.meta;
+          if (!meta?.inline && previous.meta?.inline) cell.inlineHeight = undefined;
           cell.row.set({
             ...row,
             text: append ? previous.text + row.text : row.text,
-            meta: keepMeta ? previous.meta : row.meta,
+            meta,
           });
         } else {
           if (append || keepMeta) throw new Error('Missing transcript row');
@@ -142,7 +211,7 @@ function App() {
         initialScrollIndex={start >= 0 ? start : undefined}
         class="flex-1"
         contentClass="py-3"
-        estimatedItemSize={180}
+        estimatedItemSize={ESTIMATED_ROW_HEIGHT}
         keyboardDismissMode="on-drag"
         maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 40 }}
         onLayout={({ bounds }) => {
@@ -186,7 +255,14 @@ function App() {
           void reportPosition(changed);
         }}
       >
-        {(cell) => messageRow(cell, theme, post, reportVisibleContent)}
+        {(cell) => (
+          <If
+            when={cell().row().meta?.inline}
+            else={messageRow(cell, theme, post, reportVisibleContent)}
+          >
+            <InlineMessage cell={cell()} bind={bindMessage} />
+          </If>
+        )}
       </List>
       <If when={reading()}>
         <View

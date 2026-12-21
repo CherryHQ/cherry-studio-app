@@ -40,21 +40,6 @@ type Subagents = ReturnType<typeof useSubagents>;
 type Previews = Readonly<Record<number, string>>;
 type Step = NonNullable<Meta['process']>[number];
 
-// The history source reuses unchanged parts across streamed updates. Scan each
-// immutable snapshot once, including an unfinished card before it can appear as code.
-const interactiveParts = new WeakMap<readonly CherryMessagePart[], boolean>();
-
-export function requiresStandardTranscript(message: MessageListItem) {
-  if (message.role === 'system') return true;
-  const parts = message.data.parts;
-  if (message.role !== 'assistant' || message.imageGeneration || !parts?.length) return false;
-  const cached = interactiveParts.get(parts);
-  if (cached !== undefined) return cached;
-  const hasCards = answerBlocks(parts).length > 0;
-  interactiveParts.set(parts, hasCards);
-  return hasCards;
-}
-
 export function questionQuote(message: MessageListItem) {
   const part = message.data.parts?.find(
     (part) => part.type === 'text' && readCherryMeta(part)?.quotes?.length,
@@ -274,8 +259,29 @@ export function createNshRowProjector(t: TFunction) {
     { showDisclaimer, state, translation, subagents, thumbnails, previews }: RowOptions = {},
   ): NshTranscriptRow => {
     if (message.role === 'system') throw new Error('System events require the standard transcript');
-    const footer = showDisclaimer ? t('chat.input.disclaimer') : undefined;
     const cached = cache.get(message);
+    if (cached?.row.meta?.inline) return cached.row;
+    // A card, even an unfinished one, stays entirely in the React row. Its toolbar,
+    // presentation and input state update there without republishing its source to NSH.
+    if (
+      !cached &&
+      message.role === 'assistant' &&
+      !message.imageGeneration &&
+      message.data.parts &&
+      answerBlocks(message.data.parts).length
+    ) {
+      const row: NshTranscriptRow = {
+        id: message.id,
+        role: 'assistant',
+        pending: message.status === 'pending',
+        text: '',
+        details: false,
+        meta: { inline: true },
+      };
+      cache.set(message, { row });
+      return row;
+    }
+    const footer = showDisclaimer ? t('chat.input.disclaimer') : undefined;
     const agents =
       subagents?.tasks.length && message.data.parts?.some(isToolMessagePart)
         ? subagents

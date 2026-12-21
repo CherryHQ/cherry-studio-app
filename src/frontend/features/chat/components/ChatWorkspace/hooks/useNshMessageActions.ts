@@ -54,7 +54,7 @@ export function useNshMessageActions(
   const fileRequest = useRef<AbortController | undefined>(undefined);
   const [panel, setPanel] = useState<ReaderPanel>();
   const index = panel ? messages.findIndex((message) => message.id === panel.id) : -1;
-  const selected = messages[index];
+  const selected = rows[index]?.meta?.inline ? undefined : messages[index];
   if (panel && (!selected || (panel.kind === 'more' && selected.status === 'pending')))
     setPanel(undefined);
   useLayoutEffect(() => () => fileRequest.current?.abort(), []);
@@ -90,7 +90,7 @@ export function useNshMessageActions(
     const position = messages.findIndex((message) => message.id === id);
     const message = messages[position];
     const row = rows[position];
-    if (!message || !row || row.id !== id) return;
+    if (!message || !row || row.id !== id || row.meta?.inline) return;
     fileRequest.current?.abort();
     const parts = message.data.parts ?? [];
     const state = states?.get(id);

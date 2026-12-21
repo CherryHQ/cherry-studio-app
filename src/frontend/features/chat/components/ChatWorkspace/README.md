@@ -23,8 +23,9 @@ placement. The virtualized list and message rendering live in `@/frontend/compon
   option in General settings. `ChatScreen` reads the saved preference and `ChatTranscript` selects
   the reader for the current window. Both readers use the same reconciled messages and scroll
   memory. The embedded list receives changed display rows and returns typed actions to Cherry.
-  Details open above it. The standard list handles editing, share selection, approvals, interactive
-  answers and exact history targets while preserving the setting, composer and current generation.
+  Details open above it. Interactive OpenUI replies use the existing React Native message row
+  within the embedded list. Editing, share selection, approvals and exact history targets use
+  the standard list while preserving the setting, composer and current generation.
 - `components/` contains loading, cover, and the message action toolbars (`UserMessageToolbar` and
   `AssistantMessageToolbar`). `ChatScreen` mounts the composer session directly because it owns whether the
   input exists and must keep that session outside its session/empty-state branch.

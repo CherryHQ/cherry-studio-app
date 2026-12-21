@@ -7,6 +7,7 @@ import { Icon, type IconName } from './icons';
 export type Cell = {
   id: string;
   row: Signal<TranscriptRow>;
+  inlineHeight?: number;
   expanded: Signal<boolean | undefined>;
 };
 

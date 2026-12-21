@@ -10,7 +10,13 @@ The reader shows questions, Markdown answers, assistant avatars, model names, ti
 
 Copy and regenerate are inline. **More** exposes the actions available for that message, including speech, editing, translation, sharing, usage and deletion with confirmation. Arrows switch adjacent answers or edited questions. The turn directory asks the reader to scroll first. If the target is outside the current history window, the usual navigator loads it.
 
-Pending interactions, editing, share selection, precise quote navigation, fork dividers and model recovery use the standard list. A history window containing an interactive OpenUI answer uses the same standard list, including while a card is streaming, so its controls and result actions stay available. Empty chats, previews, sheets, team and connected desktop chats keep their existing UI. A reported load error, render failure or missing acknowledgement while active retires that reader for the current window. The preference stays on.
+Pending interactions, editing, share selection, precise quote navigation, fork dividers and model recovery use the standard list. Empty chats, previews, sheets, team and connected desktop chats keep their existing UI. A reported load error, render failure or missing acknowledgement while active retires that reader for the current window. The preference stays on.
+
+## Interactive replies
+
+A local assistant reply containing an OpenUI card uses the existing React Native message row inside the NSH list, including while the card is streaming. NSH keeps the other messages, scrolling, history loading and jump targets. A user question or an ordinary code sample that mentions OpenUI stays in the reader.
+
+The reader gets an ID and placeholder for the whole interactive reply. Its mounted cells request React rows by ID, including the cells being prepared just outside the viewport. Cherry resolves each request against the current window. React owns the row content, toolbar and card inputs in the same conversation tree. The iOS and Android hosts attach each measured child to its matching `cherry.message` slot and report size changes to NSH. When the list reassigns a cell it releases the old child. Card state uses the existing conversation, message and block scope.
 
 ## Ownership and limits
 
@@ -32,5 +38,7 @@ From `modules/nsh-transcript/renderer`, run the pinned CLI's `nsh check App.tsx`
 ## Acceptance criteria
 
 Compare the two modes in the same client with the same saved conversation and identical reply input. Use long Chinese and English text, code, tables, a reply with tool output and a history window that can page. Confirm that a send reaches the end, streaming leaves an earlier reading position alone, history prepends keep the current message visible, and switching during a reply neither cancels it nor starts a second generation. Confirm the composer remains reachable with the keyboard open and after rotation. Check theme and text size, selection and screen readers on both platforms.
+
+Stream an OpenUI reply between normal messages. Check that its toolbar appears once, an expanding card moves later rows without overlap, and inputs return to the correct card after scrolling away and back. Repeat with multiple cards, a history prepend and a change of session. Start a vertical drag on a card control and confirm release does not activate it. A stationary tap should activate it once.
 
 Check that a tool approval restores the standard UI, that closing a detail returns to the same position, and that a dropped or failed reader cannot update another session. Compare time to first visible text, frame time percentiles, peak memory and retained memory after repeated toggles. Record the device, build, history size, dropped frames, missing updates and fallback count with any performance claim.

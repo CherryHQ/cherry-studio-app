@@ -46,6 +46,105 @@ test('confirms layout, appends streamed text and shows the toolbar only once a r
   ]);
 });
 
+test('replaces only the streaming answer, then restores its native toolbar when the card is removed', async () => {
+  const app = await reader({ ...question, pending: true }, answer('Before'));
+  const slot = { ...answer(''), meta: { inline: true as const } };
+  await patch(app, { sequence: 2, changes: [slot] });
+  expect(app.shows('Question')).toBe(true);
+  expect(app.shows('Before')).toBe(false);
+  expect(events(app).filter((e) => e.kind === 'inline')).toEqual([{ kind: 'inline', ids: ['a'] }]);
+  await patch(app, { sequence: 3, changes: [{ ...slot, pending: false }] });
+  expect(app.shows('label:More')).toBe(false);
+  expect(events(app).filter((e) => e.kind === 'inline').length).toBe(1);
+  await patch(app, { sequence: 4, changes: [answer('After', false)] });
+  expect(app.shows('After')).toBe(true);
+  expect(app.shows('label:More')).toBe(true);
+  expect(events(app).findLast((e) => e.kind === 'inline')).toEqual({ kind: 'inline', ids: [] });
+});
+
+test('rebinds the RN message when the list recycles a distant cell', async () => {
+  const first = { ...answer('', false), meta: { inline: true as const }, id: 'first' };
+  const last = { ...first, id: 'last' };
+  const rows = Array.from({ length: 100 }, (_, index) => ({ ...question, id: 'q' + index }));
+  const app = await reader(first, ...rows, last);
+  const current = () => events(app).findLast((e) => e.kind === 'inline');
+  expect(current()).toEqual({ kind: 'inline', ids: ['last'] });
+  const slot = 'id:nsh-inline-message';
+  await app.nativeEvent(slot, 'sizeChange', { messageId: 'last', height: 270 });
+  expect(app.layout(slot)?.height).toBe(270);
+  await patch(app, { sequence: 2, changes: [], scrollTo: 'first' });
+  expect(current()).toEqual({ kind: 'inline', ids: ['first'] });
+  await patch(app, { sequence: 3, changes: [], scrollTo: 'last' });
+  expect(current()).toEqual({ kind: 'inline', ids: ['last'] });
+  expect(app.layout(slot)?.height).toBe(270);
+});
+
+test('tracks multiple inline cells across prepend, replacement and removal', async () => {
+  const a = { ...answer('', false), meta: { inline: true as const } };
+  const b = { ...a, id: 'b' };
+  const c = { ...a, id: 'c' };
+  const app = await reader(a, question, b);
+  const current = () =>
+    events(app)
+      .findLast((e) => e.kind === 'inline')
+      ?.ids.slice()
+      .sort();
+  expect(current()).toEqual(['a', 'b']);
+  await patch(app, { sequence: 2, order: ['c', 'a', 'q', 'b'], changes: [c] });
+  expect(current()).toEqual(['a', 'b', 'c']);
+  await patch(app, {
+    sequence: 3,
+    order: ['c', 'q', 'b'],
+    changes: [{ ...answer('Plain', false), id: 'b' }],
+  });
+  expect(current()).toEqual(['c']);
+  expect(app.shows('Plain')).toBe(true);
+  await patch(app, { sequence: 4, order: ['q', 'b'], changes: [] });
+  expect(current()).toEqual([]);
+});
+
+test('a long all-card conversation only requests rows around the current viewport', async () => {
+  const rows = Array.from({ length: 500 }, (_, i) => ({
+    ...answer('', false),
+    id: 'card' + i,
+    meta: { inline: true as const },
+  }));
+  const app = await reader(...rows);
+  const current = () => events(app).findLast((e) => e.kind === 'inline')?.ids ?? [];
+  expect(current().includes('card499')).toBe(true);
+  expect(current().includes('card0')).toBe(false);
+  await patch(app, { sequence: 2, changes: [], scrollTo: 'card0' });
+  expect(current().includes('card499')).toBe(false);
+  expect(current().includes('card0')).toBe(true);
+  await patch(app, { sequence: 3, changes: [], scrollTo: 'card250' });
+  expect(current().includes('card0')).toBe(false);
+  expect(current().includes('card250')).toBe(true);
+  // One report per mount would cost far more than a batched update at each jump.
+  const reports = events(app).filter((event) => event.kind === 'inline');
+  expect(reports.length < current().length).toBe(true);
+  expect(current().includes('card499')).toBe(false);
+});
+
+test('applies measured native heights to the right slot and rejects delayed size changes', async () => {
+  const a = { ...answer('', false), meta: { inline: true as const } };
+  const b = { ...a, id: 'b' };
+  const app = await reader(a, question);
+  const slot = 'id:nsh-inline-message';
+  expect(app.nativeProps(slot)).toEqual({ name: 'cherry.message', props: { messageId: 'a' } });
+  const initial = app.layout(slot)?.height;
+  await app.nativeEvent(slot, 'sizeChange', { messageId: 'a', height: 321 });
+  expect(app.layout(slot)?.height).toBe(321);
+  const top = app.layout('text:Question')?.y;
+  await app.nativeEvent(slot, 'sizeChange', { messageId: 'a', height: 123 });
+  expect(app.layout(slot)?.height).toBe(123);
+  expect(app.layout('text:Question')?.y).toBe((top ?? 0) - 198);
+  await patch(app, { sequence: 2, order: ['b', 'q'], changes: [b] });
+  expect(app.nativeProps(slot)?.props).toEqual({ messageId: 'b' });
+  await app.nativeEvent(slot, 'sizeChange', { messageId: 'a', height: 505 });
+  await app.nativeEvent(slot, 'sizeChange', { messageId: 'b', height: 0 });
+  expect(app.layout(slot)?.height).toBe(initial);
+});
+
 test('an append does the same native layout work with ten times more offscreen history', async () => {
   const append = async (count: number) => {
     const rows = Array.from({ length: count }, (_, index) => ({

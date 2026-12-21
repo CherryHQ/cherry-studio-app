@@ -137,6 +137,8 @@ jest.mock('@/frontend/components/Message', () => ({
   SourceGroup: (props: object) => jest.requireActual('react').createElement('SourceGroup', props),
   MessageStepDetail: (props: object) =>
     jest.requireActual('react').createElement('StepDetail', props),
+  MessageListRow: jest.requireActual('@/frontend/components/Message/list/MessageListRow')
+    .MessageListRow,
   MessageList: (props: { contentTopInset: number }) => mockList(props),
 }));
 
@@ -243,7 +245,7 @@ describe('ChatTranscript', () => {
     expectStandard();
   });
 
-  test('keeps live and completed interactive answers on the standard list without retiring the reader', () => {
+  test('renders only the live or finished interactive answer through the existing React row', () => {
     const answer = (text: string, status: 'pending' | 'success' = 'success'): MessageListItem => ({
       id: 'a',
       role: 'assistant',
@@ -257,12 +259,40 @@ describe('ChatTranscript', () => {
       renderer = create(enabledTranscript({ messages: [code] }));
     });
     expect(reader().rows[0].text).toContain('const language');
-    act(() => renderer!.update(enabledTranscript({ messages: [answer(program, 'pending')] })));
-    expectStandard();
+    const before = { ...code, id: 'earlier' };
+    const streaming = answer(program, 'pending');
+    const renderMessage = jest.fn((_message: MessageListItem) => null);
+    act(() =>
+      renderer!.update(enabledTranscript({ messages: [before, streaming], renderMessage })),
+    );
+    expect(reader().rows[0].text).toContain('const language');
+    expect(reader().rows[1]).toEqual({
+      id: 'a',
+      role: 'assistant',
+      pending: true,
+      text: '',
+      details: false,
+      meta: { inline: true },
+    });
+    let inline: ReactTestRenderer;
+    act(() => {
+      inline = create(reader().renderInlineRow(1));
+    });
+    expect(renderMessage.mock.lastCall?.[0]).toBe(streaming);
     const card = answer(program + '\n~~~');
-    act(() => renderer!.update(enabledTranscript({ messages: [card] })));
-    expectStandard();
-    expect(mockList.mock.lastCall?.[0]).toMatchObject({ messages: [card] });
+    act(() => renderer!.update(enabledTranscript({ messages: [before, card], renderMessage })));
+    expect(reader().rows[1]).toMatchObject({ pending: false, meta: { inline: true } });
+    expect(JSON.stringify(reader().rows)).not.toContain('Metric');
+    act(() => inline.update(reader().renderInlineRow(1)));
+    expect(renderMessage.mock.lastCall?.[0]).toBe(card);
+    act(() => {
+      reader().onAction({ kind: 'more', id: 'a' });
+      reader().onAction({ kind: 'copy', id: 'a' });
+      inline.unmount();
+    });
+    expect(mockCopy).not.toHaveBeenCalled();
+    expect(renderer!.root.findAllByType('MessageDetail' as never)).toHaveLength(0);
+    expect(mockList).not.toHaveBeenCalled();
     expect(mockShowToast).not.toHaveBeenCalled();
     act(() => renderer!.update(enabledTranscript({ messages: [{ ...card, role: 'user' }] })));
     expect(reader().rows[0].role).toBe('user');

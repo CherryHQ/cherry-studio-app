@@ -12,9 +12,17 @@ test.each([false, true])(
     mockIncluded = included;
     mockRequireNativeView.mockClear();
     jest.isolateModules(() => {
-      const { NativeTranscript } = jest.requireActual('../index');
+      const { NativeTranscript, NativeMessage } = jest.requireActual('../index');
       expect(NativeTranscript).toBe(included ? 'TranscriptView' : null);
-      expect(mockRequireNativeView).toHaveBeenCalledTimes(included ? 1 : 0);
+      expect(NativeMessage).toBe(included ? 'TranscriptView' : null);
+      expect(mockRequireNativeView.mock.calls).toEqual(
+        included
+          ? [
+              ['NshTranscript', 'NshTranscriptView'],
+              ['NshTranscript', 'NshMessageView'],
+            ]
+          : [],
+      );
     });
   },
 );

@@ -1,5 +1,6 @@
 /** Only display data crosses into the reader. Attachment and step indices refer to this message. */
 export type TranscriptMetadata = Readonly<{
+  inline?: true;
   model?: string;
   time?: string;
   canRetry?: boolean;
@@ -104,6 +105,7 @@ export type TranscriptEvent =
   | { kind: 'visible'; images: string[]; reasoning: string[] }
   | { kind: 'applied'; sequence: number; reached?: string }
   | { kind: 'position'; id: string; offset: number; progress: number }
+  | { kind: 'inline'; ids: string[] }
   | { kind: 'older' };
 
 /** Treat the view as an event source, never as the authority for a file, branch, URL or action. */
@@ -117,6 +119,11 @@ export function parseTranscriptEvent(data: string): TranscriptEvent | undefined 
   if (!event || typeof event !== 'object') return;
   const { kind, id, sequence, offset, progress, index, value } = event;
   if (kind === 'older') return { kind };
+  if (kind === 'inline') {
+    const { ids } = event;
+    if (Array.isArray(ids) && ids.every((id) => typeof id === 'string')) return { kind, ids };
+    return;
+  }
   if (kind === 'visible') {
     const { images, reasoning } = event;
     if (

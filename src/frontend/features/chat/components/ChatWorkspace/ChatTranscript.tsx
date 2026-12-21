@@ -27,7 +27,6 @@ import type { AssistantMessagePresentation } from './components/ChatMessage';
 import { ChatNshTranscript } from './components/ChatNshTranscript';
 import { ChatTurnDirectory, MAX_TRIGGER_TICKS } from './components/ChatTurnDirectory';
 import { useMessageListInitialRenderGate } from './hooks/useMessageListInitialRenderGate';
-import { requiresStandardTranscript } from './utils/nshRows';
 
 type ChatTranscriptProps = Omit<
   ComponentProps<typeof MessageList>,
@@ -100,7 +99,7 @@ export function ChatTranscript({
     list.initialLayoutReady &&
     typeof list.initialScrollTarget !== 'object' &&
     list.messages.length &&
-    !list.messages.some(requiresStandardTranscript)
+    !list.messages.some((message) => message.role === 'system')
       ? list.dataKey
       : undefined;
   // A failed reader is retired for the current window only. The saved preference stays intact.

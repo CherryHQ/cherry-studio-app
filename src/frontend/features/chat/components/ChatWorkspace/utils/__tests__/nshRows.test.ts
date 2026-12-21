@@ -54,6 +54,32 @@ test('sends summary labels and source numbers without process text, tool payload
   expect(JSON.stringify(row)).not.toContain('private');
 });
 
+test('keeps the whole card reply in React even when presentation options change', () => {
+  const message: MessageListItem = {
+    id: 'card',
+    role: 'assistant',
+    status: 'success',
+    data: {
+      parts: [
+        { type: 'text', text: 'Before\n\n~~~openui-lang\nroot = Card("Private", [])\n~~~\nAfter' },
+      ],
+    },
+  };
+  const slot = project(message);
+  expect(slot).toEqual({
+    id: 'card',
+    role: 'assistant',
+    text: '',
+    pending: false,
+    details: false,
+    meta: { inline: true },
+  });
+  expect(project(message, { showDisclaimer: true })).toBe(slot);
+  const edited = { ...message, data: { parts: [{ type: 'text' as const, text: 'Normal reply' }] } };
+  expect(project(edited).text).toBe('Normal reply');
+  expect(project(edited).meta?.inline).toBeUndefined();
+});
+
 test('keeps user input literal, exposes an indexed image without a URI and reuses unchanged rows', () => {
   const message: MessageListItem = {
     id: 'q',
