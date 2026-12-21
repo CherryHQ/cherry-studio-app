@@ -188,40 +188,37 @@ describe('ModelPickerCherryAiEntry', () => {
     expect(renderer!.root.findAllByProps({ testID: 'spinner' })).toHaveLength(0);
   });
 
+  test('renders subscribe action when signed out with an empty guest catalog and onSubscribe is provided', () => {
+    const onSubscribe = jest.fn();
+    act(() => {
+      renderer = create(
+        <ModelPickerCherryAiEntry
+          onSignInAgain={jest.fn()}
+          onSubscribe={onSubscribe}
+          restoring={false}
+          state={makeCloudState({ guestCatalog: 'ready', phase: 'signed_out' })}
+        />,
+      );
+    });
+
+    const subscribeButton = renderer!.root.findByProps({
+      testID: 'model-picker-cherryai-subscribe',
+    });
+    act(() => subscribeButton.props.onPress());
+    expect(onSubscribe).toHaveBeenCalledTimes(1);
+  });
+
   test.each([
-    ['guest catalog empty', makeCloudState({ guestCatalog: 'ready', phase: 'signed_out' })],
     ['guest catalog error', makeCloudState({ guestCatalog: 'error', phase: 'signed_out' })],
-  ])(
-    'renders subscribe action when signed out (%s) and onSubscribe is provided',
-    (_label, state) => {
-      const onSubscribe = jest.fn();
-      act(() => {
-        renderer = create(
-          <ModelPickerCherryAiEntry
-            onSignInAgain={jest.fn()}
-            onSubscribe={onSubscribe}
-            restoring={false}
-            state={state}
-          />,
-        );
-      });
-
-      const subscribeButton = renderer!.root.findByProps({
-        testID: 'model-picker-cherryai-subscribe',
-      });
-      act(() => subscribeButton.props.onPress());
-      expect(onSubscribe).toHaveBeenCalledTimes(1);
-    },
-  );
-
-  test('omits subscribe action when signed in even if onSubscribe is provided', () => {
+    ['signed in', makeCloudState({ phase: 'ready' })],
+  ])('omits subscribe action when %s even if onSubscribe is provided', (_label, state) => {
     act(() => {
       renderer = create(
         <ModelPickerCherryAiEntry
           onSignInAgain={jest.fn()}
           onSubscribe={jest.fn()}
           restoring={false}
-          state={makeCloudState({ phase: 'ready' })}
+          state={state}
         />,
       );
     });

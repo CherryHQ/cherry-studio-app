@@ -53,9 +53,7 @@ export function ModelPickerCherryAiEntry({
             >
               {t('account.login.reSignIn')}
             </Button>
-          ) : (
-            subscribeAction
-          )
+          ) : undefined
         }
         testID="model-picker-cherryai-error"
       />
