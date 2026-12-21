@@ -134,12 +134,12 @@ export function NumberedOptionRow({
           {index + 1}
         </Text>
       </View>
-      <ContentStack gap="detail" size="remaining">
+      <View className="min-w-0 grow shrink gap-0.5">
         <Text className={`text-sm ${selected ? 'font-medium text-foreground' : 'text-foreground'}`}>
           {label}
         </Text>
         {description ? <Typography.Caption>{description}</Typography.Caption> : null}
-      </ContentStack>
+      </View>
       {selected ? <CheckIcon className="size-4 shrink-0 text-foreground" /> : null}
     </TactilePressable>
   );
