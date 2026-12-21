@@ -19,10 +19,11 @@ const mockSharedValueGet = jest.fn();
 const mockAnimatedStyles = new WeakMap<object, () => Record<string, unknown>>();
 let mockCommittedImage: unknown;
 let mockReducedMotion = false;
+let mockReducedTransparency = false;
 
 jest.mock('../../../haptics', () => ({
   haptics: {
-    selection: () => mockHapticsSelection(),
+    selection: (...args: unknown[]) => mockHapticsSelection(...args),
   },
 }));
 
@@ -110,6 +111,10 @@ jest.mock('react-native-gesture-handler', () => {
 
 jest.mock('../../../motion-preferences', () => ({
   useLiveReducedMotion: () => mockReducedMotion,
+}));
+
+jest.mock('../../../transparency-preferences', () => ({
+  useLiveReducedTransparency: () => mockReducedTransparency,
 }));
 
 jest.mock('react-native-reanimated', () => {
@@ -269,6 +274,7 @@ describe('BottomTabBar.ios', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockReducedMotion = false;
+    mockReducedTransparency = false;
     mockMakeImageFromView.mockReset().mockResolvedValue({ dispose: mockDisposeSnapshot });
   });
 
@@ -403,6 +409,7 @@ describe('BottomTabBar.ios', () => {
     const targetMoreX = 3 * (354 / 4) + (354 / 4 - BOTTOM_TAB_BAR_PILL_WIDTH) / 2;
     expect(mockSharedValueGet).not.toHaveBeenCalled();
     expect(mockHapticsSelection).toHaveBeenCalledTimes(1);
+    expect(mockHapticsSelection).toHaveBeenCalledWith();
     expect(onValueChange).not.toHaveBeenCalled();
     expect(reanimated.withSpring).toHaveBeenCalledWith(
       targetMoreX,
@@ -773,6 +780,7 @@ describe('BottomTabBar.ios', () => {
       expect(
         renderer!.root.findByProps({ testID: 'tab-more' }).props.accessibilityState.selected,
       ).toBe(true);
+      expect(mockHapticsSelection).toHaveBeenCalledWith({ continuous: true });
 
       act(() => {
         if (callback === 'onEnd') handlers.onEnd(event, false);
@@ -976,5 +984,128 @@ describe('BottomTabBar.ios', () => {
     expect(onValueChange).toHaveBeenCalledWith('more');
     expect(reanimated.withSequence).not.toHaveBeenCalled();
     expect(reanimated.withSpring).not.toHaveBeenCalled();
+  });
+
+  it('omits the loupe Canvas when Reduce Transparency is enabled', async () => {
+    mockReducedTransparency = true;
+    act(() => {
+      renderer = create(
+        <BottomTabBar items={makeItems()} onValueChange={jest.fn()} testID="dock" value="chat" />,
+      );
+    });
+    measureStrip();
+    await flushCaptureFrames();
+
+    expect(renderer!.root.findAllByType('Canvas' as never)).toHaveLength(0);
+    expect(renderer!.root.findByProps({ testID: 'dock-resting-pill' })).toBeTruthy();
+  });
+
+  it('defers rollback while host navigationPending stays true and reconciles immediately on rejection', async () => {
+    const onValueChange = jest.fn();
+    const items = makeItems({ drawings: {} });
+
+    act(() => {
+      renderer = create(
+        <BottomTabBar
+          items={items}
+          navigationPending={false}
+          onValueChange={onValueChange}
+          testID="dock"
+          value="chat"
+        />,
+      );
+    });
+    measureStrip();
+    await flushCaptureFrames();
+
+    jest.useFakeTimers();
+    try {
+      reanimated.withSpring.mockClear();
+
+      act(() => {
+        renderer!.root.findByProps({ testID: 'tab-more' }).props.onPress();
+      });
+      act(() => {
+        jest.advanceTimersByTime(20);
+      });
+      expect(onValueChange).toHaveBeenCalledWith('more');
+
+      // Host router marks navigation pending (e.g. Expo Router queue draining after local transition).
+      act(() => {
+        renderer!.update(
+          <BottomTabBar
+            items={items}
+            navigationPending
+            onValueChange={onValueChange}
+            testID="dock"
+            value="chat"
+          />,
+        );
+      });
+      reanimated.withSpring.mockClear();
+
+      // Passing 320ms while host navigation is still in flight must not bounce back to 'chat'.
+      act(() => {
+        jest.advanceTimersByTime(500);
+      });
+      expect(reanimated.withSpring).not.toHaveBeenCalled();
+
+      // Host commits the target tab and clears navigationPending: no bounce-back spring.
+      act(() => {
+        renderer!.update(
+          <BottomTabBar
+            items={items}
+            navigationPending={false}
+            onValueChange={onValueChange}
+            testID="dock"
+            value="more"
+          />,
+        );
+      });
+      expect(reanimated.withSpring).not.toHaveBeenCalled();
+
+      // Next navigation is rejected when host clears navigationPending without changing value.
+      act(() => {
+        renderer!.root.findByProps({ testID: 'tab-chat' }).props.onPress();
+      });
+      act(() => {
+        jest.advanceTimersByTime(20);
+      });
+      act(() => {
+        renderer!.update(
+          <BottomTabBar
+            items={items}
+            navigationPending
+            onValueChange={onValueChange}
+            testID="dock"
+            value="more"
+          />,
+        );
+      });
+      reanimated.withSpring.mockClear();
+      act(() => {
+        jest.advanceTimersByTime(400);
+      });
+      expect(reanimated.withSpring).not.toHaveBeenCalled();
+
+      act(() => {
+        renderer!.update(
+          <BottomTabBar
+            items={items}
+            navigationPending={false}
+            onValueChange={onValueChange}
+            testID="dock"
+            value="more"
+          />,
+        );
+      });
+      const expectedMoreX = 3 * (354 / 4) + (354 / 4 - BOTTOM_TAB_BAR_PILL_WIDTH) / 2;
+      expect(reanimated.withSpring).toHaveBeenCalledWith(
+        expectedMoreX,
+        expect.objectContaining({ damping: 32, stiffness: 520 }),
+      );
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

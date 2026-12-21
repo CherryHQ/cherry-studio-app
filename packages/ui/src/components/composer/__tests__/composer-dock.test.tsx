@@ -135,17 +135,27 @@ const cell = <T,>(value: T) =>
     },
   }) as SharedValue<T>;
 
-function compactExpansion(progress = cell(0)): NonNullable<typeof mockExpansion> {
+function compactExpansion(
+  progress = cell(0),
+  overrides: Partial<NonNullable<typeof mockExpansion>['meta']> = {},
+): NonNullable<typeof mockExpansion> {
   return {
     actions: { collapse: jest.fn(), expand: jest.fn(), resizeContent: jest.fn() },
     meta: {
+      accessoriesCompactHeight: cell(0),
+      accessoriesLiveHeight: cell(0),
+      accessoryLift: cell(0),
       compactDockHeight: cell(0),
       contentInset: cell(0),
       dockLift: cell(0),
       editorMorphing: cell(false),
+      extraBottomOffset: cell(0),
       extraHeight: cell(0),
+      hasAccessoriesRow: cell(false),
       keyboardTrackingEnabled: cell(true),
       progress,
+      sheetOffset: cell(0),
+      ...overrides,
     },
     state: { isExpanded: false, isPresented: false },
   };
@@ -358,19 +368,10 @@ describe('Composer.Dock', () => {
   it('publishes overlay space without rerendering and keeps it while the resting background fades', () => {
     const contentInset = cell(0);
     const progress = cell(0);
-    mockExpansion = {
-      state: { isExpanded: false, isPresented: false },
-      actions: { expand: jest.fn(), collapse: jest.fn(), resizeContent: jest.fn() },
-      meta: {
-        compactDockHeight: cell(0),
-        contentInset,
-        dockLift: cell(0),
-        editorMorphing: cell(false),
-        extraHeight: cell(0),
-        keyboardTrackingEnabled: cell(false),
-        progress,
-      },
-    };
+    mockExpansion = compactExpansion(progress, {
+      contentInset,
+      keyboardTrackingEnabled: cell(false),
+    });
     const onRender = jest.fn();
     const onHeightChange = jest.fn();
     const renderDock = () => (
@@ -390,9 +391,13 @@ describe('Composer.Dock', () => {
     // A dock without a tracking cell always follows, and the expansion rides the same keyboard.
     expect(mockExpansion.meta.keyboardTrackingEnabled.get()).toBe(true);
     onRender.mockClear();
+    const layoutNode = () =>
+      renderer!.root
+        .findAllByProps({ pointerEvents: 'box-none' })
+        .find((node) => typeof node.props.onLayout === 'function')!;
     for (const height of [100, 110, 125, 148]) {
       act(() =>
-        renderer!.root.findAllByProps({ pointerEvents: 'box-none' })[0].props.onLayout({
+        layoutNode().props.onLayout({
           nativeEvent: { layout: { height } },
         }),
       );
@@ -425,7 +430,7 @@ describe('Composer.Dock', () => {
     act(() => renderer!.update(renderDock()));
     expect(StyleSheet.flatten(restingBackground().props.style)).toMatchObject({ opacity: 0 });
     act(() =>
-      renderer!.root.findAllByProps({ pointerEvents: 'box-none' })[0].props.onLayout({
+      layoutNode().props.onLayout({
         nativeEvent: { layout: { height: 600 } },
       }),
     );
@@ -457,10 +462,12 @@ describe('Composer.Dock', () => {
     expect(StyleSheet.flatten(restingFloor().props.style)).toEqual({ height: 102 });
     expect(restingBackground().findAllByType('LinearGradient' as never)).toHaveLength(1);
 
+    mockExpansion.state = { isExpanded: true, isPresented: true };
     progress.set(1);
     act(() => renderer!.update(renderDock()));
-    expect(StyleSheet.flatten(restingFloor().props.style)).toEqual({ height: 38 });
+    expect(StyleSheet.flatten(restingFloor().props.style)).toEqual({ height: 102 });
 
+    mockExpansion.state = { isExpanded: false, isPresented: false };
     progress.set(0);
     mockResolvedClasses = {};
     act(() => renderer!.update(renderDock()));
@@ -476,19 +483,14 @@ describe('Composer.Dock', () => {
     const dockLift = cell(0);
     const editorMorphing = cell(false);
     const progress = cell(0);
-    mockExpansion = {
-      actions: { collapse: jest.fn(), expand: jest.fn(), resizeContent: jest.fn() },
-      meta: {
-        compactDockHeight,
-        contentInset,
-        dockLift,
-        editorMorphing,
-        extraHeight: cell(0),
-        keyboardTrackingEnabled: cell(true),
-        progress,
-      },
-      state: { isExpanded: false, isPresented: false },
-    };
+    const sheetOffset = cell(0);
+    mockExpansion = compactExpansion(progress, {
+      compactDockHeight,
+      contentInset,
+      dockLift,
+      editorMorphing,
+      sheetOffset,
+    });
     mockKeyboardMaxHeight = 300;
     mockKeyboardProgress = 0;
 
@@ -504,7 +506,7 @@ describe('Composer.Dock', () => {
       StyleSheet.flatten(
         renderer!.root
           .findAllByProps({ pointerEvents: 'box-none' })
-          .find((node) => typeof node.props.onLayout === 'function')?.props.style,
+          .find((node) => node.props.accessibilityViewIsModal !== undefined)?.props.style,
       );
 
     const renderExtraDock = () => (
@@ -559,10 +561,111 @@ describe('Composer.Dock', () => {
     expect(dockLift.get()).toBe(0);
     expect(contentInset.get()).toBe(222);
 
-    // Full-screen expansion reclaims extraBottomOffset from paddingBottom.
+    // Full-screen expansion keeps paddingBottom + compactStickyTranslation invariant so
+    // the stationary bottom dock clearance never shifts, while sliding with sheetOffset.
     mockKeyboardMaxHeight = 300;
+    mockExpansion.state = { isExpanded: true, isPresented: true };
+    sheetOffset.set(240);
+    progress.set(0.5);
+    act(() => renderer!.update(renderExtraDock()));
+    expect(innerDockStyle().paddingBottom).toBe(restingPaddingBottom);
+    expect(innerDockStyle().paddingHorizontal).toBe(0);
+    expect(dockLift.get()).toBe(210);
+    expect(outerStickyStyle().transform).toEqual([{ translateY: -210 + 240 }]);
+
+    sheetOffset.set(0);
     progress.set(1);
     act(() => renderer!.update(renderExtraDock()));
-    expect(innerDockStyle().paddingBottom).toBeLessThan(64);
+    expect(innerDockStyle().paddingBottom).toBe(restingPaddingBottom);
+    expect(innerDockStyle().paddingHorizontal).toBe(0);
+    expect(dockLift.get()).toBe(210);
+    expect(outerStickyStyle().transform).toEqual([{ translateY: -210 }]);
+
+    // Collapsing back to compact does not re-measure stale expanded frames into contentInset.
+    mockExpansion.state = { isExpanded: false, isPresented: false };
+    progress.set(0);
+    act(() => renderer!.update(renderExtraDock()));
+    expect(compactDockHeight.get()).toBe(222);
+    expect(contentInset.get()).toBe(222);
+  });
+
+  it('keeps floatingAccessory mounted with zero re-renders and zero background/inset pollution across composer expansion', () => {
+    const compactDockHeight = cell(0);
+    const contentInset = cell(0);
+    const progress = cell(0);
+    const sheetOffset = cell(0);
+    mockExpansion = compactExpansion(progress, {
+      compactDockHeight,
+      contentInset,
+      sheetOffset,
+    });
+    const onFloatingRender = jest.fn();
+    const stableFloatingAccessory = (
+      <Profiler id="floating-accessory" onRender={onFloatingRender}>
+        <View testID="floating-buttons" />
+      </Profiler>
+    );
+    const renderDock = () => (
+      <ComposerDock
+        floatingAccessory={stableFloatingAccessory}
+        layoutMode="expandable-overlay"
+        surface="conversation"
+      >
+        <View testID="editor" />
+      </ComposerDock>
+    );
+
+    act(() => {
+      renderer = create(renderDock());
+    });
+    expect(onFloatingRender).toHaveBeenCalledTimes(1);
+    onFloatingRender.mockClear();
+
+    const floatingWrap = () =>
+      renderer!.root.findByProps({ testID: 'composer-dock-floating-accessory' });
+    // Sits outside the composer surface fade/blur background and passes empty-area taps through.
+    expect(floatingWrap().props.pointerEvents).toBe('box-none');
+    expect(StyleSheet.flatten(floatingWrap().props.style)).toMatchObject({ opacity: 1 });
+    expect(floatingWrap().findAllByProps({ testID: 'composer-dock-fade' })).toHaveLength(0);
+
+    // Measuring the inner composer surface never triggers floatingAccessory re-renders.
+    const layoutNode = () =>
+      renderer!.root
+        .findAllByProps({ pointerEvents: 'box-none' })
+        .find((node) => typeof node.props.onLayout === 'function')!;
+    act(() => {
+      layoutNode().props.onLayout({ nativeEvent: { layout: { height: 112 } } });
+      mockReactions.forEach((reaction) => reaction());
+    });
+    expect(compactDockHeight.get()).toBe(112);
+    expect(contentInset.get()).toBe(112);
+    expect(onFloatingRender).not.toHaveBeenCalled();
+
+    // Expanding fullscreen fades floatingAccessory via restingBackgroundStyle without unmounting or re-rendering it.
+    mockExpansion.state = { isExpanded: true, isPresented: true };
+    sheetOffset.set(180);
+    progress.set(0.5);
+    act(() => renderer!.update(renderDock()));
+    expect(floatingWrap().props.pointerEvents).toBe('none');
+    expect(StyleSheet.flatten(floatingWrap().props.style)).toMatchObject({ opacity: 0.5 });
+
+    sheetOffset.set(0);
+    progress.set(1);
+    act(() => renderer!.update(renderDock()));
+    expect(StyleSheet.flatten(floatingWrap().props.style)).toMatchObject({ opacity: 0 });
+    expect(
+      renderer!.root.findAll(
+        (node) => typeof node.type === 'string' && node.props.testID === 'floating-buttons',
+      ),
+    ).toHaveLength(1);
+    expect(onFloatingRender).not.toHaveBeenCalled();
+
+    // Collapsing back restores floatingAccessory visibility with zero re-renders.
+    mockExpansion.state = { isExpanded: false, isPresented: false };
+    progress.set(0);
+    act(() => renderer!.update(renderDock()));
+    expect(floatingWrap().props.pointerEvents).toBe('box-none');
+    expect(StyleSheet.flatten(floatingWrap().props.style)).toMatchObject({ opacity: 1 });
+    expect(onFloatingRender).not.toHaveBeenCalled();
   });
 });

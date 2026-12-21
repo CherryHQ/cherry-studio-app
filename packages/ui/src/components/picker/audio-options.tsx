@@ -4,10 +4,12 @@ import { View } from 'react-native';
 
 import { ContentStack } from '../../layout/content-stack';
 import { cn } from '../../utils/cn';
+import { pressSurface } from '../../utils/press-surface';
 import { useThemeColor } from '../../utils/use-theme-color';
 import { SheetContent } from '../bottom-sheet/sheet-content';
 import { Button } from '../button';
 import { Section } from '../section';
+import { SectionCardSurface } from '../section/section-surface';
 
 type AudioOption = {
   id: string;
@@ -46,9 +48,11 @@ export function AudioOptions({ options }: { options: readonly AudioOption[] }) {
             return (
               <View
                 className={cn(
-                  'flex-row items-center gap-3 rounded-2xl border-continuous px-3',
+                  'flex-row items-center gap-3 px-3 py-1',
+                  pressSurface.card.outerRadiusClassName,
                   isPreviewing && 'bg-secondary/60',
                 )}
+                collapsable={false}
                 key={id}
               >
                 <Button
@@ -73,14 +77,16 @@ export function AudioOptions({ options }: { options: readonly AudioOption[] }) {
                   variant={isPreviewing ? 'default' : 'secondary'}
                 />
                 <ContentStack size="remaining">
-                  <Section.RadioItem
-                    accessibilityLabel={accessibilityLabel}
-                    description={description}
-                    inset="none"
-                    label={label}
-                    onPress={onSelect}
-                    selected={selected}
-                  />
+                  <SectionCardSurface>
+                    <Section.RadioItem
+                      accessibilityLabel={accessibilityLabel}
+                      description={description}
+                      inset="none"
+                      label={label}
+                      onPress={onSelect}
+                      selected={selected}
+                    />
+                  </SectionCardSurface>
                 </ContentStack>
               </View>
             );

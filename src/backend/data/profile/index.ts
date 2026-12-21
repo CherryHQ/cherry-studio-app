@@ -3,4 +3,4 @@ export {
   ProfileRegistry,
   type ProfileRegistryStorage,
 } from './ProfileRegistry';
-export { resetProfileCaches } from './profileCaches';
+export { resetProfileCaches, resetStorageGenerationCaches } from './profileCaches';

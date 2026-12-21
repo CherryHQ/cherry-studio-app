@@ -1,8 +1,13 @@
 import { Text, View } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
+import { haptics } from '../../../haptics';
 import { LockedAppearanceProvider, LockedGroup } from '../../locked';
 import { Section, type SectionItemPressProps } from '../section';
+
+jest.mock('../../../haptics', () => ({
+  haptics: { selection: jest.fn() },
+}));
 
 jest.mock('@cherrystudio/app-icons/icons/check', () => {
   const React = jest.requireActual('react');
@@ -683,5 +688,104 @@ describe('Section', () => {
           typeof node.props.className === 'string' && node.props.className.includes('bg-card'),
       ).length,
     ).toBeGreaterThan(0);
+  });
+
+  test('renders concentric rounded press surfaces in grouped and plain sections without square fills', () => {
+    const groupedTree = render(
+      <Section>
+        <Section.Item label="Theme" onPress={jest.fn()} testID="grouped-row" />
+      </Section>,
+    );
+    const groupedPressable = groupedTree.root.find(
+      (node) => node.props.testID === 'grouped-row' && typeof node.props.children === 'function',
+    );
+    expect(groupedPressable.props.className).toContain('px-1.5 py-0.5');
+    expect(groupedPressable.props.children({ pressed: false }).props.collapsable).toBe(false);
+    const groupedPressed = groupedPressable.props.children({ pressed: true });
+    expect(groupedPressed.props.collapsable).toBe(false);
+    expect(groupedPressed.props.className).toContain('min-h-9');
+    expect(groupedPressed.props.className).toContain('rounded-lg');
+    expect(groupedPressed.props.className).toContain('border-continuous');
+    expect(groupedPressed.props.className).toContain('bg-secondary');
+
+    const plainTree = render(
+      <Section variant="plain">
+        <Section.RadioItem label="Auto" onPress={jest.fn()} selected testID="plain-row" />
+      </Section>,
+    );
+    const plainPressable = plainTree.root.find(
+      (node) => node.props.testID === 'plain-row' && typeof node.props.children === 'function',
+    );
+    expect(plainPressable.props.className).toContain('px-2 py-0.5');
+    const plainPressed = plainPressable.props.children({ pressed: true });
+    expect(plainPressed.props.className).toContain('rounded-xl');
+    expect(plainPressed.props.className).toContain('border-continuous');
+    expect(plainPressed.props.className).toContain('bg-secondary');
+
+    const standaloneTree = render(
+      <Section.Item label="Folder" onPress={jest.fn()} testID="standalone-row" />,
+    );
+    const standalonePressable = standaloneTree.root.find(
+      (node) => node.props.testID === 'standalone-row' && typeof node.props.children === 'function',
+    );
+    expect(standalonePressable.props.className).toContain('px-2 py-0.5');
+    const standalonePressed = standalonePressable.props.children({ pressed: true });
+    expect(standalonePressed.props.className).toContain('rounded-xl');
+    expect(standalonePressed.props.className).toContain('border-continuous');
+
+    const sliceTree = render(
+      <Section.Slice first last>
+        <Section.Item label="Provider" onPress={jest.fn()} testID="slice-row" />
+      </Section.Slice>,
+    );
+    const slicePressable = sliceTree.root.find(
+      (node) => node.props.testID === 'slice-row' && typeof node.props.children === 'function',
+    );
+    expect(slicePressable.props.className).toContain('px-1.5 py-0.5');
+    const slicePressed = slicePressable.props.children({ pressed: true });
+    expect(slicePressed.props.className).toContain('rounded-lg');
+    expect(slicePressed.props.className).toContain('border-continuous');
+
+    const overlayTree = render(
+      <Section.Slice first last overlay>
+        <Section.Item label="Provider" onPress={jest.fn()} testID="overlay-row" />
+      </Section.Slice>,
+    );
+    const overlayWrapper = overlayTree.root.find(
+      (node) =>
+        node.type === View &&
+        typeof node.props.className === 'string' &&
+        node.props.className.includes('pt-1'),
+    );
+    expect(overlayWrapper.props.className).toContain('pb-1');
+    expect(overlayWrapper.props.className).not.toContain('bg-card');
+    expect(overlayWrapper.props.className).not.toContain('rounded-t-2xl');
+    const overlayPressable = overlayTree.root.find(
+      (node) => node.props.testID === 'overlay-row' && typeof node.props.children === 'function',
+    );
+    expect(overlayPressable.props.className).toContain('px-1.5 py-0.5');
+  });
+
+  test('triggers selection haptics once when toggling Section.SwitchItem', () => {
+    jest.mocked(haptics.selection).mockClear();
+    const onValueChange = jest.fn();
+    const tree = render(
+      <Section>
+        <Section.SwitchItem
+          label="Haptic feedback"
+          onValueChange={onValueChange}
+          testID="haptics-switch-row"
+          value={false}
+        />
+      </Section>,
+    );
+
+    const row = tree.root.find(
+      (node) =>
+        node.props.testID === 'haptics-switch-row' && typeof node.props.onPress === 'function',
+    );
+    act(() => row.props.onPress());
+    expect(haptics.selection).toHaveBeenCalledTimes(1);
+    expect(onValueChange).toHaveBeenCalledWith(true);
   });
 });

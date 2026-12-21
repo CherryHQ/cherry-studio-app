@@ -1,11 +1,14 @@
 import { createContext, use, useCallback, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 
 import { haptics } from '../../haptics';
+import { pressMotion } from '../../motion';
 import { cn } from '../../utils';
+import { pressSurface } from '../../utils/press-surface';
+import { useTactilePress } from '../button/use-tactile-press';
 import { DisclosureChevron } from '../disclosure/disclosure-chevron';
 import { DisclosureContent } from '../disclosure/disclosure-content';
-import { Surface } from '../surface';
 import type {
   AccordionContentProps,
   AccordionItemProps,
@@ -129,7 +132,7 @@ function AccordionRoot(props: AccordionProps) {
 
 AccordionRoot.displayName = 'Accordion';
 
-function AccordionItem({ children, disabled = false, testID, value }: AccordionItemProps) {
+function AccordionItem({ children, disabled = false, step, testID, value }: AccordionItemProps) {
   const { isExpanded, variant } = useAccordionContext();
   const expanded = isExpanded(value);
   const itemContext = useMemo<AccordionItemContextValue>(
@@ -137,25 +140,50 @@ function AccordionItem({ children, disabled = false, testID, value }: AccordionI
     [disabled, expanded, value],
   );
 
+  if (variant === 'inline') {
+    return (
+      <AccordionItemContext value={itemContext}>
+        <View testID={testID} className={cn(step && 'flex-row gap-3', disabled && 'opacity-45')}>
+          {step ? (
+            <View className="items-center pt-2.5" accessible={false} pointerEvents="none">
+              <View
+                className={cn(
+                  'size-6 items-center justify-center rounded-full',
+                  expanded ? 'bg-foreground' : 'border border-border-strong',
+                )}
+              >
+                <Text
+                  maxFontSizeMultiplier={1.4}
+                  className={cn(
+                    'font-medium text-xs tabular-nums',
+                    expanded ? 'text-background' : 'text-muted-foreground',
+                  )}
+                >
+                  {step.number}
+                </Text>
+              </View>
+              {step.connected ? (
+                <View className="-mb-3 mt-1.5 w-px flex-1 bg-border-strong" />
+              ) : null}
+            </View>
+          ) : null}
+          {step ? <View className="min-w-0 flex-1">{children}</View> : children}
+        </View>
+      </AccordionItemContext>
+    );
+  }
   if (variant === 'pills') {
     return (
       <AccordionItemContext value={itemContext}>
-        {/* Keep one stable host View around children so toggling glass pills never remounts triggers or DisclosureContent. */}
+        {/* Keep one stable host View around children so toggling pills never remounts triggers or DisclosureContent. */}
         <View
           className={cn(
-            'relative overflow-hidden border border-continuous shadow-xs shadow-constant-black/5 dark:shadow-constant-black/35',
-            expanded
-              ? 'rounded-3xl border-border-strong bg-card'
-              : 'rounded-2xl border-transparent',
+            'relative overflow-hidden border bg-card border-continuous shadow-xs shadow-constant-black/5 dark:shadow-constant-black/35',
+            expanded ? 'rounded-3xl border-border-strong' : 'rounded-2xl border-border-subtle',
             disabled && 'opacity-45',
           )}
           testID={testID}
         >
-          {!expanded ? (
-            <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-              <Surface shape="rounded" style={StyleSheet.absoluteFill} tone="chrome" />
-            </View>
-          ) : null}
           {children}
         </View>
       </AccordionItemContext>
@@ -181,31 +209,68 @@ function AccordionItem({ children, disabled = false, testID, value }: AccordionI
 AccordionItem.displayName = 'Accordion.Item';
 
 function AccordionTrigger({ children, subtitle, testID }: AccordionTriggerProps) {
-  const { toggleItem } = useAccordionContext();
+  const { toggleItem, variant } = useAccordionContext();
   const { disabled, expanded, value } = useAccordionItemContext();
+  const { animatedStyle, handlePressIn, handlePressOut } = useTactilePress({
+    disabled,
+    scaleTo: pressMotion.subtleScale,
+  });
+  const highlightRadiusClassName =
+    variant === 'pills' && expanded
+      ? pressSurface.panel.itemRadiusClassName
+      : pressSurface.card.itemRadiusClassName;
 
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ disabled: disabled || undefined, expanded }}
-      className="min-h-12 flex-row items-center justify-between gap-3 px-4 py-3 active:bg-secondary/60"
+      className={
+        variant === 'inline'
+          ? 'min-h-11 justify-center'
+          : cn('min-h-12', pressSurface.card.containerPaddingClassName)
+      }
       disabled={disabled}
       onPress={() => toggleItem(value)}
+      onPressIn={handlePressIn}
+      onPressOut={handlePressOut}
       testID={testID}
     >
-      <View className="min-w-0 flex-1 gap-0.5">
-        {typeof children === 'string' || typeof children === 'number' ? (
-          <Text className="font-medium text-base text-foreground">{children}</Text>
-        ) : (
-          children
-        )}
-        {subtitle ? (
-          <Text className="text-xs text-muted-foreground" numberOfLines={2}>
-            {subtitle}
-          </Text>
-        ) : null}
-      </View>
-      <DisclosureChevron expanded={expanded} />
+      {({ pressed }) => (
+        <View
+          className={cn(highlightRadiusClassName, pressed && 'bg-secondary/60')}
+          collapsable={false}
+        >
+          <Animated.View
+            className={cn(
+              'min-h-9 flex-row items-center justify-between gap-3',
+              variant !== 'inline' && 'px-2.5 py-1.5',
+            )}
+            style={animatedStyle}
+          >
+            <View className="min-w-0 flex-1 gap-0.5">
+              {typeof children === 'string' || typeof children === 'number' ? (
+                <Text
+                  className={
+                    variant === 'inline'
+                      ? 'font-medium text-sm text-muted-foreground'
+                      : 'font-medium text-base text-foreground'
+                  }
+                >
+                  {children}
+                </Text>
+              ) : (
+                children
+              )}
+              {subtitle ? (
+                <Text className="text-xs text-muted-foreground" numberOfLines={2}>
+                  {subtitle}
+                </Text>
+              ) : null}
+            </View>
+            <DisclosureChevron expanded={expanded} />
+          </Animated.View>
+        </View>
+      )}
     </Pressable>
   );
 }
@@ -214,11 +279,16 @@ AccordionTrigger.displayName = 'Accordion.Trigger';
 
 function AccordionContent({ children, testID }: AccordionContentProps) {
   const { expanded } = useAccordionItemContext();
+  const { variant } = useAccordionContext();
 
   return (
     <DisclosureContent testID={testID}>
       {expanded ? (
-        <View className="border-t border-border-subtle px-4 pt-3 pb-4">{children}</View>
+        <View
+          className={variant === 'inline' ? 'pt-1' : 'border-t border-border-subtle px-4 pt-3 pb-4'}
+        >
+          {children}
+        </View>
       ) : null}
     </DisclosureContent>
   );

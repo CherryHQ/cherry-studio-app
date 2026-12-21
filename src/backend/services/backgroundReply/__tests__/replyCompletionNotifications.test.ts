@@ -9,6 +9,8 @@ import {
 } from 'expo-notifications';
 import { AppState, type AppStateStatus } from 'react-native';
 
+import { devicePermissions } from '@/backend/services/permissions';
+
 import type { ReplyCompletionNotificationEvent } from '../replyCompletionNotifications';
 import { createReplyCompletionNotifier } from '../replyCompletionNotifications';
 
@@ -291,6 +293,38 @@ describe('createReplyCompletionNotifier', () => {
     expect(dismissals).toHaveBeenCalledWith('cherry-reply-cherrystudio_____sessionId_session_2');
   });
 
+  it('skips a retired reply while queued and lets the next reply ask', async () => {
+    setAppState('active');
+    permissions.mockResolvedValue({ status: 'undetermined' } as NotificationPermissionsStatus);
+    const sheet = Promise.withResolvers<void>();
+    const pending = devicePermissions.runWithSystemPrompt(() => sheet.promise);
+    const notifier = createReplyCompletionNotifier(environment);
+    let active = true;
+    const request = notifier.requestPermissionOnce(() => active);
+    active = false;
+    sheet.resolve();
+    await pending;
+    await request;
+    expect(permissionRequest).not.toHaveBeenCalled();
+    await notifier.requestPermissionOnce(() => true);
+    expect(permissionRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('rechecks foreground state after reading permission and retries on the next active reply', async () => {
+    setAppState('active');
+    const notifier = createReplyCompletionNotifier(environment);
+    permissions.mockImplementationOnce(async () => {
+      setAppState('background');
+      return { status: 'undetermined' } as NotificationPermissionsStatus;
+    });
+    await notifier.requestPermissionOnce(() => true);
+    expect(permissionRequest).not.toHaveBeenCalled();
+    setAppState('active');
+    permissions.mockResolvedValue({ status: 'undetermined' } as NotificationPermissionsStatus);
+    await notifier.requestPermissionOnce(() => true);
+    expect(permissionRequest).toHaveBeenCalledTimes(1);
+  });
+
   it('requests permission for decisions even when completion alerts are disabled', async () => {
     permissions.mockResolvedValue({
       status: 'undetermined',
@@ -299,18 +333,17 @@ describe('createReplyCompletionNotifier', () => {
     const notifier = createReplyCompletionNotifier(environment);
 
     setAppState('background');
-    notifier.requestPermissionOnce();
+    await notifier.requestPermissionOnce(() => true);
     expect(permissionRequest).not.toHaveBeenCalled();
 
     setAppState('active');
     enabled.mockReturnValue(false);
-    notifier.requestPermissionOnce();
-    await Promise.resolve();
+    await notifier.requestPermissionOnce(() => true);
     expect(permissionRequest).toHaveBeenCalledTimes(1);
 
     enabled.mockReturnValue(true);
-    notifier.requestPermissionOnce();
-    notifier.requestPermissionOnce();
+    await notifier.requestPermissionOnce(() => true);
+    await notifier.requestPermissionOnce(() => true);
     expect(permissionRequest).toHaveBeenCalledTimes(1);
   });
 
@@ -323,8 +356,7 @@ describe('createReplyCompletionNotifier', () => {
       } as NotificationPermissionsStatus);
       const notifier = createReplyCompletionNotifier(environment);
       setAppState('active');
-      notifier.requestPermissionOnce();
-      await Promise.resolve();
+      await notifier.requestPermissionOnce(() => true);
       expect(permissionRequest).not.toHaveBeenCalled();
     },
   );

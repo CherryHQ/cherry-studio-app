@@ -47,7 +47,9 @@ export type BackendComposition = {
   backend: Backend;
   resolveAgent(): MobileAgentHost;
   initializeSkills(): Promise<void>;
+  hasPendingPaintingStorageWork(): boolean;
   hasPendingSkillStorageWork(): boolean;
+  hasPendingSystemShareImport(): boolean;
   hasPendingDeepseekImport(): boolean;
   disposeDeepseekImport(): Promise<void>;
   disposeSkills(): Promise<void>;
@@ -70,6 +72,11 @@ export type BackendComposition = {
 function deferModule<T>(create: () => T) {
   let instance: T | undefined;
   return Object.assign(() => (instance ??= create()), { peek: () => instance });
+}
+
+function trackStorageWrite<T>(writes: Set<Promise<unknown>>, pending: Promise<T>): Promise<T> {
+  writes.add(pending);
+  return pending.finally(() => writes.delete(pending));
 }
 
 export function createBackend(
@@ -106,7 +113,9 @@ export function createBackend(
     const {
       DeepseekImportRuntime,
     }: typeof import('@/backend/services/deepseekImport') = require('@/backend/services/deepseekImport');
-    return new DeepseekImportRuntime(dbService, services.preference);
+    return new DeepseekImportRuntime(dbService, services.preference, {
+      cloudState: () => infrastructure.cloud.getState(),
+    });
   });
   const getLanguageServing = () => infrastructure.prepareLanguageServing();
   // Capture this host's database; late work never resolves a replacement host.
@@ -275,6 +284,7 @@ export function createBackend(
       }),
     });
   });
+  const paintingStorageWrites = new Set<Promise<unknown>>();
   const getPaintings = deferModule(() => {
     const {
       createPaintingsModule,
@@ -283,7 +293,9 @@ export function createBackend(
       get scopes() {
         return infrastructure.resourceScopes;
       },
-      db: { withWriteTx: (fn) => dbService.withWriteTx(fn) },
+      db: {
+        withWriteTx: (fn) => trackStorageWrite(paintingStorageWrites, dbService.withWriteTx(fn)),
+      },
       files: services.fileContent,
       jobs: {
         cancelGenerate: async (jobId) => {
@@ -458,15 +470,15 @@ export function createBackend(
             if (skillsStopped) throw new Error('Skill storage has stopped');
             return fn(tx);
           });
-          skillStorageWrites.add(pending);
-          try {
-            return await pending;
-          } finally {
-            skillStorageWrites.delete(pending);
-          }
+          return trackStorageWrite(skillStorageWrites, pending);
         },
       },
       skills: services.agentGlobalSkill,
+      suggestions: {
+        read: () => services.preference.readCached('app.skills.suggestions_seen'),
+        write: (names) =>
+          services.preference.set('app.skills.suggestions_seen', names, { optimistic: false }),
+      },
       readAuthor: () => services.preference.get('app.user.name'),
       storage: skillStorage,
       sources: {
@@ -642,9 +654,41 @@ export function createBackend(
     });
   });
 
+  let pendingFileImports = 0;
+  const getStorage = deferModule(() => {
+    const {
+      createStorageModule,
+    }: typeof import('@/backend/services/storage') = require('@/backend/services/storage');
+    return createStorageModule({
+      getWorkingStorageSize: () => agent.getWorkingStorageSize(),
+      clearWorkingStorage: () => agent.clearWorkingStorage(),
+      leases: {
+        isBackupActive: () => infrastructure.backup.getState().phase !== 'idle',
+        hasPendingAgentWork: () => configuredAgent?.hasPendingStorageWork() ?? false,
+        hasPendingSshStorageWork: () => infrastructure.ssh.hasPendingStorageWork(),
+        hasPendingFileImport: () => pendingFileImports > 0,
+        hasActiveDocumentExport: () => documentExport?.hasActiveWork() ?? false,
+        hasPendingDeepseekImport: () => getDeepseekImport.peek()?.hasPendingStorageWork() ?? false,
+        hasPendingSkillStorageWork: () => skillStorageWrites.size > 0,
+        isVoiceActive: () => {
+          const current = getVoice.peek();
+          return current ? current.module.getActivity().kind !== 'idle' : false;
+        },
+      },
+    });
+  });
+
   const getFile = deferModule((): Backend['file'] => ({
     observeFileOcr: services.fileContent.observeFileOcr,
-    createInternalEntry: services.fileContent.createInternalEntry,
+    async createInternalEntry(input) {
+      // Picker and MCP sources stay live until the managed copy is complete.
+      pendingFileImports++;
+      try {
+        return await services.fileContent.createInternalEntry(input);
+      } finally {
+        pendingFileImports--;
+      }
+    },
     prepareWorkspaceAttachment: services.fileContent.prepareWorkspaceAttachment,
     editImage: services.fileContent.editImage,
     delete: services.fileContent.delete,
@@ -666,6 +710,8 @@ export function createBackend(
     disposeDeepseekImport: () => getDeepseekImport.peek()?.dispose() ?? Promise.resolve(),
     hasPendingDeepseekImport: () => getDeepseekImport.peek()?.hasPendingStorageWork() ?? false,
     disposeSystemEntry: () => getSystemEntry.peek()?.dispose() ?? Promise.resolve(),
+    hasPendingSystemShareImport: () => getSystemEntry.peek()?.module.isReceiving() ?? false,
+    hasPendingPaintingStorageWork: () => paintingStorageWrites.size > 0,
     hasPendingSkillStorageWork: () => skillStorageWrites.size > 0,
     disposeSkills: async () => {
       skillsStopped = true;
@@ -750,6 +796,7 @@ export function createBackend(
       get skills() {
         return getSkills();
       },
+      storage: createLazyServicePort<Backend['storage']>(getStorage),
       translation: createLazyServicePort<Backend['translation']>(getTranslation),
       get webSearch() {
         return services.webSearch;

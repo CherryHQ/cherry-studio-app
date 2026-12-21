@@ -861,6 +861,7 @@ describe('AgentSessionMessageService persistence', () => {
   });
 
   test('reads a complete ordered selection and its title together, rejecting missing or foreign messages', async () => {
+    sqlite.prepare("UPDATE agent SET avatar = 'cherry-ip:whale:cobalt' WHERE id = 'agent-1'").run();
     insertMessage(sqlite, { createdAt: 100, id: 'first', text: 'First' });
     insertMessage(sqlite, { createdAt: 200, id: 'second', text: 'Second' });
     const snapshot = await agentSessionMessageService.readSelection('session-1', [
@@ -869,6 +870,7 @@ describe('AgentSessionMessageService persistence', () => {
     ]);
     expect(snapshot.session.id).toBe('session-1');
     expect(snapshot.assistantName).toBe('Agent');
+    expect(snapshot.assistantAvatar).toBe('cherry-ip:whale:cobalt');
     expect(snapshot.messages.map((message) => message.id)).toEqual(['first', 'second']);
     await expect(
       agentSessionMessageService.readSelection('session-1', ['first', 'missing']),
@@ -1303,7 +1305,7 @@ describe('AgentSessionMessageService persistence', () => {
     insertMessage(sqlite, { createdAt: 100, id: 'q1', text: 'Question', role: 'user' });
     insertMessage(sqlite, { createdAt: 110, id: 'a1', text: 'Answer' });
 
-    const getDb = jest.spyOn(testDb.dbService, 'getDb');
+    const readDb = jest.spyOn(testDb.dbService, 'withReadDb');
     const prepare = jest.spyOn(sqlite, 'prepare');
     try {
       await agentSessionMessageService.listByCursor('session-1', { limit: 10 });
@@ -1312,7 +1314,7 @@ describe('AgentSessionMessageService persistence', () => {
       await agentSessionMessageService.readSelection('session-1', ['q1', 'a1']);
       await agentSessionMessageService.readTranscript('session-1');
 
-      expect(getDb).not.toHaveBeenCalled();
+      expect(readDb).not.toHaveBeenCalled();
       expect(
         prepare.mock.calls.some(
           ([statement]) =>
@@ -1330,7 +1332,7 @@ describe('AgentSessionMessageService persistence', () => {
       ).rejects.toMatchObject({ name: 'AbortError' });
     } finally {
       prepare.mockRestore();
-      getDb.mockRestore();
+      readDb.mockRestore();
     }
   });
 

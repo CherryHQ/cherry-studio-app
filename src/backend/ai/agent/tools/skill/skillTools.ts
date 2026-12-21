@@ -10,23 +10,27 @@
 
 import * as z from 'zod';
 
-import { decodeUtf8 } from '@/backend/services/skill';
+import { decodeUtf8, type BuiltInSkillOffer } from '@/backend/services/skill';
+import type { AgentUserAnswer } from '@/shared/contracts/agent';
 import {
   SKILL_ACTIVE_MAX_CHARACTERS,
   SKILL_ACTIVE_MAX_ENTRIES,
   SKILL_INSTRUCTIONS_MAX_CHARACTERS,
   skillContentHashHex,
 } from '@/shared/data/types/skill';
+import type { AppLanguage } from '@/shared/utils/languages';
 
 import { skillInstructionSection } from '../../host/skillInstructions';
-import type { SkillTurnEntry, SkillTurnScope } from '../../host/skillScope';
-import type { RuntimeTool, RuntimeToolResult } from '../../runtime';
+import type { SkillInstructionBudget, SkillTurnEntry, SkillTurnScope } from '../../host/skillScope';
+import type { RuntimeTool, RuntimeToolCall, RuntimeToolResult } from '../../runtime';
+import type { AskUserQuestion } from '../askUserQuestionTool';
 import {
   lineWindow,
   READ_FILE_DEFAULT_LINE_LIMIT,
   READ_FILE_MAX_LINE_LIMIT,
 } from '../readFileTool';
 import { toRuntimeInputSchema } from '../runtimeToolSchema';
+import { builtInSkillQuestion } from './builtInSkillQuestion';
 import { createSkillAdaptationTool, type SkillAdaptationToolOptions } from './skillAdaptationTool';
 
 export const LIST_LOCAL_SKILLS_TOOL_NAME = 'list_local_skills';
@@ -55,7 +59,9 @@ const skillIdSchema = z
   .string()
   .min(1)
   .describe('skill_id from the Skills catalog or list_local_skills.');
-const loadInputSchema = z.strictObject({ skill_id: skillIdSchema });
+const loadInputSchema = z.strictObject({
+  skill_id: skillIdSchema.describe('Skill ID from the Agent catalog or a built-in tool offer.'),
+});
 const listFilesInputSchema = z.strictObject({
   skill_id: skillIdSchema,
   prefix: z
@@ -80,47 +86,155 @@ const readFileInputSchema = z.strictObject({
     .describe(`Maximum lines to return. Defaults to ${READ_FILE_DEFAULT_LINE_LIMIT}.`),
 });
 
+type BuiltInConsent = Pick<
+  BuiltInSkillOffer,
+  'name' | 'id' | 'instructionLength' | 'claim' | 'enable'
+> & {
+  askUser: AskUserQuestion;
+  language: AppLanguage;
+  refresh(signal: AbortSignal): Promise<boolean>;
+};
+
+function skipSuggestion(answers?: AgentUserAnswer[]): RuntimeToolResult {
+  return {
+    value: {
+      status: 'skipped',
+      ...(answers ? { answers } : {}),
+      next: 'Continue with the available tools. Do not ask again or change Skill settings.',
+    },
+    artifacts: [],
+  };
+}
+
 export function createSkillTools(
   scope: SkillTurnScope,
   options: {
-    /** Skills whose instructions the system prompt already carries this turn. */
-    loadedSkillIds?: readonly string[];
+    budget?: SkillInstructionBudget;
     explicitSkillIds?: readonly string[];
-    instructionCharacters?: number;
-    instructionLengths?: ReadonlyMap<string, number>;
     adaptation?: SkillAdaptationToolOptions;
+    suggestions?: readonly BuiltInConsent[];
   } = {},
 ): RuntimeTool[] {
-  const loaded = new Set(options.loadedSkillIds);
+  const budget: SkillInstructionBudget = options.budget ?? new Map();
   const explicit = new Set(options.explicitSkillIds);
-  let instructionCharacters = options.instructionCharacters ?? 0;
-  const lengths = new Map(options.instructionLengths);
   const loading = new Map<string, Promise<RuntimeToolResult>>();
 
-  function canReplace(id: string, length: number) {
-    return (
-      length <= SKILL_INSTRUCTIONS_MAX_CHARACTERS &&
-      instructionCharacters - (lengths.get(id) ?? 0) + length <= SKILL_ACTIVE_MAX_CHARACTERS
+  function isLoaded(entry: SkillTurnEntry) {
+    return budget.get(entry.id)?.contentHash === entry.contentHash;
+  }
+
+  function budgetExceeded() {
+    return invalid(
+      'The active Skill instruction budget is full. Continue with the already loaded Skills.',
     );
   }
 
-  function activate(entry: SkillTurnEntry, instructions: string): RuntimeToolResult {
-    const length = [...instructions].length;
-    instructionCharacters += length - (lengths.get(entry.id) ?? 0);
-    lengths.set(entry.id, length);
-    loaded.add(entry.id);
-    return {
-      value: null,
-      instructions: skillInstructionSection(entry, instructions),
-      artifacts: [],
-    };
+  function canReplace(id: string, length: number) {
+    if (length > SKILL_INSTRUCTIONS_MAX_CHARACTERS) return false;
+    if (!budget.has(id) && budget.size >= SKILL_ACTIVE_MAX_ENTRIES) return false;
+    let total = length;
+    for (const [key, charge] of budget) {
+      if (key !== id) total += charge.characters;
+    }
+    return total <= SKILL_ACTIVE_MAX_CHARACTERS;
+  }
+
+  // Reserve space before consuming the one-time question. Only a successful load pins a revision.
+  async function confirmSuggestion(
+    offer: BuiltInConsent,
+    call: RuntimeToolCall,
+  ): Promise<RuntimeToolResult> {
+    const length = await offer.instructionLength().catch(() => null);
+    call.signal.throwIfAborted();
+    if (length === null || budget.has(offer.id)) return skipSuggestion();
+    if (!canReplace(offer.id, length)) return budgetExceeded();
+    const reservation = { characters: length };
+    budget.set(offer.id, reservation);
+    try {
+      return await askToEnable(offer, call);
+    } finally {
+      if (budget.get(offer.id) === reservation) budget.delete(offer.id);
+    }
+  }
+
+  async function askToEnable(
+    offer: BuiltInConsent,
+    call: RuntimeToolCall,
+  ): Promise<RuntimeToolResult> {
+    const claimed = await offer.claim(call.signal).catch(() => false);
+    call.signal.throwIfAborted();
+    if (!claimed) return skipSuggestion();
+    const { answers } = await offer.askUser(builtInSkillQuestion(offer.language, offer.name), call);
+    call.signal.throwIfAborted();
+    const [answer] = answers;
+    if (
+      answers.length !== 1 ||
+      answer.questionId !== offer.name ||
+      answer.skipped ||
+      answer.text.trim() ||
+      answer.selectedOptionIds.length !== 1 ||
+      answer.selectedOptionIds[0] !== 'enable'
+    )
+      return skipSuggestion(answers);
+    if (!(await offer.enable(call.signal)))
+      return invalid('Skill settings changed. Continue with the available tools.');
+    try {
+      if (await offer.refresh(call.signal)) {
+        const loaded = await loadSkill(offer.id, call.signal);
+        if (loaded.instructions) return loaded;
+      }
+    } catch {
+      call.signal.throwIfAborted();
+    }
+    return invalid(
+      'The Skill was enabled but could not load this turn. Continue with the available tools.',
+    );
+  }
+
+  function activate(
+    entry: SkillTurnEntry,
+    instructions: string,
+    value: RuntimeToolResult['value'] = null,
+  ): RuntimeToolResult {
+    const characters = [...instructions].length;
+    if (!canReplace(entry.id, characters)) return budgetExceeded();
+    budget.set(entry.id, { characters, contentHash: entry.contentHash });
+    return { value, instructions: skillInstructionSection(entry, instructions), artifacts: [] };
   }
 
   function resolve(skillId: string): SkillTurnEntry | RuntimeToolResult {
     const entry = scope.entries.find((entry) => entry.id === skillId);
-    return entry && (entry.invocation.modelInvocable || loaded.has(skillId))
+    return entry && (entry.invocation.modelInvocable || (explicit.has(skillId) && isLoaded(entry)))
       ? entry
       : invalid('This Skill is not available to this Agent in this conversation.');
+  }
+
+  async function loadSkill(skillId: string, signal: AbortSignal): Promise<RuntimeToolResult> {
+    const entry = resolve(skillId);
+    if (!('id' in entry)) return entry;
+    signal.throwIfAborted();
+    const receipt = {
+      status: 'ok',
+      ...summarize(entry),
+      revision: skillContentHashHex(entry.contentHash).slice(0, 12),
+      activation: {
+        skillId: entry.id,
+        name: entry.name,
+        contentHash: entry.contentHash,
+        origin: explicit.has(entry.id) ? 'explicit' : 'automatic',
+      },
+    };
+    const instructions = await scope.readInstructions(entry.id);
+    signal.throwIfAborted();
+    if (scope.entries.find((current) => current.id === entry.id)?.contentHash !== entry.contentHash)
+      return invalid('The local Skill changed while reading. Read its current instructions again.');
+    if (instructions === null) return invalid('The Skill package could not be read.');
+    return activate(entry, instructions, {
+      ...receipt,
+      alreadyLoaded: isLoaded(entry),
+      files: entry.files.filter((path) => path !== 'SKILL.md'),
+      instructionsInSystem: true,
+    });
   }
 
   const tools: RuntimeTool[] = [
@@ -132,6 +246,7 @@ export function createSkillTools(
         'List this Agent’s enabled, bound, readable Skills with full descriptions, without keyword filtering. For this Agent’s complete inventory/counts use include_manual: true and total; otherwise manual-only packages are excluded. To list the app’s entire installed library, including disabled or unbound Skills, discover list_installed_skills instead. automaticTotal counts model-invocable Skills; returned counts this page. Follow nextCursor with the same include_manual until null before reporting completeness or no match. Compare task fit across languages, then call load_skill. Listing manual-only metadata does not authorize loading it.',
       inputSchema: toRuntimeInputSchema(listInputSchema),
       approval: 'auto',
+      effect: 'read',
       async execute({ input }) {
         const parsed = listInputSchema.safeParse(input);
         if (!parsed.success) return invalid(`Invalid input: ${z.prettifyError(parsed.error)}`);
@@ -160,66 +275,25 @@ export function createSkillTools(
         'Load a matching Skill’s full SKILL.md into system context; the reply is a receipt with resource paths. Call directly with skill_id, without tool search or filesystem paths. Follow the loaded workflow. Already active or explicitly selected instructions need no reload; repeat only to recover missing instructions, at no extra active-instruction budget. Grants no tools or permissions.',
       inputSchema: toRuntimeInputSchema(loadInputSchema),
       approval: 'auto',
-      async execute({ input, signal }) {
+      effect: 'read',
+      async execute(call) {
+        const { input, signal } = call;
         const parsed = loadInputSchema.safeParse(input);
         if (!parsed.success) return invalid(`Invalid input: ${z.prettifyError(parsed.error)}`);
-        const entry = resolve(parsed.data.skill_id);
-        if (!('id' in entry)) return entry;
+        const skillId = parsed.data.skill_id;
         signal.throwIfAborted();
-        const receipt = {
-          status: 'ok',
-          ...summarize(entry),
-          revision: skillContentHashHex(entry.contentHash).slice(0, 12),
-          activation: {
-            skillId: entry.id,
-            name: entry.name,
-            contentHash: entry.contentHash,
-            origin: explicit.has(entry.id) ? 'explicit' : 'automatic',
-          },
-        };
-        const pending = loading.get(entry.id);
+        const pending = loading.get(skillId);
         if (pending) return pending;
-        const load = (async (): Promise<RuntimeToolResult> => {
-          const instructions = await scope.readInstructions(entry.id);
-          signal.throwIfAborted();
-          if (
-            scope.entries.find((current) => current.id === entry.id)?.contentHash !==
-            entry.contentHash
-          )
-            return invalid(
-              'The local Skill changed while reading. Read its current instructions again.',
-            );
-          if (instructions === null) return invalid('The Skill package could not be read.');
-          const length = [...instructions].length;
-          const alreadyLoaded = loaded.has(entry.id);
-          if (
-            length > SKILL_INSTRUCTIONS_MAX_CHARACTERS ||
-            (!alreadyLoaded &&
-              (loaded.size >= SKILL_ACTIVE_MAX_ENTRIES ||
-                instructionCharacters + length > SKILL_ACTIVE_MAX_CHARACTERS))
-          )
-            return invalid(
-              'The active Skill instruction budget is full. Continue with the already loaded Skills.',
-            );
-          if (!alreadyLoaded) instructionCharacters += length;
-          lengths.set(entry.id, length);
-          loaded.add(entry.id);
-          return {
-            value: {
-              ...receipt,
-              alreadyLoaded,
-              files: entry.files.filter((path) => path !== 'SKILL.md'),
-              instructionsInSystem: true,
-            },
-            instructions: skillInstructionSection(entry, instructions),
-            artifacts: [],
-          };
-        })();
-        loading.set(entry.id, load);
+        const offer = options.suggestions?.find(({ id }) => id === skillId);
+        const load =
+          offer && !scope.entries.some(({ id }) => id === skillId)
+            ? confirmSuggestion(offer, call)
+            : loadSkill(skillId, signal);
+        loading.set(skillId, load);
         try {
           return await load;
         } finally {
-          loading.delete(entry.id);
+          loading.delete(skillId);
         }
       },
     },
@@ -231,12 +305,13 @@ export function createSkillTools(
         'List references and other files inside a loaded Skill package. Read them with read_skill_file.',
       inputSchema: toRuntimeInputSchema(listFilesInputSchema),
       approval: 'auto',
+      effect: 'read',
       async execute({ input }) {
         const parsed = listFilesInputSchema.safeParse(input);
         if (!parsed.success) return invalid(`Invalid input: ${z.prettifyError(parsed.error)}`);
         const entry = resolve(parsed.data.skill_id);
         if (!('id' in entry)) return entry;
-        if (!loaded.has(entry.id)) return invalid('Load this Skill before reading its resources.');
+        if (!isLoaded(entry)) return invalid('Load this Skill before reading its resources.');
         const prefix = parsed.data.prefix ?? '';
         const files = entry.files.filter((path) => path.startsWith(prefix));
         return { value: { skill_id: entry.id, name: entry.name, files }, artifacts: [] };
@@ -250,12 +325,13 @@ export function createSkillTools(
         'Read a loaded Skill’s package-local text by one-based lines; continue truncation at startLine + lineCount. Binary files return metadata only.',
       inputSchema: toRuntimeInputSchema(readFileInputSchema),
       approval: 'auto',
+      effect: 'read',
       async execute({ input, signal }): Promise<RuntimeToolResult> {
         const parsed = readFileInputSchema.safeParse(input);
         if (!parsed.success) return invalid(`Invalid input: ${z.prettifyError(parsed.error)}`);
         const entry = resolve(parsed.data.skill_id);
         if (!('id' in entry)) return entry;
-        if (!loaded.has(entry.id)) return invalid('Load this Skill before reading its resources.');
+        if (!isLoaded(entry)) return invalid('Load this Skill before reading its resources.');
         const { path, start_line = 1, limit = READ_FILE_DEFAULT_LINE_LIMIT } = parsed.data;
         if (!entry.files.includes(path))
           return invalid('The file is not part of this Skill package.');
@@ -308,7 +384,7 @@ export function createSkillTools(
     tools.push(
       createSkillAdaptationTool(scope, {
         ...options.adaptation,
-        isLoaded: (id) => loaded.has(id),
+        isLoaded: (id) => scope.entries.some((entry) => entry.id === id && isLoaded(entry)),
         canReplace,
         activate,
       }),

@@ -71,7 +71,8 @@ export function skillContentHashHex(contentHash: string): string {
 
 /**
  * Existing persisted source vocabulary. `marketplace` is the user library;
- * packages created in chat have no upstream URL. `builtin` is legacy backup data.
+ * packages created in chat have no upstream URL. Only current app packages
+ * are exposed from `builtin`, which also includes retired backup records.
  */
 export const SkillSourceKindSchema = z.enum(['builtin', 'marketplace']);
 export type SkillSourceKind = z.infer<typeof SkillSourceKindSchema>;

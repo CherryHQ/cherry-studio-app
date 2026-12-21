@@ -116,7 +116,13 @@ export type RemoteMessagePart =
       kind: 'presentation';
       part: Extract<
         AgentMessagePart,
-        { type: 'source-url' | 'data-compaction-anchor' | 'data-search-suggestions' }
+        {
+          type:
+            | 'source-url'
+            | 'data-compaction-anchor'
+            | 'data-scheduled-run-report'
+            | 'data-search-suggestions';
+        }
       >;
     }
   | {

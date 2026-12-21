@@ -1,6 +1,6 @@
 import ClockIcon from '@cherrystudio/app-icons/icons/clock';
 import { Drawer, type RenderDrawerViewport } from '@cherrystudio/ui/components';
-import { type ComponentProps, useCallback, useRef } from 'react';
+import { type ComponentProps, memo, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useChatHeaderHeight } from '@/frontend/appShell/layout';
@@ -20,7 +20,7 @@ type RegisterEndReachedHandler = (handler?: () => void) => void;
  * both. `ScrollShadow` and the header gradient dissolve rows into the sidebar
  * surface at the top.
  */
-export function SidebarBody({
+export const SidebarBody = memo(function SidebarBody({
   dockHeight,
   photo,
 }: {
@@ -55,6 +55,30 @@ export function SidebarBody({
       )}
     </Drawer.Body>
   );
+});
+
+function SidebarRemoteTasksNavigationRow({
+  disabled,
+  onPress,
+  progress,
+}: {
+  disabled: boolean;
+  onPress: () => void;
+  progress: ReturnType<typeof useSidebarSelection>['progress'];
+}) {
+  const { t } = useTranslation();
+  const isSelected = useSidebarDestination() === 'scheduled-tasks';
+  return (
+    <Drawer.Navigation
+      progress={progress}
+      icon={ClockIcon}
+      label={t('remoteTasks.title')}
+      onPress={onPress}
+      testID="sidebar-scheduled-tasks"
+      disabled={disabled}
+      isSelected={isSelected}
+    />
+  );
 }
 
 function SidebarBodyContent({
@@ -64,22 +88,16 @@ function SidebarBodyContent({
   registerEndReachedHandler: RegisterEndReachedHandler;
   renderViewport: RenderDrawerViewport;
 }) {
-  const { t } = useTranslation();
   const { openScheduledTasks } = useSidebarActions('SidebarBody');
   const { source } = useChatSource();
-  const destination = useSidebarDestination();
   const { progress } = useSidebarSelection();
   const disabled = useSidebarSelectionSnapshot((state) => state.isSelecting || state.isDeleting);
   const navigationRow =
     source === 'remote' ? (
-      <Drawer.Navigation
-        progress={progress}
-        icon={ClockIcon}
-        label={t('remoteTasks.title')}
-        onPress={openScheduledTasks}
-        testID="sidebar-scheduled-tasks"
+      <SidebarRemoteTasksNavigationRow
         disabled={disabled}
-        isSelected={destination === 'scheduled-tasks'}
+        onPress={openScheduledTasks}
+        progress={progress}
       />
     ) : null;
 

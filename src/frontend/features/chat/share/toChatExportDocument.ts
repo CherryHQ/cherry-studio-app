@@ -1,6 +1,11 @@
 import dayjs from 'dayjs';
 
-import type { TranscriptMessage } from '@/frontend/appShell/conversation';
+import type { TranscriptAvatar, TranscriptMessage } from '@/frontend/appShell/conversation';
+import { toAgentMessageDisplayParts } from '@/frontend/components/Message/agentParts';
+import {
+  projectTranscriptParts,
+  type AnswerContext,
+} from '@/frontend/components/Message/interactive/text';
 import { replaceChatCitations } from '@/frontend/utils/chatExportCitations';
 import {
   collectCitationSources,
@@ -12,20 +17,22 @@ import type { AgentMessageView } from '@/shared/contracts/agent';
 import {
   DOCUMENT_EXPORT_MAX_SECTIONS,
   DocumentExportError,
+  type ExportAvatar,
   type ExportBlock,
   type ExportDocument,
 } from '@/shared/contracts/documentExport';
-import { CHERRY_AGENT_AVATAR } from '@/shared/data/types/agent';
+import { DEFAULT_EMPTY_AGENT_AVATAR } from '@/shared/data/types/agent';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 import type { AppLanguage } from '@/shared/utils/languages';
 import { messageTranslationText } from '@/shared/utils/messageTranslation';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
-import { toAgentMessageDisplayParts } from '../runtime/agentMessageProjection';
 import type { ChatShareTranslations } from './chatShareTarget';
 
 export type ChatExportOptions = {
+  interactive?: AnswerContext;
   title: string;
+  assistantAvatar?: TranscriptAvatar;
   translations?: ChatShareTranslations;
   labels: {
     user: string;
@@ -33,6 +40,7 @@ export type ChatExportOptions = {
     sources(count: number): string;
     file: string;
     status: string;
+    scheduledTask?(taskName?: string): string;
     translation(language: AppLanguage): string;
     messageStatuses: Record<AgentMessageView['status'], string>;
   };
@@ -57,6 +65,7 @@ export function toChatExportDocument(
   if (!messages.length || messages.some((message) => !isChatMessageExportable(message)))
     throw new Error('Invalid export selection');
   const assets: Record<string, NonNullable<ExportDocument['assets']>[string]> = {};
+  const assistantAvatar = resolveExportAvatar(options.assistantAvatar, assets);
   const messageParts = messages.map((message) => {
     const imageIds = new Set(
       message.parts.flatMap((part) =>
@@ -65,7 +74,11 @@ export function toChatExportDocument(
           : [],
       ),
     );
-    return message.parts.map((part) => {
+    const parts =
+      options.interactive && message.role === 'assistant'
+        ? projectTranscriptParts(message.parts, message.id, options.interactive)
+        : message.parts;
+    return parts.map((part) => {
       if (message.role === 'user' || part.type !== 'text') return part;
       const text = omitGeneratedImageReferencesFromMarkdown(part.text, imageIds);
       return text === part.text ? part : { ...part, text };
@@ -121,6 +134,12 @@ export function toChatExportDocument(
           // Generated pictures belong beside the answer in transcript order.
           blocks.push({ kind: 'image', assetId, alt: name });
         } else attachments.push({ kind: 'attachment', name, mediaType: part.mediaType });
+      } else if (part.type === 'data-scheduled-run-report') {
+        const label =
+          options.labels.scheduledTask?.(part.data.taskName) ??
+          part.data.taskName ??
+          part.data.taskId;
+        if (label) blocks.push({ kind: 'text', text: label });
       } else if (part.type === 'text' && part.text.trim()) {
         const block: ExportBlock =
           message.role === 'user'
@@ -198,7 +217,7 @@ export function toChatExportDocument(
       heading: message.role === 'user' ? options.labels.user : options.labels.assistant,
       presentation: message.role === 'user' ? ('bubble' as const) : ('message' as const),
       ...(message.role === 'assistant' && {
-        avatar: CHERRY_AGENT_AVATAR,
+        avatar: assistantAvatar,
         ...(message.modelName && { model: message.modelName }),
       }),
       metadata,
@@ -209,8 +228,8 @@ export function toChatExportDocument(
   return {
     title: options.title,
     header: {
-      title: options.labels.assistant,
-      avatar: CHERRY_AGENT_AVATAR,
+      title: truncateUtf16(options.labels.assistant, MAX_EXPORT_HEADER_TITLE_LENGTH),
+      avatar: assistantAvatar,
       ...(createdAt && dayjs(createdAt).isValid()
         ? { date: dayjs(createdAt).format('YYYY/MM/DD') }
         : {}),
@@ -218,6 +237,41 @@ export function toChatExportDocument(
     sections,
     assets,
   };
+}
+
+const MAX_EXPORT_HEADER_TITLE_LENGTH = 256;
+
+function truncateUtf16(value: string, maxLength: number): string {
+  if (value.length <= maxLength) return value;
+  const end =
+    maxLength > 0 &&
+    value.charCodeAt(maxLength - 1) >= 0xd800 &&
+    value.charCodeAt(maxLength - 1) <= 0xdbff
+      ? maxLength - 1
+      : maxLength;
+  return value.slice(0, end);
+}
+
+function resolveExportAvatar(
+  avatar: TranscriptAvatar | undefined,
+  assets: Record<string, NonNullable<ExportDocument['assets']>[string]>,
+): ExportAvatar {
+  if (!avatar) {
+    return {
+      kind: 'cherry-ip',
+      outfit: DEFAULT_EMPTY_AGENT_AVATAR.outfit,
+      color: DEFAULT_EMPTY_AGENT_AVATAR.color,
+    };
+  }
+  switch (avatar.kind) {
+    case 'emoji':
+      return avatar.value;
+    case 'cherry-ip':
+      return { kind: 'cherry-ip', outfit: avatar.outfit, color: avatar.color };
+    case 'image':
+      assets['assistant-avatar'] = { kind: 'prepared-image', base64: avatar.base64 };
+      return { kind: 'image', assetId: 'assistant-avatar' };
+  }
 }
 
 /** Match the article's final-answer boundary using persisted Agent parts, without UI projections. */
@@ -231,6 +285,7 @@ function finalTextIndex(parts: Readonly<TranscriptMessage['parts']>): number | u
       part.type === 'source-url' ||
       part.type === 'data-search-suggestions' ||
       part.type === 'data-compaction-anchor' ||
+      part.type === 'data-scheduled-run-report' ||
       ((part.type === 'text' || part.type === 'reasoning') && !part.text.trim())
     )
       continue;

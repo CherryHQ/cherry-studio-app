@@ -1,4 +1,8 @@
-export type DiagnosticTimeRange = { readonly fromMs: number; readonly toMs: number };
+export type DiagnosticSourceScope = {
+  readonly fromMs: number;
+  readonly toMs: number;
+  readonly profileId: string;
+};
 export type DiagnosticFileSourceKind = 'logs' | 'traces';
 export type DiagnosticWarning =
   | 'malformed_lines'

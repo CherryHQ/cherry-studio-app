@@ -44,11 +44,15 @@ export type FontSizeStep = (typeof FONT_SIZE_STEPS)[number];
 
 export const NAVIGATION_PINNABLE_TAB_IDS = [
   'agents',
+  'skills',
   'drawings',
-  'plugins',
-  'marketplace',
   'files',
+  'mcp',
+  'plugins',
+  'builtinTools',
   'devices',
+  'ssh',
+  'agentMarket',
 ] as const;
 export type NavigationPinTabId = (typeof NAVIGATION_PINNABLE_TAB_IDS)[number];
 
@@ -68,6 +72,8 @@ export interface PreferenceSchema {
   'app.feedback.shake_enabled': boolean;
   'app.feedback.shake_hint_decision': 'unseen' | 'accepted' | 'ignored';
   'app.keep_screen_on.enabled': boolean;
+  /** A prompt was reserved in this local profile. Only Agent bindings grant Skill access. */
+  'app.skills.suggestions_seen': string[];
   'app.language': LanguageVarious | null;
   'app.onboarding.status':
     | 'unseen'
@@ -150,6 +156,7 @@ export interface PreferenceSchema {
   'ui.chat.assistant_toolbar_actions': AssistantMessageToolbarConfig;
   'ui.chat.background': ChatBackground | null;
   'ui.font_size_step': FontSizeStep;
+  'ui.haptics.enabled': boolean;
   'ui.navigation.pinned_tabs': NavigationPinTabId[];
   'ui.sidebar.background': SidebarBackground;
   /** The user hid the sidebar a wide window would otherwise keep beside the content. */
@@ -163,6 +170,7 @@ export const PreferenceDefaults = {
   'app.feedback.shake_enabled': false,
   'app.feedback.shake_hint_decision': 'unseen',
   'app.keep_screen_on.enabled': false,
+  'app.skills.suggestions_seen': [],
   'app.language': null,
   'app.onboarding.status': 'unseen',
   'app.privacy.data_collection.enabled': true,
@@ -218,6 +226,7 @@ export const PreferenceDefaults = {
   'ui.chat.assistant_toolbar_actions': DEFAULT_ASSISTANT_MESSAGE_TOOLBAR_CONFIG,
   'ui.chat.background': null,
   'ui.font_size_step': 0,
+  'ui.haptics.enabled': true,
   'ui.navigation.pinned_tabs': ['agents'],
   'ui.sidebar.background': null,
   'ui.sidebar.collapsed': false,
@@ -243,6 +252,7 @@ export const INHERITABLE_PREFERENCE_KEYS = [
   'file.export.watermark_enabled',
   'ui.chat.assistant_toolbar_actions',
   'ui.font_size_step',
+  'ui.haptics.enabled',
   'ui.navigation.pinned_tabs',
   'ui.sidebar.collapsed',
   'ui.sidebar.recent_view_mode',
@@ -260,6 +270,7 @@ export const DEVICE_LOCAL_PREFERENCE_KEYS = [
   'app.feedback.shake_hint_decision',
   'app.ios_continued_processing.enabled',
   'app.keep_screen_on.enabled',
+  'app.skills.suggestions_seen',
   'app.onboarding.status',
   'app.privacy.data_collection.enabled',
   'app.privacy.policy_version',
@@ -275,6 +286,7 @@ export const DEVICE_LOCAL_PREFERENCE_KEYS = [
   'feature.voice.transcription_engine',
   'feature.voice.system_voice',
   'ui.chat.background',
+  'ui.haptics.enabled',
   'ui.sidebar.background',
   'ui.sidebar.collapsed',
 ] as const satisfies readonly PreferenceKeyType[];

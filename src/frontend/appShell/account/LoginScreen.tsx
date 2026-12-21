@@ -30,7 +30,8 @@ type LoginScreenProps = {
 
 /**
  * Cloud sign-in opens Accounts Portal. A private deployment is reached by its address first, then
- * offers single sign-on when it has one, and its own username and password.
+ * offers single sign-on when it has one, and its own username and password unless it requires
+ * single sign-on.
  */
 export function LoginScreen({ onLeave, onSignedIn, purpose, returnTo }: LoginScreenProps) {
   const { t } = useTranslation();
@@ -43,6 +44,7 @@ export function LoginScreen({ onLeave, onSignedIn, purpose, returnTo }: LoginScr
   const form = useAccountSignInForm({ expired: isExpired, returnTo });
   const { isPrivate, canSignIn, server } = form;
   const offersSso = Boolean(server?.sso);
+  const isSsoOnly = server !== null && !server.canUsePassword;
   const canChangeServer = isPrivate && server !== null && !form.isAddressLocked;
   const organization = organizationLabel(state);
   const signIn = () => {
@@ -108,43 +110,47 @@ export function LoginScreen({ onLeave, onSignedIn, purpose, returnTo }: LoginScr
       {offersSso ? (
         <>
           <PrivateSsoButton form={form} onSignedIn={onSignedIn} />
-          <SignInPage.Divider>{t('account.login.ssoDivider')}</SignInPage.Divider>
+          {isSsoOnly ? null : (
+            <SignInPage.Divider>{t('account.login.ssoDivider')}</SignInPage.Divider>
+          )}
         </>
       ) : null}
       {isPrivate ? <AccountSignInFields form={form} onSubmit={signIn} /> : null}
-      <ContentStack gap="compact">
-        {isPrivate && !server ? (
-          <Button
-            disabled={!form.canContinue}
-            loading={form.isInspecting}
-            onPress={() => void form.inspect()}
-            size="lg"
-            testID="account-private-continue"
-          >
-            {t('account.login.continue')}
-          </Button>
-        ) : (
-          <Button
-            disabled={!canSignIn}
-            loading={form.submitting === 'password'}
-            onPress={signIn}
-            size="lg"
-            variant={offersSso ? 'secondary' : 'default'}
-          >
-            {t(isExpired ? 'account.login.reSignIn' : 'account.login.signIn')}
-          </Button>
-        )}
-        {!isExpired && !server ? (
-          <Button disabled={form.isBusy} onPress={form.switchMethod} variant="ghost">
-            {t(isPrivate ? 'account.login.cloud' : 'account.login.private')}
-          </Button>
-        ) : null}
-        {isExpired ? (
-          <Button disabled={state.isBusy} onPress={onLeave} variant="ghost">
-            {t('account.signOut')}
-          </Button>
-        ) : null}
-      </ContentStack>
+      {isSsoOnly && !isExpired ? null : (
+        <ContentStack gap="compact">
+          {isPrivate && !server ? (
+            <Button
+              disabled={!form.canContinue}
+              loading={form.isInspecting}
+              onPress={() => void form.inspect()}
+              size="lg"
+              testID="account-private-continue"
+            >
+              {t('account.login.continue')}
+            </Button>
+          ) : isSsoOnly ? null : (
+            <Button
+              disabled={!canSignIn}
+              loading={form.submitting === 'password'}
+              onPress={signIn}
+              size="lg"
+              variant={offersSso ? 'secondary' : 'default'}
+            >
+              {t(isExpired ? 'account.login.reSignIn' : 'account.login.signIn')}
+            </Button>
+          )}
+          {!isExpired && !server ? (
+            <Button disabled={form.isBusy} onPress={form.switchMethod} variant="ghost">
+              {t(isPrivate ? 'account.login.cloud' : 'account.login.private')}
+            </Button>
+          ) : null}
+          {isExpired ? (
+            <Button disabled={state.isBusy} onPress={onLeave} variant="ghost">
+              {t('account.signOut')}
+            </Button>
+          ) : null}
+        </ContentStack>
+      )}
     </SignInPage>
   );
 }

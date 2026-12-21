@@ -83,14 +83,24 @@ export function FileImageViewer({
 
   const items: MenuItem[] = [];
   if (editing.canEdit && (isDocument || stillImageUri === file.uri)) {
-    items.push({
-      id: 'edit',
-      label: t('common.edit'),
-      onPress: () => {
-        setIsZoomed(false);
-        editing.start();
+    items.push(
+      {
+        id: 'edit',
+        label: t('common.edit'),
+        onPress: () => {
+          setIsZoomed(false);
+          editing.start('crop');
+        },
       },
-    });
+      {
+        id: 'annotate',
+        label: t('imageEditor.annotate'),
+        onPress: () => {
+          setIsZoomed(false);
+          editing.start('annotate');
+        },
+      },
+    );
   }
   if (!isSvgMediaType(file.entry.mediaType)) {
     items.push({
@@ -113,6 +123,7 @@ export function FileImageViewer({
         <ImageEditor
           uri={file.uri}
           getGeometry={imageEditGeometry}
+          initialTab={editing.initialTab}
           isSaving={editing.isSaving}
           labels={imageEditorLabels(t)}
           onCancel={editing.cancel}

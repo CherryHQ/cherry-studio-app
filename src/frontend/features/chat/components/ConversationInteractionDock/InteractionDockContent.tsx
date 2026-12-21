@@ -9,7 +9,7 @@ import { MarkdownText } from '@/frontend/components/MarkdownText';
 import { TextChangePreview } from '@/frontend/components/TextChangePreview';
 import type { InteractionBlock, InteractionNotice } from '@/shared/contracts/interaction';
 
-import { type PendingToolApproval, ToolApprovalContent } from '../ToolApprovalSheet';
+import { type PendingToolApproval, ToolApprovalContent } from '../ToolApprovalContent';
 import type { DockPreviewSummary } from './dockPresentation';
 
 function formatDetailJson(value: unknown): string {
@@ -30,6 +30,7 @@ export function DockHeader({
   showStepper = false,
   stepAccessibilityLabel,
   stepLabel,
+  subtitle,
   title,
 }: {
   disableNext?: boolean;
@@ -41,6 +42,7 @@ export function DockHeader({
   showStepper?: boolean;
   stepAccessibilityLabel?: string;
   stepLabel?: string;
+  subtitle?: string;
   title: string;
 }) {
   const { t } = useTranslation();
@@ -48,6 +50,7 @@ export function DockHeader({
   return (
     <InteractionCard.Header
       meta={meta}
+      subtitle={subtitle}
       title={title}
       collapse={{ label: t('chat.interaction.collapse'), onPress: onCollapse }}
       step={

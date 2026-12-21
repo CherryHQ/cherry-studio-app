@@ -29,6 +29,7 @@ import {
   type DiagnosticUploadResult,
 } from '@/shared/contracts/diagnostics';
 import { flushLogWriter, loggerService } from '@/shared/core/logger/LoggerService';
+import { getActiveProfile } from '@/shared/data/activeProfile';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
 
 import { getNativeDiagnostics } from '../../../../modules/diagnostics';
@@ -42,7 +43,7 @@ import {
 } from './sourceCollector';
 import { selectBundleSources } from './sourceSelection';
 import { collectDiagnosticSystemInfo } from './systemInfo';
-import type { DiagnosticTimeRange, DiagnosticWarning, StagedSource } from './types';
+import type { DiagnosticSourceScope, DiagnosticWarning, StagedSource } from './types';
 import { writeBundleZip } from './writeBundleZip';
 
 const logger = loggerService.withContext('DiagnosticBundleService');
@@ -147,7 +148,7 @@ export class DiagnosticBundleService
     });
   }
 
-  private async collect(range: DiagnosticTimeRange) {
+  private async collect(scope: DiagnosticSourceScope) {
     flushLogWriter();
     let snapshot: TraceDiagnosticSnapshot | undefined;
     const warnings = new Set<DiagnosticWarning>();
@@ -157,7 +158,7 @@ export class DiagnosticBundleService
       warnings.add('trace_snapshot_failed');
     }
     try {
-      const collection = await collectDiagnosticSources(range, this.abort.signal, snapshot);
+      const collection = await collectDiagnosticSources(scope, this.abort.signal, snapshot);
       for (const warning of warnings) collection.warnings.add(warning);
       if (
         snapshot &&
@@ -179,6 +180,11 @@ export class DiagnosticBundleService
     try {
       this.abort.signal.throwIfAborted();
       const now = Date.now();
+      const scope: DiagnosticSourceScope = {
+        fromMs: now - RANGE_DURATION_MS,
+        toMs: now,
+        profileId: getActiveProfile().id,
+      };
       const submissionContext = {
         capturedAt: new Date(now).toISOString(),
         ...readDiagnosticContext(),
@@ -200,8 +206,7 @@ export class DiagnosticBundleService
       }
       const fileName = `cherry-studio-diagnostics-${new Date().toISOString().replace(/[:.]/g, '-')}-${bundleId}.zip`;
       const destination = new File(tempRoot, fileName);
-      const range: DiagnosticTimeRange = { fromMs: now - RANGE_DURATION_MS, toMs: now };
-      const collected = await this.collect(range);
+      const collected = await this.collect(scope);
       snapshot = collected.snapshot;
       const { collection } = collected;
       const { selectedFiles, omittedFiles } = selectBundleSources([
@@ -216,7 +221,7 @@ export class DiagnosticBundleService
           staged.push(
             await stageSourceCandidate(
               candidate,
-              range,
+              scope,
               new File(tempRoot, `source-${index}.jsonl`),
               this.abort.signal,
             ),
@@ -231,7 +236,7 @@ export class DiagnosticBundleService
       }
       let plugins;
       try {
-        const state = await readDiagnosticPluginState(this.database);
+        const state = await readDiagnosticPluginState(this.database, this.abort.signal);
         if (state.truncated) collection.warnings.add('plugin_snapshot_truncated');
         plugins = {
           capturedAt: new Date().toISOString(),
@@ -246,6 +251,7 @@ export class DiagnosticBundleService
           })),
         };
       } catch {
+        this.abort.signal.throwIfAborted();
         collection.warnings.add('plugin_snapshot_failed');
       }
       const system = collectDiagnosticSystemInfo(collection.warnings);
@@ -265,10 +271,10 @@ export class DiagnosticBundleService
       const manifest = {
         schemaVersion: 2,
         bundleId,
-        createdAt: new Date(range.toMs).toISOString(),
+        createdAt: new Date(scope.toMs).toISOString(),
         range: {
-          from: new Date(range.fromMs).toISOString(),
-          to: new Date(range.toMs).toISOString(),
+          from: new Date(scope.fromMs).toISOString(),
+          to: new Date(scope.toMs).toISOString(),
         },
         privacy: {
           capture: 'metadata',

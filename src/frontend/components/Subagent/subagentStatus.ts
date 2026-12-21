@@ -30,6 +30,26 @@ export function pendingSubagent(
   return first;
 }
 
+export function countPendingSubagentApprovals(
+  running: readonly SubagentActivity[],
+  read: (
+    id: string,
+  ) => Pick<AgentSessionStatus, 'status' | 'pendingApprovalCount'> | null | undefined,
+  excludeSessionId?: string,
+): number {
+  const seen = new Set<string>();
+  let total = 0;
+  for (const task of running) {
+    if (task.id === excludeSessionId || seen.has(task.id)) continue;
+    seen.add(task.id);
+    const current = read(task.id);
+    if (current?.status === 'awaiting-approval') {
+      total += Math.max(1, current.pendingApprovalCount ?? 1);
+    }
+  }
+  return total;
+}
+
 export function subagentStatus(task: SubagentActivity, waiting?: SubagentActivity) {
   const needsInput = task.state === 'running' && task.answerId === waiting?.answerId;
   return {

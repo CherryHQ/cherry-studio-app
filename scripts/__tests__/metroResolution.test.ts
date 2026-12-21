@@ -3,7 +3,11 @@ import { realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 jest.mock('@sentry/react-native/metro', () => ({
-  getSentryExpoConfig: () => ({ resolver: { sourceExts: [], assetExts: [] }, watchFolders: [] }),
+  getSentryExpoConfig: () => ({
+    resolver: { sourceExts: [], assetExts: [] },
+    watcher: { additionalExts: [] },
+    watchFolders: [],
+  }),
 }));
 jest.mock('react-native-worklets/bundleMode', () => ({
   getBundleModeMetroConfig: (config: unknown) => config,
@@ -25,8 +29,23 @@ type Context = {
   };
 };
 const config = jest.requireActual<{
-  resolver: { resolveRequest: Context['resolveRequest'] };
+  resolver: {
+    resolveRequest: Context['resolveRequest'];
+    sourceExts: string[];
+    assetExts: string[];
+  };
+  watcher: { additionalExts: string[] };
 }>('../../metro.config.js');
+
+it.each(['md', 'txt'])(
+  'watches explicit Skill .%s imports without changing extension lookup',
+  (ext) => {
+    expect(config.watcher.additionalExts).toContain(ext);
+    expect(config.resolver.sourceExts).not.toContain(ext);
+    expect(config.resolver.assetExts).not.toContain(ext);
+  },
+);
+
 const projectOrigin = join(process.cwd(), 'package.json');
 // Jest maps every Expo import to the root copy. Use Node's physical resolution
 // in a subprocess so this regression does not pass because of that test-only map.

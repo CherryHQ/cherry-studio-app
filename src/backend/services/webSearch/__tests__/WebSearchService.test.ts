@@ -1,7 +1,7 @@
 import { WebSearchTransportError } from '@cherrystudio/web-search';
 
 import type { PreferenceService } from '@/backend/data/PreferenceService';
-import { providerService } from '@/backend/data/services/ProviderService';
+import { providerService } from '@/backend/services/providers/providerData';
 import {
   WebSearchService,
   WebSearchServiceDriftError,
@@ -13,7 +13,7 @@ import type { Provider } from '@/shared/data/types/provider';
 import { downloadWebPage } from '../http/downloadWebPage';
 import { mobileWebSearchTransport } from '../transport';
 
-jest.mock('@/backend/data/services/ProviderService', () => ({
+jest.mock('@/backend/services/providers/providerData', () => ({
   providerService: { getByProviderId: jest.fn(), listApiKeys: jest.fn() },
 }));
 jest.mock('../transport', () => ({ mobileWebSearchTransport: { request: jest.fn() } }));

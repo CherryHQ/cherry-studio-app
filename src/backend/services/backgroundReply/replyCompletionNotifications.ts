@@ -1,6 +1,7 @@
 import type { NotificationContentInput } from 'expo-notifications';
 import { AppState } from 'react-native';
 
+import { devicePermissions } from '@/backend/services/permissions';
 import {
   BACKGROUND_REPLY_ACTION,
   type BackgroundActivityActions,
@@ -32,7 +33,7 @@ export type ReplyCompletionNotificationEvent = {
 
 export type ReplyCompletionNotifier = {
   /** Foreground prompt follow-up after an explicit user action (reply started). */
-  requestPermissionOnce(): void;
+  requestPermissionOnce(isCurrent: () => boolean): Promise<void>;
   /** One logical terminal event owns one notification attempt. */
   notifyTurnFinished(event: ReplyCompletionNotificationEvent): Promise<boolean>;
   /** Retires the delivered notification for a destination. */
@@ -94,26 +95,17 @@ export function createReplyCompletionNotifier(
     return notifications;
   };
 
-  const requestPermissionOnce = (): void => {
-    if (permissionRequested || AppState.currentState !== 'active') return;
+  const requestPermissionOnce = async (isCurrent: () => boolean): Promise<void> => {
+    if (permissionRequested || !isForeground()) return;
     // Decisions must reach the user even when optional completion alerts are off.
     permissionRequested = true;
-    void loadNotifications()
-      .getPermissionsAsync()
-      .then((permission) => {
-        // Keep the decision made during setup; a later reply must not ask again.
-        if (permission.status !== 'undetermined') return;
-        if (AppState.currentState !== 'active') {
-          permissionRequested = false;
-          return;
-        }
-        return loadNotifications().requestPermissionsAsync();
-      })
-      .catch((error: unknown) => {
-        // A native request error permits a later attempt.
-        permissionRequested = false;
-        logger.warn('Notification permission request failed', error as Error);
-      });
+    try {
+      const result = await devicePermissions.requestNotificationPermissionIfUndetermined(isCurrent);
+      if (result === 'deferred') permissionRequested = false;
+    } catch (error) {
+      permissionRequested = false;
+      logger.warn('Notification permission request failed', error as Error);
+    }
   };
 
   const notificationId = (deepLinkUrl: string): string =>

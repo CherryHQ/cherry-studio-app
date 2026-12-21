@@ -31,6 +31,7 @@ import { AppUpdateProvider } from '@/frontend/appShell/appUpdate';
 import { BackgroundActivityBridge } from '@/frontend/appShell/backgroundActivity';
 import { ConversationProvider } from '@/frontend/appShell/conversation';
 import { FeedbackCaptureProvider, FeedbackHintProvider } from '@/frontend/appShell/feedback';
+import { HapticsPreferenceObserver } from '@/frontend/appShell/haptics';
 import { RouteHeaderProvider } from '@/frontend/appShell/header';
 import { NavigationThemeProvider } from '@/frontend/appShell/navigation';
 import { AppStatusBar, BackgroundKeyboardDismissBridge } from '@/frontend/appShell/navigationShell';
@@ -84,6 +85,7 @@ function RootLayout() {
                                     <RouteHeaderProvider rootAction="back">
                                       <AppUpdateProvider>
                                         <BackgroundActivityBridge />
+                                        <HapticsPreferenceObserver />
                                         <LanguagePreferenceObserver />
                                         <MarkdownClipboardFeedback />
                                         <UuRemoteCallbackBridge />

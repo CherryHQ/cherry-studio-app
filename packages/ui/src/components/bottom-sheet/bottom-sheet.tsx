@@ -48,6 +48,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 
+import { haptics } from '../../haptics';
 import { computeKeyboardLift, KEYBOARD_CLEARANCE_GAP } from '../../layout/keyboard-geometry';
 import { SHEET_GEOMETRY, SHEET_SURFACE_STYLE } from '../../layout/sheet-geometry';
 import { cn } from '../../utils';
@@ -123,6 +124,8 @@ type BottomSheetBaseProps = {
   onClose: () => void;
   /** Runs after a controlled or interactive dismissal finishes. */
   onClosed?: () => void;
+  /** Runs synchronously when a user dismissal starts, before the close motion settles. */
+  onDismissStart?: () => void;
   open: boolean;
   /** Overlay flows have only a handle; nested sheets cover their parent at the same height. */
   presentation?: 'default' | 'overlay';
@@ -187,6 +190,7 @@ export function BottomSheet(props: BottomSheetProps) {
     onBack,
     onClose,
     onClosed,
+    onDismissStart,
     open,
     initialFocusRef,
     returnFocusRef,
@@ -274,6 +278,7 @@ export function BottomSheet(props: BottomSheetProps) {
   const [previousOpen, setPreviousOpen] = useState(open);
   const [previousOpenIndex, setPreviousOpenIndex] = useState(openIndex);
   const isClosingRef = useRef(false);
+  const dismissStartedRef = useRef(false);
 
   if (open !== previousOpen) {
     setPreviousOpen(open);
@@ -315,8 +320,20 @@ export function BottomSheet(props: BottomSheetProps) {
 
   // A queued native settlement can still call the previous render's handler after a reopen.
   useLayoutEffect(() => {
-    isClosingRef.current = isPresented && index === CLOSED_INDEX;
-  }, [index, isPresented]);
+    isClosingRef.current = isPresented && (!open || index === CLOSED_INDEX);
+    if (open && index !== CLOSED_INDEX) {
+      dismissStartedRef.current = false;
+    }
+  }, [index, isPresented, open]);
+
+  // Re-assert a controlled close on the next frame if a gesture rebound emits a non-zero index mid-close.
+  useEffect(() => {
+    if (open || index === CLOSED_INDEX) {
+      return;
+    }
+    const frame = requestAnimationFrame(() => setIndex(CLOSED_INDEX));
+    return () => cancelAnimationFrame(frame);
+  }, [index, open]);
 
   const wasOpenRef = useRef(open);
   useEffect(() => {
@@ -324,14 +341,24 @@ export function BottomSheet(props: BottomSheetProps) {
     wasOpenRef.current = open;
   }, [open]);
 
+  const notifyDismissStart = useCallback(() => {
+    if (!open || !dismissible || !isPresented || dismissStartedRef.current) {
+      return;
+    }
+
+    dismissStartedRef.current = true;
+    onDismissStart?.();
+  }, [dismissible, isPresented, onDismissStart, open]);
+
   const dismiss = useCallback(() => {
     if (!open || !dismissible) {
       return;
     }
 
     Keyboard.dismiss();
+    notifyDismissStart();
     setIndex(CLOSED_INDEX);
-  }, [dismissible, open]);
+  }, [dismissible, notifyDismissStart, open]);
   const requestClose = useCallback(() => {
     if (active && childCount === 0) dismiss();
   }, [active, childCount, dismiss]);
@@ -376,8 +403,19 @@ export function BottomSheet(props: BottomSheetProps) {
   const handleIndexChange = useCallback(
     (nextIndex: number) => {
       // A gesture can settle before React commits the new index.
-      isClosingRef.current = nextIndex === CLOSED_INDEX;
+      isClosingRef.current = !open || nextIndex === CLOSED_INDEX;
+      if (nextIndex === CLOSED_INDEX) {
+        if (open && dismissible && isPresented && !dismissStartedRef.current) {
+          haptics.threshold();
+        }
+        notifyDismissStart();
+      } else if (open && nextIndex !== index) {
+        haptics.selection();
+      }
       setIndex(nextIndex);
+      if (!open) {
+        return;
+      }
       if (avoidKeyboard && nextIndex < index) {
         Keyboard.dismiss();
       }
@@ -391,15 +429,25 @@ export function BottomSheet(props: BottomSheetProps) {
         }
       }
     },
-    [avoidKeyboard, index, layoutIndex, onSizeChange, sizeByIndex],
+    [
+      avoidKeyboard,
+      dismissible,
+      index,
+      isPresented,
+      layoutIndex,
+      notifyDismissStart,
+      onSizeChange,
+      open,
+      sizeByIndex,
+    ],
   );
   const handleSettle = useCallback(
     (nextIndex: number) => {
       if (nextIndex !== CLOSED_INDEX) {
-        if (nextIndex === index && nextIndex !== layoutIndex) {
+        if (open && nextIndex === index && nextIndex !== layoutIndex) {
           setLayoutIndex(nextIndex);
         }
-        if (isOverlay && active && childCount === 0)
+        if (open && isOverlay && active && childCount === 0)
           focusMenuTarget(initialFocusRef?.current ?? headingRef.current);
         return;
       }
@@ -408,6 +456,7 @@ export function BottomSheet(props: BottomSheetProps) {
       }
 
       isClosingRef.current = false;
+      dismissStartedRef.current = false;
       setIsPresented(false);
       if (open && dismissible) {
         Keyboard.dismiss();
@@ -475,6 +524,7 @@ export function BottomSheet(props: BottomSheetProps) {
       >
         <View
           className={cn('h-1 w-9 rounded-full', isDraggable && 'bg-border-strong')}
+          collapsable={false}
           testID={isDraggable ? 'bottom-sheet-handle' : undefined}
         />
       </View>

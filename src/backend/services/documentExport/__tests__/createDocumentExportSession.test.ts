@@ -140,6 +140,39 @@ test('Markdown preview stays in memory and repeated sharing reuses its persisten
   await expect(session.render({ format: 'markdown' })).rejects.toMatchObject({ code: 'disposed' });
 });
 
+test('a chat title stays readable while each export uses one encoded file URI segment', async () => {
+  const title = '[dev-mock] 100% #1? 测试';
+  const session = createDocumentExportSession(
+    { kind: 'markdown', source: 'Content', title },
+    { readManagedImage: jest.fn(), saveFile: jest.fn() },
+    () => {},
+    () => {},
+  );
+  const markdown = await session.render({ format: 'markdown' });
+  const html = await session.render({ format: 'html', presentation });
+  mockFiles.set('file:///source.png', 'pixels');
+  const image = await session.render({
+    format: 'image',
+    layout: 'pages',
+    presentation,
+    capture: async ({ onPage }) => {
+      await onPage({ uri: 'file:///source.png', width: 360, height: 480, index: 0, total: 1 });
+    },
+  });
+  if (markdown.format !== 'markdown' || html.format !== 'html' || image.format !== 'image')
+    throw new Error('Unexpected export format');
+  for (const [file, extension] of [
+    [markdown.file, 'md'],
+    [html.file, 'html'],
+    [image.pages[0].file, 'png'],
+  ] as const) {
+    expect(file.filename).toBe(`${title}.${extension}`);
+    expect(file.uri.split('/').at(-1)).toBe(encodeURIComponent(file.filename));
+    expect(mockFiles.has(file.uri)).toBe(true);
+  }
+  await session.dispose();
+});
+
 test('Markdown materialization preserves the signature and reuses only matching signed text', async () => {
   const session = createDocumentExportSession(
     { kind: 'markdown', source: 'Content' },

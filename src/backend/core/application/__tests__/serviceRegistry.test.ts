@@ -268,7 +268,7 @@ describe('service registry', () => {
     expect(getAppStatePolicy(services.AndroidBackgroundActivityRuntime)).toBe(
       'background-presentation',
     );
-    expect(getAppStatePolicy(services.ProviderRegistryUpdaterService)).toBe('not-applicable');
+    expect(getAppStatePolicy(services.ProviderRegistryUpdaterService)).toBe('foreground-refresh');
   });
 
   test('registers screen awake after preferences and before generation consumer layers', () => {

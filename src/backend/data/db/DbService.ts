@@ -195,16 +195,9 @@ export class DbService extends BaseService {
     }
   }
 
-  getDb(): Database {
-    return this.db;
-  }
-
+  /** Native statements inside an existing transaction or read only. Standalone queries use withRead. */
   getSqlite(): SQLite.SQLiteDatabase {
     return this.sqlite;
-  }
-
-  private get db(): Database {
-    return this.openConnection.db;
   }
 
   private get sqlite(): SQLite.SQLiteDatabase {
@@ -285,6 +278,14 @@ export class DbService extends BaseService {
       this.readGateResolvers.push(wake);
       signal?.addEventListener('abort', onAbort, { once: true });
     });
+  }
+
+  /**
+   * Detached work can wait for writes already queued to commit or roll back without taking a lock.
+   * Never await this from a transaction or read callback. Later reads still need their own gate.
+   */
+  waitForQueuedWrites(): Promise<void> {
+    return this.writeTail;
   }
 
   async withWriteTx<TValue>(fn: (tx: Database) => Promise<TValue>): Promise<TValue> {

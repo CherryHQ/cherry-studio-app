@@ -150,15 +150,70 @@ test('disabling process includes the final answer and files but excludes earlier
   });
 });
 
-test('answers carry the Cherry avatar and their own model; questions stay plain bubbles', () => {
-  const document = toChatExportDocument(
+test('answers carry the resolved agent avatar and their own model; questions stay plain bubbles', () => {
+  const fallbackDoc = toChatExportDocument(
     [question, { ...answer, modelName: 'GPT-5' }, { ...answer, id: 'c' }],
     options,
   );
-  expect(document.sections[0]).not.toHaveProperty('avatar');
-  expect(document.sections[1]).toMatchObject({ avatar: '🍒', model: 'GPT-5' });
-  expect(document.sections[2]).toMatchObject({ avatar: '🍒' });
-  expect(document.sections[2]).not.toHaveProperty('model');
+  expect(fallbackDoc.sections[0]).not.toHaveProperty('avatar');
+  expect(fallbackDoc.sections[1]).toMatchObject({
+    avatar: { kind: 'cherry-ip', outfit: 'mochi', color: 'cherry' },
+    model: 'GPT-5',
+  });
+  expect(fallbackDoc.sections[2]).toMatchObject({
+    avatar: { kind: 'cherry-ip', outfit: 'mochi', color: 'cherry' },
+  });
+  expect(fallbackDoc.sections[2]).not.toHaveProperty('model');
+  expect(fallbackDoc.header?.avatar).toEqual({
+    kind: 'cherry-ip',
+    outfit: 'mochi',
+    color: 'cherry',
+  });
+
+  const emojiDoc = toChatExportDocument([question, answer], {
+    ...options,
+    assistantAvatar: { kind: 'emoji', value: '🤖' },
+  });
+  expect(emojiDoc.sections[1]).toMatchObject({ avatar: '🤖' });
+  expect(emojiDoc.header?.avatar).toBe('🤖');
+
+  const presetDoc = toChatExportDocument([question, answer], {
+    ...options,
+    assistantAvatar: { kind: 'cherry-ip', outfit: 'whale', color: 'cobalt' },
+  });
+  expect(presetDoc.sections[1]).toMatchObject({
+    avatar: { kind: 'cherry-ip', outfit: 'whale', color: 'cobalt' },
+  });
+  expect(presetDoc.header?.avatar).toEqual({
+    kind: 'cherry-ip',
+    outfit: 'whale',
+    color: 'cobalt',
+  });
+
+  const imageDoc = toChatExportDocument([question, answer, { ...answer, id: 'c' }], {
+    ...options,
+    assistantAvatar: { kind: 'image', base64: 'QUFBQQ==' },
+  });
+  expect(imageDoc.assets?.['assistant-avatar']).toEqual({
+    kind: 'prepared-image',
+    base64: 'QUFBQQ==',
+  });
+  expect(imageDoc.header?.avatar).toEqual({ kind: 'image', assetId: 'assistant-avatar' });
+  expect(imageDoc.sections[1]).toMatchObject({
+    avatar: { kind: 'image', assetId: 'assistant-avatar' },
+  });
+  expect(imageDoc.sections[2]).toMatchObject({
+    avatar: { kind: 'image', assetId: 'assistant-avatar' },
+  });
+
+  // Remote protocol allows agent names up to 4096 chars; header.title truncates safely to <= 256 UTF-16 units.
+  const longAssistant = `${'A'.repeat(255)}🍒Tail`;
+  const longNameDoc = toChatExportDocument([question, answer], {
+    ...options,
+    labels: { ...options.labels, assistant: longAssistant },
+  });
+  expect(longNameDoc.header?.title).toBe('A'.repeat(255));
+  expect(longNameDoc.header?.title.length).toBeLessThanOrEqual(256);
 });
 
 test('process, reasoning and intermediate prose never enter the share document', () => {
@@ -508,4 +563,31 @@ test('sharing a remote message omits translations from an older revision even wh
     },
   });
   expect(JSON.stringify(document)).not.toContain('旧版本译文');
+});
+
+test('exports scheduled-run-report delivery markers using the formatted task label', () => {
+  const marker = message('marker-1', 'user', [
+    {
+      id: 'part-1',
+      type: 'data-scheduled-run-report',
+      data: {
+        taskId: 'task-1',
+        taskName: 'Morning Digest',
+        runId: 'run-1',
+        firedAt: '2026-09-11T08:00:00.000Z',
+      },
+    },
+  ]);
+
+  const document = toChatExportDocument([marker], {
+    ...options,
+    labels: {
+      ...options.labels,
+      scheduledTask: (name) => (name ? `Scheduled task: ${name}` : 'Scheduled task update'),
+    },
+  });
+
+  expect(document.sections[0].blocks).toEqual([
+    { kind: 'text', text: 'Scheduled task: Morning Digest' },
+  ]);
 });

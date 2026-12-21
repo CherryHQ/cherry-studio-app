@@ -100,25 +100,22 @@ export class JobService {
       if (filter.type.length) conditions.push(inArray(jobTable.type, filter.type));
     } else if (filter.type) conditions.push(eq(jobTable.type, filter.type));
     if (filter.parentId) conditions.push(eq(jobTable.parentId, filter.parentId));
-    let query = this.dbService
-      .getDb()
-      .select()
-      .from(jobTable)
-      .where(conditions.length ? and(...conditions) : undefined)
-      .orderBy(desc(jobTable.createdAt))
-      .$dynamic();
-    if (filter.limit !== undefined) query = query.limit(filter.limit);
-    if (filter.offset !== undefined) query = query.offset(filter.offset);
-    return (await query).map(rowToSnapshot);
+    const rows = await this.dbService.withReadDb((db) => {
+      let query = db
+        .select()
+        .from(jobTable)
+        .where(conditions.length ? and(...conditions) : undefined)
+        .orderBy(desc(jobTable.createdAt))
+        .$dynamic();
+      if (filter.limit !== undefined) query = query.limit(filter.limit);
+      if (filter.offset !== undefined) query = query.offset(filter.offset);
+      return query;
+    });
+    return rows.map(rowToSnapshot);
   }
 
   async getById(id: string): Promise<JobSnapshot | null> {
-    const [row] = await this.dbService
-      .getDb()
-      .select()
-      .from(jobTable)
-      .where(eq(jobTable.id, id))
-      .limit(1);
+    const row = await this.dbService.withReadDb((db) => this.getRowByIdTx(db, id));
     return row ? rowToSnapshot(row) : null;
   }
 
@@ -371,12 +368,12 @@ export class JobService {
   }
 
   // -------------------------------------------------------------------------
-  // Recovery/scheduling reads (WAL snapshot reads; no write transaction).
+  // Standalone reads wait for queued writes. Transaction callers pass their existing tx.
   // -------------------------------------------------------------------------
 
   /** Non-terminal rows of one type, newest first (uuidv7 id as tiebreaker). */
   async getActiveByType(type: string): Promise<JobRow[]> {
-    return this.getActiveByTypeTx(this.dbService.getDb(), type);
+    return this.dbService.withReadDb((db) => this.getActiveByTypeTx(db, type));
   }
 
   async getActiveByTypeTx(tx: Database, type: string): Promise<JobRow[]> {
@@ -388,22 +385,24 @@ export class JobService {
   }
 
   async getStaleActive(): Promise<JobRow[]> {
-    return this.dbService
-      .getDb()
-      .select()
-      .from(jobTable)
-      .where(inArray(jobTable.status, [...ACTIVE_JOB_STATUSES]));
+    return this.dbService.withReadDb((db) =>
+      db
+        .select()
+        .from(jobTable)
+        .where(inArray(jobTable.status, [...ACTIVE_JOB_STATUSES])),
+    );
   }
 
   /** Earliest `delayed` due time, for the foreground promotion timer. */
   async earliestDelayedAt(): Promise<number | null> {
-    const [row] = await this.dbService
-      .getDb()
-      .select({ scheduledAt: jobTable.scheduledAt })
-      .from(jobTable)
-      .where(eq(jobTable.status, 'delayed'))
-      .orderBy(asc(jobTable.scheduledAt))
-      .limit(1);
+    const [row] = await this.dbService.withReadDb((db) =>
+      db
+        .select({ scheduledAt: jobTable.scheduledAt })
+        .from(jobTable)
+        .where(eq(jobTable.status, 'delayed'))
+        .orderBy(asc(jobTable.scheduledAt))
+        .limit(1),
+    );
     return row?.scheduledAt ?? null;
   }
 }

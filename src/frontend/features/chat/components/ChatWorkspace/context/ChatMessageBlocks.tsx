@@ -1,28 +1,65 @@
-import type { MarkdownBlockRenderer } from '@cherrystudio/ui/components';
-import { normalizeLatexDelimiters, splitMarkdownBlocks } from '@cherrystudio/ui/markdown';
-import { createContext, lazy, Suspense, use, useMemo, type PropsWithChildren } from 'react';
+import { Typography, type MarkdownBlockRenderer } from '@cherrystudio/ui/components';
+import {
+  createContext,
+  lazy,
+  Suspense,
+  use,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  type PropsWithChildren,
+} from 'react';
+import { useTranslation } from 'react-i18next';
 
 import {
   MessageBlockContext,
   type MessageBlockFactory,
   type MessageListItem,
-  partitionMessageParts,
 } from '@/frontend/components/Message';
+import {
+  answerBlocks,
+  cardScope,
+  interruptedSummary,
+} from '@/frontend/components/Message/interactive/text';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 
+import type { CardHost } from '../../GenerativeUI';
 import { CardLoading } from '../../GenerativeUI/CardLoading';
-import type { CardHost } from '../../GenerativeUI/ContinueAnswer';
 import { getMessageTokenUsage } from '../utils/messageUsage';
 import { useAssistantMessageActions } from './AssistantMessageActionsProvider';
+import { cardMedia, type HistoryStore } from './CardMedia';
 
 const pending = <CardLoading />;
 const Card = lazy(async () => ({ default: (await import('../../GenerativeUI')).GenerativeUI }));
 
 const emptyHistory: readonly MessageListItem[] = [];
-const History = createContext(emptyHistory);
+const emptyHistoryStore: HistoryStore = {
+  read: () => emptyHistory,
+  subscribe: () => () => {},
+};
+const History = createContext<HistoryStore>(emptyHistoryStore);
 
-function scope(sessionId: string, messageId: string, partKey: string, blockKey: string) {
-  return JSON.stringify([sessionId, messageId, partKey, blockKey]);
+function createHistoryStore(initial: readonly MessageListItem[]) {
+  let current = initial;
+  let published = initial;
+  const listeners = new Set<() => void>();
+  return {
+    read: () => current,
+    record(next: readonly MessageListItem[]) {
+      current = next;
+    },
+    publish() {
+      if (published === current) return;
+      published = current;
+      for (const listener of listeners) listener();
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
 }
 
 // Use only the preceding answer on the active branch. Ambiguous or unavailable
@@ -37,24 +74,23 @@ export function previousCard(
   const previous = messages[index - 2];
   if (previous.role !== 'assistant' || previous.status !== 'success' || previous.imageGeneration)
     return;
-  const { body } = partitionMessageParts(previous.data.parts ?? []);
-  const cards = body.flatMap(({ part }, i) => {
-    if (part.type !== 'text' || !part.text.toLowerCase().includes('openui-lang')) return [];
-    const parts = splitMarkdownBlocks(normalizeLatexDelimiters(part.text), false, {
-      'openui-lang': true,
-    });
-    return parts.flatMap((block) =>
-      block.kind === 'block'
-        ? [
-            {
-              scope: scope(sessionId, previous.id, 'answer:' + i, block.key),
-              source: block.source,
-            },
-          ]
+  const cards = answerBlocks(previous.data.parts ?? []).flatMap(({ partKey, blocks }) =>
+    blocks.flatMap((block) =>
+      block.kind === 'block' && !block.pending
+        ? [{ scope: cardScope(sessionId, previous.id, partKey, block.key), source: block.source }]
         : [],
-    );
-  });
+    ),
+  );
   return cards.length === 1 ? cards[0] : undefined;
+}
+
+function IncompleteAnswer({ source }: { source: string }) {
+  const { t } = useTranslation();
+  return (
+    <Typography.Description>
+      {interruptedSummary(source, t('chat.interactive.incomplete'))}
+    </Typography.Description>
+  );
 }
 
 function NativeCard({
@@ -68,10 +104,11 @@ function NativeCard({
   messageId: string;
   partKey: string;
 }) {
-  const messages = use(History);
+  const history = use(History);
   const { copyAssistantMessage, shareAssistantMessage } = useAssistantMessageActions();
   const host = useMemo<CardHost>(
     () => ({
+      ...cardMedia(history, messageId),
       open: (url) => void openExternalUrl(url),
       share: () => shareAssistantMessage({ messageId }),
       copy: async (text) => {
@@ -80,7 +117,8 @@ function NativeCard({
         }
       },
       usage: (limit) =>
-        messages
+        history
+          .read()
           .filter((m) => m.role === 'assistant' && m.status === 'success')
           .slice(-limit)
           .flatMap((m) => {
@@ -91,12 +129,18 @@ function NativeCard({
                 : undefined);
             return totalTokens !== undefined ? [totalTokens] : [];
           }),
-      previous: () => previousCard(messages, sessionId, messageId),
+      previous: () => previousCard(history.read(), sessionId, messageId),
+      subscribeHistory: history.subscribe,
     }),
-    [copyAssistantMessage, shareAssistantMessage, messages, sessionId, messageId],
+    [copyAssistantMessage, history, messageId, sessionId, shareAssistantMessage],
   );
   return (
-    <Card {...block} host={host} scope={scope(sessionId, messageId, partKey, block.blockKey)} />
+    <Card
+      {...block}
+      fallback={<IncompleteAnswer source={block.source} />}
+      host={host}
+      scope={cardScope(sessionId, messageId, partKey, block.blockKey)}
+    />
   );
 }
 
@@ -108,6 +152,7 @@ function localBlocks(sessionId: string): MessageBlockFactory {
       </Suspense>
     );
     render.streamingFallback = pending;
+    render.interruptedFallback = (source) => <IncompleteAnswer source={source} />;
     return { 'openui-lang': render };
   };
 }
@@ -117,9 +162,16 @@ export function ChatMessageBlocks({
   sessionId,
   messages = emptyHistory,
 }: PropsWithChildren<{ sessionId?: string; messages?: readonly MessageListItem[] }>) {
+  const [history] = useState(() => createHistoryStore(messages));
+  // Cards mounting in the same commit read this render's snapshot directly;
+  // publish wakes waiting cards that mounted from an earlier commit.
+  history.record(messages);
+  useLayoutEffect(() => {
+    history.publish();
+  }, [history, messages]);
   const blocks = useMemo(() => (sessionId ? localBlocks(sessionId) : undefined), [sessionId]);
   return (
-    <History value={messages}>
+    <History value={history}>
       <MessageBlockContext value={blocks}>{children}</MessageBlockContext>
     </History>
   );

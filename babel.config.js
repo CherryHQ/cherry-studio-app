@@ -5,6 +5,19 @@ module.exports = function (api) {
     presets: ['babel-preset-expo'],
     overrides: [
       {
+        // Keep each guide a separate module so changing only its text invalidates its cache.
+        test: (filename) =>
+          typeof filename === 'string' &&
+          /[/\\]packages[/\\]mobile-skills[/\\]skills[/\\].+\.(md|txt)$/.test(filename),
+        plugins: [
+          () => ({
+            parserOverride(source, options, parse) {
+              return parse('module.exports = ' + JSON.stringify(source) + ';', options);
+            },
+          }),
+        ],
+      },
+      {
         // Match Metro's inlineRequires in Jest. CherryUI composites share native
         // controls across variants. Load each control only when its variant uses it.
         // Function matcher avoids Babel's ConfigError when Metro calls loadPartialConfigSync() without a filename.

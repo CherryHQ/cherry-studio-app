@@ -4,6 +4,84 @@ const { withEntitlementsPlist, withInfoPlist, withXcodeProject } = require('expo
 
 const TARGETS = [{ name: 'CherryShareExtension', source: 'ShareExtension', minimum: '17.0' }];
 
+function syncExtensionSources(project, [uuid, nativeTarget], target, source) {
+  const folders = ['Core', target.source];
+  // The generated directory can retain old files after a rename. Only module sources are inputs.
+  const missing = new Set(
+    folders.flatMap((folder) =>
+      fs
+        .readdirSync(path.join(source, folder), { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile() && entry.name.endsWith('.swift'))
+        .map((entry) => path.join(target.name, path.relative(source, entry.parentPath), entry.name))
+        .sort(),
+    ),
+  );
+  const objects = project.hash.project.objects;
+  const phase = nativeTarget.buildPhases
+    .map(({ value }) => objects.PBXSourcesBuildPhase?.[value])
+    .find(Boolean);
+  if (!phase) {
+    project.addBuildPhase([...missing], 'PBXSourcesBuildPhase', 'Sources', uuid);
+    return;
+  }
+
+  const builds = project.pbxBuildFileSection();
+  const refs = project.pbxFileReferenceSection();
+  const sourcePath = (ref) => refs[ref]?.path?.replaceAll('"', '');
+  const removed = new Set();
+  phase.files = phase.files.filter(({ value }) => {
+    const file = sourcePath(builds[value]?.fileRef);
+    if (
+      !file?.endsWith('.swift') ||
+      !folders.some((dir) => file.startsWith(`${target.name}/${dir}/`))
+    )
+      return true;
+    if (missing.delete(file)) return true;
+    removed.add(value);
+    return false;
+  });
+
+  // xcode can share references between targets. Its removeSourceFile matches by basename,
+  // which would also remove unrelated files with the same name.
+  for (const id of removed) {
+    if (
+      Object.values(objects.PBXSourcesBuildPhase).some((item) =>
+        item.files?.some((file) => file.value === id),
+      )
+    )
+      continue;
+    const ref = builds[id].fileRef;
+    delete builds[id];
+    delete builds[`${id}_comment`];
+    if (
+      Object.values(builds).some((item) => item.fileRef === ref) ||
+      Object.values(objects.PBXGroup).some((group) =>
+        group.children?.some((item) => item.value === ref),
+      )
+    )
+      continue;
+    delete refs[ref];
+    delete refs[`${ref}_comment`];
+  }
+
+  for (const file of missing) {
+    const existing = Object.keys(refs).find((key) => sourcePath(key) === file);
+    const entry = {
+      uuid: project.generateUuid(),
+      fileRef: existing ?? project.generateUuid(),
+      path: file,
+      basename: path.basename(file),
+      group: 'Sources',
+      lastKnownFileType: 'sourcecode.swift',
+      sourceTree: '"<group>"',
+      fileEncoding: 4,
+    };
+    if (!existing) project.addToPbxFileReferenceSection(entry);
+    project.addToPbxBuildFileSection(entry);
+    phase.files.push({ value: entry.uuid, comment: `${entry.basename} in Sources` });
+  }
+}
+
 function xml(value) {
   const escape = (text) =>
     String(text)
@@ -94,7 +172,8 @@ module.exports = (config) => {
         ([key, value]) =>
           !key.endsWith('_comment') && value.name?.replaceAll('"', '') === target.name,
       );
-      if (!entry) {
+      const creating = !entry;
+      if (creating) {
         const added = project.addTarget(
           target.name,
           'app_extension',
@@ -102,14 +181,11 @@ module.exports = (config) => {
           `${bundle}.${target.name}`,
         );
         entry = [added.uuid, added.pbxNativeTarget];
-        const sources = ['Core', target.source].flatMap((child) =>
-          fs
-            .readdirSync(path.join(source, child))
-            .filter((file) => file.endsWith('.swift'))
-            .map((file) => `${target.name}/${child}/${file}`),
-        );
-        project.addBuildPhase(sources, 'PBXSourcesBuildPhase', 'Sources', added.uuid);
-        project.addBuildPhase([], 'PBXFrameworksBuildPhase', 'Frameworks', added.uuid);
+      }
+      const [uuid, nativeTarget] = entry;
+      syncExtensionSources(project, entry, target, source);
+      if (creating) {
+        project.addBuildPhase([], 'PBXFrameworksBuildPhase', 'Frameworks', uuid);
         project.addBuildPhase(
           [
             `${target.name}/Resources/SystemIntegration.xcstrings`,
@@ -117,10 +193,9 @@ module.exports = (config) => {
           ],
           'PBXResourcesBuildPhase',
           'Resources',
-          added.uuid,
+          uuid,
         );
       }
-      const [uuid, nativeTarget] = entry;
       const list = project.pbxXCConfigurationList()[nativeTarget.buildConfigurationList];
       for (const item of list.buildConfigurations) {
         const build = project.pbxXCBuildConfigurationSection()[item.value];

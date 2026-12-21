@@ -9,9 +9,9 @@ import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-s
 import { isRetryableAssistantError } from '@earendil-works/pi-ai/utils/retry';
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 
-import { modelService } from '@/backend/data/services/ModelService';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
-import { providerService } from '@/backend/data/services/ProviderService';
+import { modelService } from '@/backend/services/providers/modelData';
+import { providerService } from '@/backend/services/providers/providerData';
 import type { Model as AppModel } from '@/shared/data/types/model';
 import { DEFAULT_API_FEATURES, type Provider } from '@/shared/data/types/provider';
 
@@ -532,8 +532,10 @@ describe('Pi API key failover', () => {
 
 const mockFiniteFetch = jest.fn();
 jest.mock('expo/fetch', () => ({ fetch: (...args: unknown[]) => mockFiniteFetch(...args) }));
-jest.mock('@/backend/data/services/ModelService', () => ({ modelService: { getById: jest.fn() } }));
-jest.mock('@/backend/data/services/ProviderService', () => ({
+jest.mock('@/backend/services/providers/modelData', () => ({
+  modelService: { getById: jest.fn() },
+}));
+jest.mock('@/backend/services/providers/providerData', () => ({
   providerService: { getByProviderId: jest.fn(), resolveApiKey: jest.fn(), listApiKeys: jest.fn() },
 }));
 

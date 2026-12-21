@@ -278,7 +278,7 @@ Direct manipulations (sheet/drawer drags, keyboard progress) track displacement 
 
 ### Haptics
 
-Use semantic intents from `@cherrystudio/ui/haptics` (`selection`, `light`, `medium`, `success`, `warning`, `error`): trigger on the exact commit or detent frame (never `onPressIn`, passive scroll, or unprompted entrances), and always pair with standalone visual/accessible cues.
+Use semantic intents from `@cherrystudio/ui/haptics` (`selection`, `light`, `medium`, `threshold`, `send`, `complete`, `attention`, `success`, `warning`, `error`): trigger on the exact commit or detent frame (never `onPressIn`, passive scroll, or unprompted entrances), rely on hardware-tiered motor adaptation (`linear` / `rotor` / `none`) instead of device checks at call sites, and always pair with standalone visual/accessible cues. See [Haptics System](docs/references/haptics-system.md).
 
 ## Icons
 

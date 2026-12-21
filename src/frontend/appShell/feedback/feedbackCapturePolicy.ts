@@ -5,6 +5,9 @@ const SENSITIVE_ROUTE_PREFIXES = [
   '/settings/provider',
   '/settings/device-connections',
   '/plugins',
+  '/mcp',
+  '/ssh',
+  '/tools',
   '/oauth',
   '/uu-remote',
 ];

@@ -1,3 +1,5 @@
+import { cardComponents, cardExamples } from '@/shared/data/types/generativeUI';
+
 import type { RuntimeTool } from '../../runtime';
 import { buildAgentSystemPrompt } from '../agentSystemPrompt';
 import { generativeUIPrompt } from '../generativeUIPrompt';
@@ -45,6 +47,9 @@ describe('buildAgentSystemPrompt', () => {
     expect(prompt).toContain(
       'Report a separate remote interaction approval only when the readback reports a pending interaction via `pendingApprovalTitle`',
     );
+    expect(prompt).toContain(
+      'never print internal IDs such as `connectionId`, `agentId`, `workspaceId`, `sessionId`, `draftId`, or `operationId`',
+    );
     expect(
       buildAgentSystemPrompt({
         ...context,
@@ -71,6 +76,40 @@ describe('buildAgentSystemPrompt', () => {
       '## Response Language',
       '## Agent Instructions',
     ]);
+  });
+
+  test('an ordinary task without a Skill continues without asking about installation', () => {
+    const prompt = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [tool('find_skills'), tool('write_file')],
+    });
+    expect(prompt).toContain('If no Skill fits an ordinary task, continue with available tools.');
+    expect(prompt).toContain('Install only when the user intends to add a Skill');
+  });
+
+  test('pure mode sends zero app prompt when instructions are blank and forwards custom instructions verbatim', () => {
+    expect(
+      buildAgentSystemPrompt({
+        mode: 'pure',
+        agentInstructions: '   ',
+        appLanguage: 'zh-CN',
+        tools: [tool('web_search'), tool('read_file'), mcpTool()],
+        pluginGuides: [
+          { pluginId: 'example', serverId: 'server-1', revision: 1, content: 'Plugin guide body.' },
+        ],
+        toolDiscoveryWarnings: ['Discovery failed.'],
+      }),
+    ).toBe('');
+
+    expect(
+      buildAgentSystemPrompt({
+        mode: 'pure',
+        agentInstructions: '  Respond in haiku only.  ',
+        appLanguage: 'zh-CN',
+        tools: [tool('web_search')],
+      }),
+    ).toBe('Respond in haiku only.');
   });
 
   test('minimal mode adds web research and citations while ignoring non-web capabilities', () => {
@@ -277,6 +316,7 @@ describe('buildAgentSystemPrompt', () => {
       tools: [tool('create_workbook'), tool('run_office_script')],
     });
     expect(scripted).toContain('`run_office_script`');
+    expect(scripted).toContain('custom slide layouts, editable charts');
     const editing = buildAgentSystemPrompt({
       agentInstructions: '',
       appLanguage: 'en-US',
@@ -423,7 +463,62 @@ test('local standard language replies advertise the native catalog even without 
   const context = { agentInstructions: '', appLanguage: 'en-US', tools: [] } as const;
   const prompt = buildAgentSystemPrompt(context);
   expect(prompt).toContain(generativeUIPrompt);
+  expect(prompt).toContain('Keep interactive answers in chat');
+  expect(prompt).toContain('Create HTML files only on explicit request');
   expect(prompt).not.toContain('ask_user_question');
   expect(buildAgentSystemPrompt({ ...context, mode: 'minimal' })).not.toContain('openui-lang');
   expect(buildAgentSystemPrompt({ ...context, kind: 'image' })).not.toContain('openui-lang');
+});
+
+test('interactive guidance stays within the native catalog and makes follow-ups explicit', () => {
+  for (const [name, { props }] of Object.entries(cardComponents)) {
+    const parameters = Object.entries(props.shape).map(([key, param]) =>
+      param.isOptional() ? key + '?' : key,
+    );
+    expect(generativeUIPrompt).toContain(`\n${name}(${parameters.join(',')})\n`);
+  }
+  for (const source of [cardExamples.comparisonTrend, cardExamples.budget]) {
+    expect(generativeUIPrompt).toContain(['```openui-lang', source, '```'].join('\n'));
+  }
+  expect(generativeUIPrompt).not.toContain(cardExamples.trend);
+  expect(generativeUIPrompt).toContain('No automatic submit');
+  expect(generativeUIPrompt).not.toMatch(
+    /FormControl\(|SelectItem\(|Confirm and continue|create_tool/,
+  );
+});
+
+test('delegated subagents omit generative UI instructions and get dedicated task rules', () => {
+  const prompt = buildAgentSystemPrompt({
+    agentInstructions: 'Be thorough.',
+    appLanguage: 'en-US',
+    delegated: true,
+    tools: [tool('read_file'), tool('write_file')],
+  });
+  expect(prompt).not.toContain('openui-lang');
+  expect(prompt).toContain('## Delegated Task');
+  expect(prompt).toContain('You cannot ask the user questions directly');
+  expect(prompt).toContain('<agent_instructions>\nBe thorough.\n</agent_instructions>');
+  expect(prompt).not.toContain('This task is read-only');
+
+  const readOnly = buildAgentSystemPrompt({
+    agentInstructions: '',
+    appLanguage: 'en-US',
+    delegated: true,
+    readOnly: true,
+    sharedFiles: [
+      {
+        fileEntryId: '00000000-0000-7000-8000-000000000010',
+        name: 'budget.xlsx',
+        mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        size: 4096,
+      },
+    ],
+    tools: [tool('read_file'), tool('inspect_office_file')],
+  });
+  expect(readOnly).toContain('This task is read-only');
+  expect(readOnly).toContain('## Shared Files');
+  expect(readOnly).toContain('00000000-0000-7000-8000-000000000010');
+  expect(readOnly).toContain('budget.xlsx');
+  expect(readOnly).toContain('Use Office tools for Office packages');
+  expect(readOnly).not.toContain('Write only when the user explicitly asks');
 });

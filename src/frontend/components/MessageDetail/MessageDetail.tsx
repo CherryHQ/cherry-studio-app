@@ -9,6 +9,7 @@ import {
   useToast,
   Glyph,
 } from '@cherrystudio/ui/components';
+import { haptics } from '@cherrystudio/ui/haptics';
 import { normalizeFontSizeStep } from '@cherrystudio/ui/utils';
 import * as Clipboard from 'expo-clipboard';
 import { useTranslation } from 'react-i18next';
@@ -113,8 +114,10 @@ export function useCopyDetailText() {
     try {
       const value = typeof text === 'function' ? await text() : text;
       await Clipboard.setStringAsync(value);
+      haptics.success();
       toast.show({ label: t('chat.tool.copied'), variant: 'success' });
     } catch {
+      haptics.error();
       toast.show({ label: t('chat.tool.copyFailed'), variant: 'danger' });
     }
   };

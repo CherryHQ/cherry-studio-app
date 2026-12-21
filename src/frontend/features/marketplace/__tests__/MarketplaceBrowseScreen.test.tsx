@@ -1,13 +1,12 @@
 import type { ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { MarketplaceBrowseScreen } from '../MarketplaceBrowseScreen';
+import { SkillSourceBrowseScreen } from '../MarketplaceBrowseScreen';
 
 const mockFetchNextPage = jest.fn();
 const mockUseSkillDiscovery = jest.fn();
-let mockParams: { id?: string; kind?: string; query?: string } = {
+let mockParams: { id?: string; query?: string } = {
   id: 'cherryin',
-  kind: 'skills',
   query: '',
 };
 
@@ -91,7 +90,7 @@ describe('MarketplaceBrowseScreen', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     jest.clearAllMocks();
-    mockParams = { id: 'cherryin', kind: 'skills', query: '' };
+    mockParams = { id: 'cherryin', query: '' };
     mockUseSkillDiscovery.mockReturnValue({
       entries: [{ key: 'skill-1', title: 'Skill 1' }],
       hasQuery: false,
@@ -113,7 +112,7 @@ describe('MarketplaceBrowseScreen', () => {
 
   test('debounces and trims SkillSourceList queries and pauses pagination while settling', () => {
     act(() => {
-      renderer = create(<MarketplaceBrowseScreen />);
+      renderer = create(<SkillSourceBrowseScreen />);
     });
 
     expect(mockUseSkillDiscovery).toHaveBeenLastCalledWith('cherryin', '');

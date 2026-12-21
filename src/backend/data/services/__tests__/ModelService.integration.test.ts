@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
 import { createModelHandlers } from '@/backend/data/api/handlers/models';
+import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
 import { agentTable, userProviderTable } from '@/backend/data/db/schemas';
 import { userModelTable } from '@/backend/data/db/schemas/userModel';
 import {
@@ -18,6 +19,7 @@ import { providerRegistryService } from '../ProviderRegistryService';
 import { ProviderService } from '../ProviderService';
 import { createTestDb } from './_testDb';
 
+const providers = new ProviderService(async () => {});
 const providerId = 'copied-302ai';
 const modelId = 'served-name';
 const pricing = { input: { perMillionTokens: 0.9 }, output: { perMillionTokens: 1.2 } };
@@ -69,7 +71,11 @@ describe('ModelService copied provider metadata', () => {
       DbService: db.dbService,
       PreferenceService: { get: jest.fn(async () => null) } as unknown as PreferenceService,
     });
-    await new ProviderService().create({ name: 'Copy', providerId, presetProviderId: '302ai' });
+    await providers.create({
+      name: 'Copy',
+      providerId,
+      presetProviderId: '302ai',
+    });
     models = new ModelService();
   });
 
@@ -155,7 +161,7 @@ describe('ModelService copied provider metadata', () => {
   it('keeps provider-only image editing metadata on copied providers', async () => {
     installProviderRegistryTestSnapshot();
     const imageProviderId = 'copied-aihubmix';
-    await new ProviderService().create({
+    await providers.create({
       name: 'Images',
       providerId: imageProviderId,
       presetProviderId: 'aihubmix',
@@ -191,7 +197,7 @@ describe('ModelService historical custom models', () => {
       DbService: db.dbService,
       PreferenceService: { get: jest.fn(async () => null) } as unknown as PreferenceService,
     });
-    await new ProviderService().create({
+    await providers.create({
       name: 'Codex copy',
       providerId,
       presetProviderId: 'openai-codex',
@@ -310,7 +316,11 @@ describe('ModelService legacy MiMo identities', () => {
           },
         });
       }
-      await new ProviderService().create({ name: 'MiMo', providerId, presetProviderId: 'mimo' });
+      await providers.create({
+        name: 'MiMo',
+        providerId,
+        presetProviderId: 'mimo',
+      });
       await models.createDtos(
         [...legacyModels.map(([id]) => id), 'mimo-v2.6-pro'].map((modelId) => ({
           modelId,
@@ -358,7 +368,7 @@ describe('ModelService legacy MiMo identities', () => {
   ] as const)(
     'preserves explicit aliases for %s with preset %s and model preset %s',
     async (providerId, presetProviderId, presetModelId) => {
-      await new ProviderService().create({
+      await providers.create({
         name: 'Custom alias',
         providerId,
         presetProviderId,
@@ -401,7 +411,6 @@ describe('ModelService reordering (#1757)', () => {
       DbService: db.dbService,
       PreferenceService: { get: jest.fn(async () => null) } as unknown as PreferenceService,
     });
-    const providers = new ProviderService();
     await providers.create({ name: 'OpenAI Copy', providerId: 'p1', presetProviderId: 'openai' });
     await providers.create({ name: 'Other Copy', providerId: 'p2', presetProviderId: 'openai' });
     models = new ModelService();
@@ -501,7 +510,6 @@ describe('ModelService limit provenance', () => {
       DbService: db.dbService,
       PreferenceService: { get: jest.fn(async () => null) } as unknown as PreferenceService,
     });
-    const providers = new ProviderService();
     await providers.create({
       name: 'OpenRouter',
       providerId: 'openrouter',
@@ -606,5 +614,34 @@ describe('ModelService limit provenance', () => {
       contextWindow: 'unknown',
       maxOutputTokens: 'unknown',
     });
+  });
+
+  test('publishes /models and /agents changes when a model is renamed or deleted', async () => {
+    await models.createDtos([
+      {
+        providerId: 'openrouter',
+        modelId: 'custom-model',
+        name: 'Old Name',
+      },
+    ]);
+
+    const published: (readonly string[])[] = [];
+    const unsubscribe = subscribeDataApiChanges((paths) => {
+      published.push(paths);
+    });
+    try {
+      await models.update('openrouter', 'custom-model', { maxOutputTokens: 4096 });
+      expect(published).toEqual([['/models', '/models/openrouter::custom-model']]);
+
+      published.length = 0;
+      await models.update('openrouter', 'custom-model', { name: 'New Name' });
+      expect(published).toEqual([['/models', '/models/openrouter::custom-model', '/agents']]);
+
+      published.length = 0;
+      await models.deleteByKey('openrouter', 'custom-model');
+      expect(published).toEqual([['/models', '/models/openrouter::custom-model', '/agents']]);
+    } finally {
+      unsubscribe();
+    }
   });
 });

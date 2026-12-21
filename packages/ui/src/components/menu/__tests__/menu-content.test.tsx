@@ -1,7 +1,8 @@
-import { Platform, StyleSheet, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { KeyboardController, KeyboardEvents } from 'react-native-keyboard-controller';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { pressSurface } from '../../../utils/press-surface';
 import { MenuContent } from '../menu-content';
 import { menuRestingScale, menuSlideDistance } from '../menu-motion';
 import { MenuPanel } from '../menu-panel';
@@ -290,6 +291,38 @@ describe.each([false, true])('MenuContent (native presses: %s)', (shouldUseNativ
     act(() => renderer!.root.findByProps({ accessibilityLabel: 'Rename' }).props.onPress());
     expect(items[0].onPress).not.toHaveBeenCalled();
     expect(mockOpenChange).not.toHaveBeenCalled();
+  });
+
+  it('renders concentric menu container padding and continuous rounded press rows', () => {
+    act(() => {
+      renderer = create(
+        <MenuContent
+          anchor={anchor}
+          isOpen
+          items={[{ id: 'rename', label: 'Rename', onPress: jest.fn() }]}
+          onClose={mockOpenChange}
+          onClosed={mockClosed}
+        />,
+      );
+    });
+
+    const scrollView = renderer!.root.findByType(ScrollView);
+    expect(scrollView.props.contentContainerClassName).toContain(
+      pressSurface.menu.containerPaddingClassName,
+    );
+
+    const item = renderer!.root.findByProps({ accessibilityLabel: 'Rename' });
+    const rowSurface = shouldUseNativePresses ? item.props.children({ pressed: true }) : item;
+    const rowSurfaceClassName = String(rowSurface.props.className);
+    expect(rowSurfaceClassName).toContain('rounded-2xl');
+    expect(rowSurfaceClassName).toContain('border-continuous');
+    expect(rowSurfaceClassName).toContain(
+      shouldUseNativePresses ? 'bg-secondary-active' : 'active:bg-secondary-active',
+    );
+    if (shouldUseNativePresses) {
+      expect(item.props.children({ pressed: false }).props.collapsable).toBe(false);
+      expect(rowSurface.props.collapsable).toBe(false);
+    }
   });
 });
 

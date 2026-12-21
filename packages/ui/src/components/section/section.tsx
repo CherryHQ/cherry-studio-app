@@ -8,11 +8,14 @@ import {
   isValidElement,
   type ReactElement,
   type ReactNode,
+  use,
   useState,
 } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
+import { haptics } from '../../haptics';
 import { cn } from '../../utils';
+import { pressSurface } from '../../utils/press-surface';
 import { Image, type ImageProps } from '../image';
 import { useIsInLockedGroup, useLocked } from '../locked/locked-context';
 import { LockedMark } from '../locked/locked-mark';
@@ -20,6 +23,7 @@ import { LockedTrigger } from '../locked/locked-trigger';
 import { SwitchIndicator } from '../switch/switch-indicator';
 import { Typography } from '../typography';
 import { SectionListHeader, SectionSeparator, SectionSlice } from './section-list';
+import { SectionSurfaceContext, type SectionSurface } from './section-surface';
 import type {
   SectionHeaderProps,
   SectionIdentityItemProps,
@@ -87,6 +91,12 @@ const itemDensityStyles: Record<SectionItemDensity, string> = {
   default: 'py-3',
 };
 
+const itemInsetDensityStyles: Record<SectionItemDensity, string> = {
+  compact: 'py-1.5',
+  comfortable: 'py-3.5',
+  default: 'py-2.5',
+};
+
 function SectionItem({
   accessibilityLabel,
   accessibilityRole,
@@ -110,10 +120,12 @@ function SectionItem({
   trailing,
   ...accessibilityProps
 }: InternalSectionItemProps) {
+  const sectionSurface = use(SectionSurfaceContext);
   // A scope locks only rows that edit something; rows without a press action just show a value.
   const isLocked = useLocked(locked) && (locked === true || onPress !== undefined);
   // A locked group names its owner once in its header, so its rows carry no mark of their own.
   const inLockedGroup = useIsInLockedGroup();
+  const surface: SectionSurface = inLockedGroup ? 'card' : sectionSurface;
   const showsLockMark = isLocked && !marksItself && !inLockedGroup;
   const shouldShowChevron = !isLocked && (showChevron ?? (Boolean(onPress) && trailing == null));
   const resolvedAccessibilityLabel =
@@ -177,13 +189,20 @@ function SectionItem({
   }
 
   if (onPress) {
+    const surfaceSpec = surface === 'card' ? pressSurface.card : pressSurface.list;
+    const innerPaddingX =
+      inset === 'none' ? '-mx-1.5 px-1.5' : surface === 'card' ? 'px-2.5' : 'px-2';
+
     return (
       <Pressable
         {...accessibilityProps}
         accessibilityLabel={resolvedAccessibilityLabel}
         accessibilityRole={accessibilityRole ?? 'button'}
         accessibilityState={resolvedAccessibilityState}
-        className={cn(rowClassName, 'active:bg-secondary')}
+        className={cn(
+          inset === 'none' ? 'py-0.5' : surfaceSpec.itemInsetClassName,
+          disabled && 'opacity-40',
+        )}
         disabled={disabled}
         onPress={onPress}
         onPressIn={(event) => {
@@ -196,7 +215,20 @@ function SectionItem({
         }}
         testID={testID}
       >
-        {content}
+        {({ pressed }) => (
+          <View
+            className={cn(
+              'min-h-9 flex-row items-center gap-3',
+              innerPaddingX,
+              itemInsetDensityStyles[density],
+              surfaceSpec.itemRadiusClassName,
+              pressed && 'bg-secondary',
+            )}
+            collapsable={false}
+          >
+            {content}
+          </View>
+        )}
       </Pressable>
     );
   }
@@ -321,7 +353,10 @@ function SectionSwitchItem({
       disabled={disabled}
       locked={isLocked}
       marksItself
-      onPress={() => onValueChange(!value)}
+      onPress={() => {
+        haptics.selection();
+        onValueChange(!value);
+      }}
       onPressedChange={onPressedChange}
       showChevron={false}
       trailing={<SwitchIndicator disabled={disabled} locked={isLocked} value={value} />}
@@ -396,6 +431,7 @@ function SectionRoot({
   const hasLeading = rows.some(hasLeadingContent);
   // Inside a locked group the group's card holds every section, so a section adds only its rows.
   const nested = useIsInLockedGroup();
+  const surface: SectionSurface = nested || variant === 'grouped' ? 'card' : 'plain';
   const showSeparators = variant === 'grouped' && separators && !padded;
 
   return (
@@ -405,42 +441,41 @@ function SectionRoot({
           {title !== undefined ? <SectionHeader title={title} /> : headers}
         </View>
       ) : null}
-      <View
-        className={cn(
-          nested
-            ? 'bg-transparent'
-            : variant === 'grouped'
-              ? 'overflow-hidden rounded-2xl bg-card'
+      <SectionSurfaceContext value={surface}>
+        <View
+          className={cn(
+            !nested && variant === 'grouped'
+              ? ['overflow-hidden bg-card', pressSurface.card.outerRadiusClassName]
               : 'bg-transparent',
-          !nested && variant === 'grouped' && !separators && !padded && 'py-1',
-          padded && 'p-4',
-          contentClassName,
-        )}
-        style={{ borderCurve: 'continuous' }}
-      >
-        {rows.map((row, index) => {
-          const key = isValidElement(row) && row.key != null ? row.key : index;
+            !nested && variant === 'grouped' && !padded && 'py-1',
+            padded && 'p-4',
+            contentClassName,
+          )}
+        >
+          {rows.map((row, index) => {
+            const key = isValidElement(row) && row.key != null ? row.key : index;
 
-          return (
-            <Fragment key={key}>
-              {showSeparators && index > 0 ? (
-                <SectionSeparator
-                  hidden={pressedIndex === index || pressedIndex === index - 1}
-                  inset={hasLeading ? 'leading' : 'content'}
-                />
-              ) : null}
-              {isSectionItemElement(row)
-                ? cloneElement(row, {
-                    onPressedChange: (isPressed: boolean) =>
-                      setPressedIndex((currentIndex) =>
-                        isPressed ? index : currentIndex === index ? null : currentIndex,
-                      ),
-                  })
-                : row}
-            </Fragment>
-          );
-        })}
-      </View>
+            return (
+              <Fragment key={key}>
+                {showSeparators && index > 0 ? (
+                  <SectionSeparator
+                    hidden={pressedIndex === index || pressedIndex === index - 1}
+                    inset={hasLeading ? 'leading' : 'content'}
+                  />
+                ) : null}
+                {isSectionItemElement(row)
+                  ? cloneElement(row, {
+                      onPressedChange: (isPressed: boolean) =>
+                        setPressedIndex((currentIndex) =>
+                          isPressed ? index : currentIndex === index ? null : currentIndex,
+                        ),
+                    })
+                  : row}
+              </Fragment>
+            );
+          })}
+        </View>
+      </SectionSurfaceContext>
       {footer && !nested
         ? renderTextSlot(
             footer,

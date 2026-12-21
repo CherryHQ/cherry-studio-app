@@ -277,3 +277,144 @@ test('reuses only parameters with the same input identity, API and constraints',
       .parameters,
   ).not.toBe(first.parameters);
 });
+
+test('collapses legacy Draft 2020-12 and Draft-07 tuple array schemas into object items', () => {
+  const tool2020: Tool = {
+    name: 'edit_document',
+    description: '',
+    parameters: {
+      type: 'object',
+      properties: {
+        edits: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              anchor: {
+                type: 'object',
+                properties: {
+                  charRange: {
+                    type: 'array',
+                    prefixItems: [
+                      { type: 'integer', minimum: 0 },
+                      { type: 'integer', minimum: 0 },
+                    ],
+                    items: false,
+                    minItems: 2,
+                    maxItems: 2,
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+  const expectedRange = {
+    type: 'array',
+    items: { type: 'integer', minimum: 0 },
+    minItems: 2,
+    maxItems: 2,
+  };
+  const sanitized2020 = sanitize(tool2020, 'openai-completions');
+  expect(
+    (
+      sanitized2020.parameters as {
+        properties: {
+          edits: {
+            items: { properties: { anchor: { properties: { charRange: unknown } } } };
+          };
+        };
+      }
+    ).properties.edits.items.properties.anchor.properties.charRange,
+  ).toEqual(expectedRange);
+
+  const toolDraft07: Tool = {
+    name: 'pair',
+    description: '',
+    parameters: {
+      type: 'object',
+      properties: {
+        mixed: {
+          type: 'array',
+          items: [{ type: 'string' }, { type: 'integer', exclusiveMinimum: 0 }],
+          additionalItems: false,
+          minItems: 2,
+          maxItems: 2,
+        },
+      },
+    },
+  };
+  expect(sanitize(toolDraft07, 'openai-completions').parameters).toEqual({
+    type: 'object',
+    properties: {
+      mixed: {
+        type: 'array',
+        items: { anyOf: [{ type: 'string' }, { type: 'integer' }] },
+        minItems: 2,
+        maxItems: 2,
+      },
+    },
+  });
+});
+
+test('preserves prefix and tail schemas when normalizing open tuples and boolean items', () => {
+  const open2020: Tool = {
+    name: 'open_2020',
+    description: '',
+    parameters: {
+      type: 'object',
+      properties: {
+        tuple: {
+          type: 'array',
+          prefixItems: [{ type: 'string' }],
+          items: { type: 'number' },
+        },
+        booleanItems: {
+          type: 'array',
+          items: false,
+        },
+      },
+    },
+  };
+  expect(sanitize(open2020, 'openai-completions').parameters).toEqual({
+    type: 'object',
+    properties: {
+      tuple: {
+        type: 'array',
+        items: { anyOf: [{ type: 'string' }, { type: 'number' }] },
+      },
+      booleanItems: {
+        type: 'array',
+        items: {},
+      },
+    },
+  });
+
+  const openDraft07: Tool = {
+    name: 'open_draft07',
+    description: '',
+    parameters: {
+      type: 'object',
+      properties: {
+        tuple: {
+          type: 'array',
+          items: [{ type: 'string' }],
+          additionalItems: { type: 'integer', exclusiveMinimum: 0 },
+        },
+      },
+    },
+  };
+  const expectedDraft07 = {
+    type: 'object',
+    properties: {
+      tuple: {
+        type: 'array',
+        items: { anyOf: [{ type: 'string' }, { type: 'integer' }] },
+      },
+    },
+  };
+  expect(sanitize(openDraft07, 'openai-completions').parameters).toEqual(expectedDraft07);
+  expect(sanitize(openDraft07, 'google-generative-ai').parameters).toEqual(expectedDraft07);
+});

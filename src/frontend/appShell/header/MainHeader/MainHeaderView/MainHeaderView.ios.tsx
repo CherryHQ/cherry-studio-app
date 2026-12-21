@@ -1,7 +1,8 @@
 import ArrowLeftIcon from '@cherrystudio/app-icons/icons/arrow-left';
 import { Toolbar } from '@cherrystudio/ui/components';
-import { toolbarMetrics, useToolbarIdentityWidth, routeOptions } from '@cherrystudio/ui/layout';
+import { routeOptions, toolbarMetrics } from '@cherrystudio/ui/layout';
 import { Stack, useIsPreview } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useReportChatHeaderHeight } from '@/frontend/appShell/layout';
@@ -20,6 +21,7 @@ export const mainHeaderScreenOptions = Toolbar.iosOptions;
 
 export function MainHeaderView({
   agent,
+  agentActivity,
   hidden,
   onAgentPress,
   onAgentSwitch,
@@ -30,10 +32,20 @@ export function MainHeaderView({
   const { t } = useTranslation();
   const isPreview = useIsPreview();
   const { leadingAction, rightActions } = useMainHeaderActions(onNewChat, actions);
-  const agentWidth = useToolbarIdentityWidth({
-    actionCount: Number(Boolean(leadingAction)) + rightActions.length,
-    hasAccessory: Boolean(onAgentSwitch),
-  });
+  const [headerPressed, setHeaderPressed] = useState(false);
+  const handleTitlePressIn = useCallback(() => setHeaderPressed(true), []);
+  const handleTitlePressOut = useCallback(() => setHeaderPressed(false), []);
+  const renderHeaderTitle = useCallback(
+    () =>
+      agent && onAgentPress ? (
+        <Toolbar.TitleHitArea
+          onPress={onAgentPress}
+          onPressIn={handleTitlePressIn}
+          onPressOut={handleTitlePressOut}
+        />
+      ) : null,
+    [agent, handleTitlePressIn, handleTitlePressOut, onAgentPress],
+  );
   useReportChatHeaderHeight();
   if (isPreview) {
     return null;
@@ -47,9 +59,20 @@ export function MainHeaderView({
         options={{
           headerShown: true,
           title: selection ? t('common.selection.count', { count: selection.selectedCount }) : '',
+          headerTitle: !selection && agent ? renderHeaderTitle : undefined,
           headerTitleAlign: 'center',
         }}
       />
+      {!selection && agent ? (
+        <Toolbar.HangingLabel>
+          <MainHeaderAgentLabel
+            agent={agent}
+            agentActivity={agentActivity}
+            onPress={onAgentPress}
+            pressed={headerPressed}
+          />
+        </Toolbar.HangingLabel>
+      ) : null}
       <Stack.Toolbar placement="left">
         {selection
           ? renderHeaderToolbarItem({
@@ -64,18 +87,7 @@ export function MainHeaderView({
             ? renderHeaderToolbarItem(leadingAction)
             : null}
         <Stack.Toolbar.Spacer
-          hidden={Boolean(selection) || !leadingAction || !agent}
-          width={toolbarMetrics.identityGap}
-        />
-        {!selection && agent ? (
-          <Stack.Toolbar.View>
-            <Toolbar.Item maxWidth={agentWidth}>
-              <MainHeaderAgentLabel agent={agent} onPress={onAgentPress} />
-            </Toolbar.Item>
-          </Stack.Toolbar.View>
-        ) : null}
-        <Stack.Toolbar.Spacer
-          hidden={Boolean(selection) || !agent || !onAgentSwitch}
+          hidden={Boolean(selection) || !leadingAction || !agent || !onAgentSwitch}
           width={toolbarMetrics.accessoryGap}
         />
         {!selection && agent && onAgentSwitch ? (

@@ -58,7 +58,6 @@ describe('PaintingService integration', () => {
       callback(sqliteReader),
     );
     const dbService = {
-      getDb: () => database,
       getSqlite: () => sqliteReader,
       withRead: withReadSpy,
       withWriteTx: async <T>(callback: (tx: Database) => Promise<T>) => {

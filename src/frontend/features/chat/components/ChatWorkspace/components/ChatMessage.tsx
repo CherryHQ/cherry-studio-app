@@ -1,4 +1,3 @@
-import { parseCherryIpAvatarSpec } from '@cherrystudio/cherry-avatar';
 import {
   BackgroundPressExclusion,
   Button,
@@ -17,10 +16,11 @@ import { AgentAvatar, ModelAvatar } from '@/frontend/components/Avatar';
 import {
   AssistantMessage,
   type MessageListItem,
+  ScheduledRunReportPart,
   UserMessage,
   useMessageListDisclosureToggle,
 } from '@/frontend/components/Message';
-import { useCherryIpMessageState } from '@/frontend/hooks/useCherryIpMessageState';
+import { getScheduledRunReportOnlyPart } from '@/shared/data/types/scheduledRunReport';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
 
 import { MessageQuoteHighlight } from '../../../quotes/MessageQuoteHighlight';
@@ -56,38 +56,6 @@ type ChatMessageProps = {
   renderUsage?: (message: MessageListItem) => ReactNode;
 };
 
-/**
- * Leaf avatar that derives live task-stage state and holds the completion
- * animation ONLY when an assistant message uses a Cherry IP preset avatar.
- */
-function LiveCherryHeaderAvatar({
-  message,
-  presentation,
-  size,
-}: {
-  message: MessageListItem;
-  presentation: AssistantMessagePresentation;
-  size: number;
-}) {
-  const { animated, cherryState } = useCherryIpMessageState(
-    message.id,
-    message.status,
-    message.data.parts,
-  );
-
-  return (
-    <AgentAvatar
-      accessibilityLabel={presentation.name}
-      animated={animated}
-      avatar={presentation.avatar}
-      cherryState={cherryState}
-      emoji={presentation.emoji}
-      name={presentation.name}
-      size={size}
-      uri={presentation.avatarUri}
-    />
-  );
-}
 function AssistantMessageHeader({
   message,
   presentation,
@@ -99,32 +67,19 @@ function AssistantMessageHeader({
   const isSelecting = useIsChatShareSelecting();
   // Several answers name their models on their own cards instead.
   const model = message.branch ? undefined : message.model;
-  const isPresetAvatar =
-    !presentation.avatarUri &&
-    Boolean(
-      parseCherryIpAvatarSpec(presentation.emoji?.trim()) ??
-      parseCherryIpAvatarSpec(presentation.avatar ?? undefined),
-    );
 
   return (
     <MessageAuthor
       avatar={
-        isPresetAvatar ? (
-          <LiveCherryHeaderAvatar
-            message={message}
-            presentation={presentation}
-            size={avatarMetrics.author}
-          />
-        ) : (
-          <AgentAvatar
-            accessibilityLabel={presentation.name}
-            avatar={presentation.avatar}
-            emoji={presentation.emoji}
-            name={presentation.name}
-            size={avatarMetrics.author}
-            uri={presentation.avatarUri}
-          />
-        )
+        <AgentAvatar
+          accessibilityLabel={presentation.name}
+          avatar={presentation.avatar}
+          emoji={presentation.emoji}
+          name={presentation.name}
+          size={avatarMetrics.author}
+          uri={presentation.avatarUri}
+          variant="list"
+        />
       }
       isSelecting={isSelecting}
       name={presentation.name}
@@ -336,7 +291,20 @@ export const ChatMessage = memo(function ChatMessage({
     (part) => part.type === 'text' && readCherryMeta(part)?.quotes,
   );
   const quoteFields = quotePart?.type === 'text' ? readCherryMeta(quotePart) : undefined;
+  const scheduledRunReport = getScheduledRunReportOnlyPart(message.role, message.data.parts);
   const createdAt = shouldShowTimestamp ? formatMessageCreatedAt(message.createdAt) : undefined;
+  if (scheduledRunReport) {
+    return (
+      <ContentStack gap="item" size="fullWidth" testID={`chat-message-${message.id}`}>
+        {createdAt ? (
+          <Typography.Caption align="center" format="code" testID="chat-message-time">
+            {createdAt}
+          </Typography.Caption>
+        ) : null}
+        <ScheduledRunReportPart data={scheduledRunReport.data} />
+      </ContentStack>
+    );
+  }
   const content =
     message.role === 'user' ? (
       <ContentStack gap="tight">

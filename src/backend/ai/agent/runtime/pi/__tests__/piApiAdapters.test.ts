@@ -14,9 +14,9 @@ import { KIMI_CODING_MODELS } from '@earendil-works/pi-ai/providers/kimi-coding.
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream';
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 
-import { modelService } from '@/backend/data/services/ModelService';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
-import { providerService } from '@/backend/data/services/ProviderService';
+import { modelService } from '@/backend/services/providers/modelData';
+import { providerService } from '@/backend/services/providers/providerData';
 import type { Model } from '@/shared/data/types/model';
 import { DEFAULT_API_FEATURES, type Provider } from '@/shared/data/types/provider';
 
@@ -40,10 +40,10 @@ import { applyPiWebReplay } from '../PiWebResponse';
 const mockExpoFetch = jest.fn();
 
 jest.mock('expo/fetch', () => ({ fetch: (...args: unknown[]) => mockExpoFetch(...args) }));
-jest.mock('@/backend/data/services/ModelService', () => ({
+jest.mock('@/backend/services/providers/modelData', () => ({
   modelService: { getById: jest.fn() },
 }));
-jest.mock('@/backend/data/services/ProviderService', () => ({
+jest.mock('@/backend/services/providers/providerData', () => ({
   providerService: {
     getByProviderId: jest.fn(),
     resolveApiKey: jest.fn(),
@@ -970,6 +970,15 @@ describe('Pi API adapters', () => {
     expect(JSON.stringify(records.at(-1))).not.toContain('private');
   });
 
+  test('projects only recognized chat completion efforts', () => {
+    const effort = (value: string) =>
+      piModelPayloadAttributes({ reasoning_effort: value }, 'openai-completions')[
+        'gen_ai.request.reasoning.effort'
+      ];
+    expect(effort('none')).toBe('none');
+    expect(effort('private')).toBeUndefined();
+  });
+
   test('projects safe Responses request options without leaking user-authored values', () => {
     const attributes = piModelPayloadAttributes(
       {
@@ -1033,6 +1042,94 @@ describe('Pi API adapters', () => {
         },
       ],
     });
+  });
+
+  test('skips top-level reasoning_effort fallback on initial and retry calls when extra_body.reasoning_effort is used', async () => {
+    const adapter = resolvePiApiAdapter(ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS);
+    jest.spyOn(adapter, 'loadStreamSimple').mockResolvedValue(mockOpenAiCompletionsStreamSimple);
+    const stream = await bindPiStream(adapter, {
+      shouldStream: true,
+      apiKey: 'key',
+      fetch: mockFetch,
+      headers: {},
+      maxRetries: 0,
+      maxTokens: 256,
+    });
+    const piModel = { api: 'openai-completions', id: 'gpt-6-sol' } as PiModel<SupportedPiApi>;
+
+    // Initial request path (no fixed reasoningEffortFallback): resolver must not be queried.
+    const resolveReasoningEffortFallback = jest.fn(() => 'none' as const);
+    await stream(piModel, context, {
+      resolveReasoningEffortFallback,
+      onPayload: async () => ({
+        model: 'gpt-6-sol',
+        extra_body: { reasoning_effort: 'high' },
+      }),
+    } as Parameters<typeof stream>[2]);
+    const initialOptions = mockOpenAiCompletionsStreamSimple.mock.calls.at(-1)![2];
+    const initialPayload = await initialOptions.onPayload({}, piModel);
+    expect(initialPayload.reasoning_effort).toBeUndefined();
+    expect(initialPayload.extra_body).toEqual({ reasoning_effort: 'high' });
+    expect(resolveReasoningEffortFallback).not.toHaveBeenCalled();
+
+    // Forced retry path: explicit 'none' must not inject top-level reasoning_effort alongside extra_body.
+    await stream(piModel, context, {
+      reasoningEffortFallback: 'none',
+      onPayload: async () => ({
+        model: 'gpt-6-sol',
+        extra_body: { reasoning_effort: 'high' },
+      }),
+    } as Parameters<typeof stream>[2]);
+    const retryOptions = mockOpenAiCompletionsStreamSimple.mock.calls.at(-1)![2];
+    const retryPayload = await retryOptions.onPayload({}, piModel);
+    expect(retryPayload.reasoning_effort).toBeUndefined();
+    expect(retryPayload.extra_body).toEqual({ reasoning_effort: 'high' });
+  });
+
+  test('keeps omit fallback when a custom profile emits top-level reasoning_effort while suppressing none', async () => {
+    const adapter = resolvePiApiAdapter(ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS);
+    jest.spyOn(adapter, 'loadStreamSimple').mockResolvedValue(mockOpenAiCompletionsStreamSimple);
+    const piModel = { api: 'openai-completions', id: 'minimax-m4' } as PiModel<SupportedPiApi>;
+    const customStream = await bindPiStream(adapter, {
+      shouldStream: true,
+      apiKey: 'key',
+      fetch: mockFetch,
+      headers: {},
+      maxRetries: 0,
+      maxTokens: 256,
+      requestParameters: {
+        selection: 'high',
+        model: {
+          id: 'custom::minimax-m4',
+          modelId: 'minimax-m4',
+          providerId: 'custom',
+          name: 'MiniMax M4',
+          capabilities: ['function_call', 'reasoning'],
+          supportsStreaming: true,
+          isEnabled: true,
+          isHidden: false,
+          reasoning: { defaultEffort: 'high', selectableEfforts: ['high'] },
+        } as Model,
+        profile: {
+          effort: {
+            operations: [{ target: 'reasoningEffort', value: { source: 'effort' } }],
+          },
+        },
+      },
+    });
+
+    const resolveFallback = jest.fn(() => 'omit' as const);
+    await customStream(piModel, context, { resolveReasoningEffortFallback: resolveFallback });
+    const initialOptions = mockOpenAiCompletionsStreamSimple.mock.calls.at(-1)![2];
+    const omittedPayload = await initialOptions.onPayload({ model: 'minimax-m4' }, piModel);
+    expect(resolveFallback).toHaveBeenCalledWith('minimax-m4', 'high', false, false);
+    expect(omittedPayload.reasoning_effort).toBeUndefined();
+
+    // Even if forced to 'none', a non-openai-chat profile must not emit synthetic top-level 'none'.
+    await customStream(piModel, context, { reasoningEffortFallback: 'none' });
+    const noneOptions = mockOpenAiCompletionsStreamSimple.mock.calls.at(-1)![2];
+    const preservedPayload = await noneOptions.onPayload({ model: 'minimax-m4' }, piModel);
+    expect(preservedPayload.reasoning_effort).toBe('high');
   });
 
   test('sanitizes shorthand and historical tool declarations without mutating the source schemas', async () => {

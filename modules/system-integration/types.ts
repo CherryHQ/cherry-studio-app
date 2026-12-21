@@ -26,6 +26,8 @@ export type NativeContinuedProcessingTask = {
   totalUnitCount: number;
 };
 
+export type NativeHapticsMotorTier = 'linear' | 'rotor' | 'none';
+
 /**
  * Expo exports `NativeModule` as the constructor type, so extending it inherits statics rather
  * than the emitter instance members, and drops the events map. Declare the one member consumed
@@ -46,6 +48,8 @@ export interface SystemIntegrationNativeModule {
     manufacturer: string;
   }>;
   openBackgroundRunSettings?(): Promise<void>;
+  /** Android-only synchronous motor tier probe; optional so older dev clients degrade safely. */
+  getHapticsMotorCapability?(): NativeHapticsMotorTier;
   /** iOS-only finite execution window; it does not enable a background mode. */
   beginBackgroundExecution?(id: string): Promise<boolean>;
   endBackgroundExecution?(id: string): Promise<void>;

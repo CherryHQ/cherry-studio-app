@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import { ConversationReadError } from '@/frontend/appShell/conversation';
 import { useDocumentExport } from '@/frontend/appShell/sharing';
+import { answerLabels } from '@/frontend/components/Message/interactive/text';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { DocumentExportError } from '@/shared/contracts/documentExport';
 import { APP_LANGUAGES } from '@/shared/utils/languages';
@@ -14,7 +15,7 @@ import { toChatExportDocument, type ChatExportOptions } from './toChatExportDocu
 
 export function useShareChat(target: ChatShareTarget | undefined) {
   const { open } = useDocumentExport();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { toast } = useToast();
   const {
     isRunning: isSharing,
@@ -36,7 +37,15 @@ export function useShareChat(target: ChatShareTarget | undefined) {
             signal.throwIfAborted();
             const { messages } = data;
             const options: ChatExportOptions = {
+              interactive:
+                target.ref.source.kind === 'local'
+                  ? {
+                      sessionId: target.ref.sessionId,
+                      labels: answerLabels(t, i18n.resolvedLanguage ?? i18n.language),
+                    }
+                  : undefined,
               title: data.title?.trim() || t('chat.share.documentTitle'),
+              assistantAvatar: data.assistantAvatar,
               translations: target.translations,
               labels: {
                 user: t('chat.share.user'),
@@ -44,6 +53,10 @@ export function useShareChat(target: ChatShareTarget | undefined) {
                 sources: (count) => t('chat.sources.count', { count }),
                 file: t('chat.share.file'),
                 status: t('chat.share.status'),
+                scheduledTask: (taskName) =>
+                  taskName
+                    ? t('chat.scheduledTaskMarker.named', { task: taskName })
+                    : t('chat.scheduledTaskMarker.unnamed'),
                 translation: (language) =>
                   t('chat.translation.result', {
                     language: APP_LANGUAGES.find(({ value }) => value === language)?.label,
@@ -84,7 +97,7 @@ export function useShareChat(target: ChatShareTarget | undefined) {
         }
       })();
     },
-    [open, run, target, t, toast],
+    [open, run, target, t, toast, i18n],
   );
   const cancelShare = useCallback(() => {
     const current = getState();

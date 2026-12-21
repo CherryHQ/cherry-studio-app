@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import { withPolicy } from '@/frontend/components/Policy';
+import { formatSkillDescription } from '@/frontend/utils/skillFeedback';
 import type { AgentSkillUpdate } from '@/shared/data/api/schemas/skills';
 import type { SkillListItem } from '@/shared/data/types/skill';
 
@@ -63,7 +64,7 @@ function SkillsSection({
               readOnly ? undefined : (
                 <ContentStack gap="detail">
                   <Typography.Description numberOfLines={2}>
-                    {skill.description}
+                    {formatSkillDescription(skill, t)}
                   </Typography.Description>
                   {skill.isPackageMissing ? (
                     <Typography.Caption tone="warning">
@@ -124,7 +125,7 @@ function SkillsSection({
                 <Section.Item
                   description={
                     <Typography.Description ellipsizeMode="tail" numberOfLines={2}>
-                      {skill.description}
+                      {formatSkillDescription(skill, t)}
                     </Typography.Description>
                   }
                   key={skill.id}

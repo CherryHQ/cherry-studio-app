@@ -25,6 +25,7 @@ class SystemIntegrationModule : Module() {
     AsyncFunction("releaseEntry") { id: String -> SystemEntryStore.release(id) }
     AsyncFunction("completeEntry") Coroutine { id: String -> withContext(Dispatchers.IO) { SystemEntryStore.complete(context, id) } }
     AsyncFunction("getBackgroundRunSettings") { BackgroundExecution.settings(context) }
+    Function("getHapticsMotorCapability") { HapticsCapability.detect(context) }
     AsyncFunction("openBackgroundRunSettings") { BackgroundExecution.openSettings(context) }
     Function("getBackgroundTaskNotificationId") { key: String -> BackgroundExecution.notificationId(context, key) }
     AsyncFunction("showBackgroundTaskNotification") { id: Int, title: String, body: String, url: String?, ongoing: Boolean, alert: Boolean, channelName: String, options: Map<String, Any?>? ->

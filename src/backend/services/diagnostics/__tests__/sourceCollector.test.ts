@@ -48,28 +48,58 @@ test('detects a truncated snapshot and closes the handle even on reader cancella
   expect(aborted.close).toHaveBeenCalledTimes(1);
 });
 
+const line = (value: unknown) => ({
+  tooLarge: false,
+  data: new TextEncoder().encode(JSON.stringify(value)),
+});
+const scope = { fromMs: 1000, toMs: 2000, profileId: 'local' };
+const record = {
+  schemaVersion: 1,
+  capture: 'metadata',
+  timestamp: new Date(1500).toISOString(),
+  level: 'error',
+  module: 'HTTP',
+  message: 'private request',
+  facts: { statusCode: 401, responseBody: 'private body' },
+  environment: { profileId: 'local' },
+};
+
 test('rejects legacy raw logs and reprojects metadata before range filtering', () => {
-  const line = (value: unknown) => ({
-    tooLarge: false,
-    data: new TextEncoder().encode(JSON.stringify(value)),
-  });
-  const range = { fromMs: 1000, toMs: 2000 };
-  const record = {
-    schemaVersion: 1,
-    capture: 'metadata',
-    timestamp: new Date(1500).toISOString(),
-    level: 'error',
-    module: 'HTTP',
-    message: 'private request',
-    facts: { statusCode: 401, responseBody: 'private body' },
-  };
-  expect(projectDiagnosticLine(line({ ...record, capture: 'raw' }), 'logs', range)).toBe(
+  expect(projectDiagnosticLine(line({ ...record, capture: 'raw' }), 'logs', scope)).toBe(
     'malformed',
   );
-  const projected = projectDiagnosticLine(line(record), 'logs', range);
+  const projected = projectDiagnosticLine(line(record), 'logs', scope);
   if (!projected || projected === 'malformed') throw new Error('Expected metadata');
   const text = new TextDecoder().decode(projected.data);
   expect(JSON.parse(text)).toMatchObject({ facts: { statusCode: 401 } });
   expect(text).not.toContain('private');
-  expect(projectDiagnosticLine(line(record), 'logs', { fromMs: 1600, toMs: 2000 })).toBeUndefined();
+  expect(projectDiagnosticLine(line(record), 'logs', { ...scope, fromMs: 1600 })).toBeUndefined();
+});
+
+test.each([
+  undefined,
+  { accountSubjectId: 'local' },
+  { profileId: '8a1f4e9c-2b7d-4c1a-9e3f-1d2c3b4a5f60' },
+  { profileId: 123 },
+  { profileId: 'local', profileKind: 'invalid' },
+])('skips logs with environment %j without reporting a malformed line', (environment) => {
+  expect(projectDiagnosticLine(line({ ...record, environment }), 'logs', scope)).toBeUndefined();
+});
+
+test('accepts a trace from the profile snapshot without an event identity', () => {
+  const trace = {
+    schemaVersion: 1,
+    revision: 1,
+    capture: 'metadata',
+    processId: 'process-1',
+    traceId: 'a'.repeat(32),
+    spanId: 'b'.repeat(16),
+    parentSpanId: null,
+    name: 'mcp.call_tool',
+    context: {},
+    attributes: {},
+    status: 'running',
+    startedAt: 1500,
+  };
+  expect(projectDiagnosticLine(line(trace), 'traces', scope)).toMatchObject({ timestamp: 1500 });
 });

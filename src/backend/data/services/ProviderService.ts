@@ -485,6 +485,8 @@ export async function batchUpsertProviders(
 }
 
 export class ProviderService {
+  constructor(private readonly prepareCatalog: () => Promise<void>) {}
+
   /**
    * Resolved per call rather than injected once, so the instance holds no
    * reference to a particular host generation and a replaced host cannot leave
@@ -499,7 +501,7 @@ export class ProviderService {
   }
 
   async list(query: { enabled?: boolean } = {}): Promise<Provider[]> {
-    await application.get('ProviderCatalogRuntime').ensureReady();
+    await this.prepareCatalog();
     const where =
       query.enabled === undefined ? sql`1 = 1` : eq(userProviderTable.isEnabled, query.enabled);
     const rows = await this.dbService.withRead((sqlite) =>
@@ -515,7 +517,7 @@ export class ProviderService {
   }
 
   async listPage(query: ProviderListPageQuery = {}): Promise<CursorPaginationResponse<Provider>> {
-    await application.get('ProviderCatalogRuntime').ensureReady();
+    await this.prepareCatalog();
     const limit = Math.min(
       Math.max(query.limit ?? DEFAULT_PROVIDER_PAGE_LIMIT, 1),
       MAX_PROVIDER_PAGE_LIMIT,
@@ -894,6 +896,13 @@ export class ProviderService {
     });
 
     this.cacheService.delete(apiKeyRotationCacheKey(providerId));
+    publishDataApiChanges([
+      '/providers',
+      '/providers/page',
+      `/providers/${providerId}`,
+      '/models',
+      '/agents',
+    ]);
   }
 
   async batchUpsert(inputs: CreateProviderInput[]): Promise<void> {
@@ -973,8 +982,6 @@ guardMethods(ProviderService, {
       assertProviderOrderAnchorAllowed(move.anchor);
     }),
 });
-
-export const providerService = new ProviderService();
 
 function apiKeyRotationCacheKey(providerId: string) {
   return `settings.provider.${providerId}.last_used_key_id` as const;

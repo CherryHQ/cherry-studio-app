@@ -77,7 +77,7 @@ describe('saved model settings write each change', () => {
       body: { name: 'Renamed' },
       params: { uniqueModelId: model.id },
     });
-    expect(mockRefresh).toHaveBeenCalledWith(expect.anything(), 'custom');
+    expect(mockRefresh).toHaveBeenCalledWith(expect.anything());
   });
 
   it('rejects an output limit that does not fit the context window without writing', async () => {

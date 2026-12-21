@@ -737,8 +737,17 @@ export function createRemoteConversationSession(
           if (page.next && page.next === position.cursor)
             throw new ConversationReadError({ code: 'internal', retry: 'none' });
           return {
-            items: page.items.flatMap(({ id, role, preview }) =>
-              role === 'user' ? [{ id, preview: preview ?? '', position }] : [],
+            items: page.items.flatMap(({ id, role, preview, scheduledTask }) =>
+              role === 'user'
+                ? [
+                    {
+                      id,
+                      preview: preview ?? '',
+                      ...(scheduledTask ? { scheduledTask } : {}),
+                      position,
+                    },
+                  ]
+                : [],
             ),
             ...(page.userTurnCount === undefined ? {} : { totalCount: page.userTurnCount }),
             next: page.next

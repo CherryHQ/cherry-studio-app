@@ -140,6 +140,16 @@ const released = [
     1796806961086,
     'de234633fff201f9ee57e51d91bbd4f03576df865cc8a8fb8ecc84b97c2a9785',
   ],
+  [
+    '0026_session_delegations',
+    1797240744639,
+    'c02fac416fed2f4328364ec0834b73d4688c16c3d2bd6282f913add63b56c555',
+  ],
+  [
+    '0027_agent_session_trash',
+    1797314580702,
+    '894a72c14f6783272128d392e15bcb2b5dec49493b006a8f67a6e3653141daaf',
+  ],
 ] as const;
 
 type Entry = { idx: number; tag: string; when: number };

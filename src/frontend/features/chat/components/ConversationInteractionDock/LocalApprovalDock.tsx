@@ -4,8 +4,9 @@ import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
+import { DesktopDispatchApprovalInputSchema } from '@/shared/data/types/desktopDispatchTool';
 
-import type { PendingToolApproval, ToolApprovalRespondInput } from '../ToolApprovalSheet';
+import { type PendingToolApproval, type ToolApprovalRespondInput } from '../ToolApprovalContent';
 import { summarizeToolApproval } from './dockPresentation';
 import { DockHeader, DockPreviewStrip } from './InteractionDockContent';
 
@@ -25,6 +26,7 @@ export type LocalApprovalDockProps = {
   onRespond: (input: ToolApprovalRespondInput) => Promise<void>;
   onRetry?: () => void;
   pendingCount?: number;
+  subtitle?: string;
 };
 
 export function LocalApprovalDock({
@@ -43,6 +45,7 @@ export function LocalApprovalDock({
   onRespond,
   onRetry,
   pendingCount = 0,
+  subtitle,
 }: LocalApprovalDockProps) {
   const { t } = useTranslation();
   const [lastApproval, setLastApproval] = useState<PendingToolApproval | undefined>(approval);
@@ -82,11 +85,15 @@ export function LocalApprovalDock({
           ? t('desktopDispatch.approval.confirm')
           : t('chat.tool.approval.continue');
   const denyLabel = t(isSkillApproval ? 'common.cancel' : 'chat.tool.approval.deny');
-  const preview = summarizeToolApproval(currentApproval, t);
+  const desktopDispatchInvalid =
+    isDesktopDispatch &&
+    !DesktopDispatchApprovalInputSchema.safeParse(currentApproval.input).success;
+  const effectiveCanApprove = canApprove && !desktopDispatchInvalid;
+  const preview = desktopDispatchInvalid ? undefined : summarizeToolApproval(currentApproval, t);
 
   const submit = async (approved: boolean) => {
     const { approvalId } = currentApproval;
-    if (!canDecide || (approved && !canApprove) || submitting.current.has(approvalId)) {
+    if (!canDecide || (approved && !effectiveCanApprove) || submitting.current.has(approvalId)) {
       return;
     }
     submitting.current.add(approvalId);
@@ -101,7 +108,9 @@ export function LocalApprovalDock({
     }
   };
 
-  const hasBody = Boolean(consentText || preview || isLoading || isError || children);
+  const hasBody = Boolean(
+    consentText || desktopDispatchInvalid || preview || isLoading || isError || children,
+  );
 
   return (
     <InteractionCard
@@ -109,7 +118,7 @@ export function LocalApprovalDock({
       footer={
         <ContentStack gap="control">
           <InteractionCard.Action
-            disabled={!canDecide || !canApprove}
+            disabled={!canDecide || !effectiveCanApprove}
             label={approveLabel}
             loading={response.isSubmitting}
             onPress={() => void submit(true)}
@@ -133,6 +142,7 @@ export function LocalApprovalDock({
               : undefined
           }
           onCollapse={onCollapse}
+          subtitle={subtitle}
           title={title}
         />
       }
@@ -143,6 +153,11 @@ export function LocalApprovalDock({
         <InteractionCard.Body layout="static">
           {consentText ? (
             <Typography.Description selectable>{consentText}</Typography.Description>
+          ) : null}
+          {desktopDispatchInvalid ? (
+            <Typography.Description>
+              {t('remoteAgent.interactionUnavailable')}
+            </Typography.Description>
           ) : null}
           {preview ? (
             <DockPreviewStrip

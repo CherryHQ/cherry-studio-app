@@ -44,13 +44,13 @@ export class AgentToolBindingService {
     return application.get('DbService');
   }
 
-  private get db() {
-    return this.dbService.getDb();
+  async list(agentId: string): Promise<{ items: AgentToolBinding[] }> {
+    return this.dbService.withReadDb((db) => this.listTx(db, agentId));
   }
 
-  async list(agentId: string): Promise<{ items: AgentToolBinding[] }> {
-    await this.assertAgentWritable(this.db, agentId, { read: true });
-    const rows = await this.readRows(this.db, agentId);
+  private async listTx(db: Database, agentId: string) {
+    await this.assertAgentWritable(db, agentId, { read: true });
+    const rows = await this.readRows(db, agentId);
     return ListAgentToolBindingsResponseSchema.parse({ items: rows.map(rowToBinding) });
   }
 
@@ -147,33 +147,35 @@ export class AgentToolBindingService {
     input: ResolveAgentMcpToolBindingInput,
   ): Promise<ResolvedAgentMcpToolBinding> {
     const parsed = parseResolutionInput(input);
-    const { items } = await this.list(agentId);
-    const [server] = await this.db
-      .select({ isEnabled: mcpServerTable.isEnabled })
-      .from(mcpServerTable)
-      .where(eq(mcpServerTable.id, parsed.serverId))
-      .limit(1);
-    const candidates = items.filter((binding) => binding.serverId === parsed.serverId);
-    const binding =
-      candidates.find((candidate) => candidate.rawToolName === parsed.rawToolName) ??
-      candidates.find((candidate) => candidate.rawToolName === undefined) ??
-      null;
+    return this.dbService.withReadDb(async (db) => {
+      const { items } = await this.listTx(db, agentId);
+      const [server] = await db
+        .select({ isEnabled: mcpServerTable.isEnabled })
+        .from(mcpServerTable)
+        .where(eq(mcpServerTable.id, parsed.serverId))
+        .limit(1);
+      const candidates = items.filter((binding) => binding.serverId === parsed.serverId);
+      const binding =
+        candidates.find((candidate) => candidate.rawToolName === parsed.rawToolName) ??
+        candidates.find((candidate) => candidate.rawToolName === undefined) ??
+        null;
 
-    const availability = !binding
-      ? 'unbound'
-      : !server?.isEnabled
-        ? 'server-unavailable'
-        : !binding.enabled
-          ? 'binding-disabled'
-          : !parsed.isToolAvailable
-            ? 'tool-unavailable'
-            : 'available';
+      const availability = !binding
+        ? 'unbound'
+        : !server?.isEnabled
+          ? 'server-unavailable'
+          : !binding.enabled
+            ? 'binding-disabled'
+            : !parsed.isToolAvailable
+              ? 'tool-unavailable'
+              : 'available';
 
-    return ResolvedAgentMcpToolBindingSchema.parse({
-      approval: binding?.approval ?? null,
-      availability,
-      binding,
-      enabled: availability === 'available',
+      return ResolvedAgentMcpToolBindingSchema.parse({
+        approval: binding?.approval ?? null,
+        availability,
+        binding,
+        enabled: availability === 'available',
+      });
     });
   }
 

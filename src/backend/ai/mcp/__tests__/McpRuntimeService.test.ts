@@ -427,21 +427,67 @@ describe('getServerInfo', () => {
 });
 
 describe('listTools', () => {
-  it('keeps valid tools when one remote parameter schema is unsupported and reports the omission', async () => {
-    const client = makeClient([
-      ...makeRawTools(['calendar_get_primary']),
-      {
-        name: 'broken',
-        inputSchema: { type: 'object', properties: { value: { $ref: '#/missing' } } },
-      },
-    ]);
+  it.each([null, [], { type: 'unsupported' }, { type: ['string'] }])(
+    'keeps valid tools and reports a malformed schema %j',
+    async (inputSchema) => {
+      const client = makeClient([
+        ...makeRawTools(['calendar_get_primary']),
+        {
+          name: 'broken',
+          inputSchema: inputSchema as ListToolsResult['tools'][number]['inputSchema'],
+        },
+      ]);
+      mockCreateMCPClient.mockResolvedValue(client);
+      const server = makeServer();
+      const { service } = makeService([server]);
+      const onUnavailable = jest.fn();
+      const tools = await service.listExecutableToolDescriptors(server.id, onUnavailable);
+      expect(tools.map((tool) => tool.rawToolName)).toEqual(['calendar_get_primary']);
+      expect(onUnavailable).toHaveBeenCalledWith(expect.stringContaining('broken'));
+    },
+  );
+
+  it.each<Record<string, unknown>>([
+    // oxlint-disable-next-line unicorn/no-thenable -- JSON Schema conditional keyword
+    { if: { required: ['query'] }, then: { required: ['query'] }, else: false },
+    {
+      dependentRequired: { query: ['query'] },
+      dependentSchemas: { query: { required: ['query'] } },
+    },
+    { properties: { query: { not: { type: 'number' } } }, unevaluatedProperties: false },
+    {
+      definitions: { term: { type: 'string' } },
+      properties: { query: { $ref: '#/definitions/term' } },
+    },
+    {
+      $schema: 'http://json-schema.org/draft-04/schema#',
+      properties: { query: { type: 'string' } },
+    },
+    { anyOf: [{ required: ['query'] }], oneOf: [{ required: ['query'] }, { required: ['other'] }] },
+    { properties: { query: { pattern: '(?i)cherry' } } },
+    { properties: { query: { $ref: '#/missing' } } },
+    { properties: { query: { $ref: 'https://[' } } },
+  ])('loads and calls a remote tool with %j', async (schema) => {
+    const inputSchema = { type: 'object' as const, ...schema };
+    const client = makeClient([{ name: 'list_activities', inputSchema }]);
     mockCreateMCPClient.mockResolvedValue(client);
     const server = makeServer();
     const { service } = makeService([server]);
     const onUnavailable = jest.fn();
-    const tools = await service.listExecutableToolDescriptors(server.id, onUnavailable);
-    expect(tools.map((tool) => tool.rawToolName)).toEqual(['calendar_get_primary']);
-    expect(onUnavailable).toHaveBeenCalledWith(expect.stringContaining('broken'));
+    const descriptors = await service.listExecutableToolDescriptors(server.id, onUnavailable);
+    expect(onUnavailable).not.toHaveBeenCalled();
+    expect(descriptors).toMatchObject([{ rawToolName: 'list_activities', inputSchema }]);
+    const [tool] = service.createRuntimeTools([{ approval: 'ask', descriptor: descriptors[0]! }]);
+    const input = { query: 'cherry' };
+    await expect(
+      tool!.execute({
+        input,
+        signal: new AbortController().signal,
+        toolCallId: 'call',
+        turnId: 'turn',
+      }),
+    ).resolves.toMatchObject({ value: { args: input, name: 'list_activities' } });
+    expect(client.callTool).toHaveBeenCalledTimes(1);
   });
 
   it('propagates partial plugin discovery failures alongside the successfully loaded tools', async () => {

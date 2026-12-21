@@ -31,7 +31,6 @@ jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
     ShortcutGrid: jest.requireActual('@cherrystudio/ui/components').ShortcutGrid,
-
     ScrollInteractionBoundary: ({
       children,
     }: {
@@ -101,8 +100,39 @@ describe('MoreScreen tab customization', () => {
   test('opens an unpinned card while keeping scroll interaction enabled', () => {
     const screen = render();
     const [card] = screen.findAllByProps({ testID: 'more-module-card-plugins' });
+    const pressableCard = screen.find(
+      (node) =>
+        (node.type as { name?: string })?.name === 'Pressable' &&
+        node.props.testID === 'more-module-card-plugins',
+    );
+    expect(pressableCard.props.className).toContain('min-h-29');
+    expect(pressableCard.props.className).toContain('flex-col');
+    expect(mockUsePinDragGesture).toHaveBeenCalledWith('plugins', 'more', expect.any(Object));
+    expect(screen.findAllByType('GestureDetector' as never).length).toBeGreaterThan(0);
+
+    const cardIds = screen
+      .findAll(
+        (node) =>
+          (node.type as { name?: string })?.name === 'Pressable' &&
+          typeof node.props.testID === 'string' &&
+          node.props.testID.startsWith('more-module-card-'),
+      )
+      .map((node) => node.props.testID);
+    expect(cardIds).toEqual([
+      'more-module-card-skills',
+      'more-module-card-drawings',
+      'more-module-card-files',
+      'more-module-card-mcp',
+      'more-module-card-plugins',
+      'more-module-card-builtinTools',
+      'more-module-card-devices',
+      'more-module-card-ssh',
+      'more-module-card-agentMarket',
+    ]);
+
     const labels = card.findAll((node: ReactTestInstance) => node.props.numberOfLines === 2);
     expect(labels.length).toBeGreaterThan(0);
+
     act(() => {
       card.props.onPress();
     });
@@ -111,7 +141,7 @@ describe('MoreScreen tab customization', () => {
     const scrollView = screen.findByType(ScrollView);
     expect(scrollView.props).toMatchObject({
       alwaysBounceVertical: false,
-      contentContainerClassName: 'pt-3',
+      contentContainerClassName: 'pt-4',
       contentInsetAdjustmentBehavior: 'automatic',
       onScrollBeginDrag: expect.any(Function),
       scrollEnabled: true,
@@ -152,9 +182,10 @@ describe('MoreScreen tab customization', () => {
         expect(directChild.props.testID).toMatch(/^more-module-card-/);
       }
       expect(screen.findAllByProps({ testID: 'more-pin-hint' })[0].props.children).toBe(hint);
-      expect(screen.findByType(ScrollView).props.contentContainerStyle.paddingBottom).toBe(
-        safeBottom + layoutSpacing.listBottomPadding + dockClearance,
-      );
+      expect(screen.findByType(ScrollView).props.contentContainerStyle).toMatchObject({
+        paddingBottom: safeBottom + layoutSpacing.listBottomPadding + dockClearance,
+        paddingRight: mode === 'vertical-rail' ? 80 : 16,
+      });
     },
   );
 });

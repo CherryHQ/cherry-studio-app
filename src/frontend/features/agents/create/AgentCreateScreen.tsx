@@ -111,7 +111,13 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
 
   const formatModeLabel = useCallback(
     (mode: AgentMode) =>
-      t(mode === 'minimal' ? 'agent.mode.minimal.label' : 'agent.mode.standard.label'),
+      t(
+        mode === 'pure'
+          ? 'agent.mode.pure.label'
+          : mode === 'minimal'
+            ? 'agent.mode.minimal.label'
+            : 'agent.mode.standard.label',
+      ),
     [t],
   );
   const formatApprovalLabel = useCallback(
@@ -307,6 +313,7 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
               name={draft.name}
               size={avatarSize}
               uri={draft.avatarUri}
+              variant="detail"
             />
           )}
           savingDone={progress.savingDone}
@@ -347,9 +354,7 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
         : createdSummary.instructionsState === 'filled'
           ? t('agent.create.wizard.promptFilled')
           : t('agent.create.wizard.promptDefault');
-    const modeSummary = t(
-      createdSummary.mode === 'minimal' ? 'agent.mode.minimal.label' : 'agent.mode.standard.label',
-    );
+    const modeSummary = formatModeLabel(createdSummary.mode);
     const summaryRows: readonly AgentCreateSummaryRow[] = [
       { id: 'instructions', label: t('agent.form.instructions'), value: promptSummary },
       {
@@ -396,6 +401,7 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
               name={createdSummary.name}
               size={avatarSize}
               uri={createdSummary.avatarUri}
+              variant="detail"
             />
           )}
           rows={summaryRows}
@@ -440,6 +446,7 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
             name={draft.name}
             size={avatarSize}
             uri={draft.avatarUri}
+            variant="detail"
           />
         )}
         selectedModelIcon={

@@ -69,10 +69,6 @@ export class PreferenceService extends BaseService implements PreferenceClient {
     super();
   }
 
-  private get db() {
-    return this.dbService.getDb();
-  }
-
   /**
    * Loads every stored preference into the cache. This is a `Gate` service
    * because first paint reads theme, font size, and language straight out of
@@ -82,13 +78,15 @@ export class PreferenceService extends BaseService implements PreferenceClient {
     this.cache = { ...PreferenceDefaults };
     this.inFlightOptimistic.clear();
 
-    const rows = await this.db
-      .select({
-        key: preferenceTable.key,
-        value: preferenceTable.value,
-      })
-      .from(preferenceTable)
-      .where(eq(preferenceTable.scope, DEFAULT_PREFERENCE_SCOPE));
+    const rows = await this.dbService.withReadDb((db) =>
+      db
+        .select({
+          key: preferenceTable.key,
+          value: preferenceTable.value,
+        })
+        .from(preferenceTable)
+        .where(eq(preferenceTable.scope, DEFAULT_PREFERENCE_SCOPE)),
+    );
 
     for (const row of rows) {
       if (row.key === SPEECH_PLAYBACK_RATE_PREFERENCE) {
