@@ -9,6 +9,7 @@ import {
 import { createReadyAttachmentDraft } from '@/frontend/components/Composer/utils/composerAttachments';
 import { cacheService } from '@/frontend/data/CacheService';
 import type { AgentTurnView } from '@/shared/contracts/agent';
+import type { PhoneControlState } from '@/shared/contracts/phoneControl';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import { FileEntrySchema } from '@/shared/data/types/file';
 import type { FileFolder } from '@/shared/data/types/fileLibrary';
@@ -17,6 +18,60 @@ import { ChatScreen } from '../ChatScreen';
 import { readSelectionMentions } from '../components/ChatInput/utils/selectionMentions';
 import { ChatContinuationContext } from '../context/ChatContinuationContext';
 import type { useAgentChatControls } from '../runtime/ChatProvider';
+
+let mockComposerPresented = false;
+const mockPhoneControlAvailable = jest.fn(() => false);
+const mockPhoneState = jest.fn<Partial<PhoneControlState>, []>(() => ({ status: 'idle' }));
+const mockTakeOver = jest.fn(async () => true);
+const mockResumeMain = jest.fn(async () => true);
+const mockRespond = jest.fn(async () => {});
+const mockSetPipState = jest.fn();
+const mockStopPhone = jest.fn(async () => {});
+const mockSetCompanionContext = jest.fn();
+
+jest.mock('../../../../../modules/phone-control', () => ({
+  isPhoneControlAvailable: () => mockPhoneControlAvailable(),
+  PhoneControlPreviewView: 'PhoneControlPreviewView',
+}));
+jest.mock('@/frontend/hooks/phoneControl', () => ({
+  useManualControlLease: jest.fn(),
+  usePhoneControl: () => ({
+    state: mockPhoneState(),
+    bringTargetAppToForeground: mockTakeOver,
+    resumeOnMainScreen: mockResumeMain,
+    respondToConfirmation: mockRespond,
+    setPipState: mockSetPipState,
+    stopTask: mockStopPhone,
+  }),
+}));
+jest.mock('@/frontend/appShell/navigation', () => ({ useFocusedBackPress: jest.fn() }));
+jest.mock('@test/cherry-ui/use-theme-color', () => ({
+  useThemeColor: () => ['green', 'white'],
+  useProductColorScheme: () => 'light',
+}));
+jest.mock('@test/cherry-ui/bottom-sheet', () => ({
+  BottomSheet: ({
+    open,
+    children,
+    footer,
+    headerAction,
+    ...props
+  }: {
+    open: boolean;
+    children?: React.ReactNode;
+    footer?: React.ReactNode;
+    headerAction?: React.ReactNode;
+  }) =>
+    open
+      ? jest.requireActual('react').createElement('Sheet', props, headerAction, children, footer)
+      : null,
+}));
+jest.mock('@test/cherry-ui/image', () => ({ Image: 'Image' }));
+jest.mock('@test/cherry-ui/menu', () => ({ ActionMenu: 'ActionMenu' }));
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
+jest.mock('@test/cherry-ui/background-press', () => ({ BackgroundPressExclusion: 'Exclusion' }));
+jest.mock('@test/cherry-ui/surface', () => ({ Surface: 'Surface' }));
+jest.mock('@test/cherry-ui/tactile-pressable', () => ({ TactilePressable: 'TactilePressable' }));
 
 const mockShareApi = { get: jest.fn() };
 const mockSetParams = jest.fn((params: typeof mockRouteParams) => {
@@ -32,7 +87,7 @@ jest.mock('@tanstack/react-query', () => ({
 }));
 jest.mock('@/frontend/data', () => ({
   useApiClient: () => mockShareApi,
-  useBackendModule: () => ({ getTarget: () => null }),
+  useBackendModule: () => ({ getTarget: () => null, setCompanionContext: mockSetCompanionContext }),
   usePersistCache: jest.requireActual('@/frontend/data/hooks/useCache').usePersistCache,
   useCache: jest.requireActual('@/frontend/data/hooks/useCache').useCache,
   useQuery: (path: string, options?: { enabled?: boolean }) => {
@@ -121,26 +176,49 @@ jest.mock('@/frontend/appShell/navigationShell/state', () => ({
 }));
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  ActivityDot: 'ActivityDot',
+  Button: Object.assign(
+    ({ children, ...props }: { children?: React.ReactNode }) =>
+      jest.requireActual('react').createElement('Button', props, children),
+    { Label: 'Label' },
+  ),
+  Badge: jest.requireActual('@cherrystudio/ui/components').Badge,
+  FloatingPreviewDock: jest.requireActual('@cherrystudio/ui/components').FloatingPreviewDock,
+  GestureTargetPreview: jest.requireActual('@cherrystudio/ui/components').GestureTargetPreview,
+  SheetContent: { Fields: 'Fields' },
+  BottomSheet: ({
+    open,
+    children,
+    footer,
+  }: {
+    open: boolean;
+    children?: React.ReactNode;
+    footer?: React.ReactNode;
+  }) => (open ? jest.requireActual('react').createElement('Sheet', {}, children, footer) : null),
   Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
-
   InteractionCard: {
     ComposerSlot: ({ children }: { children?: React.ReactNode }) => children,
     ComposerStack: ({ children }: { children?: React.ReactNode }) => children,
     Overlay: ({ children }: { children?: React.ReactNode }) => children,
   },
   NoticeLine: jest.requireActual('@cherrystudio/ui/components').NoticeLine,
-
   Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   BackgroundPressArea: ({ children, ...props }: { children?: React.ReactNode }) =>
     jest.requireActual('react').createElement('BackgroundPressArea', props, children),
   getComposerExtraBottomOffset: jest.requireActual('@cherrystudio/ui/components')
     .getComposerExtraBottomOffset,
-  composerContentGap: 24,
   Composer: {
     Clearance: ({ children }: { children?: React.ReactNode }) => children,
     Expansion: ({ children }: { children?: React.ReactNode }) => children,
   },
-  useComposerExpansion: () => null,
+  useComposerExpansion: () =>
+    mockComposerPresented
+      ? {
+          state: { isPresented: true, isExpanded: false },
+          actions: { collapse: jest.fn() },
+          meta: {},
+        }
+      : null,
   ContentState: {
     Error: () => null,
   },
@@ -149,12 +227,23 @@ jest.mock('@cherrystudio/ui/components', () => ({
   getComposerKeyboardStickyOffset: () => 26,
 }));
 
+jest.mock('expo-router/react-navigation', () => ({ useHeaderHeight: () => 52 }));
+
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,
   default: { View: jest.requireActual('react-native').View },
+  cancelAnimation: jest.fn(),
+  Easing: { bezier: () => () => 0, linear: () => 0 },
   Extrapolation: { CLAMP: 'clamp' },
+  ReduceMotion: { System: 'system', Never: 'never' },
   interpolate: () => 1,
   useAnimatedStyle: () => ({}),
+  useAnimatedReaction: jest.fn(),
+  useDerivedValue: (get: () => number) => ({ get }),
+  useReducedMotion: () => false,
+  withRepeat: (value: unknown) => value,
+  withSpring: (value: unknown) => value,
+  withTiming: (value: unknown) => value,
   useSharedValue: (initial: unknown) => {
     const { useRef } = jest.requireActual('react');
     return useRef({
@@ -385,8 +474,16 @@ jest.mock('../quotes/useChatQuoteNavigation', () => ({
 describe('ChatScreen composer dock wiring', () => {
   let renderer: ReactTestRenderer | undefined;
 
+  const visibleText = () =>
+    renderer!.root
+      .findAll((node) => typeof node.type === 'string' && typeof node.props.children === 'string')
+      .map((node) => node.props.children);
+
   beforeEach(() => {
     jest.clearAllMocks();
+    mockComposerPresented = false;
+    mockPhoneControlAvailable.mockReturnValue(false);
+    mockPhoneState.mockReturnValue({ status: 'idle' });
     chatControlsInput = undefined;
     mockWorkspaceFolder = undefined;
     mockComposerWorkspaceFolderId = undefined;
@@ -425,6 +522,237 @@ describe('ChatScreen composer dock wiring', () => {
     AppState.currentState = initialAppState;
     appStateListeners.clear();
     jest.restoreAllMocks();
+  });
+
+  it.each([true, false])(
+    'mounts the Phone Control overlay only with the APK bridge (%s)',
+    (available) => {
+      mockPhoneControlAvailable.mockReturnValue(available);
+      try {
+        act(() => {
+          renderer = create(<ChatScreen />);
+        });
+        expect(mockPhoneState.mock.calls.length > 0).toBe(available);
+      } finally {
+        mockPhoneControlAvailable.mockReturnValue(false);
+      }
+    },
+  );
+
+  it('keeps the preview out of the expanded editor until the composer closes', () => {
+    mockPhoneControlAvailable.mockReturnValue(true);
+    mockPhoneState.mockReturnValue({
+      status: 'running',
+      taskId: 'task',
+      conversationId: 'session-1',
+      pipState: 'collapsed',
+      recentSteps: [],
+    });
+    mockComposerPresented = true;
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+    // The dock remains mounted to preserve its position. Only the visible button can expand it.
+    const preview = () =>
+      renderer!.root.findAllByProps({
+        testID: 'phone-control-pip-collapsed',
+        accessibilityRole: 'button',
+      });
+    expect(mockSetCompanionContext).toHaveBeenCalledWith(
+      expect.objectContaining({ agentId: 'agent-1', conversationId: 'session-1' }),
+    );
+    expect(preview()).toHaveLength(0);
+    mockComposerPresented = false;
+    act(() => renderer!.update(<ChatScreen />));
+    expect(preview().length).toBeGreaterThan(0);
+  });
+
+  it('shows and answers an active confirmation from another chat only on the focused screen', async () => {
+    mockPhoneControlAvailable.mockReturnValue(true);
+    mockPhoneState.mockReturnValue({
+      status: 'confirming',
+      taskId: 'task',
+      conversationId: 'different-chat',
+      goal: 'Send the draft',
+      pendingConfirmation: {
+        id: 'review',
+        title: 'Review',
+        summary: 'Send to Sam',
+        appLabel: 'Notes',
+        actionKind: 'send',
+        riskLevel: 'external',
+        isPayment: false,
+        allowTaskWide: false,
+        createdAt: 1,
+        screenshotBase64: 'bm90ZXM=',
+        targetPoint: { x: 20, y: 40, displayWidth: 360, displayHeight: 640 },
+        targetEndPoint: { x: 100, y: 320 },
+      },
+    });
+    mockFocused = false;
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+    expect(visibleText()).not.toContain('Send to Sam');
+    act(() => {
+      mockFocused = true;
+      mockFocusListeners.forEach((listener) => listener());
+    });
+    expect(visibleText()).toContain('Send to Sam');
+    expect(visibleText()).toContain('Send the draft');
+    expect(visibleText()).toContain('phoneControl.confirmation.kind.send');
+    expect(visibleText()).toContain('Notes');
+    expect(renderer!.root.findAllByProps({ d: 'M 20 40 L 100 320' }).length).toBeGreaterThan(0);
+    expect(renderer!.root.findAllByProps({ cx: 100, cy: 320 }).length).toBeGreaterThan(0);
+    expect(renderer!.root.findAllByProps({ testID: 'phone-control-pip-expanded' })).toHaveLength(0);
+    const allow = renderer!.root.findByProps({ children: 'phoneControl.confirmation.allowOnce' });
+    await act(async () => {
+      allow.parent!.props.onPress();
+    });
+    expect(mockRespond).toHaveBeenCalledWith('review', 'once');
+  });
+
+  it('expands the collapsed PiP on tap and takes over from the expanded floating PiP preview', async () => {
+    mockPhoneControlAvailable.mockReturnValue(true);
+    const state = {
+      status: 'running',
+      taskId: 'task',
+      conversationId: 'session-1',
+      mode: 'virtual_display',
+      targetPackageName: 'app.notes',
+      latestScreenshotBase64: 'bm90ZXM=',
+      stepCount: 3,
+      maxSteps: 12,
+      currentActionLabel: 'Scroll notes',
+      recentSteps: [],
+    } as const;
+    mockPhoneState.mockReturnValue({ ...state, pipState: 'collapsed' });
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+    expect(visibleText()).not.toContain('phoneControl.overlay.stepProgress');
+    expect(visibleText()).not.toContain('Scroll notes');
+    expect(
+      renderer!.root.findAllByProps({ testID: 'phone-control-preview-takeover' }),
+    ).toHaveLength(0);
+    const pip = renderer!.root.find(
+      (node) =>
+        node.type === 'TactilePressable' && node.props.testID === 'phone-control-pip-collapsed',
+    );
+    await act(async () => {
+      pip.props.onPress();
+    });
+    expect(mockSetPipState).toHaveBeenCalledWith('expanded');
+
+    mockPhoneState.mockReturnValue({ ...state, pipState: 'expanded' });
+    act(() => {
+      renderer!.update(<ChatScreen />);
+    });
+    expect(visibleText()).not.toContain('phoneControl.overlay.stepProgress');
+    expect(visibleText()).not.toContain('Scroll notes');
+    const preview = renderer!.root.findByProps({ testID: 'phone-control-preview-takeover' });
+    expect(preview.props.accessibilityLabel).toBe('phoneControl.overlay.tapToTakeOver');
+    await act(async () => {
+      preview.props.onPress();
+    });
+    expect(mockTakeOver).toHaveBeenCalledTimes(1);
+    expect(mockSetPipState).toHaveBeenLastCalledWith('collapsed');
+  });
+
+  it.each(['error', 'completed'] as const)(
+    'keeps the virtual screen restorable after %s until explicitly closed',
+    async (status) => {
+      mockPhoneControlAvailable.mockReturnValue(true);
+      const state = {
+        taskId: 'task',
+        conversationId: 'session-1',
+        mode: 'virtual_display',
+        displayId: 8,
+        status,
+        targetAppLabel: 'Notes',
+      } as const;
+      mockPhoneState.mockReturnValue({ ...state, pipState: 'expanded' });
+      act(() => {
+        renderer = create(<ChatScreen />);
+      });
+      expect(
+        renderer!.root.findByProps({ testID: 'phone-control-native-preview' }).props.displayId,
+      ).toBe(8);
+      expect(renderer!.root.findAllByProps({ testID: 'pip-stop' })).toHaveLength(0);
+      act(() => renderer!.root.findByProps({ testID: 'pip-close' }).props.onPress());
+      expect(mockSetPipState).toHaveBeenLastCalledWith('closed');
+      mockPhoneState.mockReturnValue({ ...state, pipState: 'closed' });
+      act(() => renderer!.update(<ChatScreen />));
+      expect(
+        renderer!.root.findAllByProps({ testID: 'phone-control-native-preview' }),
+      ).toHaveLength(0);
+      const show = renderer!.root.find(
+        (node) =>
+          node.type === 'TactilePressable' && node.props.testID === 'phone-control-pip-closed',
+      );
+      act(() => show.props.onPress());
+      expect(mockSetPipState).toHaveBeenLastCalledWith('collapsed');
+      expect(mockStopPhone).not.toHaveBeenCalled();
+      mockPhoneState.mockReturnValue({ ...state, pipState: 'expanded' });
+      act(() => renderer!.update(<ChatScreen />));
+      const menu = renderer!.root.find((node) => node.type === 'ActionMenu');
+      await act(async () => {
+        menu.props.items.find((item: { id: string }) => item.id === 'close-display').onPress();
+      });
+      expect(mockStopPhone).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('offers a main-screen continuation and hides diagnostic text on a virtual display conflict', async () => {
+    mockPhoneControlAvailable.mockReturnValue(true);
+    mockPhoneState.mockReturnValue({
+      status: 'waiting_user',
+      taskId: 'task',
+      conversationId: 'session-1',
+      mode: 'foreground_accessibility',
+      pipState: 'expanded',
+      targetPackageName: 'app.notes',
+      pauseReason: 'app_conflict',
+      pauseDetail: 'virtual_display_conflict',
+      recentSteps: [
+        {
+          action: 'launch_app',
+          failed: true,
+          detail: 'Could not open Notes',
+          stepIndex: 1,
+          timestamp: 1,
+        },
+      ],
+    });
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+    const content = visibleText();
+    expect(content).toContain('phoneControl.overlay.displayConflict');
+    expect(content).toContain('phoneControl.overlay.stepFailed');
+    expect(content).not.toContain('Could not open Notes');
+    const resume = renderer!.root.findByProps({ testID: 'phone-control-resume-main' });
+    await act(async () => {
+      resume.props.onPress();
+    });
+    expect(mockResumeMain).toHaveBeenCalledTimes(1);
+    expect(mockTakeOver).not.toHaveBeenCalled();
+  });
+
+  it('shows a localized timeout after an unanswered confirmation even across sessions', () => {
+    mockPhoneControlAvailable.mockReturnValue(true);
+    mockPhoneState.mockReturnValue({
+      status: 'stopped',
+      taskId: 'task',
+      conversationId: 'another-chat',
+      pipState: 'expanded',
+      pauseReason: 'confirmation_timeout',
+      pendingConfirmation: null,
+    });
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+    expect(visibleText()).toContain('phoneControl.confirmation.timeout');
   });
 
   it('sends the card as its own turn without consuming the editor draft or attachments', async () => {

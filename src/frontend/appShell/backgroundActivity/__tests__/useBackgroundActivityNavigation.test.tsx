@@ -6,6 +6,14 @@ import { BACKGROUND_NOTIFICATION_OWNER } from '@/shared/backgroundActivity/types
 import { registerVisibleBackgroundTask } from '../foregroundActivityAttention';
 import { useBackgroundActivityNavigation } from '../useBackgroundActivityNavigation/useBackgroundActivityNavigation';
 
+const mockOpenConversation = jest.fn((_open: (id: string) => void) => jest.fn());
+const mockPhone = { subscribeOpenConversation: mockOpenConversation };
+jest.mock('@/frontend/data', () => ({ useBackendModule: () => mockPhone }));
+const mockPhoneControlAvailable = jest.fn(() => true);
+jest.mock('../../../../../modules/phone-control', () => ({
+  isPhoneControlAvailable: () => mockPhoneControlAvailable(),
+}));
+
 let mockResponse: NotificationResponse | null;
 let mockNavigationKey: string | undefined;
 let mockPathname: string;
@@ -166,4 +174,33 @@ test('opens and dismisses a pending decision notice without treating it as a ter
     params: { connectionId: 'pc', sessionId: 's' },
   });
   expect(mockDismiss).toHaveBeenCalledWith('notice');
+});
+
+test('does not initialize phone task navigation on distributions without Phone Control', () => {
+  mockPhoneControlAvailable.mockReturnValueOnce(false);
+  mockResponse = null;
+  act(() => {
+    renderer = create(<Probe />);
+  });
+  expect(mockOpenConversation).not.toHaveBeenCalled();
+});
+
+test('opens the phone task conversation from another chat and reuses the visible conversation', () => {
+  mockResponse = null;
+  act(() => {
+    renderer = create(<Probe />);
+  });
+  const release = registerVisibleBackgroundTask({ kind: 'chat', sessionId: 'visible' });
+  try {
+    const [open] = mockOpenConversation.mock.calls[0]!;
+    open('visible');
+    expect(mockRouter.navigate).not.toHaveBeenCalled();
+    open('task');
+    expect(mockRouter.navigate).toHaveBeenCalledWith({
+      pathname: '/',
+      params: { sessionId: 'task' },
+    });
+  } finally {
+    release();
+  }
 });

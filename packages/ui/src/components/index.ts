@@ -198,6 +198,8 @@ export type {
   MosaicShape,
   MosaicStyle,
 } from './image-editor';
+export { GestureTargetPreview } from './gesture-target-preview';
+export type { GestureTargetPreviewProps } from './gesture-target-preview';
 export { ImagePreviewToolbar } from './image-preview-toolbar';
 export { AnchoredInfoPopover, InfoPopover } from './info-popover';
 export type { InfoPopoverAnchor, InfoPopoverProps } from './info-popover';
@@ -510,6 +512,11 @@ export { FileCollection } from './file-browser-row/file-collection';
 export { TurnDirectory } from './turn-directory/turn-directory';
 export type { TurnDirectoryProps } from './turn-directory/turn-directory';
 export { useTurnDirectory } from './turn-directory/use-turn-directory';
+export { FloatingPreviewDock } from './floating-preview-dock';
+export type {
+  FloatingPreviewDockProps,
+  FloatingPreviewDockToolbarLabels,
+} from './floating-preview-dock';
 export { DockedPanel } from './docked-panel/docked-panel';
 export type { DockedPanelProps } from './docked-panel/docked-panel';
 export { useDockedPanel } from './docked-panel/use-docked-panel';

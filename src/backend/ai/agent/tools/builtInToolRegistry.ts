@@ -1,5 +1,6 @@
 import type { AiUsageAttributionResolver } from '@/backend/ai/AiService';
 import { fileContent } from '@/backend/services/file/fileContent';
+import { isPhoneControlAvailable } from '@/backend/services/phoneControl';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import type { VoiceEngineId } from '@/shared/contracts/voice';
 import { loggerService } from '@/shared/core/logger/LoggerService';
@@ -11,10 +12,11 @@ import {
   WEB_SEARCH_TOOL_NAME,
 } from '@/shared/data/types/builtInToolNames';
 import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispatchTool';
+import type { ActionRunProvenance } from '@/shared/utils/actionRiskPolicy';
 import { resolveAvatarMotionModelSupport } from '@/shared/utils/avatarMotionSupport';
 
 import { managedFileResolver, type TurnToolResources } from '../resources/managedFileResolver';
-import type { RuntimeTool } from '../runtime';
+import type { RuntimeModel, RuntimeTool } from '../runtime';
 import { createAgentConfigurationTools } from './agentConfigurationTools';
 import { createAgentManagementTools } from './agentManagementTools';
 import { type AskUserQuestion, createAskUserQuestionTool } from './askUserQuestionTool';
@@ -45,6 +47,7 @@ import { createMcpManagementTools } from './mcpManagementTools';
 import { officeFiles } from './officeFiles';
 import { createOfficeTools } from './officeTools';
 import { createGenerateImageTool } from './painting';
+import { createPhoneListAppsTool, createPhoneRunTaskTool } from './phoneControlTools';
 import { type createReadFileContentReader, createReadFileTool } from './readFileTool';
 import { createRunJsTool } from './runJsTool';
 import { createSkillInventoryTool } from './skill/skillInventoryTool';
@@ -73,6 +76,8 @@ export type BuiltInToolFactoryContext = {
   readonly readContent: ReturnType<typeof createReadFileContentReader>;
   readonly deviceDeps: DeviceToolDependencies;
   readonly sessionId: string | undefined;
+  readonly model: RuntimeModel;
+  readonly provenance: ActionRunProvenance;
   readonly delegated: boolean;
   readonly dispatchedDesktopSessions: readonly DesktopDispatchSessionRef[];
 };
@@ -277,6 +282,27 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
       'health_get_record',
     ],
     create: (ctx) => createHealthTools(ctx.deviceDeps),
+  },
+  {
+    id: 'phoneControl',
+    capabilities: ['phone_list_apps', 'phone_run_task'],
+    delegated: false,
+    async create({ deps, model, sessionId, provenance }) {
+      const { phoneControl, platform, preference } = deps;
+      if (platform !== 'android' || !phoneControl || !isPhoneControlAvailable()) return [];
+      const enabled = await preference
+        .get('feature.phone_control.enabled')
+        .catch((error: unknown) => {
+          logger.warn('Phone Control preference lookup failed; omitting phone tools', { error });
+          return false;
+        });
+      return enabled === true
+        ? [
+            createPhoneListAppsTool(phoneControl),
+            createPhoneRunTaskTool(phoneControl, model, sessionId, provenance),
+          ]
+        : [];
+    },
   },
   {
     id: 'location',

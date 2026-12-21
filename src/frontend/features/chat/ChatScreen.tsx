@@ -6,6 +6,7 @@ import {
   useConversationLayout,
   ContentStack,
 } from '@cherrystudio/ui/layout';
+import { useProductColorScheme } from '@cherrystudio/ui/utils';
 import { useFocusEffect, useIsFocused, useIsPreview, useLocalSearchParams } from 'expo-router';
 import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -42,6 +43,7 @@ import { DOCUMENT_EXPORT_MAX_SECTIONS } from '@/shared/contracts/documentExport'
 import { agentPolicy } from '@/shared/data/managedPolicy';
 import { isManagedAgentAvatar } from '@/shared/data/types/agentAvatar';
 
+import { isPhoneControlAvailable } from '../../../../modules/phone-control';
 import type { ChatSubscriptionModelChoice } from './chatSubscriptionRecovery';
 import { ChatHeader } from './components/ChatHeader';
 import { ChatInput } from './components/ChatInput';
@@ -58,6 +60,7 @@ import {
 } from './components/ChatWorkspace';
 import { DesktopTaskQuickBar } from './components/DesktopTaskQuickBar';
 import { LocalRuntimeStatus } from './components/LocalRuntimeStatus';
+import { PhoneControlOverlay } from './components/PhoneControlOverlay';
 import { LocalInteractionHost, SubagentDetail } from './components/SubagentActivity';
 import { ChatContinuationContext } from './context/ChatContinuationContext';
 import { ChatEditingProvider, useChatEditing } from './context/ChatEditingProvider';
@@ -174,6 +177,8 @@ function ResolvedChatContent({
   const { t } = useTranslation();
   const api = useApiClient();
   const ssh = useBackendModule('ssh');
+  const phoneControl = useBackendModule('phoneControl');
+  const theme = useProductColorScheme();
   const isPreview = useIsPreview();
   const [composerHidden, setComposerHidden] = useState(false);
   const [focusSource] = useState(() => createComposerValue(false));
@@ -408,6 +413,40 @@ function ResolvedChatContent({
         cacheService.setPersist('chat.interrupted_session_id', null);
       }
     }, [activeAgentId, sessionId]),
+  );
+  const companion = hasComposer && agent.agent?.mode === 'standard' ? agent.agent : undefined;
+  useFocusEffect(
+    useCallback(() => {
+      if (isPreview || !isPhoneControlAvailable()) return;
+      // Retain the last focused local conversation when leaving Cherry for another app.
+      const title = t('settings.voice.speech.title');
+      phoneControl.setCompanionContext(
+        companion
+          ? {
+              agentId: companion.id,
+              conversationId: sessionId,
+              avatar: companion.avatar,
+              dark: theme === 'dark',
+              model: companion.model,
+              labels: {
+                prompt: t('phoneControl.settings.voiceCompanion'),
+                unavailable: t('settings.voice.dictation.systemUnavailable'),
+                missingApp: t('phoneControl.companion.nameApp'),
+                missingModel: t('phoneControl.visionModel.checkSelection'),
+                failed: t('phoneControl.overlay.actionFailed'),
+                speech: {
+                  title,
+                  subtitle: 'Cherry Studio',
+                  channelName: title,
+                  play: t('voice.speech.resume'),
+                  pause: t('voice.speech.pause'),
+                  stop: t('voice.speech.stop'),
+                },
+              },
+            }
+          : null,
+      );
+    }, [companion, isPreview, phoneControl, sessionId, t, theme]),
   );
   const dockClearance = useNavigationDockClearance();
   const { composerHeight, composerDockProps, keyboardOffset, contentBottomInset } =
@@ -666,6 +705,13 @@ function ResolvedChatContent({
                       </ChatShareComposerGuard>
                     ) : null}
                   </SessionDesktopTasksProvider>
+                  {!isPreview && isPhoneControlAvailable() ? (
+                    <PhoneControlOverlay
+                      agentId={activeAgentId}
+                      composerHeight={hasComposer ? composerHeight : undefined}
+                      sessionId={sessionId}
+                    />
+                  ) : null}
                   <ChatShareSelectionControls />
                 </ChatComposerDropArea>
               </PolicyScope>

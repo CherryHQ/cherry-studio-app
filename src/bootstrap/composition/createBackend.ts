@@ -16,6 +16,8 @@ import type {
   DesktopConnectionRuntime,
 } from '@/backend/services/desktopConnections';
 import type { DocumentExportRuntime } from '@/backend/services/documentExport';
+import type { KeepAliveSource } from '@/backend/services/keepAlive/KeepAliveCoordinator';
+import type { PhoneControlToolPort } from '@/backend/services/phoneControl';
 import type { ProviderAccountRuntime } from '@/backend/services/providers/account';
 import type { ProviderRegistryUpdaterService } from '@/backend/services/providers/ProviderRegistryUpdaterService';
 import type { NetworkRegion } from '@/backend/services/region';
@@ -80,8 +82,8 @@ function trackStorageWrite<T>(writes: Set<Promise<unknown>>, pending: Promise<T>
 export function createBackend(
   services: BackendServices,
   infrastructure: {
-    agentHostDependencies: Pick<AgentHostDependencies, 'configureVoice'>;
-    backgroundExecution: BackgroundExecutionModule;
+    agentHostDependencies: Pick<AgentHostDependencies, 'configureVoice' | 'configurePhoneControl'>;
+    backgroundExecution: BackgroundExecutionModule & Pick<KeepAliveSource, 'acquire'>;
     dbService: DbService;
     resourceScopes: ResourceScopeCoordinator;
     screenAwake: ScreenAwakePort;
@@ -523,12 +525,34 @@ export function createBackend(
   const notifyAccepting = () => {
     for (const listener of acceptingListeners) listener();
   };
+  const getPhoneControl = deferModule(() => {
+    const {
+      createPhoneControl,
+    }: typeof import('@/backend/services/phoneControl') = require('@/backend/services/phoneControl');
+    const {
+      createPhoneOperatorDecider,
+    }: typeof import('@/backend/ai/agent/phoneControl/createPhoneOperatorDecider') = require('@/backend/ai/agent/phoneControl/createPhoneOperatorDecider');
+    return createPhoneControl({
+      speak: (text, options) => getVoice().module.speak(text, options),
+      preference: services.preference,
+      prepareDecision: (...args) =>
+        createPhoneOperatorDecider(infrastructure.languageServing)(...args),
+      keepAlive: infrastructure.backgroundExecution,
+      screenAwake: infrastructure.screenAwake,
+    });
+  });
+  const phoneControl = createLazyServicePort<Backend['phoneControl']>(
+    () => getPhoneControl().module,
+  );
+  const phoneTools = createLazyServicePort<PhoneControlToolPort>(() => getPhoneControl().tools);
+
   const resolveAgent = () => {
     if (configuredAgent) return configuredAgent;
     getLanguageServing();
     const agent = services.agent;
     agent.configureSkills(getSkills());
     infrastructure.agentHostDependencies.configureVoice(voice);
+    infrastructure.agentHostDependencies.configurePhoneControl(phoneTools);
     configuredAgent = agent;
     agent.subscribeAccepting(notifyAccepting);
     if (agent.isAccepting()) notifyAccepting();
@@ -733,6 +757,14 @@ export function createBackend(
       dispose: { kind: 'none' },
     },
     {
+      id: 'phoneControl',
+      backup: { kind: 'none' },
+      dispose: {
+        kind: 'beforeHost',
+        run: () => getPhoneControl.peek()?.dispose() ?? Promise.resolve(),
+      },
+    },
+    {
       id: 'voice',
       backup: { kind: 'none' },
       dispose: {
@@ -857,6 +889,7 @@ export function createBackend(
       models: createLazyServicePort<Backend['models']>(getModels),
       paintings: createLazyServicePort<Backend['paintings']>(getPaintings),
       permissions: createLazyServicePort<Backend['permissions']>(() => services.devicePermissions),
+      phoneControl,
       get plugins() {
         if (!plugins) {
           const runtime = services.mcpRuntime;

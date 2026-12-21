@@ -12,6 +12,9 @@ it already exists.
 
 | Need | Owner |
 | --- | --- |
+| Classifying approval requirements from action risk and run provenance | `decideActionApproval` in `src/shared/utils/actionRiskPolicy.ts`; capability owners supply the risk evidence and trusted run provenance |
+| Action approvals scoped to one running task | `ActionApprovalGate` in `src/backend/services/actionApproval`; callers supply a capability-specific scope key and record a grant only after revalidating the target |
+| Whether a distribution enables Android Phone Control | `isAndroidApkPhoneControlEnabled` in `src/shared/utils/distributionCapabilities.ts`; Expo config emits the flag and the native module adapter also verifies the module is linked |
 | Pure within-array reordering | `reorderLocally` in `src/shared/utils/reorder.ts`; the frontend `data/utils/reorder.ts` entry re-exports it alongside query-cache ordering helpers |
 | Parse JSON with an explicit success or error result | `safeParseJson` in `src/shared/utils/safeParseJson.ts`; callers own schema validation and domain errors |
 | Installed-package updates | `appUpdate` in `src/backend/services/appUpdate`; app-shell `appUpdate` owns the update dialog, cold-start offer and entry state |
@@ -100,6 +103,22 @@ it already exists.
 Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScript), `expo-crypto`
 (random bytes and native digests), `fflate` (ZIP and deflate), and `yaml`.
 
+### Android device surfaces and Phone Control
+
+`modules/system-integration` owns general Android device integration. If it gains independent
+callers for settings navigation, it may expose app details, the standard battery optimization
+list, and OEM background or autostart settings as Play-safe intents. Phone Control currently
+owns those setup entry points through its APK-only driver. Accessibility, overlays, battery
+exemption requests, and shell-assisted permission recovery stay in `modules/phone-control`.
+The operator owns task execution and consumes checked observations and action results through
+that driver.
+
+The device-local app block list applies before launch and dispatch. The native accessibility
+service checks the window owner before collecting its UI tree. Full-display capture checks
+other visible windows too. The bridge rechecks the window before returning a screenshot and
+discards frames it cannot verify. The Phone Control runtime checks window events and the
+package returned with each snapshot before passing content to the model or preview.
+
 ## Frontend
 
 | Need | Owner |
@@ -135,6 +154,7 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | Conditional content and active indicators | `Presence` for mount and unmount and `useBreathingOpacity` for active progress, both from `@cherrystudio/ui/motion` |
 | Live motion preferences | `useLiveReducedMotion` and `useAmbientMotion` from `@cherrystudio/ui/motion-preferences` track system changes. Product imports of Reanimated's `useReducedMotion` are blocked. |
 | Image zoom and translation bounds | CherryUI `ZoomableImage` and `AnnotatedImage` own clipping, gesture priority, resets and image-space hit testing. Features supply host insets and handle edits. |
+| Screen previews and gesture targets | CherryUI `FloatingPreviewDock` follows the composer and hosts preview actions. `GestureTargetPreview` draws taps and swipes in the screenshot's display coordinates. |
 | Before-and-after text previews | `TextChangePreview` in `src/frontend/components/TextChangePreview` supplies localized question and skill labels to CherryUI `TextChange` |
 | Semantic hardware-tiered haptic feedback | `@cherrystudio/ui/haptics` in `packages/ui/src/haptics.ts` (`haptics`, `triggerHaptic`, `setHapticsEnabled`, `cancelHaptics`, `getHapticsHardwareTier`); pure policy/rhythm engine in `packages/ui/src/haptics/`, optional Android motor probe in `modules/system-integration/haptics.ts`, and preference/conversation observers in `src/frontend/appShell/haptics`; see [Haptics System](./haptics-system.md) |
 | File/folder row presentation and path navigation | CherryUI `FileBrowserRow` and `Breadcrumbs`, shared by library folders and SSH files; callers own local or remote identities and file operations |

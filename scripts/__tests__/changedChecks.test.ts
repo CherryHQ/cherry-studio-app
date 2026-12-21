@@ -151,6 +151,7 @@ describe('registered patch coverage', () => {
 describe('planChangedChecks', () => {
   it.each([
     ['index.ts', 'entry.test.ts'],
+    ['eas.json', 'distributeBranchTest.test.ts'],
     ['metro.config.js', 'entry.test.ts'],
     ['packages/mobile-skills/skills/cherry-office/SKILL.md', 'cherryOffice.test.ts'],
     ['packages/mobile-skills/skills/cherry-html/references/dashboard.md', 'cherryHtml.test.ts'],
@@ -164,6 +165,11 @@ describe('planChangedChecks', () => {
     ['src/frontend/styles/global.css', 'tokens.test.ts'],
     ['modules/crash-reporting/ios/CrashReportingModule.swift', 'reportingGates.test.ts'],
     ['modules/crash-reporting/android/build.gradle', 'sdkVersions.test.ts'],
+    ['modules/phone-control/android/src/main/AndroidManifest.xml', 'nativeContract.test.ts'],
+    [
+      'modules/phone-control/android/src/main/java/expo/modules/phonecontrol/PhoneControlModule.kt',
+      'nativeContract.test.ts',
+    ],
     ['modules/system-integration/ios/ContinuedProcessing.swift', 'continuedProcessing.test.ts'],
     ['modules/health-access/ios/HealthAccessModule.swift', 'authorizationPresenter.test.ts'],
     ['scripts/withSystemIntegration.js', 'shareExtensionSources.test.ts'],

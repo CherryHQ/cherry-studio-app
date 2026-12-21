@@ -1,0 +1,8 @@
+{
+  "name": "@cherrystudio/phone-control",
+  "version": "1.0.0",
+  "description": "Android phone control for Cherry Mobile",
+  "main": "index.ts",
+  "private": true,
+  "license": "UNLICENSED"
+}

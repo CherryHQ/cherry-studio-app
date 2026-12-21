@@ -48,6 +48,8 @@ export interface PermissionsModule {
   openSystemSettings(permission?: DevicePermission): Promise<void>;
   /** Best-effort iOS prompt preparation when supported; completion is not a permission grant. */
   requestLocalNetworkAccess(signal?: AbortSignal): Promise<void>;
+  /** Android versions before API 33 do not require a notification runtime permission. */
+  requestAndroidNotificationAccess(signal?: AbortSignal): Promise<boolean>;
   /** Explicit user request, including a retry when the system allows one. */
   requestNotificationPermission(signal?: AbortSignal): Promise<NotificationPermissionStatusLike>;
   /** Legacy Android public Downloads writer only. */

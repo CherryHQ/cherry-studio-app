@@ -381,6 +381,11 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
     tests: ['modules/crash-reporting/__tests__/sdkVersions.test.ts'],
   },
   {
+    description: 'Android Phone Control native contract',
+    matches: (filePath) => filePath.startsWith('modules/phone-control/android/'),
+    tests: ['modules/phone-control/__tests__/nativeContract.test.ts'],
+  },
+  {
     description: 'Play billing lifecycle and offers',
     matches: (filePath) =>
       filePath ===
@@ -563,6 +568,7 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
     matches: (filePath) =>
       filePath === 'app.json' || filePath === 'app.config.ts' || filePath === 'eas.json',
     tests: [
+      'scripts/__tests__/distributeBranchTest.test.ts',
       'scripts/__tests__/publishUpdate.test.ts',
       'scripts/__tests__/releaseLocalBuild.test.ts',
       'scripts/__tests__/uploadIosSymbols.test.ts',

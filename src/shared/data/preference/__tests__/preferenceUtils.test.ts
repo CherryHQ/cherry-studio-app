@@ -169,6 +169,14 @@ test('toolbar ordering is a portable, inheritable preference with the standard d
   expect(DEVICE_LOCAL_PREFERENCE_KEYS).not.toContain(key);
 });
 
+test('Phone Control app blocks are device-local and default to an empty list', () => {
+  const key = 'feature.phone_control.blocked_packages';
+  expect(isPreferenceKey(key)).toBe(true);
+  expect(getDefaultValue(key)).toEqual([]);
+  expect(DEVICE_LOCAL_PREFERENCE_KEYS).toContain(key);
+  expect(INHERITABLE_PREFERENCE_KEYS).not.toContain(key);
+});
+
 test.each(['ui.chat.background', 'ui.sidebar.background'] as const)(
   '%s stays local to its device and profile',
   (key) => {

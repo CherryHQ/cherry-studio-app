@@ -183,6 +183,14 @@ const permittedDependencyCases: ReadonlyArray<readonly [string, string]> = [
   ],
   ['src/backend/ai/agent/runtime/pi/piModelResolver.ts', "void import('expo/fetch');"],
   ['src/bootstrap/profile/probe.ts', "import '../runtime/diagnosticContext';"],
+  [
+    'src/app/(drawer)/(content)/(main)/(tabs)/tools/phone-control.tsx',
+    "export { PhoneControlToolScreen as default } from '@/frontend/features/plugin/builtinTool';",
+  ],
+  [
+    'src/frontend/features/chat/probe.ts',
+    "import { usePhoneControl } from '@/frontend/hooks/phoneControl';",
+  ],
 ];
 
 const generationPrivacyCases: ReadonlyArray<readonly [string, string]> = [

@@ -1,0 +1,83 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:tools="http://schemas.android.com/tools">
+  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+  <uses-permission
+    android:name="android.permission.WRITE_SECURE_SETTINGS"
+    tools:ignore="ProtectedPermissions" />
+
+  <queries>
+    <intent>
+      <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+    </intent>
+    <intent>
+      <action android:name="android.intent.action.MAIN" />
+      <category android:name="android.intent.category.LAUNCHER" />
+    </intent>
+    <intent>
+      <action android:name="android.intent.action.MAIN" />
+      <category android:name="android.intent.category.HOME" />
+    </intent>
+    <intent>
+      <action android:name="android.settings.SETTINGS" />
+    </intent>
+    <intent>
+      <action android:name="android.settings.APPLICATION_DEVELOPMENT_SETTINGS" />
+    </intent>
+    <package android:name="com.miui.securitycenter" />
+    <package android:name="com.miui.powerkeeper" />
+    <package android:name="com.coloros.safecenter" />
+    <package android:name="com.oplus.safecenter" />
+    <package android:name="com.oneplus.security" />
+    <package android:name="com.oplus.battery" />
+    <package android:name="com.coloros.oppoguardelf" />
+    <package android:name="com.iqoo.secure" />
+    <package android:name="com.vivo.permissionmanager" />
+    <package android:name="com.vivo.abe" />
+    <package android:name="com.hihonor.systemmanager" />
+    <package android:name="com.huawei.systemmanager" />
+    <package android:name="com.samsung.android.lool" />
+    <package android:name="com.samsung.android.sm_cn" />
+  </queries>
+
+  <application>
+    <activity
+      android:name=".PhoneVoiceActivity"
+      android:exported="false"
+      android:excludeFromRecents="true"
+      android:taskAffinity=""
+      android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+    <receiver android:name=".PairingCodeReceiver" android:exported="false" />
+    <receiver android:name=".PhoneControlBootReceiver" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED" />
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+        <action android:name="android.intent.action.USER_UNLOCKED" />
+      </intent-filter>
+    </receiver>
+    <provider
+      android:name=".HelperHandoffProvider"
+      android:authorities="${applicationId}.phonecontrol.handoff"
+      android:exported="true"
+      android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+    <service
+      android:name=".PhoneControlAccessibilityService"
+      android:label="@string/phone_control_service_label"
+      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+      android:exported="true">
+      <intent-filter>
+        <action android:name="android.accessibilityservice.AccessibilityService" />
+      </intent-filter>
+      <meta-data
+        android:name="android.accessibilityservice"
+        android:resource="@xml/phone_control_accessibility_service" />
+    </service>
+  </application>
+</manifest>

@@ -157,6 +157,17 @@ export class DevicePermissions implements PermissionsModule {
     return this.runWithSystemPrompt(() => this.requestPermissions(unique, signal, options), signal);
   }
 
+  async requestAndroidNotificationAccess(signal?: AbortSignal): Promise<boolean> {
+    if (Platform.OS !== 'android') return false;
+    if (Number(Platform.Version) < 33) return true;
+    return this.runWithSystemPrompt(async () => {
+      const permission = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
+      if (await PermissionsAndroid.check(permission)) return true;
+      signal?.throwIfAborted();
+      return (await PermissionsAndroid.request(permission)) === PermissionsAndroid.RESULTS.GRANTED;
+    }, signal);
+  }
+
   requestLocalNetworkAccess(signal?: AbortSignal): Promise<void> {
     return this.runWithSystemPrompt(async () => {
       // The app targets Android SDK 36, where INTERNET already grants local access.

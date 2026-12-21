@@ -33,6 +33,7 @@ import {
   SKILL_ACTIVE_MAX_ENTRIES,
   type SkillActivation,
 } from '@/shared/data/types/skill';
+import { type ActionRunProvenance, UNKNOWN_RUN_PROVENANCE } from '@/shared/utils/actionRiskPolicy';
 import type { AppLanguage } from '@/shared/utils/languages';
 
 import {
@@ -151,6 +152,8 @@ export type TurnPreparationDependencies = {
 
 /** Everything the Host needs to reserve and execute a turn, frozen before the first write. */
 export type TurnPlan = {
+  /** In-memory only. A restored process cannot establish who is attending a turn. */
+  provenance?: ActionRunProvenance;
   agent: AgentDefinition;
   /** Captured before tools resolve; subsequent Session switches do not alter this turn. */
   workspaceFolderId?: string;
@@ -279,6 +282,7 @@ export type TurnScope = {
   /** Deferred tool names to expose eagerly in the turn's first round. */
   primedTools?: readonly string[];
   recovering?: boolean;
+  provenance?: ActionRunProvenance;
   liveSkills?: LiveTurnSkills;
 };
 
@@ -536,7 +540,7 @@ export async function prepareInitialTurn(
   dependencies: TurnPreparationDependencies,
   parsed: AgentStartSessionInput,
   signal: AbortSignal,
-  scope: Pick<TurnScope, 'readOnlyTools'> = {},
+  scope: Pick<TurnScope, 'readOnlyTools' | 'provenance'> = {},
 ): Promise<TurnPlan> {
   const documentParserMode = dependencies.documentParserMode();
   const configuredAgent = await raceAbort(
@@ -641,7 +645,11 @@ export async function prepareQueuedTurn(
   workspaceFolderId?: string | null,
   scope: Pick<
     TurnScope,
-    'delegated' | 'readOnlyTools' | 'authorizedFileEntryIds' | 'inheritedFileEntryIds'
+    | 'delegated'
+    | 'readOnlyTools'
+    | 'authorizedFileEntryIds'
+    | 'inheritedFileEntryIds'
+    | 'provenance'
   > = {},
 ): Promise<TurnPlan> {
   const { session, configuredAgent } = await loadTurnAgent(
@@ -727,6 +735,7 @@ export async function prepareQueuedTurn(
   const documentParserMode = dependencies.documentParserMode();
   const basePlan = {
     agent,
+    provenance: turnProvenance(scope),
     ...(session.workspaceFolderId ? { workspaceFolderId: session.workspaceFolderId } : {}),
     documentParserMode,
     hasMessages: true,
@@ -827,6 +836,15 @@ const MINIMAL_MODE_TOOL_NAMES = new Set([WEB_SEARCH_TOOL_NAME, WEB_FETCH_TOOL_NA
 
 function isMinimalModeTool(tool: RuntimeTool): boolean {
   return tool.ref.source === 'builtin' && MINIMAL_MODE_TOOL_NAMES.has(tool.ref.capabilityId);
+}
+
+function turnProvenance(scope: TurnScope): ActionRunProvenance {
+  return (
+    scope.provenance ??
+    (scope.recovering || scope.delegated
+      ? UNKNOWN_RUN_PROVENANCE
+      : { origin: 'ui', attendance: 'interactive' })
+  );
 }
 
 export async function prepareResolvedTurn(
@@ -995,6 +1013,7 @@ export async function prepareResolvedTurn(
         systemTools = await raceAbort(
           dependencies.systemCapabilities.getTools({
             sessionId: parsed.sessionId,
+            provenance: turnProvenance(scope),
             workspaceFolderId: session.workspaceFolderId ?? null,
             agentId: agent.id,
             delegated: scope.delegated,
@@ -1266,6 +1285,7 @@ export async function prepareResolvedTurn(
 
   return {
     agent,
+    provenance: turnProvenance(scope),
     ...(session.workspaceFolderId ? { workspaceFolderId: session.workspaceFolderId } : {}),
     documentParserMode,
     hasMessages: storedTurnContext.hasMessages,

@@ -21,7 +21,7 @@ jest.mock('@/backend/services/appUpdate/runningUpdate', () => ({
 }));
 
 const mockBackend = { kind: 'backend' };
-const mockAgentHostDependencies = { configureVoice: jest.fn() };
+const mockAgentHostDependencies = { configureVoice: jest.fn(), configurePhoneControl: jest.fn() };
 const mockDataApiDependencies = { kind: 'data-api-dependencies' };
 const mockDataApi = { kind: 'data-api' };
 const mockDataApiHandlers = { kind: 'handlers' };
@@ -392,6 +392,7 @@ describe('createAppBootstrapRuntime', () => {
         { id: 'systemEntry', backup: 'tracked', dispose: 'beforeHost' },
         { id: 'skills', backup: 'tracked', dispose: 'beforeHost' },
         { id: 'painting', backup: 'tracked', dispose: 'none' },
+        { id: 'phoneControl', backup: 'none', dispose: 'beforeHost' },
         { id: 'voice', backup: 'none', dispose: 'beforeHost' },
         { id: 'appUpdate', backup: 'none', dispose: 'beforeHost' },
         { id: 'agentTemplates', backup: 'none', dispose: 'beforeHost' },
@@ -452,6 +453,8 @@ describe('createAppBootstrapRuntime', () => {
       const agent = runtime.backend.agent;
       const ssh = runtime.backend.ssh;
       const cloud = runtime.backend.cloud;
+      const phoneControl = runtime.backend.phoneControl;
+      expect(phoneControl).toBe(runtime.backend.phoneControl);
       for (const name of postReadyServices) expect(get).not.toHaveBeenCalledWith(name);
       expect(cloud).toBeDefined();
 
@@ -466,6 +469,8 @@ describe('createAppBootstrapRuntime', () => {
       expect(agent.getSessionStatusIds()).toEqual(['session']);
       expect(mockAgent.configureSkills).toHaveBeenCalledTimes(1);
       expect(mockAgentHostDependencies.configureVoice).toHaveBeenCalledTimes(1);
+      expect(mockAgentHostDependencies.configurePhoneControl).toHaveBeenCalledTimes(1);
+      expect(get).not.toHaveBeenCalledWith('ScreenAwakeRuntime');
     } finally {
       await runtime.dispose();
     }

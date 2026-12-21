@@ -29,6 +29,7 @@ import { fileContent } from '@/backend/services/file/fileContent';
 import { createJsSandbox, type JsSandbox } from '@/backend/services/jsSandbox';
 import { paintingFileStorage } from '@/backend/services/paintings/paintingFileStorage';
 import { devicePermissions } from '@/backend/services/permissions';
+import type { PhoneControlToolPort } from '@/backend/services/phoneControl';
 import type { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
 import {
   canRequestDevicePermission,
@@ -51,6 +52,7 @@ import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispa
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import type { WebSearchCapability } from '@/shared/data/types/webSearch';
+import { type ActionRunProvenance, UNKNOWN_RUN_PROVENANCE } from '@/shared/utils/actionRiskPolicy';
 import { resolveAvatarMotionModelSupport } from '@/shared/utils/avatarMotionSupport';
 
 import { managedFileResolver, type TurnToolResources } from '../resources/managedFileResolver';
@@ -100,6 +102,7 @@ export type SystemCapabilitySource = {
   getTools(input: {
     workspaceFolderId?: string | null;
     sessionId?: string;
+    provenance?: ActionRunProvenance;
     agentId?: string;
     /** Delegated subagents omit main-conversation capabilities without querying their backends. */
     delegated?: boolean;
@@ -118,6 +121,7 @@ export type SystemCapabilitySource = {
 export type SystemCapabilitySourceDependencies = DeviceToolDependencies & {
   webSearch: SystemCapabilityServices['webSearch'];
   voice?: Pick<VoiceModule, 'getReadyTranscriptionEngine' | 'transcribeAudio'>;
+  phoneControl?: PhoneControlToolPort;
   agents: AgentManagementData;
   skillLibrary: Pick<AgentGlobalSkillService, 'list' | 'countLibrary'>;
   trash: FileLibraryTrashAccess;
@@ -140,6 +144,7 @@ export type SystemCapabilitySourceDependencies = DeviceToolDependencies & {
 export type SystemCapabilityServices = {
   mcpManagement?: McpManagementAccess;
   voice?: Pick<VoiceModule, 'getReadyTranscriptionEngine' | 'transcribeAudio'>;
+  phoneControl?: PhoneControlToolPort;
   ssh?: SshToolAccess;
   desktopDispatch?: DesktopDispatchAccess;
   ai: PaintingToolDependencies['ai'];
@@ -183,6 +188,7 @@ export function createSystemCapabilitySource(
     async getTools({
       workspaceFolderId,
       sessionId,
+      provenance = UNKNOWN_RUN_PROVENANCE,
       agentId,
       delegated,
       askUser,
@@ -222,6 +228,8 @@ export function createSystemCapabilitySource(
         readContent,
         deviceDeps: { devicePermissions: deps.devicePermissions },
         sessionId,
+        model,
+        provenance,
         delegated: Boolean(delegated),
         dispatchedDesktopSessions: dispatchedDesktopSessions ?? [],
       });
@@ -435,6 +443,7 @@ function resolveDependencies(
 ): SystemCapabilitySourceDependencies {
   return {
     voice: overrides.voice ?? services.voice,
+    phoneControl: overrides.phoneControl ?? services.phoneControl,
     agents: overrides.agents ?? agentService,
     skillLibrary: overrides.skillLibrary ?? agentGlobalSkillService,
     trash: overrides.trash ?? services.trash,

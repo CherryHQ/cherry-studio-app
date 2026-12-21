@@ -41,6 +41,7 @@
           "@cherrystudio/mermaid-webview",
           "@cherrystudio/mobile-skills",
           "@cherrystudio/pdf-text-extractor",
+          "@cherrystudio/phone-control",
           "@cherrystudio/ssh",
           "@cherrystudio/store-billing",
           "@cherrystudio/system-integration",

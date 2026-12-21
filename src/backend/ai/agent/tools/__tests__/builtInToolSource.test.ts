@@ -2,6 +2,7 @@ import type { PreferenceService } from '@/backend/data/PreferenceService';
 import { fileLibraryService } from '@/backend/data/services/FileLibraryService';
 import { fileContent } from '@/backend/services/file/fileContent';
 import type { JsSandbox } from '@/backend/services/jsSandbox';
+import { createPhoneControl } from '@/backend/services/phoneControl';
 import { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
 import {
   HEALTH_PERMISSION_SCOPES,
@@ -19,7 +20,9 @@ import { BUILT_IN_TOOL_DESCRIPTORS } from '@/shared/data/types/builtInTool';
 import { FileEntrySchema } from '@/shared/data/types/file';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import type { SshTarget } from '@/shared/data/types/ssh';
+import type { ActionRunProvenance } from '@/shared/utils/actionRiskPolicy';
 
+import * as phoneControlBridge from '../../../../../../modules/phone-control';
 import type { TurnToolResources } from '../../resources/managedFileResolver';
 import { managedFileResolver } from '../../resources/managedFileResolver';
 import type { RuntimeModel, RuntimeTool } from '../../runtime';
@@ -131,6 +134,177 @@ describe('createSystemCapabilitySource', () => {
           engine === 'deepseek' ? 'sent to DeepSeek' : 'on-device',
         );
       } else expect(tool).toBeUndefined();
+    },
+  );
+
+  test('offers Phone Control only with the APK native bridge, preference and execution port', async () => {
+    const available = jest
+      .spyOn(phoneControlBridge, 'isPhoneControlAvailable')
+      .mockReturnValue(true);
+    const phoneControl: NonNullable<SystemCapabilityServices['phoneControl']> = {
+      listApps: jest.fn(),
+      runTask: jest.fn().mockResolvedValue({ status: 'completed', summary: 'Verified', steps: [] }),
+    };
+    const android = {
+      platform: 'android',
+      phoneControl,
+      sessionId: 'conversation',
+      provenance: { origin: 'ui', attendance: 'interactive' },
+    } as const;
+    const phoneTools = (tools: readonly RuntimeTool[]) =>
+      tools.filter((tool) => tool.providerName.startsWith('phone_'));
+    expect(phoneTools(await resolve({}, android))).toEqual([]);
+    expect(
+      phoneTools(await resolve({ phoneControlEnabled: true }, { platform: 'android' })),
+    ).toEqual([]);
+    expect(
+      phoneTools(await resolve({ phoneControlEnabled: true }, { ...android, platform: 'ios' })),
+    ).toEqual([]);
+
+    available.mockClear();
+    expect(
+      phoneTools(await resolve({ phoneControlEnabled: true }, { ...android, delegated: true })),
+    ).toEqual([]);
+    expect(available).not.toHaveBeenCalled();
+    available.mockReturnValueOnce(false);
+    expect(phoneTools(await resolve({ phoneControlEnabled: true }, android))).toEqual([]);
+    const tools = phoneTools(await resolve({ phoneControlEnabled: true }, android));
+    expect(
+      tools.map(({ providerName, approval, effect, autoApprovalEligible }) => [
+        providerName,
+        approval,
+        effect,
+        autoApprovalEligible,
+      ]),
+    ).toEqual([
+      ['phone_list_apps', 'auto', 'read', true],
+      ['phone_run_task', 'auto', 'write', false],
+    ]);
+    const signal = new AbortController().signal;
+    const runTask = tools.find((tool) => tool.providerName === 'phone_run_task')!;
+    expect(runTask.requiresApproval?.({})).toBe(false);
+    await expect(
+      runTask.execute({
+        input: {
+          goal: 'Check the weather',
+          operation: { type: 'operate' },
+          package_name: 'com.example.weather',
+        },
+        turnId: 'turn',
+        toolCallId: 'phone-call',
+        signal,
+      }),
+    ).resolves.toEqual({
+      value: { status: 'completed', summary: 'Verified', steps: [] },
+      artifacts: [],
+    });
+    expect(phoneControl.runTask).toHaveBeenCalledWith(
+      {
+        goal: 'Check the weather',
+        targetPackageName: 'com.example.weather',
+        model: MODEL,
+        provenance: { origin: 'ui', attendance: 'interactive' },
+        conversationId: 'conversation',
+        maxSteps: 12,
+      },
+      signal,
+    );
+  });
+
+  test.each([
+    { provenance: { origin: 'remote', attendance: 'interactive' }, label: 'Send' },
+    { provenance: { origin: 'ui', attendance: 'unattended' }, label: '' },
+    { provenance: undefined, label: 'Send' },
+  ] as const)(
+    'denies a sensitive phone action before review or dispatch with provenance $provenance',
+    async ({ provenance, label }) => {
+      const native = phoneControlBridge.getPhoneControl();
+      const check = await native.getSelfCheck();
+      const performAction = jest.fn();
+      jest.spyOn(phoneControlBridge, 'isPhoneControlAvailable').mockReturnValue(true);
+      jest.spyOn(phoneControlBridge, 'getPhoneControl').mockReturnValue({
+        ...native,
+        getSelfCheck: async () => ({
+          ...check,
+          platformSupported: true,
+          accessibilityEnabled: true,
+          canDispatchTouch: true,
+        }),
+        captureState: async () => ({
+          displayId: 0,
+          packageName: 'com.example.mail',
+          width: 360,
+          height: 640,
+          capturedAt: 1,
+          screenshotBase64: 'aW1hZ2U=',
+          uiTree: [
+            {
+              index: 0,
+              text: label,
+              clickable: true,
+              editable: false,
+              scrollable: false,
+              bounds: { left: 0, top: 0, right: 100, bottom: 50 },
+              center: { x: 50, y: 25 },
+            },
+          ],
+        }),
+        performAction,
+      });
+      const values = { ...PreferenceDefaults, 'feature.phone_control.enabled': true };
+      const phone = createPhoneControl({
+        preference: {
+          get: async (key) => values[key],
+          readCached: (key) => values[key],
+          subscribeChange: () => () => jest.fn(),
+        },
+        screenAwake: { acquire: () => ({ release: jest.fn() }) },
+        keepAlive: { acquire: () => ({ release: jest.fn() }) },
+        prepareDecision: async () => async () => ({
+          type: 'action',
+          action: { type: 'tap', x: 50, y: 25 },
+          description: 'Tap the control',
+        }),
+      });
+      const runTask = jest.spyOn(phone.tools, 'runTask');
+      const review = jest.fn();
+      phone.module.subscribe(() => {
+        const pending = phone.module.getSnapshot().pendingConfirmation;
+        if (pending) {
+          review();
+          void phone.module.respondToConfirmation(pending.id, 'deny');
+        }
+      });
+      try {
+        const tools = await resolve(
+          { phoneControlEnabled: true },
+          {
+            platform: 'android',
+            phoneControl: phone.tools,
+            provenance,
+          },
+        );
+        const tool = tools.find(({ providerName }) => providerName === 'phone_run_task')!;
+        expect(tool.requiresApproval?.({})).toBe(true);
+        await expect(
+          tool.execute({
+            input: { goal: 'Check a draft', operation: { type: 'operate' } },
+            signal: new AbortController().signal,
+            toolCallId: 'phone-call',
+            turnId: 'turn',
+          }),
+        ).resolves.toMatchObject({ value: { status: 'action_denied', steps: [] } });
+        expect(runTask).toHaveBeenCalledWith(
+          expect.objectContaining({
+            provenance: provenance ?? { origin: 'unknown', attendance: 'unattended' },
+          }),
+          expect.any(AbortSignal),
+        );
+        expect(review).not.toHaveBeenCalled();
+        expect(performAction).not.toHaveBeenCalled();
+      } finally {
+        await phone.dispose();
+      }
     },
   );
 
@@ -1591,7 +1765,7 @@ describe('createSystemCapabilitySource', () => {
         platform: 'ios',
       },
     );
-    const tools = await source.getTools({
+    const iosTools = await source.getTools({
       sessionId: 'session-1',
       acceptsImages: true,
       askUser: noAskUser,
@@ -1604,7 +1778,12 @@ describe('createSystemCapabilitySource', () => {
         messageRef: null,
       }),
     });
-
+    jest.spyOn(phoneControlBridge, 'isPhoneControlAvailable').mockReturnValue(true);
+    const androidTools = await resolve(
+      { phoneControlEnabled: true },
+      { platform: 'android', phoneControl: { listApps: jest.fn(), runTask: jest.fn() } },
+    );
+    const tools = [...iosTools, ...androidTools];
     const actualNames = new Set(tools.map((tool) => tool.providerName));
     const expectedNames = new Set(BUILT_IN_TOOL_DESCRIPTORS.map((d) => d.capabilityId));
     expect(actualNames).toEqual(expectedNames);
@@ -1618,6 +1797,7 @@ type Scenario = {
   deviceAccess?: Partial<Record<DevicePermissionScope, SystemPermissionState>>;
   jsSandbox?: JsSandbox;
   paintingModel?: ConfiguredPaintingModel | null;
+  phoneControlEnabled?: boolean;
   supportsToolCalling?: boolean;
   voice?: SystemCapabilitySourceDependencies['voice'];
   resolveServiceIdentity?: SystemCapabilitySourceDependencies['webSearch']['resolveServiceIdentity'];
@@ -1631,6 +1811,9 @@ async function resolve(
     askUser?: AskUserQuestion;
     platform?: string;
     ssh?: SystemCapabilityServices['ssh'];
+    phoneControl?: SystemCapabilityServices['phoneControl'];
+    provenance?: ActionRunProvenance;
+    delegated?: boolean;
     mcpManagement?: SystemCapabilityServices['mcpManagement'];
     sessionId?: string;
     documentParserMode?: DocumentParserMode;
@@ -1648,6 +1831,8 @@ async function resolve(
   );
   return source.getTools({
     sessionId: options.sessionId,
+    delegated: options.delegated,
+    ...(options.provenance && { provenance: options.provenance }),
     acceptsImages: options.acceptsImages ?? true,
     askUser: options.askUser ?? noAskUser,
     documentParserMode: options.documentParserMode ?? 'builtin',
@@ -1698,6 +1883,7 @@ function dependencies(scenario: Scenario): Partial<SystemCapabilitySourceDepende
     } as unknown as SystemCapabilitySourceDependencies['painting'],
     preference: {
       get: jest.fn(async (key: string) => {
+        if (key === 'feature.phone_control.enabled') return scenario.phoneControlEnabled ?? false;
         if (key === 'chat.web_search.default_search_keywords_provider') {
           return scenario.webSearchProviders?.searchKeywords ? 'tavily' : null;
         }
@@ -1728,7 +1914,13 @@ function paintingModel(): ConfiguredPaintingModel {
       modelId: 'gpt-image-1',
       name: 'Image',
       capabilities: ['image-generation'],
-      imageGeneration: { modes: { generate: { supports: {} } } },
+      imageGeneration: {
+        modes: {
+          generate: {
+            supports: { background: { type: 'enum', options: ['opaque', 'transparent'] } },
+          },
+        },
+      },
       supportsStreaming: false,
       isEnabled: true,
       isHidden: false,

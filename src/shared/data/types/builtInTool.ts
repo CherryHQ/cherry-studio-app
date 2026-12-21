@@ -52,8 +52,8 @@ type BuiltInToolSpec = {
   effect?: 'read';
   /**
    * False keeps main-conversation capabilities (app configuration, global library structure writes,
-   * SSH, desktop dispatch, and direct user questions) out of delegated subagents. Absent means
-   * delegatable.
+   * SSH, desktop dispatch, phone control, and direct user questions) out of delegated subagents.
+   * Absent means delegatable.
    */
   delegatable?: boolean;
   /** Host system prompt groups derived from this tool's presence in the active snapshot. */
@@ -200,6 +200,12 @@ export const BUILT_IN_TOOL_CATALOG = {
   location_get_current: spec('auto', {
     permissionScopes: ['location.read'],
     effect: 'read',
+  }),
+  phone_list_apps: spec('auto', { platforms: ['android'], effect: 'read', delegatable: false }),
+  phone_run_task: spec('auto', {
+    platforms: ['android'],
+    autoApprovalEligible: false,
+    delegatable: false,
   }),
   [WEB_SEARCH_TOOL_NAME]: spec('auto', {
     requiresWebSearchCapability: 'searchKeywords',

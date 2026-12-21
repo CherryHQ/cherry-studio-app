@@ -16,6 +16,7 @@ import {
   type DocumentParserMode,
   type OcrEngine,
 } from '@/shared/contracts/fileAttachment';
+import type { PhoneControlMode } from '@/shared/contracts/phoneControl';
 import type { ChatBackground, SidebarBackground } from '@/shared/contracts/profile';
 import {
   DEFAULT_DEEPSEEK_SPEECH_VOICE,
@@ -130,6 +131,14 @@ export interface PreferenceSchema {
   'desktop.dispatch.last_target': DesktopDispatchLastTarget | null;
 
   'feature.paintings.default_model_id': string | null;
+  'feature.phone_control.enabled': boolean;
+  'feature.phone_control.blocked_packages': string[];
+  'feature.phone_control.mode': PhoneControlMode;
+  'feature.phone_control.vision_model_id': string | null;
+  'feature.phone_control.confirm_sensitive_actions': boolean;
+  'feature.phone_control.keep_screen_awake': boolean;
+  'feature.phone_control.floating_capsule_enabled': boolean;
+  'feature.phone_control.companion_enabled': boolean;
   'feature.translate.model_id': string | null;
   /** Null disables voice input and keeps the composer's send action. */
   'feature.voice.dictation_engine': VoiceEngineId | null;
@@ -206,6 +215,14 @@ export const PreferenceDefaults = {
   'desktop.dispatch.last_target': null,
 
   'feature.paintings.default_model_id': null,
+  'feature.phone_control.enabled': false,
+  'feature.phone_control.blocked_packages': [],
+  'feature.phone_control.mode': 'foreground_accessibility',
+  'feature.phone_control.vision_model_id': null,
+  'feature.phone_control.confirm_sensitive_actions': true,
+  'feature.phone_control.keep_screen_awake': true,
+  'feature.phone_control.floating_capsule_enabled': true,
+  'feature.phone_control.companion_enabled': false,
   'feature.translate.model_id': null,
   'chat.deepseek.safety_check': false,
   'feature.voice.dictation_engine': null,
@@ -284,6 +301,20 @@ export const PREFERENCE_LIFECYCLE = {
   'desktop.dispatch.last_target': { inherit: 'never', restore: 'keepDeviceValue' },
 
   'feature.paintings.default_model_id': { inherit: 'never', restore: 'portable' },
+  'feature.phone_control.enabled': { inherit: 'never', restore: 'keepDeviceValue' },
+  'feature.phone_control.blocked_packages': { inherit: 'never', restore: 'keepDeviceValue' },
+  'feature.phone_control.mode': { inherit: 'never', restore: 'keepDeviceValue' },
+  'feature.phone_control.vision_model_id': { inherit: 'never', restore: 'keepDeviceValue' },
+  'feature.phone_control.confirm_sensitive_actions': {
+    inherit: 'never',
+    restore: 'keepDeviceValue',
+  },
+  'feature.phone_control.keep_screen_awake': { inherit: 'never', restore: 'keepDeviceValue' },
+  'feature.phone_control.floating_capsule_enabled': {
+    inherit: 'never',
+    restore: 'keepDeviceValue',
+  },
+  'feature.phone_control.companion_enabled': { inherit: 'never', restore: 'keepDeviceValue' },
   'feature.translate.model_id': { inherit: 'never', restore: 'portable' },
   'feature.voice.dictation_engine': { inherit: 'never', restore: 'keepDeviceValue' },
   'feature.voice.dictation_language': { inherit: 'never', restore: 'portable' },
