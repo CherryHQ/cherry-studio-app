@@ -1,5 +1,5 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import { useState } from 'react';
+import { createContext, use, useState, type PropsWithChildren } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 
 import { BottomSheet } from '../../bottom-sheet';
@@ -191,6 +191,13 @@ export function MessagePartToolGroup({
   );
 }
 
+const InToolDetail = createContext(false);
+
+/** An external summary already opened the detail sheet. Reuse the tool's content directly. */
+export function MessagePartToolContent({ children }: PropsWithChildren) {
+  return <InToolDetail value>{children}</InToolDetail>;
+}
+
 export function MessagePartTool({
   children,
   detailTitle,
@@ -204,6 +211,7 @@ export function MessagePartTool({
   titleAnimation,
 }: MessagePartToolProps) {
   const [isOpen, setIsOpen] = useState(false);
+  if (use(InToolDetail)) return <InToolDetail value={false}>{children}</InToolDetail>;
 
   return (
     <View className="gap-1.5">

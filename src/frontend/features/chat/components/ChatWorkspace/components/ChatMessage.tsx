@@ -29,6 +29,7 @@ import { ChatShareSelectionRow } from '../../../share/ChatShareControls';
 import { useIsChatShareSelecting } from '../../../share/chatShareSelection';
 import { useAssistantMessageActions } from '../context/AssistantMessageActionsProvider';
 import type { ChatSubscriptionPrompt } from '../context/ChatMessageRowContext';
+import { formatMessageCreatedAt } from '../messageTimestamps';
 import { MessageTranslationContent } from '../translation/MessageTranslation';
 import { AssistantMessageToolbar } from './AssistantMessageToolbar';
 import { MessageAnswerGroup } from './MessageAnswerGroup';
@@ -252,24 +253,6 @@ function UserMessageFooter({
       {showToolbar ? <UserMessageToolbar message={message} /> : null}
     </MessageActions.User>
   );
-}
-
-function formatMessageCreatedAt(createdAt: string | undefined): string | undefined {
-  if (!createdAt) {
-    return undefined;
-  }
-
-  const date = new Date(createdAt);
-  if (Number.isNaN(date.getTime())) {
-    return undefined;
-  }
-
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  const hour = String(date.getHours()).padStart(2, '0');
-  const minute = String(date.getMinutes()).padStart(2, '0');
-
-  return `${month}/${day} ${hour}:${minute}`;
 }
 
 export const ChatMessage = memo(function ChatMessage({

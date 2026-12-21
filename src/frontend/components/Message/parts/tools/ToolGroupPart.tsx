@@ -11,6 +11,7 @@ import { getBuiltInToolDisplay } from './builtInTool/builtInToolDisplay';
 import { getToolActivityTitle } from './toolActivityTitle';
 import {
   deriveToolGroupSummary,
+  getPreparationStatusKey,
   getToolDisplayState,
   getToolName,
   hasFileWriteIssue,
@@ -29,19 +30,6 @@ type ToolGroupPartProps = {
   onExpandedChange: (expanded: boolean) => void;
   tools: readonly ToolMessagePart[];
 };
-
-function getPreparationStatusKey(part: ToolMessagePart) {
-  const name = getToolName(part);
-  if (part.state === 'input-streaming') {
-    if (name === 'write_file') return 'chat.builtinTool.file.generating';
-    return ['codemode', 'run_js', 'run_office_script'].includes(name)
-      ? 'chat.tool.preparingScript'
-      : 'chat.tool.preparingInput';
-  }
-  if (part.executionState === 'pending') return 'chat.tool.inputReady';
-  if (name === 'write_file') return 'chat.builtinTool.file.writing';
-  return undefined;
-}
 
 /** Keep the lightweight summary visible; tool detail readers only mount after a press. */
 export const ToolGroupPart = memo(

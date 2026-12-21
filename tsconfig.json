@@ -41,6 +41,7 @@
     ".context",
     "android",
     "ios",
+    "modules/nsh-transcript/renderer",
     "packages/ai-runtime",
     "packages/file-preview-webview",
     "packages/mermaid-webview"

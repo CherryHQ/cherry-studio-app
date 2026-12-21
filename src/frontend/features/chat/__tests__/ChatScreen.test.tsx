@@ -31,6 +31,7 @@ jest.mock('@tanstack/react-query', () => ({
   useQueryClient: () => mockQueryClient,
 }));
 jest.mock('@/frontend/data', () => ({
+  usePreference: (key: string) => [key === 'ui.chat.nsh_transcript_enabled' && mockNshEnabled],
   useApiClient: () => mockShareApi,
   useBackendModule: () => ({ getTarget: () => null }),
   usePersistCache: jest.requireActual('@/frontend/data/hooks/useCache').usePersistCache,
@@ -68,6 +69,7 @@ jest.mock('../runtime/agentMessageProjection', () => ({ resolveMessageModel: () 
 let chatControlsInput: Parameters<typeof useAgentChatControls>[0] | undefined;
 let chatInputProps: Record<string, unknown> | undefined;
 let chatWorkspaceProps: Record<string, unknown> | undefined;
+let mockNshEnabled = false;
 let dockProps: Record<string, unknown> | undefined;
 let mockRouteResolverRendered: boolean;
 let mockComposerProviderInstance: number | undefined;
@@ -121,6 +123,7 @@ jest.mock('@/frontend/appShell/navigationShell/state', () => ({
 }));
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  isNshTranscriptAvailable: true,
   Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
   InteractionCard: {
@@ -386,6 +389,7 @@ describe('ChatScreen composer dock wiring', () => {
     mockComposerWorkspaceFolderId = undefined;
     chatInputProps = undefined;
     chatWorkspaceProps = undefined;
+    mockNshEnabled = false;
     mockContinuation = undefined;
     dockProps = undefined;
     mockRouteResolverRendered = false;
@@ -419,6 +423,21 @@ describe('ChatScreen composer dock wiring', () => {
     AppState.currentState = initialAppState;
     appStateListeners.clear();
     jest.restoreAllMocks();
+  });
+
+  it('follows the saved NSH preference without remounting the composer', () => {
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+    const composer = mockComposerProviderInstance;
+    expect(chatWorkspaceProps?.isNshEnabled).toBe(false);
+    mockNshEnabled = true;
+    act(() => renderer!.update(<ChatScreen />));
+    expect(chatWorkspaceProps?.isNshEnabled).toBe(true);
+    expect(mockComposerProviderInstance).toBe(composer);
+    mockNshEnabled = false;
+    act(() => renderer!.update(<ChatScreen />));
+    expect(chatWorkspaceProps?.isNshEnabled).toBe(false);
   });
 
   it('sends the card as its own turn without consuming the editor draft or attachments', async () => {

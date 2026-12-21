@@ -1,4 +1,21 @@
-import type { MessageRuntimeTiming, MessageStats } from '@/shared/data/types/message';
+import type {
+  CherryMessagePart,
+  MessageRuntimeTiming,
+  MessageStats,
+} from '@/shared/data/types/message';
+import { readCherryMeta } from '@/shared/data/types/uiParts';
+
+export function getProcessDuration(
+  stats: MessageStats | undefined,
+  parts: readonly CherryMessagePart[],
+) {
+  const reasoningDurations = parts.flatMap((part) => {
+    if (part.type !== 'reasoning') return [];
+    const thinkingMs = readCherryMeta(part)?.thinkingMs;
+    return thinkingMs === undefined ? [] : [thinkingMs];
+  });
+  return getMessageProcessDurationMs(stats, reasoningDurations);
+}
 
 /** Shared by the transcript and its export snapshot, including approval-wait exclusion. */
 export function getMessageProcessDurationMs(

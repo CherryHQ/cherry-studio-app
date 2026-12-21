@@ -1,0 +1,17 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.nshtranscript'
+version = '1.0.0'
+
+android {
+  namespace 'expo.modules.nshtranscript'
+  defaultConfig { minSdkVersion 26 }
+  sourceSets.main.assets.srcDir '../.cache/android/assets'
+}
+
+dependencies {
+  implementation project(path: ":${project.name}\$nsh", configuration: 'default')
+}

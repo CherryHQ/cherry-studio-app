@@ -25,6 +25,7 @@ import { ChatMessageRowProvider } from '../../context/ChatMessageRowContext';
 import { copyAssistantMessageText } from '../../utils/copyAssistantMessageText';
 import * as speechAssistantModule from '../../utils/speechAssistantMessageText';
 import { AssistantMessageToolbar } from '../AssistantMessageToolbar';
+import { ChatNshActions } from '../ChatNshActions';
 import { UserMessageToolbar } from '../UserMessageToolbar';
 
 jest.mock('@cherrystudio/ui/motion', () => ({
@@ -105,6 +106,11 @@ jest.mock('@cherrystudio/app-icons/icons/trash-2', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    BottomSheet: (props: object) => createElement('BottomSheet', props),
+    SheetContent: ({ children }: { children: unknown }) => children,
+    Section: Object.assign(({ children }: { children: unknown }) => children, {
+      Item: (props: object) => createElement('SectionItem', props),
+    }),
     MessageActions: jest.requireActual('@cherrystudio/ui/components').MessageActions,
 
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
@@ -119,6 +125,11 @@ jest.mock('@cherrystudio/ui/components', () => {
     useToast: () => mockToast,
   };
 });
+
+jest.mock('../MessageUsageDetail', () => ({
+  LocalMessageUsageDetail: (props: object) =>
+    jest.requireActual('react').createElement('UsageDetail', props),
+}));
 
 const mockQuote = jest.fn();
 jest.mock('@/frontend/components/Message', () => ({
@@ -708,10 +719,67 @@ describe('AssistantMessageToolbar', () => {
     ).find((item) => item.id === id);
   }
 
+  test('the native reader menu shares speech, sharing and destructive confirmation with the standard toolbar', async () => {
+    const close = jest.fn();
+    renderToolbar(
+      { ...createMessage('success', 'Answer'), turnId: 'turn-1' },
+      true,
+      undefined,
+      close,
+    );
+    expect(renderer!.root.findAllByProps({ testID: 'assistant-message-copy' })).toHaveLength(0);
+    expect(renderer!.root.findAllByProps({ testID: 'assistant-message-retry' })).toHaveLength(0);
+    act(() =>
+      renderer!.root.findByProps({ testID: 'assistant-message-read-aloud' }).props.onPress(),
+    );
+    expect(mockToggleSpeech).toHaveBeenCalledTimes(1);
+    act(() => renderer!.root.findByProps({ testID: 'assistant-message-share' }).props.onPress());
+    expect(mockShare).toHaveBeenCalledWith('assistant-1', undefined);
+    act(() => renderer!.root.findByProps({ destructive: true }).props.onPress());
+    expect(close).toHaveBeenCalledTimes(3);
+    expect(mockDeleteTurn).not.toHaveBeenCalled();
+    await act(async () => {
+      mockAlertConfirm.mock.lastCall![0].onConfirm();
+      await Promise.resolve();
+    });
+    expect(mockDeleteTurn).toHaveBeenCalledWith({ sessionId: 'session-1', turnId: 'turn-1' });
+  });
+
+  test('the native reader opens local usage details only after a press', () => {
+    const close = jest.fn();
+    const message = createMessage('success', 'Answer');
+    renderToolbar(message, true, undefined, close);
+    expect(renderer!.root.findAllByType('UsageDetail' as never)).toHaveLength(0);
+    act(() => renderer!.root.findByProps({ testID: 'chat-nsh-usage' }).props.onPress());
+    const panel = renderer!.root.findByType('UsageDetail' as never);
+    expect(panel.props.message).toBe(message);
+    act(() => panel.props.onClose());
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  test('the native reader starts translation through the existing language picker and store', () => {
+    const close = jest.fn();
+    const source = { messageId: 'assistant-1' };
+    mockMessageTranslation = {
+      state: { status: 'idle', visible: false },
+      source,
+      store: { start: mockTranslationStart, toggle: mockTranslationToggle },
+    };
+    renderToolbar(createMessage('success', 'Answer'), true, undefined, close);
+    act(() =>
+      renderer!.root.findByProps({ testID: 'assistant-message-translate' }).props.onPress(),
+    );
+    expect(close).not.toHaveBeenCalled();
+    act(() => renderer!.root.findByType('OptionPickerBottomSheet').props.onValueChange('fr-fr'));
+    expect(mockTranslationStart).toHaveBeenCalledWith(source, 'fr-fr');
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
   function renderToolbar(
     message: MessageListItem,
     retryable = true,
     allowedModelIds?: UniqueModelId[],
+    onCloseReaderMenu?: () => void,
   ) {
     act(() => {
       const messages: ConversationMessage[] = [
@@ -786,7 +854,11 @@ describe('AssistantMessageToolbar', () => {
           messages={messages}
         >
           <ChatMessageRowProvider messages={messages} timestampMessageIds={new Set()}>
-            <AssistantMessageToolbar message={message} />
+            {onCloseReaderMenu ? (
+              <ChatNshActions message={message} onClose={onCloseReaderMenu} />
+            ) : (
+              <AssistantMessageToolbar message={message} />
+            )}
           </ChatMessageRowProvider>
         </AssistantMessageActionsProvider>
       );

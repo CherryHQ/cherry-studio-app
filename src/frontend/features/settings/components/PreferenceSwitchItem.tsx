@@ -1,4 +1,11 @@
-import { Section, useToast, type SectionItemPressProps } from '@cherrystudio/ui/components';
+import {
+  Badge,
+  Section,
+  Typography,
+  useToast,
+  type SectionItemPressProps,
+} from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -17,6 +24,7 @@ type BooleanPreferenceKey = {
 export function PreferenceSwitchItem({
   preferenceKey,
   labelKey,
+  badge,
   failedKey,
   options,
   testID,
@@ -24,6 +32,7 @@ export function PreferenceSwitchItem({
 }: SectionItemPressProps & {
   preferenceKey: BooleanPreferenceKey;
   labelKey: string;
+  badge?: string;
   failedKey: string;
   options?: PreferenceUpdateOptions;
   testID?: string;
@@ -31,6 +40,7 @@ export function PreferenceSwitchItem({
   const { t } = useTranslation();
   const { toast } = useToast();
   const [value, setValue] = usePreference(preferenceKey);
+  const label = t(labelKey);
   const [isSaving, setIsSaving] = useState(false);
   const change = async (next: boolean) => {
     setIsSaving(true);
@@ -46,7 +56,17 @@ export function PreferenceSwitchItem({
     <Section.SwitchItem
       {...pressProps}
       disabled={isSaving}
-      label={t(labelKey)}
+      accessibilityLabel={badge ? [label, badge].join(', ') : label}
+      label={
+        badge ? (
+          <Inline gap="compact" size="bounded">
+            <Typography.Body fit="compress">{label}</Typography.Body>
+            <Badge label={badge} />
+          </Inline>
+        ) : (
+          label
+        )
+      }
       onValueChange={(next) => void change(next)}
       testID={testID}
       value={value}

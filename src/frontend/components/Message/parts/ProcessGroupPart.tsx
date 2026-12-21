@@ -5,9 +5,8 @@ import { useTranslation } from 'react-i18next';
 
 import { usePreference } from '@/frontend/data/hooks';
 import type { ResolvedCitationText } from '@/frontend/utils/messageCitations';
-import { getMessageProcessDurationMs } from '@/frontend/utils/messageProcessDuration';
+import { getProcessDuration } from '@/frontend/utils/messageProcessDuration';
 import type { CherryMessagePart } from '@/shared/data/types/message';
-import { readCherryMeta } from '@/shared/data/types/uiParts';
 
 import type { MessageListItem } from '../types';
 import { MessagePartRenderer } from './MessagePartRenderer';
@@ -37,15 +36,6 @@ type ProcessGroupPartProps = {
   messageParts: readonly CherryMessagePart[];
   renderMode: MessagePartRenderMode;
 };
-
-function getProcessDuration(stats: MessageListItem['stats'], parts: readonly CherryMessagePart[]) {
-  const reasoningDurations = parts.flatMap((part) => {
-    if (part.type !== 'reasoning') return [];
-    const thinkingMs = readCherryMeta(part)?.thinkingMs;
-    return thinkingMs === undefined ? [] : [thinkingMs];
-  });
-  return getMessageProcessDurationMs(stats, reasoningDurations);
-}
 
 /** The reply editor describes its restored process by duration. */
 export function useMessageProcessTitle(

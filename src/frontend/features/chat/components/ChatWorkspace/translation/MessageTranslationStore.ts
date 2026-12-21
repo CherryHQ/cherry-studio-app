@@ -39,6 +39,8 @@ export class MessageTranslationStore {
     string,
     { contentHash: string; revision?: string; state: MessageTranslationState }
   >();
+  private readonly windowListeners = new Set<() => void>();
+  private revision = 0;
   private listeners = new Map<string, Set<() => void>>();
   private active = new Map<string, ActiveTranslation>();
 
@@ -85,6 +87,12 @@ export class MessageTranslationStore {
     return state;
   }
 
+  getRevision = () => this.revision;
+  subscribeWindow = (listener: () => void) => {
+    this.windowListeners.add(listener);
+    return () => this.windowListeners.delete(listener);
+  };
+
   subscribe(messageId: string, listener: () => void) {
     const listeners = this.listeners.get(messageId) ?? new Set();
     listeners.add(listener);
@@ -101,6 +109,8 @@ export class MessageTranslationStore {
       revision: source.revision,
       state,
     });
+    this.revision++;
+    for (const listener of this.windowListeners) listener();
     for (const listener of this.listeners.get(source.messageId) ?? []) listener();
   }
 

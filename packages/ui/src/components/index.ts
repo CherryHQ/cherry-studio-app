@@ -523,6 +523,14 @@ export type {
 } from './answer-carousel';
 export { Transcript } from './transcript/transcript';
 export { TranscriptList } from './transcript-list/transcript-list';
+export {
+  NshTranscript,
+  isNshTranscriptAvailable,
+  type NshTranscriptRow,
+  type NshTranscriptAction,
+  type NshTranscriptHandle,
+  type NshTranscriptLabels,
+} from './transcript-list/nsh-transcript';
 export type {
   TranscriptItem,
   TranscriptListHandle,

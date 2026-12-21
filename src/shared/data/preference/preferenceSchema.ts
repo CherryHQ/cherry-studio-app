@@ -155,6 +155,7 @@ export interface PreferenceSchema {
 
   'ui.chat.assistant_toolbar_actions': AssistantMessageToolbarConfig;
   'ui.chat.background': ChatBackground | null;
+  'ui.chat.nsh_transcript_enabled': boolean;
   'ui.font_size_step': FontSizeStep;
   'ui.haptics.enabled': boolean;
   'ui.navigation.pinned_tabs': NavigationPinTabId[];
@@ -225,6 +226,7 @@ export const PreferenceDefaults = {
 
   'ui.chat.assistant_toolbar_actions': DEFAULT_ASSISTANT_MESSAGE_TOOLBAR_CONFIG,
   'ui.chat.background': null,
+  'ui.chat.nsh_transcript_enabled': false,
   'ui.font_size_step': 0,
   'ui.haptics.enabled': true,
   'ui.navigation.pinned_tabs': ['agents'],
@@ -286,6 +288,7 @@ export const DEVICE_LOCAL_PREFERENCE_KEYS = [
   'feature.voice.transcription_engine',
   'feature.voice.system_voice',
   'ui.chat.background',
+  'ui.chat.nsh_transcript_enabled',
   'ui.haptics.enabled',
   'ui.sidebar.background',
   'ui.sidebar.collapsed',

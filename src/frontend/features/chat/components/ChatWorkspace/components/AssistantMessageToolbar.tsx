@@ -56,20 +56,11 @@ type AssistantMessageToolbarProps = {
   message: MessageListItem;
 };
 
-/**
- * The shared preference chooses placement; each message still owns action availability.
- */
-export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
-  message,
-}: AssistantMessageToolbarProps) {
+/** Shared policy and handlers for the inline toolbar and the embedded list's action sheet. */
+export function useAssistantToolbarActions(message: MessageListItem, chooseLanguage: () => void) {
   const { t, i18n } = useTranslation();
   const selection = useMessageSelectionAction();
   const { toast } = useToast();
-  const [languagePicker, setLanguagePicker] = useState<{ messageId: string; open: boolean } | null>(
-    null,
-  );
-  if (languagePicker && languagePicker.messageId !== message.id) setLanguagePicker(null);
-  const hasOpenedLanguagePicker = languagePicker?.messageId === message.id;
   const { isAssistantToolbarEnabled, speechSource, toolbarConfig } =
     useAssistantMessageActionsState();
   const { canRetry, canAnswerWith, canEditAnswer, isEditAnswerUnavailable } = useChatMessageRow(
@@ -270,7 +261,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
                 translation.store.toggle(translation.source);
               } else {
                 Keyboard.dismiss();
-                setLanguagePicker({ messageId: message.id, open: true });
+                chooseLanguage();
               }
             },
             testID: 'assistant-message-translate',
@@ -296,6 +287,55 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
         }
       : {}),
   };
+  const quoteResult: MenuItem | undefined =
+    canQuote && selection
+      ? {
+          id: 'quote-result',
+          group: 'actions',
+          label: t('chat.interactive.quote'),
+          onPress: () => {
+            const text = current()?.quote;
+            if (text) selection.onPress({ messageId: message.id, text });
+            else toast.show({ label: t('chat.interactive.incomplete') });
+          },
+        }
+      : undefined;
+  return {
+    actions,
+    toolbarConfig,
+    openToolbarManager,
+    copy,
+    isSpeechPreparing,
+    translation,
+    quoteResult,
+  };
+}
+
+/**
+ * The shared preference chooses placement; each message still owns action availability.
+ */
+export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
+  message,
+}: AssistantMessageToolbarProps) {
+  const { t } = useTranslation();
+  const [languagePicker, setLanguagePicker] = useState<{ messageId: string; open: boolean } | null>(
+    null,
+  );
+  if (languagePicker && languagePicker.messageId !== message.id) setLanguagePicker(null);
+  const hasOpenedLanguagePicker = languagePicker?.messageId === message.id;
+  const toolbar = useAssistantToolbarActions(message, () =>
+    setLanguagePicker({ messageId: message.id, open: true }),
+  );
+  if (!toolbar) return null;
+  const {
+    actions,
+    toolbarConfig,
+    openToolbarManager,
+    copy,
+    isSpeechPreparing,
+    translation,
+    quoteResult,
+  } = toolbar;
   const menuItems: MenuItem[] = toolbarConfig.overflow.flatMap((id) => {
     const action = actions[id];
     if (!action) return [];
@@ -308,18 +348,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
       },
     ];
   });
-  if (canQuote && selection) {
-    menuItems.unshift({
-      id: 'quote-result',
-      group: 'actions',
-      label: t('chat.interactive.quote'),
-      onPress: () => {
-        const text = current()?.quote;
-        if (text) selection.onPress({ messageId: message.id, text });
-        else toast.show({ label: t('chat.interactive.incomplete') });
-      },
-    });
-  }
+  if (quoteResult) menuItems.unshift(quoteResult);
   if (openToolbarManager) {
     menuItems.push({
       group: 'manage',
@@ -377,7 +406,7 @@ type AssistantToolbarAction = Omit<MenuItem, 'icon'> & {
   testID?: string;
 };
 
-function isBusyConstrained(id: string) {
+export function isBusyConstrained(id: string) {
   return id === 'retry' || id === 'answerWith' || id === 'edit' || id === 'delete';
 }
 

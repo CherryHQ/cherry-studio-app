@@ -21,7 +21,10 @@ jest.mock('expo/config-plugins', () => ({
   },
 }));
 
-const plugin = require('../withReportingAutolinking') as (config: NativeConfig) => NativeConfig;
+const plugin = require('../withReportingAutolinking') as (
+  config: NativeConfig,
+  options?: { exclude: string[] },
+) => NativeConfig;
 
 function nativeConfig(environment = 'production'): NativeConfig {
   return {
@@ -70,6 +73,16 @@ test.each(['development', 'preview', 'unknown'])(
 
 test('production retains both senders', () => {
   expectExclusions(plugin(nativeConfig()), []);
+});
+
+test('development-only views are excluded independently of native reporting', () => {
+  const exclude = ['@cherrystudio/nsh-transcript'];
+  const config = plugin(nativeConfig(), { exclude });
+  expectExclusions(config, exclude);
+  config.extra.reporting!.environment = 'preview';
+  expectExclusions(plugin(config, { exclude }), ['expo-observe', 'expo-insights', ...exclude]);
+  config.extra.reporting!.environment = 'development';
+  expectExclusions(plugin(config, { exclude: [] }), ['expo-observe', 'expo-insights']);
 });
 
 test.each(['observe', 'insights'])('production can exclude only %s', (service) => {

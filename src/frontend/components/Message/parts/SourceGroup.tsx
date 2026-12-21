@@ -19,7 +19,9 @@ export function SourceGroup({
   citationNumberBySourceId,
   parts,
   additionalSources,
-}: SourceGroupProps) {
+  onClose,
+  focusNumber,
+}: SourceGroupProps & { onClose?: () => void; focusNumber?: number }) {
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
   const sources = useMemo(
@@ -43,6 +45,17 @@ export function SourceGroup({
     return null;
   }
 
+  if (onClose) {
+    const selected = sources.find((source) => source.citationNumber === focusNumber);
+    return (
+      <SourceDetail
+        onClose={onClose}
+        sources={
+          selected ? [selected, ...sources.filter((source) => source !== selected)] : sources
+        }
+      />
+    );
+  }
   return (
     <>
       <Citation.Summary
@@ -52,19 +65,30 @@ export function SourceGroup({
         label={label}
         onPress={() => setIsOpen(true)}
       />
-      {isOpen ? (
-        <MessagePart.Detail
-          onClose={() => setIsOpen(false)}
-          title={t('chat.webSearch.detailTitle', { count: sources.length })}
-          variant="source-list"
-        >
-          <ContentStack gap="item">
-            {sources.map((source) => (
-              <WebSourceCard key={source.url} source={source} />
-            ))}
-          </ContentStack>
-        </MessagePart.Detail>
-      ) : null}
+      {isOpen ? <SourceDetail sources={sources} onClose={() => setIsOpen(false)} /> : null}
     </>
+  );
+}
+
+function SourceDetail({
+  sources,
+  onClose,
+}: {
+  sources: ReturnType<typeof resolveCitationWebSources>;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <MessagePart.Detail
+      onClose={onClose}
+      title={t('chat.webSearch.detailTitle', { count: sources.length })}
+      variant="source-list"
+    >
+      <ContentStack gap="item">
+        {sources.map((source) => (
+          <WebSourceCard key={source.url} source={source} />
+        ))}
+      </ContentStack>
+    </MessagePart.Detail>
   );
 }

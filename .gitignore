@@ -45,6 +45,8 @@ yarn-error.*
 /ios
 /android
 /modules/*/android/build/
+/modules/nsh-transcript/.cache/
+/modules/nsh-transcript/renderer/.nsh/
 /modules/ssh/.cache/
 
 .zed/*

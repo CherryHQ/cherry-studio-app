@@ -12,11 +12,12 @@ import {
   type ExportPresentation,
 } from '@/shared/contracts/documentExport';
 import { getExportSignature, type ExportSignature } from '@/shared/contracts/fileExport';
+import { escapeHtml } from '@/shared/utils/escapeHtml';
 import { validateExportSignature } from '@/shared/utils/exportSignature';
+import { renderCherryIpAvatarSvg } from '@/shared/utils/renderCherryIpAvatarSvg';
 
 import { DEFAULT_CONTENT_LABELS, exportFileType } from './contentPresentation';
-import { escapeHtml, safeExportUrl } from './normalizeDocument';
-import { renderCherryIpAvatarSvg } from './renderCherryIpAvatarSvg';
+import { safeExportUrl } from './normalizeDocument';
 import { renderHtmlStyles } from './renderHtmlStyles';
 import { configureExportTables } from './renderTables';
 import {

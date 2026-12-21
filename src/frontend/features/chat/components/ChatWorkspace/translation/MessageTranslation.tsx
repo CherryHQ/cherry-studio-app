@@ -28,10 +28,10 @@ import type { MessageListItem } from '@/frontend/components/Message';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import { useTranslationLanguageMenu } from '@/frontend/hooks/useTranslationLanguageMenu';
 import { resolveMessageCitations } from '@/frontend/utils/messageCitations';
-import type { CherryMessagePart } from '@/shared/data/types/message';
 import type { AppLanguage } from '@/shared/utils/languages';
 
 import { useMessageTranslation } from './MessageTranslationProvider';
+import { resolveTranslatedText, translationFeedbackKey } from './messageTranslationSource';
 
 export function MessageTranslationContent({ message }: { message: MessageListItem }) {
   return <MessageTranslationDisclosure key={message.id} message={message} />;
@@ -92,16 +92,8 @@ function VisibleMessageTranslation({
     () => resolveMessageCitations(originalParts ?? [], citationSources).sourceNumberById,
     [originalParts, citationSources],
   );
-  const parts: CherryMessagePart[] = [
-    ...(originalParts ?? []).filter((part) => part.type !== 'text'),
-    { type: 'text', text: state.content },
-  ];
-  const resolved = resolveMessageCitations(
-    parts,
-    message.data.citationSources,
-    'display',
-    originalNumbers,
-  ).textByPartIndex.get(parts.length - 1);
+  const resolved = resolveTranslatedText(message.data, state.content, originalNumbers, 'display');
+  const feedback = translationFeedbackKey(state);
   const copyText = resolved?.plainText ?? state.content;
   const copyableText = state.status === 'success' ? copyText : undefined;
   const copiedFeedback = useTransientValue<boolean>(feedbackDuration.copied, copyableText);
@@ -140,17 +132,9 @@ function VisibleMessageTranslation({
               markdown={resolved?.markdown ?? state.content}
             />
           ) : null}
-          {state.status === 'error' || state.status === 'cancelled' ? (
+          {feedback ? (
             <Typography.Description accessibilityLiveRegion="polite">
-              {t(
-                state.status === 'cancelled'
-                  ? 'chat.translation.cancelled'
-                  : state.error === 'model-unavailable'
-                    ? 'translation.error.modelUnavailable'
-                    : state.error === 'non_streaming_mode_unsupported'
-                      ? 'chat.errorPart.message.streamingRequired'
-                      : 'translation.error.failed',
-              )}
+              {t(feedback)}
             </Typography.Description>
           ) : null}
           <MessageActions>

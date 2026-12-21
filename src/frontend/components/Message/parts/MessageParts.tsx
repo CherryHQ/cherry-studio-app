@@ -7,6 +7,7 @@ import { useFileOcrActive } from '@/frontend/hooks/file';
 import { resolveMessageCitations } from '@/frontend/utils/messageCitations';
 import { imageParamsAspectRatio } from '@/shared/utils/imageGenerationParams';
 
+import { getMessagePartKey } from '../body';
 import type { MessageListItem } from '../types';
 import { GeneratedFileStrip } from './GeneratedFileStrip';
 import { GoogleSearchSuggestions } from './GoogleSearchSuggestions';
@@ -24,14 +25,6 @@ type MessagePartsProps = {
 };
 
 export type MessagePartRenderMode = 'markdown' | 'plainText';
-
-function getMessagePartKey(
-  message: MessageListItem,
-  part: NonNullable<MessageListItem['data']['parts']>[number],
-  index: number,
-) {
-  return message.data.partKeys?.[index] ?? `${message.id}-${part.type}-${index}`;
-}
 
 export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsProps) {
   const { t } = useTranslation();
