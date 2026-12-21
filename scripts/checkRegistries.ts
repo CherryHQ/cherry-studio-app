@@ -283,9 +283,48 @@ function checkStorageResources(): void {
   );
 }
 
+function parsePreferenceKeys(body: string): string[] {
+  const keys: string[] = [];
+  const re = /^\s{2}(?:'([^']+)'|\[([A-Z0-9_]+)\]):/gm;
+  for (const match of body.matchAll(re)) {
+    keys.push(match[1] ?? `[${match[2]}]`);
+  }
+  return keys;
+}
+
+function checkPreferenceLifecycle(): void {
+  const source = readText('src/shared/data/preference/preferenceSchema.ts');
+
+  const defaultsStart = source.indexOf('export const PreferenceDefaults = {');
+  const defaultsEnd = source.indexOf('} satisfies PreferenceSchema;', defaultsStart);
+  assert(defaultsStart >= 0 && defaultsEnd > defaultsStart, 'Could not locate PreferenceDefaults');
+  const defaultKeys = parsePreferenceKeys(source.slice(defaultsStart, defaultsEnd));
+  assert(defaultKeys.length > 0, 'No keys found in PreferenceDefaults');
+  assertUnique(defaultKeys, 'PreferenceDefaults');
+
+  const lifecycleStart = source.indexOf('export const PREFERENCE_LIFECYCLE = {');
+  const lifecycleEnd = source.indexOf(
+    '} as const satisfies Record<PreferenceKeyType, PreferenceLifecycle>;',
+    lifecycleStart,
+  );
+  assert(
+    lifecycleStart >= 0 && lifecycleEnd > lifecycleStart,
+    'Could not locate PREFERENCE_LIFECYCLE',
+  );
+  const lifecycleKeys = parsePreferenceKeys(source.slice(lifecycleStart, lifecycleEnd));
+  assertUnique(lifecycleKeys, 'PREFERENCE_LIFECYCLE');
+
+  assert.deepEqual(
+    [...lifecycleKeys].sort(),
+    [...defaultKeys].sort(),
+    'PREFERENCE_LIFECYCLE keys must match PreferenceDefaults keys 1:1',
+  );
+}
+
 checkBuiltInSkills();
 checkBuiltInTools();
 checkNavigationScreens();
 checkFeatureAvatarPrefixes();
 checkStorageResources();
+checkPreferenceLifecycle();
 console.log('Registry integrity checks passed.');
