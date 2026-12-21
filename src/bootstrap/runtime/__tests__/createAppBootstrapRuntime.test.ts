@@ -147,19 +147,21 @@ const mockCreateBackend = jest.fn((_services: unknown, _dependencies: object) =>
   backend: mockBackend,
   resolveAgent: () => (mockCreateBackendServices.mock.lastCall?.[0] as BackendInfrastructure).agent,
   initializeSkills: mockInitializeSkills,
-  hasPendingSkillStorageWork: () => false,
-  hasPendingPaintingStorageWork: () => false,
-  hasPendingSystemShareImport: () => false,
-  hasPendingDeepseekImport: mockHasPendingDeepseekImport,
-  disposeDeepseekImport: mockDisposeDeepseekImport,
+  moduleLifecycles: [],
+  hasPendingStorageWork: () => mockHasPendingDeepseekImport(),
+  disposeModules: async () => {
+    await Promise.all([
+      mockDisposeSystemEntry(),
+      mockDisposeSkills(),
+      mockDisposeVoice(),
+      mockDisposeAppUpdate(),
+      mockDisposeAgentTemplates(),
+      mockDisposeUuRemote(),
+      mockDisposeDiagnostics(),
+      mockDisposeDeepseekImport(),
+    ]);
+  },
   dataApiDependencies: mockDataApiDependencies,
-  disposeSystemEntry: mockDisposeSystemEntry,
-  disposeSkills: mockDisposeSkills,
-  disposeVoice: mockDisposeVoice,
-  disposeAppUpdate: mockDisposeAppUpdate,
-  disposeAgentTemplates: mockDisposeAgentTemplates,
-  disposeUuRemote: mockDisposeUuRemote,
-  disposeDiagnostics: mockDisposeDiagnostics,
 }));
 
 jest.mock('@/backend/data/DataApiService', () => ({

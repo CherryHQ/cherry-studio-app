@@ -6,16 +6,10 @@ import type { AgentRuntime, RuntimeTextGenerator } from '@/backend/ai/agent/runt
 import type { LanguageServingSupport } from '@/backend/ai/provider/systemModelSupport';
 import type { ResourceScopeCoordinator } from '@/backend/core/resources/ResourceScopeCoordinator';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
-import type { McpServerMutations } from '@/backend/data/api/handlers/mcpServers';
+import type { DataApiDependencies } from '@/backend/data/api/handlers/apiHandlers';
 import type { SystemModelSupportFilter } from '@/backend/data/api/handlers/models';
-import type { PluginCatalogReader } from '@/backend/data/api/handlers/pluginCatalog';
-import type {
-  SkillAvailabilityReader,
-  SkillInstructionReader,
-} from '@/backend/data/api/handlers/skills';
 import type { DbService } from '@/backend/data/db/DbService';
 import type { DesktopConnectionService } from '@/backend/data/services/DesktopConnectionService';
-import type { AgentAvatars } from '@/backend/services/agents/createAgentAvatars';
 import type { BackupRuntime } from '@/backend/services/backup';
 import type {
   DesktopConnectionManager,
@@ -43,30 +37,34 @@ import { resolveAppLanguage } from '@/shared/utils/languages';
 
 import { createLazyServicePort } from './createLazyServicePort';
 
+export type BackendDataApiDependencies = Pick<
+  DataApiDependencies,
+  | 'agentAvatars'
+  | 'mcpServerMutations'
+  | 'pluginCatalog'
+  | 'skillAvailability'
+  | 'skillInstructions'
+  | 'systemModelSupport'
+>;
+
+export type BootstrapModuleLifecycle = {
+  readonly id: string;
+  readonly backup:
+    | { readonly kind: 'none' }
+    | { readonly kind: 'tracked'; readonly busy: () => boolean };
+  readonly dispose:
+    | { readonly kind: 'none' }
+    | { readonly kind: 'beforeHost'; readonly run: () => Promise<void> };
+};
+
 export type BackendComposition = {
   backend: Backend;
   resolveAgent(): MobileAgentHost;
   initializeSkills(): Promise<void>;
-  hasPendingPaintingStorageWork(): boolean;
-  hasPendingSkillStorageWork(): boolean;
-  hasPendingSystemShareImport(): boolean;
-  hasPendingDeepseekImport(): boolean;
-  disposeDeepseekImport(): Promise<void>;
-  disposeSkills(): Promise<void>;
-  disposeSystemEntry(): Promise<void>;
-  disposeVoice(): Promise<void>;
-  disposeAppUpdate(): Promise<void>;
-  disposeAgentTemplates(): Promise<void>;
-  disposeUuRemote(): Promise<void>;
-  disposeDiagnostics(): Promise<void>;
-  dataApiDependencies: {
-    agentAvatars: AgentAvatars;
-    mcpServerMutations: McpServerMutations;
-    pluginCatalog: PluginCatalogReader;
-    skillAvailability: SkillAvailabilityReader;
-    skillInstructions: SkillInstructionReader;
-    systemModelSupport: SystemModelSupportFilter;
-  };
+  moduleLifecycles: readonly BootstrapModuleLifecycle[];
+  hasPendingStorageWork(): boolean;
+  disposeModules(): Promise<void>;
+  dataApiDependencies: BackendDataApiDependencies;
 };
 
 function deferModule<T>(create: () => T) {
@@ -700,22 +698,104 @@ export function createBackend(
     resolveUris: services.fileContent.resolveUris,
   }));
 
+  const moduleLifecycles: readonly BootstrapModuleLifecycle[] = [
+    {
+      id: 'systemEntry',
+      backup: {
+        kind: 'tracked',
+        busy: () => getSystemEntry.peek()?.module.isReceiving() ?? false,
+      },
+      dispose: {
+        kind: 'beforeHost',
+        run: () => getSystemEntry.peek()?.dispose() ?? Promise.resolve(),
+      },
+    },
+    {
+      id: 'skills',
+      backup: {
+        kind: 'tracked',
+        busy: () => skillStorageWrites.size > 0,
+      },
+      dispose: {
+        kind: 'beforeHost',
+        run: async () => {
+          skillsStopped = true;
+          await Promise.allSettled([...skillStorageWrites]);
+        },
+      },
+    },
+    {
+      id: 'painting',
+      backup: {
+        kind: 'tracked',
+        busy: () => paintingStorageWrites.size > 0,
+      },
+      dispose: { kind: 'none' },
+    },
+    {
+      id: 'voice',
+      backup: { kind: 'none' },
+      dispose: {
+        kind: 'beforeHost',
+        run: () => getVoice.peek()?.dispose() ?? Promise.resolve(),
+      },
+    },
+    {
+      id: 'appUpdate',
+      backup: { kind: 'none' },
+      dispose: {
+        kind: 'beforeHost',
+        run: () => getAppUpdate.peek()?.dispose() ?? Promise.resolve(),
+      },
+    },
+    {
+      id: 'agentTemplates',
+      backup: { kind: 'none' },
+      dispose: {
+        kind: 'beforeHost',
+        run: () => getAgentTemplates.peek()?.dispose() ?? Promise.resolve(),
+      },
+    },
+    {
+      id: 'uuRemote',
+      backup: { kind: 'none' },
+      dispose: {
+        kind: 'beforeHost',
+        run: () => getUuRemote.peek()?.dispose() ?? Promise.resolve(),
+      },
+    },
+    {
+      id: 'diagnostics',
+      backup: { kind: 'none' },
+      dispose: {
+        kind: 'beforeHost',
+        run: () => getDiagnostics.peek()?.dispose() ?? Promise.resolve(),
+      },
+    },
+    {
+      id: 'deepseekImport',
+      backup: {
+        kind: 'tracked',
+        busy: () => getDeepseekImport.peek()?.hasPendingStorageWork() ?? false,
+      },
+      dispose: {
+        kind: 'beforeHost',
+        run: () => getDeepseekImport.peek()?.dispose() ?? Promise.resolve(),
+      },
+    },
+  ];
+
   return {
     resolveAgent,
-    disposeVoice: () => getVoice.peek()?.dispose() ?? Promise.resolve(),
-    disposeAppUpdate: () => getAppUpdate.peek()?.dispose() ?? Promise.resolve(),
-    disposeAgentTemplates: () => getAgentTemplates.peek()?.dispose() ?? Promise.resolve(),
-    disposeUuRemote: () => getUuRemote.peek()?.dispose() ?? Promise.resolve(),
-    disposeDiagnostics: () => getDiagnostics.peek()?.dispose() ?? Promise.resolve(),
-    disposeDeepseekImport: () => getDeepseekImport.peek()?.dispose() ?? Promise.resolve(),
-    hasPendingDeepseekImport: () => getDeepseekImport.peek()?.hasPendingStorageWork() ?? false,
-    disposeSystemEntry: () => getSystemEntry.peek()?.dispose() ?? Promise.resolve(),
-    hasPendingSystemShareImport: () => getSystemEntry.peek()?.module.isReceiving() ?? false,
-    hasPendingPaintingStorageWork: () => paintingStorageWrites.size > 0,
-    hasPendingSkillStorageWork: () => skillStorageWrites.size > 0,
-    disposeSkills: async () => {
-      skillsStopped = true;
-      await Promise.allSettled([...skillStorageWrites]);
+    moduleLifecycles,
+    hasPendingStorageWork: () =>
+      moduleLifecycles.some((entry) => entry.backup.kind === 'tracked' && entry.backup.busy()),
+    disposeModules: async () => {
+      await Promise.all(
+        moduleLifecycles.flatMap((entry) =>
+          entry.dispose.kind === 'beforeHost' ? [entry.dispose.run()] : [],
+        ),
+      );
     },
     initializeSkills: async () => {
       try {
