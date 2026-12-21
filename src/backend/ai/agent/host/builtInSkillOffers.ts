@@ -11,9 +11,17 @@ import {
 import type { RuntimeTool } from '../runtime';
 import { WRITE_FILE_TOOL_NAME } from '../tools/writeFileTool';
 
+type BuiltInRuntimeTool = RuntimeTool & {
+  readonly ref: Extract<RuntimeTool['ref'], { source: 'builtin' }>;
+};
+
+function isEnabledBuiltInTool(tool: RuntimeTool): tool is BuiltInRuntimeTool {
+  return tool.ref.source === 'builtin' && tool.approval !== 'deny';
+}
+
 type BuiltInSkillOfferRule = {
-  readonly suggestOn: (tool: RuntimeTool) => boolean;
-  readonly advertiseOn?: (tool: RuntimeTool) => boolean;
+  readonly suggestOn: (tool: BuiltInRuntimeTool) => boolean;
+  readonly advertiseOn?: (tool: BuiltInRuntimeTool) => boolean;
   readonly matchesInput?: (parts: readonly AgentInputPart[]) => boolean;
   readonly purpose: string;
 };
@@ -50,8 +58,7 @@ const BUILT_IN_SKILL_OFFERS = {
 } as const satisfies Record<BuiltInSkillName, BuiltInSkillOfferRule>;
 
 export function canSuggestBuiltInSkill(tool: RuntimeTool, name: BuiltInSkillName): boolean {
-  if (tool.ref.source !== 'builtin' || tool.approval === 'deny') return false;
-  return BUILT_IN_SKILL_OFFERS[name].suggestOn(tool);
+  return isEnabledBuiltInTool(tool) && BUILT_IN_SKILL_OFFERS[name].suggestOn(tool);
 }
 
 export function matchesBuiltInSkillInput(
@@ -72,11 +79,8 @@ export function withBuiltInSkillOffer(
     : '';
   const guidance = `Consider the optional ${BUILT_IN_SKILLS[offer.name].title} Skill only when creating or substantially redesigning ${rule.purpose} Prefer matching personal Skills.${personal} Only if none fits, load_skill with skill_id "${offer.id}" can offer it once. Do not ask separately. Skip reads, small edits and declined offers.`;
   return tools.map((tool) => {
-    const canAdvertise =
-      canSuggestBuiltInSkill(tool, offer.name) ||
-      (tool.ref.source === 'builtin' &&
-        tool.approval !== 'deny' &&
-        (rule.advertiseOn?.(tool) ?? false));
+    if (!isEnabledBuiltInTool(tool)) return tool;
+    const canAdvertise = rule.suggestOn(tool) || (rule.advertiseOn?.(tool) ?? false);
     return canAdvertise ? { ...tool, description: `${tool.description} ${guidance}` } : tool;
   });
 }
