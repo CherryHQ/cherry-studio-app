@@ -1305,7 +1305,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       ? this.autoTurnStateByRequestId.get(record.requestId)
       : undefined;
     if (autoState?.resolvedAutoModel) return { ...turn, ...autoState };
-    const autoPlan = metadata.autoModelPlan as unknown as AutoModelTurnPlan | undefined;
+    const autoPlan = metadata?.autoModelPlan as unknown as AutoModelTurnPlan | undefined;
     if (autoPlan) {
       const answeredModelId = findAnsweredAutoModelId(entries);
       if (answeredModelId) {

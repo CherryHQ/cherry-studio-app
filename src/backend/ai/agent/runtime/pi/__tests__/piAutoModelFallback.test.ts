@@ -1,4 +1,10 @@
-import type { Api, AssistantMessage, AssistantMessageEvent, Model } from '@earendil-works/pi-ai';
+import type {
+  Api,
+  AssistantMessage,
+  AssistantMessageEvent,
+  Model,
+  TranscriptContext,
+} from '@earendil-works/pi-ai';
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream';
 
 import type { AutoModelAttempt, AutoModelTurnPlan } from '@/backend/services/cloud/autoModelRouter';
@@ -656,7 +662,10 @@ describe('generatePiText with Auto model', () => {
       models: [],
       autoPolicy: policy,
     };
-    const resolveModel = jest.fn((model) => {
+    const resolveModel = jest.fn<
+      ReturnType<PiRuntimeDependencies['resolveModel']>,
+      Parameters<PiRuntimeDependencies['resolveModel']>
+    >((model) => {
       const res = makeResolution(model.modelId);
       res.streamFn = () => {
         const target = makeModel(model.modelId);
@@ -763,7 +772,7 @@ describe('generatePiText with Auto model', () => {
         callbacks: { onModelUnavailable },
         startAttempt: async (attempt, signal) => {
           const target = makeModel(attempt.modelId);
-          const wrapped = withPiStreamIdleTimeout((model, _ctx, opts) => {
+          const wrapped = await withPiStreamIdleTimeout((model, _ctx, opts) => {
             if (attempt.modelId === 'm1') {
               opts?.reportFetchFailure?.(err);
               return emitStream([
@@ -779,7 +788,7 @@ describe('generatePiText with Auto model', () => {
               { type: 'text_delta', contentIndex: 0, delta: 'ok', partial: done },
               { type: 'done', reason: 'stop', message: done },
             ]);
-          })(target, { messages: [] }, { signal });
+          })(target, { messages: [] } as unknown as TranscriptContext, { signal });
           return {
             resolution: makeResolution(attempt.modelId),
             stream: protectPiDurableStream(wrapped, target, [], signal),
@@ -802,7 +811,7 @@ describe('generatePiText with Auto model', () => {
         tried.push(attempt.modelId);
         const target = makeModel(attempt.modelId);
         const err = new CloudGatewayRequestError(429, 'RATE_LIMITED');
-        const wrapped = withPiStreamIdleTimeout((model, _ctx, opts) => {
+        const wrapped = await withPiStreamIdleTimeout((model, _ctx, opts) => {
           opts?.reportFetchFailure?.(err);
           return emitStream([
             {
@@ -811,7 +820,7 @@ describe('generatePiText with Auto model', () => {
               error: assistantFailure(model, { errorMessage: 'Rate limited.' }),
             },
           ]);
-        })(target, { messages: [] }, { signal });
+        })(target, { messages: [] } as unknown as TranscriptContext, { signal });
         return {
           resolution: makeResolution(attempt.modelId),
           stream: protectPiDurableStream(wrapped, target, [], signal),

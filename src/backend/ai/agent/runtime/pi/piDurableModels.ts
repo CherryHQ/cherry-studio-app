@@ -19,11 +19,7 @@ import {
   CLOUD_PROVIDER_ID,
   type CloudAccount,
 } from '@/shared/contracts/cloud';
-import {
-  estimateAutoTextTokens,
-  type AutoModelAttempt,
-  type AutoModelTurnPlan,
-} from '@/shared/contracts/cloudAutoRouter';
+import { type AutoModelAttempt, type AutoModelTurnPlan } from '@/shared/contracts/cloudAutoRouter';
 import { readKnownAiFinishReason } from '@/shared/utils/aiFailure';
 
 import type { TraceSpan } from '../../../observability';
@@ -338,9 +334,7 @@ export function createPiDurableModels(
             if (!autoRouting) {
               throw new Error('Cherry Cloud auto model plan is unavailable.');
             }
-            const estimatedInputTokens =
-              estimatePiContextUsage(context.messages).tokens +
-              estimateAutoTextTokens(context.systemPrompt ?? '');
+            const estimatedInputTokens = estimatePiContextUsage(context.messages).tokens;
             const auto = await autoRouting(
               options?.sessionId,
               options?.signal,

@@ -1,5 +1,6 @@
 import {
   type CloudEnabledAutoModelPolicy,
+  type CloudState,
   parseCloudAutoModelPolicy,
 } from '@/shared/contracts/cloud';
 
@@ -449,25 +450,31 @@ describe('autoModelRouter', () => {
     expect(estimateAutoTextTokens(chinese)).toBeGreaterThan(chinese.length);
     expect(estimateAutoTextTokens('hello world!')).toBe(3);
 
-    const state = cloudSnapshot();
-    state.models = [
-      {
-        ...state.models[0]!,
-        id: 'chat-only',
-        available_features: ['chat'],
+    const baseState = cloudSnapshot();
+    const state: CloudState = {
+      ...baseState,
+      models: [
+        {
+          ...baseState.models[0]!,
+          id: 'chat-only',
+          available_features: ['chat'],
+        },
+        {
+          ...baseState.models[0]!,
+          id: 'trans-ok',
+          available_features: ['chat', 'translate'],
+        },
+      ],
+      account: {
+        ...baseState.account!,
+        entitlements: [
+          {
+            ...baseState.account!.entitlements[0]!,
+            model_ids: ['chat-only', 'trans-ok'],
+          },
+        ],
       },
-      {
-        ...state.models[0]!,
-        id: 'trans-ok',
-        available_features: ['chat', 'translate'],
-      },
-    ];
-    state.account!.entitlements = [
-      {
-        ...state.account!.entitlements[0]!,
-        model_ids: ['chat-only', 'trans-ok'],
-      },
-    ];
+    };
     const policy = makePolicy({
       profiles: {
         translate: {
