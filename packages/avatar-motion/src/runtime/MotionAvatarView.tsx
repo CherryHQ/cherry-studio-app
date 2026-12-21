@@ -15,11 +15,7 @@ import type {
   AvatarMotionPreset,
   AvatarMotionState,
 } from '../schema';
-import {
-  acquireAvatarAtlasImage,
-  extractAvatarAssets,
-  type ExtractedAvatarAssets,
-} from './atlasCache';
+import { acquireAvatarAtlasImage } from './atlasCache';
 import {
   AVATAR_TAP_DURATION_SEC,
   CELL_ROLE_INDEX,
@@ -27,6 +23,7 @@ import {
   encodeAvatarState,
   encodeMotionPresetEnergy,
 } from './motionMath';
+import { extractAvatarAssets, type ExtractedAvatarAssets } from './posterCache';
 
 export type MotionAvatarViewProps = {
   /** Local `.cavatar` file URI. */
@@ -39,8 +36,6 @@ export type MotionAvatarViewProps = {
   animated?: boolean;
   /** Increment to trigger a tactile squash-and-stretch jump reaction on the UI thread. */
   reactionTrigger?: number;
-  /** Invoked once manifest loads so host containers (like AvatarMirror) can adapt frame style. */
-  onManifestLoaded?: (manifest: AvatarMotionManifest) => void;
   testID?: string;
 };
 
@@ -76,16 +71,11 @@ export const MotionAvatarView = memo(function MotionAvatarView({
   size = 64,
   animated = true,
   reactionTrigger = 0,
-  onManifestLoaded,
   testID,
 }: MotionAvatarViewProps) {
   const [loaded, setLoaded] = useState<LoadedRuntimeAsset | null>(null);
   const [fallbackPosterUri, setFallbackPosterUri] = useState<string | null>(posterUri ?? null);
   const [extractedFrameStyle, setExtractedFrameStyle] = useState<AvatarFrameStyle>('bare');
-  const onManifestLoadedRef = useRef(onManifestLoaded);
-  useEffect(() => {
-    onManifestLoadedRef.current = onManifestLoaded;
-  }, [onManifestLoaded]);
 
   useEffect(() => {
     let active = true;
@@ -97,7 +87,6 @@ export const MotionAvatarView = memo(function MotionAvatarView({
         if (!active) return;
         setFallbackPosterUri(extracted.posterUri);
         setExtractedFrameStyle(extracted.manifest.frameStyle);
-        onManifestLoadedRef.current?.(extracted.manifest);
 
         if (!animated) {
           setLoaded(null);

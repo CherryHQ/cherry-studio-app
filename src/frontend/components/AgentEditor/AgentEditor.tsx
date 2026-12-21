@@ -466,7 +466,6 @@ function AgentEditForm({
       ? t('avatarMotion.chatDraftPrompt', { name: trimmedName })
       : t('avatarMotion.chatDraftPromptDefault');
     const composerHandoff = createChatComposerHandoff({ attachments: [], draft });
-    setIsAvatarPickerOpen(false);
     if (presentation.presentation === 'sheet') {
       presentation.onClose();
       const { params } = createNewConversationHref({ agentId, source: { kind: 'local' } });

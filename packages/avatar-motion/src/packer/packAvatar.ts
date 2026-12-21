@@ -11,10 +11,9 @@ import {
 } from '@shopify/react-native-skia';
 
 import {
+  AVATAR_MOTION_ATLAS_SIZE,
   AVATAR_MOTION_POSTER_SIZE,
-  AVATAR_MOTION_SHEET_ATLAS_SIZE,
   AVATAR_MOTION_SHEET_CELL_SIZE,
-  AVATAR_MOTION_SINGLE_ATLAS_SIZE,
   DEFAULT_AVATAR_GRID_ORDER,
   encodeAvatarArchive,
   type AvatarCellRole,
@@ -47,14 +46,12 @@ export type PackAvatarMotionInput = {
   motionPreset?: AvatarMotionPreset;
   frameStyle?: AvatarFrameStyle;
   modelId?: string;
-  includeQaPreview?: boolean;
   signal?: AbortSignal;
 };
 
 export type PackAvatarMotionResult = {
   archiveBytes: Uint8Array;
   manifest: AvatarMotionManifest;
-  posterBytes: Uint8Array;
   qaPreviewPngBytes?: Uint8Array;
   warnings: AvatarPackWarningCode[];
 };
@@ -194,8 +191,7 @@ export function packAvatarMotion(input: PackAvatarMotionInput): Promise<PackAvat
     const motionPreset: AvatarMotionPreset = input.motionPreset ?? 'lively';
 
     try {
-      const atlasSize =
-        input.mode === 'single' ? AVATAR_MOTION_SINGLE_ATLAS_SIZE : AVATAR_MOTION_SHEET_ATLAS_SIZE;
+      const atlasSize = AVATAR_MOTION_ATLAS_SIZE;
       const { surface: atlasSurface, canvas: atlasCanvas } = createClearSurface(
         atlasSize,
         atlasSize,
@@ -353,11 +349,10 @@ export function packAvatarMotion(input: PackAvatarMotionInput): Promise<PackAvat
         },
       };
 
-      const includeQa = input.includeQaPreview ?? input.mode === 'state_sheet';
+      const includeQa = input.mode === 'state_sheet' || warnings.size > 0;
       return {
         archiveBytes: encodeAvatarArchive({ manifest, posterBytes, atlasBytes }),
         manifest,
-        posterBytes,
         qaPreviewPngBytes: includeQa
           ? renderCheckerboardQaPreview(atlasSnapshot, atlasSize, bag)
           : undefined,

@@ -29,7 +29,6 @@ describe('createAvatarPackTool', () => {
       .mockResolvedValueOnce(makeFileEntry(QA_ID, 'cyber-fox-qa.png', 'image/png'));
     const pack = jest.fn(async () => ({
       archiveBytes: new Uint8Array([80, 75, 3, 4]),
-      posterBytes: new Uint8Array([1, 2, 3]),
       qaPreviewPngBytes: new Uint8Array([137, 80, 78, 71]),
       warnings: [],
       manifest: {

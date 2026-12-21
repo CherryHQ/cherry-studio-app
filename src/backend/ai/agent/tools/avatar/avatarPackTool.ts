@@ -167,7 +167,6 @@ export function createAvatarPackTool(
           motionPreset: data.motion_preset ?? 'lively',
           frameStyle: data.frame_style ?? 'bare',
           modelId: sourceModelId,
-          includeQaPreview: data.mode === 'state_sheet',
           signal,
         });
         signal.throwIfAborted();
@@ -182,10 +181,7 @@ export function createAvatarPackTool(
         created.push(archiveEntry);
 
         let qaEntry: FileEntry | undefined;
-        if (
-          packed.qaPreviewPngBytes &&
-          (data.mode === 'state_sheet' || packed.warnings.length > 0)
-        ) {
+        if (packed.qaPreviewPngBytes) {
           qaEntry = await saveArtifact(
             `${data.name}-qa`,
             'png',

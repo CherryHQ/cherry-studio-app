@@ -14,8 +14,7 @@ export const AVATAR_MOTION_STORAGE_PREFIX = 'agent-avatar-motion:' as const;
 /** Hard ceiling for a single `.cavatar` archive (manifest + poster + atlas). */
 export const AVATAR_MOTION_MAX_PACKAGE_BYTES = 1_500_000;
 export const AVATAR_MOTION_POSTER_SIZE = 256;
-export const AVATAR_MOTION_SINGLE_ATLAS_SIZE = 512;
-export const AVATAR_MOTION_SHEET_ATLAS_SIZE = 512;
+export const AVATAR_MOTION_ATLAS_SIZE = 512;
 export const AVATAR_MOTION_SHEET_CELL_SIZE = 256;
 
 export const AVATAR_PACK_WARNING_CODES = [

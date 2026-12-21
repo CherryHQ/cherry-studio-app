@@ -1,12 +1,5 @@
 import { Skia, type SkImage } from '@shopify/react-native-skia';
 
-export {
-  extractAvatarAssets,
-  purgeAvatarMotionCache,
-  resolveCachedAvatarPoster,
-  type ExtractedAvatarAssets,
-} from './posterCache';
-
 const MAX_DECODED_ATLASES = 3;
 
 type CachedSkImageEntry = {

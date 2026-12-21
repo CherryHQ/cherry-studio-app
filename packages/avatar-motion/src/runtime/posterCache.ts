@@ -22,7 +22,7 @@ const extractInFlight = new Map<string, Promise<ExtractedAvatarAssets>>();
  * Managed and draft `.cavatar` archives carry unique UUID filenames, so basename keying
  * avoids orphan caches when iOS relocates the app container between launches.
  */
-export function cacheKeyForAvatarUri(uri: string): string {
+function cacheKeyForAvatarUri(uri: string): string {
   const segment = uri.split(/[\\/]/).pop() ?? 'avatar';
   const stem = segment.replace(/\.cavatar$/i, '');
   return stem.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 96) || 'avatar';
