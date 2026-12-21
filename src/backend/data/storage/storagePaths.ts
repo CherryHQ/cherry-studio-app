@@ -11,6 +11,7 @@ import {
   StorageIdSchema,
   type StorageControl,
 } from './storageControl';
+import { LEGACY_CLEANUP_STORAGE_SUBDIRS } from './storageResources';
 
 let boot: ReturnType<typeof selectBootStorage> | undefined;
 let cleanedProcessId: string | undefined;
@@ -203,14 +204,7 @@ export function cleanupStorageAfterBoot(): void {
         didDelete = true;
       }
     }
-    for (const parts of [
-      ['Data', 'Files'],
-      ['Data', 'Skills'],
-      ['user-avatar'],
-      ['agent-avatars'],
-      ['provider-avatars'],
-      ['ssh'],
-    ]) {
+    for (const parts of LEGACY_CLEANUP_STORAGE_SUBDIRS) {
       const directory = new Directory(profileRoot(), ...parts);
       if (directory.exists) {
         directory.delete();

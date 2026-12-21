@@ -4,6 +4,7 @@ import { AvatarCellRoleSchema, AvatarFrameStyleSchema, AvatarMotionPresetSchema 
 
 export const AVATAR_MOTION_MEDIA_TYPE = 'application/vnd.cherrystudio.avatar-motion+zip' as const;
 export const AVATAR_MOTION_EXTENSION = 'cavatar' as const;
+export const AVATAR_MOTION_CACHE_DIRECTORY = 'avatar-motion-cache' as const;
 
 /**
  * Managed column-value prefix in `agent.avatar`, distinct from `agent-avatar-file:`
