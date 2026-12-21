@@ -90,17 +90,20 @@ export function AgentAvatarPickerSheet({
 
   const handleChangeEmojiText = useCallback(
     (text: string) => {
+      if (text.length < emojiDraft.length && emojiDraft.startsWith(text)) {
+        setEmojiDraft('');
+        return;
+      }
+
       const nextEmoji = extractAgentEmoji(text, currentEmoji);
       if (nextEmoji) {
         setEmojiDraft(nextEmoji);
         if (nextEmoji !== currentEmoji) {
           onSelectEmoji(nextEmoji);
         }
-        return;
       }
-      setEmojiDraft(text);
     },
-    [currentEmoji, onSelectEmoji],
+    [currentEmoji, emojiDraft, onSelectEmoji],
   );
 
   const handleBlurEmojiInput = useCallback(() => {
