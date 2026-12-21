@@ -45,6 +45,7 @@ export type FontSizeStep = (typeof FONT_SIZE_STEPS)[number];
 export const NAVIGATION_PINNABLE_TAB_IDS = [
   'agents',
   'skills',
+  'miniApps',
   'drawings',
   'files',
   'mcp',

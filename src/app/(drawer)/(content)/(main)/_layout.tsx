@@ -53,6 +53,7 @@ export default function MainStackLayout() {
                   name="paintings/[paintingId]/conversation"
                   options={appearance.canvas}
                 />
+                <Stack.Screen name="mini-apps/[appId]" options={appearance.canvas} />
               </Stack>
               <FloatingNavDock />
               <VerticalNavRail />

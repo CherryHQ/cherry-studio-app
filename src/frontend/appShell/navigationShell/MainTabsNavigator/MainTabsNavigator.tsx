@@ -25,6 +25,7 @@ export function MainTabsNavigator() {
       <Tabs.Screen name={NAV_ROUTE_MANIFEST.chat.stackRoute} />
       <Tabs.Screen name={NAV_ROUTE_MANIFEST.agents.stackRoute} />
       <Tabs.Screen name={NAV_ROUTE_MANIFEST.skills.stackRoute} />
+      <Tabs.Screen name={NAV_ROUTE_MANIFEST.miniApps.stackRoute} />
       <Tabs.Screen name={NAV_ROUTE_MANIFEST.drawings.stackRoute} />
       <Tabs.Screen name={NAV_ROUTE_MANIFEST.files.stackRoute} />
       <Tabs.Screen name={NAV_ROUTE_MANIFEST.mcp.stackRoute} />

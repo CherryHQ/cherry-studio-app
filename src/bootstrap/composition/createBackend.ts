@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 import { getLocales } from 'expo-localization';
 
 import type { AgentHostDependencies } from '@/backend/ai/agent/host/AgentHostDependencies';
@@ -620,6 +621,49 @@ export function createBackend(
     });
   });
 
+  const getMiniApps = deferModule(() => {
+    const {
+      createMiniAppModule,
+    }: typeof import('@/backend/services/miniApp') = require('@/backend/services/miniApp');
+    return createMiniAppModule({
+      hostVersion: Constants.expoConfig?.version ?? '0.0.0',
+      ai: {
+        ai: {
+          generateText: (request, options) =>
+            getLanguageServing().generateText(request, {
+              signal: options.signal,
+              onChunk: options.onChunk,
+              onUsage: async (report) => {
+                try {
+                  await services.aiUsageRecord.recordInvocation({
+                    ...report,
+                    context: {
+                      ...report.context,
+                      messageRef: null,
+                      source: options.source ?? null,
+                    },
+                    modality: 'language',
+                  });
+                } catch {
+                  loggerService
+                    .withContext('MiniAppModule')
+                    .warn('Failed to record MiniApp AI usage');
+                }
+              },
+            }),
+        },
+        cloud: {
+          getState: () => infrastructure.cloud.getState(),
+          refresh: (mode) => infrastructure.cloud.refresh(mode),
+        },
+        models: services.model,
+        preference: services.preference,
+        screenAwake: { acquire: (tag) => infrastructure.screenAwake.acquire(tag) },
+        locale: () => appLanguage(services.preference.readCached('app.language')),
+      },
+    });
+  });
+
   const getTranslation = deferModule(() => {
     const {
       createTranslationModule,
@@ -774,6 +818,7 @@ export function createBackend(
       },
       file: createLazyServicePort<Backend['file']>(getFile),
       mcp: createLazyServicePort<Backend['mcp']>(() => services.mcpRuntime),
+      miniApps: createLazyServicePort<Backend['miniApps']>(getMiniApps),
       models: createLazyServicePort<Backend['models']>(getModels),
       paintings: createLazyServicePort<Backend['paintings']>(getPaintings),
       permissions: createLazyServicePort<Backend['permissions']>(() => services.devicePermissions),

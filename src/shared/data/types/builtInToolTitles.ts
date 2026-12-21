@@ -90,6 +90,7 @@ export const BUILT_IN_TOOL_TITLE_KEYS = {
   read_file: 'chat.builtinTool.file.read',
   search_file_content: 'chat.builtinTool.file.searchContent',
   write_file: 'chat.builtinTool.file.write',
+  mini_app_pack: 'miniApps.tool.pack',
   transcribe_audio: 'chat.builtinTool.media.transcribeAudio',
   download_file: 'chat.builtinTool.file.download',
   generate_image: 'chat.builtinTool.media.generateImage',

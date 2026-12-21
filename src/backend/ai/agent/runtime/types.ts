@@ -68,6 +68,11 @@ export interface AgentRuntimeSession {
   close(): Promise<void>;
 }
 
+export type RuntimeTextMessage = {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+};
+
 /** One text-only provider invocation, without conversation storage, history, or tools. */
 export interface RuntimeTextGenerator {
   generateText(
@@ -75,11 +80,13 @@ export interface RuntimeTextGenerator {
       model: RuntimeModel;
       instructions: string;
       text: string;
+      messages?: readonly RuntimeTextMessage[];
       options: RuntimeOptions;
     },
     options?: {
       signal?: AbortSignal;
       onText?: (text: string) => void;
+      onChunk?: (chunk: { delta?: string; reasoningDelta?: string }) => void;
       onUsage?: (report: RuntimeUsageReport) => Promise<void>;
     },
   ): Promise<{ finishReason: string; text: string }>;

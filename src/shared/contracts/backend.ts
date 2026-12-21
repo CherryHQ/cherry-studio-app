@@ -12,6 +12,7 @@ import type { DiagnosticsModule } from './diagnostics';
 import type { DocumentExportModule } from './documentExport';
 import type { FileModule } from './file';
 import type { McpModule } from './mcp';
+import type { MiniAppModule } from './miniApp';
 import type { ModelsModule } from './models';
 import type { PaintingsModule } from './paintings';
 import type { PermissionsModule } from './permissions';
@@ -49,6 +50,7 @@ export interface Backend {
   readonly documentExport: DocumentExportModule;
   readonly file: FileModule;
   readonly mcp: McpModule;
+  readonly miniApps: MiniAppModule;
   readonly models: ModelsModule;
   readonly paintings: PaintingsModule;
   readonly permissions: PermissionsModule;

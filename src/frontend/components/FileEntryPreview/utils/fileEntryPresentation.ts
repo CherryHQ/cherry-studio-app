@@ -44,14 +44,26 @@ const inAppDocumentMediaTypes = new Set([
   'application/pdf',
   'application/rtf',
   'text/rtf',
+  'application/vnd.cherry-studio.miniapp+zip',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 ]);
 
-/** PDF, RTF and Office Open XML documents open in the app; other documents open with the system. */
-export function canPreviewDocument(entry: Pick<FileEntry, 'mediaType'>): boolean {
-  return inAppDocumentMediaTypes.has(entry.mediaType.split(';')[0]?.trim().toLowerCase() ?? '');
+export function isMiniAppFileEntry(entry: Pick<FileEntry, 'filename' | 'mediaType'>): boolean {
+  const mediaType = entry.mediaType.split(';')[0]?.trim().toLowerCase() ?? '';
+  return (
+    mediaType === 'application/vnd.cherry-studio.miniapp+zip' ||
+    entry.filename.toLowerCase().endsWith('.miniapp')
+  );
+}
+
+/** PDF, RTF, MiniApp and Office Open XML documents open in the app; other documents open with the system. */
+export function canPreviewDocument(entry: Pick<FileEntry, 'filename' | 'mediaType'>): boolean {
+  return (
+    isMiniAppFileEntry(entry) ||
+    inAppDocumentMediaTypes.has(entry.mediaType.split(';')[0]?.trim().toLowerCase() ?? '')
+  );
 }
 
 /**

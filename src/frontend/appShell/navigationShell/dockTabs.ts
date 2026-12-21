@@ -48,6 +48,7 @@ export const MAX_DOCK_TABS = MAX_MIDDLE_TABS + 2;
 
 export const MORE_MODULE_IDS: readonly MoreModuleId[] = [
   'skills',
+  'miniApps',
   'drawings',
   'files',
   'mcp',

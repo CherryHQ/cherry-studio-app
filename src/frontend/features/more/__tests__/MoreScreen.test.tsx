@@ -120,6 +120,7 @@ describe('MoreScreen tab customization', () => {
       .map((node) => node.props.testID);
     expect(cardIds).toEqual([
       'more-module-card-skills',
+      'more-module-card-miniApps',
       'more-module-card-drawings',
       'more-module-card-files',
       'more-module-card-mcp',

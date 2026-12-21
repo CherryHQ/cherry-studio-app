@@ -10,6 +10,7 @@
 
 import {
   BUILT_IN_HTML_SKILL_NAME,
+  BUILT_IN_MINIAPP_SKILL_NAME,
   BUILT_IN_OFFICE_SKILL_NAME,
   BUILT_IN_SKILL_NAMES,
   BUILT_IN_SKILL_TITLES,
@@ -1088,7 +1089,8 @@ export async function prepareResolvedTurn(
                 (!scope.recovering || live?.offers.some((offer) => offer.name === name)) &&
                 !skills.scope.entries.some((entry) => entry.name === name) &&
                 systemTools.some((tool) => canSuggestSkill(tool, name)) &&
-                (name !== BUILT_IN_HTML_SKILL_NAME || mentionsHtml(parsed.parts)),
+                (name !== BUILT_IN_HTML_SKILL_NAME || mentionsHtml(parsed.parts)) &&
+                (name !== BUILT_IN_MINIAPP_SKILL_NAME || mentionsMiniApp(parsed.parts)),
             ),
             signal,
             live?.offers,
@@ -1561,9 +1563,20 @@ function mentionsHtml(parts: readonly AgentInputPart[]) {
   );
 }
 
+function mentionsMiniApp(parts: readonly AgentInputPart[]) {
+  return parts.some(
+    (part) =>
+      part.type === 'text' &&
+      /(?:mini\s*-?\s*app|\.miniapp|小程序)/i.test(
+        part.text.replace(/```[\s\S]*?(?:```|$)|https?:\/\/\S+/gi, ' '),
+      ),
+  );
+}
+
 function canSuggestSkill(tool: RuntimeTool, name: BuiltInSkillName) {
   if (tool.ref.source !== 'builtin' || tool.approval === 'deny') return false;
   if (name === BUILT_IN_HTML_SKILL_NAME) return tool.ref.capabilityId === WRITE_FILE_TOOL_NAME;
+  if (name === BUILT_IN_MINIAPP_SKILL_NAME) return tool.ref.capabilityId === 'mini_app_pack';
   return (
     name === BUILT_IN_OFFICE_SKILL_NAME &&
     tool.deferred &&
@@ -1575,7 +1588,9 @@ function withBuiltInOffer(tools: readonly RuntimeTool[], offer: BuiltInSkillOffe
   const purpose =
     offer.name === BUILT_IN_HTML_SKILL_NAME
       ? 'an explicitly requested standalone HTML file. Skip chat cards, code examples and explanations, or HTML used only as input.'
-      : 'an Office file.';
+      : offer.name === BUILT_IN_MINIAPP_SKILL_NAME
+        ? 'a portable Cherry Studio MiniApp (.miniapp) package using window.cherry.'
+        : 'an Office file.';
   const personal = offer.checkLibrary
     ? ' Check list_installed_skills with include_descriptions first. Respect manual, disabled and unbound choices.'
     : '';

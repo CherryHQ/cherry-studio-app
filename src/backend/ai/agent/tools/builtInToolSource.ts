@@ -79,6 +79,7 @@ import { createSearchFileContentTool, createFileLibraryTools } from './fileLibra
 import { createFilePartHandler } from './fileWriteParts';
 import { createHttpRequestTool } from './httpRequestTool';
 import { createMcpManagementTools, type McpManagementAccess } from './mcpManagementTools';
+import { createMiniAppPackTool } from './miniAppPackTool';
 import { officeFiles } from './officeFiles';
 import { createOfficeTools } from './officeTools';
 import {
@@ -422,6 +423,7 @@ function createCatalog(
           })
         : undefined,
     ),
+    createMiniAppPackTool(fileContent, fileAccess.folderId),
     ...(transcriptionEngine && deps.voice
       ? [createTranscribeAudioTool(deps.voice, fileAccess, transcriptionEngine)]
       : []),

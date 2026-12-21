@@ -1,4 +1,6 @@
 import type { LucideIconComponent } from '@cherrystudio/app-icons';
+import BoxIcon from '@cherrystudio/app-icons/icons/box';
+import BoxesIcon from '@cherrystudio/app-icons/icons/boxes';
 import NavAgentsIcon from '@cherrystudio/app-icons/icons/nav-agents';
 import NavAgentsFilledIcon from '@cherrystudio/app-icons/icons/nav-agents-filled';
 import NavChatIcon from '@cherrystudio/app-icons/icons/nav-chat';
@@ -38,6 +40,7 @@ const NAV_ICON_BY_TAB = {
   agents: { filled: NavAgentsFilledIcon, outline: NavAgentsIcon },
   more: { filled: NavMoreFilledIcon, outline: NavMoreIcon },
   skills: { filled: NavSkillsFilledIcon, outline: NavSkillsIcon },
+  miniApps: { filled: BoxesIcon, outline: BoxIcon },
   agentMarket: { filled: NavMarketplaceFilledIcon, outline: NavMarketplaceIcon },
   drawings: { filled: NavDrawingsFilledIcon, outline: NavDrawingsIcon },
   files: { filled: NavFilesFilledIcon, outline: NavFilesIcon },

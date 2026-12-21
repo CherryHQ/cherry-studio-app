@@ -11,6 +11,7 @@ export type SidebarNavDestination =
   | 'devices'
   | 'library'
   | 'mcp'
+  | 'miniApps'
   | 'more'
   | 'paintings'
   | 'plugins'
@@ -54,6 +55,14 @@ export const NAV_ROUTE_MANIFEST = {
     sidebarDestination: 'skills',
     stackRoute: 'skills',
     titleKey: 'skills.title',
+  },
+  miniApps: {
+    exactRootPathnames: ['/mini-apps'],
+    href: '/mini-apps',
+    pathPrefixes: ['/mini-apps'],
+    sidebarDestination: 'miniApps',
+    stackRoute: 'mini-apps',
+    titleKey: 'miniApps.title',
   },
   agentMarket: {
     exactRootPathnames: ['/agent-market'],

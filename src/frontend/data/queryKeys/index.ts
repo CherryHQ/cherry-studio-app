@@ -5,6 +5,7 @@ import { appUpdateQueryKeys } from './appUpdate';
 import { fileQueryKeys } from './files';
 import { jobQueryKeys } from './jobs';
 import { mcpServerQueryKeys } from './mcpServers';
+import { miniAppQueryKeys } from './miniApps';
 import { modelQueryKeys } from './models';
 import { paintingQueryKeys } from './paintings';
 import { pluginConnectionQueryKeys } from './pluginConnections';
@@ -20,6 +21,7 @@ export const queryKeys = {
   files: fileQueryKeys,
   jobs: jobQueryKeys,
   mcpServers: mcpServerQueryKeys,
+  miniApps: miniAppQueryKeys,
   models: modelQueryKeys,
   paintings: paintingQueryKeys,
   pluginConnections: pluginConnectionQueryKeys,

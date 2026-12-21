@@ -1,5 +1,6 @@
 import {
   BUILT_IN_HTML_SKILL_NAME,
+  BUILT_IN_MINIAPP_SKILL_NAME,
   BUILT_IN_OFFICE_SKILL_NAME,
   BUILT_IN_SKILL_NAMES,
 } from '@cherrystudio/mobile-skills';
@@ -11,6 +12,7 @@ import type { Skill, SkillPackageIssue, SkillSizeDetails } from '@/shared/data/t
 function builtInDescription(name: string, t: TFunction) {
   if (name === BUILT_IN_OFFICE_SKILL_NAME) return t('skills.builtIn.office');
   if (name === BUILT_IN_HTML_SKILL_NAME) return t('skills.builtIn.html');
+  if (name === BUILT_IN_MINIAPP_SKILL_NAME) return t('skills.builtIn.miniApp');
 }
 
 export function formatSkillDescription(
