@@ -4,7 +4,6 @@ import type { ActiveGuideSession } from '../types';
 const SESSION: ActiveGuideSession = {
   mode: 'spotlight',
   scope: 'chat',
-  isReplay: false,
   guideIds: ['g1', 'g2'],
   supersededGuideIds: [],
   steps: [

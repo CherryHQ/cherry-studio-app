@@ -241,7 +241,6 @@ function buildSpotlightBatchSession(
   return {
     mode: 'spotlight',
     scope,
-    isReplay: false,
     guideIds,
     supersededGuideIds,
     steps,
@@ -322,7 +321,6 @@ export function buildActiveGuideSession(
   return {
     mode: 'popover',
     scope: options.scope,
-    isReplay: false,
     guideIds: [nextPopover.id],
     supersededGuideIds: [],
     steps: nextPopover.steps.map((step) => ({
@@ -363,24 +361,4 @@ export function getRemainingGuideIdsFromStep(
 ): string[] {
   const remaining = session.steps.slice(Math.max(0, fromStepIndex)).map((entry) => entry.guideId);
   return dedupeStrings([...remaining, ...session.supersededGuideIds]);
-}
-
-export function buildReplayGuideSession(
-  catalog: readonly GuideDefinition[],
-  guideId: string,
-): ActiveGuideSession | null {
-  const guide = catalog.find((entry) => entry.id === guideId);
-  if (!guide || guide.steps.length === 0) return null;
-  return {
-    mode: guide.mode,
-    scope: guide.scope,
-    isReplay: true,
-    guideIds: [guide.id],
-    supersededGuideIds: [],
-    steps: guide.steps.map((step) => ({
-      guideId: guide.id,
-      guideVersion: guide.minVersion,
-      step,
-    })),
-  };
 }

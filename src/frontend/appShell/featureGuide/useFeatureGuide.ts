@@ -14,14 +14,3 @@ export function useRecordGuideAction(): (actionId: GuideActionId) => void {
     [context],
   );
 }
-
-/** Manual replay and debug controller for Settings and development tools. */
-export function useFeatureGuideController() {
-  const context = use(FeatureGuideContext);
-  return {
-    dismissActiveGuide: useCallback(() => context?.dismissActiveGuide(), [context]),
-    replayCoreTour: useCallback(() => context?.replayCoreTour(), [context]),
-    resetAllGuides: useCallback(() => context?.resetAllGuides(), [context]),
-    startGuide: useCallback((guideId: string) => context?.startGuide(guideId), [context]),
-  };
-}

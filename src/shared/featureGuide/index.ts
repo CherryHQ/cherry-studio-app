@@ -1,6 +1,5 @@
 export {
   buildActiveGuideSession,
-  buildReplayGuideSession,
   getCompletedGuideIdsAfterStep,
   getRemainingGuideIdsFromStep,
   isGuideInvalidatedByActions,

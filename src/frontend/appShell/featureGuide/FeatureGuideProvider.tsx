@@ -15,8 +15,6 @@ import { useTranslation } from 'react-i18next';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import {
   buildActiveGuideSession,
-  buildReplayGuideSession,
-  DEFAULT_FEATURE_GUIDE_STATE,
   type FeatureGuidePersistedState,
   getCompletedGuideIdsAfterStep,
   getRemainingGuideIdsFromStep,
@@ -33,7 +31,7 @@ import {
 import { createScheduledFlush } from '@/shared/utils/scheduling';
 
 import { FeatureGuideContext } from './FeatureGuideContext';
-import { CORE_TOUR_GUIDE_ID, FEATURE_GUIDE_CATALOG } from './guideCatalog';
+import { FEATURE_GUIDE_CATALOG } from './guideCatalog';
 import { createCacheGuideStorage, type GuideStoragePort } from './guideStorage';
 import { createGuideTargetRegistry } from './guideTargetRegistry';
 
@@ -45,8 +43,8 @@ export type GuideAdmissionSignals = {
   currentVersion: string | null;
   isAdmitted: boolean;
   isBlockingGateActive: boolean;
+  isInFirstUseFlow: boolean;
   isStartupIdle: boolean;
-  onboardingStatus: string;
 };
 
 export type FeatureGuideProviderProps = PropsWithChildren<{
@@ -80,7 +78,7 @@ export function FeatureGuideProvider({
   const [evaluationTick, setEvaluationTick] = useState(0);
 
   const stateRef = useRef<FeatureGuidePersistedState | null>(null);
-  const sawUnseenOnboardingRef = useRef(admission.onboardingStatus === 'unseen');
+  const sawFirstUseFlowRef = useRef(admission.isInFirstUseFlow);
   const autoSpotlightPlayedRef = useRef(false);
   const activeScopesRef = useRef<GuideScopeId[]>([]);
   const measurementRunRef = useRef(0);
@@ -108,10 +106,10 @@ export function FeatureGuideProvider({
   }, [machine]);
 
   useEffect(() => {
-    if (admission.onboardingStatus === 'unseen') {
-      sawUnseenOnboardingRef.current = true;
+    if (admission.isInFirstUseFlow) {
+      sawFirstUseFlowRef.current = true;
     }
-  }, [admission.onboardingStatus]);
+  }, [admission.isInFirstUseFlow]);
 
   useEffect(() => {
     const updateOverlayFlag = () => {
@@ -156,41 +154,15 @@ export function FeatureGuideProvider({
     [admission.currentVersion, bumpEvaluation, catalog, commitPersistedState, getPersistedState],
   );
 
-  const startGuide = useCallback(
-    (guideId: string) => {
-      const session = buildReplayGuideSession(catalog, guideId);
-      if (!session) return;
-      setAnchor(null);
-      dispatch({ type: 'START_SESSION', session });
-      logger.debug('guide_started', { guideIds: session.guideIds, isReplay: true });
-    },
-    [catalog],
-  );
-
-  const replayCoreTour = useCallback(() => {
-    startGuide(CORE_TOUR_GUIDE_ID);
-  }, [startGuide]);
-
   const dismissActiveGuide = useCallback(() => {
     const current = machineRef.current;
     if (current.status === 'idle') return;
-    if (!current.session.isReplay) {
-      const remaining = getRemainingGuideIdsFromStep(current.session, current.stepIndex);
-      commitPersistedState(markGuidesDismissedInState(getPersistedState(), remaining, Date.now()));
-      logger.debug('guide_dismissed', { guideIds: remaining });
-    }
+    const remaining = getRemainingGuideIdsFromStep(current.session, current.stepIndex);
+    commitPersistedState(markGuidesDismissedInState(getPersistedState(), remaining, Date.now()));
+    logger.debug('guide_dismissed', { guideIds: remaining });
     setAnchor(null);
     dispatch({ type: 'DISMISS' });
   }, [commitPersistedState, getPersistedState]);
-
-  const resetAllGuides = useCallback(() => {
-    autoSpotlightPlayedRef.current = false;
-    stateRef.current = DEFAULT_FEATURE_GUIDE_STATE;
-    storage.write(DEFAULT_FEATURE_GUIDE_STATE);
-    setAnchor(null);
-    dispatch({ type: 'DISMISS' });
-    bumpEvaluation();
-  }, [bumpEvaluation, storage]);
 
   // Reconcile formal release version once the app is admitted and idle.
   useEffect(() => {
@@ -198,7 +170,7 @@ export function FeatureGuideProvider({
     const current = getPersistedState();
     const next = reconcileReleaseVersion(current, catalog, {
       currentVersion: admission.currentVersion,
-      isFreshInstall: sawUnseenOnboardingRef.current,
+      isFreshInstall: sawFirstUseFlowRef.current,
     });
     if (next !== current) {
       commitPersistedState(next);
@@ -243,7 +215,6 @@ export function FeatureGuideProvider({
     dispatch({ type: 'START_SESSION', session });
     logger.debug('guide_started', {
       guideIds: session.guideIds,
-      isReplay: false,
       mode: session.mode,
       scope: session.scope,
     });
@@ -303,13 +274,11 @@ export function FeatureGuideProvider({
       retryFlush.cancel();
       const current = machineRef.current;
       if (current.status === 'measuring') {
-        if (!current.session.isReplay) {
-          const completed = getCompletedGuideIdsAfterStep(current.session, current.stepIndex);
-          if (completed.length > 0) {
-            commitPersistedState(
-              markGuidesCompletedInState(getPersistedState(), completed, admission.currentVersion),
-            );
-          }
+        const completed = getCompletedGuideIdsAfterStep(current.session, current.stepIndex);
+        if (completed.length > 0) {
+          commitPersistedState(
+            markGuidesCompletedInState(getPersistedState(), completed, admission.currentVersion),
+          );
         }
         logger.debug('guide_step_skipped', {
           guideId: activeStepEntry.guideId,
@@ -367,14 +336,12 @@ export function FeatureGuideProvider({
   const handlePrimaryPress = useCallback(() => {
     const current = machineRef.current;
     if (current.status === 'idle') return;
-    if (!current.session.isReplay) {
-      const completed = getCompletedGuideIdsAfterStep(current.session, current.stepIndex);
-      if (completed.length > 0) {
-        commitPersistedState(
-          markGuidesCompletedInState(getPersistedState(), completed, admission.currentVersion),
-        );
-        logger.debug('guide_completed', { guideIds: completed });
-      }
+    const completed = getCompletedGuideIdsAfterStep(current.session, current.stepIndex);
+    if (completed.length > 0) {
+      commitPersistedState(
+        markGuidesCompletedInState(getPersistedState(), completed, admission.currentVersion),
+      );
+      logger.debug('guide_completed', { guideIds: completed });
     }
     setAnchor(null);
     dispatch({ type: 'NEXT_STEP' });
@@ -382,23 +349,11 @@ export function FeatureGuideProvider({
 
   const contextValue = useMemo(
     () => ({
-      dismissActiveGuide,
       recordAction,
       registerScope,
       registry,
-      replayCoreTour,
-      resetAllGuides,
-      startGuide,
     }),
-    [
-      dismissActiveGuide,
-      recordAction,
-      registerScope,
-      registry,
-      replayCoreTour,
-      resetAllGuides,
-      startGuide,
-    ],
+    [recordAction, registerScope, registry],
   );
 
   const isOverlayVisible = machine.status === 'presenting' && activeStepEntry !== undefined;

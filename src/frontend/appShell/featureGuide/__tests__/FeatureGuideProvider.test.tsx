@@ -96,8 +96,8 @@ describe('FeatureGuideProvider', () => {
               currentVersion: '0.9.0',
               isAdmitted: true,
               isBlockingGateActive: false,
+              isInFirstUseFlow: false,
               isStartupIdle: true,
-              onboardingStatus: 'completed',
             }}
             catalog={TEST_CATALOG}
             storage={memory.storage}
@@ -123,8 +123,8 @@ describe('FeatureGuideProvider', () => {
               currentVersion: '0.9.0',
               isAdmitted: true,
               isBlockingGateActive: false,
+              isInFirstUseFlow: false,
               isStartupIdle: true,
-              onboardingStatus: 'completed',
             }}
             catalog={TEST_CATALOG}
             storage={memory.storage}
@@ -154,8 +154,8 @@ describe('FeatureGuideProvider', () => {
               currentVersion: '0.8.0',
               isAdmitted: true,
               isBlockingGateActive: false,
+              isInFirstUseFlow: false,
               isStartupIdle: true,
-              onboardingStatus: 'completed',
             }}
             catalog={TEST_CATALOG}
             storage={memory.storage}

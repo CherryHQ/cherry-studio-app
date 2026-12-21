@@ -89,7 +89,7 @@ All cross-cutting dependencies are injected as plain ports/signals by `src/app/_
 - **`GuideAdmissionSignals`**:
   - `isStartupIdle`: from `useAfterStartupIdle(300)` (already used by `PostSplashOverlays` in `src/app/_layout.tsx`).
   - `isFirstUseAdmitted`: from `useFirstUseAdmission() === 'admitted'`.
-  - `hasCompletedOnboarding`: derived from preference `'app.onboarding.status'` (`'completed' | 'skipped'`) or existing-install baseline.
+  - `isInFirstUseFlow`: from `useFirstUseAdmission()` (`'new' | 'resume'`), tracked internally so fresh installs (including resumed first-use setup) are distinguished from pre-existing veteran installs without reading `app.onboarding.status` in the root layout.
   - `isBlockingGateActive`: `privacyPending || requiredUpdatePending || hasActiveNavigationOverlays`.
   - `currentVersion`: normalized from `Application.nativeApplicationVersion ?? Constants.expoConfig?.version`.
   - Formal release versions only — no OTA revision tracking is used.
@@ -223,13 +223,6 @@ export function useGuideScope(scope: GuideScopeId, active?: boolean): void;
 
 /** Records an organic user action so matching contextual guides auto-invalidate. */
 export function useRecordGuideAction(): (actionId: GuideActionId) => void;
-
-/** Explicit replay and debug controller for Settings ("Replay Feature Guide") & Storybook. */
-export function useFeatureGuideController(): {
-  startGuide: (guideId: string) => void;
-  dismissActiveGuide: () => void;
-  resetAllGuides: () => void;
-};
 ```
 
 ### 3.4 CherryUI Component Contracts (`packages/ui/src/components/feature-guide/`)
@@ -299,7 +292,6 @@ Native Splash
 | **Multi-version jump (`0.7.2 → 0.9.0`)** | `lastSeenVersion === '0.7.2'` | Queues **all** missed formal-release guides in chronological order (`minVersion` asc, `priority` desc). Eligible `spotlight` guides for the current scope run as **one continuous batched session** with a version badge (`v0.8.0`, `v0.9.0`) and same-target deduplication (newer guide wins); guides whose steps are all deduplicated out are recorded as superseded; `popover` guides for secondary screens stay queued in `pendingGuideIds` until visited | Incremental per-guide completion as each guide's final step advances; Skip dismisses remaining guides in the active scope while preserving other scopes |
 | **Bugfix-only release (`0.8.0 → 0.8.1`)** | `lastSeenVersion === '0.8.0'`, no guides match `0.8.1` | Zero UI shown; silent update of baseline | `lastSeenVersion = '0.8.1'` |
 | **Feature already discovered organically** | `recordedActions` contains any `invalidateOnActions` entry for a guide | Guide is filtered out and removed from `pendingGuideIds` before measuring or rendering | Marked completed silently |
-| **Manual replay from Settings → About** | Any persisted state | Bypass auto-trigger cooldown and `completedGuides` filter for the explicitly requested `guideId` | Does not erase unrelated records |
 
 ### 4.3 Coordinator State Machine & Anti-Fatigue Invariants
 
@@ -444,9 +436,8 @@ When implementation begins, extend [architectureBoundaries.test.ts](../../script
 ## 8. QA, Observability, Internationalization & Testing Strategy
 
 - **Internationalization**: Follow [Internationalization](../guides/internationalization.md). Every `titleKey` and `bodyKey` lives under a `featureGuide.*` namespace and must be translated into all supported locales in the same change that introduces or updates a guide. Keep copy short (title ≤ 24 chars, body ≤ 2 lines) so popovers never clip under `FontSizeStep` 0/1/2.
-- **Manual Replay & Diagnostics**:
-  - Add a **"Feature Guide" / "Replay App Tour"** entry in Settings → About ([AboutScreen.tsx](../../src/frontend/features/settings/about/AboutScreen.tsx)) so users who skipped the tour can replay it anytime.
-  - Expose `__DEV__`-only debug actions (reset `feature_guide.state`, simulate `lastSeenVersion`, trigger any `guideId`) to support local QA and Storybook inspection.
+- **Diagnostics & Initial Scope**:
+  - The initial catalog ships only the first-use `new-user` 3-step chat spotlight tour; formal-release upgrade guides can be appended to `guideCatalog.ts` as releases ship. No manual replay entry is exposed in Settings.
   - Record lightweight structured breadcrumb logs via `loggerService` (`guide_started`, `guide_step_skipped`, `guide_completed`, `guide_dismissed`) without logging user content.
 - **Stable `testID` Contract** (for [Feature Map](../features/README.md) and `pnpm verify:device`):
   - `feature-guide-overlay` (spotlight mask container)
@@ -476,7 +467,7 @@ When implementation begins, extend [architectureBoundaries.test.ts](../../script
    - Implement `src/frontend/appShell/featureGuide/` (`guideTargetRegistry`, `FeatureGuideProvider`, `FeatureGuideHost`, hooks).
    - Wire `FeatureGuideProvider` and `FeatureGuideHost` in `src/app/_layout.tsx` behind `PostSplashOverlays` / `useAfterStartupIdle(300)` and `OverlayNavigationProvider`.
    - Add boundary checks to [architectureBoundaries.test.ts](../../scripts/__tests__/architectureBoundaries.test.ts) and update [Shared Building Blocks](./shared-building-blocks.md).
-4. **Phase 4 — Initial Guide Catalog, Replay Entry & Verification**
-   - Define the initial `new-user` main-screen spotlight tour (2–3 steps) and attach `useGuideTarget` / `recordGuideAction` to the chosen controls.
-   - Add multi-locale `featureGuide.*` translations, Settings → About replay entry, and `__DEV__` simulator controls.
+4. **Phase 4 — Initial Guide Catalog & Verification**
+   - Define the initial `new-user` main-screen spotlight tour (3 steps) and attach `FeatureGuideTarget` / `useRecordGuideAction` to the chosen controls.
+   - Add multi-locale `featureGuide.*` translations across all 13 UI locales.
    - Run `pnpm design:check`, `pnpm i18n:check`, `pnpm check:changed`, targeted Jest suites, and light/dark device verification.

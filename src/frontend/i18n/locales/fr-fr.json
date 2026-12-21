@@ -1407,8 +1407,6 @@
   "featureGuide.actions.done": "Terminé",
   "featureGuide.actions.next": "Suivant",
   "featureGuide.actions.skip": "Ignorer",
-  "featureGuide.replay.description": "Afficher à nouveau le guide des fonctionnalités du chat principal",
-  "featureGuide.replay.title": "Guide des fonctionnalités",
   "featureGuide.stepProgress": "{{current}} / {{total}}",
   "featureGuide.tour.agentHeader.body": "Appuyez sur le nom ou l’avatar de l’Agent pour modifier ses paramètres et instructions.",
   "featureGuide.tour.agentHeader.title": "Paramètres de l’Agent",

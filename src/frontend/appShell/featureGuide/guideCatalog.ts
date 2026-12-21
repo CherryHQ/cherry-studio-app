@@ -1,6 +1,6 @@
 import type { GuideDefinition } from '@/shared/featureGuide';
 
-export const CORE_TOUR_GUIDE_ID = 'core.chat_basics';
+const CORE_TOUR_GUIDE_ID = 'core.chat_basics';
 
 /**
  * Declarative catalog of in-app tours and formal-release feature guides.

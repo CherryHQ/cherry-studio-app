@@ -1369,8 +1369,6 @@
   "featureGuide.actions.done": "完了",
   "featureGuide.actions.next": "次へ",
   "featureGuide.actions.skip": "スキップ",
-  "featureGuide.replay.description": "メインチャットの機能ガイドをもう一度表示します",
-  "featureGuide.replay.title": "機能ガイド",
   "featureGuide.stepProgress": "{{current}} / {{total}}",
   "featureGuide.tour.agentHeader.body": "Agent の名前やアバターをタップして、設定や指示を編集できます。",
   "featureGuide.tour.agentHeader.title": "Agent 設定",

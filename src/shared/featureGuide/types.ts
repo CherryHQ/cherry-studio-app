@@ -78,7 +78,6 @@ export type GuideSessionStep = {
 export type ActiveGuideSession = {
   mode: GuidePresentationMode;
   scope: GuideScopeId;
-  isReplay: boolean;
   /** Unique guide IDs represented by active steps in display order. */
   guideIds: readonly string[];
   /** Older guide IDs whose steps were all deduplicated out by a newer guide in the same batch. */

@@ -1407,8 +1407,6 @@
   "featureGuide.actions.done": "Gata",
   "featureGuide.actions.next": "Înainte",
   "featureGuide.actions.skip": "Omite",
-  "featureGuide.replay.description": "Afișează din nou ghidul funcțiilor din chatul principal",
-  "featureGuide.replay.title": "Ghidul funcțiilor",
   "featureGuide.stepProgress": "{{current}} / {{total}}",
   "featureGuide.tour.agentHeader.body": "Atinge numele sau avatarul Agentului pentru a-i edita setările și instrucțiunile.",
   "featureGuide.tour.agentHeader.title": "Setări Agent",

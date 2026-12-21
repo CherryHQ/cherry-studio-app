@@ -2,7 +2,6 @@ import { array, assert, constantFrom, property } from 'fast-check';
 
 import {
   buildActiveGuideSession,
-  buildReplayGuideSession,
   DEFAULT_FEATURE_GUIDE_STATE,
   getCompletedGuideIdsAfterStep,
   getRemainingGuideIdsFromStep,
@@ -231,13 +230,6 @@ describe('guideEvaluator', () => {
     expect(next.recordedActions).toEqual(['chat.model_switched']);
     expect(next.completedGuides['release.0_8_0.model']).toBe('0.8.0');
     expect(next.pendingGuideIds).toEqual(['release.0_9_0.settings_tip']);
-  });
-
-  it('builds replay sessions bypassing completion/dismissal state', () => {
-    const replay = buildReplayGuideSession(CATALOG, 'core.chat_basics');
-    expect(replay?.isReplay).toBe(true);
-    expect(replay?.guideIds).toEqual(['core.chat_basics']);
-    expect(buildReplayGuideSession(CATALOG, 'missing')).toBeNull();
   });
 
   it('maintains unique pending IDs and monotonic lastSeenVersion', () => {

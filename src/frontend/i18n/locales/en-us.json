@@ -1388,8 +1388,6 @@
   "featureGuide.actions.done": "Done",
   "featureGuide.actions.next": "Next",
   "featureGuide.actions.skip": "Skip",
-  "featureGuide.replay.description": "Show the main chat feature guide again",
-  "featureGuide.replay.title": "Feature guide",
   "featureGuide.stepProgress": "{{current}} / {{total}}",
   "featureGuide.tour.agentHeader.body": "Tap the Agent name or avatar to edit its settings and instructions.",
   "featureGuide.tour.agentHeader.title": "Agent settings",

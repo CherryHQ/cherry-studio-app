@@ -1388,8 +1388,6 @@
   "featureGuide.actions.done": "Bitti",
   "featureGuide.actions.next": "İleri",
   "featureGuide.actions.skip": "Atla",
-  "featureGuide.replay.description": "Ana sohbet özellik rehberini tekrar göster",
-  "featureGuide.replay.title": "Özellik rehberi",
   "featureGuide.stepProgress": "{{current}} / {{total}}",
   "featureGuide.tour.agentHeader.body": "Ayarlarını ve talimatlarını düzenlemek için Agent adına veya avatarına dokunun.",
   "featureGuide.tour.agentHeader.title": "Agent ayarları",

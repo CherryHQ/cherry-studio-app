@@ -52,7 +52,6 @@ import {
 import { SystemEntryBridge } from '@/frontend/appShell/systemEntry';
 import { UuRemoteCallbackBridge } from '@/frontend/appShell/uuRemote';
 import { MermaidRendererHost } from '@/frontend/components/MermaidDiagram/host';
-import { usePreference } from '@/frontend/data/hooks';
 import { QueryProvider } from '@/frontend/data/QueryProvider';
 import { LanguagePreferenceObserver } from '@/frontend/i18n';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
@@ -155,7 +154,6 @@ function AppFeatureGuideProvider({ children }: PropsWithChildren) {
   const isStartupIdle = useAfterStartupIdle(300);
   const admission = useFirstUseAdmission();
   const isPrivacyPending = usePrivacyConsentPending();
-  const [onboardingStatus] = usePreference('app.onboarding.status');
 
   return (
     <FeatureGuideProvider
@@ -163,8 +161,8 @@ function AppFeatureGuideProvider({ children }: PropsWithChildren) {
         currentVersion: APP_RELEASE_VERSION,
         isAdmitted: admission === 'admitted',
         isBlockingGateActive: isPrivacyPending,
+        isInFirstUseFlow: admission === 'new' || admission === 'resume',
         isStartupIdle,
-        onboardingStatus,
       }}
     >
       {children}

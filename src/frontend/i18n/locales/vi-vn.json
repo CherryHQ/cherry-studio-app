@@ -1369,8 +1369,6 @@
   "featureGuide.actions.done": "Xong",
   "featureGuide.actions.next": "Tiếp",
   "featureGuide.actions.skip": "Bỏ qua",
-  "featureGuide.replay.description": "Hiển thị lại hướng dẫn tính năng của cuộc trò chuyện chính",
-  "featureGuide.replay.title": "Hướng dẫn tính năng",
   "featureGuide.stepProgress": "{{current}} / {{total}}",
   "featureGuide.tour.agentHeader.body": "Chạm vào tên hoặc ảnh đại diện của Agent để chỉnh sửa cài đặt và chỉ dẫn.",
   "featureGuide.tour.agentHeader.title": "Cài đặt Agent",
