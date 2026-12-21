@@ -62,6 +62,8 @@
   "agent.avatar.colors.ink": "極簡黑",
   "agent.avatar.colors.pink": "蜜桃粉",
   "agent.avatar.colors.violet": "電光紫",
+  "agent.avatar.emojiLabel": "Emoji",
+  "agent.avatar.emojiPlaceholder": "輸入一個 Emoji",
   "agent.avatar.outfits.cloud": "雲朵精靈",
   "agent.avatar.outfits.flame": "捲捲火苗",
   "agent.avatar.outfits.fox": "極簡小狐",

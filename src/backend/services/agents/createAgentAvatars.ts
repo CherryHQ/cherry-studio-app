@@ -65,6 +65,11 @@ export function createAgentAvatars(dependencies: {
         await removeAgentAvatar(images, current.avatar, id);
         return withUri(updated);
       }
+      if ('emoji' in input) {
+        const updated = await agents.setAvatar(id, input.emoji, options);
+        await removeAgentAvatar(images, current.avatar, id);
+        return withUri(updated);
+      }
 
       const updated = await replaceAgentAvatar(
         images,
