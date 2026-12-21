@@ -1,7 +1,7 @@
 export const layoutWidths = {
   compact: 460,
   sheet: 720,
-  // Forms and conversations fit about 43 CJK characters at the base text size.
+  // Forms and prose pages fit about 43 CJK characters at the base text size.
   reading: 720,
   wide: 800,
   gallery: 880,
