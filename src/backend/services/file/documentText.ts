@@ -2,6 +2,7 @@ import { File } from 'expo-file-system';
 
 import {
   DEFAULT_DOCUMENT_PARSER_MODE,
+  isCloudOcrEngine,
   type DocumentParserMode,
   type OcrEngine,
 } from '@/shared/contracts/fileAttachment';
@@ -39,7 +40,7 @@ export async function readDocumentUriText(
   const cloud =
     type !== undefined &&
     ((mode === 'deepseek' && isDeepseekOcrFileType(type)) ||
-      (type === 'pdf' && ocrEngine === 'deepseek'));
+      (type === 'pdf' && isCloudOcrEngine(ocrEngine)));
   if (!type || (!cloud && type !== 'pdf' && !isBuiltinOfficeFileType(type)))
     throw new DocumentTextError('invalid');
   const maxBytes = documentAttachmentByteLimit(mediaType);

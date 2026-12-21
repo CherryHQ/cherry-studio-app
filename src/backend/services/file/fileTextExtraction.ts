@@ -2,7 +2,7 @@ import { File } from 'expo-file-system';
 
 import { createConcurrencySlots } from '@/backend/utils/concurrencySlots';
 import type { FileOcrState } from '@/shared/contracts/file';
-import type { OcrEngine } from '@/shared/contracts/fileAttachment';
+import { normalizeOcrEngine, type OcrEngine } from '@/shared/contracts/fileAttachment';
 import { MAX_PDF_ATTACHMENT_PAGES } from '@/shared/utils/fileAttachmentPolicy';
 import { DEFAULT_APP_LANGUAGE, type AppLanguage } from '@/shared/utils/languages';
 
@@ -35,7 +35,7 @@ export function configureFileOcrEngine(resolve: () => OcrEngine): void {
 }
 
 export function getFileOcrEngine(): OcrEngine {
-  return ocrEngine();
+  return normalizeOcrEngine(ocrEngine());
 }
 
 /** Composition supplies the shared language resolver; recognition languages follow it. */
