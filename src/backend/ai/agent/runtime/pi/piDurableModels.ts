@@ -96,7 +96,7 @@ export function createPiDurableModels(
     estimatedInputTokens?: number,
   ) => Promise<{
     plan?: AutoModelTurnPlan;
-    lockedAttempt?: AutoModelAttempt;
+    lockedModelId?: string;
     account?: CloudAccount | null;
     onSwitching?: (displayName: string, modelId: string) => void;
     onLocked?: (attempt: AutoModelAttempt) => void;
@@ -346,9 +346,9 @@ export function createPiDurableModels(
               options?.signal,
               estimatedInputTokens,
             );
-            if (auto.lockedAttempt) {
+            if (auto.lockedModelId) {
               const resolved = await dependencies.resolveModel(
-                { providerId: CLOUD_PROVIDER_ID, modelId: auto.lockedAttempt.modelId },
+                { providerId: CLOUD_PROVIDER_ID, modelId: auto.lockedModelId },
                 selected,
                 options?.sessionId ?? '',
                 undefined,
@@ -357,7 +357,7 @@ export function createPiDurableModels(
               failureStage = 'stream';
               const stream = await buildCandidateStream(
                 resolved,
-                auto.lockedAttempt.modelId,
+                auto.lockedModelId,
                 options?.signal,
                 true,
               );

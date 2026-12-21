@@ -150,10 +150,7 @@ export type TurnPreparationDependencies = {
     Partial<
       Pick<
         AgentSessionStore,
-        | 'loadDispatchedDesktopSessions'
-        | 'getMessage'
-        | 'getSessionAutoModelChoice'
-        | 'clearAutoModelChoicesForIdentity'
+        'loadDispatchedDesktopSessions' | 'getMessage' | 'getSessionAutoModelChoice'
       >
     > & {
       subagents?: Pick<SubagentStore, 'parentId'>;
@@ -1449,22 +1446,10 @@ async function resolveTurnInferenceAndAutoPlan({
     await raceAbort(cloud.refreshAutoPolicy('if-stale'), signal);
   }
   const cloudState = cloud.getState();
-  const identityKey = cloud.getAutoIdentityKey?.() ?? 'guest';
   if (!cloudState.autoPolicy?.enabled) {
-    const existingChoice = sessionId
-      ? await raceAbort(
-          dependencies.store.getSessionAutoModelChoice?.(sessionId) ?? Promise.resolve(null),
-          signal,
-        )
-      : null;
-    if (existingChoice) {
-      await raceAbort(
-        dependencies.store.clearAutoModelChoicesForIdentity?.(identityKey) ?? Promise.resolve(),
-        signal,
-      );
-    }
     fail('EXECUTION_UNAVAILABLE', 'Cherry Cloud auto model is currently unavailable.');
   }
+  const identityKey = cloud.getAutoIdentityKey?.() ?? 'guest';
 
   const stickyChoice = sessionId
     ? await raceAbort(
@@ -1541,14 +1526,6 @@ async function resolveTurnInferenceAndAutoPlan({
   };
 }
 
-function safeJsonString(value: unknown): string {
-  try {
-    return JSON.stringify(value) ?? '';
-  } catch {
-    return '';
-  }
-}
-
 function estimateAutoTurnInputTokens(
   instructions: string,
   history: readonly AgentMessageView[],
@@ -1560,7 +1537,7 @@ function estimateAutoTurnInputTokens(
   for (const tool of tools) {
     tokens +=
       estimateAutoTextTokens(`${tool.providerName}:${tool.description}`) +
-      estimateAutoTextTokens(safeJsonString(tool.inputSchema ?? {}));
+      estimateAutoTextTokens(JSON.stringify(tool.inputSchema ?? {}) ?? '');
   }
   for (const message of history) {
     for (const part of message.parts) {
@@ -1573,8 +1550,8 @@ function estimateAutoTurnInputTokens(
         const output = 'output' in part ? part.output : undefined;
         tokens +=
           estimateAutoTextTokens(part.toolName) +
-          estimateAutoTextTokens(safeJsonString(input)) +
-          estimateAutoTextTokens(safeJsonString(output)) +
+          estimateAutoTextTokens(JSON.stringify(input) ?? '') +
+          estimateAutoTextTokens(JSON.stringify(output) ?? '') +
           32;
       }
     }
@@ -1588,7 +1565,7 @@ function estimateAutoTurnInputTokens(
         tokens += estimateAutoTextTokens(attachment.text);
       } else if (attachment?.type === 'document-attachment') {
         tokens +=
-          estimateAutoTextTokens(safeJsonString({ ...attachment, images: undefined })) +
+          estimateAutoTextTokens(JSON.stringify({ ...attachment, images: undefined }) ?? '') +
           attachment.images.length * 512;
       } else if (attachment?.type === 'file') {
         tokens += 512;

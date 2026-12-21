@@ -1915,33 +1915,6 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         .where(eq(agentSessionTable.id, sessionId)),
     );
   }
-
-  async clearAutoModelChoicesForIdentity(identityKey: string): Promise<void> {
-    await this.dbService.withWriteTx(async (tx) => {
-      const rows = await tx
-        .select({
-          id: agentSessionTable.id,
-          autoModelChoice: agentSessionTable.autoModelChoice,
-        })
-        .from(agentSessionTable)
-        .where(isNotNull(agentSessionTable.autoModelChoice));
-      const prefix = `${identityKey}#`;
-      const matchingIds = rows
-        .filter((row) => {
-          const stored = row.autoModelChoice?.identityKey;
-          return stored === identityKey || stored?.startsWith(prefix) === true;
-        })
-        .map((row) => row.id);
-      if (matchingIds.length === 0) return;
-      await tx
-        .update(agentSessionTable)
-        .set({
-          autoModelChoice: null,
-          updatedAt: sql`${agentSessionTable.updatedAt}`,
-        })
-        .where(inArray(agentSessionTable.id, matchingIds));
-    });
-  }
 }
 
 function toRuntimeMessageView(row: AgentMessageViewRow): AgentMessageView {

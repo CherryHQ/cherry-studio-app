@@ -422,5 +422,4 @@ export interface AgentSessionStore {
     sessionId: string,
     choice: CloudAutoModelStickyChoice | null,
   ): Promise<void>;
-  clearAutoModelChoicesForIdentity?(identityKey: string): Promise<void>;
 }

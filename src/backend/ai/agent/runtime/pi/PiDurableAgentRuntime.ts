@@ -38,11 +38,7 @@ import {
   type CloudRefreshMode,
   type CloudState,
 } from '@/shared/contracts/cloud';
-import {
-  buildAutoModelTurnPlan,
-  type AutoModelAttempt,
-  type AutoModelTurnPlan,
-} from '@/shared/contracts/cloudAutoRouter';
+import { buildAutoModelTurnPlan, type AutoModelTurnPlan } from '@/shared/contracts/cloudAutoRouter';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { createUniqueModelId } from '@/shared/data/types/model';
 
@@ -332,8 +328,8 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     lane: RuntimeLane;
     listener: (event: RuntimeConversationEvent) => void;
   }>();
-  private readonly lockedAutoAttemptByRequestId = new Map<string, AutoModelAttempt>();
-  private readonly lastLockedAutoAttemptByLane = new Map<string, AutoModelAttempt>();
+  private readonly lockedAutoModelByRequestId = new Map<string, string>();
+  private readonly lastLockedAutoModelByLane = new Map<string, string>();
   private readonly autoTurnStateByRequestId = new Map<
     string,
     { switchingModelName: string | null; resolvedAutoModel?: AgentInferenceSnapshotV1['model'] }
@@ -403,10 +399,10 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         const owner = this.executionOwner(providerId, signal);
         const cloudState = this.cloud?.getState();
         if (!owner.requestId) {
-          const lockedAttempt = this.lastLockedAutoAttemptByLane.get(laneKey(owner));
-          if (lockedAttempt) {
+          const lockedModelId = this.lastLockedAutoModelByLane.get(laneKey(owner));
+          if (lockedModelId) {
             return {
-              lockedAttempt,
+              lockedModelId,
               account: cloudState?.account ?? null,
             };
           }
@@ -430,9 +426,9 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
           }
           return { account: cloudState?.account ?? null };
         }
-        const locked = this.lockedAutoAttemptByRequestId.get(owner.requestId);
-        if (locked) {
-          return { lockedAttempt: locked, account: cloudState?.account ?? null };
+        const lockedModelId = this.lockedAutoModelByRequestId.get(owner.requestId);
+        if (lockedModelId) {
+          return { lockedModelId, account: cloudState?.account ?? null };
         }
         const record = await this.requireRuntime().inputRecord(laneKey(owner), owner.requestId);
         if (!record) return {};
@@ -441,9 +437,8 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         const entries = await this.requireRuntime().turnEntries(laneKey(owner), record);
         const answeredModelId = findAnsweredAutoModelId(entries);
         if (answeredModelId) {
-          const recoveredAttempt = resolveRecoveredAutoAttempt(answeredModelId, plan, cloudState);
-          this.rememberLockedAutoAttempt(owner, owner.requestId, recoveredAttempt);
-          return { lockedAttempt: recoveredAttempt, account: cloudState?.account ?? null };
+          this.rememberLockedAutoModel(owner, owner.requestId, answeredModelId);
+          return { lockedModelId: answeredModelId, account: cloudState?.account ?? null };
         }
         return {
           plan,
@@ -451,7 +446,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
           onSwitching: (displayName) =>
             this.publishAutoModelUpdate(owner, owner.requestId!, displayName),
           onLocked: (attempt) => {
-            this.rememberLockedAutoAttempt(owner, owner.requestId!, attempt);
+            this.rememberLockedAutoModel(owner, owner.requestId!, attempt.modelId);
             this.publishAutoModelUpdate(owner, owner.requestId!, null, {
               uniqueModelId: createUniqueModelId(CLOUD_PROVIDER_ID, attempt.modelId),
               providerId: CLOUD_PROVIDER_ID,
@@ -1329,17 +1324,13 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     return autoState ? { ...turn, ...autoState } : turn;
   }
 
-  private rememberLockedAutoAttempt(
-    owner: RuntimeLane,
-    requestId: string,
-    attempt: AutoModelAttempt,
-  ): void {
-    if (this.lockedAutoAttemptByRequestId.size >= 200) {
-      const oldest = this.lockedAutoAttemptByRequestId.keys().next().value;
-      if (oldest) this.lockedAutoAttemptByRequestId.delete(oldest);
+  private rememberLockedAutoModel(owner: RuntimeLane, requestId: string, modelId: string): void {
+    if (this.lockedAutoModelByRequestId.size >= 200) {
+      const oldest = this.lockedAutoModelByRequestId.keys().next().value;
+      if (oldest) this.lockedAutoModelByRequestId.delete(oldest);
     }
-    this.lockedAutoAttemptByRequestId.set(requestId, attempt);
-    this.lastLockedAutoAttemptByLane.set(laneKey(owner), attempt);
+    this.lockedAutoModelByRequestId.set(requestId, modelId);
+    this.lastLockedAutoModelByLane.set(laneKey(owner), modelId);
   }
 
   private publishAutoModelUpdate(
@@ -2102,28 +2093,4 @@ function findAnsweredAutoModelId(entries: readonly EntryRecord[]): string | unde
     }
   }
   return undefined;
-}
-
-function resolveRecoveredAutoAttempt(
-  modelId: string,
-  plan: AutoModelTurnPlan | undefined,
-  cloudState: CloudState | undefined,
-): AutoModelAttempt {
-  const fromPlan = plan?.attempts.find((attempt) => attempt.modelId === modelId);
-  if (fromPlan) return fromPlan;
-  const fromCatalog = cloudState?.models.find((model) => model.id === modelId);
-  return {
-    modelId,
-    displayName: fromCatalog?.display_name ?? modelId,
-    endpointType:
-      fromCatalog?.endpoint_type === 'openai-chat-completions'
-        ? 'openai-chat-completions'
-        : 'anthropic-messages',
-    capabilities: fromCatalog?.capabilities ?? [],
-    contextWindow: fromCatalog?.context_window ?? 128_000,
-    maxOutputTokens: fromCatalog?.max_output_tokens ?? 8_192,
-    isFree: fromCatalog?.is_free ?? false,
-    health: 'healthy',
-    source: 'sticky',
-  };
 }

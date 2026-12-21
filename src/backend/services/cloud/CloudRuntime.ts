@@ -1072,20 +1072,13 @@ export class CloudRuntime extends BaseService implements CloudModule {
 
     if (signedIn && state.phase === 'ready') {
       if (this.pendingPlanActivationAdoption && !policy.auto_model.is_free) {
-        this.pendingPlanActivationAdoption = false;
-        const freeModelIds = new Set(
-          state.models
-            .filter((model) => model.is_free)
-            .map((model) => createUniqueModelId(CLOUD_PROVIDER_ID, model.id)),
+        const switched = await this.adoptPaidActivationDefault(
+          state.models,
+          CLOUD_AUTO_MODEL_ID,
+          policy.auto_model.display_name,
+          signal,
         );
-        const adopted = await this.adoptDefaultModel(CLOUD_AUTO_MODEL_ID, signal, freeModelIds);
-        signal.throwIfAborted();
-        if (adopted) {
-          this.defaultModelSwitches.fire({
-            modelId: CLOUD_AUTO_MODEL_ID,
-            modelName: policy.auto_model.display_name,
-          });
-        }
+        if (switched) this.defaultModelSwitches.fire(switched);
       } else if (this.pendingDefaultAdoption) {
         this.pendingDefaultAdoption = false;
         await this.adoptDefaultModel(CLOUD_AUTO_MODEL_ID, signal);
@@ -1101,6 +1094,23 @@ export class CloudRuntime extends BaseService implements CloudModule {
         signal.throwIfAborted();
       }
     }
+  }
+
+  private async adoptPaidActivationDefault(
+    models: readonly CloudModel[],
+    modelId: string,
+    modelName: string,
+    signal: AbortSignal,
+  ): Promise<CloudDefaultModelSwitch | undefined> {
+    this.pendingPlanActivationAdoption = false;
+    const freeModelIds = new Set(
+      models
+        .filter((model) => model.is_free)
+        .map((model) => createUniqueModelId(CLOUD_PROVIDER_ID, model.id)),
+    );
+    const adopted = await this.adoptDefaultModel(modelId, signal, freeModelIds);
+    signal.throwIfAborted();
+    return adopted ? { modelId, modelName } : undefined;
   }
 
   private async loadAutoPolicy(signal: AbortSignal, seq: number): Promise<void> {
@@ -1143,7 +1153,6 @@ export class CloudRuntime extends BaseService implements CloudModule {
     signal: AbortSignal,
     seq: number,
   ): Promise<CloudEffectiveAutoModelPolicy | undefined> {
-    if (this.autoPolicyRetryUntil > Date.now()) return undefined;
     try {
       const raw = await session.get(AUTO_MODEL_POLICY_PATH);
       signal.throwIfAborted();
@@ -1172,7 +1181,6 @@ export class CloudRuntime extends BaseService implements CloudModule {
     signal: AbortSignal,
     seq: number,
   ): Promise<CloudEffectiveAutoModelPolicy | undefined> {
-    if (this.autoPolicyRetryUntil > Date.now()) return undefined;
     try {
       const headers = await cloudClientSignatureHeaders('GET', AUTO_MODEL_POLICY_PATH, '');
       signal.throwIfAborted();
@@ -1397,20 +1405,12 @@ export class CloudRuntime extends BaseService implements CloudModule {
       }
       if (shouldAdoptActivation) {
         if (defaultModel && !defaultModel.is_free) {
-          this.pendingPlanActivationAdoption = false;
-          const freeModelIds = new Set(
-            models
-              .filter((model) => model.is_free)
-              .map((model) => createUniqueModelId(CLOUD_PROVIDER_ID, model.id)),
+          switchedModel = await this.adoptPaidActivationDefault(
+            models,
+            defaultModel.id,
+            defaultModel.display_name ?? defaultModel.id,
+            signal,
           );
-          const adopted = await this.adoptDefaultModel(defaultModel.id, signal, freeModelIds);
-          signal.throwIfAborted();
-          if (adopted) {
-            switchedModel = {
-              modelId: defaultModel.id,
-              modelName: defaultModel.display_name ?? defaultModel.id,
-            };
-          }
         }
       } else if (defaultModel) {
         await this.adoptDefaultModel(defaultModel.id, signal);
