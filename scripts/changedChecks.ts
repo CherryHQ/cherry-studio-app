@@ -426,6 +426,7 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
   ),
   patchRule(['react-native-quick-crypto'], ['scripts/__tests__/nativeDownloadCache.test.ts']),
   patchRule(['react-native-webrtc'], ['scripts/__tests__/webRtcAndroidPackage.test.ts']),
+  patchRule(['react-native-worklets'], ['scripts/__tests__/workletPublication.test.ts']),
   patchRule(
     ['react-native-enriched-markdown'],
     [
