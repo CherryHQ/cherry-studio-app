@@ -2,6 +2,8 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { BarChart, type BarChartPoint } from '../index';
 
+jest.mock('uniwind', () => ({ useResolveClassNames: () => ({ fontSize: 13 }) }));
+
 jest.mock('react-native-reanimated', () => {
   const { useState } = jest.requireActual('react');
   return {
@@ -65,7 +67,12 @@ const points: BarChartPoint[] = [
 const select = jest.fn();
 let renderer: ReactTestRenderer;
 
-function chart(selectedIndex?: number, data = points, isEmpty = false) {
+function chart(
+  selectedIndex?: number,
+  data = points,
+  isEmpty = false,
+  preview?: (index?: number) => void,
+) {
   return (
     <BarChart
       accessibilityLabel="Sales"
@@ -76,6 +83,7 @@ function chart(selectedIndex?: number, data = points, isEmpty = false) {
       points={data}
       selectedIndex={selectedIndex}
       onSelectIndex={select}
+      onPreviewIndex={preview}
     />
   );
 }
@@ -111,6 +119,26 @@ test('taps clamp to the chart and a cancelled drag restores the externally selec
   expect(select).toHaveBeenLastCalledWith(2);
   gestures().pan.onEnd({}, false);
   expect(select).toHaveBeenLastCalledWith(1);
+});
+
+test('a linked chart previews during a drag and commits only a successful release', () => {
+  const preview = jest.fn();
+  act(() => renderer.update(chart(1, points, false, preview)));
+  const { pan } = gestures();
+  pan.onBegin();
+  pan.onStart({ x: 0 });
+  expect(preview).toHaveBeenLastCalledWith(0);
+  pan.onUpdate({ x: 230 });
+  expect(preview).toHaveBeenLastCalledWith(2);
+  pan.onEnd({}, false);
+  expect(preview).toHaveBeenLastCalledWith(undefined);
+  expect(select).not.toHaveBeenCalled();
+  pan.onBegin();
+  pan.onStart({ x: 60 });
+  pan.onEnd({ x: 220 }, true);
+  expect(preview).toHaveBeenLastCalledWith(undefined);
+  expect(select).toHaveBeenCalledTimes(1);
+  expect(select).toHaveBeenCalledWith(2);
 });
 
 test('the native recognizer waits for horizontal travel and yields vertical drags to scrolling', () => {

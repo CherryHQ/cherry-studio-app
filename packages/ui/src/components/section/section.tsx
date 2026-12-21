@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
+import { haptics } from '../../haptics';
 import { cn } from '../../utils';
 import { pressSurface } from '../../utils/press-surface';
 import { Image, type ImageProps } from '../image';
@@ -223,6 +224,7 @@ function SectionItem({
               surfaceSpec.itemRadiusClassName,
               pressed && 'bg-secondary',
             )}
+            collapsable={false}
           >
             {content}
           </View>
@@ -351,7 +353,10 @@ function SectionSwitchItem({
       disabled={disabled}
       locked={isLocked}
       marksItself
-      onPress={() => onValueChange(!value)}
+      onPress={() => {
+        haptics.selection();
+        onValueChange(!value);
+      }}
       onPressedChange={onPressedChange}
       showChevron={false}
       trailing={<SwitchIndicator disabled={disabled} locked={isLocked} value={value} />}

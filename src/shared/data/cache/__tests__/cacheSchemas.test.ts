@@ -10,10 +10,15 @@ describe('cache schema defaults', () => {
   test('every memory schema key has a default entry', () => {
     expect(Object.keys(DefaultUseCache)).toEqual([
       'chat.draft_workspace.${workspaceDraftId}',
+      'chat.interactive_inputs.${cardId}',
       'chat.last_seen_turn.${sessionId}',
       'chat.scroll_anchor.${sessionId}',
       'internal.memory_probe.${instanceId}',
     ]);
+  });
+
+  test('interactive answer edits have no persistent cache key', () => {
+    expect(Object.keys(DefaultPersistCache)).not.toContain('chat.interactive_inputs');
   });
 
   test('every persist schema key has a JSON-safe, non-undefined default', () => {

@@ -5,7 +5,7 @@ import { installTestHost, uninstallTestHost } from '@/backend/core/application/t
 import type { PreferenceService } from '@/backend/data/PreferenceService';
 
 import { AgentGlobalSkillService, type SkillInstallRecord } from '../AgentGlobalSkillService';
-import { agentService } from '../AgentService';
+import { agentService } from './_testAgentService';
 import { createTestDb, type TestDb } from './_testDb';
 
 jest.mock('uuid', () => ({ v4: mockRandomUUID, v7: mockRandomUUID }));

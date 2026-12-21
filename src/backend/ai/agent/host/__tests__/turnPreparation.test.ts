@@ -1341,6 +1341,125 @@ describe('turn preparation', () => {
     expect(resolveWebTools).not.toHaveBeenCalled();
   });
 
+  test.each(['preferred', 'fallback', 'disabled'] as const)(
+    'pure mode keeps native web policy (%s), disables external web services, and skips all tool discovery',
+    async (modelTools) => {
+      const harness = createHarness();
+      const getWebTools = jest.fn(async () => [tool('web_search', 'auto')]);
+      const resolveSkills = jest.fn();
+      harness.dependencies.systemCapabilities.getWebTools = getWebTools;
+      harness.dependencies.skills = { resolve: resolveSkills };
+      harness.dependencies.webTools = async () => ({
+        modelTools,
+        clientSearchAvailable: true,
+        clientFetchAvailable: true,
+      });
+      harness.getAgent.mockResolvedValue({ ...AGENT, mode: 'pure' });
+
+      const plan = await prepareTurn(
+        harness.dependencies,
+        textInput(),
+        new AbortController().signal,
+      );
+      expect(plan.tools).toEqual([]);
+      expect(plan.webTools).toEqual({
+        modelTools,
+        clientSearchAvailable: false,
+        clientFetchAvailable: false,
+      });
+      expect(plan.mcpNamespaces).toEqual([]);
+      expect(plan.pluginGuides).toEqual([]);
+      expect(plan.skills.scope.entries).toEqual([]);
+      expect(plan.subagents).toBeUndefined();
+      expect(getWebTools).not.toHaveBeenCalled();
+      expect(harness.getSystemTools).not.toHaveBeenCalled();
+      expect(harness.resolveRuntimeTools).not.toHaveBeenCalled();
+      expect(resolveSkills).not.toHaveBeenCalled();
+    },
+  );
+
+  test('pure mode rejects Skills, image generation, and mid-turn mode switches across pure boundaries', async () => {
+    const harness = createHarness();
+    harness.getAgent.mockResolvedValue({ ...AGENT, mode: 'pure' });
+    const signal = new AbortController().signal;
+
+    await expect(
+      prepareTurn(
+        harness.dependencies,
+        { ...textInput(), skillIds: ['00000000-0000-4000-8000-000000000124'] },
+        signal,
+      ),
+    ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+
+    await expect(
+      prepareTurn(
+        harness.dependencies,
+        { ...textInput(), imageGeneration: { mode: 'generate', paramValues: {} } },
+        signal,
+      ),
+    ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+
+    await expect(
+      prepareQueuedTurn(harness.dependencies, textInput(), [], ACTIVE_CONFIGURATION, signal),
+    ).rejects.toMatchObject({ view: { code: 'SESSION_BUSY' } });
+
+    const pureConfiguration: RuntimeConversationConfiguration = {
+      ...ACTIVE_CONFIGURATION,
+      promptMode: 'raw',
+      instructions: AGENT.instructions,
+      tools: [],
+      webTools: {
+        modelTools: 'preferred',
+        clientSearchAvailable: false,
+        clientFetchAvailable: false,
+      },
+    };
+    const queued = await prepareQueuedTurn(
+      harness.dependencies,
+      textInput(),
+      [],
+      pureConfiguration,
+      signal,
+    );
+    expect(queued.tools).toEqual([]);
+    expect(queued.webTools).toBe(pureConfiguration.webTools);
+
+    harness.getAgent.mockResolvedValue({ ...AGENT, mode: 'pure', instructions: 'Updated prompt.' });
+    await expect(
+      prepareQueuedTurn(harness.dependencies, textInput(), [], pureConfiguration, signal),
+    ).rejects.toMatchObject({ view: { code: 'SESSION_BUSY' } });
+
+    harness.getAgent.mockResolvedValue({ ...AGENT, mode: 'standard' });
+    await expect(
+      prepareQueuedTurn(harness.dependencies, textInput(), [], pureConfiguration, signal),
+    ).rejects.toMatchObject({ view: { code: 'SESSION_BUSY' } });
+  });
+
+  test('pure mode ignores an incompatible managed checkpoint and replays full history cleanly', async () => {
+    const harness = createHarness();
+    const signal = new AbortController().signal;
+    const managedCheckpoint = {
+      version: 1 as const,
+      anchorTurnId: 'turn-1',
+      payload: { kind: 'pi-durable-context-v1', messages: [] },
+    };
+    harness.getAgent.mockResolvedValue({ ...AGENT, mode: 'pure' });
+    harness.getLatestContextCheckpoint.mockResolvedValue({
+      assistantMessageId: 'assistant-1',
+      checkpoint: managedCheckpoint,
+    });
+    harness.dependencies.runtime = {
+      ...harness.dependencies.runtime,
+      isContextCheckpointCompatible: (_checkpoint, promptMode) => promptMode === 'managed',
+    };
+
+    const plan = await prepareTurn(harness.dependencies, textInput(), signal);
+
+    expect(harness.loadRuntimeTurnContext).toHaveBeenCalledWith(SESSION_ID, null, undefined);
+    expect(plan.runtimeContextCheckpoint).toBeNull();
+    expect(plan.contextTokensStale).toBe(true);
+  });
+
   test('stops at session admission when the session does not exist', async () => {
     const harness = createHarness();
     harness.getSession.mockResolvedValueOnce(null);

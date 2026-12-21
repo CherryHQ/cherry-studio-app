@@ -1,6 +1,5 @@
 import type { CallToolResult, ListToolsResult, Tool } from '@modelcontextprotocol/client';
 import { CallToolResultSchema } from '@modelcontextprotocol/core';
-import * as z from 'zod';
 
 import { raceAbort } from '@/backend/utils/raceAbort';
 import type { McpAppReference } from '@/shared/contracts/mcpApp';
@@ -10,10 +9,12 @@ import type { RemoteMcpServer } from '@/shared/data/types/mcpServer';
 import { mcpToolAppUri, mcpToolVisible } from './mcpAppMetadata';
 import type { McpRuntimeClient } from './mcpProtocolClient';
 import {
+  compileMcpInputSchema,
   createBoundedSignal,
   incompleteCallError,
   McpRuntimeToolError,
   type McpInvocationProgress,
+  prepareMcpInputSchema,
 } from './mcpRuntimeAdapter';
 import { createMcpConnectionKey } from './mcpToolCatalogStore';
 
@@ -56,8 +57,7 @@ function unavailable(): McpRuntimeToolError {
 
 function acceptsArguments(schema: unknown, args: Record<string, unknown>): boolean {
   try {
-    return z.fromJSONSchema(schema as Parameters<typeof z.fromJSONSchema>[0]).safeParse(args)
-      .success;
+    return compileMcpInputSchema(prepareMcpInputSchema(schema))(args);
   } catch {
     return false;
   }

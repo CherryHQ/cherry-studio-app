@@ -14,22 +14,23 @@ export class PresetProviderSeeder implements DatabaseSeeder {
   }
 
   async run(dbService: Parameters<DatabaseSeeder['run']>[0]) {
-    const db = dbService.getDb();
-    const existingRows = await db
-      .select({
-        providerId: userProviderTable.providerId,
-        presetProviderId: userProviderTable.presetProviderId,
-      })
-      .from(userProviderTable);
     const catalogById = new Map(
       providerRegistryService.loadProviders().map((provider) => [provider.id, provider]),
     );
-    const rows = existingRows.flatMap(({ providerId, presetProviderId }) => {
-      if (!presetProviderId) return [];
-      const preset = catalogById.get(providerId) ?? catalogById.get(presetProviderId);
-      return preset ? [{ ...createPresetProviderInput(preset), providerId }] : [];
-    });
+    await dbService.withWriteTx(async (tx) => {
+      const existingRows = await tx
+        .select({
+          providerId: userProviderTable.providerId,
+          presetProviderId: userProviderTable.presetProviderId,
+        })
+        .from(userProviderTable);
+      const rows = existingRows.flatMap(({ providerId, presetProviderId }) => {
+        if (!presetProviderId) return [];
+        const preset = catalogById.get(providerId) ?? catalogById.get(presetProviderId);
+        return preset ? [{ ...createPresetProviderInput(preset), providerId }] : [];
+      });
 
-    await dbService.withWriteTx((tx) => batchUpsertProviders(tx, rows));
+      await batchUpsertProviders(tx, rows);
+    });
   }
 }

@@ -1,4 +1,5 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
+import { haptics } from '@cherrystudio/ui/haptics';
 import { feedbackDuration } from '@cherrystudio/ui/utils';
 import * as Clipboard from 'expo-clipboard';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -539,6 +540,7 @@ export function ChatMessageActionsProvider({
           if ((await Clipboard.setStringAsync(text)) === false)
             throw new Error('Clipboard write failed');
           if (!isCurrent()) return false;
+          haptics.success();
           copiedMessages.show(messageId);
           if (notifySuccess) {
             toast.show({ label: t('chat.messageActions.copied'), variant: 'success' });
@@ -547,6 +549,7 @@ export function ChatMessageActionsProvider({
         } catch (error) {
           logger.error('Copy assistant message failed', error as Error);
           if (isCurrent()) {
+            haptics.error();
             toast.show({ label: t('chat.messageActions.copyFailed'), variant: 'danger' });
           }
           return false;

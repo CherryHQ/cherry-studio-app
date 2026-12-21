@@ -26,14 +26,6 @@ jest.mock('@cherrystudio/ui/components', () => ({
 }));
 jest.mock('@/frontend/data', () => ({
   useBackendModule: () => mockProviders,
-  queryKeys: {
-    providers: {
-      detail: (id: string) => [`/providers/${id}`],
-      list: () => ['/providers'],
-      page: () => ['/providers/page'],
-    },
-    models: { list: () => ['/models'] },
-  },
 }));
 
 describe('provider setup navigation', () => {
@@ -125,6 +117,9 @@ describe('provider setup navigation', () => {
   it('enables an already configured provider without requiring another synchronization', async () => {
     await act(async () => setup.openSetup(provider.id, '/agents/new'));
     expect(mockEnable).toHaveBeenCalledWith(provider.id);
+    expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ['providers', 'catalog'],
+    });
     expect(mockPush).not.toHaveBeenCalled();
     expect(mockDismissTo).toHaveBeenCalledWith('/agents/new');
   });
@@ -147,6 +142,7 @@ describe('provider setup navigation', () => {
   it('does not report completion or dismiss the page when enabling fails', async () => {
     mockEnable.mockRejectedValue(new Error('write failed'));
     await act(async () => setup.openSetup(provider.id, '/agents/new', 'enable', true));
+    expect(mockQueryClient.invalidateQueries).not.toHaveBeenCalled();
     expect(mockDismissTo).not.toHaveBeenCalled();
     expect(mockToastShow).toHaveBeenCalledWith(expect.objectContaining({ variant: 'danger' }));
   });

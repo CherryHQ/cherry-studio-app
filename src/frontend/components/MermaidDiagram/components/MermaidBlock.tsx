@@ -60,7 +60,7 @@ export function MermaidBlock({ source, fallback }: MermaidBlockProps) {
         />
       }
     >
-      {result ? <MermaidSvgView diagram={result} variant="preview" /> : null}
+      {result ? <MermaidSvgView {...result.view} variant="preview" /> : null}
     </WebSurface.DiagramPreview>
   );
 }

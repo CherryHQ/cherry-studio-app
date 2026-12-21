@@ -4,7 +4,6 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { BackendProvider } from '@/frontend/data/BackendProvider';
 import { DataApiProvider } from '@/frontend/data/DataApiProvider';
-import { SkillQueryBridge } from '@/frontend/data/SkillQueryBridge';
 import { useAgentSkillsApi } from '@/frontend/hooks/skill';
 import type { Backend } from '@/shared/contracts';
 import type { ApiClient } from '@/shared/data/api/types';
@@ -52,7 +51,14 @@ const backend = {
   },
 } as unknown as Backend;
 const get = jest.fn<Promise<{ items: SkillListItem[] }>, [string]>();
-const dataApi = { get } as unknown as ApiClient;
+const listeners = new Set<(paths: readonly string[]) => void>();
+const dataApi = {
+  get,
+  subscribeChanges(listener: (paths: readonly string[]) => void) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  },
+} as unknown as ApiClient;
 let queryClient: QueryClient;
 let renderer: ReactTestRenderer | undefined;
 let editorSkills: readonly SkillListItem[];
@@ -70,8 +76,7 @@ async function render(open: boolean) {
     const tree = (
       <QueryClientProvider client={queryClient}>
         <BackendProvider backend={backend}>
-          <DataApiProvider dataApi={dataApi}>
-            <SkillQueryBridge />
+          <DataApiProvider dataApi={dataApi} skills={backend.skills}>
             <AgentSkillsProbe />
             <ChatInputSkillSheet
               agentId="agent-1"
@@ -92,11 +97,12 @@ async function render(open: boolean) {
 
 async function flushQueryNotifications() {
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await jest.advanceTimersByTimeAsync(1);
   });
 }
 
 beforeEach(() => {
+  jest.useFakeTimers();
   get.mockReset();
   unsubscribe.mockClear();
   editorSkills = [];
@@ -109,6 +115,30 @@ afterEach(async () => {
   await act(async () => renderer?.unmount());
   renderer = undefined;
   queryClient.clear();
+  jest.useRealTimers();
+  expect(listeners.size).toBe(0);
+});
+
+async function commitBindingChange() {
+  await act(async () => {
+    for (const listener of listeners) {
+      listener(['/agents', '/agents/agent-1', '/skills', '/agents/agent-1/skills']);
+    }
+    await jest.advanceTimersByTimeAsync(300);
+  });
+  await flushQueryNotifications();
+}
+
+it('reads each mounted skill list once after a committed binding update', async () => {
+  get.mockResolvedValue({ items: [] });
+  await render(false);
+  get.mockClear().mockResolvedValue({ items: [installed] });
+  await commitBindingChange();
+  expect(get.mock.calls.map(([path]) => path).sort()).toEqual([
+    '/agents/agent-1/skills',
+    '/skills',
+  ]);
+  expect(editorSkills).toEqual([installed]);
 });
 
 it('refreshes a closed menu and the Agent list as soon as an installation commits', async () => {
@@ -129,31 +159,35 @@ it('refreshes a closed menu and the Agent list as soon as an installation commit
   expect(get).toHaveBeenCalledTimes(4);
 });
 
-it('replaces pending first reads and ignores their late pre-installation results', async () => {
-  const oldAgentRead = deferred();
-  const oldComposerRead = deferred();
-  get.mockImplementation((path) =>
-    path === '/skills' ? oldComposerRead.promise : oldAgentRead.promise,
-  );
-  await render(false);
+it.each(['installation', 'binding'])(
+  'ignores late first reads after a %s change',
+  async (change) => {
+    const oldAgentRead = deferred();
+    const oldComposerRead = deferred();
+    get.mockImplementation((path) =>
+      path === '/skills' ? oldComposerRead.promise : oldAgentRead.promise,
+    );
+    await render(false);
 
-  get.mockResolvedValue({ items: [installed] });
-  await act(async () => installationListener?.());
-  await flushQueryNotifications();
-  expect(get).toHaveBeenCalledTimes(4);
-  expect(editorSkills).toEqual([installed]);
+    get.mockResolvedValue({ items: [installed] });
+    if (change === 'binding') await commitBindingChange();
+    else await act(async () => installationListener?.());
+    await flushQueryNotifications();
+    expect(get).toHaveBeenCalledTimes(4);
+    expect(editorSkills).toEqual([installed]);
 
-  await act(async () => {
-    oldAgentRead.resolve({ items: [] });
-    oldComposerRead.resolve({ items: [] });
-  });
-  await flushQueryNotifications();
-  await render(true);
-  expect(editorSkills).toEqual([installed]);
-  expect(
-    renderer?.root.findByProps({ testID: 'chat-skill-skill-1' }).props.accessibilityLabel,
-  ).toBe('installed');
-});
+    await act(async () => {
+      oldAgentRead.resolve({ items: [] });
+      oldComposerRead.resolve({ items: [] });
+    });
+    await flushQueryNotifications();
+    await render(true);
+    expect(editorSkills).toEqual([installed]);
+    expect(
+      renderer?.root.findByProps({ testID: 'chat-skill-skill-1' }).props.accessibilityLabel,
+    ).toBe('installed');
+  },
+);
 
 function deferred() {
   let resolve!: (value: { items: SkillListItem[] }) => void;

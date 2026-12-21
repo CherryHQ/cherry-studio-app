@@ -22,6 +22,7 @@ import {
 import type { PendingChatSend } from '../../../runtime/ChatProvider';
 import { ChatWorkspace as Workspace } from '../ChatWorkspace';
 
+jest.mock('@/frontend/appShell/sidebar', () => ({ useSidebarPresence: () => 'closed' }));
 jest.mock('@/frontend/data/hooks', () => ({
   usePreference: () => [
     jest.requireActual('@/shared/data/types/assistantMessageToolbar')
@@ -133,6 +134,7 @@ jest.mock('expo-router', () => ({
   router: { push: jest.fn(), replace: jest.fn() },
   useFocusEffect: (callback: () => (() => void) | void) =>
     jest.requireActual<typeof import('react')>('react').useEffect(callback, [callback]),
+  useIsFocused: () => true,
   useLocalSearchParams: () => ({}),
 }));
 
@@ -237,7 +239,10 @@ jest.mock('react-i18next', () => ({
   }),
 }));
 
+jest.mock('../context/CardMedia', () => ({ cardMedia: () => ({}) }));
+
 jest.mock('@/frontend/components/Message', () => ({
+  useMessageSelectionAction: () => undefined,
   MessageBlockContext: jest.requireActual('react').createContext(undefined),
   MessageFailureReportProvider: ({ children }: { children: ReactNode }) => children,
   AssistantMessage: ({ children, message }: { children: ReactNode; message: MessageListItem }) => {

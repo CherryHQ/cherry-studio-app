@@ -2,7 +2,12 @@ import { createHash } from 'node:crypto';
 
 import { fromByteArray } from 'base64-js';
 
-import { peekCachedRemoteAvatarUri, resolveRemoteAvatarUri } from '../remoteAvatarCache';
+import {
+  peekCachedRemoteAvatarUri,
+  readCachedRemoteAvatarUri,
+  resolveRemoteAvatarUri,
+  subscribeCachedRemoteAvatarUri,
+} from '../remoteAvatarCache';
 
 const mockFiles = new Map<string, Uint8Array>();
 jest.mock('expo-file-system', () => {
@@ -87,6 +92,25 @@ it('reuses a verified file on disk before fetching and warms the memory lookup',
   await expect(resolveRemoteAvatarUri(result.digest, fetchAvatar)).resolves.toBe(uri);
   expect(fetchAvatar).not.toHaveBeenCalled();
   expect(peekCachedRemoteAvatarUri(result.digest)).toBe(uri);
+});
+
+it('reads a verified cached file passively without opening a remote fetch, deduplicates concurrent reads, and notifies subscribers', async () => {
+  const { bytes, result } = avatar('passive disk avatar', 'image/webp');
+  const uri = path(result.digest, 'webp');
+  mockFiles.set(uri, bytes);
+  const listener = jest.fn();
+  const stop = subscribeCachedRemoteAvatarUri(result.digest, listener);
+  expect(peekCachedRemoteAvatarUri(result.digest)).toBeUndefined();
+  const [first, second] = await Promise.all([
+    readCachedRemoteAvatarUri(result.digest),
+    readCachedRemoteAvatarUri(result.digest),
+  ]);
+  expect(first).toBe(uri);
+  expect(second).toBe(uri);
+  expect(peekCachedRemoteAvatarUri(result.digest)).toBe(uri);
+  expect(listener).toHaveBeenCalledTimes(1);
+  stop();
+  await expect(readCachedRemoteAvatarUri('../invalid')).resolves.toBeUndefined();
 });
 
 it('shares one fetch per digest even when the first caller cancels its wait', async () => {

@@ -19,12 +19,6 @@ import { randomUUID } from 'expo-crypto';
 import { createJSONRPCErrorResponse, JSONRPCClient, JSONRPCErrorException } from 'json-rpc-2.0';
 import * as z from 'zod';
 
-import {
-  REMOTE_AGENT_AVATAR_DIGEST_PATTERN,
-  REMOTE_AGENT_AVATAR_MAX_BYTES,
-  REMOTE_AGENT_AVATAR_MEDIA_TYPES,
-} from '@/shared/contracts/remoteAgent';
-
 import { DesktopUnreachableError, RemoteFailureError, RemoteTransportError } from './remoteErrors';
 import { transportLogger } from './transportLogger';
 
@@ -48,7 +42,6 @@ const CLOSED_MESSAGE = 'Connection closed';
 const CONTENT_READS_PER_SECOND = 480;
 const REQUESTS_PER_SECOND = 40;
 type SendBudget = { readonly limit: number; readonly times: number[] };
-const avatarDigest = z.string().regex(REMOTE_AGENT_AVATAR_DIGEST_PATTERN);
 
 export const desktopMethods = {
   ...connectionMethods(remoteAuthorizationSchema),
@@ -56,15 +49,6 @@ export const desktopMethods = {
   ...p2pMethods,
   ...configurationMethods,
   ...agentMethods,
-  'agent.avatars.read': {
-    params: z.strictObject({ digest: avatarDigest }),
-    result: z.looseObject({
-      digest: avatarDigest,
-      mediaType: z.enum(REMOTE_AGENT_AVATAR_MEDIA_TYPES),
-      dataBase64: z.string().min(1).max(60_000),
-      byteLength: z.number().int().positive().max(REMOTE_AGENT_AVATAR_MAX_BYTES),
-    }),
-  },
 };
 export type DesktopMethod = keyof typeof desktopMethods;
 export type DesktopAgentMethod = Extract<DesktopMethod, `agent.${string}`>;
@@ -132,8 +116,7 @@ export class DesktopSession {
         { protocolVersions: PROTOCOL_VERSIONS },
         options.signal,
       );
-      session.agentAvatarsVersion =
-        typeof hello.agentAvatarsVersion === 'number' ? hello.agentAvatarsVersion : undefined;
+      session.agentAvatarsVersion = hello.agentAvatarsVersion;
       session.agentFailureVersion = hello.agentFailureVersion;
       session.agentSessionModelSelection = hello.agentSessionModelSelection;
       session.agentUploadsVersion = hello.agentUploadsVersion;
@@ -326,10 +309,16 @@ export class DesktopSession {
             void this.refreshAuthorization();
           throw new RemoteFailureError(failure.data);
         }
-        if (error.code === -32601 && method === 'agent.tasks.list')
+        if (
+          error.code === -32601 &&
+          (method === 'agent.tasks.list' || method === 'agent.tasks.runs.list')
+        )
           throw new RemoteFailureError({
             reason: 'UPGRADE_REQUIRED',
-            message: 'Desktop does not support the task catalog',
+            message:
+              method === 'agent.tasks.list'
+                ? 'Desktop does not support the task catalog'
+                : 'Desktop does not support task run history',
           });
         // Without a verdict the outcome stays unknown; callers must not record it as rejected.
         if (error.code === LOCAL_ERROR_CODE && error.data === undefined)

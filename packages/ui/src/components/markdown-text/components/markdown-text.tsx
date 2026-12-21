@@ -81,6 +81,8 @@ export type MarkdownBlockRenderer = ((block: {
 }) => ReactNode) & {
   /** Opt into receiving a growing fence with this safe fallback until the block closes. */
   streamingFallback?: ReactElement;
+  /** Plain recovery only. Never pass an unterminated final block to the active renderer. */
+  interruptedFallback?: (source: string) => ReactElement;
 };
 
 export type MarkdownTextProps = {
@@ -509,6 +511,14 @@ function ThemedMarkdownContent({
         const isTail = index === parts.length - 1;
         if (part.kind === 'markdown') return renderMarkdown(part.markdown, part.key, isTail);
         const renderBlock = blockRenderers[part.language];
+        if (part.pending && !isStreaming) {
+          return (
+            <Fragment key={part.key}>
+              {renderBlock.interruptedFallback?.(part.source) ??
+                renderMarkdown(part.markdown, part.key, isTail)}
+            </Fragment>
+          );
+        }
         return (
           <Fragment key={part.key}>
             {renderBlock({

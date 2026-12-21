@@ -55,7 +55,12 @@ import {
   type RuntimeUnfinishedWork,
   type RuntimeUsageOwner,
 } from '../durableTypes';
-import type { RuntimeDescriptor, RuntimeTool, RuntimeUsageReport } from '../types';
+import type {
+  RuntimeContextCheckpoint,
+  RuntimeDescriptor,
+  RuntimeTool,
+  RuntimeUsageReport,
+} from '../types';
 import { isFailureGroupBlocked, isWebFailureGroup, WEB_FAILURE_GROUP } from '../webFailureGroup';
 import { estimatePiContextUsage, toPiConversation } from './modelMessages';
 import { PiCodemodeFiles, retainPiCodemodeArtifacts } from './piCodemodeFiles';
@@ -110,6 +115,7 @@ import {
   createPiContextCheckpointFromView,
   createWorkingPiEntries,
   fitWorkingPiEntries,
+  isPiContextCheckpointCompatible,
 } from './piWorkingHistory';
 
 const DESCRIPTOR: RuntimeDescriptor = {
@@ -248,6 +254,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         provider: input.model.providerId,
         input: ['text', 'image'],
       },
+      { rawMedia: input.promptMode === 'raw' },
     );
     const estimate = estimatePiContextUsage(entries.flatMap((entry) => entry.model ?? []));
     // A measured prefix already includes its system prompt. Content-only recovery needs one.
@@ -255,6 +262,13 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       estimate.tokens +
       (estimate.lastUsageIndex === null ? estimateTextTokens(input.instructions) : 0)
     );
+  }
+
+  isContextCheckpointCompatible(
+    checkpoint: RuntimeContextCheckpoint,
+    promptMode: 'managed' | 'raw',
+  ): boolean {
+    return isPiContextCheckpointCompatible(checkpoint, promptMode);
   }
 
   async drainUsage() {
@@ -651,6 +665,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     }
     return {
       kind: stored.kind,
+      ...(stored.promptMode ? { promptMode: stored.promptMode } : {}),
       model: { ...stored.model },
       instructions: stored.instructions,
       initialInstructions: stored.initialInstructions,
@@ -690,6 +705,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
               contextCheckpoint: seed.history.contextCheckpoint,
             },
             model,
+            { rawMedia: configuration.promptMode === 'raw' },
           ),
           model,
           this.ports?.imageProcessor,
@@ -782,6 +798,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         resume: input.resume,
       },
       model,
+      { rawMedia: configuration.promptMode === 'raw' },
     );
     const prompt = assembled.resume?.length
       ? {
@@ -940,7 +957,12 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         if (boundedAt === undefined) return { contextCheckpoint: null };
         view = await conversation.context(BACKGROUND_CONTEXT, { at: boundedAt });
       }
-      const contextCheckpoint = createPiContextCheckpointFromView(stored.turnId, view);
+      const storedConfig =
+        this.configurations.get(key) ??
+        PiConfigurationSchema.parse(await runtime.configuration(key));
+      const contextCheckpoint = createPiContextCheckpointFromView(stored.turnId, view, {
+        promptMode: storedConfig.promptMode,
+      });
       return { contextCheckpoint };
     } catch (error) {
       throw this.wrapCorruptLaneError(error, lane);
@@ -983,7 +1005,11 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       }),
     );
     const updated = await conversation.context(BACKGROUND_CONTEXT);
-    const checkpoint = createPiContextCheckpointFromView(latest.identity.turnId, updated);
+    const storedConfig =
+      this.configurations.get(key) ?? PiConfigurationSchema.parse(await runtime.configuration(key));
+    const checkpoint = createPiContextCheckpointFromView(latest.identity.turnId, updated, {
+      promptMode: storedConfig.promptMode,
+    });
     return {
       contextCheckpoint: checkpoint
         ? { assistantMessageId: latest.assistantMessageId, checkpoint }
@@ -1479,23 +1505,29 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         }),
       );
     }
+    const isRawPrompt = configuration.promptMode === 'raw';
     const modelId = configuration.model.modelId.trim();
     const capabilities: Extension = {
       ...extension,
       // Keep the shared hooks and catalog so authorization and failure groups span both owners.
       tools: capabilityTools,
-      sections: [
-        section(
-          'cherry-runtime',
-          () => `${configuration.instructions}${webInstructions(configuration.webTools, routes)}`,
-          { tag: false },
-        ),
-        ...(extension.sections ?? []),
-        CURRENT_DATE_SECTION,
-        ...(configuration.kind !== 'image' && modelId
-          ? [section('model', () => `You are powered by the model ${modelId}.`)]
-          : []),
-      ],
+      sections: isRawPrompt
+        ? configuration.instructions.length > 0
+          ? [section('cherry-runtime', () => configuration.instructions, { tag: false })]
+          : []
+        : [
+            section(
+              'cherry-runtime',
+              () =>
+                `${configuration.instructions}${webInstructions(configuration.webTools, routes)}`,
+              { tag: false },
+            ),
+            ...(extension.sections ?? []),
+            CURRENT_DATE_SECTION,
+            ...(configuration.kind !== 'image' && modelId
+              ? [section('model', () => `You are powered by the model ${modelId}.`)]
+              : []),
+          ],
       hooks: [
         ...(extension.hooks ?? []),
         hook(CompactionTask, {

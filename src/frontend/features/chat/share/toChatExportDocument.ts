@@ -1,6 +1,11 @@
 import dayjs from 'dayjs';
 
 import type { TranscriptAvatar, TranscriptMessage } from '@/frontend/appShell/conversation';
+import { toAgentMessageDisplayParts } from '@/frontend/components/Message/agentParts';
+import {
+  projectTranscriptParts,
+  type AnswerContext,
+} from '@/frontend/components/Message/interactive/text';
 import { replaceChatCitations } from '@/frontend/utils/chatExportCitations';
 import {
   collectCitationSources,
@@ -22,10 +27,10 @@ import type { AppLanguage } from '@/shared/utils/languages';
 import { messageTranslationText } from '@/shared/utils/messageTranslation';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
-import { toAgentMessageDisplayParts } from '../runtime/agentMessageProjection';
 import type { ChatShareTranslations } from './chatShareTarget';
 
 export type ChatExportOptions = {
+  interactive?: AnswerContext;
   title: string;
   assistantAvatar?: TranscriptAvatar;
   translations?: ChatShareTranslations;
@@ -35,6 +40,7 @@ export type ChatExportOptions = {
     sources(count: number): string;
     file: string;
     status: string;
+    scheduledTask?(taskName?: string): string;
     translation(language: AppLanguage): string;
     messageStatuses: Record<AgentMessageView['status'], string>;
   };
@@ -68,7 +74,11 @@ export function toChatExportDocument(
           : [],
       ),
     );
-    return message.parts.map((part) => {
+    const parts =
+      options.interactive && message.role === 'assistant'
+        ? projectTranscriptParts(message.parts, message.id, options.interactive)
+        : message.parts;
+    return parts.map((part) => {
       if (message.role === 'user' || part.type !== 'text') return part;
       const text = omitGeneratedImageReferencesFromMarkdown(part.text, imageIds);
       return text === part.text ? part : { ...part, text };
@@ -124,6 +134,12 @@ export function toChatExportDocument(
           // Generated pictures belong beside the answer in transcript order.
           blocks.push({ kind: 'image', assetId, alt: name });
         } else attachments.push({ kind: 'attachment', name, mediaType: part.mediaType });
+      } else if (part.type === 'data-scheduled-run-report') {
+        const label =
+          options.labels.scheduledTask?.(part.data.taskName) ??
+          part.data.taskName ??
+          part.data.taskId;
+        if (label) blocks.push({ kind: 'text', text: label });
       } else if (part.type === 'text' && part.text.trim()) {
         const block: ExportBlock =
           message.role === 'user'
@@ -269,6 +285,7 @@ function finalTextIndex(parts: Readonly<TranscriptMessage['parts']>): number | u
       part.type === 'source-url' ||
       part.type === 'data-search-suggestions' ||
       part.type === 'data-compaction-anchor' ||
+      part.type === 'data-scheduled-run-report' ||
       ((part.type === 'text' || part.type === 'reasoning') && !part.text.trim())
     )
       continue;

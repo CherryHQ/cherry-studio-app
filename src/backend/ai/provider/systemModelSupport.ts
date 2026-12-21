@@ -1,12 +1,14 @@
 import { extensionRegistry } from '@cherrystudio/ai-core/provider';
 import { isImageTransportDescriptorSupported } from '@cherrystudio/ai-runtime/image';
 import {
-  getAiSdkProviderId,
   isVertexProvider,
   type ModelListResult,
   registerProviderExtensions,
+  resolveAiSdkProviderId,
+  resolveEffectiveEndpoint,
   resolveVertexImageModel,
   supportsVertexImageEndpoint,
+  usesArkImageProtocol,
 } from '@cherrystudio/ai-runtime/provider';
 import { ENDPOINT_TYPE } from '@cherrystudio/provider-registry';
 
@@ -109,8 +111,17 @@ function isImageGenerationSupported(provider: Provider, model: Model): boolean {
     );
   }
   const providerId = provider.presetProviderId ?? provider.id;
+  const { baseUrl, endpointType } = resolveEffectiveEndpoint(provider, model);
+  const aiSdkProviderId = resolveAiSdkProviderId(
+    provider,
+    endpointType ?? ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+  );
   const extensionId =
-    providerId === 'qwencloud' ? 'dashscope' : getAiSdkProviderId(provider, model);
+    providerId === 'qwencloud'
+      ? 'dashscope'
+      : usesArkImageProtocol({ provider, aiSdkProviderId, baseUrl })
+        ? 'doubao'
+        : aiSdkProviderId;
   let extension = extensionRegistry.get(extensionId);
   if (!extension) {
     registerProviderExtensions();

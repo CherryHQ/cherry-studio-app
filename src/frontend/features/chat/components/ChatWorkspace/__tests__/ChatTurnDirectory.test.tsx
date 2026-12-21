@@ -68,6 +68,13 @@ jest.mock('react-native-reanimated', () => {
   return {
     __esModule: true,
     default: { View },
+    useAnimatedReaction: <T,>(prepare: () => T, react: (next: T, previous: T | null) => void) => {
+      const { useRef } = jest.requireActual<typeof import('react')>('react');
+      const previous = useRef<T | null>(null);
+      const next = prepare();
+      react(next, previous.current);
+      previous.current = next;
+    },
     useAnimatedStyle: (read: () => object) => read(),
     useSharedValue: (initial: number) => {
       const { useRef } = jest.requireActual<typeof import('react')>('react');
@@ -924,5 +931,54 @@ describe('ChatTurnDirectory', () => {
     });
     expect(remoteList().props.style).toMatchObject({ height: 180 });
     expect(v2Read).not.toHaveBeenCalled();
+  });
+
+  test('renders scheduled task delivery turns with localized marker labels instead of noText', async () => {
+    const navigator: ChatTurnNavigator = {
+      scope: 'remote:scheduled',
+      queryKey: ['turns', 'remote:scheduled'],
+      read: jest.fn(async () => ({
+        items: [
+          {
+            id: 'turn-named',
+            preview: '',
+            scheduledTask: { name: 'Daily Digest' },
+          },
+          { id: 'turn-unnamed', preview: '', scheduledTask: {} },
+          { id: 'turn-empty', preview: '' },
+        ],
+      })),
+      jump: jest.fn(async () => 'restored' as const),
+    };
+
+    act(() => {
+      renderer = create(
+        <QueryClientProvider client={queryClient}>
+          <ChatTurnDirectory
+            bottomAccessoryHeight={zeroAccessoryHeight}
+            contentBottomInset={16}
+            contentTopInset={96}
+            keyboardOffset={0}
+            navigator={navigator}
+            scrollProgress={mockCreateSharedValue(1)}
+            scrollToMessage={jest.fn(async () => true)}
+          />
+        </QueryClientProvider>,
+      );
+    });
+
+    act(() => {
+      renderer!.root.findByProps({ testID: 'chat-turn-directory-trigger' }).props.onPress();
+    });
+    await act(settle);
+
+    const previews = findTurnRows(renderer!).map(
+      (row) => row.findAllByType(Text)[1]!.props.children,
+    );
+    expect(previews).toEqual([
+      'chat.turns.noText',
+      'chat.scheduledTaskMarker.unnamed',
+      'chat.scheduledTaskMarker.named',
+    ]);
   });
 });

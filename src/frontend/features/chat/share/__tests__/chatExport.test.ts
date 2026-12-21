@@ -564,3 +564,30 @@ test('sharing a remote message omits translations from an older revision even wh
   });
   expect(JSON.stringify(document)).not.toContain('旧版本译文');
 });
+
+test('exports scheduled-run-report delivery markers using the formatted task label', () => {
+  const marker = message('marker-1', 'user', [
+    {
+      id: 'part-1',
+      type: 'data-scheduled-run-report',
+      data: {
+        taskId: 'task-1',
+        taskName: 'Morning Digest',
+        runId: 'run-1',
+        firedAt: '2026-09-11T08:00:00.000Z',
+      },
+    },
+  ]);
+
+  const document = toChatExportDocument([marker], {
+    ...options,
+    labels: {
+      ...options.labels,
+      scheduledTask: (name) => (name ? `Scheduled task: ${name}` : 'Scheduled task update'),
+    },
+  });
+
+  expect(document.sections[0].blocks).toEqual([
+    { kind: 'text', text: 'Scheduled task: Morning Digest' },
+  ]);
+});

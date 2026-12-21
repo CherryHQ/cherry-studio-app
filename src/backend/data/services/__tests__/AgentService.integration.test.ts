@@ -11,8 +11,8 @@ import { installProviderRegistryTestSnapshot } from '@/backend/data/services/pro
 import { subscribeDataApiChanges } from '../../dataApiChanges';
 import type { PreferenceService } from '../../PreferenceService';
 import { agentGlobalSkillService } from '../AgentGlobalSkillService';
-import { agentService } from '../AgentService';
 import { providerRegistryService } from '../ProviderRegistryService';
+import { agentService } from './_testAgentService';
 import { applyMigrations } from './_testDb';
 
 jest.mock('uuid', () => ({ v4: mockRandomUUID, v7: mockRandomUUID }));
@@ -46,7 +46,6 @@ describe('AgentService persistence', () => {
       { casing: 'snake_case', schema },
     ) as unknown as Database;
     dbService = {
-      getDb: () => database,
       withReadDb: async <T>(callback: (db: Database) => Promise<T>) => callback(database),
       withWriteTx: async <T>(callback: (tx: Database) => Promise<T>) => {
         sqlite.exec('BEGIN IMMEDIATE');

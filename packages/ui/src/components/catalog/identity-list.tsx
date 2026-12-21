@@ -215,6 +215,7 @@ function Row({
                 pressSurface.card.itemRadiusClassName,
                 pressed && 'bg-foreground/5',
               )}
+              collapsable={false}
             >
               {content}
             </View>
@@ -240,6 +241,7 @@ function Row({
             pressSurface.card.itemRadiusClassName,
             pressed && 'bg-foreground/5',
           )}
+          collapsable={false}
         >
           {content}
           {selection ? (

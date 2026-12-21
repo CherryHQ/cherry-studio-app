@@ -1,5 +1,5 @@
 import { formatApiHost, withoutTrailingApiVersion } from '@cherrystudio/ai-runtime/provider';
-import { ENDPOINT_TYPE } from '@cherrystudio/provider-registry';
+import { ENDPOINT_TYPE, REASONING_FORMAT_PROFILES } from '@cherrystudio/provider-registry';
 import type {
   AssistantMessageEvent,
   CacheRetention,
@@ -531,6 +531,8 @@ export async function bindPiStream(
   return (model, context, options) => {
     const {
       reportFetchFailure,
+      reasoningEffortFallback,
+      resolveReasoningEffortFallback,
       trace,
       maxPayloadBytes,
       payloadBudget,
@@ -689,7 +691,9 @@ export async function bindPiStream(
           ? applyPiRequestParameters(
               budgetedPayload,
               adapter.api,
-              binding.requestParameters,
+              reasoningEffortFallback === 'omit'
+                ? { ...binding.requestParameters, selection: 'default' }
+                : binding.requestParameters,
               effectiveMaxTokens,
               temperature,
             )
@@ -706,6 +710,29 @@ export async function bindPiStream(
           providerId,
         );
         if (responseFiles) requestPayload = await responseFiles.apply(requestPayload);
+        if (adapter.api === 'openai-completions') {
+          const body = errorRecord(requestPayload);
+          const extraBody = errorRecord(body?.extra_body);
+          const currentEffort =
+            typeof body?.reasoning_effort === 'string' ? body.reasoning_effort : undefined;
+          const supportsNoneFallback =
+            (!binding.requestParameters ||
+              binding.requestParameters.profile ===
+                REASONING_FORMAT_PROFILES['openai-chat'].wire) &&
+            !(extraBody && 'reasoning_effort' in extraBody);
+          if (body && (currentEffort !== undefined || supportsNoneFallback)) {
+            const action =
+              reasoningEffortFallback ??
+              resolveReasoningEffortFallback?.(
+                typeof body.model === 'string' ? body.model : requestModel.id,
+                currentEffort,
+                Array.isArray(body.tools) && body.tools.length > 0,
+                supportsNoneFallback,
+              );
+            if (action === 'omit') delete body.reasoning_effort;
+            else if (action === 'none' && supportsNoneFallback) body.reasoning_effort = 'none';
+          }
+        }
         trace?.setAttributes(
           piModelPayloadAttributes(
             requestPayload,

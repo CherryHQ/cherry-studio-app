@@ -13,7 +13,7 @@ export {
   withoutTrailingApiVersion,
 } from '../utils/provider';
 export type { ProviderBaseUrlIssue } from '../utils/provider';
-export { stripArkUnsupportedIncludes } from './ark';
+export { stripArkUnsupportedIncludes, usesArkImageProtocol } from './ark';
 export {
   COPILOT_DEFAULT_HEADERS,
   COPILOT_EDITOR_VERSION,
@@ -246,7 +246,7 @@ export {
   ZhipuExtension,
   extensions,
 } from './extensions';
-export { getAiSdkProviderId, registerProviderExtensions } from './factory';
+export { registerProviderExtensions } from './factory';
 export { resolveGatewayRoute } from './gatewayRouting';
 export type { GatewayModelRoute } from './gatewayRouting';
 export {

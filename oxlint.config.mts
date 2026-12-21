@@ -9,6 +9,10 @@ import {
   uiPackageFiles,
   uiRuleOverrides,
 } from './scripts/oxlint/cherryUiConfig.mts';
+import {
+  GLOBAL_MANDATORY_RULES,
+  PRODUCTION_MANDATORY_RULES,
+} from './scripts/oxlint/mandatoryRules.mts';
 
 const defaultRepoRoot = path.resolve(import.meta.dirname);
 
@@ -551,16 +555,7 @@ export function createOxlintConfig(options?: {
       ],
       'no-var': 'error',
       'cherry/require-todo-issue-ref': 'error',
-      'cherry/no-disable-mandatory-rules': [
-        'error',
-        {
-          rules: [
-            'cherry/require-todo-issue-ref',
-            'cherry/no-disable-mandatory-rules',
-            'unicorn/no-abusive-eslint-disable',
-          ],
-        },
-      ],
+      'cherry/no-disable-mandatory-rules': ['error', GLOBAL_MANDATORY_RULES],
     },
     overrides: [
       {
@@ -653,23 +648,10 @@ export function createOxlintConfig(options?: {
         },
       },
       {
-        files: ['src/**/*.{ts,tsx}', 'packages/ui/src/**/*.{ts,tsx}'],
+        files: [...appSourceFiles, ...uiPackageFiles],
         excludeFiles: ['**/__tests__/**', '**/*.test.{ts,tsx}', 'packages/ui/stories/**'],
         rules: {
-          'cherry/no-disable-mandatory-rules': [
-            'error',
-            {
-              rules: [
-                'cherry/require-todo-issue-ref',
-                'cherry/no-disable-mandatory-rules',
-                'unicorn/no-abusive-eslint-disable',
-                'no-restricted-imports',
-                'eslint/no-restricted-imports',
-                '@typescript-eslint/no-restricted-imports',
-              ],
-              prefixes: ['cherry-ui/', 'cherry-motion/', 'cherry-reanimated/', 'cherry-haptics/'],
-            },
-          ],
+          'cherry/no-disable-mandatory-rules': ['error', PRODUCTION_MANDATORY_RULES],
         },
       },
       {
@@ -750,6 +732,20 @@ export function createOxlintConfig(options?: {
           'packages/ui/src/**/*.{js,jsx,ts,tsx}',
         ],
         rules: { 'cherry-boundaries/no-export-all': 'error' },
+      },
+      {
+        files: ['**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}'],
+        excludeFiles: [
+          'src/backend/services/permissions/DevicePermissions.ts',
+          '**/__tests__/**',
+          '**/*.test.{js,jsx,mjs,cjs,ts,tsx,mts,cts}',
+        ],
+        rules: { 'cherry-boundaries/no-direct-system-prompt': 'error' },
+      },
+      {
+        files: ['src/backend/data/**/*.{js,jsx,ts,tsx}'],
+        excludeFiles: ['**/__tests__/**', '**/*.test.{js,jsx,ts,tsx}'],
+        rules: { 'cherry-boundaries/data-service-access': 'error' },
       },
       {
         files: ['src/**/*.{ts,tsx}'],

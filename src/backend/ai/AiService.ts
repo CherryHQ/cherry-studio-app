@@ -27,14 +27,16 @@ import {
   type AiUsageCaptureContext,
   type AiUsageRecordService,
 } from '@/backend/data/services/AiUsageRecordService';
-import { modelService, type ModelService } from '@/backend/data/services/ModelService';
+import type { ModelService } from '@/backend/data/services/ModelService';
 import {
   providerRegistryService,
   type ProviderRegistryService,
 } from '@/backend/data/services/ProviderRegistryService';
-import { providerService, type ProviderService } from '@/backend/data/services/ProviderService';
+import type { ProviderService } from '@/backend/data/services/ProviderService';
 import { isStaticDownloadedSvg, SVG_MEDIA_TYPE } from '@/backend/services/file/svgDownloadFormat';
 import { decodeManagedUtf8 } from '@/backend/services/file/utf8Text';
+import { modelService } from '@/backend/services/providers/modelData';
+import { providerService } from '@/backend/services/providers/providerData';
 import type { VertexAuthClient } from '@/backend/services/providers/vertex';
 import { AiRequestError } from '@/shared/contracts/aiFailure';
 import type { ServingCredentialReceipt } from '@/shared/data/types/aiUsageRecord';
@@ -619,11 +621,14 @@ function resolveImageDownloadSettings(
 ): GeneratedImageDownloadSettings | undefined {
   const { baseURL } = providerSettings;
   if (providerId === 'google' || providerId === 'aihubmix') return { baseURL };
-  if (providerId !== 'newapi' && providerId !== 'openai-compatible') return undefined;
+  if (providerId !== 'newapi' && providerId !== 'openai-compatible' && providerId !== 'doubao') {
+    return undefined;
+  }
 
   const { apiKey, headers: providerHeaders } = providerSettings as AppProviderSettingsMap[
     | 'newapi'
-    | 'openai-compatible'];
+    | 'openai-compatible'
+    | 'doubao'];
   const { authorization, 'x-goog-api-key': googleApiKey } = {
     ...normalizeHeaders({
       ...(apiKey && { Authorization: `Bearer ${apiKey}` }),

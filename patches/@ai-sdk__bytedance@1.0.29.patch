@@ -1,0 +1,192 @@
+diff --git a/dist/index.js b/dist/index.js
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -150,20 +150,52 @@
+       }
+     }
+     body.response_format = "b64_json";
+-    const { value: response, responseHeaders } = await (0, import_provider_utils2.postJsonToApi)({
+-      url: `${this.config.baseURL}/images/generations`,
++    const url = `${this.config.baseURL}/images/generations`;
++    const { value: response, responseHeaders, rawValue, statusCode } = await (0, import_provider_utils2.postJsonToApi)({
++      url,
+       headers: (0, import_provider_utils2.combineHeaders)(await (0, import_provider_utils2.resolve)(this.config.headers), headers),
+       body,
+       failedResponseHandler: byteDanceFailedResponseHandler,
+-      successfulResponseHandler: (0, import_provider_utils2.createJsonResponseHandler)(
+-        byteDanceImageResponseSchema
+-      ),
++      successfulResponseHandler: async (options) => ({
++        ...await parseByteDanceImageResponse(options),
++        statusCode: options.response.status
++      }),
+       abortSignal,
+       fetch: this.config.fetch
+     });
++    const items = response.data ?? [];
++    const images = [];
++    for (const item of items) {
++      if (item.error) continue;
++      const image = item.b64_json?.trim() || item.base64_json?.trim() || item.url;
++      if (image) images.push(image);
++    }
++    if (!images.length) {
++      const errors = [response.error, ...items.map((item) => item.error)].filter(Boolean);
++      const retryable = errors.find(({ code }) =>
++        /rate.?limit|concurrent.*limit|too.?many.?requests|burst.?too.?fast|server.?overloaded|throttl/i.test(code) ||
++        /service.?unavailable|connection.?refused|no.?available.?service|internal.?service|model.?loading|timeout|server.?error/i.test(code)
++      );
++      const error = response.error ?? retryable ?? errors[0];
++      throw new import_provider2.APICallError({
++        message: error ? error.message || error.code || "Image generation failed" : "Invalid JSON response",
++        url,
++        requestBodyValues: body,
++        statusCode,
++        responseHeaders,
++        responseBody: JSON.stringify(rawValue),
++        data: error ? { ...rawValue, error } : rawValue,
++        isRetryable: !!retryable
++      });
++    }
++    const omitted = items.length - images.length;
++    if (omitted) warnings.push({ type: "other", message: `${omitted} generated image(s) failed and were omitted.` });
++    const { input_tokens: inputTokens, output_tokens: outputTokens, total_tokens: totalTokens } = response.usage ?? {};
+     return {
+-      images: response.data.map((item) => item.b64_json),
++      images,
+       warnings,
++      usage: inputTokens != null || outputTokens != null || totalTokens != null
++        ? { inputTokens, outputTokens, totalTokens } : void 0,
+       response: {
+         timestamp: currentDate,
+         modelId: this.modelId,
+@@ -172,9 +204,26 @@
+     };
+   }
+ };
+-var byteDanceImageResponseSchema = import_v42.z.object({
+-  data: import_v42.z.array(import_v42.z.object({ b64_json: import_v42.z.string() }))
+-});
++var byteDanceImageError = import_v42.z.looseObject({
++  code: import_v42.z.string().trim().nullish(),
++  message: import_v42.z.string().trim().nullish()
++}).nullish();
++var byteDanceTokenCount = import_v42.z.number().refine((v) => Number.isSafeInteger(v) && v >= 0).optional().catch(void 0);
++var parseByteDanceImageResponse = (0, import_provider_utils2.createJsonResponseHandler)(import_v42.z.object({
++  data: import_v42.z.array(import_v42.z.object({
++    b64_json: import_v42.z.string().nullish(),
++    base64_json: import_v42.z.string().nullish(),
++    url: import_v42.z.url({ protocol: /^https?$/ }).nullish().catch(void 0),
++    error: byteDanceImageError
++  })).nullish(),
++  error: byteDanceImageError,
++  usage: import_v42.z.object({
++    input_tokens: byteDanceTokenCount,
++    output_tokens: byteDanceTokenCount,
++    total_tokens: byteDanceTokenCount,
++    generated_images: byteDanceTokenCount
++  }).nullish()
++}));
+ var byteDanceErrorSchema = import_v42.z.object({
+   error: import_v42.z.object({
+     message: import_v42.z.string(),
+diff --git a/dist/index.mjs b/dist/index.mjs
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -1,6 +1,6 @@
+ // src/bytedance-provider.ts
+ import {
+-  NoSuchModelError
++  APICallError, NoSuchModelError
+ } from "@ai-sdk/provider";
+ import {
+   loadApiKey,
+@@ -134,20 +134,52 @@
+       }
+     }
+     body.response_format = "b64_json";
+-    const { value: response, responseHeaders } = await postJsonToApi({
+-      url: `${this.config.baseURL}/images/generations`,
++    const url = `${this.config.baseURL}/images/generations`;
++    const { value: response, responseHeaders, rawValue, statusCode } = await postJsonToApi({
++      url,
+       headers: combineHeaders(await resolve(this.config.headers), headers),
+       body,
+       failedResponseHandler: byteDanceFailedResponseHandler,
+-      successfulResponseHandler: createJsonResponseHandler(
+-        byteDanceImageResponseSchema
+-      ),
++      successfulResponseHandler: async (options) => ({
++        ...await parseByteDanceImageResponse(options),
++        statusCode: options.response.status
++      }),
+       abortSignal,
+       fetch: this.config.fetch
+     });
++    const items = response.data ?? [];
++    const images = [];
++    for (const item of items) {
++      if (item.error) continue;
++      const image = item.b64_json?.trim() || item.base64_json?.trim() || item.url;
++      if (image) images.push(image);
++    }
++    if (!images.length) {
++      const errors = [response.error, ...items.map((item) => item.error)].filter(Boolean);
++      const retryable = errors.find(({ code }) =>
++        /rate.?limit|concurrent.*limit|too.?many.?requests|burst.?too.?fast|server.?overloaded|throttl/i.test(code) ||
++        /service.?unavailable|connection.?refused|no.?available.?service|internal.?service|model.?loading|timeout|server.?error/i.test(code)
++      );
++      const error = response.error ?? retryable ?? errors[0];
++      throw new APICallError({
++        message: error ? error.message || error.code || "Image generation failed" : "Invalid JSON response",
++        url,
++        requestBodyValues: body,
++        statusCode,
++        responseHeaders,
++        responseBody: JSON.stringify(rawValue),
++        data: error ? { ...rawValue, error } : rawValue,
++        isRetryable: !!retryable
++      });
++    }
++    const omitted = items.length - images.length;
++    if (omitted) warnings.push({ type: "other", message: `${omitted} generated image(s) failed and were omitted.` });
++    const { input_tokens: inputTokens, output_tokens: outputTokens, total_tokens: totalTokens } = response.usage ?? {};
+     return {
+-      images: response.data.map((item) => item.b64_json),
++      images,
+       warnings,
++      usage: inputTokens != null || outputTokens != null || totalTokens != null
++        ? { inputTokens, outputTokens, totalTokens } : void 0,
+       response: {
+         timestamp: currentDate,
+         modelId: this.modelId,
+@@ -156,9 +188,26 @@
+     };
+   }
+ };
+-var byteDanceImageResponseSchema = z2.object({
+-  data: z2.array(z2.object({ b64_json: z2.string() }))
+-});
++var byteDanceImageError = z2.looseObject({
++  code: z2.string().trim().nullish(),
++  message: z2.string().trim().nullish()
++}).nullish();
++var byteDanceTokenCount = z2.number().refine((v) => Number.isSafeInteger(v) && v >= 0).optional().catch(void 0);
++var parseByteDanceImageResponse = createJsonResponseHandler(z2.object({
++  data: z2.array(z2.object({
++    b64_json: z2.string().nullish(),
++    base64_json: z2.string().nullish(),
++    url: z2.url({ protocol: /^https?$/ }).nullish().catch(void 0),
++    error: byteDanceImageError
++  })).nullish(),
++  error: byteDanceImageError,
++  usage: z2.object({
++    input_tokens: byteDanceTokenCount,
++    output_tokens: byteDanceTokenCount,
++    total_tokens: byteDanceTokenCount,
++    generated_images: byteDanceTokenCount
++  }).nullish()
++}));
+ var byteDanceErrorSchema = z2.object({
+   error: z2.object({
+     message: z2.string(),

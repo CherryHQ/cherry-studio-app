@@ -9,7 +9,7 @@ import { MarkdownText } from '@/frontend/components/MarkdownText';
 import { TextChangePreview } from '@/frontend/components/TextChangePreview';
 import type { InteractionBlock, InteractionNotice } from '@/shared/contracts/interaction';
 
-import { type PendingToolApproval, ToolApprovalContent } from '../ToolApprovalSheet';
+import { type PendingToolApproval, ToolApprovalContent } from '../ToolApprovalContent';
 import type { DockPreviewSummary } from './dockPresentation';
 
 function formatDetailJson(value: unknown): string {

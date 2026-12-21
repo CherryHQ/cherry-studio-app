@@ -10,6 +10,7 @@ import { paintingQueryKeys } from './paintings';
 import { pluginConnectionQueryKeys } from './pluginConnections';
 import { providerQueryKeys } from './providers';
 import { uuRemoteQueryKeys } from './uuRemote';
+import { voiceQueryKeys } from './voice';
 
 export const queryKeys = {
   agentSessions: agentSessionQueryKeys,
@@ -24,4 +25,5 @@ export const queryKeys = {
   pluginConnections: pluginConnectionQueryKeys,
   providers: providerQueryKeys,
   uuRemote: uuRemoteQueryKeys,
+  voice: voiceQueryKeys,
 };

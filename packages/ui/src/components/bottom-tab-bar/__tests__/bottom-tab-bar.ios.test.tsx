@@ -23,7 +23,7 @@ let mockReducedTransparency = false;
 
 jest.mock('../../../haptics', () => ({
   haptics: {
-    selection: () => mockHapticsSelection(),
+    selection: (...args: unknown[]) => mockHapticsSelection(...args),
   },
 }));
 
@@ -409,6 +409,7 @@ describe('BottomTabBar.ios', () => {
     const targetMoreX = 3 * (354 / 4) + (354 / 4 - BOTTOM_TAB_BAR_PILL_WIDTH) / 2;
     expect(mockSharedValueGet).not.toHaveBeenCalled();
     expect(mockHapticsSelection).toHaveBeenCalledTimes(1);
+    expect(mockHapticsSelection).toHaveBeenCalledWith();
     expect(onValueChange).not.toHaveBeenCalled();
     expect(reanimated.withSpring).toHaveBeenCalledWith(
       targetMoreX,
@@ -779,6 +780,7 @@ describe('BottomTabBar.ios', () => {
       expect(
         renderer!.root.findByProps({ testID: 'tab-more' }).props.accessibilityState.selected,
       ).toBe(true);
+      expect(mockHapticsSelection).toHaveBeenCalledWith({ continuous: true });
 
       act(() => {
         if (callback === 'onEnd') handlers.onEnd(event, false);

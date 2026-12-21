@@ -1,7 +1,7 @@
 {
   "name": "cherry-studio-app",
   "main": "index.ts",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "engines": {
     "node": "24.x"
   },
@@ -26,6 +26,7 @@
           "@cherrystudio/app-icons",
           "@cherrystudio/avatar-motion",
           "@cherrystudio/cherry-avatar",
+          "@cherrystudio/cloud-signing",
           "@cherrystudio/crash-reporting",
           "@cherrystudio/design-tokens",
           "@cherrystudio/device-location",
@@ -40,6 +41,7 @@
           "@cherrystudio/mermaid-webview",
           "@cherrystudio/mobile-skills",
           "@cherrystudio/pdf-text-extractor",
+          "@cherrystudio/ssh",
           "@cherrystudio/store-billing",
           "@cherrystudio/system-integration",
           "@cherrystudio/ui",
@@ -47,6 +49,7 @@
           "@cherrystudio/voice-input",
           "app-update",
           "backup-storage",
+          "relay-socket",
           "remote-discovery"
         ]
       }
@@ -141,8 +144,8 @@
     "@cherrystudio/mermaid-webview": "workspace:*",
     "@cherrystudio/provider-registry": "0.10.4",
     "@cherrystudio/relay-client": "0.1.0",
-    "@cherrystudio/remote-protocol": "0.13.0",
-    "@cherrystudio/remote-transport": "0.3.0",
+    "@cherrystudio/remote-protocol": "0.14.1",
+    "@cherrystudio/remote-transport": "0.3.2",
     "@cherrystudio/ui": "workspace:*",
     "@cherrystudio/universal": "workspace:*",
     "@cherrystudio/web-search": "0.9.1",

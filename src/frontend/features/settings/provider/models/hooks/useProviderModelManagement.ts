@@ -16,7 +16,6 @@ import { MODELS_DELETE_MAX_IDS } from '@/shared/data/api/schemas/models';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 
 export function useProviderModelManagement(
-  providerId: string,
   models: Model[],
   visibleModels: Model[],
   /** Runs after a confirmed deletion succeeds, such as leaving a deleted model's page. */
@@ -107,7 +106,7 @@ export function useProviderModelManagement(
         void deletion
           .trigger({ query: { ids: targets.map((model) => model.id) } })
           .then(async () => {
-            await refreshProviderModelQueries(queryClient, providerId);
+            await refreshProviderModelQueries(queryClient);
             setSelection(null);
             toast.show({
               label: t('settings.provider.models.management.deleted', { count: targets.length }),
@@ -116,7 +115,7 @@ export function useProviderModelManagement(
             onDeleted?.();
           })
           .catch(async (error: unknown) => {
-            await refreshProviderModelQueries(queryClient, providerId);
+            await refreshProviderModelQueries(queryClient);
             toast.show({
               label:
                 error &&

@@ -1,3 +1,4 @@
+import { mirrorAnnotations, rotateAnnotationsCw } from './annotations';
 import type { ImageCrop, ImageEdit } from './image-editor.types';
 
 export const FULL_IMAGE_CROP: ImageCrop = { x: 0, y: 0, width: 1, height: 1 };
@@ -118,8 +119,12 @@ export function moveCrop(
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
-/** Rotate the selected pixels along with the source instead of discarding the crop. */
+/** Rotate the selected pixels and annotations along with the source instead of discarding them. */
 export function rotateImageEdit(edit: ImageEdit): ImageEdit {
+  const rotatedAnnotations =
+    edit.annotations && edit.annotations.length > 0
+      ? rotateAnnotationsCw(edit.annotations)
+      : undefined;
   return {
     ...edit,
     rotation: ((edit.rotation + 90) % 360) as ImageEdit['rotation'],
@@ -133,21 +138,28 @@ export function rotateImageEdit(edit: ImageEdit): ImageEdit {
       width: edit.crop.height,
       height: edit.crop.width,
     },
+    ...(rotatedAnnotations ? { annotations: rotatedAnnotations } : {}),
   };
 }
 
 export function mirrorImageEdit(edit: ImageEdit, axis: 'horizontal' | 'vertical'): ImageEdit {
+  const mirroredAnnotations =
+    edit.annotations && edit.annotations.length > 0
+      ? mirrorAnnotations(edit.annotations, axis)
+      : undefined;
   return axis === 'horizontal'
     ? {
         ...edit,
         flipHorizontal: !edit.flipHorizontal,
         horizontal: -edit.horizontal,
         crop: { ...edit.crop, x: Math.max(0, 1 - edit.crop.x - edit.crop.width) },
+        ...(mirroredAnnotations ? { annotations: mirroredAnnotations } : {}),
       }
     : {
         ...edit,
         flipVertical: !edit.flipVertical,
         vertical: -edit.vertical,
         crop: { ...edit.crop, y: Math.max(0, 1 - edit.crop.y - edit.crop.height) },
+        ...(mirroredAnnotations ? { annotations: mirroredAnnotations } : {}),
       };
 }

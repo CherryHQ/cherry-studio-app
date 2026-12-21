@@ -130,6 +130,7 @@ overrides:
   react-native-svg: 15.16.0
 
 patchedDependencies:
+  '@ai-sdk/bytedance@1.0.29': d7bf4bc0c72d7cb1487f17563cfa0fe85147f3829a70d1ed190a689f5538e40a
   '@ai-sdk/google@3.0.132': 1ed3687e2d89e23c532cd3c714fe51fc90cb69b3184f6452ebb937c581173f7e
   '@ai-sdk/openai-compatible@2.0.72': d0f57234ddb6fe5fd9ffbc891dbd89284faf76dde04480257d999bfc4ed7aa60
   '@ai-sdk/openai@3.0.137': 7cd708a3162bfef6a8fe5c7dc5039fcf14843cc09eb0499bb8fa14b23a42f28c
@@ -162,7 +163,7 @@ patchedDependencies:
   multiformats@14.0.5: 4f60a1d4fd58deb63eb5aeb75ef76eb47b39c16207fdac31c776da338733f51f
   nitrogen@0.36.4: 726c542231c318e0436836729e464a13bbfbbd4215340f589af09ea40eef42be
   react-native-anydoc@0.4.1: 6cffb829abd239065dabd6fff8c5eed2bbc47cbf19c1ce793cbe02e7f30939d1
-  react-native-background-actions@4.1.0: 413811dfa1069592ce3d368846e78599e260d4f10f0838abf8012cd0f2c1f9e6
+  react-native-background-actions@4.1.0: 47555553d043a2b0e3f4ffcd7a5fd4bb5ff0d7f727ebee381f6552d76001ed15
   react-native-drawer-layout@4.2.12: 724eb45444eedd318c909ddb3001bb805fb7419ccb1991ad4aa5b743a07a2307
   react-native-enriched-markdown@1.2.0: 76390173b52d1cd83bed7a59b7e3f9b3fd94024b967a62f3e00882b05d38ba38
   react-native-gesture-handler@3.3.0: a996e0318e1a0767b6330c4825ad26356c28bad74b249dd11d949ae068bd6983
@@ -280,11 +281,11 @@ importers:
         specifier: 0.1.0
         version: 0.1.0
       '@cherrystudio/remote-protocol':
-        specifier: 0.13.0
-        version: 0.13.0(zod@4.6.6)
+        specifier: 0.14.1
+        version: 0.14.1(zod@4.6.6)
       '@cherrystudio/remote-transport':
-        specifier: 0.3.0
-        version: 0.3.0(zod@4.6.6)
+        specifier: 0.3.2
+        version: 0.3.2(zod@4.6.6)
       '@cherrystudio/ui':
         specifier: workspace:*
         version: link:packages/ui
@@ -569,7 +570,7 @@ importers:
         version: 0.4.1(patch_hash=6cffb829abd239065dabd6fff8c5eed2bbc47cbf19c1ce793cbe02e7f30939d1)(react-native-nitro-modules@0.36.4(patch_hash=1183e2143742971fbebe791e96c438bcbe4ee0d331149ab8dbe39a17070c0421)(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))
       react-native-background-actions:
         specifier: 4.1.0
-        version: 4.1.0(patch_hash=413811dfa1069592ce3d368846e78599e260d4f10f0838abf8012cd0f2c1f9e6)(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))
+        version: 4.1.0(patch_hash=47555553d043a2b0e3f4ffcd7a5fd4bb5ff0d7f727ebee381f6552d76001ed15)(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))
       react-native-enriched-markdown:
         specifier: 1.2.0
         version: 1.2.0(patch_hash=76390173b52d1cd83bed7a59b7e3f9b3fd94024b967a62f3e00882b05d38ba38)(katex@0.17.0)(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
@@ -789,7 +790,7 @@ importers:
         version: 3.0.103(zod@4.6.6)
       '@ai-sdk/bytedance':
         specifier: 1.0.29
-        version: 1.0.29(zod@4.6.6)
+        version: 1.0.29(patch_hash=d7bf4bc0c72d7cb1487f17563cfa0fe85147f3829a70d1ed190a689f5538e40a)(zod@4.6.6)
       '@ai-sdk/cerebras':
         specifier: ^2.0.54
         version: 2.0.54(zod@4.6.6)
@@ -1983,13 +1984,13 @@ packages:
   '@cherrystudio/relay-protocol@0.1.0':
     resolution: {integrity: sha512-u1hdLAdPbqf23HA2lEru69vLIqcv1XbNsUIk9vq66b+9Ww2uMBSxYIsqjQo8MKQGURrjg6Pl1VWCX9P41VMtwA==}
 
-  '@cherrystudio/remote-protocol@0.13.0':
-    resolution: {integrity: sha512-52y716DoLNKXur3XxhbNlCpWg1CJyE8bIzlyiI3dz/Zyvw9ZFdzaf5CZF36hjqNJbJAtCrCzF6yKpLkVKiYZ+Q==}
+  '@cherrystudio/remote-protocol@0.14.1':
+    resolution: {integrity: sha512-bWvCqcw1Pjp2jI5mWVc/Jgr4BkrHX8L2SGDrOZ+XZcr4T2p88UUqnZJPx3umdQgiunG6OgA/z9vJO/UDcV7bRQ==}
     peerDependencies:
       zod: ^4.3.4
 
-  '@cherrystudio/remote-transport@0.3.0':
-    resolution: {integrity: sha512-kmnPoBDToboELZ47sTgwPE7MgUTxapfWB6fu1heGJhrcM8zG+7ATxI9fTDu0ApQJZCrU8hvJikWfRn7DpvhvMQ==}
+  '@cherrystudio/remote-transport@0.3.2':
+    resolution: {integrity: sha512-BBBjMZVTcz6GezcWTYVucrbzXeP7FXZgHQ1tFh3/NJTo6CC56Ge3auUw5YhE1FC12PjdDuWGiLbcb4IbjYHuzg==}
 
   '@cherrystudio/web-search@0.9.1':
     resolution: {integrity: sha512-taXM6bRmSoDQ/Fm1NWQOHwHMWJJFz9Qi54KMJJzjf+GvdvTwbNuzq7djkJjVwuNDGnGFLyaNIi87blbE2hgrSg==}
@@ -11623,7 +11624,7 @@ snapshots:
       '@ai-sdk/provider-utils': 4.0.64(zod@4.6.6)
       zod: 4.6.6
 
-  '@ai-sdk/bytedance@1.0.29(zod@4.6.6)':
+  '@ai-sdk/bytedance@1.0.29(patch_hash=d7bf4bc0c72d7cb1487f17563cfa0fe85147f3829a70d1ed190a689f5538e40a)(zod@4.6.6)':
     dependencies:
       '@ai-sdk/provider': 3.0.19
       '@ai-sdk/provider-utils': 4.0.64(zod@4.6.6)
@@ -12696,14 +12697,14 @@ snapshots:
 
   '@cherrystudio/relay-protocol@0.1.0': {}
 
-  '@cherrystudio/remote-protocol@0.13.0(zod@4.6.6)':
+  '@cherrystudio/remote-protocol@0.14.1(zod@4.6.6)':
     dependencies:
       json-canonicalize: 3.0.1
       zod: 4.6.6
 
-  '@cherrystudio/remote-transport@0.3.0(zod@4.6.6)':
+  '@cherrystudio/remote-transport@0.3.2(zod@4.6.6)':
     dependencies:
-      '@cherrystudio/remote-protocol': 0.13.0(zod@4.6.6)
+      '@cherrystudio/remote-protocol': 0.14.1(zod@4.6.6)
       '@libp2p/crypto': 5.1.23
       '@libp2p/interface': 3.3.0
       '@libp2p/noise': 17.0.2
@@ -21298,7 +21299,7 @@ snapshots:
       react-native: 0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1)
       react-native-nitro-modules: 0.36.4(patch_hash=1183e2143742971fbebe791e96c438bcbe4ee0d331149ab8dbe39a17070c0421)(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
 
-  react-native-background-actions@4.1.0(patch_hash=413811dfa1069592ce3d368846e78599e260d4f10f0838abf8012cd0f2c1f9e6)(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1)):
+  react-native-background-actions@4.1.0(patch_hash=47555553d043a2b0e3f4ffcd7a5fd4bb5ff0d7f727ebee381f6552d76001ed15)(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1)):
     dependencies:
       eventemitter3: 4.0.7
       react-native: 0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1)

@@ -28,8 +28,8 @@ import { PresetProviderSeeder } from '@/backend/data/db/seeding/seeders/PresetPr
 import { SeedRunner } from '@/backend/data/db/seeding/SeedRunner';
 import { PreferenceService } from '@/backend/data/PreferenceService';
 import { createTestDb, type TestDb } from '@/backend/data/services/__tests__/_testDb';
-import { agentService } from '@/backend/data/services/AgentService';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
+import { agentService } from '@/backend/services/agents/agentData';
 import { CLOUD_PROVIDER_ID, type CloudModel } from '@/shared/contracts/cloud';
 import { LOCAL_PROFILE, setActiveProfile } from '@/shared/data/activeProfile';
 import { createUniqueModelId } from '@/shared/data/types/model';

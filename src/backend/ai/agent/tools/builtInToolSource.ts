@@ -23,8 +23,8 @@ import {
   agentGlobalSkillService,
   type AgentGlobalSkillService,
 } from '@/backend/data/services/AgentGlobalSkillService';
-import { agentService } from '@/backend/data/services/AgentService';
 import type { ModelService } from '@/backend/data/services/ModelService';
+import { agentService } from '@/backend/services/agents/agentData';
 import { fileContent } from '@/backend/services/file/fileContent';
 import { createJsSandbox, type JsSandbox } from '@/backend/services/jsSandbox';
 import { paintingFileStorage } from '@/backend/services/paintings/paintingFileStorage';
@@ -61,6 +61,7 @@ import { type AskUserQuestion, createAskUserQuestionTool } from './askUserQuesti
 import { createAvatarPackTool } from './avatar';
 import {
   createDesktopDispatchTools,
+  DESKTOP_DISPATCH_LAST_TARGET_KEY,
   isDispatchDevice,
   type DesktopDispatchAccess,
 } from './desktopDispatchTools';
@@ -265,12 +266,20 @@ export function createSystemCapabilitySource(
             return [];
           });
         if (devices.length) {
+          const lastTarget = await Promise.resolve(
+            deps.desktopDispatch.preference.get(DESKTOP_DISPATCH_LAST_TARGET_KEY),
+          ).catch(() => null);
           for (const tool of createDesktopDispatchTools(
             deps.desktopDispatch,
             fileAccess,
             managedFileResolver,
             dispatchedDesktopSessions ?? [],
-            { devices, availableFiles: resources.availableFiles, localSessionId: sessionId },
+            {
+              devices,
+              availableFiles: resources.availableFiles,
+              lastTarget,
+              localSessionId: sessionId,
+            },
           ))
             catalog.set(tool.providerName, tool);
         }

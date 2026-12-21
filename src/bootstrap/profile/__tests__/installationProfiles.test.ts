@@ -13,6 +13,7 @@ const mockPreferences = {
 };
 const mockFiles = new Set<string>();
 let mockDeletionFails = false;
+let mockUndeletableFile: string | undefined;
 const profileId = '8a1f4e9c-2b7d-4c1a-9e3f-1d2c3b4a5f60';
 
 jest.mock('expo-crypto', () => ({ randomUUID: () => '8a1f4e9c-2b7d-4c1a-9e3f-1d2c3b4a5f60' }));
@@ -43,6 +44,7 @@ jest.mock('expo-file-system', () => {
       return mockFiles.has(this.uri);
     }
     delete() {
+      if (this.uri === mockUndeletableFile) throw new Error('File unavailable');
       mockFiles.delete(this.uri);
     }
   }
@@ -71,6 +73,7 @@ beforeEach(() => {
   mockStorage.clear();
   mockFiles.clear();
   mockDeletionFails = false;
+  mockUndeletableFile = undefined;
   setActiveProfile(LOCAL_PROFILE);
   installationProfiles().setActive(LOCAL_PROFILE);
   for (const name of [
@@ -134,4 +137,21 @@ test('keeps the old cache owner and profile closed until failed cleanup succeeds
   selectActiveProfile();
   expect(mockStorage.get('cache-owner')).toBe('local');
   expect(mockFiles.has('cache/PdfText/fixture')).toBe(false);
+});
+
+test('retries a failed temporary file deletion before publishing the new owner', () => {
+  const audio = `cache/deepseek-asr-${profileId}.wav`;
+  mockFiles.add(audio);
+  mockStorage.set('cache-owner', profileId);
+  mockUndeletableFile = audio;
+
+  expect(selectActiveProfile).toThrow('File unavailable');
+  expect(mockFiles.has('cache/PdfText/fixture')).toBe(false);
+  expect(mockFiles.has(audio)).toBe(true);
+  expect(mockStorage.get('cache-owner')).toBe(profileId);
+
+  mockUndeletableFile = undefined;
+  selectActiveProfile();
+  expect(mockFiles.has(audio)).toBe(false);
+  expect(mockStorage.get('cache-owner')).toBe('local');
 });

@@ -96,7 +96,7 @@ export class EnterpriseSyncService extends BaseService {
 
   /** Whether this profile has ever completed a sync; the app waits for the first one. */
   async hasSynced(): Promise<boolean> {
-    return (await this.readState(this.db.getDb())) !== null;
+    return (await this.readState()) !== null;
   }
 
   hasPendingStorageWork(): boolean {
@@ -122,7 +122,7 @@ export class EnterpriseSyncService extends BaseService {
       if (status === 'active' && Date.now() - this.lastAttempt >= FOREGROUND_MIN_GAP_MS)
         this.syncInBackground();
     });
-    const state = await this.readState(this.db.getDb());
+    const state = await this.readState();
     if (this.lifetime.signal.aborted) return;
     this.schedule(state?.syncIntervalMinutes ?? 10);
     this.syncInBackground();
@@ -195,8 +195,7 @@ export class EnterpriseSyncService extends BaseService {
       };
       this.assertWritable();
       const hash = sha256HexOfText(JSON.stringify(snapshot));
-      if ((await this.readState(this.db.getDb()))?.hash !== hash)
-        await this.commitResources(snapshot, hash);
+      if ((await this.readState())?.hash !== hash) await this.commitResources(snapshot, hash);
       if (installSkills) await this.installSkills(api, snapshot, skipped);
     } finally {
       if (skipped.length) logger.info('Skipped enterprise items Mobile cannot use', { skipped });
@@ -213,7 +212,7 @@ export class EnterpriseSyncService extends BaseService {
           tx,
           snapshot.configuration.defaults,
         );
-        const previous = await this.readState(tx);
+        const previous = await this.readStateTx(tx);
         await this.writeState(tx, {
           hash,
           syncIntervalMinutes: snapshot.configuration.syncIntervalMinutes,
@@ -295,15 +294,19 @@ export class EnterpriseSyncService extends BaseService {
     snapshot: Snapshot,
     skipped: SkipLog,
   ): Promise<void> {
-    const state = await this.readState(this.db.getDb());
-    if (!state) return;
-    const rows = await this.db
-      .getDb()
-      .select({
-        remoteId: agentGlobalSkillTable.managedRemoteId,
-        folderName: agentGlobalSkillTable.folderName,
-      })
-      .from(agentGlobalSkillTable);
+    const local = await this.db.withReadDb(async (db) => {
+      const state = await this.readStateTx(db);
+      if (!state) return null;
+      const rows = await db
+        .select({
+          remoteId: agentGlobalSkillTable.managedRemoteId,
+          folderName: agentGlobalSkillTable.folderName,
+        })
+        .from(agentGlobalSkillTable);
+      return { state, rows };
+    }, this.lifetime.signal);
+    if (!local) return;
+    const { state, rows } = local;
     const installed = new Set(rows.map((row) => row.remoteId));
     const delivered = new Map(
       snapshot.agents.flatMap((setup) => setup.skills.map((skill) => [skill.remoteId, skill])),
@@ -369,7 +372,7 @@ export class EnterpriseSyncService extends BaseService {
         agents: snapshot.agents,
         publishedSkills: published,
       });
-      const current = await this.readState(tx);
+      const current = await this.readStateTx(tx);
       if (current)
         await this.writeState(tx, {
           ...current,
@@ -381,7 +384,11 @@ export class EnterpriseSyncService extends BaseService {
     this.publishChanges([], changedPaths);
   }
 
-  private async readState(db: Database): Promise<SyncState | null> {
+  private readState(): Promise<SyncState | null> {
+    return this.db.withReadDb((db) => this.readStateTx(db));
+  }
+
+  private async readStateTx(db: Database): Promise<SyncState | null> {
     const [row] = await db
       .select({ value: appStateTable.value })
       .from(appStateTable)

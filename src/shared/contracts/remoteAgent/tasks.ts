@@ -1,14 +1,39 @@
 import type { RemotePage, RemoteSessionView } from './views';
 
+export type RemoteTaskStatus = 'active' | 'paused' | 'completed' | 'missed';
+
 export type RemoteTaskTrigger =
   | { kind: 'cron'; expr: string; timezone?: string }
   | { kind: 'interval'; ms: number }
   | { kind: 'once'; at: number };
+
 export type RemoteTaskView = {
   id: string;
   agentId: string;
   name: string;
+  status: RemoteTaskStatus;
   trigger: RemoteTaskTrigger;
+  nextRunAt?: string | null;
+};
+
+export type RemoteTaskRunStatus =
+  | 'queued'
+  | 'running'
+  | 'completed'
+  | 'skipped'
+  | 'failed'
+  | 'cancelled';
+
+export type RemoteTaskRunView = {
+  id: string;
+  status: RemoteTaskRunStatus;
+  cancelRequested?: boolean;
+  scheduledAt: string;
+  startedAt?: string | null;
+  summary?: string | null;
+  failureMessage?: string | null;
+  resultSessionId?: string;
+  resultUnavailable?: boolean;
 };
 
 /** Read-only task capability sharing its Agent source's authorization and lifetime. */
@@ -19,6 +44,9 @@ export interface RemoteTaskQueries {
     cursor: string | undefined,
     signal: AbortSignal,
   ): Promise<RemotePage<RemoteSessionView>>;
-  /** Confirms ownership through every required task-scoped catalog page. */
-  readSession(taskId: string, sessionId: string, signal: AbortSignal): Promise<RemoteSessionView>;
+  listRuns(
+    taskId: string,
+    cursor: string | undefined,
+    signal: AbortSignal,
+  ): Promise<RemotePage<RemoteTaskRunView>>;
 }

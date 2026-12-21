@@ -5,7 +5,8 @@ import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 
 import { ProviderCredentialsLink } from '@/frontend/components/ProviderCredentialsLink';
-import { useBackendModule, usePreference } from '@/frontend/data';
+import { queryKeys, useBackendModule, usePreference } from '@/frontend/data';
+import { refreshVoiceQueries } from '@/frontend/data/voice/refreshVoiceQueries';
 import { useDictationSetup } from '@/frontend/hooks/useDictationSetup';
 import {
   VOICE_ENGINE_PREFERENCE,
@@ -46,7 +47,7 @@ export function VoiceEngineSection({
   );
   const [, setSelected] = usePreference(VOICE_ENGINE_PREFERENCE[capability]);
   const statuses = useQuery({
-    queryKey: ['voice', 'engine-status', capability, language, appLanguage],
+    queryKey: queryKeys.voice.engineStatuses(capability, language, appLanguage),
     queryFn: async ({ signal }) =>
       Object.fromEntries(
         await Promise.all(
@@ -81,7 +82,7 @@ export function VoiceEngineSection({
   const select = (engine: VoiceEngineId | null) => {
     if (capability === 'transcription' && engine === null) return;
     void setSelected(engine)
-      .then(() => queryClient.invalidateQueries({ queryKey: ['voice'] }))
+      .then(() => refreshVoiceQueries(queryClient))
       .catch(() => {
         toast.show({ label: t('settings.voice.saveFailed'), variant: 'danger' });
       });

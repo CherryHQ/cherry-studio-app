@@ -101,7 +101,6 @@ describe('ModelService', () => {
     };
     const writes = jest.fn();
     const service = await createService({
-      getDb: () => db,
       withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
       withWriteTx: writes,
     } as unknown as DbService);
@@ -219,7 +218,6 @@ describe('ModelService', () => {
           select: () => ({ from: () => ({ where: () => ({ limit: async () => [row] }) }) }),
         };
         const service = await createService({
-          getDb: () => db,
           withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
         } as unknown as DbService);
 
@@ -269,7 +267,6 @@ describe('ModelService', () => {
       })),
     };
     const dbService = {
-      getDb: () => db,
       withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
     } as unknown as DbService;
     const service = await createService(dbService);
@@ -627,7 +624,6 @@ describe('ModelService', () => {
     ]);
     const sqliteReader = { getAllAsync };
     const service = await createService({
-      getDb: () => db,
       getSqlite: () => sqliteReader,
       withRead: async <T>(callback: (reader: typeof sqliteReader) => Promise<T>) =>
         callback(sqliteReader),
@@ -661,7 +657,7 @@ describe('ModelService', () => {
     ]);
   });
 
-  test('waits for ProviderRegistryUpdaterService on getById so execution reads receive preset capabilities', async () => {
+  test('waits for registry preparation on getById so execution reads receive preset capabilities', async () => {
     const row: UserModelRow = {
       createdAt: 0,
       updatedAt: 0,
@@ -706,14 +702,12 @@ describe('ModelService', () => {
     });
     await installTestHost({
       DbService: {
-        getDb: () => db,
         withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
         withWriteTx: jest.fn(),
       } as unknown as DbService,
       PreferenceService: { get: jest.fn(async () => null) } as unknown as PreferenceService,
-      ProviderRegistryUpdaterService: { ensureReady } as never,
     });
-    const service = new ModelService();
+    const service = new ModelService(ensureReady);
     providerRegistryService.clearRemoteSnapshot();
 
     const model = await service.getById('openai::gpt-4o');
@@ -795,7 +789,6 @@ describe('ModelService', () => {
       }),
     };
     const service = await createService({
-      getDb: () => db,
       withRead: async () => [],
       withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
       withWriteTx: jest.fn(),

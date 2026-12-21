@@ -1,3 +1,5 @@
+import { cardComponents, cardExamples } from '@/shared/data/types/generativeUI';
+
 import type { RuntimeTool } from '../../runtime';
 import { buildAgentSystemPrompt } from '../agentSystemPrompt';
 import { generativeUIPrompt } from '../generativeUIPrompt';
@@ -45,6 +47,9 @@ describe('buildAgentSystemPrompt', () => {
     expect(prompt).toContain(
       'Report a separate remote interaction approval only when the readback reports a pending interaction via `pendingApprovalTitle`',
     );
+    expect(prompt).toContain(
+      'never print internal IDs such as `connectionId`, `agentId`, `workspaceId`, `sessionId`, `draftId`, or `operationId`',
+    );
     expect(
       buildAgentSystemPrompt({
         ...context,
@@ -81,6 +86,30 @@ describe('buildAgentSystemPrompt', () => {
     });
     expect(prompt).toContain('If no Skill fits an ordinary task, continue with available tools.');
     expect(prompt).toContain('Install only when the user intends to add a Skill');
+  });
+
+  test('pure mode sends zero app prompt when instructions are blank and forwards custom instructions verbatim', () => {
+    expect(
+      buildAgentSystemPrompt({
+        mode: 'pure',
+        agentInstructions: '   ',
+        appLanguage: 'zh-CN',
+        tools: [tool('web_search'), tool('read_file'), mcpTool()],
+        pluginGuides: [
+          { pluginId: 'example', serverId: 'server-1', revision: 1, content: 'Plugin guide body.' },
+        ],
+        toolDiscoveryWarnings: ['Discovery failed.'],
+      }),
+    ).toBe('');
+
+    expect(
+      buildAgentSystemPrompt({
+        mode: 'pure',
+        agentInstructions: '  Respond in haiku only.  ',
+        appLanguage: 'zh-CN',
+        tools: [tool('web_search')],
+      }),
+    ).toBe('Respond in haiku only.');
   });
 
   test('minimal mode adds web research and citations while ignoring non-web capabilities', () => {
@@ -439,6 +468,23 @@ test('local standard language replies advertise the native catalog even without 
   expect(prompt).not.toContain('ask_user_question');
   expect(buildAgentSystemPrompt({ ...context, mode: 'minimal' })).not.toContain('openui-lang');
   expect(buildAgentSystemPrompt({ ...context, kind: 'image' })).not.toContain('openui-lang');
+});
+
+test('interactive guidance stays within the native catalog and makes follow-ups explicit', () => {
+  for (const [name, { props }] of Object.entries(cardComponents)) {
+    const parameters = Object.entries(props.shape).map(([key, param]) =>
+      param.isOptional() ? key + '?' : key,
+    );
+    expect(generativeUIPrompt).toContain(`\n${name}(${parameters.join(',')})\n`);
+  }
+  for (const source of [cardExamples.comparisonTrend, cardExamples.budget]) {
+    expect(generativeUIPrompt).toContain(['```openui-lang', source, '```'].join('\n'));
+  }
+  expect(generativeUIPrompt).not.toContain(cardExamples.trend);
+  expect(generativeUIPrompt).toContain('No automatic submit');
+  expect(generativeUIPrompt).not.toMatch(
+    /FormControl\(|SelectItem\(|Confirm and continue|create_tool/,
+  );
 });
 
 test('delegated subagents omit generative UI instructions and get dedicated task rules', () => {

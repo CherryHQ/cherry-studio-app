@@ -13,6 +13,8 @@ import {
   type ConversationSourceRef,
 } from '@/frontend/appShell/conversation';
 import { useConversationFeedbackHint } from '@/frontend/appShell/feedback';
+import { useConversationHaptics } from '@/frontend/appShell/haptics';
+import { useSidebarPresence } from '@/frontend/appShell/sidebar';
 import { useComposerDeliveryReceipt } from '@/frontend/components/Composer';
 import { MessageFailureReportProvider, type MessageListItem } from '@/frontend/components/Message';
 import { usePublishChatMirrorActivity } from '@/frontend/hooks/useChatMirrorActivity';
@@ -150,6 +152,8 @@ export function ChatWorkspace({
     live,
     feedbackHintBottomOffset,
   );
+  const sidebarPresence = useSidebarPresence();
+  useConversationHaptics(messageWindow.dataKey || sessionId || 'draft', live, sidebarPresence);
   const listKey = sessionId ?? pendingSend?.sessionId;
   const speechSource = useMemo(
     () =>

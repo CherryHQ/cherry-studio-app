@@ -48,6 +48,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 
+import { haptics } from '../../haptics';
 import { computeKeyboardLift, KEYBOARD_CLEARANCE_GAP } from '../../layout/keyboard-geometry';
 import { SHEET_GEOMETRY, SHEET_SURFACE_STYLE } from '../../layout/sheet-geometry';
 import { cn } from '../../utils';
@@ -404,7 +405,12 @@ export function BottomSheet(props: BottomSheetProps) {
       // A gesture can settle before React commits the new index.
       isClosingRef.current = !open || nextIndex === CLOSED_INDEX;
       if (nextIndex === CLOSED_INDEX) {
+        if (open && dismissible && isPresented && !dismissStartedRef.current) {
+          haptics.threshold();
+        }
         notifyDismissStart();
+      } else if (open && nextIndex !== index) {
+        haptics.selection();
       }
       setIndex(nextIndex);
       if (!open) {
@@ -423,7 +429,17 @@ export function BottomSheet(props: BottomSheetProps) {
         }
       }
     },
-    [avoidKeyboard, index, layoutIndex, notifyDismissStart, onSizeChange, open, sizeByIndex],
+    [
+      avoidKeyboard,
+      dismissible,
+      index,
+      isPresented,
+      layoutIndex,
+      notifyDismissStart,
+      onSizeChange,
+      open,
+      sizeByIndex,
+    ],
   );
   const handleSettle = useCallback(
     (nextIndex: number) => {
@@ -508,6 +524,7 @@ export function BottomSheet(props: BottomSheetProps) {
       >
         <View
           className={cn('h-1 w-9 rounded-full', isDraggable && 'bg-border-strong')}
+          collapsable={false}
           testID={isDraggable ? 'bottom-sheet-handle' : undefined}
         />
       </View>

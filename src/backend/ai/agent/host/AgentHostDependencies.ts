@@ -29,16 +29,14 @@ import {
 } from '@/backend/data/db/AgentSqlDatabase';
 import type { PreferenceService } from '@/backend/data/PreferenceService';
 import { agentGlobalSkillService } from '@/backend/data/services/AgentGlobalSkillService';
-import { agentService } from '@/backend/data/services/AgentService';
 import { agentToolBindingService } from '@/backend/data/services/AgentToolBindingService';
 import { aiUsageRecordService } from '@/backend/data/services/AiUsageRecordService';
 import { desktopConnectionService } from '@/backend/data/services/DesktopConnectionService';
 import { fileEntryService } from '@/backend/data/services/FileEntryService';
 import { fileLibraryService } from '@/backend/data/services/FileLibraryService';
 import { mcpServerService } from '@/backend/data/services/McpServerService';
-import { modelService } from '@/backend/data/services/ModelService';
-import { providerService } from '@/backend/data/services/ProviderService';
 import { agentAvatarImages } from '@/backend/services/agents/agentAvatarStorage';
+import { agentService } from '@/backend/services/agents/agentData';
 import { createAgentAvatars } from '@/backend/services/agents/createAgentAvatars';
 import type { BackgroundActivityEnvironment } from '@/backend/services/backgroundActivity/BackgroundActivityEnvironment';
 import { fileContent } from '@/backend/services/file/fileContent';
@@ -47,6 +45,8 @@ import { createInternalEntry, discardInternalEntries } from '@/backend/services/
 import { createNativeModelImageProcessor } from '@/backend/services/file/modelImageProcessor';
 import { createJsSandbox } from '@/backend/services/jsSandbox';
 import type { KeepAliveSource } from '@/backend/services/keepAlive/KeepAliveCoordinator';
+import { modelService } from '@/backend/services/providers/modelData';
+import { providerService } from '@/backend/services/providers/providerData';
 import type { RemoteAgentRuntime } from '@/backend/services/remoteAgent';
 import type { ScreenAwakeRuntime } from '@/backend/services/screenAwake';
 import { skillStorage } from '@/backend/services/skill';

@@ -1730,7 +1730,25 @@ for each point. Use `null` for a gap, and optional `segments` for stacked bars i
 order. Colors index the five chart tokens. The caller owns `selectedIndex`, tick formatting and
 accessible descriptions. Multiple charts can share one selection. Taps, horizontal drags and
 accessibility adjustments call `onSelectIndex`. Cancelling a drag restores the previous selection.
-An empty data set or `isEmpty` shows a noninteractive placeholder.
+An empty data set or `isEmpty` shows a noninteractive placeholder. With `onPreviewIndex`,
+scrubbing goes to that callback. Cancellation clears the preview and successful release calls
+`onSelectIndex` once. Use this when the final selection persists or drives other content.
+
+`LineChart` reads one ordered set of keyed points and one to three series on a shared scale.
+Give it stable keys, a display label, and one value per series at each point. A null breaks just
+that series. Supply increasing `at` timestamps for elapsed-time spacing or omit them for categories.
+The host owns the selected key, formatting and units. The plot previews horizontal movement,
+commits on release, and leaves vertical movement to the transcript.
+
+`InteractionCard.Inline` inherits its background and gutters from the message. Its busy state
+indicates unfinished content. The caller decides which controls are ready. Use `AdaptiveGrid`
+for peers or a main view with one supporting detail, and `Accordion` with the inline variant for
+optional details. Only mark a step as connected when the next step follows it.
+
+`Drawing` takes a description and typed shapes in a 320 × 180 viewport. The caller validates
+shapes and resolves bound values. For an existing image, `AttachmentImage` accepts optional
+read-only markers in normalized image coordinates. The host resolves the attachment and opens
+the full image viewer.
 
 Use `Analytics.Trend` with `Analytics.Plot` for synchronized views of the same period.
 The host supplies the selected index, display units and labels for assistive technology.
@@ -1826,13 +1844,16 @@ divides attachment and tool actions. Use `BrandAvatar.Tile` for a catalog mark o
 glyph on a rounded card.
 
 `TranscriptMarker` keeps the spoken label when a completed divider has no visible text.
-`TaskCard` presents a receipt. Provide `action` only for a reachable destination. Use
-`TaskCard.Result` for a saved entity with an edit action and optional primary action,
+`TaskCard` presents a compact two-line receipt with optional leading avatar artwork, metadata, and
+attention/error notices. Provide `action` only for a reachable destination. Use
+`TaskCard.AvatarDock` for floating circular active Agent buttons pinned above the composer without
+a horizontal background bar, exiting downward when completed. Use `TaskCard.Result` for a saved
+entity with an edit action and optional primary action,
 and `TaskCard.Progress` to pair an operation label with its status above the details.
-`TaskCard.Operation` lists a selectable operation name, and `TaskCard.Preview`
-fits an image result without cropping. The caller resolves live data, approval state
-and navigation targets. Use `BackgroundPressExclusion fullWidth` to prevent a tap on
-a generated file from also activating the conversation background.
+`TaskCard.Operation` lists a selectable operation name, and `TaskCard.Preview` fits an image result
+without cropping. The caller resolves live data, approval state and navigation targets. Use
+`BackgroundPressExclusion fullWidth` to prevent a tap on a generated file from also activating the
+conversation background.
 
 `DocumentReader` keeps plain text and long source files virtualized. Supply formatted
 children when a host owns the renderer. `DocumentReader.Preview` shows four stable live
@@ -1844,7 +1865,11 @@ retry action to `ComposerNotice.Retry`. `Composer.SheetBackdrop` fills the safe
 edge behind the sheet input without capturing touches.
 
 `SessionHistory.Page` contains a scroll interaction boundary, `SessionHistory.Group` a
-controlled disclosure, and `SessionHistory.Item` a link target. `Toolbar.Session`
+controlled disclosure with an optional trailing badge, `SessionHistory.SectionLabel` a
+subheading inside an expanded group, and `SessionHistory.Item` an interactive link target
+or passive (`interactive={false}`) status row. Plain items keep the title and timestamp on
+one line. With a badge or description, the title gets up to two lines above the details,
+and the badge and timestamp can wrap together below. `Toolbar.Session`
 switches between a named identity with activity and a selection count. Keep routing,
 selection keys and formatted timestamps in the host.
 

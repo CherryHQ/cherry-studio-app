@@ -69,7 +69,7 @@ import {
   type AgentRequest,
 } from './remoteContent';
 import { createAttachmentDownloader } from './remoteDownloads';
-import { isPresentationData } from './remotePresentation';
+import { isPresentationData, readPresentationPart } from './remotePresentation';
 import { RemoteReadCoordinator } from './RemoteReadCoordinator';
 import type { RemoteSessionReadCache } from './RemoteSessionReadCache';
 import { RemoteTaskCatalog } from './RemoteTaskCatalog';
@@ -611,7 +611,6 @@ export class RemoteAgentScope implements RemoteAgentSource {
       this.releaseBackgroundProtection();
     if (this.state.status === 'ready') {
       this.backgroundBlocked = false;
-      this.taskCatalog.reset();
       this.reconcileCommandProtection();
       for (const [id, observation] of this.observations) this.startObservation(id, observation);
       void this.actions.recover();
@@ -773,6 +772,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
           error.reason === 'UPGRADE_REQUIRED' &&
           method !== 'agent.avatars.read' &&
           method !== 'agent.tasks.list' &&
+          method !== 'agent.tasks.runs.list' &&
           method !== 'agent.models.list' &&
           !(method === 'agent.sessions.create' && 'model' in params)
         ) {
@@ -865,22 +865,8 @@ export class RemoteAgentScope implements RemoteAgentSource {
     };
   }
   async listSessions(agentId: string | undefined, cursor: string | undefined, signal: AbortSignal) {
-    const visited = new Set<string>();
-    while (true) {
-      if (cursor && visited.has(cursor)) throw new RemoteAgentError('PROTOCOL_ERROR');
-      if (cursor) visited.add(cursor);
-      const page = await this.request('agent.sessions.list', { agentId, cursor }, signal);
-      const tasks = await this.taskCatalog.identify(
-        agentId,
-        page.items.map((session) => session.sessionId),
-        signal,
-      );
-      const items = page.items
-        .filter((session) => !tasks.has(session.sessionId))
-        .map(projectSession);
-      if (items.length || !page.nextCursor) return { items, next: page.nextCursor ?? undefined };
-      cursor = page.nextCursor ?? undefined;
-    }
+    const page = await this.request('agent.sessions.list', { agentId, cursor }, signal);
+    return { items: page.items.map(projectSession), next: page.nextCursor ?? undefined };
   }
   private cacheEntry(sessionId: string) {
     return this.readCache.entry(
@@ -1068,12 +1054,19 @@ export class RemoteAgentScope implements RemoteAgentSource {
         const item = { id: message.messageId, role: message.role };
         if (!includeTurnPreviews || message.role !== 'user') return item;
         const parts = await this.messageParts(sessionId, message, signal);
+        let scheduledTask: RemoteHistoryIndexItem['scheduledTask'];
         for (const part of parts) {
           if (part.kind === 'text' && 'text' in part.content && part.content.text.trim()) {
             return { ...item, preview: formatConversationTurnPreview(part.content.text) };
           }
+          if (!scheduledTask) {
+            const presentation = readPresentationPart(part);
+            if (presentation?.type === 'data-scheduled-run-report') {
+              scheduledTask = { name: presentation.data.taskName };
+            }
+          }
         }
-        return item;
+        return scheduledTask ? { ...item, scheduledTask } : item;
       }),
     );
     signal.throwIfAborted();
@@ -1842,7 +1835,6 @@ export class RemoteAgentScope implements RemoteAgentSource {
   dispose() {
     if (this.stopped) return;
     this.stopped = true;
-    this.taskCatalog.reset();
     clearTimeout(this.recoveryTimer);
     this.unsubscribe();
     this.appStateSubscription?.remove();

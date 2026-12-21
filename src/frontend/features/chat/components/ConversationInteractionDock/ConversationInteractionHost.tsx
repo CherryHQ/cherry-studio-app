@@ -30,7 +30,7 @@ import type { InteractionForm, InteractionQuestion } from '@/shared/contracts/in
 import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
 
 import type { FormSubmission } from '../RemoteInteractionSheet/useRemoteInteractionForm';
-import type { ToolApprovalRespondInput } from '../ToolApprovalSheet';
+import type { ToolApprovalRespondInput } from '../ToolApprovalContent';
 import type {
   QuestionFormAnswer,
   QuestionFormQuestion,
@@ -50,6 +50,7 @@ type ConversationInteractionHostProps = {
   children: ReactNode;
   composerDockProps: Omit<ComponentProps<typeof ComposerDock>, 'children'>;
   extraPendingCount?: number;
+  floatingAccessory?: ReactNode;
   onComposerHiddenChange?: (hidden: boolean) => void;
   isSheet?: boolean;
   sessionId?: string;
@@ -133,6 +134,7 @@ export const ConversationInteractionHost = memo(function ConversationInteraction
   children,
   composerDockProps,
   extraPendingCount = 0,
+  floatingAccessory,
   isSheet = false,
   onComposerHiddenChange,
   sessionId,
@@ -259,6 +261,7 @@ export const ConversationInteractionHost = memo(function ConversationInteraction
       <InteractionCard.ComposerSlot hidden={showExpandedDock}>
         <ComposerDock
           {...composerDockProps}
+          floatingAccessory={floatingAccessory}
           surface={showExpandedDock ? undefined : composerDockProps.surface}
           onHeightChange={handleComposerHeightChange}
         >

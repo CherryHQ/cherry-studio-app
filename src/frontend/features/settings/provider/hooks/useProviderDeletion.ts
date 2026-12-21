@@ -64,7 +64,7 @@ export function useProviderDeletion({
       if (variables) {
         queryClient.removeQueries({ queryKey: [`/providers/${variables.params.id}`] });
         await Promise.all([
-          refreshProviderModelQueries(queryClient, variables.params.id),
+          refreshProviderModelQueries(queryClient),
           queryClient.invalidateQueries({ queryKey: queryKeys.providers.catalog() }),
         ]);
       }

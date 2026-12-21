@@ -23,7 +23,7 @@ describe('agent api schemas', () => {
   );
 
   test.each([CreateAgentSchema, UpdateAgentSchema])('accepts only fixed Agent modes', (schema) => {
-    for (const mode of ['standard', 'minimal']) {
+    for (const mode of ['standard', 'minimal', 'pure']) {
       expect(schema.safeParse({ name: 'Agent', mode }).success).toBe(true);
     }
     expect(schema.safeParse({ name: 'Agent', mode: 'custom' }).success).toBe(false);

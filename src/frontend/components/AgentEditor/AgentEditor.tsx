@@ -97,7 +97,8 @@ const AddProviderButton = withCapability('providerSettings', Button);
 const MODE_LABEL_KEYS = {
   standard: 'agent.mode.standard.label',
   minimal: 'agent.mode.minimal.label',
-} as const;
+  pure: 'agent.mode.pure.label',
+} as const satisfies Record<AgentMode, string>;
 
 type AgentEditorPresentation =
   | { presentation?: 'page'; onClose?: never }
@@ -820,9 +821,11 @@ function AgentEditForm({
           <ContentStack gap="item">
             <Section
               footer={
-                form.mode === 'minimal'
-                  ? t('agent.mode.minimal.description')
-                  : t(`agent.toolApproval.mode.${form.toolApprovalMode}.description`)
+                form.mode === 'standard'
+                  ? t(`agent.toolApproval.mode.${form.toolApprovalMode}.description`)
+                  : form.mode === 'pure'
+                    ? t('agent.mode.pure.description')
+                    : t('agent.mode.minimal.description')
               }
             >
               <Section.SelectItem
@@ -933,7 +936,7 @@ function AgentEditForm({
       />
       <ModelPickerDrawer
         loginReturnTo={loginReturnTo ?? createReturnTo ?? pathname}
-        modelType={form.mode === 'minimal' ? 'text' : 'all'}
+        modelType={form.mode === 'standard' ? 'all' : 'text'}
         open={isModelPickerOpen}
         onAddProvider={handleAddProvider}
         onClose={closeModelPicker}
@@ -954,6 +957,11 @@ function AgentEditForm({
             description: t('agent.mode.minimal.description'),
             label: t('agent.mode.minimal.label'),
             value: 'minimal',
+          },
+          {
+            description: t('agent.mode.pure.description'),
+            label: t('agent.mode.pure.label'),
+            value: 'pure',
           },
         ]}
         selectedValue={form.mode}

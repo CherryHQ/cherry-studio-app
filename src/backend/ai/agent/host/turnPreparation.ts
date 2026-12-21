@@ -32,7 +32,6 @@ import {
 } from '@/shared/contracts/agent';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import { loggerService } from '@/shared/core/logger/LoggerService';
-import { isDelegatableBuiltInCapability } from '@/shared/data/types/builtInTool';
 import {
   AVATAR_PACK_TOOL_NAME,
   OFFICE_AUTHORING_TOOL_NAMES,
@@ -46,7 +45,6 @@ import {
   SKILL_ACTIVE_MAX_ENTRIES,
   type SkillActivation,
 } from '@/shared/data/types/skill';
-import { applyToolApprovalMode } from '@/shared/utils/agentToolApproval';
 import type { AppLanguage } from '@/shared/utils/languages';
 
 import {
@@ -58,6 +56,7 @@ import {
 import { raceAbort } from '../runtime';
 import type {
   AgentRuntime,
+  DurableAgentRuntime,
   RuntimeContextCheckpoint,
   RuntimeConversationConfiguration,
   RuntimeMcpNamespace,
@@ -71,9 +70,8 @@ import type {
   StoredRuntimeTurnContext,
   SubagentStore,
 } from '../sessionStore/AgentSessionStore';
-import { ASK_USER_QUESTION_TOOL_NAME, type AskUserQuestion } from '../tools/askUserQuestionTool';
+import type { AskUserQuestion } from '../tools/askUserQuestionTool';
 import type { SystemCapabilitySource } from '../tools/builtInToolSource';
-import { RUN_JS_TOOL_NAME } from '../tools/runJsTool';
 import type { AgentRuntimeToolResolver } from '../tools/runtimeTools';
 import {
   createSkillTools,
@@ -109,6 +107,7 @@ import {
   resolveRuntimeContentAttachments,
 } from './turnAttachments';
 import type { RuntimeAttachmentContents } from './turnRuntimeInput';
+import { resolveTurnToolPolicy, resolveTurnWebTools, selectTurnTools } from './turnToolPolicy';
 
 const logger = loggerService.withContext('AgentTurnPreparation');
 
@@ -126,7 +125,8 @@ export type TurnPreparationDependencies = {
   inferenceModel: AgentInferenceModelResolver;
   imageGeneration?: AgentImageGenerationPort;
   /** The Host keeps the engine binding; preparation consumes that local Runtime. */
-  runtime: Pick<AgentRuntime, 'descriptor' | 'preflightModel'>;
+  runtime: Pick<AgentRuntime, 'descriptor' | 'preflightModel'> &
+    Pick<DurableAgentRuntime, 'isContextCheckpointCompatible'>;
   runtimeTools: AgentRuntimeToolResolver;
   /** Optional so tests and hosts without a Skill library prepare turns unchanged. */
   skills?: SkillScopeSource;
@@ -375,21 +375,23 @@ async function resolveInheritedContext(
   };
 }
 
+export type LoadedTurnAgent = {
+  session: Pick<AgentSessionView, 'agentId' | 'model' | 'name' | 'workspaceFolderId'>;
+  configuredAgent: AgentDefinition;
+};
+
 export async function prepareTurn(
   dependencies: TurnPreparationDependencies,
   parsed: AgentSubmitMessageInput,
   signal: AbortSignal,
   excludeCheckpointMessageId?: string,
   scope: TurnScope = {},
+  preloadedAgent?: LoadedTurnAgent,
 ): Promise<TurnPlan> {
   const documentParserMode = dependencies.documentParserMode();
   const { sessionId } = parsed;
-  const { session, configuredAgent } = await loadTurnAgent(
-    dependencies,
-    parsed,
-    signal,
-    scope.workspaceFolderId,
-  );
+  const { session, configuredAgent } =
+    preloadedAgent ?? (await loadTurnAgent(dependencies, parsed, signal, scope.workspaceFolderId));
 
   const ownContext = await loadTurnContext(
     dependencies,
@@ -397,6 +399,7 @@ export async function prepareTurn(
     signal,
     excludeCheckpointMessageId,
     scope.through,
+    configuredAgent.mode === 'pure' ? { promptMode: 'raw' } : undefined,
   );
   const { storedTurnContext, runtimeContextCheckpoint, contextTokensStale } =
     await resolveInheritedContext(
@@ -422,12 +425,12 @@ export async function prepareTurn(
   );
 }
 
-async function loadTurnAgent(
+export async function loadTurnAgent(
   dependencies: TurnPreparationDependencies,
   parsed: AgentSubmitMessageInput,
   signal: AbortSignal,
   workspaceFolderId?: string | null,
-) {
+): Promise<LoadedTurnAgent> {
   const session = await raceAbort(dependencies.store.getSession(parsed.sessionId), signal);
   if (!session) fail('SESSION_NOT_FOUND', `Session does not exist: ${parsed.sessionId}`);
   const configuredAgent = await raceAbort(
@@ -448,20 +451,23 @@ async function loadTurnAgent(
  * Runtime has already summarized.
  */
 export async function loadTurnContext(
-  dependencies: Pick<TurnPreparationDependencies, 'store'>,
+  dependencies: Pick<TurnPreparationDependencies, 'store'> &
+    Partial<Pick<TurnPreparationDependencies, 'runtime'>>,
   sessionId: string,
   signal: AbortSignal,
   /** A retry skips the answer it replaces: that summary describes discarded content. */
   excludeCheckpointMessageId?: string,
   through?: string | null,
-  options?: { includeReferencedFiles?: boolean },
+  options?: { includeReferencedFiles?: boolean; promptMode?: 'managed' | 'raw' },
 ): Promise<{
   storedTurnContext: StoredRuntimeTurnContext;
   runtimeContextCheckpoint: RuntimeContextCheckpoint | null;
   contextTokensStale: boolean;
 }> {
+  const { promptMode = 'managed', ...storeOptions } = options ?? {};
+  const hasStoreOptions = storeOptions.includeReferencedFiles !== undefined;
   const storedContextCandidate = await raceAbort(
-    options
+    hasStoreOptions
       ? dependencies.store.getLatestContextCheckpoint(
           sessionId,
           excludeCheckpointMessageId,
@@ -478,14 +484,23 @@ export async function loadTurnContext(
   const checkpointValidation = storedContextCandidate
     ? validateRuntimeContextCheckpointCandidate(storedContextCandidate.checkpoint)
     : null;
-  const requestedCheckpoint = checkpointValidation?.checkpoint ?? null;
+  const checkpointIncompatible = Boolean(
+    checkpointValidation?.checkpoint &&
+    dependencies.runtime?.isContextCheckpointCompatible?.(
+      checkpointValidation.checkpoint,
+      promptMode,
+    ) === false,
+  );
+  const requestedCheckpoint = checkpointIncompatible
+    ? null
+    : (checkpointValidation?.checkpoint ?? null);
   const storedTurnContext = await raceAbort(
-    options
+    hasStoreOptions
       ? dependencies.store.loadRuntimeTurnContext(
           sessionId,
           requestedCheckpoint?.anchorTurnId ?? null,
           through,
-          { ...options, signal },
+          { ...storeOptions, signal },
         )
       : dependencies.store.loadRuntimeTurnContext(
           sessionId,
@@ -519,6 +534,7 @@ export async function loadTurnContext(
     contextTokensStale:
       resolvedCheckpoint === null &&
       (runtimeContextIssue !== null ||
+        checkpointIncompatible ||
         excludeCheckpointMessageId !== undefined ||
         hasPriorCompaction),
   };
@@ -596,14 +612,12 @@ export async function prepareDurableTurn(
   options?: {
     hasMessages?: boolean;
     recovering?: boolean;
+    preloadedAgent?: LoadedTurnAgent;
   },
 ): Promise<TurnPlan> {
-  const { session, configuredAgent } = await loadTurnAgent(
-    dependencies,
-    parsed,
-    signal,
-    workspaceFolderId,
-  );
+  const { session, configuredAgent } =
+    options?.preloadedAgent ??
+    (await loadTurnAgent(dependencies, parsed, signal, workspaceFolderId));
   return prepareResolvedTurn(
     dependencies,
     parsed,
@@ -648,10 +662,34 @@ export async function prepareQueuedTurn(
   const requestedModel = overrides.modelId
     ? parseUniqueModelId(overrides.modelId)
     : configuredAgent.model;
-  assertMinimalModeRequestSupported(configuredAgent, parsed);
+  assertModeRequestSupported(configuredAgent, parsed);
 
   const { model, options } = activeConfiguration;
   const isImage = activeConfiguration.kind === 'image';
+  const activePromptMode = activeConfiguration.promptMode ?? 'managed';
+  if (
+    configuredAgent.mode === 'pure' &&
+    (isImage ||
+      activePromptMode !== 'raw' ||
+      activeConfiguration.tools.length > 0 ||
+      activeConfiguration.mcpNamespaces?.length ||
+      activeConfiguration.initialInstructions?.length)
+  ) {
+    fail('SESSION_BUSY', 'Wait for the current turn before switching to pure mode.', true);
+  }
+  if (
+    configuredAgent.mode === 'pure' &&
+    activeConfiguration.instructions !== configuredAgent.instructions.trim()
+  ) {
+    fail(
+      'SESSION_BUSY',
+      'Wait for the current turn before changing instructions in pure mode.',
+      true,
+    );
+  }
+  if (configuredAgent.mode !== 'pure' && activePromptMode === 'raw') {
+    fail('SESSION_BUSY', 'Wait for the current turn before leaving pure mode.', true);
+  }
   if (
     configuredAgent.mode === 'minimal' &&
     (isImage ||
@@ -727,11 +765,13 @@ export async function prepareQueuedTurn(
 
   const runtime = dependencies.runtime;
   const modelPreflight = await preflightTurnModel(runtime, model, signal);
-  const canUseTools =
-    agent.mode === 'standard' &&
-    runtime.descriptor.capabilities.tools &&
-    modelPreflight.supportsTools;
-  assertSkillRequestSupported(dependencies, parsed, canUseTools);
+  const policy = resolveTurnToolPolicy(
+    agent.mode,
+    runtime.descriptor.capabilities,
+    modelPreflight,
+    scope,
+  );
+  assertSkillRequestSupported(dependencies, parsed, policy.canUseStandardTools);
   if (parsed.skillAction) {
     fail('SESSION_BUSY', 'Wait for the current turn before starting a Skill action.', true);
   }
@@ -821,7 +861,7 @@ export async function prepareResolvedTurn(
       'CAPABILITY_UNSUPPORTED',
       'Multi-model replies support chat models without Skills or image generation.',
     );
-  assertMinimalModeRequestSupported(agent, parsed);
+  assertModeRequestSupported(agent, parsed);
   const usageAttribution = createTurnUsageAttribution(agent);
   const runtime = dependencies.runtime;
   const { availableFiles, inputFiles, parts } = await resolveTurnManagedInput(
@@ -882,8 +922,11 @@ export async function prepareResolvedTurn(
   if (imageGeneration) {
     if (scope.readOnlyTools)
       fail('CAPABILITY_UNSUPPORTED', 'Multi-model replies do not support image generation.');
-    if (agent.mode === 'minimal') {
-      fail('CAPABILITY_UNSUPPORTED', 'Minimal mode requires a chat model.');
+    if (agent.mode !== 'standard') {
+      fail(
+        'CAPABILITY_UNSUPPORTED',
+        `${agent.mode === 'pure' ? 'Pure' : 'Minimal'} mode requires a chat model.`,
+      );
     }
     if (parsed.skillIds?.length || parsed.skillAction)
       fail('CAPABILITY_UNSUPPORTED', 'Skills cannot be used with image generation.');
@@ -907,12 +950,13 @@ export async function prepareResolvedTurn(
     fail('CAPABILITY_UNSUPPORTED', 'Image generation is unavailable for this Agent.');
   }
   const modelPreflight = await preflightTurnModel(runtime, agent.model, signal);
-  // Desktop skips the whole function-tool catalog when the model cannot consume it.
-  const canUseTools =
-    agent.mode === 'standard' &&
-    runtime.descriptor.capabilities.tools &&
-    modelPreflight.supportsTools;
-  assertSkillRequestSupported(dependencies, parsed, canUseTools);
+  const policy = resolveTurnToolPolicy(
+    agent.mode,
+    runtime.descriptor.capabilities,
+    modelPreflight,
+    scope,
+  );
+  assertSkillRequestSupported(dependencies, parsed, policy.canUseStandardTools);
 
   // Freeze system capabilities, configured MCP tools, and connected plugins so
   // mid-turn changes cannot alter the active catalog. The catalog closes over
@@ -920,21 +964,18 @@ export async function prepareResolvedTurn(
   // resolution remains optional; configured MCP binding resolution fails closed.
   let systemTools: readonly RuntimeTool[] = [];
   let configuredTools: readonly RuntimeTool[] = [];
-  let mcpNamespaces: readonly RuntimeMcpNamespace[] = [];
+  let discoveredNamespaces: readonly RuntimeMcpNamespace[] = [];
   let skillTools: readonly RuntimeTool[] = [];
-  let pluginGuides: TurnPlan['pluginGuides'] = [];
+  let discoveredGuides: TurnPlan['pluginGuides'] = [];
   let skills: TurnSkillPlan = EMPTY_TURN_SKILL_PLAN;
   let systemCapabilitiesAll = false;
   let mcpCapabilitiesAll = false;
   const failedMcpServerIds = new Set<string>();
   const toolDiscoveryWarnings: string[] = [];
-  // A multi-model answer runs beside others, so it never loads Skills or plugin workflows.
-  // Read-only delegated subagents may still read bound Skills and read-only plugin tools.
-  const canUseSkills = canUseTools && (!scope.readOnlyTools || scope.delegated === true);
   let receipts: ReturnType<typeof latestSkillActivations> = [];
-  if (canUseTools) {
+  if (policy.canUseStandardTools) {
     // Read prior Skill receipts only when this turn can use tools and Skills.
-    if (dependencies.skills && canUseSkills) {
+    if (dependencies.skills && policy.canUseSkills) {
       const [inheritedActivations, ownActivations] = await Promise.all([
         forkOrigin
           ? raceAbort(
@@ -1001,11 +1042,11 @@ export async function prepareResolvedTurn(
           signal,
         );
         configuredTools = configured.tools;
-        mcpNamespaces = configured.mcpNamespaces ?? [];
+        discoveredNamespaces = configured.mcpNamespaces ?? [];
         for (const serverId of configured.unavailableServerIds ?? []) {
           failedMcpServerIds.add(serverId);
         }
-        if (canUseSkills) pluginGuides = configured.pluginGuides;
+        if (policy.canUseSkills) discoveredGuides = configured.pluginGuides;
       } catch (error) {
         signal.throwIfAborted();
         if (!scope.recovering) {
@@ -1020,7 +1061,7 @@ export async function prepareResolvedTurn(
     };
     await Promise.all([resolveSystemTools(), resolveConfiguredTools()]);
   }
-  if (canUseSkills) {
+  if (policy.canUseSkills) {
     const inheritedSkillIds = [
       ...new Set([...(scope.inheritedSkillIds ?? []), ...(inherited?.inheritedSkillIds ?? [])]),
     ];
@@ -1141,11 +1182,7 @@ export async function prepareResolvedTurn(
       ];
     }
   }
-  if (
-    agent.mode === 'minimal' &&
-    runtime.descriptor.capabilities.tools &&
-    modelPreflight.supportsTools
-  ) {
+  if (policy.canUseMinimalWebTools) {
     try {
       systemTools = await raceAbort(
         dependencies.systemCapabilities.getWebTools?.({ model: agent.model, resources }) ?? [],
@@ -1157,41 +1194,15 @@ export async function prepareResolvedTurn(
       logger.warn('Failed to resolve web capabilities; continuing without them', error as Error);
     }
   }
-  let tools = applyAgentToolApprovalMode(
-    [...systemTools, ...configuredTools, ...skillTools],
+  let { tools, pluginGuides, mcpNamespaces } = selectTurnTools(
+    {
+      tools: [...systemTools, ...configuredTools, ...skillTools],
+      pluginGuides: discoveredGuides,
+      mcpNamespaces: discoveredNamespaces,
+    },
     agent.toolApprovalMode,
+    scope,
   );
-  if (scope.delegated) {
-    tools = tools.filter(
-      (tool) =>
-        tool.ref.source !== 'builtin' || isDelegatableBuiltInCapability(tool.ref.capabilityId),
-    );
-  }
-  // Parallel answers run side by side, so they only use tools declared read-only. Connected
-  // reads keep the Agent's approval mode; a built-in read that still asks after it is a consent,
-  // such as location or health data, and stays out. SSH is scoped to a single-model chat.
-  // Delegated read-only subagents also keep read-only Skills, plugin workflows, and pure compute.
-  if (scope.readOnlyTools && scope.delegated) {
-    tools = tools.filter(
-      (tool) =>
-        tool.effect === 'read' ||
-        (tool.ref.source === 'builtin' && tool.ref.capabilityId === RUN_JS_TOOL_NAME),
-    );
-    const survivingMcpServers = new Set(
-      tools.flatMap((tool) => (tool.ref.source === 'mcp' ? [tool.ref.serverId] : [])),
-    );
-    pluginGuides = pluginGuides.filter((guide) => survivingMcpServers.has(guide.serverId));
-    mcpNamespaces = mcpNamespaces.filter((namespace) =>
-      survivingMcpServers.has(namespace.serverId),
-    );
-  } else if (scope.readOnlyTools) {
-    tools = tools.filter(
-      (tool) =>
-        tool.effect === 'read' &&
-        (tool.ref.source !== 'builtin' ||
-          (tool.approval === 'auto' && !tool.ref.capabilityId.startsWith('ssh_'))),
-    );
-  }
   let workflowInstructions: TurnPlan['workflowInstructions'] = [];
   if (pluginGuides.length > 0) {
     const workflows = getPluginWorkflows(pluginGuides);
@@ -1224,9 +1235,10 @@ export async function prepareResolvedTurn(
         : tool,
     );
   }
-  const webTools = runtime.descriptor.capabilities.tools
+  const resolvedWebTools = runtime.descriptor.capabilities.tools
     ? await raceAbort(Promise.resolve(dependencies.webTools?.()), signal)
     : undefined;
+  const webTools = resolveTurnWebTools(agent.mode, resolvedWebTools);
   const inferenceSnapshot = createAgentInferenceSnapshot({
     model: await resolveTurnInferenceModel(dependencies, agent.model, signal),
     options: agent.options,
@@ -1274,7 +1286,7 @@ export async function prepareResolvedTurn(
     ...(delegatedFiles.length ? { authorizedFileEntryIds: delegatedFiles } : {}),
     ...(inheritedForkFiles.length ? { inheritedFileEntryIds: inheritedForkFiles } : {}),
     ...(sharedFiles.length ? { sharedFiles } : {}),
-    ...(canUseTools && !scope.readOnlyTools && !scope.delegated ? { subagents: true } : {}),
+    ...(policy.canUseSubagents ? { subagents: true } : {}),
     resources,
     runtimeContextCheckpoint,
     ...(contextTokensStale ? { contextTokensStale: true } : {}),
@@ -1322,15 +1334,17 @@ function resolveTurnOverrides(
   };
 }
 
-function assertMinimalModeRequestSupported(
+function assertModeRequestSupported(
   agent: AgentDefinition,
   parsed: AgentSubmitMessageInput | AgentStartSessionInput,
 ) {
-  if (agent.mode === 'minimal' && (parsed.skillIds?.length || parsed.skillAction)) {
-    fail('CAPABILITY_UNSUPPORTED', 'Minimal mode does not support Skills.');
+  if (agent.mode === 'standard') return;
+  const label = agent.mode === 'pure' ? 'Pure' : 'Minimal';
+  if (parsed.skillIds?.length || parsed.skillAction) {
+    fail('CAPABILITY_UNSUPPORTED', `${label} mode does not support Skills.`);
   }
-  if (agent.mode === 'minimal' && parsed.imageGeneration) {
-    fail('CAPABILITY_UNSUPPORTED', 'Minimal mode does not support image generation.');
+  if (parsed.imageGeneration) {
+    fail('CAPABILITY_UNSUPPORTED', `${label} mode does not support image generation.`);
   }
 }
 
@@ -1686,25 +1700,4 @@ function applyTurnOverrides(
     ...(input.modelId ? { model: parseUniqueModelId(input.modelId) } : {}),
     options,
   };
-}
-
-/**
- * Applies only the Agent's interactive approval preference; the value-level
- * rule lives in the shared policy module next to the MCP approval floor.
- * Choosing auto means the user does not want the turn to stop for them, so it
- * also withholds the question tool: the model asks in its reply instead.
- */
-function applyAgentToolApprovalMode(
-  tools: readonly RuntimeTool[],
-  mode: AgentDefinition['toolApprovalMode'],
-): RuntimeTool[] {
-  return tools.flatMap((tool) => {
-    if (mode === 'auto' && isAskUserQuestionTool(tool)) return [];
-    const approval = applyToolApprovalMode(tool.approval, mode, tool.autoApprovalEligible ?? true);
-    return [approval === tool.approval ? tool : { ...tool, approval }];
-  });
-}
-
-function isAskUserQuestionTool({ ref }: RuntimeTool): boolean {
-  return ref.source === 'builtin' && ref.capabilityId === ASK_USER_QUESTION_TOOL_NAME;
 }

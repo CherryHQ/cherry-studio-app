@@ -52,16 +52,14 @@ function toCatalogEntity(row: SessionCatalogRow): AgentSessionEntity {
 
 /** Durable session metadata. Live turn state stays in the Agent Host. */
 export class AgentSessionService {
-  private get db() {
-    return application.get('DbService').getDb();
-  }
-
   async getById(id: string): Promise<AgentSessionEntity> {
-    const [row] = await this.db
-      .select()
-      .from(agentSessionTable)
-      .where(and(eq(agentSessionTable.id, id), isNull(agentSessionTable.deletedAt)))
-      .limit(1);
+    const [row] = await application.get('DbService').withReadDb((db) =>
+      db
+        .select()
+        .from(agentSessionTable)
+        .where(and(eq(agentSessionTable.id, id), isNull(agentSessionTable.deletedAt)))
+        .limit(1),
+    );
     if (!row) {
       throw DataApiErrorFactory.notFound('AgentSession', id);
     }
