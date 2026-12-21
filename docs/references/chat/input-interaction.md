@@ -16,11 +16,13 @@ A keyboard-stability fix preserves these visuals and changes only the conflictin
   A parent `onTouchEnd` must not turn all of them into an input-dismiss action. A completed,
   unhandled tap on the chat background explicitly blurs the input and ends composer editing.
   The list lets that press reach the background owner; scrolling can cancel the press.
-- The ordinary chat field uses the full width when its software keyboard starts opening. When
-  it closes, the primary actions sit beside the field. An empty or single-line draft takes one
-  row. Wrapped text and explicit newlines grow the field up to its usual scrolling height. The dock
-  follows the close to its final frame. Hardware focus and keyboards belonging to a sheet leave
-  the chat field compact. Keyboard notifications never issue a second blur.
+- The chat field expands to full width and reveals its toolbar when its software keyboard opens.
+  On iOS and iPadOS, focusing the field with a hardware keyboard also reveals the toolbar.
+  Switching keyboards keeps it open while the field retains focus. A sheet's keyboard leaves
+  the chat field compact. The dock follows the software keyboard through its final closing frame.
+  Keyboard notifications never issue a second blur.
+- At rest, the primary actions sit beside the field. An empty or single-line draft takes one
+  row. Wrapped text and explicit newlines grow the field up to its usual scrolling height.
 - The local tools sheet waits for keyboard dismissal. Selecting a plugin inserts its reference
   at the editor's retained position. The keyboard of a sheet belongs to that sheet.
 - Long press, selection-handle dragging, Select All, Copy, and editing-menu dismissal preserve the

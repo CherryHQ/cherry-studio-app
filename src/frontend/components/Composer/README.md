@@ -85,15 +85,16 @@ plus `allowEmptySend` and `isSendEnabled` — see `canSend` below.
   input context. Field changes go through `editDraft`; `subscribeDraftEdits` announces user edits
   and accepted sends synchronously so operations such as dictation release ownership before the
   text changes. `setDraft` remains for owned updates such as live dictation and send recovery.
-- `useComposerPresentationState` exposes whether the composer is editing. Internal dock and editor
-  motion reads the registered field's native keyboard signals through `useComposerPresentationSignals`.
-  `keyboardVisible` drives the chat frame on the UI thread and `isEditing` mirrors it for controls
-  and accessibility. `keyboardTracking` lasts through the closing animation.
+- `useComposerPresentationState` exposes whether the composer is editing. In chat, `isEditing`
+  mirrors the UI-thread `editingActive` signal for controls and accessibility. The field's own
+  software keyboard activates editing. On iOS and iPadOS, hardware keyboard focus also activates
+  editing. `useComposerPresentationSignals` keeps `keyboardVisible` and `keyboardTracking` specific
+  to the software keyboard. Tracking lasts through the closing animation.
 - `useComposerPresentationActions` registers the field and its blur handle. The send button and
   background area can dismiss it once. A replacement action blurs the field, awaits keyboard
   dismissal and presents the model, settings or media picker.
 - `ComposerEditor` and `ComposerEditorAccessories` connect the shared frame and large-editor
-  controls to the app field and translated labels. Chat uses its own software keyboard for the
+  controls to the app field and translated labels. Chat uses `editingActive` for the
   toolbar transition. The resting field grows with wrapped draft text. The painting workspace
   opts into retained editing and can also expand for draft text. Its compact reference preview
   and the attachment strip are separate.

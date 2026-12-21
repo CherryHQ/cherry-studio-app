@@ -34,11 +34,11 @@ export function ComposerEditor({
 }>) {
   const { t } = useTranslation();
   const { isEditing } = useComposerPresentationState();
-  const { keyboardVisible } = useComposerPresentationSignals();
+  const { editingActive } = useComposerPresentationSignals();
   return (
     <Composer.Editor
       active={active ?? isEditing}
-      activeSignal={active === undefined ? keyboardVisible : undefined}
+      activeSignal={active === undefined ? editingActive : undefined}
       compactAccessory={compactAccessory}
       expandLabel={t('chat.input.action.expandEditor')}
       field={

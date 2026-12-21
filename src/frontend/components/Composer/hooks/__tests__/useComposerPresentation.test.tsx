@@ -1,7 +1,7 @@
 import type { ComposerInputHandle } from '@cherrystudio/ui/components';
 import { useComposerPresentation } from '@cherrystudio/ui/layout';
 import { useLayoutEffect } from 'react';
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState, type AppStateStatus, Platform } from 'react-native';
 import {
   KeyboardController,
   useKeyboardHandler,
@@ -40,9 +40,10 @@ function keyboard(phase: 'onStart' | 'onEnd', target: number, height: number, du
   act(() => handler[phase]?.({ target, height, progress: height > 0 ? 1 : 0, duration }));
 }
 
-function expectLayout(editing: boolean, tracking: boolean) {
+function expectLayout(editing: boolean, tracking: boolean, visible = editing) {
   expect(presentation.state.isEditing).toBe(editing);
-  expect(presentation.signals.keyboardVisible.get()).toBe(editing);
+  expect(presentation.signals.editingActive.get()).toBe(editing);
+  expect(presentation.signals.keyboardVisible.get()).toBe(visible);
   expect(presentation.signals.keyboardTracking.get()).toBe(tracking);
 }
 
@@ -70,11 +71,88 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-test('focus alone stays compact, even when another field owns a visible keyboard', () => {
+test('focus stays compact while another field owns a visible keyboard', () => {
   keyboard('onStart', search, 336);
   act(() => presentation.actions.setFocusedInput(inputRef.current));
   expectLayout(false, false);
+});
+
+test('iOS hardware focus activates editing without a software keyboard', () => {
+  expectLayout(false, false);
+  act(() => presentation.actions.setFocusedInput(inputRef.current));
+  expectLayout(true, false, false);
   keyboard('onStart', field, 0);
+  expectLayout(true, false, false);
+  keyboard('onStart', -1, 55);
+  expectLayout(true, false, false);
+});
+
+test('hardware focus ends on blur or dismissal without a pending keyboard close', () => {
+  act(() => presentation.actions.setFocusedInput(inputRef.current));
+  expectLayout(true, false, false);
+  act(() => presentation.actions.setFocusedInput(null));
+  expectLayout(false, false);
+  expect(presentation.signals.keyboardDismissPending.get()).toBe(false);
+  act(() => presentation.actions.setFocusedInput(inputRef.current));
+  expectLayout(true, false, false);
+  act(() => presentation.actions.dismissInput());
+  expectLayout(false, false);
+  expect(blur).toHaveBeenCalledTimes(1);
+  expect(presentation.signals.keyboardDismissPending.get()).toBe(false);
+});
+
+test('hardware focus yields to a picker and resumes on refocus', async () => {
+  act(() => presentation.actions.setFocusedInput(inputRef.current));
+  expectLayout(true, false, false);
+  const present = jest.fn();
+  await act(async () => {
+    await presentation.actions.runInputReplacement(present);
+  });
+  expect(blur).toHaveBeenCalledTimes(1);
+  expect(KeyboardController.dismiss).toHaveBeenCalledTimes(1);
+  expect(present).toHaveBeenCalledTimes(1);
+  expectLayout(false, false);
+  expect(presentation.signals.keyboardDismissPending.get()).toBe(false);
+  keyboard('onStart', field, 320, 0);
+  expectLayout(false, false);
+  act(() => presentation.actions.setFocusedInput(inputRef.current));
+  expectLayout(true, false, false);
+});
+
+test('switching between hardware and software keyboards keeps the focused editor active', () => {
+  act(() => presentation.actions.setFocusedInput(inputRef.current));
+  expectLayout(true, false, false);
+  keyboard('onStart', field, 320);
+  expectLayout(true, true);
+  keyboard('onStart', -1, 0);
+  expectLayout(true, true, false);
+  keyboard('onEnd', -1, 0);
+  expectLayout(true, false, false);
+});
+
+test('interactive dismissal overrides focus until cancellation or blur', () => {
+  act(() => presentation.actions.setFocusedInput(inputRef.current));
+  keyboard('onStart', field, 320);
+  keyboard('onStart', field, 0, -1);
+  expectLayout(false, true);
+  keyboard('onEnd', field, 320, -1);
+  expectLayout(true, true);
+  keyboard('onStart', field, 0, -1);
+  act(() => presentation.actions.setFocusedInput(null));
+  keyboard('onEnd', field, 0, -1);
+  expectLayout(false, false);
+});
+
+test('Android focus alone stays compact even after the soft keyboard closes', () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  act(() => renderer.update(<Harness />));
+  act(() => presentation.actions.setFocusedInput(inputRef.current));
+  expectLayout(false, false);
+  keyboard('onStart', field, 320);
+  expectLayout(true, true);
+  keyboard('onStart', -1, 0);
+  expectLayout(false, true);
+  keyboard('onEnd', -1, 0);
   expectLayout(false, false);
 });
 
@@ -301,10 +379,12 @@ test('does not blur retained editing composer on background when soft keyboard w
 
 test('preserves hardware keyboard focus across background and return when soft keyboard never opened', () => {
   act(() => presentation.actions.setFocusedInput(inputRef.current));
-  expectLayout(false, false);
+  expectLayout(true, false, false);
 
   act(() => emitAppState('background'));
+  expectLayout(true, false, false);
   act(() => emitAppState('active'));
+  expectLayout(true, false, false);
   expect(blur).not.toHaveBeenCalled();
   expect(KeyboardController.dismiss).not.toHaveBeenCalled();
 });

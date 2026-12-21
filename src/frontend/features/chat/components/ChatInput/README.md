@@ -38,11 +38,13 @@ exported through `index.ts` and receives the current Agent/Session and the conte
   composer; afterwards it stops the selected answer by its message and turn IDs. Switching to
   a completed answer restores the send control; it stays disabled until the other answers finish.
   A queued follow-up keeps its running ancestor as the stop target.
-- In local and remote chat, hiding the software keyboard places the primary actions beside the
-  field. Empty and single-line drafts fit in one row. Longer drafts grow to fit the text at the
-  available width and scroll at the normal height cap. Opening the keyboard reveals the full-width
-  field and its model and reasoning toolbar. Staged attachments occupy their own row.
-- While the keyboard is open, the diagonal expand action is available. It opens a large opaque editing
+- In local and remote chat, the resting layout places primary actions beside the field. Empty and
+  single-line drafts fit in one row. Longer drafts grow to fit the text at the available width
+  and scroll at the normal height cap. Staged attachments occupy their own row.
+- The composer's `editingActive` signal reveals the full-width field, model and reasoning toolbar
+  and diagonal expand action. On iOS and iPadOS, hardware keyboard focus keeps these controls
+  available even when the software keyboard closes.
+- The diagonal expand action opens a large opaque editing
   surface below the visible top header (`topInset + 12`), keeping the top navigation header, bottom
   floating navigation dock, and background content stationary, with a collapse action and no heading.
   Its background fills both screen edges and extends cleanly to its bottom anchor. Local and

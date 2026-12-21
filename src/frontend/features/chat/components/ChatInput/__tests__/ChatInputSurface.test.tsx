@@ -4,6 +4,8 @@ import { ChatInputSurface } from '../ChatInputSurface';
 import { deriveContextUsage } from '../utils/contextUsage';
 
 let mockEditing = false;
+let mockHardwareKeyboard = false;
+let mockSubmitOnReturn = false;
 let mockDraft = '';
 let mockAttachments: { status: 'importing' }[] = [];
 const mockStop = jest.fn();
@@ -11,7 +13,7 @@ const mockSubmit = jest.fn();
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en-US' } }),
 }));
-jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => [false] }));
+jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => [mockSubmitOnReturn] }));
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
   const component = (name: string) =>
@@ -33,12 +35,16 @@ jest.mock('@cherrystudio/ui/components', () => {
 });
 jest.mock('@/frontend/components/Composer/context/ComposerProvider', () => ({
   useComposerPresentationState: () => ({ isEditing: mockEditing }),
-  useComposerPresentationSignals: () => ({ keyboardVisible: mockKeyboard }),
+  useComposerPresentationSignals: () => ({
+    editingActive: mockEditingSignal,
+    keyboardVisible: mockKeyboard,
+  }),
 }));
 jest.mock('@/frontend/components/Composer/components/ComposerField', () => ({
   ComposerField: () => null,
 }));
-const mockKeyboard = { get: () => mockEditing };
+const mockEditingSignal = { get: () => mockEditing };
+const mockKeyboard = { get: () => mockEditing && !mockHardwareKeyboard };
 jest.mock('@/frontend/components/Composer', () => ({
   ...jest.requireActual('@/frontend/components/Composer/components/ComposerEditor'),
   ComposerSurface: ({ children }: any) => children,
@@ -95,6 +101,8 @@ describe('ChatInputSurface', () => {
       .some((node) => node.findAllByType('Ring' as never).length === 1);
   beforeEach(() => {
     mockEditing = false;
+    mockHardwareKeyboard = false;
+    mockSubmitOnReturn = false;
     mockDraft = '';
     mockAttachments = [];
     mockDictationState = 'idle';
@@ -126,6 +134,29 @@ describe('ChatInputSurface', () => {
     );
     expect(mockSubmit).toHaveBeenCalledWith('draft');
   });
+  test.each([true, false])(
+    'hardware editing exposes model and effort with submitOnReturn=%s',
+    (enabled) => {
+      mockEditing = true;
+      mockHardwareKeyboard = true;
+      mockSubmitOnReturn = enabled;
+      act(() => {
+        renderer = create(
+          <ChatInputSurface streaming={false} secondaryAction="Model" trailingAction="Effort" />,
+        );
+      });
+      const editor = renderer.root.findByType('Editor' as never);
+      expect(editor.props.active).toBe(true);
+      expect(editor.props.activeSignal.get()).toBe(true);
+      expect(editor.findAllByType('Secondary' as never).map((node) => node.children)).toEqual([
+        ['Model'],
+        ['Effort'],
+      ]);
+      expect(editor.props.restingTrailingActionCount).toBe(1);
+      expect(editor.props.field.props.submitOnReturn).toBe(enabled);
+      expect(editor.props.field.props.onReturnSubmit).toBe(mockSubmit);
+    },
+  );
   test('keeps restored text and a staged attachment compact until the chat keyboard opens', () => {
     mockDraft = 'one\ntwo\nthree';
     mockAttachments = [{ status: 'importing' }];

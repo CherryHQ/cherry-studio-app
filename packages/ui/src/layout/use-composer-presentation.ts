@@ -34,6 +34,19 @@ export function useComposerPresentation(
   );
   const keyboardVisible = useDerivedValue(() => keyboardTracking.get() && keyboard.get().visible);
 
+  // iOS can keep the field focused while a hardware keyboard replaces the software keyboard.
+  const canEditOnFocus = Platform.OS === 'ios';
+  const focusEditing = useDerivedValue(() => {
+    if (!canEditOnFocus || inputReplaced.get() || !isInputFocused.get()) return false;
+    const current = keyboard.get();
+    const tag = inputTag.get();
+    const hasOtherOwner = current.visible && current.target > 0 && current.target !== tag;
+    const isClosingInteractively =
+      current.interactive && !current.visible && current.target === tag;
+    return !hasOtherOwner && !isClosingInteractively;
+  });
+  const editingActive = useDerivedValue(() => keyboardVisible.get() || focusEditing.get());
+
   useKeyboardHandler(
     {
       onStart: (event) => {
@@ -78,26 +91,36 @@ export function useComposerPresentation(
     [focusedField, inputReplaced, inputTag, keyboard, keyboardDismissPending],
   );
 
-  const handleKeyboardVisibilityChange = useCallback(
-    (visible: boolean) => {
-      if (visible) {
-        softKeyboardOpenWhileActiveRef.current = true;
-      } else {
-        dismissedForKeyboardRef.current = false;
-        if (AppState?.currentState === 'active') {
-          softKeyboardOpenWhileActiveRef.current = false;
-        }
+  const handleKeyboardVisibilityChange = useCallback((visible: boolean) => {
+    if (visible) {
+      softKeyboardOpenWhileActiveRef.current = true;
+    } else {
+      dismissedForKeyboardRef.current = false;
+      if (AppState?.currentState === 'active') {
+        softKeyboardOpenWhileActiveRef.current = false;
       }
-      if (!retainEditing) setIsEditing(visible);
+    }
+  }, []);
+
+  useAnimatedReaction(
+    () => keyboardVisible.get(),
+    (visible, previous) => {
+      if (visible !== (previous ?? false)) scheduleOnRN(handleKeyboardVisibilityChange, visible);
+    },
+  );
+
+  const handleEditingChange = useCallback(
+    (active: boolean) => {
+      if (!retainEditing) setIsEditing(active);
     },
     [retainEditing],
   );
 
   // React enables the controls on the same target change. Animation never waits for its commit.
   useAnimatedReaction(
-    () => keyboardVisible.get(),
-    (visible, previous) => {
-      if (visible !== (previous ?? false)) scheduleOnRN(handleKeyboardVisibilityChange, visible);
+    () => editingActive.get(),
+    (active, previous) => {
+      if (active !== (previous ?? false)) scheduleOnRN(handleEditingChange, active);
     },
   );
 
@@ -209,8 +232,14 @@ export function useComposerPresentation(
 
   const state = useMemo(() => ({ isEditing }), [isEditing]);
   const signals = useMemo(
-    () => ({ isInputFocused, keyboardDismissPending, keyboardTracking, keyboardVisible }),
-    [isInputFocused, keyboardDismissPending, keyboardTracking, keyboardVisible],
+    () => ({
+      editingActive,
+      isInputFocused,
+      keyboardDismissPending,
+      keyboardTracking,
+      keyboardVisible,
+    }),
+    [editingActive, isInputFocused, keyboardDismissPending, keyboardTracking, keyboardVisible],
   );
   const actions = useMemo(
     () => ({ dismissInput, registerInputTag, runInputReplacement, setFocusedInput }),
