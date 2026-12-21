@@ -11,6 +11,8 @@ import {
 } from '@/shared/data/types/builtInToolNames';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 
+import { getBuiltInToolPresentation } from './builtInTool/definitions';
+
 export type ToolMessagePart = Extract<
   CherryMessagePart,
   { type: 'dynamic-tool' | `tool-${string}` }
@@ -106,6 +108,30 @@ export function subagentProgress(part: ToolMessagePart) {
     id: typeof id === 'string' && id ? id : undefined,
     state,
   } as const;
+}
+
+export type ToolPartPlacement = 'invisible' | 'dispatches' | 'body' | 'process';
+
+/** Resolves where a tool part renders in the transcript using the shared presentation registry. */
+export function resolveToolPartPlacement(part: ToolMessagePart): ToolPartPlacement {
+  if (isProviderWebSearchToolPart(part)) {
+    return 'invisible';
+  }
+  const presentation = getBuiltInToolPresentation(getToolName(part));
+  switch (presentation?.placement) {
+    case 'dispatchesOnOutput':
+      return isDesktopDispatchToolPart(part) && part.state === 'output-available'
+        ? 'dispatches'
+        : 'process';
+    case 'body':
+      return 'body';
+    case 'bodyOnOutput':
+      return part.state === 'output-available' ? 'body' : 'process';
+    case 'bodyWhileGenerating':
+      return isGeneratingImageToolPart(part) ? 'body' : 'process';
+    default:
+      return 'process';
+  }
 }
 
 export function isWebSearchToolPart(part: ToolMessagePart) {

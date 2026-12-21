@@ -1219,6 +1219,7 @@ export function planChangedChecks(
           p === 'src/backend/services/backup/backupResources.ts' ||
           p === 'src/backend/services/backup/backupFormat.ts' ||
           p === 'src/frontend/components/Message/parts/artifactRegistry.tsx' ||
+          p === 'src/frontend/components/Message/parts/tools/builtInTool/definitions.ts' ||
           p === 'src/frontend/components/FileEntryPreview/utils/fileEntryPresentation.ts' ||
           p.startsWith('src/frontend/appShell/navigationShell/') ||
           p.startsWith('src/frontend/features/'),
