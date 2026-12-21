@@ -2,7 +2,7 @@ import type { Api, AssistantMessageEvent, Model, SimpleStreamOptions } from '@ea
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream';
 
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
-import type { CloudAccount } from '@/shared/contracts/cloud';
+import { CloudAccessError, type CloudAccount } from '@/shared/contracts/cloud';
 import { classifyAutoFallbackError } from '@/shared/contracts/cloudAutoErrorClassifier';
 import {
   type AutoModelAttempt,
@@ -42,6 +42,12 @@ export type AutoModelAttemptStarter = (
   resolution: PiModelResolution;
   stream: AsyncIterable<AssistantMessageEvent>;
 }>;
+
+const ACCOUNT_TERMINAL_CLOUD_ACCESS_REASONS = new Set([
+  'signed_out',
+  'reauth_required',
+  'account_disabled',
+]);
 
 export function createAutoModelFallbackStream({
   plan,
@@ -99,6 +105,8 @@ export function createAutoModelFallbackStream({
         );
         const attemptStartedAt = Date.now();
         let failure: PiStreamErrorEvent | undefined;
+        let candidateAccessSkipped = false;
+        let shouldRefreshForAccess = false;
         let resolved: PiModelResolution | undefined;
         let capturedUsage:
           | { usage: RuntimeUsageReport['usage']; metrics: RuntimeUsageReport['metrics'] }
@@ -184,6 +192,15 @@ export function createAutoModelFallbackStream({
             );
           }
         } catch (error) {
+          if (
+            !committed &&
+            !signal?.aborted &&
+            error instanceof CloudAccessError &&
+            !ACCOUNT_TERMINAL_CLOUD_ACCESS_REASONS.has(error.reason)
+          ) {
+            candidateAccessSkipped = true;
+            shouldRefreshForAccess = error.reason === 'unavailable';
+          }
           failure = providerErrorEvent(partial, error, signal?.aborted);
           if (committed) {
             emit(failure);
@@ -196,6 +213,23 @@ export function createAutoModelFallbackStream({
 
         lastFailure = failure;
         if (signal?.aborted || hasResponseContent(failure.error)) {
+          emit(failure);
+          return;
+        }
+
+        const hasRemainingAttempt =
+          attemptsMade < maxAttempts &&
+          plan.attempts.some(
+            (candidate) =>
+              !triedModelIds.has(candidate.modelId) && !skippedModelIds.has(candidate.modelId),
+          );
+
+        if (candidateAccessSkipped) {
+          if (shouldRefreshForAccess) callbacks?.onModelUnavailable?.();
+          if (hasRemainingAttempt) {
+            buffered.length = 0;
+            continue;
+          }
           emit(failure);
           return;
         }
@@ -214,13 +248,6 @@ export function createAutoModelFallbackStream({
           classification.category !== null &&
           plan.fallback.retry_on_errors.includes(classification.category) &&
           !(classification.category === 'rate_limited' && classification.isGlobalRateLimit);
-
-        const hasRemainingAttempt =
-          attemptsMade < maxAttempts &&
-          plan.attempts.some(
-            (candidate) =>
-              !triedModelIds.has(candidate.modelId) && !skippedModelIds.has(candidate.modelId),
-          );
 
         if (canRetryCategory && hasRemainingAttempt) {
           buffered.length = 0;

@@ -12,6 +12,7 @@ import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
 import { DbService } from '@/backend/data/db/DbService';
 import { createTestDb, replaceMessageParts } from '@/backend/data/services/__tests__/_testDb';
 import { readAgentSessionToolOutputAsync } from '@/backend/data/services/utils/agentSessionMessageParts';
+import { clearAutoModelChoicesForIdentity } from '@/backend/services/cloud/clearAutoModelChoices';
 import type {
   AgentErrorView,
   AgentInferenceSnapshotV1,
@@ -4058,11 +4059,20 @@ describe('SqliteAgentSessionStore message tree', () => {
 
     expect(await store.getSessionAutoModelChoice?.(sessionId)).toBeNull();
 
+    const readUpdatedAt = () =>
+      (
+        harness.raw
+          .prepare('SELECT updated_at AS updatedAt FROM agent_session WHERE id = ?')
+          .get(sessionId) as { updatedAt: number } | undefined
+      )?.updatedAt;
+
+    const beforeChoice = readUpdatedAt();
     await store.setSessionAutoModelChoice?.(sessionId, {
       identityKey: 'account-a',
       modelId: 'resolved-model',
       version: 'plan/p1/4',
     });
+    expect(readUpdatedAt()).toEqual(beforeChoice);
     expect(await store.getSessionAutoModelChoice?.(sessionId)).toEqual({
       identityKey: 'account-a',
       modelId: 'resolved-model',
@@ -4105,8 +4115,50 @@ describe('SqliteAgentSessionStore message tree', () => {
 
     await store.clearAutoModelChoicesForIdentity?.('account-b');
     expect(await store.getSessionAutoModelChoice?.(sessionId)).not.toBeNull();
+    const beforeClear = readUpdatedAt();
     await store.clearAutoModelChoicesForIdentity?.('account-a');
     expect(await store.getSessionAutoModelChoice?.(sessionId)).toBeNull();
+    expect(readUpdatedAt()).toEqual(beforeClear);
+
+    // Legacy `#w*` suffixed rows for the same base identity are also cleared without bumping updatedAt.
+    await store.setSessionAutoModelChoice?.(sessionId, {
+      identityKey: 'account-a#w1',
+      modelId: 'resolved-model',
+      version: 'plan/p1/4',
+    });
+    const beforePrefixClear = readUpdatedAt();
+    await store.clearAutoModelChoicesForIdentity?.('account-a');
+    expect(await store.getSessionAutoModelChoice?.(sessionId)).toBeNull();
+    expect(readUpdatedAt()).toEqual(beforePrefixClear);
+
+    // Verify shared clearAutoModelChoicesForIdentity helper directly against a migrated database.
+    const helperSqlite = new DatabaseSync(':memory:');
+    try {
+      const { dbService } = createTestDb(helperSqlite);
+      const now = Date.now();
+      helperSqlite.exec(`
+        INSERT INTO user_provider (provider_id, name, order_key, created_at, updated_at)
+        VALUES ('mock-provider', 'Mock', 'a0', ${now}, ${now});
+        INSERT INTO user_model (id, provider_id, model_id, name, preset_model_id, order_key, created_at, updated_at)
+        VALUES ('mock-provider::resolved-model', 'mock-provider', 'resolved-model', 'Resolved', 'resolved-model', 'a0', ${now}, ${now});
+        INSERT INTO agent (id, name, order_key, created_at, updated_at)
+        VALUES ('a1', 'Agent', 'a0', ${now}, ${now});
+        INSERT INTO agent_session (id, agent_id, name, auto_model_choice, last_activity_at, created_at, updated_at)
+        VALUES ('s1', 'a1', 'Session', '${JSON.stringify({ identityKey: 'account-a#w2', modelId: 'resolved-model', version: 'plan/p1/4' })}', ${now}, ${now}, ${now});
+      `);
+      const cleared = await dbService.withWriteTx((tx) =>
+        clearAutoModelChoicesForIdentity(tx, 'account-a'),
+      );
+      expect(cleared).toBe(1);
+      const row = helperSqlite
+        .prepare(
+          'SELECT auto_model_choice AS choice, updated_at AS updatedAt FROM agent_session WHERE id = ?',
+        )
+        .get('s1') as { choice: string | null; updatedAt: number };
+      expect(row).toEqual({ choice: null, updatedAt: now });
+    } finally {
+      helperSqlite.close();
+    }
   });
 
   test('subagents.findStart restores normalized delegation policy from settled receipt and fails closed without it', async () => {

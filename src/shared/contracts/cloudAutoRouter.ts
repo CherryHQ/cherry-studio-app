@@ -8,6 +8,7 @@ import {
   type CloudAutoModelStickiness,
   type CloudAutoModelStickyChoice,
   type CloudEnabledAutoModelPolicy,
+  type CloudModelUse,
   type CloudState,
   cloudModelUnavailable,
   resolveAutoPolicyProfile,
@@ -68,6 +69,21 @@ export function profileForAutoAction(actionKind: AutoModelActionKind): CloudAuto
     case 'quick_action':
       return 'quick';
   }
+}
+
+export function cloudModelUseForAutoAction(actionKind: AutoModelActionKind): CloudModelUse {
+  return actionKind === 'translation' ? 'general' : 'agent';
+}
+
+export function estimateAutoTextTokens(text: string): number {
+  if (text.length === 0) return 0;
+  let ascii = 0;
+  let nonAscii = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) <= 0x7f) ascii += 1;
+    else nonAscii += 1;
+  }
+  return Math.ceil(ascii / 4 + nonAscii * 1.5);
 }
 
 export function mapReasoningEffortToAutoPreference(
@@ -140,8 +156,17 @@ export function buildAutoModelTurnPlan({
       ? requirements.maxOutputTokens
       : undefined;
 
+  const catalogById = new Map(cloudState.models.map((model) => [model.id, model]));
+  const cloudUse = cloudModelUseForAutoAction(requirements.actionKind);
+
   const hardMatch = (candidate: CloudAutoModelCandidate): boolean => {
     if (!supportsLocalAutoEndpoint(candidate.endpoint_type)) return false;
+    if (
+      catalogById.has(candidate.model_id) &&
+      cloudModelUnavailable(cloudState, candidate.model_id, cloudUse, now) !== undefined
+    ) {
+      return false;
+    }
     if (requestedOutputTokens !== undefined) {
       if (requestedOutputTokens > candidate.max_output_tokens) return false;
       if (inputTokens + requestedOutputTokens > candidate.context_window) return false;
@@ -174,8 +199,6 @@ export function buildAutoModelTurnPlan({
     return true;
   };
 
-  const catalogById = new Map(cloudState.models.map((model) => [model.id, model]));
-  const cloudUse = requirements.actionKind === 'translation' ? 'general' : 'agent';
   const resolveFallback = (modelId: string): CloudAutoModelCandidate | undefined => {
     const model = catalogById.get(modelId);
     if (!model) return undefined;

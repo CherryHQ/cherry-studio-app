@@ -2,6 +2,7 @@ import type { Api, AssistantMessage, AssistantMessageEvent, Model } from '@earen
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream';
 
 import type { AutoModelAttempt, AutoModelTurnPlan } from '@/backend/services/cloud/autoModelRouter';
+import { CloudGatewayRequestError } from '@/backend/services/cloud/cloudGatewayError';
 import {
   CLOUD_AUTO_MODEL_ID,
   CLOUD_PROVIDER_ID,
@@ -13,7 +14,9 @@ import {
 
 import { generatePiText } from '../generatePiText';
 import { createAutoModelFallbackStream } from '../piAutoModelFallback';
+import { protectPiDurableStream } from '../piDurableStream';
 import type { PiModelResolution, PiRuntimeDependencies } from '../piModelTypes';
+import { withPiStreamIdleTimeout } from '../piStreamIdleTimeout';
 
 function makeModel(id: string, api: Api = 'openai-completions'): Model<Api> {
   return {
@@ -353,7 +356,7 @@ describe('createAutoModelFallbackStream', () => {
         },
       }),
     );
-    expect(accessTried).toEqual(['model-a']);
+    expect(accessTried).toEqual(['model-a', 'model-b']);
 
     const globalRateTried: string[] = [];
     await drain(
@@ -598,5 +601,225 @@ describe('generatePiText with Auto model', () => {
         usage: expect.objectContaining({ totalTokens: 18 }),
       }),
     );
+  });
+
+  test('passes agent cloudUse for quick_action and general for translation in generatePiText', async () => {
+    const policy = parseCloudAutoModelPolicy({
+      schema_version: 1,
+      enabled: true,
+      scope: 'global',
+      revision: 1,
+      generated_at: '2026-12-15T12:00:00Z',
+      refresh_interval_seconds: 300,
+      router_mode: 'policy',
+      auto_model: {
+        id: CLOUD_AUTO_MODEL_ID,
+        display_name: '默认',
+        is_default: true,
+        is_free: true,
+        capabilities: [],
+        available_features: ['chat', 'agent', 'translate'],
+        context_window: 64_000,
+        max_output_tokens: 4_096,
+      },
+      default_profile: 'chat',
+      session_stickiness: { mode: 'none', reset_on_policy_revision_change: false },
+      fallback: {
+        max_attempts: 2,
+        retry_on_errors: ['upstream_unavailable'],
+        only_before_first_token: true,
+      },
+      profiles: {
+        chat: {
+          candidates: [
+            {
+              model_id: 'chat-candidate',
+              display_name: 'Chat Candidate',
+              endpoint_type: 'openai-chat-completions',
+              health: 'healthy',
+              is_free: true,
+              capabilities: [],
+              context_window: 64_000,
+              max_output_tokens: 4_096,
+            },
+          ],
+          fallback_model_ids: [],
+        },
+      },
+    });
+    const cloudState: CloudState = {
+      phase: 'signed_out',
+      guestCatalog: 'ready',
+      account: null,
+      plans: null,
+      isRefreshing: false,
+      models: [],
+      autoPolicy: policy,
+    };
+    const resolveModel = jest.fn((model) => {
+      const res = makeResolution(model.modelId);
+      res.streamFn = () => {
+        const target = makeModel(model.modelId);
+        const done = assistantResult(target, [{ type: 'text', text: 'Title' }], 10);
+        return emitStream([
+          { type: 'text_delta', contentIndex: 0, delta: 'Title', partial: done },
+          { type: 'done', reason: 'stop', message: done },
+        ]);
+      };
+      return res;
+    });
+
+    await generatePiText(
+      { preflightModel: jest.fn(), resolveModel },
+      {
+        model: { providerId: CLOUD_PROVIDER_ID, modelId: CLOUD_AUTO_MODEL_ID },
+        instructions: 'Name this chat.',
+        text: 'Hello',
+        options: {},
+        autoModelAction: 'quick_action',
+      },
+      undefined,
+      { getState: () => cloudState, getAutoIdentityKey: () => 'guest' },
+    );
+    expect(resolveModel.mock.calls[0]?.[5]).toBe('agent');
+
+    resolveModel.mockClear();
+    await generatePiText(
+      { preflightModel: jest.fn(), resolveModel },
+      {
+        model: { providerId: CLOUD_PROVIDER_ID, modelId: CLOUD_AUTO_MODEL_ID },
+        instructions: 'Translate.',
+        text: 'Hello',
+        options: {},
+        autoModelAction: 'translation',
+      },
+      undefined,
+      { getState: () => cloudState, getAutoIdentityKey: () => 'guest' },
+    );
+    expect(resolveModel.mock.calls[0]?.[5]).toBe('general');
+  });
+
+  test('skips per-candidate CloudAccessError but halts on account-level CloudAccessError', async () => {
+    const plan = makePlan([makeAttempt('missing-model'), makeAttempt('ok-model')], {
+      retry_on_errors: ['upstream_unavailable'],
+    });
+    const onModelUnavailable = jest.fn();
+    const stream = createAutoModelFallbackStream({
+      plan,
+      placeholderModel: makeModel(CLOUD_AUTO_MODEL_ID),
+      callbacks: { onModelUnavailable },
+      startAttempt: async (attempt) => {
+        if (attempt.modelId === 'missing-model') {
+          throw new CloudAccessError('unavailable');
+        }
+        const target = makeModel(attempt.modelId);
+        const done = assistantResult(target, [{ type: 'text', text: 'recovered' }], 12);
+        return {
+          resolution: makeResolution(attempt.modelId),
+          stream: emitStream([
+            { type: 'text_delta', contentIndex: 0, delta: 'recovered', partial: done },
+            { type: 'done', reason: 'stop', message: done },
+          ]),
+        };
+      },
+    });
+    const events = await drain(stream);
+    expect(onModelUnavailable).toHaveBeenCalledTimes(1);
+    expect(events.at(-1)?.type).toBe('done');
+
+    const tried: string[] = [];
+    const halted = createAutoModelFallbackStream({
+      plan,
+      placeholderModel: makeModel(CLOUD_AUTO_MODEL_ID),
+      startAttempt: async (attempt) => {
+        tried.push(attempt.modelId);
+        throw new CloudAccessError('reauth_required');
+      },
+    });
+    const haltedEvents = await drain(halted);
+    expect(tried).toEqual(['missing-model']);
+    expect(haltedEvents.at(-1)?.type).toBe('error');
+  });
+
+  test('propagates real CloudGatewayRequestError and header timeout through withPiStreamIdleTimeout and protectPiDurableStream', async () => {
+    const plan = makePlan([makeAttempt('m1'), makeAttempt('m2')], {
+      retry_on_errors: ['upstream_unavailable', 'rate_limited', 'model_unavailable', 'timeout'],
+    });
+
+    for (const err of [
+      new CloudGatewayRequestError(502, 'UPSTREAM_UNAVAILABLE'),
+      new CloudGatewayRequestError(429, 'RATE_LIMITED', undefined, undefined, true),
+      new CloudGatewayRequestError(404, 'MODEL_UNAVAILABLE'),
+      Object.assign(new Error('Cloud response headers timed out after 60 seconds.'), {
+        name: 'TimeoutError',
+        code: 'cloud_response_headers_timeout',
+        retryable: true,
+      }),
+    ]) {
+      const onModelUnavailable = jest.fn();
+      const stream = createAutoModelFallbackStream({
+        plan,
+        placeholderModel: makeModel(CLOUD_AUTO_MODEL_ID),
+        callbacks: { onModelUnavailable },
+        startAttempt: async (attempt, signal) => {
+          const target = makeModel(attempt.modelId);
+          const wrapped = withPiStreamIdleTimeout((model, _ctx, opts) => {
+            if (attempt.modelId === 'm1') {
+              opts?.reportFetchFailure?.(err);
+              return emitStream([
+                {
+                  type: 'error',
+                  reason: 'error',
+                  error: assistantFailure(model, { errorMessage: 'Connection error.' }),
+                },
+              ]);
+            }
+            const done = assistantResult(model, [{ type: 'text', text: 'ok' }], 9);
+            return emitStream([
+              { type: 'text_delta', contentIndex: 0, delta: 'ok', partial: done },
+              { type: 'done', reason: 'stop', message: done },
+            ]);
+          })(target, { messages: [] }, { signal });
+          return {
+            resolution: makeResolution(attempt.modelId),
+            stream: protectPiDurableStream(wrapped, target, [], signal),
+          };
+        },
+      });
+      const events = await drain(stream);
+      expect(events.at(-1)?.type).toBe('done');
+      if (err instanceof CloudGatewayRequestError && err.code === 'MODEL_UNAVAILABLE') {
+        expect(onModelUnavailable).toHaveBeenCalledTimes(1);
+      }
+    }
+
+    // Gateway global RATE_LIMITED (isUpstreamRateLimit=false) stops fallback immediately.
+    const tried: string[] = [];
+    const gatewayStream = createAutoModelFallbackStream({
+      plan,
+      placeholderModel: makeModel(CLOUD_AUTO_MODEL_ID),
+      startAttempt: async (attempt, signal) => {
+        tried.push(attempt.modelId);
+        const target = makeModel(attempt.modelId);
+        const err = new CloudGatewayRequestError(429, 'RATE_LIMITED');
+        const wrapped = withPiStreamIdleTimeout((model, _ctx, opts) => {
+          opts?.reportFetchFailure?.(err);
+          return emitStream([
+            {
+              type: 'error',
+              reason: 'error',
+              error: assistantFailure(model, { errorMessage: 'Rate limited.' }),
+            },
+          ]);
+        })(target, { messages: [] }, { signal });
+        return {
+          resolution: makeResolution(attempt.modelId),
+          stream: protectPiDurableStream(wrapped, target, [], signal),
+        };
+      },
+    });
+    const gatewayEvents = await drain(gatewayStream);
+    expect(tried).toEqual(['m1']);
+    expect(gatewayEvents.at(-1)?.type).toBe('error');
   });
 });

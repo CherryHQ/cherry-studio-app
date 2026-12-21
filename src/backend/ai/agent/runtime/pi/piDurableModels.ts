@@ -19,12 +19,16 @@ import {
   CLOUD_PROVIDER_ID,
   type CloudAccount,
 } from '@/shared/contracts/cloud';
-import type { AutoModelAttempt, AutoModelTurnPlan } from '@/shared/contracts/cloudAutoRouter';
+import {
+  estimateAutoTextTokens,
+  type AutoModelAttempt,
+  type AutoModelTurnPlan,
+} from '@/shared/contracts/cloudAutoRouter';
 import { readKnownAiFinishReason } from '@/shared/utils/aiFailure';
 
 import type { TraceSpan } from '../../../observability';
 import type { RuntimeModel, RuntimeOptions, RuntimeUsageReport } from '../types';
-import { projectPiReasoningHistory } from './modelMessages';
+import { estimatePiContextUsage, projectPiReasoningHistory } from './modelMessages';
 import { createAutoModelFallbackStream } from './piAutoModelFallback';
 import { resolvePiCompactionPolicy } from './piCompaction';
 import { imageModelStream } from './piDurableImageModel';
@@ -89,6 +93,7 @@ export function createPiDurableModels(
   autoRouting?: (
     providerSessionId: string | undefined,
     signal: AbortSignal | undefined,
+    estimatedInputTokens?: number,
   ) => Promise<{
     plan?: AutoModelTurnPlan;
     lockedAttempt?: AutoModelAttempt;
@@ -333,7 +338,14 @@ export function createPiDurableModels(
             if (!autoRouting) {
               throw new Error('Cherry Cloud auto model plan is unavailable.');
             }
-            const auto = await autoRouting(options?.sessionId, options?.signal);
+            const estimatedInputTokens =
+              estimatePiContextUsage(context.messages).tokens +
+              estimateAutoTextTokens(context.systemPrompt ?? '');
+            const auto = await autoRouting(
+              options?.sessionId,
+              options?.signal,
+              estimatedInputTokens,
+            );
             if (auto.lockedAttempt) {
               const resolved = await dependencies.resolveModel(
                 { providerId: CLOUD_PROVIDER_ID, modelId: auto.lockedAttempt.modelId },

@@ -20,6 +20,7 @@ import type { AiUsageAttribution, AiUsageAttributionResolver } from '@/backend/a
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
 import {
   buildAutoModelTurnPlan,
+  estimateAutoTextTokens,
   mapReasoningEffortToAutoPreference,
   type AutoModelTurnPlan,
 } from '@/backend/services/cloud/autoModelRouter';
@@ -1540,8 +1541,12 @@ async function resolveTurnInferenceAndAutoPlan({
   };
 }
 
-function estimateTextTokens(text: string): number {
-  return text.length === 0 ? 0 : Math.ceil(text.length / 4);
+function safeJsonString(value: unknown): string {
+  try {
+    return JSON.stringify(value) ?? '';
+  } catch {
+    return '';
+  }
 }
 
 function estimateAutoTurnInputTokens(
@@ -1551,29 +1556,39 @@ function estimateAutoTurnInputTokens(
   runtimeContentAttachments: RuntimeAttachmentContents,
   tools: readonly RuntimeTool[],
 ): number {
-  let tokens = estimateTextTokens(instructions);
+  let tokens = estimateAutoTextTokens(instructions);
   for (const tool of tools) {
-    tokens += estimateTextTokens(`${tool.providerName}:${tool.description}`);
+    tokens +=
+      estimateAutoTextTokens(`${tool.providerName}:${tool.description}`) +
+      estimateAutoTextTokens(safeJsonString(tool.inputSchema ?? {}));
   }
   for (const message of history) {
     for (const part of message.parts) {
       if (part.type === 'text' || part.type === 'reasoning') {
-        tokens += estimateTextTokens(part.text);
+        tokens += estimateAutoTextTokens(part.text);
+      } else if (part.type === 'file' && isAiSupportedImageMediaType(part.mediaType)) {
+        tokens += 512;
       } else if (part.type === 'dynamic-tool') {
-        tokens += estimateTextTokens(part.toolName) + 64;
+        const input = 'input' in part ? part.input : undefined;
+        const output = 'output' in part ? part.output : undefined;
+        tokens +=
+          estimateAutoTextTokens(part.toolName) +
+          estimateAutoTextTokens(safeJsonString(input)) +
+          estimateAutoTextTokens(safeJsonString(output)) +
+          32;
       }
     }
   }
   for (const part of inputParts) {
     if (part.type === 'text') {
-      tokens += estimateTextTokens(part.text);
+      tokens += estimateAutoTextTokens(part.text);
     } else {
       const attachment = runtimeContentAttachments.get(part.fileEntryId);
       if (attachment?.type === 'text-attachment') {
-        tokens += estimateTextTokens(attachment.text);
+        tokens += estimateAutoTextTokens(attachment.text);
       } else if (attachment?.type === 'document-attachment') {
         tokens +=
-          estimateTextTokens(JSON.stringify({ ...attachment, images: undefined })) +
+          estimateAutoTextTokens(safeJsonString({ ...attachment, images: undefined })) +
           attachment.images.length * 512;
       } else if (attachment?.type === 'file') {
         tokens += 512;

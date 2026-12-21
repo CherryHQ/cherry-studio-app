@@ -55,6 +55,12 @@ const mockProject = jest.fn(
     return [];
   },
 );
+const mockClearAutoModelChoices = jest.fn(
+  async (_tx: unknown, _identityKey: string, assertCurrent?: () => void) => {
+    assertCurrent?.();
+    return 0;
+  },
+);
 jest.mock('@/backend/services/http', () => ({
   ...jest.requireActual('@/backend/services/http'),
   createHttpClient: () => ({ request: mockPublicRequest }),
@@ -62,6 +68,10 @@ jest.mock('@/backend/services/http', () => ({
 jest.mock('../adoptCloudDefaultModel', () => ({
   adoptCloudDefaultModel: (...args: Parameters<typeof mockAdoptDefaultModel>) =>
     mockAdoptDefaultModel(...args),
+}));
+jest.mock('../clearAutoModelChoices', () => ({
+  clearAutoModelChoicesForIdentity: (...args: Parameters<typeof mockClearAutoModelChoices>) =>
+    mockClearAutoModelChoices(...args),
 }));
 jest.mock('../cloudDevice', () => ({
   createCloudIdempotencyKey: () => mockIdempotencyKey(),
@@ -3113,7 +3123,7 @@ describe('auto model policy', () => {
     }
   });
 
-  test('ignores stale policy responses, honors uncapped 503 Retry-After over older success, and bumps identity epoch on withdrawal', async () => {
+  test('ignores stale policy responses, honors 503 Retry-After up to 1h over older success, coalesces manual reads, and clears SQLite choices on withdrawal', async () => {
     const calls: {
       resolve: (value: unknown) => void;
       reject: (error: unknown) => void;
@@ -3127,6 +3137,7 @@ describe('auto model policy', () => {
       return Promise.resolve(reply(account, path));
     });
 
+    mockClearAutoModelChoices.mockClear();
     const { runtime } = await setup();
     try {
       await jest.advanceTimersByTimeAsync(0);
@@ -3135,29 +3146,37 @@ describe('auto model policy', () => {
 
       // Start a newer forced refresh that returns a confirmed withdrawal before the older read completes.
       const withdrawalRead = runtime.refreshAutoPolicy('manual');
+      // Concurrent manual refresh coalesces with the in-flight manual read.
+      const coalescedRead = runtime.refreshAutoPolicy('manual');
       await jest.advanceTimersByTimeAsync(0);
       expect(calls).toHaveLength(2);
       calls[1]!.resolve({ schema_version: 1, enabled: false, refresh_interval_seconds: 300 });
-      await withdrawalRead;
+      await Promise.all([withdrawalRead, coalescedRead]);
       expect(runtime.getState().autoPolicy?.enabled).toBe(false);
-      const withdrawnKey = runtime.getAutoIdentityKey();
-      expect(withdrawnKey).not.toBe(initialKey);
+      // Identity key stays clean; SQLite stickiness is deleted directly instead of using an epoch suffix.
+      expect(runtime.getAutoIdentityKey()).toBe(initialKey);
+      expect(mockClearAutoModelChoices).toHaveBeenCalledWith(
+        expect.anything(),
+        initialKey,
+        expect.any(Function),
+      );
 
       // Resolving the older enabled response must not overwrite the withdrawal.
       calls[0]!.resolve(enabledAutoPolicy());
       await jest.advanceTimersByTimeAsync(0);
       expect(runtime.getState().autoPolicy?.enabled).toBe(false);
 
-      // Re-enable keeps the bumped withdrawal epoch so pre-withdrawal stickiness stays invalidated.
+      // Re-enable keeps the clean key (SQLite rows were already removed on withdrawal).
       const reenableRead = runtime.refreshAutoPolicy('manual');
       await jest.advanceTimersByTimeAsync(0);
       calls[2]!.resolve(enabledAutoPolicy());
       await reenableRead;
       expect(runtime.getState().autoPolicy?.enabled).toBe(true);
-      expect(runtime.getAutoIdentityKey()).toBe(withdrawnKey);
+      expect(runtime.getAutoIdentityKey()).toBe(initialKey);
 
-      // Start an older read A, then a newer forced read B that gets 503 + Retry-After: 1200.
-      const readA = runtime.refreshAutoPolicy('manual');
+      // An if-stale read A can be preempted by a manual read B that gets 503 + Retry-After: 1200.
+      await jest.advanceTimersByTimeAsync(301_000);
+      const readA = runtime.refreshAutoPolicy('if-stale');
       const readB = runtime.refreshAutoPolicy('manual');
       await jest.advanceTimersByTimeAsync(0);
       expect(calls).toHaveLength(5);
@@ -3182,11 +3201,109 @@ describe('auto model policy', () => {
       const afterBackoff = runtime.refreshAutoPolicy('manual');
       await jest.advanceTimersByTimeAsync(0);
       expect(calls).toHaveLength(6);
-      calls[5]!.resolve(enabledAutoPolicy({ policy_hash: 'after-backoff' }));
+      calls[5]!.reject(
+        new HttpError('unavailable', { kind: 'http', status: 503, retryAfter: '999999' }),
+      );
       await afterBackoff;
+
+      // Absurdly huge Retry-After is capped at 1 hour.
+      await jest.advanceTimersByTimeAsync(3_599_000);
+      await runtime.refreshAutoPolicy('manual');
+      expect(calls).toHaveLength(6);
+
+      await jest.advanceTimersByTimeAsync(2_000);
+      const afterCap = runtime.refreshAutoPolicy('manual');
+      await jest.advanceTimersByTimeAsync(0);
+      expect(calls).toHaveLength(7);
+      calls[6]!.resolve(enabledAutoPolicy({ policy_hash: 'after-cap' }));
+      await afterCap;
       expect(runtime.getState().autoPolicy).toMatchObject({
         enabled: true,
-        policy_hash: 'after-backoff',
+        policy_hash: 'after-cap',
+      });
+    } finally {
+      await runtime._doStop();
+    }
+  });
+
+  test('does not lock guest global cooldown on upstream 429 and marks CloudGatewayRequestError accordingly', async () => {
+    const modelA: CloudModel = {
+      ...cloudSnapshot().models[0]!,
+      id: 'guest-a',
+      requires_login: false,
+      requires_plan: false,
+      is_free: true,
+    };
+    const modelB: CloudModel = {
+      ...modelA,
+      id: 'guest-b',
+    };
+    mockClientSignatureHeaders.mockResolvedValue({ 'X-Signature': 'signed' });
+    mockPublicRequest.mockImplementation(async ({ path }: { path: string }) => {
+      if (path === '/v1/auto-model/policy') {
+        return { data: { schema_version: 1, enabled: false, refresh_interval_seconds: 300 } };
+      }
+      return { data: { data: [modelA, modelB] } };
+    });
+    mockInference
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { message: 'upstream rate limit' } }), {
+          status: 429,
+          headers: { 'retry-after': '60' },
+        }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 200 }));
+
+    const { runtime } = await setup(null);
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      await expect(
+        runtime.createModelFetch('guest-a', 'agent')('https://cloud.example/v1/messages', {
+          method: 'POST',
+          body: JSON.stringify({ model: 'guest-a' }),
+        }),
+      ).rejects.toMatchObject({
+        statusCode: 429,
+        code: 'RATE_LIMITED',
+        isUpstreamRateLimit: true,
+      });
+
+      // Second guest model succeeds immediately (global guest cooldown was NOT locked).
+      await expect(
+        runtime.createModelFetch('guest-b', 'agent')('https://cloud.example/v1/messages', {
+          method: 'POST',
+          body: JSON.stringify({ model: 'guest-b' }),
+        }),
+      ).resolves.toMatchObject({ status: 200 });
+
+      // Calling the cooled-down guest-a directly still reports isUpstreamRateLimit: true.
+      await expect(
+        runtime.createModelFetch('guest-a', 'agent')('https://cloud.example/v1/messages', {
+          method: 'POST',
+          body: JSON.stringify({ model: 'guest-a' }),
+        }),
+      ).rejects.toMatchObject({
+        statusCode: 429,
+        code: 'RATE_LIMITED',
+        isUpstreamRateLimit: true,
+      });
+
+      // Explicit gateway RATE_LIMITED marks isUpstreamRateLimit: false and locks guest cooldown.
+      mockInference.mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { code: 'RATE_LIMITED' } }), {
+          status: 429,
+          headers: { 'retry-after': '60' },
+        }),
+      );
+      await expect(
+        runtime.createModelFetch('guest-b', 'agent')('https://cloud.example/v1/messages', {
+          method: 'POST',
+          body: JSON.stringify({ model: 'guest-b' }),
+        }),
+      ).rejects.toMatchObject({
+        statusCode: 429,
+        code: 'RATE_LIMITED',
+        isUpstreamRateLimit: false,
       });
     } finally {
       await runtime._doStop();

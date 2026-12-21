@@ -1,6 +1,8 @@
 export {
   buildAutoModelTurnPlan,
+  cloudModelUseForAutoAction,
   computeNextAutoModelChoice,
+  estimateAutoTextTokens,
   getExhaustedQuotaPoolModelIds,
   mapReasoningEffortToAutoPreference,
   profileForAutoAction,

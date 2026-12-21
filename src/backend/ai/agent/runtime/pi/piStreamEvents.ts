@@ -120,6 +120,7 @@ export function providerErrorEvent(
             status: record?.statusCode ?? record?.status,
             body: record?.error ?? record?.body,
             retryable: record?.retryable,
+            ...(record?.isUpstreamRateLimit === true ? { isUpstreamRateLimit: true } : {}),
           }),
         },
       ],

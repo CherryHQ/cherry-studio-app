@@ -70,6 +70,7 @@ type ExtractedErrorFacts = {
   message?: string;
   body?: unknown;
   retryAfterMs?: number;
+  isUpstreamRateLimit?: boolean;
 };
 
 function parseRetryAfterMs(value: unknown): number | undefined {
@@ -116,6 +117,7 @@ function extractFacts(input: unknown): ExtractedErrorFacts {
     if (record.responseBody !== undefined) facts.body ??= record.responseBody;
     if (record.retryAfter !== undefined)
       facts.retryAfterMs ??= parseRetryAfterMs(record.retryAfter);
+    if (record.isUpstreamRateLimit === true) facts.isUpstreamRateLimit = true;
 
     if (record.error && typeof record.error === 'object') queue.push(record.error);
     if (record.cause && typeof record.cause === 'object') queue.push(record.cause);
@@ -176,6 +178,7 @@ export function classifyAutoFallbackError(
           shouldRefreshPolicy: false,
         };
       case 'CLOUD_RESPONSE_HEADERS_TIMEOUT':
+      case 'STREAM_IDLE_TIMEOUT':
       case 'TIMEOUT':
       case 'UPSTREAM_TIMEOUT':
       case 'ETIMEDOUT':
@@ -185,6 +188,12 @@ export function classifyAutoFallbackError(
           shouldRefreshPolicy: false,
         };
       case 'RATE_LIMITED':
+        return {
+          category: 'rate_limited',
+          isGlobalRateLimit: !facts.isUpstreamRateLimit,
+          shouldRefreshPolicy: false,
+          ...(facts.retryAfterMs !== undefined ? { retryAfterMs: facts.retryAfterMs } : {}),
+        };
       case 'CONCURRENCY_LIMITED':
         return {
           category: 'rate_limited',

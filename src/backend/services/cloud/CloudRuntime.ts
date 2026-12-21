@@ -70,6 +70,7 @@ import { readGatewayRequestId } from '@/shared/utils/providerDiagnostics';
 import { safeParseJson } from '@/shared/utils/safeParseJson';
 
 import { adoptCloudDefaultModel } from './adoptCloudDefaultModel';
+import { clearAutoModelChoicesForIdentity } from './clearAutoModelChoices';
 import { cloudActivationPath, CLOUD_AMD_STATUS_PATH, readCloudActivationEntry } from './cloudAmd';
 import { cloudClientSignatureHeaders } from './cloudClientSignature';
 import { createCloudIdempotencyKey, loadCloudDevice, type CloudDevice } from './cloudDevice';
@@ -97,6 +98,7 @@ const MODEL_RESPONSE_HEADERS_TIMEOUT_MS = 60_000;
 const BILLING_METHODS_PATH = '/api/v1/account/billing/methods';
 const ALIPAY_QUOTE_PATH = '/api/v1/account/billing/alipay/quote';
 const ALIPAY_PURCHASES_PATH = '/api/v1/account/billing/alipay/purchases';
+const MAX_AUTO_POLICY_RETRY_AFTER_MS = 60 * 60_000;
 const BILLING_METHODS_STALE_MS = 30_000;
 const ACCOUNT_PATH = '/api/v1/account';
 const WEB_ACCOUNT_CONFIG_PATH = '/api/v1/web-account/config';
@@ -231,10 +233,10 @@ export class CloudRuntime extends BaseService implements CloudModule {
   private legacyReentered = false;
   private loadingAmd: Promise<void> | undefined;
   private loadingAutoPolicy: Promise<void> | undefined;
+  private loadingAutoPolicyMode: CloudRefreshMode | undefined;
   private autoPolicySeq = 0;
   private autoPolicyCommittedSeq = 0;
   private autoPolicyRetrySeq = 0;
-  private autoPolicyWithdrawalEpoch = 0;
   private autoPolicyRefreshedAt = 0;
   private autoPolicyRetryUntil = 0;
   private pendingGuestAutoAdoption = true;
@@ -336,10 +338,10 @@ export class CloudRuntime extends BaseService implements CloudModule {
     this.guestOrigin = undefined;
     this.loadingAmd = undefined;
     this.loadingAutoPolicy = undefined;
+    this.loadingAutoPolicyMode = undefined;
     this.autoPolicySeq = 0;
     this.autoPolicyCommittedSeq = 0;
     this.autoPolicyRetrySeq = 0;
-    this.autoPolicyWithdrawalEpoch = 0;
     this.autoPolicyRefreshedAt = 0;
     this.autoPolicyRetryUntil = 0;
     this.pendingGuestAutoAdoption = true;
@@ -436,9 +438,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
   }
 
   getAutoIdentityKey(): string {
-    const base =
-      this.identityKey ?? (this.guestOrigin ? `guest:${this.guestOrigin}` : 'signed-out');
-    return this.autoPolicyWithdrawalEpoch > 0 ? `${base}#w${this.autoPolicyWithdrawalEpoch}` : base;
+    return this.identityKey ?? (this.guestOrigin ? `guest:${this.guestOrigin}` : 'signed-out');
   }
 
   readonly refresh: CloudModule['refresh'] = (mode = 'manual') => {
@@ -466,12 +466,18 @@ export class CloudRuntime extends BaseService implements CloudModule {
     if (!this.started || this.stopped) return;
     if (mode === 'if-stale' && !this.needsAutoPolicyRefresh()) return;
     if (this.autoPolicyRetryUntil > Date.now()) return;
-    if (mode !== 'manual' && this.loadingAutoPolicy) return this.loadingAutoPolicy;
+    if (this.loadingAutoPolicy && (mode !== 'manual' || this.loadingAutoPolicyMode === 'manual')) {
+      return this.loadingAutoPolicy;
+    }
 
     const signal = this.lifetime.signal;
     const seq = ++this.autoPolicySeq;
+    this.loadingAutoPolicyMode = mode;
     const attempt = this.loadAutoPolicy(signal, seq).finally(() => {
-      if (this.loadingAutoPolicy === attempt) this.loadingAutoPolicy = undefined;
+      if (this.loadingAutoPolicy === attempt) {
+        this.loadingAutoPolicy = undefined;
+        this.loadingAutoPolicyMode = undefined;
+      }
     });
     this.loadingAutoPolicy = attempt;
     return attempt;
@@ -970,8 +976,40 @@ export class CloudRuntime extends BaseService implements CloudModule {
     this.autoPolicyRetrySeq = seq;
     this.autoPolicyRetryUntil = Math.max(
       this.autoPolicyRetryUntil,
-      cloudRetryDeadline(retryAfter, Date.now(), Number.POSITIVE_INFINITY),
+      cloudRetryDeadline(retryAfter, Date.now(), MAX_AUTO_POLICY_RETRY_AFTER_MS),
     );
+  }
+
+  private clearAutoStickiness(identityKey: string, signal: AbortSignal): Promise<void> {
+    const assertWritable = () => {
+      signal.throwIfAborted();
+      storageMutationGate.assertWritable();
+    };
+    const work = this.projection
+      .catch(() => {})
+      .then(async () => {
+        signal.throwIfAborted();
+        while (storageMutationGate.isFrozen) await storageMutationGate.waitUntilWritable(signal);
+        signal.throwIfAborted();
+        this.writingCatalog = true;
+        try {
+          await this.db.withWriteTx((tx) =>
+            clearAutoModelChoicesForIdentity(tx, identityKey, assertWritable),
+          );
+        } catch (error) {
+          signal.throwIfAborted();
+          loggerService
+            .withContext('CloudRuntime')
+            .warn('Could not clear persisted Auto model choices after withdrawal', error as Error);
+        } finally {
+          this.writingCatalog = false;
+        }
+      });
+    this.projection = work.then(
+      () => {},
+      () => {},
+    );
+    return work;
   }
 
   private async commitAutoPolicy(
@@ -987,9 +1025,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
     if (seq > this.autoPolicyRetrySeq) this.autoPolicyRetryUntil = 0;
 
     const previousPolicy = this.snapshot.autoPolicy;
-    if (!policy.enabled && (!previousPolicy || previousPolicy.enabled)) {
-      this.autoPolicyWithdrawalEpoch += 1;
-    }
+    const withdrew = !policy.enabled && (!previousPolicy || previousPolicy.enabled);
 
     const next: CloudState = { ...this.snapshot, autoPolicy: policy };
     const changed = !isSameAutoPolicy(previousPolicy, policy);
@@ -1004,6 +1040,11 @@ export class CloudRuntime extends BaseService implements CloudModule {
       }
       if (seq < this.autoPolicyCommittedSeq) return;
       this.publish({ ...this.snapshot, autoPolicy: policy });
+    }
+
+    if (withdrew) {
+      await this.clearAutoStickiness(this.getAutoIdentityKey(), signal);
+      signal.throwIfAborted();
     }
 
     await this.adoptPendingAutoDefault(
@@ -1288,7 +1329,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
     const session = await this.getSession(this.source, identity, configuration.apiOrigin, signal);
     const quotaRevision = this.quotaRevision;
     const shouldFetchPolicy = mode !== 'admission' || this.needsAutoPolicyRefresh();
-    const policyMode: CloudRefreshMode = mode === 'admission' ? 'if-stale' : 'manual';
+    const policyMode: CloudRefreshMode = mode === 'admission' ? 'if-stale' : 'background';
     const [accountRead, catalogRead] = await Promise.allSettled([
       session.get(ACCOUNT_PATH),
       session.get(MODEL_CATALOG_PATH),
@@ -1428,7 +1469,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
       if (!identityKey && this.guestRetryUntil > Date.now())
         throw new CloudGatewayRequestError(429, 'RATE_LIMITED');
       if ((this.modelRetryUntil.get(modelId) ?? 0) > Date.now())
-        throw new CloudGatewayRequestError(429, 'RATE_LIMITED');
+        throw new CloudGatewayRequestError(429, 'RATE_LIMITED', undefined, undefined, true);
       if (this.needsModelRefresh()) {
         try {
           // Sending revalidates account/model admission without refreshing badge metadata.
@@ -1614,9 +1655,10 @@ export class CloudRuntime extends BaseService implements CloudModule {
         continue;
       }
       const { status } = response;
+      const isUpstream429 = status === 429 && !code && payload !== undefined;
       if (status === 429) {
         const retryAfter = response.headers.get('retry-after');
-        if (session)
+        if (isUpstream429 || session)
           this.modelRetryUntil.set(
             modelId,
             Math.max(
@@ -1653,7 +1695,8 @@ export class CloudRuntime extends BaseService implements CloudModule {
         status,
         failureCode,
         readGatewayRequestId(response.headers),
-        !code && status === 429 ? readCloudUpstreamErrorBody(payload) : undefined,
+        isUpstream429 ? readCloudUpstreamErrorBody(payload) : undefined,
+        isUpstream429,
       );
     }
   }
@@ -1764,10 +1807,10 @@ export class CloudRuntime extends BaseService implements CloudModule {
     this.autoPolicySeq = 0;
     this.autoPolicyCommittedSeq = 0;
     this.autoPolicyRetrySeq = 0;
-    this.autoPolicyWithdrawalEpoch = 0;
     this.autoPolicyRefreshedAt = 0;
     this.autoPolicyRetryUntil = 0;
     this.loadingAutoPolicy = undefined;
+    this.loadingAutoPolicyMode = undefined;
     this.publish(EMPTY);
     await Promise.allSettled([
       this.refreshing,

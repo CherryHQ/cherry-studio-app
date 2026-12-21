@@ -113,6 +113,7 @@ export class CloudGatewayRequestError extends Error {
     readonly code: string,
     readonly gatewayRequestId?: string,
     readonly body?: string,
+    readonly isUpstreamRateLimit = false,
   ) {
     super(`Cloud request failed (${statusCode}) ${code}`);
     this.name = 'CloudGatewayRequestError';

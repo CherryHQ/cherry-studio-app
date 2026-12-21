@@ -1,5 +1,4 @@
 import type { Api, AssistantMessageEvent, Model } from '@earendil-works/pi-ai';
-import { estimateTextTokens } from '@earendil-works/pi-ai/utils/estimate';
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 
 import { normalizeAiError } from '@/backend/ai/normalizeAiError';
@@ -12,6 +11,8 @@ import {
 } from '@/shared/contracts/cloud';
 import {
   buildAutoModelTurnPlan,
+  cloudModelUseForAutoAction,
+  estimateAutoTextTokens,
   mapReasoningEffortToAutoPreference,
 } from '@/shared/contracts/cloudAutoRouter';
 import { loggerService } from '@/shared/core/logger/LoggerService';
@@ -95,14 +96,16 @@ export async function generatePiText(
       if (!cloudState.autoPolicy?.enabled) {
         throw new Error('Cherry Cloud auto model is currently unavailable.');
       }
+      const actionKind = request.autoModelAction ?? 'quick_action';
+      const cloudUse = cloudModelUseForAutoAction(actionKind);
       const plan = buildAutoModelTurnPlan({
         policy: cloudState.autoPolicy,
         cloudState,
         identityKey: cloud.getAutoIdentityKey?.() ?? 'guest',
         requirements: {
-          actionKind: request.autoModelAction ?? 'quick_action',
+          actionKind,
           estimatedInputTokens:
-            estimateTextTokens(request.instructions) + estimateTextTokens(request.text),
+            estimateAutoTextTokens(request.instructions) + estimateAutoTextTokens(request.text),
           ...(request.options.maxOutputTokens !== undefined
             ? { maxOutputTokens: request.options.maxOutputTokens }
             : {}),
@@ -148,7 +151,7 @@ export async function generatePiText(
               requestId,
               undefined,
               attemptSignal,
-              'general',
+              cloudUse,
             ),
             attemptSignal,
           );

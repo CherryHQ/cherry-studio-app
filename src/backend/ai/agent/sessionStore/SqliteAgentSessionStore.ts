@@ -1910,7 +1910,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         .update(agentSessionTable)
         .set({
           autoModelChoice: choice,
-          updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
+          updatedAt: sql`${agentSessionTable.updatedAt}`,
         })
         .where(eq(agentSessionTable.id, sessionId)),
     );
@@ -1925,15 +1925,19 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         })
         .from(agentSessionTable)
         .where(isNotNull(agentSessionTable.autoModelChoice));
+      const prefix = `${identityKey}#`;
       const matchingIds = rows
-        .filter((row) => row.autoModelChoice?.identityKey === identityKey)
+        .filter((row) => {
+          const stored = row.autoModelChoice?.identityKey;
+          return stored === identityKey || stored?.startsWith(prefix) === true;
+        })
         .map((row) => row.id);
       if (matchingIds.length === 0) return;
       await tx
         .update(agentSessionTable)
         .set({
           autoModelChoice: null,
-          updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
+          updatedAt: sql`${agentSessionTable.updatedAt}`,
         })
         .where(inArray(agentSessionTable.id, matchingIds));
     });

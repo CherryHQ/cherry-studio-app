@@ -265,15 +265,31 @@ describe('auto model policy contracts', () => {
 
   test.each([
     { ...validPolicyPayload, enabled: false },
+    { ...validPolicyPayload, schema_version: undefined },
     { ...validPolicyPayload, schema_version: 2 },
     { ...validPolicyPayload, router_mode: 'hybrid_classifier' },
     { ...validPolicyPayload, profiles: { chat: { candidates: [], fallback_model_ids: [] } } },
   ])(
-    'normalizes disabled, unsupported version/router_mode, or empty profiles to disabled: %p',
+    'normalizes disabled, missing/unsupported version/router_mode, or empty profiles to disabled: %p',
     (payload) => {
       expect(parseCloudAutoModelPolicy(payload).enabled).toBe(false);
     },
   );
+
+  test('filters out malformed candidates per-item without dropping valid siblings', () => {
+    const parsed = parseCloudAutoModelPolicy({
+      ...validPolicyPayload,
+      profiles: {
+        chat: {
+          candidates: [{ model_id: '' }, validPolicyPayload.profiles.chat.candidates[0]],
+          fallback_model_ids: [],
+        },
+      },
+    });
+    expect(parsed.enabled).toBe(true);
+    if (!parsed.enabled) throw new Error('Expected enabled policy');
+    expect(parsed.profiles.chat?.candidates.map((c) => c.model_id)).toEqual(['flash-chat']);
+  });
 
   test('evaluates cloudModelUnavailable and resolveCloudDefaultModelId for virtual auto model', () => {
     const policy = parseCloudAutoModelPolicy(validPolicyPayload);

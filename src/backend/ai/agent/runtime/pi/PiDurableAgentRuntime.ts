@@ -14,6 +14,7 @@ import {
   type AgentChange,
   type Cursor,
   type EntryId,
+  type EntryRecord,
   type Extension,
   type HarnessInspection,
   type HookApi,
@@ -32,6 +33,7 @@ import { ZodError } from 'zod';
 
 import type { AgentInferenceSnapshotV1, AgentUserAnswers } from '@/shared/contracts/agent';
 import {
+  CLOUD_AUTO_MODEL_ID,
   CLOUD_PROVIDER_ID,
   type CloudRefreshMode,
   type CloudState,
@@ -113,6 +115,7 @@ import {
 import type { PiProviderDocument } from './piProviderDocument';
 import { createPiReplyEdits } from './piReplyEditing';
 import { isPiResponsesFileRejection } from './piResponsesFiles';
+import { hasResponseContent } from './piStreamEvents';
 import { createPiSubagentTools } from './piSubagent';
 import { PiToolBudget } from './piToolBudget';
 import { ToolInstructions } from './piToolInstructions';
@@ -396,7 +399,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       (signal) => (signal ? this.webRequests.get(signal) : undefined),
       this.maxRequestPayloadBytes,
       (signal) => (signal ? this.requestPayloadBudgets.get(signal) : undefined),
-      async (providerId, signal) => {
+      async (providerId, signal, estimatedInputTokens) => {
         const owner = this.executionOwner(providerId, signal);
         const cloudState = this.cloud?.getState();
         if (!owner.requestId) {
@@ -414,7 +417,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
                 cloudState,
                 requirements: {
                   actionKind: 'agent',
-                  estimatedInputTokens: 0,
+                  estimatedInputTokens: estimatedInputTokens ?? 0,
                   sendsImages: false,
                   sendsFiles: false,
                   hasTools: false,
@@ -435,18 +438,20 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         if (!record) return {};
         const stored = readPiSubmission(await this.requireRuntime().submissionMetadata(record));
         const plan = stored.metadata.autoModelPlan as unknown as AutoModelTurnPlan | undefined;
+        const entries = await this.requireRuntime().turnEntries(laneKey(owner), record);
+        const answeredModelId = findAnsweredAutoModelId(entries);
+        if (answeredModelId) {
+          const recoveredAttempt = resolveRecoveredAutoAttempt(answeredModelId, plan, cloudState);
+          this.rememberLockedAutoAttempt(owner, owner.requestId, recoveredAttempt);
+          return { lockedAttempt: recoveredAttempt, account: cloudState?.account ?? null };
+        }
         return {
           plan,
           account: this.cloud?.getState().account ?? null,
           onSwitching: (displayName) =>
             this.publishAutoModelUpdate(owner, owner.requestId!, displayName),
           onLocked: (attempt) => {
-            if (this.lockedAutoAttemptByRequestId.size >= 200) {
-              const oldest = this.lockedAutoAttemptByRequestId.keys().next().value;
-              if (oldest) this.lockedAutoAttemptByRequestId.delete(oldest);
-            }
-            this.lockedAutoAttemptByRequestId.set(owner.requestId!, attempt);
-            this.lastLockedAutoAttemptByLane.set(laneKey(owner), attempt);
+            this.rememberLockedAutoAttempt(owner, owner.requestId!, attempt);
             this.publishAutoModelUpdate(owner, owner.requestId!, null, {
               uniqueModelId: createUniqueModelId(CLOUD_PROVIDER_ID, attempt.modelId),
               providerId: CLOUD_PROVIDER_ID,
@@ -1287,14 +1292,15 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
           record.status === 'done' &&
           next.record.entry! <= record.answer));
     const active = !next && record.conversationId === conversation.id && record.status === 'placed';
+    const entries =
+      options?.summaryWhenUnsettled && active && !continued
+        ? []
+        : await runtime.turnEntries(laneKey(lane), record);
     const turn = projectPiTurn({
       lane,
       record,
       metadata,
-      entries:
-        options?.summaryWhenUnsettled && active && !continued
-          ? []
-          : await runtime.turnEntries(laneKey(lane), record),
+      entries,
       active,
       continued,
       fullReasoning: options?.fullReasoning,
@@ -1303,7 +1309,37 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     const autoState = record.requestId
       ? this.autoTurnStateByRequestId.get(record.requestId)
       : undefined;
+    if (autoState?.resolvedAutoModel) return { ...turn, ...autoState };
+    const autoPlan = metadata.autoModelPlan as unknown as AutoModelTurnPlan | undefined;
+    if (autoPlan) {
+      const answeredModelId = findAnsweredAutoModelId(entries);
+      if (answeredModelId) {
+        const displayName =
+          autoPlan.attempts.find((attempt) => attempt.modelId === answeredModelId)?.displayName ??
+          answeredModelId;
+        const resolvedAutoModel: AgentInferenceSnapshotV1['model'] = {
+          uniqueModelId: createUniqueModelId(CLOUD_PROVIDER_ID, answeredModelId),
+          providerId: CLOUD_PROVIDER_ID,
+          modelId: answeredModelId,
+          name: displayName,
+        };
+        return { ...turn, ...autoState, resolvedAutoModel };
+      }
+    }
     return autoState ? { ...turn, ...autoState } : turn;
+  }
+
+  private rememberLockedAutoAttempt(
+    owner: RuntimeLane,
+    requestId: string,
+    attempt: AutoModelAttempt,
+  ): void {
+    if (this.lockedAutoAttemptByRequestId.size >= 200) {
+      const oldest = this.lockedAutoAttemptByRequestId.keys().next().value;
+      if (oldest) this.lockedAutoAttemptByRequestId.delete(oldest);
+    }
+    this.lockedAutoAttemptByRequestId.set(requestId, attempt);
+    this.lastLockedAutoAttemptByLane.set(laneKey(owner), attempt);
   }
 
   private publishAutoModelUpdate(
@@ -2045,4 +2081,49 @@ function parseBoundary(value: string): EntryId {
 function requireSignal(context: Context) {
   if (!context.abortSignal) throw new Error('The durable invocation has no cancellation owner.');
   return context.abortSignal;
+}
+
+function findAnsweredAutoModelId(entries: readonly EntryRecord[]): string | undefined {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const messages = entries[i]?.model;
+    if (!messages) continue;
+    for (let j = messages.length - 1; j >= 0; j--) {
+      const message = messages[j];
+      if (
+        message &&
+        message.role === 'assistant' &&
+        hasResponseContent(message) &&
+        typeof message.model === 'string' &&
+        message.model.length > 0 &&
+        message.model !== CLOUD_AUTO_MODEL_ID
+      ) {
+        return message.model;
+      }
+    }
+  }
+  return undefined;
+}
+
+function resolveRecoveredAutoAttempt(
+  modelId: string,
+  plan: AutoModelTurnPlan | undefined,
+  cloudState: CloudState | undefined,
+): AutoModelAttempt {
+  const fromPlan = plan?.attempts.find((attempt) => attempt.modelId === modelId);
+  if (fromPlan) return fromPlan;
+  const fromCatalog = cloudState?.models.find((model) => model.id === modelId);
+  return {
+    modelId,
+    displayName: fromCatalog?.display_name ?? modelId,
+    endpointType:
+      fromCatalog?.endpoint_type === 'openai-chat-completions'
+        ? 'openai-chat-completions'
+        : 'anthropic-messages',
+    capabilities: fromCatalog?.capabilities ?? [],
+    contextWindow: fromCatalog?.context_window ?? 128_000,
+    maxOutputTokens: fromCatalog?.max_output_tokens ?? 8_192,
+    isFree: fromCatalog?.is_free ?? false,
+    health: 'healthy',
+    source: 'sticky',
+  };
 }

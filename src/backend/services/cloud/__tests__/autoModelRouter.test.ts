@@ -5,7 +5,9 @@ import {
 
 import {
   buildAutoModelTurnPlan,
+  cloudModelUseForAutoAction,
   computeNextAutoModelChoice,
+  estimateAutoTextTokens,
   getExhaustedQuotaPoolModelIds,
   mapReasoningEffortToAutoPreference,
   profileForAutoAction,
@@ -436,5 +438,78 @@ describe('autoModelRouter', () => {
       'window-sized-64k',
       'large-128k',
     ]);
+  });
+
+  test('unifies actionKind to CloudModelUse, filters unavailable catalog candidates, and estimates CJK conservatively', () => {
+    expect(cloudModelUseForAutoAction('agent')).toBe('agent');
+    expect(cloudModelUseForAutoAction('quick_action')).toBe('agent');
+    expect(cloudModelUseForAutoAction('translation')).toBe('general');
+
+    const chinese = '你好世界这是一个中文测试提示词';
+    expect(estimateAutoTextTokens(chinese)).toBeGreaterThan(chinese.length);
+    expect(estimateAutoTextTokens('hello world!')).toBe(3);
+
+    const state = cloudSnapshot();
+    state.models = [
+      {
+        ...state.models[0]!,
+        id: 'chat-only',
+        available_features: ['chat'],
+      },
+      {
+        ...state.models[0]!,
+        id: 'trans-ok',
+        available_features: ['chat', 'translate'],
+      },
+    ];
+    state.account!.entitlements = [
+      {
+        ...state.account!.entitlements[0]!,
+        model_ids: ['chat-only', 'trans-ok'],
+      },
+    ];
+    const policy = makePolicy({
+      profiles: {
+        translate: {
+          candidates: [
+            {
+              model_id: 'chat-only',
+              display_name: 'Chat Only',
+              endpoint_type: 'anthropic-messages',
+              health: 'healthy',
+              is_free: false,
+              capabilities: [],
+              context_window: 128_000,
+              max_output_tokens: 8_192,
+            },
+            {
+              model_id: 'trans-ok',
+              display_name: 'Trans OK',
+              endpoint_type: 'anthropic-messages',
+              health: 'healthy',
+              is_free: false,
+              capabilities: [],
+              context_window: 128_000,
+              max_output_tokens: 8_192,
+            },
+          ],
+          fallback_model_ids: [],
+        },
+      },
+    });
+    const transPlan = buildAutoModelTurnPlan({
+      policy,
+      cloudState: state,
+      requirements: {
+        actionKind: 'translation',
+        estimatedInputTokens: 100,
+        sendsImages: false,
+        sendsFiles: false,
+        hasTools: false,
+        reasoningPreference: '',
+      },
+      identityKey: 'id-a',
+    });
+    expect(transPlan.attempts.map((a) => a.modelId)).toEqual(['trans-ok']);
   });
 });

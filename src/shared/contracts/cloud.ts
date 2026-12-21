@@ -417,7 +417,10 @@ export const CloudAutoModelCandidateSchema = z.object({
 export type CloudAutoModelCandidate = z.infer<typeof CloudAutoModelCandidateSchema>;
 
 export const CloudAutoModelProfileSchema = z.object({
-  candidates: z.array(CloudAutoModelCandidateSchema).catch([]),
+  candidates: z
+    .array(CloudAutoModelCandidateSchema.nullable().catch(null))
+    .catch([])
+    .transform((items) => items.filter((item): item is CloudAutoModelCandidate => item !== null)),
   fallback_model_ids: ModelStringListSchema,
 });
 export type CloudAutoModelProfile = z.infer<typeof CloudAutoModelProfileSchema>;
@@ -494,7 +497,7 @@ export function parseCloudAutoModelPolicy(raw: unknown): CloudEffectiveAutoModel
   const header = RawAutoModelPolicyHeaderSchema.safeParse(raw);
   const refreshInterval = header.success ? header.data.refresh_interval_seconds : 300;
   const generatedAt = header.success ? header.data.generated_at : undefined;
-  const schemaVersion = header.success ? (header.data.schema_version ?? 1) : 1;
+  const schemaVersion = header.success ? header.data.schema_version : undefined;
   const routerMode = header.success ? header.data.router_mode : undefined;
 
   if (
@@ -504,7 +507,7 @@ export function parseCloudAutoModelPolicy(raw: unknown): CloudEffectiveAutoModel
     routerMode !== 'policy'
   ) {
     return {
-      schema_version: schemaVersion,
+      schema_version: schemaVersion ?? 0,
       enabled: false,
       ...(generatedAt ? { generated_at: generatedAt } : {}),
       refresh_interval_seconds: refreshInterval,

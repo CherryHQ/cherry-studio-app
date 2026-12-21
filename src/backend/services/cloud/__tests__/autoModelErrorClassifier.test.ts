@@ -26,10 +26,31 @@ describe('autoModelErrorClassifier', () => {
       shouldRefreshPolicy: false,
     });
     expect(
+      classifyAutoFallbackError(
+        new CloudGatewayRequestError(429, 'RATE_LIMITED', undefined, undefined, true),
+      ),
+    ).toEqual({
+      category: 'rate_limited',
+      isGlobalRateLimit: false,
+      shouldRefreshPolicy: false,
+    });
+    expect(
       classifyAutoFallbackError(new CloudGatewayRequestError(429, 'CONCURRENCY_LIMITED')),
     ).toEqual({
       category: 'rate_limited',
       isGlobalRateLimit: true,
+      shouldRefreshPolicy: false,
+    });
+    expect(
+      classifyAutoFallbackError(
+        Object.assign(new Error('Stream idle timeout'), {
+          name: 'TimeoutError',
+          code: 'stream_idle_timeout',
+        }),
+      ),
+    ).toEqual({
+      category: 'timeout',
+      isGlobalRateLimit: false,
       shouldRefreshPolicy: false,
     });
     expect(classifyAutoFallbackError(new CloudGatewayRequestError(429, 'QUOTA_EXHAUSTED'))).toEqual(
