@@ -1,4 +1,3 @@
-import type { AvatarFrameStyle } from '@cherrystudio/avatar-motion/schema';
 import {
   CHERRY_IP_COLOR_IDS,
   CHERRY_IP_COLORS,
@@ -31,10 +30,7 @@ export type AgentAvatarPickerSheetProps = {
   agentName: string;
   currentAvatar?: string | null;
   currentAvatarUri?: string | null;
-  currentAvatarMotionUri?: string | null;
-  currentAvatarMotionFrame?: AvatarFrameStyle | null;
   onClose: () => void;
-  onGenerateAiAvatar?: () => void;
   onImagePickError: (error: unknown) => void;
   onSelectEmoji: (emoji: string) => void;
   onSelectImage: (sourceUri: string) => Promise<void> | void;
@@ -45,16 +41,13 @@ export type AgentAvatarPickerSheetProps = {
 /**
  * BottomSheet picker for Agent avatars: live Cherry IP character preview,
  * 11 minimal-flat shapes, 8 studio color palettes, random roll, native keyboard
- * emoji input, optional AI chat handoff, and camera/photo upload.
+ * emoji input, and camera/photo upload.
  */
 export function AgentAvatarPickerSheet({
   agentName,
   currentAvatar,
   currentAvatarUri,
-  currentAvatarMotionUri,
-  currentAvatarMotionFrame,
   onClose,
-  onGenerateAiAvatar,
   onImagePickError,
   onSelectEmoji,
   onSelectImage,
@@ -66,9 +59,9 @@ export function AgentAvatarPickerSheet({
   const requestCameraAccess = useCameraAccess();
 
   const parsedSpec = parseCherryIpAvatarSpec(currentAvatar ?? undefined);
-  const hasCustomArtwork = Boolean(currentAvatarMotionUri || currentAvatarUri);
+  const hasCustomImage = Boolean(currentAvatarUri);
   const currentEmoji =
-    !hasCustomArtwork && currentAvatar && AgentEmojiAvatarSchema.safeParse(currentAvatar).success
+    !hasCustomImage && currentAvatar && AgentEmojiAvatarSchema.safeParse(currentAvatar).success
       ? currentAvatar
       : undefined;
   const normalizedCurrentEmoji = currentEmoji ?? '';
@@ -153,9 +146,9 @@ export function AgentAvatarPickerSheet({
       CHERRY_IP_OUTFIT_IDS.map((outfitId) => ({
         id: outfitId,
         label: t(CHERRY_IP_OUTFIT_LABEL_KEYS[outfitId]),
-        selected: !hasCustomArtwork && !currentEmoji && parsedSpec?.outfit === outfitId,
+        selected: !hasCustomImage && parsedSpec?.outfit === outfitId,
       })),
-    [currentEmoji, hasCustomArtwork, parsedSpec?.outfit, t],
+    [hasCustomImage, parsedSpec?.outfit, t],
   );
 
   const colors = useMemo<readonly AvatarPresetColorOption[]>(
@@ -163,20 +156,18 @@ export function AgentAvatarPickerSheet({
       CHERRY_IP_COLOR_IDS.map((colorId) => ({
         id: colorId,
         label: t(CHERRY_IP_COLOR_LABEL_KEYS[colorId]),
-        selected: !hasCustomArtwork && !currentEmoji && selectedColor === colorId,
+        selected: !hasCustomImage && !currentEmoji && selectedColor === colorId,
         swatch: CHERRY_IP_COLORS[colorId].swatch,
       })),
-    [currentEmoji, hasCustomArtwork, selectedColor, t],
+    [currentEmoji, hasCustomImage, selectedColor, t],
   );
 
   const renderCustomPreview =
-    hasCustomArtwork || Boolean(currentEmoji)
+    hasCustomImage || Boolean(currentEmoji)
       ? (previewSize: number) => (
           <AgentAvatar
-            animated={Boolean(currentAvatarMotionUri && open)}
+            animated={false}
             avatar={currentAvatar}
-            motionFrame={currentAvatarMotionFrame}
-            motionUri={currentAvatarMotionUri}
             name={agentName}
             size={previewSize}
             testID="agent-avatar-picker-preview"
@@ -186,15 +177,8 @@ export function AgentAvatarPickerSheet({
         )
       : undefined;
 
-  const handleGenerateAiAvatar = useCallback(() => {
-    dismissEmojiInput();
-    onClose();
-    onGenerateAiAvatar?.();
-  }, [dismissEmojiInput, onClose, onGenerateAiAvatar]);
-
   return (
     <AvatarPresetPickerSheet
-      aiGenerateLabel={onGenerateAiAvatar ? t('avatarMotion.pickerEntry') : undefined}
       cameraLabel={t('chat.media.camera')}
       colorGroupLabel={t('agent.avatar.colorGroup')}
       colors={colors}
@@ -208,7 +192,6 @@ export function AgentAvatarPickerSheet({
         dismissEmojiInput();
         onSelectPreset(pickRandomCherryIpOutfit(selectedOutfit), selectedColor);
       }}
-      onSelectAiGenerate={onGenerateAiAvatar ? handleGenerateAiAvatar : undefined}
       onSelectCamera={() => {
         dismissEmojiInput();
         void selectImage('camera');

@@ -254,9 +254,6 @@ importers:
       '@cherrystudio/app-icons':
         specifier: workspace:*
         version: link:packages/app-icons
-      '@cherrystudio/avatar-motion':
-        specifier: workspace:*
-        version: link:packages/avatar-motion
       '@cherrystudio/cherry-avatar':
         specifier: 0.1.0
         version: 0.1.0
@@ -899,36 +896,6 @@ importers:
         specifier: '*'
         version: 1.6.5(patch_hash=213f8447857f3cff31d055e780bf91ad29321417598c5170ea882503b728f9c0)(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(tailwindcss@4.3.0)
 
-  packages/avatar-motion:
-    dependencies:
-      '@cherrystudio/cherry-avatar':
-        specifier: '*'
-        version: 0.1.0
-      '@shopify/react-native-skia':
-        specifier: '*'
-        version: 2.14.0(patch_hash=fccd4a5f19ecfe38622c0dd39c1a7df451dfccd136bce3803e6e958679a31872)(a7b76aec8caeb9207c39d98c52c35c61)
-      expo-file-system:
-        specifier: '*'
-        version: 58.0.13(expo@58.0.22)(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))
-      expo-image:
-        specifier: '*'
-        version: 58.0.18(expo@58.0.22)(react-native-web@0.21.4(encoding@0.1.13)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
-      fflate:
-        specifier: 0.8.3
-        version: 0.8.3
-      react:
-        specifier: '*'
-        version: 19.3.0
-      react-native:
-        specifier: '*'
-        version: 0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1)
-      react-native-reanimated:
-        specifier: '*'
-        version: 4.7.1(patch_hash=3c2dff311c8f3f482f98169829798437b3ec53d58888938956d428322017f8e6)(react-native-worklets@0.13.0(patch_hash=d4a330eaeb3128a65f6b9ed87968aeeb950a2ac5c580199f6032fd0ab490e517)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1))(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
-      zod:
-        specifier: 4.6.6
-        version: 4.6.6
-
   packages/design-tokens: {}
 
   packages/file-preview-webview:
@@ -986,9 +953,6 @@ importers:
       '@cherrystudio/app-icons':
         specifier: workspace:*
         version: link:../app-icons
-      '@cherrystudio/avatar-motion':
-        specifier: workspace:*
-        version: link:../avatar-motion
       '@cherrystudio/cherry-avatar':
         specifier: '*'
         version: 0.1.0

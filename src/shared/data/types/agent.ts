@@ -1,4 +1,3 @@
-import { AvatarFrameStyleSchema } from '@cherrystudio/avatar-motion/schema';
 import {
   CHERRY_IP_AVATAR_PREFIX,
   CHERRY_IP_COLOR_IDS,
@@ -60,14 +59,9 @@ export const AgentSchema = z.strictObject({
   avatar: z.string().nullable(),
   /**
    * Device-local image URI resolved from a managed file reference on each read.
-   * For motion avatars (`.cavatar`), this projects the cached static `poster.webp` so
-   * list views and exports render without mounting a GPU renderer.
+   * It is null for emoji, bundled avatars, or missing files. The app container can move on iOS.
    */
   avatarUri: z.string().nullable(),
-  /** Device-local `.cavatar` archive URI projected at read time for live mirror/detail rendering. */
-  avatarMotionUri: z.string().nullable().optional(),
-  /** Frame style read from the `.cavatar` manifest (`bare` or `circle`) so first paint never flickers. */
-  avatarMotionFrameStyle: AvatarFrameStyleSchema.nullable().optional(),
   createdAt: z.iso.datetime(),
   /** Device-local SSH profile selected for new conversations. */
   defaultSshProfileId: z.uuid().nullable().optional(),

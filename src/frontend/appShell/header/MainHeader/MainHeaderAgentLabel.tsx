@@ -76,10 +76,7 @@ export function MainHeaderAgentLabel({
   pressed = false,
 }: {
   agent: Pick<Agent, 'name'> &
-    Partial<Pick<Agent, 'avatar' | 'avatarUri' | 'avatarMotionUri' | 'avatarMotionFrameStyle'>> & {
-      emoji?: string;
-      isCloud?: boolean;
-    };
+    Partial<Pick<Agent, 'avatar' | 'avatarUri'>> & { emoji?: string; isCloud?: boolean };
   agentActivity?: CherryIpState;
   onPress?: () => void;
   pressed?: boolean;
@@ -97,8 +94,6 @@ export function MainHeaderAgentLabel({
           badge={agent.isCloud ? <CloudMark /> : undefined}
           cherryState={agentActivity}
           emoji={agent.emoji}
-          motionFrame={agent.avatarMotionFrameStyle}
-          motionUri={agent.avatarMotionUri}
           name={agent.name}
           onPress={onPress}
           testID="current-agent-label"

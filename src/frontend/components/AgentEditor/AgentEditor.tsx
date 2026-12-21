@@ -34,11 +34,7 @@ import { Keyboard } from 'react-native';
 import type { HeaderToolbarAction } from '@/frontend/appShell/header';
 import { RouteHeader } from '@/frontend/appShell/header/RouteHeader';
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
-import {
-  chatHref,
-  createChatComposerHandoff,
-  createNewConversationHref,
-} from '@/frontend/appShell/navigation/chat';
+import { chatHref } from '@/frontend/appShell/navigation/chat';
 import { AgentAvatar, AgentAvatarPickerSheet } from '@/frontend/components/Avatar';
 import { FileWorkspaceFolderSheet } from '@/frontend/components/FileFolderPicker';
 import {
@@ -96,8 +92,6 @@ import { createAgentToolBindingDraft } from './utils/agentToolSettings';
 const EMPTY_FOLDERS: readonly FileFolder[] = [];
 const CLEARED_AVATAR_FIELDS = {
   avatarUri: null,
-  avatarMotionUri: null,
-  avatarMotionFrameStyle: null,
 } as const;
 const logger = loggerService.withContext('AgentEditor');
 // Organization providers cannot be added from here.
@@ -461,25 +455,6 @@ function AgentEditForm({
     },
     [saveField],
   );
-  const canGenerateAiAvatar =
-    Boolean(agentId) && form.mode === 'standard' && agentPolicy(agent).canEdit('avatar');
-  const handleGenerateAiAvatar = useCallback(() => {
-    if (!agentId) return;
-    const trimmedName = form.name.trim();
-    const draft = trimmedName
-      ? t('avatarMotion.chatDraftPrompt', { name: trimmedName })
-      : t('avatarMotion.chatDraftPromptDefault');
-    const composerHandoff = createChatComposerHandoff({ attachments: [], draft });
-    if (presentation.presentation === 'sheet') {
-      presentation.onClose();
-      const { params } = createNewConversationHref({ agentId, source: { kind: 'local' } });
-      router.setParams({ ...params, composerHandoff });
-    } else {
-      const href = chatHref({ agentId, composerHandoff, kind: 'draft' });
-      if (router.canDismiss()) router.dismissTo(href);
-      else router.replace(href);
-    }
-  }, [agentId, form.name, presentation, router, t]);
   const handlePresetAvatarSelect = useCallback(
     (outfit: CherryIpOutfitId, color: CherryIpColorId) => {
       const nextAvatar = tagCherryIpAvatar(outfit, color);
@@ -726,8 +701,6 @@ function AgentEditForm({
               fallback={
                 <AgentAvatar
                   avatar={form.avatar}
-                  motionFrame={form.avatarMotionFrameStyle}
-                  motionUri={form.avatarMotionUri}
                   name={form.name}
                   size={Profile.avatarSize}
                   uri={form.avatarUri}
@@ -749,8 +722,6 @@ function AgentEditForm({
                     accessibilityLabel={t('agent.form.setAvatar')}
                     animated={isFocused && !isAvatarPickerOpen}
                     avatar={form.avatar}
-                    motionFrame={form.avatarMotionFrameStyle}
-                    motionUri={form.avatarMotionUri}
                     name={form.name}
                     size={Profile.avatarSize}
                     uri={form.avatarUri}
@@ -932,11 +903,8 @@ function AgentEditForm({
       <AgentAvatarPickerSheet
         agentName={form.name}
         currentAvatar={form.avatar}
-        currentAvatarMotionFrame={form.avatarMotionFrameStyle}
-        currentAvatarMotionUri={form.avatarMotionUri}
         currentAvatarUri={form.avatarUri}
         onClose={() => setIsAvatarPickerOpen(false)}
-        onGenerateAiAvatar={canGenerateAiAvatar ? handleGenerateAiAvatar : undefined}
         onImagePickError={reportAvatarPickError}
         onSelectEmoji={handleEmojiAvatarSelect}
         onSelectImage={handleAvatarSelect}

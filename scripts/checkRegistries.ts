@@ -233,7 +233,7 @@ function checkNavigationScreens(): void {
 
 function checkFeatureAvatarPrefixes(): void {
   const featuresRoot = join(ROOT, 'src/frontend/features');
-  const rawPrefixRe = /['"`]agent-avatar-(?:file|motion):/;
+  const rawPrefixRe = /['"`]agent-avatar-file:/;
   const offenders: string[] = [];
   for (const fullPath of listFilesRecursively(featuresRoot)) {
     const relPath = relative(ROOT, fullPath).split(sep).join('/');
@@ -281,7 +281,6 @@ function checkStorageResources(): void {
 
   const cacheConstants = new Map<string, string>([
     ...parseStringConstants(readText('src/shared/contracts/diagnostics.ts')),
-    ...parseStringConstants(readText('packages/avatar-motion/src/schema/container.ts')),
   ]);
   const cacheNames = [...cacheBody.matchAll(/name:\s*(?:'([^']+)'|([A-Z0-9_]+))/g)].map((match) => {
     if (match[1] !== undefined) return match[1];
@@ -294,16 +293,6 @@ function checkStorageResources(): void {
   });
   assert(cacheNames.length > 0, 'No cache storage resources found');
   assertUnique(cacheNames, 'CACHE_STORAGE_RESOURCES names');
-
-  const avatarMotionMatch = cacheBody.match(/avatarMotionCache:\s*\{([\s\S]*?)\n  \},/);
-  assert(avatarMotionMatch, 'avatarMotionCache must be registered in CACHE_STORAGE_RESOURCES');
-  const avatarMotionBlock = avatarMotionMatch[1];
-  assert(
-    /resetOnProfileChange:\s*true/.test(avatarMotionBlock) &&
-      /restoreReset:\s*'generic'/.test(avatarMotionBlock) &&
-      /clear:\s*\{\s*kind:\s*'protected'\s*\}/.test(avatarMotionBlock),
-    'avatarMotionCache must be protected and reset on profile change and storage restore',
-  );
 }
 
 function parsePreferenceKeys(body: string): string[] {

@@ -20,7 +20,6 @@ import type { WebSearchCapability } from '@/shared/data/types/webSearch';
 
 import type { AgentToolApproval } from './agentToolBinding';
 import {
-  AVATAR_PACK_TOOL_NAME,
   GENERATE_IMAGE_TOOL_NAME,
   WEB_FETCH_TOOL_NAME,
   WEB_SEARCH_TOOL_NAME,
@@ -44,8 +43,6 @@ type BuiltInToolSpec = {
   platforms: readonly ('android' | 'ios')[] | null;
   /** Needs a drawing model configured in Settings > Model. */
   requiresPaintingModel: boolean;
-  /** Needs a drawing model supporting transparent backgrounds for mobile motion avatars. */
-  requiresAvatarMotionModel?: boolean;
   /** Needs a default web search provider configured for this capability. */
   requiresWebSearchCapability?: WebSearchCapability;
   /** `read` marks a tool that changes nothing outside the conversation; absent is a write. */
@@ -216,10 +213,6 @@ export const BUILT_IN_TOOL_CATALOG = {
   [GENERATE_IMAGE_TOOL_NAME]: spec('ask', {
     autoApprovalEligible: false,
     requiresPaintingModel: true,
-  }),
-  [AVATAR_PACK_TOOL_NAME]: spec('auto', {
-    requiresPaintingModel: true,
-    requiresAvatarMotionModel: true,
   }),
   edit_file: spec('auto', { promptRoles: ['managedFile'] }),
   inspect_office_file: spec('auto', { effect: 'read', promptRoles: ['office', 'managedFile'] }),
