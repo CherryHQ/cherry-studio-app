@@ -10,6 +10,7 @@ export type {
   FontSizeStep,
   InheritablePreferenceKey,
   ModelWebToolsPreference,
+  NavigationPinTabId,
   PreferenceKeyType,
   PreferenceLifecycle,
   PreferenceSchema,
@@ -29,5 +30,9 @@ export {
   getDefaultValue,
   getPreferenceKeys,
   isPreferenceKey,
+  MAX_NAVIGATION_PINNED_TABS,
+  normalizeNavigationPinnedTabs,
   resolveModelWebToolsPreference,
 } from './preferenceUtils';
+export { normalizePreferenceValue, PREFERENCE_VALUE_NORMALIZERS } from './preferenceNormalizers';
+export type { PreferenceValueNormalizerMap } from './preferenceNormalizers';

@@ -273,6 +273,7 @@ describe('planChangedChecks', () => {
   it.each([
     'src/shared/contracts/diagnostics.ts',
     'packages/avatar-motion/src/schema/container.ts',
+    'src/shared/data/preference/preferenceNormalizers.ts',
   ])('runs the registry integrity check when cache constant source %s changes', (filePath) => {
     const plan = planChangedChecks([{ path: filePath, exists: true }]);
 

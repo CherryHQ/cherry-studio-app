@@ -248,19 +248,37 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
     return { id: 'files', ...totals, available: true, clearable: false };
   }
 
+  async function measureReadOnlyDirectories(
+    id: 'voiceModels' | 'miniApps' | 'browserData',
+    uris: readonly (string | null)[],
+    signal?: AbortSignal,
+  ): Promise<StorageCategoryBreakdown> {
+    let bytes = 0;
+    let itemCount = 0;
+    let available = false;
+    for (const uri of uris) {
+      signal?.throwIfAborted();
+      if (!uri) continue;
+      const measured = await measureDirectoryTree(fs, uri, { signal });
+      bytes += measured.bytes;
+      itemCount += measured.itemCount;
+      available ||= measured.exists;
+    }
+    return {
+      id,
+      bytes,
+      itemCount,
+      available,
+      clearable: false,
+    };
+  }
+
   async function measureReadOnlyDirectory(
     id: 'voiceModels' | 'miniApps' | 'browserData',
     uri: string | null,
     signal?: AbortSignal,
   ): Promise<StorageCategoryBreakdown> {
-    const measured = uri ? await measureDirectoryTree(fs, uri, { signal }) : null;
-    return {
-      id,
-      bytes: measured?.bytes ?? 0,
-      itemCount: measured?.itemCount ?? 0,
-      available: measured?.exists ?? false,
-      clearable: false,
-    };
+    return measureReadOnlyDirectories(id, [uri], signal);
   }
 
   async function measureVoiceModels(signal?: AbortSignal): Promise<StorageCategoryBreakdown> {
@@ -322,25 +340,26 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
     measureFiles,
     measureVoiceModels,
     (signal?: AbortSignal) => {
-      const resource = durableResourcesForCategory('miniApps')[0];
-      return measureReadOnlyDirectory(
+      const storageDirUri = paths.getStorageDirectoryUri();
+      const profileDirUri = paths.getProfileRootUri();
+      return measureReadOnlyDirectories(
         'miniApps',
-        resource
-          ? joinFileUri(
-              resource.root === 'storage'
-                ? paths.getStorageDirectoryUri()
-                : paths.getProfileRootUri(),
-              ...resource.segments,
-            )
-          : null,
+        durableResourcesForCategory('miniApps').map((resource) =>
+          joinFileUri(
+            resource.root === 'storage' ? storageDirUri : profileDirUri,
+            ...resource.segments,
+          ),
+        ),
         signal,
       );
     },
     (signal?: AbortSignal) => {
-      const cacheName = cacheResourcesForCategory('browserData')[0];
-      return measureReadOnlyDirectory(
+      const cacheDirUri = paths.getCacheRootUri();
+      return measureReadOnlyDirectories(
         'browserData',
-        cacheName ? joinFileUri(paths.getCacheRootUri(), cacheName) : null,
+        cacheResourcesForCategory('browserData').map((cacheName) =>
+          joinFileUri(cacheDirUri, cacheName),
+        ),
         signal,
       );
     },
