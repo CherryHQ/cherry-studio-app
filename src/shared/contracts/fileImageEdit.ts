@@ -1,4 +1,5 @@
 import {
+  type ImageAnnotationItem,
   MAX_ANNOTATIONS,
   MAX_FREEHAND_POINTS,
   MAX_MOSAIC_BLOCK_RATIO,
@@ -101,6 +102,15 @@ export const ImageAnnotationItemSchema = z.union([
   MosaicRectAnnotationSchema,
   TextAnnotationSchema,
 ]);
+
+type AssertExact<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
+// Keep the Zod output contract strictly synchronized with `@cherrystudio/ui/image-annotations`.
+type _AssertImageAnnotationItemParity = AssertExact<
+  z.output<typeof ImageAnnotationItemSchema>,
+  ImageAnnotationItem
+>;
+const _assertImageAnnotationItemParity: _AssertImageAnnotationItemParity = true;
+void _assertImageAnnotationItemParity;
 
 /** Crop fractions and optional annotations address the bounding frame after rotation, mirroring and perspective. */
 export const FileImageEditSchema = z.strictObject({

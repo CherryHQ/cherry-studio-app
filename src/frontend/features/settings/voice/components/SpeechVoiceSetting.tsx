@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { queryKeys, useBackendModule, usePreference } from '@/frontend/data';
-import type { VoiceEngineId } from '@/shared/contracts/voice';
+import { isDeepseekSpeechVoiceId, type VoiceEngineId } from '@/shared/contracts/voice';
 
 import { useSpeechVoicePreview } from '../hooks/useSpeechVoicePreview';
 import { speechVoiceOptions } from './speechVoiceOptions';
@@ -47,11 +47,17 @@ export function SpeechVoiceSetting({ engine }: { engine: VoiceEngineId }) {
     ...speechVoiceOptions(voices.data ?? []),
   ];
   const change = (value: string) => {
-    const save =
-      engine === 'deepseek' && (value === 'stella' || value === 'tide')
-        ? setDeepseekVoice(value)
-        : setSystemVoice(value);
-    void save.catch(() => {
+    if (engine === 'deepseek') {
+      if (!isDeepseekSpeechVoiceId(value)) {
+        toast.show({ label: t('settings.voice.saveFailed'), variant: 'danger' });
+        return;
+      }
+      void setDeepseekVoice(value).catch(() => {
+        toast.show({ label: t('settings.voice.saveFailed'), variant: 'danger' });
+      });
+      return;
+    }
+    void setSystemVoice(value).catch(() => {
       toast.show({ label: t('settings.voice.saveFailed'), variant: 'danger' });
     });
   };

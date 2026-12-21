@@ -3,6 +3,7 @@ import {
   normalizeOcrEngine,
 } from '@/shared/contracts/fileAttachment';
 import {
+  normalizeDeepseekSpeechVoice,
   normalizeSpeechPlaybackRate,
   SPEECH_PLAYBACK_RATE_PREFERENCE,
 } from '@/shared/contracts/voice';
@@ -48,10 +49,7 @@ export const PREFERENCE_VALUE_NORMALIZERS = {
     value === 'agents' || value === 'sessions'
       ? value
       : PreferenceDefaults['ui.sidebar.recent_view_mode'],
-  'feature.voice.deepseek_voice': (value) =>
-    value === 'stella' || value === 'tide'
-      ? value
-      : PreferenceDefaults['feature.voice.deepseek_voice'],
+  'feature.voice.deepseek_voice': normalizeDeepseekSpeechVoice,
   'app.feedback.shake_hint_decision': (value) =>
     value === 'unseen' || value === 'accepted' || value === 'ignored'
       ? value

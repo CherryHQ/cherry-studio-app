@@ -18,7 +18,9 @@ import {
 } from '@/shared/contracts/fileAttachment';
 import type { ChatBackground, SidebarBackground } from '@/shared/contracts/profile';
 import {
+  DEFAULT_DEEPSEEK_SPEECH_VOICE,
   DEFAULT_SPEECH_PLAYBACK_RATE,
+  type DeepseekSpeechVoiceId,
   SPEECH_PLAYBACK_RATE_PREFERENCE,
   type SpeechPlaybackRate,
   type VoiceEngineId,
@@ -144,7 +146,7 @@ export interface PreferenceSchema {
   'feature.voice.transcription_language': LanguageVarious | null;
   /** Empty uses the system default voice for the app language. */
   'feature.voice.system_voice': string;
-  'feature.voice.deepseek_voice': 'stella' | 'tide';
+  'feature.voice.deepseek_voice': DeepseekSpeechVoiceId;
 
   'file.document_parser.mode': DocumentParserMode;
   'file.ocr.engine': OcrEngine;
@@ -212,7 +214,7 @@ export const PreferenceDefaults = {
   [SPEECH_PLAYBACK_RATE_PREFERENCE]: DEFAULT_SPEECH_PLAYBACK_RATE,
   'feature.voice.background_reading': false,
   'feature.voice.system_voice': '',
-  'feature.voice.deepseek_voice': 'stella',
+  'feature.voice.deepseek_voice': DEFAULT_DEEPSEEK_SPEECH_VOICE,
   'feature.voice.transcription_engine': 'sensevoice',
   'feature.voice.transcription_language': null,
 

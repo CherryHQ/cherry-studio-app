@@ -116,3 +116,22 @@ test('previewing a voice keeps the saved choice until selection stops playback a
     act(() => renderer.unmount());
   }
 });
+
+test('does not overwrite system voice when an unknown DeepSeek voice ID is selected', () => {
+  let renderer!: ReactTestRenderer;
+  mockSetSystemVoice.mockClear();
+  mockSetDeepseekVoice.mockClear();
+  act(() => {
+    renderer = create(<SpeechVoiceSetting engine="deepseek" />);
+  });
+  try {
+    act(() => renderer.root.findByType(Section.SelectItem).props.onPress());
+    const options = renderer.root.findAllByType(Section.RadioItem);
+    const candidate = options.find((item) => item.props.label === 'Candidate')!;
+    act(() => candidate.props.onPress());
+    expect(mockSetDeepseekVoice).not.toHaveBeenCalled();
+    expect(mockSetSystemVoice).not.toHaveBeenCalled();
+  } finally {
+    act(() => renderer.unmount());
+  }
+});

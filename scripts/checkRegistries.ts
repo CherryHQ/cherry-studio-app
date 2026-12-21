@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
 import { BUILT_IN_SKILL_NAMES, BUILT_IN_SKILLS } from '../packages/mobile-skills/src/catalog.ts';
+import { BUILT_IN_TOOL_TITLE_KEYS } from '../src/shared/data/types/builtInToolTitles.ts';
 
 const ROOT = process.cwd();
 
@@ -130,12 +131,34 @@ function checkBuiltInTools(): void {
   const titlesStart = titlesSource.indexOf('export const BUILT_IN_TOOL_TITLE_KEYS = {');
   const titlesEnd = titlesSource.indexOf('} as const satisfies Record<', titlesStart);
   assert(titlesStart >= 0 && titlesEnd > titlesStart, 'Could not locate BUILT_IN_TOOL_TITLE_KEYS');
-  const titleKeys = new Set(parseRecordKeys(titlesSource.slice(titlesStart, titlesEnd)));
+  const titlesBody = titlesSource.slice(titlesStart, titlesEnd);
+  const titleKeys = new Set(parseRecordKeys(titlesBody));
   const missingTitles = capabilityIds.filter((id) => !titleKeys.has(id));
   assert.deepEqual(
     missingTitles,
     [],
     `BUILT_IN_TOOL_TITLE_KEYS is missing entries for: ${missingTitles.join(', ')}`,
+  );
+
+  const enCatalog = JSON.parse(readText('src/frontend/i18n/locales/en-us.json')) as Record<
+    string,
+    string
+  >;
+  const invalidTitleTranslations: string[] = [];
+  for (const [toolName, translationKey] of Object.entries(BUILT_IN_TOOL_TITLE_KEYS)) {
+    if (
+      typeof translationKey !== 'string' ||
+      translationKey.length === 0 ||
+      !Object.hasOwn(enCatalog, translationKey) ||
+      enCatalog[translationKey].length === 0
+    ) {
+      invalidTitleTranslations.push(`${toolName}: "${translationKey}"`);
+    }
+  }
+  assert.deepEqual(
+    invalidTitleTranslations,
+    [],
+    `BUILT_IN_TOOL_TITLE_KEYS has empty or missing en-us.json entries: ${invalidTitleTranslations.join(', ')}`,
   );
 
   const definitionsSource = readText(
