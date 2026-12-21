@@ -1,11 +1,12 @@
 import { AnswerCarousel, ContentState, Typography } from '@cherrystudio/ui/components';
 import { avatarMetrics } from '@cherrystudio/ui/layout';
-import { memo, useCallback, useMemo } from 'react';
+import { memo, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ModelAvatar } from '@/frontend/components/Avatar';
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import type { MessageListItem } from '@/frontend/components/Message';
+import { answerLabels, observeAnswerPreview } from '@/frontend/components/Message/interactive/text';
 import { type ModelPickerModelItem, useModelPickerData } from '@/frontend/components/ModelPicker';
 
 import { useAgentAnswers } from '../../../runtime';
@@ -129,6 +130,9 @@ export const MessageAnswerCards = memo(function MessageAnswerCards({
   );
 });
 
+const noSubscription = () => () => {};
+const noPreview = () => undefined;
+
 const AnswerCard = memo(function AnswerCard({
   answer,
   model,
@@ -143,9 +147,22 @@ const AnswerCard = memo(function AnswerCard({
   testID: string;
 }) {
   const { t, i18n } = useTranslation();
-  const preview = useMemo(() => answerPreview(answer?.data.parts), [answer?.data.parts]);
-
   const isRunning = status === 'pending';
+  const parts = answer?.data.parts;
+  const messageId = answer?.id;
+  const sessionId = answer?.imageGeneration ? undefined : answer?.agentSessionId;
+  const store = useMemo(() => {
+    if (!sessionId || !messageId || !parts) return;
+    const labels = answerLabels(t, i18n.resolvedLanguage ?? i18n.language);
+    if (isRunning) labels.incomplete = t('chat.interactive.loading');
+    return observeAnswerPreview(parts, messageId, { sessionId, labels });
+  }, [i18n, isRunning, messageId, parts, sessionId, t]);
+  const projected = useSyncExternalStore<typeof parts>(
+    store?.subscribe ?? noSubscription,
+    store?.getSnapshot ?? noPreview,
+  );
+  const preview = useMemo(() => answerPreview(projected ?? parts), [parts, projected]);
+
   const pendingLabel = t('chat.branch.answering');
   return (
     <AnswerCarousel.Card

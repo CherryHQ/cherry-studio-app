@@ -12,7 +12,8 @@ import {
 import {
   cardComponents,
   cardExtensions,
-  type GenerativeComponent,
+  cardDefinitions,
+  cardRoot,
 } from '@/shared/data/types/generativeUI';
 
 export type FieldValue = number | boolean | number[] | string;
@@ -21,8 +22,27 @@ export type Field = {
   key: string;
   initial: FieldValue;
   options?: string[];
+  // These keys are for browsing. Only an explicit selection action may submit them.
+  inspection?: 'Trend' | 'Diagram' | 'Pages';
   accepts: (value: unknown) => value is FieldValue;
 };
+
+export function isTextDraft(field: Field) {
+  return !field.inspection && typeof field.initial === 'string';
+}
+
+// A selected record must never smuggle an unrelated text draft or query value
+// into a follow-up, including via a computed series or a dynamic unit.
+export function canShareValues(
+  sources: { queries: string[]; state: string[] } | undefined,
+  fields: Field[],
+) {
+  return (
+    !!sources &&
+    !sources.queries.length &&
+    !fields.some((field) => isTextDraft(field) && sources.state.includes(field.key))
+  );
+}
 
 type ResolvedNode = { node: ASTNode; depth: number };
 type Resolver = (node: ASTNode, depth: number) => ResolvedNode;
@@ -67,6 +87,22 @@ function field(
   const node = declarations.get(key);
   check(node);
   const base = { key, label: label(title, resolve, depth) };
+  if (name === 'Pages' || name === 'Trend' || name === 'Diagram') {
+    const keys = resolve(lower, depth);
+    check(
+      keys.node.k === 'Arr' &&
+        keys.node.els.length >= (name === 'Pages' ? 1 : 2) &&
+        keys.node.els.length <= (name === 'Trend' ? 31 : 8),
+    );
+    const ids = keys.node.els.map((item) => label(item, resolve, keys.depth + 1));
+    check(new Set(ids).size === ids.length);
+    return {
+      ...base,
+      initial: label(node),
+      inspection: name,
+      accepts: (v): v is string => typeof v === 'string' && ids.includes(v),
+    };
+  }
   if (name === 'TextField') {
     check(node.k === 'Str' && node.v.length <= 512);
     if (lower) {
@@ -206,7 +242,7 @@ export function readProgram(source: string, streaming = false) {
       declarations.set(id, node);
     }
     const root = declarations.get('root');
-    check(root?.k === 'Comp' && root.name === 'Card');
+    check(root?.k === 'Comp' && root.name === cardRoot);
     type CachedValidation = { cost: number; maxDepth: number };
     const fields = new Map<string, Field>();
     const used = new Set(['root']);
@@ -305,16 +341,38 @@ export function readProgram(source: string, streaming = false) {
           );
           return Math.max(data(args[0]), visit(args[2], depth + 1, kind, label(args[1])));
         }
-        check(++components <= 24 && Object.hasOwn(cardComponents, name));
-        const shape = cardComponents[name as GenerativeComponent].props.shape;
-        const props = Object.values(shape);
-        check(args.length <= props.length && props.slice(args.length).every((p) => p.isOptional()));
-        if (name === 'Card' || name === 'Row' || name === 'Stack') {
-          if (name === 'Card') {
+        const definition = cardDefinitions.get(name);
+        check(++components <= 24 && definition);
+        const { parameters, required, childrenIndex, props } = definition;
+        check(args.length >= required && args.length <= parameters.length);
+        const bindField = () => {
+          check(!iterator);
+          const input = field(name, args, declarations, resolve, depth + 1);
+          check(
+            input.accepts(input.initial) &&
+              !fields.has(input.key) &&
+              !(input.label in Object.prototype),
+          );
+          fields.set(input.key, input);
+          used.add(input.key);
+        };
+        if (childrenIndex >= 0) {
+          if (name === cardRoot) {
             check(depth === 0);
-            cardTitle = label(args[0], resolve, depth + 1);
+            cardTitle =
+              args[0].k === 'Str' && args[0].v === '' ? '' : label(args[0], resolve, depth + 1);
           }
-          const children = args[args.length - 1];
+          const children = args[childrenIndex];
+          if (name === 'Grid' && args[1])
+            cardComponents.Grid.props.shape.layout.parse(label(args[1], resolve, depth + 1));
+          if (name === 'Disclosure') label(args[0], resolve, depth + 1);
+          if (name === 'Pages') {
+            bindField();
+            const keys = resolve(args[2], depth + 1).node;
+            check(
+              keys.k === 'Arr' && children.k === 'Arr' && children.els.length === keys.els.length,
+            );
+          }
           if (children.k === 'Comp' && children.name === 'Each')
             return visit(children, depth + 1, kind, iterator);
           if (children.k === 'Ref') {
@@ -360,12 +418,8 @@ export function readProgram(source: string, streaming = false) {
             cardComponents.Button.props.shape.variant.parse(label(args[2], resolve, depth + 1));
           return maxDepth;
         }
-        if (
-          name === 'BarChart' ||
-          name === 'LineChart' ||
-          name === 'Breakdown' ||
-          name === 'MetricGroup'
-        ) {
+        const { shape } = props;
+        if ('labels' in shape && 'values' in shape) {
           const [labels, values] = args.slice(-2);
           if (labels.k === 'Arr' && values.k === 'Arr')
             check(
@@ -388,19 +442,44 @@ export function readProgram(source: string, streaming = false) {
         if (name === 'Steps' && args[0].k === 'Arr') {
           check(args[0].els.length && args[0].els.length <= 8);
         }
+        if (name === 'Trend' || name === 'Diagram') {
+          bindField();
+          const keys = resolve(args[2], depth + 1).node;
+          check(keys.k === 'Arr');
+          if (name === 'Diagram') {
+            const details = resolve(args[3], depth + 1).node;
+            check(details.k === 'Arr' && details.els.length === keys.els.length);
+            return Math.max(data(args[3]), args[4] ? data(args[4]) : depth);
+          }
+          const names = resolve(args[3], depth + 1);
+          const series = resolve(args[4], depth + 1);
+          check(
+            names.node.k === 'Arr' &&
+              names.node.els.length >= 1 &&
+              names.node.els.length <= 3 &&
+              series.node.k === 'Arr' &&
+              series.node.els.length === names.node.els.length,
+          );
+          const titles = names.node.els.map((item) => label(item, resolve, names.depth + 1));
+          check(
+            titles.every((title) => title.length <= 64) && new Set(titles).size === titles.length,
+          );
+          // Only literal observation vectors get the 31-sample allowance. General
+          // expressions, form options and Query keep their original limits.
+          let reached = Math.max(names.depth, series.depth, args[5] ? data(args[5]) : depth);
+          for (const values of series.node.els) {
+            const vector = resolve(values, series.depth + 1);
+            check(vector.node.k === 'Arr' && vector.node.els.length === keys.els.length);
+            for (const item of vector.node.els)
+              reached = Math.max(reached, visit(item, vector.depth + 1, 'data', iterator));
+          }
+          return reached;
+        }
         // A displayed value can depend on a field without owning that binding.
         if (!('value' in shape && isReactiveSchema(shape.value))) {
           return args.reduce((maxDepth, arg) => Math.max(maxDepth, data(arg)), depth);
         }
-        check(!iterator);
-        const input = field(name, args, declarations, resolve, depth + 1);
-        check(
-          input.accepts(input.initial) &&
-            !fields.has(input.key) &&
-            !(input.label in Object.prototype),
-        );
-        fields.set(input.key, input);
-        used.add(input.key);
+        bindField();
         return depth;
       }
       if (node.k === 'Comp' && (node.name === 'Query' || node.name === 'Mutation')) {
@@ -430,10 +509,20 @@ export function readProgram(source: string, streaming = false) {
         return maxDepth;
       }
       let maxDepth = depth;
+      // Only these two argument positions can read a month of observations.
+      // This must not expand @Each, form controls, query arguments or unrelated arrays.
+      const samples = new Set<ASTNode>();
       walkAST(node, (child) => {
         check(--budget >= 0);
         switch (child.k) {
           case 'Ref':
+            if (samples.has(child)) {
+              const vector = resolve(child, depth);
+              check(vector.node.k === 'Arr' && vector.node.els.length <= 31);
+              for (const item of vector.node.els)
+                maxDepth = Math.max(maxDepth, visit(item, vector.depth + 1, 'data', iterator));
+              return;
+            }
             maxDepth = Math.max(maxDepth, reference(child.n, depth, kind, iterator));
             return;
           case 'StateRef': {
@@ -461,10 +550,25 @@ export function readProgram(source: string, streaming = false) {
           case 'Obj':
             return check(child.entries.every(([key]) => !(key in Object.prototype)));
           case 'Arr':
-            return check(child.els.length <= 12);
+            return check(child.els.length <= (samples.has(child) ? 31 : 12));
           case 'BinOp':
             return check(child.left.k !== 'Null' && child.right.k !== 'Null');
           case 'Comp':
+            if (child.name === 'At') {
+              check(child.args.length === 3);
+              const [keys, values] = child.args;
+              const ids = resolve(keys, depth);
+              const row = resolve(values, depth);
+              check(
+                ids.node.k === 'Arr' &&
+                  row.node.k === 'Arr' &&
+                  row.node.els.length === ids.node.els.length,
+              );
+              const names = ids.node.els.map((item) => label(item, resolve, ids.depth + 1));
+              check(new Set(names).size === names.length);
+              samples.add(keys);
+              samples.add(values);
+            }
             return check(
               functions.has(child.name) || (kind === 'action' && actions.has(child.name)),
             );

@@ -1,6 +1,11 @@
 import dayjs from 'dayjs';
 
 import type { TranscriptAvatar, TranscriptMessage } from '@/frontend/appShell/conversation';
+import { toAgentMessageDisplayParts } from '@/frontend/components/Message/agentParts';
+import {
+  projectTranscriptParts,
+  type AnswerContext,
+} from '@/frontend/components/Message/interactive/text';
 import { replaceChatCitations } from '@/frontend/utils/chatExportCitations';
 import {
   collectCitationSources,
@@ -22,10 +27,10 @@ import type { AppLanguage } from '@/shared/utils/languages';
 import { messageTranslationText } from '@/shared/utils/messageTranslation';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
-import { toAgentMessageDisplayParts } from '../runtime/agentMessageProjection';
 import type { ChatShareTranslations } from './chatShareTarget';
 
 export type ChatExportOptions = {
+  interactive?: AnswerContext;
   title: string;
   assistantAvatar?: TranscriptAvatar;
   translations?: ChatShareTranslations;
@@ -69,7 +74,11 @@ export function toChatExportDocument(
           : [],
       ),
     );
-    return message.parts.map((part) => {
+    const parts =
+      options.interactive && message.role === 'assistant'
+        ? projectTranscriptParts(message.parts, message.id, options.interactive)
+        : message.parts;
+    return parts.map((part) => {
       if (message.role === 'user' || part.type !== 'text') return part;
       const text = omitGeneratedImageReferencesFromMarkdown(part.text, imageIds);
       return text === part.text ? part : { ...part, text };

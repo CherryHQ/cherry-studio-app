@@ -1,20 +1,26 @@
 import { Button, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import {
   type ActionEvent,
   type ActionPlan,
+  useDataSources,
   useFormValidation,
   useGetFieldValue,
   useIsStreaming,
   useTriggerAction,
 } from '@openuidev/react-lang';
-import { createContext, use, useMemo, useRef, useState } from 'react';
+import { createContext, type ReactNode, use, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import {
+  canShareValues,
+  type CardSource,
+  type Field,
+} from '@/frontend/components/Message/interactive';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
+import type { PhotoMarker } from '@/shared/data/types/generativeUI';
 
 import { ChatContinuationContext } from '../../context/ChatContinuationContext';
-import type { CardSource } from './inputState';
-import type { Field } from './program';
 
 // Treat model-authored labels as data, even when the user later edits the message.
 function plainLabel(value: string) {
@@ -26,6 +32,8 @@ function plainLabel(value: string) {
 }
 
 export type CardHost = {
+  photo?: (index: number, caption: string, marks: PhotoMarker[]) => ReactNode;
+  source?: (id: string, note: string) => ReactNode;
   previous?: () => CardSource | undefined;
   subscribeHistory?: (listener: () => void) => () => void;
   usage: (limit: number) => number[];
@@ -38,7 +46,9 @@ type Submission = { text: string; status: 'sending' | 'sent' | 'failed' };
 type Actions = {
   fields: Field[];
   enabled: boolean;
+  media?: Pick<CardHost, 'photo' | 'source'>;
   result?: Submission;
+  submit?: (text: string) => void;
 };
 
 export const CardActions = createContext<Actions>({ fields: [], enabled: false });
@@ -51,19 +61,21 @@ function contextText(value: unknown) {
 function useSubmissionText() {
   const { t } = useTranslation();
   return (fields: Field[], get: (key: string) => unknown, message: string, context?: unknown) => {
-    const rows = fields.map(({ key, label, options, accepts }) => {
-      const value = get(key);
-      if (!accepts(value)) return undefined;
-      const choices = options?.map(plainLabel);
-      let display: string;
-      if (typeof value === 'boolean')
-        display = t(value ? 'chat.interactive.on' : 'chat.interactive.off');
-      else if (Array.isArray(value))
-        display = value.map((i) => choices?.[i]).join(', ') || t('chat.interactive.empty');
-      else if (typeof value === 'string') display = plainLabel(value);
-      else display = choices?.[value] ?? String(value);
-      return `• ${plainLabel(label)} = ${display}`;
-    });
+    const rows = fields
+      .filter((field) => !field.inspection)
+      .map(({ key, label, options, accepts }) => {
+        const value = get(key);
+        if (!accepts(value)) return undefined;
+        const choices = options?.map(plainLabel);
+        let display: string;
+        if (typeof value === 'boolean')
+          display = t(value ? 'chat.interactive.on' : 'chat.interactive.off');
+        else if (Array.isArray(value))
+          display = value.map((i) => choices?.[i]).join(', ') || t('chat.interactive.empty');
+        else if (typeof value === 'string') display = plainLabel(value);
+        else display = choices?.[value] ?? String(value);
+        return `• ${plainLabel(label)} = ${display}`;
+      });
     if (rows.includes(undefined)) return;
     return [plainLabel(message), contextText(context), ...rows].filter(Boolean).join('\n');
   };
@@ -75,6 +87,21 @@ export function useCardActions(fields: Field[], host: CardHost | undefined, enab
   const [result, setResult] = useState<Submission>();
   const submissionText = useSubmissionText();
   const available = enabled && !!continuation && !continuation.busy;
+  const submit = useCommittedCallback((text: string) => {
+    if (!available || !continuation || inFlight.current) return;
+    if (!text || (result?.status === 'sent' && result.text === text)) return;
+    inFlight.current = true;
+    setResult({ text, status: 'sending' });
+    void continuation
+      .send(text)
+      .then(
+        () => setResult({ text, status: 'sent' }),
+        () => setResult({ text, status: 'failed' }),
+      )
+      .finally(() => {
+        inFlight.current = false;
+      });
+  });
   const onAction = useCommittedCallback((event: ActionEvent) => {
     if (!available || !continuation || inFlight.current) return;
     if (event.type === 'ShareAnswer') return host?.share();
@@ -90,24 +117,55 @@ export function useCardActions(fields: Field[], host: CardHost | undefined, enab
       event.humanFriendlyMessage,
       event.params.context,
     );
-    if (!text || (result?.status === 'sent' && result.text === text)) return;
-    inFlight.current = true;
-    setResult({ text, status: 'sending' });
-    void continuation
-      .send(text)
-      .then(
-        () => setResult({ text, status: 'sent' }),
-        () => setResult({ text, status: 'failed' }),
-      )
-      .finally(() => {
-        inFlight.current = false;
-      });
+    if (text) submit(text);
   });
   const value = useMemo(
-    () => ({ fields, enabled: available, result }),
-    [available, fields, result],
+    () => ({ fields, enabled: available, result, submit, media: enabled ? host : undefined }),
+    [available, enabled, fields, host, result, submit],
   );
   return { onAction, value };
+}
+
+// The inspected record is the whole request. Never walk the other form fields.
+export function SelectionAction({
+  label,
+  summary,
+  componentId,
+  missing,
+}: {
+  label: string;
+  summary: string;
+  missing: boolean;
+  componentId?: string;
+}) {
+  const { t } = useTranslation();
+  const { enabled, result, submit, fields } = use(CardActions);
+  const sources = useDataSources();
+  if (!componentId || !canShareValues(sources?.components[componentId], fields)) return null;
+  const text = plainLabel(label + '\n' + summary);
+  const status = result?.text === text ? result.status : undefined;
+  const disabled = !enabled || missing || result?.status === 'sending' || status === 'sent';
+  return (
+    <ContentStack gap="tight">
+      {status === 'failed' ? (
+        <Typography.Description>{t('chat.input.sendFailed')}</Typography.Description>
+      ) : null}
+      <Button
+        variant="secondary"
+        disabled={disabled}
+        loading={status === 'sending'}
+        onPress={() => {
+          if (!disabled) submit?.(text);
+        }}
+      >
+        {status === 'sent'
+          ? t('chat.interactive.submitted')
+          : status === 'failed'
+            ? t('common.retry')
+            : plainLabel(label)}
+      </Button>
+    </ContentStack>
+  );
 }
 
 function ActionButton({
