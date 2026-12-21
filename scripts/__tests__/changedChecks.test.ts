@@ -119,6 +119,7 @@ describe('registered patch coverage', () => {
     ['expo', 'nativePlatformPatches.test.ts'],
     ['expo-widgets', 'nativePlatformPatches.test.ts'],
     ['react-native-reanimated', 'reanimatedRefPatch.test.ts'],
+    ['react-native-worklets', 'workletPublication.test.ts'],
     ['expo-widgets', 'patchReapplication.test.ts'],
   ])('selects the %s regression suite %s', (pkg, suite) => {
     const { app } = planChangedChecks([{ path: `patches/${pkg}@1.0.0.patch`, exists: true }]).tests;
