@@ -9,7 +9,7 @@ import { AgentAvatar } from '../components/AgentAvatar';
 jest.mock('@/assets/avatars/deepseek.webp', () => 73);
 jest.mock('@cherrystudio/ui/layout', () => ({
   avatarMetrics: {
-    mirror: { width: 64, height: 64 },
+    mirror: { width: 52, height: 52 },
   },
 }));
 jest.mock('@cherrystudio/ui/components', () => {
@@ -18,6 +18,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     AvatarMirror: ({ children, ...props }: { children?: ReactNode }) =>
       React.createElement('avatar-mirror', props, children),
     CherryIpAvatar: (props: object) => React.createElement('cherry-ip-avatar', props),
+    MotionAvatar: (props: object) => React.createElement('motion-avatar', props),
     IdentityAvatar: ({
       fallbackContent,
       source,
@@ -176,8 +177,8 @@ test('mirror variant triggers playful tap reactions while letting live cherrySta
     expect(mirror.props).toMatchObject({
       accessibilityLabel: 'Mirror Bot',
       active: false,
-      height: 64,
-      width: 64,
+      height: 52,
+      width: 52,
     });
     expect(tree.root.findByType('cherry-ip-avatar' as never).props).toMatchObject({
       outfit: 'mochi',
@@ -204,6 +205,20 @@ test('mirror variant triggers playful tap reactions while letting live cherrySta
     act(() => {
       tree.update(
         <AgentAvatar
+          animated={false}
+          cherryState="thinking"
+          name="Mirror Bot"
+          onPress={onPress}
+          variant="mirror"
+        />,
+      );
+    });
+    expect(tree.root.findByType('avatar-mirror' as never).props.active).toBe(false);
+    expect(tree.root.findByType('cherry-ip-avatar' as never).props.animated).toBe(false);
+
+    act(() => {
+      tree.update(
+        <AgentAvatar
           cherryState="idle"
           name="Mirror Bot"
           onPress={onPress}
@@ -219,4 +234,60 @@ test('mirror variant triggers playful tap reactions while letting live cherrySta
   } finally {
     jest.useRealTimers();
   }
+});
+
+test('keeps list variant strictly static poster.webp without mounting MotionAvatar', () => {
+  act(() => {
+    tree = create(
+      <AgentAvatar
+        motionFrame="bare"
+        motionUri="file:///agent-avatars/fox.cavatar"
+        name="Fox Bot"
+        uri="file:///cache/fox.poster.webp"
+        variant="list"
+      />,
+    );
+  });
+  expect(face().source).toEqual({ uri: 'file:///cache/fox.poster.webp' });
+  expect(tree.root.findAllByType('motion-avatar' as never)).toHaveLength(0);
+});
+
+test('mounts MotionAvatar inside AvatarMirror using bare or circle contentKind', () => {
+  act(() => {
+    tree = create(
+      <AgentAvatar
+        cherryState="thinking"
+        motionFrame="bare"
+        motionUri="file:///agent-avatars/fox.cavatar"
+        name="Fox Bot"
+        uri="file:///cache/fox.poster.webp"
+        variant="mirror"
+      />,
+    );
+  });
+  expect(tree.root.findByType('avatar-mirror' as never).props).toMatchObject({
+    active: true,
+    contentKind: 'vector',
+    source: undefined,
+  });
+  expect(tree.root.findByType('motion-avatar' as never).props).toMatchObject({
+    animated: true,
+    posterUri: 'file:///cache/fox.poster.webp',
+    state: 'thinking',
+    uri: 'file:///agent-avatars/fox.cavatar',
+  });
+
+  act(() => {
+    tree.update(
+      <AgentAvatar
+        cherryState="idle"
+        motionFrame="circle"
+        motionUri="file:///agent-avatars/fox.cavatar"
+        name="Fox Bot"
+        uri="file:///cache/fox.poster.webp"
+        variant="mirror"
+      />,
+    );
+  });
+  expect(tree.root.findByType('avatar-mirror' as never).props.contentKind).toBe('image');
 });

@@ -17,6 +17,7 @@ import {
   useNavigationShellLayout,
   usePinDragGesture,
   useRootNavigationDockClearance,
+  VERTICAL_RAIL_WIDTH,
 } from '@/frontend/appShell/navigationShell';
 
 function DraggableMoreModuleCard({
@@ -59,7 +60,7 @@ export function MoreScreen() {
   const windowClass = useWindowClass();
   const fold = useFoldRegion();
   const dockClearance = useRootNavigationDockClearance();
-  const { pinnedTabs } = useNavigationShellLayout();
+  const { pinnedTabs, shellMode } = useNavigationShellLayout();
   const { dragState } = useNavigationShellInteraction();
   const [armedCardId, setArmedCardId] = useState<MoreModuleId | null>(null);
 
@@ -68,7 +69,9 @@ export function MoreScreen() {
   }, []);
 
   const modules = useMemo(() => resolveMoreModules(pinnedTabs), [pinnedTabs]);
-  const isWideUnfolded = windowClass === 'wide' && !(fold && !isAcross(fold));
+  const hasVerticalFold = Boolean(fold && !isAcross(fold));
+  const isWideUnfolded = windowClass === 'wide' && !hasVerticalFold;
+  const trailingClearance = shellMode === 'vertical-rail' ? VERTICAL_RAIL_WIDTH : 0;
   const isDockFull = pinnedTabs.length >= MAX_MIDDLE_TABS;
   const hint = isDockFull ? t('navigation.moreHintFull') : t('navigation.moreHint');
 
@@ -96,8 +99,10 @@ export function MoreScreen() {
             bottomClearance={dockClearance}
             hint={hint}
             hintTestID="more-pin-hint"
+            maxColumns={hasVerticalFold ? 2 : 3}
             scrollEnabled={!dragState && !armedCardId}
             scrollHandlers={scrollHandlers}
+            trailingClearance={trailingClearance}
             wide={isWideUnfolded}
           >
             {modules.map((id) => (

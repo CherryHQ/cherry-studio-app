@@ -3,7 +3,13 @@ import { EdgeGuard } from '../../materials/edge-guard';
 import { supportsLiquidGlass } from '../../materials/glass-capability';
 import { HeaderAction, InlineHeaderActionGroup } from './action';
 import { BatchToolbar } from './batch';
-import { OverlayToolbar, ToolbarItem, ToolbarTitle } from './frame';
+import {
+  OverlayToolbar,
+  ToolbarHangingLabel,
+  ToolbarItem,
+  ToolbarTitle,
+  ToolbarTitleHitArea,
+} from './frame';
 import { ToolbarIdentity, ToolbarSwitcher } from './identity';
 import { InlineToolbar } from './inline';
 import { SessionToolbar } from './session';
@@ -28,6 +34,8 @@ export const Toolbar = {
   Inline: InlineToolbar,
   Item: ToolbarItem,
   Title: ToolbarTitle,
+  TitleHitArea: ToolbarTitleHitArea,
+  HangingLabel: ToolbarHangingLabel,
   Overlay: OverlayToolbar,
   Identity: ToolbarIdentity,
   Switcher: ToolbarSwitcher,

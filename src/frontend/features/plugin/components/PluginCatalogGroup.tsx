@@ -20,7 +20,7 @@ export function PluginCatalogGroup() {
   );
 
   return (
-    <Section testID="plugins-catalog" title={t('plugins.catalog.title')}>
+    <Section testID="plugins-catalog">
       {!entries.length && (catalog.isLoading || connections.isLoading) ? (
         <ContentState.Loading title={t('plugins.loading')} />
       ) : null}

@@ -190,7 +190,13 @@ export interface SubagentStore {
     | {
         originId: string;
         callId: string;
-        fork: number;
+        fork: boolean;
+        readOnly: boolean;
+        fileEntryIds: string[];
+        primedTools: string[];
+        inheritedFileEntryIds?: string[];
+        inheritedSkillIds?: string[];
+        inheritedWorkflowIds?: string[];
       }
     | undefined
   >;

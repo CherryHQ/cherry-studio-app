@@ -391,9 +391,13 @@ describe('Composer.Dock', () => {
     // A dock without a tracking cell always follows, and the expansion rides the same keyboard.
     expect(mockExpansion.meta.keyboardTrackingEnabled.get()).toBe(true);
     onRender.mockClear();
+    const layoutNode = () =>
+      renderer!.root
+        .findAllByProps({ pointerEvents: 'box-none' })
+        .find((node) => typeof node.props.onLayout === 'function')!;
     for (const height of [100, 110, 125, 148]) {
       act(() =>
-        renderer!.root.findAllByProps({ pointerEvents: 'box-none' })[0].props.onLayout({
+        layoutNode().props.onLayout({
           nativeEvent: { layout: { height } },
         }),
       );
@@ -426,7 +430,7 @@ describe('Composer.Dock', () => {
     act(() => renderer!.update(renderDock()));
     expect(StyleSheet.flatten(restingBackground().props.style)).toMatchObject({ opacity: 0 });
     act(() =>
-      renderer!.root.findAllByProps({ pointerEvents: 'box-none' })[0].props.onLayout({
+      layoutNode().props.onLayout({
         nativeEvent: { layout: { height: 600 } },
       }),
     );
@@ -583,5 +587,85 @@ describe('Composer.Dock', () => {
     act(() => renderer!.update(renderExtraDock()));
     expect(compactDockHeight.get()).toBe(222);
     expect(contentInset.get()).toBe(222);
+  });
+
+  it('keeps floatingAccessory mounted with zero re-renders and zero background/inset pollution across composer expansion', () => {
+    const compactDockHeight = cell(0);
+    const contentInset = cell(0);
+    const progress = cell(0);
+    const sheetOffset = cell(0);
+    mockExpansion = compactExpansion(progress, {
+      compactDockHeight,
+      contentInset,
+      sheetOffset,
+    });
+    const onFloatingRender = jest.fn();
+    const stableFloatingAccessory = (
+      <Profiler id="floating-accessory" onRender={onFloatingRender}>
+        <View testID="floating-buttons" />
+      </Profiler>
+    );
+    const renderDock = () => (
+      <ComposerDock
+        floatingAccessory={stableFloatingAccessory}
+        layoutMode="expandable-overlay"
+        surface="conversation"
+      >
+        <View testID="editor" />
+      </ComposerDock>
+    );
+
+    act(() => {
+      renderer = create(renderDock());
+    });
+    expect(onFloatingRender).toHaveBeenCalledTimes(1);
+    onFloatingRender.mockClear();
+
+    const floatingWrap = () =>
+      renderer!.root.findByProps({ testID: 'composer-dock-floating-accessory' });
+    // Sits outside the composer surface fade/blur background and passes empty-area taps through.
+    expect(floatingWrap().props.pointerEvents).toBe('box-none');
+    expect(StyleSheet.flatten(floatingWrap().props.style)).toMatchObject({ opacity: 1 });
+    expect(floatingWrap().findAllByProps({ testID: 'composer-dock-fade' })).toHaveLength(0);
+
+    // Measuring the inner composer surface never triggers floatingAccessory re-renders.
+    const layoutNode = () =>
+      renderer!.root
+        .findAllByProps({ pointerEvents: 'box-none' })
+        .find((node) => typeof node.props.onLayout === 'function')!;
+    act(() => {
+      layoutNode().props.onLayout({ nativeEvent: { layout: { height: 112 } } });
+      mockReactions.forEach((reaction) => reaction());
+    });
+    expect(compactDockHeight.get()).toBe(112);
+    expect(contentInset.get()).toBe(112);
+    expect(onFloatingRender).not.toHaveBeenCalled();
+
+    // Expanding fullscreen fades floatingAccessory via restingBackgroundStyle without unmounting or re-rendering it.
+    mockExpansion.state = { isExpanded: true, isPresented: true };
+    sheetOffset.set(180);
+    progress.set(0.5);
+    act(() => renderer!.update(renderDock()));
+    expect(floatingWrap().props.pointerEvents).toBe('none');
+    expect(StyleSheet.flatten(floatingWrap().props.style)).toMatchObject({ opacity: 0.5 });
+
+    sheetOffset.set(0);
+    progress.set(1);
+    act(() => renderer!.update(renderDock()));
+    expect(StyleSheet.flatten(floatingWrap().props.style)).toMatchObject({ opacity: 0 });
+    expect(
+      renderer!.root.findAll(
+        (node) => typeof node.type === 'string' && node.props.testID === 'floating-buttons',
+      ),
+    ).toHaveLength(1);
+    expect(onFloatingRender).not.toHaveBeenCalled();
+
+    // Collapsing back restores floatingAccessory visibility with zero re-renders.
+    mockExpansion.state = { isExpanded: false, isPresented: false };
+    progress.set(0);
+    act(() => renderer!.update(renderDock()));
+    expect(floatingWrap().props.pointerEvents).toBe('box-none');
+    expect(StyleSheet.flatten(floatingWrap().props.style)).toMatchObject({ opacity: 1 });
+    expect(onFloatingRender).not.toHaveBeenCalled();
   });
 });

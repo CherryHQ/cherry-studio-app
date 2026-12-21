@@ -1,71 +1,60 @@
-import * as Haptics from 'expo-haptics';
 import { Platform } from 'react-native';
 
-/**
- * Semantic haptic intents shared by CherryUI controls and product workflows.
- * Callers describe the interaction meaning rather than picking platform styles.
- */
-export type PressHapticIntent = 'selection' | 'light' | 'medium';
-export type HapticIntent = PressHapticIntent | 'success' | 'warning' | 'error';
+import { emitHapticPrimitive, resolveHardwareTier } from './haptics/platform';
+import type {
+  HapticIntent,
+  HapticsHardwareTier,
+  HapticTriggerOptions,
+  PressHapticIntent,
+} from './haptics/policy';
+import { createHapticsController } from './haptics/scheduler';
 
-function androidEffect(intent: HapticIntent, apiLevel: number) {
-  const effects = Haptics.AndroidHaptics;
-  switch (intent) {
-    case 'selection':
-      return apiLevel >= 34 ? effects.Segment_Tick : effects.Clock_Tick;
-    case 'light':
-      return effects.Virtual_Key;
-    case 'medium':
-      return effects.Context_Click;
-    case 'success':
-      return apiLevel >= 30 ? effects.Confirm : undefined;
-    case 'warning':
-    case 'error':
-      return apiLevel >= 30 ? effects.Reject : undefined;
-  }
-}
+export type { HapticIntent, HapticsHardwareTier, HapticTriggerOptions, PressHapticIntent };
 
-function invokeHaptic(intent: HapticIntent): Promise<void> | undefined {
-  if (Platform.OS === 'android') {
-    const effect = androidEffect(intent, Platform.Version);
-    return effect === undefined ? undefined : Haptics.performAndroidHapticsAsync(effect);
-  }
-  if (Platform.OS !== 'ios') return;
-  switch (intent) {
-    case 'selection':
-      return Haptics.selectionAsync();
-    case 'light':
-      return Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    case 'medium':
-      return Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    case 'success':
-      return Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    case 'warning':
-      return Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-    case 'error':
-      return Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-  }
-}
+const defaultController = createHapticsController({
+  emit: emitHapticPrimitive,
+  hasNativeNotificationPatterns: () => Platform.OS === 'ios',
+  resolveTier: resolveHardwareTier,
+});
 
 /**
  * Triggers a semantic haptic on native mobile platforms at the causal frame of
- * an interaction. Silently ignores unsupported environments and hardware errors
- * because visual and accessible cues always stand alone.
+ * an interaction. Respects the user preference toggle, device actuator tier, and
+ * cooldown/rhythm rules, silently ignoring unsupported environments and hardware errors.
  */
-export function triggerHaptic(intent: HapticIntent): void {
-  try {
-    void invokeHaptic(intent)?.catch(() => undefined);
-  } catch {
-    // Unsupported devices or test stubs must never break UI interaction.
-  }
+export function triggerHaptic(intent: HapticIntent, options?: HapticTriggerOptions): void {
+  defaultController.trigger(intent, options);
+}
+
+/** Enables or disables all CherryUI haptics. Disabling immediately cancels in-flight rhythms. */
+export function setHapticsEnabled(enabled: boolean): void {
+  defaultController.setEnabled(enabled);
+}
+
+export function isHapticsEnabled(): boolean {
+  return defaultController.isEnabled();
+}
+
+export function getHapticsHardwareTier(): HapticsHardwareTier {
+  return defaultController.getHardwareTier();
+}
+
+/** Cancels any pending beats from an active multi-beat haptic pattern. */
+export function cancelHaptics(): void {
+  defaultController.cancel();
 }
 
 export const haptics = {
-  selection: () => triggerHaptic('selection'),
-  light: () => triggerHaptic('light'),
+  selection: (options?: HapticTriggerOptions) => triggerHaptic('selection', options),
+  light: (options?: HapticTriggerOptions) => triggerHaptic('light', options),
   medium: () => triggerHaptic('medium'),
+  threshold: () => triggerHaptic('threshold'),
+  send: () => triggerHaptic('send'),
+  complete: () => triggerHaptic('complete'),
+  attention: () => triggerHaptic('attention'),
   success: () => triggerHaptic('success'),
   warning: () => triggerHaptic('warning'),
   error: () => triggerHaptic('error'),
   trigger: triggerHaptic,
+  cancel: cancelHaptics,
 } as const;

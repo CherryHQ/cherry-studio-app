@@ -20,11 +20,13 @@ type Step = {
 
 export function CardHeader({
   title,
+  subtitle,
   meta,
   step,
   collapse,
 }: {
   title: string;
+  subtitle?: string;
   meta?: string;
   step?: Step;
   collapse?: { label: string; onPress: () => void };
@@ -32,6 +34,11 @@ export function CardHeader({
   return (
     <Inline align="start" gap="control" justify="between" size="fixed">
       <View className="min-h-7 min-w-0 flex-1 justify-center">
+        {subtitle ? (
+          <Typography.Caption numberOfLines={1} testID="interaction-dock-subtitle">
+            {subtitle}
+          </Typography.Caption>
+        ) : null}
         <Typography.Body emphasis="medium" numberOfLines={3}>
           {title}
         </Typography.Body>

@@ -5,6 +5,15 @@ const RESPONSE_BODY =
   '{"error":{"err_code":-10003,"param":"thinking.display","message":"Parameter error."}}';
 
 describe('readAiFailureDetail', () => {
+  test('shows the rejected parameter as a separate fact', () => {
+    expect(
+      readAiFailureDetail({
+        source: { layer: 'provider' },
+        context: { statusCode: 400, responseBody: '{"error":{"param":"reasoning_effort"}}' },
+      }).facts,
+    ).toContainEqual({ labelKey: 'chat.errorPart.detail.parameter', value: 'reasoning_effort' });
+  });
+
   test.each(['provider_error', 'runtime_error', undefined])(
     'shows the provider code from an existing snapshot with source code %p',
     (code) => {

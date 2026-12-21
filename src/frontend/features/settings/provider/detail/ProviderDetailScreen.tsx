@@ -13,7 +13,8 @@ import { InlineSearch, useInlineSearch } from '@/frontend/components/InlineSearc
 import { ModelRegistryGate } from '@/frontend/components/ModelRegistry';
 import { withCapability } from '@/frontend/components/Policy';
 import { SelectionToolbar } from '@/frontend/components/Selection';
-import { queryKeys, useBackendModule, useQuery } from '@/frontend/data';
+import { useBackendModule, useQuery } from '@/frontend/data';
+import { enableProvider } from '@/frontend/data/providers/enableProvider';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import type { Model } from '@/shared/data/types/model';
 
@@ -152,21 +153,14 @@ function ProviderDetailSettings({
     () => filterProviderModelsByPurpose(searchedModels, effectiveModelPurpose),
     [effectiveModelPurpose, searchedModels],
   );
-  const management = useProviderModelManagement(providerId, managedModels, listedModels);
+  const management = useProviderModelManagement(managedModels, listedModels);
   const isModelListFiltered = isModelSearchActive || effectiveModelPurpose !== 'all';
   const showsModelPurposeTabs = hasMultipleProviderModelPurposes(modelPurposeCounts);
   const isConfigurationBusy = configuration.value?.isBusy ?? false;
   const handleInlineSyncApplied = useCallback(async () => {
     if (!autoEnable || provider?.isEnabled) return;
     try {
-      await providersModule.enable(providerId);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.providers.detail(providerId) }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.providers.list() }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.providers.page() }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.providers.catalog() }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.models.list() }),
-      ]);
+      await enableProvider(providersModule, queryClient, providerId);
     } catch {
       // Leave provider disabled silently if preconditions remain unmet.
     }

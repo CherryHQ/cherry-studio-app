@@ -127,7 +127,14 @@ function Slice({
   last,
   locked,
   heading,
-}: Children & { first: boolean; last: boolean; locked?: boolean; heading?: boolean }) {
+  overlay = false,
+}: Children & {
+  first: boolean;
+  last: boolean;
+  locked?: boolean;
+  heading?: boolean;
+  overlay?: boolean;
+}) {
   if (locked) {
     const slice = (
       <LockedGroupSlice isFirst={first} isLast={last}>
@@ -139,7 +146,7 @@ function Slice({
   return heading ? (
     <SectionListHeader first={first}>{children}</SectionListHeader>
   ) : (
-    <SectionSlice first={first} last={last}>
+    <SectionSlice first={first} last={last} overlay={overlay}>
       {children}
     </SectionSlice>
   );

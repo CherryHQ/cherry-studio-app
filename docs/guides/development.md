@@ -109,6 +109,7 @@ upstream ships an equivalent.
 | Input link presses with local text-range bounds (native recognizers, emitters, JS and NativeComponent spec) | Product feature | Inline message quotes, #1729 | Not upstream in 1.2.0 | Upstream exposes input link taps and their bounds without intercepting non-link caret taps |
 | Table scrollbar that does not fade | Product customization | #606 | Not upstream | Never, unless the design changes |
 | Generic `linkVariantUtils`, `!TARGET_OS_OSX` guard | Build compatibility | #606 | Not upstream | Upstream builds without them |
+| Android GFM `BlockSlotLayer` `BOX_NONE` pointer events | Bug fix | #2612 | Not upstream in 1.2.0 | Upstream implements `ReactPointerEventsView` returning `PointerEvents.BOX_NONE` on `BlockSlotLayer` so RNGH gestures cancel touches in `EnrichedMarkdownInternalText` |
 
 `scripts/__tests__/enrichedMarkdown*.test.ts` and `patchReapplication.test.ts` guard the installed
 source text, not behavior.
@@ -177,6 +178,16 @@ ordering, cancellation, rearming, pressed feedback, and accessibility activation
 acceptance still owns native arbitration. `gestureHandlerPressablePatch.test.ts` and
 `patchReapplication.test.ts` guard installation and both published entry paths.
 
+### Worklets Bundle Mode Patch
+
+`patches/react-native-worklets@0.13.0.patch` makes the Babel plugin write each generated module
+to a unique temporary file in the same directory, then rename it into place. Identical worklets
+share a filename. When both Gesture Handler entry points emit the same function, a direct rewrite
+can leave Metro reading an empty module and the app calling a missing export at startup.
+
+Remove the patch when the Expo-compatible plugin no longer exposes partial modules to Metro.
+`workletPublication.test.ts` reads the published module during a duplicate write.
+
 ### LegendList User-Drag Scroll Cancellation Patch
 
 `patches/@legendapp__list@3.3.3.patch` cancels queued (`pendingScrollToEnd` / `runWhenReady`) and
@@ -203,9 +214,9 @@ before the download starts, and legacy cleanup of absent files fails for the sam
 The patch preserves canonical path containment and the existing model location. Remove it when
 upstream includes this private storage root. Changes to the patch select
 `expoFilePermissions.test.ts` for the installed source and patch hash in `pnpm test:changed`.
-[Full CI](./testing-and-ci.md#remote-coverage-and-local-exceptions) also checks reapplication.
-Ordinary PR checks skip these tests. Verify first download, cancellation, retry, deletion and
-download after deletion in a new Android package.
+[Ordinary PR checks](./testing-and-ci.md#pull-request-ci) check patch mappings and reapplication.
+The installed-source check runs locally and in full CI. Verify first download, cancellation,
+retry, deletion and download after deletion in a new Android package.
 
 ### Android Fetch Request Body Patch
 

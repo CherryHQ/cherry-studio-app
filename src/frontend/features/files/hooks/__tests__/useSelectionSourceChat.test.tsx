@@ -14,6 +14,7 @@ jest.mock('@/frontend/hooks/agent', () => ({
 
 const agents = {
   'agent-minimal': { id: 'agent-minimal', mode: 'minimal' },
+  'agent-pure': { id: 'agent-pure', mode: 'pure' },
   'agent-standard': { id: 'agent-standard', mode: 'standard' },
 } as const;
 
@@ -39,9 +40,10 @@ describe('useSelectionSourceChat', () => {
     expect(read({ agentId: 'agent-standard', kind: 'draft' }).returnsToSourceChat).toBe(true);
   });
 
-  it('chooses another Agent when the source chat is minimal, since it rejects documents', () => {
+  it('chooses another Agent when the source chat is minimal or pure, since they reject documents', () => {
     expect(read({ kind: 'session', sessionId: 'session-minimal' }).returnsToSourceChat).toBe(false);
     expect(read({ agentId: 'agent-minimal', kind: 'draft' }).returnsToSourceChat).toBe(false);
+    expect(read({ agentId: 'agent-pure', kind: 'draft' }).returnsToSourceChat).toBe(false);
   });
 
   it('chooses another Agent when the source chat Agent no longer exists', () => {

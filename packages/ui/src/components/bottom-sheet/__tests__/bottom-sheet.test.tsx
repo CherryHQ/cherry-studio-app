@@ -13,9 +13,15 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import { useResolveClassNames } from 'uniwind';
 
 import { BottomSheet, BottomSheetBoundsProvider } from '..';
+import { haptics } from '../../../haptics';
 import { OverlayNavigationProvider, useOverlayNavigation } from '../../portal/overlay-navigation';
 
+jest.mock('../../../haptics', () => ({
+  haptics: { selection: jest.fn(), threshold: jest.fn() },
+}));
+
 let mockBottomSheetProps: Record<string, unknown> = {};
+let mockBottomSheetIndices: unknown[] = [];
 let mockHardwareBackPress: (() => boolean | null | undefined) | undefined;
 const mockAnimatedStyleFactories: (() => object)[] = [];
 
@@ -28,8 +34,9 @@ jest.mock('@swmansion/react-native-bottom-sheet', () => {
   const { View } = jest.requireActual('react-native');
 
   return {
-    ModalBottomSheet: (props: { children: ReactNode }) => {
+    ModalBottomSheet: (props: { children: ReactNode; index?: number }) => {
       mockBottomSheetProps = props;
+      mockBottomSheetIndices.push(props.index);
       return <View>{props.children}</View>;
     },
     programmatic: (value: number) => ({ programmatic: true, value }),
@@ -74,16 +81,35 @@ jest.mock('uniwind', () => ({
 describe('BottomSheet', () => {
   let backHandlerSpy: jest.SpyInstance;
   let animationFrameSpy: jest.SpyInstance;
-  let frames: FrameRequestCallback[];
+  let cancelAnimationFrameSpy: jest.SpyInstance;
+  let frames: Map<number, FrameRequestCallback>;
+  let nextFrameId: number;
   let renderer: ReactTestRenderer | undefined;
+
+  function flushFrames() {
+    const callbacks = [...frames.values()];
+    frames.clear();
+    callbacks.forEach((callback) => callback(0));
+  }
 
   beforeEach(() => {
     jest.mocked(useResolveClassNames).mockClear();
-    frames = [];
+    frames = new Map();
+    nextFrameId = 1;
     animationFrameSpy = jest
       .spyOn(global, 'requestAnimationFrame')
-      .mockImplementation((callback) => frames.push(callback));
+      .mockImplementation((callback) => {
+        const id = nextFrameId++;
+        frames.set(id, callback);
+        return id;
+      });
+    cancelAnimationFrameSpy = jest
+      .spyOn(global, 'cancelAnimationFrame')
+      .mockImplementation((id) => {
+        if (typeof id === 'number') frames.delete(id);
+      });
     mockBottomSheetProps = {};
+    mockBottomSheetIndices = [];
     mockHardwareBackPress = undefined;
     mockAnimatedStyleFactories.length = 0;
     const handlers: (() => boolean | null | undefined)[] = [];
@@ -122,6 +148,7 @@ describe('BottomSheet', () => {
     act(() => renderer?.unmount());
     renderer = undefined;
     animationFrameSpy.mockRestore();
+    cancelAnimationFrameSpy.mockRestore();
     backHandlerSpy.mockRestore();
   });
 
@@ -704,7 +731,7 @@ describe('BottomSheet', () => {
     expect(closeParent).not.toHaveBeenCalled();
     expect(closeChild).toHaveBeenCalledTimes(1);
     expect(childClosed).not.toHaveBeenCalled();
-    act(() => frames.splice(0).forEach((callback) => callback(0)));
+    act(() => flushFrames());
     expect(childClosed).toHaveBeenCalledTimes(1);
   });
 
@@ -963,5 +990,269 @@ describe('BottomSheet', () => {
     act(() => appStateListener?.('background'));
     expect(onClosed).toHaveBeenCalledTimes(1);
     expect(remove).toHaveBeenCalledTimes(1);
+  });
+
+  test('fires onDismissStart synchronously once per user dismissal across close button, back, scrim, and swipe, and skips controlled close', () => {
+    const onClose = jest.fn();
+    const onClosed = jest.fn();
+    const onDismissStart = jest.fn();
+
+    function ControlledDismissSheet({
+      closeOnDismissStart = false,
+    }: {
+      closeOnDismissStart?: boolean;
+    }) {
+      const [open, setOpen] = useState(true);
+      return (
+        <BottomSheet
+          closeAction={{ accessibilityLabel: 'Close' }}
+          onClose={() => {
+            onClose();
+            setOpen(false);
+          }}
+          onClosed={onClosed}
+          onDismissStart={() => {
+            onDismissStart();
+            if (closeOnDismissStart) setOpen(false);
+          }}
+          open={open}
+          size="medium"
+          title="Checkout"
+        >
+          <Text>Body</Text>
+        </BottomSheet>
+      );
+    }
+
+    // 1. Close button fires onDismissStart synchronously before settle; setting open=false avoids double onClose.
+    act(() => {
+      renderer = create(<ControlledDismissSheet closeOnDismissStart />);
+    });
+    act(() => {
+      renderer!.root.findByProps({ accessibilityLabel: 'Close' }).props.onPress();
+    });
+    expect(onDismissStart).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onClosed).not.toHaveBeenCalled();
+    expect(mockBottomSheetProps.index).toBe(0);
+
+    // Native onIndexChange(0) during exit does not fire onDismissStart a second time.
+    act(() => (mockBottomSheetProps.onIndexChange as (index: number) => void)(0));
+    expect(onDismissStart).toHaveBeenCalledTimes(1);
+
+    act(() => (mockBottomSheetProps.onSettle as (index: number) => void)(0));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onClosed).toHaveBeenCalledTimes(1);
+
+    // 2. Swipe-down gesture (onIndexChange(0)) fires onDismissStart before onSettle(0).
+    onDismissStart.mockClear();
+    onClose.mockClear();
+    onClosed.mockClear();
+    const renderSimple = (open: boolean) => (
+      <BottomSheet
+        closeAction={{ accessibilityLabel: 'Close' }}
+        onClose={onClose}
+        onClosed={onClosed}
+        onDismissStart={onDismissStart}
+        open={open}
+        size="medium"
+        title="Checkout"
+      >
+        <Text>Body</Text>
+      </BottomSheet>
+    );
+    act(() => renderer!.update(renderSimple(true)));
+    act(() => (mockBottomSheetProps.onIndexChange as (index: number) => void)(0));
+    expect(onDismissStart).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    act(() => (mockBottomSheetProps.onSettle as (index: number) => void)(0));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onClosed).toHaveBeenCalledTimes(1);
+
+    // 3. Reopening resets the guard and hardware Back fires onDismissStart synchronously.
+    onDismissStart.mockClear();
+    onClose.mockClear();
+    onClosed.mockClear();
+    act(() => renderer!.update(renderSimple(false)));
+    act(() => renderer!.update(renderSimple(true)));
+    act(() => {
+      expect(mockHardwareBackPress?.()).toBe(true);
+    });
+    expect(onDismissStart).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    act(() => (mockBottomSheetProps.onSettle as (index: number) => void)(0));
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    // 4. Scrim backdrop press fires onDismissStart synchronously.
+    onDismissStart.mockClear();
+    onClose.mockClear();
+    act(() => renderer!.update(renderSimple(false)));
+    act(() => renderer!.update(renderSimple(true)));
+    const scrim = renderer!.root.find(
+      (node) =>
+        node.props.accessible === false &&
+        node.props.importantForAccessibility === 'no-hide-descendants' &&
+        typeof node.props.onPress === 'function',
+    );
+    act(() => scrim.props.onPress());
+    expect(onDismissStart).toHaveBeenCalledTimes(1);
+    act(() => (mockBottomSheetProps.onSettle as (index: number) => void)(0));
+
+    // 5. Controlled close does NOT fire onDismissStart, even if native emits onIndexChange(0).
+    onDismissStart.mockClear();
+    onClose.mockClear();
+    onClosed.mockClear();
+    act(() => renderer!.update(renderSimple(false)));
+    act(() => renderer!.update(renderSimple(true)));
+    act(() => renderer!.update(renderSimple(false)));
+    act(() => (mockBottomSheetProps.onIndexChange as (index: number) => void)(0));
+    act(() => (mockBottomSheetProps.onSettle as (index: number) => void)(0));
+    expect(onDismissStart).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onClosed).toHaveBeenCalledTimes(1);
+  });
+
+  test('re-asserts a controlled close if a gesture rebound emits a non-zero index mid-close', () => {
+    const onClose = jest.fn();
+    const onClosed = jest.fn();
+    const onSizeChange = jest.fn();
+    let navigation!: ReturnType<typeof useOverlayNavigation>;
+
+    function ReboundSheet({ open }: { open: boolean }) {
+      const controller = useOverlayNavigation();
+      useLayoutEffect(() => {
+        navigation = controller;
+      }, [controller]);
+      return (
+        <BottomSheet
+          onClose={onClose}
+          onClosed={onClosed}
+          onSizeChange={onSizeChange}
+          open={open}
+          size="medium"
+          sizes={['medium', 'full']}
+          title="Checkout"
+        >
+          <Text>Body</Text>
+        </BottomSheet>
+      );
+    }
+
+    const tree = (open: boolean) => (
+      <OverlayNavigationProvider>
+        <ReboundSheet open={open} />
+      </OverlayNavigationProvider>
+    );
+
+    act(() => {
+      renderer = create(tree(true));
+    });
+    expect(mockBottomSheetProps.index).toBe(1);
+
+    mockBottomSheetIndices = [];
+    act(() => renderer!.update(tree(false)));
+    expect(mockBottomSheetProps.index).toBe(0);
+    expect(mockBottomSheetIndices).toEqual([0]);
+
+    // Gesture release rebounds back to index 1 during controlled close:
+    // React commits 1 (matching native targetIndex) then re-commits 0 on the next frame so native snaps closed again.
+    act(() => (mockBottomSheetProps.onIndexChange as (index: number) => void)(1));
+    expect(mockBottomSheetIndices).toEqual([0, 1]);
+    expect(mockBottomSheetProps.index).toBe(1);
+    expect(onSizeChange).not.toHaveBeenCalled();
+
+    act(() => flushFrames());
+    expect(mockBottomSheetIndices).toEqual([0, 1, 0]);
+    expect(mockBottomSheetProps.index).toBe(0);
+    expect(onSizeChange).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onClosed).not.toHaveBeenCalled();
+
+    // A stale settle from the rebound does not close or fire onClosed.
+    act(() => (mockBottomSheetProps.onSettle as (index: number) => void)(1));
+    expect(onClosed).not.toHaveBeenCalled();
+    expect(navigation.hasOverlays()).toBe(true);
+
+    // Final settle at 0 completes the controlled close exactly once.
+    act(() => (mockBottomSheetProps.onSettle as (index: number) => void)(0));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onClosed).toHaveBeenCalledTimes(1);
+    expect(navigation.hasOverlays()).toBe(false);
+
+    // Reopening before the re-close frame fires cancels the re-close and keeps the sheet open.
+    act(() => renderer!.update(tree(true)));
+    act(() => renderer!.update(tree(false)));
+    act(() => (mockBottomSheetProps.onIndexChange as (index: number) => void)(1));
+    act(() => renderer!.update(tree(true)));
+    act(() => flushFrames());
+    expect(mockBottomSheetProps.index).toBe(1);
+    expect(onClosed).toHaveBeenCalledTimes(1);
+  });
+
+  test('triggers threshold haptics only on interactive swipe-down dismissal and selection on detent change', () => {
+    jest.mocked(haptics.threshold).mockClear();
+    jest.mocked(haptics.selection).mockClear();
+    const onClose = jest.fn();
+
+    act(() => {
+      renderer = create(
+        <BottomSheet
+          closeAction={{ accessibilityLabel: 'Close' }}
+          onClose={onClose}
+          open
+          sizes={['medium', 'full']}
+          title="Models"
+        >
+          <Text>Body</Text>
+        </BottomSheet>,
+      );
+    });
+
+    // Interactive resize detent snap fires selection haptic.
+    act(() => (mockBottomSheetProps.onIndexChange as (index: number) => void)(2));
+    expect(haptics.selection).toHaveBeenCalledTimes(1);
+    expect(haptics.threshold).not.toHaveBeenCalled();
+
+    // Interactive swipe-down crossing CLOSED_INDEX fires threshold haptic once.
+    act(() => (mockBottomSheetProps.onIndexChange as (index: number) => void)(0));
+    expect(haptics.threshold).toHaveBeenCalledTimes(1);
+
+    // Duplicate exit callback does not fire a second threshold haptic.
+    act(() => (mockBottomSheetProps.onIndexChange as (index: number) => void)(0));
+    expect(haptics.threshold).toHaveBeenCalledTimes(1);
+
+    act(() => (mockBottomSheetProps.onSettle as (index: number) => void)(0));
+
+    // Close button press calls dismiss() before native index change -> no threshold haptic.
+    jest.mocked(haptics.threshold).mockClear();
+    act(() => {
+      renderer!.update(
+        <BottomSheet
+          closeAction={{ accessibilityLabel: 'Close' }}
+          onClose={onClose}
+          open={false}
+          sizes={['medium', 'full']}
+          title="Models"
+        >
+          <Text>Body</Text>
+        </BottomSheet>,
+      );
+      renderer!.update(
+        <BottomSheet
+          closeAction={{ accessibilityLabel: 'Close' }}
+          onClose={onClose}
+          open
+          sizes={['medium', 'full']}
+          title="Models"
+        >
+          <Text>Body</Text>
+        </BottomSheet>,
+      );
+    });
+    act(() => {
+      renderer!.root.findByProps({ accessibilityLabel: 'Close' }).props.onPress();
+    });
+    act(() => (mockBottomSheetProps.onIndexChange as (index: number) => void)(0));
+    expect(haptics.threshold).not.toHaveBeenCalled();
   });
 });

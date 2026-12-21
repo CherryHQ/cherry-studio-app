@@ -59,6 +59,7 @@ export const BUILT_IN_TOOL_TITLE_KEYS = {
   list_skill_files: 'skills.activity.listFiles',
   read_skill_file: 'chat.builtinTool.file.read',
   agent_set_avatar: 'chat.agentTool.update',
+  avatar_pack: 'chat.builtinTool.media.packAvatar',
   agent_list_mcp_servers: 'chat.agentTool.get',
   agent_set_mcp_binding: 'chat.agentTool.update',
   agent_create: 'chat.agentTool.create',

@@ -12,7 +12,9 @@ export const avatarMetrics = {
   directory: 32,
   featured: 48,
   detail: 56,
-  mirror: { width: 64, height: 64 },
+  preview: 96,
+  mirror: { width: 52, height: 52 },
+  namePill: { minHeight: 36, minWidth: 64, maxWidth: 180, mirrorOverlap: 10 },
   menu: { image: 36, ring: 42 },
   account: { image: 40, ring: 48 },
 } as const;

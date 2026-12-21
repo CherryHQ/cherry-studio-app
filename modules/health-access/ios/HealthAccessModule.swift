@@ -30,9 +30,9 @@ public class HealthAccessModule: Module {
       for type in readTypes where type.requiresPerObjectAuthorization() {
         try await self.withAuthorizationPresenter {
           try await self.store.requestPerObjectReadAuthorization(for: type, predicate: nil)
+          // Record the completed selection, never a read grant, independently of UIKit dismissal.
+          UserDefaults.standard.set(true, forKey: self.requestedKey(type))
         }
-        // This flag records that the selection sheet completed, never a read grant.
-        UserDefaults.standard.set(true, forKey: self.requestedKey(type))
       }
       return try await self.getStatuses(types)
     }
@@ -69,8 +69,9 @@ public class HealthAccessModule: Module {
   private func withAuthorizationPresenter(
     _ operation: @MainActor () async throws -> Void
   ) async throws {
+    try Task.checkCancellation()
     guard let presenter = appContext?.utilities?.currentViewController(),
-      presenter.viewIfLoaded?.window != nil
+      presenter.viewIfLoaded?.window != nil, presenter.presentedViewController == nil
     else { throw HealthDataException("No visible view controller for health authorization") }
     store.authorizationViewControllerPresenter = presenter
     defer { store.authorizationViewControllerPresenter = nil }
@@ -83,16 +84,19 @@ public class HealthAccessModule: Module {
       result = .failure(error)
     }
 
-    // HealthKit can complete before its sheet finishes dismissing. Keep the presenter alive and
-    // the system-prompt queue occupied until UIKit removes the sheet, including after errors.
-    while presenter.presentedViewController != nil {
-      await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(16)) {
-          continuation.resume()
+    // HealthKit may finish before UIKit. Only bound the trailing dismissal, never the decision.
+    if let sheet = presenter.presentedViewController {
+      let deadline = ContinuousClock.now + .seconds(2)
+      while presenter.presentedViewController === sheet {
+        if ContinuousClock.now >= deadline {
+          try result.get()
+          throw HealthDataException("Health authorization sheet did not finish dismissing")
         }
+        try await Task.sleep(for: .milliseconds(16))
       }
     }
     try result.get()
+    try Task.checkCancellation()
   }
 
   private func getStatuses(_ types: [HealthTypeRecord]) async throws -> [String: [String: Any]] {

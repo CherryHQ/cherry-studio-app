@@ -57,19 +57,24 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
     [parts, message.data.citationSources, isStreamingMarkdown],
   );
 
-  const { boundaries, body, files, process } = useMemo(() => partitionMessageParts(parts), [parts]);
+  const { boundaries, body, dispatches, files, process } = useMemo(
+    () => partitionMessageParts(parts),
+    [parts],
+  );
   const processItems = process.map(({ index, part }) => ({
     index,
     key: getMessagePartKey(message, part, index),
     part,
   }));
-  const hasContent = boundaries.length > 0 || body.length > 0 || process.length > 0;
+  const hasContent =
+    boundaries.length > 0 || body.length > 0 || dispatches.length > 0 || process.length > 0;
   // Initial connection feedback ends when the reply has visible content, including process.
   const isWaitingForResponse = message.role === 'assistant' && isStreaming && !hasContent;
   const isStoppedWithoutAnswer =
     message.role === 'assistant' &&
     message.status === 'paused' &&
     body.length === 0 &&
+    dispatches.length === 0 &&
     files.length === 0;
   const showSources =
     isSettled &&
@@ -161,13 +166,34 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
               {searchSuggestionViews}
             </>
           )}
-          {/* Downloadable files collect in the footer once the answer settles.
+          {/* Downloadable files and completed desktop task dispatches collect in the message footer.
         Images stay in the body as soon as their file part arrives. */}
-          {isSettled && files.length > 0 ? (
-            <GeneratedFileStrip
-              parts={files}
-              partKeys={files.map((part) => getMessagePartKey(message, part, parts.indexOf(part)))}
-            />
+          {(isSettled && files.length > 0) || dispatches.length > 0 ? (
+            <ContentStack gap="compact">
+              {isSettled && files.length > 0 ? (
+                <GeneratedFileStrip
+                  parts={files}
+                  partKeys={files.map((part) =>
+                    getMessagePartKey(message, part, parts.indexOf(part)),
+                  )}
+                />
+              ) : null}
+              {dispatches.map((item) => {
+                const partId = getMessagePartKey(message, item.part, item.index);
+                return (
+                  <MessagePartRenderer
+                    isStreaming={isStreaming}
+                    key={`part:${partId}`}
+                    messageId={message.id}
+                    part={item.part}
+                    partId={partId}
+                    sessionId={message.agentSessionId}
+                    renderMode={renderMode}
+                    resolvedText={citations.textByPartIndex.get(item.index)}
+                  />
+                );
+              })}
+            </ContentStack>
           ) : null}
         </ContentStack>
       ) : null}

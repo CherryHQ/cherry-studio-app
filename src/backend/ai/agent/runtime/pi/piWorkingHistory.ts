@@ -112,8 +112,9 @@ export async function fitWorkingPiEntries(
 export function createWorkingPiEntries(
   request: PiConversationInput & { contextCheckpoint: RuntimeContextCheckpoint | null },
   model: Pick<Model<Api>, 'api' | 'id' | 'provider' | 'input'>,
+  options?: { rawMedia?: boolean },
 ): EntryDraft[] {
-  const conversation = toPiConversation(request, model);
+  const conversation = toPiConversation(request, model, options);
   const checkpoint = request.contextCheckpoint;
   const working = readPiContextCheckpoint(checkpoint?.payload);
   if (working)
@@ -227,6 +228,7 @@ function stripStaleCheckpointUsage(messages: readonly Message[]): Message[] {
 export function createPiContextCheckpointFromView(
   anchorTurnId: string,
   view: Pick<ContextView, 'head' | 'entries' | 'contributions' | 'messages'>,
+  options?: { promptMode?: 'managed' | 'raw' },
 ): RuntimeContextCheckpoint | null {
   if (!view.head || (!CompactionEntry.is(view.head) && !ResetEntry.is(view.head))) return null;
   let messages: readonly Message[] = view.messages;
@@ -247,7 +249,7 @@ export function createPiContextCheckpointFromView(
       );
     }
   }
-  return createPiContextCheckpoint(anchorTurnId, messages);
+  return createPiContextCheckpoint(anchorTurnId, messages, options);
 }
 
 function historyEntry(message: Message): EntryDraft {
@@ -268,12 +270,16 @@ const CHECKPOINT_KIND = 'pi-durable-context-v1';
 export const MAX_PI_CONTEXT_CHECKPOINT_BYTES = 1024 * 1024;
 const OMITTED_CHECKPOINT_IMAGE_NOTE = '[Image attachment omitted from saved context checkpoint.]';
 
-function serializeCheckpointMessages(messages: readonly Message[]): {
+function serializeCheckpointMessages(
+  messages: readonly Message[],
+  promptMode?: 'managed' | 'raw',
+): {
   serialized: string;
   byteLength: number;
 } {
   const serialized = JSON.stringify({
     kind: CHECKPOINT_KIND,
+    ...(promptMode === 'raw' ? { promptMode: 'raw' } : {}),
     messages,
   });
   return {
@@ -329,16 +335,18 @@ function stripInlineImages(messages: readonly Message[]): Message[] {
 export function createPiContextCheckpoint(
   anchorTurnId: string,
   messages: readonly Message[],
+  options?: { promptMode?: 'managed' | 'raw' },
 ): RuntimeContextCheckpoint | null {
+  const promptMode = options?.promptMode;
   let candidate: Message[] = messages.filter((message) => message.role !== 'system');
-  let encoded = serializeCheckpointMessages(candidate);
+  let encoded = serializeCheckpointMessages(candidate, promptMode);
   if (encoded.byteLength > MAX_PI_CONTEXT_CHECKPOINT_BYTES) {
     candidate = stripNonWebDiagnostics(candidate);
-    encoded = serializeCheckpointMessages(candidate);
+    encoded = serializeCheckpointMessages(candidate, promptMode);
   }
   if (encoded.byteLength > MAX_PI_CONTEXT_CHECKPOINT_BYTES) {
     candidate = stripInlineImages(candidate);
-    encoded = serializeCheckpointMessages(candidate);
+    encoded = serializeCheckpointMessages(candidate, promptMode);
   }
   // Never truncate a signed block, individual message, or unsummarized turn; skip safely so the
   // anchorTurnId contract stays exact and any earlier valid checkpoint remains intact.
@@ -352,6 +360,26 @@ export function createPiContextCheckpoint(
     return null;
   }
   return { version: 1, anchorTurnId, payload: JSON.parse(encoded.serialized) as RuntimeJsonValue };
+}
+
+/** Checkpoints capture mode-specific user media envelopes and cannot cross managed/raw modes. */
+export function isPiContextCheckpointCompatible(
+  checkpoint: RuntimeContextCheckpoint,
+  promptMode: 'managed' | 'raw',
+): boolean {
+  const payload = checkpoint.payload;
+  if (
+    payload &&
+    typeof payload === 'object' &&
+    !Array.isArray(payload) &&
+    'kind' in payload &&
+    payload.kind === CHECKPOINT_KIND
+  ) {
+    const savedPromptMode = payload.promptMode === 'raw' ? 'raw' : 'managed';
+    return savedPromptMode === promptMode;
+  }
+  // Legacy summary checkpoints were only created in managed modes.
+  return promptMode === 'managed';
 }
 
 function readPiContextCheckpoint(payload: unknown): Message[] | null {

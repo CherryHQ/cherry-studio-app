@@ -368,13 +368,15 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
           menuItems={menuItems}
           movable={canMove}
           renderOverlay={() => (
-            <ProviderListRow
-              isEnabled={item.isEnabled}
-              isPending={item.isPending}
-              onOpen={openProvider}
-              onToggle={toggleProviderEnabled}
-              provider={item.provider}
-            />
+            <DirectoryList.Slice first={item.isFirst} last={item.isLast} overlay>
+              <ProviderListRow
+                isEnabled={item.isEnabled}
+                isPending={item.isPending}
+                onOpen={openProvider}
+                onToggle={toggleProviderEnabled}
+                provider={item.provider}
+              />
+            </DirectoryList.Slice>
           )}
         >
           <ProviderSortableSlice

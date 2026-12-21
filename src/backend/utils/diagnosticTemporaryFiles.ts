@@ -12,6 +12,11 @@ function temporaryRoot(): Directory {
   return currentRoot;
 }
 
+/** The active JS runtime's diagnostic temporary root URI, if created in this session. */
+export function getActiveDiagnosticTemporaryRootUri(): string | undefined {
+  return currentRoot?.uri;
+}
+
 /** One JS runtime owns a parent; host replacement or concurrent capture keeps the same owner. */
 export function createDiagnosticTemporaryDirectory(id: string): Directory {
   const directory = new Directory(temporaryRoot(), id);

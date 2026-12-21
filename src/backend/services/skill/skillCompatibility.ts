@@ -12,7 +12,7 @@
 import type { BuiltInToolCapabilityId } from '@/shared/data/types/builtInTool';
 import type { SkillLimitations, SkillManifestEntry, SkillProfile } from '@/shared/data/types/skill';
 
-import type { SkillFrontmatter } from './skillPackage';
+import { decodeUtf8, parseSkillEntry, type SkillFrontmatter } from './skillPackage';
 
 /**
  * Desktop tool names packages declare in `allowed-tools`, with the built-in
@@ -74,4 +74,33 @@ export function evaluateSkillLimitations(pkg: {
       (name) => APP_TOOL_FOR_DECLARED_NAME.get(name) === null,
     ),
   };
+}
+
+/** The exact text charged for a load, including package requirements and app limitations. */
+export function formatSkillInstructions(bytes: Uint8Array | null, limitations: SkillLimitations) {
+  const text = bytes ? decodeUtf8(bytes) : null;
+  if (text === null) return null;
+  const parsed = parseSkillEntry(text);
+  if (!parsed || !('body' in parsed)) return null;
+  const compatibility = parsed.frontmatter.compatibility;
+  const { declaredTools } = deriveSkillProfile(parsed);
+  const { scripts, unavailableTools } = limitations;
+  return [
+    typeof compatibility === 'string' && compatibility.trim()
+      ? `Package environment requirements (not verified): ${compatibility.trim()}`
+      : '',
+    declaredTools.length
+      ? `Tools declared by this Skill: ${declaredTools.join(', ')}. Use their currently offered definitions; discover plugin tools when needed. This declaration does not enable tools or bypass approval.`
+      : '',
+    // A count, not the paths: this text shares the instruction budget with the body.
+    scripts.length
+      ? `This app cannot run scripts. The ${scripts.length} script file(s) in this package can only be read.`
+      : '',
+    unavailableTools.length
+      ? `The package declares tools this app does not provide: ${unavailableTools.join(', ')}.`
+      : '',
+    parsed.body.trim(),
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 }

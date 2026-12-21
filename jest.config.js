@@ -91,6 +91,9 @@ module.exports = {
     '^@cherrystudio/universal/(.*)$': '<rootDir>/packages/universal/src/$1',
     '^@cherrystudio/mcp-app-webview$': '<rootDir>/packages/mcp-app-webview/src/index.ts',
     '^@cherrystudio/ai-runtime/(.*)$': '<rootDir>/packages/ai-runtime/src/$1/index.ts',
+    '^@cherrystudio/avatar-motion/cache$':
+      '<rootDir>/packages/avatar-motion/src/runtime/posterCache.ts',
+    '^@cherrystudio/avatar-motion/(.*)$': '<rootDir>/packages/avatar-motion/src/$1/index.ts',
     '^@shared/(.*)$': '<rootDir>/packages/universal/src/$1',
     '^@/assets/(.*)$': '<rootDir>/assets/$1',
     '^@/(.*)$': '<rootDir>/src/$1',
@@ -101,6 +104,7 @@ module.exports = {
   // only matches `.[jt]sx?$`, so `.mjs` needs its own babel-jest entry.
   transform: {
     '\\.mjs$': 'babel-jest',
+    '[/\\\\]packages[/\\\\]mobile-skills[/\\\\]skills[/\\\\].+\\.(md|txt)$': 'babel-jest',
   },
   transformIgnorePatterns: [
     // `fractional-indexing`, `remend`, `standard-navigation`, and `uuid` are ESM-only, so

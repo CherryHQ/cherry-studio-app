@@ -77,6 +77,23 @@ describe('MCP App authorization and invocation', () => {
     expect(state.connection.invoke).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps consent mandatory for arguments the local validator cannot resolve', async () => {
+    const state = fixture();
+    state.tools[1]!.inputSchema = { type: 'object', properties: { title: { $ref: '#/missing' } } };
+    await expect(state.call()).resolves.toEqual({ content: [] });
+    expect(state.requestConsent).toHaveBeenCalledTimes(1);
+    expect(state.connection.invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects wrong field types before requesting consent', async () => {
+    const state = fixture();
+    await expect(
+      state.access.call(state.reference, 'write', { title: 42 }, new AbortController().signal),
+    ).rejects.toMatchObject({ code: 'mcp_tool_unavailable' });
+    expect(state.requestConsent).not.toHaveBeenCalled();
+    expect(state.connection.invoke).not.toHaveBeenCalled();
+  });
+
   it('does not invoke when permission changes while consent is pending', async () => {
     const state = fixture();
     state.requestConsent.mockImplementation(async () => {

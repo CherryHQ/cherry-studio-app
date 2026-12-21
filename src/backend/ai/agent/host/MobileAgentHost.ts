@@ -7,8 +7,8 @@ import {
   ServicePhase,
 } from '@/backend/core/lifecycle';
 import type { BackgroundReplyLifecycle } from '@/backend/services/backgroundReply';
+import type { AgentSkillWorkflow } from '@/backend/services/skill';
 import type { AgentEvent, AgentProtocol } from '@/shared/contracts/agent';
-import type { SkillsModule } from '@/shared/contracts/skills';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import type { AgentRuntime } from '../runtime';
@@ -57,7 +57,7 @@ export class MobileAgentHost extends BaseService implements AgentProtocol {
   }
 
   /** Bootstrap supplies the same workflow used by the library UI before accepting turns. */
-  configureSkills(workflow: SkillsModule): void {
+  configureSkills(workflow: AgentSkillWorkflow): void {
     this.host.configureSkills(workflow);
   }
 

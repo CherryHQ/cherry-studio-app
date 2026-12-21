@@ -85,11 +85,35 @@ export const CloudPlanMonthlyAllowanceSchema = z.object({
 
 export type CloudPlanMonthlyAllowance = z.infer<typeof CloudPlanMonthlyAllowanceSchema>;
 
+export const CloudPlanIntroOfferSchema = z
+  .object({
+    currency: z.string().regex(/^[A-Za-z]{3}$/),
+    first_cycle_amount_fen: z.number().int().positive(),
+    recurring_amount_fen: z.number().int().positive(),
+    discounted_cycles: z.number().int().positive(),
+    offer_version: z.string().trim().min(1).max(64),
+  })
+  .refine((offer) => offer.first_cycle_amount_fen <= offer.recurring_amount_fen);
+
+export type CloudPlanIntroOffer = z.infer<typeof CloudPlanIntroOfferSchema>;
+
 export const PlanSchema = z.object({
   id: z.string().min(1),
   display_name: z.string(),
   is_free: z.boolean(),
   purchase_available: z.boolean().optional(),
+  intro_offer: CloudPlanIntroOfferSchema.nullish()
+    .catch(undefined)
+    .transform((value) => value ?? undefined)
+    .optional(),
+  pending_purchase_id: z
+    .string()
+    .trim()
+    .pipe(z.uuid())
+    .nullish()
+    .catch(undefined)
+    .transform((value) => value ?? undefined)
+    .optional(),
   models: z
     .array(
       z.object({
@@ -142,24 +166,26 @@ export const CloudPublicPlansSchema = z
   .transform(({ measured_at, plans }) => ({
     measured_at,
     entitlements: [] as z.output<typeof CloudPlansSchema>['entitlements'],
-    available_plans: plans.map((plan) => ({
-      ...plan,
-      models: plan.models?.map((model) => {
-        const allowance = model.monthly_allowance;
-        if (
-          allowance &&
-          allowance.measurement_kind === 'money' &&
-          allowance.display_limit_units === undefined &&
-          allowance.limit_units > 0
-        ) {
-          return {
-            ...model,
-            monthly_allowance: { ...allowance, display_limit_units: allowance.limit_units },
-          };
-        }
-        return model;
+    available_plans: plans.map(
+      ({ intro_offer: _introOffer, pending_purchase_id: _pendingPurchaseId, ...plan }) => ({
+        ...plan,
+        models: plan.models?.map((model) => {
+          const allowance = model.monthly_allowance;
+          if (
+            allowance &&
+            allowance.measurement_kind === 'money' &&
+            allowance.display_limit_units === undefined &&
+            allowance.limit_units > 0
+          ) {
+            return {
+              ...model,
+              monthly_allowance: { ...allowance, display_limit_units: allowance.limit_units },
+            };
+          }
+          return model;
+        }),
       }),
-    })),
+    ),
   }));
 export const CloudAccountSchema = z.object({
   measured_at: z.iso.datetime(),

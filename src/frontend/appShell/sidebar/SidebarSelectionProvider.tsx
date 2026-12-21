@@ -45,6 +45,22 @@ type SidebarSelection = SelectionStore & {
 
 const SidebarSelectionContext = createContext<SidebarSelection | null>(null);
 
+function SidebarSelectionPresenceObserver({
+  store,
+  isSelecting,
+}: {
+  store: SelectionStore;
+  isSelecting: boolean;
+}) {
+  const isVisible = useSidebarPresence() !== 'closed';
+  useEffect(() => {
+    if (!isVisible) store.exit();
+  }, [isVisible, store]);
+  // A permanent sidebar stays mounted under routes the chat pushes, which keep back for themselves.
+  useFocusedBackPress(() => store.exit(), isVisible && isSelecting);
+  return null;
+}
+
 export function SidebarSelectionProvider({
   children,
   scope,
@@ -53,7 +69,6 @@ export function SidebarSelectionProvider({
   const { t } = useTranslation();
   const { alert } = useAlert();
   const { toast } = useToast();
-  const isVisible = useSidebarPresence() !== 'closed';
   const isSelecting = useSelectionSnapshot(store, (state) => state.isSelecting);
   const progress = useSelectionProgress(isSelecting);
 
@@ -61,11 +76,6 @@ export function SidebarSelectionProvider({
   useEffect(() => {
     store.exit();
   }, [scope, store]);
-  useEffect(() => {
-    if (!isVisible) store.exit();
-  }, [isVisible, store]);
-  // A permanent sidebar stays mounted under routes the chat pushes, which keep back for themselves.
-  useFocusedBackPress(() => store.exit(), isVisible && isSelecting);
 
   const requestDelete = useCallback(() => {
     const state = store.getSnapshot();
@@ -165,7 +175,12 @@ export function SidebarSelectionProvider({
     () => ({ ...store, progress, requestDelete }),
     [store, progress, requestDelete],
   );
-  return <SidebarSelectionContext value={value}>{children}</SidebarSelectionContext>;
+  return (
+    <SidebarSelectionContext value={value}>
+      <SidebarSelectionPresenceObserver isSelecting={isSelecting} store={store} />
+      {children}
+    </SidebarSelectionContext>
+  );
 }
 
 export function useSidebarSelection() {

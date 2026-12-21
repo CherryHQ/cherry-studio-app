@@ -72,7 +72,7 @@ jobs:
           if [[ "$mode" == "full" ]]; then
             node scripts/changedChecks.ts plan --full --github-outputs
           else
-            node scripts/changedChecks.ts plan --base HEAD^1 --head HEAD --no-tests --github-outputs
+            node scripts/changedChecks.ts plan --base HEAD^1 --head HEAD --contracts-only --github-outputs
           fi
 
   test:
@@ -108,7 +108,7 @@ jobs:
           if [[ "$PLAN_MODE" == "full" ]]; then
             node scripts/changedChecks.ts test --full
           else
-            node scripts/changedChecks.ts test --base HEAD^1 --head HEAD
+            node scripts/changedChecks.ts test --base HEAD^1 --head HEAD --contracts-only
           fi
 
   typecheck:

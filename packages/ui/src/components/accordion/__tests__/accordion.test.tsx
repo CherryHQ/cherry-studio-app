@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { Accordion } from '../accordion';
@@ -10,39 +10,48 @@ jest.mock('../../../motion-preferences', () => ({
   useLiveReducedMotion: () => false,
 }));
 
-jest.mock('react-native-reanimated', () => {
-  const { View: MockView } = jest.requireActual('react-native');
-  return {
-    __esModule: true,
-    default: { View: MockView },
-    Easing: { bezier: () => 'bezier', linear: 'linear' },
-    ReduceMotion: { Never: 'never' },
-    useAnimatedStyle: (factory: () => object) => factory(),
-    useSharedValue: (initial: number) => {
-      let current = initial;
-      return {
-        get: () => current,
-        set: (next: number) => {
-          current = next;
-        },
-      };
-    },
-    withSpring: (target: number) => target,
-  };
-});
-
 jest.mock('../../../haptics', () => ({
   haptics: {
     selection: () => mockSelectionHaptic(),
   },
 }));
 
-jest.mock('../../surface', () => {
+jest.mock('../../button/use-button-reduced-motion', () => ({
+  useButtonReducedMotion: () => false,
+}));
+
+jest.mock('react-native-reanimated', () => {
   const React = jest.requireActual('react');
   const { View: NativeView } = jest.requireActual('react-native');
+
+  const useSharedValue = (initialValue: number) => {
+    const ref = React.useRef(null) as {
+      current: { get: () => number; set: (next: number) => void; value: number } | null;
+    };
+    ref.current ??= {
+      get() {
+        return this.value;
+      },
+      set(next: number) {
+        this.value = next;
+      },
+      value: initialValue,
+    };
+    return ref.current;
+  };
+
   return {
-    Surface: ({ children, ...props }: { children?: ReactNode }) =>
-      React.createElement(NativeView, props, children),
+    __esModule: true,
+    default: {
+      View: ({ children, ...props }: { children?: ReactNode }) =>
+        React.createElement(NativeView, props, children),
+    },
+    Easing: { bezier: () => 'bezier', linear: 'linear' },
+    ReduceMotion: { Never: 'never' },
+    useAnimatedStyle: (factory: () => object) => factory(),
+    useSharedValue,
+    withSpring: (value: number) => value,
+    withTiming: (value: number) => value,
   };
 });
 
@@ -221,16 +230,40 @@ describe('Accordion', () => {
     });
     expect(mockSelectionHaptic).not.toHaveBeenCalled();
 
-    // Switching to item B collapses item A while preserving trigger mount identity and full-fill glass backdrop geometry.
+    // Switching to item B collapses item A while preserving trigger mount identity and card styling without chrome surfaces.
     act(() => {
       triggerB().props.onPress();
     });
     expect(mockSelectionHaptic).toHaveBeenCalledTimes(1);
     expect(renderer!.root.findByProps({ testID: 'stateful-label' }).props.children).toBe('mount:1');
     expect(mountCount).toBe(1);
+    const itemA = renderer!.root.find(
+      (node) => node.type === View && node.props.testID === 'item-a',
+    );
+    expect(itemA.findAll((node) => node.props.tone === 'chrome')).toHaveLength(0);
+    expect(itemA.props.className).toContain('bg-card');
+    expect(itemA.props.className).toContain('rounded-2xl');
+    expect(itemA.props.className).toContain('shadow-xs');
+    expect(itemA.props.className).not.toContain('overflow-hidden');
     expect(
-      renderer!.root.findByProps({ testID: 'item-a' }).find((node) => node.props.tone === 'chrome')
-        .props.style,
-    ).toBe(StyleSheet.absoluteFill);
+      itemA.findAll(
+        (node) =>
+          node.type === View &&
+          node !== itemA &&
+          typeof node.props.className === 'string' &&
+          node.props.className.includes('overflow-hidden'),
+      ),
+    ).toHaveLength(1);
+
+    const collapsedHighlight = triggerA().props.children({ pressed: true });
+    expect(triggerA().props.className).toContain('p-1.5');
+    expect(collapsedHighlight.props.className).toContain('rounded-lg');
+    expect(collapsedHighlight.props.className).toContain('border-continuous');
+    expect(collapsedHighlight.props.className).toContain('bg-secondary/60');
+
+    const expandedHighlight = triggerB().props.children({ pressed: true });
+    expect(expandedHighlight.props.className).toContain('rounded-xl');
+    expect(expandedHighlight.props.className).toContain('border-continuous');
+    expect(expandedHighlight.props.className).toContain('bg-secondary/60');
   });
 });

@@ -1,6 +1,6 @@
-import { Button, Offer, Tabs, Typography, Usage } from '@cherrystudio/ui/components';
+import { Button, Offer, Order, Tabs, Typography, Usage } from '@cherrystudio/ui/components';
 import { ContentStack, Inline, avatarMetrics } from '@cherrystudio/ui/layout';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { ModelAvatar } from '@/frontend/components/Avatar';
@@ -26,7 +26,15 @@ import type { SubscriptionSheetRequest } from './subscriptionSheetStore';
 
 export type SubscriptionSheetActionProps = Readonly<{
   primaryCtaLabel?: string;
-  checkoutPanel?: { body: ReactNode; footer?: ReactNode };
+  offerBadge?: string;
+  canResumePendingOrder?: boolean;
+  checkoutScopeKey?: string;
+  checkoutPanel?: {
+    title: string;
+    onDismiss: () => void;
+    body: ReactNode;
+    footer?: ReactNode;
+  };
   region?: string;
   storeChannel?: CloudStoreProvider;
   allowPlanPriceFallback?: boolean;
@@ -80,8 +88,10 @@ export function SubscriptionSheet({
     featuredAvailablePlan ??
     availablePaidPlans[0];
   const actionPlan = isSubscribed ? activePlan : selectedPlan;
-  const actionProps =
-    typeof providedActions === 'function' ? providedActions(actionPlan) : providedActions;
+  const actionProps = useMemo(
+    () => (typeof providedActions === 'function' ? providedActions(actionPlan) : providedActions),
+    [actionPlan, providedActions],
+  );
   const planTitle = actionPlan?.display_name ?? CLOUD_PROVIDER_NAME;
   const language = i18n.resolvedLanguage ?? i18n.language;
   const expiryTime = summary.activeExpiresAt ? Date.parse(summary.activeExpiresAt) : NaN;
@@ -95,7 +105,7 @@ export function SubscriptionSheet({
     (!request.modelId || selectedPlan?.models?.some((model) => model.id === request.modelId))
       ? t('cloud.sheet.unlockModelSubtitle', { model: request.modelName })
       : undefined;
-  const badge = display?.badge;
+  const badge = (!isSubscribed ? actionProps?.offerBadge : undefined) ?? display?.badge;
   const highlights = display?.highlights ?? [];
   const price =
     (!actionProps?.storeChannel || actionProps?.allowPlanPriceFallback) &&
@@ -110,6 +120,41 @@ export function SubscriptionSheet({
     !isSubscribed && !contextualSubtitle ? actionProps?.storeDescription : undefined;
   const hasAllowance = summary.planAllowanceGroups.length > 0;
   const checkout = actionProps?.checkoutPanel;
+  const checkoutScopeKey = actionProps?.checkoutScopeKey;
+  const [checkoutExit, setCheckoutExit] = useState<{
+    request: SubscriptionSheetRequest | null;
+    scopeKey: string | undefined;
+    panel: NonNullable<SubscriptionSheetActionProps['checkoutPanel']>;
+    settled: boolean;
+  }>();
+  const canRetainClosingCheckout = Boolean(
+    checkoutExit &&
+    !checkoutExit.settled &&
+    checkoutExit.request === request &&
+    checkoutExit.scopeKey === checkoutScopeKey &&
+    !actionProps?.requiresSignIn,
+  );
+  if (
+    checkout &&
+    (checkoutExit?.request !== request ||
+      checkoutExit.scopeKey !== checkoutScopeKey ||
+      checkoutExit.panel !== checkout)
+  ) {
+    setCheckoutExit({ request, scopeKey: checkoutScopeKey, panel: checkout, settled: false });
+  } else if (!checkout && checkoutExit && !canRetainClosingCheckout) {
+    setCheckoutExit(undefined);
+  }
+  const presentedCheckout =
+    checkout ?? (canRetainClosingCheckout ? checkoutExit?.panel : undefined);
+  const isCheckoutPresented = Boolean(presentedCheckout);
+  const dismissedCheckoutRef = useRef<NonNullable<
+    SubscriptionSheetActionProps['checkoutPanel']
+  > | null>(null);
+  const dismissPresentedCheckout = () => {
+    if (!presentedCheckout || dismissedCheckoutRef.current === presentedCheckout) return;
+    dismissedCheckoutRef.current = presentedCheckout;
+    presentedCheckout.onDismiss();
+  };
   const hasModelAllowance = summary.planAllowanceGroups.some((group) =>
     group.models.some((model) => model.allowance !== undefined),
   );
@@ -129,16 +174,16 @@ export function SubscriptionSheet({
     : undefined;
 
   return (
-    <Offer
-      title={t('cloud.subscription')}
-      close={{ label: t('common.close'), onPress: onClose, testID: 'subscription-page-close' }}
-      footer={
-        checkout ? (
-          checkout.footer
-        ) : (
+    <>
+      <Offer
+        inert={isCheckoutPresented}
+        title={t('cloud.subscription')}
+        close={{ label: t('common.close'), onPress: onClose, testID: 'subscription-page-close' }}
+        footer={
           <SubscriptionSheetFooter
             actionProps={actionProps}
             agreed={entry.agreed}
+            inert={isCheckoutPresented}
             isSubscribed={isSubscribed}
             onToggleAgreement={() =>
               setEntry((current) => ({ ...current, agreed: !current.agreed }))
@@ -148,59 +193,77 @@ export function SubscriptionSheet({
             priceLabel={resolvedPriceLabel}
             subscriptionTermsUrl={subscriptionTermsUrl}
           />
-        )
-      }
-    >
-      {checkout ? (
-        checkout.body
-      ) : (
-        <>
-          {!isSubscribed && availablePaidPlans.length > 1 ? (
-            <Tabs
-              variant="segmented"
-              items={availablePaidPlans.map((plan) => ({
-                value: plan.id,
-                label: plan.display_name,
-              }))}
-              value={selectedPlan?.id ?? availablePaidPlans[0].id}
-              onValueChange={(planId) => {
-                if (controlledPlanId === undefined) setEntry({ ...entry, planId });
-                onSelectPlan?.(planId);
-              }}
-            />
-          ) : null}
-
-          <Offer.Title
-            title={planTitle}
-            badge={badge}
-            price={resolvedPriceLabel}
-            activeLabel={
-              isSubscribed
-                ? expiryDate
-                  ? t('cloud.sheet.activeUntil', { date: expiryDate })
-                  : t('cloud.sheet.activeStatus')
-                : undefined
-            }
-            subtitle={contextualSubtitle}
-            description={storeDescription}
+        }
+      >
+        {!isSubscribed && availablePaidPlans.length > 1 ? (
+          <Tabs
+            variant="segmented"
+            items={availablePaidPlans.map((plan) => ({
+              value: plan.id,
+              label: plan.display_name,
+              disabled: isCheckoutPresented,
+            }))}
+            value={selectedPlan?.id ?? availablePaidPlans[0].id}
+            onValueChange={(planId) => {
+              if (isCheckoutPresented) return;
+              if (controlledPlanId === undefined) setEntry({ ...entry, planId });
+              onSelectPlan?.(planId);
+            }}
           />
-          {highlights.length > 0 || hasAllowance ? (
-            <ContentStack gap="page">
-              {highlights.length > 0 ? <Offer.Highlights items={highlights} /> : null}
-              {hasAllowance ? (
-                <ContentStack gap="panel">
-                  <PlanAllowanceList groups={summary.planAllowanceGroups} />
-                  <PlanAllowanceNotes
-                    groups={summary.planAllowanceGroups}
-                    quotaDetailsUrl={quotaDetailsUrl}
-                  />
-                </ContentStack>
-              ) : null}
-            </ContentStack>
-          ) : null}
-        </>
-      )}
-    </Offer>
+        ) : null}
+
+        <Offer.Title
+          title={planTitle}
+          badge={badge}
+          price={resolvedPriceLabel}
+          activeLabel={
+            isSubscribed
+              ? expiryDate
+                ? t('cloud.sheet.activeUntil', { date: expiryDate })
+                : t('cloud.sheet.activeStatus')
+              : undefined
+          }
+          subtitle={contextualSubtitle}
+          description={storeDescription}
+        />
+        {highlights.length > 0 || hasAllowance ? (
+          <ContentStack gap="page">
+            {highlights.length > 0 ? <Offer.Highlights items={highlights} /> : null}
+            {hasAllowance ? (
+              <ContentStack gap="panel">
+                <PlanAllowanceList groups={summary.planAllowanceGroups} />
+                <PlanAllowanceNotes
+                  groups={summary.planAllowanceGroups}
+                  inert={isCheckoutPresented}
+                  quotaDetailsUrl={quotaDetailsUrl}
+                />
+              </ContentStack>
+            ) : null}
+          </ContentStack>
+        ) : null}
+      </Offer>
+      {presentedCheckout ? (
+        <Order.Sheet
+          closeLabel={t('common.close')}
+          footer={presentedCheckout.footer}
+          onClose={dismissPresentedCheckout}
+          onClosed={() => {
+            if (dismissedCheckoutRef.current === presentedCheckout) {
+              dismissedCheckoutRef.current = null;
+            }
+            setCheckoutExit((current) =>
+              current?.panel === presentedCheckout ? { ...current, settled: true } : current,
+            );
+          }}
+          onDismissStart={dismissPresentedCheckout}
+          open={Boolean(checkout)}
+          testID="alipay-checkout-sheet"
+          title={presentedCheckout.title}
+        >
+          {presentedCheckout.body}
+        </Order.Sheet>
+      ) : null}
+    </>
   );
 }
 
@@ -313,9 +376,11 @@ function PlanAllowanceList({ groups }: { groups: readonly CloudPlanAllowanceGrou
 
 function PlanAllowanceNotes({
   groups,
+  inert = false,
   quotaDetailsUrl,
 }: {
   groups: readonly CloudPlanAllowanceGroup[];
+  inert?: boolean;
   quotaDetailsUrl?: string;
 }) {
   const { t } = useTranslation();
@@ -328,7 +393,7 @@ function PlanAllowanceNotes({
       tone="default"
       underline
       onPress={() => {
-        if (quotaDetailsUrl) void openExternalUrl(quotaDetailsUrl);
+        if (!inert && quotaDetailsUrl) void openExternalUrl(quotaDetailsUrl);
       }}
       testID={withTestId ? 'subscription-quota-details-link' : undefined}
     />
@@ -361,6 +426,7 @@ function PlanAllowanceNotes({
 function SubscriptionSheetFooter({
   actionProps,
   agreed,
+  inert = false,
   isSubscribed,
   onToggleAgreement,
   planTitle,
@@ -370,6 +436,7 @@ function SubscriptionSheetFooter({
 }: {
   actionProps?: SubscriptionSheetActionProps;
   agreed: boolean;
+  inert?: boolean;
   isSubscribed: boolean;
   onToggleAgreement: () => void;
   planTitle: string;
@@ -380,9 +447,11 @@ function SubscriptionSheetFooter({
   const { t } = useTranslation();
   const showPrimary = !isSubscribed || Boolean(actionProps?.onPrimaryAction);
   const actionsBusy = Boolean(actionProps?.isPrimaryBusy || actionProps?.isRestoreBusy);
-  const showAgreement = !isSubscribed && !actionProps?.requiresSignIn;
+  const showAgreement =
+    !isSubscribed && !actionProps?.requiresSignIn && !actionProps?.canResumePendingOrder;
   const requiresAgreement = showAgreement && !actionProps?.canRetryStoreProducts;
   const isPrimaryDisabled = Boolean(
+    inert ||
     actionProps?.isPrimaryDisabled ||
     actionProps?.isBillingLoading ||
     actionsBusy ||
@@ -405,7 +474,9 @@ function SubscriptionSheetFooter({
       accessibilityRole="link"
       tone="link"
       underline
-      onPress={() => void openExternalUrl(subscriptionTermsUrl)}
+      onPress={() => {
+        if (!inert) void openExternalUrl(subscriptionTermsUrl);
+      }}
     />
   );
 
@@ -414,12 +485,14 @@ function SubscriptionSheetFooter({
       {showPrimary ? (
         <Button
           disabled={isPrimaryDisabled}
+          focusable={!inert}
           loading={actionProps?.isBillingLoading || actionProps?.isPrimaryBusy}
           onPress={() => {
             if (!isPrimaryDisabled) actionProps?.onPrimaryAction?.(plan);
           }}
           shape="pill"
           size="lg"
+          tabIndex={inert ? -1 : undefined}
           testID="subscription-sheet-primary-cta"
           variant="default"
         >
@@ -441,7 +514,9 @@ function SubscriptionSheetFooter({
                 accessibilityRole="link"
                 tone="link"
                 underline
-                onPress={() => void openExternalUrl(subscriptionTermsUrl)}
+                onPress={() => {
+                  if (!inert) void openExternalUrl(subscriptionTermsUrl);
+                }}
               >
                 {t('cloud.sheet.subscriptionServiceAgreement')}
               </Typography.Span>
@@ -456,7 +531,7 @@ function SubscriptionSheetFooter({
             '',
           )}
           checked={agreed}
-          disabled={actionsBusy}
+          disabled={actionsBusy || inert}
           onPress={onToggleAgreement}
           controlTestID="subscription-agreement-toggle"
         >
@@ -472,7 +547,7 @@ function SubscriptionSheetFooter({
           {onRestore ? (
             <Offer.TextAction
               busy={actionProps?.isRestoreBusy}
-              disabled={actionsBusy}
+              disabled={actionsBusy || inert}
               onPress={onRestore}
               controlTestID="subscription-sheet-restore"
             >
@@ -483,7 +558,7 @@ function SubscriptionSheetFooter({
           {onWebCheckout ? (
             <Offer.TextAction
               role="link"
-              disabled={actionsBusy}
+              disabled={actionsBusy || inert}
               onPress={onWebCheckout}
               controlTestID="subscription-sheet-secondary-cta"
             >

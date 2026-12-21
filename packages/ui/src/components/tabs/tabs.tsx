@@ -299,6 +299,7 @@ function SegmentedTabs<TValue extends string>({
                   layout === 'hug' ? 'px-4' : 'min-w-0 flex-1 px-2',
                 )}
                 disabled={item.disabled}
+                focusable={!item.disabled}
                 hitSlop={{ bottom: 6, top: 6 }}
                 key={item.value}
                 onLayout={
@@ -319,6 +320,7 @@ function SegmentedTabs<TValue extends string>({
                   }
                   onValueChange(item.value);
                 }}
+                tabIndex={item.disabled ? -1 : undefined}
                 testID={item.testID}
               >
                 {item.children !== undefined ? (
@@ -418,9 +420,11 @@ export function Tabs<TValue extends string>(props: TabsProps<TValue>) {
                   : 'border-transparent active:bg-secondary/60'),
             )}
             disabled={item.disabled}
+            focusable={!item.disabled}
             hitSlop={variant === 'pill' ? { top: 2, bottom: 2 } : { top: 6, bottom: 6 }}
             key={item.value}
             onPress={() => onValueChange(item.value)}
+            tabIndex={item.disabled ? -1 : undefined}
             testID={item.testID}
           >
             {item.children !== undefined ? (

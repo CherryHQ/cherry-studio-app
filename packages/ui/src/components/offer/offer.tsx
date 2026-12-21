@@ -1,6 +1,6 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import type { ReactNode } from 'react';
+import { createContext, type ReactNode, use } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -11,58 +11,73 @@ import { Typography } from '../typography';
 import { Glyph } from '../typography/glyph';
 import { ActiveMark } from './usage';
 
+const OfferInertContext = createContext(false);
+
 type PageProps = {
   children: ReactNode;
   footer?: ReactNode;
+  /** Disables touch, keyboard focus, and assistive-technology access while a covering sheet is presented or closing. */
+  inert?: boolean;
   title: string;
   close: { label: string; onPress: () => void; testID?: string };
 };
-function Page({ children, footer, title, close }: PageProps) {
+function Page({ children, footer, inert = false, title, close }: PageProps) {
   const insets = useSafeAreaInsets();
   return (
-    <View
-      className="flex-1 bg-card dark:bg-background"
-      style={{ paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }}
-    >
-      <View className="w-full max-w-2xl flex-row items-center gap-2 self-center px-4 py-2">
-        <Button
-          accessibilityLabel={close.label}
-          icon={<XIcon />}
-          onPress={close.onPress}
-          shape="pill"
-          size="lg"
-          testID={close.testID}
-          variant="secondary"
-        />
-        <Text
-          accessibilityRole="header"
-          className="min-w-0 flex-1 text-center text-[17px] font-semibold text-foreground"
-          numberOfLines={1}
-        >
-          {title}
-        </Text>
-        <View className="w-12 shrink-0" />
-      </View>
-
-      <ScrollView
-        className="flex-1"
-        contentContainerClassName="w-full max-w-2xl self-center gap-6 px-5 pb-8 pt-4"
-        contentInsetAdjustmentBehavior="never"
+    <OfferInertContext value={inert}>
+      <View
+        accessibilityElementsHidden={inert}
+        className="flex-1 bg-card dark:bg-background"
+        importantForAccessibility={inert ? 'no-hide-descendants' : 'auto'}
+        pointerEvents={inert ? 'none' : 'auto'}
+        style={{ paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }}
       >
-        {children}
-      </ScrollView>
-
-      {footer ? (
-        <View
-          className="bg-card px-5 pt-2 dark:bg-background"
-          style={{ paddingBottom: Math.max(insets.bottom, 12) }}
-        >
-          <View className="w-full max-w-2xl self-center">{footer}</View>
+        <View className="w-full max-w-2xl flex-row items-center gap-2 self-center px-4 py-2">
+          <Button
+            accessibilityLabel={close.label}
+            disabled={inert}
+            focusable={!inert}
+            icon={<XIcon />}
+            onPress={() => {
+              if (!inert) close.onPress();
+            }}
+            shape="pill"
+            size="lg"
+            tabIndex={inert ? -1 : undefined}
+            testID={close.testID}
+            variant="secondary"
+          />
+          <Text
+            accessibilityRole="header"
+            className="min-w-0 flex-1 text-center text-[17px] font-semibold text-foreground"
+            numberOfLines={1}
+          >
+            {title}
+          </Text>
+          <View className="w-12 shrink-0" />
         </View>
-      ) : (
-        <View style={{ height: insets.bottom }} />
-      )}
-    </View>
+
+        <ScrollView
+          className="flex-1"
+          contentContainerClassName="w-full max-w-2xl self-center gap-6 px-5 pb-8 pt-4"
+          contentInsetAdjustmentBehavior="never"
+          scrollEnabled={!inert}
+        >
+          {children}
+        </ScrollView>
+
+        {footer ? (
+          <View
+            className="bg-card px-5 pt-2 dark:bg-background"
+            style={{ paddingBottom: Math.max(insets.bottom, 12) }}
+          >
+            <View className="w-full max-w-2xl self-center">{footer}</View>
+          </View>
+        ) : (
+          <View style={{ height: insets.bottom }} />
+        )}
+      </View>
+    </OfferInertContext>
   );
 }
 
@@ -157,19 +172,25 @@ function Consent({
   accessibilityLabel,
   controlTestID,
 }: ConsentProps) {
+  const inert = use(OfferInertContext);
+  const isDisabled = Boolean(disabled || inert);
   return (
     <Inline gap="compact">
       <Pressable
         accessibilityRole="checkbox"
         accessibilityLabel={accessibilityLabel}
-        accessibilityState={{ checked, disabled }}
+        accessibilityState={{ checked, disabled: isDisabled }}
         className="min-h-11 items-center justify-center px-1 active:opacity-60"
-        disabled={disabled}
+        disabled={isDisabled}
+        focusable={!isDisabled}
         hitSlop={{ left: 6, right: 6 }}
-        onPress={onPress}
+        onPress={() => {
+          if (!isDisabled) onPress();
+        }}
+        tabIndex={isDisabled ? -1 : undefined}
         testID={controlTestID}
       >
-        <SelectionIndicator control="checkbox" disabled={disabled} selected={checked} />
+        <SelectionIndicator control="checkbox" disabled={isDisabled} selected={checked} />
       </Pressable>
       <Typography.Compact fit="fill">{children}</Typography.Compact>
     </Inline>
@@ -197,18 +218,24 @@ function TextAction({
   controlTestID,
   standalone,
 }: TextActionProps) {
+  const inert = use(OfferInertContext);
+  const isDisabled = Boolean(disabled || inert);
   return (
     <Pressable
       accessibilityRole={role}
-      accessibilityState={{ busy, disabled }}
+      accessibilityState={{ busy, disabled: isDisabled }}
       className={
         standalone
           ? 'self-center py-1 active:opacity-60'
           : 'min-h-9 justify-center active:opacity-60'
       }
-      disabled={disabled}
+      disabled={isDisabled}
+      focusable={!isDisabled}
       hitSlop={standalone ? 6 : 4}
-      onPress={onPress}
+      onPress={() => {
+        if (!isDisabled) onPress();
+      }}
+      tabIndex={isDisabled ? -1 : undefined}
       testID={controlTestID}
     >
       <Typography.Caption>{children}</Typography.Caption>

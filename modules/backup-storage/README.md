@@ -9,6 +9,10 @@ clients without it can open the original store but cannot create or restore back
   synchronizes its parent directories. The previous record or the new record is readable.
 - `sealDirectory` synchronizes candidate files and directories before they may be referenced by
   the control record. All paths must remain inside private app storage.
+- `unlinkCacheFile` receives individual path components relative to the native cache directory.
+  It checks parent directories and the regular file without following symbolic links and uses
+  non-recursive removal. It returns the file size on success or null for a missing path.
+  Clients missing this operation keep the cache files and report incomplete cleanup.
 - On Android, `restartAfterRestore` starts a temporary Activity in a separate process, terminates
   the current process, and opens the app in a fresh process. iOS does not expose this method.
 - On Android, `saveToDownloads` copies a private backup archive into the public Downloads directory

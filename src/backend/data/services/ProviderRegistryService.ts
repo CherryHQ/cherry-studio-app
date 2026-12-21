@@ -28,6 +28,7 @@ import {
   REASONING_EFFORT,
   REASONING_FORMAT_PROFILES,
   selectFormatWire,
+  stripVariantQuantDateSuffixes,
 } from '@cherrystudio/provider-registry';
 
 import {
@@ -233,13 +234,22 @@ export function projectRuntimeReasoning(
   };
 }
 
+function normalizeInferenceModelId(modelId: string): string {
+  const atIndex = modelId.lastIndexOf('@');
+  const withoutGateway = atIndex > 0 ? modelId.slice(0, atIndex) : modelId;
+  return /:(?:thinking|nothinking)$/i.test(withoutGateway)
+    ? withoutGateway
+    : stripVariantQuantDateSuffixes(withoutGateway);
+}
+
 export function inferCustomModelReasoning(
   modelId: string,
   profile: ReasoningWireProfile = REASONING_FORMAT_PROFILES['openai-chat'].wire,
   options?: { declaredReasoning?: boolean },
 ): Model['reasoning'] {
-  if (!options?.declaredReasoning && !inferReasoningMembership(modelId)) return undefined;
-  const controls = inferReasoningControls(modelId);
+  const inferenceId = normalizeInferenceModelId(modelId);
+  if (!options?.declaredReasoning && !inferReasoningMembership(inferenceId)) return undefined;
+  const controls = inferReasoningControls(inferenceId);
   if (!controls) return undefined;
   return projectRuntimeReasoning({ controls, ...deriveLegacyReasoningFields(controls) }, profile);
 }
@@ -537,10 +547,11 @@ export class ProviderRegistryService {
             | undefined
         )?.[endpointType]
       : undefined;
+    const inferenceId = normalizeInferenceModelId(fallbackModelId);
     const inferredControls =
-      presetModel?.reasoning || contract?.support || !inferReasoningMembership(fallbackModelId)
+      presetModel?.reasoning || contract?.support || !inferReasoningMembership(inferenceId)
         ? undefined
-        : inferReasoningControls(fallbackModelId);
+        : inferReasoningControls(inferenceId);
     const support =
       mergeReasoningSupport(presetModel?.reasoning, contract?.support) ??
       (inferredControls ? { controls: inferredControls } : undefined);

@@ -19,6 +19,8 @@ public extension BackgroundPressMode {
     switch string {
       case "background":
         self = .background
+      case "dismiss":
+        self = .dismiss
       case "exclusion":
         self = .exclusion
       default:
@@ -33,6 +35,8 @@ public extension BackgroundPressMode {
     switch self {
       case .background:
         return "background"
+      case .dismiss:
+        return "dismiss"
       case .exclusion:
         return "exclusion"
     }

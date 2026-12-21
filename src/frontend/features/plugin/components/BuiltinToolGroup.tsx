@@ -17,7 +17,7 @@ export function BuiltinToolGroup() {
   const providerIds = { fetchUrls: fetchUrlsProviderId, webSearch: webSearchProviderId };
 
   return (
-    <Section testID="plugins-builtin-tools" title={t('plugins.builtinTools.title')}>
+    <Section testID="plugins-builtin-tools">
       {BUILTIN_TOOL_IDS.map((toolId) => {
         const tool = BUILTIN_TOOLS[toolId];
         if (toolId === 'documentParser' || toolId === 'ocr')

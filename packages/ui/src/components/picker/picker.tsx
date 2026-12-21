@@ -7,6 +7,7 @@ import Svg, { Ellipse, Line, Path } from 'react-native-svg';
 import { ContentStack, Inline } from '../../layout/content-stack';
 import { layoutSpacing } from '../../layout/spacing';
 import { cn, useThemeColor } from '../../utils';
+import { pressSurface } from '../../utils/press-surface';
 import { Image, type ImageProps } from '../image';
 import { Spinner } from '../loading/spinner';
 import { TactilePressable } from '../tactile-pressable';
@@ -126,7 +127,8 @@ function Option({
       accessibilityRole="button"
       accessibilityState={accessibilityState}
       className={cn(
-        'flex-row items-center gap-3 rounded-xl px-3 py-2 active:bg-secondary-active disabled:opacity-40',
+        'flex-row items-center gap-3 px-3 py-2 active:bg-secondary-active disabled:opacity-40',
+        pressSurface.list.itemRadiusClassName,
         compact ? 'min-h-12' : 'min-h-14',
       )}
       disabled={accessibilityState.disabled}
@@ -238,51 +240,71 @@ function Result({
 }: PickerResultProps) {
   const inset = trailingInset ?? use(PickerInset);
   const compact = density === 'compact';
+  const hasDefaultInset = contentInset === 'default';
+  const outerRightPadding =
+    hasDefaultInset && inset !== undefined
+      ? Math.max(0, Math.min(inset, Math.max(pressSurface.list.insetX, inset - 12)))
+      : undefined;
+  const innerRightPadding =
+    outerRightPadding !== undefined ? Math.max(0, inset! - outerRightPadding) : inset;
+
   return (
     <Pressable
       accessibilityLabel={accessibilityLabel}
       accessibilityRole={multiple ? 'checkbox' : 'button'}
       accessibilityState={multiple ? { checked: selected, disabled } : { selected, disabled }}
       className={cn(
-        'flex-row items-center gap-3 active:bg-secondary-active dark:active:bg-secondary-active/50',
-        compact ? 'min-h-11 py-2' : 'min-h-14 py-2.5',
-        contentInset === 'default' && 'px-5',
-        selected && 'bg-secondary',
+        hasDefaultInset ? pressSurface.list.itemInsetClassName : 'py-0.5',
         disabled && !description && 'opacity-40',
       )}
       disabled={disabled}
       onPress={onPress}
-      style={inset === undefined ? undefined : { paddingRight: inset }}
+      style={outerRightPadding === undefined ? undefined : { paddingRight: outerRightPadding }}
     >
-      <View className={cn('h-6 justify-center', compact ? 'w-6' : 'w-7')}>
-        {renderIcon?.(compact ? 24 : 28)}
-      </View>
-      <ContentStack gap={compact ? 'detail' : 'tight'} size="remaining">
-        <Text
+      {({ pressed }) => (
+        <View
           className={cn(
-            disabled && description ? 'text-muted-foreground' : 'text-foreground',
-            compact ? 'text-sm' : 'text-base',
-            selected ? 'font-semibold' : 'font-medium',
+            'flex-row items-center gap-3',
+            pressSurface.list.itemRadiusClassName,
+            compact ? 'min-h-10 py-1.5' : 'min-h-13 py-2',
+            hasDefaultInset && 'px-3',
+            selected && 'bg-secondary',
+            pressed && 'bg-secondary-active dark:bg-secondary-active/50',
           )}
-          ellipsizeMode="middle"
-          numberOfLines={1}
+          collapsable={false}
+          style={innerRightPadding === undefined ? undefined : { paddingRight: innerRightPadding }}
         >
-          {label}
-        </Text>
-        {description ? (
-          <Typography.Caption numberOfLines={expandDescription ? undefined : 1}>
-            {description}
-          </Typography.Caption>
-        ) : null}
-        {badges ? (
-          <Inline gap="snug" wrap>
-            {badges}
-          </Inline>
-        ) : null}
-      </ContentStack>
-      {trailing ?? (
-        <View className="size-6 shrink-0 items-center justify-center">
-          {multiple || selected ? indicator : null}
+          <View className={cn('h-6 justify-center', compact ? 'w-6' : 'w-7')}>
+            {renderIcon?.(compact ? 24 : 28)}
+          </View>
+          <ContentStack gap={compact ? 'detail' : 'tight'} size="remaining">
+            <Text
+              className={cn(
+                disabled && description ? 'text-muted-foreground' : 'text-foreground',
+                compact ? 'text-sm' : 'text-base',
+                selected ? 'font-semibold' : 'font-medium',
+              )}
+              ellipsizeMode="middle"
+              numberOfLines={1}
+            >
+              {label}
+            </Text>
+            {description ? (
+              <Typography.Caption numberOfLines={expandDescription ? undefined : 1}>
+                {description}
+              </Typography.Caption>
+            ) : null}
+            {badges ? (
+              <Inline gap="snug" wrap>
+                {badges}
+              </Inline>
+            ) : null}
+          </ContentStack>
+          {trailing ?? (
+            <View className="size-6 shrink-0 items-center justify-center">
+              {multiple || selected ? indicator : null}
+            </View>
+          )}
         </View>
       )}
     </Pressable>

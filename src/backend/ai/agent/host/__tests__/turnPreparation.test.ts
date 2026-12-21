@@ -14,6 +14,7 @@ import type { ManagedFileFact, ManagedFileResolver } from '../../resources/manag
 import {
   FakeRuntime,
   type RuntimeConversationConfiguration,
+  type RuntimeMcpNamespace,
   type RuntimeModel,
   type RuntimeTool,
   type RuntimeWebTools,
@@ -27,8 +28,9 @@ import type { SystemCapabilitySource } from '../../tools/builtInToolSource';
 import { createReadFileTool } from '../../tools/readFileTool';
 import type { AgentDefinition } from '../agentDefinitions';
 import type { AgentImageGenerationPlan } from '../agentImageGeneration';
+import { buildAgentSystemPrompt } from '../agentSystemPrompt';
 import type { AgentInferenceModelSnapshot } from '../inferenceSnapshot';
-import type { SkillTurnScope } from '../skillScope';
+import type { SkillTurnEntry, SkillTurnScope } from '../skillScope';
 import {
   prepareDurableTurn,
   prepareInitialTurn,
@@ -463,6 +465,7 @@ describe('turn preparation', () => {
       harness.dependencies.skillWorkflow = {
         search: unavailable,
         searchSkillsSh: unavailable,
+        getBuiltInOffer: unavailable,
         listCherryin: unavailable,
         getCherryin: unavailable,
         popular: unavailable,
@@ -1338,6 +1341,125 @@ describe('turn preparation', () => {
     expect(resolveWebTools).not.toHaveBeenCalled();
   });
 
+  test.each(['preferred', 'fallback', 'disabled'] as const)(
+    'pure mode keeps native web policy (%s), disables external web services, and skips all tool discovery',
+    async (modelTools) => {
+      const harness = createHarness();
+      const getWebTools = jest.fn(async () => [tool('web_search', 'auto')]);
+      const resolveSkills = jest.fn();
+      harness.dependencies.systemCapabilities.getWebTools = getWebTools;
+      harness.dependencies.skills = { resolve: resolveSkills };
+      harness.dependencies.webTools = async () => ({
+        modelTools,
+        clientSearchAvailable: true,
+        clientFetchAvailable: true,
+      });
+      harness.getAgent.mockResolvedValue({ ...AGENT, mode: 'pure' });
+
+      const plan = await prepareTurn(
+        harness.dependencies,
+        textInput(),
+        new AbortController().signal,
+      );
+      expect(plan.tools).toEqual([]);
+      expect(plan.webTools).toEqual({
+        modelTools,
+        clientSearchAvailable: false,
+        clientFetchAvailable: false,
+      });
+      expect(plan.mcpNamespaces).toEqual([]);
+      expect(plan.pluginGuides).toEqual([]);
+      expect(plan.skills.scope.entries).toEqual([]);
+      expect(plan.subagents).toBeUndefined();
+      expect(getWebTools).not.toHaveBeenCalled();
+      expect(harness.getSystemTools).not.toHaveBeenCalled();
+      expect(harness.resolveRuntimeTools).not.toHaveBeenCalled();
+      expect(resolveSkills).not.toHaveBeenCalled();
+    },
+  );
+
+  test('pure mode rejects Skills, image generation, and mid-turn mode switches across pure boundaries', async () => {
+    const harness = createHarness();
+    harness.getAgent.mockResolvedValue({ ...AGENT, mode: 'pure' });
+    const signal = new AbortController().signal;
+
+    await expect(
+      prepareTurn(
+        harness.dependencies,
+        { ...textInput(), skillIds: ['00000000-0000-4000-8000-000000000124'] },
+        signal,
+      ),
+    ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+
+    await expect(
+      prepareTurn(
+        harness.dependencies,
+        { ...textInput(), imageGeneration: { mode: 'generate', paramValues: {} } },
+        signal,
+      ),
+    ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+
+    await expect(
+      prepareQueuedTurn(harness.dependencies, textInput(), [], ACTIVE_CONFIGURATION, signal),
+    ).rejects.toMatchObject({ view: { code: 'SESSION_BUSY' } });
+
+    const pureConfiguration: RuntimeConversationConfiguration = {
+      ...ACTIVE_CONFIGURATION,
+      promptMode: 'raw',
+      instructions: AGENT.instructions,
+      tools: [],
+      webTools: {
+        modelTools: 'preferred',
+        clientSearchAvailable: false,
+        clientFetchAvailable: false,
+      },
+    };
+    const queued = await prepareQueuedTurn(
+      harness.dependencies,
+      textInput(),
+      [],
+      pureConfiguration,
+      signal,
+    );
+    expect(queued.tools).toEqual([]);
+    expect(queued.webTools).toBe(pureConfiguration.webTools);
+
+    harness.getAgent.mockResolvedValue({ ...AGENT, mode: 'pure', instructions: 'Updated prompt.' });
+    await expect(
+      prepareQueuedTurn(harness.dependencies, textInput(), [], pureConfiguration, signal),
+    ).rejects.toMatchObject({ view: { code: 'SESSION_BUSY' } });
+
+    harness.getAgent.mockResolvedValue({ ...AGENT, mode: 'standard' });
+    await expect(
+      prepareQueuedTurn(harness.dependencies, textInput(), [], pureConfiguration, signal),
+    ).rejects.toMatchObject({ view: { code: 'SESSION_BUSY' } });
+  });
+
+  test('pure mode ignores an incompatible managed checkpoint and replays full history cleanly', async () => {
+    const harness = createHarness();
+    const signal = new AbortController().signal;
+    const managedCheckpoint = {
+      version: 1 as const,
+      anchorTurnId: 'turn-1',
+      payload: { kind: 'pi-durable-context-v1', messages: [] },
+    };
+    harness.getAgent.mockResolvedValue({ ...AGENT, mode: 'pure' });
+    harness.getLatestContextCheckpoint.mockResolvedValue({
+      assistantMessageId: 'assistant-1',
+      checkpoint: managedCheckpoint,
+    });
+    harness.dependencies.runtime = {
+      ...harness.dependencies.runtime,
+      isContextCheckpointCompatible: (_checkpoint, promptMode) => promptMode === 'managed',
+    };
+
+    const plan = await prepareTurn(harness.dependencies, textInput(), signal);
+
+    expect(harness.loadRuntimeTurnContext).toHaveBeenCalledWith(SESSION_ID, null, undefined);
+    expect(plan.runtimeContextCheckpoint).toBeNull();
+    expect(plan.contextTokensStale).toBe(true);
+  });
+
   test('stops at session admission when the session does not exist', async () => {
     const harness = createHarness();
     harness.getSession.mockResolvedValueOnce(null);
@@ -1453,6 +1575,572 @@ describe('Skill turn preparation', () => {
     readInstructions: async () => 'Use a concise outline.',
     readFile: async () => null,
   };
+
+  function suggestionHarness(
+    name = 'cherry-office',
+    choice = 'enable',
+    text = '',
+    skipped = false,
+  ) {
+    const harness = createHarness();
+    const id = '00000000-0000-4000-8000-000000000321';
+    const entry = {
+      ...scope.entries[0],
+      id,
+      name,
+      folderName: name,
+      files: ['SKILL.md', 'references/presentation.md'],
+    };
+    const enabled = jest.fn(async () => true);
+    const claim = jest.fn(async () => true);
+    const getBuiltInOffer = jest.fn(async (_agentId: string, requested: string) =>
+      requested === name
+        ? {
+            id,
+            name,
+            claim,
+            instructionLength: async () => 24,
+            contentHash: entry.contentHash,
+            checkLibrary: true,
+            enable: enabled,
+          }
+        : null,
+    );
+    const ask = jest.fn(async () => ({
+      answers: [{ questionId: name, selectedOptionIds: skipped ? [] : [choice], text, skipped }],
+    }));
+    harness.dependencies.askUser = ask;
+    harness.dependencies.appLanguage = () => 'zh-CN';
+    harness.dependencies.skillWorkflow = { getBuiltInOffer } as unknown as NonNullable<
+      typeof harness.dependencies.skillWorkflow
+    >;
+    harness.dependencies.skills = {
+      resolve: async () =>
+        !enabled.mock.calls.length
+          ? scope
+          : {
+              entries: [entry, ...scope.entries],
+              readInstructions: async () =>
+                name === 'cherry-html'
+                  ? 'Design a standalone HTML file.'
+                  : 'Design an editable deck.',
+              readFile: async () => new TextEncoder().encode('Chart example'),
+            },
+    };
+    harness.getSystemTools.mockResolvedValue(
+      [
+        'run_office_script',
+        'create_presentation',
+        'create_document',
+        'create_workbook',
+        'read_office_content',
+        'inspect_office_file',
+        'edit_document',
+      ].map((name) => ({ ...tool(name, 'auto'), deferred: true })),
+    );
+    const signal = new AbortController().signal;
+    const call = { turnId: 'turn', toolCallId: 'read', signal, input: { skill_id: id } };
+    const prepare = (message = 'Continue.') =>
+      prepareTurn(
+        harness.dependencies,
+        { ...textInput(), parts: [{ type: 'text', text: message }] },
+        signal,
+      );
+    return { ...harness, ask, enabled, id, claim, getBuiltInOffer, call, prepare };
+  }
+
+  test('only deferred Office authoring tools advertise the offer, outside the initial prompt', async () => {
+    const h = suggestionHarness();
+    const plan = await h.prepare();
+    expect(h.claim).not.toHaveBeenCalled();
+    const advertising = plan.tools.filter((tool) => tool.description.includes(h.id));
+    expect(advertising.map((tool) => tool.providerName)).toEqual([
+      'run_office_script',
+      'create_presentation',
+      'create_document',
+      'create_workbook',
+    ]);
+    for (const tool of advertising) {
+      expect(tool.deferred).toBe(true);
+      expect(tool.description).toContain('list_installed_skills');
+      expect(tool.description).toContain(tool.providerName + ' description');
+    }
+    const prompt = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'zh-CN',
+      tools: plan.tools,
+      skills: plan.skills,
+    });
+    expect(prompt).not.toContain(h.id);
+    expect(prompt).not.toContain('Cherry Office');
+  });
+
+  test.each([
+    '帮我用交互卡片比较东站和西站',
+    'Save the trip planner as notes.md',
+    'Summarize https://example.org/report.html',
+    'Explain this snippet:\n```html\n<h1>Title</h1>\n```',
+    'What does <html> mean in XHTML?',
+  ])('keeps HTML out of unrelated file and chat requests: %s', async (message) => {
+    const h = suggestionHarness('cherry-html');
+    h.getSystemTools.mockResolvedValue([tool('write_file', 'auto')]);
+    const plan = await h.prepare(message);
+    expect(h.getBuiltInOffer).not.toHaveBeenCalled();
+    expect(plan.tools.find((tool) => tool.providerName === 'write_file')?.description).toBe(
+      'write_file description',
+    );
+    const load = plan.tools.find((tool) => tool.providerName === 'load_skill')!;
+    expect((await load.execute(h.call)).value).toMatchObject({ status: 'error' });
+    expect(h.ask).not.toHaveBeenCalled();
+  });
+
+  function mixedFileHarness(html = 'available', answer = 'enable') {
+    const h = suggestionHarness('cherry-office', answer);
+    const htmlId = '00000000-0000-4000-8000-000000000322';
+    const htmlClaim = jest.fn(async () => true);
+    const htmlEnable = jest.fn(async () => true);
+    const getBuiltInOffer = h.dependencies.skillWorkflow!.getBuiltInOffer;
+    h.dependencies.skillWorkflow!.getBuiltInOffer = async (agentId, name) => {
+      if (name === 'cherry-office') return getBuiltInOffer(agentId, name);
+      if (html === 'unavailable') throw new Error('Package unavailable');
+      if (html === 'dismissed') return null;
+      return {
+        id: htmlId,
+        name,
+        checkLibrary: false,
+        contentHash: 'html-v1',
+        instructionLength: async () => 30,
+        claim: htmlClaim,
+        enable: htmlEnable,
+      };
+    };
+    const resolve = h.dependencies.skills!.resolve;
+    h.dependencies.skills!.resolve = async (input) => {
+      const current = await resolve(input);
+      if (html !== 'bound' && !htmlEnable.mock.calls.length) return current;
+      return {
+        ...current,
+        readInstructions: async (id) =>
+          id === htmlId ? 'Design a standalone HTML file.' : current.readInstructions(id),
+        entries: [
+          ...current.entries,
+          { ...scope.entries[0], name: 'cherry-html', id: htmlId, contentHash: 'html-v1' },
+        ],
+      };
+    };
+    h.getSystemTools.mockResolvedValue([
+      tool('write_file', html === 'writer denied' ? 'deny' : 'auto'),
+      { ...tool('create_workbook', 'auto'), deferred: true },
+    ]);
+    const htmlCall = { ...h.call, toolCallId: 'html', input: { skill_id: htmlId } };
+    return { ...h, htmlId, htmlCall, htmlClaim, htmlEnable };
+  }
+
+  test.each(['available', 'dismissed', 'bound', 'writer denied', 'unavailable'])(
+    'a source HTML file never masks an Excel deliverable when HTML is %s',
+    async (html) => {
+      const h = mixedFileHarness(html);
+      const { htmlId, htmlClaim, htmlEnable } = h;
+      const plan = await h.prepare('把 report.html 中的表格转成带公式的 .xlsx，只交 Excel。');
+      const workbook = plan.tools.find((tool) => tool.providerName === 'create_workbook')!;
+      expect(workbook.description).toContain(h.id);
+      expect(workbook.description).not.toContain(htmlId);
+      const writer = plan.tools.find((tool) => tool.providerName === 'write_file')!;
+      expect(writer.description).not.toContain(h.id);
+      expect(writer.description.includes(htmlId)).toBe(html === 'available');
+      const load = plan.tools.find((tool) => tool.providerName === 'load_skill')!;
+      expect(h.ask).not.toHaveBeenCalled();
+      const result = await load.execute(h.call);
+      expect(result.value).toMatchObject({ activation: { name: 'cherry-office', skillId: h.id } });
+      expect(h.ask).toHaveBeenCalledTimes(1);
+      expect(htmlClaim).not.toHaveBeenCalled();
+      expect(htmlEnable).not.toHaveBeenCalled();
+    },
+  );
+
+  test('an unfit HTML entry does not consume the one question available for a fitting Office entry', async () => {
+    const h = mixedFileHarness();
+    const plan = await h.prepare('Export the sheet as HTML and Excel.');
+    const budget = plan.skills.live!.budget;
+    budget.set('first', { contentHash: 'one', characters: 24_000 });
+    budget.set('second', { contentHash: 'two', characters: 23_975 });
+    const load = plan.tools.find((tool) => tool.providerName === 'load_skill')!;
+    expect((await load.execute(h.htmlCall)).value).toMatchObject({
+      status: 'error',
+      message: expect.stringContaining('budget'),
+    });
+    expect(h.htmlClaim).not.toHaveBeenCalled();
+    expect((await load.execute(h.call)).instructions?.text).toContain('Design an editable deck.');
+    expect(h.ask).toHaveBeenCalledTimes(1);
+  });
+
+  test.each(['cherry-office', 'cherry-html'])(
+    'concurrent format requests only ask once and bind the first confirmed output (%s)',
+    async (first) => {
+      const h = mixedFileHarness();
+      const plan = await h.prepare('Export the sheet as HTML and Excel.');
+      const load = plan.tools.find((tool) => tool.providerName === 'load_skill')!;
+      const officeFirst = first === 'cherry-office';
+      h.ask.mockResolvedValueOnce({
+        answers: [{ questionId: first, selectedOptionIds: ['enable'], text: '', skipped: false }],
+      });
+      const calls = officeFirst ? [h.call, h.htmlCall] : [h.htmlCall, h.call];
+      const [accepted, other] = await Promise.all(calls.map((call) => load.execute(call)));
+      expect(accepted.value).toMatchObject({ activation: { name: first } });
+      expect(accepted.instructions?.text).toContain(
+        officeFirst ? 'Design an editable deck.' : 'Design a standalone HTML file.',
+      );
+      expect(other.value).toMatchObject({ status: 'skipped' });
+      expect(other.value).not.toHaveProperty('answers');
+      expect(other.instructions).toBeUndefined();
+      expect(h.ask).toHaveBeenCalledTimes(1);
+      expect(h.enabled).toHaveBeenCalledTimes(officeFirst ? 1 : 0);
+      expect(h.htmlEnable).toHaveBeenCalledTimes(officeFirst ? 0 : 1);
+      expect(h.claim).toHaveBeenCalledTimes(officeFirst ? 1 : 0);
+      expect(h.htmlClaim).toHaveBeenCalledTimes(officeFirst ? 0 : 1);
+    },
+  );
+
+  test('two prepared plans for the same live request share the one user question', async () => {
+    const h = mixedFileHarness('available', 'continue');
+    const input = {
+      ...textInput(),
+      parts: [{ type: 'text' as const, text: 'Create Excel and HTML files' }],
+    };
+    const first = await prepareDurableTurn(h.dependencies, input, [], h.call.signal);
+    const second = await prepareDurableTurn(h.dependencies, input, [], h.call.signal, {
+      recovering: true,
+      liveSkills: first.skills.live,
+    });
+    expect(second.tools.find((tool) => tool.providerName === 'write_file')?.description).toContain(
+      h.htmlId,
+    );
+    const [office, html] = [first, second].map((plan) =>
+      plan.tools.find((tool) => tool.providerName === 'load_skill')!,
+    );
+    await Promise.all([office.execute(h.call), html.execute(h.htmlCall)]);
+    expect(h.ask).toHaveBeenCalledTimes(1);
+    expect(h.claim.mock.calls.length + h.htmlClaim.mock.calls.length).toBe(1);
+    expect(h.enabled).not.toHaveBeenCalled();
+    expect(h.htmlEnable).not.toHaveBeenCalled();
+  });
+
+  test('declining one format cannot prompt for another, even after refreshing the live turn', async () => {
+    const h = mixedFileHarness('available', 'continue');
+    const input = {
+      ...textInput(),
+      parts: [{ type: 'text' as const, text: 'Create an Excel and HTML report' }],
+    };
+    const first = await prepareDurableTurn(h.dependencies, input, [], h.call.signal);
+    const load = first.tools.find((tool) => tool.providerName === 'load_skill')!;
+    expect((await load.execute(h.call)).value).toMatchObject({ status: 'skipped' });
+    expect((await load.execute(h.htmlCall)).value).toMatchObject({ status: 'skipped' });
+    const refreshed = await prepareDurableTurn(h.dependencies, input, [], h.call.signal, {
+      recovering: true,
+      liveSkills: first.skills.live,
+    });
+    const second = refreshed.tools.find((tool) => tool.providerName === 'load_skill')!;
+    expect((await second.execute(h.htmlCall)).instructions).toBeUndefined();
+    expect(h.ask).toHaveBeenCalledTimes(1);
+    expect(h.htmlClaim).not.toHaveBeenCalled();
+    expect(h.htmlEnable).not.toHaveBeenCalled();
+    expect(h.enabled).not.toHaveBeenCalled();
+  });
+
+  test('keeps HTML out of read-only and write-denied turns', async () => {
+    const h = suggestionHarness('cherry-html');
+    h.getSystemTools.mockResolvedValue([
+      tool('write_file', 'deny'),
+      tool('read_file', 'auto'),
+      tool('edit_file', 'auto'),
+      { ...tool('create_presentation', 'auto'), deferred: true },
+    ]);
+    const plan = await h.prepare('Create a portable HTML file');
+    expect(h.getBuiltInOffer).not.toHaveBeenCalledWith(AGENT_ID, 'cherry-html');
+    expect(plan.tools.some((tool) => tool.description.includes(h.id))).toBe(false);
+  });
+
+  test.each(['帮我保存为单文件HTML网页', 'Create report.HTML', 'Save a web deck as slides.htm'])(
+    'advertises one HTML option on the writer, then loads only after confirmation: %s',
+    async (message) => {
+      const h = suggestionHarness('cherry-html');
+      h.getSystemTools.mockResolvedValue([
+        tool('write_file', 'auto'),
+        tool('edit_file', 'auto'),
+        { ...tool('create_presentation', 'auto'), deferred: true },
+      ]);
+      const plan = await h.prepare(message);
+      expect(h.getBuiltInOffer).toHaveBeenCalledWith(AGENT_ID, 'cherry-html');
+      const advertising = plan.tools.filter((tool) => tool.description.includes(h.id));
+      expect(advertising.map((tool) => tool.providerName)).toEqual(['write_file']);
+      expect(advertising[0].description).toContain('Cherry HTML');
+      expect(advertising[0].description).toContain(
+        'Skip chat cards, code examples and explanations',
+      );
+      expect(advertising[0].description).toContain('list_installed_skills');
+      expect(h.claim).not.toHaveBeenCalled();
+      expect(h.ask).not.toHaveBeenCalled();
+      expect(plan.skills.scope.entries).toEqual(scope.entries);
+      const load = plan.tools.find((tool) => tool.providerName === 'load_skill')!;
+      const result = await load.execute(h.call);
+      expect(h.ask).toHaveBeenCalledWith(
+        expect.objectContaining({
+          questions: [
+            expect.objectContaining({
+              id: 'cherry-html',
+              question: expect.stringContaining('Cherry HTML'),
+            }),
+          ],
+        }),
+        expect.anything(),
+      );
+      expect(h.enabled).toHaveBeenCalledTimes(1);
+      expect(result.instructions?.text).toContain('Design a standalone HTML file.');
+      expect(result.value).toMatchObject({ activation: { name: 'cherry-html', skillId: h.id } });
+    },
+  );
+
+  test('declining HTML leaves the original writer, input and approval policy intact', async () => {
+    const h = suggestionHarness('cherry-html', 'continue');
+    const writer = { ...tool('write_file', 'ask'), autoApprovalEligible: false };
+    h.getSystemTools.mockResolvedValue([writer]);
+    const plan = await h.prepare('Save an HTML report and a CSV file');
+    const load = plan.tools.find((tool) => tool.providerName === 'load_skill')!;
+    expect((await load.execute(h.call)).value).toMatchObject({ status: 'skipped' });
+    const offered = plan.tools.find((tool) => tool.providerName === 'write_file')!;
+    expect(offered.description).toContain('Consider the optional Cherry HTML Skill only');
+    expect(offered.description).toContain(writer.description);
+    expect(offered.execute).toBe(writer.execute);
+    expect(offered.inputSchema).toBe(writer.inputSchema);
+    expect(offered.approval).toBe('ask');
+    expect(h.enabled).not.toHaveBeenCalled();
+  });
+
+  test('an Office answer cannot authorize HTML', async () => {
+    const h = suggestionHarness('cherry-html');
+    h.getSystemTools.mockResolvedValue([tool('write_file', 'auto')]);
+    h.ask.mockResolvedValueOnce({
+      answers: [
+        { questionId: 'cherry-office', selectedOptionIds: ['enable'], text: '', skipped: false },
+      ],
+    });
+    const plan = await h.prepare('Create a standalone HTML file');
+    const load = plan.tools.find((tool) => tool.providerName === 'load_skill')!;
+    expect((await load.execute(h.call)).value).toMatchObject({ status: 'skipped' });
+    expect(h.enabled).not.toHaveBeenCalled();
+    expect(plan.skills.scope.entries).toEqual(scope.entries);
+  });
+
+  test('a confirmed offer binds only this Agent, adds a normal receipt and opens resources in this turn', async () => {
+    const h = suggestionHarness();
+    const plan = await h.prepare();
+    const load = plan.tools.find((tool) => tool.providerName === 'load_skill')!;
+    expect(h.getBuiltInOffer).toHaveBeenCalledWith(AGENT_ID, 'cherry-office');
+    expect(h.ask).not.toHaveBeenCalled();
+    expect(plan.skills.scope.entries).toEqual(scope.entries);
+    const read = plan.tools.find((tool) => tool.providerName === 'read_skill_file')!;
+    const resource = { ...h.call, input: { ...h.call.input, path: 'references/presentation.md' } };
+    expect((await read.execute(resource)).value).toMatchObject({ status: 'error' });
+    const [result] = await Promise.all([load.execute(h.call), load.execute(h.call)]);
+    expect(h.ask).toHaveBeenCalledTimes(1);
+    expect(h.ask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        questions: [
+          expect.objectContaining({
+            id: 'cherry-office',
+            question: expect.stringContaining('启用'),
+          }),
+        ],
+      }),
+      expect.objectContaining({ turnId: 'turn' }),
+    );
+    expect(h.enabled).toHaveBeenCalledTimes(1);
+    expect(result.instructions?.text).toContain('Design an editable deck.');
+    expect(result.value).toMatchObject({
+      activation: { skillId: h.id, origin: 'automatic', contentHash: 'accepted' },
+    });
+    expect((await read.execute(resource)).value).toMatchObject({
+      status: 'ok',
+      text: 'Chart example',
+    });
+    expect(plan.skills.scope.entries).toHaveLength(2);
+    await load.execute(h.call);
+    expect(h.ask).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    ['continue', '', false],
+    ['enable', 'only once', false],
+    ['enable', '', true],
+  ] as const)(
+    'continues without binding on an unconfirmed answer (%s, %s, %s)',
+    async (choice, text, skipped) => {
+      const h = suggestionHarness('cherry-office', choice, text, skipped);
+      const plan = await h.prepare();
+      const load = plan.tools.find((tool) => tool.providerName === 'load_skill')!;
+      for (let n = 0; n < 2; n++) {
+        const result = await load.execute(h.call);
+        expect(result.value).toMatchObject({ status: 'skipped' });
+        expect(result.instructions).toBeUndefined();
+      }
+      expect(h.ask).toHaveBeenCalledTimes(1);
+      expect(h.enabled).not.toHaveBeenCalled();
+      expect(plan.skills.scope.entries).toEqual(scope.entries);
+    },
+  );
+
+  test.each([
+    'disabled tool',
+    'explicit',
+    'live child',
+    'stored child',
+    'recovery',
+    'missing library',
+  ] as const)('does not offer or bind Cherry Office on an ineligible turn (%s)', async (reason) => {
+    const h = suggestionHarness();
+    if (reason === 'disabled tool')
+      h.getSystemTools.mockResolvedValue([
+        { ...tool('run_office_script', 'deny'), deferred: true },
+      ]);
+    if (reason === 'live child')
+      h.dependencies.inheritedTask = () => ({
+        fork: false,
+        parentId: 'parent',
+        originId: 'original',
+      });
+    if (reason === 'stored child')
+      h.dependencies.store = {
+        ...h.dependencies.store,
+        subagents: { parentId: async () => 'parent' },
+      };
+    if (reason === 'missing library')
+      h.getBuiltInOffer.mockRejectedValueOnce(new Error('unavailable'));
+    const plan = await prepareDurableTurn(
+      h.dependencies,
+      {
+        ...textInput(),
+        ...(reason === 'explicit' ? { skillIds: [skillId] } : {}),
+      },
+      [],
+      h.call.signal,
+      { recovering: reason === 'recovery' },
+    );
+    const load = plan.tools.find((tool) => tool.providerName === 'load_skill')!;
+    expect(plan.tools.some((tool) => tool.description.includes(h.id))).toBe(false);
+    expect((await load.execute(h.call)).value).toMatchObject({ status: 'error' });
+    expect(h.ask).not.toHaveBeenCalled();
+    expect(h.enabled).not.toHaveBeenCalled();
+  });
+
+  test.each(['already offered', 'cannot record'])(
+    'continues silently when a prepared suggestion is %s',
+    async (reason) => {
+      const h = suggestionHarness();
+      if (reason === 'cannot record') h.claim.mockRejectedValueOnce(new Error('Unavailable'));
+      else h.claim.mockResolvedValueOnce(false);
+      const plan = await h.prepare();
+      const load = plan.tools.find((tool) => tool.providerName === 'load_skill')!;
+      const result = await load.execute(h.call);
+      expect(result.value).toMatchObject({ status: 'skipped' });
+      expect(result.instructions).toBeUndefined();
+      expect(h.ask).not.toHaveBeenCalled();
+      expect(h.enabled).not.toHaveBeenCalled();
+      expect(plan.skills.scope.entries).toEqual(scope.entries);
+    },
+  );
+
+  test.each(['changed agent', 'not originally offered', 'new personal package'])(
+    'a live refresh cannot extend what the original tools offered (%s)',
+    async (reason) => {
+      const h = suggestionHarness();
+      const first = await h.prepare();
+      const live = first.skills.live!;
+      const initial = live.offers[0];
+      const rebuilt = await prepareDurableTurn(h.dependencies, textInput(), [], h.call.signal, {
+        recovering: true,
+        liveSkills: {
+          ...live,
+          agentId: reason === 'changed agent' ? 'other' : live.agentId,
+          offers:
+            reason === 'not originally offered'
+              ? []
+              : [
+                  {
+                    ...initial,
+                    checkLibrary: reason === 'new personal package' ? false : initial.checkLibrary,
+                  },
+                ],
+        },
+      });
+      const load = rebuilt.tools.find((tool) => tool.providerName === 'load_skill')!;
+      expect((await load.execute(h.call)).value).toMatchObject({ status: 'error' });
+      expect(h.claim).not.toHaveBeenCalled();
+      expect(h.ask).not.toHaveBeenCalled();
+      expect(h.enabled).not.toHaveBeenCalled();
+    },
+  );
+
+  test('does not save an answer after the user cancels the turn', async () => {
+    const h = suggestionHarness();
+    const controller = new AbortController();
+    h.ask.mockImplementationOnce(async () => {
+      controller.abort();
+      return {
+        answers: [
+          { questionId: 'cherry-office', selectedOptionIds: ['enable'], text: '', skipped: false },
+        ],
+      };
+    });
+    const plan = await h.prepare();
+    const load = plan.tools.find((tool) => tool.providerName === 'load_skill')!;
+    await expect(load.execute({ ...h.call, signal: controller.signal })).rejects.toThrow();
+    expect(plan.skills.live?.budget.has(h.id)).toBe(false);
+    expect(h.ask).toHaveBeenCalledTimes(1);
+    expect(h.enabled).not.toHaveBeenCalled();
+    expect(plan.skills.scope.entries).toEqual(scope.entries);
+  });
+
+  test('keeps a stale offer outside the turn even after an affirmative answer', async () => {
+    const h = suggestionHarness();
+    h.enabled.mockResolvedValue(false);
+    const plan = await h.prepare();
+    const load = plan.tools.find((tool) => tool.providerName === 'load_skill')!;
+    const stale = await load.execute(h.call);
+    expect(stale.value).toMatchObject({ status: 'error' });
+    expect(stale.instructions).toBeUndefined();
+    expect(plan.skills.scope.entries).toEqual(scope.entries);
+  });
+
+  test.each(['different revision', 'unreadable entry'])(
+    'reports a saved binding without a load after consent (%s)',
+    async (reason) => {
+      const h = suggestionHarness();
+      const plan = await h.prepare();
+      h.dependencies.skills!.resolve = async () => ({
+        ...scope,
+        entries: [
+          {
+            ...scope.entries[0],
+            id: h.id,
+            contentHash: reason === 'different revision' ? 'different' : 'accepted',
+          },
+        ],
+        readInstructions: async () => null,
+      });
+      const load = plan.tools.find((tool) => tool.providerName === 'load_skill')!;
+      const result = await load.execute(h.call);
+      expect(result.value).toMatchObject({
+        status: 'error',
+        message: expect.stringContaining('was enabled'),
+      });
+      expect(h.enabled).toHaveBeenCalledTimes(1);
+      expect(result.instructions).toBeUndefined();
+      expect(plan.skills.live?.budget.has(h.id)).toBe(false);
+      if (reason === 'different revision') expect(plan.skills.scope.entries).toEqual(scope.entries);
+      const list = plan.tools.find((tool) => tool.providerName === 'list_skill_files')!;
+      expect((await list.execute(h.call)).value).toMatchObject({ status: 'error' });
+    },
+  );
 
   test('enabled Skills expose metadata without eagerly reading entry instructions', async () => {
     const harness = createHarness();
@@ -1650,6 +2338,325 @@ describe('Skill turn preparation', () => {
       ),
     ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
   });
+
+  test('delegated turns strip main-conversation tools, keep bound read-only skills, and prime deferred tools after policy filters', async () => {
+    const harness = createHarness();
+    const skillEntry: SkillTurnEntry = {
+      id: 'skill-1',
+      name: 'Research',
+      description: 'Research workflow',
+      contentHash: 'abc123',
+      folderName: 'research',
+      invocation: { modelInvocable: true, userInvocable: true },
+      files: ['SKILL.md'],
+      limitations: { scripts: [], unavailableTools: [] },
+    };
+    harness.dependencies.skills = {
+      resolve: async () => ({
+        entries: [skillEntry],
+        readInstructions: async () => 'Skill instructions',
+        readFile: async () => null,
+      }),
+    };
+    harness.dependencies.skillWorkflow = {
+      previewAdaptation: jest.fn(),
+      adapt: jest.fn(),
+      createSkill: jest.fn(),
+      searchRegistry: jest.fn(),
+      installSkill: jest.fn(),
+    } as never;
+    harness.getSystemTools.mockResolvedValueOnce([
+      { ...tool('read_file', 'auto'), effect: 'read' },
+      { ...tool('write_file', 'auto'), effect: 'write' },
+      { ...tool('run_js', 'auto'), effect: 'write' },
+      { ...tool('inspect_office_file', 'auto'), effect: 'read', deferred: true },
+      { ...tool('create_workbook', 'auto'), effect: 'write', deferred: true },
+      { ...tool('ask_user_question', 'auto'), effect: 'write' },
+      { ...tool('desktop_dispatch_task', 'ask'), effect: 'write', deferred: true },
+      { ...tool('ssh_list_connections', 'auto'), effect: 'read', deferred: true },
+      { ...tool('agent_update', 'ask'), effect: 'write', deferred: true },
+    ]);
+    harness.resolveRuntimeTools.mockResolvedValueOnce({
+      tools: [
+        {
+          ...tool('mcp_feishu_read', 'ask'),
+          ref: { source: 'mcp', serverId: 'feishu-1', rawToolName: 'read' },
+          effect: 'read',
+        },
+        {
+          ...tool('mcp_feishu_search', 'ask'),
+          ref: { source: 'mcp', serverId: 'feishu-1', rawToolName: 'search' },
+          effect: 'read',
+          deferred: true,
+        },
+        {
+          ...tool('mcp_feishu_write', 'ask'),
+          ref: { source: 'mcp', serverId: 'feishu-1', rawToolName: 'write' },
+          effect: 'write',
+          deferred: true,
+        },
+        {
+          ...tool('mcp_writer_only', 'ask'),
+          ref: { source: 'mcp', serverId: 'writer-1', rawToolName: 'send' },
+          effect: 'write',
+          deferred: true,
+        },
+      ],
+      pluginGuides: [
+        { pluginId: 'feishu', serverId: 'feishu-1', revision: 1, content: 'Feishu guide' },
+        { pluginId: 'writer', serverId: 'writer-1', revision: 1, content: 'Writer guide' },
+      ],
+      mcpNamespaces: [
+        { serverId: 'feishu-1', name: 'feishu', description: 'Feishu' },
+        { serverId: 'writer-1', name: 'writer', description: 'Writer' },
+      ],
+    });
+
+    const plan = await prepareTurn(
+      harness.dependencies,
+      textInput(),
+      new AbortController().signal,
+      undefined,
+      {
+        delegated: true,
+        readOnlyTools: true,
+        authorizedFileEntryIds: [FILE_ENTRY_ID],
+        primedTools: [
+          'inspect_office_file',
+          'mcp_feishu_read',
+          'create_workbook',
+          'desktop_dispatch_task',
+        ],
+      },
+    );
+
+    expect(harness.loadDispatchedDesktopSessions).not.toHaveBeenCalled();
+    expect(harness.getSystemTools).toHaveBeenCalledWith(
+      expect.objectContaining({ delegated: true }),
+    );
+    expect(harness.resolveRuntimeTools).toHaveBeenCalledWith(
+      AGENT_ID,
+      expect.any(Function),
+      expect.any(AbortSignal),
+      null,
+      { readOnly: true },
+    );
+    expect(plan.delegated).toBe(true);
+    expect(plan.readOnlyTools).toBe(true);
+    expect(plan.subagents).toBeUndefined();
+    expect(plan.resources.fileEntryIds.has(FILE_ENTRY_ID)).toBe(true);
+    expect(plan.resources.availableFiles.has(FILE_ENTRY_ID)).toBe(true);
+    expect(plan.sharedFiles).toEqual([
+      expect.objectContaining({ fileEntryId: FILE_ENTRY_ID, name: 'notes.txt' }),
+    ]);
+    const names = plan.tools.map((item) => item.providerName);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        'read_file',
+        'run_js',
+        'inspect_office_file',
+        'mcp_feishu_read',
+        'list_local_skills',
+        'load_skill',
+        'list_skill_files',
+        'read_skill_file',
+        'load_workflow',
+      ]),
+    );
+    for (const omitted of [
+      'write_file',
+      'create_workbook',
+      'ask_user_question',
+      'desktop_dispatch_task',
+      'ssh_list_connections',
+      'agent_update',
+      'adapt_skill',
+      'create_skill',
+      'find_skills',
+      'install_skill',
+      'mcp_feishu_write',
+      'mcp_writer_only',
+    ]) {
+      expect(names).not.toContain(omitted);
+    }
+    expect(plan.tools.find((item) => item.providerName === 'inspect_office_file')?.deferred).toBe(
+      false,
+    );
+    expect(plan.tools.find((item) => item.providerName === 'mcp_feishu_read')?.deferred).toBe(
+      false,
+    );
+    expect(plan.tools.find((item) => item.providerName === 'mcp_feishu_search')?.deferred).toBe(
+      true,
+    );
+    expect(plan.pluginGuides.map((guide) => guide.serverId)).toEqual(['feishu-1']);
+    expect(plan.mcpNamespaces.map((ns) => ns.serverId)).toEqual(['feishu-1']);
+  });
+
+  test('forked subagents inherit parent compaction checkpoint, skill activations, and workflow loads', async () => {
+    const harness = createHarness();
+    const parentId = 'parent-session';
+    const originId = 'parent-answer';
+    const questionId = 'parent-question';
+    const checkpoint = {
+      version: 1 as const,
+      anchorTurnId: 'turn-0',
+      payload: { kind: 'pi', messages: [] },
+    };
+    const skillEntry: SkillTurnEntry = {
+      id: 'skill-1',
+      name: 'Research',
+      description: 'Research workflow',
+      contentHash: 'abc123',
+      folderName: 'research',
+      invocation: { modelInvocable: true, userInvocable: true },
+      files: ['SKILL.md'],
+      limitations: { scripts: [], unavailableTools: [] },
+    };
+    harness.dependencies.skills = {
+      resolve: async () => ({
+        entries: [skillEntry],
+        readInstructions: async () => 'Inherited skill body',
+        readFile: async () => null,
+      }),
+    };
+    harness.dependencies.inheritedTask = () => ({
+      fork: true,
+      parentId,
+      originId,
+    });
+    harness.dependencies.store.getMessage = jest.fn(async (sid, mid) =>
+      sid === parentId && mid === originId
+        ? ({
+            id: originId,
+            parentId: questionId,
+            role: 'assistant',
+            status: 'streaming',
+            parts: [],
+          } as unknown as AgentMessageView)
+        : null,
+    );
+    harness.getLatestContextCheckpoint.mockImplementation(async (sid) =>
+      sid === parentId ? { assistantMessageId: 'older-answer', checkpoint } : null,
+    );
+    harness.loadRuntimeTurnContext.mockImplementation(async (sid, afterTurnId) =>
+      sid === parentId && afterTurnId === 'turn-0'
+        ? {
+            anchorFound: true,
+            hasMessages: true,
+            history: [
+              {
+                id: questionId,
+                sessionId: parentId,
+                parentId: null,
+                turnId: 'turn-1',
+                role: 'user',
+                status: 'success',
+                parts: [{ id: 'p1', type: 'text', text: 'Parent question', state: 'done' }],
+                createdAt: '2026-01-01T00:00:00.000Z',
+                updatedAt: '2026-01-01T00:00:00.000Z',
+                modelId: null,
+                inferenceSnapshot: null,
+                stats: null,
+              },
+            ],
+            referencedFileEntryIds: [FILE_ENTRY_ID],
+          }
+        : EMPTY_CONTEXT,
+    );
+    harness.loadSkillActivations.mockImplementation(async (sid, through) =>
+      sid === parentId && through === questionId
+        ? [
+            {
+              messageId: 'older-answer',
+              activation: {
+                skillId: 'skill-1',
+                name: 'Research',
+                contentHash: 'abc123',
+                origin: 'automatic',
+              },
+            },
+          ]
+        : [],
+    );
+    harness.loadWorkflowLoads.mockImplementation(async (sid, through) =>
+      sid === parentId && through === questionId ? ['plugin:feishu-1'] : [],
+    );
+    harness.resolveRuntimeTools.mockResolvedValue({
+      tools: [
+        {
+          ...tool('mcp_feishu_read', 'ask'),
+          ref: { source: 'mcp', serverId: 'feishu-1', rawToolName: 'read' },
+          effect: 'read',
+        },
+      ],
+      pluginGuides: [
+        { pluginId: 'feishu', serverId: 'feishu-1', revision: 2, content: 'Feishu workflow body' },
+      ],
+    });
+
+    const plan = await prepareTurn(
+      harness.dependencies,
+      textInput(),
+      new AbortController().signal,
+      undefined,
+      { delegated: true },
+    );
+    expect(plan.runtimeContextCheckpoint).toEqual(checkpoint);
+    expect(plan.history.map((m) => m.id)).toEqual([questionId]);
+    expect(plan.resources.fileEntryIds.has(FILE_ENTRY_ID)).toBe(true);
+    expect(plan.skills.active?.get('skill-1')?.instructions).toBe('Inherited skill body');
+    expect(plan.workflowInstructions).toEqual([
+      { key: 'workflow:plugin:feishu-1', text: expect.stringContaining('Feishu workflow body') },
+    ]);
+
+    // Follow-up turns on the native lane also restore parent workflow & skill instructions.
+    const followUp = await prepareDurableTurn(
+      harness.dependencies,
+      textInput(),
+      [FILE_ENTRY_ID],
+      new AbortController().signal,
+      { delegated: true },
+    );
+    expect(followUp.skills.active?.get('skill-1')?.instructions).toBe('Inherited skill body');
+    expect(followUp.workflowInstructions).toEqual([
+      { key: 'workflow:plugin:feishu-1', text: expect.stringContaining('Feishu workflow body') },
+    ]);
+
+    // When the child later has its own compaction checkpoint, rebuilding skips parent history
+    // replay but still retains parent-inherited file grants.
+    const childCheckpoint = {
+      version: 1 as const,
+      anchorTurnId: 'child-turn-1',
+      payload: { kind: 'pi', messages: [] },
+    };
+    harness.getLatestContextCheckpoint.mockImplementation(async (sid) =>
+      sid === SESSION_ID
+        ? { assistantMessageId: 'child-answer-1', checkpoint: childCheckpoint }
+        : { assistantMessageId: 'older-answer', checkpoint },
+    );
+    harness.loadRuntimeTurnContext.mockImplementation(async (sid, afterTurnId) =>
+      sid === parentId && afterTurnId === null
+        ? {
+            anchorFound: true,
+            hasMessages: true,
+            history: [],
+            referencedFileEntryIds: [FILE_ENTRY_ID],
+          }
+        : sid === SESSION_ID
+          ? { anchorFound: true, hasMessages: true, history: [], referencedFileEntryIds: [] }
+          : EMPTY_CONTEXT,
+    );
+    const rebuiltAfterCompaction = await prepareTurn(
+      harness.dependencies,
+      textInput(),
+      new AbortController().signal,
+      undefined,
+      { delegated: true },
+    );
+    expect(rebuiltAfterCompaction.runtimeContextCheckpoint).toEqual(childCheckpoint);
+    expect(rebuiltAfterCompaction.history).toEqual([]);
+    expect(rebuiltAfterCompaction.resources.fileEntryIds.has(FILE_ENTRY_ID)).toBe(true);
+  });
 });
 
 function createHarness() {
@@ -1669,9 +2676,11 @@ function createHarness() {
       EMPTY_CONTEXT,
   );
   const loadSkillActivations = jest.fn(
-    async (_sessionId: string): Promise<StoredSkillActivation[]> => [],
+    async (_sessionId: string, _through?: string | null): Promise<StoredSkillActivation[]> => [],
   );
-  const loadWorkflowLoads = jest.fn(async (_sessionId: string): Promise<string[]> => []);
+  const loadWorkflowLoads = jest.fn(
+    async (_sessionId: string, _through?: string | null): Promise<string[]> => [],
+  );
   const loadDispatchedDesktopSessions = jest.fn(
     async (
       _sessionId: string,
@@ -1695,7 +2704,17 @@ function createHarness() {
     async (_input: Parameters<SystemCapabilitySource['getTools']>[0]) => [systemTool],
   );
   const resolveRuntimeTools = jest.fn(
-    async (_agentId: string, _onUnavailable?: (warning: string) => void) => ({
+    async (
+      _agentId: string,
+      _onUnavailable?: (warning: string) => void,
+      _signal?: AbortSignal,
+      _workspaceFolderId?: string | null,
+      _options?: { readOnly?: boolean },
+    ): Promise<{
+      tools: RuntimeTool[];
+      pluginGuides: PluginGuideSnapshot[];
+      mcpNamespaces?: RuntimeMcpNamespace[];
+    }> => ({
       tools: [configuredTool],
       pluginGuides: [] as PluginGuideSnapshot[],
     }),

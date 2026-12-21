@@ -511,29 +511,26 @@ async function createReadService(
 ): Promise<ProviderService> {
   const sqliteReader = { getAllAsync };
   await installTestHost({
-    ProviderCatalogRuntime: { ensureReady: async () => {} },
     CacheService: createCacheService(),
     DbService: {
-      getDb: () => db,
       getSqlite: () => sqliteReader,
       withRead: async <T>(callback: (reader: typeof sqliteReader) => Promise<T>) =>
         callback(sqliteReader),
       withReadDb: async <T>(callback: (database: object) => Promise<T>) => callback(db),
     } as unknown as DbService,
   });
-  return new ProviderService();
+  return new ProviderService(async () => {});
 }
 
 async function createService(tx: object): Promise<ProviderService> {
   await installTestHost({
     CacheService: createCacheService(),
     DbService: {
-      getDb: () => ({}),
       withReadDb: async <T>(callback: (database: object) => Promise<T>) => callback({}),
       withWriteTx: async (callback: (transaction: object) => Promise<unknown>) => callback(tx),
     } as unknown as DbService,
   });
-  return new ProviderService();
+  return new ProviderService(async () => {});
 }
 
 function apiKey(id: string, key: string, isEnabled = true): ApiKeyEntry {
@@ -559,13 +556,12 @@ async function createRotationService(
   await installTestHost({
     CacheService: cacheService,
     DbService: {
-      getDb: () => db,
       withReadDb: async <T>(callback: (database: typeof db) => Promise<T>) => callback(db),
       withWriteTx: async (callback: (transaction: object) => Promise<unknown>) =>
         callback(writeTransaction ?? {}),
     } as unknown as DbService,
   });
-  return new ProviderService();
+  return new ProviderService(async () => {});
 }
 
 function createCacheService(): CacheService {

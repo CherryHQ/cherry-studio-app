@@ -447,3 +447,19 @@ test('ships the Android rich-text clipboard fallback without falling back to Tex
   expect(menuItem).toContain('SelectionCopyResult.Failed -> true');
   expect(menuItem).toContain('SelectionCopyResult.Empty -> super.onTextContextMenuItem(id)');
 });
+
+test('marks Android BlockSlotLayer as BOX_NONE so RNGH gestures cancel text touches underneath', () => {
+  const blockSlotLayer = readFileSync(
+    'node_modules/react-native-enriched-markdown/android/src/main/java/com/swmansion/enriched/markdown/slots/BlockSlotLayer.kt',
+    'utf8',
+  );
+
+  expect(blockSlotLayer).toContain('import com.facebook.react.uimanager.PointerEvents');
+  expect(blockSlotLayer).toContain('import com.facebook.react.uimanager.ReactPointerEventsView');
+  expect(blockSlotLayer).toMatch(
+    /class BlockSlotLayer[\s\S]*?\)\s*:\s*ViewGroup\(context\),\s*\n\s*ReactPointerEventsView\s*\{/,
+  );
+  expect(blockSlotLayer).toContain(
+    'override val pointerEvents: PointerEvents = PointerEvents.BOX_NONE',
+  );
+});

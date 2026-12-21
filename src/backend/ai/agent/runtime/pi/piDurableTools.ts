@@ -633,7 +633,7 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
           },
           required: ['value', 'artifacts'],
         },
-        ...(tool.ref.source === 'mcp' || tool.deferred ? { deferred: true as const } : {}),
+        ...((tool.deferred ?? tool.ref.source === 'mcp') ? { deferred: true as const } : {}),
         replay: durableQuestion ? 'safe' : 'unsafe',
         async execute(args: unknown, api: ToolExecutionApi, context: Context) {
           if (durableQuestion && interactions)

@@ -3,7 +3,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { type Href, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
-import { queryKeys, useBackendModule } from '@/frontend/data';
+import { useBackendModule } from '@/frontend/data';
+import { enableProvider } from '@/frontend/data/providers/enableProvider';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { ProviderSetupError } from '@/shared/contracts';
 
@@ -21,13 +22,7 @@ export function useProviderSetup() {
 
   async function completeSetup(providerId: string): Promise<boolean> {
     try {
-      const provider = await providers.enable(providerId);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.providers.detail(providerId) }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.providers.list() }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.providers.page() }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.models.list() }),
-      ]);
+      const provider = await enableProvider(providers, queryClient, providerId);
       toast.show({
         label: t('settings.provider.setup.enabled', { name: provider.name }),
         variant: 'success',

@@ -17,6 +17,10 @@ jest.mock('../../../motion-preferences', () => ({
   useLiveReducedMotion: () => mockReducedMotion,
 }));
 
+jest.mock('../../../transparency-preferences', () => ({
+  useLiveReducedTransparency: () => false,
+}));
+
 jest.mock('../../../haptics', () => ({
   haptics: {
     selection: () => mockHapticsSelection(),

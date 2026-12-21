@@ -2,7 +2,7 @@ import ArrowLeftIcon from '@cherrystudio/app-icons/icons/arrow-left';
 import { Toolbar } from '@cherrystudio/ui/components';
 import { routeOptions, toolbarMetrics } from '@cherrystudio/ui/layout';
 import { Stack, useIsPreview } from 'expo-router';
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useReportChatHeaderHeight } from '@/frontend/appShell/layout';
@@ -32,18 +32,19 @@ export function MainHeaderView({
   const { t } = useTranslation();
   const isPreview = useIsPreview();
   const { leadingAction, rightActions } = useMainHeaderActions(onNewChat, actions);
+  const [headerPressed, setHeaderPressed] = useState(false);
+  const handleTitlePressIn = useCallback(() => setHeaderPressed(true), []);
+  const handleTitlePressOut = useCallback(() => setHeaderPressed(false), []);
   const renderHeaderTitle = useCallback(
     () =>
-      agent ? (
-        <Toolbar.Title hanging>
-          <MainHeaderAgentLabel
-            agent={agent}
-            agentActivity={agentActivity}
-            onPress={onAgentPress}
-          />
-        </Toolbar.Title>
+      agent && onAgentPress ? (
+        <Toolbar.TitleHitArea
+          onPress={onAgentPress}
+          onPressIn={handleTitlePressIn}
+          onPressOut={handleTitlePressOut}
+        />
       ) : null,
-    [agent, agentActivity, onAgentPress],
+    [agent, handleTitlePressIn, handleTitlePressOut, onAgentPress],
   );
   useReportChatHeaderHeight();
   if (isPreview) {
@@ -62,6 +63,16 @@ export function MainHeaderView({
           headerTitleAlign: 'center',
         }}
       />
+      {!selection && agent ? (
+        <Toolbar.HangingLabel>
+          <MainHeaderAgentLabel
+            agent={agent}
+            agentActivity={agentActivity}
+            onPress={onAgentPress}
+            pressed={headerPressed}
+          />
+        </Toolbar.HangingLabel>
+      ) : null}
       <Stack.Toolbar placement="left">
         {selection
           ? renderHeaderToolbarItem({

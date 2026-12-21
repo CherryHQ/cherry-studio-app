@@ -1,16 +1,22 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, type PropsWithChildren, use, useEffect } from 'react';
 
+import type { SkillsModule } from '@/shared/contracts/skills';
 import type { ApiClient } from '@/shared/data/api/types';
+
+import { isSkillQuery } from './queryKeys/skills';
+import { useSkillQueryRefresh } from './useSkillQueryRefresh';
 
 const DataApiContext = createContext<ApiClient | null>(null);
 
 type DataApiProviderProps = PropsWithChildren<{
   dataApi: ApiClient;
+  skills?: Pick<SkillsModule, 'subscribeChanges'>;
 }>;
 
-export function DataApiProvider({ children, dataApi }: DataApiProviderProps) {
+export function DataApiProvider({ children, dataApi, skills }: DataApiProviderProps) {
   const queryClient = useQueryClient();
+  const queueSkillRefresh = useSkillQueryRefresh(dataApi, skills);
   useEffect(() => {
     const paths = new Set<string>();
     const refreshedTranscripts = new Map<string, Set<string>>();
@@ -32,10 +38,15 @@ export function DataApiProvider({ children, dataApi }: DataApiProviderProps) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsubscribe = dataApi.subscribeChanges?.((changedPaths) => {
       for (const path of changedPaths) {
+        if (isSkillQuery([path])) {
+          queueSkillRefresh();
+          continue;
+        }
         paths.add(path);
         if (/^\/agent-sessions\/[^/]+\/messages$/.test(path))
           refreshedTranscripts.set(path, new Set());
       }
+      if (!paths.size) return;
       // Coalesce a burst without postponing refresh indefinitely during long tool loops.
       timer ??= setTimeout(() => {
         const changed = new Set(paths);
@@ -73,7 +84,7 @@ export function DataApiProvider({ children, dataApi }: DataApiProviderProps) {
       unsubscribeCache();
       if (timer) clearTimeout(timer);
     };
-  }, [dataApi, queryClient]);
+  }, [dataApi, queryClient, queueSkillRefresh]);
   return <DataApiContext value={dataApi}>{children}</DataApiContext>;
 }
 

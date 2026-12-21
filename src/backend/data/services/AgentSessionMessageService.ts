@@ -87,6 +87,7 @@ type TranscriptSqlRow = {
   rowForkBoundaryMessageId: string | null;
   rowActiveNodeId: string | null;
   assistantName: string | null;
+  assistantAvatar: string | null;
 } & NullableColumns<AgentMessageViewSqlRow>;
 
 function sqlList(values: readonly string[]): SQL {
@@ -356,6 +357,7 @@ export class AgentSessionMessageService {
       throw DataApiErrorFactory.validation({ ids: ['Only settled messages can be exported'] });
     return {
       assistantName: rows[0].assistantName ?? undefined,
+      assistantAvatar: rows[0].assistantAvatar ?? undefined,
       session: toAgentSessionView(rows[0].session),
       messages: toReadableAgentMessageViews(messages),
     };
@@ -370,6 +372,7 @@ export class AgentSessionMessageService {
     if (!rows[0]) throw DataApiErrorFactory.notFound('AgentSession', sessionId);
     return {
       assistantName: rows[0].assistantName ?? undefined,
+      assistantAvatar: rows[0].assistantAvatar ?? undefined,
       session: toAgentSessionView(rows[0].session),
       messages: toReadableAgentMessageViews(
         rows.flatMap(({ message }) => (message && message.role !== 'system' ? [message] : [])),
@@ -524,6 +527,7 @@ export class AgentSessionMessageService {
           session.fork_boundary_message_id AS "rowForkBoundaryMessageId",
           session.active_node_id AS "rowActiveNodeId",
           agent.name AS "assistantName",
+          agent.avatar AS "assistantAvatar",
           ${agentMessageViewSqlColumns}
         FROM agent_session AS session
         LEFT JOIN agent ON agent.id = session.agent_id
@@ -553,6 +557,7 @@ export class AgentSessionMessageService {
     return rows.map((row) => ({
       session: toSessionRow(row),
       assistantName: row.assistantName,
+      assistantAvatar: row.assistantAvatar,
       message: row.id === null ? null : (byId.get(row.id) ?? null),
     }));
   }

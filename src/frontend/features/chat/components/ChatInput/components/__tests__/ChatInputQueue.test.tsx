@@ -22,6 +22,8 @@ const mockCancel = jest.fn();
 const mockSteer = jest.fn();
 const mockSubmit = jest.fn();
 const mockStop = jest.fn();
+const mockCancelHaptics = jest.fn();
+const mockLight = jest.fn();
 const mockOpenFile = jest.fn();
 let mockQueueSurfaceRenders = 0;
 let mockEnterToSend = true;
@@ -98,6 +100,10 @@ jest.mock('../../../../runtime', () => ({
       () => mockIsExecuting,
     );
   },
+}));
+jest.mock('@cherrystudio/ui/haptics', () => ({
+  cancelHaptics: () => mockCancelHaptics(),
+  haptics: { light: () => mockLight(), send: jest.fn() },
 }));
 jest.mock('@/frontend/components/Composer', () => {
   const React = jest.requireActual<typeof import('react')>('react');
@@ -326,7 +332,7 @@ function Harness({
           ];
         }}
       >
-        <ChatInputSurface streaming={mockIsExecuting} onStop={mockStop} />
+        <ChatInputSurface streaming={mockIsExecuting} />
       </ChatInputComposer>
     </ComposerTestProvider>
   );
@@ -663,6 +669,23 @@ it('allows one in-flight cancellation for repeated take-back and Remove taps', a
     remove();
   });
   expect(mockCancel).toHaveBeenCalledTimes(1);
+});
+
+it('uses the same stop feedback with a drafted follow-up and leaves the draft intact', async () => {
+  render('Next question');
+  const stop = tree.root.findByProps({ testID: 'chat-composer-stop' });
+  expect(stop.props.onPress).toBe(tree.root.findByType('NormalComposer' as never).props.onStop);
+  await press('chat-composer-stop');
+
+  expect(mockCancelHaptics).toHaveBeenCalledTimes(1);
+  expect(mockLight).toHaveBeenCalledTimes(1);
+  expect(mockStop).toHaveBeenCalledTimes(1);
+  expect(mockCancelHaptics.mock.invocationCallOrder[0]).toBeLessThan(
+    mockLight.mock.invocationCallOrder[0],
+  );
+  expect(mockLight.mock.invocationCallOrder[0]).toBeLessThan(mockStop.mock.invocationCallOrder[0]);
+  expect(mockSubmit).not.toHaveBeenCalled();
+  expect(composer.draft).toBe('Next question');
 });
 
 it('resends through the normal composer and appends behind waiting messages while streaming', async () => {

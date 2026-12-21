@@ -518,6 +518,97 @@ describe('turn attachments', () => {
     expect(attachments).toEqual(new Map([[FIRST_ID, omitted]]));
     expect(files.readAsDataUrl).not.toHaveBeenCalled();
   });
+
+  test('pure mode accepts native images on vision models and rejects non-images and non-vision images without OCR or parsing', async () => {
+    const image = fact(FIRST_ID, 'photo.png', 'image/png');
+    const text = fact(SECOND_ID, 'notes.txt', 'text/plain');
+    const facts = new Map([
+      [FIRST_ID, image],
+      [SECOND_ID, text],
+    ]);
+    const files = resolver(facts, {
+      readImageText: jest.fn(async () => ({ text: 'OCR', truncated: false })),
+      readDocumentText: jest.fn(async () => ({ text: 'Doc', truncated: false })),
+      readAsBytes: jest.fn(async () => new Uint8Array([1, 2, 3])),
+    });
+    const imageInput: AgentInputPart[] = [
+      { type: 'file', fileEntryId: FIRST_ID, filename: image.name, mediaType: image.mediaType },
+    ];
+    const textInput: AgentInputPart[] = [
+      { type: 'file', fileEntryId: SECOND_ID, filename: text.name, mediaType: text.mediaType },
+    ];
+    const imageResources = createTurnResourceLedger(new Map([[FIRST_ID, image]]), [], facts);
+    const textResources = createTurnResourceLedger(new Map([[SECOND_ID, text]]), [], facts);
+
+    assertAttachmentRequestSupported(
+      new FakeRuntime(),
+      imageInput,
+      [],
+      imageResources,
+      IMAGE_MODEL,
+      'pure',
+    );
+    const resolved = await resolveRuntimeContentAttachments(
+      files,
+      imageInput,
+      [],
+      imageResources,
+      new AbortController().signal,
+      IMAGE_MODEL,
+      'anydoc',
+      undefined,
+      'pure',
+    );
+    expect(resolved.size).toBe(0);
+    expect(files.readImageText).not.toHaveBeenCalled();
+    expect(files.readDocumentText).not.toHaveBeenCalled();
+    expect(files.readAsBytes).not.toHaveBeenCalled();
+
+    const nonVisionError = captureProtocolError(() =>
+      assertAttachmentRequestSupported(
+        new FakeRuntime(),
+        imageInput,
+        [],
+        imageResources,
+        TEXT_MODEL,
+        'pure',
+      ),
+    );
+    expect(nonVisionError.view).toMatchObject({
+      code: 'CAPABILITY_UNSUPPORTED',
+      attachmentIssue: { code: 'model-unsupported', fileEntryId: FIRST_ID, name: 'photo.png' },
+    });
+
+    const nonImageError = captureProtocolError(() =>
+      assertAttachmentRequestSupported(
+        new FakeRuntime(),
+        textInput,
+        [],
+        textResources,
+        IMAGE_MODEL,
+        'pure',
+      ),
+    );
+    expect(nonImageError.view).toMatchObject({
+      code: 'CAPABILITY_UNSUPPORTED',
+      attachmentIssue: { code: 'pure-images-only', fileEntryId: SECOND_ID, name: 'notes.txt' },
+    });
+
+    const omitted = await materializeRuntimeAttachments({
+      files,
+      history: [messageWithFile(image)],
+      inputParts: [],
+      modelPreflight: TEXT_MODEL,
+      resources: createTurnResourceLedger(new Map(), [FIRST_ID], facts),
+      signal: new AbortController().signal,
+      contentAttachments: new Map(),
+      mode: 'pure',
+    });
+    expect(omitted.get(FIRST_ID)).toEqual({
+      type: 'text',
+      text: '[image attachment omitted: this model does not accept image input]',
+    });
+  });
 });
 
 async function resolveCurrentImageAttachments(readAsDataUrl: ManagedFileResolver['readAsDataUrl']) {

@@ -2,7 +2,8 @@ import * as Calendar from 'expo-calendar';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import * as MediaLibrary from 'expo-media-library';
-import { Platform } from 'react-native';
+import * as Notifications from 'expo-notifications';
+import { PermissionsAndroid, Platform } from 'react-native';
 
 import type { DevicePermissionStatus, HealthDataType } from '@/shared/contracts';
 
@@ -24,6 +25,10 @@ jest.mock('expo-image-picker', () => ({
   requestCameraPermissionsAsync: jest.fn(),
 }));
 jest.mock('expo-media-library', () => ({
+  getPermissionsAsync: jest.fn(),
+  requestPermissionsAsync: jest.fn(),
+}));
+jest.mock('expo-notifications', () => ({
   getPermissionsAsync: jest.fn(),
   requestPermissionsAsync: jest.fn(),
 }));
@@ -78,6 +83,7 @@ describe('DevicePermissions', () => {
   });
 
   afterEach(() => {
+    jest.restoreAllMocks();
     Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatform });
     Object.defineProperty(Platform, 'Version', { configurable: true, value: originalVersion });
   });
@@ -141,6 +147,68 @@ describe('DevicePermissions', () => {
     await prompt;
     expect(service.isPresentingSystemPrompt()).toBe(false);
   });
+
+  test('holds the queue through cancellation of an open notification prompt and skips a cancelled download', async () => {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+    Object.defineProperty(Platform, 'Version', { configurable: true, value: 28 });
+    const opened = createDeferred();
+    const answer = createDeferred();
+    jest.mocked(Notifications.requestPermissionsAsync).mockImplementationOnce(async () => {
+      opened.resolve();
+      await answer.promise;
+      return refused as never;
+    });
+    const storage = jest.spyOn(PermissionsAndroid, 'request').mockResolvedValue('granted');
+    const controller = new AbortController();
+    const notification = service.requestNotificationPermission(controller.signal);
+    await opened.promise;
+    const cancelled = service.requestLegacyDownloadWriteAccess(controller.signal);
+    const next = service.requestLegacyDownloadWriteAccess();
+    controller.abort();
+    await Promise.resolve();
+    expect(service.isPresentingSystemPrompt()).toBe(true);
+    expect(storage).not.toHaveBeenCalled();
+    answer.resolve();
+    await expect(notification).rejects.toThrow();
+    await expect(cancelled).rejects.toThrow();
+    await expect(next).resolves.toBe(true);
+    expect(storage).toHaveBeenCalledTimes(1);
+    expect(storage).toHaveBeenCalledWith('android.permission.WRITE_EXTERNAL_STORAGE');
+    expect(service.isPresentingSystemPrompt()).toBe(false);
+  });
+
+  test('releases a failed native storage prompt and preserves the explicit notification response', async () => {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+    Object.defineProperty(Platform, 'Version', { configurable: true, value: 28 });
+    jest.spyOn(PermissionsAndroid, 'request').mockRejectedValueOnce(new Error('native failed'));
+    jest.mocked(Notifications.requestPermissionsAsync).mockResolvedValueOnce(refused as never);
+    const storage = service.requestLegacyDownloadWriteAccess();
+    const notification = service.requestNotificationPermission();
+    await expect(storage).rejects.toThrow('native failed');
+    await expect(notification).resolves.toEqual(refused);
+    expect(service.isPresentingSystemPrompt()).toBe(false);
+  });
+
+  test.each([
+    ['ios', 18],
+    ['android', 29],
+  ] as const)('never opens the legacy Downloads prompt on %s %i', async (os, version) => {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: os });
+    Object.defineProperty(Platform, 'Version', { configurable: true, value: version });
+    const storage = jest.spyOn(PermissionsAndroid, 'request');
+    await service.requestLegacyDownloadWriteAccess();
+    expect(storage).not.toHaveBeenCalled();
+  });
+
+  test.each(['denied', 'never_ask_again'] as const)(
+    'reports a %s legacy download grant as unavailable',
+    async (result) => {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+      Object.defineProperty(Platform, 'Version', { configurable: true, value: 28 });
+      jest.spyOn(PermissionsAndroid, 'request').mockResolvedValueOnce(result);
+      await expect(service.requestLegacyDownloadWriteAccess()).resolves.toBe(false);
+    },
+  );
 
   test('skips a cancelled queued prompt and lets later requests proceed', async () => {
     const started = createDeferred();
@@ -207,6 +275,21 @@ describe('DevicePermissions', () => {
     await next;
     expect(ImagePicker.requestCameraPermissionsAsync).not.toHaveBeenCalled();
     expect(MediaLibrary.requestPermissionsAsync).toHaveBeenCalledTimes(1);
+  });
+
+  test('a stalled HealthKit dismissal stops this batch and releases the next request', async () => {
+    jest.mocked(ImagePicker.getCameraPermissionsAsync).mockResolvedValue(unrequested as never);
+    jest.mocked(MediaLibrary.getPermissionsAsync).mockResolvedValue(unrequested as never);
+    const timeout = new Error('Health authorization sheet did not finish dismissing');
+    health.request.mockRejectedValueOnce(timeout);
+    const failed = service.request(['health.steps.read', 'camera.read']);
+    const next = service.request(['photos.write']);
+
+    await expect(failed).rejects.toBe(timeout);
+    await next;
+    expect(ImagePicker.requestCameraPermissionsAsync).not.toHaveBeenCalled();
+    expect(MediaLibrary.requestPermissionsAsync).toHaveBeenCalledTimes(1);
+    expect(service.isPresentingSystemPrompt()).toBe(false);
   });
 
   test('does not describe completed HealthKit inquiries as read grants', async () => {

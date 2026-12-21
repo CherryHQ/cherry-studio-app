@@ -11,6 +11,8 @@ import android.system.OsConstants
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.plus
 import java.io.File
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
@@ -77,6 +79,7 @@ class DiagnosticsModule : Module() {
       }
     }
 
+    // Keep one cancellable transfer, without occupying Expo's shared AsyncFunction queue.
     AsyncFunction("upload") { uri: String, name: String, description: String, headers: Map<String, String>, promise: Promise ->
       val transfer = DiagnosticUpload()
       upload = transfer
@@ -84,8 +87,10 @@ class DiagnosticsModule : Module() {
         promise.resolve(transfer.send(File(Uri.parse(uri).path!!), name, description, headers))
       } catch (error: Exception) {
         promise.reject("ERR_UPLOAD_PREPARATION", "Unable to prepare diagnostic upload", error)
+      } finally {
+        upload = null
       }
-    }
+    }.runOnQueue(appContext.backgroundCoroutineScope + Dispatchers.IO.limitedParallelism(1))
 
     AsyncFunction("sign") { value: String ->
       val context = appContext.reactContext ?: error("No application context")

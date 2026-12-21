@@ -100,6 +100,14 @@ jest.mock('@cherrystudio/ui/components', () => {
 
   return {
     FirstUse,
+    Input: (props: object) => createElement('Input', props),
+    TextField: Object.assign(
+      ({ children }: { children?: ReactNode }) => createElement('TextField', null, children),
+      {
+        Label: ({ children }: { children?: ReactNode }) =>
+          createElement('TextFieldLabel', null, children),
+      },
+    ),
     Typography: {
       Span: ({ children, ...props }: { children?: ReactNode }) =>
         createElement('TypographySpan', props, children),
@@ -160,10 +168,22 @@ jest.mock('@/frontend/appShell/account/useAccountErrorReporter', () => ({
   useAccountErrorReporter: () => mockReportError,
 }));
 jest.mock('@/frontend/appShell/account', () => ({
-  AccountSignInFields: ({ form }: { form: { setAddress: (v: string) => void } }) =>
-    jest
-      .requireActual<typeof import('react')>('react')
-      .createElement('AccountSignInFields', { form }),
+  // The shared fields render inside a stand-in that exposes the form to the tests.
+  AccountSignInFields: (
+    props: Parameters<
+      typeof import('@/frontend/appShell/account/AccountSignInFields').AccountSignInFields
+    >[0],
+  ) => {
+    const { createElement } = jest.requireActual<typeof import('react')>('react');
+    const { AccountSignInFields } = jest.requireActual<
+      typeof import('@/frontend/appShell/account/AccountSignInFields')
+    >('@/frontend/appShell/account/AccountSignInFields');
+    return createElement(
+      'AccountSignInFields',
+      { form: props.form },
+      createElement(AccountSignInFields, props),
+    );
+  },
   PrivateServerChip: (props: object) =>
     jest.requireActual<typeof import('react')>('react').createElement('PrivateServerChip', props),
   useAccount: () => ({ account: mockAccount, state: mockAccountState }),
@@ -254,6 +274,7 @@ beforeEach(() => {
   mockAccount.inspectPrivateServer.mockResolvedValue({
     address: 'https://enterprise.example.com',
     sso: false,
+    canUsePassword: true,
   });
 });
 
@@ -447,6 +468,49 @@ it('toggles private deployment mode, commits privacy before inspect, and switche
   expect(hasTestId(renderer.root, 'onboarding-use-own-provider')).toBe(true);
   await unmount();
 });
+
+it.each([
+  ['allows passwords', true, { sso: true, signIn: true, username: true, password: true }],
+  [
+    'requires single sign-on',
+    false,
+    { sso: true, signIn: false, username: false, password: false },
+  ],
+])(
+  'offers a private deployment that %s only the methods it accepts',
+  async (_case, canUsePassword, expected) => {
+    mockAccount.inspectPrivateServer.mockResolvedValue({
+      address: 'https://enterprise.example.com',
+      sso: true,
+      canUsePassword,
+    });
+    const { renderer, unmount } = await renderScreen();
+    await act(async () => {
+      findByTestId(renderer.root, 'onboarding-private-login').props.onPress();
+    });
+    await act(async () => {
+      renderer.root
+        .findByType('AccountSignInFields' as never)
+        .props.form.setAddress('https://enterprise.example.com');
+    });
+    await act(async () => {
+      findByTestId(renderer.root, 'onboarding-private-continue').props.onPress();
+    });
+
+    const inputs = new Set(
+      renderer.root
+        .findAll((node) => node.type === 'Input')
+        .map((node) => node.props.accessibilityLabel),
+    );
+    expect({
+      sso: hasTestId(renderer.root, 'onboarding-sso'),
+      signIn: hasTestId(renderer.root, 'onboarding-sign-in'),
+      username: inputs.has('account.username'),
+      password: inputs.has('account.password'),
+    }).toEqual(expected);
+    await unmount();
+  },
+);
 
 it('renders login directly for legacy status and toggles privacy visibility from consent state', async () => {
   const consented = await renderScreen({

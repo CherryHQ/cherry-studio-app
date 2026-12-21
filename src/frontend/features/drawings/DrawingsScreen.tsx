@@ -3,15 +3,12 @@ import {
   OverlayLayer,
   PageContainer,
   SideSafeFrame,
-  toolbarMetrics,
+  useHeaderInset,
 } from '@cherrystudio/ui/layout';
-import { supportsLiquidGlass } from '@cherrystudio/ui/materials';
 import { useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
@@ -42,11 +39,7 @@ import { PaintingBoardList } from './components/PaintingBoardList';
  */
 export function DrawingsScreen() {
   const headerHeight = useHeaderHeight();
-  const { top } = useSafeAreaInsets();
-  const topInset =
-    Platform.OS === 'ios' && supportsLiquidGlass()
-      ? headerHeight || top + toolbarMetrics.rowHeight
-      : 0;
+  const topInset = useHeaderInset(headerHeight, 'moduleStack');
 
   return (
     <SelectionProvider>

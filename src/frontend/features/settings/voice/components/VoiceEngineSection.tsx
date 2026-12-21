@@ -5,11 +5,14 @@ import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 
 import { ProviderCredentialsLink } from '@/frontend/components/ProviderCredentialsLink';
-import { useBackendModule, usePreference } from '@/frontend/data';
+import { queryKeys, useBackendModule, usePreference } from '@/frontend/data';
+import { refreshVoiceQueries } from '@/frontend/data/voice/refreshVoiceQueries';
 import { useDictationSetup } from '@/frontend/hooks/useDictationSetup';
 import {
+  VOICE_ENGINE_DEFINITIONS,
   VOICE_ENGINE_PREFERENCE,
   VOICE_ENGINES,
+  voiceEnginesForCapability,
   type VoiceEngineId,
   type VoiceEngineStatus,
 } from '@/shared/contracts/voice';
@@ -38,15 +41,15 @@ export function VoiceEngineSection({
   );
   const showDictationSetup = useDictationSetup();
   const [isPickerOpen, setIsPickerOpen] = useState(false);
-  const engines = VOICE_ENGINES.filter(
-    (engine) => capability !== 'speech' || engine !== 'sensevoice',
-  );
+  const engines = voiceEnginesForCapability(capability);
+  const isProviderEngine =
+    effectiveEngine !== null && VOICE_ENGINE_DEFINITIONS[effectiveEngine].setup === 'provider';
   const engineLabel = t(
     capability === 'speech' ? 'settings.voice.speech.engine' : 'settings.voice.engine.title',
   );
   const [, setSelected] = usePreference(VOICE_ENGINE_PREFERENCE[capability]);
   const statuses = useQuery({
-    queryKey: ['voice', 'engine-status', capability, language, appLanguage],
+    queryKey: queryKeys.voice.engineStatuses(capability, language, appLanguage),
     queryFn: async ({ signal }) =>
       Object.fromEntries(
         await Promise.all(
@@ -81,7 +84,7 @@ export function VoiceEngineSection({
   const select = (engine: VoiceEngineId | null) => {
     if (capability === 'transcription' && engine === null) return;
     void setSelected(engine)
-      .then(() => queryClient.invalidateQueries({ queryKey: ['voice'] }))
+      .then(() => refreshVoiceQueries(queryClient))
       .catch(() => {
         toast.show({ label: t('settings.voice.saveFailed'), variant: 'danger' });
       });
@@ -109,10 +112,10 @@ export function VoiceEngineSection({
           }
         />
         {children}
-        {effectiveEngine === 'deepseek' ? (
+        {isProviderEngine ? (
           <ProviderCredentialsLink providerId="deepseek" providerName="DeepSeek" />
         ) : null}
-        {capability === 'transcription' && effectiveEngine !== 'deepseek' ? (
+        {capability === 'transcription' && !isProviderEngine ? (
           <Section.Item
             description={t('settings.voice.transcription.description')}
             label={t('settings.voice.transcription.offline')}

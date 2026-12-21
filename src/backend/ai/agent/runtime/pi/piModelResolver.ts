@@ -29,19 +29,20 @@ import { fetch as expoFetch } from 'expo/fetch';
 import { createDevMockFetch } from '@/backend/ai/provider/devMockProviderFetch';
 import { resolveProviderConnection } from '@/backend/ai/provider/providerConnection';
 import { application } from '@/backend/core/application/Application';
-import { modelService, type ResolvedModelLimitSources } from '@/backend/data/services/ModelService';
+import type { ResolvedModelLimitSources } from '@/backend/data/services/ModelService';
 import {
   projectRuntimeReasoning,
   providerRegistryService,
 } from '@/backend/data/services/ProviderRegistryService';
-import { providerService } from '@/backend/data/services/ProviderService';
 import {
   DeepseekDocumentUnavailableError,
   uploadDeepseekDocument,
 } from '@/backend/services/file/deepseekFiles';
 import { fileContent } from '@/backend/services/file/fileContent';
 import { createDeepseekConnection } from '@/backend/services/providers/deepseekConnection';
+import { modelService } from '@/backend/services/providers/modelData';
 import { getProviderConfigurationIssue } from '@/backend/services/providers/providerConfiguration';
+import { providerService } from '@/backend/services/providers/providerData';
 import type { VertexAuthClient } from '@/backend/services/providers/vertex';
 import { normalizeKnownEndpointUrl } from '@/backend/utils/normalizeKnownEndpointUrl';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
@@ -81,6 +82,7 @@ import {
   positiveTokenCount,
   resolvePiOutputPolicy,
 } from './piOutputReservation';
+import { withPiReasoningFallback } from './piReasoningFallback';
 import type { ReadPiResponsesPdf } from './piResponsesFiles';
 import { withPiStreamIdleTimeout } from './piStreamIdleTimeout';
 import type { PiNativeWebTools, PiWebDialect } from './piWebTools';
@@ -541,7 +543,11 @@ export function createPiModelResolver(
           adapter.api === 'openai-codex-responses' ? undefined : runtimeOptions.temperature,
         azureApiVersion,
       };
-      const bindDocuments = (stream: Awaited<ReturnType<typeof bindPiStream>>, apiKey: string) => {
+      const bindProviderStream = (
+        bound: Awaited<ReturnType<typeof bindPiStream>>,
+        apiKey: string,
+      ) => {
+        const stream = withPiReasoningFallback(bound, provider.id);
         if (!deepseekFiles) return stream;
         const auth = Object.entries(headers).find(
           ([name]) => name.toLowerCase() === 'authorization',
@@ -571,7 +577,7 @@ export function createPiModelResolver(
           }
         });
       };
-      const primaryStream = bindDocuments(
+      const primaryStream = bindProviderStream(
         await bindPiStream(adapter, streamBinding),
         selectedApiKey.value,
       );
@@ -631,7 +637,7 @@ export function createPiModelResolver(
                   apiKey: selected.value,
                 });
                 usageContext.credentialReceipt = selected.apiKeySelection;
-                return bindDocuments(stream, selected.value);
+                return bindProviderStream(stream, selected.value);
               }),
             ]);
 
@@ -703,6 +709,7 @@ const DIRECT_NATIVE_WEB_PROVIDERS = new Set([
   'grok',
   'doubao',
   'zhipu',
+  'zai',
   'dashscope',
   'qwencloud',
   'perplexity',
@@ -897,8 +904,8 @@ function resolveWebDialect(
         return undefined;
       if (preset === 'qwencloud' && QWENCLOUD_RESPONSES_ONLY_SEARCH.test(wireModelId))
         return undefined;
-      return preset === 'zhipu' ||
-        preset === 'dashscope' ||
+      if (preset === 'zhipu' || preset === 'zai') return 'zhipu';
+      return preset === 'dashscope' ||
         preset === 'qwencloud' ||
         preset === 'openrouter' ||
         preset === 'perplexity'

@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
 import { useComposerAttachments } from '@/frontend/components/Composer';
-import { useBackendModule, usePreference } from '@/frontend/data';
+import { queryKeys, useBackendModule, usePreference } from '@/frontend/data';
 import { isAudioMediaType } from '@/shared/utils/audioFileTypes';
 
 /** Local chat owns transcription guidance; remote attachments keep their server's capabilities. */
@@ -22,7 +22,7 @@ function useTranscriptionAvailability() {
   const [appLanguage] = usePreference('app.language');
   return useQuery({
     // Voice settings invalidate this family after model downloads/removals.
-    queryKey: ['voice', 'transcription-status', engine, language, appLanguage],
+    queryKey: queryKeys.voice.transcriptionStatus(engine, language, appLanguage),
     queryFn: ({ signal }) => voice.getTranscriptionStatus({ signal }),
     staleTime: 0,
     retry: false,

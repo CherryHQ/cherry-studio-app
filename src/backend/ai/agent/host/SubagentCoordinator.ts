@@ -23,7 +23,10 @@ type Dependencies = {
   store: AgentSessionStore;
   tasks: SubagentStore;
   enabled(): boolean;
-  resolveModel(name: string): Promise<UniqueModelId>;
+  resolveModel(
+    name: string,
+    context: { agentId: string; fallbackModelId: UniqueModelId },
+  ): Promise<UniqueModelId>;
   status(id: string): AgentSessionStatus | null;
   isIsolated(id: string): boolean;
   submit(task: SubagentTask, run: SubagentRun, steer: boolean, signal: AbortSignal): Promise<void>;
@@ -298,7 +301,13 @@ export class SubagentCoordinator implements SubagentProtocol {
       parentId,
       originId: start.originId,
       callId: start.callId,
-      fork: !!start.fork,
+      fork: start.fork,
+      readOnly: start.readOnly,
+      fileEntryIds: start.fileEntryIds,
+      primedTools: start.primedTools,
+      inheritedFileEntryIds: start.inheritedFileEntryIds ?? [],
+      inheritedSkillIds: start.inheritedSkillIds ?? [],
+      inheritedWorkflowIds: start.inheritedWorkflowIds ?? [],
       modelId: child.model,
       description: child.name,
       runs: [newRun(context, prompt)],
@@ -319,6 +328,8 @@ export class SubagentCoordinator implements SubagentProtocol {
       throw new Error('An inherited conversation uses the parent model.');
     const origin = await this.deps.store.getMessage(parentId, originId);
     if (!origin?.modelId || origin.role !== 'assistant') throw new Error('Missing parent answer.');
+    const parent = await this.deps.store.getSession(parentId);
+    if (!parent) throw new Error('Missing parent session.');
     const existing = await this.deps.store.getSession(sessionId);
     if (existing && (await this.deps.tasks.parentId(sessionId)) !== parentId)
       throw new Error('Unknown task in this conversation.');
@@ -331,8 +342,19 @@ export class SubagentCoordinator implements SubagentProtocol {
       description: command.description,
       modelId:
         existing?.model ??
-        (command.model ? await this.deps.resolveModel(command.model) : origin.modelId),
+        (command.model
+          ? await this.deps.resolveModel(command.model, {
+              agentId: parent.agentId,
+              fallbackModelId: origin.modelId,
+            })
+          : origin.modelId),
       fork: command.fork,
+      readOnly: command.read_only,
+      fileEntryIds: [...new Set(command.file_entry_ids ?? [])],
+      primedTools: [...new Set(command.tools ?? [])],
+      inheritedFileEntryIds: [...new Set(context.inheritedFileEntryIds ?? [])],
+      inheritedSkillIds: [...new Set(context.inheritedSkillIds ?? [])],
+      inheritedWorkflowIds: [...new Set(context.inheritedWorkflowIds ?? [])],
       runs: [newRun(context, command.prompt)],
     };
     signal.throwIfAborted();

@@ -1,8 +1,12 @@
 import type { ReactNode } from 'react';
-import { Text } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { OverlayToolbar } from '../frame';
+import { avatarMetrics } from '../../../layout/avatar-metrics';
+import { OverlayToolbar, ToolbarHangingLabel, ToolbarTitleHitArea } from '../frame';
+
+const PressableType = ((Pressable as unknown as { type?: unknown }).type ??
+  Pressable) as typeof Pressable;
 
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0, top: 32 }),
@@ -85,5 +89,50 @@ describe('OverlayToolbar', () => {
       interactive: true,
       shape: 'circle',
     });
+  });
+
+  test('anchors ToolbarHangingLabel flush with the top safe area', () => {
+    act(() => {
+      renderer = create(
+        <ToolbarHangingLabel>
+          <Text testID="hanging-pill">Today</Text>
+        </ToolbarHangingLabel>,
+      );
+    });
+
+    const container = renderer!.root.findByType(View);
+    expect(StyleSheet.flatten(container.props.style)).toMatchObject({ paddingTop: 32 });
+    expect(renderer!.root.findByProps({ testID: 'hanging-pill' }).props.children).toBe('Today');
+  });
+
+  test('renders a transparent mirror-width ToolbarTitleHitArea only when pressable', () => {
+    const onPress = jest.fn();
+    const onPressIn = jest.fn();
+    const onPressOut = jest.fn();
+    act(() => {
+      renderer = create(
+        <ToolbarTitleHitArea onPress={onPress} onPressIn={onPressIn} onPressOut={onPressOut} />,
+      );
+    });
+
+    const hitArea = renderer!.root.findByType(PressableType);
+    expect(hitArea.props.accessible).toBe(false);
+    expect(StyleSheet.flatten(hitArea.props.style)).toMatchObject({
+      height: 44,
+      width: avatarMetrics.mirror.width,
+    });
+    act(() => {
+      hitArea.props.onPressIn();
+      hitArea.props.onPress();
+      hitArea.props.onPressOut();
+    });
+    expect(onPressIn).toHaveBeenCalledTimes(1);
+    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(onPressOut).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      renderer!.update(<ToolbarTitleHitArea />);
+    });
+    expect(renderer!.toJSON()).toBeNull();
   });
 });

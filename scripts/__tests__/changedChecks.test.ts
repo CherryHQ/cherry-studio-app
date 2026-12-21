@@ -1,7 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+
+import { parse } from 'yaml';
 
 import {
   buildExecutionCommands,
@@ -9,6 +11,8 @@ import {
   EXPLICIT_NON_IMPORT_TEST_PATHS,
   formatGithubOutputs,
   formatGithubStepSummary,
+  NON_IMPORT_AI_RUNTIME_RULES,
+  NON_IMPORT_APP_RULES,
   parseCliArgs,
   planChangedChecks,
 } from '../changedChecks';
@@ -62,10 +66,95 @@ describe('changedChecks path guardrail', () => {
   });
 });
 
+describe('registered patch coverage', () => {
+  const { patchedDependencies } = parse(
+    readFileSync(path.join(REPO_ROOT, 'pnpm-workspace.yaml'), 'utf8'),
+  ) as { patchedDependencies: Record<string, string> };
+  const patches = Object.entries(patchedDependencies).map(([spec, file]) => ({
+    name: spec.slice(0, spec.lastIndexOf('@')),
+    file,
+  }));
+  const rules = [...NON_IMPORT_APP_RULES, ...NON_IMPORT_AI_RUNTIME_RULES];
+
+  it('requires a mapping for every registered package and rejects retired mappings', () => {
+    expect(new Set(rules.flatMap((rule) => rule.patchPackages ?? []))).toEqual(
+      new Set(patches.map(({ name }) => name)),
+    );
+  });
+
+  it.each(patches)(
+    'selects the right runners for $file, deletion and version upgrades',
+    ({ name, file }) => {
+      const suites = rules
+        .filter((rule) => rule.patchPackages?.includes(name))
+        .flatMap((rule) => rule.tests)
+        .sort();
+      expect(suites.length).toBeGreaterThan(0);
+      const app = suites.filter((suite) => !suite.startsWith('packages/ai-runtime/'));
+      const aiRuntime = suites.filter((suite) => suite.startsWith('packages/ai-runtime/'));
+      const { tests } = planChangedChecks([{ path: file, exists: true }]);
+      expect(tests.app.explicitTests).toEqual(app);
+      expect(tests.aiRuntime.explicitTests).toEqual(aiRuntime);
+      expect(tests.app.mode).toBe(app.length ? 'incremental' : 'skip');
+      expect(tests.aiRuntime.mode).toBe(aiRuntime.length ? 'incremental' : 'skip');
+      expect(planChangedChecks([{ path: file, exists: false }]).tests).toEqual(tests);
+      const upgraded = file.replace(/@[^@/]+\.patch$/, '@999.0.0.patch');
+      expect(planChangedChecks([{ path: upgraded, exists: true }]).tests).toEqual(tests);
+    },
+  );
+
+  it.each([
+    ['@legendapp__list', 'legendListDragCancelPatch.test.ts'],
+    ['@legendapp__list', 'legendListDragCancel.test.tsx'],
+    ['@noble__hashes', 'metroPackageExports.test.ts'],
+    ['multiformats', 'metroPackageExports.test.ts'],
+    ['expo-router', 'toolbarSpacerPatch.test.ts'],
+    ['react-native-keyboard-controller', 'chatComposerInset.test.ts'],
+    ['react-native-keyboard-controller', 'chatKeyboardAndroid.test.ts'],
+    ['react-native-quick-crypto', 'nativeDownloadCache.test.ts'],
+    ['react-native-webrtc', 'webRtcAndroidPackage.test.ts'],
+    ['@google__genai', 'piVertexNative.test.ts'],
+    ['@openrouter__ai-sdk-provider', 'openRouterImagePatch.test.ts'],
+    ['@react-native-masked-view__masked-view', 'nativePlatformPatches.test.ts'],
+    ['expo', 'nativePlatformPatches.test.ts'],
+    ['expo-widgets', 'nativePlatformPatches.test.ts'],
+    ['react-native-reanimated', 'reanimatedRefPatch.test.ts'],
+    ['react-native-worklets', 'workletPublication.test.ts'],
+    ['expo-widgets', 'patchReapplication.test.ts'],
+  ])('selects the %s regression suite %s', (pkg, suite) => {
+    const { app } = planChangedChecks([{ path: `patches/${pkg}@1.0.0.patch`, exists: true }]).tests;
+    expect(app.explicitTests.map((file) => path.basename(file))).toContain(suite);
+  });
+
+  it.each([
+    ['@ai-sdk__openai-compatible', 'src/utils/__tests__/image-request-routing.test.ts'],
+    ['ai', 'src/provider/custom/__tests__/dashscopeTransport.test.ts'],
+  ])('runs both image consumers once when upgrading %s', (pkg, runtimeSuite) => {
+    const plan = planChangedChecks([
+      { path: `patches/${pkg}@1.0.0.patch`, exists: false },
+      { path: `patches/${pkg}@2.0.0.patch`, exists: true },
+    ]);
+    expect(
+      buildExecutionCommands(plan, { rootDir: REPO_ROOT }).test.map(({ args }) => args),
+    ).toEqual([
+      ['--filter', '@cherrystudio/ai-runtime', 'exec', 'vitest', 'run', runtimeSuite],
+      [
+        'exec',
+        'jest',
+        '--runTestsByPath',
+        'src/backend/ai/__tests__/behavior/AiService.generateImage.test.ts',
+      ],
+    ]);
+  });
+});
+
 describe('planChangedChecks', () => {
   it.each([
     ['index.ts', 'entry.test.ts'],
     ['metro.config.js', 'entry.test.ts'],
+    ['packages/mobile-skills/skills/cherry-office/SKILL.md', 'cherryOffice.test.ts'],
+    ['packages/mobile-skills/skills/cherry-html/references/dashboard.md', 'cherryHtml.test.ts'],
+    ['packages/mobile-skills/skills/cherry-html/LICENSE.txt', 'files.test.ts'],
     ['.rnstorybook/main.ts', 'entry.test.ts'],
     ['.rnstorybook/storybook.requires.ts', 'entry.test.ts'],
     ['packages/ui/stories/foundations/colors.stories.tsx', 'tokens.test.ts'],
@@ -76,6 +165,12 @@ describe('planChangedChecks', () => {
     ['modules/crash-reporting/ios/CrashReportingModule.swift', 'reportingGates.test.ts'],
     ['modules/crash-reporting/android/build.gradle', 'sdkVersions.test.ts'],
     ['modules/system-integration/ios/ContinuedProcessing.swift', 'continuedProcessing.test.ts'],
+    ['modules/health-access/ios/HealthAccessModule.swift', 'authorizationPresenter.test.ts'],
+    ['scripts/withSystemIntegration.js', 'shareExtensionSources.test.ts'],
+    [
+      'modules/voice-input/android/src/main/java/expo/modules/voiceinput/VoiceInputModule.kt',
+      'androidNativeWork.test.ts',
+    ],
     [
       'modules/voice-input/android/src/main/res/drawable/ic_voice_play.xml',
       'speechPlaybackNativeContract.test.ts',
@@ -141,6 +236,7 @@ describe('planChangedChecks', () => {
     expect(plan.specialized).toEqual({
       actionlint: false,
       organization: false,
+      registries: false,
       migrations: false,
       i18n: false,
       uiBoundaries: false,
@@ -152,6 +248,37 @@ describe('planChangedChecks', () => {
       features: false,
       skills: false,
     });
+  });
+
+  it('runs the registry integrity check for built-in skill catalog changes', () => {
+    const plan = planChangedChecks([
+      { path: 'packages/mobile-skills/src/catalog.ts', exists: true },
+    ]);
+
+    expect(plan.specialized.registries).toBe(true);
+    expect(buildExecutionCommands(plan).lint).toContainEqual({
+      label: 'Registry integrity check',
+      command: 'node',
+      args: ['scripts/checkRegistries.ts'],
+    });
+  });
+
+  it('runs the registry integrity check when en-us.json changes', () => {
+    const plan = planChangedChecks([
+      { path: 'src/frontend/i18n/locales/en-us.json', exists: true },
+    ]);
+
+    expect(plan.specialized.registries).toBe(true);
+  });
+
+  it.each([
+    'src/shared/contracts/diagnostics.ts',
+    'packages/avatar-motion/src/schema/container.ts',
+    'src/shared/data/preference/preferenceNormalizers.ts',
+  ])('runs the registry integrity check when cache constant source %s changes', (filePath) => {
+    const plan = planChangedChecks([{ path: filePath, exists: true }]);
+
+    expect(plan.specialized.registries).toBe(true);
   });
 
   it('runs only actionlint for non-release workflow changes', () => {
@@ -227,6 +354,7 @@ describe('planChangedChecks', () => {
     expect(plan.specialized).toEqual({
       actionlint: false,
       organization: false,
+      registries: true,
       migrations: false,
       i18n: true,
       uiBoundaries: true,
@@ -430,6 +558,8 @@ describe('planChangedChecks', () => {
 
     const unmappedPatchPlan = planChangedChecks([
       { path: 'patches/foo@1.0.0.patch', exists: true },
+      { path: 'patches/@earendil-works__pi-unknown@1.0.0.patch', exists: true },
+      { path: 'patches/@cherryinternal__accounts-portal@1.0.0.patch', exists: false },
     ]);
     expect(unmappedPatchPlan.tests.aiRuntime.mode).toBe('skip');
     expect(unmappedPatchPlan.tests.app.mode).toBe('skip');
@@ -463,6 +593,9 @@ describe('planChangedChecks', () => {
     );
     expect(plan.tests.app.explicitTests).toContain(
       'src/backend/data/db/__tests__/backupMigrationLineage.test.ts',
+    );
+    expect(plan.tests.app.explicitTests).toContain(
+      'src/backend/data/db/__tests__/schemaSqlEquivalence.test.ts',
     );
   });
 
@@ -641,6 +774,7 @@ describe('planChangedChecks', () => {
       ['pnpm', 'lint'],
       ['pnpm', 'format:check'],
       ['node', 'scripts/checkCodeOrganization.ts'],
+      ['node', 'scripts/checkRegistries.ts'],
       ['node', 'scripts/checkMigrations.ts'],
       ['pnpm', 'i18n:check'],
       ['pnpm', 'ui:check-boundaries'],
@@ -744,10 +878,142 @@ describe('planChangedChecks', () => {
       full: false,
       cache: false,
       noTests: true,
+      contractsOnly: false,
       json: true,
       dryRun: false,
       githubOutputs: true,
     });
+  });
+});
+
+describe('ordinary PR contract checks', () => {
+  const plan = (...paths: string[]) =>
+    planChangedChecks(
+      paths.map((file) => ({ path: file, exists: true })),
+      { contractsOnly: true },
+    );
+
+  it('plans and executes the same bounded suites on a mixed PR without traversing imports', () => {
+    const workflow = readFileSync(path.join(REPO_ROOT, '.github/workflows/pr-ci.yml'), 'utf8');
+    for (const command of ['plan', 'test']) {
+      expect(workflow).toContain(
+        `node scripts/changedChecks.ts ${command} --base HEAD^1 --head HEAD --contracts-only`,
+      );
+      expect(parseCliArgs([command, '--contracts-only']).contractsOnly).toBe(true);
+    }
+    const mixed = plan(
+      'src/frontend/Screen.tsx',
+      'scripts/oxlint/plugins/cherry-boundaries.cjs',
+      'patches/expo-widgets@58.0.26.patch',
+      'scripts/changedChecks.ts',
+    );
+    expect(mixed.outputs.run_test).toBe(true);
+    expect(mixed.tests.aiRuntime.mode).toBe('skip');
+    expect(mixed.tests.app.relatedTargets).toEqual([]);
+    expect(mixed.tests.app.explicitTests).toEqual([
+      'scripts/__tests__/architectureBoundaries.test.ts',
+      'scripts/__tests__/changedChecks.test.ts',
+      'scripts/__tests__/cherryUiPlugin.test.ts',
+      'scripts/__tests__/nativePlatformPatches.test.ts',
+      'scripts/__tests__/patchReapplication.test.ts',
+      'scripts/oxlint/__tests__/cherryUiPlugin.test.ts',
+    ]);
+    expect(buildExecutionCommands(mixed).test.map((step) => step.args)).toEqual([
+      ['exec', 'jest', '--runTestsByPath', ...mixed.tests.app.explicitTests],
+    ]);
+  });
+
+  it('keeps dependency updates bounded and skips unrelated UI changes', () => {
+    const deps = plan('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json');
+    expect(deps.tests.app.mode).toBe('incremental');
+    expect(deps.tests.app.explicitTests).toContain('scripts/__tests__/changedChecks.test.ts');
+    expect(deps.tests.aiRuntime.mode).toBe('skip');
+    expect(deps.typecheck.app).toBe(true);
+    expect(plan('src/frontend/Screen.tsx', 'docs/features/README.md').outputs.run_test).toBe(false);
+  });
+
+  it('selects contracts on direct edits, source changes and newly added or removed patches', () => {
+    const runtime = 'src/backend/ai/agent/runtime/__tests__/runtimeContracts.test.ts';
+    expect(plan(runtime).tests.app.explicitTests).toEqual([runtime]);
+    expect(plan('src/backend/ai/agent/runtime/toolResults.ts').tests.app.explicitTests).toEqual([
+      runtime,
+    ]);
+    for (const exists of [true, false]) {
+      const patch = planChangedChecks([{ path: 'patches/unmapped@1.patch', exists }], {
+        contractsOnly: true,
+      });
+      expect(patch.tests.app.explicitTests).toEqual([
+        'scripts/__tests__/changedChecks.test.ts',
+        'scripts/__tests__/patchReapplication.test.ts',
+      ]);
+    }
+  });
+
+  it.each([
+    'migrations/sqlite-drizzle/0000_initial.sql',
+    'migrations/sqlite-drizzle/meta/_journal.json',
+    'src/backend/data/db/migrations.ts',
+    'src/backend/data/db/schemas/agent.ts',
+  ])('compares the migrated database with the schema when editing or removing %s', (file) => {
+    for (const exists of [true, false]) {
+      const { app } = planChangedChecks([{ path: file, exists }], { contractsOnly: true }).tests;
+      expect(app.explicitTests).toEqual([
+        'src/backend/data/db/__tests__/schemaSqlEquivalence.test.ts',
+      ]);
+    }
+  });
+
+  it('checks the installed list patch and drag cancellation once on a version change', () => {
+    const { app } = planChangedChecks(
+      [
+        { path: 'patches/@legendapp__list@1.0.0.patch', exists: false },
+        { path: 'patches/@legendapp__list@2.0.0.patch', exists: true },
+      ],
+      { contractsOnly: true },
+    ).tests;
+    expect(app.explicitTests).toEqual([
+      'scripts/__tests__/changedChecks.test.ts',
+      'scripts/__tests__/legendListDragCancelPatch.test.ts',
+      'scripts/__tests__/patchReapplication.test.ts',
+      'src/frontend/components/Message/list/__tests__/legendListDragCancel.test.tsx',
+    ]);
+  });
+
+  it.each([
+    'modules/system-integration/android/src/main/AndroidManifest.xml',
+    'modules/system-integration/android/src/main/java/expo/modules/systemintegration/BackgroundTaskActions.kt',
+    'modules/system-integration/android/src/main/java/expo/modules/systemintegration/BackgroundExecution.kt',
+    'src/backend/services/backgroundActivity/AndroidBackgroundActivityRuntime.ts',
+    'patches/react-native-background-actions@4.1.0.patch',
+  ])('checks Android background notifications locally and on PRs for %s', (file) => {
+    const suite =
+      'src/backend/services/backgroundActivity/__tests__/androidBackgroundNativePatch.test.ts';
+    for (const contractsOnly of [false, true]) {
+      for (const exists of [true, false]) {
+        const { app } = planChangedChecks([{ path: file, exists }], { contractsOnly }).tests;
+        expect(app.explicitTests).toContain(suite);
+      }
+    }
+  });
+
+  it('skips unrelated native sources in the same Android module', () => {
+    expect(
+      plan(
+        'modules/system-integration/android/src/main/java/expo/modules/systemintegration/Other.kt',
+      ).outputs.run_test,
+    ).toBe(false);
+  });
+
+  it('rejects an absent required suite and contradictory switches', () => {
+    expect(() =>
+      planChangedChecks([{ path: 'scripts/changedChecks.ts', exists: true }], {
+        rootDir: makeTempRepo(),
+        contractsOnly: true,
+      }),
+    ).toThrow('Missing required contract suite');
+    for (const flag of ['--no-tests', '--full']) {
+      expect(() => parseCliArgs(['plan', '--contracts-only', flag])).toThrow('--contracts-only');
+    }
   });
 });
 

@@ -6,6 +6,8 @@ import { Pressable, StyleSheet, View, type ViewProps } from 'react-native';
 import { ContentStack, Inline } from '../../layout/content-stack';
 import { PageContainer } from '../../layout/page-container';
 import { layoutSpacing } from '../../layout/spacing';
+import { cn } from '../../utils';
+import { pressSurface } from '../../utils/press-surface';
 import { ScrollInteractionBoundary, type ScrollInteractionHandlers } from '../scroll-interaction';
 import { SectionSeparator, SectionSlice } from '../section/section-list';
 import { SelectionIndicator } from '../selection-indicator';
@@ -101,10 +103,20 @@ function Controls({ children }: { children: ReactNode }) {
   );
 }
 
-function Slice({ first, last, children }: { first: boolean; last: boolean; children: ReactNode }) {
+function Slice({
+  first,
+  last,
+  overlay = false,
+  children,
+}: {
+  first: boolean;
+  last: boolean;
+  overlay?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <SectionSlice first={first} last={last}>
-      {!first ? <SectionSeparator /> : null}
+    <SectionSlice first={first} last={last} overlay={overlay}>
+      {!first && !overlay ? <SectionSeparator /> : null}
       {children}
     </SectionSlice>
   );
@@ -195,12 +207,19 @@ function Row({
   if (split)
     return (
       <View className="flex-row items-center pr-2">
-        <Pressable
-          {...primary}
-          accessibilityRole="button"
-          className="min-w-0 flex-1 flex-row items-center gap-3 px-4 py-3 active:bg-foreground/5"
-        >
-          {content}
+        <Pressable {...primary} accessibilityRole="button" className="min-w-0 flex-1 py-0.5 pl-1.5">
+          {({ pressed }) => (
+            <View
+              className={cn(
+                'flex-row items-center gap-3 px-2.5 py-2.5',
+                pressSurface.card.itemRadiusClassName,
+                pressed && 'bg-foreground/5',
+              )}
+              collapsable={false}
+            >
+              {content}
+            </View>
+          )}
         </Pressable>
         {secondary}
       </View>
@@ -212,17 +231,26 @@ function Row({
       accessibilityState={
         selection ? { checked: selection.selected, disabled: selection.locked } : undefined
       }
-      className="w-full active:bg-foreground/5"
+      className={cn('w-full', pressSurface.card.itemInsetClassName)}
       disabled={!!selection?.locked}
     >
-      <View className="min-w-0 flex-row items-center gap-3 px-4 py-3">
-        {content}
-        {selection ? (
-          <SelectionIndicator {...selection} />
-        ) : (
-          <Sortable.Exclusion>{secondary}</Sortable.Exclusion>
-        )}
-      </View>
+      {({ pressed }) => (
+        <View
+          className={cn(
+            'min-w-0 flex-row items-center gap-3 px-2.5 py-2.5',
+            pressSurface.card.itemRadiusClassName,
+            pressed && 'bg-foreground/5',
+          )}
+          collapsable={false}
+        >
+          {content}
+          {selection ? (
+            <SelectionIndicator {...selection} />
+          ) : (
+            <Sortable.Exclusion>{secondary}</Sortable.Exclusion>
+          )}
+        </View>
+      )}
     </Pressable>
   );
 }

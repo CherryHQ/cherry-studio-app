@@ -4,6 +4,8 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { layoutSpacing } from '../../../layout/spacing';
 import { Catalog } from '../catalog';
+import { CompactRow } from '../compact-row';
+import { IdentityList } from '../identity-list';
 
 let mockPlatformOS: 'ios' | 'android' = 'ios';
 let mockWide = false;
@@ -145,5 +147,73 @@ describe('Catalog', () => {
     expect(list.props.contentContainerStyle.paddingBottom).toBe(
       34 + 68 + layoutSpacing.listBottomPadding,
     );
+  });
+
+  it('uses concentric rounded press surfaces on IdentityList.Row and CompactRow selection rows', () => {
+    const Icon = () => null;
+    act(() => {
+      renderer = create(
+        <>
+          <IdentityList.Slice first last>
+            <IdentityList.Row
+              accessibilityLabel="Assistant"
+              action={{ icon: Icon, label: 'Edit', onPress: jest.fn() }}
+              avatar={<View />}
+              layout="split"
+              onPress={jest.fn()}
+              testID="split-row"
+              title="Assistant"
+            />
+            <IdentityList.Row
+              accessibilityLabel="Researcher"
+              action={{ icon: Icon, label: 'Edit', onPress: jest.fn() }}
+              avatar={<View />}
+              layout="sortable"
+              onPress={jest.fn()}
+              testID="sortable-row"
+              title="Researcher"
+            />
+          </IdentityList.Slice>
+          <CompactRow
+            accessibilityLabel="Model A"
+            avatar={<View />}
+            label="Model A"
+            selection={{
+              isSelected: false,
+              onToggle: jest.fn(),
+              recyclingKey: 'model-a',
+            }}
+          />
+        </>,
+      );
+    });
+
+    const splitPressable = renderer!.root.find(
+      (node) => node.props?.testID === 'split-row' && typeof node.props?.children === 'function',
+    );
+    expect(splitPressable.props.className).toContain('py-0.5 pl-1.5');
+    const splitPressed = splitPressable.props.children({ pressed: true });
+    expect(splitPressed.props.className).toContain('rounded-lg');
+    expect(splitPressed.props.className).toContain('border-continuous');
+    expect(splitPressed.props.className).toContain('bg-foreground/5');
+
+    const sortablePressable = renderer!.root.find(
+      (node) => node.props?.testID === 'sortable-row' && typeof node.props?.children === 'function',
+    );
+    expect(sortablePressable.props.className).toContain('px-1.5 py-0.5');
+    const sortablePressed = sortablePressable.props.children({ pressed: true });
+    expect(sortablePressed.props.className).toContain('rounded-lg');
+    expect(sortablePressed.props.className).toContain('border-continuous');
+    expect(sortablePressed.props.className).toContain('bg-foreground/5');
+
+    const compactPressable = renderer!.root.find(
+      (node) =>
+        node.props?.accessibilityLabel === 'Model A' && typeof node.props?.children === 'function',
+    );
+    expect(compactPressable.props.className).toContain('px-2 py-0.5');
+    const compactPressed = compactPressable.props.children({ pressed: true });
+    expect(compactPressed.props.className).toContain('rounded-xl');
+    expect(compactPressed.props.className).toContain('border-continuous');
+    expect(compactPressed.props.className).toContain('bg-foreground/5');
   });
 });

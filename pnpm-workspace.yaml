@@ -106,6 +106,7 @@ patchedDependencies:
   metro-runtime@0.87.1: patches/metro-runtime@0.87.1.patch
   uniwind@1.6.5: patches/uniwind@1.6.5.patch
   react-native-reanimated@4.7.1: patches/react-native-reanimated@4.7.1.patch
+  '@ai-sdk/bytedance@1.0.29': patches/@ai-sdk__bytedance@1.0.29.patch
   '@ai-sdk/google@3.0.132': patches/@ai-sdk__google@3.0.132.patch
   '@ai-sdk/openai@3.0.137': patches/@ai-sdk__openai@3.0.137.patch
   '@ai-sdk/openai-compatible@2.0.72': patches/@ai-sdk__openai-compatible@2.0.72.patch
@@ -136,4 +137,5 @@ patchedDependencies:
   react-native-gesture-handler@3.3.0: patches/react-native-gesture-handler@3.3.0.patch
   '@legendapp/list@3.3.3': patches/@legendapp__list@3.3.3.patch
   react-native-webrtc@155.0.1: patches/react-native-webrtc@155.0.1.patch
+  react-native-worklets@0.13.0: patches/react-native-worklets@0.13.0.patch
   react-native-quick-crypto@1.1.8: patches/react-native-quick-crypto@1.1.8.patch

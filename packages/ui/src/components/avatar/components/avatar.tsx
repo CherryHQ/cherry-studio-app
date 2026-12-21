@@ -1,4 +1,4 @@
-import { Children, isValidElement, type ReactNode } from 'react';
+import { Children, isValidElement, type ReactNode, useMemo } from 'react';
 import { Text, View } from 'react-native';
 
 import { cn } from '../../../utils';
@@ -46,8 +46,13 @@ function AvatarRoot({
     }
   });
 
+  const contextValue = useMemo(
+    () => ({ bare, borderRadius, shape, size }),
+    [bare, borderRadius, shape, size],
+  );
+
   return (
-    <AvatarContext value={{ bare, borderRadius, shape, size }}>
+    <AvatarContext value={contextValue}>
       <View
         {...props}
         className={cn('relative shrink-0', className)}

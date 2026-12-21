@@ -1,3 +1,4 @@
+import { AvatarFrameStyleSchema } from '@cherrystudio/avatar-motion/schema';
 import {
   CHERRY_IP_AVATAR_PREFIX,
   CHERRY_IP_COLOR_IDS,
@@ -9,11 +10,11 @@ import * as z from 'zod';
 
 import { UniqueModelIdSchema } from '@/shared/data/types/model';
 
-/** Minimal mode shares standard mode's web policy and skips other application capabilities. */
+/** Agent capability tiers: standard (full app tools), minimal (lightweight chat), pure (model-native only). */
 export const AgentModeSchema = z
-  .enum(['standard', 'minimal'])
+  .enum(['standard', 'minimal', 'pure'])
   .describe(
-    'standard allows configured tools and plugins; minimal supports chat, direct image understanding, and built-in web search and page reading by default under the shared web policy for model-native and application-provided web tools. Minimal skips all other application tools, Skills, MCP bindings, and plugins.',
+    'standard allows configured tools and plugins; minimal supports chat, direct image understanding, supported file attachments, and built-in web search and page reading under the shared web policy; pure omits all application system prompts (forwarding user-configured instructions verbatim) and supports only model-native capabilities including provider-native web search and direct vision, without external web search, file parsing, OCR, Skills, MCP bindings, or other application tools.',
   );
 export type AgentMode = z.infer<typeof AgentModeSchema>;
 export const DEFAULT_AGENT_MODE: AgentMode = 'standard';
@@ -25,6 +26,10 @@ export type AgentToolApprovalMode = z.infer<typeof AgentToolApprovalModeSchema>;
 export const DEFAULT_AGENT_TOOL_APPROVAL_MODE: AgentToolApprovalMode = 'auto';
 export const CHERRY_AGENT_AVATAR = '🍒';
 export const DEEPSEEK_AGENT_AVATAR = 'builtin:deepseek';
+export const DEFAULT_EMPTY_AGENT_AVATAR = {
+  outfit: 'mochi',
+  color: 'cherry',
+} as const;
 
 /** Emoji content only; managed file references still require the avatar image workflow. */
 export const AgentEmojiAvatarSchema = z
@@ -55,9 +60,14 @@ export const AgentSchema = z.strictObject({
   avatar: z.string().nullable(),
   /**
    * Device-local image URI resolved from a managed file reference on each read.
-   * It is null for emoji, bundled avatars, or missing files. The app container can move on iOS.
+   * For motion avatars (`.cavatar`), this projects the cached static `poster.webp` so
+   * list views and exports render without mounting a GPU renderer.
    */
   avatarUri: z.string().nullable(),
+  /** Device-local `.cavatar` archive URI projected at read time for live mirror/detail rendering. */
+  avatarMotionUri: z.string().nullable().optional(),
+  /** Frame style read from the `.cavatar` manifest (`bare` or `circle`) so first paint never flickers. */
+  avatarMotionFrameStyle: AvatarFrameStyleSchema.nullable().optional(),
   createdAt: z.iso.datetime(),
   /** Device-local SSH profile selected for new conversations. */
   defaultSshProfileId: z.uuid().nullable().optional(),

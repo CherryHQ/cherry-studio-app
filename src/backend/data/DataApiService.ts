@@ -145,7 +145,12 @@ export class DataApiService implements ApiClient {
     payload.signal?.throwIfAborted();
     const pathSegments = splitPath(path);
     const prefix = pathSegments[0];
-    if (prefix) this.loadGroups(prefix);
+    if (prefix && this.pendingGroups.has(prefix)) {
+      // Yield once so lazy route require() never blocks a caller's synchronous render commit.
+      await Promise.resolve();
+      payload.signal?.throwIfAborted();
+      this.loadGroups(prefix);
+    }
     const candidates = prefix ? (this.routesByPrefix.get(prefix) ?? []) : [];
     let matchedTemplate: string | undefined;
 

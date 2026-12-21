@@ -11,6 +11,7 @@ import {
 
 import type { EnterpriseSession } from '../../enterpriseApi';
 import { AccountRuntime } from '../AccountRuntime';
+import type { PrivateSignInMethods, PrivateSsoExchange } from '../privateAccountApi';
 
 jest.mock('@logger', () => ({
   loggerService: { withContext: () => ({ warn: jest.fn(), error: jest.fn() }) },
@@ -122,8 +123,22 @@ function setup(
         accessToken: 'rotated-token',
         refreshToken: 'refresh-2',
       })),
-      supportsSso: jest.fn(async () => true),
-      ssoUrl: jest.fn((redirectUri: string) => `https://sso.example.com/?to=${redirectUri}`),
+      readSignInMethods: jest.fn(
+        async (): Promise<PrivateSignInMethods> => ({
+          sso: 'token',
+          canUsePassword: true,
+        }),
+      ),
+      tokenSsoUrl: jest.fn((redirectUri: string) => `https://sso.example.com/?to=${redirectUri}`),
+      codeSsoUrl: jest.fn(
+        (input: { redirectUri: string; state: string; codeChallenge: string }) =>
+          `https://sso.example.com/start?${new URLSearchParams(input)}`,
+      ),
+      exchangeSsoCode: jest.fn(async (_input: PrivateSsoExchange) => ({
+        ...privateCredentials,
+        accessToken: 'code-token',
+        refreshToken: 'code-refresh',
+      })),
     })),
     credentials: {
       read: jest.fn(async (): Promise<string | null> => JSON.stringify(privateCredentials)),
@@ -133,6 +148,10 @@ function setup(
     openBrowser: jest.fn(async (): Promise<string | null> => 'cb://?code=1'),
     privateSsoCallback: 'cb://auth/private-callback' as string | undefined,
     createSsoState: jest.fn(() => 'state-1'),
+    createPkceChallenge: jest.fn(async () => ({
+      verifier: 'verifier-1',
+      challenge: 'challenge-1',
+    })),
     reload: jest.fn(async () => {}),
   };
   return {
@@ -837,14 +856,60 @@ describe('AccountRuntime', () => {
       await expect(runtime.inspectPrivateServer('private.example.com/api/')).resolves.toEqual({
         address: 'https://private.example.com/api',
         sso: true,
+        canUsePassword: true,
       });
       expect(options.createPrivateApi).toHaveBeenLastCalledWith('https://private.example.com/api');
 
       const api = options.createPrivateApi();
-      api.supportsSso.mockRejectedValue(new HttpError('Offline', { kind: 'network' }));
+      api.readSignInMethods.mockResolvedValueOnce({ sso: null, canUsePassword: true });
+      api.readSignInMethods.mockRejectedValueOnce(new HttpError('Offline', { kind: 'network' }));
       options.createPrivateApi.mockReturnValue(api);
+      await expect(runtime.inspectPrivateServer('private.example.com')).resolves.toEqual({
+        address: 'https://private.example.com',
+        sso: false,
+        canUsePassword: true,
+      });
       await expect(runtime.inspectPrivateServer('private.example.com')).rejects.toMatchObject({
         code: 'connection',
+      });
+    });
+
+    it('does not open a browser for a deployment that no longer offers single sign-on', async () => {
+      const { runtime, options } = setup({ _tag: 'signedOut' });
+      const api = options.createPrivateApi();
+      api.readSignInMethods.mockResolvedValueOnce({ sso: null, canUsePassword: true });
+      api.readSignInMethods.mockRejectedValueOnce(new HttpError('Offline', { kind: 'network' }));
+      options.createPrivateApi.mockReturnValue(api);
+      // The server withdrew single sign-on; this is not the app's missing cloud sign-in.
+      await expect(
+        runtime.signIn({ method: 'sso', address: privateProfile.address! }),
+      ).rejects.toMatchObject({ code: 'ssoUnavailable' });
+      await expect(
+        runtime.signIn({ method: 'sso', address: privateProfile.address! }),
+      ).rejects.toMatchObject({ code: 'connection' });
+      expect(options.openBrowser).not.toHaveBeenCalled();
+    });
+
+    it('offers only single sign-on when the server requires it and the build can open it', async () => {
+      const { options } = setup({ _tag: 'signedOut' });
+      const api = options.createPrivateApi();
+      api.readSignInMethods.mockResolvedValue({ sso: 'code', canUsePassword: false });
+      options.createPrivateApi.mockReturnValue(api);
+      await expect(
+        new AccountRuntime(options).inspectPrivateServer('private.example.com'),
+      ).resolves.toEqual({
+        address: 'https://private.example.com',
+        sso: true,
+        canUsePassword: false,
+      });
+      await expect(
+        new AccountRuntime({ ...options, privateSsoCallback: undefined }).inspectPrivateServer(
+          'private.example.com',
+        ),
+      ).resolves.toEqual({
+        address: 'https://private.example.com',
+        sso: false,
+        canUsePassword: true,
       });
     });
 
@@ -854,6 +919,7 @@ describe('AccountRuntime', () => {
       await expect(runtime.inspectPrivateServer('private.example.com')).resolves.toEqual({
         address: 'https://private.example.com',
         sso: false,
+        canUsePassword: true,
       });
       await expect(
         runtime.signIn({ method: 'sso', address: 'private.example.com' }),
@@ -888,6 +954,19 @@ describe('AccountRuntime', () => {
       expect(options.profiles.setActive).toHaveBeenCalledWith(privateProfile);
     });
 
+    it('reads the returned token without a fragment left by the sign-in page', async () => {
+      const { options } = setup({ _tag: 'signedOut' });
+      options.profiles.resolve.mockReturnValue(privateProfile);
+      options.openBrowser.mockResolvedValue(`${callbackUrl}#_=_`);
+      const runtime = new AccountRuntime({ ...options, portal: null });
+
+      await expect(
+        runtime.signIn({ method: 'sso', address: privateProfile.address! }),
+      ).resolves.toBe(false);
+      const session = options.createApi.mock.calls.at(-1)![1]!;
+      await expect(session.getProductToken()).resolves.toBe('sso-token');
+    });
+
     it('keeps the open private profile when its user signs in again', async () => {
       const { runtime, options } = setup({ _tag: 'signedOut' }, privateProfile);
       options.profiles.resolve.mockReturnValue(privateProfile);
@@ -916,7 +995,7 @@ describe('AccountRuntime', () => {
       const runtime = new AccountRuntime({ ...options, portal: null });
 
       const signIn = runtime.signIn({ method: 'sso', address: privateProfile.address! });
-      await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 0));
       const routed = runtime.receiveRedirect(callbackUrl);
       deliver(callbackUrl);
 
@@ -939,7 +1018,7 @@ describe('AccountRuntime', () => {
       const runtime = new AccountRuntime({ ...options, portal: null });
 
       const signIn = runtime.signIn({ method: 'sso', address: privateProfile.address! });
-      await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 0));
       await expect(runtime.receiveRedirect(stray)).rejects.toMatchObject({ code: 'rejected' });
       deliver(callbackUrl);
 
@@ -953,6 +1032,10 @@ describe('AccountRuntime', () => {
     it.each([
       ['another attempt', 'cb://auth/private-callback/state-2?token=sso-token'],
       ['no token', 'cb://auth/private-callback/state-1'],
+      [
+        'an error beside a token',
+        'cb://auth/private-callback/state-1?token=sso-token&error=denied',
+      ],
     ])('rejects a callback with %s and keeps the current data', async (_case, url) => {
       const { runtime, options } = setup({ _tag: 'signedOut' });
       options.openBrowser.mockResolvedValue(url);
@@ -991,6 +1074,152 @@ describe('AccountRuntime', () => {
       ).resolves.toBe(false);
       expect(options.credentials.write).not.toHaveBeenCalled();
       expect(runtime.getState().isBusy).toBe(false);
+    });
+
+    describe('with an authorization code', () => {
+      const redirectUri = 'cb://auth/private-callback/state-1';
+      const codeCallback = `${redirectUri}?code=code-1&state=state-1`;
+      const codeSetup = () => {
+        const context = setup({ _tag: 'signedOut' });
+        const api = context.options.createPrivateApi();
+        api.readSignInMethods.mockResolvedValue({ sso: 'code', canUsePassword: true });
+        context.options.createPrivateApi.mockReturnValue(api);
+        context.options.profiles.resolve.mockReturnValue(privateProfile);
+        return {
+          ...context,
+          api,
+          runtime: new AccountRuntime({ ...context.options, portal: null }),
+        };
+      };
+
+      it('sends the S256 challenge and redeems the code with its verifier', async () => {
+        const { runtime, options, api } = codeSetup();
+        options.openBrowser.mockResolvedValue(codeCallback);
+
+        await expect(
+          runtime.signIn({ method: 'sso', address: 'private.example.com/api' }),
+        ).resolves.toBe(false);
+
+        expect(api.codeSsoUrl).toHaveBeenCalledWith({
+          redirectUri,
+          state: 'state-1',
+          codeChallenge: 'challenge-1',
+        });
+        expect(api.tokenSsoUrl).not.toHaveBeenCalled();
+        expect(options.openBrowser).toHaveBeenCalledWith(
+          expect.stringContaining('https://sso.example.com/start?'),
+          redirectUri,
+        );
+        expect(String(options.openBrowser.mock.calls[0]).includes('verifier-1')).toBe(false);
+        expect(api.exchangeSsoCode).toHaveBeenCalledWith({
+          code: 'code-1',
+          state: 'state-1',
+          redirectUri,
+          codeVerifier: 'verifier-1',
+        });
+        const session = options.createApi.mock.calls.at(-1)![1]!;
+        await expect(session.getProductToken()).resolves.toBe('code-token');
+        expect(options.credentials.write).toHaveBeenCalledWith(
+          privateProfile.id,
+          JSON.stringify({
+            ...privateCredentials,
+            accessToken: 'code-token',
+            refreshToken: 'code-refresh',
+          }),
+        );
+        expect(options.profiles.setActive).toHaveBeenCalledWith(privateProfile);
+      });
+
+      it('redeems a code delivered by both the browser and the route once', async () => {
+        const { runtime, options, api } = codeSetup();
+        let deliver!: (url: string) => void;
+        options.openBrowser.mockImplementation(
+          () => new Promise<string | null>((resolve) => (deliver = resolve)),
+        );
+
+        const signIn = runtime.signIn({ method: 'sso', address: privateProfile.address! });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        const routed = runtime.receiveRedirect(codeCallback);
+        deliver(codeCallback);
+
+        await expect(routed).resolves.toBe(false);
+        await expect(signIn).resolves.toBe(false);
+        expect(api.exchangeSsoCode).toHaveBeenCalledTimes(1);
+        expect(options.credentials.write).toHaveBeenCalledTimes(1);
+      });
+
+      it.each([
+        ['a fragment left by the sign-in page', `${codeCallback}#_=_`, 'code-1'],
+        [
+          'a question mark inside its query',
+          `${redirectUri}?code=code-1?2&state=state-1`,
+          'code-1?2',
+        ],
+      ])('redeems a callback with %s', async (_case, url, code) => {
+        const { runtime, options, api } = codeSetup();
+        options.openBrowser.mockResolvedValue(url);
+        await expect(
+          runtime.signIn({ method: 'sso', address: privateProfile.address! }),
+        ).resolves.toBe(false);
+        expect(api.exchangeSsoCode).toHaveBeenCalledWith({
+          code,
+          state: 'state-1',
+          redirectUri,
+          codeVerifier: 'verifier-1',
+        });
+        expect(options.profiles.setActive).toHaveBeenCalledWith(privateProfile);
+      });
+
+      it.each([
+        ['a token instead of a code', `${redirectUri}?token=attacker-token&state=state-1`],
+        ['a different state in its query', `${redirectUri}?code=code-1&state=state-2`],
+        ['no state in its query', `${redirectUri}?code=code-1`],
+        ['an error instead of a code', `${redirectUri}?error=ssoAccessDenied&state=state-1`],
+        [
+          'an error beside a code',
+          `${redirectUri}?code=code-1&error=ssoAccessDenied&state=state-1`,
+        ],
+      ])('rejects a callback with %s', async (_case, url) => {
+        const { runtime, options, api } = codeSetup();
+        options.openBrowser.mockResolvedValue(url);
+        await expect(
+          runtime.signIn({ method: 'sso', address: privateProfile.address! }),
+        ).rejects.toMatchObject({ code: 'rejected' });
+        expect(api.exchangeSsoCode).not.toHaveBeenCalled();
+        expect(options.credentials.write).not.toHaveBeenCalled();
+        expect(options.profiles.setActive).not.toHaveBeenCalled();
+        // Nothing else observes the verifier, so read the attempt the runtime still holds.
+        expect(
+          (runtime as unknown as { redirects: { privateSso?: unknown } }).redirects.privateSso,
+        ).toBeUndefined();
+      });
+
+      it('treats a refused exchange as a rejected sign-in and keeps the current data', async () => {
+        const { runtime, options, api } = codeSetup();
+        api.exchangeSsoCode.mockRejectedValue(
+          new HttpError('Unauthorized', { kind: 'http', status: 401 }),
+        );
+        options.openBrowser.mockResolvedValue(codeCallback);
+        await expect(
+          runtime.signIn({ method: 'sso', address: privateProfile.address! }),
+        ).rejects.toMatchObject({ code: 'rejected' });
+        expect(options.credentials.write).not.toHaveBeenCalled();
+        expect(options.profiles.setActive).not.toHaveBeenCalled();
+      });
+
+      it('refuses a session whose user differs from the one the exchange named', async () => {
+        const { runtime, options, api } = codeSetup();
+        api.exchangeSsoCode.mockResolvedValue({
+          ...privateCredentials,
+          accessToken: 'code-token',
+          user: { id: 'user-2', username: 'Eve' },
+        });
+        options.openBrowser.mockResolvedValue(codeCallback);
+        await expect(
+          runtime.signIn({ method: 'sso', address: privateProfile.address! }),
+        ).rejects.toMatchObject({ code: 'rejected' });
+        expect(options.credentials.write).not.toHaveBeenCalled();
+      });
     });
   });
 

@@ -3,6 +3,7 @@ import XIcon from '@cherrystudio/app-icons/icons/x';
 import { Drawer, type MenuItem, Surface } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
+import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useChatHeaderHeight } from '@/frontend/appShell/layout';
@@ -24,7 +25,7 @@ import { useSidebarSelectionSnapshot } from '../SidebarSelectionProvider';
  * `box-none` on the container: the band itself must not eat touches meant for
  * the rows underneath.
  */
-export function SidebarHeader() {
+export const SidebarHeader = memo(function SidebarHeader() {
   const { t } = useTranslation();
   const { closeDrawer, openSearch } = useSidebarActions('SidebarHeader');
   const { column } = useSidebarColumn();
@@ -70,7 +71,7 @@ export function SidebarHeader() {
       ) : null}
     </Drawer.Header>
   );
-}
+});
 
 const brand = 'Cherry Studio';
 /**

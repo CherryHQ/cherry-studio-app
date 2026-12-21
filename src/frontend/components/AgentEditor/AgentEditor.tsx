@@ -34,7 +34,11 @@ import { Keyboard } from 'react-native';
 import type { HeaderToolbarAction } from '@/frontend/appShell/header';
 import { RouteHeader } from '@/frontend/appShell/header/RouteHeader';
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
-import { chatHref } from '@/frontend/appShell/navigation/chat';
+import {
+  chatHref,
+  createChatComposerHandoff,
+  createNewConversationHref,
+} from '@/frontend/appShell/navigation/chat';
 import { AgentAvatar, AgentAvatarPickerSheet } from '@/frontend/components/Avatar';
 import { FileWorkspaceFolderSheet } from '@/frontend/components/FileFolderPicker';
 import {
@@ -90,13 +94,19 @@ import { createAgentSkillBindingDraft } from './utils/agentSkillSettings';
 import { createAgentToolBindingDraft } from './utils/agentToolSettings';
 
 const EMPTY_FOLDERS: readonly FileFolder[] = [];
+const CLEARED_AVATAR_FIELDS = {
+  avatarUri: null,
+  avatarMotionUri: null,
+  avatarMotionFrameStyle: null,
+} as const;
 const logger = loggerService.withContext('AgentEditor');
 // Organization providers cannot be added from here.
 const AddProviderButton = withCapability('providerSettings', Button);
 const MODE_LABEL_KEYS = {
   standard: 'agent.mode.standard.label',
   minimal: 'agent.mode.minimal.label',
-} as const;
+  pure: 'agent.mode.pure.label',
+} as const satisfies Record<AgentMode, string>;
 
 type AgentEditorPresentation =
   | { presentation?: 'page'; onClose?: never }
@@ -441,14 +451,55 @@ function AgentEditForm({
     [updateForm],
   );
   const handleAvatarSelect = useCallback(
-    (sourceUri: string) => updateForm('avatarUri', sourceUri),
-    [updateForm],
+    (sourceUri: string) => {
+      setForm((current) => ({
+        ...current,
+        ...CLEARED_AVATAR_FIELDS,
+        avatarUri: sourceUri,
+      }));
+      saveField('avatarUri', sourceUri);
+    },
+    [saveField],
   );
+  const canGenerateAiAvatar =
+    Boolean(agentId) && form.mode === 'standard' && agentPolicy(agent).canEdit('avatar');
+  const handleGenerateAiAvatar = useCallback(() => {
+    if (!agentId) return;
+    const trimmedName = form.name.trim();
+    const draft = trimmedName
+      ? t('avatarMotion.chatDraftPrompt', { name: trimmedName })
+      : t('avatarMotion.chatDraftPromptDefault');
+    const composerHandoff = createChatComposerHandoff({ attachments: [], draft });
+    if (presentation.presentation === 'sheet') {
+      presentation.onClose();
+      const { params } = createNewConversationHref({ agentId, source: { kind: 'local' } });
+      router.setParams({ ...params, composerHandoff });
+    } else {
+      const href = chatHref({ agentId, composerHandoff, kind: 'draft' });
+      if (router.canDismiss()) router.dismissTo(href);
+      else router.replace(href);
+    }
+  }, [agentId, form.name, presentation, router, t]);
   const handlePresetAvatarSelect = useCallback(
     (outfit: CherryIpOutfitId, color: CherryIpColorId) => {
       const nextAvatar = tagCherryIpAvatar(outfit, color);
-      setForm((current) => ({ ...current, avatar: nextAvatar, avatarUri: null }));
+      setForm((current) => ({
+        ...current,
+        ...CLEARED_AVATAR_FIELDS,
+        avatar: nextAvatar,
+      }));
       saveField('avatar', nextAvatar);
+    },
+    [saveField],
+  );
+  const handleEmojiAvatarSelect = useCallback(
+    (emoji: string) => {
+      setForm((current) => ({
+        ...current,
+        ...CLEARED_AVATAR_FIELDS,
+        avatar: emoji,
+      }));
+      saveField('avatar', emoji);
     },
     [saveField],
   );
@@ -675,6 +726,8 @@ function AgentEditForm({
               fallback={
                 <AgentAvatar
                   avatar={form.avatar}
+                  motionFrame={form.avatarMotionFrameStyle}
+                  motionUri={form.avatarMotionUri}
                   name={form.name}
                   size={Profile.avatarSize}
                   uri={form.avatarUri}
@@ -696,6 +749,8 @@ function AgentEditForm({
                     accessibilityLabel={t('agent.form.setAvatar')}
                     animated={isFocused && !isAvatarPickerOpen}
                     avatar={form.avatar}
+                    motionFrame={form.avatarMotionFrameStyle}
+                    motionUri={form.avatarMotionUri}
                     name={form.name}
                     size={Profile.avatarSize}
                     uri={form.avatarUri}
@@ -775,9 +830,11 @@ function AgentEditForm({
           <ContentStack gap="item">
             <Section
               footer={
-                form.mode === 'minimal'
-                  ? t('agent.mode.minimal.description')
-                  : t(`agent.toolApproval.mode.${form.toolApprovalMode}.description`)
+                form.mode === 'standard'
+                  ? t(`agent.toolApproval.mode.${form.toolApprovalMode}.description`)
+                  : form.mode === 'pure'
+                    ? t('agent.mode.pure.description')
+                    : t('agent.mode.minimal.description')
               }
             >
               <Section.SelectItem
@@ -875,16 +932,20 @@ function AgentEditForm({
       <AgentAvatarPickerSheet
         agentName={form.name}
         currentAvatar={form.avatar}
+        currentAvatarMotionFrame={form.avatarMotionFrameStyle}
+        currentAvatarMotionUri={form.avatarMotionUri}
         currentAvatarUri={form.avatarUri}
         onClose={() => setIsAvatarPickerOpen(false)}
+        onGenerateAiAvatar={canGenerateAiAvatar ? handleGenerateAiAvatar : undefined}
         onImagePickError={reportAvatarPickError}
+        onSelectEmoji={handleEmojiAvatarSelect}
         onSelectImage={handleAvatarSelect}
         onSelectPreset={handlePresetAvatarSelect}
         open={isAvatarPickerOpen}
       />
       <ModelPickerDrawer
         loginReturnTo={loginReturnTo ?? createReturnTo ?? pathname}
-        modelType={form.mode === 'minimal' ? 'text' : 'all'}
+        modelType={form.mode === 'standard' ? 'all' : 'text'}
         open={isModelPickerOpen}
         onAddProvider={handleAddProvider}
         onClose={closeModelPicker}
@@ -905,6 +966,11 @@ function AgentEditForm({
             description: t('agent.mode.minimal.description'),
             label: t('agent.mode.minimal.label'),
             value: 'minimal',
+          },
+          {
+            description: t('agent.mode.pure.description'),
+            label: t('agent.mode.pure.label'),
+            value: 'pure',
           },
         ]}
         selectedValue={form.mode}

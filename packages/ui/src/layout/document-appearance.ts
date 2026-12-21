@@ -133,5 +133,5 @@ export function useExportAppearance({
       inlineCodeForeground,
     ],
   );
-  return { width: imageWidth ?? layoutWidths.reading, typography, colors };
+  return { colorScheme: theme, width: imageWidth ?? layoutWidths.reading, typography, colors };
 }

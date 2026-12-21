@@ -46,7 +46,33 @@ const DisclosureBody = memo(
 );
 
 /** Measure only mounted content. A reversal retargets the clip from its current height. */
-export function DisclosureContent({
+export function DisclosureContent(props: DisclosureContentProps) {
+  const expanded =
+    props.children !== null && props.children !== undefined && props.children !== false;
+  const [everExpanded, setEverExpanded] = useState(expanded);
+  const [mountedExpanded] = useState(expanded);
+  if (expanded && !everExpanded) setEverExpanded(true);
+  if (!everExpanded) {
+    return (
+      <View
+        accessibilityElementsHidden
+        className="h-0 overflow-hidden opacity-0"
+        importantForAccessibility="no-hide-descendants"
+        pointerEvents="none"
+        testID={props.testID}
+      />
+    );
+  }
+
+  return (
+    <ActiveDisclosureContent
+      {...props}
+      animateOnMount={mountedExpanded ? props.animateOnMount : true}
+    />
+  );
+}
+
+function ActiveDisclosureContent({
   animateOnMount = true,
   children,
   contentClassName,

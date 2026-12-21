@@ -43,7 +43,9 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
         : '',
     [isSettled, message],
   );
-  if (!isSettled) {
+  const hasShareableAttachment =
+    isSettled && (message.data.parts?.some((part) => part.type === 'file') ?? false);
+  if (!isSettled || (!copyText && !hasShareableAttachment)) {
     return null;
   }
 

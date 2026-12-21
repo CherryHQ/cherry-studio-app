@@ -7,9 +7,11 @@ import type { SkillPackageIssue } from '@/shared/data/types/skill';
 
 import {
   formatByteSize,
+  formatSkillDescription,
   formatSkillError,
   formatSkillErrorToast,
   formatSkillIssue,
+  matchingBuiltInSkills,
   toSkillErrorSummary,
 } from '../skillFeedback';
 
@@ -45,6 +47,35 @@ test.each<[number, string, string]>([
 ])('rounds %i bytes up for an actual measurement', (bytes, nearest, ceil) => {
   expect(formatByteSize(bytes, 'en-US')).toBe(nearest);
   expect(formatByteSize(bytes, 'en-US', { rounding: 'ceil' })).toBe(ceil);
+});
+
+test.each([
+  ['cherry-office', '演示文稿'],
+  ['cherry-html', 'HTML'],
+  ['cherry-avatar', '动态头像'],
+])('localizes app-owned %s without relabeling user skills', (name, label) => {
+  const skill = { name, description: 'Custom instructions' };
+  const t = i18n.getFixedT('zh-CN');
+  const description = formatSkillDescription({ ...skill, source: 'builtin' }, t);
+  expect(description).toContain('官方内置');
+  expect(description).toContain(label);
+  expect(formatSkillDescription({ ...skill, source: 'marketplace' }, t)).toBe(skill.description);
+});
+
+test('matches only the current localized built-in descriptions for library queries', () => {
+  const zh = i18n.getFixedT('zh-CN');
+  const en = i18n.getFixedT('en-US');
+  expect(matchingBuiltInSkills(' 演示文稿 ', zh)).toEqual(['cherry-office']);
+  expect(matchingBuiltInSkills('演示文稿', en)).toEqual([]);
+  expect(matchingBuiltInSkills('网页文件', zh)).toEqual(['cherry-html']);
+  expect(matchingBuiltInSkills('动态头像', zh)).toEqual(['cherry-avatar']);
+  expect(matchingBuiltInSkills('官方内置', zh).sort()).toEqual([
+    'cherry-avatar',
+    'cherry-html',
+    'cherry-office',
+  ]);
+  expect(matchingBuiltInSkills('eXcEl', en)).toEqual(['cherry-office']);
+  expect(matchingBuiltInSkills('   ', zh)).toEqual([]);
 });
 
 test('uses the active language for decimal separators', () => {

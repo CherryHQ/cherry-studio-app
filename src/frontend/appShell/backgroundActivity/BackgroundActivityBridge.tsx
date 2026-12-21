@@ -1,3 +1,4 @@
+import { haptics } from '@cherrystudio/ui/haptics';
 import { useAlert, useToast } from '@cherrystudio/ui/shell';
 import { resolveScheme } from 'expo-linking';
 import { getPermissionsAsync } from 'expo-notifications';
@@ -104,6 +105,7 @@ export function BackgroundActivityBridge() {
           isBackgroundTaskVisible(parseBackgroundTaskUrl(attention.url, resolveScheme({})))
         )
           return;
+        haptics[attention.phase === 'failed' ? 'error' : 'attention']();
         toast.show({
           label: `${attention.title}: ${attention.detail}`,
           variant: attention.phase === 'failed' ? 'danger' : 'warning',

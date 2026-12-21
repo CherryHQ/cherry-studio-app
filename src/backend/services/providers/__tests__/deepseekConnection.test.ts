@@ -1,6 +1,6 @@
 import { getBaseUrl } from '@cherrystudio/ai-runtime/provider';
 
-import { providerService } from '@/backend/data/services/ProviderService';
+import { providerService } from '@/backend/services/providers/providerData';
 import type { Provider } from '@/shared/data/types/provider';
 
 import {
@@ -10,7 +10,7 @@ import {
 } from '../deepseekConnection';
 
 jest.mock('@cherrystudio/ai-runtime/provider', () => ({ getBaseUrl: jest.fn() }));
-jest.mock('@/backend/data/services/ProviderService', () => ({
+jest.mock('@/backend/services/providers/providerData', () => ({
   providerService: { getByProviderId: jest.fn(), resolveApiKey: jest.fn(), listApiKeys: jest.fn() },
 }));
 

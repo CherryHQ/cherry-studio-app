@@ -4,8 +4,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
 import type { PreferenceService } from '@/backend/data/PreferenceService';
 import { createTestDb } from '@/backend/data/services/__tests__/_testDb';
-import { agentService } from '@/backend/data/services/AgentService';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
+import { agentService } from '@/backend/services/agents/agentData';
 
 import { createAgentTableDefinitionSource } from '../agentDefinitions';
 

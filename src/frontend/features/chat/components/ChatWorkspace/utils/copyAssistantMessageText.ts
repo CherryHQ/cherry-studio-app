@@ -1,5 +1,6 @@
 import { createCodeBlockMarkdown } from '@cherrystudio/ui/markdown';
 
+import { replaceAnswerText } from '@/frontend/components/Message/interactive/text';
 import {
   resolveMessageCitations,
   stripInternalCitationTokens,
@@ -28,7 +29,9 @@ export function hasCopyableAssistantMessageText(parts: readonly CherryMessagePar
 export function copyAssistantMessageText(
   parts: readonly CherryMessagePart[],
   sources?: readonly CitationSource[],
+  results?: ReadonlyMap<number, string>,
 ): string {
+  parts = replaceAnswerText(parts, results);
   const citations = resolveMessageCitations(parts, sources);
   return parts
     .map((part, index) => {

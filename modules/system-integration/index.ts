@@ -6,5 +6,10 @@ export function getSystemIntegration(): SystemIntegrationNativeModule | null {
   return requireOptionalNativeModule<SystemIntegrationNativeModule>('SystemIntegration');
 }
 
-export type { NativeSystemEntry, SystemIntegrationNativeModule } from './types';
+export type {
+  NativeHapticsMotorTier,
+  NativeSystemEntry,
+  SystemIntegrationNativeModule,
+} from './types';
 export { nativeSystemEntrySchema } from './entrySchema';
+export { getNativeHapticsMotorTier } from './haptics';

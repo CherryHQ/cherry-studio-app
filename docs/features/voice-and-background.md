@@ -7,7 +7,7 @@ and Android background generation).
 ## User Entry
 
 - Voice settings: Sidebar (`testID:sidebar-settings`) -> `testID:settings-voice`.
-- iOS progress display: Settings → Notifications → Cherry progress cards.
+- iOS progress display: Settings → Notifications → Dynamic Island & Live Activities.
 - With dictation enabled and an empty draft, tap `testID:chat-composer-dictation` in
   `testID:chat-composer`. The editor stays mounted. Look for the recording controls in the
   separate full-screen [dictation overlay](../../src/frontend/features/chat/voice/DictationVoiceOverlay.tsx).
@@ -42,7 +42,7 @@ and Android background generation).
 - Sending the app to background and foregrounding mid-task preserves active generation state and
   flushes pending drafts cleanly.
 - Start a chat or painting on iOS 26+ and switch apps. An admitted long task shows its system
-  progress card and can be cancelled there. Turning off Cherry progress cards hides only the
+  progress card and can be cancelled there. Turning off Dynamic Island & Live Activities hides only the
   app's fallback cards. On older iOS or after refused admission, the preference controls the
   [Cherry card shown on the Lock Screen and Dynamic Island](../../.github/images/background-activity/ios-dynamic-island.png).
 - With two chats and a painting running, open the Home Screen and another app. Cherry occupies one

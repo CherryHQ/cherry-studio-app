@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 import { Pressable, Text, View, type ViewProps } from 'react-native';
 
 import { ContentStack, Inline } from '../../layout/content-stack';
+import { cn } from '../../utils';
+import { pressSurface } from '../../utils/press-surface';
 import { SelectionIndicator } from '../selection-indicator';
 import { Typography } from '../typography';
 
@@ -47,9 +49,7 @@ export function CompactRow({
   const rowClassName =
     onPress && !selection
       ? 'min-h-11 flex-row items-center gap-3 px-4'
-      : selection
-        ? 'flex-row items-center gap-3 px-4 py-2 min-h-11'
-        : 'flex-row items-center gap-3 px-4 py-2';
+      : 'flex-row items-center gap-3 px-4 py-2';
   const content = (
     <>
       {avatar}
@@ -108,17 +108,28 @@ export function CompactRow({
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="checkbox"
       accessibilityState={{ checked: selection.isSelected, disabled: selection.isDisabled }}
-      className={`${rowClassName} active:bg-foreground/5`}
+      className={pressSurface.list.itemInsetClassName}
       disabled={selection.isDisabled}
       onPress={selection.onToggle}
     >
-      <SelectionIndicator
-        disabled={selection.isDisabled}
-        recyclingKey={selection.recyclingKey}
-        selected={selection.isSelected}
-      />
-      {content}
-      {children}
+      {({ pressed }) => (
+        <View
+          className={cn(
+            'min-h-10 flex-row items-center gap-3 px-2 py-1.5',
+            pressSurface.list.itemRadiusClassName,
+            pressed && 'bg-foreground/5',
+          )}
+          collapsable={false}
+        >
+          <SelectionIndicator
+            disabled={selection.isDisabled}
+            recyclingKey={selection.recyclingKey}
+            selected={selection.isSelected}
+          />
+          {content}
+          {children}
+        </View>
+      )}
     </Pressable>
   );
 }

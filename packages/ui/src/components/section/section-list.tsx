@@ -2,12 +2,15 @@ import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
 import { cn } from '../../utils';
+import { SectionCardSurface } from './section-surface';
 
 export type SectionListHeaderProps = { children: ReactNode; first: boolean };
 
 export type SectionSliceProps = SectionListHeaderProps & {
   last: boolean;
   gutter?: 'page' | 'none';
+  /** Mirrors the slice's card surface and edge insets inside a floating Sortable overlay. */
+  overlay?: boolean;
 };
 
 export type SectionSeparatorProps = {
@@ -21,18 +24,26 @@ export function SectionListHeader({ children, first }: SectionListHeaderProps) {
   return <View className={cn('px-7 pb-1', first ? 'pt-2' : 'pt-6')}>{children}</View>;
 }
 
-export function SectionSlice({ children, first, last, gutter = 'none' }: SectionSliceProps) {
+export function SectionSlice({
+  children,
+  first,
+  last,
+  gutter = 'none',
+  overlay = false,
+}: SectionSliceProps) {
   return (
-    <View
-      className={cn(
-        'overflow-hidden border-continuous bg-card',
-        gutter === 'page' && 'mx-4',
-        first && 'rounded-t-2xl',
-        last && 'rounded-b-2xl',
-      )}
-    >
-      {children}
-    </View>
+    <SectionCardSurface>
+      <View
+        className={cn(
+          !overlay && 'overflow-hidden border-continuous bg-card',
+          !overlay && gutter === 'page' && 'mx-4',
+          first && (overlay ? 'pt-1' : 'rounded-t-2xl pt-1'),
+          last && (overlay ? 'pb-1' : 'rounded-b-2xl pb-1'),
+        )}
+      >
+        {children}
+      </View>
+    </SectionCardSurface>
   );
 }
 

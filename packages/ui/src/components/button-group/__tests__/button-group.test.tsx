@@ -94,6 +94,7 @@ describe('ButtonGroup', () => {
           <ButtonGroup.Separator testID="sep" />
           <ButtonGroup.Item
             accessibilityLabel="Share"
+            haptic="light"
             icon={<View testID="share-icon" />}
             onPress={onShare}
             testID="share-btn"
@@ -117,6 +118,18 @@ describe('ButtonGroup', () => {
       copyBtn.props.onPress({});
     });
     expect(onCopy).toHaveBeenCalledTimes(1);
+    expect(mockTriggerHaptic).not.toHaveBeenCalled();
+
+    const shareBtn = renderer!.root.find(
+      (node) =>
+        node.type !== ButtonGroup.Item &&
+        node.props.testID === 'share-btn' &&
+        typeof node.props.onPress === 'function',
+    );
+    act(() => {
+      shareBtn.props.onPress({});
+    });
+    expect(onShare).toHaveBeenCalledTimes(1);
     expect(mockTriggerHaptic).toHaveBeenCalledWith('light');
   });
 

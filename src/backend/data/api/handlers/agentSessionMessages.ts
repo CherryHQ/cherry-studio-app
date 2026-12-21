@@ -1,6 +1,7 @@
 import type { AgentSessionMessageService } from '@/backend/data/services/AgentSessionMessageService';
 import {
   type AgentSessionMessageSchemas,
+  type AgentTranscriptSelection,
   AgentTranscriptSelectionSchema,
   AgentToolOutputParamsSchema,
   AgentToolOutputQuerySchema,
@@ -8,6 +9,8 @@ import {
   SaveAgentMessageTranslationSchema,
 } from '@/shared/data/api/schemas/agentSessionMessages';
 import type { ApiHandler, HandlersFor } from '@/shared/data/api/types';
+
+import type { AgentAvatars } from './agents';
 
 export function createAgentSessionMessageHandlers(
   service: Pick<
@@ -20,7 +23,17 @@ export function createAgentSessionMessageHandlers(
     | 'readTurns'
     | 'saveTranslation'
   >,
+  avatars?: Pick<AgentAvatars, 'resolveUri'>,
 ): HandlersFor<AgentSessionMessageSchemas> {
+  const withAvatarUri = async (
+    result: AgentTranscriptSelection,
+    signal?: AbortSignal,
+  ): Promise<AgentTranscriptSelection> => {
+    if (!avatars || !result.assistantAvatar) return result;
+    const assistantAvatarUri = (await avatars.resolveUri(result.assistantAvatar)) ?? undefined;
+    signal?.throwIfAborted();
+    return assistantAvatarUri ? { ...result, assistantAvatarUri } : result;
+  };
   const readToolOutput: ApiHandler<
     '/agent-sessions/:sessionId/messages/:messageId/tool-outputs/:toolCallId',
     'GET'
@@ -54,7 +67,7 @@ export function createAgentSessionMessageHandlers(
         signal?.throwIfAborted();
         const result = await service.readTranscript(params.sessionId, ...(signal ? [signal] : []));
         signal?.throwIfAborted();
-        return result;
+        return withAvatarUri(result, signal);
       },
     },
     '/agent-sessions/:sessionId/messages/turns': {
@@ -82,7 +95,7 @@ export function createAgentSessionMessageHandlers(
           ...(signal ? [signal] : []),
         );
         signal?.throwIfAborted();
-        return result;
+        return withAvatarUri(result, signal);
       },
     },
     '/agent-sessions/:sessionId/messages': {

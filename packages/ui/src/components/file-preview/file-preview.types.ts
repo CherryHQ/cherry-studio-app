@@ -81,5 +81,5 @@ export type FileAttachmentPreviewProps = Omit<
   categoryLabel: string;
   disabled?: boolean;
   /** The row can display metadata before the caller resolves the file bytes. */
-  file?: Pick<FilePreviewFile, 'displayName' | 'extensionLabel'> | null;
+  file?: Pick<FilePreviewFile, 'displayName' | 'extensionLabel' | 'kind'> | null;
 };

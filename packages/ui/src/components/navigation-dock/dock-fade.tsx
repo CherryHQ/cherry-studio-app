@@ -8,20 +8,27 @@ const style = { bottom: 0, left: 0, position: 'absolute', right: 0, top: -18 } a
 
 /** Preserve a hint of the chat canvas between the input and the navigation controls. */
 export function DockFade({ chat }: { chat: boolean }) {
-  const { backgroundColor: solid } = useResolveClassNames(
-    chat ? 'bg-chat-background' : 'bg-background',
+  const { backgroundColor: bgSolid } = useResolveClassNames('bg-background');
+  const { backgroundColor: bgClear } = useResolveClassNames('bg-background/0');
+  const { backgroundColor: chatSolid } = useResolveClassNames('bg-chat-background');
+  const { backgroundColor: chatMiddle } = useResolveClassNames('bg-chat-background/70');
+  const { backgroundColor: chatClear } = useResolveClassNames('bg-chat-background/0');
+
+  const defaultColors = useMemo(
+    () => [bgClear ?? 'transparent', bgSolid ?? 'transparent', bgSolid ?? 'transparent'] as const,
+    [bgClear, bgSolid],
   );
-  const { backgroundColor: middle } = useResolveClassNames(
-    chat ? 'bg-chat-background/70' : 'bg-background',
-  );
-  const { backgroundColor: clear } = useResolveClassNames(
-    chat ? 'bg-chat-background/0' : 'bg-background/0',
-  );
-  const colors = useMemo(
+  const chatColors = useMemo(
     () =>
-      [clear ?? 'transparent', middle ?? solid ?? 'transparent', solid ?? 'transparent'] as const,
-    [clear, middle, solid],
+      [
+        chatClear ?? 'transparent',
+        chatMiddle ?? chatSolid ?? 'transparent',
+        chatSolid ?? 'transparent',
+      ] as const,
+    [chatClear, chatMiddle, chatSolid],
   );
 
-  return <EdgeScrim colors={colors} locations={locations} style={style} />;
+  return (
+    <EdgeScrim colors={chat ? chatColors : defaultColors} locations={locations} style={style} />
+  );
 }

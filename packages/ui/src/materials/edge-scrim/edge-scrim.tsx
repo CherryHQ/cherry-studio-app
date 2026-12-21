@@ -15,14 +15,15 @@ const DIRECTIONS = {
   'right-to-left': { start: RIGHT, end: LEFT },
 };
 
-function DefaultTokenEdgeScrim({
+function DefaultEdgeScrim({
   color,
-  end,
-  pointerEvents,
-  start,
   transparentColor,
+  direction = 'top-to-bottom',
+  start = DIRECTIONS[direction].start,
+  end = DIRECTIONS[direction].end,
+  pointerEvents = 'none',
   ...props
-}: Omit<EdgeScrimProps, 'colors' | 'direction'>) {
+}: Omit<EdgeScrimProps, 'colors'>) {
   const { backgroundColor } = useResolveClassNames('bg-background');
   const { backgroundColor: clearBackground } = useResolveClassNames('bg-background/0');
   const clear = transparentColor ?? (color == null ? clearBackground : undefined) ?? 'transparent';
@@ -48,7 +49,7 @@ export function EdgeScrim({
   pointerEvents = 'none',
   ...props
 }: EdgeScrimProps) {
-  if (colors !== undefined) {
+  if (colors) {
     return (
       <StyledGradient
         {...props}
@@ -61,9 +62,10 @@ export function EdgeScrim({
   }
 
   return (
-    <DefaultTokenEdgeScrim
+    <DefaultEdgeScrim
       {...props}
       color={color}
+      direction={direction}
       end={end}
       pointerEvents={pointerEvents}
       start={start}

@@ -2880,7 +2880,11 @@ describe('SqliteAgentSessionStore database guarantees', () => {
       await store.autoRenameSession(session.id, '', 'Background title');
       expect(notices).toEqual([
         {
-          paths: ['/agent-sessions', `/agent-sessions/${session.id}`],
+          paths: [
+            '/agent-sessions',
+            `/agent-sessions/${session.id}`,
+            `/agents/${agentId}/sessions`,
+          ],
           inTransaction: false,
           row: { name: 'Background title' },
         },
@@ -2929,7 +2933,11 @@ describe('SqliteAgentSessionStore database guarantees', () => {
       await store.finalizeAssistantMessage(finalization);
       expect(notices).toEqual([
         {
-          paths: ['/agent-sessions', `/agent-sessions/${session.id}`],
+          paths: [
+            '/agent-sessions',
+            `/agent-sessions/${session.id}`,
+            `/agents/${agentId}/sessions`,
+          ],
           inTransaction: false,
           row: { last_activity_at: completedAt },
         },
@@ -3218,7 +3226,12 @@ describe('SqliteAgentSessionStore database guarantees', () => {
       if (result.status !== 'forked') throw new Error('expected fork');
       expect(notices).toEqual([
         {
-          paths: ['/agent-sessions', `/agent-sessions/${result.session.id}`],
+          paths: [
+            '/agent-sessions',
+            `/agent-sessions/${result.session.id}`,
+            `/agent-sessions/${source.id}`,
+            `/agents/${result.session.agentId}/sessions`,
+          ],
           inTransaction: false,
           rows: [
             {
@@ -4037,5 +4050,164 @@ describe('SqliteAgentSessionStore message tree', () => {
         signal: aborted.signal,
       }),
     ).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  test('subagents.findStart restores normalized delegation policy from settled receipt and fails closed without it', async () => {
+    const childId = uuidv7();
+    const callId = 'call-subagent-1';
+    const turn = await store.reserveSubmission({
+      sessionId,
+      userMessageId: uuidv7(),
+      assistantMessageId: uuidv7(),
+      userParts: [{ id: uuidv7(), type: 'text', text: 'Delegate inspection', state: 'done' }],
+      ...RESERVATION_FACTS,
+    });
+    await store.finalizeAssistantMessage({
+      assistantMessageId: turn.assistantMessage.id,
+      turnId: turn.turnId,
+      status: 'success',
+      parts: [
+        {
+          id: uuidv7(),
+          type: 'dynamic-tool',
+          toolCallId: callId,
+          toolName: 'subagent',
+          title: 'Inspect report',
+          toolRef: { source: 'meta', name: 'subagent' },
+          state: 'output-available',
+          // Raw model input may hold stringified booleans coerced by Pi before execution.
+          input: {
+            description: 'Inspect report',
+            prompt: 'Inspect report',
+            fork: 'true',
+            read_only: 'true',
+            file_entry_ids: [INPUT_FILE_ID],
+            tools: ['inspect_office_file', 'read_office_content'],
+          },
+          output: {
+            value: {
+              id: childId,
+              report: 'ok',
+              delegation: {
+                fork: true,
+                readOnly: true,
+                fileEntryIds: [INPUT_FILE_ID],
+                primedTools: ['inspect_office_file', 'read_office_content'],
+                inheritedFileEntryIds: [ARTIFACT_FILE_ID],
+                inheritedSkillIds: ['skill-1'],
+                inheritedWorkflowIds: ['plugin:feishu-1'],
+              },
+            },
+            artifacts: [],
+          },
+        },
+      ],
+      usage: null,
+      error: null,
+      contextCheckpoint: null,
+      runtimeStats: { runtimeTiming: terminalTiming() },
+    });
+    await store.subagents!.create({
+      id: childId,
+      parentId: sessionId,
+      originId: turn.assistantMessage.id,
+      callId,
+      description: 'Inspect report',
+      modelId: MODEL_ID,
+      fork: true,
+      readOnly: true,
+      fileEntryIds: [INPUT_FILE_ID],
+      primedTools: ['inspect_office_file', 'read_office_content'],
+      inheritedFileEntryIds: [ARTIFACT_FILE_ID],
+      inheritedSkillIds: ['skill-1'],
+      inheritedWorkflowIds: ['plugin:feishu-1'],
+      runs: [
+        {
+          originId: turn.assistantMessage.id,
+          callId,
+          prompt: 'Inspect report',
+          workspaceFolderId: null,
+          userId: uuidv7(),
+          answerId: uuidv7(),
+          state: 'queued',
+        },
+      ],
+    });
+
+    const found = await store.subagents!.findStart(sessionId, childId, turn.assistantMessage.id);
+    expect(found).toEqual({
+      originId: turn.assistantMessage.id,
+      callId,
+      fork: true,
+      readOnly: true,
+      fileEntryIds: [INPUT_FILE_ID],
+      primedTools: ['inspect_office_file', 'read_office_content'],
+      inheritedFileEntryIds: [ARTIFACT_FILE_ID],
+      inheritedSkillIds: ['skill-1'],
+      inheritedWorkflowIds: ['plugin:feishu-1'],
+    });
+
+    // Missing canonical delegation record must fail closed rather than silently loosening read_only.
+    const unverifiedChildId = uuidv7();
+    const unverifiedCallId = 'call-subagent-missing-policy';
+    const turn2 = await store.reserveSubmission({
+      sessionId,
+      parentMessageId: turn.assistantMessage.id,
+      userMessageId: uuidv7(),
+      assistantMessageId: uuidv7(),
+      userParts: [{ id: uuidv7(), type: 'text', text: 'Legacy call', state: 'done' }],
+      ...RESERVATION_FACTS,
+    });
+    await store.finalizeAssistantMessage({
+      assistantMessageId: turn2.assistantMessage.id,
+      turnId: turn2.turnId,
+      status: 'success',
+      parts: [
+        {
+          id: uuidv7(),
+          type: 'dynamic-tool',
+          toolCallId: unverifiedCallId,
+          toolName: 'subagent',
+          title: 'Missing policy',
+          toolRef: { source: 'meta', name: 'subagent' },
+          state: 'output-available',
+          input: { description: 'Missing policy', prompt: 'Missing', read_only: true },
+          output: { value: { id: unverifiedChildId, report: 'ok' }, artifacts: [] },
+        },
+      ],
+      usage: null,
+      error: null,
+      contextCheckpoint: null,
+      runtimeStats: { runtimeTiming: terminalTiming() },
+    });
+    await store.subagents!.create({
+      id: unverifiedChildId,
+      parentId: sessionId,
+      originId: turn2.assistantMessage.id,
+      callId: unverifiedCallId,
+      description: 'Missing policy',
+      modelId: MODEL_ID,
+      fork: false,
+      readOnly: true,
+      fileEntryIds: [],
+      primedTools: [],
+      inheritedFileEntryIds: [],
+      inheritedSkillIds: [],
+      inheritedWorkflowIds: [],
+      runs: [
+        {
+          originId: turn2.assistantMessage.id,
+          callId: unverifiedCallId,
+          prompt: 'Missing',
+          workspaceFolderId: null,
+          userId: uuidv7(),
+          answerId: uuidv7(),
+          state: 'queued',
+        },
+      ],
+    });
+    expect(
+      await store.subagents!.findStart(sessionId, unverifiedChildId, turn2.assistantMessage.id),
+    ).toBeUndefined();
   });
 });

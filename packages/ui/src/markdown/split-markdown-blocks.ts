@@ -55,6 +55,7 @@ export function splitMarkdownBlocks(
   markdown: string,
   isStreaming: boolean,
   registry: BlockRegistry,
+  mode: 'render' | 'source' = 'render',
 ): MarkdownPart[] {
   const unchanged: MarkdownPart[] = [{ kind: 'markdown', key: '0', markdown }];
   const partial = isStreaming ? pendingLanguage(markdown, registry) : undefined;
@@ -88,11 +89,17 @@ export function splitMarkdownBlocks(
       !closingFence.test(closingLine) ||
       // A closing marker at the streaming tail can still become an ordinary code line.
       (isStreaming && end === markdown.length && !/[\r\n]$/.test(markdown));
-    if (
-      pending &&
-      !(isStreaming && end === markdown.length && supportsStreaming(registry[language]))
-    )
-      continue;
+    const renderer = registry[language];
+    if (pending && mode === 'render') {
+      if (isStreaming) {
+        if (end !== markdown.length || !supportsStreaming(renderer)) continue;
+      } else if (
+        typeof renderer !== 'function' ||
+        !('interruptedFallback' in renderer) ||
+        typeof renderer.interruptedFallback !== 'function'
+      )
+        continue;
+    }
     const start = lineStarts[firstLine];
     if (start > copiedUntil) {
       parts.push({
@@ -123,6 +130,10 @@ export function splitMarkdownBlocks(
       markdown: markdown.slice(copiedUntil),
     });
   }
+
+  // A textual replacement needs exact source boundaries including whitespace.
+  // Duplicating Markdown definitions is only necessary for separate native views.
+  if (mode === 'source') return parts;
 
   // References may be defined on the other side of a block. Prepend definitions so an
   // unfinished trailing code block cannot swallow them; the source itself remains unchanged.

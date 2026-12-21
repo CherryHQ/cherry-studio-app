@@ -52,6 +52,11 @@ type FileDownloadOptions = {
 const destinations = new Set<string>();
 const logger = loggerService.withContext('FileDownload');
 
+/** Snapshot of file URIs currently held by in-flight downloads. */
+export function getActiveDownloadDestinations(): readonly string[] {
+  return [...destinations];
+}
+
 /**
  * Caller-owned native transfer. No file bytes cross JS. Assets require hash verification;
  * explicit caller-validation mode returns a private archive for domain validation before import.

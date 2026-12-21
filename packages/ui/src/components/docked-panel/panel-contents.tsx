@@ -3,6 +3,8 @@ import MonitorIcon from '@cherrystudio/app-icons/icons/monitor';
 import type { ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
+import { cn } from '../../utils';
+import { pressSurface } from '../../utils/press-surface';
 import { BackgroundPressExclusion } from '../background-press';
 import { ShimmerText } from '../shimmer-text';
 import { Typography } from '../typography';
@@ -10,7 +12,9 @@ import { Glyph } from '../typography/glyph';
 
 export function PanelContents({ children }: { children: ReactNode }) {
   return (
-    <BackgroundPressExclusion className="shrink overflow-hidden rounded-3xl">
+    <BackgroundPressExclusion
+      className={cn('shrink overflow-hidden', pressSurface.panel.outerRadiusClassName)}
+    >
       <ScrollView
         className="shrink"
         keyboardShouldPersistTaps="always"
@@ -34,8 +38,8 @@ export function PanelSection({
   divided?: boolean;
 }) {
   return kind === 'tasks' ? (
-    <View className="px-2 py-2">
-      <Text accessibilityRole="header" className="px-2 font-medium text-xs text-muted-foreground">
+    <View className={pressSurface.panel.containerPaddingClassName}>
+      <Text accessibilityRole="header" className="px-2.5 font-medium text-xs text-muted-foreground">
         {title}
       </Text>
       {children}
@@ -65,7 +69,10 @@ export function PanelTask({
     <Pressable
       accessibilityLabel={`${title}, ${status}`}
       accessibilityRole="button"
-      className="min-h-11 flex-row items-center gap-2 rounded-xl px-2 active:bg-secondary"
+      className={cn(
+        'min-h-11 flex-row items-center gap-2 px-2.5 active:bg-secondary',
+        pressSurface.panel.itemRadiusClassName,
+      )}
       disabled={!onPress}
       onPress={onPress}
     >

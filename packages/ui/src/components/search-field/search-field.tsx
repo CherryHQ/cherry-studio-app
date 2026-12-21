@@ -197,6 +197,7 @@ export function SearchField({
                 ? 'dark:border-border-subtle'
                 : 'border-border dark:border-transparent',
           )}
+          collapsable={false}
         >
           {innerRow}
         </View>

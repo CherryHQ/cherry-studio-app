@@ -11,7 +11,11 @@ import { useBackendModule } from '@/frontend/data';
 import { useSkillApiById, useSkillInstructionsApi } from '@/frontend/hooks/skill';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
-import { formatSkillErrorToast, toSkillErrorSummary } from '@/frontend/utils/skillFeedback';
+import {
+  formatSkillDescription,
+  formatSkillErrorToast,
+  toSkillErrorSummary,
+} from '@/frontend/utils/skillFeedback';
 import { managedResourcePolicy } from '@/shared/data/managedPolicy';
 import type { SkillListItem } from '@/shared/data/types/skill';
 
@@ -138,7 +142,7 @@ function SkillDetailView({ skill }: { skill: SkillListItem }) {
   ]);
   const headerProps: RouteHeaderProps = {
     rightActions:
-      menuItems.length > 0
+      skill.source !== 'builtin' && menuItems.length > 0
         ? [
             {
               accessibilityLabel: t('common.more'),
@@ -168,7 +172,7 @@ function SkillDetailView({ skill }: { skill: SkillListItem }) {
     return (
       <SkillDocumentPage
         contentHash={instructions.data.contentHash}
-        description={skill.description}
+        description={formatSkillDescription(skill, t)}
         headerProps={headerProps}
         instructions={instructions.data.instructions}
       >
@@ -180,7 +184,7 @@ function SkillDetailView({ skill }: { skill: SkillListItem }) {
   return (
     <SkillPage headerProps={headerProps}>
       {feedback}
-      <Typography.Body>{skill.description}</Typography.Body>
+      <Typography.Body>{formatSkillDescription(skill, t)}</Typography.Body>
       {instructions.isLoading ? (
         <ContentState.Loading title={t('skills.loading')} />
       ) : (

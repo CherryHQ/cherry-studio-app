@@ -30,7 +30,7 @@ import type { InteractionForm, InteractionQuestion } from '@/shared/contracts/in
 import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
 
 import type { FormSubmission } from '../RemoteInteractionSheet/useRemoteInteractionForm';
-import type { ToolApprovalRespondInput } from '../ToolApprovalSheet';
+import type { ToolApprovalRespondInput } from '../ToolApprovalContent';
 import type {
   QuestionFormAnswer,
   QuestionFormQuestion,
@@ -49,10 +49,13 @@ type ConversationInteractionSnapshot = Pick<ConversationSnapshot, 'freshness' | 
 type ConversationInteractionHostProps = {
   children: ReactNode;
   composerDockProps: Omit<ComponentProps<typeof ComposerDock>, 'children'>;
+  extraPendingCount?: number;
+  floatingAccessory?: ReactNode;
   onComposerHiddenChange?: (hidden: boolean) => void;
   isSheet?: boolean;
   sessionId?: string;
   snapshot: ConversationInteractionSnapshot;
+  sourceLabel?: string;
 };
 
 type RemoteFormRequest = {
@@ -130,10 +133,13 @@ const INACTIVE_OVERLAY: DockOverlayState = { expanded: false };
 export const ConversationInteractionHost = memo(function ConversationInteractionHost({
   children,
   composerDockProps,
+  extraPendingCount = 0,
+  floatingAccessory,
   isSheet = false,
   onComposerHiddenChange,
   sessionId,
   snapshot,
+  sourceLabel,
 }: ConversationInteractionHostProps) {
   const retired = snapshot.freshness.state === 'retired';
   const hasPending = Boolean(
@@ -255,6 +261,7 @@ export const ConversationInteractionHost = memo(function ConversationInteraction
       <InteractionCard.ComposerSlot hidden={showExpandedDock}>
         <ComposerDock
           {...composerDockProps}
+          floatingAccessory={floatingAccessory}
           surface={showExpandedDock ? undefined : composerDockProps.surface}
           onHeightChange={handleComposerHeightChange}
         >
@@ -275,11 +282,13 @@ export const ConversationInteractionHost = memo(function ConversationInteraction
       {isActive ? (
         <ActiveConversationInteractionOverlay
           key={sessionId}
+          extraPendingCount={extraPendingCount}
           isSheet={isSheet}
           onFailuresConsumed={handleFailuresConsumed}
           onHeightChange={handleExpandedDockHeightChange}
           onOverlayChange={handleOverlayChange}
           snapshot={snapshot}
+          sourceLabel={sourceLabel}
         />
       ) : null}
     </ConversationFrame.Controls>
@@ -287,12 +296,15 @@ export const ConversationInteractionHost = memo(function ConversationInteraction
 });
 
 function ActiveConversationInteractionOverlay({
+  extraPendingCount,
   isSheet,
   onFailuresConsumed,
   onHeightChange,
   onOverlayChange,
   snapshot,
+  sourceLabel,
 }: {
+  extraPendingCount: number;
   isSheet: boolean;
   onFailuresConsumed: (
     responses: ConversationInteractionSnapshot['failedInteractionResponses'],
@@ -300,6 +312,7 @@ function ActiveConversationInteractionOverlay({
   onHeightChange: (height: number) => void;
   onOverlayChange: (state: DockOverlayState) => void;
   snapshot: ConversationInteractionSnapshot;
+  sourceLabel?: string;
 }) {
   const { t } = useTranslation();
   const { toast } = useToast();
@@ -633,9 +646,13 @@ function ActiveConversationInteractionOverlay({
       ? localApprovalTitle?.trim()
       : localQuestionTitle?.trim() ||
         (showFallbackLoadingOrError ? fallbackInteraction?.title.trim() : undefined);
-  const collapsedTitle = hasVisibleInteraction
+  const baseCollapsedTitle = hasVisibleInteraction
     ? rawCollapsedTitle || t('remoteAgent.awaitingApproval')
     : undefined;
+  const collapsedTitle =
+    baseCollapsedTitle && sourceLabel
+      ? `${sourceLabel} · ${baseCollapsedTitle}`
+      : baseCollapsedTitle;
 
   const healthConsentText =
     showLocalApproval && healthDataSharing && recipient.data
@@ -698,8 +715,9 @@ function ActiveConversationInteractionOverlay({
           pendingCount={
             snapshot.interactions.filter(
               (item) => item.state === 'pending' && item.kind === 'decision',
-            ).length
+            ).length + extraPendingCount
           }
+          subtitle={sourceLabel}
         >
           {healthStatusChildren}
         </LocalApprovalDock>
@@ -718,6 +736,7 @@ function ActiveConversationInteractionOverlay({
             !isQuestionForm && localQuestionOpen && shownQuestionRequest === nextQuestionRequest
           }
           questions={shownQuestionRequest.questions}
+          subtitle={sourceLabel}
         />
       ) : null}
       {showFallbackLoadingOrError && !collapsed && fallbackInteraction && fallbackInput ? (
@@ -726,6 +745,7 @@ function ActiveConversationInteractionOverlay({
           header={
             <DockHeader
               onCollapse={() => setCollapsed(true)}
+              subtitle={sourceLabel}
               title={fallbackInteraction.title.trim() || t('remoteAgent.awaitingApproval')}
             />
           }

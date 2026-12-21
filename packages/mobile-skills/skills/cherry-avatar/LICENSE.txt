@@ -1,0 +1,2 @@
+Copyright Cherry Studio.
+Distributed under the Cherry Studio Mobile repository root LICENSE (AGPL-3.0-only).

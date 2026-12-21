@@ -1,3 +1,4 @@
+import { BUILT_IN_SKILL_NAMES } from '@cherrystudio/mobile-skills';
 import * as z from 'zod';
 
 import { AgentIdSchema } from '@/shared/data/types/agent';
@@ -22,11 +23,20 @@ export const ListSkillsQuerySchema = z
   .strictObject({
     /** Literal substring match over name and description; empty means browse. */
     search: z.string().trim().max(SKILL_SEARCH_MAX_LENGTH).optional(),
+    /** App-owned descriptions matched in the library's current display language. */
+    localizedBuiltIns: z
+      .array(z.enum(BUILT_IN_SKILL_NAMES))
+      .max(BUILT_IN_SKILL_NAMES.length)
+      .optional(),
     scope: SkillSearchScopeSchema.default('library'),
     /** Required for the `agent` and `composer` scopes. */
     agentId: AgentIdSchema.optional(),
     limit: z.coerce.number().int().positive().max(SKILLS_MAX_LIMIT).default(SKILLS_DEFAULT_LIMIT),
     cursor: z.string().optional(),
+  })
+  .refine((query) => query.scope === 'library' || query.localizedBuiltIns === undefined, {
+    message: 'Localized matches only apply to library searches',
+    path: ['localizedBuiltIns'],
   })
   .refine((query) => query.scope === 'library' || query.agentId !== undefined, {
     message: 'agentId is required for Agent-scoped Skill queries',

@@ -1,26 +1,22 @@
-import {
-  type CherryIpColorId,
-  type CherryIpOutfitId,
-  type CherryIpState,
-  parseCherryIpAvatarSpec,
-} from '@cherrystudio/cherry-avatar';
+import type { AvatarFrameStyle } from '@cherrystudio/avatar-motion/schema';
+import type { CherryIpColorId, CherryIpOutfitId, CherryIpState } from '@cherrystudio/cherry-avatar';
 import {
   AvatarMirror,
   type AvatarMirrorProps,
   CherryIpAvatar,
   IdentityAvatar,
+  MotionAvatar,
   Profile,
 } from '@cherrystudio/ui/components';
 import { avatarMetrics } from '@cherrystudio/ui/layout';
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { useTransientValue } from '@cherrystudio/ui/utils';
+import { memo, type ReactNode, useCallback, useMemo, useState } from 'react';
 
-import { AgentEmojiAvatarSchema, DEEPSEEK_AGENT_AVATAR } from '@/shared/data/types/agent';
+import { resolveAgentFallbackArtwork } from '@/shared/data/types/agentAvatar';
 
 const DEEPSEEK_AVATAR_IMAGE = require('@/assets/avatars/deepseek.webp');
 const AGENT_AVATAR_SIZE = 40;
-const MIRROR_VECTOR_SCALE = 0.82;
-const DEFAULT_EMPTY_AVATAR_OUTFIT: CherryIpOutfitId = 'mochi';
-const DEFAULT_EMPTY_AVATAR_COLOR: CherryIpColorId = 'cherry';
+const MIRROR_VECTOR_SCALE = 1.12;
 const PLAYFUL_TAP_STATES: readonly CherryIpState[] = [
   'success',
   'thinking',
@@ -44,14 +40,16 @@ type AgentAvatarProps = {
   cherryState?: CherryIpState;
   /** Desktop text/emoji avatar, distinct from a local managed file reference. */
   emoji?: string;
-  mirrorHeight?: number;
-  mirrorWidth?: number;
   name: string;
   onPress?: () => void;
   size?: number;
   testID?: string;
   /** Resolved image URI — an Agent's `avatarUri`, or a draft the user just picked. */
   uri?: null | string;
+  /** Resolved `.cavatar` archive URI for live Skia/Reanimated playback in `mirror` and `detail`. */
+  motionUri?: null | string;
+  /** Stored frame mode from the `.cavatar` manifest (`bare` sits flush on AvatarNamePill). */
+  motionFrame?: AvatarFrameStyle | null;
   variant?: AgentAvatarVariant;
 };
 
@@ -59,11 +57,14 @@ type ResolvedAgentArtwork = {
   avatarEmoji: string | undefined;
   cachePolicy: 'memory' | 'memory-disk';
   cherrySpec: { color: CherryIpColorId; outfit: CherryIpOutfitId } | undefined;
+  motionFrameStyle: AvatarFrameStyle;
+  motionUri: string | undefined;
+  posterUri: string | undefined;
   recyclingKey: string | null | undefined;
   source: AvatarMirrorProps['source'];
 };
 
-function pickPlayfulState(current: CherryIpState | null): CherryIpState {
+function pickPlayfulState(current: CherryIpState | undefined): CherryIpState {
   const candidates = current
     ? PLAYFUL_TAP_STATES.filter((candidate) => candidate !== current)
     : PLAYFUL_TAP_STATES;
@@ -76,8 +77,6 @@ function AgentMirrorAvatar({
   badge,
   cherryState,
   label,
-  mirrorHeight,
-  mirrorWidth,
   onPress,
   testID,
 }: {
@@ -86,45 +85,30 @@ function AgentMirrorAvatar({
   badge?: ReactNode;
   cherryState: CherryIpState;
   label: string;
-  mirrorHeight: number;
-  mirrorWidth: number;
   onPress?: () => void;
   testID?: string;
 }) {
-  const [tapState, setTapState] = useState<CherryIpState | null>(null);
+  const { show: showTapState, value: tapState } =
+    useTransientValue<CherryIpState>(TAP_REACTION_HOLD_MS);
   const [reactionTrigger, setReactionTrigger] = useState(0);
-  const tapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(
-    () => () => {
-      if (tapTimerRef.current) {
-        clearTimeout(tapTimerRef.current);
-      }
-    },
-    [],
-  );
 
   const handleMirrorPress = useCallback(() => {
     setReactionTrigger((count) => count + 1);
-    if (artwork.cherrySpec && cherryState === 'idle') {
-      setTapState((current) => pickPlayfulState(current));
-      if (tapTimerRef.current) {
-        clearTimeout(tapTimerRef.current);
-      }
-      tapTimerRef.current = setTimeout(() => {
-        tapTimerRef.current = null;
-        setTapState(null);
-      }, TAP_REACTION_HOLD_MS);
+    if ((artwork.cherrySpec || artwork.motionUri) && cherryState === 'idle') {
+      showTapState(pickPlayfulState(tapState));
     }
     onPress?.();
-  }, [artwork.cherrySpec, cherryState, onPress]);
+  }, [artwork.cherrySpec, artwork.motionUri, cherryState, onPress, showTapState, tapState]);
 
   const effectiveCherryState = cherryState !== 'idle' ? cherryState : (tapState ?? 'idle');
   const isMirrorActive =
-    effectiveCherryState === 'thinking' ||
-    effectiveCherryState === 'searching' ||
-    effectiveCherryState === 'running';
-  const mirrorUnit = Math.min(mirrorWidth, mirrorHeight);
+    animated &&
+    (effectiveCherryState === 'thinking' ||
+      effectiveCherryState === 'searching' ||
+      effectiveCherryState === 'running');
+  const mirrorUnit = Math.min(avatarMetrics.mirror.width, avatarMetrics.mirror.height);
+  const motionMirrorSize =
+    artwork.motionFrameStyle === 'bare' ? Math.round(mirrorUnit * MIRROR_VECTOR_SCALE) : mirrorUnit;
 
   return (
     <AvatarMirror
@@ -132,15 +116,31 @@ function AgentMirrorAvatar({
       active={isMirrorActive}
       badge={badge}
       cachePolicy={artwork.cachePolicy}
-      emoji={artwork.source || artwork.cherrySpec ? undefined : (artwork.avatarEmoji ?? '')}
-      height={mirrorHeight}
+      contentKind={
+        artwork.motionUri ? (artwork.motionFrameStyle === 'circle' ? 'image' : 'vector') : undefined
+      }
+      emoji={
+        artwork.source || artwork.cherrySpec || artwork.motionUri
+          ? undefined
+          : (artwork.avatarEmoji ?? '')
+      }
+      height={avatarMetrics.mirror.height}
       onPress={handleMirrorPress}
       recyclingKey={artwork.recyclingKey}
-      source={artwork.source}
+      source={artwork.motionUri ? undefined : artwork.source}
       testID={testID}
-      width={mirrorWidth}
+      width={avatarMetrics.mirror.width}
     >
-      {!artwork.source && artwork.cherrySpec ? (
+      {artwork.motionUri ? (
+        <MotionAvatar
+          animated={animated}
+          posterUri={artwork.posterUri}
+          reactionTrigger={reactionTrigger}
+          size={motionMirrorSize}
+          state={effectiveCherryState}
+          uri={artwork.motionUri}
+        />
+      ) : !artwork.source && artwork.cherrySpec ? (
         <CherryIpAvatar
           animated={animated}
           color={artwork.cherrySpec.color}
@@ -159,42 +159,40 @@ function AgentMirrorAvatar({
  * resolved image, bundled image, Cherry IP preset, configured emoji, or the
  * empty-avatar fallback (red mochi). Rendered without neutral background fills.
  */
-export function AgentAvatar({
+export const AgentAvatar = memo(function AgentAvatar({
   accessibilityLabel,
   animated,
   avatar,
   badge,
   cherryState = 'idle',
   emoji,
-  mirrorHeight = avatarMetrics.mirror.height,
-  mirrorWidth = avatarMetrics.mirror.width,
   name,
   onPress,
   size,
   testID,
   uri,
+  motionUri,
+  motionFrame,
   variant = 'list',
 }: AgentAvatarProps) {
   const resolvedSize = size ?? (variant === 'detail' ? Profile.avatarSize : AGENT_AVATAR_SIZE);
   const resolvedAnimated = animated ?? variant !== 'list';
   const cachePolicy = uri?.startsWith('data:') ? 'memory' : 'memory-disk';
   const label = accessibilityLabel ?? name;
+  const resolvedMotionUri = variant !== 'list' && motionUri ? motionUri : undefined;
+  const resolvedMotionFrameStyle: AvatarFrameStyle = motionFrame ?? 'bare';
 
-  const builtInImage = avatar === DEEPSEEK_AGENT_AVATAR ? DEEPSEEK_AVATAR_IMAGE : undefined;
-  const source = uri ? { uri } : builtInImage;
-  const explicitCherrySpec = source
-    ? undefined
-    : (parseCherryIpAvatarSpec(emoji?.trim()) ?? parseCherryIpAvatarSpec(avatar ?? undefined));
-  const avatarEmoji =
-    source || explicitCherrySpec
-      ? undefined
-      : emoji?.trim() ||
-        (avatar && AgentEmojiAvatarSchema.safeParse(avatar).success ? avatar : undefined);
+  const fallbackArtwork = useMemo(
+    () => (uri || resolvedMotionUri ? undefined : resolveAgentFallbackArtwork({ avatar, emoji })),
+    [avatar, emoji, resolvedMotionUri, uri],
+  );
+  const builtInImage = fallbackArtwork?.kind === 'builtin' ? DEEPSEEK_AVATAR_IMAGE : undefined;
+  const source = useMemo(() => (uri ? { uri } : builtInImage), [builtInImage, uri]);
+  const avatarEmoji = fallbackArtwork?.kind === 'emoji' ? fallbackArtwork.value : undefined;
   const cherrySpec =
-    explicitCherrySpec ??
-    (!source && !avatarEmoji
-      ? { color: DEFAULT_EMPTY_AVATAR_COLOR, outfit: DEFAULT_EMPTY_AVATAR_OUTFIT }
-      : undefined);
+    fallbackArtwork?.kind === 'cherryIp'
+      ? { color: fallbackArtwork.color, outfit: fallbackArtwork.outfit }
+      : undefined;
 
   if (variant === 'mirror') {
     return (
@@ -204,14 +202,15 @@ export function AgentAvatar({
           avatarEmoji,
           cachePolicy,
           cherrySpec,
+          motionFrameStyle: resolvedMotionFrameStyle,
+          motionUri: resolvedMotionUri,
+          posterUri: uri ?? undefined,
           recyclingKey: uri || avatar,
           source,
         }}
         badge={badge}
         cherryState={cherryState}
         label={label}
-        mirrorHeight={mirrorHeight}
-        mirrorWidth={mirrorWidth}
         onPress={onPress}
         testID={testID}
       />
@@ -225,7 +224,15 @@ export function AgentAvatar({
       cachePolicy={cachePolicy}
       emoji={avatarEmoji}
       fallbackContent={
-        cherrySpec ? (
+        resolvedMotionUri ? (
+          <MotionAvatar
+            animated={resolvedAnimated}
+            posterUri={uri}
+            size={resolvedSize}
+            state={cherryState}
+            uri={resolvedMotionUri}
+          />
+        ) : cherrySpec ? (
           <CherryIpAvatar
             animated={resolvedAnimated}
             color={cherrySpec.color}
@@ -237,8 +244,8 @@ export function AgentAvatar({
       }
       recyclingKey={uri || avatar}
       size={resolvedSize}
-      source={source}
+      source={resolvedMotionUri ? undefined : source}
       testID={testID}
     />
   );
-}
+});

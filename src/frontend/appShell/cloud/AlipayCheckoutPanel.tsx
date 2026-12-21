@@ -228,50 +228,40 @@ const AWAITING_STATUS_KEYS = {
 export function AlipayCheckoutPanel({
   view,
   intervalLabel,
-  onDismiss,
 }: {
   view: AlipayCheckoutView | AlipayAwaitingReturnView;
   intervalLabel?: string;
-  onDismiss: () => void;
 }) {
   const { t } = useTranslation();
   const awaitingCopy =
     view.type === 'awaiting_return' ? AWAITING_STATUS_KEYS[view.phase] : undefined;
 
-  return (
+  return view.type === 'loading' ? (
+    <Order.Loading>{t('cloud.alipay.loadingQuote')}</Order.Loading>
+  ) : (
     <>
-      <Order.Header
-        title={t('cloud.billing.channelAlipayApp')}
-        back={{ label: t('common.back'), onPress: onDismiss, testID: 'alipay-checkout-back' }}
+      <AlipayOrderForm
+        firstCycleAmountFen={
+          view.type === 'quote'
+            ? view.quote.first_cycle_amount_fen
+            : view.purchase.first_cycle_amount_fen
+        }
+        intervalLabel={intervalLabel}
+        planTitle={view.selection.planTitle}
+        recurringAmountFen={
+          view.type === 'quote'
+            ? view.quote.recurring_amount_fen
+            : view.purchase.recurring_amount_fen
+        }
       />
-      {view.type === 'loading' ? (
-        <Order.Loading>{t('cloud.alipay.loadingQuote')}</Order.Loading>
-      ) : (
-        <>
-          <AlipayOrderForm
-            firstCycleAmountFen={
-              view.type === 'quote'
-                ? view.quote.first_cycle_amount_fen
-                : view.purchase.first_cycle_amount_fen
-            }
-            intervalLabel={intervalLabel}
-            planTitle={view.selection.planTitle}
-            recurringAmountFen={
-              view.type === 'quote'
-                ? view.quote.recurring_amount_fen
-                : view.purchase.recurring_amount_fen
-            }
-          />
-          {awaitingCopy ? (
-            <Order.Status
-              title={t(awaitingCopy.title)}
-              hint={t(awaitingCopy.hint)}
-              busy={view.type === 'awaiting_return' && view.phase === 'checking'}
-              testID="alipay-checkout-awaiting-status"
-            />
-          ) : null}
-        </>
-      )}
+      {awaitingCopy ? (
+        <Order.Status
+          title={t(awaitingCopy.title)}
+          hint={t(awaitingCopy.hint)}
+          busy={view.type === 'awaiting_return' && view.phase === 'checking'}
+          testID="alipay-checkout-awaiting-status"
+        />
+      ) : null}
     </>
   );
 }

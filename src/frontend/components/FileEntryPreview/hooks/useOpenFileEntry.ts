@@ -22,11 +22,7 @@ import type { FileExportOptions } from '@/shared/contracts/fileExport';
 import { canEditFileImage } from '@/shared/contracts/fileImageEdit';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
-import {
-  canPreviewDocument,
-  fileEntryPreviewKind,
-  toFilePreviewFile,
-} from '../utils/fileEntryPresentation';
+import { resolveFilePresentation, toFilePreviewFile } from '../utils/fileEntryPresentation';
 
 const logger = loggerService.withContext('FileEntryPreview');
 
@@ -72,8 +68,7 @@ export function useOpenFileEntry(options: FileExportOptions = {}) {
     replaceImage?: ReplacePreviewImage,
     openOptions?: { allowOutsideList?: boolean },
   ): FileEntryOpenTarget => {
-    const kind = fileEntryPreviewKind(file.entry);
-    if (kind === 'audio' || (kind === 'document' && !canPreviewDocument(file.entry))) {
+    if (resolveFilePresentation(file.entry).open === 'system') {
       void openFileEntryWithSystem(file);
       return 'system';
     }

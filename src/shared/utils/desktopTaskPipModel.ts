@@ -1,4 +1,5 @@
 import type {
+  RemoteAgentAvatar,
   RemoteDispatchReceipt,
   RemoteSessionLivePreview,
 } from '@/shared/contracts/remoteAgent';
@@ -26,15 +27,31 @@ export type DesktopTaskPipViewModel = {
   connectionName?: string;
   agentId?: string;
   agentName?: string;
+  agentEmoji?: string;
+  agentAvatar?: RemoteAgentAvatar;
   workspaceKind?: 'registered' | 'system';
   workspaceName?: string;
+  errorCode?: string;
   sessionId?: string;
   draftId?: string;
   operationId?: string;
   attachmentCount: number;
   pendingApprovalTitle?: string;
+  /** True when backed by live remote session or dispatch tracking rather than a historical receipt alone. */
+  isLive: boolean;
   canOpenModal: boolean;
 };
+
+/** Suppress opaque fallback IDs when a target's display name was not resolved. */
+export function readableDesktopTargetName(
+  name: string | undefined,
+  id: string | undefined,
+): string | undefined {
+  const trimmed = name?.trim();
+  if (!trimmed) return undefined;
+  if (id && trimmed === id.trim()) return undefined;
+  return trimmed;
+}
 
 function resolveState(
   status: DesktopDispatchResult['status'] | undefined,
@@ -99,18 +116,41 @@ export function buildDesktopTaskPipViewModel({
         ? 'rejected'
         : (result?.status ?? (output !== undefined ? 'rejected' : undefined));
   const looseAttachments = loose.attachments ?? loose.file_entry_ids;
+  const agentId = dispatch?.agentId ?? nonBlankText(loose.agentId ?? loose.agent_id);
+  const workspaceKind =
+    dispatch?.workspace.kind ??
+    (workspace.kind === 'system' || workspace.kind === 'registered' ? workspace.kind : undefined);
+  const workspaceId =
+    dispatch?.workspace.kind === 'registered' ? dispatch.workspace.id : nonBlankText(workspace.id);
+  const rawErrorCode =
+    recoveredDispatch?.error ??
+    result?.error ??
+    (isRecord(output) ? nonBlankText(output.error) : undefined);
 
   return {
     state: resolveState(status, livePreview),
     title: nonBlankText(livePreview?.sessionTitle) ?? dispatch?.title ?? nonBlankText(loose.title),
     connectionId,
-    connectionName: dispatch?.connectionName ?? nonBlankText(loose.connectionName),
-    agentId: dispatch?.agentId ?? nonBlankText(loose.agentId ?? loose.agent_id),
-    agentName: dispatch?.agentName ?? nonBlankText(loose.agentName),
-    workspaceKind:
-      dispatch?.workspace.kind ??
-      (workspace.kind === 'system' || workspace.kind === 'registered' ? workspace.kind : undefined),
-    workspaceName: dispatch?.workspaceName ?? nonBlankText(loose.workspaceName ?? workspace.name),
+    connectionName: readableDesktopTargetName(
+      dispatch?.connectionName ?? nonBlankText(loose.connectionName),
+      connectionId,
+    ),
+    agentId,
+    agentName: readableDesktopTargetName(
+      dispatch?.agentName ?? nonBlankText(loose.agentName),
+      agentId,
+    ),
+    agentEmoji: dispatch?.agentEmoji ?? nonBlankText(loose.agentEmoji),
+    agentAvatar: dispatch?.agentAvatar,
+    workspaceKind,
+    workspaceName:
+      workspaceKind === 'system'
+        ? undefined
+        : readableDesktopTargetName(
+            dispatch?.workspaceName ?? nonBlankText(loose.workspaceName),
+            workspaceId,
+          ),
+    errorCode: rawErrorCode,
     sessionId,
     draftId: result?.draftId,
     operationId: result?.operationId,
@@ -118,8 +158,11 @@ export function buildDesktopTaskPipViewModel({
       dispatch?.attachments.length ??
       (Array.isArray(looseAttachments) ? looseAttachments.length : 0),
     pendingApprovalTitle: nonBlankText(livePreview?.pendingInteraction?.title),
+    isLive: Boolean(livePreview || recoveredDispatch),
     canOpenModal: Boolean(
-      connectionId && (sessionId || (result?.draftId && result.status === 'pending_confirmation')),
+      connectionId &&
+      status !== 'rejected' &&
+      (sessionId || (result?.draftId && status === 'pending_confirmation')),
     ),
   };
 }

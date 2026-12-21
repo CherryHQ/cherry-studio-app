@@ -1,20 +1,28 @@
+import { randomUUID as mockRandomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+
 import { strToU8, zipSync } from 'fflate';
 
-import type {
+import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
+import { PreferenceService } from '@/backend/data/PreferenceService';
+import { createTestDb } from '@/backend/data/services/__tests__/_testDb';
+import {
   AgentGlobalSkillService,
-  SkillInstallRecord,
+  type SkillInstallRecord,
 } from '@/backend/data/services/AgentGlobalSkillService';
+import { agentService } from '@/backend/services/agents/agentData';
 import type { HttpClient } from '@/backend/services/http';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
-import type { Skill } from '@/shared/data/types/skill';
+import { CHERRY_SKILL_COMPATIBILITY, type Skill } from '@/shared/data/types/skill';
 import { cherryinSkillLocator, cherryinSkillUrl } from '@/shared/utils/cherryinSkills';
 
 import { createCherryinSkillSource } from '../cherryinSkillSource';
-import { createSkillsModule } from '../createSkillsModule';
+import { createSkillsModule, type SkillsModuleDependencies } from '../createSkillsModule';
 import { SKILL_FILE_MAX_BYTES, type SkillPackageFiles } from '../skillPackage';
 import type { SkillSourceCandidate } from '../skillSources';
 import type { SkillStorage } from '../skillStorage';
 
+jest.mock('uuid', () => ({ v4: mockRandomUUID, v7: mockRandomUUID }));
 jest.mock('@/backend/services/http', () => ({
   createHttpClient: jest.fn(),
   isHttpError: () => false,
@@ -43,7 +51,6 @@ const needsPython: TestPackage = {
   },
 };
 
-type Fakes = ReturnType<typeof createFakes>;
 function createFakes() {
   const rows = new Map<string, Skill>();
   const published: string[] = [];
@@ -84,6 +91,9 @@ function createFakes() {
       rows.set(id, skill);
       fakes.bound.push(...agentIds.map((agentId) => `${agentId}:${id}`));
       return skill;
+    },
+    saveBuiltInTx: async (_tx: unknown, record: SkillInstallRecord) => {
+      rows.set(record.name, toSkill({ ...record, source: 'builtin' }, record.name, record.name));
     },
     updateRevisionTx: async (_tx: unknown, id: string, record: SkillInstallRecord) => {
       const skill = toSkill(record, id, rows.get(id)!.folderName);
@@ -140,8 +150,19 @@ const marketplace = {
   },
 };
 
+function suggestionHistory(): SkillsModuleDependencies['suggestions'] {
+  let seen: string[] = [];
+  return {
+    read: () => seen,
+    write: async (names) => {
+      seen = names;
+    },
+  };
+}
+
 function createModule(
-  fakes: Fakes,
+  fakes: Pick<SkillsModuleDependencies, 'db' | 'skills' | 'storage'> &
+    Partial<Pick<SkillsModuleDependencies, 'suggestions'>>,
   packages: TestPackage[],
   cherryin?: ReturnType<typeof createCherryinSkillSource>,
 ) {
@@ -161,6 +182,7 @@ function createModule(
       },
     }));
   return createSkillsModule({
+    suggestions: fakes.suggestions ?? suggestionHistory(),
     readAuthor: async () => 'Current user',
     marketplace: { ...marketplace, resolveUrl: cherryin?.resolveUrl ?? (async () => candidates()) },
     db: fakes.db,
@@ -353,6 +375,7 @@ describe('createSkillsModule', () => {
     });
     const module = createSkillsModule({
       ...fakes,
+      suggestions: suggestionHistory(),
       readAuthor: async () => 'Current user',
       marketplace: { ...marketplace, resolveUrl: async () => [candidate()] },
       sources: {
@@ -586,6 +609,187 @@ describe('createSkillsModule', () => {
     expect(fakes.storage.reconcile).toHaveBeenCalledWith([]);
   });
 
+  it.each([
+    ['cherry-office', 'cherry-html'],
+    ['cherry-html', 'cherry-office'],
+    ['cherry-avatar', 'cherry-office'],
+  ])('keeps a personal %s and still installs %s', async (name, other) => {
+    const fakes = createFakes();
+    const module = createModule(fakes, []);
+    const saved = await module.create({
+      name,
+      description: 'My workflow',
+      instructions: 'Keep my instructions.',
+    });
+    await module.reconcileStorage();
+    expect(fakes.rows.size).toBe(3);
+    expect(fakes.rows.get(saved.id)).toEqual(saved);
+    expect(await module.instructionReader.read(saved)).toBe('Keep my instructions.');
+    expect(fakes.rows.get(other)).toMatchObject({ source: 'builtin' });
+    expect(fakes.bound).toEqual([]);
+  });
+
+  it('installs all app Skills offline, without bindings, and restores missing packages', async () => {
+    const fakes = createFakes();
+    const module = createModule(fakes, []);
+    await module.reconcileStorage();
+    expect(fakes.published).toHaveLength(3);
+    const skill = fakes.rows.get('cherry-office')!;
+    const html = fakes.rows.get('cherry-html')!;
+    const avatar = fakes.rows.get('cherry-avatar')!;
+    expect(avatar).toMatchObject({
+      name: 'cherry-avatar',
+      source: 'builtin',
+      author: 'Cherry Studio',
+      sourceUrl: null,
+      invocation: { modelInvocable: true, userInvocable: true },
+    });
+    expect(await module.instructionReader.read(avatar)).toContain('avatar_pack');
+    expect(html).toMatchObject({
+      name: 'cherry-html',
+      source: 'builtin',
+      author: 'Cherry Studio',
+      sourceUrl: null,
+      invocation: { modelInvocable: true, userInvocable: true },
+    });
+    expect(await module.instructionReader.read(html)).toContain('references/interactive.md');
+    expect(skill).toMatchObject({
+      name: 'cherry-office',
+      source: 'builtin',
+      author: 'Cherry Studio',
+      sourceUrl: null,
+      invocation: { modelInvocable: true, userInvocable: true },
+    });
+    expect(await module.instructionReader.read(skill)).toContain('read_skill_file');
+    expect(fakes.bound).toEqual([]);
+    const first = [...fakes.published];
+    await module.reconcileStorage();
+    expect(fakes.published).toEqual(first);
+    fakes.storage.hasRevision = () => false;
+    await module.reconcileStorage();
+    expect(fakes.published).toEqual([...first, ...first]);
+    expect(fakes.staged.size).toBe(0);
+  });
+
+  it('only offers once across concurrent Agents and restarts without binding either Agent', async () => {
+    const sqlite = new DatabaseSync(':memory:');
+    const { dbService } = createTestDb(sqlite);
+    await installTestHost({
+      DbService: dbService,
+      PreferenceService: { get: jest.fn(async () => null) } as unknown as PreferenceService,
+    });
+    try {
+      const skills = new AgentGlobalSkillService();
+      const { storage } = createFakes();
+      const open = async () => {
+        const preferences = new PreferenceService(dbService);
+        await preferences._doInit();
+        const suggestions: SkillsModuleDependencies['suggestions'] = {
+          read: () => preferences.readCached('app.skills.suggestions_seen'),
+          write: (names) =>
+            preferences.set('app.skills.suggestions_seen', names, { optimistic: false }),
+        };
+        return {
+          module: createModule({ skills, storage, db: dbService, suggestions }, []),
+          suggestions,
+        };
+      };
+      const { module, suggestions } = await open();
+      await module.reconcileStorage();
+      const a = await agentService.create({ name: 'A' });
+      const b = await agentService.create({ name: 'B' });
+      const first = (await module.getBuiltInOffer(a.id, 'cherry-office'))!;
+      const second = (await module.getBuiltInOffer(b.id, 'cherry-office'))!;
+      expect(suggestions.read()).toEqual([]);
+      const { signal } = new AbortController();
+      const results = await Promise.all([first.claim(signal), second.claim(signal)]);
+      expect(results.filter(Boolean)).toHaveLength(1);
+      expect(suggestions.read()).toEqual(['cherry-office']);
+      expect(await second.claim(signal)).toBe(false);
+      const { module: reopened, suggestions: saved } = await open();
+      expect(saved.read()).toEqual(['cherry-office']);
+      expect(await reopened.getBuiltInOffer(a.id, 'cherry-office')).toBeNull();
+      expect(await reopened.getBuiltInOffer(b.id, 'cherry-office')).toBeNull();
+      const html = (await reopened.getBuiltInOffer(b.id, 'cherry-html'))!;
+      expect(html.id).not.toBe(first.id);
+      expect(await html.claim(signal)).toBe(true);
+      expect(saved.read()).toEqual(['cherry-office', 'cherry-html']);
+      expect(await reopened.getBuiltInOffer(a.id, 'cherry-html')).toBeNull();
+      expect((await skills.listBindings(a.id)).items).toEqual([]);
+      expect((await skills.listBindings(b.id)).items).toEqual([]);
+      await skills.replaceBindings(a.id, { updates: [{ skillId: first.id, isEnabled: true }] });
+      expect(await skills.listUsableForAgent(a.id)).toHaveLength(1);
+      expect(await skills.listUsableForAgent(b.id)).toHaveLength(0);
+      expect(await html.enable(signal)).toBe(true);
+      expect(await skills.listUsableForAgent(b.id)).toMatchObject([{ skill: { id: html.id } }]);
+      expect(await skills.listUsableForAgent(a.id)).toMatchObject([{ skill: { id: first.id } }]);
+    } finally {
+      await uninstallTestHost();
+      sqlite.close();
+    }
+  });
+
+  it('rechecks consent in the serialized binding write and preserves other Agent choices', async () => {
+    const sqlite = new DatabaseSync(':memory:');
+    const { dbService } = createTestDb(sqlite);
+    await installTestHost({
+      DbService: dbService,
+      PreferenceService: { get: jest.fn(async () => null) } as unknown as PreferenceService,
+    });
+    try {
+      const skills = new AgentGlobalSkillService();
+      const { storage } = createFakes();
+      const module = createModule({ skills, storage, db: dbService }, []);
+      await module.reconcileStorage();
+      const a = await agentService.create({ name: 'A' });
+      const b = await agentService.create({ name: 'B' });
+      const first = (await module.getBuiltInOffer(a.id, 'cherry-office'))!;
+      const second = (await module.getBuiltInOffer(a.id, 'cherry-office'))!;
+      const stale = (await module.getBuiltInOffer(b.id, 'cherry-office'))!;
+      const changed = jest.fn();
+      module.subscribeChanges(changed);
+      const cancelled = new AbortController();
+      cancelled.abort();
+      await expect(first.enable(cancelled.signal)).rejects.toThrow();
+      expect((await skills.listBindings(a.id)).items).toHaveLength(0);
+      expect(changed).not.toHaveBeenCalled();
+
+      const { signal } = new AbortController();
+      const length = await first.instructionLength();
+      expect(await skills.listUsableForAgent(a.id)).toEqual([]);
+      const body = await module.instructionReader.read(await skills.getById(first.id));
+      const instructions = `Package environment requirements (not verified): ${CHERRY_SKILL_COMPATIBILITY}\n\n${body}`;
+      expect(length).toBe([...instructions].length);
+      const results = await Promise.all([first.enable(signal), second.enable(signal)]);
+      expect(results.filter(Boolean)).toHaveLength(1);
+      expect((await skills.listUsableForAgent(a.id)).map(({ skill }) => skill.id)).toEqual([
+        first.id,
+      ]);
+      expect(await module.getBuiltInOffer(a.id, 'cherry-office')).toBeNull();
+      expect((await skills.listBindings(b.id)).items).toHaveLength(0);
+
+      sqlite
+        .prepare("UPDATE agent_global_skill SET content_hash = 'changed' WHERE id = ?")
+        .run(stale.id);
+      expect(await stale.instructionLength()).toBeNull();
+      expect(await stale.enable(signal)).toBe(false);
+      sqlite
+        .prepare('UPDATE agent_global_skill SET content_hash = ? WHERE id = ?')
+        .run(stale.contentHash, stale.id);
+      const current = (await module.getBuiltInOffer(b.id, 'cherry-office'))!;
+      await skills.replaceBindings(b.id, { updates: [{ skillId: current.id, isEnabled: false }] });
+      expect(await current.enable(signal)).toBe(false);
+      expect((await skills.listBindings(b.id)).items[0].isEnabled).toBe(false);
+      expect(changed).toHaveBeenCalledTimes(1);
+      await skills.replaceBindings(b.id, { updates: [{ skillId: current.id, isEnabled: null }] });
+      storage.hasRevision = () => false;
+      expect(await module.getBuiltInOffer(b.id, 'cherry-office')).toBeNull();
+    } finally {
+      await uninstallTestHost();
+      sqlite.close();
+    }
+  });
+
   it('records what a package asks of the app at installation and again on update', async () => {
     const fakes = createFakes();
     let files: Record<string, string> = {
@@ -609,6 +813,7 @@ describe('createSkillsModule', () => {
       },
     };
     const module = createSkillsModule({
+      suggestions: suggestionHistory(),
       readAuthor: async () => 'Current user',
       marketplace: { ...marketplace, resolveUrl: async () => [candidate] },
       db: fakes.db,

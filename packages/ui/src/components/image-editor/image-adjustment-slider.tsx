@@ -13,6 +13,7 @@ const clamp = (value: number) => Math.max(MIN, Math.min(MAX, Math.round(value)))
 /** Editing needs live preview, one history entry per drag, and rollback on cancellation. */
 export function ImageAdjustmentSlider({
   label,
+  accessibilityHint,
   unit,
   value,
   disabled,
@@ -24,6 +25,7 @@ export function ImageAdjustmentSlider({
   onCancel,
 }: {
   label: string;
+  accessibilityHint?: string;
   unit: string;
   value: number;
   disabled: boolean;
@@ -124,6 +126,7 @@ export function ImageAdjustmentSlider({
             accessible
             accessibilityRole="adjustable"
             accessibilityLabel={label}
+            accessibilityHint={accessibilityHint}
             accessibilityState={{ disabled }}
             accessibilityValue={{ min: MIN, max: MAX, now: value, text: `${value}${unit}` }}
             accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}

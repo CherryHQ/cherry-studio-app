@@ -1,17 +1,20 @@
-import type { ComponentProps } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
+import { View } from 'react-native';
 import { Pressable } from 'react-native-gesture-handler';
 import { useResolveClassNames } from 'uniwind';
 
 import { drawerMetrics } from '../../layout/drawer-metrics';
 import { layoutSpacing } from '../../layout/spacing';
+import { cn } from '../../utils';
+import { pressSurface } from '../../utils/press-surface';
 
 const { dockHeight, headerRowHeight } = drawerMetrics;
 const variants = {
   row: { className: '' },
   branch: { className: 'min-h-11 w-11 items-center justify-center' },
   group: {
-    className: 'min-h-12 w-11 items-center justify-center rounded-xl',
-    pressed: 'bg-sidebar-accent',
+    className: 'min-h-12 w-11 items-center justify-center py-0.5',
+    insetHighlight: true,
   },
   selection: { className: 'min-h-11 max-w-[60%] justify-center' },
   header: {
@@ -44,10 +47,9 @@ export function DrawerPressable({
   // Gesture Handler needs resolved styles. Render-function rows own their own feedback.
   const recipe = variants[variant];
   const renderRow = typeof children === 'function';
+  const usesInsetHighlight = 'insetHighlight' in recipe && !renderRow;
   const baseStyle = useResolveClassNames(recipe.className);
-  const pressedStyle = useResolveClassNames(
-    'pressed' in recipe ? recipe.pressed : renderRow ? '' : 'opacity-60',
-  );
+  const pressedStyle = useResolveClassNames(renderRow || usesInsetHighlight ? '' : 'opacity-60');
   const disabledOpacity = keepContrast || renderRow ? 1 : 0.4;
   return (
     <Pressable
@@ -60,7 +62,20 @@ export function DrawerPressable({
         disabled ? { opacity: disabledOpacity } : pressed && pressedStyle,
       ]}
     >
-      {children}
+      {usesInsetHighlight
+        ? ({ pressed }) => (
+            <View
+              className={cn(
+                'min-h-11 w-full items-center justify-center',
+                pressSurface.list.itemRadiusClassName,
+                pressed && 'bg-sidebar-accent',
+              )}
+              collapsable={false}
+            >
+              {children as ReactNode}
+            </View>
+          )
+        : children}
     </Pressable>
   );
 }

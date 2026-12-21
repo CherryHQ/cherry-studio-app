@@ -10,10 +10,11 @@ import {
 } from '@/backend/core/lifecycle';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import type { DbService } from '@/backend/data/db/DbService';
-import { AgentService } from '@/backend/data/services/AgentService';
+import type { AgentService } from '@/backend/data/services/AgentService';
 import { FileLibraryService } from '@/backend/data/services/FileLibraryService';
 import { TrashService } from '@/backend/data/services/TrashService';
 import { agentAvatarImages, removeAgentAvatar } from '@/backend/services/agents/agentAvatarStorage';
+import { createAgentData } from '@/backend/services/agents/agentData';
 import {
   deleteInternalEntryFiles,
   deleteInternalEntryTextCaches,
@@ -59,7 +60,7 @@ export class TrashRuntime extends BaseService {
     super();
     this.entries = new TrashService(dbService);
     this.files = new FileLibraryService(dbService);
-    this.agents = new AgentService(dbService);
+    this.agents = createAgentData(dbService);
   }
 
   configure(ports: { quiesceAgent?: TrashAgentQuiesce }): void {

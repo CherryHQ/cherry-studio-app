@@ -81,8 +81,10 @@ buttons in equally wide columns.
 renderer. The latter recycles its rows. `Catalog.Library` groups the user’s existing items in a short
 row of `Catalog.LibraryItem` actions. Use `Catalog.Entry` and `Catalog.Mark` for title, detail,
 icon, emoji or initial. Supply translated text, domain keys, pagination and navigation from the host.
-`ShortcutGrid.Tile` keeps its press target directly under the drag gesture. The host supplies the
-gesture, drag state and scroll handlers to `ShortcutGrid`. Both grids preserve incomplete rows.
+`ShortcutGrid` measures its host width (accounting for `trailingClearance`, `fontScale`, and
+`maxColumns`) to resolve 2 or 3 columns, and `ShortcutGrid.Tile` keeps its press target directly
+under the drag gesture with title over a bare bottom-left icon. The host supplies the gesture, drag
+state and scroll handlers to `ShortcutGrid`. Both grids preserve incomplete rows.
 
 Use `ContentStack` for vertical groups and `Inline` for horizontal rows. Each renders one native
 view. Both leave the gap unset unless requested. `Inline` centers its children on the cross axis
@@ -418,9 +420,9 @@ also includes `open` for callers that use one error reporter for both operations
 logging, or translation dependency.
 
 `FileAttachmentPreview` is the compact horizontal result variant. It requires the same `onPress`
-callback while showing filename metadata and a caller-supplied category label. It accepts metadata
-without a resolved URI, and `disabled` covers pending transfers or unavailable sources; square
-thumbnail callers continue to use `FilePreview`.
+callback while showing the shared file-type icon preset, filename metadata, and a caller-supplied
+category label. It accepts metadata without a resolved URI, and `disabled` covers pending transfers
+or unavailable sources; square thumbnail callers continue to use `FilePreview`.
 
 `FilePreview` has four explicit visual variants. The default `thumbnail` uses the plugin and
 platform rendering described above. `icon` keeps image thumbnails but represents other files with
@@ -1477,6 +1479,10 @@ imports stay independent of the generated icon registries.
 `AvatarRing` takes a decorative image and an optional fraction. A visible rim glints once,
 then follows the fraction. Reduced motion switches immediately. Identity lookup, active
 entitlements, and the choice of artwork remain with the caller.
+`AvatarNamePill` presents a centered single-line Semibold name inside a floating `Surface tone="chrome"`
+pill paired beneath `AvatarMirror`. `AvatarNamePill.Stack` seats bare IP/emoji artwork directly
+onto the glass pill's upper edge with an alpha-contour contact shadow (and full-bleed circular
+clipping for photos) using `avatarMetrics.namePill.mirrorOverlap` and unified spring press scale.
 
 `ThemeChoices` previews scoped themes. The caller owns the saved preference and labels.
 Pair `ToolbarLabel.Measure` with `ToolbarLabel.Title` or `ToolbarLabel.Detail` so both
@@ -1502,6 +1508,8 @@ reopen. The host owns data, actions, route selection, matches and connection sta
 
 Supply actions, identity and selection labels. `Toolbar.Inline` centers titles between even sides.
 `Toolbar.Overlay` owns safe-area padding and keeps the same action clearance during selection.
+`Toolbar.HangingLabel` centers a floating header stack against the 44pt iOS navigation bar row,
+paired with `Toolbar.TitleHitArea` so upper-avatar taps over the transparent bar trigger unified press feedback.
 Use `Toolbar.iosOptions` for a transparent native toolbar that follows the window appearance.
 `Toolbar.Item` picks the system material or the fallback when mounted in a native toolbar view. The routing adapter still provides native items,
 platform availability, action order and template images. `Toolbar.Group` uses non-overlapping
@@ -1518,7 +1526,8 @@ through release or cancellation. Keep the keyed source mounted during a pending 
 `NavigationDock.Bottom` and `.Rail` measure visible, root-level destinations. Render one keyed item
 per destination, including a detached source until release. `.Wide` holds a permanent column with
 `.Action` slots. Supply localized labels, the order, allowed actions and a controlled selection.
-`.Badge`, `.Drag` and `.Menu` render shortcuts, a finger-following label and anchored actions.
+`.Badge`, `.Drag` and `.Menu` render a bare tinted 24pt shortcut glyph (without a tile fill), a
+finger-following label and anchored actions.
 `useDockDragGesture` handles arming, movement thresholds and cancellation. Keep the live coordinates
 in shared values. Check `sameDockDragMetrics` before publishing changes to the drop target.
 The caller persists confirmed changes.
@@ -1706,8 +1715,9 @@ Use `Offer` to keep the controls visible while plan details scroll. `Tabs varian
 presents a choice with equal-width targets. `Offer.Consent` gives the checkbox its own
 accessible label and hit area. Only the checkbox toggles consent. Keep linked terms in the
 adjacent text so opening a document leaves the decision unchanged.
-`Order` owns the receipt, confirmation status and back affordance. A new quote, consent,
-payment capability, store activity, legal links and all amounts remain host decisions.
+`Order` owns the checkout `Sheet`, receipt, loading state, confirmation status and policy link. A
+new quote, consent, payment capability, store activity, legal links and all amounts remain host
+decisions.
 
 `Usage` shares the account mark and remaining-balance tracks between detail and overview.
 Use `Usage.Comparison` with a number only when a comparison is available. The host owns
@@ -1720,7 +1730,25 @@ for each point. Use `null` for a gap, and optional `segments` for stacked bars i
 order. Colors index the five chart tokens. The caller owns `selectedIndex`, tick formatting and
 accessible descriptions. Multiple charts can share one selection. Taps, horizontal drags and
 accessibility adjustments call `onSelectIndex`. Cancelling a drag restores the previous selection.
-An empty data set or `isEmpty` shows a noninteractive placeholder.
+An empty data set or `isEmpty` shows a noninteractive placeholder. With `onPreviewIndex`,
+scrubbing goes to that callback. Cancellation clears the preview and successful release calls
+`onSelectIndex` once. Use this when the final selection persists or drives other content.
+
+`LineChart` reads one ordered set of keyed points and one to three series on a shared scale.
+Give it stable keys, a display label, and one value per series at each point. A null breaks just
+that series. Supply increasing `at` timestamps for elapsed-time spacing or omit them for categories.
+The host owns the selected key, formatting and units. The plot previews horizontal movement,
+commits on release, and leaves vertical movement to the transcript.
+
+`InteractionCard.Inline` inherits its background and gutters from the message. Its busy state
+indicates unfinished content. The caller decides which controls are ready. Use `AdaptiveGrid`
+for peers or a main view with one supporting detail, and `Accordion` with the inline variant for
+optional details. Only mark a step as connected when the next step follows it.
+
+`Drawing` takes a description and typed shapes in a 320 × 180 viewport. The caller validates
+shapes and resolves bound values. For an existing image, `AttachmentImage` accepts optional
+read-only markers in normalized image coordinates. The host resolves the attachment and opens
+the full image viewer.
 
 Use `Analytics.Trend` with `Analytics.Plot` for synchronized views of the same period.
 The host supplies the selected index, display units and labels for assistive technology.
@@ -1816,13 +1844,16 @@ divides attachment and tool actions. Use `BrandAvatar.Tile` for a catalog mark o
 glyph on a rounded card.
 
 `TranscriptMarker` keeps the spoken label when a completed divider has no visible text.
-`TaskCard` presents a receipt. Provide `action` only for a reachable destination. Use
-`TaskCard.Result` for a saved entity with an edit action and optional primary action,
+`TaskCard` presents a compact two-line receipt with optional leading avatar artwork, metadata, and
+attention/error notices. Provide `action` only for a reachable destination. Use
+`TaskCard.AvatarDock` for floating circular active Agent buttons pinned above the composer without
+a horizontal background bar, exiting downward when completed. Use `TaskCard.Result` for a saved
+entity with an edit action and optional primary action,
 and `TaskCard.Progress` to pair an operation label with its status above the details.
-`TaskCard.Operation` lists a selectable operation name, and `TaskCard.Preview`
-fits an image result without cropping. The caller resolves live data, approval state
-and navigation targets. Use `BackgroundPressExclusion fullWidth` to prevent a tap on
-a generated file from also activating the conversation background.
+`TaskCard.Operation` lists a selectable operation name, and `TaskCard.Preview` fits an image result
+without cropping. The caller resolves live data, approval state and navigation targets. Use
+`BackgroundPressExclusion fullWidth` to prevent a tap on a generated file from also activating the
+conversation background.
 
 `DocumentReader` keeps plain text and long source files virtualized. Supply formatted
 children when a host owns the renderer. `DocumentReader.Preview` shows four stable live
@@ -1834,7 +1865,11 @@ retry action to `ComposerNotice.Retry`. `Composer.SheetBackdrop` fills the safe
 edge behind the sheet input without capturing touches.
 
 `SessionHistory.Page` contains a scroll interaction boundary, `SessionHistory.Group` a
-controlled disclosure, and `SessionHistory.Item` a link target. `Toolbar.Session`
+controlled disclosure with an optional trailing badge, `SessionHistory.SectionLabel` a
+subheading inside an expanded group, and `SessionHistory.Item` an interactive link target
+or passive (`interactive={false}`) status row. Plain items keep the title and timestamp on
+one line. With a badge or description, the title gets up to two lines above the details,
+and the badge and timestamp can wrap together below. `Toolbar.Session`
 switches between a named identity with activity and a selection count. Keep routing,
 selection keys and formatted timestamps in the host.
 

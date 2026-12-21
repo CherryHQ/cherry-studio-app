@@ -107,7 +107,7 @@ tapping an Agent's header toggles its conversations without navigating; multiple
 the group opens with a "New session" action row aligned to the Agent's text column and dispatched by
 conversation source (`local`, `team`, or `desktop`) through `createNewConversationHref` and
 `SidebarActions.startNewConversation`, followed by that Agent's sessions (queried only while
-expanded, showing ten initially, with independent "Load more" actions; empty groups omit the
+expanded, showing five initially and appending ten per "Load more" tap; empty groups omit the
 redundant empty-list placeholder because the new-session row is already shown).
 Conversation rows share selection and navigation; status, rename and deletion are supplied by the
 source preview contract. Local previews retain these capabilities without opening transcripts.

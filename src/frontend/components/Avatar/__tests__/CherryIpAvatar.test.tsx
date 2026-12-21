@@ -14,9 +14,49 @@ let mockReduceMotion = false;
 let reduceMotionListener: ((enabled: boolean) => void) | undefined;
 let appStateListener: ((state: string) => void) | undefined;
 
-jest.mock('react-native-reanimated', () => ({
-  useReducedMotion: () => false,
-}));
+const mockCancelAnimation = jest.fn();
+const mockWithRepeat = jest.fn((value: number) => value);
+const mockWithTiming = jest.fn((value: number) => value);
+
+jest.mock('react-native-reanimated', () => {
+  const { View: RNView } = jest.requireActual('react-native');
+  return {
+    __esModule: true,
+    default: {
+      View: (props: Record<string, unknown>) => {
+        const { createElement } = jest.requireActual('react');
+        return createElement(RNView, props);
+      },
+    },
+    Easing: { bezier: () => 'bezier', linear: 'linear' },
+    ReduceMotion: { Never: 'never', System: 'system' },
+    cancelAnimation: (...args: unknown[]) => mockCancelAnimation(...args),
+    useAnimatedStyle: (factory: () => object) => factory(),
+    useReducedMotion: () => false,
+    useSharedValue: <T,>(initialValue: T) => {
+      const { useRef } = jest.requireActual('react');
+      const ref = useRef(null as unknown);
+      if (ref.current === null) {
+        let current = initialValue;
+        ref.current = {
+          get: () => current,
+          set: (next: T) => {
+            current = next;
+          },
+          get value() {
+            return current;
+          },
+          set value(next: T) {
+            current = next;
+          },
+        };
+      }
+      return ref.current;
+    },
+    withRepeat: (...args: unknown[]) => mockWithRepeat(...(args as [number])),
+    withTiming: (...args: unknown[]) => mockWithTiming(...(args as [number])),
+  };
+});
 
 jest.mock('uniwind', () => {
   const React = jest.requireActual('react');
@@ -60,6 +100,9 @@ describe('CherryIpAvatar', () => {
   let cancelRafSpy: jest.SpyInstance;
 
   beforeEach(() => {
+    mockCancelAnimation.mockClear();
+    mockWithRepeat.mockClear();
+    mockWithTiming.mockClear();
     mockTheme = 'light';
     mockThemeListeners.clear();
     mockReduceMotion = false;
@@ -112,6 +155,21 @@ describe('CherryIpAvatar', () => {
     expect(rafSpy).not.toHaveBeenCalled();
   });
 
+  it('skips ambient motion subscriptions and hidden xEyes paths on static list avatars', () => {
+    const reduceMotionSpy = jest.spyOn(AccessibilityInfo, 'addEventListener');
+    const appStateSpy = jest.spyOn(AppState, 'addEventListener');
+
+    act(() => {
+      tree = create(<CherryIpAvatar color="cherry" outfit="mochi" size={28} state="idle" />);
+    });
+
+    expect(reduceMotionSpy).not.toHaveBeenCalled();
+    expect(appStateSpy).not.toHaveBeenCalled();
+    const paths = tree.root.findAllByType('path' as never);
+    // Body + left eye + right eye (no hidden xEyes paths when xEyesOpacity === 0).
+    expect(paths).toHaveLength(3);
+  });
+
   it('adapts the ink palette for dark mode', () => {
     act(() => {
       tree = create(<CherryIpAvatar color="ink" outfit="sprout" size={40} />);
@@ -127,9 +185,53 @@ describe('CherryIpAvatar', () => {
     expect(darkPaths.some((node) => node.props.fill === CHERRY_IP_COLORS.ink.darkBody)).toBe(true);
   });
 
-  it('pauses rAF when OS reduce motion is enabled or the app moves to background', async () => {
+  it('breathes idle avatars on the UI thread without scheduling JS rAF and cancels on reduce motion or background', async () => {
     await act(async () => {
-      tree = create(<CherryIpAvatar animated outfit="sprout" size={64} />);
+      tree = create(<CherryIpAvatar animated outfit="sprout" size={64} state="idle" />);
+    });
+    expect(rafSpy).not.toHaveBeenCalled();
+    expect(mockWithRepeat).toHaveBeenCalledTimes(1);
+
+    const cancelsBeforeReduceMotion = mockCancelAnimation.mock.calls.length;
+    await act(async () => {
+      reduceMotionListener?.(true);
+    });
+    expect(mockCancelAnimation.mock.calls.length).toBeGreaterThan(cancelsBeforeReduceMotion);
+
+    const repeatsBeforeResume = mockWithRepeat.mock.calls.length;
+    await act(async () => {
+      reduceMotionListener?.(false);
+    });
+    expect(mockWithRepeat.mock.calls.length).toBeGreaterThan(repeatsBeforeResume);
+
+    const cancelsBeforeBackground = mockCancelAnimation.mock.calls.length;
+    act(() => {
+      AppState.currentState = 'background';
+      appStateListener?.('background');
+    });
+    expect(mockCancelAnimation.mock.calls.length).toBeGreaterThan(cancelsBeforeBackground);
+    expect(rafSpy).not.toHaveBeenCalled();
+  });
+
+  it('initializes animated expressive states from t=0 rather than the mid-cycle static showcase frame', async () => {
+    let staticTree: ReactTestRenderer | undefined;
+    try {
+      await act(async () => {
+        staticTree = create(<CherryIpAvatar outfit="mochi" size={64} state="thinking" />);
+        tree = create(<CherryIpAvatar animated outfit="mochi" size={64} state="thinking" />);
+      });
+      // Static thinking showcase renders the mid-cycle thinking dots; animated mount starts at t=0 before dots appear.
+      const staticCircles = staticTree!.root.findAllByType('circle' as never);
+      const animatedCircles = tree!.root.findAllByType('circle' as never);
+      expect(staticCircles.length).toBeGreaterThan(animatedCircles.length);
+    } finally {
+      act(() => staticTree?.unmount());
+    }
+  });
+
+  it('pauses rAF for expressive states when OS reduce motion is enabled or the app moves to background', async () => {
+    await act(async () => {
+      tree = create(<CherryIpAvatar animated outfit="sprout" size={64} state="thinking" />);
     });
     expect(rafSpy).toHaveBeenCalledTimes(1);
 

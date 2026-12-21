@@ -13,10 +13,15 @@ import {
   type ConversationSourceRef,
 } from '@/frontend/appShell/conversation';
 import { useConversationFeedbackHint } from '@/frontend/appShell/feedback';
+import { useConversationHaptics } from '@/frontend/appShell/haptics';
+import { useSidebarPresence } from '@/frontend/appShell/sidebar';
 import { useComposerDeliveryReceipt } from '@/frontend/components/Composer';
 import { MessageFailureReportProvider, type MessageListItem } from '@/frontend/components/Message';
 import { usePublishChatMirrorActivity } from '@/frontend/hooks/useChatMirrorActivity';
-import { useCherryIpMessageState } from '@/frontend/hooks/useCherryIpMessageState';
+import {
+  isAssistantMessageWaiting,
+  useCherryIpMessageState,
+} from '@/frontend/hooks/useCherryIpMessageState';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 
@@ -150,6 +155,8 @@ export function ChatWorkspace({
     live,
     feedbackHintBottomOffset,
   );
+  const sidebarPresence = useSidebarPresence();
+  useConversationHaptics(messageWindow.dataKey || sessionId || 'draft', live, sidebarPresence);
   const listKey = sessionId ?? pendingSend?.sessionId;
   const speechSource = useMemo(
     () =>
@@ -254,10 +261,23 @@ export function ChatWorkspace({
     : listMessages.findLast((item) => item.role === 'assistant');
   const latestAssistantParts =
     latestAssistant && 'parts' in latestAssistant.data ? latestAssistant.data.parts : undefined;
+  const latestAssistantWaiting =
+    !hasNewerMessages &&
+    isAssistantMessageWaiting(
+      latestAssistant
+        ? {
+            id: latestAssistant.id,
+            status: latestAssistant.status,
+            parts: latestAssistantParts,
+          }
+        : undefined,
+      live,
+    );
   const { cherryState: latestAssistantCherryState } = useCherryIpMessageState(
     latestAssistant?.id ?? 'idle',
     latestAssistant?.status ?? 'success',
     latestAssistantParts,
+    latestAssistantWaiting,
   );
   const conversationCherryState: CherryIpState =
     pendingSend && !hasNewerMessages && latestAssistant?.status !== 'pending'

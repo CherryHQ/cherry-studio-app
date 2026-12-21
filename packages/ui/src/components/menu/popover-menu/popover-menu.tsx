@@ -17,6 +17,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { supportsLiquidGlass } from '../../../materials/glass-capability';
 import { useLiveReducedTransparency } from '../../../transparency-preferences';
 import { cn } from '../../../utils';
+import { GestureTouchBarrier } from '../../../utils/gesture-touch-barrier';
+import { pressSurface } from '../../../utils/press-surface';
 import { getAnchoredPanelLayout } from '../anchored-panel-layout';
 import { AnchoredTrigger } from '../anchored-trigger';
 import {
@@ -99,18 +101,20 @@ export function PopoverMenu({
 
   return (
     <>
-      <AnchoredTrigger
-        accessibilityLabel={accessibilityLabel}
-        accessibilityState={accessibilityState}
-        accessibilityValue={accessibilityValue}
-        disabled={disabled}
-        isOpen={isOpen}
-        onOpen={open}
-        testID={testID}
-        triggerRef={triggerRef}
-      >
-        {children}
-      </AnchoredTrigger>
+      <GestureTouchBarrier>
+        <AnchoredTrigger
+          accessibilityLabel={accessibilityLabel}
+          accessibilityState={accessibilityState}
+          accessibilityValue={accessibilityValue}
+          disabled={disabled}
+          isOpen={isOpen}
+          onOpen={open}
+          testID={testID}
+          triggerRef={triggerRef}
+        >
+          {children}
+        </AnchoredTrigger>
+      </GestureTouchBarrier>
       {anchor ? (
         <View className="absolute">
           <PopoverMenuContent
@@ -228,7 +232,7 @@ function PopoverMenuContent({
     <ScrollView
       bounces={false}
       className="shrink"
-      contentContainerClassName="gap-0.5 p-2"
+      contentContainerClassName={`gap-0.5 ${pressSurface.menu.containerPaddingClassName}`}
       keyboardShouldPersistTaps="handled"
     >
       <View className="gap-1.5">
@@ -400,6 +404,8 @@ function PopoverMenuPanel({
   );
 }
 
+const POPOVER_HEADER_CLASS_NAME = `${pressSurface.menu.itemRadiusClassName} px-3 py-2`;
+
 function PopoverMenuHeader({
   accessibilityLabel,
   children,
@@ -413,7 +419,7 @@ function PopoverMenuHeader({
 }) {
   const { close, isOpen, shouldUseNativePresses } = useMenuInteraction();
   if (!onPress) {
-    return <View className="rounded-xl border-continuous px-3 py-2">{children}</View>;
+    return <View className={POPOVER_HEADER_CLASS_NAME}>{children}</View>;
   }
 
   const handlePress = () => {
@@ -430,10 +436,8 @@ function PopoverMenuHeader({
       >
         {({ pressed }) => (
           <View
-            className={cn(
-              'rounded-xl border-continuous px-3 py-2',
-              pressed && 'bg-secondary-active',
-            )}
+            className={cn(POPOVER_HEADER_CLASS_NAME, pressed && 'bg-secondary-active')}
+            collapsable={false}
           >
             {children}
           </View>
@@ -446,7 +450,7 @@ function PopoverMenuHeader({
     <Pressable
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
-      className="rounded-xl border-continuous px-3 py-2 active:bg-secondary-active"
+      className={cn(POPOVER_HEADER_CLASS_NAME, 'active:bg-secondary-active')}
       onPress={handlePress}
       testID={testID}
     >

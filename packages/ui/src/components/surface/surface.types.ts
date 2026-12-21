@@ -26,4 +26,4 @@ export type SurfaceGroupProps = {
 };
 
 export type SurfaceShape = 'card' | 'circle' | 'pill' | 'rounded';
-export type SurfaceTone = 'chrome' | 'default' | 'popover';
+export type SurfaceTone = 'chrome' | 'default' | 'popover' | 'popover-tinted';

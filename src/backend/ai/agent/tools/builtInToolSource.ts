@@ -23,8 +23,8 @@ import {
   agentGlobalSkillService,
   type AgentGlobalSkillService,
 } from '@/backend/data/services/AgentGlobalSkillService';
-import { agentService } from '@/backend/data/services/AgentService';
 import type { ModelService } from '@/backend/data/services/ModelService';
+import { agentService } from '@/backend/services/agents/agentData';
 import { fileContent } from '@/backend/services/file/fileContent';
 import { createJsSandbox, type JsSandbox } from '@/backend/services/jsSandbox';
 import { paintingFileStorage } from '@/backend/services/paintings/paintingFileStorage';
@@ -36,9 +36,13 @@ import {
   type PermissionStatuses,
 } from '@/shared/contracts';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
-import type { VoiceEngineId, VoiceModule } from '@/shared/contracts/voice';
+import type { VoiceModule } from '@/shared/contracts/voice';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { isDataApiError } from '@/shared/data/api/errors';
+import {
+  isWebSearchProviderValidForCapability,
+  WEB_SEARCH_DEFAULT_PROVIDER_PREFERENCE_KEYS,
+} from '@/shared/data/presets/webSearchProviders';
 import {
   type BuiltInToolDescriptor,
   BUILT_IN_TOOL_DESCRIPTORS,
@@ -47,61 +51,29 @@ import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispa
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import type { WebSearchCapability } from '@/shared/data/types/webSearch';
+import { resolveAvatarMotionModelSupport } from '@/shared/utils/avatarMotionSupport';
 
-import type { TurnToolResources } from '../resources/managedFileResolver';
-import { managedFileResolver } from '../resources/managedFileResolver';
+import { managedFileResolver, type TurnToolResources } from '../resources/managedFileResolver';
 import type { RuntimeModel, RuntimeTool } from '../runtime';
-import {
-  createAgentConfigurationTools,
-  type AgentConfigurationAccess,
-} from './agentConfigurationTools';
-import { createAgentManagementTools, type AgentManagementData } from './agentManagementTools';
-import { type AskUserQuestion, createAskUserQuestionTool } from './askUserQuestionTool';
-import {
-  createDesktopDispatchTools,
-  isDispatchDevice,
-  type DesktopDispatchAccess,
-} from './desktopDispatchTools';
-import {
-  createCalendarTools,
-  createHealthTools,
-  createLocationTools,
-  createReminderTools,
-  type DeviceToolDependencies,
-} from './device';
-import { createEditFileTool } from './editFileTool';
-import {
-  createFileLibraryManagementTools,
-  type FileLibraryTrashAccess,
-} from './fileLibraryManagementTools';
-import { createSearchFileContentTool, createFileLibraryTools } from './fileLibraryTools';
-import { createFilePartHandler } from './fileWriteParts';
-import { createHttpRequestTool } from './httpRequestTool';
-import { createMcpManagementTools, type McpManagementAccess } from './mcpManagementTools';
-import { officeFiles } from './officeFiles';
-import { createOfficeTools } from './officeTools';
+import type { AgentConfigurationAccess } from './agentConfigurationTools';
+import type { AgentManagementData } from './agentManagementTools';
+import type { AskUserQuestion } from './askUserQuestionTool';
+import { collectRegisteredBuiltInTools } from './builtInToolRegistry';
+import type { DesktopDispatchAccess } from './desktopDispatchTools';
+import type { DeviceToolDependencies } from './device';
+import type { FileLibraryTrashAccess } from './fileLibraryManagementTools';
+import type { McpManagementAccess } from './mcpManagementTools';
 import {
   type ConfiguredPaintingModel,
-  createGenerateImageTool,
   type PaintingToolDependencies,
   resolveConfiguredPaintingModel,
 } from './painting';
-import { createReadFileContentReader, createReadFileTool } from './readFileTool';
-import { createRunJsTool } from './runJsTool';
-import { createSkillInventoryTool } from './skill/skillInventoryTool';
-import { createSshFileTools } from './sshFileTools';
-import { createSshListConnectionsTool, createSshTool, type SshToolAccess } from './sshTool';
-import { createTranscribeAudioTool } from './transcribeAudioTool';
-import { createDownloadFileTool, createWebTools, type WebSearchToolDependencies } from './web';
+import { createReadFileContentReader } from './readFileTool';
+import type { SshToolAccess } from './sshTool';
+import { createWebTools, type WebSearchToolDependencies } from './web';
 import { WorkspaceFileAccess } from './workspaceFileAccess';
-import { createWriteFileTool } from './writeFileTool';
 
 const logger = loggerService.withContext('BuiltInToolSource');
-
-const WEB_SEARCH_PROVIDER_PREFERENCE_KEYS = {
-  fetchUrls: 'chat.web_search.default_fetch_urls_provider',
-  searchKeywords: 'chat.web_search.default_search_keywords_provider',
-} as const;
 
 export type DeviceAccess = Readonly<PermissionStatuses>;
 
@@ -129,6 +101,8 @@ export type SystemCapabilitySource = {
     workspaceFolderId?: string | null;
     sessionId?: string;
     agentId?: string;
+    /** Delegated subagents omit main-conversation capabilities without querying their backends. */
+    delegated?: boolean;
     /** The Host's response channel for `ask_user_question`. */
     askUser: AskUserQuestion;
     documentParserMode: DocumentParserMode;
@@ -210,6 +184,7 @@ export function createSystemCapabilitySource(
       workspaceFolderId,
       sessionId,
       agentId,
+      delegated,
       askUser,
       model,
       acceptsImages,
@@ -230,7 +205,9 @@ export function createSystemCapabilitySource(
         ? (await fileAccess.library.folder(workspaceFolderId))?.name
         : undefined;
       const transcriptionEngine = await deps.voice?.getReadyTranscriptionEngine().catch(() => null);
-      const catalog = createCatalog(
+      const readContent = createReadFileContentReader(managedFileResolver, documentParserMode);
+      const catalog = await collectRegisteredBuiltInTools({
+        services,
         deps,
         scope,
         resources,
@@ -241,53 +218,17 @@ export function createSystemCapabilitySource(
         fileAccess,
         workspaceName,
         acceptsImages,
-        transcriptionEngine ?? null,
+        transcriptionEngine: transcriptionEngine ?? null,
+        readContent,
+        deviceDeps: { devicePermissions: deps.devicePermissions },
         sessionId,
-      );
-      if (services.mcpManagement) {
-        for (const tool of createMcpManagementTools(services.mcpManagement))
-          catalog.set(tool.providerName, tool);
-      }
-      if (deps.desktopDispatch && sessionId) {
-        const devices = await deps.desktopDispatch.connections
-          .list()
-          .then(({ items }) => items.filter(isDispatchDevice))
-          .catch((error: unknown) => {
-            logger.warn(
-              'Desktop connection lookup failed; omitting desktop delegation',
-              error as Error,
-            );
-            return [];
-          });
-        if (devices.length) {
-          for (const tool of createDesktopDispatchTools(
-            deps.desktopDispatch,
-            fileAccess,
-            managedFileResolver,
-            dispatchedDesktopSessions ?? [],
-            { devices, availableFiles: resources.availableFiles, localSessionId: sessionId },
-          ))
-            catalog.set(tool.providerName, tool);
-        }
-      }
-      if (sessionId && services.ssh?.isAvailable()) {
-        const listConnections = createSshListConnectionsTool(services.ssh, sessionId);
-        catalog.set(listConnections.providerName, listConnections);
-        const target = await services.ssh.resolveAgentTarget(sessionId);
-        if (
-          target &&
-          (target.profile.aiPermissions.read || target.profile.aiPermissions.writeAndExecute)
-        ) {
-          for (const tool of [
-            createSshTool(services.ssh, sessionId, target),
-            ...createSshFileTools(services.ssh, sessionId, target, fileAccess),
-          ]) {
-            catalog.set(tool.providerName, tool);
-          }
-        }
-      }
+        delegated: Boolean(delegated),
+        dispatchedDesktopSessions: dispatchedDesktopSessions ?? [],
+      });
       return BUILT_IN_TOOL_DESCRIPTORS.flatMap((descriptor) =>
-        bindBuiltInTool(descriptor, catalog.get(descriptor.capabilityId), scope, resources),
+        delegated && descriptor.delegatable === false
+          ? []
+          : bindBuiltInTool(descriptor, catalog.get(descriptor.capabilityId), scope, resources),
       );
     },
   };
@@ -312,6 +253,12 @@ export function resolveApproval(
     return null;
   }
   if (descriptor.requiresPaintingModel && !scope.paintingModel) {
+    return null;
+  }
+  if (
+    descriptor.requiresAvatarMotionModel &&
+    resolveAvatarMotionModelSupport(scope.paintingModel?.model).tier === 'unavailable'
+  ) {
     return null;
   }
   if (
@@ -346,109 +293,6 @@ function isPlatformSupported(descriptor: BuiltInToolDescriptor, platform: string
   return (
     descriptor.platforms === null ||
     descriptor.platforms.some((candidate) => candidate === platform)
-  );
-}
-
-/**
- * Instantiated once per turn: the device families are created as groups, and
- * `generate_image` bakes the resolved drawing model into its input schema, so
- * the catalog cannot be a module constant.
- */
-function createCatalog(
-  deps: SystemCapabilitySourceDependencies,
-  scope: BuiltInToolScope,
-  resources: TurnToolResources,
-  documentParserMode: DocumentParserMode,
-  resolveUsageAttribution: AiUsageAttributionResolver | undefined,
-  agentId: string | undefined,
-  askUser: AskUserQuestion,
-  fileAccess: WorkspaceFileAccess,
-  workspaceName: string | undefined,
-  acceptsImages: boolean,
-  transcriptionEngine: VoiceEngineId | null,
-  sessionId?: string,
-): Map<string, RuntimeTool> {
-  const deviceDeps: DeviceToolDependencies = { devicePermissions: deps.devicePermissions };
-  const readContent = createReadFileContentReader(managedFileResolver, documentParserMode);
-  const tools = [
-    createAskUserQuestionTool(askUser),
-    ...(deps.agentConfiguration
-      ? createAgentConfigurationTools(deps.agentConfiguration, fileAccess, deps.agents, agentId)
-      : []),
-    ...createAgentManagementTools(deps.agents, agentId),
-    createSkillInventoryTool(deps.skillLibrary, agentId),
-    createEditFileTool(
-      {
-        createTextEntry: fileContent.createTextEntry,
-        readAsBytes: managedFileResolver.readAsBytes,
-        resolveAvailable: managedFileResolver.resolveAvailable,
-        rewriteTextEntry: fileContent.rewriteTextEntry,
-      },
-      resources,
-      fileAccess,
-    ),
-    createReadFileTool(
-      managedFileResolver,
-      resources,
-      documentParserMode,
-      fileAccess,
-      acceptsImages,
-      readContent,
-    ),
-    createSearchFileContentTool(fileAccess, managedFileResolver, readContent),
-    createWriteFileTool(
-      fileContent,
-      fileAccess,
-      sessionId && resolveUsageAttribution
-        ? createFilePartHandler(() => {
-            const message = resolveUsageAttribution().messageRef;
-            return message?.kind === 'agent-session'
-              ? { sessionId, messageId: message.id, workspaceFolderId: fileAccess.folderId }
-              : undefined;
-          })
-        : undefined,
-    ),
-    ...(transcriptionEngine && deps.voice
-      ? [createTranscribeAudioTool(deps.voice, fileAccess, transcriptionEngine)]
-      : []),
-    ...createFileLibraryTools(
-      fileAccess,
-      managedFileResolver,
-      documentParserMode,
-      workspaceName,
-      acceptsImages,
-      readContent,
-    ),
-    ...createFileLibraryManagementTools(fileAccess.library, deps.trash),
-    // Office jobs read and write their files natively, which older clients cannot do.
-    ...(deps.jsSandbox?.files ? createOfficeTools(deps.jsSandbox, officeFiles, fileAccess) : []),
-    // Code Mode is the capability's only executor, so it needs the interactive bridge.
-    ...(deps.jsSandbox?.startBridge ? [createRunJsTool()] : []),
-    ...createCalendarTools(deviceDeps),
-    ...createReminderTools(deviceDeps),
-    ...createHealthTools(deviceDeps),
-    ...createLocationTools(deviceDeps),
-    ...createWebTools({ webSearch: deps.webSearch, serviceIdentities: scope.serviceIdentities }),
-    createHttpRequestTool(),
-    createDownloadFileTool(fileAccess.folderId),
-    createGenerateImageTool(
-      {
-        ...deps.painting,
-        files: {
-          ...deps.painting.files,
-          createInternalEntry: (input) =>
-            deps.painting.files.createInternalEntry({ ...input, folderId: fileAccess.folderId }),
-        },
-      },
-      scope.paintingModel,
-      resources,
-      resolveUsageAttribution,
-    ),
-  ];
-  return new Map(
-    tools.flatMap((tool) =>
-      tool.ref.source === 'builtin' ? [[tool.ref.capabilityId, tool] as const] : [],
-    ),
   );
 }
 
@@ -530,7 +374,10 @@ async function resolveWebSearchAvailability(
     readWebSearchProvider(deps, 'fetchUrls'),
     readWebSearchProvider(deps, 'searchKeywords'),
   ]);
-  return { fetchUrls: Boolean(fetchProvider), searchKeywords: Boolean(searchProvider) };
+  return {
+    fetchUrls: isWebSearchProviderValidForCapability(fetchProvider, 'fetchUrls'),
+    searchKeywords: isWebSearchProviderValidForCapability(searchProvider, 'searchKeywords'),
+  };
 }
 
 async function readWebSearchProvider(
@@ -538,7 +385,7 @@ async function readWebSearchProvider(
   capability: WebSearchCapability,
 ): Promise<unknown> {
   try {
-    return await deps.preference.get(WEB_SEARCH_PROVIDER_PREFERENCE_KEYS[capability]);
+    return await deps.preference.get(WEB_SEARCH_DEFAULT_PROVIDER_PREFERENCE_KEYS[capability]);
   } catch (error) {
     logger.warn('Web search provider lookup failed; omitting the affected tool', {
       capability,

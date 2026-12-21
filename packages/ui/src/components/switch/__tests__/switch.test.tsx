@@ -2,8 +2,13 @@ import { I18nManager, View } from 'react-native';
 import { ReduceMotion, withSpring } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { haptics } from '../../../haptics';
 import { spring } from '../../../motion';
 import { Switch } from '../switch';
+
+jest.mock('../../../haptics', () => ({
+  haptics: { selection: jest.fn() },
+}));
 
 let mockReducedMotion = false;
 
@@ -237,6 +242,7 @@ describe('Switch', () => {
     act(() => pressOwner.props.onPress({ stopPropagation }));
 
     expect(stopPropagation).toHaveBeenCalledTimes(1);
+    expect(haptics.selection).toHaveBeenCalledTimes(1);
     expect(onValueChange).toHaveBeenCalledWith(false);
   });
 });

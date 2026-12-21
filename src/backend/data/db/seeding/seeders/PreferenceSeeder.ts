@@ -23,11 +23,12 @@ export class PreferenceSeeder implements DatabaseSeeder {
   }
 
   async run(dbService: Parameters<DatabaseSeeder['run']>[0]) {
-    const stored = await dbService
-      .getDb()
-      .select({ key: preferenceTable.key, value: preferenceTable.value })
-      .from(preferenceTable)
-      .where(eq(preferenceTable.scope, DEFAULT_PREFERENCE_SCOPE));
+    const stored = await dbService.withReadDb((db) =>
+      db
+        .select({ key: preferenceTable.key, value: preferenceTable.value })
+        .from(preferenceTable)
+        .where(eq(preferenceTable.scope, DEFAULT_PREFERENCE_SCOPE)),
+    );
     const storedKeys = new Set(stored.map((preference) => preference.key));
     const defaults: PreferenceSchema = { ...PreferenceDefaults };
     if (!storedKeys.has('chat.web_search.model_tools')) {

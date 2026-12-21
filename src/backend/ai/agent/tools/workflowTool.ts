@@ -72,6 +72,7 @@ export function createLoadWorkflowTool(workflows: readonly PluginWorkflow[]): Ru
       'Load a plugin connection guide from the current Plugin Guides catalog before using its tools. Complete instructions enter system context and stay there for later turns; the reply is only a receipt. Finish this tool round and read those instructions before planning dependent calls; do not combine loading and plugin actions in one script or parallel round. Loading grants no tools, permissions or approval.',
     inputSchema: toRuntimeInputSchema(inputSchema),
     approval: 'auto',
+    effect: 'read',
     async execute({ input, signal }): Promise<RuntimeToolResult> {
       signal.throwIfAborted();
       const { workflow_id: id } = inputSchema.parse(input);

@@ -27,11 +27,20 @@ export type PiStreamPayloadBudget = {
   readonly onRequestPayloadBytes?: (bytes: number) => void;
 };
 
+export type PiReasoningEffortFallbackAction = 'omit' | 'none';
+
 /** Provider transport shared by the durable engine and the temporary model probe. */
 export type PiStreamFn = (
   model: Model<Api>,
   context: TranscriptContext,
   options?: SimpleStreamOptions & {
+    reasoningEffortFallback?: PiReasoningEffortFallbackAction;
+    resolveReasoningEffortFallback?: (
+      wireModel: string,
+      effort: string | undefined,
+      hasTools: boolean,
+      supportsNoneFallback?: boolean,
+    ) => PiReasoningEffortFallbackAction | undefined;
     trace?: TraceSpan;
     maxPayloadBytes?: number;
     payloadBudget?: PiStreamPayloadBudget;

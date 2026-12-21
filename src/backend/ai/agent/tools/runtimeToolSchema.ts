@@ -17,7 +17,9 @@ export function toRuntimeInputSchema(
     string,
     unknown
   >;
-  return compact(jsonSchema) as RuntimeJsonValue;
+  const compacted = compact(jsonSchema);
+  assertPortableToolSchema(compacted);
+  return compacted as RuntimeJsonValue;
 }
 
 /** Model-facing validation feedback is bounded and never repeats the received payload. */
@@ -45,4 +47,66 @@ function compact(value: unknown): unknown {
         : [[key, compact(child)]],
     ),
   );
+}
+
+const SCHEMA_MAP_KEYS = new Set([
+  'properties',
+  'patternProperties',
+  '$defs',
+  'definitions',
+  'dependencies',
+  'dependentSchemas',
+]);
+const SUBSCHEMA_KEYS = new Set([
+  'items',
+  'prefixItems',
+  'additionalItems',
+  'unevaluatedItems',
+  'contains',
+  'additionalProperties',
+  'unevaluatedProperties',
+  'propertyNames',
+  'allOf',
+  'anyOf',
+  'oneOf',
+  'not',
+  'if',
+  'then',
+  'else',
+  'contentSchema',
+]);
+
+/**
+ * Providers such as Moonshot reject tuple array schemas where `items` is `false` or an
+ * array, or where Draft 2020-12 `prefixItems` is emitted. Fail at schema construction
+ * time so non-portable `z.tuple(...)` definitions never reach model requests.
+ */
+export function assertPortableToolSchema(value: unknown, path = '$'): void {
+  if (Array.isArray(value)) {
+    value.forEach((entry, index) => assertPortableToolSchema(entry, `${path}[${index}]`));
+    return;
+  }
+  if (!value || typeof value !== 'object') return;
+  const node = value as Record<string, unknown>;
+  if ('$schema' in node) {
+    throw new Error(`Tool input schema at ${path} includes non-portable "$schema".`);
+  }
+  if ('prefixItems' in node) {
+    throw new Error(`Tool input schema at ${path} uses non-portable "prefixItems".`);
+  }
+  if ('items' in node) {
+    const items = node.items;
+    if (!items || typeof items !== 'object' || Array.isArray(items)) {
+      throw new Error(`Tool input schema at ${path}.items must be a JSON Schema object.`);
+    }
+  }
+  for (const [key, child] of Object.entries(node)) {
+    if (SCHEMA_MAP_KEYS.has(key) && child && typeof child === 'object' && !Array.isArray(child)) {
+      for (const [propKey, propSchema] of Object.entries(child as Record<string, unknown>)) {
+        assertPortableToolSchema(propSchema, `${path}.${key}.${propKey}`);
+      }
+    } else if (SUBSCHEMA_KEYS.has(key)) {
+      assertPortableToolSchema(child, `${path}.${key}`);
+    }
+  }
 }

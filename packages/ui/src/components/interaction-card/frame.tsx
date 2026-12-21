@@ -2,75 +2,62 @@ import type { PropsWithChildren, ReactNode } from 'react';
 import { useWindowDimensions, View, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { CardContainer } from '../../layout/card-container';
+import { Inline } from '../../layout/content-stack';
 import { KEYBOARD_CLEARANCE_GAP } from '../../layout/keyboard-geometry';
 import { KeyboardSpacer } from '../../layout/keyboard-spacer';
 import { SHEET_GEOMETRY, SHEET_SURFACE_STYLE } from '../../layout/sheet-geometry';
-import { INLINE_SCROLL_INSETS } from '../../layout/spacing';
 import { BackgroundPressExclusion } from '../background-press';
 import { Skeleton } from '../skeleton';
 import { Typography } from '../typography';
 
 const TOP_CLEARANCE_OFFSET = 72;
 const MIN_SHEET_HEIGHT = 240;
-
-// Keep the title and action reachable while a long form scrolls inside the chat.
+// Inline answers share the transcript's surface and gutters. Only the still-pending
+// part is busy. Completed controls stay accessible while their siblings arrive.
 export function InlineCard({
-  busy = false,
+  busy,
   children,
   title,
+  navigation,
   footer,
   loadingLabel,
 }: PropsWithChildren<{
   busy?: boolean;
   title?: string;
+  navigation?: ReactNode;
   footer?: ReactNode;
   loadingLabel?: string;
 }>) {
-  const { height } = useWindowDimensions();
-  const { top, bottom } = useSafeAreaInsets();
-  const maxHeight = Math.max(120, Math.min(560, Math.round((height - top - bottom) / 2)));
+  if (loadingLabel) {
+    return (
+      <View
+        accessible
+        accessibilityRole="progressbar"
+        accessibilityLabel={loadingLabel}
+        accessibilityState={{ busy: true }}
+        className="gap-2"
+      >
+        <Typography.Description>{loadingLabel}</Typography.Description>
+        <Skeleton className="h-3 w-2/3 rounded-md" />
+      </View>
+    );
+  }
   return (
-    <CardContainer bordered className="gap-3">
-      {loadingLabel ? (
-        <View
-          accessible
-          accessibilityRole="progressbar"
-          accessibilityLabel={loadingLabel}
-          accessibilityState={{ busy: true }}
-          className="justify-between gap-3"
-          style={{ minHeight: Math.min(maxHeight, 180) }}
-        >
-          <Typography.Description>{loadingLabel}</Typography.Description>
-          <Skeleton className="h-4 w-2/3 rounded-md" />
-          <Skeleton className="h-10 w-full rounded-xl" />
-          <Skeleton className="h-4 w-1/2 rounded-md" />
-        </View>
-      ) : (
-        <>
-          <Typography.Heading>{title}</Typography.Heading>
-          <ScrollView
-            contentContainerStyle={INLINE_SCROLL_INSETS.content}
-            nestedScrollEnabled
-            alwaysBounceVertical={false}
-            keyboardDismissMode="on-drag"
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator
-            style={{ ...INLINE_SCROLL_INSETS.viewport, maxHeight }}
-          >
-            <View
-              pointerEvents={busy ? 'none' : 'auto'}
-              accessibilityElementsHidden={busy}
-              importantForAccessibility={busy ? 'no-hide-descendants' : 'auto'}
-            >
-              {children}
-            </View>
-          </ScrollView>
-          {busy ? <Skeleton className="h-4 w-2/3 rounded-md" /> : null}
-          {footer}
-        </>
-      )}
-    </CardContainer>
+    <View className="gap-3" accessibilityState={{ busy }}>
+      {title || navigation ? (
+        <Inline wrap gap="compact" justify="between">
+          {title ? (
+            <Typography.Heading accessibilityRole="header" fit="compress">
+              {title}
+            </Typography.Heading>
+          ) : null}
+          {navigation}
+        </Inline>
+      ) : null}
+      {children}
+      {busy ? <Skeleton className="h-3 w-1/2 rounded-md" /> : null}
+      {footer}
+    </View>
   );
 }
 

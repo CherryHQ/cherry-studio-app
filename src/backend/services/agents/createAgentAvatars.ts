@@ -6,7 +6,17 @@ import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import type { SetAgentAvatarDto } from '@/shared/data/api/schemas/agents';
 import type { Agent } from '@/shared/data/types/agent';
 
-import { removeAgentAvatar, replaceAgentAvatar, resolveAgentAvatarUri } from './agentAvatarStorage';
+import { agentAvatarMotions, type AgentAvatarMotionStorage } from './agentAvatarMotionStorage';
+import {
+  createAgentAvatarRegistry,
+  EMPTY_AVATAR_PROJECTION,
+  matchManagedAgentAvatar,
+} from './agentAvatarRegistry';
+import {
+  removeAgentAvatar,
+  replaceAgentAvatar,
+  replaceAgentMotionAvatar,
+} from './agentAvatarStorage';
 
 type AgentAvatarData = Pick<AgentService, 'getById' | 'setAvatar'>;
 
@@ -22,26 +32,35 @@ export type AgentAvatars = {
 };
 
 /**
- * Owns uploaded avatar files and their read-time URI projection, which require
- * a directory `backend/data` must not reach into. Built-in emoji pass through
- * unchanged with no image URI.
+ * Owns uploaded avatar files (`.webp`) and motion avatar archives (`.cavatar`) plus
+ * their read-time URI projections, which require a directory `backend/data` must not
+ * reach into. Built-in emoji and Cherry IP presets pass through unchanged.
  *
  * Writes go create-file → write-column → drop-previous-file, so a failure never
- * leaves an orphaned image or a column pointing at nothing. Reads project the
- * column into a device-local uri, which is rebuilt every time rather than
- * stored — iOS relocates the app container between launches.
+ * leaves an orphaned asset or a column pointing at nothing. Reads project device-local
+ * URIs per call because iOS relocates the app container between launches.
  */
 export function createAgentAvatars(dependencies: {
   agents: AgentAvatarData;
   images: UserContentImageStorage;
+  motion?: AgentAvatarMotionStorage;
 }): AgentAvatars {
-  const { agents, images } = dependencies;
-  const resolveUri = async (avatar: null | string): Promise<null | string> =>
-    (await resolveAgentAvatarUri(images, avatar)) ?? null;
-  const withUri = async (agent: Agent): Promise<Agent> => ({
-    ...agent,
-    avatarUri: await resolveUri(agent.avatar),
-  });
+  const { agents, images, motion = agentAvatarMotions } = dependencies;
+  const registry = createAgentAvatarRegistry({ images, motion });
+  const resolveUri = async (avatar: null | string): Promise<null | string> => {
+    const matched = matchManagedAgentAvatar(avatar);
+    return matched ? ((await registry[matched.kind].resolveUri(matched.storedName)) ?? null) : null;
+  };
+  const withUri = async (agent: Agent): Promise<Agent> => {
+    const matched = matchManagedAgentAvatar(agent.avatar);
+    const projection = matched
+      ? await registry[matched.kind].resolveProjection(matched.storedName)
+      : EMPTY_AVATAR_PROJECTION;
+    return {
+      ...agent,
+      ...projection,
+    };
+  };
 
   return {
     resolveUri,
@@ -62,7 +81,24 @@ export function createAgentAvatars(dependencies: {
           tagCherryIpAvatar(input.preset, input.color),
           options,
         );
-        await removeAgentAvatar(images, current.avatar, id);
+        await removeAgentAvatar(images, current.avatar, id, motion);
+        return withUri(updated);
+      }
+
+      if ('motionSourceUri' in input) {
+        const updated = await replaceAgentMotionAvatar(
+          images,
+          motion,
+          id,
+          input.motionSourceUri,
+          current.avatar,
+          (avatar) => agents.setAvatar(id, avatar, options),
+        );
+        return withUri(updated);
+      }
+      if ('emoji' in input) {
+        const updated = await agents.setAvatar(id, input.emoji, options);
+        await removeAgentAvatar(images, current.avatar, id, motion);
         return withUri(updated);
       }
 
@@ -72,6 +108,7 @@ export function createAgentAvatars(dependencies: {
         input.sourceUri,
         current.avatar,
         (avatar) => agents.setAvatar(id, avatar, options),
+        motion,
       );
 
       return withUri(updated);

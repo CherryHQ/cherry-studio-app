@@ -10,10 +10,7 @@ import type { ChatTurnNavigator, ChatTurnPage } from '../chatTurns';
 import { ChatTurnDirectory } from '../components/ChatTurnDirectory';
 
 jest.mock('uniwind', () => ({
-  useResolveClassNames: (classes: string) =>
-    classes === 'pt-1.5 pr-3 pb-2.5 pl-2'
-      ? { paddingTop: 6, paddingBottom: 10, paddingLeft: 8, paddingRight: 12 }
-      : {},
+  useResolveClassNames: (classes: string) => (classes === 'p-1.5' ? { padding: 6 } : {}),
 }));
 
 const mockToastShow = jest.fn();
@@ -71,6 +68,13 @@ jest.mock('react-native-reanimated', () => {
   return {
     __esModule: true,
     default: { View },
+    useAnimatedReaction: <T,>(prepare: () => T, react: (next: T, previous: T | null) => void) => {
+      const { useRef } = jest.requireActual<typeof import('react')>('react');
+      const previous = useRef<T | null>(null);
+      const next = prepare();
+      react(next, previous.current);
+      previous.current = next;
+    },
     useAnimatedStyle: (read: () => object) => read(),
     useSharedValue: (initial: number) => {
       const { useRef } = jest.requireActual<typeof import('react')>('react');
@@ -464,10 +468,7 @@ describe('ChatTurnDirectory', () => {
     expect(list.props.recycleItems).toBe(true);
     expect(list.props.automaticallyAdjustsScrollIndicatorInsets).toBe(false);
     expect(list.props.contentContainerStyle).toEqual({
-      paddingTop: 6,
-      paddingBottom: 10,
-      paddingLeft: 8,
-      paddingRight: 12,
+      padding: 6,
     });
     expect(list.props.scrollIndicatorInsets).toEqual({ top: 4, bottom: 12, right: 0 });
 
@@ -659,13 +660,13 @@ describe('ChatTurnDirectory', () => {
       data: true,
       shouldRestorePosition: expect.any(Function),
     });
-    expect(localList().props.style).toMatchObject({ height: 104, maxHeight: 300 });
+    expect(localList().props.style).toMatchObject({ height: 100, maxHeight: 300 });
 
     // Pre-onLoad measurements from LegendList before rows mount must not change list height.
     act(() => {
       localList().props.onContentSizeChange(300, 136);
     });
-    expect(localList().props.style).toMatchObject({ height: 104 });
+    expect(localList().props.style).toMatchObject({ height: 100 });
 
     // Once loaded, the buffered measurement is applied and taller content expands up to 300.
     act(() => {
@@ -757,7 +758,7 @@ describe('ChatTurnDirectory', () => {
     expect(remoteList().props.ListHeaderComponent).toBeUndefined();
     expect(remoteList().props.onStartReached).toBeUndefined();
     expect(remoteList().props.data[0]).toEqual({ kind: 'load-more' });
-    expect(remoteList().props.style).toMatchObject({ height: 152, maxHeight: 300 });
+    expect(remoteList().props.style).toMatchObject({ height: 148, maxHeight: 300 });
 
     const initialRemoteRows = findTurnRows(renderer!, 'chat.turns.rowFromLatest');
     expect(initialRemoteRows).toHaveLength(2);
@@ -776,7 +777,7 @@ describe('ChatTurnDirectory', () => {
       remoteList().props.onScroll({
         nativeEvent: {
           contentOffset: { y: 0 },
-          layoutMeasurement: { height: 152 },
+          layoutMeasurement: { height: 148 },
         },
       });
     });
@@ -912,11 +913,11 @@ describe('ChatTurnDirectory', () => {
     });
     await act(settle);
 
-    expect(remoteList().props.style).toMatchObject({ height: 152, maxHeight: 300 });
+    expect(remoteList().props.style).toMatchObject({ height: 148, maxHeight: 300 });
     act(() => {
       remoteList().props.onContentSizeChange(300, 180);
     });
-    expect(remoteList().props.style).toMatchObject({ height: 152 });
+    expect(remoteList().props.style).toMatchObject({ height: 148 });
 
     await act(async () => {
       remoteList().props.onLoad();
@@ -930,5 +931,54 @@ describe('ChatTurnDirectory', () => {
     });
     expect(remoteList().props.style).toMatchObject({ height: 180 });
     expect(v2Read).not.toHaveBeenCalled();
+  });
+
+  test('renders scheduled task delivery turns with localized marker labels instead of noText', async () => {
+    const navigator: ChatTurnNavigator = {
+      scope: 'remote:scheduled',
+      queryKey: ['turns', 'remote:scheduled'],
+      read: jest.fn(async () => ({
+        items: [
+          {
+            id: 'turn-named',
+            preview: '',
+            scheduledTask: { name: 'Daily Digest' },
+          },
+          { id: 'turn-unnamed', preview: '', scheduledTask: {} },
+          { id: 'turn-empty', preview: '' },
+        ],
+      })),
+      jump: jest.fn(async () => 'restored' as const),
+    };
+
+    act(() => {
+      renderer = create(
+        <QueryClientProvider client={queryClient}>
+          <ChatTurnDirectory
+            bottomAccessoryHeight={zeroAccessoryHeight}
+            contentBottomInset={16}
+            contentTopInset={96}
+            keyboardOffset={0}
+            navigator={navigator}
+            scrollProgress={mockCreateSharedValue(1)}
+            scrollToMessage={jest.fn(async () => true)}
+          />
+        </QueryClientProvider>,
+      );
+    });
+
+    act(() => {
+      renderer!.root.findByProps({ testID: 'chat-turn-directory-trigger' }).props.onPress();
+    });
+    await act(settle);
+
+    const previews = findTurnRows(renderer!).map(
+      (row) => row.findAllByType(Text)[1]!.props.children,
+    );
+    expect(previews).toEqual([
+      'chat.turns.noText',
+      'chat.scheduledTaskMarker.unnamed',
+      'chat.scheduledTaskMarker.named',
+    ]);
   });
 });

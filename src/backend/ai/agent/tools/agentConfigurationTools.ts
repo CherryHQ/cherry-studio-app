@@ -1,3 +1,4 @@
+import { AVATAR_MOTION_MEDIA_TYPE } from '@cherrystudio/avatar-motion/schema';
 import * as z from 'zod';
 
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
@@ -32,7 +33,7 @@ const avatarSchema = z.strictObject({
     .datetime()
     .describe('Copy updatedAt from a fresh agent_get with view: summary.'),
   file_entry_id: FileEntryIdSchema.describe(
-    'A managed image reference, never a device path or URL.',
+    'A managed image or packed `.cavatar` motion avatar reference, never a device path or URL.',
   ),
 });
 const listSchema = z.strictObject({
@@ -106,18 +107,23 @@ export function createAgentConfigurationTools(
     tool(
       'agent_set_avatar',
       'ask',
-      'Set a saved Cherry Agent’s avatar from a managed image explicitly attached to this conversation, generated in it, in its workspace, or read with library_read_file this turn. Never pass a device path or remote URL. Read agent_get with view: summary first and copy updatedAt. The app normalizes and stores the avatar, updates the Agent, and removes the previous avatar only after saving. This does not edit or remove the source image. After an uncertain result inspect the Agent before another write.',
+      'Set a saved Cherry Agent’s avatar from a managed image or packed `.cavatar` motion avatar produced by `avatar_pack`, explicitly attached to this conversation, generated in it, in its workspace, or read with library_read_file this turn. Never pass a device path or remote URL. Read agent_get with view: summary first and copy updatedAt. The app validates and stores the avatar, updates the Agent, and removes the previous avatar only after saving. This does not edit or remove the source file. After an uncertain result inspect the Agent before another write.',
       avatarSchema,
       async ({ agent_id, expected_updated_at, file_entry_id }, signal) => {
         const agentId = target(agent_id);
         const id = await files.resolveEdit({ file_entry_id });
         const source = await access.files.resolve(id);
-        if (!source || !source.entry.mediaType.startsWith('image/'))
-          return failure('agent_avatar_image_required', 'Use an available managed image.');
+        const isImage = Boolean(source?.entry.mediaType.startsWith('image/'));
+        const isMotion = source?.entry.mediaType === AVATAR_MOTION_MEDIA_TYPE;
+        if (!source || (!isImage && !isMotion))
+          return failure(
+            'agent_avatar_image_required',
+            'Use an available managed image or packed .cavatar motion avatar.',
+          );
         signal.throwIfAborted();
         const agent = await access.avatars.setAvatar(
           agentId,
-          { sourceUri: source.uri },
+          isMotion ? { motionSourceUri: source.uri } : { sourceUri: source.uri },
           { expectedUpdatedAt: expected_updated_at },
         );
         return {

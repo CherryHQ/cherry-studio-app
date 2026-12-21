@@ -113,7 +113,7 @@ export function createMcpManagementTools(access: McpManagementAccess): RuntimeTo
     tool(
       'mcp_get_server',
       'auto',
-      'Read one saved MCP connection and its updatedAt before editing. Returns endpoint origin and header names, never full credential-bearing URLs, header values or OAuth references. Omitted fields in an update are preserved; do not reconstruct secrets from this metadata.',
+      'Read one saved MCP connection and its updatedAt before editing. Returns endpoint origin and header names, never full credential-bearing URLs, header values or OAuth references. Omitted fields in an update are preserved, except changing endpointUrl clears stored headers unless headers is explicitly supplied; do not reconstruct secrets from this metadata.',
       getSchema,
       async ({ server_id }) => ({
         value: { server: serverRecord(await access.servers.getById(server_id)) },
@@ -137,7 +137,7 @@ export function createMcpManagementTools(access: McpManagementAccess): RuntimeTo
     tool(
       'mcp_update_server',
       'ask',
-      'Update a user-requested remote MCP configuration after mcp_get_server. Copy its updatedAt to expected_updated_at. Send only changed fields; headers replaces the complete header map, so omit it to preserve existing secrets. Cannot alter bundled plugin connections or mint OAuth grants. Changes invalidate the existing connection when needed and apply to later tool catalogs; success confirms saving, not connectivity or Agent binding. After an uncertain outcome inspect current state before another write.',
+      'Update a user-requested remote MCP configuration after mcp_get_server. Copy its updatedAt to expected_updated_at. Send only changed fields; headers replaces the complete header map, so omit it to preserve existing secrets when endpointUrl is unchanged. Changing endpointUrl clears stored OAuth grants and clears stored headers unless headers is explicitly supplied. Cannot alter bundled plugin connections or mint OAuth grants. Changes invalidate the existing connection when needed and apply to later tool catalogs; success confirms saving, not connectivity or Agent binding. After an uncertain outcome inspect current state before another write.',
       updateSchema,
       async ({ server_id, expected_updated_at, changes }, signal) => {
         const current = await access.servers.getById(server_id);

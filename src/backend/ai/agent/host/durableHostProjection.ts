@@ -29,7 +29,9 @@ export const DurableTurnMetadataSchema = z.object({
   workspaceFolderId: z.string().min(1).nullable().default(null),
   referencedFileEntryIds: z.array(z.string()),
   hasHistoryBeforeActiveTurn: z.boolean(),
-  /** One answer of a multi-model question: its tools are limited to automatic reads. */
+  /** True when this turn executes inside a delegated subagent session. */
+  delegated: z.boolean().optional(),
+  /** One answer of a multi-model question or a read-only subagent: tools are limited to reads. */
   readOnlyTools: z.boolean().optional(),
   /** The question's parent in the message tree, so live rows can be placed on a branch. */
   parentMessageId: z.string().nullable().optional(),

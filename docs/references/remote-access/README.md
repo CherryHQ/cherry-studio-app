@@ -224,25 +224,25 @@ question text. Question interactions advertise `kind: 'question'`; their input r
 inline/content-ref resource, so checkpoints and event summaries do not duplicate the form.
 The desktop validates all question keys and nonblank answers against the current revision,
 execution and input digest, then passes the original input plus answers to its existing runtime.
-Mobile presents these legacy inputs in the existing question or approval sheet.
+Mobile presents these legacy inputs in the conversation's question or approval dock.
 
 Desktop records form support as `agentInteractionFormsVersion` in `connection.hello`. A pending
 interaction may advertise `toolName` and `hasForm` in its summary. Mobile opens the first pending
 interaction and fetches its revision-bound details with `agent.interactions.get`. When the detail
 includes a version-1 form, Mobile renders the Desktop-supplied blocks, fields, notices, and actions
-in the conversation sheet. An inline form is parsed directly. A content reference is read to
+in `RemoteInteractionDock`. An inline form is parsed directly. A content reference is read to
 completion, checked against its byte length and SHA-256, and decoded as UTF-8 JSON before schema
 validation. The interaction's revision and input digest must still match its summary. A Desktop
 configuration preview can change that digest, so the legacy hash of the input text is only
 checked when the detail omits the form.
 
-The sheet sends `{ kind: 'submit', actionId, values? }` under the same revision, execution and
+The dock sends `{ kind: 'submit', actionId, values? }` under the same revision, execution and
 digest guards as a legacy decision. Desktop owns the action IDs, field definitions and final
 validation. Mobile sends the displayed defaults along with edited values and checks field
 constraints before actions marked `validate-required`. Actions marked `always` send the valid
-populated values without blocking on incomplete fields. A configured sheet dismissal submits
-the declared `dismissActionId`. The Mobile command journal preserves the exact response and command
-ID through receipt recovery. Dynamic forms are handled in the conversation sheet. The background
+populated values without blocking on incomplete fields. Choosing the configured dismissal action
+submits its `dismissActionId`. Collapsing the dock leaves the interaction pending. The Mobile command
+journal preserves the exact response and command ID through receipt recovery. The background
 reply surface continues to support legacy approvals and eligible legacy questions.
 
 When the desktop advertises `agentSessionModelSelection`, a new conversation's composer can

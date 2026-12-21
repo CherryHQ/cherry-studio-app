@@ -1579,11 +1579,23 @@ describe('Subagent tools', () => {
     }
   });
 
-  test('a continued child recovers its own pending question and stops with its new parent turn', async () => {
+  test('a continued child recovers its own pending approval and stops with its new parent turn', async () => {
     const steps: { name: string; arguments: JsonObject }[][] = [[delegate], [], []];
     const chat = delegatedChat(steps);
     const { host, sessionId, harness, ports, background } = chat;
-    ports.tools = { getTools: async ({ askUser }) => [createAskUserQuestionTool(askUser)] };
+    ports.tools = {
+      getTools: async () => [
+        {
+          ref: { source: 'builtin', capabilityId: 'write_file' },
+          providerName: 'write_file',
+          displayName: 'Write file',
+          description: 'Save a file.',
+          inputSchema: { type: 'object', properties: {} },
+          approval: 'ask',
+          execute: async () => ({ value: { saved: true }, artifacts: [] }),
+        },
+      ],
+    };
     const waiting = deferred<void>();
     const stop = host.subscribeSessionStatuses(() => {
       if (
@@ -1602,21 +1614,7 @@ describe('Subagent tools', () => {
       const [child] = await host.subagents!.activity(sessionId);
       steps.push(
         [{ name: 'message_subagent', arguments: { id: child!.id, message: 'Continue' } }],
-        [
-          {
-            name: 'ask_user_question',
-            arguments: {
-              questions: [
-                {
-                  id: 'format',
-                  question: 'Which format?',
-                  selection: 'single',
-                  options: [{ id: 'text', label: 'Text' }],
-                },
-              ],
-            },
-          },
-        ],
+        [{ name: 'write_file', arguments: {} }],
       );
       const followUp = await host.submitMessage(chat.input());
       await waiting.promise;
@@ -1683,35 +1681,13 @@ describe('Subagent tools', () => {
   );
 
   test.each([
-    ['awaiting-input', 'respond'],
-    ['awaiting-input', 'reopen'],
     ['awaiting-approval', 'respond'],
-    ['awaiting-input', 'stop'],
+    ['awaiting-approval', 'reopen'],
     ['awaiting-approval', 'stop'],
   ])(
     'the main chat shows %s and can finish after the user chooses to %s',
     async (status, action) => {
-      const question = status === 'awaiting-input';
-      const chat = delegatedChat([
-        [delegate],
-        [
-          question
-            ? {
-                name: 'ask_user_question',
-                arguments: {
-                  questions: [
-                    {
-                      id: 'format',
-                      question: 'Which format?',
-                      selection: 'single',
-                      options: [{ id: 'text', label: 'Text' }],
-                    },
-                  ],
-                },
-              }
-            : { name: 'write_file', arguments: {} },
-        ],
-      ]);
+      const chat = delegatedChat([[delegate], [{ name: 'write_file', arguments: {} }]]);
       const { host, sessionId, ports, background } = chat;
       const asked = deferred<void>();
       let leases = 0;
@@ -1748,6 +1724,9 @@ describe('Subagent tools', () => {
         await asked.promise;
         expect(host.getSessionStatus(sessionId)?.status).toBe(status);
         expect(leases).toBe(0);
+        expect(background.startTurn.mock.results[0]?.value?.setInteraction).toHaveBeenCalledWith(
+          expect.objectContaining({ kind: 'approval', title: 'Check notes · Write file' }),
+        );
         const [child] = await host.subagents!.activity(sessionId);
         if (action === 'reopen') {
           const sessions = await chat.state.storage.scanConversations(
@@ -1764,6 +1743,11 @@ describe('Subagent tools', () => {
           await reopenChild(host, sessionId, child!.answerId);
           expect(await chat.harness.store.listMessages(child!.id)).toHaveLength(2);
           expect(await chat.harness.store.subagents.list(sessionId)).toHaveLength(1);
+          expect(
+            background.startTurn.mock.results.at(-1)?.value?.setInteraction,
+          ).toHaveBeenCalledWith(
+            expect.objectContaining({ kind: 'approval', title: 'Check notes · Write file' }),
+          );
         }
         if (action === 'stop') {
           await host.subagents!.stopTask(sessionId, child!.id, child!.answerId);
@@ -1774,27 +1758,13 @@ describe('Subagent tools', () => {
         }
         const observation = await host.observeSession(child!.id, () => {});
         try {
-          if (question) {
-            const pending = observation.snapshot.pendingQuestion!;
-            await host.respondQuestion({
-              sessionId: child!.id,
-              turnId: pending.turnId,
-              toolCallId: pending.toolCallId,
-              answer: {
-                answers: [
-                  { questionId: 'format', selectedOptionIds: ['text'], text: '', skipped: false },
-                ],
-              },
-            });
-          } else {
-            const approval = observation.snapshot.pendingApprovals[0]!;
-            await host.respondApproval({
-              sessionId: child!.id,
-              turnId: approval.turnId,
-              approvalId: approval.id,
-              decision: 'approve',
-            });
-          }
+          const approval = observation.snapshot.pendingApprovals[0]!;
+          await host.respondApproval({
+            sessionId: child!.id,
+            turnId: approval.turnId,
+            approvalId: approval.id,
+            decision: 'approve',
+          });
           await done;
           expect(host.getSessionStatus(sessionId)?.status).toBe('completed');
         } finally {
@@ -1806,6 +1776,428 @@ describe('Subagent tools', () => {
       }
     },
   );
+
+  test('subagents enforce delegated tool boundaries, read_only mode, file_entry_ids sharing, and tool priming', async () => {
+    const sharedFileId = uuid();
+    const unauthorizedFileId = uuid();
+    const chat = delegatedChat([
+      [
+        {
+          name: 'subagent',
+          arguments: {
+            description: 'Inspect attachment',
+            prompt: 'Inspect the shared file',
+            read_only: true,
+            file_entry_ids: [sharedFileId],
+            tools: ['inspect_office_file', 'mcp_notes_read', 'write_file', 'desktop_dispatch_task'],
+          },
+        },
+        {
+          name: 'subagent',
+          arguments: {
+            description: 'Unauthorized file',
+            prompt: 'Try reading another file',
+            file_entry_ids: [unauthorizedFileId],
+          },
+        },
+      ],
+      [
+        { name: 'read_file', arguments: { file_entry_id: sharedFileId } },
+        { name: 'inspect_office_file', arguments: {} },
+        { name: 'mcp_notes_read', arguments: {} },
+      ],
+    ]);
+    const inspect = jest.fn(async () => ({ value: { ok: true }, artifacts: [] }));
+    const readMcp = jest.fn(async () => ({ value: { items: ['a'] }, artifacts: [] }));
+    const readFile = jest.fn(async (fileId: string) => ({
+      value: { fileEntryId: fileId, text: 'hello report' },
+      artifacts: [],
+    }));
+    chat.ports.files = {
+      ...chat.ports.files,
+      resolveAvailable: jest.fn(async (ids) => {
+        const map = new Map();
+        if (ids.includes(sharedFileId)) {
+          map.set(sharedFileId, {
+            fileEntryId: sharedFileId,
+            name: 'report.txt',
+            mediaType: 'text/plain',
+            size: 12,
+          });
+        }
+        return map;
+      }),
+      readAsBytes: jest.fn(async () => new TextEncoder().encode('hello report')),
+    };
+    chat.ports.runtimeTools = {
+      resolve: jest.fn(async () => ({
+        tools: [
+          {
+            ref: { source: 'mcp' as const, serverId: 'notes-1', rawToolName: 'read' },
+            providerName: 'mcp_notes_read',
+            displayName: 'Read notes',
+            description: 'Read notes.',
+            inputSchema: { type: 'object', properties: {} },
+            approval: 'auto' as const,
+            effect: 'read' as const,
+            deferred: true,
+            execute: readMcp,
+          },
+          {
+            ref: { source: 'mcp' as const, serverId: 'notes-1', rawToolName: 'list' },
+            providerName: 'mcp_notes_list',
+            displayName: 'List notes',
+            description: 'List notes.',
+            inputSchema: { type: 'object', properties: {} },
+            approval: 'auto' as const,
+            effect: 'read' as const,
+            deferred: true,
+            execute: async () => ({ value: { items: [] }, artifacts: [] }),
+          },
+        ],
+        pluginGuides: [],
+        mcpNamespaces: [{ serverId: 'notes-1', name: 'notes', description: 'Notes server' }],
+      })),
+    };
+    chat.ports.tools = {
+      getTools: async ({ askUser, resources }): Promise<RuntimeTool[]> => [
+        createAskUserQuestionTool(askUser),
+        {
+          ref: { source: 'builtin', capabilityId: 'read_file' },
+          providerName: 'read_file',
+          displayName: 'Read file',
+          description: 'Read file.',
+          inputSchema: {
+            type: 'object',
+            properties: { file_entry_id: { type: 'string' } },
+            required: ['file_entry_id'],
+          },
+          approval: 'auto',
+          effect: 'read',
+          execute: async ({ input }) => {
+            const id = String((input as { file_entry_id: string }).file_entry_id);
+            if (!resources.fileEntryIds.has(id)) throw new Error('unauthorized');
+            return readFile(id);
+          },
+        },
+        {
+          ref: { source: 'builtin', capabilityId: 'desktop_dispatch_task' },
+          providerName: 'desktop_dispatch_task',
+          displayName: 'Dispatch to desktop',
+          description: 'Send to desktop.',
+          inputSchema: { type: 'object', properties: {} },
+          approval: 'ask',
+          deferred: true,
+          execute: async () => ({ value: null, artifacts: [] }),
+        },
+        {
+          ref: { source: 'builtin', capabilityId: 'write_file' },
+          providerName: 'write_file',
+          displayName: 'Write file',
+          description: 'Write file.',
+          inputSchema: { type: 'object', properties: {} },
+          approval: 'auto',
+          effect: 'write',
+          execute: async () => ({ value: null, artifacts: [] }),
+        },
+        {
+          ref: { source: 'builtin', capabilityId: 'inspect_office_file' },
+          providerName: 'inspect_office_file',
+          displayName: 'Inspect office',
+          description: 'Inspect.',
+          inputSchema: { type: 'object', properties: {} },
+          approval: 'auto',
+          effect: 'read',
+          deferred: true,
+          execute: async () => {
+            expect(resources.fileEntryIds.has(sharedFileId)).toBe(true);
+            return inspect();
+          },
+        },
+      ],
+    };
+    try {
+      await chat.host.initialize();
+      const done = chat.completed();
+      await chat.host.startSession({
+        ...chat.input(),
+        agentId: chat.agentId,
+        parts: [
+          { type: 'text', text: 'Check report' },
+          {
+            type: 'file',
+            fileEntryId: sharedFileId,
+            filename: 'report.txt',
+            mediaType: 'text/plain',
+          },
+        ],
+      });
+      await done;
+      expect(readFile).toHaveBeenCalledWith(sharedFileId);
+      expect(inspect).toHaveBeenCalledTimes(1);
+      expect(readMcp).toHaveBeenCalledTimes(1);
+      // Child request 1 ran with shared-file manifest, primed built-in & MCP tools, and without excluded tools/openui-lang.
+      const childRequest = chat.state.requests[1]!;
+      const childTools = getCurrentTools(childRequest.messages).map((tool) => tool.name);
+      expect(childTools).toContain('inspect_office_file');
+      expect(childTools).toContain('mcp_notes_read');
+      expect(childTools).not.toContain('mcp_notes_list');
+      expect(childTools).not.toContain('ask_user_question');
+      expect(childTools).not.toContain('desktop_dispatch_task');
+      expect(childTools).not.toContain('write_file');
+      const childSerialized = JSON.stringify(childRequest.messages);
+      expect(childSerialized).not.toContain('openui-lang');
+      expect(childSerialized).toContain('## Shared Files');
+      expect(childSerialized).toContain(sharedFileId);
+      expect(childSerialized).toContain('report.txt');
+      // Unauthorized share failed before creating a second private session.
+      expect(await chat.harness.store.subagents.list(chat.sessionId)).toHaveLength(1);
+      expect(JSON.stringify(chat.state.requests.at(-1)!.messages)).toContain(
+        'Only files authorized in this conversation or workspace can be shared with a subagent.',
+      );
+    } finally {
+      await chat.close();
+    }
+  });
+
+  test('rejects disallowed models and public mutations on private child sessions, and preserves coerced read_only across restarts', async () => {
+    const disallowedModel = createUniqueModelId('other-provider', 'blocked-model');
+    const allowedModel = createUniqueModelId(reference.providerId, reference.modelId);
+    const steps: { name: string; arguments: JsonObject }[][] = [
+      [
+        {
+          name: 'subagent',
+          arguments: {
+            description: 'Disallowed model task',
+            prompt: 'Try disallowed model',
+            model: disallowedModel,
+          },
+        },
+        {
+          name: 'subagent',
+          arguments: {
+            description: 'Read-only check',
+            prompt: 'Inspect safely',
+            // Stringified boolean coerced by Pi before execution; restart must still restore readOnly: true.
+            read_only: 'true',
+          },
+        },
+      ],
+      [],
+      [],
+    ];
+    const chat = delegatedChat(steps);
+    chat.ports.agents = {
+      getAgent: async (id) =>
+        id === chat.agentId
+          ? {
+              id,
+              name: 'Agent',
+              instructions: '',
+              mode: 'standard',
+              model: reference,
+              allowedModelIds: [allowedModel],
+              options: {},
+              toolApprovalMode: 'default',
+            }
+          : null,
+    };
+    chat.ports.resolveSubagentModel = async (name) => name as typeof allowedModel;
+    chat.ports.tools = {
+      getTools: async () => [
+        {
+          ref: { source: 'builtin', capabilityId: 'read_file' },
+          providerName: 'read_file',
+          displayName: 'Read file',
+          description: 'Read file.',
+          inputSchema: { type: 'object', properties: {} },
+          approval: 'auto',
+          effect: 'read',
+          execute: async () => ({ value: null, artifacts: [] }),
+        },
+        {
+          ref: { source: 'builtin', capabilityId: 'write_file' },
+          providerName: 'write_file',
+          displayName: 'Write file',
+          description: 'Write file.',
+          inputSchema: { type: 'object', properties: {} },
+          approval: 'auto',
+          effect: 'write',
+          execute: async () => ({ value: null, artifacts: [] }),
+        },
+      ],
+    };
+    try {
+      await chat.host.initialize();
+      const first = chat.completed();
+      await chat.start();
+      await first;
+      await chat.host.quiesce();
+
+      // Only the valid read_only task created a child session; the disallowed model failed fast.
+      const tasks = await chat.harness.store.subagents.list(chat.sessionId);
+      expect(tasks).toHaveLength(1);
+      const childSessionId = tasks[0]!.id;
+      expect(JSON.stringify(chat.state.requests[2]!.messages)).toContain('allowed pool');
+
+      // Public chat protocol mutations refuse private subagent sessions.
+      const childMessages = await chat.harness.store.listMessages(childSessionId);
+      const childUser = childMessages.find((m) => m.role === 'user')!;
+      const childAnswer = childMessages.find((m) => m.role === 'assistant')!;
+      await expect(
+        chat.host.submitMessage({ ...chat.input(), sessionId: childSessionId }),
+      ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+      await expect(
+        chat.host.retryMessage({ sessionId: childSessionId, messageId: childAnswer.id }),
+      ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+      await expect(
+        chat.host.editUserMessage({
+          sessionId: childSessionId,
+          messageId: childUser.id,
+          text: 'Tamper',
+        }),
+      ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+      await expect(
+        chat.host.editMessage({
+          sessionId: childSessionId,
+          messageId: childAnswer.id,
+          parts: [{ id: 'p1', expectedText: 'old', text: 'new' }],
+        }),
+      ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+      await expect(
+        chat.host.forkSession({ sessionId: childSessionId, fromMessageId: childAnswer.id }),
+      ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+      await expect(
+        chat.host.deleteTurn({ sessionId: childSessionId, turnId: childAnswer.turnId! }),
+      ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+
+      // Suspend & resume (cold coordinator) then continue the child via message_subagent: read_only must remain enforced.
+      await chat.host.suspend();
+      await chat.host.resumeSuspended();
+      steps.push(
+        [{ name: 'message_subagent', arguments: { id: childSessionId, message: 'Double check' } }],
+        [],
+        [],
+      );
+      const second = chat.completed();
+      await chat.host.submitMessage(chat.input());
+      await second;
+
+      const resumedChildRequest = chat.state.requests.at(-2)!;
+      const resumedChildTools = getCurrentTools(resumedChildRequest.messages).map((t) => t.name);
+      expect(resumedChildTools).toContain('read_file');
+      expect(resumedChildTools).not.toContain('write_file');
+    } finally {
+      await chat.close();
+    }
+  });
+
+  test('forked subagents inherit Skills and plugin workflows loaded earlier in the same parent turn', async () => {
+    const skillId = '00000000-0000-4000-8000-000000000222';
+    const steps: { name: string; arguments: JsonObject }[][] = [
+      [
+        { name: 'load_skill', arguments: { skill_id: skillId } },
+        { name: 'load_workflow', arguments: { workflow_id: 'plugin:feishu-1' } },
+      ],
+      [
+        {
+          name: 'subagent',
+          arguments: {
+            description: 'Fork with loaded guides',
+            prompt: 'Continue using the loaded guides',
+            fork: true,
+          },
+        },
+      ],
+      [],
+      [],
+    ];
+    const state = fixture();
+    scriptedToolRequests(state, steps);
+    const fixtureHost = durableHostFixture(
+      state,
+      {
+        resolve: async () => ({
+          tools: [
+            {
+              ref: { source: 'mcp' as const, serverId: 'feishu-1', rawToolName: 'read' },
+              providerName: 'mcp_feishu_read',
+              displayName: 'Read Feishu',
+              description: 'Read Feishu.',
+              inputSchema: { type: 'object', properties: {} },
+              approval: 'auto' as const,
+              effect: 'read' as const,
+              deferred: true,
+              execute: async () => ({ value: { ok: true }, artifacts: [] }),
+            },
+          ],
+          pluginGuides: [
+            {
+              pluginId: 'feishu',
+              serverId: 'feishu-1',
+              revision: 1,
+              content: 'Follow Feishu same-turn workflow.',
+            },
+          ],
+          mcpNamespaces: [{ serverId: 'feishu-1', name: 'feishu', description: 'Feishu' }],
+        }),
+      },
+      {
+        resolve: async () => ({
+          entries: [
+            {
+              id: skillId,
+              name: 'analysis',
+              description: 'Analysis checklist',
+              contentHash: 'hash-same-turn',
+              folderName: 'analysis',
+              invocation: { modelInvocable: true, userInvocable: true },
+              files: ['SKILL.md'],
+              limitations: { scripts: [], unavailableTools: [] },
+            },
+          ],
+          readInstructions: async () => 'Follow same-turn analysis checklist.',
+          readFile: async () => null,
+        }),
+      },
+      delegation,
+    );
+    const { host, harness, sessionId, agentId } = fixtureHost;
+    const completed = () => {
+      const done = deferred<void>();
+      const unsubscribe = host.subscribeSessionStatus(sessionId, () => {
+        const status = host.getSessionStatus(sessionId)?.status;
+        if (status && ['completed', 'failed', 'interrupted', 'cancelled'].includes(status)) {
+          unsubscribe();
+          done.resolve();
+        }
+      });
+      return done.promise;
+    };
+    try {
+      await host.initialize();
+      const done = completed();
+      await host.startSession({
+        sessionId,
+        agentId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Load guides then delegate' }],
+      });
+      await done;
+
+      // Request 0: parent round 1 (loads skill + workflow).
+      // Request 1: parent round 2 (calls subagent fork=true).
+      // Request 2: child round 1 (must already carry both same-turn Skill & workflow instructions!).
+      const childRequest = state.requests[2]!;
+      const childText = JSON.stringify(childRequest.messages);
+      expect(childText).toContain('Follow same-turn analysis checklist.');
+      expect(childText).toContain('Follow Feishu same-turn workflow.');
+    } finally {
+      await host.close();
+      harness.cleanup();
+    }
+  });
 
   test('only the parent owns the public reply and background destination', async () => {
     const chat = delegatedChat([[delegate]]);
@@ -1846,6 +2238,12 @@ describe('Subagent tools', () => {
       description: 'Compare notes',
       modelId: 'mock::mock' as const,
       fork: false,
+      readOnly: false,
+      fileEntryIds: [],
+      primedTools: [],
+      inheritedFileEntryIds: [],
+      inheritedSkillIds: [],
+      inheritedWorkflowIds: [],
       runs: [
         {
           originId: 'answer-delegate',
@@ -2528,7 +2926,7 @@ describe('Persistent Agent facade', () => {
       };
       state.dependencies.preflightModel = async () => ({
         contextWindow: model.contextWindow,
-        maxInputTokens: 1024,
+        maxInputTokens: 1536,
         maxOutputTokens: model.maxTokens,
         inputModalities: ['text'],
         supportsTools: true,
@@ -2562,7 +2960,7 @@ describe('Persistent Agent facade', () => {
               {
                 turnId: 'past',
                 messages: [
-                  { role: 'user', parts: [{ type: 'text', text: 'Old context '.repeat(400) }] },
+                  { role: 'user', parts: [{ type: 'text', text: 'Old context '.repeat(600) }] },
                   { role: 'assistant', parts: [{ type: 'text', text: 'Previous answer' }] },
                 ],
               },
@@ -3828,6 +4226,61 @@ describe('Persistent Agent facade', () => {
     }
   });
 
+  test('raw promptMode omits runtime date, model, and web sections and forwards custom instructions verbatim', async () => {
+    const state = fixture();
+    const runtime = state.create();
+    const opened = jest.spyOn(PiDurableRuntime, 'open');
+    const customLane = runtimeLane('raw-custom-session');
+    try {
+      await runtime.initialize(state.database, state.ports);
+      await runtime.ensureConversation({
+        ...seed,
+        configuration: {
+          ...seed.configuration,
+          promptMode: 'raw',
+          instructions: '',
+          webTools: {
+            modelTools: 'preferred',
+            clientSearchAvailable: false,
+            clientFetchAvailable: false,
+          },
+        },
+      });
+      await submitAndWait(runtime, input('empty-raw'));
+
+      const registry = opened.mock.calls[0]![1].registry!;
+      expect(registry.snapshot().extension('cherry.capabilities:session')?.sections ?? []).toEqual(
+        [],
+      );
+      expect(getCurrentSystemPrompt(state.requests[0]!.messages) ?? '').toBe('');
+
+      await runtime.ensureConversation({
+        ...seed,
+        lane: customLane,
+        configuration: {
+          ...seed.configuration,
+          promptMode: 'raw',
+          instructions: 'Respond concisely.',
+          webTools: {
+            modelTools: 'preferred',
+            clientSearchAvailable: false,
+            clientFetchAvailable: false,
+          },
+        },
+      });
+      await submitAndWait(runtime, input('custom-raw'), 'completed', customLane);
+
+      const customPrompt = getCurrentSystemPrompt(state.requests[1]!.messages);
+      expect(customPrompt).toBe('Respond concisely.');
+      expect(customPrompt).not.toContain('<current-date>');
+      expect(customPrompt).not.toContain('<model>');
+      expect(customPrompt).not.toContain('Live web search');
+    } finally {
+      opened.mockRestore();
+      await runtime.close();
+    }
+  });
+
   test.each(['openai-responses', 'openai-completions'] as const)(
     'preserves the %s request prefix across midnight and reopen, updating only the date',
     async (api) => {
@@ -4728,7 +5181,18 @@ describe('Persistent Agent facade', () => {
           approval: 'auto',
           execute,
         },
-        ...createSkillTools(scope, { loadedSkillIds: [selectedSkill.id] }),
+        ...createSkillTools(scope, {
+          budget: new Map([
+            [
+              selectedSkill.id,
+              {
+                contentHash: selectedSkill.contentHash,
+                characters: [...selectedInstructions].length,
+              },
+            ],
+          ]),
+          explicitSkillIds: [selectedSkill.id],
+        }),
         {
           ref: { source: 'mcp', serverId: 'github', rawToolName: 'get_me' },
           providerName: 'mcp_github_get_me',
@@ -7352,6 +7816,39 @@ describe('Native web tools', () => {
       }
     },
   );
+
+  test('routes provider-native web search in raw promptMode without external functions or web prompt text', async () => {
+    const response = sse([...item(0, answer), completed]);
+    const state = nativeFixture([response]);
+    const runtime = state.create();
+    await runtime.initialize(state.database, state.ports);
+    const pureLane = runtimeLane('pure-session');
+    try {
+      await runtime.ensureConversation({
+        ...seed,
+        lane: pureLane,
+        configuration: {
+          ...configuration,
+          promptMode: 'raw',
+          instructions: '',
+          tools: [],
+          webTools: {
+            modelTools: 'fallback',
+            clientSearchAvailable: false,
+            clientFetchAvailable: false,
+          },
+        },
+      });
+      await submitAndWait(runtime, input('pure'), 'completed', pureLane);
+
+      const [pure] = state.payloads;
+      expect(pure!.tools).toEqual([expect.objectContaining({ type: 'web_search' })]);
+      expect(pure!.instructions ?? '').toBe('');
+      expect((await runtime.message(pureLane, 'answer-pure'))?.turn.status).toBe('completed');
+    } finally {
+      await runtime.close();
+    }
+  });
 
   test.each([
     ['deepseek-chat', 'openai-completions', streamCompletions],

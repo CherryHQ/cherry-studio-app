@@ -3,7 +3,12 @@ export { useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
 export { MessageBlockContext, type MessageBlockFactory } from './parts/MessageBlockContext';
 export { MessageFailureReportProvider } from './parts/MessageFailureReportContext';
 export { MessageFileRendererProvider } from './parts/MessageFileRendererContext';
+export {
+  MotionAvatarActionProvider,
+  type MotionAvatarApplyAction,
+} from './parts/MotionAvatarActionContext';
 export { MessagePartRenderer } from './parts/MessagePartRenderer';
+export { ScheduledRunReportPart } from './parts/ScheduledRunReportPart';
 export {
   MessageSelectionActionProvider,
   useMessageSelectionAction,
@@ -20,7 +25,10 @@ export {
   type DesktopTaskPipViewModel,
 } from './desktopTaskPip';
 export {
+  DESKTOP_TASK_CARD_STATES,
   DESKTOP_TASK_PIP_STATUS_KEYS,
+  useDesktopAgentAvatarUri,
+  useDesktopAgentAvatarUris,
   useDesktopTaskPipViews,
   useLiveRemoteSessionPreview,
   useRecoveredRemoteDispatch,

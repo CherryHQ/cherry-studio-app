@@ -26,7 +26,9 @@ jest.mock('@/frontend/appShell/sharing', () => ({
 jest.mock('@cherrystudio/ui/components', () => ({
   useToast: () => ({ toast: { show: jest.fn() } }),
 }));
-jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en-US' } }),
+}));
 
 type ShareChat = ReturnType<typeof useShareChat>;
 function Probe({
@@ -63,6 +65,7 @@ beforeEach(() => {
   mockPrepare.mockReset().mockImplementation(async (ids) => ({
     title: 'Conversation',
     assistantName: 'Assistant',
+    assistantAvatar: { kind: 'cherry-ip', outfit: 'whale', color: 'cobalt' },
     messages: [message('question', 'user'), message('answer', 'assistant')].filter((message) =>
       ids.includes(message.id),
     ),
@@ -71,6 +74,27 @@ beforeEach(() => {
 afterEach(() => {
   act(() => renderer?.unmount());
   renderer = undefined;
+});
+
+test('a local share renders readable interactive content in the export document', async () => {
+  const ref = createRef<ShareChat>();
+  const answer = message('answer', 'assistant');
+  answer.parts = [
+    {
+      id: 'text',
+      type: 'text',
+      text: '~~~openui-lang\nroot = Card("",[Metric("Nightly rate",90)])\n~~~',
+      state: 'done',
+    },
+  ];
+  mockPrepare.mockResolvedValueOnce({ messages: [answer] });
+  await act(async () => {
+    renderer = create(<Probe ref={ref} />);
+  });
+  await act(async () => ref.current!.shareChat(['answer']));
+  const input = JSON.stringify(mockOpen.mock.calls[0][0].input);
+  expect(input).toContain('Nightly rate · 90');
+  expect(input).not.toContain('openui-lang');
 });
 
 test('multiple selected messages open one image preview in chronological order with every format available', async () => {
@@ -87,9 +111,15 @@ test('multiple selected messages open one image preview in chronological order w
       input: {
         kind: 'document',
         document: expect.objectContaining({
+          header: expect.objectContaining({
+            avatar: { kind: 'cherry-ip', outfit: 'whale', color: 'cobalt' },
+          }),
           sections: [
             expect.objectContaining({ id: 'question' }),
-            expect.objectContaining({ id: 'answer' }),
+            expect.objectContaining({
+              id: 'answer',
+              avatar: { kind: 'cherry-ip', outfit: 'whale', color: 'cobalt' },
+            }),
           ],
         }),
       },

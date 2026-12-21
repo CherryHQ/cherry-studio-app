@@ -71,7 +71,7 @@ describe('auxiliary Data API integration', () => {
       },
     };
     dbService = {
-      getDb: () => database,
+      withReadDb: async <T>(callback: (db: Database) => Promise<T>) => callback(database),
       getSqlite: () => sqliteReader,
       withRead: async <T>(callback: (reader: typeof sqliteReader) => Promise<T>) =>
         callback(sqliteReader),

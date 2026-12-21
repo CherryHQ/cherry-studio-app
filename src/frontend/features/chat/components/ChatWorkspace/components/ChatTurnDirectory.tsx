@@ -99,10 +99,23 @@ function ChatTurnDirectoryPanel({
   const rows = useMemo(() => {
     const byId = new Map<string, ChatTurn>();
     for (const page of turns.data?.pages ?? []) {
-      for (const item of page.items) if (!byId.has(item.id)) byId.set(item.id, item);
+      for (const item of page.items) {
+        if (byId.has(item.id)) continue;
+        byId.set(
+          item.id,
+          !item.preview && item.scheduledTask
+            ? {
+                ...item,
+                preview: item.scheduledTask.name
+                  ? t('chat.scheduledTaskMarker.named', { task: item.scheduledTask.name })
+                  : t('chat.scheduledTaskMarker.unnamed'),
+              }
+            : item,
+        );
+      }
     }
     return [...byId.values()].toReversed();
-  }, [turns.data?.pages]);
+  }, [t, turns.data?.pages]);
   const { fetchNextPage, hasNextPage, isFetching } = turns;
   const knownTotalCount = turns.data?.pages[0]?.totalCount;
   const totalCount =

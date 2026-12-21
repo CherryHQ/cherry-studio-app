@@ -40,7 +40,7 @@ export function ComposerAction({
       testID={testID}
     >
       <Animated.View style={animatedStyle}>
-        <View className={`rounded-full ${fill}`} style={actionStyle}>
+        <View className={`rounded-full ${fill}`} collapsable={false} style={actionStyle}>
           {children}
         </View>
       </Animated.View>

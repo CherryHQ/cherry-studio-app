@@ -7,9 +7,13 @@ import {
 } from 'react';
 import { Pressable, View, type ViewProps } from 'react-native';
 import { Pressable as GesturePressable } from 'react-native-gesture-handler';
-import { useResolveClassNames } from 'uniwind';
+import Animated from 'react-native-reanimated';
 
+import { pressMotion } from '../../motion';
 import { useAmbientMotion, useLiveReducedMotion } from '../../motion-preferences';
+import { cn } from '../../utils';
+import { GestureTouchBarrier } from '../../utils/gesture-touch-barrier';
+import { useTactilePress } from '../button/use-tactile-press';
 import { Surface } from '../surface';
 import { Typography } from '../typography';
 import type { AvatarRingProps } from './avatar-ring';
@@ -69,17 +73,19 @@ function Action({
   testID?: string;
 }>) {
   return (
-    <Pressable
-      accessibilityLabel={accessibilityLabel}
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      className="active:opacity-60 disabled:opacity-40"
-      disabled={disabled}
-      onPress={onPress}
-      testID={testID}
-    >
-      <Trigger active={false}>{children}</Trigger>
-    </Pressable>
+    <GestureTouchBarrier>
+      <Pressable
+        accessibilityLabel={accessibilityLabel}
+        accessibilityRole="button"
+        accessibilityState={{ disabled }}
+        className="active:opacity-60 disabled:opacity-40"
+        disabled={disabled}
+        onPress={onPress}
+        testID={testID}
+      >
+        <Trigger active={false}>{children}</Trigger>
+      </Pressable>
+    </GestureTouchBarrier>
   );
 }
 
@@ -137,6 +143,53 @@ function Row({
   );
 }
 
+function CapsuleSegment({
+  accessibilityLabel,
+  buttonTestID,
+  children,
+  className,
+  disabled,
+  onPress,
+  shrink = false,
+}: PropsWithChildren<{
+  accessibilityLabel: string;
+  buttonTestID?: string;
+  className: string;
+  disabled: boolean;
+  onPress: () => void;
+  shrink?: boolean;
+}>) {
+  const { animatedStyle, handlePressIn, handlePressOut } = useTactilePress({
+    disabled,
+    scaleTo: pressMotion.subtleScale,
+  });
+
+  return (
+    <GesturePressable
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      onPressIn={handlePressIn}
+      onPressOut={handlePressOut}
+      style={shrink ? { flexShrink: 1 } : undefined}
+      testID={buttonTestID}
+    >
+      <Animated.View
+        className={cn(
+          'min-h-11 android:min-h-12 items-center justify-center',
+          className,
+          disabled && 'opacity-40',
+        )}
+        style={animatedStyle}
+      >
+        {children}
+      </Animated.View>
+    </GesturePressable>
+  );
+}
+
 function Capsule({
   accessibilityLabel,
   action,
@@ -159,51 +212,35 @@ function Capsule({
   onPress: () => void;
   testID?: string;
 }>) {
-  const leadingStyle = useResolveClassNames('h-11 items-center justify-center pr-1.5 pl-1');
-  const actionStyle = useResolveClassNames(
-    'h-11 shrink flex-row items-center justify-center gap-1.5 pl-2.5 pr-3.5',
-  );
-  const pressedStyle = useResolveClassNames('opacity-60');
-  const disabledStyle = useResolveClassNames('opacity-40');
-
   return (
     <View className="min-w-0 shrink">
       <Surface interactive shape="pill">
-        <View className="h-11 flex-row items-center">
-          <GesturePressable
+        <View className="min-h-11 android:min-h-12 flex-row items-center">
+          <CapsuleSegment
             accessibilityLabel={accessibilityLabel}
-            accessibilityRole="button"
-            accessibilityState={{ disabled }}
+            buttonTestID={testID}
+            className="pr-1.5 pl-1"
             disabled={disabled}
             onPress={onPress}
-            style={({ pressed }) => [
-              leadingStyle,
-              disabled ? disabledStyle : pressed && pressedStyle,
-            ]}
-            testID={testID}
           >
             {children}
-          </GesturePressable>
+          </CapsuleSegment>
           <View
             accessibilityElementsHidden
             className="h-4 w-px bg-border-subtle"
             importantForAccessibility="no"
             pointerEvents="none"
           />
-          <GesturePressable
+          <CapsuleSegment
             accessibilityLabel={actionAccessibilityLabel}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: actionDisabled }}
+            buttonTestID={actionTestID}
+            className="shrink flex-row gap-1.5 pr-3.5 pl-2.5"
             disabled={actionDisabled}
             onPress={onActionPress}
-            style={({ pressed }) => [
-              actionStyle,
-              actionDisabled ? disabledStyle : pressed && pressedStyle,
-            ]}
-            testID={actionTestID}
+            shrink
           >
             {action}
-          </GesturePressable>
+          </CapsuleSegment>
         </View>
       </Surface>
     </View>

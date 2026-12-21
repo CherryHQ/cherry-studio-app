@@ -25,6 +25,21 @@ type SidebarRecentsProps = {
   registerEndReachedHandler: (handler?: () => void) => void;
 };
 
+function SidebarTeamCatalogOverlay({
+  loadSessions,
+  children,
+}: {
+  loadSessions: boolean;
+  children: ReactNode;
+}) {
+  const visible = useSidebarPresence() !== 'closed';
+  return (
+    <TeamCatalogOverlayProvider enabled={visible} loadSessions={loadSessions}>
+      {children}
+    </TeamCatalogOverlayProvider>
+  );
+}
+
 export function SidebarRecents({
   navigationRow,
   registerEndReachedHandler,
@@ -33,7 +48,6 @@ export function SidebarRecents({
   const { t } = useTranslation();
   const { source, remoteTarget, viewMode: mode, setViewMode: setMode } = useChatSource();
   const { toast } = useToast();
-  const visible = useSidebarPresence() !== 'closed';
   const isSelecting = useSidebarSelectionSnapshot((state) => state.isSelecting);
   const isDeleting = useSidebarSelectionSnapshot((state) => state.isDeleting);
   const loadingKey = `${source === 'remote' ? (remoteTarget.connectionId ?? '') : 'phone'}:${mode}`;
@@ -130,9 +144,9 @@ export function SidebarRecents({
         )
       }
     >
-      <TeamCatalogOverlayProvider enabled={visible} loadSessions={mode === 'sessions'}>
+      <SidebarTeamCatalogOverlay loadSessions={mode === 'sessions'}>
         {content(recentsHeader)}
-      </TeamCatalogOverlayProvider>
+      </SidebarTeamCatalogOverlay>
     </ConversationSourceBoundary>
   );
 }

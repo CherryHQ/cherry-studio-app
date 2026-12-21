@@ -1,42 +1,55 @@
-import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
+import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 
 import { ContentStack, Inline } from '../../layout/content-stack';
 import { useThemeColor } from '../../utils/use-theme-color';
-import { Button } from '../button';
+import { BottomSheet } from '../bottom-sheet';
 import type { ImageProps } from '../image';
 import { Spinner } from '../loading/spinner';
 import { Typography } from '../typography';
 import { Usage } from './usage';
 
-function Header({
+type SheetProps = {
+  open: boolean;
+  title?: string;
+  closeLabel: string;
+  onClose: () => void;
+  onClosed?: () => void;
+  onDismissStart?: () => void;
+  footer?: ReactNode;
+  testID?: string;
+  children: ReactNode;
+};
+
+function Sheet({
+  open,
   title,
-  back,
-}: {
-  title: string;
-  back: { label: string; onPress: () => void; testID?: string };
-}) {
+  closeLabel,
+  onClose,
+  onClosed,
+  onDismissStart,
+  footer,
+  testID,
+  children,
+}: SheetProps) {
   return (
-    <Inline gap="compact">
-      <View className="w-11 items-center">
-        <Button
-          accessibilityLabel={back.label}
-          hitSlop={5}
-          icon={<ChevronLeftIcon />}
-          onPress={back.onPress}
-          shape="pill"
-          size="sm"
-          testID={back.testID}
-          variant="secondary"
-        />
-      </View>
-      <Typography.Body accessibilityRole="header" align="center" emphasis="strong" fit="fill">
-        {title}
-      </Typography.Body>
-      <View className="w-11" />
-    </Inline>
+    <BottomSheet
+      closeAction={{ accessibilityLabel: closeLabel }}
+      dismissible
+      footer={footer}
+      onClose={onClose}
+      onClosed={onClosed}
+      onDismissStart={onDismissStart}
+      open={open}
+      size="content"
+      testID={testID}
+      title={title}
+    >
+      <View className="gap-3.5 px-4 pb-4 pt-1">{children}</View>
+    </BottomSheet>
   );
 }
+
 type SummaryProps = {
   title: string;
   source: ImageProps['source'];
@@ -123,4 +136,4 @@ function PolicyLink({ children, onPress }: { children: string; onPress: () => vo
   );
 }
 
-export const Order = { Header, Summary, Loading, Status, PolicyLink } as const;
+export const Order = { Sheet, Summary, Loading, Status, PolicyLink } as const;

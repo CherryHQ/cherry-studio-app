@@ -266,7 +266,7 @@ index 963b7889356454d12c150398631a3d493f53b5b2..a3e781c80d1c0ed3325f9fe902040022
                  .setColor(color);
  
          final Bundle progressBarBundle = bgOptions.getProgressBar();
-@@ -92,47 +152,126 @@ final public class RNBackgroundActionsTask extends HeadlessJsTaskService {
+@@ -92,47 +152,131 @@ final public class RNBackgroundActionsTask extends HeadlessJsTaskService {
          if (extras == null) {
              throw new IllegalArgumentException("Extras cannot be null");
          }
@@ -362,8 +362,13 @@ index 963b7889356454d12c150398631a3d493f53b5b2..a3e781c80d1c0ed3325f9fe902040022
 +    private Notification anchorNotification() {
 +        // A surviving conversation may already have a promoted card before it becomes
 +        // the service anchor. Preserve that card when moving foreground ownership.
-+        for (android.service.notification.StatusBarNotification entry :
-+                getSystemService(NotificationManager.class).getActiveNotifications()) {
++        final android.service.notification.StatusBarNotification[] active;
++        try {
++            active = getSystemService(NotificationManager.class).getActiveNotifications();
++        } catch (RuntimeException unavailable) {
++            return buildNotification(this, currentOptions);
++        }
++        for (android.service.notification.StatusBarNotification entry : active) {
 +            final Notification notification = entry.getNotification();
 +            if (entry.getId() == currentOptions.getNotificationId()
 +                    && ((notification.flags & Notification.FLAG_ONGOING_EVENT) != 0) == currentOptions.isOngoing()) {

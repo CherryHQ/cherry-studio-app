@@ -5,6 +5,21 @@ const root = dirname(require.resolve('react-native-background-actions/package.js
 const source = (name: string) =>
   readFileSync(join(root, 'android/src/main/java/com/asterinet/react/bgactions', name), 'utf8');
 const service = source('RNBackgroundActionsTask.java');
+
+test('foreground promotion can build a fresh anchor when Android cannot enumerate active cards', () => {
+  const anchor = service.slice(
+    service.indexOf('private Notification anchorNotification()'),
+    service.indexOf('private void emitProtection('),
+  );
+  expect(anchor).toMatch(
+    /try \{\s*active = .*\.getActiveNotifications\(\);\s*\} catch \(RuntimeException/,
+  );
+  expect(anchor).toMatch(
+    /catch \(RuntimeException[^}]+return buildNotification\(this, currentOptions\);/,
+  );
+  expect(anchor).toContain('entry.getId() == currentOptions.getNotificationId()');
+  expect(anchor).toContain('return notification;');
+});
 const moduleSource = source('BackgroundActionsModule.java');
 
 // Upgrade guards for the installed native implementation; these do not replace

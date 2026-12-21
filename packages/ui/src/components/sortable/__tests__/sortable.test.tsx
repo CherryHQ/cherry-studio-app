@@ -28,7 +28,7 @@ jest.mock('@cherrystudio/app-icons/icons/lock', () => 'MockLockIcon');
 jest.mock('../../../haptics', () => ({
   haptics: {
     light: () => mockLightHaptic(),
-    selection: () => mockSelectionHaptic(),
+    selection: (...args: unknown[]) => mockSelectionHaptic(...args),
   },
 }));
 
@@ -255,6 +255,7 @@ describe('Sortable', () => {
     act(() => thirdItemGesture.onUpdate?.({ absoluteY: 120, translationX: 0, translationY: -95 }));
     expect(onDraggingChange).toHaveBeenCalledWith(true);
     expect(mockSelectionHaptic).toHaveBeenCalledTimes(1);
+    expect(mockSelectionHaptic).toHaveBeenCalledWith({ continuous: true });
     expect(renderer!.root.findByProps({ testID: 'scroll-surface' }).props['data-dragging']).toBe(
       true,
     );

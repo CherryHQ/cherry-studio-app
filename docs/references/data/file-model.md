@@ -19,11 +19,14 @@ hashing, and per-file cleanup policies have no mobile consumer. Mobile uses the
    version entry. Nothing else in the app rewrites a managed blob.
 3. **Cherry owns every blob.** Picker, camera, and provider URIs are transient import sources whose
    bytes are copied into `Data/Files`. No entry references a path outside the sandbox.
-4. **Import happens when the file enters the app.** Painting imports at generation time; the Agent
-   Composer imports when an attachment enters its managed draft; a system share imports when the
-   share is claimed, through the same `importManagedFile` as a picked file. Import is also the only place an
-   image is resized: a user-imported JPEG, PNG, or WebP above about 2.2 MB, far below the strictest
-   provider per-image limit because every request replays the conversation's images, is re-encoded
+4. **Import happens when the file enters the app.** Painting imports at generation time. The Agent
+   Composer imports when an attachment enters its managed draft. For a system share, `claimNext()`
+   only reserves the staged entry. `systemEntry.accept()` imports its attachments through the same
+   `importManagedFile` as a picked file. The [backup busy interval](../runtime-ownership.md#async-storage-admission-and-teardown)
+   lasts from admission through native acknowledgement or release.
+   Import is also the only place an image is resized. A user-imported JPEG, PNG, or WebP above
+   about 2.2 MB, far below the strictest provider per-image limit because every request replays
+   the conversation's images, is re-encoded
    once to a 2048-pixel long edge (an oversized PNG becomes a JPEG and is renamed to match), so the
    managed blob is already what a model request can carry and no request path compresses, caches a
    derivative, or retries on a provider size error. GIFs, generated images, and images that cannot

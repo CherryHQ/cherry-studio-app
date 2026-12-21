@@ -1,7 +1,11 @@
 import { BottomSheet, Button } from '@cherrystudio/ui/components';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { AgentPickerSheet, type AgentPickerSheetProps } from '../AgentPickerSheet';
+import {
+  type AgentPickerItem,
+  AgentPickerSheet,
+  type AgentPickerSheetProps,
+} from '../AgentPickerSheet';
 
 jest.mock('react-native-reanimated', () => jest.requireActual('react-native-reanimated/mock'));
 
@@ -142,5 +146,17 @@ describe('AgentPickerSheet dismissal', () => {
     const texts = tree.root.findAllByType('Text' as never).map((node) => node.props.children);
     expect(texts).toContain('agent.model.none');
     expect(texts).not.toContain('remoteAgent.agentNoModel');
+  });
+
+  it('delegates row avatar rendering to renderAvatar when provided', () => {
+    const { createElement } = jest.requireActual<typeof import('react')>('react');
+    const renderAvatar = jest.fn((agent: AgentPickerItem, size: number) =>
+      createElement('CustomAvatar', { agentId: agent.id, size }),
+    );
+    update({ renderAvatar });
+
+    const avatars = tree.root.findAllByType('CustomAvatar' as never);
+    expect(avatars.map((node) => node.props.agentId)).toEqual(['beta', 'alpha', 'gamma']);
+    expect(renderAvatar).toHaveBeenCalledWith(catalog.items[1], expect.any(Number));
   });
 });

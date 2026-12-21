@@ -17,6 +17,8 @@ import { haptics } from '../../haptics';
 import { edgePanelInsets } from '../../layout/edge-panel';
 import { spring } from '../../motion/tokens';
 import { useBreathingOpacity } from '../../motion/use-breathing-opacity';
+import { cn } from '../../utils';
+import { pressSurface } from '../../utils/press-surface';
 import { useCommittedCallback } from '../../utils/use-committed-callback';
 import { BackgroundPressExclusion } from '../background-press';
 import { Surface } from '../surface';
@@ -107,7 +109,7 @@ function Frame({
     triggerRightInset: turnDirectoryInset,
     top: minY,
     bottom,
-  } = edgePanelInsets(width, contentTopInset, contentBottomInset);
+  } = edgePanelInsets(contentTopInset, contentBottomInset);
   const bottomClearance = useDerivedValue(
     () =>
       bottomAccessoryHeight.get() +
@@ -264,7 +266,10 @@ function Frame({
           <Animated.View
             accessibilityElementsHidden={!isOpen}
             accessibilityViewIsModal={isOpen}
-            className="absolute top-0 left-0 max-w-full rounded-3xl shadow-md"
+            className={cn(
+              'absolute top-0 left-0 max-w-full shadow-md',
+              pressSurface.panel.outerRadiusClassName,
+            )}
             importantForAccessibility={isOpen ? 'auto' : 'no-hide-descendants'}
             onLayout={(event) => setPopoverHeight(event.nativeEvent.layout.height)}
             pointerEvents={isOpen ? 'auto' : 'none'}

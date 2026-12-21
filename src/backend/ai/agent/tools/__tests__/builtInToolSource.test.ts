@@ -3,7 +3,11 @@ import { fileLibraryService } from '@/backend/data/services/FileLibraryService';
 import { fileContent } from '@/backend/services/file/fileContent';
 import type { JsSandbox } from '@/backend/services/jsSandbox';
 import { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
-import type { DevicePermissionScope, SystemPermissionState } from '@/shared/contracts';
+import {
+  HEALTH_PERMISSION_SCOPES,
+  type DevicePermissionScope,
+  type SystemPermissionState,
+} from '@/shared/contracts';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 import {
@@ -11,6 +15,7 @@ import {
   type PreferenceKeyType,
   type PreferenceSchema,
 } from '@/shared/data/preference';
+import { BUILT_IN_TOOL_DESCRIPTORS } from '@/shared/data/types/builtInTool';
 import { FileEntrySchema } from '@/shared/data/types/file';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import type { SshTarget } from '@/shared/data/types/ssh';
@@ -25,6 +30,7 @@ import {
   type SystemCapabilitySourceDependencies,
 } from '../builtInToolSource';
 import type { ConfiguredPaintingModel } from '../painting';
+import { assertPortableToolSchema } from '../runtimeToolSchema';
 
 // Catalog scenarios supply their own permission reader. Native authorization is
 // covered at the DevicePermissions boundary, outside this catalog test.
@@ -184,6 +190,7 @@ describe('createSystemCapabilitySource', () => {
     for (const name of ['mcp_create_server', 'mcp_update_server'])
       expect(tools.find((tool) => tool.providerName === name)).toMatchObject({
         approval: 'ask',
+        autoApprovalEligible: false,
         effect: 'write',
         deferred: true,
       });
@@ -265,12 +272,18 @@ describe('createSystemCapabilitySource', () => {
       effect: 'read',
       deferred: true,
     });
-    for (const name of ['agent_set_avatar', 'agent_set_mcp_binding'])
-      expect(tools.find((tool) => tool.providerName === name)).toMatchObject({
-        approval: 'ask',
-        effect: 'write',
-        deferred: true,
-      });
+    expect(tools.find((tool) => tool.providerName === 'agent_set_avatar')).toMatchObject({
+      approval: 'ask',
+      autoApprovalEligible: true,
+      effect: 'write',
+      deferred: true,
+    });
+    expect(tools.find((tool) => tool.providerName === 'agent_set_mcp_binding')).toMatchObject({
+      approval: 'ask',
+      autoApprovalEligible: false,
+      effect: 'write',
+      deferred: true,
+    });
   });
 
   test('offers frequent file tools directly and defers library management with its approval policy', async () => {
@@ -616,6 +629,158 @@ describe('createSystemCapabilitySource', () => {
     expect(capabilityIds(searchOnly)).toContain('web_search');
     expect(capabilityIds(searchOnly)).not.toContain('web_fetch');
     expect(approvalOf(searchOnly, 'web_search')).toBe('auto');
+  });
+
+  test('omits web tools when the persisted provider is unknown or unsupported for that capability', async () => {
+    const deps = dependencies({});
+    const source = createSystemCapabilitySource(SERVICES, {
+      ...deps,
+      preference: {
+        get: jest.fn(async (key: string) => {
+          if (key === 'chat.web_search.default_search_keywords_provider') {
+            return 'removed-provider';
+          }
+          if (key === 'chat.web_search.default_fetch_urls_provider') {
+            return 'tavily';
+          }
+          return null;
+        }),
+      } as unknown as SystemCapabilitySourceDependencies['preference'],
+    });
+    const tools = await source.getTools({
+      sessionId: 'session-1',
+      agentId: 'agent-1',
+      askUser: noAskUser,
+      documentParserMode: 'anydoc',
+      model: MODEL,
+      acceptsImages: true,
+      resources: TURN_RESOURCES,
+    });
+    expect(capabilityIds(tools)).not.toContain('web_search');
+    expect(capabilityIds(tools)).not.toContain('web_fetch');
+  });
+
+  test('keeps unrelated built-in tools when fetchUrls provider is a malformed array and resolveServiceIdentity runs', async () => {
+    const preferences: PreferenceSchema = {
+      ...PreferenceDefaults,
+      'chat.web_search.default_fetch_urls_provider': [
+        'jina',
+      ] as unknown as PreferenceSchema['chat.web_search.default_fetch_urls_provider'],
+    };
+    const preferenceReader = {
+      get: jest.fn(async (key: PreferenceKeyType) => preferences[key]),
+    } as unknown as PreferenceService;
+    const service = new WebSearchService(preferenceReader);
+    const deps = dependencies({});
+    const source = createSystemCapabilitySource(SERVICES, {
+      ...deps,
+      preference: preferenceReader,
+      webSearch: {
+        fetchUrls: jest.fn(),
+        searchKeywords: jest.fn(),
+        resolveServiceIdentity: service.resolveServiceIdentity.bind(service),
+      },
+    });
+    const tools = await source.getTools({
+      sessionId: 'session-1',
+      agentId: 'agent-1',
+      askUser: noAskUser,
+      documentParserMode: 'anydoc',
+      model: MODEL,
+      acceptsImages: true,
+      resources: TURN_RESOURCES,
+    });
+    expect(capabilityIds(tools)).not.toContain('web_fetch');
+    expect(capabilityIds(tools)).toContain('read_file');
+    expect(capabilityIds(tools)).toContain('write_file');
+  });
+
+  test('omits main-conversation capabilities for delegated subagents without querying SSH or desktop backends', async () => {
+    const ssh = {
+      isAvailable: jest.fn(() => true),
+      listAgentConnections: jest.fn(),
+      resolveAgentTarget: jest.fn(),
+      executeForAgent: jest.fn(),
+      filesForAgent: jest.fn(),
+      downloadForAgent: jest.fn(),
+      uploadForAgent: jest.fn(),
+    };
+    const desktopConnections = {
+      list: jest.fn(async () => ({ items: [] })),
+      getById: jest.fn(),
+    };
+    const source = createSystemCapabilitySource(
+      {
+        ...SERVICES,
+        ssh: ssh as never,
+        mcpManagement: {
+          servers: { list: jest.fn(), getById: jest.fn() },
+          mutations: { create: jest.fn(), update: jest.fn() },
+        } as never,
+        desktopDispatch: {
+          connections: desktopConnections,
+          remoteAgent: { open: jest.fn() },
+          preference: { get: jest.fn(), set: jest.fn() },
+          createTextArtifact: jest.fn(),
+        } as never,
+      },
+      dependencies({
+        deviceAccess: { 'calendar.read': 'granted', 'calendar.write': 'granted' },
+        webSearchProviders: { searchKeywords: true, fetchUrls: true },
+      }),
+    );
+
+    const tools = await source.getTools({
+      sessionId: 'child-session',
+      agentId: 'agent-1',
+      delegated: true,
+      askUser: noAskUser,
+      documentParserMode: 'anydoc',
+      model: MODEL,
+      acceptsImages: true,
+      resources: TURN_RESOURCES,
+    });
+    const ids = capabilityIds(tools);
+
+    expect(ssh.isAvailable).not.toHaveBeenCalled();
+    expect(ssh.resolveAgentTarget).not.toHaveBeenCalled();
+    expect(desktopConnections.list).not.toHaveBeenCalled();
+    for (const excluded of [
+      'ask_user_question',
+      'ssh_list_connections',
+      'ssh_execute',
+      'desktop_list_devices',
+      'desktop_dispatch_task',
+      'agent_list',
+      'agent_update',
+      'agent_set_mcp_binding',
+      'mcp_list_servers',
+      'mcp_create_server',
+      'list_installed_skills',
+      'library_create_folder',
+      'library_move_item',
+      'library_rename_item',
+      'library_trash_item',
+      'library_restore_item',
+    ]) {
+      expect(ids).not.toContain(excluded);
+    }
+    for (const kept of [
+      'read_file',
+      'write_file',
+      'edit_file',
+      'search_file_content',
+      'library_search_files',
+      'library_read_file',
+      'library_list_folders',
+      'library_list_trash',
+      'web_search',
+      'web_fetch',
+      'calendar_list_events',
+      'calendar_create_event',
+    ]) {
+      expect(ids).toContain(kept);
+    }
   });
 
   test('offers both configured web tools', async () => {
@@ -1313,6 +1478,140 @@ describe('createSystemCapabilitySource', () => {
     expect(known.value).toMatchObject({ status: 'ok', text: 'a\nb', totalLines: 2 });
     expect(unknown.value).toMatchObject({ status: 'error' });
   });
+
+  test('exports portable JSON Schemas with object items for every built-in tool', async () => {
+    jest.spyOn(fileLibraryService, 'folder').mockResolvedValue({
+      id: 'folder-1',
+      parentId: null,
+      name: 'Workspace',
+      createdAt: 1,
+      updatedAt: 1,
+      deletedAt: null,
+    } as never);
+    const sshProfile: SshTarget = {
+      selectionId: 'selection',
+      profile: {
+        id: 'connection',
+        revision: 'revision',
+        name: 'Router',
+        host: 'router.local',
+        port: 22,
+        username: 'admin',
+        authMethod: 'password',
+        fingerprint: 'SHA256:key',
+        isEnabled: true,
+        remoteDirectory: '/srv/project',
+        aiPermissions: { read: true, writeAndExecute: true },
+      },
+    };
+    const source = createSystemCapabilitySource(
+      {
+        ...SERVICES,
+        agentConfiguration: {
+          create: jest.fn(),
+          get: jest.fn(),
+          list: jest.fn(),
+          update: jest.fn(),
+        } as unknown as SystemCapabilityServices['agentConfiguration'],
+        mcpManagement: {
+          servers: { list: jest.fn(), getById: jest.fn() },
+          mutations: { createServer: jest.fn(), updateServer: jest.fn() },
+        },
+        ssh: {
+          isAvailable: () => true,
+          listAgentConnections: async () => [],
+          resolveAgentTarget: async () => sshProfile,
+          executeForAgent: jest.fn(),
+          filesForAgent: jest.fn(),
+          downloadForAgent: jest.fn(),
+          uploadForAgent: jest.fn(),
+        },
+        desktopDispatch: {
+          connections: {
+            list: async () => ({
+              items: [
+                {
+                  id: 'pc',
+                  name: 'Work',
+                  defaultName: 'Desktop',
+                  alias: 'Work',
+                  configuredEndpoints: [],
+                  lastFetchedAt: null,
+                  status: 'paired',
+                  capabilities: ['agent'],
+                },
+              ],
+              total: 1,
+            }),
+            getById: jest.fn(),
+          },
+          remoteAgent: { open: jest.fn() },
+          preference: { get: jest.fn(), set: jest.fn() },
+          createTextArtifact: jest.fn(),
+        },
+      },
+      {
+        ...dependencies({
+          deviceAccess: {
+            'calendar.read': 'granted',
+            'calendar.write': 'granted',
+            ...Object.fromEntries(
+              HEALTH_PERMISSION_SCOPES.map((scope) => [scope, 'granted' as const]),
+            ),
+            'location.read': 'granted',
+            'reminders.read': 'granted',
+            'reminders.write': 'granted',
+          },
+          jsSandbox: { run: jest.fn(), files: true, startBridge: jest.fn() },
+          paintingModel: (() => {
+            const basePainting = paintingModel();
+            return {
+              ...basePainting,
+              model: {
+                ...basePainting.model,
+                imageGeneration: {
+                  modes: {
+                    generate: {
+                      supports: {
+                        background: { type: 'enum', options: ['auto', 'transparent', 'opaque'] },
+                      },
+                    },
+                  },
+                },
+              },
+            };
+          })(),
+          voice: {
+            getReadyTranscriptionEngine: async () => 'sensevoice',
+            transcribeAudio: jest.fn(),
+          },
+          webSearchProviders: { fetchUrls: true, searchKeywords: true },
+          workspaceFolderId: 'folder-1',
+        }),
+        platform: 'ios',
+      },
+    );
+    const tools = await source.getTools({
+      sessionId: 'session-1',
+      acceptsImages: true,
+      askUser: noAskUser,
+      documentParserMode: 'builtin',
+      model: MODEL,
+      resources: TURN_RESOURCES,
+      workspaceFolderId: 'folder-1',
+      resolveUsageAttribution: () => ({
+        source: { type: 'agent', id: 'agent', name: 'Agent', icon: null },
+        messageRef: null,
+      }),
+    });
+
+    const actualNames = new Set(tools.map((tool) => tool.providerName));
+    const expectedNames = new Set(BUILT_IN_TOOL_DESCRIPTORS.map((d) => d.capabilityId));
+    expect(actualNames).toEqual(expectedNames);
+    for (const tool of tools) {
+      expect(() => assertPortableToolSchema(tool.inputSchema, tool.providerName)).not.toThrow();
+    }
+  });
 });
 
 type Scenario = {
@@ -1403,7 +1702,7 @@ function dependencies(scenario: Scenario): Partial<SystemCapabilitySourceDepende
           return scenario.webSearchProviders?.searchKeywords ? 'tavily' : null;
         }
         if (key === 'chat.web_search.default_fetch_urls_provider') {
-          return scenario.webSearchProviders?.fetchUrls ? 'tavily' : null;
+          return scenario.webSearchProviders?.fetchUrls ? 'jina' : null;
         }
         return null;
       }),

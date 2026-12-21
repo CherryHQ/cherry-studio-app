@@ -1,8 +1,9 @@
 # Enterprise Edition
 
 Cloud users sign in with Accounts Portal; private deployments use their own username and password
-through `/auth/login`, or single sign-on through `/auth/casdoor` when the deployment offers it. A
-community account keeps the installation's local data. An enterprise
+through `/auth/login`, or single sign-on when the deployment offers it: the authorization code flow
+with PKCE through `/auth/sso/start`, or the token flow through `/auth/casdoor` on servers without
+it. A community account keeps the installation's local data. An enterprise
 account, on the cloud service or a private deployment, opens its own data and receives
 model providers, models, default models, Agents, Skills and MCP servers from its organization's
 enterprise server.
@@ -139,18 +140,32 @@ profile, only a community session counts as signed in.
   expired session. Onboarding consumes the shared account form and owns first-use continuation. Cloud sign-in opens the portal in the external
   browser, where the user picks the community account or an organization. Private sign-in first
   reaches the entered server address, then shows that server with its sign-in methods: single
-  sign-on first when the server offers it, then username and password. Changing the server returns
-  to address entry. An expired private session keeps its server and the server-returned username
-  when known. A missing username remains editable; display names and user IDs never become login
+  sign-on first when the server offers it, then username and password. A server whose
+  `GET /client/version` sets `passwordLogin` to false shows only single sign-on; a missing or
+  non-boolean value keeps username and password, and so does a build that cannot open single
+  sign-on. Changing the server returns to address entry. An expired private session keeps its
+  server and the server-returned username when known. A missing username remains editable; display names and user IDs never become login
   names.
-- **Private single sign-on:** the app reads whether a server offers single sign-on from
-  `GET /auth/casdoor`: a redirect to Casdoor's `/login/oauth/authorize` means it does. Sign-in opens
-  `/auth/casdoor?client=web&redirect_uri=<scheme>://auth/private-callback/<state>` in the auth
-  browser; the server returns its access token to that address. A callback must carry the state of
-  the open attempt and is redeemed once; after an app restart the attempt is gone and the user
-  signs in again. The token is verified through `/users/me` and `/configurations` like a password
-  sign-in. Single sign-on returns no refresh token, so its session ends when the access token
-  expires.
+- **Private single sign-on:** the app reads `GET /client/version` when the server is reached and
+  again when single sign-on starts; if the server no longer offers it then, sign-in stops with
+  `ssoUnavailable`. `browserSso.protocol: "authorization-code-pkce"` selects the code flow;
+  `browserSso: null` means the server has none. A server that names neither, or answers with a
+  redirect or an error status, is probed at `GET /auth/casdoor`, where a redirect to Casdoor's
+  `/login/oauth/authorize` means it returns tokens on the callback. Both flows return to
+  `<scheme>://auth/private-callback/<state>` in the auth browser.
+  - **Code flow:** sign-in opens `/auth/sso/start` with `redirect_uri`, `state` and an S256
+    `code_challenge` from `createPkceChallenge`. The callback must carry `code` and the same `state`
+    in its query; the app redeems it once with `POST /auth/sso/exchange`
+    (`code`, `state`, `redirectUri`, `codeVerifier`). The verifier exists only in memory for that
+    attempt. The exchange returns a refresh token, so the session rotates like a password session.
+  - **Token flow:** sign-in opens `/auth/casdoor?client=web&redirect_uri=…`; the server returns its
+    access token in the `token` query parameter. It returns no refresh token, so the session ends
+    when the access token expires. A code attempt never accepts a token callback.
+
+  A callback must carry the state of the open attempt and is redeemed once; the attempt and its
+  verifier end when that callback arrives. A callback carrying `error` is refused, and anything
+  after `#` is ignored. After an app restart the attempt is gone and the user signs in again. The
+  resulting token is verified through `/users/me` and `/configurations` like a password sign-in.
 - **Organization name:** cloud enterprise sign-in reads the organization's display name from the
   portal's profile list and records it in the registry; failing to read it never blocks sign-in.
 - **New installation:** `FirstUseGate` sends an eligible local installation to `/onboarding` and
@@ -201,9 +216,10 @@ profile, only a community session counts as signed in.
   same login boundary.
 - **Private refresh:** on a 401 the interceptor rotates credentials through `/auth/refresh` and the
   client replays the request once. Concurrent rejections share one rotation. Refresh cannot change
-  the user or server identity. A single sign-on session has no refresh token, so its 401 asks the
-  user to sign in again. Sign-out waits for pending rotation and deletes that profile's
-  credentials; cloud sessions remain independent.
+  the user or server identity. A session from the single sign-on code flow rotates the same way; one
+  from the token flow has no refresh token, so its 401 asks the user to sign in again. Sign-out
+  waits for pending rotation and deletes that profile's credentials; cloud sessions remain
+  independent.
 - **Team execution:** `Backend.teamAgent` consumes the current enterprise context through an injected
   adapter. Team Agents execute on the server; their personal conversations and memory-only mobile
   views are separate from organization-delivered local Agents. Reauthentication retires old Team

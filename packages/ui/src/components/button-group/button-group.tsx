@@ -60,7 +60,7 @@ const sizeConfig: Record<
   },
   default: {
     heightClass: 'min-h-11 min-w-11 android:min-h-12 android:min-w-12',
-    iconClass: 'size-[18px]',
+    iconClass: 'size-4.5',
     iconOnlyPadding: 'px-3',
     labelPadding: 'px-3.5',
     labelText: 'text-sm',
@@ -116,7 +116,7 @@ function ButtonGroupItem({
   children,
   destructive = false,
   disabled = false,
-  haptic = 'light',
+  haptic = false,
   icon,
   loading = false,
   onPress,
@@ -235,7 +235,7 @@ function ButtonGroupItem({
           iconElement
         )}
         {typeof children === 'string' || typeof children === 'number' ? (
-          <Text className={cn('font-medium', config.labelText, toneClass)} numberOfLines={1}>
+          <Text className={cn('shrink text-center font-medium', config.labelText, toneClass)}>
             {children}
           </Text>
         ) : (

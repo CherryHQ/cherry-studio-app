@@ -22,6 +22,8 @@ describe('createAgentFormState', () => {
     // also what the form renders.
     expect(state).toEqual({
       avatar: 'agent-avatar-file:a.b.webp',
+      avatarMotionFrameStyle: null,
+      avatarMotionUri: null,
       avatarUri: 'file:///documents/agent-avatars/a.b.webp',
       defaultSshProfileId: null,
       defaultWorkspaceFolderId: null,
@@ -146,6 +148,28 @@ describe('buildAgentDto', () => {
     expect(result).toMatchObject({
       ok: true,
       value: { mode: 'minimal', toolApprovalMode: 'default' },
+    });
+  });
+
+  it('keeps custom instructions and omits workspace and SSH defaults in pure mode', () => {
+    const result = buildAgentDto({
+      ...baseForm,
+      defaultSshProfileId: '00000000-0000-4000-8000-000000000001',
+      defaultWorkspaceFolderId: '00000000-0000-7000-8000-000000000001',
+      instructions: 'Plain custom prompt',
+      mode: 'pure',
+      name: 'Pure Chat',
+      toolApprovalMode: 'default',
+    });
+    expect(result).toEqual({
+      ok: true,
+      value: {
+        instructions: 'Plain custom prompt',
+        mode: 'pure',
+        model: null,
+        name: 'Pure Chat',
+        toolApprovalMode: 'default',
+      },
     });
   });
 

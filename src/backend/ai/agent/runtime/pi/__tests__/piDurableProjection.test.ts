@@ -59,6 +59,19 @@ test('older configurations remain readable and current replaceable instructions 
   ).toEqual(current.initialInstructions);
 });
 
+test('preserves raw promptMode in stored durable configuration', () => {
+  const raw = PiConfigurationSchema.parse({
+    version: 2,
+    promptMode: 'raw',
+    model: { providerId: 'p', modelId: 'm' },
+    instructions: '',
+    options: {},
+    tools: [],
+  });
+  expect(raw.promptMode).toBe('raw');
+  expect(PiConfigurationSchema.parse(JSON.parse(JSON.stringify(raw)))).toEqual(raw);
+});
+
 test.each(['standard', 'minimal'] as const)(
   'migrates only the automatic date in released %s prompts and preserves user instructions',
   (mode) => {

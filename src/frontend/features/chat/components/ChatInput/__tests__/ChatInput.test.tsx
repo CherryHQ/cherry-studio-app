@@ -1,3 +1,4 @@
+import { MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
 import { type ReactNode, useLayoutEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -108,6 +109,7 @@ let mockControls = {
   isBusy: false,
   sendMessage: mockSend,
 };
+let mockModelCapabilities: string[] = [];
 const mockModelItem = { modelId: 'p::m', model: { id: 'p::m' } };
 const mockSshProfile = {
   name: 'Router',
@@ -229,7 +231,11 @@ jest.mock('@/frontend/components/ModelPicker', () => ({
           : [],
       getModelItem: (id: string | null) =>
         id && (!mockHasLoadedCatalog || mockCatalogModels.has(id))
-          ? { ...mockModelItem, modelId: id, model: { id } }
+          ? {
+              ...mockModelItem,
+              modelId: id,
+              model: { id, capabilities: mockModelCapabilities },
+            }
           : undefined,
     };
   },
@@ -241,7 +247,11 @@ jest.mock('@/frontend/components/ModelPicker', () => ({
       isLoading: false,
       item:
         enabled !== false && modelId && (!mockHasLoadedCatalog || mockCatalogModels.has(modelId))
-          ? { ...mockModelItem, modelId, model: { id: modelId } }
+          ? {
+              ...mockModelItem,
+              modelId,
+              model: { id: modelId, capabilities: mockModelCapabilities },
+            }
           : undefined,
     };
   },
@@ -305,6 +315,7 @@ let renderer: ReactTestRenderer;
 beforeEach(() => {
   jest.clearAllMocks();
   mockImageMode = false;
+  mockModelCapabilities = [];
   mockAgentModel = undefined;
   mockAgentMode = 'standard';
   mockDefaultWorkspaceFolderId = null;
@@ -544,6 +555,24 @@ test.each(['minimal', 'standard'] as const)(
     });
   },
 );
+
+test('pure mode hides attachments for text-only models and exposes image-only menu for vision models', async () => {
+  mockAgentMode = 'pure';
+  mockModelCapabilities = [];
+  await mount();
+  let surface = renderer.root.findByType('TextSurface' as never);
+  expect(surface.props.attachmentMode).toBe('text-only');
+  expect(surface.props.leadingAction).toBeUndefined();
+  expect(renderer.root.findByType('ModelPickerDrawer' as never).props.modelType).toBe('text');
+
+  act(() => renderer.unmount());
+  mockModelCapabilities = [MODEL_CAPABILITY.IMAGE_RECOGNITION];
+  await mount();
+  surface = renderer.root.findByType('TextSurface' as never);
+  expect(surface.props.attachmentMode).toBeUndefined();
+  expect(surface.props.leadingAction?.props).toMatchObject({ media: 'images', mode: 'pure' });
+});
+
 test('text send captures one attempt, sends the primary quote, and clears only after admission', async () => {
   let admit!: () => void;
   mockSend.mockReturnValueOnce(

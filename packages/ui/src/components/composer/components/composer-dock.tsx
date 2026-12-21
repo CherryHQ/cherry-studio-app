@@ -1,5 +1,6 @@
 import {
   type PropsWithChildren,
+  type ReactNode,
   type RefObject,
   use,
   useCallback,
@@ -74,6 +75,12 @@ export type ComposerDockProps = PropsWithChildren<{
   /** Paints a solid floor below the compact composer with a short soft fade into its bottom edge. */
   surface?: 'conversation' | 'page';
   containerRef?: RefObject<ViewInstance | null>;
+  /**
+   * Transparent floating controls anchored directly above the composer surface without joining its
+   * background, blur, or measured inset height. Moves on the same sticky transform and stays
+   * mounted (fading via `restingBackgroundStyle`) while the composer expands.
+   */
+  floatingAccessory?: ReactNode;
   /** Expandable overlays publish contentInset instead of reserving parent flow space. */
   layoutMode?: 'floating' | 'flow' | 'expandable' | 'expandable-overlay';
   collapseLabel?: string;
@@ -92,6 +99,7 @@ export function ComposerDock({
   surface,
   children,
   containerRef,
+  floatingAccessory,
   extraBottomOffset = 0,
   layoutMode = 'floating',
   collapseLabel = 'Collapse editor',
@@ -224,24 +232,40 @@ export function ComposerDock({
     [isExpandable, isPresented, onHeightChange, onLayout, recordCompactHeight],
   );
 
+  const layoutHandler =
+    (isExpandable && !isPresented) || onHeightChange || onLayout ? handleLayout : undefined;
+
   // Move the dock boundary with its content so elevated Android surfaces and keyboard
   // accessories stay aligned with the lifted input during keyboard animations.
+  // Keep `floatingAccessory` inside the animated dock bounds (for native touch hit-testing and
+  // shared GPU transform) yet outside the inner composer surface so it never paints a horizontal
+  // background bar or changes the measured composer height / transcript contentInset.
   const dock = (
     <Animated.View
       ref={dockRef}
       accessibilityViewIsModal={isPresented}
       className={layoutMode === 'flow' ? 'z-10 shrink-0' : 'absolute right-0 bottom-0 left-0 z-10'}
       onAccessibilityEscape={isPresented ? expansion?.actions.collapse : undefined}
-      onLayout={
-        (isExpandable && !isPresented) || onHeightChange || onLayout ? handleLayout : undefined
-      }
+      onLayout={!isExpandable && !floatingAccessory ? layoutHandler : undefined}
       pointerEvents="box-none"
-      style={isExpandable ? stickyStyle : [dockPaddingStyle, stickyStyle]}
+      style={isExpandable || floatingAccessory ? stickyStyle : [dockPaddingStyle, stickyStyle]}
     >
+      {floatingAccessory ? (
+        <Animated.View
+          accessibilityElementsHidden={isPresented}
+          importantForAccessibility={isPresented ? 'no-hide-descendants' : 'auto'}
+          pointerEvents={isPresented ? 'none' : 'box-none'}
+          style={isExpandable ? restingBackgroundStyle : undefined}
+          testID="composer-dock-floating-accessory"
+        >
+          {floatingAccessory}
+        </Animated.View>
+      ) : null}
       {isExpandable ? (
         <View
           collapsable={false}
           className={isPresented ? 'overflow-hidden rounded-t-4xl' : undefined}
+          onLayout={layoutHandler}
           pointerEvents="box-none"
           style={dockPaddingStyle}
         >
@@ -266,6 +290,10 @@ export function ComposerDock({
             pointerEvents="none"
             style={isPresented ? undefined : HIDDEN_POPOVER_STYLE}
           />
+          {children}
+        </View>
+      ) : floatingAccessory ? (
+        <View onLayout={layoutHandler} pointerEvents="box-none" style={dockPaddingStyle}>
           {children}
         </View>
       ) : (

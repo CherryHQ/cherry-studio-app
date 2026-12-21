@@ -71,6 +71,7 @@ import {
 import { requireActiveFolder } from '@/backend/data/services/utils/fileLibraryRows';
 import { toSearchableText } from '@/backend/data/services/utils/searchSnippet';
 import {
+  SubagentDelegationSchema,
   type SubagentTask,
   AgentMessageSiblingSchema,
   AgentProtocolError,
@@ -132,47 +133,53 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
 
   readonly subagents = {
     parentId: async (id: string) => {
-      const [row] = await this.dbService
-        .getDb()
-        .select({ parentId: agentSessionTable.ownerSessionId })
-        .from(agentSessionTable)
-        .where(and(eq(agentSessionTable.id, id), isNull(agentSessionTable.deletedAt)));
+      const [row] = await this.dbService.withReadDb((db) =>
+        db
+          .select({ parentId: agentSessionTable.ownerSessionId })
+          .from(agentSessionTable)
+          .where(and(eq(agentSessionTable.id, id), isNull(agentSessionTable.deletedAt))),
+      );
       return row?.parentId ?? null;
     },
     list: async (parentId: string) =>
-      this.dbService
-        .getDb()
-        .select({ id: agentSessionTable.id, callId: agentSessionTable.spawnToolCallId })
-        .from(agentSessionTable)
-        .where(
-          and(eq(agentSessionTable.ownerSessionId, parentId), isNull(agentSessionTable.deletedAt)),
-        ),
+      this.dbService.withReadDb((db) =>
+        db
+          .select({ id: agentSessionTable.id, callId: agentSessionTable.spawnToolCallId })
+          .from(agentSessionTable)
+          .where(
+            and(
+              eq(agentSessionTable.ownerSessionId, parentId),
+              isNull(agentSessionTable.deletedAt),
+            ),
+          ),
+      ),
     path: async (parentId: string, through: string) => {
-      const rows = await this.dbService
-        .getDb()
-        .all<{ id: string }>(messagePathIdsSql(parentId, through));
+      const rows = await this.dbService.withReadDb(async (db) =>
+        db.all<{ id: string }>(messagePathIdsSql(parentId, through)),
+      );
       return new Set(rows.map(({ id }) => id));
     },
-    // A continuation can arrive after a restart. Check only the requested child's
-    // call sites on this branch, without loading tool output or replaying old requests.
+    // A continuation can arrive after a restart. Restore the host-validated delegation record
+    // from the settled start tool receipt on this branch; fail closed if it cannot be parsed.
     findStart: async (parentId: string, id: string, through: string) => {
-      const rows = await this.dbService.getDb().all<{
-        originId: string;
-        callId: string;
-        fork: number;
-      }>(sql`
+      const rows = await this.dbService.withReadDb(async (db) =>
+        db.all<{
+          originId: string;
+          callId: string;
+          delegation: string | null;
+        }>(sql`
         WITH path AS (${messagePathIdsSql(parentId, through)}),
         calls AS (
           SELECT part.message_id, part.message_id IN (SELECT id FROM path) AS on_path,
             json_extract(${validMessagePartPayload}, '$.toolRef.name') AS name,
             json_extract(${validMessagePartPayload}, '$.toolCallId') AS call_id,
             json_extract(${validMessagePartPayload}, '$.input.id') AS target,
-            json_extract(${validMessagePartPayload}, '$.input.fork') IS 1 AS fork
+            json_extract(${validMessagePartPayload}, '$.output.value.delegation') AS delegation
           FROM agent_session_message_part AS part
           WHERE part.session_id = ${parentId} AND part.type = 'dynamic-tool'
             AND json_extract(${validMessagePartPayload}, '$.toolRef.source') = 'meta'
         )
-        SELECT calls.message_id AS "originId", calls.call_id AS "callId", calls.fork
+        SELECT calls.message_id AS "originId", calls.call_id AS "callId", calls.delegation
         FROM agent_session AS child
         JOIN calls ON calls.name = 'subagent' AND calls.call_id = child.spawn_tool_call_id
         WHERE child.id = ${id} AND child.owner_session_id = ${parentId} AND child.deleted_at IS NULL AND calls.on_path
@@ -183,8 +190,17 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
             )
           )
         LIMIT 2
-      `);
-      return rows.length === 1 ? rows[0] : undefined;
+      `),
+      );
+      if (rows.length !== 1) return undefined;
+      const row = rows[0]!;
+      const delegation = parseDelegationRecord(row.delegation);
+      if (!delegation) return undefined;
+      return {
+        originId: row.originId,
+        callId: row.callId,
+        ...delegation,
+      };
     },
     create: (task: SubagentTask) =>
       this.dbService.withWriteTx(async (tx) => {
@@ -213,23 +229,24 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
   };
 
   async listUnsettledAssistantMessages() {
-    return this.dbService
-      .getDb()
-      .select({
-        sessionId: agentSessionMessageTable.sessionId,
-        assistantMessageId: agentSessionMessageTable.id,
-        turnId: agentSessionMessageTable.turnId,
-      })
-      .from(agentSessionMessageTable)
-      .innerJoin(agentSessionTable, eq(agentSessionMessageTable.sessionId, agentSessionTable.id))
-      .where(
-        and(
-          isNull(agentSessionTable.deletedAt),
-          eq(agentSessionMessageTable.role, 'assistant'),
-          inArray(agentSessionMessageTable.status, [...UNSETTLED_MESSAGE_STATUSES]),
-        ),
-      )
-      .orderBy(agentSessionMessageTable.createdAt, agentSessionMessageTable.id);
+    return this.dbService.withReadDb((db) =>
+      db
+        .select({
+          sessionId: agentSessionMessageTable.sessionId,
+          assistantMessageId: agentSessionMessageTable.id,
+          turnId: agentSessionMessageTable.turnId,
+        })
+        .from(agentSessionMessageTable)
+        .innerJoin(agentSessionTable, eq(agentSessionMessageTable.sessionId, agentSessionTable.id))
+        .where(
+          and(
+            isNull(agentSessionTable.deletedAt),
+            eq(agentSessionMessageTable.role, 'assistant'),
+            inArray(agentSessionMessageTable.status, [...UNSETTLED_MESSAGE_STATUSES]),
+          ),
+        )
+        .orderBy(agentSessionMessageTable.createdAt, agentSessionMessageTable.id),
+    );
   }
 
   /** @internal Test and legacy-state fixture; product creation uses reserveInitialSubmission. */
@@ -320,7 +337,11 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
       return row ? toAgentSessionView(row) : null;
     });
     if (session) {
-      publishDataApiChanges(['/agent-sessions', `/agent-sessions/${sessionId}`]);
+      publishDataApiChanges([
+        '/agent-sessions',
+        `/agent-sessions/${sessionId}`,
+        `/agents/${session.agentId}/sessions`,
+      ]);
     }
     return session;
   }
@@ -596,7 +617,12 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         : await tx.select().from(agentSessionTable).where(eq(agentSessionTable.id, sessionId));
       return row ? toAgentSessionView(row) : null;
     });
-    if (session) publishDataApiChanges(['/agent-sessions', `/agent-sessions/${sessionId}`]);
+    if (session)
+      publishDataApiChanges([
+        '/agent-sessions',
+        `/agent-sessions/${sessionId}`,
+        `/agents/${session.agentId}/sessions`,
+      ]);
     return session;
   }
 
@@ -763,7 +789,12 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
       return { session: toAgentSessionView(forkedWithBoundary), status: 'forked', messageCopies };
     });
     if (result.status === 'forked') {
-      publishDataApiChanges(['/agent-sessions', `/agent-sessions/${result.session.id}`]);
+      publishDataApiChanges([
+        '/agent-sessions',
+        `/agent-sessions/${result.session.id}`,
+        `/agent-sessions/${input.sessionId}`,
+        `/agents/${result.session.agentId}/sessions`,
+      ]);
     }
     return result;
   }
@@ -801,20 +832,21 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
   ): Promise<boolean> {
     if (!inputs.length) return false;
     const userIds = [...new Set(inputs.map((input) => input.userMessageId))];
-    const existingRows = await this.dbService
-      .getDb()
-      .select({
-        id: agentSessionMessageTable.id,
-        parentId: agentSessionMessageTable.parentId,
-      })
-      .from(agentSessionMessageTable)
-      .where(
-        and(
-          eq(agentSessionMessageTable.sessionId, sessionId),
-          eq(agentSessionMessageTable.role, 'user'),
-          inArray(agentSessionMessageTable.id, userIds),
+    const existingRows = await this.dbService.withReadDb((db) =>
+      db
+        .select({
+          id: agentSessionMessageTable.id,
+          parentId: agentSessionMessageTable.parentId,
+        })
+        .from(agentSessionMessageTable)
+        .where(
+          and(
+            eq(agentSessionMessageTable.sessionId, sessionId),
+            eq(agentSessionMessageTable.role, 'user'),
+            inArray(agentSessionMessageTable.id, userIds),
+          ),
         ),
-      );
+    );
     const existingById = new Map(existingRows.map((row) => [row.id, row.parentId ?? null]));
     const hasParentDiff = inputs.some(
       (input) =>
@@ -1301,25 +1333,26 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
   }
 
   async listMessages(sessionId: string, through?: string | null): Promise<AgentMessageView[]> {
-    const db = this.dbService.getDb();
-    const order = messageTreeOrder(db, sessionId);
-    const rows = await db
-      .with(order)
-      .select(agentMessageViewColumns)
-      .from(agentSessionMessageTable)
-      .innerJoin(agentSessionTable, eq(agentSessionMessageTable.sessionId, agentSessionTable.id))
-      .innerJoin(order, eq(order.id, agentSessionMessageTable.id))
-      .where(
-        and(
-          isNull(agentSessionTable.deletedAt),
-          eq(agentSessionMessageTable.sessionId, sessionId),
-          sql`${agentSessionMessageTable.id} IN (${messagePathIdsSql(sessionId, through)})`,
-        ),
-      )
-      .orderBy(asc(order.depth), agentSessionMessageTable.id);
-    return (await attachAgentSessionMessagePartsTx(db, rows, FULL_MESSAGE_PARTS)).map(
-      toAgentMessageView,
-    );
+    return this.dbService.withReadDb(async (db) => {
+      const order = messageTreeOrder(db, sessionId);
+      const rows = await db
+        .with(order)
+        .select(agentMessageViewColumns)
+        .from(agentSessionMessageTable)
+        .innerJoin(agentSessionTable, eq(agentSessionMessageTable.sessionId, agentSessionTable.id))
+        .innerJoin(order, eq(order.id, agentSessionMessageTable.id))
+        .where(
+          and(
+            isNull(agentSessionTable.deletedAt),
+            eq(agentSessionMessageTable.sessionId, sessionId),
+            sql`${agentSessionMessageTable.id} IN (${messagePathIdsSql(sessionId, through)})`,
+          ),
+        )
+        .orderBy(asc(order.depth), agentSessionMessageTable.id);
+      return (await attachAgentSessionMessagePartsTx(db, rows, FULL_MESSAGE_PARTS)).map(
+        toAgentMessageView,
+      );
+    });
   }
 
   async getMessage(
@@ -1327,25 +1360,26 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
     messageId: string,
     options?: { tolerateInvalidParts?: boolean },
   ): Promise<AgentMessageView | null> {
-    const db = this.dbService.getDb();
-    const [row] = await db
-      .select(agentMessageViewColumns)
-      .from(agentSessionMessageTable)
-      .innerJoin(agentSessionTable, eq(agentSessionMessageTable.sessionId, agentSessionTable.id))
-      .where(
-        and(
-          isNull(agentSessionTable.deletedAt),
-          eq(agentSessionMessageTable.sessionId, sessionId),
-          eq(agentSessionMessageTable.id, messageId),
-        ),
-      )
-      .limit(1);
-    if (!row) return null;
-    const [assembled] = await attachAgentSessionMessagePartsTx(db, [row], FULL_MESSAGE_PARTS);
-    if (options?.tolerateInvalidParts) {
-      return toReadableAgentMessageViews([assembled!])[0] ?? null;
-    }
-    return toRuntimeMessageView(assembled!);
+    return this.dbService.withReadDb(async (db) => {
+      const [row] = await db
+        .select(agentMessageViewColumns)
+        .from(agentSessionMessageTable)
+        .innerJoin(agentSessionTable, eq(agentSessionMessageTable.sessionId, agentSessionTable.id))
+        .where(
+          and(
+            isNull(agentSessionTable.deletedAt),
+            eq(agentSessionMessageTable.sessionId, sessionId),
+            eq(agentSessionMessageTable.id, messageId),
+          ),
+        )
+        .limit(1);
+      if (!row) return null;
+      const [assembled] = await attachAgentSessionMessagePartsTx(db, [row], FULL_MESSAGE_PARTS);
+      if (options?.tolerateInvalidParts) {
+        return toReadableAgentMessageViews([assembled!])[0] ?? null;
+      }
+      return toRuntimeMessageView(assembled!);
+    });
   }
 
   readToolOutput(lookup: AgentReadToolOutputInput, signal?: AbortSignal) {
@@ -1363,59 +1397,62 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
   }
 
   async listTurnMessages(sessionId: string, turnId: string): Promise<AgentMessageView[]> {
-    const db = this.dbService.getDb();
-    const rows = await db
-      .select(agentMessageViewColumns)
-      .from(agentSessionMessageTable)
-      .where(
-        and(
-          eq(agentSessionMessageTable.sessionId, sessionId),
-          eq(agentSessionMessageTable.turnId, turnId),
-        ),
-      )
-      .orderBy(agentSessionMessageTable.createdAt, agentSessionMessageTable.id);
-    return (await attachAgentSessionMessagePartsTx(db, rows, FULL_MESSAGE_PARTS)).map(
-      toAgentMessageView,
-    );
+    return this.dbService.withReadDb(async (db) => {
+      const rows = await db
+        .select(agentMessageViewColumns)
+        .from(agentSessionMessageTable)
+        .where(
+          and(
+            eq(agentSessionMessageTable.sessionId, sessionId),
+            eq(agentSessionMessageTable.turnId, turnId),
+          ),
+        )
+        .orderBy(agentSessionMessageTable.createdAt, agentSessionMessageTable.id);
+      return (await attachAgentSessionMessagePartsTx(db, rows, FULL_MESSAGE_PARTS)).map(
+        toAgentMessageView,
+      );
+    });
   }
 
   async listBranchSiblings(
     sessionId: string,
     parentId: string | null,
   ): Promise<AgentMessageSibling[]> {
-    const rows = await this.dbService
-      .getDb()
-      .select({
-        id: agentSessionMessageTable.id,
-        modelId: agentSessionMessageTable.modelId,
-        status: agentSessionMessageTable.status,
-        siblingsGroupId: agentSessionMessageTable.siblingsGroupId,
-      })
-      .from(agentSessionMessageTable)
-      .where(
-        and(
-          eq(agentSessionMessageTable.sessionId, sessionId),
-          parentId === null
-            ? isNull(agentSessionMessageTable.parentId)
-            : eq(agentSessionMessageTable.parentId, parentId),
-        ),
-      )
-      .orderBy(agentSessionMessageTable.createdAt, agentSessionMessageTable.id);
+    const rows = await this.dbService.withReadDb((db) =>
+      db
+        .select({
+          id: agentSessionMessageTable.id,
+          modelId: agentSessionMessageTable.modelId,
+          status: agentSessionMessageTable.status,
+          siblingsGroupId: agentSessionMessageTable.siblingsGroupId,
+        })
+        .from(agentSessionMessageTable)
+        .where(
+          and(
+            eq(agentSessionMessageTable.sessionId, sessionId),
+            parentId === null
+              ? isNull(agentSessionMessageTable.parentId)
+              : eq(agentSessionMessageTable.parentId, parentId),
+          ),
+        )
+        .orderBy(agentSessionMessageTable.createdAt, agentSessionMessageTable.id),
+    );
     return rows.map((row) => AgentMessageSiblingSchema.parse(row));
   }
 
   async hasChildren(sessionId: string, messageId: string): Promise<boolean> {
-    const [child] = await this.dbService
-      .getDb()
-      .select({ id: agentSessionMessageTable.id })
-      .from(agentSessionMessageTable)
-      .where(
-        and(
-          eq(agentSessionMessageTable.sessionId, sessionId),
-          eq(agentSessionMessageTable.parentId, messageId),
-        ),
-      )
-      .limit(1);
+    const [child] = await this.dbService.withReadDb((db) =>
+      db
+        .select({ id: agentSessionMessageTable.id })
+        .from(agentSessionMessageTable)
+        .where(
+          and(
+            eq(agentSessionMessageTable.sessionId, sessionId),
+            eq(agentSessionMessageTable.parentId, messageId),
+          ),
+        )
+        .limit(1),
+    );
     return child !== undefined;
   }
 
@@ -1763,7 +1800,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
   }
 
   async finalizeAssistantMessage(input: FinalizeAssistantMessageInput): Promise<AgentMessageView> {
-    const message = await this.dbService.withWriteTx(async (tx) => {
+    const { agentId, message } = await this.dbService.withWriteTx(async (tx) => {
       const [existing] = await tx
         .select({
           data: agentSessionMessageTable.data,
@@ -1808,7 +1845,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         parts: input.parts,
         timestampMs: row.updatedAt,
       });
-      await tx
+      const [session] = await tx
         .update(agentSessionTable)
         .set({
           lastActivityAt: sql`max(
@@ -1817,10 +1854,18 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
           )`,
           updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
         })
-        .where(eq(agentSessionTable.id, existing.sessionId));
-      return toRuntimeMessageView({ ...row, parts: input.parts });
+        .where(eq(agentSessionTable.id, existing.sessionId))
+        .returning({ agentId: agentSessionTable.agentId });
+      return {
+        agentId: session?.agentId,
+        message: toRuntimeMessageView({ ...row, parts: input.parts }),
+      };
     });
-    publishDataApiChanges(['/agent-sessions', `/agent-sessions/${message.sessionId}`]);
+    publishDataApiChanges([
+      '/agent-sessions',
+      `/agent-sessions/${message.sessionId}`,
+      ...(agentId ? [`/agents/${agentId}/sessions`] : []),
+    ]);
     return message;
   }
 }
@@ -2053,4 +2098,14 @@ async function removeTurnRows(
       updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
     })
     .where(eq(agentSessionTable.id, sessionId));
+}
+
+function parseDelegationRecord(raw: string | null) {
+  if (!raw) return undefined;
+  try {
+    const parsed = SubagentDelegationSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
 }

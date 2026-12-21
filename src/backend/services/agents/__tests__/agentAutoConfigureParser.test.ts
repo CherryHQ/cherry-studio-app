@@ -101,25 +101,28 @@ describe('parseAgentAutoConfigureDraft', () => {
     });
   });
 
-  it('clears MCP servers and skills when mode is minimal and clamps unknown modes', () => {
-    const raw = JSON.stringify({
-      description: 'Writer',
-      instructions: 'Write cleanly.',
-      mode: 'minimal',
-      toolApprovalMode: 'unsupported-value',
-      mcpServerIds: ['11111111-1111-4111-8111-111111111111'],
-      skillIds: ['33333333-3333-4333-8333-333333333333'],
-    });
+  it.each(['minimal', 'pure'] as const)(
+    'clears MCP servers and skills when mode is %s and clamps unknown approval values',
+    (mode) => {
+      const raw = JSON.stringify({
+        description: 'Writer',
+        instructions: 'Write cleanly.',
+        mode,
+        toolApprovalMode: 'unsupported-value',
+        mcpServerIds: ['11111111-1111-4111-8111-111111111111'],
+        skillIds: ['33333333-3333-4333-8333-333333333333'],
+      });
 
-    expect(parseAgentAutoConfigureDraft(raw, catalogs)).toEqual({
-      description: 'Writer',
-      instructions: 'Write cleanly.',
-      mode: 'minimal',
-      toolApprovalMode: 'auto',
-      mcpServerIds: [],
-      skillIds: [],
-    });
-  });
+      expect(parseAgentAutoConfigureDraft(raw, catalogs)).toEqual({
+        description: 'Writer',
+        instructions: 'Write cleanly.',
+        mode,
+        toolApprovalMode: 'auto',
+        mcpServerIds: [],
+        skillIds: [],
+      });
+    },
+  );
 
   it('returns null when output is not valid JSON or instructions are empty', () => {
     expect(parseAgentAutoConfigureDraft('not json', catalogs)).toBeNull();

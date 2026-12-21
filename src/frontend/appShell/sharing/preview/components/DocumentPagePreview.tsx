@@ -92,6 +92,10 @@ function PageContent({
   useEffect(() => {
     web.current?.injectJavaScript(position);
   }, [position]);
+  // iOS also sends a process termination event when a page is removed normally.
+  const fail = (error?: unknown) => {
+    if (web.current) onError(error);
+  };
   return (
     <WebSurface.Fixed
       ref={web}
@@ -100,13 +104,15 @@ function PageContent({
       scrollEnabled={!isPagedImage}
       showsVerticalScrollIndicator={isImage && layout === 'single'}
       injectedJavaScript={`${position}${isImage ? imageMeasurementScript(1, layout) : ''}`}
-      onError={onError}
-      onHttpError={onError}
+      onContentProcessDidTerminate={fail}
+      onError={fail}
+      onHttpError={fail}
+      onRenderProcessGone={fail}
       onShouldStartLoadWithRequest={(request) =>
         request.url === 'about:blank' || request.url.startsWith('data:')
       }
       onMessage={(event) => {
-        if (!isImage) return;
+        if (!isImage || !web.current) return;
         try {
           const measurement = JSON.parse(event.nativeEvent.data);
           if (measurement.error) {

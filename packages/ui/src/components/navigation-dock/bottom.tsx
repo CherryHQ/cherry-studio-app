@@ -29,6 +29,7 @@ const trayFill = {
 
 type NativeDockTabBarProps<Id extends string> = DockTabs<Id> & {
   foregroundColor: string;
+  navigationPending?: boolean;
   visible: boolean;
   mutedForegroundColor: string;
   onLayout: (event: LayoutChangeEvent) => void;
@@ -39,6 +40,7 @@ function NativeDockTabBar<Id extends string>({
   value,
   drag,
   foregroundColor,
+  navigationPending,
   visible,
   mutedForegroundColor,
   onLayout,
@@ -79,6 +81,7 @@ function NativeDockTabBar<Id extends string>({
       containerRef={rowRef}
       interactive={visible}
       items={tabs}
+      navigationPending={navigationPending}
       onLayout={onLayout}
       onValueChange={onValueChange}
       renderItemWrapper={renderItemWrapper}
@@ -91,6 +94,7 @@ function NativeDockTabBar<Id extends string>({
 
 type BottomDockProps<Id extends string> = NavigationDockProps<Id> & {
   enabled: boolean;
+  navigationPending?: boolean;
   surface?: 'default' | 'chat';
   onHeightChange: (height: number) => void;
 };
@@ -98,6 +102,7 @@ type BottomDockProps<Id extends string> = NavigationDockProps<Id> & {
 /** Keep visibility separate from eligibility so a pushed route can fade a mounted dock. */
 export function BottomDock<Id extends string>({
   enabled,
+  navigationPending,
   surface,
   onHeightChange,
   atRoot,
@@ -170,6 +175,7 @@ export function BottomDock<Id extends string>({
           <NativeDockTabBar
             {...tabs}
             foregroundColor={foregroundColor}
+            navigationPending={navigationPending}
             visible={visible}
             mutedForegroundColor={mutedForegroundColor}
             onLayout={handleRowLayout}

@@ -1,7 +1,7 @@
 import BotIcon from '@cherrystudio/app-icons/icons/bot';
 import type { CherryIpState } from '@cherrystudio/cherry-avatar';
-import { Toolbar } from '@cherrystudio/ui/components';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { AvatarNamePill, Toolbar } from '@cherrystudio/ui/components';
+import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
@@ -73,27 +73,47 @@ export function MainHeaderAgentLabel({
   agent,
   agentActivity = 'idle',
   onPress,
+  pressed = false,
 }: {
   agent: Pick<Agent, 'name'> &
-    Partial<Pick<Agent, 'avatar' | 'avatarUri'>> & { emoji?: string; isCloud?: boolean };
+    Partial<Pick<Agent, 'avatar' | 'avatarUri' | 'avatarMotionUri' | 'avatarMotionFrameStyle'>> & {
+      emoji?: string;
+      isCloud?: boolean;
+    };
   agentActivity?: CherryIpState;
   onPress?: () => void;
+  pressed?: boolean;
 }) {
   const { t } = useTranslation();
+  const isFocused = useIsFocused();
+  const label = agent.isCloud ? `${agent.name}, ${t('teamAgent.cloudExecution')}` : agent.name;
   return (
-    <AgentAvatar
-      accessibilityLabel={
-        agent.isCloud ? `${agent.name}, ${t('teamAgent.cloudExecution')}` : agent.name
+    <AvatarNamePill.Stack
+      avatar={
+        <AgentAvatar
+          accessibilityLabel={label}
+          animated={isFocused}
+          avatar={agent.avatar}
+          badge={agent.isCloud ? <CloudMark /> : undefined}
+          cherryState={agentActivity}
+          emoji={agent.emoji}
+          motionFrame={agent.avatarMotionFrameStyle}
+          motionUri={agent.avatarMotionUri}
+          name={agent.name}
+          onPress={onPress}
+          testID="current-agent-label"
+          uri={agent.avatarUri}
+          variant="mirror"
+        />
       }
-      avatar={agent.avatar}
-      badge={agent.isCloud ? <CloudMark /> : undefined}
-      cherryState={agentActivity}
-      emoji={agent.emoji}
-      name={agent.name}
-      onPress={onPress}
-      testID="current-agent-label"
-      uri={agent.avatarUri}
-      variant="mirror"
-    />
+      pressed={pressed}
+    >
+      <AvatarNamePill
+        accessibilityLabel={label}
+        name={agent.name}
+        onPress={onPress}
+        testID="current-agent-name-pill"
+      />
+    </AvatarNamePill.Stack>
   );
 }
