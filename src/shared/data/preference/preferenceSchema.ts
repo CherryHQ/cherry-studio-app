@@ -339,9 +339,41 @@ export const DEVICE_LOCAL_PREFERENCE_KEYS = PREFERENCE_KEYS.filter(
   (key) => PREFERENCE_LIFECYCLE[key].restore === 'keepDeviceValue',
 ) as readonly DeviceLocalPreferenceKey[];
 
+type NormalizedInheritedPreferenceKey = PreferenceKeysMatching<{
+  readonly inherit: 'normalize';
+}>;
+
+const INHERITED_PREFERENCE_NORMALIZERS: {
+  readonly [K in NormalizedInheritedPreferenceKey]: (
+    value: PreferenceSchema[K],
+  ) => PreferenceSchema[K];
+} = {
+  'file.document_parser.mode': (value) =>
+    value === 'deepseek' ? DEFAULT_DOCUMENT_PARSER_MODE : value,
+};
+
 /** Normalizes provider-bound inherited preferences before seeding a fresh profile. */
-export function normalizeInheritedPreferences<T extends Partial<PreferenceSchema>>(values: T): T {
-  return values['file.document_parser.mode'] === 'deepseek'
-    ? { ...values, 'file.document_parser.mode': DEFAULT_DOCUMENT_PARSER_MODE }
-    : values;
+export function normalizeInheritedPreferences<
+  T extends Partial<Record<PreferenceKeyType, unknown>>,
+>(
+  values: T,
+): {
+  [K in keyof T]: K extends NormalizedInheritedPreferenceKey ? PreferenceSchema[K] : T[K];
+} {
+  let next: Record<string, unknown> | undefined;
+  for (const key of Object.keys(
+    INHERITED_PREFERENCE_NORMALIZERS,
+  ) as NormalizedInheritedPreferenceKey[]) {
+    if (!Object.hasOwn(values, key) || values[key] === undefined) continue;
+    const normalized = INHERITED_PREFERENCE_NORMALIZERS[key](
+      values[key] as PreferenceSchema[typeof key],
+    );
+    if (normalized !== values[key]) {
+      next ??= { ...values };
+      next[key] = normalized;
+    }
+  }
+  return (next ?? values) as {
+    [K in keyof T]: K extends NormalizedInheritedPreferenceKey ? PreferenceSchema[K] : T[K];
+  };
 }

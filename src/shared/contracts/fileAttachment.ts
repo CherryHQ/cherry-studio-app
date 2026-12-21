@@ -91,8 +91,12 @@ export const OCR_ENGINE_DEFINITIONS = {
   deepseek: { execution: 'cloud', providerId: 'deepseek' },
 } as const satisfies Record<OcrEngine, OcrEngineDefinition>;
 
-export function isCloudOcrEngine(engine: OcrEngine): boolean {
-  return OCR_ENGINE_DEFINITIONS[engine].execution === 'cloud';
+export function normalizeOcrEngine(value: unknown): OcrEngine {
+  return OCR_ENGINES.find((engine) => engine === value) ?? 'local';
+}
+
+export function isCloudOcrEngine(engine: unknown): boolean {
+  return OCR_ENGINE_DEFINITIONS[normalizeOcrEngine(engine)].execution === 'cloud';
 }
 
 /** Opaque JSON, not a schema for a particular community IR version. */

@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { ProviderCredentialsLink } from '@/frontend/components/ProviderCredentialsLink';
 import { usePreference } from '@/frontend/data';
 import {
+  normalizeOcrEngine,
   OCR_ENGINE_DEFINITIONS,
   OCR_ENGINES,
   type OcrEngine,
@@ -39,7 +40,8 @@ export function OcrToolScreen() {
     },
   };
   const options = OCR_ENGINES.map((value) => ({ value, ...optionMetadata[value] }));
-  const engineDefinition = OCR_ENGINE_DEFINITIONS[engine];
+  const normalizedEngine = normalizeOcrEngine(engine);
+  const engineDefinition = OCR_ENGINE_DEFINITIONS[normalizedEngine];
   return (
     <BuiltinToolPage toolId="ocr">
       <Section>
@@ -47,7 +49,7 @@ export function OcrToolScreen() {
           label={t('plugins.builtinTools.ocr.engine')}
           onPress={() => setOpen(true)}
           testID="settings-ocr-engine"
-          value={options.find((option) => option.value === engine)?.label}
+          value={options.find((option) => option.value === normalizedEngine)?.label}
         />
         {'providerId' in engineDefinition && engineDefinition.providerId === 'deepseek' ? (
           <ProviderCredentialsLink providerId="deepseek" providerName="DeepSeek" />
@@ -62,7 +64,7 @@ export function OcrToolScreen() {
         }}
         open={open}
         options={options}
-        selectedValue={engine}
+        selectedValue={normalizedEngine}
         size="compact"
         title={t('plugins.builtinTools.ocr.engine')}
       />
