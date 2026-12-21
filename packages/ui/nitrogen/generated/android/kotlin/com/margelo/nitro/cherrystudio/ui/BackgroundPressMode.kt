@@ -17,7 +17,8 @@ import com.facebook.proguard.annotations.DoNotStrip
 @Keep
 enum class BackgroundPressMode(@DoNotStrip @Keep val value: Int) {
   BACKGROUND(0),
-  EXCLUSION(1);
+  DISMISS(1),
+  EXCLUSION(2);
 
   companion object
 }
