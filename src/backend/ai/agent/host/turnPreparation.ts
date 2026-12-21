@@ -1567,7 +1567,7 @@ function mentionsMiniApp(parts: readonly AgentInputPart[]) {
   return parts.some(
     (part) =>
       part.type === 'text' &&
-      /(?:mini\s*-?\s*app|\.miniapp|小程序)/i.test(
+      /(?:mini\s*-?\s*app|\.miniapp|小程序|看板|追踪器|小工具|仪表盘|planner|tracker|dashboard|widget)/i.test(
         part.text.replace(/```[\s\S]*?(?:```|$)|https?:\/\/\S+/gi, ' '),
       ),
   );

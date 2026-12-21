@@ -176,6 +176,25 @@ export type MiniAppNetworkFetchResponse = {
   body: string;
 };
 
+export type MiniAppHostCapabilityCategory = 'device' | 'web' | 'ai' | 'library';
+
+export type MiniAppHostCapabilitySummary = {
+  id: string;
+  category: MiniAppHostCapabilityCategory;
+  description: string;
+  inputSchema?: Record<string, unknown>;
+};
+
+export type MiniAppHostMcpToolSummary = {
+  serverId: string;
+  serverName: string;
+  pluginId?: string;
+  toolName: string;
+  displayName: string;
+  description: string;
+  inputSchema: unknown;
+};
+
 export type MiniAppCapabilityMethod =
   | 'app.getInfo'
   | 'app.getPermissions'
@@ -196,7 +215,11 @@ export type MiniAppCapabilityMethod =
   | 'network.fetch'
   | 'clipboard.read'
   | 'clipboard.write'
-  | 'notification.show';
+  | 'notification.show'
+  | 'host.getCapabilities'
+  | 'host.invoke'
+  | 'host.listMcpTools'
+  | 'host.callMcpTool';
 
 export type MiniAppBridgeIncomingMessage =
   | {
@@ -243,7 +266,12 @@ export type MiniAppBridgeOutgoingMessage =
   | {
       type: 'cherry:event';
       generation: number;
-      event: 'app.visibilityChange' | 'app.localeChange' | 'app.themeChange';
+      event:
+        | 'app.visibilityChange'
+        | 'app.localeChange'
+        | 'app.themeChange'
+        | 'app.topInsetChange'
+        | 'app.dockInsetChange';
       payload: unknown;
     };
 

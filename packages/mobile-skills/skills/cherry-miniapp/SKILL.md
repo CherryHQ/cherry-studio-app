@@ -62,16 +62,28 @@ Every method returns a Promise (except `cherry.on`, which returns an unsubscribe
 - `cherry.network.fetch({ url, method?, headers?, body? })` -> `{ status, headers, body }` (base64 body; HTTPS hosts declared in `manifest.network` only).
 - `cherry.clipboard`: `read()` -> `{ text }`, `write({ text })`.
 - `cherry.notification.show({ title, body? })`.
-- `cherry.on('app.visibilityChange', ({ visible }) => ...)` / `cherry.on('app.localeChange', ({ locale }) => ...)`.
+- `cherry.on('app.visibilityChange', ({ visible }) => ...)` / `cherry.on('app.localeChange', ({ locale }) => ...)` / `cherry.on('app.topInsetChange', ({ topInset }) => ...)` / `cherry.on('app.dockInsetChange', ({ dockInset }) => ...)`.
+
+### Existing App Capabilities (`window.cherry.host.*`) — Mobile Extension
+
+On Cherry Mobile, MiniApps can also call existing app capabilities safely without ever seeing API keys, OAuth tokens, or raw provider credentials (Desktop simply lacks `window.cherry.host`, so feature-detect `window.cherry.host` when cross-platform compatibility matters):
+
+- `cherry.host.getCapabilities()` -> lists available built-in tools (`calendar_*`, `reminder_*` on iOS, `health_*` on iOS, `location_get_current`, `web_search`, `web_fetch`, `translate`, `generate_image`, read-only `library_search_files` / `library_list_folders` / `library_read_file`) with their JSON schemas.
+- `cherry.host.invoke(capabilityId, args)` -> executes an allowed built-in tool.
+- Shorthands: `cherry.host.webSearch(args)`, `cherry.host.webFetch(args)`, `cherry.host.translate({ text, language? })`, `cherry.host.generateImage(args)`.
+- `cherry.host.listMcpTools()` -> lists enabled MCP servers and built-in plugins (Feishu, Notion, GitHub, Amap, DingTalk, WeCom, etc.) with credential fields stripped.
+- `cherry.host.callMcpTool({ serverId, toolName, args })` -> invokes an enabled MCP/plugin tool through the native host runtime.
 
 ## Theming & Mobile Ergonomics
 
 1. Include `<link rel="stylesheet" href="/__cherry/theme.css" />` in `<head>` and style with Cherry semantic tokens (`var(--background)`, `var(--foreground)`, `var(--card)`, `var(--primary)`, `var(--primary-foreground)`, `var(--muted)`, `var(--muted-foreground)`, `var(--border)`, `var(--destructive)`, `var(--success)`, `var(--warning)`, `var(--info)`). Both Light and Dark modes follow automatically.
-2. Design mobile-first responsive layouts (`min-height: 100dvh`, touch targets >= 44px, readable typography, safe-area bottom padding, no horizontal overflow on 375px viewports).
+2. Design mobile-first responsive layouts (`min-height: 100dvh`, touch targets >= 44px, readable typography, no horizontal overflow on 375px viewports). The WebView renders edge-to-edge under floating glass top capsule buttons and (when pinned) the bottom dock: full-bleed hero backgrounds may extend to `y = 0`, while top titles/controls should clear `var(--cherry-top-inset, env(safe-area-inset-top, 0px))` and bottom actions/content should clear `max(env(safe-area-inset-bottom, 0px), var(--cherry-dock-inset, 0px))`.
 3. Never rely on external CDN scripts, external fonts, or unguarded `fetch('https://...')` — the WebView enforces strict CSP (`connect-src 'none'`). Use pure vanilla HTML/CSS/JS and `window.cherry.*`.
 4. Always handle permission denials (`err.name === 'PermissionDenied'`) and AI unavailability (`!caps.available`) gracefully in the UI, and provide a Stop button wired to `cherry.ai.cancel(callId)` during streaming.
 5. Escape user or AI text safely (use `textContent` instead of raw `innerHTML` for untrusted text).
 
-## Packaging & Delivery
+## Editing Existing MiniApps & Delivery
+
+When updating an installed MiniApp, call `mini_app_read` first (with `appId`, or omit `appId` to list installed apps) to inspect its current files, `manifest.id`, and `storageKeys`. Keep the same `manifest.id`, bump `version`, and preserve existing `cherry.storage` key schemas so user data survives upgrades.
 
 Once the files are ready, call `mini_app_pack` with the complete `files` array (`manifest.json`, `index.html`, and any local `./` assets). The tool validates the manifest, generates the `.miniapp` archive, and renders an installable MiniApp card directly in chat.

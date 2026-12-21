@@ -134,7 +134,7 @@ html, body {
   -webkit-tap-highlight-color: transparent;
 }
 body {
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--cherry-dock-inset, 0px));
 }
 `;
 }

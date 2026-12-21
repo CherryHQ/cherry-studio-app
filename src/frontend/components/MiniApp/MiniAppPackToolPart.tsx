@@ -4,7 +4,13 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import {
+  useNavigationShellActions,
+  useNavigationShellLayout,
+} from '@/frontend/appShell/navigationShell/state';
 import { useBackendModule } from '@/frontend/data';
+import { useMiniApp } from '@/frontend/hooks/miniApps';
+import { toMiniAppDockTabId } from '@/shared/data/preference/preferenceSchema';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 import type { MiniAppPreview } from '@/shared/miniApp';
 
@@ -67,6 +73,8 @@ export function MiniAppPackToolPart({ part }: { part: MiniAppPackToolPartInput }
   const router = useRouter();
   const fileModule = useBackendModule('file');
   const miniApps = useBackendModule('miniApps');
+  const { pinnedTabs } = useNavigationShellLayout();
+  const { pinTabToDock, unpinTabFromDock } = useNavigationShellActions();
 
   const [preview, setPreview] = useState<MiniAppPreview | null>(null);
   const [resolvedUri, setResolvedUri] = useState<string | null>(null);
@@ -76,6 +84,10 @@ export function MiniAppPackToolPart({ part }: { part: MiniAppPackToolPartInput }
 
   const isRunning = part.state === 'input-streaming' || part.state === 'input-available';
   const packed = part.state === 'output-available' ? parsePackedOutput(part.output) : null;
+  const installedQuery = useMiniApp(packed?.manifest.id);
+  const installed = installedQuery.data ?? null;
+  const dockTabId = packed ? toMiniAppDockTabId(packed.manifest.id) : null;
+  const isPinnedToDock = dockTabId ? pinnedTabs.includes(dockTabId) : false;
   const errorMessage =
     part.errorText ??
     (isRecord(part.output) &&
@@ -140,7 +152,9 @@ export function MiniAppPackToolPart({ part }: { part: MiniAppPackToolPartInput }
         statusText={t('miniApps.tool.packing')}
         testID="miniapp-pack-tool-part"
         title={t('miniApps.tool.pack')}
-      />
+      >
+        {null}
+      </MessagePart.Tool>
     );
   }
 
@@ -165,7 +179,9 @@ export function MiniAppPackToolPart({ part }: { part: MiniAppPackToolPartInput }
         statusText={t('miniApps.tool.packed')}
         testID="miniapp-pack-tool-part"
         title={t('miniApps.tool.pack')}
-      />
+      >
+        {null}
+      </MessagePart.Tool>
     );
   }
 
@@ -195,6 +211,37 @@ export function MiniAppPackToolPart({ part }: { part: MiniAppPackToolPartInput }
             >
               {t('miniApps.install.previewAndInstall')}
             </Button>
+            {installed && dockTabId ? (
+              <>
+                <Button
+                  onPress={() =>
+                    router.push(
+                      isPinnedToDock
+                        ? {
+                            pathname: '/mini-apps/pinned/[appId]',
+                            params: { appId: installed.id },
+                          }
+                        : { pathname: '/mini-apps/[appId]', params: { appId: installed.id } },
+                    )
+                  }
+                  size="sm"
+                  variant="secondary"
+                >
+                  {t('miniApps.detail.open')}
+                </Button>
+                <Button
+                  onPress={() =>
+                    isPinnedToDock ? unpinTabFromDock(dockTabId) : pinTabToDock(dockTabId)
+                  }
+                  size="sm"
+                  variant="secondary"
+                >
+                  {isPinnedToDock
+                    ? t('miniApps.detail.unpinFromDock')
+                    : t('miniApps.detail.pinToDock')}
+                </Button>
+              </>
+            ) : null}
           </Inline>
         </ContentStack>
       </MessagePart.Tool>

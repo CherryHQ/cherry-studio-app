@@ -22,6 +22,7 @@ import {
 
 import type { FileMiniAppStore } from './FileMiniAppStore';
 import type { MiniAppAiRunner } from './miniAppAiRunner';
+import type { MiniAppHostCapabilityRunner } from './miniAppHostCapabilities';
 
 const FORBIDDEN_REQUEST_HEADERS = new Set([
   'host',
@@ -52,6 +53,7 @@ const NETWORK_RATE_WINDOW_MS = 60_000;
 export type MiniAppCapabilityDispatcherDeps = {
   store: FileMiniAppStore;
   aiRunner: MiniAppAiRunner;
+  hostCapabilities?: MiniAppHostCapabilityRunner;
   hostVersion: string;
   locale: () => string;
   now?: () => number;
@@ -68,6 +70,7 @@ export class MiniAppCapabilityDispatcher {
 
   cancelAppCalls(appId: string): void {
     this.deps.aiRunner.cancelAppCalls(appId);
+    this.deps.hostCapabilities?.cancelAppCalls(appId);
     const active = this.activeNetworkControllers.get(appId);
     if (!active) return;
     for (const controller of active) {
@@ -285,6 +288,57 @@ export class MiniAppCapabilityDispatcher {
         await host.showNotification({ title, ...(body ? { body } : {}) });
         return { ok: true };
       }
+
+      case 'host.getCapabilities': {
+        if (!this.deps.hostCapabilities) return [];
+        return this.deps.hostCapabilities.getCapabilities();
+      }
+
+      case 'host.invoke': {
+        if (!host.isForegroundVisible()) {
+          throw new MiniAppError(
+            'PermissionDenied',
+            'Host capability calls require the MiniApp to be visible in the foreground.',
+          );
+        }
+        if (!this.deps.hostCapabilities) {
+          throw new MiniAppError('Unavailable', 'Host capabilities are unavailable.');
+        }
+        const capabilityId = requireStringParam(params.capabilityId, 'capabilityId');
+        const args =
+          params.args && typeof params.args === 'object' && !Array.isArray(params.args)
+            ? (params.args as Record<string, unknown>)
+            : {};
+        return this.deps.hostCapabilities.invoke(record.id, capabilityId, args, signal);
+      }
+
+      case 'host.listMcpTools': {
+        if (!this.deps.hostCapabilities) return [];
+        return this.deps.hostCapabilities.listMcpTools(record.id, signal);
+      }
+
+      case 'host.callMcpTool': {
+        if (!host.isForegroundVisible()) {
+          throw new MiniAppError(
+            'PermissionDenied',
+            'MCP tool calls require the MiniApp to be visible in the foreground.',
+          );
+        }
+        if (!this.deps.hostCapabilities) {
+          throw new MiniAppError('Unavailable', 'MCP runtime is unavailable.');
+        }
+        const serverId = requireStringParam(params.serverId, 'serverId');
+        const toolName = requireStringParam(params.toolName, 'toolName');
+        const args =
+          params.args && typeof params.args === 'object' && !Array.isArray(params.args)
+            ? (params.args as Record<string, unknown>)
+            : undefined;
+        return this.deps.hostCapabilities.callMcpTool(
+          record.id,
+          { serverId, toolName, ...(args ? { args } : {}) },
+          signal,
+        );
+      }
     }
   }
 
@@ -396,7 +450,7 @@ export class MiniAppCapabilityDispatcher {
       const client = createHttpClient({
         baseUrl: parsed.origin,
         serviceName: 'MiniAppNetwork',
-        defaultTimeoutMs: MINI_APP_LIMITS.networkTimeoutMs,
+        timeoutMs: MINI_APP_LIMITS.networkTimeoutMs,
       });
       const path = `${parsed.pathname || '/'}${parsed.search}`;
       const baseOptions = {

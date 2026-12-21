@@ -1,6 +1,6 @@
 /** Frontend data entry points for the in-process backend contract. */
 
-export { BackendProvider, useBackendModule } from './BackendProvider';
+export { BackendProvider, useBackendModule, useOptionalBackendModule } from './BackendProvider';
 export { useApiClient } from './DataApiProvider';
 export {
   useBackgroundExecutionStatus,

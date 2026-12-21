@@ -29,9 +29,24 @@ changes.
     and attributes usage with `source.type = 'mini-app'`.
   - `miniAppCapabilities.ts`: Host-side permission, quota, rate-limit, foreground-visibility, and
     HTTPS SSRF enforcement (`isPublicWebUrl` + `manifest.network` allowlist).
+  - `miniAppHostCapabilities.ts`: Exposes existing mobile app capabilities via
+    `window.cherry.host.*` (device calendar/reminders/location/health, web search/fetch, translation,
+    image generation, read-only file library, and enabled MCP/built-in plugins) while stripping
+    internal endpoint URLs/connection keys and redacting secrets from returned errors so API keys
+    and credentials never reach MiniApp JS.
   - `createMiniAppModule.ts`: Exposed as `Backend.miniApps` via `createBackend.ts`.
-- **Authoring & UI**:
+- **Bottom-Bar Pinning & Authoring / UI**:
+  - `ui.navigation.pinned_tabs` accepts both static module IDs and `miniApp:<appId>` dock pins
+    (without modifying the sidebar). Tapping a pinned MiniApp opens `/mini-apps/pinned/[appId]`
+    with the floating bottom dock visible.
+  - The Runner renders `<WebSurface>` edge-to-edge from `y = 0` with CherryUI floating glass
+    capsule controls (`Surface` + `HeaderIconButton` + `ActionMenu`: leading back/drawer circle on
+    the left, `Edit with AI` + `More` pill on the right) and injects live `--cherry-top-inset` and
+    `--cherry-dock-inset` CSS variables via the bridge.
   - Built-in Skill `cherry-miniapp` in `packages/mobile-skills/skills/cherry-miniapp/SKILL.md`.
-  - Agent tool `mini_app_pack` in `src/backend/ai/agent/tools/miniAppPackTool.ts`.
+  - Agent tools `mini_app_pack` (`src/backend/ai/agent/tools/miniAppPackTool.ts`) and
+    `mini_app_read` (`src/backend/ai/agent/tools/miniAppReadTool.ts`) for conversational creation
+    and in-place iteration.
   - Shared install sheet & chat tool card in `src/frontend/components/MiniApp/`.
-  - Hub, Detail sheet, and fullscreen `<WebSurface>` runner in `src/frontend/features/miniApps/`.
+  - Hub, Detail sheet, and fullscreen/docked `<WebSurface>` runner (with permanent `Edit with AI`
+    action) in `src/frontend/features/miniApps/`.

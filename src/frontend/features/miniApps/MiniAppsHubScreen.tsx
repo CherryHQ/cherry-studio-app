@@ -307,6 +307,7 @@ export function MiniAppsHubScreen() {
       >
         <TextField invalid={Boolean(urlError)} label={t('miniApps.hub.manifestUrlLabel')}>
           <Input
+            accessibilityLabel={t('miniApps.hub.manifestUrlLabel')}
             autoCapitalize="none"
             autoCorrect={false}
             keyboardType="url"

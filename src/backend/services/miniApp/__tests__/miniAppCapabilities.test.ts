@@ -111,13 +111,13 @@ describe('MiniAppCapabilityDispatcher & MiniAppAiRunner', () => {
       models: {
         getById: async () =>
           ({
-            id: 'openai:gpt-4o',
+            id: 'openai::gpt-4o',
             capabilities: [MODEL_CAPABILITY.REASONING],
             contextWindow: 128_000,
           }) as never,
       },
       preference: {
-        get: async () => 'openai:gpt-4o',
+        get: async () => 'openai::gpt-4o',
       },
       locale: () => 'en-US',
     });

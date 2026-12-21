@@ -26,3 +26,8 @@ export {
   MiniAppCapabilityDispatcher,
   type MiniAppCapabilityDispatcherDeps,
 } from './miniAppCapabilities';
+export {
+  MiniAppHostCapabilityRunner,
+  redactMiniAppSecrets,
+  type MiniAppHostCapabilityExecutor,
+} from './miniAppHostCapabilities';

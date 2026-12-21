@@ -17,6 +17,7 @@ export default function MiniAppsStackLayout() {
         UNSTABLE_router={mainModuleStackRouterOverride}
       >
         <Stack.Screen name="index" options={appearance.moduleStack} />
+        <Stack.Screen name="pinned/[appId]" options={appearance.canvas} />
       </Stack>
     </NavRouteHeaderScope>
   );

@@ -12,12 +12,19 @@ export function BackendProvider({ backend, children }: BackendProviderProps) {
   return <BackendContext value={backend}>{children}</BackendContext>;
 }
 
-export function useBackendModule<TKey extends BackendModuleKey>(key: TKey): BackendModule<TKey> {
+export function useOptionalBackendModule<TKey extends BackendModuleKey>(
+  key: TKey,
+): BackendModule<TKey> | null {
   const backend = use(BackendContext);
+  return backend ? backend[key] : null;
+}
 
-  if (!backend) {
+export function useBackendModule<TKey extends BackendModuleKey>(key: TKey): BackendModule<TKey> {
+  const module = useOptionalBackendModule(key);
+
+  if (!module) {
     throw new Error('useBackendModule must be used within BackendProvider');
   }
 
-  return backend[key];
+  return module;
 }

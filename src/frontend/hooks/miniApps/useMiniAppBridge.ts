@@ -26,10 +26,14 @@ export function useMiniAppBridge({
   appId,
   colorScheme,
   locale,
+  topInset = 0,
+  dockInset = 0,
 }: {
   appId: string;
   colorScheme: 'light' | 'dark';
   locale: string;
+  topInset?: number;
+  dockInset?: number;
 }) {
   const miniApps = useBackendModule('miniApps');
   const { toast } = useToast();
@@ -69,6 +73,26 @@ export function useMiniAppBridge({
       payload: { locale },
     });
   }, [locale, sendToWebView]);
+
+  // Push live top floating-capsule inset changes without reloading.
+  useEffect(() => {
+    sendToWebView({
+      type: 'cherry:event',
+      generation: generationRef.current,
+      event: 'app.topInsetChange',
+      payload: { topInset },
+    });
+  }, [sendToWebView, topInset]);
+
+  // Push live bottom dock clearance changes without reloading.
+  useEffect(() => {
+    sendToWebView({
+      type: 'cherry:event',
+      generation: generationRef.current,
+      event: 'app.dockInsetChange',
+      payload: { dockInset },
+    });
+  }, [dockInset, sendToWebView]);
 
   // Mobile single-foreground lifecycle: backgrounding or leaving aborts in-flight AI/network calls.
   useEffect(() => {
@@ -198,9 +222,16 @@ export function useMiniAppBridge({
     [appId, miniApps, sendToWebView, t, toast],
   );
 
+  const [initialInsets] = useState(() => ({ top: topInset, dock: dockInset }));
   const injectedBeforeContentLoaded = useMemo(
-    () => buildMiniAppBridgeScript({ generation, colorScheme }),
-    [colorScheme, generation],
+    () =>
+      buildMiniAppBridgeScript({
+        generation,
+        colorScheme,
+        topInset: initialInsets.top,
+        dockInset: initialInsets.dock,
+      }),
+    [colorScheme, generation, initialInsets.dock, initialInsets.top],
   );
 
   return {

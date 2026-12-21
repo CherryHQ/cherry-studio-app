@@ -3,6 +3,8 @@ import type { MiniAppBridgeOutgoingMessage } from './types';
 export type MiniAppBridgeInitOptions = {
   generation: number;
   colorScheme: 'light' | 'dark';
+  topInset?: number;
+  dockInset?: number;
 };
 
 /**
@@ -14,6 +16,9 @@ export function buildMiniAppBridgeScript(options: MiniAppBridgeInitOptions): str
   const initJson = JSON.stringify({
     generation: options.generation,
     colorScheme: options.colorScheme,
+    topInset: typeof options.topInset === 'number' && options.topInset > 0 ? options.topInset : 0,
+    dockInset:
+      typeof options.dockInset === 'number' && options.dockInset > 0 ? options.dockInset : 0,
   });
 
   return `(function () {
@@ -21,6 +26,10 @@ export function buildMiniAppBridgeScript(options: MiniAppBridgeInitOptions): str
   Object.defineProperty(window, '__cherryMiniAppBridgeInstalled', { value: true, enumerable: false });
 
   var INIT = ${initJson};
+  if (document.documentElement) {
+    document.documentElement.style.setProperty('--cherry-top-inset', INIT.topInset + 'px');
+    document.documentElement.style.setProperty('--cherry-dock-inset', INIT.dockInset + 'px');
+  }
   var GENERATION = INIT.generation;
   var reqSeq = 0;
   var callSeq = 0;
@@ -77,6 +86,18 @@ export function buildMiniAppBridgeScript(options: MiniAppBridgeInitOptions): str
         var isDark = msg.payload.colorScheme === 'dark';
         if (document.documentElement) {
           document.documentElement.classList.toggle('dark', isDark);
+        }
+        return;
+      }
+      if (msg.event === 'app.topInsetChange' && msg.payload && typeof msg.payload.topInset === 'number') {
+        if (document.documentElement) {
+          document.documentElement.style.setProperty('--cherry-top-inset', Math.max(0, msg.payload.topInset) + 'px');
+        }
+        return;
+      }
+      if (msg.event === 'app.dockInsetChange' && msg.payload && typeof msg.payload.dockInset === 'number') {
+        if (document.documentElement) {
+          document.documentElement.style.setProperty('--cherry-dock-inset', Math.max(0, msg.payload.dockInset) + 'px');
         }
         return;
       }
@@ -180,6 +201,32 @@ export function buildMiniAppBridgeScript(options: MiniAppBridgeInitOptions): str
     notification: Object.freeze({
       show: function (input) {
         return invoke('notification.show', input || {});
+      },
+    }),
+    host: Object.freeze({
+      getCapabilities: function () {
+        return invoke('host.getCapabilities');
+      },
+      invoke: function (capabilityId, args) {
+        return invoke('host.invoke', { capabilityId: capabilityId, args: args || {} });
+      },
+      listMcpTools: function () {
+        return invoke('host.listMcpTools');
+      },
+      callMcpTool: function (input) {
+        return invoke('host.callMcpTool', input || {});
+      },
+      webSearch: function (args) {
+        return invoke('host.invoke', { capabilityId: 'web_search', args: args || {} });
+      },
+      webFetch: function (args) {
+        return invoke('host.invoke', { capabilityId: 'web_fetch', args: args || {} });
+      },
+      translate: function (args) {
+        return invoke('host.invoke', { capabilityId: 'translate', args: args || {} });
+      },
+      generateImage: function (args) {
+        return invoke('host.invoke', { capabilityId: 'generate_image', args: args || {} });
       },
     }),
     on: function (event, handler) {

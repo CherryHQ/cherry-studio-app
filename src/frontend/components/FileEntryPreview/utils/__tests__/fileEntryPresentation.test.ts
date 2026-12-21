@@ -41,13 +41,13 @@ describe('canPreviewDocument', () => {
     'application/vnd.openxmlformats-officedocument.presentationml.presentation',
     'APPLICATION/VND.OPENXMLFORMATS-OFFICEDOCUMENT.SPREADSHEETML.SHEET; charset=binary',
   ])('opens %s in the app', (mediaType) => {
-    expect(canPreviewDocument({ mediaType })).toBe(true);
+    expect(canPreviewDocument({ filename: 'file', mediaType })).toBe(true);
   });
 
   it.each(['application/msword', 'application/vnd.ms-excel', 'application/zip', 'image/png'])(
     'leaves %s to the system',
     (mediaType) => {
-      expect(canPreviewDocument({ mediaType })).toBe(false);
+      expect(canPreviewDocument({ filename: 'file', mediaType })).toBe(false);
     },
   );
 });

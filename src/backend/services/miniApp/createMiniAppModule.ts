@@ -39,9 +39,11 @@ import {
   type InspectedMiniAppArchive,
 } from './miniAppArchive';
 import { MiniAppCapabilityDispatcher } from './miniAppCapabilities';
+import type { MiniAppHostCapabilityRunner } from './miniAppHostCapabilities';
 
 export type MiniAppModuleDependencies = {
   ai: MiniAppAiRunnerDependencies;
+  hostCapabilities?: MiniAppHostCapabilityRunner;
   hostVersion: string;
   store?: FileMiniAppStore;
   now?: () => number;
@@ -69,7 +71,7 @@ async function defaultFetchJson(url: string, signal?: AbortSignal): Promise<unkn
   const client = createHttpClient({
     baseUrl: parsed.origin,
     serviceName: 'MiniAppDistribution',
-    defaultTimeoutMs: MINI_APP_LIMITS.networkTimeoutMs,
+    timeoutMs: MINI_APP_LIMITS.networkTimeoutMs,
   });
   const response = await client.request<unknown>({
     method: 'GET',
@@ -93,7 +95,7 @@ async function defaultFetchBytes(
   const client = createHttpClient({
     baseUrl: parsed.origin,
     serviceName: 'MiniAppDistribution',
-    defaultTimeoutMs: 60_000,
+    timeoutMs: 60_000,
   });
   const response = await client.request<ArrayBuffer>({
     method: 'GET',
@@ -114,6 +116,7 @@ export function createMiniAppModule(deps: MiniAppModuleDependencies): MiniAppMod
   const dispatcher = new MiniAppCapabilityDispatcher({
     store,
     aiRunner,
+    hostCapabilities: deps.hostCapabilities,
     hostVersion: deps.hostVersion,
     locale: deps.ai.locale,
     now: deps.now,
@@ -443,7 +446,8 @@ export function createMiniAppModule(deps: MiniAppModuleDependencies): MiniAppMod
     },
 
     subscribe(listener) {
-      return changes.event(listener);
+      const disposable = changes.event(listener);
+      return () => disposable.dispose();
     },
   };
 }

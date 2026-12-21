@@ -1,12 +1,12 @@
 import { useDockDragGesture } from '@cherrystudio/ui/components';
 import { use } from 'react';
 
-import type { NavigationPinTabId } from '@/shared/data/preference/preferenceSchema';
+import type { NavigationDockPinId } from '@/shared/data/preference/preferenceSchema';
 
 import { NavigationShellDragContext, useNavigationShellActions } from './state';
 
 export function usePinDragGesture(
-  id: NavigationPinTabId,
+  id: NavigationDockPinId,
   source: 'dock' | 'more',
   options?: { onArmedChange?: (armed: boolean) => void },
 ) {

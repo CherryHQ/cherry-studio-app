@@ -13,11 +13,16 @@ import * as Sharing from 'expo-sharing';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import {
+  useNavigationShellActions,
+  useNavigationShellLayout,
+} from '@/frontend/appShell/navigationShell/state';
 import { formatMiniAppPermissionLabel } from '@/frontend/components/MiniApp';
 import { ModelPickerDrawer } from '@/frontend/components/ModelPicker';
 import { useBackendModule } from '@/frontend/data';
 import { useMiniAppUsage } from '@/frontend/hooks/miniApps';
 import { formatByteSize } from '@/frontend/utils/skillFeedback';
+import { toMiniAppDockTabId } from '@/shared/data/preference/preferenceSchema';
 import {
   resolveLocalizedText,
   type MiniAppModelSlot,
@@ -44,6 +49,8 @@ export function MiniAppDetailSheet({
   const locale = i18n.resolvedLanguage ?? i18n.language;
   const { toast } = useToast();
   const miniApps = useBackendModule('miniApps');
+  const { pinnedTabs } = useNavigationShellLayout();
+  const { pinTabToDock, unpinTabFromDock } = useNavigationShellActions();
   const usageQuery = useMiniAppUsage(app?.id, open && Boolean(app));
 
   const [pickingSlot, setPickingSlot] = useState<MiniAppModelSlot | null>(null);
@@ -62,6 +69,16 @@ export function MiniAppDetailSheet({
   const appDescription = resolveLocalizedText(app.manifest.description, locale);
   const grantedSet = new Set<MiniAppPermissionLeaf>(app.grantedPermissions);
   const usage = usageQuery.data;
+  const dockTabId = toMiniAppDockTabId(app.id);
+  const isPinnedToDock = pinnedTabs.includes(dockTabId);
+
+  const handleToggleDockPin = () => {
+    if (isPinnedToDock) {
+      unpinTabFromDock(dockTabId);
+    } else {
+      pinTabToDock(dockTabId);
+    }
+  };
 
   const handleTogglePin = async () => {
     setBusy(true);
@@ -128,6 +145,9 @@ export function MiniAppDetailSheet({
         toast.show({ label: t('miniApps.detail.dataCleared'), variant: 'success' });
       } else {
         await miniApps.uninstall(app.id);
+        if (isPinnedToDock) {
+          unpinTabFromDock(dockTabId);
+        }
         onClose();
         onUninstalled?.(app.id);
         toast.show({ label: t('miniApps.detail.uninstalled'), variant: 'success' });
@@ -155,6 +175,9 @@ export function MiniAppDetailSheet({
             <Inline align="center" gap="compact" wrap>
               <Badge label={`v${app.manifest.version}`} />
               {app.pinned ? <Badge label={t('miniApps.detail.pinned')} tone="positive" /> : null}
+              {isPinnedToDock ? (
+                <Badge label={t('miniApps.detail.pinnedToDock')} tone="positive" />
+              ) : null}
             </Inline>
             <Typography.Caption format="code">{app.id}</Typography.Caption>
             {appDescription ? (
@@ -176,6 +199,14 @@ export function MiniAppDetailSheet({
             ) : null}
             <Button disabled={busy} onPress={() => void handleTogglePin()} variant="secondary">
               {app.pinned ? t('miniApps.detail.unpin') : t('miniApps.detail.pin')}
+            </Button>
+            <Button
+              disabled={busy}
+              onPress={handleToggleDockPin}
+              testID="miniapp-detail-dock-pin"
+              variant="secondary"
+            >
+              {isPinnedToDock ? t('miniApps.detail.unpinFromDock') : t('miniApps.detail.pinToDock')}
             </Button>
             <Button disabled={busy} onPress={() => void handleExport()} variant="secondary">
               {t('miniApps.detail.export')}
@@ -279,7 +310,7 @@ export function MiniAppDetailSheet({
         modelType="text"
         onClose={() => setPickingSlot(null)}
         onSelect={(item) => {
-          if (pickingSlot) void handleSelectSlotModel(pickingSlot, item.id);
+          if (pickingSlot) void handleSelectSlotModel(pickingSlot, item.modelId);
         }}
         open={pickingSlot !== null}
         selectedModelId={

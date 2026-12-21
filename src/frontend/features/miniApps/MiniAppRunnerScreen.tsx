@@ -1,8 +1,11 @@
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
-import SlidersHorizontalIcon from '@cherrystudio/app-icons/icons/sliders-horizontal';
+import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
 import {
   Button,
   ContentState,
+  FloatingWebBanner,
+  FloatingWebChrome,
+  type MenuItem,
   RecoveryNotice,
   SurfaceStatusBar,
   WebSurface,
@@ -13,36 +16,45 @@ import { useProductColorScheme } from '@cherrystudio/ui/utils';
 import { useQuery as useTanStackQuery } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { RouteHeader } from '@/frontend/appShell/header';
+import { useRouteHeaderLeadingAction } from '@/frontend/appShell/header';
 import { chatHref, createChatComposerHandoff } from '@/frontend/appShell/navigation/chat';
+import { useRootNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
 import { useApiClient, useBackendModule } from '@/frontend/data';
-import { useMiniApp } from '@/frontend/hooks/miniApps';
+import { useMiniApp, useMiniAppBridge } from '@/frontend/hooks/miniApps';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import { resolveLocalizedText } from '@/shared/miniApp';
 
-import { useMiniAppBridge } from './hooks/useMiniAppBridge';
 import { MiniAppDetailSheet } from './MiniAppDetailSheet';
 
 const ORIGIN_WHITELIST = ['*'];
 const MINI_APP_BASE_URL = 'https://miniapp.cherry.local/';
+const FLOATING_BAR_TOP_GAP = 8;
+const FLOATING_BAR_CLEARANCE = 56;
 
 function isAllowedMiniAppNavigation(url: string): boolean {
   return url === 'about:blank' || url.startsWith(MINI_APP_BASE_URL) || url.startsWith('data:');
 }
 
-export function MiniAppRunnerScreen() {
+export function MiniAppRunnerScreen({ docked = false }: { docked?: boolean } = {}) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? i18n.language;
   const colorScheme = useProductColorScheme();
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const { toast } = useToast();
   const api = useApiClient();
   const miniApps = useBackendModule('miniApps');
+  const leadingAction = useRouteHeaderLeadingAction();
+  const dockClearance = useRootNavigationDockClearance();
   const params = useLocalSearchParams<{ appId?: string | string[] }>();
   const appId = getSingleRouteParam(params.appId);
+
+  const floatingTop = insets.top + FLOATING_BAR_TOP_GAP;
+  const topInset = insets.top + FLOATING_BAR_CLEARANCE;
 
   const appQuery = useMiniApp(appId);
   const app = appQuery.data ?? null;
@@ -52,6 +64,8 @@ export function MiniAppRunnerScreen() {
     appId: appId ?? '',
     colorScheme,
     locale,
+    topInset,
+    dockInset: docked ? dockClearance : 0,
   });
 
   const documentQuery = useTanStackQuery({
@@ -98,25 +112,46 @@ export function MiniAppRunnerScreen() {
     }
   };
 
-  const rightActions = useMemo(
+  const handleEditWithAi = useCallback(async () => {
+    if (!appId) return;
+    try {
+      const response = await api.get('/agents', { query: { limit: 1 } });
+      const agentId = response.items[0]?.id;
+      if (!agentId) {
+        router.push('/agents');
+        return;
+      }
+      router.push(
+        chatHref({
+          kind: 'draft',
+          agentId,
+          composerHandoff: createChatComposerHandoff({
+            attachments: [],
+            draft: t('miniApps.runner.editPrompt', {
+              name: title,
+              appId,
+            }),
+          }),
+        }),
+      );
+    } catch {
+      toast.show({ label: t('miniApps.error.actionFailed'), variant: 'danger' });
+    }
+  }, [api, appId, router, t, title, toast]);
+
+  const menuItems = useMemo<MenuItem[]>(
     () => [
       {
-        accessibilityLabel: t('miniApps.runner.reload'),
-        icon: RefreshCwIcon,
-        key: 'miniapp-reload',
+        id: 'reload',
+        label: t('miniApps.runner.reload'),
         onPress: bridge.reload,
-        testID: 'miniapp-runner-reload',
-        type: 'icon' as const,
       },
       ...(app
         ? [
             {
-              accessibilityLabel: t('miniApps.detail.manage'),
-              icon: SlidersHorizontalIcon,
-              key: 'miniapp-manage',
+              id: 'manage',
+              label: t('miniApps.detail.manage'),
               onPress: () => setDetailOpen(true),
-              testID: 'miniapp-runner-manage',
-              type: 'icon' as const,
             },
           ]
         : []),
@@ -124,14 +159,55 @@ export function MiniAppRunnerScreen() {
     [app, bridge.reload, t],
   );
 
+  const leadingIconAction = leadingAction?.type === 'icon' ? leadingAction : undefined;
+
+  const floatingChrome = (
+    <FloatingWebChrome
+      fallbackAction={{
+        accessibilityLabel: t('miniApps.runner.reload'),
+        icon: RefreshCwIcon,
+        onPress: bridge.reload,
+        testID: 'miniapp-runner-reload',
+      }}
+      leadingAction={
+        leadingIconAction
+          ? {
+              accessibilityLabel: leadingIconAction.accessibilityLabel,
+              icon: leadingIconAction.icon,
+              onPress: leadingIconAction.onPress,
+              testID: leadingIconAction.testID,
+            }
+          : undefined
+      }
+      menuItems={app ? menuItems : undefined}
+      menuLabel={t('miniApps.detail.manage')}
+      menuTestID="miniapp-runner-more"
+      primaryAction={
+        app
+          ? {
+              accessibilityLabel: t('miniApps.runner.editWithAi'),
+              icon: SparklesIcon,
+              onPress: () => void handleEditWithAi(),
+              testID: 'miniapp-runner-edit-ai',
+            }
+          : undefined
+      }
+      testID="miniapp-runner-floating-chrome"
+      topOffset={floatingTop}
+    />
+  );
+
   if (!appId) {
     return (
-      <PageContainer flex gutter="none" surface="background">
-        <RouteHeader title={t('miniApps.title')} />
-        <StateRegion placement="center" spacing="panel">
-          <ContentState.Error title={t('miniApps.error.notFound')} />
-        </StateRegion>
-      </PageContainer>
+      <>
+        <SurfaceStatusBar />
+        <PageContainer flex gutter="none" surface="background">
+          <StateRegion placement="center" spacing="panel">
+            <ContentState.Error title={t('miniApps.error.notFound')} />
+          </StateRegion>
+          {floatingChrome}
+        </PageContainer>
+      </>
     );
   }
 
@@ -139,10 +215,53 @@ export function MiniAppRunnerScreen() {
     <>
       <SurfaceStatusBar />
       <PageContainer flex gutter="none" surface="background">
-        <RouteHeader rightActions={rightActions} title={title} />
+        {appQuery.isPending || documentQuery.isPending ? (
+          <StateRegion placement="center" spacing="panel">
+            <ContentState.Loading title={t('miniApps.runner.loading')} />
+          </StateRegion>
+        ) : !app ? (
+          <StateRegion placement="center" spacing="panel">
+            <ContentState.Error title={t('miniApps.error.notFound')} />
+          </StateRegion>
+        ) : documentQuery.isError || !documentQuery.data ? (
+          <StateRegion placement="center" spacing="panel">
+            <ContentState.Error
+              primaryAction={{
+                children: t('common.retry'),
+                onPress: bridge.reload,
+              }}
+              title={t('miniApps.error.loadFailed')}
+            />
+          </StateRegion>
+        ) : (
+          <PageContainer flex gutter="none">
+            <WebSurface
+              key={`${app.id}:${bridge.generation}`}
+              ref={bridge.webViewRef}
+              allowFileAccess={false}
+              allowFileAccessFromFileURLs={false}
+              allowUniversalAccessFromFileURLs={false}
+              contentMode="mobile"
+              incognito
+              injectedJavaScriptBeforeContentLoaded={bridge.injectedBeforeContentLoaded}
+              javaScriptCanOpenWindowsAutomatically={false}
+              onContentProcessDidTerminate={bridge.reload}
+              onMessage={bridge.handleMessage}
+              onRenderProcessGone={bridge.reload}
+              onShouldStartLoadWithRequest={({ url }) => isAllowedMiniAppNavigation(url)}
+              originWhitelist={ORIGIN_WHITELIST}
+              sharedCookiesEnabled={false}
+              source={{
+                baseUrl: MINI_APP_BASE_URL,
+                html: documentQuery.data.html,
+              }}
+              thirdPartyCookiesEnabled={false}
+            />
+          </PageContainer>
+        )}
 
         {bridge.runtimeError ? (
-          <PageContainer gutter="page">
+          <FloatingWebBanner topOffset={topInset}>
             <RecoveryNotice
               actions={
                 <Inline gap="compact">
@@ -173,59 +292,16 @@ export function MiniAppRunnerScreen() {
               tone="error"
               variant="card"
             />
-          </PageContainer>
+          </FloatingWebBanner>
         ) : null}
 
-        {appQuery.isPending || documentQuery.isPending ? (
-          <StateRegion placement="center" spacing="panel">
-            <ContentState.Loading title={t('miniApps.runner.loading')} />
-          </StateRegion>
-        ) : !app ? (
-          <StateRegion placement="center" spacing="panel">
-            <ContentState.Error title={t('miniApps.error.notFound')} />
-          </StateRegion>
-        ) : documentQuery.isError || !documentQuery.data ? (
-          <StateRegion placement="center" spacing="panel">
-            <ContentState.Error
-              primaryAction={{
-                children: t('common.retry'),
-                onPress: bridge.reload,
-              }}
-              title={t('miniApps.error.loadFailed')}
-            />
-          </StateRegion>
-        ) : (
-          <PageContainer flex gutter="none" safeArea="bottom">
-            <WebSurface
-              key={`${app.id}:${bridge.generation}`}
-              ref={bridge.webViewRef}
-              allowFileAccess={false}
-              allowFileAccessFromFileURLs={false}
-              allowUniversalAccessFromFileURLs={false}
-              contentMode="mobile"
-              incognito
-              injectedJavaScriptBeforeContentLoaded={bridge.injectedBeforeContentLoaded}
-              javaScriptCanOpenWindowsAutomatically={false}
-              onContentProcessDidTerminate={bridge.reload}
-              onMessage={bridge.handleMessage}
-              onRenderProcessGone={bridge.reload}
-              onShouldStartLoadWithRequest={({ url }) => isAllowedMiniAppNavigation(url)}
-              originWhitelist={ORIGIN_WHITELIST}
-              sharedCookiesEnabled={false}
-              source={{
-                baseUrl: MINI_APP_BASE_URL,
-                html: documentQuery.data.html,
-              }}
-              thirdPartyCookiesEnabled={false}
-            />
-          </PageContainer>
-        )}
+        {floatingChrome}
       </PageContainer>
 
       <MiniAppDetailSheet
         app={app}
         onClose={() => setDetailOpen(false)}
-        onUninstalled={() => router.back()}
+        onUninstalled={() => (docked ? router.navigate('/') : router.back())}
         open={detailOpen}
       />
     </>
