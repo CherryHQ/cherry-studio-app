@@ -10,13 +10,15 @@ import {
   createOrderedUuid,
 } from '@/backend/data/db/schemas';
 import type { PreferenceService } from '@/backend/data/PreferenceService';
-import { AgentService } from '@/backend/data/services/AgentService';
+import type { AgentService } from '@/backend/data/services/AgentService';
 import { FileEntryService } from '@/backend/data/services/FileEntryService';
 import { writeAgentSessionMessagePartsByIdTx } from '@/backend/data/services/utils/agentSessionMessageParts';
+import { createAgentData } from '@/backend/services/agents/agentData';
 import { downloadFile, FileDownloadError } from '@/backend/services/download';
 import { discardInternalEntries } from '@/backend/services/file/fileStorage';
 import { importManagedFile } from '@/backend/services/file/importManagedFile';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
+import type { CloudState } from '@/shared/contracts/cloud';
 import {
   DeepseekImportError,
   type DeepseekImportModule,
@@ -103,10 +105,13 @@ export class DeepseekImportRuntime implements DeepseekImportModule {
   constructor(
     private readonly dbService: DbService,
     preference: PreferenceService,
-    options?: { retryDelayMs?: (attempt: number, retryAfterMs?: number) => number | null },
+    options?: {
+      cloudState?: () => CloudState;
+      retryDelayMs?: (attempt: number, retryAfterMs?: number) => number | null;
+    },
   ) {
     this.files = new FileEntryService(dbService);
-    this.agents = new AgentService(dbService, preference);
+    this.agents = createAgentData(dbService, preference, options?.cloudState);
     this.retryDelayMs = options?.retryDelayMs ?? defaultDownloadRetryDelayMs;
   }
 

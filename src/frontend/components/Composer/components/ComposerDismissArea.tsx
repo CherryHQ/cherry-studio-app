@@ -27,6 +27,7 @@ export function ComposerDismissArea({
       accessibilityElementsHidden={isExpanded}
       importantForAccessibility={isExpanded ? 'no-hide-descendants' : 'auto'}
       disabled={disabled || !isEditing || isExpanded}
+      mode="dismiss"
       onPress={dismissInput}
       testID={testID}
     >

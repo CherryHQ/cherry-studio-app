@@ -153,6 +153,22 @@ it('retains a failed toggle for retry and releases it after a successful refresh
   ]);
 });
 
+it('saves a valid emoji avatar and ignores invalid avatar strings', async () => {
+  mockSetAgentAvatar.mockReset();
+  mockSetAgentAvatar.mockResolvedValue(undefined);
+  await render([]);
+
+  await act(async () => {
+    snapshot.saveField('avatar', 'not-an-emoji');
+  });
+  expect(mockSetAgentAvatar).not.toHaveBeenCalled();
+
+  await act(async () => {
+    snapshot.saveField('avatar', '🚀');
+  });
+  expect(mockSetAgentAvatar).toHaveBeenCalledWith('agent-1', { emoji: '🚀' });
+});
+
 function skill(id: string, isEnabled: boolean): SkillListItem {
   return { id, binding: { isEnabled } } as SkillListItem;
 }

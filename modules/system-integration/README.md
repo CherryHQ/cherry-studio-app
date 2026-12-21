@@ -84,3 +84,13 @@ These changes require a rebuilt development client; source checks do not establi
 
 Apple references: [long-running tasks](https://developer.apple.com/documentation/backgroundtasks/performing-long-running-tasks-on-ios-and-ipados),
 [asynchronous submission](https://developer.apple.com/documentation/backgroundtasks/bgtaskscheduler/submittaskrequest(_:completionhandler:)).
+
+## Android haptic motor capability probe
+
+`getHapticsMotorCapability` (implemented in `HapticsCapability.kt` and queried safely via
+`getNativeHapticsMotorTier` in `haptics.ts`) classifies the device vibrator into `'linear'`,
+`'rotor'`, or `'none'` using `Vibrator.hasVibrator()` and API-gated
+`Vibrator.areAllPrimitivesSupported(...)` checks (`PRIMITIVE_CLICK`, `PRIMITIVE_TICK`, and on API
+31+ `PRIMITIVE_LOW_TICK`). When an older native development client omits this method,
+`getNativeHapticsMotorTier()` returns `null` so `@cherrystudio/ui/haptics` degrades conservatively
+to `'rotor'`. See [Hardware-Tiered Interaction Haptics System](../../docs/references/haptics-system.md).

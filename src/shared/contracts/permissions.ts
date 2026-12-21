@@ -1,3 +1,5 @@
+import type { NotificationPermissionStatusLike } from '@/shared/notifications/notificationPermission';
+
 import { HEALTH_DATA_TYPES, type HealthDataType } from './health';
 
 export { HEALTH_DATA_TYPES, type HealthDataType } from './health';
@@ -48,6 +50,10 @@ export interface PermissionsModule {
   requestLocalNetworkAccess(signal?: AbortSignal): Promise<void>;
   /** Android versions before API 33 do not require a notification runtime permission. */
   requestAndroidNotificationAccess(signal?: AbortSignal): Promise<boolean>;
+  /** Explicit user request, including a retry when the system allows one. */
+  requestNotificationPermission(signal?: AbortSignal): Promise<NotificationPermissionStatusLike>;
+  /** Legacy Android public Downloads writer only. */
+  requestLegacyDownloadWriteAccess(signal?: AbortSignal): Promise<boolean>;
   /** Cancellation skips queued and subsequent prompts; an open system sheet must still settle. */
   request(
     scopes: readonly DevicePermissionScope[],

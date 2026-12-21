@@ -7,6 +7,7 @@ import {
   traceErrorAttributes,
 } from '@/backend/utils/diagnosticTrace';
 import { AiFailureReasonSchema } from '@/shared/contracts/aiFailure';
+import type { DiagnosticEventContext } from '@/shared/data/types/diagnostics';
 import { TraceSpanRecordSchema } from '@/shared/data/types/trace';
 import { readKnownAiFinishReason } from '@/shared/utils/aiFailure';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
@@ -342,6 +343,14 @@ export function projectDiagnosticLog(record: Record<string, unknown>) {
         ? projectRepetition(record.repetition, record.timestamp)
         : undefined,
   };
+}
+
+/** Compare revalidated log context only. Unattributed events have no profile, even on local. */
+export function matchesDiagnosticLogProfile(
+  environment: DiagnosticEventContext | undefined,
+  profileId: string,
+): boolean {
+  return environment?.profileId === profileId;
 }
 
 /** Only the documented request metadata crosses the archive boundary. */

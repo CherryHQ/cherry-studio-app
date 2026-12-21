@@ -80,6 +80,7 @@ export type ParsedCliArgs = {
   full: boolean;
   cache: boolean;
   noTests: boolean;
+  contractsOnly: boolean;
   json: boolean;
   dryRun: boolean;
   githubOutputs: boolean;
@@ -94,6 +95,7 @@ export type SubprocessCommand = {
 
 type NonImportMappingRule = {
   description: string;
+  patchPackages?: readonly string[];
   matches: (filePath: string) => boolean;
   tests: readonly string[];
 };
@@ -170,25 +172,149 @@ const ROOT_JEST_RELATED_FILES = new Set([
   'index.ts',
 ]);
 
+function patchRule(packages: string[], tests: string[]): NonImportMappingRule {
+  const prefixes = packages.map((name) => `patches/${name.replace('/', '__')}@`);
+  return {
+    description: `${packages.join(' / ')} patch`,
+    patchPackages: packages,
+    matches: (filePath) =>
+      filePath.endsWith('.patch') && prefixes.some((prefix) => filePath.startsWith(prefix)),
+    tests,
+  };
+}
+
 export const NON_IMPORT_AI_RUNTIME_RULES: readonly NonImportMappingRule[] = [
+  patchRule(
+    ['@ai-sdk/bytedance'],
+    ['packages/ai-runtime/src/provider/__tests__/bytedanceImagePatch.test.ts'],
+  ),
+  patchRule(
+    ['@ai-sdk/google'],
+    ['packages/ai-runtime/src/provider/__tests__/googleImageRoutingPatch.test.ts'],
+  ),
+  patchRule(
+    ['@ai-sdk/openai'],
+    ['packages/ai-runtime/src/provider/__tests__/openaiImageUrlPatch.test.ts'],
+  ),
+  patchRule(
+    ['@ai-sdk/openai-compatible'],
+    ['packages/ai-runtime/src/utils/__tests__/image-request-routing.test.ts'],
+  ),
+  patchRule(
+    ['ai'],
+    ['packages/ai-runtime/src/provider/custom/__tests__/dashscopeTransport.test.ts'],
+  ),
+];
+
+const ANDROID_BACKGROUND_TESTS = [
+  'src/backend/services/backgroundActivity/__tests__/androidBackgroundNativePatch.test.ts',
+];
+
+// Keep ordinary PRs on exact, deterministic suites. Reuse the local mappings so the
+// planner and the worker cannot disagree on which contract a changed file owns.
+const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
   {
-    description: '@ai-sdk/bytedance patch',
-    matches: (filePath) => filePath.startsWith('patches/@ai-sdk__bytedance@'),
-    tests: ['packages/ai-runtime/src/provider/__tests__/bytedanceImagePatch.test.ts'],
+    description: 'Oxlint boundary and CherryUI config',
+    matches: (filePath) =>
+      filePath === 'oxlint.config.mts' ||
+      (filePath.startsWith('scripts/oxlint/') && !isTestPath(filePath)),
+    tests: [
+      'scripts/__tests__/architectureBoundaries.test.ts',
+      'scripts/__tests__/cherryUiPlugin.test.ts',
+      'scripts/oxlint/__tests__/cherryUiPlugin.test.ts',
+    ],
   },
   {
-    description: '@ai-sdk/google patch',
-    matches: (filePath) => filePath.startsWith('patches/@ai-sdk__google@'),
-    tests: ['packages/ai-runtime/src/provider/__tests__/googleImageRoutingPatch.test.ts'],
+    description: 'SQLite migration and Drizzle schema equivalence',
+    matches: (file) =>
+      isMigrationInput(file) || /^src\/backend\/data\/db\/schemas\/[^/]+\.ts$/.test(file),
+    tests: ['src/backend/data/db/__tests__/schemaSqlEquivalence.test.ts'],
+  },
+  patchRule(
+    ['@legendapp/list'],
+    [
+      'scripts/__tests__/legendListDragCancelPatch.test.ts',
+      'src/frontend/components/Message/list/__tests__/legendListDragCancel.test.tsx',
+    ],
+  ),
+  patchRule(
+    ['@openrouter/ai-sdk-provider'],
+    [
+      'scripts/__tests__/openRouterImagePatch.test.ts',
+      'scripts/__tests__/patchReapplication.test.ts',
+    ],
+  ),
+  patchRule(
+    ['@react-native-masked-view/masked-view', 'expo', 'expo-widgets'],
+    [
+      'scripts/__tests__/nativePlatformPatches.test.ts',
+      'scripts/__tests__/patchReapplication.test.ts',
+    ],
+  ),
+  patchRule(
+    ['react-native-reanimated'],
+    [
+      'scripts/__tests__/reanimatedRefPatch.test.ts',
+      'scripts/__tests__/patchReapplication.test.ts',
+    ],
+  ),
+  {
+    description: 'Check selection and CI wiring',
+    matches: (file) =>
+      file === 'scripts/changedChecks.ts' || file === '.github/workflows/pr-ci.yml',
+    tests: ['scripts/__tests__/changedChecks.test.ts'],
   },
   {
-    description: '@ai-sdk/openai patch',
-    matches: (filePath) => filePath.startsWith('patches/@ai-sdk__openai@'),
-    tests: ['packages/ai-runtime/src/provider/__tests__/openaiImageUrlPatch.test.ts'],
+    description: 'iOS share extension prebuild',
+    matches: (file) =>
+      file === 'scripts/withSystemIntegration.js' ||
+      /^modules\/system-integration\/ios\/(?:Core|ShareExtension)\/.+\.swift$/.test(file),
+    tests: ['scripts/__tests__/shareExtensionSources.test.ts'],
+  },
+  {
+    description: 'HealthKit authorization lifecycle',
+    matches: (file) => file === 'modules/health-access/ios/HealthAccessModule.swift',
+    tests: ['modules/health-access/__tests__/authorizationPresenter.test.ts'],
+  },
+  patchRule(['react-native-background-actions'], ANDROID_BACKGROUND_TESTS),
+  {
+    description: 'Android background notifications',
+    matches: (file) =>
+      [
+        'modules/system-integration/android/src/main/AndroidManifest.xml',
+        'modules/system-integration/android/src/main/java/expo/modules/systemintegration/BackgroundTaskActions.kt',
+        'modules/system-integration/android/src/main/java/expo/modules/systemintegration/BackgroundExecution.kt',
+        'src/backend/services/backgroundActivity/AndroidBackgroundActivityRuntime.ts',
+      ].includes(file),
+    tests: ANDROID_BACKGROUND_TESTS,
+  },
+  {
+    description: 'Android diagnostics and audio lifecycle',
+    matches: (file) =>
+      file ===
+        'modules/diagnostics/android/src/main/java/expo/modules/diagnostics/DiagnosticsModule.kt' ||
+      file ===
+        'modules/voice-input/android/src/main/java/expo/modules/voiceinput/VoiceInputModule.kt',
+    tests: ['scripts/__tests__/androidNativeWork.test.ts'],
+  },
+  {
+    description: 'Agent runtime contracts',
+    matches: (file) =>
+      /^src\/backend\/ai\/agent\/runtime\/(?:runtimeSchemas|types|toolResults)\.ts$/.test(file),
+    tests: ['src/backend/ai/agent/runtime/__tests__/runtimeContracts.test.ts'],
+  },
+  {
+    description: 'BackgroundPressView native gesture mode contract',
+    matches: (file) =>
+      file === 'packages/ui/ios/background-press-view.swift' ||
+      file ===
+        'packages/ui/android/src/main/java/com/margelo/nitro/cherrystudio/ui/background-press-view.kt',
+    tests: ['packages/ui/src/components/background-press/__tests__/background-press.test.tsx'],
   },
 ];
 
 export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
+  ...APP_CONTRACT_RULES,
   {
     description: 'Bundled mobile Skill content and executable examples',
     matches: (filePath) => filePath.startsWith('packages/mobile-skills/skills/'),
@@ -290,15 +416,23 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
       ].includes(filePath),
     tests: ['src/backend/services/voice/__tests__/speechPlaybackNativeContract.test.ts'],
   },
-  {
-    description: 'accounts-portal patch',
-    matches: (filePath) => filePath.startsWith('patches/@cherryinternal__accounts-portal@'),
-    tests: ['scripts/__tests__/accountsPortalIdentityTokens.test.ts'],
-  },
-  {
-    description: 'react-native-enriched-markdown patch',
-    matches: (filePath) => filePath.startsWith('patches/react-native-enriched-markdown@'),
-    tests: [
+  patchRule(
+    ['@ai-sdk/openai-compatible', 'ai'],
+    ['src/backend/ai/__tests__/behavior/AiService.generateImage.test.ts'],
+  ),
+  patchRule(['expo-router'], ['src/frontend/appShell/header/__tests__/toolbarSpacerPatch.test.ts']),
+  patchRule(
+    ['react-native-keyboard-controller'],
+    [
+      'src/frontend/components/Message/list/__tests__/chatComposerInset.test.ts',
+      'src/frontend/components/Message/list/__tests__/chatKeyboardAndroid.test.ts',
+    ],
+  ),
+  patchRule(['react-native-quick-crypto'], ['scripts/__tests__/nativeDownloadCache.test.ts']),
+  patchRule(['react-native-webrtc'], ['scripts/__tests__/webRtcAndroidPackage.test.ts']),
+  patchRule(
+    ['react-native-enriched-markdown'],
+    [
       'scripts/__tests__/enrichedMarkdownAccessibility.test.ts',
       'scripts/__tests__/enrichedMarkdownAtomicLinks.test.ts',
       'scripts/__tests__/enrichedMarkdownInlineMath.test.ts',
@@ -312,147 +446,106 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
       'packages/ui/src/components/composer/__tests__/paste-input-native-patch.test.ts',
       'packages/ui/src/components/markdown-text/__tests__/markdown-native-patch.test.ts',
     ],
-  },
-  {
-    description: 'react-native-screens patch',
-    matches: (filePath) => filePath.startsWith('patches/react-native-screens@'),
-    tests: [
+  ),
+  patchRule(
+    ['react-native-screens'],
+    [
       'scripts/__tests__/androidWindowCompatibility.test.ts',
       'src/frontend/appShell/header/__tests__/reactNativeScreensPatch.test.ts',
       'src/frontend/appShell/header/__tests__/toolbarSpacerPatch.test.ts',
     ],
-  },
-  {
-    description: 'react-native patch',
-    matches: (filePath) => filePath.startsWith('patches/react-native@'),
-    tests: [
+  ),
+  patchRule(
+    ['react-native'],
+    [
       'scripts/__tests__/reactNativeRendererShutdown.test.ts',
       'scripts/__tests__/reactNativeTextCache.test.ts',
       'src/bootstrap/preboot/__tests__/abortSignal.test.ts',
     ],
-  },
-  {
-    description: 'expo-modules-core patch',
-    matches: (filePath) => filePath.startsWith('patches/expo-modules-core@'),
-    tests: [
+  ),
+  patchRule(
+    ['expo-modules-core'],
+    [
       'scripts/__tests__/expoFilePermissions.test.ts',
       'scripts/__tests__/expoModulesCoreSwiftCompatibility.test.ts',
     ],
-  },
-  {
-    description: 'react-native-skia patch',
-    matches: (filePath) => filePath.startsWith('patches/@shopify__react-native-skia@'),
-    tests: [
+  ),
+  patchRule(
+    ['@shopify/react-native-skia'],
+    [
       'scripts/__tests__/skiaCompilerMemory.test.ts',
       'scripts/__tests__/skiaViewScreenshotPatch.test.ts',
     ],
-  },
-  {
-    description: 'sherpa-onnx patch',
-    matches: (filePath) => filePath.startsWith('patches/@siteed__sherpa-onnx.rn@'),
-    tests: ['scripts/__tests__/sherpaPrebuiltCache.test.ts'],
-  },
-  {
-    description: 'nitro-modules / nitrogen patch',
-    matches: (filePath) =>
-      filePath.startsWith('patches/react-native-nitro-modules@') ||
-      filePath.startsWith('patches/nitrogen@'),
-    tests: [
+  ),
+  patchRule(['@siteed/sherpa-onnx.rn'], ['scripts/__tests__/sherpaPrebuiltCache.test.ts']),
+  patchRule(
+    ['react-native-nitro-modules', 'nitrogen'],
+    [
       'scripts/__tests__/nitroIosCompatibility.test.ts',
       'packages/ui/src/components/menu/__tests__/nitro-view-props-patch.test.ts',
     ],
-  },
-  {
-    description: 'react-native-gesture-handler patch',
-    matches: (filePath) => filePath.startsWith('patches/react-native-gesture-handler@'),
-    tests: ['scripts/__tests__/gestureHandlerPressablePatch.test.ts'],
-  },
-  {
-    description: 'metro / metro-runtime patch',
-    matches: (filePath) =>
-      filePath.startsWith('patches/metro@') || filePath.startsWith('patches/metro-runtime@'),
-    tests: ['scripts/__tests__/metroPackageExports.test.ts'],
-  },
-  {
-    description: 'uniwind patch',
-    matches: (filePath) => filePath.startsWith('patches/uniwind@'),
-    tests: ['scripts/__tests__/uniwindAssetRegistry.test.ts'],
-  },
-  {
-    description: 'expo-quick-look patch',
-    matches: (filePath) => filePath.startsWith('patches/@magrinj__expo-quick-look@'),
-    tests: ['packages/ui/src/components/file-preview/__tests__/open-file.test.ts'],
-  },
-  {
-    description: 'expo-paste-input patch',
-    matches: (filePath) => filePath.startsWith('patches/expo-paste-input@'),
-    tests: ['packages/ui/src/components/composer/__tests__/paste-input-native-patch.test.ts'],
-  },
-  {
-    description: 'react-native-streamdown patch',
-    matches: (filePath) => filePath.startsWith('patches/react-native-streamdown@'),
-    tests: ['packages/ui/src/components/markdown-text/__tests__/streamdown-patch.test.tsx'],
-  },
-  {
-    description: 'chord patch',
-    matches: (filePath) => filePath.startsWith('patches/@earendil-works__chord@'),
-    tests: ['src/backend/ai/agent/runtime/pi/__tests__/piChordPatch.test.ts'],
-  },
-  {
-    description: 'pi-* patch',
-    matches: (filePath) => filePath.startsWith('patches/@earendil-works__pi-'),
-    tests: [
+  ),
+  patchRule(
+    ['react-native-gesture-handler'],
+    ['scripts/__tests__/gestureHandlerPressablePatch.test.ts'],
+  ),
+  patchRule(
+    ['@noble/hashes', 'metro', 'metro-runtime', 'multiformats'],
+    ['scripts/__tests__/metroPackageExports.test.ts'],
+  ),
+  patchRule(['uniwind'], ['scripts/__tests__/uniwindAssetRegistry.test.ts']),
+  patchRule(
+    ['@magrinj/expo-quick-look'],
+    ['packages/ui/src/components/file-preview/__tests__/open-file.test.ts'],
+  ),
+  patchRule(
+    ['expo-paste-input'],
+    ['packages/ui/src/components/composer/__tests__/paste-input-native-patch.test.ts'],
+  ),
+  patchRule(
+    ['react-native-streamdown'],
+    ['packages/ui/src/components/markdown-text/__tests__/streamdown-patch.test.tsx'],
+  ),
+  patchRule(
+    ['@earendil-works/chord'],
+    ['src/backend/ai/agent/runtime/pi/__tests__/piChordPatch.test.ts'],
+  ),
+  patchRule(
+    ['@earendil-works/pi-ai', '@earendil-works/pi-codemode', '@earendil-works/pi-durable'],
+    [
       'src/backend/ai/agent/runtime/pi/__tests__/piReactNativePatches.test.ts',
       'src/backend/ai/agent/runtime/pi/__tests__/piToolSearch.test.ts',
     ],
-  },
-  {
-    description: 'vertex-sdk patch',
-    matches: (filePath) => filePath.startsWith('patches/@anthropic-ai__vertex-sdk@'),
-    tests: ['src/backend/ai/agent/runtime/pi/__tests__/piVertexNative.test.ts'],
-  },
-  {
-    description: 'drizzle-orm patch',
-    matches: (filePath) => filePath.startsWith('patches/drizzle-orm@'),
-    tests: ['src/backend/data/db/__tests__/drizzleExpoSessionPatch.test.ts'],
-  },
-  {
-    description: 'react-native-background-actions patch',
-    matches: (filePath) => filePath.startsWith('patches/react-native-background-actions@'),
-    tests: [
-      'src/backend/services/backgroundActivity/__tests__/androidBackgroundNativePatch.test.ts',
-    ],
-  },
-  {
-    description: 'react-native-anydoc patch',
-    matches: (filePath) => filePath.startsWith('patches/react-native-anydoc@'),
-    tests: ['src/backend/services/file/__tests__/anydocNativePatch.test.ts'],
-  },
-  {
-    description: 'react-native-file-hash patch',
-    matches: (filePath) => filePath.startsWith('patches/@preeternal__react-native-file-hash@'),
-    tests: ['src/backend/services/file/__tests__/fileHashNativePatch.test.ts'],
-  },
-  {
-    description: 'expo-calendar patch',
-    matches: (filePath) => filePath.startsWith('patches/expo-calendar@'),
-    tests: ['src/backend/services/permissions/__tests__/calendarNativePatch.test.ts'],
-  },
-  {
-    description: 'expo-app-metrics patch',
-    matches: (filePath) => filePath.startsWith('patches/expo-app-metrics@'),
-    tests: ['src/frontend/appShell/observability/__tests__/configureObserve.test.ts'],
-  },
-  {
-    description: 'expo-observe patch',
-    matches: (filePath) => filePath.startsWith('patches/expo-observe@'),
-    tests: ['src/frontend/appShell/observability/__tests__/observeNativePatch.test.ts'],
-  },
-  {
-    description: 'react-native-drawer-layout patch',
-    matches: (filePath) => filePath.startsWith('patches/react-native-drawer-layout@'),
-    tests: ['src/frontend/appShell/sidebar/__tests__/drawerNativePatch.test.ts'],
-  },
+  ),
+  patchRule(
+    ['@anthropic-ai/vertex-sdk', '@google/genai'],
+    ['src/backend/ai/agent/runtime/pi/__tests__/piVertexNative.test.ts'],
+  ),
+  patchRule(['drizzle-orm'], ['src/backend/data/db/__tests__/drizzleExpoSessionPatch.test.ts']),
+  patchRule(
+    ['react-native-anydoc'],
+    ['src/backend/services/file/__tests__/anydocNativePatch.test.ts'],
+  ),
+  patchRule(
+    ['@preeternal/react-native-file-hash'],
+    ['src/backend/services/file/__tests__/fileHashNativePatch.test.ts'],
+  ),
+  patchRule(
+    ['expo-calendar'],
+    ['src/backend/services/permissions/__tests__/calendarNativePatch.test.ts'],
+  ),
+  patchRule(
+    ['expo-app-metrics'],
+    ['src/frontend/appShell/observability/__tests__/configureObserve.test.ts'],
+  ),
+  patchRule(
+    ['expo-observe'],
+    ['src/frontend/appShell/observability/__tests__/observeNativePatch.test.ts'],
+  ),
+  patchRule(
+    ['react-native-drawer-layout'],
+    ['src/frontend/appShell/sidebar/__tests__/drawerNativePatch.test.ts'],
+  ),
   {
     description: 'database migrations',
     matches: isMigrationInput,
@@ -480,17 +573,6 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
       'scripts/__tests__/reactNativeTextCache.test.ts',
       'src/backend/services/permissions/__tests__/androidPhotoPermissions.test.ts',
       'src/bootstrap/__tests__/voiceConfiguration.test.ts',
-    ],
-  },
-  {
-    description: 'Oxlint boundary and CherryUI config',
-    matches: (filePath) =>
-      filePath === 'oxlint.config.mts' ||
-      (filePath.startsWith('scripts/oxlint/') && !isTestPath(filePath)),
-    tests: [
-      'scripts/__tests__/architectureBoundaries.test.ts',
-      'scripts/__tests__/cherryUiPlugin.test.ts',
-      'scripts/oxlint/__tests__/cherryUiPlugin.test.ts',
     ],
   },
   {
@@ -883,12 +965,29 @@ function cherryUiAdapterSuites(rootDir: string): string[] {
   return splitNullSeparatedPaths(result.stdout).filter(isAppJestRelatedTarget);
 }
 
+function selectAppContracts(paths: string[]): string[] {
+  const all = paths.some((file) => APP_JEST_FULL_FILES.has(file));
+  const tests = new Set<string>();
+  for (const rule of APP_CONTRACT_RULES) {
+    if (all || paths.some((file) => rule.matches(file) || rule.tests.includes(file))) {
+      for (const suite of rule.tests) tests.add(suite);
+    }
+  }
+  // Include removed and newly registered patches, even before a package has a mapping.
+  if (paths.some((file) => file.startsWith('patches/') && file.endsWith('.patch'))) {
+    tests.add('scripts/__tests__/changedChecks.test.ts');
+    tests.add('scripts/__tests__/patchReapplication.test.ts');
+  }
+  return [...tests].sort();
+}
+
 export function planChangedChecks(
   rawFiles: readonly ChangedFile[],
   options: {
     rootDir?: string;
     full?: boolean;
     noTests?: boolean;
+    contractsOnly?: boolean;
     fallbackReasons?: readonly string[];
   } = {},
 ): ChangedChecksPlan {
@@ -910,6 +1009,9 @@ export function planChangedChecks(
     fullReasons.push(reason);
   }
   const forcedFull = fullReasons.length > 0;
+  // A missing baseline retains the existing full-plan fallback for every worker.
+  const contractsOnly = options.contractsOnly && !forcedFull;
+  const skipRelated = noTests || contractsOnly;
 
   const globalDepsTriggers = paths.filter((p) => GLOBAL_BOTH_FULL_FILES.has(p));
   for (const trigger of globalDepsTriggers) {
@@ -919,7 +1021,7 @@ export function planChangedChecks(
   const aiRuntimeTriggers = paths.filter(
     (p) => !GLOBAL_BOTH_FULL_FILES.has(p) && AI_RUNTIME_VITEST_FULL_FILES.has(p),
   );
-  if (!noTests) {
+  if (!skipRelated) {
     for (const trigger of aiRuntimeTriggers) {
       fullReasons.push(`ai-runtime test config changed: ${trigger}`);
     }
@@ -928,7 +1030,7 @@ export function planChangedChecks(
   const appTriggers = paths.filter(
     (p) => !GLOBAL_BOTH_FULL_FILES.has(p) && APP_JEST_FULL_FILES.has(p),
   );
-  if (!noTests) {
+  if (!skipRelated) {
     for (const trigger of appTriggers) {
       fullReasons.push(`app Jest config changed: ${trigger}`);
     }
@@ -955,7 +1057,7 @@ export function planChangedChecks(
       !isTestPath(file.path),
   );
   if (
-    !noTests &&
+    !skipRelated &&
     deletedAiRuntimeSource &&
     !forcedFull &&
     globalDepsTriggers.length === 0 &&
@@ -971,7 +1073,7 @@ export function planChangedChecks(
     deletedAiRuntimeSource;
 
   let aiRuntimePlan: ChangedChecksPlan['tests']['aiRuntime'];
-  if (noTests) {
+  if (skipRelated) {
     aiRuntimePlan = { mode: 'skip', targets: [], explicitTests: [] };
   } else if (aiRuntimeFull) {
     aiRuntimePlan = { mode: 'full', targets: [], explicitTests: [] };
@@ -995,6 +1097,20 @@ export function planChangedChecks(
   let appPlan: ChangedChecksPlan['tests']['app'];
   if (noTests) {
     appPlan = { mode: 'skip', relatedTargets: [], explicitTests: [] };
+  } else if (contractsOnly) {
+    const explicitTests = selectAppContracts(paths);
+    if (options.rootDir) {
+      for (const suite of explicitTests) {
+        if (!existsSync(path.join(options.rootDir, suite))) {
+          throw new Error(`Missing required contract suite: ${suite}`);
+        }
+      }
+    }
+    appPlan = {
+      mode: explicitTests.length ? 'incremental' : 'skip',
+      relatedTargets: [],
+      explicitTests,
+    };
   } else if (appFull) {
     appPlan = { mode: 'full', relatedTargets: [], explicitTests: [] };
   } else {
@@ -1510,6 +1626,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
   let full = false;
   let cache = false;
   let noTests = false;
+  let contractsOnly = false;
   let json = false;
   let dryRun = false;
   let githubOutputs = false;
@@ -1520,6 +1637,8 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
       full = true;
     } else if (arg === '--cache') {
       cache = true;
+    } else if (arg === '--contracts-only') {
+      contractsOnly = true;
     } else if (arg === '--no-tests') {
       noTests = true;
     } else if (arg === '--json') {
@@ -1553,11 +1672,15 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
 
   if (!command) {
     throw new Error(
-      'Usage: node scripts/changedChecks.ts <plan|test|typecheck|lint|all> [--base <ref>] [--head <ref>] [--full] [--cache] [--no-tests] [--json] [--dry-run] [--github-outputs]',
+      'Usage: node scripts/changedChecks.ts <plan|test|typecheck|lint|all> [--base <ref>] [--head <ref>] [--full] [--cache] [--no-tests | --contracts-only] [--json] [--dry-run] [--github-outputs]',
     );
   }
 
-  return { command, base, head, full, cache, noTests, json, dryRun, githubOutputs };
+  if (contractsOnly && (noTests || full)) {
+    throw new Error('--contracts-only cannot be combined with --no-tests or --full');
+  }
+
+  return { command, base, head, full, cache, noTests, contractsOnly, json, dryRun, githubOutputs };
 }
 
 function executeSubprocess(step: SubprocessCommand, rootDir: string, dryRun: boolean): number {
@@ -1597,6 +1720,7 @@ export function runCli(argv: readonly string[], rootDir = defaultRepoRoot()): nu
     rootDir,
     full: parsed.full || collected.fallbackFull,
     noTests: parsed.noTests,
+    contractsOnly: parsed.contractsOnly,
     fallbackReasons: collected.fallbackReasons,
   });
 

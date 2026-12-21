@@ -181,3 +181,12 @@ test.each(['ui.chat.background', 'ui.sidebar.background'] as const)(
     expect(INHERITABLE_PREFERENCE_KEYS).not.toContain(key);
   },
 );
+
+test('haptics toggle defaults on, inherits across new profiles, and stays device-local on restore', () => {
+  const key = 'ui.haptics.enabled';
+  expect(isPreferenceKey(key)).toBe(true);
+  expect(getPreferenceKeys()).toContain(key);
+  expect(getDefaultValue(key)).toBe(true);
+  expect(INHERITABLE_PREFERENCE_KEYS).toContain(key);
+  expect(DEVICE_LOCAL_PREFERENCE_KEYS).toContain(key);
+});

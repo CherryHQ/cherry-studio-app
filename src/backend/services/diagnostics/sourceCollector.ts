@@ -4,10 +4,14 @@ import type { TraceDiagnosticSnapshot } from '@/backend/utils/diagnosticTrace';
 
 import { getNativeDiagnostics } from '../../../../modules/diagnostics';
 import { diagnosticDirectory, LOG_NAME, yieldToRuntime } from './diagnosticFiles';
-import { projectDiagnosticLog, projectDiagnosticTrace } from './diagnosticMetadata';
+import {
+  matchesDiagnosticLogProfile,
+  projectDiagnosticLog,
+  projectDiagnosticTrace,
+} from './diagnosticMetadata';
 import type {
   DiagnosticFileSourceKind,
-  DiagnosticTimeRange,
+  DiagnosticSourceScope,
   SourceCandidate,
   SourceCollection,
   StagedSource,
@@ -89,7 +93,7 @@ function concatenate(parts: Uint8Array[], size: number): Uint8Array {
 export function projectDiagnosticLine(
   line: RawLine,
   kind: DiagnosticFileSourceKind,
-  range: DiagnosticTimeRange,
+  scope: DiagnosticSourceScope,
 ) {
   if (line.tooLarge || !line.data) return 'malformed' as const;
   try {
@@ -101,9 +105,11 @@ export function projectDiagnosticLine(
           : undefined
         : projectDiagnosticTrace(value);
     if (!record) return 'malformed' as const;
+    if (kind === 'logs' && !matchesDiagnosticLogProfile(record.environment, scope.profileId))
+      return undefined;
     const timestamp =
       'timestamp' in record ? Date.parse(record.timestamp) : (record.endedAt ?? record.startedAt);
-    if (timestamp < range.fromMs || timestamp > range.toMs) return undefined;
+    if (timestamp < scope.fromMs || timestamp > scope.toMs) return undefined;
     return { timestamp, data: new TextEncoder().encode(`${JSON.stringify(record)}\n`) };
   } catch {
     return 'malformed' as const;
@@ -111,7 +117,7 @@ export function projectDiagnosticLine(
 }
 
 export async function collectDiagnosticSources(
-  range: DiagnosticTimeRange,
+  scope: DiagnosticSourceScope,
   signal?: AbortSignal,
   snapshot?: TraceDiagnosticSnapshot,
 ): Promise<SourceCollection> {
@@ -143,7 +149,7 @@ export async function collectDiagnosticSources(
       let malformedLineCount = 0;
       let latestAt = 0;
       for await (const line of readRawLines(file, identity.size, signal)) {
-        const projected = projectDiagnosticLine(line, kind, range);
+        const projected = projectDiagnosticLine(line, kind, scope);
         if (projected === 'malformed') {
           malformedLineCount += 1;
           continue;
@@ -188,7 +194,7 @@ export function sourceStats(candidates: readonly SourceCandidate[]) {
 
 export async function stageSourceCandidate(
   candidate: SourceCandidate,
-  range: DiagnosticTimeRange,
+  scope: DiagnosticSourceScope,
   destination: File,
   signal?: AbortSignal,
 ): Promise<StagedSource> {
@@ -206,7 +212,7 @@ export async function stageSourceCandidate(
   let malformedLineCount = 0;
   try {
     for await (const line of readRawLines(source, candidate.identity.size, signal)) {
-      const projected = projectDiagnosticLine(line, candidate.kind, range);
+      const projected = projectDiagnosticLine(line, candidate.kind, scope);
       if (projected === 'malformed') {
         malformedLineCount += 1;
         continue;

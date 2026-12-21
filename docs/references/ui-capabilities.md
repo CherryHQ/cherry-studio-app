@@ -28,17 +28,18 @@ exports. See the [package manifest](../../packages/ui/package.json) for other en
 | Route, drawer, toolbar and peer navigation | `NavigationFrame`, `Drawer`, `Toolbar`, `NavigationDock`, `ShortcutGrid`, `Tabs` |
 | Catalog, grouped directory, dense choices or identities | `Catalog`, `DirectoryList`, `CompactList`, `IdentityList` |
 | Theme samples and photo placement at conversation or drawer width | `ThemeChoices`, `ConversationPreview`, `SidebarPreview` |
-| Editable identity, animated Cherry IP avatar, glass mirror frame, floating name pill, preset picker, brand mark or status ring | `IdentityAvatar`, `CherryIpAvatar`, `AvatarMirror`, `AvatarNamePill`, `AvatarPresetPickerSheet`, `BrandAvatar`, `AvatarRing` |
+| Editable identity, animated Cherry IP avatar, mobile motion avatar, glass mirror frame, floating name pill, preset picker, brand mark or status ring | `IdentityAvatar`, `CherryIpAvatar`, `MotionAvatar`, `AvatarMirror`, `AvatarNamePill`, `AvatarPresetPickerSheet`, `BrandAvatar`, `AvatarRing` |
 | Animated multi-stage Agent creation wizard hero, entry, working, and result views | `AgentCreation` |
 | Conversation history, answer branches and selection | `TranscriptList`, `AnswerCarousel`, `TranscriptSelection` |
 | Message content and live task status | `MessageBubble`, `MessagePart`, `MarkdownText`, `TaskCard` |
 | Draft, attachments, queued sends and failed runs | `Composer`, `AttachmentTray`, `InputQueue`, `ComposerNotice` |
 | Dictation, voice feedback and playback | `RecordingControl`, `VoiceVisualizer`, `PlaybackBar` |
 | Browse files, select folders or read documents | `FileCollection`, `FileTree`, `DocumentReader`, `FilePreview` |
-| Still image, zoom, annotation or crop | `Image`, `ZoomableImage`, `AnnotatedImage`, `ImageEditor` |
+| Still image, zoom, annotation or crop | `Image`, `AttachmentImage`, `ZoomableImage`, `AnnotatedImage`, `ImageEditor` |
+| Inline answer (`InteractionCard.Inline`) or vector illustration | `InteractionCard`, `Drawing` |
 | Media grid, lineage or focused editing | `Gallery`, `MediaBoard`, `MediaWorkspace`, `MediaToolbar` |
 | First launch, sign-in, verification and startup | `FirstUse`, `SignInPage`, `Verification`, `ProgressPage` |
-| Usage trends, composition or a single limit | `Analytics`, `BarChart`, `LineChart`, `CapacityMeter` |
+| Usage trends, composition or a single limit | `Analytics`, `BarChart`, `LineChart`, `CapacityMeter`, `StorageBreakdownBar` |
 | Bounded screenshot with tap reticle or directed swipe in display coordinates | `GestureTargetPreview` |
 | Notice, restore pill or interactive preview card anchored above the composer | `FloatingPreviewDock` |
 
@@ -73,7 +74,7 @@ keep hit testing on the outer target and scale the content. Keep gesture-specifi
 
 | Use case | Public exports |
 | --- | --- |
-| Stack vertically or wrap horizontally | `ContentStack`, `Inline` |
+| Stack, wrap or adapt columns to available width and text size | `ContentStack`, `Inline`, `AdaptiveGrid` |
 | Page gutters, card padding and numeric spacing for a native host | `PageContainer`, `CardContainer`, `layoutSpacing` |
 | Centered column or measuring an existing container | `ReadingFrame`, `CONTENT_WIDTH_CLASSES`, `layoutWidths`, `useLayoutWidth` |
 | Scrolling page, keyboard-aware form or persistent actions | `ScrollPage`, `KeyboardForm`, `PageFooter`, `SelectionFooter` |
@@ -117,9 +118,11 @@ directly to `entering`, `exiting` or `layout`. Chaining modifiers mutates the sh
 
 | Use case | Public exports |
 | --- | --- |
-| Trigger a semantic intent or call a named effect directly | `triggerHaptic`, `haptics` |
+| Trigger a semantic intent, call a named cue directly, or cancel an in-flight rhythm | `triggerHaptic`, `haptics`, `cancelHaptics` |
+| Synchronize the user haptic toggle from app shell or inspect resolved actuator capability | `setHapticsEnabled`, `isHapticsEnabled`, `getHapticsHardwareTier` |
 
-Trigger feedback when the action commits. Reserve success, warning and error for confirmed outcomes.
+Trigger feedback when the action commits. Hardware tiering adapts intents to linear actuators and
+rotor motors automatically; see [Hardware-Tiered Interaction Haptics System](./haptics-system.md).
 
 ## Utilities
 

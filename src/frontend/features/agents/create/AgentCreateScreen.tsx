@@ -171,6 +171,14 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
     }));
   }, []);
 
+  const handleSelectEmoji = useCallback((emoji: string) => {
+    setDraft((current) => ({
+      ...current,
+      avatar: emoji,
+      avatarUri: null,
+    }));
+  }, []);
+
   const handleAvatarPickError = useCallback(
     (error: unknown) => {
       logger.error('Failed to pick an agent avatar', error as Error);
@@ -467,6 +475,7 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
         currentAvatarUri={draft.avatarUri}
         onClose={() => setIsAvatarPickerOpen(false)}
         onImagePickError={handleAvatarPickError}
+        onSelectEmoji={handleSelectEmoji}
         onSelectImage={handleSelectImage}
         onSelectPreset={handleSelectPreset}
         open={isAvatarPickerOpen}

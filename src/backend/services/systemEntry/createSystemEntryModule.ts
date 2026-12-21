@@ -1,3 +1,4 @@
+import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import type {
   PendingSystemShare,
   SystemAction,
@@ -109,11 +110,13 @@ export function createSystemEntryModule(dependencies: Dependencies): {
         settle = resolve;
       }),
     };
-    claims.add(claim);
-    publishReceiving();
     try {
+      storageMutationGate.assertWritable();
+      claims.add(claim);
+      publishReceiving();
       const files = await dependencies.importFiles(entry, controller.signal);
       controller.signal.throwIfAborted();
+      storageMutationGate.assertWritable();
       // Staging has no further role once every attachment belongs to the library.
       await native!.completeEntry(entry.id);
       return { kind: 'share.receive', text: entry.text, files };
@@ -123,9 +126,8 @@ export function createSystemEntryModule(dependencies: Dependencies): {
       await native!.releaseEntry(entry.id).catch(() => {});
       throw new Error('System share import failed');
     } finally {
-      claims.delete(claim);
-      publishReceiving();
       settle();
+      if (claims.delete(claim)) publishReceiving();
     }
   }
 

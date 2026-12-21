@@ -500,7 +500,7 @@ export function BottomTabBarLoupe<TValue extends string>({
       if (!target || target.disabled) return;
       setScrubHoveredValue((current) => {
         if (current !== target.value) {
-          haptics.selection();
+          haptics.selection({ continuous: true });
         }
         return target.value;
       });

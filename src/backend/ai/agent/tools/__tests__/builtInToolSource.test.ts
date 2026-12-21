@@ -1827,7 +1827,13 @@ function paintingModel(): ConfiguredPaintingModel {
       modelId: 'gpt-image-1',
       name: 'Image',
       capabilities: ['image-generation'],
-      imageGeneration: { modes: { generate: { supports: {} } } },
+      imageGeneration: {
+        modes: {
+          generate: {
+            supports: { background: { type: 'enum', options: ['opaque', 'transparent'] } },
+          },
+        },
+      },
       supportsStreaming: false,
       isEnabled: true,
       isHidden: false,

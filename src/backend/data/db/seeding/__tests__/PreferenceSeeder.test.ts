@@ -32,7 +32,7 @@ function database(initial: Record<string, unknown> = {}) {
     values,
     select: db.select,
     service: {
-      getDb: () => db,
+      withReadDb: (run: (reader: typeof db) => Promise<unknown>) => run(db),
       withWriteTx: (run: (tx: typeof db) => Promise<void>) => run(db),
     } as unknown as DbService,
   };

@@ -24,7 +24,9 @@
         "exclude": [
           "@cherrystudio/ai-runtime",
           "@cherrystudio/app-icons",
+          "@cherrystudio/avatar-motion",
           "@cherrystudio/cherry-avatar",
+          "@cherrystudio/cloud-signing",
           "@cherrystudio/crash-reporting",
           "@cherrystudio/design-tokens",
           "@cherrystudio/device-location",
@@ -40,6 +42,7 @@
           "@cherrystudio/mobile-skills",
           "@cherrystudio/pdf-text-extractor",
           "@cherrystudio/phone-control",
+          "@cherrystudio/ssh",
           "@cherrystudio/store-billing",
           "@cherrystudio/system-integration",
           "@cherrystudio/ui",
@@ -47,6 +50,7 @@
           "@cherrystudio/voice-input",
           "app-update",
           "backup-storage",
+          "relay-socket",
           "remote-discovery"
         ]
       }
@@ -132,6 +136,7 @@
     "@cherrystudio/ai-sdk-provider": "0.1.15",
     "@cherrystudio/analytics-client": "^1.4.0",
     "@cherrystudio/app-icons": "workspace:*",
+    "@cherrystudio/avatar-motion": "workspace:*",
     "@cherrystudio/cherry-avatar": "0.1.0",
     "@cherrystudio/design-tokens": "workspace:*",
     "@cherrystudio/mobile-skills": "workspace:*",

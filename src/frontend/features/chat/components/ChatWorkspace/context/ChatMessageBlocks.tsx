@@ -1,5 +1,4 @@
-import type { MarkdownBlockRenderer } from '@cherrystudio/ui/components';
-import { normalizeLatexDelimiters, splitMarkdownBlocks } from '@cherrystudio/ui/markdown';
+import { Typography, type MarkdownBlockRenderer } from '@cherrystudio/ui/components';
 import {
   createContext,
   lazy,
@@ -10,27 +9,28 @@ import {
   useState,
   type PropsWithChildren,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import {
   MessageBlockContext,
   type MessageBlockFactory,
   type MessageListItem,
-  partitionMessageParts,
 } from '@/frontend/components/Message';
+import {
+  answerBlocks,
+  cardScope,
+  interruptedSummary,
+} from '@/frontend/components/Message/interactive/text';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 
 import type { CardHost } from '../../GenerativeUI';
 import { CardLoading } from '../../GenerativeUI/CardLoading';
 import { getMessageTokenUsage } from '../utils/messageUsage';
 import { useAssistantMessageActions } from './AssistantMessageActionsProvider';
+import { cardMedia, type HistoryStore } from './CardMedia';
 
 const pending = <CardLoading />;
 const Card = lazy(async () => ({ default: (await import('../../GenerativeUI')).GenerativeUI }));
-
-type HistoryStore = {
-  read: () => readonly MessageListItem[];
-  subscribe: (listener: () => void) => () => void;
-};
 
 const emptyHistory: readonly MessageListItem[] = [];
 const emptyHistoryStore: HistoryStore = {
@@ -62,10 +62,6 @@ function createHistoryStore(initial: readonly MessageListItem[]) {
   };
 }
 
-function scope(sessionId: string, messageId: string, partKey: string, blockKey: string) {
-  return JSON.stringify([sessionId, messageId, partKey, blockKey]);
-}
-
 // Use only the preceding answer on the active branch. Ambiguous or unavailable
 // history cannot establish the target of an incremental edit.
 export function previousCard(
@@ -78,24 +74,23 @@ export function previousCard(
   const previous = messages[index - 2];
   if (previous.role !== 'assistant' || previous.status !== 'success' || previous.imageGeneration)
     return;
-  const { body } = partitionMessageParts(previous.data.parts ?? []);
-  const cards = body.flatMap(({ part }, i) => {
-    if (part.type !== 'text' || !part.text.toLowerCase().includes('openui-lang')) return [];
-    const parts = splitMarkdownBlocks(normalizeLatexDelimiters(part.text), false, {
-      'openui-lang': true,
-    });
-    return parts.flatMap((block) =>
-      block.kind === 'block'
-        ? [
-            {
-              scope: scope(sessionId, previous.id, 'answer:' + i, block.key),
-              source: block.source,
-            },
-          ]
+  const cards = answerBlocks(previous.data.parts ?? []).flatMap(({ partKey, blocks }) =>
+    blocks.flatMap((block) =>
+      block.kind === 'block' && !block.pending
+        ? [{ scope: cardScope(sessionId, previous.id, partKey, block.key), source: block.source }]
         : [],
-    );
-  });
+    ),
+  );
   return cards.length === 1 ? cards[0] : undefined;
+}
+
+function IncompleteAnswer({ source }: { source: string }) {
+  const { t } = useTranslation();
+  return (
+    <Typography.Description>
+      {interruptedSummary(source, t('chat.interactive.incomplete'))}
+    </Typography.Description>
+  );
 }
 
 function NativeCard({
@@ -113,6 +108,7 @@ function NativeCard({
   const { copyAssistantMessage, shareAssistantMessage } = useAssistantMessageActions();
   const host = useMemo<CardHost>(
     () => ({
+      ...cardMedia(history, messageId),
       open: (url) => void openExternalUrl(url),
       share: () => shareAssistantMessage({ messageId }),
       copy: async (text) => {
@@ -139,7 +135,12 @@ function NativeCard({
     [copyAssistantMessage, history, messageId, sessionId, shareAssistantMessage],
   );
   return (
-    <Card {...block} host={host} scope={scope(sessionId, messageId, partKey, block.blockKey)} />
+    <Card
+      {...block}
+      fallback={<IncompleteAnswer source={block.source} />}
+      host={host}
+      scope={cardScope(sessionId, messageId, partKey, block.blockKey)}
+    />
   );
 }
 
@@ -151,6 +152,7 @@ function localBlocks(sessionId: string): MessageBlockFactory {
       </Suspense>
     );
     render.streamingFallback = pending;
+    render.interruptedFallback = (source) => <IncompleteAnswer source={source} />;
     return { 'openui-lang': render };
   };
 }

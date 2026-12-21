@@ -7,12 +7,27 @@ export function ModelPickerCherryAiEntry({
   state,
   restoring,
   onSignInAgain,
+  onSubscribe,
 }: {
   state: CloudState;
   restoring: boolean;
   onSignInAgain: () => void;
+  onSubscribe?: () => void;
 }) {
   const { t } = useTranslation();
+  const subscribeAction =
+    onSubscribe && state.phase === 'signed_out' ? (
+      <Button
+        onPress={onSubscribe}
+        shape="pill"
+        size="sm"
+        testID="model-picker-cherryai-subscribe"
+        touchTarget="control"
+        variant="secondary"
+      >
+        {t('cloud.error.subscribeCherryAi')}
+      </Button>
+    ) : undefined;
 
   if (state.guestCatalog === 'error' || state.phase === 'error') {
     const isReauth = state.accountIssue === 'reauth_required';
@@ -63,6 +78,7 @@ export function ModelPickerCherryAiEntry({
   return (
     <Picker.Empty
       accessibilityLabel={t('modelPicker.empty')}
+      action={subscribeAction}
       testID="model-picker-cherryai-empty"
     />
   );

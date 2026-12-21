@@ -237,11 +237,11 @@ test('retains startup timings through file export while rejecting other info log
       error: new Error('private failure'),
     },
   ]);
-  const persisted = projectDiagnosticLog(raw);
+  const persisted = projectDiagnosticLog({ ...raw, environment: { profileId: 'local' } });
   const exported = projectDiagnosticLine(
     { tooLarge: false, data: new TextEncoder().encode(JSON.stringify(persisted)) },
     'logs',
-    { fromMs: 0, toMs: Date.now() + 1000 },
+    { fromMs: 0, toMs: Date.now() + 1000, profileId: 'local' },
   );
   if (!exported || exported === 'malformed') throw new Error('Expected startup metadata');
   const value = JSON.parse(new TextDecoder().decode(exported.data));
@@ -280,11 +280,11 @@ test('retains Office stage timings through file export without document contents
       document: 'private document contents',
     },
   ]);
-  const persisted = projectDiagnosticLog(raw);
+  const persisted = projectDiagnosticLog({ ...raw, environment: { profileId: 'local' } });
   const exported = projectDiagnosticLine(
     { tooLarge: false, data: new TextEncoder().encode(JSON.stringify(persisted)) },
     'logs',
-    { fromMs: 0, toMs: Date.now() + 1000 },
+    { fromMs: 0, toMs: Date.now() + 1000, profileId: 'local' },
   );
   if (!exported || exported === 'malformed') throw new Error('Expected Office metadata');
   expect(JSON.parse(new TextDecoder().decode(exported.data))).toMatchObject({
@@ -368,7 +368,7 @@ test('exports only allowlisted trace fields even if stored metadata contains ext
 
 test('uses terminal time for completed requests and start time for unfinished requests', () => {
   const record = { ...trace, startedAt: 100, endedAt: 1500, durationMs: 1400 };
-  const range = { fromMs: 1000, toMs: 2000 };
+  const range = { fromMs: 1000, toMs: 2000, profileId: 'local' };
   const line = (value: unknown) => ({
     tooLarge: false,
     data: new TextEncoder().encode(JSON.stringify(value)),
@@ -592,7 +592,7 @@ test.each(['running', 'ok', 'error', 'cancelled'] as const)(
     const projected = projectDiagnosticLine(
       { tooLarge: false, data: new TextEncoder().encode(JSON.stringify(record)) },
       'traces',
-      { fromMs: 0, toMs: 1000 },
+      { fromMs: 0, toMs: 1000, profileId: 'local' },
     );
     expect(projected).toEqual({
       timestamp: status === 'running' ? 100 : 200,
@@ -646,7 +646,7 @@ test.each([
   const projected = projectDiagnosticLine(
     { tooLarge: false, data: new TextEncoder().encode(JSON.stringify(record)) },
     'traces',
-    { fromMs: 0, toMs: 1000 },
+    { fromMs: 0, toMs: 1000, profileId: 'local' },
   );
   expect(projected).toEqual(expect.objectContaining({ timestamp: 200 }));
   if (!projected || projected === 'malformed') throw new Error('Expected an exported trace');
@@ -678,7 +678,7 @@ test.each(['call_abc123|fc_def456', 'call_abc123|fc_def456/c3'])(
     const projected = projectDiagnosticLine(
       { tooLarge: false, data: new TextEncoder().encode(JSON.stringify(record)) },
       'traces',
-      { fromMs: 0, toMs: 1000 },
+      { fromMs: 0, toMs: 1000, profileId: 'local' },
     );
     if (!projected || projected === 'malformed') throw new Error('Expected an exported trace');
     expect(JSON.parse(new TextDecoder().decode(projected.data)).attributes).toMatchObject({

@@ -1,6 +1,6 @@
 import type { CacheService } from '@/backend/data/CacheService';
 import type { PreferenceService } from '@/backend/data/PreferenceService';
-import { agentService } from '@/backend/data/services/AgentService';
+import { agentService } from '@/backend/services/agents/agentData';
 
 /**
  * Names the data-service singletons for the routing table.
@@ -71,7 +71,7 @@ export function createDataServices({
       return service.mcpServerService;
     },
     get model() {
-      const service: typeof import('@/backend/data/services/ModelService') = require('@/backend/data/services/ModelService');
+      const service: typeof import('@/backend/services/providers/modelData') = require('@/backend/services/providers/modelData');
       return service.modelService;
     },
     get painting() {
@@ -84,7 +84,7 @@ export function createDataServices({
     },
     preference,
     get provider() {
-      const service: typeof import('@/backend/data/services/ProviderService') = require('@/backend/data/services/ProviderService');
+      const service: typeof import('@/backend/services/providers/providerData') = require('@/backend/services/providers/providerData');
       return service.providerService;
     },
   };

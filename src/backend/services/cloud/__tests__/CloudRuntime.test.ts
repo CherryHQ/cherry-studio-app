@@ -1340,6 +1340,63 @@ test('surfaces the server quota refusal even when the local snapshot already sho
   await runtime._doStop();
 });
 
+test('lets the server decide QUOTA_EXHAUSTED retries and refreshes quota in the background', async () => {
+  jest.setSystemTime(Date.parse('2026-01-01T00:00:00Z'));
+  mockInference
+    .mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: { code: 'QUOTA_EXHAUSTED' } }), {
+        status: 429,
+        headers: { 'retry-after': '60' },
+      }),
+    )
+    .mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: { code: 'QUOTA_EXHAUSTED' } }), {
+        status: 429,
+        headers: { 'retry-after': '60' },
+      }),
+    )
+    .mockResolvedValue(new Response(null, { status: 200 }));
+  const { runtime } = await setup();
+  try {
+    await runtime.refresh();
+    const callsBefore = mockGet.mock.calls.length;
+    const send = () =>
+      runtime.createModelFetch('cloud-model', 'agent')('https://cloud.example/v1/messages', {
+        method: 'POST',
+        body: JSON.stringify({ model: 'cloud-model' }),
+      });
+
+    await expect(Promise.allSettled([send(), send()])).resolves.toEqual([
+      {
+        status: 'rejected',
+        reason: expect.objectContaining({
+          statusCode: 429,
+          code: 'QUOTA_EXHAUSTED',
+          retryable: false,
+        }),
+      },
+      {
+        status: 'rejected',
+        reason: expect.objectContaining({
+          statusCode: 429,
+          code: 'QUOTA_EXHAUSTED',
+          retryable: false,
+        }),
+      },
+    ]);
+    expect(mockInference).toHaveBeenCalledTimes(2);
+    await expect(send()).resolves.toMatchObject({ status: 200 });
+    expect(mockInference).toHaveBeenCalledTimes(3);
+    // Coalesced background refresh reads /api/v1/account and /v1/models once.
+    const accountReadsAfter = mockGet.mock.calls
+      .slice(callsBefore)
+      .filter(([, path]) => path === '/api/v1/account');
+    expect(accountReadsAfter).toHaveLength(1);
+  } finally {
+    await runtime._doStop();
+  }
+});
+
 test('retains allowlisted upstream details on 429 while honoring cooldown and omitting private text', async () => {
   jest.setSystemTime(Date.parse('2026-01-01T00:00:00Z'));
   mockInference

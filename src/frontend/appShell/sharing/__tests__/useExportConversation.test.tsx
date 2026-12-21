@@ -13,7 +13,7 @@ jest.mock('@cherrystudio/ui/components', () => ({
   useToast: () => ({ toast: { show: mockToastShow } }),
 }));
 jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en-US' } }),
 }));
 jest.mock('../../conversation', () => ({
   useConversationSource: () => ({
@@ -81,6 +81,32 @@ describe('useExportConversation', () => {
     expect(mockReadTranscript).toHaveBeenCalledWith(localRef, expect.any(Object));
     expect(exporter.isExporting).toBe(false);
     expect(mockToastShow).not.toHaveBeenCalled();
+  });
+
+  it('projects local interactive answers before handing Markdown to the file writer', async () => {
+    mockReadTranscript.mockResolvedValueOnce({
+      messages: [
+        {
+          id: 'm2',
+          role: 'assistant',
+          status: 'success',
+          parts: [
+            {
+              id: 'p2',
+              type: 'text',
+              text: '~~~openui-lang\nroot = Card("",[Metric("Day rate",90)])\n~~~',
+              state: 'done',
+            },
+          ],
+          createdAt: '2026-09-14T00:00:00.000Z',
+          stats: null,
+        },
+      ],
+    });
+    await act(async () => exporter.exportConversation());
+    const file = await mockShareTextFile.mock.results[0].value;
+    expect(file.text).toContain('Day rate · 90');
+    expect(file.text).not.toContain('openui-lang');
   });
 
   it('maps ConversationExportError codes and generic failures to localized danger toasts', async () => {

@@ -166,7 +166,9 @@ calls the client directly for the same operation.
   even if the turn continues with tools or another part. Turn completion, cancellation, and failure
   also end streaming mode. This releases pending Markdown tail blocks and finalizes layout without
   remounting a renderer that has streamed.
-- Tool and approval state remains structured and uses the shared tool renderer and approval sheet.
+- The shared tool renderer displays structured tool state. `ConversationInteractionHost` selects
+  the active request above the composer. For local approvals, `LocalApprovalDock` submits the
+  decision and `ToolApprovalContent` renders the expandable input details.
 - File-tool input appears inline in the message list while it is generated. `write_file` previews
   `content`; `edit_file` previews `new_string`. The tool's complete input remains authoritative for
   execution and saving.

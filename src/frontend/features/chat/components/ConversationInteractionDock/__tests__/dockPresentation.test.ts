@@ -1,6 +1,6 @@
 import type { InteractionForm } from '@/shared/contracts/interaction';
 
-import type { PendingToolApproval } from '../../ToolApprovalSheet';
+import type { PendingToolApproval } from '../../ToolApprovalContent';
 import {
   extractDockPreview,
   isApprovalReasonField,

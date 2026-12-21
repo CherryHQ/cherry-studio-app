@@ -54,7 +54,7 @@ describe('model management deletion', () => {
   let renderer: ReactTestRenderer;
   let management: ReturnType<typeof useProviderModelManagement>;
   function Probe() {
-    management = useProviderModelManagement('provider', models, models);
+    management = useProviderModelManagement(models, models);
     return null;
   }
   beforeEach(() => {

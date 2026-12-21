@@ -145,7 +145,7 @@ function createFakeDbService() {
 
   return {
     journals,
-    getDb: () => db,
+    withReadDb: (run: (reader: typeof db) => Promise<unknown>) => run(db),
     withWriteTx: (callback: (tx: typeof db) => Promise<unknown>) => callback(db),
   } as unknown as FakeDbService;
 }

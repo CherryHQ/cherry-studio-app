@@ -165,6 +165,7 @@ export interface PreferenceSchema {
   'ui.chat.assistant_toolbar_actions': AssistantMessageToolbarConfig;
   'ui.chat.background': ChatBackground | null;
   'ui.font_size_step': FontSizeStep;
+  'ui.haptics.enabled': boolean;
   'ui.navigation.pinned_tabs': NavigationPinTabId[];
   'ui.sidebar.background': SidebarBackground;
   /** The user hid the sidebar a wide window would otherwise keep beside the content. */
@@ -242,6 +243,7 @@ export const PreferenceDefaults = {
   'ui.chat.assistant_toolbar_actions': DEFAULT_ASSISTANT_MESSAGE_TOOLBAR_CONFIG,
   'ui.chat.background': null,
   'ui.font_size_step': 0,
+  'ui.haptics.enabled': true,
   'ui.navigation.pinned_tabs': ['agents'],
   'ui.sidebar.background': null,
   'ui.sidebar.collapsed': false,
@@ -267,6 +269,7 @@ export const INHERITABLE_PREFERENCE_KEYS = [
   'file.export.watermark_enabled',
   'ui.chat.assistant_toolbar_actions',
   'ui.font_size_step',
+  'ui.haptics.enabled',
   'ui.navigation.pinned_tabs',
   'ui.sidebar.collapsed',
   'ui.sidebar.recent_view_mode',
@@ -308,6 +311,7 @@ export const DEVICE_LOCAL_PREFERENCE_KEYS = [
   'feature.voice.transcription_engine',
   'feature.voice.system_voice',
   'ui.chat.background',
+  'ui.haptics.enabled',
   'ui.sidebar.background',
   'ui.sidebar.collapsed',
 ] as const satisfies readonly PreferenceKeyType[];

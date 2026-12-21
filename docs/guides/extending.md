@@ -44,7 +44,11 @@ workflow interface and observable results.
 ## Add Persistent Data
 
 - Add Drizzle schemas under `src/backend/data/db/schemas` and register them in its barrel.
-- Generate and bundle the migration under `src/backend/data/db`.
+- Run `pnpm db:generate` to append a migration under `migrations/sqlite-drizzle`. Register its SQL
+  in `src/backend/data/db/migrations.ts`. Preserve released entries so installed databases and
+  older backups can upgrade. See [Database Migrations](../../migrations/README.md).
+- Follow [Database Access](../../src/backend/data/services/README.md#database-access) for reads.
+  Keep related queries together and release the read before network work or writes.
 - Keep Drizzle row types backend-only; expose entities/DTOs from `@/shared/data`.
 - Expose frontend access through a Data API endpoint, not a new `Backend` module.
 - Keep resource-specific composition in the owning frontend hook or page, not in shared or

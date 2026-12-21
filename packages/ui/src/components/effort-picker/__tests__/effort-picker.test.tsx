@@ -589,6 +589,7 @@ describe('EffortPicker motion', () => {
     act(() => gesture.update({ x: 740 }));
     act(() => gesture.update({ x: 0 }));
     expect(haptics.selection).toHaveBeenCalledTimes(3);
+    expect(haptics.selection).toHaveBeenLastCalledWith({ continuous: true });
     expect(onChange).not.toHaveBeenCalled();
 
     act(() => gesture.finalize({}, false));

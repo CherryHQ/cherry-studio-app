@@ -285,7 +285,7 @@ function createFakeDbService(rows: PreferenceInputRow[] = []) {
 
   const service = {
     failNextWrite: false,
-    getDb: () => db,
+    withReadDb: async <T>(callback: (tx: typeof db) => Promise<T>) => callback(db),
     rows: rowMap,
     waitForNextWrite: () =>
       new Promise<void>((resolve) => {
@@ -517,7 +517,7 @@ describe('writeInTx and optimistic set concurrency', () => {
 
     const service = {
       failNextWrite: false,
-      getDb: () => db,
+      withReadDb: async <T>(callback: (tx: typeof db) => Promise<T>) => callback(db),
       rows: rowMap,
       withWriteTx: async <T>(callback: (tx: typeof db) => Promise<T>): Promise<T> => {
         const previous = tail;

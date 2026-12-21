@@ -26,10 +26,12 @@ export { Avatar } from './avatar';
 export {
   AvatarMirror,
   AvatarNamePill,
+  MotionAvatar,
   type AvatarMirrorContentKind,
   type AvatarMirrorProps,
   type AvatarNamePillProps,
   type AvatarNamePillStackProps,
+  type MotionAvatarProps,
 } from './avatar';
 export type {
   AvatarBadgePlacement,
@@ -42,6 +44,7 @@ export type {
 export { BackgroundPressArea, BackgroundPressExclusion } from './background-press';
 export type { BackgroundPressAreaProps } from './background-press';
 export { BarChart, type BarChartPoint, type BarChartProps } from './bar-chart';
+export { Drawing, type DrawingProps } from './drawing';
 export { LineChart, type LineChartProps } from './line-chart';
 export { BottomSheet, BottomSheetBoundsProvider, BottomSheetProvider } from './bottom-sheet';
 export type {
@@ -182,7 +185,19 @@ export type {
 export { Image } from './image';
 export type { ImageProps, ImageSource } from './image';
 export { ImageEditor } from './image-editor';
-export type { ImageCrop, ImageEdit, ImageEditorLabels } from './image-editor';
+export type {
+  AnnotationColorId,
+  AnnotationStrokeSize,
+  AnnotationTool,
+  ImageAnnotationItem,
+  ImageCrop,
+  ImageEdit,
+  ImageEditGeometry,
+  ImageEditorLabels,
+  ImageEditorTab,
+  MosaicShape,
+  MosaicStyle,
+} from './image-editor';
 export { GestureTargetPreview } from './gesture-target-preview';
 export type { GestureTargetPreviewProps } from './gesture-target-preview';
 export { ImagePreviewToolbar } from './image-preview-toolbar';
@@ -627,3 +642,15 @@ export type {
   VoiceVisualRendererProps,
   VoiceVisualTokens,
 } from './voice-visualizer';
+export {
+  computeSegmentShares,
+  STORAGE_BREAKDOWN_TONES,
+  StorageBreakdownBar,
+} from './storage-breakdown-bar';
+export type {
+  StorageBreakdownBarProps,
+  StorageBreakdownSegment,
+  StorageBreakdownShare,
+  StorageBreakdownSwatchProps,
+  StorageBreakdownTone,
+} from './storage-breakdown-bar';

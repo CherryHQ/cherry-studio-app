@@ -43,7 +43,8 @@ jest.mock('@/frontend/components/Composer', () => ({
   ...jest.requireActual('@/frontend/components/Composer/components/ComposerEditor'),
   ComposerSurface: ({ children }: any) => children,
   useComposerDraftSelector: <T,>(selector: (draft: string) => T) => selector(mockDraft),
-  useComposerHasSendableContent: () => mockDraft.trim().length > 0 || mockAttachments.length > 0,
+  useComposerStandaloneStop: () =>
+    mockDraft.trim().length > 0 || mockAttachments.length > 0 ? mockStop : undefined,
   useComposerState: () => ({ draft: mockDraft, attachments: mockAttachments }),
   useComposerSubmit: () => mockSubmit,
 }));
@@ -84,7 +85,6 @@ describe('ChatInputSurface', () => {
       contextUsageSessionId="s"
       contextUsageMessageId={message}
       streaming
-      onStop={mockStop}
       dictation
     />
   );

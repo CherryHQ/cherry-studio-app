@@ -1,4 +1,5 @@
 import { Composer, useComposerExpansion, useToast } from '@cherrystudio/ui/components';
+import { cancelHaptics, haptics } from '@cherrystudio/ui/haptics';
 import {
   type ComponentProps,
   createContext,
@@ -34,12 +35,18 @@ import {
 
 const logger = loggerService.withContext('ComposerSurface');
 const ComposerSubmitContext = createContext<((markdown: string) => Promise<void>) | null>(null);
+const ComposerStandaloneStopContext = createContext<(() => void) | undefined>(undefined);
 
 /** The same guarded submission used by the surface's send button. */
 export function useComposerSubmit() {
   const submit = use(ComposerSubmitContext);
   if (!submit) throw new Error('useComposerSubmit must be rendered inside a ComposerSurface');
   return submit;
+}
+
+/** The primary button's stop action while a drafted follow-up occupies the send slot. */
+export function useComposerStandaloneStop() {
+  return use(ComposerStandaloneStopContext);
 }
 
 export type ComposerSendPayload = {
@@ -156,6 +163,7 @@ export function ComposerSurface({
   } = useComposerActions();
   const { dismissInput } = useComposerPresentationActions();
   const isStopOnly = streaming && !allowFollowUp;
+  const shouldShowStandaloneStop = streaming && allowFollowUp && hasContent;
   const isSendable =
     !isSubmitting && !hasImportingComposerAttachments(attachments) && (canSend ?? hasContent);
   // The composer's actions must not change with what was typed (see CherryUI's `Composer`), and
@@ -181,6 +189,8 @@ export function ComposerSurface({
         logger.debug('Ignored duplicate message send');
         return;
       }
+
+      haptics.send();
 
       const draftSnapshot = nativeDraft ?? draft;
 
@@ -246,7 +256,11 @@ export function ComposerSurface({
     },
     [getState, handleSend],
   );
-  const handleStop = useCallback(() => latest.current.onStop(), []);
+  const handleStop = useCallback(() => {
+    cancelHaptics();
+    haptics.light();
+    latest.current.onStop();
+  }, []);
   const sendLabel = labels?.send ?? t('chat.input.action.sendMessage');
   const stopLabel = labels?.stop ?? t('chat.input.action.stopGenerating');
   const composerLabels = useMemo(
@@ -259,18 +273,20 @@ export function ComposerSurface({
       {failedSend ? (
         <ComposerFailedSendObserver failedSend={failedSend} reportSendError={reportSendError} />
       ) : null}
-      <ComposerValueBridge
-        canSend={isSendable}
-        labels={composerLabels}
-        occluded={occluded}
-        onChangeText={editDraft}
-        onSend={handleSend}
-        onStop={handleStop}
-        streaming={isStopOnly || (streaming && !hasContent)}
-        testID={testID}
-      >
-        {children}
-      </ComposerValueBridge>
+      <ComposerStandaloneStopContext value={shouldShowStandaloneStop ? handleStop : undefined}>
+        <ComposerValueBridge
+          canSend={isSendable}
+          labels={composerLabels}
+          occluded={occluded}
+          onChangeText={editDraft}
+          onSend={handleSend}
+          onStop={handleStop}
+          streaming={streaming && !shouldShowStandaloneStop}
+          testID={testID}
+        >
+          {children}
+        </ComposerValueBridge>
+      </ComposerStandaloneStopContext>
     </ComposerSubmitContext>
   );
 }

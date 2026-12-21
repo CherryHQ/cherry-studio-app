@@ -24,6 +24,7 @@ import { DataApiService } from '@/backend/data/DataApiService';
 import type { DbService } from '@/backend/data/db/DbService';
 import type { DatabaseMigrationProgress } from '@/backend/data/db/migrationRunner';
 import type { PreferenceService } from '@/backend/data/PreferenceService';
+import { resetStorageGenerationCaches } from '@/backend/data/profile';
 import type { DesktopConnectionService } from '@/backend/data/services/DesktopConnectionService';
 import { configureEnterpriseSessionAdmission } from '@/backend/data/services/managedResources';
 import {
@@ -383,7 +384,9 @@ export function createAppBootstrapRuntime(
     disposePhoneControl,
     disposeDiagnostics,
     initializeSkills,
+    hasPendingPaintingStorageWork,
     hasPendingSkillStorageWork,
+    hasPendingSystemShareImport,
     hasPendingDeepseekImport,
     disposeDeepseekImport,
   } = createBackend(services, {
@@ -481,7 +484,9 @@ export function createAppBootstrapRuntime(
     () =>
       resolveAgent().hasPendingStorageWork() ||
       services.jobRuntime.hasPendingStorageWork() ||
+      hasPendingPaintingStorageWork() ||
       hasPendingSkillStorageWork() ||
+      hasPendingSystemShareImport() ||
       hasPendingDeepseekImport() ||
       getSsh().hasPendingStorageWork() ||
       getProviderCatalog().hasPendingStorageWork() ||
@@ -647,6 +652,7 @@ export function createAppBootstrapRuntime(
           frontendCache.resetForRestore();
           resetFilePreviewsForRestore();
           resetFileTextCacheForRestore();
+          resetStorageGenerationCaches();
         }
         // Install the Gate services' ports before their lifecycle hooks run.
         getProviderAccounts();

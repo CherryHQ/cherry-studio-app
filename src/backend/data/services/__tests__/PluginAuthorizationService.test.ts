@@ -3,10 +3,10 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
 
-import { AgentService } from '../AgentService';
 import { AgentToolBindingService } from '../AgentToolBindingService';
 import { McpServerService } from '../McpServerService';
 import { PluginAuthorizationService } from '../PluginAuthorizationService';
+import { createTestAgentService } from './_testAgentService';
 import { createTestDb, type TestDb } from './_testDb';
 
 jest.mock('uuid', () => ({ v4: mockRandomUUID, v7: mockRandomUUID }));
@@ -137,7 +137,7 @@ it('rolls back both the grant and server when committing a credential change fai
 
 it('disables existing assistant bindings when disconnecting, and does not revive them on reconnect', async () => {
   const connection = await service.connect(input);
-  const agent = await new AgentService().create({ name: 'Plugin test', model: null });
+  const agent = await createTestAgentService().create({ name: 'Plugin test', model: null });
   const bindings = new AgentToolBindingService();
   await bindings.upsert(agent.id, {
     source: 'mcp',

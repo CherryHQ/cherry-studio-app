@@ -187,4 +187,44 @@ describe('ModelPickerCherryAiEntry', () => {
     expect(emptyRow.findByProps({ testID: 'picker-empty-tray' })).toBeDefined();
     expect(renderer!.root.findAllByProps({ testID: 'spinner' })).toHaveLength(0);
   });
+
+  test('renders subscribe action when signed out with an empty guest catalog and onSubscribe is provided', () => {
+    const onSubscribe = jest.fn();
+    act(() => {
+      renderer = create(
+        <ModelPickerCherryAiEntry
+          onSignInAgain={jest.fn()}
+          onSubscribe={onSubscribe}
+          restoring={false}
+          state={makeCloudState({ guestCatalog: 'ready', phase: 'signed_out' })}
+        />,
+      );
+    });
+
+    const subscribeButton = renderer!.root.findByProps({
+      testID: 'model-picker-cherryai-subscribe',
+    });
+    act(() => subscribeButton.props.onPress());
+    expect(onSubscribe).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    ['guest catalog error', makeCloudState({ guestCatalog: 'error', phase: 'signed_out' })],
+    ['signed in', makeCloudState({ phase: 'ready' })],
+  ])('omits subscribe action when %s even if onSubscribe is provided', (_label, state) => {
+    act(() => {
+      renderer = create(
+        <ModelPickerCherryAiEntry
+          onSignInAgain={jest.fn()}
+          onSubscribe={jest.fn()}
+          restoring={false}
+          state={state}
+        />,
+      );
+    });
+
+    expect(
+      renderer!.root.findAllByProps({ testID: 'model-picker-cherryai-subscribe' }),
+    ).toHaveLength(0);
+  });
 });

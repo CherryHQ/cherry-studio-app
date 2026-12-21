@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
 import { DesktopDispatchApprovalInputSchema } from '@/shared/data/types/desktopDispatchTool';
 
-import { type PendingToolApproval, type ToolApprovalRespondInput } from '../ToolApprovalSheet';
+import { type PendingToolApproval, type ToolApprovalRespondInput } from '../ToolApprovalContent';
 import { summarizeToolApproval } from './dockPresentation';
 import { DockHeader, DockPreviewStrip } from './InteractionDockContent';
 

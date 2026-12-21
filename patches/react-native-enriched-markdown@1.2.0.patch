@@ -2565,6 +2565,32 @@ index 3139c3d..cef101a 100644
      override fun dispatchDraw(canvas: Canvas) {
        rect.set(0f, 0f, width.toFloat(), height.toFloat())
        if (radius > 0f) {
+diff --git a/android/src/main/java/com/swmansion/enriched/markdown/slots/BlockSlotLayer.kt b/android/src/main/java/com/swmansion/enriched/markdown/slots/BlockSlotLayer.kt
+index 30c0a17248..8846fa2c7e 100644
+--- a/android/src/main/java/com/swmansion/enriched/markdown/slots/BlockSlotLayer.kt
++++ b/android/src/main/java/com/swmansion/enriched/markdown/slots/BlockSlotLayer.kt
+@@ -2,6 +2,8 @@ package com.swmansion.enriched.markdown.slots
+ 
+ import android.content.Context
+ import android.view.ViewGroup
++import com.facebook.react.uimanager.PointerEvents
++import com.facebook.react.uimanager.ReactPointerEventsView
+ 
+ /**
+  * Holds the GFM host's Fabric children (the slot views) apart from the segment
+@@ -11,7 +13,11 @@ import android.view.ViewGroup
+  */
+ class BlockSlotLayer(
+   context: Context,
+-) : ViewGroup(context) {
++) : ViewGroup(context),
++  ReactPointerEventsView {
++  // Touch lookup must pass through the full-size slot overlay to text segments below.
++  override val pointerEvents: PointerEvents = PointerEvents.BOX_NONE
++
+   init {
+     // Slot shadows draw past the slot bounds.
+     clipChildren = false
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/spans/MathModels.kt b/android/src/main/java/com/swmansion/enriched/markdown/spans/MathModels.kt
 index a011cba..bf5d873 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/spans/MathModels.kt
