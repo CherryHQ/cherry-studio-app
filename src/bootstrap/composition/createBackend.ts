@@ -587,6 +587,7 @@ export function createBackend(
       ai: services.ai,
       preference: services.preference,
       models: services.model,
+      providers: services.provider,
       screenAwake: infrastructure.screenAwake,
     });
   });

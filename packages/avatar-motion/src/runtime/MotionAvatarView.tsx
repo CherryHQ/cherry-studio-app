@@ -37,8 +37,6 @@ export type MotionAvatarViewProps = {
   size?: number;
   /** When false (e.g. list rows or Reduce Motion), renders static poster with zero frame loop. */
   animated?: boolean;
-  /** Override stored motion energy preset (used by Studio playground preview). */
-  motionPresetOverride?: AvatarMotionPreset;
   /** Increment to trigger a tactile squash-and-stretch jump reaction on the UI thread. */
   reactionTrigger?: number;
   /** Invoked once manifest loads so host containers (like AvatarMirror) can adapt frame style. */
@@ -77,7 +75,6 @@ export const MotionAvatarView = memo(function MotionAvatarView({
   state = 'idle',
   size = 64,
   animated = true,
-  motionPresetOverride,
   reactionTrigger = 0,
   onManifestLoaded,
   testID,
@@ -126,8 +123,7 @@ export const MotionAvatarView = memo(function MotionAvatarView({
   }, [animated, uri]);
 
   const manifest = loaded?.extracted.manifest;
-  const effectivePreset: AvatarMotionPreset =
-    motionPresetOverride ?? manifest?.motionPreset ?? 'lively';
+  const effectivePreset: AvatarMotionPreset = manifest?.motionPreset ?? 'lively';
   const isStateSheet = manifest?.kind === 'state-sheet';
   const roleTileMap = useMemo(
     () => (manifest ? resolveCellGridMap(manifest) : ([0, 0, 0, 0] as const)),

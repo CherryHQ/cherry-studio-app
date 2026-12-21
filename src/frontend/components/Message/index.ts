@@ -3,6 +3,10 @@ export { useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
 export { MessageBlockContext, type MessageBlockFactory } from './parts/MessageBlockContext';
 export { MessageFailureReportProvider } from './parts/MessageFailureReportContext';
 export { MessageFileRendererProvider } from './parts/MessageFileRendererContext';
+export {
+  MotionAvatarActionProvider,
+  type MotionAvatarApplyAction,
+} from './parts/MotionAvatarActionContext';
 export { MessagePartRenderer } from './parts/MessagePartRenderer';
 export {
   MessageSelectionActionProvider,

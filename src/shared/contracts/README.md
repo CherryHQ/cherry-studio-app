@@ -129,7 +129,7 @@ Private disposers stay with bootstrap, and callers release their own observation
 | --- | --- | --- |
 | `agent` | `MobileAgentHost` / `DurableAgentHost`: local conversation admission, branches, approvals and execution projection | Host-owned execution; Cherry owns durable transcripts. Route observation release does not cancel turns |
 | `agentAutoConfigure` | `createAgentAutoConfigureModule`: silent streaming Agent configuration from name/purpose using global default model | Per-call cancellation with timeout/unavailable fallback; no conversation lifetime |
-| `avatarStudio` | `createAvatarStudioModule`: capability check, base/2x2 motion avatar generation, `.cavatar` packing, presentation updates, and draft cleanup | Per-call cancellation with screen-awake lease; temp drafts live under cache and are discarded by caller |
+| `avatarStudio` | `createAvatarStudioModule`: transparent model discovery, base/refine/2x2 motion avatar generation, `.cavatar` packing, and draft cleanup | Per-call cancellation with screen-awake lease; temp drafts live under cache and are discarded by caller |
 | `remoteAgent` | `RemoteAgentRuntime`: remote reads, observations and command recovery | Host-owned scopes; callers dispose retained sources. Desktop remains the execution and history authority |
 | `desktopConnections` | `DesktopConnectionRuntime`: pairing, credentials and configuration import | Host-owned requests and credential operations; connection leases belong to `DesktopConnectionManager` |
 | `skills` | `createSkillsModule`: discovery, validation and installation | Caller-cancelled preparation; bootstrap's private `disposeSkills` rejects and drains admitted publication writes |

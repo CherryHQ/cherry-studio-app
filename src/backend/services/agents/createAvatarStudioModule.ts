@@ -1,10 +1,4 @@
 import { packAvatarMotion } from '@cherrystudio/avatar-motion/packer';
-import {
-  decodeAvatarArchive,
-  encodeAvatarArchive,
-  type AvatarFrameStyle,
-  type AvatarMotionPreset,
-} from '@cherrystudio/avatar-motion/schema';
 import type { ImageGenerationMode, ParamValues } from '@cherrystudio/provider-registry';
 import { toByteArray } from 'base64-js';
 import { randomUUID } from 'expo-crypto';
@@ -12,11 +6,13 @@ import { Directory, File, Paths } from 'expo-file-system';
 
 import type { PreferenceService } from '@/backend/data/PreferenceService';
 import type { ModelService } from '@/backend/data/services/ModelService';
+import type { ProviderService } from '@/backend/data/services/ProviderService';
 import { imageUriToDataUrl } from '@/backend/services/file/fileStorage';
 import type { ScreenAwakePort } from '@/backend/services/screenAwake';
 import type {
   AvatarStudioCapabilitySnapshot,
   AvatarStudioDraft,
+  AvatarStudioModelOption,
   AvatarStudioModule,
   AvatarStudioStyleId,
 } from '@/shared/contracts/avatarStudio';
@@ -46,6 +42,9 @@ const STYLE_PROMPTS: Record<AvatarStudioStyleId, string> = {
     'high-craft 32-bit indie-game character bust sprite, bold readable silhouette, rich cohesive pixel shading, lively expression',
 };
 
+const FRAMING_DIRECTIVE =
+  'Framing: generous close-up head or chunky head-and-shoulders portrait filling ~85-90% of the square frame with balanced near-1:1 silhouette, so the face and expression read boldly at 48-64px mobile avatar size on both light and dark UI. Presentation: isolated single centered subject on a clean transparent background (alpha 0) with crisp clean edges.';
+
 const STATE_SHEET_PROMPT = [
   'Using the attached character as the exact reference (identical identity, proportions, close-up framing, colors, material, and lighting), render a 2x2 expression sheet on a clean transparent background (alpha 0).',
   'Arrange 4 identically sized close-up portraits inside 4 evenly spaced invisible quadrants with pure transparent gaps between them, keeping scale and bottom alignment consistent across all 4 poses:',
@@ -68,21 +67,25 @@ function buildBasePrompt(input: {
   style: AvatarStudioStyleId;
   agentName?: string;
   agentInstructions?: string;
+  isRefine?: boolean;
 }): string {
   const userSubject = input.prompt.trim();
+  if (input.isRefine && userSubject) {
+    return [
+      `Refine the attached avatar character with this change: ${userSubject}.`,
+      `Keep the same character identity and clean cohesive quality (${STYLE_PROMPTS[input.style]}).`,
+      FRAMING_DIRECTIVE,
+    ].join(' ');
+  }
+
   const personaHint =
     !userSubject && (input.agentName || input.agentInstructions)
-      ? `An iconic original mascot character inspired by the personality and motif of "${input.agentName ?? 'Cherry'}"${input.agentInstructions ? ` (${input.agentInstructions.slice(0, 180)})` : ''}.`
+      ? `An iconic original mascot character inspired by "${input.agentName ?? 'Cherry'}"${input.agentInstructions ? ` (${input.agentInstructions.slice(0, 180)})` : ''}.`
       : '';
   const subject = userSubject
     ? `Character concept: ${userSubject} (interpret abstract names or assistant titles as a charming, tasteful original mascot character with strong visual identity).`
     : personaHint || 'An iconic playful cherry-themed studio mascot character.';
-  return [
-    subject,
-    `Art direction: ${STYLE_PROMPTS[input.style]}.`,
-    'Framing: generous close-up head or chunky head-and-shoulders portrait filling ~85-90% of the square frame with balanced near-1:1 silhouette, so the face and expression read boldly at 48-64px mobile avatar size on both light and dark UI.',
-    'Presentation: isolated single centered subject on a clean transparent background (alpha 0) with crisp clean edges.',
-  ].join(' ');
+  return [subject, `Art direction: ${STYLE_PROMPTS[input.style]}.`, FRAMING_DIRECTIVE].join(' ');
 }
 
 function buildImageParams(
@@ -131,6 +134,12 @@ function imageDataUrl(uri: string, signal?: AbortSignal): Promise<string> {
   return imageUriToDataUrl(uri, mediaType === 'image/*' ? 'image/png' : mediaType, signal);
 }
 
+type ResolvedStudioModel = {
+  model: Model;
+  uniqueModelId: UniqueModelId;
+  capability: Exclude<ReturnType<typeof resolveAvatarMotionModelSupport>, { tier: 'unavailable' }>;
+};
+
 export function createAvatarStudioModule(dependencies: {
   ai: {
     generateImage(request: {
@@ -143,48 +152,98 @@ export function createAvatarStudioModule(dependencies: {
     }): Promise<{ images: readonly { base64: string; mediaType: string }[] }>;
   };
   preference: Pick<PreferenceService, 'get'>;
-  models: Pick<ModelService, 'getById'>;
+  models: Pick<ModelService, 'getById' | 'list'>;
+  providers: Pick<ProviderService, 'list'>;
   screenAwake?: ScreenAwakePort;
 }): AvatarStudioModule {
-  async function resolveConfiguredModel(): Promise<{
-    model?: Model;
-    uniqueModelId: UniqueModelId | null;
-  }> {
-    const rawId = await dependencies.preference.get('feature.paintings.default_model_id');
-    if (!isUniqueModelId(rawId)) return { uniqueModelId: null };
-    const stored = await dependencies.models.getById(rawId);
-    return stored
-      ? { model: ModelSchema.parse(stored), uniqueModelId: rawId }
-      : { uniqueModelId: null };
+  async function discoverCapableModels(): Promise<ResolvedStudioModel[]> {
+    const [defaultRawId, enabledProviders, enabledModels] = await Promise.all([
+      dependencies.preference.get('feature.paintings.default_model_id'),
+      dependencies.providers.list({ enabled: true }),
+      dependencies.models.list({ enabled: true }),
+    ]);
+
+    const enabledProviderIds = new Set(enabledProviders.map((provider) => provider.id));
+    const seen = new Set<string>();
+    const results: ResolvedStudioModel[] = [];
+
+    const tryAdd = (stored: Model | null | undefined) => {
+      if (!stored || seen.has(stored.id)) return;
+      const model = ModelSchema.parse(stored);
+      const capability = resolveAvatarMotionModelSupport(model);
+      if (capability.tier === 'unavailable') return;
+      seen.add(model.id);
+      results.push({ model, uniqueModelId: model.id, capability });
+    };
+
+    // Prefer the user's configured default drawing model when it already supports transparent avatars.
+    if (isUniqueModelId(defaultRawId)) {
+      const defaultModel = await dependencies.models.getById(defaultRawId);
+      if (defaultModel && enabledProviderIds.has(defaultModel.providerId)) {
+        tryAdd(defaultModel);
+      }
+    }
+
+    const discovered: ResolvedStudioModel[] = [];
+    for (const stored of enabledModels) {
+      if (stored.isHidden || !enabledProviderIds.has(stored.providerId) || seen.has(stored.id)) {
+        continue;
+      }
+      const model = ModelSchema.parse(stored);
+      const capability = resolveAvatarMotionModelSupport(model);
+      if (capability.tier === 'unavailable') continue;
+      seen.add(model.id);
+      discovered.push({ model, uniqueModelId: model.id, capability });
+    }
+
+    // Prefer L2 (state-sheet) models ahead of L1-only models when auto-falling back.
+    discovered.sort((a, b) =>
+      a.capability.tier === b.capability.tier ? 0 : a.capability.tier === 'state-sheet' ? -1 : 1,
+    );
+    return [...results, ...discovered];
+  }
+
+  async function resolveExecutionModel(
+    requestedId?: UniqueModelId,
+  ): Promise<ResolvedStudioModel | null> {
+    if (requestedId) {
+      const stored = await dependencies.models.getById(requestedId);
+      if (stored) {
+        const model = ModelSchema.parse(stored);
+        const capability = resolveAvatarMotionModelSupport(model);
+        if (capability.tier !== 'unavailable') {
+          return { model, uniqueModelId: requestedId, capability };
+        }
+      }
+    }
+    const candidates = await discoverCapableModels();
+    return candidates[0] ?? null;
   }
 
   async function generateAndPackDraft(params: {
     packMode: 'single' | 'state_sheet';
     prompt: string;
+    uniqueModelId?: UniqueModelId;
     referenceUri?: string;
     existingBaseUri?: string;
-    motionPreset: AvatarMotionPreset;
-    frameStyle: AvatarFrameStyle;
     leaseKey: string;
     signal?: AbortSignal;
   }): Promise<AvatarStudioDraft> {
     const { signal } = params;
     signal?.throwIfAborted();
-    const { model, uniqueModelId } = await resolveConfiguredModel();
-    const capability = resolveAvatarMotionModelSupport(model);
+    const resolved = await resolveExecutionModel(params.uniqueModelId);
     if (
-      !model ||
-      !uniqueModelId ||
-      capability.tier === 'unavailable' ||
-      (params.packMode === 'state_sheet' && capability.tier !== 'state-sheet')
+      !resolved ||
+      (params.packMode === 'state_sheet' && resolved.capability.tier !== 'state-sheet')
     ) {
       throw new Error(
         params.packMode === 'state_sheet'
-          ? 'Configured drawing model does not support 2x2 expression sheet upgrades.'
-          : 'Configured drawing model does not support transparent avatar generation.',
+          ? 'Selected drawing model does not support 2x2 expression sheet upgrades.'
+          : 'No enabled drawing model supports transparent avatar generation.',
       );
     }
 
+    const { model, uniqueModelId, capability } = resolved;
     const lease = dependencies.screenAwake?.acquire(params.leaseKey);
     try {
       const useReference = Boolean(params.referenceUri && capability.supportsStateSheet);
@@ -224,8 +283,8 @@ export function createAvatarStudioModule(dependencies: {
         mode: params.packMode,
         baseImageUri,
         sheetImageUri: params.packMode === 'state_sheet' ? generatedUri : undefined,
-        motionPreset: params.motionPreset,
-        frameStyle: params.frameStyle,
+        motionPreset: 'lively',
+        frameStyle: 'bare',
         modelId: uniqueModelId,
         includeQaPreview: false,
         signal,
@@ -247,21 +306,25 @@ export function createAvatarStudioModule(dependencies: {
 
   return {
     async getCapability(): Promise<AvatarStudioCapabilitySnapshot> {
-      const { model, uniqueModelId } = await resolveConfiguredModel();
+      const candidates = await discoverCapableModels();
+      const models: AvatarStudioModelOption[] = candidates.map((entry) => ({
+        uniqueModelId: entry.uniqueModelId,
+        name: entry.model.name,
+        capability: entry.capability,
+      }));
       return {
-        capability: resolveAvatarMotionModelSupport(model),
-        modelName: model?.name ?? null,
-        uniqueModelId,
+        defaultModelId: models[0]?.uniqueModelId ?? null,
+        models,
       };
     },
 
     generateBase(input, options) {
+      const isRefine = Boolean(input.refineFromUri && input.prompt.trim());
       return generateAndPackDraft({
         packMode: 'single',
-        prompt: buildBasePrompt(input),
-        referenceUri: input.referenceImageUri,
-        motionPreset: input.motionPreset ?? 'lively',
-        frameStyle: input.frameStyle ?? 'bare',
+        prompt: buildBasePrompt({ ...input, isRefine }),
+        uniqueModelId: input.uniqueModelId,
+        referenceUri: isRefine ? input.refineFromUri : input.referenceImageUri,
         leaseKey: 'avatar-studio-generate',
         signal: options?.signal,
       });
@@ -271,32 +334,12 @@ export function createAvatarStudioModule(dependencies: {
       return generateAndPackDraft({
         packMode: 'state_sheet',
         prompt: STATE_SHEET_PROMPT,
+        uniqueModelId: input.uniqueModelId,
         referenceUri: input.baseImageUri,
         existingBaseUri: input.baseImageUri,
-        motionPreset: input.motionPreset,
-        frameStyle: input.frameStyle,
         leaseKey: 'avatar-studio-upgrade',
         signal: options?.signal,
       });
-    },
-
-    async updateDraftPresentation(input) {
-      const source = new File(input.cavatarUri);
-      if (!source.exists) {
-        throw new Error('Draft avatar archive is no longer available.');
-      }
-      const decoded = decodeAvatarArchive(await source.bytes());
-      const manifest = {
-        ...decoded.manifest,
-        frameStyle: decoded.manifest.hasTransparency ? input.frameStyle : ('circle' as const),
-        motionPreset: input.motionPreset,
-      };
-      const archiveBytes = encodeAvatarArchive({
-        manifest,
-        posterBytes: decoded.posterBytes,
-        atlasBytes: decoded.atlasBytes,
-      });
-      return { cavatarUri: writeDraftFile(`${randomUUID()}.cavatar`, archiveBytes), manifest };
     },
 
     async discardDrafts(uris) {

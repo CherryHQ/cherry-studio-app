@@ -1,11 +1,7 @@
 import ImageIcon from '@cherrystudio/app-icons/icons/image';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
 import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
-import type {
-  AvatarFrameStyle,
-  AvatarMotionPreset,
-  AvatarMotionState,
-} from '@cherrystudio/avatar-motion/schema';
+import type { AvatarFrameStyle, AvatarMotionState } from '@cherrystudio/avatar-motion/schema';
 import {
   AvatarMirror,
   AvatarNamePill,
@@ -16,7 +12,6 @@ import {
   Input,
   MotionAvatar,
   SheetContent,
-  TextField,
   Typography,
   useToast,
 } from '@cherrystudio/ui/components';
@@ -34,13 +29,13 @@ import type {
   AvatarStudioDraft,
   AvatarStudioStyleId,
 } from '@/shared/contracts/avatarStudio';
+import type { UniqueModelId } from '@/shared/data/types/model';
 
 const logger = loggerService.withContext('AvatarStudioSheet');
 const MIRROR_BARE_SCALE = 1.12;
+const MAX_SESSION_DRAFTS = 4;
 
-type ChipOption<T extends string> = { id: T; labelKey: string };
-
-const STYLE_OPTIONS: readonly ChipOption<AvatarStudioStyleId>[] = [
+const STYLE_OPTIONS: readonly { id: AvatarStudioStyleId; labelKey: string }[] = [
   { id: 'toy3d', labelKey: 'avatarStudio.style.toy3d' },
   { id: 'pet', labelKey: 'avatarStudio.style.pet' },
   { id: 'anime', labelKey: 'avatarStudio.style.anime' },
@@ -48,59 +43,12 @@ const STYLE_OPTIONS: readonly ChipOption<AvatarStudioStyleId>[] = [
   { id: 'pixel', labelKey: 'avatarStudio.style.pixel' },
 ];
 
-const STATE_OPTIONS: readonly ChipOption<AvatarMotionState>[] = [
+const STATE_OPTIONS: readonly { id: AvatarMotionState; labelKey: string }[] = [
   { id: 'idle', labelKey: 'avatarStudio.state.idle' },
   { id: 'thinking', labelKey: 'avatarStudio.state.thinking' },
-  { id: 'searching', labelKey: 'avatarStudio.state.searching' },
   { id: 'running', labelKey: 'avatarStudio.state.running' },
   { id: 'success', labelKey: 'avatarStudio.state.success' },
-  { id: 'error', labelKey: 'avatarStudio.state.error' },
 ];
-
-const PRESET_OPTIONS: readonly ChipOption<AvatarMotionPreset>[] = [
-  { id: 'calm', labelKey: 'avatarStudio.motion.calm' },
-  { id: 'lively', labelKey: 'avatarStudio.motion.lively' },
-  { id: 'bouncy', labelKey: 'avatarStudio.motion.bouncy' },
-];
-
-const FRAME_OPTIONS: readonly ChipOption<AvatarFrameStyle>[] = [
-  { id: 'bare', labelKey: 'avatarStudio.frame.bare' },
-  { id: 'circle', labelKey: 'avatarStudio.frame.circle' },
-];
-
-function OptionChips<T extends string>({
-  label,
-  options,
-  selectedId,
-  onSelect,
-  isDisabled,
-  translate,
-}: {
-  label: string;
-  options: readonly ChipOption<T>[];
-  selectedId: T;
-  onSelect: (id: T) => void;
-  isDisabled?: (id: T) => boolean;
-  translate: (key: string) => string;
-}) {
-  return (
-    <ContentStack gap="compact">
-      <Typography.Caption>{label}</Typography.Caption>
-      <Inline gap="compact" wrap>
-        {options.map((option) => (
-          <Chip.Selectable
-            disabled={isDisabled?.(option.id)}
-            key={option.id}
-            onSelectedChange={() => onSelect(option.id)}
-            selected={selectedId === option.id}
-          >
-            {translate(option.labelKey)}
-          </Chip.Selectable>
-        ))}
-      </Inline>
-    </ContentStack>
-  );
-}
 
 export type AvatarStudioSelection = {
   cavatarUri: string;
@@ -119,8 +67,8 @@ export type AvatarStudioSheetProps = {
 type StudioStep = 'compose' | 'generating-base' | 'preview' | 'upgrading-sheet';
 
 /**
- * Dedicated standalone creation flow for AI-generated mobile motion avatars:
- * Compose -> L1 live base preview -> optional L2 2x2 expression upgrade -> Apply.
+ * Streamlined standalone creation flow for AI-generated mobile motion avatars:
+ * Compose (1-tap or prompt + style) -> Live preview (4 states, draft compare, inline refine, optional L2) -> Apply.
  */
 export function AvatarStudioSheet({
   agentName,
@@ -134,17 +82,21 @@ export function AvatarStudioSheet({
   const { toast } = useToast();
   const avatarStudio = useBackendModule('avatarStudio');
 
-  const [capabilitySnapshot, setCapabilitySnapshot] =
-    useState<AvatarStudioCapabilitySnapshot | null>(null);
+  const [snapshot, setSnapshot] = useState<AvatarStudioCapabilitySnapshot | null>(null);
+  const [selectedModelId, setSelectedModelId] = useState<UniqueModelId | null>(null);
   const [isLoadingCapability, setIsLoadingCapability] = useState(open);
   const [prevOpen, setPrevOpen] = useState(open);
+
   const [step, setStep] = useState<StudioStep>('compose');
   const [prompt, setPrompt] = useState('');
+  const [refinePrompt, setRefinePrompt] = useState('');
   const [style, setStyle] = useState<AvatarStudioStyleId>('toy3d');
   const [referenceImageUri, setReferenceImageUri] = useState<string | null>(null);
-  const [draft, setDraft] = useState<AvatarStudioDraft | null>(null);
-  const [motionPreset, setMotionPreset] = useState<AvatarMotionPreset>('lively');
-  const [frameStyle, setFrameStyle] = useState<AvatarFrameStyle>('bare');
+
+  const [draftState, setDraftState] = useState<{
+    items: AvatarStudioDraft[];
+    activeIndex: number;
+  }>({ items: [], activeIndex: 0 });
   const [previewState, setPreviewState] = useState<AvatarMotionState>('idle');
   const [reactionTrigger, setReactionTrigger] = useState(0);
   const [isApplying, setIsApplying] = useState(false);
@@ -155,7 +107,8 @@ export function AvatarStudioSheet({
       setIsLoadingCapability(true);
     } else {
       setStep('compose');
-      setDraft(null);
+      setRefinePrompt('');
+      setDraftState({ items: [], activeIndex: 0 });
       setReferenceImageUri(null);
       setPreviewState('idle');
       setIsApplying(false);
@@ -190,8 +143,14 @@ export function AvatarStudioSheet({
     let mounted = true;
     void avatarStudio
       .getCapability()
-      .then((snapshot) => {
-        if (mounted) setCapabilitySnapshot(snapshot);
+      .then((next) => {
+        if (!mounted) return;
+        setSnapshot(next);
+        setSelectedModelId((current) =>
+          current && next.models.some((model) => model.uniqueModelId === current)
+            ? current
+            : next.defaultModelId,
+        );
       })
       .catch((error) => {
         logger.warn('Failed to resolve avatar studio capability', { error });
@@ -213,6 +172,16 @@ export function AvatarStudioSheet({
     [cleanupUnusedDrafts],
   );
 
+  const availableModels = snapshot?.models ?? [];
+  const activeModel =
+    availableModels.find((model) => model.uniqueModelId === selectedModelId) ??
+    availableModels[0] ??
+    null;
+  const activeModelId = activeModel?.uniqueModelId;
+  const drafts = draftState.items;
+  const activeDraftIndex = draftState.activeIndex;
+  const draft = drafts[activeDraftIndex] ?? null;
+
   const handlePickReference = useCallback(async () => {
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
@@ -229,60 +198,60 @@ export function AvatarStudioSheet({
     }
   }, []);
 
-  const handleUsePersonaPrompt = useCallback(() => {
-    const trimmedName = agentName.trim();
-    const snippet = agentInstructions?.trim().slice(0, 120);
-    const suggestion = snippet ? `${trimmedName ? `${trimmedName}: ` : ''}${snippet}` : trimmedName;
-    if (suggestion) setPrompt(suggestion);
-  }, [agentInstructions, agentName]);
+  const runGenerateBase = useCallback(
+    async (options?: { refineText?: string; refineFromUri?: string }) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      setStep('generating-base');
 
-  const handleGenerateBase = useCallback(async () => {
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-    setStep('generating-base');
+      const trimmedRefine = options?.refineText?.trim();
+      const isRefine = Boolean(trimmedRefine && options?.refineFromUri);
 
-    try {
-      const created = await avatarStudio.generateBase(
-        {
-          prompt,
-          style,
-          agentName: agentName.trim() || undefined,
-          agentInstructions: agentInstructions?.trim() || undefined,
-          referenceImageUri: referenceImageUri ?? undefined,
-          motionPreset,
-          frameStyle,
-        },
-        { signal: controller.signal },
-      );
-      if (controller.signal.aborted) return;
-      trackDraftUris(created);
-      setDraft(created);
-      setFrameStyle(created.manifest.frameStyle);
-      setMotionPreset(created.manifest.motionPreset);
-      setPreviewState('idle');
-      setStep('preview');
-      haptics.success();
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      logger.error('Failed to generate base motion avatar', error as Error);
-      toast.show({ label: t('avatarStudio.error.generateFailed'), variant: 'danger' });
-      setStep(draft ? 'preview' : 'compose');
-    }
-  }, [
-    agentInstructions,
-    agentName,
-    avatarStudio,
-    draft,
-    frameStyle,
-    motionPreset,
-    prompt,
-    referenceImageUri,
-    style,
-    t,
-    toast,
-    trackDraftUris,
-  ]);
+      try {
+        const created = await avatarStudio.generateBase(
+          {
+            prompt: isRefine ? trimmedRefine! : prompt,
+            style,
+            uniqueModelId: activeModelId,
+            agentName: agentName.trim() || undefined,
+            agentInstructions: agentInstructions?.trim() || undefined,
+            referenceImageUri: isRefine ? undefined : (referenceImageUri ?? undefined),
+            refineFromUri: isRefine ? options?.refineFromUri : undefined,
+          },
+          { signal: controller.signal },
+        );
+        if (controller.signal.aborted) return;
+        trackDraftUris(created);
+        setDraftState((prev) => {
+          const items = [...prev.items, created].slice(-MAX_SESSION_DRAFTS);
+          return { items, activeIndex: items.length - 1 };
+        });
+        setRefinePrompt('');
+        setPreviewState('idle');
+        setStep('preview');
+        haptics.success();
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        logger.error('Failed to generate base motion avatar', error as Error);
+        toast.show({ label: t('avatarStudio.error.generateFailed'), variant: 'danger' });
+        setStep(drafts.length > 0 ? 'preview' : 'compose');
+      }
+    },
+    [
+      activeModelId,
+      agentInstructions,
+      agentName,
+      avatarStudio,
+      drafts.length,
+      prompt,
+      referenceImageUri,
+      style,
+      t,
+      toast,
+      trackDraftUris,
+    ],
+  );
 
   const handleUpgradeExpressions = useCallback(async () => {
     if (!draft) return;
@@ -293,13 +262,15 @@ export function AvatarStudioSheet({
 
     try {
       const upgraded = await avatarStudio.upgradeStateSheet(
-        { baseImageUri: draft.baseImageUri, motionPreset, frameStyle },
+        { baseImageUri: draft.baseImageUri, uniqueModelId: activeModelId },
         { signal: controller.signal },
       );
       if (controller.signal.aborted) return;
       trackDraftUris(upgraded);
-      setDraft(upgraded);
-      setFrameStyle(upgraded.manifest.frameStyle);
+      setDraftState((prev) => ({
+        ...prev,
+        items: prev.items.map((item, idx) => (idx === prev.activeIndex ? upgraded : item)),
+      }));
       setPreviewState('success');
       setReactionTrigger((count) => count + 1);
       setStep('preview');
@@ -310,34 +281,17 @@ export function AvatarStudioSheet({
       toast.show({ label: t('avatarStudio.error.upgradeFailed'), variant: 'danger' });
       setStep('preview');
     }
-  }, [avatarStudio, draft, frameStyle, motionPreset, t, toast, trackDraftUris]);
+  }, [activeModelId, avatarStudio, draft, t, toast, trackDraftUris]);
 
   const handleApply = useCallback(async () => {
     if (!draft || isApplying) return;
     setIsApplying(true);
     try {
-      let finalCavatarUri = draft.cavatarUri;
-      let finalFrameStyle = draft.manifest.frameStyle;
-
-      if (
-        motionPreset !== draft.manifest.motionPreset ||
-        frameStyle !== draft.manifest.frameStyle
-      ) {
-        const repacked = await avatarStudio.updateDraftPresentation({
-          cavatarUri: draft.cavatarUri,
-          motionPreset,
-          frameStyle,
-        });
-        tempUrisRef.current.add(repacked.cavatarUri);
-        finalCavatarUri = repacked.cavatarUri;
-        finalFrameStyle = repacked.manifest.frameStyle;
-      }
-
-      appliedUrisRef.current = new Set([finalCavatarUri, draft.posterUri]);
+      appliedUrisRef.current = new Set([draft.cavatarUri, draft.posterUri]);
       await onApply({
-        cavatarUri: finalCavatarUri,
+        cavatarUri: draft.cavatarUri,
         posterUri: draft.posterUri,
-        frameStyle: finalFrameStyle,
+        frameStyle: draft.manifest.frameStyle,
       });
       haptics.success();
       onClose();
@@ -348,24 +302,23 @@ export function AvatarStudioSheet({
     } finally {
       setIsApplying(false);
     }
-  }, [avatarStudio, draft, frameStyle, isApplying, motionPreset, onApply, onClose, t, toast]);
+  }, [draft, isApplying, onApply, onClose, t, toast]);
 
-  const capability = capabilitySnapshot?.capability;
-  const isAvailable = capability && capability.tier !== 'unavailable';
+  const isAvailable = activeModel !== null;
+  const canRefine = Boolean(activeModel?.capability.supportsStateSheet);
   const canUpgradeSheet = Boolean(
-    capability?.tier === 'state-sheet' && draft?.manifest.kind === 'single',
+    activeModel?.capability.tier === 'state-sheet' && draft?.manifest.kind === 'single',
   );
   const previewUnit = avatarMetrics.preview;
-  const effectiveFrameStyle: AvatarFrameStyle =
-    draft && !draft.manifest.hasTransparency ? 'circle' : frameStyle;
-  const translate = useCallback((key: string) => t(key), [t]);
+  const effectiveFrameStyle: AvatarFrameStyle = draft?.manifest.frameStyle ?? 'bare';
+  const hasRefineText = Boolean(refinePrompt.trim());
   const triggerReaction = useCallback(() => setReactionTrigger((count) => count + 1), []);
 
   const footer =
     !isAvailable || isLoadingCapability ? undefined : step === 'compose' ? (
       <Button
         icon={<SparklesIcon />}
-        onPress={() => void handleGenerateBase()}
+        onPress={() => void runGenerateBase()}
         size="lg"
         testID="avatar-studio-generate-button"
         variant="default"
@@ -377,7 +330,7 @@ export function AvatarStudioSheet({
         onPress={() => {
           abortRef.current?.abort();
           abortRef.current = null;
-          setStep(draft ? 'preview' : 'compose');
+          setStep(drafts.length > 0 ? 'preview' : 'compose');
         }}
         size="lg"
         variant="secondary"
@@ -403,11 +356,23 @@ export function AvatarStudioSheet({
             <Button
               disabled={isApplying}
               icon={<RefreshCwIcon />}
-              onPress={() => setStep('compose')}
+              onPress={() =>
+                void runGenerateBase(
+                  hasRefineText && draft
+                    ? { refineText: refinePrompt, refineFromUri: draft.baseImageUri }
+                    : undefined,
+                )
+              }
               size="lg"
               variant="secondary"
             >
-              <Button.Label>{t('avatarStudio.actions.regenerate')}</Button.Label>
+              <Button.Label>
+                {t(
+                  hasRefineText && canRefine
+                    ? 'avatarStudio.actions.refine'
+                    : 'avatarStudio.actions.regenerate',
+                )}
+              </Button.Label>
             </Button>
           </ContentStack>
           <ContentStack size="fill">
@@ -452,11 +417,6 @@ export function AvatarStudioSheet({
           />
         ) : step === 'generating-base' || step === 'upgrading-sheet' ? (
           <ContentState.Loading
-            description={t(
-              step === 'generating-base'
-                ? 'avatarStudio.loading.baseDescription'
-                : 'avatarStudio.loading.upgradeDescription',
-            )}
             title={t(
               step === 'generating-base'
                 ? 'avatarStudio.loading.baseTitle'
@@ -469,12 +429,8 @@ export function AvatarStudioSheet({
               <AvatarNamePill.Stack
                 avatar={
                   <AvatarMirror
-                    accessibilityLabel={t('avatarStudio.preview.tapHint')}
-                    active={
-                      previewState === 'thinking' ||
-                      previewState === 'searching' ||
-                      previewState === 'running'
-                    }
+                    accessibilityLabel={agentName || t('avatarStudio.preview.defaultName')}
+                    active={previewState === 'thinking' || previewState === 'running'}
                     contentKind={effectiveFrameStyle === 'circle' ? 'image' : 'vector'}
                     height={previewUnit}
                     onPress={triggerReaction}
@@ -483,7 +439,6 @@ export function AvatarStudioSheet({
                   >
                     <MotionAvatar
                       animated
-                      motionPresetOverride={motionPreset}
                       posterUri={draft.posterUri}
                       reactionTrigger={reactionTrigger}
                       size={
@@ -503,87 +458,103 @@ export function AvatarStudioSheet({
                   onPress={triggerReaction}
                 />
               </AvatarNamePill.Stack>
-              <Typography.Caption align="center">
-                {t('avatarStudio.preview.tapHint')}
-              </Typography.Caption>
               {draft.warnings.includes('opaque_background') ? (
                 <Typography.Caption align="center" tone="warning">
                   {t('avatarStudio.warning.opaqueBackground')}
                 </Typography.Caption>
               ) : null}
+              {drafts.length > 1 ? (
+                <Inline gap="compact" justify="center" wrap>
+                  {drafts.map((item, index) => (
+                    <Chip.Selectable
+                      key={item.draftId}
+                      onSelectedChange={() =>
+                        setDraftState((prev) => ({ ...prev, activeIndex: index }))
+                      }
+                      selected={index === activeDraftIndex}
+                    >
+                      {`#${index + 1}`}
+                    </Chip.Selectable>
+                  ))}
+                </Inline>
+              ) : null}
             </ContentStack>
 
-            <OptionChips
-              label={t('avatarStudio.preview.statesLabel')}
-              onSelect={setPreviewState}
-              options={STATE_OPTIONS}
-              selectedId={previewState}
-              translate={translate}
-            />
-            <OptionChips
-              label={t('avatarStudio.preview.motionLabel')}
-              onSelect={setMotionPreset}
-              options={PRESET_OPTIONS}
-              selectedId={motionPreset}
-              translate={translate}
-            />
-            <OptionChips
-              isDisabled={(id) => id === 'bare' && !draft.manifest.hasTransparency}
-              label={t('avatarStudio.preview.frameLabel')}
-              onSelect={setFrameStyle}
-              options={FRAME_OPTIONS}
-              selectedId={effectiveFrameStyle}
-              translate={translate}
-            />
+            <Inline gap="compact" justify="center" wrap>
+              {STATE_OPTIONS.map((option) => (
+                <Chip.Selectable
+                  key={option.id}
+                  onSelectedChange={() => setPreviewState(option.id)}
+                  selected={previewState === option.id}
+                >
+                  {t(option.labelKey)}
+                </Chip.Selectable>
+              ))}
+            </Inline>
+
+            {canRefine ? (
+              <Input
+                accessibilityLabel={t('avatarStudio.preview.refinePlaceholder')}
+                onChangeText={setRefinePrompt}
+                placeholder={t('avatarStudio.preview.refinePlaceholder')}
+                testID="avatar-studio-refine-input"
+                value={refinePrompt}
+              />
+            ) : null}
           </ContentStack>
         ) : (
           <ContentStack gap="panel">
-            <TextField label={t('avatarStudio.compose.promptLabel')}>
-              <Input
-                accessibilityLabel={t('avatarStudio.compose.promptLabel')}
-                multiline
-                multilineMode="autoGrow"
-                onChangeText={setPrompt}
-                placeholder={t('avatarStudio.compose.promptPlaceholder')}
-                testID="avatar-studio-prompt-input"
-                value={prompt}
-              />
-              <TextField.Description>
-                {t('avatarStudio.compose.modelBadge', {
-                  model: capabilitySnapshot?.modelName ?? '',
-                })}
-              </TextField.Description>
-            </TextField>
+            <Input
+              accessibilityLabel={t('avatarStudio.compose.promptPlaceholder')}
+              multiline
+              multilineMode="autoGrow"
+              onChangeText={setPrompt}
+              placeholder={t('avatarStudio.compose.promptPlaceholder')}
+              testID="avatar-studio-prompt-input"
+              value={prompt}
+            />
 
             <Inline gap="compact" wrap>
-              {agentName.trim() || agentInstructions?.trim() ? (
-                <Button onPress={handleUsePersonaPrompt} size="sm" variant="secondary">
-                  <Button.Label>{t('avatarStudio.compose.usePersona')}</Button.Label>
-                </Button>
-              ) : null}
-              {capability.supportsStateSheet ? (
-                <Button
-                  icon={<ImageIcon />}
-                  onPress={() => void handlePickReference()}
-                  size="sm"
-                  variant="secondary"
+              {STYLE_OPTIONS.map((option) => (
+                <Chip.Selectable
+                  key={option.id}
+                  onSelectedChange={() => setStyle(option.id)}
+                  selected={style === option.id}
                 >
-                  <Button.Label>
-                    {referenceImageUri
-                      ? t('avatarStudio.compose.referencePicked')
-                      : t('avatarStudio.compose.pickReference')}
-                  </Button.Label>
-                </Button>
-              ) : null}
+                  {t(option.labelKey)}
+                </Chip.Selectable>
+              ))}
             </Inline>
 
-            <OptionChips
-              label={t('avatarStudio.compose.styleLabel')}
-              onSelect={setStyle}
-              options={STYLE_OPTIONS}
-              selectedId={style}
-              translate={translate}
-            />
+            {canRefine || availableModels.length > 1 ? (
+              <Inline gap="compact" wrap>
+                {canRefine ? (
+                  <Button
+                    icon={<ImageIcon />}
+                    onPress={() => void handlePickReference()}
+                    size="sm"
+                    variant="secondary"
+                  >
+                    <Button.Label>
+                      {referenceImageUri
+                        ? t('avatarStudio.compose.referencePicked')
+                        : t('avatarStudio.compose.pickReference')}
+                    </Button.Label>
+                  </Button>
+                ) : null}
+                {availableModels.length > 1
+                  ? availableModels.map((model) => (
+                      <Chip.Selectable
+                        key={model.uniqueModelId}
+                        onSelectedChange={() => setSelectedModelId(model.uniqueModelId)}
+                        selected={model.uniqueModelId === activeModel.uniqueModelId}
+                      >
+                        {model.name}
+                      </Chip.Selectable>
+                    ))
+                  : null}
+              </Inline>
+            ) : null}
           </ContentStack>
         )}
       </SheetContent>
