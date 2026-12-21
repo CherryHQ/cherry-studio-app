@@ -2007,6 +2007,7 @@ describe('default model adoption scheduling', () => {
           if (scenario === 'preserved') mockAdoptDefaultModel.mockResolvedValueOnce(false);
           paid = true;
           await runtime.refresh();
+          await jest.advanceTimersByTimeAsync(0);
           expect(mockAdoptDefaultModel.mock.calls[0]?.[3]).toEqual(
             new Set(['cherryai-subscription::deepseek-free']),
           );
@@ -2062,6 +2063,7 @@ describe('default model adoption scheduling', () => {
 
       catalogHasPaidDefault = true;
       await runtime.refresh();
+      await jest.advanceTimersByTimeAsync(0);
       expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
       expect(mockAdoptDefaultModel.mock.calls[0]?.[1]).toBe(paidModel.id);
       expect(switched).toHaveBeenCalledTimes(1);
@@ -2119,6 +2121,7 @@ describe('default model adoption scheduling', () => {
 
       fail = false;
       await runtime.refresh('manual');
+      await jest.advanceTimersByTimeAsync(0);
       expect(runtime.getState().phase).toBe('ready');
       expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
       expect(mockAdoptDefaultModel.mock.calls[0]?.[1]).toBe('deepseek-free');
@@ -3017,7 +3020,7 @@ describe('auto model policy', () => {
     }
   });
 
-  test('loads guest auto policy with HMAC signature and adopts guest auto default', async () => {
+  test('loads guest auto policy with HMAC signature and projects virtual auto model without adopting guest default', async () => {
     mockClientSignatureHeaders.mockResolvedValue({ 'X-Signature': 'signed' });
     mockPublicRequest.mockImplementation(async ({ path }: { path: string }) => {
       if (path === '/v1/auto-model/policy') {
@@ -3031,8 +3034,11 @@ describe('auto model policy', () => {
       await jest.advanceTimersByTimeAsync(0);
       expect(runtime.getState().guestCatalog).toBe('ready');
       expect(runtime.getState().autoPolicy).toMatchObject({ enabled: true, scope: 'global' });
-      expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
-      expect(mockAdoptDefaultModel.mock.calls[0]?.[1]).toBe('auto');
+      expect(mockProject.mock.calls.at(-1)?.[2]?.[0]).toMatchObject({
+        id: 'auto',
+        display_name: '默认',
+      });
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
       expect(mockClientSignatureHeaders).toHaveBeenCalledWith('GET', '/v1/auto-model/policy', '');
     } finally {
       await runtime._doStop();
@@ -3116,8 +3122,7 @@ describe('auto model policy', () => {
       resolveGuestPolicy({ data: enabledAutoPolicy({ scope: 'global', plan_id: undefined }) });
       await jest.advanceTimersByTimeAsync(0);
       expect(guest.runtime.getState().autoPolicy?.enabled).toBe(true);
-      expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
-      expect(mockAdoptDefaultModel.mock.calls[0]?.[1]).toBe('auto');
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
     } finally {
       await guest.runtime._doStop();
     }
@@ -3331,6 +3336,128 @@ describe('auto model policy', () => {
       await jest.advanceTimersByTimeAsync(0);
       expect(runtime.getState().autoPolicy?.enabled).toBe(false);
     } finally {
+      await runtime._doStop();
+    }
+  });
+
+  test('waits for slow auto policy before adopting sign-in catalog default, preferring auto when enabled', async () => {
+    let resolvePolicy!: (value: unknown) => void;
+    const policyPromise = new Promise((resolve) => {
+      resolvePolicy = resolve;
+    });
+    const freeDefaultModel: CloudModel = {
+      ...cloudSnapshot().models[0]!,
+      id: 'deepseek-free',
+      display_name: 'DeepSeek Free',
+      is_free: true,
+      is_default: true,
+      requires_plan: false,
+      requires_login: false,
+    };
+    mockGet.mockImplementation(async (account: string, path: string) => {
+      if (path === '/v1/auto-model/policy') return policyPromise;
+      if (path === '/v1/models?limit=1000&catalog=full') return { data: [freeDefaultModel] };
+      return reply(account, path);
+    });
+    const { runtime } = await setup({ ...service, justSignedIn: true });
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      expect(runtime.getState().phase).toBe('ready');
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+
+      resolvePolicy(enabledAutoPolicy());
+      await jest.advanceTimersByTimeAsync(0);
+      expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+      expect(mockAdoptDefaultModel.mock.calls[0]?.[1]).toBe('auto');
+    } finally {
+      await runtime._doStop();
+    }
+  });
+
+  test('falls back to catalog default on sign-in when auto policy request fails', async () => {
+    const freeDefaultModel: CloudModel = {
+      ...cloudSnapshot().models[0]!,
+      id: 'deepseek-free',
+      display_name: 'DeepSeek Free',
+      is_free: true,
+      is_default: true,
+      requires_plan: false,
+      requires_login: false,
+    };
+    mockGet.mockImplementation(async (account: string, path: string) => {
+      if (path === '/v1/auto-model/policy') {
+        throw new HttpError('policy down', { kind: 'http', status: 500 });
+      }
+      if (path === '/v1/models?limit=1000&catalog=full') return { data: [freeDefaultModel] };
+      return reply(account, path);
+    });
+    const { runtime } = await setup({ ...service, justSignedIn: true });
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      expect(runtime.getState().phase).toBe('ready');
+      expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+      expect(mockAdoptDefaultModel.mock.calls[0]?.[1]).toBe('deepseek-free');
+    } finally {
+      await runtime._doStop();
+    }
+  });
+
+  test('waits for fresh paid auto policy on plan activation before switching from catalog paid default', async () => {
+    let paid = false;
+    let resolvePolicy!: (value: unknown) => void;
+    let policyCall = 0;
+    const paidCatalogDefault: CloudModel = { ...cloudSnapshot().models[0]!, is_default: true };
+    const freeModel: CloudModel = {
+      ...cloudSnapshot().models[0]!,
+      id: 'deepseek-free',
+      display_name: 'DeepSeek Free',
+      is_free: true,
+      is_default: true,
+      requires_plan: false,
+      requires_login: false,
+    };
+    mockGet.mockImplementation(async (account: string, path: string) => {
+      if (path === '/v1/auto-model/policy') {
+        policyCall += 1;
+        if (policyCall === 1) {
+          return { schema_version: 1, enabled: false, refresh_interval_seconds: 300 };
+        }
+        return new Promise((resolve) => {
+          resolvePolicy = resolve;
+        });
+      }
+      if (path === '/v1/models?limit=1000&catalog=full') {
+        return { data: [freeModel, paidCatalogDefault] };
+      }
+      if (path === '/api/v1/account') {
+        const state = cloudSnapshot(account).account!;
+        return { ...state, entitlements: paid ? state.entitlements : [] };
+      }
+      return reply(account, path);
+    });
+    const { runtime } = await setup(service);
+    const switched = jest.fn();
+    const unsubscribe = runtime.subscribeDefaultModelSwitch(switched);
+    try {
+      await runtime.refresh();
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+
+      paid = true;
+      await runtime.refresh();
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+      expect(switched).not.toHaveBeenCalled();
+
+      resolvePolicy(enabledAutoPolicy());
+      await jest.advanceTimersByTimeAsync(0);
+      expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+      expect(mockAdoptDefaultModel.mock.calls[0]?.[1]).toBe('auto');
+      expect(switched).toHaveBeenCalledTimes(1);
+      expect(switched).toHaveBeenCalledWith({
+        modelId: 'auto',
+        modelName: '默认',
+      });
+    } finally {
+      unsubscribe();
       await runtime._doStop();
     }
   });

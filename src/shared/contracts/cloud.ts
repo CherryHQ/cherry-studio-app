@@ -810,6 +810,7 @@ export function getAvailableCloudSubscriptionModelIds(
 }
 
 export function resolveCloudDefaultModelId(state: CloudState, now = Date.now()): string | null {
+  if (state.phase !== 'ready' || !state.account) return null;
   if (
     state.autoPolicy?.enabled &&
     state.autoPolicy.auto_model.is_default &&
@@ -817,7 +818,6 @@ export function resolveCloudDefaultModelId(state: CloudState, now = Date.now()):
   ) {
     return CLOUD_AUTO_MODEL_ID;
   }
-  if (state.phase !== 'ready' || !state.account) return null;
   const account = state.account;
   const usableDefaults = state.models.filter(
     (model) =>

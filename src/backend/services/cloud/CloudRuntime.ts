@@ -239,7 +239,6 @@ export class CloudRuntime extends BaseService implements CloudModule {
   private autoPolicyRetrySeq = 0;
   private autoPolicyRefreshedAt = 0;
   private autoPolicyRetryUntil = 0;
-  private pendingGuestAutoAdoption = true;
   private readonly modelRetryUntil = new Map<string, number>();
   private projection: Promise<void> = Promise.resolve();
   private modelRefreshedAt = 0;
@@ -344,7 +343,6 @@ export class CloudRuntime extends BaseService implements CloudModule {
     this.autoPolicyRetrySeq = 0;
     this.autoPolicyRefreshedAt = 0;
     this.autoPolicyRetryUntil = 0;
-    this.pendingGuestAutoAdoption = true;
     this.modelRetryUntil.clear();
     this.modelRefreshedAt = 0;
     this.projectedCatalog = undefined;
@@ -1047,52 +1045,42 @@ export class CloudRuntime extends BaseService implements CloudModule {
       signal.throwIfAborted();
     }
 
-    await this.adoptPendingAutoDefault(
-      { ...this.snapshot, autoPolicy: policy },
-      policy,
-      signedIn,
-      signal,
-    );
+    await this.adoptPendingCloudDefault(signal);
   }
 
-  private async adoptPendingAutoDefault(
-    state: CloudState,
-    policy: CloudEffectiveAutoModelPolicy,
-    signedIn: boolean,
-    signal: AbortSignal,
-  ): Promise<void> {
-    if (!policy.enabled) {
-      this.pendingGuestAutoAdoption = false;
-      if (signedIn && state.phase === 'ready') {
-        this.pendingDefaultAdoption = false;
-      }
-      return;
-    }
-    if (!policy.auto_model.is_default) return;
+  private async adoptPendingCloudDefault(signal: AbortSignal): Promise<void> {
+    if (!this.identityKey || this.snapshot.phase !== 'ready') return;
+    const shouldAdoptActivation = this.pendingPlanActivationAdoption;
+    const shouldAdoptSignIn = this.pendingDefaultAdoption;
+    if (!shouldAdoptSignIn && !shouldAdoptActivation) return;
 
-    if (signedIn && state.phase === 'ready') {
-      if (this.pendingPlanActivationAdoption && !policy.auto_model.is_free) {
+    const state = this.snapshot;
+    const adoptionTime = Date.now();
+    const defaultModelId = resolveCloudDefaultModelId(state, adoptionTime);
+    const projected = collectProjectedModels(state, true);
+    const defaultModel = defaultModelId
+      ? (projected.visible.find((model) => model.id === defaultModelId) ??
+        state.models.find((model) => model.id === defaultModelId))
+      : undefined;
+
+    if (shouldAdoptSignIn) {
+      this.pendingDefaultAdoption = false;
+    }
+    if (shouldAdoptActivation) {
+      if (defaultModel && !defaultModel.is_free) {
         const switched = await this.adoptPaidActivationDefault(
           state.models,
-          CLOUD_AUTO_MODEL_ID,
-          policy.auto_model.display_name,
+          defaultModel.id,
+          defaultModel.display_name ?? defaultModel.id,
           signal,
         );
-        if (switched) this.defaultModelSwitches.fire(switched);
-      } else if (this.pendingDefaultAdoption) {
-        this.pendingDefaultAdoption = false;
-        await this.adoptDefaultModel(CLOUD_AUTO_MODEL_ID, signal);
-        signal.throwIfAborted();
+        if (switched && !signal.aborted) this.defaultModelSwitches.fire(switched);
       }
       return;
     }
-
-    if (!signedIn && state.guestCatalog === 'ready' && this.pendingGuestAutoAdoption) {
-      if (resolveCloudDefaultModelId(state) === CLOUD_AUTO_MODEL_ID) {
-        this.pendingGuestAutoAdoption = false;
-        await this.adoptDefaultModel(CLOUD_AUTO_MODEL_ID, signal);
-        signal.throwIfAborted();
-      }
+    if (defaultModel) {
+      await this.adoptDefaultModel(defaultModel.id, signal);
+      signal.throwIfAborted();
     }
   }
 
@@ -1338,31 +1326,28 @@ export class CloudRuntime extends BaseService implements CloudModule {
     const quotaRevision = this.quotaRevision;
     const shouldFetchPolicy = mode !== 'admission' || this.needsAutoPolicyRefresh();
     const policyMode: CloudRefreshMode = mode === 'admission' ? 'if-stale' : 'background';
-    const [accountRead, catalogRead] = await Promise.allSettled([
-      session.get(ACCOUNT_PATH),
-      session.get(MODEL_CATALOG_PATH),
-    ]);
+    const accountPromise = session.get(ACCOUNT_PATH);
+    const catalogPromise = session.get(MODEL_CATALOG_PATH);
+    let policySettled = !shouldFetchPolicy;
+    const policyPromise = shouldFetchPolicy
+      ? this.refreshAutoPolicy(policyMode)
+          .catch(() => {})
+          .finally(() => {
+            policySettled = true;
+          })
+      : undefined;
+    const [accountRead, catalogRead] = await Promise.allSettled([accountPromise, catalogPromise]);
     signal.throwIfAborted();
     if (catalogRead.status === 'rejected') {
       const accountUnauthorized =
         accountRead.status === 'rejected' &&
         isHttpError(accountRead.reason) &&
         accountRead.reason.status === 401;
-      const catalogUnauthorized =
-        isHttpError(catalogRead.reason) && catalogRead.reason.status === 401;
-      if (shouldFetchPolicy && !accountUnauthorized && !catalogUnauthorized) {
-        void this.refreshAutoPolicy(policyMode).catch(() => {});
-      }
       if (accountUnauthorized) throw accountRead.reason;
       throw catalogRead.reason;
     }
     const { data: models } = CloudModelCatalogSchema.parse(catalogRead.value);
     if (accountRead.status === 'rejected') {
-      const accountUnauthorized =
-        isHttpError(accountRead.reason) && accountRead.reason.status === 401;
-      if (shouldFetchPolicy && !accountUnauthorized) {
-        void this.refreshAutoPolicy(policyMode).catch(() => {});
-      }
       if (mode !== 'background' || this.snapshot.phase !== 'ready') {
         // The signed directory remains browsable while personal admission is unavailable.
         this.publish({ ...this.snapshot, phase: 'error', models, isRefreshing: false });
@@ -1372,50 +1357,33 @@ export class CloudRuntime extends BaseService implements CloudModule {
     const account = CloudAccountSchema.parse(accountRead.value);
     if (account.account.id !== identity.profileId) throw new CloudAccessError('unavailable');
     const checkedAt = Date.now();
-    const next: CloudState = {
+    const buildNextState = (autoPolicy: CloudState['autoPolicy']): CloudState => ({
       phase: 'ready',
       isRefreshing: false,
       account,
       apiOrigin: configuration.apiOrigin,
       plans: this.snapshot.plans,
       models,
-      ...(this.snapshot.autoPolicy !== undefined ? { autoPolicy: this.snapshot.autoPolicy } : {}),
-    };
-    const projected = collectProjectedModels(next, true);
+      ...(autoPolicy !== undefined ? { autoPolicy } : {}),
+    });
+    let projectedPolicy = this.snapshot.autoPolicy;
+    let next = buildNextState(projectedPolicy);
+    let projected = collectProjectedModels(next, true);
     await this.project(projected.visible, signal, configuration.apiOrigin, projected.hidden);
     signal.throwIfAborted();
+    while (!isSameAutoPolicy(projectedPolicy, this.snapshot.autoPolicy)) {
+      projectedPolicy = this.snapshot.autoPolicy;
+      next = buildNextState(projectedPolicy);
+      projected = collectProjectedModels(next, true);
+      await this.project(projected.visible, signal, configuration.apiOrigin, projected.hidden);
+      signal.throwIfAborted();
+    }
     const adoptionTime = Date.now();
     const hasActivePaidEntitlement = getActiveCloudEntitlements(next, adoptionTime).length > 0;
     if (!hasActivePaidEntitlement) {
       this.pendingPlanActivationAdoption = false;
     } else if (this.hadActivePaidEntitlement === false) {
       this.pendingPlanActivationAdoption = true;
-    }
-    let switchedModel: CloudDefaultModelSwitch | undefined;
-    const shouldAdoptActivation = this.pendingPlanActivationAdoption;
-    const shouldAdoptSignIn = this.pendingDefaultAdoption;
-    if (shouldAdoptSignIn || shouldAdoptActivation) {
-      const defaultModelId = resolveCloudDefaultModelId(next, adoptionTime);
-      const defaultModel = defaultModelId
-        ? (projected.visible.find((model) => model.id === defaultModelId) ??
-          models.find((model) => model.id === defaultModelId))
-        : undefined;
-      if (shouldAdoptSignIn && (defaultModel || this.snapshot.autoPolicy !== undefined)) {
-        this.pendingDefaultAdoption = false;
-      }
-      if (shouldAdoptActivation) {
-        if (defaultModel && !defaultModel.is_free) {
-          switchedModel = await this.adoptPaidActivationDefault(
-            models,
-            defaultModel.id,
-            defaultModel.display_name ?? defaultModel.id,
-            signal,
-          );
-        }
-      } else if (defaultModel) {
-        await this.adoptDefaultModel(defaultModel.id, signal);
-        signal.throwIfAborted();
-      }
     }
     this.hadActivePaidEntitlement = hasActivePaidEntitlement;
     this.modelRefreshedAt = checkedAt;
@@ -1429,9 +1397,18 @@ export class CloudRuntime extends BaseService implements CloudModule {
       accountClosure: this.snapshot.accountClosure,
       billing: this.snapshot.billing,
     });
-    if (switchedModel && !signal.aborted) this.defaultModelSwitches.fire(switchedModel);
-    if (shouldFetchPolicy && !signal.aborted) {
-      void this.refreshAutoPolicy(policyMode).catch(() => {});
+    const deferAdoptionToPolicy =
+      Boolean(policyPromise) &&
+      !policySettled &&
+      (this.pendingDefaultAdoption || this.pendingPlanActivationAdoption);
+    if (!deferAdoptionToPolicy) {
+      await this.adoptPendingCloudDefault(signal);
+    } else if (policyPromise && !signal.aborted) {
+      void policyPromise.finally(() => {
+        if (!signal.aborted) {
+          void this.adoptPendingCloudDefault(signal).catch(() => {});
+        }
+      });
     }
   }
 

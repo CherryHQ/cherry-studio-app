@@ -337,6 +337,6 @@ describe('auto model policy contracts', () => {
         },
         now,
       ),
-    ).toBe(CLOUD_AUTO_MODEL_ID);
+    ).toBeNull();
   });
 });
