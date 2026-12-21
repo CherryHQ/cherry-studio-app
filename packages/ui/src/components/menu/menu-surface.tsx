@@ -51,6 +51,7 @@ export function MenuSurface({
       style={style}
     >
       <SurfaceFrame
+        backdropSampling="active"
         className={cn('max-h-full shrink rounded-4xl', className) ?? ''}
         cornerRadius={cornerRadius}
         fallbackOverlayClassName="dark:bg-secondary"

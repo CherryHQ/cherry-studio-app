@@ -3,6 +3,7 @@ import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 import { useResolveClassNames } from 'uniwind';
 
+import { useLiveReducedTransparency } from '../transparency-preferences';
 import { useThemeColor } from '../utils/use-theme-color';
 import { ConversationPhotoContext } from './conversation-photo';
 import { EdgeScrim } from './edge-scrim';
@@ -33,9 +34,10 @@ export type TranscriptEdgesProps = {
  * composer capsule and bottom tab bar.
  */
 export function TranscriptEdges(props: TranscriptEdgesProps) {
+  const reducedTransparency = useLiveReducedTransparency();
   // On iOS 26+ Liquid Glass, native UIScrollEdgeEffect and floating glass chrome handle edge
   // legibility directly without synthetic gradient/progressive-blur overlays.
-  if (Platform.OS === 'ios' && supportsLiquidGlass()) {
+  if (Platform.OS === 'ios' && supportsLiquidGlass() && !reducedTransparency) {
     return null;
   }
   const hasTop = (props.contentTopInset ?? 0) > 0;

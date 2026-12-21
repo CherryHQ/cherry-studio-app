@@ -140,23 +140,30 @@ function AccordionItem({ children, disabled = false, testID, value }: AccordionI
   if (variant === 'pills') {
     return (
       <AccordionItemContext value={itemContext}>
-        {/* Keep one stable host View around children so toggling glass pills never remounts triggers or DisclosureContent. */}
+        {/* Keep shadow outside overflow-hidden so iOS shadows remain visible, and keep one stable host around children. */}
         <View
           className={cn(
-            'relative overflow-hidden border border-continuous shadow-xs shadow-constant-black/5 dark:shadow-constant-black/35',
-            expanded
-              ? 'rounded-3xl border-border-strong bg-card'
-              : 'rounded-2xl border-transparent',
+            'relative shadow-xs shadow-constant-black/5 dark:shadow-constant-black/35',
+            expanded ? 'rounded-3xl border-continuous' : 'rounded-2xl border-continuous',
             disabled && 'opacity-45',
           )}
           testID={testID}
         >
-          {!expanded ? (
-            <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-              <Surface shape="rounded" style={StyleSheet.absoluteFill} tone="chrome" />
-            </View>
-          ) : null}
-          {children}
+          <View
+            className={cn(
+              'relative overflow-hidden border border-continuous',
+              expanded
+                ? 'rounded-3xl border-border-strong bg-card'
+                : 'rounded-2xl border-transparent',
+            )}
+          >
+            {!expanded ? (
+              <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+                <Surface shape="rounded" style={StyleSheet.absoluteFill} tone="chrome" />
+              </View>
+            ) : null}
+            {children}
+          </View>
         </View>
       </AccordionItemContext>
     );

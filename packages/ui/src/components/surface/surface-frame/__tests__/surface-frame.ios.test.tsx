@@ -131,4 +131,23 @@ describe('SurfaceFrame.ios', () => {
       glass.findAll((node) => node.type === View && node.props.testID === 'content'),
     ).toHaveLength(1);
   });
+
+  it('maps material="clear" to GlassView glassEffectStyle="clear"', () => {
+    act(() => {
+      renderer = create(
+        <SurfaceFrame
+          className="bg-card rounded-full"
+          cornerRadius={9999}
+          interactive
+          material="clear"
+          tintColor={undefined}
+        />,
+      );
+    });
+
+    expect(renderer!.root.findByProps({ testID: 'glass-view' }).props).toMatchObject({
+      glassEffectStyle: 'clear',
+      isInteractive: true,
+    });
+  });
 });

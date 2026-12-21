@@ -103,3 +103,12 @@ export const shimmerTextMotion = {
   duration: ambientMotion.shimmerDuration,
   easing: easing.linear,
 } as const;
+
+/** Shared liquid-glass spring, lens, and swap tokens across controls and floating overlays. */
+export const glassMotion = {
+  lensStretchMax: 0.18,
+  popupEnter: spring.morph,
+  toastEnter: spring.morph,
+  toastSwipeThreshold: 44,
+  swapLift: 4,
+} as const;

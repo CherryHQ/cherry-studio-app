@@ -1,4 +1,3 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import {
   type PropsWithChildren,
   type RefObject,
@@ -30,7 +29,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 
 import { ConversationEdgeContext } from '../../../materials/conversation-edge';
+import { EdgeScrim } from '../../../materials/edge-scrim';
 import { supportsLiquidGlass } from '../../../materials/glass-capability';
+import { useLiveReducedTransparency } from '../../../transparency-preferences';
 import { ProgressiveBlur } from '../../progressive-blur';
 import {
   composerHorizontalScreenInset,
@@ -100,8 +101,9 @@ export function ComposerDock({
 }: ComposerDockProps) {
   const { bottom } = useSafeAreaInsets();
   const edge = use(ConversationEdgeContext);
+  const reducedTransparency = useLiveReducedTransparency();
   const backgroundClassName =
-    !surface || edge || supportsLiquidGlass()
+    !surface || edge || (supportsLiquidGlass() && !reducedTransparency)
       ? undefined
       : surface === 'conversation'
         ? 'bg-chat-background'
@@ -222,8 +224,8 @@ export function ComposerDock({
     [isExpandable, isPresented, onHeightChange, onLayout, recordCompactHeight],
   );
 
-  // Move the dock boundary with its content: Android BlurTargetView clips
-  // children to their own bounds, so a stationary wrapper hides the lifted input.
+  // Move the dock boundary with its content so elevated Android surfaces and keyboard
+  // accessories stay aligned with the lifted input during keyboard animations.
   const dock = (
     <Animated.View
       ref={dockRef}
@@ -327,7 +329,7 @@ function ComposerDockFade({
       testID="composer-dock-fade"
     >
       {fadeColors ? (
-        <LinearGradient
+        <EdgeScrim
           colors={fadeColors}
           end={FADE_END}
           locations={FADE_LOCATIONS}

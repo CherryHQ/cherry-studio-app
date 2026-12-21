@@ -6,6 +6,31 @@ import { Accordion } from '../accordion';
 
 const mockSelectionHaptic = jest.fn();
 
+jest.mock('../../../motion-preferences', () => ({
+  useLiveReducedMotion: () => false,
+}));
+
+jest.mock('react-native-reanimated', () => {
+  const { View: MockView } = jest.requireActual('react-native');
+  return {
+    __esModule: true,
+    default: { View: MockView },
+    Easing: { bezier: () => 'bezier', linear: 'linear' },
+    ReduceMotion: { Never: 'never' },
+    useAnimatedStyle: (factory: () => object) => factory(),
+    useSharedValue: (initial: number) => {
+      let current = initial;
+      return {
+        get: () => current,
+        set: (next: number) => {
+          current = next;
+        },
+      };
+    },
+    withSpring: (target: number) => target,
+  };
+});
+
 jest.mock('../../../haptics', () => ({
   haptics: {
     selection: () => mockSelectionHaptic(),

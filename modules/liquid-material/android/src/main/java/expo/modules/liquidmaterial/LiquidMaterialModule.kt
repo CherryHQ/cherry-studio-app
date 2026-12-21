@@ -87,6 +87,12 @@ class LiquidMaterialModule : Module() {
       Prop("isDark") { view: LiquidGlassSurfaceView, value: Boolean? ->
         view.isDark = value ?: false
       }
+      Prop("materialVariant") { view: LiquidGlassSurfaceView, value: String? ->
+        view.materialVariant = value ?: "frosted"
+      }
+      Prop("interactive") { view: LiquidGlassSurfaceView, value: Boolean? ->
+        view.interactive = value ?: false
+      }
       Prop("enabled") { view: LiquidGlassSurfaceView, value: Boolean? ->
         view.effectEnabled = value ?: true
       }

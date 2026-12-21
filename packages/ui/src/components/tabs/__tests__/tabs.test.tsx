@@ -12,6 +12,26 @@ jest.mock('../../../motion-preferences', () => ({
   useLiveReducedMotion: () => mockReducedMotion,
 }));
 
+jest.mock('react-native-worklets', () => ({
+  scheduleOnRN: (fn: (...args: unknown[]) => unknown, ...args: unknown[]) => fn(...args),
+}));
+
+jest.mock('react-native-gesture-handler', () => {
+  const chain = () => {
+    const gesture: object = new Proxy(
+      {},
+      {
+        get: () => () => gesture,
+      },
+    );
+    return gesture;
+  };
+  return {
+    Gesture: { Pan: chain },
+    GestureDetector: ({ children }: { children: unknown }) => children,
+  };
+});
+
 jest.mock('react-native-reanimated', () => {
   const React = jest.requireActual('react');
   const { View: MockView } = jest.requireActual('react-native');
@@ -19,9 +39,11 @@ jest.mock('react-native-reanimated', () => {
   return {
     __esModule: true,
     default: { View: MockView },
-    Easing: { bezier: () => 'bezier' },
+    Easing: { bezier: () => 'bezier', linear: 'linear' },
     ReduceMotion: { Never: 'never' },
+    cancelAnimation: jest.fn(),
     useAnimatedStyle: (factory: () => object) => factory(),
+    useDerivedValue: (factory: () => number) => ({ get: factory }),
     useSharedValue: jest.fn((initial: number) => {
       const ref = React.useRef(null) as {
         current: { get: () => number; set: (next: number) => void } | null;
@@ -37,7 +59,9 @@ jest.mock('react-native-reanimated', () => {
       }
       return ref.current;
     }),
+    withSequence: jest.fn((...values: number[]) => values.at(-1) ?? 0),
     withSpring: jest.fn((target: number) => target),
+    withTiming: jest.fn((target: number) => target),
   };
 });
 

@@ -1,15 +1,27 @@
 import { Skia, type SkRuntimeEffect } from '@shopify/react-native-skia';
 
-export const LOUPE_CANVAS_BLEED_X = 24;
-export const LOUPE_CANVAS_BLEED_Y = 20;
-export const LOUPE_DRAW_THRESHOLD = 0.002;
+export const GLASS_LENS_BLEED_X = 24;
+export const GLASS_LENS_BLEED_Y = 20;
+export const GLASS_LENS_DRAW_THRESHOLD = 0.002;
 
-const BOTTOM_TAB_BAR_LOUPE_SKSL = `
-uniform shader uIcons;
+/**
+ * Shared Skia SkSL Liquid Glass lens shader supporting:
+ * - Rounded-rect & pill SDF shapes via `uCornerRadius` (clamped to capsule at `halfSize.y`).
+ * - Analytical rounded-rect normal (single pass, zero finite-difference SDF loop).
+ * - Optical dome magnification, edge refraction, RGB chromatic dispersion, top sheen,
+ *   bottom meniscus, velocity-shifted bevel catch-light, and soft outer shadow.
+ * - Immediate zero-alpha early exit when `uLensProgress <= GLASS_LENS_DRAW_THRESHOLD`.
+ */
+const GLASS_LENS_SKSL = `
+uniform shader uSnapshot;
 uniform float2 uCenter;
 uniform float2 uHalfSize;
+uniform float uCornerRadius;
 uniform float uLensProgress;
 uniform float uVelocity;
+uniform float uMagnify;
+uniform float uRefract;
+uniform float uDispersion;
 uniform float4 uBarBg;
 uniform float4 uRestingFill;
 uniform float4 uGlassTint;
@@ -17,35 +29,38 @@ uniform float4 uRimColor;
 uniform float4 uShadowColor;
 uniform float uIsDark;
 
-float sdCapsule(float2 p, float2 halfSize) {
-  float r = halfSize.y;
-  float straightHalfW = max(halfSize.x - r, 0.0);
-  float2 q = float2(max(abs(p.x) - straightHalfW, 0.0), p.y);
-  return length(q) - r;
+float sdRoundedRect(float2 p, float2 halfSize, float r) {
+  float cr = clamp(r, 0.0, min(halfSize.x, halfSize.y));
+  float2 q = abs(p) - (halfSize - float2(cr));
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - cr;
 }
 
-float2 capsuleNormal(float2 p, float2 halfSize) {
-  float r = halfSize.y;
-  float straightHalfW = max(halfSize.x - r, 0.0);
-  float cx = clamp(p.x, -straightHalfW, straightHalfW);
-  float2 diff = float2(p.x - cx, p.y);
-  float len = length(diff);
-  if (len < 0.0001) {
-    return float2(0.0, p.y >= 0.0 ? 1.0 : -1.0);
+float2 roundedRectNormal(float2 p, float2 halfSize, float r) {
+  float cr = clamp(r, 0.0, min(halfSize.x, halfSize.y));
+  float2 q = abs(p) - (halfSize - float2(cr));
+  float2 s = float2(p.x >= 0.0 ? 1.0 : -1.0, p.y >= 0.0 ? 1.0 : -1.0);
+  if (q.x >= 0.0 || q.y >= 0.0) {
+    float2 m = max(q, 0.0);
+    float len = length(m);
+    if (len < 0.0001) {
+      return float2(0.0, s.y);
+    }
+    return s * (m / len);
   }
-  return diff / len;
+  float gx = step(q.y, q.x);
+  return s * float2(gx, 1.0 - gx);
 }
 
 half4 main(float2 pos) {
   float lp = clamp(uLensProgress, 0.0, 1.0);
-  if (lp <= ${LOUPE_DRAW_THRESHOLD}) {
+  if (lp <= ${GLASS_LENS_DRAW_THRESHOLD}) {
     return half4(0.0);
   }
 
   float2 rel = pos - uCenter;
-  float sd = sdCapsule(rel, uHalfSize);
+  float sd = sdRoundedRect(rel, uHalfSize, uCornerRadius);
 
-  float sdShadow = sdCapsule(rel - float2(0.0, 3.6), uHalfSize);
+  float sdShadow = sdRoundedRect(rel - float2(0.0, 3.6), uHalfSize, uCornerRadius);
   float shadowDist = max(sdShadow, 0.0);
   float shadowFalloff = exp(-shadowDist * 0.21) * (1.0 - smoothstep(0.0, 20.0, shadowDist));
   float shadowA = shadowFalloff * mix(0.14, 0.44, uIsDark) * lp;
@@ -56,7 +71,7 @@ half4 main(float2 pos) {
     return half4(clamp(shadowPremul, 0.0, 1.0));
   }
 
-  float2 n = capsuleNormal(rel, uHalfSize);
+  float2 n = roundedRectNormal(rel, uHalfSize, uCornerRadius);
   float rimDist = max(0.0, -sd);
   float rimZone = max(min(uHalfSize.y * 0.58, 13.0), 1.0);
   float edgeT = clamp(1.0 - rimDist / rimZone, 0.0, 1.0);
@@ -71,13 +86,13 @@ half4 main(float2 pos) {
   float bottomMeniscus = smoothstep(0.45, 1.0, normY) * mix(0.18, 0.08, uIsDark) * lp;
   glassBase = mix(glassBase, uRimColor.rgb, clamp(topSheen + bottomMeniscus, 0.0, 1.0));
 
-  float2 domePos = uCenter + rel / (1.0 + 0.09 * lp);
-  float2 uvBase = domePos - n * (6.0 * lp * edgeCurve);
-  float disp = (1.35 * edgeCurve + 0.45 * edgeCurve * edgeCurve) * lp;
+  float2 domePos = uCenter + rel / (1.0 + uMagnify * lp);
+  float2 uvBase = domePos - n * (uRefract * lp * edgeCurve);
+  float disp = (uDispersion * edgeCurve + (uDispersion * 0.33) * edgeCurve * edgeCurve) * lp;
 
-  half4 sR = uIcons.eval(uvBase - n * disp * 0.85);
-  half4 sG = uIcons.eval(uvBase);
-  half4 sB = uIcons.eval(uvBase + n * disp * 0.95);
+  half4 sR = uSnapshot.eval(uvBase - n * disp * 0.85);
+  half4 sG = uSnapshot.eval(uvBase);
+  half4 sB = uSnapshot.eval(uvBase + n * disp * 0.95);
 
   float3 capColor = float3(
     float(sR.r) + glassBase.r * (1.0 - float(sR.a)),
@@ -108,13 +123,13 @@ half4 main(float2 pos) {
 
 let cachedEffect: SkRuntimeEffect | null | undefined;
 
-/** Lazily compiles and caches the Skia SkSL Liquid Glass loupe RuntimeEffect. */
-export function getBottomTabBarLoupeEffect(): SkRuntimeEffect | null {
+/** Lazily compiles and caches the shared Skia SkSL Liquid Glass lens RuntimeEffect. */
+export function getGlassLensEffect(): SkRuntimeEffect | null {
   if (cachedEffect !== undefined) {
     return cachedEffect;
   }
   try {
-    cachedEffect = Skia.RuntimeEffect.Make(BOTTOM_TAB_BAR_LOUPE_SKSL) ?? null;
+    cachedEffect = Skia.RuntimeEffect.Make(GLASS_LENS_SKSL) ?? null;
   } catch {
     cachedEffect = null;
   }

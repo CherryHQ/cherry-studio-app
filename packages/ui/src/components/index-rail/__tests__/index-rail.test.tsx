@@ -130,7 +130,6 @@ describe('IndexRail interactions', () => {
           previewTestID="index-preview"
           activeIndex={0}
           anchors={anchors}
-          blurTarget={{ current: null }}
           onNavigate={onNavigate}
         />,
       );

@@ -1,9 +1,6 @@
-import { makeImageFromView, type SkImage } from '@shopify/react-native-skia';
 import {
-  type Component,
   memo,
   type ReactNode,
-  type RefObject,
   startTransition,
   useCallback,
   useEffect,
@@ -24,7 +21,9 @@ import {
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   ReduceMotion,
+  type SharedValue,
   useAnimatedStyle,
+  useDerivedValue,
   useSharedValue,
   withDelay,
   withSequence,
@@ -35,10 +34,15 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { useUniwind } from 'uniwind';
 
 import { haptics } from '../../haptics';
+import {
+  GLASS_LENS_BLEED_X,
+  GLASS_LENS_BLEED_Y,
+  getGlassLensEffect,
+  GlassLens,
+  useGlassLensSnapshot,
+} from '../../materials/glass-lens';
 import { duration, easing, pressMotion, spring } from '../../motion';
 import { useLiveReducedMotion } from '../../motion-preferences';
-import { BottomTabBarLensFrame } from './bottom-tab-bar-lens-frame/bottom-tab-bar-lens-frame';
-import { getBottomTabBarLoupeEffect } from './bottom-tab-bar-lens-frame/bottom-tab-bar-loupe-shader';
 import {
   createTabBarNavigationCoordinator,
   type ScheduleNavigationOptions,
@@ -99,7 +103,68 @@ type BottomTabBarSlotProps<TValue extends string> = {
   renderItemWrapper?: (item: BottomTabBarItem<TValue>, children: ReactNode) => ReactNode;
 };
 
-type IconSnapshot = { image: SkImage; key: string };
+type BottomTabBarLoupeOverlayProps = {
+  enabled: boolean;
+  lensProgress: SharedValue<number>;
+  pillHeight: number;
+  pillWidth: number;
+  pillX: SharedValue<number>;
+  rowHeight: number;
+  rowWidth: number;
+  snapshot: ReturnType<typeof useGlassLensSnapshot>;
+  testID?: string;
+  velocityStretch: SharedValue<number>;
+  velocityX: SharedValue<number>;
+};
+
+const BottomTabBarLoupeOverlay = memo(function BottomTabBarLoupeOverlay({
+  enabled,
+  lensProgress,
+  pillHeight,
+  pillWidth,
+  pillX,
+  rowHeight,
+  rowWidth,
+  snapshot,
+  testID,
+  velocityStretch,
+  velocityX,
+}: BottomTabBarLoupeOverlayProps) {
+  const centerX = useDerivedValue(() => pillX.get() + pillWidth / 2);
+  const centerY = useDerivedValue(() => rowHeight / 2);
+  const halfWidth = useDerivedValue(() => {
+    const lp = lensProgress.get();
+    const stretch = velocityStretch.get();
+    return (pillWidth * (1 + lp * 0.16) * (1 + stretch)) / 2;
+  });
+  const halfHeight = useDerivedValue(() => {
+    const lp = lensProgress.get();
+    return (pillHeight * (1 + lp * 0.14)) / 2;
+  });
+
+  if (!enabled || rowWidth <= 0 || !snapshot || !getGlassLensEffect()) {
+    return null;
+  }
+
+  return (
+    <GlassLens
+      bleedX={GLASS_LENS_BLEED_X}
+      bleedY={GLASS_LENS_BLEED_Y}
+      centerX={centerX}
+      centerY={centerY}
+      contentHeight={rowHeight}
+      contentWidth={rowWidth}
+      cornerRadius={9999}
+      enabled={enabled}
+      halfHeight={halfHeight}
+      halfWidth={halfWidth}
+      lensProgress={lensProgress}
+      snapshot={snapshot}
+      testID={testID}
+      velocityX={velocityX}
+    />
+  );
+});
 
 const BottomTabBarActiveIcons = memo(function BottomTabBarActiveIcons({
   items,
@@ -200,8 +265,6 @@ export function BottomTabBarLoupe<TValue extends string>({
       setScrubHoveredValue(null);
     }
   }
-  const [iconSnapshot, setIconSnapshot] = useState<IconSnapshot | null>(null);
-
   const captureRef = useRef<ViewInstance>(null);
   const [navCoordinator] = useState(() => createTabBarNavigationCoordinator(value));
 
@@ -243,9 +306,15 @@ export function BottomTabBarLoupe<TValue extends string>({
     [visibleItems],
   );
   const snapshotKey = showLoupeCanvas ? `${rowWidth}:${isRTL}:${theme}:${visibleSignature}` : null;
-  const matchingSnapshot = iconSnapshot?.key === snapshotKey ? iconSnapshot.image : null;
+  const matchingSnapshot = useGlassLensSnapshot(captureRef, {
+    active: shouldCaptureSnapshot,
+    cacheKey: snapshotKey ?? undefined,
+    enabled: showLoupeCanvas,
+    keepPrevious: false,
+    retainWhenInactive: true,
+  });
   const hasMatchingSnapshot = matchingSnapshot !== null;
-  const hasGpuLoupe = hasMatchingSnapshot && Boolean(getBottomTabBarLoupeEffect());
+  const hasGpuLoupe = hasMatchingSnapshot && Boolean(getGlassLensEffect());
 
   const cancelPendingNavigation = useCallback(() => {
     navCoordinator.cancel();
@@ -283,56 +352,11 @@ export function BottomTabBarLoupe<TValue extends string>({
     navCoordinator.syncCommittedValue(value);
   }, [navCoordinator, value]);
 
-  useLayoutEffect(() => {
-    if (
-      !shouldCaptureSnapshot ||
-      snapshotKey === null ||
-      hasMatchingSnapshot ||
-      !captureRef.current
-    ) {
-      return;
-    }
-    let cancelled = false;
-    let rafOuter = 0;
-    let rafInner = 0;
-
-    rafOuter = requestAnimationFrame(() => {
-      rafInner = requestAnimationFrame(() => {
-        if (cancelled || !captureRef.current) return;
-        void makeImageFromView(
-          captureRef as unknown as RefObject<Component<unknown, unknown> | null>,
-        )
-          .then((nextImage) => {
-            if (cancelled) {
-              nextImage?.dispose();
-              return;
-            }
-            if (nextImage) setIconSnapshot({ image: nextImage, key: snapshotKey });
-          })
-          .catch(() => {
-            // Retain the resting native fallback strip if snapshot capture is unavailable.
-          });
-      });
-    });
-
-    return () => {
-      cancelled = true;
-      cancelAnimationFrame(rafOuter);
-      cancelAnimationFrame(rafInner);
-    };
-  }, [hasMatchingSnapshot, shouldCaptureSnapshot, snapshotKey]);
-
   useEffect(() => {
     return () => {
       cancelPendingNavigation();
     };
   }, [cancelPendingNavigation]);
-
-  useEffect(() => {
-    return () => {
-      iconSnapshot?.image.dispose();
-    };
-  }, [iconSnapshot]);
 
   const commitTabChange = useCallback(
     (nextValue: TValue, options: ScheduleNavigationOptions) => {
@@ -776,18 +800,18 @@ export function BottomTabBarLoupe<TValue extends string>({
             </View>
           </Animated.View>
 
-          <BottomTabBarLensFrame
-            iconSnapshot={matchingSnapshot}
+          <BottomTabBarLoupeOverlay
+            enabled={showLoupeCanvas}
             lensProgress={lensProgress}
             pillHeight={BOTTOM_TAB_BAR_PILL_HEIGHT}
             pillWidth={pillWidth}
             pillX={pillX}
             rowHeight={BOTTOM_TAB_BAR_ROW_HEIGHT}
             rowWidth={rowWidth}
-            enabled={showLoupeCanvas}
+            snapshot={matchingSnapshot}
             testID={testID ? `${testID}-lens` : undefined}
-            velocityX={velocityX}
             velocityStretch={velocityStretch}
+            velocityX={velocityX}
           />
         </View>
       </GestureDetector>

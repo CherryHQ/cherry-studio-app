@@ -1,2 +1,9 @@
 export { Surface } from './surface';
-export type { SurfaceProps, SurfaceShape, SurfaceTone } from './surface.types';
+export type {
+  SurfaceBackdropSampling,
+  SurfaceGroupProps,
+  SurfaceMaterial,
+  SurfaceProps,
+  SurfaceShape,
+  SurfaceTone,
+} from './surface.types';

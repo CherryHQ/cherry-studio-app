@@ -282,7 +282,14 @@ export type { RadioGroupItemProps, RadioGroupItemState, RadioGroupProps } from '
 export { RollingNumber } from './rolling-number';
 export type { RollingNumberProps } from './rolling-number';
 export { Surface } from './surface';
-export type { SurfaceProps, SurfaceShape, SurfaceTone } from './surface';
+export type {
+  SurfaceBackdropSampling,
+  SurfaceGroupProps,
+  SurfaceMaterial,
+  SurfaceProps,
+  SurfaceShape,
+  SurfaceTone,
+} from './surface';
 export { SearchField } from './search-field';
 export type { SearchFieldProps, SearchFieldVariant } from './search-field';
 export { ScrollInteractionBoundary } from './scroll-interaction';

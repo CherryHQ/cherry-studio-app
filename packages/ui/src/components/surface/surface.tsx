@@ -1,6 +1,7 @@
 import { cn } from '../../utils';
 import { SurfaceFrame } from './surface-frame/surface-frame';
-import type { SurfaceProps, SurfaceShape, SurfaceTone } from './surface.types';
+import { SurfaceGroupFrame } from './surface-group-frame/surface-group-frame';
+import type { SurfaceGroupProps, SurfaceProps, SurfaceShape, SurfaceTone } from './surface.types';
 
 const toneClassNames: Record<SurfaceTone, string> = {
   chrome: 'bg-card/95 border border-border',
@@ -16,10 +17,12 @@ const shapeSpecs: Record<SurfaceShape, { className: string; cornerRadius: number
   rounded: { className: 'rounded-2xl border-continuous', cornerRadius: 14.4 },
 };
 
-export function Surface({
+function SurfaceRoot({
+  backdropSampling = 'scoped',
   children,
   className,
   interactive,
+  material = 'frosted',
   shape = 'rounded',
   style,
   testID,
@@ -31,15 +34,46 @@ export function Surface({
 
   return (
     <SurfaceFrame
+      backdropSampling={backdropSampling}
       className={resolvedClassName}
       cornerRadius={shapeSpec.cornerRadius}
       fallbackOverlayClassName={tone === 'popover' ? 'dark:bg-secondary' : undefined}
       interactive={interactive}
+      material={material}
       style={style}
       testID={testID}
-      tintClassName={tone !== 'chrome' && tone !== 'popover' ? toneClassName : undefined}
+      tintClassName={
+        material === 'tinted' || (tone !== 'chrome' && tone !== 'popover')
+          ? toneClassName
+          : undefined
+      }
     >
       {children}
     </SurfaceFrame>
   );
 }
+
+function SurfaceGroup({
+  children,
+  className,
+  pointerEvents,
+  spacing,
+  style,
+  testID,
+}: SurfaceGroupProps) {
+  return (
+    <SurfaceGroupFrame
+      className={className}
+      pointerEvents={pointerEvents}
+      spacing={spacing}
+      style={style}
+      testID={testID}
+    >
+      {children}
+    </SurfaceGroupFrame>
+  );
+}
+
+export const Surface = Object.assign(SurfaceRoot, {
+  Group: SurfaceGroup,
+});

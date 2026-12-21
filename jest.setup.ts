@@ -23,10 +23,18 @@ jest.mock('expo-crypto', () => ({ randomUUID: mockRandomUUID }));
 // expo-glass-effect probes UIKit availability at import time and
 // src/frontend/utils/constants.ts calls it at module scope, so give Jest a static
 // "no glass" stub.
-jest.mock('expo-glass-effect', () => ({
-  isGlassEffectAPIAvailable: () => false,
-  isLiquidGlassAvailable: () => false,
-}));
+jest.mock('expo-glass-effect', () => {
+  const react = require('react');
+  const { View } = require('react-native');
+  return {
+    GlassContainer: ({ children, ...props }: { children?: unknown }) =>
+      react.createElement(View, props, children),
+    GlassView: ({ children, ...props }: { children?: unknown }) =>
+      react.createElement(View, props, children),
+    isGlassEffectAPIAvailable: () => false,
+    isLiquidGlassAvailable: () => false,
+  };
+});
 
 // expo-observe resolves the `ExpoObserve` native module the moment it is
 // imported, and the root layout imports it at module scope. `wrap` is an

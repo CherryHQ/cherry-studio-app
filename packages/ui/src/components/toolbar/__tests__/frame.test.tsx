@@ -8,10 +8,22 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0, top: 32 }),
 }));
 jest.mock('../../progressive-blur', () => ({ ProgressiveBlur: 'ProgressiveBlur' }));
-jest.mock('../../surface', () => ({
-  Surface: ({ children, ...props }: Record<string, unknown> & { children?: ReactNode }) =>
-    jest.requireActual('react').createElement('Surface', props, children),
-}));
+jest.mock('../../surface', () => {
+  const React = jest.requireActual('react');
+  const SurfaceMock = ({
+    children,
+    ...props
+  }: Record<string, unknown> & { children?: ReactNode }) =>
+    React.createElement('Surface', props, children);
+  const SurfaceGroupMock = ({
+    children,
+    ...props
+  }: Record<string, unknown> & { children?: ReactNode }) =>
+    React.createElement('SurfaceGroup', props, children);
+  return {
+    Surface: Object.assign(SurfaceMock, { Group: SurfaceGroupMock }),
+  };
+});
 
 describe('OverlayToolbar', () => {
   let renderer: ReactTestRenderer | undefined;

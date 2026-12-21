@@ -15,6 +15,7 @@ jest.mock('../surface-frame/surface-frame', () => {
 
 jest.mock('uniwind', () => ({
   useResolveClassNames: jest.fn(),
+  withUniwind: (Component: unknown) => Component,
 }));
 
 describe('Surface', () => {

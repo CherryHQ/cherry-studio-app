@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { LOUPE_CANVAS_BLEED_X } from '../bottom-tab-bar-lens-frame/bottom-tab-bar-loupe-shader';
+import { GLASS_LENS_BLEED_X } from '../../../materials/glass-lens/glass-lens-shader';
 import { BottomTabBar } from '../bottom-tab-bar.ios';
 import {
   BOTTOM_TAB_BAR_PILL_HEIGHT,
@@ -884,7 +884,7 @@ describe('BottomTabBar.ios', () => {
     const canvas = renderer!.root.findByType('Canvas' as never);
     const rect = canvas.findByType('Rect' as never);
     const uniforms = canvas.findByType('Shader' as never).props.uniforms;
-    expect(canvas.props.style.width).toBe(354 + LOUPE_CANVAS_BLEED_X * 2);
+    expect(canvas.props.style.width).toBe(354 + GLASS_LENS_BLEED_X * 2);
     expect(rect.props.rect.get().width).toBe(0);
 
     const handlers = getScrubHandlers();
@@ -896,7 +896,7 @@ describe('BottomTabBar.ios', () => {
     const halfWidth = (BOTTOM_TAB_BAR_PILL_WIDTH * 1.16 * 1.05) / 2;
     expect(rect.props.rect.get()).toMatchObject({
       x: expect.closeTo(177 - halfWidth),
-      width: expect.closeTo(2 * (halfWidth + LOUPE_CANVAS_BLEED_X)),
+      width: expect.closeTo(2 * (halfWidth + GLASS_LENS_BLEED_X)),
     });
     const activeUniforms = uniforms.get();
     expect(uniforms.get()).toBe(activeUniforms);

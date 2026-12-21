@@ -162,6 +162,8 @@ class LiquidEdgeBlurView(
   override fun getConsumerSampleBoundsInWindow(out: Rect): Boolean {
     if (!effectEnabled || !isAttachedToWindow || !isShown || width <= 0 || height <= 0) return false
     if (!getGlobalVisibleRect(out) || out.isEmpty) return false
+    getLocationOnScreen(myLoc)
+    out.set(myLoc[0], myLoc[1], myLoc[0] + width, myLoc[1] + height)
     val margin = ceil(blurRadiusDp * density).toInt().coerceIn(4, 96)
     if (edge == "top") {
       out.bottom += margin

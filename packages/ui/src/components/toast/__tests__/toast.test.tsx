@@ -14,6 +14,45 @@ jest.mock('react-native-keyboard-controller', () => ({
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 16, top: 24 }),
 }));
+jest.mock('react-native-reanimated', () => {
+  const { View } = jest.requireActual('react-native');
+  return {
+    __esModule: true,
+    default: { View },
+    Easing: { bezier: () => 'bezier', linear: 'linear' },
+    ReduceMotion: { Never: 'never' },
+    useAnimatedStyle: (factory: () => object) => factory(),
+    useSharedValue: (initial: number) => {
+      let current = initial;
+      return {
+        get: () => current,
+        set: (next: number) => {
+          current = next;
+        },
+      };
+    },
+    withSpring: (target: number) => target,
+    withTiming: (target: number) => target,
+  };
+});
+jest.mock('react-native-worklets', () => ({
+  scheduleOnRN: (fn: (...args: unknown[]) => unknown, ...args: unknown[]) => fn(...args),
+}));
+jest.mock('react-native-gesture-handler', () => {
+  const chain = () => {
+    const gesture: object = new Proxy(
+      {},
+      {
+        get: () => () => gesture,
+      },
+    );
+    return gesture;
+  };
+  return {
+    Gesture: { Pan: chain },
+    GestureDetector: ({ children }: { children: unknown }) => children,
+  };
+});
 jest.mock('../../../motion-preferences', () => ({ useLiveReducedMotion: () => true }));
 
 let toast: ReturnType<typeof useToast>['toast'];
@@ -117,6 +156,42 @@ describe('Toast', () => {
     expect(tree.root.findAllByType(Text).some((node) => node.props.children === 'Syncing')).toBe(
       false,
     );
+
+    act(() => tree.unmount());
+  });
+
+  test('stacks up to 3 toasts per placement, deduplicates identical labels, and separates top/bottom', () => {
+    let tree!: ReactTestRenderer;
+    act(() => {
+      tree = create(
+        <Portal.Provider>
+          <ToastProvider>
+            <Probe />
+          </ToastProvider>
+        </Portal.Provider>,
+      );
+    });
+
+    const visibleLabels = () => tree.root.findAllByType(Text).map((node) => node.props.children);
+
+    act(() => {
+      toast.show({ label: 'One', placement: 'top' });
+      toast.show({ label: 'Two', placement: 'top' });
+      toast.show({ label: 'Three', placement: 'top' });
+      toast.show({ label: 'Four', placement: 'top' });
+      toast.show({ label: 'Four', placement: 'top' });
+      toast.show({ label: 'BottomMsg', placement: 'bottom' });
+    });
+
+    const labels = visibleLabels();
+    expect(labels).not.toContain('One');
+    expect(labels).toContain('Two');
+    expect(labels).toContain('Three');
+    expect(labels.filter((l) => l === 'Four')).toHaveLength(1);
+    expect(labels).toContain('BottomMsg');
+    // Newest top toast renders last inside the top stack so it paints on top.
+    const topOrder = labels.filter((l) => l !== 'BottomMsg');
+    expect(topOrder[topOrder.length - 1]).toBe('Four');
 
     act(() => tree.unmount());
   });

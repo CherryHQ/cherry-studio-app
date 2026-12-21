@@ -1,5 +1,6 @@
 package expo.modules.liquidmaterial
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -11,8 +12,10 @@ import android.graphics.RenderNode
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewOutlineProvider
+import android.view.animation.DecelerateInterpolator
 import androidx.annotation.RequiresApi
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.views.ExpoView
@@ -20,17 +23,27 @@ import kotlin.math.ceil
 
 /**
  * Reusable Android GPU Liquid Glass surface container for floating pills, buttons, docks,
- * composers, and popovers.
+ * composers, dialogs, toasts, and popovers.
  *
- * Samples the shared [LiquidBackdropHostView] hardware [RenderNode], clips tightly to its own
- * expanded pill bounds so Skia culls off-pill draw commands, caches by `(backdropGeneration, dx,
- * dy)` so idle surfaces reuse HWUI's blurred texture, and skips all GPU work when off-screen.
+ * Samples the shared [LiquidBackdropHostView] hardware [RenderNode] using screen coordinates
+ * (supporting both sibling scopes and separate Modal / OverKeyboardView windows), automatically
+ * downsamples large surfaces to `0.5x` to protect GPU fill bandwidth, caches by
+ * `(backdropGeneration, dx, dy)` so idle surfaces reuse HWUI's blurred texture, and provides
+ * optional non-consuming interactive highlight/refraction response when pressed.
  */
 class LiquidGlassSurfaceView(
   context: Context,
   appContext: AppContext,
 ) : ExpoView(context, appContext), LiquidBackdropConsumer {
+  companion object {
+    private const val LARGE_SURFACE_SCALE = 0.5f
+    private const val LARGE_SURFACE_DP_AREA = 200f * 100f
+    private const val PRESS_IN_DURATION_MS = 110L
+    private const val PRESS_OUT_DURATION_MS = 220L
+  }
+
   private val density = resources.displayMetrics.density
+  private val largeSurfacePxArea = LARGE_SURFACE_DP_AREA * density * density
   private var registeredId: String? = null
   private var hostRef: LiquidBackdropHostView? = null
 
@@ -38,6 +51,8 @@ class LiquidGlassSurfaceView(
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) RenderNode("LiquidGlassSurface") else null
 
   private var glassShader: RuntimeShader? = null
+  private var cachedBlurVibrancyEffect: RenderEffect? = null
+  private var blurDirty = true
   private var effectsDirty = true
 
   private var lastRecordedGen = -1L
@@ -45,6 +60,13 @@ class LiquidGlassSurfaceView(
   private var lastDy = Float.NaN
   private var lastW = -1
   private var lastH = -1
+  private var lastScale = 1f
+
+  private var pressIntensity = 0f
+  private var touchLightX = 0f
+  private var touchLightY = 0f
+  private var pressAnimator: ValueAnimator? = null
+  private val pressInterpolator = DecelerateInterpolator(1.6f)
 
   private val myLoc = IntArray(2)
   private val hostLoc = IntArray(2)
@@ -84,6 +106,7 @@ class LiquidGlassSurfaceView(
       val clamped = value.coerceIn(0f, 48f)
       if (field == clamped) return
       field = clamped
+      blurDirty = true
       effectsDirty = true
       invalidateSampleCache()
       invalidate()
@@ -136,8 +159,38 @@ class LiquidGlassSurfaceView(
     set(value) {
       if (field == value) return
       field = value
+      blurDirty = true
       effectsDirty = true
       invalidate()
+    }
+
+  var materialVariant: String = "frosted"
+    set(value) {
+      val normalized = when (value) {
+        "clear", "tinted" -> value
+        else -> "frosted"
+      }
+      if (field == normalized) return
+      field = normalized
+      blurDirty = true
+      effectsDirty = true
+      invalidate()
+    }
+
+  var interactive: Boolean = false
+    set(value) {
+      if (field == value) return
+      field = value
+      if (!value) {
+        cancelPressAnimation()
+        if (pressIntensity != 0f || touchLightX != 0f || touchLightY != 0f) {
+          pressIntensity = 0f
+          touchLightX = 0f
+          touchLightY = 0f
+          effectsDirty = true
+          invalidate()
+        }
+      }
     }
 
   var effectEnabled: Boolean = true
@@ -163,6 +216,89 @@ class LiquidGlassSurfaceView(
     lastRecordedGen = -1L
   }
 
+  private fun computeSampleScale(w: Int, h: Int): Float {
+    return if (w.toFloat() * h.toFloat() > largeSurfacePxArea) LARGE_SURFACE_SCALE else 1f
+  }
+
+  private fun cancelPressAnimation() {
+    pressAnimator?.cancel()
+    pressAnimator = null
+  }
+
+  private fun animatePressTo(target: Float, durationMs: Long) {
+    if (pressIntensity == target && pressAnimator == null) return
+    pressAnimator?.cancel()
+    val start = pressIntensity
+    val animator = ValueAnimator.ofFloat(start, target).apply {
+      duration = durationMs
+      interpolator = pressInterpolator
+      addUpdateListener { anim ->
+        if (!isAttachedToWindow) {
+          anim.cancel()
+          return@addUpdateListener
+        }
+        pressIntensity = anim.animatedValue as Float
+        effectsDirty = true
+        invalidate()
+      }
+    }
+    pressAnimator = animator
+    animator.start()
+  }
+
+  private fun updateTouchLight(ev: MotionEvent) {
+    val w = width.toFloat().coerceAtLeast(1f)
+    val h = height.toFloat().coerceAtLeast(1f)
+    val nx = ((ev.x / w) * 2f - 1f).coerceIn(-1f, 1f)
+    val ny = ((ev.y / h) * 2f - 1f).coerceIn(-1f, 1f)
+    if (nx != touchLightX || ny != touchLightY) {
+      touchLightX = nx
+      touchLightY = ny
+      effectsDirty = true
+    }
+  }
+
+  override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+    super.onWindowFocusChanged(hasWindowFocus)
+    if (!hasWindowFocus && (pressIntensity != 0f || pressAnimator != null)) {
+      cancelPressAnimation()
+      pressIntensity = 0f
+      effectsDirty = true
+      invalidate()
+    }
+  }
+
+  override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+    val canRespond =
+      interactive &&
+        effectEnabled &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        LiquidMaterialShaders.isAgslSupported
+    val handled = super.dispatchTouchEvent(ev)
+    if (canRespond) {
+      when (ev.actionMasked) {
+        MotionEvent.ACTION_DOWN -> {
+          // Only latch pressed highlight when this subtree actually consumes the gesture stream;
+          // otherwise Android will never deliver ACTION_UP/ACTION_CANCEL and pressIntensity sticks.
+          if (handled) {
+            updateTouchLight(ev)
+            animatePressTo(1f, PRESS_IN_DURATION_MS)
+          }
+        }
+        MotionEvent.ACTION_MOVE -> {
+          if (pressIntensity > 0.01f || pressAnimator != null) {
+            updateTouchLight(ev)
+            invalidate()
+          }
+        }
+        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+          animatePressTo(0f, PRESS_OUT_DURATION_MS)
+        }
+      }
+    }
+    return handled
+  }
+
   override fun isConsumerVisibleOnScreen(): Boolean {
     if (!effectEnabled || !isAttachedToWindow || !isShown || width <= 0 || height <= 0) return false
     return getGlobalVisibleRect(visibleRect) && !visibleRect.isEmpty
@@ -171,6 +307,8 @@ class LiquidGlassSurfaceView(
   override fun getConsumerSampleBoundsInWindow(out: Rect): Boolean {
     if (!effectEnabled || !isAttachedToWindow || !isShown || width <= 0 || height <= 0) return false
     if (!getGlobalVisibleRect(out) || out.isEmpty) return false
+    getLocationOnScreen(myLoc)
+    out.set(myLoc[0], myLoc[1], myLoc[0] + width, myLoc[1] + height)
     val margin = ceil(blurRadiusDp * density).toInt().coerceIn(4, 48)
     out.inset(-margin, -margin)
     return true
@@ -186,6 +324,7 @@ class LiquidGlassSurfaceView(
   }
 
   override fun onDetachedFromWindow() {
+    cancelPressAnimation()
     registeredId?.let { LiquidBackdropRegistry.unregisterConsumer(it, this) }
     registeredId = null
     hostRef = null
@@ -254,38 +393,70 @@ class LiquidGlassSurfaceView(
 
     val w = width
     val h = height
+    val sampleScale = computeSampleScale(w, h)
     val blurPx = (blurRadiusDp * density).coerceAtLeast(1f)
+    val scaledBlurPx = (blurPx * sampleScale).coerceAtLeast(1f)
     val radiusPx = (cornerRadiusDp * density).coerceAtMost(minOf(w, h) * 0.5f)
-    val margin = ceil(blurPx).toInt().coerceIn(4, 48)
+    val minDim = minOf(w, h).toFloat()
+    val refrBand = when (materialVariant) {
+      "clear" -> (minDim * 0.42f).coerceIn(6f * density, 22f * density)
+      else -> (minDim * 0.32f).coerceIn(5f * density, 18f * density)
+    }
+    val margin = maxOf(ceil(blurPx).toInt(), ceil(refrBand * 0.6f).toInt()).coerceIn(4, 48)
+    val sw = ceil(w * sampleScale).toInt().coerceAtLeast(1)
+    val sh = ceil(h * sampleScale).toInt().coerceAtLeast(1)
+    val sMargin = ceil(margin * sampleScale).toInt().coerceAtLeast(2)
 
-    if (effectsDirty) {
+    if (effectsDirty || blurDirty || sampleScale != lastScale) {
       val opaqueTint = LiquidMaterialShaders.opaqueColorInt(tintColor)
       val opaqueSpec = LiquidMaterialShaders.opaqueColorInt(specularColor)
       val effectiveTintOpacity = if (Color.alpha(tintColor) == 0) 0f else tintOpacity
-      val minDim = minOf(w, h).toFloat()
       val refrHeight = (minDim * 0.28f).coerceIn(4f * density, 16f * density)
       val refrAmount = -(refractionStrength * 10f * density)
+      val frostWeight = when (materialVariant) {
+        "clear" -> 0.12f
+        "tinted" -> 0.72f
+        else -> 0.88f
+      }
+      val bevelStrength = when (materialVariant) {
+        "clear" -> 1.15f
+        "tinted" -> 0.9f
+        else -> 0.95f
+      }
 
-      shader.setFloatUniform("size", w.toFloat(), h.toFloat())
-      shader.setFloatUniform("offset", margin.toFloat(), margin.toFloat())
-      shader.setFloatUniform("cornerRadius", radiusPx)
-      shader.setFloatUniform("refractionHeight", refrHeight)
-      shader.setFloatUniform("refractionAmount", refrAmount)
-      shader.setFloatUniform("dispersion", refractionStrength * 0.14f)
+      shader.setFloatUniform("size", w * sampleScale, h * sampleScale)
+      shader.setFloatUniform("offset", sMargin.toFloat(), sMargin.toFloat())
+      shader.setFloatUniform("cornerRadius", radiusPx * sampleScale)
+      shader.setFloatUniform("refractionHeight", refrHeight * sampleScale)
+      shader.setFloatUniform("refractionBand", refrBand * sampleScale)
+      shader.setFloatUniform("refractionAmount", refrAmount * sampleScale)
+      shader.setFloatUniform("dispersion", refractionStrength * (if (materialVariant == "clear") 0.22f else 0.14f))
+      shader.setFloatUniform("frostWeight", frostWeight)
+      shader.setFloatUniform("bevelStrength", bevelStrength)
+      shader.setFloatUniform("pressIntensity", pressIntensity)
+      shader.setFloatUniform("lightOffset", touchLightX, touchLightY)
       shader.setColorUniform("tintColor", opaqueTint)
       shader.setFloatUniform("tintAlpha", effectiveTintOpacity)
       shader.setColorUniform("specularColor", opaqueSpec)
       shader.setFloatUniform("specularAlpha", specularOpacity)
 
-      val blurEffect = RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
-      val vibrancy = LiquidMaterialShaders.createVibrancyEffect(if (isDark) 1.12f else 1.18f, blurEffect)
+      if (blurDirty || sampleScale != lastScale || cachedBlurVibrancyEffect == null) {
+        val blurEffect = RenderEffect.createBlurEffect(scaledBlurPx, scaledBlurPx, Shader.TileMode.CLAMP)
+        val saturation = when (materialVariant) {
+          "clear" -> if (isDark) 1.16f else 1.22f
+          else -> if (isDark) 1.12f else 1.18f
+        }
+        cachedBlurVibrancyEffect = LiquidMaterialShaders.createVibrancyEffect(saturation, blurEffect)
+        blurDirty = false
+      }
+      val vibrancy = cachedBlurVibrancyEffect!!
       val glassEffect = RenderEffect.createRuntimeShaderEffect(shader, "content")
       node.setRenderEffect(RenderEffect.createChainEffect(glassEffect, vibrancy))
       effectsDirty = false
     }
 
-    getLocationInWindow(myLoc)
-    host.getLocationInWindow(hostLoc)
+    getLocationOnScreen(myLoc)
+    host.getLocationOnScreen(hostLoc)
     val dx = (myLoc[0] - hostLoc[0]).toFloat()
     val dy = (myLoc[1] - hostLoc[1]).toFloat()
     val gen = host.backdropGeneration
@@ -296,14 +467,17 @@ class LiquidGlassSurfaceView(
       dy != lastDy ||
       w != lastW ||
       h != lastH ||
+      sampleScale != lastScale ||
       !node.hasDisplayList()
     ) {
-      node.setPosition(-margin, -margin, w + margin, h + margin)
-      val rec = node.beginRecording(w + margin * 2, h + margin * 2)
+      node.setPosition(-sMargin, -sMargin, sw + sMargin, sh + sMargin)
+      val rec = node.beginRecording(sw + sMargin * 2, sh + sMargin * 2)
       try {
-        rec.translate(margin - dx, margin - dy)
+        rec.scale(sampleScale, sampleScale)
+        val unscaledMargin = sMargin / sampleScale
+        rec.translate(unscaledMargin - dx, unscaledMargin - dy)
         // Clip tightly to the pill's expanded blur region so Skia skips off-pill draw ops.
-        rec.clipRect(dx - margin, dy - margin, dx + w + margin, dy + h + margin)
+        rec.clipRect(dx - unscaledMargin, dy - unscaledMargin, dx + (sw / sampleScale) + unscaledMargin, dy + (sh / sampleScale) + unscaledMargin)
         rec.drawRenderNode(sourceNode)
       } finally {
         node.endRecording()
@@ -313,9 +487,15 @@ class LiquidGlassSurfaceView(
       lastDy = dy
       lastW = w
       lastH = h
+      lastScale = sampleScale
     }
 
+    val save = canvas.save()
+    if (sampleScale != 1f) {
+      canvas.scale(1f / sampleScale, 1f / sampleScale)
+    }
     canvas.drawRenderNode(node)
+    canvas.restoreToCount(save)
     return true
   }
 
@@ -328,18 +508,23 @@ class LiquidGlassSurfaceView(
     val node = glassNode ?: return
     val w = width
     val h = height
+    val sampleScale = computeSampleScale(w, h)
     val blurPx = (blurRadiusDp * density).coerceAtLeast(1f)
+    val scaledBlurPx = (blurPx * sampleScale).coerceAtLeast(1f)
     val margin = ceil(blurPx).toInt().coerceIn(4, 48)
+    val sw = ceil(w * sampleScale).toInt().coerceAtLeast(1)
+    val sh = ceil(h * sampleScale).toInt().coerceAtLeast(1)
+    val sMargin = ceil(margin * sampleScale).toInt().coerceAtLeast(2)
 
-    if (effectsDirty) {
-      val blurEffect = RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
+    if (effectsDirty || sampleScale != lastScale) {
+      val blurEffect = RenderEffect.createBlurEffect(scaledBlurPx, scaledBlurPx, Shader.TileMode.CLAMP)
       val vibrancy = LiquidMaterialShaders.createVibrancyEffect(if (isDark) 1.1f else 1.15f, blurEffect)
       node.setRenderEffect(vibrancy)
       effectsDirty = false
     }
 
-    getLocationInWindow(myLoc)
-    host.getLocationInWindow(hostLoc)
+    getLocationOnScreen(myLoc)
+    host.getLocationOnScreen(hostLoc)
     val dx = (myLoc[0] - hostLoc[0]).toFloat()
     val dy = (myLoc[1] - hostLoc[1]).toFloat()
     val gen = host.backdropGeneration
@@ -350,13 +535,16 @@ class LiquidGlassSurfaceView(
       dy != lastDy ||
       w != lastW ||
       h != lastH ||
+      sampleScale != lastScale ||
       !node.hasDisplayList()
     ) {
-      node.setPosition(-margin, -margin, w + margin, h + margin)
-      val rec = node.beginRecording(w + margin * 2, h + margin * 2)
+      node.setPosition(-sMargin, -sMargin, sw + sMargin, sh + sMargin)
+      val rec = node.beginRecording(sw + sMargin * 2, sh + sMargin * 2)
       try {
-        rec.translate(margin - dx, margin - dy)
-        rec.clipRect(dx - margin, dy - margin, dx + w + margin, dy + h + margin)
+        rec.scale(sampleScale, sampleScale)
+        val unscaledMargin = sMargin / sampleScale
+        rec.translate(unscaledMargin - dx, unscaledMargin - dy)
+        rec.clipRect(dx - unscaledMargin, dy - unscaledMargin, dx + (sw / sampleScale) + unscaledMargin, dy + (sh / sampleScale) + unscaledMargin)
         rec.drawRenderNode(sourceNode)
       } finally {
         node.endRecording()
@@ -366,9 +554,15 @@ class LiquidGlassSurfaceView(
       lastDy = dy
       lastW = w
       lastH = h
+      lastScale = sampleScale
     }
 
+    val save = canvas.save()
+    if (sampleScale != 1f) {
+      canvas.scale(1f / sampleScale, 1f / sampleScale)
+    }
     canvas.drawRenderNode(node)
+    canvas.restoreToCount(save)
 
     if (tintOpacity > 0.001f && Color.alpha(tintColor) > 0) {
       tintPaint.color = Color.argb(

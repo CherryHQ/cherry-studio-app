@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { AccessibilityInfo, StyleSheet, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import * as shaderModule from '../bottom-tab-bar-lens-frame/bottom-tab-bar-loupe-shader';
+import * as shaderModule from '../../../materials/glass-lens/glass-lens-shader';
 import { BottomTabBar } from '../bottom-tab-bar.android';
 import { BOTTOM_TAB_BAR_PILL_WIDTH, type BottomTabBarItem } from '../bottom-tab-bar.types';
 
@@ -212,7 +212,7 @@ describe('BottomTabBar.android', () => {
   });
 
   it('omits Skia canvas cleanly when shader creation fails and resets on Reduce Motion', async () => {
-    const shaderSpy = jest.spyOn(shaderModule, 'getBottomTabBarLoupeEffect').mockReturnValue(null);
+    const shaderSpy = jest.spyOn(shaderModule, 'getGlassLensEffect').mockReturnValue(null);
 
     try {
       await act(async () => {

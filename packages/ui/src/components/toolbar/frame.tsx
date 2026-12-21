@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ContentStack, Inline } from '../../layout/content-stack';
 import { toolbarMetrics } from '../../layout/toolbar-metrics';
 import { supportsLiquidGlass } from '../../materials/glass-capability';
+import { useLiveReducedTransparency } from '../../transparency-preferences';
 import { ProgressiveBlur } from '../progressive-blur';
 import { Surface } from '../surface';
 import type { HeaderActionTone } from './toolbar.types';
@@ -41,11 +42,13 @@ export function ToolbarItem({
   tone?: HeaderActionTone;
   maxWidth?: number;
 }) {
-  const surface = supportsLiquidGlass()
-    ? undefined
-    : tone === 'inverse'
-      ? 'rounded-full bg-constant-black/55'
-      : 'rounded-full bg-card/70';
+  const reducedTransparency = useLiveReducedTransparency();
+  const surface =
+    supportsLiquidGlass() && !reducedTransparency
+      ? undefined
+      : tone === 'inverse'
+        ? 'rounded-full bg-constant-black/55'
+        : 'rounded-full bg-card/70';
   return (
     <View className={surface} style={maxWidth === undefined ? undefined : { maxWidth }}>
       {children}
@@ -104,21 +107,29 @@ export function OverlayToolbar({
             <Text className="w-full text-center font-semibold text-base text-foreground">
               {selectionLabel}
             </Text>
-          ) : !center && identity ? (
-            <View className="relative min-w-0 shrink rounded-full">
-              <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-                <Surface className="bg-card/70" shape="pill" style={StyleSheet.absoluteFill} />
-              </View>
-              {identity}
-            </View>
-          ) : null}
-          {!selecting && (center || identity) && accessory ? (
-            <View className="shrink-0">
-              <Surface className="bg-card/70" interactive shape="circle">
-                {accessory}
-              </Surface>
-            </View>
-          ) : null}
+          ) : (
+            <Surface.Group
+              className="min-w-0 shrink flex-row items-center gap-2"
+              pointerEvents="box-none"
+              spacing={8}
+            >
+              {!center && identity ? (
+                <View className="relative min-w-0 shrink rounded-full">
+                  <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+                    <Surface className="bg-card/70" shape="pill" style={StyleSheet.absoluteFill} />
+                  </View>
+                  {identity}
+                </View>
+              ) : null}
+              {(center || identity) && accessory ? (
+                <View className="shrink-0">
+                  <Surface className="bg-card/70" interactive shape="circle">
+                    {accessory}
+                  </Surface>
+                </View>
+              ) : null}
+            </Surface.Group>
+          )}
         </Inline>
         <ContentStack align="end" size="fixed">
           {selecting ? <View className="w-12" /> : trailing}

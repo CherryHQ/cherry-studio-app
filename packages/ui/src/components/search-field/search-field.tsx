@@ -11,12 +11,15 @@ import {
 } from 'react-native';
 import { useCSSVariable } from 'uniwind';
 
+import { Presence } from '../../motion';
 import { cn } from '../../utils';
 import { useAutoFocus } from '../input/use-auto-focus';
 import { useFieldText } from '../input/use-field-text';
+import { Surface } from '../surface';
 import type { SearchFieldProps, SearchFieldVariant } from './search-field.types';
 
 const groupClassNames: Record<SearchFieldVariant, string> = {
+  glass: 'min-h-11 rounded-full',
   surface: 'min-h-11 rounded-full border border-transparent bg-card shadow-xs',
   subtle: 'min-h-11 rounded-full border bg-card shadow-none dark:bg-secondary',
 };
@@ -83,8 +86,8 @@ export function SearchField({
     onClear?.();
   };
 
-  const clearButton =
-    text.length > 0 ? (
+  const clearButton = (
+    <Presence variant="fade-scale" visible={text.length > 0}>
       <Pressable
         accessibilityLabel={clearAccessibilityLabel}
         accessibilityRole="button"
@@ -97,7 +100,73 @@ export function SearchField({
       >
         <CircleXIcon className="size-4 text-muted-foreground" />
       </Pressable>
-    ) : null;
+    </Presence>
+  );
+
+  const innerRow = (
+    <View
+      className={cn(
+        'min-h-11 flex-row items-center overflow-hidden px-3.5',
+        trailing !== undefined ? 'pr-1.5' : text.length > 0 ? 'pr-2' : 'pr-3.5',
+      )}
+    >
+      <Pressable
+        accessible={false}
+        className="min-w-0 flex-1 flex-row items-center gap-2.5 self-stretch"
+        disabled={disabled}
+        focusable={false}
+        onPress={() => inputRef.current?.focus()}
+      >
+        <View className="shrink-0 items-center justify-center" pointerEvents="none">
+          {leadingIcon !== undefined ? (
+            leadingIcon
+          ) : (
+            <SearchIcon className="size-4.5 text-muted-foreground" />
+          )}
+        </View>
+        <TextInput
+          ref={inputRef}
+          accessibilityLabel={accessibilityLabel}
+          accessibilityState={{ disabled }}
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoFocus={autoFocusProps.autoFocus}
+          className="min-h-0 min-w-0 flex-1 border-0 bg-transparent py-0 text-(length:--text-base) text-foreground"
+          cursorColor={tint}
+          editable={!disabled}
+          maxLength={maxLength}
+          onBlur={() => {
+            setIsFocused(false);
+            onBlur?.();
+          }}
+          onChangeText={handleChange}
+          onFocus={() => {
+            setIsFocused(true);
+            onFocus?.();
+          }}
+          onLayout={autoFocusProps.onLayout}
+          onSubmitEditing={onSubmitEditing}
+          placeholder={placeholder}
+          placeholderTextColor={tint}
+          returnKeyType="search"
+          selectionColor={typeof selectionColor === 'string' ? selectionColor : undefined}
+          selectionHandleColor={tint}
+          style={styles.input}
+          testID={testID}
+          value={text}
+        />
+      </Pressable>
+      {trailing !== undefined ? (
+        <View className="shrink-0 flex-row items-center gap-1.5 pl-1">
+          {clearButton}
+          <View className="h-4 w-px bg-border" pointerEvents="none" />
+          {trailing}
+        </View>
+      ) : (
+        clearButton
+      )}
+    </View>
+  );
 
   return (
     <View
@@ -105,79 +174,33 @@ export function SearchField({
       style={style}
       testID={testID ? `${testID}-root` : undefined}
     >
-      <View
-        className={cn(
-          groupClassNames[variant],
-          isFocused
-            ? 'border-border-strong'
-            : variant === 'surface'
-              ? 'dark:border-border-subtle'
-              : 'border-border dark:border-transparent',
-        )}
-      >
+      {variant === 'glass' ? (
         <View
           className={cn(
-            'min-h-11 flex-row items-center overflow-hidden rounded-full px-3.5',
-            trailing !== undefined ? 'pr-1.5' : text.length > 0 ? 'pr-2' : 'pr-3.5',
+            'relative overflow-hidden border',
+            groupClassNames.glass,
+            isFocused ? 'border-border-strong' : 'border-border/60',
           )}
         >
-          <Pressable
-            accessible={false}
-            className="min-w-0 flex-1 flex-row items-center gap-2.5 self-stretch"
-            disabled={disabled}
-            focusable={false}
-            onPress={() => inputRef.current?.focus()}
-          >
-            <View className="shrink-0 items-center justify-center" pointerEvents="none">
-              {leadingIcon !== undefined ? (
-                leadingIcon
-              ) : (
-                <SearchIcon className="size-4.5 text-muted-foreground" />
-              )}
-            </View>
-            <TextInput
-              ref={inputRef}
-              accessibilityLabel={accessibilityLabel}
-              accessibilityState={{ disabled }}
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoFocus={autoFocusProps.autoFocus}
-              className="min-h-0 min-w-0 flex-1 border-0 bg-transparent py-0 text-(length:--text-base) text-foreground"
-              cursorColor={tint}
-              editable={!disabled}
-              maxLength={maxLength}
-              onBlur={() => {
-                setIsFocused(false);
-                onBlur?.();
-              }}
-              onChangeText={handleChange}
-              onFocus={() => {
-                setIsFocused(true);
-                onFocus?.();
-              }}
-              onLayout={autoFocusProps.onLayout}
-              onSubmitEditing={onSubmitEditing}
-              placeholder={placeholder}
-              placeholderTextColor={tint}
-              returnKeyType="search"
-              selectionColor={typeof selectionColor === 'string' ? selectionColor : undefined}
-              selectionHandleColor={tint}
-              style={styles.input}
-              testID={testID}
-              value={text}
-            />
-          </Pressable>
-          {trailing !== undefined ? (
-            <View className="shrink-0 flex-row items-center gap-1.5 pl-1">
-              {clearButton}
-              <View className="h-4 w-px bg-border" pointerEvents="none" />
-              {trailing}
-            </View>
-          ) : (
-            clearButton
-          )}
+          <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+            <Surface interactive shape="pill" style={StyleSheet.absoluteFill} tone="chrome" />
+          </View>
+          {innerRow}
         </View>
-      </View>
+      ) : (
+        <View
+          className={cn(
+            groupClassNames[variant],
+            isFocused
+              ? 'border-border-strong'
+              : variant === 'surface'
+                ? 'dark:border-border-subtle'
+                : 'border-border dark:border-transparent',
+          )}
+        >
+          {innerRow}
+        </View>
+      )}
     </View>
   );
 }

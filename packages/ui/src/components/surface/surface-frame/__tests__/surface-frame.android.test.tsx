@@ -13,6 +13,7 @@ let mockSupportsAndroidGpuMaterial = true;
 jest.mock('../../../../../../../modules/liquid-material', () => {
   const React = jest.requireActual('react');
   return {
+    ACTIVE_LIQUID_BACKDROP_ID: '__active__',
     LiquidGlassSurfaceView: (props: object) => React.createElement('LiquidGlassSurfaceView', props),
     liquidMaterialCapabilities: {
       supportsNativeScrollEdgeEffects: false,
@@ -150,5 +151,42 @@ describe('SurfaceFrame.android', () => {
       top: 0,
     });
     expect(frameChildren[1]?.props.testID).toBe('surface-content');
+  });
+
+  it('samples the active host for cross-window overlays while respecting target boundaries', () => {
+    act(() => {
+      renderer = create(
+        <SurfaceFrame
+          backdropSampling="active"
+          className="bg-popover rounded-3xl"
+          cornerRadius={17.6}
+          interactive
+          material="clear"
+          testID="active-overlay"
+        />,
+      );
+    });
+
+    const glass = renderer!.root.findByType('LiquidGlassSurfaceView' as never);
+    expect(glass.props).toMatchObject({
+      backdropId: '__active__',
+      interactive: true,
+      materialVariant: 'clear',
+    });
+
+    act(() => {
+      renderer!.update(
+        <LiquidBackdropTargetBoundary>
+          <SurfaceFrame
+            backdropSampling="active"
+            className="bg-popover rounded-3xl"
+            cornerRadius={17.6}
+            testID="inside-target"
+          />
+        </LiquidBackdropTargetBoundary>,
+      );
+    });
+
+    expect(renderer!.root.findAllByType('LiquidGlassSurfaceView' as never)).toHaveLength(0);
   });
 });

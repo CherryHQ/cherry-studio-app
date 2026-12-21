@@ -4,14 +4,18 @@ import Animated, {
   ReduceMotion,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 
-import { duration, easing } from '../../motion';
+import { supportsLiquidGlass } from '../../materials/glass-capability';
+import { duration, easing, glassMotion } from '../../motion';
 import { useLiveReducedMotion } from '../../motion-preferences';
+import { useLiveReducedTransparency } from '../../transparency-preferences';
 import { cn } from '../../utils';
 import { Portal } from '../portal';
 import { usePortalBackgroundIsolation } from '../portal/portal-accessibility';
+import { Surface } from '../surface';
 
 export type ModalOverlayProps = {
   children: ReactNode;
@@ -22,11 +26,16 @@ export type ModalOverlayProps = {
   testID?: string;
 };
 
-const MODAL_ENTER_CONFIG = {
+const MODAL_FADE_CONFIG = {
   duration: duration.fast,
   easing: easing.settle,
   reduceMotion: ReduceMotion.Never,
 } as const;
+const MODAL_ENTER_SPRING = {
+  ...glassMotion.popupEnter,
+  reduceMotion: ReduceMotion.Never,
+} as const;
+const MODAL_SURFACE_STYLE = { flexShrink: 1, maxHeight: '100%', width: '100%' } as const;
 
 /** Shared centered modal overlay with elevated light/dark surface and keyboard avoidance. */
 export function ModalOverlay({
@@ -38,23 +47,31 @@ export function ModalOverlay({
   testID,
 }: ModalOverlayProps) {
   const reducedMotion = useLiveReducedMotion();
-  const progress = useSharedValue(open ? 1 : 0);
+  const reducedTransparency = useLiveReducedTransparency();
+  const usesNativeLiquidGlass =
+    Platform.OS === 'ios' && supportsLiquidGlass() && !reducedTransparency;
+  const backdropProgress = useSharedValue(open ? 1 : 0);
+  const scaleProgress = useSharedValue(open ? 1 : 0);
   usePortalBackgroundIsolation(open);
 
   useEffect(() => {
     if (!open) {
-      progress.set(0);
+      backdropProgress.set(0);
+      scaleProgress.set(0);
       return;
     }
 
     if (reducedMotion) {
-      progress.set(1);
+      backdropProgress.set(1);
+      scaleProgress.set(1);
       return;
     }
 
-    progress.set(0);
-    progress.set(withTiming(1, MODAL_ENTER_CONFIG));
-  }, [open, progress, reducedMotion]);
+    backdropProgress.set(0);
+    scaleProgress.set(0);
+    backdropProgress.set(withTiming(1, MODAL_FADE_CONFIG));
+    scaleProgress.set(withSpring(1, MODAL_ENTER_SPRING));
+  }, [backdropProgress, open, reducedMotion, scaleProgress]);
 
   useEffect(() => {
     if (!open || Platform.OS !== 'android') {
@@ -72,16 +89,21 @@ export function ModalOverlay({
   }, [onOpenChange, open]);
 
   const backdropStyle = useAnimatedStyle(() => ({
-    opacity: progress.get(),
+    opacity: backdropProgress.get(),
   }));
 
+  // UIKit drops UIGlassEffect when an ancestor mounts with low opacity; keep GlassView opaque while opening.
   const cardStyle = useAnimatedStyle(() => {
-    const value = progress.get();
+    const scaleValue = scaleProgress.get();
     return {
-      opacity: value,
-      transform: [{ scale: 0.95 + 0.05 * value }],
+      opacity: usesNativeLiquidGlass ? 1 : backdropProgress.get(),
+      transform: [{ scale: 0.94 + 0.06 * scaleValue }],
     };
   });
+
+  const innerContentStyle = useAnimatedStyle(() => ({
+    opacity: backdropProgress.get(),
+  }));
 
   if (!open) {
     return null;
@@ -107,14 +129,23 @@ export function ModalOverlay({
         >
           <Animated.View
             className={cn(
-              'max-h-full w-full max-w-sm self-center rounded-3xl border-continuous border border-border-subtle bg-popover shadow-lg shadow-constant-black/15 dark:shadow-constant-black/60',
+              'max-h-full w-full max-w-sm self-center rounded-3xl border-continuous shadow-lg shadow-constant-black/15 dark:shadow-constant-black/60',
               contentClassName,
             )}
             style={cardStyle}
           >
-            <View className="max-h-full overflow-hidden rounded-3xl border-continuous dark:bg-secondary">
-              {children}
-            </View>
+            <Surface
+              backdropSampling="active"
+              className="max-h-full rounded-3xl border-continuous"
+              material="tinted"
+              shape="card"
+              style={MODAL_SURFACE_STYLE}
+              tone="popover"
+            >
+              <Animated.View className="max-h-full shrink" style={innerContentStyle}>
+                {children}
+              </Animated.View>
+            </Surface>
           </Animated.View>
         </KeyboardAvoidingView>
       </View>

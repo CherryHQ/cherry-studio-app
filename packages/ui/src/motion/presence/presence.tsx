@@ -6,7 +6,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { useLiveReducedMotion } from '../../motion-preferences';
-import { duration, easing, spring } from '../tokens';
+import { duration, easing, glassMotion, spring } from '../tokens';
 import type { PresenceProps, PresenceVariant } from './presence.types';
 
 // The live preference gates both transitions, overriding Reanimated's startup snapshot.
@@ -56,9 +56,46 @@ const scaleOut: EntryExitAnimationFunction = () => {
   };
 };
 
+const GLASS_SWAP_SCALE = 0.94;
+const GLASS_SWAP_LIFT = glassMotion.swapLift;
+
+const glassSwapIn: EntryExitAnimationFunction = () => {
+  'worklet';
+  return {
+    initialValues: {
+      opacity: 0,
+      transform: [{ translateY: GLASS_SWAP_LIFT }, { scale: GLASS_SWAP_SCALE }],
+    },
+    animations: {
+      opacity: withTiming(1, FADE_TIMING),
+      transform: [
+        { translateY: withSpring(0, SCALE_SPRING) },
+        { scale: withSpring(1, SCALE_SPRING) },
+      ],
+    },
+  };
+};
+
+const glassSwapOut: EntryExitAnimationFunction = () => {
+  'worklet';
+  return {
+    initialValues: { opacity: 1, transform: [{ translateY: 0 }, { scale: 1 }] },
+    animations: {
+      opacity: withTiming(0, FADE_TIMING),
+      transform: [
+        { translateY: withTiming(-GLASS_SWAP_LIFT / 2, FADE_TIMING) },
+        { scale: withTiming(GLASS_SWAP_SCALE, FADE_TIMING) },
+      ],
+    },
+  };
+};
+
 export function getPresenceMotion(variant: PresenceVariant, reducedMotion: boolean) {
   if (variant === 'fade') {
     return reducedMotion ? {} : { entering: fadeIn, exiting: fadeOut };
+  }
+  if (variant === 'glass-swap') {
+    return reducedMotion ? {} : { entering: glassSwapIn, exiting: glassSwapOut };
   }
   return reducedMotion ? {} : { entering: scaleIn, exiting: scaleOut };
 }
