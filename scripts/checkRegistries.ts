@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
-import { BUILT_IN_SKILL_NAMES } from '../packages/mobile-skills/src/catalog.ts';
+import { BUILT_IN_SKILL_NAMES, BUILT_IN_SKILLS } from '../packages/mobile-skills/src/catalog.ts';
 
 const ROOT = process.cwd();
 
@@ -33,6 +33,23 @@ function listFilesRecursively(dir: string): string[] {
 
 function checkBuiltInSkills(): void {
   assertUnique(BUILT_IN_SKILL_NAMES, 'BUILT_IN_SKILL_NAMES');
+  assert.deepEqual(
+    Object.keys(BUILT_IN_SKILLS).sort(),
+    [...BUILT_IN_SKILL_NAMES].sort(),
+    'BUILT_IN_SKILLS keys must match BUILT_IN_SKILL_NAMES 1:1',
+  );
+
+  const enCatalog = JSON.parse(readText('src/frontend/i18n/locales/en-us.json')) as Record<
+    string,
+    string
+  >;
+  for (const name of BUILT_IN_SKILL_NAMES) {
+    const key = BUILT_IN_SKILLS[name].descriptionKey;
+    assert(
+      Object.hasOwn(enCatalog, key),
+      `BUILT_IN_SKILLS["${name}"].descriptionKey "${key}" is missing from en-us.json`,
+    );
+  }
 
   const skillsRoot = join(ROOT, 'packages/mobile-skills/skills');
   const directories = readdirSync(skillsRoot, { withFileTypes: true })
