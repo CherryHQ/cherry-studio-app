@@ -1112,6 +1112,9 @@ class PhoneControlModule : Module() {
         beforeDispatch()?.let { return actionResult(false, it) }
         if (!accessibility.hasFocusedEditableNode(id)) return actionResult(false, "no_focused_input")
         val before = accessibility.focusedInputSignature(id)
+        // Some accessibility editors expose a label even when empty. Only accept the exact
+        // prefix observed before this write, never a substring match on arbitrary user text.
+        val prefix = before.first?.takeIf { it == "搜索, " || it == "搜尋, " || it.equals("Search, ", ignoreCase = true) }
         fun unchanged() = safeToType() && accessibility.hasFocusedEditableNode(id) &&
           accessibility.focusedInputSignature(id) == before
         // A dispatched write can settle asynchronously. Never paste over an uncertain write.
@@ -1128,7 +1131,8 @@ class PhoneControlModule : Module() {
         for (attempt in 0..3) {
           if (attempt > 0) delay(100)
           if (!safeToType()) return actionResult(false, "target_changed")
-          if (accessibility.focusedInputSignature(id).first == text) return actionResult(true)
+          val actual = accessibility.focusedInputSignature(id).first
+          if (actual == text || (accepted && prefix != null && actual == prefix + text)) return actionResult(true)
           if (!accepted) break
         }
         return actionResult(false, "input_unverified")

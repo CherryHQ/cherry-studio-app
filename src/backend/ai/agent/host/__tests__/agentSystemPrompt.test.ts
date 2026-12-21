@@ -459,13 +459,16 @@ describe('buildAgentSystemPrompt', () => {
   });
 });
 
-test('maps the installed package name to the required background phone task argument', () => {
+test('runs a named app directly and avoids repeated tasks', () => {
   const prompt = buildAgentSystemPrompt({
     agentInstructions: '',
     appLanguage: 'en-US',
     tools: [tool('phone_list_apps'), tool('phone_run_task')],
   });
-  expect(prompt).toMatch(/phone_list_apps.*packageName.*package_name.*background mode/i);
+  expect(prompt).toMatch(
+    /app_name.*directly.*package_name.*Only use .*phone_list_apps.*unknown label/i,
+  );
+  expect(prompt).toContain('never restart a failed or stopped task');
 });
 
 test('local standard language replies advertise the native catalog even without tools', () => {

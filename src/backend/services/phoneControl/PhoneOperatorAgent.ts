@@ -17,6 +17,7 @@ import {
 
 import { phoneControlAppBlocked } from './phoneControlAppAccess';
 import type { PhoneControlDriver, PhoneControlSurface } from './PhoneControlDriver';
+import { type PhoneIntent, PhoneIntentPlan } from './phoneIntent';
 import { PhonePlan, phonePlanSchema } from './phonePlan';
 import {
   actionTargets,
@@ -120,6 +121,8 @@ export type PhoneControlTaskRequest = {
   model: PhoneOperatorModel;
   conversationId?: string;
   targetPackageName?: string;
+  appName?: string;
+  intent?: PhoneIntent;
   maxSteps: number;
   provenance: ActionRunProvenance;
 };
@@ -310,7 +313,11 @@ export class PhoneOperatorAgent {
     };
 
     try {
-      const decide = await this.prepareDecision(request.model, signal, task.visionModel);
+      let intent =
+        request.intent && targetApp && new PhoneIntentPlan(request.intent, targetApp.packageName);
+      let decide = intent
+        ? undefined
+        : await this.prepareDecision(request.model, signal, task.visionModel);
       let pendingLaunch = task.continuingOnDisplay ? undefined : targetApp;
       let launchSettlesAt = 0;
       const markLaunch = () => {
@@ -401,9 +408,12 @@ export class PhoneOperatorAgent {
         const previewNeedsJpeg =
           surface.mode === 'foreground_accessibility' && task.isPreviewActive?.();
         const captured: PhoneControlObservation | null = await (
-          wantsScreenshot === 'auto' && !previewNeedsJpeg
+          !intent && wantsScreenshot === 'auto' && !previewNeedsJpeg
             ? this.driver.captureForDecision(surface.displayId)
-            : this.driver.captureState(surface.displayId, !!wantsScreenshot || !!previewNeedsJpeg)
+            : this.driver.captureState(
+                surface.displayId,
+                (!intent && !!wantsScreenshot) || !!previewNeedsJpeg,
+              )
         ).catch(() => null);
         if (!gate.isCurrent(generation)) continue;
         const startingOnCherry = isInitialCherryWindow(
@@ -478,13 +488,13 @@ export class PhoneOperatorAgent {
         }
         task.onObservation(screen);
         if (!gate.isCurrent(generation)) continue;
-        if (!queued && !choosingApp && needsPixels && decide.acceptsImages === false) {
+        if (!queued && !choosingApp && needsPixels && decide?.acceptsImages === false) {
           return finish(
             'error',
             'Selected model cannot inspect screens without UI text; select a vision-capable model.',
           );
         }
-        if (!queued && !choosingApp && needsPixels && !screen.screenshotBase64?.trim()) {
+        if (!intent && !queued && !choosingApp && needsPixels && !screen.screenshotBase64?.trim()) {
           if (wantsScreenshot) await retryCapture();
           else wantsScreenshot = true;
           continue;
@@ -546,7 +556,29 @@ export class PhoneOperatorAgent {
           local = undefined;
           feedback = 'Plan finished. Evaluate the actual result.';
         }
-        if (!plan) {
+        const step: ReturnType<PhoneIntentPlan['next']> = intent?.next(screen);
+        if (intent && !step) {
+          if (intent.waiting()) {
+            task.onPhase?.('searching');
+            await waitForCapture();
+            continue;
+          }
+          // An unfamiliar layout needs one fresh assessment, never a restarted task.
+          intent = undefined;
+          feedback =
+            'Continue from the current screen. Do not repeat committed actions, send, publish or save.';
+          decide = await this.prepareDecision(request.model, signal, task.visionModel);
+          wantsScreenshot = 'auto';
+          continue;
+        }
+        if (step?.type === 'complete') {
+          gate.complete();
+          return finish('completed', step.summary);
+        }
+        if (step) {
+          decision = step;
+          attempts++;
+        } else if (!plan && decide) {
           attempts++;
           task.onPhase?.('thinking');
           try {
@@ -697,6 +729,8 @@ export class PhoneOperatorAgent {
           wantsScreenshot = true;
           continue;
         }
+        if (request.intent && risk.level !== 'change' && risk.level !== 'read' && !risk.payment)
+          return finish('action_denied', 'Could not verify a safe navigation target.');
         if (plan && risk.level !== 'change' && risk.level !== 'read') {
           feedback =
             'A plan encountered a sensitive or uncertain action. Reconsider it as a single action.';
@@ -844,6 +878,7 @@ export class PhoneOperatorAgent {
             !current ||
             !isSameActionTarget(proposed, screen, current) ||
             (plan && !plan.stillMatches(current)) ||
+            (intent && JSON.stringify(step) !== JSON.stringify(intent.next(current))) ||
             (verifyPixels && !isSameVisualTarget(proposed, screen, current)) ||
             (!risk.payment && classifyPhoneAction(resolvedDecisionAction, current).payment)
           ) {
@@ -898,6 +933,14 @@ export class PhoneOperatorAgent {
           result.ok ? decision.description : `Action failed: ${result.message ?? 'unknown'}`,
           !result.ok,
         );
+        if (step?.type === 'action') {
+          if (!result.ok)
+            return finish(
+              'error',
+              `Could not verify ${step.description}: ${result.message ?? 'action failed'}.`,
+            );
+          intent?.commit(step);
+        }
         if (proposed.type === 'launch_app' && result.ok) markLaunch();
         if (plan && !plan.finished && result.ok && planInterruptions === gate.interruptionCount)
           queued = plan;

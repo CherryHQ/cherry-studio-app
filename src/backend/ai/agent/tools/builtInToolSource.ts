@@ -515,6 +515,9 @@ function bindBuiltInTool(
   resources: TurnToolResources,
 ): RuntimeTool[] {
   const policy = resolveApproval(descriptor, scope);
+  // Phone Control resolves consent from the live turn and checks each action at dispatch.
+  if (policy && tool && descriptor.capabilityId === 'phone_run_task')
+    policy.approval = tool.approval;
   return policy && tool
     ? [bindTurnResources({ ...tool, ...policy, effect: descriptor.effect ?? 'write' }, resources)]
     : [];

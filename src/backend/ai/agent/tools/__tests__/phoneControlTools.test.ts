@@ -85,6 +85,8 @@ test.each<RuntimeJsonValue>([
   { goal: 'Read a note', max_steps: 1.5 },
   { goal: 'Read a note', max_steps: '2' },
   { goal: 'Read a note', unrelated: true },
+  { goal: 'Read', open_first_result: true },
+  { goal: 'Read', search_query: 'sun', draft_text: 'park' },
 ])('rejects invalid task arguments without starting work: %#', async (input) => {
   const tool = setup();
   await expect(tool.run(input)).resolves.toMatchObject({
@@ -166,12 +168,30 @@ test('explains how to supply the installed package for a background task', () =>
     origin: 'ui',
     attendance: 'interactive',
   });
-  expect(tool.description).toMatch(/phone_list_apps.*package_name.*background mode/i);
+  expect(tool.description).toMatch(/app_name.*package_name.*background mode/i);
   expect(tool.inputSchema).toMatchObject({
     properties: {
       package_name: {
-        description: expect.stringMatching(/packageName.*phone_list_apps.*background mode/i),
+        description: expect.stringMatching(/packageName.*app_name.*background mode/i),
       },
     },
   });
+});
+
+test('forwards structured intent without a separate app lookup tool', async () => {
+  const tool = setup();
+  await tool.run({
+    goal: 'Read',
+    app_name: '小红书',
+    search_query: ' 城市公园 ',
+    open_first_result: true,
+  });
+  expect(tool.runTask).toHaveBeenCalledWith(
+    expect.objectContaining({
+      appName: '小红书',
+      intent: { type: 'search', query: '城市公园', read: true },
+    }),
+    tool.controller.signal,
+  );
+  expect(tool.listApps).not.toHaveBeenCalled();
 });

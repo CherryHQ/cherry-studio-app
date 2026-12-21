@@ -8,6 +8,8 @@ import type {
 } from '@/shared/contracts/phoneControl';
 import type { ActionRisk } from '@/shared/utils/actionRiskPolicy';
 
+import { isComposeTab } from './phoneIntent';
+
 const BENIGN_CONTROL =
   /^(?:(?:tap|press|click|open) (?:on )?(?:the )?)?(?:(?:button|btn) )?(?:submit (?:the |a )?(?:search|query)|search submit|提交(?:搜索|查询))(?: (?:button|btn))?[.!]?$/i;
 const PAYABLE_AMOUNT =
@@ -31,7 +33,7 @@ const SENSITIVE_TARGETS: readonly [PhoneControlSensitiveActionKind, RegExp][] = 
   ],
   ['pay', /\b(?:pay|payment|purchase|transfer money)\b|付款|支付|转账/i],
   ['delete', /\b(?:delete|erase|discard|trash|uninstall)\b|删除|清空|卸载/i],
-  ['publish', /\b(?:publish|post|repost)\b|发布|发表|发帖/i],
+  ['publish', /\b(?:publish|post|repost)\b|发布|發佈|发表|發表|发帖|发笔记|发日常/i],
   ['send', /\b(?:send|share|forward)\b|发送|分享|转发/i],
   ['other', /\b(?:submit|accept terms|subscribe|authorize|grant access)\b|提交|订阅|授权/i],
 ];
@@ -307,7 +309,15 @@ export function classifyPhoneAction(
   const transactionContext = extractTransactionContext(observation);
   const targets = actionTargets(action, observation);
   const screenEvidence = targets.flatMap((node) => {
-    const evidence = labels(node);
+    const evidence = labels(node).filter(
+      (label) =>
+        !(
+          action.type === 'tap_ref' &&
+          (!action.refAction || action.refAction === 'click') &&
+          /^(发布|發佈|post)$/i.test(label) &&
+          isComposeTab(observation, node)
+        ),
+    );
     return evidence.some((label) => BENIGN_CONTROL.test(normalize(label)))
       ? evidence.filter((label) => !GENERIC_SUBMISSION.test(normalize(label)))
       : evidence;
@@ -367,7 +377,12 @@ export function classifyPhoneAction(
   }
   const sensitive = evidence.find(({ kind }) => kind !== null);
   if (sensitive)
-    return { level: 'external', payment: false, sensitive, requiresAsk: ambiguousSwipe };
+    return {
+      level: 'external',
+      payment: false,
+      sensitive,
+      requiresAsk: ambiguousSwipe || sensitive.kind === 'publish',
+    };
   return { level: 'change', payment: false, sensitive: NO_SENSITIVE_TARGET };
 }
 

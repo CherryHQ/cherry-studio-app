@@ -35,7 +35,7 @@ Use only the supplied installed packages. Respect the target app and action budg
 
 const MAX_ANSWER_CHARACTERS = 24_000;
 const MAX_DECISION_MS = 45_000;
-const MAX_PARSE_RETRIES = 2;
+const MAX_PARSE_RETRIES = 1;
 
 function toNormalized(value: number, extent: number): number {
   if (extent <= 1) return 0;
@@ -174,7 +174,9 @@ export function createPhoneOperatorDecider(
           const message = error instanceof Error ? error.message : String(error);
           if (
             attempt < MAX_PARSE_RETRIES &&
-            (message.includes('invalid decision') || message.includes('Missing decision object'))
+            (message.includes('invalid decision') ||
+              message.includes('Missing decision object') ||
+              message.includes('DeepSeek returned an incomplete or unsupported tool call'))
           ) {
             retryHint =
               'Your previous response was not a valid single JSON decision matching the schema. Return ONLY one valid JSON object.';
@@ -229,7 +231,7 @@ async function runDecision(
       contextCheckpoint: null,
       limits: { modelCalls: 1, toolCalls: 0 },
       instructions: INSTRUCTIONS,
-      options: { maxOutputTokens },
+      options: { maxOutputTokens, reasoningEffort: 'none' },
       tools: [],
     });
     const read = async () => {

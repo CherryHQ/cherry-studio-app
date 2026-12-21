@@ -65,7 +65,10 @@ function observeList(text: string, includeScreenshot: boolean, capturedAt: numbe
 
 function setup(
   taskOptions: Partial<
-    Pick<Parameters<PhoneOperatorAgent['run']>[0], 'ownPackageName' | 'targetApp' | 'getSurface'>
+    Pick<
+      Parameters<PhoneOperatorAgent['run']>[0],
+      'ownPackageName' | 'targetApp' | 'getSurface' | 'request' | 'continuingOnDisplay'
+    >
   > = {},
 ) {
   const decide = jest.fn<ReturnType<PhoneOperatorDecider>, Parameters<PhoneOperatorDecider>>();
@@ -1316,4 +1319,171 @@ test('a submit key without native search metadata requires user confirmation', a
   await expect(task.run()).resolves.toMatchObject({ status: 'completed' });
   expect(confirmations).toMatchObject([{ riskLevel: 'unknown', allowTaskWide: false }]);
   expect(task.perform.mock.calls[0]?.[0].confirmationToken).toBe(confirmations[0]?.id);
+});
+
+const xhs = { packageName: 'com.xingin.xhs', label: '小红书' };
+type Entry = Partial<PhoneControlObservation['uiTree'][number]>;
+function page(activityName: string, ...entries: Entry[]): PhoneControlObservation {
+  const screen = observe('', false, 1);
+  return {
+    ...screen,
+    packageName: xhs.packageName,
+    activityName,
+    uiTree: entries.map((entry, index) => ({ ...screen.uiTree[0]!, index, ...entry })),
+  };
+}
+const homePage = 'com.xingin.xhs.index.v2.IndexActivityV2';
+const searchPage = 'com.xingin.alioth.search.GlobalSearchActivity';
+const editPage = 'com.xingin.capa.lib.ttiv3.edit.CapaPortraitEditV2Activity';
+const editor = { editable: true, focused: true };
+function localTask(
+  intent: NonNullable<Parameters<PhoneOperatorAgent['run']>[0]['request']['intent']>,
+  screens: PhoneControlObservation[],
+) {
+  const task = setup({
+    targetApp: xhs,
+    continuingOnDisplay: true,
+    request: { goal: 'Use Xiaohongshu', model: turnModel, maxSteps: 12, provenance, intent },
+  });
+  task.capture.mockImplementation(async () => screens[task.perform.mock.calls.length]!);
+  task.onChange.mockImplementation(({ status }) => {
+    if (status === 'confirming') task.gate.stop();
+  });
+  return task;
+}
+
+test('searches and reads note evidence without model decisions, approvals or screenshots', async () => {
+  const query = 'parks';
+  const task = localTask({ type: 'search', query, read: true }, [
+    page(homePage, { contentDescription: '搜索' }),
+    page(searchPage, { ...editor, text: '搜索, ' }, { text: '搜索' }),
+    page(searchPage, { ...editor, text: '搜索, ' + query }, { text: '搜索' }),
+    page(
+      searchPage,
+      { text: query },
+      { text: '综合' },
+      {
+        className: 'android.widget.FrameLayout',
+        bounds: { left: 10, right: 178, top: 150, bottom: 550 },
+      },
+      {
+        className: 'android.widget.TextView',
+        text: 'A day outside',
+        clickable: false,
+        bounds: { left: 16, right: 170, top: 430, bottom: 490 },
+      },
+    ),
+    page(
+      'com.xingin.matrix.notedetail.NoteDetailActivity',
+      { resourceId: 'nickNameTV', text: 'Jane' },
+      ...['A day outside', 'Take the bus'].map((text) => ({
+        text,
+        className: 'android.widget.TextView',
+        bounds: { left: 12, right: 350, top: 240, bottom: 330 },
+      })),
+    ),
+  ]);
+  await expect(task.run()).resolves.toMatchObject({
+    status: 'completed',
+    summary: expect.stringContaining('Take the bus'),
+  });
+  expect(task.prepareDecision).not.toHaveBeenCalled();
+  expect(task.capture.mock.calls.every(([, pixels]) => !pixels)).toBe(true);
+  expect(task.perform.mock.calls.map(([a]) => a.type)).toEqual([
+    'tap_ref',
+    'input_text',
+    'tap_ref',
+    'tap_ref',
+  ]);
+});
+
+test('draft stops on verified final review and never selects a publish or save control', async () => {
+  const tabs = ['首页', '市集', '发布', '消息，1条未读', '我'].map((contentDescription, i) => ({
+    contentDescription,
+    center: { x: i * 70 + 35, y: 600 },
+    bounds: { left: 70 * i, right: 70 * (i + 1), top: 575, bottom: 625 },
+  }));
+  const task = localTask({ type: 'draft', text: 'A walk' }, [
+    page(homePage, ...tabs),
+    page(homePage, { text: '取消' }, { text: '从相册选择' }, { text: '写文字' }),
+    page(editPage, { text: '写长文' }, { text: '写想法' }, { text: '说点什么或提个问题...' }),
+    page(editPage, { text: '写想法' }, editor),
+    page(editPage, { text: '写想法' }, { ...editor, text: 'A walk' }, { text: '下一步' }),
+    page(
+      'com.xingin.capa.lib.ttiv3.preview.CapaPictureReviewV3Activity',
+      { text: '预览', clickable: false },
+      { text: '下一步', contentDescription: '确认' },
+    ),
+    page(
+      'com.xingin.capa.post.platform.activity.CapaPostNotePlatformActivity',
+      { text: '存草稿' },
+      { text: '发笔记' },
+    ),
+  ]);
+  await expect(task.run()).resolves.toMatchObject({
+    status: 'completed',
+    summary: expect.stringContaining('final review'),
+  });
+  expect(task.prepareDecision).not.toHaveBeenCalled();
+  expect(task.perform.mock.calls.map(([a]) => (a.type === 'tap_ref' ? a.ref : a.type))).toEqual([
+    '@e3',
+    '@e3',
+    '@e3',
+    'input_text',
+    '@e3',
+    '@e2',
+  ]);
+});
+
+test('an uncertain write never causes another paste or a model retry', async () => {
+  const task = localTask({ type: 'search', query: 'parks', read: true }, [
+    page(searchPage, { ...editor, searchAction: true }),
+  ]);
+  task.perform.mockResolvedValueOnce({ ok: false, message: 'input_unverified' });
+  await expect(task.run()).resolves.toMatchObject({
+    status: 'error',
+    summary: expect.stringContaining('input_unverified'),
+  });
+  expect(task.perform).toHaveBeenCalledTimes(1);
+  expect(task.prepareDecision).not.toHaveBeenCalled();
+});
+
+test('another app can search via its native editor action and read a single-column list', async () => {
+  const app = { packageName: 'com.example.library', label: 'Library' };
+  const request = {
+    goal: 'Find books',
+    model: turnModel,
+    maxSteps: 6,
+    provenance,
+    intent: { type: 'search' as const, query: 'trees', read: false },
+  };
+  const task = setup({ targetApp: app, continuingOnDisplay: true, request });
+  const screens = [
+    page('Library', { ...editor, searchAction: true }),
+    page('Library', { ...editor, text: 'trees', searchAction: true }),
+    page(
+      'Library',
+      { text: 'trees' },
+      { bounds: { left: 0, right: 360, top: 140, bottom: 214 } },
+      {
+        clickable: false,
+        text: 'Trees of Asia',
+        bounds: { left: 8, right: 310, top: 152, bottom: 195 },
+      },
+    ),
+  ];
+  task.capture.mockImplementation(async () => ({
+    ...screens[task.perform.mock.calls.length]!,
+    packageName: app.packageName,
+  }));
+  await expect(task.run()).resolves.toMatchObject({
+    status: 'completed',
+    summary: expect.stringContaining('Trees of Asia'),
+  });
+  expect(task.prepareDecision).not.toHaveBeenCalled();
+  expect(task.perform.mock.calls[1]![0]).toMatchObject({
+    type: 'press_key',
+    key: 'search',
+    requireSearchAction: true,
+  });
 });

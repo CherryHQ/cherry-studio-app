@@ -644,5 +644,12 @@ test('only a private, tapped and unlocked system speech prompt can initiate a vo
   expect(bridge).toContain('if (hasUnlockedDevice()) sendEvent("onPhoneVoiceCommand"');
   expect(config).toContain('flagInputMethodEditor');
   expect(service).toContain('EditorInfo.IME_ACTION_SEARCH');
-  expect(bridge).toContain('accessibility.focusedInputSignature(id).first == text');
+});
+
+test('write verification requires an exact value or the same label seen before the write', () => {
+  expect(bridge).toContain('val prefix = before.first?.takeIf');
+  expect(bridge).toContain('val actual = accessibility.focusedInputSignature(id).first');
+  expect(bridge).toContain(
+    'actual == text || (accepted && prefix != null && actual == prefix + text)',
+  );
 });

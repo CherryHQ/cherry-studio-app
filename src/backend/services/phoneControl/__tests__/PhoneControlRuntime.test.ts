@@ -1959,3 +1959,28 @@ test('discards an in-flight native tree-first capture if app access changes', as
   expect(captureForDecision).toHaveBeenCalledWith(0);
   await expect(result).resolves.toBeNull();
 });
+
+test('resolves a unique local label once and keeps its display on an ambiguous follow-up', async () => {
+  const { runtime, native, decide } = setup({
+    preferences: { 'feature.phone_control.mode': 'virtual_display' },
+  });
+  const named = {
+    ...request,
+    targetPackageName: undefined,
+    appName: 'notes',
+    conversationId: 'notes',
+  };
+  const signal = new AbortController().signal;
+  decide.mockResolvedValue({ type: 'error', summary: 'Not found' });
+  await runtime.runTask(named, signal);
+  expect(native.listInstalledApps).toHaveBeenCalledTimes(1);
+  expect(native.launchApp).toHaveBeenCalledWith(app.packageName, 8);
+  native.listInstalledApps.mockResolvedValueOnce([app, { ...app, packageName: 'other' }]);
+  await expect(runtime.runTask(named, signal)).resolves.toMatchObject({
+    status: 'error',
+    steps: [],
+  });
+  expect(runtime.getSnapshot().displayId).toBe(8);
+  expect(native.destroyVirtualDisplay).not.toHaveBeenCalled();
+  await runtime.dispose();
+});

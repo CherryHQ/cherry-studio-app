@@ -285,6 +285,7 @@ export class DurableAgentHost implements AgentProtocol {
     {
       files?: Set<FileEntryId>;
       skills?: TurnPlan['skills']['live'];
+      provenance?: TurnPlan['provenance'];
     }
   >();
   /** Branch alternatives by {@link siblingKey}, refreshed when a sibling set changes. */
@@ -1641,6 +1642,7 @@ export class DurableAgentHost implements AgentProtocol {
         scope.workspaceFolderId,
         {
           delegated: scope.delegated,
+          provenance: scope.provenance,
           readOnlyTools: scope.readOnlyTools,
           authorizedFileEntryIds: scope.authorizedFileEntryIds,
           inheritedFileEntryIds: scope.inheritedFileEntryIds,
@@ -2175,9 +2177,10 @@ export class DurableAgentHost implements AgentProtocol {
         signal.throwIfAborted();
         plan.usageAttribution.bindMessage({ id: assistant.id, kind: 'agent-session' });
         const key = executionKey(target.lane, requestId);
-        if (!target.reuseActiveConfiguration && plan.skills.live) {
-          this.admittedResources.set(key, { skills: plan.skills.live });
-        }
+        this.admittedResources.set(key, {
+          provenance: plan.provenance,
+          skills: target.reuseActiveConfiguration ? undefined : plan.skills.live,
+        });
         if (!target.reuseActiveConfiguration && !hasPlanToolDiscoveryFailure(plan)) {
           this.prepared.set(key, { sessionId, turnId, plan });
         } else {
@@ -3566,6 +3569,7 @@ export class DurableAgentHost implements AgentProtocol {
             delegated,
             readOnlyTools: facts.readOnlyTools === true,
             liveSkills: admitted?.skills,
+            provenance: delegated ? undefined : admitted?.provenance,
           },
           facts.workspaceFolderId,
           {

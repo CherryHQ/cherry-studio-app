@@ -267,3 +267,41 @@ test('preserves cancellation while checking the dedicated model without opening 
   expect(preflightModel.mock.calls).toEqual([[preferredModel]]);
   expect(open).not.toHaveBeenCalled();
 });
+
+test('an unsupported tool format retries the decision once with no tools or repeated device work', async () => {
+  const session = modelSession(JSON.stringify(complete));
+  session.execute.mockImplementationOnce(async function* () {
+    yield {
+      type: 'failed',
+      error: {
+        code: 'deepseek_dsml_parse_error',
+        retryable: false,
+        message:
+          'DeepSeek returned an incomplete or unsupported tool call. Please retry the request.',
+      },
+    };
+  });
+  const { signal } = new AbortController();
+  const decide = await createPhoneOperatorDecider({
+    preflightModel: async () => textPreflight,
+    open: async () => session,
+  })(turnModel, signal);
+  await expect(
+    decide(
+      {
+        goal: 'Read',
+        apps: [],
+        observation,
+        recentSteps: [],
+        remainingActions: 1,
+        isVerifying: false,
+      },
+      signal,
+    ),
+  ).resolves.toEqual(complete);
+  expect(session.execute).toHaveBeenCalledTimes(2);
+  expect(session.execute.mock.calls[1]?.[0]).toMatchObject({
+    tools: [],
+    options: { reasoningEffort: 'none' },
+  });
+});

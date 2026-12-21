@@ -649,7 +649,8 @@ describe.each([true, false])('screen-awake generation demand (port provided: %s)
     let shouldThrow = true;
     const state = fixture({
       tools: {
-        getTools: async () => {
+        getTools: async ({ provenance }) => {
+          expect(provenance).toEqual({ origin: 'unknown', attendance: 'unattended' });
           if (shouldThrow) throw new Error('DB busy');
           return [builtinTool];
         },
@@ -2647,7 +2648,8 @@ describe('durable tool diagnostics', () => {
     const f = fixture({
       runtimeTools: { resolve: resolveRuntimeTools },
       tools: {
-        getTools: async ({ resources }) => {
+        getTools: async ({ resources, provenance }) => {
+          expect(provenance).toEqual({ origin: 'ui', attendance: 'interactive' });
           capturedResources = resources;
           return [];
         },

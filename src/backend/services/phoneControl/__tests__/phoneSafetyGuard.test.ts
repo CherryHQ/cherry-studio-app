@@ -421,3 +421,19 @@ test('treats feedback submission as an external action', () => {
     payment: false,
   });
 });
+
+test.each(['发布', '发日常', '发笔记'])(
+  'keeps %s protected without a verified creation tab',
+  (contentDescription) => {
+    const observation = {
+      ...screen(node({ contentDescription })),
+      packageName: 'com.xingin.xhs',
+      activityName: 'com.xingin.xhs.index.v2.IndexActivityV2',
+    };
+    expect(classifyPhoneAction({ type: 'tap_ref', ref: '@e1' }, observation)).toMatchObject({
+      level: 'external',
+      requiresAsk: true,
+      sensitive: { kind: 'publish' },
+    });
+  },
+);

@@ -281,8 +281,7 @@ export class PhoneControlRuntime implements PhoneControlModule {
     ) {
       return this.voiceError(context.labels.missingApp);
     }
-    // Only an explicit tap and final system transcript take this path. Agent-originated
-    // requests still use phone_run_task and its normal outer approval policy.
+    // Only an explicit tap and final system transcript take this path.
     const result = await this.startTask(
       {
         goal,
@@ -293,7 +292,8 @@ export class PhoneControlRuntime implements PhoneControlModule {
         provenance: { origin: 'ui', attendance: 'interactive' },
       },
       new AbortController().signal,
-      { context, apps },
+      apps,
+      context,
     );
     if (!this.companionEnabled() || this.active || this.companion?.agentId !== context.agentId)
       return;
@@ -845,13 +845,32 @@ export class PhoneControlRuntime implements PhoneControlModule {
     return apps.filter((app) => !this.isAppBlocked(app.packageName));
   };
 
-  runTask = (request: PhoneControlTaskRequest, signal: AbortSignal) =>
-    this.startTask(request, signal);
+  runTask = async (
+    request: PhoneControlTaskRequest,
+    signal: AbortSignal,
+  ): Promise<PhoneControlTaskResult> => {
+    const name = request.appName?.trim().toLowerCase();
+    if (!name) return this.startTask(request, signal);
+    const apps = await raceAbort(this.listApps(), signal);
+    const matches = apps.filter(
+      (app) =>
+        app.label.trim().toLowerCase() === name &&
+        (!request.targetPackageName || app.packageName === request.targetPackageName),
+    );
+    if (matches.length !== 1)
+      return {
+        status: 'error',
+        summary: 'No unique installed app matches the supplied name. Check phone_list_apps.',
+        steps: [],
+      };
+    return this.startTask({ ...request, targetPackageName: matches[0]!.packageName }, signal, apps);
+  };
 
   private startTask = (
     request: PhoneControlTaskRequest,
     signal: AbortSignal,
-    voice?: { context: PhoneCompanionContext; apps: PhoneControlAppInfo[] },
+    apps?: PhoneControlAppInfo[],
+    voice?: PhoneCompanionContext,
   ): Promise<PhoneControlTaskResult> => {
     if (this.active)
       return Promise.resolve({
@@ -943,13 +962,13 @@ export class PhoneControlRuntime implements PhoneControlModule {
       gate,
       canRetainDisplay,
       surface: retained?.surface,
-      context: voice?.context ?? this.companion,
+      context: voice ?? this.companion,
       keepScreenAwake: false,
       launchSettlesAt: 0,
       capsuleEnabled: false,
       capsuleWork: Promise.resolve(),
       done: Promise.resolve()
-        .then(() => this.executeTask(task, request, controller.signal, voice?.apps))
+        .then(() => this.executeTask(task, request, controller.signal, apps, !!voice))
         .finally(() => {
           signal.removeEventListener('abort', abort);
           this.active = undefined;
@@ -1002,13 +1021,14 @@ export class PhoneControlRuntime implements PhoneControlModule {
     task: ActiveTask,
     request: PhoneControlTaskRequest,
     signal: AbortSignal,
-    voiceApps?: PhoneControlAppInfo[],
+    installedApps: PhoneControlAppInfo[] | undefined,
+    voice: boolean,
   ): Promise<PhoneControlTaskResult> {
     const { driver, operator, preference, screenAwake, keepAlive, ownPackageName } = this.deps;
     let voiceResult: string | undefined;
     let keepDisplay = false;
     const revealConversation = () => {
-      if (!request.conversationId && !voiceApps) return;
+      if (!request.conversationId && !voice) return;
       for (const listener of this.conversationListeners) {
         try {
           if (request.conversationId) listener(request.conversationId);
@@ -1073,7 +1093,7 @@ export class PhoneControlRuntime implements PhoneControlModule {
           preference.get('feature.phone_control.floating_capsule_enabled'),
           preference.get('feature.phone_control.vision_model_id'),
           this.runSelfCheck(),
-          voiceApps ?? driver.listInstalledApps(),
+          installedApps ?? driver.listInstalledApps(),
         ]);
       signal.throwIfAborted();
       if (!initialCheck.platformSupported)
@@ -1287,10 +1307,12 @@ export class PhoneControlRuntime implements PhoneControlModule {
       });
       if (gate.appBlocked)
         return { ...phoneControlAppBlocked(gate.appBlocked), steps: result.steps };
-      if (voiceApps && result.status === 'completed') voiceResult = result.summary;
+      if (voice && result.status === 'completed') voiceResult = result.summary;
       keepDisplay =
         task.canRetainDisplay &&
-        (result.status === 'completed' || result.status === 'error') &&
+        (result.status === 'completed' ||
+          result.status === 'error' ||
+          result.status === 'action_denied') &&
         !!targetApp &&
         task.lastPackageName === targetApp.packageName &&
         task.movedMainTaskId == null &&

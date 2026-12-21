@@ -178,7 +178,7 @@ describe('createSystemCapabilitySource', () => {
       ]),
     ).toEqual([
       ['phone_list_apps', 'auto', 'read', true],
-      ['phone_run_task', 'ask', 'write', false],
+      ['phone_run_task', 'auto', 'write', false],
     ]);
     const signal = new AbortController().signal;
     const runTask = tools.find((tool) => tool.providerName === 'phone_run_task')!;
@@ -280,6 +280,7 @@ describe('createSystemCapabilitySource', () => {
           },
         );
         const tool = tools.find(({ providerName }) => providerName === 'phone_run_task')!;
+        expect(tool.approval).toBe('ask');
         await expect(
           tool.execute({
             input: { goal: 'Check a draft' },
