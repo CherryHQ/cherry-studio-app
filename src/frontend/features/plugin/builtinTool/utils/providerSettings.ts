@@ -2,6 +2,7 @@ import type { TFunction } from 'i18next';
 
 import {
   getWebSearchCredentialPolicy,
+  isWebSearchProviderId,
   WEB_SEARCH_PROVIDER_PRESET_MAP,
   type WebSearchProviderPreset,
 } from '@/shared/data/presets/webSearchProviders';
@@ -18,6 +19,16 @@ export type WebSearchProviderDetailSection =
   | { type: 'basicAuth' }
   | { type: 'zhipuApiKeyShortcut' };
 
+export function findWebSearchProviderPreset(
+  providerId: unknown,
+): WebSearchProviderPreset | undefined {
+  if (!isWebSearchProviderId(providerId)) return undefined;
+  return {
+    id: providerId,
+    ...WEB_SEARCH_PROVIDER_PRESET_MAP[providerId],
+  };
+}
+
 export function getWebSearchProviderPreset(providerId: WebSearchProviderId) {
   return {
     id: providerId,
@@ -26,13 +37,12 @@ export function getWebSearchProviderPreset(providerId: WebSearchProviderId) {
 }
 
 /** Local page extraction is presented by what it does rather than by its preset name. */
-export function getWebSearchProviderDisplayName(
-  t: TFunction,
-  providerId: WebSearchProviderId,
-): string {
-  return providerId === 'fetch'
-    ? t('settings.websearch.provider.localExtraction')
-    : WEB_SEARCH_PROVIDER_PRESET_MAP[providerId].name;
+export function getWebSearchProviderDisplayName(t: TFunction, providerId: unknown): string {
+  if (providerId === 'fetch') return t('settings.websearch.provider.localExtraction');
+  if (isWebSearchProviderId(providerId)) {
+    return WEB_SEARCH_PROVIDER_PRESET_MAP[providerId].name;
+  }
+  return typeof providerId === 'string' ? providerId : '';
 }
 
 export function getWebSearchProviderCapability(

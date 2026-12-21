@@ -60,12 +60,21 @@ export const PREFERENCE_VALUE_NORMALIZERS = {
     value === 'none' || value === 'cutoff'
       ? value
       : PreferenceDefaults['chat.web_search.compression.method'],
+  'ui.navigation.pinned_tabs': (value) =>
+    Array.isArray(value)
+      ? (value.filter(
+          (item): item is string => typeof item === 'string',
+        ) as PreferenceSchema['ui.navigation.pinned_tabs'])
+      : PreferenceDefaults['ui.navigation.pinned_tabs'],
 } as const satisfies PreferenceValueNormalizerMap;
 
 export function normalizePreferenceValue<K extends PreferenceKeyType>(
   key: K,
   value: unknown,
 ): PreferenceSchema[K] {
+  if (!Object.hasOwn(PREFERENCE_VALUE_NORMALIZERS, key)) {
+    return value as PreferenceSchema[K];
+  }
   const normalizer = (
     PREFERENCE_VALUE_NORMALIZERS as {
       readonly [P in PreferenceKeyType]?: (raw: unknown) => PreferenceSchema[P];

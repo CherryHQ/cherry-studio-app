@@ -688,4 +688,17 @@ describe('writeInTx and optimistic set concurrency', () => {
     expect(service.readCached('chat.web_search.compression.method')).toBe('cutoff');
     expect(db.writeCount).toBe(0);
   });
+
+  test('ignores prototype-chain preference keys during load without crashing', async () => {
+    const db = createFakeDbService([
+      { key: '__proto__', value: 'polluted' },
+      { key: 'toString', value: 'polluted' },
+      { key: 'constructor', value: 'polluted' },
+      { key: 'ui.theme_mode', value: 'dark' },
+    ]);
+    const service = new PreferenceService(db);
+    await expect(service._doInit()).resolves.toBeUndefined();
+    expect(service.readCached('ui.theme_mode')).toBe('dark');
+    expect(db.writeCount).toBe(0);
+  });
 });

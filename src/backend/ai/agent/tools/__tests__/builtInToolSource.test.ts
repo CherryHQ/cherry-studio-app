@@ -631,6 +631,35 @@ describe('createSystemCapabilitySource', () => {
     expect(approvalOf(searchOnly, 'web_search')).toBe('auto');
   });
 
+  test('omits web tools when the persisted provider is unknown or unsupported for that capability', async () => {
+    const deps = dependencies({});
+    const source = createSystemCapabilitySource(SERVICES, {
+      ...deps,
+      preference: {
+        get: jest.fn(async (key: string) => {
+          if (key === 'chat.web_search.default_search_keywords_provider') {
+            return 'removed-provider';
+          }
+          if (key === 'chat.web_search.default_fetch_urls_provider') {
+            return 'tavily';
+          }
+          return null;
+        }),
+      } as unknown as SystemCapabilitySourceDependencies['preference'],
+    });
+    const tools = await source.getTools({
+      sessionId: 'session-1',
+      agentId: 'agent-1',
+      askUser: noAskUser,
+      documentParserMode: 'anydoc',
+      model: MODEL,
+      acceptsImages: true,
+      resources: TURN_RESOURCES,
+    });
+    expect(capabilityIds(tools)).not.toContain('web_search');
+    expect(capabilityIds(tools)).not.toContain('web_fetch');
+  });
+
   test('omits main-conversation capabilities for delegated subagents without querying SSH or desktop backends', async () => {
     const ssh = {
       isAvailable: jest.fn(() => true),
@@ -1638,7 +1667,7 @@ function dependencies(scenario: Scenario): Partial<SystemCapabilitySourceDepende
           return scenario.webSearchProviders?.searchKeywords ? 'tavily' : null;
         }
         if (key === 'chat.web_search.default_fetch_urls_provider') {
-          return scenario.webSearchProviders?.fetchUrls ? 'tavily' : null;
+          return scenario.webSearchProviders?.fetchUrls ? 'jina' : null;
         }
         return null;
       }),

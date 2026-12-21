@@ -134,8 +134,11 @@ export function remapEditedTextReferences(
       .filter((quote) => !quote.reference)
       .map((quote) => ({ quote, author: part.quoteAuthor })),
   );
+  // Prefer longer labels first so a short mention cannot claim a substring inside a quote/longer chip.
   const ordered = [...fieldEntries, ...quoteEntries].sort(
-    (left, right) => left.reference.offset - right.reference.offset,
+    (left, right) =>
+      right.reference.label.length - left.reference.label.length ||
+      left.reference.offset - right.reference.offset,
   );
   const kept: InlineReferenceEntry[] = [];
   const ranges: { start: number; end: number }[] = [];

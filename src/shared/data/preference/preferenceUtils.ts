@@ -10,7 +10,7 @@ import { PreferenceDefaults } from './preferenceSchema';
  * Use in generic methods (get/set) where the true branch needs PreferenceKeyType narrowing.
  */
 export function isPreferenceKey(key: string): key is PreferenceKeyType {
-  return key in PreferenceDefaults;
+  return Object.hasOwn(PreferenceDefaults, key);
 }
 
 /** Default value lookup for mobile DB-backed preferences. */

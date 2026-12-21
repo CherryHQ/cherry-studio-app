@@ -79,18 +79,26 @@ const EXACT_ROOT_PATHNAMES = new Set<string>(
   NAV_DESTINATION_IDS.flatMap((id) => NAV_ROUTE_MANIFEST[id].exactRootPathnames),
 );
 
-/** Sanitizes persisted middle tabs: migrates legacy IDs, keeps valid unique IDs with `agents` first, capped at 3. */
-export function normalizePinnedTabs(raw: readonly string[] | undefined): NavigationPinTabId[] {
+/** Sanitizes persisted middle tabs: migrates legacy IDs, keeps valid unique IDs with `agents`, capped at 3. */
+export function normalizePinnedTabs(raw: unknown): NavigationPinTabId[] {
   const unique: NavigationPinTabId[] = [];
-  for (const item of raw ?? []) {
-    const migrated = LEGACY_PINNED_TAB_MIGRATION[item] ?? item;
-    if (PINNABLE_SET.has(migrated)) {
-      const typed = migrated as NavigationPinTabId;
-      if (!unique.includes(typed)) unique.push(typed);
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (typeof item !== 'string') continue;
+      const migrated = Object.hasOwn(LEGACY_PINNED_TAB_MIGRATION, item)
+        ? LEGACY_PINNED_TAB_MIGRATION[item]
+        : item;
+      if (PINNABLE_SET.has(migrated)) {
+        const typed = migrated as NavigationPinTabId;
+        if (!unique.includes(typed)) unique.push(typed);
+      }
     }
   }
   if (!unique.includes('agents')) {
-    unique.unshift('agents');
+    return (['agents', ...unique] as NavigationPinTabId[]).slice(0, MAX_MIDDLE_TABS);
+  }
+  if (unique.indexOf('agents') >= MAX_MIDDLE_TABS) {
+    return [...unique.slice(0, MAX_MIDDLE_TABS - 1), 'agents'];
   }
   return unique.slice(0, MAX_MIDDLE_TABS);
 }

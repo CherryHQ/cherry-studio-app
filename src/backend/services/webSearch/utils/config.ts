@@ -5,6 +5,7 @@ import { providerService } from '@/backend/services/providers/providerData';
 import { ErrorCode, isDataApiError } from '@/shared/data/api/errors';
 import type { PreferenceSchema, PreferenceKeyType } from '@/shared/data/preference';
 import {
+  WEB_SEARCH_DEFAULT_PROVIDER_PREFERENCE_KEYS,
   WEB_SEARCH_PROVIDER_PRESET_MAP,
   type WebSearchProviderPreset,
 } from '@/shared/data/presets/webSearchProviders';
@@ -23,11 +24,6 @@ import { WebSearchConfigError } from '../WebSearchConfigError';
 export interface WebSearchPreferenceReader {
   get<K extends PreferenceKeyType>(key: K): PreferenceSchema[K] | Promise<PreferenceSchema[K]>;
 }
-
-const DEFAULT_PROVIDER_KEY_BY_CAPABILITY = {
-  searchKeywords: 'chat.web_search.default_search_keywords_provider',
-  fetchUrls: 'chat.web_search.default_fetch_urls_provider',
-} as const satisfies Record<WebSearchCapability, PreferenceKeyType>;
 
 function trimString(value: string): string {
   return value.trim();
@@ -199,7 +195,8 @@ export async function getProviderForCapability(
   override?: WebSearchProviderOverride,
 ): Promise<WebSearchProvider> {
   const providerId =
-    requestedProviderId ?? (await preferences.get(DEFAULT_PROVIDER_KEY_BY_CAPABILITY[capability]));
+    requestedProviderId ??
+    (await preferences.get(WEB_SEARCH_DEFAULT_PROVIDER_PREFERENCE_KEYS[capability]));
 
   if (!providerId) {
     throw new WebSearchConfigError(

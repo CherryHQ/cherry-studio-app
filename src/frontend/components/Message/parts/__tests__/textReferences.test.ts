@@ -170,4 +170,22 @@ describe('message inline references', () => {
       quotes: [],
     });
   });
+
+  test('preserves a longer quote when a shorter mention matches inside it', () => {
+    const pluginRef = { type: 'plugin' as const, pluginId: 'feishu', label: '飞书', offset: 0 };
+    const quote = {
+      id: 'q1',
+      sourceMessageId: '00000000-0000-7000-8000-000000000001',
+      text: '飞书使用说明全文',
+      reference: { label: '“飞书使用说明”', offset: 3 },
+    };
+    const nextText = '“飞书使用说明” 飞书';
+
+    expect(
+      remapEditedTextReferences([{ pluginReferences: [pluginRef], quotes: [quote] }], nextText),
+    ).toEqual({
+      pluginReferences: [{ ...pluginRef, offset: nextText.lastIndexOf('飞书') }],
+      quotes: [{ ...quote, reference: { label: '“飞书使用说明”', offset: 0 } }],
+    });
+  });
 });

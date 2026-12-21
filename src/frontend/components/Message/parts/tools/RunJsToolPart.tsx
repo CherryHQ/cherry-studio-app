@@ -8,8 +8,8 @@ import { readCherryMeta } from '@/shared/data/types/uiParts';
 import { DeferredToolOutputBoundary } from './DeferredToolOutputBoundary';
 import { GenericToolPart } from './GenericToolPart';
 import {
-  getBuiltInToolLookupName,
   getToolDisplayState,
+  getToolName,
   isRecord,
   type ToolMessagePart,
   type ToolPartDetailProps,
@@ -58,7 +58,9 @@ export function RunJsToolPart(detailProps: ToolPartDetailProps) {
 }
 
 function getRunStatus(part: ToolMessagePart) {
-  if (getBuiltInToolLookupName(part) === CODE_MODE_TOOL_NAME) {
+  // capabilityId (`run_js`) selects RunJsToolPart, while runtime toolName (`codemode`)
+  // selects the Code Mode result envelope protocol.
+  if (getToolName(part) === CODE_MODE_TOOL_NAME) {
     if (part.state === 'output-error')
       return part.errorText && readCherryMeta(part)?.settledByApp !== true ? 'error' : null;
     return part.state === 'output-available' &&
@@ -82,7 +84,7 @@ function getRunStatus(part: ToolMessagePart) {
 function RunJsToolContent({ part }: { part: ToolMessagePart }) {
   const { t } = useTranslation();
   const run =
-    getBuiltInToolLookupName(part) === CODE_MODE_TOOL_NAME
+    getToolName(part) === CODE_MODE_TOOL_NAME
       ? parseScript(part)
       : part.state === 'output-available'
         ? parseRun(part.output)
