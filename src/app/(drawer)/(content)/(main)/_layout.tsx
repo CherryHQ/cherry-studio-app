@@ -1,4 +1,9 @@
-import { useStackAppearance, StateRegion, routeOptions } from '@cherrystudio/ui/layout';
+import {
+  useScreenOrientation,
+  useStackAppearance,
+  StateRegion,
+  routeOptions,
+} from '@cherrystudio/ui/layout';
 import { Stack, useNavigation } from 'expo-router';
 
 import { RouteHeaderProvider } from '@/frontend/appShell/header';
@@ -26,6 +31,7 @@ export const unstable_settings = { initialRouteName: '(tabs)' };
  */
 export default function MainStackLayout() {
   const appearance = useStackAppearance();
+  const landscapeOrientation = useScreenOrientation('allow-landscape');
   const { shellMode } = useNavigationShellLayout();
   const isWide = shellMode === 'wide-rail';
   const navigation = useNavigation();
@@ -53,7 +59,10 @@ export default function MainStackLayout() {
                   name="paintings/[paintingId]/conversation"
                   options={appearance.canvas}
                 />
-                <Stack.Screen name="mini-apps/[appId]" options={appearance.canvas} />
+                <Stack.Screen
+                  name="mini-apps/[appId]"
+                  options={{ ...appearance.canvas, orientation: landscapeOrientation }}
+                />
               </Stack>
               <FloatingNavDock />
               <VerticalNavRail />

@@ -27,7 +27,7 @@
       "fallbackToCacheTimeout": 0,
       "enableBsdiffPatchSupport": true
     },
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/icon.png",
     "scheme": "cherrystudio",
     "userInterfaceStyle": "automatic",

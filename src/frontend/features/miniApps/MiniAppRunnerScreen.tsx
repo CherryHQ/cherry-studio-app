@@ -11,15 +11,13 @@ import {
   WebSurface,
   useToast,
 } from '@cherrystudio/ui/components';
-import { Inline, PageContainer, StateRegion } from '@cherrystudio/ui/layout';
+import { Inline, PageContainer, StateRegion, useLandscapeViewport } from '@cherrystudio/ui/layout';
 import { useProductColorScheme } from '@cherrystudio/ui/utils';
 import { useQuery as useTanStackQuery } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useWindowDimensions } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useRouteHeaderLeadingAction } from '@/frontend/appShell/header';
 import { chatHref, createChatComposerHandoff } from '@/frontend/appShell/navigation/chat';
@@ -44,8 +42,7 @@ export function MiniAppRunnerScreen({ docked = false }: { docked?: boolean } = {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? i18n.language;
   const colorScheme = useProductColorScheme();
-  const insets = useSafeAreaInsets();
-  const { width, height } = useWindowDimensions();
+  const viewport = useLandscapeViewport();
   const router = useRouter();
   const { toast } = useToast();
   const api = useApiClient();
@@ -55,9 +52,8 @@ export function MiniAppRunnerScreen({ docked = false }: { docked?: boolean } = {
   const params = useLocalSearchParams<{ appId?: string | string[] }>();
   const appId = getSingleRouteParam(params.appId);
 
-  const isCompactLandscape = !docked && width > height && height < 500;
-  const leftOffset = Math.max(16, insets.left + 8);
-  const rightOffset = Math.max(16, insets.right + 8);
+  const isCompactLandscape = !docked && viewport.isCompactLandscape;
+  const { insets, leftOffset, rightOffset } = viewport;
   const floatingTop = isCompactLandscape
     ? Math.max(8, insets.top + 8)
     : insets.top + FLOATING_BAR_TOP_GAP;
