@@ -1,4 +1,8 @@
-import { packAvatarMotion } from '@cherrystudio/avatar-motion/packer';
+import {
+  MAX_BACKDROP_TOLERANCE,
+  MIN_BACKDROP_TOLERANCE,
+  packAvatarMotion,
+} from '@cherrystudio/avatar-motion/packer';
 import {
   AVATAR_MOTION_EXTENSION,
   AVATAR_MOTION_MEDIA_TYPE,
@@ -59,8 +63,23 @@ const avatarPackSchema = z.strictObject({
     'Motion intensity personality: calm, lively (default), or bouncy.',
   ),
   frame_style: AvatarFrameStyleSchema.optional().describe(
-    'bare (default for transparent characters sitting cleanly on the header pill) or circle.',
+    'bare (default for transparent or cut-out characters sitting cleanly on the header pill) or circle.',
   ),
+  background_removal: z
+    .enum(['auto', 'solid_backdrop', 'none'])
+    .optional()
+    .describe(
+      'auto (default) keeps native alpha or removes uniform solid backdrops on device; solid_backdrop forces flood-fill cutout; none skips cutout and uses circle fallback for opaque images.',
+    ),
+  backdrop_tolerance: z
+    .number()
+    .int()
+    .min(MIN_BACKDROP_TOLERANCE)
+    .max(MAX_BACKDROP_TOLERANCE)
+    .optional()
+    .describe(
+      `RGB distance tolerance (${MIN_BACKDROP_TOLERANCE}-${MAX_BACKDROP_TOLERANCE}, default 38) for on-device solid-backdrop cutout. Retune and re-pack existing images instead of regenerating if edges show halo or clipping.`,
+    ),
 });
 
 function toolError(code: string, message: string, retryable: boolean) {
@@ -103,7 +122,7 @@ export function createAvatarPackTool(
     providerName: AVATAR_PACK_TOOL_NAME,
     displayName: 'Pack motion avatar',
     description:
-      'Compile a transparent character image (mode: single) or a 2x2 transparent expression grid (mode: state_sheet) into a mobile-native animated `.cavatar` package using on-device Skia slicing, transparency verification, and centroid alignment. Returns a managed `.cavatar` artifact that displays as an interactive live preview and can be applied to an Agent with `agent_set_avatar`, plus a checkerboard QA preview PNG for `state_sheet` or warnings so you can inspect alignment with `read_file`.',
+      'Compile a transparent or clean solid-backdrop character image (mode: single) or a 2x2 expression grid (mode: state_sheet) into a mobile-native animated `.cavatar` package using on-device Skia backdrop cutout, slicing, transparency verification, and centroid alignment. Works with any drawing model. Returns a managed `.cavatar` artifact that displays as an interactive live preview and can be applied to an Agent with `agent_set_avatar`, plus `cutoutMethod` and a checkerboard QA preview PNG for `state_sheet` or warnings so you can inspect alignment with `read_file` or retune `backdrop_tolerance` without regenerating.',
     inputSchema: toRuntimeInputSchema(avatarPackSchema),
     approval: 'auto',
     deferred: true,
@@ -166,6 +185,8 @@ export function createAvatarPackTool(
               | undefined) ?? DEFAULT_AVATAR_GRID_ORDER,
           motionPreset: data.motion_preset ?? 'lively',
           frameStyle: data.frame_style ?? 'bare',
+          backgroundRemoval: data.background_removal,
+          backdropTolerance: data.backdrop_tolerance,
           modelId: sourceModelId,
           signal,
         });
@@ -199,6 +220,7 @@ export function createAvatarPackTool(
             avatarName: archiveEntry.filename,
             qaImageId: qaEntry?.id ?? null,
             kind: packed.manifest.kind,
+            cutoutMethod: packed.cutoutMethod,
             hasTransparency: packed.manifest.hasTransparency,
             effectiveFrameStyle: packed.manifest.frameStyle,
             motionPreset: packed.manifest.motionPreset,

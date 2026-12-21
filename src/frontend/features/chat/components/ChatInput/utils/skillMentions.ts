@@ -4,7 +4,7 @@ import type { SkillAction, SkillListItem, SkillTextReference } from '@/shared/da
 import { createMentionLabel, isMentionEscaped, readMentionLabel } from './mentionLabels';
 
 const SKILL_MENTION_PATTERN =
-  /\[((?:\\.|[^\]\\\n])+)\]\(skill:\/\/(?:builtin\/(find-skills|create-skill)|installed\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))\)/gi;
+  /\[((?:\\.|[^\]\\\n])+)\]\(skill:\/\/(?:builtin\/(find-skills|create-skill|create-avatar)|installed\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))\)/gi;
 
 export function createSkillMentionUrl(skillId: string): string {
   return `skill://installed/${skillId}`;
@@ -12,11 +12,20 @@ export function createSkillMentionUrl(skillId: string): string {
 
 export function createSkillActionMention(action: SkillAction, label: string): string {
   const escapedLabel = createMentionLabel(label).replace(/[\\[\]]/g, '\\$&');
-  return `[${escapedLabel}](skill://builtin/${action === 'create' ? 'create-skill' : 'find-skills'})`;
+  const slug =
+    action === 'create'
+      ? 'create-skill'
+      : action === 'create-avatar'
+        ? 'create-avatar'
+        : 'find-skills';
+  return `[${escapedLabel}](skill://builtin/${slug})`;
 }
 
 function readBuiltinAction(builtin: string): SkillAction {
-  return builtin.toLowerCase() === 'create-skill' ? 'create' : 'find-and-install';
+  const normalized = builtin.toLowerCase();
+  if (normalized === 'create-skill') return 'create';
+  if (normalized === 'create-avatar') return 'create-avatar';
+  return 'find-and-install';
 }
 
 /** The live editor only needs the last action to choose its placeholder and composer mode. */

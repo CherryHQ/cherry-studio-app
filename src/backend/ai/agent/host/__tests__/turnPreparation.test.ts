@@ -2214,6 +2214,46 @@ describe('Skill turn preparation', () => {
     },
   );
 
+  test('primes avatar workflow tools and captures drawing capability for create-avatar action', async () => {
+    const harness = createHarness();
+    harness.dependencies.systemCapabilities = {
+      getTools: async () => [
+        {
+          ...tool('generate_image', 'ask'),
+          deferred: true,
+          inputSchema: {
+            type: 'object',
+            properties: {
+              prompt: { type: 'string' },
+              background: { type: 'string', enum: ['opaque'] },
+              image_ids: { type: 'array' },
+            },
+          },
+        },
+        { ...tool('avatar_pack', 'auto'), deferred: true },
+        { ...tool('agent_get', 'auto'), deferred: true },
+        { ...tool('agent_set_avatar', 'ask'), deferred: true },
+        { ...tool('read_file', 'auto'), deferred: true },
+      ],
+    };
+    const plan = await prepareTurn(
+      harness.dependencies,
+      { ...textInput(), skillAction: 'create-avatar' },
+      new AbortController().signal,
+    );
+    expect(plan.tools.find((item) => item.providerName === 'generate_image')?.deferred).toBe(false);
+    expect(plan.tools.find((item) => item.providerName === 'avatar_pack')?.deferred).toBe(false);
+    expect(plan.tools.find((item) => item.providerName === 'agent_get')?.deferred).toBe(false);
+    expect(plan.tools.find((item) => item.providerName === 'agent_set_avatar')?.deferred).toBe(
+      false,
+    );
+    expect(plan.tools.find((item) => item.providerName === 'read_file')?.deferred).toBe(true);
+    expect(plan.skills.createAvatar).toMatchObject({
+      supportsNativeTransparency: false,
+      supportsStateSheet: true,
+    });
+  });
+
   test('persists explicit selection receipts and rejects out-of-scope selection', async () => {
     const harness = createHarness();
     harness.dependencies.skills = { resolve: async () => scope };

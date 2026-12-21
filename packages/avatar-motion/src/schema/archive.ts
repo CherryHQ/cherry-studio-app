@@ -83,3 +83,29 @@ export function decodeAvatarArchive(bytes: Uint8Array): DecodedAvatarArchive {
   const manifest = AvatarMotionManifestSchema.parse(parsedJson);
   return { manifest, posterBytes, atlasBytes };
 }
+
+/**
+ * Rewrites `motionPreset` and/or `frameStyle` inside an existing `.cavatar` archive
+ * without re-decoding or re-encoding WebP media payloads.
+ */
+export function updateAvatarArchiveManifest(
+  archiveBytes: Uint8Array,
+  patch: Partial<Pick<AvatarMotionManifest, 'motionPreset' | 'frameStyle'>>,
+): { archiveBytes: Uint8Array; manifest: AvatarMotionManifest } {
+  const decoded = decodeAvatarArchive(archiveBytes);
+  const manifest: AvatarMotionManifest = {
+    ...decoded.manifest,
+    motionPreset: patch.motionPreset ?? decoded.manifest.motionPreset,
+    frameStyle: decoded.manifest.hasTransparency
+      ? (patch.frameStyle ?? decoded.manifest.frameStyle)
+      : 'circle',
+  };
+  return {
+    archiveBytes: encodeAvatarArchive({
+      manifest,
+      posterBytes: decoded.posterBytes,
+      atlasBytes: decoded.atlasBytes,
+    }),
+    manifest,
+  };
+}

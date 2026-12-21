@@ -30,6 +30,7 @@ describe('createAvatarPackTool', () => {
     const pack = jest.fn(async () => ({
       archiveBytes: new Uint8Array([80, 75, 3, 4]),
       qaPreviewPngBytes: new Uint8Array([137, 80, 78, 71]),
+      cutoutMethod: 'native_alpha' as const,
       warnings: [],
       manifest: {
         version: 1 as const,
@@ -89,6 +90,7 @@ describe('createAvatarPackTool', () => {
       status: 'packed',
       avatarFileId: OUT_ID,
       qaImageId: QA_ID,
+      cutoutMethod: 'native_alpha',
       hasTransparency: true,
       effectiveFrameStyle: 'bare',
     });
@@ -127,5 +129,82 @@ describe('createAvatarPackTool', () => {
     });
 
     expect(result.failure?.error.code).toBe('avatar_pack_missing_sheet');
+  });
+
+  it('forwards backdrop removal options and returns cutoutMethod for solid-backdrop single packs', async () => {
+    const createInternalEntry = jest
+      .fn()
+      .mockResolvedValueOnce(makeFileEntry(OUT_ID, 'plush-cat.cavatar', AVATAR_MOTION_MEDIA_TYPE));
+    const pack = jest.fn(async () => ({
+      archiveBytes: new Uint8Array([80, 75, 3, 4]),
+      cutoutMethod: 'skia_backdrop' as const,
+      warnings: [],
+      manifest: {
+        version: 1 as const,
+        kind: 'single' as const,
+        frameStyle: 'bare' as const,
+        motionPreset: 'bouncy' as const,
+        hasTransparency: true,
+        atlasSize: { width: 512, height: 512 },
+        posterFile: 'poster.webp' as const,
+        atlasFile: 'atlas.webp' as const,
+        frames: [
+          { role: 'idle' as const, src: { x: 0, y: 0, w: 512, h: 512 }, anchor: { x: 0, y: 0 } },
+        ],
+        provenance: { createdAt: '2026-12-21T10:00:00.000Z' },
+      },
+    }));
+
+    const tool = createAvatarPackTool(
+      {
+        files: {
+          createInternalEntry,
+          discard: jest.fn(async () => undefined),
+          resolve: jest.fn(async (id) => ({
+            entry: makeFileEntry(id, `${id}.png`, 'image/png'),
+            uri: `file:///files/${id}.png`,
+          })),
+        },
+        pack,
+      },
+      {
+        folderId: null,
+        resolveRead: jest.fn(async ({ file_entry_id }) => file_entry_id as FileEntryId),
+      },
+      'openai::opaque-model',
+    );
+
+    const result = await tool.execute({
+      turnId: 'turn-3',
+      toolCallId: 'call-3',
+      input: {
+        name: 'plush-cat',
+        mode: 'single',
+        base_image_id: BASE_ID,
+        background_removal: 'solid_backdrop',
+        backdrop_tolerance: 52,
+        motion_preset: 'bouncy',
+      },
+      signal: new AbortController().signal,
+    });
+
+    expect(pack).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: 'single',
+        baseImageUri: `file:///files/${BASE_ID}.png`,
+        backgroundRemoval: 'solid_backdrop',
+        backdropTolerance: 52,
+        motionPreset: 'bouncy',
+      }),
+    );
+    expect(result.value).toMatchObject({
+      status: 'packed',
+      cutoutMethod: 'skia_backdrop',
+      qaImageId: null,
+      hasTransparency: true,
+      effectiveFrameStyle: 'bare',
+      motionPreset: 'bouncy',
+    });
+    expect(result.artifacts).toHaveLength(1);
   });
 });

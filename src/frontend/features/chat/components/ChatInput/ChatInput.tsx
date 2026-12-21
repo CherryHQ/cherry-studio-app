@@ -754,7 +754,13 @@ const TextChatInput = memo(function TextChatInput({
               streaming={isBusy}
               placeholder={
                 skillAction
-                  ? t(skillAction === 'create' ? 'skills.create.hint' : 'skills.find.hint')
+                  ? t(
+                      skillAction === 'create'
+                        ? 'skills.create.hint'
+                        : skillAction === 'create-avatar'
+                          ? 'avatarMotion.skillAction.hint'
+                          : 'skills.find.hint',
+                    )
                   : placeholder
               }
               leadingAction={

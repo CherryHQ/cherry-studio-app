@@ -1,4 +1,11 @@
-import { Canvas, Group, Image as SkiaImage, Skia, type SkImage } from '@shopify/react-native-skia';
+import {
+  Canvas,
+  Circle,
+  Group,
+  Image as SkiaImage,
+  Skia,
+  type SkImage,
+} from '@shopify/react-native-skia';
 import { Image as ExpoImage } from 'expo-image';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -22,6 +29,7 @@ import {
   computeAvatarMotionFrame,
   encodeAvatarState,
   encodeMotionPresetEnergy,
+  STATE_CODE,
 } from './motionMath';
 import { extractAvatarAssets, type ExtractedAvatarAssets } from './posterCache';
 
@@ -36,6 +44,10 @@ export type MotionAvatarViewProps = {
   animated?: boolean;
   /** Increment to trigger a tactile squash-and-stretch jump reaction on the UI thread. */
   reactionTrigger?: number;
+  /** Optional preview override for motion intensity without repacking the archive. */
+  motionPresetOverride?: AvatarMotionPreset;
+  /** Optional preview override for frame style (ignored when the archive lacks transparency). */
+  frameStyleOverride?: AvatarFrameStyle;
   testID?: string;
 };
 
@@ -71,11 +83,16 @@ export const MotionAvatarView = memo(function MotionAvatarView({
   size = 64,
   animated = true,
   reactionTrigger = 0,
+  motionPresetOverride,
+  frameStyleOverride,
   testID,
 }: MotionAvatarViewProps) {
   const [loaded, setLoaded] = useState<LoadedRuntimeAsset | null>(null);
   const [fallbackPosterUri, setFallbackPosterUri] = useState<string | null>(posterUri ?? null);
   const [extractedFrameStyle, setExtractedFrameStyle] = useState<AvatarFrameStyle>('bare');
+  const [extractedHasTransparency, setExtractedHasTransparency] = useState<boolean | undefined>(
+    undefined,
+  );
 
   useEffect(() => {
     let active = true;
@@ -87,6 +104,7 @@ export const MotionAvatarView = memo(function MotionAvatarView({
         if (!active) return;
         setFallbackPosterUri(extracted.posterUri);
         setExtractedFrameStyle(extracted.manifest.frameStyle);
+        setExtractedHasTransparency(extracted.manifest.hasTransparency);
 
         if (!animated) {
           setLoaded(null);
@@ -112,8 +130,10 @@ export const MotionAvatarView = memo(function MotionAvatarView({
   }, [animated, uri]);
 
   const manifest = loaded?.extracted.manifest;
-  const effectivePreset: AvatarMotionPreset = manifest?.motionPreset ?? 'lively';
+  const effectivePreset: AvatarMotionPreset =
+    motionPresetOverride ?? manifest?.motionPreset ?? 'lively';
   const isStateSheet = manifest?.kind === 'state-sheet';
+  const hasTransparency = manifest?.hasTransparency ?? extractedHasTransparency;
   const roleTileMap = useMemo(
     () => (manifest ? resolveCellGridMap(manifest) : ([0, 0, 0, 0] as const)),
     [manifest],
@@ -232,9 +252,81 @@ export const MotionAvatarView = memo(function MotionAvatarView({
 
   const clipRect = useMemo(() => Skia.XYWHRect(0, 0, size, size), [size]);
   const clipCircle = useMemo(() => Skia.RRectXY(clipRect, size / 2, size / 2), [clipRect, size]);
-  const isCircle = (manifest?.frameStyle ?? extractedFrameStyle) === 'circle';
+  const resolvedFrameStyle: AvatarFrameStyle =
+    hasTransparency === false
+      ? 'circle'
+      : (frameStyleOverride ?? manifest?.frameStyle ?? extractedFrameStyle);
+  const isCircle = resolvedFrameStyle === 'circle';
   const atlasRenderSize = isStateSheet ? size * 2 : size;
   const effectivePoster = fallbackPosterUri ?? posterUri ?? null;
+
+  // Lightweight UI-thread state accent dots so L1 single avatars communicate live states clearly.
+  const dotR0 = Math.max(1.5, size * 0.036);
+  const dotR1 = Math.max(2, size * 0.048);
+  const dotR2 = Math.max(2.6, size * 0.06);
+
+  const thinkOpacity0 = useDerivedValue(() =>
+    stateCodeSV.get() === STATE_CODE.thinking
+      ? 0.35 + 0.55 * (0.5 + 0.5 * Math.sin(elapsedSV.get() * 4.5))
+      : 0,
+  );
+  const thinkOpacity1 = useDerivedValue(() =>
+    stateCodeSV.get() === STATE_CODE.thinking
+      ? 0.35 + 0.55 * (0.5 + 0.5 * Math.sin(elapsedSV.get() * 4.5 - 0.9))
+      : 0,
+  );
+  const thinkOpacity2 = useDerivedValue(() =>
+    stateCodeSV.get() === STATE_CODE.thinking
+      ? 0.35 + 0.55 * (0.5 + 0.5 * Math.sin(elapsedSV.get() * 4.5 - 1.8))
+      : 0,
+  );
+
+  const successProgress = useDerivedValue(() => {
+    if (stateCodeSV.get() !== STATE_CODE.success) return -1;
+    const age = stateAgeSV.get();
+    return age < 0.72 ? age / 0.72 : -1;
+  });
+  const successOpacity = useDerivedValue(() => {
+    const p = successProgress.get();
+    return p < 0 ? 0 : Math.sin(p * Math.PI);
+  });
+  const successCx0 = useDerivedValue(
+    () => sizeSV.get() * (0.72 + Math.max(0, successProgress.get()) * 0.14),
+  );
+  const successCy0 = useDerivedValue(
+    () => sizeSV.get() * (0.28 - Math.max(0, successProgress.get()) * 0.16),
+  );
+  const successCx1 = useDerivedValue(
+    () => sizeSV.get() * (0.28 - Math.max(0, successProgress.get()) * 0.14),
+  );
+  const successCy1 = useDerivedValue(
+    () => sizeSV.get() * (0.26 - Math.max(0, successProgress.get()) * 0.14),
+  );
+  const successCx2 = useDerivedValue(
+    () => sizeSV.get() * (0.5 + Math.max(0, successProgress.get()) * 0.04),
+  );
+  const successCy2 = useDerivedValue(
+    () => sizeSV.get() * (0.18 - Math.max(0, successProgress.get()) * 0.12),
+  );
+
+  const sleepOpacity0 = useDerivedValue(() => {
+    if (stateCodeSV.get() !== STATE_CODE.sleeping) return 0;
+    const phase = (elapsedSV.get() * 0.45) % 1;
+    return Math.sin(phase * Math.PI) * 0.7;
+  });
+  const sleepCy0 = useDerivedValue(() => {
+    const phase = (elapsedSV.get() * 0.45) % 1;
+    return sizeSV.get() * (0.28 - phase * 0.18);
+  });
+  const sleepOpacity1 = useDerivedValue(() => {
+    if (stateCodeSV.get() !== STATE_CODE.sleeping) return 0;
+    const phase = (elapsedSV.get() * 0.45 + 0.5) % 1;
+    return Math.sin(phase * Math.PI) * 0.55;
+  });
+  const sleepCy1 = useDerivedValue(() => {
+    const phase = (elapsedSV.get() * 0.45 + 0.5) % 1;
+    return sizeSV.get() * (0.28 - phase * 0.18);
+  });
 
   if (!shouldRunLoop || !loaded) {
     return (
@@ -276,6 +368,44 @@ export const MotionAvatarView = memo(function MotionAvatarView({
             y={atlasOffsetY}
           />
         </Group>
+        <Circle
+          color="#6366F1"
+          cx={size * 0.72}
+          cy={size * 0.24}
+          opacity={thinkOpacity0}
+          r={dotR0}
+        />
+        <Circle
+          color="#6366F1"
+          cx={size * 0.8}
+          cy={size * 0.16}
+          opacity={thinkOpacity1}
+          r={dotR1}
+        />
+        <Circle color="#6366F1" cx={size * 0.9} cy={size * 0.1} opacity={thinkOpacity2} r={dotR2} />
+        <Circle
+          color="#F59E0B"
+          cx={successCx0}
+          cy={successCy0}
+          opacity={successOpacity}
+          r={dotR1}
+        />
+        <Circle
+          color="#F59E0B"
+          cx={successCx1}
+          cy={successCy1}
+          opacity={successOpacity}
+          r={dotR0}
+        />
+        <Circle
+          color="#FBBF24"
+          cx={successCx2}
+          cy={successCy2}
+          opacity={successOpacity}
+          r={dotR0}
+        />
+        <Circle color="#94A3B8" cx={size * 0.76} cy={sleepCy0} opacity={sleepOpacity0} r={dotR0} />
+        <Circle color="#94A3B8" cx={size * 0.86} cy={sleepCy1} opacity={sleepOpacity1} r={dotR1} />
       </Canvas>
     </Animated.View>
   );

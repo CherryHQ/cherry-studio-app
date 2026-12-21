@@ -704,11 +704,18 @@ function getHandoffDraft(
   handoff: ChatComposerHandoff | undefined,
   t: ReturnType<typeof useTranslation>['t'],
 ) {
-  return handoff?.skillAction
-    ? `${createSkillActionMention(handoff.skillAction, t(handoff.skillAction === 'create' ? 'skills.create.name' : 'skills.find.name'))} ${handoff.draft}`
-    : handoff?.selection
-      ? `${createSelectionMention(handoff.selection.label, handoff.selection.selection)} ${handoff.draft}`
-      : handoff?.draft;
+  if (handoff?.skillAction) {
+    const labelKey =
+      handoff.skillAction === 'create'
+        ? 'skills.create.name'
+        : handoff.skillAction === 'create-avatar'
+          ? 'avatarMotion.skillAction.name'
+          : 'skills.find.name';
+    return `${createSkillActionMention(handoff.skillAction, t(labelKey))} ${handoff.draft}`;
+  }
+  return handoff?.selection
+    ? `${createSelectionMention(handoff.selection.label, handoff.selection.selection)} ${handoff.draft}`
+    : handoff?.draft;
 }
 
 function SessionReadReceipt({ sessionId }: { sessionId: string }) {

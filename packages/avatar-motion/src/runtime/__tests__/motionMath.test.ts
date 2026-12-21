@@ -78,4 +78,26 @@ describe('computeAvatarMotionFrame', () => {
     expect(tapMid.translateY).toBeLessThan(0);
     expect(tapMid.cellRoleIndex).toBe(CELL_ROLE_INDEX.happy_blink);
   });
+
+  it('adds a subtle periodic micro-nod for single avatars while resting idle', () => {
+    const resting = computeAvatarMotionFrame({
+      stateCode: encodeAvatarState('idle'),
+      energy: 1,
+      elapsedSec: 1.0,
+      stateAgeSec: 1.0,
+      tapElapsedSec: 10,
+      size: 64,
+      isStateSheet: false,
+    });
+    const nodding = computeAvatarMotionFrame({
+      stateCode: encodeAvatarState('idle'),
+      energy: 1,
+      elapsedSec: 3.975,
+      stateAgeSec: 3.975,
+      tapElapsedSec: 10,
+      size: 64,
+      isStateSheet: false,
+    });
+    expect(Math.abs(nodding.rotateDeg)).toBeGreaterThan(Math.abs(resting.rotateDeg));
+  });
 });

@@ -29,6 +29,11 @@ import {
   type AlphaAnalysis,
   type DrawRect,
 } from './analyzeAlpha';
+import {
+  removeSolidBackdropRgba,
+  type AvatarBackgroundRemovalMode,
+  type AvatarCutoutMethod,
+} from './cutoutBackdrop';
 
 const PROBE_SIZE = 128;
 const QUADRANT_INSET_RATIO = 0.02;
@@ -38,13 +43,15 @@ const LOW_COVERAGE_WARNING_RATIO = 0.12;
 
 export type PackAvatarMotionInput = {
   mode: 'single' | 'state_sheet';
-  /** Local file URI to the transparent base character image (used for `single`). */
+  /** Local file URI to the base character image (transparent or solid backdrop). */
   baseImageUri: string;
   /** Local file URI to the 2x2 state expression sheet (required for `state_sheet`). */
   sheetImageUri?: string;
   gridOrder?: readonly [AvatarCellRole, AvatarCellRole, AvatarCellRole, AvatarCellRole];
   motionPreset?: AvatarMotionPreset;
   frameStyle?: AvatarFrameStyle;
+  backgroundRemoval?: AvatarBackgroundRemovalMode;
+  backdropTolerance?: number;
   modelId?: string;
   signal?: AbortSignal;
 };
@@ -52,6 +59,7 @@ export type PackAvatarMotionInput = {
 export type PackAvatarMotionResult = {
   archiveBytes: Uint8Array;
   manifest: AvatarMotionManifest;
+  cutoutMethod: AvatarCutoutMethod;
   qaPreviewPngBytes?: Uint8Array;
   warnings: AvatarPackWarningCode[];
 };
@@ -173,10 +181,75 @@ function recordAlphaWarnings(alpha: AlphaAnalysis, warnings: Set<AvatarPackWarni
   if (alpha.coverageRatio < LOW_COVERAGE_WARNING_RATIO) warnings.add('low_coverage');
 }
 
+type PreparedCellSource = {
+  image: SkImage;
+  srcRect: DrawRect;
+  alpha: AlphaAnalysis;
+  cutoutMethod: AvatarCutoutMethod;
+};
+
+function prepareCellSource(
+  sourceImage: SkImage,
+  srcRect: DrawRect,
+  workSize: number,
+  bag: ResourceBag,
+  backgroundRemoval: AvatarBackgroundRemovalMode,
+  backdropTolerance?: number,
+): PreparedCellSource {
+  const alpha = probeCellAlpha(sourceImage, srcRect, bag);
+  if (alpha.hasTransparency) {
+    return { image: sourceImage, srcRect, alpha, cutoutMethod: 'native_alpha' };
+  }
+
+  if (backgroundRemoval !== 'none') {
+    const { surface, canvas } = createClearSurface(workSize, workSize, bag, 'cutout');
+    drawRectImage(canvas, sourceImage, srcRect, { x: 0, y: 0, width: workSize, height: workSize });
+    const pixels = snapshotSurface(surface, bag).readPixels(0, 0, {
+      width: workSize,
+      height: workSize,
+      alphaType: AlphaType.Unpremul,
+      colorType: ColorType.RGBA_8888,
+    });
+    if (pixels instanceof Uint8Array) {
+      const cutout = removeSolidBackdropRgba(pixels, workSize, workSize, {
+        tolerance: backdropTolerance,
+        force: backgroundRemoval === 'solid_backdrop',
+      });
+      if (cutout.applied) {
+        const cutoutAlpha = analyzeRgbaAlpha(cutout.rgba, workSize, workSize);
+        if (!cutoutAlpha.isEmpty && cutoutAlpha.hasTransparency) {
+          const data = bag.keep(Skia.Data.fromBytes(cutout.rgba));
+          const cutoutImage = Skia.Image.MakeImage(
+            {
+              width: workSize,
+              height: workSize,
+              alphaType: AlphaType.Unpremul,
+              colorType: ColorType.RGBA_8888,
+            },
+            data,
+            workSize * 4,
+          );
+          if (cutoutImage) {
+            bag.keep(cutoutImage);
+            return {
+              image: cutoutImage,
+              srcRect: { x: 0, y: 0, width: workSize, height: workSize },
+              alpha: cutoutAlpha,
+              cutoutMethod: 'skia_backdrop',
+            };
+          }
+        }
+      }
+    }
+  }
+
+  return { image: sourceImage, srcRect, alpha, cutoutMethod: 'fallback_circle' };
+}
+
 /**
- * Offscreen Skia compiler that validates transparency, slices & centroid-aligns
- * single or 2x2 expression sheets, and emits a self-contained `.cavatar` archive.
- * Serialized through a single queue to keep peak mobile RAM bounded.
+ * Offscreen Skia compiler that validates transparency, removes solid backdrops on device
+ * when needed, slices & centroid-aligns single or 2x2 expression sheets, and emits a
+ * self-contained `.cavatar` archive. Serialized through a single queue to keep peak RAM bounded.
  */
 export function packAvatarMotion(input: PackAvatarMotionInput): Promise<PackAvatarMotionResult> {
   return serializePack(async () => {
@@ -189,6 +262,7 @@ export function packAvatarMotion(input: PackAvatarMotionInput): Promise<PackAvat
     const warnings = new Set<AvatarPackWarningCode>();
     const requestedStyle: AvatarFrameStyle = input.frameStyle ?? 'bare';
     const motionPreset: AvatarMotionPreset = input.motionPreset ?? 'lively';
+    const backgroundRemoval: AvatarBackgroundRemovalMode = input.backgroundRemoval ?? 'auto';
 
     try {
       const atlasSize = AVATAR_MOTION_ATLAS_SIZE;
@@ -201,29 +275,48 @@ export function packAvatarMotion(input: PackAvatarMotionInput): Promise<PackAvat
 
       let frames: AvatarFrameSpec[];
       let hasTransparency: boolean;
+      let cutoutMethod: AvatarCutoutMethod;
 
       if (input.mode === 'single') {
         const baseImage = await decodeImageFromUri(input.baseImageUri, bag, input.signal);
-        const baseRect: DrawRect = {
+        const rawRect: DrawRect = {
           x: 0,
           y: 0,
           width: baseImage.width(),
           height: baseImage.height(),
         };
-        const baseAlpha = probeCellAlpha(baseImage, baseRect, bag);
-        if (baseAlpha.isEmpty) {
+        const prepared = prepareCellSource(
+          baseImage,
+          rawRect,
+          atlasSize,
+          bag,
+          backgroundRemoval,
+          input.backdropTolerance,
+        );
+        if (prepared.alpha.isEmpty) {
           throw new Error('Base avatar image appears empty after alpha analysis.');
         }
-        recordAlphaWarnings(baseAlpha, warnings);
+        recordAlphaWarnings(prepared.alpha, warnings);
 
         const placement = computeNormalizedCellPlacement(
-          baseAlpha,
-          baseRect.width,
-          baseRect.height,
+          prepared.alpha,
+          prepared.srcRect.width,
+          prepared.srcRect.height,
           atlasSize,
         );
-        drawRectImage(atlasCanvas, baseImage, placement.src, placement.dst);
-        hasTransparency = baseAlpha.hasTransparency;
+        drawRectImage(
+          atlasCanvas,
+          prepared.image,
+          {
+            x: prepared.srcRect.x + placement.src.x,
+            y: prepared.srcRect.y + placement.src.y,
+            width: placement.src.width,
+            height: placement.src.height,
+          },
+          placement.dst,
+        );
+        hasTransparency = prepared.alpha.hasTransparency;
+        cutoutMethod = prepared.cutoutMethod;
         frames = [
           {
             role: 'idle',
@@ -232,13 +325,14 @@ export function packAvatarMotion(input: PackAvatarMotionInput): Promise<PackAvat
           },
         ];
       } else {
-        // L2: 2x2 transparent expression sheet slicing + centroid alignment
+        // L2: 2x2 expression sheet slicing, per-cell backdrop cutout & centroid alignment
         const sheetImage = await decodeImageFromUri(input.sheetImageUri!, bag, input.signal);
         const rawCellW = sheetImage.width() / 2;
         const rawCellH = sheetImage.height() / 2;
         const insetX = rawCellW * QUADRANT_INSET_RATIO;
         const insetY = rawCellH * QUADRANT_INSET_RATIO;
         const gridOrder = input.gridOrder ?? DEFAULT_AVATAR_GRID_ORDER;
+        const cellSize = AVATAR_MOTION_SHEET_CELL_SIZE;
 
         const cellSources = gridOrder.map((role, index) => {
           const col = index % 2;
@@ -249,16 +343,22 @@ export function packAvatarMotion(input: PackAvatarMotionInput): Promise<PackAvat
             width: Math.max(1, rawCellW - insetX * 2),
             height: Math.max(1, rawCellH - insetY * 2),
           };
-          const alpha = probeCellAlpha(sheetImage, rect, bag);
-          if (alpha.isEmpty) {
+          const prepared = prepareCellSource(
+            sheetImage,
+            rect,
+            cellSize,
+            bag,
+            backgroundRemoval,
+            input.backdropTolerance,
+          );
+          if (prepared.alpha.isEmpty) {
             throw new Error(`State sheet cell ${index} (${role}) is empty.`);
           }
-          recordAlphaWarnings(alpha, warnings);
-          return { role, col, row, rect, alpha };
+          recordAlphaWarnings(prepared.alpha, warnings);
+          return { role, col, row, ...prepared };
         });
 
         input.signal?.throwIfAborted();
-        const cellSize = AVATAR_MOTION_SHEET_CELL_SIZE;
         const idleCell = cellSources.find((cell) => cell.role === 'idle') ?? cellSources[0]!;
         const referenceHeightRatio = idleCell.alpha.bounds.height / idleCell.alpha.height;
         const appliedScales: number[] = [];
@@ -266,8 +366,8 @@ export function packAvatarMotion(input: PackAvatarMotionInput): Promise<PackAvat
         frames = cellSources.map((cell) => {
           const placement = computeNormalizedCellPlacement(
             cell.alpha,
-            cell.rect.width,
-            cell.rect.height,
+            cell.srcRect.width,
+            cell.srcRect.height,
             cellSize,
             { referenceHeightRatio },
           );
@@ -277,10 +377,10 @@ export function packAvatarMotion(input: PackAvatarMotionInput): Promise<PackAvat
           const tileY = cell.row * cellSize;
           drawRectImage(
             atlasCanvas,
-            sheetImage,
+            cell.image,
             {
-              x: cell.rect.x + placement.src.x,
-              y: cell.rect.y + placement.src.y,
+              x: cell.srcRect.x + placement.src.x,
+              y: cell.srcRect.y + placement.src.y,
               width: placement.src.width,
               height: placement.src.height,
             },
@@ -304,6 +404,13 @@ export function packAvatarMotion(input: PackAvatarMotionInput): Promise<PackAvat
           warnings.add('high_scale_variance');
         }
         hasTransparency = cellSources.every((cell) => cell.alpha.hasTransparency);
+        if (!hasTransparency) {
+          cutoutMethod = 'fallback_circle';
+        } else if (cellSources.some((cell) => cell.cutoutMethod === 'skia_backdrop')) {
+          cutoutMethod = 'skia_backdrop';
+        } else {
+          cutoutMethod = 'native_alpha';
+        }
       }
 
       const atlasSnapshot = snapshotSurface(atlasSurface, bag);
@@ -353,6 +460,7 @@ export function packAvatarMotion(input: PackAvatarMotionInput): Promise<PackAvat
       return {
         archiveBytes: encodeAvatarArchive({ manifest, posterBytes, atlasBytes }),
         manifest,
+        cutoutMethod,
         qaPreviewPngBytes: includeQa
           ? renderCheckerboardQaPreview(atlasSnapshot, atlasSize, bag)
           : undefined,

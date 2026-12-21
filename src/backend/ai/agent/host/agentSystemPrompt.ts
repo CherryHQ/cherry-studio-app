@@ -2,6 +2,10 @@ import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
 import type { LanguageVarious } from '@/shared/data/preference';
 import { type AgentMode, DEFAULT_AGENT_MODE } from '@/shared/data/types/agent';
 import { builtInToolsWithPromptRole } from '@/shared/data/types/builtInTool';
+import {
+  AVATAR_PACK_TOOL_NAME,
+  GENERATE_IMAGE_TOOL_NAME,
+} from '@/shared/data/types/builtInToolNames';
 
 import type { ManagedFileFact } from '../resources/managedFileResolver';
 import type { RuntimeTool } from '../runtime';
@@ -279,6 +283,46 @@ ${getPluginWorkflows(pluginGuides)
     sections.push(`## Create Skill
 
 The user selected the built-in create-skill workflow. Create a reusable Skill from their request and save it in the Skill library with \`create_skill\`, following its description.`);
+  }
+
+  if (skills?.createAvatar) {
+    const hasGenerateImage = tools.some(
+      (tool) =>
+        tool.ref.source === 'builtin' &&
+        tool.ref.capabilityId === GENERATE_IMAGE_TOOL_NAME &&
+        tool.approval !== 'deny',
+    );
+    const hasAvatarPack = tools.some(
+      (tool) =>
+        tool.ref.source === 'builtin' &&
+        tool.ref.capabilityId === AVATAR_PACK_TOOL_NAME &&
+        tool.approval !== 'deny',
+    );
+    const { agentId, agentName, agentSummary, supportsNativeTransparency, supportsStateSheet } =
+      skills.createAvatar;
+    if (hasGenerateImage && hasAvatarPack) {
+      const backgroundRule = supportsNativeTransparency
+        ? '- **Background (native transparent model)**: Request `background: "transparent"` and `imageResolution: "1K"` when supported. Pass `outputFormat: "png"` only if `"png"` is listed in the schema; otherwise omit `outputFormat`.'
+        : '- **Background (solid-backdrop model)**: This drawing model does not expose native transparency. Request a **clean, flat, solid high-contrast studio background** (e.g. pure white or a uniform color contrasting the character, with no shadows, gradients, props, or frame). Do NOT ask for a checkerboard. Then call `avatar_pack` with `background_removal: "auto"` so on-device Skia removes the backdrop cleanly.';
+      const upgradeRule = supportsStateSheet
+        ? '- **Quota checkpoint (L1-first)**: Stop after packing L1 and let the user apply it from the card, tweak motion preset/frame style on the card, refine the image in chat, or optionally upgrade to an L2 2x2 4-expression sheet (+1 image generation).'
+        : '- **Quota checkpoint (L1-first)**: Stop after packing L1 and let the user apply it from the card, tweak motion preset/frame style on the card, or ask for a fresh character.';
+      const personaLine = agentSummary ? `\n- Persona cue: ${agentSummary}` : '';
+      sections.push(`## Create Avatar
+
+The user selected the built-in Motion Avatar workflow. Use \`${GENERATE_IMAGE_TOOL_NAME}\`, \`${AVATAR_PACK_TOOL_NAME}\`, \`agent_get\`, and \`agent_set_avatar\` directly (never HTML/CSS/SVG mockups):
+- Target Agent: **${agentName}** (\`agent_id\`: \`${agentId}\`)${personaLine}
+- **Cheapest L1-first flow (1 image)**: Generate **1** square close-up head or chunky head-and-shoulders bust filling ~85–90% of the frame with a distinctive silhouette that reads clearly at 48–64px on light and dark themes.
+${backgroundRule}
+- Immediately pack it with \`${AVATAR_PACK_TOOL_NAME}(mode: "single")\` so the user sees the live interactive \`.cavatar\` preview card right away.
+- **Cutout retuning**: Check \`cutoutMethod\` and \`warnings\`. If edges have halo/clipping or \`opaque_background\` appears, adjust \`backdrop_tolerance\` and re-pack the **same** image before spending another image generation. Inspect \`qaImageId\` with \`read_file\` if returned.
+${upgradeRule}
+- **Apply**: The user can tap **Set as avatar** directly on the card. If they ask you to apply it, read fresh \`updatedAt\` via \`agent_get\` and pass \`avatarFileId\` to \`agent_set_avatar\`.`);
+    } else {
+      sections.push(`## Create Avatar
+
+The user selected the built-in Motion Avatar workflow for **${agentName}**, but a usable drawing model (\`${GENERATE_IMAGE_TOOL_NAME}\` / \`${AVATAR_PACK_TOOL_NAME}\`) is not available in this turn. Clearly tell the user to configure an image-generation model in **Settings > Model** instead of creating HTML/CSS/SVG mockups.`);
+    }
   }
 
   if (

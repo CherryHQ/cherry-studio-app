@@ -1,7 +1,11 @@
 import { strToU8, zipSync } from 'fflate';
 
 import type { AvatarMotionManifest } from '../../schema';
-import { decodeAvatarArchive, encodeAvatarArchive } from '../../schema/archive';
+import {
+  decodeAvatarArchive,
+  encodeAvatarArchive,
+  updateAvatarArchiveManifest,
+} from '../../schema/archive';
 
 const SAMPLE_MANIFEST: AvatarMotionManifest = {
   version: 1,
@@ -48,5 +52,36 @@ describe('avatar archive encode/decode', () => {
       'poster.webp': new Uint8Array([1, 2, 3]),
     });
     expect(() => decodeAvatarArchive(incomplete)).toThrow(/missing required/);
+  });
+
+  it('updates manifest preset and frameStyle without touching WebP payloads and enforces circle for opaque archives', () => {
+    const posterBytes = new Uint8Array([82, 73, 70, 70, 1, 2, 3, 4]);
+    const atlasBytes = new Uint8Array([82, 73, 70, 70, 9, 8, 7, 6]);
+    const transparentArchive = encodeAvatarArchive({
+      manifest: SAMPLE_MANIFEST,
+      posterBytes,
+      atlasBytes,
+    });
+    const updated = updateAvatarArchiveManifest(transparentArchive, {
+      motionPreset: 'bouncy',
+      frameStyle: 'circle',
+    });
+    expect(updated.manifest.motionPreset).toBe('bouncy');
+    expect(updated.manifest.frameStyle).toBe('circle');
+    const redecoded = decodeAvatarArchive(updated.archiveBytes);
+    expect(redecoded.posterBytes).toEqual(posterBytes);
+    expect(redecoded.atlasBytes).toEqual(atlasBytes);
+
+    const opaqueArchive = encodeAvatarArchive({
+      manifest: { ...SAMPLE_MANIFEST, hasTransparency: false, frameStyle: 'circle' },
+      posterBytes,
+      atlasBytes,
+    });
+    const locked = updateAvatarArchiveManifest(opaqueArchive, {
+      motionPreset: 'calm',
+      frameStyle: 'bare',
+    });
+    expect(locked.manifest.motionPreset).toBe('calm');
+    expect(locked.manifest.frameStyle).toBe('circle');
   });
 });

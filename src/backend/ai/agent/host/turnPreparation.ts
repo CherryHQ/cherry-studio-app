@@ -25,7 +25,12 @@ import {
 } from '@/shared/contracts/agent';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import { loggerService } from '@/shared/core/logger/LoggerService';
-import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@/shared/data/types/builtInToolNames';
+import {
+  AVATAR_PACK_TOOL_NAME,
+  GENERATE_IMAGE_TOOL_NAME,
+  WEB_FETCH_TOOL_NAME,
+  WEB_SEARCH_TOOL_NAME,
+} from '@/shared/data/types/builtInToolNames';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 import { createUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
 import {
@@ -214,6 +219,13 @@ export type TurnSkillPlan = {
   live?: LiveTurnSkills;
   findAndInstall?: boolean;
   create?: boolean;
+  createAvatar?: {
+    agentId: string;
+    agentName: string;
+    agentSummary?: string;
+    supportsNativeTransparency: boolean;
+    supportsStateSheet: boolean;
+  };
   /** Explicitly selected Skills with their instructions already loaded. */
   selected: readonly { entry: SkillTurnEntry; instructions: string }[];
   /** Instructions restored from earlier turns' receipts; they ride with the system prompt. */
@@ -1219,13 +1231,44 @@ export async function prepareResolvedTurn(
     ]);
   }
   // Prime explicitly requested deferred tools after every policy filter so priming never widens access.
-  if (scope.primedTools?.length) {
-    const primed = new Set(scope.primedTools);
-    tools = tools.map((tool) =>
-      (tool.deferred ?? tool.ref.source === 'mcp') && primed.has(tool.providerName)
-        ? { ...tool, deferred: false }
-        : tool,
+  const createAvatarToolNames =
+    parsed.skillAction === 'create-avatar' && !scope.delegated
+      ? new Set([GENERATE_IMAGE_TOOL_NAME, AVATAR_PACK_TOOL_NAME, 'agent_get', 'agent_set_avatar'])
+      : undefined;
+  if (scope.primedTools?.length || createAvatarToolNames) {
+    const primed = new Set(scope.primedTools ?? []);
+    tools = tools.map((tool) => {
+      const shouldPrimeExplicit =
+        (tool.deferred ?? tool.ref.source === 'mcp') && primed.has(tool.providerName);
+      const shouldPrimeAvatar =
+        createAvatarToolNames !== undefined &&
+        tool.ref.source === 'builtin' &&
+        tool.approval !== 'deny' &&
+        tool.deferred === true &&
+        createAvatarToolNames.has(tool.ref.capabilityId);
+      return shouldPrimeExplicit || shouldPrimeAvatar ? { ...tool, deferred: false } : tool;
+    });
+  }
+  if (parsed.skillAction === 'create-avatar' && !scope.delegated) {
+    const generateImageTool = tools.find(
+      (tool) =>
+        tool.ref.source === 'builtin' &&
+        tool.ref.capabilityId === GENERATE_IMAGE_TOOL_NAME &&
+        tool.approval !== 'deny',
     );
+    const { supportsNativeTransparency, supportsStateSheet } =
+      inspectGenerateImageAvatarCapabilities(generateImageTool?.inputSchema);
+    const agentSummary = agent.instructions.trim().slice(0, 240);
+    skills = {
+      ...skills,
+      createAvatar: {
+        agentId: agent.id,
+        agentName: agent.name,
+        ...(agentSummary ? { agentSummary } : {}),
+        supportsNativeTransparency,
+        supportsStateSheet,
+      },
+    };
   }
   const resolvedWebTools = runtime.descriptor.capabilities.tools
     ? await raceAbort(Promise.resolve(dependencies.webTools?.()), signal)
@@ -1398,8 +1441,38 @@ function assertSkillRequestSupported(
     fail('CAPABILITY_UNSUPPORTED', 'Skills are not supported for this Agent.');
   }
 
-  if (parsed.skillAction && (!dependencies.skillWorkflow || !dependencies.skills))
+  if (
+    (parsed.skillAction === 'find-and-install' || parsed.skillAction === 'create') &&
+    (!dependencies.skillWorkflow || !dependencies.skills)
+  )
     fail('CAPABILITY_UNSUPPORTED', 'Skill management is unavailable in this environment.');
+}
+
+function schemaNodeIncludesTransparent(node: unknown): boolean {
+  if (!node || typeof node !== 'object') return false;
+  const record = node as Record<string, unknown>;
+  if (Array.isArray(record.enum) && record.enum.includes('transparent')) return true;
+  if (Array.isArray(record.anyOf)) {
+    return record.anyOf.some((branch) => schemaNodeIncludesTransparent(branch));
+  }
+  return false;
+}
+
+function inspectGenerateImageAvatarCapabilities(inputSchema: unknown): {
+  supportsNativeTransparency: boolean;
+  supportsStateSheet: boolean;
+} {
+  if (!inputSchema || typeof inputSchema !== 'object') {
+    return { supportsNativeTransparency: false, supportsStateSheet: false };
+  }
+  const properties = (inputSchema as { properties?: Record<string, unknown> }).properties;
+  if (!properties || typeof properties !== 'object') {
+    return { supportsNativeTransparency: false, supportsStateSheet: false };
+  }
+  return {
+    supportsNativeTransparency: schemaNodeIncludesTransparent(properties.background),
+    supportsStateSheet: 'image_ids' in properties,
+  };
 }
 
 function createImageTurnPlan(

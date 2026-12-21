@@ -413,6 +413,63 @@ describe('buildAgentSystemPrompt', () => {
     ).not.toContain('## Create Skill');
   });
 
+  test('states the create-avatar workflow tailored to native transparent vs solid-backdrop models', () => {
+    const tools = [tool('generate_image'), tool('avatar_pack')];
+    const transparentPrompt = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools,
+      skills: {
+        ...EMPTY_TURN_SKILL_PLAN,
+        createAvatar: {
+          agentId: 'agent-1',
+          agentName: 'Fox Helper',
+          agentSummary: 'Warm coding buddy',
+          supportsNativeTransparency: true,
+          supportsStateSheet: true,
+        },
+      },
+    });
+    expect(transparentPrompt).toContain('## Create Avatar');
+    expect(transparentPrompt).toContain('Fox Helper');
+    expect(transparentPrompt).toContain('background: "transparent"');
+    expect(transparentPrompt).toContain('L2 2x2 4-expression sheet');
+
+    const opaquePrompt = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools,
+      skills: {
+        ...EMPTY_TURN_SKILL_PLAN,
+        createAvatar: {
+          agentId: 'agent-1',
+          agentName: 'Fox Helper',
+          supportsNativeTransparency: false,
+          supportsStateSheet: false,
+        },
+      },
+    });
+    expect(opaquePrompt).toContain('solid high-contrast studio background');
+    expect(opaquePrompt).toContain('backdrop_tolerance');
+    expect(opaquePrompt).not.toContain('L2 2x2 4-expression sheet');
+
+    const unavailablePrompt = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [],
+      skills: {
+        ...EMPTY_TURN_SKILL_PLAN,
+        createAvatar: {
+          agentId: 'agent-1',
+          agentName: 'Fox Helper',
+          supportsNativeTransparency: false,
+          supportsStateSheet: false,
+        },
+      },
+    });
+    expect(unavailablePrompt).toContain('Settings > Model');
+  });
+
   test('states the workspace contract only when the turn has a workspace', () => {
     const linked = buildAgentSystemPrompt({
       agentInstructions: '',

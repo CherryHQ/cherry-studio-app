@@ -17,7 +17,7 @@ export const SKILL_INSTRUCTIONS_MAX_CHARACTERS = 24_000;
 export const SKILL_ACTIVE_MAX_CHARACTERS = 48_000;
 export const SKILL_ACTIVE_MAX_ENTRIES = 64;
 
-export const SkillActionSchema = z.enum(['find-and-install', 'create']);
+export const SkillActionSchema = z.enum(['find-and-install', 'create', 'create-avatar']);
 export type SkillAction = z.infer<typeof SkillActionSchema>;
 
 /** App-issued receipt, never accepted from a model or submit-message input. */

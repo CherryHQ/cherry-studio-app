@@ -79,6 +79,7 @@ import type { FileFolder } from '@/shared/data/types/fileLibrary';
 import type { McpServer } from '@/shared/data/types/mcpServer';
 import type { UniqueModelId } from '@/shared/data/types/model';
 import type { SkillListItem } from '@/shared/data/types/skill';
+import { resolveAvatarMotionModelSupport } from '@/shared/utils/avatarMotionSupport';
 
 import { AgentInstructionsSection } from './components/AgentInstructionsSection';
 import { AgentSkillsSection } from './components/AgentSkillsSection';
@@ -305,6 +306,7 @@ function AgentEditForm({
     skillBindingUpdates,
   } = useAgentAutoSave(agentId, isFocused);
   const modelPickerData = useModelPickerData({ modelType: 'all' });
+  const paintingModelPickerData = useModelPickerData({ modelType: 'image' });
   const createReturnTo = template
     ? `/agents/new?startChat=true&templateId=${encodeURIComponent(template.content.id)}&templateLanguage=${encodeURIComponent(template.language)}`
     : shouldStartChat
@@ -312,12 +314,16 @@ function AgentEditForm({
       : undefined;
   const openProviderSetup = useOpenProviderSetup(createReturnTo ?? loginReturnTo ?? pathname);
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
+  const [isPaintingModelPickerOpen, setIsPaintingModelPickerOpen] = useState(false);
   const [isAvatarPickerOpen, setIsAvatarPickerOpen] = useState(false);
   const [isModePickerOpen, setIsModePickerOpen] = useState(false);
   const [isToolApprovalModePickerOpen, setIsToolApprovalModePickerOpen] = useState(false);
   const [isDefaultSshPickerOpen, setIsDefaultSshPickerOpen] = useState(false);
   const [isWorkspacePickerOpen, setIsWorkspacePickerOpen] = useState(false);
   const [defaultModelPreference] = usePreference('agent.default_model_id');
+  const [defaultPaintingModelId, setDefaultPaintingModelId] = usePreference(
+    'feature.paintings.default_model_id',
+  );
   const [form, setForm] = useState<AgentFormState>(() =>
     createAgentFormState(agent, template?.content, initialDraft),
   );
@@ -463,13 +469,21 @@ function AgentEditForm({
   );
   const canGenerateAiAvatar =
     Boolean(agentId) && form.mode === 'standard' && agentPolicy(agent).canEdit('avatar');
-  const handleGenerateAiAvatar = useCallback(() => {
+  const configuredPaintingModel =
+    paintingModelPickerData.getModelItem(defaultPaintingModelId)?.model;
+  const hasUsablePaintingModel =
+    resolveAvatarMotionModelSupport(configuredPaintingModel).tier !== 'unavailable';
+  const launchAiAvatarChat = useCallback(() => {
     if (!agentId) return;
     const trimmedName = form.name.trim();
     const draft = trimmedName
       ? t('avatarMotion.chatDraftPrompt', { name: trimmedName })
       : t('avatarMotion.chatDraftPromptDefault');
-    const composerHandoff = createChatComposerHandoff({ attachments: [], draft });
+    const composerHandoff = createChatComposerHandoff({
+      attachments: [],
+      draft,
+      skillAction: 'create-avatar',
+    });
     if (presentation.presentation === 'sheet') {
       presentation.onClose();
       const { params } = createNewConversationHref({ agentId, source: { kind: 'local' } });
@@ -480,6 +494,34 @@ function AgentEditForm({
       else router.replace(href);
     }
   }, [agentId, form.name, presentation, router, t]);
+  const handleGenerateAiAvatar = useCallback(() => {
+    if (!agentId) return;
+    if (hasUsablePaintingModel) {
+      launchAiAvatarChat();
+      return;
+    }
+    toast.show({ label: t('avatarMotion.setup.selectDrawingModel') });
+    setIsPaintingModelPickerOpen(true);
+  }, [agentId, hasUsablePaintingModel, launchAiAvatarChat, t, toast]);
+  const closePaintingModelPicker = useCallback(() => setIsPaintingModelPickerOpen(false), []);
+  const handlePaintingModelAddProvider = useCallback(() => {
+    setIsPaintingModelPickerOpen(false);
+    openProviderSetup();
+  }, [openProviderSetup]);
+  const handlePaintingModelSelect = useCallback(
+    (item: ModelPickerModelItem) => {
+      setIsPaintingModelPickerOpen(false);
+      void (async () => {
+        try {
+          await setDefaultPaintingModelId(item.modelId);
+          launchAiAvatarChat();
+        } catch {
+          toast.show({ label: t('avatarMotion.setup.selectDrawingModel'), variant: 'danger' });
+        }
+      })();
+    },
+    [launchAiAvatarChat, setDefaultPaintingModelId, t, toast],
+  );
   const handlePresetAvatarSelect = useCallback(
     (outfit: CherryIpOutfitId, color: CherryIpColorId) => {
       const nextAvatar = tagCherryIpAvatar(outfit, color);
@@ -951,6 +993,19 @@ function AgentEditForm({
         onClose={closeModelPicker}
         onSelect={handleModelSelect}
         selectedModelId={form.model}
+      />
+      <ModelPickerDrawer
+        isModelVisible={(item) =>
+          resolveAvatarMotionModelSupport(item.model).tier !== 'unavailable'
+        }
+        loginReturnTo={loginReturnTo ?? createReturnTo ?? pathname}
+        modelType="image"
+        open={isPaintingModelPickerOpen}
+        onAddProvider={handlePaintingModelAddProvider}
+        onClose={closePaintingModelPicker}
+        onSelect={handlePaintingModelSelect}
+        selectedModelId={defaultPaintingModelId}
+        title={t('settings.model.painting.title')}
       />
       <OptionPickerBottomSheet
         onClose={closeModePicker}

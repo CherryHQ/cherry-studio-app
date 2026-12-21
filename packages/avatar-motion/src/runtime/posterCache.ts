@@ -4,6 +4,7 @@ import {
   AVATAR_MOTION_CACHE_DIRECTORY,
   AvatarMotionManifestSchema,
   decodeAvatarArchive,
+  updateAvatarArchiveManifest,
   type AvatarMotionManifest,
 } from '../schema';
 
@@ -106,4 +107,26 @@ export function purgeAvatarMotionCache(cavatarUri: string): void {
   } catch {
     // Best-effort cache cleanup.
   }
+}
+
+/**
+ * Persists a manifest-only repacked `.cavatar` copy in cache so user preset/frame
+ * tweaks apply instantly without re-running Skia encoding.
+ */
+export async function repackAvatarArchiveOptions(
+  cavatarUri: string,
+  patch: Partial<Pick<AvatarMotionManifest, 'motionPreset' | 'frameStyle'>>,
+): Promise<string> {
+  const archiveFile = new File(cavatarUri);
+  if (!archiveFile.exists) {
+    throw new Error(`Motion avatar archive not found: ${cavatarUri}`);
+  }
+  const sourceBytes = await archiveFile.bytes();
+  const { archiveBytes } = updateAvatarArchiveManifest(sourceBytes, patch);
+  const cacheDir = new Directory(Paths.cache, AVATAR_MOTION_CACHE_DIRECTORY);
+  cacheDir.create({ idempotent: true, intermediates: true });
+  const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  const targetFile = new File(cacheDir, `repacked-${suffix}.cavatar`);
+  targetFile.writeSync(archiveBytes);
+  return targetFile.uri;
 }

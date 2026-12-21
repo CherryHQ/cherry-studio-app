@@ -13,6 +13,7 @@ import {
 const SKILL_ID = '00000000-0000-4000-8000-000000000001';
 const findMention = createSkillActionMention('find-and-install', 'Find [skills]');
 const createMention = createSkillActionMention('create', 'Create \\ skill');
+const createAvatarMention = createSkillActionMention('create-avatar', 'Motion Avatar');
 
 test.each<[string, SkillAction | undefined]>([
   ['', undefined],
@@ -22,6 +23,8 @@ test.each<[string, SkillAction | undefined]>([
   ['[Incomplete](skill://builtin/create-skill', undefined],
   [findMention, 'find-and-install'],
   [createMention.toUpperCase(), 'create'],
+  [createAvatarMention, 'create-avatar'],
+  [createAvatarMention.toUpperCase(), 'create-avatar'],
   [`\\${createMention}`, undefined],
   [`\\\\${createMention}`, 'create'],
   [`${findMention} ${createMention}`, 'create'],
@@ -160,4 +163,16 @@ test('create-skill references carry the action, preserve visible offsets and dis
     skillReferences: [{ type: 'skill-action', action: 'create', label: '创建技能', offset: 3 }],
   });
   expect(removeSkillMentions(`${mention} 周报`)).toBe(' 周报');
+});
+
+test('create-avatar references carry the action, preserve visible offsets and disappear on Agent changes', () => {
+  const mention = createSkillActionMention('create-avatar', '动态头像');
+  expect(readSkillMentions(`${mention} 帮我生成一个动态头像`)).toMatchObject({
+    skillAction: 'create-avatar',
+    text: '动态头像 帮我生成一个动态头像',
+    skillReferences: [
+      { type: 'skill-action', action: 'create-avatar', label: '动态头像', offset: 0 },
+    ],
+  });
+  expect(removeSkillMentions(`${mention} 赛博橘猫`)).toBe(' 赛博橘猫');
 });

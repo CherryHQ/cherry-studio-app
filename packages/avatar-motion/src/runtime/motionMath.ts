@@ -87,60 +87,68 @@ export function computeAvatarMotionFrame(input: {
     blinkPhase <= 2.85 + AVATAR_BLINK_DURATION_SEC;
 
   if (stateCode === STATE_CODE.idle) {
-    translateY = -size * 0.022 * breath * energy;
-    rotateDeg = 0.85 * slow * energy;
-    scaleX = 1 - 0.015 * breath * energy;
-    scaleY = 1 + 0.019 * breath * energy;
+    // Periodic gentle curious nod on single avatars so resting L1 motion reads clearly as alive.
+    let microNod = 0;
+    if (!isStateSheet) {
+      const nodPhase = elapsedSec % 5.4;
+      if (nodPhase >= 3.6 && nodPhase <= 4.35) {
+        microNod = Math.sin(((nodPhase - 3.6) / 0.75) * Math.PI) * 3.4 * energy;
+      }
+    }
+    translateY = -size * 0.032 * breath * energy;
+    rotateDeg = 1.65 * slow * energy + microNod;
+    scaleX = 1 - 0.022 * breath * energy;
+    scaleY = 1 + 0.026 * breath * energy;
     cellRoleIndex = isBlinking ? CELL_ROLE_INDEX.happy_blink : CELL_ROLE_INDEX.idle;
   } else if (stateCode === STATE_CODE.thinking) {
-    const sway = Math.sin((stateAgeSec * twoPi) / 2.6);
-    translateX = size * 0.018 * sway * energy;
-    translateY = -size * 0.024 * Math.abs(sway) * energy;
-    rotateDeg = -4.2 * energy + 2.1 * sway * energy;
-    scaleX = 1 - 0.01 * breath * energy;
-    scaleY = 1 + 0.014 * breath * energy;
+    const sway = Math.sin((stateAgeSec * twoPi) / 2.4);
+    translateX = size * 0.026 * sway * energy;
+    translateY = -size * 0.032 * Math.abs(sway) * energy;
+    rotateDeg = -5.4 * energy + 2.6 * sway * energy;
+    scaleX = 1 - 0.016 * breath * energy;
+    scaleY = 1 + 0.02 * breath * energy;
     cellRoleIndex = CELL_ROLE_INDEX.thinking;
   } else if (stateCode === STATE_CODE.searching) {
-    const peek = Math.sin((stateAgeSec * twoPi) / 1.9);
-    translateX = size * 0.045 * peek * energy;
-    translateY = -size * 0.018 * Math.abs(peek) * energy;
-    rotateDeg = 3.6 * peek * energy;
-    scaleX = 1 + 0.015 * Math.abs(peek) * energy;
-    scaleY = 1 - 0.01 * Math.abs(peek) * energy;
+    const peek = Math.sin((stateAgeSec * twoPi) / 1.8);
+    translateX = size * 0.056 * peek * energy;
+    translateY = -size * 0.024 * Math.abs(peek) * energy;
+    rotateDeg = 4.6 * peek * energy;
+    scaleX = 1 + 0.02 * Math.abs(peek) * energy;
+    scaleY = 1 - 0.014 * Math.abs(peek) * energy;
     cellRoleIndex = CELL_ROLE_INDEX.thinking;
   } else if (stateCode === STATE_CODE.running || stateCode === STATE_CODE.speaking) {
     const hopCycle = (stateAgeSec * 3.1) % 1;
     const hop = Math.sin(hopCycle * Math.PI);
-    translateY = -size * 0.055 * hop * energy;
-    rotateDeg = (hopCycle < 0.5 ? 2.4 : -2.4) * hop * energy;
-    scaleX = 1 - 0.032 * hop * energy;
-    scaleY = 1 + 0.042 * hop * energy;
+    translateY = -size * 0.068 * hop * energy;
+    rotateDeg = (hopCycle < 0.5 ? 3.2 : -3.2) * hop * energy;
+    scaleX = 1 - 0.04 * hop * energy;
+    scaleY = 1 + 0.052 * hop * energy;
     // Alternate between idle and active cells for crisp liveliness / lip-motion feel.
     cellRoleIndex = hopCycle < 0.58 ? CELL_ROLE_INDEX.active : CELL_ROLE_INDEX.idle;
   } else if (stateCode === STATE_CODE.success) {
     const u = Math.min(1, Math.max(0, stateAgeSec / 0.72));
     const arc = Math.sin(u * Math.PI);
-    translateY = -size * 0.085 * arc * energy;
-    rotateDeg = 4.5 * Math.sin(u * twoPi) * (1 - u) * energy;
-    scaleX = 1 - 0.045 * arc * energy;
-    scaleY = 1 + 0.055 * arc * energy;
+    translateY = -size * 0.1 * arc * energy;
+    rotateDeg = 5.4 * Math.sin(u * twoPi) * (1 - u) * energy;
+    scaleX = 1 - 0.052 * arc * energy;
+    scaleY = 1 + 0.065 * arc * energy;
     cellRoleIndex = CELL_ROLE_INDEX.happy_blink;
   } else if (stateCode === STATE_CODE.error) {
     const decay = Math.max(0, 1 - stateAgeSec / 0.55);
     const shake = Math.sin(stateAgeSec * 42) * decay;
-    translateX = size * 0.065 * shake * energy;
-    rotateDeg = 4.0 * shake * energy;
+    translateX = size * 0.075 * shake * energy;
+    rotateDeg = 5.0 * shake * energy;
     cellRoleIndex = CELL_ROLE_INDEX.thinking;
   } else if (stateCode === STATE_CODE.sleeping) {
     const slowBreath = Math.sin((elapsedSec * twoPi) / 5.4);
-    translateY = -size * 0.012 * slowBreath * energy;
-    rotateDeg = -2.2 * energy;
-    scaleX = 1 + 0.018 * slowBreath * energy;
-    scaleY = 1 - 0.016 * slowBreath * energy;
+    translateY = -size * 0.018 * slowBreath * energy;
+    rotateDeg = -3.0 * energy;
+    scaleX = 1 + 0.024 * slowBreath * energy;
+    scaleY = 1 - 0.022 * slowBreath * energy;
     cellRoleIndex = CELL_ROLE_INDEX.happy_blink;
   } else {
     // paused: subtle settled state
-    translateY = -size * 0.008 * breath * energy;
+    translateY = -size * 0.012 * breath * energy;
     cellRoleIndex = CELL_ROLE_INDEX.idle;
   }
 

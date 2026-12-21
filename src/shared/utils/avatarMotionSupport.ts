@@ -2,33 +2,40 @@ import type { Model } from '@/shared/data/types/model';
 
 import { createPaintingGenerationStrategy } from './paintingGenerationStrategy';
 
+export type AvatarMotionBackgroundStrategy = 'native_transparent' | 'solid_backdrop';
+
 export type AvatarMotionCapability =
   | {
       tier: 'unavailable';
-      reason: 'no_model' | 'no_transparent_background';
+      reason: 'no_model';
       supportsTransparency: false;
+      backgroundStrategy: null;
       supportsStateSheet: false;
       explicitPngRequired: false;
     }
   | {
       tier: 'single';
-      supportsTransparency: true;
+      supportsTransparency: boolean;
+      backgroundStrategy: AvatarMotionBackgroundStrategy;
       supportsStateSheet: false;
       explicitPngRequired: boolean;
     }
   | {
       tier: 'state-sheet';
-      supportsTransparency: true;
+      supportsTransparency: boolean;
+      backgroundStrategy: AvatarMotionBackgroundStrategy;
       supportsStateSheet: true;
       explicitPngRequired: boolean;
     };
 
 /**
- * Capability gate for AI-generated mobile motion avatars.
+ * Capability resolver for AI-generated mobile motion avatars.
  * Derives support strictly from the configured drawing model's Provider Registry
  * capabilities instead of hardcoding UI model allowlists:
- * - L1 (`single`): requires `generate` + `background: 'transparent'`
- * - L2 (`state-sheet`): additionally requires reference-image editing (`acceptsImages`)
+ * - Any model with `generate` is unlocked: native transparent models use
+ *   `'native_transparent'`, while opaque-only models use `'solid_backdrop'`
+ *   paired with on-device Skia backdrop removal.
+ * - L2 (`state-sheet`): additionally requires reference-image editing (`acceptsImages`).
  * Also detects models whose default outputFormat is `'gif'` (such as GPT Image 2.6)
  * so callers explicitly pass `outputFormat: 'png'` when requesting transparency.
  */
@@ -39,6 +46,7 @@ export function resolveAvatarMotionModelSupport(model: Model | undefined): Avata
       tier: 'unavailable',
       reason: 'no_model',
       supportsTransparency: false,
+      backgroundStrategy: null,
       supportsStateSheet: false,
       explicitPngRequired: false,
     };
@@ -48,16 +56,9 @@ export function resolveAvatarMotionModelSupport(model: Model | undefined): Avata
   const backgroundSpec = generateParams?.background;
   const supportsTransparency =
     backgroundSpec?.type === 'enum' && backgroundSpec.options.includes('transparent');
-
-  if (!supportsTransparency) {
-    return {
-      tier: 'unavailable',
-      reason: 'no_transparent_background',
-      supportsTransparency: false,
-      supportsStateSheet: false,
-      explicitPngRequired: false,
-    };
-  }
+  const backgroundStrategy: AvatarMotionBackgroundStrategy = supportsTransparency
+    ? 'native_transparent'
+    : 'solid_backdrop';
 
   const outputFormatSpec = generateParams?.outputFormat;
   const supportsPng = outputFormatSpec?.type === 'enum' && outputFormatSpec.options.includes('png');
@@ -67,7 +68,8 @@ export function resolveAvatarMotionModelSupport(model: Model | undefined): Avata
   if (strategy.acceptsImages) {
     return {
       tier: 'state-sheet',
-      supportsTransparency: true,
+      supportsTransparency,
+      backgroundStrategy,
       supportsStateSheet: true,
       explicitPngRequired,
     };
@@ -75,7 +77,8 @@ export function resolveAvatarMotionModelSupport(model: Model | undefined): Avata
 
   return {
     tier: 'single',
-    supportsTransparency: true,
+    supportsTransparency,
+    backgroundStrategy,
     supportsStateSheet: false,
     explicitPngRequired,
   };

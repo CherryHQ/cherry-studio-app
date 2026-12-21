@@ -27,12 +27,13 @@ describe('resolveAvatarMotionModelSupport', () => {
       tier: 'unavailable',
       reason: 'no_model',
       supportsTransparency: false,
+      backgroundStrategy: null,
       supportsStateSheet: false,
       explicitPngRequired: false,
     });
   });
 
-  it('returns unavailable when the drawing model lacks transparent background support', () => {
+  it('unlocks opaque-only drawing models using the solid_backdrop strategy', () => {
     const opaqueOnly = makeImageModel('opaque-gen', {
       modes: {
         generate: {
@@ -42,9 +43,35 @@ describe('resolveAvatarMotionModelSupport', () => {
         },
       },
     });
-    expect(resolveAvatarMotionModelSupport(opaqueOnly)).toMatchObject({
-      tier: 'unavailable',
-      reason: 'no_transparent_background',
+    expect(resolveAvatarMotionModelSupport(opaqueOnly)).toEqual({
+      tier: 'single',
+      supportsTransparency: false,
+      backgroundStrategy: 'solid_backdrop',
+      supportsStateSheet: false,
+      explicitPngRequired: false,
+    });
+
+    const opaqueWithEdit = makeImageModel('opaque-edit', {
+      modes: {
+        generate: {
+          supports: {
+            background: { type: 'enum', options: ['opaque'] },
+          },
+        },
+        edit: {
+          maxInputImages: 2,
+          supports: {
+            background: { type: 'enum', options: ['opaque'] },
+          },
+        },
+      },
+    });
+    expect(resolveAvatarMotionModelSupport(opaqueWithEdit)).toEqual({
+      tier: 'state-sheet',
+      supportsTransparency: false,
+      backgroundStrategy: 'solid_backdrop',
+      supportsStateSheet: true,
+      explicitPngRequired: false,
     });
   });
 
@@ -63,6 +90,7 @@ describe('resolveAvatarMotionModelSupport', () => {
     expect(resolveAvatarMotionModelSupport(nanoBanana3)).toEqual({
       tier: 'state-sheet',
       supportsTransparency: true,
+      backgroundStrategy: 'native_transparent',
       supportsStateSheet: true,
       explicitPngRequired: false,
     });
@@ -89,6 +117,7 @@ describe('resolveAvatarMotionModelSupport', () => {
     expect(resolveAvatarMotionModelSupport(gptImage26)).toEqual({
       tier: 'state-sheet',
       supportsTransparency: true,
+      backgroundStrategy: 'native_transparent',
       supportsStateSheet: true,
       explicitPngRequired: true,
     });
@@ -108,6 +137,7 @@ describe('resolveAvatarMotionModelSupport', () => {
     expect(resolveAvatarMotionModelSupport(generateOnly)).toEqual({
       tier: 'single',
       supportsTransparency: true,
+      backgroundStrategy: 'native_transparent',
       supportsStateSheet: false,
       explicitPngRequired: false,
     });
