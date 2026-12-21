@@ -262,6 +262,14 @@ describe('planChangedChecks', () => {
     });
   });
 
+  it('runs the registry integrity check when en-us.json changes', () => {
+    const plan = planChangedChecks([
+      { path: 'src/frontend/i18n/locales/en-us.json', exists: true },
+    ]);
+
+    expect(plan.specialized.registries).toBe(true);
+  });
+
   it('runs only actionlint for non-release workflow changes', () => {
     const plan = planChangedChecks([{ path: '.github/workflows/branch-build.yml', exists: true }]);
 

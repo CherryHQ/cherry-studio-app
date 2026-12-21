@@ -1206,6 +1206,7 @@ export function planChangedChecks(
         (p) =>
           p === 'scripts/checkRegistries.ts' ||
           p.startsWith('packages/mobile-skills/') ||
+          p === 'src/frontend/i18n/locales/en-us.json' ||
           p === 'src/shared/data/types/builtInTool.ts' ||
           p === 'src/shared/data/types/builtInToolNames.ts' ||
           p === 'src/shared/data/types/builtInToolTitles.ts' ||
