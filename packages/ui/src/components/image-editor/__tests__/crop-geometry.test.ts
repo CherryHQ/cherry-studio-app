@@ -94,3 +94,41 @@ test('a corner cannot cross its opposite edge or escape the source', () => {
   expect(cropped.height).toBeCloseTo(0.2);
   expect(moveCrop(FULL_IMAGE_CROP, 'bottom-right', 10, 10, 0.1, 0.1)).toEqual(FULL_IMAGE_CROP);
 });
+
+test('quarter turns and mirrors transform annotations along with the image and omit empty annotations', () => {
+  const withAnnotations: ImageEdit = {
+    ...INITIAL_IMAGE_EDIT,
+    annotations: [
+      {
+        id: 'ann-1',
+        kind: 'rect',
+        color: 'red',
+        strokeWidth: 0.012,
+        rect: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 },
+      },
+    ],
+  };
+  const rotated = rotateImageEdit(withAnnotations);
+  expect(rotated.annotations?.[0]).toMatchObject({
+    kind: 'rect',
+    rect: { x: 0.4, y: 0.1, width: 0.4, height: 0.3 },
+  });
+  const restored = rotateImageEdit(rotateImageEdit(rotateImageEdit(rotated)));
+  const rect = restored.annotations?.[0];
+  expect(rect?.kind).toBe('rect');
+  if (rect?.kind === 'rect') {
+    expect(rect.rect.x).toBeCloseTo(0.1);
+    expect(rect.rect.y).toBeCloseTo(0.2);
+    expect(rect.rect.width).toBeCloseTo(0.3);
+    expect(rect.rect.height).toBeCloseTo(0.4);
+  }
+
+  const mirrored = mirrorImageEdit(withAnnotations, 'horizontal');
+  const mirroredRect = mirrored.annotations?.[0];
+  expect(mirroredRect?.kind).toBe('rect');
+  if (mirroredRect?.kind === 'rect') {
+    expect(mirroredRect.rect.x).toBeCloseTo(0.6);
+    expect(mirroredRect.rect).toMatchObject({ y: 0.2, width: 0.3, height: 0.4 });
+  }
+  expect(rotateImageEdit(INITIAL_IMAGE_EDIT).annotations).toBeUndefined();
+});

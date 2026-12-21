@@ -5,7 +5,6 @@ import { DiagnosticEventContextSchema } from './diagnostics';
 export const TraceIdSchema = z
   .string()
   .regex(/^[0-9a-f]{32}$/, 'traceId must be 32 lowercase hex chars');
-export type TraceId = z.infer<typeof TraceIdSchema>;
 
 export const TraceSpanStatusSchema = z.enum(['running', 'ok', 'error', 'cancelled', 'interrupted']);
 export type TraceSpanStatus = z.infer<typeof TraceSpanStatusSchema>;

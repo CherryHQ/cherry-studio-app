@@ -1,6 +1,11 @@
 import { createCodeBlockMarkdown } from '@cherrystudio/ui/markdown';
 
-import { resolveMessageCitations, type CitationSource } from '@/frontend/utils/messageCitations';
+import { replaceAnswerText } from '@/frontend/components/Message/interactive/text';
+import {
+  resolveMessageCitations,
+  stripInternalCitationTokens,
+  type CitationSource,
+} from '@/frontend/utils/messageCitations';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 
 export function hasCopyableAssistantMessageText(parts: readonly CherryMessagePart[]): boolean {
@@ -24,13 +29,18 @@ export function hasCopyableAssistantMessageText(parts: readonly CherryMessagePar
 export function copyAssistantMessageText(
   parts: readonly CherryMessagePart[],
   sources?: readonly CitationSource[],
+  results?: ReadonlyMap<number, string>,
 ): string {
+  parts = replaceAnswerText(parts, results);
   const citations = resolveMessageCitations(parts, sources);
   return parts
     .map((part, index) => {
       switch (part.type) {
         case 'text':
-          return citations.textByPartIndex.get(index)?.plainText ?? part.text;
+          return stripInternalCitationTokens(
+            (citations.textByPartIndex.get(index)?.plainText ?? part.text).trimEnd(),
+            'markdown',
+          );
         case 'data-code':
           return createCodeBlockMarkdown(part.data.content, part.data.language);
         case 'data-compact':

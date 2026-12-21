@@ -3,9 +3,10 @@ import { File } from 'expo-file-system';
 import type { DiagnosticFeedbackContext } from '@/shared/contracts/diagnostics';
 import { DiagnosticLogsSchema, type DiagnosticLogs } from '@/shared/contracts/diagnosticSession';
 import { flushLogWriter } from '@/shared/core/logger/LoggerService';
+import { getActiveProfile } from '@/shared/data/activeProfile';
 
 import { diagnosticDirectory, LOG_NAME } from './diagnosticFiles';
-import { projectDiagnosticLog } from './diagnosticMetadata';
+import { matchesDiagnosticLogProfile, projectDiagnosticLog } from './diagnosticMetadata';
 
 /** Bounded metadata tails only; arbitrary log strings never enter the AI context. */
 export async function readDiagnosticLogSummary(
@@ -13,6 +14,7 @@ export async function readDiagnosticLogSummary(
   signal: AbortSignal,
 ): Promise<DiagnosticLogs> {
   signal.throwIfAborted();
+  const profileId = getActiveProfile().id;
   flushLogWriter();
   const directory = diagnosticDirectory('logs');
   if (!directory.exists) return [];
@@ -45,7 +47,8 @@ export async function readDiagnosticLogSummary(
         }
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
         const projected = projectDiagnosticLog(parsed as Record<string, unknown>);
-        if (!projected || projected.level === 'info') continue;
+        if (!projected || !matchesDiagnosticLogProfile(projected.environment, profileId)) continue;
+        if (projected.level === 'info') continue;
         const { environment: _environment, ...summary } = projected;
         const safe = DiagnosticLogsSchema.element.parse(summary);
         if (Date.parse(safe.timestamp) < since) continue;

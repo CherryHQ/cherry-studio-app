@@ -28,10 +28,12 @@ import { MenuInteraction, type MenuInteractionValue } from './menu-interaction';
 
 type MenuOverlayProps = {
   children: ReactNode;
+  focusReady?: boolean;
   isOpen: boolean;
   isVisible: boolean;
   onClose: MenuInteractionValue['close'];
   onClosed: () => void;
+  onShow?: () => void;
   testID?: string;
 };
 
@@ -62,11 +64,13 @@ export function KeyboardMenuOverlay(props: MenuOverlayProps) {
 
 function MenuOverlayRoot({
   children,
+  focusReady = true,
   host: Host,
   isOpen,
   isVisible,
   onClose,
   onClosed,
+  onShow,
   shouldUseNativePresses = false,
   testID,
 }: MenuOverlayProps & {
@@ -74,7 +78,9 @@ function MenuOverlayRoot({
   shouldUseNativePresses?: boolean;
 }) {
   const [isPresented, setIsPresented] = useState(isVisible);
+  const [showCount, setShowCount] = useState(0);
   if (isVisible && !isPresented) setIsPresented(true);
+  if (!isVisible && showCount !== 0) setShowCount(0);
   const items = useRef(new Set<ViewInstance>());
   const isActive = useRef(isOpen);
   const focusFrame = useRef<number | undefined>(undefined);
@@ -93,16 +99,28 @@ function MenuOverlayRoot({
   const requestClose = useCallback(() => {
     if (isActive.current) onClose();
   }, [onClose]);
-  useNavigationOverlay(isVisible || isPresented, requestClose);
+  useNavigationOverlay(isVisible || isPresented, requestClose, isOpen);
   const handleDismiss = useCallback(() => {
     if (!isOpen) setIsPresented(false);
     onClosed();
   }, [isOpen, onClosed]);
   const handleShow = useCallback(() => {
+    onShow?.();
+    setShowCount((count) => count + 1);
+  }, [onShow]);
+
+  useEffect(() => {
+    if (!isOpen || !focusReady || showCount === 0) return;
     focusFrame.current = requestAnimationFrame(() => {
       if (isActive.current) focusMenuTarget(items.current.values().next().value ?? null);
     });
-  }, []);
+    return () => {
+      if (focusFrame.current !== undefined) {
+        cancelAnimationFrame(focusFrame.current);
+        focusFrame.current = undefined;
+      }
+    };
+  }, [focusReady, isOpen, showCount]);
 
   useEffect(
     () => () => {

@@ -72,7 +72,7 @@ jobs:
           if [[ "$mode" == "full" ]]; then
             node scripts/changedChecks.ts plan --full --github-outputs
           else
-            node scripts/changedChecks.ts plan --base HEAD^1 --head HEAD --no-tests --github-outputs
+            node scripts/changedChecks.ts plan --base HEAD^1 --head HEAD --contracts-only --github-outputs
           fi
 
   test:
@@ -88,7 +88,7 @@ jobs:
           persist-credentials: false
 
       - name: Install pnpm
-        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 12.2.1
 
@@ -108,7 +108,7 @@ jobs:
           if [[ "$PLAN_MODE" == "full" ]]; then
             node scripts/changedChecks.ts test --full
           else
-            node scripts/changedChecks.ts test --base HEAD^1 --head HEAD
+            node scripts/changedChecks.ts test --base HEAD^1 --head HEAD --contracts-only
           fi
 
   typecheck:
@@ -124,7 +124,7 @@ jobs:
           persist-credentials: false
 
       - name: Install pnpm
-        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 12.2.1
 
@@ -169,7 +169,7 @@ jobs:
 
       - name: Install pnpm
         if: needs.plan.outputs.run_node_lint == 'true'
-        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 12.2.1
 

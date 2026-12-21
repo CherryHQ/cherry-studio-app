@@ -17,7 +17,7 @@ import type { SecureChannel } from '@cherrystudio/remote-transport';
 import type { MessageStream } from '@libp2p/interface';
 import { randomUUID } from 'expo-crypto';
 import { createJSONRPCErrorResponse, JSONRPCClient, JSONRPCErrorException } from 'json-rpc-2.0';
-import type * as z from 'zod';
+import * as z from 'zod';
 
 import { DesktopUnreachableError, RemoteFailureError, RemoteTransportError } from './remoteErrors';
 import { transportLogger } from './transportLogger';
@@ -51,6 +51,7 @@ export const desktopMethods = {
   ...agentMethods,
 };
 export type DesktopMethod = keyof typeof desktopMethods;
+export type DesktopAgentMethod = Extract<DesktopMethod, `agent.${string}`>;
 export type DesktopParams<M extends DesktopMethod> = z.input<(typeof desktopMethods)[M]['params']>;
 export type DesktopResult<M extends DesktopMethod> = z.output<(typeof desktopMethods)[M]['result']>;
 export type DesktopNotification = { method: string; params?: unknown };
@@ -86,6 +87,7 @@ function withAbort<T>(promise: Promise<T>, signal: AbortSignal | undefined): Pro
 
 /** One pinned encrypted stream; address selection belongs to the connection manager. */
 export class DesktopSession {
+  agentAvatarsVersion?: number;
   agentFailureVersion?: number;
   agentUploadsVersion?: number;
   agentUploadChecksum?: 'sha256';
@@ -114,6 +116,7 @@ export class DesktopSession {
         { protocolVersions: PROTOCOL_VERSIONS },
         options.signal,
       );
+      session.agentAvatarsVersion = hello.agentAvatarsVersion;
       session.agentFailureVersion = hello.agentFailureVersion;
       session.agentSessionModelSelection = hello.agentSessionModelSelection;
       session.agentUploadsVersion = hello.agentUploadsVersion;
@@ -306,10 +309,16 @@ export class DesktopSession {
             void this.refreshAuthorization();
           throw new RemoteFailureError(failure.data);
         }
-        if (error.code === -32601 && method === 'agent.tasks.list')
+        if (
+          error.code === -32601 &&
+          (method === 'agent.tasks.list' || method === 'agent.tasks.runs.list')
+        )
           throw new RemoteFailureError({
             reason: 'UPGRADE_REQUIRED',
-            message: 'Desktop does not support the task catalog',
+            message:
+              method === 'agent.tasks.list'
+                ? 'Desktop does not support the task catalog'
+                : 'Desktop does not support task run history',
           });
         // Without a verdict the outcome stays unknown; callers must not record it as rejected.
         if (error.code === LOCAL_ERROR_CODE && error.data === undefined)

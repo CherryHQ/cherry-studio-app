@@ -1,16 +1,15 @@
-import { Button, ContentState } from '@cherrystudio/ui/components';
+import { Button, ContentState, EmptyIllustration } from '@cherrystudio/ui/components';
+import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Keyboard } from 'react-native';
 
 import type { AgentRef } from '@/frontend/appShell/conversation';
 import { useRemoteModels } from '@/frontend/appShell/conversation/remote';
-import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
+import { SearchRow } from '@/frontend/components/InlineSearch/SearchRow';
 import {
   buildModelPickerListItems,
   ModelPickerList,
-  ModelPickerSearch,
   ModelPickerSheet,
 } from '@/frontend/components/ModelPicker';
 import type { RemoteModelOption, RemoteModelSelection } from '@/shared/contracts/remoteAgent';
@@ -39,7 +38,6 @@ export function RemoteModelPicker({
   onClose(): void;
 }) {
   const { t } = useTranslation();
-  const { bottom } = useSafeAreaInsets();
   const [search, setSearch] = useState('');
   const [replacement, setReplacement] = useState<RemoteModelOption>();
   const query = useDeferredValue(search.trim());
@@ -129,29 +127,36 @@ export function RemoteModelPicker({
       open={open}
       onClose={onClose}
       onReset={reset}
-      title={t('modelPicker.title')}
       footer={
         confirmLabel ? (
           <Button onPress={() => onSelect(replacement)}>{confirmLabel}</Button>
         ) : undefined
       }
     >
-      {({ expand }) => (
-        <View className="min-h-0 flex-1">
-          <ModelPickerSearch
-            value={search}
-            onChange={(value) => setSearch(value.slice(0, 256))}
+      {({ bottomInset, expand }) => (
+        <ContentStack size="viewport">
+          <SearchRow
+            maxLength={256}
+            onChangeText={setSearch}
             onFocus={expand}
+            onSubmit={Keyboard.dismiss}
+            placeholder={t('modelPicker.searchPlaceholder')}
+            placement="toolbar"
+            testID="model-picker-search"
+            value={search}
+            variant="subtle"
           />
           {error && !rows.length ? (
-            <View className="flex-1 justify-center px-6 py-8">{error}</View>
+            <StateRegion placement="fill" spacing="picker">
+              {error}
+            </StateRegion>
           ) : (
             <ModelPickerList
               listItems={rows}
               selectedModelId={choice ? choiceKey(choice) : FOLLOW_DEFAULT_KEY}
               onPressRow={choose}
               onEndReached={loadMore}
-              bottomInset={bottom}
+              bottomInset={bottomInset}
               isOpen={open}
               isLoading={models.isLoading}
               loadingText={loadingText}
@@ -162,7 +167,7 @@ export function RemoteModelPicker({
                   ? {
                       label: t('modelPicker.clearConditions'),
                       onPress: () => setSearch(''),
-                      variant: 'text',
+                      variant: 'link',
                     }
                   : undefined
               }
@@ -176,7 +181,7 @@ export function RemoteModelPicker({
               }
             />
           )}
-        </View>
+        </ContentStack>
       )}
     </ModelPickerSheet>
   );

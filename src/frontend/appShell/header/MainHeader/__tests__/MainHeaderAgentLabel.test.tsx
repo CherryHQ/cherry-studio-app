@@ -10,25 +10,47 @@ import { MainHeader } from '../MainHeader';
 import { MainHeaderAgentLabel, useMainHeaderAgent } from '../MainHeaderAgentLabel';
 
 const mockPush = jest.fn();
+const mockReplace = jest.fn();
 const mockSetParams = jest.fn();
 const mockStartNewChat = jest.fn();
+const mockOpenLocal = jest.fn();
+const mockOpenTeam = jest.fn();
 const mockCreateHandoff = jest.fn((_value: unknown) => 'blank-composer');
 let mockAgent: Agent | undefined;
 let mockAgentId: string | undefined;
 let mockLastAgentId: string | null = null;
 let mockSessionAgentId: string | undefined;
 let mockSessionId: string | undefined;
+let mockScreenFocused = true;
+let mockChatSource: {
+  source: 'local' | 'remote' | 'team';
+  openLocal: jest.Mock;
+  openTeam: jest.Mock;
+} | null = null;
+let mockTeamOverlay: {
+  agents: {
+    id: string;
+    name: string;
+    groupName?: string;
+    source: { kind: 'team'; bindingId: string };
+    configuration: 'unknown';
+  }[];
+  isAgentsLoading?: boolean;
+} | null = null;
 const mockUseConversationAgents = jest.fn((_enabled?: boolean) => ({
   items: mockAgent ? [mockAgent, { id: 'agent-2', name: 'Cherry' }] : [],
   isLoading: false,
+  isError: false,
+  refetch: jest.fn(),
 }));
 
 jest.mock('expo-router', () => ({
+  useIsFocused: () => mockScreenFocused,
   useLocalSearchParams: () => ({
     agentId: mockAgentId,
     sessionId: mockSessionId,
   }),
-  useRouter: () => ({ push: mockPush, setParams: mockSetParams }),
+  useRouter: () => ({ push: mockPush, replace: mockReplace, setParams: mockSetParams }),
 }));
 
 jest.mock('@/frontend/components/AgentEditor', () => ({
@@ -38,13 +60,53 @@ jest.mock('@/frontend/components/AgentEditor', () => ({
   },
 }));
 
-jest.mock('@/frontend/components/Avatar', () => ({
-  AgentAvatar: () => null,
-}));
+jest.mock('@/frontend/components/Avatar', () => {
+  const { createElement } = jest.requireActual('react');
+  return {
+    AgentAvatar: ({
+      accessibilityLabel,
+      animated,
+      badge,
+      cherryState,
+      onPress,
+      testID,
+      variant,
+    }: {
+      accessibilityLabel?: string;
+      animated?: boolean;
+      badge?: React.ReactNode;
+      cherryState?: string;
+      onPress?: () => void;
+      testID?: string;
+      variant?: string;
+    }) =>
+      createElement(
+        'AgentAvatar',
+        {
+          accessibilityLabel,
+          accessibilityRole: onPress ? 'button' : 'image',
+          animated,
+          cherryState,
+          onPress,
+          testID,
+          variant,
+        },
+        badge,
+      ),
+  };
+});
 
 jest.mock('@/frontend/appShell/navigation/chat', () => ({
+  chatHref: (target: { agentId?: string }) => ({
+    pathname: '/',
+    params: { agentId: target.agentId },
+  }),
   chatReturnToHref: jest.requireActual('@/frontend/appShell/navigation/chat/chatRoute')
     .chatReturnToHref,
+  teamChatHref: (target: { bindingId: string; agentId?: string }) => ({
+    pathname: '/team',
+    params: target,
+  }),
   chatRouteParams: (target: {
     agentId: string;
     kind: string;
@@ -65,6 +127,7 @@ jest.mock('@/frontend/appShell/navigation/chat', () => ({
         ? { status: 'ready', target: { agentId: params.agentId, kind: 'draft' } }
         : { status: 'empty' },
   createChatComposerHandoff: (value: unknown) => mockCreateHandoff(value),
+  useOptionalChatSource: () => mockChatSource,
   createNewConversationHref: jest.requireActual(
     '@/frontend/appShell/navigation/chat/conversationRoute',
   ).createNewConversationHref,
@@ -78,6 +141,11 @@ jest.mock('@/frontend/appShell/conversation', () => ({
 
 jest.mock('@/frontend/data', () => ({
   usePersistCache: () => [mockLastAgentId, jest.fn()] as const,
+}));
+
+jest.mock('@/frontend/appShell/conversation/team', () => ({
+  TeamCatalogOverlayProvider: ({ children }: { children: React.ReactNode }) => children,
+  useOptionalTeamCatalogOverlay: () => mockTeamOverlay,
 }));
 
 jest.mock('@/frontend/hooks/agent', () => ({
@@ -115,12 +183,27 @@ jest.mock('../MainHeaderView/MainHeaderView', () => ({
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
+jest.mock('react-native-reanimated', () => jest.requireActual('react-native-reanimated/mock'));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   const Button = Object.assign((props: object) => createElement('Button', props), {
     Label: ({ children }: { children: React.ReactNode }) => children,
   });
   return {
+    AvatarNamePill: Object.assign((props: object) => createElement('AvatarNamePill', props), {
+      Stack: ({ avatar, children }: { avatar: React.ReactNode; children?: React.ReactNode }) =>
+        createElement('AvatarNamePillStack', {}, avatar, children),
+    }),
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    Toolbar: jest.requireActual('@cherrystudio/ui/components').Toolbar,
+
+    IdentityChoice: jest.requireActual('@cherrystudio/ui/components').IdentityChoice,
+
+    Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet: ({
       open,
       children,
@@ -137,7 +220,13 @@ jest.mock('@cherrystudio/ui/components', () => {
         </>
       ) : null,
     Button,
-    ContentState: { Loading: () => null, Error: () => null, Empty: () => null },
+    ContentState: {
+      Loading: () => null,
+      Error: () => null,
+      Empty: (props: object) => createElement('ContentStateEmpty', props),
+    },
+    SearchField: (props: object) => createElement('SearchField', props),
+    TactilePressable: jest.requireActual('react-native').Pressable,
   };
 });
 
@@ -167,6 +256,9 @@ describe('MainHeaderAgentLabel', () => {
     mockLastAgentId = null;
     mockSessionAgentId = 'agent-1';
     mockSessionId = 'session-1';
+    mockScreenFocused = true;
+    mockChatSource = null;
+    mockTeamOverlay = null;
   });
 
   afterEach(async () => {
@@ -174,7 +266,7 @@ describe('MainHeaderAgentLabel', () => {
     renderer = undefined;
   });
 
-  it('uses the route Agent before a Session exists', async () => {
+  it('uses the route Agent mirror and name pill before a Session exists', async () => {
     mockAgentId = 'agent-1';
     mockSessionAgentId = undefined;
     mockSessionId = undefined;
@@ -183,10 +275,20 @@ describe('MainHeaderAgentLabel', () => {
       renderer = create(<Harness />);
     });
 
-    const label = renderer?.root.findByProps({ testID: 'current-agent-label' });
+    const label = renderer?.root.findByProps({
+      testID: 'current-agent-label',
+      accessibilityRole: 'image',
+    });
     expect(label?.props.accessibilityLabel).toBe('Peanut');
-    expect(label?.props.accessibilityRole).toBe('text');
+    expect(label?.props.accessibilityRole).toBe('image');
+    expect(label?.props.variant).toBe('mirror');
     expect(label?.props.onPress).toBeUndefined();
+    expect(label?.children).toEqual([]);
+
+    const pill = renderer?.root.findByProps({ testID: 'current-agent-name-pill' });
+    expect(pill?.props.name).toBe('Peanut');
+    expect(pill?.props.accessibilityLabel).toBe('Peanut');
+    expect(pill?.props.onPress).toBeUndefined();
   });
 
   it('edits the current Agent directly from its name', async () => {
@@ -293,6 +395,102 @@ describe('MainHeaderAgentLabel', () => {
 
     const label = renderer?.root.findByProps({ testID: 'current-agent-label' });
     expect(label?.props.accessibilityLabel).toBe('Peanut');
+  });
+
+  it('shows CloudMark and accessible suffix on MainHeaderAgentLabel when isCloud is true', async () => {
+    await act(async () => {
+      renderer = create(<MainHeaderAgentLabel agent={{ name: 'Peanut', isCloud: true }} />);
+    });
+    const label = renderer!.root.findByProps({ testID: 'current-agent-label' });
+    expect(label.props.accessibilityLabel).toBe('Peanut, teamAgent.cloudExecution');
+    expect(
+      renderer!.root.findAllByProps({ testID: 'cloud-execution-mark' }, { deep: false }),
+    ).toHaveLength(1);
+  });
+
+  it('pauses MainHeaderAgentLabel mirror animation when its hosting screen loses focus', async () => {
+    mockScreenFocused = true;
+
+    await act(async () => {
+      renderer = create(<MainHeaderAgentLabel agent={{ name: 'Peanut' }} />);
+    });
+    expect(renderer!.root.findByProps({ testID: 'current-agent-label' }).props.animated).toBe(true);
+
+    mockScreenFocused = false;
+    await act(async () => {
+      renderer!.update(<MainHeaderAgentLabel agent={{ name: 'Peanut' }} />);
+    });
+    expect(renderer!.root.findByProps({ testID: 'current-agent-label' }).props.animated).toBe(
+      false,
+    );
+
+    mockScreenFocused = true;
+    await act(async () => {
+      renderer!.update(<MainHeaderAgentLabel agent={{ name: 'Peanut' }} />);
+    });
+    expect(renderer!.root.findByProps({ testID: 'current-agent-label' }).props.animated).toBe(true);
+  });
+
+  it('merges team agents with search, hides edit actions on cloud rows, distinguishes matching IDs by source, and switches to team chat', async () => {
+    mockChatSource = { source: 'local', openLocal: mockOpenLocal, openTeam: mockOpenTeam };
+    mockTeamOverlay = {
+      agents: [
+        {
+          id: 'agent-1',
+          name: 'Cloud Twin',
+          groupName: 'Research',
+          source: { kind: 'team', bindingId: 'binding-1' },
+          configuration: 'unknown',
+        },
+      ],
+    };
+
+    await act(async () => {
+      renderer = create(
+        <NavigationShellContext value={{ shellMode: 'wide-rail' } as never}>
+          <MainHeader blurTarget={{ current: null }} />
+        </NavigationShellContext>,
+      );
+    });
+    await act(async () =>
+      renderer!.root.findByProps({ testID: 'main-header-agent-switch' }).props.onPress(),
+    );
+
+    const searchField = renderer!.root.findByProps({ testID: 'main-header-agent-picker-search' });
+    expect(searchField).toBeDefined();
+
+    const options = renderer!.root.findAllByProps({ accessibilityRole: 'radio' }, { deep: false });
+    const localOption = options.find((node) => node.props.accessibilityLabel === 'Peanut');
+    const cloudOption = options.find(
+      (node) => node.props.accessibilityLabel === 'Cloud Twin, teamAgent.cloudExecution',
+    );
+    expect(localOption?.props.accessibilityState.checked).toBe(true);
+    expect(cloudOption?.props.accessibilityState.checked).toBe(false);
+    expect(
+      renderer!.root.findAllByProps({ accessibilityLabel: 'common.edit: Peanut' }, { deep: false }),
+    ).toHaveLength(1);
+    expect(
+      renderer!.root.findAllByProps(
+        { accessibilityLabel: 'common.edit: Cloud Twin' },
+        { deep: false },
+      ),
+    ).toHaveLength(0);
+    expect(
+      renderer!.root.findAllByProps({ testID: 'cloud-execution-mark' }, { deep: false }),
+    ).toHaveLength(1);
+
+    await act(async () => searchField.props.onChangeText('no-match'));
+    expect(renderer!.root.findByType('ContentStateEmpty').props.title).toBe('agent.list.noResults');
+
+    await act(async () => searchField.props.onChangeText('Research'));
+    const filteredOptions = renderer!.root.findAllByProps(
+      { accessibilityRole: 'radio' },
+      { deep: false },
+    );
+    expect(filteredOptions).toHaveLength(1);
+    await act(async () => filteredOptions[0].props.onPress());
+
+    expect(mockOpenTeam).toHaveBeenCalledWith({ bindingId: 'binding-1', agentId: 'agent-1' });
   });
 
   it('selects from a remote catalog without local edit/create actions or a false missing-model label', async () => {

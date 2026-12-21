@@ -342,7 +342,7 @@ export class FileLibraryService {
           }),
         };
       }
-      const libraryFileId = await placeLibraryVersion(
+      const { id: libraryFileId } = await placeLibraryVersion(
         tx,
         { id: entry.id, filename: entry.filename },
         { folderId: requestedFolderId ?? null },
@@ -388,7 +388,7 @@ export class FileLibraryService {
     const [session] = await db
       .select({ folderId: agentSessionTable.workspaceFolderId })
       .from(agentSessionTable)
-      .where(eq(agentSessionTable.id, sessionId));
+      .where(and(eq(agentSessionTable.id, sessionId), isNull(agentSessionTable.deletedAt)));
     if (!session?.folderId) return null;
     return this.folderWithDb(db, session.folderId);
   }
@@ -402,7 +402,7 @@ export class FileLibraryService {
           workspaceFolderId: folderId,
           updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
         })
-        .where(eq(agentSessionTable.id, sessionId))
+        .where(and(eq(agentSessionTable.id, sessionId), isNull(agentSessionTable.deletedAt)))
         .returning({ id: agentSessionTable.id });
       if (!rows.length) throw DataApiErrorFactory.notFound('AgentSession', sessionId);
     });
@@ -533,7 +533,11 @@ export class FileLibraryService {
     return entryIds;
   }
 
-  async restore(kind: TrashKind, id: string, signal?: AbortSignal): Promise<string[]> {
+  async restore(
+    kind: Extract<TrashKind, 'file' | 'folder'>,
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<string[]> {
     const entryIds = await this.mutate(async (tx) => {
       if (kind === 'folder') {
         const [folder] = await tx.select().from(fileFolderTable).where(eq(fileFolderTable.id, id));
@@ -607,7 +611,9 @@ export class FileLibraryService {
   }
 
   /** Remove group ownership atomically, then return its blobs for best-effort cleanup. */
-  async purge(item: TrashItem): Promise<FileEntry[] | null> {
+  async purge(
+    item: Omit<TrashItem, 'kind'> & { kind: Extract<TrashKind, 'file' | 'folder'> },
+  ): Promise<FileEntry[] | null> {
     const paths: string[] = item.kind === 'folder' ? ['/files/folders', '/files/workspace'] : [];
     const removedEntries = await this.mutate(async (tx) => {
       const entries = new FileEntryService(this.dbService);

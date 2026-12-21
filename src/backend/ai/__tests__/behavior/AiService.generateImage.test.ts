@@ -997,6 +997,226 @@ describe('AiService.generateImage AI SDK contract', () => {
     },
   );
 
+  describe.each([
+    {
+      id: 'custom-ark',
+      endpoint: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+      adapterFamily: 'openai-compatible',
+      baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+    },
+    {
+      id: 'doubao-copy',
+      presetProviderId: 'doubao',
+      endpoint: ENDPOINT_TYPE.OPENAI_RESPONSES,
+      adapterFamily: 'openai',
+      baseUrl: 'https://proxy.example.com/ark/v1',
+    },
+  ])(
+    'Ark image requests through $id',
+    ({ id, presetProviderId, endpoint, adapterFamily, baseUrl }) => {
+      const reference = `data:image/png;base64,${PNG_BASE64}`;
+      test.each([
+        ['generate', []],
+        ['generate', [reference, 'data:image/png;base64,AQID']],
+        ['edit', [reference]],
+      ] as const)(
+        'posts JSON to /images/generations for %s with inputs %j',
+        async (mode, inputImages) => {
+          const fixture = createContractFixture({
+            capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION, MODEL_CAPABILITY.IMAGE_RECOGNITION],
+            modelId: 'doubao-seedream-5-5-261028',
+            modelOverrides: { endpointTypes: [endpoint] },
+            providerOverrides: {
+              id,
+              presetProviderId,
+              defaultChatEndpoint: endpoint,
+              endpointConfigs: { [endpoint]: { adapterFamily, baseUrl } },
+            },
+          });
+          const fetch = inputImages.length ? nativeFetch : jest.mocked(globalThis.fetch);
+          fetch.mockResolvedValueOnce(
+            Response.json({
+              data: [
+                { base64_json: PNG_BASE64 },
+                { base64_json: PNG_BASE64, error: { code: 'OutputImageSensitiveContentDetected' } },
+              ],
+              usage: { input_tokens: -1, output_tokens: 16384, total_tokens: 16384 },
+            }),
+          );
+
+          await expect(
+            new AiService(fixture.services).generateImage({
+              inputImages: [...inputImages],
+              mode,
+              paramValues: { imageResolution: '2K' },
+              prompt: 'A watercolor scene.',
+              uniqueModelId: fixture.model.id,
+            }),
+          ).resolves.toMatchObject({
+            images: [{ base64: PNG_BASE64, mediaType: 'image/png' }],
+            usage: { outputTokens: 16384, totalTokens: 16384 },
+          });
+          expect(fixture.spies.recordInvocation).toHaveBeenCalledWith(
+            expect.objectContaining({
+              imageCount: 1,
+              usage: { outputTokens: 16384, totalTokens: 16384 },
+            }),
+          );
+          expect(fetch).toHaveBeenCalledTimes(1);
+          const request = new Request(...fetch.mock.calls[0]);
+          expect(request.url).toBe(`${baseUrl}/images/generations`);
+          expect(request.method).toBe('POST');
+          expect(request.headers.get('content-type')).toBe('application/json');
+          if (adapterFamily === 'openai') {
+            expect(request.headers.get('x-api-key')).toBe('contract-key');
+          }
+          const body = await request.json();
+          expect(body).toMatchObject({
+            model: fixture.model.modelId,
+            prompt: 'A watercolor scene.',
+            size: '2K',
+            response_format: 'b64_json',
+          });
+          if (!inputImages.length) expect(body).not.toHaveProperty('image');
+          else expect(body.image).toEqual(inputImages.length === 1 ? reference : inputImages);
+        },
+      );
+    },
+  );
+
+  test.each([
+    {
+      data: [{}],
+      message: 'Invalid JSON response',
+      code: 'runtime_error',
+      retryable: false,
+    },
+    {
+      data: [
+        { error: { code: 'OutputImageSensitiveContentDetected' } },
+        { error: { code: 'InternalServiceError', message: 'Upstream busy' } },
+      ],
+      message: 'Upstream busy',
+      code: 'InternalServiceError',
+      retryable: true,
+    },
+  ])(
+    'reports Ark failure $message without recording any generated images',
+    async ({ data, message, code, retryable }) => {
+      const fixture = seedreamFixture();
+      jest.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json({ data }));
+      await expect(
+        new AiService(fixture.services).generateImage({
+          mode: 'generate',
+          paramValues: {},
+          prompt: 'A cherry blossom.',
+          uniqueModelId: fixture.model.id,
+        }),
+      ).rejects.toMatchObject({
+        name: 'AiRequestError',
+        message,
+        detail: {
+          retryable,
+          failure: { source: { code }, context: { stage: 'submit', statusCode: 200 } },
+        },
+      });
+      expect(fixture.spies.recordInvocation).not.toHaveBeenCalled();
+    },
+  );
+
+  describe('Doubao proxy image downloads', () => {
+    const url = 'https://proxy.example.com/ark/images/output.png';
+    const imageBytes = Uint8Array.from(atob(PNG_BASE64), (byte) => byte.charCodeAt(0));
+
+    function generate(imageUrl: string, signal?: AbortSignal) {
+      const endpoint = ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS;
+      const fixture = createContractFixture({
+        capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+        modelId: 'doubao-seedream-5-5-261028',
+        modelOverrides: { endpointTypes: [endpoint] },
+        providerOverrides: {
+          id: 'doubao-copy',
+          presetProviderId: 'doubao',
+          endpointConfigs: {
+            [endpoint]: {
+              adapterFamily: 'openai-compatible',
+              baseUrl: 'https://proxy.example.com/ark/v1',
+            },
+          },
+        },
+      });
+      jest.mocked(globalThis.fetch).mockResolvedValueOnce(
+        Response.json({
+          data: [{ url: imageUrl }],
+          usage: { output_tokens: 2048, total_tokens: 2048 },
+        }),
+      );
+      return new AiService(fixture.services).generateImage({
+        mode: 'generate',
+        paramValues: {},
+        prompt: 'A cherry blossom.',
+        requestOptions: { signal },
+        uniqueModelId: fixture.model.id,
+      });
+    }
+
+    test.each([
+      [url, 'Bearer contract-key'],
+      ['https://cdn.example.com/image.png', null],
+    ] as const)('only sends auth to the provider origin for %s', async (imageUrl, auth) => {
+      nativeFetch.mockResolvedValueOnce(new Response(imageBytes));
+      await expect(generate(imageUrl)).resolves.toMatchObject({
+        images: [{ base64: PNG_BASE64, mediaType: 'image/png' }],
+        usage: { outputTokens: 2048, totalTokens: 2048 },
+      });
+      expect(nativeFetch).toHaveBeenCalledTimes(1);
+      const download = new Request(...nativeFetch.mock.calls[0]);
+      expect(download.url).toBe(imageUrl);
+      expect(download.headers.get('authorization')).toBe(auth);
+    });
+
+    test('classifies HTTP 403 as a non-retryable download failure', async () => {
+      nativeFetch.mockResolvedValueOnce(new Response('expired', { status: 403 }));
+      await expect(generate(url)).rejects.toMatchObject({
+        name: 'AiRequestError',
+        message: 'Image download failed: HTTP 403',
+        detail: {
+          retryable: false,
+          failure: {
+            source: { code: 'image_download_failed' },
+            context: { statusCode: 403, stage: 'download' },
+          },
+        },
+      });
+    });
+
+    test('rejects downloads larger than the 30 MiB cap', async () => {
+      nativeFetch.mockResolvedValueOnce(
+        new Response(imageBytes, {
+          headers: { 'content-length': String(30 * 1024 * 1024 + 1) },
+        }),
+      );
+      await expect(generate(url)).rejects.toMatchObject({
+        detail: {
+          failure: { source: { code: 'image_download_failed' }, context: { stage: 'download' } },
+        },
+      });
+    });
+
+    test('propagates cancellation to the active download', async () => {
+      const controller = new AbortController();
+      let abortedDuringDownload = false;
+      nativeFetch.mockImplementationOnce(async (input, init) => {
+        const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+        controller.abort();
+        abortedDuringDownload = signal?.aborted === true;
+        throw new DOMException('Aborted', 'AbortError');
+      });
+      await expect(generate(url, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+      expect(abortedDuringDownload).toBe(true);
+    });
+  });
+
   test('maps input data URLs into image-edit files without using HTTP', async () => {
     const fixture = imageFixture();
     const doGenerate = jest.fn(async (_options: ImageModelV3CallOptions) => imageResult(1));
@@ -1947,7 +2167,164 @@ describe('AiService.generateImage AI SDK contract', () => {
       message: expect.stringMatching(/unsafe|unsupported|script/i),
     });
   });
+
+  test.each([
+    ['PNG labeled application/octet-stream', 'application/octet-stream', PNG_BASE64, 'image/png'],
+    ['JPEG labeled image/png', 'image/png', hexToBase64('ffd8ffe000104a464946'), 'image/jpeg'],
+    [
+      'WebP labeled application/octet-stream',
+      'application/octet-stream',
+      hexToBase64('524946460000000057454250'),
+      'image/webp',
+    ],
+    [
+      'GIF labeled application/octet-stream',
+      'application/octet-stream',
+      hexToBase64('474946383961'),
+      'image/gif',
+    ],
+    [
+      'AVIF labeled application/octet-stream',
+      'application/octet-stream',
+      hexToBase64('000000186674797061766966000000006d69663161766966'),
+      'image/avif',
+    ],
+    [
+      'HEIC labeled application/octet-stream',
+      'application/octet-stream',
+      hexToBase64('000000146674797068656963000000006d696631'),
+      'image/heic',
+    ],
+    [
+      'HEIF labeled application/octet-stream',
+      'application/octet-stream',
+      hexToBase64('00000014667479706d696631000000006d696631'),
+      'image/heif',
+    ],
+  ])('normalizes %s from image magic bytes', async (_label, declaredType, base64, expectedType) => {
+    const fixture = imageFixture();
+    restoreProvider = installMockProvider({
+      image: new MockImageModelV3({
+        modelId: fixture.model.modelId,
+        doGenerate: async () => ({
+          ...imageResult(1),
+          images: [`data:${declaredType};base64,${base64}`],
+        }),
+      }),
+    });
+
+    const result = await new AiService(fixture.services).generateImage({
+      mode: 'generate',
+      paramValues: {},
+      prompt: 'A cherry blossom.',
+      uniqueModelId: fixture.model.id,
+    });
+
+    expect(result.images).toEqual([{ base64, mediaType: expectedType }]);
+  });
+
+  test('sniffs safe inline SVG labeled application/octet-stream and rejects unsafe SVG', async () => {
+    const fixture = imageFixture();
+    const safeSvg = '<svg xmlns="http://www.w3.org/2000/svg"><circle cx="1" cy="1" r="1"/></svg>';
+    const unsafeSvg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>';
+    const safeBase64 = Buffer.from(safeSvg, 'utf8').toString('base64');
+    const unsafeBase64 = Buffer.from(unsafeSvg, 'utf8').toString('base64');
+    restoreProvider = installMockProvider({
+      image: new MockImageModelV3({
+        modelId: fixture.model.modelId,
+        doGenerate: async () => ({
+          ...imageResult(2),
+          images: [
+            `data:application/octet-stream;base64,${safeBase64}`,
+            `data:application/octet-stream;base64,${unsafeBase64}`,
+          ],
+        }),
+      }),
+    });
+
+    const result = await new AiService(fixture.services).generateImage({
+      mode: 'generate',
+      paramValues: {},
+      prompt: 'Vector icon.',
+      uniqueModelId: fixture.model.id,
+    });
+
+    expect(result.images).toEqual([{ base64: safeBase64, mediaType: 'image/svg+xml' }]);
+  });
+
+  test('discards corrupt or non-image items while preserving valid images in order', async () => {
+    const fixture = imageFixture();
+    const jpegBase64 = hexToBase64('ffd8ffe000104a464946');
+    const htmlBase64 = Buffer.from('<html>502 Bad Gateway</html>', 'utf8').toString('base64');
+    restoreProvider = installMockProvider({
+      image: new MockImageModelV3({
+        modelId: fixture.model.modelId,
+        doGenerate: async () => ({
+          ...imageResult(4),
+          images: [
+            `data:application/octet-stream;base64,${htmlBase64}`,
+            `data:application/octet-stream;base64,${PNG_BASE64}`,
+            'data:application/octet-stream;base64,%%%%',
+            `data:image/png;base64,${jpegBase64}`,
+          ],
+        }),
+      }),
+    });
+
+    const result = await new AiService(fixture.services).generateImage({
+      mode: 'generate',
+      paramValues: {},
+      prompt: 'Two valid images.',
+      uniqueModelId: fixture.model.id,
+    });
+
+    expect(result.images).toEqual([
+      { base64: PNG_BASE64, mediaType: 'image/png' },
+      { base64: jpegBase64, mediaType: 'image/jpeg' },
+    ]);
+  });
+
+  test('rejects when all returned inline items are non-image or malformed base64', async () => {
+    const fixture = imageFixture();
+    const htmlBase64 = Buffer.from('<html>error</html>', 'utf8').toString('base64');
+    restoreProvider = installMockProvider({
+      image: new MockImageModelV3({
+        modelId: fixture.model.modelId,
+        doGenerate: async () => ({
+          ...imageResult(2),
+          images: [
+            `data:application/octet-stream;base64,${htmlBase64}`,
+            'data:image/png;base64,%%%%',
+          ],
+        }),
+      }),
+    });
+
+    const error = await captureRejection(
+      new AiService(fixture.services).generateImage({
+        mode: 'generate',
+        paramValues: {},
+        prompt: 'Broken image.',
+        uniqueModelId: fixture.model.id,
+      }),
+    );
+
+    expect(error).toBeInstanceOf(AiRequestError);
+    expect(error).toMatchObject({
+      detail: {
+        retryable: false,
+        failure: {
+          source: { code: 'invalid_response' },
+        },
+      },
+      message: expect.stringMatching(/not a supported image/i),
+    });
+  });
 });
+
+function hexToBase64(hex: string): string {
+  return Buffer.from(hex, 'hex').toString('base64');
+}
 
 function installProviderFactory<TSettings>(
   name: string,

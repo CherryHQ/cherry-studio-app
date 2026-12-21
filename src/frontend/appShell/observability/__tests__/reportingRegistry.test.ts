@@ -14,7 +14,6 @@ jest.mock('../configureObserve', () => {
 test('installs entry capture synchronously before importing Router-dependent reporting', () => {
   jest.clearAllMocks();
   jest.isolateModules(() => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports -- exercise entry module evaluation
     const { configureReporting } = require('../reportingRegistry') as Reporting;
     configureReporting('entry');
     expect(mockConfigureSentry).toHaveBeenCalledTimes(1);
@@ -29,7 +28,6 @@ test('installs entry capture synchronously before importing Router-dependent rep
 test('a reporting failure does not interrupt startup or the next phase', async () => {
   jest.clearAllMocks();
   jest.isolateModules(() => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolate registration state
     const { configureReporting } = require('../reportingRegistry') as Reporting;
     mockConfigureSentry.mockRejectedValueOnce(new Error('initialization failed'));
     expect(() => configureReporting('entry')).not.toThrow();

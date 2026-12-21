@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { View } from 'react-native';
-import { WebView } from 'react-native-webview';
+import { ExportPreview, WebSurface } from '@cherrystudio/ui/components';
+import { useEffect, useMemo, useRef } from 'react';
+import type { WebView } from 'react-native-webview';
 
 import type { ExportImageLayout } from '@/shared/contracts/documentExport';
 
@@ -12,6 +12,18 @@ import {
   type ImagePageSlice,
 } from '../utils/imagePagePlan';
 
+type DocumentPageProps = {
+  html: string;
+  page: ImagePageSlice;
+  width: number;
+  height: number;
+  bottomInset: number;
+  isImage: boolean;
+  layout: ExportImageLayout;
+  onPages(pages: readonly ImagePageSlice[]): void;
+  onError(error?: unknown): void;
+};
+
 export function DocumentPagePreview({
   html,
   page,
@@ -22,30 +34,57 @@ export function DocumentPagePreview({
   layout,
   onPages,
   onError,
-}: {
-  html: string;
-  page: ImagePageSlice;
-  width: number;
-  height: number;
-  bottomInset: number;
-  isImage: boolean;
-  layout: ExportImageLayout;
-  onPages(pages: readonly ImagePageSlice[]): void;
-  onError(error?: unknown): void;
-}) {
-  const web = useRef<WebView<object>>(null);
-  const [bounds, setBounds] = useState<{ width: number; height: number }>();
-  const width = bounds?.width ?? frameWidth;
-  const height = bounds?.height ?? frameHeight;
-  const source = useMemo(() => ({ html }), [html]);
+}: DocumentPageProps) {
   const topInset = layout === 'single' ? 0 : IMAGE_PAGE_TOP_INSET;
   const pageHeight = page.height + topInset;
   const isPagedImage = isImage && layout === 'pages';
-  const availableHeight = Math.max(1, height - bottomInset);
-  const scale = isPagedImage
-    ? Math.min(width / IMAGE_LAYOUT_WIDTH, availableHeight / pageHeight)
-    : width / IMAGE_LAYOUT_WIDTH;
-  const viewportHeight = isPagedImage ? pageHeight : height / scale;
+  return (
+    <ExportPreview.Viewport
+      width={frameWidth}
+      height={frameHeight}
+      bottomInset={bottomInset}
+      sourceWidth={IMAGE_LAYOUT_WIDTH}
+      pageHeight={isPagedImage ? pageHeight : undefined}
+    >
+      {({ scale, style }) => (
+        <PageContent
+          html={html}
+          page={page}
+          layout={layout}
+          bottomInset={bottomInset}
+          isImage={isImage}
+          isPagedImage={isPagedImage}
+          topInset={topInset}
+          scale={scale}
+          viewport={style}
+          onPages={onPages}
+          onError={onError}
+        />
+      )}
+    </ExportPreview.Viewport>
+  );
+}
+
+function PageContent({
+  html,
+  page,
+  layout,
+  bottomInset,
+  isImage,
+  isPagedImage,
+  topInset,
+  scale,
+  viewport,
+  onPages,
+  onError,
+}: Omit<DocumentPageProps, 'width' | 'height'> & {
+  isPagedImage: boolean;
+  topInset: number;
+  scale: number;
+  viewport: { width: number; height: number };
+}) {
+  const web = useRef<WebView<object>>(null);
+  const source = useMemo(() => ({ html }), [html]);
   // Preview-only clearance never changes the main element measured for exported pages.
   const position = isPagedImage
     ? `document.documentElement.style.overflow='hidden';document.body.style.cssText='margin:0;overflow:hidden;height:100%';var main=document.querySelector('main');if(main){main.style.cssText='position:absolute;left:0;top:${topInset - page.top}px;width:${IMAGE_LAYOUT_WIDTH}px;max-width:none;margin:0'}true;`
@@ -53,59 +92,41 @@ export function DocumentPagePreview({
   useEffect(() => {
     web.current?.injectJavaScript(position);
   }, [position]);
+  // iOS also sends a process termination event when a page is removed normally.
+  const fail = (error?: unknown) => {
+    if (web.current) onError(error);
+  };
   return (
-    <View
-      className="flex-1 overflow-hidden bg-card"
-      onLayout={({ nativeEvent: { layout } }) =>
-        setBounds((current) =>
-          current?.width === layout.width && current.height === layout.height
-            ? current
-            : { width: layout.width, height: layout.height },
-        )
+    <WebSurface.Fixed
+      ref={web}
+      source={source}
+      originWhitelist={['*']}
+      scrollEnabled={!isPagedImage}
+      showsVerticalScrollIndicator={isImage && layout === 'single'}
+      injectedJavaScript={`${position}${isImage ? imageMeasurementScript(1, layout) : ''}`}
+      onContentProcessDidTerminate={fail}
+      onError={fail}
+      onHttpError={fail}
+      onRenderProcessGone={fail}
+      onShouldStartLoadWithRequest={(request) =>
+        request.url === 'about:blank' || request.url.startsWith('data:')
       }
-    >
-      <View
-        style={{
-          position: 'absolute',
-          left: (width - IMAGE_LAYOUT_WIDTH * scale) / 2,
-          top: isPagedImage ? (availableHeight - pageHeight * scale) / 2 : 0,
-          width: IMAGE_LAYOUT_WIDTH,
-          height: viewportHeight,
-          transform: [{ scale }],
-          transformOrigin: 'top left',
-        }}
-        pointerEvents={isPagedImage ? 'none' : 'auto'}
-      >
-        <WebView<object>
-          ref={web}
-          source={source}
-          originWhitelist={['*']}
-          scrollEnabled={!isPagedImage}
-          showsVerticalScrollIndicator={isImage && layout === 'single'}
-          injectedJavaScript={`${position}${isImage ? imageMeasurementScript(1, layout) : ''}`}
-          onError={onError}
-          onHttpError={onError}
-          onShouldStartLoadWithRequest={(request) =>
-            request.url === 'about:blank' || request.url.startsWith('data:')
+      onMessage={(event) => {
+        if (!isImage || !web.current) return;
+        try {
+          const measurement = JSON.parse(event.nativeEvent.data);
+          if (measurement.error) {
+            onError();
+            return;
           }
-          onMessage={(event) => {
-            if (!isImage) return;
-            try {
-              const measurement = JSON.parse(event.nativeEvent.data);
-              if (measurement.error) {
-                onError();
-                return;
-              }
-              if (measurement.phase !== 'measure') return;
-              onPages(imagePagePlan(measurement, layout));
-              if (isPagedImage) web.current?.injectJavaScript(position);
-            } catch (error) {
-              onError(error);
-            }
-          }}
-          style={{ width: IMAGE_LAYOUT_WIDTH, height: viewportHeight }}
-        />
-      </View>
-    </View>
+          if (measurement.phase !== 'measure') return;
+          onPages(imagePagePlan(measurement, layout));
+          if (isPagedImage) web.current?.injectJavaScript(position);
+        } catch (error) {
+          onError(error);
+        }
+      }}
+      viewport={viewport}
+    />
   );
 }

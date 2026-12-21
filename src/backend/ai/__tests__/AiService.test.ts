@@ -2,15 +2,16 @@ import { generateImage as aiCoreGenerateImage } from '@cherrystudio/ai-core';
 import { ENDPOINT_TYPE, MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
 
 import { AiService, type AiServiceDependencies } from '@/backend/ai/AiService';
+import { materializeRemoteModels } from '@/backend/data/services/materializeRemoteModels';
+import { providerRegistryService } from '@/backend/data/services/ProviderRegistryService';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
+import { createModelsModule } from '@/backend/services/models/createModelsModule';
 import { createUniqueModelId, type Model, type UniqueModelId } from '@/shared/data/types/model';
 import type { AuthConfig, Provider } from '@/shared/data/types/provider';
 
 jest.mock('@cherrystudio/ai-core', () => ({
   generateImage: jest.fn(),
 }));
-
-beforeEach(installProviderRegistryTestSnapshot);
 
 describe('AiService.listModels', () => {
   afterEach(() => {
@@ -66,9 +67,10 @@ describe('AiService.listModels', () => {
     const services = createServices({ provider, registryModels: [registryModel] });
     const fetchSpy = jest.spyOn(globalThis, 'fetch');
 
-    await expect(new AiService(services).listModels({ providerId: provider.id })).resolves.toEqual([
-      registryModel,
-    ]);
+    await expect(new AiService(services).listModels({ providerId: provider.id })).resolves.toEqual({
+      isComplete: true,
+      models: [registryModel],
+    });
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
@@ -100,40 +102,152 @@ describe('AiService.listModels', () => {
       providerId: provider.id,
       throwOnError: true,
     });
-    expect(result.map((model) => [model.apiModelId, model.endpointTypes])).toEqual([
+    expect(result.models.map((model) => [model.apiModelId, model.endpointTypes])).toEqual([
       ['wire-bot', [ENDPOINT_TYPE.OPENAI_RESPONSES]],
       ['community', [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]],
     ]);
   });
 
-  it('appends registry-only models and deduplicates publisher-prefixed twins', async () => {
-    const provider = createProvider({ id: 'ppio', presetProviderId: 'ppio' });
-    const registryTwin = createModel('qwen/qwen3', {
-      apiModelId: 'qwen/qwen3',
+  it('returns only live remote models for API-backed providers without appending unreturned registry entries', async () => {
+    const provider = createProvider({ id: 'deepseek', presetProviderId: 'deepseek' });
+    const liveRegistryModel = createModel('deepseek-chat', {
+      apiModelId: 'deepseek-chat',
       providerId: provider.id,
     });
-    const registryOnly = createModel('z-image-turbo', {
-      apiModelId: 'z-image-turbo',
+    const retiredRegistryModel = createModel('deepseek-reasoner', {
+      apiModelId: 'deepseek-reasoner',
       providerId: provider.id,
     });
     jest.spyOn(globalThis, 'fetch').mockImplementation(
       async () =>
-        new Response(JSON.stringify({ data: [{ id: 'qwen3', name: 'Qwen3 from API' }] }), {
+        new Response(JSON.stringify({ data: [{ id: 'deepseek-chat', owned_by: 'deepseek' }] }), {
           status: 200,
         }),
     );
     const service = new AiService(
-      createServices({ provider, registryModels: [registryTwin, registryOnly] }),
+      createServices({ provider, registryModels: [liveRegistryModel, retiredRegistryModel] }),
     );
 
     const result = await service.listModels({ providerId: provider.id, throwOnError: true });
 
-    expect(result.map((model) => model.apiModelId)).toEqual(['qwen3', 'z-image-turbo']);
+    expect(result.models.map((model) => model.apiModelId)).toEqual(['deepseek-chat']);
+  });
+
+  it('pins model listing to the first enabled API key without advancing key rotation', async () => {
+    const provider = createProvider({ id: 'openai', presetProviderId: 'openai' });
+    const listApiKeys = jest.fn(async () => ({
+      keys: [
+        { id: 'key-1', key: 'sk-primary', isEnabled: true },
+        { id: 'key-2', key: 'sk-secondary', isEnabled: true },
+      ],
+    }));
+    const services = createServices({ provider });
+    services.provider.listApiKeys = listApiKeys;
+
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ data: [{ id: 'gpt-4o' }] }), {
+          status: 200,
+        }),
+    );
+    const service = new AiService(services);
+
+    await service.listModels({ providerId: provider.id, throwOnError: true });
+    await service.listModels({ providerId: provider.id, throwOnError: true });
+
+    expect(listApiKeys).toHaveBeenCalledWith(provider.id, { enabled: true });
+    expect(services.provider.resolveApiKey).toHaveBeenNthCalledWith(1, provider.id, 'sk-primary');
+    expect(services.provider.resolveApiKey).toHaveBeenNthCalledWith(2, provider.id, 'sk-primary');
+    expect(services.provider.getRotatedApiKey).not.toHaveBeenCalled();
+    for (const [input, init] of fetchSpy.mock.calls) {
+      const headers = input instanceof Request ? input.headers : new Headers(init?.headers);
+      expect(headers.get('Authorization')).toBe('Bearer sk-primary');
+    }
   });
 
   it('requires an explicit provider id', async () => {
     await expect(new AiService(createServices({})).listModels({} as never)).rejects.toThrow(
       'listModels requires providerId',
+    );
+  });
+
+  it('keeps discovery results partial when an OpenRouter sub-endpoint fails', async () => {
+    const provider = createProvider({ id: 'openrouter', presetProviderId: 'openrouter' });
+    jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.endsWith('/images/models')) {
+        return new Response(JSON.stringify({ error: { message: 'Unavailable' } }), {
+          status: 404,
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          data: url.endsWith('/v1/models') ? [{ id: 'anthropic/claude-sonnet-4' }] : [],
+        }),
+      );
+    });
+
+    await expect(
+      new AiService(createServices({ provider })).listModels({
+        providerId: provider.id,
+        throwOnError: true,
+      }),
+    ).resolves.toEqual({
+      isComplete: false,
+      models: [expect.objectContaining({ apiModelId: 'anthropic/claude-sonnet-4' })],
+    });
+  });
+
+  it('keeps registry-only providers pulling from the registry catalog without hitting fetch', async () => {
+    installProviderRegistryTestSnapshot();
+    const provider = createProvider({
+      id: 'aws-bedrock',
+      modelListSource: 'registry',
+      name: 'AWS Bedrock',
+      presetProviderId: 'aws-bedrock',
+    });
+    const registryModels = providerRegistryService.listProviderRegistryModels({
+      presetProviderId: 'aws-bedrock',
+      providerId: 'aws-bedrock',
+    });
+    expect(registryModels.length).toBeGreaterThan(1);
+    const savedCurrent = registryModels[0];
+    const savedRetired = createModel('legacy-bedrock-model', {
+      presetModelId: 'legacy-bedrock-model',
+      providerId: 'aws-bedrock',
+    });
+    const fetchSpy = jest.spyOn(globalThis, 'fetch');
+
+    const services = createServices({ provider });
+    services.providerRegistry = providerRegistryService;
+    const aiService = new AiService(services);
+    const localModels = [savedCurrent, savedRetired];
+    const modelsModule = createModelsModule({
+      ai: { listModels: (input) => aiService.listModels(input) },
+      checkChatModel: jest.fn(async () => ({ latency: 10, status: 'success' as const })),
+      isSystemSupportedModel: () => true,
+      materializeRemoteModels,
+      models: {
+        get: jest.fn(async (id: UniqueModelId) => localModels.find((m) => m.id === id) ?? null),
+        list: jest.fn(async () => localModels),
+        reconcile: jest.fn(async () => ({ added: [], removedIds: [] })),
+      },
+      providers: {
+        auth: async () => null,
+        get: jest.fn(async () => provider),
+        keys: jest.fn(async () => []),
+      },
+    });
+
+    const result = await modelsModule.pull('aws-bedrock');
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(result.status).toBe('changes');
+    if (result.status !== 'changes') {
+      throw new Error('Expected changes preview');
+    }
+    expect(result.preview.missing).toEqual([savedRetired]);
+    expect(result.preview.added.map((entry) => entry.id)).toEqual(
+      registryModels.slice(1).map((entry) => entry.id),
     );
   });
 });

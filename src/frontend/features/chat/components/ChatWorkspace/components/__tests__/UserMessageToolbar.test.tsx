@@ -8,7 +8,7 @@ import { ChatMessageRowProvider } from '../../context/ChatMessageRowContext';
 import { copyAssistantMessageText } from '../../utils/copyAssistantMessageText';
 import { UserMessageToolbar } from '../UserMessageToolbar';
 
-jest.mock('../ActionIconMorph', () => ({ ActionIconMorph: () => null }));
+jest.mock('@cherrystudio/ui/motion', () => ({ MorphSlot: () => null }));
 
 jest.mock('../../translation/MessageTranslationProvider', () => ({
   useMessageTranslationStore: () => null,
@@ -38,6 +38,11 @@ jest.mock('@cherrystudio/app-icons/icons/share', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    MessageActions: jest.requireActual('@cherrystudio/ui/components').MessageActions,
+
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     Button: (props: object) => createElement('Button', props),
     useAlert: () => ({ alert: { confirm: jest.fn() } }),
     useToast: () => ({ toast: { show: jest.fn() } }),
@@ -112,8 +117,8 @@ describe('UserMessageToolbar', () => {
     const updatedCopy = renderer!.root.findByProps({ testID: 'user-message-copy' });
     expect(updatedCopy.props.accessibilityLabel).toBe('chat.messageActions.copied');
     expect(updatedCopy.props.icon.props).toMatchObject({
-      iconKey: 'copied',
-      children: { props: { className: 'text-success' } },
+      slotKey: 'copied',
+      children: { props: { tone: 'success', size: 'message' } },
     });
   });
 
@@ -172,6 +177,18 @@ describe('UserMessageToolbar', () => {
       renderer!.root.findByProps({ testID: 'user-message-share' }).props.onPress();
     });
     expect(mockShare).toHaveBeenCalledWith('user-1', undefined);
+  });
+
+  test('stays hidden for empty user messages without text or file attachments', () => {
+    renderToolbar({
+      id: 'user-empty',
+      role: 'user',
+      status: 'success',
+      data: { parts: [] },
+    });
+
+    expect(renderer!.toJSON()).toBeNull();
+    expect(renderer!.root.findAllByType('Button')).toHaveLength(0);
   });
 
   test('invokes share with the message id', () => {

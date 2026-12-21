@@ -1,3 +1,4 @@
+import { MorphSlot } from '@cherrystudio/ui/motion';
 import { Profiler } from 'react';
 import { Keyboard } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -23,12 +24,11 @@ import {
 import { ChatMessageRowProvider } from '../../context/ChatMessageRowContext';
 import { copyAssistantMessageText } from '../../utils/copyAssistantMessageText';
 import * as speechAssistantModule from '../../utils/speechAssistantMessageText';
-import { ActionIconMorph } from '../ActionIconMorph';
 import { AssistantMessageToolbar } from '../AssistantMessageToolbar';
 import { UserMessageToolbar } from '../UserMessageToolbar';
 
-jest.mock('../ActionIconMorph', () => ({
-  ActionIconMorph: ({ children }: { children: React.ReactNode }) => children,
+jest.mock('@cherrystudio/ui/motion', () => ({
+  MorphSlot: ({ children }: { children: React.ReactNode }) => children,
 }));
 
 jest.mock('../../translation/MessageTranslationProvider', () => ({
@@ -72,10 +72,6 @@ jest.mock('../../../../voice/useMessageSpeech', () => ({
     source?: unknown,
   ) => mockSpeech(messageId, text, context, source),
 }));
-const mockUseThemeColor = jest.fn(() => 'foreground-test');
-jest.mock('@/frontend/hooks/useThemeColor', () => ({
-  useThemeColor: () => mockUseThemeColor(),
-}));
 
 const mockSetStringAsync = jest.fn(async (_text: string) => undefined);
 const mockToastShow = jest.fn();
@@ -109,6 +105,11 @@ jest.mock('@cherrystudio/app-icons/icons/trash-2', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    MessageActions: jest.requireActual('@cherrystudio/ui/components').MessageActions,
+
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     ActionMenu: ({ children, items }: { children: unknown; items: unknown }) =>
       createElement('ActionMenu', { items }, children),
     Button: (props: { icon?: unknown }) => createElement('Button', props, props.icon as never),
@@ -119,7 +120,11 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 });
 
-const mockTranslation = { t: (key: string) => key };
+const mockQuote = jest.fn();
+jest.mock('@/frontend/components/Message', () => ({
+  useMessageSelectionAction: () => ({ label: 'Quote', onPress: mockQuote }),
+}));
+const mockTranslation = { t: (key: string) => key, i18n: { language: 'en-US' } };
 jest.mock('react-i18next', () => ({ useTranslation: () => mockTranslation }));
 
 jest.mock('@/shared/core/logger/LoggerService', () => ({
@@ -155,6 +160,26 @@ describe('AssistantMessageToolbar', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+  });
+
+  test('only local inline results can enter the existing quote action, on request', () => {
+    const text = 'Here\n\n~~~openui-lang\nroot = Card("",[Metric("Total", 90)])\n~~~';
+    const message = createMessage('success', text);
+    renderToolbar(message);
+    expect(menuItem('quote-result')).toBeUndefined();
+    renderToolbar({ ...message, agentSessionId: 'local' });
+    expect(mockQuote).not.toHaveBeenCalled();
+    act(() => menuItem('quote-result')!.onPress());
+    expect(mockQuote).toHaveBeenCalledWith({ messageId: message.id, text: 'Total · 90' });
+    expect(mockSetStringAsync).not.toHaveBeenCalled();
+  });
+
+  test('an unavailable result cannot quote the raw program or silently send a draft', () => {
+    const message = createMessage('success', '~~~openui-lang\nroot = Bad()\n~~~');
+    renderToolbar({ ...message, agentSessionId: 'local' });
+    act(() => menuItem('quote-result')!.onPress());
+    expect(mockQuote).not.toHaveBeenCalled();
+    expect(mockToastShow).toHaveBeenCalledWith({ label: 'chat.interactive.incomplete' });
   });
 
   test('disables retry while the session is busy', () => {
@@ -230,9 +255,9 @@ describe('AssistantMessageToolbar', () => {
     expect(
       renderer?.root.findByProps({ testID: 'assistant-message-copy' }).props.accessibilityLabel,
     ).toBe('chat.messageActions.copied');
-    expect(copyButton?.findByType(ActionIconMorph).props).toMatchObject({
-      iconKey: 'copied',
-      children: { props: { className: 'text-success' } },
+    expect(copyButton?.findByType(MorphSlot).props).toMatchObject({
+      slotKey: 'copied',
+      children: { props: { tone: 'success', size: 'message' } },
     });
     expect(mockToastShow).not.toHaveBeenCalled();
   });
@@ -342,12 +367,12 @@ describe('AssistantMessageToolbar', () => {
   test('reads the answer text aloud from the toolbar lazily without full parsing at mount', () => {
     const extractSpy = jest.spyOn(speechAssistantModule, 'speechAssistantMessageText');
     renderToolbar(createMessage('success', 'Plain prose answer'));
-    expect(mockUseThemeColor).not.toHaveBeenCalled();
+    expect(renderer!.root.findAllByType('Spinner' as never)).toHaveLength(0);
     expect(extractSpy).not.toHaveBeenCalled();
     extractSpy.mockRestore();
 
     renderToolbar(createMessage('success', '**Answer** <https://example.com>'));
-    expect(mockUseThemeColor).not.toHaveBeenCalled();
+    expect(renderer!.root.findAllByType('Spinner' as never)).toHaveLength(0);
 
     const [id, textOrGetter, contextOrGetter, speechSource] = mockSpeech.mock.lastCall!;
     expect(id).toBe('assistant-1');
@@ -375,7 +400,6 @@ describe('AssistantMessageToolbar', () => {
   test('exposes the cancellable button as busy and hides its spinner from accessibility', () => {
     mockSpeechPhase = 'preparing';
     renderToolbar(createMessage('success', ''));
-    expect(mockUseThemeColor).toHaveBeenCalledTimes(1);
     const button = renderer!.root.findByProps({ testID: 'assistant-message-read-aloud' });
     expect(button.props).toMatchObject({
       accessibilityLabel: 'voice.speech.stop',
@@ -388,7 +412,7 @@ describe('AssistantMessageToolbar', () => {
       accessibilityElementsHidden: true,
       accessible: false,
       importantForAccessibility: 'no-hide-descendants',
-      color: 'foreground-test',
+      color: 'foreground',
     });
     act(() => button.props.onPress());
     expect(mockToggleSpeech).toHaveBeenCalledTimes(1);
@@ -412,32 +436,32 @@ describe('AssistantMessageToolbar', () => {
     const message = createMessage('success', 'Answer');
     renderToolbar(message);
     const button = renderer!.root.findByProps({ testID: 'assistant-message-read-aloud' });
-    const icon = button.findByType(ActionIconMorph);
-    expect(icon.props.iconKey).toBe('idle');
+    const icon = button.findByType(MorphSlot);
+    expect(icon.props.slotKey).toBe('idle');
 
     mockSpeechPhase = 'preparing';
     renderToolbar({ ...message });
     expect(button?.props.accessibilityLabel).toBe('voice.speech.stop');
-    expect(icon.props.iconKey).toBe('preparing');
+    expect(icon.props.slotKey).toBe('preparing');
     expect(renderer?.root.findByType('Spinner' as never).props.size).toBe('sm');
 
     mockSpeechPhase = 'playing';
     renderToolbar({ ...message });
     expect(icon.props).toMatchObject({
-      iconKey: 'playing',
-      children: { props: { className: 'text-primary' } },
+      slotKey: 'playing',
+      children: { props: { tone: 'primary', size: 'message' } },
     });
 
     mockSpeechPhase = 'paused';
     renderToolbar({ ...message });
     expect(icon.props).toMatchObject({
-      iconKey: 'paused',
-      children: { props: { className: 'text-foreground' } },
+      slotKey: 'paused',
+      children: { props: { tone: 'default', size: 'message' } },
     });
 
     mockSpeechPhase = 'idle';
     renderToolbar({ ...message });
-    expect(icon.props.iconKey).toBe('idle');
+    expect(icon.props.slotKey).toBe('idle');
   });
 
   test('adds an answer from the model chosen with @', async () => {
@@ -663,9 +687,10 @@ describe('AssistantMessageToolbar', () => {
     expect(button.props.accessibilityLabel).toBe(
       visible ? 'chat.translation.hide' : 'chat.translation.show',
     );
-    expect(button.props.icon.props.className).toBe(
-      visible ? 'text-foreground' : 'text-muted-foreground',
-    );
+    expect(button.props.icon.props).toMatchObject({
+      size: 'message',
+      tone: visible ? 'default' : 'muted',
+    });
     act(() => button.props.onPress());
     expect(mockTranslationToggle).toHaveBeenCalledWith(mockMessageTranslation.source);
     expect(renderer!.root.findAllByType('OptionPickerBottomSheet')).toHaveLength(0);

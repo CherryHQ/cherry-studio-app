@@ -10,9 +10,9 @@ export const composerActionSize = actionIconSize + 8;
 export const surfaceRadius = 26;
 // The toolbar's buttons carry their own surface, so the padding is measured to
 // their edge rather than to their icons' ink.
-const surfacePaddingHorizontal = 10;
-const surfacePaddingTop = 9;
-const surfacePaddingBottom = 9;
+export const surfacePaddingHorizontal = 10;
+export const surfacePaddingTop = 9;
+export const surfacePaddingBottom = 9;
 const toolbarGap = 12;
 // Between the tools themselves. Narrower than the gap above the row: they are
 // one band, and the row is a separate thing from the field.

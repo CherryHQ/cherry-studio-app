@@ -3,7 +3,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { type Href, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
-import { queryKeys, useBackendModule } from '@/frontend/data';
+import { useBackendModule } from '@/frontend/data';
+import { enableProvider } from '@/frontend/data/providers/enableProvider';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { ProviderSetupError } from '@/shared/contracts';
 
@@ -21,13 +22,7 @@ export function useProviderSetup() {
 
   async function completeSetup(providerId: string): Promise<boolean> {
     try {
-      const provider = await providers.enable(providerId);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.providers.detail(providerId) }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.providers.list() }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.providers.page() }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.models.list() }),
-      ]);
+      const provider = await enableProvider(providers, queryClient, providerId);
       toast.show({
         label: t('settings.provider.setup.enabled', { name: provider.name }),
         variant: 'success',
@@ -50,13 +45,11 @@ export function useProviderSetup() {
     returnTo: string,
     intent: ProviderSetupIntent = 'enable',
     replace = false,
-    beforeNavigate?: () => void,
   ): Promise<void> {
     const outcome = await run(async ({ isCurrent }) => {
       const status = await providers.getSetupStatus(providerId);
       if (!isCurrent()) return;
       const navigate = (href: Href) => {
-        beforeNavigate?.();
         if (replace) router.replace(href);
         else router.push(href);
       };
@@ -64,6 +57,16 @@ export function useProviderSetup() {
         intent === 'sync' && status.provider.modelListSource === 'registry' ? null : status.issue;
       if (issue === 'unsupported-auth') {
         alert.show({ title: t('settings.provider.setup.issues.unsupported-auth') });
+      } else if (issue && intent === 'enable') {
+        navigate({
+          pathname: '/settings/provider/[providerId]',
+          params: {
+            providerId,
+            providerName: status.provider.name,
+            autoEnable: 'true',
+            returnTo,
+          },
+        });
       } else if (issue) {
         navigate({
           pathname: '/settings/provider/new',
@@ -71,9 +74,19 @@ export function useProviderSetup() {
         });
       } else if (intent === 'enable' && status.hasModels) {
         if ((await completeSetup(providerId)) && isCurrent()) {
-          beforeNavigate?.();
           router.dismissTo(returnTo as Href);
         }
+      } else if (intent === 'enable' && returnTo === '/settings/provider') {
+        navigate({
+          pathname: '/settings/provider/[providerId]',
+          params: {
+            providerId,
+            providerName: status.provider.name,
+            autoEnable: 'true',
+            openSync: 'true',
+            returnTo,
+          },
+        });
       } else {
         navigate({
           pathname: '/settings/provider/[providerId]/model-add',

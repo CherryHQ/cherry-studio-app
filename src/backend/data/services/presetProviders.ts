@@ -10,8 +10,8 @@ import {
 import type { CreateProviderInput } from './ProviderService';
 
 /**
- * The small provider set installed into a fresh database. The complete trusted
- * catalog remains bundled and can be imported from the provider catalog screen.
+ * Preset providers ranked first in catalog discovery. Unconfigured presets are not
+ * pre-seeded into a fresh database; they are imported when the user commits credentials.
  */
 export const RECOMMENDED_PRESET_PROVIDER_IDS: readonly string[] = [
   'cherryin',

@@ -1,18 +1,19 @@
 import BrainIcon from '@cherrystudio/app-icons/icons/brain';
 import WrenchIcon from '@cherrystudio/app-icons/icons/wrench';
 import { MessagePart } from '@cherrystudio/ui/components';
+import { useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
 
-import { useMessageListDisclosureToggle } from '../../list/MessageListDisclosureContext';
 import { getBuiltInToolDisplay } from './builtInTool/builtInToolDisplay';
 import { getToolActivityTitle } from './toolActivityTitle';
 import {
   deriveToolGroupSummary,
   getToolDisplayState,
   getToolName,
+  hasFileWriteIssue,
   type ToolMessagePart,
 } from './toolPartState';
 import { useToolTitle } from './ToolRendererContext';
@@ -100,7 +101,10 @@ export const ToolGroupPart = memo(
       : (ocrStatus ?? transcriptionStatus ?? (preparationKey ? t(preparationKey) : undefined));
     const countStatusText =
       tools.length > 1 ? t('chat.toolGroup.title', { count: tools.length }) : undefined;
-    const statusText = liveStatusText ?? countStatusText;
+    const showWriteIssue = !isRunning && !liveStatusText && hasFileWriteIssue(tools);
+    const statusText = showWriteIssue
+      ? t('chat.process.fileWriteIssue')
+      : (liveStatusText ?? countStatusText);
     const display = useToolGroupActivity(
       activity,
       toolName,
@@ -121,7 +125,7 @@ export const ToolGroupPart = memo(
         onExpandedChange={onExpandedChange}
         state={isRunning ? 'running' : 'complete'}
         statusText={statusText}
-        statusTone={summary.approvalCount ? 'warning' : 'default'}
+        statusTone={summary.approvalCount || showWriteIssue ? 'warning' : 'default'}
         title={display.title}
       >
         {children}

@@ -10,7 +10,9 @@ import {
   agentSessionTable,
   agentTable,
   aiUsageRecordTable,
+  appStateTable,
   DEFAULT_PREFERENCE_SCOPE,
+  INITIAL_AGENT_RETIRED_KEY,
   creationBoardTable,
   creationTable,
   desktopConnectionTable,
@@ -26,8 +28,8 @@ import { PresetProviderSeeder } from '@/backend/data/db/seeding/seeders/PresetPr
 import { SeedRunner } from '@/backend/data/db/seeding/SeedRunner';
 import { PreferenceService } from '@/backend/data/PreferenceService';
 import { createTestDb, type TestDb } from '@/backend/data/services/__tests__/_testDb';
-import { agentService } from '@/backend/data/services/AgentService';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
+import { agentService } from '@/backend/services/agents/agentData';
 import { CLOUD_PROVIDER_ID, type CloudModel } from '@/shared/contracts/cloud';
 import { LOCAL_PROFILE, setActiveProfile } from '@/shared/data/activeProfile';
 import { createUniqueModelId } from '@/shared/data/types/model';
@@ -142,10 +144,14 @@ test('still adopts on existing installations when agent.default_model_id and the
   await preference.set('feature.translate.model_id', 'openai::gpt-4o');
   await preference.set('feature.paintings.default_model_id', 'openai::gpt-4o');
 
-  await db.database
-    .update(userProviderTable)
-    .set({ isEnabled: true, apiKeys: [{ id: 'k1', key: 'sk-test', isEnabled: true }] })
-    .where(eq(userProviderTable.providerId, 'openai'));
+  await db.database.insert(userProviderTable).values({
+    providerId: 'openai',
+    name: 'OpenAI',
+    presetProviderId: 'openai',
+    isEnabled: true,
+    apiKeys: [{ id: 'k1', key: 'sk-test', isEnabled: true }],
+    orderKey: 'a1',
+  });
   await db.database.insert(userProviderTable).values({
     providerId: 'custom-provider',
     name: 'Custom',
@@ -328,6 +334,37 @@ describe('skips when default model, initial agent, or Cloud provider state disqu
     expect(preference.readCached('agent.default_model_id')).toBeNull();
   });
 
+  test('skips when the initial agent was permanently purged from trash even if another unset agent exists', async () => {
+    const [initialAgentRow] = await db.database
+      .select({ createdAt: agentTable.createdAt })
+      .from(agentTable)
+      .where(eq(agentTable.id, initialAgentId));
+    const secondAgentId = mockRandomUUID();
+    await db.database.insert(agentTable).values({
+      id: secondAgentId,
+      name: 'Second Agent',
+      model: null,
+      createdAt: initialAgentRow!.createdAt + 1000,
+      updatedAt: initialAgentRow!.createdAt + 1000,
+      orderKey: 'a1',
+    });
+    await db.database.delete(agentTable).where(eq(agentTable.id, initialAgentId));
+    await db.database.insert(appStateTable).values({
+      key: INITIAL_AGENT_RETIRED_KEY,
+      value: true,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    await expect(runAdopt()).resolves.toBe(false);
+    expect(preference.readCached('agent.default_model_id')).toBeNull();
+    const [second] = await db.database
+      .select({ model: agentTable.model })
+      .from(agentTable)
+      .where(eq(agentTable.id, secondAgentId));
+    expect(second?.model).toBeNull();
+  });
+
   test('skips when no non-enterprise agent exists', async () => {
     await db.database.delete(agentTable).where(eq(agentTable.id, initialAgentId));
     await db.database.insert(agentTable).values({
@@ -469,3 +506,89 @@ test('rolls back writes and skips Data API publication when assertCurrent aborts
     unsubscribeData();
   }
 });
+
+test.each([
+  {
+    preferenceModel: null,
+    agentModel: DEFAULT_UNIQUE_MODEL_ID,
+    changePreference: true,
+    changeAgent: true,
+  },
+  {
+    preferenceModel: DEFAULT_UNIQUE_MODEL_ID,
+    agentModel: null,
+    changePreference: true,
+    changeAgent: true,
+  },
+  {
+    preferenceModel: 'openai::gpt-4o',
+    agentModel: DEFAULT_UNIQUE_MODEL_ID,
+    changePreference: false,
+    changeAgent: true,
+  },
+  {
+    preferenceModel: DEFAULT_UNIQUE_MODEL_ID,
+    agentModel: 'openai::gpt-4o',
+    changePreference: true,
+    changeAgent: false,
+  },
+  {
+    preferenceModel: 'openai::gpt-4o',
+    agentModel: 'cherryai-subscription::another-paid',
+    changePreference: false,
+    changeAgent: false,
+  },
+] as const)(
+  'activation replaces only unset or free defaults ($preferenceModel, $agentModel)',
+  async ({ preferenceModel, agentModel, changePreference, changeAgent }) => {
+    const paidModel = cloudSnapshot().models[0]!;
+    const paidId = createUniqueModelId(CLOUD_PROVIDER_ID, paidModel.id);
+    await db.dbService.withWriteTx((tx) =>
+      projectCloudModels(
+        tx,
+        'https://cloud.example',
+        [defaultCloudModel, paidModel, { ...paidModel, id: 'another-paid' }],
+        () => {},
+      ),
+    );
+    await db.database.insert(userProviderTable).values({
+      providerId: 'openai',
+      name: 'OpenAI',
+      presetProviderId: 'openai',
+      isEnabled: true,
+      apiKeys: [{ id: 'k1', key: 'sk-test', isEnabled: true }],
+      orderKey: 'a1',
+    });
+    await db.database.insert(userModelTable).values({
+      id: 'openai::gpt-4o',
+      providerId: 'openai',
+      modelId: 'gpt-4o',
+      presetModelId: 'gpt-4o',
+      name: 'GPT-4o',
+      isEnabled: true,
+      isHidden: false,
+      orderKey: 'a0',
+    });
+    await preference.set('agent.default_model_id', preferenceModel);
+    await db.database
+      .update(agentTable)
+      .set({ model: agentModel })
+      .where(eq(agentTable.id, initialAgentId));
+    await expect(
+      adoptCloudDefaultModel(
+        { db: db.dbService, preference },
+        paidModel.id,
+        () => {},
+        new Set([DEFAULT_UNIQUE_MODEL_ID]),
+      ),
+    ).resolves.toBe(changePreference || changeAgent);
+    expect(preference.readCached('agent.default_model_id')).toBe(
+      changePreference ? paidId : preferenceModel,
+    );
+    const [initial] = await db.database
+      .select()
+      .from(agentTable)
+      .where(eq(agentTable.id, initialAgentId));
+    expect(initial?.model).toBe(changeAgent ? paidId : agentModel);
+  },
+);

@@ -1,4 +1,10 @@
-import { ContentState, useComposerExpansion, useToast } from '@cherrystudio/ui/components';
+import {
+  InteractionCard,
+  ContentState,
+  useComposerExpansion,
+  useToast,
+} from '@cherrystudio/ui/components';
+import { ConversationFrame } from '@cherrystudio/ui/layout';
 import {
   type ComponentProps,
   memo,
@@ -9,7 +15,6 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import {
   type ConversationInteraction,
@@ -25,14 +30,14 @@ import type { InteractionForm, InteractionQuestion } from '@/shared/contracts/in
 import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
 
 import type { FormSubmission } from '../RemoteInteractionSheet/useRemoteInteractionForm';
-import type { ToolApprovalRespondInput } from '../ToolApprovalSheet';
+import type { ToolApprovalRespondInput } from '../ToolApprovalContent';
 import type {
   QuestionFormAnswer,
   QuestionFormQuestion,
   UserQuestionFormProps,
 } from '../UserQuestionSheet/useUserQuestionForm';
 import { isQuestionInteractionForm } from './dockPresentation';
-import { CollapsedInteractionBar, DockCardSurface, DockHeader } from './InteractionDockPrimitives';
+import { CollapsedInteractionBar, DockHeader } from './InteractionDockContent';
 import { LocalApprovalDock } from './LocalApprovalDock';
 import { LocalQuestionDock } from './LocalQuestionDock';
 import { RemoteInteractionDock } from './RemoteInteractionDock';
@@ -44,9 +49,13 @@ type ConversationInteractionSnapshot = Pick<ConversationSnapshot, 'freshness' | 
 type ConversationInteractionHostProps = {
   children: ReactNode;
   composerDockProps: Omit<ComponentProps<typeof ComposerDock>, 'children'>;
+  extraPendingCount?: number;
+  floatingAccessory?: ReactNode;
+  onComposerHiddenChange?: (hidden: boolean) => void;
   isSheet?: boolean;
   sessionId?: string;
   snapshot: ConversationInteractionSnapshot;
+  sourceLabel?: string;
 };
 
 type RemoteFormRequest = {
@@ -117,9 +126,6 @@ type DockOverlayState = {
 };
 
 const INACTIVE_OVERLAY: DockOverlayState = { expanded: false };
-const VISIBLE_SLOT_STYLE = { opacity: 1 } as const;
-const HIDDEN_SLOT_STYLE = { opacity: 0 } as const;
-
 /**
  * Replaces blocking full-screen modal sheets with a floating bottom dock card layered over
  * ComposerDock. Keeps ComposerDock mounted and syncs expanded dock height to transcript clearance.
@@ -127,9 +133,13 @@ const HIDDEN_SLOT_STYLE = { opacity: 0 } as const;
 export const ConversationInteractionHost = memo(function ConversationInteractionHost({
   children,
   composerDockProps,
+  extraPendingCount = 0,
+  floatingAccessory,
   isSheet = false,
+  onComposerHiddenChange,
   sessionId,
   snapshot,
+  sourceLabel,
 }: ConversationInteractionHostProps) {
   const retired = snapshot.freshness.state === 'retired';
   const hasPending = Boolean(
@@ -166,51 +176,75 @@ export const ConversationInteractionHost = memo(function ConversationInteraction
   const showCollapsedBanner = !showExpandedDock && Boolean(activeOverlay.collapsedTitle);
 
   useHideFloatingDock(!isSheet && showExpandedDock);
+  useLayoutEffect(() => {
+    onComposerHiddenChange?.(showExpandedDock);
+  }, [onComposerHiddenChange, showExpandedDock]);
 
   const expansion = useComposerExpansion();
+  const isComposerPresented = expansion?.state.isPresented ?? false;
+  const isComposerExpanded = expansion?.state.isExpanded ?? false;
+  const compactDockHeight = expansion?.meta.compactDockHeight;
+  const collapseComposer = expansion?.actions.collapse;
+  const isComposerPresentedRef = useRef(isComposerPresented);
+  const wasShowingExpandedDockRef = useRef(showExpandedDock);
   const composerHeightRef = useRef(0);
   const expandedDockHeightRef = useRef(0);
   const { onHeightChange: onComposerHeightChange } = composerDockProps;
 
+  useLayoutEffect(() => {
+    isComposerPresentedRef.current = isComposerPresented;
+  }, [isComposerPresented]);
+
   const handleComposerHeightChange = useCallback(
     (height: number) => {
+      if (isComposerPresentedRef.current) return;
       composerHeightRef.current = Math.ceil(height);
       if (showExpandedDock) {
         if (expandedDockHeightRef.current > 0) {
-          expansion?.meta.compactDockHeight.set(expandedDockHeightRef.current);
+          compactDockHeight?.set(expandedDockHeightRef.current);
         }
         return;
       }
       onComposerHeightChange?.(height);
     },
-    [expansion, onComposerHeightChange, showExpandedDock],
+    [compactDockHeight, onComposerHeightChange, showExpandedDock],
   );
 
   const handleExpandedDockHeightChange = useCallback(
     (height: number) => {
       expandedDockHeightRef.current = Math.ceil(height);
       if (!showExpandedDock) return;
-      expansion?.meta.compactDockHeight.set(expandedDockHeightRef.current);
+      compactDockHeight?.set(expandedDockHeightRef.current);
       onComposerHeightChange?.(height);
     },
-    [expansion, onComposerHeightChange, showExpandedDock],
+    [compactDockHeight, onComposerHeightChange, showExpandedDock],
   );
 
   useLayoutEffect(() => {
     if (showExpandedDock) {
-      if (expansion?.state.isExpanded) expansion.actions.collapse();
+      wasShowingExpandedDockRef.current = true;
+      if (isComposerExpanded) collapseComposer?.();
       if (expandedDockHeightRef.current > 0) {
-        expansion?.meta.compactDockHeight.set(expandedDockHeightRef.current);
+        compactDockHeight?.set(expandedDockHeightRef.current);
         onComposerHeightChange?.(expandedDockHeightRef.current);
       }
       return;
     }
+    const wasShowingExpandedDock = wasShowingExpandedDockRef.current;
+    wasShowingExpandedDockRef.current = false;
     expandedDockHeightRef.current = 0;
-    if (composerHeightRef.current > 0) {
-      expansion?.meta.compactDockHeight.set(composerHeightRef.current);
+    if (wasShowingExpandedDock && !isComposerPresented && composerHeightRef.current > 0) {
+      compactDockHeight?.set(composerHeightRef.current);
       onComposerHeightChange?.(composerHeightRef.current);
     }
-  }, [expansion, onComposerHeightChange, showExpandedDock]);
+  }, [
+    collapseComposer,
+    compactDockHeight,
+    isComposerExpanded,
+    isComposerPresented,
+    onComposerHeightChange,
+    showExpandedDock,
+  ]);
 
   const handleOverlayChange = useCallback((next: DockOverlayState) => {
     setOverlay((current) =>
@@ -223,52 +257,54 @@ export const ConversationInteractionHost = memo(function ConversationInteraction
   }, []);
 
   return (
-    <>
-      <View
-        accessibilityElementsHidden={showExpandedDock}
-        className="absolute inset-0"
-        importantForAccessibility={showExpandedDock ? 'no-hide-descendants' : 'auto'}
-        pointerEvents={showExpandedDock ? 'none' : 'box-none'}
-        style={showExpandedDock ? HIDDEN_SLOT_STYLE : VISIBLE_SLOT_STYLE}
-        testID="interaction-dock-composer-slot"
-      >
+    <ConversationFrame.Controls composerHidden={showExpandedDock}>
+      <InteractionCard.ComposerSlot hidden={showExpandedDock}>
         <ComposerDock
           {...composerDockProps}
-          backgroundClassName={showExpandedDock ? undefined : composerDockProps.backgroundClassName}
+          floatingAccessory={floatingAccessory}
+          surface={showExpandedDock ? undefined : composerDockProps.surface}
           onHeightChange={handleComposerHeightChange}
         >
-          <View className={showCollapsedBanner ? 'gap-2' : undefined} pointerEvents="box-none">
-            {showCollapsedBanner && activeOverlay.collapsedTitle && activeOverlay.onExpand ? (
-              <CollapsedInteractionBar
-                onExpand={activeOverlay.onExpand}
-                title={activeOverlay.collapsedTitle}
-              />
-            ) : null}
+          <InteractionCard.ComposerStack
+            banner={
+              showCollapsedBanner && activeOverlay.collapsedTitle && activeOverlay.onExpand ? (
+                <CollapsedInteractionBar
+                  onExpand={activeOverlay.onExpand}
+                  title={activeOverlay.collapsedTitle}
+                />
+              ) : null
+            }
+          >
             {children}
-          </View>
+          </InteractionCard.ComposerStack>
         </ComposerDock>
-      </View>
+      </InteractionCard.ComposerSlot>
       {isActive ? (
         <ActiveConversationInteractionOverlay
           key={sessionId}
+          extraPendingCount={extraPendingCount}
           isSheet={isSheet}
           onFailuresConsumed={handleFailuresConsumed}
           onHeightChange={handleExpandedDockHeightChange}
           onOverlayChange={handleOverlayChange}
           snapshot={snapshot}
+          sourceLabel={sourceLabel}
         />
       ) : null}
-    </>
+    </ConversationFrame.Controls>
   );
 });
 
 function ActiveConversationInteractionOverlay({
+  extraPendingCount,
   isSheet,
   onFailuresConsumed,
   onHeightChange,
   onOverlayChange,
   snapshot,
+  sourceLabel,
 }: {
+  extraPendingCount: number;
   isSheet: boolean;
   onFailuresConsumed: (
     responses: ConversationInteractionSnapshot['failedInteractionResponses'],
@@ -276,6 +312,7 @@ function ActiveConversationInteractionOverlay({
   onHeightChange: (height: number) => void;
   onOverlayChange: (state: DockOverlayState) => void;
   snapshot: ConversationInteractionSnapshot;
+  sourceLabel?: string;
 }) {
   const { t } = useTranslation();
   const { toast } = useToast();
@@ -609,9 +646,13 @@ function ActiveConversationInteractionOverlay({
       ? localApprovalTitle?.trim()
       : localQuestionTitle?.trim() ||
         (showFallbackLoadingOrError ? fallbackInteraction?.title.trim() : undefined);
-  const collapsedTitle = hasVisibleInteraction
+  const baseCollapsedTitle = hasVisibleInteraction
     ? rawCollapsedTitle || t('remoteAgent.awaitingApproval')
     : undefined;
+  const collapsedTitle =
+    baseCollapsedTitle && sourceLabel
+      ? `${sourceLabel} · ${baseCollapsedTitle}`
+      : baseCollapsedTitle;
 
   const healthConsentText =
     showLocalApproval && healthDataSharing && recipient.data
@@ -674,8 +715,9 @@ function ActiveConversationInteractionOverlay({
           pendingCount={
             snapshot.interactions.filter(
               (item) => item.state === 'pending' && item.kind === 'decision',
-            ).length
+            ).length + extraPendingCount
           }
+          subtitle={sourceLabel}
         >
           {healthStatusChildren}
         </LocalApprovalDock>
@@ -694,22 +736,23 @@ function ActiveConversationInteractionOverlay({
             !isQuestionForm && localQuestionOpen && shownQuestionRequest === nextQuestionRequest
           }
           questions={shownQuestionRequest.questions}
+          subtitle={sourceLabel}
         />
       ) : null}
       {showFallbackLoadingOrError && !collapsed && fallbackInteraction && fallbackInput ? (
-        <DockCardSurface
+        <InteractionCard
           avoidKeyboard={!isSheet}
           header={
             <DockHeader
-              collapsible
               onCollapse={() => setCollapsed(true)}
+              subtitle={sourceLabel}
               title={fallbackInteraction.title.trim() || t('remoteAgent.awaitingApproval')}
             />
           }
           onHeightChange={onHeightChange}
           testID="interaction-dock-loading"
         >
-          <View className="px-5 pb-2">
+          <InteractionCard.Body layout="status">
             {fallbackInput.isPending ? (
               <ContentState.Loading title={t('remoteAgent.loading')} />
             ) : (
@@ -718,8 +761,8 @@ function ActiveConversationInteractionOverlay({
                 title={t('remoteAgent.interactionUnavailable')}
               />
             )}
-          </View>
-        </DockCardSurface>
+          </InteractionCard.Body>
+        </InteractionCard>
       ) : null}
     </>
   );
@@ -748,9 +791,5 @@ function ActiveConversationInteractionOverlay({
 
   useLayoutEffect(() => () => onOverlayChange(INACTIVE_OVERLAY), [onOverlayChange]);
 
-  return (
-    <View className="absolute right-0 bottom-0 left-0 z-20" pointerEvents="box-none">
-      {activeDockNode}
-    </View>
-  );
+  return <InteractionCard.Overlay>{activeDockNode}</InteractionCard.Overlay>;
 }

@@ -1,7 +1,7 @@
 import { ContentState } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { Redirect, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import {
@@ -68,9 +68,9 @@ function ProviderModelAddScreenContent() {
     return (
       <>
         <ProviderModelAddHeader task={task} />
-        <View className="flex-1 justify-center px-6 py-10">
+        <StateRegion placement="fill" spacing="sheet">
           <ContentState.Loading title={t('settings.provider.loading')} />
-        </View>
+        </StateRegion>
       </>
     );
   }

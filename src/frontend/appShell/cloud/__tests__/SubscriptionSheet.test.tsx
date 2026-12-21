@@ -1,8 +1,8 @@
-import { BottomSheet } from '@cherrystudio/ui/components';
+import { Offer } from '@cherrystudio/ui/components';
 import { createInstance } from 'i18next';
-import type { ComponentProps, ReactNode } from 'react';
+import { type ComponentProps, type ReactNode, useLayoutEffect, useState } from 'react';
 import { I18nextProvider } from 'react-i18next';
-import { AppState, type AppStateStatus, Platform, Text } from 'react-native';
+import { AppState, type AppStateStatus, Platform, ScrollView, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import en from '@/frontend/i18n/locales/en-us.json';
@@ -16,6 +16,7 @@ import {
   CloudAlipayPurchaseSchema,
   CloudAlipayQuoteSchema,
   CloudModelSchema,
+  type CloudDefaultModelSwitch,
   type CloudState,
   type CloudStoreProvider,
   CloudWechatPurchaseSchema,
@@ -25,6 +26,7 @@ import {
 import { getNativeStoreBilling, type StoreProductInfo } from '../../../../../modules/store-billing';
 import { getNativeWechatPay, type NativeWechatPay } from '../../../../../modules/wechat-pay';
 import { storeMethods, storeMocks, storeState } from '../__fixtures__/storeBillingFixtures';
+import { CloudSubscriptionRoute } from '../CloudSubscriptionRoute';
 import { CloudSubscriptionSheetHost } from '../CloudSubscriptionSheetHost';
 import type { CloudPlanSummary, CloudSubscriptionSummary } from '../cloudSubscriptionSummary';
 import { resetStoreBillingRuntimeState } from '../storeBillingClient';
@@ -40,6 +42,26 @@ const {
 
 const mockRouterPush = jest.fn();
 const mockRouterSetParams = jest.fn();
+const mockRouterReplace = jest.fn();
+const mockRouterBack = jest.fn();
+const mockCanGoBack = jest.fn();
+const mockRouter = {
+  back: mockRouterBack,
+  canGoBack: mockCanGoBack,
+  push: mockRouterPush,
+  replace: mockRouterReplace,
+  setParams: mockRouterSetParams,
+};
+let mockBeforeRemove: (() => void) | undefined;
+const mockNavigation = {
+  addListener: jest.fn((_event: string, listener: () => void) => {
+    mockBeforeRemove = listener;
+    return () => {
+      mockBeforeRemove = undefined;
+    };
+  }),
+  isFocused: () => mockPathname === '/subscription',
+};
 let mockPathname = '/settings';
 let mockGlobalSearchParams: Record<string, string | string[] | undefined> = {};
 let mockSegments: string[] = ['settings'];
@@ -59,9 +81,7 @@ jest.mock('@cherrystudio/ui/haptics', () => ({
     warning: jest.fn(),
   },
 }));
-jest.mock('@/frontend/hooks/useThemeColor', () => ({
-  useThemeColor: () => '#111111',
-}));
+jest.mock('uniwind', () => ({ useCSSVariable: (tokens: string[]) => tokens.map(() => '#111111') }));
 jest.mock('@/frontend/hooks/useCloud', () => ({
   useCloud: () => ({ cloud: mockStore.cloud, state: mockSnapshot }),
 }));
@@ -69,31 +89,44 @@ jest.mock('@/frontend/appShell/account', () => ({
   ...jest.requireActual('@/frontend/appShell/account/accountRoute'),
   useAccount: () => ({ state: mockAccount }),
 }));
-jest.mock('@/frontend/appShell/privacy', () =>
-  jest.requireActual('@/frontend/appShell/privacy/privacyPolicy'),
-);
 jest.mock('@/frontend/utils/openExternalUrl', () => ({
   openAlipayAppUrl: jest.fn(),
   openExternalUrl: jest.fn(),
   openSystemBrowserUrl: jest.fn(),
 }));
 jest.mock('expo-router', () => ({
+  useFocusEffect: (callback: () => void) =>
+    jest.requireActual('react').useEffect(callback, [callback]),
   useGlobalSearchParams: () => mockGlobalSearchParams,
+  useNavigation: () => mockNavigation,
   usePathname: () => mockPathname,
-  useRouter: () => ({ push: mockRouterPush, setParams: mockRouterSetParams }),
+  useRouter: () => mockRouter,
   useSegments: () => mockSegments,
 }));
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 34, left: 0 }),
 }));
+jest.mock('@cherrystudio/app-icons/icons/x', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/check', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/chevron-left', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/lock', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/refresh-cw', () => () => null);
-jest.mock('@/frontend/appShell/branding', () => ({ getAppLogo: () => undefined }));
 jest.mock('@/frontend/components/Avatar', () => ({ ModelAvatar: () => null }));
+jest.mock('@test/cherry-ui/bottom-sheet', () =>
+  jest.requireActual('@test/cherry-ui').forward('BottomSheet'),
+);
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
+jest.mock('@test/cherry-ui/image', () => jest.requireActual('@test/cherry-ui').forward('Image'));
+jest.mock('@test/cherry-ui/selection-indicator', () =>
+  jest.requireActual('@test/cherry-ui').forward('SelectionIndicator'),
+);
+jest.mock('@test/cherry-ui/spinner', () =>
+  jest.requireActual('@test/cherry-ui').forward('Spinner'),
+);
+
 jest.mock('@cherrystudio/ui/components', () => {
-  const { createElement } = jest.requireActual('react');
+  const { createElement, useLayoutEffect: useMockLayoutEffect } = jest.requireActual('react');
+  const { Text: NativeText } = jest.requireActual('react-native');
   const ContentState = {
     Loading: (props: object) => createElement('ContentStateLoading', props),
     Error: (props: object) => createElement('ContentStateError', props),
@@ -101,19 +134,49 @@ jest.mock('@cherrystudio/ui/components', () => {
     Icon: (props: object) => createElement('ContentStateIcon', props),
   };
   return {
+    Offer: jest.requireActual('@cherrystudio/ui/components').Offer,
+    Usage: jest.requireActual('@cherrystudio/ui/components').Usage,
+    Tabs: jest.requireActual('@cherrystudio/ui/components').Tabs,
+    Order: jest.requireActual('@cherrystudio/ui/components').Order,
+
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet: ({
       children,
+      closeAction,
       footer,
-      headerAction,
+      onClose,
+      onClosed,
+      onDismissStart,
       open,
       testID,
+      title,
     }: {
       children: ReactNode;
+      closeAction?: { accessibilityLabel: string };
       footer?: ReactNode;
-      headerAction?: ReactNode;
+      onClose: () => void;
+      onClosed?: () => void;
+      onDismissStart?: () => void;
       open: boolean;
       testID?: string;
-    }) => (open ? createElement('Sheet', { testID }, headerAction, children, footer) : null),
+      title?: string;
+    }) => {
+      useMockLayoutEffect(() => {
+        if (!open && !mockDeferBottomSheetClose) {
+          onClosed?.();
+        }
+      }, [onClosed, open]);
+      if (!open && !mockDeferBottomSheetClose) return null;
+      return createElement(
+        'BottomSheet',
+        { closeAction, onClose, onClosed, onDismissStart, open, testID, title },
+        title ? createElement(NativeText, { accessibilityRole: 'header' }, title) : null,
+        children,
+        footer,
+      );
+    },
     Button: Object.assign(
       ({ children, ...props }: { children: ReactNode }) => createElement('Button', props, children),
       { Label: ({ children }: { children: ReactNode }) => children },
@@ -121,6 +184,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     ContentState,
     Image: () => null,
     SelectionIndicator: () => null,
+    Spinner: (props: object) => createElement('Spinner', props),
     useToast: () => ({ toast: { show: mockShowToast } }),
   };
 });
@@ -154,9 +218,30 @@ const freeSummary: CloudSubscriptionSummary = {
   availablePaidPlans: [plusPlan],
   featuredAvailablePlan: plusPlan,
   activeQuotaWindows: [],
-  includedModels: [
-    CloudModelSchema.parse({ id: 'model-a', display_name: 'Model Alpha' }),
-    CloudModelSchema.parse({ id: 'model-b', display_name: 'Model Beta' }),
+  includedModels: [],
+  planAllowanceGroups: [
+    {
+      kind: 'CNY',
+      scale: 60_000_000,
+      hasRollingWindow: false,
+      models: [
+        {
+          id: 'model-a',
+          displayName: 'Model Alpha',
+          catalogModel: CloudModelSchema.parse({ id: 'model-a' }),
+          allowance: {
+            allocation_id: 'money',
+            measurement_kind: 'money',
+            currency: 'CNY',
+            limit_units: 1_000_000,
+            display_limit_units: 60_000_000,
+          },
+          displayUnits: 60_000_000,
+          ratio: 1,
+        },
+        { id: 'model-b', displayName: 'Model Beta' },
+      ],
+    },
   ],
   freeModels: [],
 };
@@ -170,7 +255,6 @@ const signedIn = {
 };
 let mockAccount = signedIn;
 const defaults = {
-  open: true,
   onClose: jest.fn(),
   request: null,
   summary: freeSummary,
@@ -180,14 +264,18 @@ let renderer: ReactTestRenderer;
 let mockStore: ReturnType<typeof storeMocks>;
 let mockSnapshot: CloudState;
 const mockShowToast = jest.fn();
+let mockDeferBottomSheetClose = false;
 
 beforeAll(async () => {
   await i18n.init({
     lng: 'en-US',
+    interpolation: { escapeValue: false },
     keySeparator: false,
     resources: { 'en-US': { translation: en }, 'zh-CN': { translation: zh } },
   });
 });
+
+beforeEach(() => mockCanGoBack.mockReturnValue(true));
 
 afterEach(() => {
   act(() => renderer.unmount());
@@ -198,9 +286,14 @@ afterEach(() => {
   mockGlobalSearchParams = {};
   mockSegments = ['settings'];
   mockRouterPush.mockReset();
+  mockRouterReplace.mockReset();
+  mockRouterBack.mockReset();
+  mockCanGoBack.mockReset();
+  mockNavigation.addListener.mockClear();
   mockRouterSetParams.mockReset();
   mockHapticsSuccess.mockReset();
   jest.mocked(getNativeWechatPay).mockReset().mockReturnValue(null);
+  mockDeferBottomSheetClose = false;
   jest.mocked(openExternalUrl).mockReset();
   jest.restoreAllMocks();
 });
@@ -216,6 +309,20 @@ function flattenText(children: unknown): string {
 
 function allTextStrings(root: ReactTestRenderer['root']): string[] {
   return root.findAllByType(Text).map(({ props }) => flattenText(props.children));
+}
+
+function flattenRenderedNode(node: unknown): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(flattenRenderedNode).join('');
+  if (node && typeof node === 'object' && 'children' in node) {
+    return flattenRenderedNode((node as { children?: unknown }).children);
+  }
+  return '';
+}
+
+function acceptAgreement(root: ReactTestRenderer['root']) {
+  const checkbox = root.findByProps({ testID: 'subscription-agreement-toggle' });
+  if (!checkbox.props.accessibilityState.checked) act(() => checkbox.props.onPress());
 }
 
 function sheet(overrides: Partial<ComponentProps<typeof SubscriptionSheet>>) {
@@ -239,17 +346,155 @@ test('shows live plan details and submits that plan through the default pill but
   const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
 
   expect(primary.props).toMatchObject({
-    children: 'Upgrade to Cherry Plus',
+    children: 'Subscribe · $9.99/mo',
     shape: 'pill',
     size: 'lg',
     variant: 'default',
   });
-  expect(root.findAllByType(Text).map(({ props }) => props.children)).toEqual(
-    expect.arrayContaining(['Monthly', '$9.99/mo', 'Model Alpha', 'Model Beta']),
+  const texts = root.findAllByType(Text).map(({ props }) => props.children);
+  expect(texts).toEqual(
+    expect.arrayContaining([
+      'Cherry Plus',
+      en['cloud.sheet.modelColumn'],
+      en['cloud.sheet.monthlyUsageLimits'],
+      'Model Alpha',
+      'Model Beta',
+      'Up to ¥60',
+      en['cloud.usage.sharedQuota'],
+    ]),
   );
+  expect(flattenRenderedNode(renderer.toJSON())).toContain(
+    'These are the equivalent limits when using only the corresponding model for the entire month, not separate allowances for each model (billed at official rates, view).',
+  );
+  const headers = root.findAllByProps({ accessibilityRole: 'header' });
+  expect(headers.map(({ props }) => flattenText(props.children))).toEqual(
+    expect.arrayContaining([en['cloud.subscription'], 'Cherry Plus']),
+  );
+  expect(texts.filter((item) => item === 'Cherry Plus')).toHaveLength(1);
+  expect(texts).not.toContain('$9.99/mo');
+  expect(texts).toContain(en['cloud.subscription']);
+  expect(texts).not.toContain(en['cloud.sheet.monthlyUsageColumn']);
 
+  expect(primary.props.disabled).toBe(true);
+  act(() => primary.props.onPress());
+  expect(onPrimaryAction).not.toHaveBeenCalled();
+  acceptAgreement(root);
+  expect(primary.props.disabled).toBe(false);
   act(() => primary.props.onPress());
   expect(onPrimaryAction).toHaveBeenCalledWith(plusPlan);
+});
+
+test('only the agreement checkbox can enable or revoke subscription consent', () => {
+  const root = renderSheet({ actionProps: { onPrimaryAction: jest.fn() } });
+  const checkbox = root.findByProps({ testID: 'subscription-agreement-toggle' });
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+
+  expect(checkbox.props).toMatchObject({
+    accessibilityRole: 'checkbox',
+    accessibilityLabel:
+      'I have read and agree to the Subscription Service Agreement (including auto-renewal rules).',
+    accessibilityState: { checked: false },
+  });
+  expect(checkbox.findAllByProps({ accessibilityRole: 'link' })).toHaveLength(0);
+  act(() => checkbox.props.onPress());
+  expect(primary.props.disabled).toBe(false);
+  act(() => checkbox.props.onPress());
+  expect(checkbox.props.accessibilityState.checked).toBe(false);
+  expect(primary.props.disabled).toBe(true);
+});
+
+test('shows a rolling request window and a bar scaled to the request group', () => {
+  const root = renderSheet({
+    summary: {
+      ...freeSummary,
+      planAllowanceGroups: [
+        {
+          kind: 'requests',
+          hasRollingWindow: true,
+          scale: 1_200,
+          models: [
+            {
+              id: 'rolling',
+              displayName: 'Rolling model',
+              allowance: {
+                allocation_id: 'requests',
+                measurement_kind: 'requests',
+                limit_units: 600,
+                window_type: 'rolling',
+                duration_seconds: 604_800,
+              },
+              displayUnits: 600,
+              ratio: 0.5,
+            },
+            {
+              id: 'monthly',
+              displayName: 'Monthly model',
+              allowance: {
+                allocation_id: 'requests',
+                measurement_kind: 'requests',
+                limit_units: 1_200,
+              },
+              displayUnits: 1_200,
+              ratio: 1,
+            },
+          ],
+        },
+      ],
+    },
+  });
+  expect(allTextStrings(root)).toEqual(
+    expect.arrayContaining([
+      en['cloud.sheet.singleModelUsageLimits'],
+      'Rolling 7-day limit',
+      '600 requests',
+      en['cloud.sheet.monthlyRequestsColumn'],
+      '1,200 requests',
+    ]),
+  );
+  expect(flattenRenderedNode(renderer.toJSON())).toContain(
+    'These are equivalents for using only one model in the rolling window. Shared amounts cannot be added together, and shorter limits may still apply (billed at official rates, view).',
+  );
+  expect(
+    root
+      .findAllByProps({ className: 'h-full rounded-full bg-brand' })
+      .some(({ props }) => props.style?.width === '50%'),
+  ).toBe(true);
+});
+
+test('highlights the highest allowance amount in brand red when tiers differ', () => {
+  const moneyAllowance = freeSummary.planAllowanceGroups[0].models[0].allowance!;
+  const root = renderSheet({
+    summary: {
+      ...freeSummary,
+      planAllowanceGroups: [
+        {
+          kind: 'CNY',
+          scale: 60_000_000,
+          hasRollingWindow: false,
+          models: [
+            {
+              id: 'top-model',
+              displayName: 'Top Model',
+              allowance: moneyAllowance,
+              displayUnits: 60_000_000,
+              ratio: 1,
+            },
+            {
+              id: 'base-model',
+              displayName: 'Base Model',
+              allowance: { ...moneyAllowance, display_limit_units: 30_000_000 },
+              displayUnits: 30_000_000,
+              ratio: 0.5,
+            },
+          ],
+        },
+      ],
+    },
+  });
+  const topAmount = root.findAllByType(Text).find(({ props }) => props.children === 'Up to ¥60')!;
+  const baseAmount = root.findAllByType(Text).find(({ props }) => props.children === 'Up to ¥30')!;
+  expect(topAmount.props.className).toContain('text-brand');
+  expect(baseAmount.props.className).toContain('text-muted-foreground');
 });
 
 test('names the locked model in the contextual subtitle', () => {
@@ -271,13 +516,14 @@ test('starts with the requested plan and switches the price and action to the se
   const plusTab = root.findByProps({ accessibilityLabel: 'Cherry Plus', accessibilityRole: 'tab' });
   const proTab = root.findByProps({ accessibilityLabel: 'Cherry Pro', accessibilityRole: 'tab' });
 
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
   expect(proTab.props.accessibilityState.selected).toBe(true);
-  expect(root.findAllByType(Text).map(({ props }) => props.children)).toContain('CN¥19.99/mo');
+  expect(primary.props.children).toBe('Subscribe · CN¥19.99/mo');
   act(() => plusTab.props.onPress());
   expect(plusTab.props.accessibilityState.selected).toBe(true);
-  expect(root.findAllByType(Text).map(({ props }) => props.children)).toContain('$9.99/mo');
+  expect(primary.props.children).toBe('Subscribe · $9.99/mo');
 
-  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  acceptAgreement(root);
   act(() => primary.props.onPress());
   expect(onPrimaryAction).toHaveBeenCalledWith(plusPlan);
 });
@@ -295,6 +541,7 @@ test('shows the localized cloud.billing.subscribeWeb button without an external-
 
   expect(primary.props.children).toBe(en['cloud.billing.subscribeWeb']);
   expect(primary.props.icon).toBeUndefined();
+  acceptAgreement(root);
   act(() => primary.props.onPress());
   expect(onPrimaryAction).toHaveBeenCalledWith(plusPlan);
 });
@@ -310,7 +557,7 @@ test('updates the billing action presentation when the selected plan changes', (
   const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
   const proTab = root.findByProps({ accessibilityLabel: 'Cherry Pro', accessibilityRole: 'tab' });
 
-  expect(primary.props.children).toBe('Upgrade to Cherry Plus');
+  expect(primary.props.children).toBe('Subscribe · $9.99/mo');
   expect(primary.props.icon).toBeUndefined();
 
   act(() => proTab.props.onPress());
@@ -341,15 +588,16 @@ test('shows the active plan and merges footnote with privacy policy hyperlink', 
   expect(allTextStrings(root)).toEqual(
     expect.arrayContaining([
       `Active · Expires ${date}`,
-      en['cloud.sheet.currentPlan'],
+      plusPlan.display_name,
       '$9.99/mo',
-      `${en['cloud.billing.managePlatformNote']} · ${en['cloud.sheet.privacyPolicy']}`,
+      `${en['cloud.billing.managePlatformNote']} · ${en['cloud.sheet.subscriptionServiceAgreement']}`,
     ]),
   );
   expect(root.findAllByProps({ testID: 'subscription-sheet-restore' })).toHaveLength(0);
 
   const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
   expect(primary.props.children).toBe('Manage subscription');
+  expect(root.findAllByProps({ testID: 'subscription-agreement-toggle' })).toHaveLength(0);
   act(() => primary.props.onPress());
   expect(onPrimaryAction).toHaveBeenCalledWith(plusPlan);
 });
@@ -368,23 +616,19 @@ test('shows restore and legal links for unsubscribed store sheets', () => {
   act(() => restore.props.onPress());
   expect(onRestore).toHaveBeenCalledTimes(1);
 
-  const privacyLink = root.findByProps({
-    accessibilityRole: 'link',
-    children: en['cloud.sheet.privacyPolicy'],
-  });
-  act(() => privacyLink.props.onPress());
+  const links = root.findAllByType(Text).filter(({ props }) => props.accessibilityRole === 'link');
+  const agreementLink = links.find(
+    ({ props }) =>
+      flattenText(props.children) ===
+      'Subscription Service Agreement (including auto-renewal rules)',
+  )!;
+  act(() => agreementLink.props.onPress());
   expect(openExternalUrl).toHaveBeenCalledWith(
-    'https://cherryai.com.cn/docs/en/about/privacypolicy/',
+    'https://cherryai.com.cn/legal/cherrystudio/subscription-terms',
   );
-
-  const termsLink = root.findByProps({
-    accessibilityRole: 'link',
-    children: en['cloud.sheet.termsOfUse'],
-  });
-  act(() => termsLink.props.onPress());
-  expect(openExternalUrl).toHaveBeenCalledWith(
-    'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/',
-  );
+  expect(
+    root.findByProps({ testID: 'subscription-agreement-toggle' }).props.accessibilityState.checked,
+  ).toBe(false);
 });
 
 test('shows the web management footnote without an external icon for an active APK subscription', () => {
@@ -392,11 +636,12 @@ test('shows the web management footnote without an external icon for an active A
     summary: { ...freeSummary, isSubscribed: true, activePlan: plusPlan },
     actionProps: {
       legalFootnote: i18n.t('cloud.billing.manageWebNote'),
+      onPrimaryAction: jest.fn(),
     },
   });
 
   expect(allTextStrings(root)).toContain(
-    `${en['cloud.billing.manageWebNote']} · ${en['cloud.sheet.privacyPolicy']}`,
+    `${en['cloud.billing.manageWebNote']} · ${en['cloud.sheet.subscriptionServiceAgreement']}`,
   );
   expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.icon).toBeUndefined();
   expect(root.findAllByProps({ testID: 'subscription-sheet-restore' })).toHaveLength(0);
@@ -433,20 +678,17 @@ test('renders a store-supplied price and dynamic metadata without hardcoded mark
     summary: { ...freeSummary, availablePaidPlans: [storePlan], featuredAvailablePlan: storePlan },
     actionProps: {
       priceOverrideLabel: '€8.49/mo',
-      storeIntervalLabel: 'Monthly',
       storeDescription: 'Play Console description',
     },
   });
   const text = root.findAllByType(Text).map(({ props }) => props.children);
   expect(text).toEqual(
-    expect.arrayContaining([
-      'Monthly',
-      'Play Console description',
-      '€8.49/mo',
-      'Model Alpha',
-      'Model Beta',
-    ]),
+    expect.arrayContaining(['Play Console description', 'Model Alpha', 'Model Beta']),
   );
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
+    'Subscribe · €8.49/mo',
+  );
+  expect(text).not.toContain('€8.49/mo');
   expect(text).not.toContain('Pricing unavailable');
   expect(text).not.toContain('Higher cloud quotas');
   expect(text).not.toContain('Key benefits');
@@ -460,10 +702,10 @@ test('shows the subscribed plan without a management button when its link is una
     },
   });
   expect(root.findAllByProps({ testID: 'subscription-sheet-primary-cta' })).toHaveLength(0);
-  expect(allTextStrings(root)).toContain(en['cloud.sheet.currentPlan']);
+  expect(allTextStrings(root)).toContain(plusPlan.display_name);
 });
 
-test('renders Option A inline/stacked badge, subtitle priority, plain-text highlights, and hides marketing copy when subscribed', () => {
+test('renders localized badges and plain-text highlights with a contextual subtitle or active status', () => {
   const shortBadgePlan: CloudPlanSummary = {
     ...plusPlan,
     models: [{ id: 'model-alpha' }],
@@ -483,14 +725,10 @@ test('renders Option A inline/stacked badge, subtitle priority, plain-text highl
       featuredAvailablePlan: shortBadgePlan,
     },
   });
-  expect(root.findByProps({ testID: 'subscription-sheet-inline-badge' }).props.children).toBe(
-    'Popular',
-  );
-  expect(root.findAllByProps({ testID: 'subscription-sheet-stacked-badge' })).toHaveLength(0);
+  expect(allTextStrings(root)).toContain('Popular');
   const text = allTextStrings(root);
-  expect(text).toEqual(
-    expect.arrayContaining(['For everyday use', 'Line 1', 'Plain <b>HTML</b> literal', 'Line 6']),
-  );
+  expect(text).toEqual(expect.arrayContaining(['Line 1', 'Plain <b>HTML</b> literal', 'Line 6']));
+  expect(text).not.toContain('For everyday use');
 
   const lockedModelRoot = renderSheet({
     request: { source: 'usage', modelName: 'Model Alpha', modelId: 'model-alpha' },
@@ -502,7 +740,6 @@ test('renders Option A inline/stacked badge, subtitle priority, plain-text highl
   });
   const lockedText = allTextStrings(lockedModelRoot);
   expect(lockedText).toContain('Unlock premium cloud models like Model Alpha.');
-  expect(lockedText).not.toContain('For everyday use');
 
   act(() =>
     renderer.update(
@@ -516,7 +753,7 @@ test('renders Option A inline/stacked badge, subtitle priority, plain-text highl
       }),
     ),
   );
-  expect(allTextStrings(lockedModelRoot)).toContain('For everyday use');
+  expect(allTextStrings(lockedModelRoot)).not.toContain('For everyday use');
   expect(allTextStrings(lockedModelRoot)).not.toContain(
     'Unlock premium cloud models like Model Beta.',
   );
@@ -532,10 +769,7 @@ test('renders Option A inline/stacked badge, subtitle priority, plain-text highl
       featuredAvailablePlan: longBadgePlan,
     },
   });
-  expect(longRoot.findAllByProps({ testID: 'subscription-sheet-inline-badge' })).toHaveLength(0);
-  expect(longRoot.findByProps({ testID: 'subscription-sheet-stacked-badge' }).props.children).toBe(
-    'Very long badge label over ten',
-  );
+  expect(allTextStrings(longRoot)).toContain('Very long badge label over ten');
 
   const subscribedRoot = renderSheet({
     summary: {
@@ -546,11 +780,9 @@ test('renders Option A inline/stacked badge, subtitle priority, plain-text highl
       featuredAvailablePlan: shortBadgePlan,
     },
   });
-  expect(subscribedRoot.findAllByProps({ testID: 'subscription-sheet-inline-badge' })).toHaveLength(
-    0,
-  );
+  expect(allTextStrings(subscribedRoot)).toContain(en['cloud.sheet.activeStatus']);
   expect(allTextStrings(subscribedRoot)).not.toContain('For everyday use');
-  expect(allTextStrings(subscribedRoot)).not.toContain('Line 1');
+  expect(allTextStrings(subscribedRoot)).toContain('Line 1');
 });
 
 const localPrice: StoreProductInfo = { productId: 'store-plus', displayPrice: '8,49 €' };
@@ -576,18 +808,65 @@ function setupHost(provider: CloudStoreProvider = 'app_store') {
   openSubscriptionSheet({ source: 'settings' });
 }
 
+function SubscriptionHost() {
+  const [, setRevision] = useState(0);
+  useLayoutEffect(() => {
+    let previousPath = mockPathname;
+    const moveTo = (pathname: string) => {
+      if (mockPathname === '/subscription') mockBeforeRemove?.();
+      mockPathname = pathname;
+      setRevision((revision) => revision + 1);
+    };
+    mockRouterPush.mockImplementation((href) => {
+      if (href !== '/subscription') return;
+      previousPath = mockPathname;
+      moveTo('/subscription');
+    });
+    mockRouterBack.mockImplementation(() => moveTo(previousPath));
+    mockRouterReplace.mockImplementation((href) =>
+      moveTo(typeof href === 'string' ? href : href.pathname),
+    );
+  }, []);
+
+  return (
+    <>
+      <CloudSubscriptionSheetHost />
+      {mockPathname === '/subscription' ? <CloudSubscriptionRoute /> : null}
+    </>
+  );
+}
+
 async function renderHost() {
   await act(async () => {
     renderer = create(
       <I18nextProvider i18n={i18n}>
-        <CloudSubscriptionSheetHost />
+        <SubscriptionHost />
       </I18nextProvider>,
     );
   });
   return renderer.root;
 }
 
-test('mounts the sheet only for an open request and keeps it mounted until dismissal settles', async () => {
+test('shows one non-blocking toast when activation switches the default model', async () => {
+  setupHost();
+  closeSubscriptionSheet();
+  let notify: ((model: CloudDefaultModelSwitch) => void) | undefined;
+  const subscribeDefaultModelSwitch = (listener: typeof notify) => {
+    notify = listener;
+    return () => {
+      notify = undefined;
+    };
+  };
+  Object.assign(mockStore.cloud, { subscribeDefaultModelSwitch });
+  const root = await renderHost();
+  expect(mockShowToast).not.toHaveBeenCalled();
+  act(() => notify?.({ modelId: 'paid', modelName: 'Plus Model' }));
+  expect(mockShowToast).toHaveBeenCalledTimes(1);
+  expect(mockShowToast).toHaveBeenCalledWith({ label: 'Switched default model to Plus Model' });
+  expect(root.findAllByType(SubscriptionSheet)).toHaveLength(0);
+});
+
+test('pushes the subscription route once and clears the request when leaving it', async () => {
   setupHost();
   closeSubscriptionSheet();
   simulateAppReturn();
@@ -596,37 +875,289 @@ test('mounts the sheet only for an open request and keeps it mounted until dismi
   const listenerRegistrations = jest.mocked(AppState.addEventListener).mock.calls.length;
 
   await act(async () => openSubscriptionSheet({ source: 'settings' }));
-  expect(root.findByType(SubscriptionSheet).props.open).toBe(true);
+  expect(mockRouterPush).toHaveBeenCalledTimes(1);
+  expect(mockRouterPush).toHaveBeenCalledWith('/subscription');
+  expect(root.findByType(SubscriptionSheet)).toBeTruthy();
+  acceptAgreement(root);
+  await act(async () => openSubscriptionSheet({ source: 'usage' }));
+  expect(mockRouterPush).toHaveBeenCalledTimes(1);
+  expect(
+    root.findAllByProps({ testID: 'subscription-agreement-toggle' })[0].props.accessibilityState
+      .checked,
+  ).toBe(false);
 
-  act(closeSubscriptionSheet);
-  expect(root.findByType(SubscriptionSheet).props.open).toBe(false);
-  act(() => root.findByType(BottomSheet).props.onClosed());
+  act(() => mockRouterBack());
+  expect(getSubscriptionSheetState().open).toBe(false);
   expect(root.findAllByType(SubscriptionSheet)).toHaveLength(0);
   expect(AppState.addEventListener).toHaveBeenCalledTimes(listenerRegistrations);
+});
+
+test('replaces a direct entry without an active request when there is no back history', async () => {
+  setupHost();
+  closeSubscriptionSheet();
+  mockCanGoBack.mockReturnValue(false);
+  mockPathname = '/subscription';
+  await renderHost();
+  expect(mockRouterReplace).toHaveBeenCalledWith('/');
+  expect(getSubscriptionSheetState().open).toBe(false);
+});
+
+async function updateHost() {
+  await act(async () =>
+    renderer.update(
+      <I18nextProvider i18n={i18n}>
+        <SubscriptionHost />
+      </I18nextProvider>,
+    ),
+  );
+}
+
+test('switches an open page to guest preview on sign-out without auto-opening login', async () => {
+  setupHost();
+  const root = await renderHost();
+  expect(root.findAllByType(SubscriptionSheet)).toHaveLength(1);
+
+  mockAccount = { ...signedIn, isSignedIn: false };
+  mockSnapshot = { ...mockSnapshot, phase: 'signed_out', guestCatalog: 'ready', account: null };
+  await updateHost();
+
+  expect(getSubscriptionSheetState().open).toBe(true);
+  expect(root.findAllByType(SubscriptionSheet)).toHaveLength(1);
+  expect(mockRouterBack).not.toHaveBeenCalled();
+  expect(mockRouterPush).toHaveBeenCalledTimes(1);
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
+    'Subscribe to Cherry Plus',
+  );
+});
+
+test('loads localized App Store prices while signed out without flashing backend pricing', async () => {
+  setupHost('app_store');
+  mockAccount = { ...signedIn, isSignedIn: false };
+  mockSnapshot = {
+    ...mockSnapshot,
+    phase: 'signed_out',
+    guestCatalog: 'ready',
+    account: null,
+    billing: undefined,
+    plans: {
+      measured_at: '2026-01-01T00:00:00Z',
+      available_plans: [
+        {
+          ...plusPlan,
+          app_store_product_ids: ['plus.month', 'plus.fallback'],
+        },
+        {
+          ...proPlan,
+          app_store_product_ids: ['pro.month'],
+        },
+      ],
+      entitlements: [],
+    },
+  };
+  const prices = Promise.withResolvers<StoreProductInfo[]>();
+  mockStore.native.getProducts.mockReturnValueOnce(prices.promise);
+
+  const root = await renderHost();
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  expect(primary.props.loading).toBe(true);
+  expect(primary.props.disabled).toBe(true);
+  expect(primary.props.children).toBe('Subscribe to Cherry Plus');
+  expect(allTextStrings(root)).not.toContain('$9.99/mo');
+  expect(mockStore.native.getProducts).toHaveBeenCalledWith([
+    { productId: 'plus.month' },
+    { productId: 'plus.fallback' },
+    { productId: 'pro.month' },
+  ]);
+
+  await act(async () =>
+    prices.resolve([
+      {
+        productId: 'plus.month',
+        displayPrice: '¥18',
+        billingPeriod: 'P1M',
+        description: 'Monthly Cherry Plus membership',
+      },
+      {
+        productId: 'pro.month',
+        displayPrice: '¥68',
+        billingPeriod: 'P1M',
+      },
+    ]),
+  );
+
+  expect(primary.props).toMatchObject({
+    loading: false,
+    disabled: true,
+    children: 'Subscribe · ¥18/mo',
+  });
+  expect(allTextStrings(root)).toContain('Monthly Cherry Plus membership');
+  acceptAgreement(root);
+  expect(primary.props.disabled).toBe(false);
+
+  // Reopening while signed out reuses the cached guest StoreKit prices within TTL.
+  act(closeSubscriptionSheet);
+  await act(async () => openSubscriptionSheet({ source: 'usage' }));
+  expect(mockStore.native.getProducts).toHaveBeenCalledTimes(1);
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
+    'Subscribe · ¥18/mo',
+  );
+
+  // Clicking subscribe routes to /login with agreed preserved, and sign-in switches to account mappings.
+  acceptAgreement(root);
+  mockRouterPush.mockClear();
+  act(() => root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress());
+  const pushed = mockRouterReplace.mock.calls[0][0] as { params: { returnTo: string } };
+  const token = new URLSearchParams(pushed.params.returnTo.split('?')[1]).get('subscriptionReturn');
+
+  mockStore.native.getProducts.mockResolvedValueOnce([
+    { productId: 'store-plus', displayPrice: '8,49 €', billingPeriod: 'P1M' },
+  ]);
+  mockPathname = '/login';
+  await updateHost();
+  mockAccount = signedIn;
+  mockPathname = '/settings';
+  mockGlobalSearchParams = { subscriptionReturn: token! };
+  mockSnapshot = {
+    ...storeState(),
+    distributionChannel: 'production-ios',
+    billing: storeMethods('app_store'),
+    phase: 'ready',
+    plans: mockSnapshot.plans,
+  };
+  await updateHost();
+
+  expect(mockStore.native.getProducts).toHaveBeenCalledTimes(2);
+  expect(mockStore.native.getProducts).toHaveBeenLastCalledWith([{ productId: 'store-plus' }]);
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
+    'Subscribe · 8,49 €/mo',
+  );
+});
+
+test('omits backend price and retries on foreground when signed-out App Store query fails', async () => {
+  setupHost('app_store');
+  const returnToApp = simulateAppReturn();
+  mockAccount = { ...signedIn, isSignedIn: false };
+  mockSnapshot = {
+    ...mockSnapshot,
+    phase: 'signed_out',
+    guestCatalog: 'ready',
+    account: null,
+    billing: undefined,
+    plans: {
+      measured_at: '2026-01-01T00:00:00Z',
+      available_plans: [{ ...plusPlan, app_store_product_ids: ['plus.month'] }],
+      entitlements: [],
+    },
+  };
+  mockStore.native.getProducts
+    .mockRejectedValueOnce(new Error('StoreKit unavailable'))
+    .mockResolvedValueOnce([
+      { productId: 'plus.month', displayPrice: '$7.99', billingPeriod: 'P1M' },
+    ]);
+
+  const root = await renderHost();
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  expect(primary.props).toMatchObject({
+    loading: false,
+    disabled: true,
+    children: 'Subscribe to Cherry Plus',
+  });
+  expect(allTextStrings(root)).not.toContain('$9.99/mo');
+
+  acceptAgreement(root);
+  expect(primary.props.disabled).toBe(false);
+
+  await act(async () => returnToApp());
+  expect(mockStore.native.getProducts).toHaveBeenCalledTimes(2);
+  expect(primary.props.children).toBe('Subscribe · $7.99/mo');
+});
+
+test('shows loading when reopening signed-out App Store view after an empty response and retries on foreground', async () => {
+  setupHost('app_store');
+  const returnToApp = simulateAppReturn();
+  mockAccount = { ...signedIn, isSignedIn: false };
+  mockSnapshot = {
+    ...mockSnapshot,
+    phase: 'signed_out',
+    guestCatalog: 'ready',
+    account: null,
+    billing: undefined,
+    plans: {
+      measured_at: '2026-01-01T00:00:00Z',
+      available_plans: [{ ...plusPlan, app_store_product_ids: ['plus.month'] }],
+      entitlements: [],
+    },
+  };
+  const retryPrices = Promise.withResolvers<StoreProductInfo[]>();
+  mockStore.native.getProducts.mockResolvedValueOnce([]).mockReturnValueOnce(retryPrices.promise);
+
+  const root = await renderHost();
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props).toMatchObject({
+    loading: false,
+    disabled: true,
+    children: 'Subscribe to Cherry Plus',
+  });
+  expect(allTextStrings(root)).not.toContain('$9.99/mo');
+
+  // Returning to foreground retries even when the prior StoreKit query returned [].
+  await act(async () => returnToApp());
+  expect(mockStore.native.getProducts).toHaveBeenCalledTimes(2);
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props).toMatchObject({
+    loading: true,
+    disabled: true,
+  });
+
+  await act(async () => retryPrices.resolve([]));
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props).toMatchObject({
+    loading: false,
+    disabled: true,
+    children: 'Subscribe to Cherry Plus',
+  });
+
+  // Closing and reopening shows loading while re-querying instead of skipping loading on stale empty cache.
+  const reopenPrices = Promise.withResolvers<StoreProductInfo[]>();
+  mockStore.native.getProducts.mockReturnValueOnce(reopenPrices.promise);
+  act(closeSubscriptionSheet);
+  await act(async () => openSubscriptionSheet({ source: 'usage' }));
+  expect(mockStore.native.getProducts).toHaveBeenCalledTimes(3);
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props).toMatchObject({
+    loading: true,
+    disabled: true,
+    children: 'Subscribe to Cherry Plus',
+  });
+  expect(allTextStrings(root)).not.toContain('$9.99/mo');
+
+  await act(async () =>
+    reopenPrices.resolve([{ productId: 'plus.month', displayPrice: '¥18', billingPeriod: 'P1M' }]),
+  );
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props).toMatchObject({
+    loading: false,
+    disabled: true,
+    children: 'Subscribe · ¥18/mo',
+  });
 });
 
 test('retains loaded store prices across dismissal and refetches for a different account', async () => {
   setupHost();
   mockStore.native.getProducts.mockResolvedValueOnce([localPrice]);
   const root = await renderHost();
-  expect(allTextStrings(root)).toContain(localPrice.displayPrice);
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
+    `Subscribe · ${localPrice.displayPrice}`,
+  );
 
   act(closeSubscriptionSheet);
-  act(() => root.findByType(BottomSheet).props.onClosed());
   await act(async () => openSubscriptionSheet({ source: 'usage' }));
-  expect(allTextStrings(root)).toContain(localPrice.displayPrice);
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
+    `Subscribe · ${localPrice.displayPrice}`,
+  );
   expect(mockStore.native.getProducts).toHaveBeenCalledTimes(1);
 
   mockSnapshot = { ...mockSnapshot, account: storeState('other').account };
-  await act(async () => {
-    renderer.update(
-      <I18nextProvider i18n={i18n}>
-        <CloudSubscriptionSheetHost />
-      </I18nextProvider>,
-    );
-  });
+  await updateHost();
   expect(mockStore.native.getProducts).toHaveBeenCalledTimes(2);
-  expect(allTextStrings(root)).not.toContain(localPrice.displayPrice);
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
+    'Subscribe to Cherry Plus',
+  );
 });
 
 test.each(['incomplete', 'stale'] as const)(
@@ -657,18 +1188,23 @@ test.each(['incomplete', 'stale'] as const)(
       .mockResolvedValueOnce([localPrice])
       .mockReturnValueOnce(prices.promise);
     const root = await renderHost();
-    expect(allTextStrings(root)).toContain(localPrice.displayPrice);
+    expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
+      `Subscribe · ${localPrice.displayPrice}`,
+    );
 
     act(closeSubscriptionSheet);
-    act(() => root.findByType(BottomSheet).props.onClosed());
     if (cacheState === 'stale') clock.mockReturnValue(now + 60_000);
     await act(async () => openSubscriptionSheet({ source: 'usage' }));
     expect(mockStore.native.getProducts).toHaveBeenCalledTimes(2);
-    expect(allTextStrings(root)).toContain(localPrice.displayPrice);
+    expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
+      `Subscribe · ${localPrice.displayPrice}`,
+    );
     expect(allTextStrings(root)).not.toContain(en['cloud.billing.loadingStoreProducts']);
 
     await act(async () => prices.resolve([{ ...localPrice, displayPrice: '9,49 €' }]));
-    expect(allTextStrings(root)).toContain('9,49 €');
+    expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
+      'Subscribe · 9,49 €',
+    );
     expect(mockStore.native.getProducts).toHaveBeenCalledTimes(2);
   },
 );
@@ -685,10 +1221,12 @@ test('loads localized store pricing and allows a plan with web purchasing disabl
   );
   await act(async () => prices.resolve([localPrice]));
   expect(mockStore.native.getProducts).toHaveBeenCalledWith([{ productId: 'store-plus' }]);
-  expect(primary.props).toMatchObject({ disabled: false, children: 'Upgrade to Cherry Plus' });
+  expect(primary.props).toMatchObject({ disabled: true, children: 'Subscribe · 8,49 €' });
+  acceptAgreement(root);
+  expect(primary.props.disabled).toBe(false);
   expect(primary.props.icon).toBeUndefined();
   const labels = root.findAllByType(Text).map(({ props }) => props.children);
-  expect(labels).toContain('8,49 €');
+  expect(labels).not.toContain('8,49 €');
   expect(labels).not.toContain('$9.99/mo');
 
   await act(async () => primary.props.onPress());
@@ -729,8 +1267,10 @@ test.each(['retry button', 'foreground'] as const)(
     });
     expect(mockStore.native.getProducts).toHaveBeenCalledTimes(2);
     expect(mockStore.native.purchase).not.toHaveBeenCalled();
-    expect(primary.props).toMatchObject({ children: 'Upgrade to Cherry Plus', disabled: false });
-    expect(allTextStrings(root)).toContain(localPrice.displayPrice);
+    expect(primary.props).toMatchObject({
+      children: `Subscribe · ${localPrice.displayPrice}`,
+      disabled: true,
+    });
   },
 );
 
@@ -761,13 +1301,12 @@ test('discards a store price that resolves after the sheet closes', async () => 
   mockStore.native.getProducts.mockReturnValueOnce(previousPrices.promise);
   const root = await renderHost();
   act(closeSubscriptionSheet);
-  act(() => root.findByType(BottomSheet).props.onClosed());
   await act(async () => previousPrices.resolve([localPrice]));
   await act(async () => openSubscriptionSheet({ source: 'settings' }));
   expect(mockStore.native.getProducts).toHaveBeenCalledTimes(2);
   expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.disabled).toBe(true);
-  expect(root.findAllByType(Text).map(({ props }) => props.children)).not.toContain(
-    localPrice.displayPrice,
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
+    'Subscribe to Cherry Plus',
   );
 });
 
@@ -787,6 +1326,7 @@ test.each([
     });
     const root = await renderHost();
     const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+    acceptAgreement(root);
     await act(async () => primary.props.onPress());
     if (toast) expect(mockShowToast).toHaveBeenCalledWith(toast);
     else expect(mockShowToast).not.toHaveBeenCalled();
@@ -807,14 +1347,16 @@ test('uses the mapped Play base plan and dynamic store metadata when multiple of
   ]);
   const root = await renderHost();
   const labels = root.findAllByType(Text).map(({ props }) => props.children);
-  expect(labels).toEqual(
-    expect.arrayContaining(['8,49 €/mo', 'Monthly', 'Play Store monthly tier']),
-  );
+  expect(labels).toContain('Play Store monthly tier');
   expect(labels).not.toContain('99,90 €');
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
+    'Subscribe · 8,49 €/mo',
+  );
   expect(mockStore.native.getProducts).toHaveBeenCalledWith([
     { productId: 'store-plus', basePlanId: 'monthly' },
   ]);
 
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
@@ -838,17 +1380,15 @@ test('uses unified native SubscriptionSheet + StoreKit 2 purchase on iOS and kee
 
   const root = await renderHost();
   const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
-  expect(primary.props.children).toBe('Upgrade to Cherry Plus');
+  expect(primary.props.children).toBe('Subscribe · ¥19.90/mo');
   expect(allTextStrings(root)).toEqual(
     expect.arrayContaining([
-      'Monthly',
-      '¥19.90/mo',
       en['cloud.sheet.restorePurchases'],
-      en['cloud.sheet.privacyPolicy'],
-      en['cloud.sheet.termsOfUse'],
+      'Subscription Service Agreement (including auto-renewal rules)',
     ]),
   );
 
+  acceptAgreement(root);
   await act(async () => primary.props.onPress());
   expect(mockStore.native.purchase).toHaveBeenCalledWith(
     expect.objectContaining({ productId: 'store-plus' }),
@@ -869,6 +1409,7 @@ test('uses unified native SubscriptionSheet + StoreKit 2 purchase on iOS and kee
   };
   await act(async () => openSubscriptionSheet({ source: 'settings' }));
   expect(showManageSubscriptions).toHaveBeenCalledTimes(1);
+  expect(mockRouterPush).toHaveBeenCalledTimes(1);
   expect(getSubscriptionSheetState().open).toBe(false);
 });
 
@@ -891,16 +1432,11 @@ test('updates in place after an iOS purchase without auto-opening Manage Subscri
   });
 
   const root = await renderHost();
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
-  await act(async () => {
-    renderer.update(
-      <I18nextProvider i18n={i18n}>
-        <CloudSubscriptionSheetHost />
-      </I18nextProvider>,
-    );
-  });
+  await updateHost();
 
   expect(showManageSubscriptions).not.toHaveBeenCalled();
   expect(openSystemBrowserUrl).not.toHaveBeenCalled();
@@ -910,54 +1446,83 @@ test('updates in place after an iOS purchase without auto-opening Manage Subscri
   );
 
   act(closeSubscriptionSheet);
-  act(() => root.findByType(BottomSheet).props.onClosed());
   await act(async () => openSubscriptionSheet({ source: 'settings' }));
   expect(showManageSubscriptions).toHaveBeenCalledTimes(1);
   expect(getSubscriptionSheetState().open).toBe(false);
   expect(root.findAllByType(SubscriptionSheet)).toHaveLength(0);
 });
 
-test('redirects signed-out users directly to /login and auto-resumes once after sign-in', async () => {
+test('opens /subscription directly while signed out, shows public plan details, and resumes after sign-in', async () => {
   setupHost('google_play');
   mockAccount = { ...signedIn, isSignedIn: false };
-  mockSnapshot = { ...mockSnapshot, phase: 'signed_out', account: null };
+  mockSnapshot = {
+    ...mockSnapshot,
+    phase: 'signed_out',
+    guestCatalog: 'ready',
+    account: null,
+  };
 
   const root = await renderHost();
+  expect(getSubscriptionSheetState()).toEqual({ open: true, request: { source: 'settings' } });
+  expect(mockRouterPush).toHaveBeenCalledWith('/subscription');
+  expect(root.findByType(SubscriptionSheet)).toBeTruthy();
+
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  expect(primary.props.children).toBe('Subscribe · $9.99/mo');
+  expect(primary.props.disabled).toBe(true);
+  acceptAgreement(root);
+  expect(primary.props.disabled).toBe(false);
+
+  mockRouterPush.mockClear();
+  act(() => primary.props.onPress());
   expect(getSubscriptionSheetState().open).toBe(false);
-  expect(root.findAllByType(SubscriptionSheet)).toHaveLength(0);
-  expect(mockRouterPush).toHaveBeenCalledTimes(1);
-  const pushed = mockRouterPush.mock.calls[0][0] as {
+  expect(mockRouterReplace).toHaveBeenCalledTimes(1);
+  const pushed = mockRouterReplace.mock.calls[0][0] as {
     pathname: string;
-    params: { returnTo: string; cancelTo: string };
+    params: { purpose: string; returnTo: string; cancelTo: string };
   };
-  expect(pushed.pathname).toBe('/login');
-  expect(pushed.params.cancelTo).toBe('/settings');
+  expect(pushed).toMatchObject({
+    pathname: '/login',
+    params: { purpose: 'sign-in', cancelTo: '/settings' },
+  });
   const token = new URLSearchParams(pushed.params.returnTo.split('?')[1]).get('subscriptionReturn');
   expect(token).toBeTruthy();
 
   // Simulate moving to /login then returning signed in with token.
+  mockStore.native.getProducts.mockResolvedValue([
+    {
+      productId: 'store-plus',
+      basePlanId: 'monthly',
+      displayPrice: '$9.99',
+      billingPeriod: 'P1M',
+    },
+  ]);
   mockPathname = '/login';
-  await act(async () => {
-    renderer.update(
-      <I18nextProvider i18n={i18n}>
-        <CloudSubscriptionSheetHost />
-      </I18nextProvider>,
-    );
-  });
+  await updateHost();
   mockAccount = signedIn;
   mockPathname = '/settings';
   mockGlobalSearchParams = { subscriptionReturn: token! };
-  mockSnapshot = { ...storeState(), phase: 'ready', plans: mockSnapshot.plans };
-  await act(async () => {
-    renderer.update(
-      <I18nextProvider i18n={i18n}>
-        <CloudSubscriptionSheetHost />
-      </I18nextProvider>,
-    );
-  });
+  mockSnapshot = {
+    ...mockSnapshot,
+    ...storeState(),
+    phase: 'ready',
+    plans: mockSnapshot.plans,
+  };
+  await updateHost();
 
-  expect(getSubscriptionSheetState()).toEqual({ open: true, request: { source: 'settings' } });
+  expect(getSubscriptionSheetState()).toEqual({
+    open: true,
+    request: { source: 'settings', agreed: true },
+  });
+  expect(mockRouterPush).toHaveBeenCalledWith('/subscription');
   expect(mockRouterSetParams).toHaveBeenCalledWith({ subscriptionReturn: undefined });
+
+  mockPathname = '/subscription';
+  await updateHost();
+  expect(
+    root.findByProps({ testID: 'subscription-agreement-toggle' }).props.accessibilityState.checked,
+  ).toBe(true);
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.disabled).toBe(false);
 });
 
 test('re-sign-in returns to the current route and restores the subscription request', async () => {
@@ -973,7 +1538,7 @@ test('re-sign-in returns to the current route and restores the subscription requ
   act(() => primary.props.onPress());
   expect(getSubscriptionSheetState().open).toBe(false);
 
-  const pushed = mockRouterPush.mock.calls[0][0] as {
+  const pushed = mockRouterReplace.mock.calls[0][0] as {
     pathname: string;
     params: { cancelTo: string; purpose: string; returnTo: string };
   };
@@ -985,90 +1550,78 @@ test('re-sign-in returns to the current route and restores the subscription requ
   expect(path).toBe('/settings/usage');
   const token = new URLSearchParams(query).get('subscriptionReturn');
   expect(token).toBeTruthy();
+  mockPathname = '/settings/usage';
   mockGlobalSearchParams = { subscriptionReturn: token! };
   mockSnapshot = { ...mockSnapshot, phase: 'ready', accountIssue: undefined };
-  await act(async () =>
-    renderer.update(
-      <I18nextProvider i18n={i18n}>
-        <CloudSubscriptionSheetHost />
-      </I18nextProvider>,
-    ),
-  );
+  await updateHost();
   expect(getSubscriptionSheetState()).toEqual({ open: true, request });
 });
 
 test('clears pending subscription login return when signed-out user cancels /login', async () => {
   setupHost('google_play');
   mockAccount = { ...signedIn, isSignedIn: false };
-  mockSnapshot = { ...mockSnapshot, phase: 'signed_out', account: null };
+  mockSnapshot = { ...mockSnapshot, phase: 'signed_out', guestCatalog: 'ready', account: null };
 
-  await renderHost();
-  const pushed = mockRouterPush.mock.calls[0][0] as { params: { returnTo: string } };
+  const root = await renderHost();
+  acceptAgreement(root);
+  act(() => root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress());
+  const pushed = mockRouterReplace.mock.calls[0][0] as { params: { returnTo: string } };
   const token = new URLSearchParams(pushed.params.returnTo.split('?')[1]).get('subscriptionReturn');
 
   mockPathname = '/login';
-  await act(async () => {
-    renderer.update(
-      <I18nextProvider i18n={i18n}>
-        <CloudSubscriptionSheetHost />
-      </I18nextProvider>,
-    );
-  });
+  await updateHost();
   mockPathname = '/settings';
-  await act(async () => {
-    renderer.update(
-      <I18nextProvider i18n={i18n}>
-        <CloudSubscriptionSheetHost />
-      </I18nextProvider>,
-    );
-  });
+  await updateHost();
 
   mockAccount = signedIn;
   mockGlobalSearchParams = { subscriptionReturn: token! };
   mockSnapshot = { ...storeState(), phase: 'ready', plans: mockSnapshot.plans };
-  await act(async () => {
-    renderer.update(
-      <I18nextProvider i18n={i18n}>
-        <CloudSubscriptionSheetHost />
-      </I18nextProvider>,
-    );
-  });
+  await updateHost();
 
   expect(getSubscriptionSheetState().open).toBe(false);
 });
 
-test('navigates to /settings/usage when auto-resuming from settings for an already-subscribed account', async () => {
-  setupHost('google_play');
-  mockAccount = { ...signedIn, isSignedIn: false };
-  mockSnapshot = { ...mockSnapshot, phase: 'signed_out', account: null };
+test.each([
+  ['settings', '/settings/usage'],
+  ['sidebar', '/settings/usage'],
+  ['model_picker', '/subscription'],
+] as const)(
+  'resumes %s at %s after signing into an already-subscribed account',
+  async (source, destination) => {
+    setupHost('google_play');
+    openSubscriptionSheet({ source });
+    mockAccount = { ...signedIn, isSignedIn: false };
+    mockSnapshot = { ...mockSnapshot, phase: 'signed_out', guestCatalog: 'ready', account: null };
 
-  await renderHost();
-  const pushed = mockRouterPush.mock.calls[0][0] as { params: { returnTo: string } };
-  const token = new URLSearchParams(pushed.params.returnTo.split('?')[1]).get('subscriptionReturn');
-  mockRouterPush.mockClear();
-
-  mockAccount = signedIn;
-  mockGlobalSearchParams = { subscriptionReturn: token! };
-  mockSnapshot = {
-    ...storeState(),
-    phase: 'ready',
-    account: {
-      ...storeState().account!,
-      entitlements: [{ plan_id: 'plus', is_free: false, status: 'active', model_ids: [] }],
-    },
-    plans: mockSnapshot.plans,
-  };
-  await act(async () => {
-    renderer.update(
-      <I18nextProvider i18n={i18n}>
-        <CloudSubscriptionSheetHost />
-      </I18nextProvider>,
+    const root = await renderHost();
+    acceptAgreement(root);
+    act(() => root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress());
+    const pushed = mockRouterReplace.mock.calls[0][0] as { params: { returnTo: string } };
+    const token = new URLSearchParams(pushed.params.returnTo.split('?')[1]).get(
+      'subscriptionReturn',
     );
-  });
+    mockRouterPush.mockClear();
 
-  expect(mockRouterPush).toHaveBeenCalledWith('/settings/usage');
-  expect(getSubscriptionSheetState().open).toBe(false);
-});
+    mockPathname = '/login';
+    await updateHost();
+    mockAccount = signedIn;
+    mockPathname = '/settings';
+    mockGlobalSearchParams = { subscriptionReturn: token! };
+    mockSnapshot = {
+      ...storeState(),
+      phase: 'ready',
+      account: {
+        ...storeState().account!,
+        entitlements: [{ plan_id: 'plus', is_free: false, status: 'active', model_ids: [] }],
+      },
+      plans: mockSnapshot.plans,
+    };
+    await updateHost();
+
+    expect(mockRouterPush.mock.calls).toEqual([[destination]]);
+    expect(getSubscriptionSheetState().open).toBe(destination === '/subscription');
+  },
+);
 
 const alipayOrigin = 'https://cloud.example';
 const alipayQuote = CloudAlipayQuoteSchema.parse({
@@ -1166,7 +1719,7 @@ test('prioritizes native Alipay app checkout on APK and opens system browser fro
 
   const root = await renderHost();
   const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
-  expect(primary.props.children).toBe('Upgrade to Cherry Plus');
+  expect(primary.props.children).toBe('Subscribe · $9.99/mo');
   expect(primary.props.icon).toBeUndefined();
   expect(createWebCheckout).not.toHaveBeenCalled();
 
@@ -1245,10 +1798,22 @@ test('makes app Alipay primary, omits web link inside quote form, and requests f
   cloud.createAlipayPurchase.mockRejectedValueOnce({ status: 409, code: 'ALIPAY_QUOTE_EXPIRED' });
   const root = await renderHost();
   const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
-  expect(primary.props.children).toBe('Upgrade to Cherry Plus');
+  expect(primary.props.children).toBe('Subscribe · $9.99/mo');
+  expect(root.findByProps({ testID: 'subscription-page-close' })).toBeDefined();
+  expect(root.findAllByProps({ testID: 'alipay-checkout-sheet' })).toHaveLength(0);
+  acceptAgreement(root);
   await act(async () => primary.props.onPress());
-  expect(root.findAllByProps({ testID: 'subscription-sheet-secondary-cta' })).toHaveLength(0);
-  expect(allTextStrings(root)).not.toContain(en['cloud.billing.subscribeWeb']);
+  const checkoutSheet = root.findByProps({ testID: 'alipay-checkout-sheet' });
+  expect(checkoutSheet.findByType('BottomSheet').props).toMatchObject({
+    open: true,
+    title: en['cloud.billing.channelAlipayApp'],
+    closeAction: { accessibilityLabel: en['common.close'] },
+  });
+  expect(checkoutSheet.findAllByProps({ testID: 'alipay-checkout-back' })).toHaveLength(0);
+  expect(checkoutSheet.findAllByProps({ testID: 'subscription-sheet-secondary-cta' })).toHaveLength(
+    0,
+  );
+  expect(allTextStrings(checkoutSheet)).not.toContain(en['cloud.billing.subscribeWeb']);
   expect(root.findByProps({ testID: 'alipay-checkout-confirm' }).props.disabled).toBe(true);
   await act(async () =>
     root.findAllByProps({ testID: 'alipay-checkout-consent' })[0].props.onPress(),
@@ -1277,6 +1842,7 @@ test('enters awaiting-return panel after launching Alipay, checks purchase on ge
   });
   const root = await renderHost();
 
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
@@ -1318,6 +1884,7 @@ test('keeps single in-flight check across sheet dismissal or back navigation and
   const appLifecycle = simulateAppLifecycle();
   const root = await renderHost();
 
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
@@ -1339,9 +1906,11 @@ test('keeps single in-flight check across sheet dismissal or back navigation and
   await act(async () => slowLaunch.resolve('opened'));
   expect(allTextStrings(root)).toContain(en['cloud.alipay.checkingPayment']);
 
-  // Pressing Back mid-check hides the panel without cancelling or duplicating the single HTTP check.
-  await act(async () => root.findByProps({ testID: 'alipay-checkout-back' }).props.onPress());
+  // Dismissing the Alipay sheet mid-check hides the sheet without cancelling or duplicating the single HTTP check.
+  await act(async () => root.findByProps({ testID: 'alipay-checkout-sheet' }).props.onClose());
   expect(root.findAllByProps({ testID: 'alipay-checkout-awaiting-status' })).toHaveLength(0);
+  expect(root.findAllByProps({ testID: 'alipay-checkout-sheet' })).toHaveLength(0);
+  expect(root.findByProps({ testID: 'subscription-page-close' })).toBeDefined();
   await act(async () => {
     mockSnapshot = {
       ...mockSnapshot,
@@ -1365,6 +1934,7 @@ test('supports manual return check, reopening Alipay, and single-request backgro
   const returnToApp = simulateAppReturn();
   const root = await renderHost();
 
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
@@ -1388,8 +1958,15 @@ test('supports manual return check, reopening Alipay, and single-request backgro
   expect(root.findByProps({ testID: 'alipay-checkout-check-status' }).props.disabled).toBe(true);
   expect(cloud.checkAlipayPurchase).toHaveBeenCalledTimes(1);
 
-  await act(async () => root.findByType(BottomSheet).props.onClose());
-  act(() => root.findByType(BottomSheet).props.onClosed());
+  // Dismiss the covering checkout sheet first (Offer is inert underneath), then close the page.
+  await act(async () =>
+    root
+      .findByProps({ testID: 'alipay-checkout-sheet' })
+      .findByType('BottomSheet')
+      .props.onDismissStart(),
+  );
+  expect(root.findAllByProps({ testID: 'alipay-checkout-sheet' })).toHaveLength(0);
+  await act(async () => root.findByProps({ testID: 'subscription-page-close' }).props.onPress());
   expect(cloud.checkAlipayPurchase).toHaveBeenCalledTimes(1);
 
   await act(async () => {
@@ -1421,6 +1998,7 @@ test('supports manual return check, reopening Alipay, and single-request backgro
     },
   };
   await act(async () => openSubscriptionSheet({ source: 'settings' }));
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
@@ -1429,8 +2007,15 @@ test('supports manual return check, reopening Alipay, and single-request backgro
   );
   await act(async () => root.findByProps({ testID: 'alipay-checkout-confirm' }).props.onPress());
 
-  await act(async () => root.findByType(BottomSheet).props.onClose());
-  act(() => root.findByType(BottomSheet).props.onClosed());
+  // Dismiss the covering checkout sheet first (Offer is inert underneath), then close the page.
+  await act(async () =>
+    root
+      .findByProps({ testID: 'alipay-checkout-sheet' })
+      .findByType('BottomSheet')
+      .props.onDismissStart(),
+  );
+  expect(root.findAllByProps({ testID: 'alipay-checkout-sheet' })).toHaveLength(0);
+  await act(async () => root.findByProps({ testID: 'subscription-page-close' }).props.onPress());
 
   cloud.checkAlipayPurchase.mockImplementationOnce(async () => {
     mockSnapshot = {
@@ -1458,6 +2043,7 @@ test('keeps existing order checkable when new_purchase_available becomes false o
     const appLifecycle = simulateAppLifecycle();
     const root = await renderHost();
 
+    acceptAgreement(root);
     await act(async () =>
       root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
     );
@@ -1513,6 +2099,7 @@ test('returns to normal sheet with appUnavailable toast and no pending foregroun
   jest.mocked(openAlipayAppUrl).mockResolvedValueOnce('unavailable');
   const root = await renderHost();
 
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
@@ -1546,6 +2133,7 @@ test.each([
     cloud.createAlipayPurchase.mockRejectedValueOnce({ code });
   }
   const root = await renderHost();
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
@@ -1579,6 +2167,7 @@ test('handles 409 ALIPAY_PURCHASE_CONFLICT safely across quote consent, same-pla
     can_cancel: true,
   });
 
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
@@ -1628,7 +2217,7 @@ test('handles 409 ALIPAY_PURCHASE_CONFLICT safely across quote consent, same-pla
   expect(openAlipayAppUrl).toHaveBeenCalledWith('alipays://pay?refreshed=1');
   expect(root.findByProps({ testID: 'alipay-checkout-awaiting-status' })).toBeDefined();
 
-  await act(async () => root.findByProps({ testID: 'alipay-checkout-back' }).props.onPress());
+  await act(async () => root.findByProps({ testID: 'alipay-checkout-sheet' }).props.onClose());
   expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.disabled).toBe(false);
 
   // Cross-plan conflict when switching to Pro: cancels Plus order and loads Pro quote.
@@ -1654,6 +2243,7 @@ test('handles 409 ALIPAY_PURCHASE_CONFLICT safely across quote consent, same-pla
       .findByProps({ accessibilityLabel: 'Cherry Pro', accessibilityRole: 'tab' })
       .props.onPress(),
   );
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
@@ -1691,6 +2281,7 @@ test('resumes same-plan awaiting_payment order with confirmation and refreshes e
     alipay_launch_link: 'alipays://pay?resumed=1',
   });
 
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
@@ -1736,13 +2327,14 @@ test('recovers create_unknown conflict via checkAlipayPurchase or shows pendingO
     can_cancel: false,
   });
 
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
   expect(cloud.checkAlipayPurchase).toHaveBeenCalledWith('unknown-recoverable');
   expect(root.findByProps({ testID: 'alipay-checkout-confirm' }).props.disabled).toBe(true);
 
-  await act(async () => root.findByProps({ testID: 'alipay-checkout-back' }).props.onPress());
+  await act(async () => root.findByProps({ testID: 'alipay-checkout-sheet' }).props.onClose());
 
   // Unrecoverable create_unknown shows pendingOrderConflict instead of generic checkoutFailed.
   cloud.getAlipayQuote.mockRejectedValueOnce({
@@ -1768,6 +2360,7 @@ test('recovers create_unknown conflict via checkAlipayPurchase or shows pendingO
     can_cancel: false,
   });
 
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
@@ -1801,6 +2394,7 @@ test.each([
     mockStore.cloud.refreshProvider.mockReturnValueOnce(refresh.promise);
     const root = await renderHost();
 
+    acceptAgreement(root);
     await act(async () =>
       root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
     );
@@ -1844,7 +2438,7 @@ test.each([
           ? { label: en['cloud.alipay.confirmingTimeout'] }
           : { label: en['cloud.billing.restoreFailed'], variant: 'danger' },
       );
-      expect(primary.props.children).toBe('Upgrade to Cherry Plus');
+      expect(primary.props.children).toBe('Subscribe · $9.99/mo');
     }
   },
 );
@@ -1863,6 +2457,7 @@ test('clears quote view and shows purchaseSuccess toast on synchronous paid purc
   });
   const root = await renderHost();
 
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
@@ -1885,7 +2480,6 @@ test('clears quote view and shows purchaseSuccess toast on synchronous paid purc
 
   // Reopening once already subscribed jumps straight to the web account center without showing the drawer.
   act(closeSubscriptionSheet);
-  act(() => root.findByType(BottomSheet).props.onClosed());
   await act(async () => openSubscriptionSheet({ source: 'settings' }));
   expect(openSystemBrowserUrl).toHaveBeenCalledWith(`${alipayOrigin}/account`);
   expect(getSubscriptionSheetState().open).toBe(false);
@@ -1898,13 +2492,14 @@ test('aborts in-flight quote requests on back or close and leaves no sticky stat
   cloud.getAlipayQuote.mockReturnValueOnce(pendingQuote.promise);
   const root = await renderHost();
 
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
   expect(allTextStrings(root)).toContain(en['cloud.alipay.loadingQuote']);
 
-  // Tap back while quoting -> aborts and returns to normal sheet cleanly.
-  await act(async () => root.findByProps({ testID: 'alipay-checkout-back' }).props.onPress());
+  // Dismiss the checkout sheet while quoting -> aborts and returns to normal sheet cleanly.
+  await act(async () => root.findByProps({ testID: 'alipay-checkout-sheet' }).props.onClose());
   expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.disabled).toBe(false);
   await act(async () => pendingQuote.resolve(alipayQuote));
   expect(root.findAllByProps({ testID: 'alipay-checkout-confirm' })).toHaveLength(0);
@@ -1912,6 +2507,7 @@ test('aborts in-flight quote requests on back or close and leaves no sticky stat
   // Start quoting again, close the sheet while loading, and reopen: normal sheet appears cleanly.
   const secondQuote = Promise.withResolvers<typeof alipayQuote>();
   cloud.getAlipayQuote.mockReturnValueOnce(secondQuote.promise);
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
@@ -1922,7 +2518,7 @@ test('aborts in-flight quote requests on back or close and leaves no sticky stat
   await act(async () => openSubscriptionSheet({ source: 'settings' }));
   expect(root.findAllByProps({ testID: 'alipay-checkout-confirm' })).toHaveLength(0);
   expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
-    'Upgrade to Cherry Plus',
+    'Subscribe · $9.99/mo',
   );
 });
 
@@ -2027,6 +2623,1014 @@ test('closes and suppresses unsubscribed upgrade sheets on unpurchasable Google 
   expect(root.findAllByType(SubscriptionSheet)).toHaveLength(0);
 });
 
+test('closes and suppresses unsubscribed upgrade sheets on unpurchasable APK builds', async () => {
+  setupAlipayHost();
+  mockSnapshot = {
+    ...mockSnapshot,
+    billing: {
+      phase: 'ready',
+      data: {
+        client_platform: 'android',
+        distribution_channel: 'production-apk',
+        region: 'cn',
+        channel_status: 'recognized',
+        new_purchase_available: false,
+        payment_methods: [],
+      },
+    },
+  };
+  const root = await renderHost();
+  expect(getSubscriptionSheetState().open).toBe(false);
+  expect(root.findAllByType(SubscriptionSheet)).toHaveLength(0);
+});
+
+test.each([
+  {
+    name: 'CNY',
+    currency: 'CNY' as const,
+    expectedUrl: 'https://cherryai.com.cn/subscription#plus-rates-title',
+  },
+  {
+    name: 'USD',
+    currency: 'USD' as const,
+    expectedUrl: 'https://cherryai.com/subscription/usage',
+  },
+])(
+  'renders quota calculation details link for $name plan and opens $expectedUrl',
+  async ({ currency, expectedUrl }) => {
+    jest.mocked(openExternalUrl).mockClear();
+    const root = renderSheet({
+      summary: {
+        ...freeSummary,
+        planAllowanceGroups: [
+          {
+            kind: currency,
+            scale: 30_000_000,
+            hasRollingWindow: currency === 'USD',
+            models: [
+              {
+                id: 'model-a',
+                displayName: 'Model Alpha',
+                allowance: {
+                  allocation_id: 'pool-a',
+                  measurement_kind: 'money',
+                  currency,
+                  limit_units: 30_000_000,
+                  display_limit_units: 30_000_000,
+                  ...(currency === 'USD'
+                    ? { window_type: 'rolling' as const, duration_seconds: 30 * 86_400 }
+                    : {}),
+                },
+                displayUnits: 30_000_000,
+                ratio: 1,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const link = root.findByProps({ testID: 'subscription-quota-details-link' });
+    await act(async () => link.props.onPress());
+    expect(jest.mocked(openExternalUrl)).toHaveBeenCalledWith(expectedUrl);
+  },
+);
+
+test('opens the global subscription service agreement when resolved to the global site', () => {
+  jest.mocked(openExternalUrl).mockClear();
+  const root = renderSheet({
+    actionProps: {
+      region: 'global',
+      storeChannel: 'app_store',
+      priceOverrideLabel: '$9.99/mo',
+      onPrimaryAction: jest.fn(),
+    },
+  });
+
+  const links = root.findAllByType(Text).filter(({ props }) => props.accessibilityRole === 'link');
+  const agreementLink = links.find(
+    ({ props }) =>
+      flattenText(props.children) ===
+      'Subscription Service Agreement (including auto-renewal rules)',
+  )!;
+  act(() => agreementLink.props.onPress());
+  expect(openExternalUrl).toHaveBeenCalledWith(
+    'https://cherryai.com/legal/flash/subscription-terms',
+  );
+});
+
+test('aborts in-flight Alipay purchase launch immediately when checkout sheet dismissal starts before settlement', async () => {
+  mockDeferBottomSheetClose = true;
+  const cloud = setupAlipayHost({ web: true });
+  const pendingPurchase = Promise.withResolvers<typeof alipayPurchase>();
+  cloud.createAlipayPurchase.mockReturnValueOnce(pendingPurchase.promise);
+  const root = await renderHost();
+
+  acceptAgreement(root);
+  await act(async () =>
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+  );
+  await act(async () =>
+    root.findAllByProps({ testID: 'alipay-checkout-consent' })[0].props.onPress(),
+  );
+  await act(async () => root.findByProps({ testID: 'alipay-checkout-confirm' }).props.onPress());
+
+  const bottomSheet = root
+    .findByProps({ testID: 'alipay-checkout-sheet' })
+    .findByType('BottomSheet');
+  expect(bottomSheet.props.open).toBe(true);
+
+  // User starts closing while createAlipayPurchase is still in flight; onSettle/onClosed has not fired yet.
+  await act(async () => bottomSheet.props.onDismissStart());
+  const closingSheet = root
+    .findByProps({ testID: 'alipay-checkout-sheet' })
+    .findByType('BottomSheet');
+  expect(closingSheet.props.open).toBe(false);
+
+  // Even if createAlipayPurchase resolves before the sheet finishes its exit animation, Alipay must never open.
+  await act(async () => pendingPurchase.resolve(alipayPurchase));
+  expect(openAlipayAppUrl).not.toHaveBeenCalled();
+
+  await act(async () => closingSheet.props.onClosed());
+  expect(root.findAllByProps({ testID: 'alipay-checkout-sheet' })).toHaveLength(0);
+});
+
+test('marks underlying Offer inert while checkout sheet is open and closing, and restores interactivity after onClosed', async () => {
+  mockDeferBottomSheetClose = true;
+  setupAlipayHost({ web: true });
+  const root = await renderHost();
+
+  const offerRootView = () => root.findByType(Offer).findAllByType(View)[0];
+  expect(offerRootView().props).toMatchObject({
+    accessibilityElementsHidden: false,
+    importantForAccessibility: 'auto',
+    pointerEvents: 'auto',
+  });
+
+  acceptAgreement(root);
+  await act(async () =>
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+  );
+  expect(offerRootView().props).toMatchObject({
+    accessibilityElementsHidden: true,
+    importantForAccessibility: 'no-hide-descendants',
+    pointerEvents: 'none',
+  });
+
+  // Dismissal started -> Offer stays inert until the exit animation settles via onClosed.
+  const bottomSheet = root
+    .findByProps({ testID: 'alipay-checkout-sheet' })
+    .findByType('BottomSheet');
+  await act(async () => bottomSheet.props.onDismissStart());
+  expect(
+    root.findByProps({ testID: 'alipay-checkout-sheet' }).findByType('BottomSheet').props.open,
+  ).toBe(false);
+  expect(offerRootView().props).toMatchObject({
+    accessibilityElementsHidden: true,
+    importantForAccessibility: 'no-hide-descendants',
+    pointerEvents: 'none',
+  });
+
+  await act(async () =>
+    root
+      .findByProps({ testID: 'alipay-checkout-sheet' })
+      .findByType('BottomSheet')
+      .props.onClosed(),
+  );
+  expect(root.findAllByProps({ testID: 'alipay-checkout-sheet' })).toHaveLength(0);
+  expect(offerRootView().props).toMatchObject({
+    accessibilityElementsHidden: false,
+    importantForAccessibility: 'auto',
+    pointerEvents: 'auto',
+  });
+});
+
+test('animates checkout sheet closed on programmatic outcomes, handles same-tick settlement, and clears immediately on reauth_required', async () => {
+  mockDeferBottomSheetClose = true;
+  setupAlipayHost({ web: true });
+  jest.mocked(openAlipayAppUrl).mockResolvedValueOnce('unavailable');
+  const root = await renderHost();
+  const offerRootView = () => root.findByType(Offer).findAllByType(View)[0];
+
+  // 1. Programmatic close (Alipay unavailable) keeps the sheet mounted with open=false until onClosed.
+  acceptAgreement(root);
+  await act(async () =>
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+  );
+  await act(async () =>
+    root.findAllByProps({ testID: 'alipay-checkout-consent' })[0].props.onPress(),
+  );
+  await act(async () => root.findByProps({ testID: 'alipay-checkout-confirm' }).props.onPress());
+
+  const closingSheet = root
+    .findByProps({ testID: 'alipay-checkout-sheet' })
+    .findByType('BottomSheet');
+  expect(closingSheet.props.open).toBe(false);
+  expect(allTextStrings(closingSheet)).toContain(en['cloud.billing.channelAlipayApp']);
+  expect(offerRootView().props.pointerEvents).toBe('none');
+
+  await act(async () => closingSheet.props.onClosed());
+  expect(root.findAllByProps({ testID: 'alipay-checkout-sheet' })).toHaveLength(0);
+  expect(offerRootView().props.pointerEvents).toBe('auto');
+
+  // 2. Same-tick gesture dismissal + settlement never strands the closing sheet or inert state.
+  await act(async () =>
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+  );
+  const fastSheet = root.findByProps({ testID: 'alipay-checkout-sheet' }).findByType('BottomSheet');
+  await act(async () => {
+    fastSheet.props.onDismissStart();
+    fastSheet.props.onClose();
+    fastSheet.props.onClosed();
+  });
+  expect(root.findAllByProps({ testID: 'alipay-checkout-sheet' })).toHaveLength(0);
+  expect(offerRootView().props.pointerEvents).toBe('auto');
+
+  // 3. reauth_required immediately drops retained order content and restores Offer interactivity.
+  await act(async () =>
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+  );
+  expect(
+    root.findByProps({ testID: 'alipay-checkout-sheet' }).findByType('BottomSheet').props.open,
+  ).toBe(true);
+  mockSnapshot = { ...mockSnapshot, accountIssue: 'reauth_required' };
+  await act(async () => openSubscriptionSheet({ source: 'settings' }));
+  expect(root.findAllByProps({ testID: 'alipay-checkout-sheet' })).toHaveLength(0);
+  expect(offerRootView().props).toMatchObject({
+    accessibilityElementsHidden: false,
+    importantForAccessibility: 'auto',
+    pointerEvents: 'auto',
+  });
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
+    en['account.login.reSignIn'],
+  );
+});
+
+test('immediately clears closing checkout snapshot when signed out, switched to another account, or switched to another origin under the same request', async () => {
+  mockDeferBottomSheetClose = true;
+  setupAlipayHost({ web: true });
+  const root = await renderHost();
+  const offerRootView = () => root.findByType(Offer).findAllByType(View)[0];
+
+  async function openQuote() {
+    acceptAgreement(root);
+    await act(async () =>
+      root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+    );
+    expect(
+      root.findByProps({ testID: 'alipay-checkout-sheet' }).findByType('BottomSheet').props.open,
+    ).toBe(true);
+    expect(offerRootView().props.pointerEvents).toBe('none');
+  }
+
+  const rerenderHost = () =>
+    act(async () =>
+      renderer.update(
+        <I18nextProvider i18n={i18n}>
+          <SubscriptionHost />
+        </I18nextProvider>,
+      ),
+    );
+
+  // 1. Signing out under the same request drops the sheet immediately (guest branch does not set requiresSignIn).
+  await openQuote();
+  mockAccount = { ...signedIn, isSignedIn: false };
+  await rerenderHost();
+  expect(root.findAllByProps({ testID: 'alipay-checkout-sheet' })).toHaveLength(0);
+  expect(offerRootView().props.pointerEvents).toBe('auto');
+
+  // 2. Switching accounts under the same request drops the previous account's checkout snapshot immediately.
+  mockAccount = signedIn;
+  await rerenderHost();
+  await openQuote();
+  mockSnapshot = {
+    ...mockSnapshot,
+    account: {
+      ...mockSnapshot.account!,
+      account: { ...mockSnapshot.account!.account, id: 'acc-2' },
+    },
+  };
+  await rerenderHost();
+  expect(root.findAllByProps({ testID: 'alipay-checkout-sheet' })).toHaveLength(0);
+  expect(offerRootView().props.pointerEvents).toBe('auto');
+
+  // 3. Switching apiOrigin under the same request also drops the checkout snapshot immediately.
+  await openQuote();
+  mockSnapshot = { ...mockSnapshot, apiOrigin: 'https://cloud-alt.cherryai.com.cn' };
+  await rerenderHost();
+  expect(root.findAllByProps({ testID: 'alipay-checkout-sheet' })).toHaveLength(0);
+  expect(offerRootView().props.pointerEvents).toBe('auto');
+});
+
+test('supports function-form actionProps with fresh checkoutPanel objects and invokes onDismiss at most once per close', () => {
+  mockDeferBottomSheetClose = true;
+  const onDismiss = jest.fn();
+  let checkoutVisible = true;
+  const buildActionProps = (plan: CloudPlanSummary | undefined) => ({
+    checkoutScopeKey: 'scope-1',
+    checkoutPanel: checkoutVisible
+      ? {
+          title: 'Alipay',
+          onDismiss: () => {
+            onDismiss();
+            checkoutVisible = false;
+          },
+          body: <Text>{plan?.display_name}</Text>,
+        }
+      : undefined,
+  });
+
+  const root = renderSheet({ actionProps: buildActionProps });
+  const bottomSheet = root
+    .findByProps({ testID: 'alipay-checkout-sheet' })
+    .findByType('BottomSheet');
+  expect(bottomSheet.props.open).toBe(true);
+  expect(allTextStrings(bottomSheet)).toContain('Cherry Plus');
+
+  // Same-tick onDismissStart + onClose + onClosed invokes onDismiss once and settles cleanly.
+  act(() => {
+    bottomSheet.props.onDismissStart();
+    bottomSheet.props.onClose();
+    bottomSheet.props.onClosed();
+  });
+  expect(onDismiss).toHaveBeenCalledTimes(1);
+
+  act(() => renderer.update(sheet({ actionProps: (plan) => buildActionProps(plan) })));
+  expect(root.findAllByProps({ testID: 'alipay-checkout-sheet' })).toHaveLength(0);
+});
+
+test('preserves pending return tracking when checkout sheet is dismissed while openAlipayAppUrl is still in flight, and cleans up if launch is unavailable', async () => {
+  const cloud = setupAlipayHost({ web: true });
+  const returnToApp = simulateAppReturn();
+  const pendingLaunch = Promise.withResolvers<'opened' | 'unavailable'>();
+  jest.mocked(openAlipayAppUrl).mockReturnValueOnce(pendingLaunch.promise);
+  const root = await renderHost();
+
+  acceptAgreement(root);
+  await act(async () =>
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+  );
+  await act(async () =>
+    root.findAllByProps({ testID: 'alipay-checkout-consent' })[0].props.onPress(),
+  );
+  await act(async () => root.findByProps({ testID: 'alipay-checkout-confirm' }).props.onPress());
+  expect(openAlipayAppUrl).toHaveBeenCalledTimes(1);
+
+  // Dismiss checkout sheet BEFORE openAlipayAppUrl resolves.
+  await act(async () =>
+    root
+      .findByProps({ testID: 'alipay-checkout-sheet' })
+      .findByType('BottomSheet')
+      .props.onDismissStart(),
+  );
+  expect(root.findAllByProps({ testID: 'alipay-checkout-sheet' })).toHaveLength(0);
+
+  // Alipay launches successfully afterwards -> return tracker remains intact for genuine foreground return.
+  await act(async () => pendingLaunch.resolve('opened'));
+  cloud.checkAlipayPurchase.mockImplementationOnce(async () => {
+    mockSnapshot = {
+      ...mockSnapshot,
+      account: {
+        ...mockSnapshot.account!,
+        entitlements: [{ plan_id: 'plus', is_free: false, status: 'active', model_ids: [] }],
+      },
+    };
+    return { ...alipayPurchase, status: 'paid' };
+  });
+  await act(async () => returnToApp());
+  expect(cloud.checkAlipayPurchase).toHaveBeenCalledWith(alipayPurchase.purchase_id);
+  expect(mockShowToast).toHaveBeenCalledWith({
+    label: en['cloud.billing.purchaseSuccess'],
+    variant: 'success',
+  });
+
+  // If openAlipayAppUrl resolves 'unavailable' after dismissal, tracker is cleared and toast is shown.
+  mockShowToast.mockReset();
+  cloud.checkAlipayPurchase.mockClear();
+  mockSnapshot = {
+    ...mockSnapshot,
+    account: { ...mockSnapshot.account!, entitlements: [] },
+  };
+  await act(async () => openSubscriptionSheet({ source: 'settings' }));
+  const unavailableLaunch = Promise.withResolvers<'opened' | 'unavailable'>();
+  jest.mocked(openAlipayAppUrl).mockReturnValueOnce(unavailableLaunch.promise);
+  acceptAgreement(root);
+  await act(async () =>
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+  );
+  await act(async () =>
+    root.findAllByProps({ testID: 'alipay-checkout-consent' })[0].props.onPress(),
+  );
+  await act(async () => root.findByProps({ testID: 'alipay-checkout-confirm' }).props.onPress());
+  await act(async () =>
+    root
+      .findByProps({ testID: 'alipay-checkout-sheet' })
+      .findByType('BottomSheet')
+      .props.onDismissStart(),
+  );
+  await act(async () => unavailableLaunch.resolve('unavailable'));
+  expect(mockShowToast).toHaveBeenCalledWith({
+    label: en['cloud.alipay.appUnavailable'],
+    variant: 'danger',
+  });
+  await act(async () => returnToApp());
+  expect(cloud.checkAlipayPurchase).not.toHaveBeenCalled();
+
+  // If openAlipayAppUrl rejects after dismissal, show failure toast, clear tracker, and never reopen the quote sheet.
+  mockShowToast.mockReset();
+  const rejectedLaunch = Promise.withResolvers<'opened' | 'unavailable'>();
+  jest.mocked(openAlipayAppUrl).mockReturnValueOnce(rejectedLaunch.promise);
+  await act(async () =>
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+  );
+  await act(async () =>
+    root.findAllByProps({ testID: 'alipay-checkout-consent' })[0].props.onPress(),
+  );
+  await act(async () => root.findByProps({ testID: 'alipay-checkout-confirm' }).props.onPress());
+  await act(async () =>
+    root
+      .findByProps({ testID: 'alipay-checkout-sheet' })
+      .findByType('BottomSheet')
+      .props.onDismissStart(),
+  );
+  expect(root.findAllByProps({ testID: 'alipay-checkout-sheet' })).toHaveLength(0);
+  await act(async () => rejectedLaunch.reject(new Error('Could not launch Alipay')));
+  expect(mockShowToast).toHaveBeenCalledWith({
+    label: en['cloud.billing.checkoutFailed'],
+    variant: 'danger',
+  });
+  expect(root.findAllByProps({ testID: 'alipay-checkout-sheet' })).toHaveLength(0);
+  await act(async () => returnToApp());
+  expect(cloud.checkAlipayPurchase).not.toHaveBeenCalled();
+});
+
+test('cancels in-flight reopen lookup when checkout sheet is dismissed while keeping original waiting return tracked', async () => {
+  const cloud = setupAlipayHost({ web: true });
+  const returnToApp = simulateAppReturn();
+  const root = await renderHost();
+
+  acceptAgreement(root);
+  await act(async () =>
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+  );
+  await act(async () =>
+    root.findAllByProps({ testID: 'alipay-checkout-consent' })[0].props.onPress(),
+  );
+  await act(async () => root.findByProps({ testID: 'alipay-checkout-confirm' }).props.onPress());
+  expect(openAlipayAppUrl).toHaveBeenCalledTimes(1);
+
+  // Start reopening Alipay, then dismiss BEFORE getAlipayPurchase resolves.
+  const pendingLookup = Promise.withResolvers<typeof alipayPurchase>();
+  cloud.getAlipayPurchase.mockReturnValueOnce(pendingLookup.promise);
+  await act(async () => root.findByProps({ testID: 'alipay-checkout-reopen' }).props.onPress());
+  await act(async () =>
+    root
+      .findByProps({ testID: 'alipay-checkout-sheet' })
+      .findByType('BottomSheet')
+      .props.onDismissStart(),
+  );
+  expect(root.findAllByProps({ testID: 'alipay-checkout-sheet' })).toHaveLength(0);
+
+  // Resolving the aborted reopen lookup must NOT relaunch Alipay or reopen the sheet.
+  await act(async () => pendingLookup.resolve(alipayPurchase));
+  expect(openAlipayAppUrl).toHaveBeenCalledTimes(1);
+  expect(root.findAllByProps({ testID: 'alipay-checkout-sheet' })).toHaveLength(0);
+
+  // Genuine foreground return still checks the original waiting order.
+  cloud.checkAlipayPurchase.mockImplementationOnce(async () => {
+    mockSnapshot = {
+      ...mockSnapshot,
+      account: {
+        ...mockSnapshot.account!,
+        entitlements: [{ plan_id: 'plus', is_free: false, status: 'active', model_ids: [] }],
+      },
+    };
+    return { ...alipayPurchase, status: 'paid' };
+  });
+  await act(async () => returnToApp());
+  expect(cloud.checkAlipayPurchase).toHaveBeenCalledWith(alipayPurchase.purchase_id);
+  expect(mockShowToast).toHaveBeenCalledWith({
+    label: en['cloud.billing.purchaseSuccess'],
+    variant: 'success',
+  });
+});
+
+test('marks primary subscribe CTA busy and blocks hidden quote starts while background Alipay return check is running', async () => {
+  const cloud = setupAlipayHost({ web: true });
+  const root = await renderHost();
+
+  acceptAgreement(root);
+  await act(async () =>
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+  );
+  await act(async () =>
+    root.findAllByProps({ testID: 'alipay-checkout-consent' })[0].props.onPress(),
+  );
+  await act(async () => root.findByProps({ testID: 'alipay-checkout-confirm' }).props.onPress());
+  expect(cloud.getAlipayQuote).toHaveBeenCalledTimes(1);
+
+  const pendingCheck = Promise.withResolvers<typeof alipayPurchase>();
+  cloud.checkAlipayPurchase.mockReturnValueOnce(pendingCheck.promise);
+  await act(async () =>
+    root.findByProps({ testID: 'alipay-checkout-check-status' }).props.onPress(),
+  );
+  await act(async () =>
+    root
+      .findByProps({ testID: 'alipay-checkout-sheet' })
+      .findByType('BottomSheet')
+      .props.onDismissStart(),
+  );
+  expect(root.findAllByProps({ testID: 'alipay-checkout-sheet' })).toHaveLength(0);
+
+  // While background check is running, Subscribe shows busy/disabled and does not start an invisible quote.
+  const primaryWhileChecking = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  expect(primaryWhileChecking.props).toMatchObject({ disabled: true, loading: true });
+  await act(async () => primaryWhileChecking.props.onPress());
+  expect(cloud.getAlipayQuote).toHaveBeenCalledTimes(1);
+
+  // Once the background check finishes without payment, Subscribe is enabled again and opens a fresh quote cleanly.
+  await act(async () => pendingCheck.resolve({ ...alipayPurchase, status: 'closed' }));
+  const primaryAfterCheck = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  expect(primaryAfterCheck.props).toMatchObject({ disabled: false, loading: false });
+  await act(async () => primaryAfterCheck.props.onPress());
+  expect(cloud.getAlipayQuote).toHaveBeenCalledTimes(2);
+  expect(
+    root.findByProps({ testID: 'alipay-checkout-sheet' }).findByType('BottomSheet').props.open,
+  ).toBe(true);
+});
+
+test('rejects stale checkout footer callbacks once dismissal starts and while exit snapshot is closing', async () => {
+  mockDeferBottomSheetClose = true;
+  const cloud = setupAlipayHost({ web: true });
+  const root = await renderHost();
+
+  acceptAgreement(root);
+  await act(async () =>
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+  );
+  await act(async () =>
+    root.findAllByProps({ testID: 'alipay-checkout-consent' })[0].props.onPress(),
+  );
+  const confirmButton = root.findByProps({ testID: 'alipay-checkout-confirm' });
+  const bottomSheet = root
+    .findByProps({ testID: 'alipay-checkout-sheet' })
+    .findByType('BottomSheet');
+
+  // Simulate holding Confirm down, triggering dismissal, and releasing on the same tick & during exit.
+  await act(async () => {
+    bottomSheet.props.onDismissStart();
+    confirmButton.props.onPress();
+  });
+  expect(cloud.createAlipayPurchase).not.toHaveBeenCalled();
+  expect(openAlipayAppUrl).not.toHaveBeenCalled();
+
+  const closingConfirm = root.findByProps({ testID: 'alipay-checkout-confirm' });
+  await act(async () => closingConfirm.props.onPress());
+  expect(cloud.createAlipayPurchase).not.toHaveBeenCalled();
+
+  await act(async () =>
+    root
+      .findByProps({ testID: 'alipay-checkout-sheet' })
+      .findByType('BottomSheet')
+      .props.onClosed(),
+  );
+  expect(root.findAllByProps({ testID: 'alipay-checkout-sheet' })).toHaveLength(0);
+});
+
+test('blocks keyboard focus and underlying Offer business actions while checkout sheet is open and closing', async () => {
+  mockDeferBottomSheetClose = true;
+  const cloud = setupAlipayHost({ web: true, withPro: true });
+  const createWebCheckout = jest.fn();
+  Object.assign(mockStore.cloud, { createWebCheckout });
+  const root = await renderHost();
+
+  acceptAgreement(root);
+  await act(async () =>
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+  );
+  expect(cloud.getAlipayQuote).toHaveBeenCalledTimes(1);
+
+  const assertUnderlyingBlocked = () => {
+    const closeBtn = root.findByProps({ testID: 'subscription-page-close' });
+    const primaryBtn = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+    const consentBtn = root.findByProps({ testID: 'subscription-agreement-toggle' });
+    const webBtn = root.findByProps({ testID: 'subscription-sheet-secondary-cta' });
+    const proTab = root.findByProps({ accessibilityLabel: 'Cherry Pro', accessibilityRole: 'tab' });
+
+    expect(closeBtn.props).toMatchObject({ disabled: true, focusable: false, tabIndex: -1 });
+    expect(primaryBtn.props).toMatchObject({ disabled: true, focusable: false, tabIndex: -1 });
+    expect(consentBtn.props).toMatchObject({ disabled: true, focusable: false, tabIndex: -1 });
+    expect(webBtn.props).toMatchObject({ disabled: true, focusable: false, tabIndex: -1 });
+    expect(proTab.props).toMatchObject({ disabled: true, focusable: false, tabIndex: -1 });
+    expect(root.findByType(Offer).findByType(ScrollView).props.scrollEnabled).toBe(false);
+
+    act(() => {
+      closeBtn.props.onPress();
+      primaryBtn.props.onPress();
+      consentBtn.props.onPress();
+      webBtn.props.onPress();
+      proTab.props.onPress();
+    });
+    expect(mockRouterBack).not.toHaveBeenCalled();
+    expect(cloud.getAlipayQuote).toHaveBeenCalledTimes(1);
+    expect(createWebCheckout).not.toHaveBeenCalled();
+    expect(consentBtn.props.accessibilityState.checked).toBe(true);
+    expect(allTextStrings(root)).toContain('Cherry Plus');
+  };
+
+  // Blocked while open.
+  assertUnderlyingBlocked();
+
+  // Still blocked while animating closed (between onDismissStart and onClosed).
+  await act(async () =>
+    root
+      .findByProps({ testID: 'alipay-checkout-sheet' })
+      .findByType('BottomSheet')
+      .props.onDismissStart(),
+  );
+  assertUnderlyingBlocked();
+
+  // Restored once onClosed settles.
+  await act(async () =>
+    root
+      .findByProps({ testID: 'alipay-checkout-sheet' })
+      .findByType('BottomSheet')
+      .props.onClosed(),
+  );
+  expect(root.findByProps({ testID: 'subscription-page-close' }).props).toMatchObject({
+    disabled: false,
+    focusable: true,
+    tabIndex: undefined,
+  });
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props).toMatchObject({
+    disabled: false,
+    focusable: true,
+    tabIndex: undefined,
+  });
+  expect(
+    root.findByProps({ accessibilityLabel: 'Cherry Pro', accessibilityRole: 'tab' }).props,
+  ).toMatchObject({
+    disabled: false,
+    focusable: true,
+    tabIndex: undefined,
+  });
+  expect(root.findByType(Offer).findByType(ScrollView).props.scrollEnabled).toBe(true);
+});
+
+test('keeps in-flight openAlipayAppUrl return tracking intact if user closes the page or switches plans before launch resolves', async () => {
+  const cloud = setupAlipayHost({ web: true, withPro: true });
+  const returnToApp = simulateAppReturn();
+  const root = await renderHost();
+
+  // 1. Dismiss checkout sheet and immediately close the subscription page before openAlipayAppUrl resolves.
+  const closePageLaunch = Promise.withResolvers<'opened'>();
+  jest.mocked(openAlipayAppUrl).mockReturnValueOnce(closePageLaunch.promise);
+  acceptAgreement(root);
+  await act(async () =>
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+  );
+  await act(async () =>
+    root.findAllByProps({ testID: 'alipay-checkout-consent' })[0].props.onPress(),
+  );
+  await act(async () => root.findByProps({ testID: 'alipay-checkout-confirm' }).props.onPress());
+  await act(async () =>
+    root
+      .findByProps({ testID: 'alipay-checkout-sheet' })
+      .findByType('BottomSheet')
+      .props.onDismissStart(),
+  );
+  await act(async () => root.findByProps({ testID: 'subscription-page-close' }).props.onPress());
+  expect(getSubscriptionSheetState().open).toBe(false);
+  expect(root.findAllByType(SubscriptionSheet)).toHaveLength(0);
+
+  await act(async () => closePageLaunch.resolve('opened'));
+  cloud.checkAlipayPurchase.mockImplementationOnce(async () => {
+    mockSnapshot = {
+      ...mockSnapshot,
+      account: {
+        ...mockSnapshot.account!,
+        entitlements: [{ plan_id: 'plus', is_free: false, status: 'active', model_ids: [] }],
+      },
+    };
+    return { ...alipayPurchase, status: 'paid' };
+  });
+  await act(async () => returnToApp());
+  expect(cloud.checkAlipayPurchase).toHaveBeenCalledWith(alipayPurchase.purchase_id);
+  expect(mockShowToast).toHaveBeenCalledWith({
+    label: en['cloud.billing.purchaseSuccess'],
+    variant: 'success',
+  });
+
+  // 2. Dismiss checkout sheet and immediately switch plan tabs before openAlipayAppUrl resolves.
+  mockShowToast.mockReset();
+  cloud.checkAlipayPurchase.mockClear();
+  mockSnapshot = {
+    ...mockSnapshot,
+    account: { ...mockSnapshot.account!, entitlements: [] },
+  };
+  await act(async () => openSubscriptionSheet({ source: 'settings' }));
+  const switchPlanLaunch = Promise.withResolvers<'opened'>();
+  jest.mocked(openAlipayAppUrl).mockReturnValueOnce(switchPlanLaunch.promise);
+  acceptAgreement(root);
+  await act(async () =>
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+  );
+  await act(async () =>
+    root.findAllByProps({ testID: 'alipay-checkout-consent' })[0].props.onPress(),
+  );
+  await act(async () => root.findByProps({ testID: 'alipay-checkout-confirm' }).props.onPress());
+  await act(async () =>
+    root
+      .findByProps({ testID: 'alipay-checkout-sheet' })
+      .findByType('BottomSheet')
+      .props.onDismissStart(),
+  );
+  await act(async () =>
+    root
+      .findByProps({ accessibilityLabel: 'Cherry Pro', accessibilityRole: 'tab' })
+      .props.onPress(),
+  );
+  await act(async () => switchPlanLaunch.resolve('opened'));
+
+  cloud.checkAlipayPurchase.mockImplementationOnce(async () => {
+    mockSnapshot = {
+      ...mockSnapshot,
+      account: {
+        ...mockSnapshot.account!,
+        entitlements: [{ plan_id: 'plus', is_free: false, status: 'active', model_ids: [] }],
+      },
+    };
+    return { ...alipayPurchase, status: 'paid' };
+  });
+  await act(async () => returnToApp());
+  expect(cloud.checkAlipayPurchase).toHaveBeenCalledWith(alipayPurchase.purchase_id);
+  expect(mockShowToast).toHaveBeenCalledWith({
+    label: en['cloud.billing.purchaseSuccess'],
+    variant: 'success',
+  });
+});
+
+test('still refreshes cloud account after web checkout return even when a hidden waiting Alipay order exists', async () => {
+  const cloud = setupAlipayHost({ web: true });
+  const webCheckoutUrl = 'https://checkout.cherryai.com.cn/session/web-1';
+  const createWebCheckout = jest.fn(async () => ({
+    url: webCheckoutUrl,
+    provider: 'alipay_web',
+  }));
+  Object.assign(mockStore.cloud, { createWebCheckout });
+  const returnToApp = simulateAppReturn();
+  const root = await renderHost();
+
+  acceptAgreement(root);
+  await act(async () =>
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+  );
+  await act(async () =>
+    root.findAllByProps({ testID: 'alipay-checkout-consent' })[0].props.onPress(),
+  );
+  await act(async () => root.findByProps({ testID: 'alipay-checkout-confirm' }).props.onPress());
+
+  // Dismiss waiting Alipay sheet, then switch to web checkout instead.
+  await act(async () =>
+    root
+      .findByProps({ testID: 'alipay-checkout-sheet' })
+      .findByType('BottomSheet')
+      .props.onDismissStart(),
+  );
+  await act(async () =>
+    root.findByProps({ testID: 'subscription-sheet-secondary-cta' }).props.onPress(),
+  );
+  expect(createWebCheckout).toHaveBeenCalledWith('plus');
+  expect(openSystemBrowserUrl).toHaveBeenCalledWith(webCheckoutUrl);
+
+  // Old Alipay order returns closed (does not refresh account), yet web checkout return still triggers refreshProvider.
+  cloud.checkAlipayPurchase.mockResolvedValueOnce({ ...alipayPurchase, status: 'closed' });
+  mockStore.cloud.refreshProvider.mockClear();
+  await act(async () => returnToApp());
+  expect(cloud.checkAlipayPurchase).toHaveBeenCalledWith(alipayPurchase.purchase_id);
+  expect(mockStore.cloud.refreshProvider).toHaveBeenCalledTimes(1);
+});
+
+const cnIntroOffer = {
+  currency: 'CNY',
+  first_cycle_amount_fen: 990,
+  recurring_amount_fen: 1990,
+  discounted_cycles: 1,
+  offer_version: '2026-12-cn-v1',
+};
+
+const pendingOrderUuid = '11111111-2222-4333-8444-555555555555';
+
+test('shows intro offer badge, first-month CTA, and renewal footnote for Android CN alipay_app', async () => {
+  const cloud = setupAlipayHost({ web: true });
+  mockSnapshot = {
+    ...mockSnapshot,
+    plans: {
+      measured_at: '2026-01-01T00:00:00Z',
+      available_plans: [{ ...plusPlan, purchase_available: true, intro_offer: cnIntroOffer }],
+      entitlements: [],
+    },
+  };
+
+  const root = await renderHost();
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  expect(primary.props.children).toBe('Subscribe · CN¥9.90 first month');
+  expect(primary.props.disabled).toBe(true);
+  expect(allTextStrings(root)).toEqual(
+    expect.arrayContaining([en['cloud.sheet.limitedTimeOffer'], 'Then CN¥19.90/mo']),
+  );
+
+  acceptAgreement(root);
+  await act(async () =>
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+  );
+  expect(cloud.getAlipayQuote).toHaveBeenCalledWith('plus', expect.any(String));
+});
+
+test('shows intro offer badge, first-month CTA, and renewal footnote for Android CN alipay_web', async () => {
+  setupAlipayHost({ web: true });
+  const createWebCheckout = jest.fn(async () => ({
+    url: 'https://cloud.example/checkout',
+    provider: 'alipay_web',
+  }));
+  Object.assign(mockStore.cloud, { createWebCheckout });
+  mockSnapshot = {
+    ...mockSnapshot,
+    plans: {
+      measured_at: '2026-01-01T00:00:00Z',
+      available_plans: [{ ...plusPlan, purchase_available: true, intro_offer: cnIntroOffer }],
+      entitlements: [],
+    },
+    billing: {
+      phase: 'ready',
+      data: {
+        client_platform: 'android',
+        distribution_channel: 'production-apk',
+        region: 'cn',
+        channel_status: 'recognized',
+        new_purchase_available: true,
+        payment_methods: [
+          { method: 'alipay_web', provider: 'alipay', available_for_session: true },
+        ],
+      },
+    },
+  };
+
+  const root = await renderHost();
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  expect(primary.props.children).toBe('Subscribe · CN¥9.90 first month');
+  expect(allTextStrings(root)).toEqual(
+    expect.arrayContaining([en['cloud.sheet.limitedTimeOffer'], 'Then CN¥19.90/mo']),
+  );
+
+  acceptAgreement(root);
+  await act(async () =>
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+  );
+  expect(createWebCheckout).toHaveBeenCalledWith('plus');
+  expect(openSystemBrowserUrl).toHaveBeenCalledWith('https://cloud.example/checkout');
+});
+
+test('shows resumeOrder CTA for pending_purchase_id on Android CN alipay_app via existing quote flow', async () => {
+  const cloud = setupAlipayHost({ web: true });
+  mockSnapshot = {
+    ...mockSnapshot,
+    plans: {
+      measured_at: '2026-01-01T00:00:00Z',
+      available_plans: [
+        {
+          ...plusPlan,
+          purchase_available: false,
+          intro_offer: cnIntroOffer,
+          pending_purchase_id: pendingOrderUuid,
+        },
+      ],
+      entitlements: [],
+    },
+  };
+
+  const root = await renderHost();
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  expect(primary.props.children).toBe(en['cloud.alipay.resumeOrder']);
+  expect(primary.props.disabled).toBe(false);
+  expect(root.findAllByProps({ testID: 'subscription-agreement-toggle' })).toHaveLength(0);
+  expect(root.findAllByProps({ testID: 'subscription-sheet-secondary-cta' })).toHaveLength(0);
+  expect(allTextStrings(root)).toContain(en['cloud.alipay.resumeNotice']);
+  expect(allTextStrings(root)).not.toContain(en['cloud.sheet.limitedTimeOffer']);
+
+  await act(async () => primary.props.onPress());
+  expect(cloud.getAlipayQuote).toHaveBeenCalledWith('plus', expect.any(String));
+});
+
+test('allows pending_purchase_id resume on Android CN alipay_web even when purchase_available is false', async () => {
+  setupAlipayHost({ web: true });
+  const createWebCheckout = jest.fn(async () => ({
+    url: 'https://cloud.example/resume-web',
+    provider: 'alipay_web',
+  }));
+  Object.assign(mockStore.cloud, { createWebCheckout });
+  mockSnapshot = {
+    ...mockSnapshot,
+    plans: {
+      measured_at: '2026-01-01T00:00:00Z',
+      available_plans: [
+        {
+          ...plusPlan,
+          purchase_available: false,
+          pending_purchase_id: pendingOrderUuid,
+        },
+      ],
+      entitlements: [],
+    },
+    billing: {
+      phase: 'ready',
+      data: {
+        client_platform: 'android',
+        distribution_channel: 'production-apk',
+        region: 'cn',
+        channel_status: 'recognized',
+        new_purchase_available: true,
+        payment_methods: [
+          { method: 'alipay_web', provider: 'alipay', available_for_session: true },
+        ],
+      },
+    },
+  };
+
+  const root = await renderHost();
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  expect(primary.props.children).toBe(en['cloud.alipay.resumeOrder']);
+  expect(primary.props.disabled).toBe(false);
+  expect(root.findAllByProps({ testID: 'subscription-agreement-toggle' })).toHaveLength(0);
+  expect(allTextStrings(root)).not.toContain(en['cloud.alipay.resumeNotice']);
+  expect(allTextStrings(root)).not.toContain(en['cloud.billing.planUnavailable']);
+
+  await act(async () => primary.props.onPress());
+  expect(createWebCheckout).toHaveBeenCalledWith('plus');
+  expect(openSystemBrowserUrl).toHaveBeenCalledWith('https://cloud.example/resume-web');
+});
+
+test('falls back to unavailable state on Android CN alipay_web when purchase_available is false without pending order', async () => {
+  setupAlipayHost();
+  mockSnapshot = {
+    ...mockSnapshot,
+    plans: {
+      measured_at: '2026-01-01T00:00:00Z',
+      available_plans: [{ ...plusPlan, purchase_available: false, intro_offer: cnIntroOffer }],
+      entitlements: [],
+    },
+    billing: {
+      phase: 'ready',
+      data: {
+        client_platform: 'android',
+        distribution_channel: 'production-apk',
+        region: 'cn',
+        channel_status: 'recognized',
+        new_purchase_available: true,
+        payment_methods: [
+          { method: 'alipay_web', provider: 'alipay', available_for_session: true },
+        ],
+      },
+    },
+  };
+
+  const root = await renderHost();
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  expect(primary.props.children).toBe('Subscribe · $9.99/mo');
+  expect(primary.props.disabled).toBe(true);
+  expect(allTextStrings(root)).toContain(en['cloud.billing.planUnavailable']);
+  expect(allTextStrings(root)).not.toContain(en['cloud.sheet.limitedTimeOffer']);
+});
+
+test.each([
+  { name: 'App Store', provider: 'app_store' as const },
+  { name: 'Google Play', provider: 'google_play' as const },
+])('ignores intro_offer and pending_purchase_id on $name store channels', async ({ provider }) => {
+  setupHost(provider);
+  mockStore.native.getProducts.mockResolvedValueOnce([localPrice]);
+  mockSnapshot = {
+    ...mockSnapshot,
+    plans: {
+      measured_at: '2026-01-01T00:00:00Z',
+      available_plans: [
+        {
+          ...plusPlan,
+          purchase_available: true,
+          intro_offer: cnIntroOffer,
+          pending_purchase_id: pendingOrderUuid,
+        },
+      ],
+      entitlements: [],
+    },
+  };
+
+  const root = await renderHost();
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  expect(primary.props.children).toBe('Subscribe · 8,49 €');
+  expect(root.findByProps({ testID: 'subscription-agreement-toggle' })).toBeTruthy();
+  expect(allTextStrings(root)).not.toContain(en['cloud.sheet.limitedTimeOffer']);
+  expect(allTextStrings(root)).not.toContain(en['cloud.alipay.resumeOrder']);
+});
+
 const wechatQuote = CloudWechatQuoteSchema.parse({
   first_cycle_amount_fen: 4990,
   recurring_amount_fen: 7900,
@@ -2118,15 +3722,16 @@ test('allows choosing between Alipay and WeChat Pay on Android APK and completes
 
   const alipayOption = root.findByProps({ testID: 'subscription-payment-method-alipay_app' });
   const wechatOption = root.findByProps({ testID: 'subscription-payment-method-wechat_app' });
-  expect(alipayOption.props.accessibilityState.checked).toBe(true);
-  expect(wechatOption.props.accessibilityState.checked).toBe(false);
+  expect(alipayOption.props.accessibilityState.selected).toBe(true);
+  expect(wechatOption.props.accessibilityState.selected).toBe(false);
 
   act(() => wechatOption.props.onPress());
   expect(
     root.findByProps({ testID: 'subscription-payment-method-wechat_app' }).props.accessibilityState
-      .checked,
+      .selected,
   ).toBe(true);
 
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
@@ -2162,6 +3767,7 @@ test('omits payment switcher when only WeChat Pay is available', async () => {
   const root = await renderHost();
 
   expect(root.findAllByProps({ testID: 'subscription-payment-method-selector' })).toHaveLength(0);
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );

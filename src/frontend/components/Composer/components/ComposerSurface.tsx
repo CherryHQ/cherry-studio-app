@@ -1,4 +1,5 @@
 import { Composer, useComposerExpansion, useToast } from '@cherrystudio/ui/components';
+import { cancelHaptics, haptics } from '@cherrystudio/ui/haptics';
 import {
   type ComponentProps,
   createContext,
@@ -34,6 +35,7 @@ import {
 
 const logger = loggerService.withContext('ComposerSurface');
 const ComposerSubmitContext = createContext<((markdown: string) => Promise<void>) | null>(null);
+const ComposerStandaloneStopContext = createContext<(() => void) | undefined>(undefined);
 
 /** The same guarded submission used by the surface's send button. */
 export function useComposerSubmit() {
@@ -42,12 +44,19 @@ export function useComposerSubmit() {
   return submit;
 }
 
+/** The primary button's stop action while a drafted follow-up occupies the send slot. */
+export function useComposerStandaloneStop() {
+  return use(ComposerStandaloneStopContext);
+}
+
 export type ComposerSendPayload = {
   attachments: readonly ComposerAttachmentReady[];
   text: string;
 };
 
 type ComposerSurfaceProps = PropsWithChildren<{
+  /** Remote services can require confirmed admission before text leaves the field. */
+  sendPolicy?: 'optimistic' | 'confirmed';
   /** Chat can queue a follow-up while the current answer streams. */
   allowFollowUp?: boolean;
   /** Omit for the default: there is text, or there is an attachment. */
@@ -60,6 +69,7 @@ type ComposerSurfaceProps = PropsWithChildren<{
     sendFailed: string;
     stop: string;
   };
+  occluded?: boolean;
   onSend: (payload: ComposerSendPayload) => Promise<void>;
   onStop: () => void;
   streaming: boolean;
@@ -70,9 +80,18 @@ function selectDraft(draft: string) {
   return draft;
 }
 
-function ComposerValueBridge(props: Omit<ComponentProps<typeof Composer>, 'value'>) {
-  const draft = useComposerDraftSelector(selectDraft);
-  return <Composer {...props} value={draft} />;
+function ComposerValueBridge({
+  occluded = false,
+  ...props
+}: Omit<ComponentProps<typeof Composer>, 'value'> & { occluded?: boolean }) {
+  const { getState } = useComposerActions();
+  const selector = useMemo(() => {
+    if (!occluded) return selectDraft;
+    const snapshot = getState().draft;
+    return () => snapshot;
+  }, [getState, occluded]);
+  const value = useComposerDraftSelector(selector);
+  return <Composer {...props} value={value} />;
 }
 
 function ComposerFailedSendObserver({
@@ -103,20 +122,18 @@ function ComposerFailedSendObserver({
 }
 
 /**
- * The composer root, and the one piece of it that is not pluggable. Everything
- * inside is the caller's to arrange, but sending is a protocol rather than a
- * part — trim, clear before awaiting, restore the draft *and* the attachments
- * if it rejects, explain the outcome, and log. Two screens assembling that
- * separately would be two implementations of it. Since this is what renders the surface, there is no
- * way to compose a composer that skips it.
+ * The composer root owns sending. Callers arrange the content while the surface applies the
+ * admission policy, preserves newer edits, and reports the outcome.
  */
 export function ComposerSurface({
+  sendPolicy = 'optimistic',
   allowFollowUp = false,
   canSend,
   children,
   dismissKeyboardOnSend = true,
   getSendErrorLabel,
   labels,
+  occluded = false,
   onSend,
   onStop,
   streaming,
@@ -140,11 +157,13 @@ export function ComposerSurface({
     clearAttachments,
     editDraft,
     endSendAttempt,
+    removeAttachment,
     getState,
     setDraft,
   } = useComposerActions();
   const { dismissInput } = useComposerPresentationActions();
   const isStopOnly = streaming && !allowFollowUp;
+  const shouldShowStandaloneStop = streaming && allowFollowUp && hasContent;
   const isSendable =
     !isSubmitting && !hasImportingComposerAttachments(attachments) && (canSend ?? hasContent);
   // The composer's actions must not change with what was typed (see CherryUI's `Composer`), and
@@ -171,23 +190,32 @@ export function ComposerSurface({
         return;
       }
 
+      haptics.send();
+
       const draftSnapshot = nativeDraft ?? draft;
 
-      setDraft('');
-      clearAttachments();
-      collapseEditor?.();
-      if (dismissKeyboardOnSend) {
-        // Native blur preserves the system keyboard transition that the dock follows.
-        dismissInput();
+      if (sendPolicy === 'optimistic') {
+        setDraft('');
+        clearAttachments();
+        collapseEditor?.();
+        if (dismissKeyboardOnSend) dismissInput();
       }
 
       try {
         await onSend({ attachments: attachmentSnapshot, text: draftSnapshot.trim() });
+        if (sendPolicy === 'confirmed') {
+          setDraft((current) => (current === draftSnapshot ? '' : current));
+          for (const attachment of attachmentSnapshot) removeAttachment(attachment.id);
+          collapseEditor?.();
+          if (dismissKeyboardOnSend) dismissInput();
+        }
       } catch (error) {
-        setDraft((current) =>
-          current ? [draftSnapshot, current].filter(Boolean).join('\n') : draftSnapshot,
-        );
-        restoreAttachments(attachmentSnapshot);
+        if (sendPolicy === 'optimistic') {
+          setDraft((current) =>
+            current ? [draftSnapshot, current].filter(Boolean).join('\n') : draftSnapshot,
+          );
+          restoreAttachments(attachmentSnapshot);
+        }
         if (failedSend) failedSend.set({ error, attemptId });
         else reportSendError(error, attemptId);
       } finally {
@@ -204,9 +232,11 @@ export function ComposerSurface({
       failedSend,
       getState,
       reportSendError,
+      removeAttachment,
       labels?.sendFailed,
       restoreAttachments,
       setDraft,
+      sendPolicy,
       t,
       toast,
     ],
@@ -226,7 +256,11 @@ export function ComposerSurface({
     },
     [getState, handleSend],
   );
-  const handleStop = useCallback(() => latest.current.onStop(), []);
+  const handleStop = useCallback(() => {
+    cancelHaptics();
+    haptics.light();
+    latest.current.onStop();
+  }, []);
   const sendLabel = labels?.send ?? t('chat.input.action.sendMessage');
   const stopLabel = labels?.stop ?? t('chat.input.action.stopGenerating');
   const composerLabels = useMemo(
@@ -239,17 +273,20 @@ export function ComposerSurface({
       {failedSend ? (
         <ComposerFailedSendObserver failedSend={failedSend} reportSendError={reportSendError} />
       ) : null}
-      <ComposerValueBridge
-        canSend={isSendable}
-        labels={composerLabels}
-        onChangeText={editDraft}
-        onSend={handleSend}
-        onStop={handleStop}
-        streaming={isStopOnly || (streaming && !hasContent)}
-        testID={testID}
-      >
-        {children}
-      </ComposerValueBridge>
+      <ComposerStandaloneStopContext value={shouldShowStandaloneStop ? handleStop : undefined}>
+        <ComposerValueBridge
+          canSend={isSendable}
+          labels={composerLabels}
+          occluded={occluded}
+          onChangeText={editDraft}
+          onSend={handleSend}
+          onStop={handleStop}
+          streaming={streaming && !shouldShowStandaloneStop}
+          testID={testID}
+        >
+          {children}
+        </ComposerValueBridge>
+      </ComposerStandaloneStopContext>
     </ComposerSubmitContext>
   );
 }

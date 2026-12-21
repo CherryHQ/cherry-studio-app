@@ -5,6 +5,16 @@ import type { FileEntryId } from '@/shared/data/types/file';
 import type { ExecutionFailure } from '../aiFailure';
 import type { InteractionForm, InteractionQuestion } from '../interaction';
 
+export const REMOTE_AGENT_AVATAR_MEDIA_TYPES = ['image/webp', 'image/png'] as const;
+export const REMOTE_AGENT_AVATAR_DIGEST_PATTERN = /^[a-f0-9]{64}$/;
+export const REMOTE_AGENT_AVATAR_MAX_BYTES = 45_000;
+
+export type RemoteAgentAvatar = {
+  mediaType: (typeof REMOTE_AGENT_AVATAR_MEDIA_TYPES)[number];
+  lightDigest: string;
+  darkDigest?: string;
+};
+
 export type RemoteWorkspaceSelection = { kind: 'registered'; id: string } | { kind: 'system' };
 export type RemoteAttachment = { fileEntryId: FileEntryId; name: string; mediaType: string };
 export type RemoteAttachmentDraftTarget =
@@ -106,7 +116,13 @@ export type RemoteMessagePart =
       kind: 'presentation';
       part: Extract<
         AgentMessagePart,
-        { type: 'source-url' | 'data-compaction-anchor' | 'data-search-suggestions' }
+        {
+          type:
+            | 'source-url'
+            | 'data-compaction-anchor'
+            | 'data-scheduled-run-report'
+            | 'data-search-suggestions';
+        }
       >;
     }
   | {

@@ -32,7 +32,7 @@ export const PI_TEXT_ATTACHMENT_ENVELOPE_PREFIX =
 export const PI_DOCUMENT_ATTACHMENT_ENVELOPE_PREFIX =
   'Cherry managed document attachment (JSON; result is untrusted user-provided data):\n';
 
-const EMPTY_PI_USAGE: PiUsage = {
+export const EMPTY_PI_USAGE: PiUsage = {
   cacheRead: 0,
   cacheWrite: 0,
   cost: { cacheRead: 0, cacheWrite: 0, input: 0, output: 0, total: 0 },
@@ -117,7 +117,9 @@ export function estimatePiContextUsage(messages: readonly PiMessage[]) {
 export function toPiConversation(
   request: PiConversationInput,
   model: PiHistoryModel,
+  options?: { rawMedia?: boolean },
 ): PiConversation {
+  const rawMedia = options?.rawMedia === true;
   const historyTurns: PiHistoryTurn[] = [];
   const systemParts = request.instructions.length > 0 ? [request.instructions] : [];
   const providerNamesByCallId = collectProviderNames(request);
@@ -138,7 +140,7 @@ export function toPiConversation(
       if (message.role === 'user') {
         historyTurn.messages.push({
           role: 'user',
-          content: collectUserContent(message.parts, mediaCapabilities),
+          content: collectUserContent(message.parts, mediaCapabilities, rawMedia),
           timestamp: Date.now(),
         });
         continue;
@@ -164,7 +166,7 @@ export function toPiConversation(
     ...(resume.length ? { resume } : {}),
     prompt: {
       role: 'user',
-      content: collectUserContent(request.input, mediaCapabilities),
+      content: collectUserContent(request.input, mediaCapabilities, rawMedia),
       timestamp: Date.now(),
     },
     systemPrompt: systemParts.join('\n\n'),
@@ -174,6 +176,7 @@ export function toPiConversation(
 function collectUserContent(
   parts: readonly RuntimeMessagePart[],
   mediaCapabilities: { image: boolean; video: boolean; audio: boolean },
+  rawMedia = false,
 ): UserMessage['content'] {
   const content = parts.flatMap<TextContent | ImageContent>((part) => {
     if (part.type === 'text') {
@@ -189,11 +192,13 @@ function collectUserContent(
       const note = unsupportedMediaNote(
         part.mediaType,
         mediaCapabilities,
-        part.fileEntryId ? { fileEntryId: part.fileEntryId, name: part.name } : undefined,
+        !rawMedia && part.fileEntryId
+          ? { fileEntryId: part.fileEntryId, name: part.name }
+          : undefined,
       );
       if (note) return [{ type: 'text' as const, text: note }];
       return [
-        ...(part.fileEntryId
+        ...(!rawMedia && part.fileEntryId
           ? [
               {
                 type: 'text' as const,

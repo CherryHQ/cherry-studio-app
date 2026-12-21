@@ -6,11 +6,14 @@ import {
   estimateMessageTokens,
 } from '@earendil-works/pi-ai/utils/estimate';
 import {
+  CompactionEntry,
+  CompactionTask,
   configure,
   defineDoc,
   defineDocFamily,
   Harness,
   type AgentChange,
+  type CompactionResult,
   type Conversation,
   type ConversationDocToken,
   type ConversationId,
@@ -35,6 +38,8 @@ import {
   type Tx,
 } from '@earendil-works/pi-durable';
 
+import { loggerService } from '@/shared/core/logger/LoggerService';
+
 import type { RuntimeInputParent, RuntimeQueueSelection } from '../durableTypes';
 import { RuntimeOptionsSchema } from '../runtimeSchemas';
 import type { RuntimeOptions } from '../types';
@@ -43,6 +48,8 @@ import { PiCompactionError, readPiCompactionFailure } from './piCompaction';
 import { PiPendingApprovalsDoc, PiPendingQuestionsDoc } from './piPendingInteractions';
 import { PI_REPLY_EDIT_KIND } from './piReplyEditing';
 import { ToolInstructions } from './piToolInstructions';
+
+const logger = loggerService.withContext('PiDurableRuntime');
 
 function estimateEntryTail(entry: EntryRecord, tokens: number, toolResults: Map<string, number>) {
   // Edits and compaction can change messages that precede the measurement.
@@ -171,7 +178,7 @@ const UsagePending = defineDocFamily<{ ids: string[] }, null>({
 });
 
 /** Managed-file authorization is rebuilt from Cherry and extended by admitted inputs/tools. */
-const ResourceScope = defineDoc<{ fileEntryIds: string[] }>({
+export const ResourceScope = defineDoc<{ fileEntryIds: string[] }>({
   kind: 'cherry.resources',
   version: 1,
   scope: 'conversation',
@@ -192,7 +199,12 @@ type SubmissionIndex = {
   queued: Map<SubmissionId, SubmissionRecord>;
 };
 
+function conversationOwnership(taskId?: TaskId) {
+  return taskId === undefined ? { kind: 'ownerless' as const } : { kind: 'task' as const, taskId };
+}
+
 type PiConversationSeed = {
+  ownerTaskId?: TaskId;
   sessionId: string;
   revision: number;
   agent: AgentChange;
@@ -207,6 +219,8 @@ type PiConversationSeed = {
 export class PiDurableRuntime {
   /** Derived correlation only: no model bodies, and rebuilt from Pi after reopen or eviction. */
   private readonly submissionIndexes = new Map<ConversationId, SubmissionIndex>();
+  /** Several manual callers can join the same background compaction. */
+  private readonly compactionWaiters = new Map<ConversationId, number>();
   private readonly unsubscribeCommits: () => void;
 
   private constructor(
@@ -249,7 +263,9 @@ export class PiDurableRuntime {
         return binding.conversationId;
       }
       if (seed.configuration) await tx.doc(Configuration, seed.sessionId, seed.configuration);
-      const conversation = await tx.createConversation({ ownership: { kind: 'ownerless' } });
+      const conversation = await tx.createConversation({
+        ownership: conversationOwnership(seed.ownerTaskId),
+      });
       await configure(tx, conversation.id, seed.agent);
       const instructions = await tx.doc(ToolInstructions, conversation.id);
       instructions.sections = [...(seed.initialInstructions ?? [])];
@@ -283,7 +299,7 @@ export class PiDurableRuntime {
       if (binding.conversationId !== null) throw new Error('The working copy already exists.');
       if (seed.configuration) await tx.doc(Configuration, seed.sessionId, seed.configuration);
       const conversation = await tx.forkConversation(parent.id, seed.at, {
-        ownership: { kind: 'ownerless' },
+        ownership: conversationOwnership(seed.ownerTaskId),
       });
       await configure(tx, conversation.id, seed.agent);
       const instructions = await tx.doc(ToolInstructions, conversation.id);
@@ -1240,15 +1256,17 @@ export class PiDurableRuntime {
       await this.harness.abortTask(taskId, context);
       const { state } = await this.harness.waitForTask(taskId, context);
       if (state.outcome.status === 'aborted') {
-        await conversation.commit(async (tx) => {
+        const idle = await conversation.commit(async (tx) => {
           const { run } = await tx.doc(LiveDoc, conversation.id);
-          if (!run)
-            await this.demoteQueuedSteers(
-              tx,
-              conversation.id,
-              await tx.doc(InboxDoc, conversation.id),
-            );
+          if (run) return false;
+          await this.demoteQueuedSteers(
+            tx,
+            conversation.id,
+            await tx.doc(InboxDoc, conversation.id),
+          );
+          return true;
         }, context);
+        if (idle) await this.reconcileStrandedWork(conversation.id, context);
         return;
       }
       // A tool boundary can hand the same placed input to another task before the mark.
@@ -1265,11 +1283,24 @@ export class PiDurableRuntime {
         if (item.mode !== 'write' && item.onAbort) delete item.onAbort;
     }, context);
     await conversation.abort(context, { background: true });
+    await this.reconcileStrandedWork(conversation.id, context);
   }
 
   async compactContext(sessionId: string, signal: AbortSignal) {
     const context = withAbortSignal(signal, BACKGROUND_CONTEXT);
     const conversation = await this.requireSession(sessionId, context);
+    const { id } = conversation;
+    this.compactionWaiters.set(id, (this.compactionWaiters.get(id) ?? 0) + 1);
+    try {
+      return await this.compactConversation(conversation, context);
+    } finally {
+      const remaining = this.compactionWaiters.get(id)! - 1;
+      if (remaining) this.compactionWaiters.set(id, remaining);
+      else this.compactionWaiters.delete(id);
+    }
+  }
+
+  private async compactConversation(conversation: Conversation, context: Context) {
     const live = await this.harness.snapshot(LiveDoc, conversation.id, context);
     const background =
       !live?.run &&
@@ -1300,8 +1331,106 @@ export class PiDurableRuntime {
       }
       return entryId !== undefined ? ('compacted' as const) : ('unchanged' as const);
     } finally {
-      if (!background && signal.aborted) await conversation.abort(BACKGROUND_CONTEXT);
+      if (!background && context.abortSignal?.aborted) await conversation.abort(BACKGROUND_CONTEXT);
     }
+  }
+
+  /**
+   * Pi leaves writes queued when abort removes their next placement boundary. Only a completed
+   * compaction's own receipt can identify such a write, even after its Cherry binding is gone.
+   */
+  async reconcileStrandedWork(
+    onlyConversation?: ConversationId,
+    context: Context = BACKGROUND_CONTEXT,
+  ) {
+    // Observe before inspection. A new task or input can invalidate the proof between
+    // reads, even if it has no run or inbox item yet.
+    const busy = new Set<ConversationId>();
+    const observation = this.harness.observeCommits({
+      advance: ({ changes }) => {
+        for (const change of changes) {
+          if (
+            change.type === 'task' ||
+            (change.type === 'submission' && change.value.type !== 'write')
+          )
+            busy.add(change.value.conversationId);
+          if (
+            change.type === 'document' &&
+            change.conversationId !== undefined &&
+            change.record.kind === LiveDoc.definition.kind
+          )
+            busy.add(change.conversationId);
+        }
+      },
+      end: () => {},
+    });
+    const isBusy = (id: ConversationId) => busy.has(id) || this.compactionWaiters.has(id);
+    try {
+      const { tasks, submissions } = await this.harness.inspect(context);
+      const unfinishedTasks = new Set<TaskId>();
+      for (const { record } of tasks) {
+        unfinishedTasks.add(record.id);
+        busy.add(record.conversationId);
+      }
+      for (const submission of submissions)
+        if (submission.type !== 'write') busy.add(submission.conversationId);
+
+      let withdrawn = 0;
+      for (const submission of submissions) {
+        const { conversationId, id } = submission;
+        if (onlyConversation !== undefined && conversationId !== onlyConversation) continue;
+        if (submission.type !== 'write' || submission.status !== 'queued') continue;
+        if (isBusy(conversationId)) continue;
+        if (!(await this.isStrandedCompactionWrite(submission, unfinishedTasks, context))) continue;
+        if (isBusy(conversationId)) continue;
+        if ((await this.harness.abortSubmission(id, context, conversationId)) === 'aborted')
+          withdrawn++;
+      }
+      return withdrawn;
+    } finally {
+      observation.detach();
+    }
+  }
+
+  private async isStrandedCompactionWrite(
+    { conversationId, requestId, id }: SubmissionRecord,
+    unfinishedTasks: ReadonlySet<TaskId>,
+    context: Context,
+  ) {
+    const match = requestId?.match(/^compaction:(\d+)$/);
+    if (!match) return false;
+    const taskId = Number(match[1]);
+    if (!Number.isSafeInteger(taskId) || taskId <= 0) return false;
+    const task = await this.harness.getTask(taskId as TaskId<CompactionResult>, context);
+    if (
+      task?.conversationId !== conversationId ||
+      task.kind !== CompactionTask.definition.name ||
+      task.state.status !== 'terminal' ||
+      task.state.outcome.status !== 'completed' ||
+      task.state.outcome.result?.submissionId !== id
+    )
+      return false;
+
+    const conversation = await this.storage.conversation(conversationId, context);
+    if (!conversation) return false;
+    if (conversation.owner) {
+      if (unfinishedTasks.has(conversation.owner.taskId)) return false;
+      const owner = await this.harness.getTask(conversation.owner.taskId, context);
+      if (
+        owner?.state.status !== 'terminal' ||
+        owner.conversationId !== conversation.owner.conversationId
+      )
+        return false;
+    }
+    const live = await this.harness.snapshot(LiveDoc, conversationId, context);
+    if (live?.run || live?.compactions?.length) return false;
+    const inbox = await this.harness.snapshot(InboxDoc, conversationId, context);
+    return (
+      inbox?.items.some(
+        (item) =>
+          item.id === id && item.mode === 'write' && item.entry.kind === CompactionEntry.kind,
+      ) ?? false
+    );
   }
 
   inspect(context: Context = BACKGROUND_CONTEXT) {
@@ -1384,50 +1513,94 @@ export class PiDurableRuntime {
    */
   async retireSession(sessionId: string, context: Context = BACKGROUND_CONTEXT) {
     const binding = await this.binding(sessionId, context);
-    const conversationId = binding?.conversationId;
-    if (conversationId === undefined || conversationId === null) return;
+    if (!binding || binding.conversationId === null) return;
+    const { conversationId, revision } = binding;
     const provider = await this.harness.snapshot(ProviderDoc, conversationId, context);
     const requestIds: string[] = [];
     const messageIds: string[] = [];
-    let next: Cursor | undefined;
-    do {
-      const page = await this.storage.scanSubmissions({ conversationId }, 256, next, context);
-      for (const record of page.items) {
-        if (record.requestId === undefined) continue;
-        requestIds.push(record.requestId);
-        const value = await this.submissionMetadata(record, context);
-        for (const field of ['userMessageId', 'assistantMessageId'] as const) {
-          const id = value?.[field];
-          if (typeof id === 'string') messageIds.push(id);
-        }
-      }
-      next = page.next;
-    } while (next);
-    await this.harness.commit(async (tx) => {
-      // Forks retain their ancestors' entry IDs and read display identities in those origins.
-      // Scan conversations inside tx so staged concurrent forks are visible before retiring metadata.
-      let inherited = false;
-      let cursor: Cursor | undefined;
+    // Pi 1.10 exposes tx.submission(id) but no transaction submission scan. Observe before
+    // paging to include admissions racing the scan, then read their actual status in the commit.
+    const candidates = new Set<SubmissionId>();
+    const collect = (records: readonly SubmissionRecord[]) => {
+      for (const record of records)
+        if (record.status === 'queued' || record.status === 'placed') candidates.add(record.id);
+    };
+    const detach = await this.observeSubmissions(sessionId, collect, context);
+    try {
+      let next: Cursor | undefined;
       do {
-        const page = await tx.scanConversations({}, 256, cursor);
-        for (const conversation of page.items) {
-          if (conversation.parent?.conversationId === conversationId) {
-            inherited = true;
-            break;
+        const page = await this.storage.scanSubmissions({ conversationId }, 256, next, context);
+        collect(page.items);
+        for (const record of page.items) {
+          if (record.requestId === undefined) continue;
+          requestIds.push(record.requestId);
+          const value = await this.submissionMetadata(record, context);
+          for (const field of ['userMessageId', 'assistantMessageId'] as const) {
+            const id = value?.[field];
+            if (typeof id === 'string') messageIds.push(id);
           }
         }
-        cursor = page.next;
-      } while (cursor && !inherited);
-      await tx.retireDoc(SessionBinding, sessionId);
-      await tx.retireDoc(Configuration, sessionId);
-      if (provider) await tx.retireDoc(RequestOptions, provider.sessionId);
-      if (inherited) return;
-      for (const requestId of requestIds)
-        await tx.retireDoc(SubmissionMetadata, metadataKey(conversationId, requestId));
-      for (const messageId of messageIds)
-        await tx.retireDoc(MessageBinding, metadataKey(conversationId, messageId));
-    }, context);
-    this.submissionIndexes.delete(conversationId);
+        next = page.next;
+      } while (next);
+      await this.harness.commit(async (tx) => {
+        const current = await tx.doc(SessionBinding, sessionId, revision);
+        if (current.conversationId !== conversationId || current.revision !== revision)
+          throw new Error('The working copy changed before retirement.');
+
+        // A table scan waits for earlier publications, including the submission observer above.
+        // Check each unfinished status without loading terminal task payloads from the transcript.
+        for (const status of ['pending', 'running', 'waiting', 'sleeping', 'completing'] as const) {
+          const page = await tx.scanTasks({ conversationId, status }, 1);
+          if (page.items.length) {
+            logger.warn('Pi working copy retirement refused', {
+              operation: 'pi.retire',
+              reasonCode: 'unfinished_task',
+              phase: status,
+            });
+            throw new Error('Cannot retire a Pi working copy with an unfinished task.');
+          }
+        }
+        for (const id of candidates) {
+          const record = await tx.submission(id);
+          if (
+            record?.conversationId === conversationId &&
+            (record.status === 'queued' || record.status === 'placed')
+          ) {
+            logger.warn('Pi working copy retirement refused', {
+              operation: 'pi.retire',
+              reasonCode: 'unfinished_submission',
+              phase: record.status,
+            });
+            throw new Error('Cannot retire a Pi working copy with an unfinished submission.');
+          }
+        }
+        // Forks retain their ancestors' entry IDs and read display identities in those origins.
+        // Scan conversations inside tx so staged concurrent forks are visible before retiring metadata.
+        let inherited = false;
+        let cursor: Cursor | undefined;
+        do {
+          const page = await tx.scanConversations({}, 256, cursor);
+          for (const conversation of page.items) {
+            if (conversation.parent?.conversationId === conversationId) {
+              inherited = true;
+              break;
+            }
+          }
+          cursor = page.next;
+        } while (cursor && !inherited);
+        await tx.retireDoc(SessionBinding, sessionId);
+        await tx.retireDoc(Configuration, sessionId);
+        if (provider) await tx.retireDoc(RequestOptions, provider.sessionId);
+        if (inherited) return;
+        for (const requestId of requestIds)
+          await tx.retireDoc(SubmissionMetadata, metadataKey(conversationId, requestId));
+        for (const messageId of messageIds)
+          await tx.retireDoc(MessageBinding, metadataKey(conversationId, messageId));
+      }, context);
+      this.submissionIndexes.delete(conversationId);
+    } finally {
+      detach();
+    }
   }
 
   private async requireConversation(id: ConversationId, context: Context): Promise<Conversation> {
@@ -1495,8 +1668,8 @@ function indexSubmission(index: SubmissionIndex, record: SubmissionRecord): void
 export function hasRunnablePiTasks(graph: TaskGraph, now = Date.now()): boolean {
   return Object.values(graph.tasks).some((task) => {
     if (task.state.status === 'completing') return false;
-    if (task.abortRequested) return true;
     if (task.blocked) return false;
+    if (task.abortRequested) return true;
     switch (task.state.status) {
       case 'pending':
       case 'running':

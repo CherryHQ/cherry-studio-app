@@ -1,3 +1,9 @@
+import {
+  formatSpeechPlaybackRate,
+  normalizeSpeechPlaybackRate,
+  SPEECH_PLAYBACK_RATE_PREFERENCE,
+  SPEECH_PLAYBACK_RATES,
+} from '@/shared/contracts/voice';
 import { DEFAULT_ASSISTANT_MESSAGE_TOOLBAR_CONFIG } from '@/shared/data/types/assistantMessageToolbar';
 
 import {
@@ -41,6 +47,12 @@ describe('preference schema', () => {
     expect(getDefaultValue('ui.sidebar.recent_view_mode')).toBe('sessions');
     expect(getDefaultValue('ui.sidebar.session_tree_enabled')).toBe(true);
   });
+});
+
+test('built-in Skill suggestions start unseen and are local to the device', () => {
+  const key = 'app.skills.suggestions_seen';
+  expect(getDefaultValue(key)).toEqual([]);
+  expect(DEVICE_LOCAL_PREFERENCE_KEYS).toContain(key);
 });
 
 test('shake feedback requires a device-local opt-in', () => {
@@ -97,6 +109,23 @@ test('dictation is opt-in and voice engine choices stay on the device', () => {
   );
 });
 
+test('speech playback rate has one device-local default and accepts only supported numeric rates', () => {
+  expect(isPreferenceKey(SPEECH_PLAYBACK_RATE_PREFERENCE)).toBe(true);
+  expect(DEVICE_LOCAL_PREFERENCE_KEYS).toContain(SPEECH_PLAYBACK_RATE_PREFERENCE);
+  expect(getDefaultValue(SPEECH_PLAYBACK_RATE_PREFERENCE)).toBe(1);
+  expect(SPEECH_PLAYBACK_RATES.map(normalizeSpeechPlaybackRate)).toEqual([0.75, 1, 1.25, 1.5, 2]);
+  expect(SPEECH_PLAYBACK_RATES.map(formatSpeechPlaybackRate)).toEqual([
+    '0.75×',
+    '1×',
+    '1.25×',
+    '1.5×',
+    '2×',
+  ]);
+  for (const value of [undefined, null, 0, 0.5, 1.75, Infinity, NaN, '1.5', [2], {}]) {
+    expect(normalizeSpeechPlaybackRate(value)).toBe(1);
+  }
+});
+
 test('registers the three-state web-tools preference and retires the legacy key', () => {
   expect(isPreferenceKey('chat.web_search.model_tools')).toBe(true);
   expect(getDefaultValue('chat.web_search.model_tools')).toBe('preferred');
@@ -134,4 +163,22 @@ test('toolbar ordering is a portable, inheritable preference with the standard d
   expect(getDefaultValue(key)).toEqual(DEFAULT_ASSISTANT_MESSAGE_TOOLBAR_CONFIG);
   expect(INHERITABLE_PREFERENCE_KEYS).toContain(key);
   expect(DEVICE_LOCAL_PREFERENCE_KEYS).not.toContain(key);
+});
+
+test.each(['ui.chat.background', 'ui.sidebar.background'] as const)(
+  '%s stays local to its device and profile',
+  (key) => {
+    expect(getDefaultValue(key)).toBeNull();
+    expect(DEVICE_LOCAL_PREFERENCE_KEYS).toContain(key);
+    expect(INHERITABLE_PREFERENCE_KEYS).not.toContain(key);
+  },
+);
+
+test('haptics toggle defaults on, inherits across new profiles, and stays device-local on restore', () => {
+  const key = 'ui.haptics.enabled';
+  expect(isPreferenceKey(key)).toBe(true);
+  expect(getPreferenceKeys()).toContain(key);
+  expect(getDefaultValue(key)).toBe(true);
+  expect(INHERITABLE_PREFERENCE_KEYS).toContain(key);
+  expect(DEVICE_LOCAL_PREFERENCE_KEYS).toContain(key);
 });

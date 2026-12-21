@@ -1,8 +1,8 @@
 import { ContentState } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
+import { useProductColorScheme } from '@cherrystudio/ui/utils';
 import { useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
-import { useUniwind } from 'uniwind';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import {
@@ -24,9 +24,9 @@ export function MermaidDiagramScreen() {
       {source ? (
         <MermaidDiagramBody source={source} />
       ) : (
-        <View className="flex-1 justify-center p-4">
+        <StateRegion placement="fill" spacing="card">
           <ContentState.Error title={t('mermaid.unavailable')} />
-        </View>
+        </StateRegion>
       )}
     </>
   );
@@ -34,17 +34,17 @@ export function MermaidDiagramScreen() {
 
 function MermaidDiagramBody({ source }: { source: string }) {
   const { t } = useTranslation();
-  const { theme } = useUniwind();
+  const theme = useProductColorScheme();
   const result = useMermaidRender(source, theme === 'dark');
 
-  if (result?.status === 'rendered') return <MermaidSvgView diagram={result} variant="viewer" />;
+  if (result?.status === 'rendered') return <MermaidSvgView {...result.view} variant="viewer" />;
   return (
-    <View className="flex-1 justify-center p-4">
+    <StateRegion placement="fill" spacing="card">
       {result ? (
         <ContentState.Error title={t('mermaid.unavailable')} />
       ) : (
         <ContentState.Loading title={t('mermaid.rendering')} />
       )}
-    </View>
+    </StateRegion>
   );
 }

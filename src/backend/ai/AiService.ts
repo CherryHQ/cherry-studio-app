@@ -8,6 +8,7 @@ import {
 import {
   type AppProviderSettingsMap,
   isMinimaxH3ImageModel,
+  type ModelListResult,
   type ProviderConfig,
 } from '@cherrystudio/ai-runtime/provider';
 import type { AiBaseRequest, ListModelsRequest } from '@cherrystudio/ai-runtime/runtime';
@@ -26,14 +27,16 @@ import {
   type AiUsageCaptureContext,
   type AiUsageRecordService,
 } from '@/backend/data/services/AiUsageRecordService';
-import { modelService, type ModelService } from '@/backend/data/services/ModelService';
+import type { ModelService } from '@/backend/data/services/ModelService';
 import {
   providerRegistryService,
   type ProviderRegistryService,
 } from '@/backend/data/services/ProviderRegistryService';
-import { providerService, type ProviderService } from '@/backend/data/services/ProviderService';
+import type { ProviderService } from '@/backend/data/services/ProviderService';
 import { isStaticDownloadedSvg, SVG_MEDIA_TYPE } from '@/backend/services/file/svgDownloadFormat';
 import { decodeManagedUtf8 } from '@/backend/services/file/utf8Text';
+import { modelService } from '@/backend/services/providers/modelData';
+import { providerService } from '@/backend/services/providers/providerData';
 import type { VertexAuthClient } from '@/backend/services/providers/vertex';
 import { AiRequestError } from '@/shared/contracts/aiFailure';
 import type { ServingCredentialReceipt } from '@/shared/data/types/aiUsageRecord';
@@ -41,6 +44,7 @@ import type { Model, UniqueModelId } from '@/shared/data/types/model';
 import { parseUniqueModelId } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 import { createAiFailure } from '@/shared/utils/createAiFailure';
+import { imageMediaTypeFromHeader } from '@/shared/utils/imageFileTypes';
 import {
   isSeedream5xTargetModel,
   sanitizeSeedreamImageParams,
@@ -88,27 +92,13 @@ export interface AiServiceDependencies {
   provider: Pick<
     ProviderService,
     'getAuthConfig' | 'getByProviderId' | 'getRotatedApiKey' | 'resolveApiKey'
-  >;
+  > &
+    Partial<Pick<ProviderService, 'listApiKeys'>>;
   providerRegistry: Pick<
     ProviderRegistryService,
     'getImageGenerationSupport' | 'listProviderRegistryModels'
   >;
   vertexAuth: Pick<VertexAuthClient, 'getAccessToken'>;
-}
-
-function bareModelKey(model: Partial<Model>): string {
-  const modelId = model.apiModelId ?? model.modelId ?? '';
-  const afterSlash = modelId.includes('/') ? modelId.slice(modelId.lastIndexOf('/') + 1) : modelId;
-  return afterSlash.toLowerCase();
-}
-
-export function mergeProviderModelsWithRegistry(
-  remote: Partial<Model>[],
-  registry: Model[],
-): Partial<Model>[] {
-  const seen = new Set(remote.map(bareModelKey));
-  const missing = registry.filter((model) => !seen.has(bareModelKey(model)));
-  return missing.length > 0 ? [...remote, ...missing] : remote;
 }
 
 function resolveImageRequestSize(size: string | undefined): string | undefined {
@@ -213,22 +203,22 @@ export class AiService extends BaseService {
 
   // ── Model listing ──
 
-  async listModels(request: ListModelsRequest): Promise<Partial<Model>[]> {
+  async listModels(request: ListModelsRequest): Promise<ModelListResult> {
     const provider = await this.getProviderForListModels(request);
     const registryModels = this.services.providerRegistry.listProviderRegistryModels({
       presetProviderId: provider.presetProviderId ?? null,
       providerId: provider.id,
     });
     if (provider.modelListSource === 'registry') {
-      return registryModels;
+      return { models: registryModels, isComplete: true };
     }
 
-    const remoteModels = await listProviderModels(
+    return listProviderModels(
       provider,
       {
         getAuthConfig: async (providerId) =>
           (await this.services.provider.getAuthConfig(providerId)) ?? undefined,
-        getRotatedApiKey: (providerId) => this.services.provider.getRotatedApiKey(providerId),
+        getRotatedApiKey: (providerId) => this.resolveModelListApiKey(providerId),
         getModelEndpointTypes: (modelId) =>
           registryModels.find((model) => (model.apiModelId ?? model.modelId) === modelId)
             ?.endpointTypes,
@@ -238,7 +228,6 @@ export class AiService extends BaseService {
       request.requestOptions?.signal,
       { throwOnError: request.throwOnError },
     );
-    return mergeProviderModelsWithRegistry(remoteModels, registryModels);
   }
 
   // ── Image generation ──
@@ -439,7 +428,12 @@ export class AiService extends BaseService {
           ? (error.cause ?? error)
           : error;
       if (isNoImageGeneratedError(cause)) {
-        throw createEmptyImageRequestError(downloadFailure, false, failureSecrets, failureModel);
+        throw createEmptyImageRequestError(
+          downloadFailure,
+          undefined,
+          failureSecrets,
+          failureModel,
+        );
       }
       throw new AiRequestError(
         createAiFailure(normalizeAiError(cause, failureSecrets, failureModel)),
@@ -447,42 +441,17 @@ export class AiService extends BaseService {
     });
 
     signal?.throwIfAborted();
-    let rejectedSvg = false;
+    let rejection: GeneratedImageRejection | undefined;
     const images = result.images.flatMap((image) => {
-      let mediaType = image.mediaType.trim().toLowerCase();
-      let decodedBytes: Uint8Array | undefined;
-      if (mediaType === '' || mediaType === 'image/png') {
-        try {
-          if (looksLikeSvgBytes(image.uint8Array)) {
-            mediaType = SVG_MEDIA_TYPE;
-            decodedBytes = image.uint8Array;
-          }
-        } catch {
-          // Defer to the SVG validator below if bytes cannot be decoded.
-        }
+      const normalized = normalizeGeneratedImage(image);
+      if (normalized.ok) return [normalized.image];
+      if (normalized.rejection === 'svg' || rejection === undefined) {
+        rejection = normalized.rejection;
       }
-      const isSvg = mediaType === SVG_MEDIA_TYPE;
-      if (isSvg) {
-        try {
-          if (!isStaticDownloadedSvg(decodedBytes ?? image.uint8Array)) {
-            rejectedSvg = true;
-            return [];
-          }
-        } catch {
-          // The SDK decodes inline base64 on first access to the bytes.
-          rejectedSvg = true;
-          return [];
-        }
-      }
-      return [{ base64: image.base64, mediaType: isSvg ? SVG_MEDIA_TYPE : image.mediaType }];
+      return [];
     });
     if (images.length === 0) {
-      throw createEmptyImageRequestError(
-        downloadFailure,
-        rejectedSvg,
-        failureSecrets,
-        failureModel,
-      );
+      throw createEmptyImageRequestError(downloadFailure, rejection, failureSecrets, failureModel);
     }
     return {
       images,
@@ -493,6 +462,15 @@ export class AiService extends BaseService {
   private async getProviderForListModels(request: ListModelsRequest): Promise<Provider> {
     if (!request.providerId) throw new Error('listModels requires providerId');
     return this.services.provider.getByProviderId(request.providerId);
+  }
+
+  private async resolveModelListApiKey(providerId: string): Promise<string> {
+    if (!this.services.provider.listApiKeys) {
+      return this.services.provider.getRotatedApiKey(providerId);
+    }
+    const { keys } = await this.services.provider.listApiKeys(providerId, { enabled: true });
+    const primaryKey = keys[0]?.key ?? '';
+    return (await this.services.provider.resolveApiKey(providerId, primaryKey)).value;
   }
 
   private async getProviderAndModel(
@@ -575,18 +553,50 @@ function isNoImageGeneratedError(error: unknown): boolean {
   );
 }
 
+type GeneratedImageRejection = 'svg' | 'unsupported';
+
+function normalizeGeneratedImage(image: {
+  base64: string;
+  mediaType: string;
+  uint8Array: Uint8Array;
+}):
+  | { ok: true; image: { base64: string; mediaType: string } }
+  | { ok: false; rejection: GeneratedImageRejection } {
+  const declaredMediaType = image.mediaType.split(';', 1)[0].trim().toLowerCase();
+  let bytes: Uint8Array;
+  try {
+    bytes = image.uint8Array;
+  } catch {
+    // The SDK decodes inline base64 on first access to the bytes.
+    return { ok: false, rejection: declaredMediaType === SVG_MEDIA_TYPE ? 'svg' : 'unsupported' };
+  }
+  const headerMediaType = imageMediaTypeFromHeader(bytes);
+  if (headerMediaType) {
+    return { ok: true, image: { base64: image.base64, mediaType: headerMediaType } };
+  }
+  if (declaredMediaType === SVG_MEDIA_TYPE || looksLikeSvgBytes(bytes)) {
+    return isStaticDownloadedSvg(bytes)
+      ? { ok: true, image: { base64: image.base64, mediaType: SVG_MEDIA_TYPE } }
+      : { ok: false, rejection: 'svg' };
+  }
+  return { ok: false, rejection: 'unsupported' };
+}
+
 function createEmptyImageRequestError(
   downloadFailure: (GeneratedImageDownloadFailure & { taskId?: string }) | undefined,
-  rejectedSvg: boolean,
+  rejection: GeneratedImageRejection | undefined,
   secrets: readonly string[],
   model: { providerId: string; modelId: string; protocol?: string },
 ): AiRequestError {
   const error = downloadFailure
     ? { ...downloadFailure, stage: 'download' }
     : {
-        message: rejectedSvg
-          ? 'Image validation failed: returned SVG image was rejected as unsafe or invalid'
-          : 'Image response contained no usable image data (missing data[].url, b64_json, base64_json, or output[])',
+        message:
+          rejection === 'svg'
+            ? 'Image validation failed: returned SVG image was rejected as unsafe or invalid'
+            : rejection === 'unsupported'
+              ? 'Image validation failed: returned data is not a supported image'
+              : 'Image response contained no usable image data (missing data[].url, b64_json, base64_json, or output[])',
         code: 'invalid_response',
         stage: 'submit',
       };
@@ -611,11 +621,14 @@ function resolveImageDownloadSettings(
 ): GeneratedImageDownloadSettings | undefined {
   const { baseURL } = providerSettings;
   if (providerId === 'google' || providerId === 'aihubmix') return { baseURL };
-  if (providerId !== 'newapi' && providerId !== 'openai-compatible') return undefined;
+  if (providerId !== 'newapi' && providerId !== 'openai-compatible' && providerId !== 'doubao') {
+    return undefined;
+  }
 
   const { apiKey, headers: providerHeaders } = providerSettings as AppProviderSettingsMap[
     | 'newapi'
-    | 'openai-compatible'];
+    | 'openai-compatible'
+    | 'doubao'];
   const { authorization, 'x-goog-api-key': googleApiKey } = {
     ...normalizeHeaders({
       ...(apiKey && { Authorization: `Bearer ${apiKey}` }),

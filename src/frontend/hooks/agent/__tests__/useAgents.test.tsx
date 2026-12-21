@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -50,7 +50,10 @@ describe('useAgentMutations', () => {
     actions = undefined;
     persistedAgents = agents;
     queryClient = new QueryClient({
-      defaultOptions: { mutations: { retry: false }, queries: { gcTime: Infinity, retry: false } },
+      defaultOptions: {
+        mutations: { gcTime: Infinity, retry: false },
+        queries: { gcTime: Infinity, retry: false },
+      },
     });
     await act(async () => {
       renderer = create(
@@ -67,6 +70,28 @@ describe('useAgentMutations', () => {
     await act(async () => renderer?.unmount());
     renderer = undefined;
     queryClient.clear();
+  });
+
+  it('refreshes the Agent list and detail on rename without rereading skills', async () => {
+    const read = jest.fn(async (path: string) => ({ path }));
+    const release = ['/agents/a', '/skills', '/agents/a/skills'].map((path) =>
+      new QueryObserver(queryClient, {
+        initialData: { path },
+        queryFn: () => read(path),
+        queryKey: [path],
+        staleTime: Infinity,
+      }).subscribe(() => {}),
+    );
+    jest.mocked(dataApi.get).mockClear();
+    try {
+      await act(async () => {
+        await actions?.updateAgent('a', { name: 'Renamed' });
+      });
+      expect(dataApi.get).toHaveBeenCalledWith('/agents', expect.anything());
+      expect(read.mock.calls).toEqual([['/agents/a']]);
+    } finally {
+      for (const unsubscribe of release) unsubscribe();
+    }
   });
 
   it('removes a batch once and reconciles partial failure with the server', async () => {

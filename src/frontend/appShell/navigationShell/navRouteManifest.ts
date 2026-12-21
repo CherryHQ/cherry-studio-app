@@ -5,14 +5,18 @@ export type NavDestinationId = NavTabId | 'settings';
 export type MoreModuleId = Exclude<NavigationPinTabId, 'agents'>;
 
 export type SidebarNavDestination =
+  | 'agentMarket'
   | 'agents'
+  | 'builtinTools'
   | 'devices'
   | 'library'
+  | 'mcp'
   | 'more'
   | 'paintings'
   | 'plugins'
   | 'settings'
-  | 'skills';
+  | 'skills'
+  | 'ssh';
 
 export type NavRouteSpec = {
   exactRootPathnames: readonly string[];
@@ -29,9 +33,9 @@ export type NavRouteSpec = {
  */
 export const NAV_ROUTE_MANIFEST = {
   chat: {
-    exactRootPathnames: ['/', '/remote'],
+    exactRootPathnames: ['/', '/remote', '/team'],
     href: '/',
-    pathPrefixes: ['/', '/remote', '/scheduled-tasks'],
+    pathPrefixes: ['/', '/remote', '/team', '/scheduled-tasks'],
     stackRoute: '(chat)',
     titleKey: 'navigation.chat',
   },
@@ -43,6 +47,22 @@ export const NAV_ROUTE_MANIFEST = {
     stackRoute: 'agents',
     titleKey: 'navigation.agents',
   },
+  skills: {
+    exactRootPathnames: ['/skills'],
+    href: '/skills',
+    pathPrefixes: ['/skills'],
+    sidebarDestination: 'skills',
+    stackRoute: 'skills',
+    titleKey: 'skills.title',
+  },
+  agentMarket: {
+    exactRootPathnames: ['/agent-market'],
+    href: '/agent-market',
+    pathPrefixes: ['/agent-market'],
+    sidebarDestination: 'agentMarket',
+    stackRoute: 'agent-market',
+    titleKey: 'agentMarket.title',
+  },
   drawings: {
     exactRootPathnames: ['/drawings'],
     href: '/drawings',
@@ -50,22 +70,6 @@ export const NAV_ROUTE_MANIFEST = {
     sidebarDestination: 'paintings',
     stackRoute: 'drawings',
     titleKey: 'navigation.paintings',
-  },
-  plugins: {
-    exactRootPathnames: ['/plugins'],
-    href: '/plugins',
-    pathPrefixes: ['/plugins'],
-    sidebarDestination: 'plugins',
-    stackRoute: 'plugins',
-    titleKey: 'plugins.title',
-  },
-  marketplace: {
-    exactRootPathnames: ['/skills'],
-    href: '/skills',
-    pathPrefixes: ['/skills'],
-    sidebarDestination: 'skills',
-    stackRoute: 'skills',
-    titleKey: 'marketplace.title',
   },
   files: {
     exactRootPathnames: ['/library'],
@@ -75,6 +79,30 @@ export const NAV_ROUTE_MANIFEST = {
     stackRoute: 'library',
     titleKey: 'navigation.library',
   },
+  plugins: {
+    exactRootPathnames: ['/plugins'],
+    href: '/plugins',
+    pathPrefixes: ['/plugins'],
+    sidebarDestination: 'plugins',
+    stackRoute: 'plugins',
+    titleKey: 'plugins.catalog.title',
+  },
+  mcp: {
+    exactRootPathnames: ['/mcp'],
+    href: '/mcp',
+    pathPrefixes: ['/mcp'],
+    sidebarDestination: 'mcp',
+    stackRoute: 'mcp',
+    titleKey: 'plugins.mcp.title',
+  },
+  builtinTools: {
+    exactRootPathnames: ['/tools'],
+    href: '/tools',
+    pathPrefixes: ['/tools'],
+    sidebarDestination: 'builtinTools',
+    stackRoute: 'tools',
+    titleKey: 'plugins.builtinTools.title',
+  },
   devices: {
     exactRootPathnames: ['/devices'],
     href: '/devices',
@@ -82,6 +110,14 @@ export const NAV_ROUTE_MANIFEST = {
     sidebarDestination: 'devices',
     stackRoute: 'devices',
     titleKey: 'settings.deviceConnections.title',
+  },
+  ssh: {
+    exactRootPathnames: ['/ssh'],
+    href: '/ssh',
+    pathPrefixes: ['/ssh'],
+    sidebarDestination: 'ssh',
+    stackRoute: 'ssh',
+    titleKey: 'ssh.title',
   },
   more: {
     exactRootPathnames: ['/more'],

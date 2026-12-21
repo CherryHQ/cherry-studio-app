@@ -153,6 +153,12 @@ consume the common boundary, and the superseded Controller entry is removed. Loc
 admission, managed export asset leases, pairing-channel adoption and device acceptance remain
 incomplete. Question responses and default-workspace creation need desktop protocol support.
 
+Team service execution uses the separate app-owned `TeamAgentRuntime`, composed in bootstrap and
+exposed through `Backend.teamAgent`. It owns only memory values, drafts and observation; protocol
+adapters own authorization and submission recovery. A route releases observation while admitted
+submissions settle independently. Reauthentication retires all old Team content and handles.
+See [Team Agent](./team-agent.md) for the current graph and capability map.
+
 ## Agent Tool Capabilities
 
 The Agent Host owns immutable per-turn tool snapshots, the monotonic resource ledger, approval
@@ -231,19 +237,25 @@ no side effect. Neither caller path automatically replays an uncertain write.
 
 Backup uses `StorageMutationGate`, with the explicit owner list composed in
 `createAppBootstrapRuntime`. It rejects busy capture/restore instead of waiting for arbitrary
-network work. Once frozen, new persistent work is rejected; Agent quiescence drains projections,
-usage and checkpoints before the snapshot. This is application admission control, not a database
-mutex or a distributed transaction.
+network work. Once frozen, application entry points reject new persistent work. The database
+still accepts the projection, usage and checkpoint writes that Agent `quiesce()` must drain
+before the snapshot.
 
 | Operation | Initiation / cancellation | Settlement and final write guard | Backup and teardown |
 | --- | --- | --- | --- |
 | Agent admission, tools and transcript projection | Host admission and per-execution signals; ordinary shutdown suspends; user stop aborts | Host tracks admissions, pending writes and settlements; workspace/file commits retain live guards | Busy during admitted work; `quiesce()` reconciles reservations, drains usage/naming and captures context; dependencies remain alive during close |
-| Painting admission and job execution | Module transaction then `JobRuntime`; user/scope/OS interruption aborts the execution | Admission scope covers commit/rollback; job actual-settlement promise covers terminal persistence; output writes never recreate a deleted receipt | Pending transaction verification, pump and actual executions count as busy; shutdown drains within its existing ceiling, then ledger recovery handles unfinished rows |
+| System share import | `systemEntry.accept()` checks the gate before importing. Disposal aborts accepted imports | Recheck cancellation and the gate before `completeEntry()`. Rejection, failure or interruption releases the native claim and retains staging for a later claim | Composition uses `peek()` to count only active imports through native acknowledgement or release. Reserved shares are idle. Bootstrap drains claims before host teardown |
+| Painting admission and job execution | New generations and retries check the gate before preparation, before queueing and on transaction entry. User, scope or OS interruption aborts execution | Receipt creation or reset and job enqueue share one transaction. Resource scopes remain registered through commit or rollback. Terminal persistence never recreates a deleted receipt | Composition counts queued and running admission transactions through settlement. `JobRuntime` tracks post-commit verification, the pump and actual executions. Shutdown drains within its existing ceiling, then ledger recovery handles unfinished rows |
 | Skill installation/update publication | Caller may cancel download/staging; composition owns persistent publication admission | Publication and the row write are inside the counted write transaction; staging is disposable cache data | Busy during admitted publication; `disposeSkills()` rejects later writes and joins accepted transactions before host uninstall; later network completions fail admission and discard staging |
 | DeepSeek history import | Settings supplies a signed export link and caller cancellation; `DeepseekImportRuntime` owns download, staging and publication | Lenient link/ZIP/schema reading skips unreadable parts before atomic Agent/conversation publication; failure discards imported images and staging | Pending work including cleanup blocks backup; `disposeDeepseekImport()` aborts and joins it before host uninstall |
 | Trash marking/restore/purge/sweep | `TrashRuntime` immediately admits trash metadata transactions and serializes restore/purge/sweeps; stopping blocks new work | `trashWrites` retains marking transactions; `pending` and `tail` cover restore/purge plus best-effort byte cleanup; purge rechecks deletion timestamp | Busy while any accepted work is pending; sweeps skip a freeze; stop drains both marking writes and the tail before SQLite closes |
 | MCP OAuth completion | Service deduplicates by attempt ID; service lifetime and OAuth attempt signals cancel network work | Completion stays tracked through inspection, connection transaction and grant cleanup; lifetime checks run inside the connection transaction | Reject start while frozen; tracked completions count as busy; stop aborts OAuth/inspection, then joins completion and cleanup before persistence teardown |
 | MCP temporary inspection | Caller starts a bounded unsaved-server probe; service lifetime aborts it | No application row write; temporary-operation promise includes closing the client | May run during backup; stop cancels and joins it. A probe used by OAuth remains inside that completion's busy interval |
+
+Standalone job queries use `DbService.withReadDb` so they see committed rows. Code inside a
+transaction or read callback uses the supplied connection directly. If `enqueueTx()` starts the
+first pump, startup recovery waits for the caller to commit or roll back before requesting a
+read. The caller never waits on the pump.
 
 The OAuth source audit found that token storage already serialized writes and obeyed OAuth lifetime,
 but the outer post-token inspection/connection save lacked a service-level join and backup admission.
@@ -266,14 +278,15 @@ user-owned verification policy.
 - `McpRuntimeService` owns MCP clients and tool caches; the host stops it.
 - `WebSearchService` owns API-key rotation state; the host stops it.
 - `RegionService` owns the Config Service `POST /v1/resolve` egress-region lookup (`CN` or
-  `GLOBAL`), ten-minute success cache and explicit unknown-region result; detection is independent
-  of data-collection consent, and the host aborts and joins it. `ProviderCatalogRuntime` owns
-  post-ready provider seeding. Discovery and initial recommendations share
-  `getProviderCatalogEdition`: all distributions use detected `CN`/`GLOBAL` regions to select
-  domestic/global entries, falling back to the device region when detection is unavailable. Only a
-  missing device region retains the domestic default. Domestic-store builds also permit a detected
-  overseas VPN exit. Provider list queries join that initialization; existing seeded installations
-  do not wait for region detection. Backup admission includes pending seeding.
+  `GLOBAL`), session-pinned success result (with 30-second backoff retries if cold-start detection
+  fails), and explicit unknown-region result; detection is independent of data-collection consent,
+  and the host aborts and joins it. `ProviderCatalogRuntime` owns refreshing already-installed
+  preset providers against the catalog without blocking on region detection. Discovery and catalog
+  ranking share `getProviderCatalogEdition`: all distributions use detected `CN`/`GLOBAL` regions
+  to select domestic/global entries, falling back to the device region when detection is
+  unavailable. Only a missing device region retains the domestic default. Domestic-store builds also
+  permit a detected overseas VPN exit. Provider list queries wait for catalog runtime readiness so
+  installed preset metadata is up to date. Backup admission includes pending catalog runtime work.
 - `ProviderRegistryUpdaterService` owns user-requested dual-source model-metadata checks and updates,
   approved-cache activation, shared first downloads and request cancellation; the host stops it.
   Model workflows require a compatible saved or downloaded snapshot and expose retry when none is available.

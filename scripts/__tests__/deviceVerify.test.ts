@@ -27,6 +27,7 @@ describe('deviceVerify CLI helpers', () => {
   }
 
   afterEach(() => {
+    jest.restoreAllMocks();
     jest.mocked(spawnSync).mockReset();
     for (const dir of tempDirs.splice(0)) {
       fs.rmSync(dir, { recursive: true, force: true });
@@ -125,7 +126,7 @@ describe('deviceVerify CLI helpers', () => {
 
   it('creates an inconclusive receipt and renders redacted Markdown summary', () => {
     const root = makeTempDir();
-    const run = initEvidenceRun({
+    const options = {
       rootDir: root,
       scenario: 'Onboarding Skip',
       platform: 'ios',
@@ -134,11 +135,13 @@ describe('deviceVerify CLI helpers', () => {
       device: 'UDID-1',
       metroPort: 42000,
       runId: 'test-run',
-    });
+    } as const;
+    const run = initEvidenceRun(options);
 
     expect(fs.existsSync(run.receiptPath)).toBe(true);
     expect(fs.existsSync(run.markdownPath)).toBe(true);
     expect(run.receipt.status).toBe('inconclusive');
+    expect(() => initEvidenceRun(options)).toThrow(/EEXIST/);
 
     const md = renderEvidenceMarkdown({
       ...run.receipt,
@@ -152,10 +155,10 @@ describe('deviceVerify CLI helpers', () => {
     expect(md).toContain('onboarding=1240ms');
   });
 
-  it('validates the receipt before launch and records the actual target on a pass', () => {
+  const success = { status: 0, signal: null, pid: 1, output: [], stdout: 'ok', stderr: '' };
+
+  function setupEvidence() {
     const root = makeTempDir();
-    const flow = path.join(root, 'onboarding.yaml');
-    fs.writeFileSync(flow, '');
     const run = initEvidenceRun({
       rootDir: root,
       scenario: 'Onboarding',
@@ -166,40 +169,177 @@ describe('deviceVerify CLI helpers', () => {
       metroPort: null,
     });
     const env: NodeJS.ProcessEnv = { NODE_ENV: 'test', CONDUCTOR_WORKSPACE_NAME: 'ws-alpha' };
-    const args = [
-      'run',
-      '--flow',
-      flow,
-      '--platform',
-      'android',
-      '--device',
-      'emulator-5554',
-      '--dev-client-url',
-      'exp+cherry-studio://?__expo_url=http%3A%2F%2F127.0.0.1%3A42000',
-      '--evidence-dir',
-    ];
-    expect(() => runCli([...args, root], env)).toThrow(/receipt.json/);
+    const output = jest.spyOn(console, 'log').mockImplementation(() => {});
+    const readReceipt = () => JSON.parse(fs.readFileSync(run.receiptPath, 'utf8'));
+    const readSummary = () => fs.readFileSync(run.markdownPath, 'utf8');
+    function execute(
+      flow: string,
+      options: { flags?: string[]; evidence?: string[]; device?: string } = {},
+    ) {
+      const file = path.join(root, flow);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, '');
+      return runCli(
+        [
+          'run',
+          '--flow',
+          file,
+          '--platform',
+          'android',
+          '--device',
+          options.device ?? 'emulator-5554',
+          '--dev-client-url',
+          'exp+cherry-studio://?__expo_url=http%3A%2F%2F127.0.0.1%3A42000',
+          ...(options.evidence ?? ['--evidence-dir', run.dir]),
+          ...(options.flags ?? []),
+        ],
+        env,
+      );
+    }
+    return { root, run, execute, output, readReceipt, readSummary };
+  }
+
+  it('validates the receipt before launch and records the actual target on a pass', () => {
+    const { root, execute, readReceipt } = setupEvidence();
+    expect(() => execute('onboarding.yaml', { evidence: [`--evidence-dir=${root}`] })).toThrow(
+      /receipt.json/,
+    );
     expect(spawnSync).not.toHaveBeenCalled();
 
-    jest.mocked(spawnSync).mockReturnValue({
-      status: 0,
-      signal: null,
-      pid: 1,
-      output: [],
-      stdout: '',
-      stderr: '',
-    });
-    expect(runCli([...args, run.dir], env)).toBe(0);
-    expect(JSON.parse(fs.readFileSync(run.receiptPath, 'utf8'))).toMatchObject({
+    jest.mocked(spawnSync).mockReturnValue(success);
+    expect(execute('onboarding.yaml')).toBe(0);
+    expect(readReceipt()).toMatchObject({
       status: 'pass',
       platform: 'android',
       device: 'emulator-5554',
       appId: 'com.cherryai.cherrystudio_app.dev',
       metroPort: 42000,
     });
-    const otherDeviceArgs = args.map((arg) => (arg === 'emulator-5554' ? 'emulator-5556' : arg));
-    expect(() => runCli([...otherDeviceArgs, run.dir], env)).toThrow(/identity/);
+    expect(() => execute('onboarding.yaml', { device: 'emulator-5556' })).toThrow(/identity/);
     expect(spawnSync).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops malformed dry runs and missing evidence paths before writing or launching', () => {
+    const { run, execute, readReceipt } = setupEvidence();
+    const before = fs.readdirSync(run.dir);
+    expect(() => execute('chat.yaml', { flags: ['--dry-run=true'] })).toThrow(/dry-run/);
+    expect(() => execute('chat.yaml', { flags: ['--dry-run', 'true'] })).toThrow(/positional/);
+    expect(() => execute('chat.yaml', { flags: ['--dryrun'] })).toThrow(/dryrun/);
+    expect(() => execute('chat.yaml', { evidence: ['--evidence-dir'] })).toThrow(/evidence-dir/);
+    expect(() => execute('chat.yaml', { evidence: ['--evidence-dir='] })).toThrow(/evidence-dir/);
+    expect(() => execute('chat.yaml', { evidence: ['--dir', run.dir] })).toThrow(/evidence-dir/);
+    expect(() => runCli(['evidence', 'summary', '--dir', run.dir, '--dry-run'])).toThrow(/dry-run/);
+    expect(fs.readdirSync(run.dir)).toEqual(before);
+    expect(readReceipt()).toEqual(run.receipt);
+    expect(spawnSync).not.toHaveBeenCalled();
+  });
+
+  it('retains same-named flows and their retry logs, resolving only the retried flow', () => {
+    const { run, execute, output, readReceipt, readSummary } = setupEvidence();
+    jest
+      .mocked(spawnSync)
+      .mockReturnValueOnce({ ...success, status: 1, stderr: 'failed sk-1234567890abcdef' })
+      .mockReturnValue(success);
+
+    expect(execute('onboarding.yaml')).toBe(1);
+    expect(execute('other/onboarding.yaml', { flags: ['--json'] })).toBe(0);
+    expect(JSON.parse(output.mock.calls.at(-1)?.[0])).toMatchObject({
+      status: 'pass',
+      evidenceStatus: 'fail',
+    });
+    expect(readReceipt().status).toBe('fail');
+    expect(readSummary()).toContain('Status: **fail**');
+
+    expect(execute('onboarding.yaml')).toBe(0);
+    const receipt = readReceipt();
+    expect(receipt.status).toBe('pass');
+    expect(receipt.attempts).toMatchObject([
+      { status: 'fail', durationMs: expect.any(Number) },
+      { status: 'pass', durationMs: expect.any(Number) },
+      { status: 'pass', durationMs: expect.any(Number) },
+    ]);
+    const [first, second, retry] = receipt.attempts;
+    expect(first.flow).not.toBe(second.flow);
+    expect(first.flow).toBe(retry.flow);
+    expect(new Set([first.log, second.log, retry.log]).size).toBe(3);
+    expect(fs.readFileSync(path.join(run.dir, first.log), 'utf8')).toContain(
+      'failed [REDACTED_API_KEY]',
+    );
+    expect(fs.readFileSync(path.join(run.dir, retry.log), 'utf8').trim()).toBe('ok');
+    const summary = readSummary();
+    expect(summary).toContain('Status: **pass**');
+    expect(summary).toContain(first.log);
+    expect(summary).toContain(retry.log);
+    expect(summary).toContain('fail');
+  });
+
+  it('keeps a blocked flow inconclusive when another flow passes and preserves dry runs', () => {
+    const { run, execute, readReceipt, readSummary } = setupEvidence();
+    jest
+      .mocked(spawnSync)
+      .mockReturnValueOnce({
+        ...success,
+        status: null,
+        error: Object.assign(new Error('missing'), { code: 'ENOENT' }),
+      })
+      .mockReturnValue(success);
+    expect(execute('onboarding.yaml')).toBe(1);
+    expect(execute('appearance.yaml')).toBe(0);
+    const before = readReceipt();
+    expect(before.status).toBe('inconclusive');
+    expect(readSummary()).toContain('maestro CLI not found');
+    const files = fs.readdirSync(run.dir);
+    expect(execute('onboarding.yaml', { flags: ['--dry-run'] })).toBe(0);
+    expect(fs.readdirSync(run.dir)).toEqual(files);
+    expect(readReceipt()).toEqual(before);
+    expect(spawnSync).toHaveBeenCalledTimes(2);
+  });
+
+  it('withdraws a previous pass before launch and refuses to overwrite an unfinished attempt', () => {
+    const { execute, readReceipt, readSummary } = setupEvidence();
+    jest
+      .mocked(spawnSync)
+      .mockReturnValueOnce(success)
+      .mockImplementationOnce(() => {
+        throw new Error('interrupted');
+      });
+    expect(execute('chat.yaml')).toBe(0);
+    expect(() => execute('chat.yaml')).toThrow('interrupted');
+    expect(readReceipt()).toMatchObject({
+      status: 'inconclusive',
+      attempts: [{ status: 'pass' }, { status: 'inconclusive', durationMs: null }],
+    });
+    expect(readSummary()).toContain('Status: **inconclusive**');
+    expect(() => execute('chat.yaml')).toThrow(/unfinished/);
+    expect(spawnSync).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports a terminated process as inconclusive and keeps other flow failures visible', () => {
+    const { execute, readReceipt } = setupEvidence();
+    jest
+      .mocked(spawnSync)
+      .mockReturnValueOnce({ ...success, status: 1 })
+      .mockReturnValueOnce({ ...success, status: null, signal: 'SIGTERM' });
+    expect(execute('onboarding.yaml')).toBe(1);
+    expect(execute('appearance.yaml')).toBe(1);
+    expect(readReceipt()).toMatchObject({
+      status: 'fail',
+      attempts: [
+        { status: 'fail' },
+        { status: 'inconclusive', blocker: expect.stringContaining('SIGTERM') },
+      ],
+    });
+  });
+
+  it('renders legacy receipts without attributing their results to a new flow', () => {
+    const { run, execute, readSummary } = setupEvidence();
+    const legacy = { ...run.receipt, attempts: undefined, status: 'fail', artifacts: ['old.log'] };
+    fs.writeFileSync(run.receiptPath, JSON.stringify(legacy));
+    expect(runCli(['evidence', 'summary', '--dir', run.dir])).toBe(0);
+    expect(readSummary()).toContain('Status: **fail**');
+    expect(readSummary()).toContain('old.log');
+    expect(() => execute('chat.yaml')).toThrow(/evidence init/);
+    expect(spawnSync).not.toHaveBeenCalled();
   });
 
   it('refuses other workspaces and stops before deleting when close fails', () => {
@@ -219,6 +359,77 @@ describe('deviceVerify CLI helpers', () => {
     expect(runCli(args, env)).toBe(1);
     expect(spawnSync).toHaveBeenCalledTimes(1);
     expect(spawnSync).toHaveBeenCalledWith('agent-device', expect.any(Array), { encoding: 'utf8' });
+  });
+
+  it('checks finite selector suffixes in feature pages and Maestro flows', () => {
+    const root = makeTempDir();
+    const source = path.join(root, 'src/frontend');
+    const docs = path.join(root, 'docs/features');
+    const flows = path.join(root, '.maestro/flows');
+    for (const dir of [source, docs, flows]) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(source, 'Controls.tsx'),
+      [
+        '<View testID={`theme-preview-${theme}`} />',
+        '<View testID="theme-preview-section-item" />',
+        '<View testID={`wide-rail-tab-${dest}`} />',
+        '<View testID={`more-module-card-${id}`} />',
+      ].join('\n'),
+    );
+    fs.writeFileSync(
+      path.join(source, 'Editor.tsx'),
+      [
+        'export function Editor({ testID }) { return <>',
+        '  <Input onChangeText={edit} testID={`${testID}-input`} />',
+        '  <Button onPress={save} testID={`${testID}-save`} />',
+        '</>; }',
+      ].join('\n'),
+    );
+    fs.writeFileSync(
+      path.join(source, 'Page.tsx'),
+      [
+        '<><Section.Item testID="open" onPress={show} />',
+        '  <Section.Item testID="display" onPress={undefined} />',
+        '  <SearchRow testID="query" onChangeText={setQuery} />',
+        '  <SearchRow testID="readonly" onChangeText={undefined} />',
+        '  <Editor testID="url" /><Other testID="name" /></>',
+      ].join('\n'),
+    );
+    fs.writeFileSync(path.join(docs, 'README.md'), '[Controls](./controls.md)');
+    fs.writeFileSync(
+      path.join(docs, 'controls.md'),
+      [
+        '## User Entry',
+        '`testID:theme-preview-dark` `testID:theme-preview-section-item`',
+        '`testID:wide-rail-tab-chat` `testID:more-module-card-files`',
+        '`testID:wide-rail-tab-unknown` `testID:more-module-card-chat`',
+        '`tap testID:open` `fill testID:url-input` `tap testID:url-save`',
+        '`fill testID:query` `fill testID:readonly`',
+        '`fill testID:open` `fill testID:url-save` `tap testID:url-input` `tap testID:display`',
+        '`fill testID:name-input` `tap testID:url-missing`',
+        '## Verification Driver',
+        '## Observable Acceptance',
+        '## Known Pitfalls',
+      ].join('\n'),
+    );
+    fs.writeFileSync(
+      path.join(flows, 'theme.yaml'),
+      '- tapOn:\n    id: theme-preview-light\n- tapOn:\n    id: theme-preview-dakr\n',
+    );
+
+    const { issues } = checkFeatureMap(root);
+    expect(issues).toMatchObject([
+      { kind: 'missing-testid', detail: expect.stringContaining('wide-rail-tab-unknown') },
+      { kind: 'missing-testid', detail: expect.stringContaining('more-module-card-chat') },
+      { kind: 'unsupported-action', detail: expect.stringContaining('readonly') },
+      { kind: 'unsupported-action', detail: expect.stringContaining('open') },
+      { kind: 'unsupported-action', detail: expect.stringContaining('url-save') },
+      { kind: 'unsupported-action', detail: expect.stringContaining('url-input') },
+      { kind: 'unsupported-action', detail: expect.stringContaining('display') },
+      { kind: 'missing-testid', detail: expect.stringContaining('name-input') },
+      { kind: 'missing-testid', detail: expect.stringContaining('url-missing') },
+      { kind: 'missing-maestro-testid', detail: expect.stringContaining('theme-preview-dakr') },
+    ]);
   });
 
   it('validates feature map pages, testIDs, Maestro flow paths, and index links', () => {

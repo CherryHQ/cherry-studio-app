@@ -1,9 +1,16 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import { Button, MessagePart, Section } from '@cherrystudio/ui/components';
+import {
+  Button,
+  MessagePart,
+  Section,
+  Typography,
+  Glyph,
+  ValueRow,
+} from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { useCopyDetailText } from '@/frontend/components/MessageDetail';
 import type { DiagnosticEvidence, DiagnosticReport } from '@/shared/contracts/diagnosticSession';
@@ -125,52 +132,53 @@ export function DiagnosticEvidenceDetail({
   }
 
   return (
-    <View className="gap-2">
+    <ContentStack gap="compact">
       <Section.Item
         accessibilityLabel={`${title}, ${summary}`}
         accessibilityState={{ expanded: isExpanded }}
         density="compact"
-        description={<Text className="text-xs text-muted-foreground">{summary}</Text>}
+        description={<Typography.Caption>{summary}</Typography.Caption>}
         inset="none"
-        label={<Text className="text-sm text-foreground">{title}</Text>}
+        label={<Typography.Compact>{title}</Typography.Compact>}
         onPress={() => setIsExpanded(!isExpanded)}
         testID={`diagnosis-evidence-${evidence.id}`}
         trailing={
           isExpanded ? (
-            <ChevronDownIcon className="size-4 text-muted-foreground" />
+            <Glyph icon={ChevronDownIcon} tone="muted" />
           ) : (
-            <ChevronRightIcon className="size-4 text-muted-foreground" />
+            <Glyph icon={ChevronRightIcon} tone="muted" />
           )
         }
       />
       {isExpanded ? (
-        <View className="gap-2 pb-3">
+        <Section.Facts>
           {facts.map((fact) => (
-            <View key={fact.label} className="flex-row flex-wrap items-baseline gap-x-3 gap-y-1">
-              <Text className="min-w-24 flex-1 text-xs text-muted-foreground">{fact.label}</Text>
-              <Text className="max-w-full shrink text-right text-xs text-foreground" selectable>
-                {fact.value}
-              </Text>
-            </View>
+            <ValueRow
+              key={fact.label}
+              label={fact.label}
+              value={fact.value}
+              variant="detail"
+              selectable
+            />
           ))}
           {isEndpointReachable ? (
-            <Text className="text-xs text-muted-foreground">{t('diagnosis.endpointNote')}</Text>
+            <Typography.Caption>{t('diagnosis.endpointNote')}</Typography.Caption>
           ) : null}
           {evidence.tool === 'logs' && !('unavailable' in evidence) && evidence.data.length > 0 ? (
             <MessagePart.TextBody value={JSON.stringify(evidence.data, null, 2)} />
           ) : null}
-          <View className="items-end">
+          <ContentStack align="end">
             <Button
               onPress={copyRawData}
               size="inline"
               testID={`diagnosis-evidence-${evidence.id}-copy`}
-              variant="text"
+              variant="link"
             >
               {t('diagnosis.copyRawData')}
             </Button>
-          </View>
-        </View>
+          </ContentStack>
+        </Section.Facts>
       ) : null}
-    </View>
+    </ContentStack>
   );
 }

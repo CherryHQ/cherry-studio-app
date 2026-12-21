@@ -27,20 +27,45 @@ describe('Surface', () => {
   });
 
   test.each([
-    ['circle', 'sidebar-accent', 'bg-sidebar-accent rounded-full', 9999, 'bg-sidebar-accent'],
-    ['pill', 'sidebar-primary', 'bg-sidebar-primary rounded-full', 9999, 'bg-sidebar-primary'],
-    ['rounded', 'default', 'bg-card rounded-2xl', 16, 'bg-card'],
-    ['pill', 'chrome', 'bg-card/95 border border-border rounded-full', 9999, undefined],
+    [
+      'rounded',
+      'default',
+      'bg-card rounded-2xl border-continuous',
+      14.4,
+      'bg-card',
+      undefined,
+      { borderCurve: 'continuous' },
+    ],
+    [
+      'pill',
+      'chrome',
+      'bg-card/95 border border-border rounded-full',
+      9999,
+      undefined,
+      undefined,
+      undefined,
+    ],
     [
       'card',
       'popover',
-      'border border-border-subtle bg-popover shadow-md rounded-3xl',
-      24,
+      'border border-border-subtle bg-popover shadow-md rounded-3xl border-continuous',
+      17.6,
       undefined,
+      'dark:bg-secondary',
+      { borderCurve: 'continuous' },
+    ],
+    [
+      'card',
+      'popover-tinted',
+      'border border-border-subtle bg-popover shadow-md rounded-3xl border-continuous',
+      17.6,
+      'bg-popover',
+      'dark:bg-secondary',
+      { borderCurve: 'continuous' },
     ],
   ] as const)(
     'maps %s and %s to one fallback and glass specification',
-    (shape, tone, className, cornerRadius, tintClassName) => {
+    (shape, tone, className, cornerRadius, tintClassName, fallbackOverlayClassName, style) => {
       act(() => {
         renderer = create(
           <Surface interactive shape={shape} testID="surface" tone={tone}>
@@ -52,7 +77,9 @@ describe('Surface', () => {
       expect(renderer!.root.findByType('SurfaceFrame').props).toMatchObject({
         className,
         cornerRadius,
+        fallbackOverlayClassName,
         interactive: true,
+        style,
         testID: 'surface',
         tintClassName,
       });
@@ -71,9 +98,11 @@ describe('Surface', () => {
     });
 
     expect(renderer!.root.findByType('SurfaceFrame').props).toMatchObject({
-      className: 'border border-border-subtle bg-popover shadow-md rounded-2xl h-11 w-9',
-      cornerRadius: 16,
-      style: { opacity: 0.9 },
+      className:
+        'border border-border-subtle bg-popover shadow-md rounded-2xl border-continuous h-11 w-9',
+      cornerRadius: 14.4,
+      fallbackOverlayClassName: 'dark:bg-secondary',
+      style: [{ borderCurve: 'continuous' }, { opacity: 0.9 }],
       tintClassName: undefined,
     });
   });
@@ -84,8 +113,9 @@ describe('Surface', () => {
     });
 
     expect(renderer!.root.findByType('SurfaceFrame').props).toMatchObject({
-      className: 'bg-card rounded-2xl',
-      cornerRadius: 16,
+      className: 'bg-card rounded-2xl border-continuous',
+      cornerRadius: 14.4,
+      style: { borderCurve: 'continuous' },
       tintClassName: 'bg-card',
     });
   });

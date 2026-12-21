@@ -1,22 +1,19 @@
-import { Button } from '@cherrystudio/ui/components';
-import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
+import { Button, Typography, CompactList } from '@cherrystudio/ui/components';
+import { type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { memo, useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, Text, View } from 'react-native';
 
-import { ModelSearchControls, useModelSettingSelections } from '@/frontend/components/ModelPicker';
 import { areAllSelected } from '@/frontend/components/Selection';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
 import { ProviderModelPurposeTabs } from '../../../models/components/ProviderModelPurposeTabs';
-import {
-  ProviderModelRow,
-  providerModelRowEstimatedHeights,
-} from '../../../models/components/ProviderModelRow';
+import { ProviderModelRow } from '../../../models/components/ProviderModelRow';
+import { useProtectedProviderModelIds } from '../../../models/hooks/useProtectedProviderModelIds';
 import {
   buildProviderModelPullListItems,
   filterProviderModelPullPreview,
+  getRemovableModelIds,
   type ProviderModelPullListItem,
   type ProviderModelPullPreview,
   type ProviderModelPullSectionKey,
@@ -32,7 +29,7 @@ import {
 type PullSectionMap<T> = Record<ProviderModelPullSectionKey, T>;
 
 type PullListExtraData = {
-  protectedIds: ReadonlySet<string>;
+  protectedIds: ReadonlySet<UniqueModelId>;
   isApplying: boolean;
   onToggleAll: (ids: readonly UniqueModelId[]) => void;
   onToggleModel: (id: UniqueModelId) => void;
@@ -47,6 +44,7 @@ export function ProviderModelPullPreviewContent({
   isApplying,
   preview,
   provider,
+  searchText,
   selectedIds,
   toggleAll,
   toggleModel,
@@ -54,17 +52,13 @@ export function ProviderModelPullPreviewContent({
   isApplying: boolean;
   preview: ProviderModelPullPreview;
   provider: Provider | undefined;
+  searchText: string;
   selectedIds: ReadonlySet<UniqueModelId>;
   toggleAll: (ids: readonly UniqueModelId[]) => void;
   toggleModel: (id: UniqueModelId) => void;
 }) {
   const { t } = useTranslation();
-  const { selections } = useModelSettingSelections();
-  const protectedIds = useMemo(
-    () => new Set(Object.values(selections).filter((id): id is UniqueModelId => id !== null)),
-    [selections],
-  );
-  const [searchText, setSearchText] = useState('');
+  const protectedIds = useProtectedProviderModelIds();
   const deferredSearchText = useDeferredValue(searchText);
   const [modelPurpose, setModelPurpose] = useState<ProviderModelPurpose>('all');
   const missingCount = preview.missing.length;
@@ -100,9 +94,7 @@ export function ProviderModelPullPreviewContent({
   const sectionIds = useMemo<PullSectionMap<readonly UniqueModelId[]>>(
     () => ({
       added: displayedPreview.added.map((model) => model.id),
-      missing: displayedPreview.missing
-        .filter((model) => !protectedIds.has(model.id))
-        .map((model) => model.id),
+      missing: getRemovableModelIds(displayedPreview.missing, protectedIds),
     }),
     [displayedPreview, protectedIds],
   );
@@ -141,44 +133,26 @@ export function ProviderModelPullPreviewContent({
     ],
   );
   const isSearchEmpty = displayedPreview.added.length + displayedPreview.missing.length === 0;
+  const purposeTabs = showsModelPurposeTabs ? (
+    <ProviderModelPurposeTabs onChange={setModelPurpose} value={effectiveModelPurpose} />
+  ) : null;
+  const listHeader = purposeTabs ? (
+    <CompactList.Filters preview>{purposeTabs}</CompactList.Filters>
+  ) : null;
+
   return (
-    <LegendList
-      alwaysBounceVertical={false}
-      contentContainerStyle={styles.listContent}
-      contentInsetAdjustmentBehavior="automatic"
+    <CompactList.Preview
       data={listItems}
-      drawDistance={320}
-      estimatedItemSize={providerModelRowEstimatedHeights.synchronization}
       extraData={listExtraData}
       getItemType={getPullListItemType}
-      keyboardDismissMode="on-drag"
-      keyboardShouldPersistTaps="handled"
       keyExtractor={pullListKeyExtractor}
       ListFooterComponent={
         isSearchEmpty ? (
-          <View className="items-center justify-center px-4 py-10">
-            <Text className="text-center text-base text-foreground">
-              {t('settings.provider.models.search.empty')}
-            </Text>
-          </View>
+          <CompactList.Empty>{t('settings.provider.models.search.empty')}</CompactList.Empty>
         ) : null
       }
-      ListHeaderComponent={
-        <ModelSearchControls
-          onChangeText={setSearchText}
-          placeholder={t('modelPicker.searchPlaceholder')}
-          value={searchText}
-        >
-          {showsModelPurposeTabs ? (
-            <ProviderModelPurposeTabs onChange={setModelPurpose} value={effectiveModelPurpose} />
-          ) : null}
-        </ModelSearchControls>
-      }
-      maintainVisibleContentPosition={false}
-      recycleItems
+      ListHeaderComponent={listHeader}
       renderItem={renderPullListItem}
-      showsVerticalScrollIndicator={false}
-      style={styles.list}
     />
   );
 }
@@ -256,25 +230,15 @@ const PullSectionHeader = memo(function PullSectionHeader({
   const actionLabel = t(isSelected ? 'common.selection.deselectAll' : 'common.selection.selectAll');
 
   return (
-    <View
-      className={
-        isFirstSection
-          ? 'flex-row items-center gap-2 px-4 pb-2'
-          : 'mt-3 flex-row items-center gap-2 px-4 pb-2'
-      }
-    >
-      <Text className="font-medium text-foreground-tertiary text-sm">
-        {t(
-          section === 'added'
-            ? 'settings.provider.models.pullAddedSection'
-            : 'settings.provider.models.pullMissingSection',
-        )}
-      </Text>
-      <Text className="text-foreground-tertiary text-sm" style={styles.counter}>
-        {count}
-      </Text>
-      <View className="flex-1" />
-      <View className="shrink-0">
+    <CompactList.GroupLabel
+      first={isFirstSection}
+      count={count}
+      label={t(
+        section === 'added'
+          ? 'settings.provider.models.pullAddedSection'
+          : 'settings.provider.models.pullMissingSection',
+      )}
+      action={
         <Button
           accessibilityLabel={actionLabel}
           disabled={isApplying || ids.length === 0}
@@ -284,8 +248,8 @@ const PullSectionHeader = memo(function PullSectionHeader({
         >
           <Button.Label>{actionLabel}</Button.Label>
         </Button>
-      </View>
-    </View>
+      }
+    />
   );
 });
 
@@ -325,22 +289,10 @@ const PullModelRow = memo(function PullModelRow({
       variant="synchronization"
     >
       {isProtected ? (
-        <Text className="text-foreground-tertiary text-xs">
+        <Typography.Caption tone="subtle">
           {t('settings.provider.models.management.defaultProtected')}
-        </Text>
+        </Typography.Caption>
       ) : null}
     </ProviderModelRow>
   );
-});
-
-const styles = StyleSheet.create({
-  counter: {
-    fontVariant: ['tabular-nums'],
-  },
-  list: {
-    flex: 1,
-  },
-  listContent: {
-    paddingBottom: 24,
-  },
 });

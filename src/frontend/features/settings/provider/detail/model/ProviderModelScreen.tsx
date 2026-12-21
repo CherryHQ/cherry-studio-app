@@ -1,7 +1,7 @@
-import { Section } from '@cherrystudio/ui/components';
+import { Section, Typography } from '@cherrystudio/ui/components';
+import { Inline, ContentStack, avatarMetrics } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { ModelAvatar } from '@/frontend/components/Avatar';
 import { PolicyDeletable, PolicyGroup, withResourcePolicy } from '@/frontend/components/Policy';
@@ -35,7 +35,7 @@ function ModelDetailsView({ model, provider }: { model: Model; provider: Provide
   const { t } = useTranslation();
   const router = useRouter();
   const settings = useSavedModelSettings(model, provider);
-  const management = useProviderModelManagement(provider.id, [model], [model], () => router.back());
+  const management = useProviderModelManagement([model], [model], () => router.back());
   const purpose = t(
     isTextGenerationModel(model)
       ? 'settings.provider.models.section.chat'
@@ -45,26 +45,26 @@ function ModelDetailsView({ model, provider }: { model: Model; provider: Provide
   );
   return (
     <SettingsScrollPage
-      contentClassName="gap-6 pb-10"
+      gap="section"
       headerProps={{ title: t('settings.provider.models.detail.title') }}
       keyboardShouldPersistTaps="handled"
     >
-      <View className="gap-4 px-1">
-        <View className="flex-row items-center gap-4">
-          <ModelAvatar model={model} provider={provider} size={56} />
-          <View className="min-w-0 flex-1 gap-1">
-            <Text accessibilityRole="header" className="font-semibold text-foreground text-2xl">
+      <Section.Fields layout="summary">
+        <Inline gap="group">
+          <ModelAvatar model={model} provider={provider} size={avatarMetrics.detail} />
+          <ContentStack gap="tight" size="remaining">
+            <Typography.SectionTitle accessibilityRole="header">
               {model.name}
-            </Text>
-            <Text className="text-muted-foreground text-sm">
+            </Typography.SectionTitle>
+            <Typography.Description>
               {provider.name} · {purpose}
-            </Text>
-          </View>
-        </View>
+            </Typography.Description>
+          </ContentStack>
+        </Inline>
         {model.description?.trim() ? (
-          <Text className="text-muted-foreground text-sm">{model.description}</Text>
+          <Typography.Description>{model.description}</Typography.Description>
         ) : null}
-      </View>
+      </Section.Fields>
 
       <PolicyGroup>
         <ProviderModelSettings value={settings} />

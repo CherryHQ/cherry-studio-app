@@ -1,11 +1,11 @@
-import type { AgentMethod } from '@cherrystudio/remote-protocol/agent';
+import type { DesktopAgentMethod } from '@/backend/services/desktopConnections/DesktopSession';
 
 export class RemoteAgentError extends Error {
   constructor(
     readonly code: string,
     readonly retryable = false,
     readonly detail?: string,
-    readonly method?: AgentMethod,
+    readonly method?: DesktopAgentMethod,
     readonly retryAfterMs?: number,
   ) {
     super(code);

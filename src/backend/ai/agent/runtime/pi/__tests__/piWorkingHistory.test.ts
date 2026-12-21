@@ -8,6 +8,7 @@ import {
   type EntryDraft,
 } from '@earendil-works/pi-durable';
 
+import { validateRuntimeContextCheckpointCandidate } from '../../../host/contextCheckpoints';
 import { formatMessageQuote } from '../../../host/turnRuntimeInput';
 import type { RuntimeExecutionRequest } from '../../types';
 import { PI_CONTEXT_CHECKPOINT_KIND } from '../piLegacyCheckpoint';
@@ -16,6 +17,8 @@ import {
   createPiContextCheckpoint,
   createWorkingPiEntries,
   fitWorkingPiEntries,
+  isPiContextCheckpointCompatible,
+  MAX_PI_CONTEXT_CHECKPOINT_BYTES,
 } from '../piWorkingHistory';
 
 const model: Model<Api> = {
@@ -131,7 +134,7 @@ describe('Cherry history working-copy import', () => {
     });
     expect(
       createPiContextCheckpoint('summarized', [
-        { role: 'user', content: 'x'.repeat(256 * 1024), timestamp: 0 },
+        { role: 'user', content: 'x'.repeat(MAX_PI_CONTEXT_CHECKPOINT_BYTES), timestamp: 0 },
       ]),
     ).toBeNull();
     input.contextCheckpoint = null;
@@ -139,6 +142,208 @@ describe('Cherry history working-copy import', () => {
     expect(createWorkingPiEntries(input, model)[0]?.model?.[0]).toMatchObject({
       content: 'x'.repeat(300_000),
     });
+  });
+
+  test('retains compacted contexts above 256 KiB, strips oversized diagnostics and images, and never drops unsummarized turns', () => {
+    // 1. A 400 KiB compacted context (formerly dropped at 256 KiB) persists verbatim and validates.
+    const largeTextCheckpoint = createPiContextCheckpoint('summarized', [
+      {
+        role: 'user',
+        content: '<conversation-summary>Earlier turns</conversation-summary>',
+        timestamp: 0,
+      },
+      { role: 'user', content: 'x'.repeat(400 * 1024), timestamp: 1 },
+    ]);
+    expect(largeTextCheckpoint).not.toBeNull();
+    expect(validateRuntimeContextCheckpointCandidate(largeTextCheckpoint)).toEqual({
+      checkpoint: largeTextCheckpoint,
+      issue: null,
+    });
+
+    // 2. Oversized inline image + non-web diagnostic bloat are stripped while keeping signed thinking and summary.
+    const withImageAndDiagnostics = createPiContextCheckpoint('summarized', [
+      {
+        role: 'user',
+        content: '<conversation-summary>Earlier turns</conversation-summary>',
+        timestamp: 0,
+      },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Look at this photo' },
+          { type: 'image', data: 'A'.repeat(1_200_000), mimeType: 'image/jpeg' },
+        ],
+        timestamp: 1,
+      },
+      {
+        ...emptyAssistantMessage(model),
+        content: [
+          { type: 'thinking', thinking: 'Retained thought', thinkingSignature: 'sig-1' },
+          { type: 'text', text: 'I see a mountain.' },
+        ],
+        diagnostics: [
+          {
+            type: 'provider_response_failure',
+            timestamp: 1,
+            details: { raw: 'd'.repeat(200_000) },
+          },
+          {
+            type: 'cherry.web',
+            timestamp: 1,
+            details: { version: 1, sources: [], texts: [], failed: false },
+          },
+        ],
+      },
+    ]);
+    expect(withImageAndDiagnostics).not.toBeNull();
+    expect(validateRuntimeContextCheckpointCandidate(withImageAndDiagnostics).issue).toBeNull();
+    const serializedWithImage = JSON.stringify(withImageAndDiagnostics);
+    expect(serializedWithImage).toContain('Earlier turns');
+    expect(serializedWithImage).toContain('sig-1');
+    expect(serializedWithImage).toContain('cherry.web');
+    expect(serializedWithImage).not.toContain('provider_response_failure');
+    expect(serializedWithImage).not.toContain('A'.repeat(1_000));
+
+    // 3. When the retained context still exceeds 1 MiB after stripping non-web diagnostics and
+    //    inline images, return null instead of dropping unsummarized turns under the same anchor.
+    const oversizedAnchoredTurn = createPiContextCheckpoint('turn-100', [
+      {
+        role: 'user',
+        content: '<conversation-summary>Summary of 8000 messages</conversation-summary>',
+        timestamp: 0,
+      },
+      { role: 'user', content: 'Anchored turn question', timestamp: 1 },
+      {
+        ...emptyAssistantMessage(model),
+        content: [{ type: 'toolCall', id: 'call-big', name: 'read_file', arguments: {} }],
+      },
+      {
+        role: 'toolResult',
+        toolCallId: 'call-big',
+        toolName: 'read_file',
+        content: [{ type: 'text', text: 'z'.repeat(1_200_000) }],
+        isError: false,
+        timestamp: 2,
+      },
+      {
+        ...emptyAssistantMessage(model),
+        content: [{ type: 'text', text: 'Anchored turn answer' }],
+      },
+    ]);
+    expect(oversizedAnchoredTurn).toBeNull();
+  });
+
+  test('drops a stale post-compaction contextTokens anchor when full-history rebuild exceeds it', () => {
+    const hugePrefix = 'historical context '.repeat(400);
+    const fullHistoryEntries = createWorkingPiEntries(
+      {
+        instructions: 'System',
+        input: [{ type: 'text', text: 'Next' }],
+        contextCheckpoint: null,
+        history: [
+          {
+            turnId: 'turn-1',
+            messages: [
+              { role: 'user', parts: [{ type: 'text', text: hugePrefix }] },
+              {
+                role: 'assistant',
+                parts: [{ type: 'text', text: 'Answer' }],
+                contextTokens: 50,
+              },
+            ],
+          },
+        ],
+      },
+      model,
+    );
+    const rebuiltAssistant = fullHistoryEntries.find((entry) => entry.kind === AssistantEntry.kind)
+      ?.model?.[0];
+    expect(rebuiltAssistant).toMatchObject({
+      role: 'assistant',
+      usage: { input: 0, totalTokens: 0 },
+    });
+
+    const normalEntries = createWorkingPiEntries(
+      {
+        instructions: 'System',
+        input: [{ type: 'text', text: 'Next' }],
+        contextCheckpoint: null,
+        history: [
+          {
+            turnId: 'turn-1',
+            messages: [
+              { role: 'user', parts: [{ type: 'text', text: 'Short question' }] },
+              {
+                role: 'assistant',
+                parts: [{ type: 'text', text: 'Answer' }],
+                contextTokens: 200,
+              },
+            ],
+          },
+        ],
+      },
+      model,
+    );
+    const normalAssistant = normalEntries.find((entry) => entry.kind === AssistantEntry.kind)
+      ?.model?.[0];
+    expect(normalAssistant).toMatchObject({
+      role: 'assistant',
+      usage: { input: 200, totalTokens: 200 },
+    });
+  });
+
+  test('invalidates pre-compaction assistant usage when restoring a compacted checkpoint', () => {
+    const preCompactionAssistant: AssistantMessage = {
+      ...emptyAssistantMessage(model),
+      content: [{ type: 'text', text: 'Pre-compaction answer' }],
+      timestamp: 100,
+      usage: {
+        ...emptyAssistantMessage(model).usage,
+        input: 150_000,
+        output: 500,
+        totalTokens: 150_500,
+      },
+    };
+    const postCompactionAssistant: AssistantMessage = {
+      ...emptyAssistantMessage(model),
+      content: [{ type: 'text', text: 'Post-compaction answer' }],
+      timestamp: 300,
+      usage: {
+        ...emptyAssistantMessage(model).usage,
+        input: 8_000,
+        output: 200,
+        totalTokens: 8_200,
+      },
+    };
+    const checkpoint = createPiContextCheckpoint('turn-2', [
+      { role: 'user', content: '<summary>Compact summary</summary>', timestamp: 200 },
+      { role: 'user', content: 'Kept recent question', timestamp: 90 },
+      preCompactionAssistant,
+      { role: 'user', content: 'Post-compaction question', timestamp: 250 },
+      postCompactionAssistant,
+    ]);
+    const entries = createWorkingPiEntries(
+      {
+        instructions: 'System',
+        input: [{ type: 'text', text: 'Next' }],
+        history: [],
+        contextCheckpoint: checkpoint,
+      },
+      model,
+    );
+    const assistants = entries
+      .filter((entry) => entry.kind === AssistantEntry.kind)
+      .map((entry) => entry.model?.[0]);
+    expect(assistants).toEqual([
+      expect.objectContaining({
+        content: [{ type: 'text', text: 'Pre-compaction answer' }],
+        usage: expect.objectContaining({ input: 0, totalTokens: 0 }),
+      }),
+      expect.objectContaining({
+        content: [{ type: 'text', text: 'Post-compaction answer' }],
+        usage: expect.objectContaining({ input: 8_000, totalTokens: 8_200 }),
+      }),
+    ]);
   });
 
   test('rejects malformed new context payloads instead of importing a truncated transcript', () => {
@@ -198,6 +403,42 @@ test('checkpoint reconstruction leaves already-materialized quote envelopes byte
   const entries = createWorkingPiEntries(input, model);
   expect(entries[1]?.model?.[0]).toMatchObject({ content: text });
   expect(JSON.stringify(entries).match(/> Snapshot/g)).toHaveLength(1);
+});
+
+test('checkpoints record raw promptMode and stay isolated across managed/raw boundaries', () => {
+  const managed = createPiContextCheckpoint('turn-1', [
+    { role: 'user', content: 'Managed turn', timestamp: 0 },
+  ])!;
+  const raw = createPiContextCheckpoint(
+    'turn-1',
+    [{ role: 'user', content: 'Pure turn', timestamp: 0 }],
+    { promptMode: 'raw' },
+  )!;
+
+  expect(isPiContextCheckpointCompatible(managed, 'managed')).toBe(true);
+  expect(isPiContextCheckpointCompatible(managed, 'raw')).toBe(false);
+  expect(isPiContextCheckpointCompatible(raw, 'raw')).toBe(true);
+  expect(isPiContextCheckpointCompatible(raw, 'managed')).toBe(false);
+  expect(
+    isPiContextCheckpointCompatible(
+      {
+        version: 1,
+        anchorTurnId: 'turn-1',
+        payload: { kind: PI_CONTEXT_CHECKPOINT_KIND, summary: 'legacy' },
+      },
+      'raw',
+    ),
+  ).toBe(false);
+  expect(
+    isPiContextCheckpointCompatible(
+      {
+        version: 1,
+        anchorTurnId: 'turn-1',
+        payload: { kind: PI_CONTEXT_CHECKPOINT_KIND, summary: 'legacy' },
+      },
+      'managed',
+    ),
+  ).toBe(true);
 });
 
 describe('fitWorkingPiEntries', () => {

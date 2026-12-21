@@ -1,39 +1,24 @@
-import { Button, ContentState, SelectionIndicator } from '@cherrystudio/ui/components';
-import { cn } from '@cherrystudio/ui/utils';
 import {
-  LegendList,
-  type LegendListRef,
-  type LegendListRenderItemProps,
-} from '@legendapp/list/react-native';
-import { BlurTargetView } from 'expo-blur';
-import {
-  memo,
-  type ReactElement,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+  Button,
+  ContentState,
+  Typography,
+  Picker,
+  IndexedPicker,
+} from '@cherrystudio/ui/components';
+import { type LegendListRenderItemProps } from '@legendapp/list/react-native';
+import { Fragment, memo, type ReactElement, type ReactNode, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 
-import { ModelAvatar } from '@/frontend/components/Avatar';
+import { ModelAvatar, ProviderAvatar } from '@/frontend/components/Avatar';
 
 import { modelPickerBadgeLabelKeys } from '../utils/modelPickerBadges';
 import {
   buildModelPickerFastScrollNavigation,
-  MIN_MODEL_PICKER_FAST_SCROLL_MODEL_COUNT,
+  type ModelPickerFastScrollAnchor,
 } from '../utils/modelPickerFastScroll';
 import type { ModelPickerListItem, ModelPickerOption } from '../utils/modelPickerListItems';
 import { ModelPickerBadge } from './ModelPickerBadge';
-import {
-  MODEL_PICKER_FAST_SCROLLER_WIDTH,
-  ModelPickerFastScroller,
-} from './ModelPickerFastScroller';
 
-const modelPickerEstimatedItemSize = 60;
 type ModelPickerDensity = 'default' | 'compact';
 
 type ModelPickerListProps = {
@@ -42,7 +27,7 @@ type ModelPickerListProps = {
   /** The containing surface can own the gutter when embedding the list. */
   contentInset?: 'default' | 'none';
   density?: ModelPickerDensity;
-  emptyAction?: { label: string; onPress: () => void; variant?: 'default' | 'secondary' | 'text' };
+  emptyAction?: { label: string; onPress: () => void; variant?: 'default' | 'secondary' | 'link' };
   emptyIcon?: ReactNode;
   emptyText?: string;
   isLoading?: boolean;
@@ -67,7 +52,6 @@ type ModelPickerListExtraData = {
   selectedModelId: string | null;
   selectedModelIds?: readonly string[];
   isFull: boolean;
-  trailingInset: number | undefined;
 };
 
 /** Provider-grouped model rows shared by the picker sheet and inline setup. */
@@ -90,23 +74,12 @@ export function ModelPickerList({
   selectedModelIds,
   maxSelectedCount = Infinity,
 }: ModelPickerListProps) {
-  const listRef = useRef<LegendListRef>(null);
-  const blurTarget = useRef<ViewInstance>(null);
-  const navigationFrameRef = useRef<number | null>(null);
-  const pendingNavigationIndexRef = useRef<number | null>(null);
-  const hasScrolledToSelectedRef = useRef(false);
-  const [activeAnchorKey, setActiveAnchorKey] = useState<string | null>(null);
+  const { t } = useTranslation();
   const fastScrollNavigation = useMemo(
     () => buildModelPickerFastScrollNavigation(listItems),
     [listItems],
   );
   const { anchorIndexByListIndex, anchors: fastScrollAnchors, modelCount } = fastScrollNavigation;
-  const isFastScrollerVisible =
-    modelCount >= MIN_MODEL_PICKER_FAST_SCROLL_MODEL_COUNT && fastScrollAnchors.length > 1;
-  const storedActiveAnchorIndex = fastScrollAnchors.findIndex(
-    (anchor) => anchor.key === activeAnchorKey,
-  );
-  const activeAnchorIndex = storedActiveAnchorIndex >= 0 ? storedActiveAnchorIndex : 0;
   const selectedRowIndex = useMemo(() => {
     if (!selectedModelId) {
       return -1;
@@ -116,38 +89,6 @@ export function ModelPickerList({
       (item) => item.type === 'model' && item.selectionId === selectedModelId,
     );
   }, [listItems, selectedModelId]);
-  // Scroll to the selected model once per open. Guarding on a ref (rather than
-  // re-running whenever the list changes) keeps filtering or manual scrolling
-  // from yanking the user back to the selected row.
-  useEffect(() => {
-    if (!isOpen) {
-      hasScrolledToSelectedRef.current = false;
-      return;
-    }
-
-    if (hasScrolledToSelectedRef.current || selectedRowIndex < 0) {
-      return;
-    }
-
-    hasScrolledToSelectedRef.current = true;
-    const frame = requestAnimationFrame(() => {
-      listRef.current?.scrollToIndex({
-        animated: false,
-        index: selectedRowIndex,
-        viewPosition: 0.35,
-      });
-    });
-
-    return () => cancelAnimationFrame(frame);
-  }, [isOpen, selectedRowIndex]);
-  useEffect(
-    () => () => {
-      if (navigationFrameRef.current !== null) {
-        cancelAnimationFrame(navigationFrameRef.current);
-      }
-    },
-    [],
-  );
   const listExtraData = useMemo<ModelPickerListExtraData>(
     () => ({
       disabled,
@@ -156,30 +97,20 @@ export function ModelPickerList({
       selectedModelId,
       selectedModelIds,
       isFull: (selectedModelIds?.length ?? 0) >= maxSelectedCount,
-      trailingInset: isFastScrollerVisible ? MODEL_PICKER_FAST_SCROLLER_WIDTH + 8 : undefined,
     }),
-    [
-      contentInset,
-      density,
-      disabled,
-      isFastScrollerVisible,
-      maxSelectedCount,
-      selectedModelId,
-      selectedModelIds,
-    ],
+    [contentInset, density, disabled, maxSelectedCount, selectedModelId, selectedModelIds],
   );
   const renderItem = useCallback(
     ({ extraData, item }: LegendListRenderItemProps<ModelPickerListItem>) => {
       if (item.type === 'groupHeader') {
         return (
-          <ModelPickerGroupHeader
+          <Picker.Group
             contentInset={extraData.contentInset}
             isFirstGroup={item.isFirstGroup}
             title={item.title}
-            trailingInset={extraData.trailingInset}
           >
             {item.content}
-          </ModelPickerGroupHeader>
+          </Picker.Group>
         );
       }
 
@@ -203,7 +134,6 @@ export function ModelPickerList({
           item={item}
           multiple={multiple}
           onPressRow={onPressRow}
-          trailingInset={extraData.trailingInset}
         />
       );
     },
@@ -214,50 +144,6 @@ export function ModelPickerList({
     (item: ModelPickerListItem) =>
       item.type === 'groupHeader' && item.content ? 'groupHeaderWithContent' : item.type,
     [],
-  );
-  const handleFirstVisibleItemChanged = useCallback(
-    ({ index }: { index: number }) => {
-      const anchorIndex = listRef.current?.getState().isAtEnd
-        ? anchorIndexByListIndex[anchorIndexByListIndex.length - 1]
-        : anchorIndexByListIndex[index];
-      const anchor = anchorIndex === undefined ? undefined : fastScrollAnchors[anchorIndex];
-      if (anchor) {
-        setActiveAnchorKey((current) => (current === anchor.key ? current : anchor.key));
-      }
-    },
-    [anchorIndexByListIndex, fastScrollAnchors],
-  );
-  const handleFastScrollNavigate = useCallback(
-    (anchorIndex: number) => {
-      const anchor = fastScrollAnchors[anchorIndex];
-      if (!anchor) {
-        return;
-      }
-
-      setActiveAnchorKey(anchor.key);
-      pendingNavigationIndexRef.current = anchor.listIndex;
-      if (navigationFrameRef.current !== null) {
-        return;
-      }
-
-      navigationFrameRef.current = requestAnimationFrame(() => {
-        navigationFrameRef.current = null;
-        const listIndex = pendingNavigationIndexRef.current;
-        pendingNavigationIndexRef.current = null;
-        if (listIndex !== null) {
-          void listRef.current?.scrollToIndex({
-            animated: false,
-            index: listIndex,
-            viewPosition: 0,
-          });
-        }
-      });
-    },
-    [fastScrollAnchors],
-  );
-  const listContentContainerStyle = useMemo(
-    () => ({ paddingBottom: 24 + bottomInset }),
-    [bottomInset],
   );
   const emptyButton =
     !isLoading && emptyAction ? (
@@ -271,100 +157,68 @@ export function ModelPickerList({
       </Button>
     ) : null;
 
-  if (listItems.length === 0) {
-    return (
-      <View
-        className={cn(
-          'flex-1 items-center justify-center gap-2 py-8',
-          contentInset === 'default' && 'px-6',
-        )}
-      >
-        {isLoading ? (
-          <Text className="text-center text-sm text-muted-foreground">{loadingText}</Text>
-        ) : (
-          <ContentState.Empty
-            description={emptyIcon ? undefined : emptyText}
-            icon={emptyIcon}
-            title={emptyIcon ? emptyText : undefined}
-          />
-        )}
-        {emptyButton}
-      </View>
-    );
-  }
-
   return (
-    <View style={styles.list} testID="model-picker-list">
-      <BlurTargetView ref={blurTarget} style={styles.list}>
-        <LegendList<ModelPickerListItem>
-          ref={listRef}
-          contentContainerStyle={listContentContainerStyle}
-          data={listItems}
-          drawDistance={320}
-          estimatedItemSize={density === 'compact' ? 44 : modelPickerEstimatedItemSize}
-          extraData={listExtraData}
-          getItemType={getItemType}
-          keyboardDismissMode="on-drag"
-          keyboardShouldPersistTaps="handled"
-          keyExtractor={keyExtractor}
-          onEndReached={onEndReached}
-          ListFooterComponent={
-            footer ??
-            (modelCount === 0 &&
-            emptyButton &&
-            listItems.some((item) => item.type === 'groupHeader' && item.content) ? (
-              <View className="items-center px-5 py-4">{emptyButton}</View>
-            ) : undefined)
-          }
-          maintainVisibleContentPosition={false}
-          nestedScrollEnabled
-          onFirstVisibleItemChanged={
-            isFastScrollerVisible ? handleFirstVisibleItemChanged : undefined
-          }
-          recycleItems
-          renderItem={renderItem}
-          showsVerticalScrollIndicator={false}
-          style={styles.list}
-        />
-      </BlurTargetView>
-      {isFastScrollerVisible ? (
-        <ModelPickerFastScroller
-          activeIndex={activeAnchorIndex}
-          anchors={fastScrollAnchors}
-          blurTarget={blurTarget}
-          bottomInset={bottomInset}
-          onNavigate={handleFastScrollNavigate}
-        />
-      ) : null}
-    </View>
+    <IndexedPicker
+      testID="model-picker-list"
+      bottomInset={bottomInset}
+      isOpen={isOpen}
+      selectedIndex={selectedRowIndex}
+      density={density}
+      data={listItems}
+      extraData={listExtraData}
+      getItemType={getItemType}
+      keyExtractor={keyExtractor}
+      onEndReached={onEndReached}
+      renderItem={renderItem}
+      empty={
+        <IndexedPicker.Empty contentInset={contentInset}>
+          {isLoading ? (
+            <Typography.Description align="center">{loadingText}</Typography.Description>
+          ) : (
+            <ContentState.Empty
+              description={emptyIcon ? undefined : emptyText}
+              icon={emptyIcon}
+              title={emptyIcon ? emptyText : undefined}
+            />
+          )}
+          {emptyButton}
+        </IndexedPicker.Empty>
+      }
+      ListFooterComponent={
+        footer ??
+        (modelCount === 0 &&
+        emptyButton &&
+        listItems.some((item) => item.type === 'groupHeader' && item.content) ? (
+          <IndexedPicker.Footer>{emptyButton}</IndexedPicker.Footer>
+        ) : undefined)
+      }
+      rail={{
+        anchors: fastScrollAnchors,
+        anchorIndexByListIndex,
+        itemCount: modelCount,
+        accessibilityLabel: t('modelPicker.fastScroll'),
+        accessibilityHint: t('modelPicker.fastScrollHint'),
+        accessibilityValueText: (anchor) => `${anchor.label}, ${t('modelPicker.providerMarker')}`,
+        renderIcon: renderProviderIcon,
+        testID: 'model-picker-fast-scroller',
+        scrollTestID: 'model-picker-provider-scroll',
+        previewTestID: 'model-picker-provider-preview',
+      }}
+    />
   );
 }
 
-function ModelPickerGroupHeader({
-  children,
-  contentInset,
-  isFirstGroup,
-  title,
-  trailingInset,
-}: {
-  children?: ReactNode;
-  contentInset: 'default' | 'none';
-  isFirstGroup: boolean;
-  title: string;
-  trailingInset?: number;
-}) {
+function renderProviderIcon({ provider }: ModelPickerFastScrollAnchor, size: number) {
   return (
-    <View
-      className={cn(
-        children ? 'gap-2 pb-2' : 'pb-1',
-        contentInset === 'default' && 'px-5',
-        isFirstGroup ? 'pt-1' : 'pt-3',
-      )}
-      style={children && trailingInset !== undefined ? { paddingRight: trailingInset } : undefined}
-    >
-      <Text className="font-medium text-muted-foreground text-xs">{title}</Text>
-      {children}
-    </View>
+    <ProviderAvatar
+      builtinOnly={provider.builtinOnly}
+      logoKey={provider.logoKey}
+      presetProviderId={provider.presetProviderId}
+      providerId={provider.id}
+      providerName={provider.name}
+      shape="rounded"
+      size={size}
+    />
   );
 }
 
@@ -376,7 +230,6 @@ const ModelPickerRow = memo(function ModelPickerRow({
   item,
   multiple,
   onPressRow,
-  trailingInset,
 }: {
   contentInset: 'default' | 'none';
   density: ModelPickerDensity;
@@ -385,90 +238,52 @@ const ModelPickerRow = memo(function ModelPickerRow({
   item: ModelPickerOption;
   multiple: boolean;
   onPressRow(key: string): void;
-  /** The list owns clearance for its floating navigation. */
-  trailingInset: number | undefined;
 }) {
   const { t } = useTranslation();
+  const freeBadges = item.badges?.filter((badge) => badge === 'free') ?? [];
+  const capabilityBadges = item.badges?.filter((badge) => badge !== 'free') ?? [];
   const accessibilityLabel = [
     item.name,
     item.description,
-    ...(item.badges?.map((badge) => t(modelPickerBadgeLabelKeys[badge])) ?? []),
-    item.trailing?.label,
+    ...freeBadges.map((badge) => t(modelPickerBadgeLabelKeys[badge])),
+    item.tag?.label,
+    ...capabilityBadges.map((badge) => t(modelPickerBadgeLabelKeys[badge])),
   ]
     .filter(Boolean)
     .join(', ');
+  const badgeItems: ReactNode[] = [
+    ...freeBadges.map((badge) => <ModelPickerBadge badge={badge} key={badge} variant="icon" />),
+    ...(item.tag ? [<Fragment key="tag">{item.tag.content}</Fragment>] : []),
+    ...capabilityBadges.map((badge) => (
+      <ModelPickerBadge badge={badge} key={badge} variant="icon" />
+    )),
+  ];
+  const avatar = item.avatar;
   return (
-    <Pressable
+    <Picker.Result
       accessibilityLabel={accessibilityLabel}
-      accessibilityRole={multiple ? 'checkbox' : 'button'}
-      accessibilityState={
-        multiple
-          ? { checked: isSelected, disabled: isDisabled }
-          : { selected: isSelected, disabled: isDisabled }
-      }
-      className={cn(
-        'flex-row items-center gap-3 active:bg-secondary-active dark:active:bg-secondary-active/50',
-        density === 'compact' ? 'min-h-11 py-2' : 'min-h-14 py-2.5',
-        contentInset === 'default' && 'px-5',
-        isSelected && 'bg-secondary',
-        isDisabled && !item.description && 'opacity-40',
-      )}
+      contentInset={contentInset}
+      density={density}
       disabled={isDisabled}
+      selected={isSelected}
+      multiple={multiple}
       onPress={() => onPressRow(item.key)}
-      style={trailingInset === undefined ? undefined : { paddingRight: trailingInset }}
-    >
-      <View className={cn('h-6 justify-center', density === 'compact' ? 'w-6' : 'w-7')}>
-        {item.avatar ? (
-          <ModelAvatar
-            {...item.avatar}
-            artwork={density === 'compact' ? 'brand' : 'model'}
-            size={density === 'compact' ? 24 : 28}
-          />
-        ) : null}
-      </View>
-      <View className="min-w-0 flex-1 gap-0.5">
-        <Text
-          className={cn(
-            isDisabled && item.description ? 'text-muted-foreground' : 'text-foreground',
-            density === 'compact' ? 'text-sm' : 'text-base',
-            isSelected ? 'font-semibold' : 'font-medium',
-          )}
-          ellipsizeMode="middle"
-          numberOfLines={1}
-        >
-          {item.name}
-        </Text>
-        {item.description ? (
-          <Text
-            className="text-xs text-muted-foreground"
-            numberOfLines={item.disabled ? undefined : 1}
-          >
-            {item.description}
-          </Text>
-        ) : null}
-        {item.badges?.length ? (
-          <View className="flex-row items-center gap-1">
-            {item.badges.map((badge) => (
-              <ModelPickerBadge badge={badge} key={badge} variant="icon" />
-            ))}
-          </View>
-        ) : null}
-      </View>
-      {item.trailing ? (
-        item.trailing.content
-      ) : (
-        <View className="size-6 shrink-0 items-center justify-center">
-          {multiple || isSelected ? (
-            <SelectionIndicator className="size-5" recyclingKey={item.key} selected={isSelected} />
-          ) : null}
-        </View>
-      )}
-    </Pressable>
+      label={item.name}
+      description={item.description}
+      expandDescription={item.disabled}
+      renderIcon={
+        avatar
+          ? (size) => (
+              <ModelAvatar
+                {...avatar}
+                artwork={density === 'compact' ? 'brand' : 'model'}
+                size={size}
+              />
+            )
+          : undefined
+      }
+      badges={badgeItems.length ? badgeItems : null}
+      indicator={<IndexedPicker.Indicator recyclingKey={item.key} selected={isSelected} />}
+    />
   );
-});
-
-const styles = StyleSheet.create({
-  list: {
-    flex: 1,
-  },
 });

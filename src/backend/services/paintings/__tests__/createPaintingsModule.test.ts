@@ -1,4 +1,5 @@
 import { ResourceScopeCoordinator } from '@/backend/core/resources/ResourceScopeCoordinator';
+import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import type { Database } from '@/backend/data/db/DbService';
 import type { PaintingsModule } from '@/shared/contracts';
 import { FileAttachmentError } from '@/shared/contracts/fileAttachment';
@@ -125,6 +126,71 @@ function signatureFor(
 const expectedSignature = signatureFor();
 
 describe('createPaintingsModule', () => {
+  it.each([undefined, 'painting-7'])(
+    'rejects frozen generation before preparing inputs (paintingId: %s)',
+    async (paintingId) => {
+      const { backend, dependencies } = createSubject();
+      const thaw = storageMutationGate.freeze();
+      try {
+        await expect(
+          backend.startGeneration({ ...generationInput, paintingId }),
+        ).rejects.toMatchObject({
+          code: 'busy',
+        });
+        expect(dependencies.getModel).not.toHaveBeenCalled();
+        expect(dependencies.files.prepareAttachments).not.toHaveBeenCalled();
+        expect(dependencies.db.withWriteTx).not.toHaveBeenCalled();
+      } finally {
+        thaw();
+      }
+    },
+  );
+
+  it('does not queue a retry if storage froze while preparing attachments', async () => {
+    const { backend, dependencies } = createSubject();
+    const entered = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    const prepare = jest.mocked(dependencies.files.prepareAttachments);
+    const prepareFiles = prepare.getMockImplementation()!;
+    prepare.mockImplementationOnce(async (input) => {
+      entered.resolve();
+      await finish.promise;
+      return prepareFiles(input);
+    });
+    const start = backend.startGeneration({ ...generationInput, paintingId: 'painting-7' });
+    await entered.promise;
+    const thaw = storageMutationGate.freeze();
+    try {
+      finish.resolve();
+      await expect(start).rejects.toMatchObject({ code: 'busy' });
+      expect(dependencies.db.withWriteTx).not.toHaveBeenCalled();
+    } finally {
+      thaw();
+    }
+  });
+
+  it('rechecks storage after waiting in the write queue before touching a receipt', async () => {
+    const { backend, dependencies } = createSubject();
+    const queued = Promise.withResolvers<void>();
+    const begin = Promise.withResolvers<void>();
+    jest.mocked(dependencies.db.withWriteTx).mockImplementationOnce(async (operation) => {
+      queued.resolve();
+      await begin.promise;
+      return operation(tx);
+    });
+    const start = backend.startGeneration(generationInput);
+    await queued.promise;
+    const thaw = storageMutationGate.freeze();
+    try {
+      begin.resolve();
+      await expect(start).rejects.toMatchObject({ code: 'busy' });
+      expect(dependencies.paintings.createTx).not.toHaveBeenCalled();
+      expect(dependencies.jobs.enqueueGenerateTx).not.toHaveBeenCalled();
+    } finally {
+      thaw();
+    }
+  });
+
   it('creates the receipt and enqueues the job atomically inside one transaction', async () => {
     const { backend, dependencies } = createSubject();
 
@@ -359,6 +425,9 @@ describe('createPaintingsModule', () => {
     jest.mocked(dependencies.jobs.enqueueGenerateTx).mockRejectedValue(new Error('enqueue failed'));
 
     await expect(backend.startGeneration(generationInput)).rejects.toThrow('enqueue failed');
+    const scopes = dependencies.scopes as ResourceScopeCoordinator;
+    expect(scopes.listActive({ id: 'painting-1', kind: 'painting' })).toEqual([]);
+    expect(scopes.listActive({ id: 'board-1', kind: 'painting-board' })).toEqual([]);
   });
 
   it('rejects an unavailable library reference before opening a write transaction', async () => {

@@ -13,6 +13,7 @@ import { MessageStatsSchema } from '@/shared/data/types/message';
 import { MessageTranslationsSchema } from '@/shared/data/types/messageTranslation';
 import { UniqueModelIdSchema } from '@/shared/data/types/model';
 import { PluginTextReferenceSchema } from '@/shared/data/types/plugin';
+import { ScheduledRunReportDataSchema } from '@/shared/data/types/scheduledRunReport';
 import { SelectionTextReferenceSchema } from '@/shared/data/types/selectionReference';
 import {
   SkillActionSchema,
@@ -238,6 +239,8 @@ export const AgentTurnViewSchema = z.strictObject({
   error: AgentErrorViewSchema.nullable(),
   /** A provider attempt failed and is being retried; its error is not final. */
   isRetrying: z.boolean().optional(),
+  /** Deadline for a scheduled retry backoff. */
+  retryAt: z.iso.datetime().nullable().optional(),
   /** Repeated interruptions paused execution without settling the input. */
   isPaused: z.boolean().optional(),
   startedAt: z.iso.datetime(),
@@ -250,6 +253,7 @@ export const AgentSessionStatusSchema = z
   .strictObject({
     turnId: AgentTurnViewSchema.shape.id,
     status: AgentTurnViewSchema.shape.status,
+    pendingApprovalCount: z.number().int().nonnegative().optional(),
   })
   .readonly();
 export type AgentSessionStatus = z.infer<typeof AgentSessionStatusSchema>;
@@ -287,6 +291,7 @@ export type DeferredToolResultRef = z.infer<typeof DeferredToolResultRefSchema>;
 const summaryText = z.string().max(512).optional();
 const summaryNumber = z.number().optional();
 export const DeferredToolOutputSummarySchema = z.strictObject({
+  id: summaryText,
   isError: z.boolean().optional(),
   status: summaryText,
   exitCode: summaryNumber,
@@ -437,6 +442,11 @@ export const AgentMessagePartSchema = z.discriminatedUnion('type', [
     id: z.string().min(1),
     type: z.literal('data-compaction-anchor'),
     data: CompactionAnchorDataSchema,
+  }),
+  z.strictObject({
+    id: z.string().min(1),
+    type: z.literal('data-scheduled-run-report'),
+    data: ScheduledRunReportDataSchema,
   }),
   z
     .strictObject({

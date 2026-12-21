@@ -7,9 +7,11 @@ import {
   DiagnosticToolResultSchema,
   type DiagnosticLogs,
 } from '@/shared/contracts/diagnosticSession';
+import { LOCAL_PROFILE, setActiveProfile } from '@/shared/data/activeProfile';
 
 import { readDiagnosticLogSummary } from '../diagnosticLogSummary';
 import * as diagnosticMetadata from '../diagnosticMetadata';
+import { profileSwitches } from './_profileSwitches';
 
 jest.mock('expo-file-system', () => ({
   File: class {
@@ -51,6 +53,10 @@ function projectLog(record: Record<string, unknown>) {
   return projected;
 }
 
+function localLine(record: object) {
+  return JSON.stringify({ ...record, environment: { profileId: 'local' } });
+}
+
 function logFile(lines: string[], modificationTime = 1, name = 'app-error.2026-12-02.log') {
   const bytes = new TextEncoder().encode(lines.join('\n'));
   const handle = {
@@ -80,12 +86,35 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setActiveProfile(LOCAL_PROFILE);
   jest.restoreAllMocks();
 });
 
+test.each(profileSwitches)(
+  'checks ownership before removing environment after switching from $previous.id to $active.id',
+  async ({ previous, active }) => {
+    setActiveProfile(active);
+    const kept = logRecord({ facts: { statusCode: 429 } });
+    const foreign = logRecord({ facts: { statusCode: 403 } });
+    const { file } = logFile([
+      JSON.stringify({ ...kept, environment: { profileId: active.id } }),
+      JSON.stringify(foreign),
+      JSON.stringify({ ...foreign, environment: { accountSubjectId: active.id } }),
+      JSON.stringify({ ...foreign, environment: { profileId: active.id, platform: 'invalid' } }),
+      JSON.stringify({ ...foreign, environment: { profileId: previous.id } }),
+    ]);
+    mockDirectory.list.mockImplementationOnce(() => {
+      setActiveProfile(previous);
+      return [file];
+    });
+
+    await expect(readSummary()).resolves.toEqual([kept]);
+  },
+);
+
 test('returns projected warnings and errors without environment or identity fields', async () => {
   const environment = {
-    profileId: 'p1',
+    profileId: 'local',
     accountSubjectId: 'u1',
     platform: 'ios',
     appVersion: '0.6.4',
@@ -95,14 +124,9 @@ test('returns projected warnings and errors without environment or identity fiel
     ...logRecord({ facts: { statusCode: 429 }, repetition }),
     environment,
   });
-  const error = projectLog(
-    logRecord({ level: 'error', facts: { statusCode: 503, retryable: true } }),
-  );
+  const error = logRecord({ level: 'error', facts: { statusCode: 503, retryable: true } });
   expect(warn.environment).toEqual(environment);
-  const warnLine = JSON.stringify(warn);
-  const errorLine = JSON.stringify(error);
-  expect(errorLine).not.toContain('environment');
-  const { file } = logFile([warnLine, errorLine]);
+  const { file } = logFile([JSON.stringify(warn), localLine(error)]);
   mockDirectory.list.mockReturnValue([file]);
 
   const data = await readSummary();
@@ -122,12 +146,12 @@ test('skips blank lines, incomplete JSON, and non-object JSON values', async () 
   const error = logRecord({ level: 'error' });
   const { file } = logFile([
     '',
-    JSON.stringify(warn),
+    localLine(warn),
     '{"schemaVersion":1,',
     'null',
     '42',
     '   ',
-    JSON.stringify(error),
+    localLine(error),
     '[]',
   ]);
   mockDirectory.list.mockReturnValue([file]);
@@ -136,7 +160,7 @@ test('skips blank lines, incomplete JSON, and non-object JSON values', async () 
 });
 
 test('rejects unexpected projected keys and closes the file handle', async () => {
-  const record = logRecord();
+  const record = { ...logRecord(), environment: { profileId: 'local' } };
   const projected = projectLog(record);
   const { file, handle } = logFile([JSON.stringify(record)]);
   mockDirectory.list.mockReturnValue([file]);
@@ -182,7 +206,7 @@ test('filters lifecycle info, records outside 24 hours, and records for another 
       logRecord({ timestamp: '2026-12-01T11:59:59.999Z' }),
       logRecord({ facts: { providerId: 'provider-b' } }),
       noProvider,
-    ].map((record) => JSON.stringify(record)),
+    ].map(localLine),
   );
   mockDirectory.list.mockReturnValue([file]);
 
@@ -195,9 +219,9 @@ test('reads the two most recently modified files in descending modification and 
   const earlierLine = logRecord({ timestamp: '2026-12-02T11:30:00.000Z' });
   const laterLine = logRecord({ timestamp: '2026-12-02T10:00:00.000Z' });
   const olderFileRecord = logRecord({ timestamp: '2026-12-02T11:59:00.000Z' });
-  const newest = logFile([JSON.stringify(earlierLine), JSON.stringify(laterLine)], 3);
-  const next = logFile([JSON.stringify(olderFileRecord)], 2, 'app-error.2026-12-02.log.1');
-  const oldest = logFile([JSON.stringify(logRecord())], 1, 'app-error.2026-12-01.log');
+  const newest = logFile([localLine(earlierLine), localLine(laterLine)], 3);
+  const next = logFile([localLine(olderFileRecord)], 2, 'app-error.2026-12-02.log.1');
+  const oldest = logFile([localLine(logRecord())], 1, 'app-error.2026-12-01.log');
   mockDirectory.list.mockReturnValue([oldest.file, next.file, newest.file]);
 
   await expect(readSummary()).resolves.toEqual([laterLine, earlierLine, olderFileRecord]);
@@ -205,7 +229,7 @@ test('reads the two most recently modified files in descending modification and 
 });
 
 test('reads at most the final 32 KiB of each file and discards the first line of a truncated tail', async () => {
-  const discarded = JSON.stringify(logRecord({ facts: { statusCode: 400 } }));
+  const discarded = localLine(logRecord({ facts: { statusCode: 400 } }));
   const warn = logRecord();
   const error = logRecord({ level: 'error' });
   const fileWithLongTail = (
@@ -213,7 +237,7 @@ test('reads at most the final 32 KiB of each file and discards the first line of
     modificationTime: number,
     name: string,
   ) => {
-    const kept = JSON.stringify(record);
+    const kept = localLine(record);
     const padding = ' '.repeat(32768 - discarded.length - kept.length - 2);
     // The tail starts at valid JSON, so dropping its first line is observable.
     return logFile([` ${discarded}`, kept, padding], modificationTime, name);
@@ -232,7 +256,7 @@ test('returns at most 12 records and closes the handle on early return', async (
   const records = Array.from({ length: 13 }, (_, durationMs) =>
     logRecord({ facts: { durationMs } }),
   );
-  const { file, handle } = logFile(records.map((record) => JSON.stringify(record)));
+  const { file, handle } = logFile(records.map(localLine));
   mockDirectory.list.mockReturnValue([file]);
 
   await expect(readSummary()).resolves.toEqual(records.slice(1).toReversed());

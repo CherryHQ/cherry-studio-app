@@ -3,7 +3,12 @@ import type { DesktopDispatchResult } from '@/shared/data/types/desktopDispatchT
 import type { CherryMessagePart } from '@/shared/data/types/message';
 import { withCherryMeta } from '@/shared/data/types/uiParts';
 
-import { isRemoteDispatchActive, reconcileChatArtifactsDrawer } from '../chatArtifactsDrawerModel';
+import {
+  desktopTaskSheetTarget,
+  isRemoteDispatchActive,
+  reconcileChatArtifactsDrawer,
+  sortDesktopTaskPipViews,
+} from '../../../../../utils/sessionDesktopDispatches';
 
 const result: DesktopDispatchResult = {
   status: 'dispatched',
@@ -132,4 +137,26 @@ test.each([
   ['dispatched', false],
 ] as const)('reports %s activity as %s', (state, active) => {
   expect(isRemoteDispatchActive(state)).toBe(active);
+});
+
+test('sorts awaiting-approval tasks ahead of running and completed items and resolves openable targets', () => {
+  const base = {
+    attachmentCount: 0,
+    connectionId: 'pc',
+    agentId: 'agent',
+    canOpenModal: true,
+    isLive: true,
+  };
+  const sorted = sortDesktopTaskPipViews([
+    { ...base, state: 'completed', sessionId: 'done', title: 'Done' },
+    { ...base, state: 'running', sessionId: 'run', title: 'Running' },
+    { ...base, state: 'awaiting-approval', sessionId: 'approve', title: 'Approve' },
+  ]);
+  expect(sorted.map((item) => item.sessionId)).toEqual(['approve', 'run', 'done']);
+  expect(desktopTaskSheetTarget(sorted[0])).toEqual({
+    connectionId: 'pc',
+    agentId: 'agent',
+    sessionId: 'approve',
+  });
+  expect(desktopTaskSheetTarget({ ...base, state: 'failed', canOpenModal: false })).toBeUndefined();
 });

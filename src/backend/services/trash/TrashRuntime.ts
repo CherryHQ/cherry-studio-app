@@ -10,19 +10,29 @@ import {
 } from '@/backend/core/lifecycle';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import type { DbService } from '@/backend/data/db/DbService';
+import type { AgentService } from '@/backend/data/services/AgentService';
 import { FileLibraryService } from '@/backend/data/services/FileLibraryService';
 import { TrashService } from '@/backend/data/services/TrashService';
+import { agentAvatarImages, removeAgentAvatar } from '@/backend/services/agents/agentAvatarStorage';
+import { createAgentData } from '@/backend/services/agents/agentData';
 import {
   deleteInternalEntryFiles,
   deleteInternalEntryTextCaches,
 } from '@/backend/services/file/fileStorage';
 import { loggerService } from '@/shared/core/logger/LoggerService';
+import type { DeleteAgentResult } from '@/shared/data/api/schemas/agents';
 import {
   TRASH_RETENTION_MS,
   type TrashItem,
   type TrashKind,
 } from '@/shared/data/api/schemas/trash';
+import { agentPolicy } from '@/shared/data/managedPolicy';
 import type { FileEntry, FileEntryId } from '@/shared/data/types/file';
+
+export type TrashAgentQuiesce = <T>(
+  agentId: string,
+  operation: () => Promise<{ result: T; trashedSessionIds: readonly string[] }>,
+) => Promise<T>;
 
 export const FOREGROUND_SWEEP_DELAY_MS = 1_500;
 export const FOREGROUND_SWEEP_BATCH_SIZE = 20;
@@ -35,6 +45,8 @@ const logger = loggerService.withContext('TrashRuntime');
 export class TrashRuntime extends BaseService {
   readonly entries: TrashService;
   private readonly files: FileLibraryService;
+  private readonly agents: AgentService;
+  private quiesceAgent?: TrashAgentQuiesce;
   private pending = 0;
   private stopped = false;
   private isForeground = AppState.currentState === 'active';
@@ -48,6 +60,11 @@ export class TrashRuntime extends BaseService {
     super();
     this.entries = new TrashService(dbService);
     this.files = new FileLibraryService(dbService);
+    this.agents = createAgentData(dbService);
+  }
+
+  configure(ports: { quiesceAgent?: TrashAgentQuiesce }): void {
+    this.quiesceAgent = ports.quiesceAgent;
   }
 
   protected override onInit() {
@@ -88,8 +105,36 @@ export class TrashRuntime extends BaseService {
     });
   }
 
+  /** Quiesce live sessions, then move an Agent and its active Sessions to trash together. */
+  trashAgent(id: string): Promise<DeleteAgentResult> {
+    return this.mutate(async () => {
+      const agent = await this.agents.getById(id, { includeDeleted: true });
+      if (!agentPolicy(agent).canDelete) {
+        await this.agents.delete(id);
+      }
+      // Verify the Agent is still active before quiescing any historical sessions.
+      await this.agents.getById(id);
+      if (!this.quiesceAgent) {
+        const { deleted } = await this.agents.trash(id);
+        return { deleted };
+      }
+      return this.quiesceAgent(id, async () => {
+        const { deleted, trashedSessionIds } = await this.agents.trash(id);
+        return { result: { deleted }, trashedSessionIds };
+      });
+    });
+  }
+
   restore(kind: TrashKind, id: string, signal?: AbortSignal) {
     return this.mutate(async () => {
+      if (kind === 'session') {
+        await this.entries.restoreSession(id, signal);
+        return;
+      }
+      if (kind === 'agent') {
+        await this.entries.restoreAgent(id, signal);
+        return;
+      }
       await this.files.restore(kind, id, signal);
     });
   }
@@ -228,7 +273,27 @@ export class TrashRuntime extends BaseService {
 
   private async purgeItem(item: TrashItem): Promise<FileEntry[] | null> {
     storageMutationGate.assertWritable();
-    const entries = await this.files.purge(item);
+    if (item.kind === 'session') {
+      const outcome = await this.entries.purgeSession(item);
+      if (!outcome.purged) return null;
+      await removeAgentAvatar(
+        agentAvatarImages,
+        outcome.removedAvatar,
+        outcome.removedAvatarAgentId,
+      );
+      return [];
+    }
+    if (item.kind === 'agent') {
+      const outcome = await this.entries.purgeAgent(item);
+      if (!outcome.purged) return null;
+      await removeAgentAvatar(
+        agentAvatarImages,
+        outcome.removedAvatar,
+        outcome.removedAvatarAgentId,
+      );
+      return [];
+    }
+    const entries = await this.files.purge({ ...item, kind: item.kind });
     if (!entries) return null;
     for (const entry of entries) deleteInternalEntryFiles(entry, { includeTextCache: false });
     return entries;

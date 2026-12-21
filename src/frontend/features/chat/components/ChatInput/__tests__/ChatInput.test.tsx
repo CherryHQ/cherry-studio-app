@@ -1,3 +1,4 @@
+import { MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
 import { type ReactNode, useLayoutEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -7,12 +8,14 @@ import type { ChatInputReasoningEffort } from '@/frontend/components/Composer/ut
 import type { PaintingInputSubmission } from '@/frontend/components/PaintingInput';
 import { PolicyScope } from '@/frontend/components/Policy';
 import { AgentProtocolError, type QuoteFields } from '@/shared/contracts/agent';
+import { CLOUD_PROVIDER_ID, CloudModelSchema, type CloudState } from '@/shared/contracts/cloud';
 import type { AgentSessionEntity } from '@/shared/data/api/schemas/agentSessions';
 import { agentPolicy } from '@/shared/data/managedPolicy';
 import type { AgentMode } from '@/shared/data/types/agent';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
+import type { ChatSubscriptionModelChoice } from '../../../chatSubscriptionRecovery';
 import { createQuoteMention, readQuoteMentions } from '../../../quotes/quoteMentions';
 import { ChatInput } from '../ChatInput';
 import { ChatInputSshSheet } from '../components/ChatInputSsh';
@@ -25,7 +28,26 @@ let mockDraft = '';
 let mockReasoningEfforts: ChatInputReasoningEffort[] = [];
 const mockSelectReasoningEffort = jest.fn();
 const mockEditMessage = jest.fn();
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
+jest.mock('@test/cherry-ui/surface', () =>
+  jest.requireActual('@test/cherry-ui').forward('Surface'),
+);
+
 jest.mock('@cherrystudio/ui/components', () => ({
+  BrandAvatar: {
+    Tile: (props: object) => jest.requireActual('react').createElement('BrandTile', props),
+  },
+  Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
+  useOverlayPickerSheet: jest.requireActual('@cherrystudio/ui/components').useOverlayPickerSheet,
+
+  Composer: {
+    EditingBanner: jest.requireActual('@test/cherry-ui/composer-accessories').ComposerEditingBanner,
+    Clear: jest.requireActual('@test/cherry-ui/composer-accessories').ComposerClear,
+    IconStack: jest.requireActual('@test/cherry-ui/composer-accessories').ComposerIconStack,
+  },
+  Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   BackgroundPressExclusion: ({ children }: { children?: ReactNode }) => children,
   BottomSheet: ({ children }: { children?: ReactNode }) => children,
   Button: (props: object) => jest.requireActual('react').createElement('Button', props),
@@ -48,6 +70,8 @@ let mockAgentModel: UniqueModelId | null | undefined;
 let mockAgentMode: AgentMode = 'standard';
 let mockDefaultWorkspaceFolderId: string | null;
 let mockHasLoadedCatalog = false;
+let mockSubscriptionCloud: CloudState | undefined;
+const mockCloudProviderId = CLOUD_PROVIDER_ID;
 let mockCatalogModels = new Set<string>(['p::m']);
 let mockSession: Pick<AgentSessionEntity, 'model' | 'updatedAt'>;
 const mockUpdateAgentSession = jest.fn(
@@ -85,6 +109,7 @@ let mockControls = {
   isBusy: false,
   sendMessage: mockSend,
 };
+let mockModelCapabilities: string[] = [];
 const mockModelItem = { modelId: 'p::m', model: { id: 'p::m' } };
 const mockSshProfile = {
   name: 'Router',
@@ -95,6 +120,7 @@ const mockSshProfile = {
   id: '11111111-1111-4111-8111-111111111111',
   revision: '22222222-2222-4222-8222-222222222222',
 };
+let mockSshProfiles: (typeof mockSshProfile & { isEnabled: boolean; fingerprint?: string })[] = [];
 let mockSshTarget: { profile: typeof mockSshProfile } | null = null;
 let mockSshClearedContextId: string | undefined;
 const mockSshTargetListeners = new Set<() => void>();
@@ -157,7 +183,7 @@ jest.mock('@/frontend/hooks/ssh', () => ({
   ...jest.requireActual('@/frontend/hooks/ssh'),
   sshErrorLabel: () => 'ssh.error.connection',
   useSshAction: () => ({ busy: false }),
-  useSshProfiles: () => ({ data: [] }),
+  useSshProfiles: () => ({ data: mockSshProfiles }),
 }));
 jest.mock('@/frontend/components/Composer', () => ({
   useChatInputReasoningEffortSelection: () => ({
@@ -189,13 +215,27 @@ const mockUseModelPickerDataCalls: unknown[] = [];
 const mockUseSelectedModelItemCalls: unknown[] = [];
 
 jest.mock('@/frontend/components/ModelPicker', () => ({
-  useModelPickerData: (options: unknown) => {
+  useModelPickerData: (options: { providerId?: string }) => {
     mockUseModelPickerDataCalls.push(options);
     return {
       hasLoadedCatalog: mockHasLoadedCatalog,
+      cloudState: mockSubscriptionCloud,
+      modelItems:
+        options.providerId === mockCloudProviderId
+          ? [
+              {
+                modelId: 'cherryai-subscription::paid',
+                model: { providerId: mockCloudProviderId, modelId: 'paid' },
+              },
+            ]
+          : [],
       getModelItem: (id: string | null) =>
         id && (!mockHasLoadedCatalog || mockCatalogModels.has(id))
-          ? { ...mockModelItem, modelId: id, model: { id } }
+          ? {
+              ...mockModelItem,
+              modelId: id,
+              model: { id, capabilities: mockModelCapabilities },
+            }
           : undefined,
     };
   },
@@ -207,7 +247,11 @@ jest.mock('@/frontend/components/ModelPicker', () => ({
       isLoading: false,
       item:
         enabled !== false && modelId && (!mockHasLoadedCatalog || mockCatalogModels.has(modelId))
-          ? { ...mockModelItem, modelId, model: { id: modelId } }
+          ? {
+              ...mockModelItem,
+              modelId,
+              model: { id: modelId, capabilities: mockModelCapabilities },
+            }
           : undefined,
     };
   },
@@ -271,13 +315,16 @@ let renderer: ReactTestRenderer;
 beforeEach(() => {
   jest.clearAllMocks();
   mockImageMode = false;
+  mockModelCapabilities = [];
   mockAgentModel = undefined;
   mockAgentMode = 'standard';
   mockDefaultWorkspaceFolderId = null;
   mockSession = { model: 'p::m', updatedAt: '2026-11-18T00:00:00.000Z' };
   mockHasLoadedCatalog = false;
+  mockSubscriptionCloud = undefined;
   mockCatalogModels = new Set(['p::m']);
   mockEditing = null;
+  mockSshProfiles = [];
   mockSshTarget = null;
   mockSshClearedContextId = undefined;
   mockSshAvailable = false;
@@ -322,6 +369,52 @@ test.each([
     const input = renderer.root.findByType((image ? 'PaintingInput' : 'TextSurface') as never);
     const menu = image ? input.props.menu : input.props.leadingAction;
     expect(menu.props.defaultFolderId).toBe(inherits ? 'reports' : null);
+  },
+);
+
+test.each(['s', undefined])(
+  'selects a subscription model in the composer (%s) without sending',
+  async (sessionId) => {
+    const paidModelId = 'cherryai-subscription::paid';
+    mockAgentModel = 'p::m';
+    mockSubscriptionCloud = {
+      phase: 'ready',
+      isRefreshing: false,
+      plans: null,
+      models: [CloudModelSchema.parse({ id: 'paid', available_features: ['chat'] })],
+      account: {
+        account: { id: 'a', status: 'active' },
+        device: { id: 'd' },
+        quota_pools: [],
+        measured_at: '2026-01-01T00:00:00Z',
+        entitlements: [{ plan_id: 'plus', is_free: false, status: 'active', model_ids: ['paid'] }],
+      },
+    };
+    const source = createComposerValue<ChatSubscriptionModelChoice | undefined>(undefined);
+    await act(async () => {
+      renderer = create(
+        <ChatInput
+          agentId="a"
+          controls={mockControls as never}
+          sessionId={sessionId}
+          subscriptionModelSource={source}
+        />,
+      );
+    });
+    expect(source.get()?.modelId).toBe('p::m');
+    act(() => source.get()?.open());
+    const subscriptionDrawer = () =>
+      renderer.root
+        .findAllByType('ModelPickerDrawer' as never)
+        .find((item) => item.props.cloudSubscriptionOnly);
+    expect(subscriptionDrawer()?.props.open).toBe(true);
+    await act(async () => subscriptionDrawer()?.props.onSelect({ modelId: paidModelId }));
+    expect(subscriptionDrawer()?.props.open).toBe(false);
+    expect(source.get()?.modelId).toBe(paidModelId);
+    if (sessionId)
+      expect(mockUpdateAgentSession).toHaveBeenCalledWith(sessionId, { model: paidModelId });
+    else expect(mockUpdateAgentSession).not.toHaveBeenCalled();
+    expect(mockSend).not.toHaveBeenCalled();
   },
 );
 
@@ -385,6 +478,25 @@ test('approval keeps the selected reply models and disables the clear button', a
   expect(mockPickerApi.replyModels).toEqual(['p::m', 'p::next']);
 });
 
+test('the SSH picker names an unverified target and keeps it unavailable', () => {
+  mockSshProfiles = [{ ...mockSshProfile, isEnabled: true }];
+  act(() => {
+    renderer = create(
+      <ChatInputSshSheet
+        canClearDefault={false}
+        contextId="draft:unverified-ssh"
+        onClose={mockNoop}
+        onSelect={mockNoop}
+        open
+      />,
+    );
+  });
+  const row = renderer.root.findByProps({ testID: `chat-ssh-${mockSshProfile.id}` });
+  expect(row.props.accessibilityLabel).toContain(mockSshProfile.name);
+  expect(row.props.accessibilityState).toMatchObject({ disabled: true, selected: false });
+  expect(row.findByProps({ children: 'ssh.untrusted' })).toBeDefined();
+});
+
 test('the SSH picker hides disconnect after the draft explicitly opts out', () => {
   const contextId = 'draft:ssh-draft';
   act(() => {
@@ -443,6 +555,24 @@ test.each(['minimal', 'standard'] as const)(
     });
   },
 );
+
+test('pure mode hides attachments for text-only models and exposes image-only menu for vision models', async () => {
+  mockAgentMode = 'pure';
+  mockModelCapabilities = [];
+  await mount();
+  let surface = renderer.root.findByType('TextSurface' as never);
+  expect(surface.props.attachmentMode).toBe('text-only');
+  expect(surface.props.leadingAction).toBeUndefined();
+  expect(renderer.root.findByType('ModelPickerDrawer' as never).props.modelType).toBe('text');
+
+  act(() => renderer.unmount());
+  mockModelCapabilities = [MODEL_CAPABILITY.IMAGE_RECOGNITION];
+  await mount();
+  surface = renderer.root.findByType('TextSurface' as never);
+  expect(surface.props.attachmentMode).toBeUndefined();
+  expect(surface.props.leadingAction?.props).toMatchObject({ media: 'images', mode: 'pure' });
+});
+
 test('text send captures one attempt, sends the primary quote, and clears only after admission', async () => {
   let admit!: () => void;
   mockSend.mockReturnValueOnce(

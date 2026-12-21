@@ -16,9 +16,11 @@ jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
   const { formatMessagePartValue, hasMessagePartValue } = jest.requireActual(
-    '../../../../../packages/ui/src/components/message-part/utils/message-part-value',
+    '@test/cherry-ui/message-part-value',
   );
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
     Button: () => null,
     CodeBlock: (props: { code: string; onCopy: (code: string) => void }) => {
       capturedCodeProps = props;

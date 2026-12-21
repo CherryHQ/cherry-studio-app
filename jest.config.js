@@ -8,6 +8,8 @@ const piDependencyFile = (name, file) => join(piAiDirectory, '..', name, 'dist',
 
 module.exports = {
   preset: 'jest-expo',
+  // Use Reanimated's JS implementation for UI-thread APIs in Jest, including Worklets.
+  resolver: require.resolve('react-native-reanimated/jest/resolver'),
   testEnvironment: 'node',
   // The first mount in a suite that renders a real react-native tree costs
   // ~0.6-4.9s — loading and JIT-ing those modules — while every later mount in
@@ -35,6 +37,7 @@ module.exports = {
   // them out of the Haste map so package names remain unique during tests.
   modulePathIgnorePatterns: ['<rootDir>/.context/', '<rootDir>/.local/'],
   moduleNameMapper: {
+    ...require('./packages/ui/jest-adapters.cjs'),
     // pnpm installs several peer-resolved copies of `expo`, and which copy a
     // package like `@expo/ui` links to shifts whenever the lockfile is
     // re-resolved. jest-expo neutralises Expo.fx's dev-server side effects with
@@ -98,6 +101,7 @@ module.exports = {
   // only matches `.[jt]sx?$`, so `.mjs` needs its own babel-jest entry.
   transform: {
     '\\.mjs$': 'babel-jest',
+    '[/\\\\]packages[/\\\\]mobile-skills[/\\\\]skills[/\\\\].+\\.(md|txt)$': 'babel-jest',
   },
   transformIgnorePatterns: [
     // `fractional-indexing`, `remend`, `standard-navigation`, and `uuid` are ESM-only, so
@@ -107,7 +111,7 @@ module.exports = {
     // `@cherryinternal/accounts-portal` ships ESM only; bootstrap suites reach it.
     // `uuid` arrives transitively: the service registry names `DbService`, which
     // pulls in the drizzle schemas, which generate ids.
-    '/node_modules/(?!((\\.pnpm/[^/]+/node_modules/)?(react-native|@react-native|@react-native-community|expo|@expo|@expo-google-fonts|react-navigation|@react-navigation|standard-navigation|@sentry/react-native|native-base|tokenx|typebox|fractional-indexing|remend|uuid|voyage-ai-provider|@opeoginni|@earendil-works|@modelcontextprotocol/ext-apps|@cherrystudio/file-preview|@cherrystudio/provider-registry|@cherrystudio/relay-client|@cherrystudio/relay-protocol|@cherrystudio/remote-protocol|@cherrystudio/remote-transport|@cherrystudio/web-search|@cherryinternal/accounts-portal)))',
+    '/node_modules/(?!((\\.pnpm/[^/]+/node_modules/)?(react-native|@react-native|@react-native-community|expo|@expo|@expo-google-fonts|react-navigation|@react-navigation|standard-navigation|@sentry/react-native|native-base|oxc-parser|tokenx|typebox|fractional-indexing|remend|uuid|voyage-ai-provider|@opeoginni|@earendil-works|@modelcontextprotocol/ext-apps|@cherrystudio/cherry-avatar|@cherrystudio/file-preview|@cherrystudio/provider-registry|@cherrystudio/relay-client|@cherrystudio/relay-protocol|@cherrystudio/remote-protocol|@cherrystudio/remote-transport|@cherrystudio/web-search|@cherryinternal/accounts-portal)))',
     '/node_modules/react-native-reanimated/plugin/',
   ],
 };

@@ -1,6 +1,6 @@
 import type { InteractionForm } from '@/shared/contracts/interaction';
 
-import type { PendingToolApproval } from '../../ToolApprovalSheet';
+import type { PendingToolApproval } from '../../ToolApprovalContent';
 import {
   extractDockPreview,
   isApprovalReasonField,
@@ -11,7 +11,10 @@ import {
   summarizeToolApproval,
 } from '../dockPresentation';
 
-const identityT = ((key: string) => key) as unknown as Parameters<typeof summarizeToolApproval>[1];
+const identityT = ((key: string, params?: Record<string, unknown>) =>
+  params ? `${key}:${JSON.stringify(params)}` : key) as unknown as Parameters<
+  typeof summarizeToolApproval
+>[1];
 
 describe('dockPresentation', () => {
   it('extracts compact preview from code blocks first and falls back to summary text', () => {
@@ -181,6 +184,36 @@ describe('dockPresentation', () => {
       kind: 'summary',
       text: 'Mac Studio › Builder · Run CI check',
     });
+
+    expect(
+      summarizeToolApproval(
+        {
+          ...dispatchApproval,
+          input: {
+            ...(dispatchApproval.input as Record<string, unknown>),
+            agentId: 'agent-uuid-999',
+            agentName: 'agent-uuid-999',
+          },
+        },
+        identityT,
+      ),
+    ).toMatchObject({
+      hasDetails: true,
+      kind: 'summary',
+      text: 'Mac Studio › desktopDispatch.approval.unverifiedTarget:{"id":"agent-uuid-999"} · Run CI check',
+    });
+
+    expect(
+      summarizeToolApproval(
+        {
+          approvalId: 'a2-invalid',
+          displayName: 'Dispatch',
+          toolName: 'desktop_dispatch_task',
+          input: { connection_id: 'conn-raw', agent_id: 'agent-raw', title: '   ' },
+        },
+        identityT,
+      ),
+    ).toBeUndefined();
 
     expect(
       summarizeToolApproval({ approvalId: 'a3', displayName: 'Tool', input: {} }, identityT),

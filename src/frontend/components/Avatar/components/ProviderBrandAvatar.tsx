@@ -1,8 +1,9 @@
-import { resolveAppProviderIcon } from '@/frontend/utils/modelIcons';
+import { BrandAvatar } from '@cherrystudio/ui/components';
 
-import { BrandAvatar, BrandAvatarIcon } from './BrandAvatar';
+import { providerArtwork, resolveProviderBrandIcon } from '@/frontend/utils/modelIcons';
 
 type ProviderBrandAvatarProps = {
+  logoKey?: string | null;
   presetProviderId?: string;
   providerId: string;
   providerName: string;
@@ -17,6 +18,7 @@ type ProviderBrandAvatarProps = {
  * settings data, while this presentation is shared by any provider surface.
  */
 export function ProviderBrandAvatar({
+  logoKey,
   presetProviderId,
   providerId,
   providerName,
@@ -24,22 +26,13 @@ export function ProviderBrandAvatar({
   size,
   testID,
 }: ProviderBrandAvatarProps) {
-  const displayIconId = presetProviderId ?? providerId;
-  const iconSource = resolveAppProviderIcon(displayIconId);
-  const frameProps = {
-    label: providerName,
-    ...(shape !== undefined && { shape }),
-    ...(size !== undefined && { size }),
-    ...(testID !== undefined && { testID }),
-  };
+  const iconSource = resolveProviderBrandIcon(logoKey, presetProviderId, providerId);
 
-  if (iconSource) {
-    return (
-      <BrandAvatar {...frameProps}>
-        <BrandAvatarIcon displayContext="provider" recyclingKey={providerId} source={iconSource} />
-      </BrandAvatar>
-    );
-  }
-
-  return <BrandAvatar {...frameProps} />;
+  return (
+    <BrandAvatar label={providerName} shape={shape} size={size} testID={testID}>
+      {iconSource ? (
+        <BrandAvatar.Icon recyclingKey={providerId} source={providerArtwork(iconSource)} />
+      ) : undefined}
+    </BrandAvatar>
+  );
 }

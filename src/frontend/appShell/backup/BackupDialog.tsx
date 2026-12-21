@@ -1,20 +1,24 @@
-import { Button, Dialog, Spinner, useToast } from '@cherrystudio/ui/shell';
-import { Directory, File } from 'expo-file-system';
+import { Typography, ValueRow, ProgressBar } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
+import { Button, Dialog, useToast } from '@cherrystudio/ui/shell';
 import * as Sharing from 'expo-sharing';
 import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
+import { useBackendModule } from '@/frontend/data';
 import { useBackupState } from '@/frontend/hooks/useBackupState';
 import type { BackupExport, BackupPreview, BackupState } from '@/shared/contracts/backup';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 
+import { canSaveBackupToDownloads, saveBackupExport } from './saveBackupExport';
 import { useBackupErrorReporter } from './useBackupErrorReporter';
 
 const RUNNING_PHASE_TITLES: Partial<Record<BackupState['phase'], string>> = {
   capturing: 'backup.progress.export',
   packing: 'backup.progress.export',
+  uploading: 'backup.progress.upload',
+  downloading: 'backup.progress.download',
   validating: 'backup.progress.import',
   staging: 'backup.progress.restore',
 };
@@ -36,6 +40,7 @@ export function BackupDialog() {
   const { toast } = useToast();
   const report = useBackupErrorReporter();
   const { backup, state } = useBackupState();
+  const permissions = useBackendModule('permissions');
   const [pendingAction, setPendingAction] = useState<ExportAction>();
   const runningTitle = RUNNING_PHASE_TITLES[state.phase];
   const exported = state.phase === 'exported' ? state.exported : undefined;
@@ -48,18 +53,27 @@ export function BackupDialog() {
         ? t('backup.confirm.title')
         : '';
 
-  const runExportAction = async (action: ExportAction, uri: string) => {
+  const canSaveToDownloads = canSaveBackupToDownloads();
+  const usesSystemSheet =
+    pendingAction === 'share' || (pendingAction === 'save' && !canSaveToDownloads);
+
+  const runExportAction = async (
+    action: ExportAction,
+    target: Pick<BackupExport, 'uri' | 'filename'>,
+  ) => {
     setPendingAction(action);
     try {
       if (action === 'save') {
-        const directory = await Directory.pickDirectoryAsync();
-        await new File(uri).copy(directory);
-        toast.show({ label: t('backup.saved'), variant: 'success' });
+        const destination = await saveBackupExport(target, permissions);
+        toast.show({
+          label: t(destination === 'downloads' ? 'backup.savedToDownloads' : 'backup.saved'),
+          variant: 'success',
+        });
         // The saved copy is the result; the temporary export is no longer needed.
         backup.cancel();
       } else {
         if (!(await Sharing.isAvailableAsync())) throw new Error('sharing unavailable');
-        await Sharing.shareAsync(uri, {
+        await Sharing.shareAsync(target.uri, {
           dialogTitle: t('backup.save'),
           mimeType: 'application/zip',
           UTI: 'public.zip-archive',
@@ -86,7 +100,7 @@ export function BackupDialog() {
       }}
       // The dialog draws above presented system sheets, so it steps aside while the folder picker
       // or share sheet is open and returns when that sheet closes.
-      open={title !== '' && !pendingAction}
+      open={title !== '' && !usesSystemSheet}
       testID="backup-dialog"
       title={title}
     >
@@ -101,9 +115,10 @@ export function BackupDialog() {
         <BackupExportResult
           exported={exported}
           onDiscard={backup.cancel}
-          onSave={() => void runExportAction('save', exported.uri)}
-          onShare={() => void runExportAction('share', exported.uri)}
+          onSave={() => void runExportAction('save', exported)}
+          onShare={() => void runExportAction('share', exported)}
           pendingAction={pendingAction}
+          saveLabel={t(canSaveToDownloads ? 'backup.saveToDownloads' : 'backup.saveToFiles')}
         />
       ) : preview ? (
         <BackupRestorePreview
@@ -132,25 +147,7 @@ function BackupProgress({
 
   return (
     <>
-      {percent === null ? (
-        <View className="h-8 items-center justify-center">
-          <Spinner accessibilityLabel={label} size="sm" />
-        </View>
-      ) : (
-        <View
-          accessibilityLiveRegion="polite"
-          accessibilityRole="progressbar"
-          accessibilityValue={{ max: 100, min: 0, now: percent }}
-          className="flex-row items-center gap-3"
-        >
-          <View className="h-1.5 flex-1 overflow-hidden rounded-full bg-secondary">
-            <View className="h-full rounded-full bg-foreground" style={{ width: `${percent}%` }} />
-          </View>
-          <Text className="w-10 text-right text-sm tabular-nums text-muted-foreground">
-            {percent}%
-          </Text>
-        </View>
-      )}
+      <ProgressBar label={label} percent={percent} />
       <Button onPress={onCancel} variant="secondary">
         {t('common.cancel')}
       </Button>
@@ -160,19 +157,11 @@ function BackupProgress({
 
 function BackupSummary({ rows }: { rows: readonly (readonly [string, string])[] }) {
   return (
-    <View className="gap-2 rounded-xl bg-secondary px-4 py-3">
+    <ValueRow.Summary>
       {rows.map(([label, value]) => (
-        <View className="flex-row items-center justify-between gap-4" key={label}>
-          <Text className="text-sm text-muted-foreground">{label}</Text>
-          <Text
-            className="shrink text-right text-sm tabular-nums text-foreground"
-            numberOfLines={1}
-          >
-            {value}
-          </Text>
-        </View>
+        <ValueRow key={label} label={label} value={value} variant="compact" />
       ))}
-    </View>
+    </ValueRow.Summary>
   );
 }
 
@@ -213,12 +202,14 @@ function BackupExportResult({
   onSave,
   onShare,
   pendingAction,
+  saveLabel,
 }: {
   exported: BackupExport;
   onDiscard: () => void;
   onSave: () => void;
   onShare: () => void;
   pendingAction: ExportAction | undefined;
+  saveLabel: string;
 }) {
   const { t } = useTranslation();
   const rows = useCountRows(exported);
@@ -227,10 +218,10 @@ function BackupExportResult({
   return (
     <>
       <BackupSummary rows={rows} />
-      <Text className="text-sm text-muted-foreground">{t(backupContentNoticeKey())}</Text>
-      <View className="gap-2">
+      <Typography.Description>{t(backupContentNoticeKey())}</Typography.Description>
+      <ContentStack gap="compact">
         <Button disabled={isPending} loading={pendingAction === 'save'} onPress={onSave}>
-          {t('backup.saveToFiles')}
+          {saveLabel}
         </Button>
         <Button
           disabled={isPending}
@@ -243,7 +234,7 @@ function BackupExportResult({
         <Button disabled={isPending} onPress={onDiscard} variant="ghost">
           {t('common.cancel')}
         </Button>
-      </View>
+      </ContentStack>
     </>
   );
 }
@@ -274,19 +265,19 @@ function BackupRestorePreview({
   return (
     <>
       <BackupSummary rows={rows} />
-      <Text className="text-sm text-muted-foreground">{t('backup.confirm.description')}</Text>
+      <Typography.Description>{t('backup.confirm.description')}</Typography.Description>
       {/* The restored profile opens only after its first sync, so a restore needs the network. */}
       {isEnterpriseProfile() ? (
-        <Text className="text-sm text-muted-foreground">{t('backup.confirm.enterpriseSync')}</Text>
+        <Typography.Description>{t('backup.confirm.enterpriseSync')}</Typography.Description>
       ) : null}
-      <View className="gap-2">
+      <ContentStack gap="compact">
         <Button onPress={onRestore} variant="destructive">
           {t('backup.apply')}
         </Button>
         <Button onPress={onCancel} variant="secondary">
           {t('common.cancel')}
         </Button>
-      </View>
+      </ContentStack>
     </>
   );
 }

@@ -1,11 +1,10 @@
-import { Button } from '@cherrystudio/ui/components';
+import { Button, Composer } from '@cherrystudio/ui/components';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { useComposerAttachments } from '@/frontend/components/Composer';
-import { useBackendModule, usePreference } from '@/frontend/data';
+import { queryKeys, useBackendModule, usePreference } from '@/frontend/data';
 import { isAudioMediaType } from '@/shared/utils/audioFileTypes';
 
 /** Local chat owns transcription guidance; remote attachments keep their server's capabilities. */
@@ -23,7 +22,7 @@ function useTranscriptionAvailability() {
   const [appLanguage] = usePreference('app.language');
   return useQuery({
     // Voice settings invalidate this family after model downloads/removals.
-    queryKey: ['voice', 'transcription-status', engine, language, appLanguage],
+    queryKey: queryKeys.voice.transcriptionStatus(engine, language, appLanguage),
     queryFn: ({ signal }) => voice.getTranscriptionStatus({ signal }),
     staleTime: 0,
     retry: false,
@@ -48,13 +47,13 @@ function TranscriptionAvailability() {
             ? t('voice.error.offlineRecognitionUnavailable')
             : t('voice.error.unsupported');
   return (
-    <View className="gap-2 px-1 pb-2">
-      <Text className="text-xs text-muted-foreground">{label}</Text>
-      {needsSettings ? (
-        <View className="self-start">
+    <Composer.Note
+      label={label}
+      action={
+        needsSettings ? (
           <Button
             size="sm"
-            variant="outline"
+            variant="secondary"
             onPress={() =>
               router.push(
                 status.data === 'needs-service'
@@ -72,8 +71,8 @@ function TranscriptionAvailability() {
                 : 'settings.voice.title',
             )}
           </Button>
-        </View>
-      ) : null}
-    </View>
+        ) : undefined
+      }
+    />
   );
 }

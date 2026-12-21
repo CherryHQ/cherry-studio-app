@@ -44,7 +44,11 @@ workflow interface and observable results.
 ## Add Persistent Data
 
 - Add Drizzle schemas under `src/backend/data/db/schemas` and register them in its barrel.
-- Generate and bundle the migration under `src/backend/data/db`.
+- Run `pnpm db:generate` to append a migration under `migrations/sqlite-drizzle`. Register its SQL
+  in `src/backend/data/db/migrations.ts`. Preserve released entries so installed databases and
+  older backups can upgrade. See [Database Migrations](../../migrations/README.md).
+- Follow [Database Access](../../src/backend/data/services/README.md#database-access) for reads.
+  Keep related queries together and release the read before network work or writes.
 - Keep Drizzle row types backend-only; expose entities/DTOs from `@/shared/data`.
 - Expose frontend access through a Data API endpoint, not a new `Backend` module.
 - Keep resource-specific composition in the owning frontend hook or page, not in shared or
@@ -54,20 +58,19 @@ workflow interface and observable results.
   Backup restore must invalidate device authorization references so another profile cannot inherit
   their credentials. See [Enterprise Edition](../references/enterprise.md#data-profiles).
 
-New Agent message-part vocabulary belongs in `packages/universal/src/data/types/uiParts.ts` (the
-transitional home of types `packages/ai-runtime` imports); render
-dispatch belongs in `src/frontend/components/Message/parts/MessagePartRenderer.tsx`. A new JSON
-part does not require a table migration; Agent Session FTS indexes only searchable text parts.
+Define new Agent message parts in [uiParts.ts](../../src/shared/data/types/uiParts.ts).
+[MessagePartRenderer.tsx](../../src/frontend/components/Message/parts/MessagePartRenderer.tsx)
+selects the renderer. Adding a JSON part needs no table migration. Agent Session search indexes
+only searchable text parts.
 
 ## Add AI Or Backend Service Behavior
 
 Pi conversation adaptation and AI SDK provider/service adapters live under `src/backend/ai`. Device
 and third-party capabilities live in their owning domain under `src/backend/services`, such as
 `permissions`, `models`, and `webSearch`.
-Portable provider/runtime rules belong in `packages/ai-runtime`. General pure helpers used by both
-sides belong in `src/shared/utils`
-when they are mobile-native, or in `packages/universal/src/utils` when they mirror a desktop helper,
-including model capability checks.
+Portable provider/runtime rules belong in `packages/ai-runtime`. Place pure helpers shared by
+the app's frontend and backend in `src/shared/utils`. The [universal package](../references/universal-package.md)
+is frozen. Reuse its existing model and URL helpers where applicable.
 
 Keep a direct Cherry Desktop service counterpart's `Service` name and public methods. Name
 mobile-only owners by role: `Module`, `Runtime`, `Session`, `Client`, `Adapter`, or `Manager`; never
@@ -133,6 +136,5 @@ second event protocol or invalidate unrelated Session queries.
 ## When To Revisit The Architecture
 
 - A real process or network transport is introduced.
-- A capability beyond the `@cherrystudio/universal` mirror must be shared with desktop as a package
-  rather than only aligned by vocabulary.
+- A capability requires a common package shared with Cherry Desktop.
 - Explicit tool/plugin assembly grows enough to justify a registry.

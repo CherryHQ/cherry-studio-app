@@ -2,7 +2,7 @@ import { type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { AnchoredInfoPopover } from '../info-popover';
+import { AnchoredInfoPopover, InfoPopover } from '../info-popover';
 
 let mockOnClosed: (() => void) | undefined;
 let mockProgress: number | undefined;
@@ -73,6 +73,26 @@ jest.mock('../../menu/menu-overlay', () => {
     },
     MenuOverlay: ({ children }: { children: ReactNode }) => children,
   };
+});
+
+test('reports a locked value on the trigger that opens the explanation', () => {
+  let tree: ReactTestRenderer;
+  act(() => {
+    tree = create(
+      <InfoPopover
+        accessibilityLabel="Model, Managed"
+        accessibilityValue={{ text: 'Pro' }}
+        text="Managed"
+      >
+        <View />
+      </InfoPopover>,
+    );
+  });
+  const trigger = tree!.root.find(
+    (node) => typeof node.type === 'string' && node.props.accessibilityRole === 'button',
+  );
+  expect(trigger.props.accessibilityValue).toEqual({ text: 'Pro' });
+  act(() => tree.unmount());
 });
 
 describe('AnchoredInfoPopover', () => {

@@ -17,11 +17,12 @@ export function useAppSearchResults(request: StoredSearchRequest) {
   const [nextCursor, setNextCursor] = useState<string>();
   const [phase, setPhase] = useState<SearchPhase>(request.loadRecent ? 'loading' : 'idle');
   const [loadingGroupKey, setLoadingGroupKey] = useState<string | null>();
+  const [failedGroupKeys, setFailedGroupKeys] = useState<readonly (string | null)[]>([]);
   const [reloadVersion, setReloadVersion] = useState(0);
   const [resultVersion, setResultVersion] = useState(0);
   const requestNumberRef = useRef(0);
   const searchAbortRef = useRef<AbortController | null>(null);
-  const { cancel: cancelPagination, run: runPagination } = useAsyncAction();
+  const { cancel: cancelPagination, run: runPagination } = useAsyncAction({ resetKey: request });
 
   useEffect(() => {
     const searchQuery = query.trim();
@@ -41,6 +42,8 @@ export function useAppSearchResults(request: StoredSearchRequest) {
         .then(
           (page) => {
             if (controller.signal.aborted || requestNumber !== requestNumberRef.current) return;
+            setLoadingGroupKey(undefined);
+            setFailedGroupKeys([]);
             setGroups(page.groups);
             setMatchedQuery(searchQuery);
             setNextCursor(page.nextCursor);
@@ -71,6 +74,7 @@ export function useAppSearchResults(request: StoredSearchRequest) {
     requestNumberRef.current += 1;
     setNextCursor(undefined);
     setLoadingGroupKey(undefined);
+    setFailedGroupKeys([]);
   }, [cancelPagination]);
 
   const changeQuery = useCallback(
@@ -109,19 +113,28 @@ export function useAppSearchResults(request: StoredSearchRequest) {
       if (!loadPage || !cursor || phase !== 'ready') return;
 
       const requestNumber = requestNumberRef.current;
-      void runPagination(async ({ signal, isCurrent }) => {
-        setLoadingGroupKey(groupKey ?? null);
-        try {
-          await Promise.resolve();
-          signal.throwIfAborted();
-          const page = await loadPage({ cursor, filters, groupKey, query: searchQuery, signal });
-          if (!isCurrent() || requestNumber !== requestNumberRef.current) return;
-          setGroups((current) => mergeSearchGroups(current, page, request.keyExtractor));
-          if (groupKey === undefined) setNextCursor(page.nextCursor);
-        } finally {
-          // A failed page keeps its cursor available for retry.
-          if (isCurrent()) setLoadingGroupKey(undefined);
+      const key = groupKey ?? null;
+      void runPagination(async ({ signal }) => {
+        setLoadingGroupKey(key);
+        await Promise.resolve();
+        signal.throwIfAborted();
+        return loadPage({ cursor, filters, groupKey, query: searchQuery, signal });
+      }).then((outcome) => {
+        if (
+          requestNumber !== requestNumberRef.current ||
+          outcome.status === 'ignored' ||
+          outcome.status === 'cancelled'
+        )
+          return;
+        setLoadingGroupKey(undefined);
+        if (outcome.status === 'failed') {
+          setFailedGroupKeys((keys) => (keys.includes(key) ? keys : [...keys, key]));
+          return;
         }
+        setFailedGroupKeys((keys) => keys.filter((failed) => failed !== key));
+        const page = outcome.value;
+        setGroups((current) => mergeSearchGroups(current, page, request.keyExtractor));
+        if (groupKey === undefined) setNextCursor(page.nextCursor);
       });
     },
     [filters, groups, nextCursor, phase, query, request, runPagination],
@@ -136,6 +149,7 @@ export function useAppSearchResults(request: StoredSearchRequest) {
   return {
     changeFilters,
     changeQuery,
+    failedGroupKeys,
     filters,
     groups,
     loadingGroupKey,

@@ -18,6 +18,7 @@ function createService() {
 
 function createAvatars() {
   return {
+    resolveUri: jest.fn(async () => null),
     setAvatar: jest.fn(async () => ({})),
     withUri: jest.fn(async (agent: unknown) => agent),
     withUris: jest.fn(async (agents: unknown) => agents),
@@ -73,5 +74,34 @@ describe('agent handlers', () => {
       }),
     ).rejects.toThrow();
     expect(service.reorder).not.toHaveBeenCalled();
+  });
+
+  test('accepts Cherry IP presets on create and avatar update while rejecting unknown preset tags', async () => {
+    const service = createService();
+    const avatars = createAvatars();
+    const handlers = createAgentHandlers(service as unknown as AgentService, avatars);
+
+    await handlers['/agents'].POST({
+      body: { name: 'Bot', avatar: 'cherry-ip:whale:cobalt' },
+    });
+    expect(service.create).toHaveBeenCalledWith({
+      name: 'Bot',
+      avatar: 'cherry-ip:whale:cobalt',
+    });
+
+    await expect(
+      handlers['/agents'].POST({
+        body: { name: 'Bot', avatar: 'cherry-ip:unknown' },
+      }),
+    ).rejects.toThrow();
+
+    await handlers['/agents/:id/avatar'].PUT({
+      body: { preset: 'fox', color: 'emerald' },
+      params: { id: AGENT_ID },
+    });
+    expect(avatars.setAvatar).toHaveBeenCalledWith(AGENT_ID, {
+      preset: 'fox',
+      color: 'emerald',
+    });
   });
 });

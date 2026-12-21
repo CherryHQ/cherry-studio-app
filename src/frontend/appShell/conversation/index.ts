@@ -1,3 +1,4 @@
+export { isReplyingListStatus } from './contracts';
 export type {
   AgentRef,
   AgentSummary,
@@ -26,6 +27,7 @@ export type {
   Readable,
   ResourceRead,
   ResourceValue,
+  TranscriptAvatar,
   TranscriptMessage,
   TranscriptSnapshot,
   WorkspaceRef,
@@ -37,6 +39,7 @@ export { localConversationFailure } from './local/localConversationFailure';
 export { ConversationProvider, useConversationSources } from './ConversationProvider';
 export {
   ConversationSourceBoundary,
+  ConversationSourceScope,
   useConversationSource,
   useConversationSourceState,
 } from './ConversationSourceBoundary';

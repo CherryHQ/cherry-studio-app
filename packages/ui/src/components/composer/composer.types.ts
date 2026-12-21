@@ -6,6 +6,8 @@ import type {
   MarkdownTextInputStyle,
 } from 'react-native-enriched-markdown';
 
+import type { MentionIcon } from '../typography/inline-mention';
+
 /**
  * Every user-facing string the composer renders on the caller's behalf. Tools
  * injected into the toolbar carry their own labels, so this only covers the
@@ -56,6 +58,7 @@ export type ComposerActionProps = {
    * `GlassView` sitting on the composer's own surface renders nothing at all.
    */
   className?: string;
+  transparent?: boolean;
   disabled?: boolean;
   onPress?: () => void;
   style?: StyleProp<ViewStyle>;
@@ -109,6 +112,8 @@ export type ComposerInputProps = {
    * scheme is a tool mention and another is a web address.
    */
   markdownStyle?: MarkdownTextInputStyle;
+  /** URL patterns from the host. Null renders a text-only mention. */
+  mentions?: Readonly<Record<string, MentionIcon | null>>;
   onBlur?: () => void;
   onFocus?: () => void;
   onLayout?: (event: LayoutChangeEvent) => void;

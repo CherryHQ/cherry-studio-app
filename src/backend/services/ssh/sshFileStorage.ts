@@ -95,7 +95,7 @@ export async function stageSshUpload(id: string, destination: File, signal: Abor
   const file = new File(source.uri);
   if (file.size > SSH_TRANSFER_MAX_BYTES) throw new SshError('file-too-large');
   signal.throwIfAborted();
-  file.copy(destination);
+  await file.copy(destination);
   signal.throwIfAborted();
 }
 

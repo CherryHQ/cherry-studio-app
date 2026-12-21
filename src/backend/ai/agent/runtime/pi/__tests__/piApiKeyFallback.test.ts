@@ -9,9 +9,9 @@ import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-s
 import { isRetryableAssistantError } from '@earendil-works/pi-ai/utils/retry';
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 
-import { modelService } from '@/backend/data/services/ModelService';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
-import { providerService } from '@/backend/data/services/ProviderService';
+import { modelService } from '@/backend/services/providers/modelData';
+import { providerService } from '@/backend/services/providers/providerData';
 import type { Model as AppModel } from '@/shared/data/types/model';
 import { DEFAULT_API_FEATURES, type Provider } from '@/shared/data/types/provider';
 
@@ -106,6 +106,18 @@ describe('Pi API key failover', () => {
   test.each([
     new PiNonStreamingResponseError('invalid_response'),
     new PiNonStreamingUnsupportedError('openai-codex-responses'),
+    {
+      code: 'context_length_exceeded',
+      message: 'Estimated input leaves insufficient room.',
+      status: 400,
+      retryable: false,
+    },
+    {
+      code: 'unsupported_value',
+      message: 'Invalid max_output_tokens (8): must be at least 16.',
+      status: 400,
+      retryable: false,
+    },
   ])('preserves a locally identified terminal failure without rotating keys: %p', async (error) => {
     const terminal = providerErrorEvent(message(), error).error;
     delete terminal.diagnostics!.at(-1)!.details!.retryable;
@@ -520,8 +532,10 @@ describe('Pi API key failover', () => {
 
 const mockFiniteFetch = jest.fn();
 jest.mock('expo/fetch', () => ({ fetch: (...args: unknown[]) => mockFiniteFetch(...args) }));
-jest.mock('@/backend/data/services/ModelService', () => ({ modelService: { getById: jest.fn() } }));
-jest.mock('@/backend/data/services/ProviderService', () => ({
+jest.mock('@/backend/services/providers/modelData', () => ({
+  modelService: { getById: jest.fn() },
+}));
+jest.mock('@/backend/services/providers/providerData', () => ({
   providerService: { getByProviderId: jest.fn(), resolveApiKey: jest.fn(), listApiKeys: jest.fn() },
 }));
 

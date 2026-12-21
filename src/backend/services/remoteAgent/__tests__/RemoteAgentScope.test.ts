@@ -1,4 +1,8 @@
-import type { AgentProjection, InteractionForm } from '@cherrystudio/remote-protocol/agent';
+import {
+  agentMethods,
+  type AgentProjection,
+  type InteractionForm,
+} from '@cherrystudio/remote-protocol/agent';
 import { fromByteArray } from 'base64-js';
 import { AppState, type AppStateStatus } from 'react-native';
 
@@ -19,6 +23,7 @@ import { FileEntryIdSchema } from '@/shared/data/types/file';
 import { RemoteAgentActions } from '../RemoteAgentActions';
 import { RemoteAgentRuntime } from '../RemoteAgentRuntime';
 import { RemoteAgentScope, type RemoteBackgroundExecution } from '../RemoteAgentScope';
+import * as remoteAvatarCache from '../remoteAvatarCache';
 import { integrity } from '../remoteContent';
 import { RemoteSessionReadCache } from '../RemoteSessionReadCache';
 import * as remoteUploads from '../remoteUploads';
@@ -101,6 +106,7 @@ function fixture(
   });
   const notifications = new Set<(notification: DesktopNotification) => void>();
   const connection = {
+    agentAvatarsVersion: undefined as number | undefined,
     agentMessageSummariesVersion: undefined as number | undefined,
     agentAttachmentSelections: false,
     agentUploadsVersion: 1,
@@ -171,25 +177,246 @@ function fixture(
   };
 }
 
-it('skips task-only pages while listing ordinary conversations', async () => {
+it('enforces emoji fallback on incapable sessions, serves disk cache offline, bounds avatar RPC concurrency, and isolates optional read failures', async () => {
+  const test = fixture();
+  const digest = 'a'.repeat(64);
+  const uri = `file:///cache/${digest}.webp`;
+  const pendingReads: { digest: string; finish: () => void }[] = [];
+  const peek = jest.spyOn(remoteAvatarCache, 'peekCachedRemoteAvatarUri').mockReturnValue(uri);
+  const resolve = jest
+    .spyOn(remoteAvatarCache, 'resolveRemoteAvatarUri')
+    .mockImplementation(async (digest, fetchAvatar) => {
+      const fetched = await fetchAvatar(digest);
+      return fetched ? uri : undefined;
+    });
+  try {
+    await expect(test.source.readAvatar(digest)).resolves.toBeUndefined();
+    expect(test.source.peekAvatarUri(digest)).toBeUndefined();
+    test.setState({ status: 'ready' });
+    test.connection.agentAvatarsVersion = 2;
+    await expect(test.source.readAvatar(digest)).resolves.toBeUndefined();
+    expect(test.source.peekAvatarUri(digest)).toBeUndefined();
+    expect(resolve).not.toHaveBeenCalled();
+    expect(test.request).not.toHaveBeenCalledWith(
+      'agent.avatars.read',
+      expect.anything(),
+      expect.anything(),
+    );
+
+    test.setState({ status: 'offline' });
+    jest.mocked(test.lease.ready).mockClear();
+    resolve.mockResolvedValueOnce(uri);
+    jest.mocked(test.lease.ready).mockRejectedValueOnce(new DesktopUnreachableError(['offline']));
+    await expect(test.source.readAvatar(digest)).resolves.toBe(uri);
+    expect(test.lease.ready).not.toHaveBeenCalled();
+
+    test.setState({ status: 'ready' });
+    jest
+      .mocked(test.lease.ready)
+      .mockReset()
+      .mockImplementation(async () => test.connection as never);
+    test.connection.agentAvatarsVersion = 1;
+    test.request.mockResolvedValueOnce({
+      digest,
+      mediaType: 'image/webp',
+      dataBase64: 'YQ==',
+      byteLength: 1,
+    });
+    await expect(test.source.readAvatar(digest)).resolves.toBe(uri);
+    expect(test.source.peekAvatarUri(digest)).toBe(uri);
+    expect(resolve).toHaveBeenCalledWith(digest, expect.any(Function), expect.any(AbortSignal), {
+      dedupe: false,
+    });
+    expect(test.request).toHaveBeenCalledWith(
+      'agent.avatars.read',
+      { digest },
+      expect.any(AbortSignal),
+    );
+
+    // Concurrent avatar reads share RemoteReadCoordinator's 4-slot budget, and cancelling
+    // the last consumer dequeues queued reads before they issue an RPC.
+    let activeReads = 0;
+    let maxActiveReads = 0;
+    const digests = Array.from({ length: 6 }, (_, index) => `${index}`.repeat(64));
+    const cancelledDigest = '9'.repeat(64);
+    const cancelledController = new AbortController();
+    test.request.mockImplementation(async (method, params) => {
+      if (method === 'agent.avatars.read') {
+        activeReads++;
+        maxActiveReads = Math.max(maxActiveReads, activeReads);
+        const requestedDigest = (params as { digest: string }).digest;
+        return new Promise((resolveRequest) => {
+          pendingReads.push({
+            digest: requestedDigest,
+            finish: () => {
+              activeReads--;
+              resolveRequest({
+                digest: requestedDigest,
+                mediaType: 'image/webp',
+                dataBase64: 'YQ==',
+                byteLength: 1,
+              });
+            },
+          });
+        });
+      }
+      return { items: [{ agentId: 'a', name: 'Agent' }], nextCursor: null };
+    });
+    const batch = Promise.all(digests.map((item) => test.source.readAvatar(item)));
+    const cancelled = test.source.readAvatar(cancelledDigest, cancelledController.signal);
+    await settle();
+    expect(maxActiveReads).toBe(4);
+    expect(pendingReads).toHaveLength(4);
+    cancelledController.abort();
+    await expect(cancelled).resolves.toBeUndefined();
+    while (pendingReads.length) {
+      pendingReads.shift()!.finish();
+      await settle();
+    }
+    await expect(batch).resolves.toEqual(digests.map(() => uri));
+    expect(maxActiveReads).toBe(4);
+    expect(test.request).not.toHaveBeenCalledWith(
+      'agent.avatars.read',
+      { digest: cancelledDigest },
+      expect.anything(),
+    );
+
+    // Reconnecting from a v1 desktop to an offline state keeps cache, then a non-v1 reconnect
+    // withholds cached URIs until capability is confirmed.
+    test.setState({ status: 'offline' });
+    expect(test.source.peekAvatarUri(digest)).toBe(uri);
+    test.setState({ status: 'ready' });
+    test.connection.agentAvatarsVersion = undefined;
+    expect(test.source.peekAvatarUri(digest)).toBeUndefined();
+    await expect(test.source.readAvatar(digest)).resolves.toBeUndefined();
+    expect(test.source.peekAvatarUri(digest)).toBeUndefined();
+
+    test.setState({ status: 'ready' });
+    test.connection.agentAvatarsVersion = 1;
+    test.request.mockRejectedValueOnce(
+      new RemoteFailureError({ reason: 'UPGRADE_REQUIRED', message: 'Avatar unavailable' }),
+    );
+    await expect(test.source.readAvatar(digest)).resolves.toBeUndefined();
+    expect(test.source.getState()).toEqual({ status: 'ready' });
+    await expect(test.source.listAgents(undefined, test.lease.signal)).resolves.toMatchObject({
+      items: [{ id: 'a' }],
+    });
+  } finally {
+    test.source.dispose();
+    while (pendingReads.length) pendingReads.shift()!.finish();
+    peek.mockRestore();
+    resolve.mockRestore();
+    await test.source.drain();
+  }
+});
+
+it('lists bound and reported task conversations directly in the ordinary session catalog', async () => {
   const test = fixture();
   const session = test.projection.session;
   const original = test.request.getMockImplementation()!;
   test.request.mockImplementation(async (method, params) => {
-    if (method === 'agent.tasks.list')
-      return { items: [{ taskId: 'task', agentId: 'a' }], nextCursor: null };
     if (method === 'agent.sessions.list') {
-      if (params.taskId)
-        return { items: [{ ...session, sessionId: 'task-result' }], nextCursor: null };
-      return params.cursor
-        ? { items: [session], nextCursor: null }
-        : { items: [{ ...session, sessionId: 'task-result' }], nextCursor: 'next' };
+      return {
+        items: [{ ...session, sessionId: 'task-bound' }, session],
+        nextCursor: 'next',
+      };
     }
     return original(method, params);
   });
   const page = await test.source.listSessions(undefined, undefined, new AbortController().signal);
-  expect(page.items.map((item) => item.id)).toEqual(['s']);
-  expect(page.next).toBeUndefined();
+  expect(page.items.map((item) => item.id)).toEqual(['task-bound', 's']);
+  expect(page.next).toBe('next');
+  expect(test.request).not.toHaveBeenCalledWith(
+    'agent.tasks.list',
+    expect.anything(),
+    expect.anything(),
+  );
+  test.source.dispose();
+  await test.source.drain();
+});
+
+it('keeps linked conversations available when the desktop lacks run history', async () => {
+  const { source, request, lease, projection } = fixture();
+  try {
+    request.mockRejectedValueOnce(
+      new RemoteFailureError({ reason: 'UPGRADE_REQUIRED', message: 'Run history unavailable' }),
+    );
+    await expect(source.tasks.listRuns('task', undefined, lease.signal)).rejects.toMatchObject({
+      code: 'UPGRADE_REQUIRED',
+      method: 'agent.tasks.runs.list',
+    });
+    expect(source.getState().reason).toBeUndefined();
+    request.mockResolvedValueOnce({ items: [projection.session], nextCursor: null });
+    await expect(source.tasks.listSessions('task', undefined, lease.signal)).resolves.toMatchObject(
+      {
+        items: [{ id: 's' }],
+      },
+    );
+  } finally {
+    source.dispose();
+    await source.drain();
+  }
+});
+
+it('extracts the scheduled-task name without report prose for historyIndex turn previews', async () => {
+  const test = fixture();
+  const original = test.request.getMockImplementation()!;
+  test.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.messages.list') {
+      return {
+        items: [
+          {
+            messageId: 'm-report',
+            revision: '1',
+            role: 'user',
+            status: 'success',
+            partIds: ['p-report'],
+          },
+        ],
+        nextCursor: null,
+        userTurnCount: 1,
+      };
+    }
+    if (method === 'agent.parts.list') {
+      return {
+        items: [
+          {
+            partId: 'p-report',
+            revision: '1',
+            kind: 'data',
+            name: 'data-scheduled-run-report',
+            content: {
+              text: JSON.stringify({
+                data: {
+                  taskId: 'task-1',
+                  taskName: 'Morning brief',
+                  runId: 'run-1',
+                  firedAt: '2026-12-17T08:00:00.000Z',
+                  report: 'Private agent-only report body',
+                },
+              }),
+            },
+          },
+        ],
+        nextCursor: null,
+      };
+    }
+    return original(method, params);
+  });
+  const index = await test.source.historyIndex(
+    's',
+    '1',
+    undefined,
+    new AbortController().signal,
+    true,
+  );
+  expect(index.items).toEqual([
+    {
+      id: 'm-report',
+      role: 'user',
+      scheduledTask: { name: 'Morning brief' },
+    },
+  ]);
   test.source.dispose();
   await test.source.drain();
 });
@@ -2382,12 +2609,13 @@ it('keeps concurrent historyIndex and history reads isolated while fencing histo
         };
       }
       if (params.historyRevision === '2') {
-        return {
+        return agentMethods['agent.messages.list'].result.parse({
           items: [
             { messageId: 'm2', revision: '1', role: 'user', status: 'success', partsMode: 'paged' },
           ],
           nextCursor: null,
-        };
+          userTurnCount: 100,
+        });
       }
       await waitIndex;
       return {
@@ -2420,7 +2648,7 @@ it('keeps concurrent historyIndex and history reads isolated while fencing histo
   const historyPromise = test.source.history('s', '1', undefined, signal);
   await settle();
   const index = await test.source.historyIndex('s', '2', undefined, signal);
-  expect(index.items).toEqual([{ id: 'm2', role: 'user' }]);
+  expect(index).toMatchObject({ items: [{ id: 'm2', role: 'user' }], userTurnCount: 100 });
   releaseHistory();
   await expect(historyPromise).resolves.toMatchObject({
     items: [{ id: 'm1' }],

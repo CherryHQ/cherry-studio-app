@@ -16,9 +16,17 @@ jest.mock('uniwind', () => ({
 }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@cherrystudio/app-icons/icons/copy', () => () => null);
+jest.mock('@test/cherry-ui/spinner', () =>
+  jest.requireActual('@test/cherry-ui').forward('Spinner'),
+);
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    WebSurface: jest.requireActual('@cherrystudio/ui/components').WebSurface,
+
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
     Button: (props: object) => createElement('Button', props),
     Spinner: (props: object) => createElement('Spinner', props),
     useToast: () => ({ toast: { show: jest.fn() } }),
@@ -80,6 +88,37 @@ describe('MermaidBlock', () => {
     act(() => settle('flowchart LR\nC --> D', 'failed'));
 
     expect(renderer.root.findByProps({ testID: 'code-block' })).toBeTruthy();
+    act(() => renderer.unmount());
+  });
+
+  test('rebuilds one lost display, then falls back locally without poisoning the SVG cache', () => {
+    const source = 'flowchart LR\nLost --> Page';
+    const other = 'flowchart LR\nNew --> Page';
+    settle(source, 'rendered');
+    settle(other, 'rendered');
+    const renderer = mount(source);
+    const first = renderer.root.findByType('WebView');
+    const terminate = first.props.onContentProcessDidTerminate;
+    act(() => {
+      terminate();
+      terminate();
+    });
+    const second = renderer.root.findByType('WebView');
+    expect(second).not.toBe(first);
+    expect(second.props.javaScriptEnabled).toBe(false);
+    act(() => terminate());
+    expect(renderer.root.findByType('WebView')).toBe(second);
+    const gone = second.props.onRenderProcessGone;
+    act(() => gone());
+    expect(renderer.root.findByProps({ testID: 'code-block' })).toBeTruthy();
+    expect(mermaidRenderer.peek(source, false)?.status).toBe('rendered');
+
+    act(() => renderer.update(<MermaidBlock fallback={fallback} source={other} />));
+    const fresh = renderer.root.findByType('WebView');
+    act(() => gone());
+    expect(renderer.root.findByType('WebView')).toBe(fresh);
+    act(() => fresh.props.onRenderProcessGone());
+    expect(renderer.root.findByType('WebView')).not.toBe(fresh);
     act(() => renderer.unmount());
   });
 

@@ -1,8 +1,10 @@
 import type { DbService } from '@/backend/data/db/DbService';
 import { installDiagnosticContextReader } from '@/backend/utils/diagnosticContext';
 import { installLogWriter } from '@/shared/core/logger/LoggerService';
+import { LOCAL_PROFILE, setActiveProfile } from '@/shared/data/activeProfile';
 
 import { DiagnosticBundleService } from '../DiagnosticBundleService';
+import { profileSwitches } from './_profileSwitches';
 
 const mockWriteZip = jest.fn(
   async (
@@ -17,7 +19,12 @@ let mockUploadAvailable = true;
 const mockDeletedPaths: string[] = [];
 const mockCopy = jest.fn();
 let mockScreenshotSize = 123;
-const mockNative = { cancelOperations: jest.fn() };
+let mockLogBytes = new Uint8Array();
+const mockStagedLines: string[] = [];
+const mockNative = {
+  cancelOperations: jest.fn(),
+  identifyFile: (uri: string) => ({ fileKey: uri, size: mockLogBytes.length, modifiedAt: 1 }),
+};
 
 jest.mock('../../../../../modules/diagnostics', () => ({ getNativeDiagnostics: () => mockNative }));
 jest.mock('../writeBundleZip', () => ({
@@ -57,10 +64,6 @@ jest.mock('@/backend/utils/diagnosticTemporaryFiles', () => ({
   ),
   cleanupDiagnosticTemporaryDirectories: () => mockCleanup(),
 }));
-jest.mock('../sourceCollector', () => ({
-  collectDiagnosticSources: async () => ({ logs: [], traces: [], warnings: new Set() }),
-  sourceStats: () => ({ bytes: 0, fileCount: 0, malformedLineCount: 0 }),
-}));
 jest.mock('expo-file-system', () => {
   class Entry {
     uri: string;
@@ -77,7 +80,23 @@ jest.mock('expo-file-system', () => {
     copy = mockCopy;
     create() {}
     list() {
+      if (this.uri.endsWith('/logs-v1') && mockLogBytes.length)
+        return [new Entry(this, 'app-error.2026-12-02.log')];
       return [];
+    }
+    open() {
+      let offset = 0;
+      return {
+        readBytesSync(size: number) {
+          const bytes = mockLogBytes.subarray(offset, offset + size);
+          offset += bytes.length;
+          return bytes;
+        },
+        writeBytesSync(bytes: Uint8Array) {
+          mockStagedLines.push(new TextDecoder().decode(bytes));
+        },
+        close() {},
+      };
     }
     delete() {
       mockDeletedPaths.push(this.uri);
@@ -87,6 +106,7 @@ jest.mock('expo-file-system', () => {
   return {
     Directory: Entry,
     File: Entry,
+    FileMode: { ReadOnly: 'r' },
     Paths: { cache: 'file:///cache', document: 'file:///documents' },
   };
 });
@@ -116,7 +136,13 @@ beforeEach(() => {
   snapshot.dispose.mockImplementation(() => {});
   snapshot.metadata.diagnostics = { droppedRecords: 0, writeFailures: 0 };
   mockDeletedPaths.length = 0;
+  mockLogBytes = new Uint8Array();
+  mockStagedLines.length = 0;
   mockUpload.mockResolvedValue({ status: 'submission_unknown' });
+});
+
+afterEach(() => {
+  setActiveProfile(LOCAL_PROFILE);
 });
 
 function service() {
@@ -126,6 +152,68 @@ function service() {
 function manifest(call = 0) {
   return JSON.parse(mockWriteZip.mock.calls[call][1][0].content);
 }
+
+function logLine(profileId?: string) {
+  return (
+    JSON.stringify({
+      schemaVersion: 1,
+      capture: 'metadata',
+      timestamp: new Date(Date.now() - 1000).toISOString(),
+      level: 'error',
+      module: 'HTTP',
+      message: 'HTTP request failed.',
+      facts: { statusCode: 401 },
+      environment: profileId ? { profileId, accountSubjectId: 'captured-account' } : undefined,
+    }) + '\n'
+  );
+}
+
+test.each(profileSwitches)(
+  'budgets and stages only the selected logs after switching from $previous.id to $active.id',
+  async ({ previous, active }) => {
+    setActiveProfile(active);
+    installDiagnosticContextReader(() => ({ accountSubjectId: 'submitter' }));
+    const kept = logLine(active.id);
+    mockLogBytes = new TextEncoder().encode(logLine(previous.id) + kept + logLine());
+    mockSnapshot.mockImplementationOnce(async () => {
+      setActiveProfile(previous);
+      return snapshot;
+    });
+
+    await service().uploadBundle(input);
+
+    expect(mockStagedLines).toEqual([kept]);
+    expect(mockWriteZip.mock.calls[0][2]).toMatchObject([
+      { archiveName: 'logs/app-error.2026-12-02.log' },
+    ]);
+    expect(manifest().sources.logs).toEqual({
+      included: {
+        bytes: new TextEncoder().encode(kept).length,
+        fileCount: 1,
+        malformedLineCount: 0,
+      },
+      omitted: { bytes: 0, fileCount: 0, malformedLineCount: 0 },
+    });
+    expect(manifest().warnings).toEqual([]);
+  },
+);
+
+test('excludes an unattributed log file from the budget without a malformed warning', async () => {
+  installDiagnosticContextReader(() => ({ profileId: 'local' }));
+  mockLogBytes = new TextEncoder().encode(logLine());
+  await service().uploadBundle(input);
+  const empty = { bytes: 0, fileCount: 0, malformedLineCount: 0 };
+  expect(manifest().sources.logs).toEqual({ included: empty, omitted: empty });
+  expect(manifest().warnings).toEqual([]);
+  expect(mockWriteZip.mock.calls[0][2]).toEqual([]);
+});
+
+test('counts only damaged lines when a file also contains unattributed metadata', async () => {
+  mockLogBytes = new TextEncoder().encode(logLine('local') + logLine() + '{invalid');
+  await service().uploadBundle(input);
+  expect(manifest().sources.logs.included.malformedLineCount).toBe(1);
+  expect(manifest().warnings).toEqual(['malformed_lines']);
+});
 
 test('startup cleanup failure does not prevent feedback submission', async () => {
   mockCleanup.mockRejectedValueOnce(new Error('temporary files unavailable'));

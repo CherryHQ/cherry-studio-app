@@ -3,6 +3,7 @@ import {
   type AccessibilityState,
   type AccessibilityValue,
   Pressable,
+  type PressableProps,
   View,
   type ViewProps,
   type ViewInstance,
@@ -17,6 +18,7 @@ export function AnchoredTrigger({
   accessibilityValue,
   children,
   disabled = false,
+  hitSlop,
   isOpen,
   onOpen,
   onStartShouldSetResponderCapture,
@@ -28,6 +30,7 @@ export function AnchoredTrigger({
   accessibilityValue?: AccessibilityValue;
   children: ReactNode;
   disabled?: boolean;
+  hitSlop?: PressableProps['hitSlop'];
   isOpen: boolean;
   onOpen: (anchor: MenuAnchor) => void;
   onStartShouldSetResponderCapture?: ViewProps['onStartShouldSetResponderCapture'];
@@ -43,6 +46,7 @@ export function AnchoredTrigger({
       className="active:opacity-60"
       collapsable={false}
       disabled={disabled}
+      hitSlop={hitSlop}
       onPress={() => {
         if (disabled) {
           return;

@@ -1,21 +1,42 @@
-import { Composer, useComposerExpansion } from '@cherrystudio/ui/components';
-import { type ComponentType, type PropsWithChildren, type RefObject, useRef } from 'react';
-import { Platform, View, type ViewInstance } from 'react-native';
-import Animated, { Extrapolation, interpolate, useAnimatedStyle } from 'react-native-reanimated';
+import type { CherryIpState } from '@cherrystudio/cherry-avatar';
+import { Composer } from '@cherrystudio/ui/components';
+import {
+  ConversationFrame,
+  FullScreenLayerProvider,
+  toolbarMetrics,
+  useHeaderInset,
+  useIsFullScreenLayerCoveringChrome,
+} from '@cherrystudio/ui/layout';
+import { useHeaderHeight } from 'expo-router/react-navigation';
+import {
+  type ComponentType,
+  type PropsWithChildren,
+  type RefObject,
+  useRef,
+  useState,
+} from 'react';
+import type { ViewInstance } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ReadingContentFrame } from '@/frontend/appShell/layout';
 import { useHideFloatingDock } from '@/frontend/appShell/navigationShell/state';
+import {
+  ChatMirrorActivityScope,
+  useChatMirrorActivity,
+} from '@/frontend/hooks/useChatMirrorActivity';
 
 import { ChatShareSelectionScope, useChatShareHeaderSelection } from '../share/chatShareSelection';
-import {
-  FullScreenLayerProvider,
-  useFullScreenLayerProgress,
-  useIsFullScreenLayerCoveringChrome,
-  useIsFullScreenLayerPresented,
-} from './FullScreenLayer';
 
-/** By this point of a layer's growth, an in-app header has faded out under it. */
-const HEADER_FADE_END = 0.5;
+function OverlayHeaderComposerExpansion({ children }: PropsWithChildren) {
+  const reportedHeaderHeight = useHeaderHeight();
+  // Retain the last positive height while a full-screen layer temporarily hides the header.
+  const [headerHeight, setHeaderHeight] = useState(reportedHeaderHeight);
+  if (reportedHeaderHeight > 0 && reportedHeaderHeight !== headerHeight) {
+    setHeaderHeight(reportedHeaderHeight);
+  }
+  const { top } = useSafeAreaInsets();
+  const topInset = useHeaderInset(headerHeight, 'overlay') || top + toolbarMetrics.rowHeight;
+  return <Composer.Expansion topInset={topInset}>{children}</Composer.Expansion>;
+}
 
 export function ChatScreenFrame({
   children,
@@ -23,15 +44,25 @@ export function ChatScreenFrame({
   headerPlacement,
   surface,
 }: ChatScreenFrameProps) {
+  const frameContent = (
+    <FullScreenLayerProvider>
+      <ChatScreenContent header={Header} headerPlacement={headerPlacement} surface={surface}>
+        {children}
+      </ChatScreenContent>
+    </FullScreenLayerProvider>
+  );
+
   return (
     <ChatShareSelectionScope>
-      <Composer.Expansion>
-        <FullScreenLayerProvider>
-          <ChatScreenContent header={Header} headerPlacement={headerPlacement} surface={surface}>
-            {children}
-          </ChatScreenContent>
-        </FullScreenLayerProvider>
-      </Composer.Expansion>
+      <ChatMirrorActivityScope>
+        {headerPlacement === 'inline' ? (
+          <Composer.Expansion topInset={toolbarMetrics.rowHeight}>
+            {frameContent}
+          </Composer.Expansion>
+        ) : (
+          <OverlayHeaderComposerExpansion>{frameContent}</OverlayHeaderComposerExpansion>
+        )}
+      </ChatMirrorActivityScope>
     </ChatShareSelectionScope>
   );
 }
@@ -49,49 +80,19 @@ function ChatScreenContent({
   surface = 'default',
 }: ChatScreenFrameProps) {
   const blurTarget = useRef<ViewInstance>(null);
-  const expansion = useComposerExpansion();
-  const isLayerPresented = useIsFullScreenLayerPresented();
   const isShareSelecting = useChatShareHeaderSelection() !== undefined;
-  const layerProgress = useFullScreenLayerProgress();
-  const headerFadeStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(
-      layerProgress?.get() ?? 0,
-      [0, HEADER_FADE_END],
-      [1, 0],
-      Extrapolation.CLAMP,
-    ),
-  }));
   return (
     <>
-      {surface !== 'sheet' ? (
-        <ChatScreenDockGuard hidden={Boolean(expansion?.state.isPresented || isShareSelecting)} />
-      ) : null}
-      {headerPlacement === 'inline' ? <ChatHeader header={Header} blurTarget={blurTarget} /> : null}
-      <View className={surface === 'sheet' ? 'flex-1 bg-transparent' : 'flex-1 bg-chat-background'}>
-        <ReadingContentFrame>{children}</ReadingContentFrame>
-      </View>
-      {headerPlacement === 'inline' ? null : Platform.OS === 'android' ? (
-        // Android draws its header in the app, so it fades with the layer's motion on the UI
-        // thread; removing it partway through would stall the motion and pop.
-        <Animated.View
-          className="absolute inset-0"
-          importantForAccessibility={isLayerPresented ? 'no-hide-descendants' : 'auto'}
-          pointerEvents={isLayerPresented ? 'none' : 'box-none'}
-          style={headerFadeStyle}
-        >
-          <ChatHeader
-            header={Header}
-            blurTarget={blurTarget}
-            hidden={expansion?.state.isPresented}
-          />
-        </Animated.View>
-      ) : (
-        <ChatHeader
-          header={Header}
-          blurTarget={blurTarget}
-          hidden={expansion?.state.isPresented || isLayerPresented}
-        />
-      )}
+      {surface !== 'sheet' ? <ChatScreenDockGuard hidden={isShareSelecting} /> : null}
+      <ConversationFrame
+        headerPlacement={headerPlacement}
+        surface={surface}
+        renderHeader={(hidden) => (
+          <ChatHeader header={Header} blurTarget={blurTarget} hidden={hidden} />
+        )}
+      >
+        {children}
+      </ConversationFrame>
     </>
   );
 }
@@ -104,6 +105,7 @@ function ChatScreenDockGuard({ hidden }: { hidden: boolean }) {
 }
 
 type ChatHeaderProps = {
+  agentActivity?: CherryIpState;
   blurTarget: RefObject<ViewInstance | null>;
   hidden?: boolean;
   selection?: { selectedCount: number; onExit(): void };
@@ -114,5 +116,6 @@ function ChatHeader({
   ...props
 }: ChatHeaderProps & { header: ComponentType<ChatHeaderProps> }) {
   const selection = useChatShareHeaderSelection();
-  return <Header {...props} selection={selection} />;
+  const agentActivity = useChatMirrorActivity();
+  return <Header {...props} agentActivity={agentActivity} selection={selection} />;
 }

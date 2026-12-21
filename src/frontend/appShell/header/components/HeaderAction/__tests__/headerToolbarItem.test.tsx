@@ -1,17 +1,17 @@
+import type { HeaderToolbarAction } from '@cherrystudio/ui/components';
 import { Stack } from 'expo-router';
 import { Children, type ReactElement, type ReactNode } from 'react';
 
-import type { HeaderToolbarAction } from '../HeaderAction.types';
 import { renderHeaderToolbarItem } from '../headerToolbarItem';
 
 // The custom view's content is not under test.
-jest.mock('../HeaderAction', () => ({ HeaderAction: () => null }));
+jest.mock('@cherrystudio/ui/components', () => ({
+  Toolbar: { Action: () => null, Item: () => null },
+}));
 
 let mockIsLiquidGlassAvailable = true;
-jest.mock('@/frontend/utils/constants', () => ({
-  get isLiquidGlassAvailable() {
-    return mockIsLiquidGlassAvailable;
-  },
+jest.mock('@cherrystudio/ui/materials', () => ({
+  supportsLiquidGlass: () => mockIsLiquidGlassAvailable,
 }));
 
 const Icon = () => null;

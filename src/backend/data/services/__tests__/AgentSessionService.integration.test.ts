@@ -22,7 +22,6 @@ describe('AgentSessionService persistence', () => {
       CacheService: cacheService,
       DbService: testDb.dbService,
       PreferenceService: { get: jest.fn(async () => null) } as unknown as PreferenceService,
-      ProviderCatalogRuntime: { ensureReady: async () => {} },
     });
     insertAgent(sqlite, 'agent-1');
     insertAgent(sqlite, 'agent-2');
@@ -138,7 +137,7 @@ describe('AgentSessionService persistence', () => {
     const beforeProviderDelete = Date.parse(
       (await agentSessionService.getById('session-b')).updatedAt,
     );
-    await new ProviderService().delete('other');
+    await new ProviderService(async () => {}).delete('other');
     const afterProviderDelete = await agentSessionService.getById('session-b');
     expect(afterProviderDelete.model).toBeUndefined();
     expect(Date.parse(afterProviderDelete.updatedAt)).toBeGreaterThan(beforeProviderDelete);
@@ -316,6 +315,62 @@ describe('AgentSessionService persistence', () => {
       withRead.mockRestore();
       getSqlite.mockRestore();
     }
+  });
+
+  test('excludes trashed sessions from reads, paths, and pagination until restored', async () => {
+    insertSession(sqlite, { agentId: 'agent-1', id: 'root', lastActivityAt: 100 });
+    insertSession(sqlite, {
+      agentId: 'agent-1',
+      id: 'child',
+      lastActivityAt: 200,
+      forkedFromSessionId: 'root',
+    });
+
+    sqlite.prepare('UPDATE agent_session SET deleted_at = 500 WHERE id = ?').run('child');
+
+    await expect(agentSessionService.getById('child')).rejects.toMatchObject({
+      details: { id: 'child', resource: 'AgentSession' },
+    });
+    await expect(agentSessionService.getPath('child')).rejects.toMatchObject({
+      details: { id: 'child', resource: 'AgentSession' },
+    });
+    expect(
+      (await agentSessionService.getPath('root')).map(({ id, hasChildren }) => ({
+        id,
+        hasChildren,
+      })),
+    ).toEqual([{ id: 'root', hasChildren: false }]);
+    expect(
+      (await agentSessionService.listByCursor({ groupBy: 'root' })).items.map(
+        ({ id, hasChildren }) => ({ id, hasChildren }),
+      ),
+    ).toEqual([{ id: 'root', hasChildren: false }]);
+    expect(
+      (await agentSessionService.listByCursor({ parentSessionId: 'root' })).items.map(
+        ({ id }) => id,
+      ),
+    ).toEqual([]);
+    expect((await agentSessionService.listByCursor({})).items.map(({ id }) => id)).toEqual([
+      'root',
+    ]);
+
+    sqlite.prepare('UPDATE agent_session SET deleted_at = NULL WHERE id = ?').run('child');
+
+    expect((await agentSessionService.getById('child')).id).toBe('child');
+    expect(
+      (await agentSessionService.getPath('child')).map(({ id, hasChildren }) => ({
+        id,
+        hasChildren,
+      })),
+    ).toEqual([
+      { id: 'root', hasChildren: true },
+      { id: 'child', hasChildren: false },
+    ]);
+    expect(
+      (await agentSessionService.listByCursor({ parentSessionId: 'root' })).items.map(
+        ({ id }) => id,
+      ),
+    ).toEqual(['child']);
   });
 });
 

@@ -7,12 +7,14 @@ import {
   SdkErrorCode,
   SdkHttpError,
 } from '@modelcontextprotocol/client';
+import { DefaultJsonSchemaValidator } from '@modelcontextprotocol/client/_shims';
+import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/client/validators/cf-worker';
 
 import { mcpServerService } from '@/backend/data/services/McpServerService';
 import { McpLegacyFallbackError } from '@/shared/contracts/mcp';
 import type { RemoteMcpServer } from '@/shared/data/types/mcpServer';
 
-import { createRemoteMcpClient } from '../mcpProtocolClient';
+import { classifyMcpCallRejection, createRemoteMcpClient } from '../mcpProtocolClient';
 import { McpRuntimeService } from '../McpRuntimeService';
 
 const mockFetch = jest.fn();
@@ -34,6 +36,7 @@ globalThis.TransformStream = NodeTransformStream as typeof TransformStream;
 function fixture(
   probe: '500' | 'network' | 'html' | 'unrecognized' | 'modern' | 'silent',
   legacyFails: boolean | 'unsupported' | 401 | 403 | 'insufficient_scope' = false,
+  report?: { outputSchema: object; response: object },
 ) {
   const methods: string[] = [];
   mockFetch.mockImplementation(async (_url: string, init: RequestInit) => {
@@ -92,6 +95,11 @@ function fixture(
       return new Response('error', {
         status: typeof legacyFails === 'number' ? legacyFails : 500,
       });
+    if (report && request.method === 'tools/call') {
+      return new Response(JSON.stringify({ jsonrpc: '2.0', id: request.id, ...report.response }), {
+        headers: { 'content-type': 'application/json' },
+      });
+    }
     const result =
       request.method === 'initialize'
         ? {
@@ -103,10 +111,22 @@ function fixture(
             ...(probe === 'modern'
               ? { resultType: 'complete', ttlMs: 60_000, cacheScope: 'private' }
               : {}),
-            tools: Array.from({ length: 67 }, (_, i) => ({
-              name: `tool_${i}`,
-              inputSchema: { type: 'object' },
-            })),
+            tools: report
+              ? [
+                  {
+                    name: 'get_weekly_report',
+                    inputSchema: {
+                      type: 'object',
+                      properties: { week: { type: 'string', nullable: true } },
+                      unevaluatedProperties: false,
+                    },
+                    outputSchema: report.outputSchema,
+                  },
+                ]
+              : Array.from({ length: 67 }, (_, i) => ({
+                  name: `tool_${i}`,
+                  inputSchema: { type: 'object' },
+                })),
           };
     if (request.id === undefined) return new Response(null, { status: 202 });
     return new Response(JSON.stringify({ jsonrpc: '2.0', id: request.id, result }), {
@@ -126,6 +146,117 @@ function open(onLegacyPreferenceChanged = jest.fn(), shouldUseLegacyProtocol = f
     shouldUseLegacyProtocol,
   });
 }
+
+describe.each(['default', 'mobile'])('tool output with the %s validator', (platform) => {
+  const content = [{ type: 'text', text: 'weekly report' }];
+  const outputSchema = {
+    type: 'object',
+    properties: { report: { anyOf: [{ type: 'string' }, { type: 'number' }] } },
+  };
+  const call = {
+    name: 'get_weekly_report',
+    args: {},
+    options: { abortSignal: new AbortController().signal },
+  };
+
+  beforeEach(() => {
+    if (platform === 'mobile') {
+      const mobile = new CfWorkerJsonSchemaValidator();
+      jest
+        .spyOn(DefaultJsonSchemaValidator.prototype, 'getValidator')
+        .mockImplementation(mobile.getValidator.bind(mobile));
+    }
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it.each([
+    { outputSchema, result: { content, structuredContent: { report: null } } },
+    { outputSchema, result: { content } },
+    {
+      outputSchema: { type: 'object', $schema: 'https://example.com/unknown' },
+      result: { content, structuredContent: {} },
+    },
+  ])(
+    'returns the complete result without refreshing or replaying %j',
+    async ({ outputSchema, result }) => {
+      const methods = fixture('modern', false, {
+        outputSchema,
+        response: { result: { resultType: 'complete', ...result } },
+      });
+      const client = await open();
+      try {
+        await client.listTools();
+        await expect(client.callTool(call)).resolves.toMatchObject(result);
+        expect(methods).toEqual(['server/discover', 'tools/list', 'tools/call']);
+      } finally {
+        await client.close();
+      }
+    },
+  );
+
+  it('delivers the report to the Agent after discovery without resetting the connection', async () => {
+    // Node's Response.json creates nested objects outside Jest's realm. Parse in the app realm.
+    jest.spyOn(Response.prototype, 'json').mockImplementation(async function (this: Response) {
+      return JSON.parse(await this.text());
+    });
+    const structuredContent = { report: null };
+    const methods = fixture('modern', false, {
+      outputSchema,
+      response: { result: { resultType: 'complete', content, structuredContent } },
+    });
+    const service = new McpRuntimeService();
+    const close = jest.spyOn(Client.prototype, 'close');
+    jest.spyOn(mcpServerService, 'getById').mockResolvedValue({
+      id: 'reports',
+      name: 'Reports',
+      endpointUrl: 'https://example.com/mcp',
+      isEnabled: true,
+      disabledTools: [],
+      createdAt: '',
+      updatedAt: '',
+    });
+    try {
+      const onUnavailable = jest.fn();
+      const descriptors = await service.listExecutableToolDescriptors('reports', onUnavailable);
+      expect(onUnavailable).not.toHaveBeenCalled();
+      expect(descriptors).toMatchObject([{ rawToolName: call.name }]);
+      const [tool] = service.createRuntimeTools([{ approval: 'ask', descriptor: descriptors[0]! }]);
+      await expect(
+        tool!.execute({
+          input: { week: null },
+          signal: new AbortController().signal,
+          toolCallId: 'call',
+          turnId: 'turn',
+        }),
+      ).resolves.toMatchObject({
+        value: { content, structuredContent },
+        modelContent: [...content, { type: 'text', text: JSON.stringify(structuredContent) }],
+      });
+      expect(methods).toEqual(['server/discover', 'tools/list', 'tools/call']);
+      expect(close).not.toHaveBeenCalled();
+    } finally {
+      await service._doStop();
+    }
+  });
+
+  it('preserves a real InvalidParams rejection', async () => {
+    fixture('modern', false, {
+      outputSchema,
+      response: { error: { code: -32602, message: 'bad range' } },
+    });
+    const client = await open();
+    try {
+      await client.listTools();
+      const error = await client.callTool(call).catch((error: unknown) => error);
+      expect(classifyMcpCallRejection(error)).toMatchObject({
+        failure: { message: 'The MCP server rejected the call: bad range' },
+        staleCatalog: true,
+      });
+    } finally {
+      await client.close();
+    }
+  });
+});
 
 it.each(['500', 'network', 'html'] as const)(
   'recovers from a %s probe with a usable legacy client',

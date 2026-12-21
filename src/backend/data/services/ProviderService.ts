@@ -56,7 +56,9 @@ import {
   DEFAULT_API_FEATURES as DEFAULT_FEATURES,
   DEFAULT_PROVIDER_SETTINGS,
 } from '@/shared/data/types/provider';
+import { fnv1a32 } from '@/shared/utils/fnv1a';
 import { resolveAuthOptional } from '@/shared/utils/providerAuth';
+import { normalizeProviderLogoKey } from '@/shared/utils/providerLogo';
 import { isVertexProjectEndpoint } from '@/shared/utils/vertexAuth';
 
 import {
@@ -92,13 +94,13 @@ export type CreateProviderInput = {
   authConfig?: InsertUserProviderRow['authConfig'];
   defaultChatEndpoint?: InsertUserProviderRow['defaultChatEndpoint'];
   endpointConfigs?: EndpointConfigs | null;
+  logoKey?: string | null;
   name: string;
   presetProviderId?: string | null;
   providerId: string;
   providerSettings?: ProviderSettings | null;
 };
 
-type ProviderInputWithoutOrderKey = Omit<InsertUserProviderRow, 'orderKey'>;
 export type UpdateProviderInput = {
   apiFeatures?: Partial<RuntimeApiFeatures> | null;
   apiKeys?: ApiKeyEntry[];
@@ -106,6 +108,7 @@ export type UpdateProviderInput = {
   defaultChatEndpoint?: InsertUserProviderRow['defaultChatEndpoint'] | null;
   endpointConfigs?: EndpointConfigs | null;
   isEnabled?: boolean;
+  logoKey?: string | null;
   name?: string;
   providerSettings?: ProviderSettings | null;
 };
@@ -274,7 +277,22 @@ function unknownApiKey(value: string): ResolvedProviderApiKey {
   return { value, apiKeySelection: { attribution: 'unknown' } };
 }
 
-function rowToProvider(row: UserProviderRow): Provider {
+type ProviderProjectionRow = Pick<
+  UserProviderRow,
+  | 'apiFeatures'
+  | 'apiKeys'
+  | 'authConfig'
+  | 'defaultChatEndpoint'
+  | 'endpointConfigs'
+  | 'isEnabled'
+  | 'logoKey'
+  | 'name'
+  | 'presetProviderId'
+  | 'providerId'
+  | 'providerSettings'
+>;
+
+function rowToProvider(row: ProviderProjectionRow): Provider {
   const metadata = providerRegistryService.getProviderDisplayMetadata(
     row.providerId,
     row.presetProviderId ?? undefined,
@@ -299,6 +317,7 @@ function rowToProvider(row: UserProviderRow): Provider {
     fastMode: metadata.fastMode,
     id: row.providerId,
     isEnabled: row.isEnabled,
+    logoKey: row.logoKey ?? null,
     modelListSource: metadata.modelListSource,
     name: row.name,
     presetProviderId: row.presetProviderId ?? undefined,
@@ -374,7 +393,17 @@ function afterProviderCursor(cursor: ProviderCursor): SQL {
   return cursor.isEnabled ? or(sameGroup, eq(userProviderTable.isEnabled, false))! : sameGroup;
 }
 
-function toInsert(input: CreateProviderInput): ProviderInputWithoutOrderKey {
+function normalizeValidatedLogoKey(logoKey: string | null | undefined): string | null {
+  const normalized = normalizeProviderLogoKey(logoKey);
+  if (!normalized.ok) {
+    throw DataApiErrorFactory.validation({
+      logoKey: ['Provider logoKey must be an icon:<id> reference or null'],
+    });
+  }
+  return normalized.value;
+}
+
+function toInsert(input: CreateProviderInput) {
   return {
     apiFeatures: input.apiFeatures ?? null,
     apiKeys: normalizeApiKeys(input.apiKeys),
@@ -384,11 +413,17 @@ function toInsert(input: CreateProviderInput): ProviderInputWithoutOrderKey {
     // New providers always start disabled — enableProviderWhenModelsAvailable flips this
     // once a flow (connection check, model pull) confirms usable models exist.
     isEnabled: false,
+    logoKey: normalizeValidatedLogoKey(input.logoKey),
     name: input.name,
     presetProviderId: input.presetProviderId ?? null,
     providerId: input.providerId,
     providerSettings: input.providerSettings ?? null,
-  };
+  } satisfies Omit<InsertUserProviderRow, 'orderKey'>;
+}
+
+/** Project an unsaved provider using the same defaults as create, without a database write. */
+export function previewProvider(input: CreateProviderInput): Provider {
+  return rowToProvider(toInsert(input));
 }
 
 /**
@@ -450,6 +485,8 @@ export async function batchUpsertProviders(
 }
 
 export class ProviderService {
+  constructor(private readonly prepareCatalog: () => Promise<void>) {}
+
   /**
    * Resolved per call rather than injected once, so the instance holds no
    * reference to a particular host generation and a replaced host cannot leave
@@ -464,7 +501,7 @@ export class ProviderService {
   }
 
   async list(query: { enabled?: boolean } = {}): Promise<Provider[]> {
-    await application.get('ProviderCatalogRuntime').ensureReady();
+    await this.prepareCatalog();
     const where =
       query.enabled === undefined ? sql`1 = 1` : eq(userProviderTable.isEnabled, query.enabled);
     const rows = await this.dbService.withRead((sqlite) =>
@@ -480,7 +517,7 @@ export class ProviderService {
   }
 
   async listPage(query: ProviderListPageQuery = {}): Promise<CursorPaginationResponse<Provider>> {
-    await application.get('ProviderCatalogRuntime').ensureReady();
+    await this.prepareCatalog();
     const limit = Math.min(
       Math.max(query.limit ?? DEFAULT_PROVIDER_PAGE_LIMIT, 1),
       MAX_PROVIDER_PAGE_LIMIT,
@@ -581,7 +618,11 @@ export class ProviderService {
   }
 
   /** Select a serving key and capture its non-secret identity atomically. */
-  async resolveApiKey(providerId: string, override?: string): Promise<ResolvedProviderApiKey> {
+  async resolveApiKey(
+    providerId: string,
+    override?: string,
+    options?: { affinityKey?: string },
+  ): Promise<ResolvedProviderApiKey> {
     await assertEnterpriseSessionAdmitted();
     const row = await this.getRowByProviderId(providerId);
 
@@ -603,6 +644,20 @@ export class ProviderService {
 
     if (enabledKeys.length === 1) {
       return resolvedApiKey(enabledKeys[0].key, 'explicit', enabledKeys[0]);
+    }
+
+    if (options?.affinityKey) {
+      // Rendezvous hashing keeps unaffected sessions on the same key when another key disappears.
+      let selected = enabledKeys[0];
+      let highest = -1;
+      for (const key of enabledKeys) {
+        const score = fnv1a32(key.id + ':' + options.affinityKey);
+        if (score > highest || (score === highest && key.id < selected.id)) {
+          selected = key;
+          highest = score;
+        }
+      }
+      return resolvedApiKey(selected.key, 'explicit', selected);
     }
 
     const cacheKey = apiKeyRotationCacheKey(providerId);
@@ -667,6 +722,9 @@ export class ProviderService {
     }
     if (input.isEnabled !== undefined) {
       updates.isEnabled = input.isEnabled;
+    }
+    if (input.logoKey !== undefined) {
+      updates.logoKey = normalizeValidatedLogoKey(input.logoKey);
     }
     if (input.name !== undefined) {
       updates.name = input.name;
@@ -838,6 +896,13 @@ export class ProviderService {
     });
 
     this.cacheService.delete(apiKeyRotationCacheKey(providerId));
+    publishDataApiChanges([
+      '/providers',
+      '/providers/page',
+      `/providers/${providerId}`,
+      '/models',
+      '/agents',
+    ]);
   }
 
   async batchUpsert(inputs: CreateProviderInput[]): Promise<void> {
@@ -917,8 +982,6 @@ guardMethods(ProviderService, {
       assertProviderOrderAnchorAllowed(move.anchor);
     }),
 });
-
-export const providerService = new ProviderService();
 
 function apiKeyRotationCacheKey(providerId: string) {
   return `settings.provider.${providerId}.last_used_key_id` as const;

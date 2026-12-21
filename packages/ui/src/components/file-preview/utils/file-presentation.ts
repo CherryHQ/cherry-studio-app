@@ -105,8 +105,9 @@ const fileVisualPresetByExtension = new Map<string, FileVisualPreset>(
 );
 
 export function fileVisualPreset(
-  file: Pick<FilePreviewFile, 'displayName' | 'extensionLabel' | 'kind'>,
+  file?: Pick<FilePreviewFile, 'displayName' | 'extensionLabel' | 'kind'> | null,
 ): FileVisualPreset {
+  if (!file) return fileVisualPresets.fallback;
   const extensionIndex = file.displayName.lastIndexOf('.');
   const extension =
     extensionIndex > 0 ? file.displayName.slice(extensionIndex + 1) : file.extensionLabel;

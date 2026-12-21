@@ -34,7 +34,6 @@ export function createServiceTestDatabase(): {
     { casing: 'snake_case', schema },
   ) as unknown as Database;
   const dbService = {
-    getDb: () => database,
     getSqlite: () => ({
       getAllAsync: async (query: string, params: SQLInputValue[]) =>
         sqlite.prepare(query).all(...params),

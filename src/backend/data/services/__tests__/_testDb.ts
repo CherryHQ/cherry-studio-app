@@ -105,13 +105,13 @@ export function createTestDb(sqlite: DatabaseSync): TestDb {
   };
 
   const dbService = {
-    getDb: () => database,
     getSqlite: () => ({
       getAllAsync: async (sql: string, params: SQLInputValue[]) =>
         sqlite.prepare(sql).all(...params),
     }),
     withRead: async <TValue>(fn: (reader: unknown) => Promise<TValue>) => fn(dbService.getSqlite()),
     withReadDb: async <TValue>(fn: (db: Database) => Promise<TValue>) => fn(database),
+    waitForQueuedWrites: () => writeTail,
     withWriteTx,
   } as unknown as DbService;
   return {

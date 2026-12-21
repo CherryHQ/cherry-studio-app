@@ -26,14 +26,6 @@ jest.mock('@cherrystudio/ui/components', () => ({
 }));
 jest.mock('@/frontend/data', () => ({
   useBackendModule: () => mockProviders,
-  queryKeys: {
-    providers: {
-      detail: (id: string) => [`/providers/${id}`],
-      list: () => ['/providers'],
-      page: () => ['/providers/page'],
-    },
-    models: { list: () => ['/models'] },
-  },
 }));
 
 describe('provider setup navigation', () => {
@@ -56,16 +48,66 @@ describe('provider setup navigation', () => {
     await act(async () => renderer.unmount());
   });
 
-  it('takes a missing-key activation directly to configuration and retains the original destination', async () => {
+  it('takes a missing-key activation directly to provider detail and retains the original destination', async () => {
     mockGetSetupStatus.mockResolvedValue({ provider, issue: 'missing-api-key', hasModels: false });
     await act(async () => setup.openSetup(provider.id, '/settings/provider'));
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/settings/provider/[providerId]',
+      params: {
+        providerId: provider.id,
+        providerName: provider.name,
+        autoEnable: 'true',
+        returnTo: '/settings/provider',
+      },
+    });
+    expect(mockEnable).not.toHaveBeenCalled();
+  });
+
+  it('routes provider-list enable with zero models into inline sync on provider detail', async () => {
+    mockGetSetupStatus.mockResolvedValue({ provider, issue: null, hasModels: false });
+    await act(async () => setup.openSetup(provider.id, '/settings/provider'));
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/settings/provider/[providerId]',
+      params: {
+        providerId: provider.id,
+        providerName: provider.name,
+        autoEnable: 'true',
+        openSync: 'true',
+        returnTo: '/settings/provider',
+      },
+    });
+    expect(mockEnable).not.toHaveBeenCalled();
+  });
+
+  it('keeps sync intent routing to model sync when credentials are valid', async () => {
+    mockGetSetupStatus.mockResolvedValue({ provider, issue: null, hasModels: true });
+    await act(async () =>
+      setup.openSetup(provider.id, '/settings/provider/provider?tab=models', 'sync'),
+    );
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/settings/provider/[providerId]/model-add',
+      params: {
+        providerId: provider.id,
+        providerName: provider.name,
+        mode: 'sync',
+        returnTo: '/settings/provider/provider?tab=models',
+      },
+    });
+    expect(mockEnable).not.toHaveBeenCalled();
+  });
+
+  it('keeps sync intent with configuration issue on setup route', async () => {
+    mockGetSetupStatus.mockResolvedValue({ provider, issue: 'missing-api-key', hasModels: false });
+    await act(async () =>
+      setup.openSetup(provider.id, '/settings/provider/provider?tab=models', 'sync'),
+    );
     expect(mockPush).toHaveBeenCalledWith({
       pathname: '/settings/provider/new',
       params: {
         providerId: provider.id,
         providerName: provider.name,
-        returnTo: '/settings/provider',
-        intent: 'enable',
+        returnTo: '/settings/provider/provider?tab=models',
+        intent: 'sync',
         issue: 'missing-api-key',
       },
     });
@@ -75,6 +117,9 @@ describe('provider setup navigation', () => {
   it('enables an already configured provider without requiring another synchronization', async () => {
     await act(async () => setup.openSetup(provider.id, '/agents/new'));
     expect(mockEnable).toHaveBeenCalledWith(provider.id);
+    expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ['providers', 'catalog'],
+    });
     expect(mockPush).not.toHaveBeenCalled();
     expect(mockDismissTo).toHaveBeenCalledWith('/agents/new');
   });
@@ -96,22 +141,10 @@ describe('provider setup navigation', () => {
 
   it('does not report completion or dismiss the page when enabling fails', async () => {
     mockEnable.mockRejectedValue(new Error('write failed'));
-    const beforeNavigate = jest.fn();
-    await act(async () =>
-      setup.openSetup(provider.id, '/agents/new', 'enable', true, beforeNavigate),
-    );
+    await act(async () => setup.openSetup(provider.id, '/agents/new', 'enable', true));
+    expect(mockQueryClient.invalidateQueries).not.toHaveBeenCalled();
     expect(mockDismissTo).not.toHaveBeenCalled();
-    expect(beforeNavigate).not.toHaveBeenCalled();
     expect(mockToastShow).toHaveBeenCalledWith(expect.objectContaining({ variant: 'danger' }));
-  });
-
-  it('releases an edit guard only immediately before a successful navigation', async () => {
-    const beforeNavigate = jest.fn(() => expect(mockDismissTo).not.toHaveBeenCalled());
-    await act(async () =>
-      setup.openSetup(provider.id, '/agents/new', 'enable', true, beforeNavigate),
-    );
-    expect(beforeNavigate).toHaveBeenCalledTimes(1);
-    expect(mockDismissTo).toHaveBeenCalledWith('/agents/new');
   });
 
   it('coalesces repeated taps while preparation is pending', async () => {

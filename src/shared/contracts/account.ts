@@ -1,6 +1,9 @@
+export type AccountRegion = 'CN' | 'GLOBAL';
+
 /** Normalized app input; product owners validate service addresses before sending credentials. */
 export type AccountSessionContext = {
   issuer: string;
+  region?: AccountRegion;
   enterpriseApiBaseUrl?: string;
   cloudApiOrigin?: string;
 };
@@ -14,7 +17,9 @@ export type AccountErrorCode =
   | 'failed'
   | 'response'
   /** The enterprise server rejected the account or organization. */
-  | 'rejected';
+  | 'rejected'
+  /** The private deployment does not offer single sign-on. */
+  | 'ssoUnavailable';
 
 export class AccountError extends Error {
   constructor(
@@ -40,6 +45,8 @@ export type AccountState = Readonly<{
   /** The account entry has been completed or skipped during onboarding. */
   hasPrompted: boolean;
   isBusy: boolean;
+  /** Region of the active official sign-in. */
+  region?: AccountRegion;
   /** Display name; never use it as a stable identity or infer a login name from it. */
   name?: string;
   maskedIdentifier?: string;
@@ -61,6 +68,8 @@ export type PrivateServer = Readonly<{
   /** Normalized address, as the following sign-in uses it. */
   address: string;
   sso: boolean;
+  /** False when the server accepts only single sign-on and this build can open it. */
+  canUsePassword: boolean;
 }>;
 
 /**

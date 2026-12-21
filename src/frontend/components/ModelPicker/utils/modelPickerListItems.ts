@@ -13,13 +13,20 @@ export type ModelPickerOption = {
   avatar?: Pick<ComponentProps<typeof ModelAvatar>, 'model' | 'provider' | 'builtinOnly'>;
   badges?: readonly ModelPickerBadge[];
   disabled?: boolean;
-  trailing?: { content: ReactNode; label?: string };
+  /** Subscription or access tag rendered on the metadata line beneath the model name. */
+  tag?: { content: ReactNode; label?: string };
 };
 
 export type ModelPickerListGroup = {
   key: string;
   title: string;
-  provider: { id: string; name: string; presetProviderId?: string; builtinOnly?: boolean };
+  provider: {
+    id: string;
+    logoKey?: string | null;
+    name: string;
+    presetProviderId?: string;
+    builtinOnly?: boolean;
+  };
   content?: ReactNode;
   items: readonly ModelPickerOption[];
 };

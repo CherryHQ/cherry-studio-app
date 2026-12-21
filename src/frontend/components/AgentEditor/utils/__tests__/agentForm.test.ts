@@ -21,6 +21,7 @@ describe('createAgentFormState', () => {
     // compared against this to decide whether a file write is needed, and it is
     // also what the form renders.
     expect(state).toEqual({
+      avatar: 'agent-avatar-file:a.b.webp',
       avatarUri: 'file:///documents/agent-avatars/a.b.webp',
       defaultSshProfileId: null,
       defaultWorkspaceFolderId: null,
@@ -34,6 +35,7 @@ describe('createAgentFormState', () => {
 
   it('starts a new agent with no avatar draft and standard mode', () => {
     expect(createAgentFormState()).toMatchObject({
+      avatar: null,
       avatarUri: null,
       mode: 'standard',
       toolApprovalMode: 'auto',
@@ -145,5 +147,49 @@ describe('buildAgentDto', () => {
       ok: true,
       value: { mode: 'minimal', toolApprovalMode: 'default' },
     });
+  });
+
+  it('keeps custom instructions and omits workspace and SSH defaults in pure mode', () => {
+    const result = buildAgentDto({
+      ...baseForm,
+      defaultSshProfileId: '00000000-0000-4000-8000-000000000001',
+      defaultWorkspaceFolderId: '00000000-0000-7000-8000-000000000001',
+      instructions: 'Plain custom prompt',
+      mode: 'pure',
+      name: 'Pure Chat',
+      toolApprovalMode: 'default',
+    });
+    expect(result).toEqual({
+      ok: true,
+      value: {
+        instructions: 'Plain custom prompt',
+        mode: 'pure',
+        model: null,
+        name: 'Pure Chat',
+        toolApprovalMode: 'default',
+      },
+    });
+  });
+
+  it('includes a selected Cherry IP preset in the create DTO and excludes managed file refs', () => {
+    const withPreset = buildAgentDto({
+      ...baseForm,
+      avatar: 'cherry-ip:whale:cobalt',
+      name: 'Splash',
+    });
+    expect(withPreset).toMatchObject({
+      ok: true,
+      value: { avatar: 'cherry-ip:whale:cobalt', name: 'Splash' },
+    });
+
+    const withManagedFile = buildAgentDto({
+      ...baseForm,
+      avatar: 'agent-avatar-file:abc.webp',
+      name: 'Custom',
+    });
+    expect(withManagedFile.ok).toBe(true);
+    if (withManagedFile.ok) {
+      expect(withManagedFile.value).not.toHaveProperty('avatar');
+    }
   });
 });

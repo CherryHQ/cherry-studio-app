@@ -1,10 +1,9 @@
-import { ContentState } from '@cherrystudio/ui/components';
+import { ContentState, ZoomableImage } from '@cherrystudio/ui/components';
+import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { type ComponentProps, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { ArtifactPreviewTarget } from '../ArtifactPreviewTransition/ArtifactPreviewTransition';
-import { ZoomableImage } from './ZoomableImage';
 
 export function ArtifactImageViewer({
   accessibilityLabel,
@@ -25,8 +24,8 @@ export function ArtifactImageViewer({
 
   return (
     <ArtifactPreviewTarget>
-      <View
-        className="flex-1"
+      <ContentStack
+        size="fill"
         onLayout={({ nativeEvent: { layout } }) =>
           setSize((current) =>
             current.width === layout.width && current.height === layout.height
@@ -36,15 +35,15 @@ export function ArtifactImageViewer({
         }
       >
         {failedUri === uri ? (
-          <View className="flex-1 items-center justify-center p-6">
-            <View className="w-full rounded-2xl bg-background p-6">
+          <StateRegion placement="center" spacing="panel">
+            <StateRegion placement="card" spacing="panel">
               <ContentState.Error
                 description={t('fileViewer.readFailedDescription')}
                 primaryAction={{ children: t('common.retry'), onPress: () => setFailedUri(null) }}
                 title={t('fileViewer.previewFailed')}
               />
-            </View>
-          </View>
+            </StateRegion>
+          </StateRegion>
         ) : height > 0 && width > 0 ? (
           <ZoomableImage
             key={uri}
@@ -61,7 +60,7 @@ export function ArtifactImageViewer({
             width={width}
           />
         ) : null}
-      </View>
+      </ContentStack>
     </ArtifactPreviewTarget>
   );
 }

@@ -51,7 +51,8 @@ The Agent receives the projected failure, check results and credential-free conf
 Four fixed-target read tools expose configuration, recent metadata logs, origin reachability and
 cached plugin states. They cannot select arbitrary URLs/files, read credentials or chat text, invoke
 plugins, reconnect them, modify settings, or mount normal Agent tools. Technical log reads inspect
-at most two 32 KiB tails and return at most twelve allowlisted records from the last 24 hours.
+at most two 32 KiB tails and return at most twelve allowlisted warnings or errors from the last
+24 hours. The reader checks profile ownership before removing `environment` from each AI result.
 The UI presents the one-shot cause, tool evidence and suggested next steps; it offers no chat input.
 
 The probe counts all model-issued tool calls before validation, including unknown tools and invalid
@@ -204,17 +205,26 @@ the fixed `Startup` / `Startup stage` and `PiDurableObserver` / `Pi durable cont
 info events. Other info logs remain excluded. Lifecycle events
 use the same local retention and submission path; they do not add an external reporting channel.
 Logs live under `Diagnostics/logs-v1`, rotate at 1 MiB and retain at most 7 days / 20 MiB.
-They remain installation-wide across account switches; an archive can contain multiple accounts'
-metadata. Bootstrap supplies the in-memory identity/version reader through
+The files are shared across the installation. Feedback collection and each AI log read pin the
+data profile selected at startup (`getActiveProfile().id`) when collection begins. Both readers
+require an exact match with the event's revalidated `environment.profileId`. Accounts sharing the
+local profile can still appear in the same archive. Neither reader assigns missing identity to
+the local profile or uses the submitting account to infer ownership. Feedback applies the same
+scope during inspection, byte budgeting and staging. Other profiles' records and otherwise valid
+records with missing or invalid context contribute no bytes and no `malformed_lines` warning.
+
+Bootstrap supplies the in-memory identity/version reader through
 `backend/utils/diagnosticContext`; common diagnostics and tracing code never import enterprise
 implementation or restore credentials. The `diagnosticRecording` leaf is the public early-boot entry,
 and `appUpdate/runningUpdate` supplies the optional native update identity without loading update services.
 Lifecycle events retain separate records without repetition aggregation, preserving retry timings.
 They share a bounded 64 KiB buffer and append together after 100 ms, before crossing a UTC day or
-the buffer limit, or on explicit flush. Database stages run synchronously and would block the
-timer, so each flushes its start before running. Warning/error writes first drain preceding startup events
-in the same append, so fatal exceptions remain synchronous. File inspection and history pruning
-start with the first flush, outside the ordinary startup logging call path.
+the buffer limit, or on explicit flush. [Database startup](../../data/db/DbService.ts) records
+stage starts and outcomes in the same batch queue. Synchronous work can delay the timer, so a
+missing start record after an abrupt exit does not rule out entry into that stage. Warning/error
+writes drain preceding startup events in the same append, so fatal exceptions remain synchronous.
+File inspection and history pruning start with the first flush, outside the ordinary startup
+logging call path.
 The first matching error is written immediately. Within a 30-second window, repeated records with
 matching level/module/template and stable error/context facts are summarized.
 Identity, account state and version changes always split groups. Request/turn/message
@@ -237,8 +247,8 @@ and copies stable trace snapshots, then releases them on success, failure or can
 Collection projects every record again through an explicit field allowlist and filters by the last
 24 hours. A terminal span uses its end timestamp; a running span uses its start.
 Captured identity/version context is validated again, never filled from the current account.
-Historical records without context remain unattributed. Traces retain their existing data-profile
-storage scope; exporting the current profile does not include other profiles' traces.
+Trace snapshots come from the active profile's storage. They do not require a per-event
+`profileId`, so historical traces without context remain eligible and unattributed.
 New budget/count fields must remain nonnegative finite numbers; product reasons, retry scopes,
 estimate sources and serialized cap field names are validated again during export.
 The 50 MiB source budget favors representation of both sources, then recent files. The manifest

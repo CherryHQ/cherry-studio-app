@@ -23,8 +23,8 @@ import {
   agentGlobalSkillService,
   type AgentGlobalSkillService,
 } from '@/backend/data/services/AgentGlobalSkillService';
-import { agentService } from '@/backend/data/services/AgentService';
 import type { ModelService } from '@/backend/data/services/ModelService';
+import { agentService } from '@/backend/services/agents/agentData';
 import { fileContent } from '@/backend/services/file/fileContent';
 import { createJsSandbox, type JsSandbox } from '@/backend/services/jsSandbox';
 import { paintingFileStorage } from '@/backend/services/paintings/paintingFileStorage';
@@ -59,6 +59,7 @@ import { createAgentManagementTools, type AgentManagementData } from './agentMan
 import { type AskUserQuestion, createAskUserQuestionTool } from './askUserQuestionTool';
 import {
   createDesktopDispatchTools,
+  DESKTOP_DISPATCH_LAST_TARGET_KEY,
   isDispatchDevice,
   type DesktopDispatchAccess,
 } from './desktopDispatchTools';
@@ -74,7 +75,8 @@ import {
   createFileLibraryManagementTools,
   type FileLibraryTrashAccess,
 } from './fileLibraryManagementTools';
-import { createFileLibraryTools } from './fileLibraryTools';
+import { createSearchFileContentTool, createFileLibraryTools } from './fileLibraryTools';
+import { createFilePartHandler } from './fileWriteParts';
 import { createHttpRequestTool } from './httpRequestTool';
 import { createMcpManagementTools, type McpManagementAccess } from './mcpManagementTools';
 import { officeFiles } from './officeFiles';
@@ -128,6 +130,8 @@ export type SystemCapabilitySource = {
     workspaceFolderId?: string | null;
     sessionId?: string;
     agentId?: string;
+    /** Delegated subagents omit main-conversation capabilities without querying their backends. */
+    delegated?: boolean;
     /** The Host's response channel for `ask_user_question`. */
     askUser: AskUserQuestion;
     documentParserMode: DocumentParserMode;
@@ -209,6 +213,7 @@ export function createSystemCapabilitySource(
       workspaceFolderId,
       sessionId,
       agentId,
+      delegated,
       askUser,
       model,
       acceptsImages,
@@ -241,12 +246,13 @@ export function createSystemCapabilitySource(
         workspaceName,
         acceptsImages,
         transcriptionEngine ?? null,
+        sessionId,
       );
-      if (services.mcpManagement) {
+      if (!delegated && services.mcpManagement) {
         for (const tool of createMcpManagementTools(services.mcpManagement))
           catalog.set(tool.providerName, tool);
       }
-      if (deps.desktopDispatch && sessionId) {
+      if (!delegated && deps.desktopDispatch && sessionId) {
         const devices = await deps.desktopDispatch.connections
           .list()
           .then(({ items }) => items.filter(isDispatchDevice))
@@ -258,17 +264,25 @@ export function createSystemCapabilitySource(
             return [];
           });
         if (devices.length) {
+          const lastTarget = await Promise.resolve(
+            deps.desktopDispatch.preference.get(DESKTOP_DISPATCH_LAST_TARGET_KEY),
+          ).catch(() => null);
           for (const tool of createDesktopDispatchTools(
             deps.desktopDispatch,
             fileAccess,
             managedFileResolver,
             dispatchedDesktopSessions ?? [],
-            { devices, availableFiles: resources.availableFiles, localSessionId: sessionId },
+            {
+              devices,
+              availableFiles: resources.availableFiles,
+              lastTarget,
+              localSessionId: sessionId,
+            },
           ))
             catalog.set(tool.providerName, tool);
         }
       }
-      if (sessionId && services.ssh?.isAvailable()) {
+      if (!delegated && sessionId && services.ssh?.isAvailable()) {
         const listConnections = createSshListConnectionsTool(services.ssh, sessionId);
         catalog.set(listConnections.providerName, listConnections);
         const target = await services.ssh.resolveAgentTarget(sessionId);
@@ -285,7 +299,9 @@ export function createSystemCapabilitySource(
         }
       }
       return BUILT_IN_TOOL_DESCRIPTORS.flatMap((descriptor) =>
-        bindBuiltInTool(descriptor, catalog.get(descriptor.capabilityId), scope, resources),
+        delegated && descriptor.delegatable === false
+          ? []
+          : bindBuiltInTool(descriptor, catalog.get(descriptor.capabilityId), scope, resources),
       );
     },
   };
@@ -364,6 +380,7 @@ function createCatalog(
   workspaceName: string | undefined,
   acceptsImages: boolean,
   transcriptionEngine: VoiceEngineId | null,
+  sessionId?: string,
 ): Map<string, RuntimeTool> {
   const deviceDeps: DeviceToolDependencies = { devicePermissions: deps.devicePermissions };
   const readContent = createReadFileContentReader(managedFileResolver, documentParserMode);
@@ -392,7 +409,19 @@ function createCatalog(
       acceptsImages,
       readContent,
     ),
-    createWriteFileTool(fileContent, fileAccess),
+    createSearchFileContentTool(fileAccess, managedFileResolver, readContent),
+    createWriteFileTool(
+      fileContent,
+      fileAccess,
+      sessionId && resolveUsageAttribution
+        ? createFilePartHandler(() => {
+            const message = resolveUsageAttribution().messageRef;
+            return message?.kind === 'agent-session'
+              ? { sessionId, messageId: message.id, workspaceFolderId: fileAccess.folderId }
+              : undefined;
+          })
+        : undefined,
+    ),
     ...(transcriptionEngine && deps.voice
       ? [createTranscribeAudioTool(deps.voice, fileAccess, transcriptionEngine)]
       : []),

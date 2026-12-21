@@ -13,7 +13,6 @@ jest.mock('expo/config-plugins', () => ({
   },
 }));
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports -- Match Expo's config-plugin loader.
 const plugin = require('../withAndroidReleaseOptimization') as (
   config: NativeConfig,
 ) => NativeConfig;

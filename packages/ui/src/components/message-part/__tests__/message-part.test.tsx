@@ -60,12 +60,6 @@ jest.mock('../../image', () => {
   return { Image: View };
 });
 
-jest.mock('../../loading', () => {
-  const { View } = jest.requireActual('react-native');
-
-  return { DotMatrixSquare20: View, PrismSweep: View };
-});
-
 jest.mock('../../shimmer-text', () => {
   const { Text: MockText } = jest.requireActual('react-native');
 
@@ -539,6 +533,32 @@ describe('MessagePart', () => {
       }),
     ).toHaveProperty('props.accessibilityState.busy', true);
     expect(renderer!.root.findByProps({ children: '\u00A0' })).toBeDefined();
+  });
+
+  it('shows the waiting reason alongside the progress indicator', () => {
+    act(() => {
+      renderer = create(
+        <MessagePart.Pending accessibilityLabel="Waiting" reason="Reading files" />,
+      );
+    });
+    expect(renderer!.root.findByProps({ accessibilityHint: 'shimmer' }).props.children).toBe(
+      'Reading files',
+    );
+    expect(
+      renderer!.root.findByProps({ accessibilityRole: 'progressbar' }).props.accessibilityLabel,
+    ).toBe('Waiting');
+  });
+
+  it('keeps the placeholder action accessible without announcing decorative dots twice', () => {
+    const onPress = jest.fn();
+    act(() => {
+      renderer = create(<MessagePart.Placeholder label="Reading files" onPress={onPress} />);
+    });
+    expect(renderer!.root.findAllByProps({ accessibilityRole: 'progressbar' })).toHaveLength(0);
+    const link = renderer!.root.findByProps({ accessibilityRole: 'link' });
+    expect(link.props.accessibilityLabel).toBe('Reading files');
+    act(() => link.props.onPress());
+    expect(onPress).toHaveBeenCalledTimes(1);
   });
 
   it('renders an unknown part as a compact warning without exposing its type', () => {

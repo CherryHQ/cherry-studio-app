@@ -4,6 +4,7 @@ import type {
   AudioTranscriptionResult,
   DictationSession,
   SpeechPhase,
+  SpeechPlaybackRate,
   SpeechProgress,
   SpeechVoice,
   VoiceEngineId,
@@ -30,6 +31,8 @@ export interface DictationEngine {
 export type SpeechPlaybackControls = {
   pause(): void;
   resume(): SpeechPhase | void;
+  /** Updates speed in place, preserving pause state and position. */
+  setPlaybackRate?(rate: SpeechPlaybackRate): void;
 };
 
 export type SpeechPlaybackCallbacks = {
@@ -47,6 +50,8 @@ export type SpeechRequest = {
   language: AppLanguage;
   /** Voice for this audition only. Undefined uses the saved preference. */
   voiceId?: string;
+  /** Live preference for regular reading. Auditions omit it and use the default rate. */
+  getPlaybackRate?(): SpeechPlaybackRate;
   /** Aborting stops output and rejects. */
   signal: AbortSignal;
   /** Optional lifecycle and progress hooks for playback UI. */

@@ -10,6 +10,7 @@ import { ErrorPart } from './ErrorPart';
 import { FilePart } from './FilePart';
 import type { MessagePartRenderMode } from './MessageParts';
 import { ReasoningPart } from './ReasoningPart';
+import { ScheduledRunReportPart } from './ScheduledRunReportPart';
 import { SourceUrlPart } from './SourceUrlPart';
 import { TextPart } from './TextPart';
 import { ToolPartRenderer } from './tools/ToolPartRenderer';
@@ -20,6 +21,7 @@ import { UnknownPart } from './UnknownPart';
 type MessagePartRendererProps = {
   sessionId?: string;
   partId?: string;
+  answerKey?: string;
   messageId?: string;
   isStreaming: boolean;
   messageParts?: readonly CherryMessagePart[];
@@ -32,6 +34,7 @@ export const MessagePartRenderer = memo(function MessagePartRenderer({
   isStreaming,
   sessionId,
   partId,
+  answerKey,
   messageId,
   messageParts,
   part,
@@ -53,9 +56,12 @@ export const MessagePartRenderer = memo(function MessagePartRenderer({
   switch (part.type) {
     case 'data-compaction-anchor':
       return <CompactionAnchorPart data={part.data} />;
+    case 'data-scheduled-run-report':
+      return <ScheduledRunReportPart data={part.data} />;
     case 'text':
       return (
         <TextPart
+          answerKey={answerKey}
           isStreaming={isStreaming && part.state !== 'done'}
           messageId={messageId}
           part={part}

@@ -10,6 +10,8 @@ export type AlertShowOptions = {
 
 export type AlertConfirmOptions = {
   cancelLabel?: string;
+  /** Includes system dismissal without a button press. */
+  onCancel?: () => void;
   confirmLabel: string;
   description?: string;
   onConfirm: () => Promise<void> | void;

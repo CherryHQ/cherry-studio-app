@@ -5,12 +5,13 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { Composer } from '../components/composer';
 import { surfaceRadius } from '../utils/composer-layout';
 
+jest.mock('../../background-press/background-press-adapter/background-press-adapter', () => ({
+  BackgroundPressAdapter: ({ children, ...props }: { children?: React.ReactNode }) =>
+    jest.requireActual('react').createElement('NativeBackgroundPress', props, children),
+}));
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: jest.fn() }));
 jest.mock('../../button/use-button-reduced-motion', () => ({
   useButtonReducedMotion: () => false,
-}));
-jest.mock('heroui-native/utils', () => ({
-  cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
 }));
 jest.mock('uniwind', () => ({
   useCSSVariable: (names: string[]) => names.map(() => '#000000'),
@@ -18,15 +19,6 @@ jest.mock('uniwind', () => ({
   useUniwind: () => ({ theme: 'light' }),
   withUniwind: (component: unknown) => component,
 }));
-jest.mock('heroui-native/portal', () => {
-  const React = jest.requireActual('react');
-  const { View: MockView } = jest.requireActual('react-native');
-
-  return {
-    Portal: ({ children }: { children?: ReactNode }) =>
-      React.createElement(MockView, null, children),
-  };
-});
 jest.mock('expo-glass-effect', () => {
   const React = jest.requireActual('react');
 

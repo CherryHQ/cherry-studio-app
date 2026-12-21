@@ -5,6 +5,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { createDiagnosticLogWriter } from '@/backend/services/diagnostics/diagnosticRecording';
 import { projectDiagnosticLine } from '@/backend/services/diagnostics/sourceCollector';
+import { installDiagnosticContextReader } from '@/backend/utils/diagnosticContext';
 import { useSaveImagesToPhotos } from '@/frontend/appShell/fileExport/useSaveImageToPhotos';
 
 const mockAppend = jest.fn<void, [unknown, Uint8Array]>();
@@ -47,6 +48,7 @@ function Probe({ ref }: { ref: Ref<SaveImages> }) {
 test('persists and exports distinct photo save failures without invoking crash capture', async () => {
   const captureException = jest.fn();
   const removeReporter = loggerService.setErrorReporter(captureException);
+  installDiagnosticContextReader(() => ({ profileId: 'local' }));
   const uninstallWriter = installLogWriter(createDiagnosticLogWriter());
   const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
   const ref = createRef<SaveImages>();
@@ -86,7 +88,7 @@ test('persists and exports distinct photo save failures without invoking crash c
     }));
     const decoder = new TextDecoder();
     expect(lines.map((data) => JSON.parse(decoder.decode(data)))).toMatchObject(expected);
-    const range = { fromMs: 0, toMs: Date.now() };
+    const range = { fromMs: 0, toMs: Date.now(), profileId: 'local' };
     const exported = lines.map((data) => {
       const line = projectDiagnosticLine({ data, tooLarge: false }, 'logs', range);
       if (!line || line === 'malformed') throw new Error('Expected a diagnostic log line');
@@ -101,5 +103,6 @@ test('persists and exports distinct photo save failures without invoking crash c
     consoleError.mockRestore();
     removeReporter();
     uninstallWriter();
+    installDiagnosticContextReader(() => ({}));
   }
 });

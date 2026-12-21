@@ -1,3 +1,5 @@
+import type { CherryIpColorId, CherryIpOutfitId } from '@cherrystudio/cherry-avatar';
+
 import type { MessageListItem } from '@/frontend/components/Message';
 import type { CitationSource } from '@/frontend/utils/messageCitations';
 import type {
@@ -13,6 +15,7 @@ import type {
   InteractionQuestion,
 } from '@/shared/contracts/interaction';
 import type { RelayAdmissionReason } from '@/shared/contracts/relayAdmission';
+import type { RemoteAgentAvatar } from '@/shared/contracts/remoteAgent';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
 /**
@@ -26,7 +29,10 @@ export type AgentRef = Opaque<'conversation-agent'>;
 export type WorkspaceRef = Opaque<'conversation-workspace'>;
 export type CatalogCursor = Opaque<'conversation-catalog-cursor'>;
 
-export type ConversationSourceRef = { kind: 'local' } | { kind: 'desktop'; connectionId: string };
+export type ConversationSourceRef =
+  | { kind: 'local' }
+  | { kind: 'desktop'; connectionId: string }
+  | { kind: 'team'; bindingId: string };
 export type ConversationRef = { source: ConversationSourceRef; sessionId: string };
 export type Readable<T> = { getSnapshot(): T; subscribe(listener: () => void): () => void };
 export type ConversationFailure = {
@@ -239,9 +245,14 @@ export type ConversationCitationReader = (
   ids: readonly string[],
   signal: AbortSignal,
 ) => Promise<readonly CitationSource[]>;
+export type TranscriptAvatar =
+  | { kind: 'emoji'; value: string }
+  | { kind: 'cherry-ip'; outfit: CherryIpOutfitId; color: CherryIpColorId }
+  | { kind: 'image'; base64: string };
 export type TranscriptSnapshot = {
   title?: string;
   assistantName?: string;
+  assistantAvatar?: TranscriptAvatar;
   messages: readonly TranscriptMessage[];
 };
 export type CatalogPage<T> = { items: readonly T[]; next?: CatalogCursor };
@@ -249,13 +260,16 @@ export type AgentSummary = {
   /** Stable source-local address for navigation; never a grant or capability. */
   id: string;
   ref: AgentRef;
+  source?: ConversationSourceRef;
   name: string;
+  groupName?: string;
   configuration: 'available' | 'unavailable' | 'unknown';
   modelName?: string | null;
   modelIdentity?: { providerId: string; modelId: string };
   emoji?: string;
   avatar?: string | null;
   avatarUri?: string | null;
+  remoteAvatar?: RemoteAgentAvatar;
   /** Delivered by the enterprise server; only local Agents can be managed. */
   isManaged?: boolean;
 };
@@ -277,6 +291,10 @@ export type ConversationListStatus =
   | 'awaiting-input'
   | 'failed'
   | 'unread';
+
+export function isReplyingListStatus(status: ConversationListStatus | null | undefined): boolean {
+  return status === 'running' || status === 'awaiting-approval' || status === 'awaiting-input';
+}
 /** Lightweight list metadata/actions. Does not open a transcript observation. */
 export type ConversationPreview = {
   status?: Readable<ConversationListStatus | undefined>;
@@ -286,7 +304,9 @@ export type ConversationPreview = {
 export interface ConversationCatalog {
   /** Stable metadata namespace; excludes runtime resources, workspace choices and actions. */
   readonly cacheScope?: QueryScope;
-  subscribe?(listener: (kind: 'agents' | 'sessions') => void): () => void;
+  subscribe?(listener: (kind: 'agents' | 'sessions', agent?: AgentRef) => void): () => void;
+  peekAgentAvatarUri?(digest: string): string | undefined;
+  readAgentAvatar?(digest: string, signal: AbortSignal): Promise<string | undefined>;
   /** Local-only full-history data export, independent of mounted chat windows. */
   readTranscript?(ref: ConversationRef, signal: AbortSignal): Promise<TranscriptSnapshot>;
   previewSession?(

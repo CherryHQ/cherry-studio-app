@@ -1,10 +1,15 @@
+import { useToast } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useCallback, useLayoutEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { isComposerImageMediaType } from '@/frontend/components/Composer/utils/composerAttachments';
 import { useOpenFileEntry } from '@/frontend/components/FileEntryPreview';
 import { useApiClient } from '@/frontend/data';
 import type { ResolvedFile } from '@/shared/contracts/file';
+import { loggerService } from '@/shared/core/logger/LoggerService';
+
+const logger = loggerService.withContext('FileLibrary');
 
 /**
  * An image a painting generated opens its painting board, focused on that
@@ -15,6 +20,8 @@ import type { ResolvedFile } from '@/shared/contracts/file';
 export function useOpenLibraryFile() {
   const api = useApiClient();
   const router = useRouter();
+  const { t } = useTranslation();
+  const { toast } = useToast();
   const { openFileEntry } = useOpenFileEntry();
   const requestTokenRef = useRef(0);
   const inFlightRef = useRef<{ entryId: string; token: number } | null>(null);
@@ -47,12 +54,16 @@ export function useOpenLibraryFile() {
         }
         // Each edit is already a new library entry; accepting it only advances the viewer.
         openFileEntry(file, () => true);
+      } catch (error) {
+        if (requestTokenRef.current !== token) return;
+        logger.warn('Library file open failed', error as Error, { entryId: entry.id });
+        toast.show({ label: t('filePreview.openFailed'), variant: 'danger' });
       } finally {
         if (inFlightRef.current?.token === token) {
           inFlightRef.current = null;
         }
       }
     },
-    [api, openFileEntry, router],
+    [api, openFileEntry, router, t, toast],
   );
 }

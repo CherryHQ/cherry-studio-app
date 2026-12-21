@@ -1,5 +1,5 @@
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { type PropsWithChildren } from 'react';
-import { StyleSheet, View } from 'react-native';
 
 import { StartupCoverVisibleProvider, StartupReadinessProvider } from './StartupReadinessContext';
 import { useStartupLifecycle } from './useStartupLifecycle';
@@ -13,20 +13,16 @@ export function StartupCoordinator({ bootstrapReady, children }: StartupCoordina
 
   return (
     <StartupReadinessProvider reportContentReady={lifecycle.reportContentReady}>
-      <View
+      <ContentStack
         accessibilityElementsHidden={lifecycle.coverVisible}
         importantForAccessibility={lifecycle.coverVisible ? 'no-hide-descendants' : 'auto'}
         pointerEvents={lifecycle.coverVisible ? 'none' : 'auto'}
-        style={styles.root}
+        size="fill"
       >
         <StartupCoverVisibleProvider visible={lifecycle.coverVisible}>
           {children}
         </StartupCoverVisibleProvider>
-      </View>
+      </ContentStack>
     </StartupReadinessProvider>
   );
 }
-
-const styles = StyleSheet.create({
-  root: { flex: 1 },
-});

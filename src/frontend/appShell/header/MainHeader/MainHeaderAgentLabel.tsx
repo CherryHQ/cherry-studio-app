@@ -1,9 +1,10 @@
 import BotIcon from '@cherrystudio/app-icons/icons/bot';
-import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import type { CherryIpState } from '@cherrystudio/cherry-avatar';
+import { AvatarNamePill, Toolbar } from '@cherrystudio/ui/components';
+import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Pressable, Text, View } from 'react-native';
+import { Keyboard } from 'react-native';
 
 import {
   type ChatRouteParamsInput,
@@ -13,6 +14,7 @@ import {
   useStartNewChat,
 } from '@/frontend/appShell/navigation/chat';
 import { AgentAvatar } from '@/frontend/components/Avatar';
+import { CloudMark } from '@/frontend/components/CloudMark';
 import { usePersistCache } from '@/frontend/data';
 import { useAgentApiById, useAgentSession } from '@/frontend/hooks/agent';
 import type { Agent } from '@/shared/data/types/agent';
@@ -58,53 +60,55 @@ export function useMainHeaderAgent() {
 export function MainHeaderAgentSwitch({ onPress }: { onPress: () => void }) {
   const { t } = useTranslation();
   return (
-    <Pressable
-      accessibilityLabel={t('agent.actions.switch')}
-      accessibilityRole="button"
-      className="size-10 shrink-0 flex-row items-center justify-center gap-0.5 rounded-full active:opacity-60"
-      hitSlop={2}
-      onPress={onPress}
+    <Toolbar.Switcher
+      icon={BotIcon}
       testID="main-header-agent-switch"
-    >
-      <BotIcon className="size-4.5 text-foreground" strokeWidth={1.8} />
-      <ChevronDownIcon className="size-2.5 text-foreground" strokeWidth={1.8} />
-    </Pressable>
+      accessibilityLabel={t('agent.actions.switch')}
+      onPress={onPress}
+    />
   );
 }
 
 export function MainHeaderAgentLabel({
   agent,
+  agentActivity = 'idle',
   onPress,
+  pressed = false,
 }: {
+  agent: Pick<Agent, 'name'> &
+    Partial<Pick<Agent, 'avatar' | 'avatarUri'>> & { emoji?: string; isCloud?: boolean };
+  agentActivity?: CherryIpState;
   onPress?: () => void;
-  agent: Pick<Agent, 'name'> & Partial<Pick<Agent, 'avatar' | 'avatarUri'>> & { emoji?: string };
+  pressed?: boolean;
 }) {
-  const Container = onPress ? Pressable : View;
+  const { t } = useTranslation();
+  const isFocused = useIsFocused();
+  const label = agent.isCloud ? `${agent.name}, ${t('teamAgent.cloudExecution')}` : agent.name;
   return (
-    <Container
-      accessible
-      accessibilityLabel={agent.name}
-      accessibilityRole={onPress ? 'button' : 'text'}
-      onPress={onPress}
-      hitSlop={onPress ? 8 : undefined}
-      className={`min-h-10 max-w-56 min-w-0 shrink flex-row items-center gap-2 rounded-full px-3 py-1${onPress ? ' active:opacity-60' : ''}`}
-      testID="current-agent-label"
+    <AvatarNamePill.Stack
+      avatar={
+        <AgentAvatar
+          accessibilityLabel={label}
+          animated={isFocused}
+          avatar={agent.avatar}
+          badge={agent.isCloud ? <CloudMark /> : undefined}
+          cherryState={agentActivity}
+          emoji={agent.emoji}
+          name={agent.name}
+          onPress={onPress}
+          testID="current-agent-label"
+          uri={agent.avatarUri}
+          variant="mirror"
+        />
+      }
+      pressed={pressed}
     >
-      <AgentAvatar
-        avatar={agent.avatar}
-        emoji={agent.emoji}
+      <AvatarNamePill
+        accessibilityLabel={label}
         name={agent.name}
-        size={24}
-        uri={agent.avatarUri}
+        onPress={onPress}
+        testID="current-agent-name-pill"
       />
-      <Text
-        className="min-w-0 shrink font-medium text-base text-foreground"
-        ellipsizeMode="tail"
-        maxFontSizeMultiplier={1.2}
-        numberOfLines={1}
-      >
-        {agent.name}
-      </Text>
-    </Container>
+    </AvatarNamePill.Stack>
   );
 }

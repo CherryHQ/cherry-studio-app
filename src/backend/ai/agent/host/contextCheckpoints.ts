@@ -1,7 +1,10 @@
 import { RuntimeContextCheckpointSchema, type RuntimeContextCheckpoint } from '../runtime';
 
-/** Opaque checkpoint payloads are bounded before they cross into SQLite. */
-export const MAX_RUNTIME_CONTEXT_CHECKPOINT_BYTES = 256 * 1024;
+/**
+ * Opaque checkpoint payload ceiling (1 MiB). Checkpoint reads project only `(id, context_checkpoint)`
+ * and normal message queries exclude `context_checkpoint`.
+ */
+export const MAX_RUNTIME_CONTEXT_CHECKPOINT_BYTES = 1024 * 1024;
 
 export type RuntimeContextCheckpointIssueCode =
   | 'CONTEXT_CHECKPOINT_INVALID'

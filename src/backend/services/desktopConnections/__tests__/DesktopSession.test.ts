@@ -131,10 +131,13 @@ describe('DesktopSession', () => {
     }
   });
 
-  it('reports an unavailable task catalog without closing an older desktop connection', async () => {
+  it('reports unavailable task catalog or run history without closing an older desktop connection', async () => {
     const channel = fakeChannel({
       'connection.hello': () => ({ ...hello['connection.hello'](), agentFailureVersion: 1 }),
       'agent.tasks.list': () => {
+        throw Object.assign(new Error('Method not found'), { code: -32601 });
+      },
+      'agent.tasks.runs.list': () => {
         throw Object.assign(new Error('Method not found'), { code: -32601 });
       },
       'agent.agents.list': () => ({ items: [], nextCursor: null }),
@@ -142,6 +145,11 @@ describe('DesktopSession', () => {
     const session = await DesktopSession.connect(options({ desktop: channel }));
     try {
       await expect(session.request('agent.tasks.list', {})).rejects.toMatchObject({
+        reason: 'UPGRADE_REQUIRED',
+      });
+      await expect(
+        session.request('agent.tasks.runs.list', { taskId: 'task-1' }),
+      ).rejects.toMatchObject({
         reason: 'UPGRADE_REQUIRED',
       });
       await expect(session.request('agent.agents.list', {})).resolves.toMatchObject({ items: [] });
@@ -158,16 +166,59 @@ describe('DesktopSession', () => {
           ...hello['connection.hello'](),
           ...(version === undefined
             ? {}
-            : { agentMessageSummariesVersion: version, agentInteractionFormsVersion: version }),
+            : {
+                agentAvatarsVersion: version,
+                agentMessageSummariesVersion: version,
+                agentInteractionFormsVersion: version,
+              }),
         }),
       });
       const session = await DesktopSession.connect(options({ '10.0.0.1': channel }));
       try {
         expect(session.agentMessageSummariesVersion).toBe(version);
         expect(session.agentInteractionFormsVersion).toBe(version);
+        expect(session.agentAvatarsVersion).toBe(version);
       } finally {
         session.close();
       }
+    }
+  });
+
+  it('sends only a lowercase avatar digest and accepts additional fields in a bounded reply', async () => {
+    const digest = 'a'.repeat(64);
+    const result = {
+      digest,
+      mediaType: 'image/webp',
+      dataBase64: 'YQ==',
+      byteLength: 1,
+      extra: true,
+    };
+    const read = jest.fn(() => result);
+    const channel = fakeChannel({
+      'connection.hello': () => ({
+        ...hello['connection.hello'](),
+        agentFailureVersion: 1,
+        agentAvatarsVersion: 1,
+      }),
+      'agent.avatars.read': read,
+    });
+    const session = await DesktopSession.connect(options({ desktop: channel }));
+    try {
+      const extraParams = { digest, sessionId: 's' };
+      await expect(session.request('agent.avatars.read', extraParams)).rejects.toThrow();
+      await expect(
+        session.request('agent.avatars.read', { digest: digest.toUpperCase() }),
+      ).rejects.toThrow();
+      expect(read).not.toHaveBeenCalled();
+      await expect(session.request('agent.avatars.read', { digest })).resolves.toEqual(result);
+      expect(read).toHaveBeenCalledWith({ digest });
+
+      read.mockReturnValueOnce({ ...result, dataBase64: 'a'.repeat(60_001) });
+      await expect(session.request('agent.avatars.read', { digest })).rejects.toThrow();
+      read.mockReturnValueOnce({ ...result, byteLength: 45_001 });
+      await expect(session.request('agent.avatars.read', { digest })).rejects.toThrow();
+    } finally {
+      session.close();
     }
   });
 

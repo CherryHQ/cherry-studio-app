@@ -11,6 +11,7 @@ import {
   lineWindow,
   characterWindow,
   READ_FILE_DEFAULT_LINE_LIMIT,
+  READ_FILE_MAX_CACHED_BYTES,
   READ_FILE_MAX_CHARACTERS,
   READ_FILE_MAX_SOURCE_BYTES,
   READ_FILE_MAX_TEXT_BYTES,
@@ -242,6 +243,22 @@ describe('AnyDoc raw JSON reads', () => {
 });
 
 describe('character windows', () => {
+  test('counts adjacent pairs, isolated surrogates and escaped bytes across pages', () => {
+    const text = '🍒🙂\ud800"\n\udc00中🍒';
+    const points = Array.from(text);
+    for (let offset = 0; offset <= points.length; offset++) {
+      const end = Math.min(points.length, offset + 2);
+      expect(characterWindow(text, offset, 2)).toEqual({
+        offset,
+        characterCount: end - offset,
+        totalCharacters: points.length,
+        nextOffset: end === points.length ? null : end,
+        complete: end === points.length,
+        text: points.slice(offset, end).join(''),
+      });
+    }
+  });
+
   test('addresses Unicode code points without splitting a surrogate pair at either edge', () => {
     expect(characterWindow('中🍒文🙂尾', 1, 3)).toEqual({
       offset: 1,
@@ -269,6 +286,65 @@ describe('character windows', () => {
 });
 
 describe('readFileTool', () => {
+  test.each([
+    ['large body', 'a'.repeat(READ_FILE_MAX_CACHED_BYTES / 4), 2],
+    ['many short lines', 'a\n'.repeat(270_000), 270_002],
+  ] as const)('keeps a %s without caching a second copy as lines', async (_, body, lastLine) => {
+    const files = createFiles(body + '\n🍒end\n');
+    const source = (await files.resolveAvailable()).get(FILE_ID)!;
+    source.revision = 1;
+    const tool = createReadFileTool(files, IN_SCOPE);
+    const base = { file_entry_id: FILE_ID };
+    expect(
+      (await execute(tool, { ...base, offset: body.length + 1, max_characters: 1 })).value,
+    ).toMatchObject({ text: '🍒', nextOffset: body.length + 2 });
+    expect((await execute(tool, { ...base, start_line: lastLine })).value).toMatchObject({
+      text: '🍒end',
+      totalLines: lastLine,
+    });
+    expect(files.readAsBytes).toHaveBeenCalledTimes(1);
+    source.revision = 2;
+    files.readAsBytes.mockResolvedValueOnce(new TextEncoder().encode('changed'));
+    expect((await execute(tool, base)).value).toMatchObject({ text: 'changed' });
+    expect(files.readAsBytes).toHaveBeenCalledTimes(2);
+  });
+
+  test('does not retain a decoded text that alone exceeds the cache budget', async () => {
+    const files = createFiles('a'.repeat(READ_FILE_MAX_CACHED_BYTES / 2 + 1));
+    const source = (await files.resolveAvailable()).get(FILE_ID)!;
+    source.revision = 1;
+    const tool = createReadFileTool(files, IN_SCOPE);
+    for (const offset of [0, 1]) {
+      expect(
+        (await execute(tool, { file_entry_id: FILE_ID, offset, max_characters: 1 })).value,
+      ).toMatchObject({ text: 'a' });
+    }
+    expect(files.readAsBytes).toHaveBeenCalledTimes(2);
+  });
+
+  test('shares decoded text across pages of the same revision and numbers only requested windows', async () => {
+    const files = createFiles('first\nsecond\nthird\n');
+    const source = (await files.resolveAvailable()).get(FILE_ID)!;
+    source.revision = 1;
+    const tool = createReadFileTool(files, IN_SCOPE);
+    const base = { file_entry_id: FILE_ID };
+    expect((await execute(tool, { ...base, limit: 1 })).value).toMatchObject({
+      text: 'first',
+      truncated: true,
+    });
+    expect(
+      (await execute(tool, { ...base, start_line: 2, include_line_numbers: true })).value,
+    ).toMatchObject({ text: '2| second\n3| third', truncated: false });
+    expect((await execute(tool, { ...base, offset: 6, max_characters: 6 })).value).toMatchObject({
+      text: 'second',
+    });
+    expect(files.readAsBytes).toHaveBeenCalledTimes(1);
+    source.revision = 2;
+    files.readAsBytes.mockResolvedValueOnce(new TextEncoder().encode('changed'));
+    expect((await execute(tool, base)).value).toMatchObject({ text: 'changed' });
+    expect(files.readAsBytes).toHaveBeenCalledTimes(2);
+  });
+
   test('a text-only model pages OCR text without receiving or reading pixels', async () => {
     const files = createFiles('unused');
     files.resolveAvailable.mockResolvedValue(

@@ -47,7 +47,9 @@ test('forwards sidebar presence, disabled state, and navigation callbacks to Acc
     onOpenSettingsSubpage: mockOpenSettingsSubpage,
     preferredAlign: 'start',
     source: 'sidebar',
+    subscribeTestID: 'sidebar-account-menu-subscribe',
     testID: 'sidebar-account-menu',
+    triggerVariant: 'dock',
   });
 
   mockPresence = 'open';

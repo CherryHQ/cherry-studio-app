@@ -1,7 +1,7 @@
 # Mermaid Diagram
 
 Displays complete Mermaid fences from Markdown as diagrams. The app's `MarkdownText` adapter passes
-`MermaidBlock` to CherryUI's `renderMermaid` slot; callers keep message content, storage and Agent
+`MermaidBlock` through CherryUI's `blockRenderers.mermaid` entry. Callers keep message content, storage and Agent
 behavior. Rendering uses the offline page in
 [`@cherrystudio/mermaid-webview`](../../../../packages/mermaid-webview/README.md).
 
@@ -21,6 +21,8 @@ measurement.
 
 A rendered diagram is displayed by a separate script-free WebView that only receives the SVG. The
 transcript therefore never parses SVG on the JavaScript thread or mounts a native view per shape.
+If a display loses its web process, it remounts once with the cached SVG. A second loss shows
+the original code block or the viewer's unavailable state, leaving other displays unaffected.
 
 Results are cached by source and theme, up to 48 entries and 8 MiB of SVG, and read synchronously
 on mount. Changing the theme renders the diagram again.

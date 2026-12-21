@@ -38,6 +38,18 @@
       "import": "./src/components/index.ts",
       "default": "./src/components/index.ts"
     },
+    "./materials": {
+      "types": "./src/materials/index.ts",
+      "react-native": "./src/materials/index.ts",
+      "import": "./src/materials/index.ts",
+      "default": "./src/materials/index.ts"
+    },
+    "./layout": {
+      "types": "./src/layout/index.ts",
+      "react-native": "./src/layout/index.ts",
+      "import": "./src/layout/index.ts",
+      "default": "./src/layout/index.ts"
+    },
     "./shell": {
       "types": "./src/shell.ts",
       "react-native": "./src/shell.ts",
@@ -62,6 +74,12 @@
       "import": "./src/markdown/index.ts",
       "default": "./src/markdown/index.ts"
     },
+    "./image-annotations": {
+      "types": "./src/image-annotations/index.ts",
+      "react-native": "./src/image-annotations/index.ts",
+      "import": "./src/image-annotations/index.ts",
+      "default": "./src/image-annotations/index.ts"
+    },
     "./utils": {
       "types": "./src/utils/index.ts",
       "react-native": "./src/utils/index.ts",
@@ -69,10 +87,10 @@
       "default": "./src/utils/index.ts"
     },
     "./motion": {
-      "types": "./src/motion.ts",
-      "react-native": "./src/motion.ts",
-      "import": "./src/motion.ts",
-      "default": "./src/motion.ts"
+      "types": "./src/motion/index.ts",
+      "react-native": "./src/motion/index.ts",
+      "import": "./src/motion/index.ts",
+      "default": "./src/motion/index.ts"
     },
     "./motion-preferences": {
       "types": "./src/motion-preferences.ts",
@@ -119,6 +137,7 @@
     "@magrinj/expo-quick-look": "*",
     "@react-native-community/slider": "*",
     "@react-native-masked-view/masked-view": "*",
+    "@shopify/flash-list": "*",
     "@shopify/react-native-skia": "*",
     "@swmansion/react-native-bottom-sheet": "*",
     "expo-blur": "*",
@@ -128,19 +147,24 @@
     "expo-image": "*",
     "expo-linear-gradient": "*",
     "expo-paste-input": "*",
+    "expo-status-bar": "*",
     "expo-widgets": "*",
-    "heroui-native": "*",
     "markdown-it": "*",
     "@cherrystudio/app-icons": "workspace:*",
+    "@cherrystudio/cherry-avatar": "*",
     "react": "*",
     "react-native": "*",
     "react-native-enriched-markdown": "*",
     "react-native-gesture-handler": "*",
     "react-native-keyboard-controller": "*",
     "react-native-nitro-modules": "*",
+    "react-native-nitro-theme-transition": "*",
     "react-native-reanimated": "*",
+    "react-native-reserved-regions": "*",
     "react-native-safe-area-context": "*",
+    "react-native-screens": "*",
     "react-native-streamdown": "*",
+    "react-native-webview": "*",
     "react-native-worklets": "*",
     "uniwind": "*",
     "react-native-svg": "*"

@@ -1,5 +1,16 @@
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
-import { Button, MarkdownText, MessagePart } from '@cherrystudio/ui/components';
+import {
+  Button,
+  Citation,
+  DocumentReader,
+  InlineMention,
+  MarkdownText,
+  MessagePart,
+  SessionHistory,
+  TaskCard,
+  TranscriptMarker,
+  Typography,
+} from '@cherrystudio/ui/components';
 import type { Meta, StoryObj } from '@storybook/react-native';
 import { View } from 'react-native';
 import { fn } from 'storybook/test';
@@ -103,5 +114,113 @@ export const DetailSections: Story = {
         </View>
       )}
     </MessagePartStoryFrame>
+  ),
+};
+
+export const SourceAndMentions: Story = {
+  render: () => (
+    <MessagePartStoryFrame>
+      {() => (
+        <MessagePart>
+          <Typography.Body>
+            Read <InlineMention>Notes</InlineMention> before opening this result.
+          </Typography.Body>
+          <Citation.Summary
+            icons={['A', 'B', 'C', 'D'].map((name) => (
+              <Citation.Icon key={name} siteName={name} faviconUrls={[]} />
+            ))}
+            label="4 sources"
+            onPress={onSourcePress}
+          />
+          <Citation
+            accessibilityLabel="1. Open Notes"
+            siteName="Notes"
+            title="Source details"
+            content="A short excerpt"
+            icon={<Citation.Icon siteName="Notes" faviconUrls={[]} />}
+            onPress={onSourcePress}
+          />
+        </MessagePart>
+      )}
+    </MessagePartStoryFrame>
+  ),
+};
+
+export const Tasks: Story = {
+  render: () => (
+    <MessagePartStoryFrame>
+      {() => (
+        <MessagePart>
+          <TranscriptMarker busy={false} inline={false} label="Context updated" showLabel={false} />
+          <TaskCard
+            title="Review"
+            state="attention"
+            notice="Approve a workspace"
+            status="Waiting"
+            metadata="Desktop · Builder · cherry-studio-app"
+            action={{ onPress: onSourcePress, accessibilityLabel: 'Review workspace' }}
+          />
+          <TaskCard title="Review" state="completed" status="Complete" metadata="Desktop" />
+          <TaskCard.AvatarDock
+            accessibilityLabel="Desktop tasks"
+            items={[
+              {
+                id: 'deploy',
+                state: 'attention',
+                accessibilityLabel: 'Review deploy',
+                onPress: onSourcePress,
+              },
+              {
+                id: 'audit',
+                state: 'running',
+                accessibilityLabel: 'Open audit',
+                onPress: onSourcePress,
+              },
+            ]}
+          />
+          <TaskCard.Operation>read_notes</TaskCard.Operation>
+          <TaskCard.Progress title="Read notes" status="Unavailable" failed />
+        </MessagePart>
+      )}
+    </MessagePartStoryFrame>
+  ),
+};
+
+export const InlineFile: Story = {
+  render: () => (
+    <MessagePartStoryFrame>
+      {() => (
+        <MessagePart>
+          <DocumentReader.Preview name="notes.txt" isCode={false} isStreaming text="A new note" />
+          <DocumentReader.Preview
+            name="config.ts"
+            isCode
+            isStreaming={false}
+            text={'const value = 2;\n'.repeat(82)}
+          />
+        </MessagePart>
+      )}
+    </MessagePartStoryFrame>
+  ),
+};
+
+export const ScheduledSessions: Story = {
+  render: () => (
+    <SessionHistory>
+      <SessionHistory.Group
+        title="Daily summary"
+        subtitle="Weekdays"
+        expanded
+        onToggle={onSourcePress}
+      >
+        <SessionHistory.Item title="Monday" selected timestamp="08:00" onPress={onSourcePress} />
+        <SessionHistory.Item
+          title="Sunday"
+          selected={false}
+          timestamp="08:00"
+          onPress={onSourcePress}
+        />
+      </SessionHistory.Group>
+    </SessionHistory>
   ),
 };

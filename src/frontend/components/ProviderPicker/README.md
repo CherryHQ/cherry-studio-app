@@ -2,7 +2,7 @@
 
 `ProviderPickerDrawer` owns the shared provider-selection sheet. It follows `ModelPickerDrawer`:
 `medium` initially, expanding to `full` when search is focused and retaining that height until
-dragged back via the top region or closed, shared `SearchField`, provider avatars,
+dragged back via the top region or closed, shared `SearchRow`, provider avatars,
 and the same identity-row spacing and selection mark.
 
 Callers supply provider identities, search text and results, selection,

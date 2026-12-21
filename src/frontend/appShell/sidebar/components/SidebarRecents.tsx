@@ -1,23 +1,44 @@
-import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
-import { ActionMenu, ContentState, type MenuItem, useToast } from '@cherrystudio/ui/components';
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Drawer,
+  type RenderDrawerViewport,
+  ContentState,
+  type MenuItem,
+  useToast,
+  Typography,
+} from '@cherrystudio/ui/components';
+import { useLoadingFeedback } from '@cherrystudio/ui/utils';
+import { type ReactNode, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
-import { Pressable } from 'react-native-gesture-handler';
 
 import { ConversationSourceBoundary } from '@/frontend/appShell/conversation';
+import { TeamCatalogOverlayProvider } from '@/frontend/appShell/conversation/team';
 import { useChatSource } from '@/frontend/appShell/navigation/chat';
 
+import { useSidebarPresence } from '../hooks/useSidebarPresence';
 import { useSidebarSelection, useSidebarSelectionSnapshot } from '../SidebarSelectionProvider';
-import type { RenderSidebarViewport } from './SidebarBranchScrollView';
 import { SidebarConversationList } from './SidebarConversationList';
 import { SidebarDesktopSource } from './SidebarDesktopSource';
 
 type SidebarRecentsProps = {
   navigationRow: ReactNode;
-  renderViewport: RenderSidebarViewport;
+  renderViewport: RenderDrawerViewport;
   registerEndReachedHandler: (handler?: () => void) => void;
 };
+
+function SidebarTeamCatalogOverlay({
+  loadSessions,
+  children,
+}: {
+  loadSessions: boolean;
+  children: ReactNode;
+}) {
+  const visible = useSidebarPresence() !== 'closed';
+  return (
+    <TeamCatalogOverlayProvider enabled={visible} loadSessions={loadSessions}>
+      {children}
+    </TeamCatalogOverlayProvider>
+  );
+}
 
 export function SidebarRecents({
   navigationRow,
@@ -29,13 +50,9 @@ export function SidebarRecents({
   const { toast } = useToast();
   const isSelecting = useSidebarSelectionSnapshot((state) => state.isSelecting);
   const isDeleting = useSidebarSelectionSnapshot((state) => state.isDeleting);
-  const loadingKey = `${source}:${remoteTarget.connectionId ?? ''}:${mode}`;
-  const [loadingFeedback, setLoadingFeedback] = useState<string>();
-  useEffect(() => {
-    const timer = setTimeout(() => setLoadingFeedback(loadingKey), 200);
-    return () => clearTimeout(timer);
-  }, [loadingKey]);
-  const showLoading = source === 'local' || loadingFeedback === loadingKey;
+  const loadingKey = `${source === 'remote' ? (remoteTarget.connectionId ?? '') : 'phone'}:${mode}`;
+  const loadingFeedback = useLoadingFeedback(loadingKey);
+  const showLoading = source === 'local' || loadingFeedback;
   const isSessionMode = mode === 'sessions';
   const modeLabel = t(isSessionMode ? 'navigation.sessions' : 'navigation.agents');
   const handleModeChange = useCallback(
@@ -66,24 +83,15 @@ export function SidebarRecents({
     [handleModeChange, isSessionMode, t],
   );
 
-  const modeTrigger = (
-    <View
+  const header = (
+    <Drawer.Mode
+      label={modeLabel}
+      items={menuItems}
+      disabled={isSelecting || isDeleting}
       accessibilityLabel={t('navigation.chooseSidebarView')}
-      accessibilityRole="button"
-      accessibilityState={{ disabled: isSelecting || isDeleting }}
-      className="min-h-10 flex-row items-center gap-1.5"
       testID="sidebar-recents-mode-toggle"
-    >
-      <Text className="text-muted-foreground text-sm">{modeLabel}</Text>
-      <ChevronDownIcon className="size-4 text-muted-foreground" />
-    </View>
+    />
   );
-  const header =
-    isSelecting || isDeleting ? (
-      modeTrigger
-    ) : (
-      <ActionMenu items={menuItems}>{modeTrigger}</ActionMenu>
-    );
   const content = (recentsHeader: ReactNode) => (
     <SidebarConversationList
       mode={mode}
@@ -112,9 +120,7 @@ export function SidebarRecents({
 
   // The whole break below the navigation rows, which add no trailing space of their own.
   const recentsHeader = (
-    <View className="flex-row items-center justify-between gap-2 px-5 pt-2 pb-1">
-      {isSelecting ? <SidebarSelectionHeader /> : header}
-    </View>
+    <Drawer.Heading>{isSelecting ? <SidebarSelectionHeader /> : header}</Drawer.Heading>
   );
   return (
     <ConversationSourceBoundary
@@ -125,20 +131,22 @@ export function SidebarRecents({
             {recentsHeader}
             {state === 'loading' ? (
               showLoading ? (
-                <View className="py-4">
+                <Drawer.Inset role="loading">
                   <ContentState.Loading title={t('session.list.loading')} />
-                </View>
+                </Drawer.Inset>
               ) : null
             ) : (
-              <View className="px-5 py-4">
+              <Drawer.Inset role="state">
                 <ContentState.Error title={t('session.list.loadFailed')} />
-              </View>
+              </Drawer.Inset>
             )}
           </>,
         )
       }
     >
-      {content(recentsHeader)}
+      <SidebarTeamCatalogOverlay loadSessions={mode === 'sessions'}>
+        {content(recentsHeader)}
+      </SidebarTeamCatalogOverlay>
     </ConversationSourceBoundary>
   );
 }
@@ -154,30 +162,21 @@ function SidebarSelectionHeader() {
 
   return (
     <>
-      <Text
-        className="min-w-0 flex-1 text-muted-foreground text-sm"
-        accessibilityLiveRegion="polite"
-      >
+      <Typography.Description fit="remaining" accessibilityLiveRegion="polite">
         {t('common.selection.count', { count: selectedCount })}
-      </Text>
-      <Pressable
+      </Typography.Description>
+      <Drawer.Button
         accessibilityRole="button"
         accessibilityState={{ disabled }}
         disabled={disabled}
-        hitSlop={4}
         onPress={selection.toggleAll}
-        style={({ pressed }) => ({
-          justifyContent: 'center',
-          maxWidth: '60%',
-          minHeight: 44,
-          opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
-        })}
+        variant="selection"
         testID="sidebar-select-all"
       >
-        <Text className="text-right text-sidebar-foreground text-sm">
+        <Drawer.Caption role="selection">
           {t(allSelected ? 'common.selection.deselectAll' : 'common.selection.selectAll')}
-        </Text>
-      </Pressable>
+        </Drawer.Caption>
+      </Drawer.Button>
     </>
   );
 }

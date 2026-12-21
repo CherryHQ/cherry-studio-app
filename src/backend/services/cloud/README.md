@@ -152,16 +152,17 @@ store account tokens and purchase references stay out of diagnostics and the pub
   writing a fabricated empty service address. Projection is serialized and generation-checked in its
   write transaction. Catalog and default-model adoption writes count as storage work. They wait for a backup or restore
   to release the write gate.
-- The `/v1/models` catalog may mark one model `is_default: true`. Only after an interactive
-  community sign-in (`justSignedIn: true`) whose catalog exposes a usable, free, not
-  quota-exhausted `is_default` model for `agent` use, `adoptCloudDefaultModel` writes
-  `agent.default_model_id` and updates the initial seeded Agent (`managedRemoteId IS NULL`,
-  earliest created) whenever **both** `agent.default_model_id` and that initial Agent's `model` are
-  unset and the CherryAI provider and projected model are enabled. Existing default-model or
-  initial-Agent model selections, deleted initial Agents, disabled CherryAI providers, enterprise
-  profiles, and cold-start session restorations are left unchanged. `feature.translate.model_id` and
-  `agent.session_naming.model_id` stay unchanged so unset values continue falling back to
-  `agent.default_model_id`.
+- The `/v1/models` catalog can mark defaults with `is_default: true`. For Agent use, Mobile
+  considers models that the account can use and whose quota is available. It prefers a non-free
+  default and falls back to a free default, preserving catalog order within each group. An
+  interactive community sign-in seeds `agent.default_model_id` and the initial seeded Agent
+  (earliest unmanaged Agent) when both are unset and the projected provider and model are enabled.
+  When the same account gains its first active paid entitlement in-session, Mobile updates each
+  of those defaults if it is unset or still points to a free CherryAI model. Third-party and
+  non-free selections are preserved. The first confirmed snapshot establishes the entitlement
+  baseline, so restoring an already-subscribed account at cold start does not change defaults.
+  A committed activation switch emits one model-name notification. Translation and Session
+  naming preferences continue to fall back to `agent.default_model_id` when unset.
 
 ## Cherry Relay admission
 

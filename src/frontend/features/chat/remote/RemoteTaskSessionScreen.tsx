@@ -1,7 +1,7 @@
 import { ContentState } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { ConversationSourceBoundary } from '@/frontend/appShell/conversation';
 import {
@@ -17,14 +17,13 @@ import { RemoteChatSession } from './RemoteChatScreen';
 export function RemoteTaskSessionScreen() {
   const params = useLocalSearchParams();
   const connectionId = getSingleRouteParam(params.connectionId);
-  const taskId = getSingleRouteParam(params.taskId);
   const sessionId = getSingleRouteParam(params.sessionId);
-  return connectionId && taskId && sessionId ? (
+  return connectionId && sessionId ? (
     <ConversationSourceBoundary
       source={{ kind: 'desktop', connectionId }}
       fallback={renderUnavailable}
     >
-      <TaskSession connectionId={connectionId} taskId={taskId} sessionId={sessionId} />
+      <TaskSession connectionId={connectionId} sessionId={sessionId} />
     </ConversationSourceBoundary>
   ) : (
     renderUnavailable('error')
@@ -39,7 +38,7 @@ function TaskSessionStatus({ state, retry }: { state: 'loading' | 'error'; retry
   const { t } = useTranslation();
   return (
     <ChatScreenFrame header={MainHeaderView}>
-      <View className="flex-1 justify-center px-8 py-16">
+      <StateRegion placement="fill">
         {state === 'loading' ? (
           <ContentState.Loading title={t('chat.history.loading')} />
         ) : (
@@ -51,22 +50,14 @@ function TaskSessionStatus({ state, retry }: { state: 'loading' | 'error'; retry
             }}
           />
         )}
-      </View>
+      </StateRegion>
     </ChatScreenFrame>
   );
 }
 
-function TaskSession({
-  connectionId,
-  taskId,
-  sessionId,
-}: {
-  connectionId: string;
-  taskId: string;
-  sessionId: string;
-}) {
+function TaskSession({ connectionId, sessionId }: { connectionId: string; sessionId: string }) {
   const source = useRemoteConversationSource();
-  const opened = useConversation({ source: source.ref, sessionId }, source, taskId);
+  const opened = useConversation({ source: source.ref, sessionId }, source);
   if (!opened.session)
     return <TaskSessionStatus state={opened.error ? 'error' : 'loading'} retry={opened.retry} />;
   return <RemoteChatSession target={{ connectionId, sessionId }} opened={opened} />;

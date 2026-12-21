@@ -7,12 +7,11 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import type { HistoryPosition, HistoryVersion } from '@/frontend/appShell/conversation/remote';
 
 import type { ChatTurnNavigator, ChatTurnPage } from '../chatTurns';
-import {
-  ChatTurnDirectory,
-  getFisheyeTickMetrics,
-  MAX_TRIGGER_TICKS,
-  resolveTurnDirectoryTickCount,
-} from '../components/ChatTurnDirectory';
+import { ChatTurnDirectory } from '../components/ChatTurnDirectory';
+
+jest.mock('uniwind', () => ({
+  useResolveClassNames: (classes: string) => (classes === 'p-1.5' ? { padding: 6 } : {}),
+}));
 
 const mockToastShow = jest.fn();
 const mockHaptic = jest.fn();
@@ -26,7 +25,7 @@ const mockTiming = jest.fn(
     return target;
   },
 );
-jest.mock('@cherrystudio/ui/motion', () => ({
+jest.mock('@test/cherry-ui/motion-tokens', () => ({
   duration: { base: 250, slow: 350 },
   easing: { overshoot: 'overshoot', settle: 'settle' },
 }));
@@ -50,7 +49,7 @@ jest.mock('@/frontend/appShell/navigation', () => ({
   useFocusedBackPress: () => undefined,
 }));
 
-jest.mock('@/frontend/hooks/useLayoutWidth', () => ({
+jest.mock('@test/cherry-ui/use-layout-width', () => ({
   useLayoutWidth: () => ({ onLayout: jest.fn(), width: 390 }),
 }));
 
@@ -61,18 +60,27 @@ jest.mock('react-native-keyboard-controller', () => ({
   }),
 }));
 
+jest.mock('@cherrystudio/ui/motion-preferences', () => ({
+  useLiveReducedMotion: () => mockReducedMotion,
+}));
 jest.mock('react-native-reanimated', () => {
   const { View } = jest.requireActual('react-native');
   return {
     __esModule: true,
     default: { View },
+    useAnimatedReaction: <T,>(prepare: () => T, react: (next: T, previous: T | null) => void) => {
+      const { useRef } = jest.requireActual<typeof import('react')>('react');
+      const previous = useRef<T | null>(null);
+      const next = prepare();
+      react(next, previous.current);
+      previous.current = next;
+    },
     useAnimatedStyle: (read: () => object) => read(),
     useSharedValue: (initial: number) => {
       const { useRef } = jest.requireActual<typeof import('react')>('react');
       return useRef(mockCreateSharedValue(initial)).current;
     },
-    useReducedMotion: () => mockReducedMotion,
-    ReduceMotion: { System: 'system' },
+    ReduceMotion: { Never: 'never' },
     Extrapolation: { CLAMP: 'clamp' },
     interpolate: (value: number, input: number[], output: number[]) => {
       const index = Math.max(
@@ -87,10 +95,26 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 
+jest.mock('@test/cherry-ui/background-press', () =>
+  jest.requireActual('@test/cherry-ui').forward('BackgroundPressExclusion'),
+);
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
+jest.mock('@test/cherry-ui/spinner', () =>
+  jest.requireActual('@test/cherry-ui').forward('Spinner'),
+);
+jest.mock('@test/cherry-ui/surface', () =>
+  jest.requireActual('@test/cherry-ui').forward('Surface'),
+);
+
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
   const { Pressable, View } = jest.requireActual('react-native');
   return {
+    TurnDirectory: jest.requireActual('@cherrystudio/ui/components').TurnDirectory,
+    useTurnDirectory: jest.requireActual('@cherrystudio/ui/components').useTurnDirectory,
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BackgroundPressExclusion: ({ children }: { children?: React.ReactNode }) =>
       React.createElement(View, null, children),
     Button: ({ children, ...props }: { children?: React.ReactNode }) =>
@@ -215,42 +239,6 @@ function findTurnRows(
   );
 }
 
-describe('getFisheyeTickMetrics', () => {
-  test('peaks at focused tick, tapers smoothly across neighbors, and clamps progress', () => {
-    const atBottom = Array.from({ length: 7 }, (_, i) => getFisheyeTickMetrics(1, i, 7));
-    expect(atBottom[6].width).toBeCloseTo(13);
-    expect(atBottom[5].width).toBeGreaterThan(atBottom[4].width);
-    expect(atBottom[5].opacity).toBeGreaterThan(atBottom[0].opacity);
-    expect(atBottom[6].scaleY).toBe(1);
-    expect(atBottom[0].width).toBeCloseTo(5.5);
-
-    const atMid = Array.from({ length: 7 }, (_, i) => getFisheyeTickMetrics(0.5, i, 7));
-    expect(atMid[3].width).toBeCloseTo(13);
-    expect(atMid[2].width).toBeCloseTo(atMid[4].width);
-    expect(atMid[0].width).toBeCloseTo(5.5);
-
-    expect(getFisheyeTickMetrics(-0.5, 0, 7).width).toBeCloseTo(13);
-    expect(getFisheyeTickMetrics(1.5, 6, 7).width).toBeCloseTo(13);
-  });
-});
-
-describe('resolveTurnDirectoryTickCount', () => {
-  test.each([
-    [undefined, MAX_TRIGGER_TICKS],
-    [Number.NaN, MAX_TRIGGER_TICKS],
-    [Number.POSITIVE_INFINITY, MAX_TRIGGER_TICKS],
-    [-1, 2],
-    [0, 2],
-    [1, 2],
-    [2, 2],
-    [4.9, 4],
-    [7, 7],
-    [10, 7],
-  ])('resolves %s turns to %s ticks', (turnCount, expected) => {
-    expect(resolveTurnDirectoryTickCount(turnCount)).toBe(expected);
-  });
-});
-
 describe('ChatTurnDirectory', () => {
   let queryClient: QueryClient;
   let renderer: ReactTestRenderer | undefined;
@@ -301,7 +289,7 @@ describe('ChatTurnDirectory', () => {
       if (!reduced)
         expect(mockTiming.mock.lastCall?.slice(0, 2)).toEqual([
           1,
-          { duration: 350, easing: 'overshoot', reduceMotion: 'system' },
+          { duration: 350, easing: 'overshoot', reduceMotion: 'never' },
         ]);
       expect(
         layer().findAll(
@@ -322,7 +310,7 @@ describe('ChatTurnDirectory', () => {
         {
           duration: 250,
           easing: 'settle',
-          reduceMotion: 'system',
+          reduceMotion: 'never',
         },
         expect.any(Function),
       );
@@ -480,10 +468,7 @@ describe('ChatTurnDirectory', () => {
     expect(list.props.recycleItems).toBe(true);
     expect(list.props.automaticallyAdjustsScrollIndicatorInsets).toBe(false);
     expect(list.props.contentContainerStyle).toEqual({
-      paddingTop: 6,
-      paddingBottom: 10,
-      paddingLeft: 8,
-      paddingRight: 12,
+      padding: 6,
     });
     expect(list.props.scrollIndicatorInsets).toEqual({ top: 4, bottom: 12, right: 0 });
 
@@ -568,6 +553,82 @@ describe('ChatTurnDirectory', () => {
     expect(renderer!.root.findByProps({ testID: 'chat-turn-directory-trigger' })).toBeDefined();
   });
 
+  test.each([
+    { totalCount: undefined, expected: ['1', '2'], headerCount: '2' },
+    { totalCount: 100, expected: ['99', '100'], headerCount: '100' },
+  ])(
+    'uses absolute remote turn numbers with a total of $totalCount',
+    async ({ totalCount, expected, headerCount }) => {
+      const revision = 'rev-1' as HistoryVersion;
+      const scrollProgress = mockCreateSharedValue(1);
+      const navigator: ChatTurnNavigator = {
+        ...createNavigator('remote:numbering'),
+        numbersFromLatest: true,
+        read: async (position): Promise<ChatTurnPage> =>
+          position
+            ? { items: [{ id: 'older', preview: 'Older question' }] }
+            : {
+                items: [
+                  { id: 'newest', preview: 'Newest question' },
+                  { id: 'previous', preview: 'Previous question' },
+                ],
+                ...(totalCount === undefined
+                  ? {}
+                  : { totalCount, next: { revision, cursor: 'older' } }),
+              },
+      };
+      act(() => {
+        renderer = create(
+          <QueryClientProvider client={queryClient}>
+            <ChatTurnDirectory
+              bottomAccessoryHeight={zeroAccessoryHeight}
+              contentBottomInset={16}
+              contentTopInset={96}
+              keyboardOffset={0}
+              navigator={navigator}
+              scrollProgress={scrollProgress}
+              scrollToMessage={jest.fn(async () => true)}
+            />
+          </QueryClientProvider>,
+        );
+      });
+      act(() => {
+        renderer!.root.findByProps({ testID: 'chat-turn-directory-trigger' }).props.onPress();
+      });
+      await act(settle);
+
+      const numbers = () =>
+        findTurnRows(renderer!).map((row) => row.findAllByType(Text)[0]!.props.children);
+      const visibleTotals = () =>
+        renderer!.root
+          .findByProps({ testID: 'chat-turn-directory' })
+          .findAllByType(Text)
+          .filter((node) => node.props.children === headerCount);
+      expect(numbers()).toEqual(expected);
+      // The total also appears on the newest row, so require a separate occurrence in the header.
+      expect(visibleTotals()).toHaveLength(2);
+
+      if (totalCount !== undefined) {
+        const list = renderer!.root.findByType(LegendList);
+        await act(async () => {
+          list.props.onLoad();
+          list.props.onScrollBeginDrag();
+          list.props.onScroll({
+            nativeEvent: { contentOffset: { y: 0 }, layoutMeasurement: { height: 152 } },
+          });
+          await settle();
+        });
+        expect(numbers()).toEqual(['98', ...expected]);
+        expect(visibleTotals()).toHaveLength(2);
+        await act(async () => {
+          findTurnRows(renderer!)[1]!.props.onPress();
+          await settle();
+        });
+        expect(scrollProgress.get()).toBeCloseTo(98 / 99);
+      }
+    },
+  );
+
   test('orders turns chronologically from top to bottom with dynamic height and remote prepend pagination', async () => {
     const localScrollProgress = mockCreateSharedValue(0.5);
     const localNavigator = createNavigator('local:ordered');
@@ -599,13 +660,13 @@ describe('ChatTurnDirectory', () => {
       data: true,
       shouldRestorePosition: expect.any(Function),
     });
-    expect(localList().props.style).toMatchObject({ height: 104, maxHeight: 300 });
+    expect(localList().props.style).toMatchObject({ height: 100, maxHeight: 300 });
 
     // Pre-onLoad measurements from LegendList before rows mount must not change list height.
     act(() => {
       localList().props.onContentSizeChange(300, 136);
     });
-    expect(localList().props.style).toMatchObject({ height: 104 });
+    expect(localList().props.style).toMatchObject({ height: 100 });
 
     // Once loaded, the buffered measurement is applied and taller content expands up to 300.
     act(() => {
@@ -697,7 +758,7 @@ describe('ChatTurnDirectory', () => {
     expect(remoteList().props.ListHeaderComponent).toBeUndefined();
     expect(remoteList().props.onStartReached).toBeUndefined();
     expect(remoteList().props.data[0]).toEqual({ kind: 'load-more' });
-    expect(remoteList().props.style).toMatchObject({ height: 152, maxHeight: 300 });
+    expect(remoteList().props.style).toMatchObject({ height: 148, maxHeight: 300 });
 
     const initialRemoteRows = findTurnRows(renderer!, 'chat.turns.rowFromLatest');
     expect(initialRemoteRows).toHaveLength(2);
@@ -716,7 +777,7 @@ describe('ChatTurnDirectory', () => {
       remoteList().props.onScroll({
         nativeEvent: {
           contentOffset: { y: 0 },
-          layoutMeasurement: { height: 152 },
+          layoutMeasurement: { height: 148 },
         },
       });
     });
@@ -793,18 +854,18 @@ describe('ChatTurnDirectory', () => {
       expect.any(AbortSignal),
     );
     expect(remoteList().props.data[0]).toMatchObject({ kind: 'turn' });
-    const paginatedRemoteRows = findTurnRows(renderer!, 'chat.turns.rowFromLatest');
+    const paginatedRemoteRows = findTurnRows(renderer!);
     expect(paginatedRemoteRows).toHaveLength(9);
     expect(paginatedRemoteRows[0]!.findAllByType(Text).map((node) => node.props.children)).toEqual([
-      '−9',
+      '1',
       'Older scrollable question',
     ]);
     expect(paginatedRemoteRows[1]!.findAllByType(Text).map((node) => node.props.children)).toEqual([
-      '−8',
+      '2',
       'Scrollable question 1',
     ]);
     expect(paginatedRemoteRows[8]!.findAllByType(Text).map((node) => node.props.children)).toEqual([
-      '−1',
+      '9',
       'Scrollable question 8',
     ]);
 
@@ -852,11 +913,11 @@ describe('ChatTurnDirectory', () => {
     });
     await act(settle);
 
-    expect(remoteList().props.style).toMatchObject({ height: 152, maxHeight: 300 });
+    expect(remoteList().props.style).toMatchObject({ height: 148, maxHeight: 300 });
     act(() => {
       remoteList().props.onContentSizeChange(300, 180);
     });
-    expect(remoteList().props.style).toMatchObject({ height: 152 });
+    expect(remoteList().props.style).toMatchObject({ height: 148 });
 
     await act(async () => {
       remoteList().props.onLoad();
@@ -870,5 +931,54 @@ describe('ChatTurnDirectory', () => {
     });
     expect(remoteList().props.style).toMatchObject({ height: 180 });
     expect(v2Read).not.toHaveBeenCalled();
+  });
+
+  test('renders scheduled task delivery turns with localized marker labels instead of noText', async () => {
+    const navigator: ChatTurnNavigator = {
+      scope: 'remote:scheduled',
+      queryKey: ['turns', 'remote:scheduled'],
+      read: jest.fn(async () => ({
+        items: [
+          {
+            id: 'turn-named',
+            preview: '',
+            scheduledTask: { name: 'Daily Digest' },
+          },
+          { id: 'turn-unnamed', preview: '', scheduledTask: {} },
+          { id: 'turn-empty', preview: '' },
+        ],
+      })),
+      jump: jest.fn(async () => 'restored' as const),
+    };
+
+    act(() => {
+      renderer = create(
+        <QueryClientProvider client={queryClient}>
+          <ChatTurnDirectory
+            bottomAccessoryHeight={zeroAccessoryHeight}
+            contentBottomInset={16}
+            contentTopInset={96}
+            keyboardOffset={0}
+            navigator={navigator}
+            scrollProgress={mockCreateSharedValue(1)}
+            scrollToMessage={jest.fn(async () => true)}
+          />
+        </QueryClientProvider>,
+      );
+    });
+
+    act(() => {
+      renderer!.root.findByProps({ testID: 'chat-turn-directory-trigger' }).props.onPress();
+    });
+    await act(settle);
+
+    const previews = findTurnRows(renderer!).map(
+      (row) => row.findAllByType(Text)[1]!.props.children,
+    );
+    expect(previews).toEqual([
+      'chat.turns.noText',
+      'chat.scheduledTaskMarker.unnamed',
+      'chat.scheduledTaskMarker.named',
+    ]);
   });
 });

@@ -277,6 +277,22 @@ describe('ProviderService', () => {
     expect(tx.delete).toHaveBeenCalledTimes(1);
   });
 
+  test('session affinity survives other calls and reordering, but never uses a disabled key', async () => {
+    const keys = [apiKey('a', 'key-a'), apiKey('b', 'key-b'), apiKey('c', 'key-c')];
+    const service = await createRotationService(keys);
+    const select = async () =>
+      (await service.resolveApiKey('custom-provider', undefined, { affinityKey: 'session' })).value;
+    const initial = await select();
+    expect(await select()).toBe(initial);
+    await expect(service.getRotatedApiKey('custom-provider')).resolves.toBe('key-a');
+    keys.reverse();
+    expect(await select()).toBe(initial);
+    keys.find((key) => key.key === initial)!.isEnabled = false;
+    const next = await select();
+    expect(next).not.toBe(initial);
+    expect(await select()).toBe(next);
+  });
+
   test('rotates enabled API keys round-robin', async () => {
     const service = await createRotationService([
       apiKey('a', 'key-a'),
@@ -435,6 +451,52 @@ describe('ProviderService', () => {
     await expect((await createService(canonicalTx)).delete('canonical')).resolves.toBeUndefined();
     expect(canonicalTx.delete).toHaveBeenCalledTimes(1);
   });
+
+  test('maps, normalizes, and validates provider logoKey', async () => {
+    const existingRow = createProviderRow(
+      {},
+      { logoKey: 'icon:openai', name: 'Custom provider', providerId: 'custom-provider' },
+    );
+    const readService = await createReadService(
+      {},
+      jest.fn(async () => [sqliteProviderRow(existingRow)]),
+    );
+    await expect(readService.list()).resolves.toEqual([
+      expect.objectContaining({ id: 'custom-provider', logoKey: 'icon:openai' }),
+    ]);
+
+    let updatedValues: Partial<UserProviderRow> | undefined;
+    const tx = {
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            limit: async () => [existingRow],
+          }),
+        }),
+      }),
+      update: () => ({
+        set: (values: Partial<UserProviderRow>) => {
+          updatedValues = values;
+          return {
+            where: () => ({
+              returning: async () => [{ ...existingRow, ...values }],
+            }),
+          };
+        },
+      }),
+    };
+
+    const writeService = await createService(tx);
+    const updated = await writeService.update('custom-provider', { logoKey: ' icon:anthropic ' });
+    expect(updatedValues?.logoKey).toBe('icon:anthropic');
+    expect(updated.logoKey).toBe('icon:anthropic');
+
+    await expect(
+      writeService.update('custom-provider', { logoKey: 'invalid-logo' }),
+    ).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+    });
+  });
 });
 
 /**
@@ -449,29 +511,26 @@ async function createReadService(
 ): Promise<ProviderService> {
   const sqliteReader = { getAllAsync };
   await installTestHost({
-    ProviderCatalogRuntime: { ensureReady: async () => {} },
     CacheService: createCacheService(),
     DbService: {
-      getDb: () => db,
       getSqlite: () => sqliteReader,
       withRead: async <T>(callback: (reader: typeof sqliteReader) => Promise<T>) =>
         callback(sqliteReader),
       withReadDb: async <T>(callback: (database: object) => Promise<T>) => callback(db),
     } as unknown as DbService,
   });
-  return new ProviderService();
+  return new ProviderService(async () => {});
 }
 
 async function createService(tx: object): Promise<ProviderService> {
   await installTestHost({
     CacheService: createCacheService(),
     DbService: {
-      getDb: () => ({}),
       withReadDb: async <T>(callback: (database: object) => Promise<T>) => callback({}),
       withWriteTx: async (callback: (transaction: object) => Promise<unknown>) => callback(tx),
     } as unknown as DbService,
   });
-  return new ProviderService();
+  return new ProviderService(async () => {});
 }
 
 function apiKey(id: string, key: string, isEnabled = true): ApiKeyEntry {
@@ -497,13 +556,12 @@ async function createRotationService(
   await installTestHost({
     CacheService: cacheService,
     DbService: {
-      getDb: () => db,
       withReadDb: async <T>(callback: (database: typeof db) => Promise<T>) => callback(db),
       withWriteTx: async (callback: (transaction: object) => Promise<unknown>) =>
         callback(writeTransaction ?? {}),
     } as unknown as DbService,
   });
-  return new ProviderService();
+  return new ProviderService(async () => {});
 }
 
 function createCacheService(): CacheService {

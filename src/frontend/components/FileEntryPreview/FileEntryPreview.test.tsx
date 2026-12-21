@@ -11,10 +11,18 @@ const mockSkeleton = jest.fn((_props: Record<string, unknown>) => null);
 const mockUseResolvedFile = jest.fn();
 const mockFileEntryImage = jest.fn((_props: Record<string, unknown>) => null);
 
+jest.mock('../../../../packages/ui/src/components/skeleton', () => ({
+  Skeleton: (props: Record<string, unknown>) => mockSkeleton(props),
+}));
+jest.mock('uniwind', () => ({ withUniwind: (component: unknown) => component }));
+jest.mock('expo-image', () => ({ Image: () => null }));
 jest.mock('@cherrystudio/ui/components', () => ({
+  FilePlaceholder: jest.requireActual('@cherrystudio/ui/components').FilePlaceholder,
+  AttachmentImage: jest.requireActual('@cherrystudio/ui/components').AttachmentImage,
+
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   FileAttachmentPreview: (props: Record<string, unknown>) => mockFileAttachmentPreview(props),
   FilePreview: (props: Record<string, unknown>) => mockFilePreview(props),
-  Skeleton: (props: Record<string, unknown>) => mockSkeleton(props),
 }));
 jest.mock('./FileEntryImage', () => ({
   FileEntryImage: (props: Record<string, unknown>) => mockFileEntryImage(props),
@@ -113,7 +121,11 @@ describe('FileEntryPreview', () => {
     expect(mockFileAttachmentPreview).toHaveBeenCalledWith(
       expect.objectContaining({
         categoryLabel: 'filePreview.document',
-        file: expect.objectContaining({ id: entry.id, uri: 'file:///documents/image.png' }),
+        file: expect.objectContaining({
+          id: entry.id,
+          kind: 'markdown',
+          uri: 'file:///documents/image.png',
+        }),
         labels: {
           openWith: 'filePreview.openWith',
           unavailable: 'filePreview.unavailable',

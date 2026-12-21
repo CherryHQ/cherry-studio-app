@@ -22,6 +22,7 @@ import {
   CLOUD_PROVIDER_ID,
   CloudAccessError,
   CloudAccountSchema,
+  type CloudAccountClosureTarget,
   type CloudAlipayCreatePurchaseInput,
   type CloudAlipayPurchase,
   CloudAlipayPurchaseEnvelopeSchema,
@@ -31,7 +32,9 @@ import {
   CloudBillingMethodsSchema,
   type CloudBillingMethodsState,
   CloudModelCatalogSchema,
+  type CloudPlans,
   CloudPlansSchema,
+  CloudPublicPlansSchema,
   CloudStoreAccountSchema,
   CloudStorePurchaseSchema,
   CloudWebCheckoutSessionSchema,
@@ -41,10 +44,12 @@ import {
   type CloudWechatQuote,
   CloudWechatQuoteSchema,
   cloudModelUnavailable,
+  getActiveCloudEntitlements,
   isCloudAmdModel,
   isCloudModelListed,
   resolveCloudDefaultModelId,
   supportsCloudModelUse,
+  type CloudDefaultModelSwitch,
   type CloudDistributionChannel,
   type CloudModelUse,
   type CloudModule,
@@ -58,6 +63,7 @@ import {
 } from '@/shared/contracts/cloud';
 import { RelayAdmissionError } from '@/shared/contracts/relayAdmission';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
+import { createUniqueModelId, type UniqueModelId } from '@/shared/data/types/model';
 import { readGatewayRequestId } from '@/shared/utils/providerDiagnostics';
 import { safeParseJson } from '@/shared/utils/safeParseJson';
 
@@ -83,6 +89,7 @@ import { projectCloudModels } from './projectCloudModels';
 const cloudRuntimeLogger = loggerService.withContext('CloudRuntime');
 
 const MODEL_CATALOG_PATH = '/v1/models?limit=1000&catalog=full';
+const PUBLIC_PLANS_PATH = '/api/v1/public/plans';
 const MODEL_RESPONSE_HEADERS_TIMEOUT_MS = 60_000;
 const BILLING_METHODS_PATH = '/api/v1/account/billing/methods';
 const ALIPAY_QUOTE_PATH = '/api/v1/account/billing/alipay/quote';
@@ -90,6 +97,9 @@ const ALIPAY_PURCHASES_PATH = '/api/v1/account/billing/alipay/purchases';
 const WECHAT_QUOTE_PATH = '/api/v1/account/billing/wechat/quote';
 const WECHAT_PURCHASES_PATH = '/api/v1/account/billing/wechat/purchases';
 const BILLING_METHODS_STALE_MS = 30_000;
+const ACCOUNT_PATH = '/api/v1/account';
+const WEB_ACCOUNT_CONFIG_PATH = '/api/v1/web-account/config';
+const AccountClosureConfigSchema = z.object({ account_closure: z.literal(true) });
 
 const EMPTY: CloudState = {
   phase: 'signed_out',
@@ -118,6 +128,7 @@ type CloudServiceConfig = z.infer<typeof CloudServiceConfigSchema>;
 export class CloudRuntime extends BaseService implements CloudModule {
   private snapshot = EMPTY;
   private readonly changes = new Emitter<void>();
+  private readonly defaultModelSwitches = new Emitter<CloudDefaultModelSwitch>();
   private readonly relayAccessChanges = new Emitter<void>();
   private source: CloudIdentitySource | undefined;
   private configuration: CloudServiceConfig | undefined;
@@ -125,10 +136,13 @@ export class CloudRuntime extends BaseService implements CloudModule {
   private distributionChannel: CloudDistributionChannel | null = null;
   private identityKey: string | null = null;
   private pendingDefaultAdoption = false;
+  private pendingPlanActivationAdoption = false;
+  private hadActivePaidEntitlement: boolean | undefined;
   private lifetime = new AbortController();
   private session: CloudSession | undefined;
   private device: Promise<CloudDevice> | undefined;
   private refreshing: Promise<void> | undefined;
+  private checkingAccountClosure: Promise<boolean> | undefined;
   private guestOrigin: string | undefined;
   private guestRetryUntil = 0;
   private loadingPlans: Promise<void> | undefined;
@@ -180,6 +194,11 @@ export class CloudRuntime extends BaseService implements CloudModule {
     return () => subscription.dispose();
   };
 
+  readonly subscribeDefaultModelSwitch = (listener: (model: CloudDefaultModelSwitch) => void) => {
+    const subscription = this.defaultModelSwitches.event(listener);
+    return () => subscription.dispose();
+  };
+
   readonly subscribeRelayAccess = (listener: () => void): (() => void) => {
     const subscription = this.relayAccessChanges.event(listener);
     return () => subscription.dispose();
@@ -192,7 +211,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
     this.changeIdentity();
     if (!this.identityKey) {
       // Disable a previously persisted catalog on a signed-out cold start.
-      this.project([], this.lifetime.signal);
+      void this.project([], this.lifetime.signal);
       void this.refreshState('background').catch(() => {});
     }
     this.relayAccessChanges.fire();
@@ -201,9 +220,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
   private changeIdentity(): void {
     if (this.stopped) return;
     const identity = this.source?.getIdentity();
-    const key = identity
-      ? JSON.stringify([identity.key, identity.apiOrigin, this.distributionChannel])
-      : null;
+    const key = identity ? this.getIdentityKey(identity) : null;
     if (key === this.identityKey) return;
     this.lifetime.abort();
     void this.session?.revoke().catch(() => {});
@@ -218,10 +235,13 @@ export class CloudRuntime extends BaseService implements CloudModule {
         .error('Cloud services are not configured correctly');
     this.identityKey = key;
     this.pendingDefaultAdoption = Boolean(identity?.justSignedIn);
+    this.pendingPlanActivationAdoption = false;
+    this.hadActivePaidEntitlement = undefined;
     this.pendingBillingRefresh = Boolean(
       identity?.justSignedIn || this.distributionChannel === 'production-google-play',
     );
     this.refreshing = undefined;
+    this.checkingAccountClosure = undefined;
     this.loadingPlans = undefined;
     this.loadingBillingMethods = undefined;
     this.billingRefreshedAt = 0;
@@ -236,17 +256,88 @@ export class CloudRuntime extends BaseService implements CloudModule {
         ? {
             ...EMPTY,
             phase: 'loading',
-            ...(this.configuration && { apiOrigin: this.configuration.apiOrigin }),
+            ...(this.configuration && {
+              apiOrigin: this.configuration.apiOrigin,
+              ...(identity?.region === 'CN' && {
+                accountClosure: {
+                  target: { apiOrigin: this.configuration.apiOrigin },
+                  enabled: false,
+                },
+              }),
+            }),
             distributionChannel: this.distributionChannel,
             billing: { phase: 'idle' },
           }
         : this.emptyState(),
     );
-    this.project([], this.lifetime.signal);
+    void this.project([], this.lifetime.signal);
     // Restore once when the cold-start account becomes available; repeated identity notifications
     // keep the same key. A newly signed-in account must load its own state as well.
     void this.refreshState('background').catch(() => {});
     this.relayAccessChanges.fire();
+  }
+
+  private getIdentityKey(identity: CloudIdentity): string {
+    return JSON.stringify([
+      identity.key,
+      identity.apiOrigin,
+      identity.region,
+      this.distributionChannel,
+    ]);
+  }
+
+  private getAccountClosureIdentity(target: CloudAccountClosureTarget): CloudIdentity | undefined {
+    if (
+      !this.started ||
+      this.stopped ||
+      this.snapshot.accountClosure?.target !== target ||
+      this.configuration?.apiOrigin !== target.apiOrigin
+    )
+      return;
+    const identity = this.source?.getIdentity();
+    if (identity?.region === 'CN' && this.getIdentityKey(identity) === this.identityKey)
+      return identity;
+  }
+
+  readonly refreshAccountClosure: CloudModule['refreshAccountClosure'] = (target) => {
+    if (!this.getAccountClosureIdentity(target)) return Promise.resolve(false);
+    if (this.checkingAccountClosure) return this.checkingAccountClosure;
+    const { signal } = this.lifetime;
+    const attempt = this.loadAccountClosure(target, signal).finally(() => {
+      if (this.checkingAccountClosure === attempt) this.checkingAccountClosure = undefined;
+    });
+    this.checkingAccountClosure = attempt;
+    return attempt;
+  };
+
+  private async loadAccountClosure(
+    target: CloudAccountClosureTarget,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    const http = createHttpClient({
+      baseUrl: target.apiOrigin,
+      serviceName: 'CloudRuntime',
+      operation: 'cloud.accountClosureConfig',
+      timeoutMs: 10_000,
+    });
+    const enabled = await http
+      .request({
+        method: 'GET',
+        path: WEB_ACCOUNT_CONFIG_PATH,
+        credentials: 'omit',
+        redirect: 'error',
+        headers: { 'cache-control': 'no-cache, no-store' },
+        maxResponseBytes: 32 * 1024,
+        signal,
+      })
+      .then(
+        ({ data }) => AccountClosureConfigSchema.safeParse(data).success,
+        () => false,
+      );
+    if (signal.aborted || !this.getAccountClosureIdentity(target)) return false;
+    if (enabled !== this.snapshot.accountClosure?.enabled)
+      this.publish({ ...this.snapshot, accountClosure: { target, enabled } });
+    return enabled;
   }
 
   readonly refresh: CloudModule['refresh'] = (mode = 'manual') => {
@@ -706,8 +797,10 @@ export class CloudRuntime extends BaseService implements CloudModule {
       this.publish({
         ...this.emptyState(),
         guestCatalog: 'loading',
+        plans: this.snapshot.plans,
         isRefreshing: this.snapshot.isRefreshing,
       });
+    let resolvedPlans: CloudPlans | null = this.snapshot.plans;
     try {
       if (this.guestRetryUntil > Date.now())
         throw new CloudGatewayRequestError(429, 'RATE_LIMITED');
@@ -717,27 +810,55 @@ export class CloudRuntime extends BaseService implements CloudModule {
       if (!config.success) throw new CloudAccessError('unavailable');
       const origin = config.data.apiOrigin;
       const path = MODEL_CATALOG_PATH;
-      const headers = await cloudClientSignatureHeaders('GET', path, '');
+      let headers: Record<string, string> | undefined;
+      try {
+        const candidate = await cloudClientSignatureHeaders('GET', path, '');
+        if (candidate['X-Signature']) headers = candidate;
+      } catch {
+        headers = undefined;
+      }
       signal.throwIfAborted();
-      if (!headers['X-Signature']) throw new CloudAccessError('unavailable');
       const http = createHttpClient({
         serviceName: 'CloudRuntime',
         operation: 'cloud.guestCatalog',
         baseUrl: origin,
         timeoutMs: 20_000,
       });
-      const { data } = await http.request({
+      const catalogPromise = headers
+        ? http.request({
+            method: 'GET',
+            path,
+            headers,
+            signal,
+            credentials: 'omit',
+            redirect: 'error',
+            maxResponseBytes: 2 * 1024 * 1024,
+          })
+        : Promise.reject(new CloudAccessError('unavailable'));
+      const plansPromise = http.request({
         method: 'GET',
-        path,
-        headers,
+        path: PUBLIC_PLANS_PATH,
+        headers: { Accept: 'application/json' },
         signal,
         credentials: 'omit',
         redirect: 'error',
-        maxResponseBytes: 2 * 1024 * 1024,
+        maxResponseBytes: 1024 * 1024,
       });
+      const [catalogResult, plansResult] = await Promise.allSettled([catalogPromise, plansPromise]);
       signal.throwIfAborted();
-      const { data: models } = CloudModelCatalogSchema.parse(data);
-      const next: CloudState = { ...this.emptyState(), guestCatalog: 'ready', models };
+      const parsedPlans =
+        plansResult.status === 'fulfilled'
+          ? CloudPublicPlansSchema.safeParse(plansResult.value.data)
+          : undefined;
+      resolvedPlans = parsedPlans?.success ? parsedPlans.data : this.snapshot.plans;
+      if (catalogResult.status === 'rejected') throw catalogResult.reason;
+      const { data: models } = CloudModelCatalogSchema.parse(catalogResult.value.data);
+      const next: CloudState = {
+        ...this.emptyState(),
+        guestCatalog: 'ready',
+        models,
+        plans: resolvedPlans,
+      };
       await this.project(
         models.filter((model) => isCloudModelListed(next, model.id)),
         signal,
@@ -756,12 +877,12 @@ export class CloudRuntime extends BaseService implements CloudModule {
         this.snapshot.guestCatalog === 'ready' &&
         this.guestOrigin
       ) {
-        this.publish({ ...this.snapshot, isRefreshing: false });
+        this.publish({ ...this.snapshot, isRefreshing: false, plans: resolvedPlans });
         throw error;
       }
       this.guestOrigin = undefined;
       this.modelRefreshedAt = 0;
-      this.publish({ ...this.emptyState(), guestCatalog: 'error' });
+      this.publish({ ...this.emptyState(), guestCatalog: 'error', plans: resolvedPlans });
       await this.project([], signal);
       throw error;
     }
@@ -953,7 +1074,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
     const session = await this.getSession(this.source, identity, configuration.apiOrigin, signal);
     const quotaRevision = this.quotaRevision;
     const [accountRead, catalogRead] = await Promise.allSettled([
-      session.get('/api/v1/account'),
+      session.get(ACCOUNT_PATH),
       session.get(MODEL_CATALOG_PATH),
     ]);
     signal.throwIfAborted();
@@ -988,12 +1109,45 @@ export class CloudRuntime extends BaseService implements CloudModule {
     const entitledModels = models.filter((model) => isCloudModelListed(next, model.id));
     await this.project(entitledModels, signal);
     signal.throwIfAborted();
-    if (this.pendingDefaultAdoption) {
-      const defaultModelId = resolveCloudDefaultModelId(next, checkedAt);
-      this.pendingDefaultAdoption = false;
-      if (defaultModelId) await this.adoptDefaultModel(defaultModelId, signal);
-      signal.throwIfAborted();
+    const adoptionTime = Date.now();
+    const hasActivePaidEntitlement = getActiveCloudEntitlements(next, adoptionTime).length > 0;
+    if (!hasActivePaidEntitlement) {
+      this.pendingPlanActivationAdoption = false;
+    } else if (this.hadActivePaidEntitlement === false) {
+      this.pendingPlanActivationAdoption = true;
     }
+    let switchedModel: CloudDefaultModelSwitch | undefined;
+    const shouldAdoptActivation = this.pendingPlanActivationAdoption;
+    const shouldAdoptSignIn = this.pendingDefaultAdoption;
+    if (shouldAdoptSignIn || shouldAdoptActivation) {
+      if (shouldAdoptSignIn) this.pendingDefaultAdoption = false;
+      const defaultModelId = resolveCloudDefaultModelId(next, adoptionTime);
+      const defaultModel = defaultModelId
+        ? models.find((model) => model.id === defaultModelId)
+        : undefined;
+      if (shouldAdoptActivation) {
+        if (defaultModel && !defaultModel.is_free) {
+          this.pendingPlanActivationAdoption = false;
+          const freeModelIds = new Set(
+            models
+              .filter((model) => model.is_free)
+              .map((model) => createUniqueModelId(CLOUD_PROVIDER_ID, model.id)),
+          );
+          const adopted = await this.adoptDefaultModel(defaultModel.id, signal, freeModelIds);
+          signal.throwIfAborted();
+          if (adopted) {
+            switchedModel = {
+              modelId: defaultModel.id,
+              modelName: defaultModel.display_name ?? defaultModel.id,
+            };
+          }
+        }
+      } else if (defaultModel) {
+        await this.adoptDefaultModel(defaultModel.id, signal);
+        signal.throwIfAborted();
+      }
+    }
+    this.hadActivePaidEntitlement = hasActivePaidEntitlement;
     this.modelRefreshedAt = checkedAt;
     this.refreshedQuotaRevision = quotaRevision;
     this.publish({
@@ -1001,8 +1155,10 @@ export class CloudRuntime extends BaseService implements CloudModule {
       plans: this.snapshot.plans,
       amd: this.snapshot.amd,
       distributionChannel: this.snapshot.distributionChannel,
+      accountClosure: this.snapshot.accountClosure,
       billing: this.snapshot.billing,
     });
+    if (switchedModel && !signal.aborted) this.defaultModelSwitches.fire(switchedModel);
   }
 
   /** Plan descriptions and sidebar metadata can load after account and model admission. */
@@ -1297,6 +1453,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
             `/providers/${CLOUD_PROVIDER_ID}`,
             '/models',
             ...ids.map((id) => `/models/${id}`),
+            ...(ids.length > 0 ? ['/agents'] : []),
           ]);
         } finally {
           this.writingCatalog = false;
@@ -1308,7 +1465,11 @@ export class CloudRuntime extends BaseService implements CloudModule {
     return work;
   }
 
-  private adoptDefaultModel(modelId: string, signal: AbortSignal): Promise<void> {
+  private adoptDefaultModel(
+    modelId: string,
+    signal: AbortSignal,
+    activationFreeModelIds?: ReadonlySet<UniqueModelId>,
+  ): Promise<boolean> {
     const assertWritable = () => {
       signal.throwIfAborted();
       storageMutationGate.assertWritable();
@@ -1321,22 +1482,26 @@ export class CloudRuntime extends BaseService implements CloudModule {
         signal.throwIfAborted();
         this.writingCatalog = true;
         try {
-          await adoptCloudDefaultModel(
+          return await adoptCloudDefaultModel(
             { db: this.db, preference: this.preference },
             modelId,
             assertWritable,
+            activationFreeModelIds,
           );
         } catch (error) {
           signal.throwIfAborted();
           loggerService
             .withContext('CloudRuntime')
             .warn('Could not adopt the Cherry Cloud default model', error as Error);
+          return false;
         } finally {
           this.writingCatalog = false;
         }
       });
-    this.projection = work;
-    void work.catch(() => {});
+    this.projection = work.then(
+      () => {},
+      () => {},
+    );
     return work;
   }
 

@@ -4,7 +4,9 @@ import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { DbService } from '@/backend/data/db/DbService';
 import {
   agentTable,
+  appStateTable,
   DEFAULT_PREFERENCE_SCOPE,
+  INITIAL_AGENT_RETIRED_KEY,
   monotonicUpdateTimestamp,
   preferenceTable,
   userModelTable,
@@ -13,7 +15,7 @@ import {
 import type { PreferenceService } from '@/backend/data/PreferenceService';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
-import { createUniqueModelId } from '@/shared/data/types/model';
+import { createUniqueModelId, type UniqueModelId } from '@/shared/data/types/model';
 
 export type AdoptCloudDefaultModelDependencies = {
   db: DbService;
@@ -27,20 +29,24 @@ function hasConfiguredModelId(value: unknown): boolean {
 }
 
 /**
- * Adopts the catalog's default Cloud model into `agent.default_model_id` and the initial
- * seeded Agent after sign-in whenever both have no model selected.
+ * Sign-in seeds both empty defaults. Plan activation can replace either default
+ * if it is empty or still points to a free Cloud model.
  */
 export async function adoptCloudDefaultModel(
   { db, preference }: AdoptCloudDefaultModelDependencies,
   modelId: string,
   assertCurrent: () => void,
+  activationFreeModelIds?: ReadonlySet<UniqueModelId>,
 ): Promise<boolean> {
   assertCurrent();
   if (isEnterpriseProfile()) return false;
-  if (hasConfiguredModelId(preference.readCached('agent.default_model_id'))) return false;
+  const cachedDefault = preference.readCached('agent.default_model_id');
+  const canReplace = (value: unknown) =>
+    !hasConfiguredModelId(value) || activationFreeModelIds?.has(value as UniqueModelId) === true;
+  if (!activationFreeModelIds && !canReplace(cachedDefault)) return false;
 
   const uniqueModelId = createUniqueModelId(CLOUD_PROVIDER_ID, modelId);
-  let outcome: { agentId: string; publishPreference: () => void } | null;
+  let outcome: { agentId?: string; publishPreference?: () => void } | null;
   try {
     outcome = await db.withWriteTx(async (tx) => {
       assertCurrent();
@@ -73,47 +79,54 @@ export async function adoptCloudDefaultModel(
           ),
         )
         .limit(1);
-      if (hasConfiguredModelId(storedDefault?.value)) return null;
 
-      const [initialAgent] = await tx
-        .select({
-          id: agentTable.id,
-          model: agentTable.model,
-          deletedAt: agentTable.deletedAt,
-        })
-        .from(agentTable)
-        .where(isNull(agentTable.managedRemoteId))
-        .orderBy(asc(agentTable.createdAt), asc(agentTable.id))
+      const [retiredInitial] = await tx
+        .select({ key: appStateTable.key })
+        .from(appStateTable)
+        .where(eq(appStateTable.key, INITIAL_AGENT_RETIRED_KEY))
         .limit(1);
-      if (
-        !initialAgent ||
-        initialAgent.deletedAt !== null ||
-        hasConfiguredModelId(initialAgent.model)
-      ) {
-        return null;
+      const [initialAgent] = retiredInitial
+        ? []
+        : await tx
+            .select({
+              id: agentTable.id,
+              model: agentTable.model,
+              deletedAt: agentTable.deletedAt,
+            })
+            .from(agentTable)
+            .where(isNull(agentTable.managedRemoteId))
+            .orderBy(asc(agentTable.createdAt), asc(agentTable.id))
+            .limit(1);
+      const updateDefault =
+        canReplace(cachedDefault) &&
+        canReplace(storedDefault?.value) &&
+        storedDefault?.value !== uniqueModelId;
+      const updateAgent =
+        initialAgent?.deletedAt === null &&
+        canReplace(initialAgent.model) &&
+        initialAgent.model !== uniqueModelId;
+
+      if (!activationFreeModelIds && (!updateDefault || !updateAgent)) return null;
+      if (!updateDefault && !updateAgent) return null;
+
+      if (updateAgent) {
+        await tx
+          .update(agentTable)
+          .set({
+            model: uniqueModelId,
+            updatedAt: monotonicUpdateTimestamp(agentTable.updatedAt),
+          })
+          .where(eq(agentTable.id, initialAgent.id));
       }
-
-      if (hasConfiguredModelId(preference.readCached('agent.default_model_id'))) return null;
-
-      await tx
-        .update(agentTable)
-        .set({
-          model: uniqueModelId,
-          updatedAt: monotonicUpdateTimestamp(agentTable.updatedAt),
-        })
-        .where(eq(agentTable.id, initialAgent.id));
-
-      const publishPreference = await preference.writeInTx(
-        tx,
-        'agent.default_model_id',
-        uniqueModelId,
-      );
+      const publishPreference = updateDefault
+        ? await preference.writeInTx(tx, 'agent.default_model_id', uniqueModelId)
+        : undefined;
 
       assertCurrent();
-      if (hasConfiguredModelId(preference.readCached('agent.default_model_id'))) {
+      if (updateDefault && preference.readCached('agent.default_model_id') !== cachedDefault) {
         throw new AdoptionConflictError();
       }
-      return { agentId: initialAgent.id, publishPreference };
+      return { agentId: updateAgent ? initialAgent.id : undefined, publishPreference };
     });
   } catch (error) {
     if (error instanceof AdoptionConflictError) return false;
@@ -121,7 +134,7 @@ export async function adoptCloudDefaultModel(
   }
 
   if (!outcome) return false;
-  outcome.publishPreference();
-  publishDataApiChanges(['/agents', `/agents/${outcome.agentId}`]);
+  outcome.publishPreference?.();
+  if (outcome.agentId) publishDataApiChanges(['/agents', `/agents/${outcome.agentId}`]);
   return true;
 }

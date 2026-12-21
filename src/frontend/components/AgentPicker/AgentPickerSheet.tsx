@@ -1,17 +1,24 @@
-import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import PlusIcon from '@cherrystudio/app-icons/icons/plus';
-import SquarePenIcon from '@cherrystudio/app-icons/icons/square-pen';
-import { BottomSheet, Button, ContentState } from '@cherrystudio/ui/components';
-import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import {
+  BottomSheet,
+  Button,
+  ContentState,
+  Picker,
+  IdentityChoice,
+  Glyph,
+} from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
+import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Text, View } from 'react-native';
 
-import type { AgentSummary } from '@/frontend/appShell/conversation';
+import type { AgentSummary, ConversationSourceRef } from '@/frontend/appShell/conversation';
 import { AgentAvatar } from '@/frontend/components/Avatar';
+import { CloudMark } from '@/frontend/components/CloudMark';
+import { SearchRow } from '@/frontend/components/InlineSearch/SearchRow';
 import { ManagedMark, useManagedLabel, withResourcePolicy } from '@/frontend/components/Policy';
 import { agentPolicy } from '@/shared/data/managedPolicy';
 
-type AgentPickerItem = Omit<AgentSummary, 'ref'>;
+export type AgentPickerItem = Omit<AgentSummary, 'ref'>;
 
 type AgentPickerCatalog = {
   items: readonly AgentPickerItem[];
@@ -25,52 +32,68 @@ type AgentPickerCatalog = {
 
 export type AgentPickerSheetProps = {
   currentAgentId?: string;
+  currentAgentSource?: ConversationSourceRef['kind'];
   catalog: AgentPickerCatalog;
   emptyState?: ReactNode;
+  notice?: ReactNode;
   description?: string;
-  onSelect(agentId: string): void;
+  searchable?: boolean;
+  onSelect(agentId: string, agent: AgentPickerItem): void;
   onEdit?(agentId: string): void;
   onCreate?(): void;
   onClose: () => void;
   onClosed?: () => void;
   open: boolean;
+  renderAvatar?: (agent: AgentPickerItem, size: number) => ReactNode;
   testID?: string;
   title?: string;
 };
 
 export function AgentPickerSheet({
   currentAgentId,
+  currentAgentSource,
   catalog,
   emptyState,
+  notice,
   description,
+  searchable = false,
   onSelect,
   onEdit,
   onCreate,
   onClose,
   onClosed,
   open,
+  renderAvatar,
   testID = 'agent-picker',
   title,
 }: AgentPickerSheetProps) {
   const { t } = useTranslation();
   const { items: agents, isError, isLoading, refetch } = catalog;
+  const [query, setQuery] = useState('');
   const [previousOpen, setPreviousOpen] = useState(open);
-  const [pinnedAgentId, setPinnedAgentId] = useState(currentAgentId);
+  const [pinnedAgent, setPinnedAgent] = useState({
+    id: currentAgentId,
+    source: currentAgentSource,
+  });
   const pendingCloseAction = useRef<() => void>(undefined);
   if (previousOpen !== open) {
     setPreviousOpen(open);
-    if (open) setPinnedAgentId(currentAgentId);
+    if (open) {
+      setPinnedAgent({ id: currentAgentId, source: currentAgentSource });
+      setQuery('');
+    }
   }
   useLayoutEffect(() => {
     if (open) pendingCloseAction.current = undefined;
   }, [open]);
-  const previousAgentIdRef = useRef(currentAgentId);
+  const previousAgentKey = `${currentAgentSource ?? ''}:${currentAgentId ?? ''}`;
+  const previousAgentKeyRef = useRef(previousAgentKey);
   useLayoutEffect(() => {
-    if (previousAgentIdRef.current !== currentAgentId) {
-      previousAgentIdRef.current = currentAgentId;
+    if (previousAgentKeyRef.current !== previousAgentKey) {
+      previousAgentKeyRef.current = previousAgentKey;
       pendingCloseAction.current = undefined;
     }
-  }, [currentAgentId]);
+  }, [previousAgentKey]);
   useLayoutEffect(
     () => () => {
       pendingCloseAction.current = undefined;
@@ -78,10 +101,14 @@ export function AgentPickerSheet({
     [],
   );
 
-  const selectAgent = (agentId: string) => {
+  const isSelected = (agent: AgentPickerItem) =>
+    isAgentMatch(agent, currentAgentId, currentAgentSource);
+  const isPinned = (agent: AgentPickerItem) =>
+    isAgentMatch(agent, pinnedAgent.id, pinnedAgent.source);
+  const selectAgent = (agent: AgentPickerItem) => {
     if (!open || pendingCloseAction.current) return;
     onClose();
-    if (agentId !== currentAgentId) onSelect(agentId);
+    if (!isSelected(agent)) onSelect(agent.id, agent);
   };
   const closeWithAction = (action: () => void) => {
     if (!open || pendingCloseAction.current) return;
@@ -91,9 +118,19 @@ export function AgentPickerSheet({
   const editAgent = onEdit
     ? (agentId: string) => closeWithAction(() => onEdit(agentId))
     : undefined;
+  const normalizedQuery = searchable ? query.trim().toLowerCase() : '';
+  const filteredAgents = useMemo(() => {
+    if (!normalizedQuery) return agents;
+    return agents.filter((agent) =>
+      [agent.name, agent.modelName, agent.groupName].some((field) =>
+        field?.toLowerCase().includes(normalizedQuery),
+      ),
+    );
+  }, [agents, normalizedQuery]);
   const handleClosed = () => {
     const action = pendingCloseAction.current;
     pendingCloseAction.current = undefined;
+    setQuery('');
     action?.();
     onClosed?.();
   };
@@ -103,7 +140,7 @@ export function AgentPickerSheet({
       footer={
         onCreate ? (
           <Button
-            icon={<PlusIcon className="size-5 text-foreground" />}
+            icon={<Glyph icon={PlusIcon} size="control" />}
             onPress={() => closeWithAction(onCreate)}
             variant="secondary"
           >
@@ -118,14 +155,16 @@ export function AgentPickerSheet({
       testID={testID}
       title={title ?? t('agent.list.title')}
     >
-      <ScrollView
-        className="min-h-0 flex-1"
-        contentContainerClassName="px-4 pt-2 pb-4"
-        showsVerticalScrollIndicator={false}
-      >
-        {description ? (
-          <Text className="px-3 pb-3 text-sm text-muted-foreground">{description}</Text>
-        ) : null}
+      {searchable ? (
+        <SearchRow
+          onChangeText={setQuery}
+          placement="sheet"
+          testID={`${testID}-search`}
+          value={query}
+          variant="subtle"
+        />
+      ) : null}
+      <Picker.List description={description}>
         {isLoading ? (
           <ContentState.Loading title={t('agent.list.loading')} />
         ) : isError ? (
@@ -143,21 +182,28 @@ export function AgentPickerSheet({
               title={t('agent.list.emptyTitle')}
             />
           ))
+        ) : filteredAgents.length === 0 ? (
+          <ContentState.Empty title={t('agent.list.noResults')} />
         ) : (
-          <View className="gap-1">
+          <ContentStack gap="tight">
             {[
-              ...agents.filter((agent) => agent.id === pinnedAgentId),
-              ...agents.filter((agent) => agent.id !== pinnedAgentId),
+              ...filteredAgents.filter((agent) => isPinned(agent)),
+              ...filteredAgents.filter((agent) => !isPinned(agent)),
             ].map((agent) => (
               <AgentPickerRow
                 agent={agent}
-                key={agent.id}
+                key={
+                  agent.source?.kind === 'team'
+                    ? `team:${agent.source.bindingId}:${agent.id}`
+                    : `${agent.source?.kind ?? 'default'}:${agent.id}`
+                }
                 onEdit={editAgent}
                 onSelect={selectAgent}
-                selected={agent.id === currentAgentId}
+                renderAvatar={renderAvatar}
+                selected={isSelected(agent)}
               />
             ))}
-          </View>
+          </ContentStack>
         )}
         {catalog.hasNextPage && catalog.fetchNextPage ? (
           <Button
@@ -168,7 +214,8 @@ export function AgentPickerSheet({
             {t('remoteAgent.loadMore')}
           </Button>
         ) : null}
-      </ScrollView>
+        {notice}
+      </Picker.List>
     </BottomSheet>
   );
 }
@@ -177,63 +224,70 @@ function AgentPickerRowView({
   agent,
   onEdit,
   onSelect,
+  renderAvatar,
   selected,
 }: {
   agent: AgentPickerItem;
   onEdit?: (agentId: string) => void;
-  onSelect: (agentId: string) => void;
+  onSelect: (agent: AgentPickerItem) => void;
+  renderAvatar?: (agent: AgentPickerItem, size: number) => ReactNode;
   selected: boolean;
 }) {
   const { t } = useTranslation();
-  const accessibilityLabel = useManagedLabel(agent.name);
+  const baseAccessibilityLabel = useManagedLabel(agent.name);
+  const isCloud = agent.source?.kind === 'team';
+  const accessibilityLabel = isCloud
+    ? `${baseAccessibilityLabel}, ${t('teamAgent.cloudExecution')}`
+    : baseAccessibilityLabel;
+  const subtitle =
+    agent.modelName ??
+    agent.groupName ??
+    (agent.configuration !== 'unknown' ? t('agent.model.none') : undefined);
 
   return (
-    <View className="min-w-0 flex-row items-center gap-2">
-      <Pressable
-        accessibilityLabel={accessibilityLabel}
-        accessibilityRole="radio"
-        accessibilityState={{ checked: selected }}
-        className="min-w-0 flex-1 flex-row items-center gap-3 rounded-xl py-1 active:bg-secondary-active"
-        onPress={() => onSelect(agent.id)}
-      >
-        <AgentAvatar
-          avatar={agent.avatar}
-          emoji={agent.emoji}
-          name={agent.name}
-          size={36}
-          uri={agent.avatarUri}
-        />
-        <View className="min-w-0 flex-1 gap-0.5">
-          <View className="min-w-0 flex-row items-center gap-2">
-            <Text
-              className="min-w-0 shrink font-semibold text-base text-foreground"
-              numberOfLines={1}
-            >
-              {agent.name}
-            </Text>
-            <ManagedMark />
-          </View>
-          {agent.modelName || agent.configuration !== 'unknown' ? (
-            <Text className="text-muted-foreground text-xs" numberOfLines={1}>
-              {agent.modelName ?? t('agent.model.none')}
-            </Text>
-          ) : null}
-        </View>
-        {selected ? <CheckIcon className="size-5 shrink-0 text-foreground" /> : null}
-      </Pressable>
-      {onEdit ? (
-        <Pressable
-          accessibilityLabel={`${t('common.edit')}: ${agent.name}`}
-          accessibilityRole="button"
-          className="size-10 shrink-0 items-center justify-center rounded-full active:bg-secondary"
-          hitSlop={4}
-          onPress={() => onEdit(agent.id)}
-        >
-          <SquarePenIcon className="size-5 text-muted-foreground" />
-        </Pressable>
-      ) : null}
-    </View>
+    <IdentityChoice
+      accessibilityLabel={accessibilityLabel}
+      description={subtitle}
+      edit={
+        onEdit && !isCloud
+          ? {
+              accessibilityLabel: `${t('common.edit')}: ${agent.name}`,
+              onPress: () => onEdit(agent.id),
+            }
+          : undefined
+      }
+      label={agent.name}
+      marks={
+        <>
+          {isCloud ? <CloudMark /> : null}
+          <ManagedMark />
+        </>
+      }
+      onPress={() => onSelect(agent)}
+      renderAvatar={(size) =>
+        renderAvatar ? (
+          renderAvatar(agent, size)
+        ) : (
+          <AgentAvatar
+            avatar={agent.avatar}
+            emoji={agent.emoji}
+            name={agent.name}
+            size={size}
+            uri={agent.avatarUri}
+          />
+        )
+      }
+      selected={selected}
+    />
   );
+}
+
+function isAgentMatch(
+  agent: AgentPickerItem,
+  agentId: string | undefined,
+  agentSource: ConversationSourceRef['kind'] | undefined,
+) {
+  return agent.id === agentId && (!agentSource || (agent.source?.kind ?? 'local') === agentSource);
 }
 
 /** Each row follows its own Agent's policy. */

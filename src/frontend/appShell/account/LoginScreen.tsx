@@ -1,16 +1,15 @@
 import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import { Button, Image } from '@cherrystudio/ui/components';
+import { Button, SignInPage } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { getAppLogo } from '@/frontend/appShell/branding';
 import { isAcross, useFoldRegion, useWindowClass } from '@/frontend/appShell/layout';
 
 import { AccountSignInFields } from './AccountSignInFields';
 import { organizationLabel } from './organizationLabel';
-import { PasswordSignInDivider, PrivateServerChip, PrivateSsoButton } from './PrivateServerSignIn';
+import { PrivateServerChip, PrivateSsoButton } from './PrivateServerSignIn';
 import { useAccount } from './useAccount';
 import { useAccountSignInForm } from './useAccountSignInForm';
 
@@ -31,11 +30,11 @@ type LoginScreenProps = {
 
 /**
  * Cloud sign-in opens Accounts Portal. A private deployment is reached by its address first, then
- * offers single sign-on when it has one, and its own username and password.
+ * offers single sign-on when it has one, and its own username and password unless it requires
+ * single sign-on.
  */
 export function LoginScreen({ onLeave, onSignedIn, purpose, returnTo }: LoginScreenProps) {
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets();
   const windowClass = useWindowClass();
   const fold = useFoldRegion();
   const isFoldSplit = Boolean(fold && !isAcross(fold));
@@ -45,6 +44,7 @@ export function LoginScreen({ onLeave, onSignedIn, purpose, returnTo }: LoginScr
   const form = useAccountSignInForm({ expired: isExpired, returnTo });
   const { isPrivate, canSignIn, server } = form;
   const offersSso = Boolean(server?.sso);
+  const isSsoOnly = server !== null && !server.canUsePassword;
   const canChangeServer = isPrivate && server !== null && !form.isAddressLocked;
   const organization = organizationLabel(state);
   const signIn = () => {
@@ -77,20 +77,21 @@ export function LoginScreen({ onLeave, onSignedIn, purpose, returnTo }: LoginScr
         : t('account.login.description');
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}
-    >
-      {purpose === 'sign-in' || purpose === 'switch' ? (
-        <View className="flex-row px-4 py-2">
-          {canChangeServer ? (
+    <SignInPage
+      layout={isFoldSplit ? 'split' : isWide ? 'wide' : 'compact'}
+      logo={getAppLogo()}
+      title={title}
+      description={description}
+      headerAction={
+        purpose === 'sign-in' || purpose === 'switch' ? (
+          canChangeServer ? (
             <Button
               accessibilityLabel={t('common.back')}
               disabled={form.isBusy}
               icon={<ChevronLeftIcon />}
               onPress={form.changeServer}
               shape="pill"
-              variant="tonal"
+              variant="secondary"
             />
           ) : (
             <Button
@@ -99,97 +100,57 @@ export function LoginScreen({ onLeave, onSignedIn, purpose, returnTo }: LoginScr
               icon={<XIcon />}
               onPress={onLeave}
               shape="pill"
-              variant="tonal"
+              variant="secondary"
             />
+          )
+        ) : null
+      }
+      identity={isPrivate ? <PrivateServerChip centered form={form} /> : null}
+    >
+      {offersSso ? (
+        <>
+          <PrivateSsoButton form={form} onSignedIn={onSignedIn} />
+          {isSsoOnly ? null : (
+            <SignInPage.Divider>{t('account.login.ssoDivider')}</SignInPage.Divider>
           )}
-        </View>
+        </>
       ) : null}
-      <ScrollView
-        automaticallyAdjustKeyboardInsets
-        contentContainerClassName={
-          isFoldSplit
-            ? 'flex-grow flex-row items-center justify-center gap-8 px-8 pb-4'
-            : 'flex-grow justify-between gap-8 pb-4'
-        }
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
-        <View
-          className={
-            isFoldSplit
-              ? 'flex-1 items-center justify-center gap-5 px-8 py-12'
-              : 'mx-auto w-full max-w-[460px] flex-grow items-center justify-center gap-5 px-8 py-12'
-          }
-        >
-          <Image
-            accessibilityIgnoresInvertColors
-            className="size-20 rounded-2xl"
-            source={getAppLogo()}
-          />
-          <View className="items-center gap-3">
-            <Text
-              accessibilityRole="header"
-              className="text-center font-semibold text-3xl text-foreground"
+      {isPrivate ? <AccountSignInFields form={form} onSubmit={signIn} /> : null}
+      {isSsoOnly && !isExpired ? null : (
+        <ContentStack gap="compact">
+          {isPrivate && !server ? (
+            <Button
+              disabled={!form.canContinue}
+              loading={form.isInspecting}
+              onPress={() => void form.inspect()}
+              size="lg"
+              testID="account-private-continue"
             >
-              {title}
-            </Text>
-            {description ? (
-              <Text className="text-center text-base text-muted-foreground">{description}</Text>
-            ) : null}
-            {isPrivate ? <PrivateServerChip className="self-center" form={form} /> : null}
-          </View>
-        </View>
-        <View
-          className={
-            isFoldSplit
-              ? 'mx-auto w-full max-w-[460px] flex-1 justify-center gap-4 px-6'
-              : isWide
-                ? 'mx-auto w-full max-w-[460px] gap-4 px-6'
-                : 'gap-4 px-6'
-          }
-        >
-          {offersSso ? (
-            <>
-              <PrivateSsoButton form={form} onSignedIn={onSignedIn} />
-              <PasswordSignInDivider />
-            </>
+              {t('account.login.continue')}
+            </Button>
+          ) : isSsoOnly ? null : (
+            <Button
+              disabled={!canSignIn}
+              loading={form.submitting === 'password'}
+              onPress={signIn}
+              size="lg"
+              variant={offersSso ? 'secondary' : 'default'}
+            >
+              {t(isExpired ? 'account.login.reSignIn' : 'account.login.signIn')}
+            </Button>
+          )}
+          {!isExpired && !server ? (
+            <Button disabled={form.isBusy} onPress={form.switchMethod} variant="ghost">
+              {t(isPrivate ? 'account.login.cloud' : 'account.login.private')}
+            </Button>
           ) : null}
-          {isPrivate ? <AccountSignInFields form={form} onSubmit={signIn} /> : null}
-          <View className="gap-2">
-            {isPrivate && !server ? (
-              <Button
-                disabled={!form.canContinue}
-                loading={form.isInspecting}
-                onPress={() => void form.inspect()}
-                size="lg"
-                testID="account-private-continue"
-              >
-                {t('account.login.continue')}
-              </Button>
-            ) : (
-              <Button
-                disabled={!canSignIn}
-                loading={form.submitting === 'password'}
-                onPress={signIn}
-                size="lg"
-                variant={offersSso ? 'tonal' : 'default'}
-              >
-                {t(isExpired ? 'account.login.reSignIn' : 'account.login.signIn')}
-              </Button>
-            )}
-            {!isExpired && !server ? (
-              <Button disabled={form.isBusy} onPress={form.switchMethod} variant="ghost">
-                {t(isPrivate ? 'account.login.cloud' : 'account.login.private')}
-              </Button>
-            ) : null}
-            {isExpired ? (
-              <Button disabled={state.isBusy} onPress={onLeave} variant="ghost">
-                {t('account.signOut')}
-              </Button>
-            ) : null}
-          </View>
-        </View>
-      </ScrollView>
-    </View>
+          {isExpired ? (
+            <Button disabled={state.isBusy} onPress={onLeave} variant="ghost">
+              {t('account.signOut')}
+            </Button>
+          ) : null}
+        </ContentStack>
+      )}
+    </SignInPage>
   );
 }

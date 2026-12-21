@@ -1,11 +1,11 @@
 import { LOCAL_PROFILE, setActiveProfile } from '@/shared/data/activeProfile';
 import { PreferenceDefaults, ThemeMode } from '@/shared/data/preference';
+import { fnv1a32HexOfJson } from '@/shared/utils/fnv1a';
 
 import type { DbService } from '../../DbService';
-import { hashObject } from '../hashObject';
 import { PreferenceSeeder } from '../seeders/PreferenceSeeder';
 
-jest.mock('../hashObject', () => ({ hashObject: jest.fn(() => 'preferences-hash') }));
+jest.mock('@/shared/utils/fnv1a', () => ({ fnv1a32HexOfJson: jest.fn(() => 'preferences-hash') }));
 
 jest.mock('@/backend/data/db/schemas', () => ({
   DEFAULT_PREFERENCE_SCOPE: 'default',
@@ -32,7 +32,7 @@ function database(initial: Record<string, unknown> = {}) {
     values,
     select: db.select,
     service: {
-      getDb: () => db,
+      withReadDb: (run: (reader: typeof db) => Promise<unknown>) => run(db),
       withWriteTx: (run: (tx: typeof db) => Promise<void>) => run(db),
     } as unknown as DbService,
   };
@@ -41,8 +41,8 @@ function database(initial: Record<string, unknown> = {}) {
 test('hashes the preference defaults once for all seeder instances', () => {
   expect(new PreferenceSeeder().version).toBe('preferences-hash');
   expect(new PreferenceSeeder().version).toBe('preferences-hash');
-  expect(hashObject).toHaveBeenCalledTimes(1);
-  expect(hashObject).toHaveBeenCalledWith(PreferenceDefaults);
+  expect(fnv1a32HexOfJson).toHaveBeenCalledTimes(1);
+  expect(fnv1a32HexOfJson).toHaveBeenCalledWith(PreferenceDefaults);
 });
 
 test('new installs prefer native tools even when an unrelated bootstrap preference already exists', async () => {

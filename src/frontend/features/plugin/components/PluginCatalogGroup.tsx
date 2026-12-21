@@ -1,11 +1,10 @@
-import { ContentState } from '@cherrystudio/ui/components';
+import { ContentState, Section } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
 import { PluginIcon } from '@/frontend/components/PluginIcon';
 import { usePluginCatalog, usePluginConnections } from '@/frontend/hooks/plugin';
 
-import { PluginGroup } from './PluginGroup';
 import { PluginRow } from './PluginRow';
 
 export function PluginCatalogGroup() {
@@ -21,7 +20,7 @@ export function PluginCatalogGroup() {
   );
 
   return (
-    <PluginGroup testID="plugins-catalog" title={t('plugins.catalog.title')}>
+    <Section testID="plugins-catalog">
       {!entries.length && (catalog.isLoading || connections.isLoading) ? (
         <ContentState.Loading title={t('plugins.loading')} />
       ) : null}
@@ -72,6 +71,6 @@ export function PluginCatalogGroup() {
           />
         );
       })}
-    </PluginGroup>
+    </Section>
   );
 }

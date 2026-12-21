@@ -3,6 +3,7 @@ import { AiFailureReasonSchema } from '@/shared/contracts/aiFailure';
 import { PluginError } from '@/shared/contracts/plugins';
 import type { TraceContext, TraceSpanStatus } from '@/shared/data/types/trace';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
+import { sanitizeDiagnosticSchemaIssue } from '@/shared/utils/diagnosticSchemaIssue';
 import {
   diagnosticProviderCode,
   readProviderErrorDiagnostics,
@@ -70,25 +71,92 @@ const SENSITIVE_KEY =
   /authorization|cookie|credential|password|secret|api.?key|access.?token|refresh.?token|prompt|input|output|body|header/i;
 const MAX_TRACE_ATTRIBUTES = 32;
 
+const PI_COMPACTION_DECISIONS = [
+  'delegate',
+  'attachment_too_large',
+  'context_length',
+  'payload_too_large',
+] as const;
+export type PiCompactionDecision = (typeof PI_COMPACTION_DECISIONS)[number];
+
+export function readPiCompactionDecision(value: unknown): PiCompactionDecision | undefined {
+  return PI_COMPACTION_DECISIONS.find((decision) => decision === value);
+}
+
+const MODEL_LIMIT_SOURCES = ['configured', 'catalog', 'unknown'] as const;
+export type DiagnosticModelLimitSource = (typeof MODEL_LIMIT_SOURCES)[number];
+
+export function readModelLimitSource(value: unknown): DiagnosticModelLimitSource | undefined {
+  return MODEL_LIMIT_SOURCES.find((source) => source === value);
+}
+
+const OUTPUT_BUDGET_SOURCES = [
+  'request',
+  'configured',
+  'catalog',
+  'reservation',
+  'anthropic-fallback',
+  'omitted',
+] as const;
+export type DiagnosticOutputBudgetSource = (typeof OUTPUT_BUDGET_SOURCES)[number];
+
+export function readOutputBudgetSource(value: unknown): DiagnosticOutputBudgetSource | undefined {
+  return OUTPUT_BUDGET_SOURCES.find((source) => source === value);
+}
+
+export function readTraceByteCount(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
 export function sanitizeTraceAttributes(
   attributes: TraceAttributes = {},
 ): Record<string, string | number | boolean> {
   const result: Record<string, string | number | boolean> = {};
   let count = 0;
   for (const [key, value] of Object.entries(attributes)) {
-    if (SENSITIVE_KEY.test(key) && !(typeof value === 'number' && /tokens|count|bytes/i.test(key)))
+    if (key === 'pi.compaction.decision' && readPiCompactionDecision(value) === undefined) continue;
+    if (
+      (key === 'gen_ai.request.payload_bytes' || key === 'pi.compaction.keep_recent_bytes') &&
+      readTraceByteCount(value) === undefined
+    )
       continue;
     let safe: string | number | boolean;
-    if (typeof value === 'string') {
-      const identifier =
-        key === 'error.provider.code' || key === 'error.provider.type'
-          ? diagnosticProviderCode(value)
-          : diagnosticIdentifier(value);
-      if (!identifier) continue;
-      safe = identifier;
-    } else if (typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value)))
+    if (
+      key === 'gen_ai.model.context_window_source' ||
+      key === 'gen_ai.model.max_output_tokens_source'
+    ) {
+      const source = readModelLimitSource(value);
+      if (source === undefined) continue;
+      safe = source;
+    } else if (key === 'gen_ai.request.output_budget_source') {
+      const source = readOutputBudgetSource(value);
+      if (source === undefined) continue;
+      safe = source;
+    } else if (key === 'gen_ai.request.output_context_clamped') {
+      if (typeof value !== 'boolean') continue;
       safe = value;
-    else continue;
+    } else {
+      if (
+        SENSITIVE_KEY.test(key) &&
+        !(typeof value === 'number' && /tokens|count|bytes/i.test(key))
+      )
+        continue;
+      if (typeof value === 'string') {
+        const identifier =
+          key === 'error.schema.issue'
+            ? sanitizeDiagnosticSchemaIssue(value)
+            : key === 'error.provider.code' || key === 'error.provider.type'
+              ? diagnosticProviderCode(value)
+              : diagnosticIdentifier(value);
+        if (!identifier) continue;
+        safe = identifier;
+      } else if (
+        typeof value === 'boolean' ||
+        (typeof value === 'number' && Number.isFinite(value))
+      )
+        safe = value;
+      else continue;
+    }
     if (count === MAX_TRACE_ATTRIBUTES) {
       result['trace.attributes_truncated'] = true;
       break;
@@ -126,6 +194,10 @@ export function traceErrorAttributes(error: unknown): TraceAttributes {
       'error.provider.code': provider.providerCode,
       'error.provider.type': provider.providerType,
       'error.provider.param': provider.parameter,
+      'error.schema.issue':
+        name === 'RuntimeCorruptLaneError'
+          ? sanitizeDiagnosticSchemaIssue(source.schemaIssue)
+          : undefined,
       'error.product_reason': productReason?.success ? productReason.data : undefined,
       'error.origin': typeof origin === 'string' ? origin : undefined,
       'error.retryable': typeof source.retryable === 'boolean' ? source.retryable : undefined,

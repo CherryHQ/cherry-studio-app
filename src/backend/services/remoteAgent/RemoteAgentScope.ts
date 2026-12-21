@@ -22,6 +22,7 @@ import type {
 } from '@/backend/services/backgroundReply';
 import type { DesktopConnections, DesktopDomainLease } from '@/backend/services/desktopConnections';
 import type {
+  DesktopAgentMethod,
   DesktopSession,
   DesktopParams,
 } from '@/backend/services/desktopConnections/DesktopSession';
@@ -59,6 +60,7 @@ import {
   type RemoteResourceDescriptor,
 } from './remoteAgentViews';
 import { RemoteAttachmentDrafts } from './RemoteAttachmentDrafts';
+import { peekCachedRemoteAvatarUri, resolveRemoteAvatarUri } from './remoteAvatarCache';
 import {
   decodeContent,
   integrity,
@@ -67,7 +69,7 @@ import {
   type AgentRequest,
 } from './remoteContent';
 import { createAttachmentDownloader } from './remoteDownloads';
-import { isPresentationData } from './remotePresentation';
+import { isPresentationData, readPresentationPart } from './remotePresentation';
 import { RemoteReadCoordinator } from './RemoteReadCoordinator';
 import type { RemoteSessionReadCache } from './RemoteSessionReadCache';
 import { RemoteTaskCatalog } from './RemoteTaskCatalog';
@@ -77,6 +79,8 @@ import {
   type GetUploadTransport,
 } from './remoteUploads';
 import { SessionSync } from './SessionSync';
+
+const userTurnCountSchema = z.number().int().nonnegative();
 
 export type SessionLivePreview = RemoteSessionLivePreview & {
   terminal?: { id: string; epoch?: string; version: string };
@@ -191,6 +195,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
   private readonly unsubscribe: () => void;
   private readonly appStateSubscription?: { remove(): void };
   private stopped = false;
+  private avatarsSupported?: boolean;
   private preparing = 0;
   private readonly downloadAttachment = createAttachmentDownloader();
   private uploadAbort?: { id: string; controller: AbortController };
@@ -406,7 +411,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
     observation: Observation,
     outcome?: 'completed' | 'failed' | 'cancelled',
   ): void {
-    if (outcome) observation.reply?.finish(outcome);
+    if (outcome) void observation.reply?.finish(outcome);
     else observation.reply?.retire();
     observation.reply = undefined;
     observation.backgroundInteractionKey = undefined;
@@ -455,7 +460,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
     const uploads = this.actions.cancelUpload(id);
     if (!uploads) return;
     if (active?.id === id) active.controller.abort();
-    this.track(
+    void this.track(
       Promise.allSettled(
         uploads.map((entry) =>
           this.request(
@@ -591,6 +596,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
   private onConnectionChanged() {
     const { reason: _previousReason, ...rest } = this.state;
     this.state = { ...rest, ...this.lease.getSnapshot() };
+    this.avatarsSupported = undefined;
     for (const [sessionId, observation] of this.observations) {
       this.stopObservation(observation);
       this.withdrawTargets(sessionId, observation);
@@ -605,7 +611,6 @@ export class RemoteAgentScope implements RemoteAgentSource {
       this.releaseBackgroundProtection();
     if (this.state.status === 'ready') {
       this.backgroundBlocked = false;
-      this.taskCatalog.reset();
       this.reconcileCommandProtection();
       for (const [id, observation] of this.observations) this.startObservation(id, observation);
       void this.actions.recover();
@@ -701,6 +706,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
     }
   }
   private syncCapabilities(session: DesktopSession) {
+    this.avatarsSupported = session.agentAvatarsVersion === 1;
     const preupload = session.agentAttachmentSelections === true;
     const attachments = preupload && session.agentUploadsVersion === 1;
     const sessionModelSelection = session.agentSessionModelSelection === true;
@@ -730,23 +736,21 @@ export class RemoteAgentScope implements RemoteAgentSource {
         method === 'agent.messages.list' && session.agentMessageSummariesVersion === 1
           ? { ...params, partsMode: 'paged' as const }
           : params;
-      return await this.call(session, method, negotiatedParams as AgentParams<M>, signal);
+      return await this.call(session, method, negotiatedParams as DesktopParams<M>, signal);
     } finally {
       linked?.dispose();
     }
   };
-  private async call<M extends AgentMethod>(
+  private async call<M extends DesktopAgentMethod>(
     session: DesktopSession,
     method: M,
-    params: AgentParams<M>,
+    params: DesktopParams<M>,
     signal: AbortSignal,
   ) {
     this.assertActive();
     signal.throwIfAborted();
     try {
-      const value = await this.track(
-        raceAbort(session.request(method, params as DesktopParams<M>, signal), signal),
-      );
+      const value = await this.track(raceAbort(session.request(method, params, signal), signal));
       // A subscribe reply can still supply the ID needed by a stopped observer's cleanup.
       if (method !== 'agent.sessions.subscribe') this.assertActive();
       signal.throwIfAborted();
@@ -766,7 +770,9 @@ export class RemoteAgentScope implements RemoteAgentSource {
           this.readCache.remove(this.cacheEntry(params.sessionId));
         if (
           error.reason === 'UPGRADE_REQUIRED' &&
+          method !== 'agent.avatars.read' &&
           method !== 'agent.tasks.list' &&
+          method !== 'agent.tasks.runs.list' &&
           method !== 'agent.models.list' &&
           !(method === 'agent.sessions.create' && 'model' in params)
         ) {
@@ -789,7 +795,57 @@ export class RemoteAgentScope implements RemoteAgentSource {
   }
   async listAgents(cursor: string | undefined, signal: AbortSignal) {
     const page = await this.request('agent.agents.list', { cursor }, signal);
-    return projectAgentPage(page);
+    return projectAgentPage(page, this.avatarsSupported === true);
+  }
+  peekAvatarUri(digest: string) {
+    if (this.stopped || this.lease.signal.aborted || this.avatarsSupported === false) {
+      return undefined;
+    }
+    if (this.state.status === 'ready' && this.avatarsSupported !== true) {
+      return undefined;
+    }
+    return peekCachedRemoteAvatarUri(digest);
+  }
+  async readAvatar(digest: string, caller?: AbortSignal): Promise<string | undefined> {
+    const linked = caller ? linkAbortSignals([caller, this.lease.signal]) : undefined;
+    const signal = linked?.signal ?? this.lease.signal;
+    try {
+      this.assertActive();
+      signal.throwIfAborted();
+      if (this.avatarsSupported === false) return undefined;
+      if (this.avatarsSupported === undefined && this.state.status === 'ready') {
+        const session = await this.ready(signal);
+        this.assertActive();
+        signal.throwIfAborted();
+        this.avatarsSupported = session.agentAvatarsVersion === 1;
+        if (session.agentAvatarsVersion !== 1) return undefined;
+      }
+      return await this.reads.share(JSON.stringify(['avatar', digest]), signal, (sharedSignal) =>
+        resolveRemoteAvatarUri(
+          digest,
+          async (digest) => {
+            this.assertActive();
+            sharedSignal.throwIfAborted();
+            const session = await this.ready(sharedSignal);
+            this.assertActive();
+            sharedSignal.throwIfAborted();
+            this.avatarsSupported = session.agentAvatarsVersion === 1;
+            if (session.agentAvatarsVersion !== 1) return undefined;
+            return this.reads.run(sharedSignal, async () => {
+              this.assertActive();
+              sharedSignal.throwIfAborted();
+              return this.call(session, 'agent.avatars.read', { digest }, sharedSignal);
+            });
+          },
+          sharedSignal,
+          { dedupe: false },
+        ),
+      );
+    } catch {
+      return undefined;
+    } finally {
+      linked?.dispose();
+    }
   }
   async listModels(
     agentId: string,
@@ -809,22 +865,8 @@ export class RemoteAgentScope implements RemoteAgentSource {
     };
   }
   async listSessions(agentId: string | undefined, cursor: string | undefined, signal: AbortSignal) {
-    const visited = new Set<string>();
-    while (true) {
-      if (cursor && visited.has(cursor)) throw new RemoteAgentError('PROTOCOL_ERROR');
-      if (cursor) visited.add(cursor);
-      const page = await this.request('agent.sessions.list', { agentId, cursor }, signal);
-      const tasks = await this.taskCatalog.identify(
-        agentId,
-        page.items.map((session) => session.sessionId),
-        signal,
-      );
-      const items = page.items
-        .filter((session) => !tasks.has(session.sessionId))
-        .map(projectSession);
-      if (items.length || !page.nextCursor) return { items, next: page.nextCursor ?? undefined };
-      cursor = page.nextCursor ?? undefined;
-    }
+    const page = await this.request('agent.sessions.list', { agentId, cursor }, signal);
+    return { items: page.items.map(projectSession), next: page.nextCursor ?? undefined };
   }
   private cacheEntry(sessionId: string) {
     return this.readCache.entry(
@@ -1012,18 +1054,30 @@ export class RemoteAgentScope implements RemoteAgentSource {
         const item = { id: message.messageId, role: message.role };
         if (!includeTurnPreviews || message.role !== 'user') return item;
         const parts = await this.messageParts(sessionId, message, signal);
+        let scheduledTask: RemoteHistoryIndexItem['scheduledTask'];
         for (const part of parts) {
           if (part.kind === 'text' && 'text' in part.content && part.content.text.trim()) {
             return { ...item, preview: formatConversationTurnPreview(part.content.text) };
           }
+          if (!scheduledTask) {
+            const presentation = readPresentationPart(part);
+            if (presentation?.type === 'data-scheduled-run-report') {
+              scheduledTask = { name: presentation.data.taskName };
+            }
+          }
         }
-        return item;
+        return scheduledTask ? { ...item, scheduledTask } : item;
       }),
     );
     signal.throwIfAborted();
     if (entry.invalidated || entry.epochGeneration !== epochGeneration)
       throw new RemoteAgentError('REVISION_EXPIRED');
-    return { items, next: page.nextCursor ?? undefined };
+    const userTurnCount = userTurnCountSchema.safeParse(page.userTurnCount);
+    return {
+      items,
+      next: page.nextCursor ?? undefined,
+      ...(userTurnCount.success ? { userTurnCount: userTurnCount.data } : {}),
+    };
   }
 
   private async readHistory(
@@ -1527,7 +1581,12 @@ export class RemoteAgentScope implements RemoteAgentSource {
           sessionId,
           {
             request: (method, params, signal) =>
-              this.call(session, method, params, signal ?? this.lease.signal),
+              this.call(
+                session,
+                method,
+                params as DesktopParams<typeof method>,
+                signal ?? this.lease.signal,
+              ),
             disconnect: () => session.close(),
             // The connection can outlive this scope and still hold its subscriptions.
             closeSubscription: (subscriptionId, signal) =>
@@ -1776,7 +1835,6 @@ export class RemoteAgentScope implements RemoteAgentSource {
   dispose() {
     if (this.stopped) return;
     this.stopped = true;
-    this.taskCatalog.reset();
     clearTimeout(this.recoveryTimer);
     this.unsubscribe();
     this.appStateSubscription?.remove();

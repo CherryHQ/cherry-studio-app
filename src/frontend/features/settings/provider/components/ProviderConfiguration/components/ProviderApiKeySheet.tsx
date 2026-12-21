@@ -1,6 +1,6 @@
-import { BottomSheet, Button, Input, TextField } from '@cherrystudio/ui/components';
+import { BottomSheet, Button, Input, TextField, SheetContent } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import type { ApiKeyEntry } from '@/shared/data/types/provider';
 
@@ -44,9 +44,10 @@ export function ProviderApiKeySheet({
   return (
     <BottomSheet
       avoidKeyboard
+      dismissible={!disabled}
       closeAction={{ accessibilityLabel: t('common.cancel') }}
       footer={
-        <View className="gap-2">
+        <ContentStack gap="compact">
           <Button
             disabled={disabled || Boolean(error)}
             onPress={onSubmit}
@@ -64,7 +65,7 @@ export function ProviderApiKeySheet({
               {t('common.delete')}
             </Button>
           )}
-        </View>
+        </ContentStack>
       }
       onClose={onClose}
       open={state.open}
@@ -76,7 +77,7 @@ export function ProviderApiKeySheet({
           : 'settings.provider.apiService.keys.editTitle',
       )}
     >
-      <View className="gap-4 px-4 pt-1">
+      <SheetContent.Fields layout="grouped">
         <TextField disabled={disabled} invalid={Boolean(visibleError)} required>
           <TextField.Label>{t('settings.provider.apiService.apiKey')}</TextField.Label>
           <Input
@@ -113,7 +114,7 @@ export function ProviderApiKeySheet({
             {t('settings.provider.apiService.keys.labelHelp')}
           </TextField.Description>
         </TextField>
-      </View>
+      </SheetContent.Fields>
     </BottomSheet>
   );
 }

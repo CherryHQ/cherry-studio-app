@@ -1,9 +1,11 @@
+import { TactilePressable } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { navPreviewEnter } from '../NavTabStrip';
+import type { NavigationPinTabId } from '@/shared/data/preference/preferenceSchema';
+
 import type { NavDragState } from '../state';
 import { VerticalNavRail } from '../VerticalNavRail';
 
@@ -33,25 +35,28 @@ let mockShellState = {
   isOnboardingBlocking: false,
   isVerticalRailVisible: true,
   navigateToDestination: jest.fn(),
-  pinnedTabs: ['agents'] as (
-    | 'agents'
-    | 'drawings'
-    | 'files'
-    | 'plugins'
-    | 'marketplace'
-    | 'devices'
-  )[],
+  pinnedTabs: ['agents'] as NavigationPinTabId[],
   registerDockRect: jest.fn(),
   shellMode: 'vertical-rail' as 'compact-dock' | 'vertical-rail' | 'wide-rail',
 };
 
-jest.mock('@cherrystudio/ui/components', () => {
+jest.mock('@test/cherry-ui/surface', () => {
   const { createElement } = jest.requireActual('react');
   return {
     Surface: ({ children, ...props }: { children?: ReactNode }) =>
       createElement('Surface', props, children),
   };
 });
+jest.mock('@test/cherry-ui/tactile-pressable', () => ({
+  TactilePressable: 'TactilePressable',
+}));
+jest.mock('react-native-gesture-handler', () => ({
+  GestureDetector: ({ children }: { children: ReactNode }) => children,
+}));
+jest.mock('@test/cherry-ui/bottom-tab-bar', () => ({
+  BottomTabBar: () => null,
+}));
+jest.mock('@test/cherry-ui/edge-scrim', () => ({ EdgeScrim: () => null }));
 
 jest.mock('@cherrystudio/ui/haptics', () => ({
   haptics: {
@@ -60,17 +65,16 @@ jest.mock('@cherrystudio/ui/haptics', () => ({
 }));
 
 jest.mock('@cherrystudio/ui/motion', () => ({
+  fadeFastEnter: {},
+  fadeExit: {},
+  rowLayoutTransition: {},
   duration: { fast: 200 },
   easing: { settle: 'settle' },
 }));
+jest.mock('@cherrystudio/ui/motion-preferences', () => ({ useLiveReducedMotion: () => false }));
 
 jest.mock('react-native-reanimated', () => {
   const { View } = jest.requireActual('react-native');
-  const transition = {
-    duration: () => transition,
-    easing: () => transition,
-    reduceMotion: () => transition,
-  };
   return {
     __esModule: true,
     default: {
@@ -79,11 +83,7 @@ jest.mock('react-native-reanimated', () => {
         return createElement(View, props);
       },
     },
-    FadeIn: transition,
-    FadeOut: transition,
-    LinearTransition: transition,
-    ReduceMotion: { System: 'system' },
-    ZoomIn: transition,
+    ReduceMotion: { Never: 'never', System: 'system' },
     useAnimatedStyle: (factory: () => object) => factory(),
     useSharedValue: <T,>(initialValue: T) => createMockSharedValue(initialValue),
     withTiming: (value: number) => value,
@@ -98,8 +98,8 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-jest.mock('@/frontend/hooks/useThemeColor', () => ({
-  useThemeColor: (tokens: string[]) => tokens,
+jest.mock('uniwind', () => ({
+  useCSSVariable: (tokens: string[]) => tokens.map((name) => name.replace('--color-', '')),
 }));
 
 jest.mock('../NavIcon', () => {
@@ -113,8 +113,11 @@ jest.mock('../usePinDragGesture', () => ({
   usePinDragGesture: () => ({}),
 }));
 
+const mockUseNavigationShell = jest.fn(() => mockShellState);
+
 jest.mock('../state', () => ({
-  useNavigationShell: () => mockShellState,
+  useNavigationShell: () => mockUseNavigationShell(),
+  useNavigationShellLayout: () => mockShellState,
   useNavigationShellInteraction: () => ({
     dragPosition: { x: createMockSharedValue(0), y: createMockSharedValue(0) },
     dragState: mockShellState.dragState,
@@ -172,6 +175,7 @@ describe('VerticalNavRail', () => {
       });
 
       expect(renderer!.toJSON()).toBeNull();
+      expect(mockUseNavigationShell).not.toHaveBeenCalled();
       expect(mockUseSafeAreaInsets).not.toHaveBeenCalled();
     },
   );
@@ -220,7 +224,7 @@ describe('VerticalNavRail', () => {
   it('shows monochrome live drop preview and status pill when dragging over the vertical capsule', () => {
     mockShellState.dragState = {
       draggingOut: false,
-      id: 'marketplace',
+      id: 'skills',
       insertIndex: 0,
       overDock: true,
       source: 'more',
@@ -232,13 +236,14 @@ describe('VerticalNavRail', () => {
 
     expect(renderedRailOrder(renderer!)).toEqual([
       'vertical-rail-tab-chat',
-      'vertical-rail-preview-marketplace',
+      'vertical-rail-preview-skills',
       'vertical-rail-tab-agents',
       'vertical-rail-tab-more',
     ]);
     expect(renderer!.root.findByProps({ testID: 'vertical-rail-status-pill' })).toBeTruthy();
 
-    const previewMotion = navPreviewEnter({} as never);
+    const preview = renderer!.root.findByProps({ testID: 'vertical-rail-preview-skills' });
+    const previewMotion = preview.props.entering({});
     expect(previewMotion.initialValues).toEqual({
       opacity: 0,
       transform: [{ scale: 0.94 }],
@@ -254,8 +259,8 @@ describe('VerticalNavRail', () => {
     const inactiveAgentsTab = renderer!.root.findByProps({ testID: 'vertical-rail-tab-agents' });
     const inactiveMoreTab = renderer!.root.findByProps({ testID: 'vertical-rail-tab-more' });
 
-    expect(inactiveAgentsTab.props.className).toContain('active:scale-[0.97]');
-    expect(inactiveMoreTab.props.className).toContain('active:scale-[0.97]');
+    expect(inactiveAgentsTab.type).toBe(TactilePressable);
+    expect(inactiveMoreTab.type).toBe(TactilePressable);
 
     act(() => {
       activeChatTab.props.onPress();

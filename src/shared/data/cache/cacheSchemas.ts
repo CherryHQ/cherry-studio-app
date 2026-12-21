@@ -54,6 +54,11 @@ export type DraftWorkspaceSelection = Readonly<{ folderId: string | null }> | nu
 export type UseCacheSchema = {
   // Null inherits the Agent default; a selection with a null folderId explicitly clears it.
   'chat.draft_workspace.${workspaceDraftId}': DraftWorkspaceSelection;
+  // Only a partial answer needs its merged content while the original is offscreen.
+  'chat.interactive_inputs.${cardId}': {
+    content?: string;
+    state: Record<string, number | boolean | number[] | string>;
+  } | null;
   // Completion acknowledged by opening the Session, scoped to this app process.
   'chat.last_seen_turn.${sessionId}': string | null;
   // Per-Session reading anchor. `null` means follow the current live edge.
@@ -67,6 +72,7 @@ export type UseCacheSchema = {
 // zero rewrites — deliberate exception to the UPPER_SNAKE_CASE constant rule.
 export const DefaultUseCache: UseCacheSchema = {
   'chat.draft_workspace.${workspaceDraftId}': null,
+  'chat.interactive_inputs.${cardId}': null,
   'chat.last_seen_turn.${sessionId}': null,
   'chat.scroll_anchor.${sessionId}': null,
   'internal.memory_probe.${instanceId}': '',
@@ -74,6 +80,7 @@ export const DefaultUseCache: UseCacheSchema = {
 
 /** Entry limits for disposable frontend memory cache state. */
 export const BOUNDED_USE_CACHE_PREFIX_LIMITS = {
+  'chat.interactive_inputs.': 64,
   'chat.scroll_anchor.': 100,
 } as const;
 
@@ -82,8 +89,6 @@ export const BOUNDED_USE_CACHE_PREFIX_LIMITS = {
  * observable as `undefined`; entries are not initialized from defaults.
  */
 export type BackendCacheSchema = {
-  // Successfully detected egress region; expires after ten minutes.
-  'region.egress_region': 'CN' | 'GLOBAL';
   // Round-robin cursor for enabled provider API keys.
   'settings.provider.${providerId}.last_used_key_id': string;
 };
@@ -109,6 +114,7 @@ export type PersistCacheSchema = {
   'skills.translations': Record<string, string>;
   'diagnostics.feedback_history': DiagnosticFeedbackRecord[];
   'remote_agent.drafts': Record<string, string>;
+  'remote_agent.active_drafts': Record<string, { draftId: string; agentId?: string }>;
   'remote_agent.draft_models': Record<string, { agentId: string; model: RemoteModelOption }>;
   /** Bounded phone-owned remote reading aids, keyed by source/message/revision/content hash. */
   'remote_agent.translations': Record<string, MessageTranslations>;
@@ -132,6 +138,7 @@ export const DefaultPersistCache: PersistCacheSchema = {
   'skills.translations': {},
   'diagnostics.feedback_history': [],
   'remote_agent.drafts': {},
+  'remote_agent.active_drafts': {},
   'remote_agent.draft_models': {},
   'remote_agent.translations': {},
   'chat.last_agent_id': null,

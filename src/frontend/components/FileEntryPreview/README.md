@@ -15,7 +15,7 @@ logging, and the single opening policy shared by the composer, messages, and fil
   with a height cap of 1.25 times the width; other kinds retain a full-width file row. Unavailable
   deliverables are hidden after resolution, including files moved to trash.
 - `FileEntryImage`: the same inline image for callers that already hold a resolved entry and URI.
-- `FileEntrySkeleton` and `FileEntryAttachmentSkeleton`: loading placeholders owned by the adapter.
+- CherryUI `FilePlaceholder` and `FilePlaceholder.Attachment` reserve the preview dimensions until the entry resolves.
 - `fileEntryPreviewKind`: one `mediaType` classifier for `audio`, `image`, `markdown`, `text`, `html`, and
   `document`. JSON, XML, and YAML belong to `text`; PDF, Office, RTF and unsupported types belong
   to `document`.
@@ -27,8 +27,7 @@ logging, and the single opening policy shared by the composer, messages, and fil
   it was opened from, retain that chat's route identity so Office selections and added files return
   to its existing composer. `openFileEntryWithSystem` is the viewer's
   explicit escape hatch.
-- `PreviewImage`: CherryUI `Image` that degrades to its label with the preview-failed copy, shared by
-  the attachment image and painting outputs so neither renders a broken frame.
+- CherryUI `AttachmentImage` owns the decoded ratio and shows a translated fallback for unavailable files. `ExportPreview.FilePages` handles the sharing card and reuses the same decode fallback.
 
 Application-level sharing and watermark preparation belong to `appShell/fileExport`. System
 opening consumes its `prepareFileExport`; managed bitmap images follow the requested watermark style.

@@ -1,6 +1,6 @@
-import { Composer, Image, useComposerExpansion } from '@cherrystudio/ui/components';
+import { Composer, useComposerExpansion, AttachmentTray } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { type PropsWithChildren, type ReactNode } from 'react';
-import { Pressable, Text, View } from 'react-native';
 
 import {
   ComposerAttachmentStrip,
@@ -14,9 +14,9 @@ import {
 import type { ComposerAttachmentDraft } from '@/frontend/components/Composer/utils/composerAttachments';
 import { useLayoutWidth } from '@/frontend/hooks/useLayoutWidth';
 
-/** Reference images stay compact until editing, then use the ordinary attachment area. */
 import { selectHasDraft } from './usePaintingReference';
 
+/** Reference images stay compact until editing, then use the ordinary attachment area. */
 export function PaintingWorkspaceEditor({
   attachments,
   children,
@@ -48,63 +48,41 @@ export function PaintingWorkspaceEditor({
     <>
       <ComposerEditorAccessories testID="painting-composer">
         {active && attachments.length > 0 ? (
-          <Composer.Collapsible style={attachmentRowStyle}>
+          <AttachmentTray.Group collapsible>
             <ComposerAttachmentStrip
               attachments={attachments}
               onAttachmentRemove={onAttachmentRemove}
               onAttachmentReplace={onAttachmentReplace}
             />
-          </Composer.Collapsible>
+          </AttachmentTray.Group>
         ) : null}
       </ComposerEditorAccessories>
       <ComposerEditor
         active={active}
         compactAccessory={
           first ? (
-            <Pressable
-              accessibilityLabel={first.name}
-              accessibilityRole="button"
-              className="size-8 overflow-hidden rounded-md bg-secondary active:opacity-70"
-              hitSlop={6}
+            <AttachmentTray.Reference
+              label={first.name}
+              uri={first.status === 'ready' ? first.uri : undefined}
+              count={attachments.length}
               onPress={() => inputRef.current?.focus()}
               testID="painting-composer-reference"
-            >
-              {first.status === 'ready' && first.uri ? (
-                <Image
-                  contentFit="cover"
-                  source={first.uri}
-                  style={{ height: '100%', width: '100%' }}
-                />
-              ) : null}
-              {attachments.length > 1 ? (
-                <View className="absolute right-0 bottom-0 min-w-4 items-center rounded-tl-sm bg-foreground px-1">
-                  <Text className="font-semibold text-[10px] text-background">
-                    {attachments.length}
-                  </Text>
-                </View>
-              ) : null}
-            </Pressable>
+            />
           ) : undefined
         }
         placeholder={placeholder}
         restingTrailingActionCount={trailingAction ? 2 : 1}
         testID="painting-composer"
       >
-        <View
-          className="min-w-0 flex-1 flex-row items-center gap-2"
-          onLayout={onLayout}
-          pointerEvents="box-none"
-        >
+        <Inline gap="compact" size="remaining" onLayout={onLayout} pointerEvents="box-none">
           {children}
           <Composer.EditorSecondary>{secondaryAction}</Composer.EditorSecondary>
-          <View className="ml-auto flex-row items-center gap-2" pointerEvents="box-none">
+          <Composer.EditorTrailing layout="workspace">
             {trailingAction}
             <Composer.Send testID="painting-composer-send" />
-          </View>
-        </View>
+          </Composer.EditorTrailing>
+        </Inline>
       </ComposerEditor>
     </>
   );
 }
-
-const attachmentRowStyle = { paddingBottom: 8, paddingTop: 2 } as const;

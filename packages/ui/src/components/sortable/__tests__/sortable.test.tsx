@@ -20,11 +20,6 @@ const mockFail = jest.fn();
 const mockLightHaptic = jest.fn();
 const mockSelectionHaptic = jest.fn();
 
-jest.mock('heroui-native/utils', () => {
-  const { twMerge } = jest.requireActual('tailwind-merge');
-  return { cn: (...values: unknown[]) => twMerge(values.filter(Boolean).join(' ')) };
-});
-
 jest.mock('@cherrystudio/app-icons/icons/check', () => 'MockCheckIcon');
 jest.mock('@cherrystudio/app-icons/icons/chevron-down', () => 'MockChevronDownIcon');
 jest.mock('@cherrystudio/app-icons/icons/chevron-right', () => 'MockChevronRightIcon');
@@ -33,7 +28,7 @@ jest.mock('@cherrystudio/app-icons/icons/lock', () => 'MockLockIcon');
 jest.mock('../../../haptics', () => ({
   haptics: {
     light: () => mockLightHaptic(),
-    selection: () => mockSelectionHaptic(),
+    selection: (...args: unknown[]) => mockSelectionHaptic(...args),
   },
 }));
 
@@ -260,6 +255,7 @@ describe('Sortable', () => {
     act(() => thirdItemGesture.onUpdate?.({ absoluteY: 120, translationX: 0, translationY: -95 }));
     expect(onDraggingChange).toHaveBeenCalledWith(true);
     expect(mockSelectionHaptic).toHaveBeenCalledTimes(1);
+    expect(mockSelectionHaptic).toHaveBeenCalledWith({ continuous: true });
     expect(renderer!.root.findByProps({ testID: 'scroll-surface' }).props['data-dragging']).toBe(
       true,
     );

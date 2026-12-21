@@ -1,11 +1,16 @@
-import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
-import XIcon from '@cherrystudio/app-icons/icons/x';
-import { BackgroundPressExclusion, Button, Dialog, Surface } from '@cherrystudio/ui/components';
+import { MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
+import {
+  BackgroundPressExclusion,
+  Button,
+  Dialog,
+  Typography,
+  Composer,
+} from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { randomUUID } from 'expo-crypto';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import type { ConversationImageResult } from '@/frontend/appShell/conversation';
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
@@ -52,6 +57,7 @@ import type { SkillAction } from '@/shared/data/types/skill';
 import { SshError } from '@/shared/data/types/ssh';
 import { isImageGenerationModel, isTextGenerationModel } from '@/shared/utils/modelPurpose';
 
+import type { ChatSubscriptionModelSource } from '../../chatSubscriptionRecovery';
 import { useChatQuoteActions } from '../../quotes/ChatQuoteContext';
 import { attachMessageQuote } from '../../quotes/messageQuoteInput';
 import { readQuoteMentions } from '../../quotes/quoteMentions';
@@ -69,6 +75,7 @@ import {
 import { ChatInputMenu } from './components/ChatInputMenu';
 import { ChatInputModelPill } from './components/ChatInputModelPill';
 import { ChatInputQueue } from './components/ChatInputQueue';
+import { ChatSubscriptionModelPicker } from './components/ChatSubscriptionModelPicker';
 import { type ChatEditDraft, useChatEditDraft } from './hooks/useChatEditDraft';
 import { useChatInputModelPicker } from './hooks/useChatInputModelPicker';
 import { useChatInputReasoningEfforts } from './hooks/useChatInputReasoningEfforts';
@@ -95,6 +102,7 @@ type ChatInputProps = {
   sessionId?: string;
   sshDraftId?: string;
   selectionHandoff?: string;
+  subscriptionModelSource?: ChatSubscriptionModelSource;
 };
 
 const logger = loggerService.withContext('ChatInput');
@@ -109,6 +117,7 @@ export const ChatInput = memo(function ChatInput({
   sessionId,
   sshDraftId,
   selectionHandoff,
+  subscriptionModelSource,
 }: ChatInputProps) {
   const { t } = useTranslation();
   const quoteActions = useChatQuoteActions();
@@ -340,57 +349,38 @@ export const ChatInput = memo(function ChatInput({
     isImageGenerationModel(selectedModelItem.model) &&
     !skillAction,
   );
+  const canAttachInPureMode =
+    mode === 'pure' &&
+    Boolean(
+      replyModels
+        ? replyModels.every((id) =>
+            modelPickerData
+              .getModelItem(id)
+              ?.model.capabilities?.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION),
+          )
+        : selectedModelItem?.model.capabilities?.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION),
+    );
 
   return (
     <PaintingInputProvider result={latestImageResult}>
-      <View className="gap-2" pointerEvents="box-none">
+      <ContentStack gap="compact" pointerEvents="box-none">
         <ChatInputQueue sessionId={sessionId} />
         {/* The edit banner owns the session above the text/image switch, so
             it stays visible and cancellable in either presentation. */}
         {editing ? (
           <BackgroundPressExclusion>
-            <View className="rounded-full shadow-sm">
-              <Surface shape="pill" testID="chat-input-editing-banner">
-                <View className="flex-row items-center justify-between gap-2 rounded-full border border-border py-1.5 pr-1.5 pl-3.5">
-                  <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
-                    <PencilIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                    <Text
-                      className="min-w-0 shrink text-xs font-medium text-foreground"
-                      numberOfLines={1}
-                    >
-                      {t('chat.input.editing.title')}
-                    </Text>
-                    {(editing.attachmentCount ?? 0) > 0 ? (
-                      <>
-                        <Text
-                          accessibilityElementsHidden
-                          className="shrink-0 text-xs text-muted-foreground"
-                        >
-                          ·
-                        </Text>
-                        <Text
-                          className="min-w-0 shrink text-xs text-muted-foreground"
-                          numberOfLines={1}
-                        >
-                          {t('chat.input.editing.attachments', {
-                            number: editing.attachmentCount,
-                          })}
-                        </Text>
-                      </>
-                    ) : null}
-                  </View>
-                  <Button
-                    accessibilityLabel={t('common.cancel')}
-                    icon={<XIcon className="size-4 text-muted-foreground" />}
-                    onPress={cancelEdit}
-                    shape="pill"
-                    size="xs"
-                    testID="chat-input-editing-cancel"
-                    variant="ghost"
-                  />
-                </View>
-              </Surface>
-            </View>
+            <Composer.EditingBanner
+              title={t('chat.input.editing.title')}
+              detail={
+                (editing.attachmentCount ?? 0) > 0
+                  ? t('chat.input.editing.attachments', { number: editing.attachmentCount })
+                  : undefined
+              }
+              cancelLabel={t('common.cancel')}
+              onCancel={cancelEdit}
+              testID="chat-input-editing-banner"
+              cancelTestID="chat-input-editing-cancel"
+            />
           </BackgroundPressExclusion>
         ) : null}
         {isPaintingMode && selectedModelItem ? (
@@ -426,6 +416,7 @@ export const ChatInput = memo(function ChatInput({
             draftModelId={draftModelId}
             sshDraftId={sshDraftId}
             mode={mode}
+            canAttachInPureMode={canAttachInPureMode}
             contextUsage={contextUsage}
             canSendEdit={canSendEdit}
             edit={edit}
@@ -446,7 +437,22 @@ export const ChatInput = memo(function ChatInput({
             setReplyModels={setReplyModels}
           />
         )}
-      </View>
+        {subscriptionModelSource && agentId && !isApprovalPending ? (
+          <ChatSubscriptionModelPicker
+            source={subscriptionModelSource}
+            cloudState={modelPickerData.cloudState}
+            agentId={agentId}
+            sessionId={sessionId}
+            modelId={selectedModelId}
+            replyModels={replyModels}
+            modelType={mode === 'standard' ? 'all' : 'text'}
+            onSelect={(modelId) => {
+              setReplyModels(null);
+              selectModel(modelId);
+            }}
+          />
+        ) : null}
+      </ContentStack>
     </PaintingInputProvider>
   );
 });
@@ -456,6 +462,7 @@ const TextChatInput = memo(function TextChatInput({
   defaultFolderId,
   draftModelId,
   mode,
+  canAttachInPureMode,
   agentId,
   contextUsage,
   sshDraftId,
@@ -480,6 +487,7 @@ const TextChatInput = memo(function TextChatInput({
   defaultFolderId: string | null;
   draftModelId?: UniqueModelId;
   mode: AgentMode;
+  canAttachInPureMode: boolean;
   canSendEdit: boolean;
   canClearDefaultSsh: boolean;
   /** Edit-session ownership lifted above the text/image presentation switch. */
@@ -732,7 +740,7 @@ const TextChatInput = memo(function TextChatInput({
 
   return (
     <>
-      <View pointerEvents="box-none">
+      <ContentStack pointerEvents="box-none">
         <ChatInputEffortOverlay
           enabled={!isApprovalPending}
           onChange={changeReasoningEffort}
@@ -758,14 +766,16 @@ const TextChatInput = memo(function TextChatInput({
             testID="chat-composer"
           >
             <ChatInputAccessories>
-              <View>
+              <ContentStack>
                 <ComposerAttachments />
                 {mode === 'standard' ? <AudioAttachmentNotice /> : null}
                 {mode === 'standard' ? <McpAppContextNotice /> : null}
-              </View>
+              </ContentStack>
             </ChatInputAccessories>
             <ChatInputSurface
-              attachmentMode={editing ? 'text-only' : undefined}
+              attachmentMode={
+                editing || (mode === 'pure' && !canAttachInPureMode) ? 'text-only' : undefined
+              }
               contextUsage={compatibleUsage}
               contextUsageSessionId={sessionId}
               contextUsageMessageId={contextUsage?.messageId}
@@ -779,23 +789,24 @@ const TextChatInput = memo(function TextChatInput({
                   ? t(skillAction === 'create' ? 'skills.create.hint' : 'skills.find.hint')
                   : placeholder
               }
-              onStop={handleStop}
               leadingAction={
-                <ChatInputMenu
-                  key={`${agentId}:${mode}`}
-                  agentId={agentId}
-                  defaultFolderId={defaultFolderId}
-                  enabled={!isApprovalPending}
-                  media="all"
-                  mediaDisabled={Boolean(editing)}
-                  mode={mode}
-                  onPickSsh={isSshAvailable && !editing ? prepareSshPicker : undefined}
-                  promptAgentId={mode === 'standard' ? agentId : undefined}
-                  showPlugins={mode === 'standard' && !isParallel && !editing}
-                  skillAgentId={mode === 'standard' && !isParallel ? agentId : undefined}
-                  sshContextId={sshPickerContext ?? sshContextId}
-                  canClearDefaultSsh={canClearDefaultSsh}
-                />
+                mode !== 'pure' || canAttachInPureMode ? (
+                  <ChatInputMenu
+                    key={`${agentId}:${mode}`}
+                    agentId={agentId}
+                    defaultFolderId={defaultFolderId}
+                    enabled={!isApprovalPending}
+                    media={mode === 'pure' ? 'images' : 'all'}
+                    mediaDisabled={Boolean(editing)}
+                    mode={mode}
+                    onPickSsh={isSshAvailable && !editing ? prepareSshPicker : undefined}
+                    promptAgentId={mode === 'standard' ? agentId : undefined}
+                    showPlugins={mode === 'standard' && !isParallel && !editing}
+                    skillAgentId={mode === 'standard' && !isParallel ? agentId : undefined}
+                    sshContextId={sshPickerContext ?? sshContextId}
+                    canClearDefaultSsh={canClearDefaultSsh}
+                  />
+                ) : undefined
               }
               secondaryAction={
                 <ChatInputModelPill
@@ -806,12 +817,16 @@ const TextChatInput = memo(function TextChatInput({
                   replyModels={replyModels}
                 />
               }
-              trailingAction={reasoningEfforts.length ? <ChatInputEffortTrigger /> : undefined}
+              trailingAction={
+                reasoningEfforts.length ? (
+                  <ChatInputEffortTrigger testID="chat-input-effort-gauge" />
+                ) : undefined
+              }
               dictation
             />
           </ChatInputComposer>
         </ChatInputEffortOverlay>
-      </View>
+      </ContentStack>
       {restoreSshTarget ? (
         <Dialog
           open
@@ -820,16 +835,16 @@ const TextChatInput = memo(function TextChatInput({
           }}
           title={t('ssh.restoreTarget.title')}
         >
-          <View className="gap-1">
-            <Text className="text-sm text-muted-foreground">
+          <ContentStack gap="tight">
+            <Typography.Description>
               {t('ssh.restoreTarget.description', { name: restoreSshTarget.profile.name })}
-            </Text>
-            <Text className="font-mono text-sm text-foreground">
+            </Typography.Description>
+            <Typography.Compact format="code">
               {formatSshTarget(restoreSshTarget.profile, t)}
-            </Text>
-            <Text className="text-sm text-muted-foreground">{t('ssh.permissions.chatNotice')}</Text>
-          </View>
-          <View className="gap-2">
+            </Typography.Compact>
+            <Typography.Description>{t('ssh.permissions.chatNotice')}</Typography.Description>
+          </ContentStack>
+          <ContentStack gap="compact">
             <Button onPress={() => restoreSshTarget.decide('restore')}>
               {t('ssh.restoreTarget.confirm')}
             </Button>
@@ -841,12 +856,12 @@ const TextChatInput = memo(function TextChatInput({
             <Button variant="ghost" onPress={() => restoreSshTarget.decide('cancel')}>
               {t('common.cancel')}
             </Button>
-          </View>
+          </ContentStack>
         </Dialog>
       ) : null}
       <ModelPickerDrawer
         // Parallel answers refuse image generation, so several models are chosen among text ones.
-        modelType={mode === 'minimal' || modelPicker.multiSelect?.enabled ? 'text' : 'all'}
+        modelType={mode !== 'standard' || modelPicker.multiSelect?.enabled ? 'text' : 'all'}
         multiSelect={modelPicker.multiSelect}
         open={modelPicker.isOpen}
         onAddProvider={handleAddProvider}

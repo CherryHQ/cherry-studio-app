@@ -1,12 +1,10 @@
-import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
-import { Button, Image, SelectionIndicator } from '@cherrystudio/ui/components';
+import { Button, Offer, Order, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { type ReactNode, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
 import { getAppLogo } from '@/frontend/appShell/branding';
-import { getPrivacyPolicyUrl } from '@/frontend/appShell/privacy';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
+import { getLegalLinkUrl } from '@/frontend/utils/legalLinks';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import type { CloudWechatPurchase, CloudWechatQuote } from '@/shared/contracts/cloud';
 
@@ -43,39 +41,13 @@ function WechatOrderForm({
   ];
 
   return (
-    <>
-      <View className="flex-row items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3">
-        <View className="min-w-0 flex-1 flex-row items-center gap-2.5">
-          <View className="size-9 shrink-0 overflow-hidden rounded-lg border border-border bg-secondary">
-            <Image accessibilityIgnoresInvertColors className="size-full" source={getAppLogo()} />
-          </View>
-          <View className="min-w-0 flex-1">
-            <Text className="font-semibold text-foreground">{planTitle}</Text>
-            {intervalLabel ? (
-              <Text className="text-xs text-muted-foreground">{intervalLabel}</Text>
-            ) : null}
-          </View>
-        </View>
-        {firstCycle ? (
-          <Text className="shrink-0 text-right text-lg font-bold text-foreground tabular-nums">
-            {firstCycle}
-          </Text>
-        ) : null}
-      </View>
-      <View className="rounded-2xl border border-border bg-card">
-        {details.map(({ label, value }, index) => (
-          <View key={label}>
-            {index > 0 ? <View className="h-px bg-border/60" /> : null}
-            <View className="flex-row items-center justify-between gap-3 px-4 py-2.5">
-              <Text className="shrink text-sm text-muted-foreground">{label}</Text>
-              <Text className="shrink text-right text-sm font-medium text-foreground tabular-nums">
-                {value}
-              </Text>
-            </View>
-          </View>
-        ))}
-      </View>
-    </>
+    <Order.Summary
+      title={planTitle}
+      source={getAppLogo()}
+      intervalLabel={intervalLabel}
+      amount={firstCycle}
+      details={details}
+    />
   );
 }
 
@@ -91,10 +63,13 @@ function WechatFooterActions({
   children: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
-  const privacyUrl = getPrivacyPolicyUrl(i18n.resolvedLanguage ?? i18n.language);
+  const privacyUrl = getLegalLinkUrl('privacyPolicy', {
+    region: 'cn',
+    language: i18n.resolvedLanguage ?? i18n.language,
+  });
 
   return (
-    <View className="gap-2.5">
+    <ContentStack gap="control">
       {children}
       <Button
         disabled={!canPay}
@@ -109,14 +84,11 @@ function WechatFooterActions({
       >
         {t('cloud.wechat.confirmAndPay')}
       </Button>
-      <Text
-        accessibilityRole="link"
-        className="self-center text-xs text-muted-foreground underline"
-        onPress={() => void openExternalUrl(privacyUrl)}
-      >
+
+      <Order.PolicyLink onPress={() => void openExternalUrl(privacyUrl)}>
         {t('cloud.sheet.privacyPolicy')}
-      </Text>
-    </View>
+      </Order.PolicyLink>
+    </ContentStack>
   );
 }
 
@@ -141,46 +113,38 @@ export function WechatQuoteFooter({
   return (
     <WechatFooterActions busy={busy} canPay={canPay} onConfirm={() => onConfirm(accepted)}>
       {hasAgreements && service_terms_url && renewal_terms_url ? (
-        <View className="flex-row items-center gap-2">
-          <Pressable
-            accessibilityLabel={t('cloud.wechat.consent')}
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: accepted, disabled: busy }}
-            className="min-h-11 items-center justify-center px-1 active:opacity-60"
-            disabled={busy}
-            hitSlop={6}
-            onPress={() => setAcceptedQuote(accepted ? undefined : quote)}
-            testID="wechat-checkout-consent"
-          >
-            <SelectionIndicator control="checkbox" disabled={busy} selected={accepted} />
-          </Pressable>
-          <Text className="flex-1 text-sm text-foreground">
-            <Trans
-              components={{
-                service: (
-                  <Text
-                    accessibilityRole="link"
-                    className="underline"
-                    onPress={() => void openExternalUrl(service_terms_url)}
-                  />
-                ),
-                renewal: (
-                  <Text
-                    accessibilityRole="link"
-                    className="underline"
-                    onPress={() => void openExternalUrl(renewal_terms_url)}
-                  />
-                ),
-              }}
-              i18nKey="cloud.wechat.consentWithLinks"
-              t={t}
-            />
-          </Text>
-        </View>
+        <Offer.Consent
+          accessibilityLabel={t('cloud.wechat.consent')}
+          checked={accepted}
+          disabled={busy}
+          onPress={() => setAcceptedQuote(accepted ? undefined : quote)}
+          controlTestID="wechat-checkout-consent"
+        >
+          <Trans
+            components={{
+              service: (
+                <Typography.Span
+                  accessibilityRole="link"
+                  underline
+                  onPress={() => void openExternalUrl(service_terms_url)}
+                />
+              ),
+              renewal: (
+                <Typography.Span
+                  accessibilityRole="link"
+                  underline
+                  onPress={() => void openExternalUrl(renewal_terms_url)}
+                />
+              ),
+            }}
+            i18nKey="cloud.wechat.consentWithLinks"
+            t={t}
+          />
+        </Offer.Consent>
       ) : (
-        <Text accessibilityLiveRegion="polite" className="text-sm text-muted-foreground">
+        <Typography.Description accessibilityLiveRegion="polite">
           {t('cloud.wechat.agreementsUnavailable')}
-        </Text>
+        </Typography.Description>
       )}
     </WechatFooterActions>
   );
@@ -199,9 +163,9 @@ export function WechatResumeFooter({
 
   return (
     <WechatFooterActions busy={busy} canPay={canConfirm && !busy} onConfirm={onConfirm}>
-      <Text accessibilityLiveRegion="polite" className="text-sm text-muted-foreground">
+      <Typography.Description accessibilityLiveRegion="polite">
         {t('cloud.wechat.resumeNotice')}
-      </Text>
+      </Typography.Description>
     </WechatFooterActions>
   );
 }
@@ -221,7 +185,7 @@ export function WechatAwaitingReturnFooter({
   const actionDisabled = !canConfirm || busy;
 
   return (
-    <View className="gap-2.5">
+    <ContentStack gap="control">
       <Button
         disabled={actionDisabled}
         loading={busy}
@@ -234,19 +198,16 @@ export function WechatAwaitingReturnFooter({
         {t('cloud.wechat.checkPaymentNow')}
       </Button>
       {onReopenWechat ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: actionDisabled }}
-          className="self-center py-1 active:opacity-60"
+        <Offer.TextAction
+          standalone
           disabled={actionDisabled}
-          hitSlop={6}
           onPress={onReopenWechat}
-          testID="wechat-checkout-reopen"
+          controlTestID="wechat-checkout-reopen"
         >
-          <Text className="text-xs text-muted-foreground">{t('cloud.wechat.reopenWechat')}</Text>
-        </Pressable>
+          {t('cloud.wechat.reopenWechat')}
+        </Offer.TextAction>
       ) : null}
-    </View>
+    </ContentStack>
   );
 }
 
@@ -268,79 +229,40 @@ const AWAITING_STATUS_KEYS = {
 export function WechatCheckoutPanel({
   view,
   intervalLabel,
-  onDismiss,
 }: {
   view: WechatCheckoutView | WechatAwaitingReturnView;
   intervalLabel?: string;
-  onDismiss: () => void;
 }) {
   const { t } = useTranslation();
-  const foregroundColor = useThemeColor('foreground');
   const awaitingCopy =
     view.type === 'awaiting_return' ? AWAITING_STATUS_KEYS[view.phase] : undefined;
 
-  return (
+  return view.type === 'loading' ? (
+    <Order.Loading>{t('cloud.wechat.loadingQuote')}</Order.Loading>
+  ) : (
     <>
-      <View className="flex-row items-center gap-2">
-        <View className="w-11 items-center">
-          <Button
-            accessibilityLabel={t('common.back')}
-            hitSlop={5}
-            icon={<ChevronLeftIcon />}
-            onPress={onDismiss}
-            shape="pill"
-            size="sm"
-            testID="wechat-checkout-back"
-            variant="tonal"
-          />
-        </View>
-        <Text
-          accessibilityRole="header"
-          className="flex-1 text-center text-base font-semibold text-foreground"
-        >
-          {t('cloud.billing.channelWechatApp')}
-        </Text>
-        <View className="w-11" />
-      </View>
-      {view.type === 'loading' ? (
-        <Text accessibilityLiveRegion="polite" className="p-3 text-center text-muted-foreground">
-          {t('cloud.wechat.loadingQuote')}
-        </Text>
-      ) : (
-        <>
-          <WechatOrderForm
-            firstCycleAmountFen={
-              view.type === 'quote'
-                ? view.quote.first_cycle_amount_fen
-                : view.purchase.first_cycle_amount_fen
-            }
-            intervalLabel={intervalLabel}
-            planTitle={view.selection.planTitle}
-            recurringAmountFen={
-              view.type === 'quote'
-                ? view.quote.recurring_amount_fen
-                : view.purchase.recurring_amount_fen
-            }
-          />
-          {awaitingCopy ? (
-            <View
-              accessibilityLiveRegion="polite"
-              className="items-center gap-1.5 rounded-2xl border border-border bg-secondary px-4 py-3.5"
-              testID="wechat-checkout-awaiting-status"
-            >
-              {view.type === 'awaiting_return' && view.phase === 'checking' ? (
-                <ActivityIndicator color={foregroundColor} size="small" />
-              ) : null}
-              <Text className="text-center text-sm font-medium text-foreground">
-                {t(awaitingCopy.title)}
-              </Text>
-              <Text className="text-center text-xs text-muted-foreground">
-                {t(awaitingCopy.hint)}
-              </Text>
-            </View>
-          ) : null}
-        </>
-      )}
+      <WechatOrderForm
+        firstCycleAmountFen={
+          view.type === 'quote'
+            ? view.quote.first_cycle_amount_fen
+            : view.purchase.first_cycle_amount_fen
+        }
+        intervalLabel={intervalLabel}
+        planTitle={view.selection.planTitle}
+        recurringAmountFen={
+          view.type === 'quote'
+            ? view.quote.recurring_amount_fen
+            : view.purchase.recurring_amount_fen
+        }
+      />
+      {awaitingCopy ? (
+        <Order.Status
+          title={t(awaitingCopy.title)}
+          hint={t(awaitingCopy.hint)}
+          busy={view.type === 'awaiting_return' && view.phase === 'checking'}
+          testID="wechat-checkout-awaiting-status"
+        />
+      ) : null}
     </>
   );
 }

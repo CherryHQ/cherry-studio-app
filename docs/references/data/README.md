@@ -48,7 +48,7 @@ concrete service graph. Frontend tests inject an `ApiClient`, `PreferenceClient`
 `src/shared/data` (`@/shared/data`) contains values both sides may know. It is mobile-owned and
 independent of Cherry Desktop — schemas, fields, and routes exist only while mobile code reads
 them. The entity types that `packages/ai-runtime` still imports remain temporarily under
-`@cherrystudio/universal/data/types` (see that package's `src/data/README.md` ledger):
+[`@cherrystudio/universal/data/types/*`](../../../packages/universal/src/data/README.md).
 
 - `api`: endpoint DTO schemas, pagination shapes, data errors, and `ApiClient`.
 - `preference`: preference keys, value schemas, defaults, pure helpers, and `PreferenceClient`.
@@ -124,7 +124,9 @@ a private mutation interface so persistence changes still warm or invalidate run
 
 Expo cannot read a migration directory at runtime, so SQL and the journal are bundled in
 `migrations.ts`. Writes go through `DbService.withWriteTx()`, which serializes `BEGIN IMMEDIATE`
-transactions on the long-lived connection.
+transactions on the long-lived connection. Use `withReadDb` for standalone Drizzle reads.
+Inside a read or transaction, pass the supplied database to helpers. Re-entering the queue
+can deadlock. See [Database Access](../../../src/backend/data/services/README.md#database-access).
 
 See [Storage Engine](./storage-engine.md) for the current engine constraints and migration criteria.
 
@@ -132,9 +134,10 @@ See [Storage Engine](./storage-engine.md) for the current engine constraints and
 
 The active schema includes app state/preferences, Agent and Agent Session data, provider/model,
 MCP, plugin authorization, desktop connection, file, painting board, painting, job, and AI usage
-tables. Agent Session messages are linear and use stable protocol message ids. The initial migration creates these 15
-tables directly. See [Database Migrations](../../../migrations/README.md) for the unreleased
-baseline and development database reset requirement.
+tables. Agent Session messages are linear and use stable protocol message ids. The initial
+migration creates the v0.1.0 baseline. Each later migration upgrades an existing database in
+place. See [Database Migrations](../../../migrations/README.md) for the append-only history
+shared by startup and backup restore.
 
 Usage behavior was compared against Desktop commit `ea2f6bc3befd7a028c2e2b2a4310e5cceba1b676`
 on 2026-09-07. AI usage keeps Desktop's 37-column `ai_usage_record` contract, including immutable pricing and
@@ -249,8 +252,7 @@ Model metadata fixes and ordinary updates belong upstream, while Mobile owns int
 provider connection support.
 
 Mobile keeps shared entity and service semantics aligned with Cherry Desktop where practical, but it
-does not share the physical SQLite file or Drizzle migration timeline. Breaking schema changes may
-still reset development data; no legacy migration bridge is required before release.
+does not share the physical SQLite file or Drizzle migration timeline.
 
 ## Startup Gate
 

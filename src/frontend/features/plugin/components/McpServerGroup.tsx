@@ -1,3 +1,4 @@
+import { Section } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,7 +11,6 @@ import type { McpServerRuntimeSummary } from '@/shared/contracts';
 import { managedResourcePolicy } from '@/shared/data/managedPolicy';
 import type { McpServer } from '@/shared/data/types/mcpServer';
 
-import { PluginGroup } from './PluginGroup';
 import { PluginRow } from './PluginRow';
 
 /**
@@ -28,10 +28,10 @@ export function McpServerGroup() {
   );
   const { summaries } = useMcpServerRuntimeSummaries(servers);
   const openServer = (serverId: string) =>
-    router.push({ pathname: '/plugins/mcp/[serverId]', params: { serverId } });
+    router.push({ pathname: '/mcp/[serverId]', params: { serverId } });
 
   return (
-    <PluginGroup testID="plugins-mcp" title={t('plugins.mcp.title')}>
+    <Section testID="plugins-mcp">
       {servers.map((server) => {
         const summary = summaries[server.id];
         const status = getServerStatus(server, summary);
@@ -67,7 +67,7 @@ export function McpServerGroup() {
         testID="plugins-mcp-create"
         title={t('plugins.custom.name')}
       />
-    </PluginGroup>
+    </Section>
   );
 }
 

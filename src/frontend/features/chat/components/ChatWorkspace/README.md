@@ -49,8 +49,9 @@ Busy/queued Sessions disable the menu item, and remote sources do not offer it.
 Several answers to one question are equal-height cards. Swiping settles on an answer and shows it,
 so the next message continues it; only the reader's own swipe chooses, never a scroll that ends
 after layout. A card previews the result text the full answer shows outside its process, with
-citations resolved as in the answer, and names its length when it folds. The shown answer uses the
-composer for its running state and stop action; other cards show their own running or failed state.
+citations resolved as in the answer, and names its length when it folds. For local interactive
+results, its read-only preview follows in-memory edits to that answer until eviction or app restart. The full reader
+owns the native controls. The shown answer uses the composer for its running state and stop action; other cards show their own running or failed state.
 
 Tapping any card opens that answer in full over the whole screen: the model and the answers' dots
 stay at the top, the answer's toolbar at the bottom, and there is no composer. Swiping across moves
@@ -59,6 +60,10 @@ on iOS, or Android back) returns to the transcript with that answer's card shown
 component inside the workspace's providers rather than a route, so menus, sheets and toasts portal
 above it as they do over the transcript. Android back belongs to it only while the chat is focused;
 a route pushed over the chat, such as settings from a permanent sidebar, keeps back for itself.
+
+`AnswerCarousel` owns the folded card, compact navigation and full reader. The workspace supplies
+translated labels, message content, toolbar actions and the branch selected by the transcript.
+`FullScreenLayerHost` and the coverage hooks are shared through `@cherrystudio/ui/layout`.
 
 The layer grows from the card's frame and shrinks back onto the shown card on the shared settle
 spring, which starts from rest and lands exactly without overshoot. Its content lays out once at the
@@ -72,7 +77,7 @@ on close, the floating dock returns as soon as the layer shrinks below half whil
 elevated until the closing settle spring finishes, so nothing on screen re-lays out mid-motion and
 the region is released before the closed layer is removed. The closing settle spring uses a tighter
 energy threshold so it finishes on visual arrival rather than lingering in an invisible tail. A new action takes
-over from the current progress. With reduced motion the layer fades in and out in place. The
+over from the current progress. With reduced motion the layer switches directly between its settled states. The
 transcript keeps its size and header inset throughout, so nothing under the layer moves.
 While the workspace is elevated, the transcript is clipped above the measured composer footprint
 without resizing its viewport. The shrinking answer and fading scrim reveal the mounted composer

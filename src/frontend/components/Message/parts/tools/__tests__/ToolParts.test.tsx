@@ -80,7 +80,6 @@ jest.mock('../AgentManagementToolPart', () => ({ AgentManagementToolPart: () => 
 jest.mock('../SkillToolPart', () => ({ SkillToolPart: () => null }));
 
 jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => [0] }));
-jest.mock('@cherrystudio/ui/utils', () => ({ normalizeFontSizeStep: (step: number) => step }));
 
 jest.mock('expo-clipboard', () => ({ setStringAsync: (text: string) => mockSetStringAsync(text) }));
 jest.mock('@cherrystudio/app-icons/icons/copy', () => jest.requireActual('react-native').View);
@@ -88,12 +87,6 @@ jest.mock('@cherrystudio/app-icons/icons/copy', () => jest.requireActual('react-
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
-
-jest.mock('expo-image', () => {
-  const { View: MockView } = jest.requireActual('react-native');
-
-  return { Image: (props: Record<string, unknown>) => <MockView {...props} /> };
-});
 
 jest.mock('@/frontend/components/MarkdownText', () => {
   const { View: MockView } = jest.requireActual('react-native');
@@ -104,6 +97,14 @@ jest.mock('@/frontend/components/MarkdownText', () => {
     ),
   };
 });
+
+jest.mock('@test/cherry-ui/image', () => jest.requireActual('@test/cherry-ui').forward('Image'));
+jest.mock('@test/cherry-ui/background-press-root', () =>
+  jest.requireActual('@test/cherry-ui').forward('BackgroundPressExclusion'),
+);
+jest.mock('@test/cherry-ui/tactile-pressable', () =>
+  jest.requireActual('@test/cherry-ui').forward('TactilePressable'),
+);
 
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
@@ -160,6 +161,18 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 
   return {
+    DocumentReader: jest.requireActual('@cherrystudio/ui/components').DocumentReader,
+
+    TaskCard: jest.requireActual('@cherrystudio/ui/components').TaskCard,
+
+    Citation: jest.requireActual('@cherrystudio/ui/components').Citation,
+
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    AttachmentImage: () => null,
+    FilePlaceholder: Object.assign(() => null, { Attachment: () => null, List: () => null }),
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     ContentState: {
       Loading: () => <MockView testID="tool-output-loading" />,
       Error: (props: object) => <MockView {...props} testID="tool-output-error" />,
@@ -198,6 +211,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     formatMessagePartValue: formatValue,
     hasMessagePartValue: hasValue,
     Image: (props: Record<string, unknown>) => <MockView {...props} />,
+    TactilePressable: jest.requireActual('react-native').Pressable,
     MessagePart: {
       Section: ({
         title,
@@ -801,7 +815,6 @@ describe('tool message detail sheets', () => {
         .findAllByType(View)
         .filter((node) => node.props.source === 'data:image/png;base64,AAAA') ?? [];
     expect(images).toHaveLength(1);
-    expect(images[0]?.props.className).toBe('h-44 w-full rounded-md');
     expect(findText('')).toHaveLength(0);
     expect(findText('chat.mcpTool.response')).toHaveLength(1);
   });

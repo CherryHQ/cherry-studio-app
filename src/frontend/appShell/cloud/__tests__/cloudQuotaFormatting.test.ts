@@ -5,7 +5,9 @@ import zh from '@/frontend/i18n/locales/zh-cn.json';
 import type { CloudQuotaWindow } from '@/shared/contracts/cloud';
 
 import {
+  formatIntroOfferPrice,
   formatMediumDate,
+  formatPlanModelAllowance,
   formatQuotaPercent,
   formatQuotaResetLabel,
   formatStoreBillingPeriod,
@@ -27,6 +29,7 @@ const window: CloudQuotaWindow = {
 beforeAll(async () => {
   await i18n.init({
     lng: 'en-US',
+    interpolation: { escapeValue: false },
     keySeparator: false,
     resources: { 'en-US': { translation: en }, 'zh-CN': { translation: zh } },
   });
@@ -242,5 +245,84 @@ test('formats store ISO-8601 billing periods dynamically with fallback when abse
   expect(formatStoreBillingPeriod(undefined, '8,49 €', i18n.t)).toEqual({
     intervalLabel: undefined,
     combinedLabel: '8,49 €',
+  });
+});
+
+test('formats public money allowances from millionths and preserves sub-cent precision', () => {
+  const allowance = {
+    allocation_id: 'money',
+    measurement_kind: 'money',
+    currency: 'CNY',
+    limit_units: 999_000_000,
+  } as const;
+  expect(
+    formatPlanModelAllowance({ ...allowance, display_limit_units: 60_000_000 }, 'zh-CN', i18n.t),
+  ).toBe('¥60');
+  expect(
+    formatPlanModelAllowance(
+      { ...allowance, currency: 'USD', display_limit_units: 123_456 },
+      'en-US',
+      i18n.t,
+    ),
+  ).toBe('$0.123456');
+  expect(formatPlanModelAllowance(allowance, 'en-US', i18n.t)).toBeUndefined();
+});
+
+test('uses the real request count for plural selection and formats it for the app language', () => {
+  const allowance = {
+    allocation_id: 'requests',
+    measurement_kind: 'requests',
+    limit_units: 1,
+    display_limit_units: 700,
+  } as const;
+  expect(formatPlanModelAllowance(allowance, 'en-US', i18n.getFixedT('en-US'))).toBe('1 request');
+  expect(
+    formatPlanModelAllowance(
+      { ...allowance, limit_units: 1_500 },
+      'de-DE',
+      i18n.getFixedT('en-US'),
+    ),
+  ).toBe('1.500 requests');
+});
+
+test('formats introductory offer prices, badges, and renewal footnotes in zh-CN and en-US', () => {
+  expect(
+    formatIntroOfferPrice(
+      {
+        currency: 'CNY',
+        first_cycle_amount_fen: 990,
+        recurring_amount_fen: 1990,
+        discounted_cycles: 1,
+        offer_version: 'v1',
+      },
+      'zh-CN',
+      i18n.getFixedT('zh-CN'),
+    ),
+  ).toEqual({
+    firstCycleAmount: '¥9.90',
+    recurringAmount: '¥19.90',
+    badgeLabel: zh['cloud.sheet.limitedTimeOffer'],
+    renewalFootnote: '之后 ¥19.90/月',
+    primaryCtaLabel: '首月 ¥9.90 订阅',
+  });
+
+  expect(
+    formatIntroOfferPrice(
+      {
+        currency: 'CNY',
+        first_cycle_amount_fen: 5900,
+        recurring_amount_fen: 9900,
+        discounted_cycles: 2,
+        offer_version: 'v2',
+      },
+      'en-US',
+      i18n.getFixedT('en-US'),
+    ),
+  ).toEqual({
+    firstCycleAmount: 'CN¥59',
+    recurringAmount: 'CN¥99',
+    badgeLabel: en['cloud.sheet.limitedTimeOffer'],
+    renewalFootnote: 'Then CN¥99/mo',
+    primaryCtaLabel: 'Subscribe · CN¥59/mo',
   });
 });

@@ -12,7 +12,6 @@ import * as z from 'zod';
 import { AgentIdSchema } from './agent';
 
 export const SkillIdSchema = z.uuidv4();
-export type SkillId = z.infer<typeof SkillIdSchema>;
 
 export const SKILL_INSTRUCTIONS_MAX_CHARACTERS = 24_000;
 export const SKILL_ACTIVE_MAX_CHARACTERS = 48_000;
@@ -72,7 +71,8 @@ export function skillContentHashHex(contentHash: string): string {
 
 /**
  * Existing persisted source vocabulary. `marketplace` is the user library;
- * packages created in chat have no upstream URL. `builtin` is legacy backup data.
+ * packages created in chat have no upstream URL. Only current app packages
+ * are exposed from `builtin`, which also includes retired backup records.
  */
 export const SkillSourceKindSchema = z.enum(['builtin', 'marketplace']);
 export type SkillSourceKind = z.infer<typeof SkillSourceKindSchema>;
@@ -135,7 +135,6 @@ export const CreateSkillInputSchema = z.strictObject({
 export type CreateSkillInput = z.infer<typeof CreateSkillInputSchema>;
 
 export const SkillSourceRegistrySchema = z.enum(['github', 'cherryin']);
-export type SkillSourceRegistry = z.infer<typeof SkillSourceRegistrySchema>;
 
 /**
  * Where a discovered candidate comes from. `locator` is its origin identity
@@ -274,7 +273,6 @@ export const SkillPackageIssueCodeSchema = z.enum([
   'file-too-large',
   'unsupported-semantics',
 ]);
-export type SkillPackageIssueCode = z.infer<typeof SkillPackageIssueCodeSchema>;
 
 const SkillSizeDetailsSchema = z.strictObject({
   actual: z.number().int().nonnegative().optional(),

@@ -8,10 +8,15 @@ import { GoogleSearchSuggestions } from '../GoogleSearchSuggestions';
 
 let mockTheme: 'light' | 'dark';
 
-jest.mock('uniwind', () => ({ useUniwind: () => ({ theme: mockTheme }) }));
+jest.mock('uniwind', () => ({
+  withUniwind: (component: unknown) => component,
+  useUniwind: () => ({ theme: mockTheme }),
+}));
 jest.mock('react-native-webview', () => ({ WebView: () => null }));
 jest.mock('@/frontend/utils/openExternalUrl', () => ({ openExternalUrl: jest.fn() }));
 jest.mock('@cherrystudio/ui/components', () => ({
+  WebSurface: jest.requireActual('@cherrystudio/ui/components').WebSurface,
+
   BackgroundPressExclusion: ({ children }: { children: ReactNode }) => children,
 }));
 
@@ -61,6 +66,22 @@ test('fits the search bar in a compact, isolated web view', () => {
   );
   expect(document).toContain(`<body>${html}</body>`);
 });
+
+test.each(['onContentProcessDidTerminate', 'onRenderProcessGone'] as const)(
+  '%s removes just this suggestion and ignores stale events after replacement',
+  (event) => {
+    const failed = render('light')[event]!;
+    act(() => failed({} as never));
+    expect(renderer.root.findAllByType(WebView)).toHaveLength(0);
+    act(() => renderer.update(<GoogleSearchSuggestions html="<div>new</div>" />));
+    const next = renderer.root.findByType(WebView);
+    act(() => failed({} as never));
+    expect(renderer.root.findByType(WebView)).toBe(next);
+    act(() => renderer.update(<GoogleSearchSuggestions html={html} />));
+    expect(renderer.root.findByType(WebView)).toBeTruthy();
+    expect(openExternalUrl).not.toHaveBeenCalled();
+  },
+);
 
 test.each(['light', 'dark'] as const)('uses the app’s %s color scheme', (theme) => {
   expect(render(theme).source).toMatchObject({

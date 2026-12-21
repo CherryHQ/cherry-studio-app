@@ -3,7 +3,8 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useBackendModule, usePreference } from '@/frontend/data';
+import { queryKeys, useBackendModule, usePreference } from '@/frontend/data';
+import { refreshVoiceQueries } from '@/frontend/data/voice/refreshVoiceQueries';
 import { VOICE_ENGINE_PREFERENCE, type VoiceCapability } from '@/shared/contracts/voice';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
@@ -17,7 +18,7 @@ function useEffectiveEngine(capability: VoiceCapability) {
   const voice = useBackendModule('voice');
   const [selected] = usePreference(VOICE_ENGINE_PREFERENCE[capability]);
   return useQuery({
-    queryKey: ['voice', 'effective-engine', capability, selected],
+    queryKey: queryKeys.voice.effectiveEngine(capability, selected),
     queryFn: ({ signal }) => voice.getEffectiveEngine(capability, { signal }),
     // Keep the current engine's controls until the new choice resolves instead of blanking them.
     placeholderData: keepPreviousData,
@@ -31,7 +32,7 @@ export default function VoiceSettingsScreen() {
   // Installed system services and voices can change while the user is in device settings.
   useFocusEffect(
     useCallback(() => {
-      void queryClient.invalidateQueries({ queryKey: ['voice'] });
+      void refreshVoiceQueries(queryClient);
     }, [queryClient]),
   );
   const dictationEngine = useEffectiveEngine('dictation');
@@ -39,7 +40,7 @@ export default function VoiceSettingsScreen() {
   const speechEngine = useEffectiveEngine('speech');
 
   return (
-    <SettingsScrollPage contentClassName="gap-6" headerProps={{ title: t('settings.voice.title') }}>
+    <SettingsScrollPage gap="section" headerProps={{ title: t('settings.voice.title') }}>
       <VoiceEngineSection capability="dictation" effectiveEngine={dictationEngine ?? null}>
         {dictationEngine === 'system' ? (
           <RecognitionLanguageSetting capability="dictation" />

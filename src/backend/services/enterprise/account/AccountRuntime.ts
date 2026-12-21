@@ -29,6 +29,7 @@ import {
   type createPrivateAccountApi,
   type PrivateCredentials,
   PrivateCredentialsSchema,
+  type PrivateSignInMethods,
   PrivateUserSchema,
 } from './privateAccountApi';
 
@@ -61,10 +62,17 @@ type SignInRedirects = {
   callback?: { url: string; result: Promise<boolean> };
   routed: boolean;
   /** The private single sign-on this attempt opened; its callback must return the same state. */
-  privateSso?: { state: string; address: string };
+  privateSso?: {
+    state: string;
+    address: string;
+    redirectUri: string;
+    /** Present when the server returns a code; it exists only in memory for this attempt. */
+    codeVerifier?: string;
+  };
 };
 
 type PrivatePasswordSignIn = Extract<PrivateSignIn, { method: 'password' }>;
+type PrivateAccountApi = ReturnType<typeof createPrivateAccountApi>;
 
 type PrivateTokens = {
   accessToken: string;
@@ -109,6 +117,8 @@ export interface AccountRuntimeOptions {
   privateSsoCallback?: string;
   /** An unguessable single sign-on state, URL-safe without escaping. */
   createSsoState(): string;
+  /** A fresh RFC 7636 S256 verifier and its challenge. */
+  createPkceChallenge(): Promise<{ verifier: string; challenge: string }>;
   /** Restarts JavaScript so the selected profile's stores open from scratch. */
   reload(): Promise<void>;
 }
@@ -225,17 +235,20 @@ export class AccountRuntime implements AccountModule {
 
   readonly inspectPrivateServer = async (address: string): Promise<PrivateServer> => {
     const enterpriseAddress = normalizeEnterpriseAddress(address);
+    const methods = await this.readSignInMethods(this.options.createPrivateApi(enterpriseAddress));
+    const sso = methods.sso !== null && this.options.privateSsoCallback !== undefined;
+    // A build that cannot open single sign-on keeps the password form rather than offer nothing.
+    return { address: enterpriseAddress, sso, canUsePassword: methods.canUsePassword || !sso };
+  };
+
+  private async readSignInMethods(api: PrivateAccountApi): Promise<PrivateSignInMethods> {
     try {
-      const offersSso = await this.options.createPrivateApi(enterpriseAddress).supportsSso();
-      return {
-        address: enterpriseAddress,
-        sso: offersSso && this.options.privateSsoCallback !== undefined,
-      };
+      return await api.readSignInMethods();
     } catch (error) {
       if (isConnectionFailure(error)) throw new AccountError('connection', { cause: error });
       throw error;
     }
-  };
+  }
 
   readonly switchSpace = async () => (await this.busy(() => this.openCloudSignIn(false))) ?? false;
 
@@ -411,6 +424,7 @@ export class AccountRuntime implements AccountModule {
         // An in-flight rotation must finish before deletion, so it cannot restore signed-out tokens.
         this.isPrivateSessionClosed = true;
         this.credentialRevision++;
+        this.update({ isSignedIn: false });
         await this.privateRefresh?.catch(() => {});
         await this.options.credentials.delete(this.options.active.id);
         this.privateCredentials = undefined;
@@ -428,7 +442,12 @@ export class AccountRuntime implements AccountModule {
    */
   private async endCloudSession(): Promise<void> {
     this.isCloudSessionClosing = true;
-    this.update({ isSignedIn: false, name: undefined, maskedIdentifier: undefined });
+    this.update({
+      isSignedIn: false,
+      region: undefined,
+      name: undefined,
+      maskedIdentifier: undefined,
+    });
     const logout = await this.portal?.signOut().catch(() => ({ loggedOut: false }));
     if (!logout?.loggedOut) this.options.browserSession.setStale(true);
     this.isCloudSessionClosing = false;
@@ -450,12 +469,14 @@ export class AccountRuntime implements AccountModule {
       this.state.needsSignIn ||
       session?._tag !== 'signedIn' ||
       session.profile?.product !== 'cloud' ||
-      !context
+      !context ||
+      context.region !== this.state.region
     )
       return null;
     return {
       key: JSON.stringify([
         context.issuer,
+        context.region,
         session.subject,
         session.profile.profileId,
         context.cloudApiOrigin,
@@ -463,6 +484,7 @@ export class AccountRuntime implements AccountModule {
       ]),
       profileId: session.profile.profileId,
       apiOrigin: context.cloudApiOrigin,
+      region: context.region,
       justSignedIn: this.hasInteractiveCloudSignIn,
     };
   };
@@ -488,6 +510,26 @@ export class AccountRuntime implements AccountModule {
       reportRejected: () => {
         if (revision === this.sessionRevision) this.reportRejected();
       },
+    };
+  };
+
+  /** Backend-only Team context; token rotation keeps the current sign-in generation. */
+  readonly getEnterpriseContext = () => {
+    const { active } = this.options;
+    if (
+      !active.identity ||
+      !this.state.isSignedIn ||
+      this.state.isRestoringSession ||
+      this.state.needsSignIn ||
+      this.isPrivateSessionClosed ||
+      this.isCloudSessionClosing
+    )
+      return null;
+    return {
+      key: JSON.stringify([active.id, active.address, this.sessionRevision]),
+      profileId: active.id,
+      address: active.address,
+      name: this.state.organizationName,
     };
   };
 
@@ -565,6 +607,7 @@ export class AccountRuntime implements AccountModule {
     this.update({
       needsSignIn: true,
       isSignedIn: false,
+      region: undefined,
       maskedIdentifier: undefined,
       // The private sign-in page keeps the user and asks only for the password.
       ...(!this.state.privateAddress && { name: undefined }),
@@ -676,13 +719,12 @@ export class AccountRuntime implements AccountModule {
 
   private updateCloudSession(session: AuthState, patch?: Partial<AccountState>): void {
     if (this.state.privateAddress) return;
+    const context = this.options.resolveSessionContext(session);
     // Community data is signed in only by a community session; an organization session left by a
     // failed enterprise sign-in does not count.
     const matchesProfile = this.state.isEnterprise
       ? this.matchesCloudProfile(session)
-      : session._tag === 'signedIn' &&
-        session.profile?.product === 'cloud' &&
-        this.options.resolveSessionContext(session) !== null;
+      : session._tag === 'signedIn' && session.profile?.product === 'cloud' && context !== null;
     const needsSignIn = patch?.needsSignIn ?? this.state.needsSignIn;
     const isSignedIn =
       session._tag === 'signedIn' && matchesProfile && !needsSignIn && !this.isCloudSessionClosing;
@@ -690,6 +732,7 @@ export class AccountRuntime implements AccountModule {
     this.update({
       ...patch,
       isSignedIn,
+      region: isSignedIn ? context?.region : undefined,
       name: isSignedIn ? (session.account?.displayName ?? session.name) : undefined,
       maskedIdentifier: isSignedIn ? session.account?.maskedIdentifier : undefined,
       // Only completed sign-in admission can clear a rejection; SDK notifications cannot.
@@ -716,19 +759,29 @@ export class AccountRuntime implements AccountModule {
     );
   }
 
-  /** Opens the deployment's single sign-on page; its callback carries the access token. */
+  /**
+   * Opens the deployment's single sign-on page. A server with PKCE returns a code bound to this
+   * attempt's challenge; an older server returns the access token itself.
+   */
   private async openPrivateSso(address: string): Promise<boolean> {
     const enterpriseAddress = normalizeEnterpriseAddress(address);
     const callback = this.options.privateSsoCallback;
     if (!callback) throw new AccountError('unavailable');
+    const api = this.options.createPrivateApi(enterpriseAddress);
+    const { sso: protocol } = await this.readSignInMethods(api);
+    // The server can stop offering single sign-on after it was reached.
+    if (!protocol) throw new AccountError('ssoUnavailable');
     const state = this.options.createSsoState();
     const redirectUri = `${callback}/${state}`;
+    const pkce = protocol === 'code' ? await this.options.createPkceChallenge() : undefined;
     const redirects: SignInRedirects = {
       routed: false,
-      privateSso: { state, address: enterpriseAddress },
+      privateSso: { state, address: enterpriseAddress, redirectUri, codeVerifier: pkce?.verifier },
     };
     this.redirects = redirects;
-    const url = this.options.createPrivateApi(enterpriseAddress).ssoUrl(redirectUri);
+    const url = pkce
+      ? api.codeSsoUrl({ redirectUri, state, codeChallenge: pkce.challenge })
+      : api.tokenSsoUrl(redirectUri);
     const result = await this.options.openBrowser(url, redirectUri);
     if (!result) return false;
     const stayed = await this.finishRedirect(redirects, result);
@@ -740,18 +793,46 @@ export class AccountRuntime implements AccountModule {
     return callback !== undefined && url.startsWith(`${callback}/`);
   }
 
-  private parsePrivateSsoCallback(url: string): { state: string; token: string | null } {
-    const [state, query = ''] = url.slice(this.options.privateSsoCallback!.length + 1).split('?');
-    return { state, token: new URLSearchParams(query).get('token') };
+  /** A fragment the auth browser carried over from a sign-in page is not part of the callback. */
+  private parsePrivateSsoCallback(url: string): { state: string; params: URLSearchParams } {
+    const [rest] = url.slice(this.options.privateSsoCallback!.length + 1).split('#', 1);
+    const queryAt = rest.indexOf('?');
+    if (queryAt === -1) return { state: rest, params: new URLSearchParams() };
+    return {
+      state: rest.slice(0, queryAt),
+      params: new URLSearchParams(rest.slice(queryAt + 1)),
+    };
   }
 
+  /**
+   * Redeems the callback the open attempt expects: a code carries the same state in its query and
+   * is exchanged with this attempt's verifier; a token never stands in for a code. A callback that
+   * reports an error is refused even when it also carries a code or token.
+   */
   private async completePrivateSso(redirects: SignInRedirects, url: string): Promise<boolean> {
     const pending = redirects.privateSso;
-    const { state, token } = this.parsePrivateSsoCallback(url);
-    if (!pending || state !== pending.state || !token) throw new AccountError('rejected');
+    const { state, params } = this.parsePrivateSsoCallback(url);
+    if (!pending || state !== pending.state) throw new AccountError('rejected');
+    // This callback ends the attempt; its verifier is not kept for another one.
     delete redirects.privateSso;
+    if (params.has('error')) throw new AccountError('rejected');
+    const { address, codeVerifier, redirectUri } = pending;
+    if (codeVerifier) {
+      const code = params.get('code');
+      if (!code || params.get('state') !== state) throw new AccountError('rejected');
+      return this.admitPrivateSession(
+        address,
+        () =>
+          this.options
+            .createPrivateApi(address)
+            .exchangeSsoCode({ code, state, redirectUri, codeVerifier }),
+        'rejected',
+      );
+    }
+    const token = params.get('token');
+    if (!token) throw new AccountError('rejected');
     return this.admitPrivateSession(
-      pending.address,
+      address,
       async () => ({ accessToken: token, refreshToken: null, serverUniqueId: null }),
       'rejected',
     );
@@ -798,6 +879,7 @@ export class AccountRuntime implements AccountModule {
       if (profile.id === this.options.active.id) {
         this.isPrivateSessionClosed = true;
         this.credentialRevision++;
+        this.update({ isSignedIn: false });
       }
       await this.privateRefresh?.catch(() => {});
       await this.options.credentials.write(profile.id, JSON.stringify(credentials));

@@ -507,6 +507,37 @@ test('appends Anthropic citations to their own text block and keeps max-uses a l
   expect(readPiWebResult(capture.settle(answer))?.failed).toBe(true);
 });
 
+test('retains successful Anthropic fetch sources alongside a url_not_accessible error', () => {
+  const capture = new PiWebResponse('native-turn-7b', 'anthropic');
+  capture.observe({
+    type: 'content_block_start',
+    index: 0,
+    content_block: {
+      type: 'web_fetch_tool_result',
+      tool_use_id: 'srvtoolu_ok',
+      content: {
+        type: 'web_fetch_result',
+        url: 'https://example.com/ok',
+        content: { title: 'Readable Page' },
+      },
+    },
+  });
+  capture.observe({
+    type: 'content_block_start',
+    index: 1,
+    content_block: {
+      type: 'web_fetch_tool_result',
+      tool_use_id: 'srvtoolu_fail',
+      content: { type: 'web_fetch_tool_result_error', error_code: 'url_not_accessible' },
+    },
+  });
+  const settled = capture.settle(message('Here is what the readable page reports.'));
+  expect(readPiWebResult(settled)).toMatchObject({
+    failed: true,
+    sources: [{ url: 'https://example.com/ok', title: 'Readable Page' }],
+  });
+});
+
 test('keeps source facts ahead of a pending tool call', () => {
   const capture = new PiWebResponse('native-turn-8', 'anthropic');
   capture.observe({

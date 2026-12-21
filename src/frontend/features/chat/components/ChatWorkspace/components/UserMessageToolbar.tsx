@@ -2,10 +2,10 @@ import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
 import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
 import ShareIcon from '@cherrystudio/app-icons/icons/share';
-import { Button } from '@cherrystudio/ui/components';
+import { Button, Glyph, MessageActions } from '@cherrystudio/ui/components';
+import { MorphSlot } from '@cherrystudio/ui/motion';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import type { MessageListItem } from '@/frontend/components/Message';
 
@@ -17,7 +17,6 @@ import {
 } from '../context/AssistantMessageActionsProvider';
 import { useChatMessageRow } from '../context/ChatMessageRowContext';
 import { copyAssistantMessageText } from '../utils/copyAssistantMessageText';
-import { ActionIconMorph } from './ActionIconMorph';
 
 type UserMessageToolbarProps = {
   message: MessageListItem;
@@ -44,7 +43,9 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
         : '',
     [isSettled, message],
   );
-  if (!isSettled) {
+  const hasShareableAttachment =
+    isSettled && (message.data.parts?.some((part) => part.type === 'file') ?? false);
+  if (!isSettled || (!copyText && !hasShareableAttachment)) {
     return null;
   }
 
@@ -54,20 +55,20 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
       : undefined;
 
   return (
-    <View className="min-h-7 flex-row items-center gap-1" testID="user-message-toolbar">
+    <MessageActions testID="user-message-toolbar">
       {copyText ? (
         <Button
           accessibilityLabel={t(isCopied ? 'chat.messageActions.copied' : 'common.copy')}
           icon={
-            <ActionIconMorph iconKey={isCopied ? 'copied' : 'copy'} key={message.id}>
+            <MorphSlot centered slotKey={isCopied ? 'copied' : 'copy'} key={message.id}>
               {isCopied ? (
-                <CheckIcon className="text-success" size={15} />
+                <Glyph icon={CheckIcon} size="message" tone="success" />
               ) : (
-                <CopyIcon className="text-muted-foreground" size={15} />
+                <Glyph icon={CopyIcon} size="message" tone="muted" />
               )}
-            </ActionIconMorph>
+            </MorphSlot>
           }
-          onPress={() => copyAssistantMessage({ messageId: message.id, text: copyText })}
+          onPress={() => void copyAssistantMessage({ messageId: message.id, text: copyText })}
           size="xs"
           testID="user-message-copy"
           variant="ghost"
@@ -82,13 +83,13 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
       ) : null}
       <Button
         accessibilityLabel={t('chat.messageActions.share')}
-        icon={<ShareIcon className="text-muted-foreground" size={15} />}
+        icon={<Glyph icon={ShareIcon} size="message" tone="muted" />}
         onPress={() => shareAssistantMessage({ messageId: message.id })}
         size="xs"
         testID="user-message-share"
         variant="ghost"
       />
-    </View>
+    </MessageActions>
   );
 });
 
@@ -106,7 +107,7 @@ function EditQuestionButton({
     <Button
       accessibilityLabel={label}
       disabled={isBusy || isUnavailable}
-      icon={<PencilIcon className="text-muted-foreground" size={15} />}
+      icon={<Glyph icon={PencilIcon} size="message" tone="muted" />}
       onPress={onPress}
       size="xs"
       testID="user-message-edit"

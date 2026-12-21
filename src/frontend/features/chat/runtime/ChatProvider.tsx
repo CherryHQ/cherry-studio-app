@@ -50,7 +50,10 @@ import {
 } from './AgentSessionChatClient';
 import { ChatComposers, type ComposerSeed, type PendingChatSend } from './ChatComposers';
 import { localImageResult } from './localImageResult';
-import { resetAgentMessageHistoryHead } from './useAgentMessageHistoryWindow';
+import {
+  markDeletedMessagesInHistory,
+  resetAgentMessageHistoryHead,
+} from './useAgentMessageHistoryWindow';
 
 type AgentChatSendInput = AgentSubmitMessageInput & {
   agentId?: string;
@@ -162,7 +165,10 @@ export function ChatProvider({ children }: PropsWithChildren) {
       new AgentSessionChatClient(agent, {
         onSessionChanged,
         onBranchSelected: (sessionId) => resetAgentMessageHistoryHead(queryClient, sessionId),
-        onTranscriptChanged: (sessionId) => {
+        onTranscriptChanged: (sessionId, event) => {
+          if (event?.messageIds.length) {
+            markDeletedMessagesInHistory(queryClient, sessionId, event.messageIds);
+          }
           void queryClient.invalidateQueries({
             queryKey: queryKeys.agentSessions.messages(sessionId),
           });

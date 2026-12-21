@@ -1,31 +1,29 @@
-import { Button, ContentState } from '@cherrystudio/ui/components';
+import { Catalog, ContentState, EmptyIllustration } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
-import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { ScrollViewProps } from 'react-native';
 
 import { useRootNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
-import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
 import { useAgentTemplateCatalog } from '@/frontend/data/agentTemplates';
 import { matchesSearchKeywords, toSearchKeywords } from '@/frontend/utils/search';
 
 import { MarketplaceList } from '../components/MarketplaceList';
-import { MarketplaceSection } from '../components/MarketplaceSection';
+import { renderMarketplaceEntry } from '../components/MarketplaceRow';
 import { TEMPLATE_COLLECTION_TITLE_KEYS, templateCollections } from './templateCategories';
 import { useTemplateEntries } from './useTemplateEntries';
 
 /** Templates preview by category; a search lists every match in one place. */
 export function AgentTemplateCatalog({
-  browseHeader,
+  alwaysBounceVertical = false,
+  contentInsetAdjustmentBehavior = 'never',
   query,
 }: {
-  browseHeader: ReactNode;
+  alwaysBounceVertical?: boolean;
+  contentInsetAdjustmentBehavior?: ScrollViewProps['contentInsetAdjustmentBehavior'];
   query: string;
 }) {
   const { t, i18n } = useTranslation();
   const router = useRouter();
-  const { bottom } = useSafeAreaInsets();
   const dockClearance = useRootNavigationDockClearance();
   const language = i18n.resolvedLanguage ?? i18n.language;
   const { catalog, error, isLoading, refetch } = useAgentTemplateCatalog(language);
@@ -49,19 +47,16 @@ export function AgentTemplateCatalog({
   // Saved templates stay usable; a failed refresh is a quiet, repeatable note.
   const staleNote =
     error && catalog ? (
-      <View className="flex-row items-center gap-2 px-4 pb-2">
-        <Text className="min-w-0 flex-1 text-xs text-muted-foreground">
-          {t('marketplace.templates.cached')}
-        </Text>
-        <Button onPress={() => void refetch()} size="inline" variant="ghost">
-          {t('common.retry')}
-        </Button>
-      </View>
+      <Catalog.Retry onPress={() => void refetch()} label={t('common.retry')}>
+        {t('marketplace.templates.cached')}
+      </Catalog.Retry>
     ) : null;
 
   if (keywords.length)
     return (
       <MarketplaceList
+        alwaysBounceVertical={alwaysBounceVertical}
+        contentInsetAdjustmentBehavior={contentInsetAdjustmentBehavior}
         empty={state}
         entries={templates
           .filter((template) =>
@@ -79,27 +74,24 @@ export function AgentTemplateCatalog({
     );
 
   return (
-    <ScrollView
-      className="flex-1"
-      contentContainerClassName="gap-4 pt-2"
-      contentContainerStyle={{ paddingBottom: bottom + dockClearance + 24 }}
-      contentInsetAdjustmentBehavior="never"
-      keyboardDismissMode="on-drag"
-      keyboardShouldPersistTaps="handled"
+    <Catalog.Browse
+      alwaysBounceVertical={alwaysBounceVertical}
+      bottomClearance={dockClearance}
+      contentInsetAdjustmentBehavior={contentInsetAdjustmentBehavior}
+      header={staleNote}
+      empty={templates.length ? null : state}
       testID="marketplace-templates"
     >
-      {browseHeader}
-      {staleNote}
-      {templates.length ? null : <View className="px-8 py-10">{state}</View>}
       {templateCollections(templates).map(({ id, templates: members }) => (
-        <MarketplaceSection
+        <Catalog.Preview
+          renderEntry={renderMarketplaceEntry}
           entries={members.map(toEntry)}
           key={id}
-          onOpen={() => router.push({ pathname: '/skills/browse', params: { kind: 'agents', id } })}
+          onOpen={() => router.push({ pathname: '/agent-market/browse', params: { id } })}
           testID={`marketplace-category-${id}`}
           title={t(TEMPLATE_COLLECTION_TITLE_KEYS[id])}
         />
       ))}
-    </ScrollView>
+    </Catalog.Browse>
   );
 }

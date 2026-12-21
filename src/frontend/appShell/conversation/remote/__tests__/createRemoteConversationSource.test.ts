@@ -59,7 +59,7 @@ function fixture(scope = 'scope', binding = 'binding') {
     tasks: {
       list: jest.fn(async () => ({ items: [] })),
       listSessions: jest.fn(async () => ({ items: [session] })),
-      readSession: jest.fn(async () => session),
+      listRuns: jest.fn(async () => ({ items: [] })),
     },
     peekSession: jest.fn(() => undefined),
     subscribeReads: jest.fn(() => () => undefined),
@@ -86,6 +86,7 @@ function fixture(scope = 'scope', binding = 'binding') {
               { id: 'm2', role: 'assistant' as const },
             ],
             next: 'older',
+            userTurnCount: 2,
           },
     ),
     readResource: jest.fn(async () => ({ kind: 'text' as const, text: '{"input":true}' })),
@@ -152,8 +153,8 @@ const address = { source: { kind: 'desktop' as const, connectionId: 'pc' }, sess
 it('independently admits send and cancel when the desktop provides both targets', async () => {
   const test = fixture();
   const request = signal();
-  const handle = await test.source.openTaskSession('task', address, request);
-  expect(test.remote.tasks.readSession).toHaveBeenCalledWith('task', address.sessionId, request);
+  const handle = await test.source.openSession(address, request);
+  expect(test.remote.readSession).toHaveBeenCalledWith(address.sessionId, request);
   const release = handle.activate();
   const input = { parts: [{ type: 'text' as const, text: 'Explain this result' }] };
   const executions = [{ id: 'run', state: 'running' as const, cancelTarget: 'cancel-run' }];
@@ -228,14 +229,24 @@ it('exposes a deferred Desktop form and forwards its dynamic response to the bou
   test.source.dispose();
 });
 
-it('does not observe a session rejected by its task-scoped catalog', async () => {
+it('keeps task-run cursors scoped to their task and separate from task-session cursors', async () => {
   const test = fixture();
-  jest.mocked(test.remote.tasks.readSession).mockRejectedValueOnce({ code: 'NOT_FOUND' });
-  await expect(test.source.openTaskSession('other-task', address, signal())).rejects.toMatchObject({
-    failure: { code: 'not-found' },
+  const run = {
+    id: 'run-1',
+    status: 'completed' as const,
+    scheduledAt: '2026-12-17T08:00:00.000Z',
+    summary: 'Done',
+  };
+  jest.mocked(test.remote.tasks.listRuns).mockResolvedValue({ items: [run], next: 'run-next' });
+  const page = await test.source.tasks.listRuns('task', undefined, signal());
+  expect(page.items).toEqual([run]);
+  await expect(test.source.tasks.listRuns('other-task', page.next, signal())).rejects.toMatchObject(
+    { failure: { code: 'invalid-input' } },
+  );
+  await expect(test.source.tasks.listSessions('task', page.next, signal())).rejects.toMatchObject({
+    failure: { code: 'invalid-input' },
   });
-  expect(test.remote.observe).not.toHaveBeenCalled();
-  expect(test.remote.readSession).not.toHaveBeenCalled();
+  expect(test.remote.tasks.listRuns).toHaveBeenCalledTimes(1);
   test.source.dispose();
 });
 
@@ -334,9 +345,11 @@ it('reads one directory page at a time and jumps using its position without load
   const session = await test.source.openSession(address, signal());
   const first = await session.history.readTurns!(undefined, signal());
   expect(first.items.map((item) => item.preview)).toEqual(['Recent prompt']);
+  expect(first.totalCount).toBe(2);
   expect(test.remote.historyIndex).toHaveBeenCalledTimes(1);
   const older = await session.history.readTurns!(first.next, signal());
   expect(older.items.map((item) => item.preview)).toEqual(['Older prompt']);
+  expect(older.totalCount).toBeUndefined();
   expect(test.remote.history).not.toHaveBeenCalled();
   const messageRef = createConversationReferences(
     session.scope,
@@ -912,11 +925,13 @@ it('keeps a rejected first send as the draft undelivered message and allows it t
 
 test('shows the current remote agent model and distinguishes missing configuration from older hosts', async () => {
   const test = fixture();
+  const avatar = { mediaType: 'image/png' as const, lightDigest: 'a'.repeat(64) };
   jest.mocked(test.remote.listAgents).mockResolvedValueOnce({
     items: [
       {
         id: 'configured',
         name: 'Agent',
+        avatar,
         model: { modelId: 'model', providerId: 'desktop', name: 'Current model' },
       },
       { id: 'empty', name: 'Agent', model: null },
@@ -927,6 +942,7 @@ test('shows the current remote agent model and distinguishes missing configurati
   expect(catalog.items).toMatchObject([
     {
       id: 'configured',
+      remoteAvatar: avatar,
       modelName: 'Current model',
       modelIdentity: { providerId: 'desktop', modelId: 'model' },
       configuration: 'available',
@@ -934,6 +950,7 @@ test('shows the current remote agent model and distinguishes missing configurati
     { id: 'empty', configuration: 'unavailable' },
     { id: 'legacy', configuration: 'unknown' },
   ]);
+  expect(catalog.items[2]?.remoteAvatar).toBeUndefined();
   test.source.dispose();
 });
 

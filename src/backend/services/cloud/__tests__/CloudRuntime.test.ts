@@ -34,7 +34,12 @@ const mockIdempotencyKey = jest.fn();
 const mockClientSignatureHeaders = jest.fn();
 const appStateListeners = new Set<(status: AppStateStatus) => void>();
 const mockAdoptDefaultModel = jest.fn(
-  async (_dependencies: unknown, _modelId: string, assertCurrent: () => void) => {
+  async (
+    _dependencies: unknown,
+    _modelId: string,
+    assertCurrent: () => void,
+    _freeIds?: ReadonlySet<string>,
+  ) => {
     assertCurrent();
     return true;
   },
@@ -181,7 +186,7 @@ afterAll(() => {
 });
 
 async function setup(
-  configuration: (Pick<CloudIdentity, 'apiOrigin'> & { justSignedIn?: boolean }) | null = service,
+  configuration: Pick<CloudIdentity, 'apiOrigin' | 'justSignedIn' | 'region'> | null = service,
   start = true,
   distributionChannel: CloudDistributionChannel | null = null,
 ) {
@@ -249,6 +254,92 @@ beforeEach(() => {
 afterEach(() => {
   jest.restoreAllMocks();
   jest.useRealTimers();
+});
+
+test.each([false, 'true', undefined, null])(
+  'expires an enabled account closure gate when the anonymous config returns %j',
+  async (flag) => {
+    const { runtime } = await setup({ ...service, region: 'CN' });
+    try {
+      const target = runtime.getState().accountClosure!.target;
+      mockPublicRequest.mockResolvedValueOnce({ data: { account_closure: true } });
+      await expect(runtime.refreshAccountClosure(target)).resolves.toBe(true);
+      expect(runtime.getState().accountClosure).toEqual({ target, enabled: true });
+      expect(mockPublicRequest).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: 'GET',
+          path: '/api/v1/web-account/config',
+          credentials: 'omit',
+          redirect: 'error',
+          headers: { 'cache-control': 'no-cache, no-store' },
+        }),
+      );
+      mockPublicRequest.mockResolvedValueOnce({ data: { account_closure: flag } });
+      await expect(runtime.refreshAccountClosure(target)).resolves.toBe(false);
+      expect(runtime.getState().accountClosure).toEqual({ target, enabled: false });
+    } finally {
+      await runtime._doStop();
+    }
+  },
+);
+
+test('fails closed on a config request failure, including a malformed JSON response', async () => {
+  const { runtime } = await setup({ ...service, region: 'CN' });
+  try {
+    const target = runtime.getState().accountClosure!.target;
+    for (const failure of [new Error('Network failure'), new SyntaxError('Malformed JSON')]) {
+      mockPublicRequest.mockResolvedValueOnce({ data: { account_closure: true } });
+      await expect(runtime.refreshAccountClosure(target)).resolves.toBe(true);
+      mockPublicRequest.mockRejectedValueOnce(failure);
+      await expect(runtime.refreshAccountClosure(target)).resolves.toBe(false);
+      expect(runtime.getState().accountClosure?.enabled).toBe(false);
+    }
+  } finally {
+    await runtime._doStop();
+  }
+});
+
+test.each([
+  ['global', { ...service, region: 'GLOBAL' }],
+  ['unresolved', service],
+  ['signed-out', null],
+  ['insecure', { region: 'CN', apiOrigin: 'http://cloud.example' }],
+  ['path-bearing', { region: 'CN', apiOrigin: 'https://cloud.example/v1' }],
+] as const)('does not request config for a %s account', async (_name, configuration) => {
+  const { runtime } = await setup(configuration);
+  try {
+    expect(runtime.getState().accountClosure).toBeUndefined();
+    await expect(runtime.refreshAccountClosure(service)).resolves.toBe(false);
+    expect(mockPublicRequest).not.toHaveBeenCalledWith(
+      expect.objectContaining({ path: '/api/v1/web-account/config' }),
+    );
+  } finally {
+    await runtime._doStop();
+  }
+});
+
+test('discards a stale config response when the Cloud account changes at the same origin', async () => {
+  const { runtime, change } = await setup({ ...service, region: 'CN' });
+  try {
+    const original = runtime.getState().accountClosure!.target;
+    const oldConfig = Promise.withResolvers<{ data: { account_closure: boolean } }>();
+    mockPublicRequest.mockReturnValueOnce(oldConfig.promise);
+    const pending = runtime.refreshAccountClosure(original);
+
+    change({ key: 'b', profileId: 'account-b', ...service, region: 'CN' });
+    const replacement = runtime.getState().accountClosure!.target;
+    expect(replacement).not.toBe(original);
+    oldConfig.resolve({ data: { account_closure: true } });
+    await expect(pending).resolves.toBe(false);
+    await expect(runtime.refreshAccountClosure(original)).resolves.toBe(false);
+    expect(runtime.getState().accountClosure).toEqual({ target: replacement, enabled: false });
+
+    change({ key: 'c', profileId: 'account-c', ...replacementService, region: 'GLOBAL' });
+    expect(runtime.getState().apiOrigin).toBe(replacementService.apiOrigin);
+    expect(runtime.getState().accountClosure).toBeUndefined();
+  } finally {
+    await runtime._doStop();
+  }
 });
 
 test('issues an official Relay grant while the signed-in model directory is unavailable', async () => {
@@ -913,7 +1004,7 @@ test('if-stale refresh can recover a signed-out catalog after a failed cold star
     await runtime.refresh('if-stale');
     expect(runtime.getState().guestCatalog).toBe('ready');
     await runtime.refresh('if-stale');
-    expect(mockPublicRequest).toHaveBeenCalledTimes(2);
+    expect(mockPublicRequest).toHaveBeenCalledTimes(4);
   } finally {
     await runtime._doStop();
   }
@@ -1463,7 +1554,36 @@ test('guest discovery and inference sign the exact request without sending accou
   const paid = { ...cloudSnapshot().models[0], id: 'paid' };
   const headers = { 'X-Client-ID': 'cherry-studio', 'X-Timestamp': '123', 'X-Signature': 'signed' };
   mockClientSignatureHeaders.mockResolvedValue(headers);
-  mockPublicRequest.mockResolvedValue({ data: { data: [open, locked, paid] } });
+  mockPublicRequest.mockImplementation(async (options: { path: string }) => {
+    if (options.path === '/api/v1/public/plans') {
+      return {
+        data: {
+          measured_at: '2026-10-31T00:00:00Z',
+          plans: [
+            {
+              id: 'plus',
+              display_name: 'Cherry Plus',
+              is_free: false,
+              app_store_product_ids: ['plus.month'],
+              models: [
+                {
+                  id: 'paid',
+                  display_name: 'Paid Model',
+                  monthly_allowance: {
+                    allocation_id: 'pool-1',
+                    measurement_kind: 'money',
+                    currency: 'CNY',
+                    limit_units: 60_000_000,
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      };
+    }
+    return { data: { data: [open, locked, paid] } };
+  });
   const { runtime, change } = await setup(null);
   try {
     await runtime.refresh();
@@ -1481,6 +1601,27 @@ test('guest discovery and inference sign the exact request without sending accou
         redirect: 'error',
       }),
     );
+    expect(mockPublicRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: 'GET',
+        path: '/api/v1/public/plans',
+        headers: { Accept: 'application/json' },
+        credentials: 'omit',
+        redirect: 'error',
+      }),
+    );
+    expect(runtime.getState().plans?.available_plans[0]).toMatchObject({
+      id: 'plus',
+      display_name: 'Cherry Plus',
+      app_store_product_ids: ['plus.month'],
+      models: [
+        {
+          id: 'paid',
+          display_name: 'Paid Model',
+          monthly_allowance: { display_limit_units: 60_000_000 },
+        },
+      ],
+    });
     expect(runtime.getState().models.map((m) => m.id)).toEqual(['public', 'member', 'paid']);
     expect(mockProject.mock.lastCall?.[2].map((m) => m.id)).toEqual(['public']);
     const body = JSON.stringify({ model: 'public', stream: true });
@@ -1520,11 +1661,51 @@ test('guest discovery and inference sign the exact request without sending accou
   }
 });
 
-test('a missing guest HMAC stops the catalog request', async () => {
+test('a missing guest HMAC stops the catalog request but still loads public plans', async () => {
+  mockPublicRequest.mockResolvedValue({
+    data: {
+      measured_at: '2026-10-31T00:00:00Z',
+      plans: [
+        {
+          id: 'plus',
+          display_name: 'Cherry Plus',
+          is_free: false,
+          models: [
+            {
+              id: 'paid',
+              display_name: 'Paid Model',
+              monthly_allowance: {
+                allocation_id: 'pool-1',
+                measurement_kind: 'money',
+                currency: 'CNY',
+                limit_units: 60_000_000,
+              },
+            },
+          ],
+        },
+      ],
+    },
+  });
   const { runtime } = await setup(null);
   await expect(runtime.refresh()).rejects.toBeDefined();
-  expect(mockPublicRequest).not.toHaveBeenCalled();
+  expect(mockPublicRequest).not.toHaveBeenCalledWith(
+    expect.objectContaining({ path: '/v1/models?limit=1000&catalog=full' }),
+  );
+  expect(mockPublicRequest).toHaveBeenCalledWith(
+    expect.objectContaining({ path: '/api/v1/public/plans' }),
+  );
   expect(runtime.getState().guestCatalog).toBe('error');
+  expect(runtime.getState().plans?.available_plans[0]).toMatchObject({
+    id: 'plus',
+    display_name: 'Cherry Plus',
+    models: [
+      {
+        id: 'paid',
+        display_name: 'Paid Model',
+        monthly_allowance: { display_limit_units: 60_000_000 },
+      },
+    ],
+  });
   await runtime._doStop();
 });
 
@@ -1753,6 +1934,105 @@ describe('default model adoption scheduling', () => {
       await runtime.refresh('manual');
       expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
     } finally {
+      await runtime._doStop();
+    }
+  });
+
+  test.each(['sign-in', 'activation', 'cold-start', 'preserved'] as const)(
+    'uses the paid default during %s only when adoption is allowed',
+    async (scenario) => {
+      const activating = scenario === 'activation' || scenario === 'preserved';
+      let paid = !activating;
+      const paidModel = { ...cloudSnapshot().models[0]!, is_default: true };
+      mockGet.mockImplementation(async (account: string, path: string) => {
+        if (path === '/v1/models?limit=1000&catalog=full')
+          return { data: [defaultFreeModel, paidModel] };
+        if (path === '/api/v1/account') {
+          const state = cloudSnapshot(account).account!;
+          return { ...state, entitlements: paid ? state.entitlements : [] };
+        }
+        return reply(account, path);
+      });
+      const { runtime, change } = await setup(scenario === 'sign-in' ? null : service);
+      const switched = jest.fn();
+      const unsubscribe = runtime.subscribeDefaultModelSwitch(switched);
+      try {
+        if (scenario === 'sign-in') {
+          change({ key: 'a', profileId: 'account-a', ...service, justSignedIn: true });
+        }
+        await runtime.refresh();
+        if (activating) {
+          expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+          if (scenario === 'preserved') mockAdoptDefaultModel.mockResolvedValueOnce(false);
+          paid = true;
+          await runtime.refresh();
+          expect(mockAdoptDefaultModel.mock.calls[0]?.[3]).toEqual(
+            new Set(['cherryai-subscription::deepseek-free']),
+          );
+        }
+        await runtime.refresh();
+        if (scenario === 'cold-start') {
+          expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+        } else {
+          expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+          expect(mockAdoptDefaultModel.mock.calls[0]?.[1]).toBe(paidModel.id);
+        }
+        if (scenario === 'activation') {
+          expect(switched).toHaveBeenCalledTimes(1);
+          expect(switched).toHaveBeenCalledWith({
+            modelId: paidModel.id,
+            modelName: paidModel.display_name,
+          });
+        } else {
+          expect(switched).not.toHaveBeenCalled();
+        }
+      } finally {
+        unsubscribe();
+        await runtime._doStop();
+      }
+    },
+  );
+
+  test('completes pending plan-activation adoption when the paid default arrives on a later refresh', async () => {
+    let paid = false;
+    let catalogHasPaidDefault = false;
+    const paidModel = { ...cloudSnapshot().models[0]!, is_default: true };
+    mockGet.mockImplementation(async (account: string, path: string) => {
+      if (path === '/v1/models?limit=1000&catalog=full') {
+        return { data: catalogHasPaidDefault ? [defaultFreeModel, paidModel] : [defaultFreeModel] };
+      }
+      if (path === '/api/v1/account') {
+        const state = cloudSnapshot(account).account!;
+        return { ...state, entitlements: paid ? state.entitlements : [] };
+      }
+      return reply(account, path);
+    });
+    const { runtime } = await setup(service);
+    const switched = jest.fn();
+    const unsubscribe = runtime.subscribeDefaultModelSwitch(switched);
+    try {
+      await runtime.refresh();
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+
+      paid = true;
+      await runtime.refresh();
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+      expect(switched).not.toHaveBeenCalled();
+
+      catalogHasPaidDefault = true;
+      await runtime.refresh();
+      expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+      expect(mockAdoptDefaultModel.mock.calls[0]?.[1]).toBe(paidModel.id);
+      expect(switched).toHaveBeenCalledTimes(1);
+      expect(switched).toHaveBeenCalledWith({
+        modelId: paidModel.id,
+        modelName: paidModel.display_name,
+      });
+
+      await runtime.refresh();
+      expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribe();
       await runtime._doStop();
     }
   });

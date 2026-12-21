@@ -26,6 +26,8 @@ jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn().mockResolvedValue
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
     Button: Object.assign((props: object) => createElement('Button', props), {
       Label: (props: object) => createElement('ButtonLabel', props),
     }),
@@ -104,6 +106,15 @@ describe('ErrorPart', () => {
       'providerQuota:DeepSeek',
     ],
     [{ reasonCode: 'quota', context: { providerId: 'removed' } }, 'quota', 'quota'],
+    [
+      {
+        reasonCode: 'invalid_input',
+        source: { layer: 'provider', code: 'invalid_request_error' },
+        context: { statusCode: 400, responseBody: '{"error":{"param":"tools"}}' },
+      },
+      'invalidInput',
+      'rejectedParameter',
+    ],
     [{ reasonCode: 'model_not_found' }, 'modelNotFound', 'modelNotFound'],
     [
       { reasonCode: 'network', source: { layer: 'provider', code: 'stream_disconnected' } },
@@ -318,12 +329,13 @@ describe('ErrorPart', () => {
     expect(Clipboard.setStringAsync).toHaveBeenCalledWith(responseBody);
   });
 
-  test('opens feedback or diagnosis for the failed message only when the host supports it', () => {
+  test('shows provider rejection copy and opens its details and actions without an HTTP status', () => {
     const failure = errorPart({
       code: 'EXECUTION_FAILED',
-      message: 'timeout',
-      reasonCode: 'timeout',
-      retryable: true,
+      message: 'Invalid provider parameter',
+      reasonCode: 'unknown',
+      retryable: false,
+      source: { layer: 'provider', code: 'invalid_request_error' },
     });
     const onReport = jest.fn();
     const renderer = render(
@@ -331,8 +343,15 @@ describe('ErrorPart', () => {
         <ErrorPart messageId="message-1" part={failure} />
       </MessageFailureReportProvider>,
     );
-    act(() => renderer.root.findByType('MessagePartError').props.onPress());
+    const error = renderer.root.findByType('MessagePartError').props;
+    expect(error.title).toBe('chat.errorPart.reason.requestRejected');
+    expect(error.message).toBe('chat.errorPart.message.requestRejected');
+    act(() => error.onPress());
     const detail = renderer.root.findByType('MessagePartDetail');
+    expect(detail.findByType('MessagePartValueSection').props.value).toEqual({
+      'chat.errorPart.detail.reason': 'unknown',
+      'chat.errorPart.detail.source': 'provider · invalid_request_error',
+    });
     const action = detail.props.headerAction;
     expect(action.props.testID).toBe('error-part-detail-report');
     act(() => action.props.onPress());

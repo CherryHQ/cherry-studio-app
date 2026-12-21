@@ -68,7 +68,6 @@ jest.mock('@sentry/react-native', () => {
 function loadReporting(): Reporting {
   let reporting: Reporting | undefined;
   jest.isolateModules(() => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports -- reload module state per test
     reporting = require('../configureSentry') as Reporting;
   });
   if (!reporting) throw new Error('configureSentry did not load');

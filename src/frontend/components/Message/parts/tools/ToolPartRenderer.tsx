@@ -1,6 +1,6 @@
 import type { ParamValues } from '@cherrystudio/provider-registry';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { use } from 'react';
-import { View } from 'react-native';
 
 import type { CherryMessagePart } from '@/shared/data/types/message';
 import { imageParamsAspectRatio } from '@/shared/utils/imageGenerationParams';
@@ -18,12 +18,14 @@ import { isReadFileToolPart, ReadFileToolPart } from './ReadFileToolPart';
 import { isRunJsToolPart, RunJsToolPart } from './RunJsToolPart';
 import { SkillToolPart } from './SkillToolPart';
 import { SshToolPart } from './SshToolPart';
+import { SubagentToolPart } from './SubagentToolPart';
 import {
   getToolName,
   isAgentMutationToolPart,
   isDesktopDispatchToolPart,
   isGeneratingImageToolPart,
   isProviderWebSearchToolPart,
+  isSubagentToolPart,
   isUserQuestionToolPart,
   isRecord,
   isWebSearchToolPart,
@@ -62,6 +64,8 @@ export function ToolPartRenderer({
     return <WebSearchToolPart messageParts={messageParts} part={part} store={store} />;
   }
 
+  if (isSubagentToolPart(part)) return <SubagentToolPart {...detailProps} />;
+
   if (isMetaToolPart(part)) {
     return <MetaToolPartRenderer {...detailProps} />;
   }
@@ -72,19 +76,19 @@ export function ToolPartRenderer({
 
   if (isWriteFileToolPart(part)) {
     return (
-      <View className="gap-2">
+      <ContentStack gap="compact">
         <WriteFileToolPart part={part} />
         <FileToolContent messageId={messageId} part={part} />
-      </View>
+      </ContentStack>
     );
   }
 
   if (isEditFileToolPart(part)) {
     return (
-      <View className="gap-2">
+      <ContentStack gap="compact">
         <EditFileToolPart part={part} />
         <FileToolContent messageId={messageId} part={part} />
-      </View>
+      </ContentStack>
     );
   }
 

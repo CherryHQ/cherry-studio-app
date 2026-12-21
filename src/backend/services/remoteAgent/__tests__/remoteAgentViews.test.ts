@@ -1,6 +1,67 @@
-import type { AgentProjection } from '@cherrystudio/remote-protocol/agent';
+import { agentMethods, type AgentProjection } from '@cherrystudio/remote-protocol/agent';
 
-import { createMessageViewCache, projectMessage, projectSnapshot } from '../remoteAgentViews';
+import {
+  createMessageViewCache,
+  projectAgentPage,
+  projectMessage,
+  projectSnapshot,
+} from '../remoteAgentViews';
+
+it('preserves valid avatar descriptors through the installed protocol and ignores malformed optional descriptors', () => {
+  const avatar = {
+    mediaType: 'image/webp',
+    lightDigest: 'a'.repeat(64),
+    darkDigest: 'b'.repeat(64),
+  };
+  const lightOnly = { mediaType: 'image/png', lightDigest: 'c'.repeat(64) };
+  const validDescriptors = [avatar, lightOnly, undefined, { ...avatar, extra: true }];
+  const malformedDescriptors = [
+    { ...avatar, mediaType: 'image/jpeg' },
+    { ...avatar, darkDigest: 'A'.repeat(64) },
+    { ...avatar, lightDigest: 'abc' },
+  ];
+  const makeItems = (descriptors: unknown[]) =>
+    descriptors.map((descriptor, index) => ({
+      agentId: String(index),
+      name: 'Agent',
+      emoji: '🧑🏽‍💻',
+      avatar: descriptor,
+    }));
+
+  const page = agentMethods['agent.agents.list'].result.parse({
+    items: makeItems(validDescriptors),
+    nextCursor: null,
+  });
+  const projected = projectAgentPage(page);
+  expect(projected.items.map((agent) => agent.avatar)).toEqual([
+    avatar,
+    lightOnly,
+    undefined,
+    avatar,
+  ]);
+  expect(projected.items.every((agent) => agent.emoji === '🧑🏽‍💻')).toBe(true);
+  expect(projectAgentPage(page, false).items.every((agent) => agent.avatar === undefined)).toBe(
+    true,
+  );
+
+  for (const descriptor of malformedDescriptors) {
+    expect(
+      agentMethods['agent.agents.list'].result.safeParse({
+        items: makeItems([descriptor]),
+        nextCursor: null,
+      }).success,
+    ).toBe(false);
+  }
+  const unparsedPage = {
+    items: makeItems(malformedDescriptors),
+    nextCursor: null,
+  } as Parameters<typeof projectAgentPage>[0];
+  expect(projectAgentPage(unparsedPage).items.map((agent) => agent.avatar)).toEqual([
+    undefined,
+    undefined,
+    undefined,
+  ]);
+});
 
 const issueResource = () => 'opaque-resource';
 const message = {

@@ -14,11 +14,16 @@ import { HEALTH_SUMMARY_METRICS } from '@/shared/contracts/health';
 import {
   type DevicePermissionScope,
   HEALTH_PERMISSION_SCOPES,
+  healthPermissionScope,
 } from '@/shared/contracts/permissions';
-import { healthPermissionScope } from '@/shared/contracts/permissions';
 import type { WebSearchCapability } from '@/shared/data/types/webSearch';
 
 import type { AgentToolApproval } from './agentToolBinding';
+import {
+  GENERATE_IMAGE_TOOL_NAME,
+  WEB_FETCH_TOOL_NAME,
+  WEB_SEARCH_TOOL_NAME,
+} from './builtInToolNames';
 
 export const BUILT_IN_TOOL_CAPABILITY_IDS = [
   'agent_set_avatar',
@@ -54,7 +59,7 @@ export const BUILT_IN_TOOL_CAPABILITY_IDS = [
   'library_trash_item',
   'library_list_trash',
   'library_restore_item',
-  'generate_image',
+  GENERATE_IMAGE_TOOL_NAME,
   'download_file',
   'health_get_summary',
   'health_list_workouts',
@@ -65,6 +70,7 @@ export const BUILT_IN_TOOL_CAPABILITY_IDS = [
   'inspect_office_file',
   'location_get_current',
   'read_file',
+  'search_file_content',
   'read_office_content',
   'run_office_script',
   'reminder_create_item',
@@ -86,8 +92,8 @@ export const BUILT_IN_TOOL_CAPABILITY_IDS = [
   'desktop_list_workspaces',
   'desktop_dispatch_task',
   'desktop_read_session',
-  'web_fetch',
-  'web_search',
+  WEB_FETCH_TOOL_NAME,
+  WEB_SEARCH_TOOL_NAME,
   'write_file',
   'mcp_list_servers',
   'mcp_get_server',
@@ -118,6 +124,12 @@ export type BuiltInToolDescriptor = {
   requiresWebSearchCapability?: WebSearchCapability;
   /** `read` marks a tool that changes nothing outside the conversation; absent is a write. */
   effect?: 'read';
+  /**
+   * False keeps main-conversation capabilities (app configuration, global library structure writes,
+   * SSH, desktop dispatch, and direct user questions) out of delegated subagents. Absent means
+   * delegatable.
+   */
+  delegatable?: boolean;
 };
 
 const DEFAULTS = {
@@ -142,44 +154,57 @@ function describe(
  * mode.
  */
 export const BUILT_IN_TOOL_DESCRIPTORS: readonly BuiltInToolDescriptor[] = [
-  describe('ssh_list_connections', 'auto', { effect: 'read', platforms: ['ios', 'android'] }),
-  describe('ssh_execute', 'auto', { autoApprovalEligible: false, platforms: ['ios', 'android'] }),
+  describe('ssh_list_connections', 'auto', {
+    effect: 'read',
+    platforms: ['ios', 'android'],
+    delegatable: false,
+  }),
+  describe('ssh_execute', 'auto', {
+    autoApprovalEligible: false,
+    platforms: ['ios', 'android'],
+    delegatable: false,
+  }),
   describe('ssh_list_files', 'auto', {
     effect: 'read',
     autoApprovalEligible: false,
     platforms: ['ios', 'android'],
+    delegatable: false,
   }),
   describe('ssh_read_file', 'auto', {
     effect: 'read',
     autoApprovalEligible: false,
     platforms: ['ios', 'android'],
+    delegatable: false,
   }),
   describe('ssh_write_file', 'auto', {
     autoApprovalEligible: false,
     platforms: ['ios', 'android'],
+    delegatable: false,
   }),
   describe('ssh_download_file', 'auto', {
     autoApprovalEligible: false,
     platforms: ['ios', 'android'],
+    delegatable: false,
   }),
   describe('ssh_upload_file', 'auto', {
     autoApprovalEligible: false,
     platforms: ['ios', 'android'],
+    delegatable: false,
   }),
-  describe('desktop_list_devices', 'auto', { effect: 'read' }),
-  describe('desktop_list_agents', 'auto', { effect: 'read' }),
-  describe('desktop_list_workspaces', 'auto', { effect: 'read' }),
-  describe('desktop_dispatch_task', 'ask', { autoApprovalEligible: false }),
-  describe('desktop_read_session', 'auto', { effect: 'read' }),
-  describe('agent_set_avatar', 'ask'),
-  describe('agent_list_mcp_servers', 'auto', { effect: 'read' }),
-  describe('agent_set_mcp_binding', 'ask'),
-  describe('agent_create', 'ask'),
-  describe('agent_get', 'auto', { effect: 'read' }),
-  describe('agent_list', 'auto', { effect: 'read' }),
-  describe('agent_update', 'ask'),
-  describe('list_installed_skills', 'auto', { effect: 'read' }),
-  describe('ask_user_question', 'auto'),
+  describe('desktop_list_devices', 'auto', { effect: 'read', delegatable: false }),
+  describe('desktop_list_agents', 'auto', { effect: 'read', delegatable: false }),
+  describe('desktop_list_workspaces', 'auto', { effect: 'read', delegatable: false }),
+  describe('desktop_dispatch_task', 'ask', { autoApprovalEligible: false, delegatable: false }),
+  describe('desktop_read_session', 'auto', { effect: 'read', delegatable: false }),
+  describe('agent_set_avatar', 'ask', { delegatable: false }),
+  describe('agent_list_mcp_servers', 'auto', { effect: 'read', delegatable: false }),
+  describe('agent_set_mcp_binding', 'ask', { autoApprovalEligible: false, delegatable: false }),
+  describe('agent_create', 'ask', { delegatable: false }),
+  describe('agent_get', 'auto', { effect: 'read', delegatable: false }),
+  describe('agent_list', 'auto', { effect: 'read', delegatable: false }),
+  describe('agent_update', 'ask', { delegatable: false }),
+  describe('list_installed_skills', 'auto', { effect: 'read', delegatable: false }),
+  describe('ask_user_question', 'auto', { delegatable: false }),
   describe('calendar_list_collections', 'auto', {
     permissionScopes: ['calendar.read'],
     effect: 'read',
@@ -245,17 +270,17 @@ export const BUILT_IN_TOOL_DESCRIPTORS: readonly BuiltInToolDescriptor[] = [
     permissionScopes: ['location.read'],
     effect: 'read',
   }),
-  describe('web_search', 'auto', {
+  describe(WEB_SEARCH_TOOL_NAME, 'auto', {
     requiresWebSearchCapability: 'searchKeywords',
     effect: 'read',
   }),
-  describe('web_fetch', 'auto', {
+  describe(WEB_FETCH_TOOL_NAME, 'auto', {
     requiresWebSearchCapability: 'fetchUrls',
     effect: 'read',
   }),
   describe('http_request', 'ask'),
   describe('download_file', 'auto'),
-  describe('generate_image', 'ask', {
+  describe(GENERATE_IMAGE_TOOL_NAME, 'ask', {
     autoApprovalEligible: false,
     requiresPaintingModel: true,
   }),
@@ -275,21 +300,33 @@ export const BUILT_IN_TOOL_DESCRIPTORS: readonly BuiltInToolDescriptor[] = [
   describe('library_search_files', 'auto', { effect: 'read' }),
   describe('library_read_file', 'auto', { effect: 'read' }),
   describe('library_list_folders', 'auto', { effect: 'read' }),
-  describe('library_create_folder', 'ask'),
-  describe('library_move_item', 'ask'),
-  describe('library_rename_item', 'ask'),
-  describe('library_trash_item', 'ask'),
+  describe('library_create_folder', 'ask', { delegatable: false }),
+  describe('library_move_item', 'ask', { delegatable: false }),
+  describe('library_rename_item', 'ask', { delegatable: false }),
+  describe('library_trash_item', 'ask', { delegatable: false }),
   describe('library_list_trash', 'auto', { effect: 'read' }),
-  describe('library_restore_item', 'ask'),
+  describe('library_restore_item', 'ask', { delegatable: false }),
   describe('read_file', 'auto', { effect: 'read' }),
+  describe('search_file_content', 'auto', { effect: 'read' }),
   describe('transcribe_audio', 'auto', { platforms: ['android', 'ios'] }),
   describe('write_file', 'auto'),
   describe('run_js', 'auto'),
-  describe('mcp_list_servers', 'auto', { effect: 'read' }),
-  describe('mcp_get_server', 'auto', { effect: 'read' }),
-  describe('mcp_create_server', 'ask'),
-  describe('mcp_update_server', 'ask'),
+  describe('mcp_list_servers', 'auto', { effect: 'read', delegatable: false }),
+  describe('mcp_get_server', 'auto', { effect: 'read', delegatable: false }),
+  describe('mcp_create_server', 'ask', { autoApprovalEligible: false, delegatable: false }),
+  describe('mcp_update_server', 'ask', { autoApprovalEligible: false, delegatable: false }),
 ];
+
+const NON_DELEGATABLE_TOOL_IDS = new Set<string>(
+  BUILT_IN_TOOL_DESCRIPTORS.flatMap((descriptor) =>
+    descriptor.delegatable === false ? [descriptor.capabilityId] : [],
+  ),
+);
+
+/** Main-conversation capabilities never enter delegated subagent snapshots. */
+export function isDelegatableBuiltInCapability(capabilityId: string): boolean {
+  return !NON_DELEGATABLE_TOOL_IDS.has(capabilityId);
+}
 
 const HEALTH_TOOL_IDS = new Set<string>(
   BUILT_IN_TOOL_CAPABILITY_IDS.filter((id) => id.startsWith('health_')),

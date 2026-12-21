@@ -51,7 +51,7 @@ function markdownHeader(text: string) {
   };
 }
 
-/** Reading hides valid AIGC and the application author; raw reads and edits keep stored text. */
+/** Logical Markdown hides valid AIGC and the application author, preserving user metadata. */
 export function aiContentMarkdownBody(text: string): string {
   const header = markdownHeader(text);
   if (!header?.document.has('AIGC')) return text;
@@ -205,6 +205,26 @@ function htmlMetadata(text: string) {
   return { tags, head, end, metas };
 }
 
+export function aiContentTextForEdit(text: string, mediaType: string, needle: string): string {
+  const type = aiContentTextType(mediaType);
+  if (type === 'text/markdown') return aiContentMarkdownBody(text);
+  if (type !== 'text/html') return text;
+  const { head, metas } = htmlMetadata(text);
+  if (!metas.some((tag) => tag.name === 'aigc')) return text;
+  for (const tag of metas.toReversed()) {
+    if (tag.name === 'aigc' || attributes(tag.text).content === GENERATED_FILE_AUTHOR)
+      text = text.slice(0, tag.start) + text.slice(tag.end);
+  }
+  // A document without a head gets one solely to carry the label. Remove only that
+  // empty wrapper, and only when the replacement spans its insertion point.
+  const emptyHead = '<head></head>';
+  if (head && text.startsWith(emptyHead, head.start) && !text.includes(needle)) {
+    const withoutHead = text.slice(0, head.start) + text.slice(head.start + emptyHead.length);
+    if (withoutHead.includes(needle)) return withoutHead;
+  }
+  return text;
+}
+
 /** Inspect the complete head without retaining script/style bodies or loading the document body. */
 export function readAiContentHtml(chunks: Iterable<string>): AiContentLabel | null {
   let inHead = false;
@@ -252,7 +272,9 @@ export function writeAiContentText(
 ): string {
   const label = input === null ? null : AiContentLabelSchema.parse(input);
   const type = aiContentTextType(mediaType);
-  if (label) readAiContentText(text, mediaType);
+  // AI producers replace untrusted declarations, including malformed values. A mechanical
+  // transfer must still reject a malformed source instead of silently claiming a new origin.
+  if (label && !author) readAiContentText(text, mediaType);
   if (type === 'text/markdown') {
     const header = markdownHeader(text);
     if (!label) {
@@ -267,6 +289,7 @@ export function writeAiContentText(
       document.set('author', author.name);
       if (isMap(document.contents)) document.contents.flow = false;
     }
+    if (author) document.delete('AIGC');
     document.set('AIGC', label);
     const bom = header?.bom ?? (text.startsWith('\uFEFF') ? '\uFEFF' : '');
     const body = header?.body ?? text.slice(bom.length);

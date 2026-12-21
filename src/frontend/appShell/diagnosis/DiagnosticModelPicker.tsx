@@ -1,9 +1,10 @@
 import { MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
-import { SearchField } from '@cherrystudio/ui/components';
+import { Picker, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
+import { SearchRow } from '@/frontend/components/InlineSearch/SearchRow';
 import {
   buildLocalModelPickerList,
   ModelPickerList,
@@ -60,18 +61,15 @@ function DiagnosticModelList({
   );
 
   return (
-    <View className="min-h-0 flex-1 gap-4 px-4 pt-2">
-      <View className="gap-3">
-        <Text className="text-sm text-muted-foreground">{t('diagnosis.modelPurpose')}</Text>
-        <SearchField
-          accessibilityLabel={t('modelPicker.searchPlaceholder')}
-          clearAccessibilityLabel={t('common.clear')}
+    <Picker.Panel>
+      <ContentStack gap="item">
+        <Typography.Description>{t('diagnosis.modelPurpose')}</Typography.Description>
+        <SearchRow
           onChangeText={setSearch}
-          onClear={() => setSearch('')}
           placeholder={t('modelPicker.searchPlaceholder')}
           value={search}
         />
-      </View>
+      </ContentStack>
       <ModelPickerList
         contentInset="none"
         density="compact"
@@ -86,6 +84,6 @@ function DiagnosticModelList({
         {...picker}
         selectedModelId={selectedModelId}
       />
-    </View>
+    </Picker.Panel>
   );
 }

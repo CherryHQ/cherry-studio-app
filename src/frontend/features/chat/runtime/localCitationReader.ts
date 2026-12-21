@@ -1,5 +1,4 @@
-import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@cherrystudio/universal/ai/builtinTools';
-
+import { toSourceUrlParts } from '@/frontend/components/Message/agentParts';
 import type { useApiClient } from '@/frontend/data';
 import { readToolResult, unwrapToolOutput } from '@/frontend/utils/agentToolOutput';
 import {
@@ -15,9 +14,8 @@ import type {
   AgentSessionMessagePage,
   ListAgentSessionMessagesQueryParams,
 } from '@/shared/data/api/schemas/agentSessionMessages';
+import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@/shared/data/types/builtInToolNames';
 import type { CherryMessagePart } from '@/shared/data/types/message';
-
-import { toSourceUrlParts } from './agentMessageProjection';
 
 const ANCHORED_PAGE_LIMIT = 50;
 const OLDER_PAGE_LIMIT = 50;

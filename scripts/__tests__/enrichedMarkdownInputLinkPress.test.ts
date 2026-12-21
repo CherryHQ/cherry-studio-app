@@ -15,17 +15,7 @@ test('delivers link presses through both editor entry points and matching native
   ]) {
     expect(read(file)).toContain('onLinkPress?: CodegenTypes.DirectEventHandler<OnInputLinkPress>');
   }
-  for (const prefix of [
-    'ios/generated/ReactCodegen/EnrichedMarkdownTextSpec',
-    'android/generated/jni/react/renderer/components/EnrichedMarkdownTextSpec',
-  ]) {
-    expect(read(`${prefix}/EventEmitters.h`)).toContain(
-      'void onLinkPress(OnLinkPress value) const;',
-    );
-    expect(read(`${prefix}/EventEmitters.cpp`)).toContain(
-      'EnrichedMarkdownTextInputEventEmitter::onLinkPress',
-    );
-  }
+  expect(read('ios/input/ENRMInputEventEmitter.mm')).toContain('emitter->onLinkPress(');
   const ios = read('ios/input/EnrichedMarkdownTextInput.mm');
   expect(ios).toContain('requireGestureRecognizerToFail:_textView.panGestureRecognizer');
   expect(ios).toContain('CGRectContainsPoint(glyphRect, point)');
@@ -45,10 +35,10 @@ test('delivers link presses through both editor entry points and matching native
 });
 
 test('the lockfile registers the exact native patch', () => {
-  const patch = readFileSync('patches/react-native-enriched-markdown@1.1.1.patch');
+  const patch = readFileSync('patches/react-native-enriched-markdown@1.2.0.patch');
   const digest = createHash('sha256').update(patch).digest('hex');
   expect(readFileSync('pnpm-lock.yaml', 'utf8')).toContain(
-    `react-native-enriched-markdown@1.1.1: ${digest}`,
+    `react-native-enriched-markdown@1.2.0: ${digest}`,
   );
 });
 

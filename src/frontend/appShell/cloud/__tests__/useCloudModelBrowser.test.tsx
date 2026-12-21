@@ -34,6 +34,7 @@ const mockCloud: CloudModule = {
   subscribe: () => () => undefined,
   refresh: mockRefresh,
   refreshProvider: mockRefreshProvider,
+  refreshAccountClosure: jest.fn(async () => false),
   refreshAmd: mockRefreshAmd,
   createActivationEntry: jest.fn(async () => ''),
 };

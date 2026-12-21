@@ -10,7 +10,6 @@ jest.mock('@/backend/data/services/presetProviders', () => ({
     name: provider.name,
     providerId: provider.id,
   })),
-  isRecommendedPresetProvider: jest.fn((providerId: string) => providerId === 'recommended'),
 }));
 jest.mock('@/backend/data/services/ProviderRegistryService', () => ({
   providerRegistryService: {
@@ -31,19 +30,19 @@ describe('PresetProviderSeeder', () => {
     jest.clearAllMocks();
   });
 
-  test('installs recommended providers through the supplied database transaction', async () => {
+  test('does not pre-seed ordinary providers on a fresh database', async () => {
     const database = createDbService({
       existingProviders: [{ providerId: CLOUD_PROVIDER_ID, presetProviderId: null }],
     });
     await new PresetProviderSeeder().run(database);
 
-    expect(batchUpsertProviders).toHaveBeenCalledWith(database.getDb(), [
-      { name: 'Recommended', providerId: 'recommended' },
-    ]);
+    expect(batchUpsertProviders).toHaveBeenCalledWith(expect.anything(), []);
+    const [transaction] = jest.mocked(batchUpsertProviders).mock.calls[0]!;
+    expect(transaction.select).toHaveBeenCalledTimes(1);
   });
 
-  test('preserves an intentionally empty provider list after the first seed', async () => {
-    await new PresetProviderSeeder().run(createDbService({ hasSeedJournal: true }));
+  test('preserves an empty provider list', async () => {
+    await new PresetProviderSeeder().run(createDbService());
 
     expect(batchUpsertProviders).toHaveBeenCalledWith(expect.anything(), []);
   });
@@ -52,7 +51,6 @@ describe('PresetProviderSeeder', () => {
     await new PresetProviderSeeder().run(
       createDbService({
         existingProviders: [{ providerId: 'optional', presetProviderId: 'optional' }],
-        hasSeedJournal: true,
       }),
     );
 
@@ -72,7 +70,6 @@ describe('PresetProviderSeeder', () => {
           { providerId: 'custom', presetProviderId: null },
           { providerId: 'removed-copy', presetProviderId: 'removed' },
         ],
-        hasSeedJournal: true,
       }),
     );
 
@@ -85,29 +82,16 @@ describe('PresetProviderSeeder', () => {
 
 function createDbService({
   existingProviders = [],
-  hasSeedJournal = false,
 }: {
   existingProviders?: { providerId: string; presetProviderId: string | null }[];
-  hasSeedJournal?: boolean;
-}): DbService {
+} = {}): DbService {
   const db = {
-    select: (projection: Record<string, unknown>) => ({
-      from: () => {
-        if ('providerId' in projection) {
-          return Promise.resolve(existingProviders);
-        }
-
-        return {
-          where: () => ({
-            limit: () => Promise.resolve(hasSeedJournal ? [{ key: 'seed:preset-provider' }] : []),
-          }),
-        };
-      },
-    }),
+    select: jest.fn(() => ({
+      from: () => Promise.resolve(existingProviders),
+    })),
   };
 
   return {
-    getDb: () => db,
     withWriteTx: (callback: (tx: unknown) => Promise<void>) => callback(db),
   } as unknown as DbService;
 }

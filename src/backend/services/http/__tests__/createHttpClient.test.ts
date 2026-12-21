@@ -838,3 +838,35 @@ it('preserves onRequest rewrites when an adapter throws a non-Axios error withou
     logPath: '/redacted-by-interceptor',
   });
 });
+
+it('accepts WebDAV PROPFIND and MKCOL requests', async () => {
+  const adapter = mockAdapter(async (config) => {
+    if (config.method === 'PROPFIND') {
+      return response(config, 207, '<multistatus/>');
+    }
+    return response(config, 201, '');
+  });
+  const client = __testing.createHttpClientFactoryWithAdapter(adapter)({
+    baseUrl: 'https://dav.example.com',
+  });
+
+  await expect(
+    client.request({
+      method: 'PROPFIND',
+      path: '/dav',
+      body: '<propfind/>',
+      headers: { Depth: '0' },
+      responseType: 'text',
+    }),
+  ).resolves.toMatchObject({ status: 207, data: '<multistatus/>' });
+
+  await expect(
+    client.request({
+      method: 'MKCOL',
+      path: '/dav/cherry-mobile',
+      responseType: 'text',
+    }),
+  ).resolves.toMatchObject({ status: 201, data: '' });
+
+  expect(adapter.mock.calls.map(([config]) => config.method)).toEqual(['PROPFIND', 'MKCOL']);
+});

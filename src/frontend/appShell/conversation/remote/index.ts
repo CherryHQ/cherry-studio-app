@@ -24,12 +24,16 @@ export {
 export { useConversationDraft } from './useConversationDraft';
 export { useRemoteModels } from './useRemoteModelCatalog';
 export { useRemoteConversationSource } from './useRemoteConversationSource';
-export { useRemoteTasks, useRemoteTaskSessions } from './useRemoteTaskCatalog';
+export { selectRemoteAgentAvatarDigest, useRemoteAgentAvatarUri } from './useRemoteAgentAvatarUri';
+export { useRemoteTaskRuns, useRemoteTasks, useRemoteTaskSessions } from './useRemoteTaskCatalog';
 export {
+  clearActiveRemoteDraft,
+  readActiveRemoteDraft,
   readRemoteDraft,
   remoteDraftKey,
   useRemoteDraftModel,
   useRemoteDraftPersistence,
+  writeActiveRemoteDraft,
   writeRemoteDraftModel,
 } from './useRemoteDraftPersistence';
 export { restoreRemoteInput } from './restoreRemoteInput';

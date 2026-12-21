@@ -108,16 +108,29 @@ export function sanitizePiToolSchemas(
   };
 }
 
+const sanitizedParameters = new WeakMap<object, Map<string, Schema>>();
+
 function sanitizeTool(tool: Tool, api: SupportedPiApi, isGeminiChat: boolean): Tool {
-  const root = isSchema(tool.parameters) ? structuredClone(tool.parameters) : {};
   const isAnthropic = api === 'anthropic-messages';
   const isGemini = api === 'google-generative-ai' || api === 'google-vertex';
   const isStrict = !!tool.constrainedSampling && tool.constrainedSampling.type === 'json_schema';
+  const key = `${api}:${isGeminiChat}:${isStrict}`;
+  const rawParameters = isSchema(tool.parameters) ? tool.parameters : undefined;
+  const variants = rawParameters
+    ? (sanitizedParameters.get(rawParameters) ?? new Map<string, Schema>())
+    : undefined;
+  const cached = variants?.get(key);
+  if (cached) return { ...tool, parameters: cached };
+  const root: Schema = rawParameters ? structuredClone(rawParameters) : {};
   const { schema, visited } = resolveReference(root, root, new Set());
   const objectRoot = normalizeObjectRoot(schema, root, visited, isAnthropic);
   const parameters = sanitizeSchema(objectRoot, visited) as Schema;
   if (isAnthropic) {
     for (const key of ANTHROPIC_UNSUPPORTED_ROOT_KEYWORDS) delete parameters[key];
+  }
+  if (rawParameters && variants) {
+    variants.set(key, parameters);
+    sanitizedParameters.set(rawParameters, variants);
   }
   return { ...tool, parameters };
 
@@ -136,7 +149,9 @@ function sanitizeTool(tool: Tool, api: SupportedPiApi, isGeminiChat: boolean): T
       Object.entries(flattened.schema).flatMap(([key, child]) => {
         if (
           UNSUPPORTED_KEYWORDS.has(key) ||
-          (isGemini && GEMINI_UNSUPPORTED_KEYWORDS.has(key)) ||
+          (isGemini &&
+            GEMINI_UNSUPPORTED_KEYWORDS.has(key) &&
+            !(key === 'additionalItems' && Array.isArray(flattened.schema.items))) ||
           (isGeminiChat && key === 'propertyNames') ||
           (isStrict && STRICT_UNSUPPORTED_KEYWORDS.has(key)) ||
           (key === 'pattern' && !isPortablePattern(child)) ||
@@ -154,8 +169,40 @@ function sanitizeTool(tool: Tool, api: SupportedPiApi, isGeminiChat: boolean): T
         return [[key, SUBSCHEMAS.has(key) ? sanitizeSchema(child, flattened.visited) : child]];
       }),
     );
-    return isGemini ? normalizeGeminiSchema(result) : result;
+    const normalized = normalizeTupleArraySchema(result);
+    return isGemini ? normalizeGeminiSchema(normalized) : normalized;
   }
+}
+
+/**
+ * Older persisted sessions and third-party schemas can carry Draft 2020-12 `prefixItems`,
+ * Draft-07 tuple `items: [...]`, or boolean/non-object `items`. Providers such as Moonshot
+ * reject non-object `items`, so collapse tuple schemas (preserving any open-tuple tail schema)
+ * into a single object `items` schema.
+ */
+function normalizeTupleArraySchema(schema: Schema): Schema {
+  if (!('prefixItems' in schema) && (!('items' in schema) || isSchema(schema.items))) {
+    return schema;
+  }
+  const candidates: unknown[] = [];
+  if (Array.isArray(schema.prefixItems)) candidates.push(...schema.prefixItems);
+  if (Array.isArray(schema.items)) {
+    candidates.push(...schema.items);
+    if (isSchema(schema.additionalItems)) candidates.push(schema.additionalItems);
+  } else if (isSchema(schema.items)) {
+    candidates.push(schema.items);
+  }
+  const { prefixItems: _prefix, additionalItems: _additional, items: _items, ...rest } = schema;
+  const unique = new Map<string, Schema>();
+  for (const candidate of candidates) {
+    if (!isSchema(candidate)) continue;
+    const key = JSON.stringify(candidate);
+    if (!unique.has(key)) unique.set(key, candidate);
+  }
+  const entries = [...unique.values()];
+  const items: Schema =
+    entries.length === 0 ? {} : entries.length === 1 ? entries[0] : { anyOf: entries };
+  return { ...rest, items };
 }
 
 function normalizeObjectRoot(
