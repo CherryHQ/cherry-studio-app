@@ -53,7 +53,7 @@ export type SubscriptionSheetActionProps = Readonly<{
   onWebCheckout?: () => void;
 }>;
 
-type SubscriptionSheetProps = {
+export type SubscriptionSheetProps = {
   onClose: () => void;
   request: SubscriptionSheetRequest | null;
   summary: CloudSubscriptionSummary;

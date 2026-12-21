@@ -198,4 +198,29 @@ describe('active cloud subscriptions', () => {
     expect(parsed.available_plans[0]).not.toHaveProperty('intro_offer');
     expect(parsed.available_plans[0]).not.toHaveProperty('pending_purchase_id');
   });
+
+  test('parses valid https subscription_page_url and drops malformed values', () => {
+    const valid = CloudPlansSchema.parse({
+      measured_at: '2026-12-21T00:00:00Z',
+      available_plans: [],
+      entitlements: [],
+      subscription_page_url: 'https://cloud.cherryai.com.cn/app/subscription',
+    });
+    expect(valid.subscription_page_url).toBe('https://cloud.cherryai.com.cn/app/subscription');
+
+    const validPublic = CloudPublicPlansSchema.parse({
+      measured_at: '2026-12-21T00:00:00Z',
+      plans: [],
+      subscription_page_url: 'https://cherryai.com/app/subscription',
+    });
+    expect(validPublic.subscription_page_url).toBe('https://cherryai.com/app/subscription');
+
+    const invalid = CloudPlansSchema.parse({
+      measured_at: '2026-12-21T00:00:00Z',
+      available_plans: [],
+      entitlements: [],
+      subscription_page_url: 'http://insecure.example.com/sub',
+    });
+    expect(invalid.subscription_page_url).toBeUndefined();
+  });
 });

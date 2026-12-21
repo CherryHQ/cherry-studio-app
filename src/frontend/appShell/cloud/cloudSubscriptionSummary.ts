@@ -123,6 +123,7 @@ export type CloudSubscriptionSummary = Readonly<{
   includedModels: readonly CloudModel[];
   planAllowanceGroups: readonly CloudPlanAllowanceGroup[];
   freeModels: readonly CloudModel[];
+  subscriptionPageUrl?: string;
 }>;
 
 const QUOTA_WINDOW_RANK: Record<CloudQuotaWindow['window_type'], number> = {
@@ -240,6 +241,7 @@ export function selectCloudSubscriptionSummary(
     includedModels,
     planAllowanceGroups,
     freeModels,
+    subscriptionPageUrl: state.plans?.subscription_page_url,
   };
 }
 
