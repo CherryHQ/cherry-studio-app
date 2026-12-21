@@ -36,6 +36,7 @@ export type PhoneControlCapsuleUpdate = {
   avatar?: string;
   sleepingAvatar?: string;
   pauseOnTap?: boolean;
+  resumeOnTap?: boolean;
   detail?: string;
   busy?: boolean;
   needUser?: boolean;
@@ -128,6 +129,7 @@ export interface PhoneControlNativeModule extends Pick<
   startGuidedPairing(): Promise<boolean>;
   stopGuidedPairing(): Promise<void>;
   stopPairingCodeWatch(): Promise<void>;
+  setForegroundControl?(active: boolean, completed: boolean): Promise<void>;
   updateCapsule(update: PhoneControlCapsuleUpdate): Promise<boolean>;
   hideCapsule(): Promise<void>;
   openAccessibilitySettings(): Promise<boolean>;
@@ -212,6 +214,7 @@ const fallback: PhoneControlNativeModule = {
   startGuidedPairing: unsupported,
   stopGuidedPairing: noOperation,
   stopPairingCodeWatch: noOperation,
+  setForegroundControl: noOperation,
   updateCapsule: unsupported,
   hideCapsule: noOperation,
   openAccessibilitySettings: unsupported,

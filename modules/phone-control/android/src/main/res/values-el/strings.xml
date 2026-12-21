@@ -4,6 +4,8 @@
   <string name="phone_control_capsule_label">Έλεγχος τηλεφώνου Cherry</string>
   <string name="phone_control_takeover_label">Απαιτείται ενέργεια</string>
   <string name="phone_control_stop">Διακοπή</string>
+  <string name="phone_control_pause">Παύση</string>
+  <string name="phone_control_resume">Συνέχεια</string>
   <string name="phone_control_user_done">Τέλος</string>
   <string name="phone_control_review_confirm">Έλεγχος</string>
   <string name="phone_control_pairing_channel">Κωδικοί σύζευξης ασύρματου εντοπισμού σφαλμάτων</string>

@@ -4,6 +4,8 @@
   <string name="phone_control_capsule_label">Controlul telefonului cu Cherry</string>
   <string name="phone_control_takeover_label">Este necesară intervenția ta</string>
   <string name="phone_control_stop">Oprește</string>
+  <string name="phone_control_pause">Pauză</string>
+  <string name="phone_control_resume">Reia</string>
   <string name="phone_control_user_done">Gata</string>
   <string name="phone_control_review_confirm">Verifică</string>
   <string name="phone_control_pairing_channel">Coduri de asociere pentru depanare wireless</string>

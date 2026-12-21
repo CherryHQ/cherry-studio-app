@@ -249,6 +249,7 @@ const methods = [
   'stopGuidedPairing',
   'startPairingCodeWatch',
   'stopPairingCodeWatch',
+  'setForegroundControl',
   'updateCapsule',
   'hideCapsule',
   'openAccessibilitySettings',
@@ -359,7 +360,13 @@ test('scopes direct replies to the current pairing session and awaits cold repli
     [...source.matchAll(/<string name="([^"]+)">[^<]+<\/string>/g)].map(([, key]) => key).sort();
   const expected = stringKeys(readFileSync(join(android, 'res/values/strings.xml'), 'utf8'));
   expect(expected).toEqual(
-    expect.arrayContaining(['phone_control_capsule_label', 'phone_control_pairing_retry', ...keys]),
+    expect.arrayContaining([
+      'phone_control_capsule_label',
+      'phone_control_pause',
+      'phone_control_resume',
+      'phone_control_pairing_retry',
+      ...keys,
+    ]),
   );
   for (const locale of locales) {
     const strings = readFileSync(join(android, 'res', locale, 'strings.xml'), 'utf8');
@@ -469,6 +476,46 @@ test('prefers TYPE_ACCESSIBILITY_OVERLAY for the capsule, passes injected touche
   expect(pillBranch).not.toContain('phone_control_stop');
   expect(pillBranch).not.toContain('"stop"');
   expect(overlay).toMatch(/if \(update.confirming\)[\s\S]*?"review_confirm"[\s\S]*?"user_done"/);
+});
+
+test('keeps the foreground shield touchable outside the injected start point on both Android paths', () => {
+  const shield = kotlinSource('ForegroundControlOverlay');
+  expect(shield).toContain('LayoutParams.TYPE_ACCESSIBILITY_OVERLAY');
+  expect(shield).not.toContain('TYPE_APPLICATION_OVERLAY');
+  expect(shield).toMatch(/ACTION_DOWN[\s\S]*?onTakeover\(\)[\s\S]*?return true/);
+  expect(shield).toMatch(/Region\.Op\.DIFFERENCE[\s\S]*?setTouchableRegion\(shield\)/);
+  expect(shield).toMatch(/coverAround\(hole\)[\s\S]*?FLAG_NOT_TOUCHABLE/);
+  expect(shield).toMatch(/finally[\s\S]*?setTouchableRegion\(null\)[\s\S]*?removePanels\(\)/);
+  expect(bridge).toMatch(
+    /fun interruptForeground[\s\S]*?stopForegroundControl\(\)[\s\S]*?sendEvent\("onUserTouchInterrupt"/,
+  );
+});
+
+test('uses live action coordinates and rechecks the foreground target after cursor motion', () => {
+  const touch = bridge.slice(
+    bridge.indexOf('suspend fun touch('),
+    bridge.indexOf('val trackSpill'),
+  );
+  expect(touch).toMatch(/if \(virtual\)[\s\S]*?bridge\.sendTap[\s\S]*?shield\.dispatchAt/);
+  expect(touch).toMatch(
+    /shield !== foregroundOverlay[\s\S]*?canTouch[\s\S]*?matchesTarget[\s\S]*?shield\.press[\s\S]*?dispatchTouch/,
+  );
+  expect(bridge).toMatch(
+    /shield\.approach\(point[\s\S]*?refCenter\(id, ref\) != point[\s\S]*?performRefAction/,
+  );
+  expect(bridge).toMatch(/shield\?\.approach\(from[\s\S]*?canTouch\(id, window, from, to\)/);
+  expect(bridge).toMatch(
+    /shield\?\.conceal\(true\)[\s\S]*?accessibility\.screenshot[\s\S]*?finally[\s\S]*?shield\?\.conceal\(false\)/,
+  );
+});
+
+test('keeps the foreground avatar separate from voice and confirmation controls', () => {
+  const overlay = kotlinSource('FloatingCapsuleOverlay');
+  expect(overlay).toContain('onAction(if (current?.pauseOnTap == true) "pause" else "listen")');
+  expect(overlay).toContain('values["resumeOnTap"] == true && values["confirming"] != true');
+  expect(overlay).toMatch(
+    /if \(update\.resumeOnTap\) \{[\s\S]*?logoSlot\.setOnClickListener \{ onAction\("user_done"\)/,
+  );
 });
 
 test('scans accessibility trees without falsely flagging large non-password feeds as sensitive', () => {

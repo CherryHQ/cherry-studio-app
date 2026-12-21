@@ -4,6 +4,8 @@
   <string name="phone_control_capsule_label">Управление телефоном через Cherry</string>
   <string name="phone_control_takeover_label">Требуется ваше участие</string>
   <string name="phone_control_stop">Остановить</string>
+  <string name="phone_control_pause">Приостановить</string>
+  <string name="phone_control_resume">Продолжить</string>
   <string name="phone_control_user_done">Готово</string>
   <string name="phone_control_review_confirm">Проверить</string>
   <string name="phone_control_pairing_channel">Коды сопряжения для беспроводной отладки</string>

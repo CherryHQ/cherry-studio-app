@@ -45,6 +45,8 @@ class PhoneControlModule : Module() {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   private val actions = Mutex()
   private var overlay: FloatingCapsuleOverlay? = null
+  private var foregroundRunning = false
+  private var foregroundOverlay: ForegroundControlOverlay? = null
   private var pairingWatch: Job? = null
   private var lifecycleCallbacks: Application.ActivityLifecycleCallbacks? = null
   private var trackedApplication: Application? = null
@@ -65,7 +67,10 @@ class PhoneControlModule : Module() {
   }
 
   private val onAccessibilityUnbind: () -> Unit = {
-    handler.post { overlay?.onAccessibilityUnbound() }
+    handler.post {
+      if (foregroundRunning) interruptForeground("app_conflict")
+      overlay?.onAccessibilityUnbound()
+    }
   }
 
   private val emitAccessibilityEvent: (String, Map<String, Any>) -> Unit = { name, payload ->
@@ -73,6 +78,16 @@ class PhoneControlModule : Module() {
     val displayId = payload["displayId"]
     val bridge = getBridge()
     if (displayId == Display.DEFAULT_DISPLAY || displayId == bridge?.displayId) {
+      if (foregroundRunning && displayId == Display.DEFAULT_DISPLAY) {
+        if (name == "onWindowStateEvent") {
+          if (payload["blockedReason"] == "keyguard") foregroundRunning = false
+          if (payload["blockedReason"] != null || payload["packageName"] != null) {
+            updateForegroundOverlay(payload["blockedReason"] == null)
+          }
+        } else if (name == "onUserTouchInterrupt") {
+          stopForegroundControl()
+        }
+      }
       if (name == "onWindowStateEvent" && displayId is Int && displayId != Display.DEFAULT_DISPLAY) {
         val sensitive = payload["blockedReason"] != null ||
           (service?.hasSensitiveWindowContent(displayId) == true)
@@ -148,6 +163,7 @@ class PhoneControlModule : Module() {
           PhoneControlAccessibilityService.unbindListener = null
         }
         PhoneVoiceActivity.cancel()
+        stopForegroundControl()
         uninstallForegroundTracker()
         overlay?.dispose()
         overlay = null
@@ -184,7 +200,9 @@ class PhoneControlModule : Module() {
     }.runOnQueue(Queues.MAIN)
     AsyncFunction("launchApp") Coroutine { packageName: String, displayId: Int ->
       withContext(Dispatchers.Main.immediate) {
-        runExclusive(false) { launchApp(packageName, displayId) }
+        runExclusive(false) {
+          (displayId != Display.DEFAULT_DISPLAY || foregroundRunning) && launchApp(packageName, displayId)
+        }
       }
     }
     AsyncFunction("captureForDecision") Coroutine { displayId: Int ->
@@ -310,6 +328,15 @@ class PhoneControlModule : Module() {
     AsyncFunction("stopPairingCodeWatch") {
       stopPairingWatch()
     }.runOnQueue(Queues.MAIN)
+    AsyncFunction("setForegroundControl") { active: Boolean, completed: Boolean ->
+      if (active) {
+        val window = checkNotNull(service).currentWindow(Display.DEFAULT_DISPLAY)
+        foregroundRunning = true
+        updateForegroundOverlay(window != null && window.blockedReason == null)
+      } else {
+        stopForegroundControl(completed)
+      }
+    }.runOnQueue(Queues.MAIN)
     AsyncFunction("updateCapsule") { update: Map<String, Any?> ->
       if (update["state"] != "ball") PhoneVoiceActivity.cancel()
       if (update["state"] == "hidden") {
@@ -326,6 +353,7 @@ class PhoneControlModule : Module() {
                 if (hasUnlockedDevice()) sendEvent("onPhoneVoiceCommand", mapOf("text" to text))
               }
             } else {
+              if (action == "pause" || action == "stop") stopForegroundControl()
               if (action == "open" || action == "review_confirm") bringCherryToForeground()
               sendEvent("onPhoneControlCapsuleAction", mapOf("action" to action))
             }
@@ -408,6 +436,36 @@ class PhoneControlModule : Module() {
 
   private fun getBridge(): VirtualDisplayShellBridge? = context?.let(PhoneControlBridgeHost::getOrCreate)
 
+  private fun stopForegroundControl(completed: Boolean = false) {
+    foregroundRunning = false
+    foregroundOverlay?.close(completed)
+    foregroundOverlay = null
+  }
+
+  private fun interruptForeground(reason: String) {
+    // Invalidate pending native moves synchronously, before crossing the JS bridge.
+    stopForegroundControl()
+    sendEvent("onUserTouchInterrupt", mapOf("displayId" to Display.DEFAULT_DISPLAY, "reason" to reason))
+  }
+
+  private fun updateForegroundOverlay(allowed: Boolean) {
+    if (!foregroundRunning || !allowed) {
+      foregroundOverlay?.close()
+      foregroundOverlay = null
+      return
+    }
+    if (foregroundOverlay != null) return
+    val accessibility = service ?: return interruptForeground("app_conflict")
+    val shield = ForegroundControlOverlay(accessibility) { interruptForeground("user_interrupt") }
+    foregroundOverlay = shield
+    try {
+      shield.show()
+      overlay?.raiseAboveShield()
+    } catch (_: RuntimeException) {
+      interruptForeground("app_conflict")
+    }
+  }
+
   private fun installForegroundTracker() {
     if (lifecycleCallbacks != null) return
     val app = context as? Application ?: return
@@ -452,6 +510,7 @@ class PhoneControlModule : Module() {
     recreatingCount = 0
     if (!appInForeground) {
       appInForeground = true
+      updateForegroundOverlay(false)
       overlay?.setAppInForeground(true)
     }
   }
@@ -461,6 +520,10 @@ class PhoneControlModule : Module() {
     startedActivityIds.remove(System.identityHashCode(activity))
     if (startedActivityIds.isEmpty() && recreatingCount == 0 && appInForeground) {
       appInForeground = false
+      if (foregroundRunning && foregroundOverlay == null) {
+        val window = service?.currentWindow(Display.DEFAULT_DISPLAY)
+        updateForegroundOverlay(window != null && window.blockedReason == null)
+      }
       overlay?.setAppInForeground(false)
     }
   }
@@ -715,18 +778,24 @@ class PhoneControlModule : Module() {
     val size = bridge.size(displayId) ?: return null
     val screen = accessibility.readScreen(displayId) ?: return null
     val window = screen.window
+    if (foregroundRunning) updateForegroundOverlay(window.blockedReason == null)
     var screenshot: PhoneControlScreenshot? = null
     if (window.blockedReason != null || screen.hasPasswordField) bridge.invalidateFrames(displayId, redact = true)
     if (window.blockedReason == null && needsImage(includeScreenshot, screen) && !screen.hasPasswordField) {
-      val needsConceal = Build.VERSION.SDK_INT < 34 && overlay != null
-      if (needsConceal) {
-        overlay?.conceal()
-        overlay?.awaitConcealed()
-      }
+      val shield = foregroundOverlay
+      val needsConceal = Build.VERSION.SDK_INT < 34 && (overlay != null || shield != null)
       try {
+        if (needsConceal) {
+          shield?.conceal(true)
+          val capsule = overlay?.conceal()
+          if (!awaitOverlayFrames(shield ?: capsule)) return null
+        }
         screenshot = accessibility.screenshot(displayId, window, size)
       } finally {
-        if (needsConceal) overlay?.restore()
+        if (needsConceal) {
+          shield?.conceal(false)
+          overlay?.restore()
+        }
       }
     }
     if (service !== accessibility || !ownsDisplay(displayId)) return null
@@ -904,10 +973,43 @@ class PhoneControlModule : Module() {
       bounds
     }
 
+    val shield = if (virtual) null else foregroundOverlay
     fun beforeDispatch(): String? {
       if (!ownsDisplay(id)) return "display_unavailable"
-      if (virtual && !hasUnlockedDevice()) return "keyguard"
+      if (!hasUnlockedDevice()) return "keyguard"
+      if (!virtual && type != "home" && (!foregroundRunning || shield !== foregroundOverlay)) return "app_conflict"
       return consumeConfirmation(token)
+    }
+
+    suspend fun touch(
+      from: Pair<Float, Float>,
+      to: Pair<Float, Float>,
+      millis: Long,
+      isTap: Boolean,
+    ): Boolean {
+      if (virtual) {
+        return if (isTap) bridge.sendTap(id, from.first.toInt(), from.second.toInt())
+        else bridge.sendSwipe(id, from.first.toInt(), from.second.toInt(), to.first.toInt(), to.second.toInt(), millis.toInt())
+      }
+      if (shield == null || accessibility == null || window == null) return false
+      val path = Path().apply {
+        moveTo(from.first, from.second)
+        if (from != to) lineTo(to.first, to.second)
+      }
+      suspend fun inject(): Boolean = shield.dispatchAt(from.first, from.second) {
+        // Changing our own touch region can advance the window timestamp. Recheck the
+        // actual app, bounds and approved targets after layout and before each DOWN.
+        if (shield !== foregroundOverlay || service !== accessibility || !hasUnlockedDevice()) return@dispatchAt false
+        val live = accessibility.currentWindow(id) ?: return@dispatchAt false
+        if (live != window.copy(visibleSinceMs = live.visibleSinceMs) ||
+          !accessibility.canTouch(id, live, from, to) ||
+          (target != null && !accessibility.matchesTarget(id, live, target, false)) ||
+          (swipeEnd != null && !accessibility.matchesTarget(id, live, swipeEnd, false))
+        ) return@dispatchAt false
+        shield.press(to.first, to.second, millis)
+        accessibility.dispatchTouch(id, path, millis)
+      }
+      return overlay?.passInjectedGesturesThrough { inject() } ?: inject()
     }
 
     // Prepare main-screen spill watch & settle baselines for virtual-display interactive actions.
@@ -933,17 +1035,27 @@ class PhoneControlModule : Module() {
       "tap_ref" -> {
         val ref = parseRefIndex(request["ref"]) ?: return actionResult(false, "invalid_ref")
         val refAction = (request["refAction"] as? String) ?: "click"
+        if (!virtual) {
+          val point = accessibility?.refCenter(id, ref) ?: return actionResult(false, "target_changed")
+          if (shield == null || target?.contains(point.x, point.y) == false) return actionResult(false, "target_changed")
+          shield.approach(point.x.toFloat(), point.y.toFloat())
+          if (window == null || accessibility.currentWindow(id) != window || accessibility.refCenter(id, ref) != point ||
+            (target != null && !accessibility.matchesTarget(id, window, target, false))
+          ) return actionResult(false, "target_changed")
+        }
         beforeDispatch()?.let { return actionResult(false, it) }
         val (performed, center) = accessibility?.performRefAction(id, ref, refAction) ?: (false to null)
         if (performed) {
           if (virtual) bridge.requestFreshFrame(id)
+          else if (center != null) shield?.press(center.x.toFloat(), center.y.toFloat())
           true
         } else if (center != null && (refAction == "click" || refAction == "long_click")) {
           if (target?.contains(center.x, center.y) == false) {
             return actionResult(false, "target_changed")
           }
           val holdMs = if (refAction == "long_click") 650L else 60L
-          dispatchSingleTouch(bridge, accessibility, id, center.x.toFloat(), center.y.toFloat(), holdMs, isTap = refAction == "click")
+          val point = center.x.toFloat() to center.y.toFloat()
+          touch(point, point, holdMs, isTap = refAction == "click")
         } else {
           false
         }
@@ -966,6 +1078,8 @@ class PhoneControlModule : Module() {
         ) {
           return actionResult(false, "target_changed")
         }
+        if (!virtual && shield == null) return actionResult(false, "app_conflict")
+        shield?.approach(from.first, from.second)
         if (window != null && accessibility?.canTouch(id, window, from, to) != true) {
           return actionResult(false, "target_covered")
         }
@@ -979,14 +1093,14 @@ class PhoneControlModule : Module() {
         beforeDispatch()?.let { return actionResult(false, it) }
         when (type) {
           "double_tap" -> {
-            val first = dispatchSingleTouch(bridge, accessibility, id, from.first, from.second, 50L, isTap = true)
+            val first = touch(from, from, 50L, isTap = true)
             if (first) {
               delay(80L)
-              dispatchSingleTouch(bridge, accessibility, id, from.first, from.second, 50L, isTap = true)
+              touch(from, from, 50L, isTap = true)
             } else false
           }
-          "tap" -> dispatchSingleTouch(bridge, accessibility, id, from.first, from.second, millis, isTap = request["durationMs"] == null)
-          else -> dispatchSwipeTouch(bridge, accessibility, id, from.first, from.second, to.first, to.second, millis)
+          "tap" -> touch(from, from, millis, isTap = request["durationMs"] == null)
+          else -> touch(from, to, millis, isTap = false)
         }
       }
       "input_text" -> {
@@ -1110,56 +1224,6 @@ class PhoneControlModule : Module() {
     }
 
     return actionResult(ok, "action_rejected")
-  }
-
-  private suspend fun dispatchSingleTouch(
-    bridge: VirtualDisplayShellBridge,
-    accessibility: PhoneControlAccessibilityService?,
-    displayId: Int,
-    x: Float,
-    y: Float,
-    durationMs: Long,
-    isTap: Boolean,
-  ): Boolean {
-    if (displayId == Display.DEFAULT_DISPLAY) {
-      val path = Path().apply { moveTo(x, y) }
-      val activeOverlay = overlay
-      return if (activeOverlay != null) {
-        activeOverlay.passInjectedGesturesThrough { accessibility?.dispatchTouch(displayId, path, durationMs) == true }
-      } else {
-        accessibility?.dispatchTouch(displayId, path, durationMs) == true
-      }
-    }
-    return if (isTap) {
-      bridge.sendTap(displayId, x.toInt(), y.toInt())
-    } else {
-      bridge.sendSwipe(displayId, x.toInt(), y.toInt(), x.toInt(), y.toInt(), durationMs.toInt())
-    }
-  }
-
-  private suspend fun dispatchSwipeTouch(
-    bridge: VirtualDisplayShellBridge,
-    accessibility: PhoneControlAccessibilityService?,
-    displayId: Int,
-    x1: Float,
-    y1: Float,
-    x2: Float,
-    y2: Float,
-    durationMs: Long,
-  ): Boolean {
-    if (displayId == Display.DEFAULT_DISPLAY) {
-      val path = Path().apply {
-        moveTo(x1, y1)
-        if (x2 != x1 || y2 != y1) lineTo(x2, y2)
-      }
-      val activeOverlay = overlay
-      return if (activeOverlay != null) {
-        activeOverlay.passInjectedGesturesThrough { accessibility?.dispatchTouch(displayId, path, durationMs) == true }
-      } else {
-        accessibility?.dispatchTouch(displayId, path, durationMs) == true
-      }
-    }
-    return bridge.sendSwipe(displayId, x1.toInt(), y1.toInt(), x2.toInt(), y2.toInt(), durationMs.toInt())
   }
 
   private fun parseRefIndex(value: Any?): Int? = when (value) {

@@ -131,6 +131,7 @@ function setup({
     sendKey: jest.fn(async () => true),
     setPreviewRedacted: jest.fn(async () => {}),
     repairAccessibility: jest.fn(async () => true),
+    setForegroundControl: jest.fn(async (_active: boolean, _completed: boolean) => {}),
     updateCapsule: jest.fn<Promise<boolean>, Parameters<PhoneControlNativeModule['updateCapsule']>>(
       async () => true,
     ),
@@ -1031,6 +1032,7 @@ test.each(['review_confirm', 'open_confirmation'])(
       new AbortController().signal,
     );
     const id = await pending.promise;
+    expect(native.setForegroundControl).toHaveBeenLastCalledWith(false, false);
     events.emit('onPhoneControlCapsuleAction', { action });
     expect(native.bringCherryToForeground).toHaveBeenCalledTimes(1);
     expect(navigate).toHaveBeenCalledWith('notes-chat');
@@ -1057,6 +1059,12 @@ test.each(['review_confirm', 'open_confirmation'])(
     });
     await runtime.respondToConfirmation(id, true);
     await expect(result).resolves.toMatchObject({ status: 'completed' });
+    expect(native.setForegroundControl.mock.calls).toEqual([
+      [true, false],
+      [false, false],
+      [true, false],
+      [false, true],
+    ]);
     expect(native.bringAppToForeground).toHaveBeenCalledWith(app.packageName);
     expect(native.performAction).toHaveBeenCalledTimes(1);
     expect(native.performAction).toHaveBeenCalledWith(
@@ -1385,7 +1393,9 @@ test.each(['pinned', 'rejected', 'create failed'] as const)(
       expect(native.launchApp).toHaveBeenCalledTimes(failure === 'rejected' ? 2 : 1);
       expect(native.performAction).not.toHaveBeenCalled();
       expect(task.decide).toHaveBeenCalledTimes(1);
+      expect(native.setForegroundControl).not.toHaveBeenCalled();
       await expect(runtime.resumeOnMainScreen()).resolves.toBe(true);
+      expect(native.setForegroundControl.mock.calls).toEqual([[true, false]]);
       expect(runtime.getSnapshot()).toMatchObject({
         status: 'running',
         mode: 'foreground_accessibility',
@@ -1847,6 +1857,84 @@ test.each(['disabled', 'missing', 'ambiguous', 'blocked', 'cancelled', 'substrin
     await runtime.dispose();
   },
 );
+
+test.each([true, false])(
+  'foreground protection follows execution even with capsule enabled = %s',
+  async (enabled) => {
+    const task = setup({
+      preferences: { 'feature.phone_control.floating_capsule_enabled': enabled },
+    });
+    const { native, runtime, events } = task;
+    const { result } = await task.start();
+    expect(native.setForegroundControl.mock.calls).toEqual([[true, false]]);
+    const captures = native.captureState.mock.calls.length;
+    events.emit('onUserTouchInterrupt', { displayId: 0, reason: 'user_interrupt' });
+    expect(runtime.getSnapshot()).toMatchObject({
+      status: 'paused',
+      pauseReason: 'user_interrupt',
+    });
+    expect(native.setForegroundControl).toHaveBeenLastCalledWith(false, false);
+    expect(native.performAction).not.toHaveBeenCalled();
+    if (enabled) {
+      await new Promise(setImmediate);
+      expect(native.updateCapsule).toHaveBeenLastCalledWith(
+        expect.objectContaining({ state: 'card', resumeOnTap: true, confirming: false }),
+      );
+      events.emit('onPhoneControlCapsuleAction', { action: 'user_done' });
+    } else await runtime.resumeTask();
+    task.complete();
+    await expect(result).resolves.toMatchObject({ status: 'completed' });
+    expect(native.captureState.mock.calls.length).toBeGreaterThan(captures);
+    expect(native.captureState).toHaveBeenLastCalledWith(0, true);
+    // The interrupted decision is discarded. A pixel-only result still needs verification.
+    expect(task.decide.mock.calls.map(([input]) => input.isVerifying)).toEqual([
+      false,
+      false,
+      true,
+    ]);
+    expect(native.setForegroundControl.mock.calls).toEqual([
+      [true, false],
+      [false, false],
+      [true, false],
+      [false, true],
+    ]);
+  },
+);
+
+test('pauses instead of acting when the foreground overlay cannot be enabled', async () => {
+  const task = setup();
+  task.native.setForegroundControl.mockRejectedValueOnce(new Error('accessibility unavailable'));
+  const result = task.runtime.runTask(request, new AbortController().signal);
+  await new Promise(setImmediate);
+  expect(task.runtime.getSnapshot()).toMatchObject({
+    status: 'waiting_user',
+    pauseReason: 'app_conflict',
+  });
+  expect(task.native.performAction).not.toHaveBeenCalled();
+  expect(task.decide).not.toHaveBeenCalled();
+  await task.runtime.stopTask();
+  await expect(result).resolves.toMatchObject({ status: 'stopped' });
+});
+
+test('never puts the foreground shield over a background task', async () => {
+  const task = setup({ preferences: { 'feature.phone_control.mode': 'virtual_display' } });
+  const { result } = await task.start();
+  expect(task.runtime.getSnapshot().displayId).toBe(8);
+  task.complete();
+  await result;
+  expect(task.native.setForegroundControl).not.toHaveBeenCalled();
+});
+
+test('screen lock removes foreground protection while waiting for the model', async () => {
+  const task = setup();
+  const { result } = await task.start();
+  task.events.emit('onWindowStateEvent', { displayId: 0, blockedReason: 'keyguard' });
+  await expect(result).resolves.toMatchObject({ status: 'stopped' });
+  expect(task.native.setForegroundControl.mock.calls).toEqual([
+    [true, false],
+    [false, false],
+  ]);
+});
 
 test('a foreground capsule tap pauses in place and a single hand-back continues', async () => {
   const task = setup();

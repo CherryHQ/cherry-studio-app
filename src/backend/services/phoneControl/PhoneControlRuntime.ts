@@ -93,6 +93,12 @@ const IDLE_STATE: PhoneControlState = {
   lastSelfCheck: null,
 };
 
+function controlsMainScreen(state: PhoneControlState) {
+  return (
+    state.status === 'running' && state.mode === 'foreground_accessibility' && state.displayId === 0
+  );
+}
+
 type RuntimeDependencies = {
   driver: PhoneControlDriver;
   speak?: VoiceModule['speak'];
@@ -1427,6 +1433,17 @@ export class PhoneControlRuntime implements PhoneControlModule {
   private publish(patch: Partial<PhoneControlState>) {
     const task = this.active;
     const next = { ...this.snapshot, ...patch };
+    // Touch protection follows execution, independently of the optional floating avatar.
+    const controlling = controlsMainScreen(next);
+    if (controlling !== controlsMainScreen(this.snapshot)) {
+      void this.deps.driver
+        .setForegroundControl(controlling, next.status === 'completed')
+        .catch((error: unknown) => {
+          logger.warn('Phone Control foreground overlay failed', { error });
+          if (controlling && task && task === this.active && controlsMainScreen(this.snapshot))
+            task.gate.pause('app_conflict');
+        });
+    }
     const needUser =
       next.status === 'paused' || next.status === 'waiting_user' || next.status === 'confirming';
     if (task?.capsuleEnabled && next.status !== 'completed') {
@@ -1445,12 +1462,15 @@ export class PhoneControlRuntime implements PhoneControlModule {
           : (this.snapshot.currentActionLabel ?? undefined));
       if (
         state !== this.snapshot.capsuleState ||
+        next.mode !== this.snapshot.mode ||
         detail !== previousDetail ||
         next.operatorPhase !== this.snapshot.operatorPhase ||
         (next.status === 'confirming') !== (this.snapshot.status === 'confirming')
       ) {
         next.capsuleState = state;
         const expression = needUser ? 'paused' : (next.operatorPhase ?? 'running');
+        const foreground = next.mode === 'foreground_accessibility';
+        const resumeOnTap = foreground && next.status === 'paused' && !task.resumeMode;
         task.capsuleWork = task.capsuleWork
           .then(async () => {
             if (task.capsuleEnabled)
@@ -1458,7 +1478,8 @@ export class PhoneControlRuntime implements PhoneControlModule {
                 state,
                 detail,
                 avatar: phoneAvatar(task.context?.avatar, expression, task.context?.dark),
-                pauseOnTap: next.mode === 'foreground_accessibility',
+                pauseOnTap: foreground,
+                resumeOnTap,
                 busy: state === 'pill',
                 needUser,
                 confirming: next.status === 'confirming',

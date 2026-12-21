@@ -4,6 +4,8 @@
   <string name="phone_control_capsule_label">Cherry スマートフォン操作</string>
   <string name="phone_control_takeover_label">操作が必要です</string>
   <string name="phone_control_stop">停止</string>
+  <string name="phone_control_pause">一時停止</string>
+  <string name="phone_control_resume">再開</string>
   <string name="phone_control_user_done">完了</string>
   <string name="phone_control_review_confirm">確認する</string>
   <string name="phone_control_pairing_channel">ワイヤレスデバッグのペア設定コード</string>

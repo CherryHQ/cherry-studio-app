@@ -4,6 +4,8 @@
   <string name="phone_control_capsule_label">Cherry-Gerätesteuerung</string>
   <string name="phone_control_takeover_label">Aktion erforderlich</string>
   <string name="phone_control_stop">Stopp</string>
+  <string name="phone_control_pause">Pausieren</string>
+  <string name="phone_control_resume">Fortsetzen</string>
   <string name="phone_control_user_done">Fertig</string>
   <string name="phone_control_review_confirm">Prüfen</string>
   <string name="phone_control_pairing_channel">Kopplungscodes für WLAN-Debugging</string>

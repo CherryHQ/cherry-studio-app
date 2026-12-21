@@ -4,6 +4,8 @@
   <string name="phone_control_capsule_label">Cherry telefon denetimi</string>
   <string name="phone_control_takeover_label">İşlem gerekiyor</string>
   <string name="phone_control_stop">Durdur</string>
+  <string name="phone_control_pause">Duraklat</string>
+  <string name="phone_control_resume">Devam et</string>
   <string name="phone_control_user_done">Bitti</string>
   <string name="phone_control_review_confirm">İncele</string>
   <string name="phone_control_pairing_channel">Kablosuz hata ayıklama eşleme kodları</string>

@@ -4,6 +4,8 @@
   <string name="phone_control_capsule_label">Control del teléfono de Cherry</string>
   <string name="phone_control_takeover_label">Se necesita tu intervención</string>
   <string name="phone_control_stop">Detener</string>
+  <string name="phone_control_pause">Pausar</string>
+  <string name="phone_control_resume">Reanudar</string>
   <string name="phone_control_user_done">Listo</string>
   <string name="phone_control_review_confirm">Revisar</string>
   <string name="phone_control_pairing_channel">Códigos de vinculación para depuración inalámbrica</string>

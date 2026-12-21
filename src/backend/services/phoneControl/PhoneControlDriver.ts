@@ -174,6 +174,8 @@ export class PhoneControlDriver {
   ) => this.native.performAction({ ...action, displayId, expectedPackageName });
 
   destroyVirtualDisplay = () => this.native.destroyVirtualDisplay();
+  setForegroundControl = (active: boolean, completed: boolean) =>
+    this.native.setForegroundControl?.(active, completed) ?? Promise.resolve();
   updateCapsule = (update: PhoneControlCapsuleUpdate) => this.native.updateCapsule(update);
   hideCapsule = () => this.native.hideCapsule();
   openAccessibilitySettings = () => this.native.openAccessibilitySettings();

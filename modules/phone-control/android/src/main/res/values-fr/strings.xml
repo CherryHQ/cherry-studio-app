@@ -4,6 +4,8 @@
   <string name="phone_control_capsule_label">Contrôle du téléphone par Cherry</string>
   <string name="phone_control_takeover_label">Intervention requise</string>
   <string name="phone_control_stop">Arrêter</string>
+  <string name="phone_control_pause">Mettre en pause</string>
+  <string name="phone_control_resume">Reprendre</string>
   <string name="phone_control_user_done">Terminé</string>
   <string name="phone_control_review_confirm">Vérifier</string>
   <string name="phone_control_pairing_channel">Codes d’association pour le débogage sans fil</string>

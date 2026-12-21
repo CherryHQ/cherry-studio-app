@@ -455,6 +455,9 @@ class PhoneControlAccessibilityService : AccessibilityService() {
     return parts.joinToString(" ").take(MAX_NODE_TEXT).takeIf { it.isNotBlank() }
   }
 
+  internal fun refCenter(displayId: Int, refIndex: Int): Point? =
+    refBoundsByDisplay[displayId]?.get(refIndex)?.first?.let { Point(it.centerX(), it.centerY()) }
+
   /** Performs ACTION_CLICK / ACTION_LONG_CLICK / ACTION_SCROLL on the node matching refIndex (returns center fallback if action rejected). */
   internal fun performRefAction(
     displayId: Int,
@@ -482,6 +485,12 @@ class PhoneControlAccessibilityService : AccessibilityService() {
         val sameRes = targetResId == null || node.viewIdResourceName == targetResId
         if (sameRes && bounds == targetBounds) {
           foundNode = true
+          // A semantic click can also generate TYPE_VIEW_CLICKED. Direct shield touches
+          // still interrupt immediately, independently of this accessibility event filter.
+          if (displayId == Display.DEFAULT_DISPLAY) {
+            injectedTouchStartedAt = SystemClock.uptimeMillis()
+            injectedTouchEndsAt = injectedTouchStartedAt + 200L
+          }
           matched = performActionOrAncestor(node, a11yAction)
         }
       }

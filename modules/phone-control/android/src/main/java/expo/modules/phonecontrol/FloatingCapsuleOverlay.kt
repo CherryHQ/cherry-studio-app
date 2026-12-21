@@ -27,7 +27,6 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.TextUtils
-import android.view.Choreographer
 import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
@@ -45,10 +44,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -93,7 +89,6 @@ internal class FloatingCapsuleOverlay(
   private var pillTextView: TextView? = null
   private var barTitleView: TextView? = null
   private var barSubtitleView: TextView? = null
-  private var barPrimaryButton: TextView? = null
   private var params: WindowManager.LayoutParams? = null
   private var snapAnimator: ValueAnimator? = null
   private var alphaAnimator: ValueAnimator? = null
@@ -113,7 +108,7 @@ internal class FloatingCapsuleOverlay(
   private var avatarView: ImageView? = null
   private var builtDockRight: Boolean = dockOnRight
   private var builtDark: Boolean = false
-  private var builtConfirming: Boolean = false
+  private var builtCardAction: Int? = null
   private var widestPillWidth: Int = 0
   private var lastTextUpdateAt: Long = 0L
   private var pendingUpdate: Update? = null
@@ -164,12 +159,21 @@ internal class FloatingCapsuleOverlay(
     val avatar: String?,
     val sleepingAvatar: String?,
     val pauseOnTap: Boolean,
+    val resumeOnTap: Boolean,
     val detail: String?,
     val busy: Boolean,
     val needUser: Boolean,
     val confirming: Boolean,
     val completed: Boolean = false,
-  )
+  ) {
+    val cardAction: Int?
+      get() = when {
+        state != "card" -> null
+        confirming -> R.string.phone_control_review_confirm
+        resumeOnTap -> R.string.phone_control_resume
+        else -> R.string.phone_control_user_done
+      }
+  }
 
   private data class Palette(
     val surface: Int,
@@ -224,35 +228,16 @@ internal class FloatingCapsuleOverlay(
     }
   }
 
-  fun conceal() {
-    if (concealed) return
+  fun conceal(): View? {
     concealed = true
-    root?.visibility = View.INVISIBLE
+    root?.invalidate()
+    return root
   }
 
   fun restore() {
     if (!concealed) return
     concealed = false
-    root?.visibility = View.VISIBLE
-  }
-
-  suspend fun awaitConcealed() {
-    val view = root ?: return
-    withTimeoutOrNull(300L) {
-      suspendCancellableCoroutine<Unit> { cont ->
-        if (Build.VERSION.SDK_INT >= 29 && view.isAttachedToWindow) {
-          view.viewTreeObserver.registerFrameCommitCallback { if (cont.isActive) cont.resume(Unit) }
-          view.invalidate()
-        } else if (cont.isActive) {
-          cont.resume(Unit)
-        }
-      }
-    }
-    repeat(2) {
-      suspendCancellableCoroutine<Unit> { cont ->
-        Choreographer.getInstance().postFrameCallback { if (cont.isActive) cont.resume(Unit) }
-      }
-    }
+    root?.invalidate()
   }
 
   fun update(values: Map<String, Any?>): Boolean {
@@ -271,6 +256,7 @@ internal class FloatingCapsuleOverlay(
     }
     val effectiveState = when {
       (requestedState == "pill" || requestedState == "ball") && edgeTucked -> "edge"
+      requestedState == "pill" && values["pauseOnTap"] == true -> "ball"
       else -> requestedState
     }
     val next = Update(
@@ -279,6 +265,7 @@ internal class FloatingCapsuleOverlay(
       avatar = values["avatar"] as? String,
       sleepingAvatar = values["sleepingAvatar"] as? String,
       pauseOnTap = values["pauseOnTap"] == true,
+      resumeOnTap = requestedState == "card" && values["resumeOnTap"] == true && values["confirming"] != true,
       detail = (values["detail"] as? String)?.take(240),
       busy = values["busy"] == true,
       needUser = values["needUser"] == true,
@@ -340,6 +327,14 @@ internal class FloatingCapsuleOverlay(
   /** Detaches an active TYPE_ACCESSIBILITY_OVERLAY cleanly if Android unbinds AccessibilityService. */
   fun onAccessibilityUnbound() {
     if (windowType != WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) return
+    reattach()
+  }
+
+  fun raiseAboveShield() {
+    if (root != null) reattach()
+  }
+
+  private fun reattach() {
     val active = current
     detachView()
     if (active != null && !appInForeground && canDisplayOverlay()) {
@@ -371,11 +366,10 @@ internal class FloatingCapsuleOverlay(
     avatarView = null
     barTitleView = null
     barSubtitleView = null
-    barPrimaryButton = null
     params = null
     builtState = null
     builtAvatar = null
-    builtConfirming = false
+    builtCardAction = null
     idleDimmed = false
     surfaceAlphaProgress = 1f
   }
@@ -430,7 +424,7 @@ internal class FloatingCapsuleOverlay(
         (avatarView == null && builtAvatar != update.avatar) ||
         builtDockRight != dockOnRight ||
         builtDark != dark ||
-        (update.state == "card" && builtConfirming != update.confirming)
+        builtCardAction != update.cardAction
     val view = root ?: CapsuleContainerView(windowContext)
 
     if (needsRebuild) {
@@ -438,7 +432,7 @@ internal class FloatingCapsuleOverlay(
       builtState = update.state
       builtDockRight = dockOnRight
       builtDark = dark
-      builtConfirming = update.confirming
+      builtCardAction = update.cardAction
     } else {
       bindContent(view, update, palette, innerMaxWidth, innerHeight)
       if (builtAvatar != update.avatar) setAvatarFrame(update)
@@ -462,12 +456,12 @@ internal class FloatingCapsuleOverlay(
         widestPillWidth.coerceIn(minWindowWidth, maxWindowWidth)
       }
       "card" -> {
-        val exactCardWidth = innerMaxWidth + horizontalPad
+        val mode = if (update.resumeOnTap) View.MeasureSpec.AT_MOST else View.MeasureSpec.EXACTLY
         view.measure(
-          View.MeasureSpec.makeMeasureSpec(exactCardWidth, View.MeasureSpec.EXACTLY),
+          View.MeasureSpec.makeMeasureSpec(innerMaxWidth + horizontalPad, mode),
           View.MeasureSpec.makeMeasureSpec(windowHeight, View.MeasureSpec.EXACTLY),
         )
-        exactCardWidth
+        view.measuredWidth
       }
       else -> innerMaxWidth + horizontalPad
     }
@@ -498,8 +492,6 @@ internal class FloatingCapsuleOverlay(
     layout.width = windowWidth
     layout.height = windowHeight
     position(layout, bounds, update.state)
-
-    view.visibility = if (concealed) View.INVISIBLE else View.VISIBLE
 
     return try {
       if (root == null) {
@@ -539,6 +531,8 @@ internal class FloatingCapsuleOverlay(
     avatarView = null
     ringOverlay = null
     pillTextView = null
+    barTitleView = null
+    barSubtitleView = null
     applyOuterPadding(view, update.state)
     view.isClickable = update.state != "card"
     view.setOnClickListener(
@@ -546,11 +540,11 @@ internal class FloatingCapsuleOverlay(
         "edge" -> View.OnClickListener {
           edgeTucked = false
           setIdleDimmed(false)
-          current?.let { active -> applyUpdateNow(active.copy(state = if (active.voice) "ball" else "pill")) }
+          current?.let { active -> applyUpdateNow(active.copy(state = if (active.voice || active.pauseOnTap) "ball" else "pill")) }
         }
         "ball" -> View.OnClickListener {
           setIdleDimmed(false)
-          onAction("listen")
+          onAction(if (current?.pauseOnTap == true) "pause" else "listen")
         }
         "pill" -> View.OnClickListener {
           setIdleDimmed(false)
@@ -639,54 +633,59 @@ internal class FloatingCapsuleOverlay(
           gravity = Gravity.CENTER_VERTICAL
           setPadding(dp(8), 0, dp(8), 0)
         }
-        val body = LinearLayout(windowContext).apply {
-          orientation = LinearLayout.HORIZONTAL
-          gravity = Gravity.CENTER_VERTICAL
-          isClickable = true
-          setOnClickListener { onAction("open") }
-        }
         val logoSlot = FrameLayout(windowContext).apply {
           addView(cherryLogoView(palette, update.needUser), FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER))
           val ring = createRing(update, palette)
           ringOverlay = ring
           addView(ring, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER))
         }
-        body.addView(logoSlot, LinearLayout.LayoutParams(dp(34), dp(34)))
-
-        val titleText = windowContext.getString(R.string.phone_control_takeover_label)
-        val subtitleText = update.detail?.takeUnless { it.isBlank() || it == titleText }
-          ?: windowContext.getString(R.string.phone_control_capsule_label)
-        val textColumn = LinearLayout(windowContext).apply {
-          orientation = LinearLayout.VERTICAL
-          gravity = Gravity.CENTER_VERTICAL
-          setPadding(dp(8), 0, dp(8), 0)
+        if (update.resumeOnTap) {
+          logoSlot.contentDescription = windowContext.getString(R.string.phone_control_resume)
+          logoSlot.setOnClickListener { onAction("user_done") }
+          row.addView(logoSlot, LinearLayout.LayoutParams(dp(44), dp(44)))
+        } else {
+          val body = LinearLayout(windowContext).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            setOnClickListener { onAction("open") }
+          }
+          body.addView(logoSlot, LinearLayout.LayoutParams(dp(34), dp(34)))
+          val titleText = windowContext.getString(R.string.phone_control_takeover_label)
+          val subtitleText = update.detail?.takeUnless { it.isBlank() || it == titleText }
+            ?: windowContext.getString(R.string.phone_control_capsule_label)
+          val textColumn = LinearLayout(windowContext).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), 0, dp(8), 0)
+          }
+          val titleView = label(titleText, 13.5f, palette.text, medium = true)
+          val subtitleView = label(subtitleText, 11.5f, palette.secondaryText, medium = false)
+          barTitleView = titleView
+          barSubtitleView = subtitleView
+          textColumn.addView(titleView)
+          textColumn.addView(subtitleView)
+          body.addView(textColumn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+          row.addView(body, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         }
-        val titleView = label(titleText, 13.5f, palette.text, medium = true)
-        val subtitleView = label(subtitleText, 11.5f, palette.secondaryText, medium = false)
-        barTitleView = titleView
-        barSubtitleView = subtitleView
-        textColumn.addView(titleView)
-        textColumn.addView(subtitleView)
-        body.addView(textColumn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(body, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
 
         row.addView(
           borderlessStopButton(palette),
           LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)).apply { marginEnd = dp(4) },
         )
-        val primary = if (update.confirming) {
-          primaryActionButton(R.string.phone_control_review_confirm, "review_confirm", palette)
-        } else {
-          primaryActionButton(R.string.phone_control_user_done, "user_done", palette)
-        }
-        barPrimaryButton = primary
+        val primary = primaryActionButton(
+          checkNotNull(update.cardAction),
+          if (update.confirming) "review_confirm" else "user_done",
+          palette,
+        )
         row.addView(primary, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34)))
-        card.addView(row, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        outerHolder.addView(card, FrameLayout.LayoutParams(innerMaxWidth, innerHeight))
+        val width = if (update.resumeOnTap) FrameLayout.LayoutParams.WRAP_CONTENT else FrameLayout.LayoutParams.MATCH_PARENT
+        card.addView(row, FrameLayout.LayoutParams(width, FrameLayout.LayoutParams.MATCH_PARENT))
+        outerHolder.addView(card, FrameLayout.LayoutParams(width, innerHeight))
       }
     }
 
-    val outerWidth = if (update.state == "card") innerMaxWidth else FrameLayout.LayoutParams.WRAP_CONTENT
+    val outerWidth = if (update.state == "card" && !update.resumeOnTap) innerMaxWidth else FrameLayout.LayoutParams.WRAP_CONTENT
     view.addView(outerHolder, FrameLayout.LayoutParams(outerWidth, innerHeight))
   }
 
@@ -718,15 +717,6 @@ internal class FloatingCapsuleOverlay(
       barTitleView?.text = titleText
       barSubtitleView?.text = update.detail?.takeUnless { it.isBlank() || it == titleText }
         ?: windowContext.getString(R.string.phone_control_capsule_label)
-      barPrimaryButton?.apply {
-        if (update.confirming) {
-          text = windowContext.getString(R.string.phone_control_review_confirm)
-          setOnClickListener { onAction("review_confirm") }
-        } else {
-          text = windowContext.getString(R.string.phone_control_user_done)
-          setOnClickListener { onAction("user_done") }
-        }
-      }
     }
     view.requestLayout()
   }
@@ -784,7 +774,8 @@ internal class FloatingCapsuleOverlay(
 
   private fun updateAccessibility(view: CapsuleContainerView, update: Update) {
     val desc = buildString {
-      append(windowContext.getString(R.string.phone_control_capsule_label))
+      val label = if (update.state == "ball" && update.pauseOnTap) R.string.phone_control_pause else R.string.phone_control_capsule_label
+      append(windowContext.getString(label))
       update.detail?.takeUnless(String::isBlank)?.let { append(": ").append(it) }
     }
     view.contentDescription = if (update.state == "card") null else desc
@@ -808,7 +799,7 @@ internal class FloatingCapsuleOverlay(
 
   private fun scheduleIdleDim(update: Update) {
     mainHandler.removeCallbacks(idleDimRunnable)
-    if (update.state == "card" || update.needUser) {
+    if (update.state == "card" || update.needUser || update.pauseOnTap) {
       setIdleDimmed(false)
       return
     }
@@ -896,7 +887,8 @@ internal class FloatingCapsuleOverlay(
     }
     layout.gravity = Gravity.TOP or (if (dockOnRight) Gravity.RIGHT else Gravity.LEFT)
     layout.x = targetX(bounds, state)
-    layout.y = bounds.top + (availableHeight * dockY).roundToInt()
+    val fraction = if (current?.pauseOnTap == true && !prefs.contains(KEY_DOCK_Y)) barYFraction else dockY
+    layout.y = bounds.top + (availableHeight * fraction).roundToInt()
   }
 
   private fun repositionCurrent() {
@@ -1248,6 +1240,11 @@ internal class FloatingCapsuleOverlay(
     init {
       clipChildren = false
       clipToPadding = false
+    }
+
+    // Keep the accessibility window stable during a full-display screenshot.
+    override fun dispatchDraw(canvas: Canvas) {
+      if (!concealed) super.dispatchDraw(canvas)
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {

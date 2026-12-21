@@ -4,6 +4,8 @@
   <string name="phone_control_capsule_label">Cherry 手機操控</string>
   <string name="phone_control_takeover_label">需要你處理</string>
   <string name="phone_control_stop">停止</string>
+  <string name="phone_control_pause">暫停</string>
+  <string name="phone_control_resume">繼續</string>
   <string name="phone_control_user_done">完成</string>
   <string name="phone_control_review_confirm">查看確認</string>
   <string name="phone_control_pairing_channel">無線偵錯配對碼</string>
