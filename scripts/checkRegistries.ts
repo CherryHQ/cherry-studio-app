@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
 import { BUILT_IN_SKILL_NAMES, BUILT_IN_SKILLS } from '../packages/mobile-skills/src/catalog.ts';
+import { BUILT_IN_TOOL_TITLE_KEYS } from '../src/shared/data/types/builtInToolTitles.ts';
 
 const ROOT = process.cwd();
 
@@ -143,17 +144,21 @@ function checkBuiltInTools(): void {
     string,
     string
   >;
-  const missingTitleTranslations: string[] = [];
-  for (const match of titlesBody.matchAll(/:\s*'([^']+)'/g)) {
-    const translationKey = match[1];
-    if (!Object.hasOwn(enCatalog, translationKey) || enCatalog[translationKey].length === 0) {
-      missingTitleTranslations.push(translationKey);
+  const invalidTitleTranslations: string[] = [];
+  for (const [toolName, translationKey] of Object.entries(BUILT_IN_TOOL_TITLE_KEYS)) {
+    if (
+      typeof translationKey !== 'string' ||
+      translationKey.length === 0 ||
+      !Object.hasOwn(enCatalog, translationKey) ||
+      enCatalog[translationKey].length === 0
+    ) {
+      invalidTitleTranslations.push(`${toolName}: "${translationKey}"`);
     }
   }
   assert.deepEqual(
-    missingTitleTranslations,
+    invalidTitleTranslations,
     [],
-    `BUILT_IN_TOOL_TITLE_KEYS references missing/empty en-us.json keys: ${[...new Set(missingTitleTranslations)].join(', ')}`,
+    `BUILT_IN_TOOL_TITLE_KEYS has empty or missing en-us.json entries: ${invalidTitleTranslations.join(', ')}`,
   );
 
   const definitionsSource = readText(
