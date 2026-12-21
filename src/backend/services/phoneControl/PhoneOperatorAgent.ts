@@ -17,7 +17,7 @@ import {
 
 import { phoneControlAppBlocked } from './phoneControlAppAccess';
 import type { PhoneControlDriver, PhoneControlSurface } from './PhoneControlDriver';
-import { type PhoneIntent, PhoneIntentPlan } from './phoneIntent';
+import { confirmsInput, type PhoneIntent, PhoneIntentPlan } from './phoneIntent';
 import { PhonePlan, phonePlanSchema } from './phonePlan';
 import {
   actionTargets,
@@ -924,10 +924,20 @@ export class PhoneOperatorAgent {
                 surface.displayId,
                 startingOnCherry ? undefined : screen.packageName,
               );
-        const result: PhoneControlActionResult = await dispatchResult.catch(() => ({
+        let result: PhoneControlActionResult = await dispatchResult.catch(() => ({
           ok: false,
           message: 'native_action_failed',
         }));
+        if (
+          proposed.type === 'input_text' &&
+          result.message === 'input_unverified' &&
+          screen.uiTree.some((n) => n.focused && n.editable) &&
+          gate.isCurrent(generation)
+        ) {
+          const fresh = await this.driver.captureState(surface.displayId, false).catch(() => null);
+          if (gate.isCurrent(generation) && confirmsInput(screen, fresh, proposed.text))
+            result = { ok: true };
+        }
         record(
           proposed,
           result.ok ? decision.description : `Action failed: ${result.message ?? 'unknown'}`,

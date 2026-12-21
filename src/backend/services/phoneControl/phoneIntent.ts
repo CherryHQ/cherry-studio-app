@@ -149,16 +149,9 @@ function readArticle(screen: Screen, scrolls: number): Step | undefined {
   if (scrolls < 2 && (author || control(screen, BACK))) return scroll(screen, 'detail');
 }
 
-function search(
-  screen: Screen,
-  intent: Extract<PhoneIntent, { type: 'search' }>,
-  stage: Stage,
-  scrolls: number,
-): Step | undefined {
-  const nodes = screen.uiTree;
-  const button = control(screen, SEARCH);
-  const field = unique(
-    nodes.filter(
+function searchField(screen: Screen, button = control(screen, SEARCH)) {
+  return unique(
+    screen.uiTree.filter(
       (n) =>
         n.editable &&
         n.enabled !== false &&
@@ -168,13 +161,68 @@ function search(
           (button && Math.abs(n.center.y - button.center.y) < screen.height * 0.05)),
     ),
   );
+}
+
+function hasQuery(field: Node, query: string) {
+  return (
+    !field.isShowingHintText &&
+    (field.text === query ||
+      field.text?.replace(/^(?:搜索|搜尋|search)\s*[,，:：]\s*/i, '') === query)
+  );
+}
+
+// Native focus can lag behind a dispatched write. Verify the same editor on a fresh tree;
+// never paste twice or accept a substring of another field.
+export function confirmsInput(before: Screen, after: Screen | null, text: string) {
+  if (
+    !before.packageName ||
+    before.packageName !== after?.packageName ||
+    before.displayId !== after.displayId ||
+    before.activityName !== after.activityName ||
+    after.blockedReason ||
+    after.hasPasswordField
+  )
+    return false;
+  const focused = (s: Screen) =>
+    unique(s.uiTree.filter((n) => n.editable && n.focused && n.enabled !== false));
+  const original = focused(before);
+  const current = focused(after);
+  if (
+    !original ||
+    !current ||
+    current.isShowingHintText ||
+    original.resourceId !== current.resourceId ||
+    original.className !== current.className ||
+    original.bounds.top !== current.bounds.top ||
+    original.bounds.left !== current.bounds.left
+  )
+    return false;
+  return (
+    current.text === text ||
+    (original === searchField(before) && current === searchField(after) && hasQuery(current, text))
+  );
+}
+
+function search(
+  screen: Screen,
+  intent: Extract<PhoneIntent, { type: 'search' }>,
+  stage: Stage,
+  scrolls: number,
+): Step | undefined {
+  const nodes = screen.uiTree;
+  const button = control(screen, SEARCH);
+  const field = searchField(screen, button);
   if (stage === 'detail') {
     if (!nodes.some((n) => n.text === intent.query && n.clickable))
       return readArticle(screen, scrolls);
     return;
   }
   if (stage === 'results') {
-    if (!nodes.some((n) => n.text === intent.query) || screen.keyboardVisible) return;
+    if (
+      (!nodes.some((n) => n.text === intent.query) && !(field && hasQuery(field, intent.query))) ||
+      screen.keyboardVisible
+    )
+      return;
     const results = resultLabels(screen);
     if (!results.length) {
       if (scrolls < 2 && nodes.some((n) => matches(n, /^(综合|全部|最新|results|all|top)$/i)))
@@ -205,9 +253,7 @@ function search(
     return tap(query ?? button, 'Open search', 'query');
   }
   if (!field?.focused) return stage === 'start' ? tap(field, 'Focus search', 'query') : undefined;
-  const entered =
-    stage === 'entered' && field.text?.replace(/^(搜索|搜尋|search), /i, '') === intent.query;
-  if (!entered && field.text !== intent.query) {
+  if (!hasQuery(field, intent.query)) {
     if (stage === 'entered') return;
     return {
       type: 'action',

@@ -1383,6 +1383,9 @@ test('searches and reads note evidence without model decisions, approvals or scr
       })),
     ),
   ]);
+  task.perform
+    .mockResolvedValueOnce({ ok: true })
+    .mockResolvedValueOnce({ ok: false, message: 'input_unverified' });
   await expect(task.run()).resolves.toMatchObject({
     status: 'completed',
     summary: expect.stringContaining('Take the bus'),
@@ -1435,9 +1438,15 @@ test('draft stops on verified final review and never selects a publish or save c
   ]);
 });
 
-test('an uncertain write never causes another paste or a model retry', async () => {
+test.each([
+  { text: 'Search, parks and lakes' },
+  { text: 'Search, parks', isShowingHintText: true },
+  { text: 'parks', resourceId: 'other' },
+  { text: 'parks', focused: false },
+])('an uncertain write never causes another paste or a model retry: %j', async (after) => {
   const task = localTask({ type: 'search', query: 'parks', read: true }, [
     page(searchPage, { ...editor, searchAction: true }),
+    page(searchPage, { ...editor, searchAction: true, ...after }),
   ]);
   task.perform.mockResolvedValueOnce({ ok: false, message: 'input_unverified' });
   await expect(task.run()).resolves.toMatchObject({
