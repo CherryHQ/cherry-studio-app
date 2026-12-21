@@ -393,7 +393,7 @@ export const BACKUP_FLAT_RESOURCE_DIRECTORIES: Readonly<
   Record<string, readonly [string, ...string[]]>
 > = Object.fromEntries(
   durableEntries.flatMap((resource) =>
-    resource.backup.kind === 'flat' ? [[resource.backup.prefix, resource.segments]] : [],
+    resource.backup.kind === 'flat' ? [[resource.backup.prefix, resource.segments] as const] : [],
   ),
 );
 

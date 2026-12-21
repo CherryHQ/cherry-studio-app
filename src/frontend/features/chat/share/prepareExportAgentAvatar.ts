@@ -4,6 +4,7 @@ import { File } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 
 import type { TranscriptAvatar } from '@/frontend/appShell/conversation';
+import { DEFAULT_EMPTY_AGENT_AVATAR } from '@/shared/data/types/agent';
 import { resolveAgentFallbackArtwork } from '@/shared/data/types/agentAvatar';
 import { assertValidExportImage, MAX_EXPORT_IMAGE_BYTES } from '@/shared/utils/inspectExportImage';
 
@@ -54,7 +55,14 @@ export async function prepareExportAgentAvatar(
   if (artwork.kind === 'cherryIp') {
     return { kind: 'cherry-ip', outfit: artwork.outfit, color: artwork.color };
   }
-  return { kind: 'emoji', value: artwork.value };
+  if (artwork.kind === 'emoji') {
+    return { kind: 'emoji', value: artwork.value };
+  }
+  return {
+    kind: 'cherry-ip',
+    outfit: DEFAULT_EMPTY_AGENT_AVATAR.outfit,
+    color: DEFAULT_EMPTY_AGENT_AVATAR.color,
+  };
 }
 
 function validBase64(value: string | undefined): string | undefined {
