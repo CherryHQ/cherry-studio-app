@@ -3,6 +3,7 @@ import {
   CloudPublicPlansSchema,
   type CloudState,
   getActiveCloudEntitlements,
+  resolveOriginBoundHttpsUrl,
 } from '../cloud';
 
 const now = Date.parse('2026-11-12T00:00:00Z');
@@ -199,28 +200,58 @@ describe('active cloud subscriptions', () => {
     expect(parsed.available_plans[0]).not.toHaveProperty('pending_purchase_id');
   });
 
-  test('parses valid https subscription_page_url and drops malformed values', () => {
+  test('parses valid https subscription_page_url and drops malformed or credentialed values', () => {
     const valid = CloudPlansSchema.parse({
       measured_at: '2026-12-21T00:00:00Z',
       available_plans: [],
       entitlements: [],
-      subscription_page_url: 'https://cloud.cherryai.com.cn/app/subscription',
+      subscription_page_url: 'https://cloud.example/app/subscription',
     });
-    expect(valid.subscription_page_url).toBe('https://cloud.cherryai.com.cn/app/subscription');
+    expect(valid.subscription_page_url).toBe('https://cloud.example/app/subscription');
 
     const validPublic = CloudPublicPlansSchema.parse({
       measured_at: '2026-12-21T00:00:00Z',
       plans: [],
-      subscription_page_url: 'https://cherryai.com/app/subscription',
+      subscription_page_url: 'https://cloud.example/app/subscription',
     });
-    expect(validPublic.subscription_page_url).toBe('https://cherryai.com/app/subscription');
+    expect(validPublic.subscription_page_url).toBe('https://cloud.example/app/subscription');
 
-    const invalid = CloudPlansSchema.parse({
-      measured_at: '2026-12-21T00:00:00Z',
-      available_plans: [],
-      entitlements: [],
-      subscription_page_url: 'http://insecure.example.com/sub',
-    });
-    expect(invalid.subscription_page_url).toBeUndefined();
+    expect(
+      CloudPlansSchema.parse({
+        measured_at: '2026-12-21T00:00:00Z',
+        available_plans: [],
+        entitlements: [],
+        subscription_page_url: 'http://insecure.example/sub',
+      }).subscription_page_url,
+    ).toBeUndefined();
+    expect(
+      CloudPlansSchema.parse({
+        measured_at: '2026-12-21T00:00:00Z',
+        available_plans: [],
+        entitlements: [],
+        subscription_page_url: 'https://user:pass@cloud.example/app/subscription',
+      }).subscription_page_url,
+    ).toBeUndefined();
+  });
+
+  test('resolveOriginBoundHttpsUrl allows only same-origin HTTPS URLs without credentials', () => {
+    expect(
+      resolveOriginBoundHttpsUrl('https://cloud.example/app/subscription', 'https://cloud.example'),
+    ).toBe('https://cloud.example/app/subscription');
+    expect(
+      resolveOriginBoundHttpsUrl('https://other.example/app/subscription', 'https://cloud.example'),
+    ).toBeUndefined();
+    expect(
+      resolveOriginBoundHttpsUrl('http://cloud.example/app/subscription', 'https://cloud.example'),
+    ).toBeUndefined();
+    expect(
+      resolveOriginBoundHttpsUrl(
+        'https://user:pass@cloud.example/app/subscription',
+        'https://cloud.example',
+      ),
+    ).toBeUndefined();
+    expect(
+      resolveOriginBoundHttpsUrl('https://cloud.example/app/subscription', undefined),
+    ).toBeUndefined();
   });
 });

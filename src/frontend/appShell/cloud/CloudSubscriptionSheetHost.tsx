@@ -1273,6 +1273,7 @@ function CloudSubscriptionSheetContent({
     const h5Url = resolveSubscriptionH5Url({
       serverUrl: summary.subscriptionPageUrl,
       isSubscribed: summary.isSubscribed,
+      trustedOrigin: cloudState.apiOrigin,
       devOverrideUrl: __DEV__ ? process.env.EXPO_PUBLIC_SUBSCRIPTION_H5_URL : undefined,
     });
     const storePriceByPlanId: Record<string, SubscriptionH5StorePrice> | undefined =

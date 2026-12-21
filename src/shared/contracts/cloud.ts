@@ -144,19 +144,33 @@ export const PlanSchema = z.object({
     })
     .optional(),
 });
-function isHttpsUrl(value: string): boolean {
+function parseHttpsUrl(value: string): URL | undefined {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 2048 || /\p{Cc}/u.test(trimmed)) return undefined;
   try {
-    return new URL(value).protocol === 'https:';
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return undefined;
+    return parsed;
   } catch {
-    return false;
+    return undefined;
   }
+}
+
+export function resolveOriginBoundHttpsUrl(
+  rawUrl: string | undefined,
+  trustedOrigin: string | undefined,
+): string | undefined {
+  if (!rawUrl || !trustedOrigin) return undefined;
+  const parsedUrl = parseHttpsUrl(rawUrl);
+  const parsedOrigin = parseHttpsUrl(trustedOrigin);
+  if (!parsedUrl || !parsedOrigin || parsedUrl.origin !== parsedOrigin.origin) return undefined;
+  return rawUrl.trim();
 }
 
 const SubscriptionPageUrlSchema = z
   .string()
   .trim()
-  .max(2048)
-  .refine((value) => !/\p{Cc}/u.test(value) && isHttpsUrl(value))
+  .refine((value) => parseHttpsUrl(value) !== undefined)
   .optional()
   .catch(undefined);
 

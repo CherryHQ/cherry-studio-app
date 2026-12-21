@@ -141,7 +141,7 @@ function renderH5(overrides: Partial<Parameters<typeof SubscriptionH5Sheet>[0]> 
     renderer = create(
       <I18nextProvider i18n={i18n}>
         <SubscriptionH5Sheet
-          h5Url="https://cloud.cherryai.com.cn/app/subscription"
+          h5Url="https://cloud.example/app/subscription"
           isSignedIn
           onClose={onClose}
           onSelectPlan={onSelectPlan}
@@ -189,7 +189,7 @@ test('completes ready handshake, dispatches state, enforces agreement, and handl
   expect(webView.props.javaScriptCanOpenWindowsAutomatically).toBe(false);
   expect(
     webView.props.onShouldStartLoadWithRequest({
-      url: 'https://cloud.cherryai.com.cn/app/subscription?tab=pro',
+      url: 'https://cloud.example/app/subscription?tab=pro',
     }),
   ).toBe(true);
   expect(webView.props.onShouldStartLoadWithRequest({ url: 'https://evil.example.com/pay' })).toBe(

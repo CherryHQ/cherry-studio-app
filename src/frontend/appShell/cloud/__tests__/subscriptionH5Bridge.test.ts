@@ -28,15 +28,21 @@ beforeAll(async () => {
 });
 
 describe('subscriptionH5Config', () => {
-  test('enforces HTTPS Cherry domains in production and allows dev LAN hosts when opted in', () => {
-    expect(isAllowedSubscriptionH5Url('https://cherryai.com.cn/app/subscription')).toBe(true);
-    expect(isAllowedSubscriptionH5Url('https://cloud.cherryai.com/paywall')).toBe(true);
-    expect(isAllowedSubscriptionH5Url('https://cloud-dev.cherry-ai.com/app/subscription')).toBe(
-      true,
-    );
-    expect(isAllowedSubscriptionH5Url('http://cherryai.com.cn/app/subscription')).toBe(false);
-    expect(isAllowedSubscriptionH5Url('https://evil.example.com/subscription')).toBe(false);
-    expect(isAllowedSubscriptionH5Url('https://user:pass@cherryai.com/subscription')).toBe(false);
+  test('enforces same-origin HTTPS against trustedOrigin and allows dev LAN hosts when opted in', () => {
+    const trustedOrigin = 'https://cloud.example';
+    expect(
+      isAllowedSubscriptionH5Url('https://cloud.example/app/subscription', { trustedOrigin }),
+    ).toBe(true);
+    expect(
+      isAllowedSubscriptionH5Url('https://other.example/app/subscription', { trustedOrigin }),
+    ).toBe(false);
+    expect(
+      isAllowedSubscriptionH5Url('http://cloud.example/app/subscription', { trustedOrigin }),
+    ).toBe(false);
+    expect(
+      isAllowedSubscriptionH5Url('https://user:pass@cloud.example/subscription', { trustedOrigin }),
+    ).toBe(false);
+    expect(isAllowedSubscriptionH5Url('https://cloud.example/app/subscription')).toBe(true);
     expect(isAllowedSubscriptionH5Url('http://127.0.0.1:5173/', { allowDevHosts: false })).toBe(
       false,
     );
@@ -54,7 +60,8 @@ describe('subscriptionH5Config', () => {
   test('always returns undefined for subscribed users and prefers valid dev override', () => {
     expect(
       resolveSubscriptionH5Url({
-        serverUrl: 'https://cloud.cherryai.com.cn/app/subscription',
+        serverUrl: 'https://cloud.example/app/subscription',
+        trustedOrigin: 'https://cloud.example',
         devOverrideUrl: 'http://127.0.0.1:5173/',
         isSubscribed: true,
       }),
@@ -62,7 +69,8 @@ describe('subscriptionH5Config', () => {
 
     expect(
       resolveSubscriptionH5Url({
-        serverUrl: 'https://cloud.cherryai.com.cn/app/subscription',
+        serverUrl: 'https://cloud.example/app/subscription',
+        trustedOrigin: 'https://cloud.example',
         devOverrideUrl: 'http://127.0.0.1:5173/',
         isSubscribed: false,
       }),
@@ -70,33 +78,28 @@ describe('subscriptionH5Config', () => {
 
     expect(
       resolveSubscriptionH5Url({
-        serverUrl: 'https://cloud.cherryai.com.cn/app/subscription',
+        serverUrl: 'https://cloud.example/app/subscription',
+        trustedOrigin: 'https://cloud.example',
         isSubscribed: false,
       }),
-    ).toBe('https://cloud.cherryai.com.cn/app/subscription');
+    ).toBe('https://cloud.example/app/subscription');
 
     expect(
       resolveSubscriptionH5Url({
-        serverUrl: 'https://cloud-dev.cherry-ai.com/app/subscription',
-        isSubscribed: false,
-      }),
-    ).toBe('https://cloud-dev.cherry-ai.com/app/subscription');
-
-    expect(
-      resolveSubscriptionH5Url({
-        serverUrl: 'https://untrusted.example.com/sub',
+        serverUrl: 'https://untrusted.example/sub',
+        trustedOrigin: 'https://cloud.example',
         isSubscribed: false,
       }),
     ).toBeUndefined();
   });
 
   test('checks same origin strictly except about:blank', () => {
-    const allowed = 'https://cloud.cherryai.com.cn/app/subscription';
+    const allowed = 'https://cloud.example/app/subscription';
     expect(isSameSubscriptionH5Origin('about:blank', allowed)).toBe(true);
     expect(
-      isSameSubscriptionH5Origin('https://cloud.cherryai.com.cn/app/subscription?step=2', allowed),
+      isSameSubscriptionH5Origin('https://cloud.example/app/subscription?step=2', allowed),
     ).toBe(true);
-    expect(isSameSubscriptionH5Origin('https://evil.example.com', allowed)).toBe(false);
+    expect(isSameSubscriptionH5Origin('https://evil.example', allowed)).toBe(false);
     expect(isSameSubscriptionH5Origin('not-a-url', allowed)).toBe(false);
   });
 });

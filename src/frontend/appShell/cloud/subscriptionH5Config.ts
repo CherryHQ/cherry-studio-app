@@ -1,15 +1,9 @@
-const PRODUCTION_ALLOWED_HOSTS = ['cherryai.com.cn', 'cherryai.com', 'cherry-ai.com'] as const;
+import { resolveOriginBoundHttpsUrl } from '@/shared/contracts/cloud';
+
 const MAX_URL_LENGTH = 2048;
 
 function hasControlChars(value: string): boolean {
   return /\p{Cc}/u.test(value);
-}
-
-function isProductionAllowedHost(hostname: string): boolean {
-  const normalized = hostname.toLowerCase();
-  return PRODUCTION_ALLOWED_HOSTS.some(
-    (domain) => normalized === domain || normalized.endsWith(`.${domain}`),
-  );
 }
 
 function isDevHttpHost(hostname: string): boolean {
@@ -27,7 +21,7 @@ function isDevHttpHost(hostname: string): boolean {
 
 export function isAllowedSubscriptionH5Url(
   rawUrl: string,
-  options?: { allowDevHosts?: boolean },
+  options?: { trustedOrigin?: string; allowDevHosts?: boolean },
 ): boolean {
   const trimmed = rawUrl.trim();
   if (!trimmed || trimmed.length > MAX_URL_LENGTH || hasControlChars(trimmed)) {
@@ -46,7 +40,13 @@ export function isAllowedSubscriptionH5Url(
     if (parsed.protocol === 'https:') return true;
     return parsed.protocol === 'http:' && isDevHttpHost(parsed.hostname);
   }
-  return parsed.protocol === 'https:' && isProductionAllowedHost(parsed.hostname);
+  if (parsed.protocol !== 'https:') {
+    return false;
+  }
+  if (options?.trustedOrigin !== undefined) {
+    return resolveOriginBoundHttpsUrl(trimmed, options.trustedOrigin) !== undefined;
+  }
+  return true;
 }
 
 /**
@@ -56,17 +56,19 @@ export function isAllowedSubscriptionH5Url(
 export function resolveSubscriptionH5Url({
   serverUrl,
   isSubscribed,
+  trustedOrigin,
   devOverrideUrl,
 }: {
   serverUrl?: string;
   isSubscribed: boolean;
+  trustedOrigin?: string;
   devOverrideUrl?: string;
 }): string | undefined {
   if (isSubscribed) return undefined;
   if (devOverrideUrl && isAllowedSubscriptionH5Url(devOverrideUrl, { allowDevHosts: true })) {
     return devOverrideUrl.trim();
   }
-  if (serverUrl && isAllowedSubscriptionH5Url(serverUrl, { allowDevHosts: false })) {
+  if (serverUrl && isAllowedSubscriptionH5Url(serverUrl, { trustedOrigin, allowDevHosts: false })) {
     return serverUrl.trim();
   }
   return undefined;
