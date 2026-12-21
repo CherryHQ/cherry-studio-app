@@ -1,12 +1,9 @@
 import * as z from 'zod';
 
-import { PluginTextReferenceSchema, type PluginTextReference } from '@/shared/data/types/plugin';
-import {
-  SelectionTextReferenceSchema,
-  type SelectionTextReference,
-} from '@/shared/data/types/selectionReference';
-import { SkillTextReferenceSchema, type SkillTextReference } from '@/shared/data/types/skill';
-import { SshTextReferenceSchema, type SshTextReference } from '@/shared/data/types/ssh';
+import { PluginTextReferenceSchema } from '@/shared/data/types/plugin';
+import { SelectionTextReferenceSchema } from '@/shared/data/types/selectionReference';
+import { SkillTextReferenceSchema } from '@/shared/data/types/skill';
+import { SshTextReferenceSchema } from '@/shared/data/types/ssh';
 
 import type { MessageQuote, QuoteAuthor } from './messageQuote';
 
@@ -98,10 +95,7 @@ export function parseTextReferenceValue(value: unknown): TextReferenceValue | un
 }
 
 type InlineReferenceEntry =
-  | { kind: 'plugin'; reference: PluginTextReference }
-  | { kind: 'skill'; reference: SkillTextReference }
-  | { kind: 'selection'; reference: SelectionTextReference }
-  | { kind: 'ssh'; reference: SshTextReference }
+  | { kind: 'field'; field: TextReferenceField; reference: TextReferenceValue }
   | {
       kind: 'quote';
       quote: MessageQuote;
@@ -117,24 +111,11 @@ export function remapEditedTextReferences(
   parts: readonly (TextReferenceFields & { quotes?: MessageQuote[]; quoteAuthor?: QuoteAuthor })[],
   nextText: string,
 ): TextReferenceFields & { quotes: MessageQuote[]; quoteAuthor?: QuoteAuthor } {
-  const pluginEntries: InlineReferenceEntry[] = parts.flatMap((part) =>
-    (part.pluginReferences ?? []).map(
-      (reference): InlineReferenceEntry => ({ kind: 'plugin', reference }),
-    ),
-  );
-  const skillEntries: InlineReferenceEntry[] = parts.flatMap((part) =>
-    (part.skillReferences ?? []).map(
-      (reference): InlineReferenceEntry => ({ kind: 'skill', reference }),
-    ),
-  );
-  const selectionEntries: InlineReferenceEntry[] = parts.flatMap((part) =>
-    (part.selectionReferences ?? []).map(
-      (reference): InlineReferenceEntry => ({ kind: 'selection', reference }),
-    ),
-  );
-  const sshEntries: InlineReferenceEntry[] = parts.flatMap((part) =>
-    (part.sshReferences ?? []).map(
-      (reference): InlineReferenceEntry => ({ kind: 'ssh', reference }),
+  const fieldEntries: InlineReferenceEntry[] = parts.flatMap((part) =>
+    TEXT_REFERENCE_FIELD_NAMES.flatMap((field) =>
+      (part[field] ?? []).map(
+        (reference): InlineReferenceEntry => ({ kind: 'field', field, reference }),
+      ),
     ),
   );
   // A quote's inline label is a truncated excerpt; the stored quote carries
@@ -153,13 +134,9 @@ export function remapEditedTextReferences(
       .filter((quote) => !quote.reference)
       .map((quote) => ({ quote, author: part.quoteAuthor })),
   );
-  const ordered = [
-    ...pluginEntries,
-    ...skillEntries,
-    ...selectionEntries,
-    ...sshEntries,
-    ...quoteEntries,
-  ].sort((left, right) => left.reference.offset - right.reference.offset);
+  const ordered = [...fieldEntries, ...quoteEntries].sort(
+    (left, right) => left.reference.offset - right.reference.offset,
+  );
   const kept: InlineReferenceEntry[] = [];
   const ranges: { start: number; end: number }[] = [];
   for (const entry of ordered) {
@@ -173,40 +150,27 @@ export function remapEditedTextReferences(
       offset = nextText.indexOf(label, offset + 1);
     if (offset < 0) continue;
     ranges.push({ start: offset, end: offset + label.length });
-    switch (entry.kind) {
-      case 'plugin':
-        kept.push({ kind: 'plugin', reference: { ...entry.reference, offset } });
-        break;
-      case 'skill':
-        kept.push({ kind: 'skill', reference: { ...entry.reference, offset } });
-        break;
-      case 'selection':
-        kept.push({ kind: 'selection', reference: { ...entry.reference, offset } });
-        break;
-      case 'ssh':
-        kept.push({ kind: 'ssh', reference: { ...entry.reference, offset } });
-        break;
-      case 'quote':
-        kept.push({
-          kind: 'quote',
-          quote: entry.quote,
-          reference: { ...entry.reference, offset },
-          author: entry.author,
-        });
-        break;
+    if (entry.kind === 'field') {
+      kept.push({ kind: 'field', field: entry.field, reference: { ...entry.reference, offset } });
+    } else {
+      kept.push({
+        kind: 'quote',
+        quote: entry.quote,
+        reference: { ...entry.reference, offset },
+        author: entry.author,
+      });
     }
   }
   kept.sort((left, right) => left.reference.offset - right.reference.offset);
-  const pluginReferences = kept.flatMap((entry) =>
-    entry.kind === 'plugin' ? [entry.reference] : [],
-  );
-  const skillReferences = kept.flatMap((entry) =>
-    entry.kind === 'skill' ? [entry.reference] : [],
-  );
-  const selectionReferences = kept.flatMap((entry) =>
-    entry.kind === 'selection' ? [entry.reference] : [],
-  );
-  const sshReferences = kept.flatMap((entry) => (entry.kind === 'ssh' ? [entry.reference] : []));
+  const remappedFields: TextReferenceFields = {};
+  for (const field of TEXT_REFERENCE_FIELD_NAMES) {
+    const values = kept.flatMap((entry) =>
+      entry.kind === 'field' && entry.field === field ? [entry.reference] : [],
+    );
+    if (values.length > 0) {
+      Object.assign(remappedFields, { [field]: values });
+    }
+  }
   const quotes = [
     ...kept.flatMap((entry) =>
       entry.kind === 'quote' ? [{ ...entry.quote, reference: entry.reference }] : [],
@@ -216,10 +180,7 @@ export function remapEditedTextReferences(
   const quoteAuthor =
     kept.find((entry) => entry.kind === 'quote')?.author ?? floatingQuotes[0]?.author;
   return {
-    ...pickTextReferenceFields(
-      { pluginReferences, skillReferences, selectionReferences, sshReferences },
-      { omitEmpty: true },
-    ),
+    ...pickTextReferenceFields(remappedFields, { omitEmpty: true }),
     quotes,
     ...(quoteAuthor ? { quoteAuthor } : {}),
   };

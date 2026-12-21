@@ -31,3 +31,5 @@ export {
   isPreferenceKey,
   resolveModelWebToolsPreference,
 } from './preferenceUtils';
+export { normalizePreferenceValue, PREFERENCE_VALUE_NORMALIZERS } from './preferenceNormalizers';
+export type { PreferenceValueNormalizerMap } from './preferenceNormalizers';

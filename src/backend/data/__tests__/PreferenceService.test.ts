@@ -663,4 +663,29 @@ describe('writeInTx and optimistic set concurrency', () => {
     expect(db.rows.get(key)?.value).toBeNull();
     expect(service.readCached(key)).toBeNull();
   });
+
+  test('normalizes malformed persisted enum preferences on load without rewriting storage', async () => {
+    const db = createFakeDbService([
+      { key: 'file.ocr.engine', value: ['deepseek'] },
+      { key: 'file.document_parser.mode', value: 'broken' },
+      { key: 'ui.font_size_step', value: 99 },
+      { key: 'ui.theme_mode', value: 'neon' },
+      { key: 'ui.sidebar.recent_view_mode', value: 'unknown' },
+      { key: 'feature.voice.deepseek_voice', value: 'other' },
+      { key: 'app.feedback.shake_hint_decision', value: 'maybe' },
+      { key: 'chat.web_search.compression.method', value: 'gzip' },
+    ]);
+    const service = new PreferenceService(db);
+    await service._doInit();
+
+    expect(service.getCachedValue('file.ocr.engine')).toBe('local');
+    expect(service.readCached('file.document_parser.mode')).toBe('anydoc');
+    await expect(service.get('ui.font_size_step')).resolves.toBe(0);
+    expect(service.getAll()['ui.theme_mode']).toBe('system');
+    expect(service.readCached('ui.sidebar.recent_view_mode')).toBe('sessions');
+    expect(service.readCached('feature.voice.deepseek_voice')).toBe('stella');
+    expect(service.readCached('app.feedback.shake_hint_decision')).toBe('unseen');
+    expect(service.readCached('chat.web_search.compression.method')).toBe('cutoff');
+    expect(db.writeCount).toBe(0);
+  });
 });

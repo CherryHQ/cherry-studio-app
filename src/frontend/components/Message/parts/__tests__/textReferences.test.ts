@@ -1,3 +1,5 @@
+import { remapEditedTextReferences } from '@/shared/contracts/agent';
+
 import { splitTextReferences } from '../textReferences';
 
 const SKILL_ID = '00000000-0000-4000-8000-000000000001';
@@ -131,5 +133,41 @@ describe('message inline references', () => {
         reference: { type: 'skill', skillId: SKILL_ID, label: 'grill-me', offset: 19 },
       },
     ]);
+  });
+
+  test('remaps all registered text reference fields and drops removed mentions', () => {
+    const skillRef = { type: 'skill' as const, skillId: SKILL_ID, label: 'grill-me', offset: 0 };
+    const pluginRef = { type: 'plugin' as const, pluginId: 'feishu', label: '飞书', offset: 9 };
+    const selectionRef = {
+      type: 'selection' as const,
+      selection: {
+        file_entry_id: '00000000-0000-7000-8000-000000000001',
+        anchor: { format: 'xlsx' as const, sheet: 'S1', range: 'A1' },
+        excerpt: '1',
+      },
+      label: 'a.xlsx · S1!A1',
+      offset: 12,
+    };
+    const sshRef = { type: 'ssh' as const, label: 'SSH · dev', offset: 27 };
+    const nextText = '先看 飞书 和 SSH · dev 再看 a.xlsx · S1!A1';
+
+    expect(
+      remapEditedTextReferences(
+        [
+          {
+            skillReferences: [skillRef],
+            pluginReferences: [pluginRef],
+            selectionReferences: [selectionRef],
+            sshReferences: [sshRef],
+          },
+        ],
+        nextText,
+      ),
+    ).toEqual({
+      pluginReferences: [{ ...pluginRef, offset: nextText.indexOf(pluginRef.label) }],
+      selectionReferences: [{ ...selectionRef, offset: nextText.indexOf(selectionRef.label) }],
+      sshReferences: [{ ...sshRef, offset: nextText.indexOf(sshRef.label) }],
+      quotes: [],
+    });
   });
 });
