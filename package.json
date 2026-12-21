@@ -24,7 +24,6 @@
         "exclude": [
           "@cherrystudio/ai-runtime",
           "@cherrystudio/app-icons",
-          "@cherrystudio/avatar-motion",
           "@cherrystudio/cherry-avatar",
           "@cherrystudio/cloud-signing",
           "@cherrystudio/crash-reporting",
@@ -135,7 +134,6 @@
     "@cherrystudio/ai-sdk-provider": "0.1.16",
     "@cherrystudio/analytics-client": "^1.4.0",
     "@cherrystudio/app-icons": "workspace:*",
-    "@cherrystudio/avatar-motion": "workspace:*",
     "@cherrystudio/cherry-avatar": "0.1.0",
     "@cherrystudio/design-tokens": "workspace:*",
     "@cherrystudio/mobile-skills": "workspace:*",

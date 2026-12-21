@@ -151,7 +151,6 @@
     "expo-widgets": "*",
     "markdown-it": "*",
     "@cherrystudio/app-icons": "workspace:*",
-    "@cherrystudio/avatar-motion": "workspace:*",
     "@cherrystudio/cherry-avatar": "*",
     "react": "*",
     "react-native": "*",

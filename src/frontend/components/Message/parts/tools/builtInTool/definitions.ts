@@ -58,7 +58,6 @@ export const builtInToolIconNames = {
   list_skill_files: 'fileText',
   read_skill_file: 'fileText',
   agent_set_avatar: 'fileEdit',
-  avatar_pack: 'image',
   agent_list_mcp_servers: 'fileText',
   agent_set_mcp_binding: 'fileEdit',
   agent_create: 'fileEdit',
