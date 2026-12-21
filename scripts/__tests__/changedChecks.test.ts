@@ -235,6 +235,7 @@ describe('planChangedChecks', () => {
     expect(plan.specialized).toEqual({
       actionlint: false,
       organization: false,
+      registries: false,
       migrations: false,
       i18n: false,
       uiBoundaries: false,
@@ -245,6 +246,19 @@ describe('planChangedChecks', () => {
       docsLinks: true,
       features: false,
       skills: false,
+    });
+  });
+
+  it('runs the registry integrity check for built-in skill catalog changes', () => {
+    const plan = planChangedChecks([
+      { path: 'packages/mobile-skills/src/catalog.ts', exists: true },
+    ]);
+
+    expect(plan.specialized.registries).toBe(true);
+    expect(buildExecutionCommands(plan).lint).toContainEqual({
+      label: 'Registry integrity check',
+      command: 'node',
+      args: ['scripts/checkRegistries.ts'],
     });
   });
 
@@ -321,6 +335,7 @@ describe('planChangedChecks', () => {
     expect(plan.specialized).toEqual({
       actionlint: false,
       organization: false,
+      registries: true,
       migrations: false,
       i18n: true,
       uiBoundaries: true,
@@ -740,6 +755,7 @@ describe('planChangedChecks', () => {
       ['pnpm', 'lint'],
       ['pnpm', 'format:check'],
       ['node', 'scripts/checkCodeOrganization.ts'],
+      ['node', 'scripts/checkRegistries.ts'],
       ['node', 'scripts/checkMigrations.ts'],
       ['pnpm', 'i18n:check'],
       ['pnpm', 'ui:check-boundaries'],
