@@ -7,6 +7,7 @@ import { readCherryMeta } from '@/shared/data/types/uiParts';
 import { getBuiltInToolDisplay } from './builtInTool/builtInToolDisplay';
 import { DeferredToolOutputBoundary } from './DeferredToolOutputBoundary';
 import {
+  getBuiltInToolLookupName,
   getToolDisplayState,
   getToolName,
   getToolStatusTone,
@@ -25,8 +26,8 @@ type GenericToolPartProps = ToolPartDetailProps & {
 export function GenericToolPart({ runningStatusText, ...detailProps }: GenericToolPartProps) {
   const { part } = detailProps;
   const { t } = useTranslation();
-  const toolName = getToolName(part);
-  const toolDisplay = getBuiltInToolDisplay(toolName);
+  const builtInName = getBuiltInToolLookupName(part);
+  const toolDisplay = builtInName ? getBuiltInToolDisplay(builtInName) : undefined;
   const title = getToolLabel(part, toolDisplay?.titleKey, t);
   // The app closed this call out when the turn ended; that is not a tool failure.
   const isSettledByApp = readCherryMeta(part)?.settledByApp === true;
@@ -46,7 +47,7 @@ export function GenericToolPart({ runningStatusText, ...detailProps }: GenericTo
       testID="tool-part"
       title={title}
       titleAnimation={
-        part.state === 'input-streaming' && toolName === 'edit_file' ? 'none' : 'shimmer'
+        part.state === 'input-streaming' && builtInName === 'edit_file' ? 'none' : 'shimmer'
       }
     >
       {part.progress ? <ToolProgress progress={part.progress} /> : null}
