@@ -431,6 +431,7 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
   ),
   patchRule(['react-native-quick-crypto'], ['scripts/__tests__/nativeDownloadCache.test.ts']),
   patchRule(['react-native-webrtc'], ['scripts/__tests__/webRtcAndroidPackage.test.ts']),
+  patchRule(['react-native-worklets'], ['scripts/__tests__/workletPublication.test.ts']),
   patchRule(
     ['react-native-enriched-markdown'],
     [
@@ -1217,6 +1218,7 @@ export function planChangedChecks(
           p === 'src/shared/data/types/builtInToolNames.ts' ||
           p === 'src/shared/data/types/builtInToolTitles.ts' ||
           p === 'src/shared/data/preference/preferenceSchema.ts' ||
+          p === 'src/shared/data/preference/preferenceNormalizers.ts' ||
           p === 'src/shared/data/types/agentAvatar.ts' ||
           p === 'src/shared/contracts/agent/textReferences.ts' ||
           p === 'src/backend/ai/agent/host/builtInSkillOffers.ts' ||

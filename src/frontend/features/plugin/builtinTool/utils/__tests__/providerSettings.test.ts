@@ -1,6 +1,10 @@
+import { isWebSearchProviderValidForCapability } from '@/shared/data/presets/webSearchProviders';
+
 import {
+  findWebSearchProviderPreset,
   getWebSearchProviderCheckPlacement,
   getWebSearchProviderDetailSections,
+  getWebSearchProviderDisplayName,
   getWebSearchProviderPreset,
   isSelfHostedWebSearchProvider,
   mergeWebSearchProviderOverride,
@@ -56,6 +60,18 @@ describe('web search provider settings', () => {
     expect(placement('searxng', 'searchKeywords')).toBe('apiHost');
     expect(placement('exa-mcp', 'searchKeywords')).toBe('apiHost');
     expect(placement('fetch', 'fetchUrls')).toBeNull();
+  });
+
+  test('handles unknown, prototype, and capability-mismatched web search provider IDs safely', () => {
+    const t = ((key: string) => key) as Parameters<typeof getWebSearchProviderDisplayName>[0];
+    expect(findWebSearchProviderPreset('removed-provider')).toBeUndefined();
+    expect(findWebSearchProviderPreset('__proto__')).toBeUndefined();
+    expect(getWebSearchProviderDisplayName(t, 'removed-provider')).toBe('removed-provider');
+    expect(getWebSearchProviderDisplayName(t, '__proto__')).toBe('__proto__');
+    expect(getWebSearchProviderDisplayName(t, null)).toBe('');
+    expect(isWebSearchProviderValidForCapability('tavily', 'searchKeywords')).toBe(true);
+    expect(isWebSearchProviderValidForCapability('tavily', 'fetchUrls')).toBe(false);
+    expect(isWebSearchProviderValidForCapability('removed-provider', 'searchKeywords')).toBe(false);
   });
 
   test('normalizes an address, restores the default when empty, and rejects other schemes', () => {

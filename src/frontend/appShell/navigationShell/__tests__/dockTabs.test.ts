@@ -264,4 +264,20 @@ describe('dockTabs', () => {
       tabs: ['chat', 'agents', 'drawings', 'more'],
     });
   });
+
+  test('normalizes malformed and over-long pinned tab lists while preserving agents', () => {
+    for (const invalid of [null, 123, {}, 'skills']) {
+      expect(normalizePinnedTabs(invalid)).toEqual(['agents']);
+    }
+    expect(normalizePinnedTabs(['__proto__', 42, 'marketplace', 'files'])).toEqual([
+      'agents',
+      'skills',
+      'files',
+    ]);
+    expect(normalizePinnedTabs(['skills', 'files', 'mcp', 'agents'])).toEqual([
+      'skills',
+      'files',
+      'agents',
+    ]);
+  });
 });

@@ -41,6 +41,10 @@ import type { VoiceModule } from '@/shared/contracts/voice';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { isDataApiError } from '@/shared/data/api/errors';
 import {
+  isWebSearchProviderValidForCapability,
+  WEB_SEARCH_DEFAULT_PROVIDER_PREFERENCE_KEYS,
+} from '@/shared/data/presets/webSearchProviders';
+import {
   type BuiltInToolDescriptor,
   BUILT_IN_TOOL_DESCRIPTORS,
 } from '@/shared/data/types/builtInTool';
@@ -72,11 +76,6 @@ import { createWebTools, type WebSearchToolDependencies } from './web';
 import { WorkspaceFileAccess } from './workspaceFileAccess';
 
 const logger = loggerService.withContext('BuiltInToolSource');
-
-const WEB_SEARCH_PROVIDER_PREFERENCE_KEYS = {
-  fetchUrls: 'chat.web_search.default_fetch_urls_provider',
-  searchKeywords: 'chat.web_search.default_search_keywords_provider',
-} as const;
 
 export type DeviceAccess = Readonly<PermissionStatuses>;
 
@@ -383,7 +382,10 @@ async function resolveWebSearchAvailability(
     readWebSearchProvider(deps, 'fetchUrls'),
     readWebSearchProvider(deps, 'searchKeywords'),
   ]);
-  return { fetchUrls: Boolean(fetchProvider), searchKeywords: Boolean(searchProvider) };
+  return {
+    fetchUrls: isWebSearchProviderValidForCapability(fetchProvider, 'fetchUrls'),
+    searchKeywords: isWebSearchProviderValidForCapability(searchProvider, 'searchKeywords'),
+  };
 }
 
 async function readWebSearchProvider(
@@ -391,7 +393,7 @@ async function readWebSearchProvider(
   capability: WebSearchCapability,
 ): Promise<unknown> {
   try {
-    return await deps.preference.get(WEB_SEARCH_PROVIDER_PREFERENCE_KEYS[capability]);
+    return await deps.preference.get(WEB_SEARCH_DEFAULT_PROVIDER_PREFERENCE_KEYS[capability]);
   } catch (error) {
     logger.warn('Web search provider lookup failed; omitting the affected tool', {
       capability,
