@@ -97,57 +97,59 @@ function resolveToken(token: string, constants: ReadonlyMap<string, string>): st
   return resolved;
 }
 
+function parseRecordKeys(body: string, constants?: ReadonlyMap<string, string>): string[] {
+  const keys: string[] = [];
+  const re = /^\s{2}(?:\[([A-Z0-9_]+)\]|([a-z][a-z0-9_]*)):/gm;
+  for (const match of body.matchAll(re)) {
+    if (match[1]) {
+      assert(constants, `Computed key [${match[1]}] requires constants map`);
+      keys.push(resolveToken(match[1], constants));
+    } else {
+      keys.push(match[2]);
+    }
+  }
+  return keys;
+}
+
 function checkBuiltInTools(): void {
   const namesSource = readText('src/shared/data/types/builtInToolNames.ts');
   const constants = parseStringConstants(namesSource);
   const toolSource = readText('src/shared/data/types/builtInTool.ts');
 
-  const idsBlockMatch = toolSource.match(
-    /export const BUILT_IN_TOOL_CAPABILITY_IDS\s*=\s*\[([\s\S]*?)\]\s*as const;/,
-  );
-  assert(idsBlockMatch, 'Could not locate BUILT_IN_TOOL_CAPABILITY_IDS array');
-  const capabilityIds = idsBlockMatch[1]
-    .split(',')
-    .map((raw) => raw.replace(/\/\/.*$/gm, '').trim())
-    .filter(Boolean)
-    .map((token) => resolveToken(token, constants));
-  assertUnique(capabilityIds, 'BUILT_IN_TOOL_CAPABILITY_IDS');
+  const catalogStart = toolSource.indexOf('export const BUILT_IN_TOOL_CATALOG = {');
+  assert(catalogStart >= 0, 'Could not locate BUILT_IN_TOOL_CATALOG');
+  const catalogEnd = toolSource.indexOf('} as const satisfies Record<', catalogStart);
+  assert(catalogEnd > catalogStart, 'Could not locate end of BUILT_IN_TOOL_CATALOG');
+  const catalogBody = toolSource.slice(catalogStart, catalogEnd);
 
-  const descriptorsStart = toolSource.indexOf('export const BUILT_IN_TOOL_DESCRIPTORS');
-  assert(descriptorsStart >= 0, 'Could not locate BUILT_IN_TOOL_DESCRIPTORS');
-  const descriptorsEnd = toolSource.indexOf('const NON_DELEGATABLE_TOOL_IDS', descriptorsStart);
-  assert(descriptorsEnd > descriptorsStart, 'Could not locate end of BUILT_IN_TOOL_DESCRIPTORS');
-  const descriptorsBody = toolSource.slice(descriptorsStart, descriptorsEnd);
+  const capabilityIds = parseRecordKeys(catalogBody, constants);
+  assert(capabilityIds.length > 0, 'No capabilities found in BUILT_IN_TOOL_CATALOG');
+  assertUnique(capabilityIds, 'BUILT_IN_TOOL_CATALOG');
 
-  const describedIds: string[] = [];
-  const directRe = /\bdescribe\(\s*('[^']+'|[A-Z0-9_]+)\s*,/g;
-  for (const match of descriptorsBody.matchAll(directRe)) {
-    describedIds.push(resolveToken(match[1], constants));
-  }
-  const spreadMapRe = /\.\.\.\(\[([\s\S]*?)\]\s*as const\)\.map\(\(\w+\)\s*=>\s*describe\(/g;
-  for (const match of descriptorsBody.matchAll(spreadMapRe)) {
-    const items = match[1]
-      .split(',')
-      .map((raw) => raw.replace(/\/\/.*$/gm, '').trim())
-      .filter(Boolean)
-      .map((token) => resolveToken(token, constants));
-    describedIds.push(...items);
-  }
-  assertUnique(describedIds, 'BUILT_IN_TOOL_DESCRIPTORS');
-
-  const idSet = new Set(capabilityIds);
-  const describedSet = new Set(describedIds);
-  const missingDescriptors = capabilityIds.filter((id) => !describedSet.has(id));
-  const extraDescriptors = describedIds.filter((id) => !idSet.has(id));
+  const titlesSource = readText('src/shared/data/types/builtInToolTitles.ts');
+  const titlesStart = titlesSource.indexOf('export const BUILT_IN_TOOL_TITLE_KEYS = {');
+  const titlesEnd = titlesSource.indexOf('} as const satisfies Record<', titlesStart);
+  assert(titlesStart >= 0 && titlesEnd > titlesStart, 'Could not locate BUILT_IN_TOOL_TITLE_KEYS');
+  const titleKeys = new Set(parseRecordKeys(titlesSource.slice(titlesStart, titlesEnd)));
+  const missingTitles = capabilityIds.filter((id) => !titleKeys.has(id));
   assert.deepEqual(
-    missingDescriptors,
+    missingTitles,
     [],
-    `BUILT_IN_TOOL_DESCRIPTORS is missing entries for: ${missingDescriptors.join(', ')}`,
+    `BUILT_IN_TOOL_TITLE_KEYS is missing entries for: ${missingTitles.join(', ')}`,
   );
+
+  const definitionsSource = readText(
+    'src/frontend/components/Message/parts/tools/builtInTool/definitions.ts',
+  );
+  const iconsStart = definitionsSource.indexOf('export const builtInToolIconNames = {');
+  const iconsEnd = definitionsSource.indexOf('} as const satisfies Record<', iconsStart);
+  assert(iconsStart >= 0 && iconsEnd > iconsStart, 'Could not locate builtInToolIconNames');
+  const iconKeys = new Set(parseRecordKeys(definitionsSource.slice(iconsStart, iconsEnd)));
+  const missingIcons = capabilityIds.filter((id) => !iconKeys.has(id));
   assert.deepEqual(
-    extraDescriptors,
+    missingIcons,
     [],
-    `BUILT_IN_TOOL_DESCRIPTORS contains undeclared capability IDs: ${extraDescriptors.join(', ')}`,
+    `builtInToolIconNames is missing entries for: ${missingIcons.join(', ')}`,
   );
 }
 
