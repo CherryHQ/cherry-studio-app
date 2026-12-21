@@ -1,0 +1,55 @@
+{
+  "name": "@cherrystudio/avatar-motion",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Mobile-native AI-generated motion avatar container, Skia offscreen packer, and UI-thread runtime for Cherry Mobile",
+  "license": "AGPL-3.0-only",
+  "sideEffects": false,
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "react-native": "./src/index.ts",
+      "import": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./schema": {
+      "types": "./src/schema/index.ts",
+      "react-native": "./src/schema/index.ts",
+      "import": "./src/schema/index.ts",
+      "default": "./src/schema/index.ts"
+    },
+    "./packer": {
+      "types": "./src/packer/index.ts",
+      "react-native": "./src/packer/index.ts",
+      "import": "./src/packer/index.ts",
+      "default": "./src/packer/index.ts"
+    },
+    "./runtime": {
+      "types": "./src/runtime/index.ts",
+      "react-native": "./src/runtime/index.ts",
+      "import": "./src/runtime/index.ts",
+      "default": "./src/runtime/index.ts"
+    },
+    "./cache": {
+      "types": "./src/runtime/posterCache.ts",
+      "react-native": "./src/runtime/posterCache.ts",
+      "import": "./src/runtime/posterCache.ts",
+      "default": "./src/runtime/posterCache.ts"
+    }
+  },
+  "dependencies": {
+    "fflate": "0.8.3",
+    "zod": "4.6.6"
+  },
+  "peerDependencies": {
+    "@cherrystudio/cherry-avatar": "*",
+    "@shopify/react-native-skia": "*",
+    "expo-file-system": "*",
+    "expo-image": "*",
+    "react": "*",
+    "react-native": "*",
+    "react-native-reanimated": "*"
+  }
+}

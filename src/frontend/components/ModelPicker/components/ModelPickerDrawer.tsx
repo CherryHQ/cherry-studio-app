@@ -11,10 +11,12 @@ import {
 import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard } from 'react-native';
+import { Keyboard, Platform } from 'react-native';
 
 import { useCloudModelBrowser, useReturnedCloudModel } from '@/frontend/appShell/cloud';
+import { canShowCloudUpgradeEntries } from '@/frontend/appShell/cloud/billingChannel';
 import { selectCloudPaidModelPlanNames } from '@/frontend/appShell/cloud/cloudSubscriptionSummary';
+import { openSubscriptionSheet } from '@/frontend/appShell/cloud/subscriptionSheetStore';
 import { SearchRow } from '@/frontend/components/InlineSearch/SearchRow';
 import { ModelRegistryGate } from '@/frontend/components/ModelRegistry';
 import { useModelChoice } from '@/frontend/components/Policy';
@@ -315,6 +317,15 @@ function ModelPickerDrawerContent({
     matchesCherryAi &&
     (!hasOtherGroups || hasCloudAccountIssue || isSearchingCherryAi);
   const showCloudEntry = showCherryAiEntry || (canOfferCherryAi && hasCloudGroup && hasCloudError);
+  const canOfferEmptySubscribe =
+    canOfferCherryAi &&
+    cloudState.phase === 'signed_out' &&
+    !accountState.isSignedIn &&
+    canShowCloudUpgradeEntries({
+      platform: Platform.OS,
+      distributionChannel: cloudState.distributionChannel,
+      billingState: cloudState.billing,
+    });
   const cherryAiEntry = useMemo(
     () =>
       showCloudEntry ? (
@@ -325,9 +336,25 @@ function ModelPickerDrawerContent({
             onClose();
             signInAgain(returnTo);
           }}
+          onSubscribe={
+            canOfferEmptySubscribe
+              ? () => {
+                  onClose();
+                  openSubscriptionSheet({ source: 'model_picker' });
+                }
+              : undefined
+          }
         />
       ) : undefined,
-    [accountState.isRestoringSession, cloudState, onClose, returnTo, showCloudEntry, signInAgain],
+    [
+      accountState.isRestoringSession,
+      canOfferEmptySubscribe,
+      cloudState,
+      onClose,
+      returnTo,
+      showCloudEntry,
+      signInAgain,
+    ],
   );
   const cloudPlanNames = useMemo(
     () => (!isEnterpriseProfile() ? selectCloudPaidModelPlanNames(catalogState) : undefined),

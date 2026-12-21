@@ -14,6 +14,7 @@ const ignorePress = () => {};
 export function BackgroundPressArea({
   disabled = false,
   fill,
+  mode = 'background',
   className,
   onPress,
   ...props
@@ -28,7 +29,7 @@ export function BackgroundPressArea({
       accessible={false}
       className={fill ? cn('flex-1', className) : className}
       enabled={!disabled}
-      mode="background"
+      mode={mode}
       onBackgroundPress={handlePress}
     />
   );

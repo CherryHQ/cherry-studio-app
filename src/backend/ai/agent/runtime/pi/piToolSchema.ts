@@ -365,10 +365,7 @@ function normalizeGeminiSchema(schema: Schema): Schema {
     if (nullable && types.length > 0) schema.nullable = true;
   }
 
-  if (Object.hasOwn(schema, 'const')) {
-    schema.enum = [schema.const];
-    delete schema.const;
-  }
+  normalizeGeminiEnumAndConst(schema);
 
   if (schema.type === 'object' || isSchema(schema.properties)) {
     const properties = isSchema(schema.properties) ? schema.properties : {};
@@ -382,6 +379,57 @@ function normalizeGeminiSchema(schema: Schema): Schema {
     delete schema.required;
   }
   return schema;
+}
+
+function matchesGeminiDeclaredType(value: unknown, declaredType: unknown): boolean {
+  switch (declaredType) {
+    case undefined:
+      return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
+    case 'string':
+      return typeof value === 'string';
+    case 'boolean':
+      return typeof value === 'boolean';
+    case 'integer':
+      return typeof value === 'number' && Number.isInteger(value);
+    case 'number':
+      return typeof value === 'number';
+    default:
+      return false;
+  }
+}
+
+function normalizeGeminiEnumAndConst(schema: Schema): void {
+  const fromEnum = Array.isArray(schema.enum);
+  if (!fromEnum && !Object.hasOwn(schema, 'const')) return;
+  const rawValues = fromEnum ? (schema.enum as unknown[]) : [schema.const];
+  const hasNull = rawValues.includes(null);
+  const nonNull = rawValues.filter((value) => value !== null);
+  const sameUntypedKind =
+    schema.type !== undefined || nonNull.every((value) => typeof value === typeof nonNull[0]);
+  if (
+    nonNull.length > 0 &&
+    sameUntypedKind &&
+    nonNull.every((value) => matchesGeminiDeclaredType(value, schema.type))
+  ) {
+    schema.enum = nonNull;
+    delete schema.const;
+    if (hasNull) schema.nullable = true;
+    return;
+  }
+
+  delete schema.enum;
+  delete schema.const;
+  const fallback = fromEnum
+    ? `Original enum values (JSON): ${JSON.stringify(rawValues)}.`
+    : `Required value (JSON): ${JSON.stringify(rawValues[0])}.`;
+  schema.description =
+    typeof schema.description === 'string' && schema.description.length > 0
+      ? `${schema.description} ${fallback}`
+      : fallback;
+  if (schema.type === undefined && !schema.anyOf && !schema.oneOf) {
+    schema.type =
+      rawValues.length > 0 && rawValues.every((value) => isSchema(value)) ? 'object' : 'string';
+  }
 }
 
 function isPortablePattern(pattern: unknown): boolean {

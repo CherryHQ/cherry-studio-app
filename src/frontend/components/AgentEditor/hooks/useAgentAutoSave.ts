@@ -9,6 +9,7 @@ import { useAgentMutations, useAgentToolBindingMutations } from '@/frontend/hook
 import { useSkillMutations } from '@/frontend/hooks/skill';
 import type { WriteAgentToolBinding } from '@/shared/data/api/schemas/agentToolBindings';
 import type { AgentSkillUpdate } from '@/shared/data/api/schemas/skills';
+import { AgentEmojiAvatarSchema } from '@/shared/data/types/agent';
 
 import type { AgentFormState } from '../utils/agentForm';
 
@@ -136,6 +137,8 @@ export function useAgentAutoSave(agentId: string | undefined, isFocused: boolean
             schedule(key, () =>
               setAgentAvatar(agentId, { preset: spec.outfit, color: spec.color }),
             );
+          } else if (AgentEmojiAvatarSchema.safeParse(value).success) {
+            schedule(key, () => setAgentAvatar(agentId, { emoji: value }));
           }
         }
       } else if (key === 'name' && typeof value === 'string') {

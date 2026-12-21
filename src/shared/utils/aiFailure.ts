@@ -360,7 +360,8 @@ export function classifyAiFailureReason(facts: AiFailureFacts): AiFailureReason 
       'too many tokens',
       'maximum context length',
       'context window',
-    ])
+    ]) ||
+    /\bis longer than (?:the )?model'?s context length\b/u.test(text)
   ) {
     return 'context_length';
   }

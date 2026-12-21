@@ -303,6 +303,14 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
       /^src\/backend\/ai\/agent\/runtime\/(?:runtimeSchemas|types|toolResults)\.ts$/.test(file),
     tests: ['src/backend/ai/agent/runtime/__tests__/runtimeContracts.test.ts'],
   },
+  {
+    description: 'BackgroundPressView native gesture mode contract',
+    matches: (file) =>
+      file === 'packages/ui/ios/background-press-view.swift' ||
+      file ===
+        'packages/ui/android/src/main/java/com/margelo/nitro/cherrystudio/ui/background-press-view.kt',
+    tests: ['packages/ui/src/components/background-press/__tests__/background-press.test.tsx'],
+  },
 ];
 
 export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [

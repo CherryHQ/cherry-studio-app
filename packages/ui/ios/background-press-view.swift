@@ -72,21 +72,25 @@ private final class BackgroundPressView: UIView, UIGestureRecognizerDelegate {
         nextHost.addGestureRecognizer(longPress)
     }
 
+    private var isRecognizing: Bool {
+        recognitionEnabled && (mode == .background || mode == .dismiss)
+    }
+
     private func updateRecognition() {
-        let enabled = recognitionEnabled && mode == .background
+        let enabled = isRecognizing
         if tap.isEnabled != enabled { tap.isEnabled = enabled }
         if longPress.isEnabled != enabled { longPress.isEnabled = enabled }
     }
 
     @objc private func press() {
-        if tap.state == .ended && recognitionEnabled && mode == .background { onBackgroundPress() }
+        if tap.state == .ended && isRecognizing { onBackgroundPress() }
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         var target = touch.view
         while let view = target, view !== host {
-            // A nearer area or exclusion owns this touch.
-            if Self.owners.object(forKey: view) != nil { return false }
+            // A nearer area or exclusion owns this touch in background mode; dismiss mode yields only to scrolling.
+            if mode == .background && Self.owners.object(forKey: view) != nil { return false }
             // A touch that stops momentum or joins a drag is not a background tap.
             if let scroll = view as? UIScrollView, scroll.isDragging || scroll.isDecelerating {
                 return false
@@ -101,5 +105,20 @@ private final class BackgroundPressView: UIView, UIGestureRecognizerDelegate {
         shouldRequireFailureOf otherGestureRecognizer: UIGestureRecognizer
     ) -> Bool {
         otherGestureRecognizer is UIPanGestureRecognizer
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        guard mode == .dismiss else { return false }
+        if gestureRecognizer === tap {
+            return !(otherGestureRecognizer is UIPanGestureRecognizer)
+                && !(otherGestureRecognizer is UILongPressGestureRecognizer)
+        }
+        if gestureRecognizer === longPress {
+            return otherGestureRecognizer is UILongPressGestureRecognizer
+        }
+        return false
     }
 }

@@ -15,7 +15,11 @@ import { MessageDetailText } from '@/frontend/components/MessageDetail';
 import { useQuery } from '@/frontend/data';
 import { useCloud } from '@/frontend/hooks/useCloud';
 import type { AiFailureReason } from '@/shared/contracts/aiFailure';
-import { type CloudState, getActiveCloudEntitlements } from '@/shared/contracts/cloud';
+import {
+  CLOUD_PROVIDER_ID,
+  type CloudState,
+  getActiveCloudEntitlements,
+} from '@/shared/contracts/cloud';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 import { isAiProviderRequestRejected, isOversizedAiAttachment } from '@/shared/utils/aiFailure';
 
@@ -190,6 +194,14 @@ export function AiFailureMessage({
     onPress: () => setIsDetailOpen(true),
     title: attachmentMessage !== undefined ? t('attachments.sendRejected') : title,
   };
+  const isThirdPartyQuota =
+    !cloudFailure &&
+    !isEnterpriseProfile() &&
+    reasonCode === 'quota' &&
+    typeof providerId === 'string' &&
+    providerId.length > 0 &&
+    providerId !== CLOUD_PROVIDER_ID;
+
   return (
     <>
       {cloudFailure ? (
@@ -199,6 +211,8 @@ export function AiFailureMessage({
           errorProps={errorProps}
           modelId={modelId}
         />
+      ) : isThirdPartyQuota ? (
+        <ProviderQuotaFailureMessage errorProps={errorProps} />
       ) : (
         <MessagePart.Error {...errorProps} />
       )}
@@ -211,6 +225,40 @@ export function AiFailureMessage({
         />
       ) : null}
     </>
+  );
+}
+
+function ProviderQuotaFailureMessage({
+  errorProps,
+}: {
+  errorProps: ComponentProps<typeof MessagePart.Error>;
+}) {
+  const { t } = useTranslation();
+  const { state: cloudState } = useCloud();
+  const canOfferSubscribe =
+    (cloudState.phase === 'signed_out' ||
+      (cloudState.phase === 'ready' && getActiveCloudEntitlements(cloudState).length === 0)) &&
+    canShowCloudUpgradeEntries({
+      platform: Platform.OS,
+      distributionChannel: cloudState.distributionChannel,
+      billingState: cloudState.billing,
+    });
+  if (!canOfferSubscribe) return <MessagePart.Error {...errorProps} />;
+  return (
+    <ContentStack gap="compact">
+      <MessagePart.Error {...errorProps} />
+      <Inline align="stretch">
+        <Button
+          onPress={() => openSubscriptionSheet({ source: 'chat_error' })}
+          shape="pill"
+          size="xs"
+          testID="ai-failure-provider-quota-subscribe"
+          variant="default"
+        >
+          {t('cloud.error.subscribeCherryAi')}
+        </Button>
+      </Inline>
+    </ContentStack>
   );
 }
 
@@ -231,11 +279,22 @@ function CloudAiFailureMessage({
     action === 'quota_exhausted' &&
     (code === 'cloud_quota_exhausted' || code === 'quota_exhausted') &&
     isFreeCloudModel(cloudState, modelId);
+  const isSubscribed = getActiveCloudEntitlements(cloudState).length > 0;
+  const canShowUpgrade = canShowCloudUpgradeEntries({
+    platform: Platform.OS,
+    distributionChannel: cloudState.distributionChannel,
+    billingState: cloudState.billing,
+  });
+  const freeQuotaMessage = isSubscribed
+    ? t('cloud.error.freeDailyLimitSubscribed')
+    : canShowUpgrade
+      ? t('cloud.error.freeDailyLimitUnsubscribed')
+      : t('cloud.error.freeDailyLimit');
   return (
     <ContentStack gap="compact">
       <MessagePart.Error
         {...errorProps}
-        message={isFreeQuota ? t('cloud.error.freeDailyLimit') : errorProps.message}
+        message={isFreeQuota ? freeQuotaMessage : errorProps.message}
       />
       {action === 'subscription_required' ? (
         <Inline align="stretch">
@@ -243,7 +302,13 @@ function CloudAiFailureMessage({
         </Inline>
       ) : (
         <Inline align="stretch" gap="compact" wrap>
-          {isFreeQuota ? <FreeQuotaRecovery cloudState={cloudState} modelId={modelId} /> : null}
+          {isFreeQuota ? (
+            <FreeQuotaRecovery
+              canShowUpgrade={canShowUpgrade}
+              isSubscribed={isSubscribed}
+              modelId={modelId}
+            />
+          ) : null}
           <Button
             onPress={() => router.push('/settings/usage')}
             shape="pill"
@@ -259,10 +324,17 @@ function CloudAiFailureMessage({
   );
 }
 
-function FreeQuotaRecovery({ cloudState, modelId }: { cloudState: CloudState; modelId?: string }) {
+function FreeQuotaRecovery({
+  canShowUpgrade,
+  isSubscribed,
+  modelId,
+}: {
+  canShowUpgrade: boolean;
+  isSubscribed: boolean;
+  modelId?: string;
+}) {
   const { t } = useTranslation();
   const onSwitchModel = use(AiFailureModelSwitchContext);
-  const isSubscribed = getActiveCloudEntitlements(cloudState).length > 0;
   if (onSwitchModel && isSubscribed) {
     return (
       <Button
@@ -275,7 +347,17 @@ function FreeQuotaRecovery({ cloudState, modelId }: { cloudState: CloudState; mo
       </Button>
     );
   }
-  return isSubscribed ? null : <AiFailureUpgradeButton cloudState={cloudState} modelId={modelId} />;
+  return isSubscribed || !canShowUpgrade ? null : (
+    <Button
+      onPress={() => openSubscriptionSheet({ source: 'chat_error', modelId })}
+      shape="pill"
+      size="xs"
+      testID="ai-failure-upgrade"
+      variant="default"
+    >
+      {t('cloud.upgrade')}
+    </Button>
+  );
 }
 
 function AiFailureUpgradeButton({

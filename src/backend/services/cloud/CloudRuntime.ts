@@ -1633,7 +1633,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
       }
       const { status } = response;
       const isUpstream429 = status === 429 && !code && payload !== undefined;
-      if (status === 429) {
+      if (status === 429 && code !== 'QUOTA_EXHAUSTED') {
         const retryAfter = response.headers.get('retry-after');
         if (isUpstream429 || session)
           this.modelRetryUntil.set(
@@ -1644,6 +1644,9 @@ export class CloudRuntime extends BaseService implements CloudModule {
             ),
           );
         else this.rememberGuestRateLimit(retryAfter);
+      }
+      if (session && code === 'QUOTA_EXHAUSTED') {
+        void this.refreshState('background').catch(() => {});
       }
       const accountIssue = session && code && cloudSessionIssue(status, code);
       if (accountIssue) this.publish({ ...this.snapshot, phase: 'error', accountIssue });
