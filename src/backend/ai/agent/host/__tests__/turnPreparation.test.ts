@@ -2940,6 +2940,79 @@ describe('Auto model routing', () => {
     });
   });
 
+  test('reserves realistic output headroom when agent.options.maxOutputTokens is omitted', async () => {
+    const harness = createHarness();
+    const autoAgent: AgentDefinition = {
+      ...AGENT,
+      model: { providerId: CLOUD_PROVIDER_ID, modelId: CLOUD_AUTO_MODEL_ID },
+      instructions: 'x'.repeat(240_000), // ~60,000 estimated input tokens
+      options: {},
+    };
+    harness.getAgent.mockResolvedValue(autoAgent);
+    const cloudState: CloudState = {
+      ...autoCloudState(true, 128_000),
+      autoPolicy: parseCloudAutoModelPolicy({
+        schema_version: 1,
+        enabled: true,
+        router_mode: 'policy',
+        scope: 'plan',
+        plan_id: 'p1',
+        revision: 2,
+        auto_model: {
+          id: CLOUD_AUTO_MODEL_ID,
+          display_name: '默认',
+          description: '',
+          is_default: true,
+          is_free: false,
+          capabilities: ['function-call'],
+          available_features: ['agent'],
+          context_window: 128_000,
+          max_output_tokens: 8_192,
+        },
+        default_profile: 'agent',
+        session_stickiness: { mode: 'upgrade_only', reset_on_policy_revision_change: false },
+        fallback: { max_attempts: 2, retry_on_errors: ['timeout'], only_before_first_token: true },
+        profiles: {
+          agent: {
+            candidates: [
+              {
+                model_id: 'small-window',
+                display_name: 'Small Window',
+                endpoint_type: 'anthropic-messages',
+                health: 'healthy',
+                is_free: false,
+                capabilities: ['function-call'],
+                context_window: 64_000,
+                max_output_tokens: 8_192,
+              },
+              {
+                model_id: 'large-window',
+                display_name: 'Large Window',
+                endpoint_type: 'openai-chat-completions',
+                health: 'healthy',
+                is_free: false,
+                capabilities: ['function-call'],
+                context_window: 128_000,
+                max_output_tokens: 8_192,
+              },
+            ],
+            fallback_model_ids: [],
+          },
+        },
+      }),
+    };
+    const deps: TurnPreparationDependencies = {
+      ...harness.dependencies,
+      cloud: {
+        getState: () => cloudState,
+        getAutoIdentityKey: () => 'account:u1',
+      },
+    };
+
+    const plan = await prepareTurn(deps, textInput(), new AbortController().signal);
+    expect(plan.autoModelPlan?.attempts.map((a) => a.modelId)).toEqual(['large-window']);
+  });
+
   test('rejects before reservation when Auto policy is disabled or no candidate fits', async () => {
     const harness = createHarness();
     const autoAgent: AgentDefinition = {

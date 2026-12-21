@@ -103,7 +103,9 @@ export async function generatePiText(
           actionKind: request.autoModelAction ?? 'quick_action',
           estimatedInputTokens:
             estimateTextTokens(request.instructions) + estimateTextTokens(request.text),
-          maxOutputTokens: request.options.maxOutputTokens ?? 1,
+          ...(request.options.maxOutputTokens !== undefined
+            ? { maxOutputTokens: request.options.maxOutputTokens }
+            : {}),
           sendsImages: false,
           sendsFiles: false,
           hasTools: false,

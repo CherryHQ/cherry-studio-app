@@ -79,6 +79,14 @@ describe('autoModelErrorClassifier', () => {
     });
 
     expect(
+      classifyAutoFallbackError(new HttpError('overloaded', { kind: 'http', status: 529 })),
+    ).toEqual({
+      category: 'upstream_unavailable',
+      isGlobalRateLimit: false,
+      shouldRefreshPolicy: false,
+    });
+
+    expect(
       classifyAutoFallbackError(
         new HttpError('too many requests', { kind: 'http', status: 429, retryAfter: '12' }),
       ),
@@ -96,6 +104,12 @@ describe('autoModelErrorClassifier', () => {
         classifyAutoFallbackError(new HttpError('stop', { kind: 'http', status })).category,
       ).toBeNull();
     }
+    expect(
+      classifyAutoFallbackError(new CloudGatewayRequestError(403, 'MODEL_UNAVAILABLE')).category,
+    ).toBeNull();
+    expect(
+      classifyAutoFallbackError(new CloudGatewayRequestError(400, 'UPSTREAM_UNAVAILABLE')).category,
+    ).toBeNull();
     expect(
       classifyAutoFallbackError(new CloudGatewayRequestError(409, 'REQUEST_REPLAYED')).category,
     ).toBeNull();

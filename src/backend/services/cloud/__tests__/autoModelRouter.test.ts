@@ -337,4 +337,104 @@ describe('autoModelRouter', () => {
     expect(skipped.has('model-c')).toBe(false);
     expect(skipped.has('model-d')).toBe(false);
   });
+
+  test('reserves realistic default output headroom when maxOutputTokens is omitted without rejecting window-sized models', () => {
+    const state = cloudSnapshot();
+    const policy = makePolicy({
+      profiles: {
+        agent: {
+          candidates: [
+            {
+              model_id: 'small-64k',
+              display_name: 'Small 64k',
+              endpoint_type: 'anthropic-messages',
+              health: 'healthy',
+              is_free: false,
+              capabilities: ['function-call'],
+              context_window: 64_000,
+              max_output_tokens: 8_192,
+            },
+            {
+              model_id: 'window-sized-64k',
+              display_name: 'Window Sized 64k',
+              endpoint_type: 'openai-chat-completions',
+              health: 'healthy',
+              is_free: false,
+              capabilities: ['function-call'],
+              context_window: 64_000,
+              max_output_tokens: 64_000,
+            },
+            {
+              model_id: 'large-128k',
+              display_name: 'Large 128k',
+              endpoint_type: 'openai-chat-completions',
+              health: 'healthy',
+              is_free: false,
+              capabilities: ['function-call'],
+              context_window: 128_000,
+              max_output_tokens: 8_192,
+            },
+          ],
+          fallback_model_ids: [],
+        },
+      },
+    });
+
+    // Omitted maxOutputTokens: 60,000 input leaves too little room for default headroom on 64k candidates.
+    const omittedPlan = buildAutoModelTurnPlan({
+      policy,
+      cloudState: state,
+      requirements: {
+        actionKind: 'agent',
+        estimatedInputTokens: 60_000,
+        sendsImages: false,
+        sendsFiles: false,
+        hasTools: true,
+        reasoningPreference: '',
+      },
+      identityKey: 'id-a',
+    });
+    expect(omittedPlan.attempts.map((a) => a.modelId)).toEqual(['large-128k']);
+
+    // Explicit maxOutputTokens: 2000 fits inside 64,000 context window.
+    const explicitPlan = buildAutoModelTurnPlan({
+      policy,
+      cloudState: state,
+      requirements: {
+        actionKind: 'agent',
+        estimatedInputTokens: 60_000,
+        maxOutputTokens: 2_000,
+        sendsImages: false,
+        sendsFiles: false,
+        hasTools: true,
+        reasoningPreference: '',
+      },
+      identityKey: 'id-a',
+    });
+    expect(explicitPlan.attempts.map((a) => a.modelId)).toEqual([
+      'small-64k',
+      'window-sized-64k',
+      'large-128k',
+    ]);
+
+    // Window-sized candidate still matches a small 1,000-token input when maxOutputTokens is omitted.
+    const smallInputPlan = buildAutoModelTurnPlan({
+      policy,
+      cloudState: state,
+      requirements: {
+        actionKind: 'agent',
+        estimatedInputTokens: 1_000,
+        sendsImages: false,
+        sendsFiles: false,
+        hasTools: true,
+        reasoningPreference: '',
+      },
+      identityKey: 'id-a',
+    });
+    expect(smallInputPlan.attempts.map((a) => a.modelId)).toEqual([
+      'small-64k',
+      'window-sized-64k',
+      'large-128k',
+    ]);
+  });
 });

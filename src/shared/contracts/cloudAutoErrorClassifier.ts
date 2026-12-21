@@ -231,7 +231,7 @@ export function classifyAutoFallbackError(
     };
   }
 
-  if (status === 500 || status === 502 || status === 503) {
+  if (status === 500 || status === 502 || status === 503 || status === 529) {
     return {
       category: 'upstream_unavailable',
       isGlobalRateLimit: false,

@@ -415,7 +415,6 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
                 requirements: {
                   actionKind: 'agent',
                   estimatedInputTokens: 0,
-                  maxOutputTokens: 1,
                   sendsImages: false,
                   sendsFiles: false,
                   hasTools: false,

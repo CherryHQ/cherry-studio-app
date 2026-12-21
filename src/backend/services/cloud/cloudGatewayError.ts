@@ -76,7 +76,11 @@ export const decodeCloudControlPlaneError: HttpErrorDecoder = ({ data, headers, 
 const DEFAULT_RATE_LIMIT_COOLDOWN_MS = 30_000;
 export const MAX_RATE_LIMIT_COOLDOWN_MS = 15 * 60_000;
 
-export function cloudRetryDeadline(retryAfter: string | null | undefined, now: number): number {
+export function cloudRetryDeadline(
+  retryAfter: string | null | undefined,
+  now: number,
+  maxCooldownMs = MAX_RATE_LIMIT_COOLDOWN_MS,
+): number {
   const fallback = now + DEFAULT_RATE_LIMIT_COOLDOWN_MS;
   const value = retryAfter?.trim();
   if (!value) return fallback;
@@ -85,7 +89,7 @@ export function cloudRetryDeadline(retryAfter: string | null | undefined, now: n
   if (!isSeconds && Number.isFinite(Number(value))) return fallback;
   const deadline = isSeconds ? now + Number(value) * 1000 : Date.parse(value);
   return Number.isFinite(deadline)
-    ? Math.min(Math.max(deadline, now), now + MAX_RATE_LIMIT_COOLDOWN_MS)
+    ? Math.min(Math.max(deadline, now), now + maxCooldownMs)
     : fallback;
 }
 

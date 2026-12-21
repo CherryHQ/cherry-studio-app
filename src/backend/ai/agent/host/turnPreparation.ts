@@ -1501,7 +1501,9 @@ async function resolveTurnInferenceAndAutoPlan({
         runtimeContentAttachments,
         tools,
       ),
-      maxOutputTokens: agent.options.maxOutputTokens ?? 1,
+      ...(agent.options.maxOutputTokens !== undefined
+        ? { maxOutputTokens: agent.options.maxOutputTokens }
+        : {}),
       sendsImages,
       sendsFiles,
       hasTools: tools.length > 0,

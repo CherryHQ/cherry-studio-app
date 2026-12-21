@@ -3061,4 +3061,160 @@ describe('auto model policy', () => {
       await runtime._doStop();
     }
   });
+
+  test('publishes signed-in and guest models without waiting for slow auto policy, then projects and adopts when it arrives', async () => {
+    let resolveSignedPolicy!: (value: unknown) => void;
+    const signedPolicyPromise = new Promise((resolve) => {
+      resolveSignedPolicy = resolve;
+    });
+    mockGet.mockImplementation(async (account: string, path: string) =>
+      path === '/v1/auto-model/policy' ? signedPolicyPromise : reply(account, path),
+    );
+    const signed = await setup({ ...service, justSignedIn: true });
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      expect(signed.runtime.getState().phase).toBe('ready');
+      expect(signed.runtime.getState().models.length).toBeGreaterThan(0);
+      expect(signed.runtime.getState().autoPolicy).toBeUndefined();
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+
+      resolveSignedPolicy(enabledAutoPolicy());
+      await jest.advanceTimersByTimeAsync(0);
+      expect(signed.runtime.getState().autoPolicy?.enabled).toBe(true);
+      expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+      expect(mockAdoptDefaultModel.mock.calls[0]?.[1]).toBe('auto');
+    } finally {
+      await signed.runtime._doStop();
+    }
+
+    mockAdoptDefaultModel.mockClear();
+    mockClientSignatureHeaders.mockResolvedValue({ 'X-Signature': 'signed' });
+    let resolveGuestPolicy!: (value: { data: unknown }) => void;
+    const guestPolicyPromise = new Promise<{ data: unknown }>((resolve) => {
+      resolveGuestPolicy = resolve;
+    });
+    mockPublicRequest.mockImplementation(async ({ path }: { path: string }) => {
+      if (path === '/v1/auto-model/policy') return guestPolicyPromise;
+      return { data: { data: [] } };
+    });
+    const guest = await setup(null);
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      expect(guest.runtime.getState().guestCatalog).toBe('ready');
+      expect(guest.runtime.getState().autoPolicy).toBeUndefined();
+
+      resolveGuestPolicy({ data: enabledAutoPolicy({ scope: 'global', plan_id: undefined }) });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(guest.runtime.getState().autoPolicy?.enabled).toBe(true);
+      expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+      expect(mockAdoptDefaultModel.mock.calls[0]?.[1]).toBe('auto');
+    } finally {
+      await guest.runtime._doStop();
+    }
+  });
+
+  test('ignores stale policy responses, honors uncapped 503 Retry-After over older success, and bumps identity epoch on withdrawal', async () => {
+    const calls: {
+      resolve: (value: unknown) => void;
+      reject: (error: unknown) => void;
+    }[] = [];
+    mockGet.mockImplementation((account: string, path: string) => {
+      if (path === '/v1/auto-model/policy') {
+        return new Promise((resolve, reject) => {
+          calls.push({ resolve, reject });
+        });
+      }
+      return Promise.resolve(reply(account, path));
+    });
+
+    const { runtime } = await setup();
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      expect(calls).toHaveLength(1);
+      const initialKey = runtime.getAutoIdentityKey();
+
+      // Start a newer forced refresh that returns a confirmed withdrawal before the older read completes.
+      const withdrawalRead = runtime.refreshAutoPolicy('manual');
+      await jest.advanceTimersByTimeAsync(0);
+      expect(calls).toHaveLength(2);
+      calls[1]!.resolve({ schema_version: 1, enabled: false, refresh_interval_seconds: 300 });
+      await withdrawalRead;
+      expect(runtime.getState().autoPolicy?.enabled).toBe(false);
+      const withdrawnKey = runtime.getAutoIdentityKey();
+      expect(withdrawnKey).not.toBe(initialKey);
+
+      // Resolving the older enabled response must not overwrite the withdrawal.
+      calls[0]!.resolve(enabledAutoPolicy());
+      await jest.advanceTimersByTimeAsync(0);
+      expect(runtime.getState().autoPolicy?.enabled).toBe(false);
+
+      // Re-enable keeps the bumped withdrawal epoch so pre-withdrawal stickiness stays invalidated.
+      const reenableRead = runtime.refreshAutoPolicy('manual');
+      await jest.advanceTimersByTimeAsync(0);
+      calls[2]!.resolve(enabledAutoPolicy());
+      await reenableRead;
+      expect(runtime.getState().autoPolicy?.enabled).toBe(true);
+      expect(runtime.getAutoIdentityKey()).toBe(withdrawnKey);
+
+      // Start an older read A, then a newer forced read B that gets 503 + Retry-After: 1200.
+      const readA = runtime.refreshAutoPolicy('manual');
+      const readB = runtime.refreshAutoPolicy('manual');
+      await jest.advanceTimersByTimeAsync(0);
+      expect(calls).toHaveLength(5);
+      calls[4]!.reject(
+        new HttpError('unavailable', { kind: 'http', status: 503, retryAfter: '1200' }),
+      );
+      await readB;
+
+      // Older read A succeeding may commit its payload, but must not clear B's newer 1200s Retry-After backoff.
+      calls[3]!.resolve(enabledAutoPolicy({ policy_hash: 'stale-hash' }));
+      await readA;
+      expect(runtime.getState().autoPolicy).toMatchObject({
+        enabled: true,
+        policy_hash: 'stale-hash',
+      });
+
+      await jest.advanceTimersByTimeAsync(1_100_000);
+      await runtime.refreshAutoPolicy('manual');
+      expect(calls).toHaveLength(5);
+
+      await jest.advanceTimersByTimeAsync(101_000);
+      const afterBackoff = runtime.refreshAutoPolicy('manual');
+      await jest.advanceTimersByTimeAsync(0);
+      expect(calls).toHaveLength(6);
+      calls[5]!.resolve(enabledAutoPolicy({ policy_hash: 'after-backoff' }));
+      await afterBackoff;
+      expect(runtime.getState().autoPolicy).toMatchObject({
+        enabled: true,
+        policy_hash: 'after-backoff',
+      });
+    } finally {
+      await runtime._doStop();
+    }
+  });
+
+  test('triggers a due policy read even when the signed-in catalog read fails with 503', async () => {
+    let failCatalog = false;
+    let policyPayload: unknown = enabledAutoPolicy();
+    mockGet.mockImplementation(async (account: string, path: string) => {
+      if (path === '/v1/auto-model/policy') return policyPayload;
+      if (path === '/v1/models?limit=1000&catalog=full' && failCatalog) {
+        throw new HttpError('catalog down', { kind: 'http', status: 503 });
+      }
+      return reply(account, path);
+    });
+    const { runtime } = await setup();
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      expect(runtime.getState().autoPolicy?.enabled).toBe(true);
+
+      failCatalog = true;
+      policyPayload = { schema_version: 1, enabled: false, refresh_interval_seconds: 300 };
+      await expect(runtime.refresh('manual')).rejects.toMatchObject({ status: 503 });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(runtime.getState().autoPolicy?.enabled).toBe(false);
+    } finally {
+      await runtime._doStop();
+    }
+  });
 });

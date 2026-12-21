@@ -20,7 +20,7 @@ export type AutoModelActionKind = 'agent' | 'translation' | 'quick_action';
 export type AutoModelTurnRequirements = Readonly<{
   actionKind: AutoModelActionKind;
   estimatedInputTokens: number;
-  maxOutputTokens: number;
+  maxOutputTokens?: number;
   sendsImages: boolean;
   sendsFiles: boolean;
   hasTools: boolean;
@@ -133,12 +133,26 @@ export function buildAutoModelTurnPlan({
   if (requirements.reasoningPreference === 'required') requiredCapabilities.add('reasoning');
 
   const inputTokens = Math.max(0, requirements.estimatedInputTokens);
-  const outputTokens = Math.max(1, requirements.maxOutputTokens);
+  const requestedOutputTokens =
+    typeof requirements.maxOutputTokens === 'number' &&
+    Number.isFinite(requirements.maxOutputTokens) &&
+    requirements.maxOutputTokens > 0
+      ? requirements.maxOutputTokens
+      : undefined;
 
   const hardMatch = (candidate: CloudAutoModelCandidate): boolean => {
     if (!supportsLocalAutoEndpoint(candidate.endpoint_type)) return false;
-    if (outputTokens > candidate.max_output_tokens) return false;
-    if (inputTokens + outputTokens > candidate.context_window) return false;
+    if (requestedOutputTokens !== undefined) {
+      if (requestedOutputTokens > candidate.max_output_tokens) return false;
+      if (inputTokens + requestedOutputTokens > candidate.context_window) return false;
+    } else {
+      const reservedOutputTokens = Math.min(
+        candidate.max_output_tokens,
+        DEFAULT_AUTO_MODEL_MAX_OUTPUT_TOKENS,
+        Math.max(1, Math.floor(candidate.context_window / 4)),
+      );
+      if (inputTokens + reservedOutputTokens > candidate.context_window) return false;
+    }
     for (const capability of requiredCapabilities) {
       if (!candidate.capabilities.includes(capability)) return false;
     }
