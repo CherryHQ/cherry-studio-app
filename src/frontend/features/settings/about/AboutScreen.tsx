@@ -4,6 +4,7 @@ import HistoryIcon from '@cherrystudio/app-icons/icons/history';
 import MailIcon from '@cherrystudio/app-icons/icons/mail';
 import MessageSquareTextIcon from '@cherrystudio/app-icons/icons/message-square-text';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
+import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
 import {
   Badge,
   Section,
@@ -23,6 +24,7 @@ import { Linking, Platform } from 'react-native';
 
 import { useAppUpdateEntry } from '@/frontend/appShell/appUpdate';
 import { getAppLogo } from '@/frontend/appShell/branding';
+import { useFeatureGuideController } from '@/frontend/appShell/featureGuide';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
@@ -40,6 +42,7 @@ export default function AboutSettingsScreen() {
   const { t } = useTranslation();
   const router = useRouter();
   const { toast } = useToast();
+  const { replayCoreTour } = useFeatureGuideController();
   const { checkForUpdates, hasAvailableUpdate, isEnabled, isFetching } = useAppUpdateEntry();
   const versionLabel = APP_VERSION ? `v${APP_VERSION}` : t('settings.about.version.unknown');
   const buildLabel = APP_BUILD ? t('settings.about.version.build', { build: APP_BUILD }) : null;
@@ -110,6 +113,17 @@ export default function AboutSettingsScreen() {
               }
             />
           ) : null}
+          <Section.Item
+            accessibilityHint={t('featureGuide.replay.description')}
+            label={t('featureGuide.replay.title')}
+            leading={<Glyph icon={SparklesIcon} />}
+            onPress={() => {
+              router.replace('/');
+              replayCoreTour();
+            }}
+            showChevron={false}
+            testID="settings-feature-guide-replay"
+          />
           <Section.Item
             accessibilityHint={t('settings.about.feedback.description')}
             label={t('settings.about.feedback.title')}

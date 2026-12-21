@@ -62,6 +62,12 @@ const forbiddenDependencyCases: ReadonlyArray<readonly [string, string]> = [
     "import '@/frontend/appShell/navigationShell/navRouteManifest';",
   ],
   ['src/shared/utils/probe.ts', "import '../../frontend/data';"],
+  ['src/shared/featureGuide/probe.ts', "import 'react';"],
+  ['src/shared/featureGuide/probe.ts', "import 'react-native';"],
+  [
+    'src/frontend/features/chat/probe.ts',
+    "import '@/frontend/appShell/featureGuide/guideTargetRegistry';",
+  ],
   ['src/shared/data/probe.ts', "import 'react-native';"],
   ['src/shared/utils/probe.ts', "import 'expo-file-system';"],
   ['src/frontend/utils/probe.ts', "import 'ai';"],
