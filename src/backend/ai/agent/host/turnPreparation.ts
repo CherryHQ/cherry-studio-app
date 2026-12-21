@@ -31,7 +31,6 @@ import {
 } from '@/shared/contracts/agent';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import { loggerService } from '@/shared/core/logger/LoggerService';
-import { isDelegatableBuiltInCapability } from '@/shared/data/types/builtInTool';
 import {
   OFFICE_AUTHORING_TOOL_NAMES,
   WEB_FETCH_TOOL_NAME,
@@ -44,7 +43,6 @@ import {
   SKILL_ACTIVE_MAX_ENTRIES,
   type SkillActivation,
 } from '@/shared/data/types/skill';
-import { applyToolApprovalMode } from '@/shared/utils/agentToolApproval';
 import type { AppLanguage } from '@/shared/utils/languages';
 
 import {
@@ -70,9 +68,8 @@ import type {
   StoredRuntimeTurnContext,
   SubagentStore,
 } from '../sessionStore/AgentSessionStore';
-import { ASK_USER_QUESTION_TOOL_NAME, type AskUserQuestion } from '../tools/askUserQuestionTool';
+import type { AskUserQuestion } from '../tools/askUserQuestionTool';
 import type { SystemCapabilitySource } from '../tools/builtInToolSource';
-import { RUN_JS_TOOL_NAME } from '../tools/runJsTool';
 import type { AgentRuntimeToolResolver } from '../tools/runtimeTools';
 import {
   createSkillTools,
@@ -108,6 +105,7 @@ import {
   resolveRuntimeContentAttachments,
 } from './turnAttachments';
 import type { RuntimeAttachmentContents } from './turnRuntimeInput';
+import { resolveTurnToolPolicy, resolveTurnWebTools, selectTurnTools } from './turnToolPolicy';
 
 const logger = loggerService.withContext('AgentTurnPreparation');
 
@@ -765,11 +763,13 @@ export async function prepareQueuedTurn(
 
   const runtime = dependencies.runtime;
   const modelPreflight = await preflightTurnModel(runtime, model, signal);
-  const canUseTools =
-    agent.mode === 'standard' &&
-    runtime.descriptor.capabilities.tools &&
-    modelPreflight.supportsTools;
-  assertSkillRequestSupported(dependencies, parsed, canUseTools);
+  const policy = resolveTurnToolPolicy(
+    agent.mode,
+    runtime.descriptor.capabilities,
+    modelPreflight,
+    scope,
+  );
+  assertSkillRequestSupported(dependencies, parsed, policy.canUseStandardTools);
   if (parsed.skillAction) {
     fail('SESSION_BUSY', 'Wait for the current turn before starting a Skill action.', true);
   }
@@ -948,12 +948,13 @@ export async function prepareResolvedTurn(
     fail('CAPABILITY_UNSUPPORTED', 'Image generation is unavailable for this Agent.');
   }
   const modelPreflight = await preflightTurnModel(runtime, agent.model, signal);
-  // Desktop skips the whole function-tool catalog when the model cannot consume it.
-  const canUseTools =
-    agent.mode === 'standard' &&
-    runtime.descriptor.capabilities.tools &&
-    modelPreflight.supportsTools;
-  assertSkillRequestSupported(dependencies, parsed, canUseTools);
+  const policy = resolveTurnToolPolicy(
+    agent.mode,
+    runtime.descriptor.capabilities,
+    modelPreflight,
+    scope,
+  );
+  assertSkillRequestSupported(dependencies, parsed, policy.canUseStandardTools);
 
   // Freeze system capabilities, configured MCP tools, and connected plugins so
   // mid-turn changes cannot alter the active catalog. The catalog closes over
@@ -961,21 +962,18 @@ export async function prepareResolvedTurn(
   // resolution remains optional; configured MCP binding resolution fails closed.
   let systemTools: readonly RuntimeTool[] = [];
   let configuredTools: readonly RuntimeTool[] = [];
-  let mcpNamespaces: readonly RuntimeMcpNamespace[] = [];
+  let discoveredNamespaces: readonly RuntimeMcpNamespace[] = [];
   let skillTools: readonly RuntimeTool[] = [];
-  let pluginGuides: TurnPlan['pluginGuides'] = [];
+  let discoveredGuides: TurnPlan['pluginGuides'] = [];
   let skills: TurnSkillPlan = EMPTY_TURN_SKILL_PLAN;
   let systemCapabilitiesAll = false;
   let mcpCapabilitiesAll = false;
   const failedMcpServerIds = new Set<string>();
   const toolDiscoveryWarnings: string[] = [];
-  // A multi-model answer runs beside others, so it never loads Skills or plugin workflows.
-  // Read-only delegated subagents may still read bound Skills and read-only plugin tools.
-  const canUseSkills = canUseTools && (!scope.readOnlyTools || scope.delegated === true);
   let receipts: ReturnType<typeof latestSkillActivations> = [];
-  if (canUseTools) {
+  if (policy.canUseStandardTools) {
     // Read prior Skill receipts only when this turn can use tools and Skills.
-    if (dependencies.skills && canUseSkills) {
+    if (dependencies.skills && policy.canUseSkills) {
       const [inheritedActivations, ownActivations] = await Promise.all([
         forkOrigin
           ? raceAbort(
@@ -1042,11 +1040,11 @@ export async function prepareResolvedTurn(
           signal,
         );
         configuredTools = configured.tools;
-        mcpNamespaces = configured.mcpNamespaces ?? [];
+        discoveredNamespaces = configured.mcpNamespaces ?? [];
         for (const serverId of configured.unavailableServerIds ?? []) {
           failedMcpServerIds.add(serverId);
         }
-        if (canUseSkills) pluginGuides = configured.pluginGuides;
+        if (policy.canUseSkills) discoveredGuides = configured.pluginGuides;
       } catch (error) {
         signal.throwIfAborted();
         if (!scope.recovering) {
@@ -1061,7 +1059,7 @@ export async function prepareResolvedTurn(
     };
     await Promise.all([resolveSystemTools(), resolveConfiguredTools()]);
   }
-  if (canUseSkills) {
+  if (policy.canUseSkills) {
     const inheritedSkillIds = [
       ...new Set([...(scope.inheritedSkillIds ?? []), ...(inherited?.inheritedSkillIds ?? [])]),
     ];
@@ -1182,11 +1180,7 @@ export async function prepareResolvedTurn(
       ];
     }
   }
-  if (
-    agent.mode === 'minimal' &&
-    runtime.descriptor.capabilities.tools &&
-    modelPreflight.supportsTools
-  ) {
+  if (policy.canUseMinimalWebTools) {
     try {
       systemTools = await raceAbort(
         dependencies.systemCapabilities.getWebTools?.({ model: agent.model, resources }) ?? [],
@@ -1198,41 +1192,15 @@ export async function prepareResolvedTurn(
       logger.warn('Failed to resolve web capabilities; continuing without them', error as Error);
     }
   }
-  let tools = applyAgentToolApprovalMode(
-    [...systemTools, ...configuredTools, ...skillTools],
+  let { tools, pluginGuides, mcpNamespaces } = selectTurnTools(
+    {
+      tools: [...systemTools, ...configuredTools, ...skillTools],
+      pluginGuides: discoveredGuides,
+      mcpNamespaces: discoveredNamespaces,
+    },
     agent.toolApprovalMode,
+    scope,
   );
-  if (scope.delegated) {
-    tools = tools.filter(
-      (tool) =>
-        tool.ref.source !== 'builtin' || isDelegatableBuiltInCapability(tool.ref.capabilityId),
-    );
-  }
-  // Parallel answers run side by side, so they only use tools declared read-only. Connected
-  // reads keep the Agent's approval mode; a built-in read that still asks after it is a consent,
-  // such as location or health data, and stays out. SSH is scoped to a single-model chat.
-  // Delegated read-only subagents also keep read-only Skills, plugin workflows, and pure compute.
-  if (scope.readOnlyTools && scope.delegated) {
-    tools = tools.filter(
-      (tool) =>
-        tool.effect === 'read' ||
-        (tool.ref.source === 'builtin' && tool.ref.capabilityId === RUN_JS_TOOL_NAME),
-    );
-    const survivingMcpServers = new Set(
-      tools.flatMap((tool) => (tool.ref.source === 'mcp' ? [tool.ref.serverId] : [])),
-    );
-    pluginGuides = pluginGuides.filter((guide) => survivingMcpServers.has(guide.serverId));
-    mcpNamespaces = mcpNamespaces.filter((namespace) =>
-      survivingMcpServers.has(namespace.serverId),
-    );
-  } else if (scope.readOnlyTools) {
-    tools = tools.filter(
-      (tool) =>
-        tool.effect === 'read' &&
-        (tool.ref.source !== 'builtin' ||
-          (tool.approval === 'auto' && !tool.ref.capabilityId.startsWith('ssh_'))),
-    );
-  }
   let workflowInstructions: TurnPlan['workflowInstructions'] = [];
   if (pluginGuides.length > 0) {
     const workflows = getPluginWorkflows(pluginGuides);
@@ -1268,14 +1236,7 @@ export async function prepareResolvedTurn(
   const resolvedWebTools = runtime.descriptor.capabilities.tools
     ? await raceAbort(Promise.resolve(dependencies.webTools?.()), signal)
     : undefined;
-  const webTools =
-    resolvedWebTools && agent.mode === 'pure'
-      ? {
-          modelTools: resolvedWebTools.modelTools,
-          clientSearchAvailable: false,
-          clientFetchAvailable: false,
-        }
-      : resolvedWebTools;
+  const webTools = resolveTurnWebTools(agent.mode, resolvedWebTools);
   const inferenceSnapshot = createAgentInferenceSnapshot({
     model: await resolveTurnInferenceModel(dependencies, agent.model, signal),
     options: agent.options,
@@ -1323,7 +1284,7 @@ export async function prepareResolvedTurn(
     ...(delegatedFiles.length ? { authorizedFileEntryIds: delegatedFiles } : {}),
     ...(inheritedForkFiles.length ? { inheritedFileEntryIds: inheritedForkFiles } : {}),
     ...(sharedFiles.length ? { sharedFiles } : {}),
-    ...(canUseTools && !scope.readOnlyTools && !scope.delegated ? { subagents: true } : {}),
+    ...(policy.canUseSubagents ? { subagents: true } : {}),
     resources,
     runtimeContextCheckpoint,
     ...(contextTokensStale ? { contextTokensStale: true } : {}),
@@ -1734,25 +1695,4 @@ function applyTurnOverrides(
     ...(input.modelId ? { model: parseUniqueModelId(input.modelId) } : {}),
     options,
   };
-}
-
-/**
- * Applies only the Agent's interactive approval preference; the value-level
- * rule lives in the shared policy module next to the MCP approval floor.
- * Choosing auto means the user does not want the turn to stop for them, so it
- * also withholds the question tool: the model asks in its reply instead.
- */
-function applyAgentToolApprovalMode(
-  tools: readonly RuntimeTool[],
-  mode: AgentDefinition['toolApprovalMode'],
-): RuntimeTool[] {
-  return tools.flatMap((tool) => {
-    if (mode === 'auto' && isAskUserQuestionTool(tool)) return [];
-    const approval = applyToolApprovalMode(tool.approval, mode, tool.autoApprovalEligible ?? true);
-    return [approval === tool.approval ? tool : { ...tool, approval }];
-  });
-}
-
-function isAskUserQuestionTool({ ref }: RuntimeTool): boolean {
-  return ref.source === 'builtin' && ref.capabilityId === ASK_USER_QUESTION_TOOL_NAME;
 }
