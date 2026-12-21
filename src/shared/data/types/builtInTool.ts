@@ -28,10 +28,7 @@ import {
 
 export type BuiltInToolPromptRole = 'citableWeb' | 'office' | 'managedFile';
 
-export type BuiltInToolCapabilityId = keyof typeof BUILT_IN_TOOL_CATALOG;
-
-export type BuiltInToolDescriptor = {
-  capabilityId: BuiltInToolCapabilityId;
+type BuiltInToolSpec = {
   /** Application-owned approval policy shared by every Agent. */
   defaultApproval: AgentToolApproval;
   /**
@@ -62,8 +59,6 @@ export type BuiltInToolDescriptor = {
   /** Host system prompt groups derived from this tool's presence in the active snapshot. */
   promptRoles?: readonly BuiltInToolPromptRole[];
 };
-
-type BuiltInToolSpec = Omit<BuiltInToolDescriptor, 'capabilityId'>;
 
 const DEFAULTS = {
   autoApprovalEligible: true,
@@ -258,6 +253,12 @@ export const BUILT_IN_TOOL_CATALOG = {
   mcp_create_server: spec('ask', { autoApprovalEligible: false, delegatable: false }),
   mcp_update_server: spec('ask', { autoApprovalEligible: false, delegatable: false }),
 } as const satisfies Record<string, BuiltInToolSpec>;
+
+export type BuiltInToolCapabilityId = keyof typeof BUILT_IN_TOOL_CATALOG;
+
+export type BuiltInToolDescriptor = BuiltInToolSpec & {
+  capabilityId: BuiltInToolCapabilityId;
+};
 
 export const BUILT_IN_TOOL_CAPABILITY_IDS = Object.keys(
   BUILT_IN_TOOL_CATALOG,

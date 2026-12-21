@@ -158,24 +158,27 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
   {
     id: 'writeFile',
     capabilities: ['write_file'],
-    create: (ctx) => [
-      createWriteFileTool(
-        fileContent,
-        ctx.fileAccess,
-        ctx.sessionId && ctx.resolveUsageAttribution
-          ? createFilePartHandler(() => {
-              const message = ctx.resolveUsageAttribution?.().messageRef;
-              return message?.kind === 'agent-session' && ctx.sessionId
-                ? {
-                    sessionId: ctx.sessionId,
-                    messageId: message.id,
-                    workspaceFolderId: ctx.fileAccess.folderId,
-                  }
-                : undefined;
-            })
-          : undefined,
-      ),
-    ],
+    create: (ctx) => {
+      const { resolveUsageAttribution, sessionId } = ctx;
+      return [
+        createWriteFileTool(
+          fileContent,
+          ctx.fileAccess,
+          sessionId && resolveUsageAttribution
+            ? createFilePartHandler(() => {
+                const message = resolveUsageAttribution().messageRef;
+                return message?.kind === 'agent-session'
+                  ? {
+                      sessionId,
+                      messageId: message.id,
+                      workspaceFolderId: ctx.fileAccess.folderId,
+                    }
+                  : undefined;
+              })
+            : undefined,
+        ),
+      ];
+    },
   },
   {
     id: 'transcribeAudio',
