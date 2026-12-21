@@ -5,7 +5,7 @@ import {
   type CitationSource,
   collectScopedSourceUrlCitations,
 } from '@/frontend/utils/messageCitations';
-import type { TextReferenceField } from '@/shared/contracts/agent';
+import { TEXT_REFERENCE_FIELD_NAMES, type TextReferenceField } from '@/shared/contracts/agent';
 import type {
   RemoteAttachment,
   RemoteAgentSource,
@@ -62,11 +62,16 @@ export const REMOTE_INPUT_POLICY = {
   modelSelection: false,
   textLimit: { unit: 'utf16-units' as const, value: 32768 },
 };
-const REMOTE_UNSUPPORTED_TEXT_REFERENCE_FIELDS = [
-  'pluginReferences',
-  'selectionReferences',
-  'sshReferences',
-] as const satisfies readonly TextReferenceField[];
+const REMOTE_TEXT_REFERENCE_POLICY = {
+  pluginReferences: 'reject',
+  skillReferences: 'allow',
+  selectionReferences: 'reject',
+  sshReferences: 'reject',
+} as const satisfies Record<TextReferenceField, 'allow' | 'reject'>;
+
+const REMOTE_UNSUPPORTED_TEXT_REFERENCE_FIELDS = TEXT_REFERENCE_FIELD_NAMES.filter(
+  (field) => REMOTE_TEXT_REFERENCE_POLICY[field] === 'reject',
+);
 
 export function remoteInput(input: ConversationInput): {
   text: string;

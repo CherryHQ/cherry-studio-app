@@ -21,7 +21,7 @@ import { SkillToolPart } from './SkillToolPart';
 import { SshToolPart } from './SshToolPart';
 import { SubagentToolPart } from './SubagentToolPart';
 import {
-  getToolName,
+  getBuiltInToolLookupName,
   isDesktopDispatchToolPart,
   isGeneratingImageToolPart,
   isProviderWebSearchToolPart,
@@ -49,7 +49,8 @@ export function ToolPartRenderer({
 
   if (isDesktopDispatchToolPart(part)) return <DesktopTaskPipPart part={part} />;
 
-  const presentation = getBuiltInToolPresentation(getToolName(part));
+  const lookupName = getBuiltInToolLookupName(part);
+  const presentation = lookupName ? getBuiltInToolPresentation(lookupName) : undefined;
   if (presentation?.renderer === 'skill') return <SkillToolPart {...detailProps} />;
   if (isProviderWebSearchToolPart(part)) {
     return null;

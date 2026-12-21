@@ -23,42 +23,33 @@ export const TEXT_REFERENCE_FIELD_NAMES = Object.keys(
   TEXT_REFERENCE_SCHEMAS,
 ) as readonly TextReferenceField[];
 
-export type TextReferenceValue =
-  | PluginTextReference
-  | SkillTextReference
-  | SelectionTextReference
-  | SshTextReference;
+export type TextReferenceValueByField = {
+  [K in TextReferenceField]: z.infer<(typeof TEXT_REFERENCE_SCHEMAS)[K]>;
+};
+
+export type TextReferenceValue = TextReferenceValueByField[TextReferenceField];
 
 export const textReferenceFields = {
-  pluginReferences: z.array(PluginTextReferenceSchema).optional(),
-  skillReferences: z.array(SkillTextReferenceSchema).optional(),
-  selectionReferences: z.array(SelectionTextReferenceSchema).optional(),
-  sshReferences: z.array(SshTextReferenceSchema).optional(),
+  pluginReferences: z.array(TEXT_REFERENCE_SCHEMAS.pluginReferences).optional(),
+  skillReferences: z.array(TEXT_REFERENCE_SCHEMAS.skillReferences).optional(),
+  selectionReferences: z.array(TEXT_REFERENCE_SCHEMAS.selectionReferences).optional(),
+  sshReferences: z.array(TEXT_REFERENCE_SCHEMAS.sshReferences).optional(),
+} satisfies {
+  [K in TextReferenceField]: z.ZodOptional<z.ZodArray<(typeof TEXT_REFERENCE_SCHEMAS)[K]>>;
 };
 
 export type TextReferenceFields = {
-  pluginReferences?: PluginTextReference[];
-  skillReferences?: SkillTextReference[];
-  selectionReferences?: SelectionTextReference[];
-  sshReferences?: SshTextReference[];
+  [K in TextReferenceField]?: TextReferenceValueByField[K][];
 };
 
 export function collectTextReferences(fields: TextReferenceFields): TextReferenceValue[] {
-  return [
-    ...(fields.pluginReferences ?? []),
-    ...(fields.skillReferences ?? []),
-    ...(fields.selectionReferences ?? []),
-    ...(fields.sshReferences ?? []),
-  ];
+  return TEXT_REFERENCE_FIELD_NAMES.flatMap(
+    (field): readonly TextReferenceValue[] => fields[field] ?? [],
+  );
 }
 
 export function hasTextReferences(fields: TextReferenceFields): boolean {
-  return Boolean(
-    fields.pluginReferences?.length ||
-    fields.skillReferences?.length ||
-    fields.selectionReferences?.length ||
-    fields.sshReferences?.length,
-  );
+  return TEXT_REFERENCE_FIELD_NAMES.some((field) => Boolean(fields[field]?.length));
 }
 
 export function pickTextReferenceFields(
@@ -67,20 +58,11 @@ export function pickTextReferenceFields(
 ): TextReferenceFields {
   const omitEmpty = options?.omitEmpty ?? false;
   const result: TextReferenceFields = {};
-  if (fields.pluginReferences !== undefined && (!omitEmpty || fields.pluginReferences.length > 0)) {
-    result.pluginReferences = fields.pluginReferences;
-  }
-  if (fields.skillReferences !== undefined && (!omitEmpty || fields.skillReferences.length > 0)) {
-    result.skillReferences = fields.skillReferences;
-  }
-  if (
-    fields.selectionReferences !== undefined &&
-    (!omitEmpty || fields.selectionReferences.length > 0)
-  ) {
-    result.selectionReferences = fields.selectionReferences;
-  }
-  if (fields.sshReferences !== undefined && (!omitEmpty || fields.sshReferences.length > 0)) {
-    result.sshReferences = fields.sshReferences;
+  for (const field of TEXT_REFERENCE_FIELD_NAMES) {
+    const value = fields[field];
+    if (value !== undefined && (!omitEmpty || value.length > 0)) {
+      Object.assign(result, { [field]: value });
+    }
   }
   return result;
 }
@@ -108,14 +90,10 @@ export function hasValidTextReferenceRanges(
 }
 
 export function parseTextReferenceValue(value: unknown): TextReferenceValue | undefined {
-  const plugin = PluginTextReferenceSchema.safeParse(value);
-  if (plugin.success) return plugin.data;
-  const skill = SkillTextReferenceSchema.safeParse(value);
-  if (skill.success) return skill.data;
-  const selection = SelectionTextReferenceSchema.safeParse(value);
-  if (selection.success) return selection.data;
-  const ssh = SshTextReferenceSchema.safeParse(value);
-  if (ssh.success) return ssh.data;
+  for (const field of TEXT_REFERENCE_FIELD_NAMES) {
+    const parsed = TEXT_REFERENCE_SCHEMAS[field].safeParse(value);
+    if (parsed.success) return parsed.data;
+  }
   return undefined;
 }
 

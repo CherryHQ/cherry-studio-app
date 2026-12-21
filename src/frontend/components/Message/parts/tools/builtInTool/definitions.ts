@@ -102,7 +102,6 @@ export const builtInToolIconNames = {
 
 export type BuiltInToolRendererKind =
   | 'agentMutation'
-  | 'desktopDispatch'
   | 'editFile'
   | 'generateImage'
   | 'generic'
@@ -112,7 +111,6 @@ export type BuiltInToolRendererKind =
   | 'sshExecute'
   | 'transcribeAudio'
   | 'userQuestion'
-  | 'webSearch'
   | 'writeFile';
 
 export type BuiltInToolPlacementRule =
@@ -131,13 +129,11 @@ export type BuiltInToolPresentation = {
 const BUILT_IN_TOOL_SPECIAL_PRESENTATIONS: Partial<
   Record<BuiltInToolTitleName, Partial<Omit<BuiltInToolPresentation, 'icon'>>>
 > = {
-  desktop_dispatch_task: { renderer: 'desktopDispatch', placement: 'dispatchesOnOutput' },
+  desktop_dispatch_task: { placement: 'dispatchesOnOutput' },
   load_skill: { renderer: 'skill' },
   find_skills: { renderer: 'skill' },
   install_skill: { renderer: 'skill' },
   adapt_skill: { renderer: 'skill', placement: 'bodyOnOutput' },
-  web_search: { renderer: 'webSearch' },
-  web_fetch: { renderer: 'webSearch' },
   write_file: { renderer: 'writeFile' },
   edit_file: { renderer: 'editFile' },
   read_file: { renderer: 'readFile' },
