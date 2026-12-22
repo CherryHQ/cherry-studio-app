@@ -85,7 +85,12 @@ function AndroidLiquidGlassSurfaceFrame({
   const { backgroundColor: resolvedTint } = useResolveClassNames(tintClassName ?? 'bg-card');
   const { backgroundColor: resolvedSpecular } = useResolveClassNames('bg-constant-white');
   const shape = getShapeStyle(cornerRadius);
-  const frameStyle = useMemo(() => (style ? [shape, style] : shape), [shape, style]);
+  // The native view draws the sampled pixels over its background. Keep the theme fill
+  // underneath while a window has no host or its first recording is still pending.
+  const frameStyle = useMemo(
+    () => [shape, { backgroundColor: resolvedTint }, style],
+    [shape, resolvedTint, style],
+  );
   const NativeGlassSurface = LiquidGlassSurfaceView!;
 
   return (

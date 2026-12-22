@@ -44,10 +44,23 @@ export function LiquidBackdropScope({ backdropId, children }: LiquidBackdropScop
  * Clears overlay sampling context for children mounted *inside* `ProgressiveBlur.Target`,
  * structurally preventing self-sampling recursion on Android `RenderNode` hosts.
  */
-export function LiquidBackdropTargetBoundary({ children }: PropsWithChildren) {
+export function LiquidBackdropTargetBoundary({ backdropId, children }: LiquidBackdropScopeProps) {
+  const scopeId = use(LiquidScopeBackdropContext);
   return (
-    <LiquidInsideTargetContext value={true}>
-      <LiquidOverlayBackdropContext value={undefined}>{children}</LiquidOverlayBackdropContext>
+    <LiquidScopeBackdropContext value={backdropId ?? scopeId}>
+      <LiquidInsideTargetContext value={true}>
+        <LiquidOverlayBackdropContext value={undefined}>{children}</LiquidOverlayBackdropContext>
+      </LiquidInsideTargetContext>
+    </LiquidScopeBackdropContext>
+  );
+}
+
+/** A separate native window is outside the recorded subtree even when its trigger is inside it. */
+export function LiquidBackdropWindowBoundary({ children }: PropsWithChildren) {
+  const backdropId = use(LiquidScopeBackdropContext);
+  return (
+    <LiquidInsideTargetContext value={false}>
+      <LiquidOverlayBackdropContext value={backdropId}>{children}</LiquidOverlayBackdropContext>
     </LiquidInsideTargetContext>
   );
 }

@@ -23,6 +23,7 @@ import {
 import { OverKeyboardView } from 'react-native-keyboard-controller';
 
 import { useModalSupportedOrientations } from '../../layout/screen-orientation';
+import { LiquidBackdropWindowBoundary } from '../../utils/liquid-backdrop-context';
 import { useNavigationOverlay } from '../portal/overlay-navigation';
 import { focusMenuTarget } from './menu-focus';
 import { MenuInteraction, type MenuInteractionValue } from './menu-interaction';
@@ -217,7 +218,11 @@ function KeyboardMenuOverlayHost({
     return () => subscription.remove();
   }, [onRequestClose, visible]);
 
-  return <OverKeyboardView visible={visible}>{children}</OverKeyboardView>;
+  return (
+    <OverKeyboardView visible={visible}>
+      <LiquidBackdropWindowBoundary>{children}</LiquidBackdropWindowBoundary>
+    </OverKeyboardView>
+  );
 }
 
 const styles = StyleSheet.create({ root: { flex: 1 } });
