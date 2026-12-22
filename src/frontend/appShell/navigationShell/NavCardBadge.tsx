@@ -5,6 +5,7 @@ import { NavIcon } from './NavIcon';
 
 const moduleTones = {
   skills: 'green',
+  miniApps: 'indigo',
   drawings: 'amber',
   files: 'teal',
   mcp: 'indigo',

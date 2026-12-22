@@ -1,4 +1,6 @@
 import type { LucideIconComponent } from '@cherrystudio/app-icons';
+import BoxIcon from '@cherrystudio/app-icons/icons/box';
+import BoxesIcon from '@cherrystudio/app-icons/icons/boxes';
 import NavAgentsIcon from '@cherrystudio/app-icons/icons/nav-agents';
 import NavAgentsFilledIcon from '@cherrystudio/app-icons/icons/nav-agents-filled';
 import NavChatIcon from '@cherrystudio/app-icons/icons/nav-chat';
@@ -23,10 +25,12 @@ import NavSshIcon from '@cherrystudio/app-icons/icons/nav-ssh';
 import NavSshFilledIcon from '@cherrystudio/app-icons/icons/nav-ssh-filled';
 import NavToolsIcon from '@cherrystudio/app-icons/icons/nav-tools';
 import NavToolsFilledIcon from '@cherrystudio/app-icons/icons/nav-tools-filled';
-import type { DockIconProps } from '@cherrystudio/ui/components';
+import { NavigationDock, type DockIconProps } from '@cherrystudio/ui/components';
 import type { ReactElement } from 'react';
 
-import type { NavTabId } from './navRouteManifest';
+import { isMiniAppDockTabId } from '@/shared/data/preference/preferenceSchema';
+
+import type { NavTabId, StaticNavTabId } from './navRouteManifest';
 
 type DualStateIconEntry = {
   filled: LucideIconComponent;
@@ -38,6 +42,7 @@ const NAV_ICON_BY_TAB = {
   agents: { filled: NavAgentsFilledIcon, outline: NavAgentsIcon },
   more: { filled: NavMoreFilledIcon, outline: NavMoreIcon },
   skills: { filled: NavSkillsFilledIcon, outline: NavSkillsIcon },
+  miniApps: { filled: BoxesIcon, outline: BoxIcon },
   agentMarket: { filled: NavMarketplaceFilledIcon, outline: NavMarketplaceIcon },
   drawings: { filled: NavDrawingsFilledIcon, outline: NavDrawingsIcon },
   files: { filled: NavFilesFilledIcon, outline: NavFilesIcon },
@@ -46,10 +51,22 @@ const NAV_ICON_BY_TAB = {
   builtinTools: { filled: NavToolsFilledIcon, outline: NavToolsIcon },
   devices: { filled: NavDevicesFilledIcon, outline: NavDevicesIcon },
   ssh: { filled: NavSshFilledIcon, outline: NavSshIcon },
-} as const satisfies Record<NavTabId, DualStateIconEntry>;
+} as const satisfies Record<StaticNavTabId, DualStateIconEntry>;
 
 /** Route identity selects the artwork. The dock supplies all rendering parameters. */
-export function NavIcon({ id, filled, ...props }: DockIconProps & { id: NavTabId }): ReactElement {
+export function NavIcon({
+  id,
+  filled,
+  miniAppIconUri,
+  ...props
+}: DockIconProps & { id: NavTabId; miniAppIconUri?: string | null }): ReactElement {
+  if (isMiniAppDockTabId(id)) {
+    if (miniAppIconUri) {
+      return <NavigationDock.ImageIcon size={props.size} uri={miniAppIconUri} />;
+    }
+    const FallbackIcon = filled ? BoxesIcon : BoxIcon;
+    return <FallbackIcon {...props} />;
+  }
   const entry = NAV_ICON_BY_TAB[id];
   const Icon = filled ? entry.filled : entry.outline;
   return <Icon {...props} />;

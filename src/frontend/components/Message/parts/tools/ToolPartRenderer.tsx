@@ -2,6 +2,7 @@ import type { ParamValues } from '@cherrystudio/provider-registry';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { use } from 'react';
 
+import { MiniAppPackToolPart } from '@/frontend/components/MiniApp';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 import { imageParamsAspectRatio } from '@/shared/utils/imageGenerationParams';
 
@@ -87,6 +88,8 @@ export function ToolPartRenderer({
           <FileToolContent messageId={messageId} part={part} />
         </ContentStack>
       );
+    case 'miniAppPack':
+      return <MiniAppPackToolPart part={part} />;
     case 'readFile':
       return <ReadFileToolPart {...detailProps} />;
     case 'transcribeAudio':

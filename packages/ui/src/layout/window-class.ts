@@ -21,9 +21,12 @@ export const windowRegionWidths = {
 // The left column is widest when it holds files, so a window that fits files beside a conversation
 // also fits the narrower sidebar there.
 const WIDE_MIN_WIDTH = windowRegionWidths.filePaneMin + windowRegionWidths.conversationMin;
+const COMPACT_MAX_HEIGHT = 500;
 
 type WindowClassInput = {
   width: number;
+  /** Compact heights (such as phone landscape) stay compact even on wide displays. */
+  height?: number;
   /** Leading and trailing safe areas are independent; foldables do not keep them equal. */
   insetLeft: number;
   insetRight: number;
@@ -33,10 +36,12 @@ type WindowClassInput = {
 
 export function resolveWindowClass({
   width,
+  height,
   insetLeft,
   insetRight,
   textScale,
 }: WindowClassInput): WindowClass {
+  if (height !== undefined && height < COMPACT_MAX_HEIGHT) return 'compact';
   const availableWidth = (width - insetLeft - insetRight) / Math.max(1, textScale);
 
   return availableWidth >= WIDE_MIN_WIDTH ? 'wide' : 'compact';

@@ -36,4 +36,17 @@ describe('SurfaceStatusBar', () => {
     });
     expect(renderer!.root.findByType('StatusBar' as never).props.style).toBe('light');
   });
+
+  it('defaults hidden to false and forwards hidden={true} to StatusBar', () => {
+    mockTheme = 'light';
+    act(() => {
+      renderer = create(<SurfaceStatusBar />);
+    });
+    expect(renderer!.root.findByType('StatusBar' as never).props.hidden).toBe(false);
+
+    act(() => {
+      renderer!.update(<SurfaceStatusBar hidden />);
+    });
+    expect(renderer!.root.findByType('StatusBar' as never).props.hidden).toBe(true);
+  });
 });

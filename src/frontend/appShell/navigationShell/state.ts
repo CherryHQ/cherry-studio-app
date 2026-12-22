@@ -17,7 +17,7 @@ import {
   useRef,
 } from 'react';
 
-import type { NavigationPinTabId } from '@/shared/data/preference/preferenceSchema';
+import type { NavigationDockPinId } from '@/shared/data/preference/preferenceSchema';
 
 import type { NavDestinationId, NavTabId } from './dockTabs';
 import type { NavigationShellMode } from './shellMode';
@@ -72,7 +72,7 @@ export {
 export type { SidebarNavDestination } from './navRouteManifest';
 
 export type NavPinPopoverState = {
-  id: NavigationPinTabId;
+  id: NavigationDockPinId;
   source: 'dock' | 'more';
   x: number;
   y: number;
@@ -80,12 +80,12 @@ export type NavPinPopoverState = {
 
 /** Discrete drag metadata kept in React state; continuous coordinates live in SharedValues. */
 export type NavDragState = NavDragMetrics & {
-  id: NavigationPinTabId;
+  id: NavigationDockPinId;
   source: 'dock' | 'more';
 };
 
-export type NavDragLayout = DockDragLayout<NavigationPinTabId>;
-type NavigationShellDragController = DockDragController<NavigationPinTabId>;
+export type NavDragLayout = DockDragLayout<NavigationDockPinId>;
+type NavigationShellDragController = DockDragController<NavigationDockPinId>;
 export const NavigationShellDragContext = createContext<NavigationShellDragController | null>(null);
 
 export type NavigationNavigateOptions = {
@@ -111,7 +111,7 @@ export type NavigationShellLayoutState = {
   isFileListCollapsed: boolean;
   isOnboardingBlocking: boolean;
   middleColumnWidth: number;
-  pinnedTabs: NavigationPinTabId[];
+  pinnedTabs: NavigationDockPinId[];
   restingDockClearance: number;
   restingDockHeight: number;
   shellMode: NavigationShellMode;
@@ -145,17 +145,17 @@ export type NavigationShellActions = {
   invokeLocalBackHandler: () => boolean;
   navigateToDestination: (id: NavDestinationId, options?: NavigationNavigateOptions) => void;
   openPinPopover: (popover: NavPinPopoverState) => void;
-  pinTabToDock: (id: NavigationPinTabId, insertIndex?: number) => boolean;
+  pinTabToDock: (id: NavigationDockPinId, insertIndex?: number) => boolean;
   registerDockRect: (rect: DockRect | null) => void;
   registerHideDock: () => () => void;
   registerLocalBackHandler: (handler: () => void) => () => void;
   registerMainNavigator: (handler: MainNavigatorHandler | null) => void;
-  reorderMiddleTab: (id: NavigationPinTabId, targetIndex: number) => void;
+  reorderMiddleTab: (id: NavigationDockPinId, targetIndex: number) => void;
   reportDockHeight: (height: number) => void;
   reportMiddleColumnWidth: (source: MiddleColumnSource, width: number) => void;
   setFileListCollapsed: (collapsed: boolean) => void;
   toggleFileListCollapsed: () => void;
-  unpinTabFromDock: (id: NavigationPinTabId) => boolean;
+  unpinTabFromDock: (id: NavigationDockPinId) => boolean;
 };
 
 export type NavigationShellInteraction = {

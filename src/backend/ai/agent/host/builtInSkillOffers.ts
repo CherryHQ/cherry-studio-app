@@ -5,6 +5,7 @@ import type { AgentInputPart } from '@/shared/contracts/agent';
 import { OFFICE_AUTHORING_TOOL_NAMES } from '@/shared/data/types/builtInToolNames';
 
 import type { RuntimeTool } from '../runtime';
+import { MINI_APP_PACK_TOOL_NAME } from '../tools/miniAppPackTool';
 import { WRITE_FILE_TOOL_NAME } from '../tools/writeFileTool';
 
 type BuiltInRuntimeTool = RuntimeTool & {
@@ -45,6 +46,12 @@ const BUILT_IN_SKILL_OFFERS = {
     matchesInput: mentionsHtml,
     purpose:
       'an explicitly requested standalone HTML file. Skip chat cards, code examples and explanations, or HTML used only as input.',
+  },
+  'cherry-miniapp': {
+    suggestOn: (tool) => tool.ref.capabilityId === MINI_APP_PACK_TOOL_NAME,
+    advertiseOn: (tool) => tool.ref.capabilityId === WRITE_FILE_TOOL_NAME,
+    purpose:
+      'an installable Cherry Studio MiniApp (.miniapp) package after the user explicitly asks for or chooses a MiniApp.',
   },
 } as const satisfies Record<BuiltInSkillName, BuiltInSkillOfferRule>;
 

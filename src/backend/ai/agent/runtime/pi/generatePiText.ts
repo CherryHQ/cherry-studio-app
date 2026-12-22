@@ -14,6 +14,7 @@ import {
 } from './piModelDiagnostics';
 import type { PiRuntimeDependencies } from './piModelTypes';
 import { positiveTokenCount } from './piOutputReservation';
+import { emptyAssistantMessage } from './piStreamEvents';
 
 const logger = loggerService.withContext('PiTextGeneration');
 
@@ -24,6 +25,7 @@ export async function generatePiText(
   {
     signal: callerSignal,
     onText,
+    onChunk,
     onUsage,
   }: Parameters<RuntimeTextGenerator['generateText']>[1] = {},
 ): ReturnType<RuntimeTextGenerator['generateText']> {
@@ -60,14 +62,28 @@ export async function generatePiText(
             : resolved.defaultThinkingLevel
           : effort;
     const requestedMaxTokens = positiveTokenCount(request.options.maxOutputTokens);
+    const now = Date.now();
+    const contextMessages = request.messages?.length
+      ? request.messages.map((message, index) => {
+          const timestamp = now + index;
+          if (message.role === 'assistant') {
+            return {
+              ...emptyAssistantMessage(resolved.model),
+              content: [{ type: 'text' as const, text: message.content }],
+              timestamp,
+            };
+          }
+          return { role: message.role, content: message.content, timestamp };
+        })
+      : [
+          { role: 'system' as const, content: request.instructions, timestamp: now },
+          { role: 'user' as const, content: request.text, timestamp: now + 1 },
+        ];
     const source = await raceAbort(
       resolved.streamFn(
         resolved.model,
         normalizeContext({
-          messages: [
-            { role: 'system', content: request.instructions, timestamp: Date.now() },
-            { role: 'user', content: request.text, timestamp: Date.now() },
-          ],
+          messages: contextMessages,
         }),
         {
           signal,
@@ -80,6 +96,7 @@ export async function generatePiText(
       signal,
     );
     let text = '';
+    let reasoningText = '';
     const events = measuredStream(
       protectPiDurableStream(source, resolved.model, secrets, signal),
       startedAt,
@@ -98,6 +115,10 @@ export async function generatePiText(
       if (event.type === 'text_delta' && resolved.shouldStream !== false) {
         text += event.delta;
         onText?.(text);
+        if (event.delta) onChunk?.({ delta: event.delta });
+      } else if (event.type === 'thinking_delta' && resolved.shouldStream !== false) {
+        reasoningText += event.delta;
+        if (event.delta) onChunk?.({ reasoningDelta: event.delta });
       }
       signal.throwIfAborted();
       if (event.type !== 'done' && event.type !== 'error') continue;
@@ -106,9 +127,26 @@ export async function generatePiText(
         .filter((part) => part.type === 'text')
         .map((part) => part.text)
         .join('');
+      const thinking = message.content
+        .filter((part) => part.type === 'thinking')
+        .map((part) => part.thinking)
+        .join('');
+      if (
+        event.type === 'done' &&
+        thinking &&
+        (resolved.shouldStream === false || !reasoningText)
+      ) {
+        reasoningText = thinking;
+        onChunk?.({ reasoningDelta: thinking });
+      }
       if (resolved.shouldStream === false ? event.type === 'done' : content !== text) {
+        const previous = text;
         text = content;
         onText?.(text);
+        if (event.type === 'done') {
+          const suffix = content.startsWith(previous) ? content.slice(previous.length) : content;
+          if (suffix) onChunk?.({ delta: suffix });
+        }
       }
       signal.throwIfAborted();
       if (event.type === 'error') {

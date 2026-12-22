@@ -4,17 +4,37 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 type StackAppearanceResult = ReturnType<typeof import('../stack-appearance').useStackAppearance>;
 
-function renderAppearance({ glass, os }: { glass: boolean; os: 'ios' | 'android' }) {
+function renderAppearance({
+  glass,
+  height = 844,
+  isPad = false,
+  os,
+  width = 390,
+}: {
+  glass: boolean;
+  height?: number;
+  isPad?: boolean;
+  os: 'ios' | 'android';
+  width?: number;
+}) {
   let result!: StackAppearanceResult;
 
   jest.isolateModules(() => {
     jest.doMock('react', () => outerReact);
     jest.doMock('react-native', () => ({
+      Dimensions: {
+        get: () => ({ width, height, scale: 3, fontScale: 1 }),
+      },
       Platform: {
         OS: os,
+        isPad,
         select: <T>(spec: Partial<Record<'ios' | 'android' | 'default', T>>) =>
           spec[os] ?? spec.default,
       },
+      useWindowDimensions: () => ({ width, height, scale: 3, fontScale: 1 }),
+    }));
+    jest.doMock('react-native-safe-area-context', () => ({
+      useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
     }));
     jest.doMock('uniwind', () => ({
       useUniwind: () => ({ theme: 'light' }),
@@ -127,7 +147,25 @@ describe('useStackAppearance', () => {
         headerBackVisible: false,
         headerShadowVisible: false,
         headerTintColor: '#111111',
+        orientation: 'portrait_up',
       });
+      expect(appearance.viewer.orientation).toBe('default');
     },
   );
+
+  it('leaves iPad unrestricted and explicitly unlocks Android tablets', () => {
+    const ipad = renderAppearance({
+      glass: true,
+      os: 'ios',
+      isPad: true,
+      width: 768,
+      height: 1024,
+    });
+    expect(ipad.root.orientation).toBeUndefined();
+    expect(ipad.viewer.orientation).toBeUndefined();
+
+    const tablet = renderAppearance({ glass: false, os: 'android', width: 800, height: 1280 });
+    expect(tablet.root.orientation).toBe('default');
+    expect(tablet.viewer.orientation).toBe('default');
+  });
 });
