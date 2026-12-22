@@ -1,4 +1,5 @@
 import type { AiFailureReason, AiFailureSnapshot } from '@/shared/contracts/aiFailure';
+import { PROVIDER_ACCOUNT_ERROR_CODES } from '@/shared/contracts/providerAccounts';
 
 import { readProviderErrorDiagnostics } from './providerDiagnostics';
 
@@ -109,6 +110,15 @@ const CODE_REASONS: Readonly<Partial<Record<string, AiFailureReason>>> = {
   model_not_supported: 'model_not_found',
   permission_denied: 'permission',
   payload_too_large: 'payload_too_large',
+  [PROVIDER_ACCOUNT_ERROR_CODES.authorization]: 'auth',
+  [PROVIDER_ACCOUNT_ERROR_CODES.callback]: 'auth',
+  [PROVIDER_ACCOUNT_ERROR_CODES.cancelled]: 'internal',
+  [PROVIDER_ACCOUNT_ERROR_CODES.configuration]: 'auth',
+  [PROVIDER_ACCOUNT_ERROR_CODES.network]: 'network',
+  [PROVIDER_ACCOUNT_ERROR_CODES['no-keys']]: 'auth',
+  [PROVIDER_ACCOUNT_ERROR_CODES.request]: 'provider_unavailable',
+  [PROVIDER_ACCOUNT_ERROR_CODES.storage]: 'internal',
+  [PROVIDER_ACCOUNT_ERROR_CODES.unsupported]: 'invalid_input',
   provider_unavailable: 'provider_unavailable',
   rate_limit_error: 'rate_limit',
   rate_limit_exceeded: 'rate_limit',

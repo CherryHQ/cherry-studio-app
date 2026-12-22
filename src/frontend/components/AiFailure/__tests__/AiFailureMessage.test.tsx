@@ -5,6 +5,10 @@ import { act, create } from 'react-test-renderer';
 
 import { loadLocaleCatalog } from '@/frontend/i18n/resources';
 import { CLOUD_PROVIDER_ID, CloudModelSchema, type CloudState } from '@/shared/contracts/cloud';
+import {
+  PROVIDER_ACCOUNT_ERROR_CODES,
+  type ProviderAccountErrorReason,
+} from '@/shared/contracts/providerAccounts';
 import { APP_LANGUAGES, DEFAULT_APP_LANGUAGE } from '@/shared/utils/languages';
 
 import { AiFailureMessage, AiFailureModelSwitchContext } from '../AiFailureMessage';
@@ -539,6 +543,72 @@ describe('AiFailureMessage', () => {
     const { title, message } = renderer.root.findByType('MessagePartError').props;
     expect(title).toBe(englishCatalog['chat.errorPart.reason.unknown']);
     expect(message).toBe(englishCatalog['chat.errorPart.message']);
+    act(() => renderer.unmount());
+  });
+
+  test.each([
+    ['authorization', 'auth', 'chat.errorPart.reason.auth'],
+    ['configuration', 'auth', 'chat.errorPart.reason.auth'],
+    ['network', 'network', 'chat.errorPart.reason.network'],
+    ['request', 'provider_unavailable', 'chat.errorPart.reason.providerUnavailable'],
+  ] as const)(
+    'shows localized provider account error copy for %s',
+    async (accountReason: ProviderAccountErrorReason, reasonCode, titleKey) => {
+      for (const language of [DEFAULT_APP_LANGUAGE, 'zh-CN'] as const) {
+        const catalog = loadLocaleCatalog(language);
+        const i18n = await createTestI18n(language, catalog);
+        let renderer!: ReturnType<typeof create>;
+        act(() => {
+          renderer = create(
+            <I18nextProvider i18n={i18n}>
+              <AiFailureMessage
+                data={{
+                  code: 'EXECUTION_FAILED',
+                  reasonCode,
+                  retryable: accountReason === 'network',
+                  source: {
+                    layer: 'provider',
+                    code: PROVIDER_ACCOUNT_ERROR_CODES[accountReason],
+                    name: 'ProviderAccountError',
+                  },
+                }}
+              />
+            </I18nextProvider>,
+          );
+        });
+        const { title, message } = renderer.root.findByType('MessagePartError').props;
+        expect(title).toBe(catalog[titleKey]);
+        expect(message).toBe(catalog[`settings.provider.account.errors.${accountReason}`]);
+        act(() => renderer.unmount());
+      }
+    },
+  );
+
+  test('does not claim sign-in was cancelled when a cancelled account error reaches chat', async () => {
+    const i18n = await createTestI18n(DEFAULT_APP_LANGUAGE, englishCatalog);
+    let renderer!: ReturnType<typeof create>;
+    act(() => {
+      renderer = create(
+        <I18nextProvider i18n={i18n}>
+          <AiFailureMessage
+            data={{
+              code: 'EXECUTION_FAILED',
+              reasonCode: 'internal',
+              retryable: false,
+              source: {
+                layer: 'provider',
+                code: PROVIDER_ACCOUNT_ERROR_CODES.cancelled,
+                name: 'ProviderAccountError',
+              },
+            }}
+          />
+        </I18nextProvider>,
+      );
+    });
+    const { title, message } = renderer.root.findByType('MessagePartError').props;
+    expect(title).toBe(englishCatalog['chat.errorPart.reason.internal']);
+    expect(message).toBe(englishCatalog['chat.errorPart.message']);
+    expect(message).not.toBe(englishCatalog['settings.provider.account.errors.cancelled']);
     act(() => renderer.unmount());
   });
 

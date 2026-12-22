@@ -37,11 +37,47 @@ export type ProviderAccountErrorReason =
   | 'storage'
   | 'no-keys';
 
+export const PROVIDER_ACCOUNT_ERROR_CODES = {
+  unsupported: 'provider_account_unsupported',
+  cancelled: 'provider_account_cancelled',
+  configuration: 'provider_account_configuration',
+  authorization: 'provider_account_authorization',
+  callback: 'provider_account_callback',
+  network: 'provider_account_network',
+  request: 'provider_account_request',
+  storage: 'provider_account_storage',
+  'no-keys': 'provider_account_no_keys',
+} as const satisfies Record<ProviderAccountErrorReason, string>;
+
+export type ProviderAccountErrorCode =
+  (typeof PROVIDER_ACCOUNT_ERROR_CODES)[ProviderAccountErrorReason];
+
 export class ProviderAccountError extends Error {
   constructor(readonly reason: ProviderAccountErrorReason) {
     super(`Provider account operation failed: ${reason}`);
     this.name = 'ProviderAccountError';
   }
+}
+
+export function isProviderAccountErrorReason(value: unknown): value is ProviderAccountErrorReason {
+  return typeof value === 'string' && Object.hasOwn(PROVIDER_ACCOUNT_ERROR_CODES, value);
+}
+
+/** Reads the structured reason from a live or normalized/serialized ProviderAccountError. */
+export function readProviderAccountErrorReason(
+  error: unknown,
+): ProviderAccountErrorReason | undefined {
+  if (error instanceof ProviderAccountError) return error.reason;
+  if (!error || typeof error !== 'object') return undefined;
+  const record = error as { name?: unknown; reason?: unknown };
+  return record.name === 'ProviderAccountError' && isProviderAccountErrorReason(record.reason)
+    ? record.reason
+    : undefined;
+}
+
+export function getProviderAccountErrorCode(error: unknown): ProviderAccountErrorCode | undefined {
+  const reason = readProviderAccountErrorReason(error);
+  return reason ? PROVIDER_ACCOUNT_ERROR_CODES[reason] : undefined;
 }
 
 export type ProviderAccountBalance = { amount: number; currency: string };

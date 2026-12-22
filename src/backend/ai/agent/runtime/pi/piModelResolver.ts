@@ -71,6 +71,7 @@ import { withPiApiKeyFallback } from './piApiKeyFallback';
 import { withPiDeepseekDsml } from './piDeepseekDsml';
 import { withPiDeepseekFiles } from './piDeepseekFiles';
 import { requirePiLanguageBinding, resolvePiLanguageBinding } from './piLanguageBinding';
+import { PiModelResolutionError } from './piModelError';
 import type { PiModelLimitSource, PiModelResolution, PiRuntimeDependencies } from './piModelTypes';
 import { assertPiNonStreamingSupported } from './piNonStreamingFetch';
 import {
@@ -118,18 +119,6 @@ const readPiResponsesPdf: ReadPiResponsesPdf = async (reference, maxLength, sign
 };
 
 type PiApiAdapter = ReturnType<typeof resolvePiApiAdapter>;
-
-class PiModelResolutionError extends Error {
-  readonly retryable = false;
-
-  constructor(
-    readonly code: string,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'PiModelResolutionError';
-  }
-}
 
 function usesAdaptiveAnthropicWire(profile: ReasoningWireProfile): boolean {
   if (profile.disabled) return false;

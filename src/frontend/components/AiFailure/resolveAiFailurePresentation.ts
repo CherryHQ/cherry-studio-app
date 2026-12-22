@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next';
 
 import type { AiFailureReason } from '@/shared/contracts/aiFailure';
+import { PROVIDER_ACCOUNT_ERROR_CODES } from '@/shared/contracts/providerAccounts';
 import { isAiProviderRequestRejected, isOversizedAiAttachment } from '@/shared/utils/aiFailure';
 
 import {
@@ -38,6 +39,13 @@ const AMD_MESSAGE_KEYS: Readonly<Record<string, string>> = {
   amd_credential_invalid: 'cloud.amd.checkStatus',
   amd_access_denied: 'cloud.amd.accessDenied',
 };
+
+const PROVIDER_ACCOUNT_MESSAGE_KEYS: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(PROVIDER_ACCOUNT_ERROR_CODES)
+    // A cancelled background refresh must not tell the user that interactive sign-in was cancelled.
+    .filter(([reason]) => reason !== 'cancelled')
+    .map(([reason, code]) => [code, `settings.provider.account.errors.${reason}`]),
+);
 
 type FailureFlags = {
   code: string | undefined;
@@ -133,6 +141,9 @@ export function resolveAiFailureMessage({
   if (flags.outputLengthLimit) return t('chat.errorPart.message.outputLengthLimit');
   if (flags.webLookupFailed) return t('chat.errorPart.message.webLookupFailed');
   if (code && Object.hasOwn(CLOUD_MESSAGE_KEYS, code)) return t(CLOUD_MESSAGE_KEYS[code]);
+  if (code && Object.hasOwn(PROVIDER_ACCOUNT_MESSAGE_KEYS, code)) {
+    return t(PROVIDER_ACCOUNT_MESSAGE_KEYS[code]);
+  }
 
   const context = data.context;
   const failureMessageKey = isOversizedAiAttachment({

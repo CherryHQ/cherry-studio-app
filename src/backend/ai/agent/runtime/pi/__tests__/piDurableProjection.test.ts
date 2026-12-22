@@ -7,6 +7,10 @@ import {
 
 import { normalizeAiError } from '@/backend/ai/normalizeAiError';
 import type { AiFailureReason } from '@/shared/contracts/aiFailure';
+import {
+  PROVIDER_ACCOUNT_ERROR_CODES,
+  ProviderAccountError,
+} from '@/shared/contracts/providerAccounts';
 
 import { buildAgentSystemPrompt } from '../../../host/agentSystemPrompt';
 import { projectDurableHostTurn } from '../../../host/durableHostProjection';
@@ -1375,6 +1379,64 @@ describe('Pi turn projection', () => {
       context: { statusCode: 503 },
     });
   });
+
+  test.each([
+    ['authorization', 'auth', false],
+    ['callback', 'auth', false],
+    ['no-keys', 'auth', false],
+    ['configuration', 'auth', false],
+    ['network', 'network', true],
+    ['request', 'provider_unavailable', false],
+    ['unsupported', 'invalid_input', false],
+    ['storage', 'internal', false],
+    ['cancelled', 'internal', false],
+  ] as const)(
+    'preserves ProviderAccountError(%s) reasonCode=%s retryable=%s across setup projection',
+    async (reason, expectedReasonCode, expectedRetryable) => {
+      const model: Model<Api> = {
+        api: 'openai-completions',
+        provider: 'kimi-coding',
+        id: 'k3.1-pro',
+        name: 'Kimi K3.1 Pro',
+        baseUrl: '',
+        contextWindow: 32768,
+        maxTokens: 4096,
+        input: ['text'],
+        reasoning: false,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      };
+      let terminal: AssistantMessage | undefined;
+      for await (const event of piDurableSetupError(model, new ProviderAccountError(reason), [])) {
+        if (event.type === 'error') terminal = event.error;
+      }
+      const turn = projectPiTurn({
+        lane: { sessionId: 'session', slot: 0 },
+        metadata,
+        record: {
+          id: 1,
+          type: 'input',
+          status: 'unanswered',
+          reason: 'model_error',
+          entry: 1,
+        } as unknown as SubmissionRecord,
+        entries: [
+          { id: 2, conversationId: 1, kind: 'pi.assistant', model: [terminal] },
+        ] as unknown as EntryRecord[],
+      });
+
+      expect(toAgentErrorView(turn.error!)).toMatchObject({
+        retryable: expectedRetryable,
+        failure: {
+          reasonCode: expectedReasonCode,
+          source: {
+            layer: 'provider',
+            code: PROVIDER_ACCOUNT_ERROR_CODES[reason],
+            name: 'ProviderAccountError',
+          },
+        },
+      });
+    },
+  );
 
   test.each([
     { api: 'cherry-image', statusCode: 403, retryable: false },

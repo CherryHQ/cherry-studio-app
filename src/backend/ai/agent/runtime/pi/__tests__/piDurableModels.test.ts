@@ -1,6 +1,12 @@
 import { ENDPOINT_TYPE } from '@cherrystudio/provider-registry';
 import type { Api, AssistantMessage, Message, Model, Models } from '@earendil-works/pi-ai';
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream';
+import { isRetryableAssistantError } from '@earendil-works/pi-ai/utils/retry';
+
+import {
+  PROVIDER_ACCOUNT_ERROR_CODES,
+  ProviderAccountError,
+} from '@/shared/contracts/providerAccounts';
 
 import { createTraceRecorder } from '../../../../observability/__tests__/_traceRecorder';
 import { toAgentErrorView } from '../../../host/runtimeProjection';
@@ -1188,6 +1194,40 @@ describe('Pi durable request diagnostics', () => {
       attributes: { 'error.stage': 'model_resolution', 'error.code': 'MODEL_UNAVAILABLE' },
     });
   });
+
+  test.each([
+    ['authorization', 'auth', false],
+    ['configuration', 'auth', false],
+    ['network', 'network', true],
+    ['request', 'provider_unavailable', false],
+  ] as const)(
+    'retains ProviderAccountError %s reason and category during model_resolution',
+    async (reason, category, retryable) => {
+      const { traces, records } = createTraceRecorder();
+      const bridge = setup(async () => traces.startTrace('pi.generate_content'));
+      bridge.resolveModel.mockRejectedValueOnce(new ProviderAccountError(reason));
+      await bridge.registerModel(reference);
+      const terminal = await bridge.models.completeSimple(bridge.getModel(reference)!, {
+        messages: [],
+      });
+      const expectedCode = PROVIDER_ACCOUNT_ERROR_CODES[reason];
+      expect(records.at(-1)).toMatchObject({
+        status: 'error',
+        attributes: {
+          'error.type': 'ProviderAccountError',
+          'error.stage': 'model_resolution',
+          'error.code': expectedCode,
+          'error.category': category,
+        },
+      });
+      expect(isRetryableAssistantError(terminal)).toBe(retryable);
+      expect(readPiTerminalError(terminal)).toMatchObject({
+        code: expectedCode,
+        name: 'ProviderAccountError',
+        retryable,
+      });
+    },
+  );
 
   test('records no failure facts when the request is cancelled before a stream exists', async () => {
     const { traces, records } = createTraceRecorder();

@@ -1264,6 +1264,33 @@ describe('Pi model resolver', () => {
     expect(mockResolveApiKey).not.toHaveBeenCalled();
   });
 
+  test('reports model_unavailable instead of account configuration when an OAuth model is not available', async () => {
+    const provider = makeProvider(
+      ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+      'https://api.kimi.com/coding/v1',
+      'openai',
+    );
+    provider.id = 'kimi-coding';
+    provider.authMethods = ['oauth'];
+    mockGetProviderById.mockResolvedValue(provider);
+    mockGetModelById.mockResolvedValue(
+      makeModel(ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS, { apiModelId: 'k3.1-pro' }),
+    );
+    resolver = createPiModelResolver({
+      resolveAuth: async () => ({
+        id: 'kimi-coding',
+        auth: { apiKey: 'kimi-access' },
+        availableModelIds: ['k3'],
+      }),
+    });
+    await expect(resolve(resolver)).rejects.toMatchObject({
+      code: 'model_unavailable',
+      name: 'PiModelResolutionError',
+      retryable: false,
+    });
+    expect(mockResolveApiKey).not.toHaveBeenCalled();
+  });
+
   test.each([
     { baseUrl: 'https://openrouter.ai/api', preset: undefined, enabled: true },
     { baseUrl: 'https://relay.example', preset: 'openrouter', enabled: false },

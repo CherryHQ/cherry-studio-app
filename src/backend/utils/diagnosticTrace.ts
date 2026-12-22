@@ -1,6 +1,7 @@
 import { AgentProtocolError } from '@/shared/contracts/agent';
 import { AiFailureReasonSchema } from '@/shared/contracts/aiFailure';
 import { PluginError } from '@/shared/contracts/plugins';
+import { getProviderAccountErrorCode } from '@/shared/contracts/providerAccounts';
 import type { TraceContext, TraceSpanStatus } from '@/shared/data/types/trace';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
 import { sanitizeDiagnosticSchemaIssue } from '@/shared/utils/diagnosticSchemaIssue';
@@ -184,12 +185,13 @@ export function traceErrorAttributes(error: unknown): TraceAttributes {
       context?.responseBody,
       origin === 'provider' ? source.message : undefined,
     );
+    const code =
+      typeof source.code === 'string' || typeof source.code === 'number'
+        ? source.code
+        : getProviderAccountErrorCode(error);
     return sanitizeTraceAttributes({
       'error.type': typeof name === 'string' ? name : undefined,
-      'error.code':
-        typeof source.code === 'string' || typeof source.code === 'number'
-          ? source.code
-          : undefined,
+      'error.code': code,
       'error.source.code': typeof failureSource?.code === 'string' ? failureSource.code : undefined,
       'error.provider.code': provider.providerCode,
       'error.provider.type': provider.providerType,

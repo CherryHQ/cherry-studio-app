@@ -9,6 +9,7 @@ import type { Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
 import type { SupportedPiApi } from './piApiAdapters';
+import { PiModelResolutionError } from './piModelError';
 import type { PiProviderAccountAdapter } from './PiProviderAccountAdapter';
 
 export type ResolvedPiOAuth = NonNullable<
@@ -36,9 +37,18 @@ async function catalog(id: PiOAuthProviderId): Promise<Record<string, PiModel<Su
 
 export async function resolveOAuthPiModel(auth: ResolvedPiOAuth, modelId: string) {
   if (auth.id === 'openrouter') return undefined;
+  if (auth.availableModelIds && !auth.availableModelIds.includes(modelId)) {
+    throw new PiModelResolutionError(
+      'model_unavailable',
+      'The selected model is unavailable for this provider account.',
+    );
+  }
   const model = (await catalog(auth.id))[modelId];
-  if (!model || (auth.availableModelIds && !auth.availableModelIds.includes(modelId))) {
-    throw new ProviderAccountError('configuration');
+  if (!model) {
+    throw new PiModelResolutionError(
+      'model_unavailable',
+      'The selected model is unavailable for this provider account.',
+    );
   }
   return model;
 }

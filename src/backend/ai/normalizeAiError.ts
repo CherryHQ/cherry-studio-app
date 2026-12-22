@@ -1,8 +1,14 @@
 import { type AiFailureInput, AiRequestStageSchema } from '@/shared/contracts/aiFailure';
+import {
+  PROVIDER_ACCOUNT_ERROR_CODES,
+  type ProviderAccountErrorReason,
+  readProviderAccountErrorReason,
+} from '@/shared/contracts/providerAccounts';
 
 const DEFAULT_EXECUTION_ERROR_MESSAGE = 'The model provider call failed.';
 const MAX_EXECUTION_ERROR_MESSAGE_CHARS = 4_000;
 const REDACTED_SECRET = '[REDACTED]';
+const RETRYABLE_ACCOUNT_REASONS: ReadonlySet<ProviderAccountErrorReason> = new Set(['network']);
 const RETRYABLE_PROVIDER_ERROR_CODES = new Set([
   'EAI_AGAIN',
   'ECONNREFUSED',
@@ -121,9 +127,14 @@ export function normalizeAiError(
           ? record.message
           : '';
   const message = sanitizeErrorText(rawMessage, secrets, MAX_EXECUTION_ERROR_MESSAGE_CHARS);
+  const accountReason = readProviderAccountErrorReason(error);
   // AI SDK APICallError retains the parsed provider error under data.error.
   const providerError = errorRecord(errorRecord(record?.data)?.error);
-  const codeValue = typeof record?.code === 'string' ? record.code : providerError?.code;
+  const codeValue =
+    typeof record?.code === 'string'
+      ? record.code
+      : (providerError?.code ??
+        (accountReason ? PROVIDER_ACCOUNT_ERROR_CODES[accountReason] : undefined));
   const code =
     typeof codeValue === 'string'
       ? sanitizeErrorText(codeValue, secrets, 128) || 'runtime_error'
@@ -164,7 +175,10 @@ export function normalizeAiError(
   const retryable =
     stage === 'download' || stage === 'poll'
       ? false
-      : (explicitRetryable ?? isRetryableProviderFailure(code, message, statusCode));
+      : (explicitRetryable ??
+        (accountReason !== undefined
+          ? RETRYABLE_ACCOUNT_REASONS.has(accountReason)
+          : isRetryableProviderFailure(code, message, statusCode)));
 
   return {
     code,

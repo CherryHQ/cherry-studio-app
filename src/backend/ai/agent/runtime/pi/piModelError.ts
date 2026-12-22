@@ -5,6 +5,18 @@ import { normalizeAiError } from '@/backend/ai/normalizeAiError';
 import type { RuntimeError } from '../types';
 import { isPiNonStreamingError } from './piNonStreamingFetch';
 
+export class PiModelResolutionError extends Error {
+  readonly retryable = false;
+
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'PiModelResolutionError';
+  }
+}
+
 /** Adapt Pi's terminal provider facts without deciding their product meaning. */
 export function readPiTerminalError(
   message: AssistantMessage,
@@ -35,8 +47,14 @@ export function readPiTerminalError(
       responseBody: typeof body === 'string' ? body : JSON.stringify(body),
       finishReason:
         typeof message.rawStopReason === 'string' ? message.rawStopReason : message.stopReason,
-      // Finite mode/protocol errors stay terminal; keep the existing user-retry policy otherwise.
-      retryable: !isPiNonStreamingError(diagnostic?.error) && message.api !== 'cherry-image',
+      // Finite mode/protocol and non-transient account setup errors stay terminal; keep user retry otherwise.
+      retryable:
+        !isPiNonStreamingError(diagnostic?.error) &&
+        !(
+          diagnostic?.error?.name === 'ProviderAccountError' &&
+          diagnostic?.details?.retryable === false
+        ) &&
+        message.api !== 'cherry-image',
     },
     [],
     { providerId: message.provider, modelId: message.model },
