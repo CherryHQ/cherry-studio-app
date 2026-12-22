@@ -56,6 +56,13 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 24, left: 0, right: 0, top: 24 }),
 }));
 
+jest.mock('../../../../../packages/ui/src/components/menu/use-menu-motion', () => ({
+  useMenuMotion: (isOpen: boolean) => ({
+    isVisible: isOpen,
+    progress: { value: isOpen ? 1 : 0 },
+  }),
+}));
+
 jest.mock('@test/cherry-ui/menu-overlay', () => {
   const React = jest.requireActual<typeof import('react')>('react');
   const { Pressable, View } = jest.requireActual<typeof import('react-native')>('react-native');
@@ -157,7 +164,10 @@ describe('NavPinPopover opened from More', () => {
     act(() => {
       renderer = create(<NavPinPopover />);
     });
-    return renderer!.root.findByProps({ testID: 'nav-popover-pin-drawings' });
+    return renderer!.root.findByProps({
+      accessibilityRole: 'menuitem',
+      testID: 'nav-popover-pin-drawings',
+    });
   }
 
   test('pins the tab before closing', () => {
@@ -226,7 +236,10 @@ describe('NavPinPopover opened from Dock', () => {
   ] as const)('moves the middle agents tab %s without offering unpin', (direction, index) => {
     const tree = renderDockPopover(['drawings', 'agents', 'files'], 'agents');
     expect(tree.root.findAllByProps({ testID: 'nav-popover-unpin-agents' })).toHaveLength(0);
-    const move = tree.root.findByProps({ testID: `nav-popover-move-${direction}-agents` });
+    const move = tree.root.findByProps({
+      accessibilityRole: 'menuitem',
+      testID: `nav-popover-move-${direction}-agents`,
+    });
     act(() => move.props.onPress());
     expect(mockReorderMiddleTab).toHaveBeenCalledWith('agents', index);
     expect(mockClosePinPopover).toHaveBeenCalledTimes(1);
@@ -236,7 +249,10 @@ describe('NavPinPopover opened from Dock', () => {
     const tree = renderDockPopover(['agents', 'drawings'], 'drawings');
 
     expect(tree.root.findByProps({ testID: 'nav-popover-move-left-drawings' })).toBeDefined();
-    const unpinButton = tree.root.findByProps({ testID: 'nav-popover-unpin-drawings' });
+    const unpinButton = tree.root.findByProps({
+      accessibilityRole: 'menuitem',
+      testID: 'nav-popover-unpin-drawings',
+    });
     act(() => unpinButton.props.onPress());
     expect(mockUnpinTabFromDock).toHaveBeenCalledWith('drawings');
     expect(mockClosePinPopover).toHaveBeenCalledTimes(1);
@@ -248,7 +264,10 @@ describe('NavPinPopover opened from Dock', () => {
   test('derives move index from normalized pinned tabs even when input omits agents', () => {
     const tree = renderDockPopover(['drawings'], 'drawings');
 
-    const moveLeft = tree.root.findByProps({ testID: 'nav-popover-move-left-drawings' });
+    const moveLeft = tree.root.findByProps({
+      accessibilityRole: 'menuitem',
+      testID: 'nav-popover-move-left-drawings',
+    });
     act(() => moveLeft.props.onPress());
     expect(mockReorderMiddleTab).toHaveBeenCalledWith('drawings', 0);
   });

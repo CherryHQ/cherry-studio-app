@@ -176,7 +176,10 @@ describe('DockMenu', () => {
       );
     });
 
-    const row = renderer!.root.findByProps({ testID: 'nav-popover-pin-drawings' });
+    const row = renderer!.root.findByProps({
+      accessibilityRole: 'menuitem',
+      testID: 'nav-popover-pin-drawings',
+    });
     expect(row.props.disabled).toBe(false);
     expect(String(row.props.className)).toContain('opacity-60');
     const label = row.findByType(Text);
@@ -208,7 +211,10 @@ describe('DockMenu', () => {
       );
     });
 
-    const row = renderer!.root.findByProps({ testID: 'nav-popover-unpin-drawings' });
+    const row = renderer!.root.findByProps({
+      accessibilityRole: 'menuitem',
+      testID: 'nav-popover-unpin-drawings',
+    });
     act(() => row.props.onPress());
     expect(lastOverlayProps?.isOpen).toBe(false);
     expect(order).toEqual([]);
@@ -286,7 +292,11 @@ describe('DockMenu', () => {
       );
     });
 
-    act(() => renderer!.root.findByProps({ testID: 'nav-popover-pin-drawings' }).props.onPress());
+    act(() =>
+      renderer!.root
+        .findByProps({ accessibilityRole: 'menuitem', testID: 'nav-popover-pin-drawings' })
+        .props.onPress(),
+    );
     expect(lastOverlayProps?.isOpen).toBe(false);
 
     // Fresh object reference with identical coordinates must not reopen mid-close.

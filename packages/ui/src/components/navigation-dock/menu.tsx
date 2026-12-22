@@ -28,17 +28,20 @@ type DockMenuProps = {
 );
 
 export function DockMenu({ target, onClose, pin, moveLeft, moveRight, unpin }: DockMenuProps) {
-  const actions: DockMenuEntry[] = pin
-    ? [{ action: pin, Icon: PinIcon, key: 'pin', muted: Boolean(pin.muted) }]
-    : [
-        moveLeft
-          ? { action: moveLeft, Icon: ChevronLeftIcon, key: 'move-left' as const, muted: false }
-          : null,
-        moveRight
-          ? { action: moveRight, Icon: ChevronRightIcon, key: 'move-right' as const, muted: false }
-          : null,
-        unpin ? { action: unpin, Icon: PinOffIcon, key: 'unpin' as const, muted: false } : null,
-      ].filter((entry): entry is DockMenuEntry => entry !== null);
+  const actions: DockMenuEntry[] = [];
+  if (pin) {
+    actions.push({ action: pin, Icon: PinIcon, key: 'pin', muted: Boolean(pin.muted) });
+  } else {
+    if (moveLeft) {
+      actions.push({ action: moveLeft, Icon: ChevronLeftIcon, key: 'move-left', muted: false });
+    }
+    if (moveRight) {
+      actions.push({ action: moveRight, Icon: ChevronRightIcon, key: 'move-right', muted: false });
+    }
+    if (unpin) {
+      actions.push({ action: unpin, Icon: PinOffIcon, key: 'unpin', muted: false });
+    }
+  }
 
   if (actions.length === 0) return null;
 
