@@ -5,6 +5,7 @@ import {
   useHasLocalEdgeBack,
   useNavigationShellInteraction,
   useNavigationShellLayout,
+  useNavigationShellRoute,
   useNavigationShellVisibility,
 } from '@/frontend/appShell/navigationShell/state';
 
@@ -14,7 +15,8 @@ import { useSidebarColumn } from '../SidebarColumn';
 export function useSidebarDrawerScreenOptions() {
   const canDock = useCanDockSidebar();
   const { column } = useSidebarColumn();
-  const { isCompactDrawerLeading, shellMode } = useNavigationShellLayout();
+  const { shellMode } = useNavigationShellLayout();
+  const { isCompactDrawerLeading } = useNavigationShellRoute();
   const { isShellNavVisible } = useNavigationShellVisibility();
   const { dragState } = useNavigationShellInteraction();
   const hasLocalEdgeBack = useHasLocalEdgeBack();

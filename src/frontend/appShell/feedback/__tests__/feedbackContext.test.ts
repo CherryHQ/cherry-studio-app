@@ -167,6 +167,10 @@ test('maps configuration routes to features without exposing route parameters', 
   expect(feedbackFeatureForRoute('/tools/web-search')).toBe('plugins');
   expect(feedbackFeatureForRoute('/agent-market/private-template')).toBe('agents');
   expect(feedbackFeatureForRoute('/settings/device-connections/private-computer')).toBe('desktop');
+  expect(feedbackFeatureForRoute('/devices')).toBe('desktop');
+  expect(feedbackFeatureForRoute('/devices/pair')).toBe('desktop');
+  expect(feedbackFeatureForRoute('/team')).toBe('chat');
+  expect(feedbackFeatureForRoute('/scheduled-tasks')).toBe('chat');
   expect(feedbackFeatureForRoute('/unrecognized/private-value')).toBe('other');
 });
 

@@ -42,6 +42,7 @@ export type {
 export { BackgroundPressArea, BackgroundPressExclusion } from './background-press';
 export type { BackgroundPressAreaProps } from './background-press';
 export { BarChart, type BarChartPoint, type BarChartProps } from './bar-chart';
+export { Drawing, type DrawingProps } from './drawing';
 export { LineChart, type LineChartProps } from './line-chart';
 export { BottomSheet, BottomSheetBoundsProvider, BottomSheetProvider } from './bottom-sheet';
 export type {
@@ -138,6 +139,19 @@ export { DateRangePicker } from './date-range-picker';
 export type { DateRangePickerProps, DateRangeValue } from './date-range-picker';
 export { Dialog } from './dialog';
 export type { DialogProps } from './dialog';
+export { FeatureGuideOverlay, GuideTarget } from './feature-guide';
+export type {
+  FeatureGuideOverlayProps,
+  GuideAnchorRect,
+  GuideOverlayMode,
+  GuidePopoverLabels,
+  GuidePopoverPlacement,
+  GuideSpotlightShape,
+  GuideTargetMeasure,
+  GuideTargetProps,
+  SpotlightCutoutRect,
+  SpotlightOverlayProps,
+} from './feature-guide';
 export { FileBrowserRow } from './file-browser-row';
 export type {
   FileBrowserRowProps,

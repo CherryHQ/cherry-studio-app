@@ -7,29 +7,42 @@ import {
   SSH_PROFILE_SNAPSHOT_MAX_BYTES,
   sshProfileService,
 } from '@/backend/data/services/SshProfileService';
+import {
+  BACKUP_FLAT_RESOURCE_DIRECTORIES,
+  BACKUP_SCANNED_FLAT_PREFIXES,
+  DURABLE_STORAGE_RESOURCES,
+} from '@/backend/data/storage/storageResources';
 import { BackupError } from '@/shared/contracts/backup';
+import { AGENT_MANAGED_AVATAR_CODECS } from '@/shared/data/types/agentAvatar';
 import { FileEntryIdSchema, filenameExtension } from '@/shared/data/types/file';
 import { SkillManifestEntrySchema, skillContentHashHex } from '@/shared/data/types/skill';
 
 import { archiveFile } from './backupArchive';
 import { assertBackupPath, BACKUP_LIMITS, type BackupManifest } from './backupFormat';
 
-const RESOURCE_DIRECTORIES = {
-  files: ['Data', 'Files'],
-  'avatars/user': ['user-avatar'],
-  'avatars/agents': ['agent-avatars'],
-  'avatars/providers': ['provider-avatars'],
-} as const;
+const MANAGED_AGENT_AVATAR_CODECS = Object.values(AGENT_MANAGED_AVATAR_CODECS);
+const MANAGED_AGENT_AVATAR_SQL_FILTER = MANAGED_AGENT_AVATAR_CODECS.map(
+  (codec) => `avatar LIKE '${codec.prefix}%'`,
+).join(' OR ');
+const SCANNED_FLAT_PREFIX_SET = new Set(BACKUP_SCANNED_FLAT_PREFIXES);
 
 export function restoredFile(root: Directory, path: string): File {
   assertBackupPath(path);
   if (path === 'database/cherry.db' || path === SSH_PROFILE_BACKUP_PATH)
     return new File(root, ...path.split('/'));
-  if (path.startsWith('skills/'))
-    return new File(root, 'Data', 'Skills', ...path.slice(7).split('/'));
+  const skillsPrefix = `${DURABLE_STORAGE_RESOURCES.skills.backup.prefix}/`;
+  if (path.startsWith(skillsPrefix)) {
+    return new File(
+      root,
+      ...DURABLE_STORAGE_RESOURCES.skills.segments,
+      ...path.slice(skillsPrefix.length).split('/'),
+    );
+  }
   const slash = path.lastIndexOf('/');
-  const prefix = path.slice(0, slash) as keyof typeof RESOURCE_DIRECTORIES;
-  const directory = RESOURCE_DIRECTORIES[prefix];
+  const prefix = path.slice(0, slash);
+  const directory = Object.hasOwn(BACKUP_FLAT_RESOURCE_DIRECTORIES, prefix)
+    ? BACKUP_FLAT_RESOURCE_DIRECTORIES[prefix]
+    : undefined;
   if (!directory) throw new BackupError('invalid');
   return new File(root, ...directory, path.slice(slash + 1));
 }
@@ -62,12 +75,17 @@ export async function describeDatabase(database: File): Promise<{
       return `files/${id}${ext ? `.${ext}` : ''}`;
     });
     const agents = await db.getAllAsync<{ avatar: string }>(
-      "SELECT avatar FROM agent WHERE avatar LIKE 'agent-avatar-file:%' LIMIT ?",
+      `SELECT avatar FROM agent WHERE ${MANAGED_AGENT_AVATAR_SQL_FILTER} LIMIT ?`,
       BACKUP_LIMITS.entries + 1,
     );
     if (agents.length > BACKUP_LIMITS.entries) throw new BackupError('too-large');
-    for (const agent of agents)
-      requiredPaths.push(`avatars/agents/${agent.avatar.slice('agent-avatar-file:'.length)}`);
+    for (const agent of agents) {
+      const codec = MANAGED_AGENT_AVATAR_CODECS.find((entry) =>
+        agent.avatar.startsWith(entry.prefix),
+      );
+      if (!codec) continue;
+      requiredPaths.push(`avatars/agents/${agent.avatar.slice(codec.prefix.length)}`);
+    }
     const userAvatar = await db.getFirstAsync<{ value: string }>(
       "SELECT value FROM preference WHERE scope = 'default' AND key = 'app.user.avatar'",
     );
@@ -112,8 +130,8 @@ export async function captureResources(
 }> {
   const description = await describeDatabase(archiveFile(target, 'database/cherry.db'));
   const paths = new Set(description.requiredPaths);
-  for (const [prefix, directory] of Object.entries(RESOURCE_DIRECTORIES)) {
-    if (prefix === 'files') continue;
+  for (const [prefix, directory] of Object.entries(BACKUP_FLAT_RESOURCE_DIRECTORIES)) {
+    if (!SCANNED_FLAT_PREFIX_SET.has(prefix)) continue;
     const root = new Directory(source, ...directory);
     if (!root.exists) continue;
     for (const entry of root.list()) {

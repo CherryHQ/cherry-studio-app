@@ -189,7 +189,7 @@ describe('SidebarFooter', () => {
     expect(pressable).toBeTruthy();
   });
 
-  it('updates settings button selection when destination changes without re-rendering selection controls', () => {
+  it('updates settings button selection when destination changes while keeping hidden selection controls unmounted', () => {
     mockSelectionSnapshot = { isSelecting: false, isDeleting: false, selectedIds: new Set() };
     act(() => {
       renderer = create(atDestination());
@@ -203,7 +203,7 @@ describe('SidebarFooter', () => {
     expect(settingsBtn().props.accessibilityState.selected).toBe(true);
     expect(
       renderer.root.findAllByProps({ testID: 'sidebar-cancel-selection' }, { deep: false }),
-    ).toHaveLength(1);
+    ).toHaveLength(0);
     expect(renderer.root.findByType(SidebarProfileButton)).toBeTruthy();
   });
 

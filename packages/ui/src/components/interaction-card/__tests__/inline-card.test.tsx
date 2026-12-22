@@ -23,7 +23,7 @@ let renderer: ReactTestRenderer;
 
 afterEach(() => act(() => renderer.unmount()));
 
-test('renders inline content without nested scrolling while gating busy interactions', () => {
+test('the transcript keeps its surface, scrolling and accessible controls while siblings load', () => {
   const card = (busy = false) => (
     <InlineCard busy={busy} title="Title" footer={<>Continue</>}>
       Choices
@@ -38,14 +38,16 @@ test('renders inline content without nested scrolling while gating busy interact
   expect(renderer.root.findAllByType(ScrollView)).toHaveLength(0);
   act(() => renderer.update(card(true)));
   expect(renderer.root.findAllByType(ScrollView)).toHaveLength(0);
-  const content = renderer.root.findByProps({ pointerEvents: 'none' });
-  expect(content.children).toEqual(['Choices']);
-  expect(content.props.importantForAccessibility).toBe('no-hide-descendants');
+  const content = renderer.root.findAllByType('View' as never)[0];
+  expect(content.children).toContain('Choices');
+  expect(content.props.accessibilityState.busy).toBe(true);
+  expect(content.props.className).not.toMatch(/bg-|border|p-4/);
+  expect(renderer.root.findAllByProps({ pointerEvents: 'none' })).toHaveLength(0);
+  expect(renderer.root.findAllByProps({ accessibilityElementsHidden: true })).toHaveLength(0);
   expect(renderer.root.findAllByType('Skeleton' as never)).toHaveLength(1);
   act(() => renderer.update(card()));
   expect(renderer.root.findAllByType(ScrollView)).toHaveLength(0);
-  expect(content.props.pointerEvents).toBe('auto');
-  expect(content.props.importantForAccessibility).toBe('auto');
+  expect(content.props.accessibilityState.busy).toBe(false);
   expect(renderer.root.findAllByType('Skeleton' as never)).toHaveLength(0);
-  expect(content.parent?.children).toContain('Continue');
+  expect(content.children).toContain('Continue');
 });

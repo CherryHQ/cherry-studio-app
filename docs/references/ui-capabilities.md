@@ -21,6 +21,7 @@ exports. See the [package manifest](../../packages/ui/package.json) for other en
 | Reorder by drag or edit toolbar actions accessibly | `Sortable`, `useSortableScrollController`, `ActionEditor` |
 | Sheet, scrolling sheet content, or page form with fixed actions | `BottomSheet`, `SheetContent`, `FormPage` |
 | Blocking decision, confirmation prompt or anchored explanation | `Dialog`, `useAlert`, `InfoPopover` |
+| Interactive spotlight tour or non-blocking contextual feature guide | `FeatureGuideOverlay`, `GuideTarget` |
 | Tap menu, popover or long-press menu | `ActionMenu`, `PopoverMenu`, `ContextMenu` |
 | Keep the subtree mounted while closed, toggle accordion sections, or release closed content | `Accordion`, `AnchoredDrawer`, `DisclosureContent` |
 | Empty screen, recoverable inline problem or transient undo | `ContentState`, `RecoveryNotice`, `useToast` |
@@ -35,7 +36,8 @@ exports. See the [package manifest](../../packages/ui/package.json) for other en
 | Draft, attachments, queued sends and failed runs | `Composer`, `AttachmentTray`, `InputQueue`, `ComposerNotice` |
 | Dictation, voice feedback and playback | `RecordingControl`, `VoiceVisualizer`, `PlaybackBar` |
 | Browse files, select folders or read documents | `FileCollection`, `FileTree`, `DocumentReader`, `FilePreview` |
-| Still image, zoom, annotation or crop | `Image`, `ZoomableImage`, `AnnotatedImage`, `ImageEditor` |
+| Still image, zoom, annotation or crop | `Image`, `AttachmentImage`, `ZoomableImage`, `AnnotatedImage`, `ImageEditor` |
+| Inline answer (`InteractionCard.Inline`) or vector illustration | `InteractionCard`, `Drawing` |
 | Media grid, lineage or focused editing | `Gallery`, `MediaBoard`, `MediaWorkspace`, `MediaToolbar` |
 | First launch, sign-in, verification and startup | `FirstUse`, `SignInPage`, `Verification`, `ProgressPage` |
 | Usage trends, composition or a single limit | `Analytics`, `BarChart`, `LineChart`, `CapacityMeter`, `StorageBreakdownBar` |
@@ -71,7 +73,7 @@ keep hit testing on the outer target and scale the content. Keep gesture-specifi
 
 | Use case | Public exports |
 | --- | --- |
-| Stack vertically or wrap horizontally | `ContentStack`, `Inline` |
+| Stack, wrap or adapt columns to available width and text size | `ContentStack`, `Inline`, `AdaptiveGrid` |
 | Page gutters, card padding and numeric spacing for a native host | `PageContainer`, `CardContainer`, `layoutSpacing` |
 | Centered column or measuring an existing container | `ReadingFrame`, `CONTENT_WIDTH_CLASSES`, `layoutWidths`, `useLayoutWidth` |
 | Scrolling page, keyboard-aware form or persistent actions | `ScrollPage`, `KeyboardForm`, `PageFooter`, `SelectionFooter` |

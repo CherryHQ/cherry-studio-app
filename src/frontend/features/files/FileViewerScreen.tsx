@@ -13,8 +13,8 @@ import {
   useLocalChat,
 } from '@/frontend/appShell/navigation/chat';
 import {
-  fileEntryPreviewKind,
   isMiniAppFileEntry,
+  resolveFilePresentation,
   useResolvedFile,
 } from '@/frontend/components/FileEntryPreview';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
@@ -163,15 +163,15 @@ function FileViewerContent({
   if (isMiniAppFileEntry(file.entry)) {
     return <FileMiniAppViewer file={file} key={file.entry.id} />;
   }
-  const kind = fileEntryPreviewKind(file.entry);
-  return kind === 'image' ? (
+  const { kind, viewer } = resolveFilePresentation(file.entry);
+  return viewer === 'image' ? (
     <FileImageViewer
       file={file}
       imageEditRequestId={imageEditRequestId}
       key={`${file.entry.updatedAt}:${file.uri}`}
       sourceChat={sourceChat}
     />
-  ) : kind === 'document' || kind === 'audio' ? (
+  ) : viewer === 'document' ? (
     <FileDocumentViewer file={file} sourceChat={sourceChat} key={file.entry.id} />
   ) : (
     <FileTextViewer

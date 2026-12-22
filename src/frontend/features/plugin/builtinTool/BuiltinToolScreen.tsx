@@ -10,8 +10,9 @@ import { WebSearchProviderIcon } from './components/WebSearchProviderIcon';
 import { WebSearchSourceSection } from './components/WebSearchSourceSection';
 import { useWebSearchProviderPreferences } from './hooks/useWebSearchProviderPreferences';
 import {
+  findWebSearchProviderPreset,
+  getWebSearchProviderCapability,
   getWebSearchProviderDisplayName,
-  getWebSearchProviderPreset,
 } from './utils/providerSettings';
 
 export function WebSearchToolScreen() {
@@ -33,27 +34,39 @@ function BuiltinToolScreen({
   const [isProviderPickerOpen, setIsProviderPickerOpen] = useState(false);
   const webSearchProviders = useWebSearchProviderPreferences();
   const providerPreference = webSearchProviders[tool.capability];
-  const provider = getWebSearchProviderPreset(providerPreference.value);
+  const provider = findWebSearchProviderPreset(providerPreference.value);
+  const supportedProvider =
+    provider && getWebSearchProviderCapability(provider, tool.capability) ? provider : undefined;
 
   return (
     <>
       <BuiltinToolPage toolId={toolId}>
         <WebSearchSourceSection />
-        <WebSearchApiManagementSection
-          capability={tool.capability}
-          // Unsaved text in a field belongs to the provider it was typed for.
-          key={provider.id}
-          provider={provider}
-          providerOverrides={webSearchProviders.providerOverrides.value}
-          onProviderOverrideChange={webSearchProviders.providerOverrides.onProviderOverrideChange}
-        >
-          <Section.SelectItem
-            label={t(tool.providerLabelKey)}
-            onPress={() => setIsProviderPickerOpen(true)}
-            value={getWebSearchProviderDisplayName(t, provider.id)}
-            valueLeading={<WebSearchProviderIcon providerId={provider.id} />}
-          />
-        </WebSearchApiManagementSection>
+        {supportedProvider ? (
+          <WebSearchApiManagementSection
+            capability={tool.capability}
+            // Unsaved text in a field belongs to the provider it was typed for.
+            key={supportedProvider.id}
+            provider={supportedProvider}
+            providerOverrides={webSearchProviders.providerOverrides.value}
+            onProviderOverrideChange={webSearchProviders.providerOverrides.onProviderOverrideChange}
+          >
+            <Section.SelectItem
+              label={t(tool.providerLabelKey)}
+              onPress={() => setIsProviderPickerOpen(true)}
+              value={getWebSearchProviderDisplayName(t, supportedProvider.id)}
+              valueLeading={<WebSearchProviderIcon providerId={supportedProvider.id} />}
+            />
+          </WebSearchApiManagementSection>
+        ) : (
+          <Section>
+            <Section.SelectItem
+              label={t(tool.providerLabelKey)}
+              onPress={() => setIsProviderPickerOpen(true)}
+              value={getWebSearchProviderDisplayName(t, providerPreference.value)}
+            />
+          </Section>
+        )}
         {toolId === 'webSearch' ? <WebSearchAdvancedSection /> : null}
       </BuiltinToolPage>
       <OptionPickerBottomSheet

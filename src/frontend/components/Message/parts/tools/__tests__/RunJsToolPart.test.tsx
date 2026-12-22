@@ -123,10 +123,17 @@ describe('RunJsToolPart', () => {
                 id: 1,
                 name: 'mcp_lookup_0ab12cd',
                 title: 'lookup',
+                subject: { url: 'https://a.test/report.pdf' },
                 args: '{"url":"https://a.test"}',
                 status: 'ok',
               },
-              { id: 2, name: 'web_fetch', args: '{"url":"https://b.test"}', status: 'cancelled' },
+              {
+                id: 2,
+                name: 'web_fetch',
+                subject: {},
+                args: '{"url":"https://b.test"}',
+                status: 'cancelled',
+              },
             ],
           },
         },
@@ -142,10 +149,29 @@ describe('RunJsToolPart', () => {
         id: '1',
         name: 'mcp_lookup_0ab12cd',
         title: 'lookup',
+        subject: 'https://a.test/report.pdf',
         args: '{"url":"https://a.test"}',
         status: 'ok',
       },
       { id: '2', name: 'web_fetch', args: '{"url":"https://b.test"}', status: 'interrupted' },
+    ]);
+  });
+
+  it('uses the codemode protocol even when toolRef maps capabilityId to run_js', () => {
+    const renderer = render(
+      toolPart({
+        toolName: 'codemode',
+        toolRef: { source: 'builtin', capabilityId: 'run_js' },
+        output: {
+          output: 'Script completed\nOutput:\n99',
+          details: { calls: [] },
+        },
+      }),
+    );
+
+    expect(sections(renderer)).toEqual([
+      ['chat.tool.result', 'Script completed\nOutput:\n99'],
+      ['chat.tool.code', 'return { total: 42 }'],
     ]);
   });
 
@@ -163,6 +189,46 @@ describe('RunJsToolPart', () => {
     expect(sections(renderer)).toEqual([
       ['chat.tool.error', 'Script error:\nSyntaxError: unexpected token'],
       ['chat.tool.code', 'return { total: 42 }'],
+    ]);
+  });
+
+  it('shows recorded child calls with subject on a failed or timed-out script', () => {
+    const renderer = render(
+      toolPart({
+        toolName: 'codemode',
+        state: 'output-error',
+        errorText: 'Script timed out: its deadline passed while it was not running.',
+        output: {
+          status: 'error',
+          error: {
+            code: 'script_timeout',
+            message: 'Script timed out: its deadline passed while it was not running.',
+            retryable: false,
+          },
+          details: {
+            calls: [
+              {
+                id: 1,
+                name: 'write_file',
+                subject: { path: 'notes/a.md' },
+                args: '{"content":"..."}',
+                status: 'ok',
+              },
+            ],
+          },
+        },
+      }),
+    );
+
+    expect(renderer.root.findByType('Tool').props.statusTone).toBe('danger');
+    expect(renderer.root.findByType('ToolProgress').props.progress.calls).toEqual([
+      {
+        id: '1',
+        name: 'write_file',
+        subject: 'notes/a.md',
+        args: '{"content":"..."}',
+        status: 'ok',
+      },
     ]);
   });
 });

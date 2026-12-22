@@ -9,8 +9,10 @@ import { queryKeys, useBackendModule, usePreference } from '@/frontend/data';
 import { refreshVoiceQueries } from '@/frontend/data/voice/refreshVoiceQueries';
 import { useDictationSetup } from '@/frontend/hooks/useDictationSetup';
 import {
+  VOICE_ENGINE_DEFINITIONS,
   VOICE_ENGINE_PREFERENCE,
   VOICE_ENGINES,
+  voiceEnginesForCapability,
   type VoiceEngineId,
   type VoiceEngineStatus,
 } from '@/shared/contracts/voice';
@@ -39,9 +41,9 @@ export function VoiceEngineSection({
   );
   const showDictationSetup = useDictationSetup();
   const [isPickerOpen, setIsPickerOpen] = useState(false);
-  const engines = VOICE_ENGINES.filter(
-    (engine) => capability !== 'speech' || engine !== 'sensevoice',
-  );
+  const engines = voiceEnginesForCapability(capability);
+  const isProviderEngine =
+    effectiveEngine !== null && VOICE_ENGINE_DEFINITIONS[effectiveEngine].setup === 'provider';
   const engineLabel = t(
     capability === 'speech' ? 'settings.voice.speech.engine' : 'settings.voice.engine.title',
   );
@@ -110,10 +112,10 @@ export function VoiceEngineSection({
           }
         />
         {children}
-        {effectiveEngine === 'deepseek' ? (
+        {isProviderEngine ? (
           <ProviderCredentialsLink providerId="deepseek" providerName="DeepSeek" />
         ) : null}
-        {capability === 'transcription' && effectiveEngine !== 'deepseek' ? (
+        {capability === 'transcription' && !isProviderEngine ? (
           <Section.Item
             description={t('settings.voice.transcription.description')}
             label={t('settings.voice.transcription.offline')}

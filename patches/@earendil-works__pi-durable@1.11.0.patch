@@ -1,8 +1,8 @@
 diff --git a/dist/codemode/codemode.d.ts b/dist/codemode/codemode.d.ts
-index 7cf835d763..c954346660 100644
+index 0a23ca1..01766e2 100644
 --- a/dist/codemode/codemode.d.ts
 +++ b/dist/codemode/codemode.d.ts
-@@ -36,9 +36,10 @@
+@@ -42,9 +42,10 @@
   */
  import type { Context } from "@earendil-works/chord/context";
  import { type JsonValue } from "@earendil-works/chord/json";
@@ -14,7 +14,7 @@ index 7cf835d763..c954346660 100644
  import type { JsonObject } from "../types.ts";
  /**
   * Version of everything in this module that turns stored results into what a script sees: result mapping, globals,
-@@ -145,6 +146,10 @@ declare const codemodeSchema: import("@earendil-works/pi-schema").Schema<{
+@@ -156,6 +157,10 @@ declare const codemodeSchema: import("@earendil-works/pi-schema").Schema<{
  }>;
  export type CodemodeToolInput = Static<typeof codemodeSchema>;
  export type CodemodeToolOptions = {
@@ -26,10 +26,10 @@ index 7cf835d763..c954346660 100644
      readonly sandbox: CodemodeSandboxBase;
      /** Estimated tokens the tool declarations in the `codemode` section may use. Default 0: namespaces and names only. */
 diff --git a/dist/codemode/codemode.js b/dist/codemode/codemode.js
-index b002cc3a7f..7b49251f5b 100644
+index ff6a232..e314dc5 100644
 --- a/dist/codemode/codemode.js
 +++ b/dist/codemode/codemode.js
-@@ -337,6 +337,7 @@ class CodemodeCall {
+@@ -551,6 +551,7 @@ class CodemodeCall {
      /** The script's own outcome, stored with its store writes in one transaction. */
      async complete(result) {
          const details = this.details();
@@ -37,7 +37,7 @@ index b002cc3a7f..7b49251f5b 100644
          const diagnostics = this.truncations.map(({ message }) => ({
              severity: "warn",
              code: "nested_output_truncated",
-@@ -355,7 +356,7 @@ class CodemodeCall {
+@@ -569,7 +570,7 @@ class CodemodeCall {
              maxOutputTokens: this.start.maxOutputTokens,
              calls: details.calls,
              limits: OUTPUT_LIMITS,
@@ -46,12 +46,15 @@ index b002cc3a7f..7b49251f5b 100644
          });
          const tool = {
              output: formatted.content,
-@@ -366,24 +367,41 @@ class CodemodeCall {
+@@ -580,7 +581,6 @@ class CodemodeCall {
                  ...(formatted.fullOutputPath === undefined ? {} : { fullOutputPath: formatted.fullOutputPath }),
              },
          };
 -        const writes = result.ok ? result.storeWrites : undefined;
          return this.api.commit(async (tx) => {
+             // First: a signal comes before the commit's table writes.
+             if (this.deadline !== undefined)
+@@ -588,19 +588,37 @@ class CodemodeCall {
              const run = await tx.doc(CodemodeRunDoc, this.api.taskId);
              if (run.result !== undefined)
                  return run.result;
@@ -95,7 +98,7 @@ index b002cc3a7f..7b49251f5b 100644
          let directory;
          return async (name, data) => {
 diff --git a/dist/errors.d.ts b/dist/errors.d.ts
-index bc4c61a8fe..871f669e3c 100644
+index bc4c61a..871f669 100644
 --- a/dist/errors.d.ts
 +++ b/dist/errors.d.ts
 @@ -18,7 +18,7 @@ export declare class ReadAfterWrite extends Error {
@@ -108,7 +111,7 @@ index bc4c61a8fe..871f669e3c 100644
  /**
   * The Session failed, so nothing runs or commits any more. It fails when a Storage method throws, a commit cannot be
 diff --git a/dist/errors.js b/dist/errors.js
-index 555bc15b3d..a4c8618eae 100644
+index 555bc15..a4c8618 100644
 --- a/dist/errors.js
 +++ b/dist/errors.js
 @@ -29,8 +29,8 @@ export class ReadAfterWrite extends Error {
@@ -149,7 +152,7 @@ index 02d9e3d..ae02936 100644
  export declare function summarizedMessages(view: ContextView, cut: number): Message[];
  /**
 diff --git a/dist/harness/compaction.js b/dist/harness/compaction.js
-index a3b43dff65..fd4a95fc82 100644
+index a3b43df..fd4a95f 100644
 --- a/dist/harness/compaction.js
 +++ b/dist/harness/compaction.js
 @@ -67,8 +67,8 @@ export const CompactionTask = defineTask({
@@ -239,7 +242,7 @@ index a3b43dff65..fd4a95fc82 100644
      const first = contributions[index][0];
      if (first?.role === "assistant")
 diff --git a/dist/harness/generation.d.ts b/dist/harness/generation.d.ts
-index ed1f22b..873a609 100644
+index d3f5631..780e006 100644
 --- a/dist/harness/generation.d.ts
 +++ b/dist/harness/generation.d.ts
 @@ -8,8 +8,9 @@ export type GenerationInput = Record<string, never>;
@@ -278,10 +281,10 @@ index ed1f22b..873a609 100644
      /** Absent in checkpoints of earlier versions. */
      thinkingLevel?: ModelThinkingLevel;
 diff --git a/dist/harness/generation.js b/dist/harness/generation.js
-index e456da6c6d..62cf3f1b9c 100644
+index e00cad4..da91528 100644
 --- a/dist/harness/generation.js
 +++ b/dist/harness/generation.js
-@@ -48,10 +48,13 @@ export const GenerationTask = defineTask({
+@@ -49,10 +49,13 @@ export const GenerationTask = defineTask({
              const resolved = model === undefined ? undefined : runtime.models.getModel(model.provider, model.modelId);
              if (model === undefined || resolved === undefined)
                  return failNoModel(runtime, model, context);
@@ -296,7 +299,7 @@ index e456da6c6d..62cf3f1b9c 100644
                      return failModelError(runtime, overflow, context);
                  }
              }
-@@ -60,7 +63,7 @@ export const GenerationTask = defineTask({
+@@ -61,7 +64,7 @@ export const GenerationTask = defineTask({
              if (compacted !== undefined && blocked === true) {
                  const [outcome] = await runtime.outcomes([compacted], context);
                  if (outcome !== undefined && outcome.status !== "completed") {
@@ -305,7 +308,7 @@ index e456da6c6d..62cf3f1b9c 100644
                  }
              }
              const view = await runtime.context(conversationId, context);
-@@ -110,6 +113,7 @@ export const GenerationTask = defineTask({
+@@ -111,6 +114,7 @@ export const GenerationTask = defineTask({
                  const request = {
                      attempt,
                      ...(compacted === undefined ? {} : { compacted }),
@@ -313,7 +316,7 @@ index e456da6c6d..62cf3f1b9c 100644
                      model,
                      thinkingLevel,
                      streamOptions: settings.stream,
-@@ -125,7 +129,7 @@ export const GenerationTask = defineTask({
+@@ -126,7 +130,7 @@ export const GenerationTask = defineTask({
              // The host stopped while this request was in flight: a failed attempt, not a resend (spec §8.3).
              if (task.restarts !== undefined)
                  return interrupted(runtime, task.state.checkpoint, context);
@@ -322,7 +325,7 @@ index e456da6c6d..62cf3f1b9c 100644
              const conversationId = runtime.conversationId;
              // The attempt shown is presentation, stored like progress (`PROGRESS_COMMIT`); converting a partial left by an
              // interrupted attempt appends an entry, which makes the commit immediate.
-@@ -154,19 +158,22 @@ export const GenerationTask = defineTask({
+@@ -155,19 +159,22 @@ export const GenerationTask = defineTask({
                  onPayload: (payload) => providerPayload(runtime, model, payload, context),
              };
              const message = await streamResponse(runtime, model, messages, options, attempt, context);
@@ -348,7 +351,7 @@ index e456da6c6d..62cf3f1b9c 100644
                  // A poll the host died during polls its response again, as the next attempt.
                  if (poll !== undefined) {
                      const pollAt = runtime.now();
-@@ -182,7 +189,7 @@ export const GenerationTask = defineTask({
+@@ -183,7 +190,7 @@ export const GenerationTask = defineTask({
          },
          /** After the sleep until `pollAt`; a run before it (an early wake, or a record of an earlier version) sleeps again. */
          poll: async (task, runtime, context) => {
@@ -357,7 +360,7 @@ index e456da6c6d..62cf3f1b9c 100644
              if (cutOffTooOften(task, runtime))
                  return endCutOff(runtime, task, context);
              // The host stopped while the poll's fetch was in flight: a failed attempt, as for a request. Checked before the
-@@ -198,7 +205,7 @@ export const GenerationTask = defineTask({
+@@ -199,7 +206,7 @@ export const GenerationTask = defineTask({
                  signal: runtime.signal,
                  telemetry: context.telemetry,
              });
@@ -366,7 +369,7 @@ index e456da6c6d..62cf3f1b9c 100644
              await classify(runtime, request, message, context);
          },
          tools: async (task, runtime, context) => {
-@@ -372,15 +379,28 @@ function compactionFailure(outcome) {
+@@ -381,15 +388,28 @@ function compactionFailure(outcome) {
              return "Compaction was aborted";
      }
  }
@@ -398,7 +401,7 @@ index e456da6c6d..62cf3f1b9c 100644
          };
      }, context);
  }
-@@ -390,7 +410,7 @@ async function failModelError(runtime, text, context) {
+@@ -399,7 +419,7 @@ async function failModelError(runtime, text, context) {
   * poll's by polling its deferred response again, or, with no retry left, the run ends `interrupted`.
   */
  async function interrupted(runtime, checkpoint, context) {
@@ -407,7 +410,7 @@ index e456da6c6d..62cf3f1b9c 100644
      const policy = runtime.settings.retry;
      const retry = policy.enabled && attempt <= policy.maxRetries;
      const from = runtime.now();
-@@ -419,7 +439,14 @@ async function interrupted(runtime, checkpoint, context) {
+@@ -428,7 +448,14 @@ async function interrupted(runtime, checkpoint, context) {
                          handle: polled.handle,
                      },
                  };
@@ -423,7 +426,7 @@ index e456da6c6d..62cf3f1b9c 100644
              return { status: "sleeping", checkpoint: next, until };
          }
          await endFailedRun(tx, runtime, live, failure, { status: "unanswered", reason: "interrupted", detail: text });
-@@ -617,7 +644,7 @@ async function classify(runtime, request, message, context) {
+@@ -626,7 +653,7 @@ async function classify(runtime, request, message, context) {
      // An abort mark or close: the abort invocation or the reopened run handles the committed state.
      runtime.signal.throwIfAborted();
      const conversationId = runtime.conversationId;
@@ -432,7 +435,7 @@ index e456da6c6d..62cf3f1b9c 100644
      // Record the requested level, as pi-agent-core's agent loop does.
      if (thinkingLevel !== undefined)
          message.thinkingLevel = thinkingLevel;
-@@ -630,6 +657,7 @@ async function classify(runtime, request, message, context) {
+@@ -639,6 +666,7 @@ async function classify(runtime, request, message, context) {
                  phase: "poll",
                  attempt,
                  ...(compacted === undefined ? {} : { compacted }),
@@ -440,7 +443,7 @@ index e456da6c6d..62cf3f1b9c 100644
                  model: ref,
                  ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
                  cutoff,
-@@ -650,20 +678,42 @@ async function classify(runtime, request, message, context) {
+@@ -659,20 +687,42 @@ async function classify(runtime, request, message, context) {
      }
      // The retry and compaction policies govern the next attempt, so they are read now rather than pinned at preparation.
      const settings = runtime.settings;
@@ -488,7 +491,7 @@ index e456da6c6d..62cf3f1b9c 100644
                  return { status: "waiting", checkpoint, on: [child], policy: "allSettled" };
              }, context);
              return;
-@@ -673,6 +723,7 @@ async function classify(runtime, request, message, context) {
+@@ -682,6 +732,7 @@ async function classify(runtime, request, message, context) {
      // An overflow is never retried: only a compaction can make the next request fit.
      const retry = message.stopReason === "error" &&
          !overflow &&
@@ -496,7 +499,7 @@ index e456da6c6d..62cf3f1b9c 100644
          isRetryableAssistantError(message) &&
          policy.enabled &&
          attempt <= policy.maxRetries;
-@@ -689,6 +740,7 @@ async function classify(runtime, request, message, context) {
+@@ -698,6 +749,7 @@ async function classify(runtime, request, message, context) {
                  phase: "retry",
                  attempt,
                  ...(compacted === undefined ? {} : { compacted }),
@@ -505,10 +508,10 @@ index e456da6c6d..62cf3f1b9c 100644
              };
              return { status: "sleeping", checkpoint, until };
 diff --git a/dist/harness/types.d.ts b/dist/harness/types.d.ts
-index 922c4cbe3a..4cdd07cc04 100644
+index 7bc6eb0..811c3f8 100644
 --- a/dist/harness/types.d.ts
 +++ b/dist/harness/types.d.ts
-@@ -1032,6 +1032,11 @@ export interface GenerationHooks {
+@@ -1091,6 +1091,11 @@ export interface GenerationHooks {
      }>;
      /** Every terminal provider message, before classification. */
      afterResponse(message: AssistantMessage, api: HookApi, context: Context): void | Promise<void>;
@@ -520,7 +523,7 @@ index 922c4cbe3a..4cdd07cc04 100644
      /**
       * A final answer; the first result wins. Kind `continue` appends a user message and continues the run. `tasks` decide
       * whether the answer stands (spec suspendable §6): the answer is appended, the run's inputs stay open
-@@ -1149,6 +1154,10 @@ export interface CompactionHooks {
+@@ -1265,6 +1270,10 @@ export interface CompactionHooks {
      } | {
          readonly kind: "summary";
          readonly summary: string;
@@ -532,10 +535,10 @@ index 922c4cbe3a..4cdd07cc04 100644
  }
  export {};
 diff --git a/dist/session/session.js b/dist/session/session.js
-index 9167948312..5fe7d355db 100644
+index 4fc2e71..7668c6c 100644
 --- a/dist/session/session.js
 +++ b/dist/session/session.js
-@@ -226,7 +226,8 @@ export class SessionImpl {
+@@ -227,7 +227,8 @@ export class SessionImpl {
              },
              conversationCreated: (tx, record) => this.conversationCreated(tx, record),
              taskDocuments: (taskId) => this.#taskDocuments.get(taskId)?.values(),
@@ -546,7 +549,7 @@ index 9167948312..5fe7d355db 100644
          };
      }
 diff --git a/dist/session/transaction.d.ts b/dist/session/transaction.d.ts
-index 8bdc8172d9..5adf8b4dea 100644
+index f66ca5b..cedd852 100644
 --- a/dist/session/transaction.d.ts
 +++ b/dist/session/transaction.d.ts
 @@ -53,7 +53,9 @@ export interface TransactionHost {
@@ -567,14 +570,14 @@ index 8bdc8172d9..5adf8b4dea 100644
 -    latestEntryId(conversationId: ConversationId): Promise<EntryId | undefined>;
 +    waitForEntryPublication(conversationId: ConversationId): Promise<void>;
 +    latestEntryId(id: ConversationId): Promise<EntryId | undefined>;
-     scanTasks(query: TaskQuery, limit: number, cursor?: Cursor): Promise<import("../types.ts").Page<TaskRecord<JsonValue, JsonValue, JsonValue>, Readonly<Record<string, JsonValue>>>>;
-     /** Committed submission record. */
-     submission(id: SubmissionId): Promise<SubmissionRecord | undefined>;
+     /**
+      * Internal: the newest entry ID visible from `conversationId`, this transaction's own appends included. Not a caller
+      * table read, so it works after the commit's first table write: the Session knows the tail from its own commits, and
 diff --git a/dist/session/transaction.js b/dist/session/transaction.js
-index 9ce3e9f717..40dd8e3a9f 100644
+index 2db1ea4..85d53d2 100644
 --- a/dist/session/transaction.js
 +++ b/dist/session/transaction.js
-@@ -104,8 +104,11 @@ export class Transaction {
+@@ -106,8 +106,11 @@ export class Transaction {
      latestHeadMarker(conversationId) {
          return this.#read("latestHeadMarker", () => this.#host.latestHeadMarker(conversationId, this.#context));
      }
@@ -586,10 +589,10 @@ index 9ce3e9f717..40dd8e3a9f 100644
 +    latestEntryId(id) {
 +        return this.#read("latestEntryId", () => this.#host.latestEntryId(id, this.#context));
      }
-     scanTasks(query, limit, cursor) {
-         return this.#read("scanTasks", () => this.#host.storage.scanTasks(query, limit, cursor, this.#context));
+     /**
+      * Internal: the newest entry ID visible from `conversationId`, this transaction's own appends included. Not a caller
 diff --git a/dist/storage/sqlite/statements.js b/dist/storage/sqlite/statements.js
-index e4c23f3367..cfe4545533 100644
+index e4c23f3..cfe4545 100644
 --- a/dist/storage/sqlite/statements.js
 +++ b/dist/storage/sqlite/statements.js
 @@ -31,7 +31,7 @@ export async function insertRows(executor, table, columns, rows, conflict = "")
@@ -647,7 +650,7 @@ index e4c23f3367..cfe4545533 100644
  function jsonArrays(parts) {
      const arrays = [];
 diff --git a/dist/storage/sqlite/storage.d.ts b/dist/storage/sqlite/storage.d.ts
-index e08d2f72e8..173b403efc 100644
+index e08d2f7..173b403 100644
 --- a/dist/storage/sqlite/storage.d.ts
 +++ b/dist/storage/sqlite/storage.d.ts
 @@ -3,25 +3,32 @@ import type { JsonValue } from "@earendil-works/chord/json";
@@ -695,7 +698,7 @@ index e08d2f72e8..173b403efc 100644
      scanTasks(query: TaskQuery, limit: number, cursor: Cursor | undefined, _context: Context): Promise<Page<StoredTask, Cursor>>;
      submission(id: SubmissionId, _context: Context): Promise<SubmissionRecord | undefined>;
 diff --git a/dist/storage/sqlite/storage.js b/dist/storage/sqlite/storage.js
-index 047a2a4e88..f7a27b03c0 100644
+index 047a2a4..f7a27b0 100644
 --- a/dist/storage/sqlite/storage.js
 +++ b/dist/storage/sqlite/storage.js
 @@ -1,12 +1,55 @@
@@ -1043,7 +1046,7 @@ index 047a2a4e88..f7a27b03c0 100644
      candidateNextId(writes) {
          let nextId = this.nextId;
 diff --git a/dist/tool-search/tool-search.js b/dist/tool-search/tool-search.js
-index be49e37cba..f0a67b4278 100644
+index be49e37..f0a67b4 100644
 --- a/dist/tool-search/tool-search.js
 +++ b/dist/tool-search/tool-search.js
 @@ -29,7 +29,10 @@ export function createToolSearchTool() {
@@ -1059,10 +1062,10 @@ index be49e37cba..f0a67b4278 100644
                  ? "No matching tools found."
                  : `Loaded ${loaded.length} tool${loaded.length === 1 ? "" : "s"}. They are available from your next call:\n${loaded
 diff --git a/dist/types.d.ts b/dist/types.d.ts
-index d8435c749e..1ef48e324d 100644
+index f054c27..3a1bfa4 100644
 --- a/dist/types.d.ts
 +++ b/dist/types.d.ts
-@@ -950,7 +950,9 @@ export interface Tx {
+@@ -951,7 +951,9 @@ export interface Tx {
      latestHeadMarker(conversationId: ConversationId): Promise<(EntryRecord & {
          readonly head: EntryId;
      }) | undefined>;

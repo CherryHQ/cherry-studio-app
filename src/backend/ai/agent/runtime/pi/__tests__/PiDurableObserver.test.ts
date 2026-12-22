@@ -614,7 +614,7 @@ test('projects nested tool progress and drops it when the parent result commits'
     const initial = (await fixture.observer.start()).activeTurn!;
     expect(initial.parts[0]).toMatchObject({
       state: 'running',
-      progress: { calls: [{ id: 'call/child', status: 'running' }] },
+      progress: { calls: [{ id: 'call/child', subject: 'calendar', status: 'running' }] },
     });
     expect(initial.parts[0]).toHaveProperty(
       'progress.calls.0.args',

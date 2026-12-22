@@ -109,7 +109,7 @@ function Frame({
     triggerRightInset: turnDirectoryInset,
     top: minY,
     bottom,
-  } = edgePanelInsets(width, contentTopInset, contentBottomInset);
+  } = edgePanelInsets(contentTopInset, contentBottomInset);
   const bottomClearance = useDerivedValue(
     () =>
       bottomAccessoryHeight.get() +

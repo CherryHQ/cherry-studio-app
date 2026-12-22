@@ -824,8 +824,16 @@ export function projectPiTurn(options: {
         };
         part.state = 'error';
         part.error = failure;
-        // Keep the failure envelope when present, otherwise project only the error.
-        part.output = output?.failure ? output : createErrorToolResult(failure);
+        // Keep the failure envelope when present, otherwise project the error and any call details.
+        const errorDetails =
+          output?.value !== null &&
+          typeof output?.value === 'object' &&
+          !Array.isArray(output?.value) &&
+          'details' in output.value &&
+          output.value.details !== undefined
+            ? output.value.details
+            : undefined;
+        part.output = output?.failure ? output : createErrorToolResult(failure, errorDetails);
       } else {
         part.state = 'output-available';
         part.output = output ?? { value: fallbackValue(providerName), artifacts: [] };

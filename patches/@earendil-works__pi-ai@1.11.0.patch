@@ -1,8 +1,8 @@
 diff --git a/dist/api/anthropic-messages.js b/dist/api/anthropic-messages.js
-index e54a4db070..bf3a1b3578 100644
+index 0f5d987..a6be46d 100644
 --- a/dist/api/anthropic-messages.js
 +++ b/dist/api/anthropic-messages.js
-@@ -2,8 +2,8 @@ import Anthropic, {} from "@anthropic-ai/sdk";
+@@ -2,8 +2,8 @@ import Anthropic from "@anthropic-ai/sdk";
  import { ANTHROPIC_FEDERATION_RULE_ID_ENV, ANTHROPIC_IDENTITY_TOKEN_FILE_ENV, ANTHROPIC_ORGANIZATION_ID_ENV, ANTHROPIC_SERVICE_ACCOUNT_ID_ENV, ANTHROPIC_WORKSPACE_ID_ENV, } from "../env-api-keys.js";
  import { calculateCost } from "../models.js";
  import { registerSessionResourceCleanup } from "../session-resources.js";
@@ -29,7 +29,7 @@ index e54a4db070..bf3a1b3578 100644
          }
          if (!ANTHROPIC_MESSAGE_EVENTS.has(sse.event ?? "")) {
              continue;
-@@ -808,7 +815,13 @@ export const stream = (model, context, options) => {
+@@ -829,7 +836,13 @@ export const stream = (model, context, options) => {
          }
          catch (error) {
              output.stopReason = options?.signal?.aborted ? "aborted" : "error";
@@ -44,7 +44,7 @@ index e54a4db070..bf3a1b3578 100644
              stream.end();
          }
 diff --git a/dist/api/azure-openai-responses.js b/dist/api/azure-openai-responses.js
-index 295c45fd08..fdc29a7712 100644
+index 295c45f..fdc29a7 100644
 --- a/dist/api/azure-openai-responses.js
 +++ b/dist/api/azure-openai-responses.js
 @@ -1,5 +1,6 @@
@@ -69,7 +69,7 @@ index 295c45fd08..fdc29a7712 100644
              stream.end();
          }
 diff --git a/dist/api/google-generative-ai.js b/dist/api/google-generative-ai.js
-index 47af0d3639..4f67a31aae 100644
+index 47af0d3..4f67a31 100644
 --- a/dist/api/google-generative-ai.js
 +++ b/dist/api/google-generative-ai.js
 @@ -1,5 +1,6 @@
@@ -95,7 +95,7 @@ index 47af0d3639..4f67a31aae 100644
              stream.end();
          }
 diff --git a/dist/api/google-shared.d.ts b/dist/api/google-shared.d.ts
-index 71151eb06b..9a6be230b9 100644
+index 3aae1d4..32fb724 100644
 --- a/dist/api/google-shared.d.ts
 +++ b/dist/api/google-shared.d.ts
 @@ -9,7 +9,7 @@ type GoogleApiType = "google-generative-ai" | "google-vertex" | "google-interact
@@ -108,7 +108,7 @@ index 71151eb06b..9a6be230b9 100644
  export declare function resolveGoogleThinkingLevel<T extends GoogleApiType>(model: Model<T>, level: ThinkingLevel): ResolvedGoogleThinkingLevel;
  /**
 diff --git a/dist/api/google-vertex.d.ts b/dist/api/google-vertex.d.ts
-index 9ef58caf6a..abb5434896 100644
+index 9ef58ca..abb5434 100644
 --- a/dist/api/google-vertex.d.ts
 +++ b/dist/api/google-vertex.d.ts
 @@ -1,6 +1,8 @@
@@ -129,7 +129,7 @@ index 9ef58caf6a..abb5434896 100644
  //# sourceMappingURL=google-vertex.d.ts.map
 \ No newline at end of file
 diff --git a/dist/api/google-vertex.js b/dist/api/google-vertex.js
-index 2247e82b89..c5e03b8d40 100644
+index 2247e82..c5e03b8 100644
 --- a/dist/api/google-vertex.js
 +++ b/dist/api/google-vertex.js
 @@ -1,5 +1,6 @@
@@ -200,7 +200,7 @@ index 2247e82b89..c5e03b8d40 100644
      const googleAuthOptions = buildGoogleAuthOptions(env);
      return new GoogleGenAI({
 diff --git a/dist/api/openai-codex-responses.d.ts b/dist/api/openai-codex-responses.d.ts
-index 704476da08..3f755ff886 100644
+index 704476d..3f755ff 100644
 --- a/dist/api/openai-codex-responses.d.ts
 +++ b/dist/api/openai-codex-responses.d.ts
 @@ -1,7 +1,7 @@
@@ -213,7 +213,7 @@ index 704476da08..3f755ff886 100644
      serviceTier?: ResponseCreateParamsStreaming["service_tier"];
      textVerbosity?: "low" | "medium" | "high";
 diff --git a/dist/api/openai-codex-responses.js b/dist/api/openai-codex-responses.js
-index 0f4e1a03ac..3e82e9e78b 100644
+index 0f4e1a0..3e82e9e 100644
 --- a/dist/api/openai-codex-responses.js
 +++ b/dist/api/openai-codex-responses.js
 @@ -310,7 +310,12 @@ export const stream = (model, context, options) => {
@@ -271,7 +271,7 @@ index 0f4e1a03ac..3e82e9e78b 100644
  // ============================================================================
  // Auth & Headers
 diff --git a/dist/api/openai-completions-reasoning.d.ts b/dist/api/openai-completions-reasoning.d.ts
-index f3a8b0a33c..e49c5638ae 100644
+index f3a8b0a..e49c563 100644
 --- a/dist/api/openai-completions-reasoning.d.ts
 +++ b/dist/api/openai-completions-reasoning.d.ts
 @@ -36,6 +36,10 @@ export type CompletionsThinkingSignature = {
@@ -286,7 +286,7 @@ index f3a8b0a33c..e49c5638ae 100644
      kind: "opaque";
      field?: OpenAICompletionsReasoningField;
 diff --git a/dist/api/openai-completions-reasoning.js b/dist/api/openai-completions-reasoning.js
-index 9892987cfb..c747359e33 100644
+index 9892987..c747359 100644
 --- a/dist/api/openai-completions-reasoning.js
 +++ b/dist/api/openai-completions-reasoning.js
 @@ -12,7 +12,7 @@ export function decodeThinkingSignature(signature) {
@@ -325,7 +325,7 @@ index 9892987cfb..c747359e33 100644
          return undefined;
      if (field === undefined)
 diff --git a/dist/api/openai-completions.js b/dist/api/openai-completions.js
-index add29251fd..5630bf5b96 100644
+index add2925..5630bf5 100644
 --- a/dist/api/openai-completions.js
 +++ b/dist/api/openai-completions.js
 @@ -1,5 +1,6 @@
@@ -623,7 +623,7 @@ index add29251fd..5630bf5b96 100644
      if (details)
          return details;
 diff --git a/dist/api/openai-responses-shared.js b/dist/api/openai-responses-shared.js
-index 7b58756cfe..b46a7e89b3 100644
+index 7b58756..b46a7e8 100644
 --- a/dist/api/openai-responses-shared.js
 +++ b/dist/api/openai-responses-shared.js
 @@ -712,7 +712,10 @@ export async function processResponsesStream(openaiStream, output, stream, model
@@ -648,7 +648,7 @@ index 7b58756cfe..b46a7e89b3 100644
      }
      if (!sawTerminalResponseEvent) {
 diff --git a/dist/api/openai-responses.d.ts b/dist/api/openai-responses.d.ts
-index 41267bd509..f29497be20 100644
+index 41267bd..f29497b 100644
 --- a/dist/api/openai-responses.d.ts
 +++ b/dist/api/openai-responses.d.ts
 @@ -1,7 +1,7 @@
@@ -661,7 +661,7 @@ index 41267bd509..f29497be20 100644
      serviceTier?: ResponseCreateParamsStreaming["service_tier"];
      toolChoice?: ResponseCreateParamsStreaming["tool_choice"];
 diff --git a/dist/api/openai-responses.js b/dist/api/openai-responses.js
-index 78abc6efa0..83248df1db 100644
+index 78abc6e..83248df 100644
 --- a/dist/api/openai-responses.js
 +++ b/dist/api/openai-responses.js
 @@ -1,6 +1,7 @@
@@ -695,7 +695,7 @@ index 78abc6efa0..83248df1db 100644
              stream.end();
          }
 diff --git a/dist/api/simple-options.d.ts b/dist/api/simple-options.d.ts
-index 0000000000..0000000000 100644
+index ae32876..17f0597 100644
 --- a/dist/api/simple-options.d.ts
 +++ b/dist/api/simple-options.d.ts
 @@ -6,7 +6,7 @@ export declare function buildBaseOptions(model: Model<Api>, context: TranscriptC
@@ -708,7 +708,7 @@ index 0000000000..0000000000 100644
  /** Cap a thinking budget so at least MIN_ANSWER_TOKENS remain under a shared response ceiling. */
  export declare function clampThinkingBudgetToAnswerRoom(thinkingBudget: number, ceiling: number): number;
 diff --git a/dist/api/simple-options.js b/dist/api/simple-options.js
-index 0000000000..0000000000 100644
+index a119bf9..b6961cd 100644
 --- a/dist/api/simple-options.js
 +++ b/dist/api/simple-options.js
 @@ -64,7 +64,7 @@ export const DEFAULT_THINKING_BUDGETS = {
@@ -722,7 +722,7 @@ index 0000000000..0000000000 100644
      const budgets = { ...DEFAULT_THINKING_BUDGETS, ...customBudgets };
 diff --git a/dist/auth/context.native.js b/dist/auth/context.native.js
 new file mode 100644
-index 0000000000..d6566ebc67
+index 0000000..d6566eb
 --- /dev/null
 +++ b/dist/auth/context.native.js
 @@ -0,0 +1,7 @@
@@ -735,7 +735,7 @@ index 0000000000..d6566ebc67
 +}
 diff --git a/dist/auth/oauth/callback-server.native.js b/dist/auth/oauth/callback-server.native.js
 new file mode 100644
-index 0000000000..c19117c951
+index 0000000..c19117c
 --- /dev/null
 +++ b/dist/auth/oauth/callback-server.native.js
 @@ -0,0 +1,50 @@
@@ -790,7 +790,7 @@ index 0000000000..c19117c951
 +    }
 +}
 diff --git a/dist/auth/oauth/github-copilot.js b/dist/auth/oauth/github-copilot.js
-index d1880cfec9..6582943255 100644
+index d1880cf..6582943 100644
 --- a/dist/auth/oauth/github-copilot.js
 +++ b/dist/auth/oauth/github-copilot.js
 @@ -1,6 +1,7 @@
@@ -802,7 +802,7 @@ index d1880cfec9..6582943255 100644
  import { sleep } from "../../utils/sleep.js";
  import { pollOAuthDeviceCodeFlow } from "./device-code.js";
 diff --git a/dist/auth/oauth/kimi-coding.js b/dist/auth/oauth/kimi-coding.js
-index 6e99a8c61f..f9b5c23c16 100644
+index 6e99a8c..f9b5c23 100644
 --- a/dist/auth/oauth/kimi-coding.js
 +++ b/dist/auth/oauth/kimi-coding.js
 @@ -5,6 +5,7 @@
@@ -824,7 +824,7 @@ index 6e99a8c61f..f9b5c23c16 100644
              continue;
          }
 diff --git a/dist/auth/oauth/openai-codex.js b/dist/auth/oauth/openai-codex.js
-index b543b93813..b87d3f5724 100644
+index 34d509d..ed08ff2 100644
 --- a/dist/auth/oauth/openai-codex.js
 +++ b/dist/auth/oauth/openai-codex.js
 @@ -1,16 +1,10 @@
@@ -867,7 +867,7 @@ index b543b93813..b87d3f5724 100644
      return readTokenResponse(response, "refresh");
  }
 diff --git a/dist/auth/oauth/openrouter.js b/dist/auth/oauth/openrouter.js
-index b9587c2464..e18bba567d 100644
+index b9587c2..e18bba5 100644
 --- a/dist/auth/oauth/openrouter.js
 +++ b/dist/auth/oauth/openrouter.js
 @@ -10,6 +10,7 @@
@@ -879,27 +879,15 @@ index b9587c2464..e18bba567d 100644
  import { startOAuthCallbackServer, waitForCallbackOrManualInput } from "./callback-server.js";
  import { generatePKCE } from "./pkce.js";
 diff --git a/dist/auth/oauth/pkce.js b/dist/auth/oauth/pkce.js
-index d69bf462df..bf24d3e5bc 100644
+index d69bf46..bf24d3e 100644
 --- a/dist/auth/oauth/pkce.js
 +++ b/dist/auth/oauth/pkce.js
-@@ -1,31 +1,34 @@
+@@ -1,3 +1,4 @@
 +import { platformPKCE } from "./platform.js";
  /**
   * PKCE utilities using Web Crypto API.
   * Works in both Node.js 20+ and browsers.
-  */
- /**
-  * Encode bytes as base64url string.
-  */
- function base64urlEncode(bytes) {
-     let binary = "";
-     for (const byte of bytes) {
-         binary += String.fromCharCode(byte);
-     }
-     return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
- }
- /**
-  * Generate PKCE code verifier and challenge.
+@@ -17,6 +18,8 @@ function base64urlEncode(bytes) {
   * Uses Web Crypto API for cross-platform compatibility.
   */
  export async function generatePKCE() {
@@ -908,19 +896,9 @@ index d69bf462df..bf24d3e5bc 100644
      // Generate random verifier
      const verifierBytes = new Uint8Array(32);
      crypto.getRandomValues(verifierBytes);
-     const verifier = base64urlEncode(verifierBytes);
-     // Compute SHA-256 challenge
-     const encoder = new TextEncoder();
-     const data = encoder.encode(verifier);
-     const hashBuffer = await crypto.subtle.digest("SHA-256", data);
-     const challenge = base64urlEncode(new Uint8Array(hashBuffer));
-     return { verifier, challenge };
- }
- //# sourceMappingURL=pkce.js.map
-\ No newline at end of file
 diff --git a/dist/auth/oauth/platform.d.ts b/dist/auth/oauth/platform.d.ts
 new file mode 100644
-index 0000000000..5693ef4231
+index 0000000..5693ef4
 --- /dev/null
 +++ b/dist/auth/oauth/platform.d.ts
 @@ -0,0 +1,6 @@
@@ -932,7 +910,7 @@ index 0000000000..5693ef4231
 +export declare function platformPKCE(): Promise<{ verifier: string; challenge: string }> | undefined;
 diff --git a/dist/auth/oauth/platform.js b/dist/auth/oauth/platform.js
 new file mode 100644
-index 0000000000..01e9e24a04
+index 0000000..01e9e24
 --- /dev/null
 +++ b/dist/auth/oauth/platform.js
 @@ -0,0 +1,4 @@
@@ -941,7 +919,7 @@ index 0000000000..01e9e24a04
 +export function oauthFetch(input, init) { return (platform?.fetch ?? globalThis.fetch)(input, init); }
 +export function platformPKCE() { return platform?.generatePKCE?.(); }
 diff --git a/dist/auth/oauth/xai.js b/dist/auth/oauth/xai.js
-index f70a3beaf5..29bab79ba6 100644
+index f70a3be..29bab79 100644
 --- a/dist/auth/oauth/xai.js
 +++ b/dist/auth/oauth/xai.js
 @@ -1,6 +1,7 @@
@@ -953,10 +931,10 @@ index f70a3beaf5..29bab79ba6 100644
  const XAI_CLIENT_ID = "b1a00492-073a-47ea-816f-4c329264a828";
  const XAI_SCOPE = "openid profile email offline_access grok-cli:access api:access";
 diff --git a/dist/env-api-keys.js b/dist/env-api-keys.js
-index cf5c45f435..54eb9a0eab 100644
+index f5707a5..ede46f1 100644
 --- a/dist/env-api-keys.js
 +++ b/dist/env-api-keys.js
-@@ -10,7 +10,8 @@ var __rewriteRelativeImportExtension = (this && this.__rewriteRelativeImportExte
+@@ -19,7 +19,8 @@ var __rewriteRelativeImportExtension = (this && this.__rewriteRelativeImportExte
  let _existsSync = null;
  let _homedir = null;
  let _join = null;
@@ -967,10 +945,10 @@ index cf5c45f435..54eb9a0eab 100644
  const NODE_OS_SPECIFIER = "node:" + "os";
  const NODE_PATH_SPECIFIER = "node:" + "path";
 diff --git a/dist/models.js b/dist/models.js
-index 47387260b0..7406e06e1b 100644
+index 43d6838..3d4296e 100644
 --- a/dist/models.js
 +++ b/dist/models.js
-@@ -713,7 +713,7 @@ export function calculateCost(model, usage) {
+@@ -733,7 +733,7 @@ export function calculateCost(model, usage) {
      usage.cost.totalFromProvider = false;
      return usage.cost;
  }
@@ -979,7 +957,7 @@ index 47387260b0..7406e06e1b 100644
  export function getSupportedThinkingLevels(model) {
      if (!model.reasoning)
          return ["off"];
-@@ -721,7 +721,7 @@ export function getSupportedThinkingLevels(model) {
+@@ -741,7 +741,7 @@ export function getSupportedThinkingLevels(model) {
          const mapped = model.thinkingLevelMap?.[level];
          if (mapped === null)
              return false;
@@ -990,7 +968,7 @@ index 47387260b0..7406e06e1b 100644
      });
 diff --git a/dist/native-oauth.d.ts b/dist/native-oauth.d.ts
 new file mode 100644
-index 0000000000..99aab2e569
+index 0000000..99aab2e
 --- /dev/null
 +++ b/dist/native-oauth.d.ts
 @@ -0,0 +1,9 @@
@@ -1005,7 +983,7 @@ index 0000000000..99aab2e569
 +export type * from "./auth/types.ts";
 diff --git a/dist/native-oauth.js b/dist/native-oauth.js
 new file mode 100644
-index 0000000000..84dd2ccd02
+index 0000000..84dd2cc
 --- /dev/null
 +++ b/dist/native-oauth.js
 @@ -0,0 +1,8 @@
@@ -1018,7 +996,7 @@ index 0000000000..84dd2ccd02
 +export { openaiCodexOAuth } from "./auth/oauth/openai-codex.js";
 +export { openRouterOAuth } from "./auth/oauth/openrouter.js";
 diff --git a/dist/providers/model-schema.d.ts b/dist/providers/model-schema.d.ts
-index c40837fcc0..d8839465e0 100644
+index c40837f..d883946 100644
 --- a/dist/providers/model-schema.d.ts
 +++ b/dist/providers/model-schema.d.ts
 @@ -1,11 +1,11 @@
@@ -1046,7 +1024,7 @@ index c40837fcc0..d8839465e0 100644
  export declare const ModelPromptCacheSchema: import("@earendil-works/pi-schema").Schema<{
      short?: number | undefined;
 diff --git a/dist/providers/model-schema.js b/dist/providers/model-schema.js
-index f83eee5a9e..f00558be6d 100644
+index f83eee5..f00558b 100644
 --- a/dist/providers/model-schema.js
 +++ b/dist/providers/model-schema.js
 @@ -1,6 +1,6 @@
@@ -1069,7 +1047,7 @@ index f83eee5a9e..f00558be6d 100644
  const PromptCacheLifetimeSchema = num({ exclusiveMinimum: 0 });
  export const ModelPromptCacheSchema = object({ short: opt(PromptCacheLifetimeSchema), long: opt(PromptCacheLifetimeSchema) }, {
 diff --git a/dist/utils/diagnostics.js b/dist/utils/diagnostics.js
-index 4c207b2784..743e40b637 100644
+index 4c207b2..743e40b 100644
 --- a/dist/utils/diagnostics.js
 +++ b/dist/utils/diagnostics.js
 @@ -8,7 +8,7 @@ export function formatThrownValue(value) {
@@ -1082,7 +1060,7 @@ index 4c207b2784..743e40b637 100644
          name: error.name || undefined,
          message: error.message || error.name,
 diff --git a/dist/utils/error-body.js b/dist/utils/error-body.js
-index bfe17c5a33..9b5d5d16e8 100644
+index bfe17c5..9b5d5d1 100644
 --- a/dist/utils/error-body.js
 +++ b/dist/utils/error-body.js
 @@ -21,11 +21,13 @@ export function normalizeProviderError(error) {
@@ -1114,7 +1092,7 @@ index bfe17c5a33..9b5d5d16e8 100644
   * Probe the HTTP status, first numeric hit wins, in SDK-field order:
   * `statusCode` (Mistral) → `status` (`openai`, `@google/genai`) →
 diff --git a/dist/utils/overflow.js b/dist/utils/overflow.js
-index 0000000000..1111111111 100644
+index 505e404..6f202f2 100644
 --- a/dist/utils/overflow.js
 +++ b/dist/utils/overflow.js
 @@ -40,7 +40,8 @@ const OVERFLOW_PATTERNS = [
@@ -1128,10 +1106,10 @@ index 0000000000..1111111111 100644
      /exceeds (?:the )?(?:model'?s )?maximum context length(?: of [\d,]+ tokens?|\s*\([\d,]+\))/i, // OpenAI-compatible proxies (LiteLLM)
      /context window exceeded/i, // LiteLLM pre-call check (ContextWindowExceededError)
 diff --git a/dist/utils/retry.js b/dist/utils/retry.js
-index ddbcc38781..a5081b529f 100644
+index a13de06..aa6a61e 100644
 --- a/dist/utils/retry.js
 +++ b/dist/utils/retry.js
-@@ -265,11 +265,21 @@ export async function retryAssistantCall(produce, policy, signal, callbacks) {
+@@ -268,11 +268,21 @@ export async function retryAssistantCall(produce, policy, signal, callbacks) {
   * before restarting the assistant turn.
   */
  export function isRetryableAssistantError(message) {
@@ -1157,10 +1135,10 @@ index ddbcc38781..a5081b529f 100644
  //# sourceMappingURL=retry.js.map
 \ No newline at end of file
 diff --git a/package.json b/package.json
-index 516794fb15..5208e1e19c 100644
+index e2aa474..1a6dc56 100644
 --- a/package.json
 +++ b/package.json
-@@ -58,6 +58,10 @@
+@@ -59,6 +59,10 @@
  		"./lazy-oauth": {
  			"types": "./dist/lazy-oauth.d.ts",
  			"import": "./dist/lazy-oauth.js"
@@ -1171,7 +1149,7 @@ index 516794fb15..5208e1e19c 100644
  		}
  	},
  	"bin": {
-@@ -116,5 +120,9 @@
+@@ -117,5 +121,9 @@
  		"canvas": "3.2.3",
  		"typebox": "1.3.27",
  		"vitest": "4.1.12"

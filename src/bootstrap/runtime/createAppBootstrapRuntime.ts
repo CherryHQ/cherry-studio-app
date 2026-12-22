@@ -373,21 +373,11 @@ export function createAppBootstrapRuntime(
   });
   const {
     backend,
-    resolveAgent,
     dataApiDependencies,
-    disposeSystemEntry,
-    disposeAppUpdate,
-    disposeAgentTemplates,
-    disposeUuRemote,
-    disposeSkills,
-    disposeVoice,
-    disposeDiagnostics,
+    disposeModules,
+    hasPendingStorageWork,
     initializeSkills,
-    hasPendingPaintingStorageWork,
-    hasPendingSkillStorageWork,
-    hasPendingSystemShareImport,
-    hasPendingDeepseekImport,
-    disposeDeepseekImport,
+    resolveAgent,
   } = createBackend(services, {
     get agentHostDependencies() {
       return host.container.get<AgentHostDependencies>('AgentHostDependencies');
@@ -483,10 +473,7 @@ export function createAppBootstrapRuntime(
     () =>
       resolveAgent().hasPendingStorageWork() ||
       services.jobRuntime.hasPendingStorageWork() ||
-      hasPendingPaintingStorageWork() ||
-      hasPendingSkillStorageWork() ||
-      hasPendingSystemShareImport() ||
-      hasPendingDeepseekImport() ||
+      hasPendingStorageWork() ||
       getSsh().hasPendingStorageWork() ||
       getProviderCatalog().hasPendingStorageWork() ||
       services.mcpRuntime.hasPendingStorageWork() ||
@@ -600,17 +587,7 @@ export function createAppBootstrapRuntime(
         unsubscribeVisibleTask();
         unsubscribeAccount();
         configuredTeamAgent?.dispose();
-        await Promise.all([
-          disposeSystemEntry(),
-          disposeSkills(),
-          disposeVoice(),
-          disposeAppUpdate(),
-          disposeAgentTemplates(),
-          configuredEnterpriseSync?.stop(),
-          disposeUuRemote(),
-          disposeDiagnostics(),
-          disposeDeepseekImport(),
-        ]);
+        await Promise.all([disposeModules(), configuredEnterpriseSync?.stop()]);
         // The expected-host check runs inside Application's serialized
         // transition, closing the replacement/dispose race. Calling the host
         // directly afterwards also covers a runtime disposed before install;

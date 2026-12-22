@@ -124,6 +124,15 @@ const CODE_REASONS: Readonly<Partial<Record<string, AiFailureReason>>> = {
   unsupported_value: 'invalid_input',
 };
 
+// Derived from CODE_REASONS so newly added cloud_*/amd_* codes are matched in plain-text errors too.
+const CLOUD_ERROR_CODE_PATTERN = new RegExp(
+  `\\b(?:${Object.keys(CODE_REASONS)
+    .filter((key) => key.startsWith('cloud_') || key.startsWith('amd_'))
+    .sort((a, b) => b.length - a.length)
+    .map((key) => key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('|')})\\b`,
+);
+
 // These provider/transport codes fill an unknown cause without replacing the existing
 // status and message policy (for example, TLS or timeout evidence in a no_response error).
 const FALLBACK_CODE_REASONS: Readonly<Partial<Record<string, AiFailureReason>>> = {
@@ -259,10 +268,7 @@ export function classifyAiFailureReason(facts: AiFailureFacts): AiFailureReason 
     .filter((value): value is string => Boolean(value))
     .join('\n')
     .toLowerCase();
-  const cloudCode =
-    /\b(?:cloud_(?:signed_out|unavailable|not_entitled|subscription_required|activation_required|account_disabled|reauth_required|quota_exhausted|amd_activation_required)|amd_(?:activation_required|credential_invalid|access_denied))\b/.exec(
-      text,
-    )?.[0];
+  const cloudCode = CLOUD_ERROR_CODE_PATTERN.exec(text)?.[0];
   if (cloudCode && CODE_REASONS[cloudCode]) return CODE_REASONS[cloudCode];
   const embeddedStatus = text.match(
     /\b(?:status(?: code)?|http|api error)\D{0,12}([1-5]\d{2})\b/u,
@@ -360,7 +366,8 @@ export function classifyAiFailureReason(facts: AiFailureFacts): AiFailureReason 
       'too many tokens',
       'maximum context length',
       'context window',
-    ])
+    ]) ||
+    /\bis longer than (?:the )?model'?s context length\b/u.test(text)
   ) {
     return 'context_length';
   }

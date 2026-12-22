@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { useResolveClassNames } from 'uniwind';
 
 import { EdgeScrim } from '../../materials/edge-scrim';
@@ -7,7 +7,7 @@ const locations = [0, 0.38, 1] as const;
 const style = { bottom: 0, left: 0, position: 'absolute', right: 0, top: -18 } as const;
 
 /** Preserve a hint of the chat canvas between the input and the navigation controls. */
-export function DockFade({ chat }: { chat: boolean }) {
+export const DockFade = memo(function DockFade({ chat }: { chat: boolean }) {
   const { backgroundColor: bgSolid } = useResolveClassNames('bg-background');
   const { backgroundColor: bgClear } = useResolveClassNames('bg-background/0');
   const { backgroundColor: chatSolid } = useResolveClassNames('bg-chat-background');
@@ -31,4 +31,4 @@ export function DockFade({ chat }: { chat: boolean }) {
   return (
     <EdgeScrim colors={chat ? chatColors : defaultColors} locations={locations} style={style} />
   );
-}
+});

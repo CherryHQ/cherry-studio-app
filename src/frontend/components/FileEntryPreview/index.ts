@@ -11,5 +11,7 @@ export {
   canPreviewDocument,
   fileEntryPreviewKind,
   isMiniAppFileEntry,
+  resolveFilePresentation,
   type FileEntryKind,
+  type FileEntryPresentation,
 } from './utils/fileEntryPresentation';

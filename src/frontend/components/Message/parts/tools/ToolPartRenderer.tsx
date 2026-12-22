@@ -8,27 +8,26 @@ import { imageParamsAspectRatio } from '@/shared/utils/imageGenerationParams';
 
 import { PendingImagePart } from '../PendingImagePart';
 import { AgentManagementToolPart } from './AgentManagementToolPart';
+import { getBuiltInToolPresentation } from './builtInTool/definitions';
 import { DesktopTaskPipPart } from './DesktopTaskPipPart';
-import { EditFileToolPart, isEditFileToolPart } from './EditFileToolPart';
+import { EditFileToolPart } from './EditFileToolPart';
 import { FileToolContent } from './FileToolContent';
 import { GenericToolPart } from './GenericToolPart';
 import { isMcpToolPart, McpToolPart } from './McpToolPart';
 import { MessageWebSearchContext } from './MessageWebSearchContext';
 import { isMetaToolPart, MetaToolPartRenderer } from './metaTool/MetaToolPartRenderer';
-import { isReadFileToolPart, ReadFileToolPart } from './ReadFileToolPart';
-import { isRunJsToolPart, RunJsToolPart } from './RunJsToolPart';
+import { ReadFileToolPart } from './ReadFileToolPart';
+import { RunJsToolPart } from './RunJsToolPart';
 import { SkillToolPart } from './SkillToolPart';
 import { SshToolPart } from './SshToolPart';
 import { SubagentToolPart } from './SubagentToolPart';
 import {
-  getToolName,
-  isAgentMutationToolPart,
+  getBuiltInToolLookupName,
   isDesktopDispatchToolPart,
   isGeneratingImageToolPart,
   isProviderWebSearchToolPart,
-  isSubagentToolPart,
-  isUserQuestionToolPart,
   isRecord,
+  isSubagentToolPart,
   isWebSearchToolPart,
   type ToolPartDetailProps,
 } from './toolPartState';
@@ -36,7 +35,7 @@ import { useToolRenderer } from './ToolRendererContext';
 import { TranscribeAudioToolPart } from './TranscribeAudioToolPart';
 import { UserQuestionPart } from './UserQuestionPart';
 import { WebSearchToolPart } from './WebSearchToolPart';
-import { isWriteFileToolPart, WriteFileToolPart } from './WriteFileToolPart';
+import { WriteFileToolPart } from './WriteFileToolPart';
 
 export function ToolPartRenderer({
   messageId,
@@ -51,10 +50,9 @@ export function ToolPartRenderer({
 
   if (isDesktopDispatchToolPart(part)) return <DesktopTaskPipPart part={part} />;
 
-  if (
-    ['load_skill', 'find_skills', 'install_skill', 'adapt_skill'].includes(getToolName(part) ?? '')
-  )
-    return <SkillToolPart {...detailProps} />;
+  const lookupName = getBuiltInToolLookupName(part);
+  const presentation = lookupName ? getBuiltInToolPresentation(lookupName) : undefined;
+  if (presentation?.renderer === 'skill') return <SkillToolPart {...detailProps} />;
   if (isProviderWebSearchToolPart(part)) {
     return null;
   }
@@ -75,58 +73,49 @@ export function ToolPartRenderer({
     return <McpToolPart {...detailProps} />;
   }
 
-  if (isWriteFileToolPart(part)) {
-    return (
-      <ContentStack gap="compact">
-        <WriteFileToolPart part={part} />
-        <FileToolContent messageId={messageId} part={part} />
-      </ContentStack>
-    );
-  }
-
-  if (isEditFileToolPart(part)) {
-    return (
-      <ContentStack gap="compact">
-        <EditFileToolPart part={part} />
-        <FileToolContent messageId={messageId} part={part} />
-      </ContentStack>
-    );
-  }
-
-  if (getToolName(part) === 'mini_app_pack') {
-    return <MiniAppPackToolPart part={part} />;
-  }
-
-  if (isReadFileToolPart(part)) {
-    return <ReadFileToolPart {...detailProps} />;
-  }
-
-  if (getToolName(part) === 'transcribe_audio') {
-    return <TranscribeAudioToolPart part={part} />;
-  }
-
-  if (isRunJsToolPart(part)) {
-    return <RunJsToolPart {...detailProps} />;
-  }
-  if (getToolName(part) === 'ssh_execute') return <SshToolPart {...detailProps} />;
-
-  if (isGeneratingImageToolPart(part)) {
-    // Tool input carries the canonical painting params, so it names the shape.
-    const params = isRecord(part.input) ? (part.input as ParamValues) : undefined;
-    return (
-      <PendingImagePart
-        aspectRatio={imageParamsAspectRatio(params)}
-        testID="chat-image-tool-loader"
-      />
-    );
-  }
-
-  if (isUserQuestionToolPart(part)) {
-    return <UserQuestionPart part={part} />;
-  }
-
-  if (isAgentMutationToolPart(part)) {
-    return <AgentManagementToolPart {...detailProps} />;
+  switch (presentation?.renderer) {
+    case 'writeFile':
+      return (
+        <ContentStack gap="compact">
+          <WriteFileToolPart part={part} />
+          <FileToolContent messageId={messageId} part={part} />
+        </ContentStack>
+      );
+    case 'editFile':
+      return (
+        <ContentStack gap="compact">
+          <EditFileToolPart part={part} />
+          <FileToolContent messageId={messageId} part={part} />
+        </ContentStack>
+      );
+    case 'miniAppPack':
+      return <MiniAppPackToolPart part={part} />;
+    case 'readFile':
+      return <ReadFileToolPart {...detailProps} />;
+    case 'transcribeAudio':
+      return <TranscribeAudioToolPart part={part} />;
+    case 'runJs':
+      return <RunJsToolPart {...detailProps} />;
+    case 'sshExecute':
+      return <SshToolPart {...detailProps} />;
+    case 'generateImage':
+      if (isGeneratingImageToolPart(part)) {
+        // Tool input carries the canonical painting params, so it names the shape.
+        const params = isRecord(part.input) ? (part.input as ParamValues) : undefined;
+        return (
+          <PendingImagePart
+            aspectRatio={imageParamsAspectRatio(params)}
+            testID="chat-image-tool-loader"
+          />
+        );
+      }
+      break;
+    case 'userQuestion':
+      return <UserQuestionPart part={part} />;
+    case 'agentMutation':
+      return <AgentManagementToolPart {...detailProps} />;
+    default:
+      break;
   }
 
   return <GenericToolPart {...detailProps} />;

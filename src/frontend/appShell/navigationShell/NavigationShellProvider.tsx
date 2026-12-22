@@ -54,6 +54,8 @@ import {
   NavigationShellLayoutContext,
   type NavigationShellLayoutState,
   NavigationShellLocalBackContext,
+  NavigationShellRouteContext,
+  type NavigationShellRouteState,
   type NavigationShellState,
   NavigationShellVisibilityContext,
   type NavigationShellVisibilityState,
@@ -375,11 +377,8 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
 
   const layoutValue = useMemo<NavigationShellLayoutState>(
     () => ({
-      isCompactDrawerLeading,
-      isDrawerOverlayEligible,
       isFileListCollapsed,
       isOnboardingBlocking,
-      isSettingsRoute,
       middleColumnWidth,
       pinnedTabs,
       restingDockClearance,
@@ -387,17 +386,23 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
       shellMode,
     }),
     [
-      isCompactDrawerLeading,
-      isDrawerOverlayEligible,
       isFileListCollapsed,
       isOnboardingBlocking,
-      isSettingsRoute,
       middleColumnWidth,
       pinnedTabs,
       restingDockClearance,
       restingDockHeight,
       shellMode,
     ],
+  );
+
+  const routeValue = useMemo<NavigationShellRouteState>(
+    () => ({
+      isCompactDrawerLeading,
+      isDrawerOverlayEligible,
+      isSettingsRoute,
+    }),
+    [isCompactDrawerLeading, isDrawerOverlayEligible, isSettingsRoute],
   );
 
   const visibilityValue = useMemo<NavigationShellVisibilityState>(
@@ -408,12 +413,13 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
   const stateValue = useMemo<NavigationShellState>(
     () => ({
       ...layoutValue,
+      ...routeValue,
       ...visibilityValue,
       activeDestination,
       activeDockTab,
       isAtRoot,
     }),
-    [activeDestination, activeDockTab, isAtRoot, layoutValue, visibilityValue],
+    [activeDestination, activeDockTab, isAtRoot, layoutValue, routeValue, visibilityValue],
   );
 
   const actionsValue = useMemo<NavigationShellActions>(
@@ -485,17 +491,19 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
   return (
     <NavigationShellActionsContext value={actionsValue}>
       <NavigationShellLayoutContext value={layoutValue}>
-        <NavigationShellVisibilityContext value={visibilityValue}>
-          <NavigationShellContext value={stateValue}>
-            <NavigationShellDragContext value={dragController}>
-              <NavigationShellInteractionContext value={interactionValue}>
-                <NavigationShellLocalBackContext value={hasLocalEdgeBack}>
-                  {children}
-                </NavigationShellLocalBackContext>
-              </NavigationShellInteractionContext>
-            </NavigationShellDragContext>
-          </NavigationShellContext>
-        </NavigationShellVisibilityContext>
+        <NavigationShellRouteContext value={routeValue}>
+          <NavigationShellVisibilityContext value={visibilityValue}>
+            <NavigationShellContext value={stateValue}>
+              <NavigationShellDragContext value={dragController}>
+                <NavigationShellInteractionContext value={interactionValue}>
+                  <NavigationShellLocalBackContext value={hasLocalEdgeBack}>
+                    {children}
+                  </NavigationShellLocalBackContext>
+                </NavigationShellInteractionContext>
+              </NavigationShellDragContext>
+            </NavigationShellContext>
+          </NavigationShellVisibilityContext>
+        </NavigationShellRouteContext>
       </NavigationShellLayoutContext>
     </NavigationShellActionsContext>
   );

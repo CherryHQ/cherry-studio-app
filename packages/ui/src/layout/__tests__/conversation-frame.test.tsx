@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Platform, Text } from 'react-native';
+import { Platform, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ConversationFrame } from '../conversation-frame';
@@ -16,8 +16,8 @@ jest.mock('../../components/progressive-blur', () => {
     },
   };
 });
-jest.mock('../reading-frame', () => ({
-  ReadingFrame: ({ children }: { children?: ReactNode }) => children,
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ left: 18, right: 12 }),
 }));
 jest.mock('react-native-reanimated', () => {
   const { View } = jest.requireActual('react-native');
@@ -113,5 +113,42 @@ describe('ConversationFrame', () => {
 
     expect(renderer!.root.findAllByType('ProgressiveBlurScope' as never)).toHaveLength(0);
     expect(renderer!.root.findAllByType('ProgressiveBlurTarget' as never)).toHaveLength(0);
+    const column = renderer!.root.findByProps({ collapsable: false });
+    expect(column.props).toMatchObject({
+      className: 'flex-1',
+      style: { paddingLeft: 18, paddingRight: 12 },
+    });
+    expect(column.props.style).not.toHaveProperty('maxWidth');
+  });
+
+  test('keeps content and overlay controls inside horizontal safe areas without a maxWidth cap', () => {
+    act(() => {
+      renderer = create(
+        <ConversationFrame renderHeader={() => <Text>Header</Text>}>
+          <ConversationFrame.Content>
+            <Text>Body</Text>
+          </ConversationFrame.Content>
+          <ConversationFrame.Controls>
+            <Text>Composer</Text>
+          </ConversationFrame.Controls>
+        </ConversationFrame>,
+      );
+    });
+
+    const columns = renderer!.root
+      .findAllByType(View)
+      .filter((node) => node.props.collapsable === false);
+    expect(columns).toHaveLength(2);
+    expect(columns[0]!.props).toMatchObject({
+      className: 'flex-1',
+      style: { paddingLeft: 18, paddingRight: 12 },
+    });
+    expect(columns[0]!.props.style).not.toHaveProperty('maxWidth');
+    expect(columns[1]!.props).toMatchObject({
+      className: 'absolute inset-0',
+      pointerEvents: 'box-none',
+      style: { paddingLeft: 18, paddingRight: 12 },
+    });
+    expect(columns[1]!.props.style).not.toHaveProperty('maxWidth');
   });
 });

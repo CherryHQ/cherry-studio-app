@@ -8,7 +8,12 @@ import type { CherryMessagePart } from '@/shared/data/types/message';
 import { countWebSources, enrichWebSources, parseWebSources } from '../webSource';
 import { WebSourceCard } from '../WebSourceCard';
 import { type MessageWebSearchStore, useMessageWebSearchSnapshot } from './MessageWebSearchContext';
-import { getToolName, getToolStatusTone, isRecord, type ToolMessagePart } from './toolPartState';
+import {
+  getBuiltInToolLookupName,
+  getToolStatusTone,
+  isRecord,
+  type ToolMessagePart,
+} from './toolPartState';
 
 type WebSearchSource = {
   messageParts?: readonly CherryMessagePart[];
@@ -33,7 +38,7 @@ export function WebSearchToolPart({
     outputError !== undefined
       ? t('chat.tool.callError')
       : getWebSearchStatusText(part, resultCount, t);
-  const isFetch = getToolName(part) === 'web_fetch';
+  const isFetch = getBuiltInToolLookupName(part) === 'web_fetch';
   const actionTitle = t(isFetch ? 'chat.builtinTool.web.fetch' : 'chat.builtinTool.web.search');
   const detailTitle =
     resultCount > 0
@@ -136,6 +141,8 @@ function getWebSearchStatusText(
   }
 
   return t(
-    getToolName(part) === 'web_fetch' ? 'chat.webSearch.fetching' : 'chat.webSearch.searching',
+    getBuiltInToolLookupName(part) === 'web_fetch'
+      ? 'chat.webSearch.fetching'
+      : 'chat.webSearch.searching',
   );
 }

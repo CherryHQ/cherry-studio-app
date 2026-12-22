@@ -1,3 +1,5 @@
+import { isCloudOcrEngine, normalizeOcrEngine } from '@/shared/contracts/fileAttachment';
+
 import { readDeepseekOcr } from '../deepseekOcr';
 import { getFileOcrEngine, readImageText } from '../fileTextExtraction';
 import { readImageUriText } from '../imageText';
@@ -25,6 +27,32 @@ beforeEach(() => {
   mockFile.exists = true;
   mockFile.size = 12;
   jest.mocked(readImageText).mockResolvedValue(result);
+});
+
+test('normalizes unknown and malformed OCR engine values to local without throwing', async () => {
+  expect(normalizeOcrEngine('legacy-engine')).toBe('local');
+  expect(normalizeOcrEngine(['deepseek'])).toBe('local');
+  expect(isCloudOcrEngine('legacy-engine')).toBe(false);
+  expect(isCloudOcrEngine(['deepseek'])).toBe(false);
+  expect(isCloudOcrEngine('deepseek')).toBe(true);
+
+  jest.mocked(getFileOcrEngine).mockReturnValue('legacy-engine' as never);
+  await expect(
+    readImageUriText('file:///receipt.png', new AbortController().signal),
+  ).resolves.toEqual({
+    text: 'Receipt 🍒',
+    truncated: false,
+  });
+  expect(readDeepseekOcr).not.toHaveBeenCalled();
+
+  jest.mocked(getFileOcrEngine).mockReturnValue(['deepseek'] as never);
+  await expect(
+    readImageUriText('file:///receipt.png', new AbortController().signal),
+  ).resolves.toEqual({
+    text: 'Receipt 🍒',
+    truncated: false,
+  });
+  expect(readDeepseekOcr).not.toHaveBeenCalled();
 });
 
 test('uses the selected OCR engine and preserves cloud failure without a local retry', async () => {

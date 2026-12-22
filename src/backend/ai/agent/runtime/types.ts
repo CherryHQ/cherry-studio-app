@@ -377,6 +377,7 @@ export type RuntimeToolProgress = {
     id: string;
     name: string;
     title?: string;
+    subject?: string;
     args: string;
     status: 'pending' | 'running' | 'ok' | 'error' | 'interrupted';
   }[];

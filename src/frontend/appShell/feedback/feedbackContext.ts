@@ -1,3 +1,4 @@
+import { NAV_ROUTE_MANIFEST, type NavRouteSpec } from '@/frontend/appShell/navigationShell/state';
 import { AiFailureReasonSchema } from '@/shared/contracts/aiFailure';
 import type {
   DiagnosticFeedbackContext,
@@ -13,27 +14,30 @@ export function feedbackTimestamp(value: string | null | undefined): string | un
   return Number.isFinite(time) ? new Date(time).toISOString() : undefined;
 }
 
-const FEATURE_ROUTES: readonly [string, DiagnosticFeedbackFeature][] = [
+const NON_TAB_FEATURE_ROUTES: readonly [string, DiagnosticFeedbackFeature][] = [
   ['/settings/provider', 'providers'],
   ['/settings/model', 'providers'],
   ['/settings/device-connections', 'desktop'],
   ['/settings/data', 'backup'],
-  ['/agents', 'agents'],
-  ['/agent-market', 'agents'],
-  ['/skills', 'agents'],
-  ['/plugins', 'plugins'],
-  ['/mcp', 'plugins'],
-  ['/ssh', 'plugins'],
-  ['/tools', 'plugins'],
-  ['/paintings', 'paintings'],
-  ['/drawings', 'paintings'],
-  ['/library', 'files'],
   ['/files', 'files'],
-  ['/trash', 'files'],
   ['/share', 'files'],
   ['/mermaid-diagram', 'chat'],
   ['/edit-reply', 'chat'],
-  ['/remote', 'chat'],
+];
+
+const MANIFEST_FEATURE_ROUTES: readonly [string, DiagnosticFeedbackFeature][] = (
+  Object.values(NAV_ROUTE_MANIFEST) as readonly NavRouteSpec[]
+).flatMap((spec) =>
+  spec.feedbackFeature
+    ? spec.pathPrefixes
+        .filter((prefix) => prefix !== '/')
+        .map((prefix): [string, DiagnosticFeedbackFeature] => [prefix, spec.feedbackFeature!])
+    : [],
+);
+
+const FEATURE_ROUTES: readonly [string, DiagnosticFeedbackFeature][] = [
+  ...NON_TAB_FEATURE_ROUTES,
+  ...MANIFEST_FEATURE_ROUTES,
 ];
 
 export function feedbackFeatureForRoute(pathname: string): DiagnosticFeedbackFeature {

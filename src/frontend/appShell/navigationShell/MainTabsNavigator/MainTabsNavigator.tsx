@@ -8,8 +8,8 @@ const renderNoTabBar = () => null;
 
 /**
  * Hidden keep-alive tab navigator for top-level destinations inside `(main)`.
- * Visited module stacks remain mounted inside `RNSScreenContainer` while `FloatingNavDock`,
- * `VerticalNavRail`, and `WideNavRail` drive navigation outside the tab bar.
+ * `detachInactiveScreens={false}` keeps visited Android tabs attached alongside `lazy: true`
+ * to eliminate Fragment detach/attach frame spikes on tab switches.
  */
 export function MainTabsNavigator() {
   const { tabs: screenOptions } = useStackAppearance();
@@ -17,7 +17,7 @@ export function MainTabsNavigator() {
   return (
     <Tabs
       backBehavior="history"
-      detachInactiveScreens
+      detachInactiveScreens={false}
       screenOptions={screenOptions}
       tabBar={renderNoTabBar}
       UNSTABLE_router={mainTabsRouterOverride}

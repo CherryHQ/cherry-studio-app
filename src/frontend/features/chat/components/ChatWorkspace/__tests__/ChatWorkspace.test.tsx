@@ -239,7 +239,10 @@ jest.mock('react-i18next', () => ({
   }),
 }));
 
+jest.mock('../context/CardMedia', () => ({ cardMedia: () => ({}) }));
+
 jest.mock('@/frontend/components/Message', () => ({
+  useMessageSelectionAction: () => undefined,
   MessageBlockContext: jest.requireActual('react').createContext(undefined),
   MessageFailureReportProvider: ({ children }: { children: ReactNode }) => children,
   AssistantMessage: ({ children, message }: { children: ReactNode; message: MessageListItem }) => {

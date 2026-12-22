@@ -1,31 +1,93 @@
 import { isHttpUrl } from '@cherrystudio/universal/utils/url';
 import * as z from 'zod';
 
+const searchQueryDescription =
+  'Self-contained web search query. MUST NOT use pronouns ("it", "their") or context-dependent ' +
+  'references; expand the topic from earlier messages when the user asks a follow-up. ' +
+  'Examples: ✓ "Anthropic Claude 4.5 release date", ✗ "when did it ship".';
+
+const queriesDescription = 'Use instead of query for up to five independent searches in parallel.';
+
 const searchQuery = z
   .string()
   .trim()
   .min(2, 'Query must be at least 2 characters')
   .max(200, 'Query should be concise — break long questions into multiple searches')
-  .describe(
-    'Self-contained web search query. MUST NOT use pronouns ("it", "their") or context-dependent ' +
-      'references; expand the topic from earlier messages when the user asks a follow-up. ' +
-      'Examples: ✓ "Anthropic Claude 4.5 release date", ✗ "when did it ship".',
-  );
+  .describe(searchQueryDescription);
 
 export const webSearchInputSchema = z
   .object({
     query: searchQuery.optional(),
-    queries: z
-      .array(searchQuery)
-      .min(1)
-      .max(5)
-      .optional()
-      .describe('Use instead of query for up to five independent searches in parallel.'),
+    queries: z.array(searchQuery).min(1).max(5).optional().describe(queriesDescription),
   })
   .refine(
     ({ query, queries }) => (query === undefined) !== (queries === undefined),
     'Provide either query or queries.',
   );
+
+/**
+ * Model-facing JSON Schema contract for `web_search`. Omits `minLength` / `minItems`
+ * so empty sibling fields (e.g. `{ query: "", queries: [...] }` or `{ query: "...", queries: [] }`)
+ * pass Pi's pre-execution AJV check and are normalized + strictly validated in `parseWebSearchInput`.
+ */
+export const webSearchToolInputSchema = z.object({
+  query: z.string().max(200).optional().describe(searchQueryDescription),
+  queries: z.array(z.string().max(200)).max(5).optional().describe(queriesDescription),
+});
+
+/**
+ * Normalizes model-serialized web_search arguments (e.g. empty/null sibling fields
+ * or both `query` and `queries` supplied together) before enforcing `webSearchInputSchema`.
+ */
+export function parseWebSearchInput(input: unknown) {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    return webSearchInputSchema.safeParse(input);
+  }
+
+  const record = input as Record<string, unknown>;
+  const hasQueryProp = Object.hasOwn(record, 'query');
+  const hasQueriesProp = Object.hasOwn(record, 'queries');
+  if (!hasQueryProp && !hasQueriesProp) {
+    return webSearchInputSchema.safeParse(input);
+  }
+
+  const rawQuery = record.query;
+  const rawQueries = record.queries;
+  const queryEmpty =
+    rawQuery === undefined ||
+    rawQuery === null ||
+    (typeof rawQuery === 'string' && rawQuery.trim() === '');
+  const queriesEmpty =
+    rawQueries === undefined ||
+    rawQueries === null ||
+    (Array.isArray(rawQueries) && rawQueries.length === 0);
+
+  const normalized: Record<string, unknown> = { ...record };
+
+  if (!queryEmpty && !queriesEmpty && typeof rawQuery === 'string' && Array.isArray(rawQueries)) {
+    const merged: unknown[] = [rawQuery, ...rawQueries];
+    const seen = new Set<string>();
+    const deduped: unknown[] = [];
+    for (const item of merged) {
+      if (typeof item === 'string') {
+        const key = item.trim().replace(/\s+/gu, ' ');
+        if (seen.has(key)) continue;
+        seen.add(key);
+      }
+      deduped.push(item);
+    }
+    delete normalized.query;
+    normalized.queries = deduped;
+  } else {
+    if (queryEmpty && !queriesEmpty) {
+      delete normalized.query;
+    } else if (queriesEmpty && !queryEmpty) {
+      delete normalized.queries;
+    }
+  }
+
+  return webSearchInputSchema.safeParse(normalized);
+}
 
 export const webFetchInputSchema = z.object({
   // `.refine()` rather than `.url()`: WebFetchTool runs with `strict: true`, and `.url()` emits

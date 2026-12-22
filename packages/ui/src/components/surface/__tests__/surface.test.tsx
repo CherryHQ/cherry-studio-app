@@ -54,6 +54,15 @@ describe('Surface', () => {
       'dark:bg-secondary',
       { borderCurve: 'continuous' },
     ],
+    [
+      'card',
+      'popover-tinted',
+      'border border-border-subtle bg-popover shadow-md rounded-3xl border-continuous',
+      17.6,
+      'bg-popover',
+      'dark:bg-secondary',
+      { borderCurve: 'continuous' },
+    ],
   ] as const)(
     'maps %s and %s to one fallback and glass specification',
     (shape, tone, className, cornerRadius, tintClassName, fallbackOverlayClassName, style) => {

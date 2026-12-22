@@ -6,7 +6,9 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 
+import { toAgentMessageDisplayParts } from '../../../agentParts';
 import { MessagePartRenderer } from '../../MessagePartRenderer';
+import { partitionMessageParts } from '../../partitionMessageParts';
 import { GenericToolPart } from '../GenericToolPart';
 import { McpToolPart } from '../McpToolPart';
 import { MessageWebSearchContext, useMessageWebSearchStore } from '../MessageWebSearchContext';
@@ -1272,5 +1274,32 @@ it('renders failed web search string errors instead of showing no results', asyn
       .some((node) => node.props.children === 'chat.webSearch.noResults'),
   ).toBe(false);
   expect(renderer.root.findAllByProps({ tone: 'danger' }).length).toBeGreaterThan(0);
+  await act(async () => renderer.unmount());
+});
+
+it('renders fetch copy for projected and partitioned aliased web_fetch tools', async () => {
+  const projected =
+    toAgentMessageDisplayParts([
+      {
+        id: 'fetch-alias',
+        type: 'dynamic-tool',
+        toolCallId: 'call-fetch',
+        toolName: 'web_fetch_alias',
+        toolRef: { source: 'builtin', capabilityId: 'web_fetch' },
+        title: 'web_fetch_alias',
+        state: 'input-available',
+        input: { url: 'https://example.com' },
+      },
+    ]).parts ?? [];
+  const part = partitionMessageParts(projected).process[0]?.part as ToolMessagePart;
+  expect(part.toolRef).toEqual({ source: 'builtin', capabilityId: 'web_fetch' });
+
+  let renderer!: ReactTestRenderer;
+  await act(async () => {
+    renderer = create(<MessageSearchRow part={part} parts={projected} />);
+  });
+  const trigger = renderer.root.findByProps({ testID: 'web-search-tool-part-trigger' });
+  expect(trigger.props.title).toBe('chat.builtinTool.web.fetch');
+  expect(trigger.props.statusText).toBe('chat.webSearch.fetching');
   await act(async () => renderer.unmount());
 });

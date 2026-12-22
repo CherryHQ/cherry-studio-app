@@ -1,6 +1,8 @@
 import type { TFunction } from 'i18next';
 
 import {
+  getWebSearchCredentialPolicy,
+  isWebSearchProviderId,
   WEB_SEARCH_PROVIDER_PRESET_MAP,
   type WebSearchProviderPreset,
 } from '@/shared/data/presets/webSearchProviders';
@@ -17,6 +19,16 @@ export type WebSearchProviderDetailSection =
   | { type: 'basicAuth' }
   | { type: 'zhipuApiKeyShortcut' };
 
+export function findWebSearchProviderPreset(
+  providerId: unknown,
+): WebSearchProviderPreset | undefined {
+  if (!isWebSearchProviderId(providerId)) return undefined;
+  return {
+    id: providerId,
+    ...WEB_SEARCH_PROVIDER_PRESET_MAP[providerId],
+  };
+}
+
 export function getWebSearchProviderPreset(providerId: WebSearchProviderId) {
   return {
     id: providerId,
@@ -25,13 +37,12 @@ export function getWebSearchProviderPreset(providerId: WebSearchProviderId) {
 }
 
 /** Local page extraction is presented by what it does rather than by its preset name. */
-export function getWebSearchProviderDisplayName(
-  t: TFunction,
-  providerId: WebSearchProviderId,
-): string {
-  return providerId === 'fetch'
-    ? t('settings.websearch.provider.localExtraction')
-    : WEB_SEARCH_PROVIDER_PRESET_MAP[providerId].name;
+export function getWebSearchProviderDisplayName(t: TFunction, providerId: unknown): string {
+  if (providerId === 'fetch') return t('settings.websearch.provider.localExtraction');
+  if (isWebSearchProviderId(providerId)) {
+    return WEB_SEARCH_PROVIDER_PRESET_MAP[providerId].name;
+  }
+  return typeof providerId === 'string' ? providerId : '';
 }
 
 export function getWebSearchProviderCapability(
@@ -47,17 +58,17 @@ export function getWebSearchProviderDetailSections(
   capability: WebSearchCapability,
 ): readonly WebSearchProviderDetailSection[] {
   const sections: WebSearchProviderDetailSection[] = [];
+  const credentialPolicy = getWebSearchCredentialPolicy(provider.id);
 
-  if (provider.id === 'zhipu') {
-    // Zhipu search authenticates with the Zhipu model provider's key.
+  if (credentialPolicy.kind === 'providerKeys') {
     sections.push({ type: 'zhipuApiKeyShortcut' });
-  } else if (provider.type === 'api' && provider.id !== 'fetch' && provider.id !== 'searxng') {
+  } else if (credentialPolicy.kind === 'apiKeys') {
     sections.push({ type: 'apiKeys' });
   }
   if (getWebSearchProviderCapability(provider, capability)?.apiHost !== undefined) {
     sections.push({ type: 'apiHost' });
   }
-  if (provider.id === 'searxng') {
+  if (credentialPolicy.kind === 'basicAuth') {
     sections.push({ type: 'basicAuth' });
   }
 

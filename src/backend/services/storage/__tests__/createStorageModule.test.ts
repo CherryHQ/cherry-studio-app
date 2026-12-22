@@ -242,8 +242,10 @@ describe('createStorageModule', () => {
     fs.addFile('file:///models/sensevoice-int8-2024-07-17/model.int8.onnx', 50_000);
 
     // Clearable temp cache items
+    const speechTempId = '8a1f4e9c-2b7d-4c1a-9e3f-1d2c3b4a5f60';
     fs.addFile('file:///cache/PdfText/doc.json', 4_000);
     fs.addFile('file:///cache/ImageExports/card.png', 2_000);
+    fs.addFile(`file:///cache/deepseek-speech-${speechTempId}.wav`, 500);
 
     const protectedFiles = [
       'file:///documents/SQLite/cherry.db-wal',
@@ -254,14 +256,15 @@ describe('createStorageModule', () => {
       'file:///cache/RemoteAttachments/key/in-flight.part',
       'file:///cache/RemoteAttachments/key/completed.bin',
       'file:///cache/SshPreviews/view/preview.txt',
+      'file:///cache/deepseek-speech-not-a-uuid.wav',
     ];
     for (const uri of protectedFiles) fs.addFile(uri, 5_000);
 
     const { storage } = createHarness({ fs, workingStorageBytes: 3_000 });
     const result = await storage.clearTempCache();
 
-    expect(result.reclaimedBytes).toBe(9_000);
-    expect(result.removedEntries).toBe(3);
+    expect(result.reclaimedBytes).toBe(9_500);
+    expect(result.removedEntries).toBe(4);
     expect(result.failedEntries).toBe(0);
     for (const uri of protectedFiles) expect(fs.stat(uri)).not.toBeNull();
     expect(result.skippedLeases).toEqual([]);
@@ -281,16 +284,19 @@ describe('createStorageModule', () => {
     // Clearable temp files are gone
     expect(fs.stat('file:///cache/PdfText/doc.json')).toBeNull();
     expect(fs.stat('file:///cache/ImageExports/card.png')).toBeNull();
+    expect(fs.stat(`file:///cache/deepseek-speech-${speechTempId}.wav`)).toBeNull();
   });
 
   test('skips targets held by active backup, export, download, import, skill, voice, diagnostic, and agent leases', async () => {
     const fs = new FakeStorageFileSystem();
+    const speechTempId = '8a1f4e9c-2b7d-4c1a-9e3f-1d2c3b4a5f60';
     fs.addFile('file:///cache/backups/proc1/export.zip', 1_000);
     fs.addFile('file:///cache/DocumentExport/session1/doc.pdf', 2_000);
     fs.addFile('file:///cache/ImagePicker/transfer.bin', 3_000);
     fs.addFile('file:///cache/deepseek-import-001/archive.zip', 4_000);
     fs.addFile('file:///cache/SkillStaging/pkg/SKILL.md', 5_000);
     fs.addFile('file:///cache/deepseek-asr-abc123.wav', 600);
+    fs.addFile(`file:///cache/deepseek-speech-${speechTempId}.wav`, 800);
     fs.addFile('file:///cache/Diagnostics/run-active/trace.jsonl', 700);
     fs.addFile('file:///cache/Diagnostics/run-stale/trace.jsonl', 900);
     fs.addFile('file:///cache/PdfText/unleased.json', 1_100);
@@ -335,6 +341,7 @@ describe('createStorageModule', () => {
     expect(fs.stat('file:///cache/deepseek-import-001/archive.zip')).not.toBeNull();
     expect(fs.stat('file:///cache/SkillStaging/pkg/SKILL.md')).not.toBeNull();
     expect(fs.stat('file:///cache/deepseek-asr-abc123.wav')).not.toBeNull();
+    expect(fs.stat(`file:///cache/deepseek-speech-${speechTempId}.wav`)).not.toBeNull();
     expect(fs.stat('file:///cache/Diagnostics/run-active/trace.jsonl')).not.toBeNull();
 
     // Stale unleased items were removed

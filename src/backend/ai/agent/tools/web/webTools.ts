@@ -35,7 +35,7 @@ import {
   type WebLookupResult,
   webLookupToolResult,
 } from './webLookup';
-import { webFetchInputSchema, webSearchInputSchema } from './webToolInput';
+import { parseWebSearchInput, webFetchInputSchema, webSearchToolInputSchema } from './webToolInput';
 
 export type WebSearchToolDependencies = {
   webSearch: Pick<WebSearchService, 'fetchUrls' | 'searchKeywords'>;
@@ -82,11 +82,11 @@ export function createWebTools(deps: WebSearchToolDependencies): RuntimeTool[] {
       providerName: WEB_SEARCH_TOOL_NAME,
       displayName: 'Web search',
       description: WEB_SEARCH_DESCRIPTION,
-      inputSchema: toRuntimeInputSchema(webSearchInputSchema),
+      inputSchema: toRuntimeInputSchema(webSearchToolInputSchema),
       approval: 'auto',
       failureGroup: searchGroup,
       execute: async ({ input, signal }) => {
-        const parsed = webSearchInputSchema.safeParse(input);
+        const parsed = parseWebSearchInput(input);
         if (!parsed.success) {
           return invalidInput(parsed.error);
         }

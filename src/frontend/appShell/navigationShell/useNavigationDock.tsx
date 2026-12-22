@@ -3,6 +3,7 @@ import type { DockFeedback, NavigationDockProps } from '@cherrystudio/ui/compone
 import { memo, type ReactNode, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { FeatureGuideTarget } from '@/frontend/appShell/featureGuide';
 import {
   parseMiniAppDockTabId,
   type NavigationDockPinId,
@@ -25,8 +26,23 @@ const DockMiddleTabGestureWrapper = memo(function DockMiddleTabGestureWrapper({
   return <NavigationDock.DragHandle gesture={panGesture}>{children}</NavigationDock.DragHandle>;
 });
 
-function wrapItem(id: NavTabId, children: ReactNode) {
-  if (id === 'chat' || id === 'more') return children;
+function wrapCompactDockItem(id: NavTabId, children: ReactNode) {
+  if (id === 'chat') return children;
+  if (id === 'more') {
+    return (
+      <FeatureGuideTarget fill targetId="nav.dock_more">
+        {children}
+      </FeatureGuideTarget>
+    );
+  }
+  return <DockMiddleTabGestureWrapper tabId={id}>{children}</DockMiddleTabGestureWrapper>;
+}
+
+function wrapVerticalRailItem(id: NavTabId, children: ReactNode) {
+  if (id === 'chat') return children;
+  if (id === 'more') {
+    return <FeatureGuideTarget targetId="nav.dock_more">{children}</FeatureGuideTarget>;
+  }
   return <DockMiddleTabGestureWrapper tabId={id}>{children}</DockMiddleTabGestureWrapper>;
 }
 
@@ -109,7 +125,7 @@ export function useNavigationDock(
     value: activeDockTab,
     items,
     onValueChange: navigateToDestination,
-    wrapItem,
+    wrapItem: shell.shellMode === 'compact-dock' ? wrapCompactDockItem : wrapVerticalRailItem,
     drag: getFeedback(dragState, preview, t),
   };
 }

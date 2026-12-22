@@ -1,3 +1,4 @@
+import type { DiagnosticFeedbackFeature } from '@/shared/contracts/diagnostics';
 import {
   parseMiniAppDockTabId,
   toMiniAppDockTabId,
@@ -42,8 +43,10 @@ export type SidebarNavDestination =
 
 export type NavRouteSpec = {
   exactRootPathnames: readonly string[];
+  feedbackFeature?: DiagnosticFeedbackFeature;
   href: string;
   pathPrefixes: readonly string[];
+  sensitiveCapture?: true;
   sidebarDestination?: SidebarNavDestination;
   stackRoute: string;
   titleKey: string;
@@ -56,6 +59,7 @@ export type NavRouteSpec = {
 export const NAV_ROUTE_MANIFEST = {
   chat: {
     exactRootPathnames: ['/', '/remote', '/team'],
+    feedbackFeature: 'chat',
     href: '/',
     pathPrefixes: ['/', '/remote', '/team', '/scheduled-tasks'],
     stackRoute: '(chat)',
@@ -63,6 +67,7 @@ export const NAV_ROUTE_MANIFEST = {
   },
   agents: {
     exactRootPathnames: ['/agents'],
+    feedbackFeature: 'agents',
     href: '/agents',
     pathPrefixes: ['/agents'],
     sidebarDestination: 'agents',
@@ -71,6 +76,7 @@ export const NAV_ROUTE_MANIFEST = {
   },
   skills: {
     exactRootPathnames: ['/skills'],
+    feedbackFeature: 'agents',
     href: '/skills',
     pathPrefixes: ['/skills'],
     sidebarDestination: 'skills',
@@ -87,6 +93,7 @@ export const NAV_ROUTE_MANIFEST = {
   },
   agentMarket: {
     exactRootPathnames: ['/agent-market'],
+    feedbackFeature: 'agents',
     href: '/agent-market',
     pathPrefixes: ['/agent-market'],
     sidebarDestination: 'agentMarket',
@@ -95,6 +102,7 @@ export const NAV_ROUTE_MANIFEST = {
   },
   drawings: {
     exactRootPathnames: ['/drawings'],
+    feedbackFeature: 'paintings',
     href: '/drawings',
     pathPrefixes: ['/drawings', '/paintings'],
     sidebarDestination: 'paintings',
@@ -103,6 +111,7 @@ export const NAV_ROUTE_MANIFEST = {
   },
   files: {
     exactRootPathnames: ['/library'],
+    feedbackFeature: 'files',
     href: '/library',
     pathPrefixes: ['/library', '/trash'],
     sidebarDestination: 'library',
@@ -111,40 +120,50 @@ export const NAV_ROUTE_MANIFEST = {
   },
   plugins: {
     exactRootPathnames: ['/plugins'],
+    feedbackFeature: 'plugins',
     href: '/plugins',
     pathPrefixes: ['/plugins'],
+    sensitiveCapture: true,
     sidebarDestination: 'plugins',
     stackRoute: 'plugins',
     titleKey: 'plugins.catalog.title',
   },
   mcp: {
     exactRootPathnames: ['/mcp'],
+    feedbackFeature: 'plugins',
     href: '/mcp',
     pathPrefixes: ['/mcp'],
+    sensitiveCapture: true,
     sidebarDestination: 'mcp',
     stackRoute: 'mcp',
     titleKey: 'plugins.mcp.title',
   },
   builtinTools: {
     exactRootPathnames: ['/tools'],
+    feedbackFeature: 'plugins',
     href: '/tools',
     pathPrefixes: ['/tools'],
+    sensitiveCapture: true,
     sidebarDestination: 'builtinTools',
     stackRoute: 'tools',
     titleKey: 'plugins.builtinTools.title',
   },
   devices: {
     exactRootPathnames: ['/devices'],
+    feedbackFeature: 'desktop',
     href: '/devices',
     pathPrefixes: ['/devices'],
+    sensitiveCapture: true,
     sidebarDestination: 'devices',
     stackRoute: 'devices',
     titleKey: 'settings.deviceConnections.title',
   },
   ssh: {
     exactRootPathnames: ['/ssh'],
+    feedbackFeature: 'plugins',
     href: '/ssh',
     pathPrefixes: ['/ssh'],
+    sensitiveCapture: true,
     sidebarDestination: 'ssh',
     stackRoute: 'ssh',
     titleKey: 'ssh.title',

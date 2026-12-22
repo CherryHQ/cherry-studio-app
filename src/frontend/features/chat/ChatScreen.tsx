@@ -10,6 +10,7 @@ import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { v7 as uuidv7 } from 'uuid';
 
+import { useGuideScope } from '@/frontend/appShell/featureGuide';
 import {
   type ChatRouteParamsInput,
   type ChatTarget,
@@ -29,6 +30,7 @@ import {
 import { createComposerValue } from '@/frontend/components/Composer/ComposerDraft';
 import { McpAppConversationProvider } from '@/frontend/components/McpApp';
 import type { MessageListItem } from '@/frontend/components/Message';
+import { toAgentMessageDisplayParts } from '@/frontend/components/Message/agentParts';
 import { PolicyScope } from '@/frontend/components/Policy';
 import { SubagentProvider } from '@/frontend/components/Subagent';
 import { queryKeys, useApiClient, useBackendModule } from '@/frontend/data';
@@ -38,6 +40,7 @@ import { useFileWorkspace } from '@/frontend/hooks/file';
 import { citationIds, collectCitationSources } from '@/frontend/utils/messageCitations';
 import { DOCUMENT_EXPORT_MAX_SECTIONS } from '@/shared/contracts/documentExport';
 import { agentPolicy } from '@/shared/data/managedPolicy';
+import { isManagedAgentAvatar } from '@/shared/data/types/agentAvatar';
 
 import type { ChatSubscriptionModelChoice } from './chatSubscriptionRecovery';
 import { ChatHeader } from './components/ChatHeader';
@@ -72,7 +75,7 @@ import {
   useAgentChatDraftHandoff,
   useLocalConversation,
 } from './runtime';
-import { resolveMessageModel, toAgentMessageDisplayParts } from './runtime/agentMessageProjection';
+import { resolveMessageModel } from './runtime/agentMessageProjection';
 import { ChatShareComposerGuard, ChatShareSelectionControls } from './share/ChatShareControls';
 import { useIsChatShareSelecting } from './share/chatShareSelection';
 import { ChatShareSelectionProvider } from './share/ChatShareSelectionProvider';
@@ -153,6 +156,7 @@ function ChatScreenFocusObserver({
   onFocusChange: (focused: boolean) => void;
 }) {
   const focused = useIsFocused();
+  useGuideScope('chat', focused && !isPreview);
   useLayoutEffect(() => {
     onFocusChange(focused && !isPreview);
   }, [focused, isPreview, onFocusChange]);
@@ -326,7 +330,7 @@ function ResolvedChatContent({
                 // If a managed avatar file rotated during preparation, refresh once from the Agent record.
                 if (
                   prepared.kind !== 'image' &&
-                  snapshot.assistantAvatar?.startsWith('agent-avatar-file:') &&
+                  isManagedAgentAvatar(snapshot.assistantAvatar) &&
                   snapshot.session.agentId
                 ) {
                   try {

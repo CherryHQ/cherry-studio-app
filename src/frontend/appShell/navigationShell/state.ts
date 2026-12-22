@@ -108,16 +108,19 @@ export type MainNavigatorHandler = (
 ) => boolean;
 
 export type NavigationShellLayoutState = {
-  isCompactDrawerLeading: boolean;
-  isDrawerOverlayEligible: boolean;
   isFileListCollapsed: boolean;
   isOnboardingBlocking: boolean;
-  isSettingsRoute: boolean;
   middleColumnWidth: number;
   pinnedTabs: NavigationDockPinId[];
   restingDockClearance: number;
   restingDockHeight: number;
   shellMode: NavigationShellMode;
+};
+
+export type NavigationShellRouteState = {
+  isCompactDrawerLeading: boolean;
+  isDrawerOverlayEligible: boolean;
+  isSettingsRoute: boolean;
 };
 
 export type NavigationShellVisibilityState = {
@@ -128,6 +131,7 @@ export type NavigationShellVisibilityState = {
 };
 
 export type NavigationShellState = NavigationShellLayoutState &
+  NavigationShellRouteState &
   NavigationShellVisibilityState & {
     activeDestination: NavDestinationId | undefined;
     activeDockTab: NavTabId | undefined;
@@ -164,6 +168,7 @@ export type NavigationShellContextValue = NavigationShellState & NavigationShell
 
 export const NavigationShellContext = createContext<NavigationShellState | null>(null);
 export const NavigationShellLayoutContext = createContext<NavigationShellLayoutState | null>(null);
+export const NavigationShellRouteContext = createContext<NavigationShellRouteState | null>(null);
 export const NavigationShellVisibilityContext =
   createContext<NavigationShellVisibilityState | null>(null);
 export const NavigationShellActionsContext = createContext<NavigationShellActions | null>(null);
@@ -186,11 +191,8 @@ export function useOptionalNavigationShellLayout(): NavigationShellLayoutState |
   const shell = use(NavigationShellContext);
   if (!shell) return null;
   return {
-    isCompactDrawerLeading: shell.isCompactDrawerLeading,
-    isDrawerOverlayEligible: shell.isDrawerOverlayEligible,
     isFileListCollapsed: shell.isFileListCollapsed,
     isOnboardingBlocking: shell.isOnboardingBlocking,
-    isSettingsRoute: shell.isSettingsRoute,
     middleColumnWidth: shell.middleColumnWidth,
     pinnedTabs: shell.pinnedTabs,
     restingDockClearance: shell.restingDockClearance,
@@ -205,6 +207,30 @@ export function useNavigationShellLayout(): NavigationShellLayoutState {
     throw new Error('useNavigationShellLayout must be used inside NavigationShellProvider');
   }
   return layout;
+}
+
+/**
+ * Subscribes only to route-derived drawer/settings flags so layout-only consumers stay idle
+ * across secondary pushes, unpinned module visits, and settings navigation.
+ */
+export function useOptionalNavigationShellRoute(): NavigationShellRouteState | null {
+  const route = use(NavigationShellRouteContext);
+  if (route) return route;
+  const shell = use(NavigationShellContext);
+  if (!shell) return null;
+  return {
+    isCompactDrawerLeading: shell.isCompactDrawerLeading,
+    isDrawerOverlayEligible: shell.isDrawerOverlayEligible,
+    isSettingsRoute: shell.isSettingsRoute,
+  };
+}
+
+export function useNavigationShellRoute(): NavigationShellRouteState {
+  const route = useOptionalNavigationShellRoute();
+  if (!route) {
+    throw new Error('useNavigationShellRoute must be used inside NavigationShellProvider');
+  }
+  return route;
 }
 
 export function useOptionalNavigationShellVisibility(): NavigationShellVisibilityState | null {

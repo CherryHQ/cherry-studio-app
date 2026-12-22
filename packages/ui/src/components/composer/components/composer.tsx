@@ -1,6 +1,8 @@
 import { type RefObject, useMemo, useState, useSyncExternalStore } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, Platform, View } from 'react-native';
 
+import { liquidMaterialCapabilities } from '../../../../../../modules/liquid-material';
+import { useLiquidBackdropId } from '../../../utils/liquid-backdrop-context';
 import { BackgroundPressArea } from '../../background-press/background-press';
 import { SurfaceFrame } from '../../surface/surface-frame/surface-frame';
 import type { ComposerInputHandle, ComposerLabels, ComposerProps } from '../composer.types';
@@ -174,6 +176,11 @@ function ComposerRoot({
   value,
 }: ComposerProps) {
   const isExpansionPresented = useComposerExpansion()?.state.isPresented ?? false;
+  const backdropId = useLiquidBackdropId();
+  const usesAndroidGpuSurface =
+    Platform.OS === 'android' &&
+    backdropId !== undefined &&
+    liquidMaterialCapabilities.supportsAndroidGpuMaterial;
   const resolvedCanSend = canSend ?? value.trim().length > 0;
   const state = useMemo<ComposerStateContextValue>(
     () => ({
@@ -202,7 +209,11 @@ function ComposerRoot({
   return (
     <View pointerEvents="box-none" style={style} testID={testID}>
       <View
-        className={isExpansionPresented ? undefined : 'ios:shadow-field android:shadow-sm'}
+        className={
+          isExpansionPresented || usesAndroidGpuSurface
+            ? undefined
+            : 'ios:shadow-field android:shadow-sm'
+        }
         pointerEvents="auto"
         style={[styles.surfaceBackground, !isExpansionPresented && styles.surfaceShadowShape]}
       >

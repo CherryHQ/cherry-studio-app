@@ -18,7 +18,10 @@ import { useSidebarPresence } from '@/frontend/appShell/sidebar';
 import { useComposerDeliveryReceipt } from '@/frontend/components/Composer';
 import { MessageFailureReportProvider, type MessageListItem } from '@/frontend/components/Message';
 import { usePublishChatMirrorActivity } from '@/frontend/hooks/useChatMirrorActivity';
-import { useCherryIpMessageState } from '@/frontend/hooks/useCherryIpMessageState';
+import {
+  isAssistantMessageWaiting,
+  useCherryIpMessageState,
+} from '@/frontend/hooks/useCherryIpMessageState';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 
@@ -90,6 +93,18 @@ type ChatWorkspaceProps = {
   renderUsage?: (message: MessageListItem) => ReactNode;
 };
 
+function ConversationHapticsObserver({
+  conversationKey,
+  live,
+}: {
+  conversationKey: string;
+  live: ConversationSnapshot;
+}) {
+  const sidebarPresence = useSidebarPresence();
+  useConversationHaptics(conversationKey, live, sidebarPresence);
+  return null;
+}
+
 export function ChatWorkspace({
   executionSource,
   subscriptionModelSource,
@@ -147,13 +162,8 @@ export function ChatWorkspace({
     messageWindow.revision,
     messageWindow.citationRetryRevision,
   );
-  useConversationFeedbackHint(
-    messageWindow.dataKey || sessionId || 'draft',
-    live,
-    feedbackHintBottomOffset,
-  );
-  const sidebarPresence = useSidebarPresence();
-  useConversationHaptics(messageWindow.dataKey || sessionId || 'draft', live, sidebarPresence);
+  const conversationKey = messageWindow.dataKey || sessionId || 'draft';
+  useConversationFeedbackHint(conversationKey, live, feedbackHintBottomOffset);
   const listKey = sessionId ?? pendingSend?.sessionId;
   const speechSource = useMemo(
     () =>
@@ -258,10 +268,23 @@ export function ChatWorkspace({
     : listMessages.findLast((item) => item.role === 'assistant');
   const latestAssistantParts =
     latestAssistant && 'parts' in latestAssistant.data ? latestAssistant.data.parts : undefined;
+  const latestAssistantWaiting =
+    !hasNewerMessages &&
+    isAssistantMessageWaiting(
+      latestAssistant
+        ? {
+            id: latestAssistant.id,
+            status: latestAssistant.status,
+            parts: latestAssistantParts,
+          }
+        : undefined,
+      live,
+    );
   const { cherryState: latestAssistantCherryState } = useCherryIpMessageState(
     latestAssistant?.id ?? 'idle',
     latestAssistant?.status ?? 'success',
     latestAssistantParts,
+    latestAssistantWaiting,
   );
   const conversationCherryState: CherryIpState =
     pendingSend && !hasNewerMessages && latestAssistant?.status !== 'pending'
@@ -324,7 +347,12 @@ export function ChatWorkspace({
       }));
 
   if (!sessionId && listMessages.length === 0) {
-    return <ChatDraftState contentBottomInset={contentBottomInset} modelSetup={draftModelSetup} />;
+    return (
+      <>
+        <ConversationHapticsObserver conversationKey={conversationKey} live={live} />
+        <ChatDraftState contentBottomInset={contentBottomInset} modelSetup={draftModelSetup} />
+      </>
+    );
   }
 
   const canRetryHistory = Boolean(
@@ -341,28 +369,31 @@ export function ChatWorkspace({
 
   if (error && !isLoadingInitial && listMessages.length === 0) {
     return (
-      <Composer.Clearance>
-        <StateRegion placement="fill">
-          <BackgroundPressExclusion>
-            <ContentState.Error
-              primaryAction={
-                canRetryHistory
-                  ? { children: t('agent.actions.retry'), onPress: () => void retry() }
-                  : undefined
-              }
-              secondaryAction={
-                returnToLatest
-                  ? {
-                      children: t('chat.history.returnToLatest'),
-                      onPress: returnToLatest,
-                    }
-                  : undefined
-              }
-              title={historyErrorTitle!}
-            />
-          </BackgroundPressExclusion>
-        </StateRegion>
-      </Composer.Clearance>
+      <>
+        <ConversationHapticsObserver conversationKey={conversationKey} live={live} />
+        <Composer.Clearance>
+          <StateRegion placement="fill">
+            <BackgroundPressExclusion>
+              <ContentState.Error
+                primaryAction={
+                  canRetryHistory
+                    ? { children: t('agent.actions.retry'), onPress: () => void retry() }
+                    : undefined
+                }
+                secondaryAction={
+                  returnToLatest
+                    ? {
+                        children: t('chat.history.returnToLatest'),
+                        onPress: returnToLatest,
+                      }
+                    : undefined
+                }
+                title={historyErrorTitle!}
+              />
+            </BackgroundPressExclusion>
+          </StateRegion>
+        </Composer.Clearance>
+      </>
     );
   }
 
@@ -370,6 +401,7 @@ export function ChatWorkspace({
     // No background of its own: the screen paints it, and a layer reaching over the composer leaves
     // the composer visible beneath it.
     <ContentStack size="fill" onTouchStart={onQuoteTakeover}>
+      <ConversationHapticsObserver conversationKey={conversationKey} live={live} />
       <MessageTranslationProvider
         isEnabled={isTranslationEnabled}
         readingAidScope={readingAidScope}
