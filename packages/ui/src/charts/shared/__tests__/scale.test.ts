@@ -1,4 +1,4 @@
-import { pickBarLabelIndices, pickLineKeyPoints } from '../key-points';
+import { pickBarLabelIndices, pickMultiSeriesKeyPoints } from '../key-points';
 import { lineSegments, measureAxis, sharedScale, type ChartSample } from '../scale';
 
 test('zero is a sample, a missing observation breaks the line just for its series', () => {
@@ -80,7 +80,7 @@ test('single-point axis centers the observation', () => {
   expect(axis.ticks).toHaveLength(1);
 });
 
-test('bar and line key-point label pickers avoid overlap and prioritize extrema', () => {
+test('bar key-point picker avoids overlap and multi-series picker always picks the global peak', () => {
   const wide = pickBarLabelIndices(
     [
       { value: 10, text: '10' },
@@ -103,12 +103,23 @@ test('bar and line key-point label pickers avoid overlap and prioritize extrema'
   expect(dense.has(7)).toBe(true);
   expect(dense.size).toBeLessThan(10);
 
-  const lineKeys = pickLineKeyPoints(
-    [10, 95, 20, 0, 50],
-    ['10', '95', '20', '0', '50'],
-    [10, 80, 150, 220, 290],
+  // Café traffic: Weekday peaks at 51, Weekend peaks at 73 (series 1, index 3).
+  const multi = pickMultiSeriesKeyPoints(
+    [
+      { values: [42, 12] },
+      { values: [18, 35] },
+      { values: [51, 58] },
+      { values: [33, 73] },
+      { values: [26, 62] },
+      { values: [39, 44] },
+    ],
+    2,
+    (v) => String(v),
+    [10, 66, 122, 178, 234, 290],
     300,
     13,
   );
-  expect(lineKeys.map((k) => k.index)).toEqual([1, 3, 4]);
+  expect(
+    multi.some((item) => item.seriesIndex === 1 && item.index === 3 && item.value === 73),
+  ).toBe(true);
 });

@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { Typography } from '../../components/typography';
 import { ContentStack, Inline } from '../../layout/content-stack';
 
-export type ChartEmptyVariant = 'bar' | 'line' | 'ring' | 'ranking' | 'sparkline';
+export type ChartEmptyVariant = 'bar' | 'line' | 'donut' | 'ranking' | 'sparkline';
 
 export function ChartEmpty({
   label,
@@ -19,7 +19,7 @@ export function ChartEmpty({
       accessibilityLabel={label}
       className="items-center justify-center gap-3 py-4"
     >
-      {variant === 'ring' ? (
+      {variant === 'donut' ? (
         <View className="size-24 rounded-full border-8 border-secondary" />
       ) : variant === 'ranking' ? (
         <View className="w-full gap-3">

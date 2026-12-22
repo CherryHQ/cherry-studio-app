@@ -1734,28 +1734,26 @@ the reference amount. `ProgressTrack` can show an accessible download or a decor
 comparison next to its text equivalent. `Section separators={false}` groups rows cleanly when card rows
 need no hairline dividers.
 
-All charts live under `packages/ui/src/charts/` and export from `@cherrystudio/ui/charts` (also
-re-exported from `@cherrystudio/ui/components` for compatibility). Charts are **pure display by
-default** with direct key-point value labels, semantic tokens, and clean empty states.
+All data-visualization charts live under `packages/ui/src/charts/` and export from
+`@cherrystudio/ui/charts` (also re-exported from `@cherrystudio/ui/components`). Every chart in this
+module is **strictly pure display** — zero gestures, zero animations, direct key-point value labels,
+consistent left Y-axis when shown, and clean empty/edge states.
 
-- `BarChart`: single, `grouped`, `stacked`, and signed zero-baseline vertical bars. Shows values
-  above positive bars and below negative bars (collapsing to key points when slots are narrow).
-  Omit `onSelectIndex` for static pure-display output. Pass `onSelectIndex` only when a host screen
-  (such as AI Usage) owns selection. An empty data set or `isEmpty` shows a noninteractive
-  placeholder.
+- `ChartFrame`: lightweight conclusion-first header wrapper (`title`, `value`, `subtitle`, `legend`).
+- `BarChart`: single, signed zero-baseline, and stacked `segments` vertical bars capped at `24pt`
+  width with peak emphasis and direct value labels (omits redundant Y-axis when values are shown).
 - `LineChart`: one to three series on a shared scale with solid/dashed/dotted strokes, gap breaking
-  at `null`, optional SVG vertical gradient area fill (`mode="area"`), and key-point value labels.
-  `mode="compact"` delegates to `SparklineChart`. Omit `onSelectIndex` for static pure-display
-  output.
-- `AreaChart`: strictly pure-display single-series area chart with a 20%→0% vertical gradient fade
-  to zero, gap breaking, and key-point value labels.
-- `RingChart`: supports pure-display labeled breakdowns (`items`) with a 144pt donut, center total,
-  clockwise proportional arcs, legend reflow, and read-only fallback on zero/negative/missing
-  values; also preserves existing `segments` and `percent` progress modes.
-- `RankingBarChart`: strictly pure-display read-only horizontal bars scaled to the largest positive
-  value, with exact right-aligned tabular amounts.
-- `SparklineChart`: strictly pure-display inline trend line beside start and end values, centered
-  flat for constant series, stacking below the values at large font sizes.
+  at `null`, and global key-point value labels across all series.
+- `AreaChart`: single-series area chart with a 20%→0% vertical gradient fade to zero, gap breaking,
+  and key-point value labels.
+- `DonutChart`: 144pt donut with center total, clockwise proportional arcs, chromatic categorical
+  palette, legend reflow, and read-only `ValueRow` fallback for zero/negative/missing values.
+- `RankingBarChart`: read-only horizontal bars scaled to the largest positive value, with exact
+  right-aligned tabular amounts.
+- `SparklineChart`: inline trend line beside start and end values, centered flat for constant
+  series, stacking below values at large font sizes.
+
+Progress rings used by loading/import screens remain in `components/ring-chart` as `RingChart`.
 
 `InteractionCard.Inline` inherits its background and gutters from the message. Its busy state
 indicates unfinished content. The caller decides which controls are ready. Use `AdaptiveGrid`

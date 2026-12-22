@@ -1,23 +1,24 @@
-import { estimateTextWidth } from './scale';
+import { estimateTextWidth, type ChartSample } from './scale';
 
 export type KeyPointLabel = {
   index: number;
+  seriesIndex: number;
   left: number;
   width: number;
   text: string;
   value: number;
+  placeBelow: boolean;
 };
 
 /**
  * Pick which bar value labels to display above positive bars / below negative bars.
- * Shows every finite bar when labels fit comfortably inside a slot; otherwise falls back
- * to priority key points (selected, max, min, last) with 4pt collision avoidance.
+ * Shows every finite bar when labels fit inside a slot; otherwise picks max, min, and last
+ * with 4pt collision avoidance.
  */
 export function pickBarLabelIndices(
   items: readonly { value: number | null; text: string }[],
   slotWidth: number,
   em: number,
-  selectedIndex?: number,
 ): Set<number> {
   const result = new Set<number>();
   if (slotWidth <= 0 || items.length === 0) return result;
@@ -29,8 +30,7 @@ export function pickBarLabelIndices(
   }
   if (finiteIndices.length === 0) return result;
 
-  const fitsAll = finiteIndices.every((i) => estimateTextWidth(items[i].text, em) + 4 <= slotWidth);
-  if (fitsAll) {
+  if (finiteIndices.every((i) => estimateTextWidth(items[i].text, em) + 4 <= slotWidth)) {
     for (const i of finiteIndices) result.add(i);
     return result;
   }
@@ -43,18 +43,10 @@ export function pickBarLabelIndices(
     if (v < (items[minIdx].value as number)) minIdx = i;
   }
 
-  const candidates: number[] = [];
-  const pushUnique = (idx: number | undefined) => {
-    if (idx === undefined || idx < 0 || idx >= items.length) return;
-    const v = items[idx].value;
-    if (v === null || !Number.isFinite(v)) return;
-    if (!candidates.includes(idx)) candidates.push(idx);
-  };
-
-  pushUnique(selectedIndex);
-  pushUnique(maxIdx);
-  if (minIdx !== maxIdx) pushUnique(minIdx);
-  pushUnique(finiteIndices[finiteIndices.length - 1]);
+  const candidates: number[] = [maxIdx];
+  if (minIdx !== maxIdx) candidates.push(minIdx);
+  const lastIdx = finiteIndices[finiteIndices.length - 1];
+  if (!candidates.includes(lastIdx)) candidates.push(lastIdx);
 
   const placed: [number, number][] = [];
   const totalWidth = slotWidth * items.length;
@@ -67,69 +59,89 @@ export function pickBarLabelIndices(
     placed.push([left, right]);
     result.add(idx);
   }
-
   return result;
 }
 
 /**
- * Pick non-overlapping key-point labels for line/area charts in priority order:
- * selectedIndex (if provided), peak, trough (if distinct), and last finite observation.
+ * Pick non-overlapping key-point labels across ALL series in priority order:
+ * 1. Global maximum across all series
+ * 2. Global minimum across all series (if distinct)
+ * 3. Last finite observation of each series
  */
-export function pickLineKeyPoints(
-  values: readonly (number | null)[],
-  texts: readonly string[],
+export function pickMultiSeriesKeyPoints(
+  points: readonly Pick<ChartSample, 'values'>[],
+  seriesCount: number,
+  formatValue: (value: number | null) => string,
   xs: readonly number[],
   width: number,
   em: number,
-  selectedIndex?: number,
 ): KeyPointLabel[] {
-  if (width <= 0 || values.length === 0) return [];
+  if (width <= 0 || points.length === 0 || seriesCount <= 0) return [];
 
-  const finiteIndices: number[] = [];
-  for (let i = 0; i < values.length; i += 1) {
-    const v = values[i];
-    if (v !== null && Number.isFinite(v)) finiteIndices.push(i);
+  let globalMax: { index: number; seriesIndex: number; value: number } | undefined;
+  let globalMin: { index: number; seriesIndex: number; value: number } | undefined;
+  const lastPerSeries: { index: number; seriesIndex: number; value: number }[] = [];
+
+  for (let s = 0; s < seriesCount; s += 1) {
+    let last: { index: number; seriesIndex: number; value: number } | undefined;
+    for (let i = 0; i < points.length; i += 1) {
+      const value = points[i].values[s];
+      if (value === null || value === undefined || !Number.isFinite(value)) continue;
+      if (!globalMax || value > globalMax.value) globalMax = { index: i, seriesIndex: s, value };
+      if (!globalMin || value < globalMin.value) globalMin = { index: i, seriesIndex: s, value };
+      last = { index: i, seriesIndex: s, value };
+    }
+    if (last) lastPerSeries.push(last);
   }
-  if (finiteIndices.length === 0) return [];
 
-  let maxIdx = finiteIndices[0];
-  let minIdx = finiteIndices[0];
-  for (const i of finiteIndices) {
-    const v = values[i] as number;
-    if (v > (values[maxIdx] as number)) maxIdx = i;
-    if (v < (values[minIdx] as number)) minIdx = i;
-  }
+  if (!globalMax || !globalMin) return [];
 
-  const candidates: number[] = [];
-  const pushUnique = (idx: number | undefined) => {
-    if (idx === undefined || idx < 0 || idx >= values.length) return;
-    const v = values[idx];
-    if (v === null || !Number.isFinite(v)) return;
-    if (!candidates.includes(idx)) candidates.push(idx);
+  const candidates: { index: number; seriesIndex: number; value: number }[] = [];
+  const pushUnique = (entry: { index: number; seriesIndex: number; value: number }) => {
+    if (!candidates.some((c) => c.index === entry.index && c.seriesIndex === entry.seriesIndex)) {
+      candidates.push(entry);
+    }
   };
-
-  pushUnique(selectedIndex);
-  pushUnique(maxIdx);
-  if (minIdx !== maxIdx) pushUnique(minIdx);
-  pushUnique(finiteIndices[finiteIndices.length - 1]);
+  pushUnique(globalMax);
+  if (globalMin.index !== globalMax.index || globalMin.seriesIndex !== globalMax.seriesIndex) {
+    pushUnique(globalMin);
+  }
+  for (const last of lastPerSeries) pushUnique(last);
 
   const accepted: KeyPointLabel[] = [];
-  for (const idx of candidates) {
-    const text = texts[idx] ?? String(values[idx]);
-    const labelWidth = Math.min(width * 0.45, Math.max(em * 2, estimateTextWidth(text, em) + 6));
-    const left = Math.max(0, Math.min(width - labelWidth, xs[idx] - labelWidth / 2));
+  for (const candidate of candidates) {
+    const text = formatValue(candidate.value);
+    const labelWidth = Math.min(width * 0.45, Math.max(em * 2, estimateTextWidth(text, em) + 10));
+    const left = Math.max(0, Math.min(width - labelWidth, xs[candidate.index] - labelWidth / 2));
     const right = left + labelWidth;
-    if (accepted.some((item) => left < item.left + item.width + 4 && right + 4 > item.left)) {
-      continue;
-    }
+
+    const hasHigherAtX = points[candidate.index].values.some(
+      (other, sIdx) =>
+        sIdx !== candidate.seriesIndex &&
+        other !== null &&
+        other !== undefined &&
+        Number.isFinite(other) &&
+        other > candidate.value,
+    );
+
+    const overlapsSameSide = accepted.some(
+      (item) =>
+        item.placeBelow === hasHigherAtX &&
+        left < item.left + item.width + 4 &&
+        right + 4 > item.left,
+    );
+    if (overlapsSameSide) continue;
+
     accepted.push({
-      index: idx,
+      index: candidate.index,
+      seriesIndex: candidate.seriesIndex,
       left,
       width: labelWidth,
       text,
-      value: values[idx] as number,
+      value: candidate.value,
+      placeBelow: hasHigherAtX,
     });
   }
 
-  return accepted.sort((a, b) => a.index - b.index);
+  return accepted.sort((a, b) => a.index - b.index || a.seriesIndex - b.seriesIndex);
 }

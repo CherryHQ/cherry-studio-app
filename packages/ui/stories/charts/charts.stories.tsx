@@ -1,26 +1,19 @@
 import {
   AreaChart,
   BarChart,
+  ChartFrame,
+  DonutChart,
   LineChart,
   RankingBarChart,
-  RingChart,
   SparklineChart,
 } from '@cherrystudio/ui/charts';
-import { Typography } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import type { Meta, StoryObj } from '@storybook/react-native';
 import type { ReactNode } from 'react';
 import { ScrollView, View } from 'react-native';
 
-function ChartCard({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <View className="rounded-2xl bg-card p-4">
-      <ContentStack gap="compact">
-        <Typography.Body emphasis="strong">{title}</Typography.Body>
-        {children}
-      </ContentStack>
-    </View>
-  );
+function Card({ children }: { children: ReactNode }) {
+  return <View className="rounded-2xl bg-card p-4">{children}</View>;
 }
 
 const galleryContentStyle = {
@@ -33,152 +26,167 @@ const galleryContentStyle = {
 function ChartsGallery() {
   return (
     <ScrollView contentContainerStyle={galleryContentStyle}>
-      <ChartCard title="BarChart · Single">
-        <BarChart
-          accessibilityLabel="Weekly visitors"
-          points={[
-            { key: 'mon', label: 'Mon', value: 96 },
-            { key: 'tue', label: 'Tue', value: 128 },
-            { key: 'wed', label: 'Wed', value: 104 },
-            { key: 'thu', label: 'Thu', value: 151 },
-            { key: 'fri', label: 'Fri', value: 136 },
-            { key: 'sat', label: 'Sat', value: 184 },
-            { key: 'sun', label: 'Sun', value: 160 },
-          ]}
-          color={4}
-          formatTick={String}
-        />
-      </ChartCard>
-
-      <ChartCard title="BarChart · Grouped">
-        <BarChart
-          accessibilityLabel="Store comparison (grouped)"
-          mode="grouped"
-          series={['Store A', 'Store B']}
-          points={[
-            { key: 'may', label: 'May', value: null, values: [40, 60] },
-            { key: 'jun', label: 'Jun', value: null, values: [0, null] },
-            { key: 'jul', label: 'Jul', value: null, values: [30, -10] },
-          ]}
-          formatTick={String}
-        />
-      </ChartCard>
-
-      <ChartCard title="BarChart · Stacked & Signed">
-        <BarChart
-          accessibilityLabel="Store totals (stacked)"
-          mode="stacked"
-          series={['Store A', 'Store B']}
-          points={[
-            { key: 'may', label: 'May', value: null, values: [40, 60] },
-            { key: 'jun', label: 'Jun', value: null, values: [0, null] },
-            { key: 'jul', label: 'Jul', value: null, values: [30, -10] },
-          ]}
-          formatTick={String}
-        />
-      </ChartCard>
-
-      <ChartCard title="LineChart · Shared Scale">
-        <LineChart
-          accessibilityLabel="Café traffic"
-          series={['Weekday', 'Weekend']}
-          points={[
-            { key: '08', label: '08:00', values: [42, 12] },
-            { key: '10', label: '10:00', values: [18, 35] },
-            { key: '12', label: '12:00', values: [51, 58] },
-            { key: '14', label: '14:00', values: [33, 73] },
-            { key: '16', label: '16:00', values: [26, 62] },
-            { key: '18', label: '18:00', values: [39, 44] },
-          ]}
-          formatTick={String}
-          formatValue={(v) => (v === null ? '—' : String(v))}
-        />
-      </ChartCard>
-
-      <ChartCard title="AreaChart · Gradient & Gap">
-        <AreaChart
-          accessibilityLabel="Daily orders"
-          points={[
-            { key: '1', label: 'Jun 1', value: 24 },
-            { key: '2', label: 'Jun 2', value: 39 },
-            { key: '3', label: 'Jun 3', value: null },
-            { key: '4', label: 'Jun 4', value: 54 },
-            { key: '5', label: 'Jun 5', value: 47 },
-            { key: '6', label: 'Jun 6', value: 68 },
-          ]}
-        />
-      </ChartCard>
-
-      <ChartCard title="RingChart · Breakdown">
-        <RingChart
-          accessibilityLabel="Kyoto trip budget"
-          totalLabel="Total"
-          items={[
-            { key: 'lodging', label: 'Lodging', value: 2400 },
-            { key: 'transit', label: 'Transit', value: 1600 },
-            { key: 'meals', label: 'Meals', value: 1500 },
-          ]}
-          formatValue={(v) => (v === null ? '—' : `¥${v.toLocaleString('en-US')}`)}
-        />
-      </ChartCard>
-
-      <ChartCard title="RankingBarChart · Read-only">
-        <RankingBarChart
-          accessibilityLabel="Expense ranking"
-          items={[
-            { key: 'lodging', label: 'Lodging', value: 2400 },
-            { key: 'transit', label: 'Transit', value: 1600 },
-            { key: 'meals', label: 'Meals', value: 1500 },
-          ]}
-          formatValue={(v) => (v === null ? '—' : `¥${v.toLocaleString('en-US')}`)}
-        />
-      </ChartCard>
-
-      <ChartCard title="SparklineChart · Inline Trends">
-        <ContentStack gap="compact">
-          <SparklineChart
-            accessibilityLabel="Active users trend"
-            label="Active users"
-            values={[12, 18, 15, 21, 24, 22, 29]}
+      <Card>
+        <ChartFrame title="Weekly visitors" value="959" subtitle="Peak · Sat 184">
+          <BarChart
+            accessibilityLabel="Weekly visitors"
+            points={[
+              { key: 'mon', label: 'Mon', value: 96 },
+              { key: 'tue', label: 'Tue', value: 128 },
+              { key: 'wed', label: 'Wed', value: 104 },
+              { key: 'thu', label: 'Thu', value: 151 },
+              { key: 'fri', label: 'Fri', value: 136 },
+              { key: 'sat', label: 'Sat', value: 184 },
+              { key: 'sun', label: 'Sun', value: 160 },
+            ]}
           />
-          <SparklineChart
-            accessibilityLabel="Constant metric"
-            label="Uptime"
-            values={[99, 99, 99, 99]}
+        </ChartFrame>
+      </Card>
+
+      <Card>
+        <ChartFrame title="Net change" subtitle="Signed zero baseline">
+          <BarChart
+            accessibilityLabel="Net change"
+            points={[
+              { key: 'apr', label: 'Apr', value: 40 },
+              { key: 'may', label: 'May', value: null },
+              { key: 'jun', label: 'Jun', value: 0 },
+              { key: 'jul', label: 'Jul', value: -10 },
+              { key: 'aug', label: 'Aug', value: 60 },
+            ]}
           />
-        </ContentStack>
-      </ChartCard>
+        </ChartFrame>
+      </Card>
+
+      <Card>
+        <ChartFrame title="Café traffic" subtitle="Peak · Weekend 73">
+          <LineChart
+            accessibilityLabel="Café traffic"
+            series={['Weekday', 'Weekend']}
+            points={[
+              { key: '08', label: '08:00', values: [42, 12] },
+              { key: '10', label: '10:00', values: [18, 35] },
+              { key: '12', label: '12:00', values: [51, 58] },
+              { key: '14', label: '14:00', values: [33, 73] },
+              { key: '16', label: '16:00', values: [26, 62] },
+              { key: '18', label: '18:00', values: [39, 44] },
+            ]}
+          />
+        </ChartFrame>
+      </Card>
+
+      <Card>
+        <ChartFrame title="Daily orders" value="68 orders" subtitle="+19 vs Jun 5">
+          <AreaChart
+            accessibilityLabel="Daily orders"
+            points={[
+              { key: '1', label: 'Jun 1', value: 24 },
+              { key: '2', label: 'Jun 2', value: 39 },
+              { key: '3', label: 'Jun 3', value: 32 },
+              { key: '4', label: 'Jun 4', value: 54 },
+              { key: '5', label: 'Jun 5', value: 49 },
+              { key: '6', label: 'Jun 6', value: 68 },
+            ]}
+          />
+        </ChartFrame>
+      </Card>
+
+      <Card>
+        <ChartFrame title="Kyoto trip budget">
+          <DonutChart
+            accessibilityLabel="Kyoto trip budget"
+            totalLabel="Total"
+            items={[
+              { key: 'lodging', label: 'Lodging', value: 2400 },
+              { key: 'transit', label: 'Transit', value: 1600 },
+              { key: 'meals', label: 'Meals', value: 1500 },
+            ]}
+            formatValue={(v) => (v === null ? '—' : `¥${v.toLocaleString('en-US')}`)}
+          />
+        </ChartFrame>
+      </Card>
+
+      <Card>
+        <ChartFrame title="Expense ranking" subtitle="Scaled to largest">
+          <RankingBarChart
+            accessibilityLabel="Expense ranking"
+            items={[
+              { key: 'lodging', label: 'Lodging', value: 2400 },
+              { key: 'transit', label: 'Transit', value: 1600 },
+              { key: 'meals', label: 'Meals', value: 1500 },
+            ]}
+            formatValue={(v) => (v === null ? '—' : `¥${v.toLocaleString('en-US')}`)}
+          />
+        </ChartFrame>
+      </Card>
+
+      <Card>
+        <ChartFrame title="Inline trends">
+          <ContentStack gap="compact">
+            <SparklineChart
+              accessibilityLabel="Active users trend"
+              label="Active users"
+              values={[12, 18, 15, 21, 24, 22, 29]}
+            />
+            <SparklineChart
+              accessibilityLabel="Constant metric"
+              label="Uptime"
+              values={[99, 99, 99, 99]}
+            />
+          </ContentStack>
+        </ChartFrame>
+      </Card>
     </ScrollView>
   );
 }
 
-function EmptyStatesGallery() {
+function EmptyAndEdgeStatesGallery() {
   return (
     <ScrollView contentContainerStyle={galleryContentStyle}>
-      <ChartCard title="BarChart · Empty">
-        <BarChart accessibilityLabel="No bar data" isEmpty points={[]} formatTick={String} />
-      </ChartCard>
-      <ChartCard title="LineChart · Empty">
-        <LineChart
-          accessibilityLabel="No line data"
-          series={['Series A']}
-          points={[]}
-          formatTick={String}
-          formatValue={(v) => (v === null ? '—' : String(v))}
-        />
-      </ChartCard>
-      <ChartCard title="AreaChart · Empty">
+      <Card>
+        <ChartFrame title="AreaChart · Missing gap (Jun 3 = null)">
+          <AreaChart
+            accessibilityLabel="Daily orders with missing day"
+            points={[
+              { key: '1', label: 'Jun 1', value: 24 },
+              { key: '2', label: 'Jun 2', value: 39 },
+              { key: '3', label: 'Jun 3', value: null },
+              { key: '4', label: 'Jun 4', value: 54 },
+              { key: '5', label: 'Jun 5', value: 47 },
+              { key: '6', label: 'Jun 6', value: 68 },
+            ]}
+          />
+        </ChartFrame>
+      </Card>
+      <Card>
+        <BarChart accessibilityLabel="No bar data" isEmpty points={[]} />
+      </Card>
+      <Card>
+        <LineChart accessibilityLabel="No line data" series={['Series A']} points={[]} />
+      </Card>
+      <Card>
         <AreaChart accessibilityLabel="No area data" points={[]} />
-      </ChartCard>
-      <ChartCard title="RingChart · Empty">
-        <RingChart accessibilityLabel="No breakdown data" items={[]} />
-      </ChartCard>
-      <ChartCard title="RankingBarChart · Empty">
+      </Card>
+      <Card>
+        <DonutChart accessibilityLabel="No breakdown data" items={[]} />
+      </Card>
+      <Card>
+        <ChartFrame title="DonutChart · Zero total fallback">
+          <DonutChart
+            accessibilityLabel="Zero breakdown"
+            items={[
+              { key: 'a', label: 'Lodging', value: 0 },
+              { key: 'b', label: 'Meals', value: 0 },
+            ]}
+          />
+        </ChartFrame>
+      </Card>
+      <Card>
         <RankingBarChart accessibilityLabel="No ranking data" items={[]} />
-      </ChartCard>
-      <ChartCard title="SparklineChart · Empty">
+      </Card>
+      <Card>
         <SparklineChart accessibilityLabel="No sparkline data" label="Latency" values={[]} />
-      </ChartCard>
+      </Card>
     </ScrollView>
   );
 }
@@ -193,4 +201,4 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const AllPureDisplay: Story = {};
-export const EmptyStates: Story = { render: () => <EmptyStatesGallery /> };
+export const EmptyAndEdgeStates: Story = { render: () => <EmptyAndEdgeStatesGallery /> };

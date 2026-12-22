@@ -6,7 +6,7 @@ import { Typography } from '../../components/typography';
 import { ContentStack, Inline } from '../../layout/content-stack';
 import { useLayoutWidth } from '../../layout/use-layout-width';
 import { useThemeColor } from '../../utils/use-theme-color';
-import { type ChartRingToken } from '../shared/palette';
+import { type ChartToken } from '../shared/palette';
 import { lineSegments, sharedScale } from '../shared/scale';
 
 export type SparklineChartProps = {
@@ -17,7 +17,7 @@ export type SparklineChartProps = {
   emptyLabel?: string;
   width?: number;
   height?: number;
-  color?: ChartRingToken;
+  color?: ChartToken;
   testID?: string;
 };
 

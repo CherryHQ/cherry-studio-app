@@ -1,1 +1,1 @@
-export { BarChart, type BarChartMode, type BarChartPoint, type BarChartProps } from './bar-chart';
+export { BarChart, type BarChartPoint, type BarChartProps } from './bar-chart';

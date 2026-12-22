@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { Typography } from '../../components/typography';
 import { ContentStack, Inline } from '../../layout/content-stack';
 import { ChartEmpty } from '../shared/chart-empty';
-import { CHART_RING_BG_CLASSES, stableTokenAt } from '../shared/palette';
+import { CHART_BG_CLASSES, stableTokenAt } from '../shared/palette';
 
 export type RankingBarChartItem = {
   key: string;
@@ -57,9 +57,9 @@ export function RankingBarChart({
               ? Math.min(100, (value / maxPositive) * 100)
               : 0;
           const colorIndex = item.colorKey
-            ? stableTokenAt(item.colorKey, index, CHART_RING_BG_CLASSES.length)
-            : index % CHART_RING_BG_CLASSES.length;
-          const barClass = CHART_RING_BG_CLASSES[colorIndex];
+            ? stableTokenAt(item.colorKey, index, CHART_BG_CLASSES.length)
+            : index % CHART_BG_CLASSES.length;
+          const barClass = CHART_BG_CLASSES[colorIndex];
           return (
             <ContentStack key={item.key} gap="tight">
               <Inline align="baseline" justify="between" gap="compact">

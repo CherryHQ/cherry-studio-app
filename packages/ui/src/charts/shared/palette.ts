@@ -11,11 +11,8 @@ export type ChartSeries = keyof typeof barColors;
 const series = Object.values(barColors);
 export const seriesColorAt = (index: number) => series[index % series.length];
 
-export const CHART_SERIES_TOKENS = ['chart-4', 'chart-3', 'tag-amber-foreground'] as const;
-export const CHART_SERIES_BG_CLASSES = ['bg-chart-4', 'bg-chart-3', 'bg-warning'] as const;
-export const CHART_LINE_PATTERNS = [undefined, '7 4', '2 4'] as const;
-
-export const CHART_RING_TOKENS = [
+/** Chromatic palette for categorical and multi-series charts (no neutral gray). */
+export const CHART_TOKENS = [
   'chart-4',
   'chart-3',
   'tag-amber-foreground',
@@ -23,7 +20,7 @@ export const CHART_RING_TOKENS = [
   'chart-2',
 ] as const;
 
-export const CHART_RING_BG_CLASSES = [
+export const CHART_BG_CLASSES = [
   'bg-chart-4',
   'bg-chart-3',
   'bg-warning',
@@ -31,7 +28,9 @@ export const CHART_RING_BG_CLASSES = [
   'bg-chart-2',
 ] as const;
 
-export type ChartRingToken = (typeof CHART_RING_TOKENS)[number];
+export const CHART_LINE_PATTERNS = [undefined, '7 4', '2 4'] as const;
+
+export type ChartToken = (typeof CHART_TOKENS)[number];
 
 /** Assign a stable palette index for a key so category identity holds across reorders. */
 export function stableTokenAt(key: string, fallbackIndex: number, size: number): number {

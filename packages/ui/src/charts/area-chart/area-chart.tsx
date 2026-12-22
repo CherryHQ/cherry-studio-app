@@ -8,8 +8,8 @@ import { Inline } from '../../layout/content-stack';
 import { useLayoutWidth } from '../../layout/use-layout-width';
 import { useThemeColor } from '../../utils/use-theme-color';
 import { ChartEmpty, ChartSingleValue } from '../shared/chart-empty';
-import { pickLineKeyPoints } from '../shared/key-points';
-import { type ChartRingToken } from '../shared/palette';
+import { pickMultiSeriesKeyPoints } from '../shared/key-points';
+import { type ChartToken } from '../shared/palette';
 import { lineSegments, measureAxis, sharedScale } from '../shared/scale';
 
 export type AreaChartPoint = {
@@ -26,7 +26,7 @@ export type AreaChartProps = {
   points: readonly AreaChartPoint[];
   formatTick?: (value: number) => string;
   formatValue?: (value: number | null) => string;
-  color?: ChartRingToken;
+  color?: ChartToken;
   height?: number;
   showKeyValues?: boolean;
   emptyLabel?: string;
@@ -82,23 +82,22 @@ export function AreaChart({
     at: p.at,
     values: [p.value],
   }));
-  const rawValues = points.map((p) => p.value);
   const {
     ticks: levels,
     ratio,
     hasNegative,
     hasPositive,
-  } = sharedScale(rawValues, {
-    includeZero: true,
-  });
+  } = sharedScale(
+    points.map((p) => p.value),
+    { includeZero: true },
+  );
   const topPad = showKeyValues ? lineHeight + 6 : lineHeight / 2;
   const y = (n: number) => topPad + height * ratio(n);
   const baseline = y(0);
   const axis = measureAxis(points, width, em);
-  const formattedTexts = rawValues.map((v) => formatValue(v));
   const keyLabels =
     showKeyValues && width > 0
-      ? pickLineKeyPoints(rawValues, formattedTexts, axis.xs, width, em)
+      ? pickMultiSeriesKeyPoints(samples, 1, formatValue, axis.xs, width, em)
       : [];
   const keyIndexSet = new Set(keyLabels.map((item) => item.index));
 
@@ -198,22 +197,24 @@ export function AreaChart({
                 <View
                   key={`val-${points[item.index].key}`}
                   pointerEvents="none"
-                  className="absolute"
+                  className="absolute items-center"
                   style={{
                     left: item.left,
                     width: item.width,
                     top: Math.max(0, y(item.value) - lineHeight - 6),
                   }}
                 >
-                  <Typography.Caption
-                    align="center"
-                    tone="default"
-                    emphasis="medium"
-                    numberOfLines={1}
-                    format="numeric"
-                  >
-                    {item.text}
-                  </Typography.Caption>
+                  <View className="rounded bg-card px-1">
+                    <Typography.Caption
+                      align="center"
+                      tone="default"
+                      emphasis="medium"
+                      numberOfLines={1}
+                      format="numeric"
+                    >
+                      {item.text}
+                    </Typography.Caption>
+                  </View>
                 </View>
               ))}
               {axis.ticks.map(({ index: i, left, width: tickWidth }) => (

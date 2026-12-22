@@ -44,23 +44,22 @@ export type { BackgroundPressAreaProps } from './background-press';
 export {
   AreaChart,
   BarChart,
+  ChartFrame,
+  DonutChart,
   LineChart,
   RankingBarChart,
-  RingChart,
   SparklineChart,
   type AreaChartPoint,
   type AreaChartProps,
-  type BarChartMode,
   type BarChartPoint,
   type BarChartProps,
+  type ChartFrameProps,
+  type DonutChartItem,
+  type DonutChartProps,
   type LineChartProps,
   type LineSample,
   type RankingBarChartItem,
   type RankingBarChartProps,
-  type RingChartItem,
-  type RingChartProps,
-  type RingChartSegment,
-  type RingChartTone,
   type SparklineChartProps,
 } from '../charts';
 export { Drawing, type DrawingProps } from './drawing';
@@ -449,6 +448,8 @@ export { Typography } from './typography';
 export type { TypographyProps } from './typography';
 export { ProgressBar } from './progress/progress-bar';
 export type { ProgressBarProps } from './progress/progress-bar';
+export { RingChart } from './ring-chart';
+export type { RingChartProps, RingChartSegment, RingChartTone } from './ring-chart';
 export { PlaybackWaveform } from './progress/playback-waveform';
 export type { PlaybackWaveformProps } from './progress/playback-waveform';
 export { ActivityDot } from './progress/activity-dot';

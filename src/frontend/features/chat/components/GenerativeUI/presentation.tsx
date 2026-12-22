@@ -1,8 +1,8 @@
 import {
   Accordion,
   Analytics,
+  DonutChart,
   ProgressBar,
-  RingChart,
   Typography,
   ValueRow,
 } from '@cherrystudio/ui/components';
@@ -84,7 +84,7 @@ const breakdown: CardRenderer<'Breakdown'> = function Breakdown({ props }) {
   return (
     <ContentStack gap="compact">
       <Typography.Body emphasis="medium">{title}</Typography.Body>
-      <RingChart
+      <DonutChart
         accessibilityLabel={title}
         items={labels.map((label, index) => ({
           key: keys[index],
