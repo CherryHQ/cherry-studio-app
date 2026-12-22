@@ -8,6 +8,7 @@ import {
   useNavigationShell,
   useNavigationShellActions,
   useNavigationShellLayout,
+  useNavigationShellRoute,
   useNavigationShellVisibility,
   useRootNavigationDockClearance,
 } from '../state';
@@ -115,10 +116,12 @@ describe('NavigationShellLayoutContext isolation', () => {
     renderer = undefined;
   });
 
-  it('keeps layout-only consumers unrendered across compact root tab switches while updating on structural changes', () => {
+  it('keeps layout-only consumers unrendered across compact root tab switches, unpinned modules, detail pushes, and settings', () => {
     let layoutRenders = 0;
+    let routeFlagsRenders = 0;
     let routeRenders = 0;
     let latestLayout: ReturnType<typeof useNavigationShellLayout> | undefined;
+    let latestRouteFlags: ReturnType<typeof useNavigationShellRoute> | undefined;
     let latestClearance = 0;
     let latestRestingClearance = 0;
     let latestDestination: string | undefined;
@@ -127,6 +130,12 @@ describe('NavigationShellLayoutContext isolation', () => {
       layoutRenders += 1;
       latestLayout = useNavigationShellLayout();
       latestRestingClearance = useRootNavigationDockClearance();
+      return null;
+    });
+
+    const RouteFlagsConsumer = memo(function RouteFlagsConsumer() {
+      routeFlagsRenders += 1;
+      latestRouteFlags = useNavigationShellRoute();
       return null;
     });
 
@@ -141,6 +150,7 @@ describe('NavigationShellLayoutContext isolation', () => {
     const stableChildren = (
       <>
         <LayoutConsumer />
+        <RouteFlagsConsumer />
         <RouteConsumer />
       </>
     );
@@ -149,9 +159,11 @@ describe('NavigationShellLayoutContext isolation', () => {
       renderer = create(<NavigationShellProvider>{stableChildren}</NavigationShellProvider>);
     });
     expect(layoutRenders).toBe(1);
+    expect(routeFlagsRenders).toBe(1);
     expect(routeRenders).toBe(1);
+    const initialLayout = latestLayout;
     expect(latestDestination).toBe('chat');
-    expect(latestLayout?.isCompactDrawerLeading).toBe(true);
+    expect(latestRouteFlags?.isCompactDrawerLeading).toBe(true);
     expect(latestClearance).toBeGreaterThan(0);
 
     for (const [pathname, expectedDest] of [
@@ -167,25 +179,41 @@ describe('NavigationShellLayoutContext isolation', () => {
     }
 
     expect(routeRenders).toBe(4);
+    expect(routeFlagsRenders).toBe(1);
     expect(layoutRenders).toBe(1);
+    expect(latestLayout).toBe(initialLayout);
+
+    mockPathname = '/skills';
+    act(() => {
+      renderer!.update(<NavigationShellProvider>{stableChildren}</NavigationShellProvider>);
+    });
+    expect(layoutRenders).toBe(1);
+    expect(latestLayout).toBe(initialLayout);
+    expect(routeFlagsRenders).toBe(2);
+    expect(latestRouteFlags?.isCompactDrawerLeading).toBe(false);
+    expect(latestRouteFlags?.isDrawerOverlayEligible).toBe(false);
+    expect(latestRouteFlags?.isSettingsRoute).toBe(false);
 
     mockPathname = '/agents/123';
     act(() => {
       renderer!.update(<NavigationShellProvider>{stableChildren}</NavigationShellProvider>);
     });
-    expect(layoutRenders).toBe(2);
+    expect(layoutRenders).toBe(1);
+    expect(latestLayout).toBe(initialLayout);
     expect(latestClearance).toBe(0);
     expect(latestRestingClearance).toBeGreaterThan(0);
-    expect(latestLayout?.isCompactDrawerLeading).toBe(false);
-    expect(latestLayout?.isSettingsRoute).toBe(false);
+    expect(latestRouteFlags?.isCompactDrawerLeading).toBe(false);
+    expect(latestRouteFlags?.isSettingsRoute).toBe(false);
 
     mockPathname = '/settings';
     act(() => {
       renderer!.update(<NavigationShellProvider>{stableChildren}</NavigationShellProvider>);
     });
-    expect(layoutRenders).toBe(3);
-    expect(latestLayout?.isSettingsRoute).toBe(true);
-    expect(latestLayout?.isDrawerOverlayEligible).toBe(true);
+    expect(layoutRenders).toBe(1);
+    expect(latestLayout).toBe(initialLayout);
+    expect(routeFlagsRenders).toBe(3);
+    expect(latestRouteFlags?.isSettingsRoute).toBe(true);
+    expect(latestRouteFlags?.isDrawerOverlayEligible).toBe(true);
   });
   it('keeps structural consumers isolated when an overlay hides and restores shell navigation', () => {
     const renderLayout = jest.fn();

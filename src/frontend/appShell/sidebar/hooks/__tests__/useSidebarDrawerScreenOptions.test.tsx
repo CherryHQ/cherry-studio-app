@@ -48,8 +48,10 @@ jest.mock('@/frontend/appShell/navigationShell/state', () => ({
   useHasLocalEdgeBack: () => mockHasLocalEdgeBack,
   useNavigationShellInteraction: () => ({ dragState: null }),
   useNavigationShellLayout: () => ({
-    isCompactDrawerLeading: mockIsCompactDrawerLeading,
     shellMode: mockShellMode,
+  }),
+  useNavigationShellRoute: () => ({
+    isCompactDrawerLeading: mockIsCompactDrawerLeading,
   }),
   useNavigationShellVisibility: () => ({ isShellNavVisible: mockIsShellNavVisible }),
 }));
