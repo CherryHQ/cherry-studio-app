@@ -10,6 +10,7 @@ import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { v7 as uuidv7 } from 'uuid';
 
+import { useGuideScope } from '@/frontend/appShell/featureGuide';
 import {
   type ChatRouteParamsInput,
   type ChatTarget,
@@ -155,6 +156,7 @@ function ChatScreenFocusObserver({
   onFocusChange: (focused: boolean) => void;
 }) {
   const focused = useIsFocused();
+  useGuideScope('chat', focused && !isPreview);
   useLayoutEffect(() => {
     onFocusChange(focused && !isPreview);
   }, [focused, isPreview, onFocusChange]);
