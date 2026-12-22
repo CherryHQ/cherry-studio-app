@@ -1,5 +1,5 @@
+import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
-import CircleCheckIcon from '@cherrystudio/app-icons/icons/circle-check';
 import { useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, {
@@ -18,14 +18,25 @@ import { useAmbientMotion, useLiveReducedMotion } from '../../motion-preferences
 import { ambientMotion, duration, easing } from '../../motion/tokens';
 import { cn } from '../../utils';
 import { useThemeColor } from '../../utils/use-theme-color';
-import { Spinner } from '../loading/spinner';
 import { Typography } from '../typography';
 
 const AnimatedCircle = createAnimatedComponent(Circle);
 
 const RING_SIZES = {
-  md: { diameter: 84, strokeWidth: 6, labelClass: 'text-base' },
-  lg: { diameter: 104, strokeWidth: 7, labelClass: 'text-lg' },
+  md: {
+    diameter: 96,
+    strokeWidth: 7,
+    valueClass: 'text-lg',
+    medallionClass: 'size-11',
+    iconClass: 'size-5',
+  },
+  lg: {
+    diameter: 128,
+    strokeWidth: 8,
+    valueClass: 'text-2xl',
+    medallionClass: 'size-14',
+    iconClass: 'size-7',
+  },
 } as const;
 
 export type ProgressRingTone = 'default' | 'success' | 'warning' | 'error';
@@ -49,7 +60,7 @@ export function ProgressRing({
   size = 'lg',
   testID,
 }: ProgressRingProps) {
-  const { diameter, strokeWidth, labelClass } = RING_SIZES[size];
+  const { diameter, strokeWidth, valueClass, medallionClass, iconClass } = RING_SIZES[size];
   const center = diameter / 2;
   const radius = center - strokeWidth / 2 - 1;
   const circumference = 2 * Math.PI * radius;
@@ -59,7 +70,7 @@ export function ProgressRing({
       : Math.min(100, Math.max(0, Math.round(percent)));
   const isIndeterminate = clamped === null;
   const [trackColor, primaryColor, successColor, warningColor, errorColor] = useThemeColor([
-    'border',
+    'secondary',
     'primary',
     'success',
     'warning',
@@ -73,6 +84,9 @@ export function ProgressRing({
         : tone === 'error'
           ? errorColor
           : primaryColor;
+
+  const showOutcomeIcon =
+    tone === 'error' || ((tone === 'success' || tone === 'warning') && clamped === 100);
 
   const reducedMotion = useLiveReducedMotion();
   const canAnimate = useAmbientMotion(isIndeterminate);
@@ -127,11 +141,15 @@ export function ProgressRing({
     transform: [{ rotate: `${rotation.get()}deg` }],
   }));
 
-  const showOutcomeIcon =
-    tone === 'error' || ((tone === 'success' || tone === 'warning') && clamped === 100);
+  const medallionBgClass =
+    tone === 'success'
+      ? 'bg-success-subtle'
+      : tone === 'warning'
+        ? 'bg-warning-subtle'
+        : 'bg-error-subtle';
 
   return (
-    <View className="items-center gap-2.5" testID={testID}>
+    <View className="items-center gap-3" testID={testID}>
       <View
         accessible
         accessibilityLabel={label}
@@ -169,30 +187,53 @@ export function ProgressRing({
           </Svg>
         </Animated.View>
         {showOutcomeIcon ? (
-          tone === 'success' ? (
-            <CircleCheckIcon accessible={false} className="size-7 text-success" />
-          ) : (
-            <CircleAlertIcon
-              accessible={false}
-              className={cn('size-7', tone === 'warning' ? 'text-warning' : 'text-error')}
-            />
-          )
-        ) : isIndeterminate ? (
-          <Spinner size="sm" />
-        ) : (
-          <Text className={cn('font-semibold tabular-nums text-foreground', labelClass)}>
-            {clamped}%
-          </Text>
+          <View
+            className={cn(
+              'items-center justify-center rounded-full',
+              medallionClass,
+              medallionBgClass,
+            )}
+          >
+            {tone === 'success' ? (
+              <CheckIcon accessible={false} className={cn(iconClass, 'text-success')} />
+            ) : (
+              <CircleAlertIcon
+                accessible={false}
+                className={cn(iconClass, tone === 'warning' ? 'text-warning' : 'text-error')}
+              />
+            )}
+          </View>
+        ) : isIndeterminate ? null : (
+          <View className="flex-row items-baseline">
+            <Text className={cn('font-semibold tabular-nums text-foreground', valueClass)}>
+              {clamped}
+            </Text>
+            <Text className="ml-0.5 text-sm font-medium text-muted-foreground">%</Text>
+          </View>
         )}
       </View>
-      <View className="items-center gap-0.5">
-        <Typography.Compact align="center" emphasis="medium">
-          {label}
-        </Typography.Compact>
+      <View className="items-center gap-1.5 px-2">
+        {size === 'lg' ? (
+          <Typography.Body align="center" emphasis="strong">
+            {label}
+          </Typography.Body>
+        ) : (
+          <Typography.Compact align="center" emphasis="medium">
+            {label}
+          </Typography.Compact>
+        )}
         {detail ? (
-          <Typography.Caption align="center" format="numeric">
-            {detail}
-          </Typography.Caption>
+          tone === 'success' || tone === 'warning' ? (
+            <View className="rounded-full bg-secondary px-3 py-1">
+              <Typography.Caption align="center" format="numeric" tone="muted">
+                {detail}
+              </Typography.Caption>
+            </View>
+          ) : (
+            <Typography.Caption align="center" format="numeric" tone="muted">
+              {detail}
+            </Typography.Caption>
+          )
         ) : null}
       </View>
     </View>

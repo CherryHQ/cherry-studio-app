@@ -25,12 +25,13 @@ exports. See the [package manifest](../../packages/ui/package.json) for other en
 | Tap menu, popover or long-press menu | `ActionMenu`, `PopoverMenu`, `ContextMenu` |
 | Keep the subtree mounted while closed, toggle accordion sections, or release closed content | `Accordion`, `AnchoredDrawer`, `DisclosureContent` |
 | Empty screen, recoverable inline problem or transient undo | `ContentState`, `RecoveryNotice`, `useToast` |
-| Known progress, compact completion track, circular stage progress, step checklist or unknown duration | `ProgressBar`, `ProgressRing`, `ProgressSteps`, `ProgressTrack`, `Spinner` |
+| Known progress, compact completion track, circular stage progress, step checklist, unified stage card or unknown duration | `ProgressBar`, `ProgressRing`, `ProgressSteps`, `ProgressStageCard`, `ProgressTrack`, `Spinner` |
 | Route, drawer, toolbar and peer navigation | `NavigationFrame`, `Drawer`, `Toolbar`, `NavigationDock`, `ShortcutGrid`, `Tabs` |
 | Catalog, grouped directory, dense choices or identities | `Catalog`, `DirectoryList`, `CompactList`, `IdentityList` |
 | Theme samples and photo placement at conversation or drawer width | `ThemeChoices`, `ConversationPreview`, `SidebarPreview` |
 | Editable identity, animated Cherry IP avatar, glass mirror frame, floating name pill, preset picker, brand mark or status ring | `IdentityAvatar`, `CherryIpAvatar`, `AvatarMirror`, `AvatarNamePill`, `AvatarPresetPickerSheet`, `BrandAvatar`, `AvatarRing` |
 | Animated multi-stage Agent creation wizard hero, entry, working, and result views | `AgentCreation` |
+| URL-based data import hero, link input card and collapsible step guide | `DataImport` |
 | Conversation history, answer branches and selection | `TranscriptList`, `AnswerCarousel`, `TranscriptSelection` |
 | Message content and live task status | `MessageBubble`, `MessagePart`, `MarkdownText`, `TaskCard` |
 | Draft, attachments, queued sends and failed runs | `Composer`, `AttachmentTray`, `InputQueue`, `ComposerNotice` |

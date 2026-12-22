@@ -430,6 +430,8 @@ export type {
   ProgressStepsProps,
   ProgressStepStatus,
 } from './progress/progress-steps';
+export { ProgressStageCard } from './progress/progress-stage-card';
+export type { ProgressStageCardProps } from './progress/progress-stage-card';
 export { PlaybackWaveform } from './progress/playback-waveform';
 export type { PlaybackWaveformProps } from './progress/playback-waveform';
 export { ActivityDot } from './progress/activity-dot';
@@ -646,6 +648,13 @@ export type {
   AgentCreationHeroProps,
   AgentCreationHeroVariant,
 } from './agent-creation';
+export { DataImport } from './data-import';
+export type {
+  DataImportGuideCardProps,
+  DataImportHeroProps,
+  DataImportLinkCardProps,
+  DataImportLinkStatus,
+} from './data-import';
 export { NavigationFrame } from './navigation-dock/frame';
 export { VoiceVisualizer } from './voice-visualizer';
 export type {
