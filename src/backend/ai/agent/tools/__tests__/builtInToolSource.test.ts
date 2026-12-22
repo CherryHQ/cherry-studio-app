@@ -161,6 +161,8 @@ describe('createSystemCapabilitySource', () => {
       'read_file',
       'search_file_content',
       'write_file',
+      'mini_app_pack',
+      'mini_app_read',
     ]);
     expect(tools.find((tool) => tool.providerName === 'http_request')).toMatchObject({
       approval: 'ask',
@@ -527,6 +529,8 @@ describe('createSystemCapabilitySource', () => {
       'read_file',
       'search_file_content',
       'write_file',
+      'mini_app_pack',
+      'mini_app_read',
     ]);
 
     const writable = await resolve({
@@ -1428,6 +1432,7 @@ describe('createSystemCapabilitySource', () => {
         expectedName: 'notes.txt',
         baseUpdatedAt: undefined,
         workspaceFolderId: null,
+        saveToLibrary: true,
       },
       expect.any(AbortSignal),
     );

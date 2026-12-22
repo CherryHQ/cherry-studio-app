@@ -377,7 +377,7 @@ describe('catalog consumer ownership', () => {
   it('preserves in-flight local pagination and applies concurrent changes once pagination settles', async () => {
     const listeners = new Set<(kind: 'agents' | 'sessions', agent?: AgentRef) => void>();
     const page2 = Promise.withResolvers<CatalogPage<ConversationSummary>>();
-    let page2Signal!: AbortSignal;
+    const page2Started = Promise.withResolvers<AbortSignal>();
     let version = 1;
     mockSource = { ...mockSource, ref: { kind: 'local' } };
     const listSessions = jest.fn(
@@ -391,7 +391,7 @@ describe('catalog consumer ownership', () => {
           };
         }
         if (version === 1) {
-          page2Signal = signal;
+          page2Started.resolve(signal);
           return page2.promise;
         }
         return {
@@ -416,7 +416,7 @@ describe('catalog consumer ownership', () => {
     expect(sessions.items.map((item) => item.title)).toEqual(['Page1-v1']);
 
     const pagination = sessions.fetchNextPage();
-    for (let i = 0; i < 20 && !page2Signal; i++) await act(tick);
+    const page2Signal = await page2Started.promise;
     expect(page2Signal.aborted).toBe(false);
 
     // A mutation arrives while page 2 is still in flight: page 2 must NOT be cancelled.
@@ -442,7 +442,7 @@ describe('catalog consumer ownership', () => {
   it('keeps a collapsed group marked stale when an in-flight pagination settles after invalidation', async () => {
     const listeners = new Set<(kind: 'agents' | 'sessions', agent?: AgentRef) => void>();
     const page2 = Promise.withResolvers<CatalogPage<ConversationSummary>>();
-    let page2Started = false;
+    const page2Started = Promise.withResolvers<void>();
     let version = 1;
     mockSource = { ...mockSource, ref: { kind: 'local' } };
     const listSessions = jest.fn(async (_filter: { agent?: AgentRef }, cursor: unknown) => {
@@ -453,7 +453,7 @@ describe('catalog consumer ownership', () => {
         };
       }
       if (version === 1) {
-        page2Started = true;
+        page2Started.resolve();
         return page2.promise;
       }
       return {
@@ -479,7 +479,7 @@ describe('catalog consumer ownership', () => {
       for (let i = 0; i < 20 && sessions.items.length !== 1; i++) await act(tick);
 
       const pagination = sessions.fetchNextPage({ cancelRefetch: false });
-      for (let i = 0; i < 20 && !page2Started; i++) await act(tick);
+      await page2Started.promise;
 
       // Begin collapsing the group (`enabled: false`) while page 2 is still in flight, then emit a change.
       await act(async () => tree.update(renderSessions(false)));

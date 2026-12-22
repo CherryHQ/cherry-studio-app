@@ -7,7 +7,7 @@ import { MiniAppAiRunner } from '../miniAppAiRunner';
 import { MiniAppCapabilityDispatcher } from '../miniAppCapabilities';
 import { MiniAppHostCapabilityRunner } from '../miniAppHostCapabilities';
 import { MiniAppVoice } from '../miniAppVoice';
-import { createStore } from './miniAppTestStore';
+import { createStore } from './_miniAppTestStore';
 
 function makeRecord(overrides: Partial<MiniAppRecord> = {}): MiniAppRecord {
   return {

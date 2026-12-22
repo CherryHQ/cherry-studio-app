@@ -92,6 +92,7 @@ function makeRuntime(
     runPostReadyTasks,
     runtime: {
       backend: {
+        providers: { subscribeRegistryUpdates: () => () => {} },
         skills: { subscribeChanges: () => () => {} },
         backup: { getState: () => backupState, subscribe: () => () => {} },
       } as unknown as Backend,
