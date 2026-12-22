@@ -100,6 +100,22 @@ jest.mock('react-native-gesture-handler', () => {
             handlers.onFinalize = handler;
             return gesture;
           },
+          onTouchesCancelled: (handler: unknown) => {
+            handlers.onTouchesCancelled = handler;
+            return gesture;
+          },
+          onTouchesDown: (handler: unknown) => {
+            handlers.onTouchesDown = handler;
+            return gesture;
+          },
+          onTouchesMove: (handler: unknown) => {
+            handlers.onTouchesMove = handler;
+            return gesture;
+          },
+          onTouchesUp: (handler: unknown) => {
+            handlers.onTouchesUp = handler;
+            return gesture;
+          },
         };
         return gesture;
       },
@@ -747,6 +763,7 @@ describe('BottomTabBar.ios', () => {
     });
     expect(getPillX()).not.toEqual(start);
     reanimated.withSpring.mockClear();
+    reanimated.withTiming.mockClear();
     mockReducedMotion = true;
     act(() => renderer!.update(bar()));
     expect(getPillX()).toEqual(start);
@@ -901,7 +918,7 @@ describe('BottomTabBar.ios', () => {
       handlers.onStart(event);
       handlers.onUpdate(event);
     });
-    const halfWidth = (BOTTOM_TAB_BAR_PILL_WIDTH * 1.16 * 1.05) / 2;
+    const halfWidth = ((BOTTOM_TAB_BAR_PILL_WIDTH + 10) * (1 + 350 / 4200)) / 2;
     expect(rect.props.rect.get()).toMatchObject({
       x: expect.closeTo(177 - halfWidth),
       width: expect.closeTo(2 * (halfWidth + GLASS_LENS_BLEED_X)),
@@ -1107,5 +1124,172 @@ describe('BottomTabBar.ios', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('rolls touch glow, horizontal rim direction, and rubber-band pull on active capsule touch', async () => {
+    act(() => {
+      renderer = create(
+        <BottomTabBar items={makeItems()} onValueChange={jest.fn()} testID="dock" value="chat" />,
+      );
+    });
+    measureStrip();
+    await flushCaptureFrames();
+
+    const uniforms = renderer!.root.findByType('Shader' as never).props.uniforms;
+    const handlers = getScrubHandlers();
+    const startPillX = (getPillX() as [{ translateX: number }])[0].translateX;
+    const pillCenterX = startPillX + BOTTOM_TAB_BAR_PILL_WIDTH / 2;
+    const baseCenterX = (uniforms.get().uCenter as [number, number])[0];
+    const baseCenterY = (uniforms.get().uCenter as [number, number])[1];
+
+    reanimated.withSpring.mockClear();
+    act(() => {
+      handlers.onTouchesDown({ changedTouches: [{ x: pillCenterX + 20, y: 24 }] });
+    });
+    const touched = uniforms.get();
+    expect(touched.uLensProgress).toBe(1);
+    expect((touched.uTouch as [number, number, number])[0]).toBeGreaterThan(0.4);
+    expect((touched.uTouch as [number, number, number])[2]).toBe(0.8);
+    expect((touched.uCenter as [number, number])[0]).toBeCloseTo(baseCenterX);
+    expect((touched.uHalfSize as [number, number])[0]).toBeCloseTo(
+      (BOTTOM_TAB_BAR_PILL_WIDTH + 10) / 2,
+    );
+    expect((touched.uHalfSize as [number, number])[1]).toBeCloseTo(
+      (BOTTOM_TAB_BAR_PILL_HEIGHT + 7) / 2,
+    );
+    expect(reanimated.withSpring).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({ damping: 9.6, stiffness: 256, reduceMotion: 'never' }),
+    );
+    expect(reanimated.withSpring).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({ damping: 5.7, stiffness: 121, reduceMotion: 'never' }),
+    );
+
+    act(() => {
+      handlers.onTouchesMove({ changedTouches: [{ x: pillCenterX + 36, y: 32 }] });
+    });
+    const moved = uniforms.get();
+    expect((moved.uCenter as [number, number])[0]).toBeCloseTo(baseCenterX);
+    expect((moved.uCenter as [number, number])[1]).toBeCloseTo(baseCenterY);
+    expect((moved.uTouch as [number, number, number])[0]).toBeGreaterThan(0.5);
+    expect((moved.uTouch as [number, number, number])[1]).toBeGreaterThan(0);
+
+    reanimated.withSpring.mockClear();
+    act(() => {
+      handlers.onTouchesUp({ changedTouches: [{ x: pillCenterX + 36, y: 32 }] });
+    });
+    const settled = uniforms.get();
+    expect(settled.uLensProgress).toBe(0);
+    expect(settled.uTouch).toEqual([0, 0, 0]);
+    expect((settled.uHalfSize as [number, number])[0]).toBeCloseTo(BOTTOM_TAB_BAR_PILL_WIDTH / 2);
+    expect((settled.uHalfSize as [number, number])[1]).toBeCloseTo(BOTTOM_TAB_BAR_PILL_HEIGHT / 2);
+    expect((settled.uCenter as [number, number])[0]).toBeCloseTo(baseCenterX);
+    expect((settled.uCenter as [number, number])[1]).toBeCloseTo(baseCenterY);
+    expect(reanimated.withSpring).toHaveBeenCalledWith(
+      0,
+      expect.objectContaining({ damping: 9.6, stiffness: 256, reduceMotion: 'never' }),
+    );
+    expect(reanimated.withSpring).toHaveBeenCalledWith(
+      0,
+      expect.objectContaining({ damping: 5.7, stiffness: 121, reduceMotion: 'never' }),
+    );
+  });
+
+  it('ignores touches outside the active capsule without blooming GlassLens or uTouch', async () => {
+    act(() => {
+      renderer = create(
+        <BottomTabBar items={makeItems()} onValueChange={jest.fn()} testID="dock" value="chat" />,
+      );
+    });
+    measureStrip();
+    await flushCaptureFrames();
+
+    const uniforms = renderer!.root.findByType('Shader' as never).props.uniforms;
+    const handlers = getScrubHandlers();
+    act(() => {
+      handlers.onTouchesDown({ changedTouches: [{ x: 300, y: 24 }] });
+    });
+    expect(uniforms.get().uLensProgress).toBe(0);
+    expect(uniforms.get().uTouch).toEqual([0, 0, 0]);
+  });
+
+  it('applies volume-preserving squash-and-stretch and clamped vertical micro-pull during scrub', async () => {
+    act(() => {
+      renderer = create(
+        <BottomTabBar items={makeItems()} onValueChange={jest.fn()} testID="dock" value="chat" />,
+      );
+    });
+    measureStrip();
+    await flushCaptureFrames();
+
+    const uniforms = renderer!.root.findByType('Shader' as never).props.uniforms;
+    const handlers = getScrubHandlers();
+    const startEvent = { translationY: 0, x: 177, velocityX: 0 };
+    act(() => {
+      handlers.onStart(startEvent);
+      handlers.onUpdate(startEvent);
+    });
+    const baseHalfSize = uniforms.get().uHalfSize as [number, number];
+    const baseCenterY = (uniforms.get().uCenter as [number, number])[1];
+
+    const dragEvent = { translationY: 120, x: 177, velocityX: 1100 };
+    act(() => {
+      handlers.onUpdate(dragEvent);
+    });
+    const stretched = uniforms.get();
+    const stretchedHalfSize = stretched.uHalfSize as [number, number];
+    const expectedStretch = Math.min(0.12, 1100 / 4200);
+    expect(stretchedHalfSize[0]).toBeCloseTo(baseHalfSize[0] * (1 + expectedStretch));
+    expect(stretchedHalfSize[1]).toBeCloseTo(baseHalfSize[1] / Math.sqrt(1 + expectedStretch));
+    expect(stretchedHalfSize[1]).toBeLessThan(baseHalfSize[1]);
+    expect((stretched.uCenter as [number, number])[1] - baseCenterY).toBeGreaterThan(0);
+    expect((stretched.uCenter as [number, number])[1] - baseCenterY).toBeLessThanOrEqual(2.5);
+
+    act(() => handlers.onEnd(dragEvent, false));
+    expect(uniforms.get().uLensProgress).toBe(0);
+    expect((uniforms.get().uCenter as [number, number])[1]).toBeCloseTo(baseCenterY);
+  });
+
+  it('suppresses lens canvas under Reduce Transparency and resets touch pull under Reduce Motion', async () => {
+    mockReducedTransparency = true;
+    act(() => {
+      renderer = create(
+        <BottomTabBar items={makeItems()} onValueChange={jest.fn()} testID="dock" value="chat" />,
+      );
+    });
+    measureStrip();
+    await flushCaptureFrames();
+    expect(renderer!.root.findAllByType('Canvas' as never)).toHaveLength(0);
+
+    const handlers = getScrubHandlers();
+    const restingWrapper = renderer!.root.findByProps({ testID: 'dock-resting-wrapper' });
+    const startPillX = (getPillX() as [{ translateX: number }])[0].translateX;
+    const pillCenterX = startPillX + BOTTOM_TAB_BAR_PILL_WIDTH / 2;
+    act(() => {
+      handlers.onTouchesDown({ changedTouches: [{ x: pillCenterX + 16, y: 24 }] });
+    });
+    const pulled = readAnimatedStyle(restingWrapper.props.style);
+    expect(pulled).toMatchObject({
+      opacity: 1,
+      transform: [
+        { translateX: startPillX },
+        { translateY: 0 },
+        { scaleX: expect.closeTo((BOTTOM_TAB_BAR_PILL_WIDTH + 10) / BOTTOM_TAB_BAR_PILL_WIDTH) },
+        { scaleY: expect.closeTo((BOTTOM_TAB_BAR_PILL_HEIGHT + 7) / BOTTOM_TAB_BAR_PILL_HEIGHT) },
+      ],
+    });
+
+    mockReducedMotion = true;
+    act(() => {
+      renderer!.update(
+        <BottomTabBar items={makeItems()} onValueChange={jest.fn()} testID="dock" value="chat" />,
+      );
+    });
+    const reset = readAnimatedStyle(restingWrapper.props.style);
+    expect(reset).toMatchObject({
+      opacity: 1,
+      transform: [{ translateX: startPillX }],
+    });
   });
 });

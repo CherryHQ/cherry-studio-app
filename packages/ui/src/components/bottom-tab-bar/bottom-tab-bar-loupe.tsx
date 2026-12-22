@@ -41,7 +41,7 @@ import {
   GlassLens,
   useGlassLensSnapshot,
 } from '../../materials/glass-lens';
-import { duration, easing, pressMotion, spring } from '../../motion';
+import { duration, easing, glassMotion, pressMotion, spring } from '../../motion';
 import { useLiveReducedMotion } from '../../motion-preferences';
 import { useLiveReducedTransparency } from '../../transparency-preferences';
 import {
@@ -68,8 +68,13 @@ const LOUPE_SETTLE_TIMING = {
 } as const;
 const PILL_SLIDE_SPRING = { ...spring.tactile, reduceMotion: ReduceMotion.Never } as const;
 const LOUPE_SCRUB_SPRING = { ...spring.tactile, reduceMotion: ReduceMotion.Never } as const;
+const GEL_WAVE_X_SPRING = { ...glassMotion.gelWaveX, reduceMotion: ReduceMotion.Never } as const;
+const GEL_WAVE_Y_SPRING = { ...glassMotion.gelWaveY, reduceMotion: ReduceMotion.Never } as const;
+const GEL_RELEASE_SPRING = { ...glassMotion.gelRelease, reduceMotion: ReduceMotion.Never } as const;
 const PRESS_IN_CONFIG = { ...pressMotion.pressIn, reduceMotion: ReduceMotion.Never } as const;
 const PRESS_OUT_CONFIG = { ...pressMotion.pressOut, reduceMotion: ReduceMotion.Never } as const;
+const GEL_GROW_X_PX = 5;
+const GEL_GROW_Y_PX = 3.5;
 
 const DETACHED_STYLE: ViewStyle = {
   height: 1,
@@ -106,41 +111,59 @@ type BottomTabBarSlotProps<TValue extends string> = {
 
 type BottomTabBarLoupeOverlayProps = {
   enabled: boolean;
+  gelX: SharedValue<number>;
+  gelY: SharedValue<number>;
   lensProgress: SharedValue<number>;
   pillHeight: number;
   pillWidth: number;
   pillX: SharedValue<number>;
+  pressLens: SharedValue<number>;
+  pullY: SharedValue<number>;
   rowHeight: number;
   rowWidth: number;
   snapshot: ReturnType<typeof useGlassLensSnapshot>;
   testID?: string;
+  touchGlow: SharedValue<number>;
+  touchOffsetX: SharedValue<number>;
+  touchOffsetY: SharedValue<number>;
   velocityStretch: SharedValue<number>;
   velocityX: SharedValue<number>;
 };
 
 const BottomTabBarLoupeOverlay = memo(function BottomTabBarLoupeOverlay({
   enabled,
+  gelX,
+  gelY,
   lensProgress,
   pillHeight,
   pillWidth,
   pillX,
+  pressLens,
+  pullY,
   rowHeight,
   rowWidth,
   snapshot,
   testID,
+  touchGlow,
+  touchOffsetX,
+  touchOffsetY,
   velocityStretch,
   velocityX,
 }: BottomTabBarLoupeOverlayProps) {
+  const effectiveLensProgress = useDerivedValue(() =>
+    Math.max(lensProgress.get(), pressLens.get()),
+  );
   const centerX = useDerivedValue(() => pillX.get() + pillWidth / 2);
-  const centerY = useDerivedValue(() => rowHeight / 2);
+  const centerY = useDerivedValue(() => rowHeight / 2 + pullY.get());
   const halfWidth = useDerivedValue(() => {
-    const lp = lensProgress.get();
-    const stretch = velocityStretch.get();
-    return (pillWidth * (1 + lp * 0.16) * (1 + stretch)) / 2;
+    const stretch = Math.max(-0.14, velocityStretch.get());
+    const w = Math.max(pillWidth * 0.85, pillWidth + 2 * GEL_GROW_X_PX * gelX.get());
+    return (w * (1 + stretch)) / 2;
   });
   const halfHeight = useDerivedValue(() => {
-    const lp = lensProgress.get();
-    return (pillHeight * (1 + lp * 0.14)) / 2;
+    const stretch = Math.max(-0.14, velocityStretch.get());
+    const h = Math.max(pillHeight * 0.85, pillHeight + 2 * GEL_GROW_Y_PX * gelY.get());
+    return h / (2 * Math.sqrt(1 + stretch));
   });
 
   if (!enabled || rowWidth <= 0 || !snapshot || !getGlassLensEffect()) {
@@ -156,12 +179,17 @@ const BottomTabBarLoupeOverlay = memo(function BottomTabBarLoupeOverlay({
       contentHeight={rowHeight}
       contentWidth={rowWidth}
       cornerRadius={9999}
+      dispersion={0}
       enabled={enabled}
       halfHeight={halfHeight}
       halfWidth={halfWidth}
-      lensProgress={lensProgress}
+      lensProgress={effectiveLensProgress}
+      refract={4.5}
       snapshot={snapshot}
       testID={testID}
+      touchGlow={touchGlow}
+      touchOffsetX={touchOffsetX}
+      touchOffsetY={touchOffsetY}
       velocityX={velocityX}
     />
   );
@@ -239,7 +267,19 @@ const BottomTabBarSlot = memo(function BottomTabBarSlot<TValue extends string>({
  * Borderless compact bottom tab bar shared by iOS and Android.
  * Rests with a flat neutral capsule pill (`76×44pt`) over a transparent row and activates a
  * GPU-accelerated Skia SkSL Liquid Glass loupe (SDF dome refraction, RGB chromatic dispersion,
- * Fresnel specular rim, and floating shadow) during tab switches and horizontal scrubbing.
+ * Fresnel specular rim, and floating shadow) during presses, tab switches, and scrubbing.
+ *
+ * Custom mobile liquid-edge wave & touch-rolling motion contract:
+ * - Purpose: create an out-of-phase liquid edge ripple (horizontal edges peak and recoil while
+ *   vertical edges are still climbing) plus rolling specular rim glow under direct touch, while
+ *   keeping the loupe centered over the active icon and single-tap Skia sampling.
+ * - Trigger: passive `onTouchesDown` / `onTouchesUp` on the active capsule, tab switches, and
+ *   scrubbing drive asymmetric wave springs (`gelWaveX` omega=16/zeta=0.30 vs `gelWaveY`
+ *   omega=11/zeta=0.26); crossing the 3px horizontal pan threshold hands off seamlessly to tab
+ *   scrubbing with velocity-driven `1 / sqrt(1 + stretch)` elasticity and damped vertical pull.
+ * - Owner: `BottomTabBarLoupe` UI-thread shared values (`gelWaveX`, `gelWaveY`, `gelRelease`).
+ * - Interruption: new touches, scrub start, or tab taps immediately retarget live springs.
+ * - Reduced motion / transparency: resets wave/touch/pull state and omits the Skia lens canvas.
  */
 export function BottomTabBarLoupe<TValue extends string>({
   accessibilityLabel,
@@ -297,7 +337,15 @@ export function BottomTabBarLoupe<TValue extends string>({
   const shouldCaptureSnapshot = showLoupeCanvas && interactive;
 
   const pillX = useSharedValue(0);
+  const gelX = useSharedValue(0);
+  const gelY = useSharedValue(0);
   const lensProgress = useSharedValue(0);
+  const pressLens = useSharedValue(0);
+  const pullY = useSharedValue(0);
+  const touchOffsetX = useSharedValue(0);
+  const touchOffsetY = useSharedValue(0);
+  const touchGlow = useSharedValue(0);
+  const touchActive = useSharedValue(false);
   const velocityStretch = useSharedValue(0);
   const velocityX = useSharedValue(0);
   const scrubActive = useSharedValue(false);
@@ -398,24 +446,99 @@ export function BottomTabBarLoupe<TValue extends string>({
           withDelay(duration.loupeHold, withTiming(0, LOUPE_SETTLE_TIMING), ReduceMotion.Never),
         ),
       );
+      gelX.set(
+        withSequence(
+          ReduceMotion.Never,
+          withTiming(1, LOUPE_BLOOM_TIMING),
+          withSpring(0, GEL_WAVE_X_SPRING),
+        ),
+      );
+      gelY.set(
+        withSequence(
+          ReduceMotion.Never,
+          withTiming(1, LOUPE_BLOOM_TIMING),
+          withSpring(0, GEL_WAVE_Y_SPRING),
+        ),
+      );
+      velocityStretch.set(
+        withSequence(
+          ReduceMotion.Never,
+          withTiming(0.09, LOUPE_BLOOM_TIMING),
+          withSpring(0, GEL_RELEASE_SPRING),
+        ),
+      );
+      touchOffsetX.set(
+        withSequence(
+          ReduceMotion.Never,
+          withTiming(direction * 0.65, LOUPE_BLOOM_TIMING),
+          withSpring(0, GEL_RELEASE_SPRING),
+        ),
+      );
+      touchGlow.set(
+        withSequence(
+          ReduceMotion.Never,
+          withTiming(0.6, LOUPE_BLOOM_TIMING),
+          withDelay(duration.loupeHold, withTiming(0, LOUPE_SETTLE_TIMING), ReduceMotion.Never),
+        ),
+      );
     },
-    [lensProgress, velocityX],
+    [gelX, gelY, lensProgress, touchGlow, touchOffsetX, velocityStretch, velocityX],
   );
 
   useLayoutEffect(() => {
     if (!reducedMotion) return;
+    touchActive.set(false);
+    gelX.set(0);
+    gelY.set(0);
+    pressLens.set(0);
+    pullY.set(0);
+    touchOffsetX.set(0);
+    touchOffsetY.set(0);
+    touchGlow.set(0);
+    velocityStretch.set(0);
+    velocityX.set(0);
     scrubActive.set(false);
     scrubLastSlot.set(-1);
     navCoordinator.endScrub(false);
-  }, [navCoordinator, reducedMotion, scrubActive, scrubLastSlot]);
+  }, [
+    gelX,
+    gelY,
+    navCoordinator,
+    pressLens,
+    pullY,
+    reducedMotion,
+    scrubActive,
+    scrubLastSlot,
+    touchActive,
+    touchGlow,
+    touchOffsetX,
+    touchOffsetY,
+    velocityStretch,
+    velocityX,
+  ]);
 
   useLayoutEffect(() => {
     if (!showLoupeCanvas) {
       lensProgress.set(0);
+      pressLens.set(0);
+      touchActive.set(false);
+      touchGlow.set(0);
+      touchOffsetX.set(0);
+      touchOffsetY.set(0);
       velocityStretch.set(0);
       velocityX.set(0);
     }
-  }, [lensProgress, showLoupeCanvas, velocityStretch, velocityX]);
+  }, [
+    lensProgress,
+    pressLens,
+    showLoupeCanvas,
+    touchActive,
+    touchGlow,
+    touchOffsetX,
+    touchOffsetY,
+    velocityStretch,
+    velocityX,
+  ]);
 
   useLayoutEffect(() => {
     const previous = previousGeometry.current;
@@ -534,8 +657,16 @@ export function BottomTabBarLoupe<TValue extends string>({
 
   const finishScrub = useCallback(
     (commit: boolean, logicalIndex: number) => {
-      velocityStretch.set(reducedMotion ? 0 : withSpring(0, LOUPE_SCRUB_SPRING));
-      velocityX.set(reducedMotion ? 0 : withSpring(0, LOUPE_SCRUB_SPRING));
+      touchActive.set(false);
+      pressLens.set(0);
+      gelX.set(reducedMotion ? 0 : withSpring(0, GEL_WAVE_X_SPRING));
+      gelY.set(reducedMotion ? 0 : withSpring(0, GEL_WAVE_Y_SPRING));
+      pullY.set(reducedMotion ? 0 : withSpring(0, GEL_RELEASE_SPRING));
+      velocityStretch.set(reducedMotion ? 0 : withSpring(0, GEL_RELEASE_SPRING));
+      velocityX.set(reducedMotion ? 0 : withSpring(0, GEL_RELEASE_SPRING));
+      touchOffsetX.set(reducedMotion ? 0 : withSpring(0, GEL_RELEASE_SPRING));
+      touchOffsetY.set(reducedMotion ? 0 : withSpring(0, GEL_RELEASE_SPRING));
+      touchGlow.set(reducedMotion ? 0 : withTiming(0, LOUPE_SETTLE_TIMING));
       lensProgress.set(reducedMotion ? 0 : withTiming(0, LOUPE_SETTLE_TIMING));
 
       const committedValue = navCoordinator.getValue();
@@ -563,14 +694,22 @@ export function BottomTabBarLoupe<TValue extends string>({
     },
     [
       commitTabChange,
+      gelX,
+      gelY,
       isRTL,
       lensProgress,
       navCoordinator,
       pillWidth,
       pillX,
+      pressLens,
+      pullY,
       reducedMotion,
       rowWidth,
       slotCount,
+      touchActive,
+      touchGlow,
+      touchOffsetX,
+      touchOffsetY,
       velocityStretch,
       velocityX,
       visibleItems,
@@ -583,10 +722,77 @@ export function BottomTabBarLoupe<TValue extends string>({
         .enabled(
           interactive && !suppressIndicator && slotCount > 1 && rowWidth > 0 && !reducedMotion,
         )
-        .activeOffsetX([-6, 6])
+        .activeOffsetX([-3, 3])
         .failOffsetY([-16, 16])
+        .onTouchesDown((event) => {
+          'worklet';
+          if (scrubActive.get() || !event.changedTouches?.length) return;
+          const touch = event.changedTouches[0];
+          const pillCenterX = pillX.get() + pillWidth / 2;
+          const pillCenterY = BOTTOM_TAB_BAR_ROW_HEIGHT / 2;
+          const relX = touch.x - pillCenterX;
+          const relY = touch.y - pillCenterY;
+          if (
+            Math.abs(relX) > pillWidth * 0.65 ||
+            Math.abs(relY) > BOTTOM_TAB_BAR_PILL_HEIGHT * 0.75
+          ) {
+            return;
+          }
+          touchActive.set(true);
+          gelX.set(withSpring(1, GEL_WAVE_X_SPRING));
+          gelY.set(withSpring(1, GEL_WAVE_Y_SPRING));
+          touchOffsetX.set(Math.max(-1, Math.min(1, relX / (pillWidth / 2))));
+          touchOffsetY.set(Math.max(-1, Math.min(1, relY / (BOTTOM_TAB_BAR_PILL_HEIGHT / 2))));
+          touchGlow.set(withTiming(0.8, LOUPE_BLOOM_TIMING));
+          if (showLoupeCanvas) {
+            pressLens.set(withTiming(1, LOUPE_BLOOM_TIMING));
+          }
+        })
+        .onTouchesMove((event) => {
+          'worklet';
+          if (!touchActive.get() || scrubActive.get() || !event.changedTouches?.length) return;
+          const touch = event.changedTouches[0];
+          const pillCenterX = pillX.get() + pillWidth / 2;
+          const pillCenterY = BOTTOM_TAB_BAR_ROW_HEIGHT / 2;
+          touchOffsetX.set(Math.max(-1, Math.min(1, (touch.x - pillCenterX) / (pillWidth / 2))));
+          touchOffsetY.set(
+            Math.max(-1, Math.min(1, (touch.y - pillCenterY) / (BOTTOM_TAB_BAR_PILL_HEIGHT / 2))),
+          );
+        })
+        .onTouchesUp(() => {
+          'worklet';
+          if (!touchActive.get()) return;
+          touchActive.set(false);
+          if (scrubActive.get()) return;
+          gelX.set(withSpring(0, GEL_WAVE_X_SPRING));
+          gelY.set(withSpring(0, GEL_WAVE_Y_SPRING));
+          touchOffsetX.set(withSpring(0, GEL_RELEASE_SPRING));
+          touchOffsetY.set(withSpring(0, GEL_RELEASE_SPRING));
+          touchGlow.set(withTiming(0, LOUPE_SETTLE_TIMING));
+          pressLens.set(
+            withDelay(duration.base, withTiming(0, LOUPE_SETTLE_TIMING), ReduceMotion.Never),
+          );
+        })
+        .onTouchesCancelled(() => {
+          'worklet';
+          if (!touchActive.get()) return;
+          touchActive.set(false);
+          if (scrubActive.get()) return;
+          gelX.set(withSpring(0, GEL_WAVE_X_SPRING));
+          gelY.set(withSpring(0, GEL_WAVE_Y_SPRING));
+          touchOffsetX.set(withSpring(0, GEL_RELEASE_SPRING));
+          touchOffsetY.set(withSpring(0, GEL_RELEASE_SPRING));
+          touchGlow.set(withTiming(0, LOUPE_SETTLE_TIMING));
+          pressLens.set(
+            withDelay(duration.base, withTiming(0, LOUPE_SETTLE_TIMING), ReduceMotion.Never),
+          );
+        })
         .onStart((event) => {
           'worklet';
+          touchActive.set(false);
+          gelX.set(withSpring(1, GEL_WAVE_X_SPRING));
+          gelY.set(withSpring(1, GEL_WAVE_Y_SPRING));
+          touchGlow.set(withTiming(0.7, LOUPE_BLOOM_TIMING));
           scrubActive.set(true);
           lensProgress.set(withSpring(1, LOUPE_SCRUB_SPRING));
           const sw = rowWidth / slotCount;
@@ -610,7 +816,17 @@ export function BottomTabBarLoupe<TValue extends string>({
                 : rawX;
           pillX.set(clampedX);
           velocityX.set(event.velocityX);
-          velocityStretch.set(Math.min(0.05, Math.abs(event.velocityX) / 7000));
+          const overDrag = rawX < minX ? minX - rawX : rawX > maxX ? rawX - maxX : 0;
+          const overDragStretch = Math.min(0.06, overDrag / (pillWidth * 2));
+          velocityStretch.set(Math.min(0.12, Math.abs(event.velocityX) / 4200 + overDragStretch));
+          const absY = Math.abs(event.translationY);
+          const dampedY =
+            absY > 0
+              ? Math.sign(event.translationY) * glassMotion.pullReachY * (1 - 1 / (1 + absY * 0.12))
+              : 0;
+          pullY.set(dampedY);
+          touchOffsetX.set(Math.max(-1, Math.min(1, event.velocityX / 1600)));
+          touchOffsetY.set(dampedY / glassMotion.pullReachY);
 
           const visualSlot = Math.min(slotCount - 1, Math.max(0, Math.floor(event.x / sw)));
           const logicalIndex = isRTL ? slotCount - 1 - visualSlot : visualSlot;
@@ -636,34 +852,56 @@ export function BottomTabBarLoupe<TValue extends string>({
         }),
     [
       finishScrub,
+      gelX,
+      gelY,
       hoverScrubSlot,
       interactive,
       isRTL,
       lensProgress,
       pillWidth,
       pillX,
+      pressLens,
+      pullY,
       reducedMotion,
       rowWidth,
       scrubActive,
       scrubLastSlot,
+      showLoupeCanvas,
       slotCount,
       suppressIndicator,
+      touchActive,
+      touchGlow,
+      touchOffsetX,
+      touchOffsetY,
       velocityStretch,
       velocityX,
     ],
   );
 
   const restingWrapperStyle = useAnimatedStyle(() => {
+    const x = pillX.get();
     if (!showIndicator) {
       return {
         opacity: 0,
-        transform: [{ translateX: pillX.get() }],
+        transform: [{ translateX: x }],
       };
     }
-    const lp = lensProgress.get();
+    const lp = Math.max(lensProgress.get(), pressLens.get());
+    const gx = gelX.get();
+    const gy = gelY.get();
+    const py = pullY.get();
+    const stretch = Math.max(-0.14, velocityStretch.get());
+    const isRestingTransform = py === 0 && stretch === 0 && gx === 0 && gy === 0;
+    const scaleX = ((pillWidth + 2 * GEL_GROW_X_PX * gx) / pillWidth) * (1 + stretch);
+    const scaleY =
+      (BOTTOM_TAB_BAR_PILL_HEIGHT + 2 * GEL_GROW_Y_PX * gy) /
+      BOTTOM_TAB_BAR_PILL_HEIGHT /
+      Math.sqrt(1 + stretch);
     return {
       opacity: hasGpuLoupe && lp > 0.04 ? 0 : 1,
-      transform: [{ translateX: pillX.get() }],
+      transform: isRestingTransform
+        ? [{ translateX: x }]
+        : [{ translateX: x }, { translateY: py }, { scaleX }, { scaleY }],
     };
   });
 
@@ -810,14 +1048,21 @@ export function BottomTabBarLoupe<TValue extends string>({
 
           <BottomTabBarLoupeOverlay
             enabled={showLoupeCanvas}
+            gelX={gelX}
+            gelY={gelY}
             lensProgress={lensProgress}
             pillHeight={BOTTOM_TAB_BAR_PILL_HEIGHT}
             pillWidth={pillWidth}
             pillX={pillX}
+            pressLens={pressLens}
+            pullY={pullY}
             rowHeight={BOTTOM_TAB_BAR_ROW_HEIGHT}
             rowWidth={rowWidth}
             snapshot={matchingSnapshot}
             testID={testID ? `${testID}-lens` : undefined}
+            touchGlow={touchGlow}
+            touchOffsetX={touchOffsetX}
+            touchOffsetY={touchOffsetY}
             velocityStretch={velocityStretch}
             velocityX={velocityX}
           />

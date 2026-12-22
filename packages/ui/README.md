@@ -1973,8 +1973,9 @@ translateX.set(withTiming(next, { duration: duration.base, easing: easing.settle
 - **Springs (`spring`)**: `tactile` (fast soft-landing press/icon recovery, zeta ~0.91), `morph`
   (warm, gently lively in-place state transitions, zeta ~0.73), `settle` (critically damped snap
   targets with zero overshoot), and `gentle` (unhurried spatial entrance).
-- **Glass transitions (`glassMotion`)**: shared `lensStretchMax`, `popupEnter`, and `swapLift`
-  tokens consumed by `GlassLens` controls, `ModalOverlay`, and `glass-swap` transitions.
+- **Glass transitions (`glassMotion`)**: shared `lensStretchMax`, `popupEnter`, `gelWaveX`,
+  `gelWaveY`, `gelRelease`, `pullReachY`, and `swapLift` tokens consumed by `BottomTabBar`,
+  `GlassLens` controls, `ModalOverlay`, and `glass-swap` transitions.
 - **Durations (`duration`)**: `instant` (120ms tactile feedback), `fast` (200ms cross-fades),
   `base` (250ms size/position changes), and `slow` (350ms overshoot arrivals).
 - **Tier presets**: `pressMotion` (`scale`, `subtleScale`, `pressIn`, `pressOut`) and

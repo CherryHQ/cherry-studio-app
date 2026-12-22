@@ -8,8 +8,9 @@ export const GLASS_LENS_DRAW_THRESHOLD = 0.002;
  * Shared Skia SkSL Liquid Glass lens shader supporting:
  * - Rounded-rect & pill SDF shapes via `uCornerRadius` (clamped to capsule at `halfSize.y`).
  * - Analytical rounded-rect normal (single pass, zero finite-difference SDF loop).
- * - Optical dome magnification, edge refraction, RGB chromatic dispersion, top sheen,
- *   bottom meniscus, velocity-shifted bevel catch-light, and soft outer shadow.
+ * - Optical dome magnification, edge refraction, optional RGB dispersion (single-tap fast path
+ *   when `uDispersion <= 0`), top sheen, bottom meniscus, touch-localized rolling glow,
+ *   directional specular bevel, and soft outer shadow.
  * - Immediate zero-alpha early exit when `uLensProgress <= GLASS_LENS_DRAW_THRESHOLD`.
  */
 const GLASS_LENS_SKSL = `
@@ -18,6 +19,7 @@ uniform float2 uCenter;
 uniform float2 uHalfSize;
 uniform float uCornerRadius;
 uniform float uLensProgress;
+uniform float3 uTouch;
 uniform float uVelocity;
 uniform float uMagnify;
 uniform float uRefract;
@@ -78,7 +80,7 @@ half4 main(float2 pos) {
   float edgeCurve = edgeT * edgeT;
 
   float3 restingOpaqueRgb = mix(uBarBg.rgb, uRestingFill.rgb, uRestingFill.a);
-  float glassMix = smoothstep(0.0, 0.45, lp);
+  float glassMix = smoothstep(0.0, 0.45, lp) * mix(0.62, 0.90, uIsDark);
   float3 glassBase = mix(restingOpaqueRgb, uGlassTint.rgb, glassMix);
 
   float normY = clamp(rel.y / max(uHalfSize.y, 1.0), -1.0, 1.0);
@@ -90,28 +92,42 @@ half4 main(float2 pos) {
   float2 uvBase = domePos - n * (uRefract * lp * edgeCurve);
   float disp = (uDispersion * edgeCurve + (uDispersion * 0.33) * edgeCurve * edgeCurve) * lp;
 
-  half4 sR = uSnapshot.eval(uvBase - n * disp * 0.85);
   half4 sG = uSnapshot.eval(uvBase);
-  half4 sB = uSnapshot.eval(uvBase + n * disp * 0.95);
+  float3 capColor;
+  if (disp > 0.001) {
+    half4 sR = uSnapshot.eval(uvBase - n * disp * 0.85);
+    half4 sB = uSnapshot.eval(uvBase + n * disp * 0.95);
+    capColor = float3(
+      float(sR.r) + glassBase.r * (1.0 - float(sR.a)),
+      float(sG.g) + glassBase.g * (1.0 - float(sG.a)),
+      float(sB.b) + glassBase.b * (1.0 - float(sB.a))
+    );
+  } else {
+    capColor = float3(sG.rgb) + glassBase * (1.0 - float(sG.a));
+  }
 
-  float3 capColor = float3(
-    float(sR.r) + glassBase.r * (1.0 - float(sR.a)),
-    float(sG.g) + glassBase.g * (1.0 - float(sG.a)),
-    float(sB.b) + glassBase.b * (1.0 - float(sB.a))
-  );
+  float touchStrength = clamp(uTouch.z, 0.0, 1.0) * lp;
+  if (touchStrength > 0.001) {
+    float2 touchLocal = uTouch.xy * uHalfSize;
+    float2 gd = (rel - touchLocal) / max(uHalfSize.y * 1.15, 1.0);
+    float glow = exp(-dot(gd, gd)) * touchStrength;
+    capColor = mix(capColor, uRimColor.rgb, clamp(glow * mix(0.18, 0.14, uIsDark), 0.0, 1.0));
+  }
 
-  float2 lightDir = normalize(float2(-clamp(uVelocity, -1.0, 1.0) * 0.65, -0.82));
+  float dirBiasX = clamp(-uVelocity * 0.65 + uTouch.x * 0.75 * touchStrength, -1.0, 1.0);
+  float dirBiasY = clamp(-0.82 + uTouch.y * 0.45 * touchStrength, -1.0, 1.0);
+  float2 lightDir = normalize(float2(dirBiasX, dirBiasY));
   float specAngle = 0.5 + 0.5 * dot(n, lightDir);
 
-  float bevelOffset = (rimDist - 1.45) / 0.85;
+  float bevelOffset = (rimDist - 1.35) / 0.85;
   float bevelBand = exp(-(bevelOffset * bevelOffset));
-  float bevelStrength = bevelBand * mix(0.34, 0.92, specAngle) * lp;
-  capColor = mix(capColor, uRimColor.rgb, clamp(bevelStrength * mix(0.65, 0.38, uIsDark), 0.0, 1.0));
+  float bevelStrength = bevelBand * mix(0.30, 0.95, specAngle * specAngle) * lp;
+  capColor = mix(capColor, uRimColor.rgb, clamp(bevelStrength * mix(0.68, 0.42, uIsDark), 0.0, 1.0));
 
   float contourOffset = rimDist / 0.65;
   float outerContour = exp(-(contourOffset * contourOffset));
-  float3 contourRgb = mix(uShadowColor.rgb, uRimColor.rgb, mix(0.42, 0.72, specAngle));
-  float contourMix = outerContour * mix(0.16, 0.30, uIsDark) * lp;
+  float3 contourRgb = mix(uShadowColor.rgb, uRimColor.rgb, mix(0.38, 0.72, specAngle));
+  float contourMix = outerContour * mix(0.16, 0.28, uIsDark) * lp;
   capColor = mix(capColor, contourRgb, clamp(contourMix, 0.0, 1.0));
 
   float capA = insideMask;

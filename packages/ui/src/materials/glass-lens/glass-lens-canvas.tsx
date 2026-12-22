@@ -48,6 +48,9 @@ type GlassLensUniformCache = {
   hw: number;
   hh: number;
   lp: number;
+  tg: number;
+  tx: number;
+  ty: number;
   vx: number;
   uniforms: GlassLensUniforms;
 };
@@ -65,7 +68,7 @@ function GlassLensCanvasInner({
   contentHeight,
   contentWidth,
   cornerRadius = 9999,
-  dispersion = 1.35,
+  dispersion = 0.55,
   effect,
   halfHeight,
   halfWidth,
@@ -74,6 +77,9 @@ function GlassLensCanvasInner({
   refract = 6,
   snapshot,
   testID,
+  touchGlow,
+  touchOffsetX,
+  touchOffsetY,
   velocityX,
 }: GlassLensCanvasProps) {
   const { theme } = useUniwind();
@@ -119,6 +125,9 @@ function GlassLensCanvasInner({
     const hw = halfWidth.get();
     const hh = halfHeight.get();
     const lp = lensProgress.get();
+    const tg = touchGlow ? touchGlow.get() : 0;
+    const tx = touchOffsetX ? touchOffsetX.get() : 0;
+    const ty = touchOffsetY ? touchOffsetY.get() : 0;
     const vx = velocityX ? velocityX.get() : 0;
 
     const previous = uniformCache.isHost ? uniformCache.value : null;
@@ -136,6 +145,9 @@ function GlassLensCanvasInner({
       previous.hw === hw &&
       previous.hh === hh &&
       previous.lp === lp &&
+      previous.tg === tg &&
+      previous.tx === tx &&
+      previous.ty === ty &&
       previous.vx === vx
     ) {
       return previous.uniforms;
@@ -150,6 +162,7 @@ function GlassLensCanvasInner({
       uLensProgress: lp,
       uMagnify: magnify,
       uRefract: refract,
+      uTouch: [tx, ty, tg],
       uVelocity: Math.max(-1, Math.min(1, vx / 1600)),
     };
     if (uniformCache.isHost) {
@@ -166,6 +179,9 @@ function GlassLensCanvasInner({
         lp,
         magnify,
         refract,
+        tg,
+        tx,
+        ty,
         uniforms: next,
         vx,
       };

@@ -18,5 +18,8 @@ export type GlassLensProps = {
   refract?: number;
   snapshot: SkImage | null;
   testID?: string;
+  touchGlow?: SharedValue<number>;
+  touchOffsetX?: SharedValue<number>;
+  touchOffsetY?: SharedValue<number>;
   velocityX?: SharedValue<number>;
 };
