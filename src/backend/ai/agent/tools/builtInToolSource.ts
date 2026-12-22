@@ -51,7 +51,6 @@ import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispa
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import type { WebSearchCapability } from '@/shared/data/types/webSearch';
-import { resolveAvatarMotionModelSupport } from '@/shared/utils/avatarMotionSupport';
 
 import { managedFileResolver, type TurnToolResources } from '../resources/managedFileResolver';
 import type { RuntimeModel, RuntimeTool } from '../runtime';
@@ -253,12 +252,6 @@ export function resolveApproval(
     return null;
   }
   if (descriptor.requiresPaintingModel && !scope.paintingModel) {
-    return null;
-  }
-  if (
-    descriptor.requiresAvatarMotionModel &&
-    resolveAvatarMotionModelSupport(scope.paintingModel?.model).tier === 'unavailable'
-  ) {
     return null;
   }
   if (

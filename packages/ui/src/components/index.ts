@@ -26,12 +26,10 @@ export { Avatar } from './avatar';
 export {
   AvatarMirror,
   AvatarNamePill,
-  MotionAvatar,
   type AvatarMirrorContentKind,
   type AvatarMirrorProps,
   type AvatarNamePillProps,
   type AvatarNamePillStackProps,
-  type MotionAvatarProps,
 } from './avatar';
 export type {
   AvatarBadgePlacement,
@@ -141,6 +139,19 @@ export { DateRangePicker } from './date-range-picker';
 export type { DateRangePickerProps, DateRangeValue } from './date-range-picker';
 export { Dialog } from './dialog';
 export type { DialogProps } from './dialog';
+export { FeatureGuideOverlay, GuideTarget } from './feature-guide';
+export type {
+  FeatureGuideOverlayProps,
+  GuideAnchorRect,
+  GuideOverlayMode,
+  GuidePopoverLabels,
+  GuidePopoverPlacement,
+  GuideSpotlightShape,
+  GuideTargetMeasure,
+  GuideTargetProps,
+  SpotlightCutoutRect,
+  SpotlightOverlayProps,
+} from './feature-guide';
 export { FileBrowserRow } from './file-browser-row';
 export type {
   FileBrowserRowProps,

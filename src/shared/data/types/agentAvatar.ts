@@ -1,10 +1,4 @@
 import {
-  AVATAR_MOTION_STORAGE_PREFIX,
-  isAvatarMotionStoredName,
-  parseAvatarMotionStoredName,
-  tagAvatarMotionAvatar,
-} from '@cherrystudio/avatar-motion/schema';
-import {
   type CherryIpColorId,
   type CherryIpOutfitId,
   parseCherryIpAvatarSpec,
@@ -48,7 +42,7 @@ export function parseAgentAvatarImageStoredName(
   return isAgentAvatarImageStoredName(storedName) ? storedName : undefined;
 }
 
-export type ManagedAgentAvatarKind = 'image' | 'motion';
+export type ManagedAgentAvatarKind = 'image';
 
 export type ManagedAgentAvatarCodec = {
   readonly prefix: string;
@@ -64,18 +58,11 @@ export const AGENT_MANAGED_AVATAR_CODECS = {
     parseStoredName: parseAgentAvatarImageStoredName,
     encode: tagAgentAvatarImage,
   },
-  motion: {
-    prefix: AVATAR_MOTION_STORAGE_PREFIX,
-    isStoredName: isAvatarMotionStoredName,
-    parseStoredName: parseAvatarMotionStoredName,
-    encode: tagAvatarMotionAvatar,
-  },
 } as const satisfies Record<ManagedAgentAvatarKind, ManagedAgentAvatarCodec>;
 
 export type AgentAvatarValue =
   | { readonly kind: 'empty' }
   | { readonly kind: 'image'; readonly storedName: string }
-  | { readonly kind: 'motion'; readonly storedName: string }
   | { readonly kind: 'builtin'; readonly value: typeof DEEPSEEK_AGENT_AVATAR }
   | { readonly kind: 'cherryIp'; readonly value: string }
   | { readonly kind: 'emoji'; readonly value: string }
@@ -85,8 +72,6 @@ export function parseAgentAvatar(avatar: string | null | undefined): AgentAvatar
   if (!avatar) return { kind: 'empty' };
   const imageName = AGENT_MANAGED_AVATAR_CODECS.image.parseStoredName(avatar);
   if (imageName) return { kind: 'image', storedName: imageName };
-  const motionName = AGENT_MANAGED_AVATAR_CODECS.motion.parseStoredName(avatar);
-  if (motionName) return { kind: 'motion', storedName: motionName };
   if (avatar === DEEPSEEK_AGENT_AVATAR) return { kind: 'builtin', value: avatar };
   if (AgentCherryIpAvatarSchema.safeParse(avatar).success) {
     return { kind: 'cherryIp', value: avatar };
@@ -98,8 +83,7 @@ export function parseAgentAvatar(avatar: string | null | undefined): AgentAvatar
 }
 
 export function isManagedAgentAvatar(avatar: string | null | undefined): boolean {
-  const parsed = parseAgentAvatar(avatar);
-  return parsed.kind === 'image' || parsed.kind === 'motion';
+  return parseAgentAvatar(avatar).kind === 'image';
 }
 
 export function isCreateAgentAvatarLiteral(value: string | null | undefined): value is string {

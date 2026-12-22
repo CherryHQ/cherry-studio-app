@@ -1,5 +1,3 @@
-import { AVATAR_MOTION_CACHE_DIRECTORY } from '@cherrystudio/avatar-motion/schema';
-
 import { DIAGNOSTIC_SCREENSHOT_DIRECTORY } from '@/shared/contracts/diagnostics';
 import type { StorageCategoryId, StorageLeaseKind } from '@/shared/contracts/storage';
 
@@ -352,7 +350,7 @@ export const CACHE_STORAGE_RESOURCES = {
     clear: { kind: 'protected' },
   },
 
-  // Protected preview, remote, browser, and motion avatar caches
+  // Protected preview, remote, and browser caches
   filePreviewImages: {
     kind: 'cache',
     name: 'FilePreviewImages',
@@ -399,14 +397,6 @@ export const CACHE_STORAGE_RESOURCES = {
     category: 'browserData',
     resetOnProfileChange: false,
     restoreReset: 'none',
-    clear: { kind: 'protected' },
-  },
-  avatarMotionCache: {
-    kind: 'cache',
-    name: AVATAR_MOTION_CACHE_DIRECTORY,
-    category: 'conversations',
-    resetOnProfileChange: true,
-    restoreReset: 'generic',
     clear: { kind: 'protected' },
   },
 } as const satisfies Record<string, CacheStorageResource>;

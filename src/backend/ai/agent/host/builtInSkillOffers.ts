@@ -2,11 +2,7 @@ import { BUILT_IN_SKILLS, type BuiltInSkillName } from '@cherrystudio/mobile-ski
 
 import type { BuiltInSkillOffer } from '@/backend/services/skill';
 import type { AgentInputPart } from '@/shared/contracts/agent';
-import {
-  AVATAR_PACK_TOOL_NAME,
-  GENERATE_IMAGE_TOOL_NAME,
-  OFFICE_AUTHORING_TOOL_NAMES,
-} from '@/shared/data/types/builtInToolNames';
+import { OFFICE_AUTHORING_TOOL_NAMES } from '@/shared/data/types/builtInToolNames';
 
 import type { RuntimeTool } from '../runtime';
 import { WRITE_FILE_TOOL_NAME } from '../tools/writeFileTool';
@@ -49,11 +45,6 @@ const BUILT_IN_SKILL_OFFERS = {
     matchesInput: mentionsHtml,
     purpose:
       'an explicitly requested standalone HTML file. Skip chat cards, code examples and explanations, or HTML used only as input.',
-  },
-  'cherry-avatar': {
-    suggestOn: (tool) => tool.ref.capabilityId === AVATAR_PACK_TOOL_NAME,
-    advertiseOn: (tool) => tool.ref.capabilityId === GENERATE_IMAGE_TOOL_NAME,
-    purpose: 'a custom transparent animated avatar for a Cherry Agent.',
   },
 } as const satisfies Record<BuiltInSkillName, BuiltInSkillOfferRule>;
 

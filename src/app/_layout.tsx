@@ -13,6 +13,8 @@ import '@/bootstrap/preboot/abortSignal';
 import '@/bootstrap/preboot/blob';
 import '@/bootstrap/preboot/promise';
 import '@/bootstrap/preboot/webCrypto';
+import * as Application from 'expo-application';
+import Constants from 'expo-constants';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import type { PropsWithChildren } from 'react';
@@ -30,13 +32,14 @@ import { AccountSessionGate, OrganizationLockAppearance } from '@/frontend/appSh
 import { AppUpdateProvider } from '@/frontend/appShell/appUpdate';
 import { BackgroundActivityBridge } from '@/frontend/appShell/backgroundActivity';
 import { ConversationProvider } from '@/frontend/appShell/conversation';
+import { FeatureGuideProvider } from '@/frontend/appShell/featureGuide';
 import { FeedbackCaptureProvider, FeedbackHintProvider } from '@/frontend/appShell/feedback';
 import { HapticsPreferenceObserver } from '@/frontend/appShell/haptics';
 import { RouteHeaderProvider } from '@/frontend/appShell/header';
-import { NavigationThemeProvider } from '@/frontend/appShell/navigation';
+import { NavigationThemeProvider, useFirstUseAdmission } from '@/frontend/appShell/navigation';
 import { AppStatusBar, BackgroundKeyboardDismissBridge } from '@/frontend/appShell/navigationShell';
 import { configureReporting, wrapReportingRoot } from '@/frontend/appShell/observability';
-import { PrivacyConsentGate } from '@/frontend/appShell/privacy';
+import { PrivacyConsentGate, usePrivacyConsentPending } from '@/frontend/appShell/privacy';
 import { AppErrorBoundary } from '@/frontend/appShell/recovery';
 import { MarkdownClipboardFeedback } from '@/frontend/appShell/sharing';
 import {
@@ -91,19 +94,21 @@ function RootLayout() {
                                         <UuRemoteCallbackBridge />
                                         {/* Before the navigator, so opaque screens cover the renderer page. */}
                                         <MermaidRendererHost />
-                                        <FeedbackCaptureProvider>
-                                          <FeedbackHintProvider>
-                                            <AccountSessionGate>
-                                              <ConversationProvider>
-                                                <SystemEntryBridge>
-                                                  <StartupChatInputMeasurement>
-                                                    <RootStack />
-                                                  </StartupChatInputMeasurement>
-                                                </SystemEntryBridge>
-                                              </ConversationProvider>
-                                            </AccountSessionGate>
-                                          </FeedbackHintProvider>
-                                        </FeedbackCaptureProvider>
+                                        <AppFeatureGuideProvider>
+                                          <FeedbackCaptureProvider>
+                                            <FeedbackHintProvider>
+                                              <AccountSessionGate>
+                                                <ConversationProvider>
+                                                  <SystemEntryBridge>
+                                                    <StartupChatInputMeasurement>
+                                                      <RootStack />
+                                                    </StartupChatInputMeasurement>
+                                                  </SystemEntryBridge>
+                                                </ConversationProvider>
+                                              </AccountSessionGate>
+                                            </FeedbackHintProvider>
+                                          </FeedbackCaptureProvider>
+                                        </AppFeatureGuideProvider>
                                         <PrivacyConsentGate />
                                         <PostSplashOverlays />
                                       </AppUpdateProvider>
@@ -139,6 +144,29 @@ function AppAlertProvider({ children }: PropsWithChildren) {
     <Alert.Provider labels={{ cancel: t('common.cancel'), ok: t('common.ok') }}>
       {children}
     </Alert.Provider>
+  );
+}
+
+const APP_RELEASE_VERSION =
+  Application.nativeApplicationVersion?.trim() || Constants.expoConfig?.version?.trim() || null;
+
+function AppFeatureGuideProvider({ children }: PropsWithChildren) {
+  const isStartupIdle = useAfterStartupIdle(300);
+  const admission = useFirstUseAdmission();
+  const isPrivacyPending = usePrivacyConsentPending();
+
+  return (
+    <FeatureGuideProvider
+      admission={{
+        currentVersion: APP_RELEASE_VERSION,
+        isAdmitted: admission === 'admitted',
+        isBlockingGateActive: isPrivacyPending,
+        isInFirstUseFlow: admission === 'new' || admission === 'resume',
+        isStartupIdle,
+      }}
+    >
+      {children}
+    </FeatureGuideProvider>
   );
 }
 

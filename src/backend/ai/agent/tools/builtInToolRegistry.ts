@@ -5,20 +5,17 @@ import type { VoiceEngineId } from '@/shared/contracts/voice';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import type { BuiltInToolCapabilityId } from '@/shared/data/types/builtInTool';
 import {
-  AVATAR_PACK_TOOL_NAME,
   GENERATE_IMAGE_TOOL_NAME,
   WEB_FETCH_TOOL_NAME,
   WEB_SEARCH_TOOL_NAME,
 } from '@/shared/data/types/builtInToolNames';
 import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispatchTool';
-import { resolveAvatarMotionModelSupport } from '@/shared/utils/avatarMotionSupport';
 
 import { managedFileResolver, type TurnToolResources } from '../resources/managedFileResolver';
 import type { RuntimeTool } from '../runtime';
 import { createAgentConfigurationTools } from './agentConfigurationTools';
 import { createAgentManagementTools } from './agentManagementTools';
 import { type AskUserQuestion, createAskUserQuestionTool } from './askUserQuestionTool';
-import { createAvatarPackTool } from './avatar';
 import type {
   BuiltInToolScope,
   SystemCapabilityServices,
@@ -323,26 +320,6 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
         ctx.resolveUsageAttribution,
       ),
     ],
-  },
-  {
-    id: 'avatarPack',
-    capabilities: [AVATAR_PACK_TOOL_NAME],
-    create: (ctx) =>
-      resolveAvatarMotionModelSupport(ctx.scope.paintingModel?.model).tier !== 'unavailable'
-        ? [
-            createAvatarPackTool(
-              {
-                files: {
-                  createInternalEntry: ctx.deps.painting.files.createInternalEntry,
-                  discard: ctx.deps.painting.files.discard,
-                  resolve: ctx.deps.painting.files.resolve,
-                },
-              },
-              ctx.fileAccess,
-              ctx.scope.paintingModel?.uniqueModelId,
-            ),
-          ]
-        : [],
   },
   {
     id: 'mcpManagement',
