@@ -1,8 +1,7 @@
-import { BackgroundPressExclusion, useToast } from '@cherrystudio/ui/components';
+import { MessageQuote, useToast } from '@cherrystudio/ui/components';
 import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, View } from 'react-native';
 import { v7 as uuidv7 } from 'uuid';
 
 import type { QuoteFields } from '@/shared/contracts/agent';
@@ -34,20 +33,7 @@ export function MessageQuotePreview({ fields }: { fields: QuoteFields }) {
 function LegacyMessageQuotePreview({ fields }: { fields: QuoteFields }) {
   const line = useQuoteLine(fields);
   if (!line) return null;
-  return (
-    <BackgroundPressExclusion>
-      <View className="min-w-0 shrink">
-        <Pressable
-          {...line.pressProps}
-          className="min-w-0 rounded-lg bg-secondary px-2.5 py-1.5 active:opacity-70"
-        >
-          <Text className="text-muted-foreground text-xs" numberOfLines={2}>
-            {line.text}
-          </Text>
-        </Pressable>
-      </View>
-    </BackgroundPressExclusion>
-  );
+  return <MessageQuote {...line} />;
 }
 
 /** "Author: excerpt" in plain text, or nothing for a part without a quote. */
@@ -85,13 +71,8 @@ function useQuoteLine(fields: QuoteFields) {
     : undefined;
   return {
     text,
-    pressProps: {
-      accessibilityHint: open ? t('chat.quote.open') : undefined,
-      accessibilityLabel: text,
-      accessibilityRole: open ? ('button' as const) : ('text' as const),
-      accessibilityState: { busy: isOpening },
-      disabled: !open || isOpening,
-      onPress: () => void open?.(),
-    },
+    hint: t('chat.quote.open'),
+    isOpening,
+    onPress: open,
   };
 }

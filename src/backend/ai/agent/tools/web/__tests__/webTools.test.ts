@@ -501,6 +501,22 @@ describe('createWebTools', () => {
     expect(repeated).toEqual(first);
   });
 
+  test('batches independent lookups and reuses exact citation ids across single and batch calls', async () => {
+    const gate = Promise.withResolvers<typeof RESPONSE>();
+    const webSearch = createWebSearch({ searchKeywords: () => gate.promise });
+    const tool = toolNamed(webSearch, 'web_search');
+    const batch = execute(tool, { queries: ['first query', 'second query', 'first  query'] });
+    expect(webSearch.searchKeywords).toHaveBeenCalledTimes(2);
+    gate.resolve(RESPONSE);
+    const first = await execute(tool, { query: 'first query' });
+    const second = await execute(tool, { query: 'second query' });
+    expect((await batch).value).toEqual([first.value, second.value].flat());
+    expect(webSearch.searchKeywords).toHaveBeenCalledTimes(2);
+    for (const queries of [[], Array<string>(6).fill('query')]) {
+      expect((await execute(tool, { queries })).failure?.scope).toBe('call');
+    }
+  });
+
   test('allows a different query and starts fresh in the next turn', async () => {
     const webSearch = createWebSearch({});
     const tool = toolNamed(webSearch, 'web_search');
@@ -769,11 +785,57 @@ describe('createWebTools', () => {
       { source: 'builtin', capabilityId: 'web_fetch' },
     ]);
   });
+
+  test('normalizes empty or null sibling web_search fields and merges concurrent query + queries', async () => {
+    const webSearch = createWebSearch({
+      searchKeywords: async ({ keywords }: { keywords: string[] }) =>
+        ({
+          results: keywords.map((keyword: string, index: number) => ({
+            title: keyword,
+            url: `https://example.com/${index}`,
+            content: keyword,
+          })),
+          query: keywords[0],
+        }) as unknown as typeof RESPONSE,
+    });
+    const search = toolNamed(webSearch, 'web_search');
+
+    await expect(execute(search, { query: '', queries: ['cherry studio'] })).resolves.toMatchObject(
+      {
+        value: [{ title: 'cherry studio' }],
+      },
+    );
+    await expect(
+      execute(search, { query: null, queries: ['cherry mobile'] }),
+    ).resolves.toMatchObject({
+      value: [{ title: 'cherry mobile' }],
+    });
+    await expect(execute(search, { query: 'cherry search', queries: [] })).resolves.toMatchObject({
+      value: [{ title: 'cherry search' }],
+    });
+    await expect(
+      execute(search, {
+        query: 'cherry release',
+        queries: ['cherry  release', 'cherry changelog'],
+      }),
+    ).resolves.toMatchObject({
+      value: [{ title: 'cherry release' }, { title: 'cherry changelog' }],
+    });
+    expect(webSearch.searchKeywords).toHaveBeenLastCalledWith(
+      { keywords: ['cherry changelog'] },
+      { signal: expect.any(AbortSignal) },
+    );
+
+    const emptyBoth = await execute(search, { query: '', queries: [] });
+    expect(emptyBoth.failure?.error.code).toBe('invalid_tool_input');
+    const missingBoth = await execute(search, {});
+    expect(missingBoth.failure?.error.code).toBe('invalid_tool_input');
+  });
 });
 
 function createWebSearch(overrides: {
   fetchUrls?: (request: WebSearchFetchUrlsRequest) => Promise<typeof RESPONSE>;
-  searchKeywords?: () => Promise<typeof RESPONSE>;
+  searchKeywords?: (request: { keywords: string[] }) => Promise<typeof RESPONSE>;
 }) {
   return {
     fetchUrls: jest.fn(overrides.fetchUrls ?? (async () => RESPONSE)),

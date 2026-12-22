@@ -1,12 +1,14 @@
 import { useRef, useState } from 'react';
 
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { isQuestionControlValue, type AgentUserQuestion } from '@/shared/contracts/agent';
 
 /** Presentation model shared by conversation questions and MCP prompt parameters. */
 export type QuestionFormOption = { id: string; label: string; description?: string };
 export type QuestionFormQuestion = {
   id: string;
   header?: string;
+  control?: AgentUserQuestion['control'];
   question: string;
   description?: string;
   /** Overrides the request's skip policy for a field with its own requirement. */
@@ -54,6 +56,16 @@ export function useUserQuestionForm({
   const { getState, isActive, run } = useAsyncAction();
   const question = questions[index];
   const answer = answers.get(question.id) ?? emptyAnswer;
+  const control = question.control;
+  // A switch or slider has a visible position even before touch. Only the explicit
+  // Next/Submit action confirms it. Paging past this field leaves it unanswered.
+  const proposed =
+    answer.skipped || answer.text || !control || control.kind === 'integer'
+      ? undefined
+      : control.kind === 'switch'
+        ? 'false'
+        : String(control.min);
+  const invalid = Boolean(control && answer.text && !isQuestionControlValue(control, answer.text));
   const locked = disabled || busy;
   const isLast = index === questions.length - 1;
   // Direct decisions settle the whole request; multi-question forms keep ordinary drafts.
@@ -62,7 +74,7 @@ export function useUserQuestionForm({
     question.selection === 'single' &&
     Boolean(question.textChanges?.length) &&
     question.options.length > 0;
-  const answered = isAnswered(answer, isReview);
+  const answered = proposed !== undefined || isAnswered(answer, isReview);
   const canSkip = !isReview && !(question.required ?? !allowSkip);
   const isComplete = isFormComplete(questions, answers, allowSkip, isReview);
   const action: 'submit' | 'next' | 'skip' = isLast
@@ -70,7 +82,8 @@ export function useUserQuestionForm({
     : answered || !canSkip
       ? 'next'
       : 'skip';
-  const canAct = action === 'submit' ? isComplete : action === 'next' ? answered : true;
+  const canAct =
+    !invalid && (action === 'submit' ? isComplete : action === 'next' ? answered : true);
 
   function isLocked() {
     return disabled || !isActive() || appliedRef.current || getState().status === 'running';
@@ -152,6 +165,15 @@ export function useUserQuestionForm({
 
   function advance() {
     if (!canAct) return;
+    if (proposed !== undefined) {
+      const confirmed = { ...emptyAnswer, text: proposed };
+      if (isLast) void submit(new Map(answers).set(question.id, confirmed));
+      else {
+        change(() => confirmed);
+        navigate(index + 1);
+      }
+      return;
+    }
     if (action === 'submit') void submit();
     else if (action === 'skip') skip();
     else navigate(index + 1);
@@ -166,6 +188,8 @@ export function useUserQuestionForm({
     canAct,
     failed,
     index,
+    invalid,
+    proposed,
     isReview,
     isComplete,
     locked,
@@ -193,9 +217,10 @@ function isFormComplete(
   allowSkip: boolean,
   isReview: boolean,
 ) {
-  return questions.every(
-    (question) =>
-      (!isReview && !(question.required ?? !allowSkip)) ||
-      isAnswered(answers.get(question.id), isReview),
-  );
+  return questions.every((question) => {
+    const answer = answers.get(question.id);
+    if (question.control && answer?.text && !isQuestionControlValue(question.control, answer.text))
+      return false;
+    return (!isReview && !(question.required ?? !allowSkip)) || isAnswered(answer, isReview);
+  });
 }

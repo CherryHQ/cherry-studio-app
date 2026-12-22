@@ -1,9 +1,20 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import ChevronUpIcon from '@cherrystudio/app-icons/icons/chevron-up';
-import { Button, Chip, Input, Section, TextField } from '@cherrystudio/ui/components';
+import {
+  Button,
+  Chip,
+  Input,
+  Section,
+  TextField,
+  Typography,
+  NumericInput,
+  Glyph,
+  SheetContent,
+} from '@cherrystudio/ui/components';
+import { Inline, ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Text, View } from 'react-native';
+import { Keyboard } from 'react-native';
 
 import { CURRENCY } from '@/shared/data/types/model';
 
@@ -13,7 +24,6 @@ import {
   type ModelPriceTierDraft,
   modelPriceFields,
 } from '../utils/providerModelPricing';
-import { ProviderModelNumberField } from './ProviderModelNumberField';
 
 /** Currency, base rates and input-token tiers, edited as one draft by its owner. */
 export function ProviderModelPricingEditor({
@@ -28,6 +38,7 @@ export function ProviderModelPricingEditor({
   onChange: (draft: ModelPricingDraft) => void;
 }) {
   const { t } = useTranslation();
+  const minimumLabel = t('settings.provider.models.pricing.minInputTokens');
   const [expandedTierId, setExpandedTierId] = useState<number | null>(draft.tiers[0]?.id ?? null);
   function updateTier(id: number, field: Exclude<keyof ModelPriceTierDraft, 'id'>, value: string) {
     onChange({
@@ -36,17 +47,19 @@ export function ProviderModelPricingEditor({
     });
   }
   return (
-    <View>
-      <View className="flex-row flex-wrap items-center gap-3 px-4 pb-3">
-        <View
-          className="flex-row flex-wrap gap-2"
+    <ContentStack>
+      <SheetContent.Controls>
+        <Inline
+          align="stretch"
+          gap="compact"
+          wrap
           accessibilityRole="radiogroup"
           accessibilityLabel={t('settings.provider.models.pricing.currency')}
         >
           {([CURRENCY.USD, CURRENCY.CNY] as const).map((currency) => (
             <Chip.Selectable
               key={currency}
-              className="min-h-11"
+              targetSize="comfortable"
               accessibilityRole="radio"
               disabled={disabled}
               selected={draft.currency === currency}
@@ -57,13 +70,14 @@ export function ProviderModelPricingEditor({
               {t(`settings.provider.models.pricing.${currency}`)}
             </Chip.Selectable>
           ))}
-        </View>
-        <Text className="text-muted-foreground text-sm">
+        </Inline>
+        <Typography.Description>
           {t('settings.provider.models.pricing.unit')}
-        </Text>
-      </View>
+        </Typography.Description>
+      </SheetContent.Controls>
       {draft.tiers.map((tier, index) => {
         const isExpanded = expandedTierId === tier.id;
+        const minimumError = errors[index]?.minInputTokens;
         const hasTierErrors = Object.keys(errors[index] ?? {}).length > 0;
         const rateSummary = (['input', 'output'] as const)
           .filter((field) => tier[field].trim())
@@ -87,31 +101,30 @@ export function ProviderModelPricingEditor({
                 })
               : undefined;
         return (
-          <View key={tier.id}>
+          <ContentStack key={tier.id}>
             <Section.Item
               label={tierLabel}
               accessibilityLabel={[tierLabel, tierError ?? tierSummary].filter(Boolean).join(', ')}
               description={
-                tierError ? <Text className="text-error text-sm">{tierError}</Text> : undefined
+                tierError ? (
+                  <Typography.Compact tone="error">{tierError}</Typography.Compact>
+                ) : undefined
               }
               accessibilityState={{ expanded: isExpanded }}
               disabled={disabled}
               trailing={
-                <View className="min-w-0 flex-row items-center gap-2">
+                <Inline gap="compact" size="bounded">
                   {!isExpanded && !hasTierErrors && tierSummary ? (
-                    <Text
-                      className="min-w-0 shrink text-right text-sm text-muted-foreground"
-                      numberOfLines={1}
-                    >
+                    <Typography.Description align="right" fit="compress" numberOfLines={1}>
                       {tierSummary}
-                    </Text>
+                    </Typography.Description>
                   ) : null}
                   {isExpanded ? (
-                    <ChevronUpIcon className="size-5 shrink-0 text-muted-foreground" />
+                    <Glyph icon={ChevronUpIcon} size="control" tone="muted" fixed />
                   ) : (
-                    <ChevronDownIcon className="size-5 shrink-0 text-muted-foreground" />
+                    <Glyph icon={ChevronDownIcon} size="control" tone="muted" fixed />
                   )}
-                </View>
+                </Inline>
               }
               onPress={() => {
                 Keyboard.dismiss();
@@ -119,23 +132,28 @@ export function ProviderModelPricingEditor({
               }}
             />
             {isExpanded ? (
-              <View className="gap-4 px-4 pb-4">
+              <SheetContent.Fields>
                 {index > 0 ? (
-                  <View className="gap-1">
-                    <ProviderModelNumberField
+                  <ContentStack gap="tight">
+                    <TextField
                       disabled={disabled}
-                      label={t('settings.provider.models.pricing.minInputTokens')}
-                      placeholder="200000"
-                      value={tier.minInputTokens}
-                      onChangeText={(value) => updateTier(tier.id, 'minInputTokens', value)}
-                      errorMessage={
-                        errors[index]?.minInputTokens ? t(errors[index].minInputTokens) : undefined
-                      }
-                    />
-                    <Text className="text-muted-foreground text-xs">
+                      invalid={Boolean(minimumError)}
+                      label={minimumLabel}
+                    >
+                      <NumericInput
+                        accessibilityLabel={minimumLabel}
+                        placeholder="200000"
+                        value={tier.minInputTokens}
+                        onChangeText={(value) => updateTier(tier.id, 'minInputTokens', value)}
+                      />
+                      <TextField.Error>
+                        {minimumError ? t(minimumError) : undefined}
+                      </TextField.Error>
+                    </TextField>
+                    <Typography.Caption>
                       {t('settings.provider.models.pricing.tierHelp')}
-                    </Text>
-                  </View>
+                    </Typography.Caption>
+                  </ContentStack>
                 ) : null}
                 {modelPriceFields.map((field) => (
                   <TextField
@@ -187,15 +205,15 @@ export function ProviderModelPricingEditor({
                     {t('settings.provider.models.pricing.removeTier', { index })}
                   </Button>
                 ) : null}
-              </View>
+              </SheetContent.Fields>
             ) : null}
-          </View>
+          </ContentStack>
         );
       })}
-      <View className="p-4">
+      <StateRegion spacing="card">
         <Button
           disabled={disabled}
-          variant="outline"
+          variant="secondary"
           onPress={() => {
             Keyboard.dismiss();
             const previous = draft.tiers[draft.tiers.length - 1];
@@ -209,7 +227,7 @@ export function ProviderModelPricingEditor({
         >
           {t('settings.provider.models.pricing.addTier')}
         </Button>
-      </View>
-    </View>
+      </StateRegion>
+    </ContentStack>
   );
 }

@@ -1,8 +1,8 @@
-import { GENERATE_IMAGE_TOOL_NAME } from '@cherrystudio/universal/ai/builtinTools';
 import * as z from 'zod';
 
 import type { AiUsageAttributionResolver } from '@/backend/ai/AiService';
 import { AiRequestError } from '@/shared/contracts/aiFailure';
+import { GENERATE_IMAGE_TOOL_NAME } from '@/shared/data/types/builtInToolNames';
 import { createPaintingGenerationStrategy } from '@/shared/utils/paintingGenerationStrategy';
 
 import type { TurnFileScope } from '../../resources/managedFileResolver';
@@ -25,8 +25,6 @@ import {
   buildGenerateImageToolSchema,
   type GenerateImageToolInput,
 } from './generateImageSchema';
-
-export { GENERATE_IMAGE_TOOL_NAME };
 
 /**
  * The input contract is frozen from the drawing model configured when the turn

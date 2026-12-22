@@ -1,6 +1,6 @@
+import type { SidebarColumn } from '@cherrystudio/ui/layout';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { SidebarColumn } from '../../resolveSidebarColumn';
 import { useSidebarDrawerScreenOptions } from '../useSidebarDrawerScreenOptions';
 
 let mockCanDock = false;
@@ -37,6 +37,7 @@ jest.mock('react-native-safe-area-context', () => ({
 
 jest.mock('uniwind', () => ({
   useUniwind: () => ({ theme: 'light' }),
+  useCSSVariable: () => ['#ffffff', '#f5f5f5', '#e5e5e5', '#00000066'],
 }));
 
 jest.mock('@/frontend/appShell/layout', () => ({
@@ -55,14 +56,6 @@ jest.mock('@/frontend/appShell/navigationShell/state', () => ({
 
 jest.mock('../../SidebarColumn', () => ({
   useSidebarColumn: () => ({ column: mockColumn }),
-}));
-
-jest.mock('@/frontend/hooks/useThemeColor', () => ({
-  useThemeColor: () => ['#ffffff', '#f5f5f5', '#e5e5e5', '#00000066'],
-}));
-
-jest.mock('@/frontend/utils/constants', () => ({
-  appSidebar: { swipeActivationDistance: 24 },
 }));
 
 function ScreenOptionsHost(_props: { options: ReturnType<typeof useSidebarDrawerScreenOptions> }) {

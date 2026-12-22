@@ -108,12 +108,12 @@ const matrix: MatrixSample[] = [
       },
       medium: {
         'thinking.type': 'enabled',
-        'thinking.budgetTokens': 8191,
+        'thinking.budgetTokens': 7168,
         sendReasoning: true,
       },
       high: {
         'thinking.type': 'enabled',
-        'thinking.budgetTokens': 8191,
+        'thinking.budgetTokens': 7168,
         sendReasoning: true,
       },
     },
@@ -124,6 +124,7 @@ const matrix: MatrixSample[] = [
     modelId: 'claude-opus-4-7',
     expected: {
       default: {},
+      none: { 'thinking.type': 'disabled' },
       low: { 'thinking.type': 'adaptive', 'thinking.display': 'summarized', effort: 'low' },
       medium: {
         'thinking.type': 'adaptive',
@@ -137,7 +138,6 @@ const matrix: MatrixSample[] = [
         effort: 'xhigh',
       },
       max: { 'thinking.type': 'adaptive', 'thinking.display': 'summarized', effort: 'max' },
-      none: { 'thinking.type': 'disabled' },
     },
   },
   {
@@ -182,9 +182,11 @@ const matrix: MatrixSample[] = [
     modelId: 'grok-4.3',
     expected: {
       default: {},
+      none: { reasoningEffort: 'none' },
       low: { reasoningEffort: 'low' },
       medium: { reasoningEffort: 'medium' },
       high: { reasoningEffort: 'high' },
+      xhigh: { reasoningEffort: 'xhigh' },
     },
   },
   {
@@ -205,6 +207,7 @@ const matrix: MatrixSample[] = [
     modelId: 'global.anthropic.claude-opus-4-7',
     expected: {
       default: {},
+      none: { 'reasoningConfig.type': 'disabled' },
       low: { 'reasoningConfig.type': 'adaptive', 'reasoningConfig.maxReasoningEffort': 'low' },
       medium: {
         'reasoningConfig.type': 'adaptive',
@@ -219,7 +222,6 @@ const matrix: MatrixSample[] = [
         'reasoningConfig.maxReasoningEffort': 'xhigh',
       },
       max: { 'reasoningConfig.type': 'adaptive', 'reasoningConfig.maxReasoningEffort': 'max' },
-      none: { 'reasoningConfig.type': 'disabled' },
     },
   },
   {
@@ -425,7 +427,9 @@ const matrix: MatrixSample[] = [
     expected: {
       default: {},
       none: { 'extra_body.thinking.type': 'disabled' },
-      auto: { 'extra_body.thinking.type': 'enabled' },
+      low: { 'extra_body.thinking.type': 'enabled' },
+      medium: { 'extra_body.thinking.type': 'enabled' },
+      high: { 'extra_body.thinking.type': 'enabled' },
     },
   },
   {
@@ -509,7 +513,7 @@ describe('reasoning registry wire matrix', () => {
 
   it.each([
     ['zhipu', 'glm-5-2', 'xhigh', { 'thinking.type': 'enabled', reasoningEffort: 'max' }],
-    ['grok', 'grok-4.3', 'max', { reasoningEffort: 'high' }],
+    ['grok', 'grok-4.3', 'max', { reasoningEffort: 'xhigh' }],
   ] as const)(
     'maps %s/%s %s to the nearest declared tier',
     (providerId, modelId, selection, expected) => {
@@ -538,6 +542,8 @@ describe('reasoning registry wire matrix', () => {
     ['minimax', 'minimax-m4', 'openai-chat-completions'],
     ['minimax-global', 'minimax-m4', 'anthropic-messages'],
     ['zhipu', 'glm-5-4', 'openai-chat-completions'],
+    ['cherryin', 'openai/gpt-6.3-astra', 'openai-responses'],
+    ['openai', 'gpt-6.3-astra', 'openai-responses'],
   ] as const)(
     'omits effort without emitting disabled thinking for stale none on %s/%s (%s)',
     (providerId, modelId, endpointType) => {

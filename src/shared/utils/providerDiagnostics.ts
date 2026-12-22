@@ -180,7 +180,9 @@ function parseJsonRecord(value: unknown): Record<string, unknown> | undefined {
   if (!trimmed || trimmed.length > 16_384) return undefined;
   let json = trimmed;
   if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
-    const wrapped = /^got status:\s*[\w .-]{1,64}\.\s+([[{][\s\S]*)$/i.exec(trimmed);
+    const wrapped = /^(?:got status:\s*[\w .-]{1,64}\.|(?:400|422))\s+([[{][\s\S]*)$/i.exec(
+      trimmed,
+    );
     if (!wrapped?.[1]) return undefined;
     json = wrapped[1];
   }
@@ -189,6 +191,32 @@ function parseJsonRecord(value: unknown): Record<string, unknown> | undefined {
   } catch {
     return undefined;
   }
+}
+
+function providerErrorEnvelope(
+  responseBody: unknown,
+  message?: unknown,
+): {
+  root?: Record<string, unknown>;
+  nestedError?: Record<string, unknown>;
+  error?: Record<string, unknown>;
+} {
+  const root = parseJsonRecord(responseBody) ?? parseJsonRecord(message);
+  const detail = record(root?.detail);
+  const nestedError = record(root?.error) ?? record(detail?.error);
+  const error = nestedError ?? detail ?? root;
+  return { root, nestedError, error };
+}
+
+/** In-memory provider message extraction for runtime fallback decisions; never export as telemetry. */
+export function readProviderErrorMessage(
+  responseBody: unknown,
+  message?: unknown,
+): string | undefined {
+  const { error } = providerErrorEnvelope(responseBody, message);
+  if (typeof error?.message === 'string') return error.message;
+  if (typeof message === 'string') return message;
+  return typeof responseBody === 'string' ? responseBody : undefined;
 }
 
 /** Both the saved failure and the live request expose the SDK's bounded provider response. */
@@ -200,10 +228,7 @@ export function readProviderErrorDiagnostics(
   providerType?: string;
   parameter?: string;
 } {
-  const root = parseJsonRecord(responseBody) ?? parseJsonRecord(message);
-  const detail = record(root?.detail);
-  const nestedError = record(root?.error) ?? record(detail?.error);
-  const error = nestedError ?? detail ?? root;
+  const { root, nestedError, error } = providerErrorEnvelope(responseBody, message);
   const providerCode =
     diagnosticProviderCode(error?.code) ??
     diagnosticProviderCode(error?.err_code) ??

@@ -1,10 +1,5 @@
 import * as z from 'zod';
 
-import {
-  DEFAULT_MODEL_CONTEXT_WINDOW,
-  DEFAULT_MODEL_MAX_OUTPUT_TOKENS,
-} from '@/shared/utils/modelTokenLimits';
-
 import type { CloudDistributionChannel } from './cloudDistributionChannel';
 
 export type { CloudDistributionChannel } from './cloudDistributionChannel';
@@ -90,11 +85,35 @@ export const CloudPlanMonthlyAllowanceSchema = z.object({
 
 export type CloudPlanMonthlyAllowance = z.infer<typeof CloudPlanMonthlyAllowanceSchema>;
 
+export const CloudPlanIntroOfferSchema = z
+  .object({
+    currency: z.string().regex(/^[A-Za-z]{3}$/),
+    first_cycle_amount_fen: z.number().int().positive(),
+    recurring_amount_fen: z.number().int().positive(),
+    discounted_cycles: z.number().int().positive(),
+    offer_version: z.string().trim().min(1).max(64),
+  })
+  .refine((offer) => offer.first_cycle_amount_fen <= offer.recurring_amount_fen);
+
+export type CloudPlanIntroOffer = z.infer<typeof CloudPlanIntroOfferSchema>;
+
 export const PlanSchema = z.object({
   id: z.string().min(1),
   display_name: z.string(),
   is_free: z.boolean(),
   purchase_available: z.boolean().optional(),
+  intro_offer: CloudPlanIntroOfferSchema.nullish()
+    .catch(undefined)
+    .transform((value) => value ?? undefined)
+    .optional(),
+  pending_purchase_id: z
+    .string()
+    .trim()
+    .pipe(z.uuid())
+    .nullish()
+    .catch(undefined)
+    .transform((value) => value ?? undefined)
+    .optional(),
   models: z
     .array(
       z.object({
@@ -125,9 +144,40 @@ export const PlanSchema = z.object({
     })
     .optional(),
 });
+export function parseHttpsUrl(value: string): URL | undefined {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 2048 || /\p{Cc}/u.test(trimmed)) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return undefined;
+    return parsed;
+  } catch {
+    return undefined;
+  }
+}
+
+export function resolveOriginBoundHttpsUrl(
+  rawUrl: string | undefined,
+  trustedOrigin: string | undefined,
+): string | undefined {
+  if (!rawUrl || !trustedOrigin) return undefined;
+  const parsedUrl = parseHttpsUrl(rawUrl);
+  const parsedOrigin = parseHttpsUrl(trustedOrigin);
+  if (!parsedUrl || !parsedOrigin || parsedUrl.origin !== parsedOrigin.origin) return undefined;
+  return rawUrl.trim();
+}
+
+const SubscriptionPageUrlSchema = z
+  .string()
+  .trim()
+  .refine((value) => parseHttpsUrl(value) !== undefined)
+  .optional()
+  .catch(undefined);
+
 export const CloudPlansSchema = z.object({
   measured_at: z.iso.datetime(),
   available_plans: z.array(PlanSchema),
+  subscription_page_url: SubscriptionPageUrlSchema,
   entitlements: z.array(
     z.object({
       id: z.string().min(1),
@@ -143,28 +193,32 @@ export const CloudPublicPlansSchema = z
   .object({
     measured_at: z.iso.datetime(),
     plans: z.array(PlanSchema),
+    subscription_page_url: SubscriptionPageUrlSchema,
   })
-  .transform(({ measured_at, plans }) => ({
+  .transform(({ measured_at, plans, subscription_page_url }) => ({
     measured_at,
+    ...(subscription_page_url ? { subscription_page_url } : {}),
     entitlements: [] as z.output<typeof CloudPlansSchema>['entitlements'],
-    available_plans: plans.map((plan) => ({
-      ...plan,
-      models: plan.models?.map((model) => {
-        const allowance = model.monthly_allowance;
-        if (
-          allowance &&
-          allowance.measurement_kind === 'money' &&
-          allowance.display_limit_units === undefined &&
-          allowance.limit_units > 0
-        ) {
-          return {
-            ...model,
-            monthly_allowance: { ...allowance, display_limit_units: allowance.limit_units },
-          };
-        }
-        return model;
+    available_plans: plans.map(
+      ({ intro_offer: _introOffer, pending_purchase_id: _pendingPurchaseId, ...plan }) => ({
+        ...plan,
+        models: plan.models?.map((model) => {
+          const allowance = model.monthly_allowance;
+          if (
+            allowance &&
+            allowance.measurement_kind === 'money' &&
+            allowance.display_limit_units === undefined &&
+            allowance.limit_units > 0
+          ) {
+            return {
+              ...model,
+              monthly_allowance: { ...allowance, display_limit_units: allowance.limit_units },
+            };
+          }
+          return model;
+        }),
       }),
-    })),
+    ),
   }));
 export const CloudAccountSchema = z.object({
   measured_at: z.iso.datetime(),
@@ -347,8 +401,8 @@ export const CloudModelSchema = z
       .enum([CLOUD_DEFAULT_CHAT_ENDPOINT, 'openai-chat-completions'])
       .catch(CLOUD_DEFAULT_CHAT_ENDPOINT),
     display_name: z.string().trim().catch(''),
-    context_window: z.number().int().positive().catch(DEFAULT_MODEL_CONTEXT_WINDOW),
-    max_output_tokens: z.number().int().positive().catch(DEFAULT_MODEL_MAX_OUTPUT_TOKENS),
+    context_window: z.number().int().positive().nullable().catch(null),
+    max_output_tokens: z.number().int().positive().nullable().catch(null),
     capabilities: ModelStringListSchema,
     available_features: ModelStringListSchema,
     requires_login: z.boolean().catch(true),

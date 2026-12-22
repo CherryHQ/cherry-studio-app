@@ -3,14 +3,6 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 
 import { MorphMenu } from '../morph-menu';
 
-jest.mock('heroui-native/utils', () => {
-  const { twMerge } = jest.requireActual('tailwind-merge');
-
-  return {
-    cn: (...values: unknown[]) => twMerge(values.filter(Boolean).join(' ')),
-  };
-});
-
 jest.mock('../../../../menu/menu-overlay', () => {
   const React = jest.requireActual('react');
   const { Pressable, View } = jest.requireActual('react-native');
@@ -97,6 +89,10 @@ jest.mock('react-native-worklets', () => ({
   scheduleOnRN: (...args: Parameters<typeof mockScheduleOnRN>) => mockScheduleOnRN(...args),
 }));
 
+jest.mock('../../../../../motion-preferences', () => ({
+  useLiveReducedMotion: () => mockReducedMotion,
+}));
+
 jest.mock('react-native-reanimated', () => {
   const React = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
@@ -123,7 +119,6 @@ jest.mock('react-native-reanimated', () => {
       };
       return ref.current;
     },
-    useReducedMotion: () => mockReducedMotion,
     // Backed by a ref, like the real one: a shared value that reset itself on
     // every render would make anything driven by one untestable.
     useSharedValue: <TValue,>(initial: TValue) => {

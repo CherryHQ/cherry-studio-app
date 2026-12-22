@@ -13,18 +13,19 @@ import { MessageStatsSchema } from '@/shared/data/types/message';
 import { MessageTranslationsSchema } from '@/shared/data/types/messageTranslation';
 import { UniqueModelIdSchema } from '@/shared/data/types/model';
 import { PluginTextReferenceSchema } from '@/shared/data/types/plugin';
+import { ScheduledRunReportDataSchema } from '@/shared/data/types/scheduledRunReport';
 import { SelectionTextReferenceSchema } from '@/shared/data/types/selectionReference';
 import {
   SkillActionSchema,
   SkillActivationSchema,
   SkillTextReferenceSchema,
 } from '@/shared/data/types/skill';
-import { SshTextReferenceSchema } from '@/shared/data/types/ssh';
 import { TEXT_PREVIEW_MAX_CHARACTERS } from '@/shared/utils/textPreview';
 
 import { AiFailureSnapshotSchema as AgentFailureSnapshotSchema } from '../aiFailure';
 import { FileAttachmentIssueSchema, FileAttachmentReportSchema } from '../fileAttachment';
 import { hasQuotePair, invalidQuoteCarriers, quoteFields } from './messageQuote';
+import { hasValidTextReferenceRanges, textReferenceFields } from './textReferences';
 
 export const JsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
   z.union([
@@ -252,6 +253,7 @@ export const AgentSessionStatusSchema = z
   .strictObject({
     turnId: AgentTurnViewSchema.shape.id,
     status: AgentTurnViewSchema.shape.status,
+    pendingApprovalCount: z.number().int().nonnegative().optional(),
   })
   .readonly();
 export type AgentSessionStatus = z.infer<typeof AgentSessionStatusSchema>;
@@ -289,6 +291,7 @@ export type DeferredToolResultRef = z.infer<typeof DeferredToolResultRefSchema>;
 const summaryText = z.string().max(512).optional();
 const summaryNumber = z.number().optional();
 export const DeferredToolOutputSummarySchema = z.strictObject({
+  id: summaryText,
   isError: z.boolean().optional(),
   status: summaryText,
   exitCode: summaryNumber,
@@ -440,16 +443,18 @@ export const AgentMessagePartSchema = z.discriminatedUnion('type', [
     type: z.literal('data-compaction-anchor'),
     data: CompactionAnchorDataSchema,
   }),
+  z.strictObject({
+    id: z.string().min(1),
+    type: z.literal('data-scheduled-run-report'),
+    data: ScheduledRunReportDataSchema,
+  }),
   z
     .strictObject({
       id: z.string().min(1),
       type: z.literal('text'),
       text: z.string(),
       ...quoteFields,
-      pluginReferences: z.array(PluginTextReferenceSchema).optional(),
-      skillReferences: z.array(SkillTextReferenceSchema).optional(),
-      selectionReferences: z.array(SelectionTextReferenceSchema).optional(),
-      sshReferences: z.array(SshTextReferenceSchema).optional(),
+      ...textReferenceFields,
       skillSelections: z.array(SkillActivationSchema).max(8).optional(),
       skillAction: SkillActionSchema.optional(),
       state: z.enum(['streaming', 'done']),
@@ -546,36 +551,12 @@ export const AgentInputPartSchema = z.union([
       type: z.literal('text'),
       text: z.string(),
       ...quoteFields,
-      pluginReferences: z.array(PluginTextReferenceSchema).optional(),
-      skillReferences: z.array(SkillTextReferenceSchema).optional(),
-      selectionReferences: z.array(SelectionTextReferenceSchema).optional(),
-      sshReferences: z.array(SshTextReferenceSchema).optional(),
+      ...textReferenceFields,
     })
     .refine(hasQuotePair, { message: 'Quote and author must occur together.' })
-    .refine(
-      ({ text, pluginReferences, skillReferences, selectionReferences, sshReferences, quotes }) => {
-        let end = 0;
-        return [
-          ...(pluginReferences ?? []),
-          ...(skillReferences ?? []),
-          ...(selectionReferences ?? []),
-          ...(sshReferences ?? []),
-          ...(quotes ?? []).flatMap((quote) => (quote.reference ? [quote.reference] : [])),
-        ]
-          .sort((left, right) => left.offset - right.offset)
-          .every((reference) => {
-            if (
-              reference.offset < end ||
-              text.slice(reference.offset, reference.offset + reference.label.length) !==
-                reference.label
-            )
-              return false;
-            end = reference.offset + reference.label.length;
-            return true;
-          });
-      },
-      { message: 'Inline references must match non-overlapping text ranges.' },
-    ),
+    .refine(({ text, quotes, ...fields }) => hasValidTextReferenceRanges(text, fields, quotes), {
+      message: 'Inline references must match non-overlapping text ranges.',
+    }),
   z.strictObject({
     type: z.literal('file'),
     fileEntryId: z.string().min(1),

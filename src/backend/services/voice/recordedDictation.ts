@@ -11,6 +11,18 @@ import { requireAccess, type SystemPromptQueue } from './microphoneAccess';
 
 const logger = loggerService.withContext('RecordedDictation');
 
+const RECORDED_LEVEL_MIN_DB = -50;
+const RECORDED_LEVEL_MAX_DB = -6;
+
+/** Maps linear capture amplitude/RMS [0..1] onto a perceptual dBFS scale matching system dictation. */
+export function normalizeRecordedAudioLevel(rawLevel: number): number {
+  if (!Number.isFinite(rawLevel) || rawLevel <= 0) return 0;
+  const clamped = Math.min(1, rawLevel);
+  const db = 20 * Math.log10(clamped);
+  const ratio = (db - RECORDED_LEVEL_MIN_DB) / (RECORDED_LEVEL_MAX_DB - RECORDED_LEVEL_MIN_DB);
+  return Math.max(0, Math.min(1, ratio));
+}
+
 /** Native batch recognition; only the final transcript crosses the public voice boundary. */
 export function createRecordedDictationEngine(
   permissions: SystemPromptQueue,
@@ -47,7 +59,7 @@ export function createRecordedDictationEngine(
         complete(event);
       });
       const level = native.addListener('level', (event) => {
-        if (event.id === id && !signal.aborted) onLevel(event.value);
+        if (event.id === id && !signal.aborted) onLevel(normalizeRecordedAudioLevel(event.value));
       });
       const abort = () => {
         void native.cancel(id).catch(() => {

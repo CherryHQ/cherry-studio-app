@@ -5,6 +5,21 @@ const root = dirname(require.resolve('react-native-background-actions/package.js
 const source = (name: string) =>
   readFileSync(join(root, 'android/src/main/java/com/asterinet/react/bgactions', name), 'utf8');
 const service = source('RNBackgroundActionsTask.java');
+
+test('foreground promotion can build a fresh anchor when Android cannot enumerate active cards', () => {
+  const anchor = service.slice(
+    service.indexOf('private Notification anchorNotification()'),
+    service.indexOf('private void emitProtection('),
+  );
+  expect(anchor).toMatch(
+    /try \{\s*active = .*\.getActiveNotifications\(\);\s*\} catch \(RuntimeException/,
+  );
+  expect(anchor).toMatch(
+    /catch \(RuntimeException[^}]+return buildNotification\(this, currentOptions\);/,
+  );
+  expect(anchor).toContain('entry.getId() == currentOptions.getNotificationId()');
+  expect(anchor).toContain('return notification;');
+});
 const moduleSource = source('BackgroundActionsModule.java');
 
 // Upgrade guards for the installed native implementation; these do not replace
@@ -81,7 +96,7 @@ test('native decisions stay scoped to a current card and do not foreground or re
     'utf8',
   );
   expect(manifest).toMatch(/BackgroundTaskActionReceiver" android:exported="false"/);
-  expect(receiver).toContain('notification.extras.getString("actionToken") != token');
+  expect(receiver).toContain('notification.extras?.getString("actionToken") != token');
   expect(receiver).toContain('RemoteInput.getResultsFromIntent(intent)');
   expect(receiver).not.toContain('startActivity');
   expect(receiver).not.toContain('startService');
@@ -136,8 +151,12 @@ test('native task identities survive restart and cold acknowledgement only remov
   );
   expect(notifications).toContain('getSharedPreferences("background-task-notifications"');
   expect(notifications).toContain('putInt(key, id).putInt("next-id", id + 1).commit()');
-  expect(notifications).toContain('it.id == id && it.notification.extras.getBoolean("terminal")');
-  expect(notifications).toContain('!entry.notification.extras.getBoolean("terminal")');
+  expect(notifications).toContain(
+    'it.id == id && it.notification.extras?.getBoolean("terminal") == true',
+  );
+  expect(notifications).toMatch(
+    /val extras = entry\.notification\.extras\s*if \(extras\?\.getString\("owner"\) == OWNER &&\s*!extras\.getBoolean\("terminal"\)\)/,
+  );
 });
 
 test('silent terminal updates retain only an explicitly requested, active terminal attention channel', () => {
@@ -158,11 +177,11 @@ test('silent terminal updates retain only an explicitly requested, active termin
     'val preserveAttentionRequested = options?.get("preserveAttention") == true',
   );
   expect(activeAttention).toContain(
-    'terminalAttentionIds.contains(id) || manager.activeNotifications.any',
+    'terminalAttentionIds.contains(id) || activeNotificationsOrEmpty(manager).any',
   );
   expect(activeAttention).toContain('it.id == id');
   expect(activeAttention).toContain('it.notification.channelId == ATTENTION_CHANNEL');
-  expect(activeAttention).toContain('it.notification.extras.getBoolean("terminal")');
+  expect(activeAttention).toContain('it.notification.extras?.getBoolean("terminal") == true');
   expect(show).toContain(
     'val preserveAttention = !alert && !ongoing && preserveAttentionRequested && hasActiveAttention',
   );
@@ -215,6 +234,41 @@ test('Android 16 text replies use an ordinary notice and retire with the owning 
   expect(retirement.indexOf('manager.notify(id, retired)')).toBeLessThan(
     retirement.indexOf('manager.cancel(id)'),
   );
+  expect(retirement).toMatch(
+    /val currentExtras = current\?\.extras\s*if \(current != null && currentExtras != null &&/,
+  );
+  expect(retirement).toMatch(
+    /try\s*\{\s*val retired = Notification\.Builder\.recoverBuilder\(context, current\)[\s\S]*?manager\.notify\(id, retired\)\s*\}\s*catch \(_: RuntimeException\)/,
+  );
+});
+
+test('notification lookups and broadcast action validation tolerate OEM manager failures without swallowing Errors', () => {
+  const androidRoot = join(
+    process.cwd(),
+    'modules/system-integration/android/src/main/java/expo/modules/systemintegration',
+  );
+  const bridge = readFileSync(join(androidRoot, 'BackgroundExecution.kt'), 'utf8');
+  const actions = readFileSync(join(androidRoot, 'BackgroundTaskActions.kt'), 'utf8');
+
+  expect(bridge).toMatch(
+    /internal fun activeNotificationsOrEmpty\(manager: NotificationManager\): Array<out StatusBarNotification> =\s*try\s*\{\s*manager\.activeNotifications\.orEmpty\(\)\s*\}\s*catch \(_: RuntimeException\)\s*\{\s*emptyArray<StatusBarNotification>\(\)\s*\}/,
+  );
+  expect(bridge.replace('manager.activeNotifications.orEmpty()', '')).not.toContain(
+    '.activeNotifications',
+  );
+  expect(bridge).not.toMatch(/notification\.extras\.(?:getBoolean|getString)/);
+
+  const clearOrphans = bridge.slice(bridge.indexOf('fun clearOrphans('));
+  expect(clearOrphans).toMatch(
+    /try\s*\{\s*cancelNotification\(context, entry\.id\)\s*\}\s*catch \(_: RuntimeException\)/,
+  );
+
+  expect(actions).toContain(
+    'val manager = context.getSystemService(NotificationManager::class.java) ?: return',
+  );
+  expect(actions).toContain('BackgroundExecution.activeNotificationsOrEmpty(manager)');
+  expect(actions).toContain('if (notification.extras?.getString("actionToken") != token) return');
+  expect(actions).not.toMatch(/\.activeNotifications\b/);
 });
 
 test('connection cards remain ordinary ongoing notifications with immutable background disconnect actions', () => {

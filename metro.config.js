@@ -7,6 +7,8 @@ const { withUniwindConfig } = require('uniwind/metro');
 let config = getSentryExpoConfig(__dirname);
 
 config.resolver.sourceExts.push('sql');
+// Only explicit file names resolve. Never try a Markdown file for an extensionless import.
+config.watcher.additionalExts.push('md', 'txt');
 // The document preview page ships pdf.js CMaps and fonts as one byte-range asset.
 config.resolver.assetExts.push('bin');
 config.watchFolders.push(path.resolve(__dirname, 'packages'));

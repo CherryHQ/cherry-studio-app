@@ -4,12 +4,13 @@ import {
   OptionPickerBottomSheet,
   Section,
   useToast,
+  Typography,
+  SheetContent,
 } from '@cherrystudio/ui/components';
 import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, ScrollView, StyleSheet, Text } from 'react-native';
-import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
+import { Keyboard } from 'react-native';
 
 import { PolicySelectItem } from '@/frontend/components/Policy';
 
@@ -105,7 +106,9 @@ export function ProviderModelSettings({ value }: { value: ProviderModelSettingsV
         : undefined;
     return (
       <Section.Item
-        description={error ? <Text className="text-error text-sm">{error}</Text> : undefined}
+        description={
+          error ? <Typography.Compact tone="error">{error}</Typography.Compact> : undefined
+        }
         disabled={disabled}
         key={field}
         label={fieldLabel(field)}
@@ -114,12 +117,9 @@ export function ProviderModelSettings({ value }: { value: ProviderModelSettingsV
         testID={`model-setting-${field}`}
         trailing={
           shown ? (
-            <Text
-              className="min-w-0 shrink text-right text-base text-muted-foreground"
-              numberOfLines={1}
-            >
+            <Typography.Body align="right" fit="compress" tone="muted" numberOfLines={1}>
               {shown}
-            </Text>
+            </Typography.Body>
           ) : undefined
         }
       />
@@ -154,12 +154,9 @@ export function ProviderModelSettings({ value }: { value: ProviderModelSettingsV
             showChevron={false}
             testID="model-setting-modelId"
             trailing={
-              <Text
-                className="min-w-0 shrink text-right text-base text-muted-foreground"
-                numberOfLines={1}
-              >
+              <Typography.Body align="right" fit="compress" tone="muted" numberOfLines={1}>
                 {value.modelId}
-              </Text>
+              </Typography.Body>
             }
           />
         ) : null}
@@ -173,7 +170,7 @@ export function ProviderModelSettings({ value }: { value: ProviderModelSettingsV
           accessibilityLabel={`${t('settings.provider.models.addEndpointTypeLabel')}, ${value.endpoint.label}`}
           description={
             value.endpoint.error ? (
-              <Text className="text-error text-sm">{value.endpoint.error}</Text>
+              <Typography.Compact tone="error">{value.endpoint.error}</Typography.Compact>
             ) : undefined
           }
           disabled={disabled || value.endpoint.disabled}
@@ -241,12 +238,9 @@ export function ProviderModelSettings({ value }: { value: ProviderModelSettingsV
           showChevron
           testID="model-setting-pricing"
           trailing={
-            <Text
-              className="min-w-0 shrink text-right text-base text-muted-foreground"
-              numberOfLines={1}
-            >
+            <Typography.Body align="right" fit="compress" tone="muted" numberOfLines={1}>
               {pricingSummary}
-            </Text>
+            </Typography.Body>
           }
         />
       </Section>
@@ -301,26 +295,19 @@ export function ProviderModelSettings({ value }: { value: ProviderModelSettingsV
           testID="model-pricing-sheet"
           title={t('settings.provider.models.pricing.title')}
         >
-          <KeyboardAvoidingView behavior="padding" style={styles.fill}>
-            <ScrollView
-              contentContainerStyle={styles.pricingContent}
-              keyboardDismissMode="on-drag"
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-            >
-              <ProviderModelPricingEditor
-                disabled={disabled}
-                draft={pricingEdit.draft}
-                errors={pricingErrors}
-                onChange={(draft) =>
-                  setPricingEdit((current) => current && { ...current, draft, error: undefined })
-                }
-              />
-              {pricingEdit.error ? (
-                <Text className="px-4 text-error text-sm">{pricingEdit.error}</Text>
-              ) : null}
-            </ScrollView>
-          </KeyboardAvoidingView>
+          <SheetContent layout="form">
+            <ProviderModelPricingEditor
+              disabled={disabled}
+              draft={pricingEdit.draft}
+              errors={pricingErrors}
+              onChange={(draft) =>
+                setPricingEdit((current) => current && { ...current, draft, error: undefined })
+              }
+            />
+            {pricingEdit.error ? (
+              <SheetContent.Error>{pricingEdit.error}</SheetContent.Error>
+            ) : null}
+          </SheetContent>
         </BottomSheet>
       ) : null}
 
@@ -338,8 +325,3 @@ export function ProviderModelSettings({ value }: { value: ProviderModelSettingsV
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  fill: { flex: 1 },
-  pricingContent: { paddingBottom: 24 },
-});

@@ -1,9 +1,8 @@
-import { useAlert, useToast } from '@cherrystudio/ui/components';
+import { useAlert, useToast, useRecordingLevel } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSharedValue } from 'react-native-reanimated';
 
 import { useComposerActions } from '@/frontend/components/Composer';
 import { useBackendModule } from '@/frontend/data';
@@ -42,7 +41,7 @@ export function useDictation() {
   const { getState, setDraft, subscribeDraftEdits } = useComposerActions();
   const active = useRef<ActiveDictation | null>(null);
   const [state, setState] = useState<DictationState>('idle');
-  const level = useSharedValue(0);
+  const { level, updateLevel } = useRecordingLevel();
 
   useFocusEffect(
     useCallback(() => {
@@ -107,7 +106,7 @@ export function useDictation() {
           if (!controller.signal.aborted) write(appendUtterance(base, text));
         },
         onLevel: (nextLevel) => {
-          if (active.current === owner && !controller.signal.aborted) level.set(nextLevel);
+          if (active.current === owner && !controller.signal.aborted) updateLevel(nextLevel);
         },
         onTranscribing: () => {
           if (!controller.signal.aborted) setState('finishing');
@@ -134,10 +133,10 @@ export function useDictation() {
       if (active.current === owner) {
         active.current = null;
         setState('idle');
-        level.set(0);
+        updateLevel(0);
       }
     }
-  }, [getState, level, report, setDraft, t, toast, voice]);
+  }, [getState, report, setDraft, t, toast, updateLevel, voice]);
 
   const stop = useCallback(() => {
     const session = active.current?.session;

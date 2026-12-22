@@ -43,9 +43,9 @@ Backend.documentExport.
   a new library entry and displaying it in the same viewer. Cancellation and failed saves retain
   the current image.
 - `FileTextViewer` reads at most 1 MiB plus one truncation-detection byte. Truncated HTML stays
-  in source view. `FileTextBody` renders plain text and source as a virtualized list of bounded
-  blocks from `splitTextBlocks` in `@cherrystudio/ui/utils`. Copy uses the displayed source text and
-  explicitly says when it is partial; sharing always exports the complete original file.
+  in source view. `DocumentReader` in `@cherrystudio/ui/components` renders plain text and source
+  as a virtualized list of bounded blocks. Copy uses the displayed source text and explicitly says
+  when it is partial. Sharing exports the complete original file.
 - `FileHtmlBody` loads strings through `react-native-webview`, with local file access and cookie
   sharing disabled, and no app message bridge. Web links leave through `openExternalUrl`; other
   navigations are blocked. Load/process failures show the source, and the user can switch manually.
@@ -53,7 +53,7 @@ Backend.documentExport.
   WebView page from [`@cherrystudio/file-preview-webview`](../../../../packages/file-preview-webview/README.md).
   `useDocumentPreviewPage` loads the bundled page; `FilePreviewBridge` serves exact byte ranges and
   bundled PDF resources over the page's message bridge. Other document types keep the system-open
-  state; a document too large to preview shows `FileMenuGuide`, which points to system opening in
+  state; a document too large to preview shows CherryUI `OverflowGuide`, which points to system opening in
   the header's overflow menu. The package owns everything inside the document; this page owns file access, the container,
   theme, locale, logging and the system-open fallback. For previewed Office files, the header menu
   enables structural selection. A footer shows the selected excerpt and opens a new chat draft

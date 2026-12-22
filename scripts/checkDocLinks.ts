@@ -9,6 +9,9 @@ const SKIPPED_DIRECTORIES = new Set(['node_modules', '.git', 'build', 'coverage'
 
 // Public skills are versioned project guidance; ignored personal skills are not scanned.
 const MARKDOWN_LINK_RE = /!?\[[^\]]*\]\(([^)]+)\)/g;
+// Project guides also name concrete app files as repository-relative code spans.
+const APP_SOURCE_RE =
+  /`(src\/(?:app|backend|bootstrap|frontend|shared)\/[\w./+()[\]-]+\.[cm]?[jt]sx?)`/gu;
 
 // Preserve this optional upstream reference verbatim. This Expo app uses upgrading-expo instead;
 // required dependencies are declared in .agents/skills/README.md and are never exempted.
@@ -78,10 +81,24 @@ function parseRelativeTarget(rawLink: string): string | null {
 function checkFile(filePath: string): BrokenLink[] {
   const brokenLinks: BrokenLink[] = [];
   const relativeFile = path.relative(ROOT, filePath);
+  const checkAppSources =
+    relativeFile.startsWith(`docs${path.sep}`) || path.dirname(filePath) === ROOT;
   const lines = fs.readFileSync(filePath, 'utf8').split('\n');
 
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index];
+    if (checkAppSources) {
+      for (const [, source] of line.matchAll(APP_SOURCE_RE)) {
+        if (!fs.statSync(path.join(ROOT, source), { throwIfNoEntry: false })?.isFile()) {
+          brokenLinks.push({
+            file: relativeFile,
+            line: index + 1,
+            link: source,
+            resolvedPath: source,
+          });
+        }
+      }
+    }
     MARKDOWN_LINK_RE.lastIndex = 0;
 
     let match = MARKDOWN_LINK_RE.exec(line);

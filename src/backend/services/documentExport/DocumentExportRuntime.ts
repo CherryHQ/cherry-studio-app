@@ -38,6 +38,11 @@ export class DocumentExportRuntime extends BaseService implements DocumentExport
     this.dependencies = dependencies;
   }
 
+  /** Whether any export session, HTML conversion, or retained conversion artifact is active. */
+  hasActiveWork(): boolean {
+    return this.sessions.size > 0 || this.conversion !== undefined || this.htmlArtifacts.size > 0;
+  }
+
   createSession(input: DocumentExportInput) {
     this.assertActive();
     if (!this.dependencies) throw new DocumentExportError('disposed');

@@ -1,16 +1,10 @@
-import { Composer, type FilePreviewTransfer } from '@cherrystudio/ui/components';
+import { type FilePreviewTransfer, AttachmentTray } from '@cherrystudio/ui/components';
 
 import { useComposerActions, useComposerAttachments } from '../context/ComposerProvider';
 import type { ComposerAttachmentDraft } from '../utils/composerAttachments';
 import { ComposerAttachmentStrip } from './ComposerAttachmentStrip';
 
-/**
- * The staged attachments, in a row that swells and shrinks with them.
- *
- * `@cherrystudio/ui` used to ship a `Composer.Attachments`; it was removed once
- * both real callers needed a shape it did not have. This is that row, one layer
- * up, where knowing what an attachment *is* is allowed.
- */
+/** Staged entries stay owned by the draft while CherryUI presents the tray. */
 export function ComposerAttachments({
   transfer,
 }: { transfer?: (file: ComposerAttachmentDraft) => FilePreviewTransfer | undefined } = {}) {
@@ -23,17 +17,13 @@ export function ComposerAttachments({
   if (attachments.length === 0) return null;
 
   return (
-    <Composer.Collapsible style={attachmentRowStyle}>
+    <AttachmentTray.Group collapsible>
       <ComposerAttachmentStrip
         transfer={transfer}
         attachments={attachments}
         onAttachmentRemove={removeAttachment}
         onAttachmentReplace={replaceAttachment}
       />
-    </Composer.Collapsible>
+    </AttachmentTray.Group>
   );
 }
-
-// The tiles bleed to the surface's edge horizontally so the row reads as
-// scrollable, but keep the composer's own rhythm above and below.
-const attachmentRowStyle = { paddingBottom: 8, paddingTop: 2 } as const;

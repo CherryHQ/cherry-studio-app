@@ -93,7 +93,8 @@ export function withPiApiKeyFallback(credentials: readonly (() => Promise<Stream
                 (entry) => entry.type === 'provider_response_failure',
               )?.error,
             ) &&
-            !isBadRequest(failure.error)
+            !isBadRequest(failure.error) &&
+            !isLocalContextOverflow(failure.error)
           ) {
             activeIndex = (activeIndex + 1) % credentials.length;
             active = undefined;
@@ -112,6 +113,14 @@ export function withPiApiKeyFallback(credentials: readonly (() => Promise<Stream
 
     return output;
   };
+}
+
+function isLocalContextOverflow(message: AssistantMessage): boolean {
+  const diagnostic = message.diagnostics?.findLast(
+    (entry) => entry.type === 'provider_response_failure',
+  );
+  const code = diagnostic?.error?.code;
+  return code === 'context_length_exceeded' || code === 'unsupported_value';
 }
 
 function isBadRequestCode(value: unknown): boolean {

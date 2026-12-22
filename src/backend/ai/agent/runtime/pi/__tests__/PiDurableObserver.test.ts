@@ -706,11 +706,14 @@ test('restores compaction failure and separates background work, blocking work, 
       }),
     );
     await fixture.advance(view());
+    // Ending the background compaction task does not emit compaction.committed until the summary entry commits.
+    expect(fixture.events.filter((event) => event.type === 'compaction.committed')).toEqual([]);
     await fixture.advance(
       view({}, [
         { id: 10 as EntryId, conversationId, kind: 'pi.compaction', data: { reason: 'threshold' } },
       ]),
     );
+    expect(fixture.events.at(-1)).toEqual({ type: 'compaction.committed', entryId: 10 });
     const compactions = records.filter((record) => record.operation === 'pi.compaction');
     expect(compactions.map((record) => record.outcome)).toEqual([
       'started',

@@ -1,3 +1,5 @@
+import type { CherryIpColorId, CherryIpOutfitId } from '@cherrystudio/cherry-avatar';
+
 import type { MessageListItem } from '@/frontend/components/Message';
 import type { CitationSource } from '@/frontend/utils/messageCitations';
 import type {
@@ -97,6 +99,7 @@ export type ConversationFreshness =
   | { state: 'retired' };
 export type ConversationExecution = {
   id: string;
+  assistantMessageId?: string;
   failure?: ExecutionFailure;
   persistenceFailure?: ExecutionFailure;
   state:
@@ -243,9 +246,14 @@ export type ConversationCitationReader = (
   ids: readonly string[],
   signal: AbortSignal,
 ) => Promise<readonly CitationSource[]>;
+export type TranscriptAvatar =
+  | { kind: 'emoji'; value: string }
+  | { kind: 'cherry-ip'; outfit: CherryIpOutfitId; color: CherryIpColorId }
+  | { kind: 'image'; base64: string };
 export type TranscriptSnapshot = {
   title?: string;
   assistantName?: string;
+  assistantAvatar?: TranscriptAvatar;
   messages: readonly TranscriptMessage[];
 };
 export type CatalogPage<T> = { items: readonly T[]; next?: CatalogCursor };
@@ -284,6 +292,10 @@ export type ConversationListStatus =
   | 'awaiting-input'
   | 'failed'
   | 'unread';
+
+export function isReplyingListStatus(status: ConversationListStatus | null | undefined): boolean {
+  return status === 'running' || status === 'awaiting-approval' || status === 'awaiting-input';
+}
 /** Lightweight list metadata/actions. Does not open a transcript observation. */
 export type ConversationPreview = {
   status?: Readable<ConversationListStatus | undefined>;

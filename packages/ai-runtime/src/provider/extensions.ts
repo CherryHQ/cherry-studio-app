@@ -70,9 +70,7 @@ export const GoogleVertexExtension = ProviderExtension.create({
   aliases: ['vertexai', 'vertex'] as const,
   supportsImageGeneration: true,
   create: (settings?: GoogleVertexSettings) => {
-    const sdk: typeof import('@ai-sdk/google-vertex/edge') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- load this SDK only when creating its provider
-      require('@ai-sdk/google-vertex/edge');
+    const sdk: typeof import('@ai-sdk/google-vertex/edge') = require('@ai-sdk/google-vertex/edge');
     const { accessToken, fetch: customFetch, ...options } = settings ?? {};
     if (!accessToken) return sdk.createVertex(settings);
 
@@ -110,9 +108,7 @@ export const GoogleVertexAnthropicExtension = ProviderExtension.create({
   aliases: ['vertexai-anthropic'] as const,
   supportsImageGeneration: false,
   create: (settings) => {
-    const sdk: typeof import('@ai-sdk/google-vertex/anthropic/edge') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- load this SDK only when creating its provider
-      require('@ai-sdk/google-vertex/anthropic/edge');
+    const sdk: typeof import('@ai-sdk/google-vertex/anthropic/edge') = require('@ai-sdk/google-vertex/anthropic/edge');
     return sdk.createVertexAnthropic(settings);
   },
 } as const satisfies ProviderExtensionConfig<
@@ -133,9 +129,7 @@ export const GoogleVertexMaaSExtension = ProviderExtension.create({
   aliases: ['vertexai-maas'] as const,
   supportsImageGeneration: false,
   create: (settings) => {
-    const sdk: typeof import('@ai-sdk/google-vertex/maas/edge') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- load this SDK only when creating its provider
-      require('@ai-sdk/google-vertex/maas/edge');
+    const sdk: typeof import('@ai-sdk/google-vertex/maas/edge') = require('@ai-sdk/google-vertex/maas/edge');
     return sdk.createVertexMaas(settings);
   },
 } as const satisfies ProviderExtensionConfig<
@@ -162,9 +156,7 @@ export const BedrockExtension = ProviderExtension.create({
   aliases: ['aws-bedrock'] as const,
   supportsImageGeneration: true,
   create: (settings) => {
-    const sdk: typeof import('@ai-sdk/amazon-bedrock') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- load this SDK only when creating its provider
-      require('@ai-sdk/amazon-bedrock');
+    const sdk: typeof import('@ai-sdk/amazon-bedrock') = require('@ai-sdk/amazon-bedrock');
     return sdk.createAmazonBedrock(settings);
   },
 } as const satisfies ProviderExtensionConfig<
@@ -177,7 +169,6 @@ export const PerplexityExtension = ProviderExtension.create({
   name: 'perplexity',
   supportsImageGeneration: false,
   create: (settings) =>
-    // eslint-disable-next-line @typescript-eslint/no-require-imports -- load this SDK only when creating its provider
     (require('@ai-sdk/perplexity') as typeof import('@ai-sdk/perplexity')).createPerplexity(
       settings,
     ),
@@ -187,9 +178,7 @@ export const MistralExtension = ProviderExtension.create({
   name: 'mistral',
   supportsImageGeneration: false,
   create: (settings) => {
-    const sdk: typeof import('@ai-sdk/mistral') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- load this SDK only when creating its provider
-      require('@ai-sdk/mistral');
+    const sdk: typeof import('@ai-sdk/mistral') = require('@ai-sdk/mistral');
     return sdk.createMistral(settings);
   },
 } as const satisfies ProviderExtensionConfig<MistralProviderSettings, ProviderV3, 'mistral'>);
@@ -199,7 +188,6 @@ export const HuggingFaceExtension = ProviderExtension.create({
   aliases: ['hf', 'hugging-face'] as const,
   supportsImageGeneration: true,
   create: (settings) =>
-    // eslint-disable-next-line @typescript-eslint/no-require-imports -- load this SDK only when creating its provider
     (require('@ai-sdk/huggingface') as typeof import('@ai-sdk/huggingface')).createHuggingFace(
       settings,
     ),
@@ -220,9 +208,7 @@ export const CerebrasExtension = ProviderExtension.create({
   name: 'cerebras',
   supportsImageGeneration: false,
   create: (settings) => {
-    const sdk: typeof import('@ai-sdk/cerebras') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- load this SDK only when creating its provider
-      require('@ai-sdk/cerebras');
+    const sdk: typeof import('@ai-sdk/cerebras') = require('@ai-sdk/cerebras');
     return sdk.createCerebras(settings);
   },
 } as const satisfies ProviderExtensionConfig<CerebrasProviderSettings, ProviderV3, 'cerebras'>);
@@ -231,9 +217,7 @@ export const GroqExtension = ProviderExtension.create({
   name: 'groq',
   supportsImageGeneration: false,
   create: (settings) => {
-    const sdk: typeof import('@ai-sdk/groq') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- load this SDK only when creating its provider
-      require('@ai-sdk/groq');
+    const sdk: typeof import('@ai-sdk/groq') = require('@ai-sdk/groq');
     return sdk.createGroq(settings);
   },
 } as const satisfies ProviderExtensionConfig<GroqProviderSettings, ProviderV3, 'groq'>);
@@ -282,7 +266,6 @@ export const TogetherAIExtension = ProviderExtension.create({
   aliases: ['together'] as const,
   supportsImageGeneration: true,
   create: (settings) =>
-    // eslint-disable-next-line @typescript-eslint/no-require-imports -- load this SDK only when creating its provider
     (require('@ai-sdk/togetherai') as typeof import('@ai-sdk/togetherai')).createTogetherAI(
       settings,
     ),
@@ -349,9 +332,7 @@ export const DoubaoExtension = ProviderExtension.create({
   name: 'doubao',
   supportsImageGeneration: true,
   create: (settings) => {
-    const sdk: typeof import('@ai-sdk/bytedance') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- load this SDK only when creating its provider
-      require('@ai-sdk/bytedance');
+    const sdk: typeof import('@ai-sdk/bytedance') = require('@ai-sdk/bytedance');
     return sdk.createByteDance(settings);
   },
 } as const satisfies ProviderExtensionConfig<ByteDanceProviderSettings, ProviderV3, 'doubao'>);

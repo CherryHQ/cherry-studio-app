@@ -1,6 +1,6 @@
+import NewConversationIcon from '@cherrystudio/app-icons/icons/new-conversation';
 import { useTranslation } from 'react-i18next';
 
-import NewConversationIcon from '../../icons/NewConversationIcon';
 import type { HeaderToolbarAction } from '../components/HeaderAction';
 import { useRouteHeaderLeadingAction } from '../RouteHeader/useRouteHeaderLeadingAction';
 

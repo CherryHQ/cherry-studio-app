@@ -31,7 +31,12 @@ jest.mock('expo', () => {
   };
 });
 
+jest.mock('@test/cherry-ui/disclosure-content', () => ({
+  DisclosureContent: jest.requireActual('react-native').View,
+}));
 jest.mock('@cherrystudio/ui/components', () => ({
+  AttachmentTray: jest.requireActual('@cherrystudio/ui/components').AttachmentTray,
+
   // The real component package does not import in the node test environment;
   // only the toast hook is needed here.
   useToast: () => ({ toast: { show: jest.fn() } }),

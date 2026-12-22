@@ -1,8 +1,8 @@
 import { resolveProviderIcon } from '@cherrystudio/ui/icons';
-import { useUniwind } from 'uniwind';
+import { useProductColorScheme } from '@cherrystudio/ui/utils';
 
 /** The MCP brand icon for the current color scheme. */
 export function useMcpIcon() {
-  const { theme } = useUniwind();
-  return resolveProviderIcon('mcp')?.[theme === 'dark' ? 'dark' : 'light'];
+  const theme = useProductColorScheme();
+  return resolveProviderIcon('mcp')?.[theme];
 }

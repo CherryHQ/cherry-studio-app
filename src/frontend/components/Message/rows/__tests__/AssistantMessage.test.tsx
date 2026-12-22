@@ -14,6 +14,8 @@ jest.mock('../../parts/MessageParts', () => ({
 }));
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  GenerationFrame: jest.requireActual('@cherrystudio/ui/components').GenerationFrame,
+
   ImageGenerationLoader: (props: object) =>
     jest.requireActual('react').createElement('ImageGenerationLoader', props),
 }));

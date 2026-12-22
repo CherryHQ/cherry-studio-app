@@ -32,7 +32,7 @@ let mockRetryOutcome: OperationOutcome<void>;
 let mockEditOutcome: OperationOutcome<void>;
 let mockQuestionEnabled = true;
 let mockAnswerEnabled = true;
-const mockSetStringAsync = jest.fn(async (_text: string): Promise<void> => undefined);
+const mockSetStringAsync = jest.fn(async (_text: string): Promise<boolean | void> => true);
 const mockRetryMessage = jest.fn(async (_input: unknown): Promise<void> => undefined);
 const mockEditMessage = jest.fn(async (_input: unknown): Promise<void> => undefined);
 const mockBeginEdit = jest.fn();
@@ -78,6 +78,7 @@ jest.mock('../../../../context/ChatEditingProvider', () => ({
 }));
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   useAlert: () => mockAlert,
   useToast: () => mockToast,
 }));
@@ -369,7 +370,9 @@ describe('AssistantMessageActionsProvider', () => {
   });
 
   function startCopy(messageId: string, text: string, notifySuccess?: boolean) {
-    act(() => probeRef.current?.actions.copyAssistantMessage({ messageId, text, notifySuccess }));
+    act(() => {
+      void probeRef.current?.actions.copyAssistantMessage({ messageId, text, notifySuccess });
+    });
   }
 
   async function copyAndFlush(messageId: string, text: string, notifySuccess?: boolean) {
@@ -549,6 +552,25 @@ describe('AssistantMessageActionsProvider', () => {
     act(() => jest.advanceTimersByTime(1));
 
     expect(probeRef.current!.isCopied).toBe(false);
+  });
+
+  test('reports a rejected clipboard write to OpenUI without confirming success', async () => {
+    mockSetStringAsync.mockResolvedValueOnce(false);
+    renderProvider();
+    await act(async () => {
+      expect(
+        await probeRef.current!.actions.copyAssistantMessage({
+          messageId: 'assistant-1',
+          text: 'Answer',
+          notifySuccess: true,
+        }),
+      ).toBe(false);
+    });
+    expect(probeRef.current!.isCopied).toBe(false);
+    expect(mockToastShow).toHaveBeenCalledWith({
+      label: 'chat.messageActions.copyFailed',
+      variant: 'danger',
+    });
   });
 
   test('confirms overflow copy only after the clipboard write succeeds', async () => {

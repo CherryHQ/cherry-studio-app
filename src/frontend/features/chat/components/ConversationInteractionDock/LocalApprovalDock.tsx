@@ -1,18 +1,17 @@
-import { ContentState } from '@cherrystudio/ui/components';
+import { InteractionCard, ContentState, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
 
-import type { PendingToolApproval, ToolApprovalRespondInput } from '../ToolApprovalSheet';
-import { summarizeToolApproval } from './dockPresentation';
 import {
-  DockActionPill,
-  DockCardSurface,
-  DockHeader,
-  DockPreviewStrip,
-} from './InteractionDockPrimitives';
+  parseLocalApprovalPresentation,
+  type PendingToolApproval,
+  type ToolApprovalRespondInput,
+} from '../ToolApprovalContent';
+import { summarizeToolApproval } from './dockPresentation';
+import { DockHeader, DockPreviewStrip } from './InteractionDockContent';
 
 export type LocalApprovalDockProps = {
   approval?: PendingToolApproval;
@@ -30,6 +29,7 @@ export type LocalApprovalDockProps = {
   onRespond: (input: ToolApprovalRespondInput) => Promise<void>;
   onRetry?: () => void;
   pendingCount?: number;
+  subtitle?: string;
 };
 
 export function LocalApprovalDock({
@@ -48,6 +48,7 @@ export function LocalApprovalDock({
   onRespond,
   onRetry,
   pendingCount = 0,
+  subtitle,
 }: LocalApprovalDockProps) {
   const { t } = useTranslation();
   const [lastApproval, setLastApproval] = useState<PendingToolApproval | undefined>(approval);
@@ -87,11 +88,14 @@ export function LocalApprovalDock({
           ? t('desktopDispatch.approval.confirm')
           : t('chat.tool.approval.continue');
   const denyLabel = t(isSkillApproval ? 'common.cancel' : 'chat.tool.approval.deny');
-  const preview = summarizeToolApproval(currentApproval, t);
+  const presentation = parseLocalApprovalPresentation(currentApproval);
+  const desktopDispatchInvalid = presentation.kind === 'invalidDesktopDispatch';
+  const effectiveCanApprove = canApprove && !desktopDispatchInvalid;
+  const preview = desktopDispatchInvalid ? undefined : summarizeToolApproval(currentApproval, t);
 
   const submit = async (approved: boolean) => {
     const { approvalId } = currentApproval;
-    if (!canDecide || (approved && !canApprove) || submitting.current.has(approvalId)) {
+    if (!canDecide || (approved && !effectiveCanApprove) || submitting.current.has(approvalId)) {
       return;
     }
     submitting.current.add(approvalId);
@@ -106,29 +110,31 @@ export function LocalApprovalDock({
     }
   };
 
-  const hasBody = Boolean(consentText || preview || isLoading || isError || children);
+  const hasBody = Boolean(
+    consentText || desktopDispatchInvalid || preview || isLoading || isError || children,
+  );
 
   return (
-    <DockCardSurface
+    <InteractionCard
       avoidKeyboard={avoidKeyboard}
       footer={
-        <View className="gap-2.5">
-          <DockActionPill
-            disabled={!canDecide || !canApprove}
+        <ContentStack gap="control">
+          <InteractionCard.Action
+            disabled={!canDecide || !effectiveCanApprove}
             label={approveLabel}
             loading={response.isSubmitting}
             onPress={() => void submit(true)}
             testID="tool-approval-approve"
             tone="primary"
           />
-          <DockActionPill
+          <InteractionCard.Action
             disabled={!canDecide}
             label={denyLabel}
             onPress={() => void submit(false)}
             testID="tool-approval-deny"
             tone="secondary"
           />
-        </View>
+        </ContentStack>
       }
       header={
         <DockHeader
@@ -138,6 +144,7 @@ export function LocalApprovalDock({
               : undefined
           }
           onCollapse={onCollapse}
+          subtitle={subtitle}
           title={title}
         />
       }
@@ -145,11 +152,14 @@ export function LocalApprovalDock({
       testID="tool-approval-dock"
     >
       {hasBody ? (
-        <View className="min-h-0 shrink gap-3 px-5 pb-2">
+        <InteractionCard.Body layout="static">
           {consentText ? (
-            <Text className="text-muted-foreground text-sm" selectable>
-              {consentText}
-            </Text>
+            <Typography.Description selectable>{consentText}</Typography.Description>
+          ) : null}
+          {desktopDispatchInvalid ? (
+            <Typography.Description>
+              {t('remoteAgent.interactionUnavailable')}
+            </Typography.Description>
           ) : null}
           {preview ? (
             <DockPreviewStrip
@@ -173,8 +183,8 @@ export function LocalApprovalDock({
             />
           ) : null}
           {children}
-        </View>
+        </InteractionCard.Body>
       ) : null}
-    </DockCardSurface>
+    </InteractionCard>
   );
 }

@@ -7,7 +7,9 @@ import {
   MessagePart,
   type MessagePartSectionProps,
   useToast,
+  Glyph,
 } from '@cherrystudio/ui/components';
+import { haptics } from '@cherrystudio/ui/haptics';
 import { normalizeFontSizeStep } from '@cherrystudio/ui/utils';
 import * as Clipboard from 'expo-clipboard';
 import { useTranslation } from 'react-i18next';
@@ -36,7 +38,7 @@ export function MessageDetailSection({
           <Button
             accessibilityHint={props.title}
             accessibilityLabel={t('chat.tool.copyFullText')}
-            icon={<CopyIcon className="text-muted-foreground" />}
+            icon={<Glyph icon={CopyIcon} size="inherit" tone="muted" />}
             onPress={() => void copy(copyText)}
             size="sm"
             testID={copyTestID}
@@ -112,8 +114,10 @@ export function useCopyDetailText() {
     try {
       const value = typeof text === 'function' ? await text() : text;
       await Clipboard.setStringAsync(value);
+      haptics.success();
       toast.show({ label: t('chat.tool.copied'), variant: 'success' });
     } catch {
+      haptics.error();
       toast.show({ label: t('chat.tool.copyFailed'), variant: 'danger' });
     }
   };

@@ -1,10 +1,12 @@
-import { TextInput, View } from 'react-native';
+import { StyleSheet, TextInput, View } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { ComposerEditor } from '../components/composer-editor';
+import { ComposerEditor, ComposerEditorAccessories } from '../components/composer-editor';
+import type { useComposerExpansion } from '../components/composer-expansion';
 
 const mockTiming = jest.fn((target: number, _motion: object) => target);
+let mockExpansion: ReturnType<typeof useComposerExpansion> = null;
 
 jest.mock('@cherrystudio/app-icons/icons/maximize-2', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/minimize-2', () => () => null);
@@ -36,8 +38,8 @@ jest.mock('react-native-reanimated', () => {
 });
 
 jest.mock('../components/composer-expansion', () => ({
-  ComposerExpansionMeasure: ({ children }: { children: unknown }) => children,
-  useComposerExpansion: () => null,
+  composerExpansionAccessorySlot: 40,
+  useComposerExpansion: () => mockExpansion,
 }));
 
 describe('Composer.Editor', () => {
@@ -65,6 +67,7 @@ describe('Composer.Editor', () => {
       .find((style) => style?.height !== undefined && style.left === undefined)?.height;
   beforeEach(() => {
     visible = false;
+    mockExpansion = null;
     mockTiming.mockReset().mockImplementation((target) => target);
     act(() => {
       renderer = create(renderEditor(false));
@@ -96,20 +99,164 @@ describe('Composer.Editor', () => {
     };
     visible = true;
     measure(80);
-    expect(fieldFrame().height).toBe(80);
+    expect(fieldFrame()).toMatchObject({ bottom: 42, left: 0, right: 0 });
     expect(editorHeight()).toBe(122);
     expect(mockTiming).not.toHaveBeenCalledWith(80, expect.anything());
     visible = false;
+    expect(fieldFrame()).toMatchObject({ bottom: 0, left: 40, right: 40 });
     expect(editorHeight()).toBe(80);
     // The narrower resting field may wrap onto more lines.
     measure(104);
-    expect(fieldFrame().height).toBe(104);
+    expect(fieldFrame()).toMatchObject({ bottom: 0, left: 40, right: 40 });
     expect(editorHeight()).toBe(104);
     measure(200);
-    expect(fieldFrame().height).toBe(132);
+    expect(fieldFrame()).toMatchObject({ bottom: 0, left: 40, right: 40 });
     expect(editorHeight()).toBe(132);
     measure(20);
-    expect(fieldFrame().height).toBe(32);
+    expect(fieldFrame()).toMatchObject({ bottom: 0, left: 40, right: 40 });
     expect(editorHeight()).toBe(32);
+  });
+
+  it('holds static expanded layout and applies GPU translateY offsets throughout presentation', () => {
+    const cell = <T,>(initial: T) => {
+      let current = initial;
+      return {
+        get: () => current,
+        set: (next: T | ((prev: T) => T)) => {
+          current = typeof next === 'function' ? (next as (prev: T) => T)(current) : next;
+        },
+      } as SharedValue<T>;
+    };
+    const progress = cell(0);
+    const accessoryLift = cell(-40);
+    const sheetOffset = cell(320);
+    const extraHeight = cell(0);
+    const hasAccessoriesRow = cell(false);
+    const accessoriesCompactHeight = cell(0);
+    const accessoriesLiveHeight = cell(0);
+    mockExpansion = {
+      state: { isExpanded: false, isPresented: false },
+      actions: { expand: jest.fn(), collapse: jest.fn(), resizeContent: jest.fn() },
+      meta: {
+        accessoriesCompactHeight,
+        accessoriesLiveHeight,
+        accessoryLift,
+        compactDockHeight: cell(150),
+        contentInset: cell(150),
+        dockLift: cell(0),
+        editorMorphing: cell(false),
+        extraBottomOffset: cell(0),
+        extraHeight,
+        hasAccessoriesRow,
+        keyboardTrackingEnabled: cell(true),
+        progress,
+        sheetOffset,
+      },
+    };
+    visible = true;
+
+    const renderWithAccessories = () => (
+      <>
+        <ComposerEditorAccessories collapseLabel="Collapse" testID="composer-collapse">
+          <View testID="attachments" />
+        </ComposerEditorAccessories>
+        <ComposerEditor
+          active
+          activeSignal={keyboard}
+          expandLabel="Expand"
+          field={<TextInput />}
+          testID="composer-expand"
+        >
+          <View testID="toolbar-child" />
+        </ComposerEditor>
+      </>
+    );
+
+    act(() => {
+      renderer = create(renderWithAccessories());
+    });
+    expect(hasAccessoriesRow.get()).toBe(true);
+    const expandButtons = () =>
+      renderer.root.findAll(
+        (node) => node.type === View && node.props.testID === 'composer-expand',
+      );
+    const expansionSpacers = () =>
+      renderer.root.findAll(
+        (node) => node.type === View && node.props.testID === 'composer-expansion-spacer',
+      );
+    expect(expandButtons()).toHaveLength(1);
+    expect(expansionSpacers()).toHaveLength(0);
+
+    // Begin expanding: layout switches once to full expanded geometry via mounted spacer; GPU offsets start at compact positions.
+    mockExpansion.state = { isExpanded: true, isPresented: true };
+    extraHeight.set(420);
+    progress.set(0.5);
+    accessoryLift.set(-20);
+    sheetOffset.set(160);
+    act(() => renderer.update(renderWithAccessories()));
+
+    expect(expandButtons()).toHaveLength(0);
+    expect(expansionSpacers()).toHaveLength(1);
+    expect(expansionSpacers()[0].props.style.read()).toEqual({ height: 420 });
+    expect(editorHeight()).toBeLessThan(120);
+    const accessoriesRow = renderer.root
+      .findAllByType(View)
+      .find(
+        (view) =>
+          StyleSheet.flatten(view.props.style)?.minHeight === 40 &&
+          view.props.className === 'relative',
+      );
+    expect(StyleSheet.flatten(accessoriesRow?.props.style)).toMatchObject({
+      minHeight: 40,
+      paddingRight: 40,
+    });
+
+    const toolbarAnimatedView = renderer.root
+      .findAllByType(View)
+      .find(
+        (view) =>
+          typeof view.props.style?.read === 'function' &&
+          view.props.className === 'absolute right-0 bottom-0 left-0 flex-row items-center gap-2',
+      );
+    expect(toolbarAnimatedView?.props.style.read()).toEqual({
+      transform: [{ translateY: -160 }],
+    });
+    sheetOffset.set(0);
+    expect(toolbarAnimatedView?.props.style.read()).toEqual({
+      transform: [{ translateY: 0 }],
+    });
+
+    const fieldAnimatedView = renderer.root
+      .findAllByType(View)
+      .find(
+        (view) =>
+          Array.isArray(view.props.style) && typeof view.props.style[1]?.read === 'function',
+      );
+    expect(fieldAnimatedView?.props.style[1].read()).toEqual({
+      transform: [{ translateY: -20 }],
+    });
+
+    // While presented, the conditional spacer provides extraHeight while morphFrame stays compact.
+    expect(expansionSpacers()).toHaveLength(1);
+
+    // Mid-collapse (isExpanded=false, isPresented=true): keep expanded layout & keep expand trigger hidden.
+    mockExpansion.state = { isExpanded: false, isPresented: true };
+    act(() => renderer.update(renderWithAccessories()));
+    expect(expandButtons()).toHaveLength(0);
+    expect(expansionSpacers()).toHaveLength(1);
+    expect(
+      renderer.root
+        .findAllByType(View)
+        .find((view) => StyleSheet.flatten(view.props.style)?.minHeight === 40),
+    ).toBeDefined();
+
+    // Collapse finishes: unmounts spacer synchronously even before extraHeight clears, keeping compact height & showing expand trigger.
+    mockExpansion.state = { isExpanded: false, isPresented: false };
+    act(() => renderer.update(renderWithAccessories()));
+    expect(expansionSpacers()).toHaveLength(0);
+    expect(editorHeight()).toBeLessThan(120);
+    expect(fieldFrame()).toMatchObject({ bottom: 42, left: 0, right: 0 });
+    extraHeight.set(0);
+    expect(expandButtons()).toHaveLength(1);
   });
 });

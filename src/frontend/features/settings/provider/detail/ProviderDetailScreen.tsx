@@ -1,13 +1,11 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
-import { Button, ContentState } from '@cherrystudio/ui/components';
-import { duration } from '@cherrystudio/ui/motion';
+import { Button, ContentState, Typography, CompactList } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { useQueryClient } from '@tanstack/react-query';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
-import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
 import { readProviderSetupReturnTo } from '@/frontend/appShell/navigation';
@@ -15,7 +13,8 @@ import { InlineSearch, useInlineSearch } from '@/frontend/components/InlineSearc
 import { ModelRegistryGate } from '@/frontend/components/ModelRegistry';
 import { withCapability } from '@/frontend/components/Policy';
 import { SelectionToolbar } from '@/frontend/components/Selection';
-import { queryKeys, useBackendModule, useQuery } from '@/frontend/data';
+import { useBackendModule, useQuery } from '@/frontend/data';
+import { enableProvider } from '@/frontend/data/providers/enableProvider';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import type { Model } from '@/shared/data/types/model';
 
@@ -45,8 +44,6 @@ import { useProviderAutoSync } from './hooks/useProviderAutoSync';
 import { useProviderDetailConfiguration } from './hooks/useProviderDetailConfiguration';
 import { useProviderDetailSettings } from './hooks/useProviderDetailSettings';
 import { useProviderInlineModelSync } from './hooks/useProviderInlineModelSync';
-
-const modelListEntering = FadeIn.duration(duration.fast).reduceMotion(ReduceMotion.System);
 
 export default function ProviderDetailSettingsScreen() {
   const { autoEnable, openSync, presetId, providerId, providerName, returnTo } =
@@ -113,14 +110,7 @@ function ProviderDetailSettings({
   const [lastHandledAuthErrorKey, setLastHandledAuthErrorKey] = useState<string | null>(null);
 
   const configuration = useProviderDetailConfiguration({ presetId, providerId });
-  const {
-    ensurePresetImported,
-    isConfigured,
-    isLoadError,
-    isVirtualPreset,
-    provider,
-    providerQuery,
-  } = configuration;
+  const { ensurePresetImported, isConfigured, isError, isVirtualPreset, provider } = configuration;
   const connectionKey = configuration.value?.connectionKey;
   const [lastConnectionKey, setLastConnectionKey] = useState(connectionKey);
   if (lastConnectionKey !== connectionKey) {
@@ -163,21 +153,14 @@ function ProviderDetailSettings({
     () => filterProviderModelsByPurpose(searchedModels, effectiveModelPurpose),
     [effectiveModelPurpose, searchedModels],
   );
-  const management = useProviderModelManagement(providerId, managedModels, listedModels);
+  const management = useProviderModelManagement(managedModels, listedModels);
   const isModelListFiltered = isModelSearchActive || effectiveModelPurpose !== 'all';
   const showsModelPurposeTabs = hasMultipleProviderModelPurposes(modelPurposeCounts);
   const isConfigurationBusy = configuration.value?.isBusy ?? false;
   const handleInlineSyncApplied = useCallback(async () => {
     if (!autoEnable || provider?.isEnabled) return;
     try {
-      await providersModule.enable(providerId);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.providers.detail(providerId) }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.providers.list() }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.providers.page() }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.providers.catalog() }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.models.list() }),
-      ]);
+      await enableProvider(providersModule, queryClient, providerId);
     } catch {
       // Leave provider disabled silently if preconditions remain unmet.
     }
@@ -310,23 +293,23 @@ function ProviderDetailSettings({
     ],
   );
 
-  if (isLoadError && !isSyncMode) {
+  if (isError && !isSyncMode) {
     return (
       <>
         <RouteHeader
           onBack={requestClose}
           title={providerName ?? t('settings.provider.tabs.configuration')}
         />
-        <View className="flex-1 justify-center px-6">
+        <StateRegion placement="fill" spacing="row">
           <ContentState.Error
             description={t('settings.provider.detail.loadFailedDescription')}
             primaryAction={{
               children: t('common.retry'),
-              onPress: () => void providerQuery.refetch(),
+              onPress: configuration.retry,
             }}
             title={t('settings.provider.detail.loadFailed')}
           />
-        </View>
+        </StateRegion>
       </>
     );
   }
@@ -361,6 +344,7 @@ function ProviderDetailSettings({
           deliberate mode change, so it still unmounts the field. */}
       {management.isSelecting ? null : (
         <InlineSearch
+          hideNavigationBar={!isSyncMode}
           onChangeText={setModelSearchText}
           placeholder={t('modelPicker.searchPlaceholder')}
           value={modelSearchText}
@@ -379,11 +363,7 @@ function ProviderDetailSettings({
         />
       )}
       <ModelRegistryGate>
-        <Animated.View
-          className="flex-1"
-          entering={modelListEntering}
-          key={isSyncMode ? 'sync' : 'models'}
-        >
+        <CompactList.Pane key={isSyncMode ? 'sync' : 'models'}>
           {isSyncMode ? (
             <ProviderDetailInlineSyncView
               hasConfiguredModels={managedModels.length > 0}
@@ -410,12 +390,12 @@ function ProviderDetailSettings({
               {!management.isSelecting &&
               !isVirtualPreset &&
               (managedModels.length > 0 || isConfigured) ? (
-                <View className="flex-row items-center justify-between px-4 py-2">
-                  <Text className="text-sm text-muted-foreground">
+                <CompactList.Actions>
+                  <Typography.Description>
                     {t('settings.provider.models.management.listTitle', {
                       count: managedModels.length,
                     })}
-                  </Text>
+                  </Typography.Description>
                   <Button
                     disabled={!provider || isConfigurationBusy || management.isDeleting}
                     icon={<RefreshCwIcon />}
@@ -426,19 +406,19 @@ function ProviderDetailSettings({
                   >
                     {t('settings.provider.models.syncTitle')}
                   </Button>
-                </View>
+                </CompactList.Actions>
               ) : null}
               {management.isSelecting ||
               managedModels.length === 0 ? null : showsModelPurposeTabs ? (
-                <View className="px-4 pb-3">
+                <CompactList.Filters>
                   <ProviderModelPurposeTabs
                     onChange={setModelPurpose}
                     value={effectiveModelPurpose}
                   />
-                </View>
+                </CompactList.Filters>
               ) : null}
               {!isVirtualPreset && allProviderModelsQuery.isError ? (
-                <View className="px-6 py-10">
+                <StateRegion spacing="sheet">
                   <ContentState.Error
                     primaryAction={{
                       children: t('common.retry'),
@@ -446,7 +426,7 @@ function ProviderDetailSettings({
                     }}
                     title={t('settings.provider.models.management.loadFailed')}
                   />
-                </View>
+                </StateRegion>
               ) : isConfigured || managedModels.length > 0 ? (
                 <ProviderModelList
                   groupByPurpose={effectiveModelPurpose === 'all'}
@@ -470,7 +450,7 @@ function ProviderDetailSettings({
               ) : null}
             </>
           )}
-        </Animated.View>
+        </CompactList.Pane>
       </ModelRegistryGate>
       {management.isSelecting ? (
         <SelectionToolbar

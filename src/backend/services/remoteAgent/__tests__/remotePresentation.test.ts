@@ -41,3 +41,53 @@ test('keeps supported compaction facts without requiring private summary text', 
     data: { preTokens: 20, postTokens: 10 },
   });
 });
+
+test('projects scheduled-run report metadata while stripping private report prose', () => {
+  const part = readPresentationPart(
+    data('data-scheduled-run-report', {
+      data: {
+        taskId: 'task-1',
+        taskName: ' Daily digest ',
+        runId: 'run-1',
+        firedAt: '2026-12-17T08:00:00.000Z',
+        report: 'Private report body written for the receiving Agent',
+      },
+    }),
+  );
+  expect(part).toEqual({
+    id: 'source-part',
+    type: 'data-scheduled-run-report',
+    data: {
+      taskId: 'task-1',
+      taskName: 'Daily digest',
+      runId: 'run-1',
+      firedAt: '2026-12-17T08:00:00.000Z',
+    },
+  });
+  expect(
+    readPresentationPart(
+      data('data-scheduled-run-report', {
+        data: {
+          taskId: 'task-2',
+          runId: 'run-2',
+          firedAt: '2026-12-17T09:00:00.000Z',
+        },
+      }),
+    ),
+  ).toEqual({
+    id: 'source-part',
+    type: 'data-scheduled-run-report',
+    data: {
+      taskId: 'task-2',
+      runId: 'run-2',
+      firedAt: '2026-12-17T09:00:00.000Z',
+    },
+  });
+  expect(
+    readPresentationPart(
+      data('data-scheduled-run-report', {
+        data: { taskId: '', runId: 'run-1', firedAt: 'not-a-date' },
+      }),
+    ),
+  ).toBeUndefined();
+});

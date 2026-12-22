@@ -39,6 +39,19 @@ describe('model editing', () => {
       contextWindow: null,
     });
   });
+
+  it('preserves window-sized catalog models when editing unrelated limits', () => {
+    const initial = createModelEditDraft({
+      ...model,
+      contextWindow: 1_048_576,
+      maxOutputTokens: 1_048_576,
+    });
+    expect(buildModelEditPatch(initial, { ...initial, maxInputTokens: '500000' })).toEqual({
+      maxInputTokens: 500_000,
+    });
+    expect(buildModelEditPatch(initial, { ...initial, maxOutputTokens: '1048576' })).toEqual({});
+    expect(buildModelEditPatch(initial, { ...initial, contextWindow: '500000' })).toBeNull();
+  });
 });
 
 const provider = {

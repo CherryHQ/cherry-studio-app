@@ -1,12 +1,12 @@
 import { View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { FilePreviewFrame } from '../components/file-preview-frame';
+
 jest.mock('uniwind', () => ({
   ...jest.requireActual('uniwind'),
   useCSSVariable: () => ['#2288aa', '#cc3344'],
 }));
-
-import { FilePreviewFrame } from '../components/file-preview-frame';
 
 it('announces acknowledged upload progress and removes the busy state when the file is ready', () => {
   let renderer: ReactTestRenderer;

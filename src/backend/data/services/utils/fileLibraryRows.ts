@@ -88,12 +88,22 @@ export async function availableLibraryName(
   }
 }
 
+export function assertLibraryLocation(
+  file: { nameKey: string; folderId: string | null },
+  placement: Pick<FilePlacement, 'expectedName' | 'folderId'>,
+) {
+  if (placement.expectedName !== undefined && file.nameKey !== fileNameKey(placement.expectedName))
+    throw DataApiErrorFactory.conflict('The file was renamed. Read its path again.');
+  if (placement.folderId !== undefined && placement.folderId !== file.folderId)
+    throw DataApiErrorFactory.conflict('The file moved to another folder. Read its path again.');
+}
+
 /** Runs before the version insert in the same serialized transaction. */
 export async function placeLibraryVersion(
   tx: Database,
   entry: { id: string; filename: string },
   placement: FilePlacement,
-): Promise<string> {
+): Promise<{ id: string; name: string }> {
   if (placement.baseFileEntryId) {
     const [source] = await tx
       .select()
@@ -119,18 +129,12 @@ export async function placeLibraryVersion(
       throw DataApiErrorFactory.conflict(
         'The draft changed after it was read. Read it again before editing.',
       );
-    if (
-      placement.expectedName !== undefined &&
-      file.nameKey !== fileNameKey(placement.expectedName)
-    )
-      throw DataApiErrorFactory.conflict('The file was renamed. Read its path again.');
-    if (placement.folderId !== undefined && placement.folderId !== file.folderId)
-      throw DataApiErrorFactory.conflict('The file moved to another folder. Read its path again.');
+    assertLibraryLocation(file, placement);
     await tx
       .update(libraryFileTable)
       .set({ currentEntryId: entry.id })
       .where(eq(libraryFileTable.id, file.id));
-    return file.id;
+    return file;
   }
   const folderId = placement.folderId ?? null;
   await requireWorkspaceDestination(tx, folderId, placement.workspaceFolderId);
@@ -143,5 +147,5 @@ export async function placeLibraryVersion(
     .values({ id: entry.id, folderId, name, nameKey: fileNameKey(name), currentEntryId: entry.id })
     .returning();
   if (!file) throw new Error('Insert did not return a LibraryFile');
-  return file.id;
+  return file;
 }

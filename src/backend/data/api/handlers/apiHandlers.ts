@@ -71,45 +71,49 @@ export function createLazyDataApiRoutes(dependencies: DataApiDependencies): Data
       {
         prefixes: ['ssh-profiles'],
         load: () => {
-          const { createSshProfileHandlers }: typeof import('./sshProfiles') =
-            // eslint-disable-next-line @typescript-eslint/no-require-imports -- load handler groups when their routes are requested
-            require('./sshProfiles');
+          const {
+            createSshProfileHandlers,
+          }: typeof import('./sshProfiles') = require('./sshProfiles');
           return createSshProfileHandlers(dependencies.sshProfiles);
         },
       },
       {
         prefixes: ['trash'],
         load: () => {
-          const { createTrashHandlers }: typeof import('./trash') =
-            // eslint-disable-next-line @typescript-eslint/no-require-imports -- load handler groups when their routes are requested
-            require('./trash');
-          return createTrashHandlers(dependencies.trash, dependencies.trashMutations);
+          const { createTrashHandlers }: typeof import('./trash') = require('./trash');
+          return createTrashHandlers(
+            dependencies.trash,
+            dependencies.trashMutations,
+            dependencies.agentAvatars,
+          );
         },
       },
       {
         prefixes: ['agents'],
         load: () => {
-          const { createAgentHandlers }: typeof import('./agents') =
-            // eslint-disable-next-line @typescript-eslint/no-require-imports -- load handler groups when their routes are requested
-            require('./agents');
-          return createAgentHandlers(dependencies.agents, dependencies.agentAvatars);
+          const { createAgentHandlers }: typeof import('./agents') = require('./agents');
+          return createAgentHandlers(
+            dependencies.agents,
+            dependencies.agentAvatars,
+            dependencies.trashMutations,
+          );
         },
       },
       {
         prefixes: ['agents'],
         load: () => {
-          const { createAgentToolBindingHandlers }: typeof import('./agentToolBindings') =
-            // eslint-disable-next-line @typescript-eslint/no-require-imports -- load handler groups when their routes are requested
-            require('./agentToolBindings');
+          const {
+            createAgentToolBindingHandlers,
+          }: typeof import('./agentToolBindings') = require('./agentToolBindings');
           return createAgentToolBindingHandlers(dependencies.agentToolBindings);
         },
       },
       {
         prefixes: ['agent-sessions'],
         load: () => {
-          const { createAgentSessionHandlers }: typeof import('./agentSessions') =
-            // eslint-disable-next-line @typescript-eslint/no-require-imports -- load handler groups when their routes are requested
-            require('./agentSessions');
+          const {
+            createAgentSessionHandlers,
+          }: typeof import('./agentSessions') = require('./agentSessions');
           return createAgentSessionHandlers(
             dependencies.agentSessions,
             dependencies.agentSessionMutations,
@@ -119,27 +123,30 @@ export function createLazyDataApiRoutes(dependencies: DataApiDependencies): Data
       {
         prefixes: ['agent-sessions'],
         load: () => {
-          const { createAgentSessionMessageHandlers }: typeof import('./agentSessionMessages') =
-            // eslint-disable-next-line @typescript-eslint/no-require-imports -- load handler groups when their routes are requested
-            require('./agentSessionMessages');
-          return createAgentSessionMessageHandlers(dependencies.agentSessionMessages);
+          const {
+            createAgentSessionMessageHandlers,
+          }: typeof import('./agentSessionMessages') = require('./agentSessionMessages');
+          return createAgentSessionMessageHandlers(
+            dependencies.agentSessionMessages,
+            dependencies.agentAvatars,
+          );
         },
       },
       {
         prefixes: ['ai-usage-records'],
         load: () => {
-          const { createAiUsageRecordHandlers }: typeof import('./aiUsageRecords') =
-            // eslint-disable-next-line @typescript-eslint/no-require-imports -- load handler groups when their routes are requested
-            require('./aiUsageRecords');
+          const {
+            createAiUsageRecordHandlers,
+          }: typeof import('./aiUsageRecords') = require('./aiUsageRecords');
           return createAiUsageRecordHandlers(dependencies.aiUsageRecords);
         },
       },
       {
         prefixes: ['desktop-connections'],
         load: () => {
-          const { createDesktopConnectionHandlers }: typeof import('./desktopConnections') =
-            // eslint-disable-next-line @typescript-eslint/no-require-imports -- load handler groups when their routes are requested
-            require('./desktopConnections');
+          const {
+            createDesktopConnectionHandlers,
+          }: typeof import('./desktopConnections') = require('./desktopConnections');
           return createDesktopConnectionHandlers(
             dependencies.desktopConnections,
             dependencies.desktopConnectionEndpointsChanged,
@@ -150,90 +157,76 @@ export function createLazyDataApiRoutes(dependencies: DataApiDependencies): Data
       {
         prefixes: ['files'],
         load: () => {
-          const { createFileHandlers }: typeof import('./files') =
-            // eslint-disable-next-line @typescript-eslint/no-require-imports -- load handler groups when their routes are requested
-            require('./files');
+          const { createFileHandlers }: typeof import('./files') = require('./files');
           return createFileHandlers(dependencies.files, dependencies.trashMutations);
         },
       },
       {
         prefixes: ['jobs'],
         load: () => {
-          const { createJobHandlers }: typeof import('./jobs') =
-            // eslint-disable-next-line @typescript-eslint/no-require-imports -- load handler groups when their routes are requested
-            require('./jobs');
+          const { createJobHandlers }: typeof import('./jobs') = require('./jobs');
           return createJobHandlers(dependencies.jobs);
         },
       },
       {
         prefixes: ['mcp-servers'],
         load: () => {
-          const { createMcpServerHandlers }: typeof import('./mcpServers') =
-            // eslint-disable-next-line @typescript-eslint/no-require-imports -- load handler groups when their routes are requested
-            require('./mcpServers');
+          const {
+            createMcpServerHandlers,
+          }: typeof import('./mcpServers') = require('./mcpServers');
           return createMcpServerHandlers(dependencies.mcpServers, dependencies.mcpServerMutations);
         },
       },
       {
         prefixes: ['models', 'model-orders', 'providers'],
         load: () => {
-          const { createModelHandlers }: typeof import('./models') =
-            // eslint-disable-next-line @typescript-eslint/no-require-imports -- load handler groups when their routes are requested
-            require('./models');
+          const { createModelHandlers }: typeof import('./models') = require('./models');
           return createModelHandlers(dependencies.models, dependencies.systemModelSupport);
         },
       },
       {
         prefixes: ['paintings', 'painting-boards'],
         load: () => {
-          const { createPaintingHandlers }: typeof import('./paintings') =
-            // eslint-disable-next-line @typescript-eslint/no-require-imports -- load handler groups when their routes are requested
-            require('./paintings');
+          const { createPaintingHandlers }: typeof import('./paintings') = require('./paintings');
           return createPaintingHandlers(dependencies.paintings);
         },
       },
       {
         prefixes: ['plugin-catalog'],
         load: () => {
-          const { createPluginCatalogHandlers }: typeof import('./pluginCatalog') =
-            // eslint-disable-next-line @typescript-eslint/no-require-imports -- load handler groups when their routes are requested
-            require('./pluginCatalog');
+          const {
+            createPluginCatalogHandlers,
+          }: typeof import('./pluginCatalog') = require('./pluginCatalog');
           return createPluginCatalogHandlers(dependencies.pluginCatalog);
         },
       },
       {
         prefixes: ['plugin-connections'],
         load: () => {
-          const { createPluginConnectionHandlers }: typeof import('./pluginConnections') =
-            // eslint-disable-next-line @typescript-eslint/no-require-imports -- load handler groups when their routes are requested
-            require('./pluginConnections');
+          const {
+            createPluginConnectionHandlers,
+          }: typeof import('./pluginConnections') = require('./pluginConnections');
           return createPluginConnectionHandlers(dependencies.pluginConnections);
         },
       },
       {
         prefixes: ['providers'],
         load: () => {
-          const { createProviderHandlers }: typeof import('./providers') =
-            // eslint-disable-next-line @typescript-eslint/no-require-imports -- load handler groups when their routes are requested
-            require('./providers');
+          const { createProviderHandlers }: typeof import('./providers') = require('./providers');
           return createProviderHandlers(dependencies.providers, dependencies.providerAccounts);
         },
       },
       {
         prefixes: ['search'],
         load: () => {
-          const { createSearchHandlers }: typeof import('./search') =
-            // eslint-disable-next-line @typescript-eslint/no-require-imports -- load handler groups when their routes are requested
-            require('./search');
+          const { createSearchHandlers }: typeof import('./search') = require('./search');
           return createSearchHandlers(dependencies.contentSearch, dependencies.entitySearch);
         },
       },
       {
         prefixes: ['skills', 'agents'],
         load: () => {
-          const { createSkillHandlers }: typeof import('./skills') =
-            // eslint-disable-next-line @typescript-eslint/no-require-imports -- load handler groups when their routes are requested
-            require('./skills');
+          const { createSkillHandlers }: typeof import('./skills') = require('./skills');
           return createSkillHandlers(
             dependencies.agentGlobalSkills,
             dependencies.skillAvailability,

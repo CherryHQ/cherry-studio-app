@@ -45,12 +45,21 @@ describe('new provider creation', () => {
   async function fillDraft() {
     const { actions } = configuration.value;
     await act(async () => {
-      await actions.rename('Gateway');
+      actions.setNameDraft?.('  Gateway  ');
       await actions.addApiKey({ id: 'key', isEnabled: true, key: 'sk-test' });
       await actions.setEndpointUrl('openai-chat-completions', 'https://example.com/v1');
       await actions.setAvatar('file:///avatar.png');
     });
   }
+
+  it('updates the draft before blur and invalidates a cleared name', async () => {
+    await fillDraft();
+    expect(configuration.value.name).toBe('  Gateway  ');
+    expect(configuration.canContinue).toBe(true);
+    act(() => configuration.value.actions.setNameDraft?.('  '));
+    expect(configuration.canContinue).toBe(false);
+    expect(mockCreateProvider).not.toHaveBeenCalled();
+  });
 
   it('finishes creating the provider when only its avatar fails to save', async () => {
     mockPersistAvatar.mockRejectedValue(new Error('copy failed'));

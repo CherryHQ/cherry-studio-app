@@ -18,6 +18,20 @@ export function imageMeasurementScript(id: number, layout: ExportImageLayout) {
         container.textContent=container.getAttribute('data-export-unavailable');
       }
     }));
+    var avatarUrls=new Map();
+    main.querySelectorAll('.message-avatar-image').forEach(function(node){
+      var match=/^url\\(["']?(data:image\\/[^"')]+)["']?\\)$/.exec(getComputedStyle(node).backgroundImage||'');
+      if(!match)return;
+      var nodes=avatarUrls.get(match[1]);
+      if(nodes)nodes.push(node);else avatarUrls.set(match[1],[node]);
+    });
+    await Promise.all(Array.from(avatarUrls.entries()).map(async function(entry){
+      try{
+        var probe=new Image();probe.src=entry[0];await probe.decode();
+      }catch(error){
+        entry[1].forEach(function(node){node.remove();});
+      }
+    }));
     main.querySelectorAll('[data-export-formula]').forEach(function(element){
       var math=element.querySelector('math');
       if(math&&(Math.max(math.getBoundingClientRect().width,math.scrollWidth)>element.parentElement.clientWidth${layout === 'pages' ? `||math.getBoundingClientRect().height>${IMAGE_PAGE_HEIGHT}` : ''})){
@@ -46,7 +60,7 @@ export function imageMeasurementScript(id: number, layout: ExportImageLayout) {
         Array.from(range.getClientRects()).forEach(function(rect){if(rect.width&&rect.height)ink.push(bounds(rect));});
       }
       // Keep the complete brand/QR footer on one page, including its padding and rule.
-      main.querySelectorAll('img,math,svg,tr,.code-block,.print-signature').forEach(function(element){
+      main.querySelectorAll('img,math,svg,tr,.code-block,.print-signature,.message-avatar').forEach(function(element){
         var rect=element.getBoundingClientRect();
         if(!rect.width||!rect.height)return;
         if(element.matches('tr,.code-block')){

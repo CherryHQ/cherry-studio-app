@@ -7,6 +7,7 @@ import type { CherryMessagePart } from '@/shared/data/types/message';
 import { FilePart } from '../FilePart';
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   BackgroundPressExclusion: (props: object) =>
     jest.requireActual('react').createElement('BackgroundPressExclusion', props),
 }));

@@ -1,10 +1,15 @@
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
-import { Button, ContentState, useToast } from '@cherrystudio/ui/components';
+import { Button, ContentState, useToast, Typography, Catalog } from '@cherrystudio/ui/components';
+import {
+  ContentStack,
+  Inline,
+  PageContainer,
+  PageFooter,
+  StateRegion,
+} from '@cherrystudio/ui/layout';
 import * as Clipboard from 'expo-clipboard';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { MarkdownText } from '@/frontend/components/MarkdownText';
@@ -12,7 +17,6 @@ import { useAgentTemplateCatalog } from '@/frontend/data/agentTemplates';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import type { AgentTemplate } from '@/shared/data/types/agentTemplate';
 
-import { MarketplaceIcon } from '../components/MarketplaceIcon';
 import { TEMPLATE_COLLECTION_TITLE_KEYS } from './templateCategories';
 
 /** One template's page: who it is, its complete instructions, and a single create action. */
@@ -34,7 +38,7 @@ export function AgentTemplateScreen() {
   return (
     <>
       <RouteHeader title={t('marketplace.templates.details')} />
-      <View className="flex-1 bg-background px-8 py-16">
+      <StateRegion placement="page">
         {isLoading || isFetching ? (
           <ContentState.Loading title={t('marketplace.templates.loading')} />
         ) : (
@@ -47,7 +51,7 @@ export function AgentTemplateScreen() {
             }
           />
         )}
-      </View>
+      </StateRegion>
     </>
   );
 }
@@ -57,7 +61,7 @@ function AgentTemplatePage({ language, template }: { language: string; template:
   const navigation = useNavigation();
   const router = useRouter();
   const { toast } = useToast();
-  const { bottom } = useSafeAreaInsets();
+
   const labels = template.categories.length
     ? template.categories.map((category) => t(TEMPLATE_COLLECTION_TITLE_KEYS[category]))
     : template.group;
@@ -99,58 +103,41 @@ function AgentTemplatePage({ language, template }: { language: string; template:
             : undefined
         }
       />
-      <View className="flex-1 bg-background">
-        <ScrollView
-          className="flex-1"
-          contentContainerClassName="gap-8 px-4 pt-6 pb-8"
-          contentInsetAdjustmentBehavior="never"
-          testID="template-details-content"
-        >
-          <View className="gap-4">
-            <View className="flex-row items-center gap-4">
-              <MarketplaceIcon
-                emoji={template.emoji}
-                kind="template"
-                name={template.name}
-                size="large"
-              />
-              <View className="min-w-0 flex-1 gap-1">
-                <Text
-                  accessibilityRole="header"
-                  className="text-2xl font-semibold text-foreground"
-                  selectable
-                >
+      <PageContainer flex gutter="none" surface="background">
+        <Catalog.Details testID="template-details-content">
+          <ContentStack gap="group">
+            <Inline gap="group">
+              <Catalog.Mark emoji={template.emoji} name={template.name} size="large" />
+              <ContentStack gap="tight" size="remaining">
+                <Typography.SectionTitle accessibilityRole="header" selectable>
                   {template.name}
-                </Text>
+                </Typography.SectionTitle>
                 {labels.length ? (
-                  <Text className="text-sm text-muted-foreground">{labels.join(' · ')}</Text>
+                  <Typography.Description>{labels.join(' · ')}</Typography.Description>
                 ) : null}
-              </View>
-            </View>
+              </ContentStack>
+            </Inline>
             {template.description ? (
-              <Text className="text-base text-muted-foreground" selectable>
+              <Typography.Body tone="muted" selectable>
                 {template.description}
-              </Text>
+              </Typography.Body>
             ) : null}
-          </View>
+          </ContentStack>
           {template.prompt ? (
-            <View className="gap-2">
-              <Text accessibilityRole="header" className="text-lg font-semibold text-foreground">
+            <ContentStack gap="compact">
+              <Typography.Heading accessibilityRole="header">
                 {t('agent.form.instructions')}
-              </Text>
+              </Typography.Heading>
               <MarkdownText markdown={template.prompt} />
-            </View>
+            </ContentStack>
           ) : null}
-        </ScrollView>
-        <View
-          className="border-t border-border-subtle px-4 pt-3"
-          style={{ paddingBottom: Math.max(bottom, 16) }}
-        >
-          <Button onPress={createFromTemplate} size="footer" testID="template-create">
+        </Catalog.Details>
+        <PageFooter divided>
+          <Button onPress={createFromTemplate} size="lg" testID="template-create">
             {t('marketplace.templates.create')}
           </Button>
-        </View>
-      </View>
+        </PageFooter>
+      </PageContainer>
     </>
   );
 }

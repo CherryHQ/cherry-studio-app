@@ -36,6 +36,8 @@ jest.mock('@cherrystudio/ui/components', () => {
     Item: (props: object) => createElement('SectionItem', props),
   });
   return {
+    MediaDetails: jest.requireActual('@cherrystudio/ui/components').MediaDetails,
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet: ({ children, footer, ...props }: { children?: unknown; footer?: unknown }) =>
       createElement('BottomSheet', { ...props, hasFooter: footer !== undefined }, children, footer),
     Button,

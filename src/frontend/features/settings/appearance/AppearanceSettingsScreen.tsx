@@ -1,27 +1,39 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import { OptionPickerBottomSheet, Section, useToast } from '@cherrystudio/ui/components';
+import {
+  OptionPickerBottomSheet,
+  Section,
+  useToast,
+  Typography,
+  ThemeChoices,
+  Glyph,
+} from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { normalizeFontSizeStep } from '@cherrystudio/ui/utils';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { usePreference } from '@/frontend/data/hooks';
+import { ThemeMode } from '@/shared/data/preference';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
 import { useSettingPreferences } from '../hooks/useSettingPreferences';
 import { FONT_SIZE_STEP_LABEL_KEYS } from '../utils/fontSizeOptions';
 import { AutoCollapseProcessSetting } from './components/AutoCollapseProcessSetting';
 import { EnterToSendSetting } from './components/EnterToSendSetting';
+import { HapticsSetting } from './components/HapticsSetting';
 import { MultiModelCardsSetting } from './components/MultiModelCardsSetting';
 import { SessionBranchTreeSetting } from './components/SessionBranchTreeSetting';
-import { ThemePreviewSelector } from './components/ThemePreviewSelector';
+
+const themeModes = [ThemeMode.system, ThemeMode.light, ThemeMode.dark] as const;
 
 export default function AppearanceSettingsScreen() {
   const { t } = useTranslation();
   const { toast } = useToast();
   const router = useRouter();
   const [isLanguagePickerOpen, setIsLanguagePickerOpen] = useState(false);
+  const [chatBackground] = usePreference('ui.chat.background');
+  const [sidebarBackground] = usePreference('ui.sidebar.background');
   const [fontSizeStep] = usePreference('ui.font_size_step');
   const [isKeepScreenOnEnabled, setIsKeepScreenOnEnabled] = usePreference(
     'app.keep_screen_on.enabled',
@@ -49,17 +61,45 @@ export default function AppearanceSettingsScreen() {
 
   return (
     <>
-      <SettingsScrollPage
-        contentClassName="gap-6"
-        headerProps={{ title: t('settings.general.title') }}
-      >
+      <SettingsScrollPage gap="section" headerProps={{ title: t('settings.general.title') }}>
         <Section title={t('settings.items.theme')}>
           <Section.Item testID="theme-preview-section-item">
-            <ThemePreviewSelector
-              onThemeChange={settingPreferences.theme.onValueChange}
-              selectedTheme={settingPreferences.theme.value}
+            <ThemeChoices
+              options={themeModes}
+              accessibilityLabel={t('settings.items.theme')}
+              labelFor={(mode) => t(`settings.options.theme.${mode}`)}
+              onValueChange={settingPreferences.theme.onValueChange}
+              value={settingPreferences.theme.value}
             />
           </Section.Item>
+          <Section.Item
+            label={t('settings.chatBackground.title')}
+            onPress={() => router.push('/settings/chat-background')}
+            showChevron
+            testID="settings-chat-background"
+            trailing={
+              <Typography.Description>
+                {chatBackground
+                  ? t('settings.chatBackground.custom')
+                  : t('settings.chatBackground.default')}
+              </Typography.Description>
+            }
+          />
+          <Section.Item
+            label={t('settings.sidebarBackground.title')}
+            onPress={() => router.push('/settings/sidebar-background')}
+            showChevron
+            testID="settings-sidebar-background"
+            trailing={
+              <Typography.Description>
+                {sidebarBackground?.followsChat
+                  ? t('settings.sidebarBackground.follow')
+                  : sidebarBackground?.photo
+                    ? t('settings.chatBackground.custom')
+                    : t('settings.chatBackground.default')}
+              </Typography.Description>
+            }
+          />
         </Section>
 
         <Section>
@@ -72,12 +112,12 @@ export default function AppearanceSettingsScreen() {
             label={t('settings.items.fontSize')}
             onPress={() => router.push('/settings/font-size')}
             trailing={
-              <View className="flex-row items-center gap-1">
-                <Text className="text-right text-base text-foreground">
+              <Inline gap="tight">
+                <Typography.Body align="right">
                   {t(FONT_SIZE_STEP_LABEL_KEYS[normalizedFontSizeStep])}
-                </Text>
-                <ChevronRightIcon className="size-5 text-muted-foreground" />
-              </View>
+                </Typography.Body>
+                <Glyph icon={ChevronRightIcon} size="control" tone="muted" />
+              </Inline>
             }
           />
         </Section>
@@ -90,6 +130,7 @@ export default function AppearanceSettingsScreen() {
             value={isWatermarkEnabled}
           />
           <EnterToSendSetting />
+          <HapticsSetting />
           <Section.SwitchItem
             label={t('settings.keepScreenOn.title')}
             onValueChange={changeKeepScreenOn}

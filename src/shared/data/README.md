@@ -7,14 +7,10 @@ deliberate omission, not a gap.
 
 ## Scope
 
-- `types`: entity and value types. Most are declared here (`Agent`, `AgentSession`, `FileEntry`,
-  `Painting`, web search, trace). Six — model, provider, message, uiParts, aiUsageRecord, mcpServer —
-  are one-line re-exports of declarations that stay in `@cherrystudio/universal/data/types` because
-  `packages/ai-runtime` imports them and a workspace package must not import app code. App code
-  imports every entity type from here regardless, so dissolving universal means pasting those
-  declarations into files that already exist at the right path. Re-exporting rather than copying
-  keeps one declaration: two copies of the same zod schema across the app/package boundary would
-  drift silently. See that package's `src/data/README.md` ledger.
+- `types`: entity and value types. App code imports every entity from this directory.
+  Some files re-export [transitional declarations](../../../packages/universal/src/data/README.md).
+  Keeping one declaration per schema lets its owner change without duplicating validation or
+  changing application imports.
 - `api`: endpoint DTO schemas, pagination shapes, data errors, and `ApiClient` — the
   platform-neutral resource interface shared by frontend endpoint hooks and the backend in-process
   `DataApiService` implementation.

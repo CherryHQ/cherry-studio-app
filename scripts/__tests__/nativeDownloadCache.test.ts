@@ -24,8 +24,8 @@ const PATCH_SPECS = [
     path: 'patches/react-native-quick-crypto@1.1.8.patch',
   },
   {
-    spec: 'react-native-enriched-markdown@1.1.1',
-    path: 'patches/react-native-enriched-markdown@1.1.1.patch',
+    spec: 'react-native-enriched-markdown@1.2.0',
+    path: 'patches/react-native-enriched-markdown@1.2.0.patch',
   },
 ];
 

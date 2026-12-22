@@ -9,8 +9,6 @@
  * access for the affected service this turn. Cancellation still propagates to the caller.
  */
 
-import type { WebSearchOutput } from '@cherrystudio/universal/ai/builtinTools';
-
 import { isAbortError, toWebSearchFailure } from '@/backend/services/webSearch/utils/errors';
 import type { WebSearchConfigErrorCode } from '@/backend/services/webSearch/WebSearchConfigError';
 import {
@@ -25,6 +23,7 @@ import type {
   WebSearchProviderId,
   WebSearchResponse,
 } from '@/shared/data/types/webSearch';
+import type { WebSearchOutput } from '@/shared/data/types/webToolOutput';
 
 import { type RuntimeToolResult, WEB_FAILURE_GROUP } from '../../runtime';
 import { citeId, newCitePrefix } from './citationIds';

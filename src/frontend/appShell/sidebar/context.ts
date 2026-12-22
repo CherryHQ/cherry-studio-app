@@ -21,7 +21,9 @@ export type SidebarActions = {
   openScheduledTasks: () => void;
   openSettings: () => void;
   /** Pushes a settings subpage without closing an overlay drawer so back returns to it. */
-  openSettingsSubpage: (target: '/settings/profile' | '/settings/usage') => void;
+  openSettingsSubpage: (
+    target: '/settings/profile' | '/settings/usage' | '/settings/about/feedback/new',
+  ) => void;
   openSearch?: () => void;
 };
 

@@ -1,33 +1,64 @@
-import { Button } from '@cherrystudio/ui/components';
-import { cn } from '@cherrystudio/ui/utils';
+import { Button, RecoveryNotice } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import type { Availability } from '@/frontend/appShell/conversation';
 
-const CONNECTION_MESSAGES: Partial<
-  Record<Extract<Availability, { state: 'disabled' }>['reason'], string>
-> = {
-  'no-location': 'settings.desktopConnection.error.no-location',
-  'discovery-unavailable': 'settings.desktopConnection.error.discovery-unavailable',
-  unreachable: 'settings.desktopConnection.error.unreachable',
-  'relay-sign-in-required': 'settings.desktopConnection.error.relay-sign-in-required',
-  'relay-entitlement-required': 'settings.desktopConnection.error.relay-entitlement-required',
-  'relay-region-mismatch': 'settings.desktopConnection.error.relay-region-mismatch',
-  'relay-unavailable': 'settings.desktopConnection.error.relay-unavailable',
+type DisabledReason = Extract<Availability, { state: 'disabled' }>['reason'];
+
+type DisabledReasonSpec = {
+  readonly messageKey: string;
+  readonly allowDeviceSettings?: true;
+  readonly allowReconnect?: true;
+  readonly allowRepair?: true;
 };
 
-const REPAIR_REASONS = new Set<Extract<Availability, { state: 'disabled' }>['reason']>([
-  'retired',
-  'needs-repair',
-  'not-authorized',
-]);
+const DISABLED_REASON_PRESENTATION: Readonly<Partial<Record<DisabledReason, DisabledReasonSpec>>> =
+  {
+    'no-location': {
+      messageKey: 'settings.desktopConnection.error.no-location',
+      allowDeviceSettings: true,
+    },
+    'discovery-unavailable': {
+      messageKey: 'settings.desktopConnection.error.discovery-unavailable',
+      allowDeviceSettings: true,
+    },
+    unreachable: {
+      messageKey: 'settings.desktopConnection.error.unreachable',
+      allowDeviceSettings: true,
+      allowReconnect: true,
+    },
+    'relay-sign-in-required': {
+      messageKey: 'settings.desktopConnection.error.relay-sign-in-required',
+      allowDeviceSettings: true,
+    },
+    'relay-entitlement-required': {
+      messageKey: 'settings.desktopConnection.error.relay-entitlement-required',
+      allowDeviceSettings: true,
+    },
+    'relay-region-mismatch': {
+      messageKey: 'settings.desktopConnection.error.relay-region-mismatch',
+      allowDeviceSettings: true,
+    },
+    'relay-unavailable': {
+      messageKey: 'settings.desktopConnection.error.relay-unavailable',
+      allowDeviceSettings: true,
+    },
+    retired: { messageKey: 'remoteAgent.pairAgain', allowRepair: true },
+    'needs-repair': { messageKey: 'remoteAgent.pairAgain', allowRepair: true },
+    'not-authorized': { messageKey: 'remoteAgent.pairAgain', allowRepair: true },
+    disconnected: { messageKey: 'remoteAgent.disconnected', allowReconnect: true },
+    offline: {
+      messageKey: 'remoteAgent.disconnected',
+      allowDeviceSettings: true,
+      allowReconnect: true,
+    },
+    'upgrade-required': { messageKey: 'remoteAgent.upgradeRequired' },
+    synchronizing: { messageKey: 'remoteAgent.connecting' },
+  };
 
-const RECONNECT_REASONS = new Set<Extract<Availability, { state: 'disabled' }>['reason']>([
-  'disconnected',
-  'offline',
-  'unreachable',
-]);
+function getDisabledReasonSpec(reason: DisabledReason): DisabledReasonSpec {
+  return DISABLED_REASON_PRESENTATION[reason] ?? { messageKey: 'remoteAgent.disconnected' };
+}
 
 export function resolveConversationStatusActions(
   availability: Availability,
@@ -40,33 +71,31 @@ export function resolveConversationStatusActions(
   if (availability.state === 'enabled') {
     return { showOpenDeviceSettings: false, showReconnect: false, showRepair: false };
   }
-  const connectionMessage = CONNECTION_MESSAGES[availability.reason];
+  const spec = getDisabledReasonSpec(availability.reason);
   return {
-    showOpenDeviceSettings: Boolean(
-      callbacks.hasOpenDeviceSettings && (connectionMessage || availability.reason === 'offline'),
-    ),
-    showReconnect: callbacks.hasReconnect && RECONNECT_REASONS.has(availability.reason),
-    showRepair: REPAIR_REASONS.has(availability.reason),
+    showOpenDeviceSettings: Boolean(callbacks.hasOpenDeviceSettings && spec.allowDeviceSettings),
+    showReconnect: Boolean(callbacks.hasReconnect && spec.allowReconnect),
+    showRepair: Boolean(spec.allowRepair),
   };
 }
 
 /** Source presentation only; action admission is checked by each bound action. */
 export function ConversationStatus({
   availability,
-  className,
+  placement,
   onRepair,
   onOpenDeviceSettings,
   onReconnect,
 }: {
   availability: Availability;
-  className?: string;
+  placement?: 'drawer' | 'page';
   onRepair(): void;
   onOpenDeviceSettings?: () => void;
   onReconnect?: () => void;
 }) {
   const { t } = useTranslation();
   if (availability.state === 'enabled') return null;
-  const connectionMessage = CONNECTION_MESSAGES[availability.reason];
+  const spec = getDisabledReasonSpec(availability.reason);
   const { showOpenDeviceSettings, showReconnect, showRepair } = resolveConversationStatusActions(
     availability,
     {
@@ -76,43 +105,33 @@ export function ConversationStatus({
   );
   const hasActions = showRepair || showReconnect || showOpenDeviceSettings;
   return (
-    <View
-      className={cn(
-        'flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1 px-4 py-2',
-        className,
-      )}
-    >
-      <Text className="min-w-0 flex-1 text-sm text-muted-foreground" numberOfLines={2}>
-        {t(
-          connectionMessage ??
-            (showRepair
-              ? 'remoteAgent.pairAgain'
-              : availability.reason === 'upgrade-required'
-                ? 'remoteAgent.upgradeRequired'
-                : availability.reason === 'synchronizing'
-                  ? 'remoteAgent.connecting'
-                  : 'remoteAgent.disconnected'),
-        )}
-      </Text>
-      {hasActions ? (
-        <View className="max-w-full shrink-0 flex-row flex-wrap items-center gap-1">
-          {showRepair ? (
-            <Button size="sm" variant="ghost" onPress={onRepair}>
-              <Button.Label numberOfLines={1}>{t('remoteAgent.repair')}</Button.Label>
-            </Button>
-          ) : null}
-          {showReconnect && onReconnect ? (
-            <Button size="sm" variant="ghost" onPress={onReconnect}>
-              <Button.Label numberOfLines={1}>{t('remoteAgent.reconnect')}</Button.Label>
-            </Button>
-          ) : null}
-          {showOpenDeviceSettings && onOpenDeviceSettings ? (
-            <Button size="sm" variant="ghost" onPress={onOpenDeviceSettings}>
-              <Button.Label numberOfLines={1}>{t('settings.deviceConnections.title')}</Button.Label>
-            </Button>
-          ) : null}
-        </View>
-      ) : null}
-    </View>
+    <RecoveryNotice
+      variant="actions"
+      placement={placement}
+      message={t(spec.messageKey)}
+      actions={
+        hasActions ? (
+          <>
+            {showRepair ? (
+              <Button size="sm" variant="ghost" onPress={onRepair}>
+                <Button.Label numberOfLines={1}>{t('remoteAgent.repair')}</Button.Label>
+              </Button>
+            ) : null}
+            {showReconnect && onReconnect ? (
+              <Button size="sm" variant="ghost" onPress={onReconnect}>
+                <Button.Label numberOfLines={1}>{t('remoteAgent.reconnect')}</Button.Label>
+              </Button>
+            ) : null}
+            {showOpenDeviceSettings && onOpenDeviceSettings ? (
+              <Button size="sm" variant="ghost" onPress={onOpenDeviceSettings}>
+                <Button.Label numberOfLines={1}>
+                  {t('settings.deviceConnections.title')}
+                </Button.Label>
+              </Button>
+            ) : null}
+          </>
+        ) : null
+      }
+    />
   );
 }

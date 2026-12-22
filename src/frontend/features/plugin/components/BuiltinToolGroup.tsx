@@ -1,3 +1,4 @@
+import { Section } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
@@ -5,7 +6,6 @@ import { PluginIcon } from '@/frontend/components/PluginIcon';
 import { usePreference } from '@/frontend/data/hooks';
 
 import { BUILTIN_TOOL_IDS, BUILTIN_TOOLS, getWebSearchProviderDisplayName } from '../builtinTool';
-import { PluginGroup } from './PluginGroup';
 import { PluginRow } from './PluginRow';
 
 /** Application-owned tools; each row names the provider currently serving it. */
@@ -17,7 +17,7 @@ export function BuiltinToolGroup() {
   const providerIds = { fetchUrls: fetchUrlsProviderId, webSearch: webSearchProviderId };
 
   return (
-    <PluginGroup testID="plugins-builtin-tools" title={t('plugins.builtinTools.title')}>
+    <Section testID="plugins-builtin-tools">
       {BUILTIN_TOOL_IDS.map((toolId) => {
         const tool = BUILTIN_TOOLS[toolId];
         if (toolId === 'documentParser' || toolId === 'ocr')
@@ -37,7 +37,7 @@ export function BuiltinToolGroup() {
           />
         );
       })}
-    </PluginGroup>
+    </Section>
   );
 }
 

@@ -26,7 +26,7 @@ import {
   configOrigin,
   ConfigServiceHttpsEndpointSchema,
 } from '@/backend/services/region/configServiceResolve';
-import { nativeCallbackUrl, randomOauthValue } from '@/backend/utils/oauth';
+import { createPkceChallenge, nativeCallbackUrl, randomOauthValue } from '@/backend/utils/oauth';
 import { openAuthBrowserSession } from '@/frontend/utils/openExternalUrl';
 import { AccountError, type AccountSessionContext } from '@/shared/contracts/account';
 import { getActiveProfile } from '@/shared/data/activeProfile';
@@ -114,6 +114,7 @@ function createAccount(): AccountRuntime {
     },
     privateSsoCallback: nativeCallbackUrl('auth/private-callback'),
     createSsoState: randomOauthValue,
+    createPkceChallenge,
     reload: () => reloadAppAsync('Switch data profile'),
   });
   setDiagnosticAccountReader(() => {

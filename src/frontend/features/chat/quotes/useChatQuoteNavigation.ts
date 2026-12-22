@@ -1,8 +1,8 @@
+import { feedbackDuration, useTransientValue } from '@cherrystudio/ui/utils';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 import type { MessageListHandle } from '@/frontend/components/Message';
 import { useApiClient } from '@/frontend/data';
-import { useTransientValue } from '@/frontend/hooks/useTransientValue';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 
 import { useAgentChatClient } from '../runtime/ChatProvider';
@@ -40,7 +40,7 @@ export function useChatQuoteNavigation(sessionId?: string, routeRequestId?: stri
     value: highlight,
     show: showHighlight,
     clear: clearHighlight,
-  } = useTransientValue<string>(1_200, scopeKey);
+  } = useTransientValue<string>(feedbackDuration.highlighted, scopeKey);
   const cancelWork = useCallback(() => {
     pending.current?.controller.abort();
     pending.current?.resolve({ state: 'cancelled' });

@@ -8,7 +8,6 @@
  */
 
 import type { CanonicalParamKey, ParamValues } from '@cherrystudio/provider-registry';
-import type { GenerateImageOutput } from '@cherrystudio/universal/ai/builtinTools';
 import { ZodError } from 'zod';
 
 import type { AiService, AiUsageAttribution } from '@/backend/ai/AiService';
@@ -91,7 +90,9 @@ export function isPaintingError(result: PaintingResult): result is PaintingError
 }
 
 /** Model-facing projection of a successful generation: refs, never bytes. */
-export function toGenerateImageOutput(entries: readonly FileEntry[]): GenerateImageOutput {
+export function toGenerateImageOutput(
+  entries: readonly FileEntry[],
+): { id: string; name: string }[] {
   return entries.map((entry) => ({ id: entry.id, name: entry.filename }));
 }
 

@@ -37,44 +37,22 @@ Application capability adapters
 The Agent Client never imports the Runtime contract. The Host is the only adapter that depends on
 both sides.
 
-## PC Agent Controller Boundary
+## Desktop conversations
 
-The PC mobile experience controls a PC-hosted Agent; it does not move that Agent's conversation
-Runtime onto mobile:
+The desktop owns its Agents, Sessions, execution, approvals and persistence. On mobile,
+[conversation source selection](../../../src/frontend/appShell/conversation/createConversationSources.ts)
+opens the desktop through `Backend.remoteAgent`. The
+[remote conversation adapter](../../../src/frontend/appShell/conversation/remote/createRemoteConversationSource.ts)
+presents that source to the same chat and sidebar consumers as local conversations.
 
-```text
-Agent Client
-    ↕ Agent Protocol values
-Mobile PC Agent Adapter
-    ↕ transport-specific connection
-PC Agent Runtime / Host
-    ├─ authoritative conversation and Session state
-    ├─ execution, tools, approvals, and background tasks
-    └─ persistence
-```
-
-The PC owns the Agent, Session, conversation, execution, tool, approval, task, and persistence state.
-Mobile consumes normalized events, renders a temporary application projection, and sends user
-intent such as messages, cancellation, and approval decisions. Independent background-task control awaits PC support. It does not run
-the PC Agent or copy the PC Runtime into the Mobile Agent Host.
-
-The adapter maps the PC's native snapshots, events, resources, and errors into the application-facing
-Agent Protocol and maps mobile commands back to PC operations. It separately owns transport,
-authentication, ordering, reconnection, and compatibility with PC wire versions. The current adapter
-uses the encrypted Cherry Remote v1 WebSocket and re-queries snapshots/history; PC has no event replay.
-The PC implementation is not required to implement the local TypeScript `AgentProtocol` interface
-or expose the local `AgentRuntime` contract.
-
-Version 1 remains local-only. The application-level extension is specified in
-[Agent Protocol](./agent-protocol.md#pc-agent-controller-extension); the implemented subset, transport
-ownership, and PC follow-ups are in [PC Agent Controller](./pc-agent-controller.md). See
-[Backend AI Target Architecture](../ai/target-architecture.md#pc-agent-controller-boundary).
+See [Remote Access](../remote-access/README.md#ownership) for connection and recovery ownership,
+[Controller migration](./pc-agent-controller.md) for the retired prototype and
+[Agent Protocol](./agent-protocol.md#desktop-design-goals) for broader design goals.
 
 ## Current Contract
 
 - Execution target is always `local`; there is no local engine registry or persisted Runtime
-  choice. The PC Agent Controller is not a second local Runtime or a current execution
-  target.
+  choice. Desktop conversations use their own source outside the local Runtime.
 - One Session permits at most one active turn and a native follow-up queue; different Sessions may
   run concurrently. Busy submissions must retain the active model/options/tools configuration.
 - Cherry SQLite is the complete settled local record; Pi preserves unfinished execution until

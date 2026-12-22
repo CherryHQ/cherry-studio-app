@@ -1,8 +1,8 @@
-import { Button, Input } from '@cherrystudio/ui/components';
+import { Button, Input, Typography } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import * as Clipboard from 'expo-clipboard';
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import type { ApiKeyEntry } from '@/shared/data/types/provider';
 
@@ -73,9 +73,9 @@ export function FirstApiKeyField({
   }, [clipboardCandidate, submitKey]);
 
   return (
-    <View className="gap-2">
-      <View className="flex-row items-center gap-2">
-        <View className="min-w-0 flex-1">
+    <ContentStack gap="compact">
+      <Inline gap="compact">
+        <ContentStack size="remaining">
           <Input
             accessibilityLabel={t('settings.provider.apiService.apiKey')}
             disabled={disabled}
@@ -97,7 +97,7 @@ export function FirstApiKeyField({
               show: t('settings.provider.apiService.showApiKeys'),
             }}
           />
-        </View>
+        </ContentStack>
         <Button
           disabled={disabled || !trimmedKey || Boolean(error)}
           onPress={() => submitKey(key)}
@@ -106,23 +106,23 @@ export function FirstApiKeyField({
         >
           {t('common.add')}
         </Button>
-      </View>
+      </Inline>
       {clipboardSuggestion && clipboardCandidate && !trimmedKey ? (
-        <View className="flex-row items-center">
+        <Inline>
           <Button
             disabled={disabled}
             onPress={handlePasteCandidate}
             size="xs"
             testID={clipboardSuggestion.testID}
-            variant="tonal"
+            variant="secondary"
           >
             {t('settings.provider.detail.pasteFromClipboard')}
           </Button>
-        </View>
+        </Inline>
       ) : null}
       {error ? (
-        <Text className="text-sm text-destructive">{t(API_KEY_ERROR_LABELS[error])}</Text>
+        <Typography.Compact tone="destructive">{t(API_KEY_ERROR_LABELS[error])}</Typography.Compact>
       ) : null}
-    </View>
+    </ContentStack>
   );
 }

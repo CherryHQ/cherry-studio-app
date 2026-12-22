@@ -18,7 +18,6 @@ export const CreationAnnotationSchema = z.strictObject({
   x: z.number(),
   y: z.number(),
 });
-export type CreationAnnotation = z.infer<typeof CreationAnnotationSchema>;
 
 export const CreationAnnotationSnapshotSchema = z.strictObject({
   generalDraft: z.string(),
@@ -87,6 +86,3 @@ export type UpdatePaintingBoardDto = {
   focusPaintingId?: string | null;
   title?: string;
 };
-
-export const paintingFileRoles = ['input', 'output'] as const;
-export type PaintingFileRole = (typeof paintingFileRoles)[number];

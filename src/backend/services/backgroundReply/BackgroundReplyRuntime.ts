@@ -305,7 +305,7 @@ export class BackgroundReplyRuntime extends BaseService implements BackgroundRep
   private clearTurn(key: string): void {
     const deepLinkUrl = sessionTaskUrl(key);
     // A settled surface outlives its turn: a deleted Session must not leave one.
-    this.activities.dismissTask(deepLinkUrl);
+    void this.activities.dismissTask(deepLinkUrl);
     // A delivered completion notice is retired with its destination.
     this.environment.replyNotifications?.dismissDestination(deepLinkUrl);
     const record = this.turns.get(key);
@@ -531,7 +531,7 @@ export class BackgroundReplyRuntime extends BaseService implements BackgroundRep
   private beginReplyDestination(record: TurnRecord): void {
     const notifications = this.environment.replyNotifications;
     notifications?.dismissDestination(record.deepLinkUrl);
-    notifications?.requestPermissionOnce();
+    void notifications?.requestPermissionOnce(() => !this.disposed && this.turns.size > 0);
   }
 
   private async notifyReplyFinished(

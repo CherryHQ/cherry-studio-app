@@ -4,6 +4,7 @@ import path from 'node:path';
 import enUS from '@/frontend/i18n/locales/en-us.json';
 import { NAVIGATION_PINNABLE_TAB_IDS } from '@/shared/data/preference/preferenceSchema';
 
+import { MORE_MODULE_IDS } from '../dockTabs';
 import {
   getNavHref,
   getNavStackRoute,
@@ -21,6 +22,8 @@ describe('NAV_ROUTE_MANIFEST contract', () => {
   it('covers chat, more, settings, and every pinnable module with unique stack routes and hrefs', () => {
     const expectedIds = new Set(['chat', ...NAVIGATION_PINNABLE_TAB_IDS, 'more', 'settings']);
     expect(new Set(NAV_DESTINATION_IDS)).toEqual(expectedIds);
+    expect(new Set(MORE_MODULE_IDS).size).toBe(MORE_MODULE_IDS.length);
+    expect(new Set(['agents', ...MORE_MODULE_IDS])).toEqual(new Set(NAVIGATION_PINNABLE_TAB_IDS));
 
     const stackRoutes = NAV_DESTINATION_IDS.map((id) => getNavStackRoute(id));
     const hrefs = NAV_DESTINATION_IDS.map((id) => getNavHref(id));

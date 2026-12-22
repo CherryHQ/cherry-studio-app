@@ -1,8 +1,7 @@
-import { ActionMenu, type MenuItem } from '@cherrystudio/ui/components';
+import { ActionMenu, type MenuItem, AvatarTrigger } from '@cherrystudio/ui/components';
 import * as ImagePicker from 'expo-image-picker';
 import { type ReactElement, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { useCameraAccess } from '@/frontend/hooks/useCameraAccess';
 
@@ -96,17 +95,16 @@ export function AvatarImagePicker({
 
   return (
     <ActionMenu items={menuItems}>
-      <View
+      <AvatarTrigger.Target
         accessibilityLabel={accessibilityLabel}
-        accessibilityRole="button"
         onStartShouldSetResponderCapture={() => {
           onBeforeOpen?.();
           return false;
         }}
-        style={size === undefined ? undefined : { height: size, width: size }}
+        size={size}
       >
         {children}
-      </View>
+      </AvatarTrigger.Target>
     </ActionMenu>
   );
 }

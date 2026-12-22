@@ -6,6 +6,17 @@ history, message rows and parts, viewport following, and scroll restoration.
 
 ## Public Interface
 
+- `Message/agentParts` projects persisted Agent parts and their source IDs into the same
+  display slots for chat, citations and export.
+- `Message/interactive` validates inline answers. The shared `cardComponents` schemas declare
+  positional parameters and text projections. They drive the model signatures, validator
+  and typed native renderer map. The conversation host owns files, citations and actions.
+- `Message/interactive/text` reads answer blocks for copy, quote and export. It uses the
+  same session, message, answer slot, block and source as the renderer. The memory cache
+  retains edits and merged revisions for up to 64 blocks across remounts. Eviction or
+  restart discards edits. The original message supplies defaults and stays unchanged.
+  Copy and export never execute tools or include private text drafts.
+
 - `MessageList` renders a virtualized history from `MessageListItem` values and delegates
   every row to the feature-owned `renderMessage` function.
 - `useMessageListDisclosureToggle` leaves live-edge following before a reader changes inline
@@ -41,7 +52,7 @@ history, message rows and parts, viewport following, and scroll restoration.
   It returns all normalized parts and the answer's text parts with their original indices.
 - `UserMessage` owns standard user content, including managed attachments and the text bubble.
   Its attachment slot accepts source-owned cards without a layout wrapper. Both local and remote
-  cards pass through `UserMessageAttachments`, which owns right alignment, wrapping, spacing, and
+  cards pass through `MessageBubble`, which owns right alignment, wrapping, spacing, and
   gesture exclusion above the bubble. Local cards draw a scanned PDF's recognition progress, and
   a line under them lists what the model did not receive (unrecognized pages, truncation) from the
   attachment reports. A pending reply's `inputFileEntryIds` lets it name that wait.
@@ -82,7 +93,7 @@ renders the *call*, never the artifact, or the same file appears twice.
 
 `MessageParts` renders managed assistant outputs through `GeneratedFileStrip`. Images stay in the
 body in transcript order, so an image produced by a tool appears before its following explanation.
-Other files collect after the answer. `UserMessage` separately uses `UserMessageAttachments` for input
+Other files collect after the answer. `UserMessage` separately uses `MessageBubble` for input
 attachments above its bubble. Two rules hold the assistant-result shape:
 
 - **Images are visible results.** They appear as soon as their file parts arrive and retain their
@@ -420,8 +431,11 @@ device acceptance; mocked gesture callbacks cannot establish their timing or nat
 
 ## Organization
 
-- `MessageList.tsx` is the wiring layer. `list/` owns its layout policy, viewport controller, semantic
-  scroll memory, role-level row frame, interaction boundary, and dev-only instrumentation.
+- `MessageList.tsx` supplies typed rows, the shared cache adapter, content providers and identity
+  rules to `TranscriptList`. The application chooses the row key, checks revisions and isolates
+  render failures. CherryUI measures the viewport, restores a message ID and offset, coordinates
+  keyboard and drag interaction, and keeps live content in view while following.
+- `list/` owns role classification, branch grouping, anchor eligibility and per-row error recovery.
 - `rows/` owns the intrinsic user and assistant presentation inside the list-owned row frame.
 - `parts/` owns ordered part composition and adapts Cherry message schema parts into CherryUI
   primitives. `parts/tools/` owns tool dispatch and tool-specific adapters;
@@ -436,9 +450,11 @@ callers use the public entries above.
 
 Message rows do not translate independently from the list: send positioning is one controller-owned
 scroll, which avoids a second animation writing geometry during layout. Scroll-button visibility
-uses the shared CherryUI motion vocabulary. Pending assistant and reasoning rows consume
-`PrismSweep` from the Cherry UI loading family. Running tool, tool-group, and reasoning rows sweep
-their label with the shared `ShimmerText` highlight instead of pulsing row opacity.
+uses the shared CherryUI motion vocabulary. While a reply has no visible content,
+`MessagePart.Pending` shows three dots and can name ongoing attachment recognition. The dots stay
+still in the background and with Reduce Motion. Running tool and tool-group rows use the shared
+`ShimmerText` highlight on their titles. `ReasoningPart` uses the same tool-group treatment while
+reasoning streams.
 File-input generation uses a static title while its adjacent content updates; the title resumes
 the normal running animation during tool execution.
 

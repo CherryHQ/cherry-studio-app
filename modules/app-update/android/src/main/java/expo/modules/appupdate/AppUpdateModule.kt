@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import androidx.core.content.FileProvider
 import com.google.android.play.core.appupdate.AppUpdateManagerFactory
 import com.google.android.play.core.install.model.UpdateAvailability
@@ -54,8 +55,13 @@ class AppUpdateModule : Module() {
         "permissionRequired"
       } else {
         val file = File(context.cacheDir, "app-updates/update.apk")
-        if (runCatching { validateApk(file) }.isFailure) {
-          "invalidPackage"
+        val failure = runCatching { validateApk(file) }.getOrElse { error ->
+          Log.w("AppUpdate", "APK validation failed unexpectedly: ${error.javaClass.simpleName}")
+          ApkValidationFailure.INVALID_PACKAGE
+        }
+        if (failure != null) {
+          Log.w("AppUpdate", "APK validation failed: ${failure.detail}")
+          failure.code
         } else {
           val uri = FileProvider.getUriForFile(context, "${context.packageName}.app-update", file)
           val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -122,16 +128,31 @@ class AppUpdateModule : Module() {
     return JSONObject(headers).optString("expo-channel-name")
   }
 
-  private fun validateApk(file: File) {
-    check(file.isFile && file.canonicalFile == File(context.cacheDir.canonicalFile, "app-updates/update.apk")) {
-      "The downloaded APK is unavailable"
+  private enum class ApkValidationFailure(val code: String, val detail: String) {
+    MISSING_PACKAGE("missingPackage", "missing_or_evicted_file"),
+    INVALID_PACKAGE("invalidPackage", "unreadable_archive"),
+    PACKAGE_MISMATCH("incompatiblePackage", "package_name_mismatch"),
+    VERSION_NOT_NEWER("incompatiblePackage", "version_code_not_newer"),
+    SIGNATURE_MISMATCH("incompatiblePackage", "signing_certificate_mismatch"),
+  }
+
+  private fun validateApk(file: File): ApkValidationFailure? {
+    if (!file.isFile || file.canonicalFile != File(context.cacheDir.canonicalFile, "app-updates/update.apk")) {
+      return ApkValidationFailure.MISSING_PACKAGE
     }
     val verifier = ApkSignatureVerifier(context.packageManager)
     val installed = verifier.getInstalledPackage(context.packageName)
-    val archive = requireNotNull(verifier.getArchivePackage(file.path)) { "Invalid APK" }
-    check(archive.packageName == context.packageName) { "APK package does not match" }
-    check(versionCode(archive) > versionCode(installed)) { "APK is not a newer build" }
-    verifier.requireMatchingSigners(installed, archive)
+    val archive = verifier.getArchivePackage(file.path) ?: return ApkValidationFailure.INVALID_PACKAGE
+    if (archive.packageName != context.packageName) {
+      return ApkValidationFailure.PACKAGE_MISMATCH
+    }
+    if (versionCode(archive) <= versionCode(installed)) {
+      return ApkValidationFailure.VERSION_NOT_NEWER
+    }
+    if (!verifier.hasMatchingSigners(installed, archive)) {
+      return ApkValidationFailure.SIGNATURE_MISMATCH
+    }
+    return null
   }
 
   @Suppress("DEPRECATION")

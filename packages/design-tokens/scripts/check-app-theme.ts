@@ -40,20 +40,26 @@ const colorLiteralAllowlist: Record<string, string> = {
   'packages/ui/src/scripts/generate-icons.ts': 'build script, outside the render tree',
   'src/backend/services/backgroundActivity/AndroidBackgroundActivityRuntime.ts':
     'outside the render tree: Android notification badge colour, mirrors BackgroundExecution.kt',
-  'src/frontend/components/Avatar/utils/brandAvatarStyles.ts':
-    'upstream of the tokens: picks ink by luminance, its output is the colour decision',
-  'src/frontend/features/onboarding/components/LogoDraw/utils/logoPalette.ts':
-    'artwork: the logo colours encode relationships with each other, not roles',
+  'packages/ui/src/components/first-use/mark/logo-palette.ts':
+    'artwork: keep the fixed welcome mark colors aligned with the supplied vector',
+  'packages/ui/src/components/avatar/cherry-ip-avatar.tsx':
+    'artwork: celebratory star accent gold (#FFB62E) from the Cherry IP vector spec',
+  'packages/ui/src/components/image-editor/annotations/annotation-palette.ts':
+    'artwork: fixed high-contrast 4-color annotation ink palette and mosaic fallback baked into exported user photos',
 };
 
 const forbiddenPatterns = [
   /\b(?:bg|border|text)-accent(?:[/'"\s]|$)/,
-  // `muted` alone is HeroUI's secondary-text role; only `muted-foreground` is a
-  // Cherry utility. The lookahead lets the latter through.
+  // CherryUI standardizes on `secondary` (fill) and `muted-foreground` (secondary text);
+  // bare `muted` is not exposed as a Cherry utility. The lookahead lets `muted-foreground` through.
   /\b(?:bg|border|text)-muted(?![a-z-])/,
   /accent-muted(?!-foreground)/,
   /foreground-(?:secondary|muted)/,
-  /import\s*\{[^}]*\buseThemeColor\b[^}]*\}\s*from\s*['"]heroui-native\/hooks['"]/s,
+  /\b(?:bg|border)-field(?![a-z-])/,
+  /\btext-field-foreground\b/,
+  /\b(?:bg|border|text)-(?:default|surface|overlay|segment|danger|separator)\b/,
+  /\bopacity-disabled\b/,
+  /from\s+['"]heroui-native(?:\/[^'"]*)?['"]/,
 ];
 
 const colorLiteralPattern = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|color-mix)\(/;
@@ -84,13 +90,32 @@ function stripComments(source: string): string {
 }
 
 async function main() {
+  const targets = process.argv.slice(2);
+  const files = targets.length
+    ? targets.map((file) => path.resolve(repoRoot, file))
+    : (
+        await Promise.all(
+          themeConsumerRoots.map((root) => listTypeScriptFiles(path.join(repoRoot, root))),
+        )
+      ).flat();
   const retiredViolations: string[] = [];
-  for (const root of themeConsumerRoots) {
-    for (const file of await listTypeScriptFiles(path.join(repoRoot, root))) {
-      const source = await readFile(file, 'utf8');
-      if (forbiddenPatterns.some((pattern) => pattern.test(source))) {
-        retiredViolations.push(path.relative(repoRoot, file));
-      }
+  const literalViolations: string[] = [];
+  const usedExemptions = new Set<string>();
+  for (const file of files) {
+    const relativePath = path.relative(repoRoot, file).split(path.sep).join('/');
+    const source = await readFile(file, 'utf8');
+    if (forbiddenPatterns.some((pattern) => pattern.test(source)))
+      retiredViolations.push(relativePath);
+    if (
+      isTestFile(relativePath) ||
+      !colorLiteralRoots.some((root) => relativePath.startsWith(root + '/'))
+    )
+      continue;
+    if (!colorLiteralPattern.test(stripComments(source))) continue;
+    if (relativePath in colorLiteralAllowlist) {
+      usedExemptions.add(relativePath);
+    } else {
+      literalViolations.push(relativePath);
     }
   }
   if (retiredViolations.length > 0) {
@@ -98,54 +123,18 @@ async function main() {
       `[design-tokens] app source uses retired theme utilities:\n${retiredViolations.join('\n')}`,
     );
   }
-
-  const literalViolations: string[] = [];
-  const usedExemptions = new Set<string>();
-  for (const root of colorLiteralRoots) {
-    for (const file of await listTypeScriptFiles(path.join(repoRoot, root))) {
-      const relativePath = path.relative(repoRoot, file);
-      if (isTestFile(relativePath)) continue;
-      const source = stripComments(await readFile(file, 'utf8'));
-      if (!colorLiteralPattern.test(source)) continue;
-      if (relativePath in colorLiteralAllowlist) {
-        usedExemptions.add(relativePath);
-      } else {
-        literalViolations.push(relativePath);
-      }
-    }
-  }
   if (literalViolations.length > 0) {
     throw new Error(
       `[design-tokens] colour literals outside the token contract (fix, or register a DESIGN.md exemption in check-app-theme.ts):\n${literalViolations.join('\n')}`,
     );
   }
   const staleExemptions = Object.keys(colorLiteralAllowlist).filter(
-    (file) => !usedExemptions.has(file),
+    (file) =>
+      (!targets.length || files.includes(path.join(repoRoot, file))) && !usedExemptions.has(file),
   );
   if (staleExemptions.length > 0) {
     throw new Error(
       `[design-tokens] colour-literal allowlist entries no longer match anything:\n${staleExemptions.join('\n')}`,
-    );
-  }
-
-  const globalCss = await readFile(path.join(repoRoot, 'src/frontend/styles/global.css'), 'utf8');
-  if (!globalCss.includes('@theme static {')) {
-    throw new Error('[design-tokens] HeroUI host colors must be statically available to JS');
-  }
-  for (const declaration of [
-    '--color-accent: var(--primary);',
-    '--color-accent-foreground: var(--primary-foreground);',
-    '--color-muted: var(--muted-foreground);',
-  ]) {
-    if (!globalCss.includes(declaration)) {
-      throw new Error(`[design-tokens] missing HeroUI host mapping: ${declaration}`);
-    }
-  }
-
-  const workspace = await readFile(path.join(repoRoot, 'pnpm-workspace.yaml'), 'utf8');
-  if (/heroui-native@[^:]+:\s+patches\//.test(workspace)) {
-    throw new Error(
-      '[design-tokens] HeroUI must be adapted by the app host, not a dependency patch',
     );
   }
 

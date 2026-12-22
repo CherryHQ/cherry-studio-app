@@ -1,12 +1,11 @@
 # Page Layout
 
-The app shell owns screen-level width constraints and horizontal safe areas. `FormContentFrame`
-limits forms and management pages and `ReadingContentFrame` limits conversations and their
-composers, both to 720 logical points. Both fill smaller parent regions and retain the same component tree
-while the window changes size. Existing headers, scroll views, and composers keep top, bottom, and
-keyboard inset ownership.
+CherryUI's `ReadingFrame` constrains forms, management pages and conversations to a safe
+720-point column. The host chooses which screens use it and supplies the native header height
+to `KeyboardForm` through `FormPage`. Pages supply content and actions. The keyboard-aware layout
+owns scrolling and applies the bottom safe area once, either to content or to its fixed footer.
 
-`useIsFormContentConstrained` shares the form-width threshold with navigation and search adapters.
+`useReadingWidthConstrained` shares the form-width threshold with navigation and search adapters.
 It compares the current window width, minus horizontal safe areas, with the same 720-point limit.
 On wider iOS windows, search lives inside the content column and the Agent list uses an opaque
 header so the native stack reserves space above that row.
@@ -17,7 +16,7 @@ full-screen media own their available region rather than using a reading-width c
 
 `useWindowClass` resolves the window to `compact` or `wide`. It subtracts the left and right safe
 areas independently and divides by the rendered text scale, so larger text reaches the compact class
-sooner. The threshold comes from the readable region widths in `windowClass.ts`: a 360-point
+sooner. The threshold comes from the readable region widths in `packages/ui/src/layout/window-class.ts`: a 360-point
 secondary column beside a 440-point conversation needs 800 points. The sidebar is 280 points wide;
 its search column uses `resolveFilePaneWidth` to take 43% of the available width, kept between
 360 and 520 points. Layout owners read the class; pages and components never branch on

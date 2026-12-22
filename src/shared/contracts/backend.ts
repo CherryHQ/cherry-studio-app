@@ -1,5 +1,6 @@
 import type { AccountModule } from './account';
 import type { AgentProtocol } from './agent';
+import type { AgentAutoConfigureModule } from './agentAutoConfigure';
 import type { AgentTemplatesModule } from './agentTemplates';
 import type { AppUpdateModule } from './appUpdate';
 import type { BackgroundExecutionModule } from './backgroundExecution';
@@ -20,6 +21,7 @@ import type { ProvidersModule } from './providers';
 import type { RemoteAgentModule } from './remoteAgent';
 import type { SkillsModule } from './skills';
 import type { SshModule } from './ssh';
+import type { StorageModule } from './storage';
 import type { SystemEntryModule } from './systemEntry';
 import type { TeamAgentModule } from './teamAgent';
 import type { TranslationModule } from './translation';
@@ -38,6 +40,7 @@ export interface Backend {
   readonly deepseekImport: DeepseekImportModule;
   readonly systemEntry: SystemEntryModule;
   readonly agent: AgentProtocol;
+  readonly agentAutoConfigure: AgentAutoConfigureModule;
   readonly agentTemplates: AgentTemplatesModule;
   readonly remoteAgent: RemoteAgentModule;
   readonly desktopConnections: DesktopConnectionsModule;
@@ -53,6 +56,7 @@ export interface Backend {
   readonly profile: ProfileModule;
   readonly providers: ProvidersModule;
   readonly skills: SkillsModule;
+  readonly storage: StorageModule;
   readonly translation: TranslationModule;
   readonly webSearch: WebSearchModule;
   readonly voice: VoiceModule;

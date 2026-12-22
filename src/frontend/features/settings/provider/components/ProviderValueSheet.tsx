@@ -4,10 +4,11 @@ import {
   Input,
   type InputKeyboardType,
   TextField,
+  SheetContent,
 } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 export type ProviderValueSheetAction = {
   disabled?: boolean;
@@ -24,6 +25,7 @@ export function ProviderValueSheet({
   children,
   description,
   error,
+  isSaving = false,
   keyboardType,
   label,
   multiline = false,
@@ -43,6 +45,7 @@ export function ProviderValueSheet({
   children?: ReactNode;
   description?: string;
   error?: string;
+  isSaving?: boolean;
   keyboardType?: InputKeyboardType;
   label: string;
   multiline?: boolean;
@@ -53,7 +56,7 @@ export function ProviderValueSheet({
   placeholder?: string;
   secondaryAction?: ProviderValueSheetAction;
   submitDisabled?: boolean;
-  testID?: string;
+  testID: string;
   title: string;
   value: string;
 }) {
@@ -62,22 +65,28 @@ export function ProviderValueSheet({
   return (
     <BottomSheet
       avoidKeyboard
+      dismissible={!isSaving}
       closeAction={{ accessibilityLabel: t('common.cancel') }}
       footer={
-        <View className="gap-2">
-          <Button disabled={submitDisabled} onPress={onSubmit} testID={`${testID}-submit`}>
+        <ContentStack gap="compact">
+          <Button
+            disabled={submitDisabled || isSaving}
+            loading={isSaving}
+            onPress={onSubmit}
+            testID={`${testID}-submit`}
+          >
             {t('common.save')}
           </Button>
           {secondaryAction ? (
             <Button
-              disabled={secondaryAction.disabled}
+              disabled={isSaving || secondaryAction.disabled}
               onPress={secondaryAction.onPress}
               variant="secondary"
             >
               {secondaryAction.label}
             </Button>
           ) : null}
-        </View>
+        </ContentStack>
       }
       onClose={onClose}
       open={open}
@@ -85,7 +94,7 @@ export function ProviderValueSheet({
       testID={testID}
       title={title}
     >
-      <View className="gap-3 px-4 pt-1">
+      <SheetContent.Fields layout="editor">
         <TextField invalid={Boolean(error)}>
           <TextField.Label>{label}</TextField.Label>
           <Input
@@ -93,10 +102,11 @@ export function ProviderValueSheet({
             autoCapitalize={autoCapitalize}
             autoCorrect={autoCapitalize === 'sentences'}
             autoFocus
+            disabled={isSaving}
             keyboardType={keyboardType}
             multiline={multiline}
             onChangeText={onChangeText}
-            onSubmitEditing={submitDisabled || multiline ? undefined : onSubmit}
+            onSubmitEditing={isSaving || submitDisabled || multiline ? undefined : onSubmit}
             placeholder={placeholder}
             returnKeyType="done"
             testID={`${testID}-input`}
@@ -108,7 +118,7 @@ export function ProviderValueSheet({
           <TextField.Error>{error}</TextField.Error>
         </TextField>
         {children}
-      </View>
+      </SheetContent.Fields>
     </BottomSheet>
   );
 }

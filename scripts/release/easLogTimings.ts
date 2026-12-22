@@ -1,3 +1,6 @@
+import { closeSync, fstatSync, openSync, readdirSync, readSync } from 'node:fs';
+import { join } from 'node:path';
+
 const EAS_KNOWN_PHASES = new Set([
   'READ_APP_CONFIG',
   'READ_EAS_JSON',
@@ -130,4 +133,81 @@ export function createEasStageTimingTracker(): EasStageTimingTracker {
       return { ...livePhaseDurations, ...symbolTimings };
     },
   };
+}
+
+export interface XcodeCompilationCacheMetrics {
+  cacheHits?: number;
+  cacheableTasks?: number;
+  cacheHitRate?: number;
+  cacheMetricsAvailable: boolean;
+}
+
+// SwiftBuild reports a combined total. Prefer it over per-language summaries and
+// keep only the last observation of each kind when a log repeats the diagnostics.
+export function parseXcodeCompilationCacheMetrics(logText: string): XcodeCompilationCacheMetrics {
+  const summaries = new Map<string, { hits: number; total: number }>();
+  for (const line of logText.split(/\r?\n/)) {
+    const ratio = /\b(\d+)\s+hits?\s*\/\s*(\d+)\s+(?:cacheable\s+)?tasks?\b/i.exec(line);
+    const language = /\b(swift|clang)\b/i.exec(line)?.[1].toLowerCase();
+    let hits: number;
+    let total: number;
+    if (ratio) {
+      hits = Number(ratio[1]);
+      total = Number(ratio[2]);
+    } else {
+      if (!/\b(?:compilation|swift|clang)\s+cache\b/i.test(line)) continue;
+      const counts =
+        /\b(\d+)\s+hits?\s*[,/]\s*(\d+)\s+miss(?:es)?\b/i.exec(line) ??
+        /\bhits?\s*[:=]\s*(\d+)\s*,?\s*(?:cache\s+)?miss(?:es)?\s*[:=]\s*(\d+)\b/i.exec(line);
+      if (!counts) continue;
+      hits = Number(counts[1]);
+      total = hits + Number(counts[2]);
+    }
+    if (Number.isSafeInteger(total) && hits <= total) {
+      summaries.set(language ?? 'combined', { hits, total });
+    }
+  }
+  if (!summaries.size) return { cacheMetricsAvailable: false };
+  const { hits, total } =
+    summaries.get('combined') ??
+    [...summaries.values()].reduce((sum, entry) => ({
+      hits: sum.hits + entry.hits,
+      total: sum.total + entry.total,
+    }));
+  return {
+    cacheMetricsAvailable: true,
+    cacheHits: hits,
+    cacheableTasks: total,
+    ...(total ? { cacheHitRate: hits / total } : {}),
+  };
+}
+
+export function readXcodeCompilationCacheMetrics(workdir: string): XcodeCompilationCacheMetrics {
+  const logsDir = join(workdir, 'logs');
+  const tails: string[] = [];
+  try {
+    const logs = readdirSync(logsDir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith('.log'))
+      .slice(-8);
+    for (const log of logs) {
+      try {
+        const fd = openSync(join(logsDir, log.name), 'r');
+        try {
+          const size = fstatSync(fd).size;
+          const tail = Buffer.alloc(Math.min(size, 512 * 1024));
+          const bytes = readSync(fd, tail, 0, tail.length, size - tail.length);
+          const text = tail.toString('utf8', 0, bytes);
+          // Never interpret a partial leading count as a smaller hit count.
+          tails.push(size > tail.length ? text.slice(text.indexOf('\n') + 1 || text.length) : text);
+        } finally {
+          closeSync(fd);
+        }
+      } catch {
+        // Missing or rotated logs cannot invalidate a signed artifact.
+      }
+    }
+  } catch {
+    return { cacheMetricsAvailable: false };
+  }
+  return parseXcodeCompilationCacheMetrics(tails.join('\n'));
 }

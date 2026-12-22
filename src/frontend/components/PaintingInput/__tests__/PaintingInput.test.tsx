@@ -55,12 +55,26 @@ const support: ImageGenerationSupport = {
 
 jest.mock('@cherrystudio/app-icons/icons/settings-2', () => () => null);
 jest.mock('@react-native-masked-view/masked-view', () => () => null);
-jest.mock('expo-linear-gradient', () => ({ LinearGradient: () => null }));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const children = ({ children }: { children?: ReactNode }) => children;
   return {
+    AttachmentTray: jest.requireActual('@cherrystudio/ui/components').AttachmentTray,
+
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
+    useParameterToolbar: jest.requireActual('@cherrystudio/ui/components').useParameterToolbar,
     Button: Object.assign(children, { Label: children }),
-    Composer: { Action: children, EditorSecondary: children, Send: () => null, Toolbar: children },
+    Composer: {
+      Action: children,
+      ActionDot: (props: object) => jest.requireActual('react').createElement('ActionDot', props),
+      EditorSecondary: children,
+      EditorTrailing: children,
+      HeaderAccessory: children,
+      Send: () => null,
+      Toolbar: children,
+    },
     Image: () => null,
     useComposerExpansion: () => null,
   };
@@ -94,7 +108,6 @@ jest.mock('../PaintingSettingsBottomSheet', () => ({
       .createElement('settings-sheet', { ...props, testID: 'mock-settings-sheet' }),
 }));
 jest.mock('../PaintingRatioShortcuts', () => ({ PaintingRatioShortcuts: () => null }));
-jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => 'black' }));
 jest.mock('@/frontend/components/Composer', () => ({
   ComposerAttachmentStrip: (props: Record<string, unknown>) =>
     jest
@@ -240,7 +253,7 @@ describe('capability-aware painting input', () => {
     const editor = renderer.root.findByType('composer-editor' as never);
     expect(editor.props).toMatchObject({ active: false, restingTrailingActionCount: 2 });
     const settings = renderer.root.findByProps({ testID: 'painting-workspace-settings-button' });
-    expect(settings.props.className).toContain('size-8');
+    expect(settings.props.variant).toBe('icon');
     expect(settings.props.accessibilityLabel).toBe('painting.settings.open: 3:2');
     act(() => settings.props.onPress());
     expect(renderer.root.findByProps({ testID: 'mock-settings-sheet' })).toBeTruthy();
@@ -279,9 +292,9 @@ describe('capability-aware painting input', () => {
     measureLabel(mockModel.name, 136);
     measureLabel('3:2', 16);
     resize(350);
-    expect(settings().props.className).toContain('h-8');
+    expect(settings().props.variant).toBe('summary');
     resize(255);
-    expect(settings().props.className).toContain('size-8');
+    expect(settings().props.variant).toBe('icon');
     expect(model().props.hideLabel).toBe(false);
     resize(175);
     expect(model().props.hideLabel).toBe(true);

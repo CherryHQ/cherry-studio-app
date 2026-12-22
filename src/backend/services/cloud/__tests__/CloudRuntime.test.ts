@@ -1340,6 +1340,63 @@ test('surfaces the server quota refusal even when the local snapshot already sho
   await runtime._doStop();
 });
 
+test('lets the server decide QUOTA_EXHAUSTED retries and refreshes quota in the background', async () => {
+  jest.setSystemTime(Date.parse('2026-01-01T00:00:00Z'));
+  mockInference
+    .mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: { code: 'QUOTA_EXHAUSTED' } }), {
+        status: 429,
+        headers: { 'retry-after': '60' },
+      }),
+    )
+    .mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: { code: 'QUOTA_EXHAUSTED' } }), {
+        status: 429,
+        headers: { 'retry-after': '60' },
+      }),
+    )
+    .mockResolvedValue(new Response(null, { status: 200 }));
+  const { runtime } = await setup();
+  try {
+    await runtime.refresh();
+    const callsBefore = mockGet.mock.calls.length;
+    const send = () =>
+      runtime.createModelFetch('cloud-model', 'agent')('https://cloud.example/v1/messages', {
+        method: 'POST',
+        body: JSON.stringify({ model: 'cloud-model' }),
+      });
+
+    await expect(Promise.allSettled([send(), send()])).resolves.toEqual([
+      {
+        status: 'rejected',
+        reason: expect.objectContaining({
+          statusCode: 429,
+          code: 'QUOTA_EXHAUSTED',
+          retryable: false,
+        }),
+      },
+      {
+        status: 'rejected',
+        reason: expect.objectContaining({
+          statusCode: 429,
+          code: 'QUOTA_EXHAUSTED',
+          retryable: false,
+        }),
+      },
+    ]);
+    expect(mockInference).toHaveBeenCalledTimes(2);
+    await expect(send()).resolves.toMatchObject({ status: 200 });
+    expect(mockInference).toHaveBeenCalledTimes(3);
+    // Coalesced background refresh reads /api/v1/account and /v1/models once.
+    const accountReadsAfter = mockGet.mock.calls
+      .slice(callsBefore)
+      .filter(([, path]) => path === '/api/v1/account');
+    expect(accountReadsAfter).toHaveLength(1);
+  } finally {
+    await runtime._doStop();
+  }
+});
+
 test('retains allowlisted upstream details on 429 while honoring cooldown and omitting private text', async () => {
   jest.setSystemTime(Date.parse('2026-01-01T00:00:00Z'));
   mockInference
@@ -2877,5 +2934,69 @@ test('emits redacted schema diagnostics when Alipay quote or purchase payloads f
   } finally {
     uninstall();
     await runtime._doStop();
+  }
+});
+
+test('keeps only same-origin subscription_page_url for guest and signed-in plans', async () => {
+  mockClientSignatureHeaders.mockResolvedValue({
+    'X-Client-ID': 'cherry-studio',
+    'X-Timestamp': '123',
+    'X-Signature': 'signed',
+  });
+  let publicPageUrl = `${service.apiOrigin}/app/subscription`;
+  mockPublicRequest.mockImplementation(async (options: { path: string }) => {
+    if (options.path === '/api/v1/public/plans') {
+      return {
+        data: {
+          measured_at: '2026-12-21T00:00:00Z',
+          subscription_page_url: publicPageUrl,
+          plans: [],
+        },
+      };
+    }
+    return { data: { data: [] } };
+  });
+
+  const guestSetup = await setup(null);
+  try {
+    await guestSetup.runtime.refresh();
+    expect(guestSetup.runtime.getState().plans?.subscription_page_url).toBe(
+      `${service.apiOrigin}/app/subscription`,
+    );
+
+    publicPageUrl = 'https://other.example/app/subscription';
+    await guestSetup.runtime.refresh('manual');
+    expect(guestSetup.runtime.getState().plans?.subscription_page_url).toBeUndefined();
+  } finally {
+    await guestSetup.runtime._doStop();
+  }
+
+  let accountPageUrl = `${service.apiOrigin}/app/subscription`;
+  mockGet.mockImplementation(async (account: string, path: string) => {
+    if (path === '/api/v1/account/plans') {
+      return {
+        measured_at: '2026-12-21T00:00:00Z',
+        subscription_page_url: accountPageUrl,
+        available_plans: [],
+        entitlements: [],
+      };
+    }
+    return reply(account, path);
+  });
+
+  const signedInSetup = await setup(service);
+  try {
+    await signedInSetup.runtime.refresh();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(signedInSetup.runtime.getState().plans?.subscription_page_url).toBe(
+      `${service.apiOrigin}/app/subscription`,
+    );
+
+    accountPageUrl = 'https://other.example/app/subscription';
+    await signedInSetup.runtime.refresh('manual');
+    await jest.advanceTimersByTimeAsync(0);
+    expect(signedInSetup.runtime.getState().plans?.subscription_page_url).toBeUndefined();
+  } finally {
+    await signedInSetup.runtime._doStop();
   }
 });

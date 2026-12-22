@@ -5,6 +5,7 @@ import zh from '@/frontend/i18n/locales/zh-cn.json';
 import type { CloudQuotaWindow } from '@/shared/contracts/cloud';
 
 import {
+  formatIntroOfferPrice,
   formatMediumDate,
   formatPlanModelAllowance,
   formatQuotaPercent,
@@ -28,6 +29,7 @@ const window: CloudQuotaWindow = {
 beforeAll(async () => {
   await i18n.init({
     lng: 'en-US',
+    interpolation: { escapeValue: false },
     keySeparator: false,
     resources: { 'en-US': { translation: en }, 'zh-CN': { translation: zh } },
   });
@@ -45,9 +47,13 @@ test.each([
   ).toBe(expected);
 });
 
-test('formats and rounds a whole percent with locale-specific spacing', () => {
-  expect(formatQuotaPercent(0.256, 'en-US')).toBe('26%');
-  expect(formatQuotaPercent(0.256, 'fr-FR')).toBe('26\u00a0%');
+test('floors remaining quota percentage with locale-specific spacing', () => {
+  expect(formatQuotaPercent(0.256, 'en-US')).toBe('25%');
+  expect(formatQuotaPercent(0.256, 'fr-FR')).toBe('25\u00a0%');
+  expect(formatQuotaPercent(0.9989, 'en-US')).toBe('99%');
+  expect(formatQuotaPercent(0.29, 'en-US')).toBe('29%');
+  expect(formatQuotaPercent(1, 'en-US')).toBe('100%');
+  expect(formatQuotaPercent(0, 'en-US')).toBe('0%');
 });
 
 test('formats a medium date in the current timezone after the device timezone changes', () => {
@@ -281,4 +287,46 @@ test('uses the real request count for plural selection and formats it for the ap
       i18n.getFixedT('en-US'),
     ),
   ).toBe('1.500 requests');
+});
+
+test('formats introductory offer prices, badges, and renewal footnotes in zh-CN and en-US', () => {
+  expect(
+    formatIntroOfferPrice(
+      {
+        currency: 'CNY',
+        first_cycle_amount_fen: 990,
+        recurring_amount_fen: 1990,
+        discounted_cycles: 1,
+        offer_version: 'v1',
+      },
+      'zh-CN',
+      i18n.getFixedT('zh-CN'),
+    ),
+  ).toEqual({
+    firstCycleAmount: '¥9.90',
+    recurringAmount: '¥19.90',
+    badgeLabel: zh['cloud.sheet.limitedTimeOffer'],
+    renewalFootnote: '之后 ¥19.90/月',
+    primaryCtaLabel: '首月 ¥9.90 订阅',
+  });
+
+  expect(
+    formatIntroOfferPrice(
+      {
+        currency: 'CNY',
+        first_cycle_amount_fen: 5900,
+        recurring_amount_fen: 9900,
+        discounted_cycles: 2,
+        offer_version: 'v2',
+      },
+      'en-US',
+      i18n.getFixedT('en-US'),
+    ),
+  ).toEqual({
+    firstCycleAmount: 'CN¥59',
+    recurringAmount: 'CN¥99',
+    badgeLabel: en['cloud.sheet.limitedTimeOffer'],
+    renewalFootnote: 'Then CN¥99/mo',
+    primaryCtaLabel: 'Subscribe · CN¥59/mo',
+  });
 });

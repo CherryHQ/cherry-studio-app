@@ -1,26 +1,21 @@
 import GlobeIcon from '@cherrystudio/app-icons/icons/globe';
-import { Image } from '@cherrystudio/ui/components';
-import { useUniwind } from 'uniwind';
+import { Glyph, BrandAvatar } from '@cherrystudio/ui/components';
 
 import type { WebSearchProviderId } from '@/shared/data/types/webSearch';
 
 import { resolveWebSearchProviderIcon } from '../utils/providerIcons';
 
 export function WebSearchProviderIcon({ providerId }: { providerId: WebSearchProviderId }) {
-  const { theme } = useUniwind();
-  const providerIcon =
-    resolveWebSearchProviderIcon(providerId)?.[theme === 'dark' ? 'dark' : 'light'];
+  const providerIcon = resolveWebSearchProviderIcon(providerId);
 
   return providerIcon ? (
-    <Image
-      cachePolicy="memory-disk"
-      className={providerId === 'fetch' ? 'size-5 shrink-0 rounded-sm' : 'size-5 shrink-0'}
-      contentFit="contain"
+    <BrandAvatar.InlineMark
+      artwork={providerIcon}
       recyclingKey={providerId}
-      source={providerIcon}
+      rounded={providerId === 'fetch'}
     />
   ) : (
     // Keeps provider rows aligned when a provider ships no logo.
-    <GlobeIcon className="size-5 shrink-0 text-muted-foreground" />
+    <Glyph icon={GlobeIcon} size="control" tone="muted" fixed />
   );
 }

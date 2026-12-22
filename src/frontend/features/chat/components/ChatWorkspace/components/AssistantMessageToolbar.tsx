@@ -14,14 +14,23 @@ import {
   Button,
   OptionPickerBottomSheet,
   Spinner,
+  useToast,
   type MenuItem,
+  Glyph,
+  MessageActions,
+  type ButtonProps,
 } from '@cherrystudio/ui/components';
-import { memo, useCallback, useMemo, useState, type ReactElement } from 'react';
+import { MorphSlot } from '@cherrystudio/ui/motion';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, View } from 'react-native';
+import { Keyboard } from 'react-native';
 
-import type { MessageListItem } from '@/frontend/components/Message';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
+import { useMessageSelectionAction, type MessageListItem } from '@/frontend/components/Message';
+import {
+  answerLabels,
+  hasInteractiveAnswer,
+  projectAnswer,
+} from '@/frontend/components/Message/interactive/text';
 import type { AssistantMessageActionId } from '@/shared/data/types/assistantMessageToolbar';
 import { APP_LANGUAGES, type AppLanguage } from '@/shared/utils/languages';
 
@@ -42,24 +51,10 @@ import {
   hasSpeakableAssistantMessageText,
   speechAssistantMessageText,
 } from '../utils/speechAssistantMessageText';
-import { ActionIconMorph } from './ActionIconMorph';
 
 type AssistantMessageToolbarProps = {
   message: MessageListItem;
 };
-
-function PreparingSpeechSpinner() {
-  const foregroundColor = useThemeColor('foreground');
-  return (
-    <Spinner
-      accessibilityElementsHidden
-      accessible={false}
-      color={foregroundColor}
-      importantForAccessibility="no-hide-descendants"
-      size="sm"
-    />
-  );
-}
 
 /**
  * The shared preference chooses placement; each message still owns action availability.
@@ -67,7 +62,9 @@ function PreparingSpeechSpinner() {
 export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
   message,
 }: AssistantMessageToolbarProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const selection = useMessageSelectionAction();
+  const { toast } = useToast();
   const [languagePicker, setLanguagePicker] = useState<{ messageId: string; open: boolean } | null>(
     null,
   );
@@ -111,14 +108,37 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
   // Turn-scoped, so a row with no turn — synthetic, or not yet reserved — has
   // nothing to delete.
   const turnId = message.turnId;
-  if (!isSettled) {
-    return null;
-  }
+  const sessionId = !message.imageGeneration ? message.agentSessionId : undefined;
+  const canQuote = useMemo(
+    () =>
+      isSettled &&
+      !!sessionId &&
+      !!selection &&
+      message.status === 'success' &&
+      hasInteractiveAnswer(message.data.parts ?? []),
+    [isSettled, sessionId, selection, message.status, message.data.parts],
+  );
+  if (!isSettled) return null;
 
+  const parts = message.data.parts ?? [];
+  // Read after the tap. Dragging a chart or editing a count never needs to
+  // invalidate the toolbar or replace the stored assistant message.
+  const current = () =>
+    sessionId
+      ? projectAnswer(
+          parts,
+          message.id,
+          {
+            sessionId,
+            labels: answerLabels(t, i18n.resolvedLanguage ?? i18n.language),
+          },
+          'plain',
+        )
+      : undefined;
   const copy = (notifySuccess?: true) =>
-    copyAssistantMessage({
+    void copyAssistantMessage({
       messageId: message.id,
-      text: copyAssistantMessageText(message.data.parts ?? [], message.data.citationSources),
+      text: copyAssistantMessageText(parts, message.data.citationSources, current()?.replacements),
       ...(notifySuccess ? { notifySuccess } : {}),
     });
 
@@ -130,13 +150,13 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
             id: 'copy',
             label: t(isCopied ? 'chat.messageActions.copied' : 'common.copy'),
             icon: (
-              <ActionIconMorph iconKey={isCopied ? 'copied' : 'copy'} key={message.id}>
+              <MorphSlot centered slotKey={isCopied ? 'copied' : 'copy'} key={message.id}>
                 {isCopied ? (
-                  <CheckIcon className="text-success" size={15} />
+                  <Glyph icon={CheckIcon} size="message" tone="success" />
                 ) : (
-                  <CopyIcon className="text-muted-foreground" size={15} />
+                  <Glyph icon={CopyIcon} size="message" tone="muted" />
                 )}
-              </ActionIconMorph>
+              </MorphSlot>
             ),
             onPress: () => copy(),
             testID: 'assistant-message-copy',
@@ -155,18 +175,25 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
                   : 'voice.speech.start',
             ),
             icon: (
-              <ActionIconMorph iconKey={speech.phase} key={message.id}>
+              <MorphSlot centered slotKey={speech.phase} key={message.id}>
                 {isSpeechPreparing ? (
-                  <PreparingSpeechSpinner />
+                  <Spinner
+                    accessibilityElementsHidden
+                    accessible={false}
+                    color="foreground"
+                    importantForAccessibility="no-hide-descendants"
+                    size="sm"
+                  />
                 ) : speech.isSpeaking ? (
-                  <SquareIcon
-                    className={speech.phase === 'playing' ? 'text-primary' : 'text-foreground'}
-                    size={15}
+                  <Glyph
+                    icon={SquareIcon}
+                    size="message"
+                    tone={speech.phase === 'playing' ? 'primary' : 'default'}
                   />
                 ) : (
-                  <Volume2Icon className="text-muted-foreground" size={15} />
+                  <Glyph icon={Volume2Icon} size="message" tone="muted" />
                 )}
-              </ActionIconMorph>
+              </MorphSlot>
             ),
             onPress: speech.toggle,
             testID: 'assistant-message-read-aloud',
@@ -180,7 +207,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
             label: t(
               message.status === 'success' ? 'chat.messageActions.regenerate' : 'common.retry',
             ),
-            icon: <RotateCcwIcon className="text-muted-foreground" size={15} />,
+            icon: <Glyph icon={RotateCcwIcon} size="message" tone="muted" />,
             onPress: () => retryAssistantMessage({ messageId: message.id }),
             testID: 'assistant-message-retry',
           },
@@ -191,7 +218,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
           answerWith: {
             id: 'answerWith',
             label: t('chat.messageActions.answerWith'),
-            icon: <AtSignIcon className="text-muted-foreground" size={15} />,
+            icon: <Glyph icon={AtSignIcon} size="message" tone="muted" />,
             onPress: () => answerWithModel({ messageId: message.id }),
             testID: 'assistant-message-answer-with',
           },
@@ -202,7 +229,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
           fork: {
             id: 'fork',
             label: t('chat.messageActions.fork'),
-            icon: <SplitIcon className="text-muted-foreground" size={15} />,
+            icon: <Glyph icon={SplitIcon} size="message" tone="muted" />,
             onPress: () => forkFromAssistantMessage({ messageId: message.id }),
             testID: 'assistant-message-fork',
           },
@@ -214,7 +241,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
             id: 'edit',
             label: t('chat.messageActions.editAnswerAction'),
             disabled: isEditAnswerUnavailable,
-            icon: <PencilIcon className="text-muted-foreground" size={15} />,
+            icon: <Glyph icon={PencilIcon} size="message" tone="muted" />,
             onPress: () => editAnswer({ messageId: message.id }),
             testID: 'assistant-message-edit',
           },
@@ -232,13 +259,10 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
                 : 'chat.translation.translate',
             ),
             icon: (
-              <LanguagesIcon
-                className={
-                  hasTranslation && translation.state.visible
-                    ? 'text-foreground'
-                    : 'text-muted-foreground'
-                }
-                size={15}
+              <Glyph
+                icon={LanguagesIcon}
+                size="message"
+                tone={hasTranslation && translation.state.visible ? 'default' : 'muted'}
               />
             ),
             onPress: () => {
@@ -256,7 +280,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
     share: {
       id: 'share',
       label: t('chat.messageActions.share'),
-      icon: <ShareIcon className="text-muted-foreground" size={15} />,
+      icon: <Glyph icon={ShareIcon} size="message" tone="muted" />,
       onPress: () => shareAssistantMessage({ messageId: message.id }),
       testID: 'assistant-message-share',
     },
@@ -284,6 +308,18 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
       },
     ];
   });
+  if (canQuote && selection) {
+    menuItems.unshift({
+      id: 'quote-result',
+      group: 'actions',
+      label: t('chat.interactive.quote'),
+      onPress: () => {
+        const text = current()?.quote;
+        if (text) selection.onPress({ messageId: message.id, text });
+        else toast.show({ label: t('chat.interactive.incomplete') });
+      },
+    });
+  }
   if (openToolbarManager) {
     menuItems.push({
       group: 'manage',
@@ -294,7 +330,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
   }
 
   return (
-    <View className="min-h-7 flex-row items-center gap-1" testID="assistant-message-toolbar">
+    <MessageActions testID="assistant-message-toolbar">
       {toolbarConfig.pinned.map((id) => {
         const action = actions[id];
         return action ? (
@@ -332,12 +368,12 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
           title={t('chat.translation.translate')}
         />
       ) : null}
-    </View>
+    </MessageActions>
   );
 });
 
 type AssistantToolbarAction = Omit<MenuItem, 'icon'> & {
-  icon?: ReactElement<{ className?: string }>;
+  icon?: ButtonProps['icon'];
   testID?: string;
 };
 
@@ -378,7 +414,7 @@ function AssistantOverflowMenu({ items, label }: { items: MenuItem[]; label: str
     <ActionMenu items={visibleItems}>
       <Button
         accessibilityLabel={label}
-        icon={<EllipsisIcon className="text-muted-foreground" size={15} />}
+        icon={<Glyph icon={EllipsisIcon} size="message" tone="muted" />}
         size="xs"
         testID="assistant-message-more"
         variant="ghost"

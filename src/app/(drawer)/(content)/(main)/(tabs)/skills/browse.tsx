@@ -1,1 +1,1 @@
-export { MarketplaceBrowseScreen as default } from '@/frontend/features/marketplace';
+export { SkillSourceBrowseScreen as default } from '@/frontend/features/marketplace';

@@ -4,10 +4,25 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { UserQuestionSheet } from '../UserQuestionSheet';
 
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
+jest.mock('@test/cherry-ui/tactile-pressable', () =>
+  jest.requireActual('@test/cherry-ui').forward('TactilePressable'),
+);
+jest.mock('@test/cherry-ui/input', () => jest.requireActual('@test/cherry-ui').forward('Input'));
+jest.mock('@test/cherry-ui/selection-indicator', () =>
+  jest.requireActual('@test/cherry-ui').forward('SelectionIndicator'),
+);
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   const { Pressable, Text, TextInput, View } = jest.requireActual('react-native');
   return {
+    InteractionCard: jest.requireActual('@cherrystudio/ui/components').InteractionCard,
+    PageControls: jest.requireActual('@cherrystudio/ui/components').PageControls,
+
+    TextChange: jest.requireActual('@cherrystudio/ui/components').TextChange,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet: ({
       children,
       footer,
@@ -17,6 +32,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     Button: Object.assign((props: object) => createElement(Pressable, props), { Label: Text }),
     Input: TextInput,
     SelectionIndicator: () => null,
+    TactilePressable: Pressable,
   };
 });
 const mockDismissInput = jest.fn();

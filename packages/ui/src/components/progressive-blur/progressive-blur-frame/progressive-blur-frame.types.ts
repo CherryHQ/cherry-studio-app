@@ -1,17 +1,25 @@
-import type { BlurTint } from 'expo-blur';
-import type { RefObject } from 'react';
-import type { StyleProp, ViewInstance, ViewStyle } from 'react-native';
+import type { StyleProp, ViewStyle } from 'react-native';
 
-import type { ProgressiveBlurBand, ProgressiveBlurEdge } from '../progressive-blur.types';
+import type { ProgressiveBlurEdge } from '../progressive-blur.types';
+
+export type ProgressiveBlurGradientStops = readonly [
+  string,
+  string,
+  string,
+  string,
+  string,
+  string,
+];
 
 export type ProgressiveBlurFrameProps = {
-  androidBlurReductionFactor: number;
-  androidIntensity: number;
-  blurTarget?: RefObject<ViewInstance | null>;
+  backdropId?: string;
+  blurRadius: number;
   edge: ProgressiveBlurEdge;
-  iosBands: readonly ProgressiveBlurBand[];
+  fallbackSurfaceStops: ProgressiveBlurGradientStops;
   maskGradient: string;
+  solidFraction: number;
   style?: StyleProp<ViewStyle>;
+  surfaceClassName: string;
   testID?: string;
-  tint: BlurTint;
+  tintOpacity: number;
 };

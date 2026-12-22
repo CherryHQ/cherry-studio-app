@@ -426,3 +426,41 @@ test('treats arbitrary question IDs as independent drafts', async () => {
     { questionId: 'constructor', selectedOptionIds: [], text: 'Second', skipped: false },
   ]);
 });
+
+test('paging past a proposal leaves it unanswered while explicit confirmation records false', async () => {
+  const control = { kind: 'switch' } as const;
+  const value = [
+    { ...questions[2], control },
+    { ...questions[2], id: 'second', control },
+  ];
+  act(() => renderer.update(<Harness value={value} />));
+  expect(form.proposed).toBe('false');
+  act(() => form.navigate(1));
+  await act(async () => form.advance());
+  expect(respond).toHaveBeenCalledWith([
+    { questionId: 'notes', text: '', selectedOptionIds: [], skipped: true },
+    { questionId: 'second', text: 'false', selectedOptionIds: [], skipped: false },
+  ]);
+});
+
+test('rejects invalid values even after paging and supports explicit skips', async () => {
+  const control = { kind: 'integer', min: 1, max: 10 } as const;
+  const value = [
+    { ...questions[2], control },
+    { ...questions[2], id: 'second', control },
+  ];
+  act(() => renderer.update(<Harness value={value} />));
+  act(() => form.setText('11'));
+  expect(form.canAct).toBe(false);
+  act(() => form.navigate(1));
+  await act(async () => form.submit());
+  expect(respond).not.toHaveBeenCalled();
+  act(() => form.navigate(0));
+  act(() => form.skip());
+  act(() => form.setText('8'));
+  await act(async () => form.advance());
+  expect(respond).toHaveBeenCalledWith([
+    { questionId: 'notes', text: '', selectedOptionIds: [], skipped: true },
+    { questionId: 'second', text: '8', selectedOptionIds: [], skipped: false },
+  ]);
+});

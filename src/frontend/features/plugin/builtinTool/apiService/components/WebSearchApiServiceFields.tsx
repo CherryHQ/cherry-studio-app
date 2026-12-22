@@ -1,7 +1,7 @@
 import ActivityIcon from '@cherrystudio/app-icons/icons/activity';
 import { Button, Section, TextField } from '@cherrystudio/ui/components';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { type ReactNode, useState } from 'react';
-import { View } from 'react-native';
 
 import { useWebSearchApiManagementContext } from '../../context/WebSearchApiManagementContext';
 import {
@@ -39,7 +39,7 @@ function CheckButton({ disabled, onPress }: { disabled: boolean; onPress: () => 
     <Button
       accessibilityLabel={t('settings.websearch.provider.check')}
       disabled={disabled}
-      hitSlop={2}
+      touchTarget="control"
       icon={<ActivityIcon />}
       loading={isChecking}
       onPress={onPress}
@@ -63,10 +63,10 @@ function FieldRow({
   return (
     <TextField invalid={Boolean(error)}>
       <TextField.Label>{label}</TextField.Label>
-      <View className="flex-row items-center gap-2">
-        <View className="min-w-0 flex-1 overflow-hidden">{children}</View>
+      <Inline gap="compact">
+        <ContentStack size="clipped">{children}</ContentStack>
         {check}
-      </View>
+      </Inline>
       <TextField.Error>{error}</TextField.Error>
     </TextField>
   );
@@ -188,7 +188,7 @@ function BasicAuthSection() {
 
   return (
     <Section.Item>
-      <View className="gap-4">
+      <ContentStack gap="group">
         <FieldRow label={t('settings.websearch.provider.basicAuthUsername')}>
           <WebSearchApiServiceCommitInput
             accessibilityLabel={t('settings.websearch.provider.basicAuthUsername')}
@@ -221,7 +221,7 @@ function BasicAuthSection() {
             />
           </FieldRow>
         ) : null}
-      </View>
+      </ContentStack>
     </Section.Item>
   );
 }

@@ -1,31 +1,11 @@
-import { Platform } from 'react-native';
+import { Platform, TextInput, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { SearchField } from '../search-field';
 
-jest.mock('heroui-native/search-field', () => {
-  const React = require('react');
-  const { TextInput, View } = require('react-native');
-
-  function Root(props: object) {
-    return React.createElement(View, { ...props, mockComponent: 'hero-search-field' });
-  }
-
-  Root.Group = function SearchFieldGroup(props: object) {
-    return React.createElement(View, { ...props, testID: 'group' });
-  };
-  Root.SearchIcon = function SearchFieldIcon(props: object) {
-    return React.createElement(View, { ...props, testID: 'icon' });
-  };
-  Root.Input = function SearchFieldInput(props: object) {
-    return React.createElement(TextInput, { ...props, mockComponent: 'hero-search-input' });
-  };
-  Root.ClearButton = function SearchFieldClearButton(props: object) {
-    return React.createElement(View, { ...props, mockComponent: 'hero-clear-button' });
-  };
-
-  return { SearchField: Root };
-});
+function MockIcon() {
+  return <View testID="custom-leading-icon" />;
+}
 
 describe('SearchField', () => {
   let renderer: ReactTestRenderer | undefined;
@@ -35,7 +15,17 @@ describe('SearchField', () => {
     renderer = undefined;
   });
 
-  test('renders HeroUI search anatomy with search defaults', () => {
+  function findGroup(tree: ReactTestRenderer) {
+    return tree.root.find(
+      (node) =>
+        node.type === View &&
+        typeof node.props.className === 'string' &&
+        node.props.className.includes('min-h-11') &&
+        node.props.className.includes('rounded-full'),
+    );
+  }
+
+  test('renders pure CherryUI search anatomy with surface defaults and focus border', () => {
     const onChangeText = jest.fn();
 
     act(() => {
@@ -45,81 +35,125 @@ describe('SearchField', () => {
           clearAccessibilityLabel="Clear"
           onChangeText={onChangeText}
           placeholder="Search"
+          testID="provider-search"
           value="Cherry"
         />,
       );
     });
 
-    const root = renderer!.root.findByProps({ mockComponent: 'hero-search-field' });
-    const input = renderer!.root.findByProps({ mockComponent: 'hero-search-input' });
+    const input = renderer!.root.findByType(TextInput);
+    const group = findGroup(renderer!);
 
-    expect(root.props.isDisabled).toBe(false);
-    // Compare picked props: the input's ref holds a fiber tree that floods a failure diff.
-    const {
-      accessibilityLabel,
-      autoCapitalize,
-      autoCorrect,
-      autoFocus,
-      className,
-      placeholder,
-      returnKeyType,
-    } = input.props;
-    expect({
-      accessibilityLabel,
-      autoCapitalize,
-      autoCorrect,
-      autoFocus,
-      className,
-      placeholder,
-      returnKeyType,
-    }).toEqual({
+    expect(input.props).toMatchObject({
       accessibilityLabel: 'Search providers',
+      accessibilityState: { disabled: false },
       autoCapitalize: 'none',
       autoCorrect: false,
       autoFocus: false,
-      className:
-        'min-h-0 border-0 bg-transparent py-0 text-(length:--text-base) shadow-none ios:shadow-none ios:focus:outline-transparent android:border-0 android:shadow-none android:[elevation:0] android:focus:border-0',
+      editable: true,
       placeholder: 'Search',
       returnKeyType: 'search',
+      testID: 'provider-search',
+      value: 'Cherry',
     });
-    // The group draws the capsule, so its whole surface is the field.
-    expect(renderer!.root.findByProps({ testID: 'group' }).props.className).toBe(
-      'min-h-10 rounded-full border border-border-strong bg-field dark:border-border',
-    );
     expect(input.props.className).not.toContain('text-[16px]');
     expect(input.props.style).toEqual({
       includeFontPadding: false,
       textAlignVertical: 'center',
       verticalAlign: 'middle',
     });
-    expect(renderer!.root.findByProps({ testID: 'icon' })).toBeDefined();
 
-    act(() => root.props.onChange('Studio'));
+    expect(group.props.className).toContain(
+      'min-h-11 rounded-full border border-transparent bg-card shadow-xs dark:border-border-subtle',
+    );
+    expect(group.props.className).not.toContain('border-border-strong');
+
+    act(() => input.props.onFocus?.({ nativeEvent: { target: 1 } } as never));
+    expect(findGroup(renderer!).props.className).toContain('border-border-strong');
+    expect(findGroup(renderer!).props.className).not.toContain('dark:border-border-subtle');
+
+    act(() => input.props.onBlur?.({ nativeEvent: { target: 1 } } as never));
+    expect(findGroup(renderer!).props.className).not.toContain('border-border-strong');
+    expect(findGroup(renderer!).props.className).toContain('dark:border-border-subtle');
+
+    act(() => input.props.onChangeText('Studio'));
     expect(onChangeText).toHaveBeenCalledWith('Studio');
 
-    const focus = jest.spyOn(input.props.ref.current, 'focus');
-    const surface = renderer!.root.findAll(
-      (node) => node.props.focusable === false && typeof node.props.onPress === 'function',
-    )[0]!;
-    act(() => surface.props.onPress());
-    expect(focus).toHaveBeenCalledTimes(1);
-    focus.mockRestore();
+    const focusPressable = renderer!.root
+      .findAll(
+        (node) =>
+          node.props.accessible === false &&
+          node.props.focusable === false &&
+          typeof node.props.onPress === 'function',
+      )
+      .at(-1)!;
+    const focusSpy = jest.fn();
+    input.props.ref.current.focus = focusSpy;
+    act(() => focusPressable.props.onPress());
+    expect(focusSpy).toHaveBeenCalledTimes(1);
+  });
 
+  test('renders subtle variant as a 44pt capsule with focus indicator', () => {
     act(() => {
-      renderer!.update(
+      renderer = create(
         <SearchField
-          accessibilityLabel="Search providers"
+          accessibilityLabel="Search models"
           clearAccessibilityLabel="Clear"
-          onChangeText={onChangeText}
-          placeholder="Search"
+          onChangeText={jest.fn()}
           value=""
+          variant="subtle"
         />,
       );
     });
-    expect(input.props.className).not.toContain('ios:pt-');
+
+    const group = findGroup(renderer!);
+    expect(group.props.className).toBe(
+      'min-h-11 rounded-full border bg-card shadow-none dark:bg-secondary border-border dark:border-transparent',
+    );
+    expect(group.props.className).not.toContain('bg-secondary-active');
+    expect(group.props.className).not.toContain('border-border-strong');
+
+    const input = renderer!.root.findByType(TextInput);
+    act(() => input.props.onFocus?.({ nativeEvent: { target: 1 } } as never));
+    const focusedClassName = findGroup(renderer!).props.className;
+    expect(focusedClassName).toContain('border-border-strong');
+    expect(focusedClassName).not.toContain('dark:border-transparent');
+    expect(focusedClassName.split(' ')).not.toContain('border-border');
+
+    act(() => input.props.onBlur?.({ nativeEvent: { target: 1 } } as never));
+    const blurredClassName = findGroup(renderer!).props.className;
+    expect(blurredClassName).toBe(
+      'min-h-11 rounded-full border bg-card shadow-none dark:bg-secondary border-border dark:border-transparent',
+    );
   });
 
-  test('maps disabled state and owns the accessible clear action', () => {
+  test('renders in-field trailing accessory beside an inline clear button', () => {
+    act(() => {
+      renderer = create(
+        <SearchField
+          accessibilityLabel="Search models"
+          clearAccessibilityLabel="Clear"
+          onChangeText={jest.fn()}
+          testID="model-search"
+          trailing={<View testID="in-field-filter" />}
+          value="claude"
+          variant="subtle"
+        />,
+      );
+    });
+
+    expect(renderer!.root.findByProps({ testID: 'in-field-filter' })).toBeDefined();
+    expect(renderer!.root.findByProps({ testID: 'model-search-clear' })).toBeDefined();
+    const inner = renderer!.root.find(
+      (node) =>
+        node.type === View &&
+        typeof node.props.className === 'string' &&
+        node.props.className.includes('overflow-hidden'),
+    );
+    expect(inner.props.className).toContain('pr-1.5');
+  });
+
+  test('maps disabled state to opacity-40 and owns the accessible clear action', () => {
     const onClear = jest.fn();
 
     act(() => {
@@ -130,18 +164,60 @@ describe('SearchField', () => {
           disabled
           onChangeText={jest.fn()}
           onClear={onClear}
+          testID="provider-search"
           value="Cherry"
         />,
       );
     });
 
-    const root = renderer!.root.findByProps({ mockComponent: 'hero-search-field' });
-    const clearButton = renderer!.root.findByProps({ mockComponent: 'hero-clear-button' });
+    const root = renderer!.root.findByProps({ testID: 'provider-search-root' });
+    const input = renderer!.root.findByType(TextInput);
+    const clearButton = renderer!.root.findByProps({ testID: 'provider-search-clear' });
 
-    expect(root.props.isDisabled).toBe(true);
+    expect(root.props.className).toContain('opacity-40');
+    expect(input.props.editable).toBe(false);
+    expect(clearButton.props.disabled).toBe(true);
     expect(clearButton.props.accessibilityLabel).toBe('Clear');
 
     act(() => clearButton.props.onPress());
+    expect(onClear).toHaveBeenCalledTimes(1);
+  });
+
+  test('renders custom leadingIcon, enforces maxLength, and avoids duplicate clear emissions', () => {
+    const onChangeText = jest.fn();
+    const onClear = jest.fn();
+
+    act(() => {
+      renderer = create(
+        <SearchField
+          accessibilityLabel="Search models"
+          clearAccessibilityLabel="Clear"
+          leadingIcon={<MockIcon />}
+          maxLength={4}
+          onChangeText={onChangeText}
+          onClear={onClear}
+          testID="model-search"
+          value="abc"
+        />,
+      );
+    });
+
+    const input = renderer!.root.findByType(TextInput);
+    const clearButton = renderer!.root.findByProps({ testID: 'model-search-clear' });
+
+    expect(renderer!.root.findByProps({ testID: 'custom-leading-icon' })).toBeDefined();
+    expect(input.props.maxLength).toBe(4);
+
+    act(() => input.props.onChangeText('abcdef'));
+    expect(onChangeText).toHaveBeenLastCalledWith('abcd');
+
+    onChangeText.mockClear();
+    act(() => {
+      clearButton.props.onPress();
+      input.props.onChangeText('');
+    });
+    expect(onChangeText).toHaveBeenCalledTimes(1);
+    expect(onChangeText).toHaveBeenCalledWith('');
     expect(onClear).toHaveBeenCalledTimes(1);
   });
 
@@ -172,18 +248,18 @@ describe('SearchField', () => {
         );
       });
 
-      const input = renderer!.root.findByProps({ mockComponent: 'hero-search-input' });
+      const input = renderer!.root.findByType(TextInput);
       expect(input.props.autoFocus).toBe(false);
 
-      const focus = jest.spyOn(input.props.ref.current, 'focus');
+      const focusSpy = jest.fn();
+      input.props.ref.current.focus = focusSpy;
       expect(frameCallback).toBeUndefined();
       act(() => {
         input.props.onLayout({ nativeEvent: { layout: { height: 44, width: 320, x: 0, y: 0 } } });
       });
       expect(frameCallback).toBeDefined();
       act(() => frameCallback?.(16));
-      expect(focus).toHaveBeenCalledTimes(1);
-      focus.mockRestore();
+      expect(focusSpy).toHaveBeenCalledTimes(1);
     } finally {
       rafSpy.mockRestore();
       cancelRafSpy.mockRestore();

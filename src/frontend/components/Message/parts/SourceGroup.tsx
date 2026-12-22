@@ -1,7 +1,7 @@
-import { BackgroundPressExclusion, MessagePart } from '@cherrystudio/ui/components';
+import { MessagePart, Citation } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, View } from 'react-native';
 
 import type { CitationSource } from '@/frontend/utils/messageCitations';
 import type { CherryMessagePart } from '@/shared/data/types/message';
@@ -45,37 +45,24 @@ export function SourceGroup({
 
   return (
     <>
-      <BackgroundPressExclusion className="-mx-2 self-start">
-        <Pressable
-          accessibilityLabel={label}
-          accessibilityRole="button"
-          className="min-h-11 flex-row items-center gap-2 rounded-lg px-2 active:bg-secondary-active active:opacity-80"
-          onPress={() => setIsOpen(true)}
-        >
-          <View className="flex-row items-center">
-            {sources.slice(0, 3).map((source, index) => (
-              <View
-                key={source.url}
-                style={{ marginLeft: index === 0 ? 0 : -4, zIndex: 3 - index }}
-              >
-                <WebSourceFavicon source={source} />
-              </View>
-            ))}
-          </View>
-          <Text className="font-medium text-foreground-tertiary text-sm">{label}</Text>
-        </Pressable>
-      </BackgroundPressExclusion>
+      <Citation.Summary
+        icons={sources.map((source) => (
+          <WebSourceFavicon key={source.url} source={source} />
+        ))}
+        label={label}
+        onPress={() => setIsOpen(true)}
+      />
       {isOpen ? (
         <MessagePart.Detail
           onClose={() => setIsOpen(false)}
           title={t('chat.webSearch.detailTitle', { count: sources.length })}
           variant="source-list"
         >
-          <View className="gap-3">
+          <ContentStack gap="item">
             {sources.map((source) => (
               <WebSourceCard key={source.url} source={source} />
             ))}
-          </View>
+          </ContentStack>
         </MessagePart.Detail>
       ) : null}
     </>

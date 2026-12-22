@@ -49,6 +49,15 @@ jest.mock('react-native-reanimated', () =>
   jest.requireActual('@/frontend/components/Composer/components/__tests__/_sharedValueMock'),
 );
 
+jest.mock('@test/cherry-ui/disclosure-content', () => ({
+  get DisclosureContent() {
+    return jest.requireMock('@cherrystudio/ui/components').Composer.Collapsible;
+  },
+}));
+jest.mock('@test/cherry-ui/spinner', () =>
+  jest.requireActual('@test/cherry-ui').forward('Spinner'),
+);
+
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
@@ -63,6 +72,8 @@ jest.mock('@cherrystudio/ui/components', () => {
   }
 
   return {
+    AttachmentTray: jest.requireActual('@cherrystudio/ui/components').AttachmentTray,
+
     Composer: Object.assign(MockComposer, { Collapsible: MockCollapsible }),
     Spinner: (props: Record<string, unknown>) => React.createElement('mock-spinner', props),
     useToast: () => ({ toast: mockToast }),
@@ -664,6 +675,41 @@ describe('ComposerSurface', () => {
     expect(blur).not.toHaveBeenCalled();
     expect(retainedOnSend).toHaveBeenCalledWith({ attachments: [], text: 'follow-up' });
     expect(mockComposerState?.draft).toBe('');
+  });
+
+  it('freezes Composer.value while occluded and flushes the latest draft once revealed', () => {
+    const onSend = jest.fn(async () => {});
+    const onStop = jest.fn();
+    function Harness({ occluded }: { occluded: boolean }) {
+      return (
+        <ComposerTestProvider initialDraft="initial">
+          <ComposerSurface occluded={occluded} onSend={onSend} onStop={onStop} streaming={false} />
+          <StateProbe />
+        </ComposerTestProvider>
+      );
+    }
+
+    act(() => {
+      renderer = create(<Harness occluded={false} />);
+    });
+    expect(mockComposerProps?.value).toBe('initial');
+
+    act(() => {
+      renderer?.update(<Harness occluded />);
+    });
+    const renderBaseline = mockComposerProps;
+
+    act(() => {
+      mockComposerActions?.setDraft('intermediate');
+      mockComposerActions?.setDraft('final live caption');
+    });
+    expect(mockComposerProps).toBe(renderBaseline);
+    expect(mockComposerProps?.value).toBe('initial');
+
+    act(() => {
+      renderer?.update(<Harness occluded={false} />);
+    });
+    expect(mockComposerProps?.value).toBe('final live caption');
   });
 
   function render(

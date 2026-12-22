@@ -1,9 +1,6 @@
-import CheckIcon from '@cherrystudio/app-icons/icons/check';
-import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import { BackgroundPressExclusion, Button } from '@cherrystudio/ui/components';
+import { TaskCard } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { chatHref } from '@/frontend/appShell/navigation/chat';
 import { AgentAvatar } from '@/frontend/components/Avatar';
@@ -16,11 +13,6 @@ import { GenericToolPart } from './GenericToolPart';
 import type { ToolPartDetailProps } from './toolPartState';
 
 type AgentMutationResult = ReturnType<typeof AgentMutationToolResultSchema.parse>;
-
-const CARD_STYLE = { borderCurve: 'continuous' } as const;
-const CARD_CLASS = 'gap-2.5 overflow-hidden rounded-2xl border border-border bg-card p-3.5';
-const FOOTER_CLASS =
-  'flex-row items-center justify-between gap-2.5 border-t border-border-subtle pt-2';
 
 function summarizeInstructions(instructions: string): string {
   return stripMarkdownFormatting(instructions).replace(/\s+/g, ' ').trim();
@@ -54,79 +46,35 @@ function SavedAgentCard({ agent, status }: AgentMutationResult) {
   const openChat = () => router.push(chatHref({ kind: 'draft', agentId: agent.id }));
 
   return (
-    <BackgroundPressExclusion>
-      <View className={CARD_CLASS} style={CARD_STYLE} testID="agent-tool-card">
-        <View className="flex-row items-center gap-2.5">
-          <AgentAvatar
-            avatar={liveAgent?.avatar}
-            name={agent.name}
-            size={36}
-            uri={liveAgent?.avatarUri}
-          />
-          <Text
-            className="min-w-0 flex-1 font-semibold text-base text-foreground"
-            numberOfLines={1}
-            selectable
-          >
-            {agent.name}
-          </Text>
-          <View className="shrink-0 flex-row items-center gap-1">
-            <CheckIcon className="size-3.5 shrink-0 text-success" />
-            <Text className="text-muted-foreground text-xs" numberOfLines={1}>
-              {statusLabel}
-            </Text>
-          </View>
-        </View>
-        {summary ? (
-          <Text className="text-muted-foreground text-xs" numberOfLines={2} selectable>
-            {summary}
-          </Text>
-        ) : null}
-        <View className={FOOTER_CLASS}>
-          <Text className="min-w-0 flex-1 text-foreground-tertiary text-xs" numberOfLines={1}>
-            {modelLabel}
-          </Text>
-          <View className="shrink-0 flex-row items-center gap-1.5">
-            {agent.model ? (
-              <>
-                <Button
-                  haptic="light"
-                  onPress={openEdit}
-                  shape="pill"
-                  size="sm"
-                  testID="agent-tool-edit-button"
-                  variant="ghost"
-                >
-                  <Button.Label numberOfLines={1}>{t('common.edit')}</Button.Label>
-                </Button>
-                <Button
-                  accessibilityLabel={t('chat.agentTool.chatWithAgent', { name: agent.name })}
-                  haptic="light"
-                  onPress={openChat}
-                  shape="pill"
-                  size="sm"
-                  testID="agent-tool-chat-button"
-                  variant="default"
-                >
-                  <Button.Label numberOfLines={1}>{t('chat.agentTool.chat')}</Button.Label>
-                </Button>
-              </>
-            ) : (
-              <Button
-                haptic="light"
-                onPress={openEdit}
-                shape="pill"
-                size="sm"
-                testID="agent-tool-edit-button"
-                variant="outline"
-              >
-                <Button.Label numberOfLines={1}>{t('agent.edit.title')}</Button.Label>
-                <ChevronRightIcon className="size-3.5 shrink-0 text-foreground" />
-              </Button>
-            )}
-          </View>
-        </View>
-      </View>
-    </BackgroundPressExclusion>
+    <TaskCard.Result
+      testID="agent-tool-card"
+      renderAvatar={(size) => (
+        <AgentAvatar
+          avatar={liveAgent?.avatar}
+          name={agent.name}
+          size={size}
+          uri={liveAgent?.avatarUri}
+        />
+      )}
+      title={agent.name}
+      status={statusLabel}
+      summary={summary}
+      metadata={modelLabel}
+      edit={{
+        label: t(agent.model ? 'common.edit' : 'agent.edit.title'),
+        onPress: openEdit,
+        testID: 'agent-tool-edit-button',
+      }}
+      primary={
+        agent.model
+          ? {
+              label: t('chat.agentTool.chat'),
+              accessibilityLabel: t('chat.agentTool.chatWithAgent', { name: agent.name }),
+              onPress: openChat,
+              testID: 'agent-tool-chat-button',
+            }
+          : undefined
+      }
+    />
   );
 }

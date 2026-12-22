@@ -8,6 +8,8 @@ import { ProviderIdentitySection } from '../components/ProviderIdentitySection';
 
 let mockCanEditProvider = true;
 
+jest.mock('@test/cherry-ui/input', () => ({ Input: 'Input' }));
+
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
@@ -24,9 +26,6 @@ jest.mock('@/frontend/components/Avatar', () => {
   return {
     AvatarImagePicker: ({ children, ...props }: { children?: ReactNode }) =>
       createElement('AvatarImagePicker', props, children),
-    BrandAvatar: ({ children, ...props }: { children?: ReactNode }) =>
-      createElement('BrandAvatar', props, children),
-    BrandAvatarPhoto: (props: object) => createElement('BrandAvatarPhoto', props),
     ProviderBrandAvatar: (props: object) => createElement('ProviderBrandAvatar', props),
   };
 });
@@ -41,13 +40,6 @@ jest.mock('@/frontend/components/Policy', () => ({
       <Component {...selector({ canEdit: () => mockCanEditProvider })} {...props} />
     ),
 }));
-
-jest.mock('../../ProviderValueSheet', () => {
-  const { createElement } = jest.requireActual('react');
-  return {
-    ProviderValueSheet: (props: object) => createElement('ProviderValueSheet', props),
-  };
-});
 
 jest.mock('../components/ProviderBuiltInIconSheet', () => {
   const { createElement } = jest.requireActual('react');
@@ -96,7 +88,7 @@ describe('ProviderIdentitySection', () => {
     renderer = undefined;
   });
 
-  it('renders built-in presets read-only without camera badge or rename pressable', () => {
+  it('renders built-in presets read-only without camera badge or editable name', () => {
     const value = createConfigurationValue({
       name: 'OpenAI',
       presetProviderId: 'openai',
@@ -110,7 +102,6 @@ describe('ProviderIdentitySection', () => {
     expect(renderer!.root.findAllByProps({ testID: 'provider-rename' })).toHaveLength(0);
     expect(renderer!.root.findAllByType('AvatarImagePicker' as never)).toHaveLength(0);
     expect(renderer!.root.findAllByType('CameraIcon' as never)).toHaveLength(0);
-    expect(renderer!.root.findAllByType('ProviderValueSheet' as never)).toHaveLength(0);
     expect(renderer!.root.findAllByType('ProviderBrandAvatar' as never)).toHaveLength(1);
   });
 
@@ -130,28 +121,54 @@ describe('ProviderIdentitySection', () => {
     expect(renderer!.root.findAllByType('CameraIcon' as never)).toHaveLength(0);
   });
 
-  it('keeps custom providers editable with avatar picker and rename sheet', () => {
+  function renderCustomProvider(name = 'My Relay') {
     const value = createConfigurationValue({
-      name: 'My Relay',
+      name,
       presetProviderId: undefined,
       providerId: 'custom-relay-1',
     });
-
     act(() => {
       renderer = create(<ProviderIdentitySection value={value} />);
     });
+    const field = () => renderer!.root.findByProps({ testID: 'provider-rename' });
+    return { actions: value.actions, field };
+  }
 
-    const renameButton = renderer!.root.findByProps({ testID: 'provider-rename' });
+  it('edits a saved provider inline and saves once on blur', async () => {
+    const { actions, field } = renderCustomProvider();
     expect(renderer!.root.findAllByType('AvatarImagePicker' as never)).toHaveLength(1);
     expect(renderer!.root.findAllByType('CameraIcon' as never)).toHaveLength(1);
+    expect(field().props.value).toBe('My Relay');
 
-    act(() => {
-      renameButton.props.onPress();
-    });
+    act(() => field().props.onChangeText('  Studio Relay  '));
+    expect(field().props.value).toBe('  Studio Relay  ');
+    expect(actions.rename).not.toHaveBeenCalled();
+    await act(async () => field().props.onBlur());
+    expect(actions.rename).toHaveBeenCalledTimes(1);
+    expect(actions.rename).toHaveBeenCalledWith('Studio Relay');
+  });
 
-    const sheet = renderer!.root.findByType('ProviderValueSheet' as never);
-    expect(sheet.props.open).toBe(true);
-    expect(sheet.props.value).toBe('My Relay');
+  it.each(['   ', ' My Relay '])('restores the saved name for %j without writing', async (text) => {
+    const { actions, field } = renderCustomProvider();
+    act(() => field().props.onChangeText(text));
+    await act(async () => field().props.onBlur());
+    expect(actions.rename).not.toHaveBeenCalled();
+    expect(field().props.value).toBe('My Relay');
+  });
+
+  it('leaves a pre-existing name untouched when closing without typing', async () => {
+    const { actions, field } = renderCustomProvider(' My Relay ');
+    await act(async () => field().props.onBlur());
+    expect(actions.rename).not.toHaveBeenCalled();
+  });
+
+  it('restores the confirmed name when saving fails', async () => {
+    const { actions, field } = renderCustomProvider();
+    jest.mocked(actions.rename).mockResolvedValueOnce(false);
+    act(() => field().props.onChangeText('Offline'));
+    await act(async () => field().props.onBlur());
+    expect(actions.rename).toHaveBeenCalledWith('Offline');
+    expect(field().props.value).toBe('My Relay');
   });
 
   it('renders custom providers read-only when policy disables editing', () => {

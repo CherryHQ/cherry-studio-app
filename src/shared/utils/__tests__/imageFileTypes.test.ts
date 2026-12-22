@@ -27,6 +27,11 @@ describe('image file types', () => {
     expect(generatedImageExtension('image/jpeg')).toBe('jpg');
     expect(generatedImageExtension('image/heic')).toBe('heic');
     expect(generatedImageExtension('image/svg+xml')).toBe('svg');
+    expect(generatedImageExtension('IMAGE/SVG+XML; charset=utf-8')).toBe('svg');
+    expect(generatedImageExtension('image/bmp')).toBe('bmp');
+    expect(generatedImageExtension('image/tiff')).toBe('tiff');
+    expect(generatedImageExtension('image/heic-sequence')).toBe('heics');
+    expect(generatedImageExtension('image/heif-sequence')).toBe('heifs');
     expect(generatedImageExtension('unknown')).toBe('png');
     expect(isImageFileExtension('pdf')).toBe(false);
     expect(imageMediaTypeFromExtension(null)).toBe('image/*');

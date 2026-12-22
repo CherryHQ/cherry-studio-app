@@ -1,6 +1,5 @@
-import { Pressable, Text, View } from 'react-native';
-
-import { MarketplaceIcon } from './MarketplaceIcon';
+import ToolCaseIcon from '@cherrystudio/app-icons/icons/tool-case';
+import { Catalog } from '@cherrystudio/ui/components';
 
 /** What one catalog entry shows. The section or list around it owns its gutter. */
 export type MarketplaceEntry = {
@@ -13,42 +12,22 @@ export type MarketplaceEntry = {
   title: string;
 };
 
-/** One catalog entry: card in multi-column wide grids, or flat list row on phones. */
-export function MarketplaceRow({
-  entry,
-  isCard = false,
-}: {
-  entry: MarketplaceEntry;
-  isCard?: boolean;
-}) {
+/** Project a resolved domain entry into either catalog layout. */
+export function renderMarketplaceEntry(entry: MarketplaceEntry, isCard: boolean) {
   return (
-    <Pressable
-      accessibilityHint={entry.description}
-      accessibilityLabel={entry.title}
-      accessibilityRole="link"
-      className={
-        isCard
-          ? 'bg-card border-border-subtle flex-row items-center gap-3.5 rounded-2xl border px-3.5 py-3 active:opacity-80'
-          : 'flex-row items-center gap-4 py-3 active:opacity-60'
+    <Catalog.Entry
+      description={entry.description}
+      icon={
+        entry.kind === 'skill' ? (
+          <Catalog.Mark icon={ToolCaseIcon} />
+        ) : (
+          <Catalog.Mark emoji={entry.emoji} name={entry.title} />
+        )
       }
+      isCard={isCard}
       onPress={entry.onPress}
       testID={entry.testID}
-    >
-      {entry.kind === 'skill' ? (
-        <MarketplaceIcon kind="skill" />
-      ) : (
-        <MarketplaceIcon emoji={entry.emoji} kind="template" name={entry.title} />
-      )}
-      <View className="min-w-0 flex-1 gap-0.5">
-        <Text className="text-base font-medium text-foreground" numberOfLines={1}>
-          {entry.title}
-        </Text>
-        {entry.description ? (
-          <Text className="text-sm text-muted-foreground" numberOfLines={1}>
-            {entry.description}
-          </Text>
-        ) : null}
-      </View>
-    </Pressable>
+      title={entry.title}
+    />
   );
 }

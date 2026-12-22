@@ -1,5 +1,5 @@
 import { BackgroundPressExclusion } from '@cherrystudio/ui/components';
-import { Keyboard, type LayoutChangeEvent } from 'react-native';
+import { Keyboard, type LayoutChangeEvent, StyleSheet } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -73,18 +73,11 @@ jest.mock('@/frontend/components/Message', () =>
 jest.mock('@/frontend/components/FileEntryPreview', () => {
   const React = jest.requireActual('react');
   return {
-    FileEntrySkeleton: (props: object) => React.createElement('FileEntrySkeleton', props),
     LoadedFileEntryPreview: (props: object) => React.createElement('LoadedFileEntryPreview', props),
     useOpenFileEntry: () => ({ openFileEntry: mockOpenFile }),
     useResolvedFile: (id: string) => mockResolveFile(id),
   };
 });
-jest.mock('@/frontend/hooks/useBreathingOpacity', () => ({
-  useBreathingOpacity: (options: object) => {
-    mockBreathing(options);
-    return { get: () => 0.28 };
-  },
-}));
 jest.mock('expo-router', () => ({ useIsFocused: () => true }));
 jest.mock('@/frontend/appShell/navigation', () => ({
   useFocusedBackPress: (back: () => void, enabled: boolean) => {
@@ -100,10 +93,26 @@ jest.mock('react-i18next', () => ({
     i18n: { resolvedLanguage: 'en-US' },
   }),
 }));
+jest.mock('@test/cherry-ui/background-press', () =>
+  jest.requireActual('@test/cherry-ui').forward('BackgroundPressExclusion'),
+);
+jest.mock('@test/cherry-ui/shimmer-text', () =>
+  jest.requireActual('@test/cherry-ui').forward('ShimmerText'),
+);
+jest.mock('@test/cherry-ui/surface', () =>
+  jest.requireActual('@test/cherry-ui').forward('Surface'),
+);
+
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
   const { Pressable, Text, View } = jest.requireActual('react-native');
   return {
+    DockedPanel: jest.requireActual('@cherrystudio/ui/components').DockedPanel,
+    useDockedPanel: jest.requireActual('@cherrystudio/ui/components').useDockedPanel,
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    FilePlaceholder: { Row: (props: object) => React.createElement('FilePlaceholder', props) },
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BackgroundPressExclusion: (props: object) => React.createElement(View, props),
     FileBrowserRow: ({ description, name, preview, ...props }: Record<string, unknown>) =>
       React.createElement(
@@ -120,15 +129,28 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 });
 jest.mock('@cherrystudio/ui/haptics', () => ({ haptics: { light: () => mockHaptic() } }));
+jest.mock('@test/cherry-ui/motion-tokens', () => jest.requireMock('@cherrystudio/ui/motion'));
+jest.mock('@test/cherry-ui/use-breathing-opacity', () =>
+  jest.requireMock('@cherrystudio/ui/motion'),
+);
 jest.mock('@cherrystudio/ui/motion', () => ({
+  ambientMotion: { pulseDuration: 1800 },
   duration: { base: 250, fast: 200 },
   easing: { inOut: 'inOut', settle: 'settle' },
   spring: { settle: {} },
+  useBreathingOpacity: (options: object) => {
+    mockBreathing(options);
+    return { get: () => 0.28 };
+  },
 }));
 jest.mock('@cherrystudio/app-icons/icons/box', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/monitor', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/check', () => () => null);
 
+jest.mock('@cherrystudio/ui/motion-preferences', () => ({
+  useAmbientMotion: (active = true) => active && !mockReducedMotion,
+  useLiveReducedMotion: () => mockReducedMotion,
+}));
 jest.mock('react-native-reanimated', () => {
   const { useRef } = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
@@ -146,7 +168,6 @@ jest.mock('react-native-reanimated', () => {
     },
     useAnimatedStyle: (read: () => object) => read(),
     useDerivedValue: <T,>(read: () => T) => ({ get: read }),
-    useReducedMotion: () => mockReducedMotion,
     cancelAnimation: jest.fn(),
     withTiming: (value: number, config: object, onFinish?: (finished: boolean) => void) =>
       mockWithTiming(value, config, onFinish),
@@ -345,7 +366,7 @@ describe('ChatArtifactsDrawer', () => {
       {
         duration: 250,
         easing: 'settle',
-        reduceMotion: 'system',
+        reduceMotion: 'never',
       },
       undefined,
     );
@@ -402,9 +423,10 @@ describe('ChatArtifactsDrawer', () => {
         nativeEvent: { layout: { width: 280, height: 120 } },
       } as LayoutChangeEvent),
     );
-    expect(popover.props.style).toMatchObject({
+    expect(StyleSheet.flatten(popover.props.style)).toMatchObject({
       opacity: 1,
-      transform: [{ translateX: 0 }, { scale: 1 }],
+      width: 280,
+      transform: [{ translateX: 98 }, { translateY: expect.any(Number) }, { scale: 1 }],
     });
     act(() => mockBack!());
     expect(identified('chat-artifacts-popover')).toHaveLength(0);
@@ -441,6 +463,26 @@ describe('ChatArtifactsDrawer', () => {
     });
     expect(identified('chat-artifacts-popover')).toHaveLength(0);
     expect(mockBreathing).toHaveBeenLastCalledWith({ active: true });
+  });
+
+  test('keeps awaiting-approval tasks prioritized in the drawer rows', () => {
+    mockPreview = {
+      connectionStatus: 'ready',
+      current: true,
+      executionState: 'awaiting-approval',
+      pendingInteraction: { id: 'approval-1', title: 'Run tests', kind: 'decision' },
+      sessionTitle: 'Needs review',
+    };
+    render(remoteResources);
+    expect(mockBreathing).toHaveBeenLastCalledWith({ active: true });
+    act(() => mockTap!(null, true));
+    const approvalRow = renderer!.root.findAll(
+      (node) =>
+        typeof node.props.onPress === 'function' &&
+        node.props.accessibilityLabel ===
+          'Needs review, desktopDispatch.pip.status.awaiting-approval',
+    )[0];
+    expect(approvalRow).toBeDefined();
   });
 
   test('keeps remote subscriptions stable across unchanged streaming re-renders and re-subscribes when targets change', () => {
@@ -536,7 +578,7 @@ describe('ChatArtifactsDrawer', () => {
       ['unavailable', 'icon', 40],
     ]);
     expect(
-      renderer!.root.findAll((node) => node.type === ('FileEntrySkeleton' as never)),
+      renderer!.root.findAll((node) => node.type === ('FilePlaceholder' as never)),
     ).toHaveLength(1);
     expect(identified('chat-artifact-file-missing')).toHaveLength(0);
     expect(identified('chat-artifact-file-unavailable')[0].props.accessibilityState.disabled).toBe(

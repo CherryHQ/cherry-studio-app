@@ -7,6 +7,7 @@ import { BackupError } from '@/shared/contracts/backup';
  */
 export class StorageMutationGate {
   private frozenUntil: Promise<void> | undefined;
+  private readonly thawListeners = new Set<() => void>();
 
   get isFrozen(): boolean {
     return this.frozenUntil !== undefined;
@@ -21,6 +22,13 @@ export class StorageMutationGate {
     signal.throwIfAborted();
   }
 
+  subscribeThaw(listener: () => void): () => void {
+    this.thawListeners.add(listener);
+    return () => {
+      this.thawListeners.delete(listener);
+    };
+  }
+
   freeze(): () => void {
     this.assertWritable();
     let thaw!: () => void;
@@ -32,6 +40,13 @@ export class StorageMutationGate {
       if (this.frozenUntil === frozenUntil) {
         this.frozenUntil = undefined;
         thaw();
+        for (const listener of [...this.thawListeners]) {
+          try {
+            listener();
+          } catch {
+            // One thaw subscriber must not prevent other background runners from resuming.
+          }
+        }
       }
     };
   }

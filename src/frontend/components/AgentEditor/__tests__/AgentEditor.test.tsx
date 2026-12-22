@@ -10,6 +10,7 @@ import { AgentEditor } from '../AgentEditor';
 
 const mockPush = jest.fn();
 const mockDismissTo = jest.fn();
+const mockSetAgentAvatar = jest.fn();
 const mockUpdateAgent = jest.fn();
 const mockToast = { show: jest.fn() };
 const mockTranslate = (key: string) => key;
@@ -56,13 +57,32 @@ jest.mock('expo-router/react-navigation', () => ({ useHeaderHeight: () => 0 }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockTranslate }) }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 jest.mock('@cherrystudio/ui/utils', () => ({ cn: (...classes: string[]) => classes.join(' ') }));
+jest.mock('@test/cherry-ui/input', () => jest.requireActual('@test/cherry-ui').forward('Input'));
+
 jest.mock('@cherrystudio/ui/components', () => {
-  const { Pressable, Text } = jest.requireActual('react-native');
+  const { Pressable, Text, TextInput } = jest.requireActual('react-native');
   const childrenOnly = ({ children }: { children: ReactNode }) => children;
   return {
+    RecoveryNotice: jest.requireActual('@cherrystudio/ui/components').RecoveryNotice,
+
+    Profile: jest.requireActual('@cherrystudio/ui/components').Profile,
+    LongText: jest.requireActual('@cherrystudio/ui/components').LongText,
+
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    EmptyIllustration: () => null,
+
+    Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
+    useSearchablePickerSheet: jest.requireActual('@cherrystudio/ui/components')
+      .useSearchablePickerSheet,
+
+    Badge: jest.requireActual('@cherrystudio/ui/components').Badge,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet: ({ children, open }: { children: ReactNode; open: boolean }) =>
       open ? children : null,
     Button: () => null,
+    Input: TextInput,
     OptionPickerBottomSheet: ({
       onValueChange,
       open,
@@ -80,6 +100,7 @@ jest.mock('@cherrystudio/ui/components', () => {
           ))
         : null,
     SearchField: () => null,
+    TactilePressable: Pressable,
     Section: Object.assign(childrenOnly, {
       Header: childrenOnly,
       Item: () => null,
@@ -98,7 +119,6 @@ jest.mock('@cherrystudio/ui/components', () => {
       ),
     }),
     useAlert: () => ({ alert: { show: jest.fn() } }),
-    useFieldText: (value: string, onChangeText: (text: string) => void) => [value, onChangeText],
     useToast: () => ({ toast: mockToast }),
   };
 });
@@ -145,11 +165,31 @@ jest.mock('@/frontend/appShell/cloud', () => ({
 jest.mock('@/frontend/appShell/cloud/useCloudModelActivation', () => ({
   useCloudModelActivation: () => jest.fn(),
 }));
-jest.mock('@/frontend/components/Avatar', () => ({
-  AgentAvatar: () => null,
-  AvatarImagePicker: () => null,
-}));
-jest.mock('@/frontend/components/EmptyIllustration', () => ({ EmptyIllustration: () => null }));
+jest.mock('@/frontend/components/Avatar', () => {
+  const { Pressable, View } = jest.requireActual('react-native');
+  return {
+    AgentAvatar: () => null,
+    AgentAvatarPickerSheet: ({
+      onSelectEmoji,
+      onSelectPreset,
+      open,
+    }: {
+      onSelectEmoji: (emoji: string) => void;
+      onSelectPreset: (outfit: string, color: string) => void;
+      open: boolean;
+    }) =>
+      open ? (
+        <View>
+          <Pressable
+            testID="pick-cherry-whale-cobalt"
+            onPress={() => onSelectPreset('whale', 'cobalt')}
+          />
+          <Pressable testID="pick-emoji-rocket" onPress={() => onSelectEmoji('🚀')} />
+        </View>
+      ) : null,
+    AvatarImagePicker: () => null,
+  };
+});
 jest.mock('@/frontend/components/ModelRegistry', () => ({
   ModelRegistryGate: ({ children }: { children: ReactNode }) => children,
 }));
@@ -244,7 +284,11 @@ jest.mock('@/frontend/hooks/agent', () => ({
         }
       : undefined,
   }),
-  useAgentMutations: () => ({ updateAgent: mockUpdateAgent }),
+  useAgentMutations: () => ({
+    setAgentAvatar: mockSetAgentAvatar,
+    updateAgent: mockUpdateAgent,
+  }),
+  useHasReplyingAgentSessions: () => () => false,
   useAgentToolBindingMutations: () => ({}),
   useAgentToolBindingsApi: () => ({ bindings: [] }),
 }));
@@ -258,11 +302,11 @@ jest.mock('@/frontend/hooks/skill', () => ({
 jest.mock('@/frontend/hooks/useCloud', () => ({
   useCloud: () => ({ state: mockCloudState, cloud: mockCloud }),
 }));
-jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => '#888' }));
 jest.mock('../components/AgentToolsSection', () => ({ AgentToolsSection: () => null }));
 jest.mock('../components/AgentSkillsSection', () => ({ AgentSkillsSection: () => null }));
 let renderer: ReactTestRenderer;
 beforeEach(() => {
+  mockSetAgentAvatar.mockReset().mockResolvedValue(undefined);
   mockUpdateAgent.mockReset().mockResolvedValue(undefined);
   mockDefaultSshProfileId = null;
   mockSshProfiles = { data: [], isLoading: false };
@@ -503,6 +547,9 @@ describe('default workspace folder', () => {
     await act(async () => pressable('minimal').props.onPress());
     expect(row()).toBeUndefined();
     act(() => pressable('agent.mode.title').props.onPress());
+    await act(async () => pressable('pure').props.onPress());
+    expect(row()).toBeUndefined();
+    act(() => pressable('agent.mode.title').props.onPress());
     await act(async () => pressable('standard').props.onPress());
     expect(value()).toBe('Workspace');
 
@@ -586,5 +633,22 @@ describe('default workspace folder', () => {
     expect(renderer.root.findAllByType(Text).map((node) => node.props.children)).not.toContain(
       'workspace.unavailableHint',
     );
+  });
+
+  test('saves a selected Cherry IP preset through setAgentAvatar while editing', async () => {
+    renderEditor();
+    act(() => pressable('agent-editor-avatar-button').props.onPress());
+    await act(async () => pressable('pick-cherry-whale-cobalt').props.onPress());
+    expect(mockSetAgentAvatar).toHaveBeenCalledWith('agent-1', {
+      preset: 'whale',
+      color: 'cobalt',
+    });
+  });
+
+  test('saves a selected emoji avatar through setAgentAvatar while editing', async () => {
+    renderEditor();
+    act(() => pressable('agent-editor-avatar-button').props.onPress());
+    await act(async () => pressable('pick-emoji-rocket').props.onPress());
+    expect(mockSetAgentAvatar).toHaveBeenCalledWith('agent-1', { emoji: '🚀' });
   });
 });

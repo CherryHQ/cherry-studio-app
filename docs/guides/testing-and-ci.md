@@ -32,8 +32,14 @@ Format and lint only the files being changed:
 ```bash
 pnpm exec oxfmt --no-error-on-unmatched-pattern <files...>
 pnpm exec oxlint <files...>
-pnpm exec expo lint <files...>
 ```
+
+Run `pnpm lint:types` to catch unhandled promises outside tests. The
+[typed rules](../../oxlint.typed.config.mts) also check promise misuse and redundant awaits in
+selected paths. This opt-in check uses `tsrs`. The regular typecheck still runs `tsc`.
+
+For repeated local runs, `pnpm check:changed --cache` lets Vite Task reuse successful app typechecks
+and translation checks. pnpm fetches the pinned runner on demand. Remote caching stays off.
 
 Run every fixed suite that protects the changed behavior, including relevant suites whose files were
 not edited:
@@ -43,9 +49,9 @@ pnpm test:app -- path/to/file.test.ts --runInBand
 pnpm --filter @cherrystudio/ai-runtime test src/path/to/file.test.ts
 ```
 
-Use the owning package filter for `ai-runtime`. Jest owns app tests;
-package scripts select their package test runner. The published AI and remote packages are
-covered by their upstream suites; Mobile tests cover its adapters and consumed behavior.
+Set `AI_AGENT=1` for compact Oxlint and Vitest output if your agent is not detected automatically.
+Jest runs app tests. Mobile covers adapters to the published AI and remote packages, which run
+their own suites upstream.
 
 Run only the specialized contract checks triggered by the change. Examples include
 `pnpm docs:check-links`, `pnpm skills:check`, `pnpm design:check`, and database migration checks.
@@ -70,6 +76,13 @@ Tests mirror the ownership boundary described in
 - Provider SDKs are mocked only in adapter or fallback tests. Assertions target the shared contract
   mapping, not provider implementation details.
 
+An app suite can render a real CherryUI composite while replacing its native children. The
+[Jest adapter map](../../packages/ui/jest-adapters.cjs) is private to Jest. Keep each replacement
+local to the suite. For example, `jest.mock('@test/cherry-ui/button', () =>
+jest.requireActual('@test/cherry-ui').forward('Button'))` lets the composite use the same
+button double as the app. The getter waits until the public mock has finished initializing.
+Update the map when moving an adapter. Product imports still go through public entry points.
+
 Run `pnpm ui:check-boundaries` when changing CherryUI exports, direct provider imports, or a private
 platform adapter family.
 
@@ -85,15 +98,44 @@ and typecheck gate matching PR CI:
 pnpm check:changed
 ```
 
-Use `pnpm check:plan` to inspect what `scripts/changedChecks.ts` selects against `main` (including
-staged, unstaged, and untracked files). With `--no-tests` (used by `pnpm check:changed` and PR CI),
-only incremental lint, format, scoped typecheck, and triggered specialized contract checks run. When
-global configuration changes (`package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`,
-`eslint.config.js`, `.oxfmtrc.json`, etc.), impacted static checks automatically promote to full.
+The [planner](../../scripts/changedChecks.ts) includes committed, staged, unstaged and untracked
+changes against `main`. `pnpm check:changed` uses `--no-tests`. Preview the ordinary PR selection
+with `pnpm check:plan --contracts-only`.
 
-Do not run the full local `pnpm test` unless explicitly requested; use `pnpm check:full` when you
-want an explicit full local run. The local-only native fixture check described below still runs
-explicitly when changing that native patch.
+- Translation keys, UI boundaries and theme checks scan affected sources. Relevant deletions,
+  shared configuration, catalogs, public entry points and rule changes select full checks for
+  the affected scope. Running a check without file arguments checks its entire scope.
+- [Migration checks](../../scripts/checkMigrations.ts) protect released signatures, journal order
+  and bundle mappings. Both local test selection and ordinary PRs also compare the migrated
+  database with Drizzle after migration or table definition changes. Run the affected upgrade
+  and restore tests for database behavior.
+- [Organization checks](../../scripts/checkCodeOrganization.ts) keep path aliases and the
+  universal package inventory aligned. Oxlint checks module imports, table types and lazy loads.
+
+Reserve full local runs for explicit requests. Native fixtures require separate execution as
+described [below](#remote-coverage-and-local-exceptions).
+
+### Inspect Test Selection
+
+Use `pnpm check:plan --json` to see the targets for the current diff and
+`pnpm test:changed --dry-run` to preview the commands. For app tests, distinguish the two
+inputs to Jest in [the planner](../../scripts/changedChecks.ts).
+
+- `tests.app.relatedTargets` lists files whose imports Jest follows back to tests. For example,
+  the [Storybook message suite](../../.rnstorybook/stories/messages/__tests__/messageFixtures.test.ts)
+  imports `messageFixtures.ts`. Append `--listTests` to the printed Jest command to see the
+  resolved suites without running them.
+- `tests.app.explicitTests` covers dependencies outside that graph. The
+  [composer contrast](../../packages/ui/src/components/composer/__tests__/composer.test.tsx)
+  and [foundation variables](../../packages/ui/stories/foundations/__tests__/tokens.test.ts)
+  suites read `native.css` directly. Android [billing lifecycle](../../modules/store-billing/__tests__/playLifecycleSafety.test.ts)
+  and [offer selection](../../modules/store-billing/__tests__/playOfferSelection.test.ts)
+  read `StoreBillingModule.kt`. Keep these inputs in `NON_IMPORT_APP_RULES` when moving files.
+  A change to the CherryUI adapter map selects suites that use its private aliases.
+
+If an expected suite is missing, run it by path and add a
+[planner regression case](../../scripts/__tests__/changedChecks.test.ts).
+A successful command with `--passWithNoTests` alone cannot confirm coverage.
 
 ### After Changing Dependencies
 
@@ -115,8 +157,16 @@ same commit as the change itself.
 
 [PR CI](../../.github/workflows/pr-ci.yml) runs on non-draft PRs targeting `main` when they open,
 receive new commits, reopen, or are marked ready for review. By default, it uses
-`scripts/changedChecks.ts` with `--no-tests` to run scoped typechecks, incremental lint and format
-checks, and triggered specialized checks. This path skips unit tests.
+`scripts/changedChecks.ts` with `--contracts-only` to run scoped typechecks, incremental lint and
+format checks, triggered specialized checks and the affected contract suites. The planner and
+test worker use the same flag. Changes to lint rules, the check planner, Agent runtime contracts,
+database schemas, migrations or dependency patches select explicit test paths. For example, a
+change to the `@legendapp/list` patch checks both patch integrity and whether dragging cancels
+automatic scrolling. The Android background notification suite runs when the background actions
+patch, native receiver, notification bridge, system integration manifest or app notification
+runtime changes. Dependency and Jest configuration changes
+select the bounded contract set. Unrelated changes skip the test job. If Git cannot establish
+the comparison base, the existing full-plan fallback applies.
 
 The `lint` job installs project dependencies when the plan calls for Node-based checks. Markdown
 changes and file deletions select `docs:check-links` and require this install. A plan limited to
@@ -156,8 +206,14 @@ Full test coverage runs automatically outside ordinary PRs:
   `docs:check-links` checks relative file links in project docs, the
   [Project Skills usage rules](../../.agents/skills/README.md), and public skill Markdown, including
   linked skill prerequisites. One exact optional upstream reference is exempted as documented in
-  those usage rules; other missing links fail. The check does not validate Markdown anchors, remote
-  URLs, or dependencies mentioned only as plain text. Declare required local skill dependencies as
-  Markdown links in the project usage rules without editing upstream skill files.
+  those usage rules; other missing links fail.
+- In root Markdown and `docs/`, `docs:check-links` also checks concrete JavaScript and TypeScript
+  paths in backticks under `src/app`, `src/backend`, `src/bootstrap`, `src/frontend` and `src/shared`.
+  Use a placeholder like `src/frontend/<page>.tsx` for examples. Link to package sources with a
+  relative Markdown link to make the package root explicit.
+
+The check skips Markdown anchors, remote URLs and dependencies mentioned only as plain text.
+Declare required local skill dependencies as Markdown links in the project usage rules without
+editing upstream skill files.
 
 A PR is merge-ready only after its remote checks pass.

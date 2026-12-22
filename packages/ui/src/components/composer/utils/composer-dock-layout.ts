@@ -8,6 +8,7 @@ const composerBottomLift = 4;
 const composerMinBottomPadding = 8;
 export const composerHorizontalScreenInset = 16;
 export const composerContentGap = 24;
+export const previewBottomInset = 12;
 
 export function getComposerBottomPadding(bottomInset: number) {
   return Math.max(bottomInset, composerMinBottomPadding) + composerBottomLift;
@@ -26,4 +27,11 @@ export function getComposerMinimumHeight(bottomInset: number) {
 
 export function getComposerKeyboardStickyOffset(bottomInset: number) {
   return Math.max(bottomInset - composerMinBottomPadding, 0);
+}
+
+/** Clearance beyond the padding already owned by the dock. */
+export function getComposerExtraBottomOffset(bottomInset: number, dockClearance: number) {
+  return dockClearance > 0
+    ? Math.max(0, bottomInset + dockClearance - getComposerBottomPadding(bottomInset))
+    : 0;
 }

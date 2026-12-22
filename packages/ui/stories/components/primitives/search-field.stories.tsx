@@ -37,6 +37,30 @@ function ThemePreview({ args, label, theme }: ThemePreviewProps) {
             value={value}
           />
         </View>
+        <View className="gap-2 overflow-hidden rounded-2xl bg-background p-3 dark:bg-popover">
+          <View className="absolute inset-0 dark:bg-secondary" pointerEvents="none" />
+          <Text className="text-sm font-medium text-muted-foreground">Subtle (sheet)</Text>
+          <SearchField
+            {...args}
+            disabled={false}
+            onChangeText={(nextValue) => {
+              setValue(nextValue);
+              args.onChangeText(nextValue);
+            }}
+            value={value}
+            variant="subtle"
+          />
+        </View>
+        <View className="gap-2">
+          <Text className="text-sm font-medium text-muted-foreground">Surface (with trailing)</Text>
+          <SearchField
+            {...args}
+            onChangeText={fn()}
+            trailing={<Text className="px-2 text-xs font-medium text-muted-foreground">All</Text>}
+            value=""
+            variant="surface"
+          />
+        </View>
         <View className="gap-2">
           <Text className="text-sm font-medium text-muted-foreground">With value</Text>
           <SearchField {...args} onChangeText={fn()} value="Cherry Studio" />

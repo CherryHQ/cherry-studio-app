@@ -1,6 +1,10 @@
 import type { BackgroundActivitySessionInput } from '@/backend/services/backgroundActivity/BackgroundActivityManager';
 import type { BackgroundReplyActivityProps } from '@/shared/backgroundActivity/chatReply';
 
+import {
+  createBackgroundReplyActions,
+  respondBackgroundReplyInteraction,
+} from '../backgroundReplyActions';
 import { BackgroundReplyRuntime } from '../BackgroundReplyRuntime';
 import type { BackgroundReplyInteraction } from '../backgroundReplyTypes';
 
@@ -209,6 +213,36 @@ test.each([
       ],
     ]);
     await test.runtime._doStop();
+  },
+);
+
+test.each([
+  { kind: 'switch' },
+  { kind: 'slider', min: 0, max: 10 },
+  { kind: 'integer', min: 0, max: 1000000 },
+] as const)(
+  'requires the app for $kind instead of routing a notification reply',
+  async (control) => {
+    const respond = jest.fn(async () => {});
+    const interaction: BackgroundReplyInteraction = {
+      kind: 'question',
+      id: 'q1',
+      respond,
+      question: {
+        questions: [
+          { id: 'value', question: 'Confirm?', selection: 'single', options: [], control },
+        ],
+      },
+    };
+    expect(createBackgroundReplyActions(interaction, (key) => key)).toBeUndefined();
+    await expect(
+      respondBackgroundReplyInteraction(interaction, {
+        token: 'stale',
+        actionId: 'reply',
+        text: control.kind === 'switch' ? 'true' : '5',
+      }),
+    ).resolves.toBe(false);
+    expect(respond).not.toHaveBeenCalled();
   },
 );
 

@@ -1,7 +1,6 @@
 import { Composer, type ComposerInputProps } from '@cherrystudio/ui/components';
 import { type PropsWithChildren, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { StyleProp, TextStyle } from 'react-native';
 
 import {
   useComposerPresentationSignals,
@@ -15,7 +14,6 @@ export function ComposerEditor({
   attachmentMode = 'images',
   children,
   compactAccessory,
-  fieldStyle,
   onLinkPress,
   onReturnSubmit,
   placeholder,
@@ -27,7 +25,6 @@ export function ComposerEditor({
   active?: boolean;
   attachmentMode?: 'images' | 'text-only';
   compactAccessory?: ReactNode;
-  fieldStyle?: StyleProp<TextStyle>;
   onLinkPress?: ComposerInputProps['onLinkPress'];
   onReturnSubmit?: (markdown: string) => void;
   placeholder?: string;
@@ -50,7 +47,6 @@ export function ComposerEditor({
           onLinkPress={onLinkPress}
           onReturnSubmit={onReturnSubmit}
           placeholder={placeholder}
-          style={fieldStyle}
           submitOnReturn={submitOnReturn}
           testID={`${testID}-input`}
         />

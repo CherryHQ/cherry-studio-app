@@ -198,7 +198,7 @@ export class BackgroundActivityManager extends BaseService {
     this.sessions.add(record);
     // The new session speaks for this destination now; its predecessor's
     // settled card must not stack underneath.
-    this.dismissTask(record.deepLinkUrl);
+    void this.dismissTask(record.deepLinkUrl);
     this.reconcileLease(record);
     this.startNative(record);
 
@@ -306,7 +306,7 @@ export class BackgroundActivityManager extends BaseService {
       return;
     }
     for (const record of this.sessions) this.retireSurface(record);
-    for (const entry of [...this.settled]) this.dismissSettled(entry);
+    for (const entry of [...this.settled]) void this.dismissSettled(entry);
   };
 
   private updateSession(
@@ -369,7 +369,7 @@ export class BackgroundActivityManager extends BaseService {
         this.reconcileLease(record);
       });
       if (policy === 'immediate' && record.presenter.requiresPredecessorRetirement)
-        this.trackRetirement(record.deepLinkUrl, delivery);
+        void this.trackRetirement(record.deepLinkUrl, delivery);
       if (
         policy === 'default' &&
         this.appState === 'active' &&
@@ -395,7 +395,7 @@ export class BackgroundActivityManager extends BaseService {
       this.reconcileLease(record);
     });
     if (record.presenter.requiresPredecessorRetirement)
-      this.trackRetirement(record.deepLinkUrl, retirement);
+      void this.trackRetirement(record.deepLinkUrl, retirement);
   }
 
   private startNative(record: SessionRecord): void {

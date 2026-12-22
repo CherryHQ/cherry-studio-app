@@ -1,5 +1,6 @@
+import { Typography } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import type { DiagnosticAiReport } from '@/shared/contracts/diagnosticSession';
 
@@ -7,30 +8,26 @@ export function DiagnosticAiResult({ report }: { report: DiagnosticAiReport }) {
   const { t } = useTranslation();
 
   return (
-    <View className="gap-6">
-      <View className="gap-2">
-        <Text accessibilityRole="header" className="text-sm font-medium text-foreground">
+    <ContentStack gap="section">
+      <ContentStack gap="compact">
+        <Typography.Compact accessibilityRole="header" emphasis="medium">
           {t('diagnosis.conclusion')}
-        </Text>
-        <Text className="text-base text-foreground" selectable>
-          {report.cause}
-        </Text>
-      </View>
-      <View className="gap-2">
-        <Text accessibilityRole="header" className="text-sm font-medium text-foreground">
+        </Typography.Compact>
+        <Typography.Body selectable>{report.cause}</Typography.Body>
+      </ContentStack>
+      <ContentStack gap="compact">
+        <Typography.Compact accessibilityRole="header" emphasis="medium">
           {t('diagnosis.advice')}
-        </Text>
+        </Typography.Compact>
         {report.advice.map((advice) => (
-          <View key={advice} className="flex-row gap-2">
-            <Text accessible={false} className="text-sm text-muted-foreground">
-              {'\u2022'}
-            </Text>
-            <Text className="min-w-0 flex-1 text-sm text-foreground" selectable>
+          <Inline key={advice} align="stretch" gap="compact">
+            <Typography.Description accessible={false}>{'\u2022'}</Typography.Description>
+            <Typography.Compact fit="remaining" selectable>
               {advice}
-            </Text>
-          </View>
+            </Typography.Compact>
+          </Inline>
         ))}
-      </View>
-    </View>
+      </ContentStack>
+    </ContentStack>
   );
 }

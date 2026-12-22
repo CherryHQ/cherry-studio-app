@@ -35,7 +35,7 @@ export function applyPiRequestParameters(
   payload: unknown,
   api: SupportedPiApi,
   parameters: PiRequestParameters,
-  maxTokens: number,
+  maxTokens: number | undefined,
   temperature: number | undefined,
 ): Record<string, unknown> {
   if (!isRecord(payload)) throw new Error('Pi produced an invalid provider request.');
@@ -52,9 +52,12 @@ export function applyPiRequestParameters(
   }
   removePath(result, ['config', 'thinkingConfig']);
 
-  // Pi may add a thinking budget to Anthropic's output cap; Cherry's cap already includes it.
-  if (api === 'anthropic-messages' && typeof result.max_tokens === 'number') {
-    if (Number.isFinite(result.max_tokens)) maxTokens = Math.min(maxTokens, result.max_tokens);
+  // Pi may add a thinking budget or over-clamp Anthropic's output cap; honor the resolved budget.
+  if (
+    api === 'anthropic-messages' &&
+    typeof result.max_tokens === 'number' &&
+    maxTokens !== undefined
+  ) {
     result.max_tokens = maxTokens;
   }
   const reasoning = resolveReasoningInvocation({

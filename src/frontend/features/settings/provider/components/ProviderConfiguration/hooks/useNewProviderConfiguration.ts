@@ -63,6 +63,7 @@ export function useNewProviderConfiguration() {
         actions.reorderApiKeys(apiKeys);
         return true;
       },
+      setNameDraft: actions.setName,
       rename: async (name) => {
         actions.setName(name.trim());
         return true;

@@ -21,6 +21,7 @@ import { raceAbort } from '@/backend/utils/raceAbort';
 import {
   DEFAULT_DOCUMENT_PARSER_MODE,
   FileAttachmentError,
+  isCloudOcrEngine,
   type DocumentParserMode,
   type FileAttachmentIssue,
   type OcrEngine,
@@ -56,7 +57,7 @@ export const READ_FILE_MAX_CHARACTERS = 100_000;
  * room for the other fields, so `nextOffset` never skips text the model was cut off from.
  */
 export const READ_FILE_MAX_TEXT_BYTES = 40 * 1024;
-/** Retained text and serialized metadata, budgeted at two bytes per UTF-16 code unit. */
+/** Shared budget for decoded text and document metadata. */
 export const READ_FILE_MAX_CACHED_BYTES = 8 * 1024 * 1024;
 
 export const readFileInputSchema = z.strictObject({
@@ -73,6 +74,10 @@ export const readFileInputSchema = z.strictObject({
     .describe(
       'Relative workspace path; use instead of file_entry_id. Returns the current version id.',
     ),
+  include_line_numbers: z
+    .boolean()
+    .optional()
+    .describe('Prefix each line with N| in line mode only.'),
   start_line: z.int().min(1).optional().describe('One-based line to start from. Defaults to 1.'),
   limit: z
     .int()
@@ -96,6 +101,10 @@ export const readFileInputSchema = z.strictObject({
       `Maximum Unicode code points from offset. Defaults to ${READ_FILE_MAX_CHARACTERS}; a window also ends at about 40 KB of text, so continue with nextOffset. Do not combine with start_line or limit.`,
     ),
 });
+
+export const readFileByIdSchema = readFileInputSchema
+  .omit({ path: true })
+  .required({ file_entry_id: true });
 
 export type ReadFileFiles = {
   readImage?: ManagedFileResolver['readImage'];
@@ -150,13 +159,13 @@ export function buildFileReadInstructions(
         ? `Office, ODF, RTF, and EPUB use AnyDoc. ${ANYDOC_READ_INSTRUCTIONS}`
         : 'DOCX, PPTX, and XLSX return built-in extracted text. Legacy Office, ODF, RTF, and EPUB are unsupported by this parser.';
   const pdf =
-    documentParserMode !== 'deepseek' && ocrEngine === 'deepseek'
+    documentParserMode !== 'deepseek' && isCloudOcrEngine(ocrEngine)
       ? ' PDF text reads send the file to DeepSeek OCR.'
       : '';
   return `This turn uses the ${documentParserMode} document parser. ${documents}${pdf} Extracted and ordinary text support either start_line and limit (one-based) or offset and max_characters (Unicode code points). Never combine the two groups. Continue with startLine + lineCount for lines or nextOffset for offsets. A line larger than one window is flagged with lineTruncated; continue with offset set to nextOffset. sourceTruncated means the extractor reached its own limit. ${
     acceptsImages
       ? 'PNG, JPEG, WebP and GIF reads return bounded image pixels; omit paging parameters. Code Mode receives image metadata only: use this tool directly, outside Code Mode, to inspect pixels. After history is rebuilt, read the image again if its pixels are no longer available.'
-      : ocrEngine === 'deepseek'
+      : isCloudOcrEngine(ocrEngine)
         ? 'PNG, JPEG, WebP and GIF reads send the image to DeepSeek OCR and return text only, with the same paging parameters. The chat model receives no image pixels.'
         : 'PNG, JPEG, WebP and GIF reads return on-device OCR text from the first frame, with the same paging parameters. The chat model receives no image pixels.'
   }`;
@@ -168,7 +177,9 @@ export function createReadFileContentReader(
   documentParserMode: DocumentParserMode = DEFAULT_DOCUMENT_PARSER_MODE,
   ocrEngine = getFileOcrEngine(),
 ) {
-  let lastDocument: { key: string; content: ReadContent } | undefined;
+  const cache = new Map<string, { bytes: number; content: ReadContent }>();
+  let cachedBytes = 0;
+  let lastDocumentKey: string | undefined;
   const pending = new Map<
     string,
     { controller: AbortController; consumers: number; result: Promise<ReadContent> }
@@ -215,12 +226,18 @@ export function createReadFileContentReader(
   ): Promise<ReadContent> => {
     signal.throwIfAborted();
     // Documents and images are immutable versions. Plain text may be a rewritten turn draft.
-    const isCacheable = !!(
+    const isDocument = !!(
       documentFileTypeFromMediaType(source.mediaType) ||
       isAiSupportedImageMediaType(source.mediaType)
     );
+    const isCacheable = isDocument || source.revision !== undefined;
     const key = `${source.fileEntryId}:${source.revision ?? ''}`;
-    if (isCacheable && lastDocument?.key === key) return lastDocument.content;
+    const cached = cache.get(key);
+    if (isCacheable && cached) {
+      cache.delete(key);
+      cache.set(key, cached);
+      return cached.content;
+    }
     // The tool row observes recognition by call ID, including reads by workspace path.
     const unlinkOcr = linkFileOcr(toolCallId, source.fileEntryId);
     try {
@@ -237,7 +254,22 @@ export function createReadFileContentReader(
               content.kind === 'document'
                 ? 2 * (content.json.length + JSON.stringify(content.metadata).length)
                 : 2 * content.text.length + 8 * (content.unrecognizedPages?.length ?? 0);
-            lastDocument = bytes <= READ_FILE_MAX_CACHED_BYTES ? { key, content } : undefined;
+            if (isDocument) {
+              if (lastDocumentKey) {
+                cachedBytes -= cache.get(lastDocumentKey)?.bytes ?? 0;
+                cache.delete(lastDocumentKey);
+              }
+              lastDocumentKey = key;
+            }
+            if (bytes <= READ_FILE_MAX_CACHED_BYTES) {
+              for (const [oldKey, old] of cache) {
+                if (cachedBytes + bytes <= READ_FILE_MAX_CACHED_BYTES) break;
+                cachedBytes -= old.bytes;
+                cache.delete(oldKey);
+              }
+              cache.set(key, { content, bytes });
+              cachedBytes += bytes;
+            }
             return content;
           }),
         };
@@ -285,9 +317,8 @@ export function createReadFileTool(
     ref: { source: 'builtin', capabilityId: READ_FILE_TOOL_NAME },
     providerName: READ_FILE_TOOL_NAME,
     displayName: 'Read file',
-    deferred: true,
     description: `Read a Cherry-managed file referenced in this conversation. Use file_entry_id from an attachment or an earlier file tool result. ${buildFileReadInstructions(readContent.documentParserMode, acceptsImages, readContent.ocrEngine)}`,
-    inputSchema: toRuntimeInputSchema(readFileInputSchema),
+    inputSchema: toRuntimeInputSchema(access?.folderId ? readFileInputSchema : readFileByIdSchema),
     executionSettingsKey: readContent.executionSettingsKey,
     approval: 'auto',
     async execute({ input, signal, toolCallId }): Promise<RuntimeToolResult> {
@@ -303,7 +334,9 @@ export function createReadFileTool(
         max_characters = READ_FILE_MAX_CHARACTERS,
       } = parsed.data;
       const hasLineParameters =
-        parsed.data.start_line !== undefined || parsed.data.limit !== undefined;
+        parsed.data.start_line !== undefined ||
+        parsed.data.limit !== undefined ||
+        parsed.data.include_line_numbers === true;
       const hasJsonParameters =
         parsed.data.offset !== undefined || parsed.data.max_characters !== undefined;
       if (!access && (!file_entry_id || parsed.data.path))
@@ -438,7 +471,7 @@ export function createReadFileTool(
           artifacts: [],
         };
       }
-      const window = lineWindow(text, start_line, limit);
+      const window = lineWindow(text, start_line, limit, parsed.data.include_line_numbers);
       return {
         value: {
           ...header,
@@ -458,27 +491,28 @@ export function createReadFileTool(
   };
 }
 
-/** One linear scan; windows concatenate losslessly even through long strings and surrogate pairs. */
+/** Map code-point offsets to string indices without iterating every character as a string. */
 export function characterWindow(text: string, offset: number, maxCharacters: number) {
-  let totalCharacters = 0;
-  let utf16Offset = 0;
-  let start = text.length;
-  let end = text.length;
-  let stop: number | undefined;
-  let bytes = 0;
-  for (const character of text) {
-    if (totalCharacters === offset) start = utf16Offset;
-    if (totalCharacters >= offset && stop === undefined) {
-      bytes += serializedBytes(character);
-      if (totalCharacters === offset + maxCharacters || bytes > READ_FILE_MAX_TEXT_BYTES) {
-        stop = totalCharacters;
-        end = utf16Offset;
-      }
-    }
-    totalCharacters += 1;
-    utf16Offset += character.length;
+  let start = offset;
+  let totalCharacters = text.length;
+  // Only a paired surrogate contributes an extra UTF-16 code unit.
+  const first = text.search(/[\ud800-\udbff]/);
+  for (let i = first; i !== -1 && i < text.length; i++) {
+    if (text.codePointAt(i)! <= 0xffff) continue;
+    if (i < start) start++;
+    totalCharacters--;
+    i++;
   }
-  const characterCount = Math.max(0, (stop ?? totalCharacters) - offset);
+  let end = start;
+  let characterCount = 0;
+  let bytes = 0;
+  for (const character of text.slice(start, start + maxCharacters * 2)) {
+    if (characterCount === maxCharacters) break;
+    bytes += serializedBytes(character);
+    if (bytes > READ_FILE_MAX_TEXT_BYTES) break;
+    characterCount++;
+    end += character.length;
+  }
   const complete = offset + characterCount >= totalCharacters;
   return {
     offset,
@@ -521,25 +555,41 @@ type LineWindow = {
   truncated: boolean;
 };
 
+export function lineEnd(text: string, from: number): number {
+  const newline = text.indexOf('\n', from);
+  return newline === -1 ? text.length : newline;
+}
+
 /**
  * `limit` lines from `startLine` (one-based), cut further to the serialized-size
  * budget on a line boundary so `startLine + lineCount` is always the next line
  * to ask for.
  */
-export function lineWindow(text: string, startLine: number, limit: number): LineWindow {
-  const lines = text.split('\n');
-  // A newline-terminated file ends with an empty trailing element that is not a
-  // line; counting it would over-report the file and cost an empty last page.
-  if (lines.length > 1 && lines[lines.length - 1] === '') {
-    lines.pop();
-  }
-  const totalLines = lines.length;
+export function lineWindow(
+  text: string,
+  startLine: number,
+  limit: number,
+  includeLineNumbers = false,
+): LineWindow {
   const start = startLine - 1;
-  const requested = lines.slice(start, start + limit);
+  // Count all lines, retaining only the requested rows. A trailing newline adds no row.
+  const requested: string[] = [];
+  let totalLines = 0;
+  let windowStart = 0;
+  let position = 0;
+  do {
+    const end = lineEnd(text, position);
+    if (totalLines === start) windowStart = position;
+    if (totalLines >= start && requested.length < limit) requested.push(text.slice(position, end));
+    totalLines++;
+    position = end + 1;
+  } while (position < text.length);
   const kept: string[] = [];
   // Serialized bytes never undercount UTF-16 length, so this budget also bounds characters.
   let bytes = 0;
-  for (const line of requested) {
+  const prefix = (index: number) => (includeLineNumbers ? `${startLine + index}| ` : '');
+  for (const raw of requested) {
+    const line = prefix(kept.length) + raw;
     // An escaped newline separator is two bytes.
     const separator = kept.length > 0 ? 2 : 0;
     const size = textBytes(line, READ_FILE_MAX_TEXT_BYTES - bytes - separator) + separator;
@@ -553,11 +603,11 @@ export function lineWindow(text: string, startLine: number, limit: number): Line
   if (kept.length === 0 && requested.length > 0) {
     // One line over budget alone: return its head. A later line cannot reach
     // the rest, so the result hands over the code-point offset that does.
-    const head = characterWindow(requested[0]!, 0, READ_FILE_MAX_CHARACTERS);
+    const head = characterWindow(prefix(0) + requested[0]!, 0, READ_FILE_MAX_CHARACTERS);
     kept.push(head.text);
     if (!head.complete) {
-      const lineStart = start === 0 ? 0 : countCodePoints(lines.slice(0, start).join('\n')) + 1;
-      nextOffset = lineStart + head.characterCount;
+      const lineStart = countCodePoints(text.slice(0, windowStart));
+      nextOffset = lineStart + head.characterCount - prefix(0).length;
     }
   }
   return {

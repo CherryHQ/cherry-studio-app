@@ -1,7 +1,17 @@
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import ts from 'typescript';
+import {
+  type Expression,
+  parseSync,
+  type Program,
+  type Statement,
+  type TSModuleDeclaration,
+  type TSTypeName,
+  Visitor,
+} from 'oxc-parser';
+
+import uiPackage from '../../package.json';
 
 /**
  * Enforce only mechanically decidable UI boundaries. Whether a platform split is truly imposed is
@@ -13,20 +23,31 @@ const uiSourceRoot = path.join(repoRoot, 'packages/ui/src');
 
 // Add a package here when it becomes a platform UI implementation dependency. Product source must
 // then use a CherryUI wrapper or a narrow, documented semantic-gateway exemption.
-const platformUiPackages = ['@expo/ui', 'expo-glass-effect', 'heroui-native'];
+const platformUiPackages = [
+  '@expo/ui',
+  '@shopify/react-native-skia',
+  'expo-blur',
+  'expo-glass-effect',
+  'expo-linear-gradient',
+  'heroui-native',
+];
 
 /**
  * App-shell and semantic-gateway imports that intentionally sit outside CherryUI.
  * Every exemption names the boundary it owns. Stale entries fail this check.
  */
 const platformImportExemptions: Record<string, Record<string, string>> = {
-  'src/app/_layout.tsx': {
-    'heroui-native/provider':
-      'app root host: mounts the provider once around the complete application tree',
+  'src/backend/services/file/renderEditedImage.ts': {
+    '@shopify/react-native-skia':
+      'file editing gateway: renders and encodes the edited image at source resolution',
   },
-  'src/frontend/utils/constants.ts': {
-    'expo-glass-effect':
-      'navigation gateway: exposes one capability boolean without leaking provider types',
+  'src/frontend/appShell/fileExport/prepareImageExport.ts': {
+    '@shopify/react-native-skia':
+      'image export gateway: composites the export signature into an offscreen bitmap',
+  },
+  'src/frontend/appShell/sharing/preview/utils/stitchCapturedPngPages.ts': {
+    '@shopify/react-native-skia':
+      'share export gateway: stitches captured PNG tiles into one offscreen image',
   },
 };
 
@@ -71,122 +92,159 @@ function normalizeModuleStem(modulePath: string): string {
     .replace(/\.types$/, '');
 }
 
-function getStringArgument(node: ts.CallExpression): ts.StringLiteralLike | undefined {
-  const [argument] = node.arguments;
-  if (!argument || !ts.isStringLiteralLike(argument)) return undefined;
+const LINE_BREAK_RE = /\r\n|[\r\n\u2028\u2029]/;
 
-  const isDynamicImport = node.expression.kind === ts.SyntaxKind.ImportKeyword;
-  const isRequire = ts.isIdentifier(node.expression) && node.expression.text === 'require';
-  return isDynamicImport || isRequire ? argument : undefined;
+function lineOf(source: string, offset: number): number {
+  return source.slice(0, offset).split(LINE_BREAK_RE).length;
 }
 
-function createSourceFile(file: string, source: string): ts.SourceFile {
-  return ts.createSourceFile(
-    file,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-  );
+function parseStrict(file: string, source: string): Program {
+  const result = parseSync(file, source);
+  if (result.errors.length > 0) {
+    const details = result.errors.map((error) => error.message).join('; ');
+    throw new Error(`[ui-boundaries] failed to parse ${file}: ${details}`);
+  }
+  return result.program;
 }
 
-function getModuleReferences(file: string, source: string): ModuleReference[] {
-  const sourceFile = createSourceFile(file, source);
+function outermostModuleName(id: TSModuleDeclaration['id']): string | undefined {
+  if (id.type === 'Identifier') return id.name;
+  if (id.type === 'TSQualifiedName') {
+    let current: TSTypeName = id;
+    while (current.type === 'TSQualifiedName') current = current.left;
+    return current.type === 'Identifier' ? current.name : undefined;
+  }
+  return undefined;
+}
+
+function hasRuntimeNamespaceValue(statements: readonly Statement[]): boolean {
+  for (const statement of statements) {
+    const inner =
+      statement.type === 'ExportNamedDeclaration' && statement.exportKind !== 'type'
+        ? statement.declaration
+        : statement;
+    if (!inner) continue;
+    if (
+      inner.type === 'TSInterfaceDeclaration' ||
+      inner.type === 'TSTypeAliasDeclaration' ||
+      (inner.type === 'ImportDeclaration' && inner.importKind === 'type') ||
+      (inner.type === 'ExportNamedDeclaration' && inner.exportKind === 'type')
+    ) {
+      continue;
+    }
+    if (inner.type === 'TSModuleDeclaration') {
+      if (
+        !inner.declare &&
+        inner.body?.type === 'TSModuleBlock' &&
+        hasRuntimeNamespaceValue(inner.body.body)
+      ) {
+        return true;
+      }
+      continue;
+    }
+    if ('declare' in inner && inner.declare) continue;
+    return true;
+  }
+  return false;
+}
+
+function staticStringLiteral(
+  node: Expression | null | undefined,
+): { start: number; value: string } | undefined {
+  if (!node) return undefined;
+  if (node.type === 'Literal' && typeof node.value === 'string') {
+    return { start: node.start, value: node.value };
+  }
+  if (node.type === 'TemplateLiteral' && node.expressions.length === 0) {
+    const value = node.quasis[0]?.value.cooked;
+    if (typeof value === 'string') return { start: node.start, value };
+  }
+  return undefined;
+}
+
+function getModuleReferences(program: Program, source: string): ModuleReference[] {
   const references: ModuleReference[] = [];
 
-  function addReference(moduleSpecifier: ts.StringLiteralLike) {
-    const { line } = sourceFile.getLineAndCharacterOfPosition(moduleSpecifier.getStart(sourceFile));
-    references.push({ line: line + 1, specifier: moduleSpecifier.text });
+  function addReference(start: number, specifier: string) {
+    references.push({ line: lineOf(source, start), specifier });
   }
 
-  function visit(node: ts.Node) {
-    if (
-      (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
-      node.moduleSpecifier &&
-      ts.isStringLiteralLike(node.moduleSpecifier)
-    ) {
-      addReference(node.moduleSpecifier);
-    } else if (
-      ts.isImportEqualsDeclaration(node) &&
-      ts.isExternalModuleReference(node.moduleReference) &&
-      node.moduleReference.expression &&
-      ts.isStringLiteralLike(node.moduleReference.expression)
-    ) {
-      addReference(node.moduleReference.expression);
-    } else if (ts.isCallExpression(node)) {
-      const argument = getStringArgument(node);
-      if (argument) addReference(argument);
-    }
+  new Visitor({
+    ImportDeclaration(node) {
+      addReference(node.source.start, node.source.value);
+    },
+    ExportNamedDeclaration(node) {
+      if (node.source) addReference(node.source.start, node.source.value);
+    },
+    ExportAllDeclaration(node) {
+      addReference(node.source.start, node.source.value);
+    },
+    TSImportEqualsDeclaration(node) {
+      if (node.moduleReference.type === 'TSExternalModuleReference') {
+        addReference(node.moduleReference.expression.start, node.moduleReference.expression.value);
+      }
+    },
+    ImportExpression(node) {
+      const literal = staticStringLiteral(node.source);
+      if (literal) addReference(literal.start, literal.value);
+    },
+    CallExpression(node) {
+      if (node.callee.type !== 'Identifier' || node.callee.name !== 'require') return;
+      const [argument] = node.arguments;
+      if (!argument || argument.type === 'SpreadElement') return;
+      const literal = staticStringLiteral(argument);
+      if (literal) addReference(literal.start, literal.value);
+    },
+  }).visit(program);
 
-    ts.forEachChild(node, visit);
-  }
-
-  visit(sourceFile);
   return references;
 }
 
-function getReexportReferences(file: string, source: string): ModuleReference[] {
-  const sourceFile = createSourceFile(file, source);
+function getReexportReferences(program: Program, source: string): ModuleReference[] {
   const references: ModuleReference[] = [];
 
-  sourceFile.forEachChild((node) => {
+  for (const node of program.body) {
     if (
-      ts.isExportDeclaration(node) &&
-      node.moduleSpecifier &&
-      ts.isStringLiteralLike(node.moduleSpecifier)
+      (node.type === 'ExportNamedDeclaration' || node.type === 'ExportAllDeclaration') &&
+      node.source
     ) {
-      const { line } = sourceFile.getLineAndCharacterOfPosition(
-        node.moduleSpecifier.getStart(sourceFile),
-      );
-      references.push({ line: line + 1, specifier: node.moduleSpecifier.text });
+      references.push({ line: lineOf(source, node.source.start), specifier: node.source.value });
     }
-  });
+  }
 
   return references;
 }
 
-function getWildcardReexportLines(file: string, source: string): number[] {
-  const sourceFile = createSourceFile(file, source);
+function getWildcardReexportLines(program: Program, source: string): number[] {
   const lines: number[] = [];
 
-  sourceFile.forEachChild((node) => {
-    if (
-      ts.isExportDeclaration(node) &&
-      !node.exportClause &&
-      !node.isTypeOnly &&
-      node.moduleSpecifier
-    ) {
-      const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
-      lines.push(line + 1);
+  for (const node of program.body) {
+    if (node.type === 'ExportAllDeclaration' && !node.exported && node.exportKind !== 'type') {
+      lines.push(lineOf(source, node.start));
     }
-  });
+  }
 
   return lines;
 }
 
-async function readPublicUiImports(): Promise<Set<string>> {
-  const packageJson = JSON.parse(
-    await readFile(path.join(repoRoot, 'packages/ui/package.json'), 'utf8'),
-  ) as { exports: Record<string, unknown> };
+const publicUiImports = new Map(
+  Object.entries(uiPackage.exports).map(([key, target]) => [
+    key.replace(/^\./, uiPackage.name),
+    target['react-native'],
+  ]),
+);
 
-  return new Set(
-    Object.keys(packageJson.exports).map((exportPath) =>
-      exportPath === '.' ? '@cherrystudio/ui' : `@cherrystudio/ui/${exportPath.slice(2)}`,
-    ),
-  );
-}
-
-async function checkAppImports() {
-  const publicUiImports = await readPublicUiImports();
+async function checkAppImports(targets?: string[]) {
   const violations: string[] = [];
   const usedExemptions = new Set<string>();
 
-  for (const file of await listTypeScriptFiles(appSourceRoot)) {
-    const relativePath = path.relative(repoRoot, file);
+  for (const file of targets ?? (await listTypeScriptFiles(appSourceRoot))) {
+    const relativePath = path.relative(repoRoot, file).split(path.sep).join('/');
     if (isTestFile(relativePath)) continue;
 
     const source = await readFile(file, 'utf8');
-    for (const { line, specifier } of getModuleReferences(file, source)) {
+    const program = parseStrict(file, source);
+    for (const { line, specifier } of getModuleReferences(program, source)) {
       const exemptionReason = platformImportExemptions[relativePath]?.[specifier];
       if (exemptionReason) {
         usedExemptions.add(`${relativePath}:${specifier}`);
@@ -230,10 +288,12 @@ async function checkAppImports() {
   }
 
   const staleExemptions = Object.entries(platformImportExemptions).flatMap(
-    ([relativePath, imports]) =>
-      Object.keys(imports)
+    ([relativePath, imports]) => {
+      if (targets && !targets.includes(path.join(repoRoot, relativePath))) return [];
+      return Object.keys(imports)
         .filter((specifier) => !usedExemptions.has(`${relativePath}:${specifier}`))
-        .map((specifier) => `${relativePath}: ${specifier}`),
+        .map((specifier) => `${relativePath}: ${specifier}`);
+    },
   );
   if (staleExemptions.length > 0) {
     throw new Error(
@@ -242,8 +302,10 @@ async function checkAppImports() {
   }
 }
 
-async function checkPrivateAdapters() {
-  const files = await listTypeScriptFiles(uiSourceRoot);
+async function checkPrivateAdapters(targets?: string[]) {
+  // A fallback, platform implementation or shared type can affect the entire adapter family.
+  const needsFamily = targets?.some((file) => /-(control|frame)$/.test(normalizeModuleStem(file)));
+  const files = targets && !needsFamily ? targets : await listTypeScriptFiles(uiSourceRoot);
   const productionFiles = files.filter((file) => !isTestFile(path.relative(repoRoot, file)));
   const fileSet = new Set(productionFiles);
   const adapterFamilies = new Map<string, string[]>();
@@ -252,14 +314,21 @@ async function checkPrivateAdapters() {
   for (const file of productionFiles) {
     const relativePath = path.relative(repoRoot, file);
     const source = await readFile(file, 'utf8');
-    for (const { line, specifier } of getModuleReferences(file, source)) {
-      if (specifier === 'heroui-native') {
+    const program = parseStrict(file, source);
+    const isZeroSkiaScope = isInside(file, path.join(uiSourceRoot, 'components/voice-visualizer'));
+    for (const { line, specifier } of getModuleReferences(program, source)) {
+      if (isPackageImport(specifier, 'heroui-native')) {
         violations.push(
-          `${relativePath}:${line} imports the heroui-native root barrel; import an explicit subpath such as heroui-native/dialog`,
+          `${relativePath}:${line} imports ${specifier}; heroui-native has been retired in favor of CherryUI primitives`,
+        );
+      }
+      if (isZeroSkiaScope && isPackageImport(specifier, '@shopify/react-native-skia')) {
+        violations.push(
+          `${relativePath}:${line} imports ${specifier} inside a zero-Skia contract/base UI boundary`,
         );
       }
     }
-    for (const line of getWildcardReexportLines(file, source)) {
+    for (const line of getWildcardReexportLines(program, source)) {
       violations.push(
         `${relativePath}:${line} uses export *; list explicit named re-exports so Metro inlineRequires stays lazy`,
       );
@@ -288,6 +357,12 @@ async function checkPrivateAdapters() {
         `${memberList} has no extensionless fallback; add ${familyName}.ts(x) for Web and tooling`,
       );
     }
+    // Metro tries every .ts candidate (including the fallback) before looking for .ios.tsx.
+    if (fileSet.has(`${familyStem}.ts`) && members.some((file) => file.endsWith('.tsx'))) {
+      violations.push(
+        `${familyName}.ts shadows platform .tsx adapters in Metro; keep only ${familyName}.tsx as the fallback`,
+      );
+    }
     if (!hasSharedTypes) {
       violations.push(`${memberList} has no shared adapter props; add ${familyName}.types.ts`);
     }
@@ -298,8 +373,9 @@ async function checkPrivateAdapters() {
 
     const relativePath = path.relative(repoRoot, file);
     const source = await readFile(file, 'utf8');
+    const program = parseStrict(file, source);
 
-    for (const { line, specifier } of getReexportReferences(file, source)) {
+    for (const { line, specifier } of getReexportReferences(program, source)) {
       if (!specifier.startsWith('.')) continue;
 
       const reexportStem = normalizeModuleStem(path.resolve(path.dirname(file), specifier));
@@ -318,9 +394,107 @@ async function checkPrivateAdapters() {
   }
 }
 
+async function checkUiCapabilities() {
+  const docPath = 'docs/references/ui-capabilities.md';
+  const sections = (await readFile(path.join(repoRoot, docPath), 'utf8')).split(/^## /m);
+  const violations: string[] = [];
+
+  for (const [heading, subpath] of [
+    ['Components', 'components'],
+    ['Materials', 'materials'],
+    ['Layout', 'layout'],
+    ['Motion', 'motion'],
+    ['Motion Preferences', 'motion-preferences'],
+    ['Haptics', 'haptics'],
+    ['Utilities', 'utils'],
+  ]) {
+    const section = sections.find((part) => part.split(/\r?\n/, 1)[0] === heading) ?? '';
+    const specifier = `${uiPackage.name}/${subpath}`;
+    const target = publicUiImports.get(specifier);
+    if (!target) {
+      violations.push(`${heading}: missing package export ${specifier}`);
+      continue;
+    }
+    const link = `[\`${specifier}\`](../../packages/ui/${target.slice(2)})`;
+    if (!section.includes(link)) violations.push(`${heading}: link to ${link}`);
+
+    const file = path.join(repoRoot, 'packages/ui', target);
+    const program = parseStrict(file, await readFile(file, 'utf8'));
+    const exported = new Set<string>();
+
+    for (const node of program.body) {
+      if (node.type !== 'ExportNamedDeclaration' || node.exportKind === 'type') continue;
+      for (const specifier of node.specifiers) {
+        if (specifier.exportKind === 'type') continue;
+        if (specifier.exported.type === 'Identifier') {
+          exported.add(specifier.exported.name);
+        } else if (specifier.exported.type === 'Literal') {
+          exported.add(String(specifier.exported.value));
+        }
+      }
+
+      const declaration = node.declaration;
+      if (!declaration) continue;
+      if (declaration.type === 'VariableDeclaration') {
+        if (declaration.declare) continue;
+        for (const declarator of declaration.declarations) {
+          if (declarator.id.type === 'Identifier') exported.add(declarator.id.name);
+        }
+      } else if (
+        (declaration.type === 'FunctionDeclaration' ||
+          declaration.type === 'ClassDeclaration' ||
+          declaration.type === 'TSEnumDeclaration') &&
+        !declaration.declare &&
+        declaration.id
+      ) {
+        exported.add(declaration.id.name);
+      } else if (
+        declaration.type === 'TSModuleDeclaration' &&
+        !declaration.declare &&
+        declaration.body?.type === 'TSModuleBlock' &&
+        hasRuntimeNamespaceValue(declaration.body.body)
+      ) {
+        const name = outermostModuleName(declaration.id);
+        if (name) exported.add(name);
+      } else if (
+        declaration.type === 'TSImportEqualsDeclaration' &&
+        declaration.importKind !== 'type'
+      ) {
+        exported.add(declaration.id.name);
+      }
+    }
+
+    const documented = new Set(
+      Array.from(section.matchAll(/^\|[^|\r\n]*\|([^|\r\n]*)\|/gm), ([, cell]) =>
+        Array.from(cell.matchAll(/`([^`]+)`/g), ([, name]) => name),
+      ).flat(),
+    );
+    if (!documented.size) violations.push(`${heading}: missing usage table`);
+    const stale = [...documented].filter((name) => !exported.has(name)).sort();
+    if (stale.length) violations.push(`${heading}: remove ${stale.join(', ')}`);
+  }
+
+  if (violations.length) {
+    throw new Error(
+      `[ui-boundaries] update the entry links or Public exports in ${docPath}:\n${violations.join('\n')}`,
+    );
+  }
+}
+
 async function main() {
-  await checkAppImports();
-  await checkPrivateAdapters();
+  const targets = process.argv.slice(2).map((file) => path.resolve(repoRoot, file));
+  if (targets.length) {
+    const app = targets.filter((file) => isInside(file, appSourceRoot));
+    const ui = targets.filter((file) => isInside(file, uiSourceRoot));
+    if (app.length + ui.length !== targets.length)
+      throw new Error('Expected source paths in src or packages/ui/src');
+    if (app.length) await checkAppImports(app);
+    if (ui.length) await checkPrivateAdapters(ui);
+  } else {
+    await checkAppImports();
+    await checkPrivateAdapters();
+    await checkUiCapabilities();
+  }
   process.stdout.write('UI platform boundaries are current.\n');
 }
 

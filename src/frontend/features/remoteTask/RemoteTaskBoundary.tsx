@@ -1,8 +1,8 @@
 import { ContentState } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { router } from 'expo-router';
 import type { PropsWithChildren } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { ConversationSourceBoundary } from '@/frontend/appShell/conversation';
 import { RouteHeader } from '@/frontend/appShell/header';
@@ -32,7 +32,7 @@ function Unavailable({ state }: { state: 'loading' | 'error' }) {
   return (
     <>
       <RouteHeader title={t('remoteTasks.title')} />
-      <View className="flex-1 justify-center bg-background px-8 py-16">
+      <StateRegion placement="screen">
         {state === 'loading' ? (
           <ContentState.Loading title={t('remoteAgent.connecting')} />
         ) : (
@@ -44,7 +44,7 @@ function Unavailable({ state }: { state: 'loading' | 'error' }) {
             }}
           />
         )}
-      </View>
+      </StateRegion>
     </>
   );
 }

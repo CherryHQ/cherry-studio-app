@@ -1,4 +1,8 @@
-export type DiagnosticTimeRange = { readonly fromMs: number; readonly toMs: number };
+export type DiagnosticSourceScope = {
+  readonly fromMs: number;
+  readonly toMs: number;
+  readonly profileId: string;
+};
 export type DiagnosticFileSourceKind = 'logs' | 'traces';
 export type DiagnosticWarning =
   | 'malformed_lines'
@@ -24,7 +28,6 @@ export type SourceCandidate = {
   readonly malformedLineCount: number;
   readonly sourcePath: string;
 };
-export type SourceStats = { bytes: number; fileCount: number; malformedLineCount: number };
 export type StagedSource = {
   readonly archiveName: string;
   readonly bytes: number;

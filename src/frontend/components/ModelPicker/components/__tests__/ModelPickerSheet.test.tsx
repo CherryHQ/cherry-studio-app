@@ -5,7 +5,13 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ModelPickerSheet } from '../ModelPickerSheet';
 
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 34 }) }));
+
 jest.mock('@cherrystudio/ui/components', () => ({
+  Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
+  useSearchablePickerSheet: jest.requireActual('@cherrystudio/ui/components')
+    .useSearchablePickerSheet,
+
   BottomSheet: ({ children }: { children: React.ReactNode }) => children,
 }));
 
@@ -91,8 +97,9 @@ describe('ModelPickerSheet dismissal', () => {
     expect(onReset).not.toHaveBeenCalled();
     expect(sheet().props).toMatchObject({ open: false, size: 'full' });
 
-    // Reopen before onClosed fires: must reset back to medium and invoke onReset.
+    const settleInterruptedClose = sheet().props.onClosed;
     press('reopen');
+    act(() => settleInterruptedClose());
     expect(onReset).toHaveBeenCalledTimes(1);
     expect(sheet().props).toMatchObject({ open: true, size: 'medium' });
   });

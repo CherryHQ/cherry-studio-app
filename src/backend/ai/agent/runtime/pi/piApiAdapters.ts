@@ -1,5 +1,5 @@
 import { formatApiHost, withoutTrailingApiVersion } from '@cherrystudio/ai-runtime/provider';
-import { ENDPOINT_TYPE } from '@cherrystudio/provider-registry';
+import { ENDPOINT_TYPE, REASONING_FORMAT_PROFILES } from '@cherrystudio/provider-registry';
 import type {
   AssistantMessageEvent,
   CacheRetention,
@@ -14,6 +14,7 @@ import type {
 } from '@earendil-works/pi-ai/api/openai-responses';
 import { buildBaseOptions } from '@earendil-works/pi-ai/api/simple-options';
 import { clampThinkingLevel } from '@earendil-works/pi-ai/models';
+import { estimateContextTokens } from '@earendil-works/pi-ai/utils/estimate';
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 
 import type { TraceSpan } from '@/backend/utils/diagnosticTrace';
@@ -28,20 +29,29 @@ import {
   isPiGeminiChat,
 } from './piContextCompatibility';
 import { redactResponsesFileEcho } from './piDurableStream';
+import { fitPiRequestImagesToPayloadBudget, hasPiRequestImages } from './piImagePayloadBudget';
 import { piModelPayloadAttributes } from './piModelDiagnostics';
-import type { PiStreamFn } from './piModelTypes';
+import type { PiOutputLimits, PiOutputPolicy, PiStreamFn } from './piModelTypes';
 import {
   assertPiNonStreamingSupported,
   createPiNonStreamingFetch,
   PiNonStreamingUnsupportedError,
 } from './piNonStreamingFetch';
 import {
+  clampAnthropicManualThinkingPayload,
+  fitPiOutputTokensToContext,
+  isPiResponsesApi,
+  OPENAI_RESPONSES_MIN_OUTPUT_TOKENS,
+  positiveTokenCount,
+  resolvePiOutputPolicy,
+} from './piOutputReservation';
+import {
   applyPiRequestParameters,
   applyPiServiceTier,
   type PiRequestParameters,
 } from './piRequestParameters';
 import { preparePiResponsesFiles, type ReadPiResponsesPdf } from './piResponsesFiles';
-import { errorRecord, providerErrorEvent } from './piStreamEvents';
+import { emptyAssistantMessage, errorRecord, providerErrorEvent } from './piStreamEvents';
 import { sanitizePiToolSchemas } from './piToolSchema';
 import type { VertexAnthropicOptions } from './piVertexAnthropic';
 
@@ -196,7 +206,8 @@ type PiStreamBinding = {
   fetch: FetchFunction;
   headers: Record<string, string>;
   maxRetries: number;
-  maxTokens: number;
+  maxTokens?: number;
+  outputLimits?: PiOutputLimits;
   requestParameters?: PiRequestParameters;
   readResponsesPdf?: ReadPiResponsesPdf;
   providerId?: string;
@@ -227,6 +238,7 @@ function withRetryableBodyFailure(
   trace?: TraceSpan,
   maxPayloadBytes?: number,
   isCloudGateway?: boolean,
+  onRequestPayloadBytes?: (bytes: number) => void,
 ): FetchFunction {
   const gatewayTrace = isCloudGateway ? trace : undefined;
   return async (input, init) => {
@@ -246,6 +258,7 @@ function withRetryableBodyFailure(
                   ? (await input.clone().arrayBuffer()).byteLength
                   : 0;
         trace?.setAttributes({ 'gen_ai.request.payload_bytes': bytes });
+        onRequestPayloadBytes?.(bytes);
         if (bytes > maxPayloadBytes) {
           return new Response(
             JSON.stringify({
@@ -397,6 +410,110 @@ async function* classifyRequestRejections(
   }
 }
 
+function createResponsesMinOutputTokensError(maxTokens: number): Error & {
+  code: 'unsupported_value';
+  status: 400;
+  retryable: false;
+} {
+  return Object.assign(
+    new Error(
+      `Invalid max_output_tokens (${maxTokens}): must be at least ${OPENAI_RESPONSES_MIN_OUTPUT_TOKENS}.`,
+    ),
+    {
+      code: 'unsupported_value' as const,
+      status: 400 as const,
+      retryable: false as const,
+    },
+  );
+}
+
+function applyPiWireOutputLimit(
+  payload: unknown,
+  api: SupportedPiApi,
+  policy: PiOutputPolicy,
+  effectiveMaxTokens: number | undefined,
+  enforceLimit: boolean,
+): unknown {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return payload;
+  const body = payload as Record<string, unknown>;
+  if (policy.mode === 'omit') {
+    if (api === 'google-generative-ai' || api === 'google-vertex') {
+      const config = body.config;
+      if (!config || typeof config !== 'object' || Array.isArray(config)) return payload;
+      if (!Object.hasOwn(config, 'maxOutputTokens')) return payload;
+      const nextConfig = { ...(config as Record<string, unknown>) };
+      delete nextConfig.maxOutputTokens;
+      const nextBody = { ...body };
+      if (Object.keys(nextConfig).length === 0) delete nextBody.config;
+      else nextBody.config = nextConfig;
+      return nextBody;
+    }
+    if (isPiResponsesApi(api)) {
+      if (!Object.hasOwn(body, 'max_output_tokens')) return payload;
+      const nextBody = { ...body };
+      delete nextBody.max_output_tokens;
+      return nextBody;
+    }
+    if (api === 'openai-completions') {
+      if (!Object.hasOwn(body, 'max_tokens') && !Object.hasOwn(body, 'max_completion_tokens')) {
+        return payload;
+      }
+      const nextBody = { ...body };
+      delete nextBody.max_tokens;
+      delete nextBody.max_completion_tokens;
+      return nextBody;
+    }
+    return payload;
+  }
+
+  if (effectiveMaxTokens === undefined || !enforceLimit) return payload;
+
+  if (api === 'anthropic-messages') {
+    const updated =
+      body.max_tokens === effectiveMaxTokens ? body : { ...body, max_tokens: effectiveMaxTokens };
+    return clampAnthropicManualThinkingPayload(updated, effectiveMaxTokens);
+  }
+  if (api === 'google-generative-ai' || api === 'google-vertex') {
+    const config = body.config;
+    if (
+      !config ||
+      typeof config !== 'object' ||
+      Array.isArray(config) ||
+      (config as Record<string, unknown>).maxOutputTokens === undefined ||
+      (config as Record<string, unknown>).maxOutputTokens === effectiveMaxTokens
+    ) {
+      return payload;
+    }
+    return {
+      ...body,
+      config: { ...(config as Record<string, unknown>), maxOutputTokens: effectiveMaxTokens },
+    };
+  }
+  if (isPiResponsesApi(api)) {
+    // Respect SDK omissions for endpoints/accounts that reject max_output_tokens.
+    if (body.max_output_tokens === undefined) return payload;
+    if (effectiveMaxTokens < OPENAI_RESPONSES_MIN_OUTPUT_TOKENS) {
+      throw createResponsesMinOutputTokensError(effectiveMaxTokens);
+    }
+    if (body.max_output_tokens === effectiveMaxTokens) return payload;
+    return { ...body, max_output_tokens: effectiveMaxTokens };
+  }
+  if (api === 'openai-completions') {
+    if (body.max_completion_tokens !== undefined) {
+      return body.max_completion_tokens === effectiveMaxTokens
+        ? payload
+        : { ...body, max_completion_tokens: effectiveMaxTokens };
+    }
+    if (body.max_tokens !== undefined) {
+      return body.max_tokens === effectiveMaxTokens
+        ? payload
+        : { ...body, max_tokens: effectiveMaxTokens };
+    }
+    return payload;
+  }
+  return payload;
+}
+
 export async function bindPiStream(
   adapter: PiApiAdapter,
   binding: PiStreamBinding,
@@ -412,21 +529,82 @@ export async function bindPiStream(
       : await adapter.loadStreamSimple();
 
   return (model, context, options) => {
-    const { reportFetchFailure, trace, maxPayloadBytes, ...providerOptions } = options ?? {};
+    const {
+      reportFetchFailure,
+      reasoningEffortFallback,
+      resolveReasoningEffortFallback,
+      trace,
+      maxPayloadBytes,
+      payloadBudget,
+      outputPolicy: providedOutputPolicy,
+      ...providerOptions
+    } = options ?? {};
+    const contextHasImages = hasPiRequestImages(context.messages);
+    const strictWireLimit =
+      contextHasImages &&
+      payloadBudget?.lastRejectedBytes !== undefined &&
+      payloadBudget.lastRejectedBytes > 1
+        ? maxPayloadBytes !== undefined && maxPayloadBytes > 0
+          ? Math.min(maxPayloadBytes, payloadBudget.lastRejectedBytes - 1)
+          : payloadBudget.lastRejectedBytes - 1
+        : maxPayloadBytes;
     const transportFetch = adapter.supportsCustomFetch
       ? withRetryableBodyFailure(
           binding.fetch,
           reportFetchFailure,
           trace,
-          maxPayloadBytes,
+          strictWireLimit,
           binding.isCloudGateway,
+          payloadBudget?.onRequestPayloadBytes,
         )
       : undefined;
     const fetch =
       transportFetch && !binding.shouldStream
         ? createPiNonStreamingFetch(adapter.api, transportFetch)
         : transportFetch;
-    const maxTokens = options?.maxTokens ?? binding.maxTokens;
+    const optionMaxTokens = positiveTokenCount(options?.maxTokens);
+    const bindingRequested = positiveTokenCount(binding.outputLimits?.defaultRequestedMaxTokens);
+    const requestedMaxTokens =
+      optionMaxTokens === undefined
+        ? bindingRequested
+        : bindingRequested === undefined
+          ? optionMaxTokens
+          : Math.min(optionMaxTokens, bindingRequested);
+    const hasManagedOutputPolicy =
+      binding.outputLimits !== undefined || providedOutputPolicy !== undefined;
+    const outputPolicy: PiOutputPolicy =
+      providedOutputPolicy ??
+      (binding.outputLimits
+        ? resolvePiOutputPolicy({
+            api: adapter.api,
+            configuredMaxOutputTokens: binding.outputLimits.configuredMaxOutputTokens,
+            maxOutputTokensSource: binding.outputLimits.maxOutputTokensSource,
+            configuredContextWindow: binding.outputLimits.configuredContextWindow,
+            requestedMaxTokens,
+            isOpenRouter: binding.outputLimits.isOpenRouter,
+          })
+        : options?.maxTokens !== undefined || binding.maxTokens !== undefined
+          ? {
+              mode: 'limit',
+              maxTokens: options?.maxTokens ?? binding.maxTokens!,
+              source: 'request',
+            }
+          : { mode: 'omit' });
+    if (
+      outputPolicy.mode === 'limit' &&
+      isPiResponsesApi(adapter.api) &&
+      outputPolicy.source === 'request' &&
+      outputPolicy.maxTokens < OPENAI_RESPONSES_MIN_OUTPUT_TOKENS
+    ) {
+      return lazyStream(model, async () =>
+        (async function* () {
+          yield providerErrorEvent(
+            emptyAssistantMessage(model),
+            createResponsesMinOutputTokensError(outputPolicy.maxTokens),
+          );
+        })(),
+      );
+    }
     const temperature = options?.temperature ?? binding.temperature;
     const catalogModel = binding.requestParameters?.model;
     const providerId = binding.providerId ?? binding.requestParameters?.providerId;
@@ -454,6 +632,35 @@ export async function bindPiStream(
     const responseFiles =
       binding.readResponsesPdf &&
       preparePiResponsesFiles(outboundContext, binding.readResponsesPdf, options?.signal);
+    const baseContext = responseFiles?.context ?? outboundContext;
+    let effectiveMaxTokens: number | undefined;
+    let outputContextClamped = false;
+    if (outputPolicy.mode === 'limit') {
+      const fit = fitPiOutputTokensToContext({
+        targetMaxTokens: outputPolicy.maxTokens,
+        configuredContextWindow: binding.outputLimits?.configuredContextWindow,
+        estimatedInputTokens: estimateContextTokens(baseContext).tokens,
+      });
+      if (fit.status === 'insufficient_context') {
+        trace?.setAttributes({
+          'gen_ai.request.output_budget_tokens': outputPolicy.maxTokens,
+          'gen_ai.request.output_budget_source': outputPolicy.source,
+          'gen_ai.request.output_context_clamped': true,
+        });
+        return lazyStream(model, async () =>
+          (async function* () {
+            yield providerErrorEvent(emptyAssistantMessage(model), {
+              code: 'context_length_exceeded',
+              message: `Request exceeds the context window (${fit.contextWindow} tokens): estimated input (${fit.estimatedInput} tokens) leaves only ${fit.available} tokens for output.`,
+              status: 400,
+              retryable: false,
+            });
+          })(),
+        );
+      }
+      effectiveMaxTokens = fit.maxTokens;
+      outputContextClamped = fit.clamped;
+    }
     const streamOptions = {
       ...providerOptions,
       apiKey: binding.apiKey === '' ? 'unused' : binding.apiKey,
@@ -468,21 +675,30 @@ export async function bindPiStream(
       fetch,
       headers,
       maxRetries: binding.maxRetries,
-      maxTokens,
+      maxTokens: effectiveMaxTokens,
       ...(binding.serviceTier !== undefined ? { serviceTier: binding.serviceTier } : {}),
       onPayload: async (payload, requestModel) => {
         const previous = await options?.onPayload?.(payload, requestModel);
         const resolvedPayload = previous === undefined ? payload : previous;
+        const budgetedPayload = applyPiWireOutputLimit(
+          resolvedPayload,
+          adapter.api,
+          outputPolicy,
+          effectiveMaxTokens,
+          hasManagedOutputPolicy,
+        );
         const parameterizedPayload = binding.requestParameters
           ? applyPiRequestParameters(
-              resolvedPayload,
+              budgetedPayload,
               adapter.api,
-              binding.requestParameters,
-              maxTokens,
+              reasoningEffortFallback === 'omit'
+                ? { ...binding.requestParameters, selection: 'default' }
+                : binding.requestParameters,
+              effectiveMaxTokens,
               temperature,
             )
           : applyPiServiceTier(
-              resolvedPayload,
+              budgetedPayload,
               adapter.api,
               binding.serviceTier,
               binding.serviceTierKey,
@@ -494,21 +710,78 @@ export async function bindPiStream(
           providerId,
         );
         if (responseFiles) requestPayload = await responseFiles.apply(requestPayload);
-        trace?.setAttributes(piModelPayloadAttributes(requestPayload, adapter.api));
+        if (adapter.api === 'openai-completions') {
+          const body = errorRecord(requestPayload);
+          const extraBody = errorRecord(body?.extra_body);
+          const currentEffort =
+            typeof body?.reasoning_effort === 'string' ? body.reasoning_effort : undefined;
+          const supportsNoneFallback =
+            (!binding.requestParameters ||
+              binding.requestParameters.profile ===
+                REASONING_FORMAT_PROFILES['openai-chat'].wire) &&
+            !(extraBody && 'reasoning_effort' in extraBody);
+          if (body && (currentEffort !== undefined || supportsNoneFallback)) {
+            const action =
+              reasoningEffortFallback ??
+              resolveReasoningEffortFallback?.(
+                typeof body.model === 'string' ? body.model : requestModel.id,
+                currentEffort,
+                Array.isArray(body.tools) && body.tools.length > 0,
+                supportsNoneFallback,
+              );
+            if (action === 'omit') delete body.reasoning_effort;
+            else if (action === 'none' && supportsNoneFallback) body.reasoning_effort = 'none';
+          }
+        }
+        trace?.setAttributes(
+          piModelPayloadAttributes(
+            requestPayload,
+            adapter.api,
+            hasManagedOutputPolicy ? { outputContextClamped } : undefined,
+          ),
+        );
         return requestPayload;
       },
       signal: options?.signal,
       temperature,
     } as Parameters<PiStreamFn>[2];
-    const stream = streamSimple(model, responseFiles?.context ?? outboundContext, streamOptions);
-    if (binding.shouldStream && !responseFiles) return stream;
-    return lazyStream(model, async () =>
-      classifyRequestRejections(
-        await stream,
+    const targetBudget = payloadBudget?.targetPayloadBytes ?? maxPayloadBytes;
+    const shouldFitImages =
+      payloadBudget?.processor !== undefined &&
+      targetBudget !== undefined &&
+      targetBudget > 0 &&
+      hasPiRequestImages(baseContext.messages);
+    if (!shouldFitImages) {
+      const stream = streamSimple(model, baseContext, streamOptions);
+      if (binding.shouldStream && !responseFiles) return stream;
+      return lazyStream(model, async () =>
+        classifyRequestRejections(
+          await stream,
+          adapter.api,
+          binding.shouldStream,
+          Boolean(responseFiles),
+        ),
+      );
+    }
+    return lazyStream(model, async () => {
+      const inlinePdfBytes = responseFiles ? await responseFiles.resolveBytes() : 0;
+      const fittedMessages = await fitPiRequestImagesToPayloadBudget(baseContext.messages, {
+        maxPayloadBytes: targetBudget,
+        extraNonImageBytes: inlinePdfBytes,
+        hasCompactableHistory: payloadBudget.hasCompactableHistory,
+        lastRejectedBytes: payloadBudget.lastRejectedBytes,
+        processor: payloadBudget.processor,
+        signal: options?.signal,
+      });
+      const contextToSend = fittedMessages
+        ? { ...baseContext, messages: fittedMessages }
+        : baseContext;
+      return classifyRequestRejections(
+        await streamSimple(model, contextToSend, streamOptions),
         adapter.api,
         binding.shouldStream,
         Boolean(responseFiles),
-      ),
-    );
+      );
+    });
   };
 }

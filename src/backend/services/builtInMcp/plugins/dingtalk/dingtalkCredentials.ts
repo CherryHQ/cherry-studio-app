@@ -31,7 +31,6 @@ export const DingtalkUserCredentialSchema = z.object({
   rejected: z.boolean().optional(),
 });
 export type DingtalkAccount = z.infer<typeof DingtalkAccountSchema>;
-export type DingtalkTokens = z.infer<typeof DingtalkTokensSchema>;
 export type DingtalkUserCredential = z.infer<typeof DingtalkUserCredentialSchema>;
 
 export function dingtalkAccountLabel(account: DingtalkAccount): string {

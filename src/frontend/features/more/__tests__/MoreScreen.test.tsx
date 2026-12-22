@@ -1,3 +1,5 @@
+import { ShortcutGrid } from '@cherrystudio/ui/components';
+import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { ScrollView } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -7,6 +9,7 @@ import { MoreScreen } from '../MoreScreen';
 
 const mockPush = jest.fn();
 const mockUsePinDragGesture = jest.fn();
+const mockRouteHeader = jest.fn();
 let mockPlatformOS: 'ios' | 'android' = 'ios';
 let mockShellMode: NavigationShellLayoutState['shellMode'];
 let mockPinnedTabs: NavigationShellLayoutState['pinnedTabs'];
@@ -27,6 +30,7 @@ jest.mock('react-native', () => {
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    ShortcutGrid: jest.requireActual('@cherrystudio/ui/components').ShortcutGrid,
     ScrollInteractionBoundary: ({
       children,
     }: {
@@ -52,7 +56,12 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 34, left: 0, right: 0, top: 59 }),
 }));
 jest.mock('react-native-gesture-handler', () => ({ GestureDetector: 'GestureDetector' }));
-jest.mock('@/frontend/appShell/header', () => ({ RouteHeader: () => null }));
+jest.mock('@/frontend/appShell/header', () => ({
+  RouteHeader: (props: unknown) => {
+    mockRouteHeader(props);
+    return null;
+  },
+}));
 jest.mock('@/frontend/appShell/layout', () => ({
   useFoldRegion: () => null,
   useWindowClass: () => 'compact',
@@ -88,43 +97,77 @@ describe('MoreScreen tab customization', () => {
     renderer = undefined;
   });
 
-  test('renders draggable unpinned cards on iOS compact mode with dock clearance padding', () => {
+  test('opens an unpinned card while keeping scroll interaction enabled', () => {
     const screen = render();
     const [card] = screen.findAllByProps({ testID: 'more-module-card-plugins' });
+    const pressableCard = screen.find(
+      (node) =>
+        (node.type as { name?: string })?.name === 'Pressable' &&
+        node.props.testID === 'more-module-card-plugins',
+    );
+    expect(pressableCard.props.className).toContain('min-h-29');
+    expect(pressableCard.props.className).toContain('flex-col');
     expect(mockUsePinDragGesture).toHaveBeenCalledWith('plugins', 'more', expect.any(Object));
     expect(screen.findAllByType('GestureDetector' as never).length).toBeGreaterThan(0);
+
+    const cardIds = screen
+      .findAll(
+        (node) =>
+          (node.type as { name?: string })?.name === 'Pressable' &&
+          typeof node.props.testID === 'string' &&
+          node.props.testID.startsWith('more-module-card-'),
+      )
+      .map((node) => node.props.testID);
+    expect(cardIds).toEqual([
+      'more-module-card-skills',
+      'more-module-card-drawings',
+      'more-module-card-files',
+      'more-module-card-mcp',
+      'more-module-card-plugins',
+      'more-module-card-builtinTools',
+      'more-module-card-devices',
+      'more-module-card-ssh',
+      'more-module-card-agentMarket',
+    ]);
+
+    const labels = card.findAll((node: ReactTestInstance) => node.props.numberOfLines === 2);
+    expect(labels.length).toBeGreaterThan(0);
 
     act(() => {
       card.props.onPress();
     });
     expect(mockPush).toHaveBeenCalledWith('/plugins');
     expect(screen.findAllByType('ScrollInteractionBoundary' as never)).toHaveLength(1);
-    expect(screen.findByType(ScrollView).props).toMatchObject({
+    const scrollView = screen.findByType(ScrollView);
+    expect(scrollView.props).toMatchObject({
+      alwaysBounceVertical: false,
+      contentContainerClassName: 'pt-4',
       contentInsetAdjustmentBehavior: 'automatic',
-      contentContainerStyle: { paddingBottom: 126 },
       onScrollBeginDrag: expect.any(Function),
       scrollEnabled: true,
+      showsVerticalScrollIndicator: false,
     });
-    expect(screen.findAllByProps({ testID: 'more-pin-hint' })[0].props.children).toBe(
-      'navigation.moreHint',
-    );
-  });
-
-  test('shows the full hint when the bottom bar is full', () => {
-    mockPinnedTabs = ['agents', 'plugins', 'files'];
-    const screen = render();
-    expect(screen.findAllByProps({ testID: 'more-pin-hint' })[0].props.children).toBe(
-      'navigation.moreHintFull',
-    );
+    const grid = screen.findByType(ShortcutGrid);
+    expect(grid.parent?.type).toBe('ScrollInteractionBoundary');
+    expect(grid.props.emptyLabel).toBeUndefined();
+    expect(scrollView.parent?.type).toBe(grid.type);
+    const headerProps = mockRouteHeader.mock.calls.at(-1)?.[0] as {
+      rightActions: { nativeIcon?: unknown; testID?: string }[];
+    };
+    expect(headerProps.rightActions[0]).toMatchObject({
+      nativeIcon: expect.anything(),
+      testID: 'more-settings-button',
+    });
   });
 
   test.each([
-    ['ios', 'compact-dock', ['agents'], 'navigation.moreHint', 126],
-    ['android', 'compact-dock', ['agents'], 'navigation.moreHint', 126],
-    ['ios', 'vertical-rail', ['agents', 'plugins', 'files'], 'navigation.moreHintFull', 58],
+    ['ios', 'compact-dock', ['agents'], 'navigation.moreHint', 68, 0],
+    ['android', 'compact-dock', ['agents'], 'navigation.moreHint', 68, 34],
+    ['ios', 'compact-dock', ['agents', 'plugins', 'files'], 'navigation.moreHintFull', 68, 0],
+    ['ios', 'vertical-rail', ['agents', 'plugins', 'files'], 'navigation.moreHintFull', 0, 0],
   ] as const)(
-    'keeps drag-to-pin on %s in %s posture',
-    (platform, mode, pinnedTabs, hint, paddingBottom) => {
+    'keeps drag-to-pin on %s in %s with %j pinned',
+    (platform, mode, pinnedTabs, hint, dockClearance, safeBottom) => {
       mockPlatformOS = platform;
       mockShellMode = mode;
       mockPinnedTabs = [...pinnedTabs];
@@ -139,9 +182,10 @@ describe('MoreScreen tab customization', () => {
         expect(directChild.props.testID).toMatch(/^more-module-card-/);
       }
       expect(screen.findAllByProps({ testID: 'more-pin-hint' })[0].props.children).toBe(hint);
-      expect(screen.findByType(ScrollView).props.contentContainerStyle.paddingBottom).toBe(
-        paddingBottom,
-      );
+      expect(screen.findByType(ScrollView).props.contentContainerStyle).toMatchObject({
+        paddingBottom: safeBottom + layoutSpacing.listBottomPadding + dockClearance,
+        paddingRight: mode === 'vertical-rail' ? 80 : 16,
+      });
     },
   );
 });

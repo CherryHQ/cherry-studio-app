@@ -1,6 +1,8 @@
+import { BottomSheet } from '@cherrystudio/ui/components';
 import type { ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { UserQuestionSheet } from '../../../UserQuestionSheet';
 import { ChatInputPromptSheet } from '../ChatInputPromptSheet';
 
 const mockReadPrompt = jest.fn();
@@ -19,6 +21,12 @@ const mockFiles = {};
 
 jest.mock('@cherrystudio/app-icons/icons/message-square-text', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => ({
+  Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+  Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
+  useOverlayPickerSheet: jest.requireActual('@cherrystudio/ui/components').useOverlayPickerSheet,
+
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   BottomSheet: ({ children, open }: { children?: ReactNode; open: boolean }) =>
     open ? children : null,
   Spinner: () => null,
@@ -116,4 +124,37 @@ test('inserts text-only prompts normally when allowAttachments is false', async 
   );
   expect(mockOnSelect).toHaveBeenCalledTimes(1);
   expect(mockToastShow).not.toHaveBeenCalled();
+});
+
+test.each(['list', 'arguments'])('waits for both sheets when %s closes first', (first) => {
+  const onClosed = jest.fn();
+  const choice = prompts[0];
+  const prompt = { ...choice.prompt, arguments: [{ name: 'topic', required: true }] };
+  act(() => {
+    renderer = create(
+      <ChatInputPromptSheet
+        agentId="agent-1"
+        onClose={mockOnClose}
+        onClosed={onClosed}
+        onSelect={mockOnSelect}
+        open
+        prompts={[{ ...choice, prompt }]}
+      />,
+    );
+  });
+
+  act(() => renderer.root.findByProps({ testID: 'chat-prompt-srv-1-brief' }).props.onPress());
+  const list = renderer.root.findByType(BottomSheet);
+  const argumentSheet = renderer.root.findByType(UserQuestionSheet);
+  expect(list.props.active).toBe(false);
+  expect(argumentSheet.props.open).toBe(true);
+  act(() => list.props.onClose());
+  expect(mockOnClose).toHaveBeenCalledTimes(1);
+  expect(argumentSheet.props.open).toBe(false);
+  const order = first === 'list' ? [list, argumentSheet] : [argumentSheet, list];
+  act(() => order[0].props.onClosed());
+  expect(onClosed).not.toHaveBeenCalled();
+  act(() => order[1].props.onClosed());
+  expect(onClosed).toHaveBeenCalledTimes(1);
+  expect(mockReadPrompt).not.toHaveBeenCalled();
 });

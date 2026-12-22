@@ -9,12 +9,19 @@ import { useOpenLibraryFile } from '../useOpenLibraryFile';
 const mockPush = jest.fn();
 const mockOpenFileEntry = jest.fn();
 const mockGet = jest.fn();
+const mockToastShow = jest.fn();
 
+jest.mock('@cherrystudio/ui/components', () => ({
+  useToast: () => ({ toast: { show: mockToastShow } }),
+}));
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
+jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/frontend/components/FileEntryPreview', () => ({
   useOpenFileEntry: () => ({ openFileEntry: mockOpenFileEntry }),
 }));
-jest.mock('@/frontend/data', () => ({ useApiClient: () => ({ get: mockGet }) }));
+jest.mock('@/frontend/data', () => ({
+  useApiClient: () => ({ get: mockGet }),
+}));
 
 const firstEntryId = '00000000-0000-4000-8000-000000000001';
 const secondEntryId = '00000000-0000-4000-8000-000000000002';
@@ -53,6 +60,7 @@ describe('useOpenLibraryFile', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockGet.mockReset();
+    mockToastShow.mockReset();
     act(() => {
       renderer = create(<Probe />);
     });
@@ -170,5 +178,17 @@ describe('useOpenLibraryFile', () => {
 
     expect(mockGet).not.toHaveBeenCalled();
     expect(mockOpenFileEntry).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows feedback without rejecting when opening throws', async () => {
+    const unavailable = file('imported', 'application/pdf', firstEntryId);
+    mockOpenFileEntry.mockImplementationOnce(() => {
+      throw new Error('navigation failed');
+    });
+    await act(() => open(unavailable));
+    expect(mockToastShow).toHaveBeenLastCalledWith({
+      label: 'filePreview.openFailed',
+      variant: 'danger',
+    });
   });
 });

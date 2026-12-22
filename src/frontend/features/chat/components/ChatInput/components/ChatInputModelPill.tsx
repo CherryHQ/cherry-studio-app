@@ -1,6 +1,6 @@
-import XIcon from '@cherrystudio/app-icons/icons/x';
+import { Composer } from '@cherrystudio/ui/components';
+import { avatarMetrics } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { Pressable, View } from 'react-native';
 
 import { ComposerModelPill } from '@/frontend/components/Composer';
 import {
@@ -9,9 +9,6 @@ import {
   useModelPickerData,
 } from '@/frontend/components/ModelPicker';
 import type { UniqueModelId } from '@/shared/data/types/model';
-
-/** Overlapping avatars stay legible up to three; the count names the rest. */
-const STACKED_AVATAR_COUNT = 3;
 
 /**
  * The composer's model control. Several one-send models show as stacked
@@ -36,7 +33,11 @@ export function ChatInputModelPill({
         disabled={disabled}
         icon={
           model ? (
-            <ModelPickerIcon model={model.model} provider={model.provider} size={20} />
+            <ModelPickerIcon
+              model={model.model}
+              provider={model.provider}
+              size={avatarMetrics.control}
+            />
           ) : undefined
         }
         label={model?.model.name}
@@ -66,38 +67,29 @@ function StackedReplyModelPill({
 }) {
   const { t } = useTranslation();
   const modelPickerData = useModelPickerData({ modelType: 'all' });
-  const stacked = replyModels
-    .slice(0, STACKED_AVATAR_COUNT)
-    .flatMap((modelId) => modelPickerData.getModelItem(modelId) ?? []);
   return (
     <ComposerModelPill
       disabled={disabled}
       icon={
-        <View className="flex-row">
-          {stacked.map((item, index) => (
-            <View
-              className={index > 0 ? '-ml-1.5 rounded-full border border-card' : undefined}
-              key={item.modelId}
-            >
-              <ModelPickerIcon model={item.model} provider={item.provider} size={18} />
-            </View>
-          ))}
-        </View>
+        <Composer.IconStack
+          ids={replyModels}
+          renderIcon={(modelId, size) => {
+            const item = modelPickerData.getModelItem(modelId);
+            return item ? (
+              <ModelPickerIcon model={item.model} provider={item.provider} size={size} />
+            ) : null;
+          }}
+        />
       }
       label={t('chat.multiModel.selectedModels', { count: replyModels.length })}
       onPress={onPress}
     >
-      <Pressable
+      <Composer.Clear
         accessibilityLabel={t('chat.multiModel.clear')}
-        accessibilityRole="button"
-        accessibilityState={{ disabled }}
         disabled={disabled}
-        hitSlop={8}
         onPress={onClearReplyModels}
         testID="composer-reply-models-clear"
-      >
-        <XIcon className="size-3.5 text-muted-foreground" />
-      </Pressable>
+      />
     </ComposerModelPill>
   );
 }

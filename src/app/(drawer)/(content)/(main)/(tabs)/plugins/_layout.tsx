@@ -1,37 +1,24 @@
+import { ReadingFrame, useStackAppearance, routeOptions } from '@cherrystudio/ui/layout';
 import { Stack } from 'expo-router';
 
-import { headerScreenOptions } from '@/frontend/appShell/header';
-import { FormContentFrame } from '@/frontend/appShell/layout';
 import {
   mainModuleStackRouterOverride,
   NavRouteHeaderScope,
   withCrossTabStackOptions,
 } from '@/frontend/appShell/navigationShell';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 export default function PluginsStackLayout() {
-  const foreground = useThemeColor('foreground');
-  const background = useThemeColor('background');
+  const appearance = useStackAppearance();
   return (
     <NavRouteHeaderScope destination="plugins">
       <Stack
-        screenLayout={FormContentFrame}
-        screenOptions={withCrossTabStackOptions({
-          ...headerScreenOptions,
-          headerTransparent: false,
-          headerTintColor: foreground,
-          contentStyle: { backgroundColor: background },
-        })}
+        screenLayout={ReadingFrame}
+        screenOptions={withCrossTabStackOptions(appearance.form)}
         UNSTABLE_router={mainModuleStackRouterOverride}
       >
-        <Stack.Screen
-          name="mcp/oauth-callback"
-          options={{ animation: 'none', headerShown: false }}
-        />
-        <Stack.Screen
-          name="[pluginId]/callback"
-          options={{ animation: 'none', headerShown: false }}
-        />
+        <Stack.Screen name="index" options={appearance.moduleStack} />
+        <Stack.Screen name="mcp/oauth-callback" options={routeOptions.instant} />
+        <Stack.Screen name="[pluginId]/callback" options={routeOptions.instant} />
       </Stack>
     </NavRouteHeaderScope>
   );

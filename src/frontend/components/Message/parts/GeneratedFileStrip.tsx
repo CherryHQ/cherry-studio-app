@@ -3,13 +3,14 @@ import { memo } from 'react';
 
 import {
   FileEntryAttachment,
-  fileEntryPreviewKind,
+  resolveFilePresentation,
   useResolvedFile,
 } from '@/frontend/components/FileEntryPreview';
 import type { FileEntryId } from '@/shared/data/types/file';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
 
+import { renderGeneratedArtifact } from './artifactRegistry';
 import { useMessageFileRenderer } from './MessageFileRendererContext';
 
 type MessageFilePart = Extract<CherryMessagePart, { type: 'file' }>;
@@ -32,7 +33,7 @@ export const GeneratedFileStrip = memo(function GeneratedFileStrip({
     if (renderFile) {
       const content = renderFile(key, part);
       return content ? (
-        <BackgroundPressExclusion className="w-full" key={key}>
+        <BackgroundPressExclusion fullWidth key={key}>
           {content}
         </BackgroundPressExclusion>
       ) : null;
@@ -61,10 +62,16 @@ function GeneratedFile({
 }) {
   // Shares the attachment's queries. An existing image entry can show an inline error.
   const { data, entry, isLoading } = useResolvedFile(entryId);
-  if (!isLoading && !data && !(entry && fileEntryPreviewKind(entry) === 'image')) return null;
+  const artifact = entry && data?.uri ? renderGeneratedArtifact(entry, data.uri) : null;
+  if (artifact) {
+    return <BackgroundPressExclusion fullWidth>{artifact}</BackgroundPressExclusion>;
+  }
+  if (!isLoading && !data && !(entry && resolveFilePresentation(entry).inline === 'image')) {
+    return null;
+  }
 
   return (
-    <BackgroundPressExclusion className="w-full">
+    <BackgroundPressExclusion fullWidth>
       <FileEntryAttachment entryId={entryId} initialAspectRatio={initialAspectRatio} />
     </BackgroundPressExclusion>
   );

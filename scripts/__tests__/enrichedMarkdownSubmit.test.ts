@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-const patch = readFileSync('patches/react-native-enriched-markdown@1.1.1.patch', 'utf8');
+const patch = readFileSync('patches/react-native-enriched-markdown@1.2.0.patch', 'utf8');
 const additions = (path: string) =>
   patch
     .split(`+++ b/${path}\n`)[1]
@@ -107,14 +107,12 @@ describe('native keyboard submission', () => {
   });
 
   test.each([
-    'ios/generated/ReactCodegen/EnrichedMarkdownTextSpec',
-    'android/generated/jni/react/renderer/components/EnrichedMarkdownTextSpec',
-  ])('ships the matching native prop and event contract in %s', (base) => {
-    expect(additions(`${base}/Props.h`)).toContain('bool submitOnReturn{false};');
-    expect(additions(`${base}/Props.cpp`)).toContain('result["submitOnReturn"] = submitOnReturn;');
-    expect(additions(`${base}/EventEmitters.h`)).toContain('void onSubmit(OnSubmit value) const;');
-    expect(additions(`${base}/EventEmitters.cpp`)).toContain(
-      'payload.setProperty(runtime, "value", event.value);',
-    );
+    'src/EnrichedMarkdownTextInputNativeComponent.ts',
+    'lib/module/EnrichedMarkdownTextInputNativeComponent.ts',
+    'lib/typescript/src/EnrichedMarkdownTextInputNativeComponent.d.ts',
+  ])('ships the matching native prop and event contract in %s for codegen', (file) => {
+    const spec = additions(file);
+    expect(spec).toContain('submitOnReturn?: boolean;');
+    expect(spec).toContain('onSubmit?: CodegenTypes.DirectEventHandler<OnChangeMarkdownEvent>;');
   });
 });

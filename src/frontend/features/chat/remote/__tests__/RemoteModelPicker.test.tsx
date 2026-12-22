@@ -11,7 +11,8 @@ import {
   useComposerEvents,
 } from '@/frontend/components/Composer';
 import { createComposerValue } from '@/frontend/components/Composer/ComposerDraft';
-import { ModelPickerList, ModelPickerSearch } from '@/frontend/components/ModelPicker';
+import { SearchRow } from '@/frontend/components/InlineSearch/SearchRow';
+import { ModelPickerList } from '@/frontend/components/ModelPicker';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 
 import { conversationFailureKey } from '../../runtime/conversationFailure';
@@ -34,13 +35,9 @@ jest.mock('@/frontend/components/Composer', () => ({
   useComposerEvents: jest.fn(),
   useComposerPresentationActions: () => ({ runInputReplacement: (fn: () => void) => fn() }),
 }));
-const mockChatInputSurface = jest.fn(
-  ({ secondaryAction }: { secondaryAction: ReactNode; onStop?: () => void }) => secondaryAction,
-);
 jest.mock('../../components/ChatInput', () => ({
   ChatInputAccessories: () => null,
-  ChatInputSurface: (props: { secondaryAction: ReactNode; onStop?: () => void }) =>
-    mockChatInputSurface(props),
+  ChatInputSurface: ({ secondaryAction }: { secondaryAction: ReactNode }) => secondaryAction,
 }));
 jest.mock('../RemoteComposerMenu', () => ({ RemoteComposerMenu: () => null }));
 jest.mock('@/frontend/data', () => ({ useBackendModule: () => ({}) }));
@@ -55,8 +52,21 @@ jest.mock('@/frontend/components/ModelPicker', () => ({
   ...jest.requireActual('@/frontend/components/ModelPicker/utils/modelPickerListItems'),
   ModelPickerList: jest.fn(() => null),
 }));
-jest.mock('@/frontend/components/EmptyIllustration', () => ({ EmptyIllustration: () => null }));
+
 jest.mock('@cherrystudio/ui/components', () => ({
+  ComposerNotice: jest.requireActual('@cherrystudio/ui/components').ComposerNotice,
+
+  SheetContent: jest.requireActual('@cherrystudio/ui/components').SheetContent,
+
+  Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+  EmptyIllustration: () => null,
+
+  Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
+  useSearchablePickerSheet: jest.requireActual('@cherrystudio/ui/components')
+    .useSearchablePickerSheet,
+
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   Composer: { ExpansionMeasure: ({ children }: { children: ReactNode }) => children },
   useToast: () => ({ toast: { show: jest.fn() } }),
   BottomSheet: ({
@@ -146,7 +156,7 @@ test('uses desktop identity across providers and overlapping pages, and applies 
   expect(select).toHaveBeenLastCalledWith(undefined);
   act(() => onEndReached?.());
   expect(fetchNextPage).toHaveBeenCalledWith({ cancelRefetch: false });
-  act(() => screen.root.findByType(ModelPickerSearch).props.onChange('Second'));
+  act(() => screen.root.findByType(SearchRow).props.onChangeText('Second'));
   expect(useRemoteModels).toHaveBeenLastCalledWith(agent, 'Second', true);
   expect(list().listItems.some((item) => item.key === choices[0].key)).toBe(false);
 });
@@ -272,7 +282,7 @@ test('remote composer retains the full-height picker through closing while its n
     screen = create(<DraftComposer />);
   });
   act(() => screen.root.findByType(ComposerModelPillButton).props.onPress());
-  act(() => screen.root.findByType(ModelPickerSearch).props.onFocus());
+  act(() => screen.root.findByType(SearchRow).props.onFocus?.());
   const sheet = screen.root.findByType(BottomSheet);
   expect(sheet.props.size).toBe('full');
   const picker = list();
@@ -563,7 +573,7 @@ test('UndeliveredMessageRow and conversationFailureKey distinguish missing Agent
   );
 });
 
-test('RemoteComposer allows sending while an execution is cancellable when desktop provides a send target', () => {
+test('RemoteComposer allows sending while an execution is cancellable when desktop provides a send target', async () => {
   type Props = ComponentProps<typeof RemoteComposer>;
   mockText.set('Next question');
   const enabledSend: Props['send'] = { availability: { state: 'enabled' }, execute: jest.fn() };
@@ -593,7 +603,9 @@ test('RemoteComposer allows sending while an execution is cancellable when deskt
   expect(surfaceProps.streaming).toBe(true);
   expect(surfaceProps.canSend).toBe(true);
   expect(surfaceProps.allowFollowUp).toBe(true);
-  expect(mockChatInputSurface.mock.lastCall?.[0].onStop).toBe(surfaceProps.onStop);
+  await act(async () => surfaceProps.onStop());
+  expect(cancelAction.execute).toHaveBeenCalledTimes(1);
+  expect(enabledSend.execute).not.toHaveBeenCalled();
 
   // When desktop has not granted an idle send target, stay strictly stop-only.
   const busySend: Props['send'] = {
@@ -624,5 +636,7 @@ test('RemoteComposer allows sending while an execution is cancellable when deskt
   expect(busySurfaceProps.streaming).toBe(true);
   expect(busySurfaceProps.canSend).toBe(false);
   expect(busySurfaceProps.allowFollowUp).toBe(false);
-  expect(mockChatInputSurface.mock.lastCall?.[0].onStop).toBeUndefined();
+  await act(async () => busySurfaceProps.onStop());
+  expect(cancelAction.execute).toHaveBeenCalledTimes(2);
+  expect(busySend.execute).not.toHaveBeenCalled();
 });

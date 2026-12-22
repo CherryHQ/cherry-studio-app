@@ -3,6 +3,7 @@ import { GENERATED_FILE_AUTHOR } from '@/shared/data/types/file';
 
 import {
   aiContentMarkdownBody,
+  aiContentTextForEdit,
   readAiContentHtml,
   readAiContentText,
   writeAiContentText,
@@ -233,4 +234,19 @@ test('reports invalid Markdown front matter with an actionable error', () => {
     expect(() => writeAiContentText(source, 'text/markdown', label)).toThrow(
       /front matter is not valid YAML .*Quote values/,
     );
+});
+
+test('the logical HTML edit view removes only application metadata from the real head', () => {
+  const content =
+    '<html><head><title>Page</title></head><body><meta name="author" content="Cherry Studio"></body></html>';
+  const generated = writeAiContentText(content, 'text/html', label, generatedAuthor);
+  expect(aiContentTextForEdit(generated, 'text/html', content)).toBe(content);
+  const authored = content.replace('<title>', '<meta name="author" content="Reader"><title>');
+  expect(
+    aiContentTextForEdit(
+      writeAiContentText(authored, 'text/html', label, editAuthor),
+      'text/html',
+      authored,
+    ),
+  ).toBe(authored);
 });

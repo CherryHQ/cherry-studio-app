@@ -3,10 +3,10 @@ import {
   type SectionItemComponent,
   type SectionItemPressProps,
   type SectionSelectItemProps,
+  Typography,
 } from '@cherrystudio/ui/components';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text } from 'react-native';
 
 import { withPolicy } from './withPolicy';
 
@@ -22,9 +22,7 @@ function SelectItem({ empty = false, field: _field, value, ...props }: PolicySel
   const { t } = useTranslation();
   const shown: ReactNode =
     empty && props.locked ? (
-      <Text className="text-base text-muted-foreground">
-        {t('settings.provider.config.notSet')}
-      </Text>
+      <Typography.Body tone="muted">{t('settings.provider.config.notSet')}</Typography.Body>
     ) : (
       value
     );

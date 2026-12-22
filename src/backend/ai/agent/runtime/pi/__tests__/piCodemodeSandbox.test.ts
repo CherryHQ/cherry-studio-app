@@ -31,6 +31,7 @@ function driver(code: string, store: Record<string, string> = { previous: '7' })
       ],
       globals: [{ name: 'api', spread: true }],
       store,
+      pendingNamespaces: ['mcp__docs'],
       deterministic: { startedAt: 100, seed: 1 },
       fingerprint: 'test',
     }),
@@ -50,6 +51,14 @@ function driver(code: string, store: Record<string, string> = { previous: '7' })
     },
   };
 }
+
+test('forwards late-bound namespaces to the native prelude', () => {
+  const vm = driver('await tools.mcp.docs.search({ query: "example" })');
+  expect(vm.drain()).toBe('idle');
+  expect(vm.messages).toContainEqual(
+    expect.objectContaining({ type: 'call', target: 'tool', name: 'mcp__docs__search' }),
+  );
+});
 
 test('buffers out-of-order replies, acknowledges each drain, and returns upstream store writes', () => {
   const vm = driver(`

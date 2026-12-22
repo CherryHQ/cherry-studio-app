@@ -43,21 +43,24 @@ exported through `index.ts` and receives the current Agent/Session and the conte
   available width and scroll at the normal height cap. Opening the keyboard reveals the full-width
   field and its model and reasoning toolbar. Staged attachments occupy their own row.
 - While the keyboard is open, the diagonal expand action is available. It opens a large opaque editing
-  surface below the top safe area, with a collapse action and no heading. Its background fills
-  both screen edges and extends through the footer and bottom safe area. Local and
+  surface below the visible top header (`topInset + 12`), keeping the top navigation header, bottom
+  floating navigation dock, and background content stationary, with a collapse action and no heading.
+  Its background fills both screen edges and extends cleanly to its bottom anchor. Local and
   remote conversations share the same field and toolbar; large-editor layout never remounts the
   native input or clears its buffer. The collapse control shares the top accessory row with
   attachments; only that row reserves its width. The expanded field below uses the full content
   width and scrolls natively. The compact height cap remains unchanged.
-- Expansion preserves spatial continuity: the top edge grows upward while toolbar actions stay
-  at the dock's bottom anchor. The isolated composer frame uses the shared 250ms settle curve;
-  backdrop and opaque surface follow that progress, with no opacity on glass-control ancestors.
+- Expansion preserves spatial continuity without per-frame layout reflow: the sheet adopts its
+  final expanded bounds on presentation and animates purely with GPU `translateY` and `opacity`
+  using the shared 250ms sheet curve (`easing.sheet`), keeping toolbar actions anchored at the
+  dock's bottom edge and keeping the top edge free of overshoot.
   Repeated actions reverse the current animation; stale close completions cannot hide a reopened
   editor. System Reduce Motion lands directly on the target layout. Keyboard motion uses live
   controller coordinates and does not receive another timing curve.
 - Collapse and its backdrop preserve the draft and current keyboard state. Android Back first
-  hides a visible keyboard, then collapses the large editor. The main header and transcript
-  accessibility are isolated through the close transition. Send collapses through the existing
+  hides a visible keyboard, then collapses the large editor. The top header stays visible and
+  background transcript/header accessibility stays isolated through the close transition. Send
+  collapses through the existing
   send boundary; rejected sends retain its existing text/attachment recovery. Leaving the text
   composer, including switching to an image-generation model, also collapses the large editor.
   Native input,
@@ -74,7 +77,9 @@ exported through `index.ts` and receives the current Agent/Session and the conte
   existing Session, a parallel answer, and an image request each capture an explicit model. Session
   model writes run in selection order across composer mounts.
 - The reasoning gauge derives its stops from the selected model's `selectableEfforts`, retaining
-  `xhigh` and `max` as distinct values. The frontend's persistent `chat.reasoning_efforts` cache
+  `xhigh` and `max` as distinct values. CherryUI `EffortPicker` owns the gauge, keyboard backdrop,
+  gesture preview and snap. The route handles back only while focused.
+  The frontend's persistent `chat.reasoning_efforts` cache
   remembers the last user selection per Agent across new conversations and app restarts. Model
   capabilities adjust the effort locally. A saved Session remembers its adjusted stop, while a
   draft keeps the shared preference available for compatible models and other conversations.

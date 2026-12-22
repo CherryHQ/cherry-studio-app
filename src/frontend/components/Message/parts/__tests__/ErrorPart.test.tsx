@@ -10,6 +10,11 @@ import { MessageFailureReportProvider } from '../MessageFailureReportContext';
 jest.mock('@/frontend/data', () => ({
   useQuery: () => ({ data: [{ id: 'deepseek', name: 'DeepSeek' }] }),
 }));
+jest.mock('@/frontend/hooks/useCloud', () => ({
+  useCloud: () => ({
+    state: { phase: 'loading', account: null, models: [], plans: null, isRefreshing: false },
+  }),
+}));
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -26,6 +31,8 @@ jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn().mockResolvedValue
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
     Button: Object.assign((props: object) => createElement('Button', props), {
       Label: (props: object) => createElement('ButtonLabel', props),
     }),
@@ -104,6 +111,15 @@ describe('ErrorPart', () => {
       'providerQuota:DeepSeek',
     ],
     [{ reasonCode: 'quota', context: { providerId: 'removed' } }, 'quota', 'quota'],
+    [
+      {
+        reasonCode: 'invalid_input',
+        source: { layer: 'provider', code: 'invalid_request_error' },
+        context: { statusCode: 400, responseBody: '{"error":{"param":"tools"}}' },
+      },
+      'invalidInput',
+      'rejectedParameter',
+    ],
     [{ reasonCode: 'model_not_found' }, 'modelNotFound', 'modelNotFound'],
     [
       { reasonCode: 'network', source: { layer: 'provider', code: 'stream_disconnected' } },

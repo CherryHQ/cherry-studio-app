@@ -1,8 +1,8 @@
 import { BottomSheetProvider, ContentState, Spinner } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { ComposerSessionProvider } from '@/frontend/components/Composer';
 import { PaintingInputProvider } from '@/frontend/components/PaintingInput';
@@ -31,7 +31,7 @@ export function PaintingTemplateStageScreen() {
 
   if (!templates.data) {
     return (
-      <View className="flex-1 justify-center bg-background px-8">
+      <StateRegion placement="screen" spacing="wide">
         {templates.isPending ? (
           <Spinner
             accessibilityLabel={t('painting.templates.loading')}
@@ -44,7 +44,7 @@ export function PaintingTemplateStageScreen() {
             title={t('painting.templates.loadFailed')}
           />
         )}
-      </View>
+      </StateRegion>
     );
   }
 

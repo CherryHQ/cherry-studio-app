@@ -1,9 +1,9 @@
+import { BUILT_IN_SKILL_NAMES } from '@cherrystudio/mobile-skills';
 import * as z from 'zod';
 
 import { AgentIdSchema } from '@/shared/data/types/agent';
 import {
   type AgentSkillBinding,
-  AgentSkillBindingSchema,
   SkillIdSchema,
   type SkillListItem,
   SkillListItemSchema,
@@ -18,24 +18,31 @@ export const SKILL_SEARCH_MAX_LENGTH = 200;
  * counting, and pagination, so an empty page is a genuinely empty scope.
  */
 export const SkillSearchScopeSchema = z.enum(['library', 'agent', 'composer']);
-export type SkillSearchScope = z.infer<typeof SkillSearchScopeSchema>;
 
 export const ListSkillsQuerySchema = z
   .strictObject({
     /** Literal substring match over name and description; empty means browse. */
     search: z.string().trim().max(SKILL_SEARCH_MAX_LENGTH).optional(),
+    /** App-owned descriptions matched in the library's current display language. */
+    localizedBuiltIns: z
+      .array(z.enum(BUILT_IN_SKILL_NAMES))
+      .max(BUILT_IN_SKILL_NAMES.length)
+      .optional(),
     scope: SkillSearchScopeSchema.default('library'),
     /** Required for the `agent` and `composer` scopes. */
     agentId: AgentIdSchema.optional(),
     limit: z.coerce.number().int().positive().max(SKILLS_MAX_LIMIT).default(SKILLS_DEFAULT_LIMIT),
     cursor: z.string().optional(),
   })
+  .refine((query) => query.scope === 'library' || query.localizedBuiltIns === undefined, {
+    message: 'Localized matches only apply to library searches',
+    path: ['localizedBuiltIns'],
+  })
   .refine((query) => query.scope === 'library' || query.agentId !== undefined, {
     message: 'agentId is required for Agent-scoped Skill queries',
     path: ['agentId'],
   });
 export type ListSkillsQueryParams = z.input<typeof ListSkillsQuerySchema>;
-export type ListSkillsQuery = z.output<typeof ListSkillsQuerySchema>;
 
 export const ListSkillsResponseSchema = z.strictObject({
   items: z.array(SkillListItemSchema),
@@ -64,10 +71,6 @@ export const ReplaceAgentSkillsSchema = z.strictObject({
   updates: z.array(AgentSkillUpdateSchema).max(SKILLS_MAX_LIMIT),
 });
 export type ReplaceAgentSkillsInput = z.input<typeof ReplaceAgentSkillsSchema>;
-
-export const ListAgentSkillBindingsResponseSchema = z.strictObject({
-  items: z.array(AgentSkillBindingSchema),
-});
 
 export type SkillSchemas = {
   '/skills': {

@@ -1,9 +1,15 @@
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
 import Trash2Icon from '@cherrystudio/app-icons/icons/trash-2';
-import { Button, ContentState, Section, useAlert, useToast } from '@cherrystudio/ui/components';
+import {
+  Button,
+  ContentState,
+  Section,
+  useAlert,
+  useToast,
+  Typography,
+} from '@cherrystudio/ui/components';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Text } from 'react-native';
 
 import { formatStorageSize, useBackupErrorReporter } from '@/frontend/appShell/backup';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
@@ -103,7 +109,7 @@ export function CloudBackupListSection({
 
   return (
     <Section
-      contentClassName={showCardPadding ? 'p-4' : undefined}
+      padded={showCardPadding}
       footer={entries.length > 0 ? t('backup.cloud.list.footer') : undefined}
     >
       <Section.Header title={t('backup.cloud.list.title')}>
@@ -141,18 +147,12 @@ export function CloudBackupListSection({
               accessibilityActions={[{ name: 'delete', label: t('common.delete') }]}
               description={
                 sizeLabel ? (
-                  <Text className="text-xs text-muted-foreground" numberOfLines={1}>
-                    {sizeLabel}
-                  </Text>
+                  <Typography.Caption numberOfLines={1}>{sizeLabel}</Typography.Caption>
                 ) : undefined
               }
               disabled={disabled || deleting}
               key={entry.name}
-              label={
-                <Text className="text-base text-foreground" numberOfLines={1}>
-                  {displayName}
-                </Text>
-              }
+              label={<Typography.Body numberOfLines={1}>{displayName}</Typography.Body>}
               onAccessibilityAction={({ nativeEvent }) => {
                 if (nativeEvent.actionName === 'delete') confirmDelete(entry);
               }}

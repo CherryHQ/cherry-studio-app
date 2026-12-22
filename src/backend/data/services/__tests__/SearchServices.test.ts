@@ -96,20 +96,20 @@ describe('EntitySearchService', () => {
 });
 
 describe('ContentSearchService', () => {
-  test('returns Agent Session messages with snippets', async () => {
+  test('returns snippets only for user and assistant messages even when system text matches', async () => {
+    const message = {
+      agentId: 'agent-1',
+      agentName: 'Needle Agent',
+      searchableText: 'needle session',
+      sessionId: 'session-1',
+      sessionTitle: 'Session',
+    };
     const all = jest
       .fn()
       .mockResolvedValueOnce([
-        {
-          agentId: 'agent-1',
-          agentName: 'Needle Agent',
-          createdAt: 300,
-          id: 'message-1',
-          role: 'assistant',
-          searchableText: 'needle session',
-          sessionId: 'session-1',
-          sessionTitle: 'Session',
-        },
+        { ...message, createdAt: 400, id: 'message-3', role: 'system' },
+        { ...message, createdAt: 300, id: 'message-1', role: 'assistant' },
+        { ...message, createdAt: 200, id: 'message-2', role: 'user' },
       ])
       .mockResolvedValueOnce([]);
     const withRead = jest.fn(
@@ -121,14 +121,18 @@ describe('ContentSearchService', () => {
     });
     const service = new ContentSearchService();
 
-    const result = await service.search({ limit: 2, q: 'needle' });
+    const result = await service.search({ limit: 3, q: 'needle' });
 
     expect(withRead).toHaveBeenCalledTimes(1);
-    expect(result.items[0]).toMatchObject({
-      messageId: 'message-1',
-      sessionId: 'session-1',
-      snippet: 'needle session',
-    });
+    expect(result.items).toMatchObject([
+      {
+        messageId: 'message-1',
+        role: 'assistant',
+        sessionId: 'session-1',
+        snippet: 'needle session',
+      },
+      { messageId: 'message-2', role: 'user', sessionId: 'session-1', snippet: 'needle session' },
+    ]);
   });
 
   test('rejects a malformed cursor as a field validation error', async () => {

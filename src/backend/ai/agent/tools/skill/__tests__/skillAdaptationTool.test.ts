@@ -58,9 +58,9 @@ function setup(response = answer(['adapt'])) {
   };
   const askUser = jest.fn(async (_question: AgentUserQuestions) => response);
   const tools = createSkillTools(expanded.scope, {
-    loadedSkillIds: ['notes'],
-    instructionCharacters: [...oldBody].length,
-    instructionLengths: new Map([['notes', [...oldBody].length]]),
+    budget: new Map([
+      ['notes', { contentHash: original.contentHash, characters: [...oldBody].length }],
+    ]),
     adaptation: {
       workflow,
       source,

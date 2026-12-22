@@ -1,18 +1,20 @@
 import BrainIcon from '@cherrystudio/app-icons/icons/brain';
 import WrenchIcon from '@cherrystudio/app-icons/icons/wrench';
 import { MessagePart } from '@cherrystudio/ui/components';
+import { useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
 
-import { useMessageListDisclosureToggle } from '../../list/MessageListDisclosureContext';
 import { getBuiltInToolDisplay } from './builtInTool/builtInToolDisplay';
 import { getToolActivityTitle } from './toolActivityTitle';
 import {
   deriveToolGroupSummary,
+  getBuiltInToolLookupName,
   getToolDisplayState,
   getToolName,
+  hasFileWriteIssue,
   type ToolMessagePart,
 } from './toolPartState';
 import { useToolTitle } from './ToolRendererContext';
@@ -30,7 +32,7 @@ type ToolGroupPartProps = {
 };
 
 function getPreparationStatusKey(part: ToolMessagePart) {
-  const name = getToolName(part);
+  const name = getBuiltInToolLookupName(part) ?? getToolName(part);
   if (part.state === 'input-streaming') {
     if (name === 'write_file') return 'chat.builtinTool.file.generating';
     return ['codemode', 'run_js', 'run_office_script'].includes(name)
@@ -92,7 +94,11 @@ export const ToolGroupPart = memo(
             ? titles[0]
             : t('chat.toolGroup.activity');
     }
-    const toolName = nested?.name ?? (visibleTool ? getToolName(visibleTool) : undefined);
+    const toolName =
+      nested?.name ??
+      (visibleTool
+        ? (getBuiltInToolLookupName(visibleTool) ?? getToolName(visibleTool))
+        : undefined);
     const preparationKey =
       activeTool && !showThinking && !nested ? getPreparationStatusKey(activeTool) : undefined;
     const liveStatusText = summary.approvalCount
@@ -100,7 +106,10 @@ export const ToolGroupPart = memo(
       : (ocrStatus ?? transcriptionStatus ?? (preparationKey ? t(preparationKey) : undefined));
     const countStatusText =
       tools.length > 1 ? t('chat.toolGroup.title', { count: tools.length }) : undefined;
-    const statusText = liveStatusText ?? countStatusText;
+    const showWriteIssue = !isRunning && !liveStatusText && hasFileWriteIssue(tools);
+    const statusText = showWriteIssue
+      ? t('chat.process.fileWriteIssue')
+      : (liveStatusText ?? countStatusText);
     const display = useToolGroupActivity(
       activity,
       toolName,
@@ -121,7 +130,7 @@ export const ToolGroupPart = memo(
         onExpandedChange={onExpandedChange}
         state={isRunning ? 'running' : 'complete'}
         statusText={statusText}
-        statusTone={summary.approvalCount ? 'warning' : 'default'}
+        statusTone={summary.approvalCount || showWriteIssue ? 'warning' : 'default'}
         title={display.title}
       >
         {children}

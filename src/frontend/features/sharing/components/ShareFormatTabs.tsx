@@ -3,9 +3,8 @@ import FileTextIcon from '@cherrystudio/app-icons/icons/file-text';
 import HashIcon from '@cherrystudio/app-icons/icons/hash';
 import ImageIcon from '@cherrystudio/app-icons/icons/image';
 import PresentationIcon from '@cherrystudio/app-icons/icons/presentation';
-import { Tabs } from '@cherrystudio/ui/components';
+import { ExportPreview } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
 
 export type ShareFormat = 'original' | 'image' | 'html' | 'markdown' | 'pptx';
 
@@ -37,55 +36,12 @@ export function ShareFormatTabs({
         ? 'PPT'
         : t(`documentExport.formats.${value}`);
   return (
-    <ScrollView
-      horizontal
-      style={{ flexGrow: 0 }}
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingHorizontal: 16 }}
-    >
-      <Tabs
-        accessibilityLabel={t('documentExport.format')}
-        layout="hug"
-        variant="floating"
-        value={format}
-        onValueChange={onSelect}
-        items={formats.map((value) => {
-          const Icon = FORMAT_ICONS[value];
-          return {
-            value,
-            label: label(value),
-            disabled,
-            children: (
-              <ShareFormatLabel Icon={Icon} selected={value === format} label={label(value)} />
-            ),
-          };
-        })}
-      />
-    </ScrollView>
-  );
-}
-
-function ShareFormatLabel({
-  Icon,
-  selected,
-  label,
-}: {
-  Icon: typeof ImageIcon;
-  selected: boolean;
-  label: string;
-}) {
-  return (
-    <View className="flex-row items-center gap-1.5">
-      <Icon className={selected ? 'size-4 text-foreground' : 'size-4 text-muted-foreground'} />
-      <Text
-        className={
-          selected
-            ? 'font-medium text-foreground text-sm'
-            : 'font-medium text-muted-foreground text-sm'
-        }
-      >
-        {label}
-      </Text>
-    </View>
+    <ExportPreview.Formats
+      label={t('documentExport.format')}
+      value={format}
+      onValueChange={onSelect}
+      disabled={disabled}
+      items={formats.map((value) => ({ value, icon: FORMAT_ICONS[value], label: label(value) }))}
+    />
   );
 }

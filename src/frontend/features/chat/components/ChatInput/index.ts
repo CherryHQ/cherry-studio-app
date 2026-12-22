@@ -2,8 +2,4 @@
 // want the composer primitives rather than this protocol-bound surface.
 export { ChatInput } from './ChatInput';
 export { ChatInputAccessories, ChatInputSurface } from './ChatInputSurface';
-export {
-  ChatToolsMenu,
-  ChatToolsMenuRow,
-  type ChatToolsMenuController,
-} from './components/ChatToolsMenu';
+export { ChatToolsMenu, type ChatToolsMenuController } from './components/ChatToolsMenu';

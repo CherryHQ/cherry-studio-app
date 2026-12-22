@@ -16,7 +16,7 @@ describe('native Vertex adapter patches', () => {
   });
 
   it.each([
-    '@earendil-works/pi-ai@1.9.1',
+    '@earendil-works/pi-ai@1.10.0',
     '@google/genai@3.6.1',
     '@anthropic-ai/vertex-sdk@0.22.0',
   ])('pins %s to its versioned patch and lockfile hash', (name) => {

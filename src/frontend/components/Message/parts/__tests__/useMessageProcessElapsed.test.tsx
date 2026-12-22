@@ -1,8 +1,8 @@
+import { MessageListLiveTailProvider } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
 import { AppState, type AppStateStatus, Text } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
-import { MessageListLiveTailProvider } from '../../list/MessageListLiveTailContext';
 import type { MessageListItem } from '../../types';
 import { ProcessGroupPart } from '../ProcessGroupPart';
 import type { ToolMessagePart } from '../tools/toolPartState';
@@ -30,10 +30,6 @@ jest.mock('react-i18next', () => ({
 jest.mock('@/frontend/hooks/file', () => ({
   useFileOcrState: () => mockOcrState,
   useAudioTranscriptionActivity: () => mockTranscriptionActivity,
-}));
-
-jest.mock('../../list/MessageListDisclosureContext', () => ({
-  useMessageListDisclosureToggle: () => jest.fn(),
 }));
 
 jest.mock('@/frontend/data/hooks', () => ({

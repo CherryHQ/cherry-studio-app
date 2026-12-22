@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type {
@@ -13,6 +13,18 @@ jest.mock('@cherrystudio/app-icons/icons/chevron-right', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/minus', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/plus', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/rotate-ccw', () => () => null);
+jest.mock('@test/cherry-ui/bottom-sheet', () =>
+  jest.requireActual('@test/cherry-ui').forward('BottomSheet'),
+);
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
+jest.mock('@test/cherry-ui/slider', () => jest.requireActual('@test/cherry-ui').forward('Slider'));
+jest.mock('@test/cherry-ui/disclosure', () =>
+  jest.requireActual('@test/cherry-ui').forward('DisclosureChevron', 'DisclosureContent'),
+);
+jest.mock('@test/cherry-ui/tactile-pressable', () => ({
+  TactilePressable: jest.requireActual('react-native').Pressable,
+}));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
   const children = ({ children }: { children?: ReactNode }) => children;
@@ -23,6 +35,9 @@ jest.mock('@cherrystudio/ui/components', () => {
     return Component;
   };
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
+    ParameterSheet: jest.requireActual('@cherrystudio/ui/components').ParameterSheet,
+    RatioPicker: jest.requireActual('@cherrystudio/ui/components').RatioPicker,
     BottomSheet: node('sheet'),
     Button: Object.assign(node('button'), { Label: children }),
     DisclosureChevron: () => null,
@@ -41,6 +56,9 @@ jest.mock('@cherrystudio/ui/components', () => {
 jest.mock('@cherrystudio/ui/haptics', () => ({ haptics: { selection: jest.fn() } }));
 let mockReducedMotion = false;
 let mockOnAnimationFinished: ((finished: boolean) => void) | undefined;
+jest.mock('@cherrystudio/ui/motion-preferences', () => ({
+  useLiveReducedMotion: () => mockReducedMotion,
+}));
 jest.mock('react-native-reanimated', () => {
   const { useRef } = jest.requireActual('react');
   const { View: AnimatedView } = jest.requireActual('react-native');
@@ -50,7 +68,6 @@ jest.mock('react-native-reanimated', () => {
     Easing: { bezier: () => jest.fn(), linear: jest.fn() },
     ReduceMotion: { Never: 'never' },
     useAnimatedStyle: (resolve: () => unknown) => resolve(),
-    useReducedMotion: () => mockReducedMotion,
     useSharedValue: (initial: number) => {
       const value = useRef(initial);
       return { get: () => value.current, set: (next: number) => (value.current = next) };
@@ -101,18 +118,23 @@ function renderSheet(
   act(() => {
     renderer = create(<Harness />);
   });
-  const find = (testID: string) => renderer.root.findByProps({ testID });
+  const find = (testID: string) =>
+    testID === 'painting-settings'
+      ? renderer.root.findByType('sheet' as never)
+      : renderer.root.findByProps({ testID });
   return {
     find,
+    advancedExpanded: () =>
+      renderer.root.findByProps({
+        testID: 'painting-settings-advanced-toggle',
+        accessibilityRole: 'button',
+      }).props.accessibilityState.expanded,
     onValueChange,
     measureBody: (width: number) => {
-      const body = renderer.root
-        .findAllByType(View)
-        .find(
-          (node) =>
-            node.props.onLayout && node.props.className === 'min-h-0 flex-1 overflow-hidden',
-        );
-      act(() => body?.props.onLayout({ nativeEvent: { layout: { width } } }));
+      const body = find('painting-settings').find(
+        (node) => node.type === View && typeof node.props.onLayout === 'function',
+      );
+      act(() => body.props.onLayout({ nativeEvent: { layout: { width } } }));
     },
     press: (testID: string) => act(() => find(testID).props.onPress()),
     has: (testID: string) => renderer.root.findAllByProps({ testID }).length > 0,
@@ -215,7 +237,9 @@ describe('PaintingSettingsBottomSheet', () => {
     const width = 'painting-setting-custom-size-width';
     const height = 'painting-setting-custom-size-height';
     const done = 'painting-setting-custom-size-done';
-    expect(sheet.find('painting-setting-ratio-strip-size').props.horizontal).toBe(true);
+    expect(
+      sheet.find('painting-setting-ratio-strip-size').findByType(ScrollView).props.horizontal,
+    ).toBe(true);
     expect(sheet.find(preset).props.accessibilityLabel).toBe('3:2 · 1536×1024');
 
     sheet.press(custom);
@@ -410,22 +434,21 @@ describe('PaintingSettingsBottomSheet', () => {
     const toggle = 'painting-settings-advanced-toggle';
     const row = 'painting-setting-personGeneration';
     expect(sheet.has(row)).toBe(false);
+    expect(sheet.advancedExpanded()).toBe(false);
     expect(sheet.hasText('painting.settings.modifiedCount 1')).toBe(true);
 
     sheet.press(toggle);
     sheet.press(row);
-    expect(sheet.find(toggle).props.accessibilityState.expanded).toBe(true);
+    expect(sheet.advancedExpanded()).toBe(true);
     sheet.press('painting-setting-option-personGeneration-ALLOW_ADULT');
-    expect(sheet.find(toggle).props.accessibilityState.expanded).toBe(true);
+    expect(sheet.advancedExpanded()).toBe(true);
     expect(sheet.find(row).props.value).toBe('painting.settings.option.allowAdult');
   });
 
   it('opens advanced settings automatically when a retained draft needs correction', () => {
     const sheet = renderSheet({ quality, personGeneration }, { personGeneration: 'invalid' });
     expect(sheet.hasText('painting.settings.needsFix')).toBe(true);
-    expect(sheet.find('painting-settings-advanced-toggle').props.accessibilityState.expanded).toBe(
-      true,
-    );
+    expect(sheet.advancedExpanded()).toBe(true);
     sheet.press('painting-setting-personGeneration');
     sheet.press('painting-setting-option-personGeneration-auto');
     expect(sheet.hasText('painting.settings.needsFix')).toBe(false);
@@ -476,7 +499,7 @@ describe('PaintingSettingsBottomSheet', () => {
     expect(
       renderer.root.findAllByProps({ testID: 'painting-setting-options-background' }).length,
     ).toBeGreaterThan(0);
-    expect(renderer.root.findByProps({ testID: 'painting-settings' }).props.title).toBe(
+    expect(renderer.root.findByType('sheet' as never).props.title).toBe(
       'painting.settings.param.background',
     );
 
@@ -499,12 +522,8 @@ describe('PaintingSettingsBottomSheet', () => {
     expect(
       renderer.root.findAllByProps({ testID: 'painting-setting-options-background' }),
     ).toHaveLength(0);
-    expect(renderer.root.findByProps({ testID: 'painting-settings' }).props.title).toBe(
-      'painting.settings.title',
-    );
-    expect(
-      renderer.root.findByProps({ testID: 'painting-settings' }).props.backAction,
-    ).toBeUndefined();
+    expect(renderer.root.findByType('sheet' as never).props.title).toBe('painting.settings.title');
+    expect(renderer.root.findByType('sheet' as never).props.backAction).toBeUndefined();
     act(() => renderer.unmount());
   });
 

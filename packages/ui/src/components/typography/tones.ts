@@ -1,0 +1,18 @@
+export const tones = {
+  default: 'text-foreground',
+  muted: 'text-muted-foreground',
+  subtle: 'text-foreground-tertiary',
+  error: 'text-error',
+  success: 'text-success',
+  successContrast: 'text-success-subtle-foreground',
+  warning: 'text-warning',
+  destructive: 'text-destructive',
+  link: 'text-link',
+  tagBlue: 'text-tag-blue-foreground',
+  primary: 'text-primary',
+  brand: 'text-brand',
+  inverse: 'text-background',
+  card: 'text-card-foreground',
+  popover: 'text-popover-foreground',
+  warningContrast: 'text-warning-subtle-foreground',
+};

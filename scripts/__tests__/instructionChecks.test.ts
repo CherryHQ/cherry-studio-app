@@ -75,6 +75,40 @@ describe('public skill entry points', () => {
   });
 });
 
+describe('app source references', () => {
+  test('reports the missing app file alongside a valid path on the same line', () => {
+    const root = createFixture({
+      'src/shared/current.ts': '',
+      'docs/references/agent.md':
+        '# Agent\nSee `src/shared/current.ts` and `src/backend/retired.ts`.\n',
+    });
+    const result = runCheck(root, 'checkDocLinks.ts');
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('docs/references/agent.md:2');
+    expect(result.output).toContain('src/backend/retired.ts');
+    expect(result.output).not.toContain('src/shared/current.ts');
+  });
+
+  test('resolves app routes from the root and leaves examples outside the app alone', () => {
+    const root = createFixture({
+      'src/app/(tabs)/[id].tsx': '',
+      'src/app/+native-intent.ts': '',
+      'AGENTS.md': 'Use `src/app/(tabs)/[id].tsx`.\nSee `src/app/+native-intent.ts`.\n',
+      'docs/guide.md':
+        'Desktop uses `src/renderer/main.ts`. Inside the package see `src/types/aiSdk.ts`. Example `src/frontend/<page>.tsx`.\n',
+      '.agents/skills/example/SKILL.md': 'Example: `src/backend/example.ts`.\n',
+    });
+    expect(runCheck(root, 'checkDocLinks.ts').status).toBe(0);
+    rmSync(join(root, 'src/app/(tabs)/[id].tsx'));
+    rmSync(join(root, 'src/app/+native-intent.ts'));
+    const result = runCheck(root, 'checkDocLinks.ts');
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('AGENTS.md:1');
+    expect(result.output).toContain('AGENTS.md:2');
+    expect(result.output).toContain('src/app/+native-intent.ts');
+  });
+});
+
 describe('public skill reference links', () => {
   test('reports a required dependency missing from project skill usage rules', () => {
     const root = createFixture({

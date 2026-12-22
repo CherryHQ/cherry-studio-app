@@ -47,13 +47,41 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
 }));
 jest.mock('@cherrystudio/ui/utils', () => ({
+  useProductColorScheme: jest.requireActual('@cherrystudio/ui/utils').useProductColorScheme,
+
+  useCommittedCallback: jest.requireActual('@cherrystudio/ui/utils').useCommittedCallback,
+  useThemeColor: jest.requireActual('@cherrystudio/ui/utils').useThemeColor,
+
   cn: (...values: (string | undefined)[]) => values.filter(Boolean).join(' '),
 }));
 jest.mock('@cherrystudio/ui/components', () => ({
-  Composer: { ExpansionMeasure: ({ children }: PropsWithChildren) => children },
+  DocumentReader: jest.requireActual('@cherrystudio/ui/components').DocumentReader,
+
+  TranscriptMarker: jest.requireActual('@cherrystudio/ui/components').TranscriptMarker,
+  TaskCard: jest.requireActual('@cherrystudio/ui/components').TaskCard,
+
+  Citation: jest.requireActual('@cherrystudio/ui/components').Citation,
+  InlineMention: jest.requireActual('@cherrystudio/ui/components').InlineMention,
+
+  WebSurface: jest.requireActual('@cherrystudio/ui/components').WebSurface,
+
+  Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+  TextChange: jest.requireActual('@cherrystudio/ui/components').TextChange,
+
+  GenerationFrame: jest.requireActual('@cherrystudio/ui/components').GenerationFrame,
+  AttachmentImage: () => null,
+  FilePlaceholder: Object.assign(() => null, { Attachment: () => null, List: () => null }),
+
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
+  Composer: {
+    SheetBackdrop: () => null,
+    Clearance: () => null,
+    ExpansionMeasure: ({ children }: PropsWithChildren) => children,
+  },
+  getComposerExtraBottomOffset: () => 0,
   composerContentGap: 12,
   ContentState: { Error: () => null },
-  getComposerBottomPadding: () => 0,
   getComposerKeyboardStickyOffset: () => 0,
 }));
 jest.mock('@cherrystudio/ui/shell', () => ({}));
@@ -79,7 +107,6 @@ jest.mock('@/frontend/components/Composer', () => ({
     const React = jest.requireActual<typeof import('react')>('react');
     return React.useSyncExternalStore(mockText.subscribe, () => select(mockText.get()));
   },
-  getComposerExtraBottomOffset: () => 0,
 }));
 jest.mock('@/frontend/components/ConversationStatus', () => ({
   ConversationStatus: () => null,
@@ -93,20 +120,28 @@ jest.mock('../../share/ChatShareControls', () => ({
   ChatShareSelectionControls: () => null,
 }));
 jest.mock('../../components/ChatWorkspace', () => ({
-  ChatComposerClearance: () => null,
   ChatWorkspace: () => null,
   RemoteAssistantMessageUsage: () => null,
 }));
 jest.mock('../../components/ConversationInteractionDock', () => ({
   ConversationInteractionHost: mockSlot,
 }));
-jest.mock('../../components/FullScreenLayer', () => ({ FullScreenLayerHost: () => null }));
+jest.mock('@cherrystudio/ui/layout', () => ({
+  useWatermarkAppearance: jest.requireActual('@cherrystudio/ui/layout').useWatermarkAppearance,
+  useEmbeddedViewport: jest.requireActual('@cherrystudio/ui/layout').useEmbeddedViewport,
+
+  useConversationLayout: jest.requireActual('@cherrystudio/ui/layout').useConversationLayout,
+
+  StateRegion: jest.requireActual('@cherrystudio/ui/layout').StateRegion,
+  ContentStack: jest.requireActual('@cherrystudio/ui/layout').ContentStack,
+  FullScreenLayerHost: () => null,
+}));
 jest.mock('../RemoteComposer', () => ({ RemoteComposer: () => null }));
-jest.mock('@/frontend/utils/constants', () => ({ isLiquidGlassAvailable: false }));
 
 describe('remote composer session', () => {
   const source = {
     scope: 'source',
+    catalog: { listAgents: jest.fn(), listSessions: jest.fn() },
     draftScope: 'binding',
     ref: { kind: 'desktop', connectionId: 'desktop' },
   } as const;

@@ -1,32 +1,39 @@
-import MaskedView from '@react-native-masked-view/masked-view';
-import { BlurView } from 'expo-blur';
-import { createRef } from 'react';
-import { StyleSheet, type ViewInstance } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { StyleSheet } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ProgressiveBlurFrame } from '../progressive-blur-frame.ios';
+import type { ProgressiveBlurGradientStops } from '../progressive-blur-frame.types';
 
-jest.mock('@react-native-masked-view/masked-view', () => {
-  const React = jest.requireActual('react');
-  const { View: MockView } = jest.requireActual('react-native');
+let mockSupportsNativeScrollEdgeEffects = true;
 
-  function MockMaskedView(props: object) {
-    return React.createElement(MockView, props);
-  }
+jest.mock('../../../../../../../modules/liquid-material', () => ({
+  liquidMaterialCapabilities: {
+    get supportsNativeScrollEdgeEffects() {
+      return mockSupportsNativeScrollEdgeEffects;
+    },
+    supportsAndroidGpuMaterial: false,
+    supportsAndroidAgsl: false,
+  },
+}));
 
-  return { __esModule: true, default: MockMaskedView };
+jest.mock('expo-linear-gradient', () => {
+  const { View } = jest.requireActual('react-native');
+  return { LinearGradient: (props: object) => <View {...props} /> };
 });
 
-jest.mock('expo-blur', () => {
-  const React = jest.requireActual('react');
-  const { View: MockView } = jest.requireActual('react-native');
+jest.mock('uniwind', () => ({
+  useResolveClassNames: (className: string) => ({ backgroundColor: `resolved:${className}` }),
+}));
 
-  function MockBlurView(props: object) {
-    return React.createElement(MockView, props);
-  }
-
-  return { BlurView: MockBlurView };
-});
+const FALLBACK_STOPS: ProgressiveBlurGradientStops = [
+  'bg-chat-background',
+  'bg-chat-background/95',
+  'bg-chat-background/75',
+  'bg-chat-background/45',
+  'bg-chat-background/15',
+  'bg-chat-background/0',
+];
 
 describe('ProgressiveBlurFrame.ios', () => {
   let renderer: ReactTestRenderer | undefined;
@@ -34,52 +41,61 @@ describe('ProgressiveBlurFrame.ios', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+    mockSupportsNativeScrollEdgeEffects = true;
   });
 
-  it.each([
-    ['top', 'top'],
-    ['bottom', 'bottom'],
-  ] as const)(
-    'renders stacked BlurView bands anchored to %s without MaskedView',
-    (edge, anchor) => {
-      const blurTarget = createRef<ViewInstance>();
-      const bands = [
-        { ratio: 1, intensity: 1 },
-        { ratio: 0.72, intensity: 3 },
-        { ratio: 0.46, intensity: 6 },
-        { ratio: 0.22, intensity: 9 },
-      ] as const;
+  it('returns null on iOS 26+ so official UIKit UIScrollEdgeEffect owns the blur with zero stacked BlurView', () => {
+    mockSupportsNativeScrollEdgeEffects = true;
 
-      act(() => {
-        renderer = create(
-          <ProgressiveBlurFrame
-            androidBlurReductionFactor={2}
-            androidIntensity={24}
-            blurTarget={blurTarget}
-            edge={edge}
-            iosBands={bands}
-            maskGradient="linear-gradient(to bottom, black 0%, black 62%, transparent 100%)"
-            tint="systemUltraThinMaterialLight"
-          />,
-        );
-      });
+    act(() => {
+      renderer = create(
+        <ProgressiveBlurFrame
+          backdropId="chat"
+          blurRadius={24}
+          edge="top"
+          fallbackSurfaceStops={FALLBACK_STOPS}
+          maskGradient="unused"
+          solidFraction={0.48}
+          surfaceClassName="bg-chat-background"
+          testID="ios-blur"
+          tintOpacity={0.34}
+        />,
+      );
+    });
 
-      expect(renderer!.root.findAllByType(MaskedView)).toHaveLength(0);
+    expect(renderer!.toJSON()).toBeNull();
+  });
 
-      const blurViews = renderer!.root.findAllByType(BlurView);
-      expect(blurViews).toHaveLength(4);
-      expect(blurViews.map((node) => node.props.intensity)).toEqual([1, 3, 6, 9]);
-      expect(blurViews.map((node) => StyleSheet.flatten(node.props.style))).toEqual([
-        { [anchor]: 0, height: '100%', left: 0, position: 'absolute', right: 0 },
-        { [anchor]: 0, height: '72%', left: 0, position: 'absolute', right: 0 },
-        { [anchor]: 0, height: '46%', left: 0, position: 'absolute', right: 0 },
-        { [anchor]: 0, height: '22%', left: 0, position: 'absolute', right: 0 },
-      ]);
-      for (const node of blurViews) {
-        expect(node.props.tint).toBe('systemUltraThinMaterialLight');
-        expect(node.props.blurTarget).toBeUndefined();
-        expect(node.props.blurMethod).toBeUndefined();
-      }
-    },
-  );
+  it('renders a clean semantic six-stop LinearGradient fallback on iOS < 26 without synthetic BlurView bands', () => {
+    mockSupportsNativeScrollEdgeEffects = false;
+
+    act(() => {
+      renderer = create(
+        <ProgressiveBlurFrame
+          backdropId="chat"
+          blurRadius={24}
+          edge="top"
+          fallbackSurfaceStops={FALLBACK_STOPS}
+          maskGradient="unused"
+          solidFraction={0.48}
+          style={{ height: 48 }}
+          surfaceClassName="bg-chat-background"
+          testID="ios-blur"
+          tintOpacity={0.34}
+        />,
+      );
+    });
+
+    const gradient = renderer!.root.findByType(LinearGradient);
+    expect(gradient.props).toMatchObject({
+      colors: FALLBACK_STOPS.map((token) => `resolved:${token}`),
+      locations: [0, 0.48, 0.61, 0.74, 0.87, 1],
+      pointerEvents: 'none',
+      testID: 'ios-blur',
+    });
+    expect(StyleSheet.flatten(gradient.props.style)).toMatchObject({
+      height: 48,
+      position: 'absolute',
+    });
+  });
 });

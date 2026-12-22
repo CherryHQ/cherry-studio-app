@@ -1,6 +1,6 @@
 import { useFocusEffect } from 'expo-router';
 import type { ReactNode } from 'react';
-import { AppState, type AppStateStatus, Platform, ScrollView } from 'react-native';
+import { AppState, type AppStateStatus, Platform } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { CloudModelSchema, type CloudState } from '@/shared/contracts/cloud';
@@ -11,8 +11,6 @@ import { CloudProviderDetail } from '../provider/detail/components/CloudProvider
 import SettingsScreen from '../SettingsScreen';
 import { CloudUsageScreen } from '../usage/CloudUsageScreen';
 
-let mockInsets = { bottom: 34, left: 0, right: 0, top: 59 };
-let mockSpeechInset = 0;
 const mockPush = jest.fn();
 const mockCloud = {
   getState: () => mockCloudState,
@@ -53,8 +51,10 @@ jest.mock('react-i18next', () => ({
 }));
 
 jest.mock('react-native-safe-area-context', () => ({
-  useSafeAreaInsets: () => mockInsets,
+  useSafeAreaInsets: () => ({ bottom: 34, left: 0, right: 0, top: 59 }),
 }));
+
+jest.mock('@test/cherry-ui/image', () => jest.requireActual('@test/cherry-ui').forward('Image'));
 
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
@@ -63,6 +63,13 @@ jest.mock('@cherrystudio/ui/components', () => {
     createElement('Section', props, children);
   Section.Item = (props: object) => createElement('SectionItem', props);
   return {
+    Badge: jest.requireActual('@cherrystudio/ui/components').Badge,
+    AvatarTrigger: jest.requireActual('@cherrystudio/ui/components').AvatarTrigger,
+    Usage: jest.requireActual('@cherrystudio/ui/components').Usage,
+    Image: () => null,
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     Button,
     ContentState: {
       Empty: () => null,
@@ -103,7 +110,7 @@ jest.mock('@/frontend/appShell/header', () => ({
 }));
 
 jest.mock('@/frontend/appShell/speechPlayback', () => ({
-  useSpeechPlaybackInset: () => mockSpeechInset,
+  useSpeechPlaybackInset: () => 0,
 }));
 
 jest.mock('@/frontend/components/Avatar', () => ({
@@ -128,9 +135,6 @@ jest.mock('@/frontend/hooks/useCloud', () => ({
   }),
 }));
 
-jest.mock('../components/SettingsScrollPage', () => ({
-  SettingsScrollPage: ({ children }: { children: ReactNode }) => children,
-}));
 jest.mock('../provider/models/components/ProviderModelRow', () => ({
   ProviderModelRow: (props: object) => jest.requireActual('react').createElement('ModelRow', props),
 }));
@@ -156,8 +160,6 @@ describe('SettingsScreen', () => {
       phase: 'signed_out',
       plans: null,
     };
-    mockInsets = { bottom: 34, left: 0, right: 0, top: 59 };
-    mockSpeechInset = 0;
     mockPush.mockClear();
     mockOpenSubscriptionSheet.mockClear();
     mockSummary = {
@@ -179,19 +181,16 @@ describe('SettingsScreen', () => {
     renderer = undefined;
   });
 
-  it('adds breathing bottom padding above insets.bottom so the last section is not clipped', () => {
-    mockInsets = { bottom: 34, left: 0, right: 0, top: 59 };
-    mockSpeechInset = 12;
-
+  it('opens trash directly from the dedicated Settings row', () => {
     act(() => {
       renderer = create(<SettingsScreen />);
     });
 
-    const scrollView = renderer!.root.findByType(ScrollView);
-    expect(scrollView.props.contentContainerStyle).toEqual({
-      paddingBottom: 58,
-      paddingTop: 12,
-    });
+    const trashRow = renderer!.root.findByProps({ testID: 'settings-trash' });
+    expect(trashRow.props.label).toBe('trash.settingsTitle');
+
+    act(() => trashRow.props.onPress());
+    expect(mockPush).toHaveBeenCalledWith('/settings/trash');
   });
 
   it('merges subscription into a single row while keeping AI usage stats independent', () => {

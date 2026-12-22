@@ -64,6 +64,21 @@ describe('WriteFileToolPart', () => {
     });
   });
 
+  it.each([
+    ['append', 'draft_updated', 'chat.builtinTool.file.edited'],
+    ['overwrite', 'version_created', 'chat.builtinTool.file.versionCreated'],
+  ])('summarizes a confirmed %s by its effect', (operation, effect, key) => {
+    const renderer = render(
+      toolPart({
+        output: { status: 'created', filename: 'report.md', operation, effect },
+      }),
+    );
+    expect(renderer.root.findByProps({ testID: 'write-file-tool-part' }).props.statusText).toBe(
+      key,
+    );
+    expect(renderer.root.findByType('ValueSection').props.title).toBe(key);
+  });
+
   it('surfaces a rejected write, which has no artifact to speak for it', () => {
     const renderer = render(
       toolPart({ output: { status: 'error', message: 'Invalid filename: ...' } }),

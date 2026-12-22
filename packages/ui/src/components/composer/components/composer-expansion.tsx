@@ -4,6 +4,7 @@ import {
   use,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -13,10 +14,9 @@ import {
   KeyboardController,
   useReanimatedKeyboardAnimation,
 } from 'react-native-keyboard-controller';
-import Animated, {
+import {
   ReduceMotion,
   type SharedValue,
-  useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
   withTiming,
@@ -26,6 +26,15 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { duration, easing } from '../../../motion';
 import { getComposerKeyboardStickyOffset } from '../utils/composer-dock-layout';
+import { composerActionSize } from '../utils/composer-layout';
+
+const EXPANSION_TOP_GAP = 12;
+export const composerExpansionAccessorySlot = composerActionSize + 8;
+
+type ComposerExpansionProps = PropsWithChildren<{
+  /** Distance from the top of the expansion host to reserve above the expanded sheet. Defaults to top safe-area inset. */
+  topInset?: number;
+}>;
 
 type ComposerExpansionContextValue = {
   state: { isExpanded: boolean; isPresented: boolean };
@@ -39,58 +48,146 @@ type ComposerExpansionContextValue = {
     extraHeight: SharedValue<number>;
     /** Live height with the dock compact, including the editor morph. */
     compactDockHeight: SharedValue<number>;
-    /** Upward translation of the dock from its resting position. */
+    /** Resting extra bottom clearance owned by the dock (e.g. floating navigation bar). */
+    extraBottomOffset: SharedValue<number>;
+    /** Upward translation of the compact dock from its resting position. */
     dockLift: SharedValue<number>;
     editorMorphing: SharedValue<boolean>;
     /** Space reserved for the compact dock, held steady during manual expansion. */
     contentInset: SharedValue<number>;
     keyboardTrackingEnabled: SharedValue<boolean>;
+    /** Whether `Composer.EditorAccessories` is mounted inside this expansion. */
+    hasAccessoriesRow: SharedValue<boolean>;
+    /** Accessories height measured while the composer is compact. */
+    accessoriesCompactHeight: SharedValue<number>;
+    /** Live accessories content height across compact and expanded states. */
+    accessoriesLiveHeight: SharedValue<number>;
+    /** GPU downward translateY for the expanded dock container (toolbar counters with -sheetOffset). */
+    sheetOffset: SharedValue<number>;
+    /** GPU upward translateY aligning the text field with its compact start position at progress = 0. */
+    accessoryLift: SharedValue<number>;
   };
 };
 
 const ComposerExpansionContext = createContext<ComposerExpansionContextValue | null>(null);
 
+function getCompactStickyTranslation(
+  tracking: boolean,
+  kbHeight: number,
+  kbProgress: number,
+  kbOffset: number,
+  restingExtra: number,
+) {
+  'worklet';
+  if (!tracking) return 0;
+  const baseTranslation = kbHeight + kbProgress * kbOffset;
+  const collapsedExtraOffset = Math.min(restingExtra, Math.max(0, -baseTranslation));
+  return baseTranslation + collapsedExtraOffset;
+}
+
 /** One screen-local expansion. Children and the native editor never change hosts. */
-export function ComposerExpansion({ children }: PropsWithChildren) {
+export function ComposerExpansion({ children, topInset }: ComposerExpansionProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [isPresented, setIsPresented] = useState(false);
   const expandedTarget = useRef(false);
   const viewportHeight = useSharedValue(0);
   const compactDockHeight = useSharedValue(0);
+  const extraBottomOffset = useSharedValue(0);
   const contentInset = useSharedValue(0);
   const dockLift = useSharedValue(0);
   const editorMorphing = useSharedValue(false);
   const keyboardTrackingEnabled = useSharedValue(false);
+  const hasAccessoriesRow = useSharedValue(false);
+  const accessoriesCompactHeight = useSharedValue(0);
+  const accessoriesLiveHeight = useSharedValue(0);
+  const isPresentedSignal = useSharedValue(false);
+  const expandedContentDelta = useSharedValue(0);
   const progress = useSharedValue(0);
   const { height: keyboardHeight, progress: keyboardProgress } = useReanimatedKeyboardAnimation();
   const { bottom, top } = useSafeAreaInsets();
   const keyboardOffset = getComposerKeyboardStickyOffset(bottom);
+  const resolvedTopBoundary = (topInset ?? top) + EXPANSION_TOP_GAP;
+  const topBoundary = useSharedValue(resolvedTopBoundary);
+  const keyboardOffsetSignal = useSharedValue(keyboardOffset);
+
+  useLayoutEffect(() => {
+    topBoundary.set(resolvedTopBoundary);
+    keyboardOffsetSignal.set(keyboardOffset);
+  }, [keyboardOffset, keyboardOffsetSignal, resolvedTopBoundary, topBoundary]);
+
+  const accessoriesDelta = useDerivedValue(() =>
+    hasAccessoriesRow.get()
+      ? Math.max(composerExpansionAccessorySlot, accessoriesLiveHeight.get()) -
+        accessoriesCompactHeight.get()
+      : 0,
+  );
 
   const extraHeight = useDerivedValue(() => {
-    const keyboardTranslation = keyboardTrackingEnabled.get()
-      ? keyboardHeight.get() + keyboardProgress.get() * keyboardOffset
-      : 0;
-    const availableHeight = viewportHeight.get() - top - 12 + keyboardTranslation;
-    return Math.max(0, availableHeight - compactDockHeight.get()) * progress.get();
+    if (!isPresentedSignal.get()) return 0;
+    const stickyTranslation = getCompactStickyTranslation(
+      keyboardTrackingEnabled.get(),
+      keyboardHeight.get(),
+      keyboardProgress.get(),
+      keyboardOffsetSignal.get(),
+      extraBottomOffset.get(),
+    );
+    const availableHeight = Math.max(
+      0,
+      viewportHeight.get() - topBoundary.get() + stickyTranslation,
+    );
+    return Math.max(
+      0,
+      availableHeight -
+        compactDockHeight.get() -
+        accessoriesDelta.get() -
+        expandedContentDelta.get(),
+    );
+  });
+
+  const sheetOffset = useDerivedValue(() => {
+    if (!isPresentedSignal.get()) return 0;
+    const slideDistance = Math.max(
+      0,
+      accessoriesDelta.get() + expandedContentDelta.get() + extraHeight.get(),
+    );
+    return (1 - progress.get()) * slideDistance;
+  });
+
+  const accessoryLift = useDerivedValue(() => {
+    if (!isPresentedSignal.get() || !hasAccessoriesRow.get()) return 0;
+    const lift = Math.max(0, composerExpansionAccessorySlot - accessoriesCompactHeight.get());
+    const offset = -(1 - progress.get()) * lift;
+    return offset === 0 ? 0 : offset;
   });
 
   const expand = useCallback(() => {
     expandedTarget.current = true;
+    if (!isPresentedSignal.get()) {
+      expandedContentDelta.set(0);
+      isPresentedSignal.set(true);
+    }
     setIsPresented(true);
     setIsExpanded(true);
-  }, []);
+  }, [expandedContentDelta, isPresentedSignal]);
+
   const collapse = useCallback(() => {
     expandedTarget.current = false;
     setIsExpanded(false);
   }, []);
+
   const finishCollapse = useCallback(() => {
-    if (!expandedTarget.current) setIsPresented(false);
-  }, []);
+    if (expandedTarget.current) return;
+    isPresentedSignal.set(false);
+    expandedContentDelta.set(0);
+    setIsPresented(false);
+  }, [expandedContentDelta, isPresentedSignal]);
+
   const resizeContent = useCallback(
     (delta: number) => {
-      compactDockHeight.set((height) => Math.max(0, height + delta));
+      if (!isPresentedSignal.get()) return;
+      expandedContentDelta.set((current) => current + delta);
     },
-    [compactDockHeight],
+    [expandedContentDelta, isPresentedSignal],
   );
 
   // A second action reverses the current motion. Keep the screen isolated until
@@ -100,7 +197,7 @@ export function ComposerExpansion({ children }: PropsWithChildren) {
     progress.set(
       withTiming(
         isExpanded ? 1 : 0,
-        { duration: duration.base, easing: easing.settle, reduceMotion: ReduceMotion.System },
+        { duration: duration.base, easing: easing.sheet, reduceMotion: ReduceMotion.System },
         (finished) => {
           if (finished && !isExpanded) scheduleOnRN(finishCollapse);
         },
@@ -126,10 +223,16 @@ export function ComposerExpansion({ children }: PropsWithChildren) {
         progress,
         extraHeight,
         compactDockHeight,
+        extraBottomOffset,
         contentInset,
         dockLift,
         editorMorphing,
         keyboardTrackingEnabled,
+        hasAccessoriesRow,
+        accessoriesCompactHeight,
+        accessoriesLiveHeight,
+        sheetOffset,
+        accessoryLift,
       },
     }),
     [
@@ -141,10 +244,16 @@ export function ComposerExpansion({ children }: PropsWithChildren) {
       progress,
       extraHeight,
       compactDockHeight,
+      extraBottomOffset,
       contentInset,
       dockLift,
       editorMorphing,
       keyboardTrackingEnabled,
+      hasAccessoriesRow,
+      accessoriesCompactHeight,
+      accessoriesLiveHeight,
+      sheetOffset,
+      accessoryLift,
     ],
   );
 
@@ -165,6 +274,15 @@ export function useComposerExpansion() {
   return use(ComposerExpansionContext);
 }
 
+export function ComposerHeaderAccessory({ children }: PropsWithChildren) {
+  const isPresented = useComposerExpansion()?.state.isPresented ?? false;
+  return (
+    <ComposerExpansionMeasure>
+      {!isPresented && children ? <View className="pb-2">{children}</View> : null}
+    </ComposerExpansionMeasure>
+  );
+}
+
 /** Tracks accessory growth without asking the message list to resize during expansion. */
 export function ComposerExpansionMeasure({ children }: PropsWithChildren) {
   const expansion = useComposerExpansion();
@@ -178,20 +296,9 @@ export function ComposerExpansionMeasure({ children }: PropsWithChildren) {
   return <View onLayout={handleLayout}>{children}</View>;
 }
 
-/** Fade only the opaque background, never the ancestor of native glass controls. */
+/** Keep only the opaque surface solid while presented; never fade ancestors of native glass controls. */
 export function ComposerExpansionBackground() {
   const expansion = useComposerExpansion();
-  if (!expansion) return null;
-  return <ExpansionBackground progress={expansion.meta.progress} />;
-}
-
-function ExpansionBackground({ progress }: { progress: SharedValue<number> }) {
-  const style = useAnimatedStyle(() => ({ opacity: progress.get() }));
-  return (
-    <Animated.View
-      className="absolute inset-0 rounded-t-4xl bg-popover"
-      pointerEvents="none"
-      style={style}
-    />
-  );
+  if (!expansion?.state.isPresented) return null;
+  return <View className="absolute inset-0 rounded-t-4xl bg-popover" pointerEvents="none" />;
 }

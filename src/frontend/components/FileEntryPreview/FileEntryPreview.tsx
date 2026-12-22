@@ -4,24 +4,47 @@ import {
   type FilePreviewOperation,
   type FilePreviewVariant,
   type FilePreviewTransfer,
+  AttachmentImage,
+  FilePlaceholder,
 } from '@cherrystudio/ui/components';
+import { fileBrowserMetrics } from '@cherrystudio/ui/layout';
 import { type ReactNode, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import type { ReplacePreviewImage } from '@/frontend/appShell/imagePreview';
+import type { ResolvedFileEntry } from '@/frontend/hooks/file';
 import type { ResolvedFile } from '@/shared/contracts/file';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import type { FileEntry, FileEntryId } from '@/shared/data/types/file';
 
 import { FileEntryImage } from './FileEntryImage';
-import { FileEntryAttachmentSkeleton, FileEntrySkeleton } from './FileEntrySkeleton';
 import { useOpenFileEntry } from './hooks/useOpenFileEntry';
 import { useResolvedFile } from './hooks/useResolvedFile';
-import { PreviewImageFailure } from './PreviewImage';
 import { fileEntryPreviewKind, toFilePreviewFile } from './utils/fileEntryPresentation';
 
 const logger = loggerService.withContext('FileEntryPreview');
+
+/** Use the row's already-resolved entry so that loading a page never issues a second lookup. */
+export function FileEntryIcon({
+  item,
+  inline = false,
+}: {
+  item: ResolvedFileEntry;
+  inline?: boolean;
+}) {
+  const size = inline ? fileBrowserMetrics.inlinePreview : fileBrowserMetrics.preview;
+  return item.isPreviewLoading ? (
+    <FilePlaceholder size={size} variant="icon" />
+  ) : (
+    <LoadedFileEntryPreview
+      entry={item.entry}
+      previewUri={item.previewUri}
+      size={size}
+      uri={item.uri}
+      variant="icon"
+    />
+  );
+}
 
 /** Reads the entry by id, then its URI. */
 export function FileEntryPreview({
@@ -46,7 +69,7 @@ export function FileEntryPreview({
   const { openFileEntry } = useOpenFileEntry();
 
   if (isLoading) {
-    return <FileEntrySkeleton size={size} variant={variant} />;
+    return <FilePlaceholder size={size} variant={variant} />;
   }
 
   return (
@@ -72,21 +95,22 @@ export function FileEntryAttachment({
   initialAspectRatio?: number;
   entryId: FileEntryId;
 }) {
+  const { t } = useTranslation();
   const { data, entry, isLoading } = useResolvedFile(entryId);
 
   if (isLoading) {
-    return <FileEntryAttachmentSkeleton aspectRatio={initialAspectRatio} />;
+    return <FilePlaceholder.Attachment aspectRatio={initialAspectRatio} />;
   }
 
   if (!data) {
     if (entry && fileEntryPreviewKind(entry) === 'image') {
       return (
-        <View
-          className="w-full overflow-hidden rounded-xl bg-secondary"
-          style={{ aspectRatio: initialAspectRatio ?? 1 }}
-        >
-          <PreviewImageFailure label={entry.filename} />
-        </View>
+        <AttachmentImage
+          unavailable
+          initialAspectRatio={initialAspectRatio}
+          label={entry.filename}
+          failureLabel={t('fileViewer.previewFailed')}
+        />
       );
     }
     return null;

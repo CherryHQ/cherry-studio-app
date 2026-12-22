@@ -4,10 +4,22 @@ import { Linking, Platform } from 'react-native';
 
 import { HttpError } from '@/backend/services/http';
 import type { NetworkRegion } from '@/backend/services/region';
-import type { ApkUpdateRelease, DomesticAppStore } from '@/shared/contracts/appUpdate';
+import type {
+  ApkUpdateRelease,
+  AppUpdateDownload,
+  DomesticAppStore,
+} from '@/shared/contracts/appUpdate';
 
+import type { NativeApkInstallResult } from '../../../../../modules/app-update';
 import { createAppUpdateModule } from '../createAppUpdateModule';
 import { runningUpdate } from '../runningUpdate';
+
+const mockLogger = { warn: jest.fn() };
+jest.mock('@logger', () => ({
+  loggerService: {
+    withContext: () => ({ warn: (...args: unknown[]) => mockLogger.warn(...args) }),
+  },
+}));
 
 jest.mock('expo-application', () => ({
   nativeApplicationVersion: '1.9.0',
@@ -22,7 +34,7 @@ jest.mock('react-native', () => ({ Platform: { OS: 'android' }, Linking: { openU
 jest.mock('../runningUpdate', () => ({ runningUpdate: { channel: 'production-apk' } }));
 const mockNative = {
   isApkInstallationEnabled: jest.fn(() => true),
-  installApk: jest.fn(async () => 'opened'),
+  installApk: jest.fn(async (): Promise<NativeApkInstallResult> => 'opened'),
   checkPlayUpdate: jest.fn(async () => ({ available: true, versionCode: 20 })),
   getDomesticStore: jest.fn((): DomesticAppStore | null => 'oppo'),
   openDomesticStore: jest.fn(async (_store: DomesticAppStore) => {}),
@@ -36,7 +48,7 @@ jest.mock('../../../../../modules/app-update', () => ({
 const mockDownload = {
   download: jest.fn(async () => {}),
   cancelDownload: jest.fn(async () => {}),
-  getDownload: jest.fn(() => ({ status: 'idle' })),
+  getDownload: jest.fn((): AppUpdateDownload => ({ status: 'idle' })),
   subscribeDownload: jest.fn(),
   dispose: jest.fn(async () => {}),
   invalidateReady: jest.fn(),
@@ -413,7 +425,7 @@ test('native installation capability and verified readiness are required indepen
   expect(mockAssertApk).toHaveBeenCalledWith(apk, '1.9.0');
   expect(mockDownload.download).toHaveBeenCalledWith(apk);
   expect(mockNative.installApk).not.toHaveBeenCalled();
-  mockDownload.getDownload.mockReturnValue({ status: 'ready' });
+  mockDownload.getDownload.mockReturnValue({ status: 'ready', release: apk });
   await expect(updates.install()).resolves.toBe('opened');
 });
 
@@ -425,11 +437,52 @@ test('disposal joins the transfer and rejects further actions', async () => {
   await expect(updates.check()).resolves.toMatchObject({ status: 'unavailable' });
 });
 
-test('an evicted or incompatible APK leaves readiness so the user can download again', async () => {
-  mockDownload.getDownload.mockReturnValue({ status: 'ready' });
-  mockNative.installApk.mockResolvedValueOnce('invalidPackage');
-  await expect(create().install()).resolves.toBe('invalidPackage');
-  expect(mockDownload.invalidateReady).toHaveBeenCalledTimes(1);
+test.each([
+  ['missingPackage', 'verification'],
+  ['incompatiblePackage', 'incompatiblePackage'],
+  ['invalidPackage', 'incompatiblePackage'],
+] as const)(
+  'native %s rejection maps to %s, logs diagnostics, and leaves readiness',
+  async (nativeResult, failureReason) => {
+    mockDownload.getDownload.mockReturnValue({ status: 'ready', release: apk });
+    mockNative.installApk.mockResolvedValueOnce(nativeResult);
+    await expect(create().install()).resolves.toBe('invalidPackage');
+    expect(mockDownload.invalidateReady).toHaveBeenCalledWith(failureReason);
+    expect(mockLogger.warn).toHaveBeenCalledWith('APK installation package validation failed', {
+      operation: 'apk.install',
+      reasonCode: nativeResult,
+    });
+  },
+);
+
+test('openBrowserDownload validates the release and opens its APK URL on the APK channel', async () => {
+  const updates = create();
+  await updates.openBrowserDownload(apk);
+  expect(mockAssertApk).toHaveBeenCalledWith(apk, '1.9.0');
+  expect(Linking.openURL).toHaveBeenCalledWith(apk.downloadUrl);
+
+  mockAssertApk.mockImplementationOnce(() => {
+    throw new Error('Invalid APK release');
+  });
+  await expect(updates.openBrowserDownload(apk)).rejects.toThrow('Invalid APK release');
+  expect(Linking.openURL).toHaveBeenCalledTimes(1);
+});
+
+test.each(['production-google-play', 'production-domestic-stores', 'production-ios'] as const)(
+  'openBrowserDownload rejects when APK updates are disabled on %s',
+  async (channel) => {
+    jest.replaceProperty(runningUpdate, 'channel', channel);
+    const updates = create();
+    await expect(updates.openBrowserDownload(apk)).rejects.toThrow('disabled');
+    expect(Linking.openURL).not.toHaveBeenCalled();
+  },
+);
+
+test('openBrowserDownload rejects after disposal', async () => {
+  const updates = create();
+  await updates.dispose();
+  await expect(updates.openBrowserDownload(apk)).rejects.toThrow('disabled');
+  expect(Linking.openURL).not.toHaveBeenCalled();
 });
 
 test('a cached store result can still open after backend recreation, but cannot redirect elsewhere', async () => {

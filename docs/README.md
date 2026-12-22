@@ -36,11 +36,12 @@ They are the source of truth for how the repository works today.
 | [Domain Language](./references/domain-language.md) | Shared product and architecture terminology |
 | [Naming Conventions](./references/naming-conventions.md) | File, directory, identifier, and documentation naming rules |
 | [Runtime Ownership](./references/runtime-ownership.md) | Bootstrap, app runtimes, caller-owned sessions, cleanup, and post-ready work |
-| [Universal Package](./references/universal-package.md) | `@cherrystudio/universal` scope, admission criteria, and aliasing |
+| [Universal Package](./references/universal-package.md) | `@cherrystudio/universal` consumers, ownership and imports |
 | [Navigation And Insets](./references/navigation-and-insets.md) | Router structure, native gestures, sheets, safe areas, and edge-to-edge layout |
 | [Interaction And Gesture Arbitration](./references/interaction-and-gesture-arbitration.md) | Target contract for tap, long press, scroll, app-defined pan, and native text selection (`Status: design`) |
 | [Splash Screen And Startup Animation](./references/splash-screen-and-startup-animation.md) | Native launch surface, readiness gate, and onboarding boundaries |
 | [UI Components](./references/ui-components.md) | Interaction component ownership and platform enhancement rules |
+| [UI Capabilities](./references/ui-capabilities.md) | Public CherryUI exports, import paths, and enforcement rules |
 | [Expo UI Bottom Sheet Navigation](./references/expo-ui-bottom-sheet-navigation.md) | Sheet page transitions, physical stacking, and platform constraints |
 | [Design Spec](../DESIGN.md) | Visual and motion decisions: token sourcing, contrast, type scale, hierarchy, interaction motion, and literal-colour exemptions |
 
@@ -49,12 +50,13 @@ They are the source of truth for how the repository works today.
 | Document | Description |
 | --- | --- |
 | [Enterprise Edition](./references/enterprise.md) | Cloud/private accounts, data profiles, organization-owned resources, synchronization, and backup rules |
+| [Feature Guide System](./references/feature-guide-design.md) | Decoupled in-app feature guide and formal-release cross-version upgrade engine using unified spotlight and non-blocking popover modes (implemented; typecheck, unit tests, and device verification pending) |
 | [Agent Architecture](./references/agent/README.md) | Implemented Agent Host, Pi Runtime, persistence, tools, and current boundaries |
 | [Office Tools Design](./references/agent/office-tools-design.md) | DOCX/XLSX/PPTX generation, bounded editing, preview selections and QuickJS/Pi Durable integration; acceptance pending |
 | [Built-In MCP Integrations](./references/agent/built-in-mcp-design.md) | As-built GitHub, Amap and Feishu cloud MCP connectors, GitHub and Feishu browser authorization, the plugin registry and the six-platform scope |
 | [Built-In MCP Roadmap](./references/agent/built-in-mcp-roadmap.md) | Future multi-account, HTTP reuse, direct-API transport and instruction resources. See [Built-In MCP Integrations](./references/agent/built-in-mcp-design.md) and the [module contract](../src/backend/services/builtInMcp/README.md) for current behavior. |
 | [AI Provider Integration](./references/ai/provider-integration.md) | Pi Agent provider resolution and non-conversation AI SDK generation |
-| [Backend AI Target Architecture](./references/ai/target-architecture.md) | As-built local AI structure and the PC Agent Controller boundary |
+| [Backend AI Target Architecture](./references/ai/target-architecture.md) | Local AI execution and the desktop conversation boundary |
 | [Desktop AI Package Reuse](./references/ai/desktop-package-reuse.md) | Published AI packages, provider admission, Pi boundaries, and image-runtime reuse |
 | [Provider Serving Boundaries](./references/ai/provider-serving-boundaries.md) | Shared Provider connection facts and capability-specific language and image execution boundaries |
 | [Background Activity Presentation](./references/background-activity-presentation.md) | Live Activity and notification presentation windows, settled-surface retirement, and per-destination limits |

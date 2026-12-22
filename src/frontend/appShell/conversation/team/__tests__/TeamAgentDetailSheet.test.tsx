@@ -31,10 +31,6 @@ jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual<typeof import('react')>('react');
   const BottomSheet = ({ children, ...props }: Record<string, unknown>) =>
     createElement('BottomSheet', props, children as ReactNode);
-  const ChipLabel = ({ children, ...props }: Record<string, unknown>) =>
-    createElement('ChipLabel', props, children as ReactNode);
-  const ChipTag = ({ children, ...props }: Record<string, unknown>) =>
-    createElement('ChipTag', props, children as ReactNode);
   const Section = Object.assign(
     ({ children, ...props }: Record<string, unknown>) =>
       createElement('Section', props, children as ReactNode),
@@ -44,8 +40,10 @@ jest.mock('@cherrystudio/ui/components', () => {
     },
   );
   return {
+    Profile: jest.requireActual('@cherrystudio/ui/components').Profile,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet,
-    Chip: { Tag: ChipTag, Label: ChipLabel },
     ContentState: {
       Loading: (props: Record<string, unknown>) =>
         createElement('ContentLoading', { ...props, testID: 'detail-loading' }),
@@ -111,8 +109,10 @@ describe('TeamAgentDetailSheet', () => {
     expect(avatar.props.name).toBe('Cloud Analyst');
     expect(avatar.props.uri).toBe('data:image/png;base64,PORTRAIT');
 
-    const chipLabel = renderer!.root.findByType('ChipLabel' as never);
-    expect(chipLabel.props.children).toBe('teamAgent.statusPreparing');
+    const texts = renderer!.root
+      .findAll((node) => (node.type as string) === 'Text')
+      .map((node) => node.props.children);
+    expect(texts).toContain('teamAgent.statusPreparing');
 
     const loading = renderer!.root.findByProps({ testID: 'detail-loading' });
     expect(loading.props.title).toBeUndefined();
@@ -147,11 +147,10 @@ describe('TeamAgentDetailSheet', () => {
     expect(renderer!.root.findByType('AgentAvatar' as never).props.uri).toBe(
       'data:image/webp;base64,CACHED',
     );
-    expect(renderer!.root.findAllByType('ChipTag' as never)).toHaveLength(0);
-
     const texts = renderer!.root
       .findAll((node) => (node.type as string) === 'Text')
       .map((node) => node.props.children);
+    expect(texts).not.toContain('teamAgent.statusPreparing');
     expect(texts.filter((value) => value === 'Cloud Analyst')).toHaveLength(1);
     expect(texts).toContain('teamAgent.memoryNotice');
 

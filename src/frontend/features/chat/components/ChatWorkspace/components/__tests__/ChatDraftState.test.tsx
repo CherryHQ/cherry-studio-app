@@ -31,20 +31,6 @@ jest.mock('@/frontend/appShell/navigation', () => ({
   useOpenProviderSetup: () => mockOpenProviderSetup,
 }));
 
-jest.mock('@/frontend/components/Avatar', () => {
-  const { createElement } = jest.requireActual<typeof import('react')>('react');
-  return {
-    AgentAvatar: ({ name }: { name: string }) =>
-      createElement(
-        'mock-agent-avatar' as unknown as ComponentType<{
-          accessibilityLabel?: string;
-          testID?: string;
-        }>,
-        { accessibilityLabel: name, testID: 'chat-draft-avatar' },
-      ),
-  };
-});
-
 jest.mock('@/frontend/components/ModelPicker', () => ({
   useModelPickerData: (options: unknown) => {
     mockModelPickerCalls.push(options);
@@ -66,24 +52,21 @@ jest.mock('@/shared/data/managedPolicy', () => ({
   }),
 }));
 
-jest.mock('../ChatComposerClearance', () => {
-  const { createElement } = jest.requireActual<typeof import('react')>('react');
-  return {
-    ChatComposerClearance: ({ children }: { children: ReactNode }) =>
-      createElement(
-        'mock-clearance' as unknown as ComponentType<{ children?: ReactNode }>,
-        null,
-        children,
-      ),
-  };
-});
-
 jest.mock('@cherrystudio/app-icons/icons/monitor', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/plus', () => () => null);
 
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual<typeof import('react')>('react');
   return {
+    Composer: {
+      Clearance: ({ children }: { children: ReactNode }) =>
+        createElement(
+          'mock-clearance' as unknown as ComponentType<{ children?: ReactNode }>,
+          null,
+          children,
+        ),
+    },
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BackgroundPressExclusion: ({ children }: { children: ReactNode }) => children,
     Button: ({
       children,
@@ -149,7 +132,7 @@ describe('ChatDraftState', () => {
     renderer = undefined;
   });
 
-  test('shows only avatar and greeting when models are available or modelSetup is omitted', async () => {
+  test('shows only greeting when models are available or modelSetup is omitted', async () => {
     mockModelPickerData = {
       getModelItem: jest.fn(() => undefined),
       hasLoadedCatalog: true,
@@ -157,19 +140,17 @@ describe('ChatDraftState', () => {
     };
 
     await renderDraftState({ modelSetup: defaultModelSetup });
-    expect(renderer!.root.findAllByProps({ testID: 'chat-draft-avatar' })).toHaveLength(1);
     expect(collectText(renderer!.root)).toBe('What should we create together today?');
     expect(renderer!.root.findAllByProps({ testID: 'chat-draft-add-provider' })).toHaveLength(0);
     expect(renderer!.root.findAllByProps({ testID: 'chat-draft-desktop-sync' })).toHaveLength(0);
 
     await renderDraftState({ modelSetup: undefined });
-    expect(renderer!.root.findAllByProps({ testID: 'chat-draft-avatar' })).toHaveLength(1);
     expect(collectText(renderer!.root)).toBe('What should we create together today?');
     expect(renderer!.root.findAllByProps({ testID: 'chat-draft-add-provider' })).toHaveLength(0);
     expect(renderer!.root.findAllByProps({ testID: 'chat-draft-desktop-sync' })).toHaveLength(0);
   });
 
-  test('shows only avatar and greeting while the model catalog is still loading', async () => {
+  test('shows only greeting while the model catalog is still loading', async () => {
     mockModelPickerData = {
       getModelItem: jest.fn(() => undefined),
       hasLoadedCatalog: false,
@@ -178,7 +159,6 @@ describe('ChatDraftState', () => {
 
     await renderDraftState({ modelSetup: defaultModelSetup });
 
-    expect(renderer!.root.findAllByProps({ testID: 'chat-draft-avatar' })).toHaveLength(1);
     expect(collectText(renderer!.root)).toBe('What should we create together today?');
     expect(renderer!.root.findAllByProps({ testID: 'chat-draft-add-provider' })).toHaveLength(0);
     expect(renderer!.root.findAllByProps({ testID: 'chat-draft-desktop-sync' })).toHaveLength(0);
@@ -188,29 +168,25 @@ describe('ChatDraftState', () => {
     mockModelPickerData.hasLoadedCatalog = false;
     await renderDraftState({ modelSetup: defaultModelSetup });
     expect(collectText(renderer!.root)).toBe('What should we create together today?');
-    expect(renderer!.root.findAllByProps({ testID: 'chat-draft-avatar' })).toHaveLength(1);
 
     mockModelPickerData.hasLoadedCatalog = true;
     await renderDraftState({ modelSetup: defaultModelSetup });
     expect(collectText(renderer!.root)).toContain('Connect a provider');
-    expect(renderer!.root.findAllByProps({ testID: 'chat-draft-avatar' })).toHaveLength(0);
   });
 
-  test('shows only avatar and greeting for a managed Agent with organization model choices', async () => {
+  test('shows only greeting for a managed Agent with organization model choices', async () => {
     mockAllowedModelIds = ['m1'];
 
     await renderDraftState({ modelSetup: defaultModelSetup });
 
-    expect(renderer!.root.findAllByProps({ testID: 'chat-draft-avatar' })).toHaveLength(1);
     expect(collectText(renderer!.root)).toBe('What should we create together today?');
     expect(renderer!.root.findAllByProps({ testID: 'chat-draft-add-provider' })).toHaveLength(0);
     expect(renderer!.root.findAllByProps({ testID: 'chat-draft-desktop-sync' })).toHaveLength(0);
   });
 
-  test('renders provider setup heading and two tonal pill buttons without avatar when unconfigured', async () => {
+  test('renders provider setup heading and two tonal pill buttons when unconfigured', async () => {
     await renderDraftState({ modelSetup: defaultModelSetup });
 
-    expect(renderer!.root.findAllByProps({ testID: 'chat-draft-avatar' })).toHaveLength(0);
     expect(
       renderer!.root.findAll((node) =>
         String(node.props.testID ?? '').startsWith('chat-draft-provider-'),
@@ -222,7 +198,7 @@ describe('ChatDraftState', () => {
     expect(fullText).not.toContain('Add a provider or sync from desktop to start chatting');
 
     const addButton = renderer!.root.findByProps({ testID: 'chat-draft-add-provider' });
-    expect(addButton.props.variant).toBe('tonal');
+    expect(addButton.props.variant).toBe('secondary');
     expect(addButton.props.shape).toBe('pill');
     expect(addButton.props.size).toBe('sm');
     expect(collectText(addButton)).toBe('Add provider');
@@ -230,7 +206,7 @@ describe('ChatDraftState', () => {
     expect(mockOpenProviderSetup).toHaveBeenCalledTimes(1);
 
     const syncButton = renderer!.root.findByProps({ testID: 'chat-draft-desktop-sync' });
-    expect(syncButton.props.variant).toBe('tonal');
+    expect(syncButton.props.variant).toBe('secondary');
     expect(syncButton.props.shape).toBe('pill');
     expect(syncButton.props.size).toBe('sm');
     expect(collectText(syncButton)).toBe('Sync from desktop');
@@ -241,12 +217,11 @@ describe('ChatDraftState', () => {
     });
   });
 
-  test('shows clean typographic empty copy without avatar or actions when provider editing is disabled', async () => {
+  test('shows clean typographic empty copy without actions when provider editing is disabled', async () => {
     mockCanEditProviderSettings = false;
 
     await renderDraftState({ modelSetup: defaultModelSetup });
 
-    expect(renderer!.root.findAllByProps({ testID: 'chat-draft-avatar' })).toHaveLength(0);
     expect(collectText(renderer!.root)).toBe('No models available');
     expect(renderer!.root.findAllByProps({ testID: 'chat-draft-add-provider' })).toHaveLength(0);
     expect(renderer!.root.findAllByProps({ testID: 'chat-draft-desktop-sync' })).toHaveLength(0);
@@ -271,7 +246,6 @@ describe('ChatDraftState', () => {
       enabled: false,
       modelType: 'all',
     });
-    expect(renderer!.root.findAllByProps({ testID: 'chat-draft-avatar' })).toHaveLength(1);
     expect(collectText(renderer!.root)).toBe('What should we create together today?');
 
     // If the configured model turns out to be deleted or disabled, fall back to the full catalog.
@@ -290,11 +264,7 @@ describe('ChatDraftState', () => {
     await act(async () => {
       const element = (
         <I18nextProvider i18n={i18n}>
-          <ChatDraftState
-            assistantName="Cherry Assistant"
-            contentBottomInset={24}
-            modelSetup={modelSetup}
-          />
+          <ChatDraftState contentBottomInset={24} modelSetup={modelSetup} />
         </I18nextProvider>
       );
       if (renderer) {

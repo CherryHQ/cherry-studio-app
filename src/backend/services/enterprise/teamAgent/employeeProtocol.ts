@@ -387,6 +387,7 @@ export function employeeView(
     const timing = message.timing;
     const projected: TeamMessage = {
       id: message.id,
+      ...(message.requestId ? { requestId: message.requestId } : {}),
       role: message.role,
       status: state,
       parts,

@@ -1,7 +1,6 @@
 import { resolve } from 'node:path';
 
 const SAFE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
-// eslint-disable-next-line no-control-regex
 const UNSAFE_PATH_CHARS_RE = /[\u0000-\u001f\u007f]/;
 
 /**

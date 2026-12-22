@@ -101,7 +101,6 @@ describe('ModelService', () => {
     };
     const writes = jest.fn();
     const service = await createService({
-      getDb: () => db,
       withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
       withWriteTx: writes,
     } as unknown as DbService);
@@ -219,7 +218,6 @@ describe('ModelService', () => {
           select: () => ({ from: () => ({ where: () => ({ limit: async () => [row] }) }) }),
         };
         const service = await createService({
-          getDb: () => db,
           withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
         } as unknown as DbService);
 
@@ -269,7 +267,6 @@ describe('ModelService', () => {
       })),
     };
     const dbService = {
-      getDb: () => db,
       withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
     } as unknown as DbService;
     const service = await createService(dbService);
@@ -627,7 +624,6 @@ describe('ModelService', () => {
     ]);
     const sqliteReader = { getAllAsync };
     const service = await createService({
-      getDb: () => db,
       getSqlite: () => sqliteReader,
       withRead: async <T>(callback: (reader: typeof sqliteReader) => Promise<T>) =>
         callback(sqliteReader),
@@ -661,7 +657,7 @@ describe('ModelService', () => {
     ]);
   });
 
-  test('waits for ProviderRegistryUpdaterService on getById so execution reads receive preset capabilities', async () => {
+  test('waits for registry preparation on getById so execution reads receive preset capabilities', async () => {
     const row: UserModelRow = {
       createdAt: 0,
       updatedAt: 0,
@@ -706,19 +702,242 @@ describe('ModelService', () => {
     });
     await installTestHost({
       DbService: {
-        getDb: () => db,
         withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
         withWriteTx: jest.fn(),
       } as unknown as DbService,
       PreferenceService: { get: jest.fn(async () => null) } as unknown as PreferenceService,
-      ProviderRegistryUpdaterService: { ensureReady } as never,
     });
-    const service = new ModelService();
+    const service = new ModelService(ensureReady);
     providerRegistryService.clearRemoteSnapshot();
 
     const model = await service.getById('openai::gpt-4o');
     expect(ensureReady).toHaveBeenCalledTimes(1);
     expect(model?.capabilities).toContain(MODEL_CAPABILITY.FUNCTION_CALL);
+  });
+
+  test('heals stale 0.10.2 none reasoning on unlinked gpt-6.3-astra rows without disturbing explicit rows', async () => {
+    const staleReasoning: NonNullable<UserModelRow['reasoning']> = {
+      controls: [
+        {
+          default: REASONING_EFFORT.NONE,
+          kind: 'effort',
+          values: [
+            REASONING_EFFORT.NONE,
+            REASONING_EFFORT.LOW,
+            REASONING_EFFORT.MEDIUM,
+            REASONING_EFFORT.HIGH,
+            REASONING_EFFORT.XHIGH,
+            REASONING_EFFORT.MAX,
+          ],
+        },
+      ],
+      defaultEffort: REASONING_EFFORT.NONE,
+      selectableEfforts: [
+        REASONING_EFFORT.NONE,
+        REASONING_EFFORT.LOW,
+        REASONING_EFFORT.MEDIUM,
+        REASONING_EFFORT.HIGH,
+        REASONING_EFFORT.XHIGH,
+        REASONING_EFFORT.MAX,
+      ],
+      supportedEfforts: [
+        REASONING_EFFORT.NONE,
+        REASONING_EFFORT.LOW,
+        REASONING_EFFORT.MEDIUM,
+        REASONING_EFFORT.HIGH,
+        REASONING_EFFORT.XHIGH,
+        REASONING_EFFORT.MAX,
+      ],
+    };
+    const baseRow: UserModelRow = {
+      capabilities: [MODEL_CAPABILITY.FUNCTION_CALL, MODEL_CAPABILITY.REASONING],
+      capabilitiesExplicit: true,
+      contextWindow: null,
+      createdAt: 0,
+      description: null,
+      endpointTypes: [ENDPOINT_TYPE.OPENAI_RESPONSES],
+      group: null,
+      id: 'cherryin::openai/gpt-6.3-astra',
+      inputModalities: null,
+      inputModalitiesExplicit: false,
+      isDeprecated: false,
+      isEnabled: true,
+      isHidden: false,
+      maxInputTokens: null,
+      maxOutputTokens: null,
+      modelId: 'openai/gpt-6.3-astra',
+      name: 'openai/gpt-6.3-astra',
+      notes: null,
+      orderKey: 'a0',
+      outputModalities: null,
+      parameters: null,
+      presetModelId: null,
+      pricing: null,
+      providerId: 'cherryin',
+      reasoning: staleReasoning,
+      supportsStreaming: true,
+      updatedAt: 0,
+    };
+    let activeRow: UserModelRow = baseRow;
+    const db = {
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            limit: async () => [activeRow],
+          }),
+        }),
+      }),
+    };
+    const service = await createService({
+      withRead: async () => [],
+      withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
+      withWriteTx: jest.fn(),
+    } as unknown as DbService);
+
+    const healedCherryin = await service.getById('cherryin::openai/gpt-6.3-astra');
+    expect(healedCherryin?.reasoning?.selectableEfforts).toEqual([
+      REASONING_EFFORT.LOW,
+      REASONING_EFFORT.MEDIUM,
+      REASONING_EFFORT.HIGH,
+      REASONING_EFFORT.XHIGH,
+      REASONING_EFFORT.MAX,
+    ]);
+
+    // Explicitly configured defaultEffort supported by the catalog survives stale 'none' healing.
+    activeRow = {
+      ...baseRow,
+      reasoning: {
+        ...staleReasoning,
+        defaultEffort: REASONING_EFFORT.HIGH,
+      },
+    };
+    const healedWithExplicitDefault = await service.getById('cherryin::openai/gpt-6.3-astra');
+    expect(healedWithExplicitDefault?.reasoning?.defaultEffort).toBe(REASONING_EFFORT.HIGH);
+    expect(healedWithExplicitDefault?.reasoning?.selectableEfforts).not.toContain(
+      REASONING_EFFORT.NONE,
+    );
+
+    activeRow = {
+      ...baseRow,
+      endpointTypes: [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS],
+      id: 'custom::gpt-6.3-astra',
+      modelId: 'gpt-6.3-astra',
+      name: 'gpt-6.3-astra',
+      providerId: 'custom',
+    };
+    const healedCustom = await service.getById('custom::gpt-6.3-astra');
+    expect(healedCustom?.reasoning?.selectableEfforts).toEqual([
+      REASONING_EFFORT.LOW,
+      REASONING_EFFORT.MEDIUM,
+      REASONING_EFFORT.HIGH,
+      REASONING_EFFORT.XHIGH,
+      REASONING_EFFORT.MAX,
+    ]);
+
+    // Explicitly narrowed or customized reasoning rows stay intact.
+    activeRow = {
+      ...baseRow,
+      id: 'custom::gpt-6.3-astra-narrow',
+      modelId: 'gpt-6.3-astra',
+      providerId: 'custom',
+      reasoning: {
+        ...staleReasoning,
+        selectableEfforts: [REASONING_EFFORT.NONE, REASONING_EFFORT.HIGH],
+        supportedEfforts: [REASONING_EFFORT.NONE, REASONING_EFFORT.HIGH],
+      },
+    };
+    const narrowedCustom = await service.getById('custom::gpt-6.3-astra-narrow');
+    expect(narrowedCustom?.reasoning?.selectableEfforts).toEqual([
+      REASONING_EFFORT.NONE,
+      REASONING_EFFORT.HIGH,
+    ]);
+
+    // OpenRouter descending catalog efforts also heal stale 0.10.2 ascending rows.
+    activeRow = {
+      ...baseRow,
+      endpointTypes: [ENDPOINT_TYPE.OPENAI_RESPONSES],
+      id: 'openrouter::openai/gpt-6.3-astra',
+      modelId: 'openai/gpt-6.3-astra',
+      name: 'openai/gpt-6.3-astra',
+      providerId: 'openrouter',
+    };
+    const healedOpenrouter = await service.getById('openrouter::openai/gpt-6.3-astra');
+    expect(healedOpenrouter?.reasoning?.selectableEfforts).not.toContain(REASONING_EFFORT.NONE);
+    expect(healedOpenrouter?.reasoning?.selectableEfforts).toEqual(
+      expect.arrayContaining([
+        REASONING_EFFORT.LOW,
+        REASONING_EFFORT.MEDIUM,
+        REASONING_EFFORT.HIGH,
+        REASONING_EFFORT.XHIGH,
+        REASONING_EFFORT.MAX,
+      ]),
+    );
+
+    // Enterprise gateway suffixed IDs heal even when the catalog lacks a gpt-6-3-astra preset.
+    providerRegistryService.installRemoteSnapshot(
+      providerRegistryService.parseRemoteSnapshot({
+        models: { version: 'empty-enterprise-astra', models: [] },
+        providerModels: { version: 'empty-enterprise-astra', overrides: [] },
+      }),
+    );
+    activeRow = {
+      ...baseRow,
+      endpointTypes: [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS],
+      id: 'enterprise::gpt-6.3-astra@openai',
+      modelId: 'gpt-6.3-astra@openai',
+      name: 'gpt-6.3-astra@openai',
+      providerId: 'enterprise',
+    };
+    const healedEnterprise = await service.getById('enterprise::gpt-6.3-astra@openai');
+    expect(healedEnterprise?.reasoning?.selectableEfforts).toEqual([
+      REASONING_EFFORT.LOW,
+      REASONING_EFFORT.MEDIUM,
+      REASONING_EFFORT.HIGH,
+      REASONING_EFFORT.XHIGH,
+      REASONING_EFFORT.MAX,
+    ]);
+
+    // Non-Astra models (e.g., grok-4.3 on older catalogs) must retain persisted reasoning intact.
+    activeRow = {
+      ...baseRow,
+      endpointTypes: [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS],
+      id: 'custom::grok-4.3',
+      modelId: 'grok-4.3',
+      name: 'grok-4.3',
+      providerId: 'custom',
+      reasoning: {
+        controls: [
+          {
+            kind: 'effort',
+            values: [
+              REASONING_EFFORT.NONE,
+              REASONING_EFFORT.LOW,
+              REASONING_EFFORT.MEDIUM,
+              REASONING_EFFORT.HIGH,
+            ],
+          },
+        ],
+        selectableEfforts: [
+          REASONING_EFFORT.NONE,
+          REASONING_EFFORT.LOW,
+          REASONING_EFFORT.MEDIUM,
+          REASONING_EFFORT.HIGH,
+        ],
+        supportedEfforts: [
+          REASONING_EFFORT.NONE,
+          REASONING_EFFORT.LOW,
+          REASONING_EFFORT.MEDIUM,
+          REASONING_EFFORT.HIGH,
+        ],
+      },
+    };
+    const preservedGrok = await service.getById('custom::grok-4.3');
+    expect(preservedGrok?.reasoning?.selectableEfforts).toEqual([
+      REASONING_EFFORT.NONE,
+      REASONING_EFFORT.LOW,
+      REASONING_EFFORT.MEDIUM,
+      REASONING_EFFORT.HIGH,
+    ]);
   });
 });
 

@@ -1,10 +1,7 @@
-/* oxlint-disable react/style-prop-object -- Expo StatusBar style is a string union. */
-import { ContentState } from '@cherrystudio/ui/components';
+import { ContentState, SurfaceStatusBar } from '@cherrystudio/ui/components';
+import { PageContainer, StateRegion, useStackAppearance } from '@cherrystudio/ui/layout';
 import { Stack, useGlobalSearchParams, useLocalSearchParams } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
-import { useUniwind } from 'uniwind';
 
 import { useTemporaryFilePreview } from '@/frontend/appShell/filePreview';
 import { RouteHeader } from '@/frontend/appShell/header';
@@ -15,8 +12,7 @@ import {
   type ChatTarget,
   useLocalChat,
 } from '@/frontend/appShell/navigation/chat';
-import { fileEntryPreviewKind, useResolvedFile } from '@/frontend/components/FileEntryPreview';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
+import { resolveFilePresentation, useResolvedFile } from '@/frontend/components/FileEntryPreview';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import { type FileEntryId, FileEntryIdSchema } from '@/shared/data/types/file';
 
@@ -27,8 +23,7 @@ import type { FileViewerSource } from './fileViewerSource';
 
 export function FileViewerScreen() {
   const { t } = useTranslation();
-  const [background, foreground] = useThemeColor(['background', 'foreground']);
-  const { theme } = useUniwind();
+  const appearance = useStackAppearance();
   const params = useLocalSearchParams<{
     fileEntryId?: string | string[];
     imageEditRequestId?: string | string[];
@@ -42,25 +37,18 @@ export function FileViewerScreen() {
 
   if (!entryId.success) {
     return (
-      <View className="flex-1 bg-background">
+      <PageContainer flex gutter="none" surface="background">
         <RouteHeader title={t('filePreview.unavailable')} />
-        <View className="flex-1 items-center justify-center p-6">
+        <StateRegion placement="center" spacing="panel">
           <ContentState.Error title={t('filePreview.unavailable')} />
-        </View>
-      </View>
+        </StateRegion>
+      </PageContainer>
     );
   }
   return (
     <>
-      <Stack.Screen
-        options={{
-          contentStyle: { backgroundColor: background },
-          headerStyle: { backgroundColor: background },
-          headerTintColor: foreground,
-          headerTransparent: false,
-        }}
-      />
-      <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
+      <Stack.Screen options={appearance.viewer} />
+      <SurfaceStatusBar />
       {previewRequestId ? (
         <TemporaryFileViewer
           entryId={entryId.data}
@@ -110,13 +98,13 @@ function FileViewer({
   const file = query.data;
 
   return (
-    <View className="flex-1 bg-background">
+    <PageContainer flex gutter="none" surface="background">
       {!file ? (
         <>
           <RouteHeader
             title={query.isLoading ? t('fileViewer.loading') : t('filePreview.unavailable')}
           />
-          <View className="flex-1 items-center justify-center p-6">
+          <StateRegion placement="center" spacing="panel">
             {query.isLoading ? (
               <ContentState.Loading title={t('fileViewer.loading')} />
             ) : (
@@ -125,7 +113,7 @@ function FileViewer({
                 title={t('filePreview.unavailable')}
               />
             )}
-          </View>
+          </StateRegion>
         </>
       ) : (
         <FileViewerContent
@@ -134,7 +122,7 @@ function FileViewer({
           sourceChat={sourceChat}
         />
       )}
-    </View>
+    </PageContainer>
   );
 }
 
@@ -143,18 +131,18 @@ function TemporaryFileViewer({ entryId, requestId }: { entryId: string; requestI
   const file = useTemporaryFilePreview(requestId, entryId);
 
   return (
-    <View className="flex-1 bg-background">
+    <PageContainer flex gutter="none" surface="background">
       {file ? (
         <FileViewerContent file={{ ...file, kind: 'temporary' }} />
       ) : (
         <>
           <RouteHeader title={t('filePreview.unavailable')} />
-          <View className="flex-1 items-center justify-center p-6">
+          <StateRegion placement="center" spacing="panel">
             <ContentState.Error title={t('filePreview.unavailable')} />
-          </View>
+          </StateRegion>
         </>
       )}
-    </View>
+    </PageContainer>
   );
 }
 
@@ -167,15 +155,15 @@ function FileViewerContent({
   imageEditRequestId?: string;
   sourceChat?: ChatTarget;
 }) {
-  const kind = fileEntryPreviewKind(file.entry);
-  return kind === 'image' ? (
+  const { kind, viewer } = resolveFilePresentation(file.entry);
+  return viewer === 'image' ? (
     <FileImageViewer
       file={file}
       imageEditRequestId={imageEditRequestId}
       key={`${file.entry.updatedAt}:${file.uri}`}
       sourceChat={sourceChat}
     />
-  ) : kind === 'document' || kind === 'audio' ? (
+  ) : viewer === 'document' ? (
     <FileDocumentViewer file={file} sourceChat={sourceChat} key={file.entry.id} />
   ) : (
     <FileTextViewer

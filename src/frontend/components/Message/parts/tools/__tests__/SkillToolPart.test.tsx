@@ -10,6 +10,9 @@ jest.mock('../GenericToolPart', () => ({ GenericToolPart: () => null }));
 jest.mock('@cherrystudio/ui/components', () => {
   const { Text: MockText } = jest.requireActual('react-native');
   return {
+    TextChange: jest.requireActual('@cherrystudio/ui/components').TextChange,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     // A closed detail reader must not make its contents appear in the transcript.
     MessagePart: { Tool: ({ title }: { title: string }) => <MockText>{title}</MockText> },
   };

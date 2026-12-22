@@ -1,10 +1,15 @@
 import { v4 as uuidv4, v7 as uuid } from 'uuid';
 
+import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import { replaceMessageParts } from '@/backend/data/services/__tests__/_testDb';
 import type { BackgroundReplyTurnInput } from '@/backend/services/backgroundReply';
-import { projectDiagnosticLog } from '@/backend/services/diagnostics/diagnosticMetadata';
+import {
+  projectDiagnosticLog,
+  projectDiagnosticTrace,
+} from '@/backend/services/diagnostics/diagnosticMetadata';
 import type { KeepAliveLease } from '@/backend/services/keepAlive/KeepAliveCoordinator';
 import { KeepAliveInterruptionError } from '@/backend/services/keepAlive/KeepAliveInterruptionError';
+import type { AgentSkillWorkflow } from '@/backend/services/skill';
 import {
   AgentEventSchema,
   AgentProtocolError,
@@ -14,7 +19,7 @@ import {
   type AgentSubmitMessageInput,
 } from '@/shared/contracts/agent';
 import { AiRequestError } from '@/shared/contracts/aiFailure';
-import type { SkillsModule } from '@/shared/contracts/skills';
+import { BackupError } from '@/shared/contracts/backup';
 import { installLogWriter, loggerService } from '@/shared/core/logger/LoggerService';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import { createAiFailure } from '@/shared/utils/createAiFailure';
@@ -96,6 +101,9 @@ function fixture(overrides: Partial<MobileAgentHostPorts> = {}) {
   const sessionId = uuid();
   const steps: string[] = [];
   const copies = new Map<string, { revision: number; turns: RuntimeDurableTurn[] }>();
+  const unboundWork = new Set<'stranded' | 'blocked'>();
+  const hasUnfinishedTurn = (copy: { turns: RuntimeDurableTurn[] }) =>
+    copy.turns.some((turn) => turn.status === 'running' || turn.status === 'queued');
   const listeners = new Map<string, (event: RuntimeConversationEvent) => void>();
   let execution: RuntimeExecutionPorts | undefined;
   const emit = (turn: RuntimeDurableTurn) => {
@@ -152,12 +160,10 @@ function fixture(overrides: Partial<MobileAgentHostPorts> = {}) {
     revision: async (lane) => copies.get(laneKey(lane))?.revision,
     hasConversation: async (lane) => copies.has(laneKey(lane)),
     unfinishedLanes: async () =>
-      [...copies]
-        .filter(([, copy]) =>
-          copy.turns.some((turn) => ['running', 'queued'].includes(turn.status)),
-        )
-        .map(([key]) => parseLaneKey(key)),
-    hasUnfinishedWork: async () => (await conversations.unfinishedLanes()).length > 0,
+      [...copies].filter(([, copy]) => hasUnfinishedTurn(copy)).map(([key]) => parseLaneKey(key)),
+    hasUnfinishedWork: async () =>
+      unboundWork.size > 0 || [...copies.values()].some(hasUnfinishedTurn),
+    reconcileStrandedWork: jest.fn(async () => Number(unboundWork.delete('stranded'))),
     watchWork: async () => ({ active: false, unsubscribe: async () => {} }),
     configuration: async () => configuration,
     compactContext: jest.fn(async () => 'unchanged' as const),
@@ -363,6 +369,7 @@ function fixture(overrides: Partial<MobileAgentHostPorts> = {}) {
     agentId,
     steps,
     copies,
+    unboundWork,
     listeners,
     emit,
     emitContextUsage: (tokens: number, messageId: string) =>
@@ -1770,6 +1777,122 @@ describe('durable tool diagnostics', () => {
     }
   });
 
+  test.each(['failed', 'cancelled', 'interrupted'] as const)(
+    'atomically persists the bounded checkpoint when a %s turn settles without waiting for quiesce',
+    async (status) => {
+      const f = fixture();
+      const turn = await f.reserve('running');
+      const checkpoint = {
+        version: 1 as const,
+        anchorTurnId: turn.identity.turnId,
+        payload: { ok: true },
+      };
+      const saveSpy = jest.spyOn(f.store, 'saveContextCheckpoint');
+      const exportSpy = jest.spyOn(f.conversations, 'exportTurn').mockResolvedValue({
+        contextCheckpoint: checkpoint,
+      });
+      await f.host.initialize();
+      try {
+        const observation = await f.host.observeSession(f.sessionId, () => {});
+        const terminal: RuntimeDurableTurn = { ...turn, status };
+        f.copies.get(f.sessionId)!.turns = [terminal];
+        f.emit(terminal);
+        await settle();
+        expect(exportSpy).toHaveBeenCalledWith(turn.identity, turn.identity.requestId, {
+          includeUnanswered: true,
+        });
+        // Committed in the same finalizeAssistantMessage transaction, never a crash-prone second tx.
+        expect(saveSpy).not.toHaveBeenCalled();
+        await expect(f.store.getLatestContextCheckpoint(f.sessionId)).resolves.toEqual({
+          assistantMessageId: turn.assistantMessageId,
+          checkpoint,
+        });
+        observation.unsubscribe();
+      } finally {
+        await f.host.close();
+      }
+    },
+  );
+
+  test('immediately captures the checkpoint when background compaction commits on an idle lane', async () => {
+    const f = fixture();
+    const turn = await f.reserve('completed');
+    await f.host.initialize();
+    const checkpoint = {
+      version: 1 as const,
+      anchorTurnId: turn.identity.turnId,
+      payload: { bg: true },
+    };
+    jest.spyOn(f.conversations, 'exportTurn').mockImplementation(async (_lane, _req, options) => ({
+      contextCheckpoint: options?.currentContext ? checkpoint : null,
+    }));
+    try {
+      const observation = await f.host.observeSession(f.sessionId, () => {});
+      f.listeners.get(f.sessionId)?.({ type: 'compaction.committed', entryId: 10 });
+      await settle();
+      await expect(f.store.getLatestContextCheckpoint(f.sessionId)).resolves.toEqual({
+        assistantMessageId: turn.assistantMessageId,
+        checkpoint,
+      });
+      observation.unsubscribe();
+    } finally {
+      await f.host.close();
+    }
+  });
+
+  test('serializes new submissions behind an in-flight idle compaction checkpoint capture', async () => {
+    const f = fixture();
+    const turn = await f.reserve('completed');
+    await f.host.initialize();
+    const checkpoint = {
+      version: 1 as const,
+      anchorTurnId: turn.identity.turnId,
+      payload: { bg: 'serialized' },
+    };
+    const exportStarted = Promise.withResolvers<void>();
+    const releaseExport = Promise.withResolvers<void>();
+    const order: string[] = [];
+    jest.spyOn(f.conversations, 'exportTurn').mockImplementation(async (_lane, _req, options) => {
+      if (!options?.currentContext) return { contextCheckpoint: null };
+      order.push('export:start');
+      exportStarted.resolve();
+      await releaseExport.promise;
+      order.push('export:end');
+      return { contextCheckpoint: checkpoint };
+    });
+    const submitMock = f.conversations.submit as jest.MockedFunction<typeof f.conversations.submit>;
+    const originalSubmit = submitMock.getMockImplementation();
+    submitMock.mockImplementation(async (...args) => {
+      order.push('submit');
+      return originalSubmit!(...args);
+    });
+    try {
+      const observation = await f.host.observeSession(f.sessionId, () => {});
+      f.listeners.get(f.sessionId)?.({ type: 'compaction.committed', entryId: 11 });
+      await exportStarted.promise;
+
+      const submitting = f.host.submitMessage({
+        sessionId: f.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Next turn' }],
+      });
+      await settle();
+      expect(order).toEqual(['export:start']);
+
+      releaseExport.resolve();
+      await submitting;
+      expect(order).toEqual(['export:start', 'export:end', 'submit']);
+      await expect(f.store.getLatestContextCheckpoint(f.sessionId)).resolves.toEqual({
+        assistantMessageId: turn.assistantMessageId,
+        checkpoint,
+      });
+      observation.unsubscribe();
+    } finally {
+      await f.host.close();
+    }
+  });
+
   test('editing a completed answer invalidates an uneditable copy and publishes only committed text', async () => {
     const f = fixture();
     const turn = await f.reserve();
@@ -1902,6 +2025,157 @@ describe('durable tool diagnostics', () => {
       await f.host.close();
     }
   });
+  test.each([
+    'initial plan',
+    'after approval',
+    'partial MCP outage',
+    'replaced package',
+    'revoked tool',
+  ])('Cherry Office respects the live offer and the current scope (%s)', async (scenario) => {
+    const id = uuidv4();
+    const office = {
+      id,
+      name: 'cherry-office',
+      folderName: 'cherry-office',
+      description: 'Office files',
+      contentHash: 'directory-sha256:abc',
+      files: ['SKILL.md', 'references/presentation.md'],
+      invocation: { modelInvocable: true, userInvocable: true },
+      limitations: { scripts: [], unavailableTools: [] },
+    };
+    const enable = jest.fn(async () => true);
+    const claim = jest.fn(async () => true);
+    let revision = office.contentHash;
+    let canWrite = true;
+    const state = fixture({
+      runtimeTools: {
+        resolve: async () => ({
+          tools: [],
+          pluginGuides: [],
+          unavailableServerIds: scenario === 'partial MCP outage' ? ['unrelated-server'] : [],
+        }),
+      },
+      tools: {
+        getTools: async () =>
+          !canWrite
+            ? []
+            : [
+                {
+                  ref: { source: 'builtin', capabilityId: 'run_office_script' },
+                  providerName: 'run_office_script',
+                  displayName: 'Office',
+                  description: 'Create a deck.',
+                  deferred: true,
+                  inputSchema: { type: 'object' },
+                  approval: 'auto',
+                  execute: async () => ({ value: null, artifacts: [] }),
+                },
+              ],
+      },
+      skills: {
+        resolve: async () => ({
+          entries: enable.mock.calls.length ? [office] : [],
+          readInstructions: async () => 'Create editable slides.',
+          readFile: async () => null,
+        }),
+      },
+    });
+    state.host.configureSkills({
+      getBuiltInOffer: async () => ({
+        name: 'cherry-office',
+        id,
+        claim,
+        instructionLength: async () => 23,
+        contentHash: revision,
+        checkLibrary: false,
+        enable,
+      }),
+    } as unknown as AgentSkillWorkflow);
+    await state.host.initialize();
+    try {
+      await state.host.startSession({
+        sessionId: state.sessionId,
+        agentId: state.agentId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Create a deck for the board.' }],
+      });
+      const [turn] = state.copies.get(state.sessionId)!.turns;
+      const signal = new AbortController().signal;
+      if (scenario !== 'initial plan' && scenario !== 'partial MCP outage') {
+        const approvalId = uuid();
+        const approval = state.execution()!.requestApproval(
+          turn.identity,
+          {
+            id: approvalId,
+            turnId: turn.identity.turnId,
+            toolCallId: 'search',
+            toolRef: { source: 'mcp', serverId: 'unrelated-server', rawToolName: 'search' },
+            displayName: 'Search',
+            input: {},
+            status: 'pending',
+          },
+          signal,
+        );
+        await settle();
+        if (scenario === 'replaced package') revision = 'directory-sha256:updated';
+        if (scenario === 'revoked tool') canWrite = false;
+        await state.host.respondApproval({
+          sessionId: state.sessionId,
+          turnId: turn.identity.turnId,
+          approvalId,
+          decision: 'approve',
+        });
+        await approval;
+      }
+      const load = await state
+        .execution()!
+        .resolveTool(turn.identity, { source: 'builtin', capabilityId: 'load_skill' }, signal);
+      const request = { turnId: turn.identity.turnId, toolCallId: 'load-office' };
+      const response = load.execute({ ...request, input: { skill_id: id }, signal });
+      await settle();
+      expect(enable).not.toHaveBeenCalled();
+      if (scenario === 'replaced package' || scenario === 'revoked tool') {
+        expect(claim).not.toHaveBeenCalled();
+        expect((await response).value).toMatchObject({ status: 'error' });
+        return;
+      }
+      expect(claim).toHaveBeenCalledTimes(1);
+      await state.host.respondQuestion({
+        sessionId: state.sessionId,
+        ...request,
+        answer: {
+          answers: [
+            {
+              questionId: 'cherry-office',
+              selectedOptionIds: ['enable'],
+              text: '',
+              skipped: false,
+            },
+          ],
+        },
+      });
+      expect((await response).instructions?.text).toContain('Create editable slides.');
+      expect(enable).toHaveBeenCalledTimes(1);
+      const list = await state
+        .execution()!
+        .resolveTool(
+          turn.identity,
+          { source: 'builtin', capabilityId: 'list_skill_files' },
+          signal,
+        );
+      const result = await list.execute({
+        ...request,
+        toolCallId: 'list-office',
+        input: { skill_id: id },
+        signal,
+      });
+      expect(result.value).toMatchObject({ files: ['SKILL.md', 'references/presentation.md'] });
+    } finally {
+      await state.host.close();
+    }
+  });
+
   test('a follow-up can queue during a skill load and use the skill once the turn settles', async () => {
     const skill = {
       id: uuidv4(),
@@ -2268,7 +2542,7 @@ describe('durable tool diagnostics', () => {
       'rejects an explicit $change change before submitting or configuring Pi',
       async ({ input }) => {
         const f = fixture({ skills: { resolve: jest.fn() } });
-        f.host.configureSkills({ create: jest.fn() } as unknown as SkillsModule);
+        f.host.configureSkills({ create: jest.fn() } as unknown as AgentSkillWorkflow);
         await f.reserve('running');
         const configure = jest.spyOn(f.conversations, 'configure');
         const reserve = jest.spyOn(f.store, 'reserveSubmission');
@@ -3293,6 +3567,26 @@ describe('durable tool diagnostics', () => {
     }
   });
 
+  test('blocks Code Mode writeToolOutput during read-only turns', async () => {
+    const writeToolOutput = jest.fn();
+    const state = fixture({ writeToolOutput });
+    const turn = await state.reserve('running');
+    turn.metadata = { ...turn.metadata, readOnlyTools: true };
+    await state.host.initialize();
+    try {
+      await expect(
+        state.execution()!.writeToolOutput!(
+          turn.identity,
+          { name: 'result.csv', data: 'a,b' },
+          new AbortController().signal,
+        ),
+      ).rejects.toThrow('Read-only turns cannot save files.');
+      expect(writeToolOutput).not.toHaveBeenCalled();
+    } finally {
+      await state.host.close();
+    }
+  });
+
   test.each(['bound', 'unbound'] as const)(
     'preserves an admitted %s workspace through rebinding and host suspension',
     async (binding) => {
@@ -3376,6 +3670,110 @@ describe('durable tool diagnostics', () => {
       }
     },
   );
+
+  test('overlaps independent workspace writes and queues normalized paths and entry aliases in order', async () => {
+    const starts: string[] = [];
+    const release = Promise.withResolvers<void>();
+    const write: RuntimeTool = {
+      ref: { source: 'builtin', capabilityId: 'write_file' },
+      providerName: 'write_file',
+      displayName: 'Write',
+      description: '',
+      inputSchema: { type: 'object' },
+      approval: 'auto',
+      effect: 'write',
+      async execute({ toolCallId }) {
+        starts.push(toolCallId);
+        if (toolCallId === 'first') await release.promise;
+        return { value: true, artifacts: [] };
+      },
+    };
+    const move: RuntimeTool = {
+      ...write,
+      ref: { source: 'builtin', capabilityId: 'library_move_item' },
+      providerName: 'library_move_item',
+    };
+    const state = fixture({ tools: { getTools: async () => [write, move] } });
+    const turn = await state.reserve('running', undefined, state.seedFolder());
+    await state.host.initialize();
+    try {
+      const signal = new AbortController().signal;
+      const tool = await state.execution()!.resolveTool(turn.identity, write.ref, signal);
+      const run = (toolCallId: string, filename: string, base_file_entry_id?: string) =>
+        tool.execute({
+          toolCallId,
+          signal,
+          turnId: turn.identity.turnId,
+          input: base_file_entry_id ? { filename, base_file_entry_id } : { filename },
+        });
+      // New notes acquire .txt, but an existing extensionless file stays distinct.
+      const first = run('first', 'sub/../Notes');
+      const samePath = run('path', './notes.txt', 'next');
+      const sameEntry = run('entry', 'other.txt', 'next');
+      await run('independent', 'notes', 'other');
+      const structural = await state.execution()!.resolveTool(turn.identity, move.ref, signal);
+      const barrier = structural.execute({
+        toolCallId: 'move',
+        input: {},
+        signal,
+        turnId: turn.identity.turnId,
+      });
+      const later = run('later', 'later.txt', 'later');
+      expect(starts).toEqual(['first', 'independent']);
+      release.resolve();
+      await Promise.all([first, samePath, sameEntry, barrier, later]);
+      expect(starts).toEqual(['first', 'independent', 'path', 'entry', 'move', 'later']);
+    } finally {
+      release.resolve();
+      await state.host.close();
+    }
+  });
+
+  test('serializes MCP writes per agent and server while other servers run concurrently', async () => {
+    const starts: string[] = [];
+    const release = Promise.withResolvers<void>();
+    const tools = ['one', 'two'].map(
+      (serverId): RuntimeTool => ({
+        ref: { source: 'mcp', serverId, rawToolName: 'update' },
+        providerName: 'mcp_' + serverId + '_update',
+        displayName: 'Update',
+        description: '',
+        inputSchema: { type: 'object' },
+        approval: 'auto',
+        effect: 'write',
+        async execute({ toolCallId }) {
+          starts.push(toolCallId);
+          if (toolCallId === 'first') await release.promise;
+          return { value: true, artifacts: [] };
+        },
+      }),
+    );
+    const state = fixture({
+      runtimeTools: {
+        resolve: async () => ({ tools, pluginGuides: [], unavailableServerIds: [] }),
+      },
+    });
+    const turn = await state.reserve('running');
+    await state.host.initialize();
+    try {
+      const signal = new AbortController().signal;
+      const [one, two] = await Promise.all(
+        tools.map(({ ref }) => state.execution()!.resolveTool(turn.identity, ref, signal)),
+      );
+      const run = (tool: RuntimeTool, toolCallId: string) =>
+        tool.execute({ toolCallId, input: {}, signal, turnId: turn.identity.turnId });
+      const first = run(one, 'first');
+      const same = run(one, 'same');
+      await run(two, 'other');
+      expect(starts).toEqual(['first', 'other']);
+      release.resolve();
+      await Promise.all([first, same]);
+      expect(starts).toEqual(['first', 'other', 'same']);
+    } finally {
+      release.resolve();
+      await state.host.close();
+    }
+  });
 
   test('records returned installation errors without changing execution failure policy', async () => {
     const { traces, records } = createTraceRecorder();
@@ -4405,6 +4803,168 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     },
   );
 
+  test('isolates a live turn that fails host schema projection during present or settlement without crashing the observer', async () => {
+    for (const phase of ['present', 'settle'] as const) {
+      const state = fixture();
+      const active = await state.reserve('running');
+      const events: unknown[] = [];
+      await state.host.initialize();
+      try {
+        const observation = await state.host.observeSession(state.sessionId, (event) => {
+          events.push(event);
+        });
+        const corruptTurn: RuntimeDurableTurn = {
+          ...active,
+          status: phase === 'present' ? 'running' : 'completed',
+          metadata: {},
+        };
+        recordApprovalWait(state, active);
+        expect(() => state.emit(corruptTurn)).not.toThrow();
+        await settle();
+        expect(state.host['approvalWaits'].size).toBe(0);
+        expect(events).toContainEqual({ type: 'runtime.failed', reason: 'session-isolated' });
+        await expect(async () =>
+          state.host.submitMessage({
+            sessionId: state.sessionId,
+            userMessageId: uuid(),
+            assistantMessageId: uuid(),
+            parts: [{ type: 'text', text: 'Follow-up after isolation' }],
+          }),
+        ).rejects.toMatchObject({ view: { code: 'SESSION_RECOVERY_FAILED' } });
+        observation.unsubscribe();
+      } finally {
+        await state.host.close();
+      }
+    }
+  });
+
+  test('isolates a corrupt unsettled reservation during submitMessage with SESSION_RECOVERY_FAILED instead of leaking raw RuntimeCorruptLaneError', async () => {
+    const state = fixture();
+    const unreadable = await state.reserve();
+    unreadable.metadata = {};
+    await state.host.initialize();
+    try {
+      await expect(
+        state.host.submitMessage({
+          sessionId: state.sessionId,
+          userMessageId: uuid(),
+          assistantMessageId: uuid(),
+          parts: [{ type: 'text', text: 'Try sending on corrupt session' }],
+        }),
+      ).rejects.toMatchObject({ view: { code: 'SESSION_RECOVERY_FAILED' } });
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('rejects waitForOwner execution gate when live projection isolates a corrupt running turn', async () => {
+    const state = fixture();
+    const initial = await state.reserve('completed');
+    state.copies.set(state.sessionId, { revision: 0, turns: [initial] });
+    await state.host.initialize();
+    try {
+      const requestId = uuid();
+      const waiting = state
+        .execution()!
+        .assertExecutionAllowed(
+          { sessionId: state.sessionId, slot: 0, turnId: initial.identity.turnId, requestId },
+          new AbortController().signal,
+        );
+      await settle();
+
+      state.emit({
+        ...initial,
+        identity: { ...initial.identity, requestId },
+        status: 'running',
+        metadata: {},
+      });
+
+      await expect(waiting).rejects.toMatchObject({
+        view: { code: 'SESSION_RECOVERY_FAILED' },
+      });
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('isolates corrupt queued turns delivered via queue.updated instead of throwing unhandled errors', async () => {
+    const state = fixture();
+    const initial = await state.reserve('completed');
+    state.copies.set(state.sessionId, { revision: 0, turns: [initial] });
+    await state.host.initialize();
+    try {
+      const events: unknown[] = [];
+      const observation = await state.host.observeSession(state.sessionId, (event) =>
+        events.push(event),
+      );
+      await settle();
+
+      expect(() =>
+        state.listeners.get(state.sessionId)?.({
+          type: 'queue.updated',
+          queue: [
+            {
+              ...initial,
+              identity: { ...initial.identity, turnId: uuid(), requestId: uuid() },
+              status: 'queued',
+              metadata: {},
+            },
+          ],
+        }),
+      ).not.toThrow();
+      await settle();
+
+      expect(events).toContainEqual({ type: 'runtime.failed', reason: 'session-isolated' });
+      observation.unsubscribe();
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('isolates a corrupt pending approval snapshot during startup without failing Host initialization', async () => {
+    const state = fixture();
+    const initial = await state.reserve('running');
+    state.copies.set(state.sessionId, { revision: 0, turns: [initial] });
+    const observe = state.conversations.observe;
+    jest.spyOn(state.conversations, 'observe').mockImplementationOnce(async (lane, listener) => {
+      const observed = await observe(lane, listener);
+      return {
+        ...observed,
+        snapshot: {
+          ...observed.snapshot,
+          pendingApprovals: [
+            {
+              id: 'approval-bad',
+              turnId: initial.identity.turnId,
+              requestId: initial.identity.requestId,
+              toolCallId: 123 as unknown as string,
+              toolRef: { source: 'builtin', capabilityId: 'files' },
+              providerName: 'write_file',
+              displayName: 'write_file',
+              input: {},
+              requestedAt: Date.now(),
+            },
+          ],
+        },
+      };
+    });
+    try {
+      await expect(state.host.initialize()).resolves.toBeUndefined();
+      await expect(
+        Promise.resolve().then(() =>
+          state.host.submitMessage({
+            sessionId: state.sessionId,
+            userMessageId: uuid(),
+            assistantMessageId: uuid(),
+            parts: [{ type: 'text', text: 'Next' }],
+          }),
+        ),
+      ).rejects.toMatchObject({ view: { code: 'SESSION_RECOVERY_FAILED' } });
+    } finally {
+      await state.host.close();
+    }
+  });
+
   test('keeps storage failures fatal while reconciling startup reservations', async () => {
     const state = fixture();
     await state.reserve();
@@ -4683,8 +5243,10 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     'blocks further reopens after storage exhaustion during %s',
     async (path) => {
       const state = fixture({ shouldRecoverStorage: () => true });
-      await state.reserve('running');
+      const turn = await state.reserve('running');
       await state.host.initialize();
+      recordApprovalWait(state, turn);
+      expect(state.host['approvalWaits'].size).toBe(1);
       const memoryError = new Error('NativeDatabase rejected the read: SQLITE_NOMEM');
       const initialize = jest.spyOn(state.conversations, 'initialize');
       if (path === 'automatic reopen') initialize.mockRejectedValueOnce(memoryError);
@@ -4711,6 +5273,8 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
           view: { code: 'EXECUTION_UNAVAILABLE', retryable: false },
         });
         expect(state.host.isAccepting()).toBe(false);
+        await settle();
+        expect(state.host['approvalWaits'].size).toBe(0);
         expect(initialize).toHaveBeenCalledTimes(path === 'runtime closure' ? 1 : 2);
         expect(state.conversations.submit).not.toHaveBeenCalled();
       } finally {
@@ -4942,10 +5506,230 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     }
   });
 
-  test('background native work prevents backup even without an active answer', async () => {
+  test('quiescence reconciles stranded native writes before testing global idleness', async () => {
     const state = fixture();
-    jest.spyOn(state.conversations, 'hasUnfinishedWork').mockResolvedValue(true);
     await state.host.initialize();
+    try {
+      state.unboundWork.add('stranded');
+      expect(await state.conversations.unfinishedLanes()).toEqual([]);
+      expect(await state.conversations.hasUnfinishedWork()).toBe(true);
+      state.steps.length = 0;
+      await state.host.quiesce();
+      expect(state.conversations.reconcileStrandedWork).toHaveBeenCalledTimes(1);
+      expect(await state.conversations.hasUnfinishedWork()).toBe(false);
+      expect(state.steps).toContain('usage');
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('unbound work blocks backup and exports only recovery counts and reason codes', async () => {
+    const { traces, records } = createTraceRecorder();
+    const state = fixture({ traces });
+    state.unboundWork.add('blocked');
+    state.conversations.describeUnfinishedWork = async () => ({
+      boundLanes: 0,
+      unboundConversations: 2,
+      tasks: {
+        total: 3,
+        blocked: 2,
+        sleeping: 1,
+        blockedReasons: ['migration_failed', 'missing_task', 'private message', 'sk-private'],
+        args: 'private arguments',
+      },
+      submissions: {
+        queuedInputs: 4,
+        queuedWrites: 5,
+        placedInputs: 6,
+        summary: 'private summary',
+      },
+      message: 'private message',
+    });
+    const writer = jest.fn(projectDiagnosticLog);
+    const detach = installLogWriter(writer);
+    try {
+      await state.host.initialize();
+      const recovery = records.findLast((record) => record.name === 'ai.recovery');
+      expect(projectDiagnosticTrace(recovery)).toMatchObject({
+        status: 'ok',
+        attributes: {
+          'agent.recovery.unfinished_count': 0,
+          'agent.recovery.unbound_conversation_count': 2,
+          'agent.recovery.task_count': 3,
+          'agent.recovery.blocked_task_count': 2,
+          'agent.recovery.sleeping_task_count': 1,
+          'agent.recovery.blocked_reasons': 'migration_failed|missing_task',
+          'agent.recovery.queued_input_count': 4,
+          'agent.recovery.queued_write_count': 5,
+          'agent.recovery.placed_input_count': 6,
+        },
+      });
+      state.unboundWork.add('stranded');
+      state.steps.length = 0;
+      const quiescence = state.host.quiesce();
+      await expect(quiescence).rejects.toBeInstanceOf(BackupError);
+      await expect(quiescence).rejects.toMatchObject({ code: 'busy' });
+      expect([...state.unboundWork]).toEqual(['blocked']);
+      expect(state.steps).not.toContain('usage');
+      expect(writer).toHaveReturnedWith(
+        expect.objectContaining({
+          module: 'DurableAgentHost',
+          message: 'Agent storage busy',
+          facts: expect.objectContaining({
+            operation: 'ai.quiesce',
+            reasonCode: 'busy',
+            accepting: true,
+            recoveryFailures: 0,
+            admissions: 0,
+            pendingWrites: 0,
+            activeLive: 0,
+            boundLanes: 0,
+            unboundConversations: 2,
+            unfinishedTasks: 3,
+            blockedTasks: 2,
+            sleepingTasks: 1,
+            blockedReasons: 'migration_failed|missing_task',
+            queuedInputs: 4,
+            queuedWrites: 5,
+            placedInputs: 6,
+          }),
+        }),
+      );
+      expect(JSON.stringify([records, writer.mock.calls])).not.toContain('private');
+    } finally {
+      detach();
+      await state.host.close();
+    }
+  });
+
+  test('a diagnostic failure cannot hide an active answer or change the busy error', async () => {
+    const { traces } = createTraceRecorder();
+    const state = fixture({ traces });
+    await state.reserve('running');
+    state.conversations.describeUnfinishedWork = async () => {
+      throw new Error('private storage path');
+    };
+    const writer = jest.fn(projectDiagnosticLog);
+    const detach = installLogWriter(writer);
+    try {
+      await state.host.initialize();
+      await expect(state.host.quiesce()).rejects.toMatchObject({ code: 'busy' });
+      expect(state.conversations.reconcileStrandedWork).not.toHaveBeenCalled();
+      expect(writer).toHaveReturnedWith(
+        expect.objectContaining({
+          facts: expect.objectContaining({ operation: 'ai.quiesce', activeLive: 1 }),
+        }),
+      );
+      expect(JSON.stringify(writer.mock.calls)).not.toContain('private');
+    } finally {
+      detach();
+      await state.host.close();
+    }
+  });
+
+  test('clearing working storage freezes new admissions across drain, discard, and reopen', async () => {
+    const drainStarted = Promise.withResolvers<void>();
+    const releaseDrain = Promise.withResolvers<void>();
+    const discard = jest.fn(() => {
+      state.steps.push('discard');
+    });
+    const state = fixture({
+      durableStorage: {
+        open: async () => ({}) as never,
+        size: () => 0,
+        discard,
+        notifyTranscript: () => {},
+      },
+    });
+    await state.host.initialize();
+    const drainUsage = jest
+      .spyOn(state.conversations, 'drainUsage')
+      .mockImplementationOnce(async () => {
+        drainStarted.resolve();
+        await releaseDrain.promise;
+      });
+    const resumeSpy = jest.spyOn(state.host, 'resumeSuspended');
+    try {
+      const clearing = state.host.clearWorkingStorage();
+      await drainStarted.promise;
+      expect(storageMutationGate.isFrozen).toBe(true);
+      expect(() =>
+        state.host.submitMessage({
+          sessionId: state.sessionId,
+          userMessageId: uuid(),
+          assistantMessageId: uuid(),
+          parts: [{ type: 'text', text: 'Raced during clear' }],
+        }),
+      ).toThrow('busy');
+      await expect(state.host.clearWorkingStorage()).rejects.toMatchObject({ code: 'busy' });
+      expect(state.conversations.submit).not.toHaveBeenCalled();
+
+      releaseDrain.resolve();
+      await clearing;
+      // Once in quiesce() before discard, and once in initialize() on reopen.
+      expect(drainUsage).toHaveBeenCalledTimes(2);
+      expect(discard).toHaveBeenCalledTimes(1);
+      expect(resumeSpy).toHaveBeenCalledTimes(1);
+      expect(storageMutationGate.isFrozen).toBe(false);
+      expect(state.host.isReady).toBe(true);
+    } finally {
+      releaseDrain.resolve();
+      await state.host.close();
+    }
+  });
+
+  test('clearing working storage preserves the file when undelivered usage remains after drain', async () => {
+    const discard = jest.fn();
+    const state = fixture({
+      durableStorage: {
+        open: async () => ({}) as never,
+        size: () => 0,
+        discard,
+        notifyTranscript: () => {},
+      },
+    });
+    state.conversations.hasPendingUsage = jest.fn(async () => true);
+    await state.host.initialize();
+    try {
+      await expect(state.host.clearWorkingStorage()).rejects.toMatchObject({ code: 'busy' });
+      expect(discard).not.toHaveBeenCalled();
+      expect(state.conversations.close).not.toHaveBeenCalled();
+      expect(storageMutationGate.isFrozen).toBe(false);
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('admit while suspended and frozen fails fast without reopening storage', async () => {
+    const state = fixture();
+    await state.host.initialize();
+    await state.host.suspend();
+    const resumeSpy = jest.spyOn(state.host, 'resumeSuspended');
+    const thaw = storageMutationGate.freeze();
+    try {
+      expect(() =>
+        state.host.submitMessage({
+          sessionId: state.sessionId,
+          userMessageId: uuid(),
+          assistantMessageId: uuid(),
+          parts: [{ type: 'text', text: 'Blocked while suspended and frozen' }],
+        }),
+      ).toThrow('busy');
+      expect(resumeSpy).not.toHaveBeenCalled();
+    } finally {
+      thaw();
+      await state.host.close();
+    }
+  });
+
+  test('quiesce rejects when unfinished native work appears during drain', async () => {
+    const state = fixture();
+    await state.host.initialize();
+    let unfinished = false;
+    jest.spyOn(state.conversations, 'hasUnfinishedWork').mockImplementation(async () => unfinished);
+    jest.spyOn(state.conversations, 'drainUsage').mockImplementationOnce(async () => {
+      unfinished = true;
+    });
     try {
       await expect(state.host.quiesce()).rejects.toMatchObject({ code: 'busy' });
     } finally {
@@ -6093,6 +6877,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
               ...(explicitParent ? { parentToolCallId: parent.toolCallId } : {}),
             },
           ]);
+          expect(request.retryInstructions).toContain('Reuse successful results');
           expect(request.metadata.retainedParts).toEqual(retried?.parts);
           expect(request.resume).toMatchObject([
             { type: 'tool-call', toolCallId: parent.toolCallId, providerName: 'run_js' },
@@ -6100,6 +6885,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
           ]);
         } else {
           expect(retried?.parts).toEqual([]);
+          expect(request.retryInstructions).toContain('inspect the current state');
           expect(request.metadata.retainedParts).toBeUndefined();
           expect(request.resume).toBeUndefined();
         }
@@ -6235,7 +7021,8 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
         await state.store.getMessage(state.sessionId, original.assistantMessageId),
       ).toMatchObject({ status: 'success' });
       // The sibling runs on its own working copy; the original copy keeps its history.
-      const [lane] = (state.conversations.submit as jest.Mock).mock.calls.at(-1)!;
+      const [lane, submission] = (state.conversations.submit as jest.Mock).mock.calls.at(-1)!;
+      expect(submission.retryInstructions).toContain('inspect the current state');
       expect(lane).toEqual(runtimeLane(state.sessionId, 1));
       expect(state.copies.get(state.sessionId)?.turns).toHaveLength(1);
     } finally {
@@ -7461,6 +8248,64 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       copy.turns.filter((turn) => turn.status === 'running'),
     );
 
+  function recordApprovalWait(state: ReturnType<typeof fixture>, turn: RuntimeDurableTurn) {
+    const { slot, requestId, turnId } = turn.identity;
+    const notify = state.listeners.get(laneKey(turn.identity))!;
+    const startedAt = turn.createdAt + 100;
+    const completedAt = startedAt + 300 + slot;
+    const approvalId = `approval-${slot}`;
+    const toolCallId = `read-${slot}`;
+    notify({
+      type: 'approvals.updated',
+      approvals: [
+        {
+          id: approvalId,
+          turnId,
+          requestId,
+          toolCallId,
+          toolRef: { source: 'mcp', serverId: 'server', rawToolName: 'read' },
+          providerName: 'read',
+          displayName: 'Read',
+          input: {},
+          requestedAt: startedAt,
+        },
+      ],
+    });
+    const now = jest.spyOn(Date, 'now').mockReturnValue(completedAt);
+    try {
+      notify({ type: 'approvals.updated', approvals: [] });
+    } finally {
+      now.mockRestore();
+    }
+    return {
+      id: `approval:${approvalId}`,
+      kind: 'approval-wait',
+      approvalId,
+      toolCallId,
+      toolName: 'Read',
+      startedAt,
+      completedAt,
+    };
+  }
+
+  function completeAfterApproval(state: ReturnType<typeof fixture>, turn: RuntimeDurableTurn) {
+    const wait = recordApprovalWait(state, turn);
+    state.emit({
+      ...turn,
+      status: 'completed',
+      updatedAt: wait.completedAt + 100,
+      timing: { startedAt: turn.createdAt, tools: [] },
+    });
+    return wait;
+  }
+
+  function failBothSettlementWrites(state: ReturnType<typeof fixture>) {
+    return jest
+      .spyOn(state.store, 'finalizeAssistantMessage')
+      .mockRejectedValueOnce(new Error('Write failed'))
+      .mockRejectedValueOnce(new Error('Retry failed'));
+  }
+
   test.each([false, true])(
     'observation restores settled siblings and keeps events during its read (settle during read: %s)',
     async (settleDuringRead) => {
@@ -7798,7 +8643,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     },
   );
 
-  test('releases preparation and execution after both settlement writes fail', async () => {
+  test('releases execution after both writes fail and recovers approval timing on the next send', async () => {
     const protection = executionProtection();
     const state = fixture({ executionLease: protection.acquire });
     await state.reserve('completed');
@@ -7807,10 +8652,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       throw new Error('Preparation cleanup failed');
     });
     jest.spyOn(state.background, 'prepareSession').mockReturnValue(cancelPreparation);
-    const finalize = jest
-      .spyOn(state.store, 'finalizeAssistantMessage')
-      .mockRejectedValueOnce(new Error('Write failed'))
-      .mockRejectedValueOnce(new Error('Retry failed'));
+    const finalize = failBothSettlementWrites(state);
     try {
       await state.host.submitMessage({
         sessionId: state.sessionId,
@@ -7821,7 +8663,13 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       await settle();
       const [turn] = runningTurns(state);
       expect(state.background.startTurn).toHaveBeenCalledTimes(1);
-      state.emit({ ...turn!, status: 'completed' });
+      const streaming: RuntimeDurableTurn = {
+        ...turn!,
+        parts: [{ id: 'answer', type: 'text', text: 'Answer', state: 'done' }],
+      };
+      state.emit(streaming);
+      expect(state.host['completedPartWrites'].size).toBe(1);
+      const wait = completeAfterApproval(state, streaming);
       await settle();
       expect(finalize).toHaveBeenCalledTimes(2);
       expect(state.reply.retire).toHaveBeenCalledTimes(1);
@@ -7829,12 +8677,135 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       expect(protection.lease.release).toHaveBeenCalledTimes(1);
       expect(protection.lease.release).not.toHaveBeenCalledWith('completed');
       expect(
-        (await state.store.getMessage(state.sessionId, turn!.assistantMessageId))?.status,
-      ).toBe('pending');
+        await state.store.getMessage(state.sessionId, streaming.assistantMessageId),
+      ).toMatchObject({
+        status: 'pending',
+        parts: streaming.parts,
+      });
+      expect(state.host['prepared'].size).toBe(0);
+      expect(state.host['completedPartWrites'].size).toBe(0);
+      const receipts = jest.spyOn(state.store, 'listUnsettledAssistantMessages');
+      for (let i = 0; i < 2; i++)
+        (await state.host.observeSession(state.sessionId, () => {})).unsubscribe();
+      expect(receipts).not.toHaveBeenCalled();
+      expect(finalize).toHaveBeenCalledTimes(2);
+
+      await state.host.submitMessage({
+        sessionId: state.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Continue' }],
+      });
+      expect(finalize).toHaveBeenCalledTimes(3);
+      expect(await state.store.getMessage(state.sessionId, turn!.assistantMessageId)).toMatchObject(
+        {
+          status: 'success',
+          stats: { runtimeTiming: { spans: [wait] } },
+        },
+      );
+      expect(state.host['approvalWaits'].size).toBe(0);
     } finally {
       await state.host.close();
     }
   });
+
+  test('backup recovers only the failed sibling and preserves its wait through another write failure', async () => {
+    const state = fixture();
+    await state.reserve('completed');
+    await state.host.initialize();
+    try {
+      await askTwoModels(state);
+      const [first, second] = runningTurns(state);
+      const finalize = failBothSettlementWrites(state);
+      const firstWait = completeAfterApproval(state, first!);
+      const secondWait = completeAfterApproval(state, second!);
+      await settle();
+      expect(finalize).toHaveBeenCalledTimes(3);
+      expect(
+        await state.store.getMessage(state.sessionId, second!.assistantMessageId),
+      ).toMatchObject({
+        status: 'success',
+        stats: { runtimeTiming: { spans: [secondWait] } },
+      });
+      expect(state.host['approvalWaits'].size).toBe(1);
+
+      finalize.mockRejectedValueOnce(new Error('Still busy'));
+      await expect(state.host.quiesce()).rejects.toThrow('Still busy');
+      expect(finalize).toHaveBeenCalledTimes(4);
+      expect(state.host['approvalWaits'].size).toBe(1);
+      await Promise.all([state.host.quiesce(), state.host.quiesce()]);
+      expect(finalize).toHaveBeenCalledTimes(5);
+      expect(
+        await state.store.getMessage(state.sessionId, first!.assistantMessageId),
+      ).toMatchObject({
+        status: 'success',
+        stats: { runtimeTiming: { spans: [firstWait] } },
+      });
+      expect(state.host['approvalWaits'].size).toBe(0);
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('a transcript notification failure cannot retry a committed answer', async () => {
+    const state = fixture();
+    const turn = await state.reserve('running');
+    await state.host.initialize();
+    const events: AgentEvent[] = [];
+    const observation = await state.host.observeSession(state.sessionId, (event) =>
+      events.push(event),
+    );
+    try {
+      const finalize = jest.spyOn(state.store, 'finalizeAssistantMessage');
+      jest.spyOn(state.ports.durableStorage!, 'notifyTranscript').mockImplementationOnce(() => {
+        throw new Error('Notification failed');
+      });
+      const wait = completeAfterApproval(state, turn);
+      await state.host.quiesce();
+      expect(finalize).toHaveBeenCalledTimes(1);
+      // A late native terminal frame must not overwrite the committed timing either.
+      state.emit(state.copies.get(state.sessionId)!.turns[0]!);
+      await state.host.quiesce();
+      expect(finalize).toHaveBeenCalledTimes(1);
+      expect(events.filter((event) => event.type === 'message.finalized')).toHaveLength(1);
+      expect(await state.store.getMessage(state.sessionId, turn.assistantMessageId)).toMatchObject({
+        status: 'success',
+        stats: { runtimeTiming: { spans: [wait] } },
+      });
+      expect(state.host['approvalWaits'].size).toBe(0);
+    } finally {
+      observation.unsubscribe();
+      await state.host.close();
+    }
+  });
+
+  test.each(['missing receipt', 'missing Pi result'] as const)(
+    'drops retained approval timing after recovery confirms a %s',
+    async (missing) => {
+      const state = fixture();
+      const turn = await state.reserve('running');
+      await state.host.initialize();
+      const finalize = failBothSettlementWrites(state);
+      try {
+        completeAfterApproval(state, turn);
+        await settle();
+        expect(state.host['approvalWaits'].size).toBe(1);
+        if (missing === 'missing receipt') {
+          await state.store.finalizeAssistantMessage(finalize.mock.calls[0]![0]);
+        } else {
+          state.copies.clear();
+        }
+        await Promise.all([state.host.quiesce(), state.host.quiesce()]);
+        expect(state.host['approvalWaits'].size).toBe(0);
+        expect(finalize).toHaveBeenCalledTimes(3);
+        expect(
+          (await state.store.getMessage(state.sessionId, turn.assistantMessageId))?.status,
+        ).toBe(missing === 'missing receipt' ? 'success' : 'interrupted');
+      } finally {
+        await state.host.close();
+      }
+    },
+  );
 
   test('releases the execution lease even when final delivery and retirement both fail', async () => {
     const protection = executionProtection();
@@ -9275,12 +10246,14 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       expect([...prepared.values()].map(({ sessionId }) => sessionId)).toContain(state.sessionId);
       expect(protection.lease.release).not.toHaveBeenCalled();
 
-      jest
+      const finalize = jest
         .spyOn(state.store, 'finalizeAssistantMessage')
         .mockRejectedValueOnce(new Error('SQLITE_NOMEM'));
-      state.emit({ ...turn, status: 'completed', answerBoundary: 'pi:3' });
+      completeAfterApproval(state, { ...turn, answerBoundary: 'pi:3' });
       await settle();
 
+      expect(finalize).toHaveBeenCalledTimes(1);
+      expect(state.host['approvalWaits'].size).toBe(0);
       await expect(state.host.observeSession(state.sessionId, () => {})).rejects.toMatchObject({
         view: { code: 'SESSION_RECOVERY_FAILED', retryable: false },
       });
@@ -9505,7 +10478,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     }
   });
 
-  test('deleting a source physically removes its rows while an independent fork remains readable', async () => {
+  test('deleting a source moves it to trash while an independent fork remains readable', async () => {
     const state = fixture();
     const turn = await state.reserve();
     await state.host.initialize();
@@ -9517,10 +10490,209 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       await state.host.deleteSession({ sessionId: state.sessionId });
       expect(await state.store.getSession(state.sessionId)).toBeNull();
       expect(await state.store.listMessages(state.sessionId)).toEqual([]);
+      expect(
+        state.raw.prepare('SELECT deleted_at FROM agent_session WHERE id = ?').get(state.sessionId),
+      ).toEqual({ deleted_at: expect.any(Number) });
       expect((await state.store.listMessages(fork.id)).at(-1)?.parts).toEqual(
         turn.parts.map((part) => ({ ...part, id: expect.any(String) })),
       );
     } finally {
+      await state.host.close();
+    }
+  });
+
+  test('withQuiescedAgent aborts live sessions for the Agent and notifies onSessionDeleted for trashed sessions', async () => {
+    const onSessionDeleted = jest.fn<Promise<void>, [string]>().mockResolvedValue(undefined);
+    const state = fixture({ onSessionDeleted });
+    await state.reserve('running');
+    await state.host.initialize();
+    try {
+      const result = await state.host.withQuiescedAgent(state.agentId, async () => {
+        const now = Date.now();
+        state.raw.prepare('UPDATE agent SET deleted_at = ? WHERE id = ?').run(now, state.agentId);
+        state.raw
+          .prepare('UPDATE agent_session SET deleted_at = ?, trashed_with = ? WHERE id = ?')
+          .run(now, state.agentId, state.sessionId);
+        return { result: { deleted: true as const }, trashedSessionIds: [state.sessionId] };
+      });
+      expect(result).toEqual({ deleted: true });
+      expect(state.conversations.abort).toHaveBeenCalledWith(
+        expect.objectContaining({ sessionId: state.sessionId }),
+      );
+      expect(state.conversations.discardConversation).toHaveBeenCalledWith(
+        expect.objectContaining({ sessionId: state.sessionId }),
+      );
+      expect(onSessionDeleted).toHaveBeenCalledTimes(1);
+      expect(onSessionDeleted).toHaveBeenCalledWith(state.sessionId);
+      expect(state.host.getSessionStatus(state.sessionId)).toBeNull();
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('deleteSession reconciles a completed Pi turn whose earlier settlement failed before trashing', async () => {
+    const state = fixture();
+    const turn = await state.reserve('running');
+    await state.host.initialize();
+    const finalize = failBothSettlementWrites(state);
+    try {
+      const wait = completeAfterApproval(state, {
+        ...turn,
+        parts: [{ id: 'done-1', type: 'text', text: 'Complete recovered answer', state: 'done' }],
+      });
+      await settle();
+      expect(finalize).toHaveBeenCalledTimes(2);
+      expect((await state.store.getMessage(state.sessionId, turn.assistantMessageId))?.status).toBe(
+        'pending',
+      );
+      expect(state.host.getSessionStatus(state.sessionId)).toBeNull();
+
+      await state.host.deleteSession({ sessionId: state.sessionId });
+      expect(state.host['approvalWaits'].size).toBe(0);
+      expect(finalize).toHaveBeenCalledTimes(3);
+      expect(finalize.mock.calls[2]![0].runtimeStats.runtimeTiming.spans).toEqual([wait]);
+      expect(
+        state.raw
+          .prepare('SELECT status FROM agent_session_message WHERE id = ?')
+          .get(turn.assistantMessageId),
+      ).toEqual({ status: 'success' });
+    } finally {
+      finalize.mockRestore();
+      await state.host.close();
+    }
+  });
+
+  test('withQuiescedAgent removes torn-down live observers so a failed delete can re-subscribe', async () => {
+    const state = fixture();
+    await state.reserve('completed');
+    await state.host.initialize();
+    const observation = await state.host.observeSession(state.sessionId, () => {});
+    try {
+      await expect(
+        state.host.withQuiescedAgent(state.agentId, async () => {
+          throw new Error('simulated db rollback');
+        }),
+      ).rejects.toThrow('simulated db rollback');
+
+      const internals = state.host as unknown as { live: Map<string, unknown> };
+      expect(internals.live.size).toBe(0);
+
+      const submitted = await state.host.submitMessage({
+        sessionId: state.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Continue after rollback' }],
+      });
+      expect(submitted.turnId).toBeTruthy();
+      expect(internals.live.size).toBe(1);
+    } finally {
+      observation.unsubscribe();
+      await state.host.close();
+    }
+  });
+
+  test('withQuiescedAgent checks all session locks before tearing down any session', async () => {
+    const state = fixture();
+    await state.reserve('completed');
+    const secondSessionId = uuid();
+    state.raw
+      .prepare(
+        'INSERT INTO agent_session (id, agent_id, name, is_name_manually_edited, last_activity_at, created_at, updated_at) VALUES (?, ?, ?, 0, 1, 1, 1)',
+      )
+      .run(secondSessionId, state.agentId, 'Second');
+    await state.host.initialize();
+    const observation = await state.host.observeSession(state.sessionId, () => {});
+    const internals = state.host as unknown as {
+      deleting: Set<string>;
+      live: Map<string, unknown>;
+    };
+    internals.deleting.add(secondSessionId);
+    try {
+      await expect(
+        state.host.withQuiescedAgent(state.agentId, async () => ({
+          result: undefined,
+          trashedSessionIds: [],
+        })),
+      ).rejects.toMatchObject({ view: { code: 'SESSION_BUSY' } });
+      expect(internals.live.size).toBe(1);
+      expect(state.conversations.abort).not.toHaveBeenCalled();
+    } finally {
+      internals.deleting.delete(secondSessionId);
+      observation.unsubscribe();
+      await state.host.close();
+    }
+  });
+
+  test('withQuiescedAgent rejects while the host is not accepting and does not run the operation', async () => {
+    const state = fixture();
+    await state.reserve('completed');
+    const operation = jest.fn(async () => ({ result: { deleted: true }, trashedSessionIds: [] }));
+    await expect(state.host.withQuiescedAgent(state.agentId, operation)).rejects.toMatchObject({
+      view: { code: 'EXECUTION_UNAVAILABLE' },
+    });
+    expect(operation).not.toHaveBeenCalled();
+  });
+
+  test('deleteSession clears old listeners before async detach so a restored observer survives', async () => {
+    const state = fixture();
+    await state.reserve('completed');
+    await state.host.initialize();
+    const oldListener = jest.fn();
+    const oldObservation = await state.host.observeSession(state.sessionId, oldListener);
+    let releaseDetach!: () => void;
+    const detachBlocked = new Promise<void>((resolve) => {
+      releaseDetach = resolve;
+    });
+    const discard = state.conversations.discardConversation as jest.Mock;
+    discard.mockImplementationOnce(async () => {
+      await detachBlocked;
+    });
+    try {
+      const deleting = state.host.deleteSession({ sessionId: state.sessionId });
+      await settle();
+
+      // Simulate restoring the trashed session and re-observing while detach is still in flight.
+      state.raw
+        .prepare('UPDATE agent_session SET deleted_at = NULL WHERE id = ?')
+        .run(state.sessionId);
+      const newListener = jest.fn();
+      const newObservation = await state.host.observeSession(state.sessionId, newListener);
+
+      releaseDetach();
+      await deleting;
+
+      const internals = state.host as unknown as {
+        listeners: Map<string, Set<unknown>>;
+      };
+      expect(internals.listeners.get(state.sessionId)?.has(newListener)).toBe(true);
+      expect(internals.listeners.get(state.sessionId)?.has(oldListener)).toBe(false);
+      newObservation.unsubscribe();
+    } finally {
+      oldObservation.unsubscribe();
+      await state.host.close();
+    }
+  });
+
+  test('startSession cleans up startingAgentSessions when admit throws synchronously', async () => {
+    const state = fixture();
+    await state.host.initialize();
+    const thaw = storageMutationGate.freeze();
+    try {
+      expect(() =>
+        state.host.startSession({
+          agentId: state.agentId,
+          sessionId: uuid(),
+          userMessageId: uuid(),
+          assistantMessageId: uuid(),
+          parts: [{ type: 'text', text: 'Blocked during backup' }],
+        }),
+      ).toThrow();
+      const internals = state.host as unknown as {
+        startingAgentSessions: Map<string, Set<string>>;
+      };
+      expect(internals.startingAgentSessions.size).toBe(0);
+    } finally {
+      thaw();
       await state.host.close();
     }
   });
@@ -10144,5 +11316,150 @@ describe('quoted requests through durable execution', () => {
     expect(internals.forksToName.size).toBe(0);
     expect(internals.screenSuppressedRequests.size).toBe(0);
     expect(internals.statusListeners.size).toBe(0);
+  });
+
+  test('rebuilds an idle working copy when crossing pure mode or changing pure instructions without duplicating preparation', async () => {
+    let agentMode: 'standard' | 'pure' = 'standard';
+    let agentInstructions = '  Stay brief.  ';
+    const ensured: RuntimeConversationConfiguration[] = [];
+    const resolveTools = jest.fn(async () => ({ tools: [], pluginGuides: [] }));
+    const f = fixture({
+      runtimeTools: { resolve: resolveTools },
+      agents: {
+        getAgent: async (id) =>
+          id === f.agentId
+            ? {
+                id,
+                name: 'Agent',
+                instructions: agentInstructions,
+                mode: agentMode,
+                model: configuration.model,
+                options: {},
+                toolApprovalMode: 'default',
+              }
+            : null,
+      },
+    });
+    const originalEnsure = f.conversations.ensureConversation;
+    const ensureSpy = jest.fn(
+      async (seed: Parameters<typeof originalEnsure>[0], signal?: AbortSignal) => {
+        ensured.push(seed.configuration);
+        return originalEnsure(seed, signal);
+      },
+    );
+    f.conversations.ensureConversation = ensureSpy;
+    f.conversations.configuration = async () => ensured.at(-1) ?? configuration;
+    const configureSpy = jest.fn(async () => {});
+    f.conversations.configure = configureSpy;
+    try {
+      await f.host.initialize();
+      const firstAnswerId = uuid();
+      await f.host.startSession({
+        sessionId: f.sessionId,
+        agentId: f.agentId,
+        userMessageId: uuid(),
+        assistantMessageId: firstAnswerId,
+        parts: [{ type: 'text', text: 'First question' }],
+      });
+      const firstTurn = (await f.conversations.message(runtimeLane(f.sessionId), firstAnswerId))!
+        .turn;
+      f.emit({
+        ...firstTurn,
+        status: 'completed',
+        parts: [{ id: 't1', type: 'text', text: 'First answer', state: 'done' }],
+      });
+      await settle();
+
+      agentMode = 'pure';
+      const secondAnswerId = uuid();
+      await f.host.submitMessage({
+        sessionId: f.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: secondAnswerId,
+        parts: [{ type: 'text', text: 'Second question' }],
+      });
+
+      expect(f.conversations.discardConversation).toHaveBeenCalledTimes(1);
+      expect(configureSpy).not.toHaveBeenCalled();
+      expect(ensureSpy).toHaveBeenCalledTimes(2);
+      expect(ensured[0]?.promptMode).toBeUndefined();
+      expect(ensured[1]).toMatchObject({
+        promptMode: 'raw',
+        instructions: 'Stay brief.',
+        initialInstructions: [],
+        tools: [],
+      });
+
+      const secondTurn = (await f.conversations.message(runtimeLane(f.sessionId), secondAnswerId))!
+        .turn;
+      f.emit({
+        ...secondTurn,
+        status: 'completed',
+        parts: [{ id: 't2', type: 'text', text: 'Second answer', state: 'done' }],
+      });
+      await settle();
+
+      // Same mode and same instructions stay native without rebuilding.
+      const thirdAnswerId = uuid();
+      await f.host.submitMessage({
+        sessionId: f.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: thirdAnswerId,
+        parts: [{ type: 'text', text: 'Third question' }],
+      });
+      expect(f.conversations.discardConversation).toHaveBeenCalledTimes(1);
+      expect(ensureSpy).toHaveBeenCalledTimes(2);
+      expect(configureSpy).toHaveBeenCalledTimes(1);
+
+      const thirdTurn = (await f.conversations.message(runtimeLane(f.sessionId), thirdAnswerId))!
+        .turn;
+      f.emit({
+        ...thirdTurn,
+        status: 'completed',
+        parts: [{ id: 't3', type: 'text', text: 'Third answer', state: 'done' }],
+      });
+      await settle();
+
+      // Clearing instructions in pure mode rebuilds cleanly instead of emitting a section-removal patch.
+      agentInstructions = '   ';
+      const fourthAnswerId = uuid();
+      await f.host.submitMessage({
+        sessionId: f.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: fourthAnswerId,
+        parts: [{ type: 'text', text: 'Fourth question' }],
+      });
+      expect(f.conversations.discardConversation).toHaveBeenCalledTimes(2);
+      expect(ensureSpy).toHaveBeenCalledTimes(3);
+      expect(configureSpy).toHaveBeenCalledTimes(1);
+      expect(ensured[2]).toMatchObject({
+        promptMode: 'raw',
+        instructions: '',
+      });
+
+      const fourthTurn = (await f.conversations.message(runtimeLane(f.sessionId), fourthAnswerId))!
+        .turn;
+      f.emit({
+        ...fourthTurn,
+        status: 'completed',
+        parts: [{ id: 't4', type: 'text', text: 'Fourth answer', state: 'done' }],
+      });
+      await settle();
+
+      // Switching pure -> standard discovers configured tools once (no double prepareDurableTurn + prepareTurn).
+      resolveTools.mockClear();
+      agentMode = 'standard';
+      await f.host.submitMessage({
+        sessionId: f.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Fifth question' }],
+      });
+      expect(resolveTools).toHaveBeenCalledTimes(1);
+      expect(ensureSpy).toHaveBeenCalledTimes(4);
+      expect(ensured[3]?.promptMode).toBeUndefined();
+    } finally {
+      await f.host.close();
+    }
   });
 });

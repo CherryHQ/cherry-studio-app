@@ -1,14 +1,11 @@
-import { ContentState } from '@cherrystudio/ui/components';
+import { ContentState, WebSurface } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
-import { WebView } from 'react-native-webview';
-import { withUniwind } from 'uniwind';
 
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 
 import { htmlNavigationAction } from '../utils/htmlNavigation';
 
-const HtmlWebView = withUniwind(WebView);
 // All navigation reaches our policy instead of the wrapper opening unknown schemes.
 const ORIGIN_WHITELIST = ['*'];
 const MOBILE_VIEWPORT_SCRIPT = `
@@ -25,12 +22,11 @@ export function FileHtmlBody({ html, onFailure }: { html: string; onFailure: () 
   const { t } = useTranslation();
 
   return (
-    <HtmlWebView
+    <WebSurface
+      surface="document"
       allowFileAccess={false}
       allowFileAccessFromFileURLs={false}
       allowUniversalAccessFromFileURLs={false}
-      className="flex-1 bg-constant-white"
-      containerClassName="flex-1 bg-background"
       contentMode="mobile"
       incognito
       injectedJavaScript={MOBILE_VIEWPORT_SCRIPT}
@@ -50,9 +46,9 @@ export function FileHtmlBody({ html, onFailure }: { html: string; onFailure: () 
       }}
       originWhitelist={ORIGIN_WHITELIST}
       renderLoading={() => (
-        <View className="absolute inset-0 items-center justify-center bg-background p-6">
+        <StateRegion placement="cover" spacing="panel">
           <ContentState.Loading title={t('fileViewer.loading')} />
-        </View>
+        </StateRegion>
       )}
       sharedCookiesEnabled={false}
       source={{ html }}

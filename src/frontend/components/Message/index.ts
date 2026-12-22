@@ -1,8 +1,10 @@
 export { MessageList } from './MessageList';
-export { useMessageListDisclosureToggle } from './list/MessageListDisclosureContext';
+export { useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
+export { MessageBlockContext, type MessageBlockFactory } from './parts/MessageBlockContext';
 export { MessageFailureReportProvider } from './parts/MessageFailureReportContext';
 export { MessageFileRendererProvider } from './parts/MessageFileRendererContext';
 export { MessagePartRenderer } from './parts/MessagePartRenderer';
+export { ScheduledRunReportPart } from './parts/ScheduledRunReportPart';
 export {
   MessageSelectionActionProvider,
   useMessageSelectionAction,
@@ -19,7 +21,10 @@ export {
   type DesktopTaskPipViewModel,
 } from './desktopTaskPip';
 export {
+  DESKTOP_TASK_CARD_STATES,
   DESKTOP_TASK_PIP_STATUS_KEYS,
+  useDesktopAgentAvatarUri,
+  useDesktopAgentAvatarUris,
   useDesktopTaskPipViews,
   useLiveRemoteSessionPreview,
   useRecoveredRemoteDispatch,
@@ -41,3 +46,4 @@ export type {
   MessageListVisibleRowSnapshot,
   MessageRenderer,
 } from './types';
+export { partitionMessageParts } from './parts/partitionMessageParts';

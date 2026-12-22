@@ -1,8 +1,8 @@
 import { ContentState } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams } from 'expo-router';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { ModelRegistryGate } from '@/frontend/components/ModelRegistry';
@@ -34,9 +34,9 @@ export function ProviderModelPage({
     return (
       <>
         <RouteHeader title={title} />
-        <View className="px-6 py-10">
+        <StateRegion spacing="sheet">
           <ContentState.Error title={t('settings.provider.models.management.loadFailed')} />
-        </View>
+        </StateRegion>
       </>
     );
   }
@@ -72,7 +72,7 @@ function LoadedProviderModel({
     return (
       <>
         <RouteHeader title={title} />
-        <View className="px-6 py-10">
+        <StateRegion spacing="sheet">
           {modelQuery.isError || providerQuery.isError ? (
             <ContentState.Error
               title={t('settings.provider.models.management.loadFailed')}
@@ -87,7 +87,7 @@ function LoadedProviderModel({
           ) : (
             <ContentState.Loading title={t('settings.provider.models.loading')} />
           )}
-        </View>
+        </StateRegion>
       </>
     );
   }

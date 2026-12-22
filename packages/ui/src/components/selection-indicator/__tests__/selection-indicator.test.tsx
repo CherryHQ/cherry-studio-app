@@ -11,6 +11,10 @@ jest.mock('react-native-worklets', () => ({
   scheduleOnRN: (callback: () => void) => callback(),
 }));
 
+jest.mock('../../../motion-preferences', () => ({
+  useLiveReducedMotion: () => mockReducedMotion,
+}));
+
 jest.mock('react-native-reanimated', () => {
   const React = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
@@ -20,20 +24,11 @@ jest.mock('react-native-reanimated', () => {
     Easing: { bezier: () => 'bezier' },
     cancelAnimation: jest.fn(),
     useAnimatedStyle: (read: () => object) => read(),
-    useReducedMotion: () => mockReducedMotion,
     useSharedValue: (initial: number) => {
       const value = React.useRef(initial);
       return { get: () => value.current, set: (next: number) => (value.current = next) };
     },
     withSpring: jest.fn((target: number) => target),
-  };
-});
-
-jest.mock('heroui-native/utils', () => {
-  const { twMerge } = require('tailwind-merge');
-
-  return {
-    cn: (...values: unknown[]) => twMerge(values.filter(Boolean).join(' ')),
   };
 });
 

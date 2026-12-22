@@ -1,5 +1,9 @@
 import type { Api, AssistantMessage, JsonValue, Model } from '@earendil-works/pi-ai';
-import type { EntryRecord, SubmissionRecord } from '@earendil-works/pi-durable';
+import {
+  ToolResultEntry,
+  type EntryRecord,
+  type SubmissionRecord,
+} from '@earendil-works/pi-durable';
 
 import { normalizeAiError } from '@/backend/ai/normalizeAiError';
 import type { AiFailureReason } from '@/shared/contracts/aiFailure';
@@ -10,6 +14,8 @@ import { toAgentErrorView, toAgentMessagePart } from '../../../host/runtimeProje
 import { DURABLE_IMAGE_TOOL_NAME } from '../../durableTypes';
 import { RuntimeJsonValueSchema } from '../../runtimeSchemas';
 import type { RuntimeError } from '../../types';
+import { PiCodemodeArtifactsEntry } from '../piCodemodeFiles';
+import { PiCodemodeMcpResultEntry } from '../piCodemodeResults';
 import {
   failedPiToolGroups,
   PiConfigurationSchema,
@@ -18,6 +24,7 @@ import {
   projectPiTurn,
   readPiSubmission,
   serializePiConfiguration,
+  withPiContinuationUsage,
 } from '../piDurableProjection';
 import { piDurableSetupError } from '../piDurableStream';
 import { piModelTerminalErrorAttributes } from '../piModelDiagnostics';
@@ -50,6 +57,19 @@ test('older configurations remain readable and current replaceable instructions 
   expect(
     PiConfigurationSchema.parse(JSON.parse(JSON.stringify(current))).initialInstructions,
   ).toEqual(current.initialInstructions);
+});
+
+test('preserves raw promptMode in stored durable configuration', () => {
+  const raw = PiConfigurationSchema.parse({
+    version: 2,
+    promptMode: 'raw',
+    model: { providerId: 'p', modelId: 'm' },
+    instructions: '',
+    options: {},
+    tools: [],
+  });
+  expect(raw.promptMode).toBe('raw');
+  expect(PiConfigurationSchema.parse(JSON.parse(JSON.stringify(raw)))).toEqual(raw);
 });
 
 test.each(['standard', 'minimal'] as const)(
@@ -185,6 +205,713 @@ describe('Pi turn projection', () => {
       });
       expect(message.stopReason).toBe('stop');
     }
+  });
+
+  test('reports output_length_limit instead of parse error when reasoning exhausts max output tokens', () => {
+    const message: AssistantMessage = {
+      ...call('', 2_000),
+      content: [{ type: 'thinking', thinking: '', thinkingSignature: 'encrypted-reasoning' }],
+      stopReason: 'length',
+      rawStopReason: 'incomplete.max_output_tokens',
+    };
+    const turn = projectTerminal(message);
+    expect(turn).toMatchObject({ status: 'failed', hasAssistant: true });
+    expect(toAgentErrorView(turn.error!)).toMatchObject({
+      code: 'EXECUTION_FAILED',
+      retryable: true,
+      failure: {
+        reasonCode: 'unknown',
+        source: { layer: 'provider', code: 'output_length_limit' },
+        context: {
+          providerId: 'provider',
+          modelId: 'model',
+          finishReason: 'incomplete.max_output_tokens',
+        },
+      },
+    });
+  });
+
+  test('fails with output_length_limit instead of completing blank when final step after tool calls hits length', () => {
+    const turn = projectPiTurn({
+      lane: { sessionId: 'session', slot: 0 },
+      metadata,
+      record: { id: 1, type: 'input', status: 'done', entry: 1, answer: 4 } as SubmissionRecord,
+      entries: [
+        { id: 2, conversationId: 1, kind: 'pi.assistant', model: [call('hello', 2_000)] },
+        {
+          id: 3,
+          conversationId: 1,
+          kind: ToolResultEntry.kind,
+          data: { diagnostics: [] },
+          model: [
+            {
+              role: 'toolResult',
+              toolCallId: 'call',
+              toolName: 'write_file',
+              content: [{ type: 'text', text: 'saved' }],
+              isError: false,
+              timestamp: 2_100,
+            },
+          ],
+        },
+        {
+          id: 4,
+          conversationId: 1,
+          kind: 'pi.assistant',
+          model: [
+            {
+              ...call('', 2_200),
+              content: [{ type: 'thinking', thinking: 'Summarizing results' }],
+              stopReason: 'length',
+              rawStopReason: 'max_tokens',
+            },
+          ],
+        },
+      ] as unknown as EntryRecord[],
+    });
+    expect(turn).toMatchObject({
+      status: 'failed',
+      hasAssistant: true,
+      error: {
+        code: 'output_length_limit',
+        retryable: true,
+        origin: 'provider',
+        context: { providerId: 'provider', modelId: 'model', finishReason: 'max_tokens' },
+      },
+    });
+    expect(turn.parts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'tool', state: 'output-available' }),
+        expect.objectContaining({ type: 'reasoning', text: 'Summarizing results' }),
+      ]),
+    );
+  });
+
+  test('keeps a truncated reply completed when the final assistant message contains visible text', () => {
+    const turn = projectTerminal({
+      ...call('', 2_000),
+      content: [
+        { type: 'thinking', thinking: 'Planned answer' },
+        { type: 'text', text: 'Partial answer before hitting the token limit' },
+      ],
+      stopReason: 'length',
+      rawStopReason: 'incomplete.max_output_tokens',
+    });
+    expect(turn).toMatchObject({ status: 'completed', error: null });
+
+    const withInvisibleTrailingThinking = projectTerminal({
+      ...call('', 2_000),
+      content: [
+        { type: 'text', text: 'Partial answer before empty signature' },
+        { type: 'thinking', thinking: '', thinkingSignature: 'encrypted-tail' },
+      ],
+      stopReason: 'length',
+    });
+    expect(withInvisibleTrailingThinking).toMatchObject({ status: 'completed', error: null });
+  });
+
+  test('fails with output_length_limit when length truncation leaves only empty content or pre-process text', () => {
+    const emptyLength = projectTerminal({
+      ...call('', 2_000),
+      content: [],
+      stopReason: 'length',
+      rawStopReason: 'max_tokens',
+    });
+    expect(emptyLength).toMatchObject({
+      status: 'failed',
+      error: {
+        code: 'output_length_limit',
+        origin: 'provider',
+        context: { finishReason: 'max_tokens' },
+      },
+    });
+
+    const textBeforeTruncatedTool = projectTerminal({
+      ...call('', 2_000),
+      content: [
+        { type: 'text', text: 'Let me search for that first.' },
+        { type: 'toolCall', id: 'call-1', name: 'write_file', arguments: {} },
+      ],
+      stopReason: 'length',
+    });
+    expect(textBeforeTruncatedTool).toMatchObject({
+      status: 'failed',
+      error: { code: 'output_length_limit', retryable: true },
+    });
+    expect(textBeforeTruncatedTool.parts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'text', text: 'Let me search for that first.' }),
+        expect.objectContaining({ type: 'tool', state: 'interrupted' }),
+      ]),
+    );
+    const hostProjected = projectDurableHostTurn({
+      ...textBeforeTruncatedTool,
+      metadata: {
+        userParts: [],
+        referencedFileEntryIds: [],
+        hasHistoryBeforeActiveTurn: false,
+        inferenceSnapshot: {
+          version: 1,
+          model: {
+            uniqueModelId: 'provider::model',
+            providerId: 'provider',
+            modelId: 'model',
+            name: 'Model',
+          },
+          tools: [],
+          parameters: {},
+        },
+      },
+    });
+    expect(hostProjected.assistant?.status).toBe('error');
+    expect(hostProjected.assistant?.parts.at(-1)).toMatchObject({
+      type: 'data-error',
+      data: {
+        code: 'EXECUTION_FAILED',
+        retryable: true,
+        failure: {
+          source: { layer: 'provider', code: 'output_length_limit' },
+        },
+      },
+    });
+
+    const textBeforeVisibleThinking = projectTerminal({
+      ...call('', 2_000),
+      content: [
+        { type: 'text', text: 'Initial note' },
+        { type: 'thinking', thinking: 'Reconsidering the response...' },
+      ],
+      stopReason: 'length',
+    });
+    expect(textBeforeVisibleThinking).toMatchObject({
+      status: 'failed',
+      error: { code: 'output_length_limit', retryable: true },
+    });
+  });
+
+  test('checks only the final continuation segment after pause_turn for trailing answer text', () => {
+    const base = call('', 2_000);
+    const emptyContinuation = withPiContinuationUsage(
+      {
+        ...base,
+        api: 'anthropic-messages',
+        content: [{ type: 'text', text: 'Searching. ' }],
+        stopReason: 'length',
+        rawStopReason: 'max_tokens',
+      },
+      base.usage,
+      1,
+    );
+    const failedTurn = projectTerminal(emptyContinuation);
+    expect(failedTurn).toMatchObject({
+      status: 'failed',
+      error: { code: 'output_length_limit', retryable: true },
+    });
+    expect(failedTurn.parts).toEqual(
+      expect.arrayContaining([expect.objectContaining({ type: 'text', text: 'Searching. ' })]),
+    );
+
+    const populatedContinuation = withPiContinuationUsage(
+      {
+        ...base,
+        api: 'anthropic-messages',
+        content: [
+          { type: 'text', text: 'Searching. ' },
+          { type: 'text', text: 'Here is the partial summary.' },
+        ],
+        stopReason: 'length',
+        rawStopReason: 'max_tokens',
+      },
+      base.usage,
+      1,
+    );
+    expect(projectTerminal(populatedContinuation)).toMatchObject({
+      status: 'completed',
+      error: null,
+    });
+  });
+
+  test('keeps Code Mode artifact receipt IDs and order stable across nested results and settled tool output', () => {
+    const firstArtifact = {
+      ref: { kind: 'managed-file' as const, fileEntryId: 'file-1' },
+      name: 'draft.csv',
+      mediaType: 'text/csv',
+      kind: 'created' as const,
+    };
+    const updatedFirstArtifact = {
+      ...firstArtifact,
+      name: 'report.csv',
+    };
+    const secondArtifact = {
+      ref: { kind: 'managed-file' as const, fileEntryId: 'file-2' },
+      name: 'chart.png',
+      mediaType: 'image/png',
+      kind: 'created' as const,
+    };
+    const callMessage: AssistantMessage = {
+      ...call('', 2_000),
+      content: [
+        {
+          type: 'toolCall',
+          id: 'call-codemode',
+          name: 'codemode',
+          arguments: { code: 'return 1;' },
+        },
+      ],
+    };
+    const toolCallEntry = {
+      id: 2,
+      conversationId: 1,
+      kind: 'pi.assistant',
+      model: [callMessage],
+    } as unknown as EntryRecord;
+    const receiptEntry = {
+      id: 3,
+      conversationId: 1,
+      kind: PiCodemodeArtifactsEntry.kind,
+      data: {
+        callId: 'call-codemode',
+        artifacts: [firstArtifact],
+      },
+    } as unknown as EntryRecord;
+    const mcpEntry = {
+      id: 4,
+      conversationId: 1,
+      kind: PiCodemodeMcpResultEntry.kind,
+      data: {
+        parentCallId: 'call-codemode',
+        callId: 'call-mcp-1',
+        ref: { source: 'mcp', serverId: 'srv', rawToolName: 'lookup' },
+        providerName: 'mcp_lookup',
+        displayName: 'lookup',
+        input: { query: 'sales' },
+        output: { value: { ok: true }, artifacts: [] },
+      },
+    } as unknown as EntryRecord;
+    const toolResultEntry = {
+      id: 5,
+      conversationId: 1,
+      kind: ToolResultEntry.kind,
+      data: { diagnostics: [] },
+      model: [
+        {
+          role: 'toolResult',
+          toolCallId: 'call-codemode',
+          toolName: 'codemode',
+          content: [{ type: 'text', text: 'done' }],
+          details: {
+            kind: 'cherry.tool-result',
+            ref: { source: 'builtin', capabilityId: 'run_js' },
+            providerName: 'codemode',
+            displayName: 'Run JS',
+            output: {
+              value: { output: 'done' },
+              artifacts: [updatedFirstArtifact, secondArtifact],
+            },
+          },
+          isError: false,
+          timestamp: 2_500,
+        },
+      ],
+    } as unknown as EntryRecord;
+    const finalAssistantEntry = {
+      id: 6,
+      conversationId: 1,
+      kind: 'pi.assistant',
+      model: [
+        {
+          ...call('', 3_000),
+          content: [{ type: 'text', text: 'Finished generating files.' }],
+          stopReason: 'stop',
+        },
+      ],
+    } as unknown as EntryRecord;
+
+    const project = (entries: EntryRecord[], active: boolean, partial?: AssistantMessage) =>
+      projectPiTurn({
+        lane: { sessionId: 'session', slot: 0 },
+        metadata,
+        active,
+        partial,
+        record: {
+          id: 1,
+          type: 'input',
+          status: active ? 'placed' : 'done',
+          entry: 1,
+          ...(active ? {} : { answer: 6 }),
+        } as SubmissionRecord,
+        entries,
+      });
+
+    const whileRunning = project([toolCallEntry, receiptEntry], true);
+    expect(whileRunning.parts.map((part) => [part.id, part.type])).toEqual([
+      ['pi:2:block:0', 'tool'],
+      ['pi:3:artifact:file-1', 'file'],
+    ]);
+
+    const afterMcp = project([toolCallEntry, receiptEntry, mcpEntry], true);
+    expect(afterMcp.parts.map((part) => [part.id, part.type])).toEqual([
+      ['pi:2:block:0', 'tool'],
+      ['pi:3:artifact:file-1', 'file'],
+      ['pi:4:mcp-result', 'tool'],
+    ]);
+
+    const afterToolResult = project(
+      [toolCallEntry, receiptEntry, mcpEntry, toolResultEntry],
+      true,
+      {
+        ...call('', 2_800),
+        content: [{ type: 'text', text: 'Finished' }],
+        stopReason: 'stop',
+      },
+    );
+    expect(afterToolResult.parts.map((part) => [part.id, part.type])).toEqual([
+      ['pi:2:block:0', 'tool'],
+      ['pi:3:artifact:file-1', 'file'],
+      ['pi:4:mcp-result', 'tool'],
+      ['pi:5:artifact:file-2', 'file'],
+      ['pi:live:1:block:0', 'text'],
+    ]);
+    expect(afterToolResult.parts[1]).toMatchObject({
+      id: 'pi:3:artifact:file-1',
+      type: 'file',
+      name: 'report.csv',
+      mediaType: 'text/csv',
+    });
+
+    const completed = project(
+      [toolCallEntry, receiptEntry, mcpEntry, toolResultEntry, finalAssistantEntry],
+      false,
+    );
+    expect(completed.parts.map((part) => [part.id, part.type])).toEqual([
+      ['pi:2:block:0', 'tool'],
+      ['pi:3:artifact:file-1', 'file'],
+      ['pi:4:mcp-result', 'tool'],
+      ['pi:5:artifact:file-2', 'file'],
+      ['pi:6:block:0', 'text'],
+    ]);
+  });
+
+  test('deduplicates repeated receipts, tool-result-first receipts, and cross-call file artifacts', () => {
+    const artifact = {
+      ref: { kind: 'managed-file' as const, fileEntryId: 'file-shared' },
+      name: 'v1.txt',
+      mediaType: 'text/plain',
+      kind: 'created' as const,
+    };
+    const callMessage: AssistantMessage = {
+      ...call('', 2_000),
+      content: [
+        { type: 'toolCall', id: 'call-1', name: 'codemode', arguments: { code: '1' } },
+        { type: 'toolCall', id: 'call-2', name: 'write_file', arguments: { filename: 'v1.txt' } },
+      ],
+    };
+    const entries: EntryRecord[] = [
+      { id: 2, conversationId: 1, kind: 'pi.assistant', model: [callMessage] },
+      {
+        id: 3,
+        conversationId: 1,
+        kind: ToolResultEntry.kind,
+        data: { diagnostics: [] },
+        model: [
+          {
+            role: 'toolResult',
+            toolCallId: 'call-1',
+            toolName: 'codemode',
+            content: [{ type: 'text', text: 'ok' }],
+            details: {
+              kind: 'cherry.tool-result',
+              ref: { source: 'builtin', capabilityId: 'run_js' },
+              providerName: 'codemode',
+              displayName: 'Run JS',
+              output: { value: { output: 'ok' }, artifacts: [artifact] },
+            },
+            isError: false,
+            timestamp: 2_100,
+          },
+        ],
+      },
+      {
+        id: 4,
+        conversationId: 1,
+        kind: PiCodemodeArtifactsEntry.kind,
+        data: {
+          callId: 'call-1',
+          artifacts: [
+            { ...artifact, name: 'v2.txt' },
+            { ...artifact, name: 'v3.txt' },
+          ],
+        },
+      },
+      {
+        id: 5,
+        conversationId: 1,
+        kind: ToolResultEntry.kind,
+        data: { diagnostics: [] },
+        model: [
+          {
+            role: 'toolResult',
+            toolCallId: 'call-2',
+            toolName: 'write_file',
+            content: [{ type: 'text', text: 'written' }],
+            details: {
+              kind: 'cherry.tool-result',
+              ref: { source: 'builtin', capabilityId: 'write_file' },
+              providerName: 'write_file',
+              displayName: 'Write file',
+              output: {
+                value: { ok: true },
+                artifacts: [{ ...artifact, name: 'final.txt', mediaType: 'text/markdown' }],
+              },
+            },
+            isError: false,
+            timestamp: 2_200,
+          },
+        ],
+      },
+    ] as unknown as EntryRecord[];
+
+    const turn = projectPiTurn({
+      lane: { sessionId: 'session', slot: 0 },
+      metadata,
+      active: true,
+      record: { id: 1, type: 'input', status: 'placed', entry: 1 } as SubmissionRecord,
+      entries,
+    });
+
+    const fileParts = turn.parts.filter((part) => part.type === 'file');
+    expect(fileParts).toEqual([
+      {
+        id: 'pi:3:artifact:file-shared',
+        type: 'file',
+        ref: artifact.ref,
+        name: 'final.txt',
+        mediaType: 'text/markdown',
+        purpose: 'artifact',
+      },
+    ]);
+  });
+
+  test.each(['', '   ', null, undefined, 123])(
+    'normalizes an empty or non-string provider tool call name %j so host projection stays valid',
+    (invalidName) => {
+      const hostMetadata = piSubmissionMetadata(
+        {
+          requestId: 'request-empty-tool',
+          turnId: 'turn-empty-tool',
+          userMessageId: 'user-1',
+          assistantMessageId: 'assistant-1',
+          createdAt: 1_000,
+          input: [{ type: 'text', text: 'Question' }],
+          metadata: {
+            userParts: [{ id: 'part-1', type: 'text', text: 'Question', state: 'done' }],
+            inferenceSnapshot: {
+              version: 1,
+              model: {
+                uniqueModelId: 'provider::model',
+                providerId: 'provider',
+                modelId: 'model',
+                name: 'Model',
+              },
+              parameters: {},
+              tools: [],
+            },
+            referencedFileEntryIds: [],
+            hasHistoryBeforeActiveTurn: false,
+          },
+        },
+        [],
+      );
+      const turn = projectTerminal(
+        {
+          ...call('', 2_000),
+          content: [
+            {
+              type: 'toolCall',
+              id: 'call-empty',
+              name: invalidName as unknown as string,
+              arguments: null as never,
+            },
+          ],
+          stopReason: 'toolUse',
+        },
+        { metadata: hostMetadata },
+      );
+      expect(turn.parts).toEqual([
+        expect.objectContaining({
+          type: 'tool',
+          toolRef: { source: 'meta', name: 'unknown_tool' },
+          providerName: 'unknown_tool',
+          displayName: 'unknown_tool',
+        }),
+      ]);
+      const projected = projectDurableHostTurn(turn);
+      expect(projected.assistant?.parts[0]).toMatchObject({
+        type: 'dynamic-tool',
+        toolRef: { source: 'meta', name: 'unknown_tool' },
+        toolName: 'unknown_tool',
+      });
+    },
+  );
+
+  test('correlates numeric toolCallId between call and result instead of marking the tool interrupted', () => {
+    const hostMetadata = piSubmissionMetadata(
+      {
+        requestId: 'request-numeric-id',
+        turnId: 'turn-numeric-id',
+        userMessageId: 'user-1',
+        assistantMessageId: 'assistant-1',
+        createdAt: 1_000,
+        input: [{ type: 'text', text: 'Question' }],
+        metadata: {
+          userParts: [{ id: 'part-1', type: 'text', text: 'Question', state: 'done' }],
+          inferenceSnapshot: {
+            version: 1,
+            model: {
+              uniqueModelId: 'provider::model',
+              providerId: 'provider',
+              modelId: 'model',
+              name: 'Model',
+            },
+            parameters: {},
+            tools: [],
+          },
+          referencedFileEntryIds: [],
+          hasHistoryBeforeActiveTurn: false,
+        },
+      },
+      [{ ...writeFile, execute: async () => ({ value: { ok: true }, artifacts: [] }) }],
+    );
+    const numericId = 123 as unknown as string;
+    const turn = projectPiTurn({
+      lane: { sessionId: 'session-1', slot: 0 },
+      metadata: hostMetadata,
+      record: { id: 1, type: 'input', status: 'done', entry: 1, answer: 4 } as SubmissionRecord,
+      entries: [
+        {
+          id: 2,
+          conversationId: 1,
+          kind: 'pi.assistant',
+          model: [
+            {
+              ...call('', 2_000),
+              content: [{ type: 'toolCall', id: numericId, name: 'write_file', arguments: {} }],
+              stopReason: 'toolUse',
+            },
+          ],
+        },
+        {
+          id: 3,
+          conversationId: 1,
+          kind: 'pi.tool-result',
+          data: { diagnostics: [] },
+          model: [
+            {
+              role: 'toolResult',
+              toolCallId: numericId,
+              toolName: 'write_file',
+              content: [{ type: 'text', text: 'file written' }],
+              isError: false,
+              timestamp: 2_500,
+              durationMs: 500,
+            },
+          ],
+        },
+        {
+          id: 4,
+          conversationId: 1,
+          kind: 'pi.assistant',
+          model: [call('Done', 3_000)],
+        },
+      ] as unknown as EntryRecord[],
+    });
+    expect(turn.parts[0]).toMatchObject({
+      type: 'tool',
+      toolCallId: '123',
+      state: 'output-available',
+    });
+    expect(turn.timing?.tools).toEqual([
+      expect.objectContaining({ toolCallId: '123', toolName: 'write_file' }),
+    ]);
+    const projected = projectDurableHostTurn(turn);
+    expect(projected.assistant?.parts[0]).toMatchObject({
+      type: 'dynamic-tool',
+      toolCallId: '123',
+      state: 'output-available',
+    });
+  });
+
+  test('omits optional tool timing when provider returns an empty toolCallId so host projection succeeds', () => {
+    const hostMetadata = piSubmissionMetadata(
+      {
+        requestId: 'request-empty-id',
+        turnId: 'turn-empty-id',
+        userMessageId: 'user-1',
+        assistantMessageId: 'assistant-1',
+        createdAt: 1_000,
+        input: [{ type: 'text', text: 'Question' }],
+        metadata: {
+          userParts: [{ id: 'part-1', type: 'text', text: 'Question', state: 'done' }],
+          inferenceSnapshot: {
+            version: 1,
+            model: {
+              uniqueModelId: 'provider::model',
+              providerId: 'provider',
+              modelId: 'model',
+              name: 'Model',
+            },
+            parameters: {},
+            tools: [],
+          },
+          referencedFileEntryIds: [],
+          hasHistoryBeforeActiveTurn: false,
+        },
+      },
+      [{ ...writeFile, execute: async () => ({ value: { ok: true }, artifacts: [] }) }],
+    );
+    const turn = projectPiTurn({
+      lane: { sessionId: 'session', slot: 0 },
+      metadata: hostMetadata,
+      record: { id: 1, type: 'input', status: 'done', entry: 1, answer: 3 } as SubmissionRecord,
+      entries: [
+        {
+          id: 2,
+          conversationId: 1,
+          kind: 'pi.assistant',
+          model: [
+            {
+              ...call('', 2_000),
+              content: [{ type: 'toolCall', id: '', name: 'write_file', arguments: {} }],
+              stopReason: 'toolUse',
+            },
+          ],
+        },
+        {
+          id: 3,
+          conversationId: 1,
+          kind: 'pi.tool-result',
+          data: { diagnostics: [] },
+          model: [
+            {
+              role: 'toolResult',
+              toolCallId: '',
+              toolName: 'write_file',
+              content: [{ type: 'text', text: 'saved' }],
+              isError: false,
+              timestamp: 2_100,
+              durationMs: 100,
+            },
+          ],
+        },
+      ] as unknown as EntryRecord[],
+    });
+    const projected = projectDurableHostTurn(turn);
+    expect(projected.assistant?.parts[0]).toMatchObject({
+      type: 'dynamic-tool',
+      toolCallId: '',
+      state: 'output-available',
+    });
+    expect(projected.assistant?.stats?.runtimeTiming?.spans).toEqual([]);
   });
 
   test('keeps coalesced input placeholders without an answer entry completed', () => {

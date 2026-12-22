@@ -1,7 +1,7 @@
-import { Button, Dialog } from '@cherrystudio/ui/components';
+import { Button, Dialog, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { createContext, type PropsWithChildren, use, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
 
 import { useComposerActions, useComposerMeta } from '@/frontend/components/Composer';
 import type { ComposerAttachmentReady } from '@/frontend/components/Composer/utils/composerAttachments';
@@ -81,22 +81,20 @@ export function McpAppContextNotice() {
         {t('mcp.apps.context')}
       </Button>
       <Dialog open={reviewing} onOpenChange={setReviewing} title={t('mcp.apps.contextTitle')}>
-        <ScrollView className="max-h-96" contentContainerClassName="gap-4">
+        <Dialog.Body gap="group">
           {entries.map((entry) => (
-            <View className="gap-2" key={entry.key}>
-              <Text className="text-base font-semibold text-foreground">{entry.title}</Text>
-              <Text className="text-sm text-foreground" selectable>
-                {entry.text}
-              </Text>
+            <ContentStack gap="compact" key={entry.key}>
+              <Typography.Body emphasis="strong">{entry.title}</Typography.Body>
+              <Typography.Compact selectable>{entry.text}</Typography.Compact>
               <Button
                 variant="secondary"
                 onPress={() => actions.updateContext(entry.key, entry.title, '')}
               >
                 {t('mcp.apps.removeContext')}
               </Button>
-            </View>
+            </ContentStack>
           ))}
-        </ScrollView>
+        </Dialog.Body>
         <Button onPress={() => setReviewing(false)}>{t('common.ok')}</Button>
       </Dialog>
     </>

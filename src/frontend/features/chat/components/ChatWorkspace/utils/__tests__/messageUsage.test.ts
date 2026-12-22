@@ -4,6 +4,7 @@ import { formatAiUsageCost } from '@/frontend/utils/aiUsage';
 import type { AiUsageRecordEntry } from '@/shared/data/types/aiUsageRecord';
 
 import {
+  buildMessageUsageSummaryDisplay,
   formatReplyDuration,
   getMessageDurationMs,
   getMessageTokenUsage,
@@ -270,5 +271,70 @@ describe('messageUsage', () => {
     expect(formatReplyDuration(3_599_500, 'en-US', enT)).toBe('1h');
     expect(formatReplyDuration(3_900_000, 'en-US', enT)).toBe('1h 5m');
     expect(formatReplyDuration(3_900_000, 'zh-CN', zhT)).toBe('1小时5分');
+  });
+
+  test('builds progressive single-line usage candidates while preserving full spoken labels', () => {
+    const zhT = ((key: string, params?: Record<string, string>) => {
+      switch (key) {
+        case 'chat.messageUsage.tokensValue':
+          return `${params?.value} Tokens`;
+        case 'chat.messageUsage.durationSeconds':
+          return `${params?.seconds}秒`;
+        case 'chat.messageUsage.durationMinutesSeconds':
+          return `${params?.minutes}分${params?.seconds}秒`;
+        case 'chat.messageUsage.title':
+          return '消息用量详情';
+        default:
+          return key;
+      }
+    }) as unknown as TFunction;
+
+    expect(
+      buildMessageUsageSummaryDisplay({
+        totalTokens: 27_300,
+        durationMs: 92_000,
+        locale: 'zh-CN',
+        t: zhT,
+      }),
+    ).toEqual({
+      accessibilityLabel: '27.3k Tokens · 1分32秒',
+      candidates: ['27.3k · 1分32秒', '27.3k Tokens', '27.3k'],
+    });
+
+    expect(
+      buildMessageUsageSummaryDisplay({
+        totalTokens: 0,
+        durationMs: undefined,
+        locale: 'zh-CN',
+        t: zhT,
+      }),
+    ).toEqual({
+      accessibilityLabel: '0 Tokens',
+      candidates: ['0 Tokens', '0'],
+    });
+
+    expect(
+      buildMessageUsageSummaryDisplay({
+        totalTokens: undefined,
+        durationMs: 7_400,
+        locale: 'zh-CN',
+        t: zhT,
+      }),
+    ).toEqual({
+      accessibilityLabel: '7.4秒',
+      candidates: ['7.4秒'],
+    });
+
+    expect(
+      buildMessageUsageSummaryDisplay({
+        totalTokens: undefined,
+        durationMs: undefined,
+        locale: 'zh-CN',
+        t: zhT,
+      }),
+    ).toEqual({
+      accessibilityLabel: '消息用量详情',
+      candidates: [],
+    });
   });
 });

@@ -1,12 +1,4 @@
-/**
- * Presentation-free core of the painting-generation error type.
- *
- * Lives in `@shared` so it can be thrown from main-process image transports
- * AND constructed/normalized in the renderer. The i18n translation and
- * toast/modal presentation helpers stay renderer-side in
- * `@renderer/aiCore/errors/paintingGenerateError`, which re-exports this core.
- */
-
+/** Image transport errors raised by the AI runtime provider adapters. */
 export type PaintingGenerateErrorCode =
   | 'PROVIDER_DISABLED'
   | 'PROMPT_REQUIRED'

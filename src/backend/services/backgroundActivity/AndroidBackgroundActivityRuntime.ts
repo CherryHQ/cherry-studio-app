@@ -15,6 +15,7 @@ import type {
   KeepAliveSource,
 } from '@/backend/services/keepAlive/KeepAliveCoordinator';
 import { KeepAliveInterruptionError } from '@/backend/services/keepAlive/KeepAliveInterruptionError';
+import { devicePermissions } from '@/backend/services/permissions';
 import type { BackgroundReplyActivityProps } from '@/shared/backgroundActivity/chatReply';
 import type { PaintingActivityProps } from '@/shared/backgroundActivity/painting';
 import { parseBackgroundTaskUrl } from '@/shared/backgroundActivity/taskLink';
@@ -59,7 +60,6 @@ type ActivityRecord = {
   terminalAlertDelivered?: boolean;
 };
 type LeaseRecord = { onInterrupt?: (reason: Error) => void | Promise<void> };
-type Notifications = typeof import('expo-notifications');
 type ServiceContent = {
   notificationId: number;
   taskOngoing: boolean;
@@ -86,7 +86,6 @@ export class AndroidBackgroundActivityRuntime
   private connections: ConnectionNotificationRecord[] = [];
   private readonly leases = new Set<LeaseRecord>();
   private background?: typeof BackgroundService;
-  private notifications?: Notifications;
   private backgroundStartedAt?: number;
   private backgroundLimitReached = false;
   private deadlineTimer?: ReturnType<typeof setTimeout>;
@@ -195,10 +194,7 @@ export class AndroidBackgroundActivityRuntime
     const { default: background } =
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- lazy native-module load
       require('react-native-background-actions') as typeof import('react-native-background-actions');
-    // eslint-disable-next-line @typescript-eslint/no-require-imports -- lazy native-module load
-    const notifications = require('expo-notifications') as Notifications;
     this.background = background;
-    this.notifications = notifications;
     this.native = getSystemIntegration();
     const handleProtectionChanged = () => this.publishStatus();
     background.on('protectionChanged', handleProtectionChanged);
@@ -236,7 +232,6 @@ export class AndroidBackgroundActivityRuntime
     }
     // Retire global registrations so a cancelled or stopped instance cannot touch a replacement's native service.
     this.background = undefined;
-    this.notifications = undefined;
     this.native = undefined;
   }
 
@@ -440,15 +435,10 @@ export class AndroidBackgroundActivityRuntime
       // The permission sheet must not race admission or depend on its success.
       if (!this.disposed && !this.permissionRequested && AppState.currentState === 'active') {
         this.permissionRequested = true;
-        void this.notifications
-          ?.getPermissionsAsync()
-          .then((permission) => {
-            if (this.disposed || permission.status !== 'undetermined') return;
-            if (AppState.currentState !== 'active') {
-              this.permissionRequested = false;
-              return;
-            }
-            return this.notifications?.requestPermissionsAsync();
+        void devicePermissions
+          .requestNotificationPermissionIfUndetermined(() => !this.disposed && this.leases.size > 0)
+          .then((result) => {
+            if (result === 'deferred') this.permissionRequested = false;
           })
           .catch((error: unknown) => {
             this.permissionRequested = false;

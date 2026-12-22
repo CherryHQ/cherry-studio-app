@@ -5,8 +5,6 @@ export const MODEL_SETTING_KINDS = ['default', 'translate', 'painting', 'naming'
 
 export type ModelSettingKind = (typeof MODEL_SETTING_KINDS)[number];
 
-export type ModelSettingSelectionState = Record<ModelSettingKind, UniqueModelId | null>;
-
 export const MODEL_SETTING_PREFERENCE_KEYS = {
   default: 'agent.default_model_id',
   naming: 'agent.session_naming.model_id',

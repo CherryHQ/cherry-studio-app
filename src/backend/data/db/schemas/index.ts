@@ -76,7 +76,12 @@ export type {
   UserProviderRow,
 } from './userProvider';
 
-export { appStateTable, ENTERPRISE_SYNC_STATE_KEY } from './appState';
+export {
+  appStateTable,
+  ENTERPRISE_SYNC_STATE_KEY,
+  INITIAL_AGENT_RETIRED_KEY,
+  LOCAL_AGENT_SEEDED_KEY,
+} from './appState';
 export type { AppStateRow, InsertAppStateRow } from './appState';
 export { fileEntryTable } from './file';
 export type { FileEntryRow, InsertFileEntryRow } from './file';

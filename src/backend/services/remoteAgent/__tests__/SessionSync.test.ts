@@ -245,13 +245,23 @@ it('presents streamed text at most once per interval and structural changes at o
     }
     expect(test.sync.current?.parts.p).toMatchObject({ content: { text: 'aaaaa' } });
     expect(presented()).toBe(initial);
-    jest.advanceTimersByTime(100);
+    jest.advanceTimersByTime(0);
     await settle();
     expect(presented()).toBe(initial + 1);
     expect(test.publish.mock.calls.at(-1)).toMatchObject([
       { parts: { p: { content: { text: 'aaaaa' } } } },
       true,
     ]);
+    test.notify(append(6));
+    await settle();
+    jest.advanceTimersByTime(31);
+    await settle();
+    expect(presented()).toBe(initial + 1);
+    jest.advanceTimersByTime(1);
+    await settle();
+    expect(presented()).toBe(initial + 2);
+    test.notify(append(7));
+    await settle();
     test.notify({
       method: 'agent.events',
       params: {
@@ -260,7 +270,7 @@ it('presents streamed text at most once per interval and structural changes at o
         subscriptionId: 'sub-1',
         events: [
           {
-            seq: '6',
+            seq: '8',
             kind: 'message.updated',
             payload: {
               baseRevision: '1',
@@ -277,7 +287,13 @@ it('presents streamed text at most once per interval and structural changes at o
       },
     });
     await settle();
-    expect(presented()).toBe(initial + 2);
+    expect(presented()).toBe(initial + 3);
+    expect(test.publish.mock.calls.at(-1)![0].parts.p).toMatchObject({
+      content: { text: 'aaaaaaa' },
+    });
+    jest.advanceTimersByTime(100);
+    await settle();
+    expect(presented()).toBe(initial + 3);
     expect(test.publish.mock.calls.at(-1)![0].messages.m).toMatchObject({ status: 'success' });
     test.sync.stop();
     await test.sync.drain();

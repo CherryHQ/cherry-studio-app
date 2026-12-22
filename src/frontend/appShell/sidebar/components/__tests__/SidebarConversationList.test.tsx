@@ -1,3 +1,4 @@
+import type { RenderDrawerViewport } from '@cherrystudio/ui/components';
 import { Fragment, type ReactNode, useLayoutEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -14,7 +15,6 @@ import type {
   useSidebarSelection,
   useSidebarSelectionSnapshot,
 } from '../../SidebarSelectionProvider';
-import type { RenderSidebarViewport } from '../SidebarBranchScrollView';
 import { ConversationDestinationList, SidebarConversationList } from '../SidebarConversationList';
 
 const mockAgent: AgentSummary = {
@@ -76,6 +76,8 @@ jest.mock('@/frontend/appShell/conversation', () => {
   } = jest.requireActual<typeof import('react')>('react');
   const ScopeContext = createContext<ConversationSource | null>(null);
   return {
+    isReplyingListStatus: jest.requireActual('@/frontend/appShell/conversation/contracts')
+      .isReplyingListStatus,
     ConversationSourceScope: ({
       value,
       children,
@@ -164,6 +166,7 @@ jest.mock('@/frontend/data/hooks', () => ({
 jest.mock('uniwind', () => ({
   useResolveClassNames: () => ({}),
   useUniwind: () => ({ theme: 'light' }),
+  useCSSVariable: (tokens: string[]) => tokens.map(() => 'currentColor'),
 }));
 jest.mock('../../hooks/useSidebarPresence', () => ({
   useSidebarPresence: () => mockSidebarPresence,
@@ -175,15 +178,17 @@ jest.mock('../../context', () => ({
     startNewConversation: mockStartNewConversation,
   }),
 }));
-jest.mock('@/frontend/components/Avatar', () => ({ AgentAvatar: () => null }));
+const mockAgentAvatarRender = jest.fn();
+jest.mock('@/frontend/components/Avatar', () => ({
+  AgentAvatar: (props: Record<string, unknown>) => {
+    mockAgentAvatarRender(props);
+    return null;
+  },
+}));
 jest.mock('@/frontend/components/ConversationStatus', () => ({ ConversationStatus: () => null }));
 jest.mock('@/frontend/components/Selection', () =>
   jest.requireActual('@/frontend/components/Selection/selection'),
 );
-jest.mock('@/frontend/hooks/useThemeColor', () => ({
-  useThemeColor: (tokens: string | string[]) =>
-    Array.isArray(tokens) ? tokens.map(() => 'currentColor') : 'currentColor',
-}));
 jest.mock('../../SidebarSelectionProvider', () => ({
   useSidebarSelection: () =>
     mockUseSelectionProvider ? mockSelectionModule.useSidebarSelection() : mockDrawerSelection(),
@@ -191,6 +196,23 @@ jest.mock('../../SidebarSelectionProvider', () => ({
     mockUseSelectionProvider ? mockSelectionModule.useSidebarSelectionSnapshot(select) : false,
 }));
 jest.mock('@cherrystudio/ui/components', () => ({
+  AttachmentTray: jest.requireActual('@cherrystudio/ui/components').AttachmentTray,
+
+  Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+  getComposerExtraBottomOffset: jest.requireActual('@cherrystudio/ui/components')
+    .getComposerExtraBottomOffset,
+
+  Drawer: jest.requireActual('@cherrystudio/ui/components').Drawer,
+  useDrawerBranchLayoutRefresh: jest.requireActual('@cherrystudio/ui/components')
+    .useDrawerBranchLayoutRefresh,
+  useDrawerBranchTransition: jest.requireActual('@cherrystudio/ui/components')
+    .useDrawerBranchTransition,
+
+  AttachmentImage: () => null,
+  FilePlaceholder: Object.assign(() => null, { Attachment: () => null, List: () => null }),
+
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   DisclosureContent: ({ children }: { children?: ReactNode }) => {
     const { useState } = jest.requireActual('react') as typeof import('react');
     const [retained, setRetained] = useState(children);
@@ -216,31 +238,35 @@ jest.mock('@cherrystudio/ui/shell', () => ({
   useToast: () => ({ toast: { show: mockToast } }),
 }));
 jest.mock('@cherrystudio/ui/motion', () => ({
+  useSelectionProgress: jest.requireActual('@cherrystudio/ui/motion').useSelectionProgress,
+  fadeFastEnter: {},
+  fadeExit: {},
+  rowLayoutTransition: {},
   duration: { base: 1, fast: 1 },
   easing: { settle: undefined },
 }));
 jest.mock('@cherrystudio/ui/utils', () => ({
+  useLoadingFeedback: jest.requireActual('@cherrystudio/ui/utils').useLoadingFeedback,
+  useProductColorScheme: jest.requireActual('@cherrystudio/ui/utils').useProductColorScheme,
+
   cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
 }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 jest.mock('react-native-worklets', () => ({
+  ...jest.requireActual('react-native-worklets'),
   scheduleOnRN: (callback: () => void) => callback(),
 }));
 jest.mock('@legendapp/list/reanimated', () => ({ AnimatedLegendList: () => null }));
 jest.mock('react-native-reanimated', () => {
-  const transition = {
-    duration: () => transition,
-    easing: () => transition,
-    reduceMotion: () => transition,
-  };
   return {
+    ...jest.requireActual('react-native-reanimated/mock'),
     __esModule: true,
-    default: { View: jest.requireActual('react-native').View },
-    FadeIn: transition,
-    FadeOut: transition,
-    LinearTransition: transition,
+    default: {
+      ...jest.requireActual('react-native-reanimated/mock').default,
+      View: jest.requireActual('react-native').View,
+    },
     ReduceMotion: { System: 'system' },
     cancelAnimation: jest.fn(),
     useSharedValue: () => mockProgress,
@@ -475,7 +501,7 @@ it('keeps flat viewport references stable while drawer visibility gates desktop 
   };
 
   let viewport: { renderItem?: unknown; extraData?: unknown } = {};
-  const renderViewport: RenderSidebarViewport = (header, list) => {
+  const renderViewport: RenderDrawerViewport = (header, list) => {
     viewport = { renderItem: list?.renderItem, extraData: list?.extraData };
     return header;
   };
@@ -599,7 +625,7 @@ it('releases auto-expanded roots on family changes and retains manually expanded
   }));
 
   let alwaysRenderKeys: string[] | undefined;
-  const renderViewport: RenderSidebarViewport = (header, list) => {
+  const renderViewport: RenderDrawerViewport = (header, list) => {
     alwaysRenderKeys = list?.alwaysRender?.keys;
     return (
       <>
@@ -649,7 +675,10 @@ it('releases auto-expanded roots on family changes and retains manually expanded
 });
 
 function press(testID: string) {
-  act(() => renderer.root.findByProps({ testID }).props.onPress());
+  const target = renderer.root.find(
+    (node) => node.props.testID === testID && typeof node.props.onPress === 'function',
+  );
+  act(() => target.props.onPress());
 }
 
 it('chooses a new conversation from the Agent row without expanding or querying sessions', () => {
@@ -685,8 +714,11 @@ it('retains the existing per-Agent pagination in the destination list', () => {
     hasNextPage: false,
   });
   press('share-agent-expand-agent-1');
+  expect(renderer.root.findByProps({ testID: 'share-session-paged-4' })).toBeDefined();
+  expect(renderer.root.findAllByProps({ testID: 'share-session-paged-5' })).toHaveLength(0);
   expect(renderer.root.findAllByProps({ testID: 'share-session-paged-11' })).toHaveLength(0);
   press('sidebar-sessions-view-all');
+  expect(renderer.root.findByProps({ testID: 'share-session-paged-5' })).toBeDefined();
   expect(renderer.root.findByProps({ testID: 'share-session-paged-11' })).toBeDefined();
   expect(onSelect).not.toHaveBeenCalled();
 });
@@ -1225,7 +1257,7 @@ it('does not recreate flat viewport extraData when chat source target changes wi
   mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
   mockIsSessionTreeEnabled = false;
   let viewport: { extraData?: unknown } = {};
-  const renderViewport: RenderSidebarViewport = (header, list) => {
+  const renderViewport: RenderDrawerViewport = (header, list) => {
     viewport = { extraData: list?.extraData };
     return header;
   };
@@ -1244,4 +1276,318 @@ it('does not recreate flat viewport extraData when chat source target changes wi
   mockChatSource = { ...mockChatSource };
   act(() => renderer.update(tree()));
   expect(viewport.extraData).toBe(firstExtraData);
+});
+
+it('keeps tree viewport renderItem and extraData stable across drawer open and close', () => {
+  mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
+  mockIsSessionTreeEnabled = true;
+  mockSidebarPresence = 'closed';
+  let viewport: { renderItem?: unknown; extraData?: unknown } = {};
+  let renderViewportCalls = 0;
+  const renderViewport: RenderDrawerViewport = (header, list) => {
+    renderViewportCalls += 1;
+    viewport = { renderItem: list?.renderItem, extraData: list?.extraData };
+    return header;
+  };
+  const registerEndReachedHandler = jest.fn();
+  const updateList = () =>
+    act(() =>
+      renderer.update(
+        <SidebarConversationList
+          mode="sessions"
+          showLoading
+          registerEndReachedHandler={registerEndReachedHandler}
+          renderViewport={renderViewport}
+        />,
+      ),
+    );
+
+  // Local tree list keeps renderItem and extraData stable across drawer open and close.
+  updateList();
+  expect(renderViewportCalls).toBe(1);
+  const closedLocalViewport = viewport;
+  expect(closedLocalViewport.renderItem).toEqual(expect.any(Function));
+  expect(closedLocalViewport.extraData).toBeDefined();
+
+  mockSidebarPresence = 'open';
+  updateList();
+  expect(renderViewportCalls).toBe(2);
+  expect(viewport.renderItem).toBe(closedLocalViewport.renderItem);
+  expect(viewport.extraData).toBe(closedLocalViewport.extraData);
+
+  // Desktop tree list re-enables session queries on open while keeping renderItem/extraData stable.
+  mockSidebarPresence = 'closed';
+  mockSource = {
+    ref: { kind: 'desktop', connectionId: 'pc-1' },
+    scope: 'desktop-scope' as ConversationSource['scope'],
+    state: {
+      getSnapshot: () => ({ availability: { state: 'enabled' } }),
+      subscribe: () => () => {},
+    },
+    catalog: {
+      listAgents: async () => ({ items: [] }),
+      listSessions: async () => ({ items: [] }),
+      listSessionChildren: async () => ({ items: [] }),
+    },
+    dispose: () => {},
+  };
+  updateList();
+  const closedDesktopViewport = viewport;
+  expect(mockSessions).toHaveBeenLastCalledWith(undefined, false, { includeBranches: false });
+
+  mockSidebarPresence = 'open';
+  updateList();
+  expect(mockSessions).toHaveBeenLastCalledWith(undefined, true, { includeBranches: false });
+  expect(viewport.renderItem).toBe(closedDesktopViewport.renderItem);
+  expect(viewport.extraData).toBe(closedDesktopViewport.extraData);
+});
+
+it('keeps agent groups on the ScrollView viewport and skips avatar re-renders on expand/collapse', () => {
+  mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
+  let capturedList: unknown = 'unset';
+  const renderViewport: RenderDrawerViewport = (header, list) => {
+    capturedList = list;
+    return header;
+  };
+
+  mockAgentAvatarRender.mockClear();
+  act(() => {
+    renderer.update(
+      <SidebarConversationList
+        mode="agents"
+        showLoading
+        registerEndReachedHandler={jest.fn()}
+        renderViewport={renderViewport}
+      />,
+    );
+  });
+
+  expect(capturedList).toBeUndefined();
+  expect(mockAgentAvatarRender).toHaveBeenCalledTimes(1);
+
+  press('sidebar-agent-agent-1');
+  expect(renderer.root.findByProps({ testID: 'sidebar-session-session-1' })).toBeDefined();
+  expect(mockAgentAvatarRender).toHaveBeenCalledTimes(1);
+
+  press('sidebar-agent-agent-1');
+  expect(renderer.root.findAllByProps({ testID: 'sidebar-session-session-1' })).toHaveLength(0);
+  expect(mockAgentAvatarRender).toHaveBeenCalledTimes(1);
+});
+
+it('shows 5 sessions initially per expanded Agent group while keeping 10 in top-level sessions mode', () => {
+  mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
+  const sessions = Array.from({ length: 12 }, (_, index) => ({
+    ...mockSession,
+    ref: { ...mockSession.ref, sessionId: `limit-${index}` },
+  }));
+  mockSessions.mockReturnValue({
+    data: {},
+    items: sessions,
+    isPending: false,
+    isSuccess: true,
+    isError: false,
+    hasNextPage: false,
+  });
+
+  act(() => {
+    renderer.update(
+      <SidebarConversationList mode="agents" showLoading registerEndReachedHandler={jest.fn()} />,
+    );
+  });
+  press('sidebar-agent-agent-1');
+  expect(renderer.root.findByProps({ testID: 'sidebar-session-limit-4' })).toBeDefined();
+  expect(renderer.root.findAllByProps({ testID: 'sidebar-session-limit-5' })).toHaveLength(0);
+  press('sidebar-sessions-view-all');
+  expect(renderer.root.findByProps({ testID: 'sidebar-session-limit-11' })).toBeDefined();
+
+  act(() => {
+    renderer.update(
+      <SidebarConversationList mode="sessions" showLoading registerEndReachedHandler={jest.fn()} />,
+    );
+  });
+  expect(renderer.root.findByProps({ testID: 'sidebar-session-limit-9' })).toBeDefined();
+  expect(renderer.root.findAllByProps({ testID: 'sidebar-session-limit-10' })).toHaveLength(0);
+});
+
+it('hides load more when an Agent group has 6 sessions and the 6th is already shown via activePath', () => {
+  mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
+  const sixSessions = Array.from({ length: 6 }, (_, index) => ({
+    ...mockSession,
+    ref: { ...mockSession.ref, sessionId: `six-${index}` },
+  }));
+  mockSelectedSessionId = 'six-5';
+  mockPath.mockReturnValue({ items: [sixSessions[5]] });
+  mockSessions.mockReturnValue({
+    data: {},
+    items: sixSessions,
+    isPending: false,
+    isSuccess: true,
+    isError: false,
+    hasNextPage: false,
+  });
+
+  act(() => {
+    renderer.update(
+      <SidebarConversationList mode="agents" showLoading registerEndReachedHandler={jest.fn()} />,
+    );
+  });
+  press('sidebar-agent-agent-1');
+  expect(renderer.root.findByProps({ testID: 'sidebar-session-six-4' })).toBeDefined();
+  expect(renderer.root.findByProps({ testID: 'sidebar-session-six-5' })).toBeDefined();
+  expect(renderer.root.findAllByProps({ testID: 'sidebar-sessions-view-all' })).toHaveLength(0);
+
+  // Adding a 7th session leaves 1 genuinely hidden session, so load more reappears.
+  mockSessions.mockReturnValue({
+    data: {},
+    items: [...sixSessions, { ...mockSession, ref: { ...mockSession.ref, sessionId: 'six-6' } }],
+    isPending: false,
+    isSuccess: true,
+    isError: false,
+    hasNextPage: false,
+  });
+  press('sidebar-agent-agent-1');
+  press('sidebar-agent-agent-1');
+  expect(renderer.root.findByProps({ testID: 'sidebar-sessions-view-all' })).toBeDefined();
+});
+
+it('defers fetchNextPage while a background refetch is in flight and resumes with cancelRefetch false', () => {
+  mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
+  const fetchNextPage = jest.fn(async () => {});
+  const sessions = Array.from({ length: 12 }, (_, index) => ({
+    ...mockSession,
+    ref: { ...mockSession.ref, sessionId: `bg-${index}` },
+  }));
+  const queryResult = {
+    data: {},
+    items: sessions,
+    isPending: false,
+    isSuccess: true,
+    isError: false,
+    isFetching: true,
+    isFetchingNextPage: false,
+    hasNextPage: true,
+    fetchNextPage,
+  };
+  mockSessions.mockImplementation(() => queryResult);
+
+  act(() => {
+    renderer.update(
+      <SidebarConversationList mode="agents" showLoading registerEndReachedHandler={jest.fn()} />,
+    );
+  });
+  press('sidebar-agent-agent-1');
+  // Limit increases 5 -> 15 (> 12 loaded), but isFetching is true so background refetch is not cancelled.
+  press('sidebar-sessions-view-all');
+  expect(fetchNextPage).not.toHaveBeenCalled();
+
+  // Once the background refetch finishes (isFetching -> false), pagination resumes without cancelRefetch.
+  queryResult.isFetching = false;
+  mockSelectedSessionId = 'bg-0';
+  act(() => {
+    renderer.update(
+      <SidebarConversationList mode="agents" showLoading registerEndReachedHandler={jest.fn()} />,
+    );
+  });
+  expect(fetchNextPage).toHaveBeenCalledTimes(1);
+  expect(fetchNextPage).toHaveBeenCalledWith({ cancelRefetch: false });
+});
+
+it('drops deferred pagination if the group collapses while a background refetch is still in flight', () => {
+  mockRetainDisclosureContent = true;
+  mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
+  const fetchNextPage = jest.fn(async () => {});
+  const sessions = Array.from({ length: 12 }, (_, index) => ({
+    ...mockSession,
+    ref: { ...mockSession.ref, sessionId: `collapse-bg-${index}` },
+  }));
+  const queryResult = {
+    data: {},
+    items: sessions,
+    isPending: false,
+    isSuccess: true,
+    isError: false,
+    isEnabled: true,
+    isFetching: true,
+    isFetchingNextPage: false,
+    hasNextPage: true,
+    fetchNextPage,
+  };
+  mockSessions.mockImplementation(() => queryResult);
+
+  act(() => {
+    renderer.update(
+      <SidebarConversationList mode="agents" showLoading registerEndReachedHandler={jest.fn()} />,
+    );
+  });
+  press('sidebar-agent-agent-1');
+  press('sidebar-sessions-view-all');
+  expect(fetchNextPage).not.toHaveBeenCalled();
+
+  // Collapse the group while the disclosure animation keeps the list mounted, then finish refetch.
+  press('sidebar-agent-agent-1');
+  queryResult.isEnabled = false;
+  queryResult.isFetching = false;
+  mockSelectedSessionId = 'collapse-bg-0';
+  act(() => {
+    renderer.update(
+      <SidebarConversationList mode="agents" showLoading registerEndReachedHandler={jest.fn()} />,
+    );
+  });
+  expect(fetchNextPage).not.toHaveBeenCalled();
+});
+
+it('retains the last visible selected session while closed and syncs when reopened', () => {
+  mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
+  mockSelectedSessionId = 'session-1';
+  mockSidebarPresence = 'open';
+  const secondSession = {
+    ...mockSession,
+    ref: { ...mockSession.ref, sessionId: 'session-2' },
+    title: 'Second session',
+  };
+  mockSessions.mockReturnValue({
+    data: {},
+    items: [mockSession, secondSession],
+    isPending: false,
+    isSuccess: true,
+    isError: false,
+    hasNextPage: false,
+  });
+
+  let viewport: { renderItem?: unknown; extraData?: unknown } = {};
+  const renderViewport: RenderDrawerViewport = (header, list) => {
+    viewport = { renderItem: list?.renderItem, extraData: list?.extraData };
+    return header;
+  };
+  const registerEndReachedHandler = jest.fn();
+  const updateList = () =>
+    act(() =>
+      renderer.update(
+        <SidebarConversationList
+          mode="sessions"
+          showLoading
+          registerEndReachedHandler={registerEndReachedHandler}
+          renderViewport={renderViewport}
+        />,
+      ),
+    );
+
+  updateList();
+  mockSidebarPresence = 'closed';
+  updateList();
+  const closedViewport = viewport;
+  expect(closedViewport.renderItem).toEqual(expect.any(Function));
+  expect(closedViewport.extraData).toBeDefined();
+
+  // Switching to another tab clears the chat session route param while the drawer stays closed.
+  mockSelectedSessionId = undefined;
+  updateList();
+  expect(viewport.renderItem).toBe(closedViewport.renderItem);
+  expect(viewport.extraData).toBe(closedViewport.extraData);
+
+  // Returning to another session and reopening the drawer immediately syncs selection.
+  mockSelectedSessionId = 'session-2';
+  mockSidebarPresence = 'open';
+  updateList();
+  expect(viewport.extraData).not.toBe(closedViewport.extraData);
 });

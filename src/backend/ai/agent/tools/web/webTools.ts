@@ -6,12 +6,6 @@
  * mapping, and error classification live in `webLookup`.
  */
 
-import {
-  WEB_FETCH_TOOL_NAME,
-  webFetchInputSchema,
-  WEB_SEARCH_TOOL_NAME,
-  webSearchInputSchema,
-} from '@cherrystudio/universal/ai/builtinTools';
 import * as z from 'zod';
 
 import { boundWebFetchResults } from '@/backend/services/webSearch/postProcessing';
@@ -19,6 +13,7 @@ import type {
   WebSearchService,
   WebSearchServiceIdentity,
 } from '@/backend/services/webSearch/WebSearchService';
+import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@/shared/data/types/builtInToolNames';
 import type { WebSearchCapability } from '@/shared/data/types/webSearch';
 
 import type { RuntimeTool, RuntimeToolResult } from '../../runtime';
@@ -40,6 +35,7 @@ import {
   type WebLookupResult,
   webLookupToolResult,
 } from './webLookup';
+import { parseWebSearchInput, webFetchInputSchema, webSearchToolInputSchema } from './webToolInput';
 
 export type WebSearchToolDependencies = {
   webSearch: Pick<WebSearchService, 'fetchUrls' | 'searchKeywords'>;
@@ -86,23 +82,22 @@ export function createWebTools(deps: WebSearchToolDependencies): RuntimeTool[] {
       providerName: WEB_SEARCH_TOOL_NAME,
       displayName: 'Web search',
       description: WEB_SEARCH_DESCRIPTION,
-      inputSchema: toRuntimeInputSchema(webSearchInputSchema),
+      inputSchema: toRuntimeInputSchema(webSearchToolInputSchema),
       approval: 'auto',
       failureGroup: searchGroup,
       execute: async ({ input, signal }) => {
-        const parsed = webSearchInputSchema.safeParse(input);
+        const parsed = parseWebSearchInput(input);
         if (!parsed.success) {
           return invalidInput(parsed.error);
         }
-        const query = parsed.data.query.replace(/\s+/gu, ' ');
-        return webLookupToolResult(
-          await runSearch(
-            query,
-            () => searchWeb(deps.webSearch, query, signal, searchOptions),
-            signal,
+        const queries = parsed.data.queries ?? [parsed.data.query!];
+        const unique = [...new Set(queries.map((query) => query.replace(/\s+/gu, ' ')))];
+        const outputs = await Promise.all(
+          unique.map((query) =>
+            runSearch(query, () => searchWeb(deps.webSearch, query, signal, searchOptions), signal),
           ),
-          { serviceScoped: searchServiceScoped },
         );
+        return lookupResults(outputs, 'searchKeywords', searchServiceScoped);
       },
     },
     {
@@ -125,24 +120,31 @@ export function createWebTools(deps: WebSearchToolDependencies): RuntimeTool[] {
             runFetch(url, () => fetchWeb(deps.webSearch, [url], signal, fetchOptions), signal),
           ),
         );
-        const failures = outputs.filter(isWebLookupError);
-        const results = boundWebFetchResults(
-          outputs.flatMap((output) => (isWebLookupError(output) ? output.results : output)),
-        );
-        return webLookupToolResult(
-          failures.length > 0
-            ? createWebLookupError(
-                failures.flatMap((output) => output.failures),
-                'fetchUrls',
-                results,
-                failures[0].providerId,
-              )
-            : results,
-          { serviceScoped: fetchServiceScoped },
-        );
+        return lookupResults(outputs, 'fetchUrls', fetchServiceScoped);
       },
     },
   ];
+}
+
+function lookupResults(
+  outputs: WebLookupResult[],
+  capability: WebSearchCapability,
+  serviceScoped: boolean,
+) {
+  const failures = outputs.filter(isWebLookupError);
+  const items = outputs.flatMap((output) => (isWebLookupError(output) ? output.results : output));
+  const results = capability === 'fetchUrls' ? boundWebFetchResults(items) : items;
+  return webLookupToolResult(
+    failures.length
+      ? createWebLookupError(
+          failures.flatMap((output) => output.failures),
+          capability,
+          results,
+          failures[0].providerId,
+        )
+      : results,
+    { serviceScoped },
+  );
 }
 
 /** Share pending/completed lookups, including failures that must not be retried this turn. */

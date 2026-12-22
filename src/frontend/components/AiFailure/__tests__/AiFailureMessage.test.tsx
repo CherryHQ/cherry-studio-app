@@ -56,6 +56,47 @@ describe('AiFailureMessage', () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
+  test.each(APP_LANGUAGES.map(({ value }) => value))(
+    'shows only safe parameter diagnostics inline for %s',
+    async (language) => {
+      const catalog = loadLocaleCatalog(language);
+      const i18n = await createTestI18n(language, catalog);
+      for (const parameter of ['reasoning_effort', 'temperature']) {
+        let renderer!: ReturnType<typeof create>;
+        act(() => {
+          renderer = create(
+            <I18nextProvider i18n={i18n}>
+              <AiFailureMessage
+                data={{
+                  reasonCode: 'invalid_input',
+                  retryable: true,
+                  message: 'private stack trace',
+                  source: { layer: 'provider', code: 'provider_error' },
+                  context: {
+                    statusCode: 400,
+                    responseBody: JSON.stringify({
+                      error: {
+                        param: parameter,
+                        type: 'invalid_request_error',
+                        message: 'Bearer sk-secret',
+                      },
+                    }),
+                  },
+                }}
+              />
+            </I18nextProvider>,
+          );
+        });
+        const { message } = renderer.root.findByType('MessagePartError').props;
+        expect(message).toContain('HTTP 400');
+        expect(message).toContain('invalid_request_error');
+        expect(message).toContain(parameter);
+        expect(message).not.toMatch(/private|stack|Bearer|sk-secret|chat.errorPart/);
+        act(() => renderer.unmount());
+      }
+    },
+  );
+
   test.each([
     ['attachment_model_unsupported', DEFAULT_APP_LANGUAGE, 'attachments.issue.model-unsupported'],
     ['attachment_unavailable', 'zh-CN', 'attachments.issue.unavailable'],
@@ -125,6 +166,40 @@ describe('AiFailureMessage', () => {
         );
       } else {
         expect(message).not.toBe(englishCatalog['chat.errorPart.message.streamingRequired']);
+      }
+      act(() => renderer.unmount());
+    },
+  );
+
+  test.each(APP_LANGUAGES.map(({ value }) => value))(
+    'shows the localized output limit guidance inline for %s',
+    async (language) => {
+      const catalog = loadLocaleCatalog(language);
+      const i18n = await createTestI18n(language, catalog);
+      let renderer!: ReturnType<typeof create>;
+      act(() => {
+        renderer = create(
+          <I18nextProvider i18n={i18n}>
+            <AiFailureMessage
+              data={{
+                code: 'EXECUTION_FAILED',
+                reasonCode: 'unknown',
+                retryable: true,
+                message: 'The model reached its output token limit before producing a reply.',
+                source: { layer: 'provider', code: 'output_length_limit' },
+                context: { finishReason: 'incomplete.max_output_tokens' },
+              }}
+            />
+          </I18nextProvider>,
+        );
+      });
+      const { title, message } = renderer.root.findByType('MessagePartError').props;
+      expect(title).toBe(catalog['chat.errorPart.reason.outputLengthLimit']);
+      expect(message).toBe(catalog['chat.errorPart.message.outputLengthLimit']);
+      if (language === 'en-US') {
+        expect(title).toBe('Output limit reached');
+      } else {
+        expect(message).not.toBe(englishCatalog['chat.errorPart.message.outputLengthLimit']);
       }
       act(() => renderer.unmount());
     },
@@ -260,12 +335,17 @@ describe('AiFailureMessage', () => {
     act(() => renderer.unmount());
   });
   test.each([
-    ['production-apk', false, 'Upgrade'],
-    ['production-google-play', false, undefined],
-    ['production-google-play', true, 'Use subscription model'],
+    ['production-apk', false, 'Upgrade', 'cloud.error.freeDailyLimitUnsubscribed'],
+    ['production-google-play', false, undefined, 'cloud.error.freeDailyLimit'],
+    [
+      'production-google-play',
+      true,
+      'Use subscription model',
+      'cloud.error.freeDailyLimitSubscribed',
+    ],
   ] as const)(
     'offers free quota recovery on %s with subscription=%s',
-    async (distributionChannel, subscribed, primary) => {
+    async (distributionChannel, subscribed, primary, messageKey) => {
       jest.replaceProperty(Platform, 'OS', 'android');
       mockUseCloud.mockReturnValue({
         state: {
@@ -310,7 +390,7 @@ describe('AiFailureMessage', () => {
         );
       });
       expect(renderer.root.findByType('MessagePartError').props.message).toBe(
-        englishCatalog['cloud.error.freeDailyLimit'],
+        englishCatalog[messageKey],
       );
       const buttons = renderer.root.findAllByType('Button' as never);
       expect(buttons.map((button) => button.props.children)).toEqual(
@@ -319,6 +399,51 @@ describe('AiFailureMessage', () => {
       if (primary) act(() => buttons[0]?.props.onPress());
       expect(onSwitch).toHaveBeenCalledTimes(subscribed ? 1 : 0);
       expect(mockOpenSubscriptionSheet).toHaveBeenCalledTimes(primary === 'Upgrade' ? 1 : 0);
+      act(() => renderer.unmount());
+    },
+  );
+
+  test.each([
+    [false, '免费模型已达当日次数限制，请明天再试或订阅 Cherry Plus。'],
+    [true, '免费模型已达当日次数限制，请明天再试或切换订阅模型。'],
+  ] as const)(
+    'shows localized zh-CN free quota copy for subscribed=%s',
+    async (subscribed, expected) => {
+      jest.replaceProperty(Platform, 'OS', 'android');
+      const zhCatalog = loadLocaleCatalog('zh-CN');
+      mockUseCloud.mockReturnValue({
+        state: {
+          ...emptyCloud,
+          distributionChannel: 'production-apk',
+          billing: { phase: 'unsupported' },
+          models: [CloudModelSchema.parse({ id: 'free', is_free: true })],
+          account: {
+            account: { id: 'a', status: 'active' },
+            device: { id: 'd' },
+            measured_at: '2026-01-01T00:00:00Z',
+            quota_pools: [],
+            entitlements: subscribed
+              ? [{ plan_id: 'plus', is_free: false, status: 'active', model_ids: ['paid'] }]
+              : [],
+          },
+        } satisfies CloudState,
+      });
+      const i18n = await createTestI18n('zh-CN', zhCatalog);
+      let renderer!: ReturnType<typeof create>;
+      act(() => {
+        renderer = create(
+          <I18nextProvider i18n={i18n}>
+            <AiFailureMessage
+              data={{
+                code: 'cloud_quota_exhausted',
+                reasonCode: 'quota',
+                context: { providerId: CLOUD_PROVIDER_ID, modelId: 'free' },
+              }}
+            />
+          </I18nextProvider>,
+        );
+      });
+      expect(renderer.root.findByType('MessagePartError').props.message).toBe(expected);
       act(() => renderer.unmount());
     },
   );
@@ -356,4 +481,123 @@ describe('AiFailureMessage', () => {
     ).toEqual(['View usage']);
     act(() => renderer.unmount());
   });
+
+  test.each(APP_LANGUAGES.map(({ value }) => value))(
+    'describes tool web_lookup_failed errors without implying the reply failed for %s',
+    async (language) => {
+      const catalog = loadLocaleCatalog(language);
+      const i18n = await createTestI18n(language, catalog);
+      let renderer!: ReturnType<typeof create>;
+      act(() => {
+        renderer = create(
+          <I18nextProvider i18n={i18n}>
+            <AiFailureMessage
+              data={{
+                code: 'EXECUTION_FAILED',
+                reasonCode: 'unknown',
+                retryable: false,
+                message: 'The provider could not complete a web lookup.',
+                source: { layer: 'tool', code: 'web_lookup_failed' },
+              }}
+            />
+          </I18nextProvider>,
+        );
+      });
+      const { title, message } = renderer.root.findByType('MessagePartError').props;
+      expect(title).toBe(catalog['chat.errorPart.reason.webLookupFailed']);
+      expect(message).toBe(catalog['chat.errorPart.message.webLookupFailed']);
+      expect(title).not.toBe(catalog['chat.errorPart.reason.unknown']);
+      expect(message).not.toBe(catalog['chat.errorPart.message']);
+      if (language === 'en-US') {
+        expect(title).toBe('Web lookup issue');
+        expect(message).toBe('A web search or page lookup could not be completed.');
+      } else {
+        expect(message).not.toBe(englishCatalog['chat.errorPart.message.webLookupFailed']);
+      }
+      act(() => renderer.unmount());
+    },
+  );
+
+  test('keeps execution-failed copy for non-tool unknown failures', async () => {
+    const i18n = await createTestI18n(DEFAULT_APP_LANGUAGE, englishCatalog);
+    let renderer!: ReturnType<typeof create>;
+    act(() => {
+      renderer = create(
+        <I18nextProvider i18n={i18n}>
+          <AiFailureMessage
+            data={{
+              code: 'EXECUTION_FAILED',
+              reasonCode: 'unknown',
+              retryable: false,
+              message: 'Unexpected provider error.',
+              source: { layer: 'provider', code: 'web_lookup_failed' },
+            }}
+          />
+        </I18nextProvider>,
+      );
+    });
+    const { title, message } = renderer.root.findByType('MessagePartError').props;
+    expect(title).toBe(englishCatalog['chat.errorPart.reason.unknown']);
+    expect(message).toBe(englishCatalog['chat.errorPart.message']);
+    act(() => renderer.unmount());
+  });
+
+  test.each([
+    ['signed out on apk', 'signed_out', 'production-apk', false, true],
+    ['unsubscribed on apk', 'ready', 'production-apk', false, true],
+    ['active subscriber on apk', 'ready', 'production-apk', true, false],
+    ['loading cloud state', 'loading', 'production-apk', false, false],
+    ['error cloud state', 'error', 'production-apk', false, false],
+    ['google play without ready billing', 'signed_out', 'production-google-play', false, false],
+  ] as const)(
+    'gates third-party quota Subscribe CTA when %s',
+    async (_label, phase, distributionChannel, subscribed, shouldShow) => {
+      jest.replaceProperty(Platform, 'OS', 'android');
+      mockUseCloud.mockReturnValue({
+        state: {
+          ...emptyCloud,
+          phase,
+          distributionChannel,
+          billing: { phase: 'unsupported' },
+          account: subscribed
+            ? {
+                account: { id: 'a', status: 'active' },
+                device: { id: 'd' },
+                measured_at: '2026-01-01T00:00:00Z',
+                quota_pools: [],
+                entitlements: [
+                  { plan_id: 'plus', is_free: false, status: 'active', model_ids: ['paid'] },
+                ],
+              }
+            : null,
+        } satisfies CloudState,
+      });
+      const i18n = await createTestI18n(DEFAULT_APP_LANGUAGE, englishCatalog);
+      let renderer!: ReturnType<typeof create>;
+      act(() => {
+        renderer = create(
+          <I18nextProvider i18n={i18n}>
+            <AiFailureMessage
+              data={{
+                reasonCode: 'quota',
+                context: { providerId: 'openai', modelId: 'gpt-5' },
+              }}
+            />
+          </I18nextProvider>,
+        );
+      });
+      const buttons = renderer.root.findAllByType('Button' as never);
+      if (shouldShow) {
+        expect(buttons).toHaveLength(1);
+        expect(buttons[0]!.props.testID).toBe('ai-failure-provider-quota-subscribe');
+        expect(buttons[0]!.props.children).toBe(englishCatalog['cloud.error.subscribeCherryAi']);
+        act(() => buttons[0]!.props.onPress());
+        expect(mockOpenSubscriptionSheet).toHaveBeenCalledWith({ source: 'chat_error' });
+      } else {
+        expect(buttons).toHaveLength(0);
+        expect(mockOpenSubscriptionSheet).not.toHaveBeenCalled();
+      }
+      act(() => renderer.unmount());
+    },
+  );
 });

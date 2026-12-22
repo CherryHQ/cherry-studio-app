@@ -8,6 +8,7 @@ import type {
   ProviderAddress,
   ProviderConfigurationValue,
 } from '@/frontend/types/providerConfiguration';
+import { ErrorCode, isDataApiError } from '@/shared/data/api/errors';
 import type { UpdateProviderInput } from '@/shared/data/api/schemas/providers';
 import type { ApiKeyEntry, AuthConfig, Provider } from '@/shared/data/types/provider';
 
@@ -25,12 +26,7 @@ import { useSavedProviderConfiguration } from '../../components/ProviderConfigur
 import { resolveProviderConfigurationEndpointTypes } from '../../components/ProviderConfiguration/utils/providerConfigurationValues';
 import { isProviderConfigurationReady } from '../utils/providerDetailAutoSync';
 
-/**
- * Wraps `useSavedProviderConfiguration` with zero-DB-write lazy preset preview support:
- * when navigating to an un-installed catalog preset (`presetId` param present and no SQLite
- * row exists yet), renders the setup form from bundled preset metadata and calls
- * `providers.importPreset(presetId)` ONLY when the user commits credentials.
- */
+/** Preview an uninstalled preset without writing until the first setup action. */
 export function useProviderDetailConfiguration({
   presetId,
   providerId,
@@ -53,7 +49,13 @@ export function useProviderDetailConfiguration({
     [presetId, providersModule],
   );
 
-  const isVirtualPreset = Boolean(presetId && !saved.provider && virtualPreset);
+  const lookupError = saved.providerQuery.error;
+  const isVirtualPreset = Boolean(
+    virtualPreset &&
+    !saved.provider &&
+    isDataApiError(lookupError) &&
+    lookupError.code === ErrorCode.NOT_FOUND,
+  );
 
   const invalidateProviderQueries = useCallback(
     async (id: string) => {
@@ -103,11 +105,13 @@ export function useProviderDetailConfiguration({
     async (buildUpdates: (provider: Provider) => UpdateProviderInput | null): Promise<boolean> => {
       const created = await ensurePresetImported();
       if (!created) return false;
-      const updates = buildUpdates(created);
-      if (!updates) return true;
-
       setIsImporting(true);
       try {
+        const updates = buildUpdates(created);
+        if (!updates) {
+          toast.show({ label: t('settings.provider.apiService.saveFailed'), variant: 'danger' });
+          return false;
+        }
         await patchProviderMutation.trigger({ body: updates, params: { id: created.id } });
         await invalidateProviderQueries(created.id);
         return true;
@@ -147,7 +151,11 @@ export function useProviderDetailConfiguration({
         : undefined,
       actions: {
         addApiKey: (entry: ApiKeyEntry) =>
-          importAndPatch(() => ({ apiKeys: normalizeApiKeyEntries([entry]) })),
+          importAndPatch((created) => {
+            // importPreset can return a row installed by another caller since preview.
+            if (created.apiKeys.length) return null;
+            return { apiKeys: normalizeApiKeyEntries([entry]) };
+          }),
         removeApiKey: async () => false,
         rename: async () => false,
         reorderApiKeys: async () => false,
@@ -193,7 +201,6 @@ export function useProviderDetailConfiguration({
     isConfigured,
     isError: isVirtualPreset ? false : saved.isError,
     isImporting,
-    isLoadError: isVirtualPreset ? false : saved.providerQuery.isError,
     isLoading: isVirtualPreset ? false : saved.isLoading,
     isSaving: saved.isSaving || isImporting,
     isVirtualPreset,

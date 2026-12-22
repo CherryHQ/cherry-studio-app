@@ -3,20 +3,20 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const md4cDirectory = 'node_modules/react-native-enriched-markdown/cpp/md4c';
+const enrmrkdDirectory = 'node_modules/react-native-enriched-markdown/cpp/enrmrkd';
 const harness = 'scripts/__tests__/fixtures/enrichedMarkdownInlineMath.c';
 
-// Both platforms parse messages with this md4c build, so its inline output is the contract the
+// Both platforms parse messages with this enrmrkd build, so its inline output is the contract the
 // RaTeX renderers receive. Rendering and layout still need device acceptance.
 function parseInline(documents: string[]): string[] {
   const directory = mkdtempSync(join(tmpdir(), 'enriched-inline-math-'));
   try {
     const binary = join(directory, 'inline-math');
     const args = [
-      '-DMD4C_USE_UTF8=1',
-      `-I${md4cDirectory}`,
+      '-DENRMRKD_USE_UTF8=1',
+      `-I${enrmrkdDirectory}`,
       harness,
-      join(md4cDirectory, 'md4c.c'),
+      join(enrmrkdDirectory, 'enrmrkd.c'),
       '-o',
       binary,
     ];

@@ -7,8 +7,8 @@ import {
   ServicePhase,
 } from '@/backend/core/lifecycle';
 import type { BackgroundReplyLifecycle } from '@/backend/services/backgroundReply';
+import type { AgentSkillWorkflow } from '@/backend/services/skill';
 import type { AgentEvent, AgentProtocol } from '@/shared/contracts/agent';
-import type { SkillsModule } from '@/shared/contracts/skills';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import type { AgentRuntime } from '../runtime';
@@ -57,7 +57,7 @@ export class MobileAgentHost extends BaseService implements AgentProtocol {
   }
 
   /** Bootstrap supplies the same workflow used by the library UI before accepting turns. */
-  configureSkills(workflow: SkillsModule): void {
+  configureSkills(workflow: AgentSkillWorkflow): void {
     this.host.configureSkills(workflow);
   }
 
@@ -67,6 +67,13 @@ export class MobileAgentHost extends BaseService implements AgentProtocol {
 
   quiesce() {
     return this.host.quiesce();
+  }
+
+  withQuiescedAgent<T>(
+    agentId: string,
+    operation: () => Promise<{ result: T; trashedSessionIds: readonly string[] }>,
+  ): Promise<T> {
+    return this.host.withQuiescedAgent(agentId, operation);
   }
 
   /** Stops spending provider credentials now, as a refused enterprise session requires. */
@@ -80,6 +87,10 @@ export class MobileAgentHost extends BaseService implements AgentProtocol {
   clearWorkingStorage = () => this.host.clearWorkingStorage();
   readReasoning: AgentProtocol['readReasoning'] = (input) => this.host.readReasoning(input);
   readToolOutput: AgentProtocol['readToolOutput'] = (input) => this.host.readToolOutput(input);
+  get subagents() {
+    return this.host.subagents;
+  }
+
   getSessionStatus = (sessionId: string) => this.host.getSessionStatus(sessionId);
   subscribeSessionStatus = (sessionId: string, listener: () => void) =>
     this.host.subscribeSessionStatus(sessionId, listener);

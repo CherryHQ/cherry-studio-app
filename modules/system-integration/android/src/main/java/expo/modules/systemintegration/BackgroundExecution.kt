@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
 import java.util.concurrent.ConcurrentHashMap
@@ -26,6 +27,13 @@ internal object BackgroundExecution {
    */
   private const val BRAND_COLOR = 0xFFC74444.toInt()
   private val terminalAttentionIds = ConcurrentHashMap.newKeySet<Int>()
+
+  internal fun activeNotificationsOrEmpty(manager: NotificationManager): Array<out StatusBarNotification> =
+    try {
+      manager.activeNotifications.orEmpty()
+    } catch (_: RuntimeException) {
+      emptyArray<StatusBarNotification>()
+    }
 
   @Synchronized
   fun notificationId(context: Context, key: String): Int {
@@ -62,8 +70,8 @@ internal object BackgroundExecution {
     val actions = options?.get("actions") as? Map<String, Any?>
     val manager = context.getSystemService(NotificationManager::class.java)
     val preserveAttentionRequested = options?.get("preserveAttention") == true
-    val hasActiveAttention = terminalAttentionIds.contains(id) || manager.activeNotifications.any {
-      it.id == id && it.notification.channelId == ATTENTION_CHANNEL && it.notification.extras.getBoolean("terminal")
+    val hasActiveAttention = terminalAttentionIds.contains(id) || activeNotificationsOrEmpty(manager).any {
+      it.id == id && it.notification.channelId == ATTENTION_CHANNEL && it.notification.extras?.getBoolean("terminal") == true
     }
     val preserveAttention = !alert && !ongoing && preserveAttentionRequested && hasActiveAttention
     val channelId = if (alert || preserveAttention) ATTENTION_CHANNEL else RUNNING_CHANNEL
@@ -146,17 +154,22 @@ internal object BackgroundExecution {
 
   private fun cancelNotification(context: Context, id: Int) {
     val manager = context.getSystemService(NotificationManager::class.java)
-    val current = manager.activeNotifications.firstOrNull { it.id == id }?.notification
-    if (current?.actions?.any { !it.remoteInputs.isNullOrEmpty() } == true) {
+    val current = activeNotificationsOrEmpty(manager).firstOrNull { it.id == id }?.notification
+    val currentExtras = current?.extras
+    if (current != null && currentExtras != null && current.actions?.any { !it.remoteInputs.isNullOrEmpty() } == true) {
       // A direct reply can extend notification lifetime past cancel(). Updating
       // the same identity acknowledges it and removes obsolete reply controls.
-      val retired = Notification.Builder.recoverBuilder(context, current)
-        .setActions().setRemoteInputHistory(null).setOnlyAlertOnce(true)
-        .setExtras(Bundle(current.extras).apply {
-          remove("actionToken")
-          putBoolean("terminal", true)
-        }).build()
-      manager.notify(id, retired)
+      try {
+        val retired = Notification.Builder.recoverBuilder(context, current)
+          .setActions().setRemoteInputHistory(null).setOnlyAlertOnce(true)
+          .setExtras(Bundle(currentExtras).apply {
+            remove("actionToken")
+            putBoolean("terminal", true)
+          }).build()
+        manager.notify(id, retired)
+      } catch (_: RuntimeException) {
+        // Proceed to cancel() below if rebuilding or re-posting fails.
+      }
     }
     manager.cancel(id)
     terminalAttentionIds.remove(id)
@@ -180,7 +193,7 @@ internal object BackgroundExecution {
     if (!store.contains(key)) return
     val id = store.getInt(key, 0)
     val manager = context.getSystemService(NotificationManager::class.java)
-    if (manager.activeNotifications.any { it.id == id && it.notification.extras.getBoolean("terminal") }) {
+    if (activeNotificationsOrEmpty(manager).any { it.id == id && it.notification.extras?.getBoolean("terminal") == true }) {
       manager.cancel(id)
       terminalAttentionIds.remove(id)
     }
@@ -188,9 +201,16 @@ internal object BackgroundExecution {
 
   fun clearOrphans(context: Context) {
     val manager = context.getSystemService(NotificationManager::class.java)
-    for (entry in manager.activeNotifications) {
-      if (entry.notification.extras.getString("owner") == OWNER &&
-          !entry.notification.extras.getBoolean("terminal")) cancelNotification(context, entry.id)
+    for (entry in activeNotificationsOrEmpty(manager)) {
+      val extras = entry.notification.extras
+      if (extras?.getString("owner") == OWNER &&
+          !extras.getBoolean("terminal")) {
+        try {
+          cancelNotification(context, entry.id)
+        } catch (_: RuntimeException) {
+          // Keep sweeping remaining orphan notifications if one cancellation fails.
+        }
+      }
     }
   }
 }

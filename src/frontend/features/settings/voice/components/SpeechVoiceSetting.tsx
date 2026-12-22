@@ -1,15 +1,10 @@
-import PlayIcon from '@cherrystudio/app-icons/icons/play';
-import SquareIcon from '@cherrystudio/app-icons/icons/square';
-import { BottomSheet, Button, Section, useToast } from '@cherrystudio/ui/components';
-import { cn } from '@cherrystudio/ui/utils';
+import { BottomSheet, Section, useToast, Picker } from '@cherrystudio/ui/components';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, View } from 'react-native';
 
-import { useBackendModule, usePreference } from '@/frontend/data';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
-import type { VoiceEngineId } from '@/shared/contracts/voice';
+import { queryKeys, useBackendModule, usePreference } from '@/frontend/data';
+import { isDeepseekSpeechVoiceId, type VoiceEngineId } from '@/shared/contracts/voice';
 
 import { useSpeechVoicePreview } from '../hooks/useSpeechVoicePreview';
 import { speechVoiceOptions } from './speechVoiceOptions';
@@ -17,7 +12,6 @@ import { speechVoiceOptions } from './speechVoiceOptions';
 /** Lists installed system voices for the app language. */
 export function SpeechVoiceSetting({ engine }: { engine: VoiceEngineId }) {
   const { t, i18n } = useTranslation();
-  const backgroundColor = useThemeColor('background');
   const { toast } = useToast();
   const voice = useBackendModule('voice');
   const [systemVoice, setSystemVoice] = usePreference('feature.voice.system_voice');
@@ -30,12 +24,12 @@ export function SpeechVoiceSetting({ engine }: { engine: VoiceEngineId }) {
     setIsPickerOpen(false);
   };
   const status = useQuery({
-    queryKey: ['voice', 'engine-status', 'speech', engine],
+    queryKey: queryKeys.voice.engineStatus('speech', engine),
     queryFn: ({ signal }) => voice.getEngineStatus('speech', engine, { signal }),
   });
   const unavailable = status.data === 'unsupported' || status.data === 'needs-service';
   const voices = useQuery({
-    queryKey: ['voice', 'voices', engine, i18n.resolvedLanguage],
+    queryKey: queryKeys.voice.voices(engine, i18n.resolvedLanguage),
     queryFn: ({ signal }) => voice.listVoices(engine, { signal }),
     enabled: status.data === 'ready',
   });
@@ -53,11 +47,17 @@ export function SpeechVoiceSetting({ engine }: { engine: VoiceEngineId }) {
     ...speechVoiceOptions(voices.data ?? []),
   ];
   const change = (value: string) => {
-    const save =
-      engine === 'deepseek' && (value === 'stella' || value === 'tide')
-        ? setDeepseekVoice(value)
-        : setSystemVoice(value);
-    void save.catch(() => {
+    if (engine === 'deepseek') {
+      if (!isDeepseekSpeechVoiceId(value)) {
+        toast.show({ label: t('settings.voice.saveFailed'), variant: 'danger' });
+        return;
+      }
+      void setDeepseekVoice(value).catch(() => {
+        toast.show({ label: t('settings.voice.saveFailed'), variant: 'danger' });
+      });
+      return;
+    }
+    void setSystemVoice(value).catch(() => {
       toast.show({ label: t('settings.voice.saveFailed'), variant: 'danger' });
     });
   };
@@ -94,68 +94,33 @@ export function SpeechVoiceSetting({ engine }: { engine: VoiceEngineId }) {
         size="medium"
         title={t('settings.voice.voice')}
       >
-        <ScrollView contentContainerClassName="px-2 pt-2 pb-4" showsVerticalScrollIndicator={false}>
-          <Section contentClassName="gap-1" variant="plain">
-            {options.map(({ value, label, description, language }) => {
-              const isPreviewing = activeVoice === value;
-              const name = description ? `${label}, ${description}` : label;
-              return (
-                <View
-                  className={cn(
-                    'flex-row items-center gap-3 rounded-2xl px-3',
-                    isPreviewing && 'bg-secondary/60',
-                  )}
-                  key={value}
-                  style={{ borderCurve: 'continuous' }}
-                >
-                  <Button
-                    accessibilityLabel={t(
-                      isPreviewing
-                        ? 'settings.voice.preview.stopVoice'
-                        : 'settings.voice.preview.playVoice',
-                      { name },
-                    )}
-                    accessibilityState={{ selected: isPreviewing }}
-                    disabled={!isPreviewing && status.data !== 'ready'}
-                    haptic="light"
-                    hitSlop={6}
-                    icon={
-                      <View className="size-4 items-center justify-center">
-                        {isPreviewing ? (
-                          <SquareIcon
-                            className="text-background"
-                            fill={backgroundColor}
-                            size={11}
-                          />
-                        ) : (
-                          <PlayIcon className="translate-x-[0.5px] text-foreground" size={14} />
-                        )}
-                      </View>
-                    }
-                    onPress={() => void toggle(value, language)}
-                    shape="pill"
-                    size="sm"
-                    testID={`settings-voice-preview-${value || 'default'}`}
-                    variant={isPreviewing ? 'default' : 'tonal'}
-                  />
-                  <View className="min-w-0 flex-1">
-                    <Section.RadioItem
-                      accessibilityLabel={name}
-                      description={description}
-                      inset="none"
-                      label={label}
-                      onPress={() => {
-                        closePicker();
-                        if (selected !== value) change(value);
-                      }}
-                      selected={selected === value}
-                    />
-                  </View>
-                </View>
-              );
-            })}
-          </Section>
-        </ScrollView>
+        <Picker.AudioOptions
+          options={options.map(({ value, label, description, language }) => {
+            const isPreviewing = activeVoice === value;
+            const name = description ? `${label}, ${description}` : label;
+            return {
+              id: value,
+              label,
+              description,
+              accessibilityLabel: name,
+              previewLabel: t(
+                isPreviewing
+                  ? 'settings.voice.preview.stopVoice'
+                  : 'settings.voice.preview.playVoice',
+                { name },
+              ),
+              isPreviewing,
+              selected: selected === value,
+              previewDisabled: !isPreviewing && status.data !== 'ready',
+              onPreview: () => void toggle(value, language),
+              previewTestID: `settings-voice-preview-${value || 'default'}`,
+              onSelect: () => {
+                closePicker();
+                if (selected !== value) change(value);
+              },
+            };
+          })}
+        />
       </BottomSheet>
     </>
   );

@@ -316,4 +316,27 @@ describe('Agent file-library management', () => {
     ).rejects.toThrow();
     expect(await read(id(1))).toMatchObject({ name: 'Notes.md', deletedAt: null });
   });
+
+  it('scopes library trash tools to files and folders only', async () => {
+    const agentId = id(20);
+    const sessionId = id(21);
+    database.sqlite.exec(`
+      INSERT INTO agent (id, name, order_key, created_at, updated_at, deleted_at)
+      VALUES ('${agentId}', 'Hidden Agent', 'a0', 1, 1, 100);
+      INSERT INTO agent_session (id, agent_id, name, last_activity_at, created_at, updated_at, deleted_at)
+      VALUES ('${sessionId}', '${agentId}', 'Hidden Chat', 1, 1, 1, 200);
+    `);
+    await createFile(1);
+    await call('library_trash_item', { kind: 'file', id: id(1) });
+
+    const listed = await call('library_list_trash', {});
+    expect(listed.value).toMatchObject({
+      items: [{ kind: 'file', id: id(1), name: 'Notes.md' }],
+      nextCursor: null,
+    });
+    await expect(
+      call('library_restore_item', { kind: 'session', id: sessionId }),
+    ).rejects.toThrow();
+    await expect(call('library_restore_item', { kind: 'agent', id: agentId })).rejects.toThrow();
+  });
 });

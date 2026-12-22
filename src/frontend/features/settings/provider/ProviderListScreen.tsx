@@ -1,25 +1,18 @@
 import PlusIcon from '@cherrystudio/app-icons/icons/plus';
 import {
   ContentState,
-  LockedGroupSlice,
   type MenuItem,
-  ScrollInteractionBoundary,
   Section,
-  Sortable,
   Spinner,
-  useSortableScrollController,
   useToast,
+  DirectoryList,
 } from '@cherrystudio/ui/components';
-import { duration, easing } from '@cherrystudio/ui/motion';
-import { cn } from '@cherrystudio/ui/utils';
-import type { LegendListRef } from '@legendapp/list/react-native';
-import { AnimatedLegendList } from '@legendapp/list/reanimated';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { useQuery as useTanStackQuery } from '@tanstack/react-query';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { type AccessibilityProps, StyleSheet, View, type ViewProps } from 'react-native';
-import { LinearTransition, ReduceMotion, useReducedMotion } from 'react-native-reanimated';
+import { type AccessibilityProps, type ViewProps } from 'react-native';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
 import { InlineSearch } from '@/frontend/components/InlineSearch';
@@ -34,7 +27,6 @@ import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 import { capabilityPolicy } from '@/shared/data/managedPolicy';
 import type { Provider } from '@/shared/data/types/provider';
 
-import { SettingsGroupedSeparator } from '../components/SettingsServiceRow';
 import { ProviderCatalogListRow } from './components/ProviderCatalogListRow';
 import { buildProviderListModel, type ProviderListItem } from './components/providerListItems';
 import { ProviderListRow } from './components/ProviderListRow';
@@ -42,12 +34,8 @@ import { ProviderQuickActionsSection } from './components/ProviderQuickActionsSe
 import { useProviderSetup } from './hooks/useProviderSetup';
 import { PROVIDER_LIST_STALE_TIME } from './providerListQuery';
 
-const PROVIDER_ROW_ESTIMATED_HEIGHT = 56;
 const EMPTY_PROVIDERS: readonly Provider[] = [];
 const EMPTY_CATALOG_ENTRIES: readonly ProviderCatalogEntry[] = [];
-const providerListTransition = LinearTransition.duration(duration.base)
-  .easing(easing.settle)
-  .reduceMotion(ReduceMotion.System);
 
 type ProviderListExtraData = {
   canEditProviders: boolean;
@@ -73,31 +61,16 @@ function ProviderListSliceView({
   item: ProviderListItem;
   managed?: boolean;
 }) {
-  if (managed) {
-    const slice = (
-      <LockedGroupSlice
-        isFirst={item.kind === 'header' && item.isFirst}
-        isLast={item.kind === 'provider' && item.endsList === true}
-      >
-        {item.kind === 'header' ? <View className="px-4">{children}</View> : children}
-      </LockedGroupSlice>
-    );
-    return item.kind === 'header' ? <View className="mx-4">{slice}</View> : slice;
-  }
-  return item.kind === 'header' ? (
-    // Mirrors a titled `Section`: the title sits 12pt inside the card edge, 4pt above it.
-    <View className={cn('px-7 pb-1', item.isFirst ? 'pt-2' : 'pt-6')}>{children}</View>
-  ) : (
-    <View
-      className={cn(
-        'overflow-hidden bg-card',
-        item.isFirst && 'rounded-t-2xl',
-        item.isLast && 'rounded-b-2xl',
-      )}
-      style={styles.cardSlice}
+  const heading = item.kind === 'header';
+  return (
+    <DirectoryList.Slice
+      heading={heading}
+      first={managed ? heading && item.isFirst : item.isFirst}
+      last={managed ? item.kind === 'provider' && item.endsList === true : !heading && item.isLast}
+      locked={managed}
     >
       {children}
-    </View>
+    </DirectoryList.Slice>
   );
 }
 const ProviderListSlice = withPolicy(ProviderListSliceView, (policy) => ({
@@ -119,7 +92,7 @@ function ProviderSortableSlice({
 }) {
   return (
     <ProviderListSlice item={item}>
-      {item.isFirst ? null : <SettingsGroupedSeparator />}
+      {item.isFirst ? null : <Section.Separator testID="settings-grouped-separator" />}
       <ProviderListRow
         accessibilityActions={accessibilityActions}
         isEnabled={item.isEnabled}
@@ -142,8 +115,6 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
   const { toast } = useToast();
   const providersModule = useBackendModule('providers');
   const { isPreparing, openSetup } = useProviderSetup();
-  const reducedMotion = useReducedMotion();
-  const scroll = useSortableScrollController<LegendListRef>();
   const isNavigatingRef = useRef(false);
   const hasFocusedOnceRef = useRef(false);
   const pendingProviderIdsRef = useRef(new Set<string>());
@@ -332,22 +303,22 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
     ({ extraData, item }: { extraData?: ProviderListExtraData; item: ProviderListItem }) => {
       if (item.kind === 'header') {
         return (
-          <Sortable.Chrome>
+          <DirectoryList.Chrome>
             <ProviderListSlice item={item}>
               <Section.Header accessibilityRole="header" title={item.title} />
             </ProviderListSlice>
-          </Sortable.Chrome>
+          </DirectoryList.Chrome>
         );
       }
 
       if (item.kind === 'catalog') {
         return (
-          <Sortable.Chrome className="mx-4">
+          <DirectoryList.Chrome inset>
             <ProviderListSlice item={item}>
-              {item.isFirst ? null : <SettingsGroupedSeparator />}
+              {item.isFirst ? null : <Section.Separator testID="settings-grouped-separator" />}
               <ProviderCatalogListRow entry={item.entry} onOpen={openCatalogPreset} />
             </ProviderListSlice>
-          </Sortable.Chrome>
+          </DirectoryList.Chrome>
         );
       }
 
@@ -383,22 +354,21 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
         : [];
 
       return (
-        <View className="mx-4">
-          <Sortable.Item
-            accessibilityLabels={{
-              moveDown: t('common.moveDown', { name: item.provider.name }),
-              moveToTop: t('common.moveToTop'),
-              moveUp: t('common.moveUp', { name: item.provider.name }),
-            }}
-            disabled={!canEdit || item.isPending}
-            estimatedHeight={PROVIDER_ROW_ESTIMATED_HEIGHT}
-            groupId={item.groupId}
-            groupSize={item.groupSize}
-            id={item.provider.id}
-            index={item.groupIndex}
-            menuItems={menuItems}
-            movable={canMove}
-            renderOverlay={() => (
+        <DirectoryList.Item
+          accessibilityLabels={{
+            moveDown: t('common.moveDown', { name: item.provider.name }),
+            moveToTop: t('common.moveToTop'),
+            moveUp: t('common.moveUp', { name: item.provider.name }),
+          }}
+          disabled={!canEdit || item.isPending}
+          groupId={item.groupId}
+          groupSize={item.groupSize}
+          id={item.provider.id}
+          index={item.groupIndex}
+          menuItems={menuItems}
+          movable={canMove}
+          renderOverlay={() => (
+            <DirectoryList.Slice first={item.isFirst} last={item.isLast} overlay>
               <ProviderListRow
                 isEnabled={item.isEnabled}
                 isPending={item.isPending}
@@ -406,15 +376,15 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
                 onToggle={toggleProviderEnabled}
                 provider={item.provider}
               />
-            )}
-          >
-            <ProviderSortableSlice
-              item={item}
-              onOpen={openProvider}
-              onToggle={toggleProviderEnabled}
-            />
-          </Sortable.Item>
-        </View>
+            </DirectoryList.Slice>
+          )}
+        >
+          <ProviderSortableSlice
+            item={item}
+            onOpen={openProvider}
+            onToggle={toggleProviderEnabled}
+          />
+        </DirectoryList.Item>
       );
     },
     [
@@ -443,19 +413,19 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
       />
     ) : null;
   const loadingIndicator = isLoading ? (
-    <View className="h-16 items-center justify-center">
+    <StateRegion placement="indicator" spacing="none">
       <Spinner accessibilityLabel={t('settings.provider.loading')} />
-    </View>
+    </StateRegion>
   ) : null;
   const quickActions = showQuickActions ? (
     <ProviderQuickActionsSection onOpenDesktopSync={openDesktopSync} />
   ) : null;
   const listHeader =
     quickActions || loadError ? (
-      <Sortable.Chrome className="gap-4 px-4 pt-2 pb-4">
+      <DirectoryList.Header>
         {quickActions}
         {loadError}
-      </Sortable.Chrome>
+      </DirectoryList.Header>
     ) : null;
   const rightActions = useMemo<HeaderToolbarAction[]>(
     () => [
@@ -476,86 +446,44 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
     <>
       <ProviderListHeader rightActions={rightActions} title={t('settings.pages.provider.title')} />
       <InlineSearch onChangeText={setQuery} value={query} />
-      <View className="min-h-0 flex-1 pb-5">
+      <DirectoryList.Pane>
         {providerItems.length > 0 ? (
-          <Sortable.Root scrollController={scroll.controller} testID="provider-list-sortable">
-            {({ isDragging }) => (
-              <ScrollInteractionBoundary>
-                {(scrollHandlers) => (
-                  <>
-                    {canReorderProviders && enabledMovable.length > 0 ? (
-                      <Sortable.Group
-                        estimatedItemHeight={PROVIDER_ROW_ESTIMATED_HEIGHT}
-                        groupId="enabled"
-                        itemIds={enabledMovableIds}
-                        onReorder={({ fromIndex, toIndex }) =>
-                          handleReorderProviderGroup('enabled', fromIndex, toIndex)
-                        }
-                      />
-                    ) : null}
-                    {canReorderProviders && disabledMovable.length > 0 ? (
-                      <Sortable.Group
-                        estimatedItemHeight={PROVIDER_ROW_ESTIMATED_HEIGHT}
-                        groupId="disabled"
-                        itemIds={disabledMovableIds}
-                        onReorder={({ fromIndex, toIndex }) =>
-                          handleReorderProviderGroup('disabled', fromIndex, toIndex)
-                        }
-                      />
-                    ) : null}
-                    <AnimatedLegendList
-                      {...scrollHandlers}
-                      alwaysBounceVertical={false}
-                      data={providerItems}
-                      estimatedItemSize={PROVIDER_ROW_ESTIMATED_HEIGHT}
-                      extraData={listExtraData}
-                      getItemType={getItemType}
-                      itemLayoutAnimation={
-                        reducedMotion || isDragging ? undefined : providerListTransition
-                      }
-                      keyboardDismissMode="on-drag"
-                      keyboardShouldPersistTaps="handled"
-                      keyExtractor={keyExtractor}
-                      ListFooterComponent={loadingIndicator}
-                      ListHeaderComponent={listHeader}
-                      maintainVisibleContentPosition={false}
-                      onScroll={scroll.onScroll}
-                      recycleItems
-                      ref={scroll.setRef}
-                      renderItem={renderProviderItem}
-                      scrollEnabled={!isDragging}
-                      showsVerticalScrollIndicator={false}
-                      style={styles.list}
-                      testID="provider-list"
-                    />
-                  </>
-                )}
-              </ScrollInteractionBoundary>
-            )}
-          </Sortable.Root>
+          <DirectoryList
+            data={providerItems}
+            ordering={
+              canReorderProviders
+                ? {
+                    groups: [
+                      { groupId: 'enabled', itemIds: enabledMovableIds },
+                      { groupId: 'disabled', itemIds: disabledMovableIds },
+                    ],
+                    onReorder: handleReorderProviderGroup,
+                  }
+                : undefined
+            }
+            extraData={listExtraData}
+            getItemType={getItemType}
+            keyExtractor={keyExtractor}
+            ListFooterComponent={loadingIndicator}
+            ListHeaderComponent={listHeader}
+            renderItem={renderProviderItem}
+            sortableTestID="provider-list-sortable"
+            testID="provider-list"
+          />
         ) : (
-          <View className="gap-4 px-4 pt-2">
+          <DirectoryList.Header standalone>
             {quickActions}
             {loadError ?? loadingIndicator ?? (
               <Section>
                 <Section.Item label={t('settings.provider.search.empty')} />
               </Section>
             )}
-          </View>
+          </DirectoryList.Header>
         )}
-      </View>
+      </DirectoryList.Pane>
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  cardSlice: {
-    borderCurve: 'continuous',
-  },
-  list: {
-    flex: 1,
-  },
-});
 
 const PolicyAwareProviderListView = withPolicy(ProviderListView, (policy) => ({
   canEditProviders: policy.canEdit('provider'),

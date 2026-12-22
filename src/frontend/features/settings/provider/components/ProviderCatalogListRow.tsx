@@ -1,12 +1,10 @@
+import { Section, Badge } from '@cherrystudio/ui/components';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ProviderAvatar } from '@/frontend/components/Avatar';
 import { useBackendModule } from '@/frontend/data';
 import type { ProviderCatalogEntry } from '@/shared/contracts';
-
-import { SettingsServiceRow } from '../../components/SettingsServiceRow';
-import { ProviderAccountBadge } from './ProviderAccountBadge';
 
 export const ProviderCatalogListRow = memo(function ProviderCatalogListRow({
   entry,
@@ -20,17 +18,16 @@ export const ProviderCatalogListRow = memo(function ProviderCatalogListRow({
   const supportsSignIn = accounts.getCapabilities(entry).signIn;
 
   return (
-    <SettingsServiceRow
+    <Section.IdentityItem
       accessibilityLabel={[
         entry.name,
         supportsSignIn ? t('settings.provider.account.signInSupported') : undefined,
       ]
         .filter(Boolean)
         .join(', ')}
-      id={entry.id}
-      name={entry.name}
-      nameAccessory={supportsSignIn ? <ProviderAccountBadge /> : undefined}
-      avatar={
+      label={entry.name}
+      labelAccessory={supportsSignIn ? <Badge label="OAuth" /> : undefined}
+      leading={
         <ProviderAvatar
           presetProviderId={entry.presetProviderId ?? entry.id}
           providerId={entry.id}

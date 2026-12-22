@@ -1,11 +1,16 @@
-import { Button, ContentState, Section, Spinner, useToast } from '@cherrystudio/ui/components';
-import { cn } from '@cherrystudio/ui/utils';
-import { SectionList } from '@legendapp/list/section-list';
+import {
+  Button,
+  ContentState,
+  Section,
+  Spinner,
+  useToast,
+  Badge,
+  DirectoryList,
+} from '@cherrystudio/ui/components';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, View } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import {
@@ -22,10 +27,6 @@ import {
 import { queryKeys, useBackendModule } from '@/frontend/data';
 import type { ProviderCatalogEntry } from '@/shared/contracts';
 
-import { SettingsGroupedSeparator, SettingsServiceRow } from '../../components/SettingsServiceRow';
-import { ProviderAccountBadge } from '../components/ProviderAccountBadge';
-
-const CATALOG_ROW_ESTIMATED_HEIGHT = 56;
 const CUSTOM_PROVIDER_ITEM_ID = 'custom-provider' as const;
 const EMPTY_CATALOG_ENTRIES: ProviderCatalogEntry[] = [];
 
@@ -52,26 +53,18 @@ type ProviderCatalogRowProps = {
 
 const keyExtractor = (item: ProviderCatalogItem) => item.id;
 
-// Mirrors a titled `Section`: the title sits 12pt inside the card edge, 4pt above it.
 const renderProviderSectionHeader = ({ section }: { section: ProviderCatalogSection }) => (
-  <View className={cn('px-7 pb-1', section.isFirst ? 'pt-2' : 'pt-6')}>
+  <Section.ListHeader first={section.isFirst}>
     <Section.Header accessibilityRole="header" title={section.title} />
-  </View>
+  </Section.ListHeader>
 );
 
 function CatalogCardSlice({ children, item }: { children: ReactNode; item: ProviderCatalogItem }) {
   return (
-    <View
-      className={cn(
-        'mx-4 overflow-hidden bg-card',
-        item.isFirst && 'rounded-t-2xl',
-        item.isLast && 'rounded-b-2xl',
-      )}
-      style={styles.cardSlice}
-    >
-      {item.isFirst ? null : <SettingsGroupedSeparator />}
+    <Section.Slice first={item.isFirst} last={item.isLast} gutter="page">
+      {item.isFirst ? null : <Section.Separator testID="settings-grouped-separator" />}
       {children}
-    </View>
+    </Section.Slice>
   );
 }
 
@@ -88,27 +81,26 @@ function ProviderCatalogRow({
   const onPress = onChoose ?? (entry.isInstalled ? onImport : undefined);
 
   return (
-    <SettingsServiceRow
+    <Section.IdentityItem
       accessibilityLabel={
         supportsSignIn
           ? [entry.name, t('settings.provider.account.signInSupported')].join(', ')
           : undefined
       }
-      avatar={
+      leading={
         <ProviderAvatar
           presetProviderId={entry.presetProviderId ?? entry.id}
           providerId={entry.id}
           providerName={entry.name}
         />
       }
-      id={entry.id}
       disabled={onPress ? importPending : undefined}
-      name={entry.name}
-      nameAccessory={supportsSignIn ? <ProviderAccountBadge /> : undefined}
+      label={entry.name}
+      labelAccessory={supportsSignIn ? <Badge label="OAuth" /> : undefined}
       onPress={onPress ? () => onPress(entry) : undefined}
       showChevron={false}
       testID={`provider-catalog-entry-${entry.id}`}
-      trailingAction={
+      trailing={
         onChoose ? (
           isPendingEntry ? (
             <Spinner />
@@ -138,12 +130,11 @@ function CustomProviderCatalogRow({ onCreate }: { onCreate: () => void }) {
   const name = t('settings.provider.catalog.custom');
 
   return (
-    <SettingsServiceRow
-      avatar={<ProviderAvatar providerId={CUSTOM_PROVIDER_ITEM_ID} providerName={name} />}
-      id={CUSTOM_PROVIDER_ITEM_ID}
-      name={name}
+    <Section.IdentityItem
+      leading={<ProviderAvatar providerId={CUSTOM_PROVIDER_ITEM_ID} providerName={name} />}
+      label={name}
       testID="provider-catalog-entry-custom"
-      trailingAction={
+      trailing={
         <Button onPress={onCreate} size="xs" testID="provider-catalog-custom" variant="secondary">
           {t('settings.provider.catalog.create')}
         </Button>
@@ -320,87 +311,67 @@ export function ProviderCatalogContent({
   return (
     <>
       {searchLayout === 'embedded' ? (
-        <View className="px-4 pb-2">
+        <DirectoryList.Search>
           <InlineSearch layout="embedded" onChangeText={setQuery} value={query} />
-        </View>
+        </DirectoryList.Search>
       ) : (
         <InlineSearch onChangeText={setQuery} value={query} />
       )}
       {header}
-      <View
-        className="min-h-0 flex-1 gap-3 px-4 pb-5"
+      <DirectoryList.Pane
+        catalog
         testID={intent === 'chat' ? 'onboarding-provider' : 'provider-catalog'}
       >
         {catalogQuery.isPending ? (
-          <View className="px-1 py-8">
+          <DirectoryList.Feedback inset>
             <ContentState.Loading title={t('settings.provider.catalog.loading')} />
-          </View>
+          </DirectoryList.Feedback>
         ) : catalogQuery.isError ? (
-          <View className="px-1 py-8">
+          <DirectoryList.Feedback inset>
             <ContentState.Error
               primaryAction={{ children: t('common.retry'), onPress: retry }}
               title={t('settings.provider.catalog.loadFailed')}
             />
-          </View>
+          </DirectoryList.Feedback>
         ) : (
-          <View className="-mx-4 min-h-0 flex-1">
-            <SectionList
-              contentInsetAdjustmentBehavior="automatic"
-              estimatedItemSize={CATALOG_ROW_ESTIMATED_HEIGHT}
-              extraData={pendingProviderId}
-              keyboardDismissMode="on-drag"
-              keyboardShouldPersistTaps="handled"
-              keyExtractor={keyExtractor}
-              ListEmptyComponent={
-                <View className="px-4 py-8">
-                  <ContentState.Empty title={t('onboarding.provider.noResults')} />
-                </View>
-              }
-              ListFooterComponent={
-                intent === 'chat' ? (
-                  <View className="gap-3 px-4 py-5">
-                    {!query && !showsAllProviders ? (
-                      <Button
-                        onPress={() => setShowsAllProviders(true)}
-                        testID="onboarding-provider-show-all"
-                        variant="outline"
-                      >
-                        {t('onboarding.provider.showAll')}
-                      </Button>
-                    ) : null}
+          <DirectoryList.Catalog<ProviderCatalogItem, ProviderCatalogSection>
+            extraData={pendingProviderId}
+            keyExtractor={keyExtractor}
+            ListEmptyComponent={
+              <DirectoryList.Feedback>
+                <ContentState.Empty title={t('onboarding.provider.noResults')} />
+              </DirectoryList.Feedback>
+            }
+            ListFooterComponent={
+              intent === 'chat' ? (
+                <DirectoryList.Footer>
+                  {!query && !showsAllProviders ? (
                     <Button
-                      disabled={importPending}
-                      onPress={openCustomProvider}
-                      testID="onboarding-provider-custom"
-                      variant="outline"
+                      onPress={() => setShowsAllProviders(true)}
+                      testID="onboarding-provider-show-all"
+                      variant="secondary"
                     >
-                      {t('settings.provider.catalog.custom')}
+                      {t('onboarding.provider.showAll')}
                     </Button>
-                  </View>
-                ) : null
-              }
-              maintainVisibleContentPosition={false}
-              recycleItems
-              renderItem={renderProviderRow}
-              renderSectionHeader={renderProviderSectionHeader}
-              sections={sections}
-              showsVerticalScrollIndicator={false}
-              stickySectionHeadersEnabled={false}
-              style={styles.list}
-              testID={intent === 'chat' ? 'onboarding-provider-list' : 'provider-catalog-list'}
-            />
-          </View>
+                  ) : null}
+                  <Button
+                    disabled={importPending}
+                    onPress={openCustomProvider}
+                    testID="onboarding-provider-custom"
+                    variant="secondary"
+                  >
+                    {t('settings.provider.catalog.custom')}
+                  </Button>
+                </DirectoryList.Footer>
+              ) : null
+            }
+            renderItem={renderProviderRow}
+            renderSectionHeader={renderProviderSectionHeader}
+            sections={sections}
+            testID={intent === 'chat' ? 'onboarding-provider-list' : 'provider-catalog-list'}
+          />
         )}
-      </View>
+      </DirectoryList.Pane>
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  cardSlice: {
-    borderCurve: 'continuous',
-  },
-  list: {
-    flex: 1,
-  },
-});

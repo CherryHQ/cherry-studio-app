@@ -1,9 +1,9 @@
 # Desktop AI Reuse
 
-Status: **Mobile declares published `@cherrystudio/ai-core@2.6.4` and
-`@cherrystudio/ai-sdk-provider@0.1.15`; Expo and device acceptance
+Status: **Mobile declares published `@cherrystudio/ai-core@2.6.6` and
+`@cherrystudio/ai-sdk-provider@0.1.16`; Expo and device acceptance
 of those artifacts is pending. Mobile does not mirror Desktop's conversation Runtime.
-Mobile consumes `@cherrystudio/provider-registry@0.10.2` for catalog schemas, queries, and trusted
+Mobile consumes `@cherrystudio/provider-registry@0.11.0` for catalog schemas, queries, and trusted
 provider data. Mobile retains its loader, product extensions, and persisted-data projection.
 The registry compatibility baseline is `2.1.11`; device acceptance is separate from package
 and Metro checks.**
@@ -67,8 +67,10 @@ OpenAI adapter. The existing OpenRouter reranking-model factory remains availabl
 Version `2.5.0` adds chunked context compaction, context-overflow detection, cancellation and
 summary completion checks. Version `2.6.2` includes updated context-overflow detection and depends
 on DeepSeek SDK `2.0.79` for reasoning replay on follow-up requests in the AI SDK path. Version
-`2.6.3` picks up `@cherrystudio/ai-sdk-provider@0.1.14`, and `2.6.4` picks up
-`@cherrystudio/ai-sdk-provider@0.1.15`.
+`2.6.3` picks up `@cherrystudio/ai-sdk-provider@0.1.14`, `2.6.4` picks up
+`@cherrystudio/ai-sdk-provider@0.1.15`, and `2.6.6` picks up
+`@cherrystudio/ai-sdk-provider@0.1.16`, forwards `providerMetadata` on image generation completion,
+and updates the compaction prompt to preserve explicitly required or excluded user methods and skills.
 
 ### `@cherrystudio/ai-sdk-provider`
 
@@ -81,11 +83,14 @@ continues to omit the unsupported strict-tool field. Version `0.1.14` routes Gem
 image requests (including `gemini-nano-banana-2.1`) through `generateContent` while preserving the
 full model ID when CherryIN uses its default chat endpoint, and `0.1.15` extends CherryIN's Gemini
 image handling for Nano Banana 3 (`8K`, `background`, `UPSCALE`, `SVG_LAYERING`, and hard masks).
+Version `0.1.16` fixes CherryIN's default Gemini base URL (`.../v1beta`) and `models/google/` prefix
+stripping, includes Gemini `toolUsePromptTokenCount` in usage, and clamps `qwen/qwen4-max` output
+tokens to `131072` when thinking is disabled.
 Mobile's conversation tools remain on the Pi path.
 
 ### Dependency resolution
 
-The published `ai-core@2.6.4` and `ai-sdk-provider@0.1.15` require OpenAI SDK `3.0.137` or newer
+The published `ai-core@2.6.6` and `ai-sdk-provider@0.1.16` require OpenAI SDK `3.0.137` or newer
 within AI SDK 6. Mobile pins `3.0.137` with Azure `3.0.148`, which uses that same OpenAI version,
 and carries the matching image-URL response patch across all four published JavaScript entries.
 The shared SDK dependencies are pinned to `@ai-sdk/provider@3.0.19` and
@@ -99,7 +104,7 @@ by itself is not a reason to change the Mobile graph.
 
 ## Published Provider Registry
 
-`@cherrystudio/provider-registry@0.10.2` supplies pure schemas, reasoning rules, and `createRegistry`
+`@cherrystudio/provider-registry@0.11.0` supplies pure schemas, reasoning rules, and `createRegistry`
 through its root entry. Mobile bundles trusted providers through `./data/providers`; the `./node`
 filesystem loader and the complete model catalog stay outside the application bundle. Test-only
 fixtures use the package's JSON exports.
@@ -110,7 +115,7 @@ OAuth metadata, adapter differences, and legacy flags. `providerRegistryProjecti
 existing persisted endpoint and feature shapes. Portable URL rules live in the existing
 `@cherrystudio/universal/utils/url` owner. Mobile does not retain the upstream source or generator.
 
-The `0.10.2` upgrade adds Google `gemini-nano-banana-3` with `8K` resolution, `background`
+The `0.11.0` upgrade adds the `amd-tokenlab` (AMD GPU Cloud Global) provider and its 8 models, declares `zai` `web-search` server-tool eligibility, and exports `hasServerToolDeclarations`. The `0.10.4` upgrade adds dedicated reasoning effort inference and catalog definitions for `gpt-6.3-astra` (omitting unsupported `none` effort and restricting efforts to `low`/`medium`/`high`/`xhigh`/`max`). The `0.10.2` upgrade adds Google `gemini-nano-banana-3` with `8K` resolution, `background`
 (`auto`/`transparent`/`opaque`), `outputFormat` (`auto`/`svg`), and an `upscale` mode
 (`requirePrompt: false`, `maxInputImages: 14`), consumed across `AiService`, `ai-runtime`, and
 `paintingGenerationStrategy`. The `0.10.1` upgrade aligns Seedream 5.5's `addWatermark` default to `false` (matching Mobile's

@@ -16,3 +16,4 @@ export {
 } from './useTeamAgentResources';
 export { useTeamAgentState } from './useTeamAgentState';
 export { useTeamConversation } from './useTeamConversation';
+export { useTeamDraftHandoff, type TeamDraftHandoff } from './useTeamDraftHandoff';

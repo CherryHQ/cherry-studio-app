@@ -15,12 +15,12 @@ boundaries around it.
   Callers supply an explicit `uniqueModelId`; it does not resolve Agent state or stream chat turns.
 - `generation/` is the private implementation of `AiService`: AI SDK request assembly, provider
   configuration, model listing, Vertex authentication, execution, and mobile usage capture. Nothing
-  outside `AiService.ts` imports it (ESLint-enforced). It owns no persisted turn state.
+  outside `AiService.ts` imports it (Oxlint-enforced). It owns no persisted turn state.
 - `agent/runtime/` owns the independent Agent Runtime contract, its FakeRuntime test double, and the
   Pi Runtime implementation (`docs/references/agent/agent-runtime.md`). Its independent
   `RuntimeTextGenerator` capability reuses provider resolution for text-only generation and keeps
   terminal reasons, cancellation, and invocation usage without opening a conversation. This boundary must not
-  import application protocol types, persistence, React, or Expo modules (ESLint-enforced). The one
+  import application protocol types, persistence, React, or Expo modules (Oxlint-enforced). The one
   exception is `runtime/pi/piModelResolver.ts`, the single bridge that turns Provider and Model
   records into a Pi model; lint and the conformance harness draw that line at the same file.
 - `agent/host/` owns the Mobile Agent Host, the only adapter between the Agent Protocol

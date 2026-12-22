@@ -29,15 +29,14 @@ import {
 } from '@/backend/data/db/AgentSqlDatabase';
 import type { PreferenceService } from '@/backend/data/PreferenceService';
 import { agentGlobalSkillService } from '@/backend/data/services/AgentGlobalSkillService';
-import { agentService } from '@/backend/data/services/AgentService';
 import { agentToolBindingService } from '@/backend/data/services/AgentToolBindingService';
 import { aiUsageRecordService } from '@/backend/data/services/AiUsageRecordService';
 import { desktopConnectionService } from '@/backend/data/services/DesktopConnectionService';
 import { fileEntryService } from '@/backend/data/services/FileEntryService';
+import { fileLibraryService } from '@/backend/data/services/FileLibraryService';
 import { mcpServerService } from '@/backend/data/services/McpServerService';
-import { modelService } from '@/backend/data/services/ModelService';
-import { providerService } from '@/backend/data/services/ProviderService';
 import { agentAvatarImages } from '@/backend/services/agents/agentAvatarStorage';
+import { agentService } from '@/backend/services/agents/agentData';
 import { createAgentAvatars } from '@/backend/services/agents/createAgentAvatars';
 import type { BackgroundActivityEnvironment } from '@/backend/services/backgroundActivity/BackgroundActivityEnvironment';
 import { fileContent } from '@/backend/services/file/fileContent';
@@ -46,6 +45,8 @@ import { createInternalEntry, discardInternalEntries } from '@/backend/services/
 import { createNativeModelImageProcessor } from '@/backend/services/file/modelImageProcessor';
 import { createJsSandbox } from '@/backend/services/jsSandbox';
 import type { KeepAliveSource } from '@/backend/services/keepAlive/KeepAliveCoordinator';
+import { modelService } from '@/backend/services/providers/modelData';
+import { providerService } from '@/backend/services/providers/providerData';
 import type { RemoteAgentRuntime } from '@/backend/services/remoteAgent';
 import type { ScreenAwakeRuntime } from '@/backend/services/screenAwake';
 import { skillStorage } from '@/backend/services/skill';
@@ -56,6 +57,7 @@ import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import type { VoiceModule } from '@/shared/contracts/voice';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import type { LanguageVarious } from '@/shared/data/preference';
+import type { UniqueModelId } from '@/shared/data/types/model';
 import { imageMediaTypeFromExtension } from '@/shared/utils/imageFileTypes';
 import { resolveAppLanguage } from '@/shared/utils/languages';
 
@@ -308,6 +310,67 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
         }),
       },
     }));
+  }
+
+  subagentsEnabled() {
+    return this.preferenceService.readCached('agent.subagents.enabled');
+  }
+
+  workspaceContainsFile(folderId: string, fileEntryId: string) {
+    return fileLibraryService.contains(folderId, fileEntryId);
+  }
+
+  async resolveSubagentModel(
+    name: string,
+    options?: { allowedModelIds?: readonly UniqueModelId[] | null },
+  ) {
+    const [models, providers] = await Promise.all([
+      modelService.list({ enabled: true }),
+      providerService.list({ enabled: true }),
+    ]);
+    const enabledProviderIds = new Set(providers.map((provider) => provider.id));
+    const enabled = models.filter((model) => enabledProviderIds.has(model.providerId));
+    const allowedSet = options?.allowedModelIds ? new Set(options.allowedModelIds) : null;
+    const pool = allowedSet ? enabled.filter((model) => allowedSet.has(model.id)) : enabled;
+
+    const exact = pool.find((model) => model.id === name);
+    if (exact) return exact.id;
+    const matches = pool.filter((model) => model.modelId === name || model.name === name);
+    if (matches.length === 1) return matches[0]!.id;
+    if (matches.length > 1) {
+      const suggestions = matches.slice(0, 10).map((m) => m.id);
+      throw new Error(
+        `Specify an enabled model by its unique provider::model ID. Available: ${suggestions.join(', ')}.`,
+      );
+    }
+
+    if (
+      allowedSet &&
+      enabled.some((model) => model.id === name || model.modelId === name || model.name === name)
+    ) {
+      const sample = pool.slice(0, 10).map((model) => model.id);
+      throw new Error(
+        sample.length
+          ? `Model "${name}" is not in this Agent's allowed pool. Allowed enabled models: ${sample.join(', ')}.`
+          : `Model "${name}" is not in this Agent's allowed pool.`,
+      );
+    }
+
+    const query = name.toLowerCase();
+    const candidates = pool
+      .filter(
+        (model) =>
+          model.id.toLowerCase().includes(query) ||
+          model.modelId.toLowerCase().includes(query) ||
+          model.name.toLowerCase().includes(query),
+      )
+      .slice(0, 10);
+    const suggestions = (candidates.length ? candidates : pool.slice(0, 10)).map((m) => m.id);
+    throw new Error(
+      suggestions.length
+        ? `Specify an enabled model by its unique provider::model ID. Available: ${suggestions.join(', ')}.`
+        : 'Specify an enabled model by its unique provider::model ID.',
+    );
   }
 
   appLanguage(): LanguageVarious {

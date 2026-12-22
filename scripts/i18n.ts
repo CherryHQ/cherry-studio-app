@@ -30,9 +30,9 @@ function sourceFiles(directory: string): string[] {
 }
 
 function main() {
-  const command = process.argv[2];
-  if (!['check', 'sync'].includes(command))
-    throw new Error('Usage: tsx scripts/i18n.ts check|sync');
+  const [command, ...targets] = process.argv.slice(2);
+  if ((command !== 'check' && command !== 'sync') || (command === 'sync' && targets.length))
+    throw new Error('Usage: tsx scripts/i18n.ts check [files...] | sync');
 
   const filenames = APP_LANGUAGES.map(({ value }) => `${value.toLowerCase()}.json`);
   const extras = fs
@@ -41,7 +41,7 @@ function main() {
   if (extras.length) throw new Error(`Unregistered locale catalogs: ${extras.join(', ')}`);
 
   const catalogs = new Map(
-    filenames.map((filename) => {
+    (targets.length ? [baseFilename] : filenames).map((filename) => {
       const fullPath = path.join(CATALOG_DIRECTORY, filename);
       if (!fs.existsSync(fullPath)) {
         if (command === 'check' || filename === baseFilename)
@@ -70,13 +70,18 @@ function main() {
     return;
   }
 
-  const errors = APP_LANGUAGES.flatMap(({ value: locale }) => {
-    const filename = `${locale.toLowerCase()}.json`;
-    return checkCatalog(base, catalogs.get(filename)!, locale, glossary.doNotTranslate).map(
-      (error) => `${filename}: ${error}`,
-    );
-  });
-  for (const filename of sourceFiles(path.join(ROOT, 'src'))) {
+  const errors = targets.length
+    ? []
+    : APP_LANGUAGES.flatMap(({ value: locale }) => {
+        const filename = `${locale.toLowerCase()}.json`;
+        return checkCatalog(base, catalogs.get(filename)!, locale, glossary.doNotTranslate).map(
+          (error) => `${filename}: ${error}`,
+        );
+      });
+  const files = targets.length
+    ? targets.map((file) => path.resolve(ROOT, file))
+    : sourceFiles(path.join(ROOT, 'src'));
+  for (const filename of files) {
     errors.push(
       ...checkSourceKeys(path.relative(ROOT, filename), fs.readFileSync(filename, 'utf8'), base),
     );
@@ -86,7 +91,11 @@ function main() {
     process.exitCode = 1;
     return;
   }
-  console.log(`Translation checks passed for ${APP_LANGUAGES.length} languages.`);
+  console.log(
+    targets.length
+      ? `Checked translation keys in ${files.length} source file(s).`
+      : `Translation checks passed for ${APP_LANGUAGES.length} languages.`,
+  );
 }
 
 main();

@@ -9,10 +9,7 @@ let mockIsSelecting = false;
 let mockCoverVisible = false;
 let mockComposerPresented = false;
 const mockList = jest.fn((_props: { contentTopInset: number }) => null);
-const mockEdgeScrims = jest.fn(
-  (_props: { bottomAccessoryHeight?: unknown; contentTopInset: number; statusBarInset: number }) =>
-    null,
-);
+const mockEdgeScrims = jest.fn((_props: { bottomAccessoryHeight?: unknown }) => null);
 const mockTurnDirectory = jest.fn(
   (_props: { navigator: ChatTurnNavigator; scrollProgress: unknown; turnCount?: number }) => null,
 );
@@ -20,13 +17,17 @@ const mockTurnDirectory = jest.fn(
 jest.mock('expo-router/react-navigation', () => ({ useHeaderHeight: () => mockHeaderHeight }));
 
 jest.mock('react-native-reanimated', () => ({
+  __esModule: true,
+  default: { View: jest.requireActual('react-native').View },
   useDerivedValue: (read: () => unknown) => ({ get: read }),
   useSharedValue: <T,>(initial: T) => ({ get: () => initial, set: jest.fn(), value: initial }),
 }));
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  Transcript: jest.requireActual('@cherrystudio/ui/components').Transcript,
   useComposerExpansion: () =>
     mockComposerPresented ? { meta: {}, state: { isPresented: true } } : null,
+  useProgressiveBlurRescan: () => jest.fn(),
 }));
 
 jest.mock('../../../share/ChatShareDragSelection', () => ({
@@ -48,12 +49,6 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0, top: 0 }),
 }));
 
-jest.mock('@/frontend/appShell/navigation', () => ({
-  resolveHeaderContentInset: (headerHeight: number) => headerHeight,
-}));
-
-jest.mock('@/frontend/appShell/header', () => ({ mainHeaderRowHeight: 56 }));
-
 jest.mock('@/frontend/appShell/speechPlayback', () => ({
   useSpeechPlaybackInset: () => mockSpeechPlaybackInset,
 }));
@@ -71,14 +66,16 @@ jest.mock('../components/ChatTurnDirectory', () => ({
   MAX_TRIGGER_TICKS: 7,
 }));
 
-jest.mock('../components/ChatInitialRenderCover', () => ({ ChatInitialRenderCover: () => null }));
-
-jest.mock('../components/ChatOlderMessagesIndicator', () => ({
-  ChatOlderMessagesIndicator: () => null,
+jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+jest.mock('@test/cherry-ui/motion-presets', () => ({ fadeExit: undefined }));
+jest.mock('@test/cherry-ui/use-theme-color', () => ({
+  useThemeColor: () => 'gray',
 }));
-
-jest.mock('../components/ChatTranscriptEdgeScrims', () => ({
-  ChatTranscriptEdgeScrims: (props: Parameters<typeof mockEdgeScrims>[0]) => mockEdgeScrims(props),
+jest.mock('@test/cherry-ui/spinner', () => ({
+  Spinner: () => null,
+}));
+jest.mock('@cherrystudio/ui/materials', () => ({
+  TranscriptEdges: (props: Parameters<typeof mockEdgeScrims>[0]) => mockEdgeScrims(props),
 }));
 
 jest.mock('../components/ChatHistoryErrorBanner', () => {
@@ -226,17 +223,12 @@ describe('ChatTranscript', () => {
     );
   });
 
-  test('renders top and bottom edge scrims only on default surface when composer is not presented', () => {
+  test('renders edge scrims only on default surface when composer is not presented', () => {
     mockHeaderHeight = 104;
     act(() => {
       renderer = create(transcript());
     });
-    expect(mockEdgeScrims).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        contentTopInset: 104,
-        statusBarInset: 0,
-      }),
-    );
+    expect(mockEdgeScrims).toHaveBeenCalledTimes(1);
 
     mockEdgeScrims.mockClear();
     act(() => renderer!.update(transcript({ surface: 'sheet' })));

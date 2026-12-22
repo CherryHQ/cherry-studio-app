@@ -20,6 +20,7 @@ import { areAllSelected, toggleSelection } from './selection';
 // delete-dialog copy. Each body registers this while it is mounted so the shell's
 // generic toolbar stays free of any topic/painting specifics.
 export type SelectionSource = {
+  canDeleteSelected?: (ids: readonly string[]) => boolean | Promise<boolean>;
   copy: { deleteFailed: string; deleteMessage: string; deleteTitle: string };
   deleteSelected: (ids: readonly string[]) => Promise<void>;
   getAllIds: () => readonly string[];

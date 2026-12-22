@@ -4,7 +4,7 @@ import type { CherryMessagePart } from '@/shared/data/types/message';
 
 import type { MessageListItem } from '../../types';
 import { ProcessGroupPart } from '../ProcessGroupPart';
-import type { ToolMessagePart } from '../tools/toolPartState';
+import { hasFileWriteIssue, type ToolMessagePart } from '../tools/toolPartState';
 import { ToolRendererProvider } from '../tools/ToolRendererContext';
 
 let mockAutoCollapseProcess = true;
@@ -36,12 +36,14 @@ jest.mock('@/frontend/hooks/file', () => ({
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, values: { seconds?: number; count?: number } = {}) =>
-      key === 'chat.process.elapsed'
-        ? `${values.seconds} 秒`
-        : values.count === undefined
-          ? key
-          : `${key}:${values.count}`,
+    t: (key: string, values: { seconds?: number; count?: number; completed?: number } = {}) =>
+      key === 'chat.subagent.progress'
+        ? `${values.completed}/${values.count}`
+        : key === 'chat.process.elapsed'
+          ? `${values.seconds} 秒`
+          : values.count === undefined
+            ? key
+            : `${key}:${values.count}`,
   }),
 }));
 
@@ -53,10 +55,6 @@ jest.mock('../MessagePartRenderer', () => {
   };
 });
 
-jest.mock('../../list/MessageListDisclosureContext', () => ({
-  useMessageListDisclosureToggle: () => jest.fn(),
-}));
-
 describe('ProcessGroupPart', () => {
   let renderer: ReactTestRenderer | undefined;
 
@@ -67,6 +65,71 @@ describe('ProcessGroupPart', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+  });
+
+  function renderTasks(last: 'running' | 'completed' | 'failed' | 'stopped' | 'interrupted') {
+    const parts = ['completed', 'completed', last].map(
+      (state, index): ToolMessagePart => ({
+        type: 'dynamic-tool',
+        toolName: 'subagent',
+        toolRef: { source: 'meta', name: 'subagent' },
+        toolCallId: String(index),
+        input: { description: 'Check notes' },
+        ...(state === 'running'
+          ? { state: 'input-available' as const }
+          : { state: 'output-available' as const, output: { state, id: String(index) } }),
+      }),
+    );
+    const view = (
+      <ProcessGroupPart
+        citationText={new Map()}
+        items={parts.map((part, index) => ({ part, index, key: part.toolCallId }))}
+        message={{
+          id: 'reply',
+          role: 'assistant',
+          status: last === 'running' ? 'pending' : 'success',
+          data: { parts },
+        }}
+        messageParts={parts}
+        renderMode="markdown"
+      />
+    );
+    act(() => {
+      if (renderer) renderer.update(view);
+      else renderer = create(view);
+    });
+    return renderer!.root.findByType('MessagePartToolGroup');
+  }
+
+  test('running tasks open with progress and fold on success until manually reopened', () => {
+    const live = renderTasks('running');
+    expect(live.props).toMatchObject({ expanded: true, title: '2/3' });
+    expect(renderer!.root.findAllByType('MessagePartRenderer')).toHaveLength(3);
+    act(() => live.props.onExpandedChange(false));
+    expect(renderTasks('running').props.expanded).toBe(false);
+    act(() => live.props.onExpandedChange(true));
+    const completed = renderTasks('completed');
+    expect(completed.props).toMatchObject({ expanded: false, title: '3/3' });
+    act(() => completed.props.onExpandedChange(true));
+    expect(renderTasks('completed').props.expanded).toBe(true);
+  });
+
+  test.each(['failed', 'stopped', 'interrupted'] as const)(
+    'a %s task stays visible when the parent succeeds',
+    (state) => {
+      renderTasks('running');
+      expect(renderTasks(state).props).toMatchObject({
+        expanded: true,
+        title: '2/3',
+        statusTone: 'warning',
+      });
+    },
+  );
+
+  test('turning off auto-collapse keeps completed tasks open', () => {
+    mockAutoCollapseProcess = false;
+    renderTasks('running');
+    expect(renderTasks('completed').props.expanded).toBe(true);
   });
 
   test.each([
@@ -263,6 +326,74 @@ describe('ProcessGroupPart', () => {
     const singleGroup = renderer!.root.findByType('MessagePartToolGroup');
     expect(singleGroup.props.title).toBe('title:bash');
     expect(singleGroup.props.statusText).toBeUndefined();
+  });
+
+  test.each(['write_file', 'edit_file'])(
+    'keeps a rejected %s visible when a successful reply collapses',
+    (toolName) => {
+      const part: ToolMessagePart = {
+        type: 'dynamic-tool',
+        toolCallId: 'write',
+        toolName,
+        toolMetadata: { cherry: { tool: { type: 'builtin' } } },
+        state: 'output-available',
+        input: {},
+        output: { status: 'error', code: 'CONFLICT' },
+      };
+      act(() => {
+        renderer = create(
+          <ProcessGroupPart
+            citationText={new Map()}
+            items={[{ part, index: 0, key: part.toolCallId }]}
+            message={{ id: 'reply', role: 'assistant', status: 'success', data: { parts: [part] } }}
+            messageParts={[part]}
+            renderMode="markdown"
+          />,
+        );
+      });
+      const process = renderer!.root.findByType('MessagePartProcess');
+      expect(process.props).toMatchObject({
+        expanded: false,
+        state: 'complete',
+        statusTone: 'warning',
+        statusText: 'chat.process.fileWriteIssue',
+      });
+      act(() => process.props.onExpandedChange(true));
+      expect(renderer!.root.findByType('MessagePartToolGroup').props).toMatchObject({
+        statusTone: 'warning',
+        statusText: 'chat.process.fileWriteIssue',
+      });
+    },
+  );
+
+  test('only flags failed built-in file writes, even when another tool shares the name', () => {
+    const part: ToolMessagePart = {
+      type: 'dynamic-tool',
+      toolCallId: 'write',
+      toolName: 'write_file',
+      input: {},
+      state: 'output-error',
+      errorText: 'failed',
+    };
+    expect(hasFileWriteIssue([part])).toBe(false);
+    expect(
+      hasFileWriteIssue([{ ...part, toolMetadata: { cherry: { tool: { type: 'mcp' } } } }]),
+    ).toBe(false);
+    const toolRef = { source: 'builtin' as const, capabilityId: 'write_file' };
+    expect(hasFileWriteIssue([{ ...part, toolRef }])).toBe(true);
+    expect(
+      hasFileWriteIssue([
+        {
+          type: 'dynamic-tool',
+          toolCallId: 'saved',
+          toolName: 'write_file',
+          toolRef,
+          input: {},
+          state: 'output-available',
+          output: { status: 'created', effect: 'draft_updated' },
+        },
+      ]),
+    ).toBe(false);
   });
 
   test('keeps process and tool summaries neutral while preserving pending approvals', () => {

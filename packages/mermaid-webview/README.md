@@ -4,16 +4,15 @@ The trusted offline page that turns Mermaid source into SVG inside a hidden WebV
 including the queue, cache and display, lives in
 [`src/frontend/components/MermaidDiagram`](../../src/frontend/components/MermaidDiagram/README.md).
 
-It bundles `mermaid` 12.2.0, so every diagram family Mermaid supports renders with the same parser
-and layout as other Mermaid hosts. Parsing and layout run in the WebView's content process: a
-diagram that crashes or hangs the page cannot crash the app.
+The page bundles all Mermaid diagram families for offline rendering. Parsing and layout run in
+the WebView's content process.
 
 ## Build
 
-`postinstall` runs `vite build`, so every `pnpm install` (development, CI and EAS) regenerates
-`dist/mermaid.html`, about 5.2 MB with all JavaScript inlined. The output is not committed. The app
-ships it as a Metro asset and loads it with `source={{ html }}`. Run
-`pnpm --filter @cherrystudio/mermaid-webview build` after changing this package.
+`postinstall` restores `dist/mermaid.html` from the [WebView cache](../../scripts/webviewBuildCache.mjs)
+or builds it with Vite. The app loads this single Metro asset with `source={{ html }}`.
+Run `pnpm --filter @cherrystudio/mermaid-webview build` after changing the page or
+`pnpm analyze:webviews` to measure it without replacing the asset.
 
 ## Page Contract
 

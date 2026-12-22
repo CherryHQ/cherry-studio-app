@@ -1,17 +1,22 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
-import { BottomSheet, Button, Section, useToast } from '@cherrystudio/ui/components';
+import {
+  BottomSheet,
+  Button,
+  MediaDetails,
+  Section,
+  useToast,
+  Typography,
+} from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
+import { feedbackDuration, useTransientValue } from '@cherrystudio/ui/utils';
 import * as Clipboard from 'expo-clipboard';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
 
 import { formatImageParamDisplay } from '@/frontend/components/PaintingInput';
-import { useTransientValue } from '@/frontend/hooks/useTransientValue';
 import type { Painting } from '@/shared/data/types/painting';
-
-const COPIED_FEEDBACK_MS = 1500;
 
 /** What produced a board image: the request as the user wrote it, the model, and when. */
 export function PaintingGenerationInfoSheet({
@@ -29,7 +34,7 @@ export function PaintingGenerationInfoSheet({
 }) {
   const { i18n, t } = useTranslation();
   const { toast } = useToast();
-  const copiedFeedback = useTransientValue<boolean>(COPIED_FEEDBACK_MS, painting.id);
+  const copiedFeedback = useTransientValue<boolean>(feedbackDuration.copied, painting.id);
   const copied = copiedFeedback.value === true;
 
   const createdAt = new Date(painting.createdAt).toLocaleString(i18n.resolvedLanguage, {
@@ -62,34 +67,34 @@ export function PaintingGenerationInfoSheet({
   const showUsePrompt = Boolean(onUsePrompt && promptText);
   const footer =
     showUsePrompt || onRemix ? (
-      <View className="flex-row items-center gap-3">
+      <Inline gap="item">
         {showUsePrompt && onUsePrompt ? (
-          <View className="flex-1">
+          <ContentStack size="fill">
             <Button
               onPress={() => onUsePrompt(fullPrompt)}
               shape="pill"
-              size="footer"
+              size="lg"
               testID="painting-info-use-prompt"
-              variant="tonal"
+              variant="secondary"
             >
               <Button.Label>{t('painting.focus.info.usePrompt')}</Button.Label>
             </Button>
-          </View>
+          </ContentStack>
         ) : null}
         {onRemix ? (
-          <View className="flex-1">
+          <ContentStack size="fill">
             <Button
               onPress={onRemix}
               shape="pill"
-              size="footer"
+              size="lg"
               testID="painting-info-remix"
               variant="default"
             >
               <Button.Label>{t('painting.focus.info.remix')}</Button.Label>
             </Button>
-          </View>
+          </ContentStack>
         ) : null}
-      </View>
+      </Inline>
     ) : undefined;
 
   return (
@@ -102,13 +107,11 @@ export function PaintingGenerationInfoSheet({
       testID="painting-generation-info"
       title={t('painting.focus.info.title')}
     >
-      <ScrollView contentContainerClassName="gap-5 px-5 pb-6 pt-2">
+      <MediaDetails>
         {promptText ? (
-          <View className="gap-2">
-            <View className="flex-row items-center justify-between gap-2 px-1">
-              <Text className="font-medium text-muted-foreground text-xs">
-                {t('painting.focus.info.prompt')}
-              </Text>
+          <MediaDetails.Excerpt
+            label={t('painting.focus.info.prompt')}
+            action={
               <Button
                 accessibilityLabel={
                   copied ? t('painting.focus.info.copied') : t('painting.focus.info.copyPrompt')
@@ -119,67 +122,53 @@ export function PaintingGenerationInfoSheet({
                 shape="pill"
                 size="xs"
                 testID="painting-info-copy-prompt"
-                variant="tonal"
+                variant="secondary"
               >
                 <Button.Label>
                   {copied ? t('painting.focus.info.copied') : t('common.copy')}
                 </Button.Label>
               </Button>
-            </View>
-            <View className="rounded-2xl bg-card p-4" style={{ borderCurve: 'continuous' }}>
-              <Text
-                className="text-base text-foreground"
-                selectable
-                testID="painting-info-prompt-text"
-              >
-                {fullPrompt}
-              </Text>
-            </View>
-          </View>
+            }
+          >
+            <Typography.Body selectable testID="painting-info-prompt-text">
+              {fullPrompt}
+            </Typography.Body>
+          </MediaDetails.Excerpt>
         ) : null}
         <Section>
           {painting.mode === 'upscale' ? (
             <Section.Item
               label={t('painting.focus.info.mode')}
-              trailing={
-                <Text className="text-base text-foreground">{t('painting.mode.upscale')}</Text>
-              }
+              trailing={<Typography.Body>{t('painting.mode.upscale')}</Typography.Body>}
             />
           ) : null}
           <Section.Item
             label={t('painting.focus.info.model')}
             trailing={
-              <Text className="max-w-56 text-base text-foreground" numberOfLines={1}>
+              <MediaDetails.Value>
                 {modelName ?? t('painting.focus.info.unknownModel')}
-              </Text>
+              </MediaDetails.Value>
             }
           />
           <Section.Item
             label={t('painting.focus.info.createdAt')}
-            trailing={<Text className="text-base text-foreground">{createdAt}</Text>}
+            trailing={<Typography.Body>{createdAt}</Typography.Body>}
           />
         </Section>
         {paramEntries.length > 0 ? (
-          <View className="gap-2">
-            <Text className="px-1 font-medium text-muted-foreground text-xs">
-              {t('painting.focus.info.parameters')}
-            </Text>
+          <MediaDetails.Group label={t('painting.focus.info.parameters')}>
             <Section>
               {paramEntries.map((item) => (
                 <Section.Item
                   key={item.key}
                   label={item.label}
-                  trailing={
-                    <Text className="max-w-56 text-base text-foreground" numberOfLines={1}>
-                      {item.value}
-                    </Text>
-                  }
+                  trailing={<MediaDetails.Value>{item.value}</MediaDetails.Value>}
                 />
               ))}
             </Section>
-          </View>
+          </MediaDetails.Group>
         ) : null}
-      </ScrollView>
+      </MediaDetails>
     </BottomSheet>
   );
 }

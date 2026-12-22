@@ -161,8 +161,16 @@ test('projects failure metadata without copying provider text or request payload
 
 test('maps configuration routes to features without exposing route parameters', () => {
   expect(feedbackFeatureForRoute('/settings/provider/private-provider/model')).toBe('providers');
-  expect(feedbackFeatureForRoute('/plugins/mcp/private-server')).toBe('plugins');
+  expect(feedbackFeatureForRoute('/plugins/github')).toBe('plugins');
+  expect(feedbackFeatureForRoute('/mcp/private-server')).toBe('plugins');
+  expect(feedbackFeatureForRoute('/ssh/private-host')).toBe('plugins');
+  expect(feedbackFeatureForRoute('/tools/web-search')).toBe('plugins');
+  expect(feedbackFeatureForRoute('/agent-market/private-template')).toBe('agents');
   expect(feedbackFeatureForRoute('/settings/device-connections/private-computer')).toBe('desktop');
+  expect(feedbackFeatureForRoute('/devices')).toBe('desktop');
+  expect(feedbackFeatureForRoute('/devices/pair')).toBe('desktop');
+  expect(feedbackFeatureForRoute('/team')).toBe('chat');
+  expect(feedbackFeatureForRoute('/scheduled-tasks')).toBe('chat');
   expect(feedbackFeatureForRoute('/unrecognized/private-value')).toBe('other');
 });
 

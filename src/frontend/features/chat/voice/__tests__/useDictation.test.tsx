@@ -51,6 +51,8 @@ jest.mock('expo-router', () => ({
 }));
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  useRecordingLevel: jest.requireActual('@cherrystudio/ui/components').useRecordingLevel,
+
   useAlert: () => ({ alert: { confirm: mockConfirm } }),
   useToast: () => ({ toast: { show: mockToast } }),
 }));

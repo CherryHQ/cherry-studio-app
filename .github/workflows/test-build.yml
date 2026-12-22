@@ -232,6 +232,8 @@ jobs:
       - name: Build test package
         id: build
         env:
+          CHERRY_DISABLE_XCODE_CAS: ${{ vars.CHERRY_DISABLE_XCODE_CAS }}
+          CHERRY_DISABLE_ANDROID_CCACHE: ${{ vars.CHERRY_DISABLE_ANDROID_CCACHE }}
           BUILD_TARGET: ${{ needs.validate.outputs.target }}
           PLATFORM: ${{ needs.validate.outputs.platform }}
           PROFILE_NAME: ${{ needs.validate.outputs.profile }}

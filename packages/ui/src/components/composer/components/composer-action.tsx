@@ -18,7 +18,9 @@ export function ComposerAction({
   onPress,
   style,
   testID,
+  transparent = false,
 }: ComposerActionProps) {
+  const fill = className || (transparent ? 'bg-transparent' : 'bg-secondary');
   const { animatedStyle, handlePressIn, handlePressOut } = useTactilePress({
     disabled,
     scaleTo: pressMotion.scale,
@@ -38,10 +40,7 @@ export function ComposerAction({
       testID={testID}
     >
       <Animated.View style={animatedStyle}>
-        <View
-          className={className ? `rounded-full ${className}` : 'rounded-full bg-secondary'}
-          style={actionStyle}
-        >
+        <View className={`rounded-full ${fill}`} collapsable={false} style={actionStyle}>
           {children}
         </View>
       </Animated.View>

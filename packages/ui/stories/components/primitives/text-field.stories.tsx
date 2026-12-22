@@ -1,4 +1,4 @@
-import { Input, TextField } from '@cherrystudio/ui/components';
+import { Input, NumericInput, Stepper, TextField } from '@cherrystudio/ui/components';
 import type { Meta, StoryObj } from '@storybook/react-native';
 import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
@@ -15,6 +15,8 @@ function ThemePreview({ label, theme }: { label: string; theme: 'dark' | 'light'
   const [multilineValue, setMultilineValue] = useState(
     'Cherry Studio supports multiple AI providers.\nAdd configuration notes here.',
   );
+  const [draft, setDraft] = useState('2048');
+  const [count, setCount] = useState(1);
   const [value, setValue] = useState('Cherry Studio');
 
   return (
@@ -26,6 +28,19 @@ function ThemePreview({ label, theme }: { label: string; theme: 'dark' | 'light'
           <TextField.Label>Name</TextField.Label>
           <Input accessibilityLabel="Name" onChangeText={setValue} value={value} />
         </TextField>
+
+        <TextField label="Limit">
+          <NumericInput accessibilityLabel="Limit" onChangeText={setDraft} value={draft} />
+        </TextField>
+
+        <Stepper
+          decreaseLabel="Decrease count"
+          increaseLabel="Increase count"
+          min={1}
+          max={4}
+          onValueChange={setCount}
+          value={count}
+        />
 
         <TextField required>
           <TextField.Label>Email</TextField.Label>

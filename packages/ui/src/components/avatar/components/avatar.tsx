@@ -1,4 +1,4 @@
-import { Children, isValidElement, type ReactNode } from 'react';
+import { Children, isValidElement, type ReactNode, useMemo } from 'react';
 import { Text, View } from 'react-native';
 
 import { cn } from '../../../utils';
@@ -24,6 +24,7 @@ const badgePlacementClassNames: Record<AvatarBadgePlacement, string> = {
 
 function AvatarRoot({
   accessibilityLabel,
+  bare = false,
   children,
   className,
   radius,
@@ -45,8 +46,13 @@ function AvatarRoot({
     }
   });
 
+  const contextValue = useMemo(
+    () => ({ bare, borderRadius, shape, size }),
+    [bare, borderRadius, shape, size],
+  );
+
   return (
-    <AvatarContext value={{ borderRadius, size }}>
+    <AvatarContext value={contextValue}>
       <View
         {...props}
         className={cn('relative shrink-0', className)}
@@ -56,7 +62,10 @@ function AvatarRoot({
         <View
           accessibilityLabel={accessibilityLabel}
           accessibilityRole="image"
-          className="items-center justify-center overflow-hidden border border-border border-continuous"
+          className={cn(
+            'items-center justify-center overflow-hidden border-continuous',
+            !bare && 'border border-border',
+          )}
           style={{ borderRadius, height: size, width: size }}
         >
           {content}
@@ -87,7 +96,7 @@ function AvatarFallback({
   textProps,
   ...props
 }: AvatarFallbackProps) {
-  const { borderRadius, size } = useAvatarContext('Avatar.Fallback');
+  const { bare, borderRadius, size } = useAvatarContext('Avatar.Fallback');
   const fallbackSize = size * scale;
   const fallback =
     typeof children === 'string' || typeof children === 'number' ? (
@@ -101,7 +110,7 @@ function AvatarFallback({
   return (
     <View
       {...props}
-      className={cn('items-center justify-center bg-secondary', className)}
+      className={cn('items-center justify-center', !bare && 'bg-secondary', className)}
       ref={ref}
       style={[
         {

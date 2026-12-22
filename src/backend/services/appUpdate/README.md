@@ -114,8 +114,12 @@ attempt, and `fileHash` computes SHA-256 off the JavaScript thread. Only a verif
 to `update.apk` and exposed as ready. A completed cached file can be reused after a fresh checksum
 comparison; partial transfers restart. Android can evict cache files, so opening the installer
 still validates the file. New downloads remove obsolete cached packages.
-An evicted or incompatible package leaves the ready state and offers a fresh download instead of
-reusing the rejected file. Concurrent install requests share one native invocation.
+When pre-install validation detects an evicted cache file (`missingPackage`), the transfer resets
+to `'verification'` so the user can download again; when package ID, build number, or signing
+certificate mismatches (`incompatiblePackage` or `invalidPackage`), the transfer resets to
+`'incompatiblePackage'` without reusing the rejected file and offers a browser download fallback via
+`openBrowserDownload(release)` after validating the release URL. Concurrent install requests share
+one native invocation.
 
 Installation is always user-initiated. Permission guidance uses `DevicePermissions`' system-prompt
 queue. After authorization, the native module verifies the file path, package ID, exact signing

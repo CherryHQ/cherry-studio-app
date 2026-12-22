@@ -88,7 +88,6 @@ export const BulkUpdateModelItemSchema = z.object({
   patch: UpdateModelSchema,
   uniqueModelId: UniqueModelIdSchema,
 });
-export type BulkUpdateModelItem = z.infer<typeof BulkUpdateModelItemSchema>;
 
 export const BulkUpdateModelsSchema = z
   .array(BulkUpdateModelItemSchema)

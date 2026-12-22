@@ -27,7 +27,6 @@ export const ListAgentSessionsQuerySchema = z
     path: ['parentSessionId'],
   });
 export type ListAgentSessionsQueryParams = z.input<typeof ListAgentSessionsQuerySchema>;
-export type ListAgentSessionsQuery = z.output<typeof ListAgentSessionsQuerySchema>;
 
 export const UpdateAgentSessionSchema = z.union([
   z.strictObject({ name: z.string().trim().min(1).max(255) }),

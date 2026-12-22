@@ -1,4 +1,7 @@
-export { HeaderAction } from './HeaderAction';
-export type { HeaderActionTone, HeaderNativeIcon, HeaderToolbarAction } from './HeaderAction.types';
-export { HeaderIconButton } from './HeaderIconButton';
+export { HeaderIconButton } from '@cherrystudio/ui/components';
+export type {
+  HeaderActionTone,
+  HeaderNativeIcon,
+  HeaderToolbarAction,
+} from '@cherrystudio/ui/components';
 export { renderHeaderToolbarItem } from './headerToolbarItem';

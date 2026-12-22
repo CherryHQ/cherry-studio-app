@@ -1,7 +1,6 @@
 import { ENDPOINT_TYPE, MODALITY } from '@cherrystudio/provider-registry';
 
-import { MODEL_CAPABILITY } from '@/shared/data/types/model';
-import { createUniqueModelId, type Model } from '@/shared/data/types/model';
+import { createUniqueModelId, MODEL_CAPABILITY, type Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 import { isImageGenerationModel } from '@/shared/utils/modelPurpose';
 
@@ -388,14 +387,18 @@ describe('provider model add helpers', () => {
     expect(result.input).not.toHaveProperty('maxOutputTokens');
   });
 
-  test('includes app fallbacks when only one token limit is entered', () => {
-    expect(build({ contextWindow: '8192' }).errors.maxOutputTokens).toBe(
+  test('validates single token limits independently without synthetic app fallbacks', () => {
+    expect(build({ contextWindow: '4096' }).errors).toEqual({});
+    expect(build({ contextWindow: '8192' }).errors).toEqual({});
+    expect(build({ maxOutputTokens: '128000' }).errors).toEqual({});
+    expect(build({ contextWindow: '8192', maxOutputTokens: '8192' }).errors.maxOutputTokens).toBe(
       'settings.provider.models.addOutputLimitError',
     );
-    expect(build({ maxOutputTokens: '128000' }).errors.maxOutputTokens).toBe(
-      'settings.provider.models.addOutputLimitError',
-    );
-    expect(build({ contextWindow: '8193' }).errors).toEqual({});
+    const windowSizedBaseline = catalogModel('window-sized', {
+      contextWindow: 1_048_576,
+      maxOutputTokens: 1_048_576,
+    });
+    expect(build({ maxInputTokens: '500000' }, windowSizedBaseline).errors).toEqual({});
   });
 
   test('adds image input when the only configured drawing route is editing', () => {

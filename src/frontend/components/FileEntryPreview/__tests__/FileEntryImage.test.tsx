@@ -20,11 +20,15 @@ jest.mock('@/frontend/data', () => ({
 jest.mock('../hooks/useOpenFileEntry', () => ({
   useOpenFileEntry: () => ({ openFileEntry: jest.fn() }),
 }));
-jest.mock('../PreviewImage', () => ({
-  PreviewImage: (props: object) => jest.requireActual('react').createElement('PreviewImage', props),
+jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+jest.mock('uniwind', () => ({ withUniwind: (component: unknown) => component }));
+jest.mock('expo-image', () => ({
+  Image: (props: object) => jest.requireActual('react').createElement('PreviewImage', props),
 }));
-jest.mock('react-native-gesture-handler', () => ({
-  Pressable: (props: object) => jest.requireActual('react').createElement('Pressable', props),
+jest.mock('@cherrystudio/ui/components', () => ({
+  AttachmentImage: jest.requireActual('@cherrystudio/ui/components').AttachmentImage,
+  TactilePressable: (props: object) =>
+    jest.requireActual('react').createElement('Pressable', props),
 }));
 
 const entry = FileEntrySchema.parse({

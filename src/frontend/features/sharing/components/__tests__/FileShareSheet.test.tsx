@@ -8,7 +8,25 @@ import { FileShareSheet } from '../FileShareSheet';
 
 let mockConvertFormat: string | undefined;
 
+jest.mock('@test/cherry-ui/card-stack', () =>
+  jest.requireActual('@test/cherry-ui').forward('CardStack'),
+);
+jest.mock('@test/cherry-ui/image', () => jest.requireActual('@test/cherry-ui').forward('Image'));
+
 jest.mock('@cherrystudio/ui/components', () => ({
+  ExportPreview: {
+    ...jest.requireActual('@cherrystudio/ui/components').ExportPreview,
+    Sheet: ({
+      children,
+      formatControls,
+    }: {
+      children: (inset: number) => unknown;
+      formatControls?: unknown;
+    }) => {
+      const { createElement } = jest.requireActual('react');
+      return createElement('ShareSheetHost', { formatControls }, children(0));
+    },
+  },
   // CardStack retains its foreground slot when the index changes.
   CardStack: ({ index, renderItem, items, onIndexChange, surface }: CardStackProps<unknown>) => {
     const { createElement } = jest.requireActual('react');
@@ -30,24 +48,10 @@ jest.mock('@/frontend/appShell/sharing/preview', () => ({
 }));
 jest.mock('@/frontend/components/FileEntryPreview', () => ({
   ...jest.requireActual('@/frontend/components/FileEntryPreview/utils/fileEntryPresentation'),
-  ...jest.requireActual('@/frontend/components/FileEntryPreview/PreviewImage'),
   LoadedFileEntryPreview: (props: object) =>
     jest.requireActual('react').createElement('LoadedFileEntryPreview', props),
 }));
 jest.mock('../../hooks/useShareDelivery', () => ({ useShareDelivery: () => ({}) }));
-jest.mock('../ShareSheet', () => ({
-  ShareSheet: ({
-    children,
-    formatControls,
-  }: {
-    children: (inset: number) => unknown;
-    formatControls?: unknown;
-  }) => {
-    const { createElement } = jest.requireActual('react');
-    return createElement('ShareSheetHost', { formatControls }, children(0));
-  },
-}));
-
 function makeRequest(
   files: ResolvedFile[],
   allowConversion = false,
@@ -81,13 +85,15 @@ function makeFile(filename: string, index: number, mediaType = 'image/png'): Res
 }
 
 describe('FileShareSheet', () => {
+  let renderer: ReactTestRenderer;
+  afterEach(() => act(() => renderer.unmount()));
+
   beforeEach(() => {
     mockConvertFormat = undefined;
   });
 
   it('renders the next image after the foreground card fails to load', () => {
     const files = ['broken.png', 'healthy.png'].map((filename, index) => makeFile(filename, index));
-    let renderer!: ReactTestRenderer;
     act(() => {
       renderer = create(<FileShareSheet request={makeRequest(files)} onClose={jest.fn()} />);
     });
@@ -105,54 +111,49 @@ describe('FileShareSheet', () => {
     });
   });
 
-  it('removes white letterbox framing and fits square or landscape photos to their loaded ratio', () => {
-    const files = ['square.png', 'portrait.png'].map((filename, index) =>
-      makeFile(filename, index),
-    );
-    let renderer!: ReactTestRenderer;
-    act(() => {
-      renderer = create(<FileShareSheet request={makeRequest(files)} onClose={jest.fn()} />);
-    });
+  it.each([
+    { width: 1024, height: 1024, fittedWidth: 290, fittedHeight: 290 },
+    { width: 1024, height: 512, fittedWidth: 290, fittedHeight: 145 },
+    { width: 512, height: 1024, fittedWidth: 194, fittedHeight: 388 },
+  ])(
+    'fits an original $width × $height image within the card without stretching it',
+    ({ width, height, fittedWidth, fittedHeight }) => {
+      const files = ['first.png', 'next.png'].map((filename, index) => makeFile(filename, index));
+      act(() => {
+        renderer = create(<FileShareSheet request={makeRequest(files)} onClose={jest.fn()} />);
+      });
 
-    const slot = renderer.root.findByType('CardSlot' as never);
-    expect(slot.props.surface).toBe('none');
-    expect(mockConvertFormat).toBe('original');
+      const slot = renderer.root.findByType('CardSlot' as never);
+      expect(slot.props.surface).toBe('none');
+      expect(mockConvertFormat).toBe('original');
 
-    act(() =>
-      renderer.root
-        .findByType('SharePreviewImage' as never)
-        .props.onLoad({ source: { width: 1024, height: 1024 } }),
-    );
+      const image = () => renderer.root.findByType('SharePreviewImage' as never);
+      expect(image().props.contentFit).toBe('contain');
+      act(() => image().props.onLoad({ source: { width, height } }));
 
-    const preview = renderer.root.findByType('SharePreviewImage' as never);
-    expect(preview.props.contentFit).toBe('cover');
-    expect(preview.props.className).not.toContain('bg-card');
-    expect(
-      renderer.root.findAll(
-        (node) => node.props?.style?.height === 290 && node.props?.style?.width === 290,
-      ).length,
-    ).toBeGreaterThan(0);
-    expect(
-      renderer.root.findAll(
-        (node) =>
-          typeof node.props?.className === 'string' && node.props.className.includes('bg-card'),
-      ),
-    ).toHaveLength(0);
-  });
+      expect(image().props.contentFit).toBe('cover');
+      expect(
+        slot.findAll(
+          (node) =>
+            node.props.style?.height === fittedHeight &&
+            node.props.style?.width === fittedWidth &&
+            node.findAllByType('SharePreviewImage' as never).length === 1,
+        ).length,
+      ).toBeGreaterThan(0);
+    },
+  );
 
-  it('retains a card container for non-image file previews', () => {
+  it('uses the original file entry and icon preview for a non-image file', () => {
     const files = [makeFile('notes.txt', 0, 'text/plain')];
-    let renderer!: ReactTestRenderer;
     act(() => {
       renderer = create(<FileShareSheet request={makeRequest(files)} onClose={jest.fn()} />);
     });
 
-    renderer.root.findByType('LoadedFileEntryPreview' as never);
-    expect(
-      renderer.root.findAll(
-        (node) =>
-          typeof node.props?.className === 'string' && node.props.className.includes('bg-card'),
-      ).length,
-    ).toBeGreaterThan(0);
+    expect(renderer.root.findByType('LoadedFileEntryPreview' as never).props).toMatchObject({
+      entry: files[0].entry,
+      uri: files[0].uri,
+      variant: 'icon',
+    });
+    expect(renderer.root.findAllByType('SharePreviewImage' as never)).toHaveLength(0);
   });
 });

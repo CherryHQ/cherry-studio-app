@@ -2,6 +2,7 @@
   "extends": "expo/tsconfig.base",
   "compilerOptions": {
     "strict": true,
+    "allowImportingTsExtensions": true,
     "noImplicitOverride": true,
     "experimentalDecorators": true,
     "types": ["jest"],
@@ -27,6 +28,10 @@
   "include": [
     "**/*.ts",
     "**/*.tsx",
+    "oxlint.config.mts",
+    "oxlint.typed.config.mts",
+    "vite.config.mts",
+    "scripts/oxlint/**/*.mts",
     ".expo/types/**/*.ts",
     ".rnstorybook/**/*.ts",
     ".rnstorybook/**/*.tsx",

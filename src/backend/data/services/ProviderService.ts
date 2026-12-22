@@ -56,6 +56,7 @@ import {
   DEFAULT_API_FEATURES as DEFAULT_FEATURES,
   DEFAULT_PROVIDER_SETTINGS,
 } from '@/shared/data/types/provider';
+import { fnv1a32 } from '@/shared/utils/fnv1a';
 import { resolveAuthOptional } from '@/shared/utils/providerAuth';
 import { normalizeProviderLogoKey } from '@/shared/utils/providerLogo';
 import { isVertexProjectEndpoint } from '@/shared/utils/vertexAuth';
@@ -484,6 +485,8 @@ export async function batchUpsertProviders(
 }
 
 export class ProviderService {
+  constructor(private readonly prepareCatalog: () => Promise<void>) {}
+
   /**
    * Resolved per call rather than injected once, so the instance holds no
    * reference to a particular host generation and a replaced host cannot leave
@@ -498,7 +501,7 @@ export class ProviderService {
   }
 
   async list(query: { enabled?: boolean } = {}): Promise<Provider[]> {
-    await application.get('ProviderCatalogRuntime').ensureReady();
+    await this.prepareCatalog();
     const where =
       query.enabled === undefined ? sql`1 = 1` : eq(userProviderTable.isEnabled, query.enabled);
     const rows = await this.dbService.withRead((sqlite) =>
@@ -514,7 +517,7 @@ export class ProviderService {
   }
 
   async listPage(query: ProviderListPageQuery = {}): Promise<CursorPaginationResponse<Provider>> {
-    await application.get('ProviderCatalogRuntime').ensureReady();
+    await this.prepareCatalog();
     const limit = Math.min(
       Math.max(query.limit ?? DEFAULT_PROVIDER_PAGE_LIMIT, 1),
       MAX_PROVIDER_PAGE_LIMIT,
@@ -615,7 +618,11 @@ export class ProviderService {
   }
 
   /** Select a serving key and capture its non-secret identity atomically. */
-  async resolveApiKey(providerId: string, override?: string): Promise<ResolvedProviderApiKey> {
+  async resolveApiKey(
+    providerId: string,
+    override?: string,
+    options?: { affinityKey?: string },
+  ): Promise<ResolvedProviderApiKey> {
     await assertEnterpriseSessionAdmitted();
     const row = await this.getRowByProviderId(providerId);
 
@@ -637,6 +644,20 @@ export class ProviderService {
 
     if (enabledKeys.length === 1) {
       return resolvedApiKey(enabledKeys[0].key, 'explicit', enabledKeys[0]);
+    }
+
+    if (options?.affinityKey) {
+      // Rendezvous hashing keeps unaffected sessions on the same key when another key disappears.
+      let selected = enabledKeys[0];
+      let highest = -1;
+      for (const key of enabledKeys) {
+        const score = fnv1a32(key.id + ':' + options.affinityKey);
+        if (score > highest || (score === highest && key.id < selected.id)) {
+          selected = key;
+          highest = score;
+        }
+      }
+      return resolvedApiKey(selected.key, 'explicit', selected);
     }
 
     const cacheKey = apiKeyRotationCacheKey(providerId);
@@ -875,6 +896,13 @@ export class ProviderService {
     });
 
     this.cacheService.delete(apiKeyRotationCacheKey(providerId));
+    publishDataApiChanges([
+      '/providers',
+      '/providers/page',
+      `/providers/${providerId}`,
+      '/models',
+      '/agents',
+    ]);
   }
 
   async batchUpsert(inputs: CreateProviderInput[]): Promise<void> {
@@ -954,8 +982,6 @@ guardMethods(ProviderService, {
       assertProviderOrderAnchorAllowed(move.anchor);
     }),
 });
-
-export const providerService = new ProviderService();
 
 function apiKeyRotationCacheKey(providerId: string) {
   return `settings.provider.${providerId}.last_used_key_id` as const;

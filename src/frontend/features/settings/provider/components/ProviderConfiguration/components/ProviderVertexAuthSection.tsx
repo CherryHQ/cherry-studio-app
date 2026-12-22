@@ -1,8 +1,13 @@
-import { BottomSheet, Button, Input, Section, TextField } from '@cherrystudio/ui/components';
-import { cn } from '@cherrystudio/ui/utils';
+import {
+  BottomSheet,
+  Button,
+  Input,
+  Section,
+  TextField,
+  SheetContent,
+} from '@cherrystudio/ui/components';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import type { ProviderVertexAuth } from '@/frontend/types/providerConfiguration';
 
@@ -57,15 +62,9 @@ export function ProviderVertexAuthSection({
             showChevron
             testID={`provider-vertex-${field}`}
             trailing={
-              <Text
-                className={cn(
-                  'min-w-0 shrink text-right text-base',
-                  auth.config[field] ? 'text-foreground' : 'text-muted-foreground',
-                )}
-                numberOfLines={1}
-              >
+              <Section.Value size="body" tone={auth.config[field] ? 'default' : 'muted'}>
                 {auth.config[field] || t('settings.provider.config.notSet')}
-              </Text>
+              </Section.Value>
             }
           />
         ))}
@@ -101,7 +100,7 @@ export function ProviderVertexAuthSection({
           testID="provider-vertex-editor"
           title={t(VERTEX_AUTH_LABELS[edit.field])}
         >
-          <View className="gap-3 px-4 pt-1">
+          <SheetContent.Fields layout="editor">
             <TextField disabled={disabled} invalid={Boolean(error)} required>
               <TextField.Label>{t(VERTEX_AUTH_LABELS[edit.field])}</TextField.Label>
               <Input
@@ -123,7 +122,7 @@ export function ProviderVertexAuthSection({
                 {edit.field === 'location' ? t('settings.provider.vertex.locationHelp') : undefined}
               </TextField.Description>
             </TextField>
-          </View>
+          </SheetContent.Fields>
         </BottomSheet>
       ) : null}
     </>

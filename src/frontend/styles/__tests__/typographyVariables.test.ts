@@ -3,10 +3,6 @@ import path from 'node:path';
 
 import { createTypographyCSSVariables } from '@cherrystudio/ui/utils';
 
-jest.mock('heroui-native/utils', () => ({
-  cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
-}));
-
 describe('typography CSS variables', () => {
   it('seeds the same variables the runtime writes for step 0', () => {
     const globalCss = readFileSync(path.join(__dirname, '../global.css'), 'utf8');

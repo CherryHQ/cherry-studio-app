@@ -40,10 +40,27 @@ export const teamDraftKey = (contextKey: string, target: TeamSessionRef) =>
   JSON.stringify([contextKey, JSON.stringify([target.agentId, target.sessionId])]);
 export const teamAgentDraftKey = (contextKey: string, agentId: string) =>
   JSON.stringify([contextKey, 'agent', agentId]);
+
+/** After a late confirmation, remove only the restored submission ahead of newer edits. */
+export function stripRestoredTeamDraft(current: string, input: string): string {
+  const expected = input.trim();
+  if (!expected) return current;
+  if (current.trim() === expected) return '';
+  if (current.startsWith(`${input}\n`)) return current.slice(input.length + 1);
+  if (current.startsWith(`${expected}\n`)) return current.slice(expected.length + 1);
+  const newline = current.indexOf('\n');
+  if (newline >= 0 && current.slice(0, newline).trim() === expected) {
+    return current.slice(newline + 1);
+  }
+  return current;
+}
+
 export type TeamSession = TeamSessionRef & {
   title?: string;
   createdAt?: string;
   canDelete: boolean;
+  /** True only when session creation already proved the new session can accept a first send. */
+  canSendInitial?: boolean;
 };
 export type TeamRun = {
   id: string;
@@ -55,6 +72,7 @@ export type TeamToolContentRef = {
   encoding: 'text' | 'json';
 };
 export type TeamMessage = Pick<AgentMessageView, 'id' | 'role' | 'status'> & {
+  requestId?: string;
   parts: readonly (
     | Extract<AgentMessageView['parts'][number], { type: 'text' | 'reasoning' }>
     | { type: 'tool'; id: string }
@@ -107,6 +125,7 @@ export type TeamConversationState = {
   view: TeamChatView | null;
   submitting: boolean;
   loadingOlder?: boolean;
+  pendingSubmission?: TeamSubmission;
   unknown?: TeamSubmission;
   accepted?: TeamSubmission;
   failure?: TeamAgentFailure;
@@ -118,7 +137,7 @@ export interface TeamConversation {
   loadOlder(): Promise<void>;
   readPartContent(ref: TeamToolContentRef, signal: AbortSignal): Promise<string>;
   setActive(active: boolean): void;
-  send(input: string, confirmDuplicate?: boolean): Promise<TeamSubmitResult>;
+  send(input: string, confirmDuplicate?: boolean, requestId?: string): Promise<TeamSubmitResult>;
   stop(): Promise<void>;
   respond(pendingId: string, requestId: string, reply: TeamReply): Promise<void>;
   dispose(): void;
@@ -139,4 +158,5 @@ export interface TeamAgentModule {
   observe(target: TeamSessionRef): TeamConversation;
   readDraft(key: string): string;
   writeDraft(key: string, text: string): void;
+  subscribeDraft?(key: string, listener: () => void): () => void;
 }

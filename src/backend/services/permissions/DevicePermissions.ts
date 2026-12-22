@@ -12,7 +12,11 @@ import {
   requestForegroundPermissionsAsync,
 } from 'expo-location';
 import { getPermissionsAsync, requestPermissionsAsync } from 'expo-media-library';
-import { Linking, Platform } from 'react-native';
+import {
+  getPermissionsAsync as getNotificationPermissionsAsync,
+  requestPermissionsAsync as requestNotificationPermissionsAsync,
+} from 'expo-notifications';
+import { AppState, Linking, PermissionsAndroid, Platform } from 'react-native';
 
 import {
   canRequestDevicePermission,
@@ -29,6 +33,7 @@ import {
 } from '@/shared/contracts';
 import { healthRecordSelectionType } from '@/shared/contracts/health';
 import { loggerService } from '@/shared/core/logger/LoggerService';
+import type { NotificationPermissionStatusLike } from '@/shared/notifications/notificationPermission';
 
 import { getNativeAppUpdate } from '../../../../modules/app-update';
 import { getHealthAccess, type HealthAccessModule } from '../../../../modules/health-access';
@@ -162,6 +167,35 @@ export class DevicePermissions implements PermissionsModule {
         // Preparation is best-effort; the actual pairing request owns connectivity errors.
         logger.warn('Local network prompt preparation failed', { error });
       }
+    }, signal);
+  }
+
+  requestNotificationPermission(signal?: AbortSignal): Promise<NotificationPermissionStatusLike> {
+    return this.runWithSystemPrompt(() => requestNotificationPermissionsAsync(), signal);
+  }
+
+  /** Automatic follow-up to active work. Only a deferred attempt may run on a later trigger. */
+  requestNotificationPermissionIfUndetermined(
+    isCurrent: () => boolean,
+  ): Promise<'deferred' | 'handled'> {
+    const canPrompt = () => AppState.currentState === 'active' && isCurrent();
+    return this.runWithSystemPrompt(async () => {
+      if (!canPrompt()) return 'deferred';
+      const permission = await getNotificationPermissionsAsync();
+      if (permission.status !== 'undetermined') return 'handled';
+      if (!canPrompt()) return 'deferred';
+      await requestNotificationPermissionsAsync();
+      return 'handled';
+    });
+  }
+
+  requestLegacyDownloadWriteAccess(signal?: AbortSignal): Promise<boolean> {
+    return this.runWithSystemPrompt(async () => {
+      if (Platform.OS !== 'android' || Number(Platform.Version) >= 29) return false;
+      const result = await PermissionsAndroid.request(
+        PermissionsAndroid.PERMISSIONS.WRITE_EXTERNAL_STORAGE,
+      );
+      return result === PermissionsAndroid.RESULTS.GRANTED;
     }, signal);
   }
 

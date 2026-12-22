@@ -1,6 +1,5 @@
-import { hasMessagePartValue, MessagePart } from '@cherrystudio/ui/components';
+import { hasMessagePartValue, MessagePart, Typography } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
-import { Text } from 'react-native';
 
 import { MessageDetailText, MessageDetailValue } from '@/frontend/components/MessageDetail';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
@@ -8,6 +7,7 @@ import { readCherryMeta } from '@/shared/data/types/uiParts';
 import { getBuiltInToolDisplay } from './builtInTool/builtInToolDisplay';
 import { DeferredToolOutputBoundary } from './DeferredToolOutputBoundary';
 import {
+  getBuiltInToolLookupName,
   getToolDisplayState,
   getToolName,
   getToolStatusTone,
@@ -26,8 +26,8 @@ type GenericToolPartProps = ToolPartDetailProps & {
 export function GenericToolPart({ runningStatusText, ...detailProps }: GenericToolPartProps) {
   const { part } = detailProps;
   const { t } = useTranslation();
-  const toolName = getToolName(part);
-  const toolDisplay = getBuiltInToolDisplay(toolName);
+  const builtInName = getBuiltInToolLookupName(part);
+  const toolDisplay = builtInName ? getBuiltInToolDisplay(builtInName) : undefined;
   const title = getToolLabel(part, toolDisplay?.titleKey, t);
   // The app closed this call out when the turn ended; that is not a tool failure.
   const isSettledByApp = readCherryMeta(part)?.settledByApp === true;
@@ -47,7 +47,7 @@ export function GenericToolPart({ runningStatusText, ...detailProps }: GenericTo
       testID="tool-part"
       title={title}
       titleAnimation={
-        part.state === 'input-streaming' && toolName === 'edit_file' ? 'none' : 'shimmer'
+        part.state === 'input-streaming' && builtInName === 'edit_file' ? 'none' : 'shimmer'
       }
     >
       {part.progress ? <ToolProgress progress={part.progress} /> : null}
@@ -59,9 +59,9 @@ export function GenericToolPart({ runningStatusText, ...detailProps }: GenericTo
         }
       </DeferredToolOutputBoundary>
       {part.state === 'output-error' && isSettledByApp ? (
-        <Text className="text-muted-foreground text-sm" selectable>
+        <Typography.Description selectable>
           {t('chat.tool.unfinishedDetail')}
-        </Text>
+        </Typography.Description>
       ) : null}
       {part.state === 'output-error' && !isSettledByApp ? (
         <MessageDetailText
@@ -71,9 +71,7 @@ export function GenericToolPart({ runningStatusText, ...detailProps }: GenericTo
         />
       ) : null}
       {shouldShowNoDetails(part) ? (
-        <Text className="text-muted-foreground text-sm" selectable>
-          {t('chat.tool.noOutput')}
-        </Text>
+        <Typography.Description selectable>{t('chat.tool.noOutput')}</Typography.Description>
       ) : null}
       <MessageDetailValue title={t('chat.tool.arguments')} value={part.input} />
     </MessagePart.Tool>
@@ -84,11 +82,7 @@ export function GenericToolContent({ output }: { output: unknown }) {
   const { t } = useTranslation();
 
   if (!hasMessagePartValue(output)) {
-    return (
-      <Text className="text-muted-foreground text-sm" selectable>
-        {t('chat.tool.noOutput')}
-      </Text>
-    );
+    return <Typography.Description selectable>{t('chat.tool.noOutput')}</Typography.Description>;
   }
 
   return (

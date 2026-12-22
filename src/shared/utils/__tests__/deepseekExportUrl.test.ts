@@ -23,15 +23,20 @@ test.each([
   url.replace('https:', 'http:'),
   url.replace(origin, 'https://example.com'),
   url.replace('https://', 'https://user:password@'),
+  'https://chat.deepseek.com/',
+  'https://chat.deepseek.com',
 ])('rejects a link that is not an HTTPS DeepSeek link: %s', (input) => {
   expect(() => parseDeepseekExportUrl(input, 0)).toThrow('DeepSeek import: invalid-link');
 });
 
-test.each(['/share', '/share/example'])('recognizes the DeepSeek chat share route %s', (path) => {
-  expect(() => parseDeepseekExportUrl(`https://chat.deepseek.com${path}`, 0)).toThrow(
-    'DeepSeek import: share-link',
-  );
-});
+test.each(['/share', '/share/example', '/a/chat', '/a/chat/s/example'])(
+  'recognizes the DeepSeek chat or share route %s',
+  (path) => {
+    expect(() => parseDeepseekExportUrl(`https://chat.deepseek.com${path}`, 0)).toThrow(
+      'DeepSeek import: share-link',
+    );
+  },
+);
 
 test('rejects expiration at the boundary and ignores a non-numeric expiry', () => {
   expect(() => parseDeepseekExportUrl(url, 4102444800 * 1000)).toThrow(

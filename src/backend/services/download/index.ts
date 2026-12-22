@@ -1,1 +1,6 @@
-export { downloadFile, FileDownloadError, type FileDownloadProgress } from './downloadFile';
+export {
+  downloadFile,
+  FileDownloadError,
+  getActiveDownloadDestinations,
+  type FileDownloadProgress,
+} from './downloadFile';

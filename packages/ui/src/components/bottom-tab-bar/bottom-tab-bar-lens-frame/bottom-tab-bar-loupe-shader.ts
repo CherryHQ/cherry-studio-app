@@ -47,11 +47,11 @@ half4 main(float2 pos) {
 
   float sdShadow = sdCapsule(rel - float2(0.0, 3.6), uHalfSize);
   float shadowDist = max(sdShadow, 0.0);
-  float shadowFalloff = exp(-shadowDist * 0.21) * smoothstep(20.0, 0.0, shadowDist);
+  float shadowFalloff = exp(-shadowDist * 0.21) * (1.0 - smoothstep(0.0, 20.0, shadowDist));
   float shadowA = shadowFalloff * mix(0.14, 0.44, uIsDark) * lp;
   float4 shadowPremul = float4(uShadowColor.rgb * shadowA, shadowA);
 
-  float insideMask = smoothstep(0.75, -0.75, sd);
+  float insideMask = 1.0 - smoothstep(-0.75, 0.75, sd);
   if (insideMask <= 0.001) {
     return half4(clamp(shadowPremul, 0.0, 1.0));
   }
@@ -88,11 +88,13 @@ half4 main(float2 pos) {
   float2 lightDir = normalize(float2(-clamp(uVelocity, -1.0, 1.0) * 0.65, -0.82));
   float specAngle = 0.5 + 0.5 * dot(n, lightDir);
 
-  float bevelBand = exp(-pow((rimDist - 1.45) / 0.85, 2.0));
+  float bevelOffset = (rimDist - 1.45) / 0.85;
+  float bevelBand = exp(-(bevelOffset * bevelOffset));
   float bevelStrength = bevelBand * mix(0.34, 0.92, specAngle) * lp;
   capColor = mix(capColor, uRimColor.rgb, clamp(bevelStrength * mix(0.65, 0.38, uIsDark), 0.0, 1.0));
 
-  float outerContour = exp(-pow(rimDist / 0.65, 2.0));
+  float contourOffset = rimDist / 0.65;
+  float outerContour = exp(-(contourOffset * contourOffset));
   float3 contourRgb = mix(uShadowColor.rgb, uRimColor.rgb, mix(0.42, 0.72, specAngle));
   float contourMix = outerContour * mix(0.16, 0.30, uIsDark) * lp;
   capColor = mix(capColor, contourRgb, clamp(contourMix, 0.0, 1.0));

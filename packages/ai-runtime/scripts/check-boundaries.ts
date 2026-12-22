@@ -3,7 +3,7 @@ import { builtinModules } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import ts from 'typescript';
+import { parseSync, type Program, Visitor } from 'oxc-parser';
 
 const DEFAULT_PACKAGE_ROOT = path.resolve(__dirname, '..');
 const FORBIDDEN_PREFIXES = ['@/', '@shared', '@logger'] as const;
@@ -26,29 +26,37 @@ async function sourceFiles(directory: string): Promise<string[]> {
   return files.flat().sort();
 }
 
-function importedSpecifiers(source: string, file: string): string[] {
-  const parsed = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+function parseStrict(file: string, source: string): Program {
+  const result = parseSync(file, source);
+  if (result.errors.length > 0) {
+    const details = result.errors.map((error) => error.message).join('; ');
+    throw new Error(`Failed to parse ${file}: ${details}`);
+  }
+  return result.program;
+}
+
+function importedSpecifiers(program: Program): string[] {
   const imports: string[] = [];
-  parsed.forEachChild((node) => {
+  for (const node of program.body) {
     if (
-      (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
-      node.moduleSpecifier &&
-      ts.isStringLiteral(node.moduleSpecifier)
+      (node.type === 'ImportDeclaration' ||
+        node.type === 'ExportNamedDeclaration' ||
+        node.type === 'ExportAllDeclaration') &&
+      node.source
     ) {
-      imports.push(node.moduleSpecifier.text);
+      imports.push(node.source.value);
     }
-  });
+  }
   return imports;
 }
 
-function referencedForbiddenGlobals(source: string, file: string): string[] {
-  const parsed = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+function referencedForbiddenGlobals(program: Program): string[] {
   const globals = new Set<string>();
-  const visit = (node: ts.Node): void => {
-    if (ts.isIdentifier(node) && FORBIDDEN_GLOBALS.has(node.text)) globals.add(node.text);
-    ts.forEachChild(node, visit);
-  };
-  visit(parsed);
+  new Visitor({
+    Identifier(node) {
+      if (FORBIDDEN_GLOBALS.has(node.name)) globals.add(node.name);
+    },
+  }).visit(program);
   return [...globals].sort();
 }
 
@@ -84,11 +92,12 @@ export async function collectBoundaryViolations(
   const sourceRoot = path.join(packageRoot, 'src');
   for (const file of await sourceFiles(sourceRoot)) {
     const source = await readFile(file, 'utf8');
+    const program = parseStrict(file, source);
     const relativeFile = path.relative(packageRoot, file);
-    for (const specifier of importedSpecifiers(source, file)) {
+    for (const specifier of importedSpecifiers(program)) {
       if (isForbiddenImport(specifier)) violations.push(`${relativeFile} -> ${specifier}`);
     }
-    for (const global of referencedForbiddenGlobals(source, file)) {
+    for (const global of referencedForbiddenGlobals(program)) {
       violations.push(`${relativeFile} -> global:${global}`);
     }
   }

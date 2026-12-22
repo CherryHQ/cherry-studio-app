@@ -162,7 +162,7 @@ describe('Vertex Claude official SDK integration', () => {
       anthropic_version: 'vertex-2023-10-16',
       stream: true,
       max_tokens: 4096,
-      thinking: { type: 'enabled', budget_tokens: 4095 },
+      thinking: { type: 'enabled', budget_tokens: 3072 },
       tools: [expect.objectContaining({ name: 'weather' })],
     });
     expect(body).not.toHaveProperty('model');

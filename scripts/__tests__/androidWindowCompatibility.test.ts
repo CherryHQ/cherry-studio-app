@@ -14,7 +14,6 @@ jest.mock('expo/config-plugins', () => ({
   withDangerousMod: (config: ManifestMod) => config,
 }));
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports -- Expo config plugins are CommonJS.
 const withTabletOrientation = require('../withTabletOrientation') as (
   mod: ManifestMod,
 ) => ManifestMod;

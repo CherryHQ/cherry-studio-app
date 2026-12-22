@@ -1,6 +1,8 @@
+import { Typography } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, Text, View } from 'react-native';
+import { Platform } from 'react-native';
 
 import { useStartupReadyAfterFrames } from '@/frontend/appShell/startup';
 
@@ -26,19 +28,21 @@ export function RestoreRestartScreen() {
   }, [native]);
 
   return (
-    <View
-      className="flex-1 items-center justify-center gap-4 bg-background px-8"
+    <StateRegion
+      placement="centeredScreen"
+      spacing="wide"
+      gap="group"
       accessibilityLiveRegion="polite"
       onLayout={reportReady}
     >
-      <Text className="text-center text-xl font-semibold text-foreground">
+      <Typography.SubsectionTitle align="center">
         {t(showManual ? 'backup.restart.title' : 'backup.restart.automatic')}
-      </Text>
+      </Typography.SubsectionTitle>
       {showManual && (
-        <Text className="text-center text-base text-muted-foreground">
+        <Typography.Body align="center" tone="muted">
           {t(Platform.OS === 'android' ? 'backup.restart.android' : 'backup.restart.description')}
-        </Text>
+        </Typography.Body>
       )}
-    </View>
+    </StateRegion>
   );
 }

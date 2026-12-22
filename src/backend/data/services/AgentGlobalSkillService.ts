@@ -1,4 +1,17 @@
-import { and, asc, eq, gt, inArray, isNull, or, type SQL, sql } from 'drizzle-orm';
+import { BUILT_IN_SKILL_NAMES, type BuiltInSkillName } from '@cherrystudio/mobile-skills';
+import {
+  and,
+  asc,
+  eq,
+  exists,
+  gt,
+  inArray,
+  isNull,
+  notInArray,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 
 import { application } from '@/backend/core/application/Application';
 import type { Database } from '@/backend/data/db/DbService';
@@ -126,15 +139,30 @@ function escapeLike(term: string): string {
   return `%${term.replace(/[\\%_]/g, '\\$&')}%`;
 }
 
-function libraryConditions(search?: string): SQL[] {
-  // Built-in copies installed by earlier builds are not part of the user-managed library.
-  const conditions: SQL[] = [eq(agentGlobalSkillTable.source, 'marketplace')];
+// Older builds wrote other built-in workflows. Keep their rows backup-only.
+function currentBuiltIn() {
+  return and(
+    eq(agentGlobalSkillTable.source, 'builtin'),
+    inArray(agentGlobalSkillTable.folderName, [...BUILT_IN_SKILL_NAMES]),
+    isNull(agentGlobalSkillTable.managedRemoteId),
+  );
+}
+
+function inLibrary() {
+  return or(eq(agentGlobalSkillTable.source, 'marketplace'), currentBuiltIn())!;
+}
+
+function libraryConditions(search?: string, localizedBuiltIns?: BuiltInSkillName[]): SQL[] {
+  const conditions = [inLibrary()];
   if (search) {
     const pattern = escapeLike(search);
     conditions.push(
       or(
         sql`${agentGlobalSkillTable.name} LIKE ${pattern} ESCAPE '\\'`,
         sql`${agentGlobalSkillTable.description} LIKE ${pattern} ESCAPE '\\'`,
+        localizedBuiltIns?.length
+          ? and(currentBuiltIn(), inArray(agentGlobalSkillTable.folderName, localizedBuiltIns))
+          : undefined,
       )!,
     );
   }
@@ -153,18 +181,14 @@ export class AgentGlobalSkillService {
     return application.get('DbService');
   }
 
-  private get db() {
-    return this.dbService.getDb();
-  }
-
   async getById(skillId: string): Promise<Skill> {
-    const [row] = await this.db
-      .select()
-      .from(agentGlobalSkillTable)
-      .where(
-        and(eq(agentGlobalSkillTable.id, skillId), eq(agentGlobalSkillTable.source, 'marketplace')),
-      )
-      .limit(1);
+    const [row] = await this.dbService.withReadDb((db) =>
+      db
+        .select()
+        .from(agentGlobalSkillTable)
+        .where(and(eq(agentGlobalSkillTable.id, skillId), inLibrary()))
+        .limit(1),
+    );
     if (!row) {
       throw DataApiErrorFactory.notFound('Skill', skillId);
     }
@@ -173,16 +197,13 @@ export class AgentGlobalSkillService {
 
   /** Folder names are package names; like desktop, one folder holds one installation. */
   async findByFolderName(folderName: string): Promise<Skill | null> {
-    const [row] = await this.db
-      .select()
-      .from(agentGlobalSkillTable)
-      .where(
-        and(
-          eq(agentGlobalSkillTable.folderName, folderName),
-          eq(agentGlobalSkillTable.source, 'marketplace'),
-        ),
-      )
-      .limit(1);
+    const [row] = await this.dbService.withReadDb((db) =>
+      db
+        .select()
+        .from(agentGlobalSkillTable)
+        .where(and(eq(agentGlobalSkillTable.folderName, folderName), inLibrary()))
+        .limit(1),
+    );
     return row ? rowToSkill(row) : null;
   }
 
@@ -193,7 +214,7 @@ export class AgentGlobalSkillService {
    */
   async list(params: ListSkillsQueryParams): Promise<ListSkillsResult> {
     const query = ListSkillsQuerySchema.parse(params);
-    const conditions = libraryConditions(query.search);
+    const conditions = libraryConditions(query.search, query.localizedBuiltIns);
     if (query.cursor) {
       const { name, id } = decodeCursor(query.cursor);
       conditions.push(
@@ -203,57 +224,63 @@ export class AgentGlobalSkillService {
         )!,
       );
     }
-    const agentId = query.agentId;
-    if (query.scope === 'composer' && agentId) {
-      conditions.push(
-        eq(agentGlobalSkillTable.isEnabled, true),
-        inArray(agentGlobalSkillTable.id, enabledBindingSkillIds(agentId)),
-        sql`json_extract(${agentGlobalSkillTable.invocation}, '$.userInvocable') = 1`,
-      );
-    }
+    return this.dbService.withReadDb(async (db) => {
+      const agentId = query.agentId;
+      if (query.scope === 'composer' && agentId) {
+        conditions.push(
+          eq(agentGlobalSkillTable.isEnabled, true),
+          inArray(agentGlobalSkillTable.id, enabledBindingSkillIds(db, agentId)),
+          sql`json_extract(${agentGlobalSkillTable.invocation}, '$.userInvocable') = 1`,
+        );
+      }
 
-    // Joins are avoided on purpose: the drivers return rows keyed by column
-    // name, so a join would collapse the shared timestamp columns.
-    const rows = await this.db
-      .select()
-      .from(agentGlobalSkillTable)
-      .where(and(...conditions))
-      .orderBy(asc(agentGlobalSkillTable.name), asc(agentGlobalSkillTable.id))
-      .limit(query.limit + 1);
+      // Joins are avoided on purpose: the drivers return rows keyed by column
+      // name, so a join would collapse the shared timestamp columns.
+      const rows = await db
+        .select()
+        .from(agentGlobalSkillTable)
+        .where(and(...conditions))
+        .orderBy(asc(agentGlobalSkillTable.name), asc(agentGlobalSkillTable.id))
+        .limit(query.limit + 1);
 
-    const page = rows.slice(0, query.limit);
-    const last = page[page.length - 1];
-    const bindings = agentId
-      ? await this.readBindings(
-          agentId,
-          page.map((row) => row.id),
-        )
-      : new Map<string, AgentSkillBinding>();
-    return {
-      items: page.map((row) => ({
-        skill: rowToSkill(row),
-        binding: bindings.get(row.id) ?? null,
-      })),
-      ...(rows.length > query.limit && last ? { nextCursor: encodeSkillCursor(last) } : {}),
-    };
+      const page = rows.slice(0, query.limit);
+      const last = page[page.length - 1];
+      const bindings = agentId
+        ? await this.readBindings(
+            db,
+            agentId,
+            page.map((row) => row.id),
+          )
+        : new Map<string, AgentSkillBinding>();
+      return {
+        items: page.map((row) => ({
+          skill: rowToSkill(row),
+          binding: bindings.get(row.id) ?? null,
+        })),
+        ...(rows.length > query.limit && last ? { nextCursor: encodeSkillCursor(last) } : {}),
+      };
+    });
   }
 
   /** Count the same installed library without loading packages or Agent bindings. */
   async countLibrary(search?: string): Promise<number> {
     const query = ListSkillsQuerySchema.parse({ search, scope: 'library' });
-    const [row] = await this.db
-      .select({ count: sql<number>`count(*)` })
-      .from(agentGlobalSkillTable)
-      .where(and(...libraryConditions(query.search)));
+    const [row] = await this.dbService.withReadDb((db) =>
+      db
+        .select({ count: sql<number>`count(*)` })
+        .from(agentGlobalSkillTable)
+        .where(and(...libraryConditions(query.search))),
+    );
     return row?.count ?? 0;
   }
 
   private async readBindings(
+    db: Database,
     agentId: string,
     skillIds: readonly string[],
   ): Promise<Map<string, AgentSkillBinding>> {
     if (skillIds.length === 0) return new Map();
-    const rows = await this.db
+    const rows = await db
       .select()
       .from(agentSkillTable)
       .where(and(eq(agentSkillTable.agentId, agentId), inArray(agentSkillTable.skillId, skillIds)));
@@ -261,18 +288,20 @@ export class AgentGlobalSkillService {
   }
 
   async listBindings(agentId: string): Promise<{ items: AgentSkillBinding[] }> {
-    await this.assertAgentWritable(this.db, agentId);
-    const rows = await this.db
-      .select()
-      .from(agentSkillTable)
-      .where(
-        and(
-          eq(agentSkillTable.agentId, agentId),
-          inArray(agentSkillTable.skillId, userSkillIds(this.db)),
-        ),
-      )
-      .orderBy(asc(agentSkillTable.skillId));
-    return { items: rows.map(rowToBinding) };
+    return this.dbService.withReadDb(async (db) => {
+      await this.assertAgentWritable(db, agentId);
+      const rows = await db
+        .select()
+        .from(agentSkillTable)
+        .where(
+          and(
+            eq(agentSkillTable.agentId, agentId),
+            inArray(agentSkillTable.skillId, librarySkillIds(db)),
+          ),
+        )
+        .orderBy(asc(agentSkillTable.skillId));
+      return { items: rows.map(rowToBinding) };
+    });
   }
 
   /**
@@ -294,7 +323,7 @@ export class AgentGlobalSkillService {
         .where(
           and(
             eq(agentSkillTable.agentId, agentId),
-            inArray(agentSkillTable.skillId, userSkillIds(tx)),
+            inArray(agentSkillTable.skillId, librarySkillIds(tx)),
           ),
         );
     });
@@ -316,12 +345,7 @@ export class AgentGlobalSkillService {
     const liveRows = await tx
       .select({ id: agentGlobalSkillTable.id })
       .from(agentGlobalSkillTable)
-      .where(
-        and(
-          inArray(agentGlobalSkillTable.id, skillIds),
-          eq(agentGlobalSkillTable.source, 'marketplace'),
-        ),
-      );
+      .where(and(inArray(agentGlobalSkillTable.id, skillIds), inLibrary()));
     const live = new Set(liveRows.map((row) => row.id));
     const missing = skillIds.filter((id) => !live.has(id));
     if (missing.length > 0) {
@@ -350,25 +374,92 @@ export class AgentGlobalSkillService {
 
   /** The Host's view: installed, globally enabled, and bound-enabled for this Agent. */
   async listUsableForAgent(agentId: string): Promise<AgentSkillProjection[]> {
-    const rows = await this.db
-      .select()
+    return this.dbService.withReadDb(async (db) => {
+      const rows = await db
+        .select()
+        .from(agentGlobalSkillTable)
+        .where(
+          and(
+            inLibrary(),
+            eq(agentGlobalSkillTable.isEnabled, true),
+            inArray(agentGlobalSkillTable.id, enabledBindingSkillIds(db, agentId)),
+          ),
+        )
+        .orderBy(asc(agentGlobalSkillTable.name), asc(agentGlobalSkillTable.id));
+      const bindings = await this.readBindings(
+        db,
+        agentId,
+        rows.map((row) => row.id),
+      );
+      return rows.flatMap((row) => {
+        const binding = bindings.get(row.id);
+        return binding ? [{ skill: rowToSkill(row), binding }] : [];
+      });
+    });
+  }
+
+  /** A suggestion never grants a read. Even a disabled binding is an existing user choice. */
+  findBuiltInOffer(agentId: string, name: BuiltInSkillName, tx?: Database) {
+    const read = (db: Database) => this.findBuiltInOfferTx(db, agentId, name);
+    return tx ? read(tx) : this.dbService.withReadDb(read);
+  }
+
+  private async findBuiltInOfferTx(db: Database, agentId: string, name: BuiltInSkillName) {
+    const otherSkills = db
+      .select({ id: agentGlobalSkillTable.id })
       .from(agentGlobalSkillTable)
       .where(
         and(
           eq(agentGlobalSkillTable.source, 'marketplace'),
-          eq(agentGlobalSkillTable.isEnabled, true),
-          inArray(agentGlobalSkillTable.id, enabledBindingSkillIds(agentId)),
+          or(
+            notInArray(agentGlobalSkillTable.id, enabledBindingSkillIds(db, agentId)),
+            eq(agentGlobalSkillTable.isEnabled, false),
+            sql`json_extract(${agentGlobalSkillTable.invocation}, '$.modelInvocable') = 0`,
+          ),
+        ),
+      );
+    const [offer] = await db
+      .select({
+        id: agentGlobalSkillTable.id,
+        folderName: agentGlobalSkillTable.folderName,
+        contentHash: agentGlobalSkillTable.contentHash,
+        managedRemoteId: agentTable.managedRemoteId,
+        checkLibrary: exists(otherSkills).mapWith(Boolean),
+      })
+      .from(agentGlobalSkillTable)
+      .innerJoin(agentTable, eq(agentTable.id, agentId))
+      .leftJoin(
+        agentSkillTable,
+        and(
+          eq(agentSkillTable.agentId, agentId),
+          eq(agentSkillTable.skillId, agentGlobalSkillTable.id),
         ),
       )
-      .orderBy(asc(agentGlobalSkillTable.name), asc(agentGlobalSkillTable.id));
-    const bindings = await this.readBindings(
-      agentId,
-      rows.map((row) => row.id),
-    );
-    return rows.flatMap((row) => {
-      const binding = bindings.get(row.id);
-      return binding ? [{ skill: rowToSkill(row), binding }] : [];
-    });
+      .where(
+        and(
+          currentBuiltIn(),
+          eq(agentGlobalSkillTable.folderName, name),
+          eq(agentGlobalSkillTable.isEnabled, true),
+          isNull(agentSkillTable.skillId),
+          isNull(agentTable.deletedAt),
+          eq(agentTable.mode, 'standard'),
+        ),
+      )
+      .limit(1);
+    return offer && agentRowPolicy(offer).canBind ? offer : null;
+  }
+
+  /** Only app updates can replace a bundled revision. Keep local ids, switches and bindings. */
+  async saveBuiltInTx(tx: Database, record: SkillInstallRecord): Promise<void> {
+    const fields = toInsertRow({ ...record, source: 'builtin', sourceUrl: null });
+    await tx
+      .insert(agentGlobalSkillTable)
+      .values({ ...fields, folderName: record.name, isEnabled: true })
+      .onConflictDoUpdate({
+        target: agentGlobalSkillTable.folderName,
+        set: { ...fields, updatedAt: monotonicUpdateTimestamp(agentGlobalSkillTable.updatedAt) },
+        setWhere: currentBuiltIn(),
+      });
   }
 
   /** Inserts the accepted package record; the caller has already published its bytes. */
@@ -382,7 +473,11 @@ export class AgentGlobalSkillService {
       .from(agentGlobalSkillTable)
       .where(eq(agentGlobalSkillTable.folderName, record.name))
       .limit(1);
-    if (existing?.source === 'marketplace') {
+    if (
+      existing &&
+      (existing.source === 'marketplace' ||
+        BUILT_IN_SKILL_NAMES.some((name) => name === record.name))
+    ) {
       throw DataApiErrorFactory.conflict('Skill is already installed', record.name);
     }
     // A hidden legacy system copy must not reserve a user package's folder.
@@ -452,26 +547,30 @@ export class AgentGlobalSkillService {
 
   /** Installed members belonging to one marketplace package, including disabled entries. */
   async listBySourcePrefix(prefix: string): Promise<Skill[]> {
-    const rows = await this.db
-      .select()
-      .from(agentGlobalSkillTable)
-      .where(
-        and(
-          eq(agentGlobalSkillTable.source, 'marketplace'),
-          sql`substr(${agentGlobalSkillTable.sourceUrl}, 1, ${prefix.length}) = ${prefix}`,
+    const rows = await this.dbService.withReadDb((db) =>
+      db
+        .select()
+        .from(agentGlobalSkillTable)
+        .where(
+          and(
+            eq(agentGlobalSkillTable.source, 'marketplace'),
+            sql`substr(${agentGlobalSkillTable.sourceUrl}, 1, ${prefix.length}) = ${prefix}`,
+          ),
         ),
-      );
+    );
     return rows.map(rowToSkill);
   }
 
   /** Folders and hashes in use, for storage reconciliation. */
   async listStorageReferences(): Promise<{ folderName: string; contentHash: string }[]> {
-    return this.db
-      .select({
-        folderName: agentGlobalSkillTable.folderName,
-        contentHash: agentGlobalSkillTable.contentHash,
-      })
-      .from(agentGlobalSkillTable);
+    return this.dbService.withReadDb((db) =>
+      db
+        .select({
+          folderName: agentGlobalSkillTable.folderName,
+          contentHash: agentGlobalSkillTable.contentHash,
+        })
+        .from(agentGlobalSkillTable),
+    );
   }
 
   private async assertAgentWritable(tx: Database, agentId: string): Promise<void> {
@@ -488,24 +587,26 @@ export class AgentGlobalSkillService {
 
   private async skillPolicy(tx: Database, skillId: string) {
     const [skill] = await tx
-      .select({ managedRemoteId: agentGlobalSkillTable.managedRemoteId })
+      .select({
+        managedRemoteId: agentGlobalSkillTable.managedRemoteId,
+        source: agentGlobalSkillTable.source,
+        folder: agentGlobalSkillTable.folderName,
+      })
       .from(agentGlobalSkillTable)
       .where(eq(agentGlobalSkillTable.id, skillId));
+    if (skill?.source === 'builtin' && BUILT_IN_SKILL_NAMES.some((name) => name === skill.folder)) {
+      throw DataApiErrorFactory.invalidOperation('skill.modify', 'Built-in Skills are app-owned');
+    }
     return managedRowPolicy(skill);
   }
 }
 
-function userSkillIds(db: Database) {
-  return db
-    .select({ id: agentGlobalSkillTable.id })
-    .from(agentGlobalSkillTable)
-    .where(eq(agentGlobalSkillTable.source, 'marketplace'));
+function librarySkillIds(db: Database) {
+  return db.select({ id: agentGlobalSkillTable.id }).from(agentGlobalSkillTable).where(inLibrary());
 }
 
-function enabledBindingSkillIds(agentId: string) {
-  return application
-    .get('DbService')
-    .getDb()
+function enabledBindingSkillIds(db: Database, agentId: string) {
+  return db
     .select({ skillId: agentSkillTable.skillId })
     .from(agentSkillTable)
     .where(and(eq(agentSkillTable.agentId, agentId), eq(agentSkillTable.isEnabled, true)));

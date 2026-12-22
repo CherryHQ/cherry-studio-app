@@ -3,7 +3,7 @@ import CircleUserRoundIcon from '@cherrystudio/app-icons/icons/circle-user-round
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
 import PaletteIcon from '@cherrystudio/app-icons/icons/palette';
 import Trash2Icon from '@cherrystudio/app-icons/icons/trash-2';
-import { Button, Section } from '@cherrystudio/ui/components';
+import { Badge, Button, Section, ValueRow } from '@cherrystudio/ui/components';
 import type { Meta, StoryObj } from '@storybook/react-native';
 import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
@@ -23,6 +23,31 @@ function ThemePreview({ label, theme }: { label: string; theme: 'dark' | 'light'
     <ScopedTheme theme={theme}>
       <View className="gap-6 bg-background p-4">
         <Text className="text-lg font-semibold text-foreground">{label}</Text>
+
+        <Section title="Connections">
+          <Section.IdentityItem
+            accessibilityLabel="Personal account, OAuth, Connected"
+            description="Connected"
+            label="Personal account"
+            labelAccessory={<Badge label="OAuth" />}
+            leading={<CircleUserRoundIcon className="size-5 text-primary" />}
+            onPress={fn()}
+          />
+          <Section.IdentityItem
+            accessibilityLabel="Mobile, Paired"
+            label="Mobile"
+            onPress={fn()}
+            prominence="strong"
+            showChevron
+            trailing={<Badge.Status label="Paired" />}
+          />
+        </Section>
+        <ValueRow.Summary>
+          <ValueRow label="Documents" value="12" variant="compact" />
+          <ValueRow label="Size" value="3.5 MB" variant="compact" />
+        </ValueRow.Summary>
+        <ValueRow label="Total" value="42,922" variant="overview" />
+        <ValueRow label="Record" selectable value="27ab-2026-51be-07a-29771a3" variant="detail" />
 
         <Section>
           <Section.Header title="General" />
@@ -74,6 +99,22 @@ function ThemePreview({ label, theme }: { label: string; theme: 'dark' | 'light'
             onPress={fn()}
             showChevron={false}
           />
+        </Section>
+
+        <Section separators={false} title="Borderless grouped cards">
+          <Section.Item
+            label="Tokens used"
+            trailing={<Text className="text-muted-foreground">12.4k</Text>}
+          />
+          <Section.Item
+            label="Plan tier"
+            trailing={<Text className="text-muted-foreground">Pro</Text>}
+          />
+        </Section>
+
+        <Section variant="plain" title="Plain rows">
+          <Section.Item label="Terms of service" onPress={fn()} />
+          <Section.Item label="Privacy policy" onPress={fn()} />
         </Section>
       </View>
     </ScopedTheme>

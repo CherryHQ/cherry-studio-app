@@ -7,10 +7,10 @@ import {
   withTiming,
 } from 'react-native-reanimated';
 
-import { pressMotion } from '../../motion';
+import { pressMotion } from '../../motion/tokens';
 import { useButtonReducedMotion } from './use-button-reduced-motion';
 
-type UseTactilePressOptions = {
+export type UseTactilePressOptions = {
   disabled?: boolean;
   scaleTo?: number;
 };

@@ -1,9 +1,20 @@
 import * as z from 'zod';
 
+import {
+  REMOTE_AGENT_AVATAR_DIGEST_PATTERN,
+  REMOTE_AGENT_AVATAR_MEDIA_TYPES,
+} from '@/shared/contracts/remoteAgent';
+
 import { FileEntryIdSchema } from './file';
 
 export const DESKTOP_DISPATCH_MAX_ATTACHMENTS = 8;
 export const DESKTOP_DISPATCH_MAX_TEXT_LENGTH = 32_768;
+
+export const DesktopDispatchAgentAvatarSchema = z.object({
+  mediaType: z.enum(REMOTE_AGENT_AVATAR_MEDIA_TYPES),
+  lightDigest: z.string().regex(REMOTE_AGENT_AVATAR_DIGEST_PATTERN),
+  darkDigest: z.string().regex(REMOTE_AGENT_AVATAR_DIGEST_PATTERN).optional(),
+});
 
 export const DesktopDispatchWorkspaceSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('registered'), id: z.string().min(1), name: z.string().optional() }),
@@ -22,6 +33,8 @@ export const DesktopDispatchApprovalInputSchema = z.object({
   connectionName: z.string().min(1),
   agentId: z.string().min(1),
   agentName: z.string().min(1),
+  agentEmoji: z.string().min(1).optional(),
+  agentAvatar: DesktopDispatchAgentAvatarSchema.optional(),
   workspace: DesktopDispatchWorkspaceSchema,
   workspaceName: z.string().min(1),
   title: z.string().min(1),
@@ -37,6 +50,8 @@ export const DesktopDispatchResultSchema = z.object({
   connectionName: z.string().min(1),
   agentId: z.string().min(1),
   agentName: z.string().min(1),
+  agentEmoji: z.string().min(1).optional(),
+  agentAvatar: DesktopDispatchAgentAvatarSchema.optional(),
   workspace: DesktopDispatchWorkspaceSchema,
   workspaceName: z.string().min(1),
   sessionId: z.string().min(1).optional(),
@@ -54,10 +69,14 @@ export type DesktopDispatchResult = z.infer<typeof DesktopDispatchResultSchema>;
 export const DesktopDispatchLastTargetSchema = z.object({
   connectionId: z.string().min(1),
   agentId: z.string().min(1),
+  agentName: z.string().min(1).optional(),
+  agentEmoji: z.string().min(1).optional(),
+  agentAvatar: DesktopDispatchAgentAvatarSchema.optional(),
   workspace: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('registered'), id: z.string().min(1) }),
     z.object({ kind: z.literal('system') }),
   ]),
+  workspaceName: z.string().min(1).optional(),
 });
 export type DesktopDispatchLastTarget = z.infer<typeof DesktopDispatchLastTargetSchema>;
 

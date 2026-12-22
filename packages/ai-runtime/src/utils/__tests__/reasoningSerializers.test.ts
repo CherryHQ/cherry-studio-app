@@ -94,8 +94,8 @@ describe('resolveReasoningInvocation', () => {
     },
   );
 
-  it.each([256, 1024])(
-    'omits a budget mode when maxTokens=%i cannot satisfy its minimum',
+  it.each([256, 1024, 1536])(
+    'omits an Anthropic budget mode when maxTokens=%i cannot preserve answer room above minimum',
     (maxTokens) => {
       expect(
         resolveReasoningInvocation({
@@ -108,26 +108,51 @@ describe('resolveReasoningInvocation', () => {
     },
   );
 
-  it('clamps a budget below maxTokens while preserving the declared minimum', () => {
+  it.each([
+    [2048, 1024],
+    [4096, 3072],
+    [8192, 7168],
+    [32_000, 30_976],
+  ])(
+    'clamps Anthropic thinking.budgetTokens for maxTokens=%i to %i while reserving answer room',
+    (maxTokens, expectedBudget) => {
+      const result = resolveReasoningInvocation({
+        selection: 'high',
+        model: budgetModel,
+        profile: budgetProfile,
+        maxTokens,
+      });
+
+      expect(result.kind).toBe('budget');
+      expect(result.budgetTokens).toBe(expectedBudget);
+    },
+  );
+
+  it('uses the 8192 default output limit with Anthropic answer room when no maxTokens is available', () => {
     const result = resolveReasoningInvocation({
       selection: 'high',
       model: budgetModel,
       profile: budgetProfile,
-      maxTokens: 8192,
     });
 
-    expect(result.kind).toBe('budget');
-    expect(result.budgetTokens).toBe(8191);
+    expect(result.budgetTokens).toBe(7168);
   });
 
-  it('uses the 8192 default output limit when no maxTokens value is available', () => {
-    const result = resolveReasoningInvocation({
-      selection: 'high',
-      model: budgetModel,
-      profile: budgetProfile,
-    });
-
-    expect(result.budgetTokens).toBe(8191);
+  it('keeps the existing single-token margin for non-Anthropic clampToMaxTokens targets', () => {
+    const nonAnthropicProfile: ReasoningWireProfile = {
+      effort: {
+        operations: [{ target: 'reasoning_budget', value: { source: 'budget' } }],
+        budget: { min: 1024, missing: { type: 'fallback', value: 13_312 }, clampToMaxTokens: true },
+      },
+    };
+    expect(
+      resolveReasoningInvocation({
+        selection: 'high',
+        model: budgetModel,
+        profile: nonAnthropicProfile,
+        maxTokens: 8192,
+      }).budgetTokens,
+    ).toBe(8191);
   });
 
   it('uses the declared budget floor and ceiling for the canonical extremes', () => {

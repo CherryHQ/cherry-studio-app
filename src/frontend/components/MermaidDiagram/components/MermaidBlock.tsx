@@ -1,11 +1,10 @@
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
-import { Button, Spinner, useToast } from '@cherrystudio/ui/components';
+import { Button, useToast, Glyph, WebSurface } from '@cherrystudio/ui/components';
+import { useProductColorScheme } from '@cherrystudio/ui/utils';
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, View } from 'react-native';
-import { useUniwind } from 'uniwind';
 
 import { useMermaidRender } from '../hooks/useMermaidRender';
 import { createMermaidViewerHandoff } from '../utils/mermaidViewerHandoff';
@@ -24,7 +23,7 @@ type MermaidBlockProps = {
 export function MermaidBlock({ source, fallback }: MermaidBlockProps) {
   const { t } = useTranslation();
   const { toast } = useToast();
-  const { theme } = useUniwind();
+  const theme = useProductColorScheme();
   const result = useMermaidRender(source, theme === 'dark');
 
   if (result?.status === 'failed') return fallback;
@@ -45,34 +44,23 @@ export function MermaidBlock({ source, fallback }: MermaidBlockProps) {
   };
 
   return (
-    <View className="h-48 overflow-hidden rounded-xl bg-code-block">
-      <View className="h-9 flex-row items-center justify-between border-b border-foreground/20 pr-1 pl-3.5">
-        <Text className="font-mono text-foreground/60 text-xs">mermaid</Text>
+    <WebSurface.DiagramPreview
+      title="mermaid"
+      accessibilityHint={t('mermaid.openHint')}
+      accessibilityLabel={t('mermaid.diagram')}
+      loadingLabel={t('mermaid.rendering')}
+      onPress={open}
+      action={
         <Button
           accessibilityLabel={t('mermaid.copySource')}
-          icon={<CopyIcon className="text-muted-foreground" />}
+          icon={<Glyph icon={CopyIcon} size="inherit" tone="muted" />}
           onPress={() => void copy()}
           size="sm"
           variant="ghost"
         />
-      </View>
-      {result ? (
-        <Pressable
-          accessibilityHint={t('mermaid.openHint')}
-          accessibilityLabel={t('mermaid.diagram')}
-          accessibilityRole="button"
-          className="flex-1"
-          onPress={open}
-        >
-          <View className="flex-1" pointerEvents="none">
-            <MermaidSvgView diagram={result} variant="preview" />
-          </View>
-        </Pressable>
-      ) : (
-        <View className="flex-1 items-center justify-center">
-          <Spinner accessibilityLabel={t('mermaid.rendering')} size="sm" />
-        </View>
-      )}
-    </View>
+      }
+    >
+      {result ? <MermaidSvgView {...result.view} variant="preview" /> : null}
+    </WebSurface.DiagramPreview>
   );
 }

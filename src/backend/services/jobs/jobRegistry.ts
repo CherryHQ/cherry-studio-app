@@ -16,7 +16,6 @@
  * compile-time checked. The runtime handler map is independent of this
  * interface — merging a type here does not register a handler.
  */
-// oxlint-disable-next-line no-empty-interface -- declaration-merging anchor
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- declaration-merging anchor
 export interface JobRegistry {}
 

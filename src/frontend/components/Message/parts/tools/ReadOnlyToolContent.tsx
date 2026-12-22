@@ -1,4 +1,3 @@
-import { normalizeMcpResult } from '@cherrystudio/universal/ai/tools/mcpResult';
 import { useTranslation } from 'react-i18next';
 
 import { MessageDetailText, MessageDetailValue } from '@/frontend/components/MessageDetail';
@@ -17,6 +16,7 @@ import {
 import { parseWebSources } from '../webSource';
 import { CommandToolContent } from './CommandToolContent';
 import { GenericToolContent } from './GenericToolPart';
+import { normalizeMcpResult } from './mcpResult';
 import { McpOutputSection } from './McpToolPart';
 import { isRecord } from './toolPartState';
 import { WebSearchToolContent } from './WebSearchToolPart';

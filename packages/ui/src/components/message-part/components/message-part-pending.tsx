@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
-import { AccessibilityInfo, AppState, View } from 'react-native';
-import Animated, { type CSSAnimationProperties, useReducedMotion } from 'react-native-reanimated';
+import { View } from 'react-native';
+import Animated, { type CSSAnimationProperties } from 'react-native-reanimated';
 
+import { useAmbientMotion } from '../../../motion-preferences';
 import { ShimmerText } from '../../shimmer-text';
 import type { MessagePartPendingProps } from '../message-part.types';
 import { MessagePartStatus, MessagePartStatusTextFloor } from './message-part-status';
@@ -25,50 +25,38 @@ const BEAT_DOTS = [
   { delay: 0, key: 'trailing' },
 ] as const;
 
+export function PendingDots({ accessibilityLabel }: { accessibilityLabel?: string }) {
+  const isAnimating = useAmbientMotion(true);
+
+  return (
+    <View
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole={accessibilityLabel ? 'progressbar' : undefined}
+      accessibilityState={accessibilityLabel ? { busy: true } : undefined}
+      accessible={Boolean(accessibilityLabel)}
+      className="shrink-0 flex-row items-center gap-1 p-0.5"
+    >
+      {BEAT_DOTS.map(({ delay, key }) => (
+        <Animated.View
+          className="size-1 rounded-full bg-foreground-tertiary"
+          key={key}
+          style={
+            isAnimating ? { ...BEAT_ANIMATION, animationDelay: delay } : { animationName: 'none' }
+          }
+        />
+      ))}
+    </View>
+  );
+}
+
 export function MessagePartPending({
   accessibilityLabel,
   reason,
   testID,
 }: MessagePartPendingProps) {
-  const initialReducedMotion = useReducedMotion();
-  const [reducedMotion, setReducedMotion] = useState(initialReducedMotion);
-  const [isForeground, setIsForeground] = useState(AppState.currentState === 'active');
-
-  useEffect(() => {
-    const appState = AppState.addEventListener('change', (state) => {
-      setIsForeground(state === 'active');
-    });
-    const reduceMotion = AccessibilityInfo.addEventListener(
-      'reduceMotionChanged',
-      setReducedMotion,
-    );
-    return () => {
-      appState.remove();
-      reduceMotion.remove();
-    };
-  }, []);
-
-  const isAnimating = isForeground && !reducedMotion;
-
   return (
     <MessagePartStatus testID={testID}>
-      <View
-        accessibilityLabel={accessibilityLabel}
-        accessibilityRole="progressbar"
-        accessibilityState={{ busy: true }}
-        accessible
-        className="shrink-0 flex-row items-center gap-1 p-0.5"
-      >
-        {BEAT_DOTS.map(({ delay, key }) => (
-          <Animated.View
-            className="size-1 rounded-full bg-foreground-tertiary"
-            key={key}
-            style={
-              isAnimating ? { ...BEAT_ANIMATION, animationDelay: delay } : { animationName: 'none' }
-            }
-          />
-        ))}
-      </View>
+      <PendingDots accessibilityLabel={accessibilityLabel} />
       {/* Match a text status row so the first reasoning or content token does not shift the row. */}
       {reason ? (
         <ShimmerText className="text-sm" numberOfLines={1}>

@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next';
 
+import { formatCompactNumber } from '@/frontend/utils/compactNumber';
 import type { AiUsageRecordEntry } from '@/shared/data/types/aiUsageRecord';
 import type { MessageRuntimeTiming, MessageStats } from '@/shared/data/types/message';
 import type { Model } from '@/shared/data/types/model';
@@ -55,6 +56,50 @@ export function formatReplyDuration(
         hours: integerFormat.format(hours),
         minutes: integerFormat.format(minutes),
       });
+}
+
+export type MessageUsageSummaryDisplay = {
+  /** Full spoken summary for accessibility, preserving token units whenever tokens are known. */
+  accessibilityLabel: string;
+  /** Ordered single-line text candidates from richest to most compact; empty falls back to an icon. */
+  candidates: readonly string[];
+};
+
+export function buildMessageUsageSummaryDisplay({
+  totalTokens,
+  durationMs,
+  locale,
+  t,
+}: {
+  totalTokens?: number;
+  durationMs?: number;
+  locale: string | undefined;
+  t: TFunction;
+}): MessageUsageSummaryDisplay {
+  const validTokens = knownCount(totalTokens);
+  const compactTokens =
+    validTokens === undefined ? undefined : formatCompactNumber(validTokens).replace('K', 'k');
+  const tokensWithUnit =
+    compactTokens === undefined
+      ? undefined
+      : t('chat.messageUsage.tokensValue', { value: compactTokens });
+  const duration = formatReplyDuration(durationMs, locale, t);
+  const accessibilityLabel =
+    [tokensWithUnit, duration].filter(Boolean).join(' · ') || t('chat.messageUsage.title');
+
+  const rawCandidates =
+    compactTokens !== undefined && duration !== undefined
+      ? [`${compactTokens} · ${duration}`, tokensWithUnit!, compactTokens]
+      : compactTokens !== undefined
+        ? [tokensWithUnit!, compactTokens]
+        : duration !== undefined
+          ? [duration]
+          : [];
+  const candidates = rawCandidates.filter(
+    (candidate, index) => candidate.length > 0 && rawCandidates.indexOf(candidate) === index,
+  );
+
+  return { accessibilityLabel, candidates };
 }
 
 export function getMessageTokenUsage(stats: MessageStats | undefined) {

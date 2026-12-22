@@ -3,6 +3,7 @@ import { File } from 'expo-file-system';
 import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { FileEntryService } from '@/backend/data/services/FileEntryService';
 import { type FileEntry, FileEntrySchema } from '@/shared/data/types/file';
+import { readAiContentText } from '@/shared/utils/aiContentText';
 
 import { imageThumbnailCacheKey } from '../filePreviewCache';
 import {
@@ -60,7 +61,7 @@ jest.mock('expo-file-system', () => {
   }
 
   class MockFile {
-    readonly uri: string;
+    uri: string;
 
     constructor(...parts: (string | { uri: string })[]) {
       this.uri = joinUri(parts, false);
@@ -86,8 +87,23 @@ jest.mock('expo-file-system', () => {
       return 'encoded';
     }
 
+    async text() {
+      return String(contents.get(this.uri) ?? '');
+    }
+
     async bytes() {
       return Uint8Array.from([116, 101, 120, 116]);
+    }
+
+    async move(destination: MockFile, options?: { overwrite?: boolean }) {
+      if (destination.exists && !options?.overwrite) {
+        throw new Error(`Destination already exists: ${destination.uri}`);
+      }
+      files.set(destination.uri, this.size);
+      const content = contents.get(this.uri);
+      if (content !== undefined) contents.set(destination.uri, content);
+      this.delete();
+      this.uri = destination.uri;
     }
 
     async copy(destination: MockFile) {
@@ -441,6 +457,52 @@ describe('fileStorage', () => {
     );
   });
 
+  test.each(['text/html', 'text/markdown'])(
+    'publishes one verified %s write per create and rewrite without metadata copies',
+    async (mediaType) => {
+      const entries = createEntryStore();
+      const onPreparedText = jest.fn();
+      const entry = await createInternalEntry(entries, {
+        source: 'text',
+        name: 'note.md',
+        data: 'Hello',
+        mediaType,
+        aiOperation: 'generate',
+        provenance: 'generated',
+        onPreparedText,
+      });
+      const store = {
+        findByIdTx: async () => entry,
+        assertCurrentTx: async () => undefined,
+        updateSizeTx: async () => entry,
+        withWriteTx: async (callback: (tx: object) => Promise<unknown>) => callback({}),
+      };
+      await rewriteInternalTextEntry(store as never, {
+        id: entry.id,
+        data: 'Edited',
+        aiOperation: 'edit',
+        onPreparedText,
+      });
+      await rewriteInternalTextEntry(store as never, {
+        id: entry.id,
+        data: 'Manual change',
+        onPreparedText,
+      });
+      expect(testState.writes).toHaveLength(3);
+      expect(testState.copies).toHaveLength(0);
+      expect(readAiContentText(onPreparedText.mock.calls[2][0], mediaType)).toEqual(
+        readAiContentText(onPreparedText.mock.calls[1][0], mediaType),
+      );
+      for (const [index, write] of testState.writes.entries()) {
+        expect(write.uri).not.toContain('.metadata');
+        expect(write.content).toBe(onPreparedText.mock.calls[index][0]);
+        expect(readAiContentText(String(write.content), mediaType)).toMatchObject({
+          ContentProducer: 'CherryStudio',
+        });
+      }
+    },
+  );
+
   test('writes text verbatim under the caller-provided filename', async () => {
     const entries = createEntryStore();
 
@@ -752,7 +814,12 @@ describe('fileStorage', () => {
       await write.call(this, ...args);
     });
     try {
-      const rewrite = rewriteInternalTextEntry(entries as never, { id: entry.id, data: 'new' });
+      const rewrite = rewriteInternalTextEntry(entries as never, {
+        id: entry.id,
+        data: 'new',
+        expectedName: entry.filename,
+        folderId: null,
+      });
       const result = expect(rewrite).rejects.toBe(conflict);
       await writing.promise;
       expect(activeWrites).toBe(0);
@@ -764,6 +831,8 @@ describe('fileStorage', () => {
       expect(entries.findByIdTx).toHaveBeenCalledTimes(2);
       expect(entries.assertCurrentTx).toHaveBeenLastCalledWith(expect.anything(), entry.id, {
         baseUpdatedAt: entry.updatedAt,
+        expectedName: entry.filename,
+        folderId: null,
         workspaceFolderId: undefined,
       });
       expect(entries.updateSizeTx).not.toHaveBeenCalled();

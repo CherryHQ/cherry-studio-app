@@ -86,7 +86,7 @@ export function useProviderModelPull({
       if (toAdd.length === 0 && toRemove.length === 0) return false;
       try {
         const result = await models.reconcile(providerId, { toAdd, toRemove });
-        await refreshProviderModelQueries(queryClient, providerId);
+        await refreshProviderModelQueries(queryClient);
         const skippedCount = toRemove.length - result.removedIds.length;
         if (skippedCount > 0) {
           toast.show({

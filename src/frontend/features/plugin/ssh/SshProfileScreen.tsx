@@ -9,12 +9,13 @@ import {
   Tabs,
   TextField,
   useAlert,
+  Typography,
 } from '@cherrystudio/ui/components';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { randomUUID } from 'expo-crypto';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { type ReactNode, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { chatHref, createChatComposerHandoff } from '@/frontend/appShell/navigation/chat';
@@ -131,7 +132,7 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
     if (saved && !profile) {
       setSecret('');
       setPassphrase('');
-      router.replace({ pathname: '/plugins/ssh/[profileId]', params: { profileId: saved.id } });
+      router.replace({ pathname: '/ssh/[profileId]', params: { profileId: saved.id } });
     }
   }
 
@@ -227,7 +228,7 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
                       disabled: !canConnect,
                       onPress: () =>
                         router.push({
-                          pathname: '/plugins/ssh/files',
+                          pathname: '/ssh/files',
                           params: { profileId: profile.id },
                         }),
                     },
@@ -261,31 +262,27 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
           </Button>
         }
       >
-        <View className="flex-row items-center gap-4">
+        <Inline gap="group">
           <PluginIcon glyph={TerminalIcon} size="large" />
-          <View className="min-w-0 flex-1 gap-1">
-            <Text
-              accessibilityRole="header"
-              className="text-2xl font-semibold text-foreground"
-              numberOfLines={1}
-            >
+          <ContentStack gap="tight" size="remaining">
+            <Typography.SectionTitle accessibilityRole="header" numberOfLines={1}>
               {profile?.name ?? t('ssh.title')}
-            </Text>
-            <Text className="text-sm text-muted-foreground">
+            </Typography.SectionTitle>
+            <Typography.Description>
               {profile && !profile.isEnabled ? t('ssh.disabled') : t('ssh.description')}
-            </Text>
-          </View>
-        </View>
-        <View className="gap-4">
-          <FormField label={t('ssh.name')} disabled={action.busy}>
+            </Typography.Description>
+          </ContentStack>
+        </Inline>
+        <ContentStack gap="group">
+          <TextField label={t('ssh.name')} disabled={action.busy}>
             <Input
               accessibilityLabel={t('ssh.name')}
               value={name}
               onChangeText={setName}
               maxLength={100}
             />
-          </FormField>
-          <FormField required label={t('ssh.host')} disabled={action.busy}>
+          </TextField>
+          <TextField required label={t('ssh.host')} disabled={action.busy}>
             <Input
               accessibilityLabel={t('ssh.host')}
               value={host}
@@ -294,8 +291,8 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
               autoCorrect={false}
               maxLength={253}
             />
-          </FormField>
-          <FormField required label={t('ssh.port')} disabled={action.busy}>
+          </TextField>
+          <TextField required label={t('ssh.port')} disabled={action.busy}>
             <Input
               accessibilityLabel={t('ssh.port')}
               value={port}
@@ -303,8 +300,8 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
               keyboardType="number-pad"
               maxLength={5}
             />
-          </FormField>
-          <FormField required label={t('ssh.username')} disabled={action.busy}>
+          </TextField>
+          <TextField required label={t('ssh.username')} disabled={action.busy}>
             <Input
               accessibilityLabel={t('ssh.username')}
               value={username}
@@ -313,8 +310,8 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
               autoCorrect={false}
               maxLength={256}
             />
-          </FormField>
-          <FormField label={t('ssh.remoteDirectory')} disabled={action.busy}>
+          </TextField>
+          <TextField label={t('ssh.remoteDirectory')} disabled={action.busy}>
             <Input
               accessibilityLabel={t('ssh.remoteDirectory')}
               value={remoteDirectory}
@@ -323,8 +320,8 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
               autoCorrect={false}
               maxLength={4096}
             />
-          </FormField>
-          <FormField label={t('ssh.authentication')} disabled={action.busy}>
+          </TextField>
+          <TextField label={t('ssh.authentication')} disabled={action.busy}>
             <Tabs<SshProfile['authMethod']>
               accessibilityLabel={t('ssh.authentication')}
               items={[
@@ -341,25 +338,23 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
               }}
             />
             {authMethod === 'none' ? (
-              <Text className="text-sm text-muted-foreground">{t('ssh.auth.noneWarning')}</Text>
+              <Typography.Description>{t('ssh.auth.noneWarning')}</Typography.Description>
             ) : null}
-          </FormField>
+          </TextField>
           {profile && !isAuthMethodChanged && authMethod !== 'none' ? (
-            <View className="flex-row items-center justify-between gap-4">
-              <Text className="min-w-0 flex-1 text-sm text-foreground">
-                {t('ssh.replaceCredential')}
-              </Text>
+            <Inline gap="group" justify="between">
+              <Typography.Compact fit="remaining">{t('ssh.replaceCredential')}</Typography.Compact>
               <Switch
                 accessibilityLabel={t('ssh.replaceCredential')}
                 disabled={action.busy}
                 value={replaceCredential}
                 onValueChange={setReplaceCredential}
               />
-            </View>
+            </Inline>
           ) : null}
           {needsCredential ? (
             <>
-              <FormField
+              <TextField
                 required
                 label={t(authMethod === 'password' ? 'ssh.password' : 'ssh.privateKey')}
                 disabled={action.busy}
@@ -391,9 +386,9 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
                     maxLength={65536}
                   />
                 )}
-              </FormField>
+              </TextField>
               {authMethod === 'privateKey' ? (
-                <FormField label={t('ssh.passphrase')} disabled={action.busy}>
+                <TextField label={t('ssh.passphrase')} disabled={action.busy}>
                   <Input
                     accessibilityLabel={t('ssh.passphrase')}
                     value={passphrase}
@@ -406,17 +401,17 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
                     }}
                     maxLength={65536}
                   />
-                </FormField>
+                </TextField>
               ) : null}
             </>
           ) : null}
-          <FormField label={t('ssh.permissions.title')} disabled={action.busy}>
-            <View>
+          <TextField label={t('ssh.permissions.title')} disabled={action.busy}>
+            <ContentStack>
               <Section.SwitchItem
                 accessibilityLabel={readPermissionLabel}
                 density="compact"
                 inset="none"
-                label={<Text className="text-sm text-foreground">{readPermissionLabel}</Text>}
+                label={<Typography.Compact>{readPermissionLabel}</Typography.Compact>}
                 value={aiPermissions.read}
                 disabled={action.busy}
                 onValueChange={(read) => setAiPermissions((current) => ({ ...current, read }))}
@@ -426,7 +421,7 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
                 accessibilityLabel={writePermissionLabel}
                 density="compact"
                 inset="none"
-                label={<Text className="text-sm text-foreground">{writePermissionLabel}</Text>}
+                label={<Typography.Compact>{writePermissionLabel}</Typography.Compact>}
                 value={aiPermissions.writeAndExecute}
                 disabled={action.busy}
                 onValueChange={(writeAndExecute) =>
@@ -434,23 +429,23 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
                 }
                 testID="ssh-ai-permission-write"
               />
-            </View>
-          </FormField>
-        </View>
+            </ContentStack>
+          </TextField>
+        </ContentStack>
         {profile ? (
-          <FormField label={t('ssh.fingerprint')}>
-            <Text selectable className="font-mono text-sm text-muted-foreground">
+          <TextField label={t('ssh.fingerprint')}>
+            <Typography.Description selectable format="code">
               {profile.fingerprint ?? t('ssh.untrusted')}
-            </Text>
+            </Typography.Description>
             <Button
-              variant="outline"
+              variant="secondary"
               disabled={action.busy || hasChanges || !profile.isEnabled || !ssh.isAvailable()}
               onPress={() => void probe()}
             >
               {t('ssh.checkHost')}
             </Button>
             <TextField.Description>{t('ssh.localNetworkNotice')}</TextField.Description>
-          </FormField>
+          </TextField>
         ) : null}
         {hostProbe && profile ? (
           <SshHostTrustDialog
@@ -491,24 +486,5 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
         ) : null}
       </PluginPage>
     </>
-  );
-}
-
-function FormField({
-  children,
-  label,
-  disabled,
-  required,
-}: {
-  children: ReactNode;
-  label: string;
-  disabled?: boolean;
-  required?: boolean;
-}) {
-  return (
-    <TextField disabled={disabled} required={required}>
-      <TextField.Label>{label}</TextField.Label>
-      {children}
-    </TextField>
   );
 }

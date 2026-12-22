@@ -45,7 +45,7 @@ function SelectFieldValue({ children, className, ref, ...props }: SelectFieldVal
   return (
     <View
       {...props}
-      className={cn('min-w-0 flex-1 flex-row items-center justify-end gap-1', className)}
+      className={cn('min-w-0 grow shrink flex-row items-center justify-end gap-1', className)}
       ref={ref}
     >
       {children}
@@ -92,7 +92,7 @@ function SelectFieldRoot({
       accessibilityRole={accessibilityRole}
       accessibilityState={{ ...accessibilityState, disabled }}
       className={cn(
-        'min-h-10 flex-row items-center gap-2 rounded-lg border border-border bg-field px-3 py-2 active:opacity-60 disabled:opacity-40',
+        'min-h-11 flex-row items-center gap-2 rounded-xl border-continuous border border-border bg-card px-3.5 py-2.5 active:bg-secondary disabled:opacity-40',
         className,
       )}
       disabled={disabled}

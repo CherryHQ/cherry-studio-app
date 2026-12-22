@@ -1,24 +1,23 @@
 import ToolCaseIcon from '@cherrystudio/app-icons/icons/tool-case';
-import { MessagePart } from '@cherrystudio/ui/components';
+import { MessagePart, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { TextChangePreview } from '@/frontend/components/TextChangePreview';
 import { SkillActivationSchema } from '@/shared/data/types/skill';
 
 import { DeferredToolOutputBoundary } from './DeferredToolOutputBoundary';
 import { GenericToolPart } from './GenericToolPart';
-import { getToolName, isRecord, type ToolPartDetailProps } from './toolPartState';
+import { getBuiltInToolLookupName, isRecord, type ToolPartDetailProps } from './toolPartState';
 
 /** A load receipt is activity; its instruction body is not a completed user task. */
 export function SkillToolPart(detailProps: ToolPartDetailProps) {
   const { part } = detailProps;
   const { t } = useTranslation();
   const output = part.state === 'output-available' && isRecord(part.output) ? part.output : null;
-  if (getToolName(part) === 'adapt_skill')
-    return <SkillAdaptationPart {...detailProps} output={output} />;
-  if (getToolName(part) !== 'load_skill')
-    return <SkillManagementPart {...detailProps} output={output} />;
+  const toolName = getBuiltInToolLookupName(part);
+  if (toolName === 'adapt_skill') return <SkillAdaptationPart {...detailProps} output={output} />;
+  if (toolName !== 'load_skill') return <SkillManagementPart {...detailProps} output={output} />;
   const activation = SkillActivationSchema.safeParse(
     output?.status === 'ok' ? output.activation : null,
   );
@@ -31,16 +30,12 @@ export function SkillToolPart(detailProps: ToolPartDetailProps) {
       statusText={activation.data.name}
       testID="skill-load-receipt"
     >
-      <View className="gap-2">
-        <Text className="text-sm text-foreground" selectable>
-          {activation.data.name}
-        </Text>
+      <ContentStack gap="compact">
+        <Typography.Compact selectable>{activation.data.name}</Typography.Compact>
         {typeof output?.description === 'string' ? (
-          <Text className="text-sm text-muted-foreground" selectable>
-            {output.description}
-          </Text>
+          <Typography.Description selectable>{output.description}</Typography.Description>
         ) : null}
-      </View>
+      </ContentStack>
     </MessagePart.Tool>
   );
 }
@@ -54,12 +49,12 @@ function SkillAdaptationPart({
   const { t } = useTranslation();
   if (output?.status === 'error')
     return (
-      <View className="w-full gap-2">
-        <Text accessibilityRole="alert" className="text-sm text-error">
+      <ContentStack gap="compact" size="fullWidth">
+        <Typography.Compact accessibilityRole="alert" tone="error">
           {t('skills.adaptation.failed')}
-        </Text>
+        </Typography.Compact>
         <GenericToolPart {...detailProps} />
-      </View>
+      </ContentStack>
     );
   if (!output || !['adapted', 'unchanged'].includes(String(output.status)))
     return <GenericToolPart {...detailProps} />;
@@ -74,28 +69,28 @@ function SkillAdaptationPart({
       )
     : [];
   return (
-    <View className="w-full gap-3" testID="skill-adaptation-receipt">
-      <View className="gap-1">
-        <Text className="font-medium text-base text-foreground" selectable>
+    <ContentStack gap="item" size="fullWidth" testID="skill-adaptation-receipt">
+      <ContentStack gap="tight">
+        <Typography.Body emphasis="medium" selectable>
           {typeof output.name === 'string' ? output.name : t('skills.adaptation.title')}
-        </Text>
-        <Text className="text-sm text-muted-foreground">
+        </Typography.Body>
+        <Typography.Description>
           {t(saved ? 'skills.adaptation.saved' : 'skills.adaptation.unchanged')}
-        </Text>
-      </View>
+        </Typography.Description>
+      </ContentStack>
       {saved && output.instructionsLoaded !== true ? (
-        <Text accessibilityRole="alert" className="text-sm text-warning">
+        <Typography.Compact accessibilityRole="alert" tone="warning">
           {t('skills.adaptation.reloadFailed')}
-        </Text>
+        </Typography.Compact>
       ) : null}
       {saved ? (
-        <View className="gap-2">
+        <ContentStack gap="compact">
           {changes.map((change) => (
-            <Text key={change.before} className="text-sm text-foreground" selectable>
+            <Typography.Compact key={change.before} selectable>
               {change.reason}
-            </Text>
+            </Typography.Compact>
           ))}
-        </View>
+        </ContentStack>
       ) : null}
       <MessagePart.Tool
         detailTitle={typeof output.name === 'string' ? output.name : t('skills.adaptation.title')}
@@ -103,13 +98,13 @@ function SkillAdaptationPart({
         title={t(saved ? 'skills.adaptation.viewChanges' : 'skills.adaptation.viewProposal')}
         testID="skill-adaptation-changes"
       >
-        <View className="gap-4">
+        <ContentStack gap="group">
           {changes.map((change) => (
             <TextChangePreview key={change.before} change={change} t={t} />
           ))}
-        </View>
+        </ContentStack>
       </MessagePart.Tool>
-    </View>
+    </ContentStack>
   );
 }
 
@@ -131,16 +126,14 @@ function SkillManagementPart({
           {(resolvedPart) => {
             const result = isRecord(resolvedPart.output) ? resolvedPart.output : undefined;
             return (
-              <View className="gap-2">
-                <Text className="text-sm text-foreground" selectable>
+              <ContentStack gap="compact">
+                <Typography.Compact selectable>
                   {typeof result?.name === 'string' ? result.name : ''}
-                </Text>
+                </Typography.Compact>
                 {typeof result?.source === 'string' ? (
-                  <Text className="text-xs text-muted-foreground" selectable>
-                    {result.source}
-                  </Text>
+                  <Typography.Caption selectable>{result.source}</Typography.Caption>
                 ) : null}
-              </View>
+              </ContentStack>
             );
           }}
         </DeferredToolOutputBoundary>

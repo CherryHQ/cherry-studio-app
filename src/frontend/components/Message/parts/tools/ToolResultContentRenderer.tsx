@@ -1,7 +1,7 @@
-import { formatMessagePartValue, Image, MessagePart } from '@cherrystudio/ui/components';
+import { formatMessagePartValue, MessagePart, TaskCard } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import { MessageDetailSection, MessageDetailText } from '@/frontend/components/MessageDetail';
@@ -62,7 +62,7 @@ export function ToolResultContentRenderer({
       }
       copyTestID="tool-result-copy-full-text"
     >
-      <View className="gap-4">
+      <ContentStack gap="group">
         {contents.map((content, index) => (
           <ToolResultContentItem
             content={content}
@@ -71,7 +71,7 @@ export function ToolResultContentRenderer({
             key={createContentKey(content, index)}
           />
         ))}
-      </View>
+      </ContentStack>
     </MessageDetailSection>
   );
 }
@@ -93,10 +93,8 @@ function ToolResultContentItem({
       return <CodeContent content={content.content} language={content.language} />;
     case 'image':
       return (
-        <Image
+        <TaskCard.Preview
           accessibilityLabel={imageAccessibilityLabel}
-          className="h-44 w-full rounded-md"
-          contentFit="contain"
           source={`data:${content.mimeType};base64,${content.data}`}
         />
       );

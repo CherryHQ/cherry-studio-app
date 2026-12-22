@@ -127,4 +127,44 @@ describe('agent session message handlers', () => {
     await expect(handler({ params, signal: active.signal })).resolves.toBe(resources);
     expect(service.readResources).toHaveBeenLastCalledWith('session-1', active.signal);
   });
+
+  test('resolves assistantAvatarUri for selection and transcript reads when agentAvatars is provided', async () => {
+    const selection = {
+      assistantName: 'Agent',
+      assistantAvatar: 'agent-avatar-file:1.webp',
+      session: { id: 'session-1' },
+      messages: [],
+    };
+    const service = {
+      readSelection: jest.fn(async () => selection),
+      readTranscript: jest.fn(async () => selection),
+    };
+    const avatars = {
+      resolveUri: jest.fn(async () => 'file:///docs/agent-avatars/1.webp'),
+    };
+    const handlers = createAgentSessionMessageHandlers(
+      service as unknown as AgentSessionMessageService,
+      avatars,
+    );
+
+    await expect(
+      handlers['/agent-sessions/:sessionId/messages/selection'].GET({
+        params: { sessionId: 'session-1' },
+        query: { ids: ['m1'] },
+      }),
+    ).resolves.toEqual({
+      ...selection,
+      assistantAvatarUri: 'file:///docs/agent-avatars/1.webp',
+    });
+    expect(avatars.resolveUri).toHaveBeenCalledWith('agent-avatar-file:1.webp');
+
+    await expect(
+      handlers['/agent-sessions/:sessionId/messages/transcript'].GET({
+        params: { sessionId: 'session-1' },
+      }),
+    ).resolves.toEqual({
+      ...selection,
+      assistantAvatarUri: 'file:///docs/agent-avatars/1.webp',
+    });
+  });
 });

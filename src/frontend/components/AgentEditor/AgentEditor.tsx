@@ -1,15 +1,21 @@
-import CameraIcon from '@cherrystudio/app-icons/icons/camera';
+import {
+  type CherryIpColorId,
+  type CherryIpOutfitId,
+  tagCherryIpAvatar,
+} from '@cherrystudio/cherry-avatar';
 import {
   BottomSheet,
   Button,
   ContentState,
   OptionPickerBottomSheet,
+  Profile,
   Section,
+  TactilePressable,
+  Typography,
   useAlert,
-  useFieldText,
   useToast,
 } from '@cherrystudio/ui/components';
-import { cn } from '@cherrystudio/ui/utils';
+import { ContentStack, StateRegion, avatarMetrics } from '@cherrystudio/ui/layout';
 import { loggerService } from '@logger';
 import { useIsFocused, usePathname, useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
@@ -23,15 +29,13 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Keyboard } from 'react-native';
 
 import type { HeaderToolbarAction } from '@/frontend/appShell/header';
 import { RouteHeader } from '@/frontend/appShell/header/RouteHeader';
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
 import { chatHref } from '@/frontend/appShell/navigation/chat';
-import { AgentAvatar, AvatarImagePicker } from '@/frontend/components/Avatar';
+import { AgentAvatar, AgentAvatarPickerSheet } from '@/frontend/components/Avatar';
 import { FileWorkspaceFolderSheet } from '@/frontend/components/FileFolderPicker';
 import {
   ModelPickerDrawer,
@@ -57,11 +61,11 @@ import {
   useAgentMutations,
   useAgentToolBindingMutations,
   useAgentToolBindingsApi,
+  useHasReplyingAgentSessions,
 } from '@/frontend/hooks/agent';
 import { useMcpServersApi } from '@/frontend/hooks/mcp/useMcpServers';
 import { useAgentSkillsApi } from '@/frontend/hooks/skill';
 import { formatSshTarget, useSshProfiles } from '@/frontend/hooks/ssh';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import type { WriteAgentToolBinding } from '@/shared/data/api/schemas/agentToolBindings';
 import { agentPolicy } from '@/shared/data/managedPolicy';
 import type { Agent, AgentMode } from '@/shared/data/types/agent';
@@ -76,20 +80,27 @@ import { AgentInstructionsSection } from './components/AgentInstructionsSection'
 import { AgentSkillsSection } from './components/AgentSkillsSection';
 import { AgentToolsSection } from './components/AgentToolsSection';
 import { useAgentAutoSave } from './hooks/useAgentAutoSave';
-import { type AgentFormState, buildAgentDto, createAgentFormState } from './utils/agentForm';
+import {
+  type AgentFormInitialDraft,
+  type AgentFormState,
+  buildAgentDto,
+  createAgentFormState,
+} from './utils/agentForm';
 import { createAgentSkillBindingDraft } from './utils/agentSkillSettings';
 import { createAgentToolBindingDraft } from './utils/agentToolSettings';
 
-const agentFormAvatarSize = 96;
-const agentFormContentPadding = 12;
 const EMPTY_FOLDERS: readonly FileFolder[] = [];
+const CLEARED_AVATAR_FIELDS = {
+  avatarUri: null,
+} as const;
 const logger = loggerService.withContext('AgentEditor');
 // Organization providers cannot be added from here.
 const AddProviderButton = withCapability('providerSettings', Button);
 const MODE_LABEL_KEYS = {
   standard: 'agent.mode.standard.label',
   minimal: 'agent.mode.minimal.label',
-} as const;
+  pure: 'agent.mode.pure.label',
+} as const satisfies Record<AgentMode, string>;
 
 type AgentEditorPresentation =
   | { presentation?: 'page'; onClose?: never }
@@ -97,6 +108,7 @@ type AgentEditorPresentation =
 
 type AgentEditorProps = AgentEditorPresentation & {
   agentId?: string;
+  initialDraft?: AgentFormInitialDraft;
   loginReturnTo?: string;
   shouldStartChat?: boolean;
   template?: { content: AgentTemplate; language: string };
@@ -105,6 +117,7 @@ type AgentEditorProps = AgentEditorPresentation & {
 /** Shared editing workflow for the management page and the current chat Agent. */
 export function AgentEditor({
   agentId,
+  initialDraft,
   loginReturnTo,
   shouldStartChat = false,
   template,
@@ -149,15 +162,15 @@ export function AgentEditor({
   if (isLoadingEditData) {
     content = (
       <AgentEditorFrame presentation={presentation} title={t('agent.edit.title')}>
-        <View className="p-4">
+        <StateRegion spacing="card">
           <ContentState.Loading title={t('agent.form.loading')} />
-        </View>
+        </StateRegion>
       </AgentEditorFrame>
     );
   } else if (agentId && (!agent || hasEditDataError)) {
     content = (
       <AgentEditorFrame presentation={presentation} title={t('agent.edit.title')}>
-        <View className="p-4">
+        <StateRegion spacing="card">
           <ContentState.Error
             primaryAction={{
               children: t('agent.actions.retry'),
@@ -167,7 +180,7 @@ export function AgentEditor({
             }}
             title={t('agent.form.loadFailed')}
           />
-        </View>
+        </StateRegion>
       </AgentEditorFrame>
     );
   } else {
@@ -180,6 +193,7 @@ export function AgentEditor({
           agentId={agentId}
           hasServersError={Boolean(serversError)}
           headerHeight={headerHeight}
+          initialDraft={agentId ? undefined : initialDraft}
           isFocused={focused}
           isServersLoading={areServersLoading}
           loginReturnTo={loginReturnTo}
@@ -237,6 +251,7 @@ function AgentEditForm({
   agentId,
   hasServersError,
   headerHeight,
+  initialDraft,
   isFocused,
   isServersLoading,
   loginReturnTo,
@@ -252,6 +267,7 @@ function AgentEditForm({
   agentId?: string;
   hasServersError: boolean;
   headerHeight: number;
+  initialDraft?: AgentFormInitialDraft;
   isFocused: boolean;
   isServersLoading: boolean;
   loginReturnTo?: string;
@@ -269,6 +285,7 @@ function AgentEditForm({
   const isEditing = Boolean(agentId);
   const { createAgent, deleteAgents, isCreating, isSettingAvatar, setAgentAvatar } =
     useAgentMutations();
+  const hasReplyingAgentSessions = useHasReplyingAgentSessions();
   const { replaceAgentToolBindings } = useAgentToolBindingMutations();
   const {
     flush,
@@ -289,13 +306,14 @@ function AgentEditForm({
       : undefined;
   const openProviderSetup = useOpenProviderSetup(createReturnTo ?? loginReturnTo ?? pathname);
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
+  const [isAvatarPickerOpen, setIsAvatarPickerOpen] = useState(false);
   const [isModePickerOpen, setIsModePickerOpen] = useState(false);
   const [isToolApprovalModePickerOpen, setIsToolApprovalModePickerOpen] = useState(false);
   const [isDefaultSshPickerOpen, setIsDefaultSshPickerOpen] = useState(false);
   const [isWorkspacePickerOpen, setIsWorkspacePickerOpen] = useState(false);
   const [defaultModelPreference] = usePreference('agent.default_model_id');
   const [form, setForm] = useState<AgentFormState>(() =>
-    createAgentFormState(agent, template?.content),
+    createAgentFormState(agent, template?.content, initialDraft),
   );
   const [syncedDefaultSshProfileId, setSyncedDefaultSshProfileId] = useState(
     agent?.defaultSshProfileId ?? null,
@@ -355,10 +373,9 @@ function AgentEditForm({
     createAgentToolBindingDraft(originalToolBindings),
   );
   const skillBindings = createAgentSkillBindingDraft(skills, skillBindingUpdates);
-  const [hasPickedModel, setHasPickedModel] = useState(false);
+  const [hasPickedModel, setHasPickedModel] = useState(() => Boolean(initialDraft?.model));
   const [seededModelId, setSeededModelId] = useState<UniqueModelId | null>(null);
-  const safeAreaInsets = useSafeAreaInsets();
-  const mutedForegroundColor = useThemeColor('muted-foreground');
+
   const selectedModel = modelPickerData.getModelItem(form.model);
   // Resolving through the picker catalog keeps a stale preference (a model the
   // user has since removed) from being seeded, which the create endpoint would
@@ -385,7 +402,6 @@ function AgentEditForm({
     },
     [saveField],
   );
-  const [name, changeName] = useFieldText(form.name, (value) => updateForm('name', value));
   const openModelSelect = useCallback(() => {
     Keyboard.dismiss();
     setIsModelPickerOpen(true);
@@ -429,8 +445,38 @@ function AgentEditForm({
     [updateForm],
   );
   const handleAvatarSelect = useCallback(
-    (sourceUri: string) => updateForm('avatarUri', sourceUri),
-    [updateForm],
+    (sourceUri: string) => {
+      setForm((current) => ({
+        ...current,
+        ...CLEARED_AVATAR_FIELDS,
+        avatarUri: sourceUri,
+      }));
+      saveField('avatarUri', sourceUri);
+    },
+    [saveField],
+  );
+  const handlePresetAvatarSelect = useCallback(
+    (outfit: CherryIpOutfitId, color: CherryIpColorId) => {
+      const nextAvatar = tagCherryIpAvatar(outfit, color);
+      setForm((current) => ({
+        ...current,
+        ...CLEARED_AVATAR_FIELDS,
+        avatar: nextAvatar,
+      }));
+      saveField('avatar', nextAvatar);
+    },
+    [saveField],
+  );
+  const handleEmojiAvatarSelect = useCallback(
+    (emoji: string) => {
+      setForm((current) => ({
+        ...current,
+        ...CLEARED_AVATAR_FIELDS,
+        avatar: emoji,
+      }));
+      saveField('avatar', emoji);
+    },
+    [saveField],
   );
   const handleToolBindingsChange = useCallback(
     (bindings: WriteAgentToolBinding[]) => {
@@ -487,9 +533,7 @@ function AgentEditForm({
 
     creating.current = true;
     try {
-      savedAgentId = (
-        await createAgent({ ...dto.value, ...(template ? { avatar: template.content.emoji } : {}) })
-      ).id;
+      savedAgentId = (await createAgent(dto.value)).id;
     } catch {
       creating.current = false;
       toast.show({ label: t('agent.toast.saveFailed'), variant: 'danger' });
@@ -541,41 +585,56 @@ function AgentEditForm({
     t,
     toast,
     toolBindings,
-    template,
   ]);
   const confirmDelete = useCallback(
     (id: string) => {
       Keyboard.dismiss();
-      alert.confirm({
-        confirmLabel: t('common.delete'),
-        description: t('agent.delete.message', { name: form.name.trim() || agent?.name }),
-        onConfirm: () => {
-          if (presentation.presentation === 'sheet') presentation.onClose();
-          else router.back();
-          void deleteAgents([id]).catch(() => {
+      const runWithGuard = (proceed: () => void) => {
+        const replying = hasReplyingAgentSessions([id]);
+        const handle = (blocked: boolean) => {
+          if (blocked) {
+            toast.show({ label: t('agent.deleteBlockedWhileRunning'), variant: 'warning' });
+            return;
+          }
+          proceed();
+        };
+        if (typeof replying === 'boolean') {
+          handle(replying);
+        } else {
+          void replying.then(handle, () => {
             toast.show({ label: t('agent.toast.deleteFailed'), variant: 'danger' });
           });
-        },
-        role: 'destructive',
-        title: t('agent.delete.title'),
+        }
+      };
+      runWithGuard(() => {
+        alert.confirm({
+          confirmLabel: t('common.delete'),
+          description: t('agent.delete.message', { name: form.name.trim() || agent?.name }),
+          onConfirm: () => {
+            runWithGuard(() => {
+              if (presentation.presentation === 'sheet') presentation.onClose();
+              else router.back();
+              void deleteAgents([id]).catch(() => {
+                toast.show({ label: t('agent.toast.deleteFailed'), variant: 'danger' });
+              });
+            });
+          },
+          role: 'destructive',
+          title: t('agent.delete.title'),
+        });
       });
     },
-    [agent?.name, alert, deleteAgents, form.name, presentation, router, t, toast],
-  );
-  // The header is opaque here, so the only inset left to clear is the home
-  // indicator — and that one is owned rather than left to
-  // `contentInsetAdjustmentBehavior`, because presenting the image picker's
-  // full-screen modal wipes whatever the scroll view adjusted for itself.
-  const scrollContentStyle = useMemo(
-    () => [
-      styles.scrollContent,
-      {
-        paddingBottom:
-          agentFormContentPadding +
-          (presentation.presentation === 'sheet' || template ? 0 : safeAreaInsets.bottom),
-      },
+    [
+      agent?.name,
+      alert,
+      deleteAgents,
+      form.name,
+      hasReplyingAgentSessions,
+      presentation,
+      router,
+      t,
+      toast,
     ],
-    [presentation.presentation, safeAreaInsets.bottom, template],
   );
   const title = isEditing ? t('agent.edit.title') : t('agent.create.title');
   const saveActions = useMemo<HeaderToolbarAction[]>(
@@ -607,7 +666,7 @@ function AgentEditForm({
           <ModelPickerIcon
             model={selectedModel.model}
             provider={selectedModel.provider}
-            size={20}
+            size={avatarMetrics.control}
           />
         ) : undefined
       }
@@ -616,270 +675,250 @@ function AgentEditForm({
 
   const content = (
     <>
-      <KeyboardAvoidingView
-        behavior="padding"
-        enabled={presentation.presentation !== 'sheet'}
-        keyboardVerticalOffset={headerHeight}
-        style={styles.scroll}
-      >
-        <ScrollView
-          alwaysBounceVertical={false}
-          contentContainerStyle={scrollContentStyle}
-          contentInsetAdjustmentBehavior="never"
-          keyboardDismissMode="on-drag"
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-          style={styles.scroll}
-        >
-          <View className="gap-6">
-            {/* The hero is the one primary object: who this Agent is. Create and edit
-            share it, so a new Agent is filled in exactly where it will later be read. */}
-            <View className="items-center gap-4 pb-2">
-              <PolicyEditable
-                field="avatar"
-                fallback={
-                  <AgentAvatar
-                    avatar={agent?.avatar ?? template?.content.emoji}
-                    name={form.name}
-                    size={agentFormAvatarSize}
-                    uri={form.avatarUri}
-                  />
-                }
-              >
-                <AvatarImagePicker
-                  accessibilityLabel={t('agent.form.setAvatar')}
-                  onBeforeOpen={Keyboard.dismiss}
-                  onError={reportAvatarPickError}
-                  onSelect={handleAvatarSelect}
-                  size={agentFormAvatarSize}
-                >
-                  <View>
-                    <AgentAvatar
-                      accessibilityLabel={t('agent.form.setAvatar')}
-                      avatar={agent?.avatar ?? template?.content.emoji}
-                      name={form.name}
-                      size={agentFormAvatarSize}
-                      uri={form.avatarUri}
-                    />
-                    <View className="absolute right-0 bottom-0 size-7 items-center justify-center rounded-full border border-border bg-card">
-                      <CameraIcon className="size-4 text-muted-foreground" />
-                    </View>
-                  </View>
-                </AvatarImagePicker>
-              </PolicyEditable>
-              <View className="items-center gap-1 self-stretch">
-                <PolicyEditable
-                  field="name"
-                  fallback={
-                    <View className="max-w-full flex-row items-center gap-1.5 px-2">
-                      <Text
-                        accessibilityRole="header"
-                        className="shrink text-center font-semibold text-2xl text-foreground"
-                      >
-                        {form.name}
-                      </Text>
-                      <ManagedMark />
-                    </View>
-                  }
-                >
-                  {/* The underline marks the name as a field, as on a provider. */}
-                  <TextInput
-                    accessibilityLabel={t('agent.form.name')}
-                    autoCorrect={false}
-                    className={cn(
-                      'min-w-40 max-w-full border-b px-2 pb-1.5 text-center font-semibold text-2xl text-foreground',
-                      isNameInvalid ? 'border-error' : 'border-border-strong',
-                    )}
-                    cursorColor={mutedForegroundColor}
-                    onBlur={flush}
-                    onChangeText={changeName}
-                    placeholder={t('agent.form.namePlaceholder')}
-                    placeholderTextColor={mutedForegroundColor}
-                    returnKeyType="done"
-                    selectionColor={mutedForegroundColor}
-                    value={name}
-                  />
-                  {isNameInvalid ? (
-                    <Text accessibilityLiveRegion="polite" className="text-error text-sm">
-                      {t('agent.form.nameRequired')}
-                    </Text>
-                  ) : null}
-                </PolicyEditable>
-              </View>
-            </View>
-            {/* What the organization decides sits together in one locked group; the rest stays
-            editable below it. */}
-            <PolicyManaged>
-              <PolicyGroup>
-                <Section>
-                  <Section.Item
-                    label={t('agent.form.instructions')}
-                    locked
-                    trailing={
-                      <Text className="text-base text-muted-foreground">
-                        {t('enterprise.managed.hidden')}
-                      </Text>
-                    }
-                  />
-                  {isModelLocked ? modelRow : null}
-                </Section>
-                {form.mode === 'standard' ? (
-                  <AgentToolsSection
-                    bindings={toolBindings}
-                    hasServersError={hasServersError}
-                    isServersLoading={isServersLoading}
-                    onChange={handleToolBindingsChange}
-                    originalBindings={originalToolBindings}
-                    readOnly
-                    servers={servers}
-                  />
-                ) : null}
-                {isEditing && form.mode === 'standard' ? (
-                  <AgentSkillsSection
-                    agentId={agentId}
-                    bindings={skillBindings}
-                    onChange={saveSkillBindings}
-                    readOnly
-                    skills={skills}
-                  />
-                ) : null}
-              </PolicyGroup>
-            </PolicyManaged>
-          </View>
-          <PolicySecret>
-            <AgentInstructionsSection
-              onBlur={flush}
-              onChangeText={(value) => updateForm('instructions', value)}
-              value={form.instructions}
-            />
-          </PolicySecret>
-          <View className="gap-6">
-            <View className="gap-3">
-              <Section
-                footer={
-                  form.mode === 'minimal'
-                    ? t('agent.mode.minimal.description')
-                    : t(`agent.toolApproval.mode.${form.toolApprovalMode}.description`)
-                }
-              >
-                <Section.SelectItem
-                  label={t('agent.mode.title')}
-                  onPress={openModePicker}
-                  value={t(MODE_LABEL_KEYS[form.mode])}
-                />
-                {isModelLocked ? null : modelRow}
-                {form.mode === 'standard' ? (
-                  <Section.SelectItem
-                    accessibilityHint={t(
-                      `agent.toolApproval.mode.${form.toolApprovalMode}.description`,
-                    )}
-                    label={t('agent.toolApproval.title')}
-                    onPress={openToolApprovalModePicker}
-                    value={t(`agent.toolApproval.mode.${form.toolApprovalMode}.label`)}
-                  />
-                ) : null}
-                {form.mode === 'standard' ? (
-                  <Section.SelectItem
-                    label={t('agent.form.defaultSsh')}
-                    onPress={() => {
-                      Keyboard.dismiss();
-                      setIsDefaultSshPickerOpen(true);
-                      if (sshProfiles.error) void sshProfiles.refetch();
-                    }}
-                    value={
-                      selectedSshProfile?.name ??
-                      t(
-                        form.defaultSshProfileId
-                          ? sshProfiles.isLoading
-                            ? 'ssh.loading'
-                            : 'agent.form.defaultSshUnavailable'
-                          : 'agent.form.defaultSshNone',
-                      )
-                    }
-                  />
-                ) : null}
-                {form.mode === 'standard' ? (
-                  <Section.SelectItem
-                    label={t('agent.form.defaultWorkspaceFolder')}
-                    onPress={() => {
-                      Keyboard.dismiss();
-                      setIsWorkspacePickerOpen(true);
-                      if (defaultFolder.error) void defaultFolder.refetch();
-                    }}
-                    value={selectedWorkspaceName}
-                  />
-                ) : null}
-              </Section>
-              {!modelPickerData.isLoading && modelPickerData.modelItems.length === 0 ? (
-                <AddProviderButton onPress={handleAddProvider} size="sm" variant="secondary">
-                  {t('modelPicker.addProvider')}
-                </AddProviderButton>
-              ) : null}
-            </View>
-            {form.mode === 'standard' ? (
-              <AgentToolsSection
-                bindings={toolBindings}
-                hasServersError={hasServersError}
-                isServersLoading={isServersLoading}
-                onChange={handleToolBindingsChange}
-                originalBindings={originalToolBindings}
-                servers={servers}
-              />
-            ) : null}
-            {isEditing && form.mode === 'standard' ? (
-              <AgentSkillsSection
-                agentId={agentId}
-                bindings={skillBindings}
-                onChange={saveSkillBindings}
-                skills={skills}
-              />
-            ) : null}
-            {hasFailedSave ? (
-              <Button onPress={retry} size="sm" variant="secondary">
-                {t('agent.actions.retry')}
-              </Button>
-            ) : null}
-            {agentId ? (
-              <PolicyDeletable>
-                <Section>
-                  <Section.Item
-                    destructive
-                    label={t('agent.actions.delete')}
-                    onPress={() => confirmDelete(agentId)}
-                    showChevron={false}
-                    testID="agent-delete"
-                  />
-                </Section>
-              </PolicyDeletable>
-            ) : null}
-          </View>
-        </ScrollView>
-        {template ? (
-          <View
-            className="border-t border-border-subtle bg-background px-4 pt-4"
-            style={{ paddingBottom: Math.max(safeAreaInsets.bottom, 16) }}
-          >
+      <Profile.Editor
+        headerHeight={headerHeight}
+        inSheet={presentation.presentation === 'sheet'}
+        footer={
+          template ? (
             <Button
               disabled={isSaving}
               loading={isSaving}
               onPress={() => void handleSave()}
-              size="footer"
+              size="lg"
               testID="agent-create-and-chat"
             >
               {t('marketplace.templates.createAndChat')}
             </Button>
-          </View>
-        ) : null}
-      </KeyboardAvoidingView>
+          ) : null
+        }
+      >
+        <ContentStack gap="section">
+          {/* The hero is the one primary object: who this Agent is. Create and edit
+            share it, so a new Agent is filled in exactly where it will later be read. */}
+          <Profile.Header>
+            <PolicyEditable
+              field="avatar"
+              fallback={
+                <AgentAvatar
+                  avatar={form.avatar}
+                  name={form.name}
+                  size={Profile.avatarSize}
+                  uri={form.avatarUri}
+                  variant="detail"
+                />
+              }
+            >
+              <TactilePressable
+                accessibilityLabel={t('agent.form.setAvatar')}
+                accessibilityRole="button"
+                onPress={() => {
+                  Keyboard.dismiss();
+                  setIsAvatarPickerOpen(true);
+                }}
+                testID="agent-editor-avatar-button"
+              >
+                <Profile.EditableAvatar>
+                  <AgentAvatar
+                    accessibilityLabel={t('agent.form.setAvatar')}
+                    animated={isFocused && !isAvatarPickerOpen}
+                    avatar={form.avatar}
+                    name={form.name}
+                    size={Profile.avatarSize}
+                    uri={form.avatarUri}
+                    variant="detail"
+                  />
+                </Profile.EditableAvatar>
+              </TactilePressable>
+            </PolicyEditable>
+            <Profile.Identity editing>
+              <PolicyEditable
+                field="name"
+                fallback={<Profile.Title mark={<ManagedMark />}>{form.name}</Profile.Title>}
+              >
+                {/* The underline marks the name as a field, as on a provider. */}
+                <Profile.Name
+                  variant="prominent"
+                  invalid={isNameInvalid}
+                  accessibilityLabel={t('agent.form.name')}
+                  onBlur={flush}
+                  onChangeText={(value) => updateForm('name', value)}
+                  placeholder={t('agent.form.namePlaceholder')}
+                  value={form.name}
+                />
+                {isNameInvalid ? (
+                  <Typography.Compact accessibilityLiveRegion="polite" tone="error">
+                    {t('agent.form.nameRequired')}
+                  </Typography.Compact>
+                ) : null}
+              </PolicyEditable>
+            </Profile.Identity>
+          </Profile.Header>
+          {/* What the organization decides sits together in one locked group; the rest stays
+            editable below it. */}
+          <PolicyManaged>
+            <PolicyGroup>
+              <Section>
+                <Section.Item
+                  label={t('agent.form.instructions')}
+                  locked
+                  trailing={
+                    <Typography.Body tone="muted">{t('enterprise.managed.hidden')}</Typography.Body>
+                  }
+                />
+                {isModelLocked ? modelRow : null}
+              </Section>
+              {form.mode === 'standard' ? (
+                <AgentToolsSection
+                  bindings={toolBindings}
+                  hasServersError={hasServersError}
+                  isServersLoading={isServersLoading}
+                  onChange={handleToolBindingsChange}
+                  originalBindings={originalToolBindings}
+                  readOnly
+                  servers={servers}
+                />
+              ) : null}
+              {isEditing && form.mode === 'standard' ? (
+                <AgentSkillsSection
+                  agentId={agentId}
+                  bindings={skillBindings}
+                  onChange={saveSkillBindings}
+                  readOnly
+                  skills={skills}
+                />
+              ) : null}
+            </PolicyGroup>
+          </PolicyManaged>
+        </ContentStack>
+        <PolicySecret>
+          <AgentInstructionsSection
+            onBlur={flush}
+            onChangeText={(value) => updateForm('instructions', value)}
+            value={form.instructions}
+          />
+        </PolicySecret>
+        <ContentStack gap="section">
+          <ContentStack gap="item">
+            <Section
+              footer={
+                form.mode === 'standard'
+                  ? t(`agent.toolApproval.mode.${form.toolApprovalMode}.description`)
+                  : form.mode === 'pure'
+                    ? t('agent.mode.pure.description')
+                    : t('agent.mode.minimal.description')
+              }
+            >
+              <Section.SelectItem
+                label={t('agent.mode.title')}
+                onPress={openModePicker}
+                value={t(MODE_LABEL_KEYS[form.mode])}
+              />
+              {isModelLocked ? null : modelRow}
+              {form.mode === 'standard' ? (
+                <Section.SelectItem
+                  accessibilityHint={t(
+                    `agent.toolApproval.mode.${form.toolApprovalMode}.description`,
+                  )}
+                  label={t('agent.toolApproval.title')}
+                  onPress={openToolApprovalModePicker}
+                  value={t(`agent.toolApproval.mode.${form.toolApprovalMode}.label`)}
+                />
+              ) : null}
+              {form.mode === 'standard' ? (
+                <Section.SelectItem
+                  label={t('agent.form.defaultSsh')}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setIsDefaultSshPickerOpen(true);
+                    if (sshProfiles.error) void sshProfiles.refetch();
+                  }}
+                  value={
+                    selectedSshProfile?.name ??
+                    t(
+                      form.defaultSshProfileId
+                        ? sshProfiles.isLoading
+                          ? 'ssh.loading'
+                          : 'agent.form.defaultSshUnavailable'
+                        : 'agent.form.defaultSshNone',
+                    )
+                  }
+                />
+              ) : null}
+              {form.mode === 'standard' ? (
+                <Section.SelectItem
+                  label={t('agent.form.defaultWorkspaceFolder')}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setIsWorkspacePickerOpen(true);
+                    if (defaultFolder.error) void defaultFolder.refetch();
+                  }}
+                  value={selectedWorkspaceName}
+                />
+              ) : null}
+            </Section>
+            {!modelPickerData.isLoading && modelPickerData.modelItems.length === 0 ? (
+              <AddProviderButton onPress={handleAddProvider} size="sm" variant="secondary">
+                {t('modelPicker.addProvider')}
+              </AddProviderButton>
+            ) : null}
+          </ContentStack>
+          {form.mode === 'standard' ? (
+            <AgentToolsSection
+              bindings={toolBindings}
+              hasServersError={hasServersError}
+              isServersLoading={isServersLoading}
+              onChange={handleToolBindingsChange}
+              originalBindings={originalToolBindings}
+              servers={servers}
+            />
+          ) : null}
+          {isEditing && form.mode === 'standard' ? (
+            <AgentSkillsSection
+              agentId={agentId}
+              bindings={skillBindings}
+              onChange={saveSkillBindings}
+              skills={skills}
+            />
+          ) : null}
+          {hasFailedSave ? (
+            <Button onPress={retry} size="sm" variant="secondary">
+              {t('agent.actions.retry')}
+            </Button>
+          ) : null}
+          {agentId ? (
+            <PolicyDeletable>
+              <Section>
+                <Section.Item
+                  destructive
+                  label={t('agent.actions.delete')}
+                  onPress={() => confirmDelete(agentId)}
+                  showChevron={false}
+                  testID="agent-delete"
+                />
+              </Section>
+            </PolicyDeletable>
+          ) : null}
+        </ContentStack>
+      </Profile.Editor>
+      <AgentAvatarPickerSheet
+        agentName={form.name}
+        currentAvatar={form.avatar}
+        currentAvatarUri={form.avatarUri}
+        onClose={() => setIsAvatarPickerOpen(false)}
+        onImagePickError={reportAvatarPickError}
+        onSelectEmoji={handleEmojiAvatarSelect}
+        onSelectImage={handleAvatarSelect}
+        onSelectPreset={handlePresetAvatarSelect}
+        open={isAvatarPickerOpen}
+      />
       <ModelPickerDrawer
         loginReturnTo={loginReturnTo ?? createReturnTo ?? pathname}
-        modelType={form.mode === 'minimal' ? 'text' : 'all'}
+        modelType={form.mode === 'standard' ? 'all' : 'text'}
         open={isModelPickerOpen}
         onAddProvider={handleAddProvider}
         onClose={closeModelPicker}
         onSelect={handleModelSelect}
         selectedModelId={form.model}
-        title={t('agent.form.modelSelect')}
       />
       <OptionPickerBottomSheet
         onClose={closeModePicker}
@@ -895,6 +934,11 @@ function AgentEditForm({
             description: t('agent.mode.minimal.description'),
             label: t('agent.mode.minimal.label'),
             value: 'minimal',
+          },
+          {
+            description: t('agent.mode.pure.description'),
+            label: t('agent.mode.pure.label'),
+            value: 'pure',
           },
         ]}
         selectedValue={form.mode}
@@ -978,14 +1022,3 @@ function AgentEditForm({
     </AgentEditorFrame>
   );
 }
-
-const styles = StyleSheet.create({
-  scroll: {
-    flex: 1,
-  },
-  scrollContent: {
-    gap: 24,
-    paddingHorizontal: 16,
-    paddingTop: agentFormContentPadding,
-  },
-});

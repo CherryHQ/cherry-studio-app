@@ -1,3 +1,4 @@
+import { MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
 import { type ReactNode, useLayoutEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -27,7 +28,26 @@ let mockDraft = '';
 let mockReasoningEfforts: ChatInputReasoningEffort[] = [];
 const mockSelectReasoningEffort = jest.fn();
 const mockEditMessage = jest.fn();
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
+jest.mock('@test/cherry-ui/surface', () =>
+  jest.requireActual('@test/cherry-ui').forward('Surface'),
+);
+
 jest.mock('@cherrystudio/ui/components', () => ({
+  BrandAvatar: {
+    Tile: (props: object) => jest.requireActual('react').createElement('BrandTile', props),
+  },
+  Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
+  useOverlayPickerSheet: jest.requireActual('@cherrystudio/ui/components').useOverlayPickerSheet,
+
+  Composer: {
+    EditingBanner: jest.requireActual('@test/cherry-ui/composer-accessories').ComposerEditingBanner,
+    Clear: jest.requireActual('@test/cherry-ui/composer-accessories').ComposerClear,
+    IconStack: jest.requireActual('@test/cherry-ui/composer-accessories').ComposerIconStack,
+  },
+  Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   BackgroundPressExclusion: ({ children }: { children?: ReactNode }) => children,
   BottomSheet: ({ children }: { children?: ReactNode }) => children,
   Button: (props: object) => jest.requireActual('react').createElement('Button', props),
@@ -89,6 +109,7 @@ let mockControls = {
   isBusy: false,
   sendMessage: mockSend,
 };
+let mockModelCapabilities: string[] = [];
 const mockModelItem = { modelId: 'p::m', model: { id: 'p::m' } };
 const mockSshProfile = {
   name: 'Router',
@@ -99,6 +120,7 @@ const mockSshProfile = {
   id: '11111111-1111-4111-8111-111111111111',
   revision: '22222222-2222-4222-8222-222222222222',
 };
+let mockSshProfiles: (typeof mockSshProfile & { isEnabled: boolean; fingerprint?: string })[] = [];
 let mockSshTarget: { profile: typeof mockSshProfile } | null = null;
 let mockSshClearedContextId: string | undefined;
 const mockSshTargetListeners = new Set<() => void>();
@@ -161,7 +183,7 @@ jest.mock('@/frontend/hooks/ssh', () => ({
   ...jest.requireActual('@/frontend/hooks/ssh'),
   sshErrorLabel: () => 'ssh.error.connection',
   useSshAction: () => ({ busy: false }),
-  useSshProfiles: () => ({ data: [] }),
+  useSshProfiles: () => ({ data: mockSshProfiles }),
 }));
 jest.mock('@/frontend/components/Composer', () => ({
   useChatInputReasoningEffortSelection: () => ({
@@ -209,7 +231,11 @@ jest.mock('@/frontend/components/ModelPicker', () => ({
           : [],
       getModelItem: (id: string | null) =>
         id && (!mockHasLoadedCatalog || mockCatalogModels.has(id))
-          ? { ...mockModelItem, modelId: id, model: { id } }
+          ? {
+              ...mockModelItem,
+              modelId: id,
+              model: { id, capabilities: mockModelCapabilities },
+            }
           : undefined,
     };
   },
@@ -221,7 +247,11 @@ jest.mock('@/frontend/components/ModelPicker', () => ({
       isLoading: false,
       item:
         enabled !== false && modelId && (!mockHasLoadedCatalog || mockCatalogModels.has(modelId))
-          ? { ...mockModelItem, modelId, model: { id: modelId } }
+          ? {
+              ...mockModelItem,
+              modelId,
+              model: { id: modelId, capabilities: mockModelCapabilities },
+            }
           : undefined,
     };
   },
@@ -285,6 +315,7 @@ let renderer: ReactTestRenderer;
 beforeEach(() => {
   jest.clearAllMocks();
   mockImageMode = false;
+  mockModelCapabilities = [];
   mockAgentModel = undefined;
   mockAgentMode = 'standard';
   mockDefaultWorkspaceFolderId = null;
@@ -293,6 +324,7 @@ beforeEach(() => {
   mockSubscriptionCloud = undefined;
   mockCatalogModels = new Set(['p::m']);
   mockEditing = null;
+  mockSshProfiles = [];
   mockSshTarget = null;
   mockSshClearedContextId = undefined;
   mockSshAvailable = false;
@@ -446,6 +478,25 @@ test('approval keeps the selected reply models and disables the clear button', a
   expect(mockPickerApi.replyModels).toEqual(['p::m', 'p::next']);
 });
 
+test('the SSH picker names an unverified target and keeps it unavailable', () => {
+  mockSshProfiles = [{ ...mockSshProfile, isEnabled: true }];
+  act(() => {
+    renderer = create(
+      <ChatInputSshSheet
+        canClearDefault={false}
+        contextId="draft:unverified-ssh"
+        onClose={mockNoop}
+        onSelect={mockNoop}
+        open
+      />,
+    );
+  });
+  const row = renderer.root.findByProps({ testID: `chat-ssh-${mockSshProfile.id}` });
+  expect(row.props.accessibilityLabel).toContain(mockSshProfile.name);
+  expect(row.props.accessibilityState).toMatchObject({ disabled: true, selected: false });
+  expect(row.findByProps({ children: 'ssh.untrusted' })).toBeDefined();
+});
+
 test('the SSH picker hides disconnect after the draft explicitly opts out', () => {
   const contextId = 'draft:ssh-draft';
   act(() => {
@@ -504,6 +555,24 @@ test.each(['minimal', 'standard'] as const)(
     });
   },
 );
+
+test('pure mode hides attachments for text-only models and exposes image-only menu for vision models', async () => {
+  mockAgentMode = 'pure';
+  mockModelCapabilities = [];
+  await mount();
+  let surface = renderer.root.findByType('TextSurface' as never);
+  expect(surface.props.attachmentMode).toBe('text-only');
+  expect(surface.props.leadingAction).toBeUndefined();
+  expect(renderer.root.findByType('ModelPickerDrawer' as never).props.modelType).toBe('text');
+
+  act(() => renderer.unmount());
+  mockModelCapabilities = [MODEL_CAPABILITY.IMAGE_RECOGNITION];
+  await mount();
+  surface = renderer.root.findByType('TextSurface' as never);
+  expect(surface.props.attachmentMode).toBeUndefined();
+  expect(surface.props.leadingAction?.props).toMatchObject({ media: 'images', mode: 'pure' });
+});
+
 test('text send captures one attempt, sends the primary quote, and clears only after admission', async () => {
   let admit!: () => void;
   mockSend.mockReturnValueOnce(

@@ -150,6 +150,19 @@ export function createRemoteConversationSource(
             ...(page.next ? { next: catalogRefs.issue<CatalogCursor>(kind, page.next) } : {}),
           };
         }),
+      listRuns: (taskId, cursor, signal) =>
+        read(signal, async () => {
+          const kind = `task-runs:${taskId}`;
+          const page = await remote.tasks.listRuns(
+            taskId,
+            cursor ? catalogRefs.resolve(cursor, kind).id : undefined,
+            signal,
+          );
+          return {
+            items: page.items,
+            ...(page.next ? { next: catalogRefs.issue<CatalogCursor>(kind, page.next) } : {}),
+          };
+        }),
     },
     catalog: {
       cacheScope,
@@ -502,24 +515,6 @@ export function createRemoteConversationSource(
           assertSource,
           () => sessions.delete(session),
           !cached,
-        );
-        sessions.add(session);
-        return session;
-      }),
-    openTaskSession: (taskId, address, signal) =>
-      read(signal, async () => {
-        if (address.source.kind !== 'desktop' || address.source.connectionId !== connectionId)
-          throw new ConversationReadError({ code: 'invalid-input', retry: 'none' });
-        const initial = await remote.tasks.readSession(taskId, address.sessionId, signal);
-        assertSource();
-        signal.throwIfAborted();
-        const session = createRemoteConversationSession(
-          remote,
-          address,
-          initial,
-          assertSource,
-          () => sessions.delete(session),
-          true,
         );
         sessions.add(session);
         return session;

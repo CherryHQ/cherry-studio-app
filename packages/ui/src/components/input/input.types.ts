@@ -17,10 +17,13 @@ type InputBaseProps = Omit<
   TextInputProps,
   | 'accessibilityLabel'
   | 'autoCapitalize'
+  | 'cursorColor'
   | 'keyboardType'
   | 'onChangeText'
   | 'returnKeyType'
   | 'secureTextEntry'
+  | 'selectionColor'
+  | 'selectionHandleColor'
   | 'style'
   | 'type'
   | 'value'
@@ -45,8 +48,10 @@ export type InputPasswordVisibilityAccessibilityLabels = {
 
 export type InputTextProps = InputBaseProps & {
   blurOnVisibilityToggle?: never;
+  multilineMode?: 'fixed' | 'autoGrow' | 'fill';
   style?: StyleProp<TextStyle>;
   type?: 'text';
+  variant?: 'outline' | 'bare';
   visibilityAccessibilityLabels?: never;
 };
 

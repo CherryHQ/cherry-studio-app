@@ -284,3 +284,102 @@ it('projects modelName onto display and reuses projected ConversationMessage for
   expect(second.liveMessages[0]).toBe(first.liveMessages[0]);
   expect(second.liveMessages[1]).not.toBe(first.liveMessages[1]);
 });
+
+it('synthesizes a stable pending assistant placeholder while running after a user message', () => {
+  const user: TeamMessage = {
+    id: 'u1',
+    role: 'user',
+    status: 'success',
+    parts: [{ id: 'u1:0', type: 'text', text: 'Hi', state: 'done' }],
+    tools: [],
+  };
+  const conversation = {} as TeamConversation;
+  const project = createTeamConversationProjector('session');
+  const runningState: TeamConversationState = {
+    phase: 'current',
+    submitting: false,
+    view: {
+      messages: [user],
+      run: { id: 'run-1', state: 'running' },
+      pending: [],
+      canSend: false,
+      canStop: true,
+      canRespond: false,
+    },
+  };
+
+  const first = project(runningState, conversation, 'agent', 'Agent', { isNewSession: true });
+  const second = project(runningState, conversation, 'agent', 'Agent', { isNewSession: true });
+
+  expect(first.hasHistoryBeforeExecution).toBe(false);
+  expect(first.liveMessages).toHaveLength(2);
+  expect(first.liveMessages[1]).toMatchObject({
+    key: JSON.stringify(['session', 'pending-assistant:run-1']),
+    state: 'streaming',
+    display: { role: 'assistant', status: 'pending', data: { parts: [] } },
+  });
+  expect(second.liveMessages[1]).toBe(first.liveMessages[1]);
+
+  // Do not duplicate the placeholder while an optimistic pendingSubmission is still displayed.
+  const withPendingSubmission = project(
+    { ...runningState, pendingSubmission: { requestId: 'run-1', input: 'Hi' } },
+    conversation,
+    'agent',
+    'Agent',
+  );
+  expect(withPendingSubmission.liveMessages).toHaveLength(1);
+  expect(withPendingSubmission.isSubmitting).toBe(true);
+
+  // Do not show a waiting-for-response placeholder when waiting on user approval/clarification.
+  const awaitingApproval = project(
+    {
+      ...runningState,
+      view: {
+        ...runningState.view!,
+        pending: [{ id: 'p1', requestId: 'run-1', kind: 'approval', text: 'Allow?' }],
+      },
+    },
+    conversation,
+    'agent',
+    'Agent',
+  );
+  expect(awaitingApproval.liveMessages).toHaveLength(1);
+
+  // Hermes can emit [u0, a1 (streaming), queued-<reqId> (user)]: never synthesize a duplicate
+  // pending assistant row when a streaming assistant is already present.
+  const hermesQueued = project(
+    {
+      ...runningState,
+      view: {
+        ...runningState.view!,
+        messages: [
+          user,
+          {
+            id: 'a1',
+            role: 'assistant',
+            status: 'streaming',
+            parts: [{ id: 'a1:0', type: 'text', text: 'Hello', state: 'streaming' }],
+            tools: [],
+          },
+          {
+            id: 'queued-req-2',
+            role: 'user',
+            requestId: 'req-2',
+            status: 'success',
+            parts: [{ id: 'q:0', type: 'text', text: 'Next question', state: 'done' }],
+            tools: [],
+          },
+        ],
+      },
+    },
+    conversation,
+    'agent',
+    'Agent',
+  );
+  expect(hermesQueued.liveMessages).toHaveLength(3);
+  expect(hermesQueued.liveMessages.map((m) => m.display.role)).toEqual([
+    'user',
+    'assistant',
+    'user',
+  ]);
+});

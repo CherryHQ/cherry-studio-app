@@ -1,25 +1,28 @@
 import CameraIcon from '@cherrystudio/app-icons/icons/camera';
 import NetworkIcon from '@cherrystudio/app-icons/icons/network';
-import { ContentState } from '@cherrystudio/ui/components';
+import { ContentState, Section, Badge, Typography, Glyph } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, View } from 'react-native';
 
 import type { HeaderToolbarAction } from '@/frontend/appShell/header';
-import { useOptionalNavigationShell } from '@/frontend/appShell/navigationShell/state';
+import {
+  useOptionalNavigationShell,
+  useRootNavigationDockClearance,
+} from '@/frontend/appShell/navigationShell/state';
 import { useDesktopConnections } from '@/frontend/hooks/useDesktopConnections';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
-import { SettingsServiceRow } from '../components/SettingsServiceRow';
 import { describeCapabilities } from '../describeCapabilities';
 
 export function DeviceConnectionsScreen() {
   const { t } = useTranslation();
   const router = useRouter();
   const shell = useOptionalNavigationShell();
-  const baseRoute =
-    shell?.activeDestination === 'devices' ? '/devices' : '/settings/device-connections';
+  const isDevicesTab = shell?.activeDestination === 'devices';
+  const baseRoute = isDevicesTab ? '/devices' : '/settings/device-connections';
+  const dockClearance = useRootNavigationDockClearance();
   const { connections, error, isLoading, refetch } = useDesktopConnections();
   const rightActions = useMemo<HeaderToolbarAction[]>(
     () => [
@@ -37,61 +40,75 @@ export function DeviceConnectionsScreen() {
 
   return (
     <SettingsScrollPage
-      contentClassName="flex-grow gap-6"
+      bottomClearance={isDevicesTab ? dockClearance : 0}
+      gap="section"
       headerProps={{ rightActions, title: t('settings.deviceConnections.title') }}
     >
       {isLoading ? (
-        <ContentState.Loading title={t('settings.deviceConnections.loading')} />
+        <StateRegion spacing="page">
+          <ContentState.Loading title={t('settings.deviceConnections.loading')} />
+        </StateRegion>
       ) : error ? (
-        <ContentState.Error
-          description={t('settings.deviceConnections.loadFailedDescription')}
-          primaryAction={{
-            children: t('settings.deviceConnections.retry'),
-            onPress: () => void refetch(),
-          }}
-          title={t('settings.deviceConnections.loadFailed')}
-        />
+        <StateRegion spacing="page">
+          <ContentState.Error
+            description={t('settings.deviceConnections.loadFailedDescription')}
+            primaryAction={{
+              children: t('settings.deviceConnections.retry'),
+              onPress: () => void refetch(),
+            }}
+            title={t('settings.deviceConnections.loadFailed')}
+          />
+        </StateRegion>
       ) : connections.length === 0 ? (
-        <ContentState.Empty
-          description={t('settings.deviceConnections.emptyDescription')}
-          icon={
-            <ContentState.Icon>
-              <NetworkIcon className="size-7 text-foreground" />
-            </ContentState.Icon>
-          }
-          primaryAction={{
-            children: t('settings.deviceConnections.scan.action'),
-            onPress: () => router.push(`${baseRoute}/scan`),
-          }}
-          title={t('settings.deviceConnections.empty')}
-        />
+        <StateRegion spacing="page">
+          <ContentState.Empty
+            description={t('settings.deviceConnections.emptyDescription')}
+            icon={
+              <ContentState.Icon>
+                <Glyph icon={NetworkIcon} size="preview" />
+              </ContentState.Icon>
+            }
+            primaryAction={{
+              children: t('settings.deviceConnections.scan.action'),
+              onPress: () => router.push(`${baseRoute}/scan`),
+            }}
+            title={t('settings.deviceConnections.empty')}
+          />
+        </StateRegion>
       ) : (
-        <View className="overflow-hidden rounded-2xl bg-card" style={styles.card}>
-          {connections.map((connection, index) => (
-            <SettingsServiceRow
-              id={connection.id}
-              key={connection.id}
-              name={connection.name}
-              showSeparator={index > 0}
-              statusLabel={t(`settings.deviceConnections.status.${connection.status}`)}
-              statusTone={connection.status === 'paired' ? 'success' : 'danger'}
-              subtitle={describeCapabilities(connection.capabilities, t)}
-              onPress={() =>
-                router.push({
-                  params: { connectionId: connection.id },
-                  pathname: `${baseRoute}/[connectionId]`,
-                })
-              }
-            />
-          ))}
-        </View>
+        <Section>
+          {connections.map((connection) => {
+            const status = t(`settings.deviceConnections.status.${connection.status}`);
+            const description = describeCapabilities(connection.capabilities, t);
+            return (
+              <Section.IdentityItem
+                key={connection.id}
+                label={connection.name}
+                description={description}
+                accessibilityLabel={[connection.name, status, description]
+                  .filter(Boolean)
+                  .join(', ')}
+                showChevron
+                trailing={
+                  connection.status === 'paired' ? (
+                    <Badge.Status label={status} />
+                  ) : (
+                    <Typography.Caption fit="fixed" numberOfLines={1} tone="error">
+                      {status}
+                    </Typography.Caption>
+                  )
+                }
+                onPress={() =>
+                  router.push({
+                    params: { connectionId: connection.id },
+                    pathname: `${baseRoute}/[connectionId]`,
+                  })
+                }
+              />
+            );
+          })}
+        </Section>
       )}
     </SettingsScrollPage>
   );
 }
-
-const styles = StyleSheet.create({
-  card: {
-    borderCurve: 'continuous',
-  },
-});

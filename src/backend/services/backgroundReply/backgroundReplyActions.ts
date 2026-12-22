@@ -5,10 +5,24 @@ import {
   type BackgroundActivityActions,
   type BackgroundActivityActionResponse,
 } from '@/shared/backgroundActivity/actions';
-import { validateUserAnswers } from '@/shared/contracts/agent';
+import { type AgentUserQuestions, validateUserAnswers } from '@/shared/contracts/agent';
 
 import type { BackgroundReplyInteraction } from './backgroundReplyTypes';
 import type { BackgroundReplyTranslate } from './deriveBackgroundReplyContent';
+
+// System notifications only support buttons and free text. Structured answers
+// require the app's controls, including when a stale notification is tapped.
+function quickReplyQuestion({ questions }: AgentUserQuestions) {
+  const [question] = questions;
+  if (
+    questions.length !== 1 ||
+    question?.selection !== 'single' ||
+    question.control ||
+    question.textChanges?.length
+  )
+    return undefined;
+  return question;
+}
 
 export function createBackgroundReplyActions(
   interaction: BackgroundReplyInteraction,
@@ -24,14 +38,8 @@ export function createBackgroundReplyActions(
         { id: 'deny', label: t('chat.tool.approval.deny') },
       ],
     };
-  const [question] = interaction.question.questions;
-  if (
-    interaction.question.questions.length !== 1 ||
-    !question ||
-    question.selection !== 'single' ||
-    question.textChanges?.length
-  )
-    return undefined;
+  const question = quickReplyQuestion(interaction.question);
+  if (!question) return undefined;
   return {
     token: uuidv7(),
     prompt: question.question,
@@ -56,14 +64,8 @@ export async function respondBackgroundReplyInteraction(
     await interaction.respond(response.actionId);
     return true;
   }
-  const [question] = interaction.question.questions;
-  if (
-    interaction.question.questions.length !== 1 ||
-    !question ||
-    question.selection !== 'single' ||
-    question.textChanges?.length
-  )
-    return false;
+  const question = quickReplyQuestion(interaction.question);
+  if (!question) return false;
   const text = response.actionId === BACKGROUND_REPLY_ACTION ? (response.text?.trim() ?? '') : '';
   const matching = question.options.filter((item) => item.label === text);
   const option =

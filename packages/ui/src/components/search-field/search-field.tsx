@@ -1,22 +1,33 @@
-import { SearchField as HeroSearchField } from 'heroui-native/search-field';
-import { useRef } from 'react';
-import { Pressable, StyleSheet, type TextInputInstance } from 'react-native';
+import CircleXIcon from '@cherrystudio/app-icons/icons/circle-x';
+import SearchIcon from '@cherrystudio/app-icons/icons/search';
+import { useLayoutEffect, useRef, useState } from 'react';
+import {
+  Platform,
+  Pressable,
+  StyleSheet,
+  TextInput,
+  type TextInputInstance,
+  View,
+} from 'react-native';
+import { useCSSVariable } from 'uniwind';
 
+import { cn } from '../../utils';
 import { useAutoFocus } from '../input/use-auto-focus';
 import { useFieldText } from '../input/use-field-text';
-import type { SearchFieldProps } from './search-field.types';
+import type { SearchFieldProps, SearchFieldVariant } from './search-field.types';
 
-const groupClassNames = {
-  default: 'min-h-10 rounded-full border border-border-strong bg-field dark:border-border',
-  filled: 'min-h-12 rounded-full bg-card shadow-sm',
-  subtle: 'min-h-10 rounded-xl border border-border bg-card shadow-none dark:bg-background',
-} satisfies Record<NonNullable<SearchFieldProps['variant']>, string>;
+const groupClassNames: Record<SearchFieldVariant, string> = {
+  surface: 'min-h-11 rounded-full border border-transparent bg-card shadow-xs',
+  subtle: 'min-h-11 rounded-full border bg-card shadow-none dark:bg-secondary',
+};
 
 export function SearchField({
   accessibilityLabel,
   autoFocus = false,
   clearAccessibilityLabel,
   disabled = false,
+  leadingIcon,
+  maxLength,
   onBlur,
   onChangeText,
   onClear,
@@ -25,53 +36,149 @@ export function SearchField({
   placeholder,
   style,
   testID,
+  trailing,
   value,
-  variant = 'default',
+  variant = 'surface',
 }: SearchFieldProps) {
   const [text, changeText] = useFieldText(value, onChangeText);
+  const [isFocused, setIsFocused] = useState(false);
   const inputRef = useRef<TextInputInstance>(null);
+  const lastTextRef = useRef(text);
+  const clearedByButtonRef = useRef(false);
+  useLayoutEffect(() => {
+    lastTextRef.current = text;
+  }, [text]);
   const autoFocusProps = useAutoFocus({ autoFocus, disabled, inputRef });
 
+  const [selectionTint, selectionHighlight, selectionFallback] = useCSSVariable([
+    '--color-muted-foreground',
+    '--color-selection-highlight',
+    '--color-secondary',
+  ]);
+  const tint = typeof selectionTint === 'string' ? selectionTint : undefined;
+  const selectionColor =
+    Platform.OS === 'android'
+      ? selectionHighlight
+      : Platform.OS === 'ios'
+        ? selectionTint
+        : selectionFallback;
+
+  const handleChange = (nextValue: string) => {
+    if (nextValue === '' && clearedByButtonRef.current) {
+      clearedByButtonRef.current = false;
+      return;
+    }
+    clearedByButtonRef.current = false;
+    const clamped = maxLength !== undefined ? nextValue.slice(0, maxLength) : nextValue;
+    lastTextRef.current = clamped;
+    changeText(clamped);
+  };
+
+  const handleClear = () => {
+    if (lastTextRef.current !== '') {
+      clearedByButtonRef.current = true;
+      lastTextRef.current = '';
+      changeText('');
+    }
+    onClear?.();
+  };
+
+  const clearButton =
+    text.length > 0 ? (
+      <Pressable
+        accessibilityLabel={clearAccessibilityLabel}
+        accessibilityRole="button"
+        accessibilityState={{ disabled }}
+        className="size-8 shrink-0 items-center justify-center rounded-full active:bg-secondary"
+        disabled={disabled}
+        hitSlop={6}
+        onPress={handleClear}
+        testID={testID ? `${testID}-clear` : undefined}
+      >
+        <CircleXIcon className="size-4 text-muted-foreground" />
+      </Pressable>
+    ) : null;
+
   return (
-    <HeroSearchField
-      isDisabled={disabled}
-      onChange={changeText}
+    <View
+      className={cn(disabled && 'opacity-40')}
       style={style}
       testID={testID ? `${testID}-root` : undefined}
-      value={text}
     >
-      <Pressable
-        accessible={false}
-        disabled={disabled}
-        focusable={false}
-        onPress={() => inputRef.current?.focus()}
+      <View
+        className={cn(
+          groupClassNames[variant],
+          isFocused
+            ? 'border-border-strong'
+            : variant === 'surface'
+              ? 'dark:border-border-subtle'
+              : 'border-border dark:border-transparent',
+        )}
       >
-        <HeroSearchField.Group className={groupClassNames[variant]}>
-          <HeroSearchField.SearchIcon />
-          <HeroSearchField.Input
-            ref={inputRef}
-            accessibilityLabel={accessibilityLabel}
-            autoCapitalize="none"
-            autoCorrect={false}
-            autoFocus={autoFocusProps.autoFocus}
-            className="min-h-0 border-0 bg-transparent py-0 text-(length:--text-base) shadow-none ios:shadow-none ios:focus:outline-transparent android:border-0 android:shadow-none android:[elevation:0] android:focus:border-0"
-            onBlur={onBlur}
-            onFocus={onFocus}
-            onLayout={autoFocusProps.onLayout}
-            onSubmitEditing={onSubmitEditing}
-            placeholder={placeholder}
-            returnKeyType="search"
-            style={styles.input}
-            testID={testID}
-          />
-          <HeroSearchField.ClearButton
-            accessibilityLabel={clearAccessibilityLabel}
-            onPress={onClear}
-            testID={testID ? `${testID}-clear` : undefined}
-          />
-        </HeroSearchField.Group>
-      </Pressable>
-    </HeroSearchField>
+        <View
+          className={cn(
+            'min-h-11 flex-row items-center overflow-hidden rounded-full px-3.5',
+            trailing !== undefined ? 'pr-1.5' : text.length > 0 ? 'pr-2' : 'pr-3.5',
+          )}
+        >
+          <Pressable
+            accessible={false}
+            className="min-w-0 flex-1 flex-row items-center gap-2.5 self-stretch"
+            disabled={disabled}
+            focusable={false}
+            onPress={() => inputRef.current?.focus()}
+          >
+            <View className="shrink-0 items-center justify-center" pointerEvents="none">
+              {leadingIcon !== undefined ? (
+                leadingIcon
+              ) : (
+                <SearchIcon className="size-4.5 text-muted-foreground" />
+              )}
+            </View>
+            <TextInput
+              ref={inputRef}
+              accessibilityLabel={accessibilityLabel}
+              accessibilityState={{ disabled }}
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoFocus={autoFocusProps.autoFocus}
+              className="min-h-0 min-w-0 flex-1 border-0 bg-transparent py-0 text-(length:--text-base) text-foreground"
+              cursorColor={tint}
+              editable={!disabled}
+              maxLength={maxLength}
+              onBlur={() => {
+                setIsFocused(false);
+                onBlur?.();
+              }}
+              onChangeText={handleChange}
+              onFocus={() => {
+                setIsFocused(true);
+                onFocus?.();
+              }}
+              onLayout={autoFocusProps.onLayout}
+              onSubmitEditing={onSubmitEditing}
+              placeholder={placeholder}
+              placeholderTextColor={tint}
+              returnKeyType="search"
+              selectionColor={typeof selectionColor === 'string' ? selectionColor : undefined}
+              selectionHandleColor={tint}
+              style={styles.input}
+              testID={testID}
+              value={text}
+            />
+          </Pressable>
+          {trailing !== undefined ? (
+            <View className="shrink-0 flex-row items-center gap-1.5 pl-1">
+              {clearButton}
+              <View className="h-4 w-px bg-border" pointerEvents="none" />
+              {trailing}
+            </View>
+          ) : (
+            clearButton
+          )}
+        </View>
+      </View>
+    </View>
   );
 }
 

@@ -20,5 +20,5 @@
     "types": ["node", "vitest/globals"]
   },
   "exclude": ["node_modules"],
-  "include": ["src/**/*.ts", "scripts/**/*.ts", "vitest.config.ts"]
+  "include": ["src/**/*.ts", "scripts/**/*.ts", "vitest.config.mts"]
 }

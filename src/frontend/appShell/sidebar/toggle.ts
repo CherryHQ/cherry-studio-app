@@ -1,6 +1,5 @@
+import type { SidebarToggleAction } from '@cherrystudio/ui/layout';
 import { createContext, use } from 'react';
-
-import type { SidebarToggleAction } from './resolveSidebarColumn';
 
 /** What the header's sidebar button does, and the switch behind hiding or showing the column. */
 export type SidebarToggle = {

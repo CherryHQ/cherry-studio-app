@@ -123,7 +123,7 @@ export function IconPickerBottomSheet<TValue extends string = string>({
   const content = (
     <View className="min-h-0 flex-1" onLayout={handleLayout}>
       {search ? (
-        <View className="px-4 pt-1 pb-3">
+        <View className="px-5 pt-0.5 pb-3">
           <SearchField
             accessibilityLabel={search.accessibilityLabel ?? search.placeholder}
             clearAccessibilityLabel={search.clearAccessibilityLabel}

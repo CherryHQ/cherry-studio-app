@@ -1,43 +1,7 @@
-import { View } from 'react-native';
+import { Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { TextField } from '../text-field';
-
-jest.mock('heroui-native/text-field', () => {
-  const React = jest.requireActual('react');
-
-  return {
-    TextField: ({ children, ...props }: { children?: React.ReactNode }) =>
-      React.createElement('hero-text-field', props, children),
-  };
-});
-
-jest.mock('heroui-native/label', () => {
-  const React = jest.requireActual('react');
-
-  return {
-    Label: ({ children, ...props }: { children?: React.ReactNode }) =>
-      React.createElement('hero-label', props, children),
-  };
-});
-
-jest.mock('heroui-native/description', () => {
-  const React = jest.requireActual('react');
-
-  return {
-    Description: ({ children, ...props }: { children?: React.ReactNode }) =>
-      React.createElement('hero-description', props, children),
-  };
-});
-
-jest.mock('heroui-native/field-error', () => {
-  const React = jest.requireActual('react');
-
-  return {
-    FieldError: ({ children, ...props }: { children?: React.ReactNode }) =>
-      React.createElement('hero-field-error', props, children),
-  };
-});
 
 describe('TextField', () => {
   let renderer: ReactTestRenderer | undefined;
@@ -47,25 +11,63 @@ describe('TextField', () => {
     renderer = undefined;
   });
 
-  it('maps Cherry field state to the private provider contract', () => {
+  it('provides disabled, invalid, and required context state and renders children', () => {
     act(() => {
       renderer = create(
         <TextField disabled invalid required testID="field">
           <View testID="content" />
+          <TextField.Label testID="label">API key</TextField.Label>
+          <TextField.Description testID="description">Used to authenticate.</TextField.Description>
+          <TextField.Error testID="error">API key is required.</TextField.Error>
         </TextField>,
       );
     });
 
-    expect(renderer!.root.findByType('hero-text-field').props).toMatchObject({
-      isDisabled: true,
-      isInvalid: true,
-      isRequired: true,
-      testID: 'field',
-    });
+    expect(
+      renderer!.root.find((node) => node.type === View && node.props.testID === 'field').props
+        .className,
+    ).toBe('gap-1.5');
     expect(renderer!.root.findByProps({ testID: 'content' })).toBeDefined();
+
+    const label = renderer!.root.find(
+      (node) => node.type === Text && node.props.testID === 'label',
+    );
+    expect(label.props.className).toContain('text-foreground');
+    expect(label.props.className).toContain('opacity-40');
+    expect(renderer!.root.findAllByType(Text).some((node) => node.props.children === ' *')).toBe(
+      true,
+    );
+
+    expect(
+      renderer!.root.findAll((node) => node.type === Text && node.props.testID === 'description'),
+    ).toHaveLength(0);
+    const error = renderer!.root.find(
+      (node) => node.type === Text && node.props.testID === 'error',
+    );
+    expect(error.props.accessibilityRole).toBe('alert');
+    expect(error.props.className).toContain('text-error');
   });
 
-  it('owns the label, description, and error presentation defaults', () => {
+  it('accepts a plain label without requiring a separate label slot', () => {
+    act(() => {
+      renderer = create(
+        <TextField label="Limit">
+          <View />
+        </TextField>,
+      );
+    });
+
+    const texts = renderer!.root.findAllByType(Text);
+    expect(
+      texts.some((node) =>
+        Array.isArray(node.props.children)
+          ? node.props.children.includes('Limit')
+          : node.props.children === 'Limit',
+      ),
+    ).toBe(true);
+  });
+
+  it('shows description when valid and keeps label contrast defaults', () => {
     act(() => {
       renderer = create(
         <TextField>
@@ -76,14 +78,17 @@ describe('TextField', () => {
       );
     });
 
-    expect(renderer!.root.findByType('hero-label').props).toMatchObject({
-      className: 'text-foreground',
-      testID: 'label',
-    });
-    expect(renderer!.root.findByType('hero-description').props).toMatchObject({
-      hideOnInvalid: true,
-      testID: 'description',
-    });
-    expect(renderer!.root.findByType('hero-field-error').props.testID).toBe('error');
+    expect(
+      renderer!.root.find((node) => node.type === Text && node.props.testID === 'label').props
+        .className,
+    ).toBe('text-sm font-medium text-foreground');
+    expect(
+      renderer!.root.find((node) => node.type === Text && node.props.testID === 'description').props
+        .className,
+    ).toBe('text-xs text-muted-foreground');
+    expect(
+      renderer!.root.find((node) => node.type === Text && node.props.testID === 'error').props
+        .accessibilityRole,
+    ).toBe('alert');
   });
 });

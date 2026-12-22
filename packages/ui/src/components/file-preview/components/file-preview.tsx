@@ -3,11 +3,10 @@ import { View } from 'react-native';
 
 import type { FilePreviewProps } from '../file-preview.types';
 import { useFilePreviewPlugins } from '../hooks/use-file-preview-plugins';
+import { resolvePreviewSize } from '../preview-size';
 import { FilePreviewUnavailable } from './fallback-preview';
 import { FileCardPreview } from './file-card-preview';
 import { FilePreviewFrame } from './file-preview-frame';
-
-const defaultSize = 112;
 
 export function FilePreview({
   badge,
@@ -18,11 +17,11 @@ export function FilePreview({
   labels,
   onError,
   onPress,
-  size = defaultSize,
+  size,
   iconSize,
   variant = 'thumbnail',
 }: FilePreviewProps) {
-  const resolvedSize = Math.max(1, size);
+  const resolvedSize = resolvePreviewSize(size);
   const { resolve } = useFilePreviewPlugins();
   const handlePress = () => {
     if (disabled || (!file && !metadata)) {

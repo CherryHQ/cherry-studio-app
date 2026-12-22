@@ -1,37 +1,40 @@
 # Onboarding
 
-First-run setup guiding a fresh installation from welcome through account sign-in, model source
-selection, notification permission, and device permissions into the main chat composer.
+First-run setup guiding a fresh installation directly from a hero login screen (with inline
+privacy consent) to account sign-in, BYOK provider setup, private deployment login, or skipping
+directly into the main chat composer.
 
 ## User Entry
 
-- Fresh installation (or cleared simulator app state) launches directly into welcome (`testID:onboarding-welcome`, start button `testID:onboarding-start`) and privacy consent (`testID:onboarding-privacy`, analytics toggle `testID:onboarding-analytics`, continue `testID:onboarding-privacy-continue`).
-- Subsequent setup steps:
-  - Account step (`testID:onboarding-account`): `testID:onboarding-sign-in`, `testID:onboarding-private-login`, or `testID:onboarding-skip-login`.
-    Private sign-in enters `testID:account-private-address` and continues with
-    `testID:onboarding-private-continue`; the reached server then offers `testID:onboarding-sso`
-    when it has single sign-on, and `testID:onboarding-sign-in` for its password.
-    `testID:account-private-change-server` returns to address entry.
-  - Model source step (`testID:onboarding-model-source`): `testID:onboarding-connect`, `testID:onboarding-desktop-sync`, or `testID:onboarding-model-source-skip`.
-  - Notifications step (`testID:onboarding-notifications-continue` / `testID:onboarding-notifications-skip`).
-  - Permissions step (`testID:onboarding-permissions` -> `testID:onboarding-permissions-continue`).
+- Fresh installation (or cleared simulator app state) launches directly into the hero login screen
+  (`testID:onboarding-account`, inline privacy checkbox `testID:onboarding-analytics`, privacy
+  link `testID:onboarding-privacy-link`):
+  - Cloud sign-in: `testID:onboarding-sign-in`
+  - BYOK provider setup: `testID:onboarding-use-own-provider`
+  - Private deployment login: `testID:onboarding-private-login`, address input
+    `testID:account-private-address`, continue `testID:onboarding-private-continue`, SSO
+    `testID:onboarding-sso` (when supported), password sign-in `testID:onboarding-sign-in`
+    (absent when the deployment requires SSO), change server `testID:account-private-change-server`
+  - Skip setup: `testID:onboarding-skip`
+- Privacy consent is persisted only when the user commits an action on the login screen (sign-in,
+  BYOK, private deployment inspection, or skip).
 
 ## Verification Driver
 
-- Deterministic Maestro flow (fresh install path, using shared `.maestro/flows/_skip-onboarding.yaml`):
-  - `.maestro/flows/onboarding-skip.yaml`
-  - Run via `pnpm verify:device run --flow .maestro/flows/onboarding-skip.yaml --platform ios --device <UDID> --dev-client-url "<DEV_CLIENT_URL>"`
+- Follow the [Maestro workflow](../../.maestro/README.md#run) to record
+  `.maestro/flows/onboarding-skip.yaml` on a fresh installation. It uses the shared
+  `.maestro/flows/_skip-onboarding.yaml` helper.
 - Interactive fallback: `agent-device` on a temporary device only when diagnosing a new screen
   (prefer Maestro flows for repeated verification to minimize agent token usage).
 
 ## Observable Acceptance
 
-- Welcome screen renders `testID:onboarding-welcome` without Expo dev-client launcher blocking it
-  (pass `disableOnboarding=1` on fresh dev-client URLs).
+- Hero login screen renders `testID:onboarding-account` without the Expo dev-client launcher
+  blocking it.
 - Completing or skipping onboarding lands on chat with `testID:chat-composer` and
   `testID:chat-composer-send` visible and interactive.
-- Completing sign-in or skipping model/notification steps advances cleanly without looping back to
-  completed steps, and full app relaunch opens directly into chat.
+- Completing sign-in or skipping onboarding advances cleanly without looping back, and full app
+  relaunch opens directly into chat.
 
 ## Known Pitfalls
 
@@ -39,7 +42,5 @@ selection, notification permission, and device permissions into the main chat co
   whenever onboarding steps change, update `.maestro/flows/_skip-onboarding.yaml` in the same PR.
 - `.maestro/flows/onboarding-skip.yaml` executes `clearState`; run it on a temporary workspace
   device so shared resident-device configuration is preserved.
-- OS notification/permission alerts are native system sheets outside React Native's view hierarchy;
-  verify advancing past the notification step both when granted and when skipped/denied.
 - Persistence of `app.onboarding.status = completed` must be verified after a full app relaunch,
   not Fast Refresh.

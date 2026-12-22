@@ -58,6 +58,10 @@ jest.mock('@/frontend/components/MessageDetail', () => {
 jest.mock('@cherrystudio/ui/components', () => {
   const { Image, Text } = jest.requireActual('react-native');
   return {
+    AttachmentImage: () => null,
+    FilePlaceholder: Object.assign(() => null, { Attachment: () => null, List: () => null }),
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     useToast: () => ({ toast: { show: jest.fn() } }),
     FilePreview: ({ onPress, file }: { onPress(): void; file?: { kind: string; uri: string } }) => (
       <Text testID="attachment" onPress={onPress}>

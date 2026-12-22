@@ -108,3 +108,22 @@ test('does not present incomplete persisted answers as completed', () => {
   );
   expect(texts(root)).toEqual(['Where?', 'chat.question.closed', 'Notes?', 'chat.question.closed']);
 });
+
+test('displays an explicit false preference separately from an unanswered switch', () => {
+  const base = { selection: 'single', options: [], control: { kind: 'switch' } };
+  const root = render(
+    {
+      questions: [
+        { ...base, id: 'wifi', question: 'Wi-Fi?' },
+        { ...base, id: 'meal', question: 'Meal?' },
+      ],
+    },
+    {
+      answers: [
+        { questionId: 'wifi', text: 'false', selectedOptionIds: [], skipped: false },
+        { questionId: 'meal', text: '', selectedOptionIds: [], skipped: true },
+      ],
+    },
+  );
+  expect(texts(root)).toEqual(['Wi-Fi?', 'chat.interactive.off', 'Meal?', 'chat.question.skipped']);
+});

@@ -1,4 +1,5 @@
 import { getVertexImageModelMetadata, isVertexProvider } from '@cherrystudio/ai-runtime/provider';
+import { normalizeModelId } from '@cherrystudio/provider-registry';
 import { and, asc, eq, getTableColumns, inArray, type SQL, sql } from 'drizzle-orm';
 
 import { application } from '@/backend/core/application/Application';
@@ -13,6 +14,7 @@ import { agentSessionTable, agentTable, monotonicUpdateTimestamp } from '@/backe
 import type { InsertUserModelRow, UserModelRow } from '@/backend/data/db/schemas/userModel';
 import { userModelTable } from '@/backend/data/db/schemas/userModel';
 import { userProviderTable } from '@/backend/data/db/schemas/userProvider';
+import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import { DataApiErrorFactory, ErrorCode } from '@/shared/data/api/errors';
 import type { OrderRequest } from '@/shared/data/api/schemas/endpointHelpers';
 import type {
@@ -26,6 +28,8 @@ import {
   type Model,
   MODALITY,
   parseUniqueModelId,
+  REASONING_EFFORT,
+  type ReasoningEffort,
   type UniqueModelId,
 } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
@@ -148,13 +152,100 @@ const presetDeltaFields = new Set<keyof InsertUserModelRow>([
   'pricing',
 ]);
 
-function applyStoredFields(baseline: Model, row: UserModelRow, apiModelId: string): Model {
-  const reasoning = row.reasoning
-    ? {
-        ...row.reasoning,
-        selectableEfforts: row.reasoning.selectableEfforts ?? row.reasoning.supportedEfforts ?? [],
-      }
-    : baseline.reasoning;
+const GPT_6_3_ASTRA_MODEL_ID_PATTERN = /^gpt-6-3-astra(?:$|-)/;
+
+const STALE_GPT6_ASTRA_EFFORTS: readonly ReasoningEffort[] = [
+  REASONING_EFFORT.NONE,
+  REASONING_EFFORT.LOW,
+  REASONING_EFFORT.MEDIUM,
+  REASONING_EFFORT.HIGH,
+  REASONING_EFFORT.XHIGH,
+  REASONING_EFFORT.MAX,
+];
+
+function extractEffortControlValues(
+  reasoning: NonNullable<UserModelRow['reasoning']> | Model['reasoning'] | undefined | null,
+): readonly ReasoningEffort[] | undefined {
+  if (!reasoning?.controls || reasoning.controls.length !== 1) {
+    return undefined;
+  }
+  const [control] = reasoning.controls;
+  return control?.kind === 'effort' ? control.values : undefined;
+}
+
+function isExactEffortList(
+  efforts: readonly ReasoningEffort[] | undefined,
+  expected: readonly ReasoningEffort[],
+): boolean {
+  return (
+    efforts !== undefined &&
+    efforts.length === expected.length &&
+    expected.every((effort, index) => efforts[index] === effort)
+  );
+}
+
+/**
+ * Detect `gpt-6.3-astra` rows persisted under `@cherrystudio/provider-registry@0.10.2` where generic
+ * `^gpt-6` fallback saved `['none', 'low', 'medium', 'high', 'xhigh', 'max']`.
+ */
+function shouldRefreshStaleNoneReasoning(
+  modelId: string,
+  stored: NonNullable<UserModelRow['reasoning']>,
+  fresh: Model['reasoning'] | undefined,
+): boolean {
+  if (!GPT_6_3_ASTRA_MODEL_ID_PATTERN.test(normalizeModelId(modelId))) {
+    return false;
+  }
+  const freshValues = extractEffortControlValues(fresh);
+  const storedValues = extractEffortControlValues(stored);
+  if (!freshValues?.length || !storedValues || freshValues.includes(REASONING_EFFORT.NONE)) {
+    return false;
+  }
+  if (!isExactEffortList(storedValues, STALE_GPT6_ASTRA_EFFORTS)) {
+    return false;
+  }
+  const storedEfforts = stored.selectableEfforts ?? stored.supportedEfforts;
+  if (storedEfforts !== undefined && !isExactEffortList(storedEfforts, STALE_GPT6_ASTRA_EFFORTS)) {
+    return false;
+  }
+  if (
+    stored.selectableEfforts !== undefined &&
+    stored.supportedEfforts !== undefined &&
+    !isExactEffortList(stored.supportedEfforts, STALE_GPT6_ASTRA_EFFORTS)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function applyStoredFields(
+  baseline: Model,
+  row: UserModelRow,
+  apiModelId: string,
+  freshReasoning?: Model['reasoning'],
+): Model {
+  const refreshStaleReasoning =
+    row.presetModelId === null &&
+    row.reasoning !== null &&
+    shouldRefreshStaleNoneReasoning(row.modelId, row.reasoning, freshReasoning);
+  const preservedDefaultEffort =
+    refreshStaleReasoning &&
+    row.reasoning?.defaultEffort !== undefined &&
+    row.reasoning.defaultEffort !== REASONING_EFFORT.NONE &&
+    extractEffortControlValues(freshReasoning)?.includes(row.reasoning.defaultEffort)
+      ? row.reasoning.defaultEffort
+      : undefined;
+  const reasoning = refreshStaleReasoning
+    ? freshReasoning && preservedDefaultEffort
+      ? { ...freshReasoning, defaultEffort: preservedDefaultEffort }
+      : freshReasoning
+    : row.reasoning
+      ? {
+          ...row.reasoning,
+          selectableEfforts:
+            row.reasoning.selectableEfforts ?? row.reasoning.supportedEfforts ?? [],
+        }
+      : baseline.reasoning;
 
   return {
     ...baseline,
@@ -225,7 +316,7 @@ function materializeStoredModel(row: UserModelRow, providerConfig?: ModelProvide
   const baseline = createCustomModel(row.providerId, row.modelId);
   const legacyMimoApiModelId = resolveLegacyMimoApiModelId(row, providerConfig);
   return projectVertexImageModel(
-    applyStoredFields(baseline, row, legacyMimoApiModelId ?? row.modelId),
+    applyStoredFields(baseline, row, legacyMimoApiModelId ?? row.modelId, baseline.reasoning),
     providerConfig,
   );
 }
@@ -262,6 +353,7 @@ function enrichModelFromRegistry(row: UserModelRow, providerConfig?: ModelProvid
     ? (registryBaseline ?? createCustomModel(row.providerId, row.modelId))
     : createCustomModel(row.providerId, row.modelId);
   const legacyMimoApiModelId = resolveLegacyMimoApiModelId(row, providerConfig);
+  const freshReasoning = registryBaseline?.reasoning ?? baseline.reasoning;
   const model = projectVertexImageModel(
     applyStoredFields(
       baseline,
@@ -269,6 +361,7 @@ function enrichModelFromRegistry(row: UserModelRow, providerConfig?: ModelProvid
       legacyMimoApiModelId
         ? (registryData.registryOverride?.apiModelId ?? legacyMimoApiModelId)
         : row.modelId,
+      freshReasoning,
     ),
     providerConfig,
   );
@@ -458,7 +551,31 @@ async function assertModelEndpointWrites(
   }
 }
 
+export type ModelLimitSource = 'configured' | 'catalog' | 'unknown';
+
+export type ResolvedModelLimitSources = {
+  contextWindow: ModelLimitSource;
+  maxOutputTokens: ModelLimitSource;
+};
+
+export type ResolvedStoredModel = {
+  model: Model;
+  limitSources: ResolvedModelLimitSources;
+};
+
+function resolveStoredLimitSource(
+  row: UserModelRow,
+  storedValue: number | null,
+  resolvedValue: number | undefined,
+): ModelLimitSource {
+  if (resolvedValue === undefined) return 'unknown';
+  if (row.providerId === CLOUD_PROVIDER_ID) return 'catalog';
+  return storedValue !== null ? 'configured' : 'catalog';
+}
+
 export class ModelService {
+  constructor(private readonly prepareRegistry?: () => Promise<void>) {}
+
   /**
    * Resolved per call rather than injected once, so the instance holds no
    * reference to a particular host generation and a replaced host cannot leave
@@ -498,14 +615,6 @@ export class ModelService {
     return configs;
   }
 
-  private async ensureRegistryReady(): Promise<void> {
-    if (providerRegistryService.isReady()) return;
-    if (application.current?.container.has('ProviderRegistryUpdaterService')) {
-      await application.get('ProviderRegistryUpdaterService').ensureReady();
-    }
-    providerRegistryService.assertReady();
-  }
-
   private async enrichModels(
     rows: UserModelRow[],
     options?: { allowStoredFallback?: boolean },
@@ -516,7 +625,8 @@ export class ModelService {
         const configs = await this.getProviderConfigs(rows.map((row) => row.providerId));
         return rows.map((row) => materializeStoredModel(row, configs.get(row.providerId)));
       }
-      await this.ensureRegistryReady();
+      await this.prepareRegistry?.();
+      providerRegistryService.assertReady();
     }
     const configs = await this.getProviderConfigs(rows.map((row) => row.providerId));
     return rows.map((row) => enrichModelFromRegistry(row, configs.get(row.providerId)));
@@ -560,6 +670,21 @@ export class ModelService {
       db.select().from(userModelTable).where(eq(userModelTable.id, id)).limit(1),
     );
     return row ? (await this.enrichModels([row]))[0] : null;
+  }
+
+  async getResolvedById(id: string): Promise<ResolvedStoredModel | null> {
+    const [row] = await this.dbService.withReadDb((db) =>
+      db.select().from(userModelTable).where(eq(userModelTable.id, id)).limit(1),
+    );
+    if (!row) return null;
+    const model = (await this.enrichModels([row]))[0];
+    return {
+      model,
+      limitSources: {
+        contextWindow: resolveStoredLimitSource(row, row.contextWindow, model.contextWindow),
+        maxOutputTokens: resolveStoredLimitSource(row, row.maxOutputTokens, model.maxOutputTokens),
+      },
+    };
   }
 
   async getByKey(providerId: string, modelId: string): Promise<Model> {
@@ -628,7 +753,7 @@ export class ModelService {
 
   async update(providerId: string, modelId: string, dto: UpdateModelDto): Promise<Model> {
     providerRegistryService.assertReady();
-    return this.dbService.withWriteTx(async (tx) => {
+    const { changed, model, nameChanged } = await this.dbService.withWriteTx(async (tx) => {
       const [existing] = await tx
         .select()
         .from(userModelTable)
@@ -643,15 +768,31 @@ export class ModelService {
       const config = (await this.getProviderConfigs([providerId], tx)).get(providerId);
       const updates = this.buildUpdates(existing, dto, config);
       if (Object.keys(updates).length === 0) {
-        return enrichModelFromRegistry(existing, config);
+        return {
+          changed: false,
+          model: enrichModelFromRegistry(existing, config),
+          nameChanged: false,
+        };
       }
       const [row] = await tx
         .update(userModelTable)
         .set(updates)
         .where(and(eq(userModelTable.providerId, providerId), eq(userModelTable.modelId, modelId)))
         .returning();
-      return enrichModelFromRegistry(row, config);
+      return {
+        changed: true,
+        model: enrichModelFromRegistry(row, config),
+        nameChanged: 'name' in updates,
+      };
     });
+    if (changed) {
+      publishDataApiChanges([
+        '/models',
+        `/models/${model.id}`,
+        ...(nameChanged ? ['/agents'] : []),
+      ]);
+    }
+    return model;
   }
 
   async bulkUpdate(
@@ -661,7 +802,7 @@ export class ModelService {
       return [];
     }
     providerRegistryService.assertReady();
-    const rows = await this.dbService.withWriteTx(async (tx) => {
+    const { nameChanged, rows, updatedIds } = await this.dbService.withWriteTx(async (tx) => {
       await assertModelEndpointWrites(
         tx,
         items.map(({ patch, providerId }) => ({
@@ -670,6 +811,8 @@ export class ModelService {
         })),
       );
       const result: UserModelRow[] = [];
+      const changedIds: string[] = [];
+      let renamed = false;
       const configs = await this.getProviderConfigs(
         items.map((item) => item.providerId),
         tx,
@@ -700,9 +843,18 @@ export class ModelService {
           )
           .returning();
         result.push(row);
+        changedIds.push(row.id);
+        if ('name' in updates) renamed = true;
       }
-      return result;
+      return { nameChanged: renamed, rows: result, updatedIds: changedIds };
     });
+    if (updatedIds.length > 0) {
+      publishDataApiChanges([
+        '/models',
+        ...updatedIds.map((id) => `/models/${id}`),
+        ...(nameChanged ? ['/agents'] : []),
+      ]);
+    }
     return this.enrichModels(rows);
   }
 
@@ -741,6 +893,7 @@ export class ModelService {
         throw DataApiErrorFactory.notFound('Model', `${providerId}/${modelId}`);
       }
     });
+    publishDataApiChanges(['/models', `/models/${id}`, '/agents']);
   }
 
   async bulkDelete(items: { modelId: string; providerId: string }[]): Promise<void> {
@@ -789,6 +942,7 @@ export class ModelService {
         await tx.delete(userModelTable).where(inArray(userModelTable.id, idChunk));
       }
     });
+    publishDataApiChanges(['/models', ...ids.map((id) => `/models/${id}`), '/agents']);
   }
 
   async reconcileProviderModels(
@@ -800,6 +954,13 @@ export class ModelService {
     },
   ): Promise<ReconcileProviderModelsResult> {
     const result = await this.applyReconcile(providerId, input, providerConfig);
+    if (result.removedIds.length > 0 || result.inserted.length > 0) {
+      publishDataApiChanges([
+        '/models',
+        ...result.removedIds.map((id) => `/models/${id}`),
+        ...(result.removedIds.length > 0 ? ['/agents'] : []),
+      ]);
+    }
     return {
       added: await this.enrichModels(result.inserted),
       removedIds: result.removedIds,
@@ -1073,8 +1234,6 @@ guardMethods(ModelService, {
     }),
   createFromRegistry: (input) => assertUserOwnedProvider(input.providerId),
 });
-
-export const modelService = new ModelService();
 
 function chunks<TValue>(values: TValue[], size: number): TValue[][] {
   const result: TValue[][] = [];

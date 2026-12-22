@@ -1,7 +1,6 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { constants, createContext, runInContext } from 'node:vm';
 
 import { ENDPOINT_TYPE } from '@cherrystudio/provider-registry';
@@ -14,11 +13,16 @@ import { streamSimple as streamCompletions } from '@earendil-works/pi-ai/api/ope
 import { streamSimple as streamResponses } from '@earendil-works/pi-ai/api/openai-responses';
 import { createModels } from '@earendil-works/pi-ai/models';
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream';
-import { getCurrentSystemPrompt, getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
+import {
+  getCurrentSystemPrompt,
+  getCurrentTools,
+  resolveTranscriptTools,
+} from '@earendil-works/pi-ai/utils/transcript';
 import {
   AgentDoc,
   createRegistry,
   defineDocFamily,
+  defineTask,
   GenerationTask,
   InboxDoc,
   LiveDoc,
@@ -83,8 +87,6 @@ import type {
   RuntimePendingApproval,
   RuntimePendingQuestion,
   RuntimeSqlDatabase,
-  RuntimeSqlExecutor,
-  RuntimeSqlValue,
   RuntimeScriptSandbox,
 } from '../../durableTypes';
 import { laneKey, RuntimeCorruptLaneError, runtimeLane } from '../../durableTypes';
@@ -101,6 +103,7 @@ import { PiToolBudget } from '../piToolBudget';
 import { ToolInstructions } from '../piToolInstructions';
 import { resolvePiWebToolRoutes } from '../piWebTools';
 import type { PiNativeWebTools } from '../piWebTools';
+import { openCompactionFixture, openSqlite } from './_piSqlite';
 
 jest.mock('@/backend/services/webSearch/http/downloadWebPage', () => ({
   downloadWebPage: jest.fn(),
@@ -255,12 +258,14 @@ function durableHostFixture(
   state: ReturnType<typeof fixture>,
   runtimeTools: MobileAgentHostPorts['runtimeTools'],
   skills?: MobileAgentHostPorts['skills'],
+  delegation?: Pick<MobileAgentHostPorts, 'subagentsEnabled' | 'resolveSubagentModel'>,
 ) {
   const harness = createSqliteStoreHarness();
   harness.seedModel(createUniqueModelId(reference.providerId, reference.modelId));
   const agentId = harness.seedAgent(uuid());
   const sessionId = uuid();
   const ports: MobileAgentHostPorts = {
+    ...delegation,
     agents: {
       getAgent: async (id) =>
         id === agentId
@@ -308,7 +313,7 @@ function durableHostFixture(
     recordDurableUsage: async () => {},
   };
   const background = {
-    prepareSession: () => () => {},
+    prepareSession: jest.fn((_id: string) => () => {}),
     clearSession() {},
     updateSessionTitle() {},
     startTurn: jest.fn((_input: BackgroundReplyTurnInput) => ({
@@ -323,7 +328,7 @@ function durableHostFixture(
 
   const runtime = state.create();
   const host = new DurableAgentHost(harness.store, ports, background, runtime);
-  return { host, runtime, harness, sessionId, agentId, ports };
+  return { host, runtime, harness, sessionId, agentId, ports, background };
 }
 
 async function submitAndWait(
@@ -349,43 +354,234 @@ async function submitAndWait(
   }
 }
 
-function openSqlite(path: string): RuntimeSqlDatabase {
-  const raw = new DatabaseSync(path);
-  const executor: RuntimeSqlExecutor = {
-    async exec(sql) {
-      raw.exec(sql);
-    },
-    async run(sql, ...params) {
-      raw.prepare(sql).run(...params);
-    },
-    async runCounted(sql, ...params) {
-      return Number(raw.prepare(sql).run(...params).changes);
-    },
-    async get<Row extends object>(sql: string, ...params: RuntimeSqlValue[]) {
-      return raw.prepare(sql).get(...params) as Row | undefined;
-    },
-    async all<Row extends object>(sql: string, ...params: RuntimeSqlValue[]) {
-      return raw.prepare(sql).all(...params) as Row[];
-    },
-  };
-  return {
-    ...executor,
-    async transaction(callback) {
-      raw.exec('BEGIN IMMEDIATE');
+describe('SQLite unfinished work recovery', () => {
+  const parallel = runtimeLane(lane.sessionId, 2);
+  // Earlier versions could retire this document while a background write was still queued.
+  const binding = defineDocFamily<
+    { conversationId: ConversationId | null; revision: number },
+    number
+  >({
+    kind: 'cherry.session',
+    version: 1,
+    scope: 'session',
+    family: true,
+    checkpointWhen: () => true,
+    initial: (revision) => ({ conversationId: null, revision }),
+  });
+  let directory: string;
+  const database = () => openSqlite(join(directory, 'pi.sqlite'));
+  beforeEach(async () => {
+    directory = await mkdtemp(join(tmpdir(), 'cherry-pi-recovery-'));
+  });
+  afterEach(async () => {
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  async function reopen(state = fixture()) {
+    const db = database();
+    const storage = await SqliteStorage.open(db);
+    const runtime = new PiDurableAgentRuntime(state.dependencies, async () => storage);
+    await runtime.initialize(db, state.ports);
+    return { runtime, storage };
+  }
+
+  async function strandParallelSummary(options: { retired: boolean; reset?: boolean }) {
+    const key = laneKey(parallel);
+    const first = await openCompactionFixture(await SqliteStorage.open(database()));
+    try {
+      const { conversation, writeId } = await first.queueSummary(key);
+      if (options.reset) await conversation.reset('Private handoff', BACKGROUND_CONTEXT);
+      // Use native abort directly to reproduce the earlier app's stop and retirement path.
+      await conversation.abort(BACKGROUND_CONTEXT, { background: true });
+      if (options.retired)
+        await conversation.commit((tx) => tx.retireDoc(binding, key), BACKGROUND_CONTEXT);
+      const { tasks, submissions } = await first.runtime.inspect();
+      expect(tasks).toEqual([]);
+      expect(submissions).toHaveLength(options.reset ? 2 : 1);
+      expect(submissions[0]).toMatchObject({ id: writeId, type: 'write', status: 'queued' });
+      return writeId;
+    } finally {
+      await first.runtime.close();
+    }
+  }
+
+  test.each([false, true])(
+    'withdraws a stranded parallel summary before restoring lanes (binding retired: %s)',
+    async (retired) => {
+      const writeId = await strandParallelSummary({ retired });
+      const state = fixture();
+      state.ports.shouldRestoreLane = jest.fn(() => false);
+      const { runtime, storage } = await reopen(state);
       try {
-        const result = await callback(executor);
-        raw.exec('COMMIT');
-        return result;
-      } catch (error) {
-        raw.exec('ROLLBACK');
-        throw error;
+        expect(await runtime.hasConversation(parallel)).toBe(!retired);
+        expect(await runtime.hasUnfinishedWork()).toBe(false);
+        expect(await runtime.unfinishedLanes()).toEqual([]);
+        expect(state.ports.shouldRestoreLane).not.toHaveBeenCalled();
+        expect(await storage.submission(writeId, BACKGROUND_CONTEXT)).toMatchObject({
+          status: 'unanswered',
+          reason: 'aborted',
+        });
+        expect(state.requests).toEqual([]);
+      } finally {
+        await runtime.close();
       }
     },
-    async close() {
-      raw.close();
+  );
+
+  test.each([false, true])(
+    'a queued reset keeps storage busy after its summary is withdrawn (binding retired: %s)',
+    async (retired) => {
+      const writeId = await strandParallelSummary({ retired, reset: true });
+      const state = fixture();
+      state.ports.shouldRestoreLane = () => false;
+      const { runtime, storage } = await reopen(state);
+      try {
+        if (!retired) {
+          await expect(runtime.discardConversation(parallel)).rejects.toThrow(/unfinished/);
+          expect(await runtime.hasConversation(parallel)).toBe(true);
+        }
+        expect(await runtime.unfinishedLanes()).toEqual(retired ? [] : [parallel]);
+        expect(await runtime.hasUnfinishedWork()).toBe(true);
+        expect(await storage.submission(writeId, BACKGROUND_CONTEXT)).toMatchObject({
+          status: 'unanswered',
+        });
+        expect(await runtime.describeUnfinishedWork()).toEqual({
+          boundLanes: retired ? 0 : 1,
+          unboundConversations: retired ? 1 : 0,
+          tasks: { total: 0, blocked: 0, sleeping: 0, blockedReasons: [] },
+          submissions: { queuedInputs: 0, queuedWrites: 1, placedInputs: 0 },
+        });
+      } finally {
+        await runtime.close();
+      }
     },
-  };
-}
+  );
+
+  test('keeps a task-owned child summary while its bound parent task is blocked', async () => {
+    const first = await openCompactionFixture(await SqliteStorage.open(database()));
+    const parent = await first.runtime.ensureConversation({
+      sessionId: laneKey(lane),
+      revision: 0,
+      configuration: { ...seed.configuration, version: 2 },
+      agent: {},
+    });
+    const missing = defineTask({ ...GenerationTask.definition, name: 'test.missing-owner' });
+    const newer = defineTask({
+      ...GenerationTask.definition,
+      version: GenerationTask.definition.version + 1,
+    });
+    const owner = await parent.commit(async (tx) => {
+      const options = { ownership: { kind: 'conversation' as const }, conversationId: parent.id };
+      await tx.createTask(missing, {}, options);
+      await tx.createTask(newer, {}, options);
+      return tx.createTask(missing, {}, { ...options, abandonOnRestart: true });
+    }, BACKGROUND_CONTEXT);
+    const { conversation, writeId } = await first.queueSummary('private-child', owner);
+    try {
+      await conversation.abort(BACKGROUND_CONTEXT, { background: true });
+      await conversation.commit((tx) => tx.retireDoc(binding, 'private-child'), BACKGROUND_CONTEXT);
+      const { tasks } = await first.runtime.inspect();
+      expect(tasks.every(({ record }) => record.conversationId === parent.id)).toBe(true);
+    } finally {
+      await first.runtime.close();
+    }
+
+    const { runtime, storage } = await reopen();
+    try {
+      expect(await runtime.hasUnfinishedWork()).toBe(true);
+      expect(await runtime.unfinishedLanes()).toEqual([lane]);
+      expect(await runtime.describeUnfinishedWork()).toEqual({
+        boundLanes: 1,
+        unboundConversations: 1,
+        tasks: {
+          total: 3,
+          blocked: 3,
+          sleeping: 0,
+          blockedReasons: ['missing_task', 'task_too_old'],
+        },
+        submissions: { queuedInputs: 0, queuedWrites: 1, placedInputs: 0 },
+      });
+      expect(await storage.submission(writeId, BACKGROUND_CONTEXT)).toMatchObject({
+        conversationId: conversation.id,
+        status: 'queued',
+      });
+      // On resume Pi asks the missing owner to abort, but it cannot run its abort handler.
+      const marked = deferred<boolean>();
+      const work = await runtime.watchWork((active) => marked.resolve(active));
+      try {
+        expect(work.active).toBe(false);
+        runtime.resume();
+        expect(await marked.promise).toBe(false);
+        expect(await storage.task(owner, BACKGROUND_CONTEXT)).toMatchObject({
+          abortRequested: true,
+          abortReason: 'restart',
+        });
+        expect(await runtime.reconcileStrandedWork()).toBe(0);
+        expect(await runtime.hasUnfinishedWork()).toBe(true);
+      } finally {
+        await work.unsubscribe();
+      }
+      await runtime.abort(lane);
+      expect((await storage.task(owner, BACKGROUND_CONTEXT))?.state.status).toBe('terminal');
+      expect(await runtime.reconcileStrandedWork()).toBe(1);
+      expect(await runtime.hasUnfinishedWork()).toBe(false);
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  test('retiring a parent preserves a parallel fork’s placed and queued inputs and inherited answer', async () => {
+    const state = fixture();
+    const resolveModel = state.dependencies.resolveModel;
+    state.dependencies.resolveModel = async (...args) => {
+      const resolved = await resolveModel(...args);
+      return state.requests.length === 0
+        ? resolved
+        : {
+            ...resolved,
+            streamFn: withPiStreamIdleTimeout(() => new AssistantMessageEventStream()),
+          };
+    };
+    const first = new PiDurableAgentRuntime(state.dependencies);
+    await first.initialize(database(), state.ports);
+    try {
+      await first.ensureConversation(seed);
+      await submitAndWait(first, input('parent'));
+      const parent = (await first.message(lane, 'answer-parent'))!.turn;
+      await first.forkConversation({
+        ...seed,
+        lane: parallel,
+        from: { lane, boundary: parent.answerBoundary! },
+        referencedFileEntryIds: [],
+      });
+      await first.submit(parallel, input('running'));
+      await first.submit(parallel, input('waiting'));
+      await first.discardConversation(lane);
+    } finally {
+      await first.close();
+    }
+
+    const { runtime } = await reopen(state);
+    try {
+      expect(await runtime.hasConversation(lane)).toBe(false);
+      expect(await runtime.hasUnfinishedWork()).toBe(true);
+      expect(await runtime.unfinishedLanes()).toEqual([parallel]);
+      expect(await runtime.describeUnfinishedWork()).toMatchObject({
+        boundLanes: 1,
+        unboundConversations: 0,
+        tasks: { total: 1 },
+        submissions: { queuedInputs: 1, queuedWrites: 0, placedInputs: 1 },
+      });
+      expect((await runtime.message(parallel, 'answer-parent'))?.turn).toMatchObject({
+        userMessageId: 'user-parent',
+        assistantMessageId: 'answer-parent',
+        status: 'completed',
+      });
+    } finally {
+      await runtime.close();
+    }
+  });
+});
 
 describe('durable human interactions', () => {
   let directory: string;
@@ -539,6 +735,12 @@ describe('durable human interactions', () => {
           .getStorage()
           .task(Number(approval.id.split(':')[1]) as TaskId, BACKGROUND_CONTEXT))!;
         expect(task.state).toMatchObject({ status: 'sleeping', checkpoint: { phase: 'call' } });
+        expect(await runtime.hasUnfinishedWork()).toBe(true);
+        expect(await runtime.describeUnfinishedWork()).toMatchObject({
+          boundLanes: 1,
+          tasks: { sleeping: 1, blocked: 0 },
+          submissions: { placedInputs: 1 },
+        });
         const pending = await runtime.observe(lane, () => {});
         await pending.unsubscribe();
         expect(pending.snapshot.activeTurn?.parts).toContainEqual(
@@ -1260,6 +1462,896 @@ describe('durable human interactions', () => {
   });
 });
 
+describe('Subagent tools', () => {
+  const delegate = {
+    name: 'subagent',
+    arguments: { description: 'Check notes', prompt: 'Check notes' },
+  };
+  const delegation = {
+    subagentsEnabled: () => true,
+    resolveSubagentModel: async () => createUniqueModelId(reference.providerId, reference.modelId),
+  };
+  function delegatedChat(steps: { name: string; arguments: JsonObject }[][]) {
+    const state = fixture();
+    scriptedToolRequests(state, steps);
+    const fixtureHost = durableHostFixture(
+      state,
+      { resolve: async () => ({ tools: [], pluginGuides: [] }) },
+      undefined,
+      delegation,
+    );
+    const { host, harness, sessionId, agentId } = fixtureHost;
+    const input = () => ({
+      sessionId,
+      userMessageId: uuid(),
+      assistantMessageId: uuid(),
+      parts: [{ type: 'text' as const, text: 'Check notes' }],
+    });
+    const start = (workspaceFolderId?: string) =>
+      host.startSession({ ...input(), agentId, workspaceFolderId });
+    const completed = () => {
+      const done = deferred<void>();
+      const unsubscribe = host.subscribeSessionStatus(sessionId, () => {
+        const status = host.getSessionStatus(sessionId)?.status;
+        if (status && ['completed', 'failed', 'interrupted', 'cancelled'].includes(status)) {
+          unsubscribe();
+          done.resolve();
+        }
+      });
+      return done.promise;
+    };
+    return {
+      ...fixtureHost,
+      state,
+      input,
+      start,
+      completed,
+      close: async () => {
+        await host.close();
+        harness.cleanup();
+      },
+    };
+  }
+
+  async function reopenChild(host: DurableAgentHost, sessionId: string, answerId: string) {
+    await host.suspend();
+    expect(await host.subagents!.activity(sessionId)).toEqual([]);
+    const attached = deferred<void>();
+    const unsubscribe = host.subagents!.subscribe(() => {
+      void host.subagents!.activity(sessionId).then((tasks) => {
+        if (tasks.some((item) => item.answerId === answerId && item.state === 'running'))
+          attached.resolve();
+      });
+    });
+    try {
+      await host.resumeSuspended();
+      await attached.promise;
+    } finally {
+      unsubscribe();
+    }
+  }
+
+  test('new and continued child work uses the workspace captured by each parent answer', async () => {
+    const steps: { name: string; arguments: JsonObject }[][] = [[delegate], [], []];
+    const chat = delegatedChat(steps);
+    const { host, ports, harness, sessionId } = chat;
+    const original = harness.seedFolder();
+    const other = harness.seedFolder();
+    const folders: (string | null | undefined)[] = [];
+    ports.tools = {
+      getTools: async ({ sessionId: id, workspaceFolderId }) => {
+        if (id !== sessionId) folders.push(workspaceFolderId);
+        return [];
+      },
+    };
+    const getSession = harness.store.getSession.bind(harness.store);
+    let binding: string | null = other;
+    jest.spyOn(harness.store, 'getSession').mockImplementation(async (id) => {
+      const row = await getSession(id);
+      return row && id === sessionId ? { ...row, workspaceFolderId: binding } : row;
+    });
+    try {
+      await host.initialize();
+      const done = chat.completed();
+      await chat.start(original);
+      await done;
+      const [child] = await host.subagents!.activity(sessionId);
+      expect(folders).toEqual([original]);
+      binding = null;
+      steps.push([{ name: 'message_subagent', arguments: { id: child!.id, message: 'Continue' } }]);
+      const next = chat.completed();
+      const followUp = await host.submitMessage(chat.input());
+      await next;
+      expect(folders).toEqual([original, null]);
+      expect(await host.subagents!.activity(sessionId)).toMatchObject([
+        { state: 'completed' },
+        { state: 'completed' },
+      ]);
+      await host.quiesce();
+      await host.deleteTurn({ sessionId, turnId: followUp.turnId });
+      expect(await harness.store.listMessages(child!.id)).toHaveLength(4);
+      expect(await chat.runtime.hasConversation({ sessionId: child!.id, slot: 0 })).toBe(true);
+      await host.deleteSession({ sessionId });
+      expect(await harness.store.getSession(child!.id)).toBeNull();
+      expect(await chat.runtime.hasConversation({ sessionId: child!.id, slot: 0 })).toBe(false);
+    } finally {
+      await chat.close();
+    }
+  });
+
+  test('a continued child recovers its own pending approval and stops with its new parent turn', async () => {
+    const steps: { name: string; arguments: JsonObject }[][] = [[delegate], [], []];
+    const chat = delegatedChat(steps);
+    const { host, sessionId, harness, ports, background } = chat;
+    ports.tools = {
+      getTools: async () => [
+        {
+          ref: { source: 'builtin', capabilityId: 'write_file' },
+          providerName: 'write_file',
+          displayName: 'Write file',
+          description: 'Save a file.',
+          inputSchema: { type: 'object', properties: {} },
+          approval: 'ask',
+          execute: async () => ({ value: { saved: true }, artifacts: [] }),
+        },
+      ],
+    };
+    const waiting = deferred<void>();
+    const stop = host.subscribeSessionStatuses(() => {
+      if (
+        background.startTurn.mock.results.some(
+          (entry) => entry.value?.awaitApproval.mock.calls.length,
+        )
+      )
+        waiting.resolve();
+    });
+    try {
+      await host.initialize();
+      const first = chat.completed();
+      await chat.start();
+      await first;
+      await host.quiesce();
+      const [child] = await host.subagents!.activity(sessionId);
+      steps.push(
+        [{ name: 'message_subagent', arguments: { id: child!.id, message: 'Continue' } }],
+        [{ name: 'write_file', arguments: {} }],
+      );
+      const followUp = await host.submitMessage(chat.input());
+      await waiting.promise;
+      const follow = (await host.subagents!.activity(sessionId)).at(-1)!;
+      expect(follow.state).toBe('running');
+      await reopenChild(host, sessionId, follow.answerId);
+      expect(await harness.store.listMessages(child!.id)).toHaveLength(4);
+      const done = chat.completed();
+      await host.cancelTurn({ sessionId, turnId: followUp.turnId });
+      await done;
+      await host.quiesce();
+      expect(await harness.store.getMessage(child!.id, follow.answerId)).toMatchObject({
+        status: 'cancelled',
+      });
+    } finally {
+      stop();
+      await chat.close();
+    }
+  });
+
+  test.each(['cancel', 'reopen'])(
+    '%s a parent while the child is still discovering tools',
+    async (action) => {
+      const chat = delegatedChat([[delegate]]);
+      const { host, sessionId, ports } = chat;
+      const discovery = deferred<AbortSignal>();
+      const unblock = deferred<void>();
+      let count = 0;
+      ports.runtimeTools = {
+        resolve: async (_id, _warn, signal) => {
+          if (++count === 2) {
+            discovery.resolve(signal!);
+            signal!.addEventListener('abort', () => unblock.resolve(), { once: true });
+            await unblock.promise;
+          }
+          return { tools: [], pluginGuides: [] };
+        },
+      };
+      try {
+        await host.initialize();
+        await chat.start();
+        const signal = await discovery.promise;
+        if (action === 'reopen') {
+          const [child] = await host.subagents!.activity(sessionId);
+          expect(child).toMatchObject({ state: 'queued', hasAnswer: false });
+          await host.suspend();
+          const done = chat.completed();
+          await host.resumeSuspended();
+          await done;
+          expect(await chat.harness.store.subagents.list(sessionId)).toHaveLength(1);
+          expect(await chat.harness.store.getMessage(child!.id, child!.answerId)).toMatchObject({
+            status: 'success',
+          });
+          return;
+        }
+        await host.cancelTurn({ sessionId, turnId: host.getSessionStatus(sessionId)!.turnId });
+        expect(signal.aborted).toBe(true);
+        expect(chat.state.requests).toHaveLength(1);
+      } finally {
+        unblock.resolve();
+        await chat.close();
+      }
+    },
+  );
+
+  test.each([
+    ['awaiting-approval', 'respond'],
+    ['awaiting-approval', 'reopen'],
+    ['awaiting-approval', 'stop'],
+  ])(
+    'the main chat shows %s and can finish after the user chooses to %s',
+    async (status, action) => {
+      const chat = delegatedChat([[delegate], [{ name: 'write_file', arguments: {} }]]);
+      const { host, sessionId, ports, background } = chat;
+      const asked = deferred<void>();
+      let leases = 0;
+      ports.generationLease = () => {
+        leases++;
+        return {
+          release() {
+            leases--;
+          },
+        };
+      };
+      ports.tools = {
+        getTools: async ({ askUser }) => [
+          createAskUserQuestionTool(askUser),
+          {
+            ref: { source: 'builtin', capabilityId: 'write_file' },
+            providerName: 'write_file',
+            displayName: 'Write file',
+            description: 'Save a file.',
+            inputSchema: { type: 'object', properties: {} },
+            approval: 'ask',
+            execute: async () => ({ value: { saved: true }, artifacts: [] }),
+          },
+        ],
+      };
+      const stop = host.subscribeSessionStatuses(() => {
+        if (background.startTurn.mock.results[0]?.value?.awaitApproval.mock.calls.length)
+          asked.resolve();
+      });
+      try {
+        await host.initialize();
+        const done = chat.completed();
+        await chat.start();
+        await asked.promise;
+        expect(host.getSessionStatus(sessionId)?.status).toBe(status);
+        expect(leases).toBe(0);
+        expect(background.startTurn.mock.results[0]?.value?.setInteraction).toHaveBeenCalledWith(
+          expect.objectContaining({ kind: 'approval', title: 'Check notes · Write file' }),
+        );
+        const [child] = await host.subagents!.activity(sessionId);
+        if (action === 'reopen') {
+          const sessions = await chat.state.storage.scanConversations(
+            {},
+            10,
+            undefined,
+            BACKGROUND_CONTEXT,
+          );
+          expect(sessions.items).toHaveLength(2);
+          expect(sessions.items[1]!.owner).toMatchObject({
+            conversationId: sessions.items[0]!.id,
+            taskId: expect.any(Number),
+          });
+          await reopenChild(host, sessionId, child!.answerId);
+          expect(await chat.harness.store.listMessages(child!.id)).toHaveLength(2);
+          expect(await chat.harness.store.subagents.list(sessionId)).toHaveLength(1);
+          expect(
+            background.startTurn.mock.results.at(-1)?.value?.setInteraction,
+          ).toHaveBeenCalledWith(
+            expect.objectContaining({ kind: 'approval', title: 'Check notes · Write file' }),
+          );
+        }
+        if (action === 'stop') {
+          await host.subagents!.stopTask(sessionId, child!.id, child!.answerId);
+          await done;
+          expect(await host.subagents!.activity(sessionId)).toMatchObject([{ state: 'stopped' }]);
+          expect(host.getSessionStatus(sessionId)?.status).toBe('completed');
+          return;
+        }
+        const observation = await host.observeSession(child!.id, () => {});
+        try {
+          const approval = observation.snapshot.pendingApprovals[0]!;
+          await host.respondApproval({
+            sessionId: child!.id,
+            turnId: approval.turnId,
+            approvalId: approval.id,
+            decision: 'approve',
+          });
+          await done;
+          expect(host.getSessionStatus(sessionId)?.status).toBe('completed');
+        } finally {
+          observation.unsubscribe();
+        }
+      } finally {
+        stop();
+        await chat.close();
+      }
+    },
+  );
+
+  test('subagents enforce delegated tool boundaries, read_only mode, file_entry_ids sharing, and tool priming', async () => {
+    const sharedFileId = uuid();
+    const unauthorizedFileId = uuid();
+    const chat = delegatedChat([
+      [
+        {
+          name: 'subagent',
+          arguments: {
+            description: 'Inspect attachment',
+            prompt: 'Inspect the shared file',
+            read_only: true,
+            file_entry_ids: [sharedFileId],
+            tools: ['inspect_office_file', 'mcp_notes_read', 'write_file', 'desktop_dispatch_task'],
+          },
+        },
+        {
+          name: 'subagent',
+          arguments: {
+            description: 'Unauthorized file',
+            prompt: 'Try reading another file',
+            file_entry_ids: [unauthorizedFileId],
+          },
+        },
+      ],
+      [
+        { name: 'read_file', arguments: { file_entry_id: sharedFileId } },
+        { name: 'inspect_office_file', arguments: {} },
+        { name: 'mcp_notes_read', arguments: {} },
+      ],
+    ]);
+    const inspect = jest.fn(async () => ({ value: { ok: true }, artifacts: [] }));
+    const readMcp = jest.fn(async () => ({ value: { items: ['a'] }, artifacts: [] }));
+    const readFile = jest.fn(async (fileId: string) => ({
+      value: { fileEntryId: fileId, text: 'hello report' },
+      artifacts: [],
+    }));
+    chat.ports.files = {
+      ...chat.ports.files,
+      resolveAvailable: jest.fn(async (ids) => {
+        const map = new Map();
+        if (ids.includes(sharedFileId)) {
+          map.set(sharedFileId, {
+            fileEntryId: sharedFileId,
+            name: 'report.txt',
+            mediaType: 'text/plain',
+            size: 12,
+          });
+        }
+        return map;
+      }),
+      readAsBytes: jest.fn(async () => new TextEncoder().encode('hello report')),
+    };
+    chat.ports.runtimeTools = {
+      resolve: jest.fn(async () => ({
+        tools: [
+          {
+            ref: { source: 'mcp' as const, serverId: 'notes-1', rawToolName: 'read' },
+            providerName: 'mcp_notes_read',
+            displayName: 'Read notes',
+            description: 'Read notes.',
+            inputSchema: { type: 'object', properties: {} },
+            approval: 'auto' as const,
+            effect: 'read' as const,
+            deferred: true,
+            execute: readMcp,
+          },
+          {
+            ref: { source: 'mcp' as const, serverId: 'notes-1', rawToolName: 'list' },
+            providerName: 'mcp_notes_list',
+            displayName: 'List notes',
+            description: 'List notes.',
+            inputSchema: { type: 'object', properties: {} },
+            approval: 'auto' as const,
+            effect: 'read' as const,
+            deferred: true,
+            execute: async () => ({ value: { items: [] }, artifacts: [] }),
+          },
+        ],
+        pluginGuides: [],
+        mcpNamespaces: [{ serverId: 'notes-1', name: 'notes', description: 'Notes server' }],
+      })),
+    };
+    chat.ports.tools = {
+      getTools: async ({ askUser, resources }): Promise<RuntimeTool[]> => [
+        createAskUserQuestionTool(askUser),
+        {
+          ref: { source: 'builtin', capabilityId: 'read_file' },
+          providerName: 'read_file',
+          displayName: 'Read file',
+          description: 'Read file.',
+          inputSchema: {
+            type: 'object',
+            properties: { file_entry_id: { type: 'string' } },
+            required: ['file_entry_id'],
+          },
+          approval: 'auto',
+          effect: 'read',
+          execute: async ({ input }) => {
+            const id = String((input as { file_entry_id: string }).file_entry_id);
+            if (!resources.fileEntryIds.has(id)) throw new Error('unauthorized');
+            return readFile(id);
+          },
+        },
+        {
+          ref: { source: 'builtin', capabilityId: 'desktop_dispatch_task' },
+          providerName: 'desktop_dispatch_task',
+          displayName: 'Dispatch to desktop',
+          description: 'Send to desktop.',
+          inputSchema: { type: 'object', properties: {} },
+          approval: 'ask',
+          deferred: true,
+          execute: async () => ({ value: null, artifacts: [] }),
+        },
+        {
+          ref: { source: 'builtin', capabilityId: 'write_file' },
+          providerName: 'write_file',
+          displayName: 'Write file',
+          description: 'Write file.',
+          inputSchema: { type: 'object', properties: {} },
+          approval: 'auto',
+          effect: 'write',
+          execute: async () => ({ value: null, artifacts: [] }),
+        },
+        {
+          ref: { source: 'builtin', capabilityId: 'inspect_office_file' },
+          providerName: 'inspect_office_file',
+          displayName: 'Inspect office',
+          description: 'Inspect.',
+          inputSchema: { type: 'object', properties: {} },
+          approval: 'auto',
+          effect: 'read',
+          deferred: true,
+          execute: async () => {
+            expect(resources.fileEntryIds.has(sharedFileId)).toBe(true);
+            return inspect();
+          },
+        },
+      ],
+    };
+    try {
+      await chat.host.initialize();
+      const done = chat.completed();
+      await chat.host.startSession({
+        ...chat.input(),
+        agentId: chat.agentId,
+        parts: [
+          { type: 'text', text: 'Check report' },
+          {
+            type: 'file',
+            fileEntryId: sharedFileId,
+            filename: 'report.txt',
+            mediaType: 'text/plain',
+          },
+        ],
+      });
+      await done;
+      expect(readFile).toHaveBeenCalledWith(sharedFileId);
+      expect(inspect).toHaveBeenCalledTimes(1);
+      expect(readMcp).toHaveBeenCalledTimes(1);
+      // Child request 1 ran with shared-file manifest, primed built-in & MCP tools, and without excluded tools/openui-lang.
+      const childRequest = chat.state.requests[1]!;
+      const childTools = getCurrentTools(childRequest.messages).map((tool) => tool.name);
+      expect(childTools).toContain('inspect_office_file');
+      expect(childTools).toContain('mcp_notes_read');
+      expect(childTools).not.toContain('mcp_notes_list');
+      expect(childTools).not.toContain('ask_user_question');
+      expect(childTools).not.toContain('desktop_dispatch_task');
+      expect(childTools).not.toContain('write_file');
+      const childSerialized = JSON.stringify(childRequest.messages);
+      expect(childSerialized).not.toContain('openui-lang');
+      expect(childSerialized).toContain('## Shared Files');
+      expect(childSerialized).toContain(sharedFileId);
+      expect(childSerialized).toContain('report.txt');
+      // Unauthorized share failed before creating a second private session.
+      expect(await chat.harness.store.subagents.list(chat.sessionId)).toHaveLength(1);
+      expect(JSON.stringify(chat.state.requests.at(-1)!.messages)).toContain(
+        'Only files authorized in this conversation or workspace can be shared with a subagent.',
+      );
+    } finally {
+      await chat.close();
+    }
+  });
+
+  test('rejects disallowed models and public mutations on private child sessions, and preserves coerced read_only across restarts', async () => {
+    const disallowedModel = createUniqueModelId('other-provider', 'blocked-model');
+    const allowedModel = createUniqueModelId(reference.providerId, reference.modelId);
+    const steps: { name: string; arguments: JsonObject }[][] = [
+      [
+        {
+          name: 'subagent',
+          arguments: {
+            description: 'Disallowed model task',
+            prompt: 'Try disallowed model',
+            model: disallowedModel,
+          },
+        },
+        {
+          name: 'subagent',
+          arguments: {
+            description: 'Read-only check',
+            prompt: 'Inspect safely',
+            // Stringified boolean coerced by Pi before execution; restart must still restore readOnly: true.
+            read_only: 'true',
+          },
+        },
+      ],
+      [],
+      [],
+    ];
+    const chat = delegatedChat(steps);
+    chat.ports.agents = {
+      getAgent: async (id) =>
+        id === chat.agentId
+          ? {
+              id,
+              name: 'Agent',
+              instructions: '',
+              mode: 'standard',
+              model: reference,
+              allowedModelIds: [allowedModel],
+              options: {},
+              toolApprovalMode: 'default',
+            }
+          : null,
+    };
+    chat.ports.resolveSubagentModel = async (name) => name as typeof allowedModel;
+    chat.ports.tools = {
+      getTools: async () => [
+        {
+          ref: { source: 'builtin', capabilityId: 'read_file' },
+          providerName: 'read_file',
+          displayName: 'Read file',
+          description: 'Read file.',
+          inputSchema: { type: 'object', properties: {} },
+          approval: 'auto',
+          effect: 'read',
+          execute: async () => ({ value: null, artifacts: [] }),
+        },
+        {
+          ref: { source: 'builtin', capabilityId: 'write_file' },
+          providerName: 'write_file',
+          displayName: 'Write file',
+          description: 'Write file.',
+          inputSchema: { type: 'object', properties: {} },
+          approval: 'auto',
+          effect: 'write',
+          execute: async () => ({ value: null, artifacts: [] }),
+        },
+      ],
+    };
+    try {
+      await chat.host.initialize();
+      const first = chat.completed();
+      await chat.start();
+      await first;
+      await chat.host.quiesce();
+
+      // Only the valid read_only task created a child session; the disallowed model failed fast.
+      const tasks = await chat.harness.store.subagents.list(chat.sessionId);
+      expect(tasks).toHaveLength(1);
+      const childSessionId = tasks[0]!.id;
+      expect(JSON.stringify(chat.state.requests[2]!.messages)).toContain('allowed pool');
+
+      // Public chat protocol mutations refuse private subagent sessions.
+      const childMessages = await chat.harness.store.listMessages(childSessionId);
+      const childUser = childMessages.find((m) => m.role === 'user')!;
+      const childAnswer = childMessages.find((m) => m.role === 'assistant')!;
+      await expect(
+        chat.host.submitMessage({ ...chat.input(), sessionId: childSessionId }),
+      ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+      await expect(
+        chat.host.retryMessage({ sessionId: childSessionId, messageId: childAnswer.id }),
+      ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+      await expect(
+        chat.host.editUserMessage({
+          sessionId: childSessionId,
+          messageId: childUser.id,
+          text: 'Tamper',
+        }),
+      ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+      await expect(
+        chat.host.editMessage({
+          sessionId: childSessionId,
+          messageId: childAnswer.id,
+          parts: [{ id: 'p1', expectedText: 'old', text: 'new' }],
+        }),
+      ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+      await expect(
+        chat.host.forkSession({ sessionId: childSessionId, fromMessageId: childAnswer.id }),
+      ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+      await expect(
+        chat.host.deleteTurn({ sessionId: childSessionId, turnId: childAnswer.turnId! }),
+      ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+
+      // Suspend & resume (cold coordinator) then continue the child via message_subagent: read_only must remain enforced.
+      await chat.host.suspend();
+      await chat.host.resumeSuspended();
+      steps.push(
+        [{ name: 'message_subagent', arguments: { id: childSessionId, message: 'Double check' } }],
+        [],
+        [],
+      );
+      const second = chat.completed();
+      await chat.host.submitMessage(chat.input());
+      await second;
+
+      const resumedChildRequest = chat.state.requests.at(-2)!;
+      const resumedChildTools = getCurrentTools(resumedChildRequest.messages).map((t) => t.name);
+      expect(resumedChildTools).toContain('read_file');
+      expect(resumedChildTools).not.toContain('write_file');
+    } finally {
+      await chat.close();
+    }
+  });
+
+  test('forked subagents inherit Skills and plugin workflows loaded earlier in the same parent turn', async () => {
+    const skillId = '00000000-0000-4000-8000-000000000222';
+    const steps: { name: string; arguments: JsonObject }[][] = [
+      [
+        { name: 'load_skill', arguments: { skill_id: skillId } },
+        { name: 'load_workflow', arguments: { workflow_id: 'plugin:feishu-1' } },
+      ],
+      [
+        {
+          name: 'subagent',
+          arguments: {
+            description: 'Fork with loaded guides',
+            prompt: 'Continue using the loaded guides',
+            fork: true,
+          },
+        },
+      ],
+      [],
+      [],
+    ];
+    const state = fixture();
+    scriptedToolRequests(state, steps);
+    const fixtureHost = durableHostFixture(
+      state,
+      {
+        resolve: async () => ({
+          tools: [
+            {
+              ref: { source: 'mcp' as const, serverId: 'feishu-1', rawToolName: 'read' },
+              providerName: 'mcp_feishu_read',
+              displayName: 'Read Feishu',
+              description: 'Read Feishu.',
+              inputSchema: { type: 'object', properties: {} },
+              approval: 'auto' as const,
+              effect: 'read' as const,
+              deferred: true,
+              execute: async () => ({ value: { ok: true }, artifacts: [] }),
+            },
+          ],
+          pluginGuides: [
+            {
+              pluginId: 'feishu',
+              serverId: 'feishu-1',
+              revision: 1,
+              content: 'Follow Feishu same-turn workflow.',
+            },
+          ],
+          mcpNamespaces: [{ serverId: 'feishu-1', name: 'feishu', description: 'Feishu' }],
+        }),
+      },
+      {
+        resolve: async () => ({
+          entries: [
+            {
+              id: skillId,
+              name: 'analysis',
+              description: 'Analysis checklist',
+              contentHash: 'hash-same-turn',
+              folderName: 'analysis',
+              invocation: { modelInvocable: true, userInvocable: true },
+              files: ['SKILL.md'],
+              limitations: { scripts: [], unavailableTools: [] },
+            },
+          ],
+          readInstructions: async () => 'Follow same-turn analysis checklist.',
+          readFile: async () => null,
+        }),
+      },
+      delegation,
+    );
+    const { host, harness, sessionId, agentId } = fixtureHost;
+    const completed = () => {
+      const done = deferred<void>();
+      const unsubscribe = host.subscribeSessionStatus(sessionId, () => {
+        const status = host.getSessionStatus(sessionId)?.status;
+        if (status && ['completed', 'failed', 'interrupted', 'cancelled'].includes(status)) {
+          unsubscribe();
+          done.resolve();
+        }
+      });
+      return done.promise;
+    };
+    try {
+      await host.initialize();
+      const done = completed();
+      await host.startSession({
+        sessionId,
+        agentId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Load guides then delegate' }],
+      });
+      await done;
+
+      // Request 0: parent round 1 (loads skill + workflow).
+      // Request 1: parent round 2 (calls subagent fork=true).
+      // Request 2: child round 1 (must already carry both same-turn Skill & workflow instructions!).
+      const childRequest = state.requests[2]!;
+      const childText = JSON.stringify(childRequest.messages);
+      expect(childText).toContain('Follow same-turn analysis checklist.');
+      expect(childText).toContain('Follow Feishu same-turn workflow.');
+    } finally {
+      await host.close();
+      harness.cleanup();
+    }
+  });
+
+  test('only the parent owns the public reply and background destination', async () => {
+    const chat = delegatedChat([[delegate]]);
+    const { host, harness, sessionId, background } = chat;
+    try {
+      await host.initialize();
+      const done = chat.completed();
+      await chat.start();
+      await done;
+      const rows = await harness.store.listMessages(sessionId);
+      expect(await host.subagents!.activity(sessionId)).toMatchObject([
+        { originId: rows[1]!.id, state: 'completed', hasAnswer: true },
+      ]);
+      expect(rows.map((row) => row.role)).toEqual(['user', 'assistant']);
+      expect(background.prepareSession.mock.calls).toEqual([[sessionId]]);
+      expect(background.startTurn.mock.calls.map(([input]) => input.sessionId)).toEqual([
+        sessionId,
+      ]);
+      expect(host.getSessionStatusIds()).toEqual([sessionId]);
+    } finally {
+      await chat.close();
+    }
+  });
+
+  test('uses the owning submission, projects only public results and preserves the configuration', async () => {
+    const state = fixture();
+    scriptedToolRequests(state, [
+      [
+        { name: 'subagent', arguments: { description: 'Compare notes', prompt: 'Review notes' } },
+        { name: 'subagent', arguments: { description: 'Check dates', prompt: 'Review dates' } },
+      ],
+    ]);
+    state.ports.subagent = jest.fn(async (_identity, { callId }: { callId: string }) => ({
+      id: callId,
+      parentId: lane.sessionId,
+      originId: 'answer-delegate',
+      callId,
+      description: 'Compare notes',
+      modelId: 'mock::mock' as const,
+      fork: false,
+      readOnly: false,
+      fileEntryIds: [],
+      primedTools: [],
+      inheritedFileEntryIds: [],
+      inheritedSkillIds: [],
+      inheritedWorkflowIds: [],
+      runs: [
+        {
+          originId: 'answer-delegate',
+          workspaceFolderId: null,
+          callId,
+          userId: 'user',
+          answerId: 'a',
+          prompt: 'Private prompt',
+          state: 'completed' as const,
+        },
+      ],
+      report: callId === 'call-1-0' ? 'Found notes' : 'Checked dates',
+      totalTokens: 10,
+      costs: [],
+      unpriced: false,
+      files: [],
+    }));
+    const runtime = state.create();
+    await runtime.initialize(state.database, state.ports);
+    try {
+      await runtime.ensureConversation({
+        ...seed,
+        configuration: { ...seed.configuration, subagents: true },
+      });
+      await submitAndWait(runtime, input('delegate'));
+      expect(state.ports.subagent).toHaveBeenCalledWith(
+        expect.objectContaining({ turnId: 'turn-delegate' }),
+        expect.objectContaining({ callId: 'call-1-0', taskId: expect.any(Number) }),
+        expect.objectContaining({ action: 'start', fork: false }),
+        expect.anything(),
+      );
+      expect(state.requests).toHaveLength(2);
+      expect(JSON.stringify(state.requests[1]!.messages)).toContain('Found notes');
+      expect(JSON.stringify(state.requests[1]!.messages)).toContain('Checked dates');
+      expect(JSON.stringify(state.requests[1]!.messages)).not.toContain('Private prompt');
+      expect((await runtime.configuration(lane)).subagents).toBe(true);
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  test('a child can finish after 25 tool rounds without gaining delegation tools', async () => {
+    const chat = delegatedChat([
+      [delegate],
+      ...Array.from({ length: 25 }, () => [{ name: 'read_file', arguments: {} }]),
+    ]);
+    const read = jest.fn(async () => ({ value: 'Read.', artifacts: [] }));
+    chat.ports.tools = {
+      getTools: async () => [
+        {
+          ref: { source: 'builtin', capabilityId: 'read_file' },
+          providerName: 'read_file',
+          displayName: 'Read file',
+          description: 'Read a file.',
+          inputSchema: { type: 'object', properties: {} },
+          approval: 'auto',
+          execute: read,
+        },
+      ],
+    };
+    try {
+      await chat.host.initialize();
+      const done = chat.completed();
+      await chat.start();
+      await done;
+      expect(await chat.host.subagents!.activity(chat.sessionId)).toMatchObject([
+        { state: 'completed' },
+      ]);
+      expect(read).toHaveBeenCalledTimes(25);
+      const tools = getCurrentTools(chat.state.requests[1]!.messages).map((tool) => tool.name);
+      expect(tools).toContain('read_file');
+      expect(tools.filter((name) => name.includes('subagent'))).toEqual([]);
+    } finally {
+      await chat.close();
+    }
+  });
+
+  test('restoring a legacy child clears the saved tool-round limit in Cherry and Pi', async () => {
+    const state = fixture();
+    const runtime = state.create();
+    const opened = jest.spyOn(PiDurableRuntime, 'open');
+    try {
+      await runtime.initialize(state.database, state.ports);
+      await runtime.ensureConversation(seed);
+      const engine = await opened.mock.results[0]!.value;
+      const key = lane.sessionId;
+      await engine.restoreConfiguration(
+        key,
+        { ...(await engine.configuration(key)), maxTurns: 24 },
+        { maxTurns: 24 },
+      );
+      await runtime.close();
+
+      jest.spyOn(runtime, 'unfinishedLanes').mockResolvedValueOnce([lane]);
+      await runtime.initialize(state.database, state.ports);
+      const restored = await opened.mock.results[1]!.value;
+      const conversation = (await restored.conversation(key))!;
+      expect(await restored.configuration(key)).not.toHaveProperty('maxTurns');
+      expect(
+        (await restored.snapshotDocument(AgentDoc, conversation.id))?.maxTurns,
+      ).toBeUndefined();
+    } finally {
+      opened.mockRestore();
+      await runtime.close();
+    }
+  });
+});
+
 describe('Persistent Agent facade', () => {
   test('fits model-facing tool images on recovery of a working copy created without the extension', async () => {
     const state = fixture();
@@ -1834,7 +2926,7 @@ describe('Persistent Agent facade', () => {
       };
       state.dependencies.preflightModel = async () => ({
         contextWindow: model.contextWindow,
-        maxInputTokens: 1024,
+        maxInputTokens: 1536,
         maxOutputTokens: model.maxTokens,
         inputModalities: ['text'],
         supportsTools: true,
@@ -1868,7 +2960,7 @@ describe('Persistent Agent facade', () => {
               {
                 turnId: 'past',
                 messages: [
-                  { role: 'user', parts: [{ type: 'text', text: 'Old context '.repeat(400) }] },
+                  { role: 'user', parts: [{ type: 'text', text: 'Old context '.repeat(600) }] },
                   { role: 'assistant', parts: [{ type: 'text', text: 'Previous answer' }] },
                 ],
               },
@@ -2316,7 +3408,8 @@ describe('Persistent Agent facade', () => {
           completed.resolve();
       });
       try {
-        await runtime.submit(lane, input('first'));
+        const retryInstructions = 'Check the previous receipt before sending.';
+        await runtime.submit(lane, { ...input('first'), retryInstructions });
         await entered[0].promise;
         await runtime.submit(lane, {
           ...input('waiting'),
@@ -2336,6 +3429,10 @@ describe('Persistent Agent facade', () => {
           });
         release[0].resolve();
         await entered[1].promise;
+        expect(getCurrentSystemPrompt(state.requests[0]!.messages)).toContain(retryInstructions);
+        expect(getCurrentSystemPrompt(state.requests[1]!.messages)).not.toContain(
+          retryInstructions,
+        );
         const order = [
           'first',
           ...Array.from({ length: count }, (_, index) => `guided-${index + 1}`),
@@ -2468,7 +3565,8 @@ describe('Persistent Agent facade', () => {
         completed.resolve();
     });
     try {
-      await runtime.submit(lane, input('first'));
+      const retryInstructions = 'Inspect any earlier result before acting.';
+      await runtime.submit(lane, { ...input('first'), retryInstructions });
       await entered.promise;
       await runtime.submit(lane, {
         ...input('second'),
@@ -2493,6 +3591,12 @@ describe('Persistent Agent facade', () => {
       releaseGuidedModel.resolve();
       await completed.promise;
       expect(owners).toEqual(['first', 'second:steer']);
+      for (const { messages } of state.requests) {
+        expect(getCurrentSystemPrompt(messages)).toContain(retryInstructions);
+        expect(resolveTranscriptTools(messages, 'additions').requestTools).toContainEqual(
+          expect.objectContaining({ name: 'read_file' }),
+        );
+      }
       expect(JSON.stringify(state.requests[1])).toContain('Question second');
       await observation.unsubscribe();
       await runtime.close();
@@ -3118,6 +4222,61 @@ describe('Persistent Agent facade', () => {
       expect(prompt).toContain('<current-date>');
       expect(prompt).not.toContain('<model>');
     } finally {
+      await runtime.close();
+    }
+  });
+
+  test('raw promptMode omits runtime date, model, and web sections and forwards custom instructions verbatim', async () => {
+    const state = fixture();
+    const runtime = state.create();
+    const opened = jest.spyOn(PiDurableRuntime, 'open');
+    const customLane = runtimeLane('raw-custom-session');
+    try {
+      await runtime.initialize(state.database, state.ports);
+      await runtime.ensureConversation({
+        ...seed,
+        configuration: {
+          ...seed.configuration,
+          promptMode: 'raw',
+          instructions: '',
+          webTools: {
+            modelTools: 'preferred',
+            clientSearchAvailable: false,
+            clientFetchAvailable: false,
+          },
+        },
+      });
+      await submitAndWait(runtime, input('empty-raw'));
+
+      const registry = opened.mock.calls[0]![1].registry!;
+      expect(registry.snapshot().extension('cherry.capabilities:session')?.sections ?? []).toEqual(
+        [],
+      );
+      expect(getCurrentSystemPrompt(state.requests[0]!.messages) ?? '').toBe('');
+
+      await runtime.ensureConversation({
+        ...seed,
+        lane: customLane,
+        configuration: {
+          ...seed.configuration,
+          promptMode: 'raw',
+          instructions: 'Respond concisely.',
+          webTools: {
+            modelTools: 'preferred',
+            clientSearchAvailable: false,
+            clientFetchAvailable: false,
+          },
+        },
+      });
+      await submitAndWait(runtime, input('custom-raw'), 'completed', customLane);
+
+      const customPrompt = getCurrentSystemPrompt(state.requests[1]!.messages);
+      expect(customPrompt).toBe('Respond concisely.');
+      expect(customPrompt).not.toContain('<current-date>');
+      expect(customPrompt).not.toContain('<model>');
+      expect(customPrompt).not.toContain('Live web search');
+    } finally {
+      opened.mockRestore();
       await runtime.close();
     }
   });
@@ -4022,7 +5181,18 @@ describe('Persistent Agent facade', () => {
           approval: 'auto',
           execute,
         },
-        ...createSkillTools(scope, { loadedSkillIds: [selectedSkill.id] }),
+        ...createSkillTools(scope, {
+          budget: new Map([
+            [
+              selectedSkill.id,
+              {
+                contentHash: selectedSkill.contentHash,
+                characters: [...selectedInstructions].length,
+              },
+            ],
+          ]),
+          explicitSkillIds: [selectedSkill.id],
+        }),
         {
           ref: { source: 'mcp', serverId: 'github', rawToolName: 'get_me' },
           providerName: 'mcp_github_get_me',
@@ -4597,6 +5767,7 @@ describe('Persistent Agent facade', () => {
         await submitAndWait(runtime, input('healthy'));
         await runtime.drainUsage();
         expect(delivered).toEqual(['healthy']);
+        expect(await runtime.hasPendingUsage()).toBe(true);
 
         await runtime.close();
         unreadable = false;
@@ -4605,6 +5776,7 @@ describe('Persistent Agent facade', () => {
         await runtime.drainUsage();
         await runtime.drainUsage();
         expect(delivered).toEqual(['healthy', 'unreadable']);
+        expect(await runtime.hasPendingUsage()).toBe(false);
       } finally {
         await runtime.close();
       }
@@ -5087,6 +6259,7 @@ describe('Persistent Agent facade', () => {
         const messages = state.requests.at(-1)!.messages;
         const users = messages.filter(({ role }) => role === 'user').map(({ content }) => content);
         if (next === 'retry') {
+          expect(getCurrentSystemPrompt(messages)).toContain('## Answer Retry');
           expect(users).toEqual([oldQuestion, recentQuestion, cancelledQuestion]);
         } else {
           expect(users).toEqual([
@@ -5109,6 +6282,273 @@ describe('Persistent Agent facade', () => {
       }
     },
   );
+
+  test('persists a real non-blocking background auto-compaction checkpoint after the turn settles', async () => {
+    const state = fixture();
+    let storage = state.storage;
+    state.create = () => new PiDurableAgentRuntime(state.dependencies, async () => storage);
+    const summaryStarted = deferred<void>();
+    const releaseSummary = deferred<void>();
+    const resolveModel = state.dependencies.resolveModel;
+    state.dependencies.resolveModel = async (...args) => {
+      const resolved = await resolveModel(...args);
+      return {
+        ...resolved,
+        streamFn: (currentModel, context) => {
+          const summarizing = context.messages.some((message) =>
+            JSON.stringify(message.content).includes('Write a conversation summary'),
+          );
+          if (summarizing) {
+            state.requests.push(context);
+            summaryStarted.resolve();
+            const stream = new AssistantMessageEventStream();
+            void releaseSummary.promise.then(() => {
+              const message = {
+                ...emptyAssistantMessage(currentModel),
+                content: [{ type: 'text' as const, text: 'Background summary text' }],
+                stopReason: 'stop' as const,
+                usage: {
+                  ...emptyAssistantMessage(currentModel).usage,
+                  input: 100,
+                  output: 10,
+                  totalTokens: 110,
+                },
+              };
+              stream.push({ type: 'start', partial: message });
+              stream.push({ type: 'done', reason: 'stop', message });
+            });
+            return stream;
+          }
+          const stream = new AssistantMessageEventStream();
+          state.requests.push(context);
+          // Preflight window is 32768/28672: keepRecent=5120, background=16384, blocking=20480.
+          // Turn 1 reports 11000 input + Turn 2 adds ~6000 tokens = ~17500 (non-blocking background).
+          const inputTokens = context.messages.length > 1 ? 17_500 : 11_000;
+          const message = {
+            ...emptyAssistantMessage(currentModel),
+            content: [{ type: 'text' as const, text: `Reply ${state.requests.length}` }],
+            stopReason: 'stop' as const,
+            usage: {
+              ...emptyAssistantMessage(currentModel).usage,
+              input: inputTokens,
+              output: 10,
+              totalTokens: inputTokens + 10,
+            },
+          };
+          queueMicrotask(() => {
+            stream.push({ type: 'start', partial: message });
+            stream.push({ type: 'done', reason: 'stop', message });
+          });
+          return stream;
+        },
+      };
+    };
+    const { host, harness, agentId, ports } = durableHostFixture(state, {
+      resolve: async () => ({ tools: [], pluginGuides: [] }),
+    });
+    const { store } = harness;
+    const { id: sessionId } = await harness.createEmptySession({ agentId });
+    const finalized = new Map<string, (status: string) => void>();
+    const contextStatuses: (string | null)[] = [];
+    const whenFinalized = (id: string) => {
+      const result = deferred<string>();
+      finalized.set(id, result.resolve);
+      return result.promise;
+    };
+    let observation: Awaited<ReturnType<DurableAgentHost['observeSession']>> | undefined;
+    try {
+      await host.initialize();
+      observation = await host.observeSession(sessionId, (event) => {
+        if (event.type === 'message.finalized')
+          finalized.get(event.message.id)?.(event.message.status);
+        if (event.type === 'context.updated') contextStatuses.push(event.status);
+      });
+      const firstId = uuid();
+      const firstDone = whenFinalized(firstId);
+      await host.submitMessage({
+        sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: firstId,
+        parts: [{ type: 'text', text: 'Earlier topic to summarize' }],
+      });
+      await expect(firstDone).resolves.toBe('success');
+
+      const secondId = uuid();
+      const secondDone = whenFinalized(secondId);
+      await host.submitMessage({
+        sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: secondId,
+        parts: [{ type: 'text', text: 'recent material '.repeat(1_500) }],
+      });
+      await expect(secondDone).resolves.toBe('success');
+      await summaryStarted.promise;
+      expect(contextStatuses).not.toContain('compacting');
+      await expect(store.getLatestContextCheckpoint(sessionId)).resolves.toBeNull();
+
+      releaseSummary.resolve();
+      const deadline = Date.now() + 3_000;
+      let saved = await store.getLatestContextCheckpoint(sessionId);
+      while (!saved && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        saved = await store.getLatestContextCheckpoint(sessionId);
+      }
+      expect(saved).not.toBeNull();
+      expect(saved?.assistantMessageId).toBe(secondId);
+      expect(JSON.stringify(saved?.checkpoint)).toContain('Background summary text');
+      expect(contextStatuses).not.toContain('compacting');
+
+      // Rebuild the working copy from the persisted background compaction checkpoint and send
+      // another turn: pre-compaction assistant usage must be zeroed so Pi does not redundantly
+      // re-compact immediately on restore.
+      const requestsBeforeRestore = state.requests.length;
+      jest.spyOn(ports.durableStorage!, 'discard').mockImplementation(() => {
+        storage = new ReopenableMemoryStorage();
+      });
+      await host.clearWorkingStorage();
+      const thirdId = uuid();
+      const thirdDone = whenFinalized(thirdId);
+      await host.submitMessage({
+        sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: thirdId,
+        parts: [{ type: 'text', text: 'Follow-up after restore' }],
+      });
+      await expect(thirdDone).resolves.toBe('success');
+      const postRestoreRequests = state.requests.slice(requestsBeforeRestore);
+      expect(
+        postRestoreRequests.some((req) =>
+          req.messages.some((message) =>
+            JSON.stringify(message.content).includes('Write a conversation summary'),
+          ),
+        ),
+      ).toBe(false);
+      expect(JSON.stringify(postRestoreRequests.at(-1)?.messages)).toContain(
+        'Background summary text',
+      );
+      expect(JSON.stringify(postRestoreRequests.at(-1)?.messages)).toContain(
+        'Follow-up after restore',
+      );
+    } finally {
+      releaseSummary.resolve();
+      observation?.unsubscribe();
+      await host.close();
+      harness.cleanup();
+    }
+  });
+
+  test('exports a bounded checkpoint for a settled unanswered turn without leaking a later turn', async () => {
+    const state = fixture();
+    const cancelledQuestion = 'Question to cancel';
+    const started = deferred<void>();
+    let held = false;
+    const resolveModel = state.dependencies.resolveModel;
+    state.dependencies.resolveModel = async (...args) => {
+      const resolved = await resolveModel(...args);
+      return {
+        ...resolved,
+        streamFn: (model, context, options) => {
+          const lastUser = context.messages.findLast(({ role }) => role === 'user');
+          if (!held && lastUser?.content === cancelledQuestion) {
+            held = true;
+            state.requests.push(context);
+            const stream = new AssistantMessageEventStream();
+            options?.signal?.addEventListener(
+              'abort',
+              () => {
+                stream.push({
+                  type: 'error',
+                  reason: 'aborted',
+                  error: { ...emptyAssistantMessage(wire), stopReason: 'aborted' },
+                });
+              },
+              { once: true },
+            );
+            started.resolve();
+            return stream;
+          }
+          return resolved.streamFn(model, context, options);
+        },
+      };
+    };
+    const { host, runtime, harness, agentId } = durableHostFixture(state, {
+      resolve: async () => ({ tools: [], pluginGuides: [] }),
+    });
+    const { id: sessionId } = await harness.createEmptySession({ agentId });
+    const target = runtimeLane(sessionId);
+    const finalized = new Map<string, (status: string) => void>();
+    const whenFinalized = (id: string) => {
+      const result = deferred<string>();
+      finalized.set(id, result.resolve);
+      return result.promise;
+    };
+    let observation: Awaited<ReturnType<DurableAgentHost['observeSession']>> | undefined;
+    try {
+      await host.initialize();
+      observation = await host.observeSession(sessionId, (event) => {
+        if (event.type === 'message.finalized')
+          finalized.get(event.message.id)?.(event.message.status);
+      });
+      for (const question of ['Old prefix question', 'recent material '.repeat(2_000)]) {
+        const id = uuid();
+        const done = whenFinalized(id);
+        await host.submitMessage({
+          sessionId,
+          userMessageId: uuid(),
+          assistantMessageId: id,
+          parts: [{ type: 'text', text: question }],
+        });
+        await expect(done).resolves.toBe('success');
+      }
+      const latestBefore = (await runtime.history(target, { limit: 1 })).turns[0]!;
+      await expect(
+        host.compactContext({ sessionId, messageId: latestBefore.assistantMessageId }),
+      ).resolves.toBe('compacted');
+
+      const cancelledId = uuid();
+      const cancelledDone = whenFinalized(cancelledId);
+      const submission = await host.submitMessage({
+        sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: cancelledId,
+        parts: [{ type: 'text', text: cancelledQuestion }],
+      });
+      await started.promise;
+      await host.cancelTurn({ sessionId, turnId: submission.turnId });
+      await expect(cancelledDone).resolves.toBe('cancelled');
+      const cancelledTurn = (await runtime.message(target, cancelledId))!.turn;
+
+      const laterId = uuid();
+      const laterDone = whenFinalized(laterId);
+      await host.submitMessage({
+        sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: laterId,
+        parts: [{ type: 'text', text: 'Later turn that must not leak' }],
+      });
+      await expect(laterDone).resolves.toBe('success');
+
+      await expect(runtime.exportTurn(target, cancelledTurn.identity.requestId)).resolves.toEqual({
+        contextCheckpoint: null,
+      });
+      await expect(
+        runtime.exportTurn(target, cancelledTurn.identity.requestId, { currentContext: true }),
+      ).resolves.toEqual({ contextCheckpoint: null });
+      const bounded = await runtime.exportTurn(target, cancelledTurn.identity.requestId, {
+        includeUnanswered: true,
+      });
+      expect(bounded.contextCheckpoint).not.toBeNull();
+      expect(bounded.contextCheckpoint?.anchorTurnId).toBe(cancelledTurn.identity.turnId);
+      expect(JSON.stringify(bounded.contextCheckpoint?.payload)).toContain(cancelledQuestion);
+      expect(JSON.stringify(bounded.contextCheckpoint?.payload)).not.toContain(
+        'Later turn that must not leak',
+      );
+    } finally {
+      observation?.unsubscribe();
+      await host.close();
+      harness.cleanup();
+    }
+  });
 
   test('reopens an existing working copy and continues without replaying tools', async () => {
     const fixtureState = fixture();
@@ -6376,6 +7816,39 @@ describe('Native web tools', () => {
       }
     },
   );
+
+  test('routes provider-native web search in raw promptMode without external functions or web prompt text', async () => {
+    const response = sse([...item(0, answer), completed]);
+    const state = nativeFixture([response]);
+    const runtime = state.create();
+    await runtime.initialize(state.database, state.ports);
+    const pureLane = runtimeLane('pure-session');
+    try {
+      await runtime.ensureConversation({
+        ...seed,
+        lane: pureLane,
+        configuration: {
+          ...configuration,
+          promptMode: 'raw',
+          instructions: '',
+          tools: [],
+          webTools: {
+            modelTools: 'fallback',
+            clientSearchAvailable: false,
+            clientFetchAvailable: false,
+          },
+        },
+      });
+      await submitAndWait(runtime, input('pure'), 'completed', pureLane);
+
+      const [pure] = state.payloads;
+      expect(pure!.tools).toEqual([expect.objectContaining({ type: 'web_search' })]);
+      expect(pure!.instructions ?? '').toBe('');
+      expect((await runtime.message(pureLane, 'answer-pure'))?.turn.status).toBe('completed');
+    } finally {
+      await runtime.close();
+    }
+  });
 
   test.each([
     ['deepseek-chat', 'openai-completions', streamCompletions],

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 const patch = readFileSync(
-  `${process.cwd()}/patches/react-native-enriched-markdown@1.1.1.patch`,
+  `${process.cwd()}/patches/react-native-enriched-markdown@1.2.0.patch`,
   'utf8',
 );
 
@@ -101,65 +101,15 @@ describe('native Markdown Android text selection patch', () => {
 
 // Native-source patch guards; rendering and gestures still need device acceptance.
 describe('native Markdown code-block menu patch', () => {
-  test('cancels ancestor recognizers before either code target presents its menu', () => {
+  test('cancels ancestor recognizers before presenting the code menu', () => {
     const codeBlockPatch = patch
       .split(
         '+++ b/android/src/main/java/com/swmansion/enriched/markdown/segments/CodeBlockContainerView.kt',
       )[1]
       ?.split('diff --git ')[0];
     expect(codeBlockPatch).toMatch(
-      /\+    if \(!dynamicProps\.enableBlockContextMenu \|\| pending \|\| codeBlockStyle\.externalControls\) return false\n(?:\+[^\n]*\n)*\+    anchor\.parent\?\.requestDisallowInterceptTouchEvent\(true\)\n     ContextMenuPopup\.show\(anchor, this\)/,
+      / if \(!dynamicProps\.enableBlockContextMenu \|\| pending\) return false\n\+    anchor\.parent\?\.requestDisallowInterceptTouchEvent\(true\)\n     ContextMenuPopup\.show\(anchor, this\)/,
     );
-  });
-});
-
-describe('standalone code-block controls patch', () => {
-  test('removes the native header from both platforms without changing code extent', () => {
-    expect(patch).toContain(
-      '+    copyButton.visibility = if (codeBlockStyle.externalControls) View.GONE else View.VISIBLE',
-    );
-    expect(patch).toContain('+      if (style.externalControls) return 0');
-    expect(patch).toContain('+    _copyButton.hidden = [config codeBlockExternalControls];');
-    expect(patch).toContain(
-      '+  return [_config codeBlockExternalControls] ? 0 : [self contentInset] + _headerLabelLineHeight;',
-    );
-    expect(patch).toContain('+  CGFloat headerH = [config codeBlockExternalControls]');
-  });
-
-  test('disables native menu and accessibility copy actions when the caller owns copying', () => {
-    expect(patch).toContain(
-      '+    if (!dynamicProps.enableBlockContextMenu || pending || codeBlockStyle.externalControls) return false',
-    );
-    expect(patch).toContain(
-      '+  if (!self.dynamicProps.enableBlockContextMenu || _pending || [_config codeBlockExternalControls]) {',
-    );
-    expect(patch).toContain(
-      '+  if (_pending || [_config codeBlockExternalControls] || self.dynamicProps.menuCopyLabel.length == 0) {',
-    );
-  });
-
-  // A backing store the size of the whole code is dropped by Core Animation once it is too
-  // large, so complete tool output would render blank.
-  test('draws iOS code text only around the visible scroll window', () => {
-    expect(patch).toContain('+@interface ENRMCodeBlockCanvasView : UIView');
-    expect(patch).toContain('+  [self.owner drawCodeInRect:rect canvasOrigin:self.frame.origin];');
-    expect(patch).toContain('+  _scrollView.delegate = self;');
-    expect(patch).toContain('+  _codeContentView.visibleRect = scrollView.bounds;');
-    expect(patch).toContain('+  [self drawCodeInRect:rect canvasOrigin:CGPointZero];');
-  });
-
-  // Android compiles generated Props with RN_SERIALIZABLE_STATE, so a field serialized by
-  // another struct's toDynamic breaks the native build.
-  test('serializes the generated prop only from code-block structs', () => {
-    const hunks = patch
-      .split(/^(?=@@ )/m)
-      .filter((hunk) => hunk.includes('+    result["externalControls"] = externalControls;'));
-    expect(hunks).toHaveLength(4);
-    for (const hunk of hunks) {
-      expect(hunk.split('\n')[0]).toMatch(
-        / struct EnrichedMarkdown(?:Text)?MarkdownStyleCodeBlockStruct \{$/,
-      );
-    }
   });
 });
 
@@ -175,9 +125,24 @@ describe('native Markdown table interaction patch', () => {
     );
   });
 
-  test('preserves the upstream iOS table copy menu and restricts link gestures to links', () => {
+  test('preserves the upstream iOS table copy menu and restricts gestures without duplicate delegates', () => {
+    const grid = readFileSync(
+      'node_modules/react-native-enriched-markdown/ios/segments/ENRMTableIOSGridView.m',
+      'utf8',
+    );
     expect(patch).not.toContain('-  [_gridContainer addInteraction:contextMenu];');
-    expect(patch).toContain('+  return [self linkURLAtPoint:[touch locationInView:self]] != nil;');
+    expect(
+      grid.match(/@interface ENRMTableIOSGridView \(\) <UIGestureRecognizerDelegate>/g),
+    ).toHaveLength(1);
+    expect(
+      grid.match(
+        /- \(BOOL\)gestureRecognizer:\(UIGestureRecognizer \*\)gestureRecognizer shouldReceiveTouch:\(UITouch \*\)touch/g,
+      ),
+    ).toHaveLength(1);
+    expect(grid).not.toContain('linkURLAtPoint:');
+    expect(grid).toContain('return [self itemAtPoint:point] != nil;');
+    expect(grid).toContain('NSString *url = [self linkAtPoint:point].url;');
+    expect(grid).toContain('return !(self.hasLinkContextMenu && self.hasLinkContextMenu(url));');
   });
 
   test('adds Android copy actions for the pressed cell and its row', () => {
@@ -303,28 +268,15 @@ describe('Markdown table copy menu labels', () => {
     },
   );
 
-  test.each([
-    'ios/generated/ReactCodegen/EnrichedMarkdownTextSpec',
-    'android/generated/jni/react/renderer/components/EnrichedMarkdownTextSpec',
-  ])('bridges both renderer configs and keeps the editor config separate in %s', (directory) => {
-    const props = readFileSync(root + '/' + directory + '/Props.h', 'utf8');
-    for (const component of ['EnrichedMarkdown', 'EnrichedMarkdownText']) {
-      const config = props
-        .split('struct ' + component + 'SelectionMenuConfigStruct {')[1]
-        ?.split('static inline std::string toString')[0];
-      for (const label of ['copyCellLabel', 'copyRowLabel']) {
-        expect(config).toContain('std::string ' + label + '{};');
-        expect(config).toContain('result["' + label + '"] = ' + label + ';');
-        expect(config).toContain(
-          'fromRawValue(context, tmp_' + label + '->second, result.' + label + ');',
-        );
-      }
+  test('keeps table copy labels out of the text-input native spec', () => {
+    for (const file of [
+      'src/EnrichedMarkdownTextInputNativeComponent.ts',
+      'lib/module/EnrichedMarkdownTextInputNativeComponent.ts',
+      'lib/typescript/src/EnrichedMarkdownTextInputNativeComponent.d.ts',
+    ]) {
+      const source = readFileSync(root + '/' + file, 'utf8');
+      expect(source).not.toMatch(/copy(?:Cell|Row)Label/);
     }
-    const editor = props
-      .split('struct EnrichedMarkdownTextInputSelectionMenuConfigStruct {')[1]
-      ?.split('static inline std::string toString')[0];
-    expect(editor).toBeDefined();
-    expect(editor).not.toMatch(/copy(?:Cell|Row)Label/);
   });
 
   test('passes the product translations into the shared renderer', () => {
@@ -346,67 +298,6 @@ describe('Markdown table copy menu labels', () => {
   });
 });
 
-describe('native Markdown code-block height patch', () => {
-  test('caps both iOS measurement paths at 192 points', () => {
-    expect(patch).toContain('+static const CGFloat kENRMCodeBlockMaxHeight = 192;');
-    expect(patch).toContain(
-      '+  return MIN(_codeSize.height + inset * 2 + [self headerHeight], kENRMCodeBlockMaxHeight);',
-    );
-    expect(patch).toContain(
-      '+  return MIN(codeHeight + inset * 2 + headerH, kENRMCodeBlockMaxHeight);',
-    );
-  });
-
-  test('preserves the full iOS code extent inside the capped scroll viewport', () => {
-    expect(patch).toContain(
-      '+  CGFloat contentHeight = MAX(_codeSize.height + inset * 2 - borderW, frame.size.height);',
-    );
-    expect(patch).toContain(
-      '+  _scrollView.contentSize = CGSizeMake(contentWidth, contentHeight);',
-    );
-    expect(patch).toContain(
-      '+  _scrollView.scrollEnabled = contentWidth > frame.size.width || contentHeight > frame.size.height;',
-    );
-  });
-
-  test('caps Android layout and shadow measurement with the same density-aware limit', () => {
-    expect(patch).toContain('+    private const val MAX_HEIGHT_DP = 192f');
-    expect(patch).toContain(
-      '+      (MAX_HEIGHT_DP * context.resources.displayMetrics.density).toInt()',
-    );
-    expect(patch).toContain(
-      '+      MeasureSpec.makeMeasureSpec((maxHeight - headerH).coerceAtLeast(0), MeasureSpec.AT_MOST),',
-    );
-    expect(patch).toContain(
-      '+    setMeasuredDimension(measuredWidth, (headerH + verticalScrollView.measuredHeight).coerceAtMost(maxHeight))',
-    );
-    expect(patch).toContain(
-      '+      return (layout.height.toFloat() + inset * 2 + headerH).coerceAtMost(maxHeightPx(context).toFloat())',
-    );
-  });
-
-  test('nests Android horizontal code scrolling inside a vertical native viewport', () => {
-    expect(patch).toContain('+    object : ScrollView(context) {');
-    expect(patch).toContain(
-      '+      addView(scrollView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))',
-    );
-    expect(patch).toContain('+          parent?.requestDisallowInterceptTouchEvent(true)');
-    expect(patch).toContain('+          parent?.requestDisallowInterceptTouchEvent(false)');
-  });
-});
-
-describe('native Markdown code-block divider patch', () => {
-  test('keeps the iOS divider above the code viewport', () => {
-    expect(patch).toContain(
-      '+    CGRect dividerRect = CGRectMake(borderWidth, headerH - 1, self.bounds.size.width - borderWidth * 2, 1);',
-    );
-  });
-
-  test('keeps the full Android divider stroke above the code viewport', () => {
-    expect(patch).toContain('+    val y = headerH - dividerPaint.strokeWidth / 2f');
-  });
-});
-
 describe('native Markdown streaming work patch', () => {
   const streamingPatch = patch
     .split('+++ b/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdown.kt')[1]
@@ -417,47 +308,84 @@ describe('native Markdown streaming work patch', () => {
     expect(streamingPatch).toContain('+      renderRequested = true');
     expect(streamingPatch).toContain('+      return');
     expect(streamingPatch).toContain('+          if (renderRequested) scheduleRender()');
-    expect(streamingPatch).toContain('+    disposed = true');
+    expect(streamingPatch).toContain('+    renderRequested = false');
   });
 
   test('releases the render slot when the worker throws an Error', () => {
     expect(streamingPatch).not.toMatch(/^[ +]\s+\} catch \(e: Exception\) \{$/m);
     expect(streamingPatch).toMatch(
-      /\+ {6}\} catch \(e: Throwable\) \{\n(?:\+[^\n]*\n)*?\+ {6}\}\n[ +]\n(?:-[^\n]*\n)*\+ {6}mainHandler\.post \{\n\+ {8}renderInFlight = false\n/,
+      /\+ {6}\} catch \(e: Throwable\) \{\n(?:\+[^\n]*\n)*?\+ {6}\}\n[ +]\n\+ {6}mainHandler\.post \{\n\+ {8}renderInFlight = false\n/,
     );
   });
 
   test('allows repaired suffix changes within the native view generation', () => {
-    expect(streamingPatch).toContain('+            isStreaming && streamingAnimation &&');
+    expect(streamingPatch).toContain('+            job.isStreaming && streamingAnimation &&');
     expect(streamingPatch).not.toContain('currentMarkdown.startsWith(markdown)');
     expect(streamingPatch).toContain(
-      '+          if (generation == streamingGeneration && (renderId == currentRenderId || compatibleStream)) {',
+      '+          if (job.generation == streamingGeneration && (renderId == currentRenderId || compatibleStream)) {',
     );
-    expect(streamingPatch).toContain('+    val flags = md4cFlags');
+    expect(streamingPatch).toContain('+    val flags: Md4cFlags,');
   });
 
   test('schedules and remeasures status-only finalization while invalidating old jobs', () => {
     expect(streamingPatch).toContain('+      streamingGeneration++');
-    expect(streamingPatch).toContain('+      dirtyFlags += DirtyFlag.FORCE_HEIGHT');
-    expect(streamingPatch).toContain('+      renderPending = true');
-    expect(streamingPatch).toContain('+    val generation = streamingGeneration');
-    expect(streamingPatch).toContain('+    if (forceHeight) {');
+    expect(streamingPatch).toContain('dirtyFlags += DirtyFlag.FORCE_HEIGHT');
+    expect(streamingPatch).toContain('renderPending = true');
+    expect(streamingPatch).toContain('+    val generation: Long,');
+    expect(streamingPatch).toContain('+    if (forceHeight && !forcedHeight) {');
     expect(streamingPatch).toContain('+      MeasurementStore.invalidate(id)');
+    expect(streamingPatch).toContain('+      requestFabricHeightRecalculation()');
     expect(streamingPatch).toContain(
-      '+        state.putInt("forceHeightRecalculationCounter", ++forceHeightRecalculationCounter)',
+      '+    state.putInt("forceHeightRecalculationCounter", ++forceHeightRecalculationCounter)',
     );
-    expect(streamingPatch).toContain('+        wrapper.updateState(state)');
+    expect(streamingPatch).toContain('+    wrapper.updateState(state)');
   });
 
-  test('limits animation without disabling native streaming parsing', () => {
-    expect(streamingPatch).toContain(
-      '+    private const val MAX_ANIMATED_CONTENT_LENGTH = 64 * 1024',
+  test('invalidates in-flight streaming jobs and recreates StyleConfig when dynamic style maps change', () => {
+    const view = readFileSync(
+      'node_modules/react-native-enriched-markdown/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdown.kt',
+      'utf8',
     );
-    expect(streamingPatch).toContain(
-      '+    get() = streamingAnimation && currentMarkdown.length <= MAX_ANIMATED_CONTENT_LENGTH',
+    for (const setter of ['setImageRequestHeaders', 'setImageSources', 'setLinkPillContent']) {
+      const body = view.split(`fun ${setter}(`)[1]?.split('\n  fun ')[0];
+      expect(body).toContain('streamingGeneration++');
+      expect(body).toContain('recreateStyleConfig()');
+      expect(body).not.toMatch(
+        /markdownStyle\?\.(?:imageRequestHeaders|imageSourceOverrides|linkPillContent)\s*=/,
+      );
+    }
+    expect(view).toContain('imageRequestHeaders == job.imageRequestHeaders');
+    expect(view).toContain('imageSourceOverrides == job.imageSources');
+    expect(view).toContain('linkPillContent == job.linkPillContent');
+  });
+
+  const root = 'node_modules/react-native-enriched-markdown';
+  const ios = readFileSync(root + '/ios/EnrichedMarkdown.mm', 'utf8');
+  const android = readFileSync(
+    root + '/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdown.kt',
+    'utf8',
+  );
+
+  test('keeps streaming filters without fading readable text, rows or whole blocks back in', () => {
+    expect(ios).toContain('ENRMRenderableMarkdownForStreaming');
+    expect(android).toContain('StreamingMarkdownFilter.renderableMarkdownForStreaming');
+    for (const source of [ios, android]) {
+      expect(source).not.toMatch(/TailFadeInAnimator|animateNewRows|view\.alpha = 0/);
+    }
+  });
+
+  test('iOS coalesces only text changes and drains the newest input even on a parse failure', () => {
+    expect(ios).toContain('_streamRenderInFlight && !(_dirtyFlags & ENRMDirtyRender)');
+    expect(ios).toContain('if (renderedSegments)');
+    expect(ios).toContain('[self renderMarkdownContent:self->_cachedMarkdown]');
+    expect(ios).toMatch(/\[_renderCoordinator invalidate\];\s+_streamRenderInFlight = NO;/);
+  });
+
+  test('Android distinguishes failed rendering from an intentional empty document', () => {
+    expect(android).toContain('if (renderableMarkdown.isEmpty())');
+    expect(android).toContain(
+      'renderedSegments?.let { applyRenderedSegments(it, hasPendingCodeBlock, renderId) }',
     );
-    expect(streamingPatch).toContain('+    if (!shouldAnimateStreaming) return');
-    expect(streamingPatch).not.toContain('+    streamingAnimation = false');
   });
 });
 
@@ -466,18 +394,23 @@ test('ships Android split measurement with the same text layout inputs as the re
     'node_modules/react-native-enriched-markdown/android/src/main/java/com/swmansion/enriched/markdown';
   const paint = readFileSync(`${androidRoot}/utils/text/extensions/TextPaintExtensions.kt`, 'utf8');
   const setup = readFileSync(`${androidRoot}/utils/text/view/TextViewSetup.kt`, 'utf8');
+  const measurer = readFileSync(`${androidRoot}/segments/SegmentHeightMeasurer.kt`, 'utf8');
   const measurement = readFileSync(`${androidRoot}/MeasurementStore.kt`, 'utf8');
   const view = readFileSync(`${androidRoot}/EnrichedMarkdown.kt`, 'utf8');
 
   expect(paint).toContain('typefaceCache = ConcurrentHashMap<String, Typeface>()');
   expect(paint).toContain('fontWeightCache = ConcurrentHashMap<String, Int>()');
   expect(setup).toContain('internal fun wrapInsertionOrderedSpannable(');
+  expect(measurer).toContain('val wrappedText = wrapInsertionOrderedSpannable(text)');
+  expect(measurer).toContain('density = context.resources.displayMetrics.density');
   expect(measurement).toContain('val paint =\n      TextPaint(Paint.ANTI_ALIAS_FLAG)');
   expect(measurement).not.toMatch(/private val measure(?:Paint|Renderer)/);
-  expect(measurement).toContain('val wrappedText = wrapInsertionOrderedSpannable(text)');
-  expect(measurement).toContain('style.paragraphStyle.fontSize, widthPx, id)');
+  expect(measurement).toContain('wrapInsertionOrderedSpannable(text ?: "")');
+  expect(measurement).toContain('style.paragraphStyle.fontSize,');
   expect(measurement).toContain('private data class SplitHeightOverride(');
-  expect(view).toContain('syncRenderedHeightWithFabric(alreadyForcingHeight = forceHeight');
+  expect(view).toContain(
+    'syncRenderedHeightWithFabric(alreadyForcingHeight = forcedHeight || forceHeight, postStateUpdate = false)',
+  );
   expect(view).toContain(
     'syncRenderedHeightWithFabric(alreadyForcingHeight = false, postStateUpdate = true)',
   );
@@ -490,11 +423,43 @@ test('ships Android split measurement with the same text layout inputs as the re
   );
 });
 
-test('ships the Android rich-text clipboard fallback in the selected-text copy action', () => {
-  const selection = readFileSync(
-    'node_modules/react-native-enriched-markdown/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/SelectionActionMode.kt',
+test('ships the Android rich-text clipboard fallback without falling back to TextView after failure', () => {
+  const androidRoot =
+    'node_modules/react-native-enriched-markdown/android/src/main/java/com/swmansion/enriched/markdown';
+  const selection = readFileSync(`${androidRoot}/utils/text/view/SelectionActionMode.kt`, 'utf8');
+  const textView = readFileSync(
+    `${androidRoot}/accessibility/AccessibleMarkdownTextView.kt`,
     'utf8',
   );
-  expect(selection).toContain('if (textView.copyWithHTML())');
-  expect(selection).toContain('return copySelection(plainText, html, clipboard::setPrimaryClip)');
+
+  expect(selection).toContain('SelectionCopyFormat.PLAIN -> copyWithHTML(start, end)');
+  expect(selection).toContain('if (copySelection(plainText, html, clipboard::setPrimaryClip))');
+  expect(selection).toContain('error is RuntimeException');
+  expect(selection).toContain('notifyClipboardWriteFailed()');
+  expect(selection).toContain('return SelectionCopyResult.Failed');
+
+  const menuItem = textView
+    .split('override fun onTextContextMenuItem(id: Int): Boolean {')[1]
+    ?.split('override fun setText(')[0];
+  expect(menuItem).toContain(
+    'when (copySelectionResult(SelectionCopyFormat.PLAIN, onSelectionCopyCallback))',
+  );
+  expect(menuItem).toContain('SelectionCopyResult.Failed -> true');
+  expect(menuItem).toContain('SelectionCopyResult.Empty -> super.onTextContextMenuItem(id)');
+});
+
+test('marks Android BlockSlotLayer as BOX_NONE so RNGH gestures cancel text touches underneath', () => {
+  const blockSlotLayer = readFileSync(
+    'node_modules/react-native-enriched-markdown/android/src/main/java/com/swmansion/enriched/markdown/slots/BlockSlotLayer.kt',
+    'utf8',
+  );
+
+  expect(blockSlotLayer).toContain('import com.facebook.react.uimanager.PointerEvents');
+  expect(blockSlotLayer).toContain('import com.facebook.react.uimanager.ReactPointerEventsView');
+  expect(blockSlotLayer).toMatch(
+    /class BlockSlotLayer[\s\S]*?\)\s*:\s*ViewGroup\(context\),\s*\n\s*ReactPointerEventsView\s*\{/,
+  );
+  expect(blockSlotLayer).toContain(
+    'override val pointerEvents: PointerEvents = PointerEvents.BOX_NONE',
+  );
 });

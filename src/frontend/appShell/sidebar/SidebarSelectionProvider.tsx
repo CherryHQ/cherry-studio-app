@@ -1,5 +1,5 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
-import { duration, easing } from '@cherrystudio/ui/motion';
+import { useSelectionProgress } from '@cherrystudio/ui/motion';
 import {
   createContext,
   type PropsWithChildren,
@@ -11,18 +11,13 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  cancelAnimation,
-  ReduceMotion,
-  type SharedValue,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
+import type { SharedValue } from 'react-native-reanimated';
 
-import type {
-  ConversationRef,
-  ConversationSource,
-  ConversationSummary,
+import {
+  type ConversationRef,
+  type ConversationSource,
+  type ConversationSummary,
+  isReplyingListStatus,
 } from '@/frontend/appShell/conversation';
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import { areAllSelected, toggleSelection } from '@/frontend/components/Selection';
@@ -50,6 +45,22 @@ type SidebarSelection = SelectionStore & {
 
 const SidebarSelectionContext = createContext<SidebarSelection | null>(null);
 
+function SidebarSelectionPresenceObserver({
+  store,
+  isSelecting,
+}: {
+  store: SelectionStore;
+  isSelecting: boolean;
+}) {
+  const isVisible = useSidebarPresence() !== 'closed';
+  useEffect(() => {
+    if (!isVisible) store.exit();
+  }, [isVisible, store]);
+  // A permanent sidebar stays mounted under routes the chat pushes, which keep back for themselves.
+  useFocusedBackPress(() => store.exit(), isVisible && isSelecting);
+  return null;
+}
+
 export function SidebarSelectionProvider({
   children,
   scope,
@@ -58,49 +69,68 @@ export function SidebarSelectionProvider({
   const { t } = useTranslation();
   const { alert } = useAlert();
   const { toast } = useToast();
-  const isVisible = useSidebarPresence() !== 'closed';
   const isSelecting = useSelectionSnapshot(store, (state) => state.isSelecting);
-  const progress = useSharedValue(0);
-
-  useEffect(() => {
-    progress.set(
-      withTiming(isSelecting ? 1 : 0, {
-        duration: duration.fast,
-        easing: easing.settle,
-        reduceMotion: ReduceMotion.System,
-      }),
-    );
-    return () => cancelAnimation(progress);
-  }, [isSelecting, progress]);
+  const progress = useSelectionProgress(isSelecting);
 
   // Hiding the sidebar and a different catalog end the selection, not admitted deletions.
   useEffect(() => {
     store.exit();
   }, [scope, store]);
-  useEffect(() => {
-    if (!isVisible) store.exit();
-  }, [isVisible, store]);
-  // A permanent sidebar stays mounted under routes the chat pushes, which keep back for themselves.
-  useFocusedBackPress(() => store.exit(), isVisible && isSelecting);
 
   const requestDelete = useCallback(() => {
     const state = store.getSnapshot();
     const entries = store.selectedEntries();
     if (!state.isSelecting || state.isDeleting || !entries.length) return;
+    const hasReplyingLocal = () =>
+      entries.some(
+        (entry) =>
+          entry.ref.source.kind === 'local' &&
+          isReplyingListStatus(
+            entry.source.catalog.previewSession?.(entry.ref).status?.getSnapshot(),
+          ),
+      );
+    if (hasReplyingLocal()) {
+      toast.show({
+        label: t('session.selection.deleteBlockedWhileRunning'),
+        variant: 'warning',
+      });
+      return;
+    }
     const selection = store.generation();
+    const isLocalOnly = entries.every((entry) => entry.ref.source.kind === 'local');
     alert.confirm({
       title: t('session.selection.deleteTitle', { count: entries.length }),
-      description: t('session.selection.deleteMessage'),
+      description: t(
+        isLocalOnly ? 'session.selection.trashMessage' : 'session.selection.deleteMessage',
+      ),
       confirmLabel: t('common.delete'),
       role: 'destructive',
       onConfirm: () => {
         if (selection !== store.generation() || store.getSnapshot().isDeleting) return;
+        if (hasReplyingLocal()) {
+          toast.show({
+            label: t('session.selection.deleteBlockedWhileRunning'),
+            variant: 'warning',
+          });
+          return;
+        }
         store.beginDeletion();
         void (async () => {
           const failed = new Map<string, SelectionEntry>();
+          let blockedCount = 0;
           // Local session deletion cancels active turns and writes SQLite; keep admissions serial.
           for (const entry of entries) {
             try {
+              if (
+                entry.ref.source.kind === 'local' &&
+                isReplyingListStatus(
+                  entry.source.catalog.previewSession?.(entry.ref).status?.getSnapshot(),
+                )
+              ) {
+                blockedCount += 1;
+                failed.set(entry.key, entry);
+                continue;
+              }
               const remove = entry.source.catalog.previewSession?.(entry.ref).remove;
               if (
                 entry.source.state.getSnapshot().availability.state !== 'enabled' ||
@@ -125,7 +155,12 @@ export function SidebarSelectionProvider({
           store.finishDeletion(selection, failed);
           toast.show(
             failed.size
-              ? { label: t('session.selection.deleteFailed'), variant: 'danger' }
+              ? blockedCount > 0 && blockedCount === failed.size
+                ? {
+                    label: t('session.selection.deleteBlockedWhileRunning'),
+                    variant: 'warning',
+                  }
+                : { label: t('session.selection.deleteFailed'), variant: 'danger' }
               : {
                   label: t('session.selection.deleted', { count: entries.length }),
                   variant: 'success',
@@ -140,7 +175,12 @@ export function SidebarSelectionProvider({
     () => ({ ...store, progress, requestDelete }),
     [store, progress, requestDelete],
   );
-  return <SidebarSelectionContext value={value}>{children}</SidebarSelectionContext>;
+  return (
+    <SidebarSelectionContext value={value}>
+      <SidebarSelectionPresenceObserver isSelecting={isSelecting} store={store} />
+      {children}
+    </SidebarSelectionContext>
+  );
 }
 
 export function useSidebarSelection() {
@@ -188,13 +228,18 @@ function createSelectionStore() {
       if (!liveIds.has(id)) entries.delete(id);
     }
     const selectedIds = new Set([...state.selectedIds].filter((id) => liveIds.has(id)));
+    // Once the refreshed catalog no longer carries a deleted ID, release its hidden mask so
+    // restoring the same session from trash in a persistent sidebar renders it again.
+    const deletedIds = state.isDeleting
+      ? state.deletedIds
+      : new Set([...state.deletedIds].filter((id) => liveIds.has(id)));
     for (const id of promotedRetryIds) {
       if (liveIds.has(id) && !entries.get(id)?.parentKey) {
         selectedIds.add(id);
         promotedRetryIds.delete(id);
       }
     }
-    update({ ...state, lists, selectedIds });
+    update({ ...state, lists, selectedIds, deletedIds });
   };
 
   return {
@@ -293,11 +338,14 @@ function createSelectionStore() {
             promotedRetryIds.add(entry.key);
         }
       }
+      const liveIds = new Set([...state.lists.values()].flat());
+      const deletedIds = new Set([...state.deletedIds].filter((id) => liveIds.has(id)));
       const selectedIds = new Set(
         shownIds().filter((id) => failed.has(id) || state.selectedIds.has(id)),
       );
       update({
         ...state,
+        deletedIds,
         isDeleting: false,
         ...(generation === selection
           ? { selectedIds, isSelecting: selectedIds.size > 0 || promotedRetryIds.size > 0 }

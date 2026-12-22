@@ -4,6 +4,7 @@ import { AppState } from 'react-native';
 
 import type {
   TeamAgentModule,
+  TeamConversation,
   TeamConversationState,
   TeamSessionRef,
 } from '@/shared/contracts/teamAgent';
@@ -22,6 +23,7 @@ export function useTeamConversation(
   key: string,
   contextKey: string,
   target?: TeamSessionRef,
+  handoff?: TeamConversation,
 ) {
   const [owned, setOwned] = useState<{
     key: string;
@@ -31,7 +33,7 @@ export function useTeamConversation(
   const agentId = target?.agentId;
   const sessionId = target?.sessionId;
   useEffect(() => {
-    if (!agentId || !sessionId || module.getState().context?.key !== contextKey) return;
+    if (handoff || !agentId || !sessionId || module.getState().context?.key !== contextKey) return;
     const conversation = module.observe({ agentId, sessionId });
     let live = true;
     queueMicrotask(() => {
@@ -41,8 +43,11 @@ export function useTeamConversation(
       live = false;
       conversation.dispose();
     };
-  }, [module, key, contextKey, agentId, sessionId]);
-  const conversation = owned?.key === key ? owned.conversation : undefined;
+  }, [module, key, contextKey, agentId, sessionId, handoff]);
+  const conversation =
+    agentId && sessionId
+      ? (handoff ?? (owned?.key === key ? owned.conversation : undefined))
+      : undefined;
   useEffect(() => {
     if (!conversation) return;
     let live = true;

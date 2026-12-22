@@ -1,9 +1,5 @@
-import {
-  buildKeywordRegexes,
-  type KeywordMatchMode,
-} from '@cherrystudio/universal/utils/keywordSearch';
-
 import type { AgentMessagePart } from '@/shared/contracts/agent';
+import { buildKeywordRegexes, type KeywordMatchMode } from '@/shared/utils/keywordSearch';
 import { stripMarkdownFormatting } from '@/shared/utils/markdownFormatting';
 
 const SEARCH_SNIPPET_MAX_LENGTH = 160;

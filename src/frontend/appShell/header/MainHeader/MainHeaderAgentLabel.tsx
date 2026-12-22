@@ -1,10 +1,12 @@
 import BotIcon from '@cherrystudio/app-icons/icons/bot';
-import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import type { CherryIpState } from '@cherrystudio/cherry-avatar';
+import { AvatarNamePill, Toolbar } from '@cherrystudio/ui/components';
+import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Pressable, Text, View } from 'react-native';
+import { Keyboard } from 'react-native';
 
+import { FeatureGuideTarget, useRecordGuideAction } from '@/frontend/appShell/featureGuide';
 import {
   type ChatRouteParamsInput,
   createChatComposerHandoff,
@@ -59,60 +61,64 @@ export function useMainHeaderAgent() {
 export function MainHeaderAgentSwitch({ onPress }: { onPress: () => void }) {
   const { t } = useTranslation();
   return (
-    <Pressable
-      accessibilityLabel={t('agent.actions.switch')}
-      accessibilityRole="button"
-      className="size-10 shrink-0 flex-row items-center justify-center gap-0.5 rounded-full active:opacity-60"
-      hitSlop={2}
-      onPress={onPress}
+    <Toolbar.Switcher
+      icon={BotIcon}
       testID="main-header-agent-switch"
-    >
-      <BotIcon className="size-4.5 text-foreground" strokeWidth={1.8} />
-      <ChevronDownIcon className="size-2.5 text-foreground" strokeWidth={1.8} />
-    </Pressable>
+      accessibilityLabel={t('agent.actions.switch')}
+      onPress={onPress}
+    />
   );
 }
 
 export function MainHeaderAgentLabel({
   agent,
+  agentActivity = 'idle',
   onPress,
+  pressed = false,
 }: {
-  onPress?: () => void;
   agent: Pick<Agent, 'name'> &
     Partial<Pick<Agent, 'avatar' | 'avatarUri'>> & { emoji?: string; isCloud?: boolean };
+  agentActivity?: CherryIpState;
+  onPress?: () => void;
+  pressed?: boolean;
 }) {
   const { t } = useTranslation();
-  const Container = onPress ? Pressable : View;
-  return (
-    <Container
-      accessible
-      accessibilityLabel={
-        agent.isCloud ? `${agent.name}, ${t('teamAgent.cloudExecution')}` : agent.name
+  const isFocused = useIsFocused();
+  const recordGuideAction = useRecordGuideAction();
+  const handlePress = onPress
+    ? () => {
+        recordGuideAction('chat.agent_header_opened');
+        onPress();
       }
-      accessibilityRole={onPress ? 'button' : 'text'}
-      onPress={onPress}
-      hitSlop={onPress ? 8 : undefined}
-      className={`min-h-10 max-w-56 min-w-0 shrink flex-row items-center gap-2 rounded-full px-3 py-1${onPress ? ' active:opacity-60' : ''}`}
-      testID="current-agent-label"
-    >
-      <AgentAvatar
-        avatar={agent.avatar}
-        emoji={agent.emoji}
-        name={agent.name}
-        size={24}
-        uri={agent.avatarUri}
-      />
-      <View className="min-w-0 shrink flex-row items-center gap-1.5">
-        <Text
-          className="min-w-0 shrink font-medium text-base text-foreground"
-          ellipsizeMode="tail"
-          maxFontSizeMultiplier={1.2}
-          numberOfLines={1}
-        >
-          {agent.name}
-        </Text>
-        {agent.isCloud ? <CloudMark /> : null}
-      </View>
-    </Container>
+    : undefined;
+  const label = agent.isCloud ? `${agent.name}, ${t('teamAgent.cloudExecution')}` : agent.name;
+  return (
+    <FeatureGuideTarget targetId="chat.agent_header">
+      <AvatarNamePill.Stack
+        avatar={
+          <AgentAvatar
+            accessibilityLabel={label}
+            animated={isFocused}
+            avatar={agent.avatar}
+            badge={agent.isCloud ? <CloudMark /> : undefined}
+            cherryState={agentActivity}
+            emoji={agent.emoji}
+            name={agent.name}
+            onPress={handlePress}
+            testID="current-agent-label"
+            uri={agent.avatarUri}
+            variant="mirror"
+          />
+        }
+        pressed={pressed}
+      >
+        <AvatarNamePill
+          accessibilityLabel={label}
+          name={agent.name}
+          onPress={handlePress}
+          testID="current-agent-name-pill"
+        />
+      </AvatarNamePill.Stack>
+    </FeatureGuideTarget>
   );
 }

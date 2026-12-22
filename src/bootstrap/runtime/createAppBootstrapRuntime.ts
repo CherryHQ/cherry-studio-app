@@ -1,8 +1,8 @@
+import { getProductColorScheme } from '@cherrystudio/ui/utils';
 import { loggerService } from '@logger';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { createMMKV } from 'react-native-mmkv';
-import { Uniwind } from 'uniwind';
 
 import type { AgentHostDependencies } from '@/backend/ai/agent/host/AgentHostDependencies';
 import type { MobileAgentHost } from '@/backend/ai/agent/host/MobileAgentHost';
@@ -17,12 +17,14 @@ import {
   supportsBoundRuntimeLanguageModel,
 } from '@/backend/core/application/serviceRegistry';
 import type { ResourceScopeCoordinator } from '@/backend/core/resources/ResourceScopeCoordinator';
+import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import { createLazyDataApiRoutes } from '@/backend/data/api/handlers/apiHandlers';
 import type { CacheService } from '@/backend/data/CacheService';
 import { DataApiService } from '@/backend/data/DataApiService';
 import type { DbService } from '@/backend/data/db/DbService';
 import type { DatabaseMigrationProgress } from '@/backend/data/db/migrationRunner';
 import type { PreferenceService } from '@/backend/data/PreferenceService';
+import { resetStorageGenerationCaches } from '@/backend/data/profile';
 import type { DesktopConnectionService } from '@/backend/data/services/DesktopConnectionService';
 import { configureEnterpriseSessionAdmission } from '@/backend/data/services/managedResources';
 import {
@@ -159,7 +161,7 @@ export function createAppBootstrapRuntime(
             }
           : undefined,
       ),
-    getColorScheme: () => (Uniwind.currentTheme === 'dark' ? 'dark' : 'light'),
+    getColorScheme: getProductColorScheme,
     // This preference controls iOS cards only; conversation execution is unconditional.
     isPresentationEnabled: () =>
       Platform.OS !== 'ios' || preference.readCached('chat.background_reply.enabled'),
@@ -287,7 +289,15 @@ export function createAppBootstrapRuntime(
     return (configuredRemoteAgent = remoteAgent);
   }
   const getSsh = () => host.container.get<SshRuntime>('SshRuntime');
-  const getTrash = () => host.container.get<TrashRuntime>('TrashRuntime');
+  let configuredTrash: TrashRuntime | undefined;
+  const getTrash = () => {
+    if (configuredTrash) return configuredTrash;
+    const trash = host.container.get<TrashRuntime>('TrashRuntime');
+    trash.configure({
+      quiesceAgent: (agentId, operation) => resolveAgent().withQuiescedAgent(agentId, operation),
+    });
+    return (configuredTrash = trash);
+  };
   const getProviderCatalog = () =>
     host.container.get<ProviderCatalogRuntime>('ProviderCatalogRuntime');
   const account = installationAccount();
@@ -363,19 +373,11 @@ export function createAppBootstrapRuntime(
   });
   const {
     backend,
-    resolveAgent,
     dataApiDependencies,
-    disposeSystemEntry,
-    disposeAppUpdate,
-    disposeAgentTemplates,
-    disposeUuRemote,
-    disposeSkills,
-    disposeVoice,
-    disposeDiagnostics,
+    disposeModules,
+    hasPendingStorageWork,
     initializeSkills,
-    hasPendingSkillStorageWork,
-    hasPendingDeepseekImport,
-    disposeDeepseekImport,
+    resolveAgent,
   } = createBackend(services, {
     get agentHostDependencies() {
       return host.container.get<AgentHostDependencies>('AgentHostDependencies');
@@ -464,21 +466,21 @@ export function createAppBootstrapRuntime(
             .warn('Could not interrupt Agent work after the session was refused', error as Error),
         );
   });
+  const unsubscribeStorageGate = storageMutationGate.subscribeThaw(() => {
+    void services.jobRuntime.pump({ reason: 'timer' });
+  });
   backup.configure(
     () =>
       resolveAgent().hasPendingStorageWork() ||
       services.jobRuntime.hasPendingStorageWork() ||
-      hasPendingSkillStorageWork() ||
-      hasPendingDeepseekImport() ||
+      hasPendingStorageWork() ||
       getSsh().hasPendingStorageWork() ||
       getProviderCatalog().hasPendingStorageWork() ||
       services.mcpRuntime.hasPendingStorageWork() ||
       getEnterpriseSync().hasPendingStorageWork() ||
       getCloud().hasPendingStorageWork() ||
       getTrash().hasPendingStorageWork(),
-    () => {
-      void services.jobRuntime.pump({ reason: 'timer' });
-    },
+    () => {},
     () => resolveAgent().quiesce(),
   );
   let disposePromise: Promise<void> | undefined;
@@ -486,6 +488,7 @@ export function createAppBootstrapRuntime(
     createLazyDataApiRoutes({
       trash: createLazyServicePort(() => getTrash().entries),
       trashMutations: {
+        trashAgent: (id) => getTrash().trashAgent(id),
         trashFolder: (id) => getTrash().trashFolder(id),
         delete: (kind, id) => getTrash().delete(kind, id),
         empty: () => getTrash().empty(),
@@ -580,20 +583,11 @@ export function createAppBootstrapRuntime(
       // Drain callers, diagnostic sessions, Skill writes, and voice activity before host resources.
       // Host-owned JobRuntime still settles through reverse dependency teardown.
       disposePromise ??= (async () => {
+        unsubscribeStorageGate();
         unsubscribeVisibleTask();
         unsubscribeAccount();
         configuredTeamAgent?.dispose();
-        await Promise.all([
-          disposeSystemEntry(),
-          disposeSkills(),
-          disposeVoice(),
-          disposeAppUpdate(),
-          disposeAgentTemplates(),
-          configuredEnterpriseSync?.stop(),
-          disposeUuRemote(),
-          disposeDiagnostics(),
-          disposeDeepseekImport(),
-        ]);
+        await Promise.all([disposeModules(), configuredEnterpriseSync?.stop()]);
         // The expected-host check runs inside Application's serialized
         // transition, closing the replacement/dispose race. Calling the host
         // directly afterwards also covers a runtime disposed before install;
@@ -633,6 +627,7 @@ export function createAppBootstrapRuntime(
           frontendCache.resetForRestore();
           resetFilePreviewsForRestore();
           resetFileTextCacheForRestore();
+          resetStorageGenerationCaches();
         }
         // Install the Gate services' ports before their lifecycle hooks run.
         getProviderAccounts();

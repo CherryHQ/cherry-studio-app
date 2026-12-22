@@ -342,6 +342,28 @@ describe('native MCP protocol boundary', () => {
     },
   );
 
+  it('omits only the output schema from the pinned definition without mutating discovery', async () => {
+    const inputSchema = {
+      type: 'object',
+      properties: { key: { type: 'string', 'x-mcp-header': 'key' } },
+    };
+    const outputSchema = { type: 'object' };
+    const definition = { ...mockTool, inputSchema, outputSchema };
+    mockListResult = { tools: [definition] };
+    const client = await open();
+    await client.listTools();
+    await client.callTool({
+      name: 'write',
+      args: {},
+      options: { abortSignal: new AbortController().signal },
+    });
+    const pinned = mockCall.mock.calls[0]![1].toolDefinition;
+    expect(pinned).toStrictEqual({ name: 'write', inputSchema });
+    expect(pinned.inputSchema).toBe(inputSchema);
+    expect(definition.outputSchema).toBe(outputSchema);
+    await client.close();
+  });
+
   it('requests automatic protocol negotiation and pins the approved tool definition without an auth replay provider', async () => {
     const client = await open();
     await client.listTools();

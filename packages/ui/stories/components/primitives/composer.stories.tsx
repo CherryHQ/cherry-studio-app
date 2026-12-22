@@ -7,6 +7,7 @@ import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import {
   Composer,
+  ComposerNotice,
   type ComposerInputHandle,
   type ComposerProps,
 } from '@cherrystudio/ui/components';
@@ -48,7 +49,7 @@ function AttachmentStrip({
       {attachments.map((attachment) => (
         <View
           accessibilityLabel={attachment.name}
-          className="size-20 overflow-hidden rounded-2xl bg-surface-secondary"
+          className="size-20 overflow-hidden rounded-2xl bg-secondary"
           key={attachment.id}
         >
           <Image className="size-20" resizeMode="cover" source={{ uri: attachment.uri }} />
@@ -78,12 +79,7 @@ type PreviewState = {
   value: string;
 };
 
-// A mention is a link, so it is styled by what its URL means rather than by
-// where it sits. `^tool:` is this story's scheme for one.
-const markdownStyle = {
-  link: { color: '#ff5757', underline: false },
-  linkVariants: { '^tool:': { color: '#ff5757', underline: false } },
-};
+const mentions = { '^tool:': null };
 
 type ThemePreviewProps = {
   args: ComposerProps;
@@ -243,11 +239,7 @@ export const Composed: Story = {
                 <AttachmentStrip attachments={attachments} onRemove={remove} />
               ) : null}
             </Composer.Collapsible>
-            <Composer.Input
-              markdownStyle={markdownStyle}
-              placeholder={args.placeholder}
-              ref={inputRef}
-            />
+            <Composer.Input mentions={mentions} placeholder={args.placeholder} ref={inputRef} />
             <Composer.Toolbar>
               <Composer.Menu accessibilityLabel="Add attachment">
                 <Composer.Menu.Item
@@ -344,4 +336,21 @@ export const Streaming: Story = {
         theme={theme.value}
       />
     )),
+};
+
+export const DeliveryNotices: Story = {
+  render: () => (
+    <View>
+      <ComposerNotice variant="readonly">This conversation is read-only</ComposerNotice>
+      <ComposerNotice variant="limit">Message limit reached</ComposerNotice>
+      <ComposerNotice variant="failure">The run failed</ComposerNotice>
+      <ComposerNotice.Retry
+        title="Delivery unknown"
+        description="Check the conversation before retrying."
+        label="Send again"
+        disabled={false}
+        onPress={fn()}
+      />
+    </View>
+  ),
 };

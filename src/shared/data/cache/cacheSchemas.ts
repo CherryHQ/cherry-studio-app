@@ -15,6 +15,10 @@ import type { ReasoningEffortOption } from '@cherrystudio/universal/types/aiSdk'
 import type { DiagnosticFeedbackRecord } from '@/shared/contracts/diagnostics';
 import type { RemoteModelOption } from '@/shared/contracts/remoteAgent';
 import type { MessageTranslations } from '@/shared/data/types/messageTranslation';
+import {
+  DEFAULT_FEATURE_GUIDE_STATE,
+  type FeatureGuidePersistedState,
+} from '@/shared/featureGuide';
 
 // ============================================================================
 // Template Key Type Utilities
@@ -54,6 +58,11 @@ export type DraftWorkspaceSelection = Readonly<{ folderId: string | null }> | nu
 export type UseCacheSchema = {
   // Null inherits the Agent default; a selection with a null folderId explicitly clears it.
   'chat.draft_workspace.${workspaceDraftId}': DraftWorkspaceSelection;
+  // Only a partial answer needs its merged content while the original is offscreen.
+  'chat.interactive_inputs.${cardId}': {
+    content?: string;
+    state: Record<string, number | boolean | number[] | string>;
+  } | null;
   // Completion acknowledged by opening the Session, scoped to this app process.
   'chat.last_seen_turn.${sessionId}': string | null;
   // Per-Session reading anchor. `null` means follow the current live edge.
@@ -67,6 +76,7 @@ export type UseCacheSchema = {
 // zero rewrites — deliberate exception to the UPPER_SNAKE_CASE constant rule.
 export const DefaultUseCache: UseCacheSchema = {
   'chat.draft_workspace.${workspaceDraftId}': null,
+  'chat.interactive_inputs.${cardId}': null,
   'chat.last_seen_turn.${sessionId}': null,
   'chat.scroll_anchor.${sessionId}': null,
   'internal.memory_probe.${instanceId}': '',
@@ -74,6 +84,7 @@ export const DefaultUseCache: UseCacheSchema = {
 
 /** Entry limits for disposable frontend memory cache state. */
 export const BOUNDED_USE_CACHE_PREFIX_LIMITS = {
+  'chat.interactive_inputs.': 64,
   'chat.scroll_anchor.': 100,
 } as const;
 
@@ -118,6 +129,8 @@ export type PersistCacheSchema = {
   'chat.interrupted_session_id': string | null;
   // Last composer effort per Agent; clearing the cache restores model defaults.
   'chat.reasoning_efforts': Record<string, ReasoningEffortOption>;
+  // Reconciled formal-release feature guide progress and queued multi-version guides.
+  'feature_guide.state': FeatureGuidePersistedState;
   // Persist-layer self-test key: exercises the typed persist API and round-trip
   // tests for the generic mechanism, independent of any real consumer.
   'internal.persist_probe': number;
@@ -137,6 +150,7 @@ export const DefaultPersistCache: PersistCacheSchema = {
   'chat.last_agent_id': null,
   'chat.interrupted_session_id': null,
   'chat.reasoning_efforts': {},
+  'feature_guide.state': DEFAULT_FEATURE_GUIDE_STATE,
   'internal.persist_probe': 0,
 };
 

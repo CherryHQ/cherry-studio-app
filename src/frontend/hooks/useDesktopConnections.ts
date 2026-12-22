@@ -1,8 +1,12 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 
 import { useBackendModule, useQuery } from '@/frontend/data';
-import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import {
+  invalidateDesktopConnectionQueries,
+  invalidateDesktopImportQueries,
+} from '@/frontend/data/providers/enableProvider';
+import { type AsyncActionContext, useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import type { DesktopImportSelectionsDto } from '@/shared/data/api/schemas/desktopConnections';
 import type { DesktopConnection } from '@/shared/data/types/desktopConnection';
 
@@ -33,6 +37,26 @@ export function useDesktopConnection(id: string | undefined) {
 
 type Operation = 'remove' | 'preview' | 'import';
 
+function withQueryInvalidation<T>(
+  queryClient: QueryClient,
+  kind: Operation,
+  operation: (signal: AbortSignal) => Promise<T>,
+) {
+  return async ({ signal }: AsyncActionContext<Operation>) => {
+    try {
+      return await operation(signal);
+    } finally {
+      // Authorization failures also change connection status. Import may have
+      // committed immediately before unmount, so always invalidate affected reads.
+      if (kind === 'import') {
+        await invalidateDesktopImportQueries(queryClient);
+      } else {
+        await invalidateDesktopConnectionQueries(queryClient);
+      }
+    }
+  };
+}
+
 export function useDesktopConnectionActions() {
   const connections = useBackendModule('desktopConnections');
   const queryClient = useQueryClient();
@@ -43,28 +67,9 @@ export function useDesktopConnectionActions() {
       kind: Operation,
       operation: (signal: AbortSignal) => Promise<T>,
     ): Promise<T | undefined> => {
-      const outcome = await runAction(
-        async ({ signal }) => {
-          try {
-            return await operation(signal);
-          } finally {
-            // Authorization failures also change connection status. Import may have
-            // committed immediately before unmount, so always invalidate affected reads.
-            const roots =
-              kind === 'import'
-                ? ['/desktop-connections', '/providers', '/models']
-                : ['/desktop-connections'];
-            await queryClient.invalidateQueries({
-              predicate: ({ queryKey }) =>
-                typeof queryKey[0] === 'string' &&
-                roots.some(
-                  (root) => queryKey[0] === root || (queryKey[0] as string).startsWith(root + '/'),
-                ),
-            });
-          }
-        },
-        { kind },
-      );
+      const outcome = await runAction(withQueryInvalidation(queryClient, kind, operation), {
+        kind,
+      });
       if (outcome.status === 'completed') return outcome.value;
       if (outcome.status === 'failed') throw outcome.error;
       return undefined;

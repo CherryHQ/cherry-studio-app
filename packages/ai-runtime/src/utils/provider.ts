@@ -1,4 +1,5 @@
 import type { Provider } from '@cherrystudio/universal/data/types/provider';
+import { getBaseUrl } from '@cherrystudio/universal/utils/url';
 
 export type { ProviderBaseUrlIssue } from '@cherrystudio/universal/utils/url';
 export {
@@ -12,8 +13,28 @@ export {
   withoutTrailingApiVersion,
 } from '@cherrystudio/universal/utils/url';
 
-export function getExtraHeaders(provider: Provider): Record<string, string> {
+function isPerplexityApiHost(baseUrl?: string): boolean {
+  if (!baseUrl) {
+    return false;
+  }
+  try {
+    return new URL(baseUrl).hostname.toLowerCase() === 'api.perplexity.ai';
+  } catch {
+    return false;
+  }
+}
+
+export function getExtraHeaders(provider: Provider, baseUrl?: string): Record<string, string> {
   const headers = { ...provider.settings?.extraHeaders };
+  const effectiveBaseUrl = baseUrl !== undefined ? baseUrl : getBaseUrl(provider);
+
+  if (
+    isPerplexityApiHost(effectiveBaseUrl) &&
+    !Object.keys(headers).some((name) => name.toLowerCase() === 'x-pplx-integration')
+  ) {
+    headers['X-Pplx-Integration'] = 'cherry-studio-app';
+  }
+
   if (provider.id !== 'radeon-cloud' && provider.presetProviderId !== 'radeon-cloud') {
     return headers;
   }

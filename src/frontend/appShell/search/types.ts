@@ -49,6 +49,8 @@ export type AppSearchRequest<TItem, TFilters = undefined, TFilterContext = undef
   filter?: AppSearchFilter<TFilters, TFilterContext>;
   getAccessibilityLabel: (item: TItem) => string;
   getAccessibilityState?: (item: TItem) => AccessibilityState;
+  /** Disables selection for results that cannot be opened (e.g. unavailable files). */
+  isItemDisabled?: (item: TItem) => boolean;
   keyExtractor: (item: TItem) => string;
   loadRecent?: (
     input: Omit<AppSearchInput<TFilters>, 'query'>,

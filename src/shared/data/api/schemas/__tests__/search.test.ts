@@ -1,6 +1,14 @@
-import { ContentSearchQuerySchema, EntitySearchQuerySchema } from '../search';
+import {
+  ContentSearchQuerySchema,
+  EntitySearchQuerySchema,
+  SESSION_MESSAGE_SEARCH_ROLES,
+} from '../search';
 
 describe('search api schemas', () => {
+  test('keeps only content roles used by Agent Session search', () => {
+    expect(SESSION_MESSAGE_SEARCH_ROLES).toEqual(['user', 'assistant', 'system']);
+  });
+
   test('accepts Agent and Session entity targets and rejects retired chat types', () => {
     expect(
       EntitySearchQuerySchema.parse({

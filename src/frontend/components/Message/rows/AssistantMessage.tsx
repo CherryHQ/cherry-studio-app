@@ -1,5 +1,5 @@
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { memo, type ReactNode } from 'react';
-import { View } from 'react-native';
 
 import { imageParamsAspectRatio } from '@/shared/utils/imageGenerationParams';
 
@@ -46,9 +46,9 @@ export const AssistantMessage = memo(function AssistantMessage({
   message,
 }: AssistantMessageProps) {
   return (
-    <View className="w-full gap-2">
+    <ContentStack gap="compact" size="fullWidth">
       <AssistantMessageBody message={message} />
       {children}
-    </View>
+    </ContentStack>
   );
 });

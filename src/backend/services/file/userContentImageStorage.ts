@@ -2,7 +2,7 @@ import { randomUUID } from 'expo-crypto';
 import { Directory, File } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 
-import { storageDirectory } from '@/backend/data/storage/storagePaths';
+import { profileRoot, storageDirectory } from '@/backend/data/storage/storagePaths';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
 const logger = loggerService.withContext('UserContentImageStorage');
@@ -19,6 +19,8 @@ const WEBP_QUALITY = 0.82;
 export const STORED_NAME_UUID_FRAGMENT = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 
 export type UserContentImageStorageConfig = {
+  /** A device-local photo follows its profile across database restores. */
+  purpose?: 'avatar' | 'chat-background';
   /** Directory under the app's document directory that owns these images. */
   directoryName: string;
   /**
@@ -53,7 +55,9 @@ export type UserContentImageStorage = {
 export function createUserContentImageStorage(
   config: UserContentImageStorageConfig,
 ): UserContentImageStorage {
-  const directory = () => new Directory(storageDirectory(), config.directoryName);
+  const isBackground = config.purpose === 'chat-background';
+  const directory = () =>
+    new Directory(isBackground ? profileRoot() : storageDirectory(), config.directoryName);
   const storedFile = (storedName: string): File | undefined =>
     config.storedNamePattern.test(storedName) ? new File(directory(), storedName) : undefined;
 
@@ -62,7 +66,7 @@ export function createUserContentImageStorage(
       let normalizedUri: string | undefined;
 
       try {
-        normalizedUri = await normalizeAvatarImage(sourceUri);
+        normalizedUri = await normalizeImage(sourceUri, isBackground);
         const storedName = `${namePrefix ? `${namePrefix}.` : ''}${randomUUID()}.webp`;
         const target = directory();
 
@@ -93,13 +97,18 @@ export function createUserContentImageStorage(
   };
 }
 
-async function normalizeAvatarImage(sourceUri: string): Promise<string> {
+async function normalizeImage(sourceUri: string, isBackground: boolean): Promise<string> {
   const sourceFile = new File(sourceUri);
-  assertUsableFile(sourceFile, MAX_SOURCE_BYTES, 'Selected image');
+  assertUsableFile(
+    sourceFile,
+    isBackground ? 32 * 1024 * 1024 : MAX_SOURCE_BYTES,
+    'Selected image',
+  );
 
+  const maxDimension = isBackground ? 2160 : MAX_SOURCE_DIMENSION;
   const sourceContext = ImageManipulator.manipulate(sourceUri, {
-    maxHeight: MAX_SOURCE_DIMENSION,
-    maxWidth: MAX_SOURCE_DIMENSION,
+    maxHeight: maxDimension,
+    maxWidth: maxDimension,
   });
   let sourceImage: Awaited<ReturnType<typeof sourceContext.renderAsync>> | undefined;
   let outputContext: ReturnType<typeof ImageManipulator.manipulate> | undefined;
@@ -114,22 +123,29 @@ async function normalizeAvatarImage(sourceUri: string): Promise<string> {
       throw new Error('Selected image has invalid dimensions');
     }
 
-    outputContext = ImageManipulator.manipulate(sourceImage);
-    outputContext
-      .crop({
-        height: cropSize,
-        originX: Math.floor((sourceImage.width - cropSize) / 2),
-        originY: Math.floor((sourceImage.height - cropSize) / 2),
-        width: cropSize,
-      })
-      .resize({ height: AVATAR_DIMENSION, width: AVATAR_DIMENSION });
-    outputImage = await outputContext.renderAsync();
-    const result = await outputImage.saveAsync({
+    // Keep the entire background for reframing and landscape devices.
+    if (!isBackground) {
+      outputContext = ImageManipulator.manipulate(sourceImage);
+      outputContext
+        .crop({
+          height: cropSize,
+          originX: Math.floor((sourceImage.width - cropSize) / 2),
+          originY: Math.floor((sourceImage.height - cropSize) / 2),
+          width: cropSize,
+        })
+        .resize({ height: AVATAR_DIMENSION, width: AVATAR_DIMENSION });
+      outputImage = await outputContext.renderAsync();
+    }
+    const result = await (outputImage ?? sourceImage).saveAsync({
       compress: WEBP_QUALITY,
       format: SaveFormat.WEBP,
     });
     outputUri = result.uri;
-    assertUsableFile(new File(outputUri), MAX_STORED_BYTES, 'Normalized image');
+    assertUsableFile(
+      new File(outputUri),
+      isBackground ? 5 * 1024 * 1024 : MAX_STORED_BYTES,
+      'Normalized image',
+    );
     return outputUri;
   } catch (error) {
     if (outputUri) {

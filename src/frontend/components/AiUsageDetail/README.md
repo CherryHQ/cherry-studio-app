@@ -9,7 +9,7 @@ measurements.
   It retains the message detail's medium/large/full sheet sizes and typography. Missing measurements
   stay unavailable; measured zero stays visible. `costDetails` adds call-specific price breakdowns;
   `children` adds caller-owned metadata or query feedback before the timestamp.
-- `AiUsageDetailRow` renders compact metadata and breakdown rows with selectable values.
+- CherryUI `ValueRow` with `variant="detail"` and `selectable` renders compact metadata and breakdown rows with selectable values.
 
 Import from `@/frontend/components/AiUsageDetail`. Message owners supply persisted message summaries
 and keep their local/remote query behavior. The usage page maps one ledger entry without introducing

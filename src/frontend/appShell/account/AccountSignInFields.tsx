@@ -1,11 +1,15 @@
 import { Input, TextField } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View, type TextInputInstance } from 'react-native';
+import { type TextInputInstance } from 'react-native';
 
 import type { useAccountSignInForm } from './useAccountSignInForm';
 
-/** The deployment address until it is reached, then the username and password it accepts. */
+/**
+ * The deployment address until it is reached, then the username and password it accepts; nothing
+ * for a deployment that requires single sign-on.
+ */
 export function AccountSignInFields({
   form,
   onSubmit,
@@ -34,8 +38,9 @@ export function AccountSignInFields({
       </TextField>
     );
   }
+  if (!form.server.canUsePassword) return null;
   return (
-    <View className="gap-4">
+    <ContentStack gap="group">
       <TextField disabled={form.isBusy || form.isUsernameLocked}>
         <TextField.Label>{t('account.username')}</TextField.Label>
         <Input
@@ -68,6 +73,6 @@ export function AccountSignInFields({
           }}
         />
       </TextField>
-    </View>
+    </ContentStack>
   );
 }

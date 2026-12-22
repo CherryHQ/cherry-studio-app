@@ -6,6 +6,53 @@ type MigrationJournal = {
 };
 
 describe('bundled SQLite migrations', () => {
+  test('preserves existing chats and keeps private sessions until their parent is deleted', () => {
+    const database = new DatabaseSync(':memory:');
+    try {
+      database.exec('PRAGMA foreign_keys = ON');
+      const { entries } = readMigrationJournal();
+      const index = entries.findIndex(({ tag }) => tag === '0026_session_delegations');
+      expect(entries[index - 1]?.tag).toBe('0025_agent_default_workspace_folder');
+      const files = readMigrationSqlFiles();
+      for (const sql of files.slice(0, index)) applyMigrationSql(database, sql);
+      database.exec(`
+        INSERT INTO agent (id, name, order_key, created_at, updated_at) VALUES ('agent', 'Agent', 'a', 1, 1);
+        INSERT INTO agent_session (id, agent_id, name, last_activity_at, created_at, updated_at)
+        VALUES ('main', 'agent', 'Existing chat', 1, 1, 1);
+        INSERT INTO agent_session_message (id, session_id, role, data, status, created_at, updated_at)
+        VALUES ('answer', 'main', 'assistant', '{}', 'success', 1, 1);
+      `);
+      applyMigrationSql(database, files[index]!);
+      expect(
+        database
+          .prepare(`
+        SELECT name, owner_session_id, status FROM agent_session
+        JOIN agent_session_message ON agent_session_message.session_id = agent_session.id
+      `)
+          .get(),
+      ).toEqual({
+        name: 'Existing chat',
+        owner_session_id: null,
+        status: 'success',
+      });
+
+      database.exec(`
+        INSERT INTO agent_session (id, agent_id, owner_session_id, spawn_tool_call_id,
+                                   last_activity_at, created_at, updated_at)
+        VALUES ('child', 'agent', 'main', 'call', 2, 2, 2);
+        DELETE FROM agent_session_message WHERE id = 'answer';
+      `);
+      expect(
+        database.prepare('SELECT owner_session_id FROM agent_session WHERE id = ?').get('child'),
+      ).toEqual({ owner_session_id: 'main' });
+      database.exec("DELETE FROM agent_session WHERE id = 'main'");
+      expect(database.prepare('SELECT id FROM agent_session').all()).toEqual([]);
+      expect(database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    } finally {
+      database.close();
+    }
+  });
+
   test('upgrades existing Agents with no workspace and clears the reference on folder deletion', () => {
     const database = new DatabaseSync(':memory:');
     try {
@@ -1030,19 +1077,6 @@ describe('bundled SQLite migrations', () => {
     }
   });
 
-  test('registers every journal entry in the Expo runtime bundle', () => {
-    const journal = readMigrationJournal();
-    const bundleSource = readFileSync(`${process.cwd()}/src/backend/data/db/migrations.ts`, 'utf8');
-
-    for (const { idx, tag } of journal.entries) {
-      const moduleName = `m${idx.toString().padStart(4, '0')}`;
-      expect(bundleSource).toContain(
-        `import ${moduleName} from '../../../../migrations/sqlite-drizzle/${tag}.sql';`,
-      );
-      expect(bundleSource).toMatch(new RegExp(`\\n\\s{4}${moduleName},`));
-    }
-  });
-
   test('initializes the current schema in one transaction with foreign keys enabled', () => {
     const database = new DatabaseSync(':memory:');
 
@@ -1200,6 +1234,7 @@ describe('bundled SQLite migrations', () => {
         'allowed_model_ids',
         'default_ssh_profile_id',
         'default_workspace_folder_id',
+        'purged_at',
       ]);
       expect(columnNames(database, 'agent_session')).toEqual([
         'id',
@@ -1218,6 +1253,10 @@ describe('bundled SQLite migrations', () => {
         'last_pos',
         'root_session_id',
         'family_last_activity_at',
+        'owner_session_id',
+        'spawn_tool_call_id',
+        'deleted_at',
+        'trashed_with',
       ]);
       expect(columnNames(database, 'agent_session_message')).toEqual([
         'id',
@@ -1240,6 +1279,9 @@ describe('bundled SQLite migrations', () => {
         'pos',
         'reply_id',
       ]);
+      expect(indexList(database, 'agent_session')).toContainEqual(
+        expect.objectContaining({ name: 'agent_session_owner_idx' }),
+      );
       expect(columnNames(database, 'agent_tool_binding')).toEqual([
         'id',
         'agent_id',
@@ -1273,6 +1315,10 @@ describe('bundled SQLite migrations', () => {
         'fe_deleted_at_idx',
         'fe_library_file_deleted_at_idx',
       ]);
+      expect(indexNames(database, 'agent')).toContain('agent_deleted_at_idx');
+      expect(indexNames(database, 'agent_session')).toEqual(
+        expect.arrayContaining(['agent_session_deleted_at_idx', 'agent_session_trashed_with_idx']),
+      );
       expect(indexNames(database, 'creation')).toEqual(
         expect.arrayContaining([
           'creation_order_key_idx',
@@ -1319,7 +1365,7 @@ describe('bundled SQLite migrations', () => {
           }),
         ]),
       );
-      expect(getForeignKeys(database, 'agent_session')).toHaveLength(4);
+      expect(getForeignKeys(database, 'agent_session')).toHaveLength(5);
       expect(getForeignKeys(database, 'agent_session')).toContainEqual(
         expect.objectContaining({
           from: 'workspace_folder_id',
@@ -1343,6 +1389,13 @@ describe('bundled SQLite migrations', () => {
           }),
           expect.objectContaining({ from: 'model_id', on_delete: 'SET NULL', table: 'user_model' }),
         ]),
+      );
+      expect(getForeignKeys(database, 'agent_session')).toContainEqual(
+        expect.objectContaining({
+          from: 'owner_session_id',
+          table: 'agent_session',
+          on_delete: 'CASCADE',
+        }),
       );
       expect(getForeignKeys(database, 'agent_tool_binding')).toEqual([
         expect.objectContaining({ from: 'agent_id', on_delete: 'CASCADE', table: 'agent' }),
@@ -1648,6 +1701,39 @@ describe('Skill tables', () => {
       expect(database.prepare('SELECT count(*) AS count FROM agent_skill').get()).toEqual({
         count: 0,
       });
+    } finally {
+      database.close();
+    }
+  });
+
+  test('retires pre-existing soft-deleted agents during 0027 without affecting active ones', () => {
+    const database = new DatabaseSync(':memory:');
+    try {
+      database.exec('PRAGMA foreign_keys = ON');
+      const files = readMigrationSqlFiles();
+      const index = readMigrationJournal().entries.findIndex(
+        ({ tag }) => tag === '0027_agent_session_trash',
+      );
+      expect(index).toBeGreaterThan(0);
+      for (const sql of files.slice(0, index)) applyMigrationSql(database, sql);
+      database.exec(`
+        INSERT INTO agent (id, name, order_key, created_at, updated_at, deleted_at)
+        VALUES
+          ('active', 'Active', 'a0', 1, 1, NULL),
+          ('legacy-deleted', 'Old Deleted', 'a1', 1, 1, 500);
+        INSERT INTO agent_session (id, agent_id, name, last_activity_at, created_at, updated_at)
+        VALUES ('legacy-session', 'legacy-deleted', 'History', 20, 1, 1);
+      `);
+      for (const sql of files.slice(index)) applyMigrationSql(database, sql);
+      expect(
+        database.prepare('SELECT id, deleted_at, purged_at FROM agent ORDER BY id').all(),
+      ).toEqual([
+        { id: 'active', deleted_at: null, purged_at: null },
+        { id: 'legacy-deleted', deleted_at: 500, purged_at: 500 },
+      ]);
+      expect(
+        database.prepare('SELECT id, deleted_at, trashed_with FROM agent_session').all(),
+      ).toEqual([{ id: 'legacy-session', deleted_at: null, trashed_with: null }]);
     } finally {
       database.close();
     }

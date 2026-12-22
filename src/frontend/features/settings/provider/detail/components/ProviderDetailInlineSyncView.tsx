@@ -1,6 +1,6 @@
 import { ContentState } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import type { Provider } from '@/shared/data/types/provider';
 
@@ -41,10 +41,10 @@ export function ProviderDetailInlineSyncView({
   if (preview) {
     return (
       <ProviderModelPullPreviewContent
-        externalSearchText={searchText}
         isApplying={isApplying}
         preview={preview}
         provider={provider}
+        searchText={searchText}
         selectedIds={selectedIds}
         toggleAll={toggleAll}
         toggleModel={toggleModel}
@@ -58,9 +58,9 @@ export function ProviderDetailInlineSyncView({
     (syncLoadResult === 'empty' && isConfiguredModelsLoading)
   ) {
     return (
-      <View className="px-6 py-10">
+      <StateRegion spacing="sheet">
         <ContentState.Loading title={t('settings.provider.models.pulling')} />
-      </View>
+      </StateRegion>
     );
   }
 
@@ -77,7 +77,7 @@ export function ProviderDetailInlineSyncView({
   }
 
   return (
-    <View className="px-6 py-10">
+    <StateRegion spacing="sheet">
       {hasConfiguredModels ? (
         <ContentState.Empty
           primaryAction={{ children: t('common.done'), onPress: close }}
@@ -95,6 +95,6 @@ export function ProviderDetailInlineSyncView({
           title={t('settings.provider.models.pullEmpty')}
         />
       )}
-    </View>
+    </StateRegion>
   );
 }

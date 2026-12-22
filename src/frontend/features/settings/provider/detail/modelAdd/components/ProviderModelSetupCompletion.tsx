@@ -1,6 +1,6 @@
 import { Button, ContentState } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 export function ProviderModelSetupCompletion({
   isEnabling,
@@ -15,7 +15,7 @@ export function ProviderModelSetupCompletion({
 }) {
   const { t } = useTranslation();
   return (
-    <View className="gap-4 px-6 py-10">
+    <StateRegion spacing="sheet" gap="group">
       <ContentState.Empty
         title={t('settings.provider.setup.modelsSaved')}
         description={t('settings.provider.setup.finishDescription')}
@@ -37,6 +37,6 @@ export function ProviderModelSetupCompletion({
       <Button disabled={isEnabling} onPress={onAddModel} variant="ghost">
         {t('settings.provider.models.addTitle')}
       </Button>
-    </View>
+    </StateRegion>
   );
 }

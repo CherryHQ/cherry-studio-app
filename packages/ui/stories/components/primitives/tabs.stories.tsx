@@ -84,7 +84,9 @@ const meta = {
   },
   argTypes: {
     items: { control: false },
+    layout: { control: 'inline-radio', options: ['fill', 'hug'] },
     value: { control: 'select', options: items.map((item) => item.value) },
+    variant: { control: 'inline-radio', options: ['segmented', 'underline', 'pill'] },
   },
   decorators: [
     (Story) => (
@@ -113,6 +115,8 @@ export const Playground: Story = {
               {theme === 'light' ? 'Light' : 'Dark'}
             </Text>
             <TabsPreview args={args} />
+            <TabsPreview args={{ ...args, variant: 'underline' }} />
+            <TabsPreview args={{ ...args, layout: 'hug', variant: 'pill' }} />
             <CustomTabsPreview />
           </View>
         </ScopedTheme>

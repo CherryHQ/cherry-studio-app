@@ -1,8 +1,7 @@
-import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
-import { ContentState, SelectField } from '@cherrystudio/ui/components';
+import { ContentState, Analytics } from '@cherrystudio/ui/components';
+import { Inline, avatarMetrics } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { ModelAvatar, ProviderAvatar } from '@/frontend/components/Avatar';
 import { ModelPickerDrawer } from '@/frontend/components/ModelPicker';
@@ -49,53 +48,43 @@ export function AiUsageFilters({
 
   return (
     <>
-      <View className="flex-row items-center gap-5" testID="ai-usage-filters">
+      <Inline gap="panel" testID="ai-usage-filters">
         {FILTER_GROUPS.map((group) => {
           const selected = scopes[group];
           const label = t(GROUP_LABELS[group]);
           const value = selected ? usageGroupLabel(selected, t) : label;
           return (
-            <View
-              className={group === 'provider' ? 'min-w-0 max-w-[40%] shrink' : 'min-w-0 flex-1'}
+            <Analytics.Filter
               key={group}
+              compact={group === 'provider'}
+              value={value}
+              expanded={field === group}
+              selected={!!selected}
+              accessibilityLabel={`${label}: ${selected ? value : t('aiUsage.all')}`}
+              onPress={() => setField(group)}
+              testID={`ai-usage-filter-${group}`}
             >
-              <SelectField
-                accessibilityLabel={`${label}: ${selected ? value : t('aiUsage.all')}`}
-                accessibilityState={{ expanded: field === group, selected: !!selected }}
-                className="min-h-11 border-0 bg-transparent px-0 py-1"
-                onPress={() => setField(group)}
-                testID={`ai-usage-filter-${group}`}
-              >
-                {selected?.groupBy === 'provider' ? (
-                  <ProviderAvatar
-                    providerId={selected.providerId ?? ''}
-                    providerName={value}
-                    size={24}
-                  />
-                ) : selected?.groupBy === 'model' ? (
-                  <ModelAvatar
-                    model={{
-                      id: `${selected.providerId ?? ''}::${selected.modelId ?? ''}`,
-                      modelId: selected.modelId ?? '',
-                      name: value,
-                      providerId: selected.providerId ?? '',
-                    }}
-                    size={24}
-                  />
-                ) : null}
-                <SelectField.ValueText
-                  className="text-left font-medium text-sm"
-                  ellipsizeMode="middle"
-                  numberOfLines={1}
-                >
-                  {value}
-                </SelectField.ValueText>
-                <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
-              </SelectField>
-            </View>
+              {selected?.groupBy === 'provider' ? (
+                <ProviderAvatar
+                  providerId={selected.providerId ?? ''}
+                  providerName={value}
+                  size={avatarMetrics.option}
+                />
+              ) : selected?.groupBy === 'model' ? (
+                <ModelAvatar
+                  model={{
+                    id: `${selected.providerId ?? ''}::${selected.modelId ?? ''}`,
+                    modelId: selected.modelId ?? '',
+                    name: value,
+                    providerId: selected.providerId ?? '',
+                  }}
+                  size={avatarMetrics.option}
+                />
+              ) : null}
+            </Analytics.Filter>
           );
         })}
-      </View>
+      </Inline>
       {field === 'model' ? (
         <ModelPickerDrawer
           modelType="all"
@@ -191,12 +180,10 @@ function AiUsageProviderOptions({
           primaryAction={{ children: t('aiUsage.retry'), onPress: () => void query.refetch() }}
         />
       ) : selected && options.length === 0 ? (
-        <Text className="py-4 text-center text-muted-foreground text-sm">
-          {t('aiUsage.noMatches')}
-        </Text>
+        <Analytics.FilterNotice>{t('aiUsage.noMatches')}</Analytics.FilterNotice>
       ) : null}
       {query.data?.stats.other.recordCount ? (
-        <Text className="px-6 py-3 text-muted-foreground text-xs">{t('aiUsage.refineSearch')}</Text>
+        <Analytics.FilterNotice hint>{t('aiUsage.refineSearch')}</Analytics.FilterNotice>
       ) : null}
     </ProviderPickerDrawer>
   );

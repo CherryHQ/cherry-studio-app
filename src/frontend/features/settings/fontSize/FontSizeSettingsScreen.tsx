@@ -1,11 +1,10 @@
 import { Section, Slider, useToast } from '@cherrystudio/ui/components';
-import { normalizeFontSizeStep } from '@cherrystudio/ui/utils';
+import { normalizeFontSizeStep, applyFontSizeStep } from '@cherrystudio/ui/utils';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import { usePreference } from '@/frontend/data/hooks';
-import { applyFontSizeStepPreference } from '@/frontend/utils/theme';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
 import { FONT_SIZE_STEP_LABEL_KEYS } from '../utils/fontSizeOptions';
@@ -22,7 +21,7 @@ export default function FontSizeSettingsScreen() {
     const persistenceVersion = ++persistenceVersionRef.current;
 
     setDraftStep(nextStep);
-    applyFontSizeStepPreference(nextStep);
+    applyFontSizeStep(nextStep);
 
     void setStoredStep(nextStep, { optimistic: true }).catch(() => {
       if (persistenceVersion !== persistenceVersionRef.current) {
@@ -31,16 +30,13 @@ export default function FontSizeSettingsScreen() {
 
       const restoredStep = normalizeFontSizeStep(storedStep);
       setDraftStep(restoredStep);
-      applyFontSizeStepPreference(restoredStep);
+      applyFontSizeStep(restoredStep);
       toast.show({ label: t('settings.fontSize.saveFailed'), variant: 'danger' });
     });
   };
 
   return (
-    <SettingsScrollPage
-      contentClassName="gap-6"
-      headerProps={{ title: t('settings.fontSize.title') }}
-    >
+    <SettingsScrollPage gap="section" headerProps={{ title: t('settings.fontSize.title') }}>
       <Section>
         <Section.Item density="comfortable">
           <Slider

@@ -14,7 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { usePrivacyConsentPending } from '@/frontend/appShell/privacy';
 import { useStartupCoverVisible } from '@/frontend/appShell/startup';
 import { queryKeys, useBackendModule } from '@/frontend/data';
-import type { AppUpdateRelease } from '@/shared/contracts/appUpdate';
+import type { ApkUpdateRelease, AppUpdateRelease } from '@/shared/contracts/appUpdate';
 
 import { AppUpdateDialog } from './AppUpdateDialog';
 import { appUpdateQueryOptions } from './appUpdateQueries';
@@ -87,11 +87,16 @@ export function AppUpdateProvider({ children }: PropsWithChildren) {
           confirmLabel: t('appUpdate.openSettings'),
           onConfirm: async () => {
             try {
-              if (
-                !(await appUpdate.requestInstallPermission()) ||
-                (await appUpdate.install()) === 'permissionRequired'
-              ) {
+              if (!(await appUpdate.requestInstallPermission())) {
                 toast.show({ label: t('appUpdate.installPermissionDenied'), variant: 'warning' });
+                return;
+              }
+              const retryResult = await appUpdate.install();
+              if (retryResult === 'permissionRequired') {
+                toast.show({ label: t('appUpdate.installPermissionDenied'), variant: 'warning' });
+              } else if (retryResult === 'invalidPackage') {
+                const current = appUpdate.getDownload();
+                if (current.status === 'failed') setRelease(current.release);
               }
             } catch {
               toast.show({ label: t('appUpdate.installFailed'), variant: 'danger' });
@@ -149,7 +154,17 @@ export function AppUpdateProvider({ children }: PropsWithChildren) {
         appUpdate.cancelDownload(),
       ]);
     };
-    return { cancel, close, install, checkAndStart, start };
+
+    const openBrowserDownload = async (target: ApkUpdateRelease) => {
+      try {
+        await appUpdate.openBrowserDownload(target);
+        if (!requiredVersion) close();
+      } catch {
+        toast.show({ label: t('appUpdate.openDownloadFailed'), variant: 'danger' });
+      }
+    };
+
+    return { cancel, close, install, checkAndStart, openBrowserDownload, start };
   }, [appUpdate, queryClient, alert, toast, t, requiredVersion]);
 
   const actions = useMemo<AppUpdateActions>(() => {

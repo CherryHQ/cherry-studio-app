@@ -1,10 +1,9 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
-import { ContentState, useAlert, useToast } from '@cherrystudio/ui/components';
+import { ContentState, useAlert, useToast, Typography } from '@cherrystudio/ui/components';
 import { loggerService } from '@logger';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text } from 'react-native';
 
 import type { RouteHeaderProps } from '@/frontend/appShell/header';
 import { usePermittedItems, withResourcePolicy } from '@/frontend/components/Policy';
@@ -12,7 +11,11 @@ import { useBackendModule } from '@/frontend/data';
 import { useSkillApiById, useSkillInstructionsApi } from '@/frontend/hooks/skill';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
-import { formatSkillErrorToast, toSkillErrorSummary } from '@/frontend/utils/skillFeedback';
+import {
+  formatSkillDescription,
+  formatSkillErrorToast,
+  toSkillErrorSummary,
+} from '@/frontend/utils/skillFeedback';
 import { managedResourcePolicy } from '@/shared/data/managedPolicy';
 import type { SkillListItem } from '@/shared/data/types/skill';
 
@@ -139,7 +142,7 @@ function SkillDetailView({ skill }: { skill: SkillListItem }) {
   ]);
   const headerProps: RouteHeaderProps = {
     rightActions:
-      menuItems.length > 0
+      skill.source !== 'builtin' && menuItems.length > 0
         ? [
             {
               accessibilityLabel: t('common.more'),
@@ -158,7 +161,7 @@ function SkillDetailView({ skill }: { skill: SkillListItem }) {
   const feedback = (
     <>
       {skill.isPackageMissing ? (
-        <Text className="text-sm text-warning">{t('skills.packageMissing')}</Text>
+        <Typography.Compact tone="warning">{t('skills.packageMissing')}</Typography.Compact>
       ) : null}
       <SkillLimitationList limitations={skill.limitations} />
       {isBusy ? <ContentState.Loading layout="row" title={t('skills.working')} /> : null}
@@ -169,7 +172,7 @@ function SkillDetailView({ skill }: { skill: SkillListItem }) {
     return (
       <SkillDocumentPage
         contentHash={instructions.data.contentHash}
-        description={skill.description}
+        description={formatSkillDescription(skill, t)}
         headerProps={headerProps}
         instructions={instructions.data.instructions}
       >
@@ -181,7 +184,7 @@ function SkillDetailView({ skill }: { skill: SkillListItem }) {
   return (
     <SkillPage headerProps={headerProps}>
       {feedback}
-      <Text className="text-base text-foreground">{skill.description}</Text>
+      <Typography.Body>{formatSkillDescription(skill, t)}</Typography.Body>
       {instructions.isLoading ? (
         <ContentState.Loading title={t('skills.loading')} />
       ) : (

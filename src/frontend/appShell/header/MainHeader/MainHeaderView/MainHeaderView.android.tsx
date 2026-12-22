@@ -1,21 +1,19 @@
 import ArrowLeftIcon from '@cherrystudio/app-icons/icons/arrow-left';
+import { Toolbar } from '@cherrystudio/ui/components';
+import { routeOptions } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { HeaderActionGroup } from '../../components/HeaderActionGroup/HeaderActionGroup';
-import { mainHeaderRowHeight } from '../../headerScreenOptions';
 import { MainHeaderAgentLabel, MainHeaderAgentSwitch } from '../MainHeaderAgentLabel';
 import { useMainHeaderActions } from '../useMainHeaderActions';
 import type { MainHeaderViewProps } from './MainHeaderView.types';
 
-const HEADER_HORIZONTAL_INSET = 16;
-
 /** Route options for a screen that hosts this header: the overlay replaces the native toolbar. */
-export const mainHeaderScreenOptions = { headerShown: false } as const;
+export const mainHeaderScreenOptions = routeOptions.hidden;
 
 export function MainHeaderView({
   agent,
+  agentActivity,
   onAgentPress,
   onAgentSwitch,
   onNewChat,
@@ -24,71 +22,46 @@ export function MainHeaderView({
   selection,
 }: MainHeaderViewProps) {
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets();
   const { leadingAction, rightActions } = useMainHeaderActions(onNewChat, actions);
-  const horizontalInset = HEADER_HORIZONTAL_INSET + Math.max(insets.left, insets.right);
 
   if (hidden) return null;
 
   return (
-    <View className="absolute inset-x-0 top-0 z-20" pointerEvents="box-none">
-      <View pointerEvents="none" style={{ height: insets.top }} />
-      {/* 56dp row matches the native-stack toolbar height, so the 36dp action
-          surfaces keep the same clearance as native-header screens. */}
-      <View
-        className="flex-row items-center"
-        pointerEvents="box-none"
-        style={{ height: mainHeaderRowHeight, paddingHorizontal: horizontalInset }}
-      >
-        {/* The chat route is a drawer root, so the route policy resolves this
-            leading action to the sidebar button, or to none when the file pane or a fold
-            holds the column. */}
-        <View className="shrink-0 items-start">
-          <HeaderActionGroup
-            actions={
-              selection
-                ? [
-                    {
-                      key: 'exit-selection',
-                      type: 'icon',
-                      accessibilityLabel: t('common.cancel'),
-                      icon: ArrowLeftIcon,
-                      onPress: selection.onExit,
-                    },
-                  ]
-                : leadingAction
-                  ? [leadingAction]
-                  : []
-            }
-            placement="left"
+    <Toolbar.Overlay
+      leading={
+        <HeaderActionGroup
+          actions={
+            selection
+              ? [
+                  {
+                    key: 'exit-selection',
+                    type: 'icon',
+                    accessibilityLabel: t('common.cancel'),
+                    icon: ArrowLeftIcon,
+                    onPress: selection.onExit,
+                  },
+                ]
+              : leadingAction
+                ? [leadingAction]
+                : []
+          }
+          placement="left"
+        />
+      }
+      trailing={<HeaderActionGroup actions={rightActions} placement="right" />}
+      selectionLabel={
+        selection ? t('common.selection.count', { count: selection.selectedCount }) : undefined
+      }
+      center={
+        agent ? (
+          <MainHeaderAgentLabel
+            agent={agent}
+            agentActivity={agentActivity}
+            onPress={onAgentPress}
           />
-        </View>
-        <View className="min-w-0 flex-1 flex-row items-center gap-2" pointerEvents="box-none">
-          {selection ? (
-            <Text className="w-full text-center font-semibold text-base text-foreground">
-              {t('common.selection.count', { count: selection.selectedCount })}
-            </Text>
-          ) : agent ? (
-            <View className="relative min-w-0 shrink rounded-full">
-              {/* The transcript's top scrim keeps the area behind this translucent tint legible. */}
-              <View className="absolute inset-0 rounded-full bg-card/70" pointerEvents="none" />
-              <MainHeaderAgentLabel agent={agent} onPress={onAgentPress} />
-            </View>
-          ) : null}
-          {!selection && agent && onAgentSwitch ? (
-            <View className="shrink-0 rounded-full bg-card/70">
-              <MainHeaderAgentSwitch onPress={onAgentSwitch} />
-            </View>
-          ) : null}
-        </View>
-        <View className="shrink-0 items-end">
-          {selection ? (
-            <View className="w-12" />
-          ) : (
-            <HeaderActionGroup actions={rightActions} placement="right" />
-          )}
-        </View>
-      </View>
-    </View>
+        ) : null
+      }
+      accessory={onAgentSwitch ? <MainHeaderAgentSwitch onPress={onAgentSwitch} /> : null}
+    />
   );
 }

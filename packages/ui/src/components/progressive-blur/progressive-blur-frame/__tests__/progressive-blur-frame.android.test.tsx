@@ -1,38 +1,30 @@
-import MaskedView from '@react-native-masked-view/masked-view';
-import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
-import { createRef } from 'react';
-import { Platform, StyleSheet, View, type ViewInstance } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { useResolveClassNames } from 'uniwind';
 
 import { ProgressiveBlurFrame } from '../progressive-blur-frame.android';
+import type { ProgressiveBlurGradientStops } from '../progressive-blur-frame.types';
 
-jest.mock('@react-native-masked-view/masked-view', () => {
+let mockSupportsAndroidGpuMaterial = true;
+
+jest.mock('../../../../../../../modules/liquid-material', () => {
   const React = jest.requireActual('react');
-  const { View: MockView } = jest.requireActual('react-native');
-
-  function MockMaskedView(props: object) {
-    return React.createElement(MockView, props);
-  }
-
-  return { __esModule: true, default: MockMaskedView };
-});
-
-jest.mock('expo-blur', () => {
-  const React = jest.requireActual('react');
-  const { View: MockView } = jest.requireActual('react-native');
-
-  function MockBlurView(props: object) {
-    return React.createElement(MockView, props);
-  }
-
-  return { BlurView: MockBlurView };
+  return {
+    LiquidEdgeBlurView: (props: object) => React.createElement('LiquidEdgeBlurView', props),
+    liquidMaterialCapabilities: {
+      supportsNativeScrollEdgeEffects: false,
+      get supportsAndroidGpuMaterial() {
+        return mockSupportsAndroidGpuMaterial;
+      },
+      get supportsAndroidAgsl() {
+        return mockSupportsAndroidGpuMaterial;
+      },
+    },
+  };
 });
 
 jest.mock('expo-linear-gradient', () => {
   const { View } = jest.requireActual('react-native');
-
   return { LinearGradient: (props: object) => <View {...props} /> };
 });
 
@@ -42,105 +34,93 @@ jest.mock('uniwind', () => ({
   })),
 }));
 
-describe('ProgressiveBlurFrame.android', () => {
-  const originalOs = Platform.OS;
-  let androidVersion: number;
-  let renderer: ReactTestRenderer | undefined;
+const FALLBACK_STOPS: ProgressiveBlurGradientStops = [
+  'bg-sidebar',
+  'bg-sidebar/95',
+  'bg-sidebar/75',
+  'bg-sidebar/45',
+  'bg-sidebar/15',
+  'bg-sidebar/0',
+];
 
-  beforeEach(() => {
-    Platform.OS = 'android';
-    androidVersion = 31;
-    jest.spyOn(Platform, 'Version', 'get').mockImplementation(() => androidVersion);
-  });
+describe('ProgressiveBlurFrame.android', () => {
+  let renderer: ReactTestRenderer | undefined;
 
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
-    Platform.OS = originalOs;
-    jest.restoreAllMocks();
+    mockSupportsAndroidGpuMaterial = true;
     jest.clearAllMocks();
   });
 
-  it('renders a single BlurView inside MaskedView with the directional gradient mask', () => {
-    const blurTarget = createRef<ViewInstance>();
-    const maskGradient = 'linear-gradient(to bottom, transparent 0%, black 38%, black 100%)';
-
+  it('renders GPU LiquidEdgeBlurView when backdropId and Android GPU material are available', () => {
     act(() => {
       renderer = create(
         <ProgressiveBlurFrame
-          androidBlurReductionFactor={2}
-          androidIntensity={24}
-          blurTarget={blurTarget}
-          edge="bottom"
-          iosBands={[]}
-          maskGradient={maskGradient}
+          backdropId="chat"
+          blurRadius={24}
+          edge="top"
+          fallbackSurfaceStops={FALLBACK_STOPS}
+          maskGradient="unused"
+          solidFraction={0.48}
+          surfaceClassName="bg-chat-background"
           testID="progressive-blur"
-          tint="systemUltraThinMaterialDark"
+          tintOpacity={0.34}
         />,
       );
     });
 
-    const maskedViews = renderer!.root.findAllByType(MaskedView);
-    expect(maskedViews).toHaveLength(1);
-    const maskedView = maskedViews[0]!;
-    expect(maskedView.props.pointerEvents).toBe('none');
-    expect(maskedView.props.testID).toBe('progressive-blur');
-    expect(maskedView.props.maskElement.type).toBe(View);
-    expect(StyleSheet.flatten(maskedView.props.maskElement.props.style)).toMatchObject({
-      experimental_backgroundImage: maskGradient,
-    });
-
-    const blurViews = maskedView.findAllByType(BlurView);
-    expect(blurViews).toHaveLength(1);
-    expect(blurViews[0]!.props).toMatchObject({
-      blurMethod: 'dimezisBlurViewSdk31Plus',
-      blurReductionFactor: 2,
-      blurTarget,
-      intensity: 24,
-      tint: 'systemUltraThinMaterialDark',
-    });
     expect(renderer!.root.findAllByType(LinearGradient)).toHaveLength(0);
-    expect(useResolveClassNames).not.toHaveBeenCalled();
+    const nativeBlur = renderer!.root.findByType('LiquidEdgeBlurView' as never);
+    expect(nativeBlur.props).toMatchObject({
+      backdropId: 'chat',
+      blurRadius: 24,
+      edge: 'top',
+      solidFraction: 0.48,
+      testID: 'progressive-blur',
+      tintColor: 'resolved:bg-chat-background',
+      tintOpacity: 0.34,
+    });
   });
 
   it.each([
     {
-      version: 30,
-      hasTarget: true,
+      gpuSupported: false,
+      backdropId: 'chat',
       edge: 'top',
-      locations: [0, 0.62, 1],
-      colors: ['bg-background', 'bg-background', 'bg-background/0'],
+      locations: [0, 0.48, 0.61, 0.74, 0.87, 1],
+      colors: FALLBACK_STOPS,
     },
     {
-      version: 31,
-      hasTarget: false,
+      gpuSupported: true,
+      backdropId: undefined,
       edge: 'bottom',
-      locations: [0, 0.38, 1],
-      colors: ['bg-background/0', 'bg-background', 'bg-background'],
+      locations: [0, 0.13, 0.26, 0.39, 0.52, 1],
+      colors: [...FALLBACK_STOPS].toReversed(),
     },
   ] as const)(
-    'uses a gradient fallback on API $version with target=$hasTarget',
-    ({ colors, edge, hasTarget, locations, version }) => {
-      androidVersion = version;
+    'degrades cleanly to six-stop surface gradient when gpu=$gpuSupported backdropId=$backdropId',
+    ({ backdropId, colors, edge, gpuSupported, locations }) => {
+      mockSupportsAndroidGpuMaterial = gpuSupported;
 
       act(() => {
         renderer = create(
           <ProgressiveBlurFrame
-            androidBlurReductionFactor={2}
-            androidIntensity={24}
-            blurTarget={hasTarget ? createRef<ViewInstance>() : undefined}
+            backdropId={backdropId}
+            blurRadius={24}
             edge={edge}
-            iosBands={[]}
+            fallbackSurfaceStops={FALLBACK_STOPS}
             maskGradient="unused"
+            solidFraction={0.48}
             style={{ height: 32 }}
+            surfaceClassName="bg-sidebar"
             testID="progressive-blur"
-            tint="systemUltraThinMaterialLight"
+            tintOpacity={0.34}
           />,
         );
       });
 
-      expect(renderer!.root.findAllByType(BlurView)).toHaveLength(0);
-      expect(renderer!.root.findAllByType(MaskedView)).toHaveLength(0);
+      expect(renderer!.root.findAllByType('LiquidEdgeBlurView' as never)).toHaveLength(0);
       const gradient = renderer!.root.findByType(LinearGradient);
       expect(gradient.props).toMatchObject({
         colors: colors.map((token) => `resolved:${token}`),

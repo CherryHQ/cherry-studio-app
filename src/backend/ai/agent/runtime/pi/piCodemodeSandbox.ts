@@ -1,5 +1,6 @@
-import { fnv1a32 } from '@cherrystudio/universal/utils/fnv1a';
 import { CodemodeSandboxBase, PRELUDE_SOURCE } from '@earendil-works/pi-codemode/native';
+
+import { fnv1a32 } from '@/shared/utils/fnv1a';
 
 import type { RuntimeScriptSandbox } from '../durableTypes';
 
@@ -47,7 +48,7 @@ export const PI_CODEMODE_VM_SOURCE = `(function (emit, clock, input, engine) {
         : { type: "done", ok: false, error: b, during });
     }
   }
-  const api = (${PRELUDE_SOURCE})(bridge, stringify(data.tools), stringify(data.globals), stringify(data.store));
+  const api = (${PRELUDE_SOURCE})(bridge, stringify(data.tools), stringify(data.globals), stringify(data.store), stringify(data.pendingNamespaces));
   function apply(message) {
     if (typeof message.now === "number" && Number.isFinite(message.now)) now = Math.max(now, message.now);
     clock(now);

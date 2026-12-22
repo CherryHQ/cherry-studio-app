@@ -3,30 +3,24 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { FloatingDragOverlay } from '../FloatingDragOverlay';
 
 const mockUseNavigationShellLayout = jest.fn(() => ({ pinnedTabs: [] }));
-const mockUseAnimatedStyle = jest.fn();
+const mockRenderDrag = jest.fn();
 
 jest.mock('../state', () => ({
   useNavigationShellInteraction: () => ({ dragState: null, dragPosition: null }),
   useNavigationShellLayout: () => mockUseNavigationShellLayout(),
 }));
 jest.mock('../NavIcon', () => ({ NavIcon: () => null }));
-jest.mock('@cherrystudio/ui/components', () => ({ Surface: () => null }));
-jest.mock('@cherrystudio/ui/motion', () => ({
-  duration: { fast: 200 },
-  easing: { settle: 'settle' },
+jest.mock('@cherrystudio/ui/components', () => ({
+  NavigationDock: {
+    Drag: () => {
+      mockRenderDrag();
+      return null;
+    },
+  },
 }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => 'currentColor' }));
-jest.mock('react-native-reanimated', () => ({
-  __esModule: true,
-  default: {},
-  ReduceMotion: { System: 'system' },
-  useAnimatedStyle: () => mockUseAnimatedStyle(),
-  useSharedValue: () => ({ set: () => {} }),
-  withTiming: (value: number) => value,
-}));
 
-test('skips layout and animation hooks without an active drag', () => {
+test('skips layout and the animated preview without an active drag', () => {
   let renderer: ReactTestRenderer | undefined;
   act(() => {
     renderer = create(<FloatingDragOverlay />);
@@ -34,6 +28,6 @@ test('skips layout and animation hooks without an active drag', () => {
 
   expect(renderer!.toJSON()).toBeNull();
   expect(mockUseNavigationShellLayout).not.toHaveBeenCalled();
-  expect(mockUseAnimatedStyle).not.toHaveBeenCalled();
+  expect(mockRenderDrag).not.toHaveBeenCalled();
   act(() => renderer?.unmount());
 });

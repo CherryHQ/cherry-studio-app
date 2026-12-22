@@ -18,8 +18,6 @@ function supportsNativeBottomToolbar(): boolean {
 // Side panes lack a native-stack host, and expo-router's bottom Stack.Toolbar host requires
 // iOS 18+, so both fall back to the app's inline bar.
 export function SelectionToolbar(props: SelectionToolbarProps) {
-  useHideFloatingDock(true);
-
   return usePaneChrome() || !supportsNativeBottomToolbar() ? (
     <InlineSelectionToolbar {...props} />
   ) : (
@@ -36,6 +34,7 @@ function NativeSelectionToolbar({
   selectedCount,
   selectableCount,
 }: SelectionToolbarProps) {
+  useHideFloatingDock(true);
   const { t } = useTranslation();
   const selectionLabel = t(
     allSelected ? 'common.selection.deselectAll' : 'common.selection.selectAll',

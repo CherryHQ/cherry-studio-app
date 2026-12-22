@@ -1,7 +1,7 @@
 import { ContentState } from '@cherrystudio/ui/components';
+import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import type { useRestoreChatRoute } from '@/frontend/appShell/navigation/chat';
 
@@ -24,7 +24,7 @@ export function ChatRouteResolver({
   if (restoreState.status === 'error') {
     return (
       <ChatRouteResolverLayout>
-        <View className="px-8">
+        <StateRegion spacing="wide">
           <ContentState.Error
             primaryAction={{
               children: t('agent.actions.retry'),
@@ -32,18 +32,22 @@ export function ChatRouteResolver({
             }}
             title={t('navigation.chatsLoadFailed')}
           />
-        </View>
+        </StateRegion>
       </ChatRouteResolverLayout>
     );
   }
 
   return (
     <ChatRouteResolverLayout>
-      <ChatEmptyState contentBottomInset={12} />
+      <ChatEmptyState />
     </ChatRouteResolverLayout>
   );
 }
 
 function ChatRouteResolverLayout({ children }: { children: ReactNode }) {
-  return <View className="flex-1 justify-center">{children}</View>;
+  return (
+    <ContentStack justify="center" size="fill">
+      {children}
+    </ContentStack>
+  );
 }

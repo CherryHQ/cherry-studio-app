@@ -48,6 +48,7 @@ jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) =>
 jest.mock('@cherrystudio/ui/components', () => {
   const { Text } = jest.requireActual('react-native');
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     ContentState: {
       Error: ({
         title,

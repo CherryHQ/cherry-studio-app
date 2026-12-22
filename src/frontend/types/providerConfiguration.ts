@@ -27,6 +27,8 @@ export type ProviderConfigurationActions = {
   addApiKey: (entry: ApiKeyEntry) => Promise<boolean>;
   removeApiKey: (id: string) => Promise<boolean>;
   reorderApiKeys: (apiKeys: ApiKeyEntry[]) => Promise<boolean>;
+  /** A new provider needs each keystroke for form validation before the input blurs. */
+  setNameDraft?: (name: string) => void;
   rename: (name: string) => Promise<boolean>;
   setAvatar: (uri: string | null) => Promise<boolean>;
   setBaseUrl: (baseUrl: string) => Promise<boolean>;

@@ -70,46 +70,46 @@ binary is required; JavaScript lazy imports alone cannot defer native package in
 
 ### Enriched Markdown Patch
 
-`patches/react-native-enriched-markdown@1.1.1.patch` is the app's largest dependency patch,
-covering native code, generated props, and matching JavaScript and TypeScript. An upgrade re-ports
-every native block below and needs a native rebuild with iOS/Android device acceptance of paste,
-undo, selection, and accessibility. Keep this table current when a block is added or retired; a
-block leaves when upstream ships an equivalent.
+`patches/react-native-enriched-markdown@1.2.0.patch` is the app's largest dependency patch: 91
+files of native code, build-time vendoring scripts, and matching JavaScript and TypeScript (upstream
+1.2.0 generates native codegen files at build time from `src/*NativeComponent.ts` instead of
+shipping `ios/generated` or `android/generated`). An upgrade re-ports every native block below and
+needs a native rebuild with iOS/Android device acceptance of paste, undo, selection, and
+accessibility. Keep this table current when a block is added or retired; a block leaves when
+upstream ships an equivalent.
 
 | Block | Kind | Source | Upstream | Remove when |
 | --- | --- | --- | --- | --- |
-| Android selected-text clipboard size | Bug fix | 0.6.2 selected-text copy transaction failure | 1.1.1 sends the full selection and its HTML in one clipboard transaction | Upstream retries an oversized rich copy as plain text and keeps the selection on failure |
-| Android input null and long-press guards | Bug fix | #973, #1015 | 1.1.1 guards only `Editor.performLongClick`; touch and drag paths are not upstream | Upstream guards the same Sentry crashes |
-| Android input height invalidation and scroll clamp | Bug fix | #1028 | Not upstream | Upstream re-measures after insertion |
+| Android selected-text clipboard size | Bug fix | 0.6.2 selected-text copy transaction failure | 1.2.0 retries plain text via `writeClip()`, but falls back to `super.onTextContextMenuItem()` when both fail (crashing API 26–27) and does not notify JS | Upstream consumes failed oversized copies without falling back to `TextView`, keeps the selection, and reports clipboard failures |
+| Android input null, selection-range, and long-press guards | Bug fix | #973, #1015, Google Play 0.7.0 touch crashes | 1.2.0 guards only `Editor.performLongClick`; touch cursor/drag NPE and `ArrowKeyMovementMethod` `IndexOutOfBoundsException` paths are not upstream | Upstream guards the same touch and long-press crashes |
 | Android measurement snapshot on the UI thread | Bug fix | #973, #1028 | Not upstream | Upstream measures on the UI thread |
-| Android GFM split measurement and height reconciliation | Bug fix | Rendered Markdown could overflow its message row | 1.1.1 shares mutable measurement state and measures text with different span ordering from the view | Upstream isolates measurement state, uses insertion-ordered spans in layout and measurement, and reconciles Fabric height with mounted segments |
-| Android GFM text selection keeps the parent interception lock during long presses | Bug fix | Refs #2200 | 1.1.1 releases the Android text editor's lock when a plain-text touch moves | Upstream preserves the editor's lock and releases the locks acquired by link and checkbox gestures |
-| Android simple line breaking for live input and height measurement | Bug fix | Google Play 0.5.3 (204) input ANR | 1.1.1 forces high-quality paragraph optimization | Upstream uses simple line breaking in both input and measurement |
+| Android GFM split measurement and height reconciliation | Bug fix | Rendered Markdown could overflow its message row | 1.2.0 shares mutable measurement state and measures text with different span ordering from the view | Upstream isolates measurement state, uses insertion-ordered spans in layout and measurement, and reconciles Fabric height with mounted segments |
+| Android GFM checkbox touches release parent interception | Bug fix | Refs #2200 | 1.2.0 releases link interception in `LinkLongPressMovementMethod`, but checkbox touches leave parent interception locked | Upstream releases the lock acquired by checkbox gestures |
+| Android simple line breaking for live input and height measurement | Bug fix | Google Play 0.5.3 (204) input ANR | 1.2.0 forces high-quality paragraph optimization | Upstream uses simple line breaking in both input and measurement |
 | iOS input measurement without main-thread waits | Bug fix | Duo startup and display-transition deadlock | [#582](https://github.com/software-mansion/enriched-markdown/pull/582) leaves input measurement unresolved | Upstream input layout consumes immutable text without waiting for the main thread |
-| Serial streaming render worker | Bug fix | #1022 | Not upstream | Upstream serializes streaming renders |
-| Signed YAML scanner failure status after grammar restoration | Bug fix | #1586 | Tree-sitter YAML 0.7.1 returns `-1` through plain `char` | Upstream preserves signed failure statuses on unsigned-char targets |
+| Serial streaming render worker and bounded pending text | Bug fix | #1022 and iOS render starvation under continuous input | Not upstream | Upstream serializes streaming renders and bounds queued work without starving visible updates |
+| GFM streaming contrast and parse recovery | Bug fix | Streaming text and new blocks flash on each update | 1.2.0 couples progressive rendering to transparent fades | Upstream supports progressive layout at full contrast and retains content on parse failure |
+| XDG download cache and signed YAML scanner fix in vendoring scripts | Build reliability / bug fix | #1586, local/CI cache | Tree-sitter YAML returns `-1` through plain `char`, and vendoring scripts do not share an XDG download cache | Upstream caches verified downloads in XDG and preserves signed failure statuses on unsigned-char targets |
 | Atomic link overlap replacement | Bug fix | #1402 | Not upstream | Upstream replaces overlapping atomic links |
-| iOS word detection after deletion | Bug fix | Sentry CHERRY-STUDIO-APP-5S | 1.1.1 searches using the pre-edit offset | Upstream bounds word searches to the post-edit string |
-| Input link-label bracket and backslash escaping in both native serializers | Bug fix | Inline message quotes | Not fixed in 1.1.1 | Upstream emits escaped Markdown link labels without changing literal prose |
-| iOS nested display math fitted to the column | Bug fix | #1484 | Not fixed in 1.1.1 | Upstream fits nested display math |
-| Android horizontal scrolling, drawer-swipe touch guard, and shared height measurement for isolated display math in lists and quotes | Bug fix | #2132 | 1.1.1 leaves isolated math inside list text, estimates quote math height as a single line, and leaves overflowing math competing with the drawer gesture | Upstream segments isolated display math, measures it consistently in quotes, and cancels drawer swipes on touch-down |
-| Android text math fitted to the paragraph column | Bug fix | #2132 | 1.1.1 measures math spans at intrinsic width even inside task lists and nested list items | Upstream fits over-wide math spans to the text column in both native layout and height measurement |
-| Android 8.1 table and math accessibility | Bug fix | #1466 | Not fixed in 1.1.1 | Upstream supports API 27 accessibility |
-| Android display math retained during R8 shrinking | Bug fix | [Upstream #1042](https://github.com/software-mansion/enriched-markdown/issues/1042) | Backports [#1101](https://github.com/software-mansion/enriched-markdown/pull/1101); 1.1.1 still keeps the old class package | Upstream ships the `segments.MathContainerView` keep rule |
-| Inline math beside CJK text, resolved before emphasis (shared md4c) | Bug fix | #1837 | md4c requires whitespace or punctuation around `$` and resolves it in the emphasis pass; remark-math, used by Cherry Studio desktop, does neither | Upstream md4c delimits math at CJK neighbours and keeps math spans literal |
-| iOS Markdown paste with asynchronous clipboard reads and one formatted edit | Bug fix | #1467, #1476, Sentry CHERRY-STUDIO-APP-3X and 3J | 1.1.1 processes programmatic replacements through the typing path | Upstream reads the clipboard asynchronously and commits the formatted paste in one edit |
+| iOS word detection after deletion | Bug fix | Sentry CHERRY-STUDIO-APP-5S | 1.2.0 searches using the pre-edit offset | Upstream bounds word searches to the post-edit string |
+| Input link-label bracket and backslash escaping in both native serializers | Bug fix | Inline message quotes | Not fixed in 1.2.0 | Upstream emits escaped Markdown link labels without changing literal prose |
+| iOS nested display math fitted to the column | Bug fix | #1484 | Not fixed in 1.2.0 | Upstream fits nested display math |
+| Android horizontal scrolling, drawer-swipe touch guard, and shared height measurement for isolated display math in lists and quotes | Bug fix | #2132 | 1.2.0 leaves isolated math inside list text, estimates quote math height as a single line, and leaves overflowing math competing with the drawer gesture | Upstream segments isolated display math, measures it consistently in quotes, and cancels drawer swipes on touch-down |
+| Android text math fitted to the paragraph column | Bug fix | #2132 | 1.2.0 measures math spans at intrinsic width even inside task lists and nested list items | Upstream fits over-wide math spans to the text column in both native layout and height measurement |
+| Android 8.1 math accessibility | Bug fix | #1466 | 1.2.0 fixes table overlays via `ViewCompat`, but `MathContainerView` still uses API 28 `isScreenReaderFocusable` | Upstream uses `ViewCompat.setScreenReaderFocusable` on math blocks |
+| Inline math beside CJK text, resolved before emphasis (shared enrmrkd) | Bug fix | #1837 | enrmrkd requires whitespace or punctuation around `$` and resolves it in the emphasis pass; remark-math, used by Cherry Studio desktop, does neither | Upstream enrmrkd delimits math at CJK neighbours and keeps math spans literal |
+| iOS Markdown paste with asynchronous clipboard reads and one formatted edit | Bug fix | #1467, #1476, Sentry CHERRY-STUDIO-APP-3X and 3J | 1.2.0 processes programmatic replacements through the typing path | Upstream reads the clipboard asynchronously and commits the formatted paste in one edit |
 | Table scrolling | Bug fix | #606 | Not upstream | Upstream scrolls wide tables |
-| Android and iOS table cell and row copy | Product feature | #1639 | 1.1.1 copies the whole table | Upstream supports localized cell and tab-separated row copy |
-| Android table touches cancel the pending drawer swipe | Bug fix | #1914 | 1.1.1 leaves the drawer eligible on touch-down | Upstream reserves drags starting on the table grid while allowing the parent list to scroll vertically |
-| iOS code text drawn only around the visible window | Bug fix | #1530 | Not fixed in 1.1.1; a full-size backing store leaves a code block of a few thousand lines blank | Upstream draws long code blocks without a full-size backing store |
+| Android and iOS table cell and row copy | Product feature | #1639 | 1.2.0 copies the whole table | Upstream supports localized cell and tab-separated row copy |
+| Android table touches cancel the pending drawer swipe | Bug fix | #1914 | 1.2.0 leaves the drawer eligible on touch-down | Upstream reserves drags starting on the table grid while allowing the parent list to scroll vertically |
+| Android code-block context menu cancels ancestor gestures | Bug fix | #606 | Not upstream | Upstream cancels ancestor recognizers before showing the code-block menu |
 | Native soft-keyboard submit and Send label on iOS and Android, plus hardware Return on iOS | Product feature | #1573, #1591, #1879 | Not upstream | Upstream supplies a submit event that preserves IME composition and explicit newlines |
-| Native input custom edit actions at the caret and selection | Product feature | #1573, #1591 | 1.1.1 limits custom actions to nonempty selections | Upstream exposes custom actions in both insertion and selection menus |
-| Link variant `icon` and `iconTint` (codegen `Props.h`, TS, both platforms) | Product feature | #606 | Propose as an issue; upstream already has `icon` for context menus and admonitions | Upstream ships link icons |
-| Input link presses with local text-range bounds (native recognizers, emitters, JS and codegen declarations) | Product feature | Inline message quotes, #1729 | Not upstream in 1.1.1 | Upstream exposes input link taps and their bounds without intercepting non-link caret taps |
-| Code block 192 pt viewport, header and divider (gesture arbitration part is a fix) | Product customization | #606 | Not upstream | Never, unless the design changes |
-| Standalone code block external controls (style, generated props, layout/cache, menus and accessibility) | Product customization | CherryUI `CodeBlock` | Not upstream | Upstream supports caller-owned code-block controls without changing scrolling |
+| Native input custom edit actions at the caret and selection | Product feature | #1573, #1591 | 1.2.0 limits custom actions to nonempty selections | Upstream exposes custom actions in both insertion and selection menus |
+| Link variant `icon` and `iconTint` (TS/NativeComponent spec, both platforms) | Product feature | #606 | Propose as an issue; upstream already has `icon` for context menus and admonitions | Upstream ships link icons |
+| Input link presses with local text-range bounds (native recognizers, emitters, JS and NativeComponent spec) | Product feature | Inline message quotes, #1729 | Not upstream in 1.2.0 | Upstream exposes input link taps and their bounds without intercepting non-link caret taps |
 | Table scrollbar that does not fade | Product customization | #606 | Not upstream | Never, unless the design changes |
 | Generic `linkVariantUtils`, `!TARGET_OS_OSX` guard | Build compatibility | #606 | Not upstream | Upstream builds without them |
+| Android GFM `BlockSlotLayer` `BOX_NONE` pointer events | Bug fix | #2612 | Not upstream in 1.2.0 | Upstream implements `ReactPointerEventsView` returning `PointerEvents.BOX_NONE` on `BlockSlotLayer` so RNGH gestures cancel touches in `EnrichedMarkdownInternalText` |
 
 `scripts/__tests__/enrichedMarkdown*.test.ts` and `patchReapplication.test.ts` guard the installed
 source text, not behavior.
@@ -132,11 +132,13 @@ This patch requires a new development client. Device acceptance must cover taps 
 short and wrapped quotes, keyboard open/closed, scrolling and cancelled taps, long-press selection,
 atomic deletion, undo, and draft restoration on iOS and Android.
 
-The iOS input publishes immutable text and layout attributes in Fabric state. Its layout node
-measures the snapshot at the current width without calling the live view; before the first native
-mount it uses the same input parser and formatter on detached storage. Snapshot runs carry a private
-attribute so Foundation cannot intern their copied paragraph styles with equal, mutable styles in
-the live editor. Attachments carry only bounds and are materialized per measurement.
+The iOS input publishes immutable text and layout attributes in Fabric state alongside a
+thread-safe `EnrichedMarkdownTextInputMeasuredBounds` handle. Its layout node measures the snapshot
+at the current width without calling the live view and stores the measured/max heights back into
+that handle for `updateLayoutMetrics` and `maxContentHeight`; before the first native mount it uses
+the same input parser and formatter on detached storage. Snapshot runs carry a private attribute so
+Foundation cannot intern their copied paragraph styles with equal, mutable styles in the live
+editor. Attachments carry only bounds and are materialized per measurement.
 
 The [native input regression](../../scripts/__tests__/fixtures/enrichedMarkdownInputMeasurement.mm)
 checks measurement while main is blocked, empty and trailing-newline heights, CJK/RTL/emoji,
@@ -176,6 +178,16 @@ ordering, cancellation, rearming, pressed feedback, and accessibility activation
 acceptance still owns native arbitration. `gestureHandlerPressablePatch.test.ts` and
 `patchReapplication.test.ts` guard installation and both published entry paths.
 
+### Worklets Bundle Mode Patch
+
+`patches/react-native-worklets@0.13.0.patch` makes the Babel plugin write each generated module
+to a unique temporary file in the same directory, then rename it into place. Identical worklets
+share a filename. When both Gesture Handler entry points emit the same function, a direct rewrite
+can leave Metro reading an empty module and the app calling a missing export at startup.
+
+Remove the patch when the Expo-compatible plugin no longer exposes partial modules to Metro.
+`workletPublication.test.ts` reads the published module during a duplicate write.
+
 ### LegendList User-Drag Scroll Cancellation Patch
 
 `patches/@legendapp__list@3.3.3.patch` cancels queued (`pendingScrollToEnd` / `runWhenReady`) and
@@ -200,10 +212,11 @@ backups. Upstream only recognizes `filesDir` and `cacheDir`; other paths fall ba
 before the download starts, and legacy cleanup of absent files fails for the same reason.
 
 The patch preserves canonical path containment and the existing model location. Remove it when
-upstream includes this private storage root. `expoFilePermissions.test.ts` guards the installed
-source and patch hash in PR CI; `patchReapplication.test.ts` guards repeat installation. These
-checks do not establish device behavior. Delivering this fix requires a new Android package;
-acceptance must cover first download, cancellation, retry, deletion and download after deletion.
+upstream includes this private storage root. Changes to the patch select
+`expoFilePermissions.test.ts` for the installed source and patch hash in `pnpm test:changed`.
+[Ordinary PR checks](./testing-and-ci.md#pull-request-ci) check patch mappings and reapplication.
+The installed-source check runs locally and in full CI. Verify first download, cancellation,
+retry, deletion and download after deletion in a new Android package.
 
 ### Android Fetch Request Body Patch
 
@@ -268,7 +281,12 @@ Sentry credentials are only needed for production monitoring.
 ## Validation And Contributions
 
 Follow [Testing And CI](./testing-and-ci.md) for local validation and remote CI. The complete
-repository type check, `pnpm typecheck`, also builds the required workspace packages.
+repository type check, `pnpm typecheck`, runs TypeScript with `--noEmit` in the workspace packages
+and app.
+
+`pnpm analyze:webviews` builds the file preview and Mermaid pages in memory. It prints final asset
+sizes and links to Rolldown reports for modules, duplicate packages and changes since the previous
+run. Add `--devtools` for detailed Vite DevTools logs instead. Neither mode writes to `dist/`.
 
 Read [Git Workflow](./git-workflow.md#pull-request-lifecycle) before preparing a pull request. The
 [documentation index](../README.md) links to architecture, code organization, UI conventions, and

@@ -22,7 +22,6 @@ jest.mock('expo/config-plugins', () => ({
   },
 }));
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports -- Expo config plugins are CommonJS.
 const withUuRemote = require('../withUuRemote') as (config: NativeConfig) => NativeConfig;
 
 const uuIntent = {

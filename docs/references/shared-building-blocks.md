@@ -15,6 +15,7 @@ it already exists.
 | Pure within-array reordering | `reorderLocally` in `src/shared/utils/reorder.ts`; the frontend `data/utils/reorder.ts` entry re-exports it alongside query-cache ordering helpers |
 | Parse JSON with an explicit success or error result | `safeParseJson` in `src/shared/utils/safeParseJson.ts`; callers own schema validation and domain errors |
 | Installed-package updates | `appUpdate` in `src/backend/services/appUpdate`; app-shell `appUpdate` owns the update dialog, cold-start offer and entry state |
+| Numeric release version parsing and comparison | `src/shared/utils/releaseVersion.ts` (`parseReleaseVersion`, `compareReleaseVersions`, `tryParseReleaseVersion`), re-exported by `src/backend/services/appUpdate/releaseVersion.ts` |
 | Egress region for provider discovery, recommendations and distribution | `RegionService` in `src/backend/services/region`; Config Service `POST /v1/resolve` lookup independent of data-collection consent, session-pinned once detected (with backoff retries after cold-start failures), and explicit unknown-region result |
 | Provider discovery and catalog edition | `getProviderCatalogEdition` in `src/backend/services/providers/providerCatalogEdition.ts`; all distributions prefer detected egress region, then device region, retaining the domestic default only when both are unavailable. Recommended presets are catalog entries and are imported on demand. |
 | Non-streaming HTTP requests | `createHttpClient` in `src/backend/services/http`, the only transport; its README lists the streaming exceptions |
@@ -34,6 +35,7 @@ it already exists.
 | OAuth discovery, registration, code exchange, refresh | MCP SDK functions over `createFetchBridge`, as in `src/backend/services/mcp/McpOAuthRuntime.ts` |
 | Google Cloud service-account signing and token exchange | `VertexAuthClient` in `src/backend/services/providers/vertex`, shared by model discovery and the pi-durable model resolver |
 | Vertex service-account field validation | `VertexAuthFieldsSchema` in `src/shared/utils/vertexAuth.ts`, shared by provider settings and backend configuration checks |
+| Non-cryptographic identifiers, journal versions and cache keys | [`fnv1a32` and `fnv1a32HexOfJson`](../../src/shared/utils/fnv1a.ts) preserve existing UTF-16 and JSON fingerprints, including [watermark settings for file exports](../../src/frontend/appShell/fileExport/shareFile.ts) |
 | SHA-256 of bytes or text | `sha256Hex`, `sha256HexOfText` in `src/shared/utils/sha256.ts`; `sha256HexChunks` incrementally hashes package bytes while yielding to the runtime |
 | Model and request failure reasons | `classifyAiFailureReason` in `src/shared/utils/aiFailure.ts` |
 | Provider failure facts | `normalizeAiError` in `src/backend/ai/normalizeAiError.ts`; `piModelError.ts` adapts Pi terminal messages for turn projection and diagnostics |
@@ -51,7 +53,7 @@ it already exists.
 | Recorded AI invocation speed | `getAiUsageRecordTokensPerSecond` in `src/shared/utils/aiUsage.ts`, shared by usage pagination and record presentation |
 | Model purpose (text, image, embedding, rerank, audio) | `src/shared/utils/modelPurpose.ts` |
 | Provider connection facts for language and image serving, and credential-free service addresses | `resolveProviderConnection` and `resolveProviderServiceUrl` in `src/backend/ai/provider/providerConnection.ts`; service URLs reuse the serving path's Vertex project/location resolver without materializing credentials |
-| Development-only offline deterministic mock model provider (opt-in via `EXPO_PUBLIC_DEV_MOCK_PROVIDER=1`) | `isDevMockProviderEnabled` in `src/shared/utils/devMockProvider.ts`, `createDevMockFetch` in `src/backend/ai/provider/devMockProviderFetch.ts`, and `DevMockProviderSeeder` in `src/backend/data/db/seeding/seeders/DevMockProviderSeeder.ts` |
+| Development-only offline model provider (opt in with `EXPO_PUBLIC_DEV_MOCK_PROVIDER=1`) | [`isDevMockProviderEnabled`](../../src/shared/utils/devMockProvider.ts) gates [`createDevMockFetch`](../../src/backend/ai/provider/devMockProviderFetch.ts) for deterministic replies. At startup, [`syncDevMockProvider`](../../src/backend/data/db/seeding/seeders/devMockProviderSeed.ts) enables the model without replacing a real default or disables it while preserving transcript metadata. |
 | Whether a Provider is ready to use, and why not | `getProviderConfigurationIssue` in `src/backend/services/providers/providerConfiguration.ts` |
 | Whether a Provider may send requests without a key | `resolveAuthOptional` in `src/shared/utils/providerAuth.ts` |
 | Provider API key selection and rotation | `ProviderService.resolveApiKey` and `getRotatedApiKey` in `src/backend/data/services/ProviderService.ts` |
@@ -59,12 +61,16 @@ it already exists.
 | PDF text extraction and on-device PDF/image OCR | `modules/pdf-text-extractor`; `src/backend/services/file/fileTextExtraction.ts` shares extraction and derived disk results across `documentText.ts` and `imageText.ts` readers; `FileModule.observeFileOcr` reports one file's recognition progress |
 | App language and its fallback | `APP_LANGUAGES`, `resolveAppLanguage` in `src/shared/utils/languages.ts` |
 | Remote Agent template catalogs and saved content | `useAgentTemplateCatalog` in `src/frontend/data/agentTemplates`; `Backend.agentTemplates` owns region routing, tolerant field reads and disk snapshots; [source policy](../../src/backend/services/agentTemplates/README.md) |
+| Bundled Skill names and offline files | [Cherry Mobile Skills](../../packages/mobile-skills/README.md) owns the catalog and package contents. `src/backend/services/skill` validates and installs them in the active library. |
 | Text translation | The translation module in `src/backend/services/translation` |
 | Dictation, reading aloud, offline audio-file transcription, and voice engine choice | `Backend.voice`, implemented in `src/backend/services/voice`; see [Voice Input And Speech](./voice.md) |
 | Task-owned iOS continued processing, finite execution and audio fallback | `DurableAgentHost` and `JobRuntime` own execution leases; `KeepAliveCoordinator` carries real progress to `IosBackgroundExecutionSource`, which stops shared protection when the final lease releases; SystemIntegration owns `ContinuedProcessing` and consented `BackgroundAudio`; voice declares speech/capture uses through its existing `audioSession` adapter |
 | Joining dictated utterances without spaces in Chinese or Japanese | `appendUtterance` in `src/shared/utils/dictationText.ts` |
 | Quoted answer snapshots and inline positions on a user message | `src/shared/contracts/agent/messageQuote.ts`; the model's blockquotes in `runtimeUserText` and `formatMessageQuote`, `src/backend/ai/agent/host/turnRuntimeInput.ts` |
 | Message translation source text | `messageTranslationText` in `src/shared/utils/messageTranslation.ts` |
+| Initial conversation title from the first user message | [`buildFirstUserMessageTitle`](../../src/backend/ai/agent/host/conversationTitle.ts) normalizes whitespace and truncates without splitting a surrogate pair |
+| Search terms for [full-text queries](../../src/backend/data/services/utils/ftsSearch.ts) and [highlighting](../../src/frontend/utils/searchHighlight.ts) | [`splitKeywordsToTerms`](../../src/shared/utils/keywordSearch.ts) keeps quoted phrases together |
+| Session message search roles | [`ContentSearchService`](../../src/backend/data/services/ContentSearchService.ts) matches only user and assistant text. [`SESSION_MESSAGE_SEARCH_ROLES`](../../src/shared/data/api/schemas/search.ts) defines valid roles for the returned field. |
 | Editable assistant reply prose | `editableReplyParts` and `applyReplyEdits` in `src/shared/utils/assistantReply.ts`; every non-empty text part is editable, reasoning and tool receipts are not |
 | Safe Markdown code fences | `createCodeBlockMarkdown` from `@cherrystudio/ui/markdown` |
 | Markdown prose to plain text, code kept literal | `stripMarkdownFormatting` in `src/shared/utils/markdownFormatting.ts`, shared by search indexing and quote excerpts |
@@ -82,6 +88,7 @@ it already exists.
 | Long-lived service lifecycle | `BaseService` in `src/backend/core/lifecycle/BaseService.ts` |
 | Desktop scheduled-task metadata, conversation membership and association caching | `RemoteTaskCatalog` in `src/backend/services/remoteAgent`, exposed through the existing Agent source's read-only `tasks` capability |
 | Recoverable library file deletion, retention, and permanent removal | [File Trash](./data/trash.md), owned by `TrashRuntime` and `TrashService` |
+| Categorized local storage breakdown and lease-safe cache cleanup | `Backend.storage` (`createStorageModule`) in `src/backend/services/storage`; see [Local Storage Management](./data/storage-management.md) |
 | Durable background jobs | [Job Runtime](./job-runtime.md) |
 | Logging | `loggerService` in `src/shared/core/logger` |
 | Diagnostic event identity and versions | `src/backend/utils/diagnosticContext.ts`; bootstrap supplies an in-memory reader, logs and traces capture it before persistence |
@@ -98,8 +105,11 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 
 | Need | Owner |
 | --- | --- |
+| Screen-level inline search and shared sheet/embedded search rows | `InlineSearch` (prefers native iOS `Stack.SearchBar` on narrow native screens, falling back on wide windows, inline panes, embedded mode, and Android) and `SearchRow` (`@/frontend/components/InlineSearch/SearchRow` over CherryUI `Picker.Search` + `SearchField`) in `src/frontend/components/InlineSearch` |
 | Model selection and chat capability filtering | `ModelPickerDrawer` in `src/frontend/components/ModelPicker`; use its existing `chat` variant for the filter menu and capability badges |
-| Cherry empty-state artwork | `EmptyIllustration` in `src/frontend/components/EmptyIllustration`. The caller confirms the empty state and passes the artwork to CherryUI `ContentState.Empty`. |
+| Work progress and resource limits | CherryUI `ProgressBar`, `ProgressTrack`, `CapacityMeter`, and `StorageBreakdownBar`. Supply confirmed progress, severity, or categorized sizes and localized labels. |
+| Activity and recovery | CherryUI `ActivityDot`, `PlaybackWaveform`, `NoticeLine` and `RecoveryNotice`. Keep retry commands and data sources in the feature. |
+| Cherry empty-state artwork | CherryUI `EmptyIllustration` (`@cherrystudio/ui/components`). The caller confirms the empty state and passes the artwork to CherryUI `ContentState.Empty`. |
 | Provider selection | `ProviderPickerDrawer` in `src/frontend/components/ProviderPicker`; caller-owned candidates/search, matching model-picker sheet and row visuals |
 | Single-choice icon grid sheet | CherryUI `IconPickerBottomSheet` (`@cherrystudio/ui/components`); caller supplies icon items/sections and icon renderers, while the sheet owns responsive grid columns, search, and dismissal |
 | Outgoing sharing, ordered previews and export lifetime | `src/frontend/appShell/sharing` and `src/frontend/features/sharing`; file delivery remains in `appShell/fileExport` |
@@ -108,17 +118,32 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | Small ordered preview stacks | CherryUI `CardStack`; caller-owned content, index and translated controls |
 | Bounded local text reading | `readFileText` in `src/frontend/utils/readFileText.ts`, shared by file viewing and authored HTML conversion |
 | Product UI components | CherryUI in `packages/ui`; see [UI Components](./ui-components.md) |
-| Edge-anchored progressive glass blur | `ProgressiveBlur` from `@cherrystudio/ui/components`, shared by chat header (`MainHeaderView`), share sheet (`ShareSheet`), and iOS sidebar fades (`SidebarFade`) |
-| Shared motion vocabulary | `@cherrystudio/ui/motion` in `packages/ui/src/motion.ts` (4-tier curves, springs, durations, `pressMotion`, `ambientMotion`) |
-| Image zoom and translation bounds | `useImageZoom` in `src/frontend/hooks/useImageZoom.ts`; callers own gesture arbitration |
-| Before-and-after text previews | `TextChangePreview` in `src/frontend/components/TextChangePreview`; shared by question review and Skill adaptation receipts |
-| Semantic haptic feedback | `@cherrystudio/ui/haptics` in `packages/ui/src/haptics.ts` (`triggerHaptic`, `haptics`, `HapticIntent`) |
+| Public CherryUI exports, import paths, and guardrails | [UI Capabilities](./ui-capabilities.md) |
+| Standard actions and custom press targets | `Button` and `TactilePressable` from `@cherrystudio/ui/components` own press feedback. The caller owns the action and accessibility semantics. |
+| Sidebar drawer actions | `Drawer.Button` from `@cherrystudio/ui/components` coordinates taps with drawer drags and owns pressed and disabled feedback. |
+| Virtualized lists and grids | Choose the owning CherryUI family, such as `DirectoryList`, `FileCollection`, `TranscriptList` or `Gallery`. Their package implementations select the native list or grid. |
+| Display images and their types | `Image`, `ImageProps`, and `ImageSource` from `@cherrystudio/ui/components`. See [import guards](./ui-capabilities.md#enforcement) for decoding and canvas use. |
+| Surfaces, glass, blur, and gradients | `@cherrystudio/ui/materials` owns `Surface`, `ProgressiveBlur` (`Scope`, `Target`, `EdgeContainer`, `useProgressiveBlurRescan` backed by `modules/liquid-material` — official iOS 26 `UIScrollEdgeEffect` / `UIScrollEdgeElementContainerInteraction` + Android GPU `RenderNode`/AGSL), `ScrollShadow`, `BlurBackdrop` with `BlurTargetView`, and `EdgeScrim` |
+| Page gutters, card padding, and numeric list insets | `PageContainer`, `CardContainer`, and `layoutSpacing` from `@cherrystudio/ui/layout`. The container owns external spacing. |
+| Content width limits | Use `PageContainer` with a named `maxWidth`, or `ReadingFrame` for a constrained route. CherryUI owns `layoutWidths` and `CONTENT_WIDTH_CLASSES`. |
+| Scrolling forms with keyboard avoidance and optional fixed actions | `FormPage` in `src/frontend/appShell/layout` supplies the header height to CherryUI `KeyboardForm`. Use `ScrollPage` for an ordinary scrolling page or `PageAction` for a standalone fixed action. |
+| Layout of related content | `ContentStack` and `Inline` from `@cherrystudio/ui/layout`. Choose a named gap or use a pattern that owns its internal spacing. |
+| Body text, descriptions, captions, and section titles | `Typography` from `@cherrystudio/ui/components` |
+| Sheet width and top corners | `SHEET_GEOMETRY` and `SHEET_SURFACE_STYLE` from `@cherrystudio/ui/layout` |
+| Keyboard clearance for sheets and docks | `computeKeyboardLift` and `KEYBOARD_CLEARANCE_GAP` from `@cherrystudio/ui/layout`. Use `KeyboardSpacer` from the same entry point for in-flow clearance. The container supplies its existing bottom inset. |
+| Size, spacing and corner guardrails | [UI enforcement](./ui-capabilities.md#enforcement) explains size and corner exceptions. [Oxlint](../../scripts/oxlint/cherryUiConfig.mts) defines the scope of each rule. |
+| Shared motion tokens and presets | `@cherrystudio/ui/motion` exports `fadeEnter`, `fadeFastEnter`, `fadeExit`, and `rowLayoutTransition` individually. See [Motion](./ui-capabilities.md#motion) for timing and spring tokens. |
+| Conditional content and active indicators | `Presence` for mount and unmount and `useBreathingOpacity` for active progress, both from `@cherrystudio/ui/motion` |
+| Live motion preferences | `useLiveReducedMotion` and `useAmbientMotion` from `@cherrystudio/ui/motion-preferences` track system changes. Product imports of Reanimated's `useReducedMotion` are blocked. |
+| Image zoom and translation bounds | CherryUI `ZoomableImage` and `AnnotatedImage` own clipping, gesture priority, resets and image-space hit testing. Features supply host insets and handle edits. |
+| Before-and-after text previews | `TextChangePreview` in `src/frontend/components/TextChangePreview` supplies localized question and skill labels to CherryUI `TextChange` |
+| Semantic hardware-tiered haptic feedback | `@cherrystudio/ui/haptics` in `packages/ui/src/haptics.ts` (`haptics`, `triggerHaptic`, `setHapticsEnabled`, `cancelHaptics`, `getHapticsHardwareTier`); pure policy/rhythm engine in `packages/ui/src/haptics/`, optional Android motor probe in `modules/system-integration/haptics.ts`, and preference/conversation observers in `src/frontend/appShell/haptics`; see [Haptics System](./haptics-system.md) |
 | File/folder row presentation and path navigation | CherryUI `FileBrowserRow` and `Breadcrumbs`, shared by library folders and SSH files; callers own local or remote identities and file operations |
-| Preserving reading position before expanding message content or switching answers | `useMessageListDisclosureToggle` from `src/frontend/components/Message` |
+| Preserving reading position before expanding message content or switching answers | `useMessageListDisclosureToggle` from `@cherrystudio/ui/layout` |
 | Controlled calendar range selection | CherryUI `DateRangePicker`; caller-owned drafts, presets and calendar-day boundaries |
 | Inline within-group drag reordering & long-press menu | CherryUI `Sortable` (`Sortable.Root`, `Sortable.Group`, `Sortable.Item`, `Sortable.Chrome`, `Sortable.Exclusion`); paired with `useReorder` (`src/frontend/data/hooks/useReorder.ts`) and `computeMinimalMoves` (`src/frontend/data/utils/reorder.ts`) for persistent collections |
-| Window size classes and the docked-sidebar rule | `useWindowClass` and `useCanDockSidebar` in `src/frontend/appShell/layout` |
-| Where a foldable display divides a layout | `FoldRegionProvider`, `WindowFoldRegion`, and their hooks in `src/frontend/appShell/layout`, over `react-native-reserved-regions` |
+| Window size classes and the docked-sidebar rule | `useWindowClass` and `useCanDockSidebar` from `@cherrystudio/ui/layout` |
+| Where a foldable display divides a layout | `FoldRegionProvider`, `WindowFoldRegion`, and their hooks in `@cherrystudio/ui/layout`, over `react-native-reserved-regions` |
 | Header actions in the iOS native toolbar | `HeaderToolbarAction.nativeIcon` (a template image of the existing glyph) and `renderHeaderToolbarItem` in `src/frontend/appShell/header` |
 | Android back for a layer inside a route | `useFocusedBackPress` in `src/frontend/appShell/navigation`, held only while the route is focused |
 | Inline pane headers/toolbars and Files Master-Detail layout | `PaneChromeProvider` in `src/frontend/appShell/layout`; `LibraryMasterDetailHost` and `useLibraryMasterDetail` in `src/frontend/appShell/pane` |
@@ -127,7 +152,9 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | Message and individual-call usage details | `AiUsageDetail` in `src/frontend/components/AiUsageDetail`; callers own measurement/query semantics, and `src/frontend/utils/aiUsage` owns precise cost formatting |
 | Bounded plain-text reader blocks | `splitTextBlocks` from `@cherrystudio/ui/utils`, shared by message details and the file reader |
 | Anchored informational text | `InfoPopover` for a measured trigger, `AnchoredInfoPopover` for caller-measured text ranges, from `@cherrystudio/ui/components` |
+| Decoupled in-app feature guides and cross-version upgrade tours | CherryUI `FeatureGuideOverlay` and `GuideTarget`, pure headless engine in `src/shared/featureGuide`, and app-shell adapter in `src/frontend/appShell/featureGuide`; see [Feature Guide System](./feature-guide-design.md) |
 | Backend module access | `useBackendModule` in `src/frontend/data/BackendProvider.tsx` |
+| Team draft after late confirmation | [`stripRestoredTeamDraft`](../../src/shared/contracts/teamAgent.ts) removes the confirmed input from a recovered draft. The backend owns the in-memory draft. The composer applies the same rule only if it has not received the update. |
 | Server-owned Team Agent sessions | `Backend.teamAgent`, `appShell/conversation/team` and the shared chat workspace; inject protocol/identity differences through backend Team adapters; see [Team Agent](./team-agent.md) |
 | Live audio-file transcription progress by file or tool call | `useAudioTranscriptionActivity` from `src/frontend/hooks/file`, over the current `VoiceModule` activity |
 | SSH authentication questions | App-shell `ssh/SshAuthenticationDialog`, observing the runtime queue through `useSshAuthentication`; answers bypass Agent and transcript state |
@@ -158,6 +185,8 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | Adding resolved MCP text and binary content to a draft | `addMcpContentToDraft` in `src/frontend/components/McpContent` |
 | Theme-aware MCP brand icon | `useMcpIcon` in `src/frontend/hooks/mcp/useMcpIcon.ts` |
 | Applying what the user may change (organization-owned resources, profile capabilities) to UI: locked groups, locked controls and the organization mark | `PolicyScope`, `PolicyGroup`, `withPolicy` and the gates in `src/frontend/components/Policy`, over CherryUI `LockedGroup` and the components' `locked` variants |
-| Frontend debounced actions, fixed-window flushes, and frame loops | `createDebouncedAction`, `createScheduledFlush`, and `createFrameLoop` in `src/frontend/utils/scheduling.ts` |
-| Page-level debounced values, transient UI feedback, elapsed clocks, and next-frame scheduling | `useDebouncedValue`, `useTransientValue`, `useElapsedTime`, and `useNextFrame` / `useAfterNextFrame` in `src/frontend/hooks/`; ESLint forbids raw `setTimeout`, `setInterval`, `requestAnimationFrame`, and direct React `useEffect` in production modules under `src/app` and `src/frontend/features` |
+| Frontend debounced actions | `createDebouncedAction` in `src/frontend/utils/scheduling.ts` |
+| Scheduled publications and streaming text intervals | `createScheduledFlush` and `getStreamingTextIntervalMs` in `src/shared/utils/scheduling.ts` |
+| Continuous frame work for direct manipulation inside CherryUI | `createFrameLoop` in `packages/ui/src/utils/frame-loop.ts` |
+| Page-level debounced values, transient UI feedback, elapsed clocks, and next-frame scheduling | `useDebouncedValue` and `useElapsedTime` in `src/frontend/hooks/` and `useTransientValue` / `feedbackDuration` / `useNextFrame` / `useAfterNextFrame` from `@cherrystudio/ui/utils`; Oxlint forbids raw `setTimeout`, `setInterval`, `requestAnimationFrame`, and direct React `useEffect` in production modules under `src/app` and `src/frontend/features` |
 | Abortable single-flight (`drop`) or latest-wins (`replace`) async actions with run-token fencing | `createAsyncActionMachine` in `src/frontend/utils/asyncAction.ts` and `useAsyncAction` in `src/frontend/hooks/useAsyncAction.ts` |

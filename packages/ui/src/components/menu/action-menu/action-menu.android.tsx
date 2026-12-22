@@ -1,6 +1,11 @@
-import { type ReactElement, useRef } from 'react';
-import type { ViewInstance, ViewProps } from 'react-native';
+import { type ReactElement, type ReactNode, useRef } from 'react';
+import type { PressableProps, ViewInstance, ViewProps } from 'react-native';
 
+import {
+  type ButtonHitSlopSize,
+  type ButtonTouchTarget,
+  resolveButtonHitSlop,
+} from '../../button/button-hit-slop';
 import { AnchoredTrigger } from '../anchored-trigger';
 import { MenuContent } from '../menu-content';
 import type { ActionMenuProps } from '../menu.types';
@@ -18,19 +23,37 @@ export function ActionMenu(props: ActionMenuProps) {
 function ActionMenuTrigger({ actionTiming, children, items }: ActionMenuProps) {
   const triggerRef = useRef<ViewInstance>(null);
   const { anchor, close, finishClose, isOpen, open } = useMenuState(triggerRef, actionTiming);
-  const child = children as ReactElement<ViewProps & { disabled?: boolean }>;
+  const child = children as ReactElement<
+    ViewProps & {
+      children?: ReactNode;
+      disabled?: boolean;
+      hitSlop?: PressableProps['hitSlop'];
+      icon?: ReactElement;
+      size?: ButtonHitSlopSize;
+      touchTarget?: ButtonTouchTarget;
+    }
+  >;
   const isDisabled = Boolean(
     child.props.disabled ||
     child.props.accessibilityState?.disabled ||
     child.props.pointerEvents === 'none',
   );
+  const triggerHitSlop = resolveButtonHitSlop({
+    children: child.props.children,
+    hitSlop: child.props.hitSlop,
+    icon: child.props.icon,
+    size: child.props.size,
+    touchTarget: child.props.touchTarget,
+  });
 
   return (
     <>
       <AnchoredTrigger
         accessibilityLabel={child.props.accessibilityLabel}
         accessibilityState={child.props.accessibilityState}
+        accessibilityValue={child.props.accessibilityValue}
         disabled={isDisabled}
+        hitSlop={triggerHitSlop}
         isOpen={isOpen}
         onOpen={open}
         onStartShouldSetResponderCapture={child.props.onStartShouldSetResponderCapture}

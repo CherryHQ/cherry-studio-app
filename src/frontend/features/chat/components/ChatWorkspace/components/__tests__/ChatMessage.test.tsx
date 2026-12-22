@@ -47,7 +47,33 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 
+jest.mock('@test/cherry-ui/background-press', () =>
+  jest.requireActual('@test/cherry-ui').forward('BackgroundPressExclusion'),
+);
+jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
+
+jest.mock('@test/cherry-ui/info-popover', () =>
+  jest.requireActual('@test/cherry-ui').forward('InfoPopover'),
+);
+
+jest.mock('@test/cherry-ui/motion-presets', () => ({
+  fadeFastEnter: jest.requireMock('react-native-reanimated').FadeIn.duration(200),
+}));
 jest.mock('@cherrystudio/ui/components', () => ({
+  MessageAuthor: jest.requireActual('@cherrystudio/ui/components').MessageAuthor,
+  MessageActions: jest.requireActual('@cherrystudio/ui/components').MessageActions,
+  MessageBubble: jest.requireActual('@cherrystudio/ui/components').MessageBubble,
+  MessageFooter: jest.requireActual('@cherrystudio/ui/components').MessageFooter,
+  PageControls: jest.requireActual('@cherrystudio/ui/components').PageControls,
+  MessageQuote: ({ text }: { text: string }) =>
+    jest.requireActual('react').createElement('MessageQuote', { text }),
+
+  AnswerCarousel: {
+    Navigation: jest.requireActual('@test/cherry-ui/answer-navigation').AnswerNavigation,
+  },
+  Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   BackgroundPressExclusion: ({ children }: { children: ReactNode }) => children,
   Button: (props: object) => jest.requireActual('react').createElement('Button', props),
   ContextMenuExclusion: ({ children }: { children: ReactNode }) => children,
@@ -63,8 +89,10 @@ jest.mock('@/frontend/data/hooks', () => ({
   usePreference: () => [mockAreCardsEnabled],
 }));
 
+const mockChatShareSelectionRow = jest.fn(({ children }: { children: ReactNode }) => children);
 jest.mock('../../../../share/ChatShareControls', () => ({
-  ChatShareSelectionRow: ({ children }: { children: ReactNode }) => children,
+  ChatShareSelectionRow: (props: { children: ReactNode; messageId: string }) =>
+    mockChatShareSelectionRow(props),
 }));
 
 jest.mock('../../../../share/chatShareSelection', () => ({
@@ -96,6 +124,7 @@ jest.mock('@/frontend/components/Message', () => {
   return {
     AssistantMessage: ({ children, ...props }: { children: ReactNode }) =>
       createElement('AssistantMessage', props, children),
+    ScheduledRunReportPart: (props: object) => createElement('ScheduledRunReportPart', props),
     UserMessage: () => createElement('UserMessage', null),
     useMessageListDisclosureToggle: () => mockPreserveReadingPosition,
   };
@@ -119,29 +148,10 @@ jest.mock('../UserMessageToolbar', () => {
 jest.mock('../MessageAnswerCards', () => {
   const { createElement } = jest.requireActual('react');
   return {
-    AnswerDots: ({
-      count,
-      onSelect,
-      pageLabel,
-    }: {
-      count: number;
-      onSelect: (index: number) => void;
-      pageLabel?: (index: number) => string;
-    }) =>
-      createElement(
-        'AnswerDots',
-        null,
-        Array.from({ length: count }, (_, dot) =>
-          createElement('AnswerDot', {
-            accessibilityLabel: pageLabel?.(dot) ?? 'answer-dot',
-            key: dot,
-            onPress: () => onSelect(dot),
-          }),
-        ),
-      ),
     MessageAnswerCards: (props: object) => createElement('MessageAnswerCards', props),
     useAnswerGroup: (message: MessageListItem) => ({
       models: [],
+      pageLabel: (index: number) => String(index + 1),
       names: (message.branch?.siblings ?? []).map((sibling) => sibling.modelId),
       siblings: message.branch?.siblings ?? [],
     }),
@@ -267,6 +277,33 @@ describe('ChatMessage', () => {
 
     expect(renderer!.root.findAllByType('UserMessageToolbar' as never)).toHaveLength(0);
     expect(renderer!.root.findAllByProps({ testID: 'question-version-previous' })).toHaveLength(0);
+  });
+
+  test('renders scheduled-run-report-only user rows as standalone markers without bubble, toolbar, or share wrapper', () => {
+    const markerPart = {
+      type: 'data-scheduled-run-report' as const,
+      data: {
+        taskId: 'task-1',
+        taskName: 'Morning Digest',
+        runId: 'run-1',
+        firedAt: '2026-09-11T08:00:00.000Z',
+      },
+    };
+    const message: MessageListItem = {
+      ...createMessage('success'),
+      data: { parts: [markerPart] },
+      id: 'user-marker-1',
+      role: 'user',
+    };
+    act(() => {
+      renderer = create(renderMessage(message));
+    });
+
+    const marker = renderer!.root.findByType('ScheduledRunReportPart' as never);
+    expect(marker.props.data).toEqual(markerPart.data);
+    expect(renderer!.root.findAllByType('UserMessage' as never)).toHaveLength(0);
+    expect(renderer!.root.findAllByType('UserMessageToolbar' as never)).toHaveLength(0);
+    expect(mockChatShareSelectionRow).not.toHaveBeenCalled();
   });
 
   test('labels the original continuation without dimming message content', () => {
@@ -483,7 +520,7 @@ describe('ChatMessage', () => {
     expect(renderer!.root.findAllByProps({ testID: 'chat-subscription-prompt' })).toHaveLength(0);
   });
 
-  test('allows the assistant usage summary to wrap onto a second line on narrow screens', () => {
+  test('keeps the assistant toolbar and usage summary on a single non-wrapping row', () => {
     act(() => {
       renderer = create(
         <ChatMessage
@@ -496,22 +533,27 @@ describe('ChatMessage', () => {
       );
     });
 
-    const footerRows = renderer!.root.findAll(
-      (node) =>
-        typeof node.props.className === 'string' &&
-        node.props.className.includes('flex-wrap') &&
-        node.props.className.includes('justify-between'),
-    );
-    expect(footerRows.length).toBeGreaterThanOrEqual(1);
-
     const usageSlots = renderer!.root.findAll(
       (node) =>
-        node.props.className === 'max-w-full' &&
+        typeof node.type === 'string' &&
+        typeof node.props.className === 'string' &&
+        node.props.className.includes('min-w-0') &&
+        node.props.className.includes('flex-1') &&
+        node.props.className.includes('items-end') &&
         Array.isArray(node.children) &&
         node.children.includes('42 Tokens'),
     );
-    expect(usageSlots.length).toBeGreaterThanOrEqual(1);
-    expect(usageSlots.every((slot) => !String(slot.props.className).includes('flex-1'))).toBe(true);
+    expect(usageSlots).toHaveLength(1);
+
+    const footerRows = renderer!.root.findAll(
+      (node) =>
+        typeof node.type === 'string' &&
+        typeof node.props.className === 'string' &&
+        node.props.className.includes('min-h-7') &&
+        node.props.className.includes('flex-row'),
+    );
+    expect(footerRows).toHaveLength(1);
+    expect(footerRows[0]!.props.className).not.toContain('flex-wrap');
   });
 });
 

@@ -1,8 +1,6 @@
-import { BottomSheetBoundsProvider } from '@cherrystudio/ui/shell';
+import { useStackAppearance, Inline, ContentStack, routeOptions } from '@cherrystudio/ui/layout';
+import { NavigationFrame } from '@cherrystudio/ui/shell';
 import { Stack } from 'expo-router';
-import { useMemo } from 'react';
-import { View } from 'react-native';
-import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   ChatDockLayoutProvider,
@@ -16,7 +14,6 @@ import {
   NAV_ROUTE_MANIFEST,
   NavigationShellProvider,
   useNavigationShellLayout,
-  WIDE_RAIL_WIDTH,
   WideNavRail,
 } from '@/frontend/appShell/navigationShell';
 import {
@@ -29,7 +26,6 @@ import {
   SpeechPlaybackOverlay,
 } from '@/frontend/appShell/speechPlayback';
 import { SidebarSearchPanel } from '@/frontend/features/search/SidebarSearchPanel';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 export const unstable_settings = { initialRouteName: '(content)' };
 
@@ -50,62 +46,34 @@ export default function DrawerLayout() {
 }
 
 function DrawerShell() {
-  const outerInsets = useSafeAreaInsets();
   const { middleColumnWidth, shellMode } = useNavigationShellLayout();
   const canDock = useCanDockSidebar();
   const isWide = shellMode === 'wide-rail';
-  const backgroundColor = useThemeColor('background');
-
-  const contentInsets = useMemo(
-    () => ({
-      ...outerInsets,
-      left: shellMode === 'wide-rail' ? 0 : outerInsets.left,
-      right: outerInsets.right,
-    }),
-    [outerInsets, shellMode],
-  );
-  const sheetInsetLeft =
-    shellMode === 'wide-rail'
-      ? outerInsets.left + WIDE_RAIL_WIDTH + middleColumnWidth
-      : outerInsets.left;
-  const sheetInsetRight = outerInsets.right;
+  const appearance = useStackAppearance();
 
   return (
-    <View className="flex-1 flex-row">
-      {shellMode === 'wide-rail' ? <WideNavRail /> : null}
-      <View className="min-w-0 flex-1">
-        <SafeAreaInsetsContext value={contentInsets}>
-          <BottomSheetBoundsProvider insetLeft={sheetInsetLeft} insetRight={sheetInsetRight}>
-            <SidebarColumnProvider>
-              <ChatDockLayoutProvider>
-                <SidebarToggleProvider>
-                  <View className="flex-1 flex-row">
-                    {canDock ? <DockedSidebar searchPanel={SidebarSearchPanel} /> : null}
-                    <SpeechPlaybackInsetProvider>
-                      <View className="min-w-0 flex-1">
-                        <Stack
-                          screenOptions={{ headerShown: false, contentStyle: { backgroundColor } }}
-                        >
-                          <Stack.Screen name="(content)" />
-                          <Stack.Screen
-                            name={NAV_ROUTE_MANIFEST.settings.stackRoute}
-                            options={
-                              isWide
-                                ? { animation: 'none', gestureEnabled: false, headerShown: false }
-                                : { gestureEnabled: true, headerShown: false }
-                            }
-                          />
-                        </Stack>
-                        <SpeechPlaybackOverlay />
-                      </View>
-                    </SpeechPlaybackInsetProvider>
-                  </View>
-                </SidebarToggleProvider>
-              </ChatDockLayoutProvider>
-            </SidebarColumnProvider>
-          </BottomSheetBoundsProvider>
-        </SafeAreaInsetsContext>
-      </View>
-    </View>
+    <NavigationFrame middleColumnWidth={middleColumnWidth} rail={isWide ? <WideNavRail /> : null}>
+      <SidebarColumnProvider>
+        <ChatDockLayoutProvider>
+          <SidebarToggleProvider>
+            <Inline size="fill" align="stretch">
+              {canDock ? <DockedSidebar searchPanel={SidebarSearchPanel} /> : null}
+              <SpeechPlaybackInsetProvider>
+                <ContentStack size="remaining">
+                  <Stack screenOptions={appearance.canvas}>
+                    <Stack.Screen name="(content)" />
+                    <Stack.Screen
+                      name={NAV_ROUTE_MANIFEST.settings.stackRoute}
+                      options={routeOptions.panel(isWide)}
+                    />
+                  </Stack>
+                  <SpeechPlaybackOverlay />
+                </ContentStack>
+              </SpeechPlaybackInsetProvider>
+            </Inline>
+          </SidebarToggleProvider>
+        </ChatDockLayoutProvider>
+      </SidebarColumnProvider>
+    </NavigationFrame>
   );
 }

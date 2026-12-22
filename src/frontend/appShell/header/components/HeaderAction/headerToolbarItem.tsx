@@ -1,12 +1,13 @@
-import type { MenuIcon, MenuItem } from '@cherrystudio/ui/components';
+import {
+  Toolbar,
+  type HeaderActionTone,
+  type HeaderToolbarAction,
+  type MenuIcon,
+  type MenuItem,
+} from '@cherrystudio/ui/components';
+import { supportsLiquidGlass } from '@cherrystudio/ui/materials';
 import { Stack } from 'expo-router';
 import type { ComponentProps } from 'react';
-import { View } from 'react-native';
-
-import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
-
-import { HeaderAction } from './HeaderAction';
-import type { HeaderActionTone, HeaderToolbarAction } from './HeaderAction.types';
 
 const MENU_ICONS = { branch: 'arrow.triangle.branch' } satisfies Record<
   MenuIcon,
@@ -20,11 +21,9 @@ const MENU_ICONS = { branch: 'arrow.triangle.branch' } satisfies Record<
  * vertical rail. Every other action keeps its custom view and, before iOS 26, the fallback surface.
  * A plain function, not a component: Expo reads the toolbar's direct children before rendering them.
  */
-export function renderHeaderToolbarItem(
-  action: HeaderToolbarAction,
-  { surfaceClassName, tone }: { surfaceClassName?: string; tone?: HeaderActionTone } = {},
-) {
-  if (isLiquidGlassAvailable && action.type === 'icon' && action.nativeIcon) {
+export function renderHeaderToolbarItem(action: HeaderToolbarAction, tone?: HeaderActionTone) {
+  const nativeToolbar = supportsLiquidGlass();
+  if (nativeToolbar && action.type === 'icon' && action.nativeIcon) {
     return (
       <Stack.Toolbar.Button
         key={action.key}
@@ -37,7 +36,7 @@ export function renderHeaderToolbarItem(
     );
   }
 
-  if (isLiquidGlassAvailable && action.type === 'menu' && action.nativeIcon) {
+  if (nativeToolbar && action.type === 'menu' && action.nativeIcon) {
     return (
       <Stack.Toolbar.Menu
         key={action.key}
@@ -53,9 +52,9 @@ export function renderHeaderToolbarItem(
 
   return (
     <Stack.Toolbar.View key={action.key}>
-      <View className={surfaceClassName}>
-        <HeaderAction action={action} tone={tone} />
-      </View>
+      <Toolbar.Item tone={tone}>
+        <Toolbar.Action action={action} tone={tone} />
+      </Toolbar.Item>
     </Stack.Toolbar.View>
   );
 }

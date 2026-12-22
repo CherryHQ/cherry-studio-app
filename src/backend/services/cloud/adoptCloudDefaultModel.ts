@@ -4,7 +4,9 @@ import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { DbService } from '@/backend/data/db/DbService';
 import {
   agentTable,
+  appStateTable,
   DEFAULT_PREFERENCE_SCOPE,
+  INITIAL_AGENT_RETIRED_KEY,
   monotonicUpdateTimestamp,
   preferenceTable,
   userModelTable,
@@ -78,16 +80,23 @@ export async function adoptCloudDefaultModel(
         )
         .limit(1);
 
-      const [initialAgent] = await tx
-        .select({
-          id: agentTable.id,
-          model: agentTable.model,
-          deletedAt: agentTable.deletedAt,
-        })
-        .from(agentTable)
-        .where(isNull(agentTable.managedRemoteId))
-        .orderBy(asc(agentTable.createdAt), asc(agentTable.id))
+      const [retiredInitial] = await tx
+        .select({ key: appStateTable.key })
+        .from(appStateTable)
+        .where(eq(appStateTable.key, INITIAL_AGENT_RETIRED_KEY))
         .limit(1);
+      const [initialAgent] = retiredInitial
+        ? []
+        : await tx
+            .select({
+              id: agentTable.id,
+              model: agentTable.model,
+              deletedAt: agentTable.deletedAt,
+            })
+            .from(agentTable)
+            .where(isNull(agentTable.managedRemoteId))
+            .orderBy(asc(agentTable.createdAt), asc(agentTable.id))
+            .limit(1);
       const updateDefault =
         canReplace(cachedDefault) &&
         canReplace(storedDefault?.value) &&

@@ -12,4 +12,4 @@ export type SurfaceProps = {
 };
 
 export type SurfaceShape = 'card' | 'circle' | 'pill' | 'rounded';
-export type SurfaceTone = 'chrome' | 'default' | 'popover' | 'sidebar-accent' | 'sidebar-primary';
+export type SurfaceTone = 'chrome' | 'default' | 'popover' | 'popover-tinted';

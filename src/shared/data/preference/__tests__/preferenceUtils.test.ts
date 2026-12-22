@@ -13,7 +13,11 @@ import {
   resolveModelWebToolsPreference,
   ThemeMode,
 } from '..';
-import { INHERITABLE_PREFERENCE_KEYS, DEVICE_LOCAL_PREFERENCE_KEYS } from '../preferenceSchema';
+import {
+  DEVICE_LOCAL_PREFERENCE_KEYS,
+  INHERITABLE_PREFERENCE_KEYS,
+  normalizeInheritedPreferences,
+} from '../preferenceSchema';
 
 describe('preference schema', () => {
   // The schema used to be generated from desktop's classification.json, which
@@ -47,6 +51,12 @@ describe('preference schema', () => {
     expect(getDefaultValue('ui.sidebar.recent_view_mode')).toBe('sessions');
     expect(getDefaultValue('ui.sidebar.session_tree_enabled')).toBe(true);
   });
+});
+
+test('built-in Skill suggestions start unseen and are local to the device', () => {
+  const key = 'app.skills.suggestions_seen';
+  expect(getDefaultValue(key)).toEqual([]);
+  expect(DEVICE_LOCAL_PREFERENCE_KEYS).toContain(key);
 });
 
 test('shake feedback requires a device-local opt-in', () => {
@@ -157,4 +167,55 @@ test('toolbar ordering is a portable, inheritable preference with the standard d
   expect(getDefaultValue(key)).toEqual(DEFAULT_ASSISTANT_MESSAGE_TOOLBAR_CONFIG);
   expect(INHERITABLE_PREFERENCE_KEYS).toContain(key);
   expect(DEVICE_LOCAL_PREFERENCE_KEYS).not.toContain(key);
+});
+
+test.each(['ui.chat.background', 'ui.sidebar.background'] as const)(
+  '%s stays local to its device and profile',
+  (key) => {
+    expect(getDefaultValue(key)).toBeNull();
+    expect(DEVICE_LOCAL_PREFERENCE_KEYS).toContain(key);
+    expect(INHERITABLE_PREFERENCE_KEYS).not.toContain(key);
+  },
+);
+
+test('haptics toggle defaults on, inherits across new profiles, and stays device-local on restore', () => {
+  const key = 'ui.haptics.enabled';
+  expect(isPreferenceKey(key)).toBe(true);
+  expect(getPreferenceKeys()).toContain(key);
+  expect(getDefaultValue(key)).toBe(true);
+  expect(INHERITABLE_PREFERENCE_KEYS).toContain(key);
+  expect(DEVICE_LOCAL_PREFERENCE_KEYS).toContain(key);
+});
+
+test('normalizeInheritedPreferences coerces deepseek and invalid parser values to anydoc', () => {
+  expect(
+    normalizeInheritedPreferences({
+      'file.document_parser.mode': 'deepseek',
+      'ui.haptics.enabled': false,
+    }),
+  ).toEqual({
+    'file.document_parser.mode': 'anydoc',
+    'ui.haptics.enabled': false,
+  });
+  expect(
+    normalizeInheritedPreferences({
+      'file.document_parser.mode': 'invalid' as never,
+    }),
+  ).toEqual({
+    'file.document_parser.mode': 'anydoc',
+  });
+  expect(
+    normalizeInheritedPreferences({
+      'file.document_parser.mode': 'anydoc',
+    }),
+  ).toEqual({
+    'file.document_parser.mode': 'anydoc',
+  });
+  expect(
+    normalizeInheritedPreferences({
+      'file.document_parser.mode': 'builtin',
+    }),
+  ).toEqual({
+    'file.document_parser.mode': 'builtin',
+  });
 });

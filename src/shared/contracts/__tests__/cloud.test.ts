@@ -1,4 +1,10 @@
-import { CloudPublicPlansSchema, type CloudState, getActiveCloudEntitlements } from '../cloud';
+import {
+  CloudPlansSchema,
+  CloudPublicPlansSchema,
+  type CloudState,
+  getActiveCloudEntitlements,
+  resolveOriginBoundHttpsUrl,
+} from '../cloud';
 
 const now = Date.parse('2026-11-12T00:00:00Z');
 const active: CloudState = {
@@ -109,5 +115,143 @@ describe('active cloud subscriptions', () => {
       undefined,
       undefined,
     ]);
+  });
+
+  test('parses valid intro_offer and pending_purchase_id on account plans and degrades invalid values', () => {
+    const validUuid = '11111111-2222-4333-8444-555555555555';
+    const parsed = CloudPlansSchema.parse({
+      measured_at: '2026-12-16T00:00:00Z',
+      entitlements: [],
+      available_plans: [
+        {
+          id: 'plus-intro',
+          display_name: 'Cherry Plus',
+          is_free: false,
+          purchase_available: true,
+          intro_offer: {
+            currency: 'CNY',
+            first_cycle_amount_fen: 990,
+            recurring_amount_fen: 1990,
+            discounted_cycles: 1,
+            offer_version: '2026-12-cn-v1',
+          },
+          pending_purchase_id: `  ${validUuid}  `,
+        },
+        {
+          id: 'plus-malformed',
+          display_name: 'Malformed',
+          is_free: false,
+          intro_offer: {
+            currency: 'CNY',
+            first_cycle_amount_fen: 2990,
+            recurring_amount_fen: 1990,
+            discounted_cycles: 1,
+            offer_version: 'invalid-higher-first-cycle',
+          },
+          pending_purchase_id: 'not-a-uuid',
+        },
+        {
+          id: 'plus-null',
+          display_name: 'Null',
+          is_free: false,
+          intro_offer: null,
+          pending_purchase_id: null,
+        },
+      ],
+    });
+
+    expect(parsed.available_plans[0]).toMatchObject({
+      intro_offer: {
+        currency: 'CNY',
+        first_cycle_amount_fen: 990,
+        recurring_amount_fen: 1990,
+        discounted_cycles: 1,
+        offer_version: '2026-12-cn-v1',
+      },
+      pending_purchase_id: validUuid,
+    });
+    expect(parsed.available_plans[1]?.intro_offer).toBeUndefined();
+    expect(parsed.available_plans[1]?.pending_purchase_id).toBeUndefined();
+    expect(parsed.available_plans[2]?.intro_offer).toBeUndefined();
+    expect(parsed.available_plans[2]?.pending_purchase_id).toBeUndefined();
+  });
+
+  test('strips intro_offer and pending_purchase_id from public plans', () => {
+    const parsed = CloudPublicPlansSchema.parse({
+      measured_at: '2026-12-16T00:00:00Z',
+      plans: [
+        {
+          id: 'plus',
+          display_name: 'Cherry Plus',
+          is_free: false,
+          intro_offer: {
+            currency: 'CNY',
+            first_cycle_amount_fen: 990,
+            recurring_amount_fen: 1990,
+            discounted_cycles: 1,
+            offer_version: '2026-12-cn-v1',
+          },
+          pending_purchase_id: '11111111-2222-4333-8444-555555555555',
+        },
+      ],
+    });
+
+    expect(parsed.available_plans[0]).not.toHaveProperty('intro_offer');
+    expect(parsed.available_plans[0]).not.toHaveProperty('pending_purchase_id');
+  });
+
+  test('parses valid https subscription_page_url and drops malformed or credentialed values', () => {
+    const valid = CloudPlansSchema.parse({
+      measured_at: '2026-12-21T00:00:00Z',
+      available_plans: [],
+      entitlements: [],
+      subscription_page_url: 'https://cloud.example/app/subscription',
+    });
+    expect(valid.subscription_page_url).toBe('https://cloud.example/app/subscription');
+
+    const validPublic = CloudPublicPlansSchema.parse({
+      measured_at: '2026-12-21T00:00:00Z',
+      plans: [],
+      subscription_page_url: 'https://cloud.example/app/subscription',
+    });
+    expect(validPublic.subscription_page_url).toBe('https://cloud.example/app/subscription');
+
+    expect(
+      CloudPlansSchema.parse({
+        measured_at: '2026-12-21T00:00:00Z',
+        available_plans: [],
+        entitlements: [],
+        subscription_page_url: 'http://insecure.example/sub',
+      }).subscription_page_url,
+    ).toBeUndefined();
+    expect(
+      CloudPlansSchema.parse({
+        measured_at: '2026-12-21T00:00:00Z',
+        available_plans: [],
+        entitlements: [],
+        subscription_page_url: 'https://user:pass@cloud.example/app/subscription',
+      }).subscription_page_url,
+    ).toBeUndefined();
+  });
+
+  test('resolveOriginBoundHttpsUrl allows only same-origin HTTPS URLs without credentials', () => {
+    expect(
+      resolveOriginBoundHttpsUrl('https://cloud.example/app/subscription', 'https://cloud.example'),
+    ).toBe('https://cloud.example/app/subscription');
+    expect(
+      resolveOriginBoundHttpsUrl('https://other.example/app/subscription', 'https://cloud.example'),
+    ).toBeUndefined();
+    expect(
+      resolveOriginBoundHttpsUrl('http://cloud.example/app/subscription', 'https://cloud.example'),
+    ).toBeUndefined();
+    expect(
+      resolveOriginBoundHttpsUrl(
+        'https://user:pass@cloud.example/app/subscription',
+        'https://cloud.example',
+      ),
+    ).toBeUndefined();
+    expect(
+      resolveOriginBoundHttpsUrl('https://cloud.example/app/subscription', undefined),
+    ).toBeUndefined();
   });
 });

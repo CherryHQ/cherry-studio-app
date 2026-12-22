@@ -1,16 +1,10 @@
 {
   "name": "@cherrystudio/universal",
   "version": "0.0.1-alpha.1",
-  "description": "Cross-platform subset of desktop src/shared: data contracts, AI rules, portable types and utils",
+  "description": "Mobile contracts and helpers consumed by the AI runtime package",
   "private": true,
   "sideEffects": false,
   "exports": {
-    "./data/types": {
-      "types": "./src/data/types/index.ts",
-      "react-native": "./src/data/types/index.ts",
-      "import": "./src/data/types/index.ts",
-      "default": "./src/data/types/index.ts"
-    },
     "./*": {
       "types": "./src/*.ts",
       "react-native": "./src/*.ts",
@@ -19,8 +13,7 @@
     }
   },
   "dependencies": {
-    "@cherrystudio/provider-registry": "0.10.2",
-    "ai": "^6.0.143",
+    "@cherrystudio/provider-registry": "0.11.0",
     "zod": "4.6.6"
   }
 }

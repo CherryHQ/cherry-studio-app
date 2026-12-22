@@ -7,8 +7,8 @@ import {
   PreferenceDefaults,
   type PreferenceSchema,
 } from '@/shared/data/preference';
+import { fnv1a32HexOfJson } from '@/shared/utils/fnv1a';
 
-import { hashObject } from '../hashObject';
 import type { DatabaseSeeder } from '../types';
 
 let preferenceDefaultsVersion: string | undefined;
@@ -19,15 +19,16 @@ export class PreferenceSeeder implements DatabaseSeeder {
   readonly version: string;
 
   constructor() {
-    this.version = preferenceDefaultsVersion ??= hashObject(PreferenceDefaults);
+    this.version = preferenceDefaultsVersion ??= fnv1a32HexOfJson(PreferenceDefaults);
   }
 
   async run(dbService: Parameters<DatabaseSeeder['run']>[0]) {
-    const stored = await dbService
-      .getDb()
-      .select({ key: preferenceTable.key, value: preferenceTable.value })
-      .from(preferenceTable)
-      .where(eq(preferenceTable.scope, DEFAULT_PREFERENCE_SCOPE));
+    const stored = await dbService.withReadDb((db) =>
+      db
+        .select({ key: preferenceTable.key, value: preferenceTable.value })
+        .from(preferenceTable)
+        .where(eq(preferenceTable.scope, DEFAULT_PREFERENCE_SCOPE)),
+    );
     const storedKeys = new Set(stored.map((preference) => preference.key));
     const defaults: PreferenceSchema = { ...PreferenceDefaults };
     if (!storedKeys.has('chat.web_search.model_tools')) {

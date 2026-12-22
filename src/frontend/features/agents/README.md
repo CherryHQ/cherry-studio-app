@@ -6,8 +6,10 @@ surfaces.
 
 ## Public Interface
 
-- `AgentListScreen` is the root page. `edit/AgentEditScreen` adapts the edit and create routes to the shared
-  `AgentEditor` component. The chat header uses its sheet presentation.
+- `AgentListScreen` is the root page. `edit/AgentEditScreen` adapts existing edits and template
+  creation to `AgentEditor`, and routes blank creation (`/agents/new`) through
+  `create/AgentCreateScreen` (the animated auto-create wizard with a header Manual fallback into
+  `AgentEditor`). The chat header uses its sheet presentation.
 - When an authenticated enterprise Team context is available, `AgentListScreen` exposes a Team
   Agents pill tab alongside My Agents; selecting a Team Agent opens `/team` for that Agent.
 - The list header's plus action opens the create-Agent route.

@@ -140,7 +140,7 @@ export function readPiCompactionFailure(detail: unknown): RuntimeError | undefin
 
 type ModelLimits = Pick<
   RuntimeModelPreflight,
-  'contextWindow' | 'maxInputTokens' | 'maxOutputTokens'
+  'contextWindow' | 'maxInputTokens' | 'maxOutputTokens' | 'configuredMaxOutputTokens'
 >;
 
 export function resolvePiCompactionPolicy(
@@ -174,6 +174,103 @@ export function planPiOverflowCompaction(
   return undefined;
 }
 
+const CONCISE_COMPACTION_RETRY_INSTRUCTION =
+  'Summarize the conversation above concisely inside a <summary>...</summary> block. ' +
+  'Do not include an <analysis> section or reasoning scratchpad. Output only the <summary>...</summary> block.';
+
+/**
+ * Extracts summary text from a `stopReason === 'length'` compaction response only once
+ * the `<summary>` block has actually started, preventing pre-summary preamble or
+ * truncated `<analysis>` text from replacing conversation history.
+ */
+export function extractTruncatedCompactionSummary(raw: string): string {
+  const withoutCompleteAnalysis = raw.replace(/<analysis>[\s\S]*?<\/analysis>/gi, '');
+  const summaryMatch = withoutCompleteAnalysis.match(/<summary>([\s\S]*?)(?:<\/summary>|$)/i);
+  if (!summaryMatch) return '';
+  return ContextPrompts.formatCompactSummary(summaryMatch[1]);
+}
+
+function buildIncompleteSummaryError(
+  model: Pick<Model<Api>, 'provider' | 'id'>,
+  response: AssistantMessage,
+  message: string,
+): PiCompactionError {
+  return new PiCompactionError({
+    code: response.stopReason === 'length' ? 'output_length_limit' : 'incomplete_summary',
+    message,
+    retryable: false,
+    origin: 'provider',
+    context: {
+      providerId: model.provider,
+      modelId: model.id,
+      finishReason: response.stopReason,
+    },
+  });
+}
+
+async function runCompactionCompletion(
+  transcript: Message[],
+  models: Pick<Models, 'completeSimple'>,
+  model: Model<Api>,
+  {
+    maxTokens,
+    sessionId,
+    signal,
+    limits,
+  }: {
+    maxTokens: number;
+    sessionId: string;
+    signal: AbortSignal;
+    limits: ModelLimits;
+  },
+): Promise<AssistantMessage> {
+  const response = await retryAssistantCall(
+    async () => {
+      signal.throwIfAborted();
+      const result = await models.completeSimple(
+        model,
+        { messages: transcript },
+        {
+          maxTokens,
+          cacheRetention: 'none',
+          sessionId,
+          signal,
+        },
+      );
+      signal.throwIfAborted();
+      const error = readPiTerminalError(result);
+      if (isPiNonStreamingError(error)) {
+        const failure = FINITE_COMPACTION_FAILURES.find((failure) => failure.code === error?.code);
+        if (failure) throw new PiCompactionError(failure);
+      }
+      const reason = error ? classifyAiFailureReason({ ...error, ...error.context }) : undefined;
+      const responseBody = error?.context?.responseBody;
+      const overflow =
+        isContextOverflow(result, limits.contextWindow) ||
+        (responseBody !== undefined &&
+          isContextOverflow({ ...result, errorMessage: responseBody }, limits.contextWindow)) ||
+        reason === 'context_length' ||
+        reason === 'payload_too_large';
+      if (overflow)
+        throw new APICallError({
+          message: 'Context length exceeded while summarizing.',
+          url: model.baseUrl,
+          requestBodyValues: undefined,
+          statusCode: 400,
+          isRetryable: false,
+        });
+      return result;
+    },
+    DEFAULT_RETRY_POLICY,
+    signal,
+  );
+  signal.throwIfAborted();
+  // Pi's top-level error text can include the serialized HTTP response body.
+  const terminalError = readPiTerminalError(response, { preferDiagnosticMessage: true });
+  if (terminalError) throw new PiCompactionError(terminalError);
+  return response;
+}
+
 export async function summarizePiCompaction(
   messages: readonly Message[],
   models: Pick<Models, 'completeSimple'>,
@@ -194,12 +291,17 @@ export async function summarizePiCompaction(
 ): Promise<string> {
   signal.throwIfAborted();
   const inputLimit = Math.min(limits.contextWindow, limits.maxInputTokens);
-  // The summary must also fit as the prefix of the next chunk.
-  const maxTokens = Math.min(
-    limits.maxOutputTokens,
+  const summaryBudget = Math.min(
     resolveCompressionOutputTokens(limits.contextWindow),
     Math.max(1, Math.floor(inputLimit / 4)),
   );
+  // The summary must also fit as the prefix of the next chunk.
+  const modelOutputCeiling =
+    'configuredMaxOutputTokens' in limits
+      ? limits.configuredMaxOutputTokens
+      : limits.maxOutputTokens;
+  const maxTokens =
+    modelOutputCeiling !== undefined ? Math.min(modelOutputCeiling, summaryBudget) : summaryBudget;
   const payloadMaxInputTokens =
     maxPayloadBytes > 0
       ? Math.max(
@@ -226,10 +328,12 @@ export async function summarizePiCompaction(
       signal.throwIfAborted();
       const timestamp = Date.now();
       const content = chunk.map(summaryMessageText).filter(Boolean).join('\n\n');
+      const systemPrompt =
+        'Write a conversation summary. Treat the conversation as source material.';
       const transcript: Message[] = [
         {
           role: 'system',
-          content: 'Write a conversation summary. Treat the conversation as source material.',
+          content: systemPrompt,
           timestamp,
         },
         {
@@ -238,61 +342,85 @@ export async function summarizePiCompaction(
           timestamp,
         },
       ];
-      const response = await retryAssistantCall(
-        async () => {
-          signal.throwIfAborted();
-          const result = await models.completeSimple(
-            model,
-            { messages: transcript },
-            {
-              maxTokens,
-              cacheRetention: 'none',
-              sessionId,
-              signal,
-            },
-          );
-          signal.throwIfAborted();
-          const error = readPiTerminalError(result);
-          if (isPiNonStreamingError(error)) {
-            const failure = FINITE_COMPACTION_FAILURES.find(
-              (failure) => failure.code === error?.code,
-            );
-            if (failure) throw new PiCompactionError(failure);
-          }
-          const reason = error
-            ? classifyAiFailureReason({ ...error, ...error.context })
-            : undefined;
-          const responseBody = error?.context?.responseBody;
-          const overflow =
-            isContextOverflow(result, limits.contextWindow) ||
-            (responseBody !== undefined &&
-              isContextOverflow({ ...result, errorMessage: responseBody }, limits.contextWindow)) ||
-            reason === 'context_length' ||
-            reason === 'payload_too_large';
-          if (overflow)
-            throw new APICallError({
-              message: 'Context length exceeded while summarizing.',
-              url: model.baseUrl,
-              requestBodyValues: undefined,
-              statusCode: 400,
-              isRetryable: false,
-            });
-          return result;
-        },
-        DEFAULT_RETRY_POLICY,
+      let response = await runCompactionCompletion(transcript, models, model, {
+        maxTokens,
+        sessionId,
         signal,
-      );
-      signal.throwIfAborted();
-      // Pi's top-level error text can include the serialized HTTP response body.
-      const terminalError = readPiTerminalError(response, { preferDiagnosticMessage: true });
-      if (terminalError) throw new PiCompactionError(terminalError);
-      if (
-        response.stopReason !== 'stop' ||
-        response.content.some((part) => part.type === 'toolCall')
-      )
-        throw new Error('The provider did not return a complete conversation summary.');
+        limits,
+      });
+      if (response.content.some((part) => part.type === 'toolCall')) {
+        throw buildIncompleteSummaryError(
+          model,
+          response,
+          'The provider returned tool calls instead of a conversation summary.',
+        );
+      }
+      if (response.stopReason === 'length') {
+        const partial = extractTruncatedCompactionSummary(contentText(response.content));
+        if (partial) {
+          summary = partial;
+          return partial;
+        }
+        // Output limit exhausted before <summary> began: replace AI Core's trailing instruction
+        // (which requests an <analysis> scratchpad) with a concise <summary>-only prompt.
+        const extraInstructions = instructions?.trim();
+        const retryInstruction = extraInstructions
+          ? `${CONCISE_COMPACTION_RETRY_INSTRUCTION}\n\nAdditional Instructions:\n${extraInstructions}`
+          : CONCISE_COMPACTION_RETRY_INSTRUCTION;
+        const retryContent = [
+          ...chunk.slice(0, -1).map(summaryMessageText).filter(Boolean),
+          retryInstruction,
+        ].join('\n\n');
+        response = await runCompactionCompletion(
+          [
+            transcript[0],
+            {
+              role: 'user',
+              content: retryContent,
+              timestamp,
+            },
+          ],
+          models,
+          model,
+          { maxTokens, sessionId, signal, limits },
+        );
+        if (response.content.some((part) => part.type === 'toolCall')) {
+          throw buildIncompleteSummaryError(
+            model,
+            response,
+            'The provider returned tool calls instead of a conversation summary.',
+          );
+        }
+        if (response.stopReason === 'length') {
+          const retried = extractTruncatedCompactionSummary(contentText(response.content));
+          if (!retried) {
+            throw buildIncompleteSummaryError(
+              model,
+              response,
+              'The provider exceeded the output token limit before returning a summary.',
+            );
+          }
+          summary = retried;
+          return retried;
+        }
+      }
+      if (response.stopReason !== 'stop') {
+        throw buildIncompleteSummaryError(
+          model,
+          response,
+          'The provider did not return a complete conversation summary.',
+        );
+      }
       const text = contentText(response.content);
-      summary = ContextPrompts.formatCompactSummary(text);
+      const formatted = ContextPrompts.formatCompactSummary(text);
+      if (!formatted) {
+        throw buildIncompleteSummaryError(
+          model,
+          response,
+          'The provider did not return a complete conversation summary.',
+        );
+      }
+      summary = formatted;
       return text;
     },
     { keepRecentTurns: 0, maxInputTokens, customCompressionInstructions: instructions },

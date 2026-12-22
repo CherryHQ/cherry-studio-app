@@ -1,19 +1,33 @@
+import { useFullScreenLayer } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
 import { Platform } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ChatScreenFrame } from '../ChatScreenFrame';
-import { useFullScreenLayer } from '../FullScreenLayer';
 
 const mockUseHideFloatingDock = jest.fn();
+const mockUseHeaderHeight = jest.fn(() => mockHeaderHeight);
+const mockExpansionProps: { topInset?: number }[] = [];
+const mockHeaderCalls: { hidden?: boolean }[] = [];
+let mockExpansionState = { isExpanded: false, isPresented: false };
+let mockHeaderHeight = 100;
 
 jest.mock('@cherrystudio/ui/components', () => ({
-  Composer: { Expansion: ({ children }: { children?: ReactNode }) => children },
-  useComposerExpansion: () => null,
+  Composer: {
+    Expansion: ({ children, topInset }: { children?: ReactNode; topInset?: number }) => {
+      mockExpansionProps.push({ topInset });
+      return children;
+    },
+  },
+  useComposerExpansion: () => ({ state: mockExpansionState }),
 }));
 
-jest.mock('expo-blur', () => ({
-  BlurTargetView: ({ children }: { children?: ReactNode }) => children,
+jest.mock('expo-router/react-navigation', () => ({
+  useHeaderHeight: () => mockUseHeaderHeight(),
+}));
+
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ bottom: 34, left: 0, right: 0, top: 44 }),
 }));
 
 jest.mock('react-native-reanimated', () => {
@@ -28,12 +42,26 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 
-jest.mock('@/frontend/appShell/layout', () => ({
-  ReadingContentFrame: ({ children }: { children?: ReactNode }) => children,
+jest.mock('@test/cherry-ui/reading-frame', () => ({
+  ReadingFrame: ({ children }: { children?: ReactNode }) => children,
+}));
+jest.mock('@cherrystudio/ui/layout', () => ({
+  useFullScreenLayer: jest.requireActual('@cherrystudio/ui/layout').useFullScreenLayer,
+  FullScreenLayerProvider: jest.requireActual('@cherrystudio/ui/layout').FullScreenLayerProvider,
+  useIsFullScreenLayerCoveringChrome:
+    jest.requireActual('@cherrystudio/ui/layout').useIsFullScreenLayerCoveringChrome,
+  ConversationFrame: jest.requireActual('@cherrystudio/ui/layout').ConversationFrame,
+  toolbarMetrics: jest.requireActual('@cherrystudio/ui/layout').toolbarMetrics,
+  useHeaderInset: (headerHeight: number) => headerHeight || 100,
 }));
 
 jest.mock('@/frontend/appShell/navigationShell/state', () => ({
   useHideFloatingDock: (hidden: boolean) => mockUseHideFloatingDock(hidden),
+}));
+
+jest.mock('@/frontend/hooks/useChatMirrorActivity', () => ({
+  ChatMirrorActivityScope: ({ children }: { children?: ReactNode }) => children,
+  useChatMirrorActivity: () => undefined,
 }));
 
 jest.mock('../../share/chatShareSelection', () => ({
@@ -41,7 +69,8 @@ jest.mock('../../share/chatShareSelection', () => ({
   useChatShareHeaderSelection: () => undefined,
 }));
 
-function MockHeader() {
+function MockHeader(props: { hidden?: boolean }) {
+  mockHeaderCalls.push({ hidden: props.hidden });
   return null;
 }
 
@@ -55,6 +84,10 @@ describe('ChatScreenFrame', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockExpansionProps.length = 0;
+    mockHeaderCalls.length = 0;
+    mockExpansionState = { isExpanded: false, isPresented: false };
+    mockHeaderHeight = 100;
   });
 
   afterEach(() => {
@@ -95,6 +128,47 @@ describe('ChatScreenFrame', () => {
     );
     expect(mockUseHideFloatingDock).toHaveBeenLastCalledWith(false);
     expect(androidHeaderWrapper().props.pointerEvents).toBe('box-none');
+  });
+
+  test('keeps the top header visible during composer expansion while reserving header topInset', () => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    mockExpansionState = { isExpanded: true, isPresented: true };
+
+    act(() => {
+      renderer = create(<ChatScreenFrame header={MockHeader} />);
+    });
+    expect(mockExpansionProps.at(-1)).toEqual({ topInset: 100 });
+    expect(mockHeaderCalls.at(-1)?.hidden).toBe(false);
+    expect(mockUseHideFloatingDock).toHaveBeenLastCalledWith(false);
+
+    // FullScreenLayer still hides the iOS header.
+    act(() => {
+      renderer!.update(
+        <ChatScreenFrame header={MockHeader}>
+          <LayerDriver active isCoveringChrome />
+        </ChatScreenFrame>,
+      );
+    });
+    expect(mockHeaderCalls.at(-1)?.hidden).toBe(true);
+
+    // Android keeps the header visible during composer expansion as well.
+    jest.replaceProperty(Platform, 'OS', 'android');
+    act(() => {
+      renderer!.update(<ChatScreenFrame header={MockHeader} />);
+    });
+    expect(mockHeaderCalls.at(-1)?.hidden).toBeUndefined();
+  });
+
+  test('passes inline toolbar topInset without calling useHeaderHeight when headerPlacement is inline', () => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    mockExpansionState = { isExpanded: true, isPresented: true };
+
+    act(() => {
+      renderer = create(<ChatScreenFrame header={MockHeader} headerPlacement="inline" />);
+    });
+
+    expect(mockUseHeaderHeight).not.toHaveBeenCalled();
+    expect(mockExpansionProps.at(-1)).toEqual({ topInset: 56 });
   });
 
   function androidHeaderWrapper() {

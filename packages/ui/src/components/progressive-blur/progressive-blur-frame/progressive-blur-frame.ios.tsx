@@ -1,31 +1,34 @@
-import { BlurView } from 'expo-blur';
-import { StyleSheet, View } from 'react-native';
-
+import { liquidMaterialCapabilities } from '../../../../../../modules/liquid-material';
 import type { ProgressiveBlurFrameProps } from './progressive-blur-frame.types';
+import { ProgressiveBlurTintVeil } from './progressive-blur-tint-veil';
 
+/**
+ * iOS progressive blur overlay adapter.
+ *
+ * Strictly avoids synthetic stacked `BlurView` overlays:
+ * - On **iOS 26+**, Apple's official UIKit `UIScrollEdgeEffect` (driven by
+ *   `ProgressiveBlur.Target(navigationBarTopEdge)` or `ProgressiveBlur.EdgeContainer`)
+ *   renders native variable blur directly on the `UIScrollView`, so this overlay returns `null`.
+ * - On **iOS < 26**, degrades cleanly to a six-stop semantic eased surface gradient.
+ */
 export function ProgressiveBlurFrame({
   edge,
-  iosBands,
+  fallbackSurfaceStops,
+  solidFraction,
   style,
   testID,
-  tint,
 }: ProgressiveBlurFrameProps) {
+  if (liquidMaterialCapabilities.supportsNativeScrollEdgeEffects) {
+    return null;
+  }
+
   return (
-    <View pointerEvents="none" style={[StyleSheet.absoluteFill, style]} testID={testID}>
-      {iosBands.map(({ ratio, intensity }) => (
-        <BlurView
-          key={ratio}
-          intensity={intensity}
-          tint={tint}
-          style={{
-            height: `${ratio * 100}%`,
-            left: 0,
-            position: 'absolute',
-            right: 0,
-            ...(edge === 'top' ? { top: 0 } : { bottom: 0 }),
-          }}
-        />
-      ))}
-    </View>
+    <ProgressiveBlurTintVeil
+      edge={edge}
+      solidFraction={solidFraction}
+      stops={fallbackSurfaceStops}
+      style={style}
+      testID={testID}
+    />
   );
 }

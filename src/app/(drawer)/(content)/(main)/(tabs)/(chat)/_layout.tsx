@@ -1,13 +1,11 @@
+import { useStackAppearance } from '@cherrystudio/ui/layout';
 import { Stack } from 'expo-router';
 
 import { mainHeaderScreenOptions, RouteHeaderProvider } from '@/frontend/appShell/header';
-import { getTransparentHeaderStyle } from '@/frontend/appShell/navigation';
 import {
   mainModuleStackRouterOverride,
   withCrossTabStackOptions,
 } from '@/frontend/appShell/navigationShell';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
-import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 
 const CHAT_ROOT_ROUTE_NAMES = ['index', 'remote', 'team'] as const;
 
@@ -19,17 +17,14 @@ const CHAT_ROOT_ROUTE_NAMES = ['index', 'remote', 'team'] as const;
  * has the right one.
  */
 export default function ChatStackLayout() {
-  const [foregroundColor, chatBackgroundColor] = useThemeColor(['foreground', 'chat-background']);
+  const appearance = useStackAppearance();
 
   return (
     <RouteHeaderProvider rootAction="drawer" rootRouteNames={CHAT_ROOT_ROUTE_NAMES}>
       <Stack
         screenOptions={withCrossTabStackOptions({
           ...mainHeaderScreenOptions,
-          contentStyle: { backgroundColor: chatBackgroundColor },
-          headerStyle: getTransparentHeaderStyle(),
-          headerTintColor: foregroundColor,
-          scrollEdgeEffects: isLiquidGlassAvailable ? ({ top: 'soft' } as const) : undefined,
+          ...appearance.conversationRoot,
         })}
         UNSTABLE_router={mainModuleStackRouterOverride}
       />

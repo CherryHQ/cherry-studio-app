@@ -1,29 +1,40 @@
 # Inline Search
 
-This module owns the search field a screen keeps in place above its own content, the query behind
-it, and the one place that decides how each platform draws it.
+This module owns the search field a screen keeps in place above its own content, the shared
+content/sheet search row (`SearchRow`), the query behind it, and the one place that decides how
+each platform draws it.
 
 ## Public Interface
 
-- `InlineSearch`, `InlineSearchProps`, `useInlineSearch`, `InlineSearchOptions`, and
-  `InlineSearchState` are exported from `index.ts`.
+- `InlineSearch`, `InlineSearchProps`, `SearchRow`, `SearchRowProps`, `useInlineSearch`,
+  `InlineSearchOptions`, and `InlineSearchState` are exported from `index.ts`.
 - Callers should import from `@/frontend/components/InlineSearch`.
+- App-shell callers that cannot depend on `expo-router` or `appShell` (such as
+  `DiagnosticModelPicker`) import `SearchRow` directly from
+  `@/frontend/components/InlineSearch/SearchRow`.
 
 ## Contract
 
+- **Prefer native iOS `Stack.SearchBar` for screen-level search.** `InlineSearch` is placed between
+  the screen's `RouteHeader` and its content. On narrow iOS native-stack screens (`layout="screen"`,
+  outside `ReadingFrame` wide columns and inline `PaneChrome`), iOS mounts `Stack.SearchBar`. On
+  wide reading columns, inline panes, `layout="embedded"`, and Android, it renders `InlineSearchField`
+  (`SearchRow` with `Picker.Search` + CherryUI `SearchField`).
+- **Use `SearchRow` for bottom-sheet pickers and embedded forms** (`ModelPickerDrawer`,
+  `RemoteModelPicker`, `ProviderPickerDrawer`, `AgentPickerSheet`, `DiagnosticModelPicker`,
+  `OnboardingModelList`). Business callers pass `variant`, `placement`, optional `leadingIcon`,
+  sibling `trailing` controls (such as capability filters), `maxLength`, and `onSubmit` instead of
+  importing CherryUI `SearchField` directly in product code.
+- **Keep header actions reachable when needed.** Pass `hideNavigationBar={false}` on screens whose
+  header submit action (such as provider model synchronization `Apply`/`Update`) must remain visible
+  while the iOS native search bar is focused.
 - The field and the query are separable. `useInlineSearch` owns the query and the filtering;
   `InlineSearch` draws the input. A screen that filters server-side takes the component alone, and a
   screen whose field lives somewhere unusual takes the hook alone.
-- The component is placed between the screen's `RouteHeader` and its content. iOS uses the native
-  header while the window fits the form column. When the safe window width exceeds that column's
-  720-point limit, search becomes a content row aligned with its results. Android always draws a
-  content row. The caller and its query stay mounted when this placement changes.
-- `layout="embedded"` always uses the content field, including on a narrow iOS window. Its caller
-  owns the content insets and header; embedding search must not mount another native navigation bar.
 - Mount search with the header, outside the list's loading, error, and empty branches. Data arriving
   or a query returning no matches must not add or remove the native search bar.
-- The query is controlled on both platforms. Parent updates, including an initial non-empty value
-  and later clears or restores, are synchronized into the native iOS search bar.
+- The query is controlled on both platforms. Parent updates — including an initial non-empty value,
+  `maxLength` clamping, and later clears or restores — synchronize into the native iOS search bar.
 - A screen that hides search for a mode, such as multi-select editing, unmounts the component. There
   is no `hidden` prop: unmounting removes the field, including any native header options on iOS.
 - Matching is keyword-based, not substring-based, through `@/frontend/utils/search`. `gpt 4o` finds
@@ -33,20 +44,18 @@ it, and the one place that decides how each platform draws it.
 
 ## Organization
 
-- `InlineSearch.ios.tsx` chooses placement using the app-shell form-width contract. Narrow windows
-  mount `Stack.SearchBar` with `placement="stacked"` and toolbar integration disabled; wide windows
-  use `InlineSearchField` inside the page. Headers must reserve their own space above content search.
-- `InlineSearchField.tsx` draws CherryUI's `SearchField`; `InlineSearch.android.tsx` always uses it.
-  Android's native search bar is a toolbar menu item with platform styling that lands right of the
-  screen's own actions.
-- `InlineSearch.types.ts` holds the shared controlled props and the semantic `screen` / `embedded`
-  placement choice used by the content row.
+- `InlineSearch.ios.tsx` chooses placement using `useReadingWidthConstrained` and `usePaneChrome`,
+  and skips mounting `Stack.SearchBar` during `useIsPreview`. Narrow native screens mount
+  `Stack.SearchBar` via `useNativeSearchAppearance()`; wide windows and inline panes render
+  `InlineSearchField`.
+- `SearchRow.tsx` composes CherryUI `Picker.Search` and `SearchField` with localized defaults,
+  `maxLength`, `onSubmit`, deduplicated `onClear`, optional `leadingIcon`, and sibling `trailing`.
+- `InlineSearchField.tsx` delegates to `SearchRow`; `InlineSearch.android.tsx` always uses it.
+- `InlineSearch.types.ts` holds the shared controlled props for both `InlineSearch` and `SearchRow`.
 - `useInlineSearch.ts` holds the query state and the filtering, and nothing about placement.
 
 ## Extension Boundary
 
-This is the persistent, in-place search for one screen's own content. Transient single-selection
-search that opens its own view belongs to
-[Search Page](../../features/search/README.md). The two share their matching rules through
-`@/frontend/utils/search` and nothing else — App Search requests may query a server or apply
-filters, which this module deliberately does not model.
+This is the persistent, in-place search for one screen's own content or a sheet/embedded picker.
+Transient single-selection search that opens its own view (such as conversations and installed
+skills) belongs to [Search Page](../../features/search/README.md).

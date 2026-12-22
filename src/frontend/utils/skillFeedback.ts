@@ -1,7 +1,33 @@
+import {
+  BUILT_IN_SKILL_NAMES,
+  BUILT_IN_SKILLS,
+  isBuiltInSkillName,
+} from '@cherrystudio/mobile-skills';
 import type { TFunction } from 'i18next';
 
 import { isSkillsError, type SkillsError } from '@/shared/contracts/skills';
-import type { SkillPackageIssue, SkillSizeDetails } from '@/shared/data/types/skill';
+import type { Skill, SkillPackageIssue, SkillSizeDetails } from '@/shared/data/types/skill';
+
+function builtInDescription(name: string, t: TFunction) {
+  return isBuiltInSkillName(name) ? t(BUILT_IN_SKILLS[name].descriptionKey) : undefined;
+}
+
+export function formatSkillDescription(
+  skill: Pick<Skill, 'name' | 'source' | 'description'>,
+  t: TFunction,
+): string {
+  if (skill.source === 'builtin') return builtInDescription(skill.name, t) ?? skill.description;
+  return skill.description;
+}
+
+/** Match the same copy that the library renders, before the service paginates. */
+export function matchingBuiltInSkills(query: string, t: TFunction) {
+  const search = query.trim().toLowerCase();
+  if (!search) return [];
+  return BUILT_IN_SKILL_NAMES.filter((name) =>
+    builtInDescription(name, t)?.toLowerCase().includes(search),
+  );
+}
 
 export type SkillErrorSummary = Pick<SkillsError, 'details' | 'issues'> & {
   code: SkillsError['code'] | 'operation-failed';

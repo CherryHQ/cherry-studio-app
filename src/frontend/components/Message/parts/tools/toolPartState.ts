@@ -1,12 +1,17 @@
-import { GENERATE_IMAGE_TOOL_NAME } from '@cherrystudio/universal/ai/builtinTools';
-
 import type {
   AgentMessageToolRef,
   AgentToolInputPreview,
   AgentToolProgress,
   DeferredToolResultRef,
 } from '@/shared/contracts/agent';
+import {
+  GENERATE_IMAGE_TOOL_NAME,
+  WEB_FETCH_TOOL_NAME,
+  WEB_SEARCH_TOOL_NAME,
+} from '@/shared/data/types/builtInToolNames';
 import type { CherryMessagePart } from '@/shared/data/types/message';
+
+import { getBuiltInToolPresentation } from './builtInTool/definitions';
 
 export type ToolMessagePart = Extract<
   CherryMessagePart,
@@ -33,8 +38,8 @@ export type ToolPartDetailProps = {
 };
 
 const WEB_SEARCH_TOOL_NAMES = new Set([
-  'web_search',
-  'web_fetch',
+  WEB_SEARCH_TOOL_NAME,
+  WEB_FETCH_TOOL_NAME,
   'builtin_web_search',
   'builtin_web_search_preview',
 ]);
@@ -71,18 +76,78 @@ export function getToolStatusTone(
   return isError ? 'danger' : 'default';
 }
 
+export function isSubagentToolPart(part: ToolMessagePart) {
+  return (
+    part.toolRef?.source === 'meta' &&
+    part.toolRef.name === getToolName(part) &&
+    ['subagent', 'list_subagents', 'message_subagent', 'stop_subagent', 'retry_subagent'].includes(
+      part.toolRef.name,
+    )
+  );
+}
+
+/** A copied answer can retain a successful tool call whose delegated work did not finish. */
+export function incompleteSubagentState(part: ToolMessagePart) {
+  if (part.state !== 'output-available' || !isRecord(part.output)) return;
+  const state = part.output.state;
+  if (state === 'failed' || state === 'interrupted' || state === 'stopped') return state;
+}
+
+export function subagentProgress(part: ToolMessagePart) {
+  const output =
+    part.state === 'output-available' && isRecord(part.output) ? part.output : undefined;
+  // A retry can identify an earlier task before its own receipt arrives.
+  const id = output?.id ?? (isRecord(part.input) ? part.input.id : undefined);
+  const state =
+    output?.state === 'completed'
+      ? 'completed'
+      : (incompleteSubagentState(part) ??
+        (getToolDisplayState(part) === 'running' ? 'running' : undefined));
+  return {
+    callId: part.toolCallId,
+    id: typeof id === 'string' && id ? id : undefined,
+    state,
+  } as const;
+}
+
+export type ToolPartPlacement = 'invisible' | 'dispatches' | 'body' | 'process';
+
+/** Canonical built-in capability name for presentation and placement lookups. */
+export function getBuiltInToolLookupName(part: ToolMessagePart): string | undefined {
+  if (part.toolRef) {
+    return part.toolRef.source === 'builtin' ? part.toolRef.capabilityId : undefined;
+  }
+  return getToolName(part);
+}
+
+/** Resolves where a tool part renders in the transcript using the shared presentation registry. */
+export function resolveToolPartPlacement(part: ToolMessagePart): ToolPartPlacement {
+  if (isProviderWebSearchToolPart(part)) {
+    return 'invisible';
+  }
+  const lookupName = getBuiltInToolLookupName(part);
+  const presentation = lookupName ? getBuiltInToolPresentation(lookupName) : undefined;
+  switch (presentation?.placement) {
+    case 'dispatchesOnOutput':
+      return isDesktopDispatchToolPart(part) && part.state === 'output-available'
+        ? 'dispatches'
+        : 'process';
+    case 'body':
+      return 'body';
+    case 'bodyOnOutput':
+      return part.state === 'output-available' ? 'body' : 'process';
+    case 'bodyWhileGenerating':
+      return isGeneratingImageToolPart(part) ? 'body' : 'process';
+    default:
+      return 'process';
+  }
+}
+
 export function isWebSearchToolPart(part: ToolMessagePart) {
-  return WEB_SEARCH_TOOL_NAMES.has(getToolName(part));
-}
-
-/** The Host's `ask_user_question` tool; its record renders inline, never as process. */
-export function isUserQuestionToolPart(part: ToolMessagePart) {
-  return getToolName(part) === 'ask_user_question';
-}
-
-/** Local edits must be visible even when the completed process disclosure is closed. */
-export function isSkillAdaptationToolPart(part: ToolMessagePart) {
-  return getToolName(part) === 'adapt_skill';
+  return (
+    WEB_SEARCH_TOOL_NAMES.has(getToolName(part)) ||
+    (part.toolRef?.source === 'builtin' && WEB_SEARCH_TOOL_NAMES.has(part.toolRef.capabilityId))
+  );
 }
 
 export function isDesktopDispatchToolPart(part: ToolMessagePart): boolean {
@@ -100,16 +165,10 @@ export function isDesktopDispatchToolPart(part: ToolMessagePart): boolean {
  */
 export function isGeneratingImageToolPart(part: ToolMessagePart) {
   return (
-    getToolName(part) === GENERATE_IMAGE_TOOL_NAME &&
+    getBuiltInToolLookupName(part) === GENERATE_IMAGE_TOOL_NAME &&
     (part.state === 'input-available' ||
       (part.state === 'approval-responded' && part.approval.approved))
   );
-}
-
-/** A built-in Agent write whose saved definition is a result worth showing inline. */
-export function isAgentMutationToolPart(part: ToolMessagePart) {
-  const name = getToolName(part);
-  return name === 'agent_create' || name === 'agent_update';
 }
 
 /** A provider-executed web search; its renderer suppresses it entirely. */
@@ -133,6 +192,24 @@ export type ToolGroupSummary = {
   dangerCount: number;
   state: 'complete' | 'running';
 };
+
+/** An attempted write can be rejected even though the tool call and the reply completed. */
+export function hasFileWriteIssue(parts: readonly ToolMessagePart[]) {
+  return parts.some((part) => {
+    const name = getBuiltInToolLookupName(part);
+    if (name !== 'write_file' && name !== 'edit_file') return false;
+    const builtin = part.toolRef
+      ? part.toolRef.source === 'builtin'
+      : getCherryToolType(part) === 'builtin';
+    return (
+      builtin &&
+      (part.state === 'output-error' ||
+        (part.state === 'output-available' &&
+          isRecord(part.output) &&
+          part.output.status === 'error'))
+    );
+  });
+}
 
 /** Derives process state and pending approvals without promoting tool failures to group failures. */
 export function deriveToolGroupSummary(parts: readonly ToolMessagePart[]): ToolGroupSummary {

@@ -5,6 +5,7 @@ import { application } from '@/backend/core/application/Application';
 import {
   AppStatePolicy,
   BaseService,
+  type Disposable,
   Injectable,
   Phase,
   ServicePhase,
@@ -50,10 +51,24 @@ const REGISTRY_SOURCES = {
 
 const REQUEST_TIMEOUT_MS = 15_000;
 const FAILURE_COOLDOWN_MS = 15 * 60 * 1000;
+const INITIAL_NETWORK_COOLDOWN_MS = 3_000;
+const MAX_INITIAL_BACKGROUND_RETRIES = 2;
 const MAX_MANIFEST_BYTES = 64 * 1024;
 const MAX_REGISTRY_FILE_BYTES = 5 * 1024 * 1024;
 
 type RegistryNetworkSource = Exclude<keyof typeof REGISTRY_SOURCES, 'cache'>;
+type SourceFailure = {
+  attemptSeq: number;
+  error: Error;
+  failedAt: number;
+  transientNetwork: boolean;
+};
+type InFlightRetry =
+  | { kind: 'force' }
+  | {
+      cutoffSeq: number;
+      kind: 'transient';
+    };
 
 const registryHttpClients = new Map<RegistryNetworkSource, ReturnType<typeof createHttpClient>>();
 
@@ -89,24 +104,28 @@ type StagedSnapshot = {
  */
 @Injectable('ProviderRegistryUpdaterService')
 @ServicePhase(Phase.PostReady)
-@AppStatePolicy('not-applicable')
+@AppStatePolicy('foreground-refresh')
 export class ProviderRegistryUpdaterService extends BaseService {
-  private readonly failedSources = new Map<
-    RegistryNetworkSource,
-    { error: Error; retryAt: number }
-  >();
+  private readonly failedSources = new Map<RegistryNetworkSource, SourceFailure>();
   private activeManifest: CatalogManifest | undefined;
   private activeSlot: ProviderRegistrySnapshot['slot'] | undefined;
   private applyInFlight: Promise<ProviderRegistryUpdateResult> | undefined;
+  private retryInFlight: InFlightRetry | undefined;
+  private attemptSeq = 0;
   private readonly requestControllers = new Set<AbortController>();
   private readonly controller = new AbortController();
   private stopped = false;
+  private lifecycleOwned = false;
   private cacheInFlight: Promise<void> | undefined;
+  private appStateSubscription: Disposable | undefined;
+  private backgroundRetryTimer: ReturnType<typeof setTimeout> | undefined;
+  private backgroundNetworkRetries = 0;
   private cancelParsedCacheBackfill: (() => void) | undefined;
   private parsedCacheBackfillInFlight: Promise<void> | undefined;
 
   protected override async onReady(signal?: AbortSignal): Promise<void> {
     this.stopped = false;
+    this.lifecycleOwned = true;
     const cancel = () => this.stopRequests();
     signal?.addEventListener('abort', cancel, { once: true });
     try {
@@ -118,14 +137,10 @@ export class ProviderRegistryUpdaterService extends BaseService {
       ) {
         return;
       }
-      void this.applyUpdate().catch((error: unknown) => {
-        if (!this.stopped) {
-          logger.warn(
-            'Could not download the model registry; model use will retry',
-            toError(error),
-          );
-        }
-      });
+      if (!providerRegistryService.isReady()) {
+        this.ensureForegroundRetryListener();
+      }
+      this.startBackgroundUpdate();
     } finally {
       signal?.removeEventListener('abort', cancel);
     }
@@ -152,7 +167,12 @@ export class ProviderRegistryUpdaterService extends BaseService {
   /** Download and activate a newer compatible registry snapshot when the remote lane has one. */
   public applyUpdate(options?: { force?: boolean }): Promise<ProviderRegistryUpdateResult> {
     if (options?.force) {
+      this.clearBackgroundRetryTimer();
       this.failedSources.clear();
+      if (this.applyInFlight) {
+        this.retryInFlight = { kind: 'force' };
+        return this.applyInFlight;
+      }
     }
     if (this.applyInFlight) {
       return this.applyInFlight;
@@ -160,6 +180,7 @@ export class ProviderRegistryUpdaterService extends BaseService {
 
     this.applyInFlight = this.runApplyUpdate().finally(() => {
       this.applyInFlight = undefined;
+      this.retryInFlight = undefined;
     });
     return this.applyInFlight;
   }
@@ -176,9 +197,134 @@ export class ProviderRegistryUpdaterService extends BaseService {
     this.activeSlot = undefined;
   }
 
+  private startBackgroundUpdate(): void {
+    void this.applyUpdate().catch((error: unknown) => {
+      if (!this.stopped) {
+        logger.warn('Could not download the model registry; model use will retry', toError(error));
+      }
+    });
+  }
+
+  private ensureForegroundRetryListener(): void {
+    if (this.appStateSubscription || this.stopped || !this.lifecycleOwned) return;
+    // First-install network prompts (e.g. iOS wireless data permission) interrupt
+    // cold-start requests while inactive; recover once the app returns active.
+    this.appStateSubscription = this.registerAppStateListener((status) => {
+      if (status !== 'active' || this.stopped || providerRegistryService.isReady()) {
+        return;
+      }
+      const cutoffSeq = this.attemptSeq;
+      if (this.applyInFlight) {
+        if (this.retryInFlight?.kind !== 'force') {
+          this.retryInFlight = { cutoffSeq, kind: 'transient' };
+        }
+        return;
+      }
+      if (this.clearTransientFailuresUpTo(cutoffSeq)) {
+        this.clearBackgroundRetryTimer();
+        this.backgroundNetworkRetries = 0;
+        this.startBackgroundUpdate();
+      }
+    });
+  }
+
+  private scheduleBackgroundNetworkRetry(): void {
+    if (
+      this.stopped ||
+      !this.lifecycleOwned ||
+      providerRegistryService.isReady() ||
+      this.backgroundRetryTimer !== undefined ||
+      this.backgroundNetworkRetries >= MAX_INITIAL_BACKGROUND_RETRIES
+    ) {
+      return;
+    }
+    const nextRetryAt = this.getEarliestTransientRetryAt();
+    if (nextRetryAt === undefined) {
+      return;
+    }
+    const cutoffSeq = this.attemptSeq;
+    const delayMs = Math.max(0, nextRetryAt - Date.now());
+    this.backgroundRetryTimer = setTimeout(() => {
+      this.backgroundRetryTimer = undefined;
+      if (this.stopped || providerRegistryService.isReady() || this.applyInFlight) {
+        return;
+      }
+      if (this.clearTransientFailuresUpTo(cutoffSeq, Math.max(Date.now(), nextRetryAt))) {
+        this.backgroundNetworkRetries += 1;
+        this.startBackgroundUpdate();
+        return;
+      }
+      this.scheduleBackgroundNetworkRetry();
+    }, delayMs);
+  }
+
+  private clearBackgroundRetryTimer(): void {
+    if (this.backgroundRetryTimer !== undefined) {
+      clearTimeout(this.backgroundRetryTimer);
+      this.backgroundRetryTimer = undefined;
+    }
+  }
+
+  private disposeForegroundRetryListener(): void {
+    this.appStateSubscription?.dispose();
+    this.appStateSubscription = undefined;
+  }
+
+  private getEarliestTransientRetryAt(): number | undefined {
+    let earliest: number | undefined;
+    for (const failure of this.failedSources.values()) {
+      if (!failure.transientNetwork) continue;
+      const retryAt = failure.failedAt + INITIAL_NETWORK_COOLDOWN_MS;
+      earliest = earliest === undefined ? retryAt : Math.min(earliest, retryAt);
+    }
+    return earliest;
+  }
+
+  private isSourceCoolingDown(failure: SourceFailure, now: number): boolean {
+    const cooldownMs =
+      !providerRegistryService.isReady() && failure.transientNetwork
+        ? INITIAL_NETWORK_COOLDOWN_MS
+        : FAILURE_COOLDOWN_MS;
+    return now < failure.failedAt + cooldownMs;
+  }
+
+  private clearTransientFailuresUpTo(cutoffSeq: number, dueAt?: number): boolean {
+    let cleared = false;
+    for (const [source, failure] of this.failedSources) {
+      if (
+        failure.transientNetwork &&
+        failure.attemptSeq <= cutoffSeq &&
+        (dueAt === undefined || failure.failedAt + INITIAL_NETWORK_COOLDOWN_MS <= dueAt)
+      ) {
+        this.failedSources.delete(source);
+        cleared = true;
+      }
+    }
+    return cleared;
+  }
+
+  private consumeInFlightRetry(sources: readonly RegistryNetworkSource[]): boolean {
+    const retry = this.retryInFlight;
+    this.retryInFlight = undefined;
+    if (!retry) return false;
+    if (retry.kind === 'transient') {
+      if (providerRegistryService.isReady()) return false;
+      this.clearTransientFailuresUpTo(retry.cutoffSeq);
+    }
+    const now = Date.now();
+    return sources.some((source) => {
+      const failure = this.failedSources.get(source);
+      return !failure || !this.isSourceCoolingDown(failure, now);
+    });
+  }
+
   private stopRequests(): void {
     if (this.stopped) return;
     this.stopped = true;
+    this.lifecycleOwned = false;
+    this.retryInFlight = undefined;
+    this.clearBackgroundRetryTimer();
+    this.disposeForegroundRetryListener();
     this.cancelParsedCacheBackfill?.();
     this.cancelParsedCacheBackfill = undefined;
     this.controller.abort();
@@ -198,6 +344,8 @@ export class ProviderRegistryUpdaterService extends BaseService {
   ): void {
     this.activeSlot = slot;
     providerRegistryService.installRemoteSnapshot(parsed);
+    this.clearBackgroundRetryTimer();
+    this.disposeForegroundRetryListener();
     this.activeManifest = manifest;
     providerRegistryUpdates.emit({ revision: manifest.revision, source: 'cache' });
   }
@@ -323,44 +471,59 @@ export class ProviderRegistryUpdaterService extends BaseService {
 
   private async runApplyUpdate(): Promise<ProviderRegistryUpdateResult> {
     await this.restoreSnapshot();
-    let reachedSource = false;
-    let foundUpdate = false;
-    let lastError: Error | undefined;
 
-    for (const source of await this.getSourceOrder()) {
-      if (this.stopped) return this.getCurrentUpdateStatus();
-      const failure = this.failedSources.get(source);
-      if (failure && Date.now() < failure.retryAt) {
-        lastError = failure.error;
-        continue;
-      }
+    let retried = false;
+    while (true) {
+      let reachedSource = false;
+      let foundUpdate = false;
+      let lastError: Error | undefined;
+      const sources = await this.getSourceOrder();
 
-      try {
-        const manifest = await this.fetchManifest(source);
-        this.failedSources.delete(source);
-        reachedSource = true;
-        if (!manifest || !this.isUpdateAvailable(manifest)) continue;
+      for (const source of sources) {
+        if (this.stopped) return this.getCurrentUpdateStatus();
+        const failure = this.failedSources.get(source);
+        if (failure && this.isSourceCoolingDown(failure, Date.now())) {
+          lastError = failure.error;
+          continue;
+        }
 
-        foundUpdate = true;
-        const staged = await this.fetchAndValidate(source, manifest);
-        await this.applySnapshot(staged, source);
-        return { status: 'updated' };
-      } catch (error) {
-        lastError = toError(error);
-        if (!this.stopped) {
-          this.failedSources.set(source, {
-            error: lastError,
-            retryAt: Date.now() + FAILURE_COOLDOWN_MS,
-          });
-          logger.warn('Registry update failed; trying the fallback source', lastError, { source });
+        const attemptSeq = ++this.attemptSeq;
+        try {
+          const manifest = await this.fetchManifest(source);
+          this.failedSources.delete(source);
+          reachedSource = true;
+          if (!manifest || !this.isUpdateAvailable(manifest)) continue;
+
+          foundUpdate = true;
+          const staged = await this.fetchAndValidate(source, manifest);
+          await this.applySnapshot(staged, source);
+          return { status: 'updated' };
+        } catch (error) {
+          lastError = toError(error);
+          if (!this.stopped) {
+            this.failedSources.set(source, {
+              attemptSeq,
+              error: lastError,
+              failedAt: Date.now(),
+              transientNetwork: isTransientNetworkError(error),
+            });
+            logger.warn('Registry update failed; trying the fallback source', lastError, {
+              source,
+            });
+          }
         }
       }
-    }
 
-    if ((!reachedSource || !providerRegistryService.isReady() || foundUpdate) && !this.stopped) {
-      throw lastError ?? new Error('No provider registry source is available');
+      if ((!reachedSource || !providerRegistryService.isReady() || foundUpdate) && !this.stopped) {
+        if (!retried && this.consumeInFlightRetry(sources)) {
+          retried = true;
+          continue;
+        }
+        this.scheduleBackgroundNetworkRetry();
+        throw lastError ?? new Error('No provider registry source is available');
+      }
+      return this.getCurrentUpdateStatus();
     }
-    return this.getCurrentUpdateStatus();
   }
 
   private async applySnapshot(
@@ -385,6 +548,8 @@ export class ProviderRegistryUpdaterService extends BaseService {
     }
 
     providerRegistryService.installRemoteSnapshot(staged.parsed);
+    this.clearBackgroundRetryTimer();
+    this.disposeForegroundRetryListener();
     this.activeManifest = staged.manifest;
     providerRegistryUpdates.emit({ revision: staged.manifest.revision, source });
     logger.info('Registry snapshot applied', {
@@ -397,13 +562,24 @@ export class ProviderRegistryUpdaterService extends BaseService {
     source: RegistryNetworkSource,
     manifest: CatalogManifest,
   ): Promise<StagedSnapshot> {
-    const [models, providerModels] = await Promise.all([
+    const [modelsResult, providerModelsResult] = await Promise.allSettled([
       this.fetchText(source, 'models.json', MAX_REGISTRY_FILE_BYTES),
       this.fetchText(source, 'provider-models.json', MAX_REGISTRY_FILE_BYTES),
     ]);
+    const failures = [modelsResult, providerModelsResult]
+      .filter((result): result is PromiseRejectedResult => result.status === 'rejected')
+      .map((result) => result.reason);
+    if (failures.length > 0) {
+      // Non-transient failures (e.g. HTTP 429) must keep the 15-minute cooldown even if the
+      // sibling file rejected first with a transient network error.
+      throw failures.find((error) => !isTransientNetworkError(error)) ?? failures[0];
+    }
+    if (modelsResult.status !== 'fulfilled' || providerModelsResult.status !== 'fulfilled') {
+      throw new Error('Registry payload download did not complete');
+    }
     const files = {
-      'models.json': models,
-      'provider-models.json': providerModels,
+      'models.json': modelsResult.value,
+      'provider-models.json': providerModelsResult.value,
     } satisfies Record<RemoteRegistryFileName, string>;
 
     return {
@@ -517,6 +693,10 @@ export class ProviderRegistryUpdaterService extends BaseService {
     );
     return repositorySourceOrder(region);
   }
+}
+
+function isTransientNetworkError(error: unknown): boolean {
+  return isHttpError(error) && (error.kind === 'network' || error.kind === 'timeout');
 }
 
 function toError(error: unknown): Error {

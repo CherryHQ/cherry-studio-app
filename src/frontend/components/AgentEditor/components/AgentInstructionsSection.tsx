@@ -1,10 +1,7 @@
-import { BottomSheet, Button, Section, useFieldText } from '@cherrystudio/ui/components';
-import { cn } from '@cherrystudio/ui/utils';
+import { BottomSheet, Button, Section, Typography, LongText } from '@cherrystudio/ui/components';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Text, TextInput, View } from 'react-native';
-
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
+import { Keyboard } from 'react-native';
 
 type AgentInstructionsSectionProps = {
   onBlur: () => void;
@@ -30,24 +27,22 @@ export function AgentInstructionsSection({
       <Section>
         <Section.Header title={t('agent.form.instructions')}>
           <Button
-            hitSlop={8}
+            touchTarget="compact"
             onPress={open}
             size="inline"
             testID="agent-instructions-edit"
             variant="ghost"
           >
-            <Text className="font-medium text-primary text-sm">{t('common.edit')}</Text>
+            <Typography.Compact emphasis="medium" tone="primary">
+              {t('common.edit')}
+            </Typography.Compact>
           </Button>
         </Section.Header>
-        <View className="px-4 pt-3 pb-2" testID="agent-instructions-preview">
-          <Text
-            className={cn('text-base', value ? 'text-foreground' : 'text-muted-foreground')}
-            numberOfLines={5}
-            selectable={false}
-          >
-            {value || t('agent.form.instructionsPlaceholder')}
-          </Text>
-        </View>
+        <LongText.Preview
+          testID="agent-instructions-preview"
+          value={value}
+          placeholder={t('agent.form.instructionsPlaceholder')}
+        />
       </Section>
       {isPresented ? (
         <AgentInstructionsSheet
@@ -83,13 +78,15 @@ function AgentInstructionsSheet({
       dismissible={false}
       headerAction={
         <Button
-          hitSlop={6}
+          touchTarget="body"
           onPress={close}
           size="inline"
           testID="agent-instructions-done"
           variant="ghost"
         >
-          <Text className="font-medium text-base text-primary">{t('common.done')}</Text>
+          <Typography.Body emphasis="medium" tone="primary">
+            {t('common.done')}
+          </Typography.Body>
         </Button>
       }
       onBack={close}
@@ -101,35 +98,14 @@ function AgentInstructionsSheet({
       testID="agent-instructions-sheet"
       title={t('agent.form.instructions')}
     >
-      <AgentInstructionsInput onBlur={onBlur} onChangeText={onChangeText} value={value} />
-    </BottomSheet>
-  );
-}
-
-function AgentInstructionsInput({ onBlur, onChangeText, value }: AgentInstructionsSectionProps) {
-  const { t } = useTranslation();
-  const mutedForegroundColor = useThemeColor('muted-foreground');
-  const [text, changeText] = useFieldText(value, onChangeText);
-
-  return (
-    <View className="min-h-0 flex-1 pb-6">
-      <TextInput
+      <LongText.Editor
         accessibilityLabel={t('agent.form.instructions')}
-        autoCorrect
-        autoFocus
-        className="min-h-0 flex-1 px-6 pt-4 pb-6 text-base text-foreground"
-        cursorColor={mutedForegroundColor}
-        multiline
         onBlur={onBlur}
-        onChangeText={changeText}
+        onChangeText={onChangeText}
         placeholder={t('agent.form.instructionsPlaceholder')}
-        placeholderTextColor={mutedForegroundColor}
-        scrollEnabled
-        selectionColor={mutedForegroundColor}
         testID="agent-instructions-input"
-        textAlignVertical="top"
-        value={text}
+        value={value}
       />
-    </View>
+    </BottomSheet>
   );
 }

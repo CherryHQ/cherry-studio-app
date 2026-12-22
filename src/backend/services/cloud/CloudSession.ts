@@ -27,6 +27,41 @@ import {
 } from './officialRelayGrant';
 
 const logger = loggerService.withContext('CloudSession');
+// Cloud returns the same rotated tokens to the consumed refresh token for 60 seconds.
+const REFRESH_RETRY_WINDOW_MS = 45_000;
+const REFRESH_ATTEMPT_TIMEOUT_MS = 10_000;
+
+function refreshRetryDelayMs(attempt: number): number {
+  return attempt === 0 ? 0 : 1000 * 2 ** (attempt - 1);
+}
+
+function isRetryableRefreshError(error: unknown): boolean {
+  if (isHttpError(error)) {
+    if (error.kind === 'cancelled') return false;
+    return (
+      (error.status === 409 && error.code === 'REQUEST_REPLAYED') ||
+      (error.status !== undefined && error.status >= 500) ||
+      error.kind === 'network' ||
+      error.kind === 'timeout'
+    );
+  }
+  return error instanceof TypeError || (error instanceof Error && error.name === 'TimeoutError');
+}
+
+function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
 
 const TokenSetSchema = z.object({
   access_token: z.string().min(1),
@@ -128,7 +163,8 @@ export class CloudSession {
           this.tokens = undefined;
           return this.enterOrRefresh();
         });
-      this.trackEntry(promise, false);
+      await this.trackEntry(promise, false);
+      return;
     }
     await this.ensureTokens();
   }
@@ -280,33 +316,56 @@ export class CloudSession {
         session_id: previous.session_id,
         refresh_token: previous.refresh_token,
       });
-      try {
-        const response = await this.http.request({
-          method: 'POST',
-          path,
-          body,
-          signal: this.signal,
-          redirect: 'error',
-          credentials: 'omit',
-          headers: {
-            'content-type': 'application/json',
-            ...cloudSignatureHeaders(this.device, previous.deviceId, 'POST', path, body),
-          },
-          maxResponseBytes: 1024 * 1024,
-        });
+      const startedAt = Date.now();
+      for (let attempt = 0; ; attempt++) {
         this.assertCurrent();
-        const { token_set } = z.object({ token_set: TokenSetSchema }).parse(response.data);
-        return (this.tokens = {
-          ...token_set,
-          deviceId: previous.deviceId,
-          expiresAt: Date.now() + token_set.expires_in * 1000,
-        });
-      } catch (error) {
-        this.assertCurrent();
-        // A lost refresh response may have rotated its token; fall back to device entry on 401.
-        this.tokens = undefined;
-        if (!isHttpError(error) || error.status !== 401 || isTerminalCloudAccountCode(error.code))
-          throw error;
+        try {
+          const response = await this.http.request({
+            method: 'POST',
+            path,
+            body,
+            signal: this.signal,
+            timeoutMs: REFRESH_ATTEMPT_TIMEOUT_MS,
+            redirect: 'error',
+            credentials: 'omit',
+            headers: {
+              'content-type': 'application/json',
+              ...cloudSignatureHeaders(this.device, previous.deviceId, 'POST', path, body),
+            },
+            maxResponseBytes: 1024 * 1024,
+          });
+          this.assertCurrent();
+          const { token_set } = z.object({ token_set: TokenSetSchema }).parse(response.data);
+          return (this.tokens = {
+            ...token_set,
+            deviceId: previous.deviceId,
+            expiresAt: Date.now() + token_set.expires_in * 1000,
+          });
+        } catch (error) {
+          this.assertCurrent();
+          const delayMs = refreshRetryDelayMs(attempt + 1);
+          const retrying =
+            isRetryableRefreshError(error) &&
+            Date.now() - startedAt + delayMs < REFRESH_RETRY_WINDOW_MS &&
+            !this.signal.aborted;
+          logger.warn('Cloud session refresh attempt failed', {
+            attempt: attempt + 1,
+            retrying,
+            status: isHttpError(error) ? error.status : undefined,
+            code: isHttpError(error) ? error.code : undefined,
+            kind: isHttpError(error) ? error.kind : undefined,
+            requestId: isHttpError(error) ? diagnosticIdentifier(error.requestId) : undefined,
+          });
+          if (retrying) {
+            await sleepWithAbort(Math.round(delayMs * (1 - Math.random() / 5)), this.signal);
+            continue;
+          }
+          // A lost refresh response may have rotated its token; fall back to device entry on 401.
+          this.tokens = undefined;
+          if (!isHttpError(error) || error.status !== 401 || isTerminalCloudAccountCode(error.code))
+            throw error;
+          break;
+        }
       }
     }
     const pair = await this.source.getTokens(this.identity.key);

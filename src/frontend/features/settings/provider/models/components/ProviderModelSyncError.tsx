@@ -1,6 +1,6 @@
 import { Button, ContentState } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import type { ProviderModelPullLoadResult } from '@/frontend/data/providers/useProviderModelPull';
 
@@ -51,7 +51,7 @@ export function ProviderModelSyncError({
   const configureFirst = needsConfiguration(error);
 
   return (
-    <View className="gap-4 px-6 py-10">
+    <StateRegion spacing="sheet" gap="group">
       <ContentState.Error
         description={
           showDescription ? t('settings.provider.models.syncRecovery.description') : undefined
@@ -63,6 +63,6 @@ export function ProviderModelSyncError({
       <Button onPress={onAddModelManually} variant="ghost">
         {t('settings.provider.models.addTitle')}
       </Button>
-    </View>
+    </StateRegion>
   );
 }

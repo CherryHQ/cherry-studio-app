@@ -13,12 +13,10 @@ import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 export default function OnboardingConnectionRoute() {
   const params = useLocalSearchParams<{
     providerId?: string | string[];
-    connectionId?: string | string[];
   }>();
   const providerId = getSingleRouteParam(params.providerId);
-  const connectionId = getSingleRouteParam(params.connectionId);
   return providerId ? (
-    <SavedConnection connectionId={connectionId} key={providerId} providerId={providerId} />
+    <SavedConnection key={providerId} providerId={providerId} />
   ) : (
     <NewConnection />
   );
@@ -54,13 +52,7 @@ function NewConnection() {
   );
 }
 
-function SavedConnection({
-  connectionId,
-  providerId,
-}: {
-  connectionId?: string;
-  providerId: string;
-}) {
+function SavedConnection({ providerId }: { providerId: string }) {
   const router = useRouter();
   const configuration = useSavedProviderConfiguration(providerId);
   return (
@@ -69,7 +61,7 @@ function SavedConnection({
       onContinue={() =>
         router.replace({
           pathname: '/onboarding/model',
-          params: connectionId ? { connectionId } : { providerId },
+          params: { providerId },
         })
       }
     >

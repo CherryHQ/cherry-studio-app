@@ -29,9 +29,13 @@ import {
   piModelTerminalErrorAttributes,
   type PiModelFailureStage,
 } from './piModelDiagnostics';
-import type { PiRuntimeDependencies } from './piModelTypes';
-import { resolvePiConversationOutputBudget } from './piOutputReservation';
-import { providerErrorEvent } from './piStreamEvents';
+import type {
+  PiModelResolution,
+  PiRuntimeDependencies,
+  PiStreamPayloadBudget,
+} from './piModelTypes';
+import { positiveTokenCount, resolvePiOutputPolicy } from './piOutputReservation';
+import { hasResponseContent, providerErrorEvent } from './piStreamEvents';
 import { applyPiWebReplay, PiWebResponse } from './PiWebResponse';
 import { applyPiWebTools, PI_WEB_FAILURE_GROUP, type PiWebToolRoutes } from './piWebTools';
 
@@ -65,6 +69,8 @@ export function createPiDurableModels(
   webRoutes?: (signal: AbortSignal | undefined) => PiWebToolRoutes | undefined,
   /** Optional serialized request payload guard that triggers auto-compaction before sending. */
   maxPayloadBytes?: number,
+  /** Optional per-request image payload fitting & wire byte observer. */
+  payloadBudget?: (signal: AbortSignal | undefined) => PiStreamPayloadBudget | undefined,
 ) {
   const models = createModels({
     authContext: { env: async () => undefined, fileExists: async () => false },
@@ -187,22 +193,22 @@ export function createPiDurableModels(
               : undefined;
           const createStream = async (continuedContent?: JsonObject[]) => {
             const requestStartedAt = Date.now();
-            const ceiling = resolved.model.maxTokens;
-            // Preserve explicit budget intersections; the registered input cap is not the wire window.
-            const explicitMaxTokens =
-              options?.maxTokens === undefined && selected.maxOutputTokens === undefined
-                ? undefined
-                : Math.min(options?.maxTokens ?? ceiling, selected.maxOutputTokens ?? ceiling);
-            const maxTokens = resolvePiConversationOutputBudget(
-              ceiling,
-              resolved.model.contextWindow,
-              explicitMaxTokens,
-            );
-            trace?.setAttributes(piModelRequestAttributes(resolved, requestContext, maxTokens));
+            const callerMaxTokens = positiveTokenCount(options?.maxTokens);
+            const selectedMaxTokens = positiveTokenCount(selected.maxOutputTokens);
+            const requestedMaxTokens =
+              callerMaxTokens === undefined
+                ? selectedMaxTokens
+                : selectedMaxTokens === undefined
+                  ? callerMaxTokens
+                  : Math.min(callerMaxTokens, selectedMaxTokens);
+            const outputPolicy = resolveDurableOutputPolicy(resolved, requestedMaxTokens);
+            const maxTokens = outputPolicy.mode === 'limit' ? outputPolicy.maxTokens : undefined;
+            trace?.setAttributes(piModelRequestAttributes(resolved, requestContext, outputPolicy));
             const stream = await resolved.streamFn(resolved.model, requestContext, {
               ...options,
               trace,
               maxPayloadBytes,
+              payloadBudget: payloadBudget?.(options?.signal),
               onPayload: async (payload: unknown, wire: Model<Api>) => {
                 // A credential retry sends the request again; its metadata starts over.
                 if (!continuedContent) web?.reset();
@@ -246,6 +252,7 @@ export function createPiDurableModels(
                 : {}),
               reasoning: thinking === 'off' ? undefined : thinking,
               temperature: selected.temperature ?? options?.temperature,
+              outputPolicy,
               maxTokens,
             });
             return measuredStream(
@@ -280,6 +287,7 @@ export function createPiDurableModels(
               }
             },
             resolved.shouldStream !== false,
+            resolved.configuredContextWindow,
             options?.signal,
           );
           return tracedStream(protectedStream, trace, options?.signal);
@@ -321,11 +329,62 @@ export function piDurableModelKey(reference: RuntimeModel, kind: 'language' | 'i
   return kind === 'image' ? `cherry:image:${reference.modelId}` : reference.modelId;
 }
 
+function resolveDurableOutputPolicy(
+  resolved: PiModelResolution,
+  requestedMaxTokens: number | undefined,
+) {
+  const hasExplicitSource = resolved.maxOutputTokensSource !== undefined;
+  const configuredMaxOutputTokens = hasExplicitSource
+    ? resolved.configuredMaxOutputTokens
+    : positiveTokenCount(resolved.model.maxTokens);
+  const maxOutputTokensSource =
+    resolved.maxOutputTokensSource ??
+    (configuredMaxOutputTokens !== undefined ? 'catalog' : 'unknown');
+  const configuredContextWindow =
+    resolved.contextWindowSource !== undefined
+      ? resolved.configuredContextWindow
+      : positiveTokenCount(resolved.model.contextWindow);
+  return resolvePiOutputPolicy({
+    api: resolved.model.api,
+    configuredMaxOutputTokens,
+    maxOutputTokensSource,
+    configuredContextWindow,
+    requestedMaxTokens,
+    isOpenRouter: resolved.isOpenRouter,
+  });
+}
+
+function classifyZeroOutputContextOverflow(
+  message: AssistantMessage,
+  configuredContextWindow: number | undefined,
+): AssistantMessageEvent | undefined {
+  const contextWindow = positiveTokenCount(configuredContextWindow);
+  if (
+    contextWindow === undefined ||
+    message.stopReason !== 'length' ||
+    message.usage.output !== 0 ||
+    hasResponseContent(message)
+  ) {
+    return undefined;
+  }
+  const inputTokens = message.usage.input + message.usage.cacheRead;
+  if (inputTokens < contextWindow * 0.99) return undefined;
+  return providerErrorEvent(
+    { ...message, rawStopReason: message.rawStopReason ?? message.stopReason },
+    {
+      code: 'context_length_exceeded',
+      message: `Request exceeds the context window (${contextWindow} tokens): input tokens (${inputTokens}) left no room for output.`,
+      retryable: false,
+    },
+  );
+}
+
 async function* webStream(
   source: AsyncIterable<AssistantMessageEvent>,
   web: PiWebResponse | undefined,
   continueStream: (content: JsonObject[]) => Promise<AsyncIterable<AssistantMessageEvent>>,
   shouldStream: boolean,
+  configuredContextWindow?: number,
   signal?: AbortSignal,
 ): AsyncIterable<AssistantMessageEvent> {
   let previous: AssistantMessage | undefined;
@@ -346,10 +405,17 @@ async function* webStream(
           lastUsage = event.message.usage;
           break;
         }
-        const complete = previous ? withPiContinuationUsage(message, event.message.usage) : message;
+        const complete = previous
+          ? withPiContinuationUsage(message, event.message.usage, previous.content.length)
+          : message;
         const settled = web?.settle(complete) ?? complete;
-        if (web?.contentFiltered) yield { type: 'error', reason: 'error', error: settled };
-        else yield { ...event, message: settled };
+        if (web?.contentFiltered) {
+          yield { type: 'error', reason: 'error', error: settled };
+        } else {
+          const overflow = classifyZeroOutputContextOverflow(settled, configuredContextWindow);
+          if (overflow) yield overflow;
+          else yield { ...event, message: settled };
+        }
         return;
       }
       if (event.type === 'error') {
@@ -465,7 +531,12 @@ export async function* measuredStream(
   let thinkingMs = 0;
   for await (const event of source) {
     const now = Date.now();
-    if (event.type === 'text_delta' || event.type === 'thinking_delta') firstTokenAt ??= now;
+    if (
+      event.type === 'text_delta' ||
+      event.type === 'thinking_delta' ||
+      event.type === 'toolcall_delta'
+    )
+      firstTokenAt ??= now;
     if (event.type === 'thinking_start') thinkingAt ??= now;
     if (event.type === 'thinking_end' && thinkingAt !== undefined) {
       thinkingMs += now - thinkingAt;

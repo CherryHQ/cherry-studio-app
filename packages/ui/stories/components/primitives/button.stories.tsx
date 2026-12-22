@@ -17,18 +17,9 @@ const themes = [
   { label: 'Dark', value: 'dark' },
 ] as const;
 
-const variants: ButtonVariant[] = [
-  'default',
-  'destructive',
-  'outline',
-  'secondary',
-  'ghost',
-  'tonal',
-  'link',
-  'text',
-];
+const variants: ButtonVariant[] = ['default', 'secondary', 'ghost', 'link', 'destructive'];
 const shapes: ButtonShape[] = ['rounded', 'pill'];
-const sizes: ButtonSize[] = ['xs', 'sm', 'inline', 'default', 'field', 'footer', 'lg'];
+const sizes: ButtonSize[] = ['xs', 'sm', 'inline', 'default', 'lg'];
 
 type ThemePreviewProps = {
   args: ButtonProps;
@@ -72,24 +63,33 @@ function ThemePreview({ args, label, theme }: ThemePreviewProps) {
           </View>
         ))}
         <Text className="text-lg font-semibold text-foreground">Sizes</Text>
-        {sizes.map((size) => (
-          <View className="items-start gap-3" key={size}>
-            <Text className="text-sm font-medium text-muted-foreground">{size}</Text>
-            <Button {...args} icon={<PlusIcon />} loading={false} size={size} variant="default">
-              Label
-            </Button>
-            <Button
-              {...args}
-              accessibilityLabel={`Add (${size})`}
-              icon={<PlusIcon />}
-              loading={false}
-              size={size}
-              variant="default"
-            >
-              {null}
-            </Button>
-          </View>
-        ))}
+        {sizes.map((size) => {
+          const { shape: _shape, ...sizeArgs } = args;
+          return (
+            <View className="items-start gap-3" key={size}>
+              <Text className="text-sm font-medium text-muted-foreground">{size}</Text>
+              <Button
+                {...sizeArgs}
+                icon={<PlusIcon />}
+                loading={false}
+                size={size}
+                variant="default"
+              >
+                Label
+              </Button>
+              <Button
+                {...sizeArgs}
+                accessibilityLabel={`Add (${size})`}
+                icon={<PlusIcon />}
+                loading={false}
+                size={size}
+                variant="default"
+              >
+                {null}
+              </Button>
+            </View>
+          );
+        })}
         <Text className="text-lg font-semibold text-foreground">Shapes</Text>
         {shapes.map((shape) => (
           <Button {...args} key={shape} shape={shape}>
@@ -116,7 +116,7 @@ function VariantTransitionPreview({ label, theme }: Omit<ThemePreviewProps, 'arg
             {isComplete ? '完成' : '取消'}
           </Button>
         </View>
-        <Button onPress={() => setIsComplete((value) => !value)} variant="text">
+        <Button onPress={() => setIsComplete((value) => !value)} variant="link">
           Toggle completion
         </Button>
       </View>
@@ -132,7 +132,6 @@ const meta = {
     disabled: false,
     loading: false,
     onPress: fn(),
-    shape: 'rounded',
     size: 'default',
     variant: 'default',
   },
@@ -161,6 +160,20 @@ const meta = {
 export default meta;
 
 type Story = StoryObj<typeof meta>;
+
+export const TouchTargets: Story = {
+  render: () => (
+    <View className="items-start gap-6">
+      <Button onPress={fn()} size="sm" touchTarget="control">
+        Retry
+      </Button>
+      <Button accessibilityLabel="Add" icon={<PlusIcon />} onPress={fn()} touchTarget="control" />
+      <Button onPress={fn()} size="inline" touchTarget="compact" variant="ghost">
+        More details
+      </Button>
+    </View>
+  ),
+};
 
 export const Playground: Story = {
   render: (args) => (

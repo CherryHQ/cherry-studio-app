@@ -1,67 +1,94 @@
-import MaskedView from '@react-native-masked-view/masked-view';
-import { BlurView } from 'expo-blur';
-import { LinearGradient } from 'expo-linear-gradient';
-import { Platform, StyleSheet, View } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { useResolveClassNames } from 'uniwind';
 
+import {
+  LiquidEdgeBlurView,
+  liquidMaterialCapabilities,
+} from '../../../../../../modules/liquid-material';
 import type { ProgressiveBlurFrameProps } from './progressive-blur-frame.types';
+import { ProgressiveBlurTintVeil } from './progressive-blur-tint-veil';
 
-export function ProgressiveBlurFrame({
-  androidBlurReductionFactor,
-  androidIntensity,
-  blurTarget,
+function AndroidGpuEdgeBlur({
+  backdropId,
+  blurRadius,
   edge,
-  maskGradient,
+  solidFraction,
   style,
+  surfaceClassName,
   testID,
-  tint,
-}: ProgressiveBlurFrameProps) {
-  const isBlurSupported =
-    Boolean(blurTarget) && !(Platform.OS === 'android' && Number(Platform.Version) < 31);
-  if (!isBlurSupported) {
-    return <AndroidProgressiveBlurFallback edge={edge} style={style} testID={testID} />;
-  }
+  tintOpacity,
+}: Pick<
+  ProgressiveBlurFrameProps,
+  | 'backdropId'
+  | 'blurRadius'
+  | 'edge'
+  | 'solidFraction'
+  | 'style'
+  | 'surfaceClassName'
+  | 'testID'
+  | 'tintOpacity'
+> & { backdropId: string }) {
+  const { backgroundColor } = useResolveClassNames(surfaceClassName);
+  const NativeEdgeBlur = LiquidEdgeBlurView!;
 
   return (
-    <MaskedView
-      maskElement={
-        <View style={[StyleSheet.absoluteFill, { experimental_backgroundImage: maskGradient }]} />
-      }
-      pointerEvents="none"
+    <NativeEdgeBlur
+      backdropId={backdropId}
+      blurRadius={blurRadius}
+      edge={edge}
+      solidFraction={solidFraction}
       style={[StyleSheet.absoluteFill, style]}
       testID={testID}
-    >
-      <BlurView
-        blurMethod="dimezisBlurViewSdk31Plus"
-        blurReductionFactor={androidBlurReductionFactor}
-        blurTarget={blurTarget}
-        intensity={androidIntensity}
-        style={StyleSheet.absoluteFill}
-        tint={tint}
-      />
-    </MaskedView>
+      tintColor={typeof backgroundColor === 'string' ? backgroundColor : undefined}
+      tintOpacity={tintOpacity}
+    />
   );
 }
 
-function AndroidProgressiveBlurFallback({
+/**
+ * Android progressive edge blur adapter.
+ *
+ * On API 31+ with a bound `backdropId`, renders `LiquidEdgeBlurView` (dual-radius GPU
+ * `RenderEffect` + AGSL `smoothstep` alpha mask sampling the shared `LiquidBackdropHostView`
+ * `RenderNode` with zero CPU Bitmap readback and zero `MaskedView`). On API < 31 or without
+ * a bound host, degrades cleanly to a six-stop eased semantic surface gradient.
+ */
+export function ProgressiveBlurFrame({
+  backdropId,
+  blurRadius,
   edge,
+  fallbackSurfaceStops,
+  solidFraction,
   style,
+  surfaceClassName,
   testID,
-}: Pick<ProgressiveBlurFrameProps, 'edge' | 'style' | 'testID'>) {
-  const { backgroundColor } = useResolveClassNames('bg-background');
-  const { backgroundColor: clearBackgroundColor } = useResolveClassNames('bg-background/0');
-  if (backgroundColor == null || clearBackgroundColor == null) return null;
+  tintOpacity,
+}: ProgressiveBlurFrameProps) {
+  if (
+    backdropId &&
+    LiquidEdgeBlurView !== null &&
+    liquidMaterialCapabilities.supportsAndroidGpuMaterial
+  ) {
+    return (
+      <AndroidGpuEdgeBlur
+        backdropId={backdropId}
+        blurRadius={blurRadius}
+        edge={edge}
+        solidFraction={solidFraction}
+        style={style}
+        surfaceClassName={surfaceClassName}
+        testID={testID}
+        tintOpacity={tintOpacity}
+      />
+    );
+  }
 
   return (
-    <LinearGradient
-      colors={
-        edge === 'top'
-          ? [backgroundColor, backgroundColor, clearBackgroundColor]
-          : [clearBackgroundColor, backgroundColor, backgroundColor]
-      }
-      locations={edge === 'top' ? [0, 0.62, 1] : [0, 0.38, 1]}
-      pointerEvents="none"
-      style={[StyleSheet.absoluteFill, style]}
+    <ProgressiveBlurTintVeil
+      edge={edge}
+      solidFraction={solidFraction}
+      stops={fallbackSurfaceStops}
+      style={style}
       testID={testID}
     />
   );

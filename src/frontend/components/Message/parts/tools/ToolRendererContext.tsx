@@ -4,7 +4,12 @@ import { useTranslation } from 'react-i18next';
 import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
 
 import { isMetaToolPart, META_TOOL_TITLE_KEYS, type MetaToolName } from './metaTool/metaToolState';
-import { getToolName, type ToolMessagePart } from './toolPartState';
+import {
+  getBuiltInToolLookupName,
+  getToolName,
+  isSubagentToolPart,
+  type ToolMessagePart,
+} from './toolPartState';
 
 type ToolRenderer = (part: ToolMessagePart) => ReactNode;
 type ToolPresentation = {
@@ -37,8 +42,10 @@ export function useToolTitle() {
   return (part: ToolMessagePart) => {
     const name = getToolName(part);
     if (getSourceTitle) return getSourceTitle(name);
+    if (isSubagentToolPart(part)) return t('chat.subagent.title');
+    const builtInName = getBuiltInToolLookupName(part);
     const titleKey =
-      getBuiltInToolTitleKey(name) ??
+      (builtInName ? getBuiltInToolTitleKey(builtInName) : undefined) ??
       (isMetaToolPart(part) ? META_TOOL_TITLE_KEYS[name as MetaToolName] : undefined);
     return titleKey ? t(titleKey) : part.title?.trim() || name;
   };

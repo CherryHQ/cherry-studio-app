@@ -12,10 +12,17 @@ export type NativeStoreUpdateResult =
       notes: string | null;
     };
 
+export type NativeApkInstallResult =
+  | 'opened'
+  | 'permissionRequired'
+  | 'missingPackage'
+  | 'invalidPackage'
+  | 'incompatiblePackage';
+
 export type NativeAppUpdate = {
   isApkInstallationEnabled(): boolean;
   canInstallPackages(): boolean;
-  installApk(): Promise<'opened' | 'permissionRequired' | 'invalidPackage'>;
+  installApk(): Promise<NativeApkInstallResult>;
   checkPlayUpdate(): Promise<{ available: boolean; versionCode: number }>;
   getDomesticStore(): NativeDomesticStore | null;
   checkDomesticStoreUpdate(

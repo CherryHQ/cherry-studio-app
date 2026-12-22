@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { View } from 'react-native';
+import { type AccessibilityValue, View } from 'react-native';
 
 import { InfoPopover } from '../info-popover';
 import { useLockedAppearance } from './locked-context';
@@ -10,17 +10,24 @@ import { useLockedAppearance } from './locked-context';
  */
 export function LockedTrigger({
   accessibilityLabel,
+  accessibilityValue,
   children,
   testID,
 }: {
   accessibilityLabel?: string;
+  accessibilityValue?: AccessibilityValue;
   children: ReactNode;
   testID?: string;
 }) {
   const { reason } = useLockedAppearance();
   if (!reason) {
     return (
-      <View accessibilityLabel={accessibilityLabel} accessible testID={testID}>
+      <View
+        accessibilityLabel={accessibilityLabel}
+        accessibilityValue={accessibilityValue}
+        accessible
+        testID={testID}
+      >
         {children}
       </View>
     );
@@ -28,6 +35,7 @@ export function LockedTrigger({
   return (
     <InfoPopover
       accessibilityLabel={[accessibilityLabel, reason].filter(Boolean).join(', ')}
+      accessibilityValue={accessibilityValue}
       testID={testID}
       text={reason}
     >

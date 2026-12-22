@@ -1,5 +1,5 @@
 import MonitorIcon from '@cherrystudio/app-icons/icons/monitor';
-import { Section } from '@cherrystudio/ui/components';
+import { Section, Glyph } from '@cherrystudio/ui/components';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -14,7 +14,7 @@ export const ProviderQuickActionsSection = memo(function ProviderQuickActionsSec
     <Section testID="provider-quick-actions">
       <Section.Item
         label={t('settings.provider.desktopSync.menuLabel')}
-        leading={<MonitorIcon className="size-4 text-foreground" />}
+        leading={<Glyph icon={MonitorIcon} />}
         onPress={onOpenDesktopSync}
         showChevron={false}
         testID="provider-quick-desktop-sync"

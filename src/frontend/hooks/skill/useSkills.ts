@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 
 import { useInfiniteQuery, useMutation, useQuery } from '@/frontend/data';
-import { isSkillQuery } from '@/frontend/data/queryKeys/skills';
+import { refreshSkillQueries } from '@/frontend/data/useSkillQueryRefresh';
 import type { AgentSkillUpdate, ListSkillsQueryParams } from '@/shared/data/api/schemas/skills';
 import type { SkillListItem } from '@/shared/data/types/skill';
 
@@ -65,13 +65,7 @@ export function useAgentSkillsApi(agentId: string | undefined) {
 export function useSkillMutations() {
   const queryClient = useQueryClient();
   const bindingsMutation = useMutation('PUT', '/agents/:agentId/skills', {
-    onSuccess: async () => {
-      const filters = {
-        predicate: ({ queryKey }: { queryKey: readonly unknown[] }) => isSkillQuery(queryKey),
-      };
-      await queryClient.cancelQueries(filters);
-      await queryClient.invalidateQueries(filters);
-    },
+    onSuccess: () => refreshSkillQueries(queryClient),
   });
   const triggerBindings = bindingsMutation.trigger;
 

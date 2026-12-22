@@ -33,7 +33,16 @@ export type DeepseekImportErrorCode =
   | 'failed';
 
 export class DeepseekImportError extends Error {
-  readonly reasonCode?: 'missing-directory' | 'malformed';
+  readonly reasonCode?:
+    | 'missing-directory'
+    | 'malformed'
+    | 'missing-file'
+    | 'too-large'
+    | 'read-failed'
+    | 'invalid-json'
+    | 'schema-invalid'
+    | 'no-usable-message'
+    | 'rate-limited';
 
   constructor(
     readonly code: DeepseekImportErrorCode,

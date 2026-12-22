@@ -15,11 +15,17 @@ import {
   FileEntryIdSchema,
   FileEntryProvenanceSchema,
   FileEntrySchema,
+  filenameExtension,
   MediaTypeSchema,
   SafeNameSchema,
 } from '@/shared/data/types/file';
+import type { FileVersionGuard } from '@/shared/data/types/fileLibrary';
 
-import { placeLibraryVersion, requireWorkspaceDestination } from './utils/fileLibraryRows';
+import {
+  assertLibraryLocation,
+  placeLibraryVersion,
+  requireWorkspaceDestination,
+} from './utils/fileLibraryRows';
 
 const CreateFileEntrySchema = z.strictObject({
   filename: SafeNameSchema,
@@ -52,10 +58,6 @@ export class FileEntryService {
     return this.hostDbService ?? application.get('DbService');
   }
 
-  private get db() {
-    return this.dbService.getDb();
-  }
-
   withWriteTx<TValue>(callback: (tx: Database) => Promise<TValue>): Promise<TValue> {
     return this.dbService.withWriteTx(callback);
   }
@@ -65,7 +67,7 @@ export class FileEntryService {
   }
 
   findTrashedById(id: FileEntryId, deletedAt: number): Promise<FileEntry | null> {
-    return this.findByIdTx(this.db, id, deletedAt);
+    return this.dbService.withReadDb((db) => this.findByIdTx(db, id, deletedAt));
   }
 
   /** `null` requires an active entry; a timestamp requires the same trash incarnation. */
@@ -101,10 +103,12 @@ export class FileEntryService {
       return [];
     }
 
-    const rows = await this.db
-      .select()
-      .from(fileEntryTable)
-      .where(and(inArray(fileEntryTable.id, uniqueIds), isNull(fileEntryTable.deletedAt)));
+    const rows = await this.dbService.withReadDb((db) =>
+      db
+        .select()
+        .from(fileEntryTable)
+        .where(and(inArray(fileEntryTable.id, uniqueIds), isNull(fileEntryTable.deletedAt))),
+    );
     return rows.map(rowToFileEntry);
   }
 
@@ -157,7 +161,7 @@ export class FileEntryService {
         );
       }
     } else {
-      libraryFileId = await placeLibraryVersion(tx, parsed, {
+      const placed = await placeLibraryVersion(tx, parsed, {
         folderId,
         baseFileEntryId,
         conflictIfExists,
@@ -165,6 +169,16 @@ export class FileEntryService {
         baseUpdatedAt,
         expectedName,
       });
+      libraryFileId = placed.id;
+      // A new generated copy can acquire a suffix in the workspace. Its first
+      // version should report that name without changing the blob's extension.
+      if (
+        workspaceFolderId &&
+        !baseFileEntryId &&
+        parsed.provenance === 'generated' &&
+        filenameExtension(parsed.filename) === filenameExtension(placed.name)
+      )
+        parsed.filename = placed.name;
     }
     const [row] = await tx
       .insert(fileEntryTable)
@@ -195,7 +209,7 @@ export class FileEntryService {
   async assertCurrentTx(
     tx: Database,
     id: FileEntryId,
-    placement: { workspaceFolderId?: string | null; baseUpdatedAt?: number } = {},
+    placement: FileVersionGuard = {},
   ): Promise<void> {
     const [row] = await tx
       .select({ file: libraryFileTable, entry: fileEntryTable })
@@ -215,6 +229,7 @@ export class FileEntryService {
       );
     if (placement.baseUpdatedAt !== undefined && row.entry.updatedAt !== placement.baseUpdatedAt)
       throw DataApiErrorFactory.conflict('The draft changed. Read it again before editing.');
+    assertLibraryLocation(row.file, placement);
     await requireWorkspaceDestination(tx, row.file.folderId, placement.workspaceFolderId);
   }
 

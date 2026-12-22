@@ -136,12 +136,25 @@ class StoreBillingModule : Module() {
       destroyed = true
       if (workerStarted) workerHandler.post {
         isObserving = false
+        ++connectionAttempt
         pendingPurchase?.let { failPurchase(it, "ERR_PLAY_UNAVAILABLE") }
         settleConnection(null, "ERR_PLAY_UNAVAILABLE")
-        billingClient?.endConnection()
+        val clientToClose = billingClient
         billingClient = null
         productsById.clear()
+        if (clientToClose != null) closeClientOnMain(clientToClose)
         workerThread.quitSafely()
+      }
+    }
+  }
+
+  private fun closeClientOnMain(client: BillingClient) {
+    // Serialize endConnection() with launchBillingFlow() on the main looper.
+    mainHandler.post {
+      try {
+        client.endConnection()
+      } catch (_: Exception) {
+        // Ignore teardown errors from a disconnected or broken Play Billing service.
       }
     }
   }
@@ -171,26 +184,37 @@ class StoreBillingModule : Module() {
     if (connecting) return
     connecting = true
     val attempt = ++connectionAttempt
-    client.startConnection(object : BillingClientStateListener {
-      override fun onBillingSetupFinished(result: BillingResult) {
-        workerHandler.post {
-          if (destroyed || attempt != connectionAttempt) return@post
-          if (result.responseCode == BillingResponseCode.OK && client.isReady) {
-            settleConnection(client)
-          } else {
+    try {
+      client.startConnection(object : BillingClientStateListener {
+        override fun onBillingSetupFinished(result: BillingResult) {
+          workerHandler.post {
+            if (destroyed || attempt != connectionAttempt || billingClient !== client) return@post
+            if (result.responseCode == BillingResponseCode.OK && client.isReady) {
+              settleConnection(client)
+            } else {
+              settleConnection(null, "ERR_PLAY_UNAVAILABLE")
+            }
+          }
+        }
+
+        override fun onBillingServiceDisconnected() {
+          workerHandler.post {
+            if (destroyed || attempt != connectionAttempt || billingClient !== client) return@post
+            pendingPurchase?.let { failPurchase(it, "ERR_PLAY_UNAVAILABLE") }
             settleConnection(null, "ERR_PLAY_UNAVAILABLE")
           }
         }
+      })
+    } catch (_: Exception) {
+      // BillingClient may already be wedged in CONNECTING; discard and close it so retries recreate a clean client.
+      if (attempt == connectionAttempt && billingClient === client) {
+        ++connectionAttempt
+        billingClient = null
+        productsById.clear()
       }
-
-      override fun onBillingServiceDisconnected() {
-        workerHandler.post {
-          if (destroyed) return@post
-          pendingPurchase?.let { failPurchase(it, "ERR_PLAY_UNAVAILABLE") }
-          if (attempt == connectionAttempt) settleConnection(null, "ERR_PLAY_UNAVAILABLE")
-        }
-      }
-    })
+      closeClientOnMain(client)
+      settleConnection(null, "ERR_PLAY_UNAVAILABLE")
+    }
   }
 
   private fun settleConnection(client: BillingClient?, errorCode: String = "ERR_PLAY_UNAVAILABLE") {
@@ -296,7 +320,12 @@ class StoreBillingModule : Module() {
         return@Runnable
       }
       pending.launched = true
-      val code = client.launchBillingFlow(activity, params).responseCode
+      val code = try {
+        client.launchBillingFlow(activity, params).responseCode
+      } catch (_: Exception) {
+        workerHandler.post { failPurchase(pending, "ERR_PLAY_UNAVAILABLE") }
+        return@Runnable
+      }
       if (code != BillingResponseCode.OK) {
         workerHandler.post {
           if (clearPendingPurchase(pending)) settlePurchaseResponse(pending.promise, code)

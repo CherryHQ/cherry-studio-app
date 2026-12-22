@@ -42,13 +42,13 @@ describe('provider API key sheet', () => {
     expect(sheet.state?.open).toBe(false);
   });
 
-  it('keeps edits local until the user saves, then writes them once', () => {
+  it('keeps edits local until the user saves, then writes them once', async () => {
     act(() => sheet.startEdit(existing[0]));
     act(() => sheet.change({ label: 'Pers' }));
     act(() => sheet.change({ label: ' Personal ' }));
     expect(actions.updateApiKey).not.toHaveBeenCalled();
 
-    act(() => sheet.submit());
+    await act(async () => sheet.submit());
     expect(actions.updateApiKey).toHaveBeenCalledTimes(1);
     expect(actions.updateApiKey).toHaveBeenCalledWith('a', {
       key: 'sk-existing',
@@ -56,7 +56,7 @@ describe('provider API key sheet', () => {
     });
   });
 
-  it('adds a valid new key once and rejects empty or duplicate keys', () => {
+  it('adds a valid new key once and rejects empty or duplicate keys', async () => {
     act(() => sheet.startAdd());
     expect(sheet.error).toBe('empty');
     act(() => sheet.change({ key: 'sk-existing' }));
@@ -65,21 +65,39 @@ describe('provider API key sheet', () => {
     expect(actions.addApiKey).not.toHaveBeenCalled();
 
     act(() => sheet.change({ key: ' sk-new ' }));
-    act(() => sheet.submit());
-    act(() => sheet.submit());
+    await act(async () => {
+      sheet.submit();
+      sheet.submit();
+    });
     expect(actions.addApiKey).toHaveBeenCalledTimes(1);
     expect(actions.addApiKey).toHaveBeenCalledWith(
       expect.objectContaining({ isEnabled: true, key: 'sk-new' }),
     );
   });
 
-  it('removes only an existing key', () => {
+  it('keeps a failed edit open for retry and ignores duplicate submissions', async () => {
+    actions.updateApiKey.mockResolvedValueOnce(false);
+    act(() => sheet.startEdit(existing[0]));
+    act(() => sheet.change({ label: 'Keep this draft' }));
+    await act(async () => {
+      sheet.submit();
+      sheet.submit();
+    });
+    expect(actions.updateApiKey).toHaveBeenCalledTimes(1);
+    expect(sheet.state).toMatchObject({ open: true, draft: { label: 'Keep this draft' } });
+    await act(async () => {
+      sheet.submit();
+    });
+    expect(sheet.state?.open).toBe(false);
+  });
+
+  it('removes only an existing key', async () => {
     act(() => sheet.startAdd());
     act(() => sheet.remove());
     expect(actions.removeApiKey).not.toHaveBeenCalled();
 
     act(() => sheet.startEdit(existing[0]));
-    act(() => sheet.remove());
+    await act(async () => sheet.remove());
     expect(actions.removeApiKey).toHaveBeenCalledWith('a');
   });
 });

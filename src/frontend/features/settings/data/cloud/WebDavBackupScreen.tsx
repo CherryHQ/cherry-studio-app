@@ -6,11 +6,13 @@ import {
   TextField,
   useAlert,
   useToast,
+  Typography,
 } from '@cherrystudio/ui/components';
+import { ContentStack, Inline, CardContainer, ActionRow } from '@cherrystudio/ui/layout';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Text, View } from 'react-native';
+import { Keyboard } from 'react-native';
 
 import { useBackupErrorReporter } from '@/frontend/appShell/backup';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
@@ -57,7 +59,7 @@ export function WebDavBackupScreen() {
 
   return (
     <SettingsScrollPage
-      contentClassName="gap-6"
+      gap="section"
       headerProps={{ title: t('backup.cloud.webdav.title') }}
       keyboardDismissMode="on-drag"
       keyboardShouldPersistTaps="handled"
@@ -227,7 +229,7 @@ function WebDavBackupForm({ summary }: { summary: WebDavBackupConfigSummary | nu
             onPress={() => setIsEditing(true)}
             showChevron
             testID="cloud-backup-edit-webdav"
-            trailing={<Text className="text-muted-foreground">{t('common.edit')}</Text>}
+            trailing={<Typography.Span tone="muted">{t('common.edit')}</Typography.Span>}
           />
         </Section>
       </>
@@ -236,101 +238,98 @@ function WebDavBackupForm({ summary }: { summary: WebDavBackupConfigSummary | nu
 
   return (
     <>
-      <View className="gap-4">
-        <TextField disabled={busy}>
-          <View className="flex-row items-center justify-between gap-2">
-            <TextField.Label>{t('backup.cloud.webdav.urlLabel')}</TextField.Label>
-            <Button
-              disabled={busy}
-              onPress={applyNutstorePreset}
-              size="inline"
-              testID="webdav-preset-nutstore"
-              variant="text"
-            >
-              {t('backup.cloud.webdav.nutstorePreset')}
-            </Button>
-          </View>
-          <Input
-            accessibilityLabel={t('backup.cloud.webdav.urlLabel')}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="url"
-            onChangeText={setUrl}
-            placeholder="https://dav.jianguoyun.com/dav"
-            testID="webdav-input-url"
-            value={url}
-          />
-        </TextField>
+      <ContentStack gap="group">
+        <CardContainer>
+          <ContentStack gap="group">
+            <TextField disabled={busy}>
+              <Inline gap="compact" justify="between">
+                <TextField.Label>{t('backup.cloud.webdav.urlLabel')}</TextField.Label>
+                <Button
+                  disabled={busy}
+                  onPress={applyNutstorePreset}
+                  size="inline"
+                  testID="webdav-preset-nutstore"
+                  variant="link"
+                >
+                  {t('backup.cloud.webdav.nutstorePreset')}
+                </Button>
+              </Inline>
+              <Input
+                accessibilityLabel={t('backup.cloud.webdav.urlLabel')}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="url"
+                onChangeText={setUrl}
+                placeholder="https://dav.jianguoyun.com/dav"
+                testID="webdav-input-url"
+                value={url}
+              />
+            </TextField>
 
-        <TextField disabled={busy}>
-          <TextField.Label>{t('backup.cloud.webdav.usernameLabel')}</TextField.Label>
-          <Input
-            accessibilityLabel={t('backup.cloud.webdav.usernameLabel')}
-            autoCapitalize="none"
-            autoCorrect={false}
-            onChangeText={setUsername}
-            placeholder={t('backup.cloud.webdav.usernamePlaceholder')}
-            testID="webdav-input-username"
-            value={username}
-          />
-        </TextField>
+            <TextField disabled={busy} label={t('backup.cloud.webdav.usernameLabel')}>
+              <Input
+                accessibilityLabel={t('backup.cloud.webdav.usernameLabel')}
+                autoCapitalize="none"
+                autoCorrect={false}
+                onChangeText={setUsername}
+                placeholder={t('backup.cloud.webdav.usernamePlaceholder')}
+                testID="webdav-input-username"
+                value={username}
+              />
+            </TextField>
 
-        <TextField disabled={busy}>
-          <TextField.Label>{t('backup.cloud.webdav.passwordLabel')}</TextField.Label>
-          <Input
-            accessibilityLabel={t('backup.cloud.webdav.passwordLabel')}
-            onChangeText={setPassword}
-            placeholder={
-              canReuseSavedPassword
-                ? t('backup.cloud.secretSavedPlaceholder')
-                : t('backup.cloud.webdav.passwordPlaceholder')
-            }
-            testID="webdav-input-password"
-            type="password"
-            value={password}
-            visibilityAccessibilityLabels={{
-              hide: t('backup.cloud.hideSecret'),
-              show: t('backup.cloud.showSecret'),
-            }}
-          />
-        </TextField>
+            <TextField disabled={busy} label={t('backup.cloud.webdav.passwordLabel')}>
+              <Input
+                accessibilityLabel={t('backup.cloud.webdav.passwordLabel')}
+                onChangeText={setPassword}
+                placeholder={
+                  canReuseSavedPassword
+                    ? t('backup.cloud.secretSavedPlaceholder')
+                    : t('backup.cloud.webdav.passwordPlaceholder')
+                }
+                testID="webdav-input-password"
+                type="password"
+                value={password}
+                visibilityAccessibilityLabels={{
+                  hide: t('backup.cloud.hideSecret'),
+                  show: t('backup.cloud.showSecret'),
+                }}
+              />
+            </TextField>
 
-        <TextField disabled={busy}>
-          <TextField.Label>{t('backup.cloud.webdav.pathLabel')}</TextField.Label>
-          <Input
-            accessibilityLabel={t('backup.cloud.webdav.pathLabel')}
-            autoCapitalize="none"
-            autoCorrect={false}
-            onChangeText={setPath}
-            placeholder={DEFAULT_WEBDAV_BACKUP_PATH}
-            testID="webdav-input-path"
-            value={path}
-          />
-        </TextField>
+            <TextField disabled={busy} label={t('backup.cloud.webdav.pathLabel')}>
+              <Input
+                accessibilityLabel={t('backup.cloud.webdav.pathLabel')}
+                autoCapitalize="none"
+                autoCorrect={false}
+                onChangeText={setPath}
+                placeholder={DEFAULT_WEBDAV_BACKUP_PATH}
+                testID="webdav-input-path"
+                value={path}
+              />
+            </TextField>
+          </ContentStack>
+        </CardContainer>
+        <ActionRow>
+          <Button
+            disabled={busy}
+            loading={saving}
+            onPress={handleSave}
+            testID="cloud-backup-save-webdav"
+          >
+            {t('common.save')}
+          </Button>
 
-        <View className="flex-row gap-3">
-          <View className="flex-1">
-            <Button
-              disabled={busy}
-              loading={saving}
-              onPress={handleSave}
-              testID="cloud-backup-save-webdav"
-            >
-              {t('common.save')}
-            </Button>
-          </View>
-          <View className="flex-1">
-            <Button
-              disabled={busy}
-              loading={testing}
-              onPress={handleTest}
-              testID="cloud-backup-test-webdav"
-              variant="secondary"
-            >
-              {t('backup.cloud.testConnection')}
-            </Button>
-          </View>
-        </View>
+          <Button
+            disabled={busy}
+            loading={testing}
+            onPress={handleTest}
+            testID="cloud-backup-test-webdav"
+            variant="secondary"
+          >
+            {t('backup.cloud.testConnection')}
+          </Button>
+        </ActionRow>
 
         {isConfigured ? (
           <Button
@@ -342,7 +341,7 @@ function WebDavBackupForm({ summary }: { summary: WebDavBackupConfigSummary | nu
             {t('common.cancel')}
           </Button>
         ) : null}
-      </View>
+      </ContentStack>
 
       {isConfigured ? (
         <Section>

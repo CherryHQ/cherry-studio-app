@@ -43,10 +43,13 @@ internal class BackgroundPressView(context: Context) : FrameLayout(context) {
         }
     }).apply { setOnDoubleTapListener(null) }
 
+    private fun isRecognizingMode(): Boolean =
+        mode == BackgroundPressMode.BACKGROUND || mode == BackgroundPressMode.DISMISS
+
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             cancelAncestorPress()
-            cancelled = !recognitionEnabled || mode != BackgroundPressMode.BACKGROUND
+            cancelled = !recognitionEnabled || !isRecognizingMode()
         }
         if (event.actionMasked == MotionEvent.ACTION_POINTER_DOWN ||
             event.actionMasked == MotionEvent.ACTION_CANCEL
@@ -58,15 +61,15 @@ internal class BackgroundPressView(context: Context) : FrameLayout(context) {
         // completed tap is delivered. A ScrollView also requests disallow-intercept when a touch
         // stops its fling. No responder is acquired and no child is sent CANCEL.
         val handled = super.dispatchTouchEvent(event)
-        if (mode == BackgroundPressMode.BACKGROUND) detector.onTouchEvent(event)
+        if (isRecognizingMode()) detector.onTouchEvent(event)
         return handled
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean =
-        (recognitionEnabled && mode == BackgroundPressMode.BACKGROUND) || super.onTouchEvent(event)
+        (recognitionEnabled && isRecognizingMode()) || super.onTouchEvent(event)
 
     override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
-        if (disallowIntercept) cancelled = true
+        if (disallowIntercept && mode == BackgroundPressMode.BACKGROUND) cancelled = true
         super.requestDisallowInterceptTouchEvent(disallowIntercept)
     }
 

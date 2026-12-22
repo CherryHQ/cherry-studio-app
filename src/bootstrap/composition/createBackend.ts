@@ -6,16 +6,10 @@ import type { AgentRuntime, RuntimeTextGenerator } from '@/backend/ai/agent/runt
 import type { LanguageServingSupport } from '@/backend/ai/provider/systemModelSupport';
 import type { ResourceScopeCoordinator } from '@/backend/core/resources/ResourceScopeCoordinator';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
-import type { McpServerMutations } from '@/backend/data/api/handlers/mcpServers';
+import type { DataApiDependencies } from '@/backend/data/api/handlers/apiHandlers';
 import type { SystemModelSupportFilter } from '@/backend/data/api/handlers/models';
-import type { PluginCatalogReader } from '@/backend/data/api/handlers/pluginCatalog';
-import type {
-  SkillAvailabilityReader,
-  SkillInstructionReader,
-} from '@/backend/data/api/handlers/skills';
 import type { DbService } from '@/backend/data/db/DbService';
 import type { DesktopConnectionService } from '@/backend/data/services/DesktopConnectionService';
-import type { AgentAvatars } from '@/backend/services/agents/createAgentAvatars';
 import type { BackupRuntime } from '@/backend/services/backup';
 import type {
   DesktopConnectionManager,
@@ -43,33 +37,44 @@ import { resolveAppLanguage } from '@/shared/utils/languages';
 
 import { createLazyServicePort } from './createLazyServicePort';
 
+export type BackendDataApiDependencies = Pick<
+  DataApiDependencies,
+  | 'agentAvatars'
+  | 'mcpServerMutations'
+  | 'pluginCatalog'
+  | 'skillAvailability'
+  | 'skillInstructions'
+  | 'systemModelSupport'
+>;
+
+export type BootstrapModuleLifecycle = {
+  readonly id: string;
+  readonly backup:
+    | { readonly kind: 'none' }
+    | { readonly kind: 'tracked'; readonly busy: () => boolean };
+  readonly dispose:
+    | { readonly kind: 'none' }
+    | { readonly kind: 'beforeHost'; readonly run: () => Promise<void> };
+};
+
 export type BackendComposition = {
   backend: Backend;
   resolveAgent(): MobileAgentHost;
   initializeSkills(): Promise<void>;
-  hasPendingSkillStorageWork(): boolean;
-  hasPendingDeepseekImport(): boolean;
-  disposeDeepseekImport(): Promise<void>;
-  disposeSkills(): Promise<void>;
-  disposeSystemEntry(): Promise<void>;
-  disposeVoice(): Promise<void>;
-  disposeAppUpdate(): Promise<void>;
-  disposeAgentTemplates(): Promise<void>;
-  disposeUuRemote(): Promise<void>;
-  disposeDiagnostics(): Promise<void>;
-  dataApiDependencies: {
-    agentAvatars: AgentAvatars;
-    mcpServerMutations: McpServerMutations;
-    pluginCatalog: PluginCatalogReader;
-    skillAvailability: SkillAvailabilityReader;
-    skillInstructions: SkillInstructionReader;
-    systemModelSupport: SystemModelSupportFilter;
-  };
+  moduleLifecycles: readonly BootstrapModuleLifecycle[];
+  hasPendingStorageWork(): boolean;
+  disposeModules(): Promise<void>;
+  dataApiDependencies: BackendDataApiDependencies;
 };
 
 function deferModule<T>(create: () => T) {
   let instance: T | undefined;
   return Object.assign(() => (instance ??= create()), { peek: () => instance });
+}
+
+function trackStorageWrite<T>(writes: Set<Promise<unknown>>, pending: Promise<T>): Promise<T> {
+  writes.add(pending);
+  return pending.finally(() => writes.delete(pending));
 }
 
 export function createBackend(
@@ -103,25 +108,27 @@ export function createBackend(
 ): BackendComposition {
   const { dbService } = infrastructure;
   const getDeepseekImport = deferModule(() => {
-    const { DeepseekImportRuntime }: typeof import('@/backend/services/deepseekImport') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-      require('@/backend/services/deepseekImport');
-    return new DeepseekImportRuntime(dbService, services.preference);
+    const {
+      DeepseekImportRuntime,
+    }: typeof import('@/backend/services/deepseekImport') = require('@/backend/services/deepseekImport');
+    return new DeepseekImportRuntime(dbService, services.preference, {
+      cloudState: () => infrastructure.cloud.getState(),
+    });
   });
   const getLanguageServing = () => infrastructure.prepareLanguageServing();
   // Capture this host's database; late work never resolves a replacement host.
   const getExportFiles = deferModule(() => {
-    const { FileEntryService }: typeof import('@/backend/data/services/FileEntryService') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-      require('@/backend/data/services/FileEntryService');
+    const {
+      FileEntryService,
+    }: typeof import('@/backend/data/services/FileEntryService') = require('@/backend/data/services/FileEntryService');
     return new FileEntryService(dbService);
   });
   let desktopConnections: DesktopConnectionRuntime | undefined;
   let documentExport: DocumentExportRuntime | undefined;
   const getModelSupport = deferModule(() => {
-    const { createSystemModelSupport }: typeof import('@/backend/ai/provider/systemModelSupport') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-      require('@/backend/ai/provider/systemModelSupport');
+    const {
+      createSystemModelSupport,
+    }: typeof import('@/backend/ai/provider/systemModelSupport') = require('@/backend/ai/provider/systemModelSupport');
     return createSystemModelSupport({
       supportsLanguageModel:
         infrastructure.supportsLanguageModel ??
@@ -143,17 +150,15 @@ export function createBackend(
     }),
   );
   const getModels = deferModule(() => {
-    const { checkChatModel }: typeof import('@/backend/ai/agent/modelCheck') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-      require('@/backend/ai/agent/modelCheck');
+    const {
+      checkChatModel,
+    }: typeof import('@/backend/ai/agent/modelCheck') = require('@/backend/ai/agent/modelCheck');
     const {
       materializeRemoteModels,
-    }: typeof import('@/backend/data/services/materializeRemoteModels') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-      require('@/backend/data/services/materializeRemoteModels');
-    const { createModelsModule }: typeof import('@/backend/services/models/createModelsModule') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-      require('@/backend/services/models/createModelsModule');
+    }: typeof import('@/backend/data/services/materializeRemoteModels') = require('@/backend/data/services/materializeRemoteModels');
+    const {
+      createModelsModule,
+    }: typeof import('@/backend/services/models/createModelsModule') = require('@/backend/services/models/createModelsModule');
     return createModelsModule({
       ai: {
         listModels: async (input) => {
@@ -209,23 +214,19 @@ export function createBackend(
     });
   });
   const getDiagnostics = deferModule(() => {
-    const { createDiagnosticAgent }: typeof import('@/backend/ai/agent/diagnostics') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-      require('@/backend/ai/agent/diagnostics');
+    const {
+      createDiagnosticAgent,
+    }: typeof import('@/backend/ai/agent/diagnostics') = require('@/backend/ai/agent/diagnostics');
     const {
       resolveProviderConnection,
       resolveProviderServiceUrl,
-    }: typeof import('@/backend/ai/provider/providerConnection') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-      require('@/backend/ai/provider/providerConnection');
+    }: typeof import('@/backend/ai/provider/providerConnection') = require('@/backend/ai/provider/providerConnection');
     const {
       readDiagnosticDataState,
-    }: typeof import('@/backend/data/services/diagnosticDataState') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-      require('@/backend/data/services/diagnosticDataState');
-    const { createDiagnosticsModule }: typeof import('@/backend/services/diagnostics') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-      require('@/backend/services/diagnostics');
+    }: typeof import('@/backend/data/services/diagnosticDataState') = require('@/backend/data/services/diagnosticDataState');
+    const {
+      createDiagnosticsModule,
+    }: typeof import('@/backend/services/diagnostics') = require('@/backend/services/diagnostics');
     return createDiagnosticsModule({
       get bundle() {
         return infrastructure.diagnostics;
@@ -281,17 +282,18 @@ export function createBackend(
       }),
     });
   });
+  const paintingStorageWrites = new Set<Promise<unknown>>();
   const getPaintings = deferModule(() => {
     const {
       createPaintingsModule,
-    }: typeof import('@/backend/services/paintings/createPaintingsModule') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-      require('@/backend/services/paintings/createPaintingsModule');
+    }: typeof import('@/backend/services/paintings/createPaintingsModule') = require('@/backend/services/paintings/createPaintingsModule');
     return createPaintingsModule({
       get scopes() {
         return infrastructure.resourceScopes;
       },
-      db: { withWriteTx: (fn) => dbService.withWriteTx(fn) },
+      db: {
+        withWriteTx: (fn) => trackStorageWrite(paintingStorageWrites, dbService.withWriteTx(fn)),
+      },
       files: services.fileContent,
       jobs: {
         cancelGenerate: async (jobId) => {
@@ -315,9 +317,9 @@ export function createBackend(
     });
   });
   const getMcpServerMutations = deferModule(() => {
-    const { createMcpServerMutations }: typeof import('@/backend/data/api/handlers/mcpServers') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-      require('@/backend/data/api/handlers/mcpServers');
+    const {
+      createMcpServerMutations,
+    }: typeof import('@/backend/data/api/handlers/mcpServers') = require('@/backend/data/api/handlers/mcpServers');
     return createMcpServerMutations({
       runtime: {
         invalidateServer: (...args) => services.mcpRuntime.invalidateServer(...args),
@@ -329,26 +331,18 @@ export function createBackend(
   const getProviders = deferModule(() => {
     const {
       providerRegistryService,
-    }: typeof import('@/backend/data/services/ProviderRegistryService') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-      require('@/backend/data/services/ProviderRegistryService');
+    }: typeof import('@/backend/data/services/ProviderRegistryService') = require('@/backend/data/services/ProviderRegistryService');
     const {
       createProvidersModule,
-    }: typeof import('@/backend/services/providers/createProvidersModule') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-      require('@/backend/services/providers/createProvidersModule');
+    }: typeof import('@/backend/services/providers/createProvidersModule') = require('@/backend/services/providers/createProvidersModule');
     const {
       deleteProviderAvatar,
       getProviderAvatarUri,
       saveProviderAvatar,
-    }: typeof import('@/backend/services/providers/providerAvatarStorage') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-      require('@/backend/services/providers/providerAvatarStorage');
+    }: typeof import('@/backend/services/providers/providerAvatarStorage') = require('@/backend/services/providers/providerAvatarStorage');
     const {
       providerRegistryUpdates,
-    }: typeof import('@/backend/services/providers/providerRegistryUpdates') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-      require('@/backend/services/providers/providerRegistryUpdates');
+    }: typeof import('@/backend/services/providers/providerRegistryUpdates') = require('@/backend/services/providers/providerRegistryUpdates');
     return createProvidersModule({
       getRegion: () => infrastructure.region.getRegion(),
       accounts: infrastructure.providerAccounts,
@@ -386,12 +380,12 @@ export function createBackend(
     });
   });
   const getAgentAvatars = deferModule(() => {
-    const { agentAvatarImages }: typeof import('@/backend/services/agents/agentAvatarStorage') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-      require('@/backend/services/agents/agentAvatarStorage');
-    const { createAgentAvatars }: typeof import('@/backend/services/agents/createAgentAvatars') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-      require('@/backend/services/agents/createAgentAvatars');
+    const {
+      agentAvatarImages,
+    }: typeof import('@/backend/services/agents/agentAvatarStorage') = require('@/backend/services/agents/agentAvatarStorage');
+    const {
+      createAgentAvatars,
+    }: typeof import('@/backend/services/agents/createAgentAvatars') = require('@/backend/services/agents/createAgentAvatars');
     return createAgentAvatars({
       agents: services.agentData,
       images: agentAvatarImages,
@@ -400,21 +394,23 @@ export function createBackend(
   const getProfile = deferModule(() => {
     const {
       createUserContentImageStorage,
-    }: typeof import('@/backend/services/file/userContentImageStorage') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-      require('@/backend/services/file/userContentImageStorage');
+      STORED_NAME_UUID_FRAGMENT,
+    }: typeof import('@/backend/services/file/userContentImageStorage') = require('@/backend/services/file/userContentImageStorage');
     const {
       USER_AVATAR_IMAGE_CONFIG,
       replaceUserAvatar,
       resolveUserAvatarUri,
-    }: typeof import('@/backend/services/profile/userAvatarStorage') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-      require('@/backend/services/profile/userAvatarStorage');
-    const { createProfileModule }: typeof import('@/backend/services/profile/createProfileModule') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-      require('@/backend/services/profile/createProfileModule');
+    }: typeof import('@/backend/services/profile/userAvatarStorage') = require('@/backend/services/profile/userAvatarStorage');
+    const {
+      createProfileModule,
+    }: typeof import('@/backend/services/profile/createProfileModule') = require('@/backend/services/profile/createProfileModule');
     const userContentImages = createUserContentImageStorage(USER_AVATAR_IMAGE_CONFIG);
     return createProfileModule({
+      backgrounds: createUserContentImageStorage({
+        purpose: 'chat-background',
+        directoryName: 'chat-backgrounds',
+        storedNamePattern: new RegExp(`^${STORED_NAME_UUID_FRAGMENT}\\.webp$`, 'i'),
+      }),
       avatars: {
         replace: (sourceUri, previousAvatar, persist) =>
           replaceUserAvatar(userContentImages, sourceUri, previousAvatar, persist),
@@ -423,6 +419,12 @@ export function createBackend(
       preferences: {
         readAvatar: () => services.preference.readCached('app.user.avatar'),
         writeAvatar: (avatar) => services.preference.set('app.user.avatar', avatar),
+        readBackground: () => services.preference.readCached('ui.chat.background'),
+        writeBackground: (value) =>
+          services.preference.set('ui.chat.background', value, { optimistic: false }),
+        readSidebarBackground: () => services.preference.readCached('ui.sidebar.background'),
+        writeSidebarBackground: (value) =>
+          services.preference.set('ui.sidebar.background', value, { optimistic: false }),
       },
     });
   });
@@ -430,9 +432,7 @@ export function createBackend(
     const {
       createSystemEntryModule,
       createSystemShareImporter,
-    }: typeof import('@/backend/services/systemEntry') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-      require('@/backend/services/systemEntry');
+    }: typeof import('@/backend/services/systemEntry') = require('@/backend/services/systemEntry');
     return createSystemEntryModule({
       importFiles: createSystemShareImporter(getExportFiles()),
     });
@@ -448,9 +448,7 @@ export function createBackend(
       createCherryinSkillSource,
       createSkillsModule,
       skillStorage,
-    }: typeof import('@/backend/services/skill') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-      require('@/backend/services/skill');
+    }: typeof import('@/backend/services/skill') = require('@/backend/services/skill');
     const getGithubSkills = deferModule(() => createGithubSkillSource(createGithubSkillClients()));
     const getCherryinClient = deferModule(createCherryinSkillClient);
     const getCherryinSkills = deferModule(() => createCherryinSkillSource(getCherryinClient()));
@@ -470,15 +468,15 @@ export function createBackend(
             if (skillsStopped) throw new Error('Skill storage has stopped');
             return fn(tx);
           });
-          skillStorageWrites.add(pending);
-          try {
-            return await pending;
-          } finally {
-            skillStorageWrites.delete(pending);
-          }
+          return trackStorageWrite(skillStorageWrites, pending);
         },
       },
       skills: services.agentGlobalSkill,
+      suggestions: {
+        read: () => services.preference.readCached('app.skills.suggestions_seen'),
+        write: (names) =>
+          services.preference.set('app.skills.suggestions_seen', names, { optimistic: false }),
+      },
       readAuthor: () => services.preference.get('app.user.name'),
       storage: skillStorage,
       sources: {
@@ -499,9 +497,9 @@ export function createBackend(
       getLocales().map((locale) => locale.languageTag),
     );
   const getVoice = deferModule(() => {
-    const { createVoice }: typeof import('@/backend/services/voice') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-      require('@/backend/services/voice');
+    const {
+      createVoice,
+    }: typeof import('@/backend/services/voice') = require('@/backend/services/voice');
     return createVoice({
       getRegion: async () => (await infrastructure.region.getRegion()) ?? 'CN',
       preference: services.preference,
@@ -557,9 +555,9 @@ export function createBackend(
   let plugins: Backend['plugins'] | undefined;
 
   const getAppUpdate = deferModule(() => {
-    const { createAppUpdateModule }: typeof import('@/backend/services/appUpdate') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-      require('@/backend/services/appUpdate');
+    const {
+      createAppUpdateModule,
+    }: typeof import('@/backend/services/appUpdate') = require('@/backend/services/appUpdate');
     return createAppUpdateModule({
       getRegion: () => infrastructure.region.getRegion(),
       requestInstallPermission: () =>
@@ -567,17 +565,17 @@ export function createBackend(
     });
   });
   const getAgentTemplates = deferModule(() => {
-    const { createAgentTemplatesModule }: typeof import('@/backend/services/agentTemplates') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-      require('@/backend/services/agentTemplates');
+    const {
+      createAgentTemplatesModule,
+    }: typeof import('@/backend/services/agentTemplates') = require('@/backend/services/agentTemplates');
     return createAgentTemplatesModule({
       getRegion: () => infrastructure.region.getRegion(),
     });
   });
   const getUuRemote = deferModule(() => {
-    const { createUuRemoteModule }: typeof import('@/backend/services/uuRemote') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-      require('@/backend/services/uuRemote');
+    const {
+      createUuRemoteModule,
+    }: typeof import('@/backend/services/uuRemote') = require('@/backend/services/uuRemote');
     return createUuRemoteModule({
       connectionExists: async (id) => {
         const connection = await infrastructure.desktopStore.getById(id).catch(() => null);
@@ -586,10 +584,44 @@ export function createBackend(
     });
   });
 
+  const getAgentAutoConfigure = deferModule(() => {
+    const {
+      createAgentAutoConfigureModule,
+    }: typeof import('@/backend/services/agents') = require('@/backend/services/agents');
+    return createAgentAutoConfigureModule({
+      ai: {
+        generateText: (request, options) =>
+          getLanguageServing().generateText(request, {
+            ...options,
+            onUsage: async (report) => {
+              try {
+                await services.aiUsageRecord.recordInvocation({
+                  ...report,
+                  context: { ...report.context, messageRef: null, source: null },
+                  modality: 'language',
+                });
+              } catch {
+                loggerService
+                  .withContext('AgentAutoConfigureModule')
+                  .warn('Failed to record agent auto-configure usage');
+              }
+            },
+          }),
+      },
+      cloud: {
+        getState: () => infrastructure.cloud.getState(),
+        refresh: (mode) => infrastructure.cloud.refresh(mode),
+      },
+      preference: services.preference,
+      models: services.model,
+      screenAwake: { acquire: (tag) => infrastructure.screenAwake.acquire(tag) },
+    });
+  });
+
   const getTranslation = deferModule(() => {
-    const { createTranslationModule }: typeof import('@/backend/services/translation') =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-      require('@/backend/services/translation');
+    const {
+      createTranslationModule,
+    }: typeof import('@/backend/services/translation') = require('@/backend/services/translation');
     return createTranslationModule({
       ai: {
         generateText: (request, options) =>
@@ -620,9 +652,41 @@ export function createBackend(
     });
   });
 
+  let pendingFileImports = 0;
+  const getStorage = deferModule(() => {
+    const {
+      createStorageModule,
+    }: typeof import('@/backend/services/storage') = require('@/backend/services/storage');
+    return createStorageModule({
+      getWorkingStorageSize: () => agent.getWorkingStorageSize(),
+      clearWorkingStorage: () => agent.clearWorkingStorage(),
+      leases: {
+        isBackupActive: () => infrastructure.backup.getState().phase !== 'idle',
+        hasPendingAgentWork: () => configuredAgent?.hasPendingStorageWork() ?? false,
+        hasPendingSshStorageWork: () => infrastructure.ssh.hasPendingStorageWork(),
+        hasPendingFileImport: () => pendingFileImports > 0,
+        hasActiveDocumentExport: () => documentExport?.hasActiveWork() ?? false,
+        hasPendingDeepseekImport: () => getDeepseekImport.peek()?.hasPendingStorageWork() ?? false,
+        hasPendingSkillStorageWork: () => skillStorageWrites.size > 0,
+        isVoiceActive: () => {
+          const current = getVoice.peek();
+          return current ? current.module.getActivity().kind !== 'idle' : false;
+        },
+      },
+    });
+  });
+
   const getFile = deferModule((): Backend['file'] => ({
     observeFileOcr: services.fileContent.observeFileOcr,
-    createInternalEntry: services.fileContent.createInternalEntry,
+    async createInternalEntry(input) {
+      // Picker and MCP sources stay live until the managed copy is complete.
+      pendingFileImports++;
+      try {
+        return await services.fileContent.createInternalEntry(input);
+      } finally {
+        pendingFileImports--;
+      }
+    },
     prepareWorkspaceAttachment: services.fileContent.prepareWorkspaceAttachment,
     editImage: services.fileContent.editImage,
     delete: services.fileContent.delete,
@@ -634,20 +698,104 @@ export function createBackend(
     resolveUris: services.fileContent.resolveUris,
   }));
 
+  const moduleLifecycles: readonly BootstrapModuleLifecycle[] = [
+    {
+      id: 'systemEntry',
+      backup: {
+        kind: 'tracked',
+        busy: () => getSystemEntry.peek()?.module.isReceiving() ?? false,
+      },
+      dispose: {
+        kind: 'beforeHost',
+        run: () => getSystemEntry.peek()?.dispose() ?? Promise.resolve(),
+      },
+    },
+    {
+      id: 'skills',
+      backup: {
+        kind: 'tracked',
+        busy: () => skillStorageWrites.size > 0,
+      },
+      dispose: {
+        kind: 'beforeHost',
+        run: async () => {
+          skillsStopped = true;
+          await Promise.allSettled([...skillStorageWrites]);
+        },
+      },
+    },
+    {
+      id: 'painting',
+      backup: {
+        kind: 'tracked',
+        busy: () => paintingStorageWrites.size > 0,
+      },
+      dispose: { kind: 'none' },
+    },
+    {
+      id: 'voice',
+      backup: { kind: 'none' },
+      dispose: {
+        kind: 'beforeHost',
+        run: () => getVoice.peek()?.dispose() ?? Promise.resolve(),
+      },
+    },
+    {
+      id: 'appUpdate',
+      backup: { kind: 'none' },
+      dispose: {
+        kind: 'beforeHost',
+        run: () => getAppUpdate.peek()?.dispose() ?? Promise.resolve(),
+      },
+    },
+    {
+      id: 'agentTemplates',
+      backup: { kind: 'none' },
+      dispose: {
+        kind: 'beforeHost',
+        run: () => getAgentTemplates.peek()?.dispose() ?? Promise.resolve(),
+      },
+    },
+    {
+      id: 'uuRemote',
+      backup: { kind: 'none' },
+      dispose: {
+        kind: 'beforeHost',
+        run: () => getUuRemote.peek()?.dispose() ?? Promise.resolve(),
+      },
+    },
+    {
+      id: 'diagnostics',
+      backup: { kind: 'none' },
+      dispose: {
+        kind: 'beforeHost',
+        run: () => getDiagnostics.peek()?.dispose() ?? Promise.resolve(),
+      },
+    },
+    {
+      id: 'deepseekImport',
+      backup: {
+        kind: 'tracked',
+        busy: () => getDeepseekImport.peek()?.hasPendingStorageWork() ?? false,
+      },
+      dispose: {
+        kind: 'beforeHost',
+        run: () => getDeepseekImport.peek()?.dispose() ?? Promise.resolve(),
+      },
+    },
+  ];
+
   return {
     resolveAgent,
-    disposeVoice: () => getVoice.peek()?.dispose() ?? Promise.resolve(),
-    disposeAppUpdate: () => getAppUpdate.peek()?.dispose() ?? Promise.resolve(),
-    disposeAgentTemplates: () => getAgentTemplates.peek()?.dispose() ?? Promise.resolve(),
-    disposeUuRemote: () => getUuRemote.peek()?.dispose() ?? Promise.resolve(),
-    disposeDiagnostics: () => getDiagnostics.peek()?.dispose() ?? Promise.resolve(),
-    disposeDeepseekImport: () => getDeepseekImport.peek()?.dispose() ?? Promise.resolve(),
-    hasPendingDeepseekImport: () => getDeepseekImport.peek()?.hasPendingStorageWork() ?? false,
-    disposeSystemEntry: () => getSystemEntry.peek()?.dispose() ?? Promise.resolve(),
-    hasPendingSkillStorageWork: () => skillStorageWrites.size > 0,
-    disposeSkills: async () => {
-      skillsStopped = true;
-      await Promise.allSettled([...skillStorageWrites]);
+    moduleLifecycles,
+    hasPendingStorageWork: () =>
+      moduleLifecycles.some((entry) => entry.backup.kind === 'tracked' && entry.backup.busy()),
+    disposeModules: async () => {
+      await Promise.all(
+        moduleLifecycles.flatMap((entry) =>
+          entry.dispose.kind === 'beforeHost' ? [entry.dispose.run()] : [],
+        ),
+      );
     },
     initializeSkills: async () => {
       try {
@@ -674,6 +822,8 @@ export function createBackend(
         return getSystemEntry().module;
       },
       agent,
+      agentAutoConfigure:
+        createLazyServicePort<Backend['agentAutoConfigure']>(getAgentAutoConfigure),
       agentTemplates: createLazyServicePort<Backend['agentTemplates']>(getAgentTemplates),
       remoteAgent,
       get desktopConnections() {
@@ -696,9 +846,7 @@ export function createBackend(
           const runtime = infrastructure.documentExport;
           const {
             createDocumentExportDependencies,
-          }: typeof import('@/backend/services/documentExport') =
-            // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-            require('@/backend/services/documentExport');
+          }: typeof import('@/backend/services/documentExport') = require('@/backend/services/documentExport');
           runtime.configure(createDocumentExportDependencies(getExportFiles()));
           documentExport = runtime;
         }
@@ -712,9 +860,9 @@ export function createBackend(
       get plugins() {
         if (!plugins) {
           const runtime = services.mcpRuntime;
-          const { createPluginsModule }: typeof import('@/backend/services/builtInMcp') =
-            // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-            require('@/backend/services/builtInMcp');
+          const {
+            createPluginsModule,
+          }: typeof import('@/backend/services/builtInMcp') = require('@/backend/services/builtInMcp');
           plugins = createPluginsModule(runtime, runtime.pluginAuthorizations);
         }
         return plugins;
@@ -728,6 +876,7 @@ export function createBackend(
       get skills() {
         return getSkills();
       },
+      storage: createLazyServicePort<Backend['storage']>(getStorage),
       translation: createLazyServicePort<Backend['translation']>(getTranslation),
       get webSearch() {
         return services.webSearch;
@@ -742,9 +891,9 @@ export function createBackend(
         return getMcpServerMutations();
       },
       get pluginCatalog() {
-        const { getBuiltInPluginCatalog }: typeof import('@/backend/services/builtInMcp') =
-          // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
-          require('@/backend/services/builtInMcp');
+        const {
+          getBuiltInPluginCatalog,
+        }: typeof import('@/backend/services/builtInMcp') = require('@/backend/services/builtInMcp');
         return getBuiltInPluginCatalog;
       },
       skillAvailability: { read: (skill) => getSkills().availability.read(skill) },

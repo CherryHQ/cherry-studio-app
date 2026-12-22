@@ -4,10 +4,7 @@ import { eq } from 'drizzle-orm';
 import { BaseService, DependsOn, Injectable } from '@/backend/core/lifecycle';
 import type { Database, DbService } from '@/backend/data/db/DbService';
 import { DEFAULT_PREFERENCE_SCOPE, preferenceTable } from '@/backend/data/db/schemas';
-import {
-  normalizeSpeechPlaybackRate,
-  SPEECH_PLAYBACK_RATE_PREFERENCE,
-} from '@/shared/contracts/voice';
+import { SPEECH_PLAYBACK_RATE_PREFERENCE } from '@/shared/contracts/voice';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import { editionCapabilities } from '@/shared/data/managedPolicy';
 import {
@@ -16,14 +13,13 @@ import {
   getDefaultValue,
   getPreferenceKeys,
   isPreferenceKey,
-  resolveModelWebToolsPreference,
+  normalizePreferenceValue,
   PreferenceDefaults,
   type PreferenceClient,
   type PreferenceSchema,
   type PreferenceKeyType,
   type PreferenceUpdateOptions,
 } from '@/shared/data/preference';
-import { normalizeAssistantMessageToolbarConfig } from '@/shared/data/types/assistantMessageToolbar';
 
 type PreferenceListener = () => void;
 type PreferenceValue = PreferenceSchema[PreferenceKeyType];
@@ -69,10 +65,6 @@ export class PreferenceService extends BaseService implements PreferenceClient {
     super();
   }
 
-  private get db() {
-    return this.dbService.getDb();
-  }
-
   /**
    * Loads every stored preference into the cache. This is a `Gate` service
    * because first paint reads theme, font size, and language straight out of
@@ -82,22 +74,19 @@ export class PreferenceService extends BaseService implements PreferenceClient {
     this.cache = { ...PreferenceDefaults };
     this.inFlightOptimistic.clear();
 
-    const rows = await this.db
-      .select({
-        key: preferenceTable.key,
-        value: preferenceTable.value,
-      })
-      .from(preferenceTable)
-      .where(eq(preferenceTable.scope, DEFAULT_PREFERENCE_SCOPE));
+    const rows = await this.dbService.withReadDb((db) =>
+      db
+        .select({
+          key: preferenceTable.key,
+          value: preferenceTable.value,
+        })
+        .from(preferenceTable)
+        .where(eq(preferenceTable.scope, DEFAULT_PREFERENCE_SCOPE)),
+    );
 
     for (const row of rows) {
-      if (row.key === SPEECH_PLAYBACK_RATE_PREFERENCE) {
-        this.cache[row.key] = normalizeSpeechPlaybackRate(row.value);
-      } else if (isPreferenceKey(row.key)) {
-        this.cache[row.key] =
-          row.key === 'ui.chat.assistant_toolbar_actions'
-            ? normalizeAssistantMessageToolbarConfig(row.value)
-            : (row.value as PreferenceValue);
+      if (isPreferenceKey(row.key)) {
+        this.cache[row.key] = normalizePreferenceValue(row.key, row.value);
       }
     }
   }
@@ -107,14 +96,6 @@ export class PreferenceService extends BaseService implements PreferenceClient {
   }
 
   getCachedValue<K extends PreferenceKeyType>(key: K): PreferenceSchema[K] | undefined {
-    if (key === 'ui.chat.assistant_toolbar_actions') {
-      const value = normalizeAssistantMessageToolbarConfig(this.cache[key]);
-      this.cache['ui.chat.assistant_toolbar_actions'] = value;
-      return value as PreferenceSchema[K];
-    }
-    if (key === 'chat.web_search.model_tools') {
-      return resolveModelWebToolsPreference(this.cache[key]) as PreferenceSchema[K];
-    }
     return this.cache[key] as PreferenceSchema[K] | undefined;
   }
 
@@ -227,8 +208,7 @@ export class PreferenceService extends BaseService implements PreferenceClient {
         'managed by the enterprise server',
       );
     }
-    const storedValue =
-      key === SPEECH_PLAYBACK_RATE_PREFERENCE ? normalizeSpeechPlaybackRate(value) : value;
+    const storedValue = normalizePreferenceValue(key, value);
     await tx
       .insert(preferenceTable)
       .values({ key, scope: DEFAULT_PREFERENCE_SCOPE, value: storedValue })
@@ -271,13 +251,16 @@ export class PreferenceService extends BaseService implements PreferenceClient {
   }
 
   private async runUpdate(updates: PreferenceUpdateMap, options: PreferenceUpdateOptions) {
-    const rate = updates[SPEECH_PLAYBACK_RATE_PREFERENCE];
-    if (rate !== undefined) {
-      updates = {
-        ...updates,
-        [SPEECH_PLAYBACK_RATE_PREFERENCE]: normalizeSpeechPlaybackRate(rate),
-      };
+    let normalizedUpdates: PreferenceUpdateMap | undefined;
+    for (const key of this.getUpdateKeys(updates)) {
+      const raw = updates[key];
+      const normalized = normalizePreferenceValue(key, raw);
+      if (!isPreferenceValueEqual(raw, normalized)) {
+        normalizedUpdates ??= { ...updates };
+        normalizedUpdates[key] = normalized;
+      }
     }
+    updates = normalizedUpdates ?? updates;
     const keys = this.getChangedKeys(updates);
 
     if (keys.length === 0) {

@@ -3,13 +3,13 @@ import { Text, View } from 'react-native';
 import { cn } from '../../utils';
 import { useLocked } from '../locked/locked-context';
 import { LockedTrigger } from '../locked/locked-trigger';
-import { Tabs as PlatformTabs } from './tabs';
+import { Tabs as TabsControl } from './tabs';
 import type { TabsProps } from './tabs.types';
 
 /** Segmented choice; a locked one keeps every option visible and outlines the chosen one. */
 export function Tabs<TValue extends string>(props: TabsProps<TValue>) {
   const locked = useLocked(props.locked);
-  return locked ? <LockedTabs {...props} /> : <PlatformTabs {...props} />;
+  return locked ? <LockedTabs {...props} /> : <TabsControl {...props} />;
 }
 
 function LockedTabs<TValue extends string>({
@@ -27,22 +27,23 @@ function LockedTabs<TValue extends string>({
     >
       <View
         className={cn(
-          'h-[34px] flex-row rounded-full bg-secondary p-[3px]',
+          'min-h-10 flex-row rounded-full bg-secondary p-1',
           layout === 'hug' ? 'self-start' : 'w-full',
         )}
       >
         {items.map((item) => (
           <View
             className={cn(
-              'items-center justify-center rounded-full',
-              layout === 'hug' ? 'px-4' : 'flex-1 px-1',
+              'min-h-8 items-center justify-center rounded-full',
+              layout === 'hug' ? 'px-4' : 'flex-1 px-2',
               item.value === value && 'border border-border-strong',
             )}
+            collapsable={false}
             key={item.value}
           >
             <Text
               className={cn(
-                'font-medium text-xs',
+                'font-medium text-sm',
                 item.value === value ? 'text-foreground' : 'text-foreground-disabled',
               )}
               maxFontSizeMultiplier={1.2}

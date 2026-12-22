@@ -1336,7 +1336,7 @@ describe('AgentSessionChatClient', () => {
       listener?.({ type: 'turn.updated', turn: { ...activeTurn } });
       expect(client.getState('session-1')).toBe(before);
       expect(onChange).not.toHaveBeenCalled();
-      jest.advanceTimersByTime(100);
+      jest.advanceTimersByTime(0);
       expect(onChange).toHaveBeenCalledTimes(1);
       expect(client.getState('session-1').liveMessages[0]?.parts).toEqual([
         { id: 'text-1', state: 'streaming', text: 'Hello world', type: 'text' },
@@ -1388,11 +1388,100 @@ describe('AgentSessionChatClient', () => {
     client.dispose();
   });
 
+  test('a full message snapshot supersedes only its own queued text when the host adds a part', async () => {
+    let listener: ((event: AgentEvent) => void) | undefined;
+    const message = assistantMessage();
+    const client = new AgentSessionChatClient(
+      protocolWithObservation(async (_sessionId, nextListener) => {
+        listener = nextListener;
+        return { snapshot: { ...snapshot(), streamingMessage: message }, unsubscribe: jest.fn() };
+      }),
+    );
+    try {
+      await client.observe('session-1');
+      listener?.({ type: 'message.created', message: { ...message, id: 'parallel' } });
+      listener?.({
+        type: 'message.delta',
+        messageId: 'parallel',
+        delta: { op: 'text.append', partId: 'text-1', text: 'Other answer' },
+      });
+      listener?.({
+        type: 'message.delta',
+        messageId: message.id,
+        delta: { op: 'text.append', partId: 'text-1', text: 'Hello' },
+      });
+      listener?.({
+        type: 'message.created',
+        message: {
+          ...message,
+          parts: [
+            { id: 'text-1', state: 'streaming', type: 'text', text: 'Hello' },
+            { id: 'text-2', state: 'streaming', type: 'text', text: '' },
+          ],
+        },
+      });
+      const messages = client.getState('session-1').liveMessages;
+      expect(messages[0].parts[0]).toMatchObject({ text: 'Hello' });
+      expect(messages[1].parts[0]).toMatchObject({ text: 'Other answer' });
+    } finally {
+      client.dispose();
+    }
+  });
+
+  test('a new answer does not inherit a long reasoning deadline', async () => {
+    jest.useFakeTimers();
+    let listener: ((event: AgentEvent) => void) | undefined;
+    const message: AgentMessageView = {
+      ...assistantMessage(),
+      parts: [
+        { id: 'long', state: 'streaming', text: 'r'.repeat(75_000), type: 'reasoning' },
+        ...assistantMessage().parts,
+      ],
+    };
+    const client = new AgentSessionChatClient(
+      protocolWithObservation(async (_sessionId, nextListener) => {
+        listener = nextListener;
+        return { snapshot: { ...snapshot(), streamingMessage: message }, unsubscribe: jest.fn() };
+      }),
+    );
+    const append = (partId: string, text: string) =>
+      listener?.({
+        type: 'message.delta',
+        messageId: message.id,
+        delta: { op: 'text.append', partId, text },
+      });
+    try {
+      await client.observe('session-1');
+      append('long', '!');
+      append('text-1', '首');
+      append('text-1', '字');
+      jest.advanceTimersByTime(0);
+      const parts = () => client.getState('session-1').liveMessages[0].parts;
+      expect(parts()[0]).toMatchObject({ text: expect.stringMatching(/^r{75000}!$/) });
+      expect(parts()[1]).toMatchObject({ text: '首字' });
+      append('text-1', '接');
+      jest.advanceTimersByTime(24);
+      append('text-1', '续');
+      jest.advanceTimersByTime(7);
+      expect(parts()[1]).toMatchObject({ text: '首字' });
+      jest.advanceTimersByTime(1);
+      expect(parts()[1]).toMatchObject({ text: '首字接续' });
+      jest.advanceTimersByTime(200);
+      append('text-1', '。');
+      jest.advanceTimersByTime(0);
+      expect(parts()[1]).toMatchObject({ text: '首字接续。' });
+    } finally {
+      client.dispose();
+      jest.useRealTimers();
+    }
+  });
+
   test.each([
-    [2_000, 100],
-    [30_000, 200],
-    [75_000, 500],
-    [600_000, 3000],
+    [2_000, 32],
+    [6_000, 40],
+    [30_000, 48],
+    [75_000, 48],
+    [600_000, 48],
   ])(
     'spaces out %i characters without postponing an existing %i ms deadline',
     async (length, interval) => {

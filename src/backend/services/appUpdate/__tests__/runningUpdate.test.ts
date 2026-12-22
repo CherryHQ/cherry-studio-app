@@ -4,7 +4,6 @@ jest.mock('expo', () => ({ requireOptionalNativeModule: mockRequireOptionalNativ
 function load() {
   let value: typeof import('../runningUpdate').runningUpdate | undefined;
   jest.isolateModules(() => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports -- reload per native module state
     value = (require('../runningUpdate') as typeof import('../runningUpdate')).runningUpdate;
   });
   return value!;

@@ -590,22 +590,29 @@ it('streams protocol=v2 deltas, patches, deduplicates queued messages, and close
     headers: { get: () => 'text/event-stream' },
     body: {
       getReader: () => ({
-        read: async () =>
-          chunkIndex < frames.length
+        read: async () => {
+          if (chunkIndex === 2) jest.advanceTimersByTime(50);
+          return chunkIndex < frames.length
             ? {
                 done: false,
                 value: encoder.encode(`data: ${JSON.stringify(frames[chunkIndex++])}\n\n`),
               }
-            : { done: true, value: undefined },
+            : { done: true, value: undefined };
+        },
         cancel,
       }),
     },
   } as unknown as Awaited<ReturnType<typeof expoFetch>>);
 
   const snapshots: TeamChatView[] = [];
-  await expect(
-    connection.watch(target, new AbortController().signal, (view) => snapshots.push(view)),
-  ).resolves.toBe(true);
+  jest.useFakeTimers();
+  try {
+    await expect(
+      connection.watch(target, new AbortController().signal, (view) => snapshots.push(view)),
+    ).resolves.toBe(true);
+  } finally {
+    jest.useRealTimers();
+  }
 
   expect(jest.mocked(expoFetch).mock.calls[0][0]).toBe(
     `https://example.com/ai-employees/${employeeId}/agents/${agentId}/sessions/${sessionId}/events?protocol=v2&after=10`,
@@ -636,6 +643,79 @@ it('streams protocol=v2 deltas, patches, deduplicates queued messages, and close
   });
   expect(cancel).toHaveBeenCalledTimes(1);
 });
+
+it.each(['abort', 'eof', 'retired'])(
+  'publishes batched live text during silence and handles %s',
+  async (end) => {
+    jest.useFakeTimers();
+    try {
+      let current = true;
+      const connection = await fixture('hermes', false, [], {
+        isCurrent: () => current,
+        run: { requestId: submission.requestId, state: 'running' },
+      });
+      const controller = new AbortController();
+      await connection.readView(target, controller.signal);
+      const delta = (textDelta: string) => ({
+        type: 'live-delta',
+        stepId: 'step',
+        deltas: [{ partIndex: 0, type: 'text', textDelta }],
+      });
+      const frames = [
+        {
+          type: 'live',
+          live: {
+            messageId: 'a',
+            turnId: 'turn',
+            stepId: 'step',
+            parts: [{ type: 'text', text: '' }],
+          },
+        },
+        delta('A'),
+        delta('B'),
+        delta('C'),
+        delta('D'),
+        delta('E'),
+      ];
+      const texts: string[] = [];
+      let index = 0;
+      jest.mocked(expoFetch).mockResolvedValueOnce(
+        eventStream({
+          read: async () => {
+            if (index === 3) jest.advanceTimersByTime(0);
+            if (index === 5) {
+              if (end === 'retired') current = false;
+              jest.advanceTimersByTime(50);
+            }
+            if (index === frames.length) {
+              if (end === 'abort') controller.abort();
+              return { done: true, value: undefined };
+            }
+            return {
+              done: false,
+              value: new TextEncoder().encode(`data: ${JSON.stringify(frames[index++])}\n\n`),
+            };
+          },
+          cancel: async () => {},
+        }),
+      );
+      const watch = connection.watch(target, controller.signal, (view) => {
+        const part = view.messages.at(-1)?.parts[0];
+        if (part?.type === 'text') texts.push(part.text);
+      });
+      if (end === 'retired') {
+        await expect(watch).rejects.toMatchObject({ code: 'retired' });
+        expect(texts).toEqual(['', 'AB']);
+        return;
+      }
+      await watch;
+      jest.advanceTimersByTime(1000);
+      expect(texts).toEqual(end === 'abort' ? ['', 'AB', 'ABCD'] : ['', 'AB', 'ABCD', 'ABCDE']);
+    } finally {
+      jest.useRealTimers();
+    }
+  },
+);
 
 it('loads older history pages once per cursor and aborts cleanly on generation reset', async () => {
   const connection = await fixture('hermes', false);
@@ -1025,10 +1105,11 @@ it('reuses projected historical message references across SSE live-delta updates
   const snapshots: TeamChatView[] = [];
   await connection.watch(target, new AbortController().signal, (view) => snapshots.push(view));
 
-  expect(snapshots).toHaveLength(3);
+  // streamDone supersedes the pending delta without an extra intermediate view.
+  expect(snapshots).toHaveLength(2);
   expect(snapshots[1].messages[0]).toBe(snapshots[0].messages[0]);
-  expect(snapshots[2].messages[0]).toBe(snapshots[0].messages[0]);
-  expect(snapshots[2].messages[1]).not.toBe(snapshots[1].messages[1]);
+  expect(snapshots[1].messages[1]).not.toBe(snapshots[0].messages[1]);
+  expect(snapshots[1].messages[1].parts[0]).toMatchObject({ text: 'Hello!' });
 });
 
 it('seeds session metadata on createSession and reuses current readView state during submit', async () => {
@@ -1188,4 +1269,231 @@ it('reuses projected tool entries across live-delta chunks on the same streaming
   expect(snapshots).toHaveLength(3);
   expect(snapshots[1].messages[0].tools[0]).toBe(snapshots[0].messages[0].tools[0]);
   expect(snapshots[2].messages[0].tools[0]).toBe(snapshots[0].messages[0].tools[0]);
+});
+
+it.each([
+  ['astra', { channel: false, canDelete: true }],
+  ['hermes', {}],
+] as const)(
+  'submits immediately after %s createSession when creation confirms sendability without preflight GET requests',
+  async (runtimeKind, createExtras) => {
+    const connection = await fixture(runtimeKind, runtimeKind === 'astra');
+    const createdId = '88888888-8888-4888-8888-888888888888';
+    const createdTarget = { agentId: id, sessionId: createdId };
+    mockRequest.mockClear();
+    mockRequest.mockImplementation(async ({ path, method }) => {
+      if (method === 'POST' && path.endsWith('/sessions')) {
+        return { data: { id: createdId, ...createExtras } };
+      }
+      if (method === 'POST' && path.endsWith(`/sessions/${createdId}/inputs`)) {
+        return { data: { requestId: submission.requestId, state: 'running' } };
+      }
+      throw new Error(`Unexpected request: ${method} ${path}`);
+    });
+
+    const { signal } = new AbortController();
+    const created = await connection.createSession(id, signal);
+    expect(created.canSendInitial).toBe(true);
+    await expect(connection.submit(createdTarget, submission, signal)).resolves.toBe('accepted');
+    expect(mockRequest.mock.calls.map(([req]) => `${req.method} ${req.path}`)).toEqual([
+      `POST /ai-employees/${employeeId}/agents/${agentId}/sessions`,
+      `POST /ai-employees/${employeeId}/agents/${agentId}/sessions/${createdId}/inputs`,
+    ]);
+  },
+);
+
+it('keeps preflight capability checks when Astra createSession omits channel metadata', async () => {
+  const connection = await fixture('astra', true);
+  const createdId = '89898989-8989-4898-8989-898989898989';
+  const createdTarget = { agentId: id, sessionId: createdId };
+  mockRequest.mockClear();
+  mockRequest.mockImplementation(async ({ path, method }) => {
+    if (method === 'POST' && path.endsWith('/sessions')) {
+      return { data: { id: createdId } };
+    }
+    if (method === 'GET' && path.endsWith('/sessions')) {
+      return { data: { sessions: [{ id: createdId, channel: true, canDelete: false }] } };
+    }
+    if (method === 'GET' && path.endsWith(`/sessions/${createdId}?protocol=v2`)) {
+      return {
+        data: {
+          messages: [],
+          pending: [],
+          run: null,
+          canApprove: false,
+          idempotentSubmit: true,
+        },
+      };
+    }
+    throw new Error(`Unexpected request: ${method} ${path}`);
+  });
+
+  const { signal } = new AbortController();
+  const created = await connection.createSession(id, signal);
+  expect(created.canSendInitial).toBeUndefined();
+  await expect(connection.submit(createdTarget, submission, signal)).resolves.toBe('rejected');
+  expect(mockRequest.mock.calls.map(([req]) => `${req.method} ${req.path}`)).toEqual([
+    `POST /ai-employees/${employeeId}/agents/${agentId}/sessions`,
+    `GET /ai-employees/${employeeId}/agents/${agentId}/sessions`,
+    `GET /ai-employees/${employeeId}/agents/${agentId}/sessions/${createdId}?protocol=v2`,
+  ]);
+});
+
+it('rejects fresh Astra recovery retry when reloaded view is no longer sendable', async () => {
+  const connection = await fixture('astra', true);
+  const createdId = '98989898-9898-4989-8989-989898989898';
+  const createdTarget = { agentId: id, sessionId: createdId };
+  let postAttempts = 0;
+  mockRequest.mockClear();
+  mockRequest.mockImplementation(async ({ path, method }) => {
+    if (method === 'POST' && path.endsWith('/sessions')) {
+      return { data: { id: createdId, channel: false, canDelete: true } };
+    }
+    if (method === 'POST' && path.endsWith(`/sessions/${createdId}/inputs`)) {
+      postAttempts++;
+      throw new Error('network reset');
+    }
+    if (
+      method === 'GET' &&
+      path.endsWith(`/sessions/${createdId}/inputs/${submission.requestId}`)
+    ) {
+      return { data: { requestId: submission.requestId, state: 'missing' } };
+    }
+    if (method === 'GET' && path.endsWith(`/sessions/${createdId}?protocol=v2`)) {
+      return {
+        data: {
+          channel: true,
+          messages: [],
+          pending: [],
+          run: null,
+          canApprove: true,
+          idempotentSubmit: true,
+        },
+      };
+    }
+    throw new Error(`Unexpected request: ${method} ${path}`);
+  });
+
+  const { signal } = new AbortController();
+  await connection.createSession(id, signal);
+  await expect(connection.submit(createdTarget, submission, signal)).resolves.toBe('rejected');
+  expect(postAttempts).toBe(1);
+});
+
+it('does not allow an older out-of-order readView without cursors to overwrite a newer transcript cache', async () => {
+  const connection = await fixture('astra', true);
+  const oldRead = Promise.withResolvers<{ data: unknown }>();
+  const newRead = Promise.withResolvers<{ data: unknown }>();
+  let viewCalls = 0;
+  mockRequest.mockClear();
+  mockRequest.mockImplementation(async ({ path, method }) => {
+    if (method === 'GET' && path.endsWith('/sessions')) {
+      return { data: { sessions: [{ id: sessionId, channel: false, canDelete: true }] } };
+    }
+    if (method === 'GET' && path.endsWith(`/sessions/${sessionId}?protocol=v2`)) {
+      viewCalls++;
+      return viewCalls === 1 ? oldRead.promise : newRead.promise;
+    }
+    throw new Error(`Unexpected request: ${method} ${path}`);
+  });
+
+  const { signal } = new AbortController();
+  const stalePromise = connection.readView(target, signal);
+  const freshPromise = connection.readView(target, signal);
+
+  newRead.resolve({
+    data: {
+      messages: [{ id: 'u1', role: 'user', parts: [{ type: 'text', text: 'fresh' }] }],
+      pending: [],
+      run: { requestId: submission.requestId, state: 'running' },
+      canApprove: false,
+      idempotentSubmit: true,
+    },
+  });
+  const freshView = await freshPromise;
+  expect(freshView.messages.map((m) => m.id)).toEqual(['u1']);
+
+  oldRead.resolve({
+    data: {
+      messages: [],
+      pending: [],
+      run: null,
+      canApprove: false,
+      idempotentSubmit: true,
+    },
+  });
+  const staleResult = await stalePromise;
+  expect(staleResult.messages.map((m) => m.id)).toEqual(['u1']);
+  expect(staleResult.run?.state).toBe('running');
+});
+
+it('lazily loads view to check idempotentSubmit when a fresh Astra submit recovers from a network error', async () => {
+  const connection = await fixture('astra', true);
+  const createdId = '99999999-9999-4999-8999-999999999999';
+  const createdTarget = { agentId: id, sessionId: createdId };
+  let postAttempts = 0;
+  mockRequest.mockClear();
+  mockRequest.mockImplementation(async ({ path, method }) => {
+    if (method === 'POST' && path.endsWith('/sessions')) {
+      return { data: { id: createdId, channel: false, canDelete: true } };
+    }
+    if (method === 'POST' && path.endsWith(`/sessions/${createdId}/inputs`)) {
+      postAttempts++;
+      if (postAttempts === 1) throw new Error('network reset');
+      return { data: { requestId: submission.requestId, state: 'running' } };
+    }
+    if (
+      method === 'GET' &&
+      path.endsWith(`/sessions/${createdId}/inputs/${submission.requestId}`)
+    ) {
+      return { data: { requestId: submission.requestId, state: 'missing' } };
+    }
+    if (method === 'GET' && path.endsWith(`/sessions/${createdId}?protocol=v2`)) {
+      return {
+        data: {
+          messages: [],
+          pending: [],
+          run: null,
+          canApprove: true,
+          idempotentSubmit: true,
+        },
+      };
+    }
+    throw new Error(`Unexpected request: ${method} ${path}`);
+  });
+
+  const { signal } = new AbortController();
+  await connection.createSession(id, signal);
+  await expect(connection.submit(createdTarget, submission, signal)).resolves.toBe('accepted');
+  expect(postAttempts).toBe(2);
+});
+
+it('projects server message requestId onto TeamMessage for optimistic reconciliation', async () => {
+  const connection = await fixture('astra', true);
+  mockRequest.mockImplementationOnce(async () => ({
+    data: { sessions: [{ id: sessionId, channel: false, canDelete: true }] },
+  }));
+  mockRequest.mockImplementationOnce(async () => ({
+    data: {
+      messages: [
+        {
+          id: 'u-1',
+          role: 'user',
+          requestId: submission.requestId,
+          parts: [{ type: 'text', text: 'hello' }],
+        },
+      ],
+      pending: [],
+      run: { requestId: submission.requestId, state: 'running' },
+      canApprove: true,
+      idempotentSubmit: true,
+    },
+  }));
+
+  const view = await connection.readView(target, new AbortController().signal);
+  expect(view.messages[0]).toMatchObject({
+    id: 'u-1',
+    role: 'user',
+    requestId: submission.requestId,
+  });
 });

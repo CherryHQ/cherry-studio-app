@@ -1,7 +1,4 @@
-import {
-  buildKeywordRegexes,
-  splitKeywordsToTerms,
-} from '@cherrystudio/universal/utils/keywordSearch';
+import { buildKeywordRegexes, splitKeywordsToTerms } from '@/shared/utils/keywordSearch';
 
 const MAX_HIGHLIGHT_RANGES = 8;
 const MAX_CACHED_MATCHERS = 16;

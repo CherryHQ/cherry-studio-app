@@ -3,7 +3,6 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useDebouncedValue } from '../useDebouncedValue';
 import { useElapsedTime } from '../useElapsedTime';
 import { useAfterNextFrame, useNextFrame } from '../useNextFrame';
-import { useTransientValue } from '../useTransientValue';
 
 describe('shared scheduling hooks', () => {
   beforeEach(() => {
@@ -42,36 +41,6 @@ describe('shared scheduling hooks', () => {
 
     act(() => jest.advanceTimersByTime(1));
     expect(latest).toBe('abc');
-
-    act(() => renderer.unmount());
-  });
-
-  it('useTransientValue auto-clears after durationMs and resets when resetKey changes', () => {
-    let state!: ReturnType<typeof useTransientValue<string>>;
-    function Probe({ resetKey }: { resetKey: string }) {
-      state = useTransientValue<string>(500, resetKey);
-      return null;
-    }
-
-    let renderer!: ReactTestRenderer;
-    act(() => {
-      renderer = create(<Probe resetKey="session-1" />);
-    });
-    expect(state.value).toBeUndefined();
-
-    act(() => state.show('msg-1'));
-    expect(state.value).toBe('msg-1');
-
-    act(() => jest.advanceTimersByTime(499));
-    expect(state.value).toBe('msg-1');
-
-    act(() => jest.advanceTimersByTime(1));
-    expect(state.value).toBeUndefined();
-
-    act(() => state.show('msg-2'));
-    expect(state.value).toBe('msg-2');
-    act(() => renderer.update(<Probe resetKey="session-2" />));
-    expect(state.value).toBeUndefined();
 
     act(() => renderer.unmount());
   });

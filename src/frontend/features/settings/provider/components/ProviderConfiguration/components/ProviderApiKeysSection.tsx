@@ -1,8 +1,15 @@
 import PlusIcon from '@cherrystudio/app-icons/icons/plus';
-import { type MenuItem, Section, Sortable, Switch } from '@cherrystudio/ui/components';
+import {
+  type MenuItem,
+  Section,
+  Sortable,
+  Switch,
+  Typography,
+  Glyph,
+} from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { withPolicy } from '@/frontend/components/Policy';
 import { reorderLocally } from '@/frontend/data/utils/reorder';
@@ -19,8 +26,6 @@ import {
 import { useProviderApiKeySheet } from '../hooks/useProviderApiKeySheet';
 import { FirstApiKeyField } from './FirstApiKeyField';
 import { ProviderApiKeySheet } from './ProviderApiKeySheet';
-
-const API_KEY_ROW_ESTIMATED_HEIGHT = 68;
 
 /**
  * API keys as rows. Without any key the first one is typed straight into the card; after
@@ -50,7 +55,7 @@ function ApiKeysSection({
   return (
     <>
       <Sortable.Group
-        estimatedItemHeight={API_KEY_ROW_ESTIMATED_HEIGHT}
+        estimatedItemHeight={Section.estimatedDescriptionHeight}
         groupId="api-keys"
         itemIds={apiKeyIds}
         onReorder={({ fromIndex, toIndex }) => {
@@ -123,7 +128,7 @@ function ApiKeysSection({
                   moveUp: t('common.moveUp', { name: accessibleKeyName }),
                 }}
                 disabled={!editable || value.isBusy}
-                estimatedHeight={API_KEY_ROW_ESTIMATED_HEIGHT}
+                estimatedHeight={Section.estimatedDescriptionHeight}
                 groupId="api-keys"
                 groupSize={apiKeys.length}
                 id={entry.id}
@@ -135,21 +140,16 @@ function ApiKeysSection({
                 <Section.Item
                   accessibilityLabel={accessibleKeyName}
                   description={
-                    <Text
-                      className={
-                        error
-                          ? 'text-destructive text-sm'
-                          : revealsKeys
-                            ? 'font-mono text-muted-foreground text-sm'
-                            : 'text-muted-foreground text-sm'
-                      }
+                    <Typography.Description
+                      tone={error ? 'destructive' : undefined}
+                      format={!error && revealsKeys ? 'code' : undefined}
                     >
                       {error
                         ? t(API_KEY_ERROR_LABELS[error])
                         : revealsKeys
                           ? maskProviderApiKey(entry.key)
                           : t('enterprise.managed.hidden')}
-                    </Text>
+                    </Typography.Description>
                   }
                   disabled={value.isBusy}
                   label={name}
@@ -177,12 +177,10 @@ function ApiKeysSection({
               accessibilityLabel={t('settings.provider.apiService.keys.add')}
               disabled={value.isBusy}
               label={
-                <View className="flex-row items-center gap-2">
-                  <PlusIcon className="size-5 text-foreground" />
-                  <Text className="text-base text-foreground">
-                    {t('settings.provider.apiService.keys.add')}
-                  </Text>
-                </View>
+                <Inline gap="compact">
+                  <Glyph icon={PlusIcon} size="control" />
+                  <Typography.Body>{t('settings.provider.apiService.keys.add')}</Typography.Body>
+                </Inline>
               }
               onPress={sheet.startAdd}
               showChevron={false}
@@ -200,7 +198,7 @@ function ApiKeysSection({
         </Section>
       </Sortable.Group>
       <ProviderApiKeySheet
-        disabled={value.isBusy}
+        disabled={value.isBusy || sheet.isSaving}
         error={sheet.error}
         onChange={sheet.change}
         onClose={sheet.close}

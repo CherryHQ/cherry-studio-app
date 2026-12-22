@@ -79,10 +79,25 @@ export function buildModelEditPatch(
     else if (!/^\d+$/.test(value) || !Number.isSafeInteger(number) || number <= 0) return null;
     else patch[field] = number;
   }
-  if (modelLimitFields.some((field) => draft[field] !== initial[field])) {
-    const context = Number(draft.contextWindow);
-    if (context > 0 && Number(draft.maxInputTokens) > context) return null;
-    if (context > 0 && Number(draft.maxOutputTokens) >= context) return null;
+  const context = draft.contextWindow.trim() ? Number(draft.contextWindow.trim()) : undefined;
+  const maxInput = draft.maxInputTokens.trim() ? Number(draft.maxInputTokens.trim()) : undefined;
+  const maxOutput = draft.maxOutputTokens.trim() ? Number(draft.maxOutputTokens.trim()) : undefined;
+  const contextChanged = draft.contextWindow !== initial.contextWindow;
+  if (
+    (contextChanged || draft.maxInputTokens !== initial.maxInputTokens) &&
+    context !== undefined &&
+    maxInput !== undefined &&
+    maxInput > context
+  ) {
+    return null;
+  }
+  if (
+    (contextChanged || draft.maxOutputTokens !== initial.maxOutputTokens) &&
+    context !== undefined &&
+    maxOutput !== undefined &&
+    maxOutput >= context
+  ) {
+    return null;
   }
   return patch;
 }

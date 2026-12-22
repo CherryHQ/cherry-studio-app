@@ -6,7 +6,9 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 
+import { toAgentMessageDisplayParts } from '../../../agentParts';
 import { MessagePartRenderer } from '../../MessagePartRenderer';
+import { partitionMessageParts } from '../../partitionMessageParts';
 import { GenericToolPart } from '../GenericToolPart';
 import { McpToolPart } from '../McpToolPart';
 import { MessageWebSearchContext, useMessageWebSearchStore } from '../MessageWebSearchContext';
@@ -80,7 +82,6 @@ jest.mock('../AgentManagementToolPart', () => ({ AgentManagementToolPart: () => 
 jest.mock('../SkillToolPart', () => ({ SkillToolPart: () => null }));
 
 jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => [0] }));
-jest.mock('@cherrystudio/ui/utils', () => ({ normalizeFontSizeStep: (step: number) => step }));
 
 jest.mock('expo-clipboard', () => ({ setStringAsync: (text: string) => mockSetStringAsync(text) }));
 jest.mock('@cherrystudio/app-icons/icons/copy', () => jest.requireActual('react-native').View);
@@ -88,12 +89,6 @@ jest.mock('@cherrystudio/app-icons/icons/copy', () => jest.requireActual('react-
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
-
-jest.mock('expo-image', () => {
-  const { View: MockView } = jest.requireActual('react-native');
-
-  return { Image: (props: Record<string, unknown>) => <MockView {...props} /> };
-});
 
 jest.mock('@/frontend/components/MarkdownText', () => {
   const { View: MockView } = jest.requireActual('react-native');
@@ -104,6 +99,14 @@ jest.mock('@/frontend/components/MarkdownText', () => {
     ),
   };
 });
+
+jest.mock('@test/cherry-ui/image', () => jest.requireActual('@test/cherry-ui').forward('Image'));
+jest.mock('@test/cherry-ui/background-press-root', () =>
+  jest.requireActual('@test/cherry-ui').forward('BackgroundPressExclusion'),
+);
+jest.mock('@test/cherry-ui/tactile-pressable', () =>
+  jest.requireActual('@test/cherry-ui').forward('TactilePressable'),
+);
 
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
@@ -160,6 +163,18 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 
   return {
+    DocumentReader: jest.requireActual('@cherrystudio/ui/components').DocumentReader,
+
+    TaskCard: jest.requireActual('@cherrystudio/ui/components').TaskCard,
+
+    Citation: jest.requireActual('@cherrystudio/ui/components').Citation,
+
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    AttachmentImage: () => null,
+    FilePlaceholder: Object.assign(() => null, { Attachment: () => null, List: () => null }),
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     ContentState: {
       Loading: () => <MockView testID="tool-output-loading" />,
       Error: (props: object) => <MockView {...props} testID="tool-output-error" />,
@@ -198,6 +213,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     formatMessagePartValue: formatValue,
     hasMessagePartValue: hasValue,
     Image: (props: Record<string, unknown>) => <MockView {...props} />,
+    TactilePressable: jest.requireActual('react-native').Pressable,
     MessagePart: {
       Section: ({
         title,
@@ -801,7 +817,6 @@ describe('tool message detail sheets', () => {
         .findAllByType(View)
         .filter((node) => node.props.source === 'data:image/png;base64,AAAA') ?? [];
     expect(images).toHaveLength(1);
-    expect(images[0]?.props.className).toBe('h-44 w-full rounded-md');
     expect(findText('')).toHaveLength(0);
     expect(findText('chat.mcpTool.response')).toHaveLength(1);
   });
@@ -1259,5 +1274,32 @@ it('renders failed web search string errors instead of showing no results', asyn
       .some((node) => node.props.children === 'chat.webSearch.noResults'),
   ).toBe(false);
   expect(renderer.root.findAllByProps({ tone: 'danger' }).length).toBeGreaterThan(0);
+  await act(async () => renderer.unmount());
+});
+
+it('renders fetch copy for projected and partitioned aliased web_fetch tools', async () => {
+  const projected =
+    toAgentMessageDisplayParts([
+      {
+        id: 'fetch-alias',
+        type: 'dynamic-tool',
+        toolCallId: 'call-fetch',
+        toolName: 'web_fetch_alias',
+        toolRef: { source: 'builtin', capabilityId: 'web_fetch' },
+        title: 'web_fetch_alias',
+        state: 'input-available',
+        input: { url: 'https://example.com' },
+      },
+    ]).parts ?? [];
+  const part = partitionMessageParts(projected).process[0]?.part as ToolMessagePart;
+  expect(part.toolRef).toEqual({ source: 'builtin', capabilityId: 'web_fetch' });
+
+  let renderer!: ReactTestRenderer;
+  await act(async () => {
+    renderer = create(<MessageSearchRow part={part} parts={projected} />);
+  });
+  const trigger = renderer.root.findByProps({ testID: 'web-search-tool-part-trigger' });
+  expect(trigger.props.title).toBe('chat.builtinTool.web.fetch');
+  expect(trigger.props.statusText).toBe('chat.webSearch.fetching');
   await act(async () => renderer.unmount());
 });

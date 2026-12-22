@@ -12,12 +12,14 @@ import type {
   SubmissionRecord,
   WatchHandle,
 } from '@earendil-works/pi-durable';
+import { ZodError } from 'zod';
 
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import {
   isStorageOutOfMemoryError,
   laneKey,
+  RuntimeCorruptLaneError,
   type RuntimeConversationEvent,
   type RuntimeConversationSnapshot,
   type RuntimeContextUsage,
@@ -207,8 +209,19 @@ export class PiDurableObserver {
       if (!this.stopped && next) await this.advance(next);
     });
     const reported = pending.catch((error: unknown) => {
-      if (!this.stopped && isStorageOutOfMemoryError(error))
-        this.listener({ type: 'projection.failed', error });
+      if (!this.stopped) {
+        if (isStorageOutOfMemoryError(error) || error instanceof RuntimeCorruptLaneError) {
+          this.listener({ type: 'projection.failed', error });
+        } else if (error instanceof ZodError) {
+          this.listener({
+            type: 'projection.failed',
+            error: new RuntimeCorruptLaneError('Durable Pi turn state failed schema validation.', {
+              lane: this.lane,
+              cause: error,
+            }),
+          });
+        }
+      }
       throw error;
     });
     this.processing = reported.catch(() => {});
@@ -288,20 +301,23 @@ export class PiDurableObserver {
       }
       const gap =
         view.before !== undefined && (this.newest === undefined || view.before > this.newest);
+      let committedCompactionEntryId: number | undefined;
       for (const entry of view.entries === this.view?.entries ? [] : view.entries) {
         if (
           !initial &&
           (this.newest === undefined || entry.id > this.newest) &&
           CompactionEntry.is(entry)
-        )
+        ) {
+          committedCompactionEntryId = Number(entry.id);
           logger.info('Pi durable context compaction', {
             sessionId: this.lane.sessionId,
             slot: this.lane.slot,
             operation: 'pi.compaction',
-            entryId: Number(entry.id),
+            entryId: committedCompactionEntryId,
             reasonCode: entry.data?.reason,
             outcome: 'committed',
           });
+        }
         this.rememberEntry(entry);
       }
       for (const input of this.inputs.values()) {
@@ -398,6 +414,8 @@ export class PiDurableObserver {
         this.listener({ type: 'question.updated', question: this.pendingQuestion });
       if (this.contextStatus() !== previousContext)
         this.listener({ type: 'context.updated', status: this.contextStatus() });
+      if (committedCompactionEntryId !== undefined)
+        this.listener({ type: 'compaction.committed', entryId: committedCompactionEntryId });
       if (
         this.contextUsage?.messageId !== previousUsage?.messageId ||
         this.contextUsage?.tokens !== previousUsage?.tokens ||

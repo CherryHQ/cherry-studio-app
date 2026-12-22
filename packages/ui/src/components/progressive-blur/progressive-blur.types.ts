@@ -1,33 +1,62 @@
-import type { RefObject } from 'react';
-import type { StyleProp, ViewInstance, ViewStyle } from 'react-native';
+import type { PropsWithChildren } from 'react';
+import type { StyleProp, ViewStyle } from 'react-native';
 
 export type ProgressiveBlurEdge = 'top' | 'bottom';
 
-export type ProgressiveBlurBand = {
-  /** Band height as a fraction of the container height, in `(0, 1]`. */
-  ratio: number;
-  /** Per-band iOS `BlurView` intensity. */
-  intensity: number;
-};
+export type ProgressiveBlurEffectStyle = 'soft' | 'hard' | 'automatic' | 'none';
+
+export type ProgressiveBlurSurface = 'background' | 'chat-background' | 'sidebar' | 'popover';
+
+export type ProgressiveBlurTintStrength = 'none' | 'subtle' | 'regular' | 'strong';
+
+export type ProgressiveBlurScopeProps = PropsWithChildren<{
+  /** Optional explicit backdrop identifier; defaults to a stable React `useId()`. */
+  backdropId?: string;
+}>;
 
 export type ProgressiveBlurProps = {
   /** Anchored edge where blur is strongest; fades to clear toward the opposite edge. */
   edge: ProgressiveBlurEdge;
-  /** Android `BlurTargetView` ref sampled by `expo-blur`. Ignored on iOS. */
-  blurTarget?: RefObject<ViewInstance | null>;
+  /** Optional explicit backdrop identifier; defaults to the enclosing `ProgressiveBlur.Scope`. */
+  backdropId?: string;
   /**
-   * Fraction of the container from the anchored edge kept at full blur on Android
-   * before fading linearly to transparent at the opposite edge. Defaults to `0.62`.
+   * Fraction of the container from the anchored edge held near peak strength before
+   * easing smoothly to clear at the opposite edge. Defaults to `0.48`.
    */
   solidFraction?: number;
-  /** Android single-pass `BlurView` intensity. Defaults to `24`. */
-  androidIntensity?: number;
-  /** Android `BlurView` reduction factor. Defaults to `2`. */
-  androidBlurReductionFactor?: number;
-  /**
-   * iOS stacked progressive blur bands. Defaults to `[1, 0.72, 0.46, 0.22]` at intensity `9`.
-   */
-  iosBands?: readonly ProgressiveBlurBand[];
+  /** Semantic surface matched by the subtle optical tint and non-GPU fallback gradient. */
+  surface?: ProgressiveBlurSurface;
+  /** Optical surface tint strength blended with Android GPU blur. Defaults to `'regular'`. */
+  tintStrength?: ProgressiveBlurTintStrength;
+  /** Maximum Android GPU Gaussian blur radius in dp at the anchored edge. Defaults to `24`. */
+  androidBlurRadius?: number;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 };
+
+export type ProgressiveBlurTargetProps = PropsWithChildren<{
+  /** Optional explicit backdrop identifier; defaults to the enclosing `ProgressiveBlur.Scope`. */
+  backdropId?: string;
+  /**
+   * iOS 26+ only: binds this target's primary vertical `UIScrollView` to the hosting
+   * `UIViewController` top edge (`setContentScrollView(_:for:.top)` + `UIScrollEdgeEffect`)
+   * so transparent native navigation bars render Apple's native variable blur.
+   */
+  navigationBarTopEdge?: ProgressiveBlurEffectStyle;
+  className?: string;
+  style?: StyleProp<ViewStyle>;
+  testID?: string;
+}>;
+
+export type ProgressiveBlurEdgeContainerProps = PropsWithChildren<{
+  /** Edge of the scrolling target overlaid by these floating controls. */
+  edge: ProgressiveBlurEdge;
+  /** Optional explicit backdrop identifier; defaults to the enclosing `ProgressiveBlur.Scope`. */
+  backdropId?: string;
+  /** Official iOS 26 `UIScrollEdgeEffect.Style`. Defaults to `'soft'`. */
+  effectStyle?: ProgressiveBlurEffectStyle;
+  enabled?: boolean;
+  className?: string;
+  style?: StyleProp<ViewStyle>;
+  testID?: string;
+}>;

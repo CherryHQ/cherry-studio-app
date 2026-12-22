@@ -1,5 +1,7 @@
 # Headers
 
+CherryUI `Toolbar` owns targets, surfaces, agent label width, inline layout and selection controls. The shell supplies route policy, native toolbar children, labels and callbacks.
+
 This module owns Expo Router header adapters used by the app screens.
 
 ## Public Interface
@@ -37,8 +39,8 @@ This module owns Expo Router header adapters used by the app screens.
   a side pane (see `PaneChromeProvider` in `appShell/layout`) has no native-stack screen, so the same
   props render as an inline row instead, and the route leading action yields to the pane's exit
   unless the page declares its own back step.
-- `components/HeaderAction` owns the explicit `icon`, `label`, `menu`, and `custom` action contract
-  plus all standard top-action visuals and interaction states.
+- `components/HeaderAction` maps CherryUI actions to native toolbar children. `Toolbar.Action`
+  owns the `icon`, `label`, `menu`, and `custom` presentation and interaction states.
 - `components/HeaderActionGroup` is the platform gateway for adjacent top actions. Callers declare
   placement, tone, and actions without choosing a platform: iOS delegates the group surface to the
   native toolbar, while Android draws the Cherry fallback surface.

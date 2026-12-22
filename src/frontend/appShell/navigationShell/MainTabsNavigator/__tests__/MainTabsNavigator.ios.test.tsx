@@ -12,11 +12,15 @@ import { MainTabsNavigator } from '../MainTabsNavigator.ios';
 const routeIds: NavTabId[] = [
   'chat',
   'agents',
+  'skills',
   'drawings',
-  'plugins',
-  'marketplace',
   'files',
+  'mcp',
+  'plugins',
+  'builtinTools',
   'devices',
+  'ssh',
+  'agentMarket',
   'more',
 ];
 let mockRoutes: { key: string; name: string; state?: unknown }[] = routeIds.map((id) => ({
@@ -37,10 +41,6 @@ let mockFocusedTab: NavTabId;
 let mockRouterHistory: { key: string; type: 'route' }[] | undefined;
 let mockReducedMotion = false;
 let mockDescriptorRenderFactory: ((key: string) => () => ReactNode) | undefined;
-
-jest.mock('@cherrystudio/ui/motion', () => ({
-  spring: { settle: { damping: 31.5, mass: 1, stiffness: 248 } },
-}));
 
 jest.mock('react-native-worklets', () => ({
   scheduleOnRN: jest.fn((callback: (...args: unknown[]) => void, ...args: unknown[]) =>
@@ -111,7 +111,9 @@ jest.mock('react-native-reanimated', () => {
   const { createElement, useRef } = jest.requireActual('react');
   return {
     __esModule: true,
+    Easing: jest.requireActual('react-native').Easing,
     cancelAnimation: jest.fn(),
+    ReduceMotion: { Never: 'never' },
     default: {
       View: ({ children, ...props }: { children?: ReactNode }) =>
         createElement('AnimatedView', props, children),
@@ -203,8 +205,8 @@ jest.mock('../../state', () => ({
   }),
 }));
 
-jest.mock('@/frontend/hooks/useThemeColor', () => ({
-  useThemeColor: () => ['#101010', '#000000'],
+jest.mock('uniwind', () => ({
+  useCSSVariable: () => ['#101010', '#000000'],
 }));
 
 describe('MainTabsNavigator on iOS', () => {
@@ -237,7 +239,7 @@ describe('MainTabsNavigator on iOS', () => {
     act(() => renderer.update(<MainTabsNavigator />));
   }
 
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.clearAllMocks();
     mockRoutes = routeIds.map((id) => ({ name: getNavStackRoute(id), key: id }));
     mockPinnedTabs = ['agents'];
@@ -261,7 +263,7 @@ describe('MainTabsNavigator on iOS', () => {
       }
       return { remove: jest.fn() };
     }) as never);
-    act(() => {
+    await act(async () => {
       renderer = create(<MainTabsNavigator />);
     });
   });
@@ -370,7 +372,7 @@ describe('MainTabsNavigator on iOS', () => {
     expect(withSpring).toHaveBeenCalledTimes(1);
     expect(withSpring).toHaveBeenCalledWith(
       0,
-      expect.objectContaining({ velocity: -120 }),
+      expect.objectContaining({ velocity: -120, reduceMotion: 'never' }),
       expect.any(Function),
     );
     expect(screens()[0].props.activityState).toBe(0);

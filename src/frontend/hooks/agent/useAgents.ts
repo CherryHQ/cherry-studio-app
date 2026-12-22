@@ -11,6 +11,7 @@ import {
 import type {
   CreateAgentDto,
   DeleteAgentResult,
+  SetAgentAvatarDto,
   UpdateAgentDto,
 } from '@/shared/data/api/schemas/agents';
 import { AGENTS_MAX_LIMIT } from '@/shared/data/api/schemas/agents';
@@ -59,11 +60,7 @@ export function useAgentMutations() {
     refresh: ['/agents'],
   });
   const updateMutation = useMutation('PATCH', '/agents/:id', {
-    refresh: ({ args }) => [
-      '/agents',
-      '/skills',
-      ...(args ? [`/agents/${args.params.id}`, `/agents/${args.params.id}/skills`] : []),
-    ],
+    refresh: ({ args }) => ['/agents', ...(args ? [`/agents/${args.params.id}`] : [])],
   });
   const deleteMutation = useMutation('DELETE', '/agents/:id');
   const setAvatarMutation = useMutation('PUT', '/agents/:id/avatar', {
@@ -90,16 +87,16 @@ export function useAgentMutations() {
   );
 
   /**
-   * The avatar is a managed file, not a mutable agent field, so it has its own
-   * endpoint and is written after the record exists — on create that means
-   * after the POST returns an id.
+   * The avatar is a managed file, a Cherry IP preset, or a single emoji, written
+   * after the record exists — on create that means after the POST returns an id.
    */
   const setAgentAvatar = useCallback(
-    (id: string, sourceUri: string) => {
+    (id: string, input: string | SetAgentAvatarDto) => {
       if (!id) {
         throw new Error('setAgentAvatar called with empty id');
       }
-      return setAgentAvatarRequest({ body: { sourceUri }, params: { id } });
+      const body: SetAgentAvatarDto = typeof input === 'string' ? { sourceUri: input } : input;
+      return setAgentAvatarRequest({ body, params: { id } });
     },
     [setAgentAvatarRequest],
   );

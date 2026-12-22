@@ -24,8 +24,8 @@ jest.mock(
   '@cherrystudio/app-icons/icons/circle-alert',
   () => (props: object) => jest.requireActual('react').createElement('CircleAlert', props),
 );
-jest.mock('@/frontend/hooks/useThemeColor', () => ({
-  useThemeColor: () => ['#888', '#0a0', '#fa0', '#f00'],
+jest.mock('uniwind', () => ({
+  useCSSVariable: () => ['#888', '#0a0', '#fa0', '#f00'],
 }));
 jest.mock('react-native-svg', () => {
   const React = jest.requireActual('react');
@@ -44,6 +44,9 @@ jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
   const { View: RNView } = jest.requireActual('react-native');
   return {
+    CapacityMeter: jest.requireActual('@cherrystudio/ui/components').CapacityMeter,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     AnchoredInfoPopover: ({
       anchor,
       children,

@@ -17,12 +17,14 @@ export async function storeMcpResultFiles(
   result: unknown,
   signal: AbortSignal,
   workspaceFolderId?: string | null,
+  options?: { readOnly?: boolean },
 ): Promise<{
   value: unknown;
   artifacts: RuntimeArtifact[];
   images?: McpRetainedImage[];
   fullTextFileEntryId?: string;
 }> {
+  const readOnly = options?.readOnly === true;
   const entries: FileEntry[] = [];
   const images: McpRetainedImage[] = [];
   let value = result;
@@ -48,6 +50,13 @@ export async function storeMcpResultFiles(
           content.push({
             type: 'text',
             text: '[MCP binary content omitted: invalid format or size limit]',
+          });
+          continue;
+        }
+        if (readOnly) {
+          content.push({
+            type: 'text',
+            text: '[MCP binary content omitted in read-only mode]',
           });
           continue;
         }
@@ -79,7 +88,7 @@ export async function storeMcpResultFiles(
       }
       value = { ...result, content };
     }
-    const fullText = mcpModelTextOverflow(result);
+    const fullText = readOnly ? undefined : mcpModelTextOverflow(result);
     // A file `read_file` refuses would be a pointer to nothing.
     if (
       fullText !== undefined &&

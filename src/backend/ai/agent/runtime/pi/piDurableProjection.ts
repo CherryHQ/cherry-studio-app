@@ -29,6 +29,7 @@ import {
 } from '../toolResults';
 import {
   markImmutableRuntimePart,
+  type RuntimeArtifact,
   type RuntimeError,
   type RuntimeJsonValue,
   type RuntimeOutputPart,
@@ -83,6 +84,7 @@ export const PiConfigurationSchema = z
   .object({
     version: z.union([z.literal(1), z.literal(2)]),
     kind: z.enum(['language', 'image']).default('language'),
+    promptMode: z.enum(['managed', 'raw']).optional(),
     model: z.object({ providerId: z.string().min(1), modelId: z.string().min(1) }),
     instructions: z.string(),
     initialInstructions: z
@@ -90,6 +92,7 @@ export const PiConfigurationSchema = z
       .max(64)
       .default([]),
     options: RuntimeOptionsSchema,
+    subagents: z.boolean().optional(),
     tools: z.array(PiToolBlueprintSchema),
     mcpNamespaces: z
       .array(
@@ -145,6 +148,7 @@ const PiSubmissionSchema = z.object({
   userMessageId: z.string().min(1),
   assistantMessageId: z.string().min(1),
   createdAt: z.number().finite().nonnegative(),
+  retryInstructions: z.string().optional(),
   hasRetainedOutput: z.boolean().optional(),
   metadata: z.record(z.string(), RuntimeJsonValueSchema),
   tools: z.array(PiToolBlueprintSchema),
@@ -283,6 +287,7 @@ const CONTINUATION_USAGE_DIAGNOSTIC = 'cherry.continuation-usage';
 export function withPiContinuationUsage(
   message: AssistantMessage,
   lastUsage: Usage,
+  lastContentOffset?: number,
 ): AssistantMessage {
   return {
     ...message,
@@ -292,10 +297,59 @@ export function withPiContinuationUsage(
       {
         type: CONTINUATION_USAGE_DIAGNOSTIC,
         timestamp: Date.now(),
-        details: piDurableUsage(message.usage) as JsonObject,
+        details: {
+          ...piDurableUsage(message.usage),
+          ...(lastContentOffset !== undefined && Number.isInteger(lastContentOffset)
+            ? { lastContentOffset }
+            : {}),
+        } as JsonObject,
       },
     ],
   };
+}
+
+function continuationContentOffset(message: AssistantMessage): number {
+  const details = message.diagnostics?.find(
+    ({ type }) => type === CONTINUATION_USAGE_DIAGNOSTIC,
+  )?.details;
+  if (
+    details &&
+    typeof details === 'object' &&
+    !Array.isArray(details) &&
+    typeof details.lastContentOffset === 'number' &&
+    Number.isInteger(details.lastContentOffset) &&
+    details.lastContentOffset >= 0
+  ) {
+    return details.lastContentOffset;
+  }
+  return 0;
+}
+
+/**
+ * Mirrors frontend `findResultTextStartIndex`: only non-whitespace text after the last visible
+ * tool call or visible reasoning block renders in the assistant message body instead of collapsing
+ * into the process group. For `pause_turn` continuations, only blocks from the final request count.
+ */
+function hasTrailingAnswerText(
+  message: AssistantMessage,
+  web: ReturnType<typeof readPiWebResult>,
+  minContentIndex = 0,
+): boolean {
+  for (let index = message.content.length - 1; index >= minContentIndex; index -= 1) {
+    if (index === web?.replayIndex) continue;
+    const block = message.content[index];
+    if (!block) continue;
+    if (block.type === 'text') {
+      const text = web?.texts.find((item) => item.contentIndex === index)?.text ?? block.text;
+      if (/\S/u.test(text)) return true;
+      continue;
+    }
+    if (block.type === 'thinking' && !/\S/u.test(block.thinking)) {
+      continue;
+    }
+    return false;
+  }
+  return false;
 }
 
 function responseUsage(message: AssistantMessage, measured: RuntimeUsage): RuntimeUsage {
@@ -400,6 +454,7 @@ function prepareAssistant(message: AssistantMessage) {
   });
   return {
     blocks,
+    hasTrailingAnswerText: hasTrailingAnswerText(message, web, continuationContentOffset(message)),
     terminalError,
     web,
     measured,
@@ -493,9 +548,12 @@ export function projectPiTurn(options: {
   const { record } = options;
   const entries = applyPiReplyEdits(options.entries);
   const parts: RuntimeOutputPart[] = [];
-  const toolIndexes = new Map<string, number>();
+  const toolIndexes = new Map<unknown, number>();
+  const artifactIndexes = new Map<string, number>();
   const usage: RuntimeUsage = {};
   let error: RuntimeError | null = null;
+  let lastCommittedAssistant: AssistantMessage | undefined;
+  let lastCommittedAssistantHasText = false;
   let updatedAt = stored.createdAt;
   let contextTokens: number | undefined;
   let startedAt: number | undefined;
@@ -535,46 +593,70 @@ export function projectPiTurn(options: {
     }
   }
 
+  function normalizeToolCallId(value: unknown): string {
+    if (typeof value === 'string') return value;
+    if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+    return '';
+  }
+
   function appendToolCall(id: string, call: ToolCall, streaming: boolean) {
+    const rawName = typeof call.name === 'string' ? call.name : '';
+    const rawCallId = normalizeToolCallId(call.id);
+    const fallbackName = rawName.trim().length > 0 ? rawName : 'unknown_tool';
+    const rawArgs =
+      call.arguments !== null &&
+      typeof call.arguments === 'object' &&
+      !Array.isArray(call.arguments)
+        ? (call.arguments as Record<string, unknown>)
+        : undefined;
     const binding = stored.tools.find(
       (tool) =>
         tool.providerName ===
-        (call.name === CODEMODE_TOOL_NAME ? PI_SCRIPT_CAPABILITY_NAME : call.name),
+        (rawName === CODEMODE_TOOL_NAME ? PI_SCRIPT_CAPABILITY_NAME : rawName),
     );
     const target =
-      call.name === 'tool_call' && typeof call.arguments.name === 'string'
+      rawName === 'tool_call' && typeof rawArgs?.name === 'string'
         ? stored.tools.find(
-            (tool) => tool.ref.source === 'mcp' && tool.providerName === call.arguments.name,
+            (tool) => tool.ref.source === 'mcp' && tool.providerName === rawArgs.name,
           )
         : binding;
     const args =
-      target && call.name === 'tool_call' ? (call.arguments.params ?? null) : call.arguments;
+      target && rawName === 'tool_call' ? (rawArgs?.params ?? null) : (call.arguments ?? null);
     // A growing file body streams as a bounded preview instead of its full partial input.
     const inputPreview =
       streaming && target?.inputPreview ? toolInputPreview(target.inputPreview, args) : undefined;
-    const approvalId = !streaming && options.active ? options.approvalIds?.get(call.id) : undefined;
+    const approvalId =
+      !streaming && options.active
+        ? (options.approvalIds?.get(call.id) ?? options.approvalIds?.get(rawCallId))
+        : undefined;
     const part: ToolPart = {
       id,
       type: 'tool',
-      toolCallId: call.id,
-      toolRef: target?.ref ?? { source: 'meta', name: call.name },
+      toolCallId: rawCallId,
+      toolRef: target?.ref ?? { source: 'meta', name: fallbackName },
       // Code Mode keeps its own name so the transcript tells it from stored run_js results.
       providerName:
-        call.name === CODEMODE_TOOL_NAME ? call.name : (target?.providerName ?? call.name),
-      displayName: target?.displayName ?? call.name,
+        rawName === CODEMODE_TOOL_NAME ? rawName : (target?.providerName ?? fallbackName),
+      displayName: target?.displayName ?? fallbackName,
       state: streaming
         ? 'input-streaming'
         : approvalId
           ? 'awaiting-approval'
-          : (options.toolStates?.get(call.id) ?? 'input-available'),
+          : (options.toolStates?.get(call.id) ??
+            options.toolStates?.get(rawCallId) ??
+            'input-available'),
       ...(approvalId ? { approvalId } : {}),
       ...(inputPreview
         ? { inputPreview }
         : { input: streaming ? RuntimeJsonValueSchema.parse(args) : committedInput(call, args) }),
     };
-    toolIndexes.set(call.id, parts.length);
+    const partIndex = parts.length;
+    toolIndexes.set(call.id, partIndex);
+    if (rawCallId !== call.id && rawCallId.length > 0) toolIndexes.set(rawCallId, partIndex);
     parts.push(part);
-    const nested = options.active ? options.nestedToolsByParent?.get(call.id) : undefined;
+    const nested = options.active
+      ? (options.nestedToolsByParent?.get(call.id) ?? options.nestedToolsByParent?.get(rawCallId))
+      : undefined;
     if (nested?.length)
       part.progress = {
         calls: nested.map((child) => {
@@ -596,6 +678,8 @@ export function projectPiTurn(options: {
     const terminalError = prepared ? prepared.terminalError : readPiTerminalError(message);
     const web = prepared ? prepared.web : readPiWebResult(message);
     if (prepared) {
+      lastCommittedAssistant = message;
+      lastCommittedAssistantHasText = prepared.hasTrailingAnswerText;
       const { measured, billed } = prepared;
       if ((measured.inputTokens ?? 0) > 0) contextTokens = measured.inputTokens;
       for (const key of Object.keys(billed) as (keyof RuntimeUsage)[])
@@ -690,14 +774,17 @@ export function projectPiTurn(options: {
   }
 
   function toolResult(entry: EntryRecord, message: ToolResultMessage) {
-    const index = toolIndexes.get(message.toolCallId);
+    const normalizedCallId = normalizeToolCallId(message.toolCallId);
+    const index =
+      toolIndexes.get(message.toolCallId) ??
+      (normalizedCallId.length > 0 ? toolIndexes.get(normalizedCallId) : undefined);
     const previous = index === undefined ? undefined : parts[index];
     if (previous?.type !== 'tool' || index === undefined) return;
     updatedAt = Math.max(updatedAt, message.timestamp);
     endedAt = Math.max(endedAt ?? 0, message.timestamp);
-    if (message.durationMs !== undefined)
+    if (message.durationMs !== undefined && normalizedCallId.trim().length > 0)
       toolTimes.push({
-        toolCallId: message.toolCallId,
+        toolCallId: normalizedCallId,
         toolName: previous.providerName,
         startedAt: message.timestamp - message.durationMs,
         completedAt: message.timestamp,
@@ -746,15 +833,31 @@ export function projectPiTurn(options: {
       if (cacheable) result.parts.set(part.id, markImmutableRuntimePart(part));
     }
     parts[index] = part;
-    for (const artifact of part.output!.artifacts)
-      parts.push({
-        id: `pi:${entry.id}:artifact:${artifact.ref.fileEntryId}`,
-        type: 'file',
-        ref: artifact.ref,
-        mediaType: artifact.mediaType,
-        name: artifact.name,
-        purpose: 'artifact',
-      });
+    for (const artifact of part.output!.artifacts) appendArtifact(entry.id, artifact);
+  }
+
+  function appendArtifact(entryId: number, artifact: RuntimeArtifact) {
+    const existingIndex = artifactIndexes.get(artifact.ref.fileEntryId);
+    if (existingIndex !== undefined) {
+      const existing = parts[existingIndex];
+      if (existing?.type === 'file') {
+        parts[existingIndex] = {
+          ...existing,
+          name: artifact.name,
+          mediaType: artifact.mediaType,
+        };
+      }
+      return;
+    }
+    artifactIndexes.set(artifact.ref.fileEntryId, parts.length);
+    parts.push({
+      id: `pi:${entryId}:artifact:${artifact.ref.fileEntryId}`,
+      type: 'file',
+      ref: artifact.ref,
+      mediaType: artifact.mediaType,
+      name: artifact.name,
+      purpose: 'artifact',
+    });
   }
 
   for (const entry of entries) {
@@ -786,6 +889,12 @@ export function projectPiTurn(options: {
         }),
       );
     }
+    // These verified receipts survive parent cancellation and task-document retirement. Project
+    // them in transcript order so incremental part persistence keeps a stable part ID and seq
+    // when the parent tool result later settles with the same artifacts.
+    if (PiCodemodeArtifactsEntry.is(entry) && toolIndexes.has(entry.data.callId)) {
+      for (const artifact of entry.data.artifacts) appendArtifact(entry.id, artifact);
+    }
     for (const message of entry.model ?? []) {
       if (message.role === 'assistant') assistant(message, `pi:${entry.id}`, false);
       else if (message.role === 'toolResult') toolResult(entry, message);
@@ -793,32 +902,6 @@ export function projectPiTurn(options: {
   }
   if (options.partial)
     assistant(options.partial, options.partialId ?? `pi:live:${record.id}`, true);
-  // These verified receipts survive parent cancellation and task-document retirement. Keep the
-  // interrupted tool-result contract intact while retaining its confirmed file attachments.
-  const files = new Map(
-    parts.flatMap((part) => (part.type === 'file' ? [[part.ref.fileEntryId, part] as const] : [])),
-  );
-  for (const entry of entries) {
-    if (!PiCodemodeArtifactsEntry.is(entry) || !toolIndexes.has(entry.data.callId)) continue;
-    for (const artifact of entry.data.artifacts) {
-      const existing = files.get(artifact.ref.fileEntryId);
-      if (existing) {
-        existing.name = artifact.name;
-        existing.mediaType = artifact.mediaType;
-      } else {
-        const part = {
-          id: `pi:${entry.id}:artifact:${artifact.ref.fileEntryId}`,
-          type: 'file' as const,
-          ref: artifact.ref,
-          mediaType: artifact.mediaType,
-          name: artifact.name,
-          purpose: 'artifact' as const,
-        };
-        files.set(artifact.ref.fileEntryId, part);
-        parts.push(part);
-      }
-    }
-  }
   const answerVisible =
     record.type === 'input' &&
     record.status === 'done' &&
@@ -862,6 +945,28 @@ export function projectPiTurn(options: {
   const hasRetainedOutput =
     stored.hasRetainedOutput ?? hasLegacyRetainedParts(stored.metadata.retainedParts);
   if (
+    status === 'completed' &&
+    answerVisible &&
+    lastCommittedAssistant?.stopReason === 'length' &&
+    !lastCommittedAssistantHasText
+  ) {
+    status = 'failed';
+    error = {
+      code: 'output_length_limit',
+      message: 'The model reached its output token limit before producing a reply.',
+      retryable: true,
+      origin: 'provider',
+      context: {
+        ...(lastCommittedAssistant.provider ? { providerId: lastCommittedAssistant.provider } : {}),
+        ...(lastCommittedAssistant.model ? { modelId: lastCommittedAssistant.model } : {}),
+        finishReason:
+          typeof lastCommittedAssistant.rawStopReason === 'string' &&
+          lastCommittedAssistant.rawStopReason.trim().length > 0
+            ? lastCommittedAssistant.rawStopReason
+            : lastCommittedAssistant.stopReason,
+      },
+    };
+  } else if (
     status === 'completed' &&
     answerVisible &&
     !hasRetainedOutput &&

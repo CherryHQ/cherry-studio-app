@@ -1,0 +1,11 @@
+{
+  "name": "@cherrystudio/mobile-skills",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Cherry Mobile Skills",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/catalog.ts",
+    "./files": "./src/files.ts"
+  }
+}

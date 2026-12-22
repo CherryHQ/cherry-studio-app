@@ -5,16 +5,52 @@ import {
   useToast,
 } from '@cherrystudio/ui/components';
 import type { Meta, StoryObj } from '@storybook/react-native';
-import { View } from 'react-native';
+import { Text, View } from 'react-native';
+import { ScopedTheme } from 'uniwind';
 
 const variants: ToastVariant[] = ['default', 'success', 'warning', 'danger'];
+const themes = ['light', 'dark'] as const;
 
 function ToastPreview({ duration, label, variant }: ToastShowOptions) {
   const { toast } = useToast();
 
   return (
-    <View className="flex-1 items-center justify-center px-6">
-      <Button onPress={() => toast.show({ duration, label, variant })}>Show toast</Button>
+    <View className="gap-4 p-4">
+      {themes.map((theme) => (
+        <ScopedTheme key={theme} theme={theme}>
+          <View className="gap-3 border border-border bg-background p-4">
+            <Text className="text-base font-semibold text-foreground">
+              {theme === 'light' ? 'Light' : 'Dark'}
+            </Text>
+            <View className="flex-row flex-wrap gap-2">
+              <Button
+                onPress={() => toast.show({ duration, label, variant })}
+                shape="pill"
+                size="sm"
+              >
+                Show pill toast
+              </Button>
+              <Button
+                onPress={() =>
+                  toast.show({
+                    actions: [{ label: 'Undo', onPress: () => undefined }],
+                    dismissLabel: 'Dismiss',
+                    duration: 5000,
+                    label: 'Conversation archived',
+                    placement: 'bottom',
+                    variant: 'default',
+                  })
+                }
+                shape="pill"
+                size="sm"
+                variant="secondary"
+              >
+                Show action toast
+              </Button>
+            </View>
+          </View>
+        </ScopedTheme>
+      ))}
     </View>
   );
 }

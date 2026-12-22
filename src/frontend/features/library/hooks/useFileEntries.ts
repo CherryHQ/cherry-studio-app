@@ -22,9 +22,9 @@ export type FileLibraryEntry = ResolvedFileEntry;
  */
 export function useFileEntries(
   filter: FileLibraryFilter,
-  { enabled, folderId }: { enabled: boolean; folderId?: string | null },
+  { enabled, folderId, search }: { enabled: boolean; folderId?: string | null; search?: string },
 ) {
-  const query = useFileEntryPages({ enabled, folderId });
+  const query = useFileEntryPages({ enabled, folderId, search });
   const loadNext = query.loadNext;
   const entries = useMemo(
     () =>

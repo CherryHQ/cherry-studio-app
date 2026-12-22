@@ -24,13 +24,22 @@ function isArchivePath(path: string): boolean {
 }
 
 export async function readDeepseekJson(file: File): Promise<unknown> {
-  if (!file.exists || file.size > DEEPSEEK_IMPORT_LIMITS.jsonBytes) {
-    throw new DeepseekImportError(file.exists ? 'too-large' : 'invalid');
+  if (!file.exists) {
+    throw new DeepseekImportError('invalid', { reasonCode: 'missing-file' });
+  }
+  if (file.size > DEEPSEEK_IMPORT_LIMITS.jsonBytes) {
+    throw new DeepseekImportError('too-large', { reasonCode: 'too-large' });
+  }
+  let text: string;
+  try {
+    text = await file.text();
+  } catch (cause) {
+    throw new DeepseekImportError('invalid', { cause, reasonCode: 'read-failed' });
   }
   try {
-    return JSON.parse(await file.text());
+    return JSON.parse(text);
   } catch (cause) {
-    throw new DeepseekImportError('invalid', { cause });
+    throw new DeepseekImportError('invalid', { cause, reasonCode: 'invalid-json' });
   }
 }
 

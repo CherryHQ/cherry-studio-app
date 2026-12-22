@@ -18,7 +18,8 @@ import {
   SafeExtSchema,
   SafeNameSchema,
 } from '@/shared/data/types/file';
-import type { FilePlacement } from '@/shared/data/types/fileLibrary';
+import type { FilePlacement, FileVersionGuard } from '@/shared/data/types/fileLibrary';
+import { aiContentTextType } from '@/shared/utils/aiContentText';
 import { resolveAudioImportMediaType } from '@/shared/utils/audioFileTypes';
 import { resolveDocumentImportMediaType } from '@/shared/utils/documentFileTypes';
 import { generatedImageExtension } from '@/shared/utils/imageFileTypes';
@@ -26,6 +27,7 @@ import { resolveTextImportMediaType } from '@/shared/utils/textFileTypes';
 
 import {
   completeFileAiContent,
+  prepareTextAiContent,
   readSourceAiContent,
   type AiContentWrite,
 } from './aiContentMetadata';
@@ -54,7 +56,7 @@ export type CreateInternalEntryInput = FilePlacement &
       }
     | { data: Uint8Array; mediaType: string; name: string; source: 'bytes' }
     | {
-        /** UTF-8 text written verbatim. */
+        onPreparedText?: (text: string) => void;
         data: string;
         mediaType: string;
         /** Display name; the caller owns extension inference, so it is required. */
@@ -154,7 +156,11 @@ async function writeInternalFile(
   } else {
     mediaType = resolveMediaType(input.mediaType);
     filename = SafeNameSchema.parse(input.name);
-    write = (destination) => destination.write(input.data);
+    if (input.source === 'text') {
+      const { text } = prepareTextAiContent(input.data, mediaType, input);
+      input.onPreparedText?.(text);
+      write = (destination) => destination.write(text);
+    } else write = (destination) => destination.write(input.data);
   }
 
   const destination = new File(ensureFileDirectory(), `${id}${extSuffix(filename)}`);
@@ -162,7 +168,10 @@ async function writeInternalFile(
   try {
     await write(destination);
     signal?.throwIfAborted();
-    if (input.aiOperation || input.aiContentLabel) {
+    if (
+      (input.aiOperation || input.aiContentLabel) &&
+      !(input.source === 'text' && aiContentTextType(mediaType))
+    ) {
       await completeFileAiContent(
         {
           uri: destination.uri,
@@ -277,12 +286,11 @@ export async function rewriteInternalTextEntry(
     FileEntryService,
     'findByIdTx' | 'updateSizeTx' | 'withWriteTx' | 'assertCurrentTx'
   >,
-  input: {
+  input: FileVersionGuard & {
     data: string;
     id: FileEntryId;
     aiOperation?: AiContentWrite['aiOperation'];
-    workspaceFolderId?: string | null;
-    baseUpdatedAt?: number;
+    onPreparedText?: (text: string) => void;
   },
   signal?: AbortSignal,
 ): Promise<FileEntry> {
@@ -305,20 +313,33 @@ export async function rewriteInternalTextEntry(
   signal?.throwIfAborted();
   const aiContentLabel = input.aiOperation
     ? null
-    : await readSourceAiContent({ uri: file.uri, mediaType: entry.mediaType }, signal);
+    : await readSourceAiContent(
+        aiContentTextType(entry.mediaType)
+          ? { readText: () => file.text(), mediaType: entry.mediaType }
+          : { uri: file.uri, mediaType: entry.mediaType },
+        signal,
+      );
+  const { text } = prepareTextAiContent(input.data, entry.mediaType, {
+    aiContentLabel,
+    aiOperation: input.aiOperation,
+  });
+  input.onPreparedText?.(text);
   const pending = new File(fileDirectory(), createOrderedUuid() + '.draft');
   let updatedEntry: FileEntry;
+  let published = false;
   try {
-    await pending.write(input.data);
-    await completeFileAiContent(
-      {
-        uri: pending.uri,
-        mediaType: entry.mediaType,
-        aiContentLabel,
-        aiOperation: input.aiOperation,
-      },
-      signal,
-    );
+    await pending.write(text);
+    if (!aiContentTextType(entry.mediaType) && (input.aiOperation || aiContentLabel)) {
+      await completeFileAiContent(
+        {
+          uri: pending.uri,
+          mediaType: entry.mediaType,
+          aiContentLabel,
+          aiOperation: input.aiOperation,
+        },
+        signal,
+      );
+    }
     updatedEntry = await entries.withWriteTx(async (tx) => {
       signal?.throwIfAborted();
       if (!(await entries.findByIdTx(tx, entry.id, null))) {
@@ -326,11 +347,14 @@ export async function rewriteInternalTextEntry(
       }
       await entries.assertCurrentTx(tx, entry.id, {
         workspaceFolderId: input.workspaceFolderId,
+        folderId: input.folderId,
+        expectedName: input.expectedName,
         baseUpdatedAt: input.baseUpdatedAt ?? entry.updatedAt,
       });
       signal?.throwIfAborted();
       // Once bytes change, complete bookkeeping even if the caller cancels.
-      await pending.copy(file, { overwrite: true });
+      await pending.move(file, { overwrite: true });
+      published = true;
       const size = file.size;
       if (!Number.isSafeInteger(size) || size < 0) {
         throw new Error(`Rewritten internal file has an invalid size: ${file.uri}`);
@@ -339,7 +363,7 @@ export async function rewriteInternalTextEntry(
     });
   } finally {
     try {
-      if (pending.exists) pending.delete();
+      if (!published && pending.exists) pending.delete();
     } catch (error) {
       logger.warn('Failed to discard draft preparation file', error as Error, { id: entry.id });
     }

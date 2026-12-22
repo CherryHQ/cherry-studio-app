@@ -33,16 +33,16 @@ const avatarSchema = z
     ...(darkDigest ? { darkDigest } : {}),
   }));
 
-export function projectAgentPage(page: AgentResult<'agent.agents.list'>) {
+export function projectAgentPage(page: AgentResult<'agent.agents.list'>, includeAvatars = true) {
   return {
     items: page.items.map((item) => {
-      const avatar = avatarSchema.safeParse(item.avatar);
+      const avatar = includeAvatars ? avatarSchema.safeParse(item.avatar) : undefined;
       return {
         id: item.agentId,
         name: item.name,
         emoji: item.emoji,
         ...(item.model !== undefined ? { model: item.model } : {}),
-        ...(avatar.success ? { avatar: avatar.data } : {}),
+        ...(avatar?.success ? { avatar: avatar.data } : {}),
       };
     }),
     next: page.nextCursor ?? undefined,

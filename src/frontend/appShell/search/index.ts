@@ -1,5 +1,4 @@
 export {
-  APP_SEARCH_TRANSITION_DURATION_MS,
   cancelScheduledAppSearchFinish,
   finishAppSearchSession,
   getAppSearchSession,

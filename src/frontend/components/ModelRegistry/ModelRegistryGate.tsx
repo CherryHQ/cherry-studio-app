@@ -1,8 +1,8 @@
 import { ContentState } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { useQuery } from '@tanstack/react-query';
 import { useRef, type PropsWithChildren, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { queryKeys, useBackendModule } from '@/frontend/data';
 
@@ -33,7 +33,7 @@ export function ModelRegistryGate({ children, header }: PropsWithChildren<{ head
   return (
     <>
       {header}
-      <View className="flex-1 justify-center px-6 py-10">
+      <StateRegion placement="fill" spacing="sheet">
         {ready.isFetching || ready.isPending ? (
           <ContentState.Loading title={t('models.registry.loading')} />
         ) : (
@@ -49,7 +49,7 @@ export function ModelRegistryGate({ children, header }: PropsWithChildren<{ head
             }}
           />
         )}
-      </View>
+      </StateRegion>
     </>
   );
 }

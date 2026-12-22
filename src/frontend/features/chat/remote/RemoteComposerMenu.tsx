@@ -1,13 +1,20 @@
-import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
-import { BottomSheet, Button, ContentState } from '@cherrystudio/ui/components';
+import {
+  BottomSheet,
+  Button,
+  ContentState,
+  ActionList,
+  Glyph,
+  Picker,
+} from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { type RefObject, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Text, View, type ViewInstance } from 'react-native';
+import { type ViewInstance } from 'react-native';
 
 import type { useConversationWorkspaces, WorkspaceSummary } from '@/frontend/appShell/conversation';
 
-import { ChatToolsMenu, ChatToolsMenuRow } from '../components/ChatInput';
+import { ChatToolsMenu } from '../components/ChatInput';
 
 export const REMOTE_MAX_ATTACHMENTS = 8;
 
@@ -58,8 +65,8 @@ export function RemoteComposerMenu({
       mediaDisabled={attachmentsCount >= REMOTE_MAX_ATTACHMENTS}
       renderRows={(menu) =>
         showWorkspaceRow ? (
-          <ChatToolsMenuRow
-            icon={<FolderIcon className="size-5 text-muted-foreground" />}
+          <ActionList.Row
+            icon={<Glyph icon={FolderIcon} size="control" tone="muted" />}
             label={t('remoteAgent.workspaceLabel')}
             value={workspaceValue}
             onPress={canChangeWorkspace ? () => menu.openPanel('workspace') : undefined}
@@ -125,22 +132,16 @@ export function RemoteWorkspaceSheet({
       testID="remote-workspace-sheet"
       title={t('remoteAgent.workspace')}
     >
-      <ScrollView
-        className="min-h-0 flex-1"
-        contentContainerClassName="gap-1 px-5 py-2"
-        keyboardDismissMode="none"
-        keyboardShouldPersistTaps="always"
-      >
+      <Picker.OverlayList>
         {workspaces.items.map((item) => {
           const label = item.kind === 'system' ? t('remoteAgent.systemWorkspace') : item.name;
           const selected = selectedWorkspace?.ref === item.ref;
           return (
-            <Pressable
+            <Picker.Radio
               key={item.ref}
-              accessibilityLabel={label}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: selected, disabled }}
-              className="min-h-14 flex-row items-center gap-3 rounded-xl px-3 py-2 active:bg-secondary-active disabled:opacity-40"
+              label={label}
+              icon={<Glyph icon={FolderIcon} size="control" tone="muted" />}
+              selected={selected}
               disabled={disabled}
               onPress={() => onSelect(item)}
               testID={
@@ -148,23 +149,13 @@ export function RemoteWorkspaceSheet({
                   ? 'remote-workspace-option-system'
                   : `remote-workspace-option-${item.id}`
               }
-            >
-              <FolderIcon className="size-5 text-muted-foreground" />
-              <Text
-                className="min-w-0 flex-1 text-base text-foreground"
-                ellipsizeMode="middle"
-                numberOfLines={1}
-              >
-                {label}
-              </Text>
-              {selected ? <CheckIcon className="size-5 text-foreground" /> : null}
-            </Pressable>
+            />
           );
         })}
         {workspaces.isLoading ? (
-          <View className="py-4">
+          <StateRegion spacing="group">
             <ContentState.Loading title={t('remoteAgent.loading')} />
-          </View>
+          </StateRegion>
         ) : null}
         {workspaces.isError ? (
           <ContentState.Error
@@ -184,7 +175,7 @@ export function RemoteWorkspaceSheet({
             {t('remoteAgent.loadMore')}
           </Button>
         ) : null}
-      </ScrollView>
+      </Picker.OverlayList>
     </BottomSheet>
   );
 }

@@ -791,3 +791,21 @@ test('rejects a different migration lineage before opening the database', async 
   });
   expect(file.exists).toBe(false);
 });
+
+test('rejects a current backup missing agent_session.owner_session_id', async () => {
+  const path = join(workDirectory, 'missing-owner-session-id.db');
+  const database = createAppDatabase(path, currentBundle);
+  try {
+    database.exec(`
+      DROP INDEX IF EXISTS agent_session_owner_idx;
+      ALTER TABLE agent_session DROP COLUMN owner_session_id;
+    `);
+  } finally {
+    database.close();
+  }
+  const version = await captureVersion(currentBundle);
+
+  await expect(normalizeBackupDatabase(new File(path), version)).rejects.toMatchObject({
+    code: 'invalid',
+  });
+});

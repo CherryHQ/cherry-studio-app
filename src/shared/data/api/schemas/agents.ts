@@ -3,8 +3,11 @@ import * as z from 'zod';
 import type { OffsetPaginationResponse } from '@/shared/data/api/types';
 import {
   type Agent,
+  AgentCherryIpAvatarSchema,
   AgentEmojiAvatarSchema,
   AgentSchema,
+  CherryIpColorIdSchema,
+  CherryIpOutfitIdSchema,
   DEEPSEEK_AGENT_AVATAR,
 } from '@/shared/data/types/agent';
 
@@ -28,7 +31,9 @@ export const CreateAgentSchema = AgentSchema.pick(AGENT_MUTABLE_FIELDS)
   .partial()
   .required({ name: true })
   .extend({
-    avatar: z.union([AgentEmojiAvatarSchema, z.literal(DEEPSEEK_AGENT_AVATAR)]).optional(),
+    avatar: z
+      .union([AgentEmojiAvatarSchema, AgentCherryIpAvatarSchema, z.literal(DEEPSEEK_AGENT_AVATAR)])
+      .optional(),
   })
   .strict();
 export type CreateAgentDto = z.infer<typeof CreateAgentSchema>;
@@ -37,14 +42,25 @@ export const UpdateAgentSchema = AgentSchema.pick(AGENT_MUTABLE_FIELDS).partial(
 export type UpdateAgentDto = z.infer<typeof UpdateAgentSchema>;
 
 /**
- * The image avatar's own write channel, kept off the CRUD DTOs because setting one is
- * a workflow (normalize → store → update column → drop the previous file)
- * rather than a field assignment.
+ * The avatar write channel, kept off the CRUD DTOs because setting an image is
+ * a workflow (normalize → store → update column → drop the previous file) and
+ * switching to a Cherry IP preset or emoji also cleans up any replaced managed image.
  */
-export const SetAgentAvatarSchema = z.strictObject({
-  /** Transient picker or camera URI; the workflow normalizes and copies it. */
-  sourceUri: z.string().min(1),
-});
+export const SetAgentAvatarSchema = z.union([
+  z.strictObject({
+    /** Transient picker or camera URI; the workflow normalizes and copies it. */
+    sourceUri: z.string().min(1),
+  }),
+  z.strictObject({
+    /** Curated Cherry IP vector preset and optional palette color. */
+    preset: CherryIpOutfitIdSchema,
+    color: CherryIpColorIdSchema.optional(),
+  }),
+  z.strictObject({
+    /** Single emoji entered by the user. */
+    emoji: AgentEmojiAvatarSchema,
+  }),
+]);
 export type SetAgentAvatarDto = z.infer<typeof SetAgentAvatarSchema>;
 
 export const AGENTS_DEFAULT_PAGE = 1;
@@ -60,7 +76,6 @@ export const ListAgentsQuerySchema = z.strictObject({
   sortOrder: z.enum(['asc', 'desc']).optional(),
 });
 export type ListAgentsQueryParams = z.input<typeof ListAgentsQuerySchema>;
-export type ListAgentsQuery = z.output<typeof ListAgentsQuerySchema>;
 
 /** Soft delete: the row is tombstoned and its Sessions stay readable. */
 export interface DeleteAgentResult {

@@ -4,7 +4,7 @@ const editor = readFileSync(
   'node_modules/react-native-enriched-markdown/ios/input/EnrichedMarkdownTextInput.mm',
   'utf8',
 );
-const patch = readFileSync('patches/react-native-enriched-markdown@1.1.1.patch', 'utf8');
+const patch = readFileSync('patches/react-native-enriched-markdown@1.2.0.patch', 'utf8');
 const inputPatch = patch
   .split('+++ b/ios/input/ENRMInputTextView.mm\n')[1]
   ?.split('diff --git ')[0];

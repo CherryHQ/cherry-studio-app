@@ -1,8 +1,8 @@
 # Navigation Shell
 
-This App Shell module owns the responsive root navigation chrome (compact bottom bar, foldable
-vertical rail, and wide-window rail), shared route manifest, dock pinning/drag state, and dock
-clearance hooks.
+This App Shell module owns route selection, the manifest, dock pinning and drag state. It selects the
+window posture and projects the allowed items and actions into CherryUI’s `NavigationDock`. The package
+owns the chrome, gestures and clearance geometry.
 
 ## Public Interface
 
@@ -17,7 +17,7 @@ clearance hooks.
   (`NAV_ROUTE_MANIFEST`, `SidebarNavDestination`), dock clearance hooks, focused local edge-back
   hooks (`useLocalEdgeBack`, `useHasLocalEdgeBack`), or context providers without loading the dock
   and rail UI components.
-- Internal helpers (`dockTabs`, `navRouteManifest`, `shellMode`, `NavTabStrip`) remain private to
+- Internal helpers (`dockTabs`, `navRouteManifest`, `shellMode`, `useNavigationDock`) remain private to
   the module; external callers must not import internal leaves directly.
 
 ## Platform Navigator
@@ -29,4 +29,4 @@ clearance hooks.
 - Compact iOS windows render CherryUI's borderless `BottomTabBar` inside `FloatingNavDock` (flat
   `76×44pt` capsule pill with `24pt` icons at rest and a GPU SkSL Liquid Glass loupe with
   Snell refraction and chromatic dispersion during switching and scrubbing). Android and Web render
-  `NavTabStrip`. Wide and foldable postures hide the bottom dock and use their respective rails.
+  the shared horizontal strip. Wide and foldable postures hide the bottom dock and use their respective rails.

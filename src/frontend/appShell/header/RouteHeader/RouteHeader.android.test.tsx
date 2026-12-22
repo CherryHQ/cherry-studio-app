@@ -1,3 +1,4 @@
+import { Toolbar } from '@cherrystudio/ui/components';
 import type { ReactElement } from 'react';
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -40,15 +41,7 @@ jest.mock('@cherrystudio/app-icons/icons/arrow-left', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/menu', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/x', () => () => null);
 
-jest.mock('../components/HeaderAction', () => {
-  const React = jest.requireActual('react');
-
-  return {
-    HeaderAction: ({ action }: { action: unknown }) =>
-      React.createElement('HeaderAction', { action }),
-  };
-});
-
+jest.mock('react-native-reanimated', () => jest.requireActual('react-native-reanimated/mock'));
 jest.mock('../components/HeaderChrome', () =>
   jest.requireActual('../components/HeaderChrome/HeaderChrome.android'),
 );
@@ -305,7 +298,7 @@ describe('RouteHeader.android', () => {
 
   function getInlineActions() {
     return renderer!.root
-      .findAllByType('HeaderAction' as never)
+      .findAllByType(Toolbar.Action)
       .map(
         (node) =>
           (node.props as { action: { accessibilityLabel?: string; onPress: () => void } }).action,

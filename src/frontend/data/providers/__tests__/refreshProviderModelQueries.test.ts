@@ -2,11 +2,26 @@ import { QueryClient } from '@tanstack/react-query';
 
 import { queryKeys } from '@/frontend/data';
 
-import { refreshConversationModelQueriesAfterRemoval } from '../refreshProviderModelQueries';
+import {
+  refreshConversationModelQueriesAfterRemoval,
+  refreshProviderModelQueries,
+} from '../refreshProviderModelQueries';
+
+test('refreshes both the bare model path and parameterized model lists once', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+  const keys = [['/models'], ['/models', { enabled: true, providerId: 'a' }]];
+  for (const key of keys) client.setQueryData(key, []);
+  const invalidate = jest.spyOn(client, 'invalidateQueries');
+  await refreshProviderModelQueries(client);
+  for (const key of keys) expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  expect(
+    invalidate.mock.calls.filter(([filters]) => filters?.queryKey?.[0] === '/models'),
+  ).toHaveLength(1);
+});
 
 describe('refreshConversationModelQueriesAfterRemoval', () => {
   test('refetches inactive Agent and Session details before returning without refetching messages', async () => {
-    const queryClient = new QueryClient();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
     const agentKey = queryKeys.agents.detail('agent-a');
     const sessionKey = queryKeys.agentSessions.detail('session-a');
     const messagesKey = queryKeys.agentSessions.messages('session-a');

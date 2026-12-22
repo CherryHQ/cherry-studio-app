@@ -1,14 +1,10 @@
+import { PageContainer } from '@cherrystudio/ui/layout';
 import { useFocusEffect, useNavigation, useRouter } from 'expo-router';
-import {
-  type ComponentProps,
-  useCallback,
-  useLayoutEffect,
-  useRef,
-  useSyncExternalStore,
-} from 'react';
-import { View } from 'react-native';
+import { useCallback, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 
-import { SubscriptionSheet } from './SubscriptionSheet';
+import type { SubscriptionH5StorePrice } from './subscriptionH5Bridge';
+import { SubscriptionH5Sheet } from './SubscriptionH5Sheet';
+import { SubscriptionSheet, type SubscriptionSheetProps } from './SubscriptionSheet';
 import {
   closeSubscriptionSheet,
   getSubscriptionSheetState,
@@ -16,8 +12,11 @@ import {
   useSubscriptionSheetState,
 } from './subscriptionSheetStore';
 
-type SubscriptionPage = Omit<ComponentProps<typeof SubscriptionSheet>, 'onClose' | 'request'> & {
+type SubscriptionPage = Omit<SubscriptionSheetProps, 'onClose' | 'request'> & {
   request: SubscriptionSheetRequest;
+  isSignedIn?: boolean;
+  h5Url?: string;
+  storePriceByPlanId?: Readonly<Record<string, SubscriptionH5StorePrice>>;
 };
 
 type SubscriptionNavigation = {
@@ -86,8 +85,17 @@ export function CloudSubscriptionRoute() {
   );
 
   return request && currentPage?.request === request ? (
-    <SubscriptionSheet {...currentPage} onClose={goBack} />
+    currentPage.h5Url ? (
+      <SubscriptionH5Sheet
+        {...currentPage}
+        h5Url={currentPage.h5Url}
+        isSignedIn={Boolean(currentPage.isSignedIn)}
+        onClose={goBack}
+      />
+    ) : (
+      <SubscriptionSheet {...currentPage} onClose={goBack} />
+    )
   ) : (
-    <View className="flex-1 bg-background" />
+    <PageContainer flex gutter="none" surface="background" />
   );
 }

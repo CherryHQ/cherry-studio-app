@@ -67,6 +67,10 @@ const paidModel = CloudModelSchema.parse({
 });
 let mockCloudState = signedOutCloud;
 const mockCloudPress = jest.fn();
+const mockOpenSubscriptionSheet = jest.fn();
+let mockAccountState: { isRestoringSession: boolean; isSignedIn?: boolean } = {
+  isRestoringSession: false,
+};
 let mockListProps:
   | {
       bottomInset?: number;
@@ -123,6 +127,17 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    EmptyIllustration: () => null,
+
+    Picker: jest.requireActual('@cherrystudio/ui/components').Picker,
+    useSearchablePickerSheet: jest.requireActual('@cherrystudio/ui/components')
+      .useSearchablePickerSheet,
+
+    Badge: jest.requireActual('@cherrystudio/ui/components').Badge,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet: ({
       bodyInset,
       children,
@@ -170,8 +185,11 @@ jest.mock('@cherrystudio/ui/components', () => {
       );
     },
     Button,
-    SearchField: (props: Record<string, unknown>) => (
-      <MockTextInput onBlur={jest.fn()} {...props} testID={`${props.testID}-input`} />
+    SearchField: ({ trailing, ...props }: Record<string, unknown>) => (
+      <MockView>
+        <MockTextInput onBlur={jest.fn()} {...props} testID={`${props.testID}-input`} />
+        {trailing as ReactNode}
+      </MockView>
     ),
     ActionMenu: ({ children, items }: { children: ReactNode; items: typeof mockFilterItems }) => {
       mockFilterItems = items;
@@ -184,12 +202,16 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
+jest.mock('@/frontend/appShell/cloud/subscriptionSheetStore', () => ({
+  openSubscriptionSheet: (...args: unknown[]) => mockOpenSubscriptionSheet(...args),
+}));
+
 jest.mock('@/frontend/appShell/cloud', () => ({
   toCloudModelPreview: jest.requireActual('@/frontend/appShell/cloud/cloudModelPreview')
     .toCloudModelPreview,
   useCloudModelBrowser: (_enabled: boolean, use: 'agent' | 'general') => ({
     state: mockCloudState,
-    accountState: { isRestoringSession: false },
+    accountState: mockAccountState,
     offers: jest
       .requireActual('@/frontend/appShell/cloud/cloudModelOffers')
       .getCloudModelOffers(mockCloudState, use),
@@ -228,6 +250,8 @@ describe('ModelPickerDrawer', () => {
   beforeEach(() => {
     mockCloudState = signedOutCloud;
     mockCloudPress.mockClear();
+    mockOpenSubscriptionSheet.mockClear();
+    mockAccountState = { isRestoringSession: false };
     mockGroups = [];
     mockEnabledProviders = [{ id: CLOUD_PROVIDER_ID }];
     mockListProps = undefined;
@@ -311,7 +335,7 @@ describe('ModelPickerDrawer', () => {
         type: 'model',
         name: 'GPT-OSS',
         badges: ['free'],
-        trailing: { label: 'cloud.amd.tag' },
+        tag: { label: 'cloud.amd.tag' },
       },
     ]);
 
@@ -350,7 +374,7 @@ describe('ModelPickerDrawer', () => {
     });
 
     const row = mockListProps?.listItems.find((item) => item.type === 'model');
-    expect(row).toMatchObject({ name: paidModel.display_name, trailing: { label } });
+    expect(row).toMatchObject({ name: paidModel.display_name, tag: { label } });
     expect(row?.selectionId).toBeUndefined();
     expect(row?.disabled).toBeFalsy();
     act(() => mockListProps?.onPressRow(row!.key));
@@ -438,7 +462,7 @@ describe('ModelPickerDrawer', () => {
     expect(mockListProps?.listItems.filter((item) => item.type === 'model')).toEqual([
       expect.objectContaining({
         selectionId: paidItem.modelId,
-        trailing: expect.objectContaining({ label: 'Plus' }),
+        tag: expect.objectContaining({ label: 'Plus' }),
       }),
     ]);
     act(() => mockListProps?.onPressRow(paidItem.key));
@@ -659,7 +683,61 @@ describe('ModelPickerDrawer', () => {
     ).toEqual(['provider::pooled']);
   });
 
-  test('offers a multi-select mode entered and left from the header', () => {
+  test('hides an empty unavailable CherryAI group when other providers are usable unless searched or reauth is required', () => {
+    mockGroups = [
+      {
+        items: [localModel('text-model', 'Text model')],
+        key: 'provider',
+        provider: localProvider,
+        title: 'Provider',
+      },
+    ];
+    mockCloudState = { ...signedOutCloud, guestCatalog: 'error' };
+    const renderChat = () =>
+      act(() => {
+        renderer.update(
+          <ModelPickerDrawer
+            modelType="text"
+            onClose={jest.fn()}
+            onSelect={jest.fn()}
+            open
+            selectedModelId={null}
+            variant="chat"
+          />,
+        );
+      });
+
+    renderChat();
+    expect(
+      mockListProps?.listItems.some(
+        (item) => item.type === 'groupHeader' && item.provider.id === CLOUD_PROVIDER_ID,
+      ),
+    ).toBe(false);
+
+    act(() => {
+      renderer.root
+        .findByProps({ testID: 'model-picker-search-input' })
+        .props.onChangeText(CLOUD_PROVIDER_NAME);
+    });
+    expect(mockListProps?.listItems[0]).toMatchObject({
+      provider: expect.objectContaining({ id: CLOUD_PROVIDER_ID }),
+      title: CLOUD_PROVIDER_NAME,
+      type: 'groupHeader',
+    });
+
+    act(() => {
+      renderer.root.findByProps({ testID: 'model-picker-search-input' }).props.onChangeText('');
+    });
+    mockCloudState = { ...signedOutCloud, accountIssue: 'reauth_required', phase: 'error' };
+    renderChat();
+    expect(mockListProps?.listItems[0]).toMatchObject({
+      provider: expect.objectContaining({ id: CLOUD_PROVIDER_ID }),
+      title: CLOUD_PROVIDER_NAME,
+      type: 'groupHeader',
+    });
+  });
+
+  test('offers a multi-select toggle beside the search capsule without a default header title', () => {
     const multiSelect = {
       enabled: false,
       maxCount: 8,
@@ -683,22 +761,41 @@ describe('ModelPickerDrawer', () => {
     const toggle = () => renderer.root.findByProps({ testID: 'model-picker-multi-select' });
 
     render(false);
-    expect(sheet().props.accessibilityLabel).toBe('modelPicker.title');
+    expect(sheet().props.accessibilityLabel).toBeUndefined();
     expect(mockListProps?.selectedModelIds).toBeUndefined();
+    expect(toggle().props).toMatchObject({
+      accessibilityLabel: 'modelPicker.multiSelect.label',
+      accessibilityState: { selected: false },
+      shape: 'pill',
+      size: 'default',
+      variant: 'secondary',
+    });
     act(() => toggle().props.onPress());
     expect(multiSelect.onEnabledChange).toHaveBeenLastCalledWith(true);
 
     render(true);
-    expect(sheet().props.accessibilityLabel).toBe('modelPicker.multiSelect.title');
+    expect(sheet().props.accessibilityLabel).toBeUndefined();
     expect(mockListProps).toMatchObject({ maxSelectedCount: 8, selectedModelIds: [chosenModelId] });
+    expect(toggle().props).toMatchObject({
+      accessibilityHint: 'modelPicker.multiSelect.exit',
+      accessibilityLabel: 'modelPicker.multiSelect.title',
+      accessibilityState: { selected: true },
+      shape: 'pill',
+      size: 'default',
+      variant: 'default',
+    });
     act(() => toggle().props.onPress());
     expect(multiSelect.onEnabledChange).toHaveBeenLastCalledWith(false);
   });
 
-  test('forwards loginReturnTo or falls back to root when activating a cloud offer', () => {
-    mockCloudState = cloudWithLockedAmd;
-    const onClose = jest.fn();
-    const renderChatOffer = (loginReturnTo?: string) =>
+  test.each([
+    { loginReturnTo: '/chat?sessionId=s1', destination: '/chat?sessionId=s1', resume: true },
+    { loginReturnTo: undefined, destination: '/', resume: false },
+  ])(
+    'routes a cloud offer to $destination with resume=$resume',
+    ({ loginReturnTo, destination, resume }) => {
+      mockCloudState = cloudWithLockedAmd;
+      const onClose = jest.fn();
       act(() => {
         renderer.update(
           <ModelPickerDrawer
@@ -713,33 +810,60 @@ describe('ModelPickerDrawer', () => {
         );
       });
 
-    const pressOffer = () => {
       const row = mockListProps?.listItems.find((item) => item.type === 'model');
       expect(row).toBeDefined();
-      act(() => mockListProps?.onPressRow(row!.key));
+      act(() => mockListProps!.onPressRow(row!.key));
+      expect(mockCloudPress).toHaveBeenCalledWith(
+        'amd/gpt-oss',
+        destination,
+        expect.any(Function),
+        resume,
+      );
+      expect(onClose).not.toHaveBeenCalled();
+      act(() => mockCloudPress.mock.lastCall![2]());
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(renderer.root.findAllByProps({ testID: 'model-picker-surface' })).toHaveLength(0);
+    },
+  );
+
+  test('passes onSubscribe for a signed-out empty CherryAI picker on an eligible channel', () => {
+    const onClose = jest.fn();
+    mockCloudState = {
+      ...signedOutCloud,
+      distributionChannel: 'production-apk',
+      billing: { phase: 'unsupported' },
+    };
+    const render = () =>
+      act(() => {
+        renderer.update(
+          <ModelPickerDrawer
+            modelType="text"
+            onClose={onClose}
+            onSelect={jest.fn()}
+            open
+            selectedModelId={null}
+            variant="chat"
+          />,
+        );
+      });
+    const entryProps = () => {
+      const header = mockListProps?.listItems.find(
+        (item) => item.type === 'groupHeader' && item.provider.id === CLOUD_PROVIDER_ID,
+      );
+      if (header?.type !== 'groupHeader') return undefined;
+      return (header.content as { props?: { onSubscribe?: () => void } } | undefined)?.props;
     };
 
-    renderChatOffer('/chat?sessionId=s1');
-    pressOffer();
-    expect(mockCloudPress).toHaveBeenLastCalledWith(
-      'amd/gpt-oss',
-      '/chat?sessionId=s1',
-      expect.any(Function),
-      true,
-    );
-    act(() => {
-      (mockCloudPress.mock.calls.at(-1)?.[2] as (() => void) | undefined)?.();
-    });
-    expect(onClose).toHaveBeenCalledTimes(1);
+    mockAccountState = { isRestoringSession: false, isSignedIn: true };
+    render();
+    expect(entryProps()?.onSubscribe).toBeUndefined();
 
-    renderChatOffer(undefined);
-    pressOffer();
-    expect(mockCloudPress).toHaveBeenLastCalledWith(
-      'amd/gpt-oss',
-      '/',
-      expect.any(Function),
-      false,
-    );
+    mockAccountState = { isRestoringSession: false, isSignedIn: false };
+    render();
+    expect(entryProps()?.onSubscribe).toBeDefined();
+    act(() => entryProps()?.onSubscribe?.());
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(mockOpenSubscriptionSheet).toHaveBeenCalledWith({ source: 'model_picker' });
   });
 });
 

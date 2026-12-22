@@ -1,22 +1,22 @@
 import { LockedGroup } from '@cherrystudio/ui/components';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 
 import { withPolicy } from './withPolicy';
 
 function Group({
   children,
-  contentClassName,
+  layout,
   managed,
   testID,
 }: {
   children: ReactNode;
   /** Spacing for free-form content inside the group; user-owned content keeps its own layout. */
-  contentClassName?: string;
+  layout?: ComponentProps<typeof LockedGroup>['layout'];
   managed?: boolean;
   testID?: string;
 }) {
   return managed ? (
-    <LockedGroup contentClassName={contentClassName} testID={testID}>
+    <LockedGroup layout={layout} testID={testID}>
       {children}
     </LockedGroup>
   ) : (

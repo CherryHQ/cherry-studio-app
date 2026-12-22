@@ -1,8 +1,7 @@
-import { useToast } from '@cherrystudio/ui/components';
+import { useToast, AttachmentTray } from '@cherrystudio/ui/components';
 import { type PropsWithChildren, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, View } from 'react-native';
-import { useResolveClassNames } from 'uniwind';
+import { Platform } from 'react-native';
 
 import { ImageDropTargetView, type ImageDropEvent } from '../../../../../modules/image-drop-target';
 import { useComposerActions } from '../context/ComposerProvider';
@@ -36,10 +35,6 @@ type ComposerDropAreaProps = PropsWithChildren<{
  * The highlight appears only while the drag hovers the area, per the HIG.
  */
 export function ComposerDropArea({ children, enabled = true }: ComposerDropAreaProps) {
-  // Android has no system-wide equivalent of inter-app drag sessions; mount a
-  // layout-equivalent container so both platforms render the same tree shape.
-  // Revisit if Android exposes a system-wide inter-app drag drop surface.
-  const containerStyle = useResolveClassNames('flex-1');
   const { addAttachments } = useComposerActions();
   const { toast } = useToast();
   const { t } = useTranslation();
@@ -76,26 +71,26 @@ export function ComposerDropArea({ children, enabled = true }: ComposerDropAreaP
     [addAttachments, t, toast],
   );
 
-  if (Platform.OS !== 'ios' || !ImageDropTargetView) {
-    return <View style={containerStyle}>{children}</View>;
-  }
-
+  const Target = Platform.OS === 'ios' ? ImageDropTargetView : undefined;
   return (
-    <ImageDropTargetView
-      enabled={enabled}
-      onDragEnter={handleDragEnter}
-      onDragLeave={handleDragLeave}
-      onDropImages={handleDrop}
-      style={containerStyle}
+    <AttachmentTray.DropArea
+      hovered={isHoverActive}
+      highlightTestID="composer-drop-area-highlight"
+      renderTarget={
+        Target
+          ? (props) => (
+              <Target
+                {...props}
+                enabled={enabled}
+                onDragEnter={handleDragEnter}
+                onDragLeave={handleDragLeave}
+                onDropImages={handleDrop}
+              />
+            )
+          : undefined
+      }
     >
       {children}
-      {isHoverActive ? (
-        <View
-          className="absolute inset-0 z-10 border-2 border-selected bg-primary/10"
-          pointerEvents="none"
-          testID="composer-drop-area-highlight"
-        />
-      ) : null}
-    </ImageDropTargetView>
+    </AttachmentTray.DropArea>
   );
 }

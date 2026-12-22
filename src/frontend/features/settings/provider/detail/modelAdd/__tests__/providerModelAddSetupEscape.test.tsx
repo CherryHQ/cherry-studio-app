@@ -98,7 +98,17 @@ jest.mock('@cherrystudio/ui/components', () => {
   TextField.Label = TextFieldLabel;
 
   return {
+    SheetContent: jest.requireActual('@cherrystudio/ui/components').SheetContent,
+
+    FormPage: jest.requireActual('@cherrystudio/ui/components').FormPage,
+
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     Button,
+    PageAction: ({ label, onPress }: { label: string; onPress: () => void }) => (
+      <MockText onPress={onPress}>{label}</MockText>
+    ),
     Chip: { Selectable: ChipSelectable },
     ContentState: {
       Empty: ({
@@ -136,6 +146,7 @@ jest.mock('@cherrystudio/ui/components', () => {
       Loading: ({ title }: { title: ReactNode }) => <MockText testID="loading">{title}</MockText>,
     },
     Input: (props: Record<string, unknown>) => <MockTextInput {...props} />,
+    NumericInput: (props: Record<string, unknown>) => <MockTextInput {...props} />,
     TextField,
     useAlert: () => ({ alert: { confirm: jest.fn(), show: jest.fn() } }),
   };
@@ -161,6 +172,11 @@ jest.mock('react-native-keyboard-controller', () => {
 jest.mock('@/frontend/appShell/header', () => {
   const { View: MockView } = jest.requireActual('react-native');
   return { RouteHeader: () => <MockView testID="route-header" /> };
+});
+
+jest.mock('@/frontend/components/InlineSearch', () => {
+  const { View: MockView } = jest.requireActual('react-native');
+  return { InlineSearch: (props: object) => <MockView {...props} testID="inline-search" /> };
 });
 
 jest.mock('../../../hooks/useProviderSetup', () => ({

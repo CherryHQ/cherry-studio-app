@@ -23,15 +23,6 @@ export const DesktopConnectionFailureSchema = z.object({
 });
 export type DesktopConnectionFailure = z.infer<typeof DesktopConnectionFailureSchema>;
 
-export const DesktopRemoteAgentSchema = z.object({
-  protocolVersion: z.number().int().positive(),
-  instanceId: z.string().uuid(),
-  port: z.number().int().min(1).max(65_535),
-  path: z.string().regex(/^\/(?!\/)[^?#\s]*$/),
-  serverPublicKey: z.string().regex(/^[A-Za-z0-9+/]{43}=$/),
-});
-export type DesktopRemoteAgent = z.infer<typeof DesktopRemoteAgentSchema>;
-
 export const DesktopPairingQrSchema = pairingQrSchema;
 export type DesktopPairingQr = z.infer<typeof DesktopPairingQrSchema>;
 
@@ -319,7 +310,6 @@ export function parseSupportedAuthConfig(value: unknown) {
   return parsed.success ? parsed.data : null;
 }
 
-export type DesktopImportMode = 'provider' | 'provider-models';
 export type DesktopImportUnavailableReason =
   | 'unsupported-auth'
   | 'missing-api-key'

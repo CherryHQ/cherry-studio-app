@@ -1,7 +1,8 @@
 import type { IconPickerItem, IconPickerSection } from '@cherrystudio/ui/components';
+import { BrandAvatar } from '@cherrystudio/ui/components';
+import { fitProviderIcon } from '@cherrystudio/ui/icons';
 import { PROVIDER_ICONS, type ProviderIconKey } from '@cherrystudio/ui/icons/providers';
 
-import { BrandAvatar, BrandAvatarIcon } from '@/frontend/components/Avatar';
 import type { ProviderCatalogEntry } from '@/shared/contracts/providers';
 
 export function formatBuiltInIconLabel(iconId: string): string {
@@ -24,11 +25,7 @@ function createIconItem(
     // Read the lazy PROVIDER_ICONS getter only when the tile actually renders.
     renderIcon: ({ size }) => (
       <BrandAvatar label={label} size={size}>
-        <BrandAvatarIcon
-          displayContext="provider"
-          recyclingKey={iconId}
-          source={PROVIDER_ICONS[iconId]}
-        />
+        <BrandAvatar.Icon recyclingKey={iconId} source={fitProviderIcon(PROVIDER_ICONS[iconId])} />
       </BrandAvatar>
     ),
     value: iconId,

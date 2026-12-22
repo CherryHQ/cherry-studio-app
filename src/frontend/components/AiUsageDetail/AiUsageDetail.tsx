@@ -1,7 +1,7 @@
-import { MessagePart } from '@cherrystudio/ui/components';
+import { Analytics, MessagePart, Typography, ValueRow } from '@cherrystudio/ui/components';
+import { ContentStack, Inline, avatarMetrics } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { ModelAvatar } from '@/frontend/components/Avatar';
 import { formatAiUsageCost } from '@/frontend/utils/aiUsage';
@@ -57,11 +57,6 @@ export function AiUsageDetail({
       : t('chat.messageUsage.speedValue', { value: decimals.format(value) });
   const formatDuration = (value: number | undefined) =>
     value === undefined ? undefined : seconds.format(value / 1000);
-  const tokenSum =
-    detail.inputTokens !== undefined && detail.outputTokens !== undefined
-      ? detail.inputTokens + detail.outputTokens
-      : 0;
-  const hasTokenDistribution = Number.isFinite(tokenSum) && tokenSum > 0;
   const inputDetails = [
     ['chat.messageUsage.noCache', detail.noCacheTokens],
     ['chat.messageUsage.cacheRead', detail.cacheReadTokens],
@@ -76,136 +71,104 @@ export function AiUsageDetail({
     ['chat.messageUsage.toolDuration', formatDuration(detail.toolDurationMs)],
     ['chat.messageUsage.approvalDuration', formatDuration(detail.approvalDurationMs)],
   ] as const;
-  const visiblePerformance = performance.filter(([, value]) => value !== undefined);
+  const visiblePerformance = performance.flatMap(([key, value]) =>
+    value === undefined ? [] : [{ key, value }],
+  );
 
   return (
     <MessagePart.Detail onClose={onClose} sizes={DETAIL_SIZES} testID={testID} title={title}>
-      <View className="gap-8">
-        <View className="gap-6">
+      <ContentStack gap="page">
+        <ContentStack gap="section">
           {model ? (
-            <View className="flex-row items-center gap-2.5">
-              <ModelAvatar model={model} size={28} />
-              <View className="min-w-0 flex-1 gap-0.5">
-                <Text className="font-medium text-foreground text-sm" selectable>
+            <Inline gap="control">
+              <ModelAvatar model={model} size={avatarMetrics.record} />
+              <ContentStack gap="detail" size="remaining">
+                <Typography.Compact emphasis="medium" selectable>
                   {model.name}
-                </Text>
-                <Text className="text-muted-foreground text-xs" selectable>
-                  {providerName}
-                </Text>
-              </View>
-            </View>
+                </Typography.Compact>
+                <Typography.Caption selectable>{providerName}</Typography.Caption>
+              </ContentStack>
+            </Inline>
           ) : null}
-          <View className="gap-1">
-            <Text className="text-muted-foreground text-sm">
-              {t('chat.messageUsage.totalTokens')}
-            </Text>
-            <Text
-              adjustsFontSizeToFit
-              className="font-semibold text-4xl text-foreground tabular-nums"
-              minimumFontScale={0.6}
-              numberOfLines={1}
-              selectable
-            >
+          <ContentStack gap="tight">
+            <Typography.Description>{t('chat.messageUsage.totalTokens')}</Typography.Description>
+
+            <Analytics.Figure>
               {detail.totalTokens === undefined ? '—' : numbers.format(detail.totalTokens)}
-            </Text>
+            </Analytics.Figure>
             {detail.totalTokens === undefined ? (
-              <Text className="text-muted-foreground text-xs">{unavailable}</Text>
+              <Typography.Caption>{unavailable}</Typography.Caption>
             ) : null}
-          </View>
-          <AiUsageDetailRow
+          </ContentStack>
+          <ValueRow
+            selectable
+            variant="detail"
             label={t('chat.messageUsage.requests')}
             value={
               detail.requestCount === undefined ? unavailable : numbers.format(detail.requestCount)
             }
           />
           {detail.imageCount !== undefined ? (
-            <AiUsageDetailRow
+            <ValueRow
+              selectable
+              variant="detail"
               label={t('aiUsage.images')}
               value={numbers.format(detail.imageCount)}
             />
           ) : null}
-          <View className="gap-4">
-            {hasTokenDistribution ? (
-              <View
-                accessibilityElementsHidden
-                className="h-1.5 flex-row gap-1 overflow-hidden rounded-full"
-                importantForAccessibility="no-hide-descendants"
-              >
-                {detail.inputTokens ? (
-                  <View
-                    className="rounded-full bg-foreground"
-                    style={{ flex: detail.inputTokens / tokenSum }}
-                  />
-                ) : null}
-                {detail.outputTokens ? (
-                  <View
-                    className="rounded-full bg-muted-foreground"
-                    style={{ flex: detail.outputTokens / tokenSum }}
-                  />
-                ) : null}
-              </View>
+          <ContentStack gap="group">
+            {detail.inputTokens !== undefined && detail.outputTokens !== undefined ? (
+              <Analytics.PairTrack first={detail.inputTokens} second={detail.outputTokens} />
             ) : null}
-            <View className="flex-row flex-wrap gap-x-6 gap-y-5">
-              <View className="min-w-32 flex-1 gap-3">
-                <View className="gap-1">
-                  <View className="flex-row items-center gap-1.5">
-                    <View className="size-1.5 rounded-full bg-foreground" />
-                    <Text className="text-muted-foreground text-sm">
-                      {t('chat.messageUsage.input')}
-                    </Text>
-                  </View>
-                  <Text className="font-medium text-foreground text-xl tabular-nums" selectable>
-                    {formatTokens(detail.inputTokens)}
-                  </Text>
-                </View>
-                <View className="gap-2">
+            <Analytics.Columns>
+              <Analytics.Column
+                label={t('chat.messageUsage.input')}
+                value={formatTokens(detail.inputTokens)}
+              >
+                <ContentStack gap="compact">
                   {inputDetails.map(([key, value]) =>
                     value === undefined ? null : (
-                      <AiUsageDetailRow key={key} label={t(key)} value={numbers.format(value)} />
+                      <ValueRow
+                        selectable
+                        variant="detail"
+                        key={key}
+                        label={t(key)}
+                        value={numbers.format(value)}
+                      />
                     ),
                   )}
-                </View>
-              </View>
-              <View className="min-w-32 flex-1 gap-3">
-                <View className="gap-1">
-                  <View className="flex-row items-center gap-1.5">
-                    <View className="size-1.5 rounded-full bg-muted-foreground" />
-                    <Text className="text-muted-foreground text-sm">
-                      {t('chat.messageUsage.output')}
-                    </Text>
-                  </View>
-                  <Text className="font-medium text-foreground text-xl tabular-nums" selectable>
-                    {formatTokens(detail.outputTokens)}
-                  </Text>
-                </View>
+                </ContentStack>
+              </Analytics.Column>
+              <Analytics.Column
+                label={t('chat.messageUsage.output')}
+                value={formatTokens(detail.outputTokens)}
+                secondary
+              >
                 {detail.reasoningTokens !== undefined ? (
-                  <AiUsageDetailRow
+                  <ValueRow
+                    selectable
+                    variant="detail"
                     label={t('chat.messageUsage.reasoning')}
                     value={numbers.format(detail.reasoningTokens)}
                   />
                 ) : null}
-              </View>
-            </View>
-          </View>
-        </View>
+              </Analytics.Column>
+            </Analytics.Columns>
+          </ContentStack>
+        </ContentStack>
 
         {visiblePerformance.length > 0 ? (
-          <View className="gap-4">
+          <ContentStack gap="group">
             <MessagePart.SectionTitle title={t('chat.messageUsage.performance')} />
-            <View className="flex-row flex-wrap gap-x-6 gap-y-5">
-              {visiblePerformance.map(([key, value]) => (
-                <View className="min-w-32 flex-1 gap-1" key={key}>
-                  <Text className="text-muted-foreground text-xs">{t(key)}</Text>
-                  <Text className="font-medium text-foreground text-lg tabular-nums" selectable>
-                    {value}
-                  </Text>
-                </View>
+            <Analytics.Columns>
+              {visiblePerformance.map(({ key, value }) => (
+                <Analytics.Value label={t(key)} value={value} key={key} />
               ))}
-            </View>
-          </View>
+            </Analytics.Columns>
+          </ContentStack>
         ) : null}
 
-        <View className="gap-3">
+        <ContentStack gap="item">
           <MessagePart.SectionTitle title={t('chat.messageUsage.cost')} />
           {(detail.costs ?? []).map((cost) => {
             const sourceKey =
@@ -217,54 +180,33 @@ export function AiUsageDetail({
                   ? 'chat.messageUsage.costEstimated'
                   : 'chat.messageUsage.cost';
             return (
-              <View
-                className="flex-row flex-wrap items-baseline justify-between gap-x-4 gap-y-1"
+              <Analytics.Amount
                 key={cost.currency}
-              >
-                <View className="min-w-0 shrink flex-row flex-wrap items-baseline gap-2">
-                  <Text className="font-medium text-foreground text-sm">{cost.currency}</Text>
-                  <Text className="text-muted-foreground text-xs">{t(sourceKey)}</Text>
-                </View>
-                <Text className="font-medium text-foreground text-xl tabular-nums" selectable>
-                  {formatAiUsageCost(cost.amount, cost.currency, locale)}
-                </Text>
-              </View>
+                unit={cost.currency}
+                description={t(sourceKey)}
+                value={formatAiUsageCost(cost.amount, cost.currency, locale)}
+              />
             );
           })}
           {(detail.costs?.length ?? 0) === 0 ? (
-            <Text className="text-muted-foreground text-sm">{unavailable}</Text>
+            <Typography.Description>{unavailable}</Typography.Description>
           ) : null}
           {costDetails}
           {detail.hasUnpricedRecords && (detail.costs?.length ?? 0) > 0 ? (
-            <Text className="text-muted-foreground text-xs">
-              {t('chat.messageUsage.partialCost')}
-            </Text>
+            <Typography.Caption>{t('chat.messageUsage.partialCost')}</Typography.Caption>
           ) : null}
-        </View>
+        </ContentStack>
 
         {children}
         {formattedCreatedAt ? (
-          <View className="gap-1">
-            <Text className="text-muted-foreground text-xs">
-              {t('chat.messageUsage.createdAt')}
-            </Text>
-            <Text className="font-mono text-foreground text-xs" selectable>
+          <ContentStack gap="tight">
+            <Typography.Caption>{t('chat.messageUsage.createdAt')}</Typography.Caption>
+            <Typography.Caption format="code" tone="default" selectable>
               {formattedCreatedAt}
-            </Text>
-          </View>
+            </Typography.Caption>
+          </ContentStack>
         ) : null}
-      </View>
+      </ContentStack>
     </MessagePart.Detail>
-  );
-}
-
-export function AiUsageDetailRow({ label, value }: { label: string; value: string }) {
-  return (
-    <View className="flex-row flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-      <Text className="text-muted-foreground text-xs">{label}</Text>
-      <Text className="min-w-0 shrink text-foreground text-xs tabular-nums" selectable>
-        {value}
-      </Text>
-    </View>
   );
 }

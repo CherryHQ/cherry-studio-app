@@ -1,10 +1,15 @@
+import type { ReactNode } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
+
+export type SearchFieldVariant = 'surface' | 'subtle';
 
 export type SearchFieldProps = {
   accessibilityLabel: string;
   autoFocus?: boolean;
   clearAccessibilityLabel: string;
   disabled?: boolean;
+  leadingIcon?: ReactNode;
+  maxLength?: number;
   onBlur?: () => void;
   onChangeText: (value: string) => void;
   onClear?: () => void;
@@ -13,6 +18,7 @@ export type SearchFieldProps = {
   placeholder?: string;
   style?: StyleProp<ViewStyle>;
   testID?: string;
+  trailing?: ReactNode;
   value: string;
-  variant?: 'default' | 'filled' | 'subtle';
+  variant?: SearchFieldVariant;
 };

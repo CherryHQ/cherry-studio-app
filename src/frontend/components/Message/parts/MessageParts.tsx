@@ -1,7 +1,7 @@
-import { MessagePart } from '@cherrystudio/ui/components';
+import { MessagePart, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { useFileOcrActive } from '@/frontend/hooks/file';
 import { resolveMessageCitations } from '@/frontend/utils/messageCitations';
@@ -57,19 +57,24 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
     [parts, message.data.citationSources, isStreamingMarkdown],
   );
 
-  const { boundaries, body, files, process } = useMemo(() => partitionMessageParts(parts), [parts]);
+  const { boundaries, body, dispatches, files, process } = useMemo(
+    () => partitionMessageParts(parts),
+    [parts],
+  );
   const processItems = process.map(({ index, part }) => ({
     index,
     key: getMessagePartKey(message, part, index),
     part,
   }));
-  const hasContent = boundaries.length > 0 || body.length > 0 || process.length > 0;
+  const hasContent =
+    boundaries.length > 0 || body.length > 0 || dispatches.length > 0 || process.length > 0;
   // Initial connection feedback ends when the reply has visible content, including process.
   const isWaitingForResponse = message.role === 'assistant' && isStreaming && !hasContent;
   const isStoppedWithoutAnswer =
     message.role === 'assistant' &&
     message.status === 'paused' &&
     body.length === 0 &&
+    dispatches.length === 0 &&
     files.length === 0;
   const showSources =
     isSettled &&
@@ -97,7 +102,7 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
   const content = (
     <ReasoningDetailProvider items={processItems} key={message.id} message={message}>
       {hasContent || (isSettled && parts.length > 0) ? (
-        <View className="gap-4">
+        <ContentStack gap="group">
           {boundaries.map(({ index, part }) => (
             <MessagePartRenderer
               isStreaming={isStreaming}
@@ -115,22 +120,35 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
               renderMode={renderMode}
             />
           ) : null}
-          {body.map((item) => {
-            const key = getMessagePartKey(message, item.part, item.index);
+          {body.map((item, bodyIndex) => {
+            const partId = getMessagePartKey(message, item.part, item.index);
+            // Saving a reply can replace live part IDs. Keep each answer slot mounted
+            // within this message so its native text stays visible during that handoff.
+            const key =
+              message.role === 'assistant' && item.part.type === 'text'
+                ? `answer:${bodyIndex}`
+                : `part:${partId}`;
             return item.part.type === 'file' ? (
               <GeneratedFileStrip
                 initialImageAspectRatio={initialImageAspectRatio}
                 key={key}
                 part={item.part}
-                partKey={key}
+                partKey={partId}
               />
             ) : (
               <MessagePartRenderer
                 isStreaming={isStreaming}
                 key={key}
                 messageId={message.id}
+                answerKey={
+                  message.role === 'assistant' &&
+                  !message.imageGeneration &&
+                  item.part.type === 'text'
+                    ? key
+                    : undefined
+                }
                 part={item.part}
-                partId={key}
+                partId={partId}
                 sessionId={message.agentSessionId}
                 renderMode={renderMode}
                 resolvedText={citations.textByPartIndex.get(item.index)}
@@ -138,25 +156,46 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
             );
           })}
           {sourceGroup && searchSuggestionViews.length > 0 ? (
-            <View className="gap-1">
+            <ContentStack gap="tight">
               {sourceGroup}
               {searchSuggestionViews}
-            </View>
+            </ContentStack>
           ) : (
             <>
               {sourceGroup}
               {searchSuggestionViews}
             </>
           )}
-          {/* Downloadable files collect in the footer once the answer settles.
+          {/* Downloadable files and completed desktop task dispatches collect in the message footer.
         Images stay in the body as soon as their file part arrives. */}
-          {isSettled && files.length > 0 ? (
-            <GeneratedFileStrip
-              parts={files}
-              partKeys={files.map((part) => getMessagePartKey(message, part, parts.indexOf(part)))}
-            />
+          {(isSettled && files.length > 0) || dispatches.length > 0 ? (
+            <ContentStack gap="compact">
+              {isSettled && files.length > 0 ? (
+                <GeneratedFileStrip
+                  parts={files}
+                  partKeys={files.map((part) =>
+                    getMessagePartKey(message, part, parts.indexOf(part)),
+                  )}
+                />
+              ) : null}
+              {dispatches.map((item) => {
+                const partId = getMessagePartKey(message, item.part, item.index);
+                return (
+                  <MessagePartRenderer
+                    isStreaming={isStreaming}
+                    key={`part:${partId}`}
+                    messageId={message.id}
+                    part={item.part}
+                    partId={partId}
+                    sessionId={message.agentSessionId}
+                    renderMode={renderMode}
+                    resolvedText={citations.textByPartIndex.get(item.index)}
+                  />
+                );
+              })}
+            </ContentStack>
           ) : null}
-        </View>
+        </ContentStack>
       ) : null}
       {isWaitingForResponse ? (
         message.inputFileEntryIds ? (
@@ -167,7 +206,7 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
       ) : null}
       {isStoppedWithoutAnswer ? (
         <MessagePart.Status testID="chat-message-stopped">
-          <Text className="text-muted-foreground text-sm">{t('chat.message.stopped')}</Text>
+          <Typography.Description>{t('chat.message.stopped')}</Typography.Description>
         </MessagePart.Status>
       ) : null}
     </ReasoningDetailProvider>

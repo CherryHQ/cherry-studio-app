@@ -1,9 +1,11 @@
+import { installLogWriter, type LogRecord } from '@logger';
+
 import { LifecycleState } from '@/backend/core/lifecycle';
+import { fnv1a32HexOfJson } from '@/shared/utils/fnv1a';
 
 import { DbService } from '../DbService';
 import { applyDatabaseMigrations } from '../migrationRunner';
 import { migrations } from '../migrations';
-import { hashObject } from '../seeding/hashObject';
 
 const mockOpenDatabaseSync = jest.fn();
 const mockCloseSync = jest.fn();
@@ -12,7 +14,7 @@ jest.mock('expo-sqlite', () => ({
   openDatabaseSync: (...args: unknown[]) => mockOpenDatabaseSync(...args),
 }));
 jest.mock('../migrationRunner', () => ({ applyDatabaseMigrations: jest.fn() }));
-jest.mock('../seeding/hashObject', () => ({ hashObject: jest.fn(() => 'ddl-hash') }));
+jest.mock('@/shared/utils/fnv1a', () => ({ fnv1a32HexOfJson: jest.fn(() => 'ddl-hash') }));
 jest.mock('../seeding', () => ({ seedDatabase: jest.fn() }));
 jest.mock('../customSql', () => ({
   CUSTOM_SQL_JOURNAL_KEY: 'custom-sql:agent-session-message-fts',
@@ -42,7 +44,7 @@ describe('DbService connection lifecycle', () => {
     await new DbService()._doInit();
     await new DbService()._doInit();
 
-    expect(hashObject).toHaveBeenCalledTimes(1);
+    expect(fnv1a32HexOfJson).toHaveBeenCalledTimes(1);
   });
 
   test('skips the migration runner when the on-disk journal covers the bundled migrations', async () => {
@@ -112,6 +114,30 @@ describe('DbService connection lifecycle', () => {
 
     await expect(failingService._doInit()).rejects.toThrow('SQLITE_FULL');
     expect(failEvents).toEqual([{ completed: 1, total: 1, done: true }]);
+  });
+
+  test('records database stages in order without forcing log writes during startup', async () => {
+    const stages: string[] = [];
+    const writer = Object.assign(
+      (record: LogRecord) => {
+        if (record.module === 'Startup') stages.push(`${record.operation}:${record.outcome}`);
+      },
+      { flush: jest.fn() },
+    );
+    const dispose = installLogWriter(writer);
+    try {
+      await new DbService()._doInit();
+
+      expect(stages).toEqual(
+        ['open', 'configure', 'migrate', 'custom_migrate', 'seed'].flatMap((stage) => [
+          `startup.database.${stage}:started`,
+          `startup.database.${stage}:completed`,
+        ]),
+      );
+      expect(writer.flush).not.toHaveBeenCalled();
+    } finally {
+      dispose();
+    }
   });
 
   test('opens without the pre-close finalize walk that double-frees FTS5 statements', async () => {
@@ -316,9 +342,6 @@ describe('DbService connection lifecycle', () => {
     await expect(service.withReadDb(async () => 'never-runs')).rejects.toThrow(
       'Database transaction failed and could not be rolled back',
     );
-    expect(() => service.getDb()).toThrow(
-      'Database transaction failed and could not be rolled back',
-    );
     expect(() => service.getSqlite()).toThrow(
       'Database transaction failed and could not be rolled back',
     );
@@ -351,6 +374,24 @@ describe('DbService connection lifecycle', () => {
     await expect(service.withWriteTx(async () => 'recovered')).resolves.toBe('recovered');
   });
 
+  test('detached work waits for queued writes through rollback without taking another lock', async () => {
+    const events: string[] = [];
+    const execAsync = async (sql: string) => {
+      events.push(sql);
+    };
+    mockOpenDatabaseSync.mockReturnValue({ ...mockOpenDatabaseSync(), execAsync });
+    const service = new DbService();
+    await service._doInit();
+    const first = service.withWriteTx(async () => {
+      throw new Error('rollback');
+    });
+    const waiting = service.waitForQueuedWrites().then(() => events.push('settled'));
+    const later = service.withWriteTx(async () => {});
+
+    await Promise.all([expect(first).rejects.toThrow('rollback'), waiting, later]);
+    expect(events).toEqual(['BEGIN IMMEDIATE', 'ROLLBACK', 'settled', 'BEGIN IMMEDIATE', 'COMMIT']);
+  });
+
   test('gates Drizzle reads through withReadDb with the same reader-writer isolation as withRead', async () => {
     const execAsync = jest.fn(async () => {});
     mockOpenDatabaseSync.mockReturnValue({ ...mockOpenDatabaseSync(), execAsync });
@@ -369,9 +410,10 @@ describe('DbService connection lifecycle', () => {
       return 'ok';
     });
     await Promise.resolve();
-    expect(receivedDb).toBe(service.getDb());
+    expect(receivedDb).toBeDefined();
 
-    const write = service.withWriteTx(async () => {
+    const write = service.withWriteTx(async (tx) => {
+      expect(tx).toBe(receivedDb);
       events.push('write:run');
     });
     const queuedRead = service.withReadDb(async () => {

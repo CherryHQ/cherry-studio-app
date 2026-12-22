@@ -1,4 +1,4 @@
-import { flushLogWriter, loggerService } from './LoggerService';
+import { loggerService } from './LoggerService';
 
 type StartupOperation =
   | 'startup.javascript'
@@ -68,7 +68,7 @@ export function recordJavaScriptEntry() {
   recordStartupEvent('startup.javascript', 'completed', { jsEntryStartMs: clockStartedAt });
 }
 
-/** Persist the start too, so an interrupted or stuck stage remains visible. */
+/** Record the start separately so a stage can be observed before it finishes. */
 export function startStartupStage(operation: StartupOperation, facts: StartupFacts = {}) {
   recordStartupEvent(operation, 'started', facts);
   const startedAt = performance.now();
@@ -82,13 +82,6 @@ export function startStartupStage(operation: StartupOperation, facts: StartupFac
       });
     }
   };
-}
-
-/** A synchronous step blocks the batch timer, so its start is persisted before entering it. */
-export function startBlockingStartupStage(operation: StartupOperation) {
-  const finish = startStartupStage(operation);
-  flushLogWriter();
-  return finish;
 }
 
 export async function measureStartupStage<T>(

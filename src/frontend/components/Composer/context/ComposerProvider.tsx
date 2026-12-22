@@ -1,4 +1,5 @@
 import type { ComposerInputHandle } from '@cherrystudio/ui/components';
+import { useComposerPresentation } from '@cherrystudio/ui/layout';
 import {
   createContext,
   type PropsWithChildren,
@@ -17,7 +18,6 @@ import type { FocusSource } from '@/frontend/appShell/navigation/chat';
 import type { FileEntryId } from '@/shared/data/types/file';
 
 import { type ComposerDraft, createComposerValue } from '../ComposerDraft';
-import { useComposerPresentation } from '../hooks/useComposerPresentation';
 import type {
   ComposerAttachmentDraft,
   ComposerAttachmentReady,

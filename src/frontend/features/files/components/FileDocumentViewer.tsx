@@ -1,8 +1,8 @@
 import type { FilePreviewSelection } from '@cherrystudio/file-preview-webview/protocol';
-import { Button, ContentState } from '@cherrystudio/ui/components';
+import { Button, ContentState, Typography, OverflowGuide } from '@cherrystudio/ui/components';
+import { PageFooter, StateRegion } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import {
   createChatComposerHandoff,
@@ -25,8 +25,6 @@ import { useReturnToChat } from '../hooks/useReturnToChat';
 import { acceptsSelection } from '../hooks/useSelectionSourceChat';
 import { officeSelectionReference } from '../utils/officeSelection';
 import { FileDocumentPreview } from './FileDocumentPreview';
-import { FileMenuGuide } from './FileMenuGuide';
-import { FileViewerFooter } from './FileViewerFooter';
 import { FileViewerHeader } from './FileViewerHeader';
 
 export function FileDocumentViewer({
@@ -114,19 +112,19 @@ export function FileDocumentViewer({
       />
       {status === 'tooLarge' ? (
         // System opening stays in the header's overflow menu; this state points there.
-        <FileMenuGuide
+        <OverflowGuide
           hint={t('fileViewer.openWithMenuHint')}
           title={t('fileViewer.tooLargeToPreview')}
         />
       ) : status === 'system' ? (
-        <View className="flex-1 items-center justify-center p-6">
+        <StateRegion placement="center" spacing="panel">
           <ContentState.Empty
             primaryAction={openWithAction}
             title={t('fileViewer.systemPreview')}
           />
-        </View>
+        </StateRegion>
       ) : status === 'failed' || page.isError ? (
-        <View className="flex-1 items-center justify-center p-6">
+        <StateRegion placement="center" spacing="panel">
           <ContentState.Error
             description={t('fileViewer.readFailedDescription')}
             primaryAction={{
@@ -141,11 +139,11 @@ export function FileDocumentViewer({
             }}
             title={t('fileViewer.previewFailed')}
           />
-        </View>
+        </StateRegion>
       ) : !page.data ? (
-        <View className="flex-1 items-center justify-center p-6">
+        <StateRegion placement="center" spacing="panel">
           <ContentState.Loading title={t('fileViewer.loading')} />
-        </View>
+        </StateRegion>
       ) : (
         <FileDocumentPreview
           bottomInset={(isSelecting && canSelect) || hasAddFooter ? 0 : undefined}
@@ -161,10 +159,10 @@ export function FileDocumentViewer({
         />
       )}
       {isSelecting && canSelect ? (
-        <FileViewerFooter>
-          <Text className="text-sm text-muted-foreground" numberOfLines={2}>
+        <PageFooter>
+          <Typography.Description numberOfLines={2}>
             {selection?.excerpt ?? t('fileViewer.selection.hint')}
-          </Text>
+          </Typography.Description>
           {returnsToSourceChat ? (
             <Button disabled={!selection || isResolvingSourceChat} onPress={referenceInSourceChat}>
               {t('fileViewer.selection.referenceInChat')}
@@ -174,13 +172,13 @@ export function FileDocumentViewer({
               <Button disabled={!selection}>{t('fileViewer.selection.openChat')}</Button>
             </AgentMenu>
           )}
-        </FileViewerFooter>
+        </PageFooter>
       ) : hasAddFooter ? (
-        <FileViewerFooter>
+        <PageFooter>
           <Button disabled={isResolvingSourceChat} onPress={addToChat.add}>
             {t('fileViewer.addToChat')}
           </Button>
-        </FileViewerFooter>
+        </PageFooter>
       ) : null}
     </>
   );

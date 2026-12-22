@@ -99,6 +99,7 @@ type PartIdentityRow = {
   seq: number;
   logicalId: string | null;
   toolCallId: string | null;
+  artifactFileEntryId: string | null;
 };
 type ToolOutputInsert = Omit<InsertAgentSessionToolOutputRow, 'output'> & { output: SQL };
 type PartWriteTarget = Pick<WritePartsInput, 'sessionId' | 'messageId' | 'timestampMs'>;
@@ -145,6 +146,12 @@ async function upsertToolOutputsTx(tx: Database, outputs: ToolOutputInsert[]) {
   }
 }
 
+function piArtifactFileEntryId(logicalId: string | null | undefined): string | null {
+  if (typeof logicalId !== 'string') return null;
+  const match = /^pi:\d+:artifact:(.+)$/.exec(logicalId);
+  return match?.[1] ?? null;
+}
+
 function matchStoredPartIds(
   parts: readonly AgentMessagePart[],
   existing: readonly PartIdentityRow[],
@@ -158,15 +165,63 @@ function matchStoredPartIds(
     byLogicalId.set(logicalId, matches);
   }
   const reused = new Set<string>();
-  return parts.map((part) => {
+  const resolved: (string | undefined)[] = parts.map((part) => {
     // Runtime IDs are message-local and legacy messages can repeat one logical ID.
     const id =
       byId.has(part.id) && !reused.has(part.id)
         ? part.id
-        : (byLogicalId.get(part.id)?.find((id) => !reused.has(id)) ?? createOrderedUuid());
-    reused.add(id);
+        : byLogicalId.get(part.id)?.find((candidate) => !reused.has(candidate));
+    if (id !== undefined) reused.add(id);
     return id;
   });
+
+  // Cross-version upgrade compatibility: older builds projected Code Mode artifacts under the
+  // parent tool result entry ID (`pi:<result>:artifact:<fileEntryId>`) instead of the receipt
+  // entry ID. Reuse the stored row when an unmatched Pi artifact part uniquely identifies one
+  // untouched legacy Pi artifact row for the same managed file.
+  const unmatchedArtifactCounts = new Map<string, number>();
+  for (const [index, part] of parts.entries()) {
+    if (resolved[index] !== undefined) continue;
+    if (
+      part.type === 'file' &&
+      part.purpose === 'artifact' &&
+      piArtifactFileEntryId(part.id) === part.fileEntryId
+    ) {
+      unmatchedArtifactCounts.set(
+        part.fileEntryId,
+        (unmatchedArtifactCounts.get(part.fileEntryId) ?? 0) + 1,
+      );
+    }
+  }
+  if (unmatchedArtifactCounts.size > 0) {
+    const legacyArtifactsByFile = new Map<string, string[]>();
+    for (const row of existing) {
+      if (reused.has(row.id) || row.artifactFileEntryId === null) continue;
+      if (piArtifactFileEntryId(row.logicalId) !== row.artifactFileEntryId) continue;
+      const matches = legacyArtifactsByFile.get(row.artifactFileEntryId) ?? [];
+      matches.push(row.id);
+      legacyArtifactsByFile.set(row.artifactFileEntryId, matches);
+    }
+    for (const [index, part] of parts.entries()) {
+      if (resolved[index] !== undefined) continue;
+      if (
+        part.type === 'file' &&
+        part.purpose === 'artifact' &&
+        piArtifactFileEntryId(part.id) === part.fileEntryId &&
+        unmatchedArtifactCounts.get(part.fileEntryId) === 1
+      ) {
+        const candidates = legacyArtifactsByFile
+          .get(part.fileEntryId)
+          ?.filter((candidate) => !reused.has(candidate));
+        if (candidates?.length === 1) {
+          resolved[index] = candidates[0]!;
+          reused.add(candidates[0]!);
+        }
+      }
+    }
+  }
+
+  return resolved.map((id) => id ?? createOrderedUuid());
 }
 
 function jsonList(values: readonly string[]) {
@@ -229,6 +284,9 @@ async function writePartsTx(tx: Database, input: WritePartsByIdInput): Promise<v
       logicalId: sql<string | null>`json_extract(${payload}, '$.id')`,
       toolCallId: sql<string | null>`CASE WHEN ${table.type} = 'dynamic-tool'
       THEN json_extract(${payload}, '$.toolCallId') END`,
+      artifactFileEntryId: sql<string | null>`CASE WHEN ${table.type} = 'file'
+      AND json_extract(${payload}, '$.purpose') = 'artifact'
+      THEN json_extract(${payload}, '$.fileEntryId') END`,
     })
     .from(table)
     .where(forMessage)

@@ -1,8 +1,7 @@
 # Expo UI Bottom Sheet Navigation and Stacking
 
-> Researched: 2026-08-08
->
-> Dependency baseline updated 2026-09-11: Expo `57.0.21`, `@expo/ui` `57.0.17`
+> Research from 2026-08-08 covers SDK 57. For the current app, see [Repository Fit](#repository-fit).
+> [package.json](../../package.json) declares the Expo, UI and Worklets versions.
 
 ## Conclusion
 
@@ -52,23 +51,18 @@ Consequently, there is no supported Expo UI equivalent of a provider that coordi
 
 ## Platform and Version Constraints
 
-- The repository uses Expo `57.0.21` and `@expo/ui` `57.0.17`. The app targets iOS 17.0+ and Android API 26+.
 - Universal `BottomSheet` supports Android, iOS, web, and Expo Go in SDK 57.[^universal-docs]
 - Android Material 3 sheets have only `Hidden`, `PartiallyExpanded`, and `Expanded` states. Expo therefore maps arbitrary Android snap points to partial/full behavior rather than exact heights.[^android-sheet-values]
-- Expo UI `PagerView` supports Android and iOS, not web. iOS 17 provides snapping; its per-frame page callbacks require iOS 18+. Animated `setPage()` on iOS requires `react-native-worklets`; this repository already pins `react-native-worklets` `0.10.2`.[^pager-view]
+- Expo UI `PagerView` supports Android and iOS. iOS 17 provides snapping. Per-frame page callbacks require iOS 18+. Animated `setPage()` on iOS requires `react-native-worklets`.[^pager-view]
 - A pager needs a finite height. For a drill-in sheet, use a stable sheet/pager height or deliberate detents so different page content heights do not resize the sheet during the horizontal transition.[^horizontal-pager]
 
 ## Repository Fit
 
-The application does not use Expo UI for its shared sheet frame. Its root installs
-`BottomSheetProvider` from `@swmansion/react-native-bottom-sheet`, and the package-owned
-`@cherrystudio/ui/components` `BottomSheet` wraps that library's `ModalBottomSheet`.[^root-layout]
-[^package-sheet]
-
-The shared component exposes controlled visibility, dismissal, title, children, an optional
-non-dismissible mode, and an optional nested-page `backAction`. It deliberately does not expose
-detents, geometry, close reasons, page-transition primitives, or types from the underlying library.
-Features keep their page state and replace content directly inside the same physical sheet.
+The [app root](../../src/app/_layout.tsx) mounts CherryUI's `BottomSheetProvider`.
+[CherryUI's sheet](../../packages/ui/src/components/bottom-sheet/bottom-sheet.tsx) wraps
+`@swmansion/react-native-bottom-sheet`. Its `BottomSheetProps` define three sizing options.
+Choose a fixed height, a single size including content height, or multiple draggable sizes.
+Features own page state and supply `backAction` for nested content.
 
 Use a nested second physical sheet only when the second level must have an independent detent, scrim, drag gesture, or dismissal lifecycle. Do not choose it merely to obtain a left/right content transition.
 
@@ -87,5 +81,3 @@ Use a nested second physical sheet only when the second level must have an indep
 [^drop-in-docs]: Expo, [BottomSheet drop-in replacement](https://docs.expo.dev/versions/latest/sdk/ui/drop-in-replacements/bottomsheet/).
 [^drop-in-source]: Expo source, [community BottomSheet exports and no-op provider](https://github.com/expo/expo/blob/sdk-57/packages/expo-ui/src/community/bottom-sheet/index.tsx).
 [^android-sheet-values]: Android, [`SheetValue`](https://developer.android.com/reference/kotlin/androidx/compose/material3/SheetValue) and [Compose bottom sheets](https://developer.android.com/develop/ui/compose/components/bottom-sheets).
-[^root-layout]: Repository source, [`src/app/_layout.tsx`](../../src/app/_layout.tsx).
-[^package-sheet]: Repository source, [`packages/ui/src/components/bottom-sheet/bottom-sheet.tsx`](../../packages/ui/src/components/bottom-sheet/bottom-sheet.tsx).

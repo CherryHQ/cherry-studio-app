@@ -44,6 +44,40 @@ describe('getExtraHeaders', () => {
 
     expect(getExtraHeaders(provider)).toEqual({ 'X-Custom': 'keep' });
   });
+
+  test('adds X-Pplx-Integration for api.perplexity.ai requests', () => {
+    const provider = createProvider({
+      id: 'perplexity',
+      settings: { extraHeaders: { 'X-Custom': 'keep' } },
+    });
+
+    expect(getExtraHeaders(provider, 'https://api.perplexity.ai')).toEqual({
+      'X-Custom': 'keep',
+      'X-Pplx-Integration': 'cherry-studio-app',
+    });
+  });
+
+  test('does not add X-Pplx-Integration for custom proxy hosts', () => {
+    const provider = createProvider({
+      id: 'perplexity',
+      settings: { extraHeaders: { 'X-Custom': 'keep' } },
+    });
+
+    expect(getExtraHeaders(provider, 'https://proxy.example.com/perplexity')).toEqual({
+      'X-Custom': 'keep',
+    });
+  });
+
+  test('preserves caller-supplied X-Pplx-Integration case-insensitively', () => {
+    const provider = createProvider({
+      id: 'perplexity',
+      settings: { extraHeaders: { 'x-pplx-integration': 'custom-client' } },
+    });
+
+    expect(getExtraHeaders(provider, 'https://api.perplexity.ai')).toEqual({
+      'x-pplx-integration': 'custom-client',
+    });
+  });
 });
 
 function createProvider(overrides: Partial<Provider>): Provider {

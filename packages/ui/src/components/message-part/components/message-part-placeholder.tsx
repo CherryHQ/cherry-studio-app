@@ -1,8 +1,8 @@
 import { Pressable, Text, View } from 'react-native';
 
 import { BackgroundPressExclusion } from '../../background-press/background-press';
-import { DotMatrixSquare20 } from '../../loading';
 import type { MessagePartPlaceholderProps } from '../message-part.types';
+import { PendingDots } from './message-part-pending';
 
 export function MessagePartPlaceholder({
   description,
@@ -15,8 +15,8 @@ export function MessagePartPlaceholder({
   }`;
   const content = (
     <>
-      <View className={hasDescription ? 'mt-0.5' : undefined}>
-        <DotMatrixSquare20 size={20} />
+      <View className={hasDescription ? 'mt-0.5 size-5 justify-center' : 'size-5 justify-center'}>
+        <PendingDots />
       </View>
       <View className="min-w-0 flex-1 gap-1">
         <Text className="font-semibold text-foreground text-base" selectable>

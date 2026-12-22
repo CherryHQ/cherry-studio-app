@@ -1,7 +1,11 @@
 import { Directory, File } from 'expo-file-system';
 import { strToU8, zipSync } from 'fflate';
 
-import { readDeepseekImageMediaType, unpackDeepseekArchive } from '../deepseekArchive';
+import {
+  readDeepseekImageMediaType,
+  readDeepseekJson,
+  unpackDeepseekArchive,
+} from '../deepseekArchive';
 
 const mockFiles = new Map<string, Uint8Array>();
 jest.mock('expo-file-system', () => {
@@ -179,4 +183,36 @@ test('closes a source handle if reading the header fails', () => {
   });
   expect(() => readDeepseekImageMediaType(file, 'image_scan')).toThrow('read failed');
   expect(handle.close).toHaveBeenCalledTimes(1);
+});
+
+test('readDeepseekJson distinguishes missing-file, too-large, read-failed, and invalid-json', async () => {
+  await expect(
+    readDeepseekJson({ exists: false, size: 0, text: async () => '' } as unknown as File),
+  ).rejects.toMatchObject({ code: 'invalid', reasonCode: 'missing-file' });
+
+  await expect(
+    readDeepseekJson({
+      exists: true,
+      size: 33 * 1024 * 1024,
+      text: async () => '{}',
+    } as unknown as File),
+  ).rejects.toMatchObject({ code: 'too-large', reasonCode: 'too-large' });
+
+  await expect(
+    readDeepseekJson({
+      exists: true,
+      size: 10,
+      text: async () => {
+        throw new Error('EIO');
+      },
+    } as unknown as File),
+  ).rejects.toMatchObject({ code: 'invalid', reasonCode: 'read-failed' });
+
+  await expect(
+    readDeepseekJson({
+      exists: true,
+      size: 10,
+      text: async () => '{bad json',
+    } as unknown as File),
+  ).rejects.toMatchObject({ code: 'invalid', reasonCode: 'invalid-json' });
 });

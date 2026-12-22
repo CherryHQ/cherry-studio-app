@@ -1,6 +1,6 @@
 import type { HybridView, HybridViewMethods, HybridViewProps } from 'react-native-nitro-modules';
 
-export type BackgroundPressMode = 'background' | 'exclusion';
+export type BackgroundPressMode = 'background' | 'dismiss' | 'exclusion';
 
 export interface CherryBackgroundPressViewProps extends HybridViewProps {
   enabled: boolean;

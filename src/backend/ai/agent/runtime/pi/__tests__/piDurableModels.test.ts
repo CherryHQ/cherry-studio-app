@@ -6,8 +6,8 @@ import { createTraceRecorder } from '../../../../observability/__tests__/_traceR
 import { toAgentErrorView } from '../../../host/runtimeProjection';
 import type { RuntimeModelPreflight, RuntimeOptions } from '../../types';
 import { bindPiStream, resolvePiApiAdapter } from '../piApiAdapters';
-import { summarizePiCompaction } from '../piCompaction';
-import { createPiDurableModels } from '../piDurableModels';
+import { extractTruncatedCompactionSummary, summarizePiCompaction } from '../piCompaction';
+import { createPiDurableModels, measuredStream } from '../piDurableModels';
 import { readPiTerminalError } from '../piModelError';
 import type { PiModelResolution } from '../piModelTypes';
 import { PiNonStreamingUnsupportedError } from '../piNonStreamingFetch';
@@ -83,6 +83,28 @@ function setup(
 }
 
 describe('Pi durable model bridge', () => {
+  test('measures the first tool argument delta even without text or thinking', async () => {
+    const report = jest.fn(async () => undefined);
+    const source = new AssistantMessageEventStream();
+    const partial = emptyAssistantMessage(wire);
+    partial.usage.output = 2;
+    partial.usage.totalTokens = 2;
+    source.push({ type: 'toolcall_delta', contentIndex: 0, delta: '{', partial });
+    source.push({ type: 'toolcall_delta', contentIndex: 0, delta: '}', partial });
+    source.push({ type: 'done', reason: 'toolUse', message: partial });
+    const clock = jest.spyOn(Date, 'now').mockReturnValueOnce(110).mockReturnValue(145);
+    try {
+      for await (const event of measuredStream(source, 100, report)) {
+        if (event.type === 'done') break;
+      }
+      expect(report).toHaveBeenCalledWith(expect.anything(), {
+        timeFirstTokenMs: 10,
+        timeCompletionMs: 45,
+      });
+    } finally {
+      clock.mockRestore();
+    }
+  });
   test.each(['event', 'throw'] as const)(
     'preserves a textless stream-stage 429 from a provider %s',
     async (kind) => {
@@ -231,7 +253,7 @@ describe('Pi durable model bridge', () => {
     [1_048_576, 131_072, 262_144, 131_072],
     [1_048_576, 1_024, 512, 512],
     [1_048_576, 13_107, undefined, 13_107],
-    [128_000, undefined, undefined, 65_536],
+    [128_000, undefined, undefined, 128_000],
   ])(
     'reserves output for ceiling %i, options %s, selected %s',
     async (ceiling, options, selected, expected) => {
@@ -257,6 +279,210 @@ describe('Pi durable model bridge', () => {
         expect.anything(),
         expect.objectContaining({ maxTokens: expected }),
       );
+    },
+  );
+
+  test.each([
+    {
+      label: 'omits wire cap for unknown non-Anthropic output capability',
+      api: 'openai-completions' as const,
+      overrides: {
+        configuredContextWindow: undefined,
+        contextWindowSource: 'unknown' as const,
+        configuredMaxOutputTokens: undefined,
+        maxOutputTokensSource: 'unknown' as const,
+        isOpenRouter: false,
+      },
+      expectedMaxTokens: undefined,
+      expectedPolicy: { mode: 'omit' as const },
+    },
+    {
+      label: 'uses 32k fallback for unknown Anthropic output capability',
+      api: 'anthropic-messages' as const,
+      overrides: {
+        configuredContextWindow: undefined,
+        contextWindowSource: 'unknown' as const,
+        configuredMaxOutputTokens: undefined,
+        maxOutputTokensSource: 'unknown' as const,
+        isOpenRouter: false,
+      },
+      expectedMaxTokens: 32_000,
+      expectedPolicy: {
+        mode: 'limit' as const,
+        maxTokens: 32_000,
+        source: 'anthropic-fallback' as const,
+      },
+    },
+    {
+      label: 'caps OpenRouter catalog-inherited 524k output to 65536 reservation',
+      api: 'openai-completions' as const,
+      overrides: {
+        configuredContextWindow: 1_000_000,
+        contextWindowSource: 'catalog' as const,
+        configuredMaxOutputTokens: 524_288,
+        maxOutputTokensSource: 'catalog' as const,
+        isOpenRouter: true,
+      },
+      expectedMaxTokens: 65_536,
+      expectedPolicy: {
+        mode: 'limit' as const,
+        maxTokens: 65_536,
+        source: 'reservation' as const,
+      },
+    },
+    {
+      label: 'honors OpenRouter user-configured 200k output above 65536',
+      api: 'openai-completions' as const,
+      overrides: {
+        configuredContextWindow: 1_000_000,
+        contextWindowSource: 'catalog' as const,
+        configuredMaxOutputTokens: 200_000,
+        maxOutputTokensSource: 'configured' as const,
+        isOpenRouter: true,
+      },
+      expectedMaxTokens: 200_000,
+      expectedPolicy: {
+        mode: 'limit' as const,
+        maxTokens: 200_000,
+        source: 'configured' as const,
+      },
+    },
+  ])(
+    'passes resolved outputPolicy and diagnostics: $label',
+    async ({ api, overrides, expectedMaxTokens, expectedPolicy }) => {
+      const { traces, records } = createTraceRecorder();
+      const model = { ...wire, api };
+      const bridge = setup(async () => traces.startTrace('pi.generate_content'), preflight, model);
+      const baseResolved = await bridge.resolveModel();
+      bridge.resolveModel.mockResolvedValueOnce({ ...baseResolved, ...overrides });
+      bridge.configuration.mockResolvedValueOnce({});
+      await bridge.registerModel(reference);
+      await bridge.models.completeSimple(bridge.getModel(reference)!, { messages: [] });
+      expect(bridge.streamFn).toHaveBeenCalledWith(
+        model,
+        expect.anything(),
+        expect.objectContaining({
+          maxTokens: expectedMaxTokens,
+          outputPolicy: expectedPolicy,
+        }),
+      );
+      const attrs = records.at(-1)?.attributes;
+      expect(attrs).toMatchObject({
+        'gen_ai.model.context_window_source': overrides.contextWindowSource,
+        'gen_ai.model.max_output_tokens_source': overrides.maxOutputTokensSource,
+        'gen_ai.request.output_budget_source':
+          expectedPolicy.mode === 'limit' ? expectedPolicy.source : 'omitted',
+      });
+      if (overrides.maxOutputTokensSource === 'unknown') {
+        expect(attrs).not.toHaveProperty('gen_ai.model.max_output_tokens');
+      }
+      if (expectedPolicy.mode === 'omit') {
+        expect(attrs).not.toHaveProperty('gen_ai.request.output_budget_tokens');
+      }
+    },
+  );
+
+  test('converts zero-output full-window length stop into context_length_exceeded while preserving usage and rawStopReason', async () => {
+    const bridge = setup();
+    const baseResolved = await bridge.resolveModel();
+    bridge.resolveModel.mockResolvedValueOnce({
+      ...baseResolved,
+      configuredContextWindow: 128_000,
+      contextWindowSource: 'catalog',
+    });
+    const source = new AssistantMessageEventStream();
+    const zeroOutputLength: AssistantMessage = {
+      ...emptyAssistantMessage(wire),
+      stopReason: 'length',
+      rawStopReason: 'length',
+      content: [],
+      usage: {
+        ...emptyAssistantMessage(wire).usage,
+        input: 120_000,
+        cacheRead: 7_000,
+        output: 0,
+        totalTokens: 127_000,
+      },
+    };
+    source.push({ type: 'start', partial: zeroOutputLength });
+    source.push({ type: 'done', reason: 'length', message: zeroOutputLength });
+    source.end();
+    bridge.streamFn.mockReturnValueOnce(source);
+    await bridge.registerModel(reference);
+    const result = await bridge.models.completeSimple(bridge.getModel(reference)!, {
+      messages: [],
+    });
+    expect(result.stopReason).toBe('error');
+    expect(result.rawStopReason).toBe('length');
+    expect(result.usage).toEqual(zeroOutputLength.usage);
+    expect(readPiTerminalError(result)).toMatchObject({
+      code: 'context_length_exceeded',
+    });
+    expect(result.diagnostics?.at(-1)?.details).toMatchObject({ retryable: false });
+    expect(result.errorMessage).toMatch(/exceeds the context window/i);
+  });
+
+  test.each([
+    {
+      label: 'unknown context window',
+      configuredContextWindow: undefined,
+      outputTokens: 0,
+      inputTokens: 127_500,
+      content: [] as AssistantMessage['content'],
+    },
+    {
+      label: 'non-zero output tokens',
+      configuredContextWindow: 128_000,
+      outputTokens: 5,
+      inputTokens: 127_500,
+      content: [] as AssistantMessage['content'],
+    },
+    {
+      label: 'visible assistant text already streamed',
+      configuredContextWindow: 128_000,
+      outputTokens: 0,
+      inputTokens: 127_500,
+      content: [{ type: 'text' as const, text: 'Partial' }],
+    },
+    {
+      label: 'input well below context window',
+      configuredContextWindow: 128_000,
+      outputTokens: 0,
+      inputTokens: 50_000,
+      content: [] as AssistantMessage['content'],
+    },
+  ])(
+    'keeps stopReason length unchanged when zero-output overflow conditions are not met: $label',
+    async ({ configuredContextWindow, outputTokens, inputTokens, content }) => {
+      const bridge = setup();
+      const baseResolved = await bridge.resolveModel();
+      bridge.resolveModel.mockResolvedValueOnce({
+        ...baseResolved,
+        configuredContextWindow,
+        contextWindowSource: configuredContextWindow === undefined ? 'unknown' : 'catalog',
+      });
+      const source = new AssistantMessageEventStream();
+      const lengthMessage: AssistantMessage = {
+        ...emptyAssistantMessage(wire),
+        stopReason: 'length',
+        rawStopReason: 'length',
+        content,
+        usage: {
+          ...emptyAssistantMessage(wire).usage,
+          input: inputTokens,
+          output: outputTokens,
+          totalTokens: inputTokens + outputTokens,
+        },
+      };
+      source.push({ type: 'done', reason: 'length', message: lengthMessage });
+      source.end();
+      bridge.streamFn.mockReturnValueOnce(source);
+      await bridge.registerModel(reference);
+      const result = await bridge.models.completeSimple(bridge.getModel(reference)!, {
+        messages: [],
+      });
+      expect(result.stopReason).toBe('length');
+      expect(readPiTerminalError(result)).toBeUndefined();
     },
   );
 
@@ -574,6 +800,115 @@ describe('Pi durable model bridge', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  test('accepts truncated <summary> output when stopReason is length', async () => {
+    const completeSimple = jest
+      .fn<Promise<AssistantMessage>, Parameters<Models['completeSimple']>>()
+      .mockResolvedValueOnce({
+        ...emptyAssistantMessage(wire),
+        stopReason: 'length',
+        content: [
+          {
+            type: 'text',
+            text: '<analysis>internal scratchpad</analysis>\n<summary>Preserved key context',
+          },
+        ],
+      });
+    const summary = await summarizePiCompaction(
+      [{ role: 'user', content: 'Remember this', timestamp: 1 }],
+      { completeSimple },
+      wire,
+      { limits: preflight, sessionId: 'session', signal: new AbortController().signal },
+    );
+    expect(summary).toBe('Preserved key context');
+    expect(completeSimple).toHaveBeenCalledTimes(1);
+  });
+
+  test('retries concisely without <analysis> when output budget is exhausted before <summary>', async () => {
+    const completeSimple = jest
+      .fn<Promise<AssistantMessage>, Parameters<Models['completeSimple']>>()
+      .mockResolvedValueOnce({
+        ...emptyAssistantMessage(wire),
+        stopReason: 'length',
+        content: [
+          {
+            type: 'text',
+            text: 'Sure, here is the summary:\n<analysis>long scratchpad cut off before summary',
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        ...emptyAssistantMessage(wire),
+        stopReason: 'stop',
+        content: [{ type: 'text', text: '<summary>Recovered summary</summary>' }],
+      });
+    expect(extractTruncatedCompactionSummary('Sure, here is the summary:\n<analysis>cut off')).toBe(
+      '',
+    );
+    const summary = await summarizePiCompaction(
+      [{ role: 'user', content: 'Remember this', timestamp: 1 }],
+      { completeSimple },
+      wire,
+      { limits: preflight, sessionId: 'session', signal: new AbortController().signal },
+    );
+    expect(summary).toBe('Recovered summary');
+    expect(completeSimple).toHaveBeenCalledTimes(2);
+    const retryPrompt = String(completeSimple.mock.calls[1]![1].messages[1]!.content);
+    expect(retryPrompt).toContain('Output only the <summary>...</summary> block.');
+    expect(retryPrompt).not.toContain('In your <analysis>');
+  });
+
+  test('preserves literal <analysis> text inside a completed <summary>', async () => {
+    const completeSimple = jest
+      .fn<Promise<AssistantMessage>, Parameters<Models['completeSimple']>>()
+      .mockResolvedValueOnce({
+        ...emptyAssistantMessage(wire),
+        stopReason: 'stop',
+        content: [
+          {
+            type: 'text',
+            text: '<summary>Preserve literal <analysis> tags inside prompt docs.</summary>',
+          },
+        ],
+      });
+    const summary = await summarizePiCompaction(
+      [{ role: 'user', content: 'Keep format note', timestamp: 1 }],
+      { completeSimple },
+      wire,
+      { limits: preflight, sessionId: 'session', signal: new AbortController().signal },
+    );
+    expect(summary).toBe('Preserve literal <analysis> tags inside prompt docs.');
+  });
+
+  test('throws structured PiCompactionError when truncated compaction produces no summary after retry', async () => {
+    const completeSimple = jest
+      .fn<Promise<AssistantMessage>, Parameters<Models['completeSimple']>>()
+      .mockResolvedValue({
+        ...emptyAssistantMessage(wire),
+        stopReason: 'length',
+        content: [{ type: 'text', text: '<analysis>still no summary' }],
+      });
+    await expect(
+      summarizePiCompaction(
+        [{ role: 'user', content: 'Remember this', timestamp: 1 }],
+        { completeSimple },
+        wire,
+        { limits: preflight, sessionId: 'session', signal: new AbortController().signal },
+      ),
+    ).rejects.toMatchObject({
+      name: 'PiCompactionError',
+      runtimeError: {
+        code: 'output_length_limit',
+        origin: 'provider',
+        context: {
+          providerId: wire.provider,
+          modelId: wire.id,
+          finishReason: 'length',
+        },
+      },
+    });
+    expect(completeSimple).toHaveBeenCalledTimes(2);
   });
 
   test('records configuration failures that happen before resolving the provider transport', async () => {

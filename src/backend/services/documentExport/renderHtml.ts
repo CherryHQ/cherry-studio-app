@@ -6,6 +6,7 @@ import {
   DocumentExportError,
   DOCUMENT_EXPORT_IMAGE_MAX_HEIGHT,
   type DocumentExportIssue,
+  type ExportAvatar,
   type ExportBlock,
   type ExportDocument,
   type ExportPresentation,
@@ -15,6 +16,7 @@ import { validateExportSignature } from '@/shared/utils/exportSignature';
 
 import { DEFAULT_CONTENT_LABELS, exportFileType } from './contentPresentation';
 import { escapeHtml, safeExportUrl } from './normalizeDocument';
+import { renderCherryIpAvatarSvg } from './renderCherryIpAvatarSvg';
 import { renderHtmlStyles } from './renderHtmlStyles';
 import { configureExportTables } from './renderTables';
 import {
@@ -135,7 +137,25 @@ function createHtmlRenderer(inputDocument: ExportDocument, inputPresentation: Ex
       }
     }
   };
-  document.sections.forEach((section) => visitBlocks(section.blocks));
+  const firstAnswerIndex = document.sections.findIndex(
+    (section) => section.presentation === 'message',
+  );
+  const hasRenderedHeader = Boolean(card && document.header);
+  const visitAvatar = (avatar: ExportAvatar | undefined) => {
+    if (avatar && typeof avatar === 'object' && avatar.kind === 'image') {
+      const source = document.assets?.[avatar.assetId];
+      if (source) sources.set(`asset:${avatar.assetId}`, source);
+    }
+  };
+  if (hasRenderedHeader) visitAvatar(document.header?.avatar);
+  document.sections.forEach((section, index) => {
+    const hasRenderedHeading =
+      section.presentation === 'message' &&
+      Boolean(section.heading) &&
+      !(hasRenderedHeader && index === firstAnswerIndex);
+    if (hasRenderedHeading) visitAvatar(section.avatar);
+    visitBlocks(section.blocks);
+  });
   return { sources, render };
 
   function render(
@@ -190,9 +210,36 @@ function createHtmlRenderer(inputDocument: ExportDocument, inputPresentation: Ex
           }
         })
         .join('\n');
-    const firstAnswerIndex = document.sections.findIndex(
-      (section) => section.presentation === 'message',
-    );
+    const isDark = presentation.colorScheme === 'dark';
+    const avatarClasses = new Map<string, string>();
+    const avatarStyles: string[] = [];
+    const renderAvatar = (avatar: ExportAvatar | undefined): string => {
+      if (!avatar) return '';
+      if (typeof avatar === 'string') {
+        return `<span class="message-avatar" aria-hidden="true">${escapeHtml(avatar)}</span>`;
+      }
+      if (avatar.kind === 'cherry-ip') {
+        return `<span class="message-avatar message-avatar-vector" aria-hidden="true">${renderCherryIpAvatarSvg(avatar.outfit, avatar.color, isDark)}</span>`;
+      }
+      const key = `asset:${avatar.assetId}`;
+      let className = avatarClasses.get(key);
+      if (className === undefined) {
+        const data = embeddedImage(key);
+        if (data) {
+          className = `message-avatar-asset-${avatarStyles.length}`;
+          avatarStyles.push(`.${className}{background-image:url("${data}")}`);
+        } else {
+          className = '';
+        }
+        avatarClasses.set(key, className);
+      }
+      return className
+        ? `<span class="message-avatar message-avatar-image ${className}" aria-hidden="true"></span>`
+        : '';
+    };
+    const header = hasRenderedHeader
+      ? `<div class="share-card-meta">${renderAvatar(document.header!.avatar)}<span class="share-card-author">${escapeHtml(document.header!.title)}</span>${document.header!.date ? `<span class="share-card-date">${escapeHtml(document.header!.date)}</span>` : ''}</div>`
+      : '';
     const body = document.sections
       .map((section, index) => {
         const references = new Set(
@@ -225,7 +272,7 @@ function createHtmlRenderer(inputDocument: ExportDocument, inputPresentation: Ex
           !section.heading || (card && document.header && isFirstAnswer)
             ? ''
             : isMessage
-              ? `<h2 class="message-heading">${section.avatar ? `<span class="message-avatar" aria-hidden="true">${escapeHtml(section.avatar)}</span>` : ''}<span class="message-name">${escapeHtml(section.heading)}</span>${section.model ? `<span class="message-model">${escapeHtml(section.model)}</span>` : ''}</h2>`
+              ? `<h2 class="message-heading">${renderAvatar(section.avatar)}<span class="message-name">${escapeHtml(section.heading)}</span>${section.model ? `<span class="message-model">${escapeHtml(section.model)}</span>` : ''}</h2>`
               : `<h2 class="section-heading">${escapeHtml(section.heading)}</h2>`;
         return `<section class="${isMessage ? 'message-row' : 'document-section'}">${heading}<div class="message-content">${metadata}${renderBlocks(section.blocks, references)}</div></section>`;
       })
@@ -236,16 +283,13 @@ function createHtmlRenderer(inputDocument: ExportDocument, inputPresentation: Ex
       document.title && !isConversation
         ? `<h1 class="document-title">${escapeHtml(document.title)}</h1>`
         : '';
-    const header =
-      card && document.header
-        ? `<div class="share-card-meta">${document.header.avatar ? `<span class="message-avatar" aria-hidden="true">${escapeHtml(document.header.avatar)}</span>` : ''}<span class="share-card-author">${escapeHtml(document.header.title)}</span>${document.header.date ? `<span class="share-card-date">${escapeHtml(document.header.date)}</span>` : ''}</div>`
-        : '';
     const content = `<article class="document-content${isConversation ? ' conversation' : ''}"${presentation.imageFrame ? ` aria-label="${escapeHtml(presentation.imageFrame.label)}"` : ''}>${header}${title}${body}</article>`;
     const framedContent = card
       ? `<div class="share-card-body" data-share-card-max-height="${DOCUMENT_EXPORT_IMAGE_MAX_HEIGHT}" data-share-card-omission="${escapeHtml(presentation.imageFrame!.excerptLabel ?? '…')}">${content}</div>`
       : content;
     const footer = signature ? renderSignature(signature) : '';
-    const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>${escapeHtml(document.title ?? '')}</title><style>${renderHtmlStyles(presentation)}</style></head><body><main class="${isImage ? 'image-print' : 'html-document'}${card && !signature ? ' is-unbranded' : ''}">${framedContent}${footer}</main></body></html>`;
+    const avatarStyleBlock = avatarStyles.length ? `\n${avatarStyles.join('\n')}` : '';
+    const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>${escapeHtml(document.title ?? '')}</title><style>${renderHtmlStyles(presentation)}${avatarStyleBlock}</style></head><body><main class="${isImage ? 'image-print' : 'html-document'}${card && !signature ? ' is-unbranded' : ''}">${framedContent}${footer}</main></body></html>`;
     return { html, issues };
   }
 }
@@ -255,7 +299,7 @@ function renderSignature(signature: ExportSignature): string {
 }
 
 function isEmbeddedImage(value: string) {
-  return /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(value);
+  return /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value);
 }
 
 function validatePresentation(value: ExportPresentation) {
@@ -268,6 +312,9 @@ function validatePresentation(value: ExportPresentation) {
     !Number.isFinite(value.width) ||
     value.width < 280 ||
     value.width > 800 ||
+    (value.colorScheme !== undefined &&
+      value.colorScheme !== 'light' &&
+      value.colorScheme !== 'dark') ||
     ['base', 'sm', 'lg', 'xl'].some((key) => {
       const size = value.typography[key as keyof ExportPresentation['typography']];
       return (

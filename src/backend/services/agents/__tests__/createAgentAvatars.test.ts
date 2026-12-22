@@ -48,3 +48,31 @@ it('compensates a new image if another edit wins while it is being normalized', 
   expect(f.images.remove).toHaveBeenCalledTimes(1);
   expect(f.images.remove).toHaveBeenCalledWith('next.webp');
 });
+
+it('persists a Cherry IP preset tag and deletes the previous managed image file', async () => {
+  const f = fixture();
+  const updated = { ...current, avatar: 'cherry-ip:whale:cobalt', avatarUri: null };
+  f.agents.setAvatar.mockResolvedValue(updated);
+
+  const result = await f.avatars.setAvatar('agent', { preset: 'whale', color: 'cobalt' });
+
+  expect(f.images.create).not.toHaveBeenCalled();
+  expect(f.agents.setAvatar).toHaveBeenCalledWith('agent', 'cherry-ip:whale:cobalt', {});
+  expect(f.images.remove).toHaveBeenCalledWith('previous.webp');
+  expect(result.avatar).toBe('cherry-ip:whale:cobalt');
+  expect(result.avatarUri).toBeNull();
+});
+
+it('persists an emoji avatar and deletes the previous managed image file', async () => {
+  const f = fixture();
+  const updated = { ...current, avatar: '🚀', avatarUri: null };
+  f.agents.setAvatar.mockResolvedValue(updated);
+
+  const result = await f.avatars.setAvatar('agent', { emoji: '🚀' });
+
+  expect(f.images.create).not.toHaveBeenCalled();
+  expect(f.agents.setAvatar).toHaveBeenCalledWith('agent', '🚀', {});
+  expect(f.images.remove).toHaveBeenCalledWith('previous.webp');
+  expect(result.avatar).toBe('🚀');
+  expect(result.avatarUri).toBeNull();
+});

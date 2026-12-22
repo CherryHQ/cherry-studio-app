@@ -1,4 +1,3 @@
-export { useProviderApiServiceQueries } from './hooks/useProviderApiServiceQueries';
 export { useProviderApiServiceSheetClose } from './hooks/useProviderApiServiceSheetClose';
 export { normalizeApiKeyEntries } from './utils/providerApiServiceApiKeys';
 export { getEffectiveAuthConfig, shouldShowApiKeys } from './utils/providerApiServiceAuth';

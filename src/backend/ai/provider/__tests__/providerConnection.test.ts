@@ -66,6 +66,65 @@ describe('resolveProviderConnection', () => {
       endpointType: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
     });
   });
+
+  it('adds X-Pplx-Integration when the resolved endpoint targets api.perplexity.ai', () => {
+    const provider = createProvider();
+    provider.endpointConfigs = {
+      [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]: {
+        adapterFamily: 'openai-compatible',
+        baseUrl: 'https://api.perplexity.ai',
+      },
+    };
+    const model = {
+      ...createModel(),
+      endpointTypes: [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS],
+    };
+
+    expect(resolveProviderConnection(provider, model).headers['X-Pplx-Integration']).toBe(
+      'cherry-studio-app',
+    );
+  });
+
+  it('does not add X-Pplx-Integration when the resolved endpoint uses a custom proxy host', () => {
+    const provider = createProvider();
+    provider.endpointConfigs = {
+      [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]: {
+        adapterFamily: 'openai-compatible',
+        baseUrl: 'https://proxy.example.com/v1',
+      },
+    };
+    const model = {
+      ...createModel(),
+      endpointTypes: [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS],
+    };
+
+    expect(
+      resolveProviderConnection(provider, model).headers['X-Pplx-Integration'],
+    ).toBeUndefined();
+  });
+
+  it('preserves user-supplied X-Pplx-Integration headers case-insensitively', () => {
+    const provider = createProvider();
+    provider.endpointConfigs = {
+      [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]: {
+        adapterFamily: 'openai-compatible',
+        baseUrl: 'https://api.perplexity.ai',
+      },
+    };
+    provider.settings = {
+      extraHeaders: {
+        'x-pplx-integration': 'custom-client',
+      },
+    };
+    const model = {
+      ...createModel(),
+      endpointTypes: [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS],
+    };
+
+    const { headers } = resolveProviderConnection(provider, model);
+    expect(headers['x-pplx-integration']).toBe('custom-client');
+    expect(headers['X-Pplx-Integration']).toBeUndefined();
+  });
 });
 
 describe('resolveProviderServiceUrl', () => {

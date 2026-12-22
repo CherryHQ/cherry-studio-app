@@ -1,4 +1,3 @@
-import { createScheduledFlush, type ScheduledFlush } from '@/frontend/utils/scheduling';
 import type {
   AgentApprovalView,
   AgentEditUserMessageInput,
@@ -18,6 +17,11 @@ import type {
   AgentTurnView,
 } from '@/shared/contracts/agent';
 import { AgentProtocolError } from '@/shared/contracts/agent';
+import {
+  createScheduledFlush,
+  getStreamingTextIntervalMs,
+  type ScheduledFlush,
+} from '@/shared/utils/scheduling';
 
 import { ToolInputPreviewStore } from './ToolInputPreviewStore';
 
@@ -72,12 +76,6 @@ type SessionEntry = {
   /** The submission or retry awaiting admission; stopping it has no turn id to name. */
   submission?: { isCancelled: boolean };
 };
-
-// Like Desktop's streaming overlay, space out full-message render commits as
-// content grows. Deltas remain lossless; terminal events still flush immediately.
-const MIN_LIVE_MESSAGE_FLUSH_INTERVAL_MS = 100;
-const MAX_LIVE_MESSAGE_FLUSH_INTERVAL_MS = 3000;
-const LIVE_MESSAGE_CHARS_PER_MS = 150;
 
 const TERMINAL_TURN_STATUSES = new Set<AgentTurnView['status']>([
   'completed',
@@ -635,7 +633,7 @@ export class AgentSessionChatClient {
 
   private stopObservation(entry: SessionEntry): void {
     entry.generation += 1;
-    this.cancelLiveMessagesFlush(entry);
+    entry.liveMessagesFlush.cancel();
     entry.pendingTextDeltas.clear();
     entry.observation?.unsubscribe();
     entry.observation = undefined;
@@ -795,7 +793,7 @@ export class AgentSessionChatClient {
         return;
       }
       case 'message.created':
-        entry.liveMessages.set(event.message.id, event.message);
+        this.replaceLiveMessage(entry, event.message);
         this.installToolInputPreviews(event.message);
         this.commitLiveMessages(entry, {
           ...(event.message.id === entry.state.pendingRetryMessageId &&
@@ -822,10 +820,7 @@ export class AgentSessionChatClient {
           return;
         }
         if (event.delta.op === 'text.append') {
-          if (!this.queueTextDelta(entry, event.messageId, event.delta)) {
-            return;
-          }
-          this.scheduleLiveMessagesFlush(entry);
+          this.queueTextDelta(entry, event.messageId, event.delta);
           return;
         }
 
@@ -851,10 +846,7 @@ export class AgentSessionChatClient {
       }
       case 'message.edited':
       case 'message.finalized': {
-        // Parallel answers keep streaming: drop only this message's unflushed text.
-        for (const [key, pending] of entry.pendingTextDeltas)
-          if (pending.messageId === event.message.id) entry.pendingTextDeltas.delete(key);
-        entry.liveMessages.set(event.message.id, event.message);
+        this.replaceLiveMessage(entry, event.message);
         this.toolInputPreviews.clearMessage(event.message.id);
         // Settled history omits a turn while any of its answers runs; only the last answer to
         // finish changes what it reads.
@@ -960,8 +952,13 @@ export class AgentSessionChatClient {
       .catch(() => undefined);
   }
 
-  private cancelLiveMessagesFlush(entry: SessionEntry): void {
-    entry.liveMessagesFlush.cancel();
+  private replaceLiveMessage(entry: SessionEntry, message: AgentMessageView): void {
+    // A full snapshot already contains this message's queued text, including
+    // when the Host re-emits message.created after the part list changes.
+    for (const [key, pending] of entry.pendingTextDeltas) {
+      if (pending.messageId === message.id) entry.pendingTextDeltas.delete(key);
+    }
+    entry.liveMessages.set(message.id, message);
   }
 
   private installToolInputPreviews(message: AgentMessageView): void {
@@ -977,7 +974,7 @@ export class AgentSessionChatClient {
     statePatch: Partial<AgentSessionChatState> = {},
   ): void {
     this.applyPendingTextDeltas(entry);
-    this.cancelLiveMessagesFlush(entry);
+    entry.liveMessagesFlush.markFlushed();
     this.updateState(entry, {
       ...entry.state,
       ...statePatch,
@@ -985,41 +982,16 @@ export class AgentSessionChatClient {
     });
   }
 
-  private scheduleLiveMessagesFlush(entry: SessionEntry): void {
-    if (entry.liveMessagesFlush.isScheduled()) {
-      return;
-    }
-    let chars = 0;
-    for (const message of entry.liveMessages.values()) {
-      if (isTerminalMessage(message)) continue;
-      for (const part of message.parts) {
-        if (part.type === 'text' || part.type === 'reasoning') chars += part.text.length;
-      }
-    }
-    for (const pending of entry.pendingTextDeltas.values()) {
-      for (const chunk of pending.chunks) chars += chunk.length;
-    }
-    const interval = Math.min(
-      MAX_LIVE_MESSAGE_FLUSH_INTERVAL_MS,
-      Math.max(MIN_LIVE_MESSAGE_FLUSH_INTERVAL_MS, chars / LIVE_MESSAGE_CHARS_PER_MS),
-    );
-    // Do not move an already scheduled deadline when more deltas arrive: a busy
-    // stream must keep becoming visible instead of indefinitely debouncing.
-    entry.liveMessagesFlush.schedule(interval);
-  }
-
   private queueTextDelta(
     entry: SessionEntry,
     messageId: string,
     delta: Extract<AgentMessageDelta, { op: 'text.append' }>,
-  ): boolean {
-    if (delta.text.length === 0) return false;
+  ): void {
+    if (delta.text.length === 0) return;
 
     const message = entry.liveMessages.get(messageId);
-    const target = message?.parts.find(
-      (part) => part.id === delta.partId && (part.type === 'text' || part.type === 'reasoning'),
-    );
-    if (!target) return false;
+    const target = message?.parts.find((part) => part.id === delta.partId);
+    if (!target || (target.type !== 'text' && target.type !== 'reasoning')) return;
 
     const key = `${messageId}\u0000${delta.partId}`;
     const pending = entry.pendingTextDeltas.get(key);
@@ -1031,8 +1003,8 @@ export class AgentSessionChatClient {
         messageId,
         partId: delta.partId,
       });
+      entry.liveMessagesFlush.schedule(getStreamingTextIntervalMs(target.text.length));
     }
-    return true;
   }
 
   private applyPendingTextDeltas(entry: SessionEntry): void {

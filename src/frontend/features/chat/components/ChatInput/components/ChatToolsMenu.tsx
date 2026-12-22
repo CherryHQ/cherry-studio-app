@@ -1,5 +1,4 @@
 import CameraIcon from '@cherrystudio/app-icons/icons/camera';
-import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import FileTextIcon from '@cherrystudio/app-icons/icons/file-text';
 import ImagesIcon from '@cherrystudio/app-icons/icons/images';
 import PlusIcon from '@cherrystudio/app-icons/icons/plus';
@@ -9,12 +8,16 @@ import {
   ImageEditor,
   type ImageEdit,
   useToast,
+  ActionList,
+  Glyph,
 } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useIsFocused } from 'expo-router';
-import { type ReactNode, type RefObject, useCallback, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, View, type ViewInstance } from 'react-native';
+import { type ViewInstance } from 'react-native';
 
+import { FeatureGuideTarget, useRecordGuideAction } from '@/frontend/appShell/featureGuide';
 import {
   useComposerActions,
   useComposerDocumentPicker,
@@ -70,6 +73,7 @@ export function ChatToolsMenu<TPanel extends string = never>({
 }) {
   const { t } = useTranslation();
   const { toast } = useToast();
+  const recordGuideAction = useRecordGuideAction();
   const focused = useIsFocused();
   const { inputRef } = useComposerMeta();
   const { runInputReplacement } = useComposerPresentationActions();
@@ -183,6 +187,7 @@ export function ChatToolsMenu<TPanel extends string = never>({
   }
 
   function openMenu() {
+    recordGuideAction('composer.plus_opened');
     const surfaces = closingSurfaces.current;
     if (surfaces.size > 0) return;
     void runInputReplacement(() => {
@@ -211,16 +216,18 @@ export function ChatToolsMenu<TPanel extends string = never>({
 
   return (
     <>
-      <View className="shrink-0" collapsable={false} ref={triggerRef}>
-        <Composer.Action
-          accessibilityLabel={t('chat.media.attach')}
-          disabled={!enabled}
-          onPress={openMenu}
-          testID="composer-menu"
-        >
-          <PlusIcon className="size-4.5 text-foreground" />
-        </Composer.Action>
-      </View>
+      <FeatureGuideTarget targetId="chat.composer_plus">
+        <ContentStack size="fixed" collapsable={false} ref={triggerRef}>
+          <Composer.Action
+            accessibilityLabel={t('chat.media.attach')}
+            disabled={!enabled}
+            onPress={openMenu}
+            testID="composer-menu"
+          >
+            <Glyph icon={PlusIcon} size="navigation" />
+          </Composer.Action>
+        </ContentStack>
+      </FeatureGuideTarget>
       <BottomSheet
         active={activePanel === null}
         onClose={() => closeMenu()}
@@ -232,36 +239,36 @@ export function ChatToolsMenu<TPanel extends string = never>({
         title={t('chat.media.attach')}
         testID="chat-tools-sheet"
       >
-        <View className="gap-5 px-6 pt-1 pb-3">
+        <ActionList>
           {media !== 'none' ? (
-            <View className="flex-row gap-3">
-              <MediaTile
+            <ActionList.Tiles>
+              <ActionList.Tile
                 disabled={mediaDisabled}
-                icon={<CameraIcon className="size-6 text-foreground" />}
+                icon={<Glyph icon={CameraIcon} size="action" />}
                 label={t('chat.media.camera')}
                 onPress={() => openMedia(captureForCrop)}
               />
-              <MediaTile
+              <ActionList.Tile
                 disabled={mediaDisabled}
-                icon={<ImagesIcon className="size-6 text-foreground" />}
+                icon={<Glyph icon={ImagesIcon} size="action" />}
                 label={t('chat.media.photos')}
                 onPress={() => openMedia(openPhotoLibrary)}
               />
               {media === 'all' ? (
-                <MediaTile
+                <ActionList.Tile
                   disabled={mediaDisabled}
-                  icon={<FileTextIcon className="size-6 text-foreground" />}
+                  icon={<Glyph icon={FileTextIcon} size="action" />}
                   label={t('chat.media.file')}
                   onPress={() => setActivePanel({ kind: 'files' })}
                   ref={fileRef}
                 />
               ) : null}
-            </View>
+            </ActionList.Tiles>
           ) : null}
           {sheetMounted && renderRows ? (
             <ChatToolsMenuRowsSlot controller={controller} render={renderRows} />
           ) : null}
-        </View>
+        </ActionList>
       </BottomSheet>
       {cameraShot ? (
         <BottomSheet
@@ -317,7 +324,7 @@ function ChatToolsMenuRowsSlot<TPanel extends string>({
   render: (controller: ChatToolsMenuController<TPanel>) => ReactNode;
 }) {
   const rows = render(controller);
-  return rows ? <View>{rows}</View> : null;
+  return rows ? <ContentStack>{rows}</ContentStack> : null;
 }
 
 function ChatToolsMenuPanelsSlot<TPanel extends string>({
@@ -328,95 +335,4 @@ function ChatToolsMenuPanelsSlot<TPanel extends string>({
   render: (controller: ChatToolsMenuController<TPanel>) => ReactNode;
 }) {
   return render(controller);
-}
-
-function MediaTile({
-  disabled = false,
-  icon,
-  label,
-  onPress,
-  ref,
-}: {
-  disabled?: boolean;
-  icon: ReactNode;
-  label: string;
-  onPress: () => void;
-  ref?: RefObject<ViewInstance | null>;
-}) {
-  return (
-    <Pressable
-      accessibilityLabel={label}
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      className="min-h-20 min-w-0 flex-1 items-center justify-center gap-3 rounded-2xl bg-secondary px-2 py-4 active:opacity-60 disabled:opacity-40"
-      disabled={disabled}
-      onPress={onPress}
-      ref={ref}
-    >
-      {icon}
-      <Text className="text-center text-sm text-foreground">{label}</Text>
-    </Pressable>
-  );
-}
-
-/** Shared row for the `+` tools sheet, supporting interactive navigation or read-only metadata. */
-export function ChatToolsMenuRow({
-  icon,
-  label,
-  onPress,
-  ref,
-  testID,
-  value,
-}: {
-  icon: ReactNode;
-  label: string;
-  onPress?: () => void;
-  ref?: RefObject<ViewInstance | null>;
-  testID?: string;
-  value?: string;
-}) {
-  const content = (
-    <>
-      <View className="shrink-0">{icon}</View>
-      <Text className="min-w-0 flex-1 text-base text-foreground" numberOfLines={1}>
-        {label}
-      </Text>
-      {value ? (
-        <Text
-          className="min-w-0 max-w-40 shrink text-sm text-muted-foreground"
-          ellipsizeMode="middle"
-          numberOfLines={1}
-        >
-          {value}
-        </Text>
-      ) : null}
-      {onPress ? <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" /> : null}
-    </>
-  );
-
-  if (!onPress) {
-    return (
-      <View
-        accessible
-        accessibilityLabel={value ? `${label}, ${value}` : label}
-        className="min-h-14 flex-row items-center gap-3 rounded-xl py-2"
-        ref={ref}
-        testID={testID}
-      >
-        {content}
-      </View>
-    );
-  }
-
-  return (
-    <Pressable
-      accessibilityRole="button"
-      className="min-h-14 flex-row items-center gap-3 rounded-xl py-2 active:opacity-60"
-      onPress={onPress}
-      ref={ref}
-      testID={testID}
-    >
-      {content}
-    </Pressable>
-  );
 }

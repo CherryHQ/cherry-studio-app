@@ -1,5 +1,6 @@
+import type { CherryIpState } from '@cherrystudio/cherry-avatar';
 import { useLocalSearchParams } from 'expo-router';
-import { type RefObject, useState } from 'react';
+import { type RefObject, useCallback, useState } from 'react';
 import { Keyboard, type ViewInstance } from 'react-native';
 
 import {
@@ -16,11 +17,13 @@ import { MainHeaderView } from './MainHeaderView/MainHeaderView';
 import { UnifiedAgentPicker } from './UnifiedAgentPicker';
 
 export function MainHeader({
+  agentActivity,
   blurTarget,
   hidden,
   actions,
   selection,
 }: {
+  agentActivity?: CherryIpState;
   blurTarget: RefObject<ViewInstance | null>;
   hidden?: boolean;
   actions?: readonly HeaderToolbarAction[];
@@ -33,27 +36,27 @@ export function MainHeader({
   const showAgentSwitch = layout?.shellMode === 'wide-rail';
   const [picker, setPicker] = useState<'open' | 'closing' | 'closed'>('closed');
   const [editingAgentId, setEditingAgentId] = useState<string>();
+  const agentId = agent?.id;
+  const handleAgentPress = useCallback(() => {
+    Keyboard.dismiss();
+    setEditingAgentId(agentId);
+  }, [agentId]);
+  const handleAgentSwitch = useCallback(() => {
+    Keyboard.dismiss();
+    setPicker('open');
+  }, []);
   return (
     <>
       <MainHeaderView
         agent={agent}
+        agentActivity={agentActivity}
         blurTarget={blurTarget}
         hidden={hidden}
         actions={actions}
         selection={selection}
         onNewChat={openNewSession}
-        onAgentPress={() => {
-          Keyboard.dismiss();
-          setEditingAgentId(agent?.id);
-        }}
-        onAgentSwitch={
-          showAgentSwitch
-            ? () => {
-                Keyboard.dismiss();
-                setPicker('open');
-              }
-            : undefined
-        }
+        onAgentPress={handleAgentPress}
+        onAgentSwitch={showAgentSwitch ? handleAgentSwitch : undefined}
       />
       {picker !== 'closed' ? (
         <UnifiedAgentPicker

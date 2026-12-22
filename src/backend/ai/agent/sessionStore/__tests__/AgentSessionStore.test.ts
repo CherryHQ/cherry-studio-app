@@ -201,6 +201,128 @@ describe('SqliteAgentSessionStore conformance', () => {
     }
   });
 
+  test('migrates legacy Pi artifact logical IDs on incremental recovery without relaxing overlap checks', async () => {
+    const session = await harness.createEmptySession({ agentId });
+    const { turnId, assistantMessage } = await store.reserveSubmission({
+      ...messageIds(),
+      ...RESERVATION_FACTS,
+      sessionId: session.id,
+      userParts: [{ id: 'u1', type: 'text', state: 'done', text: 'Run script' }],
+    });
+    const partRows = harness.raw.prepare(
+      'SELECT id, seq FROM agent_session_message_part WHERE message_id = ? ORDER BY seq',
+    );
+    const toolPart: AgentMessagePart = {
+      id: 'pi:2:block:0',
+      type: 'dynamic-tool',
+      toolCallId: 'call-codemode',
+      toolRef: { source: 'builtin', capabilityId: 'run_js' },
+      toolName: 'codemode',
+      title: 'Run JS',
+      state: 'output-available',
+      input: { code: 'return 1;' },
+      output: { value: { output: 'ok' }, artifacts: [] },
+    };
+    const legacyArtifact = {
+      id: 'pi:5:artifact:file-1',
+      type: 'file',
+      fileEntryId: 'file-1',
+      mediaType: 'text/csv',
+      filename: 'draft.csv',
+      purpose: 'artifact',
+    } as const;
+
+    // Simulate an in-flight v0.7.1 save that persisted the artifact under the tool result entry ID.
+    await store.saveCompletedMessageParts({
+      sessionId: session.id,
+      messageId: assistantMessage.id,
+      turnId,
+      entries: [
+        { seq: 0, part: toolPart },
+        { seq: 1, part: legacyArtifact },
+      ],
+      updatedAt: 10,
+    });
+    const beforeRows = partRows.all(assistantMessage.id) as { id: string; seq: number }[];
+    expect(beforeRows).toHaveLength(2);
+
+    // After upgrade, incremental recovery projects the same artifact under the earlier receipt ID.
+    const receiptArtifact = {
+      ...legacyArtifact,
+      id: 'pi:3:artifact:file-1',
+      filename: 'report.csv',
+    } as const;
+    const mcpPart: AgentMessagePart = {
+      ...toolPart,
+      id: 'pi:4:mcp-result',
+      toolCallId: 'call-mcp-1',
+      parentToolCallId: 'call-codemode',
+    };
+    await store.saveCompletedMessageParts({
+      sessionId: session.id,
+      messageId: assistantMessage.id,
+      turnId,
+      entries: [
+        { seq: 0, part: toolPart },
+        { seq: 1, part: receiptArtifact },
+        { seq: 2, part: mcpPart },
+      ],
+      updatedAt: 20,
+    });
+    const afterRecoveryRows = partRows.all(assistantMessage.id) as { id: string; seq: number }[];
+    expect(afterRecoveryRows.slice(0, 2)).toEqual(beforeRows);
+    expect(afterRecoveryRows).toHaveLength(3);
+    expect((await store.getMessage(session.id, assistantMessage.id))?.parts).toEqual([
+      toolPart,
+      receiptArtifact,
+      mcpPart,
+    ]);
+
+    // Ambiguous duplicate legacy rows for the same managed file must still fail overlap checks.
+    const duplicateA = {
+      id: 'pi:6:artifact:file-dup',
+      type: 'file',
+      fileEntryId: 'file-dup',
+      mediaType: 'text/plain',
+      filename: 'dup.txt',
+      purpose: 'artifact',
+    } as const;
+    const duplicateB = { ...duplicateA, id: 'pi:7:artifact:file-dup' } as const;
+    await store.saveCompletedMessageParts({
+      sessionId: session.id,
+      messageId: assistantMessage.id,
+      turnId,
+      entries: [
+        { seq: 3, part: duplicateA },
+        { seq: 4, part: duplicateB },
+      ],
+      updatedAt: 30,
+    });
+    await expect(
+      store.saveCompletedMessageParts({
+        sessionId: session.id,
+        messageId: assistantMessage.id,
+        turnId,
+        entries: [{ seq: 3, part: { ...duplicateA, id: 'pi:8:artifact:file-dup' } }],
+        updatedAt: 40,
+      }),
+    ).rejects.toThrow('Incremental write overlaps an untouched part');
+
+    // Final settlement still replaces cleanly and preserves the migrated artifact row ID.
+    await store.finalizeAssistantMessage({
+      assistantMessageId: assistantMessage.id,
+      turnId,
+      status: 'success',
+      parts: [toolPart, receiptArtifact, mcpPart],
+      usage: null,
+      error: null,
+      contextCheckpoint: null,
+      runtimeStats: { runtimeTiming: terminalTiming(Date.now() + 100) },
+    });
+    const finalRows = partRows.all(assistantMessage.id) as { id: string; seq: number }[];
+    expect(finalRows.map((row) => row.id)).toEqual(afterRecoveryRows.map((row) => row.id));
+  });
+
   test.each(['success', 'error', 'cancelled', 'interrupted'] as const)(
     'ignores a late completed-part write for a %s assistant',
     async (status) => {
@@ -1042,6 +1164,34 @@ describe('SqliteAgentSessionStore conformance', () => {
     const transcript = await store.listMessages(session.id);
     expect(transcript[1]).toEqual(finalized);
     expect(await store.getLatestContextCheckpoint(session.id)).toBeNull();
+
+    // Explicit opt-in persists a bounded checkpoint atomically alongside a non-success status.
+    const cancelled = await store.reserveSubmission({
+      ...messageIds(),
+      ...RESERVATION_FACTS,
+      sessionId: session.id,
+      userParts: [{ id: 'input-1', type: 'text', text: 'Follow-up', state: 'done' }],
+    });
+    const atomicCheckpoint = {
+      version: 1 as const,
+      anchorTurnId: cancelled.turnId,
+      payload: { compacted: true },
+    };
+    await store.finalizeAssistantMessage({
+      assistantMessageId: cancelled.assistantMessage.id,
+      turnId: cancelled.turnId,
+      status: 'cancelled',
+      parts: [],
+      usage: null,
+      error: null,
+      contextCheckpoint: atomicCheckpoint,
+      persistNonSuccessCheckpoint: true,
+      runtimeStats: { runtimeTiming: terminalTiming() },
+    });
+    expect(await store.getLatestContextCheckpoint(session.id)).toEqual({
+      assistantMessageId: cancelled.assistantMessage.id,
+      checkpoint: atomicCheckpoint,
+    });
     await expect(
       store.finalizeAssistantMessage({
         assistantMessageId: 'missing',
@@ -2730,7 +2880,11 @@ describe('SqliteAgentSessionStore database guarantees', () => {
       await store.autoRenameSession(session.id, '', 'Background title');
       expect(notices).toEqual([
         {
-          paths: ['/agent-sessions', `/agent-sessions/${session.id}`],
+          paths: [
+            '/agent-sessions',
+            `/agent-sessions/${session.id}`,
+            `/agents/${agentId}/sessions`,
+          ],
           inTransaction: false,
           row: { name: 'Background title' },
         },
@@ -2779,7 +2933,11 @@ describe('SqliteAgentSessionStore database guarantees', () => {
       await store.finalizeAssistantMessage(finalization);
       expect(notices).toEqual([
         {
-          paths: ['/agent-sessions', `/agent-sessions/${session.id}`],
+          paths: [
+            '/agent-sessions',
+            `/agent-sessions/${session.id}`,
+            `/agents/${agentId}/sessions`,
+          ],
           inTransaction: false,
           row: { last_activity_at: completedAt },
         },
@@ -3068,7 +3226,12 @@ describe('SqliteAgentSessionStore database guarantees', () => {
       if (result.status !== 'forked') throw new Error('expected fork');
       expect(notices).toEqual([
         {
-          paths: ['/agent-sessions', `/agent-sessions/${result.session.id}`],
+          paths: [
+            '/agent-sessions',
+            `/agent-sessions/${result.session.id}`,
+            `/agent-sessions/${source.id}`,
+            `/agents/${result.session.agentId}/sessions`,
+          ],
           inTransaction: false,
           rows: [
             {
@@ -3887,5 +4050,164 @@ describe('SqliteAgentSessionStore message tree', () => {
         signal: aborted.signal,
       }),
     ).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  test('subagents.findStart restores normalized delegation policy from settled receipt and fails closed without it', async () => {
+    const childId = uuidv7();
+    const callId = 'call-subagent-1';
+    const turn = await store.reserveSubmission({
+      sessionId,
+      userMessageId: uuidv7(),
+      assistantMessageId: uuidv7(),
+      userParts: [{ id: uuidv7(), type: 'text', text: 'Delegate inspection', state: 'done' }],
+      ...RESERVATION_FACTS,
+    });
+    await store.finalizeAssistantMessage({
+      assistantMessageId: turn.assistantMessage.id,
+      turnId: turn.turnId,
+      status: 'success',
+      parts: [
+        {
+          id: uuidv7(),
+          type: 'dynamic-tool',
+          toolCallId: callId,
+          toolName: 'subagent',
+          title: 'Inspect report',
+          toolRef: { source: 'meta', name: 'subagent' },
+          state: 'output-available',
+          // Raw model input may hold stringified booleans coerced by Pi before execution.
+          input: {
+            description: 'Inspect report',
+            prompt: 'Inspect report',
+            fork: 'true',
+            read_only: 'true',
+            file_entry_ids: [INPUT_FILE_ID],
+            tools: ['inspect_office_file', 'read_office_content'],
+          },
+          output: {
+            value: {
+              id: childId,
+              report: 'ok',
+              delegation: {
+                fork: true,
+                readOnly: true,
+                fileEntryIds: [INPUT_FILE_ID],
+                primedTools: ['inspect_office_file', 'read_office_content'],
+                inheritedFileEntryIds: [ARTIFACT_FILE_ID],
+                inheritedSkillIds: ['skill-1'],
+                inheritedWorkflowIds: ['plugin:feishu-1'],
+              },
+            },
+            artifacts: [],
+          },
+        },
+      ],
+      usage: null,
+      error: null,
+      contextCheckpoint: null,
+      runtimeStats: { runtimeTiming: terminalTiming() },
+    });
+    await store.subagents!.create({
+      id: childId,
+      parentId: sessionId,
+      originId: turn.assistantMessage.id,
+      callId,
+      description: 'Inspect report',
+      modelId: MODEL_ID,
+      fork: true,
+      readOnly: true,
+      fileEntryIds: [INPUT_FILE_ID],
+      primedTools: ['inspect_office_file', 'read_office_content'],
+      inheritedFileEntryIds: [ARTIFACT_FILE_ID],
+      inheritedSkillIds: ['skill-1'],
+      inheritedWorkflowIds: ['plugin:feishu-1'],
+      runs: [
+        {
+          originId: turn.assistantMessage.id,
+          callId,
+          prompt: 'Inspect report',
+          workspaceFolderId: null,
+          userId: uuidv7(),
+          answerId: uuidv7(),
+          state: 'queued',
+        },
+      ],
+    });
+
+    const found = await store.subagents!.findStart(sessionId, childId, turn.assistantMessage.id);
+    expect(found).toEqual({
+      originId: turn.assistantMessage.id,
+      callId,
+      fork: true,
+      readOnly: true,
+      fileEntryIds: [INPUT_FILE_ID],
+      primedTools: ['inspect_office_file', 'read_office_content'],
+      inheritedFileEntryIds: [ARTIFACT_FILE_ID],
+      inheritedSkillIds: ['skill-1'],
+      inheritedWorkflowIds: ['plugin:feishu-1'],
+    });
+
+    // Missing canonical delegation record must fail closed rather than silently loosening read_only.
+    const unverifiedChildId = uuidv7();
+    const unverifiedCallId = 'call-subagent-missing-policy';
+    const turn2 = await store.reserveSubmission({
+      sessionId,
+      parentMessageId: turn.assistantMessage.id,
+      userMessageId: uuidv7(),
+      assistantMessageId: uuidv7(),
+      userParts: [{ id: uuidv7(), type: 'text', text: 'Legacy call', state: 'done' }],
+      ...RESERVATION_FACTS,
+    });
+    await store.finalizeAssistantMessage({
+      assistantMessageId: turn2.assistantMessage.id,
+      turnId: turn2.turnId,
+      status: 'success',
+      parts: [
+        {
+          id: uuidv7(),
+          type: 'dynamic-tool',
+          toolCallId: unverifiedCallId,
+          toolName: 'subagent',
+          title: 'Missing policy',
+          toolRef: { source: 'meta', name: 'subagent' },
+          state: 'output-available',
+          input: { description: 'Missing policy', prompt: 'Missing', read_only: true },
+          output: { value: { id: unverifiedChildId, report: 'ok' }, artifacts: [] },
+        },
+      ],
+      usage: null,
+      error: null,
+      contextCheckpoint: null,
+      runtimeStats: { runtimeTiming: terminalTiming() },
+    });
+    await store.subagents!.create({
+      id: unverifiedChildId,
+      parentId: sessionId,
+      originId: turn2.assistantMessage.id,
+      callId: unverifiedCallId,
+      description: 'Missing policy',
+      modelId: MODEL_ID,
+      fork: false,
+      readOnly: true,
+      fileEntryIds: [],
+      primedTools: [],
+      inheritedFileEntryIds: [],
+      inheritedSkillIds: [],
+      inheritedWorkflowIds: [],
+      runs: [
+        {
+          originId: turn2.assistantMessage.id,
+          callId: unverifiedCallId,
+          prompt: 'Missing',
+          workspaceFolderId: null,
+          userId: uuidv7(),
+          answerId: uuidv7(),
+          state: 'queued',
+        },
+      ],
+    });
+    expect(
+      await store.subagents!.findStart(sessionId, unverifiedChildId, turn2.assistantMessage.id),
+    ).toBeUndefined();
   });
 });

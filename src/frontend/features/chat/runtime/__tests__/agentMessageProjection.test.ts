@@ -1,7 +1,11 @@
 import {
   deriveToolGroupSummary,
+  incompleteSubagentState,
+  isSubagentToolPart,
+  subagentProgress,
   type ToolMessagePart,
 } from '@/frontend/components/Message/parts/tools/toolPartState';
+import { summarizeSubagents } from '@/frontend/components/Subagent/subagentStatus';
 import {
   AgentMessageViewSchema,
   AgentToolResultSchema,
@@ -37,6 +41,101 @@ function message(id: string, overrides: Partial<AgentMessageView> = {}): AgentMe
 }
 
 describe('agentMessageProjection', () => {
+  test('only local subagents use the task disclosure and unwrap the final report', () => {
+    const value = { report: 'Findings', totalTokens: 54 };
+    const item = toAgentMessageListItem(
+      message('delegation', {
+        parts: [
+          {
+            id: 'task',
+            type: 'dynamic-tool',
+            toolCallId: 'task-1',
+            toolRef: { source: 'meta', name: 'subagent' },
+            toolName: 'subagent',
+            title: 'subagent',
+            state: 'output-available',
+            input: { description: 'Review', prompt: 'Review these notes.' },
+            output: { value, artifacts: [] },
+          },
+        ],
+      }),
+    );
+    const task = item?.data.parts?.[0] as ToolMessagePart;
+    expect(isSubagentToolPart(task)).toBe(true);
+    expect(task.output).toEqual(value);
+    expect(incompleteSubagentState(task)).toBeUndefined();
+    expect(isSubagentToolPart({ ...task, toolRef: undefined })).toBe(false);
+    expect(
+      isSubagentToolPart({
+        ...task,
+        toolRef: { source: 'mcp', serverId: 's', rawToolName: 'subagent' },
+      }),
+    ).toBe(false);
+  });
+
+  function copiedReceipt(
+    state: string,
+    { id, retryId, deferred = false }: { id?: string; retryId?: string; deferred?: boolean } = {},
+  ) {
+    const name = retryId ? 'retry_subagent' : 'subagent';
+    const toolCallId = name + (id ?? retryId ?? '');
+    const ref = {
+      sessionId: 'session-1',
+      messageId: 'copied',
+      partId: 'task',
+      toolCallId,
+      byteLength: 40000,
+    };
+    const value: Record<string, string> = { state };
+    if (id) value.id = id;
+    const item = toAgentMessageListItem(
+      message('copied', {
+        parts: [
+          {
+            id: 'task',
+            type: 'dynamic-tool',
+            toolCallId,
+            toolRef: { source: 'meta', name },
+            toolName: name,
+            title: name,
+            state: 'output-available',
+            input: retryId ? { id: retryId } : { description: 'Review' },
+            output: deferred
+              ? { $deferredToolResult: ref, artifacts: [], summary: value }
+              : { value, artifacts: [] },
+          },
+        ],
+      }),
+    );
+    return item?.data.parts?.[0] as ToolMessagePart;
+  }
+
+  test.each(['stopped', 'failed', 'interrupted'])(
+    'a copied tool receipt preserves a %s outcome without the private transcript',
+    (state) => {
+      expect(incompleteSubagentState(copiedReceipt(state))).toBe(state);
+    },
+  );
+
+  test('copied progress uses the latest outcome for each task, including large reports', () => {
+    const first = copiedReceipt('failed', { id: 'a' });
+    const retried = copiedReceipt('completed', { id: 'a', retryId: 'a' });
+    const other = copiedReceipt('interrupted', { id: 'b' });
+    const large = copiedReceipt('failed', { id: 'a', deferred: true });
+    const legacyRetry = copiedReceipt('completed', { retryId: 'a', deferred: true });
+    const progress = (...calls: ToolMessagePart[]) =>
+      summarizeSubagents([], 'copied', calls.map(subagentProgress));
+    expect(progress(first, retried)).toMatchObject({ completed: 1, total: 1, incomplete: false });
+    expect(progress(first, other, retried)).toMatchObject({
+      completed: 1,
+      total: 2,
+      incomplete: true,
+    });
+    expect(progress(retried, first).incomplete).toBe(true);
+    expect(progress(large, legacyRetry).incomplete).toBe(false);
+    expect(progress(copiedReceipt('failed'), retried).incomplete).toBe(true);
+  });
+
   test('parses the web tool envelope once when projecting the tool and its links', () => {
     const output = {
       artifacts: [],

@@ -1,10 +1,14 @@
-import { and, eq, type SQL, sql } from 'drizzle-orm';
+import { and, eq, isNull, type SQL, sql } from 'drizzle-orm';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { application } from '@/backend/core/application/Application';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import { readSqliteRows } from '@/backend/data/db/readSqliteRows';
-import { agentSessionMessagePartTable, agentSessionMessageTable } from '@/backend/data/db/schemas';
+import {
+  agentSessionMessagePartTable,
+  agentSessionMessageTable,
+  agentSessionTable,
+} from '@/backend/data/db/schemas';
 import {
   type AgentMessageSibling,
   type AgentMessageView,
@@ -83,6 +87,7 @@ type TranscriptSqlRow = {
   rowForkBoundaryMessageId: string | null;
   rowActiveNodeId: string | null;
   assistantName: string | null;
+  assistantAvatar: string | null;
 } & NullableColumns<AgentMessageViewSqlRow>;
 
 function sqlList(values: readonly string[]): SQL {
@@ -133,8 +138,10 @@ export class AgentSessionMessageService {
           status: agentSessionMessageTable.status,
         })
         .from(agentSessionMessageTable)
+        .innerJoin(agentSessionTable, eq(agentSessionMessageTable.sessionId, agentSessionTable.id))
         .where(
           and(
+            isNull(agentSessionTable.deletedAt),
             eq(agentSessionMessageTable.id, messageId),
             eq(agentSessionMessageTable.sessionId, sessionId),
           ),
@@ -198,7 +205,7 @@ export class AgentSessionMessageService {
     return this.dbService.withRead(async (sqlite) => {
       const [session] = await readSqliteRows<{ id: string }>(
         sqlite,
-        sql`SELECT id FROM agent_session WHERE id = ${sessionId} LIMIT 1`,
+        sql`SELECT id FROM agent_session WHERE id = ${sessionId} AND deleted_at IS NULL LIMIT 1`,
         signal,
       );
       if (!session) {
@@ -308,10 +315,15 @@ export class AgentSessionMessageService {
     lookup: AgentReadToolOutputInput,
     signal?: AbortSignal,
   ): Promise<AgentToolOutputDetail> {
-    const output = await this.dbService.withRead(
-      (sqlite) => readAgentSessionToolOutputAsync(sqlite, lookup, signal),
-      signal,
-    );
+    const output = await this.dbService.withRead(async (sqlite) => {
+      const [session] = await readSqliteRows<{ id: string }>(
+        sqlite,
+        sql`SELECT id FROM agent_session WHERE id = ${lookup.sessionId} AND deleted_at IS NULL LIMIT 1`,
+        signal,
+      );
+      if (!session) return undefined;
+      return readAgentSessionToolOutputAsync(sqlite, lookup, signal);
+    }, signal);
     if (output === undefined) {
       throw DataApiErrorFactory.notFound('AgentToolOutput', lookup.toolCallId);
     }
@@ -345,6 +357,7 @@ export class AgentSessionMessageService {
       throw DataApiErrorFactory.validation({ ids: ['Only settled messages can be exported'] });
     return {
       assistantName: rows[0].assistantName ?? undefined,
+      assistantAvatar: rows[0].assistantAvatar ?? undefined,
       session: toAgentSessionView(rows[0].session),
       messages: toReadableAgentMessageViews(messages),
     };
@@ -359,6 +372,7 @@ export class AgentSessionMessageService {
     if (!rows[0]) throw DataApiErrorFactory.notFound('AgentSession', sessionId);
     return {
       assistantName: rows[0].assistantName ?? undefined,
+      assistantAvatar: rows[0].assistantAvatar ?? undefined,
       session: toAgentSessionView(rows[0].session),
       messages: toReadableAgentMessageViews(
         rows.flatMap(({ message }) => (message && message.role !== 'system' ? [message] : [])),
@@ -412,7 +426,7 @@ export class AgentSessionMessageService {
             AND json_type(body, '$.fileEntryId') = 'text'
             AND (json_extract(body, '$.purpose') IS NULL OR json_extract(body, '$.purpose') = 'artifact')
         ) AS resource ON 1 = 1
-        WHERE session.id = ${sessionId}
+        WHERE session.id = ${sessionId} AND session.deleted_at IS NULL
         ORDER BY resource.distance ASC, resource.part_index DESC, resource.message_id DESC
       `,
           signal,
@@ -473,7 +487,7 @@ export class AgentSessionMessageService {
           FROM (${messagePathRowsSql(sessionId)}) AS path
           CROSS JOIN agent_session_message AS message ON message.id = path.id AND message.role = 'user'
         ) AS turn ON 1 = 1
-        WHERE session.id = ${sessionId}
+        WHERE session.id = ${sessionId} AND session.deleted_at IS NULL
         ORDER BY turn.distance
       `,
           signal,
@@ -513,6 +527,7 @@ export class AgentSessionMessageService {
           session.fork_boundary_message_id AS "rowForkBoundaryMessageId",
           session.active_node_id AS "rowActiveNodeId",
           agent.name AS "assistantName",
+          agent.avatar AS "assistantAvatar",
           ${agentMessageViewSqlColumns}
         FROM agent_session AS session
         LEFT JOIN agent ON agent.id = session.agent_id
@@ -525,7 +540,7 @@ export class AgentSessionMessageService {
               LEFT JOIN agent_session_message AS message
                 ON message.id = selected_path.id AND message.session_id = session.id`
         }
-        WHERE session.id = ${sessionId}
+        WHERE session.id = ${sessionId} AND session.deleted_at IS NULL
         ORDER BY ${selection ? sql`message_order.depth ASC, message.id ASC` : sql`selected_path.distance DESC`}
       `,
       signal,
@@ -542,6 +557,7 @@ export class AgentSessionMessageService {
     return rows.map((row) => ({
       session: toSessionRow(row),
       assistantName: row.assistantName,
+      assistantAvatar: row.assistantAvatar,
       message: row.id === null ? null : (byId.get(row.id) ?? null),
     }));
   }

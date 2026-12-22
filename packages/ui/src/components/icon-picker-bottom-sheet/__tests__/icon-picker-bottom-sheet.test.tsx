@@ -8,13 +8,6 @@ import type { IconPickerGridRowItem } from '../icon-picker-filter';
 
 const mockSelectionHaptic = jest.fn();
 
-jest.mock('heroui-native/utils', () => {
-  const { twMerge } = require('tailwind-merge');
-  return {
-    cn: (...values: unknown[]) => twMerge(values.filter(Boolean).join(' ')),
-  };
-});
-
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 20, left: 0, right: 0, top: 0 }),
 }));

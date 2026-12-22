@@ -58,14 +58,15 @@ export class SeedRunner {
   }
 
   private async loadJournals(keys: string[]) {
-    const rows = await this.dbService
-      .getDb()
-      .select({
-        key: appStateTable.key,
-        value: appStateTable.value,
-      })
-      .from(appStateTable)
-      .where(inArray(appStateTable.key, keys));
+    const rows = await this.dbService.withReadDb((db) =>
+      db
+        .select({
+          key: appStateTable.key,
+          value: appStateTable.value,
+        })
+        .from(appStateTable)
+        .where(inArray(appStateTable.key, keys)),
+    );
 
     const map = new Map<string, SeedJournal>();
 

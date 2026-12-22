@@ -1,18 +1,19 @@
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
 import Trash2Icon from '@cherrystudio/app-icons/icons/trash-2';
 import {
+  Badge,
   Button,
-  Chip,
   ContentState,
   Section,
   useAlert,
   useToast,
+  Typography,
 } from '@cherrystudio/ui/components';
+import { Inline, StateRegion } from '@cherrystudio/ui/layout';
 import { useQueries } from '@tanstack/react-query';
 import { useIsFocused, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { useBackendModule, usePersistCache } from '@/frontend/data';
 import type {
@@ -94,7 +95,7 @@ export function FeedbackHistoryScreen() {
   return (
     <>
       <SettingsScrollPage
-        contentClassName="gap-4"
+        gap="group"
         headerProps={{
           title: t('settings.about.feedback.history.title'),
           rightActions: [
@@ -114,9 +115,9 @@ export function FeedbackHistoryScreen() {
         {records.length ? (
           <>
             {hasRefreshFailure && (
-              <Text className="text-sm text-muted-foreground">
+              <Typography.Description>
                 {t('settings.about.feedback.history.refreshFailed')}
-              </Text>
+              </Typography.Description>
             )}
             <Section>
               {visible.map((record) => (
@@ -129,26 +130,25 @@ export function FeedbackHistoryScreen() {
                   onPress={() => openReport(record.reportId)}
                   testID={`feedback-record-${record.reportId}`}
                   label={
-                    <Text className="font-medium text-base text-foreground" numberOfLines={1}>
+                    <Typography.Body emphasis="medium" numberOfLines={1}>
                       {record.description.replace(/\s+/g, ' ')}
-                    </Text>
+                    </Typography.Body>
                   }
                   description={
-                    <Text className="text-xs text-muted-foreground" numberOfLines={1}>
+                    <Typography.Caption numberOfLines={1}>
                       {dateFormatter.format(new Date(record.submittedAt))}
-                    </Text>
+                    </Typography.Caption>
                   }
                   trailing={
-                    <View className="max-w-full flex-row items-center gap-2">
-                      <Chip.Tag className="shrink px-2 py-1">
-                        <Chip.Label className="text-xs" numberOfLines={1}>
-                          {t(
-                            record.isUnavailable
-                              ? 'settings.about.feedback.status.unavailable'
-                              : STATUS_KEYS[record.processingStatus],
-                          )}
-                        </Chip.Label>
-                      </Chip.Tag>
+                    <Inline gap="compact" size="contained">
+                      <Badge
+                        label={t(
+                          record.isUnavailable
+                            ? 'settings.about.feedback.status.unavailable'
+                            : STATUS_KEYS[record.processingStatus],
+                        )}
+                        truncate
+                      />
                       <Button
                         accessibilityLabel={t('settings.about.feedback.history.delete', {
                           description: record.description.replace(/\s+/g, ' '),
@@ -161,13 +161,13 @@ export function FeedbackHistoryScreen() {
                         testID={`feedback-delete-${record.reportId}`}
                         variant="ghost"
                       />
-                    </View>
+                    </Inline>
                   }
                 />
               ))}
             </Section>
             {pageCount > 1 && (
-              <View className="flex-row items-center justify-between gap-3">
+              <Inline gap="item" justify="between">
                 <Button
                   size="sm"
                   variant="ghost"
@@ -176,12 +176,12 @@ export function FeedbackHistoryScreen() {
                 >
                   {t('settings.about.feedback.history.previous')}
                 </Button>
-                <Text className="text-sm text-muted-foreground">
+                <Typography.Description>
                   {t('settings.about.feedback.history.page', {
                     page: currentPage + 1,
                     pages: pageCount,
                   })}
-                </Text>
+                </Typography.Description>
                 <Button
                   size="sm"
                   variant="ghost"
@@ -190,11 +190,11 @@ export function FeedbackHistoryScreen() {
                 >
                   {t('settings.about.feedback.history.next')}
                 </Button>
-              </View>
+              </Inline>
             )}
           </>
         ) : (
-          <View className="py-12">
+          <StateRegion spacing="empty">
             <ContentState.Empty
               title={t('settings.about.feedback.history.emptyTitle')}
               description={t('settings.about.feedback.history.emptyDescription')}
@@ -203,7 +203,7 @@ export function FeedbackHistoryScreen() {
                 onPress: () => router.push('/settings/about/feedback/new'),
               }}
             />
-          </View>
+          </StateRegion>
         )}
       </SettingsScrollPage>
     </>

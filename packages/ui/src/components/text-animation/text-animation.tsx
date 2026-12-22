@@ -3,7 +3,6 @@ import { Text, type TextProps, View, type ViewProps } from 'react-native';
 import Animated, {
   cancelAnimation,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withDelay,
   withSpring,
@@ -11,6 +10,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { duration as motionDuration, easing, spring } from '../../motion';
+import { useAmbientMotion, useLiveReducedMotion } from '../../motion-preferences';
 import { cn } from '../../utils';
 
 // Adapted from PanelUI. See packages/ui/third-party-notices.md.
@@ -94,7 +94,7 @@ type RotatingContentProps = Omit<
   'delay' | 'duration' | 'enabled' | 'text'
 > & {
   direction: TextAnimationDirection;
-  still: boolean;
+  enabled: boolean;
 };
 
 function TextAnimationRotating({
@@ -110,9 +110,8 @@ function TextAnimationRotating({
   const period = useTextAnimationSetting('duration', duration, DEFAULT_ROTATION_DURATION);
   const initialDelay = useTextAnimationSetting('delay', delay, 0);
   const isEnabled = useTextAnimationSetting('enabled', enabled, true);
-  const isStill = useReducedMotion() || !isEnabled;
 
-  const contentProps = { className, direction, still: isStill, textClassName, ...textProps };
+  const contentProps = { className, direction, enabled: isEnabled, textClassName, ...textProps };
 
   return typeof text === 'string' ? (
     <RotatingValue {...contentProps} text={text} />
@@ -138,14 +137,15 @@ function RotatingSequence({
   initialDelay,
   period,
   phrases,
-  still,
+  enabled,
   ...props
 }: RotatingSequenceProps) {
+  const still = !useAmbientMotion(enabled && phrases.length > 1);
   const [activeIndex, setActiveIndex] = useState(0);
   const normalizedActiveIndex = phrases.length === 0 ? 0 : activeIndex % phrases.length;
 
   useEffect(() => {
-    if (still || phrases.length < 2) {
+    if (still) {
       return;
     }
 
@@ -188,7 +188,8 @@ type RotatingValueState = {
   transitionId: number;
 };
 
-function RotatingValue({ direction, still, text, ...props }: RotatingValueProps) {
+function RotatingValue({ direction, enabled, text, ...props }: RotatingValueProps) {
+  const still = useLiveReducedMotion() || !enabled;
   const [value, setValue] = useState<RotatingValueState>(() => ({
     current: text,
     direction,
@@ -238,7 +239,8 @@ function RotatingValue({ direction, still, text, ...props }: RotatingValueProps)
   );
 }
 
-type RotatingLayoutProps = RotatingContentProps & {
+type RotatingLayoutProps = Omit<RotatingContentProps, 'enabled'> & {
+  still: boolean;
   activeIndex: number;
   phrases: readonly string[];
   /** Whether a phrase that mounts already active animates in; the initial phrase appears settled. */

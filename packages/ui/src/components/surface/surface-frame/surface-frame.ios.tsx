@@ -1,11 +1,12 @@
-import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
+import { GlassView } from 'expo-glass-effect';
 import { useMemo } from 'react';
 import { StyleSheet, View, type ViewStyle } from 'react-native';
 import { useResolveClassNames, useUniwind } from 'uniwind';
 
+import { supportsLiquidGlass } from '../../../materials/glass-capability';
 import type { SurfaceFrameProps } from './surface-frame.types';
 
-const supportsGlass = isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
+const supportsGlass = supportsLiquidGlass();
 const shapeCache = new Map<number, Readonly<Pick<ViewStyle, 'borderRadius' | 'overflow'>>>();
 
 function getShapeStyle(cornerRadius: number) {

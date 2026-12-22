@@ -3,7 +3,11 @@ import { useTranslation } from 'react-i18next';
 
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
 
-import { formatFileToolSize, getFileToolRejection } from './fileToolContentPresentation';
+import {
+  fileSaveStatusKey,
+  formatFileToolSize,
+  getFileToolRejection,
+} from './fileToolContentPresentation';
 import { GenericToolPart } from './GenericToolPart';
 import { getToolName, isRecord, type ToolMessagePart } from './toolPartState';
 
@@ -23,6 +27,7 @@ export function EditFileToolPart({ part }: EditFileToolPartProps) {
   }
 
   if (editedFile !== null) {
+    const statusText = t(editedFile.statusKey);
     const details = {
       [t('chat.builtinTool.file.filename')]: editedFile.filename,
       [t('chat.builtinTool.file.replacements')]: String(editedFile.replacements),
@@ -34,11 +39,11 @@ export function EditFileToolPart({ part }: EditFileToolPartProps) {
     return (
       <MessagePart.Tool
         state="complete"
-        statusText={t('chat.builtinTool.file.edited')}
+        statusText={statusText}
         testID="edit-file-tool-part"
         title={t('chat.builtinTool.file.edit')}
       >
-        <MessagePart.ValueSection title={t('chat.builtinTool.file.edited')} value={details} />
+        <MessagePart.ValueSection title={statusText} value={details} />
       </MessagePart.Tool>
     );
   }
@@ -62,6 +67,7 @@ export function isEditFileToolPart(part: ToolMessagePart) {
 
 type EditedFile = {
   filename: string;
+  statusKey: ReturnType<typeof fileSaveStatusKey>;
   replacements: number;
   size?: number;
 };
@@ -84,5 +90,10 @@ function parseEditedFile(output: unknown): EditedFile | null {
     typeof output.size === 'number' && Number.isFinite(output.size) && output.size >= 0
       ? output.size
       : undefined;
-  return { filename, replacements: output.replacements, size };
+  return {
+    filename,
+    replacements: output.replacements,
+    size,
+    statusKey: fileSaveStatusKey(output.status, output.effect),
+  };
 }

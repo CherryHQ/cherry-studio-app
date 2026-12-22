@@ -1,8 +1,8 @@
-import { ContentState } from '@cherrystudio/ui/components';
+import { ContentState, PageAction } from '@cherrystudio/ui/components';
+import { StateRegion } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import {
@@ -12,7 +12,6 @@ import {
 import type { ProviderConfigurationIssue } from '@/shared/contracts';
 
 import { useProviderApiServiceSheetClose } from '../apiService';
-import { ProviderBottomAction } from '../components/ProviderBottomAction';
 import {
   ProviderConfiguration,
   useNewProviderConfiguration,
@@ -82,7 +81,7 @@ function NewProviderScreen({ returnTo }: { returnTo: string }) {
       <RouteHeader onBack={requestClose} title={t('settings.provider.add.title')} />
       <ProviderConfiguration
         bottomAction={
-          <ProviderBottomAction
+          <PageAction
             disabled={!configuration.canContinue || configuration.isCreating}
             hint={configuration.continueHint}
             label={t('settings.provider.config.continue')}
@@ -112,12 +111,10 @@ function SavedProviderSetupScreen({
   returnTo: string;
 }) {
   const { t } = useTranslation();
-  const router = useRouter();
   const { isPreparing, openSetup } = useProviderSetup();
   const configuration = useSavedProviderConfiguration(providerId);
   const displayedProviderName = configuration.provider?.name ?? providerName ?? '';
   const isBusy = isPreparing || (configuration.value?.isBusy ?? false);
-  const close = () => router.back();
   const handleContinue = useCallback(() => {
     void openSetup(providerId, returnTo, intent, true);
   }, [intent, openSetup, providerId, returnTo]);
@@ -126,16 +123,16 @@ function SavedProviderSetupScreen({
     <>
       <RouteHeader title={t('settings.provider.setup.title', { name: displayedProviderName })} />
       {configuration.isError ? (
-        <View className="flex-1 justify-center px-6 py-10">
+        <StateRegion placement="fill" spacing="sheet">
           <ContentState.Error
-            primaryAction={{ children: t('common.back'), onPress: close }}
+            primaryAction={{ children: t('common.retry'), onPress: configuration.retry }}
             title={t('settings.provider.setup.loadFailed')}
           />
-        </View>
+        </StateRegion>
       ) : (
         <ProviderConfiguration
           bottomAction={
-            <ProviderBottomAction
+            <PageAction
               disabled={!configuration.canContinue || isBusy}
               // A setup issue explains why the user landed here until they fix it.
               hint={

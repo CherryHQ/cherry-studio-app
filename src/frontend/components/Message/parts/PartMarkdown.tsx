@@ -1,11 +1,13 @@
+import { useMessageListLiveTailVisible } from '@cherrystudio/ui/layout';
 import { useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 
-import { useMessageListLiveTailVisible } from '../list/MessageListLiveTailContext';
+import type { MessageBlocks } from './MessageBlockContext';
 import { useMessageSelectionAction } from './MessageSelectionActionContext';
 
 type PartMarkdownProps = {
+  blocks?: MessageBlocks;
   isStreaming: boolean;
   markdown: string;
   messageId?: string;
@@ -39,6 +41,7 @@ function createMarkdownSnapshot(initialMarkdown: string) {
  * comes back into view or the part finishes.
  */
 export function PartMarkdown({
+  blocks,
   isStreaming,
   markdown,
   messageId,
@@ -65,6 +68,7 @@ export function PartMarkdown({
 
   return (
     <MarkdownText
+      blocks={blocks}
       isStreaming={isStreaming}
       markdown={heldMarkdown ?? markdown}
       selectable={selectable}

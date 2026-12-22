@@ -1,7 +1,7 @@
-import { Button, useToast } from '@cherrystudio/ui/components';
+import { Button, useToast, FileTree } from '@cherrystudio/ui/components';
 import { type RefObject, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View, type ViewInstance } from 'react-native';
+import type { ViewInstance } from 'react-native';
 
 import { FileWorkspaceFolderSheet } from '@/frontend/components/FileFolderPicker';
 import { useAgentSessionStatus } from '@/frontend/hooks/agent';
@@ -58,14 +58,15 @@ export function FileWorkspaceSheet({
   const notice = address.sessionId ? (
     <WorkspaceTaskNotice sessionId={address.sessionId} />
   ) : defaultFolderError ? (
-    <View className="flex-row items-center gap-2 px-5 pb-2">
-      <Text className="min-w-0 flex-1 text-sm text-muted-foreground">
-        {t('workspace.defaultLoadFailed')}
-      </Text>
-      <Button onPress={() => void workspace.refetchDefaultFolder()} size="sm" variant="ghost">
-        {t('common.retry')}
-      </Button>
-    </View>
+    <FileTree.Notice
+      action={
+        <Button onPress={() => void workspace.refetchDefaultFolder()} size="sm" variant="ghost">
+          {t('common.retry')}
+        </Button>
+      }
+    >
+      {t('workspace.defaultLoadFailed')}
+    </FileTree.Notice>
   ) : null;
 
   return (
@@ -95,6 +96,6 @@ function WorkspaceTaskNotice({ sessionId }: { sessionId: string }) {
   const { status } = useAgentSessionStatus(sessionId);
   return status &&
     ['running', 'awaiting-approval', 'awaiting-input', 'cancelling'].includes(status) ? (
-    <Text className="px-5 pb-2 text-sm text-muted-foreground">{t('workspace.runningHint')}</Text>
+    <FileTree.Notice>{t('workspace.runningHint')}</FileTree.Notice>
   ) : null;
 }

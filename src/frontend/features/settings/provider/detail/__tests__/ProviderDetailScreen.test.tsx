@@ -78,7 +78,10 @@ jest.mock(
 );
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
+  const { View } = jest.requireActual('react-native');
   return {
+    CompactList: { Pane: View, Filters: View, Actions: View },
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     Button: (props: object) => createElement('Button', props),
     ContentState: {
       Empty: (props: object) => createElement('ContentStateEmpty', props),
@@ -90,12 +93,10 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 });
 jest.mock('@cherrystudio/ui/haptics', () => ({ haptics: { success: () => mockSuccessHaptic() } }));
-jest.mock('@cherrystudio/ui/motion', () => ({ duration: { fast: 120 } }));
+jest.mock('@cherrystudio/ui/motion', () => ({ fadeFastEnter: {} }));
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,
   default: { View: jest.requireActual('react-native').View },
-  FadeIn: { duration: () => ({ reduceMotion: () => ({}) }) },
-  ReduceMotion: { System: 'system' },
 }));
 jest.mock('@/frontend/data/providers/useProviderRegistryRefresh', () => ({
   useProviderRegistryRefresh: jest.fn(),
@@ -137,15 +138,6 @@ jest.mock('@/frontend/components/Selection', () => ({
   SelectionToolbar: () => null,
 }));
 jest.mock('@/frontend/data', () => ({
-  queryKeys: {
-    models: { list: () => ['/models'] },
-    providers: {
-      catalog: () => ['providers', 'catalog'],
-      detail: (id: string) => [`/providers/${id}`],
-      list: () => ['/providers'],
-      page: () => ['/providers/page'],
-    },
-  },
   useBackendModule: () => mockModelsModule,
   useQuery: () => ({
     data: mockModels,
@@ -183,11 +175,11 @@ jest.mock('../hooks/useProviderDetailConfiguration', () => ({
   useProviderDetailConfiguration: () => ({
     ensurePresetImported: jest.fn(),
     isConfigured: mockIsConfigured,
-    isLoadError: mockHasLoadError,
+    isError: mockHasLoadError,
     isSaving: false,
     isVirtualPreset: false,
     provider: mockProvider,
-    providerQuery: { isError: mockHasLoadError, refetch: mockRefetch },
+    retry: mockRefetch,
     value: undefined,
   }),
 }));

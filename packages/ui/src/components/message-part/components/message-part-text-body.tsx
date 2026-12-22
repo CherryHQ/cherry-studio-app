@@ -6,8 +6,9 @@ import {
 } from '@legendapp/list/react-native';
 import { use, useCallback, useEffect, useRef } from 'react';
 import { type NativeScrollEvent, type NativeSyntheticEvent, StyleSheet, Text } from 'react-native';
-import { useReducedMotion } from 'react-native-reanimated';
 
+import { INLINE_SCROLL_INSETS } from '../../../layout/spacing';
+import { useLiveReducedMotion } from '../../../motion-preferences';
 import { splitTextBlocks } from '../../../utils/text-blocks';
 import { MessagePartSectionBody } from './message-part-sections';
 import { MessagePartStreamingContext } from './message-part-streaming-context';
@@ -34,7 +35,7 @@ export function MessagePartTextBody({
 }) {
   const blocks = splitTextBlocks(value);
   const parentStreaming = use(MessagePartStreamingContext);
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useLiveReducedMotion();
   const shouldAutoScroll = autoScroll ?? (variant === 'preview' && parentStreaming === true);
   const listRef = useRef<LegendListRef>(null);
   const pinnedToBottomRef = useRef(true);
@@ -95,6 +96,7 @@ export function MessagePartTextBody({
       ) : (
         <LegendList
           ref={listRef}
+          contentContainerStyle={INLINE_SCROLL_INSETS.content}
           data={blocks}
           estimatedItemSize={480}
           extraData={variant}
@@ -139,4 +141,6 @@ function blockKeyExtractor(_block: string, index: number) {
   return String(index);
 }
 
-const styles = StyleSheet.create({ viewport: { height: 192 } });
+const styles = StyleSheet.create({
+  viewport: { ...INLINE_SCROLL_INSETS.viewport, height: 192 },
+});

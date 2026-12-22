@@ -56,7 +56,7 @@ export function buildLocalModelPickerList(
             ...display,
             disabled:
               !onCloudOffer || offer.reason === 'unavailable' || offer.reason === 'not_entitled',
-            trailing: { content: <CloudModelLock label={label} />, label },
+            tag: { content: <CloudModelLock label={label} />, label },
           };
         }
         if (item.paintingIssue) {
@@ -77,7 +77,7 @@ export function buildLocalModelPickerList(
         return {
           ...display,
           selectionId: item.modelId,
-          trailing: planName
+          tag: planName
             ? { content: <CloudModelTag label={planName} />, label: planName }
             : undefined,
         };

@@ -90,13 +90,13 @@ describe('upstream tool discovery', () => {
   test.each(['pi-durable', 'pi-codemode'])(
     'pins the %s patch to the installed dependency',
     (name) => {
-      const path = `patches/@earendil-works__${name}@1.9.1.patch`;
+      const path = `patches/@earendil-works__${name}@1.10.0.patch`;
       const hash = createHash('sha256').update(readFileSync(path)).digest('hex');
       expect(readFileSync('pnpm-workspace.yaml', 'utf8')).toContain(
-        `'@earendil-works/${name}@1.9.1': ${path}`,
+        `'@earendil-works/${name}@1.10.0': ${path}`,
       );
       expect(readFileSync('pnpm-lock.yaml', 'utf8')).toContain(
-        `  '@earendil-works/${name}@1.9.1': ${hash}\n`,
+        `  '@earendil-works/${name}@1.10.0': ${hash}\n`,
       );
     },
   );

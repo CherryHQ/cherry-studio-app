@@ -1,16 +1,19 @@
-import { and, asc, desc, eq, inArray, isNull, type SQL, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, ne, type SQL, sql } from 'drizzle-orm';
 
 import { application } from '@/backend/core/application/Application';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { Database, DbService } from '@/backend/data/db/DbService';
 import {
   type AgentRow,
+  agentSessionMessageTable,
+  agentSessionTable,
   agentTable,
+  appStateTable,
+  LOCAL_AGENT_SEEDED_KEY,
   monotonicUpdateTimestamp,
   userModelTable,
 } from '@/backend/data/db/schemas';
 import type { PreferenceService } from '@/backend/data/PreferenceService';
-import { CLOUD_PROVIDER_ID, isCloudModelDefinitelyUnavailable } from '@/shared/contracts/cloud';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import {
   type CreateAgentDto,
@@ -25,15 +28,15 @@ import type { OffsetPaginationResponse } from '@/shared/data/api/types';
 import { agentPolicy } from '@/shared/data/managedPolicy';
 import {
   type Agent,
-  CHERRY_AGENT_AVATAR,
   DEFAULT_AGENT_TOOL_APPROVAL_MODE,
+  DEFAULT_INITIAL_AGENT_AVATAR,
 } from '@/shared/data/types/agent';
 import type { UniqueModelId } from '@/shared/data/types/model';
 import { deepEqual } from '@/shared/utils/deepEqual';
 
 import { agentGlobalSkillService } from './AgentGlobalSkillService';
 import { assertAgentUpdate, denyUnless, guardMethods } from './managedResources';
-import { modelService } from './ModelService';
+import type { ModelService } from './ModelService';
 import { requireActiveFolder } from './utils/fileLibraryRows';
 import { applyMoves, insertWithOrderKey } from './utils/orderKey';
 import { timestampToISO } from './utils/rowMappers';
@@ -72,6 +75,8 @@ function rowToAgent(row: AgentRow, modelName: null | string = null): Agent {
 
 export class AgentService {
   constructor(
+    private readonly models: Pick<ModelService, 'getNamesByUniqueIds'>,
+    private readonly canInheritDefaultModel: (providerId: string, modelId: string) => boolean,
     private readonly hostDbService?: DbService,
     private readonly hostPreferenceService?: PreferenceService,
   ) {}
@@ -209,7 +214,7 @@ export class AgentService {
       ]),
     );
 
-    const modelNames = await modelService.getNamesByUniqueIds(rows.map((row) => row.model));
+    const modelNames = await this.models.getNamesByUniqueIds(rows.map((row) => row.model));
 
     return {
       items: rows.map((row) =>
@@ -229,16 +234,24 @@ export class AgentService {
     return rowToAgent(row, await this.getModelName(row.model));
   }
 
-  /** Includes deleted local Agents so startup can honor a user's decision to remove one. */
+  /** Includes deleted/purged local Agents so startup honors a user's decision to remove one. */
   async hasLocalAgent(): Promise<boolean> {
-    const [existing] = await this.dbService.withReadDb((db) =>
-      db
-        .select({ id: agentTable.id })
-        .from(agentTable)
-        .where(isNull(agentTable.managedRemoteId))
-        .limit(1),
-    );
-    return existing !== undefined;
+    return this.dbService.withReadDb((db) => this.hasLocalAgentTx(db));
+  }
+
+  private async hasLocalAgentTx(db: Database): Promise<boolean> {
+    const [existing] = await db
+      .select({ id: agentTable.id })
+      .from(agentTable)
+      .where(isNull(agentTable.managedRemoteId))
+      .limit(1);
+    if (existing !== undefined) return true;
+    const [seeded] = await db
+      .select({ key: appStateTable.key })
+      .from(appStateTable)
+      .where(eq(appStateTable.key, LOCAL_AGENT_SEEDED_KEY))
+      .limit(1);
+    return seeded !== undefined;
   }
 
   /**
@@ -250,12 +263,8 @@ export class AgentService {
     if (await this.hasLocalAgent()) return null;
 
     const row = await this.dbService.withWriteTx(async (tx) => {
-      const [existing] = await tx
-        .select({ id: agentTable.id })
-        .from(agentTable)
-        .where(isNull(agentTable.managedRemoteId))
-        .limit(1);
-      return existing ? null : this.createTx(tx, { ...dto, avatar: CHERRY_AGENT_AVATAR });
+      if (await this.hasLocalAgentTx(tx)) return null;
+      return this.createTx(tx, { ...dto, avatar: DEFAULT_INITIAL_AGENT_AVATAR });
     });
 
     if (!row) return null;
@@ -412,28 +421,97 @@ export class AgentService {
   }
 
   /**
-   * Soft delete only: the `agent_session.agentId` FK is ON DELETE RESTRICT, so
-   * Sessions stay readable against the tombstoned row and never orphan
-   * (docs/references/agent/agent-persistence.md).
+   * Moves an Agent and all of its active Sessions to the 30-day trash together.
+   * Earlier independently trashed Sessions keep their own deletion timestamp and
+   * stay independent trash items.
    */
-  async delete(id: string): Promise<DeleteAgentResult> {
-    const deleted = await this.dbService.withWriteTx(async (tx) => {
+  async trash(id: string): Promise<{ deleted: true; trashedSessionIds: string[] }> {
+    const trashedSessionIds = await this.dbService.withWriteTx(async (tx) => {
+      const deletedAt = Date.now();
       const [row] = await tx
         .update(agentTable)
         .set({
-          deletedAt: Date.now(),
+          deletedAt,
+          purgedAt: null,
           updatedAt: monotonicUpdateTimestamp(agentTable.updatedAt),
         })
         .where(and(eq(agentTable.id, id), isNull(agentTable.deletedAt)))
         .returning({ id: agentTable.id });
-      return Boolean(row);
+      if (!row) return null;
+
+      const activeSessions = await tx
+        .select({ id: agentSessionTable.id })
+        .from(agentSessionTable)
+        .where(and(eq(agentSessionTable.agentId, id), isNull(agentSessionTable.deletedAt)));
+      const sessionIds = activeSessions.map((session) => session.id);
+      if (sessionIds.length) {
+        const activeSessionSubquery = tx
+          .select({ id: agentSessionTable.id })
+          .from(agentSessionTable)
+          .where(and(eq(agentSessionTable.agentId, id), isNull(agentSessionTable.deletedAt)));
+        // Promote any active forks belonging to a different Agent before hiding their source.
+        await tx
+          .update(agentSessionTable)
+          .set({
+            forkBoundaryMessageId: null,
+            forkedFromSessionId: null,
+            updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
+          })
+          .where(
+            and(
+              inArray(agentSessionTable.forkedFromSessionId, activeSessionSubquery),
+              ne(agentSessionTable.agentId, id),
+              isNull(agentSessionTable.deletedAt),
+            ),
+          );
+        await tx
+          .update(agentSessionMessageTable)
+          .set({ status: 'interrupted' })
+          .where(
+            and(
+              inArray(agentSessionMessageTable.sessionId, activeSessionSubquery),
+              eq(agentSessionMessageTable.role, 'assistant'),
+              inArray(agentSessionMessageTable.status, ['pending', 'streaming']),
+            ),
+          );
+        await tx
+          .update(agentSessionTable)
+          .set({
+            deletedAt,
+            trashedWith: id,
+            runtimeRevision: sql`${agentSessionTable.runtimeRevision} + 1`,
+            updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
+          })
+          .where(and(eq(agentSessionTable.agentId, id), isNull(agentSessionTable.deletedAt)));
+      }
+      return sessionIds;
     });
 
-    if (!deleted) {
+    if (trashedSessionIds === null) {
       throw DataApiErrorFactory.notFound('Agent', id);
     }
 
-    publishDataApiChanges(['/agents', `/agents/${id}`]);
+    publishDataApiChanges([
+      '/agents',
+      `/agents/${id}`,
+      '/trash',
+      '/trash/summary',
+      ...(trashedSessionIds.length
+        ? [
+            '/agent-sessions',
+            ...trashedSessionIds.map((sessionId) => `/agent-sessions/${sessionId}`),
+          ]
+        : []),
+    ]);
+    return { deleted: true, trashedSessionIds };
+  }
+
+  /**
+   * Soft delete into trash: moves the Agent and its active Sessions into the
+   * 30-day trash together.
+   */
+  async delete(id: string): Promise<DeleteAgentResult> {
+    const { deleted } = await this.trash(id);
     return { deleted };
   }
 
@@ -510,16 +588,7 @@ export class AgentService {
       .where(eq(userModelTable.id, preferred))
       .limit(1);
 
-    if (!row) return null;
-    if (
-      row.providerId === CLOUD_PROVIDER_ID &&
-      isCloudModelDefinitelyUnavailable(
-        application.get('CloudRuntime').getState(),
-        row.modelId,
-        'agent',
-      )
-    )
-      return null;
+    if (!row || !this.canInheritDefaultModel(row.providerId, row.modelId)) return null;
     return preferred;
   }
 
@@ -547,7 +616,7 @@ export class AgentService {
     }
 
     // Startup needs only a label. Organization defaults can arrive before the public catalog.
-    const names = await modelService.getNamesByUniqueIds([modelId]);
+    const names = await this.models.getNamesByUniqueIds([modelId]);
     return names.get(modelId) ?? null;
   }
 
@@ -573,10 +642,12 @@ guardMethods(AgentService, {
   async setAvatar(id) {
     denyUnless(agentPolicy(await this.getById(id)).canEdit('avatar'), 'agent.setAvatar');
   },
+  async trash(id) {
+    const agent = await this.getById(id, { includeDeleted: true });
+    denyUnless(agentPolicy(agent).canDelete, 'agent.delete');
+  },
   async delete(id) {
     const agent = await this.getById(id, { includeDeleted: true });
     denyUnless(agentPolicy(agent).canDelete, 'agent.delete');
   },
 });
-
-export const agentService = new AgentService();

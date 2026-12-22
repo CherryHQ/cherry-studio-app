@@ -1,20 +1,14 @@
-import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
-import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import ImageIcon from '@cherrystudio/app-icons/icons/image';
-import Settings2Icon from '@cherrystudio/app-icons/icons/settings-2';
-import XIcon from '@cherrystudio/app-icons/icons/x';
-import { Button, Image, useToast } from '@cherrystudio/ui/components';
+import { Button, Gallery, ParameterTrigger, useToast } from '@cherrystudio/ui/components';
+import { PageContainer, ContentStack, Inline, avatarMetrics } from '@cherrystudio/ui/layout';
 import * as ImagePicker from 'expo-image-picker';
-import { type ReactNode, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, TextInput, View } from 'react-native';
-import { KeyboardAwareScrollView, KeyboardController } from 'react-native-keyboard-controller';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { KeyboardController } from 'react-native-keyboard-controller';
 
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
 import { useComposerActions, useComposerAttachments } from '@/frontend/components/Composer';
 import {
-  type ComposerAttachmentDraft,
   createPhotoAttachmentDraft,
   hasImportingComposerAttachments,
   isComposerAttachmentReady,
@@ -25,8 +19,6 @@ import {
   paintingInputIssueLabel,
   PaintingSettingsBottomSheet,
 } from '@/frontend/components/PaintingInput';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
-import { keyboardBottomOffset } from '@/frontend/utils/constants';
 import { getImageParamFields } from '@/shared/utils/imageGenerationParams';
 import { PaintingGenerationError } from '@/shared/utils/paintingGenerationStrategy';
 
@@ -43,15 +35,12 @@ import { useTemplateGeneration } from '../hooks/useTemplateGeneration';
 export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
   const { t } = useTranslation();
   const { toast } = useToast();
-  const { bottom } = useSafeAreaInsets();
-  const placeholderColor = useThemeColor('foreground-tertiary');
   const attachments = useComposerAttachments();
   const { addAttachments, clearAttachments } = useComposerActions();
   const { input, modelItem, selectedModelId, selectModel } = useTemplateGeneration(template);
   const openProviderSetup = useOpenProviderSetup('/drawings');
   const [values, setValues] = useState(() => template.slots.map((slot) => slot.defaultValue));
   const [customPrompt, setCustomPrompt] = useState<string | null>(null);
-  const [isPromptExpanded, setIsPromptExpanded] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -114,6 +103,17 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
       });
     }
   };
+  const photoValue = photo ? (
+    <Gallery.Form.Photo
+      label={t('painting.templates.myPhoto')}
+      removeLabel={t('painting.templates.removePhoto')}
+      uri={photo.uri}
+      onRemove={() => {
+        clearAttachments();
+        setCustomPrompt(null);
+      }}
+    />
+  ) : null;
   const photoButton = (
     <Button
       accessibilityLabel={t('painting.templates.usePhoto')}
@@ -121,192 +121,122 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
       onPress={() => void pickPhoto()}
       size="xs"
       testID="painting-template-use-photo"
-      variant="tonal"
+      variant="secondary"
     >
       <Button.Label>{t('painting.templates.usePhoto')}</Button.Label>
     </Button>
   );
 
   return (
-    <View className="mx-auto w-full max-w-[720px] flex-1">
-      {/* The fields scroll inside the card, so a long template never cuts its edge. */}
-      <View className="mx-4 shrink overflow-hidden rounded-3xl border border-border-subtle bg-card/85">
-        <KeyboardAwareScrollView
-          bottomOffset={keyboardBottomOffset}
-          keyboardDismissMode="on-drag"
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          {template.photo?.isRequired ? (
-            <Row isFirst label={t('painting.templates.photo')}>
-              {photo ? (
-                <PhotoValue
-                  onRemove={() => {
-                    clearAttachments();
-                    setCustomPrompt(null);
-                  }}
-                  photo={photo}
-                />
-              ) : (
-                <View className="flex-1 items-start">{photoButton}</View>
-              )}
-            </Row>
-          ) : null}
-          {template.slots.map((slot) => (
-            <Row
-              isFirst={slot.position === 0 && !template.photo?.isRequired}
-              key={slot.position}
-              label={slot.label}
-            >
-              {slot.position === photoSlotIndex && photo ? (
-                <PhotoValue
-                  onRemove={() => {
-                    clearAttachments();
-                    setCustomPrompt(null);
-                  }}
-                  photo={photo}
-                />
-              ) : (
-                <>
-                  <TextInput
-                    accessibilityLabel={
-                      slot.label ?? t('painting.templates.slot', { number: slot.position + 1 })
-                    }
-                    className="flex-1 py-0 text-foreground text-sm"
-                    multiline
-                    onChangeText={(text) => {
-                      setValues((current) =>
-                        current.map((value, position) =>
-                          position === slot.position ? text : value,
-                        ),
-                      );
-                      setCustomPrompt(null);
-                    }}
-                    placeholder={slot.defaultValue}
-                    placeholderTextColor={placeholderColor}
-                    scrollEnabled={false}
-                    testID={`painting-template-slot-${slot.position}`}
-                    value={values[slot.position]}
-                  />
-                  {slot.position === photoSlotIndex ? photoButton : null}
-                </>
-              )}
-            </Row>
-          ))}
-          <View className="pl-4">
-            <View className="border-border-subtle border-t py-3 pr-4">
-              <View className="flex-row items-center justify-between gap-3">
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ expanded: isPromptExpanded }}
-                  className="flex-1 flex-row items-center gap-1.5 py-0.5 active:opacity-70"
-                  onPress={() => setIsPromptExpanded((expanded) => !expanded)}
-                  testID="painting-template-prompt-toggle"
-                >
-                  <Text className="text-muted-foreground text-xs">
-                    {t('painting.templates.promptPreview')}
-                  </Text>
-                  {isPromptExpanded ? (
-                    <ChevronDownIcon className="size-3.5 text-muted-foreground" />
-                  ) : (
-                    <ChevronRightIcon className="size-3.5 text-muted-foreground" />
-                  )}
-                </Pressable>
-                {customPrompt !== null ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    hitSlop={6}
-                    onPress={() => setCustomPrompt(null)}
-                    testID="painting-template-prompt-reset"
-                  >
-                    <Text className="text-muted-foreground text-xs">
-                      {t('painting.settings.reset')}
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </View>
-              {isPromptExpanded ? (
-                <TextInput
-                  accessibilityLabel={t('painting.templates.promptPreview')}
-                  className="mt-2 py-0 text-foreground text-sm"
-                  multiline
-                  onChangeText={setCustomPrompt}
-                  scrollEnabled={false}
-                  testID="painting-template-prompt-input"
-                  value={effectivePrompt}
+    <PageContainer flex gutter="none" maxWidth="reading">
+      <Gallery.Form
+        actions={
+          <>
+            <Inline gap="compact">
+              <Gallery.Form.Choice
+                label={t('settings.model.painting.title')}
+                value={modelItem?.model.name}
+                icon={
+                  modelItem ? (
+                    <ModelPickerIcon
+                      model={modelItem.model}
+                      provider={modelItem.provider}
+                      size={avatarMetrics.control}
+                    />
+                  ) : undefined
+                }
+                onPress={() => setIsModelPickerOpen(true)}
+                testID="painting-template-model"
+              />
+              {input.resolvedMode && paramFields.length > 0 ? (
+                <ParameterTrigger
+                  variant="panel"
+                  accessibilityLabel={
+                    settingsSummary
+                      ? `${t('painting.settings.open')}: ${settingsSummary}`
+                      : t('painting.settings.open')
+                  }
+                  summary={settingsSummary}
+                  invalid={!input.isParamDraftValid}
+                  onPress={() => setIsSettingsOpen(true)}
+                  testID="painting-template-settings"
+                  invalidTestID="painting-template-settings-invalid"
                 />
               ) : null}
-            </View>
-          </View>
-        </KeyboardAwareScrollView>
-      </View>
-      <View className="mt-auto gap-3 px-4 pt-3" style={{ paddingBottom: Math.max(bottom, 16) }}>
-        <View className="flex-row items-center gap-2">
-          <Pressable
-            accessibilityLabel={t('settings.model.painting.title')}
-            accessibilityRole="button"
-            className="min-h-10 min-w-0 flex-1 flex-row items-center gap-2 px-4 active:opacity-70"
-            onPress={() => setIsModelPickerOpen(true)}
-            testID="painting-template-model"
+            </Inline>
+            <Button
+              disabled={!canGenerate}
+              loading={isSending}
+              onPress={() => void generate()}
+              shape="pill"
+              size="lg"
+              testID="painting-template-generate"
+            >
+              <Button.Label>{t('painting.templates.generate')}</Button.Label>
+            </Button>
+          </>
+        }
+      >
+        {template.photo?.isRequired ? (
+          <Gallery.Form.Row isFirst label={t('painting.templates.photo')}>
+            {photo ? (
+              photoValue
+            ) : (
+              <ContentStack align="start" size="fill">
+                {photoButton}
+              </ContentStack>
+            )}
+          </Gallery.Form.Row>
+        ) : null}
+        {template.slots.map((slot) => (
+          <Gallery.Form.Row
+            isFirst={slot.position === 0 && !template.photo?.isRequired}
+            key={slot.position}
+            label={slot.label}
           >
-            {modelItem ? (
-              <ModelPickerIcon model={modelItem.model} provider={modelItem.provider} size={20} />
-            ) : null}
-            <Text
-              className={
-                modelItem
-                  ? 'min-w-0 flex-1 text-foreground text-sm'
-                  : 'min-w-0 flex-1 text-muted-foreground text-sm'
-              }
-              numberOfLines={1}
-            >
-              {modelItem?.model.name ?? t('settings.model.painting.title')}
-            </Text>
-            <ChevronRightIcon className="size-4 text-muted-foreground" />
-          </Pressable>
-          {input.resolvedMode && paramFields.length > 0 ? (
-            <Pressable
-              accessibilityLabel={
-                settingsSummary
-                  ? `${t('painting.settings.open')}: ${settingsSummary}`
-                  : t('painting.settings.open')
-              }
-              accessibilityRole="button"
-              className="h-9 shrink-0 flex-row items-center gap-1.5 rounded-full bg-secondary px-3 active:opacity-70"
-              onPress={() => setIsSettingsOpen(true)}
-              testID="painting-template-settings"
-            >
-              <Settings2Icon className="size-3.5 shrink-0 text-foreground" />
-              {settingsSummary ? (
-                <Text className="max-w-28 font-medium text-foreground text-xs" numberOfLines={1}>
-                  {settingsSummary}
-                </Text>
-              ) : null}
-              {!input.isParamDraftValid ? (
-                <View
-                  className="size-1.5 shrink-0 rounded-full bg-destructive"
-                  testID="painting-template-settings-invalid"
+            {slot.position === photoSlotIndex && photo ? (
+              photoValue
+            ) : (
+              <>
+                <Gallery.Form.Field
+                  accessibilityLabel={
+                    slot.label ?? t('painting.templates.slot', { number: slot.position + 1 })
+                  }
+                  onChangeText={(text) => {
+                    setValues((current) =>
+                      current.map((value, position) => (position === slot.position ? text : value)),
+                    );
+                    setCustomPrompt(null);
+                  }}
+                  placeholder={slot.defaultValue}
+                  testID={`painting-template-slot-${slot.position}`}
+                  value={values[slot.position]}
                 />
-              ) : null}
-            </Pressable>
-          ) : null}
-        </View>
-        <Button
-          disabled={!canGenerate}
-          loading={isSending}
-          onPress={() => void generate()}
-          shape="pill"
-          size="lg"
-          testID="painting-template-generate"
-        >
-          <Button.Label>{t('painting.templates.generate')}</Button.Label>
-        </Button>
-      </View>
+                {slot.position === photoSlotIndex ? photoButton : null}
+              </>
+            )}
+          </Gallery.Form.Row>
+        ))}
+        <Gallery.Form.Preview
+          label={t('painting.templates.promptPreview')}
+          value={effectivePrompt}
+          onChangeText={setCustomPrompt}
+          onReset={customPrompt !== null ? () => setCustomPrompt(null) : undefined}
+          resetLabel={t('painting.settings.reset')}
+          inputTestID="painting-template-prompt-input"
+          toggleTestID="painting-template-prompt-toggle"
+          resetTestID="painting-template-prompt-reset"
+        />
+      </Gallery.Form>
       {isSettingsOpen ? (
         <PaintingSettingsBottomSheet
           model={{
             icon: modelItem ? (
-              <ModelPickerIcon model={modelItem.model} provider={modelItem.provider} size={24} />
+              <ModelPickerIcon
+                model={modelItem.model}
+                provider={modelItem.provider}
+                size={avatarMetrics.option}
+              />
             ) : undefined,
             label: modelItem?.model.name ?? t('settings.model.painting.title'),
             onPress: () => {
@@ -349,60 +279,6 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
         selectedModelId={selectedModelId}
         title={t('settings.model.painting.title')}
       />
-    </View>
-  );
-}
-
-function Row({
-  children,
-  isFirst,
-  label,
-}: {
-  children: ReactNode;
-  isFirst: boolean;
-  label?: string;
-}) {
-  // Dividers start where the text does, like grouped settings rows.
-  return (
-    <View className="pl-4">
-      <View
-        className={
-          isFirst
-            ? 'min-h-12 flex-row items-center gap-3 py-3 pr-4'
-            : 'min-h-12 flex-row items-center gap-3 border-border-subtle border-t py-3 pr-4'
-        }
-      >
-        {label ? (
-          <Text className="w-18 text-muted-foreground text-xs" numberOfLines={2}>
-            {label}
-          </Text>
-        ) : null}
-        {children}
-      </View>
-    </View>
-  );
-}
-
-function PhotoValue({ onRemove, photo }: { onRemove: () => void; photo: ComposerAttachmentDraft }) {
-  const { t } = useTranslation();
-  return (
-    <View className="flex-1 flex-row items-center gap-3">
-      <Image
-        accessibilityLabel={t('painting.templates.myPhoto')}
-        className="size-9 rounded-md bg-secondary"
-        contentFit="cover"
-        source={photo.uri}
-      />
-      <Text className="flex-1 text-foreground text-sm" numberOfLines={1}>
-        {t('painting.templates.myPhoto')}
-      </Text>
-      <Button
-        accessibilityLabel={t('painting.templates.removePhoto')}
-        icon={<XIcon />}
-        onPress={onRemove}
-        size="xs"
-        variant="ghost"
-      />
-    </View>
+    </PageContainer>
   );
 }

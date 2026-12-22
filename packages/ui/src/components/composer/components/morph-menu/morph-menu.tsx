@@ -5,6 +5,7 @@ import {
   type LayoutChangeEvent,
   Pressable,
   useWindowDimensions,
+  View,
   type ViewInstance,
 } from 'react-native';
 import Animated, {
@@ -395,7 +396,12 @@ MorphMenuRoot.displayName = 'Composer.Menu';
 MorphMenuItem.displayName = 'Composer.Menu.Item';
 MorphMenuToggle.displayName = 'Composer.Menu.Toggle';
 
+function MenuSeparator() {
+  return <View className="my-1 h-px bg-border-subtle" />;
+}
+
 export const MorphMenu = Object.assign(MorphMenuRoot, {
+  Separator: MenuSeparator,
   Item: MorphMenuItem,
   Toggle: MorphMenuToggle,
 });

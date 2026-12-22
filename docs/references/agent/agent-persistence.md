@@ -83,12 +83,10 @@ The Agent Data API, `Backend.agent`, and frontend surfaces share these current c
 **No persisted Runtime identity.** There is no `runtime_binding` column. Runtime ids never appear in
 protocol values or application data ([Agent Runtime](./agent-runtime.md), protocol invariant 10).
 Mobile Agent has one execution target and one engine: `local → Pi` in this mobile app. Application
-composition injects Pi directly into the Host, so there is no implementation choice to persist. The
-PC Agent Controller does not represent PC execution as a local Runtime binding or extend the
-current local execution-target value. PC Agent Sessions remain authoritative on the PC. A mobile
-adapter may map them into Agent Protocol values for the application, but it does not copy them into
-these tables as a second source of truth. Any offline cache or projection requires a separate
-versioned adapter and invalidation design.
+composition injects Pi directly into the Host, so there is no implementation choice to persist. Desktop Sessions
+stay authoritative on the desktop. The [remote read cache and command journal](../remote-access/README.md#persistence)
+have separate lifetimes and never write desktop Session history to these tables.
+
 `contextCheckpoint` does not change this decision: it is a versioned, Runtime-produced content
 artifact anchored to a durable turn, not an engine id, resumable Runtime instance, provider cursor,
 or routing choice. The Host treats its payload as opaque. Pi owns resumable task state outside
@@ -156,12 +154,17 @@ boundary, not in `AgentService`: resolving it is file-system work under `backend
 `backend/data` must not depend on. `createAgentAvatars` owns both directions and is injected through
 `dataApiDependencies`, the same channel `mcpServerMutations` uses.
 
-**Delete semantics.** `agent` soft-deletes (`deletedAt`), so Sessions never orphan; hard cleanup of
-an Agent is refused while Sessions exist (`RESTRICT`). Session deletion aborts execution, drains
-settlement/usage, then hard-deletes Cherry rows and cascades messages. Forks are independent row
-copies and survive source deletion. The Host retires the Pi binding; no owner can be recreated from
-Pi. Retired upstream bytes remain in the Pi file until the user clears the conversation runtime
-cache in Data settings. No raw upstream SQL or archive tombstone is involved.
+**Delete semantics.** Both `agent` and `agent_session` use soft delete (`deletedAt`) for 30-day
+recovery in [Trash](../data/trash.md). Trashing an Agent quiesces its active Sessions and moves the
+Agent together with its active Sessions (`trashedWith = agent.id`) into trash; permanent removal
+(or 30-day expiry) hard-deletes remaining trashed Sessions and the Agent row (removing managed
+avatars best-effort and preserving `agent.local_seeded` so startup does not recreate the initial
+Agent). Pre-trash retired Agents keep `purgedAt` while historical Sessions remain. Trashing an
+individual Session aborts execution, drains settlement/usage, promotes active direct child forks to
+independent roots, advances `runtimeRevision`, retires the Pi binding, and hides the Session until
+restored or permanently deleted. Forks are independent row copies and survive source deletion.
+Retired upstream bytes remain in the Pi file until the user clears the conversation runtime cache in
+Data settings. No raw upstream SQL or archive tombstone is involved.
 
 The deletable message unit is a whole settled turn, keeping tool calls and results paired. Deleting
 its Cherry rows also clears checkpoints that may include the turn and increments `runtimeRevision`
@@ -227,6 +230,7 @@ external runtime (execution targets, delivery, resume tokens) are deliberately a
 | `toolApprovalMode` | text | NOT NULL DEFAULT `auto` | `default` preserves tool policy; `auto` promotes effective `ask` to `auto` and withholds `ask_user_question` |
 | `orderKey` | text | NOT NULL | `orderKeyColumns` fractional index |
 | `createdAt` / `updatedAt` / `deletedAt` | integer | helper defaults | Soft delete via `deletedAt` |
+| `purgedAt` | integer | NULL | Set on pre-trash retired rows or tombstones retained for surviving active Sessions |
 
 Indexes: `orderKeyIndex('agent')`, `agent_created_at_idx`.
 
@@ -263,7 +267,10 @@ listing/cascade and MCP server delete-time disabling.
 | `lastPos` | integer | NOT NULL DEFAULT `0` | High-water mark for allocating message positions in the Session |
 | `rootSessionId` | text | NULL | Root of the fork family, derived from `forkedFromSessionId` |
 | `familyLastActivityAt` | integer | NOT NULL DEFAULT `0` | On roots, the maximum `lastActivityAt` of the family, including the root itself |
-| `createdAt` / `updatedAt` | integer | helper defaults | Hard delete; no `deletedAt` |
+| `createdAt` / `updatedAt` / `deletedAt` | integer | helper defaults | Soft delete via `deletedAt` (30-day trash) |
+| `trashedWith` | text | NULL | Owning `agent.id` when trashed with its Agent; `NULL` when trashed independently |
+| `ownerSessionId` | text | FK → `agent_session.id` ON DELETE CASCADE | Owner of a private delegated Session. Catalog, search, and Trash readers exclude owned Sessions; they mirror their owner's trash/restore state and cascade on permanent delete. |
+| `spawnToolCallId` | text | NULL | Identifies the original tool call when checking whether a requested child belongs to the current branch. |
 | `forkedFromSessionId` | text | FK → `agent_session.id` ON DELETE SET NULL | Fork lineage; `NULL` for an ordinary Session and reset to `NULL` when the source is deleted |
 | `forkBoundaryMessageId` | text | NULL | Message inside the fork that closes the copied prefix; maintained atomically with lineage and not a cross-table FK |
 | `activeNodeId` | text | NULL | Selected leaf of the message tree; the visible transcript and model history are its ancestor chain. Application-owned, like the fork boundary; `NULL` only without messages |
@@ -291,12 +298,18 @@ reads indexed root recency directly, while individual Sessions retain their own 
 | `status` | text | NOT NULL, CHECK in 6 protocol statuses | `pending` … `interrupted` |
 | `stats` | text (json) | NULL | Desktop-aligned `MessageStats`; current executions persist wall-clock, tool-execution, and approval-wait spans in `runtimeTiming`, and the latest positive measured request input in `contextTokens`, which need not be the final request or a post-compaction size |
 | `error` | text (json) | NULL | Terminal `AgentErrorView` diagnostics, including cancellation reasons with no inline error part; historical Turn views are not reconstructed from this column |
-| `contextCheckpoint` | text (json) | NULL | Versioned opaque Runtime context artifact on settled assistant rows whose turns entered model context. `finalizeAssistantMessage` writes `NULL` when status is other than `success`. Later capture after compaction, during quiescence, or before eviction of a current idle working copy can save a checkpoint on an eligible row. |
+| `contextCheckpoint` | text (json) | NULL | Versioned opaque Runtime context artifact on settled assistant rows whose turns entered model context. `finalizeAssistantMessage` persists it atomically on `success` rows and on settled non-success rows when explicitly opted in (`persistNonSuccessCheckpoint`). Later capture after background/manual compaction, during quiescence, or before eviction of a current idle working copy can also save a checkpoint on an eligible row. |
 | `modelId` | text | NULL, FK → `user_model.id` ON DELETE SET NULL | Model selected when the assistant placeholder was reserved |
 | `inferenceSnapshot` | text (json) | NULL | Versioned Agent inference snapshot; raw JSON retained for unknown versions |
 | `searchableText` | text | NOT NULL DEFAULT `''` | Visible plain text of `text` parts, written by the store |
 | `ftsRowid` | integer | NULL, UNIQUE | Stable FTS5 `content_rowid`, trigger-assigned |
 | `createdAt` / `updatedAt` | integer | helper defaults | Physical row timestamps; hard delete via session cascade |
+
+Migration `0026` adds the parent Session reference and the originating tool call ID to
+`agent_session`. A child keeps its own ordinary messages and stays out of the public catalog
+and search results. Deleting a question or answer leaves the private transcript intact.
+Deleting the parent Session cascades to its children and their messages. Pi owns pending
+work and supplies stable message IDs when it replays an unfinished call.
 
 Indexes include `(sessionId, createdAt)`, `(sessionId, pos)`, `turnId`, `status` for settlement
 recovery, and unique `ftsRowid`. Multiple pending assistant rows represent queued inputs.
@@ -321,9 +334,9 @@ backups indexed by an older trigger.
 
 `reserveSubmission` writes the selected `modelId` and `AgentInferenceSnapshotV1` on the assistant
 placeholder in the same transaction as the user/assistant pair. The existing nullable columns from
-the Agent Session schema are reused, so this contract requires no table rebuild. The column does
-not store the Chat `MessageSnapshot` shape. Reads validate known versions with the Agent-specific
-schema, return `null` for old rows, and retain unknown raw JSON behind an `unsupported` projection.
+the Agent Session schema are reused, so this contract requires no table rebuild. Reads validate
+known versions with the Agent-specific schema, return `null` for old rows, and retain unknown
+raw JSON behind an `unsupported` projection.
 Model deletion may null the foreign key but never rewrites the historical snapshot.
 
 ### `agent_session_message_part`
@@ -386,7 +399,8 @@ projection:
   `DbService.withWriteTx()` transaction (invariant 2). *Finalize* settles the assistant message —
   status, parts, token counts in `stats`, `stats.runtimeTiming`, turn-level error and an optional validated context
   checkpoint — in one write (invariant 5). Finalization writes `NULL` for the checkpoint on failed,
-  cancelled, and interrupted rows. Failed turns write the same `AgentErrorView` to the inline part and
+  cancelled, and interrupted rows unless the caller opts in via `persistNonSuccessCheckpoint` for a
+  settled turn that entered model context. Failed turns write the same `AgentErrorView` to the inline part and
   diagnostic column. Cancellation retains its reason only in the column; historical rows without
   a failure snapshot remain valid. Reservation advances
   Session `lastActivityAt` to the assistant placeholder's `createdAt`; normal finalization advances
@@ -485,7 +499,7 @@ projection:
 - The latest settled assistant row with a non-null checkpoint on the selected branch is the replay
   candidate. Retry preparation excludes the answer being replaced, and retry reservation clears
   that row's own checkpoint. The Host validates
-  schema version, anchor membership, and the 256 KiB payload ceiling. Invalid, incompatible,
+  schema version, anchor membership, and the 1 MiB payload ceiling. Invalid, incompatible,
   oversized, or orphaned candidates are classified in logs and ignored; execution receives full
   history instead. The store resolves anchor membership and loads rows after the anchor directly;
   it also returns a lightweight full-transcript file-reference index, so the Host does

@@ -30,8 +30,8 @@ jest.mock('@/frontend/data', () => ({
 }));
 
 jest.mock('@/frontend/data/providers/refreshProviderModelQueries', () => ({
-  refreshProviderModelQueries: (queryClient: unknown, providerId: string) =>
-    mockRefreshProviderModelQueries(queryClient, providerId),
+  refreshProviderModelQueries: (queryClient: unknown) =>
+    mockRefreshProviderModelQueries(queryClient),
 }));
 
 const model = {
@@ -51,7 +51,7 @@ describe('useProviderModelEndpointUpdate', () => {
   let renderer: ReactTestRenderer | undefined;
 
   function Probe() {
-    endpointUpdate = useProviderModelEndpointUpdate('provider-1');
+    endpointUpdate = useProviderModelEndpointUpdate();
     return null;
   }
 
@@ -90,7 +90,7 @@ describe('useProviderModelEndpointUpdate', () => {
       body: { endpointTypes: [ENDPOINT_TYPE.ANTHROPIC_MESSAGES] },
       params: { uniqueModelId: model.id },
     });
-    expect(mockRefreshProviderModelQueries).toHaveBeenCalledWith(mockQueryClient, 'provider-1');
+    expect(mockRefreshProviderModelQueries).toHaveBeenCalledWith(mockQueryClient);
   });
 
   it('stores an empty endpoint list when the model follows the provider default', async () => {

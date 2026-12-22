@@ -18,6 +18,7 @@ type QueuedAlert = {
   })[];
   description?: string;
   id: number;
+  onDismiss?: () => void;
   input?: Omit<AlertInput, 'onChangeText'>;
   title: string;
 };
@@ -36,6 +37,7 @@ export function AlertProvider({ children, labels }: AlertProviderProps) {
   const confirm = useCallback(
     ({
       cancelLabel,
+      onCancel,
       confirmLabel,
       description,
       onConfirm,
@@ -43,12 +45,19 @@ export function AlertProvider({ children, labels }: AlertProviderProps) {
       title,
     }: AlertConfirmOptions) => {
       Keyboard.dismiss();
+      let settled = false;
       enqueue({
+        onDismiss: () => {
+          if (!settled) onCancel?.();
+          settled = true;
+        },
         actions: [
           { label: cancelLabel ?? labels.cancel, role: 'cancel' },
           {
             label: confirmLabel,
             onPress: () => {
+              if (settled) return;
+              settled = true;
               void onConfirm();
             },
             role,
@@ -107,11 +116,14 @@ export function AlertProvider({ children, labels }: AlertProviderProps) {
     });
   }, []);
 
-  const handleOpenChange = useCallback((isOpen: boolean) => {
-    if (!isOpen) {
-      setQueue((current) => current.slice(1));
-    }
-  }, []);
+  const handleOpenChange = useCallback(
+    (isOpen: boolean) => {
+      if (isOpen || !activeAlert) return;
+      setQueue((current) => (current[0]?.id === activeAlert.id ? current.slice(1) : current));
+      activeAlert.onDismiss?.();
+    },
+    [activeAlert],
+  );
 
   const controller = useMemo<AlertController>(
     () => ({ confirm, prompt, show }),

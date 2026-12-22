@@ -1,6 +1,6 @@
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useSegments } from 'expo-router';
 import { type PropsWithChildren, useCallback, useEffect, useLayoutEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
 
 import { FirstUseAdmissionProvider, useFirstUseAdmission } from '@/frontend/appShell/navigation';
 
@@ -27,9 +27,9 @@ export function StartupRouteReadyReporter({ children }: PropsWithChildren) {
           <RouteReadiness hasLayout={hasLayout} onReady={handleReady} route={route} />
         </>
       )}
-      <View collapsable={false} style={styles.root} onLayout={settled ? undefined : handleLayout}>
+      <ContentStack collapsable={false} size="fill" onLayout={settled ? undefined : handleLayout}>
         {children}
-      </View>
+      </ContentStack>
     </FirstUseAdmissionProvider>
   );
 }
@@ -65,7 +65,3 @@ function RouteReadiness({
 
   return null;
 }
-
-const styles = StyleSheet.create({
-  root: { flex: 1 },
-});

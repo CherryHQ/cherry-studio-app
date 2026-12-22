@@ -1,4 +1,4 @@
-import { providerService } from '@/backend/data/services/ProviderService';
+import { providerService } from '@/backend/services/providers/providerData';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import type { PreferenceSchema, PreferenceKeyType } from '@/shared/data/preference';
 import type { Provider } from '@/shared/data/types/provider';
@@ -12,7 +12,7 @@ import {
 
 type PreferenceMap = Partial<PreferenceSchema>;
 
-jest.mock('@/backend/data/services/ProviderService', () => ({
+jest.mock('@/backend/services/providers/providerData', () => ({
   providerService: {
     listApiKeys: jest.fn(),
     getByProviderId: jest.fn(),
@@ -251,6 +251,26 @@ describe('web search config', () => {
         }),
       ),
     ).rejects.toThrow('does not support capability');
+  });
+
+  test('rejects non-string array provider IDs as provider_unknown instead of coercing to keys', async () => {
+    const malformedId = ['jina'] as unknown as Parameters<typeof getProviderById>[0];
+    await expect(getProviderById(malformedId, createPreferenceReader())).rejects.toMatchObject({
+      name: 'WebSearchConfigError',
+      code: 'provider_unknown',
+    });
+    await expect(
+      getProviderForCapability(
+        undefined,
+        'fetchUrls',
+        createPreferenceReader({
+          'chat.web_search.default_fetch_urls_provider': malformedId,
+        }),
+      ),
+    ).rejects.toMatchObject({
+      name: 'WebSearchConfigError',
+      code: 'provider_unknown',
+    });
   });
 });
 

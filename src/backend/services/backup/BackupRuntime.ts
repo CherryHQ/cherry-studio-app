@@ -391,7 +391,7 @@ export class BackupRuntime extends BaseService implements BackupModule {
     try {
       await this.quiesceAgent();
       const database = archiveFile(work, 'database/cherry.db');
-      await captureDatabase(this.dbService.getSqlite(), database);
+      await this.dbService.withRead((sqlite) => captureDatabase(sqlite, database), signal);
       requireDiskSpace(database.size);
       await normalizeBackupDatabase(database, version, 'export');
       await withBackupDatabase(database, prepareEnterpriseBackup);

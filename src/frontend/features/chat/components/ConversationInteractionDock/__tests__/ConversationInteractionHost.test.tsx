@@ -1,17 +1,24 @@
-import { Switch } from '@cherrystudio/ui/components';
+import { RadioGroup, Switch } from '@cherrystudio/ui/components';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { PropsWithChildren } from 'react';
-import { StyleSheet } from 'react-native';
+import { type PropsWithChildren, useEffect } from 'react';
+import { StyleSheet, TextInput } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { ConversationSnapshot, ResourceValue } from '@/frontend/appShell/conversation';
+import type {
+  ConversationInteraction,
+  ConversationSnapshot,
+  OperationOutcome,
+  ResourceValue,
+} from '@/frontend/appShell/conversation';
 import {
   type NavigationShellActions,
   NavigationShellActionsContext,
 } from '@/frontend/appShell/navigationShell/state';
 import type { InteractionForm } from '@/shared/contracts/interaction';
 
+import { LocalInteractionHost, SubagentDetail } from '../../SubagentActivity';
 import { ConversationInteractionHost } from '../ConversationInteractionHost';
+import { LocalApprovalDock } from '../LocalApprovalDock';
 
 const mockToast = jest.fn();
 const mockDismissInput = jest.fn();
@@ -40,18 +47,75 @@ function createComposerExpansionMock() {
 let mockComposerExpansion = createComposerExpansionMock();
 let composerMountCount = 0;
 
+const mockChild = {
+  id: 'child',
+  originId: 'parent-answer',
+  answerId: 'child-answer',
+  callId: 'delegate',
+  description: 'Read notes',
+  state: 'running' as const,
+  hasAnswer: true,
+};
+const mockAnswers = jest.fn((id?: string) => ({ answers: new Map(), isError: Boolean(id) }));
+let mockChildSnapshot: ConversationSnapshot;
+let mockOtherPendingApprovalCount = 0;
+jest.mock('@/frontend/components/Message', () => ({ AssistantMessage: () => null }));
+jest.mock('@/frontend/components/Subagent', () => ({
+  ...jest.requireActual('@/frontend/components/Subagent/subagentStatus'),
+  useSubagents: () => ({
+    waiting: mockChild,
+    otherPendingApprovalCount: mockOtherPendingApprovalCount,
+  }),
+}));
+jest.mock('../../../runtime', () => ({
+  useAgentChatClient: () => ({}),
+  useAgentSessionState: () => mockChildSnapshot,
+  useAgentAnswers: (id?: string) => mockAnswers(id),
+}));
+jest.mock('../../../runtime/localConversationView', () => ({
+  createLocalConversationProjector: () => ({ snapshot: (value: ConversationSnapshot) => value }),
+}));
+
 jest.mock('@/frontend/data', () => ({
   useQuery: (path: unknown, options: unknown) => mockRecipientQuery(path, options),
 }));
 
+jest.mock('@test/cherry-ui/background-press', () => ({
+  BackgroundPressExclusion: jest.requireActual('react-native').View,
+}));
+jest.mock('@test/cherry-ui/button', () => {
+  const { createElement } = jest.requireActual('react');
+  const { Pressable, Text } = jest.requireActual('react-native');
+  return {
+    Button: Object.assign((props: object) => createElement(Pressable, props), { Label: Text }),
+  };
+});
+jest.mock('@test/cherry-ui/input', () => ({
+  Input: jest.requireActual('react-native').TextInput,
+}));
+jest.mock('@test/cherry-ui/surface', () => ({
+  Surface: jest.requireActual('react-native').View,
+}));
+jest.mock('@test/cherry-ui/tactile-pressable', () => ({
+  TactilePressable: jest.requireActual('react-native').Pressable,
+}));
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
-  const { Pressable, Text, TextInput, View } = jest.requireActual('react-native');
+  const { Pressable, Text, View } = jest.requireActual('react-native');
   return {
-    BackgroundPressExclusion: ({ children }: PropsWithChildren) =>
-      createElement(View, null, children),
-    Button: Object.assign((props: object) => createElement(Pressable, props), { Label: Text }),
+    NoticeLine: jest.requireActual('@cherrystudio/ui/components').NoticeLine,
+
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
+    InteractionCard: jest.requireActual('@cherrystudio/ui/components').InteractionCard,
+    RadioGroup: jest.requireActual('@cherrystudio/ui/components').RadioGroup,
+    Button: jest.requireActual('@cherrystudio/ui/components').Button,
+    MessagePart: {
+      Detail: ({ children, footer }: PropsWithChildren<{ footer?: React.ReactNode }>) =>
+        createElement(View, null, children, footer),
+      Placeholder: ({ label }: { label: string }) => createElement(Text, null, label),
+    },
     ContentState: {
+      Empty: ({ title }: { title: string }) => createElement(Text, { testID: 'empty' }, title),
       Error: ({
         primaryAction,
         title,
@@ -78,10 +142,8 @@ jest.mock('@cherrystudio/ui/components', () => {
           createElement(Text, null, title),
         ),
     },
-    Input: TextInput,
-    Spinner: () => null,
-    Surface: ({ children, ...props }: PropsWithChildren<object>) =>
-      createElement(View, props, children),
+    Slider: 'Slider',
+    Input: jest.requireActual('react-native').TextInput,
     Switch: (props: { onValueChange: (value: boolean) => void; value: boolean }) =>
       createElement(Pressable, {
         onPress: () => props.onValueChange(!props.value),
@@ -132,12 +194,12 @@ jest.mock('react-native-reanimated', () => ({
 }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, params?: Record<string, unknown>) =>
-      params?.current !== undefined && params?.total !== undefined
-        ? `${params.current} / ${params.total}`
-        : params?.title !== undefined
-          ? `${key}:${String(params.title)}`
-          : key,
+    t: (key: string, params?: Record<string, unknown>) => {
+      if (params?.current !== undefined && params?.total !== undefined)
+        return `${params.current} / ${params.total}`;
+      if (params?.count !== undefined) return `${key}:${params.count}`;
+      return params?.title !== undefined ? `${key}:${String(params.title)}` : key;
+    },
   }),
 }));
 
@@ -146,7 +208,6 @@ let queryClient: QueryClient;
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 function ComposerMarker() {
-  const { useEffect } = jest.requireActual<typeof import('react')>('react');
   useEffect(() => {
     composerMountCount += 1;
   }, []);
@@ -206,18 +267,21 @@ async function renderHost(
   sessionId: string | undefined = 'session-1',
   isSheet = false,
   onHeightChange?: (height: number) => void,
+  Host:
+    | typeof LocalInteractionHost
+    | typeof ConversationInteractionHost = ConversationInteractionHost,
 ) {
   await act(async () => {
     const tree = (
       <QueryClientProvider client={queryClient}>
-        <ConversationInteractionHost
+        <Host
           composerDockProps={{ layoutMode: 'expandable-overlay', onHeightChange }}
           isSheet={isSheet}
           sessionId={sessionId}
           snapshot={test.snapshot}
         >
           <ComposerMarker />
-        </ConversationInteractionHost>
+        </Host>
       </QueryClientProvider>
     );
     if (renderer) renderer.update(tree);
@@ -267,14 +331,12 @@ afterEach(async () => {
   queryClient.clear();
 });
 
-it('replaces composer with local approval dock and submits approve/deny cleanly', async () => {
+it('shows the local tool title and expandable preview above the composer and submits approval', async () => {
   const test = fixture();
   await renderHost(test);
 
-  expect(findByTestID('tool-approval-dock')).toBeDefined();
-  expect(StyleSheet.flatten(findHostByTestID('tool-approval-dock').props.style)).toMatchObject({
-    borderBottomLeftRadius: 0,
-    borderBottomRightRadius: 0,
+  const dock = findHostByTestID('tool-approval-dock');
+  expect(StyleSheet.flatten(dock.props.style)).toMatchObject({
     borderTopLeftRadius: 32,
     borderTopRightRadius: 32,
   });
@@ -285,6 +347,10 @@ it('replaces composer with local approval dock and submits approve/deny cleanly'
   expect(composerSlot.props.pointerEvents).toBe('none');
   expect(StyleSheet.flatten(composerSlot.props.style)).toMatchObject({ opacity: 0 });
   expect(findByTestID('tool-approval-preview')).toBeDefined();
+  expect(dock.findByProps({ children: 'Run shell' })).toBeDefined();
+  expect(dock.findAllByProps({ children: 'bash' })).toHaveLength(0);
+  expect(findByTestID('tool-approval-approve').props.tone).toBe('primary');
+  expect(findByTestID('tool-approval-deny').props.tone).toBe('secondary');
 
   await act(async () => findByTestID('tool-approval-approve').props.onPress());
   expect(test.respond).toHaveBeenCalledWith({ kind: 'approve' });
@@ -302,6 +368,110 @@ it('replaces composer with local approval dock and submits approve/deny cleanly'
 
   await renderHost(test, 'session-1', true);
   expect(queryByTestID('interaction-dock-keyboard-spacer')).toHaveLength(0);
+});
+
+it('submits only once per active approval and isolates a new request from a late response', async () => {
+  const test = fixture();
+  const creation = Promise.withResolvers<OperationOutcome<void>>();
+  const installation = Promise.withResolvers<OperationOutcome<void>>();
+  const respondToCreation = jest.fn(() => creation.promise);
+  const respondToInstallation = jest.fn(() => installation.promise);
+  const first: ConversationInteraction = {
+    ...test.snapshot.interactions[0],
+    id: 'create',
+    title: 'Create Skill',
+    toolName: 'create_skill',
+    input: {
+      kind: 'inline',
+      value: {
+        kind: 'json',
+        complete: true,
+        value: { name: 'notes', description: 'Organize notes', instructions: 'Summarize.' },
+      },
+    },
+    respond: { availability: { state: 'enabled' }, execute: respondToCreation },
+  };
+  const next: ConversationInteraction = {
+    ...first,
+    id: 'install',
+    title: 'Install Skill',
+    toolName: 'install_skill',
+    input: {
+      kind: 'inline',
+      value: { kind: 'json', complete: true, value: { url: 'https://skills.cherryin.ai/example' } },
+    },
+    respond: { availability: { state: 'enabled' }, execute: respondToInstallation },
+  };
+  test.update({ ...test.snapshot, interactions: [first, next] });
+  await renderHost(test);
+  expect(
+    renderer.root.findByProps({ children: 'chat.tool.approval.pendingCount:2' }),
+  ).toBeDefined();
+  expect(renderer.root.findAllByProps({ children: first.title })).toHaveLength(0);
+  expect(findByTestID('tool-approval-approve').props.label).toBe('skills.create.name');
+  await act(async () => findPressableByTestID('tool-approval-preview').props.onPress());
+  expect(
+    renderer.root.findByProps({ children: 'skills.approval.createDescription' }),
+  ).toBeDefined();
+
+  // Both taps can reach the handlers before React renders the disabled buttons.
+  await act(async () => {
+    findByTestID('tool-approval-approve').props.onPress();
+    findByTestID('tool-approval-deny').props.onPress();
+  });
+  expect(findByTestID('tool-approval-approve').props.disabled).toBe(true);
+  expect(findByTestID('tool-approval-deny').props.disabled).toBe(true);
+  await act(async () => findByTestID('tool-approval-deny').props.onPress());
+  expect(respondToCreation).toHaveBeenCalledTimes(1);
+  expect(respondToCreation).toHaveBeenCalledWith({ kind: 'approve' });
+  expect(respondToInstallation).not.toHaveBeenCalled();
+
+  test.update({ ...test.snapshot, interactions: [next] });
+  await renderHost(test);
+  expect(queryByTestID('interaction-dock-inline-detail')).toHaveLength(0);
+  expect(findByTestID('tool-approval-approve').props).toMatchObject({
+    label: 'skills.candidate.install',
+    disabled: false,
+  });
+  expect(findByTestID('tool-approval-deny').props).toMatchObject({
+    label: 'common.cancel',
+    disabled: false,
+  });
+  act(() => {
+    const dock = renderer.root.findByType(LocalApprovalDock);
+    void dock.props.onRespond({ approvalId: first.id, approved: true });
+  });
+  expect(respondToInstallation).not.toHaveBeenCalled();
+  await act(async () => findByTestID('tool-approval-deny').props.onPress());
+  expect(respondToInstallation).toHaveBeenCalledWith({ kind: 'deny' });
+  expect(respondToCreation).toHaveBeenCalledTimes(1);
+
+  await act(async () => creation.resolve({ state: 'applied', value: undefined }));
+  expect(findByTestID('tool-approval-approve').props.disabled).toBe(true);
+  await act(async () => installation.resolve({ state: 'applied', value: undefined }));
+  expect(findByTestID('tool-approval-approve').props.disabled).toBe(false);
+});
+
+it('allows only denial when the health data recipient is unavailable', async () => {
+  const test = fixture();
+  test.update({
+    ...test.snapshot,
+    interactions: [
+      {
+        ...test.snapshot.interactions[0],
+        toolName: 'health_get_summary',
+        healthDataSharing: { providerId: 'model-provider' },
+      },
+    ],
+  });
+  await renderHost(test);
+  expect(renderer.root.findByProps({ children: 'health.recipientUnavailable' })).toBeDefined();
+  expect(findByTestID('tool-approval-approve').props.disabled).toBe(true);
+  expect(findByTestID('tool-approval-deny').props.disabled).toBe(false);
+  await act(async () => findByTestID('tool-approval-approve').props.onPress());
+  expect(test.respond).not.toHaveBeenCalled();
+  await act(async () => findByTestID('tool-approval-deny').props.onPress());
+  expect(test.respond).toHaveBeenCalledWith({ kind: 'deny' });
 });
 
 it('collapses the interaction dock into a pending strip above the composer and retains typed drafts on expand', async () => {
@@ -332,12 +502,8 @@ it('collapses the interaction dock into a pending strip above the composer and r
   });
   await renderHost(test);
 
-  expect(findByTestID('remote-interaction-sheet')).toBeDefined();
-  expect(
-    StyleSheet.flatten(findHostByTestID('remote-interaction-sheet').props.style),
-  ).toMatchObject({
-    borderBottomLeftRadius: 0,
-    borderBottomRightRadius: 0,
+  const sheet = findHostByTestID('remote-interaction-sheet');
+  expect(StyleSheet.flatten(sheet.props.style)).toMatchObject({
     borderTopLeftRadius: 32,
     borderTopRightRadius: 32,
   });
@@ -406,7 +572,9 @@ it('keeps dock visible but disabled during cached freshness, re-enables on recov
   await renderHost(test);
   expect(findByTestID('tool-approval-dock')).toBeDefined();
   expect(findByTestID('tool-approval-approve').props.disabled).toBe(true);
+  expect(findByTestID('tool-approval-deny').props.disabled).toBe(true);
   await act(async () => findByTestID('tool-approval-approve').props.onPress());
+  await act(async () => findByTestID('tool-approval-deny').props.onPress());
   expect(test.respond).not.toHaveBeenCalled();
   expect(renderer.root.findAllByType(ComposerMarker)).toHaveLength(1);
 
@@ -520,7 +688,6 @@ it('renders multi-step question forms in numbered rows and retains answers acros
   act(() => renderer.root.findByProps({ accessibilityLabel: 'Keep minimal' }).props.onPress());
   const selectedFirstRow = renderer.root.findByProps({ accessibilityLabel: 'Keep minimal' });
   expect(selectedFirstRow.props.accessibilityState.checked).toBe(true);
-  expect(selectedFirstRow.props.className).not.toContain('bg-secondary');
   await act(async () => findByTestID('remote-interaction-step-advance').props.onPress());
 
   expect(renderer.root.findByProps({ children: 'Checks?' })).toBeDefined();
@@ -528,7 +695,6 @@ it('renders multi-step question forms in numbered rows and retains answers acros
   act(() => renderer.root.findByProps({ accessibilityLabel: 'Unit tests' }).props.onPress());
   const selectedSecondRow = renderer.root.findByProps({ accessibilityLabel: 'Unit tests' });
   expect(selectedSecondRow.props.accessibilityState.checked).toBe(true);
-  expect(selectedSecondRow.props.className).not.toContain('bg-secondary');
 
   await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
   expect(findByTestID('interaction-dock-collapsed')).toBeDefined();
@@ -587,15 +753,18 @@ it('renders boolean switch and compact segmented select inside elicitation form'
 
   expect(renderer.root.findByProps({ children: 'Publish settings' })).toBeDefined();
   expect(renderer.root.findAllByProps({ children: 'Complete fields below' })).toHaveLength(0);
-  const branchInput = findByTestID('remote-interaction-field-branch').findByProps({
-    value: 'main',
-  });
-  expect(branchInput.props.className).toContain('bg-code-block');
-  expect(branchInput.props.className).toContain('rounded-xl');
+  const branchInput = findByTestID('remote-interaction-field-branch').findByType(TextInput);
+  expect(branchInput.props.value).toBe('main');
   expect(StyleSheet.flatten(branchInput.props.style)?.textAlign).not.toBe('right');
 
   act(() => renderer.root.findByType(Switch).props.onValueChange(true));
-  act(() => renderer.root.findByProps({ accessibilityLabel: 'Prod' }).props.onPress());
+  const group = renderer.root.findByType(RadioGroup);
+  expect(group.props.value).toBe('staging');
+  expect(group.props.allowDeselect).toBe(true);
+  act(() => group.props.onValueChange(undefined));
+  expect(group.props.value).toBeUndefined();
+  const prod = group.findByProps({ accessibilityLabel: 'Prod' });
+  act(() => group.props.onValueChange(prod.props.value));
   await act(async () => findByTestID('remote-interaction-action-accept').props.onPress());
 
   expect(test.respond).toHaveBeenCalledWith({
@@ -608,6 +777,159 @@ it('renders boolean switch and compact segmented select inside elicitation form'
     },
   });
 });
+
+it('keeps the child question step and typed answers while both observations refresh', async () => {
+  const parent = fixture();
+  const child = fixture();
+  mockChildSnapshot = {
+    ...child.snapshot,
+    interactions: [
+      {
+        ...child.snapshot.interactions[0],
+        kind: 'question',
+        input: {
+          kind: 'inline',
+          value: {
+            kind: 'user-question',
+            question: {
+              questions: [
+                { id: 'format', question: 'Format?', selection: 'single', options: [] },
+                { id: 'notes', question: 'Notes?', selection: 'single', options: [] },
+              ],
+            },
+          },
+        },
+      },
+    ],
+  };
+  const show = async (freshness: ConversationSnapshot['freshness']) => {
+    parent.update({ ...parent.snapshot, freshness, interactions: [] });
+    await renderHost(parent, 'parent', false, undefined, LocalInteractionHost);
+  };
+  await show({ state: 'current' });
+  act(() => findByTestID('user-question-custom').props.onChangeText('Markdown'));
+  act(() => findByTestID('user-question-action').props.onPress());
+  act(() => findByTestID('user-question-custom').props.onChangeText('Keep this draft'));
+  await show({ state: 'loading' });
+  expect(findByTestID('user-question-action').props.disabled).toBe(true);
+  act(() => findByTestID('user-question-action').props.onPress());
+  expect(child.respond).not.toHaveBeenCalled();
+  mockChildSnapshot = { ...mockChildSnapshot, freshness: { state: 'loading' } };
+  await show({ state: 'current' });
+  expect(findByTestID('user-question-action').props.disabled).toBe(true);
+  mockChildSnapshot = { ...mockChildSnapshot, freshness: { state: 'current' } };
+  await show({ state: 'current' });
+  expect(findByTestID('user-question-custom').props.value).toBe('Keep this draft');
+  expect(findByTestID('user-question-action').props.disabled).toBe(false);
+  await act(async () => {
+    findByTestID('user-question-action').props.onPress();
+    await settle();
+  });
+  expect(child.respond).toHaveBeenCalledWith({
+    kind: 'user-answer',
+    answer: {
+      answers: [
+        expect.objectContaining({ questionId: 'format', text: 'Markdown' }),
+        expect.objectContaining({ questionId: 'notes', text: 'Keep this draft' }),
+      ],
+    },
+  });
+  expect(parent.respond).not.toHaveBeenCalled();
+  expect(composerMountCount).toBe(1);
+  await show({ state: 'retired' });
+  expect(queryByTestID('user-question-dock')).toHaveLength(0);
+});
+
+it('labels a subagent approval dock and collapsed banner with its task description and aggregate pending approval count', async () => {
+  const parent = fixture();
+  const child = fixture();
+  mockOtherPendingApprovalCount = 2;
+  mockChildSnapshot = child.snapshot;
+  parent.update({ ...parent.snapshot, interactions: [] });
+  try {
+    await renderHost(parent, 'parent', false, undefined, LocalInteractionHost);
+    expect(findByTestID('interaction-dock-subtitle').props.children).toBe('Read notes');
+    expect(
+      renderer.root.findByProps({ children: 'chat.tool.approval.pendingCount:3' }),
+    ).toBeDefined();
+
+    await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
+    const collapsed = findByTestID('interaction-dock-collapsed');
+    expect(
+      collapsed.findAllByProps({
+        children: 'chat.interaction.pendingBanner:Read notes · Run shell',
+      }).length,
+    ).toBeGreaterThan(0);
+  } finally {
+    mockOtherPendingApprovalCount = 0;
+  }
+});
+
+it('offers a single stop while awaiting input and keeps the task open on failure', async () => {
+  const onClose = jest.fn();
+  const onStop = jest.fn().mockRejectedValueOnce(new Error('busy')).mockResolvedValue(undefined);
+  await act(async () => {
+    renderer = create(<SubagentDetail task={mockChild} onClose={onClose} onStop={onStop} />);
+  });
+  expect(findPressableByTestID('subagent-respond')).toBeDefined();
+  await act(async () => {
+    const press = findPressableByTestID('subagent-stop').props.onPress;
+    press();
+    press();
+    await settle();
+  });
+  expect(onStop).toHaveBeenCalledTimes(1);
+  expect(findByTestID('subagent-stop-error')).toBeDefined();
+  expect(findPressableByTestID('subagent-respond')).toBeDefined();
+  await act(async () => {
+    findPressableByTestID('subagent-stop').props.onPress();
+    await settle();
+  });
+  expect(onStop).toHaveBeenCalledTimes(2);
+  expect(queryByTestID('subagent-stop-error')).toHaveLength(0);
+  expect(queryByTestID('subagent-respond')).toHaveLength(0);
+  expect(findByTestID('subagent-stop').props.disabled).toBe(true);
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it('allows stopping queued work before a private answer exists', async () => {
+  const onStop = jest.fn().mockResolvedValue(undefined);
+  const task = { ...mockChild, state: 'queued' as const, hasAnswer: false };
+  await act(async () => {
+    renderer = create(<SubagentDetail task={task} onClose={jest.fn()} onStop={onStop} />);
+  });
+  expect(queryByTestID('subagent-respond')).toHaveLength(0);
+  await act(async () => {
+    findPressableByTestID('subagent-stop').props.onPress();
+    await settle();
+  });
+  expect(onStop).toHaveBeenCalledTimes(1);
+});
+
+it.each(['failed', 'stopped'] as const)(
+  'shows %s before admission without loading a missing chat',
+  async (state) => {
+    const task = { ...mockChild, state, hasAnswer: false };
+    await act(async () => {
+      renderer = create(<SubagentDetail task={task} onClose={jest.fn()} onStop={jest.fn()} />);
+    });
+    expect(queryByTestID('subagent-stop')).toHaveLength(0);
+    expect(mockAnswers).toHaveBeenLastCalledWith(undefined);
+    expect(findByTestID('empty')).toBeDefined();
+    expect(queryByTestID('interaction-error-state')).toHaveLength(0);
+    await act(async () => {
+      renderer.update(
+        <SubagentDetail
+          task={{ ...task, hasAnswer: true }}
+          onClose={jest.fn()}
+          onStop={jest.fn()}
+        />,
+      );
+    });
+    expect(mockAnswers).toHaveBeenLastCalledWith(task.id);
+    expect(findByTestID('interaction-retry-action')).toBeDefined();
+  },
+);
 
 it('keeps trailing question drafts while a priority local approval takes over and unlocks once cleared', async () => {
   const test = fixture();
@@ -759,6 +1081,35 @@ it('keeps composer mounted and syncs expanded dock height to transcript clearanc
   expect(composerMountCount).toBe(1);
 });
 
+it('ignores expanded composer height samples and keeps compactDockHeight unchanged across composer collapse', async () => {
+  const test = fixture();
+  test.update({ ...test.snapshot, interactions: [] });
+  const onHeightChange = jest.fn();
+
+  await renderHost(test, 'session-1', false, onHeightChange);
+  act(() => findByTestID('composer-dock').props.onHeightChange(84));
+  mockComposerExpansion.meta.compactDockHeight.set(84);
+  expect(onHeightChange).toHaveBeenLastCalledWith(84);
+
+  // Composer opens full-screen expansion and reports an expanded dock height (620).
+  mockComposerExpansion.state = { isExpanded: true, isPresented: true };
+  await renderHost(test, 'session-1', false, onHeightChange);
+  act(() => findByTestID('composer-dock').props.onHeightChange(620));
+  expect(mockComposerExpansion.meta.compactDockHeight.get()).toBe(84);
+  expect(onHeightChange).not.toHaveBeenCalledWith(620);
+
+  // Mid-collapse (isExpanded=false, isPresented=true) and settled collapse keep compact height 84.
+  mockComposerExpansion.state = { isExpanded: false, isPresented: true };
+  await renderHost(test, 'session-1', false, onHeightChange);
+  act(() => findByTestID('composer-dock').props.onHeightChange(620));
+  expect(mockComposerExpansion.meta.compactDockHeight.get()).toBe(84);
+  expect(onHeightChange).not.toHaveBeenCalledWith(620);
+
+  mockComposerExpansion.state = { isExpanded: false, isPresented: false };
+  await renderHost(test, 'session-1', false, onHeightChange);
+  expect(mockComposerExpansion.meta.compactDockHeight.get()).toBe(84);
+});
+
 it('unblocks the local composer when approval is collapsed and blocks it again on expand', async () => {
   const test = fixture();
   await renderHost(test);
@@ -796,11 +1147,10 @@ it('renders segmented yes/no controls for required boolean fields without defaul
   expect(test.respond).not.toHaveBeenCalled();
   expect(renderer.root.findByProps({ children: 'remoteAgent.form.required' })).toBeDefined();
 
-  act(() =>
-    renderer.root
-      .findByProps({ accessibilityLabel: 'Proceed? · remoteAgent.form.no' })
-      .props.onPress(),
-  );
+  const group = renderer.root.findByType(RadioGroup);
+  expect(group.props.value).toBeUndefined();
+  const no = group.findByProps({ accessibilityLabel: 'Proceed? · remoteAgent.form.no' });
+  act(() => group.props.onValueChange(no.props.value));
   await act(async () => findByTestID('remote-interaction-action-submit').props.onPress());
   expect(test.respond).toHaveBeenCalledWith({
     kind: 'submit',
@@ -899,6 +1249,7 @@ it('renders question descriptions and avoids duplicating dismiss actions when no
 });
 
 it('hides the floating nav dock while an expanded interaction dock owns the bottom edge', async () => {
+  const onComposerHiddenChange = jest.fn();
   const unregisterHideDock = jest.fn();
   const registerHideDock = jest.fn(() => unregisterHideDock);
   const navigationActions = { registerHideDock } as unknown as NavigationShellActions;
@@ -913,6 +1264,7 @@ it('hides the floating nav dock while an expanded interaction dock owns the bott
           <QueryClientProvider client={queryClient}>
             <ConversationInteractionHost
               composerDockProps={{ layoutMode: 'expandable-overlay' }}
+              onComposerHiddenChange={onComposerHiddenChange}
               isSheet={isSheet}
               sessionId={sessionId}
               snapshot={test.snapshot}
@@ -935,10 +1287,12 @@ it('hides the floating nav dock while an expanded interaction dock owns the bott
   test.update({ ...test.snapshot, interactions: pendingInteractions });
   await renderWithNavShell();
   expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(onComposerHiddenChange).toHaveBeenLastCalledWith(true);
   expect(registerHideDock).toHaveBeenCalledTimes(1);
   expect(unregisterHideDock).not.toHaveBeenCalled();
 
   await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
+  expect(onComposerHiddenChange).toHaveBeenLastCalledWith(false);
   expect(unregisterHideDock).toHaveBeenCalledTimes(1);
 
   await act(async () => findByTestID('interaction-dock-expand').props.onPress());
@@ -1168,4 +1522,140 @@ it('defaults an unloaded cached interaction to collapsed and keeps the fallback 
   await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
   expect(queryByTestID('interaction-dock-loading')).toHaveLength(0);
   expect(findByTestID('interaction-dock-collapsed')).toBeDefined();
+});
+
+it('submits a mixed local control batch through the existing question response', async () => {
+  const test = fixture();
+  const base = { selection: 'single' as const, options: [] };
+  const questions = [
+    {
+      ...base,
+      id: 'days',
+      question: 'Days',
+      control: { kind: 'slider' as const, min: 1, max: 14 },
+    },
+    {
+      ...base,
+      id: 'guests',
+      question: 'Guests',
+      control: { kind: 'integer' as const, min: 1, max: 1000000 },
+    },
+    { ...base, id: 'extras', question: 'Extras', control: { kind: 'switch' as const } },
+  ];
+  test.update({
+    ...test.snapshot,
+    interactions: [
+      {
+        ...test.snapshot.interactions[0],
+        id: 'plan',
+        kind: 'question',
+        input: { kind: 'inline', value: { kind: 'user-question', question: { questions } } },
+      },
+    ],
+  });
+  await renderHost(test);
+  const advance = () => findByTestID('user-question-action').props.onPress();
+  act(() => renderer.root.findByType('Slider').props.onValueChange(7));
+  act(advance);
+  const integer = () => renderer.root.findByType(TextInput).props;
+  act(() => integer().onChangeText('10000000'.slice(0, integer().maxLength)));
+  expect(integer().value).toBe('10000000');
+  expect(findByTestID('user-question-action').props.disabled).toBe(true);
+  act(() => integer().onChangeText('1000001'));
+  expect(findByTestID('user-question-action').props.disabled).toBe(true);
+  act(() => integer().onChangeText('2'));
+  act(advance);
+  act(() => findByTestID('interaction-switch').props.onPress());
+  expect(test.respond).not.toHaveBeenCalled();
+  await act(async () => advance());
+  expect(test.respond).toHaveBeenCalledWith({
+    kind: 'user-answer',
+    answer: {
+      answers: [
+        { questionId: 'days', text: '7', selectedOptionIds: [], skipped: false },
+        { questionId: 'guests', text: '2', selectedOptionIds: [], skipped: false },
+        { questionId: 'extras', text: 'true', selectedOptionIds: [], skipped: false },
+      ],
+    },
+  });
+});
+
+it('renders desktop dispatch approval in LocalApprovalDock preview strip without raw fallback IDs', async () => {
+  const test = fixture();
+  test.read.mockResolvedValue({
+    kind: 'json',
+    complete: true,
+    value: {
+      connectionId: 'conn-uuid-1',
+      connectionName: 'Mac Studio',
+      agentId: 'agent-uuid-1',
+      agentName: 'agent-uuid-1',
+      workspace: { kind: 'registered', id: 'ws-uuid-1' },
+      workspaceName: 'cherry-studio-app',
+      title: 'Fix task card style',
+      text: 'Update the desktop dispatch card and quick bar.',
+      textCharLength: 46,
+      attachments: [],
+    },
+  });
+  test.update({
+    ...test.snapshot,
+    interactions: [
+      {
+        ...test.snapshot.interactions[0],
+        toolName: 'desktop_dispatch_task',
+        title: 'Dispatch task to desktop',
+      },
+    ],
+  });
+  await renderHost(test);
+
+  expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(findByTestID('tool-approval-preview')).toBeDefined();
+  expect(
+    renderer.root.findByProps({
+      children: 'Mac Studio › desktopDispatch.approval.unverifiedTarget · Fix task card style',
+    }),
+  ).toBeDefined();
+  expect(findByTestID('tool-approval-approve').props.label).toBe(
+    'desktopDispatch.approval.confirm',
+  );
+  await act(async () => findByTestID('tool-approval-approve').props.onPress());
+  expect(test.respond).toHaveBeenCalledWith({ kind: 'approve' });
+});
+
+it('does not leak raw desktop dispatch arguments in LocalApprovalDock when approval payload is invalid', async () => {
+  const test = fixture();
+  test.read.mockResolvedValue({
+    kind: 'json',
+    complete: true,
+    value: {
+      connection_id: 'conn-raw-1',
+      agent_id: 'agent-raw-1',
+      title: '   ',
+    },
+  });
+  test.update({
+    ...test.snapshot,
+    interactions: [
+      {
+        ...test.snapshot.interactions[0],
+        toolName: 'desktop_dispatch_task',
+        title: 'Dispatch task to desktop',
+      },
+    ],
+  });
+  await renderHost(test);
+
+  expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(queryByTestID('tool-approval-preview')).toHaveLength(0);
+  expect(
+    renderer.root.findByProps({ children: 'remoteAgent.interactionUnavailable' }),
+  ).toBeDefined();
+  expect(findByTestID('tool-approval-approve').props.disabled).toBe(true);
+  expect(findByTestID('tool-approval-deny').props.disabled).toBe(false);
+  await act(async () => findByTestID('tool-approval-approve').props.onPress());
+  expect(test.respond).not.toHaveBeenCalled();
+  await act(async () => findByTestID('tool-approval-deny').props.onPress());
+  expect(test.respond).toHaveBeenCalledWith({ kind: 'deny' });
 });

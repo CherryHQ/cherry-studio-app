@@ -139,7 +139,7 @@ export function CardStack<T>({
               onPress={() => changeIndex(page)}
               className={
                 page === activeIndex
-                  ? 'h-1.5 w-[18px] rounded-full bg-foreground'
+                  ? 'h-1.5 w-4.5 rounded-full bg-foreground'
                   : 'size-1.5 rounded-full bg-border-strong'
               }
             />

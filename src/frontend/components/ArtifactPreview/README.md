@@ -7,7 +7,7 @@ This shared component family connects an artifact preview surface to its viewer 
 - `ArtifactImageViewer` renders a measured, pannable, pinch- and double-tap-zoomable image inside
   the transition target. Callers supply its accessible label and observe zoom state when navigation
   gestures must be disabled. Calling surfaces place their actions outside the image gestures:
-  the file viewer uses a header menu and `FileViewerFooter`, while painting previews own their
+  the file viewer uses a header menu and CherryUI `PageFooter`, while painting previews own their
   painting-specific controls.
 - `ArtifactImagePages` displays ordered image files with known dimensions at reading width.
   It shares the existing pinch/pan interaction, keeps bounded pages at original decode resolution,

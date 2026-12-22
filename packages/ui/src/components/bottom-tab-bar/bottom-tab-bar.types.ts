@@ -27,6 +27,8 @@ export type BottomTabBarProps<TValue extends string = string> = {
   containerRef?: RefObject<ViewInstance | null>;
   interactive?: boolean;
   items: readonly BottomTabBarItem<TValue>[];
+  /** True while the host router still has an uncommitted navigation transition in flight. */
+  navigationPending?: boolean;
   onLayout?: (event: LayoutChangeEvent) => void;
   onValueChange: (value: TValue) => void;
   renderItemWrapper?: (item: BottomTabBarItem<TValue>, children: ReactNode) => ReactNode;

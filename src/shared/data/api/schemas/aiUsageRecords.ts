@@ -52,9 +52,7 @@ export const AiUsageRecordListSortBySchema = z.enum([
   'timeFirstTokenMs',
   'tokensPerSecond',
 ]);
-export type AiUsageRecordListSortBy = z.infer<typeof AiUsageRecordListSortBySchema>;
 export const AiUsageRecordSortOrderSchema = z.enum(['asc', 'desc']);
-export type AiUsageRecordSortOrder = z.infer<typeof AiUsageRecordSortOrderSchema>;
 
 /** Snapshot identities, shared by charts, rankings and record drill-down. Null selects unknown. */
 const UsageFilterFields = {

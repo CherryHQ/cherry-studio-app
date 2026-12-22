@@ -97,8 +97,18 @@ function Providers({ children }: { children: ReactNode }) {
   );
 }
 
-function Probe({ enabled, filter = 'all' }: { enabled: boolean; filter?: FileLibraryFilter }) {
-  const result = useFileEntries(filter, { enabled, folderId: null });
+function Probe({
+  enabled,
+  filter = 'all',
+  folderId = null,
+  search,
+}: {
+  enabled: boolean;
+  filter?: FileLibraryFilter;
+  folderId?: string | null;
+  search?: string;
+}) {
+  const result = useFileEntries(filter, { enabled, folderId, search });
 
   useEffect(() => {
     latestResult = result;
@@ -609,6 +619,27 @@ describe('useFileEntries', () => {
     expect(imageItem?.previewUri).toBeUndefined();
     expect(imageItem?.uri).toBe('file:///documents/photo.png');
     expect(generatePreviewUri).toHaveBeenCalledTimes(1);
+  });
+
+  test('queries the full library without folderId when search is non-empty and applies the active filter', async () => {
+    dataApi.get.mockResolvedValueOnce({
+      items: [entry, documentEntry].map(libraryFile),
+    });
+
+    await act(async () => {
+      renderer = create(
+        <Providers>
+          <Probe enabled filter="document" folderId="folder-1" search=" notes " />
+        </Providers>,
+      );
+    });
+    await flushQueryNotifications();
+    await flushQueryNotifications();
+
+    expect(dataApi.get).toHaveBeenCalledWith('/files/library', {
+      query: { cursor: undefined, limit: 30, search: 'notes' },
+    });
+    expect(latestResult?.entries.map((item) => item.entry.id)).toEqual([documentEntry.id]);
   });
 });
 

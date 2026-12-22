@@ -1,4 +1,5 @@
 import type {
+  SubagentTask,
   AgentErrorView,
   AgentEditMessageInput,
   AgentInferenceSnapshotV1,
@@ -61,6 +62,8 @@ export type ReserveSubmissionInput = ReservedAnswerInput & {
    * continues the Session's selected leaf. The new answer becomes the selected leaf.
    */
   parentMessageId?: string | null;
+  /** A new or delegated turn must still have access to its captured workspace at reservation. */
+  workspaceFolderId?: string;
   /** Answers by further models, reserved in one multi-model sibling group. */
   additionalReplies?: ReservedAnswerInput[];
 };
@@ -74,7 +77,6 @@ export type ReserveAnswerInput = ReservedAnswerInput & {
 export type ReserveInitialSubmissionInput = Omit<ReserveSubmissionInput, 'parentMessageId'> & {
   agentId: string;
   sessionModelId?: ReservedAnswerInput['modelId'];
-  workspaceFolderId?: string;
 };
 
 export type ReserveInitialSubmissionResult = ReserveSubmissionResult & {
@@ -83,7 +85,7 @@ export type ReserveInitialSubmissionResult = ReserveSubmissionResult & {
 
 export type ReserveRetryInput = Omit<
   ReserveSubmissionInput,
-  'parentMessageId' | 'additionalReplies'
+  'parentMessageId' | 'additionalReplies' | 'workspaceFolderId'
 > & {
   /** Recorded prefix the replacement execution keeps; empty restarts the answer. */
   assistantParts: AgentMessagePart[];
@@ -165,13 +167,40 @@ export type FinalizeAssistantMessageInput = {
    * data-error part. Not exposed by the transcript view.
    */
   error: AgentErrorView | null;
-  /** Saved only on a successfully completed assistant row. */
+  /** Saved on a completed assistant row, or atomically on a settled non-success row when opted in. */
   contextCheckpoint: RuntimeContextCheckpoint | null;
+  /** Explicitly opt in to persisting `contextCheckpoint` alongside a non-success terminal status. */
+  persistNonSuccessCheckpoint?: boolean;
   /** Runtime-owned message statistics; terminal timing is required at this persistence boundary. */
   runtimeStats: MessageRuntimeStatsInput & {
     runtimeTiming: MessageRuntimeTiming & { completedAt: number };
   };
 };
+
+export interface SubagentStore {
+  parentId(id: string): Promise<string | null>;
+  list(parentId: string): Promise<{ id: string; callId: string | null }[]>;
+  create(task: SubagentTask): Promise<void>;
+  path(parentId: string, through: string): Promise<Set<string>>;
+  findStart(
+    parentId: string,
+    id: string,
+    through: string,
+  ): Promise<
+    | {
+        originId: string;
+        callId: string;
+        fork: boolean;
+        readOnly: boolean;
+        fileEntryIds: string[];
+        primedTools: string[];
+        inheritedFileEntryIds?: string[];
+        inheritedSkillIds?: string[];
+        inheritedWorkflowIds?: string[];
+      }
+    | undefined
+  >;
+}
 
 /**
  * Host-owned storage port for Agent Sessions and their message trees
@@ -188,6 +217,7 @@ export type FinalizeAssistantMessageInput = {
  * and the only Session creation operation reserves the first message pair with it.
  */
 export interface AgentSessionStore {
+  readonly subagents?: SubagentStore;
   getSession(sessionId: string): Promise<AgentSessionView | null>;
   getRuntimeRevision(sessionId: string): Promise<number | null>;
   renameSession(sessionId: string, name: string): Promise<AgentSessionView | null>;
@@ -197,8 +227,12 @@ export interface AgentSessionStore {
     expectedName: string,
     name: string,
   ): Promise<AgentSessionView | null>;
-  /** Deletes the Session's messages with it. */
+  /** Permanently deletes the Session and cascades its messages. */
   deleteSession(sessionId: string): Promise<boolean>;
+  /** Moves an active Session to the 30-day trash and promotes active direct child forks. */
+  trashSession(sessionId: string): Promise<boolean>;
+  /** Active (non-trashed) Session ids belonging to an Agent. */
+  listActiveSessionIdsByAgent(agentId: string): Promise<string[]>;
   /** Assistant rows still `pending`/`streaming`; the Host matches them against engine state. */
   listUnsettledAssistantMessages(): Promise<
     { sessionId: string; assistantMessageId: string; turnId: string | null }[]

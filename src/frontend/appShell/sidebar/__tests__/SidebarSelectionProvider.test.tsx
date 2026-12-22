@@ -18,6 +18,8 @@ jest.mock('@cherrystudio/ui/components', () => ({
   useToast: () => ({ toast: { show: mockToast } }),
 }));
 jest.mock('@cherrystudio/ui/motion', () => ({
+  useSelectionProgress: jest.requireActual('@cherrystudio/ui/motion').useSelectionProgress,
+
   duration: { fast: 1 },
   easing: { settle: undefined },
 }));
@@ -43,6 +45,7 @@ jest.mock('@/frontend/components/Selection', () =>
   jest.requireActual('@/frontend/components/Selection/selection'),
 );
 jest.mock('react-native-reanimated', () => ({
+  ...jest.requireActual('react-native-reanimated/mock'),
   cancelAnimation: jest.fn(),
   ReduceMotion: { System: 'system' },
   useSharedValue: () => mockProgress,
@@ -436,4 +439,96 @@ test('ignores non-local sessions registered alongside phone lists', () => {
     'first',
     'second',
   ]);
+});
+
+test('releases deletedIds once the refreshed catalog removes them so restored sessions reappear', async () => {
+  const { source, sessions, confirm } = register();
+  await act(async () => confirm());
+
+  expect(selection.shownIds()).toEqual([]);
+
+  // Refreshed catalog no longer contains the trashed sessions.
+  act(() => {
+    selection.registerList('sessions', source, []);
+  });
+  expect(selection.getSnapshot().deletedIds.size).toBe(0);
+
+  // Restoring the same session ID from trash makes it immediately visible again.
+  act(() => {
+    selection.registerList('sessions', source, [sessions[0]!]);
+  });
+  expect(selection.shownIds()).toEqual([JSON.stringify([source.scope, 'first'])]);
+});
+
+test('blocks bulk deletion with a warning toast when a selected local conversation is replying', () => {
+  const { source, sessions, remove } = createCatalog();
+  source.catalog.previewSession = (ref) => ({
+    status: {
+      getSnapshot: () => (ref.sessionId === 'first' ? 'running' : undefined),
+      subscribe: () => () => {},
+    },
+    remove: {
+      availability: { state: 'enabled' },
+      execute: () => remove(ref.sessionId),
+    },
+  });
+  act(() => {
+    selection.registerList('sessions', source, sessions);
+    selection.enter();
+    selection.toggleAll();
+    selection.requestDelete();
+  });
+
+  expect(mockConfirm).not.toHaveBeenCalled();
+  expect(remove).not.toHaveBeenCalled();
+  expect(mockToast).toHaveBeenCalledWith({
+    label: 'session.selection.deleteBlockedWhileRunning',
+    variant: 'warning',
+  });
+});
+
+test('skips a local conversation that starts replying while an earlier bulk deletion is in flight', async () => {
+  const { source, sessions } = createCatalog();
+  let secondStatus: 'running' | undefined;
+  let resolveFirst!: (value: { state: 'applied'; value: undefined }) => void;
+  const remove = jest.fn((id: string) => {
+    if (id === 'first') {
+      return new Promise<{ state: 'applied'; value: undefined }>((resolve) => {
+        resolveFirst = resolve;
+      });
+    }
+    return Promise.resolve({ state: 'applied' as const, value: undefined });
+  });
+  source.catalog.previewSession = (ref) => ({
+    status: {
+      getSnapshot: () => (ref.sessionId === 'second' ? secondStatus : undefined),
+      subscribe: () => () => {},
+    },
+    remove: {
+      availability: { state: 'enabled' },
+      execute: () => remove(ref.sessionId),
+    },
+  });
+
+  act(() => {
+    selection.registerList('sessions', source, sessions);
+    selection.enter();
+    selection.toggleAll();
+    selection.requestDelete();
+  });
+  act(() => {
+    mockConfirm.mock.calls.at(-1)![0].onConfirm();
+  });
+
+  secondStatus = 'running';
+  await act(async () => {
+    resolveFirst({ state: 'applied', value: undefined });
+  });
+
+  expect(remove.mock.calls).toEqual([['first']]);
+  expect(selection.selectedEntries().map((entry) => entry.ref.sessionId)).toEqual(['second']);
+  expect(mockToast).toHaveBeenCalledWith({
+    label: 'session.selection.deleteBlockedWhileRunning',
+    variant: 'warning',
+  });
 });

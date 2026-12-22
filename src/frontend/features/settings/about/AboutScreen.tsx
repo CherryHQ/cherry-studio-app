@@ -4,14 +4,22 @@ import HistoryIcon from '@cherrystudio/app-icons/icons/history';
 import MailIcon from '@cherrystudio/app-icons/icons/mail';
 import MessageSquareTextIcon from '@cherrystudio/app-icons/icons/message-square-text';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
-import { Chip, Image, Section, useToast } from '@cherrystudio/ui/components';
+import {
+  Badge,
+  Section,
+  useToast,
+  Typography,
+  Glyph,
+  BrandAvatar,
+} from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import * as Application from 'expo-application';
 import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import { useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Linking, Platform, Text, View } from 'react-native';
+import { Linking, Platform } from 'react-native';
 
 import { useAppUpdateEntry } from '@/frontend/appShell/appUpdate';
 import { getAppLogo } from '@/frontend/appShell/branding';
@@ -64,7 +72,7 @@ export default function AboutSettingsScreen() {
   return (
     <>
       <SettingsScrollPage
-        contentClassName="gap-4"
+        gap="group"
         headerProps={{
           rightActions: [
             {
@@ -78,19 +86,12 @@ export default function AboutSettingsScreen() {
           title: t('settings.about.header'),
         }}
       >
-        <View className="items-center gap-4 py-6">
-          <Image
-            accessibilityIgnoresInvertColors
-            className="size-20 rounded-2xl"
-            source={getAppLogo()}
-          />
-          <View className="items-center gap-1">
-            <Text className="text-xl font-semibold text-foreground">
-              {t('common.cherryStudio')}
-            </Text>
-            <Text className="text-center text-sm text-muted-foreground">{versionDetails}</Text>
-          </View>
-        </View>
+        <BrandAvatar.Signature source={getAppLogo()}>
+          <ContentStack align="center" gap="tight">
+            <Typography.SubsectionTitle>{t('common.cherryStudio')}</Typography.SubsectionTitle>
+            <Typography.Description align="center">{versionDetails}</Typography.Description>
+          </ContentStack>
+        </BrandAvatar.Signature>
 
         <Section>
           {isEnabled ? (
@@ -98,15 +99,13 @@ export default function AboutSettingsScreen() {
               accessibilityHint={hasAvailableUpdate ? t('appUpdate.confirmTitle') : undefined}
               accessibilityState={{ busy: isFetching }}
               label={t('appUpdate.check')}
-              leading={<RefreshCwIcon className="size-4 text-foreground" />}
+              leading={<Glyph icon={RefreshCwIcon} />}
               onPress={() => void checkForUpdates()}
               showChevron={false}
               testID="settings-check-update"
               trailing={
                 hasAvailableUpdate ? (
-                  <Chip.Tag className="px-2 py-0.5" testID="settings-update-new">
-                    <Chip.Label className="text-xs">{t('appUpdate.newBadge')}</Chip.Label>
-                  </Chip.Tag>
+                  <Badge label={t('appUpdate.newBadge')} testID="settings-update-new" />
                 ) : undefined
               }
             />
@@ -114,25 +113,25 @@ export default function AboutSettingsScreen() {
           <Section.Item
             accessibilityHint={t('settings.about.feedback.description')}
             label={t('settings.about.feedback.title')}
-            leading={<MessageSquareTextIcon className="size-4 text-foreground" />}
+            leading={<Glyph icon={MessageSquareTextIcon} />}
             onPress={() => router.push('/settings/about/feedback/new')}
             showChevron={false}
           />
           <Section.Item
             label={t('settings.about.feedback.history.title')}
-            leading={<HistoryIcon className="size-4 text-foreground" />}
+            leading={<Glyph icon={HistoryIcon} />}
             onPress={() => router.push('/settings/about/feedback')}
             testID="feedback-history-entry"
           />
           <Section.Item
             label={t('settings.about.contact.title')}
-            leading={<MailIcon className="size-4 text-foreground" />}
+            leading={<Glyph icon={MailIcon} />}
             onPress={openEmail}
           />
           <Section.Item
             accessibilityRole="link"
             label={t('settings.about.website.title')}
-            leading={<GlobeIcon className="size-4 text-foreground" />}
+            leading={<Glyph icon={GlobeIcon} />}
             onPress={() => openLink(ABOUT_LINKS.website)}
           />
         </Section>

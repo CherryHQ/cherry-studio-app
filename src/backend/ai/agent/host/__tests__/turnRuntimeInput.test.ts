@@ -348,6 +348,35 @@ describe('Turn Runtime input assembly', () => {
     expect(messages[0]?.parts).toHaveLength(2);
   });
 
+  test('rebuilds the written answer without importing old subagent calls or results', () => {
+    const message = answer('answer', 'turn', undefined);
+    for (const name of [
+      'subagent',
+      'message_subagent',
+      'retry_subagent',
+      'stop_subagent',
+      'list_subagents',
+    ]) {
+      message.parts.unshift({
+        id: name,
+        type: 'dynamic-tool',
+        toolCallId: name,
+        toolRef: { source: 'meta', name },
+        toolName: name,
+        title: name,
+        state: 'output-available',
+        input: { prompt: 'private' },
+        output: { value: { report: 'private' }, artifacts: [] },
+      });
+    }
+    expect(toRuntimeHistory([message])).toEqual([
+      {
+        turnId: 'turn',
+        messages: [{ role: 'assistant', parts: [{ type: 'text', text: 'Answer.' }] }],
+      },
+    ]);
+  });
+
   test('replays a denied tool call as a non-error tool result', () => {
     const message: AgentMessageView = {
       id: 'assistant-message',

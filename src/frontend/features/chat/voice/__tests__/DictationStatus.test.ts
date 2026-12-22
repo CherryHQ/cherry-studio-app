@@ -1,6 +1,7 @@
+import { ActivityDot } from '@cherrystudio/ui/components';
 import { ambientMotion, easing } from '@cherrystudio/ui/motion';
 import { createElement } from 'react';
-import { AccessibilityInfo, AppState } from 'react-native';
+import { AccessibilityInfo, AppState, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { DictationStatus, formatElapsed } from '../DictationStatus';
@@ -32,7 +33,6 @@ jest.mock('react-native-reanimated', () => {
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
-const dotClassName = 'size-2 rounded-full bg-destructive';
 const initialAppState = AppState.currentState;
 
 beforeEach(() => {
@@ -64,6 +64,19 @@ test('shows recording time as minutes and seconds', () => {
   expect(formatElapsed(600_000)).toBe('10:00');
 });
 
+test('renders elapsed time with muted-foreground (>=4.5:1 WCAG contrast) instead of foreground-tertiary', () => {
+  const status = renderListening();
+  const elapsedText = status.root
+    .findAllByType('Text' as never)
+    .find(
+      (node) =>
+        typeof node.props.className === 'string' && node.props.className.includes('tabular-nums'),
+    );
+  expect(elapsedText).toBeTruthy();
+  expect(elapsedText!.props.className).toContain('text-muted-foreground');
+  expect(elapsedText!.props.className).not.toContain('text-foreground-tertiary');
+});
+
 test.each([false, true])(
   'keeps the recording dot fully visible until the native read reports Reduce Motion is %p',
   async (enabled) => {
@@ -71,7 +84,7 @@ test.each([false, true])(
     jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockReturnValueOnce(read.promise);
     const status = renderListening();
 
-    expect(status.root.findByProps({ className: dotClassName }).props.style).toEqual({
+    expect(status.root.findByType(ActivityDot.Recording).findByType(View).props.style).toEqual({
       opacity: 1,
     });
     expect(mockSetOpacity.mock.calls).toEqual([[1]]);
@@ -118,7 +131,7 @@ test('follows live Reduce Motion changes while listening and cancels the loop wh
   expect(mockCancelAnimation).toHaveBeenCalledTimes(1);
   expect(mockSetOpacity).toHaveBeenLastCalledWith(1);
   expect(mockWithRepeat).toHaveBeenCalledTimes(1);
-  expect(status.root.findByProps({ className: dotClassName })).toBeTruthy();
+  expect(status.root.findByType(ActivityDot.Recording)).toBeTruthy();
 
   await act(async () => read.resolve(false));
   expect(mockWithRepeat).toHaveBeenCalledTimes(1);
@@ -128,7 +141,8 @@ test('follows live Reduce Motion changes while listening and cancels the loop wh
   mockCancelAnimation.mockClear();
   act(() => status.update(createElement(DictationStatus, { state: 'finishing' })));
   expect(mockCancelAnimation).toHaveBeenCalledTimes(1);
-  expect(status.root.findAllByProps({ className: dotClassName })).toHaveLength(0);
+  expect(status.root.findAllByType(ActivityDot.Recording)).toHaveLength(0);
+  expect(status.root.findByProps({ children: 'voice.dictation.transcribing' })).toBeDefined();
 });
 
 test.each([false, true])(

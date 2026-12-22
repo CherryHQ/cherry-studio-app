@@ -17,6 +17,25 @@ session and can delete its temporary device after a successful close, and `check
 feature map consistency. When supplying `run --evidence-dir`, initialize the receipt first. The CLI
 checks its target against the requested run and fills in any unassigned device fields.
 
+### Recording Maestro Results
+
+Use one evidence directory per scenario and target. Follow the
+[Maestro workflow](../../.maestro/README.md) to record each flow separately. The exit code and
+`--json` field `status` describe the current invocation. Read `evidenceStatus` or the status in
+`receipt.json` for the whole scenario.
+
+Each invocation records its workspace-relative flow path, result, duration, blocker and numbered
+log in `attempts`. Log paths are relative to the evidence directory. The latest attempt for each
+path counts. A failure takes precedence over an inconclusive result. All recorded paths must pass
+for the scenario to pass. For example, a successful appearance check cannot clear a failed
+onboarding check. Retry onboarding with the same path to update its result and keep both logs.
+Passing a directory records the suite as one invocation. Unrun flows are outside the result.
+
+Keep runs serial. A pending attempt is inconclusive until Maestro returns. If the runner was
+interrupted, preserve its directory and start a new one with `evidence init`. Older receipts
+without attempt history can still be read with `evidence summary` but cannot accept new runs.
+Use `--dry-run` as a standalone flag on `run` or `cleanup`. It leaves evidence untouched.
+
 ## Self-Test Preparation
 
 > Status: design
@@ -98,9 +117,9 @@ omission; scenarios testing those images require the actual assets.
 
 | Excluded data | Baseline behavior |
 | --- | --- |
-| `agent_session`, `agent_session_message` | No inherited conversations/messages |
-| `file_entry`, library files, and attachments | Empty file library |
-| `painting` and its input/output files | No inherited image-generation history |
+| `agent_session`, [`agent_session_message`, `agent_session_message_part` and `agent_session_tool_output`](../../src/backend/data/db/schemas/agentSessionMessage.ts) | No inherited conversations or message content |
+| `file_entry`, [`library_file` and `file_folder`](../../src/backend/data/db/schemas/fileLibrary.ts), and attachments | Empty file library |
+| [`creation_board`](../../src/backend/data/db/schemas/creationBoard.ts), [`creation`](../../src/backend/data/db/schemas/creation.ts) and their input/output files | No inherited generation history |
 | `job`, `ai_usage_record` | No inherited queued/running work or invocation history |
 | Source migration journal, `app_state`, FTS indexes, and caches | Target owns its migration/seed journals, indexes, and runtime state |
 

@@ -10,16 +10,16 @@ import {
 import { type ViewInstance, View, StyleSheet } from 'react-native';
 import Animated, {
   cancelAnimation,
-  runOnJS,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { haptics } from '../../haptics';
 import { duration, easing, spring } from '../../motion';
+import { useLiveReducedMotion } from '../../motion-preferences';
 import { cn } from '../../utils';
 import { MenuContent } from '../menu/menu-content';
 import type { MenuAnchor, MenuItem } from '../menu/menu.types';
@@ -143,7 +143,7 @@ export function SortableRoot({
   scrollController,
   testID,
 }: SortableRootProps) {
-  const reducedMotion = useReducedMotion() ?? false;
+  const reducedMotion = useLiveReducedMotion();
   const rootRef = useRef<ViewInstance | null>(null);
   const focusedItemRef = useRef<ViewInstance | null>(null);
   const groupsRef = useRef(new Map<string, SortableGroupRegistration>());
@@ -327,7 +327,7 @@ export function SortableRoot({
       if (nextHover !== session.hoverIndex) {
         session.hoverIndex = nextHover;
         hoverIndexSV.value = nextHover;
-        haptics.selection();
+        haptics.selection({ continuous: true });
       }
     },
     [dragOffsetYSV, hoverIndexSV],
@@ -562,7 +562,7 @@ export function SortableRoot({
       const dropTiming = { duration: duration.instant, easing: easing.settle };
       dragOffsetYSV.value = withTiming(targetVisualDelta, dropTiming);
       liftProgressSV.value = withTiming(0, dropTiming, (finished) => {
-        if (finished) runOnJS(finalize)();
+        if (finished) scheduleOnRN(finalize);
       });
     },
     [clearSessionState, dragOffsetYSV, liftProgressSV, stopAutoScroll],
@@ -675,7 +675,7 @@ export function SortableRoot({
     return {
       transform: [{ translateY: dragOffsetYSV.value }, { scale }],
     };
-  }, [reducedMotion]);
+  });
 
   return (
     <SortableContext value={contextValue}>
@@ -756,7 +756,7 @@ export function SortableGroup({
 /** Dims non-row section headers or auxiliary chrome while a sortable item is active. */
 export function SortableChrome({ children, className, testID }: SortableChromeProps) {
   const sortable = useSortableContext();
-  const reducedMotion = useReducedMotion() ?? false;
+  const reducedMotion = useLiveReducedMotion();
 
   const animatedStyle = useAnimatedStyle(() => {
     if (!sortable) return { opacity: 1 };
@@ -766,7 +766,7 @@ export function SortableChrome({ children, className, testID }: SortableChromePr
         ? targetOpacity
         : withTiming(targetOpacity, { duration: duration.fast, easing: easing.settle }),
     };
-  }, [reducedMotion, sortable]);
+  });
 
   return (
     <Animated.View className={cn(className)} style={animatedStyle} testID={testID}>

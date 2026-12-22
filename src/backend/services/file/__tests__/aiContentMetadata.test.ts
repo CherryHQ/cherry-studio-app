@@ -49,6 +49,9 @@ jest.mock('expo-file-system', () => {
       delete() {
         mockFiles.delete(this.uri);
       }
+      async write(value: string) {
+        mockFiles.set(this.uri, new TextEncoder().encode(value));
+      }
       writeSync(value: string) {
         mockFiles.set(this.uri, new TextEncoder().encode(value));
       }
@@ -364,6 +367,95 @@ test('an original model image without upstream metadata receives an application 
   expect(await readFileAiContent({ uri: imageUri, mediaType: 'image/png' })).toEqual(metadata);
 });
 
+test('an original model image with non-conforming vendor AIGC replaces it without throwing ZodError', async () => {
+  const raw = new Uint8Array(
+    Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aBE8AAAAASUVORK5CYII=',
+      'base64',
+    ),
+  );
+  const { strToU8, crc32 } = (() => {
+    const table = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      table[i] = c;
+    }
+    return {
+      strToU8: (s: string) => new TextEncoder().encode(s),
+      crc32: (buf: Uint8Array) => {
+        let crc = 0xffffffff;
+        for (const b of buf) crc = table[(crc ^ b) & 0xff]! ^ (crc >>> 8);
+        return (crc ^ 0xffffffff) >>> 0;
+      },
+    };
+  })();
+  const textPayload = strToU8(
+    'AIGC\0' + JSON.stringify({ Label: '1', ContentProducer: 'Vendor AI', ExtraVendorField: true }),
+  );
+  const chunkBuf = Buffer.alloc(textPayload.length + 12);
+  chunkBuf.writeUInt32BE(textPayload.length, 0);
+  chunkBuf.set(strToU8('tEXt'), 4);
+  chunkBuf.set(textPayload, 8);
+  chunkBuf.writeUInt32BE(
+    crc32(chunkBuf.subarray(4, 8 + textPayload.length)),
+    8 + textPayload.length,
+  );
+  const imageUri = 'file:///pending/vendor-aigc.png';
+  mockFiles.set(
+    imageUri,
+    new Uint8Array(Buffer.concat([raw.slice(0, -12), chunkBuf, raw.slice(-12)])),
+  );
+  const metadata = await completeFileAiContent({
+    uri: imageUri,
+    mediaType: 'image/png',
+    aiOperation: 'generate',
+  });
+  expect(metadata).toMatchObject({ Label: '1', ContentProducer: 'CherryStudio' });
+  expect(await readFileAiContent({ uri: imageUri, mediaType: 'image/png' })).toEqual(metadata);
+  const writtenBytes = Buffer.from(mockFiles.get(imageUri)!);
+  expect(writtenBytes.toString('latin1')).not.toContain('Vendor AI');
+  expect(writtenBytes.toString('latin1')).not.toContain('ExtraVendorField');
+  expect(writtenBytes.toString('ascii')).not.toContain('tEXt');
+  expect(writtenBytes.toString('ascii')).toContain('iTXt');
+});
+
+test('conflicting valid upstream AIGC metadata in an original model image still rejects', async () => {
+  const raw = new Uint8Array(
+    Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aBE8AAAAASUVORK5CYII=',
+      'base64',
+    ),
+  );
+  const withXmp = Buffer.concat(
+    imageMetadata(
+      { size: raw.length, read: (offset, length) => raw.slice(offset, offset + length) },
+      'image/png',
+      label,
+    ).parts.map((part) =>
+      part instanceof Uint8Array ? part : raw.slice(part.offset, part.offset + part.length),
+    ),
+  );
+  const otherLabel = { ...label, ProduceID: 'upstream-2' };
+  const textPayload = new TextEncoder().encode('AIGC\0' + JSON.stringify({ AIGC: otherLabel }));
+  const chunkBuf = Buffer.alloc(textPayload.length + 12);
+  chunkBuf.writeUInt32BE(textPayload.length, 0);
+  chunkBuf.write('tEXt', 4, 'ascii');
+  chunkBuf.set(textPayload, 8);
+  const imageUri = 'file:///pending/conflicting-aigc.png';
+  mockFiles.set(
+    imageUri,
+    new Uint8Array(Buffer.concat([withXmp.slice(0, -12), chunkBuf, withXmp.slice(-12)])),
+  );
+  await expect(
+    completeFileAiContent({
+      uri: imageUri,
+      mediaType: 'image/png',
+      aiOperation: 'generate',
+    }),
+  ).rejects.toThrow('Conflicting image AIGC metadata');
+});
+
 test('unlabeled conversions do not receive a fabricated producer', async () => {
   new File(uri).writeSync('<main>Converted</main>');
   const metadata = null;
@@ -373,7 +465,7 @@ test('unlabeled conversions do not receive a fabricated producer', async () => {
   expect(await new File(uri).text()).toBe('<main>Converted</main>');
 });
 
-test('verifies staged metadata once without re-reading the published file', async () => {
+test('verifies text metadata in memory without synchronous handles or staging files', async () => {
   const file = new File(uri);
   file.writeSync('Body\n');
   const openSpy = jest.spyOn(File.prototype, 'open');
@@ -385,12 +477,8 @@ test('verifies staged metadata once without re-reading the published file', asyn
       aiContentLabel: null,
     });
     expect(metadata).not.toBeNull();
-    const openedUris = openSpy.mock.instances.map(
-      (instance) => (instance as unknown as { uri: string }).uri,
-    );
-    expect(openedUris).toHaveLength(1);
-    expect(openedUris[0]).toMatch(/\.metadata$/);
-    expect(openedUris).not.toContain(uri);
+    expect(openSpy).not.toHaveBeenCalled();
+    expect([...mockFiles.keys()].some((path) => path.endsWith('.metadata'))).toBe(false);
     expect(await readFileAiContent({ uri, mediaType: 'text/markdown' })).toEqual(metadata);
   } finally {
     openSpy.mockRestore();

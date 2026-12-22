@@ -46,7 +46,7 @@ export function resolveProviderConnection(
       : undefined,
     baseUrl: resolvedEndpoint.baseUrl,
     endpointType,
-    headers: { ...defaultAppHeaders(), ...getExtraHeaders(provider) },
+    headers: { ...defaultAppHeaders(), ...getExtraHeaders(provider, resolvedEndpoint.baseUrl) },
     wireModelId: resolveWireModelId(model, endpointType),
   };
 }

@@ -40,7 +40,9 @@ describe('ChatForkOriginDivider', () => {
     // title must land *inside* its own slot: that slot is what carries the link
     // affordance, and an unparsed one silently degrades to plain text.
     const row = renderer!.root.findByProps({ testID: 'chat-fork-origin' });
-    const slot = renderer!.root.findByProps({ testID: 'chat-fork-origin-title' });
+    const slot = renderer!.root.find(
+      (node) => typeof node.type === 'string' && node.props.testID === 'chat-fork-origin-title',
+    );
 
     expect(collectText(row)).toBe('Branched from Arithmetic drills');
     expect(collectText(slot)).toBe('Arithmetic drills');

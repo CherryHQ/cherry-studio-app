@@ -127,14 +127,32 @@ it('shares a copy with the display filename and original media type, independent
   await shareFile({ entry, uri: 'file:///managed/id.md' }, { watermark });
   expect(mockCopy).toHaveBeenCalledWith(
     expect.objectContaining({
-      uri: `file:///cache/FileExports/${entry.id}/2/笔记.md`,
+      uri: `file:///cache/FileExports/${entry.id}/2/${encodeURIComponent(entry.filename)}`,
     }),
     { overwrite: true },
   );
-  expect(mockShare).toHaveBeenCalledWith(`file:///cache/FileExports/${entry.id}/2/笔记.md`, {
-    dialogTitle: '笔记.md',
-    mimeType: 'text/markdown',
-  });
+  expect(mockShare).toHaveBeenCalledWith(
+    `file:///cache/FileExports/${entry.id}/2/${encodeURIComponent(entry.filename)}`,
+    {
+      dialogTitle: '笔记.md',
+      mimeType: 'text/markdown',
+    },
+  );
+});
+
+it('encodes a generated filename again from the display name, never from its URI', async () => {
+  const filename = '[draft] #1 %20.md';
+  await shareFile(
+    { uri: 'file:///source/%5Bdraft%5D%20%231%20%2520.md', filename, mediaType: 'text/markdown' },
+    { watermark: { kind: 'none' } },
+  );
+  expect(mockShare).toHaveBeenCalledWith(
+    expect.stringMatching(/\/%5Bdraft%5D%20%231%20%2520\.md$/),
+    {
+      dialogTitle: filename,
+      mimeType: 'text/markdown',
+    },
+  );
 });
 
 it('discards the partial export when native copying fails', async () => {
@@ -165,9 +183,7 @@ it('delivers the signed PNG copy with a matching filename and MIME type', async 
   });
   await shareFile({ entry: imageEntry, uri: 'file:///managed/original.jpg' }, { watermark });
   expect(mockShare).toHaveBeenCalledWith(
-    expect.stringMatching(
-      new RegExp(`^file:///cache/FileExports/${entry.id}/2-[0-9a-f]{8}/作品\\.png$`),
-    ),
+    `file:///cache/FileExports/${entry.id}/2-53fe7cf4/${encodeURIComponent('作品.png')}`,
     {
       dialogTitle: '作品.png',
       mimeType: 'image/png',

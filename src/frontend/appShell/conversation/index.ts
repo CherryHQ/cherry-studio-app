@@ -1,3 +1,4 @@
+export { isReplyingListStatus } from './contracts';
 export type {
   AgentRef,
   AgentSummary,
@@ -26,6 +27,7 @@ export type {
   Readable,
   ResourceRead,
   ResourceValue,
+  TranscriptAvatar,
   TranscriptMessage,
   TranscriptSnapshot,
   WorkspaceRef,

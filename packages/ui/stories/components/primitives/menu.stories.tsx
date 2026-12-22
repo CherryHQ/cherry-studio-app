@@ -59,7 +59,7 @@ export const Playground: Story = {
               <Pressable
                 accessibilityLabel="More actions"
                 accessibilityRole="button"
-                className="size-11 items-center justify-center rounded-full bg-field active:opacity-60"
+                className="size-11 items-center justify-center rounded-full bg-secondary active:opacity-60"
               >
                 <Text className="text-xl text-foreground">...</Text>
               </Pressable>
@@ -68,7 +68,7 @@ export const Playground: Story = {
               <Pressable
                 accessibilityLabel="Session row"
                 accessibilityRole="button"
-                className="w-full active:bg-field"
+                className="w-full rounded-xl border-continuous active:bg-secondary"
               >
                 <Text className="px-4 py-2.5 text-base text-foreground">
                   Long press for actions

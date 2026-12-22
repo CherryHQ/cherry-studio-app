@@ -1,25 +1,50 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
-import { ContentState } from '@cherrystudio/ui/components';
-import { LegendList } from '@legendapp/list/react-native';
+import {
+  ArchiveList,
+  ContentState,
+  EmptyIllustration,
+  FileCollection,
+} from '@cherrystudio/ui/components';
+import { StateRegion, useHeaderInset } from '@cherrystudio/ui/layout';
+import { supportsLiquidGlass } from '@cherrystudio/ui/materials';
 import { useFocusEffect, useIsFocused } from 'expo-router';
+import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppState } from 'react-native';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
-import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
 import { useInfiniteQuery, useQuery } from '@/frontend/data/hooks';
-import { TRASH_RETENTION_MS } from '@/shared/data/api/schemas/trash';
+import { TRASH_RETENTION_MS, type TrashFilter } from '@/shared/data/api/schemas/trash';
 
 import { TrashEntryRow } from './components/TrashEntryRow';
 import { useTrashActions } from './hooks/useTrashActions';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const filterOrder: readonly TrashFilter[] = ['all', 'session', 'agent', 'files'];
+const filterLabelKeys = {
+  all: 'trash.filter.all',
+  session: 'trash.filter.sessions',
+  agent: 'trash.filter.agents',
+  files: 'trash.filter.files',
+} as const satisfies Record<TrashFilter, string>;
+const emptyTitleKeys = {
+  all: 'trash.empty',
+  session: 'trash.emptySessions',
+  agent: 'trash.emptyAgents',
+  files: 'trash.emptyFiles',
+} as const satisfies Record<TrashFilter, string>;
 
-export function TrashScreen() {
+export function TrashScreen({
+  applyHorizontalInsets = true,
+  headerTransparent = true,
+}: {
+  applyHorizontalInsets?: boolean;
+  headerTransparent?: boolean;
+} = {}) {
   const { t, i18n } = useTranslation();
   const focused = useIsFocused();
+  const [filter, setFilter] = useState<TrashFilter>('all');
   const [now, setNow] = useState(Date.now);
   useFocusEffect(
     useCallback(() => {
@@ -30,11 +55,24 @@ export function TrashScreen() {
       return () => subscription.remove();
     }, []),
   );
-  const insets = useSafeAreaInsets();
-  const list = useInfiniteQuery('/trash', { enabled: focused, limit: 30 });
+
+  const list = useInfiniteQuery('/trash', {
+    enabled: focused,
+    limit: 30,
+    query: filter === 'all' ? undefined : { filter },
+  });
   const summary = useQuery('/trash/summary', { enabled: focused });
   const actions = useTrashActions();
   const entries = useMemo(() => list.pages.flatMap((page) => page.items), [list.pages]);
+  const filterItems = useMemo(
+    () =>
+      filterOrder.map((value) => ({
+        label: t(filterLabelKeys[value]),
+        testID: `trash-filter-${value}`,
+        value,
+      })),
+    [t],
+  );
   const size = new Intl.NumberFormat(i18n.resolvedLanguage, { maximumFractionDigits: 1 }).format(
     (summary.data?.fileBytes ?? 0) / 1_000_000,
   );
@@ -50,7 +88,7 @@ export function TrashScreen() {
       items: [
         {
           destructive: true,
-          disabled: actions.isPending || !summary.data?.files || Boolean(summary.error),
+          disabled: actions.isPending || !summary.data?.total || Boolean(summary.error),
           id: 'trash-empty',
           label: t('trash.emptyAll'),
           onPress: () => actions.requestEmpty(),
@@ -59,86 +97,73 @@ export function TrashScreen() {
     },
   ];
 
+  const reportedTopInset = useHeaderInset(useHeaderHeight());
+  const topInset = headerTransparent && supportsLiquidGlass() ? reportedTopInset : 0;
+
   return (
     <>
       <RouteHeader rightActions={rightActions} title={t('trash.title')} />
-      <View className="flex-1" style={{ paddingLeft: insets.left, paddingRight: insets.right }}>
-        <LegendList
-          style={{ flex: 1 }}
-          contentContainerStyle={{
-            flexGrow: 1,
-            paddingHorizontal: 16,
-            paddingBottom: insets.bottom + 24,
-          }}
-          contentInsetAdjustmentBehavior="automatic"
-          data={entries}
-          recycleItems
-          keyExtractor={(item) => `${item.kind}:${item.id}`}
-          extraData={{ actions, now }}
-          ListHeaderComponent={
-            <View className="pt-2 pb-4">
-              <View className="gap-1 rounded-xl border border-border px-4 py-3">
-                <Text className="text-base text-muted-foreground">{t('trash.retention')}</Text>
-                {summary.data?.files ? (
-                  <Text className="text-sm text-muted-foreground">
-                    {t('trash.fileBytes', { size })}
-                  </Text>
-                ) : null}
-              </View>
-            </View>
-          }
-          renderItem={({ item }) => (
-            <View className="py-3">
-              <TrashEntryRow
-                daysLeft={t('trash.daysLeft', {
-                  count: Math.max(
-                    1,
-                    Math.ceil((item.deletedAt + TRASH_RETENTION_MS - now) / DAY_MS),
-                  ),
-                })}
-                isPending={actions.isPending}
-                item={item}
-                onDelete={actions.requestDelete}
-                onRestore={actions.restore}
-              />
-            </View>
-          )}
-          ListEmptyComponent={
-            <View className="flex-1 justify-center py-8">
-              {list.isLoading ? (
-                <ContentState.Loading />
-              ) : error ? (
-                <ContentState.Error
-                  title={t('trash.loadFailed')}
-                  primaryAction={{ children: t('common.retry'), onPress: () => void refresh() }}
-                />
-              ) : (
-                <ContentState.Empty
-                  icon={<EmptyIllustration scene="trash" />}
-                  prominence="prominent"
-                  title={t('trash.empty')}
-                />
-              )}
-            </View>
-          }
-          ListFooterComponent={
-            entries.length > 0 && error ? (
+      <ArchiveList
+        applyHorizontalInsets={applyHorizontalInsets}
+        filters={
+          <FileCollection.Filters
+            accessibilityLabel={t('trash.filter.label')}
+            items={filterItems}
+            onValueChange={setFilter}
+            value={filter}
+          />
+        }
+        notice={t('trash.retention')}
+        summary={summary.data?.files ? t('trash.fileBytes', { size }) : undefined}
+        topInset={topInset}
+        data={entries}
+        keyExtractor={(item) => `${item.kind}:${item.id}`}
+        extraData={{ actions, now }}
+        renderItem={({ item }) => (
+          <TrashEntryRow
+            daysLeft={t('trash.daysLeft', {
+              count: Math.max(1, Math.ceil((item.deletedAt + TRASH_RETENTION_MS - now) / DAY_MS)),
+            })}
+            isPending={actions.isPending}
+            item={item}
+            onDelete={actions.requestDelete}
+            onRestore={actions.restore}
+          />
+        )}
+        ListEmptyComponent={
+          <StateRegion placement="flow" spacing="section">
+            {list.isLoading ? (
+              <ContentState.Loading />
+            ) : error ? (
               <ContentState.Error
                 title={t('trash.loadFailed')}
                 primaryAction={{ children: t('common.retry'), onPress: () => void refresh() }}
               />
-            ) : list.isLoadingMore ? (
-              <ContentState.Loading />
-            ) : null
-          }
-          onEndReached={() => {
-            if (!list.error) void list.loadNext();
-          }}
-          onEndReachedThreshold={0.5}
-          onRefresh={() => void refresh()}
-          refreshing={list.isRefreshing && !list.isLoadingMore}
-        />
-      </View>
+            ) : (
+              <ContentState.Empty
+                icon={<EmptyIllustration scene="trash" />}
+                prominence="prominent"
+                title={t(emptyTitleKeys[filter])}
+              />
+            )}
+          </StateRegion>
+        }
+        ListFooterComponent={
+          entries.length > 0 && error ? (
+            <ContentState.Error
+              title={t('trash.loadFailed')}
+              primaryAction={{ children: t('common.retry'), onPress: () => void refresh() }}
+            />
+          ) : list.isLoadingMore ? (
+            <ContentState.Loading />
+          ) : null
+        }
+        onEndReached={() => {
+          if (!list.error) void list.loadNext();
+        }}
+        onRefresh={() => void refresh()}
+        refreshing={list.isRefreshing && !list.isLoadingMore}
+      />
     </>
   );
 }

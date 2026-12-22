@@ -26,11 +26,9 @@ jest.mock('@cherrystudio/ui/icons/providers', () => {
   return { ...actual, PROVIDER_ICONS: wrapped };
 });
 
-jest.mock('@/frontend/components/Avatar', () => ({
-  BrandAvatar: 'BrandAvatar',
-  BrandAvatarIcon: 'BrandAvatarIcon',
+jest.mock('@cherrystudio/ui/components', () => ({
+  BrandAvatar: Object.assign(() => null, { Icon: () => null }),
 }));
-
 describe('formatBuiltInIconLabel', () => {
   it('formats hyphenated and underscore icon ids into readable labels', () => {
     expect(formatBuiltInIconLabel('openai-response')).toBe('Openai Response');

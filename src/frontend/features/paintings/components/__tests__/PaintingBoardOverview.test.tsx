@@ -1,81 +1,12 @@
+import { MediaBoard, type MediaBoardProps } from '@cherrystudio/ui/components';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { PaintingBoardData, PaintingBoardNode } from '../../hooks/usePaintingBoard';
 import { PaintingBoardOverview } from '../PaintingBoardOverview';
 
-let mockShouldIgnorePress = false;
-
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-jest.mock('react-native', () => {
-  const { createElement } = jest.requireActual('react');
-  return {
-    Pressable: (props: object) => createElement('Pressable', props),
-    StyleSheet: {
-      absoluteFill: { bottom: 0, left: 0, position: 'absolute', right: 0, top: 0 },
-      create: <T,>(styles: T) => styles,
-    },
-    Text: (props: object) => createElement('Text', props),
-    useWindowDimensions: () => ({ fontScale: 1, height: 844, width: 390 }),
-    View: (props: object) => createElement('View', props),
-  };
-});
-jest.mock('react-native-gesture-handler', () => {
-  const { createElement } = jest.requireActual('react');
-  return {
-    GestureDetector: ({ children }: { children: unknown }) =>
-      createElement('GestureDetector', null, children),
-  };
-});
-jest.mock('react-native-reanimated', () => {
-  const { createElement } = jest.requireActual('react');
-  return {
-    __esModule: true,
-    default: { View: (props: object) => createElement('AnimatedView', props) },
-  };
-});
-jest.mock('react-native-safe-area-context', () => ({
-  useSafeAreaInsets: () => ({ bottom: 34, left: 0, right: 0, top: 47 }),
-}));
-jest.mock('react-native-svg', () => {
-  const { createElement } = jest.requireActual('react');
-  return {
-    __esModule: true,
-    default: (props: object) => createElement('Svg', props),
-    Path: (props: object) => createElement('Path', props),
-  };
-});
-jest.mock('@react-native-masked-view/masked-view', () => {
-  const { createElement } = jest.requireActual('react');
-  return {
-    __esModule: true,
-    default: (props: object) => createElement('MaskedView', props),
-  };
-});
-jest.mock('expo-linear-gradient', () => {
-  const { createElement } = jest.requireActual('react');
-  return { LinearGradient: (props: object) => createElement('LinearGradient', props) };
-});
-jest.mock('@cherrystudio/app-icons/icons/circle-alert', () => () => null);
-jest.mock('@cherrystudio/app-icons/icons/image', () => () => null);
-jest.mock('@cherrystudio/app-icons/icons/info', () => () => null);
-jest.mock('@cherrystudio/ui/components', () => {
-  const { createElement } = jest.requireActual('react');
-  return {
-    Image: (props: object) => createElement('Image', props),
-    ImageGenerationLoader: (props: object) => createElement('ImageGenerationLoader', props),
-  };
-});
-jest.mock('@/frontend/hooks/useCanvasCamera', () => ({
-  useCanvasCamera: () => ({
-    contentStyle: {},
-    gesture: {},
-    shouldIgnorePress: () => mockShouldIgnorePress,
-  }),
-}));
-jest.mock('@/frontend/hooks/useThemeColor', () => ({
-  useThemeColor: () => '#000000',
-}));
 
+jest.mock('@cherrystudio/ui/components', () => ({ MediaBoard: () => null }));
 function makeBoard(): { board: PaintingBoardData; node: PaintingBoardNode } {
   const painting = {
     annotations: null,
@@ -146,93 +77,53 @@ function makeBoard(): { board: PaintingBoardData; node: PaintingBoardNode } {
 describe('PaintingBoardOverview', () => {
   let renderer: ReactTestRenderer;
 
-  beforeEach(() => {
-    mockShouldIgnorePress = false;
-  });
-
   afterEach(() => {
     act(() => renderer.unmount());
   });
 
-  it('renders a two-line prompt preview, opens full info on press, and copies on long press', () => {
+  it('maps sources, captions and file identities without changing activation semantics', () => {
     const { board, node } = makeBoard();
-    const onInspectPrompt = jest.fn();
+    const onSelect = jest.fn();
+    const onOpen = jest.fn();
     const onCopyPrompt = jest.fn();
-
+    const onInspectPrompt = jest.fn();
     act(() => {
       renderer = create(
         <PaintingBoardOverview
           active
           board={board}
-          modelName={() => 'Gemini 2.5 Flash'}
+          modelName={() => 'Model'}
           onClearSelection={jest.fn()}
+          onSelect={onSelect}
+          onOpen={onOpen}
           onCopyPrompt={onCopyPrompt}
           onInspectPrompt={onInspectPrompt}
-          onOpen={jest.fn()}
-          onSelect={jest.fn()}
           selectedNodeId={node.id}
         />,
       );
     });
-
-    expect(
-      renderer.root.findAllByProps({ testID: 'painting-prompt-preview-import:import-1' }),
-    ).toHaveLength(0);
-
-    const headerTrigger = renderer.root.findByProps({ testID: `painting-prompt-${node.id}` });
-    const previewTrigger = renderer.root.findByProps({
-      testID: `painting-prompt-preview-${node.id}`,
+    const props = renderer.root.findByType(MediaBoard).props as MediaBoardProps;
+    const [source, result] = props.graph.nodes;
+    expect(props.graph.edges).toBe(board.graph.edges);
+    expect(source).toMatchObject({ source: true, card: { detail: 'painting.board.imported' } });
+    expect(result.card).toMatchObject({
+      sequence: 1,
+      detail: 'Model',
+      caption: node.painting?.brief,
+      thumbnail: { recyclingKey: 'file-1', uri: 'file:///file-1.png' },
+      testIDs: {
+        caption: `painting-prompt-preview-${node.id}`,
+        item: `painting-board-node-${node.id}`,
+      },
     });
-    const previewText = previewTrigger.findByType('Text' as never);
-
-    expect(previewText.props.numberOfLines).toBe(2);
-    expect(previewText.props.children).toBe(node.painting?.brief);
-
-    act(() => {
-      headerTrigger.props.onPress();
-      previewTrigger.props.onPress();
-      previewTrigger.props.onLongPress();
-    });
-
-    expect(onInspectPrompt).toHaveBeenCalledTimes(2);
+    props.onActivate(source.id);
+    expect(onSelect).toHaveBeenCalledWith(source.id);
+    expect(onOpen).not.toHaveBeenCalled();
+    props.onActivate(result.id);
+    expect(onOpen).toHaveBeenCalledWith(node.id);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    props.onInspectCaption?.(result.id);
     expect(onInspectPrompt).toHaveBeenCalledWith(node);
-    expect(onCopyPrompt).toHaveBeenCalledWith(node.painting?.brief);
-  });
-
-  it('suppresses prompt inspect and long-press copy while a canvas camera gesture is active', () => {
-    const { board, node } = makeBoard();
-    const onInspectPrompt = jest.fn();
-    const onCopyPrompt = jest.fn();
-    mockShouldIgnorePress = true;
-
-    act(() => {
-      renderer = create(
-        <PaintingBoardOverview
-          active
-          board={board}
-          modelName={() => 'Gemini 2.5 Flash'}
-          onClearSelection={jest.fn()}
-          onCopyPrompt={onCopyPrompt}
-          onInspectPrompt={onInspectPrompt}
-          onOpen={jest.fn()}
-          onSelect={jest.fn()}
-          selectedNodeId={null}
-        />,
-      );
-    });
-
-    const headerTrigger = renderer.root.findByProps({ testID: `painting-prompt-${node.id}` });
-    const previewTrigger = renderer.root.findByProps({
-      testID: `painting-prompt-preview-${node.id}`,
-    });
-
-    act(() => {
-      headerTrigger.props.onPress();
-      previewTrigger.props.onPress();
-      previewTrigger.props.onLongPress();
-    });
-
-    expect(onInspectPrompt).not.toHaveBeenCalled();
-    expect(onCopyPrompt).not.toHaveBeenCalled();
+    expect(props.onCopyCaption).toBe(onCopyPrompt);
   });
 });

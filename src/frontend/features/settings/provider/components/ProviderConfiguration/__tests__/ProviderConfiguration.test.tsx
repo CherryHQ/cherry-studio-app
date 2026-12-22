@@ -14,9 +14,21 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
+jest.mock('@test/cherry-ui/sortable', () =>
+  jest.requireActual('@test/cherry-ui').forward('Sortable', 'useSortableScrollController'),
+);
+jest.mock('@test/cherry-ui/scroll-interaction', () =>
+  jest.requireActual('@test/cherry-ui').forward('ScrollInteractionBoundary'),
+);
+jest.mock('@test/cherry-ui/spinner', () =>
+  jest.requireActual('@test/cherry-ui').forward('Spinner'),
+);
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    FormPage: jest.requireActual('@cherrystudio/ui/components').FormPage,
+
     ScrollInteractionBoundary: ({
       children,
     }: {

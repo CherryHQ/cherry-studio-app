@@ -1,10 +1,10 @@
 import ExternalLinkIcon from '@cherrystudio/app-icons/icons/external-link';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
-import { Button, ContentState, Image, Section } from '@cherrystudio/ui/components';
+import { Button, ContentState, Usage, Section, Glyph, Badge } from '@cherrystudio/ui/components';
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Platform, Text, View } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import { getAppLogo } from '@/frontend/appShell/branding';
 import {
@@ -87,7 +87,7 @@ export function CloudProviderDetail() {
 
   return (
     <SettingsScrollPage
-      contentClassName="gap-6"
+      gap="section"
       headerProps={{
         title: CLOUD_PROVIDER_NAME,
         rightActions: [
@@ -128,35 +128,20 @@ export function CloudProviderDetail() {
         <>
           {summary.isSubscribed ? (
             <Section>
-              <View className="gap-2.5 px-4 py-3.5">
-                <View className="flex-row items-center justify-between gap-2.5">
-                  <View className="min-w-0 shrink flex-row items-center gap-2">
-                    <Image
-                      accessibilityIgnoresInvertColors
-                      className="size-4.5 rounded"
-                      source={getAppLogo()}
-                    />
-                    <Text className="shrink font-semibold text-base text-foreground">
-                      {summary.activePlan?.display_name?.trim() || t('cloud.title')}
-                    </Text>
-                  </View>
-                  {primaryQuota ? (
-                    <Text className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                      {t('cloud.remainingPercent', {
-                        percent: formatQuotaPercent(primaryQuota.ratio, i18n.language),
-                      })}
-                    </Text>
-                  ) : null}
-                </View>
-                {primaryQuota ? (
-                  <View className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
-                    <View
-                      className="h-full rounded-full bg-foreground"
-                      style={{ width: `${Math.round(primaryQuota.ratio * 100)}%` }}
-                    />
-                  </View>
-                ) : null}
-              </View>
+              <Usage.Summary
+                source={getAppLogo()}
+                title={summary.activePlan?.display_name?.trim() || t('cloud.title')}
+                remaining={
+                  primaryQuota
+                    ? {
+                        percent: Math.round(primaryQuota.ratio * 100),
+                        label: t('cloud.remainingPercent', {
+                          percent: formatQuotaPercent(primaryQuota.ratio, i18n.language),
+                        }),
+                      }
+                    : undefined
+                }
+              />
               <Section.Item
                 label={t('cloud.provider.viewUsageAndReset')}
                 onPress={() => router.push('/settings/usage')}
@@ -167,15 +152,7 @@ export function CloudProviderDetail() {
             <Section>
               <Section.Item
                 label={summary.featuredAvailablePlan?.display_name?.trim() || t('cloud.title')}
-                leading={
-                  <View className="size-9 items-center justify-center overflow-hidden rounded-xl border border-border bg-secondary">
-                    <Image
-                      accessibilityIgnoresInvertColors
-                      className="size-9"
-                      source={getAppLogo()}
-                    />
-                  </View>
-                }
+                leading={<Usage.Mark source={getAppLogo()} />}
                 showChevron={false}
                 trailing={
                   <Button
@@ -191,11 +168,7 @@ export function CloudProviderDetail() {
               />
             </Section>
           ) : null}
-          <Section
-            contentClassName="overflow-hidden rounded-2xl bg-card py-1"
-            title={t('settings.provider.models.listTitle')}
-            variant="plain"
-          >
+          <Section separators={false} title={t('settings.provider.models.listTitle')}>
             {Array.from(offers.values(), (offer) => {
               const hideSubscriptionLock =
                 !canShowUpgrade && offer.reason === 'subscription_required';
@@ -211,14 +184,11 @@ export function CloudProviderDetail() {
                     content: offer.reason ? (
                       <CloudModelLock label={lockLabel} />
                     ) : (
-                      <View
-                        className="w-5 items-center"
-                        importantForAccessibility="no-hide-descendants"
-                      >
+                      <Badge.Slot>
                         {offer.canViewUsage ? (
-                          <ExternalLinkIcon className="size-3.5 text-muted-foreground" />
+                          <Glyph icon={ExternalLinkIcon} size="caption" tone="muted" />
                         ) : null}
-                      </View>
+                      </Badge.Slot>
                     ),
                   }}
                   disabled={

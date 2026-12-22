@@ -6,10 +6,13 @@ import {
   DEFAULT_AGENT_TOOL_APPROVAL_MODE,
   type AgentToolApprovalMode,
 } from '@/shared/data/types/agent';
+import { isCreateAgentAvatarLiteral } from '@/shared/data/types/agentAvatar';
 import type { AgentTemplate } from '@/shared/data/types/agentTemplate';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
 export type AgentFormState = {
+  /** Persisted preset/emoji avatar value; managed image uploads go through `avatarUri`. */
+  avatar: string | null;
   /**
    * Draft avatar image URI. Seeded from the record's resolved `avatarUri`, so a
    * value that still equals the seed means "unchanged" and needs no file write.
@@ -30,18 +33,24 @@ type BuildAgentDtoOptions = {
   inheritDefaultModel?: boolean;
 };
 
+export type AgentFormInitialDraft = Partial<
+  Pick<AgentFormState, 'avatar' | 'avatarUri' | 'instructions' | 'model' | 'name'>
+>;
+
 export function createAgentFormState(
   agent?: Agent,
-  template?: Pick<AgentTemplate, 'name' | 'prompt'>,
+  template?: Pick<AgentTemplate, 'name' | 'prompt'> & { emoji?: string },
+  initialDraft?: AgentFormInitialDraft,
 ): AgentFormState {
   return {
-    avatarUri: agent?.avatarUri ?? null,
+    avatar: agent?.avatar ?? template?.emoji ?? initialDraft?.avatar ?? null,
+    avatarUri: agent?.avatarUri ?? initialDraft?.avatarUri ?? null,
     defaultSshProfileId: agent?.defaultSshProfileId ?? null,
     defaultWorkspaceFolderId: agent?.defaultWorkspaceFolderId ?? null,
-    instructions: agent?.instructions ?? template?.prompt ?? '',
+    instructions: agent?.instructions ?? template?.prompt ?? initialDraft?.instructions ?? '',
     mode: agent?.mode ?? DEFAULT_AGENT_MODE,
-    model: agent?.model ?? null,
-    name: agent?.name ?? template?.name ?? '',
+    model: agent?.model ?? initialDraft?.model ?? null,
+    name: agent?.name ?? template?.name ?? initialDraft?.name ?? '',
     toolApprovalMode: agent?.toolApprovalMode ?? DEFAULT_AGENT_TOOL_APPROVAL_MODE,
   };
 }
@@ -59,6 +68,7 @@ export function buildAgentDto(
   return {
     ok: true,
     value: {
+      ...(isCreateAgentAvatarLiteral(form.avatar) ? { avatar: form.avatar } : {}),
       ...(form.mode === 'standard' && form.defaultSshProfileId
         ? { defaultSshProfileId: form.defaultSshProfileId }
         : {}),

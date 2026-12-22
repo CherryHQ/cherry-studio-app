@@ -1,4 +1,6 @@
-import { getFileToolContent, splitFileToolContent } from '../fileToolContentPresentation';
+import { toAgentMessageDisplayParts } from '../../../agentParts';
+import { partitionMessageParts } from '../../partitionMessageParts';
+import { getFileToolContent } from '../fileToolContentPresentation';
 import type { ToolMessagePart } from '../toolPartState';
 
 function tool(input: Partial<ToolMessagePart> = {}): ToolMessagePart {
@@ -37,6 +39,18 @@ test('uses authoritative final input instead of a stale live preview', () => {
   });
 });
 
+test('uses the confirmed filename and type once a note is saved', () => {
+  expect(
+    getFileToolContent(
+      tool({
+        state: 'output-available',
+        input: { filename: 'meeting notes', content: 'Minutes' },
+        output: { status: 'created', filename: 'meeting notes.txt' },
+      }),
+    ),
+  ).toMatchObject({ name: 'meeting notes.txt', text: 'Minutes', isCode: false });
+});
+
 test('shows replacement text, not the old text or serialized edit arguments', () => {
   expect(
     getFileToolContent(
@@ -47,6 +61,25 @@ test('shows replacement text, not the old text or serialized edit arguments', ()
       }),
     ),
   ).toMatchObject({ text: 'after' });
+});
+
+test.each([
+  { old_string: 'drop', new_string: '' },
+  { edits: [{ old_string: 'before', new_string: 'after' }] },
+])('shows the stored excerpt for a deletion or batch only after a successful edit', (input) => {
+  const output = { filename: 'notes.md', snippet: 'context\nafter', snippetStartLine: 9 };
+  const edit = { toolName: 'edit_file', state: 'output-available' as const, input };
+  expect(
+    getFileToolContent(tool({ ...edit, output: { ...output, status: 'edited' } })),
+  ).toMatchObject({
+    name: 'notes.md',
+    text: output.snippet,
+    isCode: false,
+    excerptStartLine: 9,
+  });
+  expect(
+    getFileToolContent(tool({ ...edit, output: { ...output, status: 'error' } })),
+  ).toBeUndefined();
 });
 
 test('retains the visible partial content after an interrupted call', () => {
@@ -72,28 +105,43 @@ test('preserves the full completed content beyond the streaming preview budget',
   expect(content).toMatchObject({ text, truncated: false, isCode: false, isStreaming: false });
 });
 
-test('keeps short completed content in one naturally sized block', () => {
-  expect(splitFileToolContent('first\nsecond')).toEqual([{ offset: 0, text: 'first\nsecond' }]);
-});
+test('keeps file content previews for aliased write_file and edit_file tools across projection and partitioning', () => {
+  const projected =
+    toAgentMessageDisplayParts([
+      {
+        id: 'write-alias',
+        type: 'dynamic-tool',
+        toolCallId: 'call-write',
+        toolName: 'write_file_alias',
+        toolRef: { source: 'builtin', capabilityId: 'write_file' },
+        title: 'write_file_alias',
+        state: 'output-available',
+        input: { filename: 'report.md', content: 'Draft' },
+        output: { value: { status: 'created', filename: 'report.md' }, artifacts: [] },
+      },
+      {
+        id: 'edit-alias',
+        type: 'dynamic-tool',
+        toolCallId: 'call-edit',
+        toolName: 'edit_file_alias',
+        toolRef: { source: 'builtin', capabilityId: 'edit_file' },
+        title: 'edit_file_alias',
+        state: 'output-available',
+        input: { old_string: 'old', new_string: 'new' },
+        output: { value: { status: 'edited', filename: 'report.md' }, artifacts: [] },
+      },
+    ]).parts ?? [];
 
-test.each([
-  ['multiline', '  line\n'.repeat(10_000)],
-  ['minified', 'const value = 1;'.repeat(10_000)],
-  ['blank lines', '\n'.repeat(100)],
-  ['Windows line endings', `${'x'.repeat(1_023)}\r\n`.repeat(10)],
-  ['surrogate pairs', `${'x'.repeat(1_023)}🚀`.repeat(10)],
-])('chunks %s without dropping or reordering content', (_name, text) => {
-  const chunks = splitFileToolContent(text);
-  expect(chunks.map((chunk) => chunk.text).join('')).toBe(text);
-  let offset = 0;
-  for (const chunk of chunks) {
-    expect(chunk.offset).toBe(offset);
-    expect(chunk.text.length).toBeGreaterThan(0);
-    expect(chunk.text.length).toBeLessThanOrEqual(1_024);
-    expect(chunk.text.match(/\n/g)?.length ?? 0).toBeLessThanOrEqual(16);
-    expect(chunk.text).not.toMatch(/^[\uDC00-\uDFFF]/);
-    expect(chunk.text).not.toMatch(/[\uD800-\uDBFF]$/);
-    expect(chunk.text).not.toMatch(/\r$/);
-    offset += chunk.text.length;
-  }
+  const processParts = partitionMessageParts(projected).process.map(
+    ({ part }) => part as ToolMessagePart,
+  );
+  expect(processParts).toHaveLength(2);
+  expect(getFileToolContent(processParts[0])).toMatchObject({
+    name: 'report.md',
+    text: 'Draft',
+  });
+  expect(getFileToolContent(processParts[1])).toMatchObject({
+    name: 'report.md',
+    text: 'new',
+  });
 });

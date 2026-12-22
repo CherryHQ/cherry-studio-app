@@ -13,7 +13,8 @@ export type ModelPickerOption = {
   avatar?: Pick<ComponentProps<typeof ModelAvatar>, 'model' | 'provider' | 'builtinOnly'>;
   badges?: readonly ModelPickerBadge[];
   disabled?: boolean;
-  trailing?: { content: ReactNode; label?: string };
+  /** Subscription or access tag rendered on the metadata line beneath the model name. */
+  tag?: { content: ReactNode; label?: string };
 };
 
 export type ModelPickerListGroup = {

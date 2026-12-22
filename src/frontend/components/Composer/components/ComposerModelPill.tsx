@@ -1,7 +1,6 @@
-import { Composer, LockedMark, LockedTrigger } from '@cherrystudio/ui/components';
+import { Composer, LockedMark, LockedTrigger, Typography } from '@cherrystudio/ui/components';
 import { type PropsWithChildren, type ReactNode, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text } from 'react-native';
 
 import { useModelChoice } from '@/frontend/components/Policy';
 
@@ -26,7 +25,7 @@ export function ComposerModelPill(props: ComposerModelPillProps) {
   const pill = (
     <ComposerModelPillButton {...props} disabled={isLocked || props.disabled}>
       {props.children}
-      {isLocked && props.label ? <LockedMark className="size-3.5" /> : null}
+      {isLocked && props.label ? <LockedMark compact /> : null}
     </ComposerModelPillButton>
   );
   return isLocked && !props.disabled && props.label ? (
@@ -62,9 +61,9 @@ export function ComposerModelPillButton({
         onPress={handlePress}
         testID={testID}
       >
-        <Text className="min-w-0 shrink font-semibold text-foreground text-sm" numberOfLines={1}>
+        <Typography.Compact emphasis="strong" fit="compress" numberOfLines={1}>
           {t('chat.model.select')}
-        </Text>
+        </Typography.Compact>
       </Composer.Pill>
     );
   }
@@ -75,9 +74,9 @@ export function ComposerModelPillButton({
       disabled={disabled}
       icon={
         icon ?? (
-          <Text className="font-semibold text-foreground text-sm">
+          <Typography.Compact emphasis="strong">
             {label.trim().charAt(0).toUpperCase() || 'M'}
-          </Text>
+          </Typography.Compact>
         )
       }
       onPress={handlePress}
@@ -86,9 +85,9 @@ export function ComposerModelPillButton({
       {hideLabel ? null : renderLabel ? (
         renderLabel(label)
       ) : (
-        <Text className="min-w-0 shrink font-semibold text-foreground text-sm" numberOfLines={1}>
+        <Typography.Compact emphasis="strong" fit="compress" numberOfLines={1}>
           {label}
-        </Text>
+        </Typography.Compact>
       )}
       {children}
     </Composer.Pill>

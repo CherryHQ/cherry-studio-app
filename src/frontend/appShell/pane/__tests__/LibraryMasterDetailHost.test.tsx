@@ -15,12 +15,14 @@ const mockToggleCollapsed = jest.fn(() => {
 const mockReportWidth = jest.fn();
 
 jest.mock('@cherrystudio/app-icons/icons/folder-open', () => () => null);
-jest.mock('@/frontend/appShell/icons/SidebarExpandIcon', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/sidebar-expand', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual<typeof import('react')>('react');
   const Node = ({ children }: { children?: ReactNode; testID?: string }) =>
     createElement('View', null, children);
   return {
+    Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
+
     ContentState: {
       Empty: ({ title }: { title: string }) =>
         createElement(Node, { testID: 'empty-preview' }, title),
@@ -33,9 +35,7 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 jest.mock('uniwind', () => ({
   useUniwind: () => ({ theme: 'light' }),
-}));
-jest.mock('@/frontend/hooks/useThemeColor', () => ({
-  useThemeColor: () => ['#ffffff', '#f5f5f5', '#e5e5e5'],
+  useCSSVariable: () => ['#ffffff', '#f5f5f5', '#e5e5e5'],
 }));
 jest.mock('@/frontend/appShell/layout', () => {
   const { createContext, use } = jest.requireActual('react');
@@ -82,7 +82,6 @@ jest.mock('@/frontend/appShell/header', () => {
   };
 });
 jest.mock('@/frontend/appShell/navigationShell/state', () => ({
-  FILES_MASTER_WIDTH: 288,
   WIDE_RAIL_WIDTH: 60,
   useNavigationShellLayout: () => ({
     isFileListCollapsed: mockCollapsed,

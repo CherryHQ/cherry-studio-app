@@ -25,11 +25,13 @@ translates messages, and responds to agent tool/user-question sheets.
 - Code-level streaming/state-machine regression suites:
   - `pnpm test:app -- src/frontend/features/chat/runtime/__tests__/AgentSessionChatClient.test.ts --runInBand`
   - `pnpm test:app -- src/frontend/features/chat/quotes/__tests__/useChatQuoteNavigation.test.tsx --runInBand`
-- Run the offline Maestro streaming flow by its explicit path `.maestro/flows/chat-mock-stream.yaml`
-  with dev Metro started using `EXPO_PUBLIC_DEV_MOCK_PROVIDER=1`. The preconfigured test model opens
-  the existing-installation privacy dialog, which the flow declines before sending the prompt.
-  - Supports `[mock:reasoning]`, `[mock:tool]`, and `[mock:error]` directives for repeatable E2E
-    coverage without real API keys or network access.
+- Start development Metro with `EXPO_PUBLIC_DEV_MOCK_PROVIDER=1`. Follow the
+  [Maestro workflow](../../.maestro/README.md#run) with `.maestro/flows/chat-mock-stream.yaml`
+  on a disposable installation. It clears application data, declines the privacy dialog,
+  sends a prompt and checks the final offline echo and reply toolbar.
+- Intermediate text updates and mid-stream cancellation require separate observations. The
+  [offline provider](../../src/backend/ai/provider/devMockProviderFetch.ts) also supports
+  `[mock:reasoning]`, `[mock:tool]` and `[mock:error]` for separate scenarios.
 - Live provider check: `agent-device` session targeting a configured workspace device with a valid
   provider (never claim a live third-party provider works based on the offline mock flow).
 

@@ -9,7 +9,7 @@ export type ContentStateAction = Omit<ButtonProps, 'children' | 'shape' | 'size'
   children: ReactNode;
 };
 
-export type ContentStateLayout = 'centered' | 'leading' | 'row';
+export type ContentStateLayout = 'centered' | 'leading' | 'row' | 'page';
 export type ContentStateProminence = 'default' | 'prominent';
 
 type ContentStateBaseProps = Omit<ViewProps, 'children' | 'className' | 'style'> & {
@@ -34,6 +34,7 @@ type ContentStateFrameProps = ContentStateBaseProps & {
 };
 
 const layoutStyles: Record<ContentStateLayout, string> = {
+  page: 'grow items-center justify-center gap-4',
   centered: 'items-center justify-center gap-4',
   leading: 'items-start justify-center gap-4',
   row: 'flex-row items-center justify-start gap-2',
@@ -51,7 +52,7 @@ function ContentStateFrame({
   title,
   ...props
 }: ContentStateFrameProps) {
-  const isCentered = layout === 'centered';
+  const isCentered = layout === 'centered' || layout === 'page';
   const isRow = layout === 'row';
   const isProminent = prominence === 'prominent';
   const resolvedIcon =

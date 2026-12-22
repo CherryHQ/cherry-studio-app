@@ -76,8 +76,19 @@ export function isSvgMediaType(mediaType: string | null | undefined): boolean {
   return mediaType?.split(';')[0]?.trim().toLowerCase() === 'image/svg+xml';
 }
 
+const generatedImageExtensionsByMediaType: Readonly<Record<string, string>> = {
+  'image/bmp': 'bmp',
+  'image/heic-sequence': 'heics',
+  'image/heif-sequence': 'heifs',
+  'image/svg+xml': 'svg',
+  'image/tiff': 'tiff',
+};
+
 export function generatedImageExtension(mediaType: string): string {
-  const normalized = mediaType.toLowerCase();
-  if (normalized === 'image/svg+xml') return 'svg';
-  return imageFileTypeByMediaType.get(normalized)?.outputExtension ?? 'png';
+  const normalized = mediaType.split(';', 1)[0].trim().toLowerCase();
+  return (
+    imageFileTypeByMediaType.get(normalized)?.outputExtension ??
+    generatedImageExtensionsByMediaType[normalized] ??
+    'png'
+  );
 }

@@ -1,8 +1,15 @@
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
-import { Button, Composer, useToast } from '@cherrystudio/ui/components';
+import {
+  Button,
+  Composer,
+  useToast,
+  Typography,
+  Glyph,
+  ComposerNotice,
+} from '@cherrystudio/ui/components';
+import { ContentStack, Inline, avatarMetrics } from '@cherrystudio/ui/layout';
 import { type ComponentProps, memo, useEffectEvent, useLayoutEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import {
   type AgentSummary,
@@ -235,16 +242,7 @@ export const RemoteComposer = memo(function RemoteComposer({
           }}
         />
         {draftError ? (
-          <View className="mx-3 mb-1.5 min-h-9 flex-row items-center gap-2 rounded-2xl border border-border/40 bg-card px-3">
-            <View className="size-2 shrink-0 rounded-full bg-destructive" />
-            <Text
-              accessibilityLiveRegion="polite"
-              className="min-w-0 flex-1 text-sm text-muted-foreground"
-              numberOfLines={1}
-            >
-              {t('remoteAgent.loadFailed')}
-            </Text>
-          </View>
+          <ComposerNotice.Delivery state="error" label={t('remoteAgent.loadFailed')} />
         ) : null}
       </Composer.ExpansionMeasure>
       <ComposerSurface
@@ -311,39 +309,28 @@ export const RemoteComposer = memo(function RemoteComposer({
           />
           {!needsDefaultModel &&
           preparation?.draft?.items.some((item) => item.state === 'failed') ? (
-            <View className="flex-row items-center justify-end px-4">
-              <Button
-                size="xs"
-                variant="ghost"
-                onPress={() =>
-                  preparation.reviseModel
-                    ? void runInputReplacement(() => setChoosingModel(true))
-                    : stageAttachments(attachments)
-                }
-              >
-                {t(preparation.reviseModel ? 'chat.model.select' : 'common.retry')}
-              </Button>
-            </View>
+            <ComposerNotice.Transfer
+              label={t(preparation.reviseModel ? 'chat.model.select' : 'common.retry')}
+              onPress={() =>
+                preparation.reviseModel
+                  ? void runInputReplacement(() => setChoosingModel(true))
+                  : stageAttachments(attachments)
+              }
+            />
           ) : null}
           {upload ? (
-            <View className="flex-row items-center gap-2 px-4">
-              <Text className="min-w-0 flex-1 text-sm text-muted-foreground" numberOfLines={1}>
-                {t('remoteAgent.uploadProgress', {
-                  percent: Math.floor((upload.sent / Math.max(1, upload.total)) * 100),
-                })}
-              </Text>
-              <View className="shrink-0">
-                <Button size="xs" variant="ghost" onPress={upload.cancel}>
-                  <Button.Label numberOfLines={1}>{t('common.cancel')}</Button.Label>
-                </Button>
-              </View>
-            </View>
+            <ComposerNotice.Transfer
+              progress={t('remoteAgent.uploadProgress', {
+                percent: Math.floor((upload.sent / Math.max(1, upload.total)) * 100),
+              })}
+              label={t('common.cancel')}
+              onPress={upload.cancel}
+            />
           ) : null}
         </ChatInputAccessories>
         <ChatInputSurface
           attachmentMode={supportsAttachments ? 'images' : 'text-only'}
           dictation
-          onStop={cancel && allowFollowUp ? handleStop : undefined}
           streaming={canStop}
           leadingAction={
             hasMenuContent ? (
@@ -362,7 +349,7 @@ export const RemoteComposer = memo(function RemoteComposer({
           }
           secondaryAction={
             canSelectModel || needsDefaultModel || isWorkspaceRequired ? (
-              <View className="min-w-0 shrink flex-row items-center gap-1">
+              <Inline gap="tight" size="compress">
                 {canSelectModel ? (
                   <ComposerModelPillButton
                     disabled={starting || modelLocked}
@@ -371,7 +358,7 @@ export const RemoteComposer = memo(function RemoteComposer({
                         <ModelPickerIcon
                           builtinOnly
                           model={{ ...modelIdentity, name: modelName }}
-                          size={20}
+                          size={avatarMetrics.control}
                         />
                       ) : undefined
                     }
@@ -380,39 +367,32 @@ export const RemoteComposer = memo(function RemoteComposer({
                     testID="remote-composer-model-button"
                   />
                 ) : needsDefaultModel ? (
-                  <View className="min-w-0 shrink">
+                  <ContentStack size="compress">
                     <Button size="xs" variant="ghost" onPress={() => selectModel()}>
                       <Button.Label numberOfLines={1}>
                         {t('remoteAgent.followAgentModel')}
                       </Button.Label>
                     </Button>
-                  </View>
+                  </ContentStack>
                 ) : null}
                 {isWorkspaceRequired ? (
-                  <View
-                    className={
-                      canSelectModel || needsDefaultModel
-                        ? 'min-w-0 max-w-[45%] shrink-0'
-                        : 'min-w-0 shrink'
-                    }
+                  <ContentStack
+                    size={canSelectModel || needsDefaultModel ? 'pairedAccessory' : 'compress'}
                   >
                     <Composer.Pill
                       accessibilityLabel={t('remoteAgent.workspace')}
                       disabled={!canChangeWorkspace}
                       onPress={() => void runInputReplacement(() => setChoosingWorkspace(true))}
-                      icon={<FolderIcon className="size-5 text-foreground" />}
+                      icon={<Glyph icon={FolderIcon} size="control" />}
                       testID="composer-workspace-button"
                     >
-                      <Text
-                        className="min-w-0 shrink font-semibold text-sm text-foreground"
-                        numberOfLines={1}
-                      >
+                      <Typography.Compact emphasis="strong" fit="compress" numberOfLines={1}>
                         {t('remoteAgent.workspace')}
-                      </Text>
+                      </Typography.Compact>
                     </Composer.Pill>
-                  </View>
+                  </ContentStack>
                 ) : null}
-              </View>
+              </Inline>
             ) : undefined
           }
         />

@@ -78,8 +78,47 @@ export function preparePiResponsesFiles(
   });
   if (references.size === 0) return undefined;
 
+  let loaded: Promise<Map<string, { data?: string; unavailable?: boolean }>> | undefined;
+
+  const loadAll = () => {
+    loaded ??= (async () => {
+      const results = new Map<string, { data?: string; unavailable?: boolean }>();
+      let remaining = MAX_INLINE_PDF_BASE64_LENGTH;
+      // Read retained blocks newest first, so earlier PDFs cannot displace the current input.
+      for (const [marker, { reference }] of [...references].toReversed()) {
+        signal?.throwIfAborted();
+        let data: string | undefined;
+        try {
+          data = await readPdf(reference, remaining, signal);
+        } catch {
+          signal?.throwIfAborted();
+        }
+        signal?.throwIfAborted();
+        if (data && data.length <= remaining) {
+          remaining -= data.length;
+          results.set(marker, { data });
+        } else {
+          results.set(marker, { unavailable: true });
+        }
+      }
+      return results;
+    })();
+    return loaded;
+  };
+
   return {
     context: { ...context, messages },
+    async resolveBytes(): Promise<number> {
+      const results = await loadAll();
+      let extraBytes = 0;
+      for (const [marker, entry] of results) {
+        if (!entry.data) continue;
+        // Account for the `input_file` data URL prefix and JSON framing beyond the short marker text.
+        extraBytes +=
+          'data:application/pdf;base64,'.length + entry.data.length + 128 - marker.length;
+      }
+      return Math.max(0, extraBytes);
+    },
     async apply(payload: unknown): Promise<unknown> {
       signal?.throwIfAborted();
       if (!isRecord(payload) || !Array.isArray(payload.input)) {
@@ -104,6 +143,7 @@ export function preparePiResponsesFiles(
         }
       }
 
+      const preloaded = loaded ? await loaded : undefined;
       let remaining = MAX_INLINE_PDF_BASE64_LENGTH;
       // Read retained blocks newest first, so earlier PDFs cannot displace the current input.
       const replacements = new Map<string, InlinePdf | PayloadRecord>();
@@ -117,13 +157,17 @@ export function preparePiResponsesFiles(
         }
         signal?.throwIfAborted();
         let data: string | undefined;
-        try {
-          data = await readPdf(reference, remaining, signal);
-        } catch {
+        if (preloaded) {
+          data = preloaded.get(marker)?.data;
+        } else {
+          try {
+            data = await readPdf(reference, remaining, signal);
+          } catch {
+            signal?.throwIfAborted();
+            if (current) throw new PiResponsesPdfUnavailableError();
+          }
           signal?.throwIfAborted();
-          if (current) throw new PiResponsesPdfUnavailableError();
         }
-        signal?.throwIfAborted();
         if (data && data.length <= remaining) {
           remaining -= data.length;
           replacements.set(marker, {

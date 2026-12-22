@@ -39,6 +39,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     );
   }
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     LockedGroup: ({ children }: { children: ReactNode }) => (
       <MockView testID="locked-group">{children}</MockView>
     ),
