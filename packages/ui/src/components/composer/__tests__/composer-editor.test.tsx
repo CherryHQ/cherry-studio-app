@@ -1,4 +1,4 @@
-import { StyleSheet, TextInput, View } from 'react-native';
+import { Platform, StyleSheet, TextInput, View } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -99,22 +99,39 @@ describe('Composer.Editor', () => {
     };
     visible = true;
     measure(80);
-    expect(fieldFrame()).toMatchObject({ bottom: 42, left: 0, right: 0 });
+    expect(fieldFrame()).toMatchObject({ height: 80, left: 0, right: 0 });
+    expect(fieldFrame()?.bottom).toBeUndefined();
     expect(editorHeight()).toBe(122);
     expect(mockTiming).not.toHaveBeenCalledWith(80, expect.anything());
     visible = false;
-    expect(fieldFrame()).toMatchObject({ bottom: 0, left: 40, right: 40 });
+    expect(fieldFrame()).toMatchObject({ height: 80, left: 40, right: 40 });
     expect(editorHeight()).toBe(80);
     // The narrower resting field may wrap onto more lines.
     measure(104);
-    expect(fieldFrame()).toMatchObject({ bottom: 0, left: 40, right: 40 });
+    expect(fieldFrame()).toMatchObject({ height: 104, left: 40, right: 40 });
     expect(editorHeight()).toBe(104);
     measure(200);
-    expect(fieldFrame()).toMatchObject({ bottom: 0, left: 40, right: 40 });
+    expect(fieldFrame()).toMatchObject({ height: 132, left: 40, right: 40 });
     expect(editorHeight()).toBe(132);
     measure(20);
-    expect(fieldFrame()).toMatchObject({ bottom: 0, left: 40, right: 40 });
+    expect(fieldFrame()).toMatchObject({ height: 32, left: 40, right: 40 });
     expect(editorHeight()).toBe(32);
+  });
+
+  it('snaps morphFrame height on Android instead of interpolating per frame', () => {
+    const originalOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+    try {
+      act(() => renderer.update(renderEditor(false)));
+      mockTiming.mockReturnValue(0.5);
+      visible = true;
+      expect(editorHeight()).toBe(74);
+      expect(fieldFrame()?.bottom).toBeUndefined();
+      visible = false;
+      expect(editorHeight()).toBe(32);
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS });
+    }
   });
 
   it('preserves pixel-grid-aligned fractional layout heights and ignores non-finite values', () => {
@@ -216,6 +233,7 @@ describe('Composer.Editor', () => {
     expect(expandButtons()).toHaveLength(0);
     expect(expansionSpacers()).toHaveLength(1);
     expect(expansionSpacers()[0].props.style.read()).toEqual({ height: 420 });
+    expect(fieldFrame()).toEqual({ bottom: 42, height: undefined, left: 0, right: 0 });
     expect(editorHeight()).toBeLessThan(120);
     const accessoriesRow = renderer.root
       .findAllByType(View)
@@ -273,7 +291,7 @@ describe('Composer.Editor', () => {
     act(() => renderer.update(renderWithAccessories()));
     expect(expansionSpacers()).toHaveLength(0);
     expect(editorHeight()).toBeLessThan(120);
-    expect(fieldFrame()).toMatchObject({ bottom: 42, left: 0, right: 0 });
+    expect(fieldFrame()).toEqual({ bottom: undefined, height: 32, left: 0, right: 0 });
     extraHeight.set(0);
     expect(expandButtons()).toHaveLength(1);
   });

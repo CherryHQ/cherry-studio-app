@@ -17,6 +17,7 @@ import {
 import {
   ReduceMotion,
   type SharedValue,
+  useAnimatedReaction,
   useDerivedValue,
   useSharedValue,
   withTiming,
@@ -109,11 +110,32 @@ export function ComposerExpansion({ children, topInset }: ComposerExpansionProps
   const resolvedTopBoundary = (topInset ?? top) + EXPANSION_TOP_GAP;
   const topBoundary = useSharedValue(resolvedTopBoundary);
   const keyboardOffsetSignal = useSharedValue(keyboardOffset);
+  const settledStickyTranslation = useSharedValue(0);
 
   useLayoutEffect(() => {
     topBoundary.set(resolvedTopBoundary);
     keyboardOffsetSignal.set(keyboardOffset);
   }, [keyboardOffset, keyboardOffsetSignal, resolvedTopBoundary, topBoundary]);
+
+  // Commit spacer height only at settled keyboard endpoints so expanded mode never drives
+  // per-frame Yoga relayouts while the keyboard is animating.
+  useAnimatedReaction(
+    () => {
+      if (!isPresentedSignal.get()) return null;
+      const prog = keyboardProgress.get();
+      if (prog > 0 && prog < 1 && keyboardTrackingEnabled.get()) return null;
+      return getCompactStickyTranslation(
+        keyboardTrackingEnabled.get(),
+        keyboardHeight.get(),
+        prog,
+        keyboardOffsetSignal.get(),
+        extraBottomOffset.get(),
+      );
+    },
+    (settled) => {
+      if (settled !== null) settledStickyTranslation.set(settled);
+    },
+  );
 
   const accessoriesDelta = useDerivedValue(() =>
     hasAccessoriesRow.get()
@@ -124,13 +146,17 @@ export function ComposerExpansion({ children, topInset }: ComposerExpansionProps
 
   const extraHeight = useDerivedValue(() => {
     if (!isPresentedSignal.get()) return 0;
-    const stickyTranslation = getCompactStickyTranslation(
-      keyboardTrackingEnabled.get(),
-      keyboardHeight.get(),
-      keyboardProgress.get(),
-      keyboardOffsetSignal.get(),
-      extraBottomOffset.get(),
-    );
+    const prog = keyboardProgress.get();
+    const stickyTranslation =
+      prog <= 0 || prog >= 1 || !keyboardTrackingEnabled.get()
+        ? getCompactStickyTranslation(
+            keyboardTrackingEnabled.get(),
+            keyboardHeight.get(),
+            prog,
+            keyboardOffsetSignal.get(),
+            extraBottomOffset.get(),
+          )
+        : settledStickyTranslation.get();
     const availableHeight = Math.max(
       0,
       viewportHeight.get() - topBoundary.get() + stickyTranslation,

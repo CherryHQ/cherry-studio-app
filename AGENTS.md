@@ -43,6 +43,8 @@ configuration, not in repository rules.
   contract determines whether and how an interaction moves; generic skill guidance does not make
   animation mandatory.
 - Find public CherryUI exports, import paths, and enforcement rules in [UI Capabilities](docs/references/ui-capabilities.md).
+- When changing animations, keyboard/drawer interactions, list rendering, navigation keep-alive, or
+  `modules/liquid-material`, follow [Performance Guardrails](docs/references/performance-guardrails.md).
 - Before preparing or running agent-driven application acceptance, read
   [Parallel Device Testing](docs/guides/parallel-device-testing.md) and the user-perspective
   [Feature Map](docs/features/README.md) for the self-test preparation standard, verified `testID`

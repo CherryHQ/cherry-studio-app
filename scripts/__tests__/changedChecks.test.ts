@@ -1003,6 +1003,43 @@ describe('ordinary PR contract checks', () => {
     ).toBe(false);
   });
 
+  it.each([
+    [
+      'packages/ui/src/components/composer/components/composer-editor.tsx',
+      [
+        'packages/ui/src/components/composer/__tests__/composer-dock.test.tsx',
+        'packages/ui/src/components/composer/__tests__/composer-editor.test.tsx',
+        'packages/ui/src/components/composer/__tests__/composer-expansion.test.tsx',
+      ],
+    ],
+    [
+      'packages/ui/src/components/docked-panel/docked-panel.tsx',
+      ['packages/ui/src/components/docked-panel/__tests__/docked-panel.test.tsx'],
+    ],
+    [
+      'modules/liquid-material/android/src/main/java/expo/modules/liquidmaterial/LiquidGlassSurfaceView.kt',
+      [
+        'packages/ui/src/components/surface/surface-frame/__tests__/androidLiquidMaterialContract.test.ts',
+      ],
+    ],
+    [
+      'modules/liquid-material/android/src/main/java/expo/modules/liquidmaterial/LiquidMaterialShaders.kt',
+      [
+        'packages/ui/src/components/surface/surface-frame/__tests__/androidLiquidMaterialContract.test.ts',
+      ],
+    ],
+    [
+      'src/frontend/appShell/sidebar/components/SidebarRecents.tsx',
+      ['src/frontend/appShell/sidebar/__tests__/sidebarKeepAliveContract.test.ts'],
+    ],
+    [
+      'src/frontend/appShell/sidebar/components/SidebarDesktopSource.tsx',
+      ['src/frontend/appShell/sidebar/__tests__/sidebarKeepAliveContract.test.ts'],
+    ],
+  ])('selects performance contracts on ordinary PRs for %s', (file, expectedTests) => {
+    expect(plan(file).tests.app.explicitTests).toEqual(expectedTests);
+  });
+
   it('rejects an absent required suite and contradictory switches', () => {
     expect(() =>
       planChangedChecks([{ path: 'scripts/changedChecks.ts', exists: true }], {
