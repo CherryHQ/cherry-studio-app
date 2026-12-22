@@ -39,6 +39,7 @@ import { agentPolicy } from '@/shared/data/managedPolicy';
 import { getChatModelPurpose } from '@/shared/utils/modelPurpose';
 
 import type { ChatSubscriptionModelChoice } from './chatSubscriptionRecovery';
+import { BrowserActivityBar } from './components/BrowserActivityBar';
 import { ChatHeader } from './components/ChatHeader';
 import { ChatInput } from './components/ChatInput';
 import { createSelectionMention } from './components/ChatInput/utils/selectionMentions';
@@ -351,7 +352,10 @@ function ResolvedChatContent({
   const composerFloatingAccessory = useMemo(
     () =>
       !isPreview && sessionId ? (
-        <DesktopTaskQuickBar key={sessionId} sessionId={sessionId} />
+        <>
+          <BrowserActivityBar key={sessionId} sessionId={sessionId} />
+          <DesktopTaskQuickBar key={`desktop-${sessionId}`} sessionId={sessionId} />
+        </>
       ) : null,
     [isPreview, sessionId],
   );

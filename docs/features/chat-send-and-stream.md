@@ -49,6 +49,16 @@ translates messages, and responds to agent tool/user-question sheets.
 - In Crop, tap **Cancel** or use Android Back. The camera opens once after Crop closes. Take
   another photo to return to Crop, or cancel the camera to return to the original draft.
 
+### Interactive browsing
+
+- After approving a browser task in chat, keep typing a draft. The page must stay hidden until
+  you tap `testID:browser-activity`. Pause with `testID:browser-pause` or stop with `testID:browser-stop`.
+- In `testID:browser-panel` the blue edge follows agent control. Tap `testID:browser-take` to
+  interact privately. Hide and reopen the sheet. It must retain the same page and manual control.
+  Tap `testID:browser-resume` to hand back or `testID:browser-panel-stop` to end browsing.
+- Check backgrounding, switching conversations and returning. No automatic handback, duplicate
+  click or cross-session activity should occur. Capture requires a separate in-app decision.
+
 ## Known Pitfalls
 
 - No deterministic offline mock provider is installed in default seed data; never claim a live

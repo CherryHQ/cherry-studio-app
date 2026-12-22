@@ -51,6 +51,7 @@ import { createSshFileTools } from './sshFileTools';
 import { createSshListConnectionsTool, createSshTool } from './sshTool';
 import { createTranscribeAudioTool } from './transcribeAudioTool';
 import { createDownloadFileTool, createWebTools } from './web';
+import { createBrowserTools } from './web/browserTools';
 import type { WorkspaceFileAccess } from './workspaceFileAccess';
 import { createWriteFileTool } from './writeFileTool';
 
@@ -380,6 +381,15 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
         },
       );
     },
+  },
+  {
+    id: 'browser',
+    capabilities: ['browser_open', 'browser_use', 'browser_capture'],
+    delegated: false,
+    create: ({ sessionId, services, acceptsImages }) =>
+      sessionId && services.browser?.isAvailable()
+        ? createBrowserTools(services.browser, sessionId, acceptsImages)
+        : [],
   },
   {
     id: 'ssh',

@@ -70,6 +70,7 @@ import {
 import { createReadFileContentReader } from './readFileTool';
 import type { SshToolAccess } from './sshTool';
 import { createWebTools, type WebSearchToolDependencies } from './web';
+import type { BrowserAccess } from './web/browserTools';
 import { WorkspaceFileAccess } from './workspaceFileAccess';
 
 const logger = loggerService.withContext('BuiltInToolSource');
@@ -150,6 +151,7 @@ export type SystemCapabilitySourceDependencies = DeviceToolDependencies & {
 export type SystemCapabilityServices = {
   mcpManagement?: McpManagementAccess;
   voice?: Pick<VoiceModule, 'getReadyTranscriptionEngine' | 'transcribeAudio'>;
+  browser?: BrowserAccess;
   ssh?: SshToolAccess;
   desktopDispatch?: DesktopDispatchAccess;
   ai: PaintingToolDependencies['ai'];

@@ -3760,7 +3760,8 @@ export class DurableAgentHost implements AgentProtocol {
         requiresApp:
           isHealthToolRef(approval.toolRef) ||
           (approval.toolRef.source === 'builtin' &&
-            approval.toolRef.capabilityId.startsWith('ssh_')),
+            (approval.toolRef.capabilityId.startsWith('ssh_') ||
+              approval.toolRef.capabilityId.startsWith('browser_'))),
         respond: (decision) =>
           this.respondApproval({
             sessionId: approval.sessionId,

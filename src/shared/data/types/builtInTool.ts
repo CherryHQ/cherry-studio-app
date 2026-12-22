@@ -209,6 +209,21 @@ export const BUILT_IN_TOOL_CATALOG = {
     promptRoles: ['citableWeb'],
   }),
   http_request: spec('ask'),
+  browser_open: spec('ask', {
+    delegatable: false,
+    autoApprovalEligible: false,
+    platforms: ['ios', 'android'],
+  }),
+  browser_use: spec('auto', {
+    delegatable: false,
+    autoApprovalEligible: false,
+    platforms: ['ios', 'android'],
+  }),
+  browser_capture: spec('ask', {
+    delegatable: false,
+    autoApprovalEligible: false,
+    platforms: ['ios', 'android'],
+  }),
   download_file: spec('auto'),
   [GENERATE_IMAGE_TOOL_NAME]: spec('ask', {
     autoApprovalEligible: false,
