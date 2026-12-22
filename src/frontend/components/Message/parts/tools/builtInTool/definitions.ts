@@ -58,7 +58,6 @@ export const builtInToolIconNames = {
   list_skill_files: 'fileText',
   read_skill_file: 'fileText',
   agent_set_avatar: 'fileEdit',
-  avatar_pack: 'image',
   agent_list_mcp_servers: 'fileText',
   agent_set_mcp_binding: 'fileEdit',
   agent_create: 'fileEdit',
@@ -90,6 +89,8 @@ export const builtInToolIconNames = {
   read_file: 'fileText',
   search_file_content: 'fileText',
   write_file: 'fileText',
+  mini_app_pack: 'code',
+  mini_app_read: 'fileText',
   transcribe_audio: 'fileText',
   download_file: 'fileText',
   generate_image: 'image',
@@ -105,6 +106,7 @@ export type BuiltInToolRendererKind =
   | 'editFile'
   | 'generateImage'
   | 'generic'
+  | 'miniAppPack'
   | 'readFile'
   | 'runJs'
   | 'skill'
@@ -135,6 +137,7 @@ const BUILT_IN_TOOL_SPECIAL_PRESENTATIONS: Partial<
   install_skill: { renderer: 'skill' },
   adapt_skill: { renderer: 'skill', placement: 'bodyOnOutput' },
   write_file: { renderer: 'writeFile' },
+  mini_app_pack: { renderer: 'miniAppPack', placement: 'bodyOnOutput' },
   edit_file: { renderer: 'editFile' },
   read_file: { renderer: 'readFile' },
   transcribe_audio: { renderer: 'transcribeAudio' },

@@ -1,4 +1,3 @@
-import { AVATAR_BREATH_PERIOD_SEC } from '@cherrystudio/avatar-motion/schema';
 import {
   advanceCherryIpRig,
   CHERRY_IP_COLORS,
@@ -26,29 +25,14 @@ import {
 } from '@cherrystudio/cherry-avatar';
 import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
-import Animated, {
-  cancelAnimation,
-  ReduceMotion,
-  useAnimatedStyle,
-  useSharedValue,
-  withRepeat,
-  withTiming,
-} from 'react-native-reanimated';
 import Svg, { Circle, Ellipse, G, Line, Path, Rect } from 'react-native-svg';
 import { useUniwind } from 'uniwind';
 
-import { easing } from '../../motion';
 import { useAmbientMotion } from '../../motion-preferences';
 
 const FRAME_INTERVAL_MS = 33;
 const REACTION_GAZE_HOLD_MS = 1100;
 const MAX_STATIC_FRAME_CACHE_ENTRIES = 256;
-/** Matches the shared resting breath cycle on the UI thread. */
-const IDLE_BREATH_HALF_CYCLE_MS = Math.round((AVATAR_BREATH_PERIOD_SEC * 1000) / 2);
-const IDLE_BOB_RATIO = 3.9 / 140;
-const IDLE_SQUASH_X = 0.018;
-const IDLE_SQUASH_Y = 0.022;
-const IDLE_TILT_DEG = 0.7;
 
 type CachedStaticCherryIpFrame = {
   frame: CherryIpFrame;
@@ -346,70 +330,6 @@ function StaticCherryIpAvatar({
   return <CherryIpSvg frame={frame} palette={palette} size={size} testID={testID} />;
 }
 
-/**
- * UI-thread Reanimated breathing path for resting `idle` avatars.
- * Keeps the avatar gently alive at native refresh rates with zero JS-thread rAF loops,
- * React state commits, or per-frame SVG path re-diffs.
- */
-function IdleBreathingCherryIpAvatar({
-  safeColor,
-  safeOutfit,
-  size,
-  testID,
-}: {
-  safeColor: CherryIpColorId;
-  safeOutfit: CherryIpOutfitId;
-  size: number;
-  testID?: string;
-}) {
-  const { theme } = useUniwind();
-  const effectiveAnimated = useAmbientMotion(true);
-  const { frame, palette } = getStaticCherryIpEntry(
-    safeOutfit,
-    safeColor,
-    'idle',
-    size,
-    theme === 'dark',
-  );
-  const breath = useSharedValue(0);
-
-  useEffect(() => {
-    if (effectiveAnimated) {
-      breath.set(
-        withRepeat(
-          withTiming(1, { duration: IDLE_BREATH_HALF_CYCLE_MS, easing: easing.inOut }),
-          -1,
-          true,
-          undefined,
-          ReduceMotion.Never,
-        ),
-      );
-    } else {
-      cancelAnimation(breath);
-      breath.set(0);
-    }
-    return () => cancelAnimation(breath);
-  }, [breath, effectiveAnimated]);
-
-  const breathingStyle = useAnimatedStyle(() => {
-    const progress = breath.get();
-    return {
-      transform: [
-        { translateY: -size * IDLE_BOB_RATIO * progress },
-        { rotate: `${IDLE_TILT_DEG * progress}deg` },
-        { scaleX: 1 - IDLE_SQUASH_X * progress },
-        { scaleY: 1 + IDLE_SQUASH_Y * progress },
-      ],
-    };
-  });
-
-  return (
-    <Animated.View style={breathingStyle}>
-      <CherryIpSvg frame={frame} palette={palette} size={size} testID={testID} />
-    </Animated.View>
-  );
-}
-
 function computeInitialAnimatedCherryIpFrame(
   outfit: CherryIpOutfitId,
   state: CherryIpState,
@@ -613,9 +533,9 @@ function AnimatedCherryIpAvatar({
 
 /**
  * React Native SVG renderer for platform-independent Cherry IP avatars.
- * Static by default (`animated = false`); when animated, resting `idle` runs a pure UI-thread
- * Reanimated breathing cycle, while expressive states run a 30fps rAF rig that pauses on
- * backgrounding, respects OS Reduce Motion, and stops once settled.
+ * Static by default (`animated = false`) and while `state === 'idle'` (0fps at rest);
+ * expressive states run a 30fps rAF rig that pauses on backgrounding, respects OS Reduce Motion,
+ * and stops once settled.
  */
 export const CherryIpAvatar = memo(function CherryIpAvatar({
   outfit,
@@ -629,24 +549,13 @@ export const CherryIpAvatar = memo(function CherryIpAvatar({
   const safeOutfit: CherryIpOutfitId = CHERRY_IP_SHAPES[outfit] ? outfit : 'sprout';
   const safeColor: CherryIpColorId = CHERRY_IP_COLORS[color] ? color : DEFAULT_CHERRY_IP_COLOR;
 
-  if (!animated) {
+  if (!animated || state === 'idle') {
     return (
       <StaticCherryIpAvatar
         safeColor={safeColor}
         safeOutfit={safeOutfit}
         size={size}
         state={state}
-        testID={testID}
-      />
-    );
-  }
-
-  if (state === 'idle') {
-    return (
-      <IdleBreathingCherryIpAvatar
-        safeColor={safeColor}
-        safeOutfit={safeOutfit}
-        size={size}
         testID={testID}
       />
     );

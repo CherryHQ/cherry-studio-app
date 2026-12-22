@@ -10,6 +10,7 @@ const localeLoaders: Record<AppLanguage, () => TranslationCatalog> = {
   'en-US': () => require('./locales/en-us.json') as TranslationCatalog,
   'es-ES': () => require('./locales/es-es.json') as TranslationCatalog,
   'fr-FR': () => require('./locales/fr-fr.json') as TranslationCatalog,
+  'it-IT': () => require('./locales/it-it.json') as TranslationCatalog,
   'ja-JP': () => require('./locales/ja-jp.json') as TranslationCatalog,
   'pt-PT': () => require('./locales/pt-pt.json') as TranslationCatalog,
   'ro-RO': () => require('./locales/ro-ro.json') as TranslationCatalog,

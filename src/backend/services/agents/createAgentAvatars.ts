@@ -6,17 +6,12 @@ import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import type { SetAgentAvatarDto } from '@/shared/data/api/schemas/agents';
 import type { Agent } from '@/shared/data/types/agent';
 
-import { agentAvatarMotions, type AgentAvatarMotionStorage } from './agentAvatarMotionStorage';
 import {
   createAgentAvatarRegistry,
   EMPTY_AVATAR_PROJECTION,
   matchManagedAgentAvatar,
 } from './agentAvatarRegistry';
-import {
-  removeAgentAvatar,
-  replaceAgentAvatar,
-  replaceAgentMotionAvatar,
-} from './agentAvatarStorage';
+import { removeAgentAvatar, replaceAgentAvatar } from './agentAvatarStorage';
 
 type AgentAvatarData = Pick<AgentService, 'getById' | 'setAvatar'>;
 
@@ -32,9 +27,9 @@ export type AgentAvatars = {
 };
 
 /**
- * Owns uploaded avatar files (`.webp`) and motion avatar archives (`.cavatar`) plus
- * their read-time URI projections, which require a directory `backend/data` must not
- * reach into. Built-in emoji and Cherry IP presets pass through unchanged.
+ * Owns uploaded avatar files (`.webp`) plus their read-time URI projections,
+ * which require a directory `backend/data` must not reach into. Built-in emoji
+ * and Cherry IP presets pass through unchanged.
  *
  * Writes go create-file → write-column → drop-previous-file, so a failure never
  * leaves an orphaned asset or a column pointing at nothing. Reads project device-local
@@ -43,10 +38,9 @@ export type AgentAvatars = {
 export function createAgentAvatars(dependencies: {
   agents: AgentAvatarData;
   images: UserContentImageStorage;
-  motion?: AgentAvatarMotionStorage;
 }): AgentAvatars {
-  const { agents, images, motion = agentAvatarMotions } = dependencies;
-  const registry = createAgentAvatarRegistry({ images, motion });
+  const { agents, images } = dependencies;
+  const registry = createAgentAvatarRegistry({ images });
   const resolveUri = async (avatar: null | string): Promise<null | string> => {
     const matched = matchManagedAgentAvatar(avatar);
     return matched ? ((await registry[matched.kind].resolveUri(matched.storedName)) ?? null) : null;
@@ -81,24 +75,12 @@ export function createAgentAvatars(dependencies: {
           tagCherryIpAvatar(input.preset, input.color),
           options,
         );
-        await removeAgentAvatar(images, current.avatar, id, motion);
-        return withUri(updated);
-      }
-
-      if ('motionSourceUri' in input) {
-        const updated = await replaceAgentMotionAvatar(
-          images,
-          motion,
-          id,
-          input.motionSourceUri,
-          current.avatar,
-          (avatar) => agents.setAvatar(id, avatar, options),
-        );
+        await removeAgentAvatar(images, current.avatar, id);
         return withUri(updated);
       }
       if ('emoji' in input) {
         const updated = await agents.setAvatar(id, input.emoji, options);
-        await removeAgentAvatar(images, current.avatar, id, motion);
+        await removeAgentAvatar(images, current.avatar, id);
         return withUri(updated);
       }
 
@@ -108,7 +90,6 @@ export function createAgentAvatars(dependencies: {
         input.sourceUri,
         current.avatar,
         (avatar) => agents.setAvatar(id, avatar, options),
-        motion,
       );
 
       return withUri(updated);

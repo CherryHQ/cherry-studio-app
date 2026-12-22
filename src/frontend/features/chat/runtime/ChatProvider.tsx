@@ -3,6 +3,7 @@ import { usePathname, useRouter } from 'expo-router';
 import {
   createContext,
   type PropsWithChildren,
+  type RefObject,
   use,
   useCallback,
   useLayoutEffect,
@@ -138,15 +139,23 @@ function shouldInvalidateTranscriptQueryForSnapshot(
 
 const AgentChatContext = createContext<AgentChatContextValue | null>(null);
 
+function ChatPathnameObserver({ pathnameRef }: { pathnameRef: RefObject<string> }) {
+  const pathname = usePathname();
+  useLayoutEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname, pathnameRef]);
+  return null;
+}
+
 /** Owns the local Session observation client together with composer navigation. */
 export function ChatProvider({ children }: PropsWithChildren) {
   const agent = useBackendModule('agent');
   const queryClient = useQueryClient();
-  const pathname = usePathname();
+  const pathnameRef = useRef('/');
   const router = useRouter();
   const openSession = useCommittedCallback((sessionId: string) => {
     const target = { kind: 'session' as const, sessionId };
-    if (pathname === '/') router.setParams(chatRouteParams(target));
+    if (pathnameRef.current === '/') router.setParams(chatRouteParams(target));
     else router.replace(chatHref(target));
   });
   const [composers] = useState(() => new ChatComposers());
@@ -234,6 +243,7 @@ export function ChatProvider({ children }: PropsWithChildren) {
 
   return (
     <AgentChatContext value={value}>
+      <ChatPathnameObserver pathnameRef={pathnameRef} />
       <ToolInputPreviewProvider source={client.toolInputPreviews}>
         {children}
       </ToolInputPreviewProvider>

@@ -7,7 +7,7 @@ Mobile owns its locale catalogs and language behavior independently of desktop.
 [`APP_LANGUAGES`](../../src/shared/utils/languages.ts) defines the supported languages, native
 display names, and shared resolver. It currently covers Simplified Chinese, Traditional Chinese,
 English, German, Japanese, Russian, Greek, Spanish, French, Portuguese, Romanian, Vietnamese,
-and Turkish.
+Turkish, and Italian.
 
 - `app.language: null` follows the device's ordered language preferences. Settings exposes this
   as **Follow system**; selecting a language stores its canonical code.

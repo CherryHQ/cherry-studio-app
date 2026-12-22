@@ -47,6 +47,7 @@ export type FontSizeStep = (typeof FONT_SIZE_STEPS)[number];
 export const NAVIGATION_PINNABLE_TAB_IDS = [
   'agents',
   'skills',
+  'miniApps',
   'drawings',
   'files',
   'mcp',
@@ -57,6 +58,34 @@ export const NAVIGATION_PINNABLE_TAB_IDS = [
   'agentMarket',
 ] as const;
 export type NavigationPinTabId = (typeof NAVIGATION_PINNABLE_TAB_IDS)[number];
+
+export const MINI_APP_DOCK_TAB_PREFIX = 'miniApp:';
+export type MiniAppDockTabId = `${typeof MINI_APP_DOCK_TAB_PREFIX}${string}`;
+export type NavigationDockPinId = NavigationPinTabId | MiniAppDockTabId;
+
+const VALID_MINI_APP_DOCK_APP_ID = /^[a-z0-9.-]+$/;
+
+export function toMiniAppDockTabId(appId: string): MiniAppDockTabId {
+  return `${MINI_APP_DOCK_TAB_PREFIX}${appId}`;
+}
+
+export function parseMiniAppDockTabId(id: string): string | null {
+  if (!id.startsWith(MINI_APP_DOCK_TAB_PREFIX)) return null;
+  const appId = id.slice(MINI_APP_DOCK_TAB_PREFIX.length);
+  if (
+    !appId ||
+    appId.length > 120 ||
+    appId.includes('..') ||
+    !VALID_MINI_APP_DOCK_APP_ID.test(appId)
+  ) {
+    return null;
+  }
+  return appId;
+}
+
+export function isMiniAppDockTabId(id: string): id is MiniAppDockTabId {
+  return parseMiniAppDockTabId(id) !== null;
+}
 
 /** These defaults are delivered by the organization in enterprise profiles. */
 export const ENTERPRISE_DEFAULT_MODEL_KEYS = [
@@ -73,6 +102,12 @@ export interface PreferenceSchema {
   /** Device-local opt-in to foreground shake detection and feedback screenshots. */
   'app.feedback.shake_enabled': boolean;
   'app.feedback.shake_hint_decision': 'unseen' | 'accepted' | 'ignored';
+  /**
+   * Keep the screen awake while a generation or task is running. On by default: the OS
+   * suspends the app once the screen auto-locks, which reads to the user as a task that
+   * silently died. The lease is dropped as soon as no run is active, or the run is waiting
+   * for an approval, so idle auto-lock and battery behaviour are unchanged.
+   */
   'app.keep_screen_on.enabled': boolean;
   /** A prompt was reserved in this local profile. Only Agent bindings grant Skill access. */
   'app.skills.suggestions_seen': string[];
@@ -159,7 +194,7 @@ export interface PreferenceSchema {
   'ui.chat.background': ChatBackground | null;
   'ui.font_size_step': FontSizeStep;
   'ui.haptics.enabled': boolean;
-  'ui.navigation.pinned_tabs': NavigationPinTabId[];
+  'ui.navigation.pinned_tabs': NavigationDockPinId[];
   'ui.sidebar.background': SidebarBackground;
   /** The user hid the sidebar a wide window would otherwise keep beside the content. */
   'ui.sidebar.collapsed': boolean;
@@ -171,7 +206,7 @@ export interface PreferenceSchema {
 export const PreferenceDefaults = {
   'app.feedback.shake_enabled': false,
   'app.feedback.shake_hint_decision': 'unseen',
-  'app.keep_screen_on.enabled': false,
+  'app.keep_screen_on.enabled': true,
   'app.skills.suggestions_seen': [],
   'app.language': null,
   'app.onboarding.status': 'unseen',

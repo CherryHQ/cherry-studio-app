@@ -145,6 +145,7 @@ export function MainTabsNavigator() {
       <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.chat.stackRoute} />
       <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.agents.stackRoute} />
       <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.skills.stackRoute} />
+      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.miniApps.stackRoute} />
       <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.drawings.stackRoute} />
       <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.files.stackRoute} />
       <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.mcp.stackRoute} />

@@ -26,12 +26,10 @@ export { Avatar } from './avatar';
 export {
   AvatarMirror,
   AvatarNamePill,
-  MotionAvatar,
   type AvatarMirrorContentKind,
   type AvatarMirrorProps,
   type AvatarNamePillProps,
   type AvatarNamePillStackProps,
-  type MotionAvatarProps,
 } from './avatar';
 export type {
   AvatarBadgePlacement,
@@ -141,6 +139,19 @@ export { DateRangePicker } from './date-range-picker';
 export type { DateRangePickerProps, DateRangeValue } from './date-range-picker';
 export { Dialog } from './dialog';
 export type { DialogProps } from './dialog';
+export { FeatureGuideOverlay, GuideTarget } from './feature-guide';
+export type {
+  FeatureGuideOverlayProps,
+  GuideAnchorRect,
+  GuideOverlayMode,
+  GuidePopoverLabels,
+  GuidePopoverPlacement,
+  GuideSpotlightShape,
+  GuideTargetMeasure,
+  GuideTargetProps,
+  SpotlightCutoutRect,
+  SpotlightOverlayProps,
+} from './feature-guide';
 export { FileBrowserRow } from './file-browser-row';
 export type {
   FileBrowserRowProps,
@@ -590,6 +601,11 @@ export type { ActionEditorItem, ActionEditorProps } from './message-row/action-e
 export { FormPage } from './form-page/form-page';
 export { SheetContent } from './bottom-sheet/sheet-content';
 export { WebSurface } from './web-surface/web-surface';
+export {
+  FloatingWebBanner,
+  FloatingWebChrome,
+  type FloatingWebChromeAction,
+} from './web-surface/floating-chrome';
 export { ImagePages } from './image-viewport/image-pages';
 export type { ImagePage } from './image-viewport/image-pages';
 export { Citation } from './message-part/components/citation';

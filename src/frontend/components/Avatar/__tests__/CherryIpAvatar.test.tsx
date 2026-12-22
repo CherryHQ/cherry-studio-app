@@ -185,32 +185,18 @@ describe('CherryIpAvatar', () => {
     expect(darkPaths.some((node) => node.props.fill === CHERRY_IP_COLORS.ink.darkBody)).toBe(true);
   });
 
-  it('breathes idle avatars on the UI thread without scheduling JS rAF and cancels on reduce motion or background', async () => {
+  it('keeps idle avatars static at 0fps even when animated is enabled without scheduling rAF or repeat loops', async () => {
+    const reduceMotionSpy = jest.spyOn(AccessibilityInfo, 'addEventListener');
+    const appStateSpy = jest.spyOn(AppState, 'addEventListener');
+
     await act(async () => {
       tree = create(<CherryIpAvatar animated outfit="sprout" size={64} state="idle" />);
     });
+
     expect(rafSpy).not.toHaveBeenCalled();
-    expect(mockWithRepeat).toHaveBeenCalledTimes(1);
-
-    const cancelsBeforeReduceMotion = mockCancelAnimation.mock.calls.length;
-    await act(async () => {
-      reduceMotionListener?.(true);
-    });
-    expect(mockCancelAnimation.mock.calls.length).toBeGreaterThan(cancelsBeforeReduceMotion);
-
-    const repeatsBeforeResume = mockWithRepeat.mock.calls.length;
-    await act(async () => {
-      reduceMotionListener?.(false);
-    });
-    expect(mockWithRepeat.mock.calls.length).toBeGreaterThan(repeatsBeforeResume);
-
-    const cancelsBeforeBackground = mockCancelAnimation.mock.calls.length;
-    act(() => {
-      AppState.currentState = 'background';
-      appStateListener?.('background');
-    });
-    expect(mockCancelAnimation.mock.calls.length).toBeGreaterThan(cancelsBeforeBackground);
-    expect(rafSpy).not.toHaveBeenCalled();
+    expect(mockWithRepeat).not.toHaveBeenCalled();
+    expect(reduceMotionSpy).not.toHaveBeenCalled();
+    expect(appStateSpy).not.toHaveBeenCalled();
   });
 
   it('initializes animated expressive states from t=0 rather than the mid-cycle static showcase frame', async () => {

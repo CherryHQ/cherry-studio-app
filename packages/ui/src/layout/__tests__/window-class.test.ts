@@ -26,6 +26,27 @@ describe('resolveWindowClass', () => {
     expect(resolveWindowClass({ ...noInsets, textScale: 1.25, width: 834 })).toBe('compact');
     expect(resolveWindowClass({ ...noInsets, textScale: 0.85, width: 760 })).toBe('compact');
   });
+
+  test('keeps large-phone landscape windows compact while tablets stay wide', () => {
+    expect(
+      resolveWindowClass({
+        height: 430,
+        insetLeft: 59,
+        insetRight: 59,
+        textScale: 1,
+        width: 932,
+      }),
+    ).toBe('compact');
+    expect(
+      resolveWindowClass({
+        height: 768,
+        insetLeft: 0,
+        insetRight: 0,
+        textScale: 1,
+        width: 1024,
+      }),
+    ).toBe('wide');
+  });
 });
 
 describe('resolveFilePaneWidth', () => {

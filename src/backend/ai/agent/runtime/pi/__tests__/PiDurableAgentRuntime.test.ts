@@ -8947,4 +8947,43 @@ describe('Native web tools', () => {
       await runtime.close();
     }
   });
+
+  test('enables Code Mode on multiple sessions and retains pi.codemode.deadline after discarding the first', async () => {
+    const state = fixture();
+    state.ports.scriptSandbox = testScriptSandbox();
+    const runtime = state.create();
+    const laneA = runtimeLane('codemode-session-a');
+    const laneB = runtimeLane('codemode-session-b');
+    const config = { ...configuration, tools: [createRunJsTool()] };
+    await runtime.initialize(state.database, state.ports);
+    try {
+      await runtime.ensureConversation({
+        lane: laneA,
+        revision: 0,
+        configuration: config,
+      });
+      await runtime.ensureConversation({
+        lane: laneB,
+        revision: 0,
+        configuration: config,
+      });
+      await runtime.discardConversation(laneA);
+      // Opening another Code Mode lane after discarding lane A must keep the shared deadline task.
+      const laneC = runtimeLane('codemode-session-c');
+      await runtime.ensureConversation({
+        lane: laneC,
+        revision: 0,
+        configuration: config,
+      });
+      expect(
+        (
+          runtime as unknown as { registry: { snapshot(): { task(name: string): unknown } } }
+        ).registry
+          .snapshot()
+          .task('pi.codemode.deadline'),
+      ).toBeDefined();
+    } finally {
+      await runtime.close();
+    }
+  });
 });

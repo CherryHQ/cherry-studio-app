@@ -20,7 +20,6 @@ import type { WebSearchCapability } from '@/shared/data/types/webSearch';
 
 import type { AgentToolApproval } from './agentToolBinding';
 import {
-  AVATAR_PACK_TOOL_NAME,
   GENERATE_IMAGE_TOOL_NAME,
   WEB_FETCH_TOOL_NAME,
   WEB_SEARCH_TOOL_NAME,
@@ -44,8 +43,6 @@ type BuiltInToolSpec = {
   platforms: readonly ('android' | 'ios')[] | null;
   /** Needs a drawing model configured in Settings > Model. */
   requiresPaintingModel: boolean;
-  /** Needs a drawing model supporting transparent backgrounds for mobile motion avatars. */
-  requiresAvatarMotionModel?: boolean;
   /** Needs a default web search provider configured for this capability. */
   requiresWebSearchCapability?: WebSearchCapability;
   /** `read` marks a tool that changes nothing outside the conversation; absent is a write. */
@@ -217,10 +214,6 @@ export const BUILT_IN_TOOL_CATALOG = {
     autoApprovalEligible: false,
     requiresPaintingModel: true,
   }),
-  [AVATAR_PACK_TOOL_NAME]: spec('auto', {
-    requiresPaintingModel: true,
-    requiresAvatarMotionModel: true,
-  }),
   edit_file: spec('auto', { promptRoles: ['managedFile'] }),
   inspect_office_file: spec('auto', { effect: 'read', promptRoles: ['office', 'managedFile'] }),
   read_office_content: spec('auto', { effect: 'read', promptRoles: ['office', 'managedFile'] }),
@@ -247,6 +240,8 @@ export const BUILT_IN_TOOL_CATALOG = {
   search_file_content: spec('auto', { effect: 'read' }),
   transcribe_audio: spec('auto', { platforms: ['android', 'ios'] }),
   write_file: spec('auto', { promptRoles: ['managedFile'] }),
+  mini_app_pack: spec('auto', { promptRoles: ['managedFile'] }),
+  mini_app_read: spec('auto', { effect: 'read' }),
   run_js: spec('auto'),
   mcp_list_servers: spec('auto', { effect: 'read', delegatable: false }),
   mcp_get_server: spec('auto', { effect: 'read', delegatable: false }),

@@ -144,9 +144,40 @@ export const PlanSchema = z.object({
     })
     .optional(),
 });
+export function parseHttpsUrl(value: string): URL | undefined {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 2048 || /\p{Cc}/u.test(trimmed)) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return undefined;
+    return parsed;
+  } catch {
+    return undefined;
+  }
+}
+
+export function resolveOriginBoundHttpsUrl(
+  rawUrl: string | undefined,
+  trustedOrigin: string | undefined,
+): string | undefined {
+  if (!rawUrl || !trustedOrigin) return undefined;
+  const parsedUrl = parseHttpsUrl(rawUrl);
+  const parsedOrigin = parseHttpsUrl(trustedOrigin);
+  if (!parsedUrl || !parsedOrigin || parsedUrl.origin !== parsedOrigin.origin) return undefined;
+  return rawUrl.trim();
+}
+
+const SubscriptionPageUrlSchema = z
+  .string()
+  .trim()
+  .refine((value) => parseHttpsUrl(value) !== undefined)
+  .optional()
+  .catch(undefined);
+
 export const CloudPlansSchema = z.object({
   measured_at: z.iso.datetime(),
   available_plans: z.array(PlanSchema),
+  subscription_page_url: SubscriptionPageUrlSchema,
   entitlements: z.array(
     z.object({
       id: z.string().min(1),
@@ -162,9 +193,11 @@ export const CloudPublicPlansSchema = z
   .object({
     measured_at: z.iso.datetime(),
     plans: z.array(PlanSchema),
+    subscription_page_url: SubscriptionPageUrlSchema,
   })
-  .transform(({ measured_at, plans }) => ({
+  .transform(({ measured_at, plans, subscription_page_url }) => ({
     measured_at,
+    ...(subscription_page_url ? { subscription_page_url } : {}),
     entitlements: [] as z.output<typeof CloudPlansSchema>['entitlements'],
     available_plans: plans.map(
       ({ intro_offer: _introOffer, pending_purchase_id: _pendingPurchaseId, ...plan }) => ({

@@ -160,7 +160,7 @@ const stepper: CardRenderer<'Stepper'> = function Count({ props: { label, value,
 const tabs: CardRenderer<'Tabs'> = function Views({ props: { label, value, options } }) {
   const field = useStateField(label, value);
   const preserveReadingPosition = useMessageListDisclosureToggle();
-  if (field.value === undefined) return null;
+  if (field.value === undefined || !Array.isArray(options) || !options.length) return null;
   return (
     <Tabs
       accessibilityLabel={label}
@@ -182,7 +182,7 @@ function choice(name: 'RadioGroup' | 'Select' | 'CheckboxGroup'): CardRenderer<t
     const field = useStateField(label, value);
     const [expanded, setExpanded] = useState(false);
     const preserveReadingPosition = useMessageListDisclosureToggle();
-    if (field.value === undefined) return null;
+    if (field.value === undefined || !Array.isArray(options) || !options.length) return null;
     const selected = Array.isArray(field.value) ? field.value : [field.value];
     return (
       <ContentStack gap="tight">
@@ -197,7 +197,7 @@ function choice(name: 'RadioGroup' | 'Select' | 'CheckboxGroup'): CardRenderer<t
           >
             <SelectField.Label>{label}</SelectField.Label>
             <SelectField.Value>
-              <SelectField.ValueText>{options[selected[0]]}</SelectField.ValueText>
+              <SelectField.ValueText>{options[selected[0]] ?? ''}</SelectField.ValueText>
             </SelectField.Value>
           </SelectField>
         ) : (

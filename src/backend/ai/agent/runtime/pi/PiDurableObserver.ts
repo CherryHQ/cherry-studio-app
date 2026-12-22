@@ -31,6 +31,7 @@ import {
 import type { RuntimeToolProgress } from '../types';
 import { projectPiTurn, readPiSubmission, type PiStoredSubmission } from './piDurableProjection';
 import { canonicalJson, type PiDurableRuntime } from './PiDurableRuntime';
+import { extractPiToolSubject, formatPiToolSubject } from './piDurableTools';
 import { hasLiveTool, PiPendingApprovalsDoc, PiPendingQuestionsDoc } from './piPendingInteractions';
 import { hasResponseContent } from './piStreamEvents';
 
@@ -381,9 +382,11 @@ export class PiDurableObserver {
           children = [];
           this.nestedToolsByParent.set(tool.parentCallId, children);
         }
+        const subject = formatPiToolSubject(extractPiToolSubject(tool.arguments));
         children.push({
           id: tool.callId,
           name: tool.name,
+          ...(subject ? { subject } : {}),
           args: this.nestedToolArgumentPreview(tool.arguments),
           status: tool.summary
             ? tool.summary.isError

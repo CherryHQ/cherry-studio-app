@@ -67,6 +67,23 @@ describe('app translation runtime', () => {
     expect(i18n.t('chat.sources.count', { count: 1 })).not.toContain('source');
   });
 
+  test('loads Italian on demand and selects its plural forms', async () => {
+    await jest.isolateModulesAsync(async () => {
+      const runtime = jest.requireActual<typeof import('../i18n')>('../i18n');
+      await runtime.initI18n('en-US');
+      expect(runtime.default.hasResourceBundle('it-IT', 'translation')).toBe(false);
+
+      await runtime.initI18n('it-IT');
+      expect(runtime.default.hasResourceBundle('it-IT', 'translation')).toBe(true);
+      expect(runtime.default.t('common.cancel')).toBe('Annulla');
+      expect(runtime.default.t('chat.sources.count', { count: 1 })).toBe('1 fonte');
+      expect(runtime.default.t('chat.sources.count', { count: 2 })).toBe('2 fonti');
+      expect(
+        runtime.default.t('chat.sources.count', { count: 1_000_000, returnDetails: true }),
+      ).toMatchObject({ exactUsedKey: 'chat.sources.count_many', res: '1000000 fonti' });
+    });
+  });
+
   test('a failed change does not prevent later language changes', async () => {
     await initI18n('en-US');
     const changeLanguage = jest.spyOn(i18n, 'changeLanguage');

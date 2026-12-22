@@ -74,6 +74,9 @@ describe('skill tools', () => {
   });
 
   it.each(APP_LANGUAGES)('offers a valid single choice in $value', ({ value }) => {
+    const officeDescription = AgentUserQuestionsSchema.parse(
+      builtInSkillQuestion(value, 'cherry-office'),
+    ).questions[0]?.description;
     for (const name of BUILT_IN_SKILL_NAMES) {
       const { questions } = AgentUserQuestionsSchema.parse(builtInSkillQuestion(value, name));
       expect(questions).toEqual([
@@ -87,6 +90,10 @@ describe('skill tools', () => {
           ],
         }),
       ]);
+      if (name === 'cherry-miniapp') {
+        expect(questions[0]?.description).not.toBe(officeDescription);
+        expect(questions[0]?.description).toContain('.miniapp');
+      }
     }
   });
 

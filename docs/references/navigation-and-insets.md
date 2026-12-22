@@ -159,11 +159,15 @@ retain the same mounted page tree during rotation and resizing. Galleries measur
 viewport and grow their column count from two as space permits; image previews and picker grids
 also measure their own region instead of assuming it fills the window.
 
-The iPad device family supports all four orientations and does not require full screen. iPhone
-keeps its existing portrait policy. The Android `withTabletOrientation` config plugin supplies a
-portrait orientation resource for phones and an unspecified orientation in `values-sw600dp`, with
-resizing enabled. These native declarations require a rebuilt development client. Android 16 may
-override orientation restrictions on large displays; layout follows the actual available region.
+The iPad device family supports all four orientations and does not require full screen. On phones,
+native configuration allows system landscape rotation so `react-native-screens` can keep standard
+routes in `portrait_up` while full-screen viewer/canvas routes (`mini-apps/[appId]`,
+`files/[fileEntryId]`, `mermaid-diagram`, and focused painting boards) follow system rotation.
+Tablets and unfolded displays (`sw600dp` / short edge `>= 600pt`, and iPad) remain unrestricted.
+The Android `withTabletOrientation` config plugin supplies a portrait orientation resource for
+phones and an unspecified orientation in `values-sw600dp`, with resizing enabled. These native
+declarations require a rebuilt development client. Android 16 may override orientation restrictions
+on large displays; layout follows the actual available region.
 
 ## Page Identity And Cached Data
 

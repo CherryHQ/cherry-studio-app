@@ -124,9 +124,15 @@ type Run = { logs: string; calls?: AgentToolProgress['calls'] } & (
 /** Code Mode returns one text for the model; a failed script is a tool error carrying that text. */
 function parseScript(part: ToolMessagePart): Run | null {
   if (part.state === 'output-error') {
-    return part.errorText && readCherryMeta(part)?.settledByApp !== true
-      ? { status: 'error', message: part.errorText, logs: '' }
-      : null;
+    if (!part.errorText || readCherryMeta(part)?.settledByApp === true) return null;
+    const output: unknown = part.output;
+    const calls = isRecord(output) ? parseScriptCalls(output.details) : [];
+    return {
+      status: 'error',
+      message: part.errorText,
+      logs: '',
+      ...(calls.length ? { calls } : {}),
+    };
   }
   if (
     part.state !== 'output-available' ||
@@ -134,30 +140,71 @@ function parseScript(part: ToolMessagePart): Run | null {
     typeof part.output.output !== 'string'
   )
     return null;
-  const details = part.output.details;
   return {
     status: 'ok',
     result: part.output.output,
     logs: '',
-    calls: (isRecord(details) && Array.isArray(details.calls) ? details.calls : []).flatMap(
-      (call: unknown) =>
-        isRecord(call) && typeof call.name === 'string' && typeof call.args === 'string'
-          ? [
-              {
-                id: String(call.id),
-                name: call.name,
-                ...(typeof call.title === 'string' ? { title: call.title } : {}),
-                args: call.args,
-                // A call still running when its script ended was cancelled.
-                status:
-                  call.status === 'ok' || call.status === 'error'
-                    ? call.status
-                    : ('interrupted' as const),
-              },
-            ]
-          : [],
-    ),
+    calls: parseScriptCalls(part.output.details),
   };
+}
+
+function parseScriptCalls(details: unknown): AgentToolProgress['calls'] {
+  return (isRecord(details) && Array.isArray(details.calls) ? details.calls : []).flatMap(
+    (call: unknown) => {
+      if (!isRecord(call) || typeof call.name !== 'string' || typeof call.args !== 'string')
+        return [];
+      const subject = formatCallSubject(call.subject);
+      return [
+        {
+          id: String(call.id),
+          name: call.name,
+          ...(typeof call.title === 'string' ? { title: call.title } : {}),
+          ...(subject ? { subject } : {}),
+          args: call.args,
+          // A call still running when its script ended was cancelled.
+          status:
+            call.status === 'ok' || call.status === 'error'
+              ? call.status
+              : ('interrupted' as const),
+        },
+      ];
+    },
+  );
+}
+
+const CALL_SUBJECT_KEYS = [
+  'path',
+  'file_path',
+  'filePath',
+  'artifact',
+  'filename',
+  'fileName',
+  'name',
+  'title',
+  'url',
+  'query',
+  'file_entry_id',
+  'fileEntryId',
+] as const;
+
+function truncateSubjectDisplay(value: string, maxUnits: number): string {
+  if (value.length <= maxUnits) return value;
+  let end = maxUnits;
+  const code = value.charCodeAt(end - 1);
+  if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+  return value.slice(0, end);
+}
+
+function formatCallSubject(subject: unknown): string | undefined {
+  if (!isRecord(subject)) return undefined;
+  for (const key of CALL_SUBJECT_KEYS) {
+    const value = subject[key];
+    if (typeof value === 'string' && value.trim()) return truncateSubjectDisplay(value.trim(), 255);
+  }
+  for (const value of Object.values(subject)) {
+    if (typeof value === 'string' && value.trim()) return truncateSubjectDisplay(value.trim(), 255);
+  }
+  return undefined;
 }
 
 function parseRun(output: unknown): Run | null {

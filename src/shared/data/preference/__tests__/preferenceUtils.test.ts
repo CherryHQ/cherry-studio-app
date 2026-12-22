@@ -78,11 +78,11 @@ test('iOS continued processing defaults on and keeps the device choice on restor
   expect(DEVICE_LOCAL_PREFERENCE_KEYS).toContain(key);
 });
 
-test('screen awake is a known, device-local opt-in with a valid key shape', () => {
+test('screen awake is a known, device-local default that keeps a running task alive', () => {
   const key = 'app.keep_screen_on.enabled';
   expect(isPreferenceKey(key)).toBe(true);
   expect(getPreferenceKeys()).toContain(key);
-  expect(getDefaultValue(key)).toBe(false);
+  expect(getDefaultValue(key)).toBe(true);
   expect(DEVICE_LOCAL_PREFERENCE_KEYS).toContain(key);
   expect(key).toMatch(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/);
 });

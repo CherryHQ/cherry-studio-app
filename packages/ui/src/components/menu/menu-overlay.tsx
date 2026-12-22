@@ -22,6 +22,7 @@ import {
 } from 'react-native-gesture-handler';
 import { OverKeyboardView } from 'react-native-keyboard-controller';
 
+import { useModalSupportedOrientations } from '../../layout/screen-orientation';
 import { useNavigationOverlay } from '../portal/overlay-navigation';
 import { focusMenuTarget } from './menu-focus';
 import { MenuInteraction, type MenuInteractionValue } from './menu-interaction';
@@ -176,6 +177,7 @@ function MenuOverlayRoot({
 }
 
 function NativeMenuOverlayHost({ onDismiss, visible, ...props }: MenuOverlayHostProps) {
+  const supportedOrientations = useModalSupportedOrientations('follow-current-on-phone');
   return (
     <Modal
       {...props}
@@ -185,12 +187,7 @@ function NativeMenuOverlayHost({ onDismiss, visible, ...props }: MenuOverlayHost
       onDismiss={onDismiss}
       presentationStyle="overFullScreen"
       statusBarTranslucent
-      supportedOrientations={[
-        'portrait',
-        'portrait-upside-down',
-        'landscape-left',
-        'landscape-right',
-      ]}
+      supportedOrientations={supportedOrientations}
       transparent
       visible={visible}
     />

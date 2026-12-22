@@ -2,13 +2,10 @@ import { BUILT_IN_SKILLS, type BuiltInSkillName } from '@cherrystudio/mobile-ski
 
 import type { BuiltInSkillOffer } from '@/backend/services/skill';
 import type { AgentInputPart } from '@/shared/contracts/agent';
-import {
-  AVATAR_PACK_TOOL_NAME,
-  GENERATE_IMAGE_TOOL_NAME,
-  OFFICE_AUTHORING_TOOL_NAMES,
-} from '@/shared/data/types/builtInToolNames';
+import { OFFICE_AUTHORING_TOOL_NAMES } from '@/shared/data/types/builtInToolNames';
 
 import type { RuntimeTool } from '../runtime';
+import { MINI_APP_PACK_TOOL_NAME } from '../tools/miniAppPackTool';
 import { WRITE_FILE_TOOL_NAME } from '../tools/writeFileTool';
 
 type BuiltInRuntimeTool = RuntimeTool & {
@@ -50,10 +47,11 @@ const BUILT_IN_SKILL_OFFERS = {
     purpose:
       'an explicitly requested standalone HTML file. Skip chat cards, code examples and explanations, or HTML used only as input.',
   },
-  'cherry-avatar': {
-    suggestOn: (tool) => tool.ref.capabilityId === AVATAR_PACK_TOOL_NAME,
-    advertiseOn: (tool) => tool.ref.capabilityId === GENERATE_IMAGE_TOOL_NAME,
-    purpose: 'a custom transparent animated avatar for a Cherry Agent.',
+  'cherry-miniapp': {
+    suggestOn: (tool) => tool.ref.capabilityId === MINI_APP_PACK_TOOL_NAME,
+    advertiseOn: (tool) => tool.ref.capabilityId === WRITE_FILE_TOOL_NAME,
+    purpose:
+      'an installable Cherry Studio MiniApp (.miniapp) package after the user explicitly asks for or chooses a MiniApp.',
   },
 } as const satisfies Record<BuiltInSkillName, BuiltInSkillOfferRule>;
 
