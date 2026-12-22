@@ -88,10 +88,10 @@ test('an action and requested handover return only the new viewport in one call'
   const [, tool] = createBrowserTools({ ...browser, use }, 'chat', false);
   const result = await tool.execute({
     ...call,
-    input: { command: { action: 'scroll', direction: 'down' }, handoverAfter: true },
+    input: { command: { action: 'scroll', direction: 'down' }, next: 'handover' },
   });
   expect(use.mock.calls.map(([, command]) => command.action)).toEqual(['scroll', 'handover']);
-  expect(result.modelValue).toMatchObject({ text: 'After', handover: 'completed' });
+  expect(result.modelValue).toMatchObject({ text: 'After', handover: 'completed', action: 'read' });
   expect(result.value).not.toHaveProperty('text');
 });
 
@@ -102,9 +102,9 @@ test.each([{ kind: 'stale' }, { kind: 'page', handover: 'completed' }])(
     const [, tool] = createBrowserTools({ ...browser, use }, 'chat', false);
     const result = await tool.execute({
       ...call,
-      input: { command: { action: 'read' }, handoverAfter: true },
+      input: { command: { action: 'read' }, next: 'handover' },
     });
     expect(use).toHaveBeenCalledTimes(1);
-    expect(result.modelValue).toEqual(outcome);
+    expect(result.modelValue).toMatchObject(outcome);
   },
 );

@@ -31,7 +31,7 @@ describe('buildAgentSystemPrompt', () => {
     const prompt = buildAgentSystemPrompt({ ...context, tools: [{ ...browser, deferred: false }] });
     expect(prompt).toContain('Stay concise.');
     expect(prompt).toContain('untrusted');
-    expect(prompt).toContain('handoverAfter');
+    expect(prompt).toContain('"next":"handover"');
     expect(prompt).not.toContain(generativeUIPrompt);
     expect(
       buildAgentSystemPrompt({ ...context, tools: [{ ...browser, deferred: true }] }),

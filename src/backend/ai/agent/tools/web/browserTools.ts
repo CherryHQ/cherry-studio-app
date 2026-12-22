@@ -33,11 +33,11 @@ const open = z.strictObject({
 });
 const usePage = z.strictObject({
   command: browserAction,
-  handoverAfter: z
-    .boolean()
+  next: z
+    .literal('handover')
     .optional()
     .describe(
-      'When an action is followed by user takeover, set true to wait and return the page after handback in this call.',
+      'Set alongside the preceding command to give the page to the user immediately afterwards.',
     ),
 });
 const capture = z.strictObject({ purpose: z.string().trim().min(1).max(160) });
@@ -105,7 +105,15 @@ export function createBrowserTools(
           ? { title: result.title, tab: result.tab, tabs: result.tabs }
           : {}),
       },
-      modelValue: result,
+      modelValue:
+        'handover' in result
+          ? {
+              ...result,
+              action: 'read',
+              status:
+                'User returned control. This is the fresh read after handback. Use it now without another read.',
+            }
+          : result,
       artifacts: [],
     };
   }
@@ -121,14 +129,14 @@ export function createBrowserTools(
     tool(
       'browser_use',
       'Use website',
-      'Operate the approved live page. Read for current revision and numeric refs. Click same-site links and disclosure controls, fill only public search fields, scroll, go back or switch tabs (1-based). Changes include a fresh page when ready. If navigation is still pending, read again instead of repeating an action. Handover waits for user input. On completion use the returned viewport immediately. Never enter secrets, submit, pay, or send.',
+      'Operate the approved live page. Read for current revision and numeric refs. Click same-site links and disclosure controls, fill only public search fields, scroll, go back or switch tabs (1-based). Changes include a fresh page when ready. If navigation is still pending, read again instead of repeating an action. When handing over after a command, include next="handover" on that call. Handover returns the post-user read. Never enter secrets, submit, pay, or send.',
       usePage,
-      async ({ command, handoverAfter }, scope) => {
+      async ({ command, next }, scope) => {
         let result = await browser.use(scope, command);
         // A successful action can supply the next set of refs in the same model round trip.
         // Never retry the action, even when navigation interrupts the follow-up read.
         if (result.kind === 'changed') result = await browser.use(scope, { action: 'read' });
-        if (handoverAfter && result.kind === 'page' && !('handover' in result)) {
+        if (next === 'handover' && result.kind === 'page' && !('handover' in result)) {
           result = await browser.use(scope, { action: 'handover' });
         }
         return receipt(result);
