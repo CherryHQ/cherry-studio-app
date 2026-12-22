@@ -5,6 +5,7 @@ import {
   CHERRY_IP_OUTFIT_IDS,
   isCherryIpColorId,
   isCherryIpOutfitId,
+  tagCherryIpAvatar,
 } from '@cherrystudio/cherry-avatar';
 import * as z from 'zod';
 
@@ -30,6 +31,10 @@ export const DEFAULT_EMPTY_AGENT_AVATAR = {
   outfit: 'mochi',
   color: 'cherry',
 } as const;
+export const DEFAULT_INITIAL_AGENT_AVATAR = tagCherryIpAvatar(
+  DEFAULT_EMPTY_AGENT_AVATAR.outfit,
+  DEFAULT_EMPTY_AGENT_AVATAR.color,
+);
 
 /** Emoji content only; managed file references still require the avatar image workflow. */
 export const AgentEmojiAvatarSchema = z
