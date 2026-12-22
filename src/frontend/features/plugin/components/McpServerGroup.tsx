@@ -28,10 +28,10 @@ export function McpServerGroup() {
   );
   const { summaries } = useMcpServerRuntimeSummaries(servers);
   const openServer = (serverId: string) =>
-    router.push({ pathname: '/mcp/[serverId]', params: { serverId } });
+    router.push({ pathname: '/plugins/mcp/[serverId]', params: { serverId } });
 
   return (
-    <Section testID="plugins-mcp">
+    <Section testID="plugins-mcp" title={t('plugins.mcp.title')}>
       {servers.map((server) => {
         const summary = summaries[server.id];
         const status = getServerStatus(server, summary);

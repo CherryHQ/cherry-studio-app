@@ -13,7 +13,7 @@ export function useTemplateEntries(language: string) {
     kind: 'template',
     onPress: () =>
       router.push({
-        pathname: '/agent-market/[templateId]',
+        pathname: '/skills/templates/[templateId]',
         params: { templateId: template.id, templateLanguage: language },
       }),
     testID: `template-${template.id}`,

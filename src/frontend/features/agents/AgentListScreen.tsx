@@ -1,4 +1,3 @@
-import NavMarketplaceIcon from '@cherrystudio/app-icons/icons/nav-marketplace';
 import PlusIcon from '@cherrystudio/app-icons/icons/plus';
 import SparkPenIcon from '@cherrystudio/app-icons/icons/spark-pen';
 import {
@@ -11,7 +10,7 @@ import {
 } from '@cherrystudio/ui/components';
 import { PageContainer, ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { type LegendListRenderItemProps } from '@legendapp/list/react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type AccessibilityProps, type ViewProps } from 'react-native';
@@ -46,6 +45,7 @@ import {
   useAgentsApi,
   useHasReplyingAgentSessions,
 } from '@/frontend/hooks/agent';
+import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import { agentPolicy } from '@/shared/data/managedPolicy';
 import type { Agent } from '@/shared/data/types/agent';
 
@@ -71,6 +71,10 @@ type AgentListExtraData = {
 function AgentListScreenBody() {
   const { t } = useTranslation();
   const router = useRouter();
+  const params = useLocalSearchParams<{ tab?: string | string[] }>();
+  const requestedTab = getSingleRouteParam(params.tab);
+  const validRequestedTab =
+    requestedTab === 'local' || requestedTab === 'team' ? requestedTab : undefined;
   const { alert } = useAlert();
   const { toast } = useToast();
 
@@ -78,7 +82,17 @@ function AgentListScreenBody() {
   useTeamDirectorySync(teamModule, teamState.context?.key);
   const { openTeam, source: chatSource } = useChatSource();
   const shellActions = useOptionalNavigationShellActions();
-  const [selectedTab, setSelectedTab] = useState<'local' | 'team'>('local');
+  const [manualTab, setManualTab] = useState<'local' | 'team'>(validRequestedTab ?? 'local');
+  const selectedTab = validRequestedTab ?? manualTab;
+  const setSelectedTab = useCallback(
+    (next: 'local' | 'team') => {
+      setManualTab(next);
+      if (validRequestedTab) {
+        router.setParams?.({ tab: undefined });
+      }
+    },
+    [router, validRequestedTab],
+  );
   const hasTeam =
     Boolean(teamState.context) &&
     (teamState.agents.length > 0 ||
@@ -224,20 +238,8 @@ function AgentListScreenBody() {
   const openCreateAgent = useCallback(() => {
     router.push('/agents/new');
   }, [router]);
-  const openAgentMarket = useCallback(() => {
-    router.push('/agent-market');
-  }, [router]);
   const rightActions = useMemo<HeaderToolbarAction[]>(
     () => [
-      {
-        accessibilityLabel: t('agentMarket.title'),
-        icon: NavMarketplaceIcon,
-        key: 'agent-market',
-        nativeIcon: require('@/assets/header-toolbar/nav-marketplace.png'),
-        onPress: openAgentMarket,
-        testID: 'agent-list-market',
-        type: 'icon',
-      },
       {
         accessibilityLabel: t('agent.actions.create'),
         icon: PlusIcon,
@@ -247,7 +249,7 @@ function AgentListScreenBody() {
         type: 'icon',
       },
     ],
-    [openAgentMarket, openCreateAgent, t],
+    [openCreateAgent, t],
   );
   const openAgentEditor = useCallback(
     (agentId: string) => {
@@ -352,11 +354,6 @@ function AgentListScreenBody() {
           onPress: openCreateAgent,
         }}
         prominence="prominent"
-        secondaryAction={{
-          accessibilityLabel: t('agentMarket.title'),
-          children: t('agentMarket.title'),
-          onPress: openAgentMarket,
-        }}
         title={t('agent.list.emptyTitle')}
       />
     </StateRegion>

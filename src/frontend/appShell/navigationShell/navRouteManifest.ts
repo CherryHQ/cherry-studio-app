@@ -27,19 +27,16 @@ export function parsePinnedMiniAppPathname(pathname: string): string | null {
 }
 
 export type SidebarNavDestination =
-  | 'agentMarket'
   | 'agents'
   | 'builtinTools'
   | 'devices'
   | 'library'
-  | 'mcp'
   | 'miniApps'
   | 'more'
   | 'paintings'
   | 'plugins'
   | 'settings'
-  | 'skills'
-  | 'ssh';
+  | 'skills';
 
 export type NavRouteSpec = {
   exactRootPathnames: readonly string[];
@@ -74,14 +71,14 @@ export const NAV_ROUTE_MANIFEST = {
     stackRoute: 'agents',
     titleKey: 'navigation.agents',
   },
-  skills: {
+  marketplace: {
     exactRootPathnames: ['/skills'],
     feedbackFeature: 'agents',
     href: '/skills',
     pathPrefixes: ['/skills'],
     sidebarDestination: 'skills',
     stackRoute: 'skills',
-    titleKey: 'skills.title',
+    titleKey: 'marketplace.title',
   },
   miniApps: {
     exactRootPathnames: ['/mini-apps'],
@@ -90,15 +87,6 @@ export const NAV_ROUTE_MANIFEST = {
     sidebarDestination: 'miniApps',
     stackRoute: 'mini-apps',
     titleKey: 'miniApps.title',
-  },
-  agentMarket: {
-    exactRootPathnames: ['/agent-market'],
-    feedbackFeature: 'agents',
-    href: '/agent-market',
-    pathPrefixes: ['/agent-market'],
-    sidebarDestination: 'agentMarket',
-    stackRoute: 'agent-market',
-    titleKey: 'agentMarket.title',
   },
   drawings: {
     exactRootPathnames: ['/drawings'],
@@ -126,17 +114,7 @@ export const NAV_ROUTE_MANIFEST = {
     sensitiveCapture: true,
     sidebarDestination: 'plugins',
     stackRoute: 'plugins',
-    titleKey: 'plugins.catalog.title',
-  },
-  mcp: {
-    exactRootPathnames: ['/mcp'],
-    feedbackFeature: 'plugins',
-    href: '/mcp',
-    pathPrefixes: ['/mcp'],
-    sensitiveCapture: true,
-    sidebarDestination: 'mcp',
-    stackRoute: 'mcp',
-    titleKey: 'plugins.mcp.title',
+    titleKey: 'plugins.title',
   },
   builtinTools: {
     exactRootPathnames: ['/tools'],
@@ -157,16 +135,6 @@ export const NAV_ROUTE_MANIFEST = {
     sidebarDestination: 'devices',
     stackRoute: 'devices',
     titleKey: 'settings.deviceConnections.title',
-  },
-  ssh: {
-    exactRootPathnames: ['/ssh'],
-    feedbackFeature: 'plugins',
-    href: '/ssh',
-    pathPrefixes: ['/ssh'],
-    sensitiveCapture: true,
-    sidebarDestination: 'ssh',
-    stackRoute: 'ssh',
-    titleKey: 'ssh.title',
   },
   more: {
     exactRootPathnames: ['/more'],

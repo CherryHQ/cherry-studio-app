@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { SkillSourceBrowseScreen } from '../MarketplaceBrowseScreen';
+import { MarketplaceBrowseScreen } from '../MarketplaceBrowseScreen';
 
 const mockFetchNextPage = jest.fn();
 const mockUseSkillDiscovery = jest.fn();
-let mockParams: { id?: string; query?: string } = {
+let mockParams: { id?: string; kind?: string; query?: string } = {
   id: 'cherryin',
+  kind: 'skills',
   query: '',
 };
 
@@ -90,7 +91,7 @@ describe('MarketplaceBrowseScreen', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     jest.clearAllMocks();
-    mockParams = { id: 'cherryin', query: '' };
+    mockParams = { id: 'cherryin', kind: 'skills', query: '' };
     mockUseSkillDiscovery.mockReturnValue({
       entries: [{ key: 'skill-1', title: 'Skill 1' }],
       hasQuery: false,
@@ -112,7 +113,7 @@ describe('MarketplaceBrowseScreen', () => {
 
   test('debounces and trims SkillSourceList queries and pauses pagination while settling', () => {
     act(() => {
-      renderer = create(<SkillSourceBrowseScreen />);
+      renderer = create(<MarketplaceBrowseScreen />);
     });
 
     expect(mockUseSkillDiscovery).toHaveBeenLastCalledWith('cherryin', '');
@@ -142,5 +143,15 @@ describe('MarketplaceBrowseScreen', () => {
     // Whitespace-only input immediately restores the default trending query.
     act(() => search().props.onChangeText('   '));
     expect(mockUseSkillDiscovery).toHaveBeenLastCalledWith('cherryin', '');
+  });
+
+  test('routes legacy /skills/browse links without kind to SkillSourceList', () => {
+    mockParams = { id: 'skills-sh', query: 'git' };
+    act(() => {
+      renderer = create(<MarketplaceBrowseScreen />);
+    });
+
+    expect(mockUseSkillDiscovery).toHaveBeenLastCalledWith('skills-sh', 'git');
+    expect(renderer!.root.findByType('InlineSearch' as never).props.value).toBe('git');
   });
 });
