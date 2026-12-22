@@ -1,9 +1,15 @@
 import { strToU8, Unzlib } from 'fflate/browser';
 
-import { AiContentLabelSchema, type AiContentLabel } from '@/shared/data/types/aiContent';
+import type { AiContentLabel } from '@/shared/data/types/aiContent';
+import { safeParseJson } from '@/shared/utils/safeParseJson';
 
 import { decodeManagedUtf8 } from './utf8Text';
-import { MAX_AI_METADATA_BYTES, readAiContentXmp, writeAiContentXmp } from './xmpMetadata';
+import {
+  inspectAiContentXmp,
+  MAX_AI_METADATA_BYTES,
+  parseAiContentLabel,
+  writeAiContentXmp,
+} from './xmpMetadata';
 
 /** Random access keeps image pixels on disk while only small metadata blocks enter JS. */
 export type ImageMetadataSource = {
@@ -15,7 +21,7 @@ type Replacement = { start: number; end: number; bytes: Uint8Array };
 type XmpBlock = { start: number; end: number; text: string; encode(text: string): Uint8Array };
 type Inventory = {
   xmp: XmpBlock[];
-  legacy: { start: number; end: number; label: AiContentLabel; clear?: Uint8Array }[];
+  legacy: { start: number; end: number; label: AiContentLabel | null; clear?: Uint8Array }[];
   insert: number;
   encode(text: string): Uint8Array;
   replacements: Replacement[];
@@ -115,15 +121,26 @@ function exifLabels(source: ImageMetadataSource, start: number, end: number): In
       if (length > MAX_AI_METADATA_BYTES) throw new Error('Oversized EXIF description');
       const text = metadata(readExif(valueOffset + skip, length - skip));
       if (!/"AIGC"\s*:/.test(text)) continue;
-      const value = JSON.parse(text);
-      if (!Object.hasOwn(value, 'AIGC')) continue;
+      const parsedJson = safeParseJson(text);
+      if (
+        !parsedJson.ok ||
+        typeof parsedJson.value !== 'object' ||
+        parsedJson.value === null ||
+        !Object.hasOwn(parsedJson.value, 'AIGC')
+      )
+        continue;
+      const obj = parsedJson.value as Record<string, unknown>;
+      const parsedLabel = parseAiContentLabel(obj.AIGC);
+      // Do not zero out unrelated EXIF fields (e.g. Author/Description) when only an
+      // unrecognizable vendor AIGC property coexists with them in the same JSON payload.
+      if (!parsedLabel && Object.keys(obj).length > 1) continue;
       const clear = entry.slice();
       view(clear).setUint32(4, 1, little);
       clear.fill(0, 8);
       labels.push({
         start: offset,
         end: offset + 12,
-        label: AiContentLabelSchema.parse(value.AIGC),
+        label: parsedLabel,
         clear,
       });
     }
@@ -196,11 +213,15 @@ function png(source: ImageMetadataSource): Inventory {
         const text = metadata(textBytes);
         if (keyword === PNG_XMP) result.xmp.push({ start: offset, end, text, encode });
         else {
-          const value = JSON.parse(text);
+          const parsedJson = safeParseJson(text);
+          const candidate =
+            parsedJson.ok && typeof parsedJson.value === 'object' && parsedJson.value !== null
+              ? ((parsedJson.value as { AIGC?: unknown }).AIGC ?? parsedJson.value)
+              : undefined;
           result.legacy.push({
             start: offset,
             end,
-            label: AiContentLabelSchema.parse(value.AIGC ?? value),
+            label: parseAiContentLabel(candidate),
           });
         }
       }
@@ -420,18 +441,29 @@ export function imageMetadata(
     >
   )[mediaType]?.(source);
   if (!inventory) throw new Error('Unsupported image metadata format');
+  const xmpInspections = inventory.xmp.map((block) => inspectAiContentXmp(block.text));
+  const hasInvalidDeclarations =
+    xmpInspections.some((item) => item.hasInvalid) ||
+    inventory.legacy.some((block) => block.label === null);
   const labels = [
-    ...inventory.xmp.map((block) => readAiContentXmp(block.text)),
+    ...xmpInspections.map((item) => item.label),
     ...inventory.legacy.map((block) => block.label),
-  ].filter((value) => value !== null);
+  ].filter((value): value is AiContentLabel => value !== null);
   if (
     label === undefined &&
     labels.some((value) => JSON.stringify(value) !== JSON.stringify(labels[0]))
   )
     throw new Error('Conflicting image AIGC metadata');
-  if (label === undefined || (label === null && !labels.length))
+  // When valid and invalid declarations coexist, treat the container as non-canonical on read
+  // so writers do not short-circuit and leave the invalid declaration behind.
+  if (label === undefined)
     return {
-      label: label === null ? null : (labels[0] ?? null),
+      label: hasInvalidDeclarations ? null : (labels[0] ?? null),
+      parts: [{ offset: 0, length: source.size }],
+    };
+  if (label === null && !labels.length && !hasInvalidDeclarations)
+    return {
+      label: null,
       parts: [{ offset: 0, length: source.size }],
     };
   const replacements = label === null && !inventory.xmp.length ? [] : [...inventory.replacements];
