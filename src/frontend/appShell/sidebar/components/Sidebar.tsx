@@ -1,7 +1,7 @@
 import { Drawer } from '@cherrystudio/ui/components';
 import { ContentStack, drawerMetrics } from '@cherrystudio/ui/layout';
 import { type Href, useGlobalSearchParams, useRouter, useSegments } from 'expo-router';
-import type { DrawerContentComponentProps } from 'expo-router/drawer';
+import { type DrawerContentComponentProps, useDrawerStatus } from 'expo-router/drawer';
 import { type NavigationState, StackActions, TabActions } from 'expo-router/react-navigation';
 import {
   type ComponentType,
@@ -488,8 +488,41 @@ function SidebarRouteObserver({
     };
   }, [connectionId, isOnSettings, isOverlay, page, params, routeRef, router, source]);
 
+  useLayoutEffect(() => onCoveredChange(isRouteCovered), [isRouteCovered, onCoveredChange]);
+
+  // A link or notification may already have navigated while the drawer was closing.
+  useLayoutEffect(() => cancelPending, [cancelPending, page, params]);
+
+  return drawer ? (
+    <DrawerAutoCloseObserver
+      drawer={drawer}
+      isOnSettings={isOnSettings}
+      isOverlay={isOverlay}
+      page={page}
+      params={params}
+      settingsOrigin={settingsOrigin}
+    />
+  ) : null;
+}
+
+function DrawerAutoCloseObserver({
+  drawer,
+  isOnSettings,
+  isOverlay,
+  page,
+  params,
+  settingsOrigin,
+}: {
+  drawer: SidebarNavigation;
+  isOnSettings: boolean;
+  isOverlay: boolean;
+  page: string;
+  params: SidebarRoute['params'];
+  settingsOrigin: RefObject<SettingsOrigin | null>;
+}) {
+  const drawerStatus = useDrawerStatus();
+
   useLayoutEffect(() => {
-    if (!drawer) return;
     const origin = settingsOrigin.current;
     if (isOnSettings) {
       if (origin) origin.covered = true;
@@ -498,18 +531,13 @@ function SidebarRouteObserver({
     if (page === '/search') return;
 
     if (
-      !isOverlay ||
-      (origin?.covered && origin.identity !== getSidebarPageIdentity(page, params))
+      drawerStatus === 'open' &&
+      (!isOverlay || (origin?.covered && origin.identity !== getSidebarPageIdentity(page, params)))
     ) {
       drawer.closeDrawer();
     }
     if (origin?.covered) settingsOrigin.current = null;
-  }, [drawer, isOnSettings, isOverlay, page, params, settingsOrigin]);
-
-  useLayoutEffect(() => onCoveredChange(isRouteCovered), [isRouteCovered, onCoveredChange]);
-
-  // A link or notification may already have navigated while the drawer was closing.
-  useLayoutEffect(() => cancelPending, [cancelPending, page, params]);
+  }, [drawer, drawerStatus, isOnSettings, isOverlay, page, params, settingsOrigin]);
 
   return null;
 }

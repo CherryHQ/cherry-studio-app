@@ -37,9 +37,7 @@ export function createTabBarNavigationCoordinator<TValue extends string>(
   let reconcileTimeout: ReturnType<typeof setTimeout> | null = null;
   let transitionPending = false;
   let deferredReconcileTarget: TValue | undefined;
-  let lastCommitValue: TValue | undefined;
-  let lastCommitSource: TabCommitSource | null = null;
-  let lastCommitAt = 0;
+  const recentCommits = new Map<TValue, { at: number; source: TabCommitSource }>();
 
   const reconcileMs = coordinatorOptions.reconcileMs ?? DEFAULT_RECONCILE_MS;
   let onReconcile = coordinatorOptions.onReconcile;
@@ -64,9 +62,7 @@ export function createTabBarNavigationCoordinator<TValue extends string>(
   };
 
   const clearCommitDedup = () => {
-    lastCommitValue = undefined;
-    lastCommitSource = null;
-    lastCommitAt = 0;
+    recentCommits.clear();
   };
 
   const cancel = () => {
@@ -114,13 +110,15 @@ export function createTabBarNavigationCoordinator<TValue extends string>(
     cancel,
     clearCommitDedup,
     consumeOppositeCommitSource: (value: TValue, source: TabCommitSource) => {
-      const matched =
-        lastCommitValue === value &&
-        lastCommitSource !== null &&
-        lastCommitSource !== source &&
-        Date.now() - lastCommitAt <= TOUCH_TAP_DEDUP_WINDOW_MS;
-      if (matched) clearCommitDedup();
-      return matched;
+      const entry = recentCommits.get(value);
+      if (!entry) return false;
+      if (Date.now() - entry.at > TOUCH_TAP_DEDUP_WINDOW_MS) {
+        recentCommits.delete(value);
+        return false;
+      }
+      if (entry.source === source) return false;
+      recentCommits.delete(value);
+      return true;
     },
     getEffectiveValue: () => pendingTargetValue ?? currentValue,
     getLastAnimatedIndex: () => lastAnimatedIndex,
@@ -128,9 +126,13 @@ export function createTabBarNavigationCoordinator<TValue extends string>(
     isScrubActive: () => scrubActive,
     isStaleCommit: () => staleCommit,
     recordCommitSource: (value: TValue, source: TabCommitSource) => {
-      lastCommitValue = value;
-      lastCommitSource = source;
-      lastCommitAt = Date.now();
+      const now = Date.now();
+      for (const [key, entry] of recentCommits) {
+        if (now - entry.at > TOUCH_TAP_DEDUP_WINDOW_MS) {
+          recentCommits.delete(key);
+        }
+      }
+      recentCommits.set(value, { at: now, source });
     },
     scheduleNavigation: (
       nextValue: TValue,

@@ -36,7 +36,11 @@ import { FeatureGuideProvider } from '@/frontend/appShell/featureGuide';
 import { FeedbackCaptureProvider, FeedbackHintProvider } from '@/frontend/appShell/feedback';
 import { HapticsPreferenceObserver } from '@/frontend/appShell/haptics';
 import { RouteHeaderProvider } from '@/frontend/appShell/header';
-import { NavigationThemeProvider, useFirstUseAdmission } from '@/frontend/appShell/navigation';
+import {
+  CurrentPathnameObserver,
+  NavigationThemeProvider,
+  useFirstUseAdmission,
+} from '@/frontend/appShell/navigation';
 import { AppStatusBar, BackgroundKeyboardDismissBridge } from '@/frontend/appShell/navigationShell';
 import { configureReporting, wrapReportingRoot } from '@/frontend/appShell/observability';
 import { PrivacyConsentGate, usePrivacyConsentPending } from '@/frontend/appShell/privacy';
@@ -81,6 +85,7 @@ function RootLayout() {
                           <AppErrorBoundary>
                             <NavigationThemeProvider>
                               <AppStatusBar />
+                              <CurrentPathnameObserver />
                               <BackgroundKeyboardDismissBridge />
                               <OrganizationLockAppearance>
                                 <AppAlertProvider>

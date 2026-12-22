@@ -801,7 +801,7 @@ export function BottomTabBarLoupe<TValue extends string>({
         .failOffsetY([-28, 28])
         .onTouchesDown((event) => {
           'worklet';
-          if (scrubActive.get() || !event.changedTouches?.length) return;
+          if (touchActive.get() || scrubActive.get() || !event.changedTouches?.length) return;
           const touch = event.changedTouches[0];
           const pillCenterY = BOTTOM_TAB_BAR_ROW_HEIGHT / 2;
           if (

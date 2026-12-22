@@ -1,5 +1,5 @@
 import { openFilePreview, useToast } from '@cherrystudio/ui/components';
-import { useLocalSearchParams, usePathname, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
 import { prepareSharedFile, useExportWatermark } from '@/frontend/appShell/fileExport';
@@ -8,6 +8,7 @@ import {
   useImagePreviewEditRequest,
   type ReplacePreviewImage,
 } from '@/frontend/appShell/imagePreview';
+import { getCurrentPathname } from '@/frontend/appShell/navigation';
 import {
   chatRouteParams,
   parseChatPreviewSource,
@@ -32,7 +33,6 @@ export type FileEntryOpenTarget = 'pane' | 'route' | 'system';
 /** Shared by cards and the viewer's explicit system-open escape hatch. */
 export function useOpenFileEntry(options: FileExportOptions = {}) {
   const router = useRouter();
-  const pathname = usePathname();
   const params = useLocalSearchParams<ChatRouteParamsInput & { sourceChat?: string | string[] }>();
   const { t } = useTranslation();
   const { toast } = useToast();
@@ -86,7 +86,7 @@ export function useOpenFileEntry(options: FileExportOptions = {}) {
       }
       return 'pane';
     }
-    const sourceChat = resolveSourceChat(pathname, params);
+    const sourceChat = resolveSourceChat(getCurrentPathname(), params);
     try {
       router.push({
         pathname: '/files/[fileEntryId]',

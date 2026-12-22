@@ -101,6 +101,7 @@ jest.mock('@/frontend/appShell/feedback', () => ({
   useConversationFeedbackHint: jest.fn(),
 }));
 jest.mock('../hooks/useConversationFeedback', () => ({
+  ConversationFeedbackSourceObserver: () => null,
   useConversationFeedback: () => undefined,
 }));
 

@@ -28,6 +28,7 @@ import {
   use,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -492,32 +493,49 @@ function SidebarSessions(props: SidebarSessionsProps) {
   );
 }
 
+function VisibleConversationTargetObserver({
+  onSessionIdChange,
+  sourceRef,
+}: {
+  onSessionIdChange: (sessionId: string | undefined) => void;
+  sourceRef: Parameters<typeof useConversationTarget>[0];
+}) {
+  const { sessionId } = useConversationTarget(sourceRef);
+  useLayoutEffect(() => {
+    onSessionIdChange(sessionId);
+  }, [onSessionIdChange, sessionId]);
+  return null;
+}
+
 /** Drawer visibility and automatic path expansion stay out of the destination picker. */
 function SidebarCurrentSessionList(props: SidebarSessionsProps) {
   const source = useConversationSource();
   const chatSource = useOptionalChatSource();
-  const { sessionId: liveSelectedSessionId } = useConversationTarget(source.ref);
   const [isSessionTreeEnabled] = usePreference('ui.sidebar.session_tree_enabled');
   const visible = useSidebarPresence() !== 'closed';
   // Hold the last visible selection while the drawer is closed so tab switches do not churn the hidden list.
-  const [retainedSelectedSessionId, setRetainedSelectedSessionId] = useState(liveSelectedSessionId);
-  if (visible && retainedSelectedSessionId !== liveSelectedSessionId) {
-    setRetainedSelectedSessionId(liveSelectedSessionId);
-  }
-  const selectedSessionId = visible ? liveSelectedSessionId : retainedSelectedSessionId;
+  const [retainedSelectedSessionId, setRetainedSelectedSessionId] = useState<string | undefined>(
+    undefined,
+  );
   const path = useConversationSessionPath(
-    isSessionTreeEnabled ? selectedSessionId : undefined,
+    isSessionTreeEnabled ? retainedSelectedSessionId : undefined,
     visible,
   );
   return (
     <SidebarListVisibilityContext value={visible}>
+      {visible ? (
+        <VisibleConversationTargetObserver
+          onSessionIdChange={setRetainedSelectedSessionId}
+          sourceRef={source.ref}
+        />
+      ) : null}
       <SidebarSessionList
         key={isSessionTreeEnabled ? 'tree' : 'flat'}
         {...props}
         activeChatSource={chatSource?.source}
         activePath={isSessionTreeEnabled ? path.items : noSessionPath}
         openTeam={chatSource?.openTeam}
-        selectedSessionId={selectedSessionId}
+        selectedSessionId={retainedSelectedSessionId}
         sessionsEnabled={source.ref.kind === 'local' ? true : visible}
         isSessionTreeEnabled={isSessionTreeEnabled}
       />

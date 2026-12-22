@@ -14,4 +14,10 @@ export { useFocusedBackPress } from './useFocusedBackPress';
 export { useFirstUseEligibility } from './useFirstUseEligibility';
 export { useOpenProviderSetup } from './useOpenProviderSetup';
 
+export {
+  CurrentPathnameObserver,
+  getCurrentPathname,
+  resetCurrentPathname,
+  setCurrentPathname,
+} from './currentPathname';
 export { FirstUseAdmissionProvider, useFirstUseAdmission } from './FirstUseAdmission';

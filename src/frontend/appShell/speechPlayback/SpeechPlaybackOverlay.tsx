@@ -22,24 +22,39 @@ function toConversationRef(source: SpeechSourceRef | undefined): ConversationRef
     : { source: { kind: 'local' }, sessionId: source.sessionId };
 }
 
+type VoiceModule = ReturnType<typeof useBackendModule<'voice'>>;
+type SpeakingVoiceActivity = Extract<ReturnType<VoiceModule['getActivity']>, { kind: 'speaking' }>;
+
 /** App-wide floating control capsule shown inside the active content column during read-aloud. */
 export function SpeechPlaybackOverlay() {
-  const { t } = useTranslation();
-  const { toast } = useToast();
   const voice = useBackendModule('voice');
-  const [playbackRate, setPlaybackRate] = usePreference(SPEECH_PLAYBACK_RATE_PREFERENCE);
   const activity = useSyncExternalStore(
     voice.subscribeActivity,
     voice.getActivity,
     voice.getActivity,
   );
+  if (activity.kind !== 'speaking' || activity.preview) {
+    return null;
+  }
+  return <ActiveSpeechPlaybackOverlay activity={activity} voice={voice} />;
+}
+
+function ActiveSpeechPlaybackOverlay({
+  activity,
+  voice,
+}: {
+  activity: SpeakingVoiceActivity;
+  voice: VoiceModule;
+}) {
+  const { t } = useTranslation();
+  const { toast } = useToast();
+  const [playbackRate, setPlaybackRate] = usePreference(SPEECH_PLAYBACK_RATE_PREFERENCE);
   const pathname = usePathname();
   const router = useRouter();
 
-  const metadata = activity.kind === 'speaking' ? activity.metadata : undefined;
+  const metadata = activity.metadata;
   const conversationRef = toConversationRef(metadata?.source);
   const target = useConversationTarget(conversationRef?.source ?? LOCAL_SOURCE);
-  const isVisible = activity.kind === 'speaking' && !activity.preview;
 
   const handleReturnToSource = useCallback(() => {
     if (!conversationRef) return;
@@ -60,10 +75,6 @@ export function SpeechPlaybackOverlay() {
   const handleStop = useCallback(() => {
     voice.stopSpeaking();
   }, [voice]);
-
-  if (!isVisible) {
-    return null;
-  }
 
   const isOnSourceConversation = Boolean(
     conversationRef && target.sessionId === conversationRef.sessionId,

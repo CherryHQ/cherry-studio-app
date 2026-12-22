@@ -1434,4 +1434,49 @@ describe('BottomTabBar.ios', () => {
       transform: [{ translateX: startPillX }],
     });
   });
+
+  it('reuses cached GlassLens uniforms while idle and ignores overlapping second-finger onTouchesDown', async () => {
+    const onValueChange = jest.fn();
+    act(() => {
+      renderer = create(
+        <BottomTabBar
+          items={makeItems()}
+          onValueChange={onValueChange}
+          testID="dock"
+          value="chat"
+        />,
+      );
+    });
+    measureStrip();
+    await flushCaptureFrames();
+
+    const uniforms = renderer!.root.findByType('Shader' as never).props.uniforms;
+    const initialIdleUniforms = uniforms.get();
+    expect(initialIdleUniforms.uLensProgress).toBe(0);
+    expect(uniforms.get()).toBe(initialIdleUniforms);
+
+    const handlers = getScrubHandlers();
+    const slotWidth = 354 / 3;
+    const agentsX = slotWidth + (slotWidth - BOTTOM_TAB_BAR_PILL_WIDTH) / 2;
+    const agentsTouchX = slotWidth + slotWidth / 2;
+    const moreTouchX = 2 * slotWidth + slotWidth / 2;
+
+    act(() => {
+      handlers.onTouchesDown({ changedTouches: [{ x: agentsTouchX, y: 24 }] });
+    });
+    expect((getPillX() as [{ translateX: number }])[0].translateX).toBeCloseTo(agentsX);
+
+    // Overlapping second finger while touchActive is true must not clobber touchOriginSlot or pillX.
+    act(() => {
+      handlers.onTouchesDown({ changedTouches: [{ x: moreTouchX, y: 24 }] });
+    });
+    expect((getPillX() as [{ translateX: number }])[0].translateX).toBeCloseTo(agentsX);
+
+    act(() => {
+      handlers.onTouchesUp({ changedTouches: [{ x: moreTouchX, y: 24 }] });
+    });
+    await flushAnimationFrame();
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(onValueChange).toHaveBeenCalledWith('agents');
+  });
 });

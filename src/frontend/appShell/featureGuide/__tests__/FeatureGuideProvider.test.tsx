@@ -175,4 +175,80 @@ describe('FeatureGuideProvider', () => {
 
     expect(renderer!.root.findAllByProps({ testID: 'feature-guide-popover' })).toHaveLength(0);
   });
+
+  it('does not re-render unrelated siblings when useGuideScope toggles', () => {
+    const memory = createMemoryStorage({
+      ...DEFAULT_FEATURE_GUIDE_STATE,
+      lastSeenVersion: '0.9.0',
+    });
+    let siblingRenders = 0;
+    function Sibling() {
+      siblingRenders += 1;
+      return null;
+    }
+    function ScopeToggle({ active }: { active: boolean }) {
+      useGuideScope('chat', active);
+      return null;
+    }
+    const admission = {
+      currentVersion: '0.9.0',
+      isAdmitted: true,
+      isBlockingGateActive: false,
+      isInFirstUseFlow: false,
+      isStartupIdle: true,
+    };
+    const sibling = <Sibling />;
+
+    act(() => {
+      renderer = create(
+        <Portal.Provider>
+          <OverlayNavigationProvider>
+            <FeatureGuideProvider
+              admission={admission}
+              catalog={TEST_CATALOG}
+              storage={memory.storage}
+            >
+              {sibling}
+              <ScopeToggle active={false} />
+            </FeatureGuideProvider>
+          </OverlayNavigationProvider>
+        </Portal.Provider>,
+      );
+    });
+    expect(siblingRenders).toBe(1);
+
+    act(() => {
+      renderer!.update(
+        <Portal.Provider>
+          <OverlayNavigationProvider>
+            <FeatureGuideProvider
+              admission={admission}
+              catalog={TEST_CATALOG}
+              storage={memory.storage}
+            >
+              {sibling}
+              <ScopeToggle active />
+            </FeatureGuideProvider>
+          </OverlayNavigationProvider>
+        </Portal.Provider>,
+      );
+    });
+    act(() => {
+      renderer!.update(
+        <Portal.Provider>
+          <OverlayNavigationProvider>
+            <FeatureGuideProvider
+              admission={admission}
+              catalog={TEST_CATALOG}
+              storage={memory.storage}
+            >
+              {sibling}
+              <ScopeToggle active={false} />
+            </FeatureGuideProvider>
+          </OverlayNavigationProvider>
+        </Portal.Provider>,
+      );
+    });
+    expect(siblingRenders).toBe(1);
+  });
 });

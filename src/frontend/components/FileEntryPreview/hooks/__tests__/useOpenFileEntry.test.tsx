@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { resetCurrentPathname, setCurrentPathname } from '@/frontend/appShell/navigation';
 import { parseChatPreviewSource } from '@/frontend/appShell/navigation/chat';
 import { FileEntrySchema } from '@/shared/data/types/file';
 
@@ -10,7 +11,6 @@ const mockPush = jest.fn();
 const mockOpen = jest.fn();
 const mockToast = jest.fn();
 const mockPrepareSharedFile = jest.fn();
-let mockPathname = '/files';
 let mockParams: Record<string, string> = {};
 let mockMasterDetail: {
   isMasterDetail: boolean;
@@ -28,7 +28,6 @@ jest.mock('@/frontend/appShell/fileExport', () => ({
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: mockPush }),
-  usePathname: () => mockPathname,
   useLocalSearchParams: () => mockParams,
 }));
 jest.mock('@cherrystudio/ui/components', () => ({
@@ -63,7 +62,7 @@ function Probe() {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockPathname = '/files';
+  setCurrentPathname('/files');
   mockParams = {};
   mockMasterDetail = null;
   mockOpen.mockResolvedValue(undefined);
@@ -77,7 +76,10 @@ beforeEach(() => {
     renderer = create(<Probe />);
   });
 });
-afterEach(() => act(() => renderer.unmount()));
+afterEach(() => {
+  act(() => renderer.unmount());
+  resetCurrentPathname();
+});
 
 it.each([
   'image/png',
@@ -97,7 +99,7 @@ it.each([
 });
 
 it('selects the entry in-place when inside wide Files Master-Detail', () => {
-  mockPathname = '/library';
+  setCurrentPathname('/library');
   mockMasterDetail = { isMasterDetail: true, selectFile: jest.fn() };
   act(() => renderer.update(<Probe />));
   let target: string | undefined;
@@ -118,7 +120,7 @@ it('selects the entry in-place when inside wide Files Master-Detail', () => {
 });
 
 it('pushes standalone file viewer when tapping chat attachments even on wide screens', () => {
-  mockPathname = '/';
+  setCurrentPathname('/');
   mockMasterDetail = null;
   act(() => renderer.update(<Probe />));
   act(() => actions.openFileEntry(file));
@@ -129,7 +131,7 @@ it('pushes standalone file viewer when tapping chat attachments even on wide scr
 });
 
 it('keeps opening the viewer page when Master-Detail is inactive on compact screens', () => {
-  mockPathname = '/library';
+  setCurrentPathname('/library');
   mockMasterDetail = { isMasterDetail: false, selectFile: jest.fn() };
   act(() => renderer.update(<Probe />));
   act(() => actions.openFileEntry(file));
@@ -138,7 +140,7 @@ it('keeps opening the viewer page when Master-Detail is inactive on compact scre
 });
 
 it('retains the source conversation and message destination when opening a preview', () => {
-  mockPathname = '/';
+  setCurrentPathname('/');
   mockParams = { sessionId: 'session-1', messageId: 'message-1', messageRequestId: 'visit-1' };
   act(() => renderer.update(<Probe />));
   act(() => actions.openFileEntry(file));
@@ -149,7 +151,7 @@ it('retains the source conversation and message destination when opening a previ
 });
 
 it('retains an unsent chat with its seeded draft and workspace', () => {
-  mockPathname = '/';
+  setCurrentPathname('/');
   mockParams = {
     agentId: 'agent-1',
     composerHandoff: 'seed-1',
@@ -164,7 +166,7 @@ it('retains an unsent chat with its seeded draft and workspace', () => {
 });
 
 it('keeps the chat a library page was opened from', () => {
-  mockPathname = '/library';
+  setCurrentPathname('/library');
   mockParams = { sourceChat: JSON.stringify({ sessionId: 'session-1' }) };
   act(() => renderer.update(<Probe />));
   act(() => actions.openFileEntry(file));

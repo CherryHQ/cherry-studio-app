@@ -12,11 +12,22 @@ function stripComments(source: string) {
 }
 
 describe('app keep-alive and sidebar render isolation contract', () => {
-  test('MainTabsNavigator keeps visited root tabs attached via JSX prop', () => {
-    const source = stripComments(
+  test('MainTabsNavigator keeps visited root tabs mounted through memoized KeepAliveTabDeck', () => {
+    const navigator = stripComments(
       readRepoFile('src/frontend/appShell/navigationShell/MainTabsNavigator/MainTabsNavigator.tsx'),
     );
-    expect(source).toMatch(/<Tabs\b[^>]*\bdetachInactiveScreens=\{false\}/s);
+    expect(navigator).toContain('KeepAliveTabDeck');
+    expect(navigator).toContain('visitedKeys');
+    expect(navigator).not.toMatch(/<Tabs\b/);
+
+    const deck = stripComments(
+      readRepoFile('packages/ui/src/layout/tab-deck/keep-alive-tab-deck.tsx'),
+    );
+    expect(deck).toContain('memo(');
+    expect(deck).toContain('opacity: 0');
+    expect(deck).toContain('pointerEvents');
+    expect(deck).toContain('importantForAccessibility');
+    expect(deck).not.toMatch(/display:\s*['"]none['"]/);
   });
 
   test('Sidebar keeps the overlay mounted after initial warmup', () => {

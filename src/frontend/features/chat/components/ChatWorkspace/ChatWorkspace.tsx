@@ -44,7 +44,10 @@ import { AssistantMessageActionsProvider } from './context/AssistantMessageActio
 import { ChatMessageBlocks } from './context/ChatMessageBlocks';
 import { ChatMessageRowProvider } from './context/ChatMessageRowContext';
 import { ChatSessionProvider } from './context/ChatSessionContext';
-import { useConversationFeedback } from './hooks/useConversationFeedback';
+import {
+  ConversationFeedbackSourceObserver,
+  useConversationFeedback,
+} from './hooks/useConversationFeedback';
 import { shouldWaitForInitialHistoryLayout } from './hooks/useMessageListInitialRenderGate';
 import { getTimestampMessageIds } from './messageTimestamps';
 import { MessageTranslationProvider } from './translation/MessageTranslationProvider';
@@ -102,6 +105,19 @@ function ConversationHapticsObserver({
 }) {
   const sidebarPresence = useSidebarPresence();
   useConversationHaptics(conversationKey, live, sidebarPresence);
+  return null;
+}
+
+function ConversationFeedbackHintObserver({
+  bottomOffset,
+  conversationKey,
+  live,
+}: {
+  bottomOffset?: SharedValue<number>;
+  conversationKey: string;
+  live: ConversationSnapshot;
+}) {
+  useConversationFeedbackHint(conversationKey, live, bottomOffset);
   return null;
 }
 
@@ -163,7 +179,6 @@ export function ChatWorkspace({
     messageWindow.citationRetryRevision,
   );
   const conversationKey = messageWindow.dataKey || sessionId || 'draft';
-  useConversationFeedbackHint(conversationKey, live, feedbackHintBottomOffset);
   const listKey = sessionId ?? pendingSend?.sessionId;
   const speechSource = useMemo(
     () =>
@@ -371,6 +386,16 @@ export function ChatWorkspace({
     return (
       <>
         <ConversationHapticsObserver conversationKey={conversationKey} live={live} />
+        <ConversationFeedbackHintObserver
+          bottomOffset={feedbackHintBottomOffset}
+          conversationKey={conversationKey}
+          live={live}
+        />
+        <ConversationFeedbackSourceObserver
+          executionSource={executionSource}
+          sessionId={listKey}
+          snapshot={live}
+        />
         <Composer.Clearance>
           <StateRegion placement="fill">
             <BackgroundPressExclusion>
@@ -402,6 +427,16 @@ export function ChatWorkspace({
     // the composer visible beneath it.
     <ContentStack size="fill" onTouchStart={onQuoteTakeover}>
       <ConversationHapticsObserver conversationKey={conversationKey} live={live} />
+      <ConversationFeedbackHintObserver
+        bottomOffset={feedbackHintBottomOffset}
+        conversationKey={conversationKey}
+        live={live}
+      />
+      <ConversationFeedbackSourceObserver
+        executionSource={executionSource}
+        sessionId={listKey}
+        snapshot={live}
+      />
       <MessageTranslationProvider
         isEnabled={isTranslationEnabled}
         readingAidScope={readingAidScope}

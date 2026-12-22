@@ -193,4 +193,21 @@ describe('createTabBarNavigationCoordinator', () => {
     coordinator.beginScrub();
     expect(coordinator.consumeOppositeCommitSource('more', 'press')).toBe(false);
   });
+
+  it('preserves per-value opposite-source deduplication across rapid A -> B touch commits', () => {
+    const coordinator = createTabBarNavigationCoordinator<'chat' | 'agents' | 'more'>('chat');
+
+    coordinator.recordCommitSource('agents', 'touch');
+    jest.advanceTimersByTime(40);
+    coordinator.recordCommitSource('more', 'touch');
+
+    expect(coordinator.consumeOppositeCommitSource('agents', 'press')).toBe(true);
+    expect(coordinator.consumeOppositeCommitSource('more', 'press')).toBe(true);
+    expect(coordinator.consumeOppositeCommitSource('agents', 'press')).toBe(false);
+    expect(coordinator.consumeOppositeCommitSource('more', 'press')).toBe(false);
+
+    coordinator.recordCommitSource('agents', 'touch');
+    jest.advanceTimersByTime(121);
+    expect(coordinator.consumeOppositeCommitSource('agents', 'press')).toBe(false);
+  });
 });
