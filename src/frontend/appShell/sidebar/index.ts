@@ -3,9 +3,15 @@ export { DockedSidebar, Sidebar } from './components/Sidebar';
 export {
   OverlaySidebarPresenceProvider,
   type SidebarPresence,
+  useOverlayDrawerOpen,
   useSidebarPresence,
 } from './hooks/useSidebarPresence';
-export { SidebarColumnProvider, SidebarToggleProvider, useSidebarColumn } from './SidebarColumn';
+export {
+  SidebarColumnProvider,
+  SidebarToggleProvider,
+  useOptionalSidebarColumn,
+  useSidebarColumn,
+} from './SidebarColumn';
 export {
   ConversationDestinationList,
   type ConversationDestination,

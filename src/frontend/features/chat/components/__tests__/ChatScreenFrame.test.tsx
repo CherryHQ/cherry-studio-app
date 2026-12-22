@@ -59,6 +59,10 @@ jest.mock('@/frontend/appShell/navigationShell/state', () => ({
   useHideFloatingDock: (hidden: boolean) => mockUseHideFloatingDock(hidden),
 }));
 
+jest.mock('@/frontend/appShell/sidebar', () => ({
+  useOverlayDrawerOpen: () => false,
+}));
+
 jest.mock('@/frontend/hooks/useChatMirrorActivity', () => ({
   ChatMirrorActivityScope: ({ children }: { children?: ReactNode }) => children,
   useChatMirrorActivity: () => undefined,

@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import { AccessibilityInfo, StyleSheet, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import * as shaderModule from '../bottom-tab-bar-lens-frame/bottom-tab-bar-loupe-shader';
 import { BottomTabBar } from '../bottom-tab-bar.android';
 import { BOTTOM_TAB_BAR_PILL_WIDTH, type BottomTabBarItem } from '../bottom-tab-bar.types';
 
@@ -182,7 +181,7 @@ describe('BottomTabBar.android', () => {
     jest.clearAllMocks();
   });
 
-  it('captures local icon strip and mounts Skia loupe on Android when motion is enabled', async () => {
+  it('uses the pure Reanimated capsule on Android without capturing snapshots or mounting Skia canvas', async () => {
     await act(async () => {
       renderer = create(
         <BottomTabBar items={items} onValueChange={jest.fn()} testID="android-dock" value="chat" />,
@@ -199,48 +198,16 @@ describe('BottomTabBar.android', () => {
       await new Promise((resolve) => globalThis.setTimeout(resolve, 60));
     });
 
-    expect(mockMakeImageFromView).toHaveBeenCalledTimes(1);
+    expect(mockMakeImageFromView).not.toHaveBeenCalled();
     const pillStyle = readAnimatedStyle(
       renderer!.root.findByProps({ testID: 'android-dock-resting-wrapper' }).props.style,
     );
     expect(pillStyle.transform).toEqual([
       { translateX: (354 / 3 - BOTTOM_TAB_BAR_PILL_WIDTH) / 2 },
     ]);
-    expect(renderer!.root.findAllByType('Canvas' as never)).toHaveLength(1);
-    expect(renderer!.root.findAllByType('Shader' as never)).toHaveLength(1);
-    expect(renderer!.root.findAllByType('ImageShader' as never)).toHaveLength(1);
-  });
-
-  it('omits Skia canvas cleanly when shader creation fails and resets on Reduce Motion', async () => {
-    const shaderSpy = jest.spyOn(shaderModule, 'getBottomTabBarLoupeEffect').mockReturnValue(null);
-
-    try {
-      await act(async () => {
-        renderer = create(
-          <BottomTabBar
-            items={items}
-            onValueChange={jest.fn()}
-            testID="android-dock"
-            value="chat"
-          />,
-        );
-      });
-
-      await act(async () => {
-        renderer!.root.findByProps({ testID: 'android-dock-strip' }).props.onLayout({
-          nativeEvent: { layout: { width: 354 } },
-        });
-      });
-
-      await act(async () => {
-        await new Promise((resolve) => globalThis.setTimeout(resolve, 60));
-      });
-
-      expect(renderer!.root.findAllByType('Canvas' as never)).toHaveLength(0);
-      expect(renderer!.root.findAllByType('Shader' as never)).toHaveLength(0);
-    } finally {
-      shaderSpy.mockRestore();
-    }
+    expect(renderer!.root.findAllByType('Canvas' as never)).toHaveLength(0);
+    expect(renderer!.root.findAllByType('Shader' as never)).toHaveLength(0);
+    expect(renderer!.root.findAllByType('ImageShader' as never)).toHaveLength(0);
   });
 
   it('falls back cleanly to static capsule when Reduce Motion is enabled', async () => {
@@ -267,7 +234,7 @@ describe('BottomTabBar.android', () => {
     expect(renderer!.root.findAllByType('Canvas' as never)).toHaveLength(0);
   });
 
-  it('unmounts Skia canvas when Reduce Motion turns on after initial mount and reconciles rejected switches', async () => {
+  it('dispatches tab switches immediately, moves the pill optimistically, and reconciles rejected switches', async () => {
     const onValueChange = jest.fn();
     await act(async () => {
       renderer = create(
@@ -286,15 +253,15 @@ describe('BottomTabBar.android', () => {
       });
     });
 
-    await act(async () => {
-      await new Promise((resolve) => globalThis.setTimeout(resolve, 60));
-    });
-    expect(renderer!.root.findAllByType('Canvas' as never)).toHaveLength(1);
+    expect(renderer!.root.findAllByType('Canvas' as never)).toHaveLength(0);
 
-    // Rejected switch moves pill optimistically, then reconciles back to 'chat' if parent does not commit.
+    // Tap dispatches immediately without waiting for rAF or coalesce delay.
     act(() => {
       renderer!.root.findByProps({ testID: 'tab-agents' }).props.onPress();
     });
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(onValueChange).toHaveBeenCalledWith('agents');
+
     const chatX = (354 / 3 - BOTTOM_TAB_BAR_PILL_WIDTH) / 2;
     const agentsX = 354 / 3 + (354 / 3 - BOTTOM_TAB_BAR_PILL_WIDTH) / 2;
     expect(
@@ -306,25 +273,10 @@ describe('BottomTabBar.android', () => {
     await act(async () => {
       await new Promise((resolve) => globalThis.setTimeout(resolve, 420));
     });
-    expect(onValueChange).toHaveBeenCalledTimes(1);
     expect(
       readAnimatedStyle(
         renderer!.root.findByProps({ testID: 'android-dock-resting-wrapper' }).props.style,
       ).transform,
     ).toEqual([{ translateX: chatX }]);
-
-    // Enabling Reduce Motion after mount removes the Skia canvas overlay.
-    mockReducedMotion = true;
-    await act(async () => {
-      renderer!.update(
-        <BottomTabBar
-          items={items}
-          onValueChange={onValueChange}
-          testID="android-dock"
-          value="chat"
-        />,
-      );
-    });
-    expect(renderer!.root.findAllByType('Canvas' as never)).toHaveLength(0);
   });
 });

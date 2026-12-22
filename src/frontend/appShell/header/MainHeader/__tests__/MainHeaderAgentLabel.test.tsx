@@ -22,6 +22,7 @@ let mockLastAgentId: string | null = null;
 let mockSessionAgentId: string | undefined;
 let mockSessionId: string | undefined;
 let mockScreenFocused = true;
+let mockDrawerOpen = false;
 let mockChatSource: {
   source: 'local' | 'remote' | 'team';
   openLocal: jest.Mock;
@@ -51,6 +52,10 @@ jest.mock('expo-router', () => ({
     sessionId: mockSessionId,
   }),
   useRouter: () => ({ push: mockPush, replace: mockReplace, setParams: mockSetParams }),
+}));
+
+jest.mock('@/frontend/appShell/sidebar', () => ({
+  useOverlayDrawerOpen: () => mockDrawerOpen,
 }));
 
 jest.mock('@/frontend/components/AgentEditor', () => ({
@@ -408,17 +413,40 @@ describe('MainHeaderAgentLabel', () => {
     ).toHaveLength(1);
   });
 
-  it('pauses MainHeaderAgentLabel mirror animation when its hosting screen loses focus', async () => {
+  it('pauses MainHeaderAgentLabel mirror animation when idle, unfocused, or covered by the drawer', async () => {
     mockScreenFocused = true;
+    mockDrawerOpen = false;
 
     await act(async () => {
       renderer = create(<MainHeaderAgentLabel agent={{ name: 'Peanut' }} />);
     });
+    expect(renderer!.root.findByProps({ testID: 'current-agent-label' }).props.animated).toBe(
+      false,
+    );
+
+    await act(async () => {
+      renderer!.update(
+        <MainHeaderAgentLabel agent={{ name: 'Peanut' }} agentActivity="thinking" />,
+      );
+    });
     expect(renderer!.root.findByProps({ testID: 'current-agent-label' }).props.animated).toBe(true);
 
+    mockDrawerOpen = true;
+    await act(async () => {
+      renderer!.update(
+        <MainHeaderAgentLabel agent={{ name: 'Peanut' }} agentActivity="thinking" />,
+      );
+    });
+    expect(renderer!.root.findByProps({ testID: 'current-agent-label' }).props.animated).toBe(
+      false,
+    );
+
+    mockDrawerOpen = false;
     mockScreenFocused = false;
     await act(async () => {
-      renderer!.update(<MainHeaderAgentLabel agent={{ name: 'Peanut' }} />);
+      renderer!.update(
+        <MainHeaderAgentLabel agent={{ name: 'Peanut' }} agentActivity="thinking" />,
+      );
     });
     expect(renderer!.root.findByProps({ testID: 'current-agent-label' }).props.animated).toBe(
       false,
@@ -426,7 +454,9 @@ describe('MainHeaderAgentLabel', () => {
 
     mockScreenFocused = true;
     await act(async () => {
-      renderer!.update(<MainHeaderAgentLabel agent={{ name: 'Peanut' }} />);
+      renderer!.update(
+        <MainHeaderAgentLabel agent={{ name: 'Peanut' }} agentActivity="thinking" />,
+      );
     });
     expect(renderer!.root.findByProps({ testID: 'current-agent-label' }).props.animated).toBe(true);
   });

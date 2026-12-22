@@ -244,7 +244,10 @@ jest.mock('expo-router/react-navigation', () => ({
 }));
 
 jest.mock('@/frontend/appShell/header', () => ({ MainHeader: () => null }));
-jest.mock('@/frontend/appShell/sidebar', () => ({ useSidebarPresence: () => 'closed' }));
+jest.mock('@/frontend/appShell/sidebar', () => ({
+  useOverlayDrawerOpen: () => false,
+  useSidebarPresence: () => 'closed',
+}));
 
 jest.mock('@/frontend/hooks/agent', () => ({
   useAgentApiById: (agentId: string | undefined) => {

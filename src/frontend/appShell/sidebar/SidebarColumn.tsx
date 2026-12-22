@@ -64,6 +64,11 @@ export function SidebarColumnProvider({ children }: PropsWithChildren) {
   return <SidebarColumnContext value={value}>{children}</SidebarColumnContext>;
 }
 
+/** The left column for the current window, focused destination and fold, if mounted. */
+export function useOptionalSidebarColumn() {
+  return use(SidebarColumnContext);
+}
+
 /** The left column for the current window, focused destination and fold. */
 export function useSidebarColumn() {
   const state = use(SidebarColumnContext);

@@ -6,7 +6,10 @@ import {
   LiquidGlassSurfaceView,
   liquidMaterialCapabilities,
 } from '../../../../../../modules/liquid-material';
-import { useLiquidBackdropId } from '../../../utils/liquid-backdrop-context';
+import {
+  useLiquidBackdropEnabled,
+  useLiquidBackdropId,
+} from '../../../utils/liquid-backdrop-context';
 import type { SurfaceFrameProps } from './surface-frame.types';
 
 const shapeCache = new Map<number, Readonly<Pick<ViewStyle, 'borderRadius' | 'overflow'>>>();
@@ -25,12 +28,14 @@ type AndroidLiquidGlassSurfaceFrameProps = Pick<
   'children' | 'cornerRadius' | 'style' | 'testID' | 'tintClassName' | 'tintColor'
 > & {
   backdropId: string;
+  enabled: boolean;
 };
 
 function AndroidLiquidGlassSurfaceFrame({
   backdropId,
   children,
   cornerRadius,
+  enabled,
   style,
   testID,
   tintClassName,
@@ -49,6 +54,7 @@ function AndroidLiquidGlassSurfaceFrame({
       backdropId={backdropId}
       blurRadius={11}
       cornerRadius={cornerRadius}
+      enabled={enabled}
       isDark={isDark}
       refractionStrength={0.35}
       specularColor={typeof resolvedSpecular === 'string' ? resolvedSpecular : undefined}
@@ -106,6 +112,7 @@ export function SurfaceFrame({
   tintColor,
 }: SurfaceFrameProps) {
   const backdropId = useLiquidBackdropId();
+  const scopeEnabled = useLiquidBackdropEnabled();
 
   if (
     backdropId !== undefined &&
@@ -116,6 +123,7 @@ export function SurfaceFrame({
       <AndroidLiquidGlassSurfaceFrame
         backdropId={backdropId}
         cornerRadius={cornerRadius}
+        enabled={scopeEnabled}
         style={style}
         testID={testID}
         tintClassName={tintClassName}

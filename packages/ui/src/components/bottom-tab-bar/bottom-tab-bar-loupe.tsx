@@ -170,15 +170,23 @@ const BottomTabBarSlot = memo(function BottomTabBarSlot<TValue extends string>({
   return renderItemWrapper ? renderItemWrapper(item, button) : button;
 }) as <TValue extends string>(props: BottomTabBarSlotProps<TValue>) => ReactNode;
 
+export type BottomTabBarLoupeProps<TValue extends string> = BottomTabBarProps<TValue> & {
+  /** Enables the Skia SkSL Liquid Glass loupe overlay. Defaults to `true`. */
+  enableLoupe?: boolean;
+  /** Dispatches tab changes immediately instead of waiting a frame / coalescing window. */
+  immediateSwitch?: boolean;
+};
+
 /**
  * Borderless compact bottom tab bar shared by iOS and Android.
- * Rests with a flat neutral capsule pill (`76×44pt`) over a transparent row and activates a
- * GPU-accelerated Skia SkSL Liquid Glass loupe (SDF dome refraction, RGB chromatic dispersion,
- * Fresnel specular rim, and floating shadow) during tab switches and horizontal scrubbing.
+ * Rests with a flat neutral capsule pill (`76×44pt`) over a transparent row and optionally
+ * activates a GPU-accelerated Skia SkSL Liquid Glass loupe during tab switches and scrubbing.
  */
 export function BottomTabBarLoupe<TValue extends string>({
   accessibilityLabel,
   containerRef,
+  enableLoupe = true,
+  immediateSwitch = false,
   interactive = true,
   items,
   navigationPending = false,
@@ -189,7 +197,7 @@ export function BottomTabBarLoupe<TValue extends string>({
   suppressIndicator = false,
   testID,
   value,
-}: BottomTabBarProps<TValue>) {
+}: BottomTabBarLoupeProps<TValue>) {
   const reducedMotion = useLiveReducedMotion();
   const reducedTransparency = useLiveReducedTransparency();
   const { theme } = useUniwind();
@@ -230,7 +238,7 @@ export function BottomTabBarLoupe<TValue extends string>({
     [value, visibleItems],
   );
   const showIndicator = !suppressIndicator && rowWidth > 0 && activeVisibleIndex >= 0;
-  const showLoupeCanvas = showIndicator && !reducedMotion && !reducedTransparency;
+  const showLoupeCanvas = enableLoupe && showIndicator && !reducedMotion && !reducedTransparency;
   const shouldCaptureSnapshot = showLoupeCanvas && interactive;
 
   const pillX = useSharedValue(0);
@@ -467,18 +475,19 @@ export function BottomTabBarLoupe<TValue extends string>({
           );
           pillX.set(reducedMotion ? targetX : withSpring(targetX, PILL_SLIDE_SPRING));
           navCoordinator.setLastAnimatedIndex(nextIndex);
-          if (interactive && !reducedMotion && !suppressIndicator) {
+          if (showLoupeCanvas && interactive) {
             triggerTapLoupe(direction);
           }
         }
       }
       commitTabChange(nextValue, {
-        immediate: !isTabSwitch || reducedMotion,
+        immediate: immediateSwitch || !isTabSwitch || reducedMotion,
         isTabSwitch,
       });
     },
     [
       commitTabChange,
+      immediateSwitch,
       interactive,
       isRTL,
       navCoordinator,
@@ -486,8 +495,8 @@ export function BottomTabBarLoupe<TValue extends string>({
       pillX,
       reducedMotion,
       rowWidth,
+      showLoupeCanvas,
       slotCount,
-      suppressIndicator,
       triggerTapLoupe,
       visibleItems,
     ],
@@ -510,9 +519,11 @@ export function BottomTabBarLoupe<TValue extends string>({
 
   const finishScrub = useCallback(
     (commit: boolean, logicalIndex: number) => {
-      velocityStretch.set(reducedMotion ? 0 : withSpring(0, LOUPE_SCRUB_SPRING));
-      velocityX.set(reducedMotion ? 0 : withSpring(0, LOUPE_SCRUB_SPRING));
-      lensProgress.set(reducedMotion ? 0 : withTiming(0, LOUPE_SETTLE_TIMING));
+      if (showLoupeCanvas) {
+        velocityStretch.set(reducedMotion ? 0 : withSpring(0, LOUPE_SCRUB_SPRING));
+        velocityX.set(reducedMotion ? 0 : withSpring(0, LOUPE_SCRUB_SPRING));
+        lensProgress.set(reducedMotion ? 0 : withTiming(0, LOUPE_SETTLE_TIMING));
+      }
 
       const committedValue = navCoordinator.getValue();
       const targetItem = commit && logicalIndex >= 0 ? visibleItems[logicalIndex] : undefined;
@@ -531,7 +542,7 @@ export function BottomTabBarLoupe<TValue extends string>({
 
       if (shouldNavigate) {
         commitTabChange(targetValue, {
-          immediate: reducedMotion,
+          immediate: immediateSwitch || reducedMotion,
           isTabSwitch: true,
           skipCoalesce: true,
         });
@@ -539,6 +550,7 @@ export function BottomTabBarLoupe<TValue extends string>({
     },
     [
       commitTabChange,
+      immediateSwitch,
       isRTL,
       lensProgress,
       navCoordinator,
@@ -546,6 +558,7 @@ export function BottomTabBarLoupe<TValue extends string>({
       pillX,
       reducedMotion,
       rowWidth,
+      showLoupeCanvas,
       slotCount,
       velocityStretch,
       velocityX,
@@ -564,7 +577,9 @@ export function BottomTabBarLoupe<TValue extends string>({
         .onStart((event) => {
           'worklet';
           scrubActive.set(true);
-          lensProgress.set(withSpring(1, LOUPE_SCRUB_SPRING));
+          if (showLoupeCanvas) {
+            lensProgress.set(withSpring(1, LOUPE_SCRUB_SPRING));
+          }
           const sw = rowWidth / slotCount;
           const visualSlot = Math.min(slotCount - 1, Math.max(0, Math.floor(event.x / sw)));
           const logicalIndex = isRTL ? slotCount - 1 - visualSlot : visualSlot;
@@ -585,8 +600,10 @@ export function BottomTabBarLoupe<TValue extends string>({
                 ? maxX + (rawX - maxX) * 0.28
                 : rawX;
           pillX.set(clampedX);
-          velocityX.set(event.velocityX);
-          velocityStretch.set(Math.min(0.05, Math.abs(event.velocityX) / 7000));
+          if (showLoupeCanvas) {
+            velocityX.set(event.velocityX);
+            velocityStretch.set(Math.min(0.05, Math.abs(event.velocityX) / 7000));
+          }
 
           const visualSlot = Math.min(slotCount - 1, Math.max(0, Math.floor(event.x / sw)));
           const logicalIndex = isRTL ? slotCount - 1 - visualSlot : visualSlot;
@@ -622,6 +639,7 @@ export function BottomTabBarLoupe<TValue extends string>({
       rowWidth,
       scrubActive,
       scrubLastSlot,
+      showLoupeCanvas,
       slotCount,
       suppressIndicator,
       velocityStretch,

@@ -14,6 +14,7 @@ import {
   parseChatRoute,
   useStartNewChat,
 } from '@/frontend/appShell/navigation/chat';
+import { useOverlayDrawerOpen } from '@/frontend/appShell/sidebar';
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { CloudMark } from '@/frontend/components/CloudMark';
 import { usePersistCache } from '@/frontend/data';
@@ -84,6 +85,7 @@ export function MainHeaderAgentLabel({
 }) {
   const { t } = useTranslation();
   const isFocused = useIsFocused();
+  const isDrawerOpen = useOverlayDrawerOpen();
   const recordGuideAction = useRecordGuideAction();
   const handlePress = onPress
     ? () => {
@@ -98,7 +100,7 @@ export function MainHeaderAgentLabel({
         avatar={
           <AgentAvatar
             accessibilityLabel={label}
-            animated={isFocused}
+            animated={isFocused && !isDrawerOpen && agentActivity !== 'idle'}
             avatar={agent.avatar}
             badge={agent.isCloud ? <CloudMark /> : undefined}
             cherryState={agentActivity}

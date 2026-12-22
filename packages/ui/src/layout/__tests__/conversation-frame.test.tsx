@@ -9,8 +9,8 @@ jest.mock('../../components/progressive-blur', () => {
   const React = jest.requireActual('react');
   return {
     ProgressiveBlur: {
-      Scope: ({ children }: { children?: ReactNode }) =>
-        React.createElement('ProgressiveBlurScope', null, children),
+      Scope: ({ children, ...props }: Record<string, unknown> & { children?: ReactNode }) =>
+        React.createElement('ProgressiveBlurScope', props, children),
       Target: ({ children, ...props }: Record<string, unknown> & { children?: ReactNode }) =>
         React.createElement('ProgressiveBlurTarget', props, children),
     },
@@ -150,5 +150,21 @@ describe('ConversationFrame', () => {
       style: { paddingLeft: 18, paddingRight: 12 },
     });
     expect(columns[1]!.props.style).not.toHaveProperty('maxWidth');
+  });
+
+  test('forwards backdropEnabled=false to ProgressiveBlur.Scope when covered', () => {
+    act(() => {
+      renderer = create(
+        <ConversationFrame backdropEnabled={false} renderHeader={() => <Text>Header</Text>}>
+          <ConversationFrame.Content>
+            <Text>Body</Text>
+          </ConversationFrame.Content>
+        </ConversationFrame>,
+      );
+    });
+
+    expect(renderer!.root.findByType('ProgressiveBlurScope' as never).props).toMatchObject({
+      enabled: false,
+    });
   });
 });

@@ -1,7 +1,7 @@
 import { useDrawerStatus } from 'expo-router/drawer';
-import { createContext, type PropsWithChildren, use } from 'react';
+import { createContext, type PropsWithChildren, use, useDeferredValue } from 'react';
 
-import { useSidebarColumn } from '../SidebarColumn';
+import { useOptionalSidebarColumn, useSidebarColumn } from '../SidebarColumn';
 
 /**
  * Where the sidebar stands relative to the content. A permanent drawer still reports `closed`
@@ -10,11 +10,23 @@ import { useSidebarColumn } from '../SidebarColumn';
  */
 export type SidebarPresence = 'persistent' | 'open' | 'closed';
 
+const OverlayImmediatePresence = createContext<'open' | 'closed'>('closed');
 const OverlayPresence = createContext<'open' | 'closed'>('closed');
 
 export function OverlaySidebarPresenceProvider({ children }: PropsWithChildren) {
   const status = useDrawerStatus();
-  return <OverlayPresence value={status}>{children}</OverlayPresence>;
+  const deferredStatus = useDeferredValue(status);
+  return (
+    <OverlayImmediatePresence value={status}>
+      <OverlayPresence value={deferredStatus}>{children}</OverlayPresence>
+    </OverlayImmediatePresence>
+  );
+}
+
+export function useOverlayDrawerOpen(): boolean {
+  const sidebar = useOptionalSidebarColumn();
+  const immediateStatus = use(OverlayImmediatePresence);
+  return Boolean(sidebar?.column.kind === 'overlay' && immediateStatus === 'open');
 }
 
 export function useSidebarPresence(): SidebarPresence {

@@ -14,23 +14,32 @@ const LiquidOverlayBackdropContext = createContext<string | undefined>(undefined
  * `ChatTranscript`) can notify the enclosing iOS host to re-scan for a newly mounted `UIScrollView`.
  */
 const LiquidScopeBackdropContext = createContext<string | undefined>(undefined);
+const LiquidBackdropEnabledContext = createContext(true);
 
 export type LiquidBackdropScopeProps = PropsWithChildren<{
   /** Optional explicit identifier; defaults to a stable React `useId()`. */
   backdropId?: string;
+  /** Disables native backdrop recording and sampling while covered (e.g. under an open drawer). */
+  enabled?: boolean;
 }>;
 
 /**
  * Shares a single native backdrop identifier across a scrolling `ProgressiveBlur.Target` and
  * sibling `ProgressiveBlur`, `ProgressiveBlur.EdgeContainer`, and Android `Surface` overlays.
  */
-export function LiquidBackdropScope({ backdropId, children }: LiquidBackdropScopeProps) {
+export function LiquidBackdropScope({
+  backdropId,
+  children,
+  enabled = true,
+}: LiquidBackdropScopeProps) {
   const generatedId = useId();
   const resolvedId = backdropId ?? generatedId;
   return (
-    <LiquidScopeBackdropContext value={resolvedId}>
-      <LiquidOverlayBackdropContext value={resolvedId}>{children}</LiquidOverlayBackdropContext>
-    </LiquidScopeBackdropContext>
+    <LiquidBackdropEnabledContext value={enabled}>
+      <LiquidScopeBackdropContext value={resolvedId}>
+        <LiquidOverlayBackdropContext value={resolvedId}>{children}</LiquidOverlayBackdropContext>
+      </LiquidScopeBackdropContext>
+    </LiquidBackdropEnabledContext>
   );
 }
 
@@ -40,6 +49,11 @@ export function LiquidBackdropScope({ backdropId, children }: LiquidBackdropScop
  */
 export function LiquidBackdropTargetBoundary({ children }: PropsWithChildren) {
   return <LiquidOverlayBackdropContext value={undefined}>{children}</LiquidOverlayBackdropContext>;
+}
+
+/** Returns whether the enclosing `ProgressiveBlur.Scope` has native backdrop effects enabled. */
+export function useLiquidBackdropEnabled(): boolean {
+  return use(LiquidBackdropEnabledContext);
 }
 
 /** Returns the enclosing overlay backdrop ID (undefined inside `ProgressiveBlur.Target`). */
