@@ -986,6 +986,92 @@ describe('Pi model resolver', () => {
     },
   );
 
+  test.each([
+    [
+      'google-generative-ai',
+      'google',
+      'https://generativelanguage.googleapis.com/v1beta',
+      'gemini-helium',
+    ],
+    [
+      'google-generative-ai',
+      'google',
+      'https://generativelanguage.googleapis.com/v1beta',
+      'gemini-pro-latest',
+    ],
+    [
+      'google-vertex',
+      'google-vertex',
+      'https://aiplatform.googleapis.com/v1/projects/p/locations/global',
+      'gemini-helium',
+    ],
+    [
+      'google-vertex',
+      'google-vertex',
+      'https://aiplatform.googleapis.com/v1/projects/p/locations/global',
+      'gemini-pro-latest',
+    ],
+  ] as const)(
+    'forwards catalog Gemini compat flags for %s %s (%s)',
+    async (api, adapterFamily, baseUrl, modelId) => {
+      const endpoint = ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
+      mockGetProviderById.mockResolvedValue({
+        ...makeProvider(endpoint, baseUrl, adapterFamily),
+        ...(api === 'google-vertex' ? { authType: 'iam-gcp' as const } : {}),
+      });
+      mockGetModelById.mockResolvedValue(makeModel(endpoint, { apiModelId: modelId }));
+      if (api === 'google-vertex') {
+        mockGetAuthConfig.mockResolvedValue({
+          type: 'iam-gcp',
+          project: 'p',
+          location: 'global',
+          credentials: {
+            client_email: 'svc@example.com',
+            private_key: '-----BEGIN PRIVATE KEY-----\nYWJjZA==\n-----END PRIVATE KEY-----',
+          },
+        });
+      }
+      const targetResolver =
+        api === 'google-vertex'
+          ? createPiModelResolver(undefined, {
+              getAccessToken: jest.fn().mockResolvedValue('vertex-token'),
+            })
+          : resolver;
+      const resolved = await resolve(targetResolver);
+      expect(resolved.model.compat).toMatchObject({
+        thinkingConfig: 'level',
+        requiresToolCallId: true,
+        supportsStrictMode: true,
+      });
+    },
+  );
+
+  test.each(['claude-opus-5-6', 'claude-sonnet-5-6'])(
+    'inherits official cache and tool compat flags for %s',
+    async (modelId) => {
+      const endpoint = ENDPOINT_TYPE.ANTHROPIC_MESSAGES;
+      mockGetProviderById.mockResolvedValue(
+        makeProvider(endpoint, 'https://api.anthropic.com', 'anthropic'),
+      );
+      mockGetModelById.mockResolvedValue(makeModel(endpoint, { apiModelId: modelId }));
+      const resolved = await resolve(resolver);
+      expect(resolved.model.compat).toMatchObject({
+        supportsMidConvoSystemMessages: true,
+        supportsMidConvoToolChanges: true,
+      });
+    },
+  );
+
+  test('no longer inherits removed gpt-5 grammar-tool compat from api.openai.com', async () => {
+    const endpoint = ENDPOINT_TYPE.OPENAI_RESPONSES;
+    mockGetProviderById.mockResolvedValue(
+      makeProvider(endpoint, 'https://api.openai.com', 'openai'),
+    );
+    mockGetModelById.mockResolvedValue(makeModel(endpoint, { apiModelId: 'gpt-5' }));
+    const resolved = await resolve(resolver);
+    expect(resolved.model.compat).not.toHaveProperty('supportsOpenAIGrammarTools');
+  });
+
   test('translates with the OpenAI OAuth account and Codex transport when no API key exists', async () => {
     const oauthModel = Object.values(OPENAI_CODEX_MODELS)[0];
     jest.spyOn(piOAuthModels, 'resolveOAuthPiModel').mockResolvedValueOnce(oauthModel);
@@ -1802,7 +1888,7 @@ describe('Pi model resolver', () => {
     [
       ENDPOINT_TYPE.OPENAI_RESPONSES,
       'api.openai.com',
-      'gpt-5',
+      'gpt-5.1',
       { supportsOpenAIGrammarTools: true, supportsDeveloperRole: false },
     ],
     [ENDPOINT_TYPE.OPENAI_RESPONSES, 'api.x.ai', 'grok-4.7', { supportsLongCacheRetention: false }],

@@ -19,6 +19,7 @@ import android.view.animation.DecelerateInterpolator
 import androidx.annotation.RequiresApi
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.views.ExpoView
+import kotlin.math.abs
 import kotlin.math.ceil
 
 /**
@@ -70,6 +71,7 @@ class LiquidGlassSurfaceView(
 
   private val myLoc = IntArray(2)
   private val hostLoc = IntArray(2)
+  private val relOffset = FloatArray(2)
   private val visibleRect = Rect()
   private val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
   private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -301,6 +303,7 @@ class LiquidGlassSurfaceView(
 
   override fun isConsumerVisibleOnScreen(): Boolean {
     if (!effectEnabled || !isAttachedToWindow || !isShown || width <= 0 || height <= 0) return false
+    if (!LiquidBackdropRegistry.hasVisibleAlpha(this)) return false
     return getGlobalVisibleRect(visibleRect) && !visibleRect.isEmpty
   }
 
@@ -455,16 +458,17 @@ class LiquidGlassSurfaceView(
       effectsDirty = false
     }
 
-    getLocationOnScreen(myLoc)
-    host.getLocationOnScreen(hostLoc)
-    val dx = (myLoc[0] - hostLoc[0]).toFloat()
-    val dy = (myLoc[1] - hostLoc[1]).toFloat()
+    LiquidBackdropRegistry.computeRelativeOffset(this, host, relOffset, myLoc, hostLoc)
+    val dx = relOffset[0]
+    val dy = relOffset[1]
     val gen = host.backdropGeneration
 
     if (
       gen != lastRecordedGen ||
-      dx != lastDx ||
-      dy != lastDy ||
+      lastDx.isNaN() ||
+      lastDy.isNaN() ||
+      abs(dx - lastDx) > 0.5f ||
+      abs(dy - lastDy) > 0.5f ||
       w != lastW ||
       h != lastH ||
       sampleScale != lastScale ||
@@ -523,16 +527,17 @@ class LiquidGlassSurfaceView(
       effectsDirty = false
     }
 
-    getLocationOnScreen(myLoc)
-    host.getLocationOnScreen(hostLoc)
-    val dx = (myLoc[0] - hostLoc[0]).toFloat()
-    val dy = (myLoc[1] - hostLoc[1]).toFloat()
+    LiquidBackdropRegistry.computeRelativeOffset(this, host, relOffset, myLoc, hostLoc)
+    val dx = relOffset[0]
+    val dy = relOffset[1]
     val gen = host.backdropGeneration
 
     if (
       gen != lastRecordedGen ||
-      dx != lastDx ||
-      dy != lastDy ||
+      lastDx.isNaN() ||
+      lastDy.isNaN() ||
+      abs(dx - lastDx) > 0.5f ||
+      abs(dy - lastDy) > 0.5f ||
       w != lastW ||
       h != lastH ||
       sampleScale != lastScale ||

@@ -180,6 +180,71 @@ internal object LiquidBackdropRegistry {
     return hit
   }
 
+  fun hasVisibleAlpha(view: View): Boolean {
+    var current: View? = view
+    while (current != null) {
+      if (current.alpha <= 0.01f) return false
+      current = current.parent as? View
+    }
+    return true
+  }
+
+  /**
+   * Computes `(consumer - host)` translation using the lowest common [View] ancestor so
+   * translating a shared parent (such as an overlay drawer slide) keeps the cached offset exact
+   * and invariant without re-recording GPU blur / glass textures every frame.
+   */
+  fun computeRelativeOffset(
+    consumer: View,
+    host: View,
+    out: FloatArray,
+    myLoc: IntArray,
+    hostLoc: IntArray,
+  ) {
+    val hostAncestors = ArrayList<View>(12)
+    var cur: View? = host
+    while (cur != null) {
+      hostAncestors.add(cur)
+      cur = cur.parent as? View
+    }
+
+    var common: View? = null
+    var cx = 0f
+    var cy = 0f
+    cur = consumer
+    while (cur != null) {
+      if (hostAncestors.contains(cur)) {
+        common = cur
+        break
+      }
+      val parent = cur.parent as? View
+      cx += cur.x - (parent?.scrollX ?: 0)
+      cy += cur.y - (parent?.scrollY ?: 0)
+      cur = parent
+    }
+
+    if (common != null) {
+      var hx = 0f
+      var hy = 0f
+      cur = host
+      while (cur != null && cur !== common) {
+        val parent = cur.parent as? View
+        hx += cur.x - (parent?.scrollX ?: 0)
+        hy += cur.y - (parent?.scrollY ?: 0)
+        cur = parent
+      }
+      out[0] = cx - hx
+      out[1] = cy - hy
+      return
+    }
+
+    // Cross-window Portal/Modal/OverKeyboardView overlays share no ancestor; use screen coordinates.
+    consumer.getLocationOnScreen(myLoc)
+    host.getLocationOnScreen(hostLoc)
+    out[0] = (myLoc[0] - hostLoc[0]).toFloat()
+    out[1] = (myLoc[1] - hostLoc[1]).toFloat()
+  }
+
   private inline fun forEachConsumer(id: String, block: (LiquidBackdropConsumer) -> Unit) {
     val list = consumers[id] ?: return
     val iter = list.iterator()
@@ -313,6 +378,7 @@ class LiquidBackdropHostView(
 
   internal fun isActuallyVisibleOnScreen(): Boolean {
     if (!isAttachedToWindow || !isShown || width <= 0 || height <= 0) return false
+    if (!LiquidBackdropRegistry.hasVisibleAlpha(this)) return false
     return getGlobalVisibleRect(visibleRect) && !visibleRect.isEmpty
   }
 

@@ -366,6 +366,7 @@ export const AgentToolProgressSchema = z.strictObject({
       name: z.string(),
       /** Display name of a tool the app has no translated title for, such as an MCP tool. */
       title: z.string().optional(),
+      subject: z.string().max(255).optional(),
       args: z.string().max(1000),
       status: z.enum(['pending', 'running', 'ok', 'error', 'interrupted']),
     }),
