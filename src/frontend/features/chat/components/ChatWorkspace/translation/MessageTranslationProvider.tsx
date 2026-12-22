@@ -14,7 +14,7 @@ import type { ConversationMessage } from '@/frontend/appShell/conversation';
 import type { MessageListItem } from '@/frontend/components/Message';
 import { useApiClient, useBackendModule } from '@/frontend/data';
 
-import { type ChatMessageRowState, useChatMessageRow } from '../context/ChatMessageRowContext';
+import { useChatMessageRow } from '../context/ChatMessageRowContext';
 import {
   localMessageTranslationPersistence,
   remoteMessageTranslationPersistence,
@@ -67,31 +67,18 @@ function SessionTranslationProvider({
 }
 
 /** Both the toolbar action and its content subscribe to this message alone. */
-export function visibleTranslationSource(
-  message: MessageListItem,
-  row?: Pick<ChatMessageRowState, 'completeness' | 'messageState'>,
-) {
-  if (row?.completeness === 'partial' || (row?.messageState && row.messageState !== 'success'))
-    return;
-  return messageTranslationSource(message);
-}
-
-const noRevision = () => 0;
-const subscribeNothing = () => unsubscribeNothing;
-
-export function useTranslationWindow() {
-  const store = useMessageTranslationStore();
-  const revision = useSyncExternalStore(
-    store?.subscribeWindow ?? subscribeNothing,
-    store?.getRevision ?? noRevision,
-  );
-  return useMemo(() => ({ store, revision }), [store, revision]);
-}
-
 export function useMessageTranslation(message: MessageListItem) {
   const store = useMessageTranslationStore();
   const row = useChatMessageRow(message.id);
-  const source = store ? visibleTranslationSource(message, row) : undefined;
+  const source = useMemo(
+    () =>
+      !store ||
+      row.completeness === 'partial' ||
+      (row.messageState && row.messageState !== 'success')
+        ? undefined
+        : messageTranslationSource(message),
+    [message, row.completeness, row.messageState, store],
+  );
   const subscribe = useCallback(
     (listener: () => void) =>
       store && source ? store.subscribe(source.messageId, listener) : unsubscribeNothing,

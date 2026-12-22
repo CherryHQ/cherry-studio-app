@@ -29,7 +29,8 @@ function changeSet(
       old.role === row.role &&
       old.pending === row.pending &&
       old.details === row.details &&
-      old.footer === row.footer
+      old.footer === row.footer &&
+      deepEqual(old.toolbar, row.toolbar)
     )
       continue;
     // Streaming often changes only the tail. Edits, retries and replaced drafts need full text.

@@ -20,8 +20,8 @@ import {
   UserMessage,
   useMessageListDisclosureToggle,
 } from '@/frontend/components/Message';
+import { messageQuoteFields } from '@/frontend/components/Message/body';
 import { getScheduledRunReportOnlyPart } from '@/shared/data/types/scheduledRunReport';
-import { readCherryMeta } from '@/shared/data/types/uiParts';
 
 import { MessageQuoteHighlight } from '../../../quotes/MessageQuoteHighlight';
 import { MessageQuotePreview } from '../../../quotes/MessageQuotePreview';
@@ -57,17 +57,15 @@ type ChatMessageProps = {
   renderUsage?: (message: MessageListItem) => ReactNode;
 };
 
-function AssistantMessageHeader({
-  message,
+export const AssistantMessageHeader = memo(function AssistantMessageHeader({
+  model,
   presentation,
 }: {
-  message: MessageListItem;
+  model: MessageListItem['model'];
   presentation: AssistantMessagePresentation;
 }) {
   const { t } = useTranslation();
   const isSelecting = useIsChatShareSelecting();
-  // Several answers name their models on their own cards instead.
-  const model = message.branch ? undefined : message.model;
 
   return (
     <MessageAuthor
@@ -99,7 +97,7 @@ function AssistantMessageHeader({
       }
     />
   );
-}
+});
 
 /**
  * An answer with its header and actions. Grouped answers use the preferred presentation;
@@ -125,7 +123,12 @@ function AssistantChatMessage({
   const { selectBranch } = useAssistantMessageActions();
   const isSelecting = useIsChatShareSelecting();
   const isGrouped = Boolean(message.branch && selectBranch && !isSelecting);
-  const header = <AssistantMessageHeader message={message} presentation={presentation} />;
+  const header = (
+    <AssistantMessageHeader
+      model={message.branch ? undefined : message.model}
+      presentation={presentation}
+    />
+  );
   const extras = (
     <>
       {attachments ? (
@@ -270,10 +273,7 @@ export const ChatMessage = memo(function ChatMessage({
 }: ChatMessageProps) {
   const { t } = useTranslation();
   const isSelecting = useIsChatShareSelecting();
-  const quotePart = message.data.parts?.find(
-    (part) => part.type === 'text' && readCherryMeta(part)?.quotes,
-  );
-  const quoteFields = quotePart?.type === 'text' ? readCherryMeta(quotePart) : undefined;
+  const quoteFields = messageQuoteFields(message);
   const scheduledRunReport = getScheduledRunReportOnlyPart(message.role, message.data.parts);
   const createdAt = shouldShowTimestamp ? formatMessageCreatedAt(message.createdAt) : undefined;
   if (scheduledRunReport) {

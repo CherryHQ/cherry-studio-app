@@ -8,6 +8,7 @@ export { parseTranscriptEvent } from './protocol';
 export type {
   TranscriptAppearance,
   TranscriptRow,
+  TranscriptToolbar,
   TranscriptAction,
   TranscriptLabels,
 } from './protocol';

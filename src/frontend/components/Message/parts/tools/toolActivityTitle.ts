@@ -1,5 +1,7 @@
 import type { useTranslation } from 'react-i18next';
 
+import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
+
 import {
   getBuiltInToolLookupName,
   getToolName,
@@ -7,6 +9,17 @@ import {
   isSubagentToolPart,
   type ToolMessagePart,
 } from './toolPartState';
+
+export function nestedToolActivity(
+  tool: ToolMessagePart | undefined,
+  t: ReturnType<typeof useTranslation>['t'],
+) {
+  if (!tool || tool.state === 'input-streaming') return;
+  const call = tool.progress?.calls.findLast((call) => call.status === 'running');
+  if (!call) return;
+  const key = getBuiltInToolTitleKey(call.name);
+  return { name: call.name, title: key ? t(key) : (call.title ?? call.name) };
+}
 
 const PROJECT_CONFIG_FILES = new Set([
   'package.json',

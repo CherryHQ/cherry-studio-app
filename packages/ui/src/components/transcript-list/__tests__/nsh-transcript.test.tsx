@@ -31,6 +31,7 @@ const originalState = AppState.currentState;
 const ref = createRef<NshTranscriptHandle>();
 const onReady = jest.fn();
 const onAction = jest.fn();
+const onToolbarPress = jest.fn();
 const onPosition = jest.fn();
 const onVisibleContent = jest.fn();
 const onLoadOlder = jest.fn();
@@ -46,9 +47,10 @@ function show(...rows: TranscriptRow[]) {
       rows={rows}
       renderInlineRow={(index) => rows[index].id}
       labels={appearance.labels}
-      autoCollapse
-      busy={false}
-      assistant={appearance.assistant}
+      renderHeader={(index) => 'Header ' + rows[index].id}
+      renderTranslation={(index) => 'Translation ' + rows[index].id}
+      renderToolbar={() => null}
+      onToolbarPress={onToolbarPress}
       showDetails={appearance.showDetails}
       scrollToBottom={appearance.scrollToBottom}
       scrollProgress={progress}
@@ -111,12 +113,12 @@ test('coalesces updates and only accepts events for the latest window', () => {
   emit({ kind: 'applied', sequence: 1 });
   expect(onReady).toHaveBeenCalledTimes(1);
   show(question);
-  emit({ kind: 'copy', id: 'a' });
-  emit({ kind: 'retry', id: 'removed' });
-  emit({ kind: 'copy', id: 'q' });
+  emit({ kind: 'details', id: 'a' });
+  emit({ kind: 'details', id: 'removed' });
+  emit({ kind: 'details', id: 'q' });
   emit({ kind: 'visible', images: ['q', 'a'], reasoning: ['a'] });
   expect(onVisibleContent).toHaveBeenCalledWith({ images: ['q'], reasoning: [] });
-  expect(onAction.mock.calls).toEqual([[{ kind: 'copy', id: 'q' }]]);
+  expect(onAction.mock.calls).toEqual([[{ kind: 'details', id: 'q' }]]);
   emit({ kind: 'position', id: 'a', offset: 50, progress: 0.2 });
   emit({ kind: 'position', id: 'q', offset: 50, progress: 0.3 });
   expect(onPosition.mock.calls).toEqual([['q', 50]]);
@@ -131,21 +133,48 @@ test('mounts only requested interactive rows and keeps their identity across his
   show(question, first, second);
   const children = () => renderer!.root.findAllByType('MessageView' as never);
   expect(children()).toHaveLength(0);
-  emit({ kind: 'inline', ids: ['a', 'unknown', 'q', 'a'] });
+  emit({ kind: 'mounted', ids: ['a', 'unknown', 'q', 'a'] });
   const original = children()[0];
-  expect(children().map((child) => child.props.messageId)).toEqual(['a']);
+  expect(children().map((child) => child.props.messageId)).toEqual(['row:a']);
   expect(original.props.children.props.children).toBe('a');
-  emit({ kind: 'inline', ids: ['a', 2] });
+  emit({ kind: 'mounted', ids: ['a', 2] });
   expect(children()).toEqual([original]);
-  emit({ kind: 'inline', ids: ['a', 'b'] });
+  emit({ kind: 'mounted', ids: ['a', 'b'] });
   show({ ...question, id: 'older' }, question, { ...first, pending: false }, second);
   expect(children()[0]).toBe(original);
   expect(children().map((child) => child.props.children.props.children)).toEqual(['a', 'b']);
   show(question, answer('ordinary'), second);
-  emit({ kind: 'inline', ids: ['a', 'b'] });
-  expect(children().map((child) => child.props.messageId)).toEqual(['b']);
-  emit({ kind: 'inline', ids: [] });
+  emit({ kind: 'mounted', ids: ['a', 'b'] });
+  expect(children().map((child) => child.props.messageId)).toEqual(['header:a', 'row:b']);
+  emit({ kind: 'mounted', ids: [] });
   expect(children()).toHaveLength(0);
+});
+
+test('binds the header and visible translation separately, and drops late toolbar presses', () => {
+  const row = {
+    ...answer('Answer', false),
+    toolbar: { buttons: [{ id: 'copy', icon: 'copy' as const, label: 'Copy' }], translation: true },
+  };
+  show(row);
+  const press = () => emit({ kind: 'toolbar', id: 'a', value: 'copy' });
+  press();
+  expect(onToolbarPress).not.toHaveBeenCalled();
+  emit({ kind: 'mounted', ids: ['a'] });
+  const slots = () =>
+    renderer!.root.findAllByType('MessageView' as never).map((child) => child.props.messageId);
+  expect(slots()).toEqual(['header:a', 'translation:a']);
+  press();
+  expect(onToolbarPress).toHaveBeenCalledWith('a', 'copy');
+  show(answer('stream'));
+  expect(slots()).toEqual(['header:a']);
+  press();
+  show({ ...row, meta: { inline: true } });
+  expect(slots()).toEqual(['row:a']);
+  press();
+  show(row);
+  emit({ kind: 'mounted', ids: [] });
+  press();
+  expect(onToolbarPress).toHaveBeenCalledTimes(1);
 });
 
 test('does not time out in the background and retires a silent view once after resuming', async () => {
@@ -158,7 +187,7 @@ test('does not time out in the background and retires a silent view once after r
   expect(onFailure).toHaveBeenCalledTimes(1);
   act(() => view().onFailure());
   emit({ kind: 'applied', sequence: 1 });
-  emit({ kind: 'copy', id: 'q' });
+  emit({ kind: 'details', id: 'q' });
   expect(onFailure).toHaveBeenCalledTimes(1);
   expect(onReady).not.toHaveBeenCalled();
   expect(onAction).not.toHaveBeenCalled();
@@ -181,7 +210,7 @@ test('settles jumps when a chat unmounts and ignores late events from its native
   expect(await handle.scrollToMessage('q')).toBe(false);
   act(() => {
     onTranscript(event({ kind: 'position', id: 'q', progress: 0, offset: 0 }));
-    onTranscript(event({ kind: 'copy', id: 'q' }));
+    onTranscript(event({ kind: 'details', id: 'q' }));
     fail();
   });
   expect(onPosition).not.toHaveBeenCalled();

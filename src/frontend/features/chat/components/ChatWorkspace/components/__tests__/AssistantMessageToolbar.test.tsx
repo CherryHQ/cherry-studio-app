@@ -25,7 +25,7 @@ import { ChatMessageRowProvider } from '../../context/ChatMessageRowContext';
 import { copyAssistantMessageText } from '../../utils/copyAssistantMessageText';
 import * as speechAssistantModule from '../../utils/speechAssistantMessageText';
 import { AssistantMessageToolbar } from '../AssistantMessageToolbar';
-import { ChatNshActions } from '../ChatNshActions';
+import { ChatNshActions, type BindToolbar } from '../ChatNshActions';
 import { UserMessageToolbar } from '../UserMessageToolbar';
 
 jest.mock('@cherrystudio/ui/motion', () => ({
@@ -719,24 +719,42 @@ describe('AssistantMessageToolbar', () => {
     ).find((item) => item.id === id);
   }
 
-  test('the native reader menu shares speech, sharing and destructive confirmation with the standard toolbar', async () => {
-    const close = jest.fn();
-    renderToolbar(
-      { ...createMessage('success', 'Answer'), turnId: 'turn-1' },
-      true,
-      undefined,
-      close,
-    );
-    expect(renderer!.root.findAllByProps({ testID: 'assistant-message-copy' })).toHaveLength(0);
-    expect(renderer!.root.findAllByProps({ testID: 'assistant-message-retry' })).toHaveLength(0);
-    act(() =>
-      renderer!.root.findByProps({ testID: 'assistant-message-read-aloud' }).props.onPress(),
-    );
+  function nativeToolbar(message: MessageListItem, retryable = true) {
+    let binding: Parameters<BindToolbar>[1];
+    renderToolbar(message, retryable, undefined, (_id, next) => {
+      binding = next;
+    });
+    return {
+      read: () => binding!.toolbar,
+      press: (id: string) => act(() => binding!.press(id)),
+      choose: (label: string) => act(() => renderer!.root.findByProps({ label }).props.onPress()),
+    };
+  }
+
+  test('native toolbar shares pinned order, speech, sharing and destructive confirmation', async () => {
+    const actions = nativeToolbar({ ...createMessage('success', 'Answer'), turnId: 'turn-1' });
+    expect(actions.read().buttons.map((button) => button.id)).toEqual([
+      'copy',
+      'readAloud',
+      'retry',
+      'answerWith',
+      'fork',
+      'more',
+    ]);
+    expect(actions.read().buttons.every((button) => !('onPress' in button))).toBe(true);
+    actions.press('readAloud');
     expect(mockToggleSpeech).toHaveBeenCalledTimes(1);
-    act(() => renderer!.root.findByProps({ testID: 'assistant-message-share' }).props.onPress());
+    actions.press('share');
+    actions.press('delete');
+    expect(mockShare).not.toHaveBeenCalled();
+    expect(mockAlertConfirm).not.toHaveBeenCalled();
+    actions.press('more');
+    expect(renderer!.root.findAllByProps({ label: 'common.copy' })).toHaveLength(0);
+    expect(renderer!.root.findByProps({ label: 'chat.messageActions.manage' })).toBeTruthy();
+    actions.choose('chat.messageActions.share');
     expect(mockShare).toHaveBeenCalledWith('assistant-1', undefined);
-    act(() => renderer!.root.findByProps({ destructive: true }).props.onPress());
-    expect(close).toHaveBeenCalledTimes(3);
+    actions.press('more');
+    actions.choose('common.delete');
     expect(mockDeleteTurn).not.toHaveBeenCalled();
     await act(async () => {
       mockAlertConfirm.mock.lastCall![0].onConfirm();
@@ -745,41 +763,70 @@ describe('AssistantMessageToolbar', () => {
     expect(mockDeleteTurn).toHaveBeenCalledWith({ sessionId: 'session-1', turnId: 'turn-1' });
   });
 
-  test('the native reader opens local usage details only after a press', () => {
-    const close = jest.fn();
+  test('native toolbar respects moved actions, availability and busy state', () => {
+    mockToolbarConfig = {
+      pinned: ['share', 'retry', 'readAloud'],
+      overflow: ['copy', 'answerWith', 'fork', 'edit', 'translate', 'delete'],
+    };
+    mockSpeechPhase = 'preparing';
+    mockIsSessionBusy = true;
+    const actions = nativeToolbar(createMessage('success', 'Answer'));
+    expect(actions.read().buttons.map((button) => button.id)).toEqual([
+      'share',
+      'retry',
+      'readAloud',
+      'more',
+    ]);
+    expect(actions.read().buttons[1].disabled).toBe(true);
+    expect(actions.read().buttons[2]).toMatchObject({
+      icon: 'spinner',
+      busy: true,
+      label: 'voice.speech.stop',
+    });
+    actions.press('retry');
+    expect(mockRetryMessage).not.toHaveBeenCalled();
+    actions.press('more');
+    expect(renderer!.root.findByProps({ label: 'common.copy' })).toBeTruthy();
+    expect(
+      renderer!.root.findByProps({ label: 'chat.messageActions.answerWith' }).props.disabled,
+    ).toBe(true);
+    const noRetry = nativeToolbar(createMessage('success', 'New answer'), false);
+    expect(noRetry.read().buttons.map((button) => button.id)).not.toContain('retry');
+  });
+
+  test('native toolbar opens the local usage details only on demand', () => {
     const message = createMessage('success', 'Answer');
-    renderToolbar(message, true, undefined, close);
+    const actions = nativeToolbar(message);
+    expect(actions.read().usage).toBeDefined();
     expect(renderer!.root.findAllByType('UsageDetail' as never)).toHaveLength(0);
-    act(() => renderer!.root.findByProps({ testID: 'chat-nsh-usage' }).props.onPress());
+    actions.press('usage');
     const panel = renderer!.root.findByType('UsageDetail' as never);
     expect(panel.props.message).toBe(message);
     act(() => panel.props.onClose());
-    expect(close).toHaveBeenCalledTimes(1);
+    expect(renderer!.root.findAllByType('UsageDetail' as never)).toHaveLength(0);
   });
 
-  test('the native reader starts translation through the existing language picker and store', () => {
-    const close = jest.fn();
+  test('native toolbar starts translation with the shared picker and binds visible content', () => {
     const source = { messageId: 'assistant-1' };
     mockMessageTranslation = {
       state: { status: 'idle', visible: false },
       source,
       store: { start: mockTranslationStart, toggle: mockTranslationToggle },
     };
-    renderToolbar(createMessage('success', 'Answer'), true, undefined, close);
-    act(() =>
-      renderer!.root.findByProps({ testID: 'assistant-message-translate' }).props.onPress(),
-    );
-    expect(close).not.toHaveBeenCalled();
+    const actions = nativeToolbar(createMessage('success', 'Answer'));
+    actions.press('more');
+    actions.choose('chat.translation.translate');
     act(() => renderer!.root.findByType('OptionPickerBottomSheet').props.onValueChange('fr-fr'));
     expect(mockTranslationStart).toHaveBeenCalledWith(source, 'fr-fr');
-    expect(close).toHaveBeenCalledTimes(1);
+    mockMessageTranslation.state = { status: 'success', visible: true };
+    expect(nativeToolbar(createMessage('success', 'Answer')).read().translation).toBe(true);
   });
 
   function renderToolbar(
     message: MessageListItem,
     retryable = true,
     allowedModelIds?: UniqueModelId[],
-    onCloseReaderMenu?: () => void,
+    bind?: BindToolbar,
   ) {
     act(() => {
       const messages: ConversationMessage[] = [
@@ -854,8 +901,8 @@ describe('AssistantMessageToolbar', () => {
           messages={messages}
         >
           <ChatMessageRowProvider messages={messages} timestampMessageIds={new Set()}>
-            {onCloseReaderMenu ? (
-              <ChatNshActions message={message} onClose={onCloseReaderMenu} />
+            {bind ? (
+              <ChatNshActions message={message} bind={bind} showUsage />
             ) : (
               <AssistantMessageToolbar message={message} />
             )}

@@ -547,6 +547,7 @@ export {
   NshTranscript,
   isNshTranscriptAvailable,
   type NshTranscriptRow,
+  type NshTranscriptToolbar,
   type NshTranscriptAction,
   type NshTranscriptHandle,
   type NshTranscriptLabels,

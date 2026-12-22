@@ -1,19 +1,13 @@
-import {
-  batch,
-  effect,
-  host,
-  linkedSignal,
-  List,
-  type ListRef,
-  mount,
-  nativeComponent,
-  signal,
-  View,
-} from 'nsh';
+import { batch, effect, host, List, type ListRef, mount, signal, type Signal, View } from 'nsh';
 
-import type { TranscriptEvent, TranscriptPacket, TranscriptRow } from '../protocol';
+import type {
+  TranscriptAppearance,
+  TranscriptEvent,
+  TranscriptPacket,
+  TranscriptRow,
+} from '../protocol';
 import { Icon } from './icons';
-import { type Cell, messageRow, processExpanded } from './messageRow';
+import { type Cell, messageRow, processExpanded, InlineMessage } from './messageRow';
 
 function post(event: TranscriptEvent) {
   host.post('transcript', JSON.stringify(event));
@@ -24,36 +18,20 @@ function sameIds(left: string[], right: string[]) {
 }
 
 const ESTIMATED_ROW_HEIGHT = 180;
-const MessageSlot = nativeComponent<
-  { messageId: string },
-  { sizeChange: { messageId: string; height: number } }
->('cherry.message', {
-  props: ['messageId'],
-  events: ['sizeChange'],
-});
-
-function InlineMessage(props: { cell: Cell; bind: (id: string) => () => void }) {
+function MessageCell(props: {
+  cell: Cell;
+  bind: (id: string) => () => void;
+  theme: Signal<TranscriptAppearance>;
+  onDisclosure: () => void;
+}) {
   effect(() => props.bind(props.cell.id));
-  // The cell is recycled. Keep the last measurement with the message so returning to a
-  // tall card does not collapse it to a placeholder while React remounts its contents.
-  const height = linkedSignal(() => props.cell.inlineHeight ?? ESTIMATED_ROW_HEIGHT);
   return (
-    <MessageSlot
-      testID="nsh-inline-message"
-      class="w-full"
-      style={{ height: height() }}
-      messageId={props.cell.id}
-      onSizeChange={(event) => {
-        if (
-          event.messageId !== props.cell.id ||
-          !Number.isFinite(event.height) ||
-          event.height <= 0
-        )
-          return;
-        props.cell.inlineHeight = event.height;
-        height.set(event.height);
-      }}
-    />
+    <If
+      when={props.cell.row().meta?.inline}
+      else={messageRow(() => props.cell, props.theme, post, props.onDisclosure)}
+    >
+      <InlineMessage cell={props.cell} part="row" estimate={ESTIMATED_ROW_HEIGHT} />
+    </If>
   );
 }
 
@@ -80,21 +58,21 @@ function App() {
   // A jump can recycle many cells at once. Send their final bindings together so React
   // never mounts intermediate assignments or drops a card that only changed position.
   const mounted = new Set<string>();
-  let inlineScheduled = false;
-  function reportInline() {
-    if (inlineScheduled) return;
-    inlineScheduled = true;
+  let reportScheduled = false;
+  function reportMounted() {
+    if (reportScheduled) return;
+    reportScheduled = true;
     requestAnimationFrame(() => {
-      inlineScheduled = false;
-      post({ kind: 'inline', ids: Array.from(mounted) });
+      reportScheduled = false;
+      post({ kind: 'mounted', ids: Array.from(mounted) });
     });
   }
   function bindMessage(id: string) {
     mounted.add(id);
-    reportInline();
+    reportMounted();
     return () => {
       mounted.delete(id);
-      reportInline();
+      reportMounted();
     };
   }
 
@@ -107,7 +85,7 @@ function App() {
       const cell = byId.get(id);
       const meta = cell?.row().meta;
       if (meta?.files?.some((file) => file.image)) images.push(id);
-      if (cell && meta?.process?.some((step) => step.reasoning) && processExpanded(cell, theme()))
+      if (cell && meta?.process?.some((step) => step.reasoning) && processExpanded(cell))
         reasoning.push(id);
     }
     if (sameIds(images, imageRows) && sameIds(reasoning, reasoningRows)) return;
@@ -164,7 +142,8 @@ function App() {
         if (cell) {
           const previous = cell.row();
           const meta = keepMeta ? previous.meta : row.meta;
-          if (!meta?.inline && previous.meta?.inline) cell.inlineHeight = undefined;
+          if (meta?.inline !== previous.meta?.inline) cell.heights = {};
+          if (!row.toolbar?.translation) delete cell.heights.translation;
           cell.row.set({
             ...row,
             text: append ? previous.text + row.text : row.text,
@@ -174,6 +153,7 @@ function App() {
           if (append || keepMeta) throw new Error('Missing transcript row');
           byId.set(row.id, {
             id: row.id,
+            heights: {},
             row: signal<TranscriptRow>(row),
             expanded: signal<boolean | undefined>(undefined),
           });
@@ -256,12 +236,12 @@ function App() {
         }}
       >
         {(cell) => (
-          <If
-            when={cell().row().meta?.inline}
-            else={messageRow(cell, theme, post, reportVisibleContent)}
-          >
-            <InlineMessage cell={cell()} bind={bindMessage} />
-          </If>
+          <MessageCell
+            cell={cell()}
+            theme={theme}
+            bind={bindMessage}
+            onDisclosure={reportVisibleContent}
+          />
         )}
       </List>
       <If when={reading()}>

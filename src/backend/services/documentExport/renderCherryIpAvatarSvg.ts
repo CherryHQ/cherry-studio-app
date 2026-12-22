@@ -13,7 +13,7 @@ import {
   resolveCherryIpPalette,
 } from '@cherrystudio/cherry-avatar';
 
-import { escapeHtml } from './escapeHtml';
+import { escapeHtml } from './normalizeDocument';
 
 const EXPORT_AVATAR_NUMERIC_SIZE = 28;
 

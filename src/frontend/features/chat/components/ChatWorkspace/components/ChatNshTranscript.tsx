@@ -2,9 +2,10 @@ import {
   MessagePart,
   NshTranscript,
   type NshTranscriptLabels,
+  type NshTranscriptToolbar,
   useToast,
 } from '@cherrystudio/ui/components';
-import { type ComponentProps, useLayoutEffect, useMemo, useState } from 'react';
+import { type ComponentProps, useRef, useLayoutEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ErrorBoundary } from '@/frontend/components/ErrorBoundary';
@@ -21,18 +22,15 @@ import { useSubagents } from '@/frontend/components/Subagent';
 import { usePreference } from '@/frontend/data/hooks';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import { resolveMessageCitations } from '@/frontend/utils/messageCitations';
+import { deepEqual } from '@/shared/utils/deepEqual';
 
 import { useChatMessageRows } from '../context/ChatMessageRowContext';
-import { useNshAvatar } from '../hooks/useNshAvatar';
 import { useNshMessageActions } from '../hooks/useNshMessageActions';
 import { useNshThumbnails } from '../hooks/useNshThumbnails';
-import {
-  useTranslationWindow,
-  visibleTranslationSource,
-} from '../translation/MessageTranslationProvider';
+import { MessageTranslationContent } from '../translation/MessageTranslation';
 import { createNshRowProjector } from '../utils/nshRows';
-import type { AssistantMessagePresentation } from './ChatMessage';
-import { ChatNshActions } from './ChatNshActions';
+import { type AssistantMessagePresentation, AssistantMessageHeader } from './ChatMessage';
+import { ChatNshActions, type BindToolbar } from './ChatNshActions';
 
 type Props = Pick<
   ComponentProps<typeof NshTranscript>,
@@ -50,7 +48,7 @@ type Props = Pick<
   startAtEnd: boolean;
   messages: readonly MessageListItem[];
   renderMessage: MessageRenderer;
-  disclaimerMessageId?: string;
+  showUsage: boolean;
   onFallback: () => void;
 };
 
@@ -80,66 +78,64 @@ function Reader({
   messages,
   assistant,
   renderMessage,
-  disclaimerMessageId,
+  showUsage,
   ...props
 }: Props & { onFailure: () => void }) {
   const { t } = useTranslation();
-  const avatar = useNshAvatar(assistant);
   const [autoCollapse] = usePreference('chat.process.auto_collapse');
   const [anchor] = useState(() => (startAtEnd ? undefined : messageListMemory.read(dataKey)));
-  const project = useMemo(() => createNshRowProjector(t), [t]);
+  const project = useMemo(() => createNshRowProjector(t, autoCollapse), [t, autoCollapse]);
   const subagents = useSubagents();
   const states = useChatMessageRows();
-  const translations = useTranslationWindow();
+  const handlers = useRef(new Map<string, (action: string) => void>());
+  const [toolbars, setToolbars] = useState(() => new Map<string, NshTranscriptToolbar>());
+  const bind: BindToolbar = useCommittedCallback((id, binding) => {
+    if (binding) handlers.current.set(id, binding.press);
+    else handlers.current.delete(id);
+    setToolbars((current) => {
+      if (deepEqual(current.get(id), binding?.toolbar)) return current;
+      const next = new Map(current);
+      if (binding) next.set(id, binding.toolbar);
+      else next.delete(id);
+      return next;
+    });
+  });
   const [visible, setVisible] = useState<{ images: string[]; reasoning: string[] }>({
     images: [],
     reasoning: [],
   });
   const thumbnails = useNshThumbnails(messages, visible.images);
   const previews = useReasoningPreviews(messages, visible.reasoning);
-  const rows = useMemo(
+  const content = useMemo(
     () =>
       messages.map((message) => {
         const state = states?.get(message.id);
-        const source = translations.store && visibleTranslationSource(message, state);
         return project(message, {
-          showDisclaimer: message.id === disclaimerMessageId,
           state,
-          translation: source ? translations.store?.get(source) : undefined,
           subagents,
           thumbnails: visible.images.includes(message.id) ? thumbnails : undefined,
           previews: previews[message.id],
         });
       }),
-    [
-      disclaimerMessageId,
-      messages,
-      project,
-      states,
-      subagents,
-      thumbnails,
-      translations,
-      visible,
-      previews,
-    ],
+    [messages, project, states, subagents, thumbnails, visible, previews],
   );
-  const { onAction, busy, quoteLabel, panel, selected, selectedRow, close } = useNshMessageActions(
+  const rows = useMemo(
+    () =>
+      content.map((row) => {
+        const toolbar = toolbars.get(row.id);
+        return toolbar && !row.meta?.inline && !row.pending ? { ...row, toolbar } : row;
+      }),
+    [content, toolbars],
+  );
+  const { onAction, quoteLabel, panel, selected, selectedRow, close } = useNshMessageActions(
     messages,
     rows,
-    states,
     subagents,
   );
   const labels = useMemo<NshTranscriptLabels>(
     () => ({
       copy: t('common.copy'),
-      retry: t('common.retry'),
-      regenerate: t('chat.messageActions.regenerate'),
-      more: t('common.more'),
       quote: quoteLabel,
-      previous: t('chat.branch.previous'),
-      next: t('chat.branch.next'),
-      previousQuestion: t('chat.branch.previousQuestion'),
-      nextQuestion: t('chat.branch.nextQuestion'),
     }),
     [t, quoteLabel],
   );
@@ -148,10 +144,19 @@ function Reader({
     <>
       <NshTranscript
         {...props}
-        assistant={assistant.name}
-        avatar={avatar}
-        busy={busy}
-        autoCollapse={autoCollapse}
+        renderHeader={(index) => (
+          <AssistantMessageHeader model={messages[index].model} presentation={assistant} />
+        )}
+        renderTranslation={(index) => <MessageTranslationContent message={messages[index]} />}
+        renderToolbar={(index) => (
+          <ChatNshActions
+            key={messages[index].id}
+            message={messages[index]}
+            bind={bind}
+            showUsage={showUsage}
+          />
+        )}
+        onToolbarPress={(id, action) => handlers.current.get(id)?.(action)}
         labels={labels}
         rows={rows}
         renderInlineRow={(index) => (
@@ -199,8 +204,6 @@ function ReaderDetail({
 }) {
   const { t } = useTranslation();
   switch (panel.kind) {
-    case 'more':
-      return <ChatNshActions message={message} onClose={onClose} />;
     case 'sources': {
       const parts = message.data.parts ?? [];
       const citations = resolveMessageCitations(parts, message.data.citationSources);

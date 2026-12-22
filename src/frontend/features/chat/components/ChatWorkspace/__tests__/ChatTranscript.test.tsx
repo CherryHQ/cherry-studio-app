@@ -9,9 +9,7 @@ import type { ChatMessageRowState } from '../context/ChatMessageRowContext';
 let mockHeaderHeight = 0;
 let mockSpeechPlaybackInset = 0;
 let mockIsSelecting = false;
-let mockBusy = false;
 let mockRows: Map<string, ChatMessageRowState>;
-const mockRetry = jest.fn();
 const mockScrollToMessage = jest.fn(async (id: string) => id === 'q');
 const mockOpenFile = jest.fn();
 const mockGet = jest.fn();
@@ -67,7 +65,8 @@ jest.mock('../../../share/chatShareSelection', () => ({
   useIsChatShareSelecting: () => mockIsSelecting,
 }));
 
-jest.mock('../hooks/useNshAvatar', () => ({ useNshAvatar: () => undefined }));
+jest.mock('../components/ChatMessage', () => ({ AssistantMessageHeader: () => null }));
+jest.mock('../translation/MessageTranslation', () => ({ MessageTranslationContent: () => null }));
 jest.mock('../hooks/useNshThumbnails', () => ({ useNshThumbnails: () => ({}) }));
 jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => [true] }));
 jest.mock('@/frontend/data', () => ({
@@ -103,13 +102,9 @@ jest.mock('@/frontend/components/Subagent', () => ({
 jest.mock('../context/AssistantMessageActionsProvider', () => ({
   useAssistantMessageActions: () => ({
     copyAssistantMessage: mockCopy,
-    selectBranch: mockSelectBranch,
-    retryAssistantMessage: mockRetry,
   }),
-  useMessageActionsBusy: () => mockBusy,
 }));
 const mockCopy = jest.fn();
-const mockSelectBranch = jest.fn();
 const mockQuote = jest.fn();
 
 jest.mock('../components/ChatArtifactsDrawer', () => {
@@ -181,7 +176,7 @@ jest.mock('../hooks/useMessageListInitialRenderGate', () => ({
 function enabledTranscript(overrides: Partial<Parameters<typeof ChatTranscript>[0]> = {}) {
   return transcript({
     initialLayoutReady: true,
-    nsh: { assistant: { name: 'Cherry' } },
+    nsh: { assistant: { name: 'Cherry' }, showUsage: true },
     messages: [
       {
         id: 'u1',
@@ -199,7 +194,6 @@ describe('ChatTranscript', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockBusy = false;
     mockRows = new Map();
     mockHeaderHeight = 0;
     mockSpeechPlaybackInset = 0;
@@ -350,51 +344,42 @@ describe('ChatTranscript', () => {
       renderer = create(enabledTranscript({ messages: [message] }));
     });
     const press = reader().onAction;
-    act(() => press({ kind: 'retry', id: 'a' }));
-    expect(mockRetry).not.toHaveBeenCalled();
-    mockRows = new Map([['a', { canRetry: true, showsTimestamp: false, showsDisclaimer: false }]]);
-    mockBusy = true;
     const updated: MessageListItem = {
       ...message,
       data: { parts: [{ type: 'text', text: 'Updated answer' }] },
     };
     act(() => renderer!.update(enabledTranscript({ messages: [updated] })));
-    expect(reader().rows[0].meta.canRetry).toBe(true);
+    const bind = reader().renderToolbar(0).props.bind;
+    const action = jest.fn();
+    act(() =>
+      bind('a', {
+        toolbar: { buttons: [{ id: 'copy', icon: 'copy', label: 'Copy' }] },
+        press: action,
+      }),
+    );
+    expect(reader().rows[0].toolbar.buttons[0].id).toBe('copy');
     act(() => {
-      press({ kind: 'retry', id: 'a' });
-      press({ kind: 'copy', id: 'a' });
+      reader().onToolbarPress('a', 'copy');
+      press({ kind: 'code', id: 'a', value: 'First answer' });
+      press({ kind: 'code', id: 'a', value: 'Updated answer' });
       press({ kind: 'quote', id: 'a', value: 'Updated' });
     });
-    expect(mockRetry).not.toHaveBeenCalled();
+    expect(action).toHaveBeenCalledWith('copy');
     expect(mockCopy).toHaveBeenCalledWith({
       messageId: 'a',
       text: 'Updated answer',
       notifySuccess: true,
     });
     expect(mockQuote).toHaveBeenCalledWith({ messageId: 'a', text: 'Updated' });
-    mockBusy = false;
-    act(() => renderer!.update(enabledTranscript({ messages: [updated] })));
-    act(() => press({ kind: 'retry', id: 'a' }));
-    expect(mockRetry).toHaveBeenCalledWith({ messageId: 'a' });
-    act(() =>
-      renderer!.update(enabledTranscript({ messages: [{ ...updated, status: 'pending' }] })),
-    );
-    act(() => {
-      press({ kind: 'retry', id: 'a' });
-      press({ kind: 'copy', id: 'a' });
-    });
+    act(() => bind('a'));
+    act(() => reader().onToolbarPress('a', 'copy'));
+    expect(action).toHaveBeenCalledTimes(1);
     act(() => renderer!.update(enabledTranscript()));
-    act(() => {
-      press({ kind: 'copy', id: 'a' });
-      press({ kind: 'retry', id: 'a' });
-      press({ kind: 'quote', id: 'u1', value: 'Hello' });
-    });
-    expect(mockQuote).toHaveBeenCalledTimes(1);
+    act(() => press({ kind: 'code', id: 'a', value: 'Updated answer' }));
     expect(mockCopy).toHaveBeenCalledTimes(1);
-    expect(mockRetry).toHaveBeenCalledTimes(1);
   });
 
-  test('looks up adjacent answers and question branches without accepting a target from the reader', () => {
+  test('uses original interactive rows for answer groups and question versions', () => {
     const q: MessageListItem = {
       id: 'q',
       role: 'user',
@@ -418,20 +403,13 @@ describe('ChatTranscript', () => {
     act(() => {
       renderer = create(enabledTranscript({ messages: [q, a] }));
     });
-    expect(reader().rows.map((row: { meta: { branch: unknown } }) => row.meta.branch)).toEqual([
-      { index: 1, count: 2 },
-      { index: 0, count: 2 },
+    expect(reader().rows.map((row: { meta: { inline: unknown } }) => row.meta.inline)).toEqual([
+      true,
+      true,
     ]);
-    act(() => {
-      reader().onAction({ kind: 'previous', id: 'a' });
-      reader().onAction({ kind: 'next', id: 'q' });
-      reader().onAction({ kind: 'next', id: 'a', targetId: 'arbitrary' });
-      reader().onAction({ kind: 'previous', id: 'q' });
-    });
-    expect(mockSelectBranch.mock.calls).toEqual([
-      [{ messageId: 'a', targetId: 'next' }],
-      [{ messageId: 'q', targetId: 'previous' }],
-    ]);
+    expect(reader().renderInlineRow(0).props.message).toBe(q);
+    expect(reader().renderInlineRow(1).props.message).toBe(a);
+    expect(mockList).not.toHaveBeenCalled();
   });
 
   test('returns the native result to the turn navigator so it can load missing history', async () => {

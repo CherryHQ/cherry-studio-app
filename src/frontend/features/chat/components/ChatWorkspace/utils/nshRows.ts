@@ -9,6 +9,11 @@ import {
   getBuiltInToolLookupName,
   getToolActivityStatusKey,
   getToolActivityTitle,
+  nestedToolActivity,
+  messageQuoteFields,
+  messagePartVisibility,
+  processPresentation,
+  partitionUserMessageParts,
   getToolDisplayState,
   getToolName,
   isToolMessagePart,
@@ -20,48 +25,23 @@ import {
   resolveMessageCitations,
   stripInternalCitationTokens,
 } from '@/frontend/utils/messageCitations';
-import { getProcessDuration } from '@/frontend/utils/messageProcessDuration';
-import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
 
-import { messageQuoteLine } from '../../../quotes/MessageQuotePreview';
 import { getConversationToolTitle } from '../../conversationToolTitle';
 import type { ChatMessageRowState } from '../context/ChatMessageRowContext';
 import { formatMessageCreatedAt } from '../messageTimestamps';
-import {
-  resolveTranslatedText,
-  translationFeedbackKey,
-} from '../translation/messageTranslationSource';
-import type { MessageTranslationState } from '../translation/MessageTranslationStore';
-
 type Meta = NonNullable<NshTranscriptRow['meta']>;
 type Subagents = ReturnType<typeof useSubagents>;
 type Previews = Readonly<Record<number, string>>;
 type Step = NonNullable<Meta['process']>[number];
 
-export function questionQuote(message: MessageListItem) {
-  const part = message.data.parts?.find(
-    (part) => part.type === 'text' && readCherryMeta(part)?.quotes?.length,
-  );
-  return part?.type === 'text' ? readCherryMeta(part) : undefined;
-}
-
-export function branchIds(message: MessageListItem) {
-  return message.role === 'user'
-    ? message.questionBranch?.siblings
-    : message.branch?.siblings.map(({ id }) => id);
-}
-
-function branchPage(message: MessageListItem) {
-  const siblings = branchIds(message);
-  if (!siblings || siblings.length < 2) return;
-  const index = siblings.indexOf(message.id);
-  if (index >= 0) return { index, count: siblings.length };
-}
-
-function progressLabel(message: MessageListItem, text: string, t: TFunction) {
+function progressLabel(
+  message: MessageListItem,
+  visibility: ReturnType<typeof messagePartVisibility> | undefined,
+  t: TFunction,
+) {
   if (message.status === 'error') {
     const error = message.data.parts?.find((part) => part.type === 'data-error');
     switch (error?.data.code) {
@@ -75,8 +55,8 @@ function progressLabel(message: MessageListItem, text: string, t: TFunction) {
         return t(aiFailureReasonTitleKey(error?.data.reasonCode) ?? 'chat.backgroundReply.failed');
     }
   }
-  if (message.status === 'paused') return t('chat.message.stopped');
-  if (message.status !== 'pending' || message.role !== 'assistant' || text) return;
+  if (visibility?.isStoppedWithoutAnswer) return t('chat.message.stopped');
+  if (!visibility?.isWaitingForResponse) return;
   return t('chat.backgroundReply.thinking');
 }
 
@@ -88,10 +68,21 @@ export function managedTranscriptFile(part?: CherryMessagePart) {
 
 type Thumbnails = Readonly<Record<string, string | undefined>>;
 
-function fileLabels(parts: readonly CherryMessagePart[], t: TFunction, thumbnails?: Thumbnails) {
-  const files = parts.flatMap((part, index) => {
-    if (part.type !== 'file') return [];
+function fileLabels(
+  message: MessageListItem,
+  t: TFunction,
+  showFiles: boolean,
+  thumbnails?: Thumbnails,
+) {
+  const items =
+    message.role === 'user'
+      ? partitionUserMessageParts(message).attachments
+      : (message.data.parts?.flatMap((part, index) =>
+          part.type === 'file' ? [{ part, index }] : [],
+        ) ?? []);
+  const files = items.flatMap(({ part, index }) => {
     const image = part.mediaType.toLowerCase().startsWith('image/');
+    if (!image && !showFiles) return [];
     const entryId = image && thumbnails && managedTranscriptFile(part);
     return [
       {
@@ -138,16 +129,11 @@ function stepLabel(
   }
   const pending = message.status === 'pending';
   const nested =
-    pending && getToolDisplayState(part) === 'running'
-      ? part.progress?.calls.findLast((call) => call.status === 'running')
-      : undefined;
-  const titleKey = nested && getBuiltInToolTitleKey(nested.name);
-  const label = nested
-    ? titleKey
-      ? t(titleKey)
-      : (nested.title ?? nested.name)
-    : (getToolActivityTitle(part, t) ??
-      getConversationToolTitle(getBuiltInToolLookupName(part) ?? getToolName(part), t));
+    pending && getToolDisplayState(part) === 'running' ? nestedToolActivity(part, t) : undefined;
+  const label =
+    nested?.title ??
+    getToolActivityTitle(part, t) ??
+    getConversationToolTitle(getBuiltInToolLookupName(part) ?? getToolName(part), t);
   return { index, label, status: t(getToolActivityStatusKey(part, pending)) };
 }
 
@@ -155,11 +141,17 @@ function stepLabel(
 function assistantBody(
   message: MessageListItem,
   input: readonly CherryMessagePart[],
+  autoCollapse: boolean,
   t: TFunction,
   subagents?: Subagents,
   previews?: Previews,
 ) {
-  const { parts, bodyTextParts, process: activity } = selectAssistantBodyTextParts(input);
+  const {
+    parts,
+    bodyTextParts,
+    process: activity,
+    partition,
+  } = selectAssistantBodyTextParts(input);
   const process = activity.filter(({ part }) => part.type !== 'data-code');
   const citations = resolveMessageCitations(
     parts,
@@ -190,100 +182,72 @@ function assistantBody(
     stepLabel(t, message, part, index, subagents, previews),
   );
   const tools = process.filter(({ part }) => isToolMessagePart(part)).length;
-  const running = message.status === 'pending';
-  const duration =
-    !running && steps.length
-      ? getProcessDuration(
-          message.stats,
-          process.map(({ part }) => part),
-        )
-      : undefined;
-  const title = running
-    ? t('chat.process.processing')
-    : tools
-      ? t('chat.process.toolCalls', { count: tools })
-      : t('chat.process.title');
-  const elapsed =
-    duration === undefined
-      ? undefined
-      : t('chat.process.elapsed', { seconds: Math.max(1, Math.round(duration / 1000)) });
-  const hasSources =
-    parts.some((part) => part.type === 'source-url') ||
-    message.data.citationSources?.some((source) => source.url);
+  const summary = steps.length
+    ? processPresentation(message, process, tools, autoCollapse, t)
+    : undefined;
+  const visibility = messagePartVisibility(message, parts, partition);
   return {
     text,
-    sourceNumbers: citations.sourceNumberById,
     process: steps.length ? steps : undefined,
-    processTitle: steps.length ? [title, elapsed].filter(Boolean).join(' · ') : undefined,
-    sources: hasSources ? t('chat.sources.title') : undefined,
-  };
-}
-
-function translationMeta(
-  message: MessageListItem,
-  translation: MessageTranslationState | undefined,
-  sourceNumbers: ReadonlyMap<string, number>,
-  t: TFunction,
-) {
-  if (!translation || translation.status === 'idle') return;
-  const title =
-    translation.status === 'running'
-      ? t('chat.translation.translating')
-      : t(translation.visible ? 'chat.translation.hide' : 'chat.translation.show');
-  const feedback = translationFeedbackKey(translation);
-  const text =
-    translation.visible && translation.content
-      ? (resolveTranslatedText(message.data, translation.content, sourceNumbers, 'reference')
-          ?.markdown ?? translation.content)
-      : '';
-  return {
-    title,
-    visible: translation.visible,
-    text: stripInternalCitationTokens(text, 'markdown'),
-    feedback: feedback && translation.visible ? t(feedback) : undefined,
+    visibility,
+    processExpanded: summary?.expanded,
+    processTitle: summary
+      ? [summary.title, summary.elapsed].filter(Boolean).join(' · ')
+      : undefined,
+    sources: visibility.showSources ? t('chat.sources.title') : undefined,
   };
 }
 
 type RowOptions = {
-  showDisclaimer?: boolean;
   state?: ChatMessageRowState;
-  translation?: MessageTranslationState;
   subagents?: Subagents;
   thumbnails?: Thumbnails;
   previews?: Previews;
 };
 
-export function createNshRowProjector(t: TFunction) {
+function needsInteractiveRow(message: MessageListItem) {
+  if (message.branch || message.questionBranch) return true;
+  if (message.role === 'user')
+    return Boolean(
+      messageQuoteFields(message)?.quotes?.length ||
+      Object.keys(message.data.attachmentReports ?? {}).length,
+    );
+  return (
+    !message.imageGeneration && !!message.data.parts && answerBlocks(message.data.parts).length > 0
+  );
+}
+
+export function createNshRowProjector(t: TFunction, autoCollapse = true) {
   // The conversation source shares unchanged display objects across stream snapshots.
   const cache = new WeakMap<MessageListItem, RowOptions & { row: NshTranscriptRow }>();
   return (
     message: MessageListItem,
-    { showDisclaimer, state, translation, subagents, thumbnails, previews }: RowOptions = {},
+    { state, subagents, thumbnails, previews }: RowOptions = {},
   ): NshTranscriptRow => {
     if (message.role === 'system') throw new Error('System events require the standard transcript');
     const cached = cache.get(message);
-    if (cached?.row.meta?.inline) return cached.row;
-    // A card, even an unfinished one, stays entirely in the React row. Its toolbar,
-    // presentation and input state update there without republishing its source to NSH.
+    if (cached?.row.meta?.inline && cached.state?.attachments === state?.attachments)
+      return cached.row;
+    // Message content is immutable. Source-owned attachments can arrive independently.
     if (
-      !cached &&
-      message.role === 'assistant' &&
-      !message.imageGeneration &&
-      message.data.parts &&
-      answerBlocks(message.data.parts).length
+      state?.attachments?.length ||
+      ((!cached || cached.row.meta?.inline) && needsInteractiveRow(message))
     ) {
       const row: NshTranscriptRow = {
         id: message.id,
-        role: 'assistant',
+        role: message.role,
         pending: message.status === 'pending',
         text: '',
         details: false,
         meta: { inline: true },
       };
-      cache.set(message, { row });
+      cache.set(message, { row, state });
       return row;
     }
-    const footer = showDisclaimer ? t('chat.input.disclaimer') : undefined;
+    const footer =
+      state?.showsDisclaimer && message.status !== 'pending'
+        ? t('chat.input.disclaimer')
+        : undefined;
     const agents =
       subagents?.tasks.length && message.data.parts?.some(isToolMessagePart)
         ? subagents
@@ -292,7 +256,6 @@ export function createNshRowProjector(t: TFunction) {
       cached &&
       cached.row.footer === footer &&
       cached.state === state &&
-      cached.translation === translation &&
       cached.thumbnails === thumbnails &&
       cached.previews === previews &&
       cached.subagents === agents
@@ -300,27 +263,21 @@ export function createNshRowProjector(t: TFunction) {
       return cached.row;
     const parts = message.data.parts ?? [];
     const assistant =
-      message.role === 'assistant' ? assistantBody(message, parts, t, agents, previews) : undefined;
+      message.role === 'assistant'
+        ? assistantBody(message, parts, autoCollapse, t, agents, previews)
+        : undefined;
     const text =
       assistant?.text ??
       parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n');
-    const status =
-      assistant?.processTitle && message.status === 'pending'
-        ? undefined
-        : progressLabel(message, text, t);
-    const fields = message.role === 'user' ? questionQuote(message) : undefined;
+    const status = progressLabel(message, assistant?.visibility, t);
     const meta: Meta = {
-      model: message.model?.name ?? message.modelName,
       time: state?.showsTimestamp ? formatMessageCreatedAt(message.createdAt) : undefined,
-      canRetry: (message.role === 'assistant' && state?.canRetry) || undefined,
       failed: message.status === 'error' || undefined,
-      files: fileLabels(parts, t, thumbnails),
-      quote: fields?.quotes?.length ? messageQuoteLine(fields, t) : undefined,
-      branch: branchPage(message),
+      files: fileLabels(message, t, assistant?.visibility.showFiles ?? true, thumbnails),
       process: assistant?.process,
       processTitle: assistant?.processTitle,
+      processExpanded: assistant?.processExpanded,
       sources: assistant?.sources,
-      translation: assistant && translationMeta(message, translation, assistant.sourceNumbers, t),
     };
     const processIndices = new Set(meta.process?.map((step) => step.index));
     const row: NshTranscriptRow = {
@@ -342,7 +299,7 @@ export function createNshRowProjector(t: TFunction) {
         }),
       ),
     };
-    cache.set(message, { row, state, translation, subagents: agents, thumbnails, previews });
+    cache.set(message, { row, state, subagents: agents, thumbnails, previews });
     return row;
   };
 }

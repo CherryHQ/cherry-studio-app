@@ -26,32 +26,45 @@ function patch(app: App, packet: TranscriptPacket) {
 // Recycling can span frames. The scroll command may return before the old bindings are released.
 function waitForInlineWindow(app: App, target: string, previous: string) {
   return app.waitUntil(() => {
-    const ids = events(app).findLast((event) => event.kind === 'inline')?.ids ?? [];
+    const ids = events(app).findLast((event) => event.kind === 'mounted')?.ids ?? [];
     return ids.includes(target) && !ids.includes(previous);
   });
 }
 
-test('confirms layout, appends streamed text and shows the toolbar only once a reply settles', async () => {
-  const app = await reader({ ...answer('Hello'), meta: { model: 'Test model', canRetry: true } });
+const toolbar = {
+  buttons: [
+    { id: 'copy', label: 'Copy', icon: 'copy' },
+    { id: 'readAloud', label: 'Read aloud', icon: 'volume' },
+    { id: 'retry', label: 'Regenerate', icon: 'retry' },
+    { id: 'answerWith', label: 'Answer with', icon: 'at' },
+    { id: 'fork', label: 'Fork', icon: 'fork' },
+    { id: 'more', label: 'More', icon: 'more' },
+  ],
+  usage: { accessibilityLabel: 'Open usage', candidates: ['24 · 0.1s', '24'] },
+} as const;
+
+test('streams in place, then renders the shared toolbar order, dimensions and usage', async () => {
+  const app = await reader(answer('Hello'));
   expect(events(app).filter((e) => e.kind === 'applied')).toEqual([
     { kind: 'applied', sequence: 1 },
   ]);
-  expect(app.shows('Test model')).toBe(true);
+  expect(app.nativeProps('id:nsh-header')?.props).toEqual({ messageId: 'header:a' });
   expect(app.shows('label:More')).toBe(false);
   await patch(app, {
     sequence: 2,
-    changes: [{ ...answer(' world', false), append: true, keepMeta: true }],
+    changes: [{ ...answer(' world', false), append: true, toolbar }],
   });
   expect(app.shows('Hello world')).toBe(true);
-  expect(app.shows('Test model')).toBe(true);
-  await app.press('label:Copy');
-  await app.press('label:Regenerate');
-  await app.press('label:More');
-  expect(events(app).slice(-3)).toEqual([
-    { kind: 'copy', id: 'a' },
-    { kind: 'retry', id: 'a' },
-    { kind: 'more', id: 'a' },
-  ]);
+  const first = app.layout('id:nsh-action-copy')!;
+  expect(first.width).toBe(27);
+  for (const [i, action] of toolbar.buttons.entries()) {
+    expect(app.layout('id:nsh-action-' + action.id)?.x).toBe(first.x + 31 * i);
+    await app.press('label:' + action.label);
+    expect(events(app).at(-1)).toEqual({ kind: 'toolbar', id: 'a', value: action.id });
+  }
+  expect(app.shows('24 · 0.1s')).toBe(true);
+  await app.press('label:Open usage');
+  expect(events(app).at(-1)).toEqual({ kind: 'toolbar', id: 'a', value: 'usage' });
 });
 
 test('replaces only the streaming answer, then restores its native toolbar when the card is removed', async () => {
@@ -60,14 +73,14 @@ test('replaces only the streaming answer, then restores its native toolbar when 
   await patch(app, { sequence: 2, changes: [slot] });
   expect(app.shows('Question')).toBe(true);
   expect(app.shows('Before')).toBe(false);
-  expect(events(app).filter((e) => e.kind === 'inline')).toEqual([{ kind: 'inline', ids: ['a'] }]);
+  expect(app.nativeProps('id:nsh-inline-message')?.props).toEqual({ messageId: 'row:a' });
   await patch(app, { sequence: 3, changes: [{ ...slot, pending: false }] });
   expect(app.shows('label:More')).toBe(false);
-  expect(events(app).filter((e) => e.kind === 'inline').length).toBe(1);
-  await patch(app, { sequence: 4, changes: [answer('After', false)] });
+  expect(events(app).filter((e) => e.kind === 'mounted').length).toBe(1);
+  await patch(app, { sequence: 4, changes: [{ ...answer('After', false), toolbar }] });
   expect(app.shows('After')).toBe(true);
   expect(app.shows('label:More')).toBe(true);
-  expect(events(app).findLast((e) => e.kind === 'inline')).toEqual({ kind: 'inline', ids: [] });
+  expect(app.nativeProps('id:nsh-header')?.props).toEqual({ messageId: 'header:a' });
 });
 
 test('rebinds the RN message when the list recycles a distant cell', async () => {
@@ -75,43 +88,43 @@ test('rebinds the RN message when the list recycles a distant cell', async () =>
   const last = { ...first, id: 'last' };
   const rows = Array.from({ length: 100 }, (_, index) => ({ ...question, id: 'q' + index }));
   const app = await reader(first, ...rows, last);
-  const current = () => events(app).findLast((e) => e.kind === 'inline');
+  const current = () => events(app).findLast((e) => e.kind === 'mounted');
   await waitForInlineWindow(app, 'last', 'first');
-  expect(current()).toEqual({ kind: 'inline', ids: ['last'] });
+  expect(current()?.ids.includes('last')).toBe(true);
   const slot = 'id:nsh-inline-message';
-  await app.nativeEvent(slot, 'sizeChange', { messageId: 'last', height: 270 });
+  await app.nativeEvent(slot, 'sizeChange', { messageId: 'row:last', height: 270 });
   expect(app.layout(slot)?.height).toBe(270);
   await patch(app, { sequence: 2, changes: [], scrollTo: 'first' });
   await waitForInlineWindow(app, 'first', 'last');
-  expect(current()).toEqual({ kind: 'inline', ids: ['first'] });
+  expect(current()?.ids.includes('first')).toBe(true);
   await patch(app, { sequence: 3, changes: [], scrollTo: 'last' });
   await waitForInlineWindow(app, 'last', 'first');
-  expect(current()).toEqual({ kind: 'inline', ids: ['last'] });
+  expect(current()?.ids.includes('last')).toBe(true);
   expect(app.layout(slot)?.height).toBe(270);
 });
 
-test('tracks multiple inline cells across prepend, replacement and removal', async () => {
+test('tracks all mounted rows across prepend, replacement and removal', async () => {
   const a = { ...answer('', false), meta: { inline: true as const } };
   const b = { ...a, id: 'b' };
   const c = { ...a, id: 'c' };
   const app = await reader(a, question, b);
   const current = () =>
     events(app)
-      .findLast((e) => e.kind === 'inline')
+      .findLast((e) => e.kind === 'mounted')
       ?.ids.slice()
       .sort();
-  expect(current()).toEqual(['a', 'b']);
+  expect(current()).toEqual(['a', 'b', 'q']);
   await patch(app, { sequence: 2, order: ['c', 'a', 'q', 'b'], changes: [c] });
-  expect(current()).toEqual(['a', 'b', 'c']);
+  expect(current()).toEqual(['a', 'b', 'c', 'q']);
   await patch(app, {
     sequence: 3,
     order: ['c', 'q', 'b'],
     changes: [{ ...answer('Plain', false), id: 'b' }],
   });
-  expect(current()).toEqual(['c']);
+  expect(current()).toEqual(['b', 'c', 'q']);
   expect(app.shows('Plain')).toBe(true);
   await patch(app, { sequence: 4, order: ['q', 'b'], changes: [] });
-  expect(current()).toEqual([]);
+  expect(current()).toEqual(['b', 'q']);
 });
 
 test('a long all-card conversation only requests rows around the current viewport', async () => {
@@ -121,14 +134,14 @@ test('a long all-card conversation only requests rows around the current viewpor
     meta: { inline: true as const },
   }));
   const app = await reader(...rows);
-  const current = () => events(app).findLast((e) => e.kind === 'inline')?.ids ?? [];
+  const current = () => events(app).findLast((e) => e.kind === 'mounted')?.ids ?? [];
   await waitForInlineWindow(app, 'card499', 'card0');
   await patch(app, { sequence: 2, changes: [], scrollTo: 'card0' });
   await waitForInlineWindow(app, 'card0', 'card499');
   await patch(app, { sequence: 3, changes: [], scrollTo: 'card250' });
   await waitForInlineWindow(app, 'card250', 'card0');
   // One report per mount would cost far more than a batched update at each jump.
-  const reports = events(app).filter((event) => event.kind === 'inline');
+  const reports = events(app).filter((event) => event.kind === 'mounted');
   expect(reports.length < current().length).toBe(true);
   expect(current().includes('card499')).toBe(false);
 });
@@ -138,18 +151,18 @@ test('applies measured native heights to the right slot and rejects delayed size
   const b = { ...a, id: 'b' };
   const app = await reader(a, question);
   const slot = 'id:nsh-inline-message';
-  expect(app.nativeProps(slot)).toEqual({ name: 'cherry.message', props: { messageId: 'a' } });
+  expect(app.nativeProps(slot)).toEqual({ name: 'cherry.message', props: { messageId: 'row:a' } });
   const initial = app.layout(slot)?.height;
-  await app.nativeEvent(slot, 'sizeChange', { messageId: 'a', height: 321 });
+  await app.nativeEvent(slot, 'sizeChange', { messageId: 'row:a', height: 321 });
   expect(app.layout(slot)?.height).toBe(321);
   const top = app.layout('text:Question')?.y;
-  await app.nativeEvent(slot, 'sizeChange', { messageId: 'a', height: 123 });
+  await app.nativeEvent(slot, 'sizeChange', { messageId: 'row:a', height: 123 });
   expect(app.layout(slot)?.height).toBe(123);
   expect(app.layout('text:Question')?.y).toBe((top ?? 0) - 198);
   await patch(app, { sequence: 2, order: ['b', 'q'], changes: [b] });
-  expect(app.nativeProps(slot)?.props).toEqual({ messageId: 'b' });
-  await app.nativeEvent(slot, 'sizeChange', { messageId: 'a', height: 505 });
-  await app.nativeEvent(slot, 'sizeChange', { messageId: 'b', height: 0 });
+  expect(app.nativeProps(slot)?.props).toEqual({ messageId: 'row:b' });
+  await app.nativeEvent(slot, 'sizeChange', { messageId: 'row:a', height: 505 });
+  await app.nativeEvent(slot, 'sizeChange', { messageId: 'row:b', height: 0 });
   expect(app.layout(slot)?.height).toBe(initial);
 });
 
@@ -188,7 +201,6 @@ test('folds steps locally and emits only the message and part index for details'
       process: [{ index: 3, label: 'Search', status: 'Finished' }],
       files: [{ index: 5, label: 'Chart.png', image: true }],
       sources: 'Sources',
-      translation: { title: 'Show translation', visible: false, text: '' },
     },
   });
   expect(events(app).filter((e) => e.kind === 'visible')).toEqual([
@@ -200,24 +212,17 @@ test('folds steps locally and emits only the message and part index for details'
   await app.press('Search');
   await app.press('Chart.png');
   await app.press('Sources');
-  await app.press('Show translation');
-  expect(events(app).slice(-4)).toEqual([
+  expect(events(app).slice(-3)).toEqual([
     { kind: 'step', id: 'a', index: 3 },
     { kind: 'file', id: 'a', index: 5 },
     { kind: 'sources', id: 'a' },
-    { kind: 'translation', id: 'a' },
   ]);
   await app.press('One tool call');
   expect(app.shows('Search')).toBe(false);
 });
 
-test('reports branch direction and confirms a jump only for a rendered target', async () => {
-  const app = await reader(question, {
-    ...answer('Reply', false),
-    meta: { branch: { index: 0, count: 2 } },
-  });
-  await app.press('label:Next');
-  expect(events(app).at(-1)).toEqual({ kind: 'next', id: 'a' });
+test('confirms a jump only for a rendered target', async () => {
+  const app = await reader(question, answer('Reply', false));
   await patch(app, { sequence: 2, changes: [], scrollTo: 'q' });
   expect(events(app).findLast((e) => e.kind === 'applied')).toEqual({
     kind: 'applied',
@@ -226,30 +231,33 @@ test('reports branch direction and confirms a jump only for a rendered target', 
   });
 });
 
-test('updates the same row when retry availability and active model change', async () => {
-  const first = {
-    ...answer('Reply', false),
-    meta: { model: 'First', canRetry: true, branch: { index: 0, count: 2 } },
-  };
-  const app = await reader(first);
-  await patch(app, { sequence: 2, changes: [], appearance: { ...appearance, busy: true } });
-  expect(app.enabled('label:Regenerate')).toBe(false);
-  expect(app.enabled('label:Previous')).toBe(false);
-  expect(app.enabled('label:Next')).toBe(true);
-  const second = {
-    ...first,
-    meta: { ...first.meta, model: 'Second', branch: { index: 1, count: 2 } },
-  };
-  await patch(app, { sequence: 3, changes: [second], appearance });
-  expect(app.shows('First')).toBe(false);
-  expect(app.shows('Second')).toBe(true);
-  expect(app.enabled('label:Next')).toBe(false);
-  await app.press('label:Regenerate');
-  await app.press('label:Previous');
-  expect(events(app).slice(-2)).toEqual([
-    { kind: 'retry', id: 'a' },
-    { kind: 'previous', id: 'a' },
-  ]);
+test('uses only supplied actions for user messages and updates disabled and copied states', async () => {
+  const edit = { id: 'edit', label: 'Edit', icon: 'edit' } as const;
+  const share = { id: 'share', label: 'Share', icon: 'share' } as const;
+  const app = await reader({
+    ...question,
+    toolbar: { buttons: [toolbar.buttons[0], { ...edit, disabled: true }, share] },
+  });
+  expect(app.enabled('label:Edit')).toBe(false);
+  expect(app.shows('label:More')).toBe(false);
+  await patch(app, {
+    sequence: 2,
+    changes: [
+      {
+        ...question,
+        toolbar: {
+          buttons: [share, edit, { id: 'copy', label: 'Copied', icon: 'check', tone: 'success' }],
+        },
+      },
+    ],
+  });
+  expect(app.shows('label:Copied')).toBe(true);
+  expect(app.layout('id:nsh-action-share')!.x < app.layout('id:nsh-action-edit')!.x).toBe(true);
+  await app.press('label:Edit');
+  expect(events(app).at(-1)).toEqual({ kind: 'toolbar', id: 'q', value: 'edit' });
+  await patch(app, { sequence: 3, changes: [{ ...question, toolbar: { buttons: [share] } }] });
+  expect(app.shows('label:Edit')).toBe(false);
+  expect(app.shows('label:Copied')).toBe(false);
 });
 
 test('reports Markdown citation targets instead of opening a URL in the reader', async () => {
@@ -273,13 +281,19 @@ test('follows tool and image changes in an existing row and removes withdrawn co
   const app = await reader(answer(''));
   const meta = {
     processTitle: 'Working',
+    processExpanded: true,
     process: [{ index: 1, label: 'Running' }],
     files: [{ index: 2, image: true, label: 'Picture' }],
   };
   await patch(app, { sequence: 2, changes: [{ ...answer(''), meta }] });
   expect(app.shows('Running')).toBe(true);
   expect(app.shows('Picture')).toBe(true);
-  await patch(app, { sequence: 3, changes: [{ ...answer('Ready', false), meta }] });
+  await app.press('Working');
+  expect(app.shows('Running')).toBe(true);
+  await patch(app, {
+    sequence: 3,
+    changes: [{ ...answer('Ready', false), meta: { ...meta, processExpanded: false } }],
+  });
   expect(app.shows('Running')).toBe(false);
   await patch(app, { sequence: 4, changes: [answer('Replaced', false)] });
   expect(app.shows('Picture')).toBe(false);
@@ -351,7 +365,7 @@ test('follows a growing answer at the live edge and lets a reader return after s
   expect(app.shows('label:Latest')).toBe(true);
   await patch(app, {
     sequence: 3,
-    changes: [{ ...answer('\n\nLast paragraph.', false), append: true }],
+    changes: [{ ...answer('\n\nLast paragraph.', false), toolbar, append: true }],
   });
   expect(app.shows('label:Latest')).toBe(true);
   await app.press('label:Latest');
@@ -370,20 +384,17 @@ test('offers recovery for an error without losing the model or a translated answ
     ...answer('Partial', false),
     status: 'Timed out',
     details: true,
-    meta: {
-      canRetry: true,
-      failed: true,
-      model: 'Model A',
-      translation: { title: 'Hide translation', visible: true, text: 'Texte traduit' },
-    },
+    meta: { failed: true },
+    toolbar: { translation: true, buttons: [{ id: 'retry', label: 'Retry', icon: 'retry' }] },
   });
   expect(app.shows('Timed out')).toBe(true);
-  expect(app.shows('Texte traduit')).toBe(true);
+  expect(app.nativeProps('id:nsh-translation')?.props).toEqual({ messageId: 'translation:a' });
+  expect(app.nativeProps('id:nsh-header')?.props).toEqual({ messageId: 'header:a' });
   await app.press('Show');
   await app.press('label:Retry');
   expect(events(app).slice(-2)).toEqual([
     { kind: 'details', id: 'a' },
-    { kind: 'retry', id: 'a' },
+    { kind: 'toolbar', id: 'a', value: 'retry' },
   ]);
 });
 

@@ -5,10 +5,8 @@ import { useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
-
 import { getBuiltInToolDisplay } from './builtInTool/builtInToolDisplay';
-import { getToolActivityTitle } from './toolActivityTitle';
+import { getToolActivityTitle, nestedToolActivity } from './toolActivityTitle';
 import {
   deriveToolGroupSummary,
   getBuiltInToolLookupName,
@@ -58,17 +56,13 @@ export const ToolGroupPart = memo(
       isRunning && isThinking && !awaitingTool && !ocrStatus && !transcriptionStatus;
     const visibleTool =
       awaitingTool ?? (isRunning ? (showThinking ? undefined : activeTool) : tools.at(-1));
-    const nested =
-      activeTool && !showThinking && activeTool.state !== 'input-streaming'
-        ? activeTool.progress?.calls.findLast((call) => call.status === 'running')
-        : undefined;
+    const nested = !showThinking ? nestedToolActivity(activeTool, t) : undefined;
     const thinkingTitle = t('chat.reasoningStatus.thinking');
     let activity: string;
     if (showThinking) {
       activity = thinkingTitle;
     } else if (nested) {
-      const titleKey = getBuiltInToolTitleKey(nested.name);
-      activity = titleKey ? t(titleKey) : (nested.title ?? nested.name);
+      activity = nested.title;
     } else if (visibleTool && (awaitingTool || isRunning || tools.length === 1)) {
       activity = getToolActivityTitle(visibleTool, t) ?? getTitle(visibleTool);
     } else if (isRunning) {

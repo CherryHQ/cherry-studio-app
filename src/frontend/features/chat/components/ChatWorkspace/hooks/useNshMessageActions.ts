@@ -6,7 +6,6 @@ import {
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
-import { v7 as uuidv7 } from 'uuid';
 
 import { useOpenFileEntry } from '@/frontend/components/FileEntryPreview';
 import { type MessageListItem, useMessageSelectionAction } from '@/frontend/components/Message';
@@ -16,38 +15,24 @@ import { useApiClient, useBackendModule } from '@/frontend/data';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 
-import { useChatQuoteActions } from '../../../quotes/ChatQuoteContext';
-import {
-  useAssistantMessageActions,
-  useMessageActionsBusy,
-} from '../context/AssistantMessageActionsProvider';
-import type { ChatMessageRowState } from '../context/ChatMessageRowContext';
-import {
-  useMessageTranslationStore,
-  visibleTranslationSource,
-} from '../translation/MessageTranslationProvider';
-import { copyAssistantMessageText } from '../utils/copyAssistantMessageText';
-import { branchIds, managedTranscriptFile, questionQuote } from '../utils/nshRows';
+import { useAssistantMessageActions } from '../context/AssistantMessageActionsProvider';
+import { managedTranscriptFile } from '../utils/nshRows';
 
 export type ReaderPanel =
-  | { kind: 'more' | 'details'; id: string }
+  | { kind: 'details'; id: string }
   | { kind: 'step'; id: string; index: number }
   | { kind: 'sources'; id: string; focusNumber?: number };
 
-/** Read the latest confirmed message when pressed. The native view never supplies a file ID or a branch target. */
+/** Read the latest confirmed message when pressed. Resolve file IDs from message parts in Cherry. */
 export function useNshMessageActions(
   messages: readonly MessageListItem[],
   rows: readonly NshTranscriptRow[],
-  states: ReadonlyMap<string, ChatMessageRowState> | undefined,
   subagents: ReturnType<typeof useSubagents>,
 ) {
   const { t } = useTranslation();
   const { toast } = useToast();
   const actions = useAssistantMessageActions();
-  const busy = useMessageActionsBusy();
   const selection = useMessageSelectionAction();
-  const quotes = useChatQuoteActions();
-  const translations = useMessageTranslationStore();
   const { openFileEntry } = useOpenFileEntry();
   const api = useApiClient();
   const files = useBackendModule('file');
@@ -55,8 +40,7 @@ export function useNshMessageActions(
   const [panel, setPanel] = useState<ReaderPanel>();
   const index = panel ? messages.findIndex((message) => message.id === panel.id) : -1;
   const selected = rows[index]?.meta?.inline ? undefined : messages[index];
-  if (panel && (!selected || (panel.kind === 'more' && selected.status === 'pending')))
-    setPanel(undefined);
+  if (panel && !selected) setPanel(undefined);
   useLayoutEffect(() => () => fileRequest.current?.abort(), []);
 
   const currentFile = useCommittedCallback((id: string, partIndex: number) =>
@@ -93,16 +77,11 @@ export function useNshMessageActions(
     if (!message || !row || row.id !== id || row.meta?.inline) return;
     fileRequest.current?.abort();
     const parts = message.data.parts ?? [];
-    const state = states?.get(id);
     const copy = (text: string) => {
       if (text) void actions.copyAssistantMessage({ messageId: id, text, notifySuccess: true });
     };
 
     switch (kind) {
-      case 'copy':
-        if (!row.pending && row.text)
-          copy(copyAssistantMessageText(parts, message.data.citationSources));
-        return;
       case 'code':
         if (message.role === 'assistant' && row.text.includes(event.value)) copy(event.value);
         return;
@@ -110,56 +89,15 @@ export function useNshMessageActions(
         if (message.role === 'assistant' && row.text)
           selection?.onPress({ messageId: id, text: event.value });
         return;
-      case 'retry':
-        if (message.role === 'assistant' && !row.pending && state?.canRetry && !busy)
-          actions.retryAssistantMessage?.({ messageId: id });
-        return;
-      case 'previous':
-      case 'next': {
-        const siblings = branchIds(message);
-        const current = siblings?.indexOf(id);
-        if (current === undefined || current < 0) return;
-        const targetId = siblings?.[current + (kind === 'next' ? 1 : -1)];
-        if (targetId) void actions.selectBranch?.({ messageId: id, targetId });
-        return;
-      }
-      case 'translation': {
-        const source = visibleTranslationSource(message, state);
-        if (row.meta?.translation && translations && source) translations.toggle(source);
-        return;
-      }
-      case 'openQuote': {
-        const items = questionQuote(message)?.quotes;
-        if (!row.meta?.quote || !items || !quotes) return;
-        if (items.length !== 1) {
-          setPanel({ kind: 'details', id });
-          return;
-        }
-        void quotes
-          .openQuote({ sourceMessageId: items[0].sourceMessageId, requestId: uuidv7() })
-          .then((result) => {
-            if (result.state === 'unavailable') toast.show({ label: t('chat.quote.unavailable') });
-            if (result.state === 'retryable')
-              toast.show({ label: t('chat.quote.retryable'), variant: 'danger' });
-          });
-        return;
-      }
       case 'link': {
         const citation = /^#cherry-source-(\d+)$/.exec(event.value);
-        if (
-          citation &&
-          row.meta?.sources &&
-          (row.text.includes(event.value) || row.meta.translation?.text.includes(event.value))
-        ) {
+        if (citation && row.meta?.sources && row.text.includes(event.value)) {
           Keyboard.dismiss();
           setPanel({ kind: 'sources', id, focusNumber: Number(citation[1]) });
           return;
         }
         const url = event.value;
-        if (
-          /^https?:\/\//i.test(url) &&
-          (row.text.includes(url) || row.meta?.translation?.text.includes(url))
-        ) {
+        if (/^https?:\/\//i.test(url) && row.text.includes(url)) {
           void openExternalUrl(url);
         }
         return;
@@ -185,9 +123,6 @@ export function useNshMessageActions(
       case 'sources':
         if (!row.meta?.sources) return;
         break;
-      case 'more':
-        if (row.pending) return;
-        break;
       case 'details':
         if (!row.details) return;
         break;
@@ -197,7 +132,6 @@ export function useNshMessageActions(
   });
 
   return {
-    busy,
     quoteLabel: selection?.label,
     onAction,
     panel,

@@ -40,7 +40,7 @@ type ChatTranscriptProps = Omit<
   historyErrorTitle?: string;
   isLoadingMore: boolean;
   isRetryingHistory?: boolean;
-  nsh?: { assistant: AssistantMessagePresentation; disclaimerMessageId?: string };
+  nsh?: { assistant: AssistantMessagePresentation; showUsage: boolean };
   onRetryHistory?: () => void;
   requiresInitialLayout: boolean;
   surface?: 'default' | 'sheet';

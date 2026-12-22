@@ -4,21 +4,15 @@ import { useTranslation } from 'react-i18next';
 
 import type { MessageListItem } from '@/frontend/components/Message';
 
-import {
-  buildMessageUsageSummaryDisplay,
-  getMessageDurationMs,
-  getMessageTokenUsage,
-} from '../utils/messageUsage';
+import { buildMessageUsageSummaryDisplay, localMessageUsage } from '../utils/messageUsage';
 import { LocalMessageUsageDetail, MessageUsageDetail } from './MessageUsageDetail';
 
 export function AssistantMessageUsage({ message }: { message: MessageListItem }) {
   if (message.status === 'pending') return null;
-  const { totalTokens } = getMessageTokenUsage(message.stats);
   return (
     <MessageUsageButton
       messageId={message.id}
-      totalTokens={totalTokens}
-      durationMs={getMessageDurationMs(message.stats)}
+      {...localMessageUsage(message.stats)}
       renderDetail={(onClose) => <LocalMessageUsageDetail message={message} onClose={onClose} />}
     />
   );

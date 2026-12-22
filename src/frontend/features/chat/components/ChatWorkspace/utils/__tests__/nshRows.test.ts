@@ -31,7 +31,7 @@ test('sends summary labels and source numbers without process text, tool payload
         ],
       },
     },
-    { showDisclaimer: true },
+    { state: { showsDisclaimer: true, showsTimestamp: false } },
   );
   expect(row).toEqual({
     id: 'a',
@@ -41,6 +41,7 @@ test('sends summary labels and source numbers without process text, tool payload
     details: false,
     meta: {
       processTitle: 'chat.process.toolCalls',
+      processExpanded: false,
       process: [
         { index: 0, label: 'chat.process.title' },
         { index: 1, label: 'chat.reasoningStatus.thought', reasoning: true },
@@ -74,13 +75,13 @@ test('keeps the whole card reply in React even when presentation options change'
     details: false,
     meta: { inline: true },
   });
-  expect(project(message, { showDisclaimer: true })).toBe(slot);
+  expect(project(message, { state: { showsDisclaimer: true, showsTimestamp: false } })).toBe(slot);
   const edited = { ...message, data: { parts: [{ type: 'text' as const, text: 'Normal reply' }] } };
   expect(project(edited).text).toBe('Normal reply');
   expect(project(edited).meta?.inline).toBeUndefined();
 });
 
-test('keeps user input literal, exposes an indexed image without a URI and reuses unchanged rows', () => {
+test('keeps user input literal and filters unmanaged files like the user bubble', () => {
   const message: MessageListItem = {
     id: 'q',
     role: 'user',
@@ -99,7 +100,7 @@ test('keeps user input literal, exposes an indexed image without a URI and reuse
     text: '**text** [cite:s1]',
     pending: false,
     details: false,
-    meta: { files: [{ index: 1, image: true, label: 'chat.attachments.image' }] },
+    meta: undefined,
   });
   expect(project(message)).toBe(row);
 });
@@ -131,7 +132,9 @@ test('shows pending and terminal state even without an answer and moves the disc
     pending: true,
   });
   const stopped: MessageListItem = { ...pending, status: 'paused' };
-  expect(project(stopped, { showDisclaimer: true })).toMatchObject({
+  expect(
+    project(stopped, { state: { showsDisclaimer: true, showsTimestamp: false } }),
+  ).toMatchObject({
     status: 'chat.message.stopped',
     footer: 'chat.input.disclaimer',
   });
@@ -142,7 +145,7 @@ test('shows pending and terminal state even without an answer and moves the disc
   });
 });
 
-test('projects model, timestamp, typed failure and permission without provider diagnostics', () => {
+test('projects timestamps and failures without duplicating toolbar or author policy', () => {
   const message: MessageListItem = {
     id: 'a',
     role: 'assistant',
@@ -170,17 +173,14 @@ test('projects model, timestamp, typed failure and permission without provider d
     status: 'chat.errorPart.reason.auth',
     details: true,
     meta: {
-      model: 'Model A',
       time: expect.stringContaining('08:00'),
       failed: true,
-      canRetry: true,
     },
   });
   expect(JSON.stringify(row)).not.toContain('private');
   expect(project(message, { state: policy })).toBe(row);
-  expect(
-    project(message, { state: { ...policy, canRetry: false } }).meta?.canRetry,
-  ).toBeUndefined();
+  expect(row.meta).not.toHaveProperty('canRetry');
+  expect(row.meta).not.toHaveProperty('model');
 });
 
 test('does not lose structured code or mistake it for a hidden process step', () => {
@@ -198,36 +198,6 @@ test('does not lose structured code or mistake it for a hidden process step', ()
   expect(row.text).toBe('```python\nprint(1)\n```\n\nFinished');
   expect(row.meta?.process).toBeUndefined();
   expect(row.details).toBe(false);
-});
-
-test('keeps original citation numbering in a reordered translation and drops hidden text', () => {
-  const message: MessageListItem = {
-    id: 'a',
-    role: 'assistant',
-    status: 'success',
-    data: {
-      parts: [
-        { type: 'text', text: 'First [cite:s1] then [cite:s2]' },
-        { type: 'source-url', sourceId: 's1', url: 'https://first.test/' },
-        { type: 'source-url', sourceId: 's2', url: 'https://second.test/' },
-      ],
-    },
-  };
-  const translated = {
-    status: 'success' as const,
-    content: '二 [cite:s2] 一 [cite:s1]',
-    translations: {},
-    visible: true,
-  };
-  const row = project(message, { translation: translated });
-  expect(row.meta?.translation?.text).toBe('二 [❷](#cherry-source-2) 一 [❶](#cherry-source-1)');
-  expect(
-    project(message, { translation: { ...translated, visible: false } }).meta?.translation,
-  ).toEqual({ title: 'chat.translation.show', visible: false, text: '' });
-  expect(
-    project(message, { translation: { ...translated, status: 'cancelled' } }).meta?.translation
-      ?.feedback,
-  ).toBe('chat.translation.cancelled');
 });
 
 test('attaches only the visible managed thumbnail and withdraws it without leaking a path or ID', () => {
@@ -341,4 +311,71 @@ test('projects only an explicitly provided reasoning excerpt and releases it on 
   });
   expect(expanded.meta?.processTitle).toContain('chat.process.elapsed');
   expect(project(message).meta?.process?.[0].preview).toBeUndefined();
+});
+
+test('applies the same settled content, source, and disclosure rules to native answers', () => {
+  const pending: MessageListItem = {
+    id: 'a',
+    role: 'assistant',
+    status: 'pending',
+    data: {
+      parts: [
+        { type: 'reasoning', text: 'thought' },
+        { type: 'text', text: 'answer' },
+        { type: 'source-url', sourceId: 's', url: 'https://example.org' },
+        { type: 'file', url: 'file:///result.pdf', mediaType: 'application/pdf' },
+      ],
+    },
+  };
+  const stream = project(pending);
+  expect(stream.meta?.sources).toBeUndefined();
+  expect(stream.meta?.files).toBeUndefined();
+  expect(stream.meta?.processExpanded).toBe(true);
+  const paused = project({ ...pending, status: 'paused' });
+  expect(paused.status).toBeUndefined();
+  expect(paused.meta).toMatchObject({
+    processExpanded: true,
+    sources: 'chat.sources.title',
+    processTitle: 'chat.process.processed',
+  });
+  const settled = { ...pending, status: 'success' as const };
+  expect(project(settled).meta?.processExpanded).toBe(false);
+  expect(
+    createNshRowProjector(((key: string) => key) as unknown as TFunction, false)(settled).meta
+      ?.processExpanded,
+  ).toBe(true);
+});
+
+test('retains quoted questions in the original row so each quote has its own target', () => {
+  const message: MessageListItem = {
+    id: 'question',
+    role: 'user',
+    status: 'success',
+    data: {
+      parts: [
+        {
+          type: 'text',
+          text: 'Compare these',
+          providerMetadata: {
+            cherry: {
+              quoteAuthor: { role: 'assistant' },
+              quotes: [
+                {
+                  id: 'q1',
+                  sourceMessageId: '0191723b-c000-7455-8561-b4b4fb8cc301',
+                  text: 'first',
+                },
+                {
+                  id: 'q2',
+                  sourceMessageId: '0191723b-c000-7455-8561-b4b4fb8cc302',
+                  text: 'second',
+                },
+              ],
+            },
+          },
+        },
+      ],
+    },
+  };
+  expect(project(message)).toMatchObject({ role: 'user', meta: { inline: true }, text: '' });
 });

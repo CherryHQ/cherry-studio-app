@@ -188,8 +188,13 @@ test('accepts only typed events and drops any host authority the payload claims'
   expect(
     parseTranscriptEvent('{"kind":"file","id":"a","index":0,"uri":"file:///private"}'),
   ).toEqual({ kind: 'file', id: 'a', index: 0 });
-  expect(parseTranscriptEvent('{"kind":"next","id":"a","targetId":"other"}')).toEqual({
-    kind: 'next',
-    id: 'a',
-  });
+  expect(parseTranscriptEvent('{"kind":"next","id":"a","targetId":"other"}')).toBeUndefined();
+  expect(parseTranscriptEvent('{"kind":"toolbar","id":"a","value":"copy","text":"other"}')).toEqual(
+    {
+      kind: 'toolbar',
+      id: 'a',
+      value: 'copy',
+    },
+  );
+  expect(parseTranscriptEvent('{"kind":"toolbar","id":"a","value":42}')).toBeUndefined();
 });

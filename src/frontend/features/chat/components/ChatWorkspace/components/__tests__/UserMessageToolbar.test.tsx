@@ -6,6 +6,7 @@ import type { MessageListItem } from '@/frontend/components/Message';
 import { AssistantMessageActionsProvider } from '../../context/AssistantMessageActionsProvider';
 import { ChatMessageRowProvider } from '../../context/ChatMessageRowContext';
 import { copyAssistantMessageText } from '../../utils/copyAssistantMessageText';
+import { ChatNshActions, type BindToolbar } from '../ChatNshActions';
 import { UserMessageToolbar } from '../UserMessageToolbar';
 
 jest.mock('@cherrystudio/ui/motion', () => ({ MorphSlot: () => null }));
@@ -213,7 +214,41 @@ describe('UserMessageToolbar', () => {
     },
   );
 
-  function renderToolbar(message: MessageListItem, isToolbarEnabled = true) {
+  test('native questions use the same order, copied feedback, busy state and attachment-only actions', async () => {
+    let binding: Parameters<BindToolbar>[1];
+    const bind: BindToolbar = (_id, next) => {
+      binding = next;
+    };
+    const ids = () => binding!.toolbar.buttons.map((button) => button.id);
+    renderToolbar(createUserMessage('success', 'Question'), true, bind);
+    expect(ids()).toEqual(['copy', 'edit', 'share']);
+    await act(async () => {
+      binding!.press('copy');
+      await Promise.resolve();
+    });
+    expect(mockSetStringAsync).toHaveBeenCalledWith('Question');
+    expect(binding!.toolbar.buttons[0]).toMatchObject({ icon: 'check', tone: 'success' });
+    mockIsSessionBusy = true;
+    renderToolbar(createUserMessage('success', 'Question'), true, bind);
+    expect(binding!.toolbar.buttons[1].disabled).toBe(true);
+    act(() => binding!.press('edit'));
+    expect(mockBeginEdit).not.toHaveBeenCalled();
+    renderToolbar(
+      {
+        ...createUserMessage('success', ''),
+        data: { parts: [{ type: 'file', mediaType: 'image/png', url: 'file:///image.png' }] },
+      },
+      true,
+      bind,
+    );
+    expect(ids()).toEqual(['share']);
+    act(() => binding!.press('share'));
+    expect(mockShare).toHaveBeenCalledWith('user-1', undefined);
+    act(() => renderer!.unmount());
+    expect(binding).toBeUndefined();
+  });
+
+  function renderToolbar(message: MessageListItem, isToolbarEnabled = true, bind?: BindToolbar) {
     act(() => {
       const messages: ConversationMessage[] = [
         {
@@ -247,7 +282,11 @@ describe('UserMessageToolbar', () => {
           messages={messages}
         >
           <ChatMessageRowProvider messages={messages} timestampMessageIds={new Set()}>
-            <UserMessageToolbar message={message} />
+            {bind ? (
+              <ChatNshActions message={message} bind={bind} showUsage={false} />
+            ) : (
+              <UserMessageToolbar message={message} />
+            )}
           </ChatMessageRowProvider>
         </AssistantMessageActionsProvider>
       );

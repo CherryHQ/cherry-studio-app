@@ -461,7 +461,7 @@ export function ChatWorkspace({
                         !subscriptionPromptMessageId &&
                         !failureModelSwitchMessageId &&
                         !live.interactions.length
-                          ? { assistant: assistantPresentation, disclaimerMessageId }
+                          ? { assistant: assistantPresentation, showUsage: Boolean(renderUsage) }
                           : undefined
                       }
                       artifactsMessages={artifactsMessages}

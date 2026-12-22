@@ -1,11 +1,8 @@
 /** Only display data crosses into the reader. Attachment and step indices refer to this message. */
 export type TranscriptMetadata = Readonly<{
   inline?: true;
-  model?: string;
   time?: string;
-  canRetry?: boolean;
   failed?: boolean;
-  quote?: string;
   files?: readonly { index: number; label: string; image: boolean; thumbnail?: string }[];
   process?: readonly {
     index: number;
@@ -15,21 +12,37 @@ export type TranscriptMetadata = Readonly<{
     preview?: string;
   }[];
   processTitle?: string;
+  processExpanded?: boolean;
   sources?: string;
-  branch?: { index: number; count: number };
-  translation?: { title: string; visible: boolean; text: string; feedback?: string };
 }>;
 
-export type TranscriptLabels = Readonly<{
-  copy: string;
-  retry: string;
-  regenerate: string;
-  more: string;
-  quote?: string;
-  previous: string;
-  next: string;
-  previousQuestion: string;
-  nextQuestion: string;
+export type TranscriptLabels = Readonly<{ copy: string; quote?: string }>;
+
+export type TranscriptButton = Readonly<{
+  id: string;
+  icon:
+    | 'copy'
+    | 'check'
+    | 'volume'
+    | 'stop'
+    | 'spinner'
+    | 'retry'
+    | 'at'
+    | 'fork'
+    | 'edit'
+    | 'translate'
+    | 'share'
+    | 'more';
+  label: string;
+  tone?: 'muted' | 'default' | 'success' | 'primary';
+  disabled?: boolean;
+  busy?: boolean;
+}>;
+
+export type TranscriptToolbar = Readonly<{
+  buttons: readonly TranscriptButton[];
+  usage?: { accessibilityLabel: string; candidates: readonly string[] };
+  translation?: boolean;
 }>;
 
 /** The complete data contract with the bundled reader. Never send session or tool objects. */
@@ -41,6 +54,7 @@ export type TranscriptRow = Readonly<{
   status?: string;
   details: boolean;
   footer?: string;
+  toolbar?: TranscriptToolbar;
   meta?: TranscriptMetadata;
 }>;
 
@@ -55,11 +69,16 @@ export type TranscriptAppearance = Readonly<{
   fontSize: number;
   lineHeight: number;
   captionSize: number;
-  assistant: string;
-  avatar?: string;
+  primary: string;
+  success: string;
+  actionSize: number;
+  actionHitSlop: number;
+  actionPadding: number;
+  rowPadding: number;
+  assistantPadding: number;
+  userPadding: number;
+  authorSize: number;
   labels: TranscriptLabels;
-  autoCollapse: boolean;
-  busy: boolean;
   showDetails: string;
   scrollToBottom: string;
 }>;
@@ -84,19 +103,7 @@ export type TranscriptPacket = {
 };
 
 export type TranscriptAction =
-  | {
-      kind:
-        | 'copy'
-        | 'retry'
-        | 'more'
-        | 'previous'
-        | 'next'
-        | 'sources'
-        | 'details'
-        | 'translation'
-        | 'openQuote';
-      id: string;
-    }
+  | { kind: 'sources' | 'details'; id: string }
   | { kind: 'code' | 'quote' | 'link'; id: string; value: string }
   | { kind: 'file' | 'step'; id: string; index: number };
 
@@ -105,7 +112,8 @@ export type TranscriptEvent =
   | { kind: 'visible'; images: string[]; reasoning: string[] }
   | { kind: 'applied'; sequence: number; reached?: string }
   | { kind: 'position'; id: string; offset: number; progress: number }
-  | { kind: 'inline'; ids: string[] }
+  | { kind: 'mounted'; ids: string[] }
+  | { kind: 'toolbar'; id: string; value: string }
   | { kind: 'older' };
 
 /** Treat the view as an event source, never as the authority for a file, branch, URL or action. */
@@ -119,7 +127,7 @@ export function parseTranscriptEvent(data: string): TranscriptEvent | undefined 
   if (!event || typeof event !== 'object') return;
   const { kind, id, sequence, offset, progress, index, value } = event;
   if (kind === 'older') return { kind };
-  if (kind === 'inline') {
+  if (kind === 'mounted') {
     const { ids } = event;
     if (Array.isArray(ids) && ids.every((id) => typeof id === 'string')) return { kind, ids };
     return;
@@ -155,16 +163,10 @@ export function parseTranscriptEvent(data: string): TranscriptEvent | undefined 
         return { kind, id, offset, progress };
       }
       break;
-    case 'copy':
-    case 'retry':
-    case 'more':
-    case 'previous':
-    case 'next':
     case 'sources':
     case 'details':
-    case 'translation':
-    case 'openQuote':
       return { kind, id };
+    case 'toolbar':
     case 'quote':
     case 'code':
     case 'link':
