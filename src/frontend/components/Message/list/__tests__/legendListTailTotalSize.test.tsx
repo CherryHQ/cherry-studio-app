@@ -6,17 +6,18 @@ import {
   useLayoutEffect,
   type ComponentProps,
 } from 'react';
-import {
-  Animated,
-  Text,
-  View,
-  type LayoutChangeEvent,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
-  type ScrollView,
-  type ScrollViewProps,
+import * as ReactModule from 'react';
+import * as ReactNativeModule from 'react-native';
+import type {
+  LayoutChangeEvent,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
+  ScrollView,
+  ScrollViewProps,
 } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+
+const { Animated, Text, View } = ReactNativeModule;
 
 // Jest resolves package exports without the "react-native" condition and selects the DOM web
 // build; load the real React Native entry so this suite tests the mobile runtime directly.
@@ -86,7 +87,9 @@ function findContainersLayerHeight(renderer: ReactTestRenderer): number {
       : rawStyle;
     const height = flat?.height;
     if (height && typeof height === 'object' && '__getValue' in height) {
-      return (height as Animated.Value & { __getValue: () => number }).__getValue();
+      return (
+        height as ReactNativeModule.Animated.Value & { __getValue: () => number }
+      ).__getValue();
     }
     if (typeof height === 'number') {
       return height;
@@ -774,8 +777,9 @@ describe('LegendList prefix-sum invariant (positions monotonicity and totalSize)
       assistant: { average: 400, count: 1 },
     });
 
-    // Populate TWO distinct keys, clearCaches, then re-measure a-1 with a new height:
-    // if averageSizeEntries wasn't cleared, the old entry would corrupt the post-clear count/average.
+    // Populate TWO distinct keys, clearCaches, then re-measure BOTH with new heights:
+    // if averageSizeEntries wasn't cleared, a-2's stale { size: 300, type: 'assistant' } entry
+    // would leave the bucket at { average: 120, count: 1 } instead of { average: 210, count: 2 }.
     layoutItem('a-2', 300);
     expect(listRef.current!.getState().getAverageItemSizes()).toEqual({
       assistant: { average: 350, count: 2 },
@@ -788,5 +792,250 @@ describe('LegendList prefix-sum invariant (positions monotonicity and totalSize)
     expect(listRef.current!.getState().getAverageItemSizes()).toEqual({
       assistant: { average: 120, count: 1 },
     });
+    layoutItem('a-2', 300);
+    expect(listRef.current!.getState().getAverageItemSizes()).toEqual({
+      assistant: { average: 210, count: 2 },
+    });
+  });
+
+  test('removes averageSizes entry via Fabric canSkipMeasurement without manual onLayout', () => {
+    const globalWithFabric = globalThis as { nativeFabricUIManager?: unknown };
+    const hadFabricGlobal = Object.prototype.hasOwnProperty.call(
+      globalWithFabric,
+      'nativeFabricUIManager',
+    );
+    const prevFabricGlobal = globalWithFabric.nativeFabricUIManager;
+    let FabricLegendList!: typeof LegendList;
+
+    try {
+      globalWithFabric.nativeFabricUIManager = {};
+      jest.isolateModules(() => {
+        // Reuse the outer React and react-native modules so hooks and Animated share one dispatcher.
+        jest.doMock('react', () => ReactModule);
+        jest.doMock('react-native', () => ReactNativeModule);
+        FabricLegendList = (
+          jest.requireActual('../../../../../../node_modules/@legendapp/list/react-native.js') as {
+            LegendList: typeof LegendList;
+          }
+        ).LegendList;
+      });
+    } finally {
+      jest.dontMock('react');
+      jest.dontMock('react-native');
+      if (hadFabricGlobal) {
+        globalWithFabric.nativeFabricUIManager = prevFabricGlobal;
+      } else {
+        delete globalWithFabric.nativeFabricUIManager;
+      }
+    }
+
+    const listRef = createRef<LegendListRef>();
+    let latestScrollProps: CapturedScrollProps = {};
+    let fixedSizes: Record<string, number> = {};
+
+    const MockScrollView = forwardRef<ScrollView, ScrollViewProps>(
+      function MockScrollView(scrollProps, forwardedRef) {
+        useLayoutEffect(() => {
+          latestScrollProps = {
+            onLayout: scrollProps.onLayout,
+            onScroll: scrollProps.onScroll,
+            onScrollBeginDrag: scrollProps.onScrollBeginDrag,
+          };
+        });
+        useImperativeHandle(
+          forwardedRef,
+          () =>
+            ({
+              flashScrollIndicators: jest.fn(),
+              getScrollResponder: jest.fn(),
+              getScrollableNode: jest.fn(),
+              measure: (cb: (x: number, y: number, width: number, height: number) => void) => {
+                cb(0, 0, 400, VIEWPORT_HEIGHT);
+              },
+              scrollTo: jest.fn(),
+              scrollToEnd: jest.fn(),
+            }) as unknown as ScrollView,
+          [],
+        );
+        return <View testID="mock-scroll-view">{scrollProps.children}</View>;
+      },
+    );
+
+    const renderList = (data: MockItem[]) => (
+      <FabricLegendList<MockItem>
+        ref={listRef}
+        data={data}
+        drawDistance={80}
+        estimatedItemSize={ESTIMATED_ITEM_SIZE}
+        getFixedItemSize={(item) => fixedSizes[item.id]}
+        getItemType={(item) => item.type}
+        keyExtractor={(item) => item.id}
+        maintainVisibleContentPosition={{ data: true }}
+        recycleItems={false}
+        renderItem={({ item }) => <Text testID={`item-${item.id}`}>{item.label}</Text>}
+        renderScrollComponent={(scrollProps) => <MockScrollView {...scrollProps} />}
+      />
+    );
+
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(renderList([{ id: 'a-1', label: 'Assistant 1', type: 'assistant' }]));
+    });
+    cleanups.push(() => {
+      act(() => {
+        renderer.unmount();
+      });
+    });
+
+    act(() => {
+      latestScrollProps.onLayout?.(createLayoutEvent(VIEWPORT_HEIGHT));
+      jest.runOnlyPendingTimers();
+    });
+
+    act(() => {
+      findContainerOnLayout(renderer, 'a-1')(createLayoutEvent(400));
+    });
+    expect(listRef.current!.getState().getAverageItemSizes()).toEqual({
+      assistant: { average: 400, count: 1 },
+    });
+
+    // Switch a-1 to fixed size matching its known height (400) and trigger a data update
+    // WITHOUT manually invoking onLayout so ContainerLayoutCoordinator hits canSkipMeasurement.
+    fixedSizes = { 'a-1': 400 };
+    act(() => {
+      renderer.update(renderList([{ id: 'a-1', label: 'Assistant 1', type: 'assistant' }]));
+      jest.runOnlyPendingTimers();
+    });
+
+    expect(listRef.current!.getState().getAverageItemSizes()).toEqual({});
+  });
+
+  test('multi-column prepareColumnStartState respects preferCachedSize during upward scroll', () => {
+    const listRef = createRef<LegendListRef>();
+    let latestScrollProps: CapturedScrollProps = {};
+
+    const MockScrollView = forwardRef<ScrollView, ScrollViewProps>(
+      function MockScrollView(scrollProps, forwardedRef) {
+        useLayoutEffect(() => {
+          latestScrollProps = {
+            onLayout: scrollProps.onLayout,
+            onScroll: scrollProps.onScroll,
+            onScrollBeginDrag: scrollProps.onScrollBeginDrag,
+          };
+        });
+        useImperativeHandle(
+          forwardedRef,
+          () =>
+            ({
+              flashScrollIndicators: jest.fn(),
+              getScrollResponder: jest.fn(),
+              getScrollableNode: jest.fn(),
+              measure: (cb: (x: number, y: number, width: number, height: number) => void) => {
+                cb(0, 0, 400, VIEWPORT_HEIGHT);
+              },
+              scrollTo: jest.fn(),
+              scrollToEnd: jest.fn(),
+            }) as unknown as ScrollView,
+          [],
+        );
+        return <View testID="mock-scroll-view">{scrollProps.children}</View>;
+      },
+    );
+
+    const MULTI_COUNT = 30;
+    const data: MockItem[] = Array.from({ length: MULTI_COUNT }, (_, i) => ({
+      id: `mc-${i}`,
+      label: `Item ${i}`,
+      // mc-2 (row 1, col 0) stays unmeasured while mc-16 (row 8, col 0) raises assistant-empty avg to 900.
+      type: i === 2 || i === 16 ? 'assistant-empty' : i % 2 === 0 ? 'assistant' : 'user',
+    }));
+
+    const renderList = () => (
+      <LegendList<MockItem>
+        ref={listRef}
+        data={data}
+        drawDistance={80}
+        estimatedItemSize={ESTIMATED_ITEM_SIZE}
+        getItemType={(item) => item.type}
+        keyExtractor={(item) => item.id}
+        maintainVisibleContentPosition={{ data: true }}
+        numColumns={2}
+        recycleItems={false}
+        renderItem={({ item }) => <Text testID={`item-${item.id}`}>{item.label}</Text>}
+        renderScrollComponent={(scrollProps) => <MockScrollView {...scrollProps} />}
+      />
+    );
+
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(renderList());
+    });
+    cleanups.push(() => {
+      act(() => {
+        renderer.unmount();
+      });
+    });
+
+    act(() => {
+      latestScrollProps.onLayout?.(createLayoutEvent(VIEWPORT_HEIGHT));
+      jest.runOnlyPendingTimers();
+    });
+
+    const hasMountedItem = (id: string) =>
+      renderer.root.findAllByProps({ testID: `item-${id}` }).length > 0;
+
+    const layoutItem = (id: string, height: number) => {
+      act(() => {
+        findContainerOnLayout(renderer, id)(createLayoutEvent(height));
+      });
+    };
+
+    // Scroll to y = 2400 (row 8, mc-16) while leaving mc-2 offscreen and unmeasured (cached at 300).
+    act(() => {
+      jest.advanceTimersByTime(50);
+      latestScrollProps.onScroll?.(
+        createScrollEvent(2400, listRef.current!.getState().contentLength),
+      );
+    });
+    for (let i = 0; i < MULTI_COUNT; i += 1) {
+      if (i !== 2 && hasMountedItem(`mc-${i}`)) {
+        layoutItem(`mc-${i}`, i === 16 ? 900 : 300);
+      }
+    }
+    expect(listRef.current!.getState().getAverageItemSizes()['assistant-empty']).toEqual({
+      average: 900,
+      count: 1,
+    });
+
+    const row2PosBefore = listRef.current!.getState().positionAtIndex(4);
+    expect(row2PosBefore).toBe(600);
+
+    // Scroll upward with non-zero velocity to y = 700 so startBuffered lands on row 2 (index 4..5),
+    // exercising prepareColumnStartState -> calculateRowMaxSize on row 1 (containing unmeasured mc-2).
+    // With preferCachedSize forwarded during shouldOptimize, mc-2 keeps its cached 300px height (not 900px).
+    act(() => {
+      jest.advanceTimersByTime(50);
+      latestScrollProps.onScroll?.(
+        createScrollEvent(700, listRef.current!.getState().contentLength),
+      );
+    });
+
+    const stateAfter = listRef.current!.getState();
+    expect(stateAfter.startBuffered).toBeGreaterThanOrEqual(4);
+    expect(stateAfter.startBuffered).toBeLessThanOrEqual(5);
+    expect(stateAfter.positionAtIndex(4)).toBe(row2PosBefore);
+    for (let row = 0; row < MULTI_COUNT / 2 - 1; row += 1) {
+      expect(stateAfter.positionAtIndex((row + 1) * 2)).toBeGreaterThan(
+        stateAfter.positionAtIndex(row * 2),
+      );
+    }
+    const lastRowStart = MULTI_COUNT - 2;
+    const lastRowPos = stateAfter.positionAtIndex(lastRowStart);
+    const lastRowMaxSize = Math.max(
+      stateAfter.sizeAtIndex(lastRowStart) ?? ESTIMATED_ITEM_SIZE,
+      stateAfter.sizeAtIndex(lastRowStart + 1) ?? ESTIMATED_ITEM_SIZE,
+    );
+    expect(stateAfter.contentLength).toBe(lastRowPos + lastRowMaxSize);
+    expect(findContainersLayerHeight(renderer)).toBe(stateAfter.contentLength);
   });
 });
