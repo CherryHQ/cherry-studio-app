@@ -82,6 +82,14 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
       platform,
     );
   }
+  // Metro's inlineRequires double-inlines top-level aliases of static ESM imports
+  // (e.g. `const X = IMPORTED`), dropping METRO_INLINE_REQUIRES_INIT_LOC so
+  // collectDependencies marks the request as CJS (`isESMImport: false`). Earendil
+  // packages are ESM-only and declare `"import"` exports without `"require"` or
+  // `"default"`, so keep their package-exports lookup on the ESM condition.
+  if (!context.isESMImport && moduleName.startsWith('@earendil-works/')) {
+    return context.resolveRequest({ ...context, isESMImport: true }, moduleName, platform);
+  }
   return context.resolveRequest(context, moduleName, platform);
 };
 
