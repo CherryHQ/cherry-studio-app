@@ -25,6 +25,7 @@ import Animated, {
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
+import { Screen, ScreenContainer } from 'react-native-screens';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { useLiveReducedMotion } from '../../motion-preferences';
@@ -86,26 +87,11 @@ const IosTabScreen = memo(function IosTabScreen({
   baseScreenStyle,
   isRevealed,
   render,
-  route,
   scrimBaseStyle,
   underlayScrimStyle,
 }: IosTabScreenProps) {
-  const isFocused = activityState === 2;
-  const screenStyle = isFocused
-    ? focusedScreenStyle
-    : activityState === 1
-      ? revealedScreenStyle
-      : inactiveScreenStyle;
-
   return (
-    <View
-      accessibilityElementsHidden={!isFocused}
-      collapsable={false}
-      importantForAccessibility={isFocused ? 'auto' : 'no-hide-descendants'}
-      pointerEvents={isFocused ? 'auto' : 'none'}
-      style={screenStyle}
-      testID={`ios-tab-screen-${route.key}`}
-    >
+    <Screen activityState={activityState} enabled style={StyleSheet.absoluteFill}>
       <Animated.View
         className="relative flex-1 overflow-hidden"
         style={[baseScreenStyle, animatedStyle]}
@@ -115,7 +101,7 @@ const IosTabScreen = memo(function IosTabScreen({
           <Animated.View pointerEvents="none" style={[scrimBaseStyle, underlayScrimStyle]} />
         ) : null}
       </Animated.View>
-    </View>
+    </Screen>
   );
 }, areIosTabScreenPropsEqual);
 
@@ -369,7 +355,7 @@ export function IosTabDeck({
       safeWidth={safeWidth}
       startReveal={startReveal}
     >
-      <View style={styles.screenContainer} testID="ios-tab-deck">
+      <ScreenContainer enabled style={styles.screenContainer}>
         {routes.map((route) => {
           const isFocused = route.key === focusedKey;
           const isRevealed = revealedKey === route.key;
@@ -393,18 +379,11 @@ export function IosTabDeck({
             />
           );
         })}
-      </View>
+      </ScreenContainer>
     </IosTabEdgeBackSurface>
   );
 }
 
 const styles = StyleSheet.create({
   screenContainer: { flex: 1 },
-  screenFocused: { opacity: 1, zIndex: 2 },
-  screenInactive: { opacity: 0, zIndex: 0 },
-  screenRevealed: { opacity: 1, zIndex: 1 },
 });
-
-const focusedScreenStyle = [StyleSheet.absoluteFill, styles.screenFocused];
-const revealedScreenStyle = [StyleSheet.absoluteFill, styles.screenRevealed];
-const inactiveScreenStyle = [StyleSheet.absoluteFill, styles.screenInactive];

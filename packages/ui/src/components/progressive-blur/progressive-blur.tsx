@@ -134,12 +134,8 @@ function ProgressiveBlurRoot({
   );
 }
 
-function ProgressiveBlurScope({ backdropId, children, enabled }: ProgressiveBlurScopeProps) {
-  return (
-    <LiquidBackdropScope backdropId={backdropId} enabled={enabled}>
-      {children}
-    </LiquidBackdropScope>
-  );
+function ProgressiveBlurScope({ backdropId, children }: ProgressiveBlurScopeProps) {
+  return <LiquidBackdropScope backdropId={backdropId}>{children}</LiquidBackdropScope>;
 }
 
 function ProgressiveBlurTarget({

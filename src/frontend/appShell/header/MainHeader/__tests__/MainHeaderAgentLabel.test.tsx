@@ -22,7 +22,7 @@ let mockLastAgentId: string | null = null;
 let mockSessionAgentId: string | undefined;
 let mockSessionId: string | undefined;
 let mockScreenFocused = true;
-let mockDrawerOpen = false;
+let mockSidebarPresence: 'persistent' | 'open' | 'closed' = 'closed';
 let mockChatSource: {
   source: 'local' | 'remote' | 'team';
   openLocal: jest.Mock;
@@ -55,7 +55,7 @@ jest.mock('expo-router', () => ({
 }));
 
 jest.mock('@/frontend/appShell/sidebar', () => ({
-  useOverlayDrawerOpen: () => mockDrawerOpen,
+  useOptionalSidebarPresence: () => mockSidebarPresence,
 }));
 
 jest.mock('@/frontend/components/AgentEditor', () => ({
@@ -262,6 +262,7 @@ describe('MainHeaderAgentLabel', () => {
     mockSessionAgentId = 'agent-1';
     mockSessionId = 'session-1';
     mockScreenFocused = true;
+    mockSidebarPresence = 'closed';
     mockChatSource = null;
     mockTeamOverlay = null;
   });
@@ -415,7 +416,7 @@ describe('MainHeaderAgentLabel', () => {
 
   it('pauses MainHeaderAgentLabel mirror animation when idle, unfocused, or covered by the drawer', async () => {
     mockScreenFocused = true;
-    mockDrawerOpen = false;
+    mockSidebarPresence = 'closed';
 
     await act(async () => {
       renderer = create(<MainHeaderAgentLabel agent={{ name: 'Peanut' }} />);
@@ -431,7 +432,7 @@ describe('MainHeaderAgentLabel', () => {
     });
     expect(renderer!.root.findByProps({ testID: 'current-agent-label' }).props.animated).toBe(true);
 
-    mockDrawerOpen = true;
+    mockSidebarPresence = 'open';
     await act(async () => {
       renderer!.update(
         <MainHeaderAgentLabel agent={{ name: 'Peanut' }} agentActivity="thinking" />,
@@ -441,7 +442,15 @@ describe('MainHeaderAgentLabel', () => {
       false,
     );
 
-    mockDrawerOpen = false;
+    mockSidebarPresence = 'persistent';
+    await act(async () => {
+      renderer!.update(
+        <MainHeaderAgentLabel agent={{ name: 'Peanut' }} agentActivity="thinking" />,
+      );
+    });
+    expect(renderer!.root.findByProps({ testID: 'current-agent-label' }).props.animated).toBe(true);
+
+    mockSidebarPresence = 'closed';
     mockScreenFocused = false;
     await act(async () => {
       renderer!.update(

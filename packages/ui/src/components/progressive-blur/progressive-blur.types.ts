@@ -12,8 +12,6 @@ export type ProgressiveBlurTintStrength = 'none' | 'subtle' | 'regular' | 'stron
 export type ProgressiveBlurScopeProps = PropsWithChildren<{
   /** Optional explicit backdrop identifier; defaults to a stable React `useId()`. */
   backdropId?: string;
-  /** Disables native backdrop recording and sampling while covered. Defaults to `true`. */
-  enabled?: boolean;
 }>;
 
 export type ProgressiveBlurProps = {

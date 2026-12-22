@@ -122,7 +122,7 @@ export function DrawerPanel({
       testID={testID}
     >
       {/* Search covers the sidebar instead of replacing it, so its list keeps its place. */}
-      <ProgressiveBlur.Scope enabled={!hidden}>
+      <ProgressiveBlur.Scope>
         <ContentStack
           accessibilityElementsHidden={isSearching}
           size="fill"

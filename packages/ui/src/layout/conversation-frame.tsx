@@ -74,14 +74,12 @@ function Content({
 
 /** Places the header inside the conversation or above it, respecting a full-screen reader. */
 function Frame({
-  backdropEnabled = true,
   children,
   headerPlacement = 'overlay',
   surface = 'default',
   headerHidden,
   renderHeader,
 }: PropsWithChildren<{
-  backdropEnabled?: boolean;
   headerPlacement?: 'overlay' | 'inline';
   surface?: 'sheet' | 'default';
   headerHidden?: boolean;
@@ -109,7 +107,7 @@ function Frame({
     );
   }
   return (
-    <ProgressiveBlur.Scope enabled={backdropEnabled}>
+    <ProgressiveBlur.Scope>
       <View className={`flex-1 ${bodySurfaceClassName}`}>
         <ConversationSurface value={surface}>{children}</ConversationSurface>
       </View>

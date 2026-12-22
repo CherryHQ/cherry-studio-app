@@ -3,7 +3,7 @@ export { DockedSidebar, Sidebar } from './components/Sidebar';
 export {
   OverlaySidebarPresenceProvider,
   type SidebarPresence,
-  useOverlayDrawerOpen,
+  useOptionalSidebarPresence,
   useSidebarPresence,
 } from './hooks/useSidebarPresence';
 export {

@@ -5,7 +5,6 @@ import {
   LiquidEdgeBlurView,
   liquidMaterialCapabilities,
 } from '../../../../../../modules/liquid-material';
-import { useLiquidBackdropEnabled } from '../../../utils/liquid-backdrop-context';
 import type { ProgressiveBlurFrameProps } from './progressive-blur-frame.types';
 import { ProgressiveBlurTintVeil } from './progressive-blur-tint-veil';
 
@@ -13,7 +12,6 @@ function AndroidGpuEdgeBlur({
   backdropId,
   blurRadius,
   edge,
-  enabled,
   solidFraction,
   style,
   surfaceClassName,
@@ -29,7 +27,7 @@ function AndroidGpuEdgeBlur({
   | 'surfaceClassName'
   | 'testID'
   | 'tintOpacity'
-> & { backdropId: string; enabled: boolean }) {
+> & { backdropId: string }) {
   const { backgroundColor } = useResolveClassNames(surfaceClassName);
   const NativeEdgeBlur = LiquidEdgeBlurView!;
 
@@ -38,7 +36,6 @@ function AndroidGpuEdgeBlur({
       backdropId={backdropId}
       blurRadius={blurRadius}
       edge={edge}
-      enabled={enabled}
       solidFraction={solidFraction}
       style={[StyleSheet.absoluteFill, style]}
       testID={testID}
@@ -67,7 +64,6 @@ export function ProgressiveBlurFrame({
   testID,
   tintOpacity,
 }: ProgressiveBlurFrameProps) {
-  const scopeEnabled = useLiquidBackdropEnabled();
   if (
     backdropId &&
     LiquidEdgeBlurView !== null &&
@@ -78,7 +74,6 @@ export function ProgressiveBlurFrame({
         backdropId={backdropId}
         blurRadius={blurRadius}
         edge={edge}
-        enabled={scopeEnabled}
         solidFraction={solidFraction}
         style={style}
         surfaceClassName={surfaceClassName}

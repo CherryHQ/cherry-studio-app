@@ -15,11 +15,10 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Platform, type ViewInstance } from 'react-native';
+import type { ViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useHideFloatingDock } from '@/frontend/appShell/navigationShell/state';
-import { useOverlayDrawerOpen } from '@/frontend/appShell/sidebar';
 import {
   ChatMirrorActivityScope,
   useChatMirrorActivity,
@@ -82,12 +81,10 @@ function ChatScreenContent({
 }: ChatScreenFrameProps) {
   const blurTarget = useRef<ViewInstance>(null);
   const isShareSelecting = useChatShareHeaderSelection() !== undefined;
-  const isDrawerOpen = useOverlayDrawerOpen();
   return (
     <>
       {surface !== 'sheet' ? <ChatScreenDockGuard hidden={isShareSelecting} /> : null}
       <ConversationFrame
-        backdropEnabled={Platform.OS !== 'android' || !isDrawerOpen}
         headerPlacement={headerPlacement}
         surface={surface}
         renderHeader={(hidden) => (

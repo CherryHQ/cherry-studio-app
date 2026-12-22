@@ -4,7 +4,6 @@ import {
   LiquidBackdropHostView,
   liquidMaterialCapabilities,
 } from '../../../../../../modules/liquid-material';
-import { useLiquidBackdropEnabled } from '../../../utils/liquid-backdrop-context';
 import type { ProgressiveBlurTargetFrameProps } from './progressive-blur-target-frame.types';
 
 /**
@@ -18,7 +17,6 @@ export function ProgressiveBlurTargetFrame({
   style,
   testID,
 }: ProgressiveBlurTargetFrameProps) {
-  const scopeEnabled = useLiquidBackdropEnabled();
   const innerClassName = className ? `flex-1 ${className}` : 'flex-1';
 
   if (
@@ -28,12 +26,7 @@ export function ProgressiveBlurTargetFrame({
   ) {
     const NativeHost = LiquidBackdropHostView;
     return (
-      <NativeHost
-        backdropId={backdropId}
-        enabled={scopeEnabled}
-        style={styles.host}
-        testID={testID}
-      >
+      <NativeHost backdropId={backdropId} style={styles.host} testID={testID}>
         <View className={innerClassName} style={style}>
           {children}
         </View>

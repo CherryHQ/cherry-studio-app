@@ -14,7 +14,7 @@ import {
   parseChatRoute,
   useStartNewChat,
 } from '@/frontend/appShell/navigation/chat';
-import { useOverlayDrawerOpen } from '@/frontend/appShell/sidebar';
+import { useOptionalSidebarPresence } from '@/frontend/appShell/sidebar';
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { CloudMark } from '@/frontend/components/CloudMark';
 import { usePersistCache } from '@/frontend/data';
@@ -71,6 +71,39 @@ export function MainHeaderAgentSwitch({ onPress }: { onPress: () => void }) {
   );
 }
 
+type HeaderAgentAvatarProps = {
+  accessibilityLabel: string;
+  agent: Pick<Agent, 'name'> &
+    Partial<Pick<Agent, 'avatar' | 'avatarUri'>> & { emoji?: string; isCloud?: boolean };
+  agentActivity: CherryIpState;
+  onPress?: () => void;
+};
+
+function ActiveHeaderAgentAvatar({
+  accessibilityLabel,
+  agent,
+  agentActivity,
+  onPress,
+}: HeaderAgentAvatarProps) {
+  const isFocused = useIsFocused();
+  const presence = useOptionalSidebarPresence();
+  return (
+    <AgentAvatar
+      accessibilityLabel={accessibilityLabel}
+      animated={isFocused && presence !== 'open'}
+      avatar={agent.avatar}
+      badge={agent.isCloud ? <CloudMark /> : undefined}
+      cherryState={agentActivity}
+      emoji={agent.emoji}
+      name={agent.name}
+      onPress={onPress}
+      testID="current-agent-label"
+      uri={agent.avatarUri}
+      variant="mirror"
+    />
+  );
+}
+
 export function MainHeaderAgentLabel({
   agent,
   agentActivity = 'idle',
@@ -84,8 +117,6 @@ export function MainHeaderAgentLabel({
   pressed?: boolean;
 }) {
   const { t } = useTranslation();
-  const isFocused = useIsFocused();
-  const isDrawerOpen = useOverlayDrawerOpen();
   const recordGuideAction = useRecordGuideAction();
   const handlePress = onPress
     ? () => {
@@ -98,19 +129,28 @@ export function MainHeaderAgentLabel({
     <FeatureGuideTarget targetId="chat.agent_header">
       <AvatarNamePill.Stack
         avatar={
-          <AgentAvatar
-            accessibilityLabel={label}
-            animated={isFocused && !isDrawerOpen && agentActivity !== 'idle'}
-            avatar={agent.avatar}
-            badge={agent.isCloud ? <CloudMark /> : undefined}
-            cherryState={agentActivity}
-            emoji={agent.emoji}
-            name={agent.name}
-            onPress={handlePress}
-            testID="current-agent-label"
-            uri={agent.avatarUri}
-            variant="mirror"
-          />
+          agentActivity === 'idle' ? (
+            <AgentAvatar
+              accessibilityLabel={label}
+              animated={false}
+              avatar={agent.avatar}
+              badge={agent.isCloud ? <CloudMark /> : undefined}
+              cherryState={agentActivity}
+              emoji={agent.emoji}
+              name={agent.name}
+              onPress={handlePress}
+              testID="current-agent-label"
+              uri={agent.avatarUri}
+              variant="mirror"
+            />
+          ) : (
+            <ActiveHeaderAgentAvatar
+              accessibilityLabel={label}
+              agent={agent}
+              agentActivity={agentActivity}
+              onPress={handlePress}
+            />
+          )
         }
         pressed={pressed}
       >

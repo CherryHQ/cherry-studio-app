@@ -168,24 +168,4 @@ describe('ProgressiveBlur', () => {
       renderer!.root.findByType('ProgressiveBlurFrame' as never).props.backdropId,
     ).toBeUndefined();
   });
-
-  it('propagates enabled=false from ProgressiveBlur.Scope to descendants', () => {
-    const { useLiquidBackdropEnabled } = jest.requireActual(
-      '../../../utils/liquid-backdrop-context',
-    ) as typeof import('../../../utils/liquid-backdrop-context');
-    let seenEnabled: boolean | undefined;
-    function Probe() {
-      seenEnabled = useLiquidBackdropEnabled();
-      return null;
-    }
-
-    act(() => {
-      renderer = create(
-        <ProgressiveBlur.Scope backdropId="chat-scope" enabled={false}>
-          <Probe />
-        </ProgressiveBlur.Scope>,
-      );
-    });
-    expect(seenEnabled).toBe(false);
-  });
 });

@@ -10,23 +10,22 @@ import { useOptionalSidebarColumn, useSidebarColumn } from '../SidebarColumn';
  */
 export type SidebarPresence = 'persistent' | 'open' | 'closed';
 
-const OverlayImmediatePresence = createContext<'open' | 'closed'>('closed');
 const OverlayPresence = createContext<'open' | 'closed'>('closed');
 
 export function OverlaySidebarPresenceProvider({ children }: PropsWithChildren) {
   const status = useDrawerStatus();
   const deferredStatus = useDeferredValue(status);
-  return (
-    <OverlayImmediatePresence value={status}>
-      <OverlayPresence value={deferredStatus}>{children}</OverlayPresence>
-    </OverlayImmediatePresence>
-  );
+  return <OverlayPresence value={deferredStatus}>{children}</OverlayPresence>;
 }
 
-export function useOverlayDrawerOpen(): boolean {
+/** Deferred sidebar presence, returning `'closed'` when rendered outside `SidebarColumnProvider`. */
+export function useOptionalSidebarPresence(): SidebarPresence {
   const sidebar = useOptionalSidebarColumn();
-  const immediateStatus = use(OverlayImmediatePresence);
-  return Boolean(sidebar?.column.kind === 'overlay' && immediateStatus === 'open');
+  const drawerStatus = use(OverlayPresence);
+
+  if (!sidebar) return 'closed';
+  if (sidebar.column.kind === 'overlay') return drawerStatus;
+  return sidebar.column.kind === 'permanent' ? 'persistent' : 'closed';
 }
 
 export function useSidebarPresence(): SidebarPresence {
