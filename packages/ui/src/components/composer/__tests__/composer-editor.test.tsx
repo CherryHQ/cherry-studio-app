@@ -100,7 +100,7 @@ describe('Composer.Editor', () => {
     visible = true;
     measure(80);
     expect(fieldFrame()).toMatchObject({ height: 80, left: 0, right: 0 });
-    expect(fieldFrame()).not.toHaveProperty('bottom');
+    expect(fieldFrame()?.bottom).toBeUndefined();
     expect(editorHeight()).toBe(122);
     expect(mockTiming).not.toHaveBeenCalledWith(80, expect.anything());
     visible = false;
@@ -126,7 +126,7 @@ describe('Composer.Editor', () => {
       mockTiming.mockReturnValue(0.5);
       visible = true;
       expect(editorHeight()).toBe(74);
-      expect(fieldFrame()).not.toHaveProperty('bottom');
+      expect(fieldFrame()?.bottom).toBeUndefined();
       visible = false;
       expect(editorHeight()).toBe(32);
     } finally {
@@ -215,6 +215,7 @@ describe('Composer.Editor', () => {
     expect(expandButtons()).toHaveLength(0);
     expect(expansionSpacers()).toHaveLength(1);
     expect(expansionSpacers()[0].props.style.read()).toEqual({ height: 420 });
+    expect(fieldFrame()).toEqual({ bottom: 42, height: undefined, left: 0, right: 0 });
     expect(editorHeight()).toBeLessThan(120);
     const accessoriesRow = renderer.root
       .findAllByType(View)
@@ -272,7 +273,7 @@ describe('Composer.Editor', () => {
     act(() => renderer.update(renderWithAccessories()));
     expect(expansionSpacers()).toHaveLength(0);
     expect(editorHeight()).toBeLessThan(120);
-    expect(fieldFrame()).toMatchObject({ height: 32, left: 0, right: 0 });
+    expect(fieldFrame()).toEqual({ bottom: undefined, height: 32, left: 0, right: 0 });
     extraHeight.set(0);
     expect(expandButtons()).toHaveLength(1);
   });

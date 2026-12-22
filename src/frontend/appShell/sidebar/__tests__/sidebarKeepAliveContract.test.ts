@@ -7,30 +7,45 @@ function readRepoFile(relativePath: string) {
   return readFileSync(resolve(repoRoot, relativePath), 'utf8');
 }
 
+function stripComments(source: string) {
+  return source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+}
+
 describe('app keep-alive and sidebar render isolation contract', () => {
-  test('MainTabsNavigator keeps visited root tabs attached', () => {
-    const source = readRepoFile(
-      'src/frontend/appShell/navigationShell/MainTabsNavigator/MainTabsNavigator.tsx',
+  test('MainTabsNavigator keeps visited root tabs attached via JSX prop', () => {
+    const source = stripComments(
+      readRepoFile('src/frontend/appShell/navigationShell/MainTabsNavigator/MainTabsNavigator.tsx'),
     );
-    expect(source).toContain('detachInactiveScreens={false}');
+    expect(source).toMatch(/<Tabs\b[^>]*\bdetachInactiveScreens=\{false\}/s);
   });
 
   test('Sidebar keeps the overlay mounted after initial warmup', () => {
-    const source = readRepoFile('src/frontend/appShell/sidebar/components/Sidebar.tsx');
+    const source = stripComments(
+      readRepoFile('src/frontend/appShell/sidebar/components/Sidebar.tsx'),
+    );
     expect(source).toContain('DeferredOverlaySidebar');
     expect(source).toContain('const [mounted, setMounted] = useState(() => !coverVisible);');
     expect(source).toContain('OverlaySidebarPresenceProvider');
   });
 
-  test('SidebarRecents and SidebarConversationList memoize rows and list headers', () => {
-    const recents = readRepoFile('src/frontend/appShell/sidebar/components/SidebarRecents.tsx');
+  test('SidebarRecents, SidebarDesktopSource, and SidebarConversationList memoize rows and headers', () => {
+    const recents = stripComments(
+      readRepoFile('src/frontend/appShell/sidebar/components/SidebarRecents.tsx'),
+    );
     expect(recents).toContain('export const SidebarRecents = memo(');
+    expect(recents).toContain('const RemoteSidebarList = memo(');
     expect(recents).toContain('const header = useMemo(');
     expect(recents).toContain('const recentsHeader = useMemo(');
     expect(recents).toContain('const localListHeader = useMemo(');
 
-    const list = readRepoFile(
-      'src/frontend/appShell/sidebar/components/SidebarConversationList.tsx',
+    const desktopSource = stripComments(
+      readRepoFile('src/frontend/appShell/sidebar/components/SidebarDesktopSource.tsx'),
+    );
+    expect(desktopSource).toContain('export const SidebarDesktopSource = memo(');
+    expect(desktopSource).toContain('const remoteHeader = useMemo(');
+
+    const list = stripComments(
+      readRepoFile('src/frontend/appShell/sidebar/components/SidebarConversationList.tsx'),
     );
     expect(list).toContain('export const SidebarConversationList = memo(');
     expect(list).toContain('const SidebarAgentGroup = memo(');

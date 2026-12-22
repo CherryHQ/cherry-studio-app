@@ -48,11 +48,6 @@ const expandedAccessoriesRowStyle = {
   paddingRight: composerExpansionAccessorySlot,
 } as const;
 const expandedFooterMaskStyle = { height: 1200, top: -activeToolbarGap } as const;
-const expandedFieldFrameStyle = {
-  bottom: restingInputHeight + activeToolbarGap,
-  left: 0,
-  right: 0,
-} as const;
 // Shorter than the keyboard on purpose: the editor finishes its shape early in the keyboard's
 // travel, so the transcript reads one motion with a small early growth instead of two
 // overlapping ones. Interruptions reverse it; Reduce Motion lands directly.
@@ -212,13 +207,23 @@ export function ComposerEditor({
       (isAndroid ? (editingTarget.get() ? 1 : 0) : activeProgress.get()) *
         (restingInputHeight + activeToolbarGap),
   }));
-  const fieldFrameStyle = useAnimatedStyle(() => ({
-    // Pin height to the measured draft instead of animating `bottom`, avoiding per-frame
-    // Fabric Yoga commits during keyboard open/close while keeping target width snapped.
-    height: naturalFieldHeight.get(),
-    left: editingTarget.get() ? 0 : restingActionSlotWidth * (hasCompactAccessory ? 2 : 1),
-    right: editingTarget.get() ? 0 : restingActionSlotWidth * restingTrailingActionCount,
-  }));
+  const fieldFrameStyle = useAnimatedStyle(() =>
+    isPresented
+      ? {
+          bottom: restingInputHeight + activeToolbarGap,
+          height: undefined,
+          left: 0,
+          right: 0,
+        }
+      : {
+          // Pin height to the measured draft instead of animating `bottom`, avoiding per-frame
+          // Fabric Yoga commits during keyboard open/close while keeping target width snapped.
+          bottom: undefined,
+          height: naturalFieldHeight.get(),
+          left: editingTarget.get() ? 0 : restingActionSlotWidth * (hasCompactAccessory ? 2 : 1),
+          right: editingTarget.get() ? 0 : restingActionSlotWidth * restingTrailingActionCount,
+        },
+  );
   const compactAccessoryStyle = useAnimatedStyle(() => ({ opacity: 1 - activeProgress.get() }));
   const accessoryLift = expansion?.meta.accessoryLift;
   const sheetOffset = expansion?.meta.sheetOffset;
@@ -259,7 +264,7 @@ export function ComposerEditor({
           collapsable={false}
           className={isPresented ? 'absolute top-0' : 'absolute top-0 overflow-hidden'}
           pointerEvents="box-none"
-          style={isPresented ? expandedFieldFrameStyle : fieldFrameStyle}
+          style={fieldFrameStyle}
         >
           <Animated.View
             className={

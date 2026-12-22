@@ -312,6 +312,47 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
         'packages/ui/android/src/main/java/com/margelo/nitro/cherrystudio/ui/background-press-view.kt',
     tests: ['packages/ui/src/components/background-press/__tests__/background-press.test.tsx'],
   },
+  {
+    description: 'Composer layout and keyboard motion contract',
+    matches: (file) =>
+      [
+        'packages/ui/src/components/composer/components/composer-dock.tsx',
+        'packages/ui/src/components/composer/components/composer-editor.tsx',
+        'packages/ui/src/components/composer/components/composer-expansion.tsx',
+      ].includes(file),
+    tests: [
+      'packages/ui/src/components/composer/__tests__/composer-dock.test.tsx',
+      'packages/ui/src/components/composer/__tests__/composer-editor.test.tsx',
+      'packages/ui/src/components/composer/__tests__/composer-expansion.test.tsx',
+    ],
+  },
+  {
+    description: 'DockedPanel GPU handle and lazy popover clip contract',
+    matches: (file) => file === 'packages/ui/src/components/docked-panel/docked-panel.tsx',
+    tests: ['packages/ui/src/components/docked-panel/__tests__/docked-panel.test.tsx'],
+  },
+  {
+    description: 'Android LiquidMaterial GPU layer cache contract',
+    matches: (file) =>
+      /^modules\/liquid-material\/android\/src\/main\/java\/expo\/modules\/liquidmaterial\/(?:LiquidBackdropHostView|LiquidEdgeBlurView|LiquidGlassSurfaceView|LiquidMaterialShaders)\.kt$/.test(
+        file,
+      ),
+    tests: [
+      'packages/ui/src/components/surface/surface-frame/__tests__/androidLiquidMaterialContract.test.ts',
+    ],
+  },
+  {
+    description: 'App tab and sidebar keep-alive contract',
+    matches: (file) =>
+      [
+        'src/frontend/appShell/navigationShell/MainTabsNavigator/MainTabsNavigator.tsx',
+        'src/frontend/appShell/sidebar/components/Sidebar.tsx',
+        'src/frontend/appShell/sidebar/components/SidebarRecents.tsx',
+        'src/frontend/appShell/sidebar/components/SidebarDesktopSource.tsx',
+        'src/frontend/appShell/sidebar/components/SidebarConversationList.tsx',
+      ].includes(file),
+    tests: ['src/frontend/appShell/sidebar/__tests__/sidebarKeepAliveContract.test.ts'],
+  },
 ];
 
 export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [

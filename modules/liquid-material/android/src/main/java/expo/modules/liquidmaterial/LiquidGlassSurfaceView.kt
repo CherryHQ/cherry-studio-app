@@ -54,6 +54,7 @@ class LiquidGlassSurfaceView(
   private val cachedLayerNode: RenderNode? =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) RenderNode("LiquidGlassLayer") else null
   private var compositingLayerEnabled = false
+  private var lastDrawMode = 0
 
   private var glassShader: RuntimeShader? = null
   private var cachedBlurVibrancyEffect: RenderEffect? = null
@@ -208,6 +209,9 @@ class LiquidGlassSurfaceView(
         cachedLayerNode?.discardDisplayList()
         glassNode?.discardDisplayList()
       }
+      if (!value) {
+        lastDrawMode = 0
+      }
       invalidateSampleCache()
       invalidate()
     }
@@ -360,6 +364,7 @@ class LiquidGlassSurfaceView(
       cachedLayerNode?.discardDisplayList()
       glassNode?.discardDisplayList()
     }
+    lastDrawMode = 0
     super.onDetachedFromWindow()
   }
 
@@ -417,6 +422,12 @@ class LiquidGlassSurfaceView(
   ): Boolean {
     val node = glassNode ?: return false
     val layer = cachedLayerNode ?: return false
+    if (lastDrawMode != 1) {
+      effectsDirty = true
+      blurDirty = true
+      invalidateSampleCache()
+      lastDrawMode = 1
+    }
     if (glassShader == null) glassShader = LiquidMaterialShaders.createGlassSurfaceShader()
     val shader = glassShader ?: return false
 
@@ -551,6 +562,12 @@ class LiquidGlassSurfaceView(
   ) {
     val node = glassNode ?: return
     val layer = cachedLayerNode ?: return
+    if (lastDrawMode != 2) {
+      effectsDirty = true
+      blurDirty = true
+      invalidateSampleCache()
+      lastDrawMode = 2
+    }
     val w = width
     val h = height
     val sampleScale = computeSampleScale(w, h)

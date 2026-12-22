@@ -6,6 +6,7 @@ import { DockedPanel } from '../docked-panel';
 import type { useDockedPanel } from '../use-docked-panel';
 
 const mockUsePanelClip = jest.fn(() => ({ opacity: 1, transform: [] }));
+const mockReactions: (() => void)[] = [];
 
 jest.mock('@cherrystudio/app-icons/icons/box', () => () => null);
 jest.mock('../../../haptics', () => ({ haptics: { light: jest.fn() } }));
@@ -65,8 +66,23 @@ jest.mock('react-native-reanimated', () => {
   return {
     __esModule: true,
     default: { View },
+    Easing: { bezier: () => () => 0, linear: () => 0 },
+    ReduceMotion: { System: 'system' },
     cancelAnimation: jest.fn(),
-    useAnimatedReaction: jest.fn(),
+    useAnimatedReaction: <T,>(prepare: () => T, react: (value: T, previous: T | null) => void) => {
+      const index = React.useRef<number | undefined>(undefined);
+      const previous = React.useRef<T | null>(null);
+      if (index.current === undefined) index.current = mockReactions.length;
+      const evaluate = () => {
+        const next = prepare();
+        react(next, previous.current);
+        previous.current = next;
+      };
+      mockReactions[index.current] = evaluate;
+      React.useEffect(() => {
+        evaluate();
+      });
+    },
     useAnimatedStyle: (factory: () => object) => factory(),
     useDerivedValue: (factory: () => unknown) => ({ get: factory }),
     useSharedValue: <T,>(initial: T) =>
@@ -82,7 +98,9 @@ jest.mock('react-native-reanimated', () => {
     withSpring: (value: number) => value,
   };
 });
-jest.mock('react-native-worklets', () => ({ scheduleOnRN: jest.fn() }));
+jest.mock('react-native-worklets', () => ({
+  scheduleOnRN: (fn: (...args: unknown[]) => unknown, ...args: unknown[]) => fn(...args),
+}));
 
 function cell<T>(value: T): SharedValue<T> {
   return {
@@ -118,6 +136,7 @@ describe('DockedPanel performance contract', () => {
 
   beforeEach(() => {
     mockUsePanelClip.mockClear();
+    mockReactions.length = 0;
   });
 
   afterEach(() => {
@@ -125,25 +144,27 @@ describe('DockedPanel performance contract', () => {
     renderer = undefined;
   });
 
-  it('uses GPU opacity instead of display layout animation on the handle and skips usePanelClip while closed', () => {
-    const controller = makeController({ isOpen: false, isVisible: false });
+  it('uses GPU opacity with reaction-synced touch/a11y state and skips usePanelClip while closed', () => {
+    const bottomAccessoryHeight = cell(100);
+    const renderPanel = (controller = makeController({ isOpen: false, isVisible: false })) => (
+      <DockedPanel
+        active
+        bottomAccessoryHeight={bottomAccessoryHeight}
+        contentBottomInset={120}
+        contentTopInset={80}
+        controller={controller}
+        handleHint="hint"
+        handleLabel="label"
+        hasTurnDirectory={false}
+        keyboardOffset={0}
+        onDockChange={jest.fn()}
+      >
+        <View testID="panel-content" />
+      </DockedPanel>
+    );
+
     act(() => {
-      renderer = create(
-        <DockedPanel
-          active
-          bottomAccessoryHeight={cell(100)}
-          contentBottomInset={120}
-          contentTopInset={80}
-          controller={controller}
-          handleHint="hint"
-          handleLabel="label"
-          hasTurnDirectory={false}
-          keyboardOffset={0}
-          onDockChange={jest.fn()}
-        >
-          <View testID="panel-content" />
-        </DockedPanel>,
-      );
+      renderer = create(renderPanel());
     });
 
     const root = renderer!.root.findByProps({ pointerEvents: 'box-none' });
@@ -151,33 +172,40 @@ describe('DockedPanel performance contract', () => {
 
     expect(mockUsePanelClip).not.toHaveBeenCalled();
 
-    const handleWrap = renderer!.root
-      .findAllByType(View)
-      .find(
-        (node) => Array.isArray(node.props.style) && node.props.style[1]?.opacity !== undefined,
-      );
-    expect(handleWrap).toBeDefined();
-    expect(handleWrap!.props.style[1]).not.toHaveProperty('display');
-    expect(handleWrap!.props.style[1].opacity).toBe(1);
+    const findHandleWrap = () =>
+      renderer!.root
+        .findAllByType(View)
+        .find(
+          (node) => Array.isArray(node.props.style) && node.props.style[1]?.opacity !== undefined,
+        )!;
 
-    act(() =>
-      renderer!.update(
-        <DockedPanel
-          active
-          bottomAccessoryHeight={cell(100)}
-          contentBottomInset={120}
-          contentTopInset={80}
-          controller={makeController({ isOpen: true, isVisible: true })}
-          handleHint="hint"
-          handleLabel="label"
-          hasTurnDirectory={false}
-          keyboardOffset={0}
-          onDockChange={jest.fn()}
-        >
-          <View testID="panel-content" />
-        </DockedPanel>,
-      ),
-    );
+    expect(findHandleWrap().props.style[1]).not.toHaveProperty('display');
+    expect(findHandleWrap().props.style[1].opacity).toBe(1);
+    expect(findHandleWrap().props.pointerEvents).toBe('auto');
+    expect(findHandleWrap().props.accessibilityElementsHidden).toBe(false);
+    expect(findHandleWrap().props.importantForAccessibility).toBe('auto');
+
+    // Shrink available vertical space below HANDLE_HEIGHT: handle hides via opacity and disables touch/a11y.
+    act(() => {
+      bottomAccessoryHeight.set(760);
+      mockReactions.forEach((run) => run());
+    });
+    expect(findHandleWrap().props.style[1].opacity).toBe(0);
+    expect(findHandleWrap().props.pointerEvents).toBe('none');
+    expect(findHandleWrap().props.accessibilityElementsHidden).toBe(true);
+    expect(findHandleWrap().props.importantForAccessibility).toBe('no-hide-descendants');
+
+    // Restoring available space brings opacity, touch, and accessibility back.
+    act(() => {
+      bottomAccessoryHeight.set(100);
+      mockReactions.forEach((run) => run());
+    });
+    expect(findHandleWrap().props.style[1].opacity).toBe(1);
+    expect(findHandleWrap().props.pointerEvents).toBe('auto');
+    expect(findHandleWrap().props.accessibilityElementsHidden).toBe(false);
+    expect(findHandleWrap().props.importantForAccessibility).toBe('auto');
+
+    act(() => renderer!.update(renderPanel(makeController({ isOpen: true, isVisible: true }))));
 
     expect(mockUsePanelClip).toHaveBeenCalled();
   });

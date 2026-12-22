@@ -54,6 +54,7 @@ class LiquidEdgeBlurView(
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) RenderNode("LiquidEdgeBlurLayer") else null
   private var compositingLayerEnabled = false
   private var lastLayerScale = -1f
+  private var lastDrawMode = 0
 
   private var weakShader: RuntimeShader? = null
   private var strongShader: RuntimeShader? = null
@@ -152,6 +153,9 @@ class LiquidEdgeBlurView(
         weakNode?.discardDisplayList()
         strongNode?.discardDisplayList()
       }
+      if (!value) {
+        lastDrawMode = 0
+      }
       invalidateSampleCache()
       invalidate()
     }
@@ -213,6 +217,7 @@ class LiquidEdgeBlurView(
       weakNode?.discardDisplayList()
       strongNode?.discardDisplayList()
     }
+    lastDrawMode = 0
     super.onDetachedFromWindow()
   }
 
@@ -275,6 +280,11 @@ class LiquidEdgeBlurView(
     val weak = weakNode ?: return false
     val strong = strongNode ?: return false
     val layer = cachedLayerNode ?: return false
+    if (lastDrawMode != 1) {
+      effectsDirty = true
+      invalidateSampleCache()
+      lastDrawMode = 1
+    }
 
     if (weakShader == null) weakShader = LiquidMaterialShaders.createEdgeMaskShader()
     if (strongShader == null) strongShader = LiquidMaterialShaders.createEdgeMaskShader()
@@ -393,6 +403,11 @@ class LiquidEdgeBlurView(
   ): Boolean {
     val node = strongNode ?: return false
     val layer = cachedLayerNode ?: return false
+    if (lastDrawMode != 2) {
+      effectsDirty = true
+      invalidateSampleCache()
+      lastDrawMode = 2
+    }
     val w = width
     val h = height
     val isTop = edge == "top"

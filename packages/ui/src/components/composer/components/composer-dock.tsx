@@ -412,8 +412,9 @@ export function ComposerClearance({
       dockLift?.get() ??
       Math.max(0, -keyboardHeight.get() - keyboardProgress.get() * keyboardOffset);
     const heightDelta = (liveDockHeight?.get() ?? settledHeight) - settledHeight;
+    const translateY = -(lift + heightDelta) / 2;
     return {
-      transform: [{ translateY: -(lift + heightDelta) / 2 }],
+      transform: [{ translateY: translateY === 0 ? 0 : translateY }],
     };
   });
 

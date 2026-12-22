@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.RenderNode
 import android.os.Build
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
@@ -30,49 +31,46 @@ internal interface LiquidBackdropConsumer {
  */
 internal object LiquidBackdropRegistry {
   const val ACTIVE_BACKDROP_ID = "__active__"
+  private const val ACTIVE_HOST_CACHE_WINDOW_MS = 4L
 
   private val hosts = HashMap<String, WeakReference<LiquidBackdropHostView>>()
   private val hostStack = ArrayList<WeakReference<LiquidBackdropHostView>>(8)
   private val consumers = HashMap<String, MutableList<WeakReference<LiquidBackdropConsumer>>>()
   private var cachedActiveHost: WeakReference<LiquidBackdropHostView>? = null
+  private var cachedActiveAtMs = 0L
 
   private fun getOrResolveActiveHost(): LiquidBackdropHostView? {
-    val cached = cachedActiveHost?.get()
-    if (
-      cached != null &&
-      hostStack.lastOrNull()?.get() === cached &&
-      cached.hostEnabled &&
-      cached.isActuallyVisibleOnScreen()
-    ) {
-      return cached
+    val now = SystemClock.uptimeMillis()
+    if (now - cachedActiveAtMs < ACTIVE_HOST_CACHE_WINDOW_MS) {
+      val cached = cachedActiveHost?.get()
+      if (cached == null || (cached.hostEnabled && cached.isActuallyVisibleOnScreen())) {
+        return cached
+      }
     }
     return pruneAndResolveActiveHost()
   }
 
   private fun pruneAndResolveActiveHost(): LiquidBackdropHostView? {
     var active: LiquidBackdropHostView? = null
-    val iter = hostStack.iterator()
-    val snapshot = ArrayList<LiquidBackdropHostView>(hostStack.size)
-    while (iter.hasNext()) {
-      val host = iter.next().get()
-      if (host == null) {
-        iter.remove()
-      } else {
-        snapshot.add(host)
-      }
-    }
-    for (i in snapshot.lastIndex downTo 0) {
-      val candidate = snapshot[i]
-      if (candidate.hostEnabled && candidate.isActuallyVisibleOnScreen()) {
+    var i = hostStack.lastIndex
+    while (i >= 0) {
+      val candidate = hostStack[i].get()
+      if (candidate == null) {
+        hostStack.removeAt(i)
+      } else if (active == null && candidate.hostEnabled && candidate.isActuallyVisibleOnScreen()) {
         active = candidate
-        break
       }
+      i -= 1
     }
-    cachedActiveHost = active?.let { WeakReference(it) }
+    if (cachedActiveHost?.get() !== active) {
+      cachedActiveHost = active?.let { WeakReference(it) }
+    }
+    cachedActiveAtMs = SystemClock.uptimeMillis()
     return active
   }
 
   internal fun refreshActiveConsumers() {
+    cachedActiveAtMs = 0L
     val active = pruneAndResolveActiveHost()
     forEachConsumer(ACTIVE_BACKDROP_ID) { it.onBackdropHostChanged(active) }
     active?.onConsumerCountChanged()
@@ -86,6 +84,7 @@ internal object LiquidBackdropRegistry {
     hosts[id] = WeakReference(host)
     hostStack.removeAll { it.get() == null || it.get() === host }
     hostStack.add(WeakReference(host))
+    cachedActiveAtMs = 0L
     forEachConsumer(id) { it.onBackdropHostChanged(host) }
     refreshActiveConsumers()
   }
@@ -96,6 +95,7 @@ internal object LiquidBackdropRegistry {
       forEachConsumer(id) { it.onBackdropHostChanged(null) }
     }
     hostStack.removeAll { it.get() == null || it.get() === host }
+    cachedActiveAtMs = 0L
     refreshActiveConsumers()
   }
 
@@ -332,9 +332,22 @@ class LiquidBackdropHostView(
     }
     lastScrollX = sx
     lastScrollY = sy
-    contentDirty = true
-    invalidate()
-    LiquidBackdropRegistry.notifyVisibleConsumersForHost(id, this)
+    val intersects =
+      if (scrollable.getGlobalVisibleRect(dirtyRect) && !dirtyRect.isEmpty) {
+        scrollable.getLocationOnScreen(targetLoc)
+        val w = scrollable.width
+        val h = scrollable.height
+        if (w > 0 && h > 0) {
+          dirtyRect.set(targetLoc[0], targetLoc[1], targetLoc[0] + w, targetLoc[1] + h)
+        }
+        LiquidBackdropRegistry.notifyIntersectingConsumersForHost(id, this, dirtyRect, consumerRect)
+      } else {
+        false
+      }
+    if (intersects) {
+      contentDirty = true
+      invalidate()
+    }
   }
 
   init {

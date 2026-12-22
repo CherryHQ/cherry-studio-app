@@ -40,6 +40,41 @@ function SidebarTeamCatalogOverlay({
   );
 }
 
+const RemoteSidebarList = memo(function RemoteSidebarList({
+  mode,
+  navigationRow,
+  registerEndReachedHandler,
+  remoteRecentsHeader,
+  renderViewport,
+  showLoading,
+}: {
+  mode: 'sessions' | 'agents';
+  navigationRow: ReactNode;
+  registerEndReachedHandler: (handler?: () => void) => void;
+  remoteRecentsHeader: ReactNode;
+  renderViewport: RenderDrawerViewport;
+  showLoading: boolean;
+}) {
+  const header = useMemo(
+    () => (
+      <>
+        {navigationRow}
+        {remoteRecentsHeader}
+      </>
+    ),
+    [navigationRow, remoteRecentsHeader],
+  );
+  return (
+    <SidebarConversationList
+      mode={mode}
+      showLoading={showLoading}
+      registerEndReachedHandler={registerEndReachedHandler}
+      header={header}
+      renderViewport={renderViewport}
+    />
+  );
+});
+
 export const SidebarRecents = memo(function SidebarRecents({
   navigationRow,
   registerEndReachedHandler,
@@ -118,16 +153,12 @@ export const SidebarRecents = memo(function SidebarRecents({
         showLoading={showLoading}
       >
         {(remoteRecentsHeader: ReactNode) => (
-          <SidebarConversationList
+          <RemoteSidebarList
             mode={mode}
             showLoading={showLoading}
             registerEndReachedHandler={registerEndReachedHandler}
-            header={
-              <>
-                {navigationRow}
-                {remoteRecentsHeader}
-              </>
-            }
+            navigationRow={navigationRow}
+            remoteRecentsHeader={remoteRecentsHeader}
             renderViewport={renderViewport}
           />
         )}
