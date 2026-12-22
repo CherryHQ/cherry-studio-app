@@ -92,6 +92,7 @@ export type MobileAgentHostPorts = {
   tools: SystemCapabilitySource;
   webTools?(): Promise<RuntimeWebTools>;
   cloud?: CloudAutoPolicyPort;
+  onTurnFinished?(sessionId: string, turnId: string): void;
   onSessionDeleted?(sessionId: string): Promise<void> | void;
   traces?: TraceRecorder;
 };

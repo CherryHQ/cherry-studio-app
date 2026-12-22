@@ -12,6 +12,7 @@ import type { SystemModelSupportFilter } from '@/backend/data/api/handlers/model
 import type { DbService } from '@/backend/data/db/DbService';
 import type { DesktopConnectionService } from '@/backend/data/services/DesktopConnectionService';
 import type { BackupRuntime } from '@/backend/services/backup';
+import type { BrowserRuntime } from '@/backend/services/browser';
 import type {
   DesktopConnectionManager,
   DesktopConnectionRuntime,
@@ -90,6 +91,7 @@ export function createBackend(
     backup: BackupRuntime;
     documentExport: DocumentExportRuntime;
     desktopConnections: DesktopConnectionRuntime;
+    browser: BrowserRuntime;
     ssh: SshRuntime;
     isSshAvailable?: () => boolean;
     desktopStore: DesktopConnectionService;
@@ -870,6 +872,7 @@ export function createBackend(
         return desktopConnections;
       },
       uuRemote: createLazyServicePort<Backend['uuRemote']>(() => getUuRemote().module),
+      browser: createLazyServicePort<Backend['browser']>(() => infrastructure.browser),
       ssh,
       diagnostics: createLazyServicePort<Backend['diagnostics']>(() => getDiagnostics().module),
       get documentExport() {

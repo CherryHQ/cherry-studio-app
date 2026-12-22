@@ -5,6 +5,7 @@ import type { AgentTemplatesModule } from './agentTemplates';
 import type { AppUpdateModule } from './appUpdate';
 import type { BackgroundExecutionModule } from './backgroundExecution';
 import type { BackupModule } from './backup';
+import type { BrowserModule } from './browser';
 import type { CloudModule } from './cloud';
 import type { ConversationImportModule } from './conversationImport';
 import type { DesktopConnectionsModule } from './desktopConnections';
@@ -35,6 +36,7 @@ export interface Backend {
   readonly account: AccountModule;
   readonly teamAgent: TeamAgentModule;
   readonly cloud: CloudModule;
+  readonly browser: BrowserModule;
   readonly ssh: SshModule;
   readonly backgroundExecution: BackgroundExecutionModule;
   readonly appUpdate: AppUpdateModule;

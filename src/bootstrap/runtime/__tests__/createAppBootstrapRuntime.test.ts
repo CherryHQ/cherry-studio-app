@@ -88,6 +88,7 @@ const mockRemoteAgent = {
   peekDispatch: jest.fn(() => ({ status: 'pending' })),
 };
 const mockDesktopConnections = { kind: 'desktop-connections' };
+const mockBrowser = { kind: 'browser' };
 const mockSsh = { kind: 'ssh', hasPendingStorageWork: () => false };
 const mockDiagnostics = { kind: 'diagnostics' };
 const mockJobRuntime = { kind: 'job-runtime', hasPendingStorageWork: () => false };
@@ -266,6 +267,7 @@ const createRuntime = () =>
     BackupRuntime: mockBackup,
     TrashRuntime: mockTrash,
     DesktopConnectionRuntime: mockDesktopConnections,
+    BrowserRuntime: mockBrowser,
     SshRuntime: mockSsh,
     DesktopConnectionManager: mockDesktopConnectionManager,
     RemoteAgentRuntime: mockRemoteAgent,
@@ -319,6 +321,7 @@ describe('createAppBootstrapRuntime', () => {
     'MobileAgentHost',
     'ProviderRegistryUpdaterService',
     'ScreenAwakeRuntime',
+    'BrowserRuntime',
     'SshRuntime',
     'TrashRuntime',
   ];
@@ -1087,6 +1090,7 @@ describe('createAppBootstrapRuntime', () => {
       backup: mockBackup,
       dbService: mockDb,
       desktopConnections: mockDesktopConnections,
+      browser: mockBrowser,
       ssh: mockSsh,
       isSshAvailable: expect.any(Function),
       remoteAgent: mockRemoteAgent,

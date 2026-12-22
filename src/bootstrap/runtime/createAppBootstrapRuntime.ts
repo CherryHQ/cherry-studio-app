@@ -43,6 +43,7 @@ import { createLiveActivityPresenter } from '@/backend/services/backgroundActivi
 import type { BackgroundReplyRuntime } from '@/backend/services/backgroundReply';
 import { createReplyCompletionNotifier } from '@/backend/services/backgroundReply/replyCompletionNotifications';
 import type { BackupRuntime } from '@/backend/services/backup';
+import type { BrowserRuntime } from '@/backend/services/browser';
 import type { CloudRuntime } from '@/backend/services/cloud';
 import type {
   DesktopConnectionManager,
@@ -398,6 +399,9 @@ export function createAppBootstrapRuntime(
     },
     get desktopConnections() {
       return host.container.get<DesktopConnectionRuntime>('DesktopConnectionRuntime');
+    },
+    get browser() {
+      return host.container.get<BrowserRuntime>('BrowserRuntime');
     },
     get ssh() {
       return getSsh();
