@@ -1,4 +1,3 @@
-import { MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
 import {
   BackgroundPressExclusion,
   Button,
@@ -55,6 +54,7 @@ import { type AgentMode, DEFAULT_AGENT_MODE } from '@/shared/data/types/agent';
 import type { UniqueModelId } from '@/shared/data/types/model';
 import type { SkillAction } from '@/shared/data/types/skill';
 import { SshError } from '@/shared/data/types/ssh';
+import { supportsImageInput } from '@/shared/utils/modelCapabilities';
 import { isImageGenerationModel, isTextGenerationModel } from '@/shared/utils/modelPurpose';
 
 import type { ChatSubscriptionModelSource } from '../../chatSubscriptionRecovery';
@@ -349,15 +349,9 @@ export const ChatInput = memo(function ChatInput({
   );
   const canAttachInPureMode =
     mode === 'pure' &&
-    Boolean(
-      replyModels
-        ? replyModels.every((id) =>
-            modelPickerData
-              .getModelItem(id)
-              ?.model.capabilities?.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION),
-          )
-        : selectedModelItem?.model.capabilities?.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION),
-    );
+    (replyModels
+      ? replyModels.every((id) => supportsImageInput(modelPickerData.getModelItem(id)?.model))
+      : supportsImageInput(selectedModelItem?.model));
 
   return (
     <PaintingInputProvider result={latestImageResult}>

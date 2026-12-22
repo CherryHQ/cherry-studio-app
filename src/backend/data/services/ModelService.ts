@@ -27,6 +27,7 @@ import {
   type EndpointType,
   type Model,
   MODALITY,
+  MODEL_CAPABILITY,
   parseUniqueModelId,
   REASONING_EFFORT,
   type ReasoningEffort,
@@ -34,6 +35,7 @@ import {
 } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 import { deepEqual } from '@/shared/utils/deepEqual';
+import { reconcileImageInputFields } from '@/shared/utils/modelCapabilities';
 
 import { assertUserOwnedProvider, guardMethods, providerSettingsChecks } from './managedResources';
 import { assertCustomProviderModelEndpointTypes } from './providerModelEndpointIntegrity';
@@ -312,13 +314,25 @@ function resolveLegacyMimoApiModelId(
     : undefined;
 }
 
+function reconcileStoredImageInput(model: Model, row: UserModelRow): Model {
+  const explicitlyDisabled =
+    row.inputModalitiesExplicit &&
+    (row.inputModalities !== null
+      ? !row.inputModalities.includes(MODALITY.IMAGE)
+      : row.capabilitiesExplicit &&
+        row.capabilities !== null &&
+        !row.capabilities.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION));
+  return reconcileImageInputFields(model, { explicitlyDisabled });
+}
+
 function materializeStoredModel(row: UserModelRow, providerConfig?: ModelProviderConfig): Model {
   const baseline = createCustomModel(row.providerId, row.modelId);
   const legacyMimoApiModelId = resolveLegacyMimoApiModelId(row, providerConfig);
-  return projectVertexImageModel(
+  const model = projectVertexImageModel(
     applyStoredFields(baseline, row, legacyMimoApiModelId ?? row.modelId, baseline.reasoning),
     providerConfig,
   );
+  return reconcileStoredImageInput(model, row);
 }
 
 function projectVertexImageModel(model: Model, providerConfig?: ModelProviderConfig): Model {
@@ -354,7 +368,7 @@ function enrichModelFromRegistry(row: UserModelRow, providerConfig?: ModelProvid
     : createCustomModel(row.providerId, row.modelId);
   const legacyMimoApiModelId = resolveLegacyMimoApiModelId(row, providerConfig);
   const freshReasoning = registryBaseline?.reasoning ?? baseline.reasoning;
-  const model = projectVertexImageModel(
+  let model = projectVertexImageModel(
     applyStoredFields(
       baseline,
       row,
@@ -367,7 +381,7 @@ function enrichModelFromRegistry(row: UserModelRow, providerConfig?: ModelProvid
   );
 
   if (!row.presetModelId && registryBaseline) {
-    return {
+    model = {
       ...model,
       ...(registryBaseline.capabilities.length > 0 &&
       !row.capabilitiesExplicit &&
@@ -385,7 +399,7 @@ function enrichModelFromRegistry(row: UserModelRow, providerConfig?: ModelProvid
     };
   }
 
-  return model;
+  return reconcileStoredImageInput(model, row);
 }
 
 function customInputToInsert(input: CreateModelInput): ModelInputWithoutOrderKey {
@@ -1071,11 +1085,21 @@ export class ModelService {
           : value;
       (updates as Record<string, unknown>)[dbKey] = storedValue;
     }
-    if (dto.capabilities !== undefined) {
+    const targetCapabilities =
+      dto.capabilities ?? existing.capabilities ?? baseline?.capabilities ?? [];
+    if (
+      dto.inputModalities &&
+      !dto.inputModalities.includes(MODALITY.IMAGE) &&
+      !targetCapabilities.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION)
+    ) {
+      updates.inputModalities = dto.inputModalities;
+      updates.capabilities = targetCapabilities;
+    }
+    if (updates.capabilities !== undefined) {
       updates.capabilitiesExplicit = updates.capabilities !== null;
     }
     if (dto.inputModalities !== undefined) {
-      updates.inputModalitiesExplicit = true;
+      updates.inputModalitiesExplicit = updates.inputModalities !== null;
     }
     return updates;
   }

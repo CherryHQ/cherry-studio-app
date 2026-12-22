@@ -208,6 +208,44 @@ describe('provider model add helpers', () => {
     expect(result.input).not.toHaveProperty('pricing');
   });
 
+  test('shows inherited image input and writes both fields when disabled', () => {
+    const baseline = catalogModel('custom-model', {
+      capabilities: [MODEL_CAPABILITY.FUNCTION_CALL],
+      inputModalities: ['text', 'image'],
+    });
+    const settings = createModelEditSettings(baseline);
+    expect(getProviderModelAddCapabilities(settings, baseline).vision).toBe(true);
+    expect(
+      buildModelEditSettingsPatch(baseline, openaiProvider, {
+        ...settings,
+        capabilities: { vision: false },
+      }).patch,
+    ).toMatchObject({
+      capabilities: ['function-call'],
+      inputModalities: ['text'],
+    });
+    expect(
+      getProviderModelAddCapabilities(settings, { ...baseline, inputModalities: ['text'] }).vision,
+    ).toBe(false);
+  });
+
+  test('drops edit reference images when switching to chat', () => {
+    const baseline = catalogModel('custom-model', {
+      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+      endpointTypes: [ENDPOINT_TYPE.OPENAI_IMAGE_EDIT],
+      inputModalities: ['text', 'image'],
+    });
+    expect(
+      getProviderModelAddCapabilities(createModelEditSettings(baseline), baseline).vision,
+    ).toBe(true);
+    expect(
+      build(
+        { capabilities: { drawing: false }, endpointType: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS },
+        baseline,
+      ).input?.inputModalities,
+    ).toEqual(['text']);
+  });
+
   test('adds vision without erasing reasoning, tools or other modalities', () => {
     const baseline = catalogModel('custom-model', {
       capabilities: [MODEL_CAPABILITY.REASONING, MODEL_CAPABILITY.FUNCTION_CALL],

@@ -4,6 +4,7 @@ import {
 } from '@/backend/data/services/ProviderRegistryService';
 import { createUniqueModelId, type Model, type UniqueModelId } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
+import { reconcileImageInputFields } from '@/shared/utils/modelCapabilities';
 
 export function materializeRemoteModels(
   provider: Provider,
@@ -54,7 +55,7 @@ export function materializeRemoteModels(
       supportsStreaming: remoteModel.supportsStreaming ?? true,
     };
 
-    models.push(enrichFromRegistry(baseModel, provider));
+    models.push(reconcileImageInputFields(enrichFromRegistry(baseModel, provider)));
   }
 
   return models;

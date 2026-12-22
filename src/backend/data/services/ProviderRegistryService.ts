@@ -45,6 +45,8 @@ import type {
   ProviderModelListSource,
   ProviderWebsites,
 } from '@/shared/data/types/provider';
+import { reconcileImageInputFields } from '@/shared/utils/modelCapabilities';
+import { isImageGenerationModel } from '@/shared/utils/modelPurpose';
 
 import { projectLegacyApiFeatures } from './providerRegistryProjection';
 
@@ -348,7 +350,7 @@ export function mergePresetModel(
       ? { ...mergedPricing, input: mergedPricing.input, output: mergedPricing.output }
       : undefined;
 
-  return {
+  const model: Model = {
     apiModelId,
     capabilities,
     contextWindow: catalogOverride?.limits?.contextWindow ?? presetModel.contextWindow,
@@ -380,6 +382,14 @@ export function mergePresetModel(
     supportsStreaming: true,
     ...(catalogOverride?.supportsFastMode ? { supportsFastMode: true } : {}),
   };
+  const override = catalogOverride?.capabilities;
+  const explicitlyDisabled =
+    catalogOverride?.inputModalities === undefined &&
+    (override?.remove?.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION) ||
+      (Boolean(override?.force?.length) &&
+        !override?.force?.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION))) &&
+    !isImageGenerationModel(model);
+  return reconcileImageInputFields(model, { explicitlyDisabled });
 }
 
 export class ProviderRegistryService {

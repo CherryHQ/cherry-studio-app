@@ -42,6 +42,7 @@ import {
 import type { DesktopConnection } from '@/shared/data/types/desktopConnection';
 import { createUniqueModelId, ENDPOINT_TYPE, type EndpointType } from '@/shared/data/types/model';
 import type { EndpointConfig, EndpointConfigs } from '@/shared/data/types/provider';
+import { reconcileImageInputFields } from '@/shared/utils/modelCapabilities';
 import { resolveAuthOptional } from '@/shared/utils/providerAuth';
 import { isChatEndpointType } from '@/shared/utils/providerEndpoints';
 
@@ -295,8 +296,11 @@ function mapModel(
     );
   }
 
+  const capabilities = model.capabilities?.length
+    ? reconcileImageInputFields({ ...model, capabilities: model.capabilities }).capabilities
+    : undefined;
   const input: CreateModelInput = {
-    capabilities: model.capabilities?.length ? model.capabilities : undefined,
+    capabilities,
     contextWindow: model.contextWindow,
     description: model.description,
     endpointTypes: model.endpointTypes,

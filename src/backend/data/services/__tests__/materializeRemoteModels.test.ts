@@ -33,6 +33,17 @@ describe('materializeRemoteModels', () => {
     });
   });
 
+  it('normalizes image input for uncatalogued relay models', () => {
+    const [model] = materializeRemoteModels(provider, [
+      {
+        modelId: 'relay',
+        capabilities: [MODEL_CAPABILITY.FUNCTION_CALL],
+        inputModalities: ['text', 'image'],
+      },
+    ]);
+    expect(model.capabilities).toEqual(['function-call', 'image-recognition']);
+  });
+
   it('normalizes ids, preserves ownership fields, and drops invalid duplicates', () => {
     const result = materializeRemoteModels(provider, [
       {

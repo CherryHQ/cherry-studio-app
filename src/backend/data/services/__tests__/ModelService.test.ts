@@ -1,6 +1,8 @@
+import { DatabaseSync } from 'node:sqlite';
+
 import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
 import type { DbService } from '@/backend/data/db/DbService';
-import { agentSessionTable, agentTable } from '@/backend/data/db/schemas';
+import { agentSessionTable, agentTable, userProviderTable } from '@/backend/data/db/schemas';
 import { userModelTable, type UserModelRow } from '@/backend/data/db/schemas/userModel';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
 import { ENDPOINT_TYPE, MODEL_CAPABILITY, REASONING_EFFORT } from '@/shared/data/types/model';
@@ -9,6 +11,7 @@ import type { PreferenceService } from '../../PreferenceService';
 import { ModelService } from '../ModelService';
 import { providerRegistryService } from '../ProviderRegistryService';
 import { insertManyWithOrderKey } from '../utils/orderKey';
+import { createTestDb } from './_testDb';
 
 jest.mock('../utils/orderKey', () => ({
   applyScopedMoves: jest.fn(),
@@ -65,6 +68,102 @@ describe('ModelService', () => {
     );
     expect(writes).not.toHaveBeenCalled();
   });
+
+  test.each([null, 'relay'])(
+    'resolves saved image metadata and persists opt-out across catalog changes (preset %s)',
+    async (presetModelId) => {
+      const { database, dbService, sqlite } = createTestDb(new DatabaseSync(':memory:'));
+      try {
+        const service = await createService(dbService);
+        const providerId = 'openai';
+        const modelId = 'relay';
+        const id = 'openai::relay';
+        const install = (vision: boolean) => {
+          const version = vision ? '2' : '1';
+          providerRegistryService.installRemoteSnapshot(
+            providerRegistryService.parseRemoteSnapshot({
+              models: {
+                version,
+                models: [
+                  {
+                    id: modelId,
+                    name: 'Relay',
+                    capabilities: vision
+                      ? ['function-call', 'image-recognition']
+                      : ['function-call'],
+                    inputModalities: vision ? ['text', 'image'] : ['text'],
+                  },
+                ],
+              },
+              providerModels: { version, overrides: [] },
+            }),
+          );
+        };
+        install(false);
+        await database
+          .insert(userProviderTable)
+          .values({ providerId, name: 'OpenAI', orderKey: 'a0' });
+        await database.insert(userModelTable).values({
+          id,
+          modelId,
+          providerId,
+          presetModelId,
+          name: 'Relay',
+          supportsStreaming: true,
+          orderKey: 'a0',
+          capabilities: [MODEL_CAPABILITY.FUNCTION_CALL],
+          capabilitiesExplicit: true,
+          inputModalities: ['text', 'image'],
+          inputModalitiesExplicit: true,
+        });
+
+        const enabled = {
+          capabilities: ['function-call', 'image-recognition'],
+          inputModalities: ['text', 'image'],
+        };
+        await expect(service.getById(id)).resolves.toMatchObject(enabled);
+        await expect(service.list({ id })).resolves.toMatchObject([enabled]);
+
+        const disabled = {
+          capabilities: [MODEL_CAPABILITY.FUNCTION_CALL],
+          inputModalities: ['text' as const],
+        };
+        await expect(service.update(providerId, modelId, disabled)).resolves.toMatchObject(
+          disabled,
+        );
+        expect(await database.select().from(userModelTable)).toMatchObject([
+          {
+            ...disabled,
+            capabilitiesExplicit: true,
+            inputModalitiesExplicit: true,
+          },
+        ]);
+        install(true);
+        const restarted = new ModelService();
+        await expect(restarted.getById(id)).resolves.toMatchObject(disabled);
+        await expect(restarted.list({ id })).resolves.toMatchObject([disabled]);
+
+        // Explicit text input wins even if a stale recognition flag survives in storage.
+        await database.update(userModelTable).set({
+          capabilities: [MODEL_CAPABILITY.FUNCTION_CALL, MODEL_CAPABILITY.IMAGE_RECOGNITION],
+        });
+        await expect(restarted.getById(id)).resolves.toMatchObject(disabled);
+
+        // Earlier versions could collapse the text-only delta but retain both explicit flags.
+        await database
+          .update(userModelTable)
+          .set({ capabilities: disabled.capabilities, inputModalities: null });
+        await expect(restarted.getById(id)).resolves.toMatchObject(disabled);
+        await restarted.update(providerId, modelId, {
+          capabilities: [MODEL_CAPABILITY.FUNCTION_CALL, MODEL_CAPABILITY.IMAGE_RECOGNITION],
+          inputModalities: ['text', 'image'],
+        });
+        await expect(restarted.getById(id)).resolves.toMatchObject(enabled);
+      } finally {
+        sqlite.close();
+      }
+    },
+  );
 
   test('keeps user overrides and custom models while inherited fields follow catalog updates', async () => {
     const row: UserModelRow = {
@@ -579,7 +678,7 @@ describe('ModelService', () => {
       maxOutputTokens: 16384,
       contextWindow: 128000,
       maxInputTokens: null,
-      capabilities: [MODEL_CAPABILITY.IMAGE_RECOGNITION],
+      capabilities: [MODEL_CAPABILITY.FUNCTION_CALL],
       capabilitiesExplicit: true,
       description: null,
       endpointTypes: null,
@@ -638,7 +737,7 @@ describe('ModelService', () => {
         modelId: 'gpt-4o',
         name: 'GPT-4o',
         providerId: 'openai',
-        capabilities: [MODEL_CAPABILITY.IMAGE_RECOGNITION],
+        capabilities: [MODEL_CAPABILITY.FUNCTION_CALL, MODEL_CAPABILITY.IMAGE_RECOGNITION],
         contextWindow: 128000,
         maxOutputTokens: 16384,
         supportsStreaming: true,

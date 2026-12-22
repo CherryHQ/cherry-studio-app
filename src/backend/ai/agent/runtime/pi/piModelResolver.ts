@@ -54,6 +54,7 @@ import { createUniqueModelId, type Model } from '@/shared/data/types/model';
 import { resolveEndpointDialect } from '@/shared/data/types/provider';
 import type { Provider } from '@/shared/data/types/provider';
 import { DEV_MOCK_PROVIDER_ID, isDevMockProviderEnabled } from '@/shared/utils/devMockProvider';
+import { supportsImageInput } from '@/shared/utils/modelCapabilities';
 import {
   DEFAULT_MODEL_CONTEXT_WINDOW,
   DEFAULT_MODEL_MAX_OUTPUT_TOKENS,
@@ -988,7 +989,7 @@ function supportsPiInlinePdf(api: SupportedPiApi | undefined, model: Model): boo
   return (
     (api === 'openai-responses' || api === 'azure-openai-responses') &&
     !isDeepSeekModel(model) &&
-    model.capabilities.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION)
+    supportsImageInput(model)
   );
 }
 
@@ -1006,9 +1007,7 @@ export function toPiModelPreflight(model: Model, api?: SupportedPiApi): RuntimeM
   return {
     contextWindow,
     ...(configuredContextWindow !== undefined ? { configuredContextWindow } : {}),
-    inputModalities: model.capabilities.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION)
-      ? ['text', 'image']
-      : ['text'],
+    inputModalities: supportsImageInput(model) ? ['text', 'image'] : ['text'],
     maxInputTokens,
     maxOutputTokens,
     ...(configuredMaxOutputTokens !== undefined ? { configuredMaxOutputTokens } : {}),

@@ -109,6 +109,7 @@ let mockControls = {
   isBusy: false,
   sendMessage: mockSend,
 };
+let mockInputModalities: string[] = [];
 let mockModelCapabilities: string[] = [];
 const mockModelItem = { modelId: 'p::m', model: { id: 'p::m' } };
 const mockSshProfile = {
@@ -234,7 +235,11 @@ jest.mock('@/frontend/components/ModelPicker', () => ({
           ? {
               ...mockModelItem,
               modelId: id,
-              model: { id, capabilities: mockModelCapabilities },
+              model: {
+                id,
+                capabilities: mockModelCapabilities,
+                inputModalities: mockInputModalities,
+              },
             }
           : undefined,
     };
@@ -250,7 +255,11 @@ jest.mock('@/frontend/components/ModelPicker', () => ({
           ? {
               ...mockModelItem,
               modelId,
-              model: { id: modelId, capabilities: mockModelCapabilities },
+              model: {
+                id: modelId,
+                capabilities: mockModelCapabilities,
+                inputModalities: mockInputModalities,
+              },
             }
           : undefined,
     };
@@ -315,6 +324,7 @@ let renderer: ReactTestRenderer;
 beforeEach(() => {
   jest.clearAllMocks();
   mockImageMode = false;
+  mockInputModalities = ['text'];
   mockModelCapabilities = [];
   mockAgentModel = undefined;
   mockAgentMode = 'standard';
@@ -556,9 +566,18 @@ test.each(['minimal', 'standard'] as const)(
   },
 );
 
+test('pure mode allows images on first load from input modalities alone', async () => {
+  mockAgentMode = 'pure';
+  mockModelCapabilities = [MODEL_CAPABILITY.FUNCTION_CALL];
+  mockInputModalities = ['text', 'image'];
+  await mount();
+  const surface = renderer.root.findByType('TextSurface' as never);
+  expect(surface.props.leadingAction?.props).toMatchObject({ media: 'images', mode: 'pure' });
+});
+
 test('pure mode hides attachments for text-only models and exposes image-only menu for vision models', async () => {
   mockAgentMode = 'pure';
-  mockModelCapabilities = [];
+  mockModelCapabilities = [MODEL_CAPABILITY.FUNCTION_CALL];
   await mount();
   let surface = renderer.root.findByType('TextSurface' as never);
   expect(surface.props.attachmentMode).toBe('text-only');

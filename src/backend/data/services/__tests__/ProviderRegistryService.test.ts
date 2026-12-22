@@ -189,6 +189,33 @@ describe('provider-registry-service', () => {
     });
   });
 
+  test('honors provider restrictions before inferring vision from inherited modalities', () => {
+    const preset: Parameters<typeof mergePresetModel>[0] = {
+      id: 'relay',
+      name: 'Relay',
+      metadata: {},
+      capabilities: [MODEL_CAPABILITY.FUNCTION_CALL],
+      inputModalities: ['text', 'image'],
+    };
+    expect(mergePresetModel(preset, null, 'relay').capabilities).toContain(
+      MODEL_CAPABILITY.IMAGE_RECOGNITION,
+    );
+    for (const capabilities of [
+      { remove: [MODEL_CAPABILITY.IMAGE_RECOGNITION] },
+      { force: [MODEL_CAPABILITY.FUNCTION_CALL] },
+    ]) {
+      const override = { providerId: 'relay', modelId: preset.id, capabilities };
+      expect(mergePresetModel(preset, override, 'relay')).toMatchObject({
+        capabilities: ['function-call'],
+        inputModalities: ['text'],
+      });
+      expect(
+        mergePresetModel(preset, { ...override, inputModalities: ['text', 'image'] }, 'relay')
+          .capabilities,
+      ).toContain(MODEL_CAPABILITY.IMAGE_RECOGNITION);
+    }
+  });
+
   test('merges preset model and provider override into runtime model', () => {
     const model = mergePresetModel(
       {

@@ -440,15 +440,19 @@ export function buildProviderModelCapabilityFields(
     else capabilities.delete(MODEL_CAPABILITY.IMAGE_GENERATION);
   }
   if (
+    visionOverride !== undefined ||
     saveVertexImageMetadata ||
     capabilities.size !== baseline?.capabilities.length ||
     [...capabilities].some((capability) => !baseline?.capabilities.includes(capability))
   ) {
-    if (baseline || capabilities.size > 0) fields.capabilities = [...capabilities];
+    if (visionOverride !== undefined || baseline || capabilities.size > 0)
+      fields.capabilities = [...capabilities];
   }
 
   const needsImageInput =
-    vision || (fields.endpointTypes ?? endpoints)?.includes(ENDPOINT_TYPE.OPENAI_IMAGE_EDIT);
+    (drawingOverride === false && inheritedDrawing && visionOverride === undefined
+      ? capabilities.has(MODEL_CAPABILITY.IMAGE_RECOGNITION)
+      : vision) || (fields.endpointTypes ?? endpoints)?.includes(ENDPOINT_TYPE.OPENAI_IMAGE_EDIT);
   const inheritedInputModalities = new Set(baseline?.inputModalities ?? [MODALITY.TEXT]);
   for (const [key, modality] of [
     ['vision', MODALITY.IMAGE],

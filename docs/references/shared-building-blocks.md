@@ -51,6 +51,7 @@ it already exists.
 | Built-in tool display titles | `BUILT_IN_TOOL_TITLE_KEYS`, `getBuiltInToolTitleKey` in `src/shared/data/types/builtInToolTitles.ts`, read by the transcript and background activity |
 | Image request deadline for an Agent turn | `withImageGenerationDeadline` in `src/backend/ai/agent/host/agentImageGeneration.ts` |
 | Recorded AI invocation speed | `getAiUsageRecordTokensPerSecond` in `src/shared/utils/aiUsage.ts`, shared by usage pagination and record presentation |
+| Chat image input and stored capability reconciliation | `supportsImageInput` and `reconcileImageInputFields` in `src/shared/utils/modelCapabilities.ts` |
 | Model purpose (text, image, embedding, rerank, audio) | `src/shared/utils/modelPurpose.ts` |
 | Provider connection facts for language and image serving, and credential-free service addresses | `resolveProviderConnection` and `resolveProviderServiceUrl` in `src/backend/ai/provider/providerConnection.ts`; service URLs reuse the serving path's Vertex project/location resolver without materializing credentials |
 | Development-only offline model provider (opt in with `EXPO_PUBLIC_DEV_MOCK_PROVIDER=1`) | [`isDevMockProviderEnabled`](../../src/shared/utils/devMockProvider.ts) gates [`createDevMockFetch`](../../src/backend/ai/provider/devMockProviderFetch.ts) for deterministic replies. At startup, [`syncDevMockProvider`](../../src/backend/data/db/seeding/seeders/devMockProviderSeed.ts) enables the model without replacing a real default or disables it while preserving transcript metadata. |

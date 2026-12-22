@@ -14,10 +14,13 @@ describe('provider model badges', () => {
     expect(getProviderModelBadges(model)).toEqual(['free', 'vision']);
   });
 
-  it('does not claim vision from catalog modalities without runtime capability support', () => {
+  it('shows vision for chat models with image input metadata', () => {
     const model = createModel({ inputModalities: ['text', 'image'] });
 
-    expect(getProviderModelBadges(model)).toEqual([]);
+    expect(getProviderModelBadges(model)).toEqual(['vision']);
+    expect(
+      getProviderModelBadges({ ...model, capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION] }),
+    ).toEqual([]);
   });
 
   it('recognizes explicit free variants without matching ordinary words', () => {

@@ -2201,7 +2201,7 @@ describe('Pi model resolver', () => {
     async ({ endpointType, baseUrl, adapterFamily }, acceptsImages, supported) => {
       mockGetProviderById.mockResolvedValue(makeProvider(endpointType, baseUrl, adapterFamily));
       const model = makeModel(endpointType, {
-        capabilities: acceptsImages ? [MODEL_CAPABILITY.IMAGE_RECOGNITION] : [],
+        inputModalities: acceptsImages ? ['text', 'image'] : ['text'],
       });
       mockGetModelById.mockResolvedValue(model);
 
@@ -2304,28 +2304,44 @@ describe('Pi model resolver', () => {
     });
   });
 
-  test('preflights image input from the model registry without selecting credentials', async () => {
-    mockGetProviderById.mockResolvedValue(
-      makeProvider(ENDPOINT_TYPE.OPENAI_RESPONSES, 'https://responses.test', 'openai'),
-    );
-    mockGetModelById.mockResolvedValue(
-      makeModel(ENDPOINT_TYPE.OPENAI_RESPONSES, {
-        capabilities: [MODEL_CAPABILITY.IMAGE_RECOGNITION, MODEL_CAPABILITY.FUNCTION_CALL],
-      }),
-    );
-
-    await expect(
-      resolver.preflightModel({ modelId: 'test-model', providerId: 'test-provider' }),
-    ).resolves.toMatchObject({
-      contextWindow: 128_000,
-      inputModalities: ['text', 'image'],
-      maxInputTokens: 128_000,
-      maxOutputTokens: 4_096,
-      supportsTools: true,
+  test('preflights text-only and explicitly disabled inputs without image or inline PDF support', () => {
+    const model = makeModel(ENDPOINT_TYPE.OPENAI_RESPONSES, {
+      capabilities: [MODEL_CAPABILITY.FUNCTION_CALL],
+      inputModalities: ['text'],
     });
-    expect(mockResolveApiKey).not.toHaveBeenCalled();
-    expect(mockBindPiStream).not.toHaveBeenCalled();
+    const preflight = toPiModelPreflight(model, 'openai-responses');
+    expect(preflight.inputModalities).toEqual(['text']);
+    expect(preflight.supportsInlinePdf).toBeUndefined();
   });
+
+  test.each([true, false])(
+    'preflights image input without credentials (recognition flag %s)',
+    async (flag) => {
+      mockGetProviderById.mockResolvedValue(
+        makeProvider(ENDPOINT_TYPE.OPENAI_RESPONSES, 'https://responses.test', 'openai'),
+      );
+      mockGetModelById.mockResolvedValue(
+        makeModel(ENDPOINT_TYPE.OPENAI_RESPONSES, {
+          capabilities: flag
+            ? [MODEL_CAPABILITY.IMAGE_RECOGNITION, MODEL_CAPABILITY.FUNCTION_CALL]
+            : [MODEL_CAPABILITY.FUNCTION_CALL],
+          inputModalities: flag ? undefined : ['text', 'image'],
+        }),
+      );
+
+      await expect(
+        resolver.preflightModel({ modelId: 'test-model', providerId: 'test-provider' }),
+      ).resolves.toMatchObject({
+        contextWindow: 128_000,
+        inputModalities: ['text', 'image'],
+        maxInputTokens: 128_000,
+        maxOutputTokens: 4_096,
+        supportsTools: true,
+      });
+      expect(mockResolveApiKey).not.toHaveBeenCalled();
+      expect(mockBindPiStream).not.toHaveBeenCalled();
+    },
+  );
 
   test.each([
     ['openai', ENDPOINT_TYPE.OPENAI_RESPONSES, true],
