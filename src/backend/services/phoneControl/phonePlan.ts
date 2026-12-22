@@ -139,6 +139,21 @@ export class PhonePlan {
     return step ? resolvePhoneStep(step, screen) : 'done';
   }
 
+  // A model can navigate an unfamiliar editor. Rejoin only after the original
+  // task's exact text was dispatched successfully, never by replaying the write.
+  acceptInput(action: PhoneControlActionRequest, screen: PhoneControlObservation) {
+    if (
+      action.type !== 'input_text' ||
+      this.input.type === 'plan' ||
+      screen.packageName !== this.packageName ||
+      screen.displayId !== this.displayId
+    )
+      return false;
+    this.stage = this.input.type === 'search' ? 'entered' : 'written';
+    this.waitingSince = undefined;
+    return true;
+  }
+
   stillMatches(
     screen: PhoneControlObservation,
     expected: ReturnType<PhonePlan['next']> | undefined,

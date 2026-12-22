@@ -149,6 +149,7 @@ describe('createSystemCapabilitySource', () => {
       platform: 'android',
       phoneControl,
       sessionId: 'conversation',
+      currentUserText: 'Open Library and search for "trees" and read the first result.',
       provenance: { origin: 'ui', attendance: 'interactive' },
     } as const;
     const phoneTools = (tools: readonly RuntimeTool[]) =>
@@ -207,6 +208,20 @@ describe('createSystemCapabilitySource', () => {
         conversationId: 'conversation',
         maxSteps: 12,
       },
+      signal,
+    );
+    await runTask.execute({
+      input: {
+        goal: 'Read the first result for trees.',
+        operation: { type: 'operate' },
+        app_name: 'Library',
+      },
+      turnId: 'turn',
+      toolCallId: 'phone-search',
+      signal,
+    });
+    expect(phoneControl.runTask).toHaveBeenLastCalledWith(
+      expect.objectContaining({ plan: { type: 'search', query: 'trees', read: true } }),
       signal,
     );
   });
@@ -1816,6 +1831,7 @@ async function resolve(
     delegated?: boolean;
     mcpManagement?: SystemCapabilityServices['mcpManagement'];
     sessionId?: string;
+    currentUserText?: string;
     documentParserMode?: DocumentParserMode;
     acceptsImages?: boolean;
     agentConfiguration?: SystemCapabilityServices['agentConfiguration'];
@@ -1831,6 +1847,7 @@ async function resolve(
   );
   return source.getTools({
     sessionId: options.sessionId,
+    currentUserText: options.currentUserText,
     delegated: options.delegated,
     ...(options.provenance && { provenance: options.provenance }),
     acceptsImages: options.acceptsImages ?? true,

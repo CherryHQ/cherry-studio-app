@@ -167,12 +167,19 @@ function searchField(screen: Screen, button = control(screen, SEARCH)) {
   );
 }
 
+function queryText(field: Node) {
+  return field.text?.replace(/^(?:搜索|搜尋|search)\s*[,，:：]\s*/i, '');
+}
+
 function hasQuery(field: Node, query: string) {
-  return (
-    !field.isShowingHintText &&
-    (field.text === query ||
-      field.text?.replace(/^(?:搜索|搜尋|search)\s*[,，:：]\s*/i, '') === query)
-  );
+  return !field.isShowingHintText && (field.text === query || queryText(field) === query);
+}
+
+export function focusedSearchQuery(screen: Screen, target: Node) {
+  const button = control(screen, SEARCH);
+  const field = searchField(screen, button);
+  if (!field?.focused || field.isShowingHintText || (target !== button && target !== field)) return;
+  return queryText(field)?.trim();
 }
 
 // Native focus can lag behind a dispatched write. Verify the same editor on a fresh tree;

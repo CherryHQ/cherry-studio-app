@@ -61,6 +61,7 @@ import { createWriteFileTool } from './writeFileTool';
 const logger = loggerService.withContext('BuiltInToolRegistry');
 
 export type BuiltInToolFactoryContext = {
+  readonly currentUserText?: string;
   readonly services: SystemCapabilityServices;
   readonly deps: SystemCapabilitySourceDependencies;
   readonly scope: BuiltInToolScope;
@@ -287,7 +288,7 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
     id: 'phoneControl',
     capabilities: ['phone_list_apps', 'phone_run_task'],
     delegated: false,
-    async create({ deps, model, sessionId, provenance }) {
+    async create({ deps, model, sessionId, provenance, currentUserText }) {
       const { phoneControl, platform, preference } = deps;
       if (platform !== 'android' || !phoneControl || !isPhoneControlAvailable()) return [];
       const enabled = await preference
@@ -299,7 +300,7 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
       return enabled === true
         ? [
             createPhoneListAppsTool(phoneControl),
-            createPhoneRunTaskTool(phoneControl, model, sessionId, provenance),
+            createPhoneRunTaskTool(phoneControl, model, sessionId, provenance, currentUserText),
           ]
         : [];
     },

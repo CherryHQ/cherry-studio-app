@@ -3,6 +3,7 @@ export { phoneOperationSchema } from './phonePlan';
 export { createPhoneControl } from './createPhoneControl';
 export type { PhoneControlToolPort } from './PhoneControlRuntime';
 export {
+  PhoneDecisionFormatError,
   phoneOperatorDecisionSchema,
   type PhoneOperatorDecider,
   type PreparePhoneOperatorDecider,

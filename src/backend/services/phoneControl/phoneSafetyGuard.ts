@@ -8,7 +8,7 @@ import type {
 } from '@/shared/contracts/phoneControl';
 import type { ActionRisk } from '@/shared/utils/actionRiskPolicy';
 
-import { isComposeTab } from './phoneIntent';
+import { focusedSearchQuery, isComposeTab } from './phoneIntent';
 
 const BENIGN_CONTROL =
   /^(?:(?:tap|press|click|open) (?:on )?(?:the )?)?(?:(?:button|btn) )?(?:submit (?:the |a )?(?:search|query)|search submit|提交(?:搜索|查询))(?: (?:button|btn))?[.!]?$/i;
@@ -265,6 +265,27 @@ export function isSubmissionKey(action: PhoneControlActionRequest) {
   );
 }
 
+// Strip the literal only when it is the query in the focused search editor.
+// The remaining description must still unambiguously mean "submit search".
+function describesSearch(
+  screen: PhoneControlObservation,
+  targets: PhoneControlUiTreeNode[],
+  description?: string,
+) {
+  const [target] = targets;
+  if (!description || targets.length !== 1 || !target) return false;
+  const query = focusedSearchQuery(screen, target);
+  if (!query) return false;
+  const quoted = [`“${query}”`, `"${query}"`, `「${query}」`].find((value) =>
+    description.includes(value),
+  );
+  return (
+    !!quoted &&
+    BENIGN_CONTROL.test(description.replace(quoted, '').trim().replace(/\s+/g, ' ')) &&
+    !hasPaymentSignals(screen)
+  );
+}
+
 export function classifyPhoneAction(
   action: PhoneControlActionRequest | { type: 'read' | 'capture' },
   observation: PhoneControlObservation,
@@ -273,6 +294,7 @@ export function classifyPhoneAction(
 ): PhoneActionRisk {
   if (action.type === 'read' || action.type === 'capture' || action.type === 'wait')
     return { level: 'read', payment: false, sensitive: NO_SENSITIVE_TARGET };
+  const described = detectSensitiveTarget(description ? [description] : [], 'low');
   if (action.type === 'press_key' && isSubmissionKey(action)) {
     const fields = actionTargets(action, observation);
     const explicitSearch =
@@ -280,7 +302,8 @@ export function classifyPhoneAction(
       fields.length === 1 &&
       fields[0]?.searchAction &&
       !declaredKind &&
-      !detectSensitiveTarget(description ? [description] : [], 'low').kind;
+      (!described.kind ||
+        (described.kind === 'other' && describesSearch(observation, fields, description)));
     if (explicitSearch) return { level: 'change', payment: false, sensitive: NO_SENSITIVE_TARGET };
     const payment = hasPaymentSignals(observation) || isPayment(declaredKind ?? null);
     return {
@@ -308,11 +331,10 @@ export function classifyPhoneAction(
 
   const transactionContext = extractTransactionContext(observation);
   const targets = actionTargets(action, observation);
-  const composeTab =
+  const clicked =
     action.type === 'tap' ||
-    (action.type === 'tap_ref' && (!action.refAction || action.refAction === 'click'))
-      ? targets.find((node) => isComposeTab(observation, node))
-      : undefined;
+    (action.type === 'tap_ref' && (!action.refAction || action.refAction === 'click'));
+  const composeTab = clicked ? targets.find((node) => isComposeTab(observation, node)) : undefined;
   const screenEvidence = targets.flatMap((node) => {
     const evidence = labels(node).filter(
       (label) => node !== composeTab || !/^(发布|發佈|post)$/i.test(label),
@@ -340,7 +362,16 @@ export function classifyPhoneAction(
       sensitive: { kind: 'pay', confidence: 'high', summary: confirmation.slice(0, 240) },
     };
   }
-  const described = detectSensitiveTarget(description ? [description] : [], 'low');
+  if (
+    clicked &&
+    !target.kind &&
+    !declaredKind &&
+    described.kind === 'other' &&
+    targets[0]?.clickable &&
+    !targets[0].editable &&
+    describesSearch(observation, targets, description)
+  )
+    return { level: 'change', payment: false, sensitive: NO_SENSITIVE_TARGET };
   const declared: SensitiveTarget = {
     kind: declaredKind ?? null,
     confidence: 'low',

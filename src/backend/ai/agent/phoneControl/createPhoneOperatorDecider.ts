@@ -1,6 +1,7 @@
 import { v4 as uuid } from 'uuid';
 
 import {
+  PhoneDecisionFormatError,
   phoneOperatorDecisionSchema,
   type PhoneOperatorDecider,
   type PreparePhoneOperatorDecider,
@@ -35,7 +36,6 @@ Use only the supplied installed packages. Respect the target app and action budg
 
 const MAX_ANSWER_CHARACTERS = 24_000;
 const MAX_DECISION_MS = 45_000;
-const MAX_PARSE_RETRIES = 1;
 
 function toNormalized(value: number, extent: number): number {
   if (extent <= 1) return 0;
@@ -135,57 +135,20 @@ export function createPhoneOperatorDecider(
         screenshotProvided: Boolean(acceptsImages && screenshotBase64),
       };
 
-      const makeInput = (retryHint?: string): RuntimeInputPart[] => {
-        const parts: RuntimeInputPart[] = [
-          {
-            type: 'text',
-            text: JSON.stringify(
-              retryHint ? { ...basePayload, formatError: retryHint } : basePayload,
-            ),
-          },
-        ];
-        if (acceptsImages && screenshotBase64) {
-          parts.push({
-            type: 'file',
-            mediaType: mimeType,
-            uri: `data:${mimeType};base64,${screenshotBase64}`,
-          });
-        }
-        return parts;
-      };
-
-      let lastError: unknown;
-      let retryHint: string | undefined;
-      for (let attempt = 0; attempt <= MAX_PARSE_RETRIES; attempt++) {
-        try {
-          const rawDecision = await runDecision(
-            runtime,
-            {
-              model,
-              input: makeInput(retryHint),
-              maxOutputTokens: Math.min(1_400, preflight.maxOutputTokens),
-            },
-            observationSignal,
-          );
-          return normalizeDeciderCoordSpace(rawDecision);
-        } catch (error) {
-          if (observationSignal.aborted) throw error;
-          lastError = error;
-          const message = error instanceof Error ? error.message : String(error);
-          if (
-            attempt < MAX_PARSE_RETRIES &&
-            (message.includes('invalid decision') ||
-              message.includes('Missing decision object') ||
-              message.includes('DeepSeek returned an incomplete or unsupported tool call'))
-          ) {
-            retryHint =
-              'Your previous response was not a valid single JSON decision matching the schema. Return ONLY one valid JSON object.';
-            continue;
-          }
-          throw error;
-        }
+      const input: RuntimeInputPart[] = [{ type: 'text', text: JSON.stringify(basePayload) }];
+      if (acceptsImages && screenshotBase64) {
+        input.push({
+          type: 'file',
+          mediaType: mimeType,
+          uri: `data:${mimeType};base64,${screenshotBase64}`,
+        });
       }
-      throw lastError ?? new Error('Phone Control model returned an invalid decision.');
+      const decision = await runDecision(
+        runtime,
+        { model, input, maxOutputTokens: Math.min(1_400, preflight.maxOutputTokens) },
+        observationSignal,
+      );
+      return normalizeDeciderCoordSpace(decision);
     };
     return Object.assign(decide, { acceptsImages });
   };
@@ -249,14 +212,18 @@ async function runDecision(
         const answer = parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('');
         if (answer.length > MAX_ANSWER_CHARACTERS)
           throw new Error('Phone Control model decision was too long.');
-        if (event.type === 'failed') throw new Error(event.error.message);
+        if (event.type === 'failed') {
+          if (event.error.code === 'deepseek_dsml_parse_error')
+            throw new PhoneDecisionFormatError();
+          throw new Error(event.error.message);
+        }
         if (event.type === 'cancelled')
           throw new Error('Phone Control model decision was cancelled.');
         if (event.type === 'completed') {
           try {
             return phoneOperatorDecisionSchema.parse(extractDecision(answer));
           } catch {
-            throw new Error('Phone Control model returned an invalid decision.');
+            throw new PhoneDecisionFormatError();
           }
         }
       }

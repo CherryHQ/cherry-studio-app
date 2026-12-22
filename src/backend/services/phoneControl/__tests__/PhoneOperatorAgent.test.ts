@@ -7,6 +7,7 @@ import type {
 
 import { PhoneControlDriver } from '../PhoneControlDriver';
 import {
+  PhoneDecisionFormatError,
   PhoneOperatorAgent,
   type PhoneOperatorDecider,
   type PhoneOperatorModel,
@@ -1583,6 +1584,138 @@ test.each([
   });
   expect(task.perform).toHaveBeenCalledTimes(1);
   expect(task.prepareDecision).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['ready', 'completed'],
+  ['ready during retry', 'completed'],
+  ['still loading', 'error'],
+  ['takeover', 'error'],
+  ['ambiguous', 'error'],
+  ['sensitive', 'action_denied'],
+  ['repeat input', 'action_denied'],
+] as const)(
+  'rechecks a late draft preview after a malformed decision: %s',
+  async (scenario, status) => {
+    const text = 'Morning walk';
+    const screens = [
+      page('Home', { text: 'New note' }),
+      page('Editor', editor),
+      page('Editor', { ...editor, text }, { text: 'Next' }),
+      page('Loading', { text: 'Preparing' }),
+      page('Review', { text: 'Save draft' }, { text: 'Publish' }),
+    ];
+    const task = localTask({ type: 'draft', text }, screens);
+    if (scenario === 'ready during retry' || scenario === 'still loading')
+      task.decide.mockRejectedValueOnce(new PhoneDecisionFormatError());
+    task.decide
+      .mockImplementationOnce(async () => {
+        if (scenario === 'still loading') throw new PhoneDecisionFormatError();
+        screens[3] = page(
+          'Preview',
+          { text: 'Preview', clickable: false },
+          { text: 'Next', contentDescription: scenario === 'sensitive' ? 'Publish' : undefined },
+          ...(scenario === 'ambiguous' ? [{ text: 'Next' }] : []),
+        );
+        if (scenario === 'takeover') {
+          task.gate.pause('manual');
+          task.gate.resume();
+        }
+        if (scenario === 'repeat input')
+          screens[3] = page('Other', { ...editor, hintText: 'Title' });
+        throw new PhoneDecisionFormatError();
+      })
+      .mockResolvedValueOnce(
+        scenario === 'repeat input'
+          ? { type: 'action', action: { type: 'input_text', text }, description: 'Retype' }
+          : { type: 'error', summary: 'Cannot verify a safe step' },
+      );
+    jest.useFakeTimers();
+    try {
+      const result = task.run();
+      await jest.advanceTimersByTimeAsync(7000);
+      await expect(result).resolves.toMatchObject({ status });
+      expect(task.decide).toHaveBeenCalledTimes(
+        scenario === 'ready' || scenario === 'sensitive' ? 1 : 2,
+      );
+      expect(task.perform.mock.calls.map(([a]) => (a.type === 'tap_ref' ? a.ref : a.type))).toEqual(
+        ['@e1', 'input_text', '@e2', ...(status === 'completed' ? ['@e2'] : [])],
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  },
+);
+
+test('a search changed during pre-dispatch verification cannot use the earlier description', async () => {
+  const task = setup();
+  const results = page(
+    'Search',
+    { text: '搜索' },
+    {
+      ...editor,
+      text: '树木',
+      searchAction: true,
+      bounds: { left: 104, top: 0, right: 356, bottom: 50 },
+    },
+  );
+  const changed = {
+    ...results,
+    uiTree: results.uiTree.map((node) => (node.editable ? { ...node, text: '其他' } : node)),
+  };
+  task.capture.mockResolvedValueOnce(results).mockResolvedValue(changed);
+  task.decide
+    .mockResolvedValueOnce({
+      type: 'action',
+      action: { type: 'tap_ref', ref: '@e1' },
+      description: '提交“树木”搜索',
+    })
+    .mockResolvedValueOnce({ type: 'error', summary: 'Query changed' });
+  await expect(task.run()).resolves.toMatchObject({ status: 'error', summary: 'Query changed' });
+  expect(task.perform).not.toHaveBeenCalled();
+  expect(task.decide.mock.calls[1]?.[0].feedback).toContain('target changed');
+});
+
+test('an operator-assisted write hands the verified editor back to the same draft plan', async () => {
+  const text = 'Morning walk';
+  const task = localTask({ type: 'draft', text }, [
+    page('Custom writer', { ...editor, hintText: 'Write here' }),
+    page('Custom writer', { ...editor, text }, { text: 'Preview' }),
+    page('Review', { text: 'Save draft' }, { text: 'Publish' }),
+  ]);
+  task.decide
+    .mockResolvedValueOnce({
+      type: 'action',
+      description: 'Type draft',
+      action: { type: 'input_text', text },
+    })
+    .mockRejectedValue(new Error('unnecessary decision'));
+  jest.useFakeTimers();
+  try {
+    const result = task.run();
+    await jest.advanceTimersByTimeAsync(4000);
+    await expect(result).resolves.toMatchObject({ status: 'completed' });
+    expect(task.decide).toHaveBeenCalledTimes(1);
+    expect(task.perform.mock.calls.map(([a]) => a.type)).toEqual(['input_text', 'tap_ref']);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('a malformed decision gets one fresh observation and never repeats the preceding action', async () => {
+  const task = setup();
+  task.decide
+    .mockResolvedValueOnce({ type: 'action', action: tap, description: 'Open' })
+    .mockRejectedValue(new PhoneDecisionFormatError());
+  await expect(task.run()).resolves.toMatchObject({
+    status: 'error',
+    summary: expect.stringContaining('invalid decision'),
+  });
+  expect(task.perform).toHaveBeenCalledTimes(1);
+  expect(task.decide).toHaveBeenCalledTimes(3);
+  const [, first, retry] = task.decide.mock.calls;
+  expect(retry![0].observation.capturedAt).toBeGreaterThan(first![0].observation.capturedAt);
+  expect(retry![0].feedback).toContain('JSON');
 });
 
 test('drafting in an app with a single editor does not require a tab bar or a preview wizard', async () => {

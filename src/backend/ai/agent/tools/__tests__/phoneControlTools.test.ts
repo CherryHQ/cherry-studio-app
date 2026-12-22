@@ -16,7 +16,7 @@ const completed = {
 } satisfies Awaited<ReturnType<PhoneControlToolPort['runTask']>>;
 
 const operate = { type: 'operate' } as const;
-function setup() {
+function setup(currentUserText?: string) {
   const listApps = jest
     .fn<ReturnType<PhoneControlToolPort['listApps']>, []>()
     .mockResolvedValue(apps);
@@ -35,14 +35,83 @@ function setup() {
     list: (input: RuntimeJsonValue = {}) => execute(createPhoneListAppsTool(port), input),
     run: (input: RuntimeJsonValue) =>
       execute(
-        createPhoneRunTaskTool(port, model, 'conversation', {
-          origin: 'ui',
-          attendance: 'interactive',
-        }),
+        createPhoneRunTaskTool(
+          port,
+          model,
+          'conversation',
+          {
+            origin: 'ui',
+            attendance: 'interactive',
+          },
+          currentUserText,
+        ),
         input,
       ),
   };
 }
+
+test.each([
+  {
+    text: '用手机打开指南，搜索“杭州西湖日落”，打开第一篇图文笔记，阅读正文。告诉我作者和一条正文里的实用信息。只读，不点赞、收藏或评论。',
+    goal: '打开指南，在搜索框输入“杭州西湖日落”，打开第一篇图文并阅读正文，返回作者和实用信息。',
+    app: '指南',
+    plan: { type: 'search', query: '杭州西湖日落', read: true },
+  },
+  {
+    text: '请用手机在手记新建一篇文字笔记，原文是“傍晚，微风。”用写文字功能，经过预览，到最后能点发笔记的页面就停。严禁发布、保存草稿、选照片或授权。',
+    goal: '在手记新建文字笔记，原文为“傍晚，微风。”，停在“发布”前。',
+    app: '手记',
+    plan: { type: 'draft', text: '傍晚，微风。' },
+  },
+  {
+    text: 'Open Library and search for "trees" and read the first result.',
+    goal: 'Read the first result for trees.',
+    app: 'Library',
+    plan: { type: 'search', query: 'trees', read: true },
+  },
+  {
+    text: 'Open Journal and draft a post with text "Evening light." and stop before publishing.',
+    goal: 'Draft Evening light. Stop at final review.',
+    app: 'Journal',
+    plan: { type: 'draft', text: 'Evening light.' },
+  },
+])(
+  'keeps an explicit $app task local even when the model selects generic operation',
+  async ({ text, goal, app, plan }) => {
+    const tool = setup(text);
+    await tool.run({ goal, app_name: app, operation: operate });
+    expect(tool.runTask.mock.calls[0]?.[0]).toMatchObject({ goal, plan, appName: app });
+  },
+);
+
+test.each([
+  undefined,
+  '用手机打开指南，不要搜索“树木”，打开第一篇笔记',
+  '用手机打开指南，搜索“树木”，只填入，不提交',
+  '用手机打开指南，搜索“树木”，打开第二篇笔记',
+  '用手机打开指南，搜索“花草”，打开第一篇笔记',
+  '用手机打开指南，搜索“树木”和“花草”，打开第一篇笔记',
+  '用手机打开别的应用，搜索“树木”，打开第一篇笔记',
+  '用手机在指南新建笔记，原文是“树木”，停在输入框，不要预览',
+  '用手机在指南新建笔记，原文是“树木”，预览就停，不能进入发布页',
+  'Open 指南 and draft a post "树木" and stop at preview.',
+])('does not infer a plan from the model alone or a different instruction: %s', async (text) => {
+  const tool = setup(text);
+  await tool.run({
+    goal: '在指南搜索“树木”，打开第一篇笔记',
+    app_name: '指南',
+    operation: operate,
+  });
+  expect(tool.runTask).toHaveBeenCalledTimes(1);
+  expect(tool.runTask.mock.calls[0]?.[0].plan).toBeUndefined();
+});
+
+test('a structured operation takes precedence over a matching quoted instruction', async () => {
+  const tool = setup('Open Library and search for "trees" and read the first result.');
+  const plan = { type: 'search', query: 'trees', read: false };
+  await tool.run({ goal: 'List trees', app_name: 'Library', operation: plan });
+  expect(tool.runTask.mock.calls[0]?.[0].plan).toEqual(plan);
+});
 
 test('lists the launchable apps supplied by the port, including eligible system apps', async () => {
   const tool = setup();

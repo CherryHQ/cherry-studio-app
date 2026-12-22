@@ -1,3 +1,4 @@
+import { PhoneDecisionFormatError } from '@/backend/services/phoneControl';
 import type { PhoneControlObservation } from '@/shared/contracts/phoneControl';
 
 import type {
@@ -94,7 +95,7 @@ test('reads the first decision from fenced prose and preserves literal text insi
 test.each([JSON.stringify([complete]), '<think>' + JSON.stringify(complete), '{"type":"capture"'])(
   'rejects an answer without a complete top-level decision: %s',
   async (answer) => {
-    await expect(decideFrom(answer)).rejects.toThrow('invalid decision');
+    await expect(decideFrom(answer)).rejects.toThrow(PhoneDecisionFormatError);
   },
 );
 
@@ -136,7 +137,7 @@ test.each([
 ])('still rejects an invalid first decision %j', async (decision) => {
   await expect(
     decideFrom(`Next: ${JSON.stringify(decision)}\n${JSON.stringify(complete)}`),
-  ).rejects.toThrow('invalid decision');
+  ).rejects.toThrow(PhoneDecisionFormatError);
 });
 
 test.each(['image', 'text', 'unavailable', 'unset'] as const)(
@@ -268,7 +269,7 @@ test('preserves cancellation while checking the dedicated model without opening 
   expect(open).not.toHaveBeenCalled();
 });
 
-test('an unsupported tool format retries the decision once with no tools or repeated device work', async () => {
+test('an unsupported tool format returns control to the operator instead of retrying stale input', async () => {
   const session = modelSession(JSON.stringify(complete));
   session.execute.mockImplementationOnce(async function* () {
     yield {
@@ -298,9 +299,9 @@ test('an unsupported tool format retries the decision once with no tools or repe
       },
       signal,
     ),
-  ).resolves.toEqual(complete);
-  expect(session.execute).toHaveBeenCalledTimes(2);
-  expect(session.execute.mock.calls[1]?.[0]).toMatchObject({
+  ).rejects.toThrow(PhoneDecisionFormatError);
+  expect(session.execute).toHaveBeenCalledTimes(1);
+  expect(session.execute.mock.calls[0]?.[0]).toMatchObject({
     tools: [],
     options: { reasoningEffort: 'none' },
   });

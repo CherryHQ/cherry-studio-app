@@ -122,6 +122,12 @@ export const phoneOperatorDecisionSchema = z.discriminatedUnion('type', [
 
 export type PhoneOperatorModel = { providerId: string; modelId: string };
 
+export class PhoneDecisionFormatError extends Error {
+  constructor() {
+    super('Phone Control model returned an invalid decision.');
+  }
+}
+
 export type PhoneControlTaskRequest = {
   goal: string;
   model: PhoneOperatorModel;
@@ -320,10 +326,12 @@ export class PhoneOperatorAgent {
     };
 
     try {
-      let queued: PhonePlan | undefined =
+      let taskPlan =
         request.plan &&
         targetApp &&
         new PhonePlan('task', request.plan, targetApp.packageName, task.getSurface().displayId);
+      let queued = taskPlan;
+      let formatFailures = 0;
       let decide: PhoneOperatorDecider | undefined;
       let pendingLaunch = task.continuingOnDisplay ? undefined : targetApp;
       let launchSettlesAt = 0;
@@ -369,7 +377,12 @@ export class PhoneOperatorAgent {
         const observationSignal = gate.observationSignal;
         const surface = task.getSurface();
         if (previousGeneration !== generation) {
-          if (planInterruptions !== gate.interruptionCount) queued = undefined;
+          if (planInterruptions !== gate.interruptionCount) {
+            queued = undefined;
+            taskPlan = undefined;
+            planInterruptions = gate.interruptionCount;
+            formatFailures = 0;
+          }
           completion = undefined;
           wantsScreenshot = queued ? false : 'auto';
           isVerifying = false;
@@ -517,12 +530,22 @@ export class PhoneOperatorAgent {
         let plan: PhonePlan | undefined = queued;
         queued = undefined;
         let local: ReturnType<PhonePlan['next']> | undefined = plan?.next(screen);
-        if (local === 'done') {
+        const pending =
+          local === 'missing' && plan === taskPlan && request.plan?.type !== 'plan'
+            ? plan
+            : undefined;
+        if (local === 'done' || local === 'missing') {
+          feedback =
+            local === 'done'
+              ? 'Plan finished. Evaluate the actual result.'
+              : 'Plan stopped (missing). Inspect the current screen. Do not repeat completed actions.';
           plan = undefined;
           local = undefined;
-          feedback = 'Plan finished. Evaluate the actual result.';
         }
         if (!plan) {
+          // Even after the single format retry, a pending local step can finish
+          // on this observation. Never ask for a third decision for that step.
+          if (formatFailures >= 2) throw new PhoneDecisionFormatError();
           decide ??= await this.prepareDecision(request.model, signal, task.visionModel);
           if (!gate.isCurrent(generation)) continue;
           if (!choosingApp && needsPixels) {
@@ -583,15 +606,25 @@ export class PhoneOperatorAgent {
                 recentSteps: steps.slice(-8),
                 remainingActions: request.maxSteps - steps.length,
                 isVerifying,
-                feedback,
+                feedback: formatFailures
+                  ? 'Invalid decision. Return only a single valid JSON decision for this fresh observation. Do not repeat completed actions.'
+                  : feedback,
               },
               observationSignal,
             );
           } catch (error) {
             if (!gate.isCurrent(generation)) continue;
+            if (error instanceof PhoneDecisionFormatError && (!formatFailures || pending)) {
+              // The page may have finished loading during inference. Give the
+              // uncommitted step first chance on the new observation.
+              queued = pending;
+              formatFailures++;
+              continue;
+            }
             throw error;
           }
           if (!gate.isCurrent(generation)) continue;
+          formatFailures = 0;
           if (task.isAppBlocked(screen.packageName)) return blocked(screen.packageName);
 
           if (decision.type === 'plan') {
@@ -629,10 +662,7 @@ export class PhoneOperatorAgent {
             dismissKeyboard = true;
             decision = { type: 'action', action: { type: 'back' }, description: 'Hide keyboard' };
           } else {
-            feedback =
-              local === 'done'
-                ? 'Plan finished. Evaluate the actual result.'
-                : `Plan stopped (${local}). Inspect the current screen. Do not repeat completed actions.`;
+            feedback = `Plan stopped (${local}). Inspect the current screen. Do not repeat completed actions.`;
             wantsScreenshot = 'auto';
             continue;
           }
@@ -732,6 +762,9 @@ export class PhoneOperatorAgent {
         if (
           request.plan &&
           ((risk.level !== 'change' && risk.level !== 'read') ||
+            (request.plan.type !== 'plan' &&
+              proposed.type === 'input_text' &&
+              steps.some((step) => step.action === 'input_text' && !step.failed)) ||
             !allowsPlanAction(request.plan, resolvedDecisionAction, screen))
         )
           return finish('action_denied', 'Could not verify a safe navigation target.');
@@ -883,7 +916,14 @@ export class PhoneOperatorAgent {
               continue;
             }
           }
-          const currentRisk = current && classifyPhoneAction(resolvedDecisionAction, current);
+          const currentRisk =
+            current &&
+            classifyPhoneAction(
+              resolvedDecisionAction,
+              current,
+              decision.description,
+              decision.sensitiveAction,
+            );
           if (
             !current ||
             !isSameActionTarget(proposed, screen, current) ||
@@ -959,9 +999,14 @@ export class PhoneOperatorAgent {
             `Could not verify ${decision.description} (${result.message ?? 'action failed'}).`,
           );
         if (proposed.type === 'launch_app' && result.ok) markLaunch();
-        if (plan && result.ok && planInterruptions === gate.interruptionCount) {
-          if (local && typeof local !== 'string' && local.type === 'action') plan.commit(local);
-          queued = plan;
+        formatFailures = 0;
+        if (result.ok && planInterruptions === gate.interruptionCount) {
+          if (plan !== taskPlan && taskPlan?.acceptInput(proposed, screen)) {
+            queued = taskPlan;
+          } else if (plan) {
+            if (local && typeof local !== 'string' && local.type === 'action') plan.commit(local);
+            queued = plan;
+          }
         }
         wantsScreenshot = !queued && (needsPixels || !result.ok);
         isVerifying = false;

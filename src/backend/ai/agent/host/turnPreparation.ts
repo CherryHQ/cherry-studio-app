@@ -15,6 +15,7 @@ import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
 import type { AgentSkillWorkflow, BuiltInSkillOffer } from '@/backend/services/skill';
 import {
   AgentProtocolError,
+  hasTextReferences,
   type AgentErrorView,
   type AgentInputPart,
   type AgentMessagePart,
@@ -1010,9 +1011,14 @@ export async function prepareResolvedTurn(
               logger.warn('Failed to restore dispatched desktop sessions', error as Error);
               return [];
             });
+        const message = parsed.parts.length === 1 ? parsed.parts[0] : undefined;
         systemTools = await raceAbort(
           dependencies.systemCapabilities.getTools({
             sessionId: parsed.sessionId,
+            currentUserText:
+              message?.type === 'text' && !message.quotes && !hasTextReferences(message)
+                ? message.text
+                : undefined,
             provenance: turnProvenance(scope),
             workspaceFolderId: session.workspaceFolderId ?? null,
             agentId: agent.id,

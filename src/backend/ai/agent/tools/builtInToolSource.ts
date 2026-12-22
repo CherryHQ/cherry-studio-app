@@ -100,6 +100,7 @@ export type SystemCapabilitySource = {
   }): Promise<readonly RuntimeTool[]>;
   /** The tools this turn may use; empty when the model cannot call any. */
   getTools(input: {
+    currentUserText?: string;
     workspaceFolderId?: string | null;
     sessionId?: string;
     provenance?: ActionRunProvenance;
@@ -186,6 +187,7 @@ export function createSystemCapabilitySource(
       );
     },
     async getTools({
+      currentUserText,
       workspaceFolderId,
       sessionId,
       provenance = UNKNOWN_RUN_PROVENANCE,
@@ -213,6 +215,7 @@ export function createSystemCapabilitySource(
       const transcriptionEngine = await deps.voice?.getReadyTranscriptionEngine().catch(() => null);
       const readContent = createReadFileContentReader(managedFileResolver, documentParserMode);
       const catalog = await collectRegisteredBuiltInTools({
+        currentUserText,
         services,
         deps,
         scope,

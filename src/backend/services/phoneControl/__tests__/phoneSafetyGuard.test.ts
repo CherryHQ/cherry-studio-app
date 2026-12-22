@@ -292,6 +292,47 @@ describe('classifyPhoneAction', () => {
     expect(classifyPhoneAction(tap, screen(container, selected, adjacent)).level).toBe('change');
   });
 
+  const query = node({
+    index: 1,
+    editable: true,
+    focused: true,
+    searchAction: true,
+    text: '杭州西湖日落',
+    bounds: { left: 100, top: 0, right: 360, bottom: 50 },
+  });
+  const search = node({ text: '搜索' });
+  const submit = '提交“杭州西湖日落”搜索';
+  test.each([tap, { type: 'tap_ref', ref: '@e1' }, { type: 'press_key', key: 'search' }] as const)(
+    'allows a verified search with its actual query in the description via $type',
+    (action) => {
+      expect(classifyPhoneAction(action, screen(search, query), submit)).toMatchObject({
+        level: 'change',
+        payment: false,
+        sensitive: { kind: null },
+      });
+    },
+  );
+
+  test('does not trust search wording over a different target, query or effect', () => {
+    for (const observation of [
+      screen(node({ text: '提交' }), query),
+      screen(search, { ...query, text: '其他' }),
+      screen(search, { ...query, focused: false }),
+      screen(search, query, { ...query, index: 2 }),
+      screen(search, query, detail('Total $40')),
+      screen({ ...search, resourceId: 'app:id/submitOrder' }, query),
+    ]) {
+      expect(classifyPhoneAction(tap, observation, submit).level).not.toBe('change');
+    }
+    for (const kind of ['order', 'pay', 'publish', 'delete', 'send'] as const)
+      expect(classifyPhoneAction(tap, screen(search, query), submit, kind).level).not.toBe(
+        'change',
+      );
+    expect(
+      classifyPhoneAction(tap, screen(search, query), '提交“杭州西湖日落”搜索并授权').level,
+    ).toBe('external');
+  });
+
   test('uses a label nested inside a long-pressed clickable control', () => {
     const label = node({
       index: 1,
