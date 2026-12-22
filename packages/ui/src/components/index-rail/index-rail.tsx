@@ -1,5 +1,4 @@
 import {
-  type RefObject,
   type ReactNode,
   useCallback,
   useEffect,
@@ -15,7 +14,6 @@ import {
   StyleSheet,
   Text,
   View,
-  type ViewInstance,
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -60,7 +58,6 @@ export type IndexRailProps<T extends RailAnchor> = {
   scrollTestID?: string;
   activeIndex: number;
   anchors: readonly T[];
-  blurTarget: RefObject<ViewInstance | null>;
   bottomInset?: number;
   onNavigate: (index: number) => void;
 };
@@ -76,7 +73,6 @@ function Rail<T extends RailAnchor>({
   scrollTestID,
   activeIndex,
   anchors,
-  blurTarget,
   bottomInset = 0,
   onNavigate,
 }: IndexRailProps<T>) {
@@ -349,7 +345,7 @@ function Rail<T extends RailAnchor>({
           pointerEvents="none"
         >
           <View className="absolute inset-0 overflow-hidden rounded-full">
-            <IndexBackdrop blurTarget={blurTarget} variant="rail" />
+            <IndexBackdrop variant="rail" />
           </View>
         </View>
         <GestureDetector gesture={gesture}>
@@ -394,7 +390,7 @@ function Rail<T extends RailAnchor>({
           >
             <View className="w-38 rounded-3xl border border-constant-white/65 border-continuous shadow-md shadow-constant-black/10 dark:border-border dark:shadow-constant-black/25">
               <View className="absolute inset-0 overflow-hidden rounded-3xl border-continuous">
-                <IndexBackdrop blurTarget={blurTarget} variant="preview" />
+                <IndexBackdrop variant="preview" />
               </View>
               <View className="min-h-36 items-center justify-center gap-3 px-4 py-5">
                 <View className="size-12 overflow-hidden rounded-xl border-continuous">

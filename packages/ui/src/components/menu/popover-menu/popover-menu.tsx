@@ -1,4 +1,4 @@
-import { type ReactElement, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactElement, type ReactNode, useCallback, useRef, useState } from 'react';
 import {
   type AccessibilityState,
   type AccessibilityValue,
@@ -11,7 +11,6 @@ import {
   type ViewInstance,
 } from 'react-native';
 import { Pressable as GesturePressable } from 'react-native-gesture-handler';
-import { KeyboardEvents } from 'react-native-keyboard-controller';
 import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -32,6 +31,7 @@ import { MenuOverlay } from '../menu-overlay';
 import { MenuRow } from '../menu-row';
 import { MenuSurface } from '../menu-surface';
 import type { MenuAnchor } from '../menu.types';
+import { useAndroidMenuKeyboardDismiss } from '../use-android-menu-keyboard-dismiss';
 import { useMenuMotion } from '../use-menu-motion';
 import { useMenuState } from '../use-menu-state';
 
@@ -203,14 +203,7 @@ function PopoverMenuContent({
   }
   const handleOverlayShow = useCallback(() => setIsOverlayShown(true), []);
 
-  useEffect(() => {
-    if (Platform.OS !== 'android' || !isOpen) return;
-    // The keyboard can move the trigger without changing the window dimensions.
-    const subscriptions = (['keyboardWillShow', 'keyboardWillHide'] as const).map((event) =>
-      KeyboardEvents.addListener(event, () => onClose()),
-    );
-    return () => subscriptions.forEach((subscription) => subscription.remove());
-  }, [isOpen, onClose]);
+  useAndroidMenuKeyboardDismiss(isOpen, onClose);
 
   const {
     left,

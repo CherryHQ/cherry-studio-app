@@ -10,6 +10,12 @@ import { requestLiquidBackdropRescan } from '../../../../modules/liquid-material
 const LiquidOverlayBackdropContext = createContext<string | undefined>(undefined);
 
 /**
+ * Tracks whether a component sits inside `ProgressiveBlur.Target` so even `backdropSampling="active"`
+ * never samples its own host `RenderNode`.
+ */
+const LiquidInsideTargetContext = createContext<boolean>(false);
+
+/**
  * Scope ID preserved inside `ProgressiveBlur.Target` so deeply nested scroll content (such as
  * `ChatTranscript`) can notify the enclosing iOS host to re-scan for a newly mounted `UIScrollView`.
  */
@@ -39,7 +45,16 @@ export function LiquidBackdropScope({ backdropId, children }: LiquidBackdropScop
  * structurally preventing self-sampling recursion on Android `RenderNode` hosts.
  */
 export function LiquidBackdropTargetBoundary({ children }: PropsWithChildren) {
-  return <LiquidOverlayBackdropContext value={undefined}>{children}</LiquidOverlayBackdropContext>;
+  return (
+    <LiquidInsideTargetContext value={true}>
+      <LiquidOverlayBackdropContext value={undefined}>{children}</LiquidOverlayBackdropContext>
+    </LiquidInsideTargetContext>
+  );
+}
+
+/** Returns true when mounted inside `ProgressiveBlur.Target` (guards against self-sampling). */
+export function useIsInsideLiquidBackdropTarget(): boolean {
+  return use(LiquidInsideTargetContext);
 }
 
 /** Returns the enclosing overlay backdrop ID (undefined inside `ProgressiveBlur.Target`). */

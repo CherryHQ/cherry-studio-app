@@ -4,9 +4,10 @@ import { StyleSheet, View, type ViewStyle } from 'react-native';
 import { useResolveClassNames, useUniwind } from 'uniwind';
 
 import { supportsLiquidGlass } from '../../../materials/glass-capability';
+import { useLiveReducedTransparency } from '../../../transparency-preferences';
+import type { SurfaceMaterial } from '../surface.types';
 import type { SurfaceFrameProps } from './surface-frame.types';
 
-const supportsGlass = supportsLiquidGlass();
 const shapeCache = new Map<number, Readonly<Pick<ViewStyle, 'borderRadius' | 'overflow'>>>();
 
 function getShapeStyle(cornerRadius: number) {
@@ -20,13 +21,18 @@ function getShapeStyle(cornerRadius: number) {
 
 type GlassSurfaceFrameProps = Pick<
   SurfaceFrameProps,
-  'children' | 'cornerRadius' | 'interactive' | 'style' | 'testID' | 'tintColor'
+  'children' | 'cornerRadius' | 'interactive' | 'material' | 'style' | 'testID' | 'tintColor'
 >;
+
+function resolveGlassEffectStyle(material: SurfaceMaterial | undefined): 'clear' | 'regular' {
+  return material === 'clear' ? 'clear' : 'regular';
+}
 
 function GlassSurfaceFrame({
   children,
   cornerRadius,
   interactive,
+  material,
   style,
   testID,
   tintColor,
@@ -38,7 +44,7 @@ function GlassSurfaceFrame({
   return (
     <GlassView
       colorScheme={theme === 'dark' ? 'dark' : theme === 'light' ? 'light' : 'auto'}
-      glassEffectStyle="regular"
+      glassEffectStyle={resolveGlassEffectStyle(material)}
       isInteractive={interactive}
       style={frameStyle}
       testID={testID}
@@ -68,13 +74,15 @@ export function SurfaceFrame({
   cornerRadius,
   fallbackOverlayClassName,
   interactive,
+  material,
   style,
   testID,
   tintClassName,
   tintColor,
 }: SurfaceFrameProps) {
-  if (supportsGlass) {
-    const glassProps = { children, cornerRadius, interactive, style, testID };
+  const reducedTransparency = useLiveReducedTransparency();
+  if (supportsLiquidGlass() && !reducedTransparency) {
+    const glassProps = { children, cornerRadius, interactive, material, style, testID };
     return tintClassName !== undefined && tintColor === undefined ? (
       <TintedGlassSurfaceFrame {...glassProps} tintClassName={tintClassName} />
     ) : (

@@ -266,4 +266,27 @@ describe('SearchField', () => {
       Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
     }
   });
+
+  test('renders glass variant with an outer focus border wrapper around Surface', () => {
+    act(() => {
+      renderer = create(
+        <SearchField
+          accessibilityLabel="Search glass"
+          clearAccessibilityLabel="Clear"
+          onChangeText={jest.fn()}
+          testID="glass-search"
+          value="hello"
+          variant="glass"
+        />,
+      );
+    });
+
+    const input = renderer!.root.findByType(TextInput);
+    const group = findGroup(renderer!);
+    expect(group.props.className).toContain('relative overflow-hidden border');
+    expect(group.props.className).toContain('border-border/60');
+
+    act(() => input.props.onFocus?.({ nativeEvent: { target: 1 } } as never));
+    expect(findGroup(renderer!).props.className).toContain('border-border-strong');
+  });
 });

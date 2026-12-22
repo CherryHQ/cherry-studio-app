@@ -67,8 +67,9 @@ internal object LiquidMaterialShaders {
   """
 
   /**
-   * Calibrated rounded-rectangle optical glass shader (inspired by Kyant0/AndroidLiquidGlass
-   * SDF refraction + neutral catch-light specular rim, tuned for calm monochrome readability).
+   * Calibrated rounded-rectangle optical glass shader inspired by Liquid Glass SDF refraction,
+   * bevel catch-lights, rim environment reflection, and interactive touch light response — tuned
+   * for crisp monochrome readability and single-pass RenderThread execution.
    */
   private const val LIQUID_GLASS_SURFACE_AGSL = """
     uniform shader content;
@@ -76,8 +77,13 @@ internal object LiquidMaterialShaders {
     uniform float2 offset;
     uniform float cornerRadius;
     uniform float refractionHeight;
+    uniform float refractionBand;
     uniform float refractionAmount;
     uniform float dispersion;
+    uniform float frostWeight;
+    uniform float bevelStrength;
+    uniform float pressIntensity;
+    uniform float2 lightOffset;
     layout(color) uniform half4 tintColor;
     uniform float tintAlpha;
     layout(color) uniform half4 specularColor;
@@ -118,21 +124,24 @@ internal object LiquidMaterialShaders {
       float2 sampleCoord = coord;
       float rimFactor = 0.0;
       float2 grad = float2(0.0);
+      float effectiveBand = max(refractionBand, refractionHeight);
+      float activePress = clamp(pressIntensity, 0.0, 1.0);
 
-      if (refractionHeight > 0.5 && -sd < refractionHeight) {
+      if (effectiveBand > 0.5 && -sd < effectiveBand) {
         float clampedSd = min(sd, 0.0);
-        float rimT = 1.0 - (-clampedSd / refractionHeight);
+        float rimT = 1.0 - (-clampedSd / effectiveBand);
         rimFactor = domeProfile(rimT);
         grad = normalize(
           gradSdRoundedRect(centered, halfSize, min(r * 1.35, min(halfSize.x, halfSize.y))) +
             0.15 * normalize(centered + float2(0.0001))
         );
-        sampleCoord = coord + (rimFactor * refractionAmount) * grad;
+        float pressBoost = 1.0 + activePress * 0.28;
+        sampleCoord = coord + (rimFactor * refractionAmount * pressBoost) * grad;
       }
 
       half4 baseColor;
       if (dispersion > 0.001 && rimFactor > 0.01) {
-        float2 disp = grad * (rimFactor * refractionAmount * dispersion);
+        float2 disp = grad * (rimFactor * refractionAmount * dispersion * (1.0 + activePress * 0.2));
         half rCh = content.eval(sampleCoord + disp).r;
         half gCh = content.eval(sampleCoord).g;
         half bCh = content.eval(sampleCoord - disp).b;
@@ -142,16 +151,32 @@ internal object LiquidMaterialShaders {
         baseColor = content.eval(sampleCoord);
       }
 
-      // Blend delicate semantic tint over refracted backdrop.
-      half3 rgb = mix(baseColor.rgb, tintColor.rgb, half(tintAlpha));
+      // Subtle rim environment reflection when glass is clear or lightly frosted.
+      half clearWeight = half(clamp(1.0 - frostWeight, 0.0, 1.0));
+      if (clearWeight > 0.05 && rimFactor > 0.02) {
+        float2 nRef = length(grad) > 0.001 ? grad : normalize(centered + float2(0.0001));
+        half4 envSample = content.eval(coord + nRef * (effectiveBand * 0.55));
+        half envMix = half(rimFactor * 0.22) * clearWeight;
+        baseColor.rgb = mix(baseColor.rgb, envSample.rgb, envMix);
+      }
 
-      // Subtle directional glass rim catch-light (top-left primary + faint opposite reflection).
-      float rimStroke = smoothstep(-2.2, -0.35, sd) * coverage;
-      if (rimStroke > 0.001 && specularAlpha > 0.001) {
+      // Blend delicate semantic tint over refracted backdrop.
+      half effectiveTint = half(tintAlpha * (1.0 - activePress * 0.14));
+      half3 rgb = mix(baseColor.rgb, tintColor.rgb, effectiveTint);
+
+      // Dual-sided directional glass bevel catch-light shifted smoothly by interactive touch light.
+      float rimStroke = smoothstep(-2.4, -0.35, sd) * coverage;
+      float innerBevel = smoothstep(-max(effectiveBand * 0.45, 2.5), -1.0, sd) * (1.0 - rimStroke);
+      if ((rimStroke > 0.001 || innerBevel > 0.001) && specularAlpha > 0.001) {
         float2 n = length(grad) > 0.001 ? grad : normalize(centered + float2(0.0001));
-        float lightDot = dot(n, normalize(float2(-0.65, -0.76)));
-        float highlight = pow(max(0.0, lightDot), 1.6) * 0.85 + pow(max(0.0, -lightDot), 2.4) * 0.25;
-        rgb = mix(rgb, specularColor.rgb, half(rimStroke * highlight * specularAlpha));
+        float2 lightDir = normalize(float2(-0.62 + lightOffset.x * 0.45, -0.78 + lightOffset.y * 0.35));
+        float lightDot = dot(n, lightDir);
+        float primaryHighlight = pow(max(0.0, lightDot), 1.6) * 0.88;
+        float echoHighlight = pow(max(0.0, -lightDot), 2.2) * 0.34;
+        float bevelBoost = max(0.0, bevelStrength) * (1.0 + activePress * 0.42);
+        float rimGlow = rimStroke * (primaryHighlight + echoHighlight) * bevelBoost;
+        float innerGlow = innerBevel * max(0.0, lightDot) * 0.14 * bevelBoost;
+        rgb = mix(rgb, specularColor.rgb, half(clamp((rimGlow + innerGlow) * specularAlpha, 0.0, 0.95)));
       }
 
       return half4(rgb, 1.0) * half(coverage);

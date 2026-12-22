@@ -1,4 +1,3 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import {
   type PropsWithChildren,
   type ReactNode,
@@ -31,7 +30,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 
 import { ConversationEdgeContext } from '../../../materials/conversation-edge';
+import { EdgeScrim } from '../../../materials/edge-scrim';
 import { supportsLiquidGlass } from '../../../materials/glass-capability';
+import { useLiveReducedTransparency } from '../../../transparency-preferences';
 import { ProgressiveBlur } from '../../progressive-blur';
 import {
   composerHorizontalScreenInset,
@@ -108,8 +109,9 @@ export function ComposerDock({
 }: ComposerDockProps) {
   const { bottom } = useSafeAreaInsets();
   const edge = use(ConversationEdgeContext);
+  const reducedTransparency = useLiveReducedTransparency();
   const backgroundClassName =
-    !surface || edge || supportsLiquidGlass()
+    !surface || edge || (supportsLiquidGlass() && !reducedTransparency)
       ? undefined
       : surface === 'conversation'
         ? 'bg-chat-background'
@@ -233,8 +235,8 @@ export function ComposerDock({
   const layoutHandler =
     (isExpandable && !isPresented) || onHeightChange || onLayout ? handleLayout : undefined;
 
-  // Move the dock boundary with its content: Android BlurTargetView clips
-  // children to their own bounds, so a stationary wrapper hides the lifted input.
+  // Move the dock boundary with its content so elevated Android surfaces and keyboard
+  // accessories stay aligned with the lifted input during keyboard animations.
   // Keep `floatingAccessory` inside the animated dock bounds (for native touch hit-testing and
   // shared GPU transform) yet outside the inner composer surface so it never paints a horizontal
   // background bar or changes the measured composer height / transcript contentInset.
@@ -355,7 +357,7 @@ function ComposerDockFade({
       testID="composer-dock-fade"
     >
       {fadeColors ? (
-        <LinearGradient
+        <EdgeScrim
           colors={fadeColors}
           end={FADE_END}
           locations={FADE_LOCATIONS}

@@ -175,16 +175,23 @@ function AccordionItem({ children, disabled = false, step, testID, value }: Acco
   if (variant === 'pills') {
     return (
       <AccordionItemContext value={itemContext}>
-        {/* Keep one stable host View around children so toggling pills never remounts triggers or DisclosureContent. */}
+        {/* Keep shadow outside overflow-hidden so iOS shadows remain visible, and keep one stable host around children. */}
         <View
           className={cn(
-            'relative overflow-hidden border bg-card border-continuous shadow-xs shadow-constant-black/5 dark:shadow-constant-black/35',
+            'relative border bg-card border-continuous shadow-xs shadow-constant-black/5 dark:shadow-constant-black/35',
             expanded ? 'rounded-3xl border-border-strong' : 'rounded-2xl border-border-subtle',
             disabled && 'opacity-45',
           )}
           testID={testID}
         >
-          {children}
+          <View
+            className={cn(
+              'overflow-hidden border-continuous',
+              expanded ? 'rounded-3xl' : 'rounded-2xl',
+            )}
+          >
+            {children}
+          </View>
         </View>
       </AccordionItemContext>
     );
