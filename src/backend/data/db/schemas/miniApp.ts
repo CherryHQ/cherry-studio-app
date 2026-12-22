@@ -46,14 +46,16 @@ export const miniAppInstallationTable = sqliteTable(
     aiQuickModelId: text(),
     ...createUpdateTimestamps,
     // Generated keys locate the immutable archive and independently resettable private files.
-    packageKey: text().notNull().unique(),
-    dataKey: text().notNull().unique(),
+    packageKey: text().notNull(),
+    dataKey: text().notNull(),
     localSourceJson: text({ mode: 'json' }).$type<Exclude<MiniAppSource, { kind: 'url' }>>(),
     iconDataUrl: text(),
     packageSizeBytes: integer().notNull(),
     packageUpdatedAt: integer().notNull(),
   },
   (t) => [
+    uniqueIndex('mini_app_installation_packageKey_unique').on(t.packageKey),
+    uniqueIndex('mini_app_installation_dataKey_unique').on(t.dataKey),
     check(
       'mai_source_consistency',
       sql`(${t.source} = 'file' and ${t.sourceUrl} is null and ${t.sourceOrigin} is null and ${t.sourceOriginCn} is null) or (${t.source} = 'url' and ${t.sourceUrl} is not null and ${t.sourceOrigin} is not null)`,

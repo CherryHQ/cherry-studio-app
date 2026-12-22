@@ -136,7 +136,7 @@ export class MiniAppStore {
     try {
       this.fs.remove(path);
     } catch (error) {
-      logger.warn('MiniApp resource cleanup failed', error);
+      logger.warn('MiniApp resource cleanup failed', { error });
     }
   }
 
