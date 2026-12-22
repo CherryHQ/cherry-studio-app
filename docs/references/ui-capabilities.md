@@ -40,7 +40,21 @@ exports. See the [package manifest](../../packages/ui/package.json) for other en
 | Inline answer (`InteractionCard.Inline`) or vector illustration | `InteractionCard`, `Drawing` |
 | Media grid, lineage or focused editing | `Gallery`, `MediaBoard`, `MediaWorkspace`, `MediaToolbar` |
 | First launch, sign-in, verification and startup | `FirstUse`, `SignInPage`, `Verification`, `ProgressPage` |
-| Usage trends, composition or a single limit | `Analytics`, `BarChart`, `LineChart`, `RingChart`, `CapacityMeter`, `StorageBreakdownBar` |
+| Usage trends, composition or a single limit | `Analytics`, `CapacityMeter`, `StorageBreakdownBar` |
+
+## Charts
+
+[`@cherrystudio/ui/charts`](../../packages/ui/src/charts/index.ts)
+
+| Use case | Public exports |
+| --- | --- |
+| Vertical bars (single, grouped, stacked, signed) | `BarChart` |
+| Single or multi-series trend lines on a shared scale | `LineChart` |
+| Single-series area trend with gradient fill | `AreaChart` |
+| Donut breakdown with center total and legend shares, multi-segment ring, or progress arc | `RingChart` |
+| Read-only horizontal ranking bars scaled to the largest value | `RankingBarChart` |
+| Compact inline sparkline beside start and end values | `SparklineChart` |
+| Shared empty state, single-value state, palette and scale helpers | `ChartEmpty`, `ChartSingleValue`, `sharedScale`, `measureAxis`, `pickBarLabelIndices`, `pickLineKeyPoints` |
 
 Use `size="lg"` for a standalone primary button. It defaults to a pill. Smaller buttons default to
 rounded corners for compact layouts and forms. Use `variant="destructive"` for destructive actions.

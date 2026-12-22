@@ -1,4 +1,4 @@
-import { BarChart, type BarChartPoint, type BarChartProps } from '@cherrystudio/ui/components';
+import { BarChart, type BarChartPoint, type BarChartProps } from '@cherrystudio/ui/charts';
 import type { Meta, StoryObj } from '@storybook/react-native';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
@@ -25,7 +25,7 @@ function Preview(args: BarChartProps) {
         selectedIndex={index}
         onSelectIndex={(next) => {
           setIndex(next);
-          args.onSelectIndex(next);
+          args.onSelectIndex?.(next);
         }}
       />
     </View>

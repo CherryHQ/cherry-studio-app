@@ -29,6 +29,7 @@ jest.mock('@cherrystudio/ui/components', () => ({
   Analytics: { Columns: 'Columns', Value: 'Value', Table: 'Table' },
   CapacityMeter: { Arc: 'Arc' },
   ProgressBar: 'ProgressBar',
+  RingChart: 'RingChart',
   ValueRow: 'ValueRow',
   Tabs: 'Tabs',
   PageControls: 'PageControls',
@@ -294,10 +295,10 @@ test('the dinner example keeps shares proportional while the guest count changes
   expect(root.findByType('Result').props.children).toBe(30);
   act(() => root.findByType('Stepper').props.onValueChange(5));
   expect(root.findByType('Result').props.children).toBe(24);
-  expect(root.findAllByType('Arc').map((arc) => arc.props.ratio)).toEqual([
-    82 / 120,
-    18 / 120,
-    20 / 120,
+  expect(root.findByType('RingChart').props.items).toEqual([
+    { key: 'Food-0', label: 'Food', value: 82 },
+    { key: 'Drinks-0', label: 'Drinks', value: 18 },
+    { key: 'Tip-0', label: 'Tip', value: 20 },
   ]);
   expect(root.findAllByType('Button')).toHaveLength(0);
 });
@@ -310,10 +311,15 @@ parts = Breakdown("Shares", ["A","B"], [$amount, 0])
 used = Progress("Used", $amount * 80)`);
   const setAmount = (value: number) =>
     act(() => root.findByType('Stepper').props.onValueChange(value));
-  expect(root.findAllByType('Arc')).toHaveLength(0);
-  expect(root.findAllByType('ValueRow').map((row) => row.props.value)).toEqual(['0', '0']);
+  expect(root.findByType('RingChart').props.items).toEqual([
+    { key: 'A-0', label: 'A', value: 0 },
+    { key: 'B-0', label: 'B', value: 0 },
+  ]);
   setAmount(2);
-  expect(root.findAllByType('Arc').map((arc) => arc.props.ratio)).toEqual([1, 0]);
+  expect(root.findByType('RingChart').props.items).toEqual([
+    { key: 'A-0', label: 'A', value: 2 },
+    { key: 'B-0', label: 'B', value: 0 },
+  ]);
   expect(root.findAllByType('ProgressBar')).toHaveLength(0);
   expect(root.findAllByType('ValueRow').at(-1)?.props.value).toBe('160%');
   setAmount(1);

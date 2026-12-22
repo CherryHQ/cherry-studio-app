@@ -148,14 +148,26 @@ const trend: CardRenderer<'Trend'> = function Trend({ props, bindSource, stateme
       ? new Intl.DateTimeFormat(locale, { month: 'numeric', day: 'numeric', timeZone: 'UTC' })
       : undefined;
   const points = keys.map((key, index) => {
-    const at = date && /^\d{4}-\d{2}-\d{2}$/.test(key) ? Date.parse(key) : undefined;
-    const isDate =
-      at !== undefined && Number.isFinite(at) && new Date(at).toISOString().slice(0, 10) === key;
+    const isDateKey = !!date && /^\d{4}-\d{2}-\d{2}$/.test(key);
+    const parsedDate = isDateKey ? Date.parse(key) : undefined;
+    const isValidDate =
+      parsedDate !== undefined &&
+      Number.isFinite(parsedDate) &&
+      new Date(parsedDate).toISOString().slice(0, 10) === key;
+    const clockMatch = date ? /^(\d{2}):(\d{2})$/.exec(key) : null;
+    const hours = clockMatch ? Number(clockMatch[1]) : -1;
+    const minutes = clockMatch ? Number(clockMatch[2]) : -1;
+    const isValidClock = hours >= 0 && hours < 24 && minutes >= 0 && minutes < 60;
+    const at = isValidDate
+      ? parsedDate
+      : isValidClock
+        ? (hours * 60 + minutes) * 60_000
+        : undefined;
     return {
       key,
       label: key,
-      at: isDate ? at : undefined,
-      tick: isDate ? date?.format(at) : undefined,
+      at,
+      tick: isValidDate ? date?.format(parsedDate) : isValidClock ? key : undefined,
       values: series.map((row) => row[index]),
     };
   });

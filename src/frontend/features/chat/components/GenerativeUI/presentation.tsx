@@ -1,8 +1,8 @@
 import {
   Accordion,
   Analytics,
-  CapacityMeter,
   ProgressBar,
+  RingChart,
   Typography,
   ValueRow,
 } from '@cherrystudio/ui/components';
@@ -75,33 +75,25 @@ const breakdown: CardRenderer<'Breakdown'> = function Breakdown({ props }) {
   if (!result.success) return null;
   const { title, labels, values } = result.data;
   if (labels.length < 2 || labels.length > 8 || labels.length !== values.length) return null;
-  const total = values.reduce((sum, value) => sum + value, 0);
-  const hasShares = Number.isFinite(total) && total > 0 && values.every((n) => n >= 0);
   const locale = i18n.resolvedLanguage ?? i18n.language;
   const keys = displayKeys(labels);
+  const formatAmount = (value: number | null) =>
+    value === null ? '—' : value.toLocaleString(locale, { maximumSignificantDigits: 17 });
+  const formatPercent = (ratio: number) =>
+    ratio.toLocaleString(locale, { style: 'percent', maximumFractionDigits: 1 });
   return (
     <ContentStack gap="compact">
       <Typography.Body emphasis="medium">{title}</Typography.Body>
-      {values.map((value, index) => {
-        const ratio = hasShares ? value / total : undefined;
-        const amount = value.toLocaleString(locale, { maximumSignificantDigits: 17 });
-        const share = ratio?.toLocaleString(locale, {
-          style: 'percent',
-          maximumFractionDigits: 1,
-        });
-        return (
-          <Inline gap="compact" key={keys[index]}>
-            {ratio !== undefined ? <CapacityMeter.Arc ratio={ratio} /> : null}
-            <ContentStack size="remaining">
-              <ValueRow
-                label={String(labels[index])}
-                value={share ? `${amount} · ${share}` : amount}
-                variant="detail"
-              />
-            </ContentStack>
-          </Inline>
-        );
-      })}
+      <RingChart
+        accessibilityLabel={title}
+        items={labels.map((label, index) => ({
+          key: keys[index],
+          label: String(label),
+          value: values[index],
+        }))}
+        formatValue={formatAmount}
+        formatPercent={formatPercent}
+      />
     </ContentStack>
   );
 };

@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
+import { barColors, type ChartSeries } from '../../charts';
 import { ContentStack, Inline } from '../../layout/content-stack';
-import { barColors, type ChartSeries } from '../bar-chart/series';
 import { Typography } from '../typography';
 
 type Part = { label: string; value: string; accessibilityLabel?: string };

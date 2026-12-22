@@ -4,9 +4,8 @@ import XIcon from '@cherrystudio/app-icons/icons/x';
 import type { ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
+import { BarChart, barColors, type BarChartProps, type ChartSeries } from '../../charts';
 import { Inline } from '../../layout/content-stack';
-import { BarChart, type BarChartProps } from '../bar-chart';
-import { barColors, type ChartSeries } from '../bar-chart/series';
 import { Button } from '../button';
 import { InfoPopover } from '../info-popover';
 import { Typography } from '../typography';

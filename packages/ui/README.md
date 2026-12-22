@@ -1734,20 +1734,28 @@ the reference amount. `ProgressTrack` can show an accessible download or a decor
 comparison next to its text equivalent. `Section separators={false}` groups rows cleanly when card rows
 need no hairline dividers.
 
-`BarChart` displays nonnegative values on a zero baseline. Provide a stable key, label and value
-for each point. Use `null` for a gap, and optional `segments` for stacked bars in top-to-bottom
-order. Colors index the five chart tokens. The caller owns `selectedIndex`, tick formatting and
-accessible descriptions. Multiple charts can share one selection. Taps, horizontal drags and
-accessibility adjustments call `onSelectIndex`. Cancelling a drag restores the previous selection.
-An empty data set or `isEmpty` shows a noninteractive placeholder. With `onPreviewIndex`,
-scrubbing goes to that callback. Cancellation clears the preview and successful release calls
-`onSelectIndex` once. Use this when the final selection persists or drives other content.
+All charts live under `packages/ui/src/charts/` and export from `@cherrystudio/ui/charts` (also
+re-exported from `@cherrystudio/ui/components` for compatibility). Charts are **pure display by
+default** with direct key-point value labels, semantic tokens, and clean empty states.
 
-`LineChart` reads one ordered set of keyed points and one to three series on a shared scale.
-Give it stable keys, a display label, and one value per series at each point. A null breaks just
-that series. Supply increasing `at` timestamps for elapsed-time spacing or omit them for categories.
-The host owns the selected key, formatting and units. The plot previews horizontal movement,
-commits on release, and leaves vertical movement to the transcript.
+- `BarChart`: single, `grouped`, `stacked`, and signed zero-baseline vertical bars. Shows values
+  above positive bars and below negative bars (collapsing to key points when slots are narrow).
+  Omit `onSelectIndex` for static pure-display output. Pass `onSelectIndex` only when a host screen
+  (such as AI Usage) owns selection. An empty data set or `isEmpty` shows a noninteractive
+  placeholder.
+- `LineChart`: one to three series on a shared scale with solid/dashed/dotted strokes, gap breaking
+  at `null`, optional SVG vertical gradient area fill (`mode="area"`), and key-point value labels.
+  `mode="compact"` delegates to `SparklineChart`. Omit `onSelectIndex` for static pure-display
+  output.
+- `AreaChart`: strictly pure-display single-series area chart with a 20%→0% vertical gradient fade
+  to zero, gap breaking, and key-point value labels.
+- `RingChart`: supports pure-display labeled breakdowns (`items`) with a 144pt donut, center total,
+  clockwise proportional arcs, legend reflow, and read-only fallback on zero/negative/missing
+  values; also preserves existing `segments` and `percent` progress modes.
+- `RankingBarChart`: strictly pure-display read-only horizontal bars scaled to the largest positive
+  value, with exact right-aligned tabular amounts.
+- `SparklineChart`: strictly pure-display inline trend line beside start and end values, centered
+  flat for constant series, stacking below the values at large font sizes.
 
 `InteractionCard.Inline` inherits its background and gutters from the message. Its busy state
 indicates unfinished content. The caller decides which controls are ready. Use `AdaptiveGrid`

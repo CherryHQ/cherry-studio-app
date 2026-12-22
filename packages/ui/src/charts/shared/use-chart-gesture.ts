@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { Gesture } from 'react-native-gesture-handler';
 
-import { DRAG_SLOP } from '../utils/drag-slop';
-import { useCommittedCallback } from '../utils/use-committed-callback';
+import { DRAG_SLOP } from '../../utils/drag-slop';
+import { useCommittedCallback } from '../../utils/use-committed-callback';
 
 /** A drag may preview a value. Only release commits it. Vertical motion must
  * disqualify the tap even if the pan fails before it can claim the gesture. */
