@@ -128,6 +128,44 @@ describe('central directory', () => {
     }
   });
 
+  test('reads a single-disk archive that includes a ZIP64 EOCD record and locator', () => {
+    const base = archive();
+    const cdStart = directoryStart(base);
+    const eocdOffset = base.length - 22;
+    const baseView = new DataView(base.buffer, base.byteOffset, base.byteLength);
+    const cdSize = baseView.getUint32(eocdOffset + 12, true);
+    const entryCount = baseView.getUint16(eocdOffset + 10, true);
+
+    const eocd64 = new Uint8Array(56);
+    const eocd64View = new DataView(eocd64.buffer);
+    eocd64View.setUint32(0, 0x06064b50, true);
+    eocd64View.setUint32(4, 44, true);
+    eocd64View.setUint32(24, entryCount, true);
+    eocd64View.setUint32(32, entryCount, true);
+    eocd64View.setUint32(40, cdSize, true);
+    eocd64View.setUint32(48, cdStart, true);
+
+    const locator = new Uint8Array(20);
+    const locatorView = new DataView(locator.buffer);
+    locatorView.setUint32(0, 0x07064b50, true);
+    locatorView.setUint32(8, eocdOffset, true);
+    locatorView.setUint32(16, 1, true);
+
+    const eocd = base.slice(eocdOffset);
+    const zip64 = new Uint8Array(eocdOffset + eocd64.length + locator.length + eocd.length);
+    zip64.set(base.subarray(0, eocdOffset), 0);
+    zip64.set(eocd64, eocdOffset);
+    zip64.set(locator, eocdOffset + eocd64.length);
+    zip64.set(eocd, eocdOffset + eocd64.length + locator.length);
+
+    const directory = readZipDirectory(memory(zip64), options());
+    expect(directory.entries.map((entry) => entry.name)).toEqual([
+      'manifest.json',
+      'database/cherry.db',
+    ]);
+    expect(directory.start).toBe(cdStart);
+  });
+
   test.each([
     ['encrypted', (view: DataView, at: number) => view.setUint16(at + 8, 1, true)],
     ['unsupported compression', (view: DataView, at: number) => view.setUint16(at + 10, 12, true)],

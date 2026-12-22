@@ -24,7 +24,7 @@ exports. See the [package manifest](../../packages/ui/package.json) for other en
 | Tap menu, popover or long-press menu | `ActionMenu`, `PopoverMenu`, `ContextMenu` |
 | Keep the subtree mounted while closed, toggle accordion sections, or release closed content | `Accordion`, `AnchoredDrawer`, `DisclosureContent` |
 | Empty screen, recoverable inline problem or transient undo | `ContentState`, `RecoveryNotice`, `useToast` |
-| Known progress, compact completion track or unknown duration | `ProgressBar`, `ProgressTrack`, `Spinner` |
+| Known progress, compact completion track, circular stage progress, step checklist or unknown duration | `ProgressBar`, `ProgressRing`, `ProgressSteps`, `ProgressTrack`, `Spinner` |
 | Route, drawer, toolbar and peer navigation | `NavigationFrame`, `Drawer`, `Toolbar`, `NavigationDock`, `ShortcutGrid`, `Tabs` |
 | Catalog, grouped directory, dense choices or identities | `Catalog`, `DirectoryList`, `CompactList`, `IdentityList` |
 | Theme samples and photo placement at conversation or drawer width | `ThemeChoices`, `ConversationPreview`, `SidebarPreview` |

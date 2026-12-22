@@ -411,6 +411,14 @@ export { Typography } from './typography';
 export type { TypographyProps } from './typography';
 export { ProgressBar } from './progress/progress-bar';
 export type { ProgressBarProps } from './progress/progress-bar';
+export { ProgressRing } from './progress/progress-ring';
+export type { ProgressRingProps, ProgressRingTone } from './progress/progress-ring';
+export { ProgressSteps } from './progress/progress-steps';
+export type {
+  ProgressStepItem,
+  ProgressStepsProps,
+  ProgressStepStatus,
+} from './progress/progress-steps';
 export { PlaybackWaveform } from './progress/playback-waveform';
 export type { PlaybackWaveformProps } from './progress/playback-waveform';
 export { ActivityDot } from './progress/activity-dot';

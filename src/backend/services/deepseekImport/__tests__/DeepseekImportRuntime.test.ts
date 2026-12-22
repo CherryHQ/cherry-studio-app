@@ -12,6 +12,14 @@ import { DeepseekImportRuntime, defaultDownloadRetryDelayMs } from '../DeepseekI
 
 const mockConversations = new Map<string, unknown>();
 const mockArchiveFiles = new Map<string, string>();
+let mockUnpackResult:
+  | {
+      conversations: { id: string; insertedAt?: number; updatedAt?: number }[];
+      files: Map<string, string>;
+      archivePrefix: string;
+      legacyConversationsUri?: string;
+    }
+  | undefined;
 const mockDeleteStaging = jest.fn();
 jest.mock('expo-file-system', () => {
   class Entry {
@@ -47,10 +55,12 @@ jest.mock('../deepseekArchive', () => ({
     if (entry instanceof Error) throw entry;
     return entry;
   },
-  unpackDeepseekArchive: async () => ({
-    conversations: ['first', 'second'].map((id) => ({ id, insertedAt: 1, updatedAt: 2 })),
-    files: mockArchiveFiles,
-  }),
+  unpackDeepseekArchive: async () =>
+    mockUnpackResult ?? {
+      conversations: ['first', 'second'].map((id) => ({ id, insertedAt: 1, updatedAt: 2 })),
+      files: mockArchiveFiles,
+      archivePrefix: '',
+    },
 }));
 
 const url =
@@ -61,6 +71,7 @@ let importer: DeepseekImportRuntime;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockUnpackResult = undefined;
   jest.mocked(downloadFile).mockReset().mockResolvedValue('file:///cache/export.zip');
   jest.mocked(importManagedFile).mockReset();
   mockArchiveFiles.clear();
@@ -661,5 +672,61 @@ test('fails fast with expired-link when signed URL expires before HTTP 429 Retry
     expect(downloadFile).toHaveBeenCalledTimes(1);
   } finally {
     await defaultImporter.dispose();
+  }
+});
+
+test('imports legacy conversations.json mapping exports through the shared transaction path', async () => {
+  mockArchiveFiles.set('conversations.json', 'conversations.json');
+  mockConversations.set('conversations.json', [
+    {
+      id: 'legacy-1',
+      title: 'Legacy chat',
+      inserted_at: '2026-11-01T00:00:00Z',
+      mapping: {
+        a: {
+          id: 'a',
+          parent: null,
+          message: { role: 'user', create_time: 1_790_000_000, content: 'Hello legacy' },
+        },
+        b: {
+          id: 'b',
+          parent: 'a',
+          message: { role: 'assistant', create_time: 1_790_000_001, content: 'Legacy reply' },
+        },
+      },
+    },
+  ]);
+  mockUnpackResult = {
+    conversations: [],
+    files: mockArchiveFiles,
+    archivePrefix: '',
+    legacyConversationsUri: 'conversations.json',
+  };
+  const result = await importer.importFromUrl(url, {
+    signal: new AbortController().signal,
+    onProgress: () => {},
+  });
+  expect(result).toMatchObject({ sessions: 1, messages: 2, skippedConversations: 0 });
+  expect(sqlite.prepare('SELECT name FROM agent_session').all()).toEqual([{ name: 'Legacy chat' }]);
+});
+
+test('logs candidateConversations and extractedConversations counts on failure', async () => {
+  const warnSpy = jest.spyOn(loggerService, 'warn');
+  mockArchiveFiles.delete('chat_sessions/first.json');
+  mockConversations.set('chat_sessions/second.json', { messages: 'bad' });
+  try {
+    await expect(
+      importer.importFromUrl(url, { signal: new AbortController().signal, onProgress: () => {} }),
+    ).rejects.toMatchObject({ code: 'invalid' });
+    expect(warnSpy).toHaveBeenCalledWith(
+      'DeepSeek import failed',
+      expect.objectContaining({
+        candidateConversations: 2,
+        extractedConversations: 1,
+        skippedConversations: 2,
+      }),
+    );
+  } finally {
+    warnSpy.mockRestore();
   }
 });

@@ -11,11 +11,12 @@ the operation. Downloads have no background execution lease or process-death res
 Validation is deliberately lenient once the ZIP directory can be read. An independently damaged
 entry can be skipped, and readable conversations are still imported.
 
-The shared URL parser admits any HTTPS link whose host contains `deepseek`, so export storage can
-move between buckets, regions or providers without an app update. Credentials in the authority are
-rejected. DeepSeek chat or share links (`chat.deepseek.com/share/...`, `chat.deepseek.com/a/chat/...`)
-report a dedicated guidance error (`share-link`) directing the user to export their data from
-DeepSeek Settings. An `Expires` query value in the past is reported before downloading.
+The shared URL parser extracts the first HTTP(S) URL from pasted prose or angle-bracketed text and
+admits any HTTPS link without embedded credentials, so export storage can move between buckets,
+regions, CDNs or providers without an app update. DeepSeek chat or share links
+(`chat.deepseek.com/share/...`, `chat.deepseek.com/a/chat/...`) report a dedicated guidance error
+(`share-link`) directing the user to export their data from DeepSeek Settings. Expired SigV2
+(`Expires`) and SigV4 (`X-Amz-Date` + `X-Amz-Expires`) query values are reported before downloading.
 Transient HTTP 429 rate-limit responses during archive download are retried up to two times with
 abortable backoff. When the server sends a valid `Retry-After` header within 60 seconds, the
 importer waits the full requested duration before retrying; if `Retry-After` exceeds 60 seconds,
@@ -33,10 +34,15 @@ with a shared path prefix coexist on the device. The archive is bounded at 1 GiB
 compressed/expanded, 65,535 entries and 32 MiB per JSON file.
 
 The manifest and conversation index are optional. `chat_sessions/<id>.json` entries listed in the
-ZIP directory identify conversation candidates. The index contributes timestamps. A
+ZIP directory (at the archive root or under a single top-level folder prefix) identify conversation
+candidates. When no v3 `chat_sessions/<id>.json` files are present, a root or single-folder
+`conversations.json` array (`messages` or `mapping` nodes) is adapted into the same conversion path.
+The shared ZIP reader also handles single-disk ZIP64 end-of-central-directory records while keeping
+the archive entry and expanded-size limits enforced. The index contributes timestamps. A
 candidate is skipped and counted if its entry cannot be extracted, its JSON cannot be read, or it
 has no usable message list. Within a readable conversation, malformed messages, unknown or
-malformed fragments and malformed attachment records are dropped. Roles are case-insensitive and a
+malformed fragments and malformed attachment records are dropped. Numeric message IDs also accept
+digit strings. Roles are case-insensitive and a
 missing status reads as finished. Timestamps accept ISO text or epoch seconds/milliseconds. An
 unreadable time falls back to the index, then the surrounding messages, then the import time.
 
@@ -100,10 +106,15 @@ ZIP and extracted directory. The downloader also removes partial transfers and r
 task/listener. Images referenced by committed conversations remain managed attachments. Cleanup
 failures are logged; this module has no startup sweep for remnants left by process termination.
 
-The diagnostic log records an import failure's phase, code, archive error classification and HTTP
-status when available. Partial imports record counts of imported and skipped conversations and
+The diagnostic log records an import failure's phase, code, archive error classification, HTTP
+status when available, and conversation counts (`candidateConversations`, `extractedConversations`,
+`skippedConversations`). Partial imports record counts of imported and skipped conversations and
 missing attachments. Archive entry skips also have a count. These records use the existing
 feedback bundle log path and omit links, filenames, titles, contents and underlying error text.
 
-The settings tutorial is three localized operation diagrams: open settings, request export, copy
-the complete download link. It is not a screenshot of a user's account. All 13 locales are included.
+The settings page shows live client-side link checking, clipboard quick-paste when a plausible
+export link is detected, explicit start/cancel/retry actions, a linear `ProgressBar`, a circular
+`ProgressRing`, a four-step `ProgressSteps` breakdown (`link`, `download`, `read`, `import`), an
+in-place completion view linking straight to the new `DeepSeek` agent, and a collapsible three-step
+export guide (which opens automatically when a chat or share link is pasted). All 13 locales are
+included.

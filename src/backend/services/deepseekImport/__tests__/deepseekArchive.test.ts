@@ -147,6 +147,30 @@ test('reports an archive without conversation files as unsupported', async () =>
   });
 });
 
+test('supports a single top-level folder prefix and falls back to legacy conversations.json', async () => {
+  const prefixed = await unpack({
+    'deepseek_data-2026-12-20/chat_session_index.json': json([
+      { id: 'only', inserted_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-02T00:00:00Z' },
+    ]),
+    'deepseek_data-2026-12-20/chat_sessions/only.json': json({ messages: [] }),
+  });
+  expect(prefixed.archivePrefix).toBe('deepseek_data-2026-12-20/');
+  expect(prefixed.conversations).toEqual([
+    {
+      id: 'only',
+      insertedAt: Date.parse('2026-11-01T00:00:00Z'),
+      updatedAt: Date.parse('2026-11-02T00:00:00Z'),
+    },
+  ]);
+
+  const legacy = await unpack({
+    'deepseek_data-2026-12-20/conversations.json': json([]),
+  });
+  expect(legacy.archivePrefix).toBe('deepseek_data-2026-12-20/');
+  expect(legacy.conversations).toEqual([]);
+  expect(legacy.legacyConversationsUri).toBeDefined();
+});
+
 function source(bytes: Uint8Array, size = bytes.length) {
   const handle = { readBytesSync: jest.fn(() => bytes), close: jest.fn() };
   const file = { size, open: jest.fn(() => handle) } as unknown as InstanceType<typeof File>;
