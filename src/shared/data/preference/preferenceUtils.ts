@@ -13,7 +13,10 @@ export const MAX_NAVIGATION_PINNED_TABS = 3;
 
 const PINNABLE_TAB_SET = new Set<string>(NAVIGATION_PINNABLE_TAB_IDS);
 const LEGACY_PINNED_TAB_MIGRATION: Readonly<Record<string, NavigationPinTabId>> = {
-  marketplace: 'skills',
+  skills: 'marketplace',
+  agentMarket: 'marketplace',
+  mcp: 'plugins',
+  ssh: 'plugins',
 };
 
 /**

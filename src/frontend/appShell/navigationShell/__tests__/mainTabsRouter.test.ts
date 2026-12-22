@@ -923,6 +923,75 @@ describe('mainTabsRouterOverride', () => {
       expect(backToMore.routes[backToMore.index]).toBe(more);
     },
   );
+
+  it('preserves cross-tab return when the pushed route is replaced in place', () => {
+    const chat = { key: '(chat):0-0-0-0', name: '(chat)' };
+    const plugins = {
+      key: 'plugins:0-0-0-1',
+      name: 'plugins',
+      state: {
+        ...createModuleStack('navigator:0-0-0-1'),
+        routeNames: ['index', 'ssh/[profileId]'],
+      },
+    };
+    const state = {
+      ...createTabsState([chat, plugins]),
+      key: 'navigator:0-0-0',
+      index: 0,
+      history: [{ key: chat.key, type: 'route' as const }],
+    };
+    const registry = new Map<string, RouterRegistryEntry>([
+      [state.key, tabsEntry],
+      [plugins.state.key, stackEntry],
+    ]);
+    const routeNode = createRouteNode('(tabs)', [
+      createRouteNode('(chat)', [createRouteNode('index')]),
+      createRouteNode('plugins', [createRouteNode('index'), createRouteNode('ssh/[profileId]')]),
+    ]);
+    const pushAction = resolveNavigationDestination({
+      action: { type: 'PUSH', payload: {} },
+      navigationState: state,
+      registry,
+      routeNode,
+      targetState: {
+        routes: [
+          {
+            name: 'plugins',
+            state: { routes: [{ name: 'ssh/[profileId]', params: { profileId: 'new' } }] },
+          },
+        ],
+      },
+    });
+    const pushed = reduce(state, pushAction);
+    const pushedPlugins = getModuleStack(pushed, 'plugins');
+    const newProfileRoute = pushedPlugins.routes[pushedPlugins.index]!;
+    expect(pushedPlugins).toHaveProperty('crossTabReturnEntries', [
+      { key: newProfileRoute.key, ownRoute: true },
+    ]);
+
+    const replaceResult = reduceModuleStack(
+      pushedPlugins,
+      StackActions.replace('ssh/[profileId]', { profileId: 'saved-1' }),
+    );
+    if (!isActionHandled(replaceResult)) throw new Error('Expected replace action to be handled');
+    const replacedPlugins = replaceResult.state;
+    const savedProfileRoute = replacedPlugins.routes[replacedPlugins.index]!;
+    expect(savedProfileRoute.key).not.toBe(newProfileRoute.key);
+    expect(replacedPlugins).toHaveProperty('crossTabReturnEntries', [
+      { key: savedProfileRoute.key, ownRoute: true },
+    ]);
+
+    const stateAfterReplace: TabsState = {
+      ...pushed,
+      routes: pushed.routes.map((route) =>
+        route.name === 'plugins' ? { ...route, state: replacedPlugins } : route,
+      ),
+    };
+    const back = CommonActions.goBack();
+    expect(reduceModuleStack(replacedPlugins, back)).toBe(RouterActionHandling.Unhandled);
+    const backToChat = reduce(stateAfterReplace, back);
+    expect(backToChat.routes[backToChat.index]).toBe(chat);
+  });
 });
 
 describe('withCrossTabStackOptions', () => {

@@ -1,5 +1,6 @@
-import { Catalog, ContentState, EmptyIllustration } from '@cherrystudio/ui/components';
+import { ContentState, Catalog, EmptyIllustration } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
+import type { ReactElement, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ScrollViewProps } from 'react-native';
 
@@ -15,12 +16,16 @@ import { useTemplateEntries } from './useTemplateEntries';
 /** Templates preview by category; a search lists every match in one place. */
 export function AgentTemplateCatalog({
   alwaysBounceVertical = false,
+  browseHeader,
   contentInsetAdjustmentBehavior = 'never',
   query,
+  topHeader,
 }: {
   alwaysBounceVertical?: boolean;
+  browseHeader: ReactNode;
   contentInsetAdjustmentBehavior?: ScrollViewProps['contentInsetAdjustmentBehavior'];
   query: string;
+  topHeader?: ReactElement | null;
 }) {
   const { t, i18n } = useTranslation();
   const router = useRouter();
@@ -68,7 +73,14 @@ export function AgentTemplateCatalog({
             ]),
           )
           .map(toEntry)}
-        header={staleNote}
+        header={
+          topHeader || staleNote ? (
+            <>
+              {topHeader}
+              {staleNote}
+            </>
+          ) : null
+        }
         testID="marketplace-templates"
       />
     );
@@ -78,7 +90,13 @@ export function AgentTemplateCatalog({
       alwaysBounceVertical={alwaysBounceVertical}
       bottomClearance={dockClearance}
       contentInsetAdjustmentBehavior={contentInsetAdjustmentBehavior}
-      header={staleNote}
+      header={
+        <>
+          {topHeader}
+          {browseHeader}
+          {staleNote}
+        </>
+      }
       empty={templates.length ? null : state}
       testID="marketplace-templates"
     >
@@ -87,7 +105,7 @@ export function AgentTemplateCatalog({
           renderEntry={renderMarketplaceEntry}
           entries={members.map(toEntry)}
           key={id}
-          onOpen={() => router.push({ pathname: '/agent-market/browse', params: { id } })}
+          onOpen={() => router.push({ pathname: '/skills/browse', params: { kind: 'agents', id } })}
           testID={`marketplace-category-${id}`}
           title={t(TEMPLATE_COLLECTION_TITLE_KEYS[id])}
         />

@@ -13,16 +13,10 @@ import NavFilesIcon from '@cherrystudio/app-icons/icons/nav-files';
 import NavFilesFilledIcon from '@cherrystudio/app-icons/icons/nav-files-filled';
 import NavMarketplaceIcon from '@cherrystudio/app-icons/icons/nav-marketplace';
 import NavMarketplaceFilledIcon from '@cherrystudio/app-icons/icons/nav-marketplace-filled';
-import NavMcpIcon from '@cherrystudio/app-icons/icons/nav-mcp';
-import NavMcpFilledIcon from '@cherrystudio/app-icons/icons/nav-mcp-filled';
 import NavMoreIcon from '@cherrystudio/app-icons/icons/nav-more';
 import NavMoreFilledIcon from '@cherrystudio/app-icons/icons/nav-more-filled';
 import NavPluginsIcon from '@cherrystudio/app-icons/icons/nav-plugins';
 import NavPluginsFilledIcon from '@cherrystudio/app-icons/icons/nav-plugins-filled';
-import NavSkillsIcon from '@cherrystudio/app-icons/icons/nav-skills';
-import NavSkillsFilledIcon from '@cherrystudio/app-icons/icons/nav-skills-filled';
-import NavSshIcon from '@cherrystudio/app-icons/icons/nav-ssh';
-import NavSshFilledIcon from '@cherrystudio/app-icons/icons/nav-ssh-filled';
 import NavToolsIcon from '@cherrystudio/app-icons/icons/nav-tools';
 import NavToolsFilledIcon from '@cherrystudio/app-icons/icons/nav-tools-filled';
 import { NavigationDock, type DockIconProps } from '@cherrystudio/ui/components';
@@ -41,16 +35,13 @@ const NAV_ICON_BY_TAB = {
   chat: { filled: NavChatFilledIcon, outline: NavChatIcon },
   agents: { filled: NavAgentsFilledIcon, outline: NavAgentsIcon },
   more: { filled: NavMoreFilledIcon, outline: NavMoreIcon },
-  skills: { filled: NavSkillsFilledIcon, outline: NavSkillsIcon },
+  marketplace: { filled: NavMarketplaceFilledIcon, outline: NavMarketplaceIcon },
   miniApps: { filled: BoxesIcon, outline: BoxIcon },
-  agentMarket: { filled: NavMarketplaceFilledIcon, outline: NavMarketplaceIcon },
   drawings: { filled: NavDrawingsFilledIcon, outline: NavDrawingsIcon },
   files: { filled: NavFilesFilledIcon, outline: NavFilesIcon },
   plugins: { filled: NavPluginsFilledIcon, outline: NavPluginsIcon },
-  mcp: { filled: NavMcpFilledIcon, outline: NavMcpIcon },
   builtinTools: { filled: NavToolsFilledIcon, outline: NavToolsIcon },
   devices: { filled: NavDevicesFilledIcon, outline: NavDevicesIcon },
-  ssh: { filled: NavSshFilledIcon, outline: NavSshIcon },
 } as const satisfies Record<StaticNavTabId, DualStateIconEntry>;
 
 /** Route identity selects the artwork. The dock supplies all rendering parameters. */

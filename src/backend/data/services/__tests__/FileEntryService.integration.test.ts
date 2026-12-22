@@ -238,4 +238,82 @@ describe('FileEntryService integration', () => {
       }),
     ).rejects.toMatchObject({ code: 'INVALID_OPERATION' });
   });
+
+  it('validates assertCurrentTx on conversation-only entries for in-place draft rewrites', async () => {
+    const entry = await service.create({
+      filename: 'index.html',
+      id: id(30),
+      mediaType: 'text/html',
+      provenance: 'generated',
+      saveToLibrary: false,
+      size: 12,
+    });
+
+    await expect(
+      testDatabase.dbService.withWriteTx((tx) =>
+        service.assertCurrentTx(tx, entry.id, {
+          baseUpdatedAt: entry.updatedAt,
+          expectedName: 'INDEX.HTML',
+        }),
+      ),
+    ).resolves.toBeUndefined();
+
+    await expect(
+      testDatabase.dbService.withWriteTx((tx) =>
+        service.assertCurrentTx(tx, entry.id, {
+          baseUpdatedAt: entry.updatedAt - 1,
+          expectedName: 'index.html',
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+
+    await expect(
+      testDatabase.dbService.withWriteTx((tx) =>
+        service.assertCurrentTx(tx, entry.id, {
+          baseUpdatedAt: entry.updatedAt,
+          expectedName: 'other.html',
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+
+    await expect(
+      testDatabase.dbService.withWriteTx((tx) =>
+        service.assertCurrentTx(tx, entry.id, {
+          baseUpdatedAt: entry.updatedAt,
+          expectedName: 'index.html',
+          saveToLibrary: true,
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+
+    const libraryEntry = await service.create({
+      filename: 'library.md',
+      id: id(31),
+      mediaType: 'text/markdown',
+      provenance: 'generated',
+      size: 10,
+    });
+    await expect(
+      testDatabase.dbService.withWriteTx((tx) =>
+        service.assertCurrentTx(tx, libraryEntry.id, {
+          baseUpdatedAt: libraryEntry.updatedAt,
+          expectedName: 'library.md',
+          saveToLibrary: false,
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+
+    testDatabase.sqlite
+      .prepare('UPDATE file_entry SET deleted_at = ? WHERE id = ?')
+      .run(now + HOUR, entry.id);
+
+    await expect(
+      testDatabase.dbService.withWriteTx((tx) =>
+        service.assertCurrentTx(tx, entry.id, {
+          baseUpdatedAt: entry.updatedAt,
+          expectedName: 'index.html',
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
 });

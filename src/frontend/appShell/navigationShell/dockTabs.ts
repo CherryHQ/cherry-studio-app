@@ -56,16 +56,13 @@ export const MAX_DOCK_TABS = MAX_MIDDLE_TABS + 2;
 export { normalizePinnedTabs };
 
 export const MORE_MODULE_IDS: readonly MoreModuleId[] = [
-  'skills',
+  'marketplace',
   'miniApps',
   'drawings',
   'files',
-  'mcp',
   'plugins',
   'builtinTools',
   'devices',
-  'ssh',
-  'agentMarket',
 ] as const;
 
 export const WIDE_RAIL_DESTINATIONS: readonly ('chat' | NavigationPinTabId)[] = [

@@ -17,7 +17,7 @@ const logger = loggerService.withContext('fileWriteParts');
 
 type WriteScope = { sessionId: string; messageId: string; workspaceFolderId: string | null };
 type Part = { number: number; size: number; file: File };
-type Publish = (file: File) => Promise<TextWrite>;
+type Publish = (file: File, saveToLibrary: boolean) => Promise<TextWrite>;
 
 export type FilePartHandler = (
   request: {
@@ -25,10 +25,19 @@ export type FilePartHandler = (
     path: string;
     part?: number;
     content: string;
+    saveToLibrary?: boolean;
   },
   signal: AbortSignal,
   publish: Publish,
 ) => Promise<RuntimeToolResult | TextWrite>;
+
+type StagingState = 'empty' | 'active' | 'published';
+
+function stagingState(directory: Directory): StagingState {
+  const entries = directory.exists ? directory.list() : [];
+  if (!entries.length) return 'empty';
+  return entries.some((file) => file.name.startsWith('saved-')) ? 'published' : 'active';
+}
 
 function failure(code: string, message: string): RuntimeToolResult {
   return { value: { status: 'error', code, message }, artifacts: [] };
@@ -87,7 +96,7 @@ async function publishParts(
   pending: File,
   parts: Part[],
   signal: AbortSignal,
-  publish: Publish,
+  publish: () => Promise<TextWrite>,
 ) {
   const output = new File(directory, 'output');
   try {
@@ -97,7 +106,7 @@ async function publishParts(
     pending.create();
     let result: TextWrite;
     try {
-      result = await publish(output);
+      result = await publish();
     } catch (error) {
       discard(pending);
       throw error;
@@ -116,12 +125,16 @@ async function publishParts(
 
 /** The Host serializes calls by normalized path. Only complete, numbered segments count. */
 export function createFilePartHandler(getScope: () => WriteScope | undefined): FilePartHandler {
-  return async ({ mode, path, part, content }, signal, publish): ReturnType<FilePartHandler> => {
+  return async (
+    { mode, path, part, content, saveToLibrary },
+    signal,
+    publish,
+  ): ReturnType<FilePartHandler> => {
     signal.throwIfAborted();
     const scope = getScope();
     if (!scope) return failure('write_unavailable', 'No active conversation for this write.');
     const segments = workspacePathSegments(path);
-    if (!segments.length || (!scope.workspaceFolderId && segments.length !== 1))
+    if (!segments.length)
       return failure('invalid_filename', 'Use a relative path within the selected workspace.');
     if ((mode === 'status' || mode === 'discard') && content)
       return failure('invalid_tool_input', 'Use empty content for status or discard.');
@@ -137,23 +150,65 @@ export function createFilePartHandler(getScope: () => WriteScope | undefined): F
         `Split this section into smaller parts of at most ${WRITE_FILE_MAX_PART_BYTES / 1024} KiB.`,
       );
 
-    const key = sha256HexOfText(
-      JSON.stringify([
-        getActiveProfile().id,
-        scope.sessionId,
-        scope.messageId,
-        scope.workspaceFolderId,
-        fileNameKey(segments.join('/')),
-      ]),
-    );
-    // FileExports is already cleared when the active profile changes.
-    const directory = new Directory(Paths.cache, 'FileExports', 'AgentFileWrites', key);
+    const profileId = getActiveProfile().id;
+    const normalizedPath = fileNameKey(segments.join('/'));
+    const dirFor = (target: 'library' | 'conversation') => {
+      const key = sha256HexOfText(
+        JSON.stringify(
+          target === 'library'
+            ? [profileId, scope.sessionId, scope.messageId, scope.workspaceFolderId, normalizedPath]
+            : [profileId, scope.sessionId, scope.messageId, null, normalizedPath, 'conversation'],
+        ),
+      );
+      // FileExports is already cleared when the active profile changes.
+      return new Directory(Paths.cache, 'FileExports', 'AgentFileWrites', key);
+    };
+    const libDir = dirFor('library');
+    const convDir = dirFor('conversation');
+    let target: 'library' | 'conversation';
+    if (saveToLibrary === false) {
+      target = 'conversation';
+    } else if (saveToLibrary === true) {
+      target = 'library';
+    } else {
+      const libState = stagingState(libDir);
+      const convState = stagingState(convDir);
+      if (mode === 'part' && part === 1) {
+        target = libState === 'empty' && convState === 'active' ? 'conversation' : 'library';
+      } else if (libState === 'active' && convState === 'active') {
+        return failure(
+          'invalid_tool_input',
+          'Specify save_to_library because both library and conversation-only staged writes are in progress for this filename.',
+        );
+      } else if (convState === 'active') {
+        target = 'conversation';
+      } else if (libState !== 'empty') {
+        target = 'library';
+      } else if (convState === 'published') {
+        target = 'conversation';
+      } else {
+        target = 'library';
+      }
+    }
+    if ((!scope.workspaceFolderId || target === 'conversation') && segments.length !== 1)
+      return failure(
+        'invalid_filename',
+        target === 'conversation'
+          ? 'Conversation-only files require a plain filename.'
+          : 'Use a relative path within the selected workspace.',
+      );
+    const directory = target === 'conversation' ? convDir : libDir;
     try {
       const entries = directory.exists ? directory.list() : [];
       const saved = entries.find((file) => file.name.startsWith('saved-'));
       if (saved)
         return {
-          value: { status: 'published', path, fileEntryId: saved.name.slice(6) },
+          value: {
+            status: 'published',
+            path,
+            fileEntryId: saved.name.slice(6),
+            ...(target === 'conversation' ? { savedToLibrary: false } : {}),
+          },
           artifacts: [],
         };
       if (mode === 'discard') {
@@ -224,7 +279,9 @@ export function createFilePartHandler(getScope: () => WriteScope | undefined): F
         };
       }
 
-      return await publishParts(directory, pending, parts, signal, publish);
+      return await publishParts(directory, pending, parts, signal, () =>
+        publish(new File(directory, 'output'), target === 'library'),
+      );
     } catch (error) {
       signal.throwIfAborted();
       if (isDataApiError(error)) throw error;

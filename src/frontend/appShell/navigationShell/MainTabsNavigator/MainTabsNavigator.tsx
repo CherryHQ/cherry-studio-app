@@ -24,16 +24,13 @@ export function MainTabsNavigator() {
     >
       <Tabs.Screen name={NAV_ROUTE_MANIFEST.chat.stackRoute} />
       <Tabs.Screen name={NAV_ROUTE_MANIFEST.agents.stackRoute} />
-      <Tabs.Screen name={NAV_ROUTE_MANIFEST.skills.stackRoute} />
+      <Tabs.Screen name={NAV_ROUTE_MANIFEST.marketplace.stackRoute} />
       <Tabs.Screen name={NAV_ROUTE_MANIFEST.miniApps.stackRoute} />
       <Tabs.Screen name={NAV_ROUTE_MANIFEST.drawings.stackRoute} />
       <Tabs.Screen name={NAV_ROUTE_MANIFEST.files.stackRoute} />
-      <Tabs.Screen name={NAV_ROUTE_MANIFEST.mcp.stackRoute} />
       <Tabs.Screen name={NAV_ROUTE_MANIFEST.plugins.stackRoute} />
       <Tabs.Screen name={NAV_ROUTE_MANIFEST.builtinTools.stackRoute} />
       <Tabs.Screen name={NAV_ROUTE_MANIFEST.devices.stackRoute} />
-      <Tabs.Screen name={NAV_ROUTE_MANIFEST.ssh.stackRoute} />
-      <Tabs.Screen name={NAV_ROUTE_MANIFEST.agentMarket.stackRoute} />
       <Tabs.Screen name={NAV_ROUTE_MANIFEST.more.stackRoute} />
     </Tabs>
   );

@@ -12,15 +12,13 @@ import { MainTabsNavigator } from '../MainTabsNavigator.ios';
 const routeIds: NavTabId[] = [
   'chat',
   'agents',
-  'skills',
+  'marketplace',
+  'miniApps',
   'drawings',
   'files',
-  'mcp',
   'plugins',
   'builtinTools',
   'devices',
-  'ssh',
-  'agentMarket',
   'more',
 ];
 let mockRoutes: { key: string; name: string; state?: unknown }[] = routeIds.map((id) => ({

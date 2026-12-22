@@ -132,7 +132,7 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
     if (saved && !profile) {
       setSecret('');
       setPassphrase('');
-      router.replace({ pathname: '/ssh/[profileId]', params: { profileId: saved.id } });
+      router.replace({ pathname: '/plugins/ssh/[profileId]', params: { profileId: saved.id } });
     }
   }
 
@@ -228,7 +228,7 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
                       disabled: !canConnect,
                       onPress: () =>
                         router.push({
-                          pathname: '/ssh/files',
+                          pathname: '/plugins/ssh/files',
                           params: { profileId: profile.id },
                         }),
                     },

@@ -223,11 +223,25 @@ export function mainModuleStackRouterOverride(
       const next = result.state;
       const entries = (next as ModuleStackState).crossTabReturnEntries;
       if (entries?.length) {
+        const replacedIndex =
+          action.type === 'REPLACE'
+            ? action.source
+              ? state.routes.findIndex((route) => route.key === action.source)
+              : state.index
+            : -1;
+        const replacedKey = replacedIndex >= 0 ? state.routes[replacedIndex]?.key : undefined;
+        const replacementKey = replacedIndex >= 0 ? next.routes[replacedIndex]?.key : undefined;
+        const remapped =
+          replacedKey && replacementKey && replacedKey !== replacementKey
+            ? entries.map((entry) =>
+                entry.key === replacedKey ? { ...entry, key: replacementKey } : entry,
+              )
+            : entries;
         const activeRoutes = next.routes.slice(0, next.index + 1);
-        const kept = entries.filter((entry) =>
+        const kept = remapped.filter((entry) =>
           activeRoutes.some((route) => route.key === entry.key),
         );
-        if (kept.length !== entries.length) {
+        if (kept.length !== entries.length || remapped !== entries) {
           const pruned: StackNavigationState<ParamListBase> & ModuleStackState = kept.length
             ? { ...next, crossTabReturnEntries: kept }
             : stripCrossTabReturnEntries(next);

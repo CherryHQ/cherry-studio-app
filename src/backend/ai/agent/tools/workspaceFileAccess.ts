@@ -50,11 +50,14 @@ export type TextWrite = {
   entry: FileEntry;
   filename: string;
   effect: 'file_created' | 'draft_updated' | 'version_created' | 'copy_created';
+  sourceFileEntryId?: FileEntryId;
+  previousRevision?: number;
 };
 
 /** One turn captures a folder reference; every operation rechecks its live availability. */
 export class WorkspaceFileAccess {
   private readonly approvedLibraryReads = new Set<string>();
+  private readonly createdDraftIds = new Set<FileEntryId>();
 
   constructor(
     readonly folderId: string | null,
@@ -112,22 +115,136 @@ export class WorkspaceFileAccess {
     this.approvedLibraryReads.add(id);
   }
 
-  private async resolveRootDraft(id: string | undefined, name: string) {
+  private isTurnDraft(id: string): boolean {
+    return this.resources.draftFileEntryIds.has(id) || this.createdDraftIds.has(id as FileEntryId);
+  }
+
+  private currentTurnDraftIds(): FileEntryId[] {
+    const ids = new Set<FileEntryId>();
+    for (const raw of [...this.resources.draftFileEntryIds, ...this.createdDraftIds]) {
+      const parsed = FileEntryIdSchema.safeParse(raw);
+      if (parsed.success) ids.add(parsed.data);
+    }
+    return [...ids];
+  }
+
+  private async findUniqueConversationOnlyDraft(
+    name: string,
+  ): Promise<{ id: FileEntryId; filename: string } | null> {
+    const draftIds = this.currentTurnDraftIds();
+    if (!draftIds.length) return null;
+    const facts = await this.files.resolveAvailable(draftIds);
+    const key = fileNameKey(name);
+    const matches: { id: FileEntryId; filename: string }[] = [];
+    for (const id of draftIds) {
+      const fact = facts.get(id);
+      if (!fact || fileNameKey(fact.name) !== key) continue;
+      if (await this.library.fileForEntry(id)) continue;
+      matches.push({ id, filename: fact.name });
+    }
+    return matches.length === 1 ? matches[0] : null;
+  }
+
+  private async findUniqueRootDraft(
+    name: string,
+  ): Promise<{ id: FileEntryId; name: string } | null> {
+    const draftIds = this.currentTurnDraftIds();
+    if (!draftIds.length) return null;
+    const key = fileNameKey(name);
+    const matches = new Map<string, { id: FileEntryId; name: string }>();
+    for (const id of draftIds) {
+      const file = await this.library.fileForEntry(id);
+      if (file && file.folderId === null && file.currentEntryId === id && file.nameKey === key) {
+        matches.set(file.id, { id: file.currentEntryId as FileEntryId, name: file.name });
+      }
+    }
+    return matches.size === 1 ? ([...matches.values()][0] ?? null) : null;
+  }
+
+  private async findReusableRootFile(name: string): Promise<{
+    currentEntryId: FileEntryId;
+    name: string;
+    revision?: number;
+  } | null> {
+    const draftSet = new Set<string>(this.currentTurnDraftIds());
+    const candidateIds: FileEntryId[] = [];
+    const seen = new Set<string>();
+    for (const raw of [...this.resources.fileEntryIds, ...this.resources.availableFiles.keys()]) {
+      if (draftSet.has(raw) || seen.has(raw)) continue;
+      const parsed = FileEntryIdSchema.safeParse(raw);
+      if (!parsed.success) continue;
+      seen.add(parsed.data);
+      candidateIds.push(parsed.data);
+    }
+    if (!candidateIds.length) return null;
+    const facts = await this.files.resolveAvailable(candidateIds);
+    const key = fileNameKey(name);
+    const matches = new Map<
+      string,
+      { currentEntryId: FileEntryId; name: string; revision?: number }
+    >();
+    for (const fact of facts.values()) {
+      if (fileNameKey(fact.name) !== key) continue;
+      const existing = await this.library.fileForEntry(fact.fileEntryId);
+      if (
+        existing &&
+        existing.folderId === null &&
+        existing.currentEntryId === fact.fileEntryId &&
+        existing.nameKey === key
+      ) {
+        matches.set(existing.id, {
+          currentEntryId: fact.fileEntryId,
+          name: existing.name,
+          ...(fact.revision !== undefined ? { revision: fact.revision } : {}),
+        });
+      }
+    }
+    return matches.size === 1 ? ([...matches.values()][0] ?? null) : null;
+  }
+
+  private async resolveRootDraft(
+    id: string | undefined,
+    name: string,
+    requestedSaveToLibrary?: boolean,
+  ) {
     // Root names are not unique. Only an id granted as a draft by this turn can select one.
-    if (!id || !this.resources.draftFileEntryIds.has(id))
+    if (!id || !this.isTurnDraft(id))
       throw DataApiErrorFactory.invalidOperation(
         'write_file',
         'Without a workspace, append only to a text draft created in this turn. Use edit_file for a referenced file.',
       );
     const file = await this.library.fileForEntry(id);
-    if (
-      !file ||
-      file.folderId !== null ||
-      file.currentEntryId !== id ||
-      file.nameKey !== fileNameKey(name)
-    )
+    if (file) {
+      if (requestedSaveToLibrary === false)
+        throw DataApiErrorFactory.invalidOperation(
+          'write_file',
+          'Cannot append with save_to_library=false to a file already in the file library.',
+        );
+      if (
+        file.folderId !== null ||
+        file.currentEntryId !== id ||
+        file.nameKey !== fileNameKey(name)
+      )
+        throw DataApiErrorFactory.conflict(
+          'The draft changed, moved or was renamed. Read it again.',
+        );
+      return { folderId: null, name: file.name, file, conversationOnly: false as const };
+    }
+    if (requestedSaveToLibrary === true)
+      throw DataApiErrorFactory.invalidOperation(
+        'write_file',
+        'This draft is conversation-only. Omit save_to_library or set save_to_library=false when appending to it.',
+      );
+    const parsedId = FileEntryIdSchema.parse(id);
+    const fact = (await this.files.resolveAvailable([parsedId])).get(parsedId);
+    if (!fact || fileNameKey(fact.name) !== fileNameKey(name))
       throw DataApiErrorFactory.conflict('The draft changed, moved or was renamed. Read it again.');
-    return { folderId: null, name: file.name, file };
+    return {
+      folderId: null,
+      name: fact.name,
+      file: { currentEntryId: parsedId, name: fact.name },
+      conversationOnly: true as const,
+    };
   }
 
   async write(
@@ -136,14 +253,21 @@ export class WorkspaceFileAccess {
       path?: string;
       baseFileEntryId?: string;
       mode?: 'create' | 'append' | 'overwrite';
+      saveToLibrary?: boolean;
     },
     signal: AbortSignal,
   ): Promise<TextWrite> {
     signal.throwIfAborted();
+    const saveToLibrary = input.saveToLibrary !== false;
     if (!this.folderId && input.path?.includes('/'))
       throw DataApiErrorFactory.invalidOperation(
         'write_file',
         'Select a workspace to write by path.',
+      );
+    if (!saveToLibrary && input.path?.includes('/'))
+      throw DataApiErrorFactory.invalidOperation(
+        'write_file',
+        'Conversation-only files must use a plain filename.',
       );
     const limit =
       typeof input.data === 'string' && input.mode !== 'append'
@@ -166,7 +290,42 @@ export class WorkspaceFileAccess {
         signal,
       );
     };
-    if (!this.folderId && input.mode !== 'append') {
+    if (!saveToLibrary && input.mode !== 'append') {
+      if (
+        input.baseFileEntryId !== undefined ||
+        input.baseUpdatedAt !== undefined ||
+        input.mode === 'overwrite'
+      )
+        throw DataApiErrorFactory.invalidOperation(
+          'write_file',
+          'Use edit_file to revise a referenced file.',
+        );
+      const draft = await this.findUniqueConversationOnlyDraft(input.name);
+      if (draft) {
+        const entry = await this.content.rewriteTextEntry(
+          {
+            data: typeof input.data === 'string' ? input.data : await input.data.text(),
+            id: draft.id,
+            expectedName: draft.filename,
+            saveToLibrary: false,
+            aiOperation: 'generate',
+            onPreparedText,
+          },
+          signal,
+        );
+        return { entry, filename: draft.filename, effect: 'draft_updated' };
+      }
+      const entry = await create(input.data, {
+        name: input.name,
+        mediaType: input.mediaType,
+        provenance: 'generated',
+        aiOperation: 'generate',
+        saveToLibrary: false,
+      });
+      this.createdDraftIds.add(entry.id);
+      return { entry, filename: entry.filename, effect: 'file_created' };
+    }
+    if (saveToLibrary && !this.folderId && input.mode !== 'append') {
       if (
         input.baseFileEntryId !== undefined ||
         input.baseUpdatedAt !== undefined ||
@@ -176,21 +335,90 @@ export class WorkspaceFileAccess {
           'write_file',
           'Select a workspace to write by path. Use edit_file to revise a referenced file.',
         );
+      const rootDraft = await this.findUniqueRootDraft(input.name);
+      if (rootDraft) {
+        const entry = await this.content.rewriteTextEntry(
+          {
+            data: typeof input.data === 'string' ? input.data : await input.data.text(),
+            id: rootDraft.id,
+            workspaceFolderId: null,
+            folderId: null,
+            expectedName: rootDraft.name,
+            saveToLibrary: true,
+            aiOperation: 'generate',
+            onPreparedText,
+          },
+          signal,
+        );
+        return { entry, filename: rootDraft.name, effect: 'draft_updated' };
+      }
+      const existingRoot = await this.findReusableRootFile(input.name);
+      if (existingRoot) {
+        const entry = await create(input.data, {
+          mediaType: input.mediaType,
+          name: existingRoot.name,
+          provenance: 'generated',
+          aiOperation: 'edit',
+          folderId: null,
+          baseFileEntryId: existingRoot.currentEntryId,
+          ...(existingRoot.revision !== undefined ? { baseUpdatedAt: existingRoot.revision } : {}),
+          expectedName: existingRoot.name,
+        });
+        this.createdDraftIds.add(entry.id);
+        return {
+          entry,
+          filename: entry.filename,
+          effect: 'version_created',
+          sourceFileEntryId: existingRoot.currentEntryId,
+          ...(existingRoot.revision !== undefined
+            ? { previousRevision: existingRoot.revision }
+            : {}),
+        };
+      }
       const entry = await create(input.data, {
         name: input.name,
         mediaType: input.mediaType,
         provenance: 'generated',
         aiOperation: 'generate',
       });
+      this.createdDraftIds.add(entry.id);
       return { entry, filename: entry.filename, effect: 'file_created' };
     }
-    const target = this.folderId
-      ? await this.library.resolvePath(this.folderId, input.path ?? input.name)
-      : await this.resolveRootDraft(input.baseFileEntryId, input.name);
+    const target =
+      !saveToLibrary && input.mode === 'append'
+        ? await this.resolveRootDraft(input.baseFileEntryId, input.name, input.saveToLibrary)
+        : this.folderId
+          ? await this.library.resolvePath(this.folderId, input.path ?? input.name)
+          : await this.resolveRootDraft(input.baseFileEntryId, input.name, input.saveToLibrary);
+    const isConversationOnly = 'conversationOnly' in target && target.conversationOnly;
     let data = input.data;
     let mediaType = input.mediaType;
     const aiOperation = input.mode === 'append' ? 'edit' : 'generate';
     if (target.file) {
+      if (
+        this.folderId &&
+        saveToLibrary &&
+        input.mode !== 'append' &&
+        input.mode !== 'overwrite' &&
+        input.baseFileEntryId === undefined &&
+        input.baseUpdatedAt === undefined &&
+        this.isTurnDraft(target.file.currentEntryId)
+      ) {
+        const entry = await this.content.rewriteTextEntry(
+          {
+            data: typeof input.data === 'string' ? input.data : await input.data.text(),
+            id: FileEntryIdSchema.parse(target.file.currentEntryId),
+            workspaceFolderId: this.folderId,
+            folderId: target.folderId,
+            expectedName: target.file.name,
+            saveToLibrary: true,
+            aiOperation: 'generate',
+            onPreparedText,
+          },
+          signal,
+        );
+        return { entry, filename: target.file.name, effect: 'draft_updated' };
+      }
       if (
         input.mode === 'create' ||
         input.baseFileEntryId !== target.file.currentEntryId ||
@@ -209,7 +437,11 @@ export class WorkspaceFileAccess {
         const file = (await this.files.resolveAvailable([id])).get(id);
         if (!file || file.revision !== input.baseUpdatedAt)
           throw DataApiErrorFactory.conflict('The file changed. Read it again before appending.');
-        if (!this.folderId && !isSupportedTextAttachment(file) && !isSvgMediaType(file.mediaType))
+        if (
+          (!this.folderId || !saveToLibrary || isConversationOnly) &&
+          !isSupportedTextAttachment(file) &&
+          !isSvgMediaType(file.mediaType)
+        )
           throw DataApiErrorFactory.invalidOperation(
             'write_file',
             'Only text drafts support append.',
@@ -240,18 +472,29 @@ export class WorkspaceFileAccess {
         }
         mediaType = file.mediaType;
       }
-      if (this.resources.draftFileEntryIds.has(target.file.currentEntryId)) {
+      if (this.isTurnDraft(target.file.currentEntryId)) {
         const entry = await this.content.rewriteTextEntry(
-          {
-            data: typeof data === 'string' ? data : await data.text(),
-            id: target.file.currentEntryId,
-            baseUpdatedAt: input.baseUpdatedAt,
-            workspaceFolderId: this.folderId,
-            folderId: target.folderId,
-            expectedName: target.file.name,
-            aiOperation,
-            onPreparedText,
-          },
+          isConversationOnly
+            ? {
+                data: typeof data === 'string' ? data : await data.text(),
+                id: FileEntryIdSchema.parse(target.file.currentEntryId),
+                baseUpdatedAt: input.baseUpdatedAt,
+                expectedName: target.file.name,
+                saveToLibrary: false,
+                aiOperation,
+                onPreparedText,
+              }
+            : {
+                data: typeof data === 'string' ? data : await data.text(),
+                id: FileEntryIdSchema.parse(target.file.currentEntryId),
+                baseUpdatedAt: input.baseUpdatedAt,
+                workspaceFolderId: this.folderId,
+                folderId: target.folderId,
+                expectedName: target.file.name,
+                saveToLibrary: true,
+                aiOperation,
+                onPreparedText,
+              },
           signal,
         );
         return { entry, filename: target.file.name, effect: 'draft_updated' };
@@ -276,6 +519,7 @@ export class WorkspaceFileAccess {
       expectedName: target.name,
       conflictIfExists: true,
     });
+    this.createdDraftIds.add(entry.id);
     return {
       entry,
       filename: entry.filename,
@@ -286,13 +530,21 @@ export class WorkspaceFileAccess {
   private async editDestination(sourceId: FileEntryId, location?: FileLocation) {
     // A path edit must commit against the folder and name resolved before reading.
     // Reclassifying a moved path as an outside source would silently create a copy.
-    if (location) return { file: location, inDestination: true };
+    if (location) return { file: location, inDestination: true, conversationOnly: false as const };
     const file = await this.library.fileForEntry(sourceId);
-    if (!file) throw DataApiErrorFactory.notFound('FileEntry', sourceId);
+    if (!file) {
+      const fact = (await this.files.resolveAvailable([sourceId])).get(sourceId);
+      if (!fact) throw DataApiErrorFactory.notFound('FileEntry', sourceId);
+      return {
+        file: { folderId: null, name: fact.name },
+        inDestination: true,
+        conversationOnly: true as const,
+      };
+    }
     const inDestination = this.folderId
       ? await this.library.contains(this.folderId, sourceId)
       : file.folderId === null;
-    return { file, inDestination };
+    return { file, inDestination, conversationOnly: false as const };
   }
 
   async createVersion(
@@ -301,7 +553,25 @@ export class WorkspaceFileAccess {
     signal: AbortSignal,
     location?: FileLocation,
   ): Promise<TextWrite> {
-    const { file, inDestination } = await this.editDestination(sourceId, location);
+    const { file, inDestination, conversationOnly } = await this.editDestination(
+      sourceId,
+      location,
+    );
+    if (conversationOnly) {
+      const { baseUpdatedAt: _ignored, ...cleanInput } = input;
+      const entry = await this.content.createTextEntry(
+        {
+          ...cleanInput,
+          name: file.name,
+          provenance: 'generated',
+          aiOperation: 'edit',
+          saveToLibrary: false,
+        },
+        signal,
+      );
+      this.createdDraftIds.add(entry.id);
+      return { entry, filename: entry.filename, effect: 'version_created' };
+    }
     const entry = await this.content.createTextEntry(
       {
         ...input,
@@ -314,6 +584,7 @@ export class WorkspaceFileAccess {
       },
       signal,
     );
+    this.createdDraftIds.add(entry.id);
     return {
       entry,
       filename: entry.filename,
@@ -331,19 +602,30 @@ export class WorkspaceFileAccess {
     signal: AbortSignal,
     location?: FileLocation,
   ): Promise<TextWrite> {
-    const { file, inDestination } = await this.editDestination(input.id, location);
+    const { file, inDestination, conversationOnly } = await this.editDestination(
+      input.id,
+      location,
+    );
     if (!inDestination)
       throw DataApiErrorFactory.conflict(
         'This draft moved outside the workspace. Read it again and create a new file.',
       );
     const entry = await this.content.rewriteTextEntry(
-      {
-        aiOperation: 'edit',
-        ...input,
-        workspaceFolderId: this.folderId,
-        folderId: file.folderId,
-        expectedName: file.name,
-      },
+      conversationOnly
+        ? {
+            aiOperation: 'edit',
+            ...input,
+            expectedName: file.name,
+            saveToLibrary: false,
+          }
+        : {
+            aiOperation: 'edit',
+            ...input,
+            workspaceFolderId: this.folderId,
+            folderId: file.folderId,
+            expectedName: file.name,
+            saveToLibrary: true,
+          },
       signal,
     );
     return { entry, filename: file.name, effect: 'draft_updated' };
