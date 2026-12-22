@@ -404,6 +404,8 @@ selected branch's `pnpm build:local`. [Workflow source](../../.github/workflows/
 
 - `android-dev` (default) builds the Android development APK.
 - `ios-dev` builds the iOS development IPA for physical devices.
+- `ios-simulator` uses the `development-simulator` profile to build an ARM64 iOS Simulator
+  development client. Extract the `.tar.gz` archive and install the enclosed `.app` on the simulator.
 - `android-production` builds an APK with the production profile and increments the remote Android
   `versionCode`. The workflow disables Sentry build uploads.
 
