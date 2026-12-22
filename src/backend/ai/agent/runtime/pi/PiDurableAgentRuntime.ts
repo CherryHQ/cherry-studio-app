@@ -64,7 +64,11 @@ import type {
 import { isFailureGroupBlocked, isWebFailureGroup, WEB_FAILURE_GROUP } from '../webFailureGroup';
 import { estimatePiContextUsage, toPiConversation } from './modelMessages';
 import { PiCodemodeFiles, retainPiCodemodeArtifacts } from './piCodemodeFiles';
-import { PI_CODEMODE_STORE_CHARACTERS, retainPiCodemodeOutput } from './piCodemodeOutput';
+import {
+  PI_CODEMODE_STORE_CHARACTERS,
+  resolvePiCodemodeMaxOutputTokens,
+  retainPiCodemodeOutput,
+} from './piCodemodeOutput';
 import { createPiCodemodeSandbox } from './piCodemodeSandbox';
 import {
   DEFAULT_MAX_REQUEST_PAYLOAD_BYTES,
@@ -1295,6 +1299,9 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
               models: false,
               // Every inlined declaration repeats a direct tool's schema; scripts discover signatures instead.
               inlineBudget: 0,
+              maxOutputTokens: resolvePiCodemodeMaxOutputTokens(
+                this.models.getModel(configuration.model, configuration.kind)?.contextWindow,
+              ),
               maxStoreCharacters: PI_CODEMODE_STORE_CHARACTERS,
               writeOutput: async (name, data, api, context, storeWrites) => {
                 const signal = requireSignal(context);

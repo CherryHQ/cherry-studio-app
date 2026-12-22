@@ -85,11 +85,12 @@ duplicate settlement within a mount. Detach drains outstanding work and suppress
    tool retries with bounded backoff. An already persisted denial on `ToolApprovalSignal`, or a
    denial or cancellation while waiting, clears any stale pending entry and settles the call
    without executing the capability.
-   The same gate applies to nested Code Mode tool calls: the parent Code Mode task
-   waits until active non-sleeping siblings finish so `Promise.race` / `Promise.all` proceed without
-   blocking, parks on `ToolPark` (`wait`) once only sleeping children remain, and enforces the
-   script's original `timeout_ms` deadline across child sleep gates so expired approvals cannot run
-   post-deadline writes.
+   The same gate applies to nested Code Mode tool calls: upstream Code Mode parks the parent
+   script on `ToolPark` (`wait`) once only sleeping or waiting children remain, using its
+   `CodemodeDeadlineTask` (`pi.codemode.deadline`) to wake timed scripts at their original
+   deadline. Mobile keeps a minimal deadline capture into `PiCodemodeDeadlineDoc` so child tools
+   reject post-deadline writes across sleep gates, and forwards `createCodemodeExtension()`'s
+   `tasks` and `hooks` (including `scriptOnlyHint` for direct calls of script-only tools).
 2. **Durable `ask_user_question`.** The tool rechecks capability availability and policy before
    parking, stores the question, and parks on `UserQuestionAnswerSignal` using `ToolPark`. The Host
    restores the prompt from Pi's pending record and validates the answer against the stored
@@ -483,6 +484,12 @@ recovery under a compatible runtime. Upgrades never delete them automatically.
 
 ### Code Mode Replay
 
+Pi 1.11.0 keeps SQLite schema v3, `pi.live` v4, `pi.tool` v5, `pi.generation` v3, and the
+same Code Mode module version/prelude fingerprint as 1.10.0. Native parking for timed scripts
+registers `CodemodeDeadlineTask` (`pi.codemode.deadline`) via `createCodemodeExtension()`;
+finish or stop active parked timed scripts before downgrading to 1.10.0, which does not register
+that task.
+
 Pi 1.10.0 adds pending namespaces to the native prelude arguments. Its changed driver
 fingerprint also prevents replay of an unfinished 1.9.1 script that recorded a fingerprint.
 Finish or explicitly stop scripts before upgrading, and check completed tool receipts before
@@ -533,10 +540,22 @@ request. It uses `{ kind: "failure", failure, detail? }` alongside the upstream 
 `summary` tags, and blocking compaction and overflow recovery preserve structured provider failure
 detail (#2238).
 
-The [Pi Durable 1.10.0 patch](../../../patches/@earendil-works__pi-durable@1.10.0.patch) also retains
+The [Pi Durable 1.11.0 patch](../../../patches/@earendil-works__pi-durable@1.11.0.patch) also retains
 two-stage payload-overflow recovery. It selects how much prior history to keep by UTF-8 byte budget
 and protects the current run, including its input. If the rebuilt request still exceeds payload
 limits, a second pass can compact up to the protected boundary when eligible history remains.
+
+In the 1.11.0 patch review, all four upstream patch files remain required (Hermes numeric array
+key handling in `chord`, `./native` and Han tokenization in `pi-codemode`, native OAuth / Vertex /
+structured diagnostics / reasoning replay / `ultra` thinking in `pi-ai`, and storage payload
+budgets / `writeOutput` / payload-overflow compaction / exact-name `tool_search` /
+`waitForEntryPublication` in `pi-durable`). App-side custom Code Mode parking in
+[`piDurableTools.ts`](../../../src/backend/ai/agent/runtime/pi/piDurableTools.ts) was retired in
+favor of upstream native parking and `CodemodeDeadlineTask`; `ToolRegistration.subject()` feeds
+`details.calls` and `ToolProgress`, `CodemodeToolOptions.maxOutputTokens` caps small-context
+script output, `piModelResolver.ts` forwards catalog Google `compat` flags (`thinkingConfig`,
+`requiresToolCallId`, `supportsStrictMode`), and `PiDurableRuntime.abort()` returns the
+atomically withdrawn queued inputs from `Conversation.abort()`.
 
 `Tx.waitForEntryPublication()` uses Pi's conversation creation and append gates without loading a
 transcript entry. Cold history reads only load bodies for the selected turns. `SqliteStorage` accepts
