@@ -117,25 +117,18 @@ describe('Composer.Editor', () => {
     expect(editorHeight()).toBe(32);
   });
 
-  it('absorbs subpixel and 1-dp field jitter while preserving genuine changes and clamps', () => {
+  it('preserves pixel-grid-aligned fractional layout heights and ignores non-finite values', () => {
     const measure = (height: number) => {
       const field = renderer.root.findAllByType(View).find((view) => view.props.onLayout);
       act(() => field!.props.onLayout({ nativeEvent: { layout: { height } } }));
     };
-    measure(50.01);
-    expect(editorHeight()).toBe(51);
-
-    // Subpixel and 1-dp oscillations within the jitter tolerance leave the height steady.
-    measure(49.99);
-    expect(editorHeight()).toBe(51);
-    measure(49.01);
-    expect(editorHeight()).toBe(51);
-    measure(51.4);
-    expect(editorHeight()).toBe(51);
-
-    // Genuine multi-dp growth and exact min/max bounds still apply immediately.
-    measure(72.2);
-    expect(editorHeight()).toBe(73);
+    const fractionalHeight = 48.29090881347656; // 166 px at dpr 3.4375
+    measure(fractionalHeight);
+    expect(editorHeight()).toBe(fractionalHeight);
+    measure(Number.NaN);
+    expect(editorHeight()).toBe(fractionalHeight);
+    measure(Number.POSITIVE_INFINITY);
+    expect(editorHeight()).toBe(fractionalHeight);
     measure(20);
     expect(editorHeight()).toBe(32);
     measure(200);

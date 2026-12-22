@@ -32,7 +32,6 @@ import {
   compactTextInputBoxStyle,
   composerActionSize,
   COMPOSER_MAX_TEXT_HEIGHT,
-  resolveStableMeasuredHeight,
   surfacePaddingBottom,
   surfacePaddingHorizontal,
   surfacePaddingTop,
@@ -128,7 +127,6 @@ export function ComposerEditor({
   const isPresented = expansion?.state.isPresented ?? false;
   const isInputActive = active || isPresented;
   const lastMeasuredHeight = useRef(restingInputHeight);
-  const lastMeasuredRawHeight = useRef<number | null>(restingInputHeight);
   const editorTopRef = useRef(surfacePaddingTop);
   const editorHeightRef = useRef(restingInputHeight);
   const naturalFieldHeight = useSharedValue(restingInputHeight);
@@ -226,16 +224,20 @@ export function ComposerEditor({
   });
   const handleFieldLayout = useCallback(
     (event: LayoutChangeEvent) => {
-      const resolved = resolveStableMeasuredHeight(
-        event.nativeEvent.layout.height,
-        lastMeasuredRawHeight.current,
-        { max: COMPOSER_MAX_TEXT_HEIGHT, min: restingInputHeight },
+      const measuredHeight = event.nativeEvent.layout.height;
+      if (!Number.isFinite(measuredHeight)) return;
+      // Preserve Yoga's pixel-grid-aligned height instead of rounding up to whole dp:
+      // on non-integer-density Android displays, shifting a bottom-anchored composer by
+      // an off-grid integer dp shifts Yoga's absolute-top rounding phase and can oscillate
+      // between adjacent physical pixel heights across an integer dp boundary.
+      const nextHeight = Math.max(
+        restingInputHeight,
+        Math.min(COMPOSER_MAX_TEXT_HEIGHT, measuredHeight),
       );
-      if (!resolved) return;
-      lastMeasuredRawHeight.current = resolved.acceptedRaw;
-      if (lastMeasuredHeight.current === resolved.height) return;
-      lastMeasuredHeight.current = resolved.height;
-      naturalFieldHeight.set(resolved.height);
+      const previousHeight = lastMeasuredHeight.current;
+      if (previousHeight === nextHeight) return;
+      lastMeasuredHeight.current = nextHeight;
+      naturalFieldHeight.set(nextHeight);
       publishFieldFocusRect();
     },
     [naturalFieldHeight, publishFieldFocusRect],

@@ -40,7 +40,6 @@ import {
   getComposerBottomPadding,
   getComposerKeyboardStickyOffset,
 } from '../utils/composer-dock-layout';
-import { resolveStableMeasuredHeight } from '../utils/composer-layout';
 import { useComposerExpansion } from './composer-expansion';
 
 const COMPOSER_DOCK_FADE_HEIGHT = 20;
@@ -125,8 +124,6 @@ export function ComposerDock({
   const fallbackRef = useRef<ViewInstance>(null);
   const dockRef = containerRef ?? fallbackRef;
   const [compactHeight, setCompactHeight] = useState(0);
-  const lastCompactRawHeight = useRef<number | null>(null);
-  const lastCompactMeasuredHeight = useRef(0);
   const reservesSpace = layoutMode === 'expandable';
   const isExpandable = (reservesSpace || layoutMode === 'expandable-overlay') && expansion !== null;
   const isPresented = isExpandable && expansion.state.isPresented;
@@ -141,15 +138,11 @@ export function ComposerDock({
 
   const recordCompactHeight = useCallback(
     (height: number) => {
-      const resolved = resolveStableMeasuredHeight(height, lastCompactRawHeight.current);
-      if (!resolved) return;
-      lastCompactRawHeight.current = resolved.acceptedRaw;
-      if (lastCompactMeasuredHeight.current === resolved.height) return;
-      lastCompactMeasuredHeight.current = resolved.height;
+      const measuredHeight = Math.ceil(height);
       if (reservesSpace) {
-        setCompactHeight((current) => (current === resolved.height ? current : resolved.height));
+        setCompactHeight((current) => (current === measuredHeight ? current : measuredHeight));
       }
-      compactDockHeight?.set(resolved.height);
+      compactDockHeight?.set(measuredHeight);
     },
     [compactDockHeight, reservesSpace],
   );
@@ -165,8 +158,6 @@ export function ComposerDock({
   useEffect(() => {
     if (!isExpandable) return;
     return () => {
-      lastCompactRawHeight.current = null;
-      lastCompactMeasuredHeight.current = 0;
       compactDockHeight?.set(0);
       contentInset?.set(0);
       dockLift?.set(0);
@@ -410,25 +401,21 @@ export function ComposerClearance({
   const liveDockHeight = composer?.compactDockHeight;
   const { height: keyboardHeight, progress: keyboardProgress } = useReanimatedKeyboardAnimation();
   const keyboardOffset = getComposerKeyboardStickyOffset(useSafeAreaInsets().bottom);
-  const insetStyle = useMemo(
-    () => (contentBottomInset > 0 ? { paddingBottom: contentBottomInset } : undefined),
-    [contentBottomInset],
-  );
-  // Translate on the GPU instead of animating paddingBottom, avoiding cross-frame
-  // layout/transform fights when compact dock height updates.
+  // Match the live dock top while holding layout padding steady through the editor morph.
   const style = useAnimatedStyle(() => {
-    const dockHeight = (liveDockHeight ? liveDockHeight.get() : composerInset?.get()) ?? 0;
+    const settledHeight = composerInset?.get() ?? 0;
     const lift =
       dockLift?.get() ??
       Math.max(0, -keyboardHeight.get() - keyboardProgress.get() * keyboardOffset);
-    const offset = -(lift + dockHeight) / 2;
+    const heightDelta = (liveDockHeight?.get() ?? settledHeight) - settledHeight;
     return {
-      transform: [{ translateY: offset === 0 ? 0 : offset }],
+      paddingBottom: contentBottomInset + settledHeight,
+      transform: [{ translateY: -(lift + heightDelta) / 2 }],
     };
   });
 
   return (
-    <Animated.View className={clearanceClasses[layout]} style={[insetStyle, style]}>
+    <Animated.View className={clearanceClasses[layout]} style={style}>
       {children}
     </Animated.View>
   );

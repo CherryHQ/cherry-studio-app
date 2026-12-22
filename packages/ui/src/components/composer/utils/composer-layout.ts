@@ -29,34 +29,6 @@ const pillGap = 6;
 // one has shipped. It lands mid-line on both platforms, which is useful — a
 // clipped glyph row is what tells the reader the field scrolls.
 export const COMPOSER_MAX_TEXT_HEIGHT = 132;
-/**
- * Absorbs Android Fabric / Yoga subpixel and 1-dp rounding oscillations while
- * preserving exact min/max clamps and genuine multi-dp layout changes.
- */
-export const COMPOSER_LAYOUT_JITTER_TOLERANCE = 1.5;
-
-export function resolveStableMeasuredHeight(
-  rawHeight: number,
-  lastAcceptedRaw: number | null,
-  bounds?: { min?: number; max?: number },
-): { acceptedRaw: number; height: number } | null {
-  if (!Number.isFinite(rawHeight)) return null;
-  const min = bounds?.min ?? 0;
-  const max = bounds?.max ?? Number.POSITIVE_INFINITY;
-  const clampedRaw = Math.max(min, Math.min(max, rawHeight));
-  const nextHeight = Math.max(min, Math.min(max, Math.ceil(clampedRaw)));
-  const atBoundary = clampedRaw <= min || (Number.isFinite(max) && clampedRaw >= max);
-
-  if (
-    lastAcceptedRaw !== null &&
-    !atBoundary &&
-    Math.abs(clampedRaw - lastAcceptedRaw) <= COMPOSER_LAYOUT_JITTER_TOLERANCE
-  ) {
-    return null;
-  }
-
-  return { acceptedRaw: clampedRaw, height: nextHeight };
-}
 // Symmetric on purpose: asymmetric padding would only trade the glyphs'
 // centering for the caret's. See `composer-text-style.ios`.
 const textPaddingVertical = 4;
