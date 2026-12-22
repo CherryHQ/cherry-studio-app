@@ -422,16 +422,8 @@ export { Typography } from './typography';
 export type { TypographyProps } from './typography';
 export { ProgressBar } from './progress/progress-bar';
 export type { ProgressBarProps } from './progress/progress-bar';
-export { ProgressRing } from './progress/progress-ring';
-export type { ProgressRingProps, ProgressRingTone } from './progress/progress-ring';
-export { ProgressSteps } from './progress/progress-steps';
-export type {
-  ProgressStepItem,
-  ProgressStepsProps,
-  ProgressStepStatus,
-} from './progress/progress-steps';
-export { ProgressStageCard } from './progress/progress-stage-card';
-export type { ProgressStageCardProps } from './progress/progress-stage-card';
+export { RingChart } from './ring-chart';
+export type { RingChartProps, RingChartSegment, RingChartTone } from './ring-chart';
 export { PlaybackWaveform } from './progress/playback-waveform';
 export type { PlaybackWaveformProps } from './progress/playback-waveform';
 export { ActivityDot } from './progress/activity-dot';
@@ -648,13 +640,6 @@ export type {
   AgentCreationHeroProps,
   AgentCreationHeroVariant,
 } from './agent-creation';
-export { DataImport } from './data-import';
-export type {
-  DataImportGuideCardProps,
-  DataImportHeroProps,
-  DataImportLinkCardProps,
-  DataImportLinkStatus,
-} from './data-import';
 export { NavigationFrame } from './navigation-dock/frame';
 export { VoiceVisualizer } from './voice-visualizer';
 export type {

@@ -1,16 +1,26 @@
+import CheckIcon from '@cherrystudio/app-icons/icons/check';
+import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
+import CircleCheckIcon from '@cherrystudio/app-icons/icons/circle-check';
 import DownloadIcon from '@cherrystudio/app-icons/icons/download';
 import RotateCcwIcon from '@cherrystudio/app-icons/icons/rotate-ccw';
 import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
 import {
+  Accordion,
+  ActivityDot,
+  Badge,
   Button,
-  DataImport,
-  type DataImportLinkStatus,
-  ProgressStageCard,
-  type ProgressStepItem,
+  Glyph,
+  Input,
+  ProgressBar,
+  RecoveryNotice,
+  RingChart,
+  type RingChartTone,
+  Spinner,
+  TextField,
   Typography,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import { CardContainer, ContentStack, Inline } from '@cherrystudio/ui/layout';
 import * as Clipboard from 'expo-clipboard';
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
@@ -36,6 +46,7 @@ import {
 } from '@/shared/utils/deepseekExportUrl';
 
 type ImportPhase = 'link' | 'downloading' | 'reading' | 'importing';
+type StepStatus = 'pending' | 'active' | 'done' | 'error';
 
 type LinkInspection =
   | { status: 'empty' }
@@ -143,7 +154,7 @@ export function DeepseekImportScreen() {
   const [url, setUrl] = useState('');
   const [progress, setProgress] = useState<DeepseekImportProgress>();
   const [outcome, setOutcome] = useState<ImportOutcome>();
-  const [guideExpanded, setGuideExpanded] = useState(false);
+  const [guideValue, setGuideValue] = useState<string | null>(null);
 
   const linkInspection = useMemo(() => inspectLink(url), [url]);
   const linkError = linkInspection.status === 'invalid' ? linkInspection.code : undefined;
@@ -156,7 +167,7 @@ export function DeepseekImportScreen() {
     setOutcome(undefined);
     const inspection = inspectLink(next);
     if (inspection.status === 'invalid' && inspection.code === 'share-link') {
-      setGuideExpanded(true);
+      setGuideValue('guide');
     }
   }, []);
 
@@ -178,9 +189,8 @@ export function DeepseekImportScreen() {
     setOutcome(undefined);
   }, []);
 
-  const handleToggleGuide = useCallback(() => {
-    haptics.selection();
-    setGuideExpanded((prev) => !prev);
+  const handleGuideChange = useCallback((value: string | null) => {
+    setGuideValue(value);
   }, []);
 
   const importConversations = useCallback(async () => {
@@ -210,7 +220,7 @@ export function DeepseekImportScreen() {
         const code = error instanceof DeepseekImportError ? error.code : 'failed';
         const reasonCode = error instanceof DeepseekImportError ? error.reasonCode : undefined;
         const failedPhase = resolveErrorPhase(code, lastPhase);
-        if (code === 'share-link') setGuideExpanded(true);
+        if (code === 'share-link') setGuideValue('guide');
         haptics.error();
         setOutcome({
           kind: 'error',
@@ -246,7 +256,7 @@ export function DeepseekImportScreen() {
 
   let ringLabel = t('settings.data.deepseek.reading');
   let ringDetail: string | undefined;
-  let ringTone: 'default' | 'success' | 'warning' | 'error' = 'default';
+  let ringTone: RingChartTone = 'primary';
 
   if (busy) {
     switch (progress?.phase) {
@@ -305,7 +315,7 @@ export function DeepseekImportScreen() {
         ? 'importing'
         : 'link';
 
-  const stepStatus = (step: ImportPhase): ProgressStepItem['status'] => {
+  const stepStatus = (step: ImportPhase): StepStatus => {
     if (outcome?.kind === 'success') return 'done';
     if (outcome?.kind === 'error') {
       if (outcome.phase === step) return 'error';
@@ -346,14 +356,10 @@ export function DeepseekImportScreen() {
     return undefined;
   })();
 
-  const steps: ProgressStepItem[] = [
+  const steps: { id: ImportPhase; label: string; detail?: string; status: StepStatus }[] = [
+    { id: 'link', label: t(STEP_LABEL_KEYS.link), status: stepStatus('link') },
     {
-      id: 'link',
-      label: t(STEP_LABEL_KEYS.link),
-      status: stepStatus('link'),
-    },
-    {
-      id: 'download',
+      id: 'downloading',
       label: t(STEP_LABEL_KEYS.downloading),
       detail: downloadStepDetail,
       status: stepStatus('downloading'),
@@ -376,31 +382,16 @@ export function DeepseekImportScreen() {
   const errorText =
     outcome?.kind === 'error' ? t(errorMessageKey(outcome.code, outcome.reasonCode)) : undefined;
 
-  const linkStatus: DataImportLinkStatus =
-    linkInspection.status === 'valid'
-      ? 'valid'
-      : linkInspection.status === 'invalid'
-        ? 'invalid'
-        : 'idle';
-  const linkStatusMessage =
-    linkStatus === 'invalid' && linkError
-      ? t(ERROR_KEYS[linkError])
-      : linkStatus === 'valid' && !isError
-        ? t('settings.data.deepseek.linkReady')
-        : undefined;
-
-  const guideSteps = [
-    t('settings.data.deepseek.guide.step1'),
-    t('settings.data.deepseek.guide.step2'),
-    t('settings.data.deepseek.guide.step3'),
-  ];
-
-  const barLabel = t(STEP_LABEL_KEYS[currentPhase]);
-  const barAside = busy
-    ? (downloadStepDetail ?? readingStepDetail ?? importingStepDetail)
-    : isSuccess
-      ? importingStepDetail
-      : undefined;
+  const ringCenter =
+    ringTone === 'success' ? (
+      <Glyph icon={CheckIcon} size="preview" tone="success" />
+    ) : ringTone === 'warning' ? (
+      <Glyph icon={CircleAlertIcon} size="preview" tone="warning" />
+    ) : ringTone === 'error' ? (
+      <Glyph icon={CircleAlertIcon} size="preview" tone="error" />
+    ) : activePercent !== null ? (
+      <Typography.SectionTitle format="numeric">{`${activePercent}%`}</Typography.SectionTitle>
+    ) : null;
 
   const footer = isSuccess ? (
     <ContentStack gap="compact">
@@ -451,87 +442,173 @@ export function DeepseekImportScreen() {
     >
       <ContentStack gap="section">
         {!busy && !outcome ? (
-          <>
-            <DataImport.Hero artwork={<AgentAvatar avatar="builtin:deepseek" name="DeepSeek" />} />
-            <DataImport.LinkCard
-              clearLabel={t('common.clear')}
-              disabled={isBackupBusy}
-              label={t('settings.data.deepseek.linkLabel')}
-              onChangeText={applyUrlChange}
-              onClear={handleClear}
-              onPaste={handlePasteLink}
-              onSubmitEditing={() => void importConversations()}
-              pasteLabel={t('settings.data.deepseek.action.pasteLink')}
-              status={linkStatus}
-              statusMessage={linkStatusMessage}
-              testID="deepseek-import-link"
-              value={url}
-            />
-            <DataImport.GuideCard
-              expanded={guideExpanded}
-              onToggle={handleToggleGuide}
-              steps={guideSteps}
-              testID="deepseek-import-guide"
-              title={t('settings.data.deepseek.guide.title')}
-            />
-          </>
-        ) : busy ? (
-          <ProgressStageCard
-            barAside={barAside}
-            barLabel={barLabel}
-            percent={activePercent}
-            ringLabel={ringLabel}
-            showBar
-            steps={steps}
-            testID="deepseek-import-progress"
-            tone="default"
-          />
-        ) : isSuccess ? (
-          <ProgressStageCard
-            barAside={barAside}
-            barLabel={barLabel}
-            percent={100}
-            ringDetail={ringDetail}
-            ringLabel={ringLabel}
-            showBar
-            steps={steps}
-            testID="deepseek-import-progress"
-            tone={ringTone}
-          />
-        ) : (
-          <>
-            <DataImport.LinkCard
-              clearLabel={t('common.clear')}
-              disabled={isBackupBusy}
-              label={t('settings.data.deepseek.linkLabel')}
-              onChangeText={applyUrlChange}
-              onClear={handleClear}
-              onPaste={handlePasteLink}
-              onSubmitEditing={() => void importConversations()}
-              pasteLabel={t('settings.data.deepseek.action.pasteLink')}
-              status={isError && outcome.phase !== 'link' ? 'idle' : linkStatus}
-              statusMessage={linkStatusMessage}
-              testID="deepseek-import-link"
-              value={url}
-            />
-            <ProgressStageCard
-              notice={errorText}
-              percent={activePercent}
-              ringLabel={ringLabel}
-              showBar={false}
-              steps={steps}
-              testID="deepseek-import-progress"
-              tone="error"
-            />
-            <DataImport.GuideCard
-              expanded={guideExpanded}
-              onToggle={handleToggleGuide}
-              steps={guideSteps}
-              testID="deepseek-import-guide"
-              title={t('settings.data.deepseek.guide.title')}
-            />
-          </>
-        )}
+          <ContentStack align="center">
+            <AgentAvatar avatar="builtin:deepseek" name="DeepSeek" variant="detail" />
+          </ContentStack>
+        ) : null}
+
+        {!busy && !isSuccess ? (
+          <CardContainer bordered testID="deepseek-import-link">
+            <ContentStack gap="item">
+              <TextField disabled={isBackupBusy} invalid={Boolean(linkError)}>
+                <TextField.Label>{t('settings.data.deepseek.linkLabel')}</TextField.Label>
+                <Input
+                  accessibilityLabel={t('settings.data.deepseek.linkLabel')}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="url"
+                  onChangeText={applyUrlChange}
+                  onSubmitEditing={() => void importConversations()}
+                  placeholder="https://…"
+                  returnKeyType="go"
+                  testID="deepseek-import-link-input"
+                  value={url}
+                />
+                <TextField.Error>
+                  {linkError ? t(ERROR_KEYS[linkError]) : undefined}
+                </TextField.Error>
+              </TextField>
+
+              <Inline gap="compact" justify="between">
+                {url.trim().length === 0 ? (
+                  <Button
+                    disabled={isBackupBusy}
+                    onPress={handlePasteLink}
+                    shape="pill"
+                    size="xs"
+                    testID="deepseek-import-link-paste"
+                    variant="secondary"
+                  >
+                    {t('settings.data.deepseek.action.pasteLink')}
+                  </Button>
+                ) : (
+                  <>
+                    {linkInspection.status === 'valid' && !isError ? (
+                      <Inline gap="snug" size="remaining">
+                        <Glyph icon={CheckIcon} size="caption" tone="success" />
+                        <Typography.Caption tone="success">
+                          {t('settings.data.deepseek.linkReady')}
+                        </Typography.Caption>
+                      </Inline>
+                    ) : (
+                      <ContentStack size="remaining" />
+                    )}
+                    <Button
+                      disabled={isBackupBusy}
+                      onPress={handleClear}
+                      size="xs"
+                      testID="deepseek-import-link-clear"
+                      variant="ghost"
+                    >
+                      {t('common.clear')}
+                    </Button>
+                  </>
+                )}
+              </Inline>
+            </ContentStack>
+          </CardContainer>
+        ) : null}
+
+        {busy || isSuccess || isError ? (
+          <CardContainer bordered padding="lg" testID="deepseek-import-progress">
+            <ContentStack gap="panel">
+              {busy || isSuccess ? <ProgressBar label={ringLabel} percent={activePercent} /> : null}
+
+              <ContentStack align="center" gap="item">
+                <RingChart
+                  accessibilityLabel={ringLabel}
+                  percent={activePercent}
+                  size="lg"
+                  tone={ringTone}
+                >
+                  {ringCenter}
+                </RingChart>
+                <ContentStack align="center" gap="tight">
+                  <Typography.Body align="center" emphasis="strong">
+                    {ringLabel}
+                  </Typography.Body>
+                  {ringDetail ? (
+                    <Typography.Caption align="center" format="numeric">
+                      {ringDetail}
+                    </Typography.Caption>
+                  ) : null}
+                </ContentStack>
+              </ContentStack>
+
+              <ContentStack gap="item">
+                {steps.map((step) => (
+                  <Inline key={step.id} gap="item">
+                    <Badge.Slot>
+                      {step.status === 'done' ? (
+                        <Glyph icon={CircleCheckIcon} size="inline" tone="success" />
+                      ) : step.status === 'active' ? (
+                        <Spinner size="sm" />
+                      ) : step.status === 'error' ? (
+                        <Glyph icon={CircleAlertIcon} size="inline" tone="error" />
+                      ) : (
+                        <ActivityDot tone="muted" />
+                      )}
+                    </Badge.Slot>
+                    <Typography.Compact
+                      emphasis={
+                        step.status === 'active' || step.status === 'error' ? 'medium' : undefined
+                      }
+                      fit="remaining"
+                      tone={
+                        step.status === 'pending'
+                          ? 'muted'
+                          : step.status === 'error'
+                            ? 'error'
+                            : 'default'
+                      }
+                    >
+                      {step.label}
+                    </Typography.Compact>
+                    {step.detail ? (
+                      <Typography.Caption
+                        fit="shrink"
+                        format="numeric"
+                        tone={step.status === 'error' ? 'error' : 'muted'}
+                      >
+                        {step.detail}
+                      </Typography.Caption>
+                    ) : null}
+                  </Inline>
+                ))}
+              </ContentStack>
+
+              {isError && errorText ? <RecoveryNotice message={errorText} variant="error" /> : null}
+            </ContentStack>
+          </CardContainer>
+        ) : null}
+
+        {!busy && !isSuccess ? (
+          <Accordion
+            collapsible
+            onValueChange={handleGuideChange}
+            testID="deepseek-import-guide"
+            type="single"
+            value={guideValue}
+            variant="pills"
+          >
+            <Accordion.Item value="guide">
+              <Accordion.Trigger>{t('settings.data.deepseek.guide.title')}</Accordion.Trigger>
+              <Accordion.Content>
+                <ContentStack gap="compact">
+                  <Typography.Description>
+                    {`1. ${t('settings.data.deepseek.guide.step1')}`}
+                  </Typography.Description>
+                  <Typography.Description>
+                    {`2. ${t('settings.data.deepseek.guide.step2')}`}
+                  </Typography.Description>
+                  <Typography.Description>
+                    {`3. ${t('settings.data.deepseek.guide.step3')}`}
+                  </Typography.Description>
+                </ContentStack>
+              </Accordion.Content>
+            </Accordion.Item>
+          </Accordion>
+        ) : null}
       </ContentStack>
     </FormPage>
   );
