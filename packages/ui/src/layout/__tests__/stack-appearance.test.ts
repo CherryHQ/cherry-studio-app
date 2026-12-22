@@ -22,6 +22,9 @@ function renderAppearance({
   jest.isolateModules(() => {
     jest.doMock('react', () => outerReact);
     jest.doMock('react-native', () => ({
+      Dimensions: {
+        get: () => ({ width, height, scale: 3, fontScale: 1 }),
+      },
       Platform: {
         OS: os,
         isPad,
@@ -150,7 +153,7 @@ describe('useStackAppearance', () => {
     },
   );
 
-  it('leaves orientation unrestricted on tablets and iPad', () => {
+  it('leaves iPad unrestricted and explicitly unlocks Android tablets', () => {
     const ipad = renderAppearance({
       glass: true,
       os: 'ios',
@@ -162,7 +165,7 @@ describe('useStackAppearance', () => {
     expect(ipad.viewer.orientation).toBeUndefined();
 
     const tablet = renderAppearance({ glass: false, os: 'android', width: 800, height: 1280 });
-    expect(tablet.root.orientation).toBeUndefined();
-    expect(tablet.viewer.orientation).toBeUndefined();
+    expect(tablet.root.orientation).toBe('default');
+    expect(tablet.viewer.orientation).toBe('default');
   });
 });

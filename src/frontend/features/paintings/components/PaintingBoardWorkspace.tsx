@@ -275,7 +275,7 @@ function PaintingBoardContent({
     !(boardId && board.loadError && !board.board) &&
     (Boolean(shownImage) || isGenerating || Boolean(focusedNode));
   const screenOrientation = useScreenOrientation(
-    mode === 'focus' && !isSelectingImages ? 'allow-landscape' : 'default',
+    isImmersiveFocus && !isEditorPresented ? 'allow-landscape' : 'default',
   );
 
   const focusedPaintingId = focusedNode?.kind === 'painting' ? focusedNode.paintingId : undefined;

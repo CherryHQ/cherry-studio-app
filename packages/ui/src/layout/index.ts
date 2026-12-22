@@ -78,11 +78,17 @@ export type { IosTabDeckProps } from './tab-deck/ios-tab-deck';
 export { routeOptions } from './route-options';
 export {
   isPhonePortraitPolicyDevice,
+  resolveModalSupportedOrientations,
   resolveScreenOrientation,
   useLandscapeViewport,
+  useModalSupportedOrientations,
   useScreenOrientation,
 } from './screen-orientation';
-export type { ScreenOrientationOption, ScreenOrientationPolicy } from './screen-orientation';
+export type {
+  ModalOrientationMode,
+  ScreenOrientationOption,
+  ScreenOrientationPolicy,
+} from './screen-orientation';
 export {
   useStackAppearance,
   useNavigationTheme,

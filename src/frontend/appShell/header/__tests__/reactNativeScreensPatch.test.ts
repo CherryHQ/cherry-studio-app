@@ -55,3 +55,47 @@ describe('react-native-screens Android removal transition patch', () => {
     );
   });
 });
+
+describe('react-native-screens iOS orientation traversal patch', () => {
+  const iosSourceRoot = `${process.cwd()}/node_modules/react-native-screens/ios`;
+  const uiViewControllerSource = readFileSync(
+    `${iosSourceRoot}/UIViewController+RNScreens.mm`,
+    'utf8',
+  );
+  const iosScreenSource = readFileSync(`${iosSourceRoot}/RNSScreen.mm`, 'utf8');
+
+  test('recurses past trailing non-RNS wrapper view controllers for orientation and screen traits', () => {
+    const orientationFinder = uiViewControllerSource
+      .split('- (id<RNSOrientationProviding>)findChildRNSOrientationProvidingViewController')[1]
+      ?.split('- (UIViewController *)findChildRNSScreensViewController')[0];
+    const screensFinder = uiViewControllerSource
+      .split('- (UIViewController *)findChildRNSScreensViewController')[1]
+      ?.split('+ (void)load')[0];
+
+    expect(orientationFinder).toContain('child.viewIfLoaded.window == nil');
+    expect(orientationFinder).toContain('[self.childViewControllers reverseObjectEnumerator]');
+    expect(orientationFinder).toContain('[child findChildRNSOrientationProvidingViewController]');
+    expect(screensFinder).toContain('child.viewIfLoaded.window == nil');
+    expect(screensFinder).toContain('[self.childViewControllers reverseObjectEnumerator]');
+    expect(screensFinder).toContain('[child findChildRNSScreensViewController]');
+  });
+
+  test('prioritizes presented modals and stops after the active child VC inside RNSScreen', () => {
+    const traitFinder = iosScreenSource
+      .split(
+        '- (UIViewController *)findChildVCForConfigAndTrait:(RNSWindowTrait)trait includingModals:(BOOL)includingModals',
+      )[1]
+      ?.split('if ([self.presentedViewController isKindOfClass:[RNSScreen class]])')[0];
+    const evaluateOrientation = iosScreenSource
+      .split('- (RNSOrientation)evaluateOrientation')[1]
+      ?.split('if (self.screenView.iosOrientationInheritanceFixEnabled)')[0];
+
+    expect(traitFinder).toContain('[self.childViewControllers reverseObjectEnumerator]');
+    expect(traitFinder).toContain('conformsToProtocol:@protocol(RNSViewControllerDelegate)');
+    expect(evaluateOrientation).toContain(
+      '[self.presentedViewController respondsToSelector:@selector(evaluateOrientation)]',
+    );
+    expect(evaluateOrientation).toContain('[self.childViewControllers reverseObjectEnumerator]');
+    expect(evaluateOrientation).toContain('break;');
+  });
+});

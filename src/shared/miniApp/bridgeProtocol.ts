@@ -93,13 +93,10 @@ export function buildMiniAppBridgeScript(options: MiniAppBridgeInitOptions): str
         if (document.documentElement) {
           document.documentElement.style.setProperty('--cherry-top-inset', Math.max(0, msg.payload.topInset) + 'px');
         }
-        return;
-      }
-      if (msg.event === 'app.dockInsetChange' && msg.payload && typeof msg.payload.dockInset === 'number') {
+      } else if (msg.event === 'app.dockInsetChange' && msg.payload && typeof msg.payload.dockInset === 'number') {
         if (document.documentElement) {
           document.documentElement.style.setProperty('--cherry-dock-inset', Math.max(0, msg.payload.dockInset) + 'px');
         }
-        return;
       }
       var set = eventListeners.get(msg.event);
       if (!set) return;

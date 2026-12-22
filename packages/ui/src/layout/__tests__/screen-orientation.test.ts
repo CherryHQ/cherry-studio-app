@@ -1,4 +1,8 @@
-import { isPhonePortraitPolicyDevice, resolveScreenOrientation } from '../screen-orientation';
+import {
+  isPhonePortraitPolicyDevice,
+  resolveModalSupportedOrientations,
+  resolveScreenOrientation,
+} from '../screen-orientation';
 
 describe('screen-orientation', () => {
   describe('isPhonePortraitPolicyDevice', () => {
@@ -27,14 +31,90 @@ describe('screen-orientation', () => {
       );
     });
 
-    it('leaves tablets and iPad unrestricted for every policy', () => {
-      expect(resolveScreenOrientation('default', { width: 768, height: 1024, isPad: true })).toBe(
-        undefined,
-      );
+    it('leaves iPad unrestricted and explicitly unlocks Android tablets', () => {
       expect(
-        resolveScreenOrientation('allow-landscape', { width: 768, height: 1024, isPad: true }),
+        resolveScreenOrientation('default', {
+          width: 768,
+          height: 1024,
+          isPad: true,
+          platform: 'ios',
+        }),
       ).toBe(undefined);
-      expect(resolveScreenOrientation('default', { width: 600, height: 960 })).toBe(undefined);
+      expect(
+        resolveScreenOrientation('allow-landscape', {
+          width: 768,
+          height: 1024,
+          isPad: true,
+          platform: 'ios',
+        }),
+      ).toBe(undefined);
+      expect(
+        resolveScreenOrientation('default', {
+          width: 600,
+          height: 960,
+          platform: 'android',
+        }),
+      ).toBe('default');
+      expect(
+        resolveScreenOrientation('allow-landscape', {
+          width: 600,
+          height: 960,
+          platform: 'android',
+        }),
+      ).toBe('default');
+    });
+  });
+
+  describe('resolveModalSupportedOrientations', () => {
+    it('allows all orientations on iPad and tablets', () => {
+      const expected = ['portrait', 'portrait-upside-down', 'landscape-left', 'landscape-right'];
+      expect(
+        resolveModalSupportedOrientations('portrait-only-on-phone', {
+          screenWidth: 768,
+          screenHeight: 1024,
+          windowWidth: 768,
+          windowHeight: 1024,
+          isPad: true,
+        }),
+      ).toEqual(expected);
+      expect(
+        resolveModalSupportedOrientations('follow-current-on-phone', {
+          screenWidth: 1280,
+          screenHeight: 800,
+          windowWidth: 480,
+          windowHeight: 800,
+        }),
+      ).toEqual(expected);
+    });
+
+    it('locks portrait-only-on-phone modals to portrait on phones', () => {
+      expect(
+        resolveModalSupportedOrientations('portrait-only-on-phone', {
+          screenWidth: 390,
+          screenHeight: 844,
+          windowWidth: 844,
+          windowHeight: 390,
+        }),
+      ).toEqual(['portrait']);
+    });
+
+    it('matches current orientation for follow-current-on-phone modals on phones', () => {
+      expect(
+        resolveModalSupportedOrientations('follow-current-on-phone', {
+          screenWidth: 390,
+          screenHeight: 844,
+          windowWidth: 390,
+          windowHeight: 844,
+        }),
+      ).toEqual(['portrait']);
+      expect(
+        resolveModalSupportedOrientations('follow-current-on-phone', {
+          screenWidth: 390,
+          screenHeight: 844,
+          windowWidth: 844,
+          windowHeight: 390,
+        }),
+      ).toEqual(['landscape-left', 'landscape-right']);
     });
   });
 });

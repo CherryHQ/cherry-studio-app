@@ -121,8 +121,9 @@ export function useMiniAppBridge({
   const reload = useCallback(() => {
     miniApps.cancelAppCalls(appId);
     setRuntimeError(null);
+    setReloadInsets({ top: topInset, dock: dockInset });
     setGeneration((current) => current + 1);
-  }, [appId, miniApps]);
+  }, [appId, dockInset, miniApps, topInset]);
 
   const clearRuntimeError = useCallback(() => {
     setRuntimeError(null);
@@ -222,16 +223,16 @@ export function useMiniAppBridge({
     [appId, miniApps, sendToWebView, t, toast],
   );
 
-  const [initialInsets] = useState(() => ({ top: topInset, dock: dockInset }));
+  const [reloadInsets, setReloadInsets] = useState(() => ({ top: topInset, dock: dockInset }));
   const injectedBeforeContentLoaded = useMemo(
     () =>
       buildMiniAppBridgeScript({
         generation,
         colorScheme,
-        topInset: initialInsets.top,
-        dockInset: initialInsets.dock,
+        topInset: reloadInsets.top,
+        dockInset: reloadInsets.dock,
       }),
-    [colorScheme, generation, initialInsets.dock, initialInsets.top],
+    [colorScheme, generation, reloadInsets.dock, reloadInsets.top],
   );
 
   return {
