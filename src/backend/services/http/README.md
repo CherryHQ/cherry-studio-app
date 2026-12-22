@@ -1,8 +1,17 @@
 # External Service HTTP Transport
 
-This directory owns non-streaming HTTP(S) request/response infrastructure for external services.
-It supports future cloud account and remote Agent control-plane clients as well as desktop LAN
-pairing and configuration import.
+Use [`@/backend/services/http`](./index.ts) for requests with a finite response. Import the
+public entry from a backend service. Pages use [the workflow or resource interface](../../../../docs/references/architecture-overview.md#frontend-interfaces).
+
+| Need | Entry | Example |
+| --- | --- | --- |
+| JSON, text, or bounded bytes | [`createHttpClient`](./createHttpClient.ts) | [Web search](../webSearch/transport.ts) preserves protocol statuses and redacts sensitive paths. |
+| SDK accepts fetch for GET/POST text | [`createFetchBridge`](./createFetchBridge.ts) | [Provider OAuth](../providers/account/providerAccountFetch.ts) supplies destination validation and response limits. |
+| Progress or streaming body | [Native response owners](#native-response-owners) | [File download](../download/README.md) uses the native downloader. |
+
+For desktop pairing and configuration import, use [DesktopConnectionRuntime](../desktopConnections/DesktopConnectionRuntime.ts).
+Pairing uses a temporary encrypted session. Configuration export and remote Agent operations
+share the [managed desktop connection](../../../../docs/references/remote-access/README.md).
 
 ## Contract
 
@@ -58,22 +67,9 @@ pairing and configuration import.
 - Secret-bearing exchanges can specify `redirect: 'error'`. The fetch adapter rejects redirects
   instead of forwarding credentials to a new endpoint; Feishu application authorization uses this.
 
-The routing model is:
-
-```text
-Cloud domain client ── cloud HttpClient route ─┐
-Desktop LAN client ─ desktop HttpClient route ─┼─ shared Axios transport ─ expo/fetch
-Other service client ─ other HttpClient route ─┘
-```
-
-The shared transport is not a shared credential store. Static and interceptor-added headers are
-materialized on each request from its own route. Cloud authentication interceptors therefore do
-not run for desktop LAN requests, and desktop device credentials do not become cloud defaults.
-
-Desktop pairing, provider export, and remote Agent discovery use credential-scoped routes through
-`desktopConnectionClient`; encrypted Agent WebSocket traffic remains outside HTTP.
-
-Current production consumers include the provider-registry updater's separate GitCode and GitHub
+Clients share the Axios transport while each route supplies its own headers and interceptors.
+For example, a Cloud access token stays on the Cloud route. Other clients include the
+provider-registry updater's separate GitCode and GitHub
 routes, plus `mobileWebSearchTransport` for the shared Web Search protocols. The
 `@cherrystudio/web-search` package owns provider request/response schemas and protocol error
 decoding; Mobile supplies credentials and the transport. The transport preserves serialized bodies
@@ -122,10 +118,7 @@ const cloudHttp = createHttpClient({
   interceptors: [cloudAuthInterceptor],
 });
 
-const desktopLanHttp = createHttpClient({
-  baseUrl: selectedDesktopBaseUrl,
-  headers: { 'X-Device-Token': selectedDeviceToken },
-});
+const catalogHttp = createHttpClient({ baseUrl: PUBLIC_CATALOG_BASE_URL });
 ```
 
 Create separate `HttpClient` values for separate authority boundaries even though the Axios
@@ -182,23 +175,31 @@ request tags override client defaults. These tags stay out of HTTP headers and p
 existing diagnostic identifier allowlist, so diagnostics can attribute failures without retaining
 URLs, queries, headers, tokens, or user text.
 
-## Boundaries
+## Native response owners
 
-- Local SQLite Data API access remains an in-process interface under `src/backend/data`; it does
-  not use this client.
-- TanStack Query remains the frontend owner of asynchronous state, caching, invalidation, and query
-  retry. This transport does not recreate that layer or add a second retry policy.
-- AI model generation, Pi, MCP, and remote Agent SSE, NDJSON, WebSocket, or `ReadableStream`
-  data-plane traffic continue to use `expo/fetch` or a specialized streaming client. Ordinary
-  non-streaming Web Search provider APIs and provider account OAuth use this transport through
-  their domain adapters.
-- APK and offline-model transfers use `downloadFile` in `src/backend/services/download`, over Expo
-  FileSystem's native streaming downloader for bounded memory, progress, cancellation and integrity.
-  Release metadata and checksum text still use this HTTP client.
-- Device discovery such as mDNS or UDP, raw TCP, platform local-network permissions, cleartext HTTP
-  policy, and certificate trust remain outside this module.
+`cherry-boundaries/no-direct-http` checks direct Axios and Expo fetch imports, global fetch
+and XMLHttpRequest in application sources. An injected function named `fetch` and a type query
+such as `typeof globalThis.fetch` remain usable. Axios stays private to this module.
+The [Oxlint configuration](../../../../oxlint.config.mts) grants Expo fetch access by file.
 
-Community Cloud inference uses `CloudRuntime.createModelFetch` as a streaming exception. Its
-account-scoped boundary restricts origin/path/model, signs the exact request bytes, strips caller
-credentials, rejects redirects, and retains cancellation until the response body ends. Cloud
-product entry, refresh, revocation, account and catalog reads use `createHttpClient`.
+| Owner | Reason for native access |
+| --- | --- |
+| [httpFetch](./httpFetch.ts) | Shared Axios adapter, including byte counting and abort during body reads |
+| [Pi model resolver](../../ai/agent/runtime/pi/piModelResolver.ts) | Injects the transport into model protocol adapters that consume incremental events |
+| [AiService](../../ai/AiService.ts) | Supplies native fetch for SDK image requests with local input images |
+| [CloudRuntime](../cloud/CloudRuntime.ts) | Signs inference bytes and links account cancellation to body completion. Account and catalog reads use the shared client. |
+| [MCP protocol](../../ai/mcp/mcpProtocolClient.ts) and [official plugin client](../builtInMcp/transport/createOfficialMcpClient.ts) | The protocol SDK consumes Streamable HTTP responses |
+| [MCP authorization](../mcp/McpOAuthRuntime.ts) | Inspects challenge headers and cancels the potentially open event stream. OAuth metadata and token calls use the bridge. |
+| [Team Agent](../enterprise/teamAgent/createEnterpriseTeamAdapter.ts) | Reads server-sent events incrementally |
+| [Document export](../documentExport/resolveDocumentAssets.ts) | Reads remote image chunks under the export byte limit and cancels the reader |
+
+The [SDK provider configuration](../../ai/generation/providerConfig.ts) separately permits
+`globalThis.fetch` as the fallback for injected Ark and DashScope request hooks.
+For another finite binary response, first use `responseType: 'arraybuffer'` with
+`maxResponseBytes`. For APK and offline-model transfers use [downloadFile](../download/README.md).
+Release metadata and checksum text still use the shared client.
+
+If a protocol needs native access, document the stream or SDK requirement here, limit the
+exception to its adapter in `expoFetchOwners`, and cover the permitted adapter and a rejected
+sibling in the [boundary fixtures](../../../../scripts/__tests__/architectureBoundaries.test.ts).
+Keep discovery, socket lifetimes and platform permissions with their protocol owners.
