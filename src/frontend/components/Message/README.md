@@ -6,6 +6,17 @@ history, message rows and parts, viewport following, and scroll restoration.
 
 ## Public Interface
 
+- `Message/agentParts` projects persisted Agent parts and their source IDs into the same
+  display slots for chat, citations and export.
+- `Message/interactive` validates inline answers. The shared `cardComponents` schemas declare
+  positional parameters and text projections. They drive the model signatures, validator
+  and typed native renderer map. The conversation host owns files, citations and actions.
+- `Message/interactive/text` reads answer blocks for copy, quote and export. It uses the
+  same session, message, answer slot, block and source as the renderer. The memory cache
+  retains edits and merged revisions for up to 64 blocks across remounts. Eviction or
+  restart discards edits. The original message supplies defaults and stays unchanged.
+  Copy and export never execute tools or include private text drafts.
+
 - `MessageList` renders a virtualized history from `MessageListItem` values and delegates
   every row to the feature-owned `renderMessage` function.
 - `useMessageListDisclosureToggle` leaves live-edge following before a reader changes inline

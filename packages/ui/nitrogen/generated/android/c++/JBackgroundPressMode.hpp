@@ -45,6 +45,9 @@ namespace margelo::nitro::cherrystudio::ui {
         case BackgroundPressMode::BACKGROUND:
           static const auto fieldBACKGROUND = clazz->getStaticField<JBackgroundPressMode>("BACKGROUND");
           return clazz->getStaticFieldValue(fieldBACKGROUND);
+        case BackgroundPressMode::DISMISS:
+          static const auto fieldDISMISS = clazz->getStaticField<JBackgroundPressMode>("DISMISS");
+          return clazz->getStaticFieldValue(fieldDISMISS);
         case BackgroundPressMode::EXCLUSION:
           static const auto fieldEXCLUSION = clazz->getStaticField<JBackgroundPressMode>("EXCLUSION");
           return clazz->getStaticFieldValue(fieldEXCLUSION);

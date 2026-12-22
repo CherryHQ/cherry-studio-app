@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-export type AccordionVariant = 'pills' | 'tiles';
+export type AccordionVariant = 'pills' | 'tiles' | 'inline';
 
 type AccordionBaseProps = {
   children?: ReactNode;
@@ -27,6 +27,8 @@ export type AccordionProps = AccordionSingleProps | AccordionMultipleProps;
 
 export type AccordionItemProps = {
   children?: ReactNode;
+  /** An ordered inline step. Only draw a connector for a known adjacent step. */
+  step?: { number: number; connected: boolean };
   disabled?: boolean;
   testID?: string;
   value: string;

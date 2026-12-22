@@ -86,7 +86,9 @@ export function getQuotaRemainingRatio(window: CloudQuotaWindow): number {
 }
 
 export function formatQuotaPercent(ratio: number, language: string): string {
-  return formatCloudNumber(ratio, language, { style: 'percent', maximumFractionDigits: 0 });
+  const clamped = Math.min(Math.max(ratio, 0), 1);
+  const floored = Math.floor(clamped * 100 + 1e-9) / 100;
+  return formatCloudNumber(floored, language, { style: 'percent', maximumFractionDigits: 0 });
 }
 
 export function formatPlanModelAllowance(

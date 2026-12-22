@@ -1,9 +1,10 @@
-import { useLayoutEffect, useMemo } from 'react';
-import { Text, View } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { useLayoutEffect } from 'react';
+import { Text, useWindowDimensions, View } from 'react-native';
+import { GestureDetector } from 'react-native-gesture-handler';
 import { useSharedValue } from 'react-native-reanimated';
+import { useResolveClassNames } from 'uniwind';
 
-import { DRAG_SLOP } from '../../utils/drag-slop';
+import { useChartGesture } from '../use-chart-gesture';
 import { barColors } from './series';
 import { useMeasuredWidth } from './use-measured-width';
 
@@ -23,6 +24,8 @@ export type BarChartProps = {
   isEmpty?: boolean;
   selectedIndex?: number;
   onSelectIndex: (index: number | undefined) => void;
+  /** Route a scrub preview separately when the selection writes to saved state. */
+  onPreviewIndex?: (index: number | undefined) => void;
   formatTick: (value: number) => string;
   accessibilityLabel: string;
   accessibilityValueText: string;
@@ -36,6 +39,7 @@ export function BarChart({
   isEmpty: empty = false,
   selectedIndex,
   onSelectIndex,
+  onPreviewIndex,
   formatTick,
   accessibilityLabel,
   accessibilityValueText,
@@ -52,39 +56,37 @@ export function BarChart({
   }, [selectedIndex, selection]);
   const { ref, width, onLayout } = useMeasuredWidth();
   const max = Math.max(0, ...bars.map((point) => point.value ?? 0));
-  const magnitude = max > 0 ? 10 ** Math.floor(Math.log10(max)) : 1;
-  const ceiling = (Math.ceil((max / magnitude) * 2) * magnitude) / 2;
+  const magnitude = max > 0 ? 10 ** Math.floor(Math.log10(max)) || max : 1;
+  const rounded = (Math.ceil((max / magnitude) * 2) / 2) * magnitude;
+  const ceiling = Number.isFinite(rounded) ? rounded : max;
   const pointCount = bars.length;
-  const gesture = useMemo(() => {
-    const select = (x: number) => {
-      if (width <= 0) return;
-      const index = Math.max(0, Math.min(pointCount - 1, Math.floor((x / width) * pointCount)));
-      onSelectIndex(index);
-    };
-    // A vertical pan can fail before activation, leaving the tap eligible on release.
-    const tap = Gesture.Tap()
-      .maxDistance(DRAG_SLOP)
-      .enabled(!isEmpty)
-      .runOnJS(true)
-      .onEnd((event, success) => {
-        if (success) select(event.x);
-      });
-    // Let the native recognizer reject vertical swipes before the chart captures scrolling.
-    const pan = Gesture.Pan()
-      .enabled(!isEmpty)
-      .activeOffsetX([-DRAG_SLOP, DRAG_SLOP])
-      .failOffsetY([-DRAG_SLOP, DRAG_SLOP])
-      .runOnJS(true)
-      .onBegin(() => {
-        beforeDrag.set(selection.get());
-      })
-      .onStart((event) => select(event.x))
-      .onUpdate((event) => select(event.x))
-      .onEnd((_event, success) => {
-        if (!success) onSelectIndex(beforeDrag.get());
-      });
-    return Gesture.Race(pan, tap);
-  }, [beforeDrag, isEmpty, onSelectIndex, pointCount, selection, width]);
+  const { fontScale } = useWindowDimensions();
+  const { fontSize } = useResolveClassNames('text-xs');
+  const em = (Number(fontSize) || 13) * fontScale;
+  const showAll =
+    pointCount > 0 &&
+    bars.every(
+      ({ label }) =>
+        (Array.from(label).reduce((size, c) => size + (c.charCodeAt(0) > 255 ? 1 : 0.65), 0) +
+          0.5) *
+          em <=
+        width / pointCount,
+    );
+  const showZero = bars.some((point) => point.value === null);
+  const indexAt = (x: number) =>
+    Math.max(0, Math.min(pointCount - 1, Math.floor((x / width) * pointCount)));
+  const select = (x: number) => {
+    onPreviewIndex?.(undefined);
+    onSelectIndex(indexAt(x));
+  };
+  const gesture = useChartGesture({
+    enabled: !isEmpty && width > 0,
+    onBegin: () => beforeDrag.set(selection.get()),
+    onPreview: (x) => (onPreviewIndex ?? onSelectIndex)(indexAt(x)),
+    onCancel: () => (onPreviewIndex ? onPreviewIndex(undefined) : onSelectIndex(beforeDrag.get())),
+    onSelect: select,
+    onRelease: onPreviewIndex ? select : undefined,
+  });
 
   return (
     <View className="gap-2">
@@ -161,6 +163,9 @@ export function BarChart({
                     {selectedIndex === index ? (
                       <View className="absolute inset-0 border-x border-border-strong bg-secondary" />
                     ) : null}
+                    {point.value === 0 && showZero ? (
+                      <View className={`h-0.5 rounded-full ${barColors[color]}`} />
+                    ) : null}
                     <View
                       className={`overflow-hidden rounded-t-sm ${point.segments?.length ? '' : barColors[color]}`}
                       style={{ height: point.value ? (point.value / (ceiling || 1)) * height : 0 }}
@@ -187,19 +192,37 @@ export function BarChart({
           ))}
         </View>
       </View>
-      <View className="flex-row justify-between gap-2">
-        {[
-          points[0],
-          points.length > 2 ? points[Math.floor(points.length / 2)] : undefined,
-          points.length > 1 ? points.at(-1) : undefined,
-        ].map((point) =>
-          point ? (
-            <Text className="text-muted-foreground text-xs" key={point.key}>
+      {showAll ? (
+        <View className="flex-row" style={{ width }}>
+          {bars.map((point) => (
+            <Text
+              className="flex-1 text-center text-muted-foreground text-xs"
+              key={point.key}
+              numberOfLines={1}
+            >
               {point.label}
             </Text>
-          ) : null,
-        )}
-      </View>
+          ))}
+        </View>
+      ) : (
+        <View className="flex-row justify-between gap-2" style={width ? { width } : undefined}>
+          {[
+            points[0],
+            points.length > 2 ? points[Math.floor(points.length / 2)] : undefined,
+            points.length > 1 ? points.at(-1) : undefined,
+          ].map((point) =>
+            point ? (
+              <Text
+                className="shrink text-muted-foreground text-xs"
+                numberOfLines={1}
+                key={point.key}
+              >
+                {point.label}
+              </Text>
+            ) : null,
+          )}
+        </View>
+      )}
     </View>
   );
 }

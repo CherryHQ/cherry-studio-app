@@ -2190,7 +2190,7 @@ describe('MessageList scroll-controller ownership', () => {
       expect(mockRenderMessage).toHaveBeenNthCalledWith(2, messages[1]);
       expect(mockLatestListProps?.getItemType?.(messages[0])).toBe('user');
       expect(mockLatestListProps?.getItemType?.(messages[1])).toBe('assistant');
-      expect(mockLatestListProps?.keyboardDismissMode).toBe('none');
+      expect(mockLatestListProps?.keyboardDismissMode).toBe('on-drag');
       expect(mockLatestListProps?.keyboardShouldPersistTaps).toBe('always');
       expect(mockLatestListProps?.contentContainerStyle).toEqual({
         paddingBottom: 80,

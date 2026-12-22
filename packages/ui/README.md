@@ -1730,7 +1730,25 @@ for each point. Use `null` for a gap, and optional `segments` for stacked bars i
 order. Colors index the five chart tokens. The caller owns `selectedIndex`, tick formatting and
 accessible descriptions. Multiple charts can share one selection. Taps, horizontal drags and
 accessibility adjustments call `onSelectIndex`. Cancelling a drag restores the previous selection.
-An empty data set or `isEmpty` shows a noninteractive placeholder.
+An empty data set or `isEmpty` shows a noninteractive placeholder. With `onPreviewIndex`,
+scrubbing goes to that callback. Cancellation clears the preview and successful release calls
+`onSelectIndex` once. Use this when the final selection persists or drives other content.
+
+`LineChart` reads one ordered set of keyed points and one to three series on a shared scale.
+Give it stable keys, a display label, and one value per series at each point. A null breaks just
+that series. Supply increasing `at` timestamps for elapsed-time spacing or omit them for categories.
+The host owns the selected key, formatting and units. The plot previews horizontal movement,
+commits on release, and leaves vertical movement to the transcript.
+
+`InteractionCard.Inline` inherits its background and gutters from the message. Its busy state
+indicates unfinished content. The caller decides which controls are ready. Use `AdaptiveGrid`
+for peers or a main view with one supporting detail, and `Accordion` with the inline variant for
+optional details. Only mark a step as connected when the next step follows it.
+
+`Drawing` takes a description and typed shapes in a 320 × 180 viewport. The caller validates
+shapes and resolves bound values. For an existing image, `AttachmentImage` accepts optional
+read-only markers in normalized image coordinates. The host resolves the attachment and opens
+the full image viewer.
 
 Use `Analytics.Trend` with `Analytics.Plot` for synchronized views of the same period.
 The host supplies the selected index, display units and labels for assistive technology.

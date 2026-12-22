@@ -418,3 +418,45 @@ test('preserves prefix and tail schemas when normalizing open tuples and boolean
   expect(sanitize(openDraft07, 'openai-completions').parameters).toEqual(expectedDraft07);
   expect(sanitize(openDraft07, 'google-generative-ai').parameters).toEqual(expectedDraft07);
 });
+
+test('degrades Gemini-incompatible enum and const shapes into descriptions while preserving compatible ones', () => {
+  const tool: Tool = {
+    name: 'inspect',
+    description: '',
+    parameters: {
+      type: 'object',
+      properties: {
+        mode: { type: 'number', const: 'auto' },
+        cursor: { type: 'string', const: null },
+        scope: { type: ['string', 'null'], const: null },
+        filter: { description: 'Filter.', const: { kind: 'all' } },
+        tags: { const: ['a'] },
+        empty: { enum: [] },
+        mixed: { enum: ['a', 1] },
+        status: { type: 'string', enum: ['ready', 'busy'] },
+        optional: { enum: ['a', null] },
+      },
+    },
+  };
+
+  expect(sanitize(tool, 'google-generative-ai').parameters).toEqual({
+    type: 'object',
+    properties: {
+      mode: { type: 'number', description: 'Required value (JSON): "auto".' },
+      cursor: { type: 'string', description: 'Required value (JSON): null.' },
+      scope: { type: 'string', nullable: true, description: 'Required value (JSON): null.' },
+      filter: {
+        type: 'object',
+        properties: {},
+        description: 'Filter. Required value (JSON): {"kind":"all"}.',
+      },
+      tags: { type: 'string', description: 'Required value (JSON): ["a"].' },
+      empty: { type: 'string', description: 'Original enum values (JSON): [].' },
+      mixed: { type: 'string', description: 'Original enum values (JSON): ["a",1].' },
+      status: { type: 'string', enum: ['ready', 'busy'] },
+      optional: { enum: ['a'], nullable: true },
+    },
+  });
+  expect(sanitize(tool, 'openai-completions').parameters).toEqual(tool.parameters);
+  expect(sanitize(tool, 'anthropic-messages').parameters).toEqual(tool.parameters);
+});

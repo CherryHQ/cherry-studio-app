@@ -21,6 +21,7 @@ import { raceAbort } from '@/backend/utils/raceAbort';
 import {
   DEFAULT_DOCUMENT_PARSER_MODE,
   FileAttachmentError,
+  isCloudOcrEngine,
   type DocumentParserMode,
   type FileAttachmentIssue,
   type OcrEngine,
@@ -158,13 +159,13 @@ export function buildFileReadInstructions(
         ? `Office, ODF, RTF, and EPUB use AnyDoc. ${ANYDOC_READ_INSTRUCTIONS}`
         : 'DOCX, PPTX, and XLSX return built-in extracted text. Legacy Office, ODF, RTF, and EPUB are unsupported by this parser.';
   const pdf =
-    documentParserMode !== 'deepseek' && ocrEngine === 'deepseek'
+    documentParserMode !== 'deepseek' && isCloudOcrEngine(ocrEngine)
       ? ' PDF text reads send the file to DeepSeek OCR.'
       : '';
   return `This turn uses the ${documentParserMode} document parser. ${documents}${pdf} Extracted and ordinary text support either start_line and limit (one-based) or offset and max_characters (Unicode code points). Never combine the two groups. Continue with startLine + lineCount for lines or nextOffset for offsets. A line larger than one window is flagged with lineTruncated; continue with offset set to nextOffset. sourceTruncated means the extractor reached its own limit. ${
     acceptsImages
       ? 'PNG, JPEG, WebP and GIF reads return bounded image pixels; omit paging parameters. Code Mode receives image metadata only: use this tool directly, outside Code Mode, to inspect pixels. After history is rebuilt, read the image again if its pixels are no longer available.'
-      : ocrEngine === 'deepseek'
+      : isCloudOcrEngine(ocrEngine)
         ? 'PNG, JPEG, WebP and GIF reads send the image to DeepSeek OCR and return text only, with the same paging parameters. The chat model receives no image pixels.'
         : 'PNG, JPEG, WebP and GIF reads return on-device OCR text from the first frame, with the same paging parameters. The chat model receives no image pixels.'
   }`;

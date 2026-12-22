@@ -1,47 +1,15 @@
 import { Directory, Paths } from 'expo-file-system';
 
-import { DIAGNOSTIC_SCREENSHOT_DIRECTORY } from '@/shared/contracts/diagnostics';
+import {
+  CACHE_ROOT_TEMP_RESOURCES,
+  type CacheRootTempResource,
+  PROFILE_RESET_CACHE_DIRECTORIES,
+  STORAGE_GENERATION_CACHE_DIRECTORIES,
+} from '@/backend/data/storage/storageResources';
 
-// Server and file IDs can recur after restore. WeCom also accepts previous export and download
-// paths as upload sources. Backup workspaces stay under the storage controller's ownership.
-const STORAGE_GENERATION_DIRECTORIES = [
-  'mcp-tool-catalog',
-  'DeepseekFiles',
-  'FileExports',
-  'DocumentExport',
-  'WecomFiles',
-];
-
-/** Disposable content shared by older runtimes; canonical profile data is never removed. */
-const CONTENT_DIRECTORIES = [
-  ...STORAGE_GENERATION_DIRECTORIES,
-  'FilePreviewImages',
-  'FilePreviews',
-  'PdfText',
-  'RemoteAgentAvatars',
-  'RemoteAttachments',
-  'SshTransfers',
-  'SshPreviews',
-  'ImageEdits',
-  'ImageExports',
-  'ModelImages',
-  'TextExports',
-  'DocumentExportStitch',
-  'HtmlConversion',
-  'OfficeJobs',
-  'SkillStaging',
-  'backups',
-  'Diagnostics',
-  DIAGNOSTIC_SCREENSHOT_DIRECTORY,
-  // Expo's temporary picker/manipulation copies can also contain user attachments.
-  'ImagePicker',
-  'DocumentPicker',
-  'ImageManipulator',
-];
-
-const UUID = '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}';
-const TEMPORARY_DIRECTORY = new RegExp(`^(?:backup-schema|deepseek-import)-${UUID}$`);
-const TEMPORARY_FILE = new RegExp(`^(?:mcp-${UUID}|deepseek-(?:asr|speech)-${UUID}\\.wav)$`);
+const PROFILE_RESET_ROOT_ENTRIES: readonly CacheRootTempResource[] = Object.values(
+  CACHE_ROOT_TEMP_RESOURCES,
+).filter((resource) => resource.resetOnProfileChange);
 
 function deleteCacheDirectories(names: readonly string[]): void {
   for (const name of names) {
@@ -52,14 +20,20 @@ function deleteCacheDirectories(names: readonly string[]): void {
 
 /** Run before readers open a restored or rolled-back storage generation. */
 export function resetStorageGenerationCaches(): void {
-  deleteCacheDirectories(STORAGE_GENERATION_DIRECTORIES);
+  deleteCacheDirectories(STORAGE_GENERATION_CACHE_DIRECTORIES);
 }
 
 /** Run before profile stores/readers open, after the previous JS runtime has stopped. */
 export function resetProfileCaches(): void {
-  deleteCacheDirectories(CONTENT_DIRECTORIES);
+  deleteCacheDirectories(PROFILE_RESET_CACHE_DIRECTORIES);
   for (const entry of Paths.cache.list()) {
-    const pattern = entry instanceof Directory ? TEMPORARY_DIRECTORY : TEMPORARY_FILE;
-    if (pattern.test(entry.name)) entry.delete();
+    const entryKind = entry instanceof Directory ? 'directory' : 'file';
+    if (
+      PROFILE_RESET_ROOT_ENTRIES.some(
+        (spec) => spec.kind === entryKind && spec.profileResetPattern.test(entry.name),
+      )
+    ) {
+      entry.delete();
+    }
   }
 }

@@ -8,9 +8,9 @@ describe('toAgentInputParts', () => {
     const pluginReferences = [
       { type: 'plugin' as const, pluginId: 'feishu', label: '飞书', offset: 0 },
     ];
-    expect(toAgentInputParts({ text: '飞书 查找文档', attachments: [] }, pluginReferences)).toEqual(
-      [{ type: 'text', text: '飞书 查找文档', pluginReferences }],
-    );
+    expect(
+      toAgentInputParts({ text: '飞书 查找文档', attachments: [] }, { pluginReferences }),
+    ).toEqual([{ type: 'text', text: '飞书 查找文档', pluginReferences }]);
   });
   test('carries Skill references separately from plain message text', () => {
     const skillReferences = [
@@ -21,7 +21,7 @@ describe('toAgentInputParts', () => {
         offset: 0,
       },
     ];
-    expect(toAgentInputParts({ text: 'notes 整理', attachments: [] }, [], skillReferences)).toEqual(
+    expect(toAgentInputParts({ text: 'notes 整理', attachments: [] }, { skillReferences })).toEqual(
       [{ type: 'text', text: 'notes 整理', skillReferences }],
     );
   });

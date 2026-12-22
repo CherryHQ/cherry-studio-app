@@ -1,4 +1,8 @@
 import {
+  projectTranscriptParts,
+  type AnswerContext,
+} from '@/frontend/components/Message/interactive/text';
+import {
   collectChatExportSources,
   replaceChatCitations,
   type ExportCitationSource,
@@ -33,6 +37,7 @@ export class ConversationExportError extends Error {
 export function conversationToMarkdown(
   snapshot: TranscriptSnapshot,
   labels: ConversationExportLabels,
+  interactive?: AnswerContext,
 ): string {
   const messages = snapshot.messages.filter((message) => message.role !== 'system');
   if (!messages.length) throw new ConversationExportError('empty');
@@ -40,7 +45,11 @@ export function conversationToMarkdown(
     throw new ConversationExportError('unsettled');
   const priorSources = new Map<string, ExportCitationSource>();
   const sections = messages.map((message) => {
-    const parts = message.parts
+    const raw =
+      interactive && message.role === 'assistant'
+        ? projectTranscriptParts(message.parts, message.id, interactive)
+        : message.parts;
+    const parts = raw
       .filter((part) => part.type !== 'tool-summary' && part.type !== 'prepared-file')
       .map((part) =>
         message.role === 'user' && part.type === 'text' && part.quotes?.length

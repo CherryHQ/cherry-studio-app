@@ -68,6 +68,13 @@ jest.mock('react-native-reanimated', () => {
   return {
     __esModule: true,
     default: { View },
+    useAnimatedReaction: <T,>(prepare: () => T, react: (next: T, previous: T | null) => void) => {
+      const { useRef } = jest.requireActual<typeof import('react')>('react');
+      const previous = useRef<T | null>(null);
+      const next = prepare();
+      react(next, previous.current);
+      previous.current = next;
+    },
     useAnimatedStyle: (read: () => object) => read(),
     useSharedValue: (initial: number) => {
       const { useRef } = jest.requireActual<typeof import('react')>('react');

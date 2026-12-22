@@ -14,6 +14,7 @@ import {
   Button,
   OptionPickerBottomSheet,
   Spinner,
+  useToast,
   type MenuItem,
   Glyph,
   MessageActions,
@@ -24,7 +25,12 @@ import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
-import type { MessageListItem } from '@/frontend/components/Message';
+import { useMessageSelectionAction, type MessageListItem } from '@/frontend/components/Message';
+import {
+  answerLabels,
+  hasInteractiveAnswer,
+  projectAnswer,
+} from '@/frontend/components/Message/interactive/text';
 import type { AssistantMessageActionId } from '@/shared/data/types/assistantMessageToolbar';
 import { APP_LANGUAGES, type AppLanguage } from '@/shared/utils/languages';
 
@@ -56,7 +62,9 @@ type AssistantMessageToolbarProps = {
 export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
   message,
 }: AssistantMessageToolbarProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const selection = useMessageSelectionAction();
+  const { toast } = useToast();
   const [languagePicker, setLanguagePicker] = useState<{ messageId: string; open: boolean } | null>(
     null,
   );
@@ -100,14 +108,37 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
   // Turn-scoped, so a row with no turn — synthetic, or not yet reserved — has
   // nothing to delete.
   const turnId = message.turnId;
-  if (!isSettled) {
-    return null;
-  }
+  const sessionId = !message.imageGeneration ? message.agentSessionId : undefined;
+  const canQuote = useMemo(
+    () =>
+      isSettled &&
+      !!sessionId &&
+      !!selection &&
+      message.status === 'success' &&
+      hasInteractiveAnswer(message.data.parts ?? []),
+    [isSettled, sessionId, selection, message.status, message.data.parts],
+  );
+  if (!isSettled) return null;
 
+  const parts = message.data.parts ?? [];
+  // Read after the tap. Dragging a chart or editing a count never needs to
+  // invalidate the toolbar or replace the stored assistant message.
+  const current = () =>
+    sessionId
+      ? projectAnswer(
+          parts,
+          message.id,
+          {
+            sessionId,
+            labels: answerLabels(t, i18n.resolvedLanguage ?? i18n.language),
+          },
+          'plain',
+        )
+      : undefined;
   const copy = (notifySuccess?: true) =>
     void copyAssistantMessage({
       messageId: message.id,
-      text: copyAssistantMessageText(message.data.parts ?? [], message.data.citationSources),
+      text: copyAssistantMessageText(parts, message.data.citationSources, current()?.replacements),
       ...(notifySuccess ? { notifySuccess } : {}),
     });
 
@@ -277,6 +308,18 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
       },
     ];
   });
+  if (canQuote && selection) {
+    menuItems.unshift({
+      id: 'quote-result',
+      group: 'actions',
+      label: t('chat.interactive.quote'),
+      onPress: () => {
+        const text = current()?.quote;
+        if (text) selection.onPress({ messageId: message.id, text });
+        else toast.show({ label: t('chat.interactive.incomplete') });
+      },
+    });
+  }
   if (openToolbarManager) {
     menuItems.push({
       group: 'manage',

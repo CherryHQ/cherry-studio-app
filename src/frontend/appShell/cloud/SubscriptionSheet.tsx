@@ -53,7 +53,7 @@ export type SubscriptionSheetActionProps = Readonly<{
   onWebCheckout?: () => void;
 }>;
 
-type SubscriptionSheetProps = {
+export type SubscriptionSheetProps = {
   onClose: () => void;
   request: SubscriptionSheetRequest | null;
   summary: CloudSubscriptionSummary;
@@ -63,6 +63,86 @@ type SubscriptionSheetProps = {
     | SubscriptionSheetActionProps
     | ((plan: CloudPlanSummary | undefined) => SubscriptionSheetActionProps);
 };
+
+export function usePresentedCheckout(
+  request: SubscriptionSheetRequest | null,
+  actionProps?: SubscriptionSheetActionProps,
+) {
+  const checkout = actionProps?.checkoutPanel;
+  const checkoutScopeKey = actionProps?.checkoutScopeKey;
+  const [checkoutExit, setCheckoutExit] = useState<{
+    request: SubscriptionSheetRequest | null;
+    scopeKey: string | undefined;
+    panel: NonNullable<SubscriptionSheetActionProps['checkoutPanel']>;
+    settled: boolean;
+  }>();
+  const canRetainClosingCheckout = Boolean(
+    checkoutExit &&
+    !checkoutExit.settled &&
+    checkoutExit.request === request &&
+    checkoutExit.scopeKey === checkoutScopeKey &&
+    !actionProps?.requiresSignIn,
+  );
+  if (
+    checkout &&
+    (checkoutExit?.request !== request ||
+      checkoutExit.scopeKey !== checkoutScopeKey ||
+      checkoutExit.panel !== checkout)
+  ) {
+    setCheckoutExit({ request, scopeKey: checkoutScopeKey, panel: checkout, settled: false });
+  } else if (!checkout && checkoutExit && !canRetainClosingCheckout) {
+    setCheckoutExit(undefined);
+  }
+  const presentedCheckout =
+    checkout ?? (canRetainClosingCheckout ? checkoutExit?.panel : undefined);
+  const dismissedCheckoutRef = useRef<NonNullable<
+    SubscriptionSheetActionProps['checkoutPanel']
+  > | null>(null);
+  const dismiss = () => {
+    if (!presentedCheckout || dismissedCheckoutRef.current === presentedCheckout) return;
+    dismissedCheckoutRef.current = presentedCheckout;
+    presentedCheckout.onDismiss();
+  };
+  const onClosed = () => {
+    if (dismissedCheckoutRef.current === presentedCheckout) {
+      dismissedCheckoutRef.current = null;
+    }
+    setCheckoutExit((current) =>
+      current && current.panel === presentedCheckout ? { ...current, settled: true } : current,
+    );
+  };
+  return {
+    isCheckoutPresented: Boolean(presentedCheckout),
+    presentedCheckout,
+    open: Boolean(checkout),
+    dismiss,
+    onClosed,
+  };
+}
+
+export function SubscriptionCheckoutSheet({
+  checkout,
+}: {
+  checkout: ReturnType<typeof usePresentedCheckout>;
+}) {
+  const { t } = useTranslation();
+  const { presentedCheckout, open, dismiss, onClosed } = checkout;
+  if (!presentedCheckout) return null;
+  return (
+    <Order.Sheet
+      closeLabel={t('common.close')}
+      footer={presentedCheckout.footer}
+      onClose={dismiss}
+      onClosed={onClosed}
+      onDismissStart={dismiss}
+      open={open}
+      testID="alipay-checkout-sheet"
+      title={presentedCheckout.title}
+    >
+      {presentedCheckout.body}
+    </Order.Sheet>
+  );
+}
 
 export function SubscriptionSheet({
   onClose,
@@ -119,42 +199,8 @@ export function SubscriptionSheet({
   const storeDescription =
     !isSubscribed && !contextualSubtitle ? actionProps?.storeDescription : undefined;
   const hasAllowance = summary.planAllowanceGroups.length > 0;
-  const checkout = actionProps?.checkoutPanel;
-  const checkoutScopeKey = actionProps?.checkoutScopeKey;
-  const [checkoutExit, setCheckoutExit] = useState<{
-    request: SubscriptionSheetRequest | null;
-    scopeKey: string | undefined;
-    panel: NonNullable<SubscriptionSheetActionProps['checkoutPanel']>;
-    settled: boolean;
-  }>();
-  const canRetainClosingCheckout = Boolean(
-    checkoutExit &&
-    !checkoutExit.settled &&
-    checkoutExit.request === request &&
-    checkoutExit.scopeKey === checkoutScopeKey &&
-    !actionProps?.requiresSignIn,
-  );
-  if (
-    checkout &&
-    (checkoutExit?.request !== request ||
-      checkoutExit.scopeKey !== checkoutScopeKey ||
-      checkoutExit.panel !== checkout)
-  ) {
-    setCheckoutExit({ request, scopeKey: checkoutScopeKey, panel: checkout, settled: false });
-  } else if (!checkout && checkoutExit && !canRetainClosingCheckout) {
-    setCheckoutExit(undefined);
-  }
-  const presentedCheckout =
-    checkout ?? (canRetainClosingCheckout ? checkoutExit?.panel : undefined);
-  const isCheckoutPresented = Boolean(presentedCheckout);
-  const dismissedCheckoutRef = useRef<NonNullable<
-    SubscriptionSheetActionProps['checkoutPanel']
-  > | null>(null);
-  const dismissPresentedCheckout = () => {
-    if (!presentedCheckout || dismissedCheckoutRef.current === presentedCheckout) return;
-    dismissedCheckoutRef.current = presentedCheckout;
-    presentedCheckout.onDismiss();
-  };
+  const checkoutSheet = usePresentedCheckout(request, actionProps);
+  const { isCheckoutPresented } = checkoutSheet;
   const hasModelAllowance = summary.planAllowanceGroups.some((group) =>
     group.models.some((model) => model.allowance !== undefined),
   );
@@ -242,27 +288,7 @@ export function SubscriptionSheet({
           </ContentStack>
         ) : null}
       </Offer>
-      {presentedCheckout ? (
-        <Order.Sheet
-          closeLabel={t('common.close')}
-          footer={presentedCheckout.footer}
-          onClose={dismissPresentedCheckout}
-          onClosed={() => {
-            if (dismissedCheckoutRef.current === presentedCheckout) {
-              dismissedCheckoutRef.current = null;
-            }
-            setCheckoutExit((current) =>
-              current?.panel === presentedCheckout ? { ...current, settled: true } : current,
-            );
-          }}
-          onDismissStart={dismissPresentedCheckout}
-          open={Boolean(checkout)}
-          testID="alipay-checkout-sheet"
-          title={presentedCheckout.title}
-        >
-          {presentedCheckout.body}
-        </Order.Sheet>
-      ) : null}
+      <SubscriptionCheckoutSheet checkout={checkoutSheet} />
     </>
   );
 }

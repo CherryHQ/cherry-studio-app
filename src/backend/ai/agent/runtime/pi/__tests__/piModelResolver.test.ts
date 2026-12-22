@@ -245,6 +245,112 @@ describe('Pi model resolver', () => {
     },
   );
 
+  test('retries with reasoning_effort=none on openai-completions when tools + default reasoning are rejected', async () => {
+    const endpoint = ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS;
+    const modelId = 'gpt-6.3-astra-ssvip';
+    const providerId = 'dmxapi';
+    const [registryModel] = providerRegistryService.resolveModels(providerId, [modelId]);
+    mockGetModelById.mockResolvedValue(
+      makeModel(endpoint, {
+        ...registryModel,
+        modelId,
+        apiModelId: modelId,
+        providerId,
+        id: `${providerId}::${modelId}`,
+        endpointTypes: [endpoint],
+      }),
+    );
+    const requests: Record<string, unknown>[] = [];
+    const { bindPiStream } =
+      jest.requireActual<typeof import('../piApiAdapters')>('../piApiAdapters');
+
+    async function send(toolCount: number) {
+      mockGetProviderById.mockResolvedValue({
+        ...makeProvider(endpoint, 'https://dmxapi.test/v1', providerId),
+        id: providerId,
+      });
+      mockBindPiStream.mockImplementationOnce((adapter, binding) =>
+        bindPiStream(
+          {
+            ...adapter,
+            loadStreamSimple: async () =>
+              streamOpenaiCompletions as Awaited<ReturnType<typeof adapter.loadStreamSimple>>,
+          },
+          {
+            ...binding,
+            fetch: async (_url, init) => {
+              const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+              requests.push(body);
+              const hasTools = Array.isArray(body.tools) && body.tools.length > 0;
+              if (hasTools && body.reasoning_effort !== 'none') {
+                return new Response(
+                  JSON.stringify({
+                    message:
+                      "Function tools with reasoning_effort are not supported for gpt-6.3-astra in /v1/chat/completions. To use function tools, use /v1/responses or set reasoning_effort to 'none'.",
+                    type: 'invalid_request_error',
+                    param: 'reasoning_effort',
+                    code: null,
+                  }),
+                  {
+                    status: 400,
+                    headers: { 'content-type': 'application/json' },
+                  },
+                );
+              }
+              const event = {
+                id: 'fixture',
+                object: 'chat.completion.chunk',
+                created: 1,
+                model: modelId,
+                choices: [{ index: 0, delta: { content: 'OK' }, finish_reason: 'stop' }],
+              };
+              return new Response(`data: ${JSON.stringify(event)}\n\ndata: [DONE]\n\n`, {
+                headers: { 'content-type': 'text/event-stream' },
+              });
+            },
+          },
+        ),
+      );
+      const resolution = await resolver.resolveModel(
+        { modelId, providerId },
+        { reasoningEffort: 'default' },
+        'session-1',
+      );
+      const stream = await resolution.streamFn(
+        resolution.model,
+        normalizeContext({
+          systemPrompt: 'Help.',
+          messages: [{ role: 'user', content: 'Hello', timestamp: 1 }],
+          tools: Array.from({ length: toolCount }, (_, i) => ({
+            name: `tool_${i}`,
+            description: 'Test',
+            parameters: { type: 'object', properties: {} },
+          })),
+        }),
+        {},
+      );
+      return stream.result();
+    }
+
+    const first = await send(8);
+    expect(first).toMatchObject({ stopReason: 'stop', content: [{ type: 'text', text: 'OK' }] });
+    expect(requests[0].reasoning_effort).toBeUndefined();
+    expect(requests[1].reasoning_effort).toBe('none');
+    expect(requests[1].tools).toEqual(requests[0].tools);
+
+    const second = await send(8);
+    expect(second).toMatchObject({ stopReason: 'stop', content: [{ type: 'text', text: 'OK' }] });
+    expect(requests[2].reasoning_effort).toBe('none');
+
+    const withoutTools = await send(0);
+    expect(withoutTools).toMatchObject({
+      stopReason: 'stop',
+      content: [{ type: 'text', text: 'OK' }],
+    });
+    expect(requests[3].reasoning_effort).toBeUndefined();
+    expect(requests).toHaveLength(4);
+  });
+
   test('reads a renamed Responses PDF only at the attached revision', async () => {
     const endpoint = ENDPOINT_TYPE.OPENAI_RESPONSES;
     mockGetProviderById.mockResolvedValue(
@@ -2497,6 +2603,14 @@ describe('Pi model resolver', () => {
       'https://api.poe.com/v1/',
       undefined,
     ],
+    [
+      'zai',
+      ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+      'glm-5-4',
+      'openai-compatible',
+      'https://api.z.ai/api/paas/v4/',
+      'web:zai',
+    ],
   ] as const)(
     'identifies native web services only on the full official %s %s endpoint (%s %s %s)',
     async (id, endpoint, modelId, family, url, failureGroup) => {
@@ -2519,6 +2633,27 @@ describe('Pi model resolver', () => {
       }
     },
   );
+
+  test('resolves seeded zai provider native web search with the zhipu dialect and web:zai failure group', async () => {
+    const endpoint = ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS;
+    mockGetProviderById.mockResolvedValue({
+      ...makeProvider(endpoint, 'https://api.z.ai/api/paas/v4/', 'openai-compatible'),
+      id: 'zai',
+      presetProviderId: 'zhipu',
+    });
+    mockGetModelById.mockResolvedValue(
+      makeModel(endpoint, { apiModelId: 'glm-5-4', modelId: 'glm-5-4' }),
+    );
+
+    expect(
+      await resolver.nativeWebTools?.({ providerId: 'zai', modelId: 'glm-5-4' }, {}),
+    ).toMatchObject({
+      search: true,
+      fetch: false,
+      dialect: 'zhipu',
+      failureGroup: 'web:zai',
+    });
+  });
 
   test.each([
     ['gemini-3-flash-preview', true],

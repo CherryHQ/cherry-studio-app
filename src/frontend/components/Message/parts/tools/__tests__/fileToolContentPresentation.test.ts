@@ -1,3 +1,5 @@
+import { toAgentMessageDisplayParts } from '../../../agentParts';
+import { partitionMessageParts } from '../../partitionMessageParts';
 import { getFileToolContent } from '../fileToolContentPresentation';
 import type { ToolMessagePart } from '../toolPartState';
 
@@ -101,4 +103,45 @@ test('preserves the full completed content beyond the streaming preview budget',
     }),
   );
   expect(content).toMatchObject({ text, truncated: false, isCode: false, isStreaming: false });
+});
+
+test('keeps file content previews for aliased write_file and edit_file tools across projection and partitioning', () => {
+  const projected =
+    toAgentMessageDisplayParts([
+      {
+        id: 'write-alias',
+        type: 'dynamic-tool',
+        toolCallId: 'call-write',
+        toolName: 'write_file_alias',
+        toolRef: { source: 'builtin', capabilityId: 'write_file' },
+        title: 'write_file_alias',
+        state: 'output-available',
+        input: { filename: 'report.md', content: 'Draft' },
+        output: { value: { status: 'created', filename: 'report.md' }, artifacts: [] },
+      },
+      {
+        id: 'edit-alias',
+        type: 'dynamic-tool',
+        toolCallId: 'call-edit',
+        toolName: 'edit_file_alias',
+        toolRef: { source: 'builtin', capabilityId: 'edit_file' },
+        title: 'edit_file_alias',
+        state: 'output-available',
+        input: { old_string: 'old', new_string: 'new' },
+        output: { value: { status: 'edited', filename: 'report.md' }, artifacts: [] },
+      },
+    ]).parts ?? [];
+
+  const processParts = partitionMessageParts(projected).process.map(
+    ({ part }) => part as ToolMessagePart,
+  );
+  expect(processParts).toHaveLength(2);
+  expect(getFileToolContent(processParts[0])).toMatchObject({
+    name: 'report.md',
+    text: 'Draft',
+  });
+  expect(getFileToolContent(processParts[1])).toMatchObject({
+    name: 'report.md',
+    text: 'new',
+  });
 });

@@ -149,6 +149,24 @@ describe('RunJsToolPart', () => {
     ]);
   });
 
+  it('uses the codemode protocol even when toolRef maps capabilityId to run_js', () => {
+    const renderer = render(
+      toolPart({
+        toolName: 'codemode',
+        toolRef: { source: 'builtin', capabilityId: 'run_js' },
+        output: {
+          output: 'Script completed\nOutput:\n99',
+          details: { calls: [] },
+        },
+      }),
+    );
+
+    expect(sections(renderer)).toEqual([
+      ['chat.tool.result', 'Script completed\nOutput:\n99'],
+      ['chat.tool.code', 'return { total: 42 }'],
+    ]);
+  });
+
   it('shows a failed script with its error text and its code', () => {
     const renderer = render(
       toolPart({

@@ -8,7 +8,7 @@ import { chatHref } from '@/frontend/appShell/navigation/chat';
 import { useBackendModule, useMultiplePreferences, useMutation } from '@/frontend/data';
 import { useAgentMutations, useAgentsApi } from '@/frontend/hooks/agent';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
-import { type Agent, CHERRY_AGENT_AVATAR } from '@/shared/data/types/agent';
+import { type Agent, DEFAULT_INITIAL_AGENT_AVATAR } from '@/shared/data/types/agent';
 import { type Model, createUniqueModelId } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
@@ -102,7 +102,7 @@ export function useCompleteOnboarding() {
         if (agent.model !== modelId) agent = await updateAgent(agent.id, { model: modelId });
       } else {
         agent = await createAgent({
-          avatar: CHERRY_AGENT_AVATAR,
+          avatar: DEFAULT_INITIAL_AGENT_AVATAR,
           model: modelId,
           name: t('agent.default.name'),
         });

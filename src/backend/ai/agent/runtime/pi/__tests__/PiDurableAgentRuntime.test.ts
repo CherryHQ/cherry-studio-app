@@ -2926,7 +2926,7 @@ describe('Persistent Agent facade', () => {
       };
       state.dependencies.preflightModel = async () => ({
         contextWindow: model.contextWindow,
-        maxInputTokens: 1024,
+        maxInputTokens: 1536,
         maxOutputTokens: model.maxTokens,
         inputModalities: ['text'],
         supportsTools: true,
@@ -2960,7 +2960,7 @@ describe('Persistent Agent facade', () => {
               {
                 turnId: 'past',
                 messages: [
-                  { role: 'user', parts: [{ type: 'text', text: 'Old context '.repeat(400) }] },
+                  { role: 'user', parts: [{ type: 'text', text: 'Old context '.repeat(600) }] },
                   { role: 'assistant', parts: [{ type: 'text', text: 'Previous answer' }] },
                 ],
               },

@@ -4,9 +4,12 @@ import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
-import { DesktopDispatchApprovalInputSchema } from '@/shared/data/types/desktopDispatchTool';
 
-import { type PendingToolApproval, type ToolApprovalRespondInput } from '../ToolApprovalContent';
+import {
+  parseLocalApprovalPresentation,
+  type PendingToolApproval,
+  type ToolApprovalRespondInput,
+} from '../ToolApprovalContent';
 import { summarizeToolApproval } from './dockPresentation';
 import { DockHeader, DockPreviewStrip } from './InteractionDockContent';
 
@@ -85,9 +88,8 @@ export function LocalApprovalDock({
           ? t('desktopDispatch.approval.confirm')
           : t('chat.tool.approval.continue');
   const denyLabel = t(isSkillApproval ? 'common.cancel' : 'chat.tool.approval.deny');
-  const desktopDispatchInvalid =
-    isDesktopDispatch &&
-    !DesktopDispatchApprovalInputSchema.safeParse(currentApproval.input).success;
+  const presentation = parseLocalApprovalPresentation(currentApproval);
+  const desktopDispatchInvalid = presentation.kind === 'invalidDesktopDispatch';
   const effectiveCanApprove = canApprove && !desktopDispatchInvalid;
   const preview = desktopDispatchInvalid ? undefined : summarizeToolApproval(currentApproval, t);
 

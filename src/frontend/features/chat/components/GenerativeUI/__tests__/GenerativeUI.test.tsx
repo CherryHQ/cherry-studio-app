@@ -1,14 +1,14 @@
 import { Renderer } from '@openuidev/react-lang';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { cardExamples, generativeUI } from '@/shared/data/types/generativeUI';
+import { readProgram } from '@/frontend/components/Message/interactive';
+import { cardComponents, cardDefinitions, cardExamples } from '@/shared/data/types/generativeUI';
 
 import { GenerativeUI } from '..';
 import { ChatContinuationContext } from '../../../context/ChatContinuationContext';
 import { readPluginMentions } from '../../ChatInput/utils/pluginMentions';
 import { readSkillMentions } from '../../ChatInput/utils/skillMentions';
-import { components } from '../library';
-import { readProgram } from '../program';
+import { library } from '../library';
 
 const mockCardRender = jest.fn();
 
@@ -25,11 +25,13 @@ jest.mock('@cherrystudio/ui/components', () => ({
     Trigger: 'Trigger',
     Content: 'Content',
   }),
-  Analytics: { Columns: 'Columns', Value: 'Value' },
+  Drawing: 'Drawing',
+  Analytics: { Columns: 'Columns', Value: 'Value', Table: 'Table' },
   CapacityMeter: { Arc: 'Arc' },
   ProgressBar: 'ProgressBar',
   ValueRow: 'ValueRow',
   Tabs: 'Tabs',
+  PageControls: 'PageControls',
   Stepper: 'Stepper',
   Button: 'Button',
   BarChart: 'BarChart',
@@ -43,22 +45,24 @@ jest.mock('@cherrystudio/ui/components', () => ({
     Compact: 'Compact',
     Heading: 'Heading',
     Description: 'Description',
-    SubsectionTitle: 'Result',
+    SectionTitle: 'Result',
   },
   InteractionCard: {
     Option: 'Option',
     Inline: ({
       children,
+      navigation,
       footer,
       ...props
-    }: React.PropsWithChildren<{ footer?: React.ReactNode }>) => (
+    }: React.PropsWithChildren<{ navigation?: React.ReactNode; footer?: React.ReactNode }>) => (
       <MockCard {...props}>
+        {navigation}
         {children}
         {footer}
       </MockCard>
     ),
   },
-  SelectField: Object.assign(() => null, {
+  SelectField: Object.assign(({ children }: React.PropsWithChildren) => <>{children}</>, {
     Label: 'Label',
     Value: 'Value',
     ValueText: 'ValueText',
@@ -71,6 +75,7 @@ jest.mock('@cherrystudio/ui/components', () => ({
 const mockPreserveReadingPosition = jest.fn();
 jest.mock('@cherrystudio/ui/layout', () => ({
   ContentStack: 'Stack',
+  AdaptiveGrid: 'Grid',
   Inline: 'Inline',
   useMessageListDisclosureToggle: () => mockPreserveReadingPosition,
 }));
@@ -123,12 +128,16 @@ afterEach(() => {
   jest.clearAllMocks();
 });
 
-test('all registered signatures match the shared catalog in positional order', () => {
-  for (const [key, definition] of Object.entries(components)) {
-    expect(definition.name).toBe(key);
-    expect(Object.keys(definition.props.shape)).toEqual(
-      generativeUI[definition.name as keyof typeof generativeUI],
-    );
+test('every native renderer uses the shared positional schema and declared root', () => {
+  expect(library.root).toBe('Card');
+  expect(Object.keys(library.components)).toEqual(Object.keys(cardComponents));
+  for (const { name, props, parameters, required } of cardDefinitions.values()) {
+    const native = library.components[name];
+    expect(native.name).toBe(name);
+    expect(native.props).toBe(props);
+    expect(typeof native.component).toBe('function');
+    expect(parameters.map(({ key }) => key)).toEqual(Object.keys(props.shape));
+    expect(parameters.every(({ optional }, index) => optional === index >= required)).toBe(true);
   }
 });
 
@@ -153,7 +162,7 @@ total = Metric("Current", $days)
 plot = LineChart("Period", ["A","B"], [$days,5])`);
   expect(root.findByType('Result').props.children).toBe(3);
   act(() => root.findByType('Slider').props.onValueChange(7));
-  expect(root.findByType('LineChart').props.points[0].value).toBe(7);
+  expect(root.findByType('LineChart').props.points[0].values[0]).toBe(7);
 });
 
 test('the entire numeric input reaches validation even one digit above the limit', () => {
@@ -256,7 +265,7 @@ test('the trend example derives chart and metrics from the same selected series'
   expect(metrics()).toEqual(['100', '40']);
   act(() => root.findByType('Switch').props.onValueChange(true));
   expect(metrics()).toEqual(['90', '32']);
-  expect(root.findByType('LineChart').props.points[0].value).toBe(15);
+  expect(root.findByType('LineChart').props.points[0].values[0]).toBe(15);
   expect(root.findAllByType('Button')).toHaveLength(0);
 });
 
@@ -264,14 +273,13 @@ test('the comparison example switches metrics locally and restores the selected 
   const { root } = await interactive(cardExamples.comparison);
   const prices = () => root.findAllByType('Value').map((item) => item.props.value);
   expect(prices()).toEqual(['5', '9']);
-  expect(root.findAllByType('Compact').map((item) => item.props.children)).toEqual([
-    'Basic',
-    1,
-    '5 GB',
-    'Plus',
-    3,
-    '20 GB',
-  ]);
+  expect(
+    root
+      .findByType('Table')
+      .props.rows.flatMap((row: { cells: { text: string }[] }) =>
+        row.cells.map((cell) => cell.text),
+      ),
+  ).toEqual(['Basic', '1', '5 GB', 'Plus', '3', '20 GB']);
   act(() => root.findByType('Tabs').props.onValueChange('1'));
   expect(prices()).toEqual(['50', '90']);
   expect(root.findAllByType('Button')).toHaveLength(0);
@@ -502,7 +510,7 @@ function stream(source: string, isStreaming = true) {
   );
 }
 
-test('the native renderer progressively fills a single card and only enables it after validation', () => {
+test('the native renderer preserves early inputs while waiting for complete validation', () => {
   const update = (text: string, streaming = true) =>
     act(() => renderer.update(stream(text, streaming)));
   act(() => {
@@ -524,17 +532,18 @@ test('the native renderer progressively fills a single card and only enables it 
   const choices = intro + 'days = Slider("Days", $days, 1, 10)\n';
   update(choices + 'total = Metric("Total", $days * 1');
   expect(root.findByType('Slider').props.value).toBe(3);
+  act(() => root.findByType('Slider').props.onValueChange(5));
   expect(root.findAllByType('Result')).toHaveLength(0);
   const complete = choices + 'total = Metric("Total", $days * 100)\n';
   update(complete);
-  expect(root.findByType('Result').props.children).toBe(300);
+  expect(root.findByType('Result').props.children).toBe(500);
   expect(root.findAllByType('Button')).toHaveLength(0);
-  expect(runtime.props.onStateUpdate).toBeUndefined();
   expect(root.findAllByType('Body')[0]).toBe(first);
   update(complete, false);
   expect(root.findByType(Renderer)).toBe(runtime);
   expect(root.findAllByType('Body')[0]).toBe(first);
   expect(runtime.props.isStreaming).toBe(false);
+  expect(root.findByType('Result').props.children).toBe(500);
   expect(card().busy).toBe(false);
   expect(root.findAllByType('Button')).toHaveLength(0);
   act(() => root.findByType('Slider').props.onValueChange(6));
@@ -572,7 +581,7 @@ test('a single chunk can introduce bindings, direct references and chart values 
   });
   const { root } = renderer;
   expect(root.findByType('Result').props.children).toBe(4);
-  expect(root.findByType('LineChart').props.points[0].value).toBe(4);
+  expect(root.findByType('LineChart').props.points[0].values[0]).toBe(4);
   act(() => renderer.update(stream(source, false)));
   act(() => root.findByType('Slider').props.onValueChange(8));
   expect(root.findByType('Result').props.children).toBe(8);
@@ -1226,7 +1235,7 @@ test('an unresolved edit resolves through subscribeHistory without replacing hos
   expect(listeners.size).toBe(0);
 });
 
-test('cached validation keeps persisted input state isolated per scope across remounts', () => {
+test('cached validation keeps in-memory input state isolated per scope across remounts', () => {
   const source =
     'root = Card("Share",[Slider("Days",$days,1,9),Metric("Cost",$days*10)])\n$days = 3';
   act(() => {
@@ -1333,9 +1342,144 @@ test('toggling a Select control notifies the message list disclosure hook', () =
       <GenerativeUI scope="select-disclosure" source={source} fallback={<>Original</>} />,
     );
   });
+  expect(renderer.root.findByType('ValueText').props.children).toBe('Low');
   expect(mockPreserveReadingPosition).not.toHaveBeenCalled();
   act(() => renderer.root.findByProps({ accessibilityLabel: 'Tier' }).props.onPress());
   expect(mockPreserveReadingPosition).toHaveBeenCalledTimes(1);
   act(() => renderer.root.findAllByType('Option')[1].props.onPress());
   expect(mockPreserveReadingPosition).toHaveBeenCalledTimes(2);
+  expect(renderer.root.findByType('ValueText').props.children).toBe('High');
+});
+
+test('one selected key drives the plot, amount and explicit follow-up without sending other drafts', async () => {
+  const { root, press } = await interactive(`root = Card("",[plot, fare, note])
+$month = "Apr"
+$note = ""
+months = ["Apr","May","Jun"]
+bus = [0,12,null]
+plot = Trend("Transit",$month,months,["Bus","Train"],[bus,[6,8,9]],{unit:"trips",ask:"Explain fares"})
+fare = Metric("Bus trips",{amount:@At(months,bus,$month),unit:"trips"})
+note = TextField("Draft",$note)`);
+  const chart = () => root.findByType('LineChart').props;
+  expect(chart().selectedIndex).toBe(0);
+  expect(chart().points[0].values).toEqual([0, 6]);
+  act(() => root.findByType('Input').props.onChangeText('private'));
+  act(() => chart().onSelectIndex(2));
+  expect(chart().points[2].values).toEqual([null, 9]);
+  expect(root.findByType('Button').props.disabled).toBe(true);
+  await press('Explain fares');
+  expect(send).not.toHaveBeenCalled();
+  act(() => chart().onSelectIndex(1));
+  expect(root.findByType('Button').props.disabled).toBe(false);
+  expect(root.findByType('Result').props.children).toBe('12\u00a0trips');
+  expect(send).not.toHaveBeenCalled();
+  await press('Explain fares');
+  expect(send).toHaveBeenCalledTimes(1);
+  const message = send.mock.calls[0][0];
+  expect(message).toContain('May');
+  expect(message).toContain('Bus 12');
+  expect(message).toContain('Train 8');
+  expect(message).not.toMatch(/Draft|private|Apr|Jun/);
+});
+
+test('bar previews stay local and a committed key updates the linked record', async () => {
+  const { root } = await interactive(`root = Card("",[plot, detail])
+$week = "B"
+weeks = ["A", "B", "C"]
+costs = [0, 40, null]
+plot = Trend("Weekly spend",$week,weeks,["Total"],[costs],{mode:"bar",currency:"GBP",precision:0})
+detail = Metric("Current",{amount:@At(weeks,costs,$week),currency:"GBP",precision:0})`);
+  const chart = () => root.findByType('BarChart').props;
+  const detail = () => root.findByType('Result').props.children;
+  expect(chart().accessibilityValueText).toContain('£40');
+  act(() => chart().onPreviewIndex(2));
+  expect(chart().accessibilityValueText).toContain('chat.interactive.missing');
+  expect(detail()).toBe('£40');
+  act(() => chart().onPreviewIndex(undefined));
+  expect(chart().selectedIndex).toBe(1);
+  act(() => chart().onSelectIndex(0));
+  expect(detail()).toBe('£0');
+  expect(send).not.toHaveBeenCalled();
+});
+
+test('an indirect text draft or a usage query can never become a selection action', async () => {
+  const { root } = await interactive(`root = Card("",[note,plot,usage])
+$note = "Local"
+note = TextField("Draft",$note)
+$month = "Jan"
+$day = "Today"
+units = $note + "!"
+plot = Trend("Budget",$month,["Jan","Feb"],["Rent"],[[4,5]],{unit:units,ask:"Plan"})
+data = Query("usage",{limit:1},{totals:[1]})
+usage = Trend("Usage",$day,["Yesterday","Today"],["Cost"],[[0,@Sum(data.totals)]],{ask:"Share usage"})`);
+  expect(root.findAllByType('LineChart')).toHaveLength(2);
+  expect(root.findAllByType('Button')).toHaveLength(0);
+  expect(send).not.toHaveBeenCalled();
+});
+
+test('an inspection window preserves absolute keys when paged, selected, and reset', async () => {
+  const values = Array.from({ length: 30 }, (_, i) => i + 1);
+  const keys = values.map((value) => 'Day ' + value);
+  const { root, press } = await interactive(`root = Card("",[plot])
+$day = "Day 15"
+plot = Trend("Guests",$day,${JSON.stringify(keys)},["Visitors"],[${JSON.stringify(values)}])`);
+  const chart = () => root.findByType('LineChart').props;
+  expect(chart().points).toHaveLength(30);
+  await press('chat.interactive.zoom');
+  expect(chart().points).toHaveLength(7);
+  expect(chart().points[chart().selectedIndex].key).toBe('Day 15');
+  act(() => root.findByType('PageControls').props.onNext());
+  act(() => chart().onSelectIndex(0));
+  expect(chart().points[0].key).toBe('Day 19');
+  await press('chat.interactive.fullRange');
+  expect(chart().selectedIndex).toBe(18);
+  expect(chart().points).toHaveLength(30);
+  expect(send).not.toHaveBeenCalled();
+});
+
+test('pages and diagrams navigate locally and a cycle follows one explicit link at a time', async () => {
+  const { root, press } = await interactive(`root = Card("Plan",[pages, done])
+$page = "Start"
+$step = "Check"
+pages = Pages("Page",$page,["Start","Review"],[Text("Welcome"),approval])
+approval = Diagram("Steps",$step,["Check","Fix","Done"],["Read","Adjust","Publish"],[["Check","Fix"],["Fix","Check"],["Check","Done"]])
+done = Button("Continue")`);
+  expect(root.findAllByType('Body').some((node) => node.props.children === 'Welcome')).toBe(true);
+  act(() => root.findByType('PageControls').props.onNext());
+  await press('Fix');
+  expect(root.findAllByType('Body').some((node) => node.props.children === 'Adjust')).toBe(true);
+  await press('Check');
+  await press('Done');
+  expect(root.findAllByType('Body').some((node) => node.props.children === 'Publish')).toBe(true);
+  expect(send).not.toHaveBeenCalled();
+  await press('Continue');
+  expect(send).toHaveBeenCalledWith('Continue');
+});
+
+test('bound drawing commands update locally and invalid coordinates keep their description', async () => {
+  const { root } = await interactive(`root = Card("",[scene,control])
+$x = 12
+scene = Drawing("Shadow length",[["line",0,4,$x,4,"accent"]])
+control = Slider("Distance",$x,1,400)`);
+  expect(root.findByType('Drawing').props.shapes[0][3]).toBe(12);
+  act(() => root.findByType('Slider').props.onValueChange(48));
+  expect(root.findByType('Drawing').props.shapes[0][3]).toBe(48);
+  act(() => root.findByType('Slider').props.onValueChange(340));
+  expect(root.findAllByType('Drawing')).toHaveLength(0);
+  expect(
+    root.findAllByType('Description').some((node) => node.props.children === 'Shadow length'),
+  ).toBe(true);
+  act(() => root.findByType('Slider').props.onValueChange(64));
+  expect(root.findByType('Drawing').props.shapes[0][3]).toBe(64);
+  expect(send).not.toHaveBeenCalled();
+});
+
+test.each([
+  'Trend("Visitors",$x,["Mon","Mon"],["One"],[[2,3]])',
+  'Trend("Visitors",$x,["Mon","Tue"],["One","One"],[[2,3],[1,4]])',
+  'Trend("Visitors",$x,["Mon","Tue"],["One"],[[1]])',
+  'Pages("Days",$x,["Mon","Tue"],[Text("a")])',
+  'Diagram("Order",$x,["Mon","Tue"],["a"])',
+])('rejects ambiguous or mismatched records before rendering %s', (element) => {
+  expect(readProgram('root = Card("",[entry])\n$x = "Mon"\nentry = ' + element)).toBeNull();
 });

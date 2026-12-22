@@ -21,6 +21,7 @@ import {
   FilterNotice,
   FooterValue,
 } from './report';
+import { Table } from './table';
 import { Trend, Plot, Totals, DetailsLink } from './trend';
 
 function Group({ children }: { children: ReactNode }) {
@@ -78,6 +79,7 @@ export const Analytics = {
   RecordFooter,
   RecordRow,
   DisclosureRow,
+  Table,
   Page,
   Controls,
   Content,

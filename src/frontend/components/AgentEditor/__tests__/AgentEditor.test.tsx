@@ -166,21 +166,26 @@ jest.mock('@/frontend/appShell/cloud/useCloudModelActivation', () => ({
   useCloudModelActivation: () => jest.fn(),
 }));
 jest.mock('@/frontend/components/Avatar', () => {
-  const { Pressable } = jest.requireActual('react-native');
+  const { Pressable, View } = jest.requireActual('react-native');
   return {
     AgentAvatar: () => null,
     AgentAvatarPickerSheet: ({
+      onSelectEmoji,
       onSelectPreset,
       open,
     }: {
+      onSelectEmoji: (emoji: string) => void;
       onSelectPreset: (outfit: string, color: string) => void;
       open: boolean;
     }) =>
       open ? (
-        <Pressable
-          testID="pick-cherry-whale-cobalt"
-          onPress={() => onSelectPreset('whale', 'cobalt')}
-        />
+        <View>
+          <Pressable
+            testID="pick-cherry-whale-cobalt"
+            onPress={() => onSelectPreset('whale', 'cobalt')}
+          />
+          <Pressable testID="pick-emoji-rocket" onPress={() => onSelectEmoji('🚀')} />
+        </View>
       ) : null,
     AvatarImagePicker: () => null,
   };
@@ -638,5 +643,12 @@ describe('default workspace folder', () => {
       preset: 'whale',
       color: 'cobalt',
     });
+  });
+
+  test('saves a selected emoji avatar through setAgentAvatar while editing', async () => {
+    renderEditor();
+    act(() => pressable('agent-editor-avatar-button').props.onPress());
+    await act(async () => pressable('pick-emoji-rocket').props.onPress());
+    expect(mockSetAgentAvatar).toHaveBeenCalledWith('agent-1', { emoji: '🚀' });
   });
 });
