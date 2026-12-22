@@ -6,7 +6,6 @@ import {
   Section,
   Spinner,
   StorageBreakdownBar,
-  type StorageBreakdownSegment,
   type StorageBreakdownTone,
   Typography,
   useAlert,
@@ -14,7 +13,7 @@ import {
 } from '@cherrystudio/ui/components';
 import { triggerHaptic } from '@cherrystudio/ui/haptics';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -48,6 +47,15 @@ const CATEGORY_LABEL_KEYS = {
   tempCache: 'settings.data.localStorage.category.tempCache',
 } as const;
 
+const CATEGORY_TEST_IDS: Record<StorageCategoryId, string> = {
+  conversations: 'settings-data-category-conversations',
+  files: 'settings-data-category-files',
+  voiceModels: 'settings-data-category-voice-models',
+  miniApps: 'settings-data-category-mini-apps',
+  browserData: 'settings-data-category-browser-data',
+  tempCache: 'settings-data-category-temp-cache',
+};
+
 function CategorySwatch({ id }: { id: StorageCategoryId }) {
   return (
     <Badge.Slot>
@@ -72,7 +80,6 @@ export function LocalStorageSection({
   onClearingChange: (clearing: boolean) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const router = useRouter();
   const { alert } = useAlert();
   const { toast } = useToast();
   const storage = useBackendModule('storage');
@@ -96,7 +103,7 @@ export function LocalStorageSection({
     refetchOnWindowFocus: false,
   });
 
-  // Refresh sizes whenever the user returns from Trash, File Library, or Voice settings.
+  // Refresh sizes whenever the Data settings screen regains focus.
   useFocusEffect(
     useCallback(() => {
       void queryClient.invalidateQueries({ queryKey: LOCAL_STORAGE_BREAKDOWN_KEY });
@@ -122,7 +129,7 @@ export function LocalStorageSection({
   const bytesFor = (id: StorageCategoryId) => byCategory.get(id)?.bytes ?? 0;
 
   const formattedTotal = formatBytes(breakdown?.totalBytes ?? 0);
-  const segments: StorageBreakdownSegment[] = STORAGE_CATEGORY_IDS.map((id) => {
+  const segments = STORAGE_CATEGORY_IDS.map((id) => {
     const bytes = bytesFor(id);
     const label = t(CATEGORY_LABEL_KEYS[id]);
     const formattedValue = formatBytes(bytes);
@@ -135,9 +142,13 @@ export function LocalStorageSection({
       accessibilityLabel: `${label}: ${formattedValue}`,
     };
   });
+  const visibleCategories = segments.filter(
+    (segment) =>
+      (segment.id !== 'miniApps' && segment.id !== 'browserData') ||
+      byCategory.get(segment.id)?.available,
+  );
 
   const tempCacheBytes = bytesFor('tempCache');
-  const sectionBusy = disabled || clearingCache;
 
   const handleClearCache = async () => {
     setClearingCache(true);
@@ -202,11 +213,7 @@ export function LocalStorageSection({
   };
 
   return (
-    <Section
-      footer={t('settings.data.localStorage.footer')}
-      testID="settings-data-local-storage"
-      title={t('settings.data.localStorage.title')}
-    >
+    <Section testID="settings-data-local-storage" title={t('settings.data.localStorage.title')}>
       <Section.Item density="comfortable" testID="settings-data-storage-summary">
         <StorageBreakdownBar
           accessibilityLabel={t('settings.data.localStorage.summaryAccessibility', {
@@ -223,72 +230,20 @@ export function LocalStorageSection({
         />
       </Section.Item>
 
-      <Section.Item
-        description={t('settings.data.localStorage.category.conversationsDescription')}
-        disabled={sectionBusy}
-        label={t('settings.data.localStorage.category.conversations')}
-        leading={<CategorySwatch id="conversations" />}
-        onPress={() => router.push('/settings/trash')}
-        showChevron
-        testID="settings-data-category-conversations"
-        trailing={<CategorySize value={formatBytes(bytesFor('conversations'))} />}
-      />
-
-      <Section.Item
-        description={t('settings.data.localStorage.category.filesDescription')}
-        disabled={sectionBusy}
-        label={t('settings.data.localStorage.category.files')}
-        leading={<CategorySwatch id="files" />}
-        onPress={() => router.push('/library')}
-        showChevron
-        testID="settings-data-category-files"
-        trailing={<CategorySize value={formatBytes(bytesFor('files'))} />}
-      />
-
-      <Section.Item
-        description={t('settings.data.localStorage.category.voiceModelsDescription')}
-        disabled={sectionBusy}
-        label={t('settings.data.localStorage.category.voiceModels')}
-        leading={<CategorySwatch id="voiceModels" />}
-        onPress={() => router.push('/settings/voice')}
-        showChevron
-        testID="settings-data-category-voice-models"
-        trailing={<CategorySize value={formatBytes(bytesFor('voiceModels'))} />}
-      />
-
-      {byCategory.get('miniApps')?.available && (
+      {visibleCategories.map((category) => (
         <Section.Item
-          accessibilityValue={{ text: formatBytes(bytesFor('miniApps')) }}
-          description={t('settings.data.localStorage.category.miniAppsDescription')}
-          label={t('settings.data.localStorage.category.miniApps')}
-          leading={<CategorySwatch id="miniApps" />}
-          testID="settings-data-category-mini-apps"
-          trailing={<CategorySize value={formatBytes(bytesFor('miniApps'))} />}
+          accessibilityLabel={category.label}
+          accessibilityValue={{ text: category.formattedValue }}
+          key={category.id}
+          label={<Typography.Body numberOfLines={1}>{category.label}</Typography.Body>}
+          leading={<CategorySwatch id={category.id} />}
+          testID={CATEGORY_TEST_IDS[category.id]}
+          trailing={<CategorySize value={category.formattedValue} />}
         />
-      )}
-
-      {byCategory.get('browserData')?.available && (
-        <Section.Item
-          accessibilityValue={{ text: formatBytes(bytesFor('browserData')) }}
-          description={t('settings.data.localStorage.category.browserDataDescription')}
-          label={t('settings.data.localStorage.category.browserData')}
-          leading={<CategorySwatch id="browserData" />}
-          testID="settings-data-category-browser-data"
-          trailing={<CategorySize value={formatBytes(bytesFor('browserData'))} />}
-        />
-      )}
+      ))}
 
       <Section.Item
-        accessibilityValue={{ text: formatBytes(tempCacheBytes) }}
-        description={t('settings.data.localStorage.category.tempCacheDescription')}
-        label={t('settings.data.localStorage.category.tempCache')}
-        leading={<CategorySwatch id="tempCache" />}
-        testID="settings-data-category-temp-cache"
-        trailing={<CategorySize value={formatBytes(tempCacheBytes)} />}
-      />
-
-      <Section.Item
-        disabled={sectionBusy || isLoading || tempCacheBytes <= 0}
+        disabled={disabled || clearingCache || isLoading || tempCacheBytes <= 0}
         label={t('settings.data.localStorage.clearCache')}
         leading={
           <Badge.Slot>
