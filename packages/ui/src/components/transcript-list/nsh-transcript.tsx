@@ -74,7 +74,12 @@ export function NshTranscript<T extends TranscriptItem>({
   onFailure,
 }: Props<T>) {
   const liveTailRef = useRef<MessageListLiveTailHandle>(null);
-  const [atBottom, setAtBottom] = useState(!initialMessageId);
+  // List cells can use a stable branch key while scroll memory tracks the selected message ID.
+  const [initialKey] = useState(() => {
+    const message = initialMessageId && messages.find((item) => item.id === initialMessageId);
+    return message ? keyExtractor(message) : undefined;
+  });
+  const [atBottom, setAtBottom] = useState(!initialKey);
   const byKey = useMemo(
     () => new Map(messages.map((message) => [keyExtractor(message), message])),
     [messages, keyExtractor],
@@ -106,8 +111,22 @@ export function NshTranscript<T extends TranscriptItem>({
     };
   }, [channel]);
   useLayoutEffect(() => {
-    channel.offer({ order, initialMessageId, initialOffset, enteringMessageId });
-  }, [channel, enteringMessageId, initialMessageId, initialOffset, order]);
+    channel.offer({
+      order,
+      insets: { top: contentTopInset, bottom: contentBottomInset },
+      initialMessageId: initialKey,
+      initialOffset,
+      enteringMessageId,
+    });
+  }, [
+    channel,
+    enteringMessageId,
+    initialKey,
+    initialOffset,
+    order,
+    contentBottomInset,
+    contentTopInset,
+  ]);
 
   const [mountedIds, setMountedIds] = useState<string[]>([]);
   const receive = useCommittedCallback(({ nativeEvent }: { nativeEvent: { data: string } }) => {
@@ -129,7 +148,7 @@ export function NshTranscript<T extends TranscriptItem>({
           setAtBottom(!event.id);
           liveTailRef.current?.setInView(undefined, event.tailVisible);
           scrollProgress.set(event.progress);
-          onPosition(event.id || undefined, event.offset);
+          onPosition(byKey.get(event.id)?.id, event.offset);
         }
         break;
     }
@@ -151,10 +170,7 @@ export function NshTranscript<T extends TranscriptItem>({
   }, [active, channel, fail, packet]);
 
   return (
-    <View
-      className="min-h-0 flex-1"
-      style={{ paddingTop: contentTopInset, paddingBottom: contentBottomInset }}
-    >
+    <View className="min-h-0 flex-1">
       <MessageListLiveTailProvider ref={liveTailRef}>
         {NativeTranscript && packet ? (
           <NativeTranscript

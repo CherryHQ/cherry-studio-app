@@ -72,12 +72,9 @@ function Reader({
           <MessageListRow message={message} extraData={extraData} renderMessage={renderMessage} />
         )}
         initialMessageId={anchor?.key}
-        initialOffset={anchor ? Math.max(0, anchor.offset + props.contentTopInset) : undefined}
+        initialOffset={anchor?.offset}
         onPosition={(id, offset) =>
-          messageListMemory.write(
-            dataKey,
-            id ? { key: id, offset: offset - props.contentTopInset } : null,
-          )
+          messageListMemory.write(dataKey, id ? { key: id, offset } : null)
         }
         scrollToBottom={t('chat.message.scrollToBottom')}
       />

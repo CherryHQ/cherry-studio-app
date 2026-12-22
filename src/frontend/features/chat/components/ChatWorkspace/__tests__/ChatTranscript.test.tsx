@@ -172,8 +172,8 @@ describe('ChatTranscript', () => {
     act(() => renderer!.update(enabledTranscript({ onLoadOlder: load })));
     expect(reader().initialMessageId).toBe('u1');
     expect(reader().messages[0]).toMatchObject({ id: 'u1', data: { parts: [{ text: 'Hello' }] } });
-    expect(reader().initialOffset).toBe(94);
-    reader().onPosition('u1', 134);
+    expect(reader().initialOffset).toBe(10);
+    reader().onPosition('u1', 50);
     expect(messageListMemory.write).toHaveBeenCalledWith('s1', { key: 'u1', offset: 50 });
     reader().onPosition();
     expect(messageListMemory.write).toHaveBeenLastCalledWith('s1', null);

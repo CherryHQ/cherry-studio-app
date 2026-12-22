@@ -27,12 +27,17 @@ export function createTranscriptChannel(publish: (packet: string) => void) {
       previous?.length === current.length && previous.every((id, index) => id === current[index])
         ? undefined
         : current;
+    const insets =
+      sent?.insets?.top === latest.insets?.top && sent?.insets?.bottom === latest.insets?.bottom
+        ? undefined
+        : latest.insets;
     const initialMessageId = sent ? undefined : latest.initialMessageId;
     const initialOffset = initialMessageId ? latest.initialOffset : undefined;
     sent = latest;
-    if (!order && !followEnd && !jump) return;
+    if (!order && !insets && !followEnd && !jump) return;
     const patch = {
       order,
+      insets,
       initialMessageId,
       initialOffset,
       followEnd: followEnd && !jump ? (true as const) : undefined,

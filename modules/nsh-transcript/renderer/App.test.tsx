@@ -131,3 +131,14 @@ test('follows a growing answer, then leaves an earlier position alone', async ()
   await patch(app, { sequence: 2, followEnd: true });
   expect(bottom() <= 450).toBe(true);
 });
+
+test('uses the standard top gutter and reserves only the requested space below the last row', async () => {
+  const app = await reader('q', 'a');
+  await app.setViewport(390, 600);
+  await patch(app, { sequence: 2, insets: { top: 80, bottom: 16 } });
+  expect(app.layout('id:nsh-message-q')?.y).toBe(92);
+  await app.nativeEvent('id:nsh-message-a', 'sizeChange', { messageId: 'a', height: 730 });
+  await patch(app, { sequence: 3, followEnd: true });
+  const last = app.layout('id:nsh-message-a')!;
+  expect(last.y + last.height).toBe(584);
+});

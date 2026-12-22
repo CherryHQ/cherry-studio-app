@@ -1,6 +1,7 @@
 /** The embedded list only sees row keys and viewport commands. */
 export type TranscriptSnapshot = Readonly<{
   order: readonly string[];
+  insets?: { top: number; bottom: number };
   initialMessageId?: string;
   initialOffset?: number;
   enteringMessageId?: string;
@@ -8,6 +9,7 @@ export type TranscriptSnapshot = Readonly<{
 
 export type TranscriptPacket = {
   sequence: number;
+  insets?: TranscriptSnapshot['insets'];
   order?: readonly string[];
   initialMessageId?: string;
   initialOffset?: number;

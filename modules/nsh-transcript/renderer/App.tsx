@@ -14,6 +14,7 @@ import {
   getMessageListScrollProgress,
   isMessageListLiveTailInView,
   isScrollToBottomButtonHidden,
+  MESSAGE_LIST_TOP_PADDING,
   SCROLL_TO_BOTTOM_VISIBILITY_THRESHOLD,
 } from '../../../packages/ui/src/components/transcript-list/list-metrics';
 import type { TranscriptEvent, TranscriptPacket } from '../protocol';
@@ -52,6 +53,7 @@ function MessageCell(props: { cell: Cell; bind: (id: string) => () => void }) {
 function App() {
   const initial: TranscriptPacket = JSON.parse(String(host.params.initial));
   if (!initial.order) throw new Error('Missing initial transcript');
+  const insets = signal({ top: 0, bottom: 0 });
   const cells = signal<Cell[]>([]);
   let byId = new Map<string, Cell>();
   let sequence = 0;
@@ -113,7 +115,7 @@ function App() {
     const index = scrollTo ? cells().findIndex((cell) => cell.id === scrollTo) : -1;
     if (scrollTo && list && index >= 0) {
       reading = true;
-      list.scrollToIndex({ index, animated: false });
+      list.scrollToIndex({ index, viewOffset: insets().top, animated: false });
       // Confirm a jump only after the native list has reported the target. Otherwise Cherry
       // resolves an exact history window using the normal conversation navigator.
       requestAnimationFrame(async () => {
@@ -130,6 +132,7 @@ function App() {
   function apply(packet: TranscriptPacket) {
     if (packet.sequence === sequence) return;
     if (packet.sequence !== sequence + 1) throw new Error('Out-of-order transcript');
+    if (packet.insets) insets.set(packet.insets);
     if (packet.order) {
       // Keep the measurement with the logical row across a prepend or a recycled slot.
       const ordered = packet.order.map(
@@ -158,7 +161,10 @@ function App() {
         initialScrollAtEnd={start < 0}
         initialScrollIndex={start >= 0 ? start : undefined}
         class="flex-1"
-        contentClass="py-3"
+        contentStyle={{
+          paddingTop: insets().top + MESSAGE_LIST_TOP_PADDING,
+          paddingBottom: insets().bottom,
+        }}
         estimatedItemSize={ESTIMATED_ROW_HEIGHT}
         keyboardDismissMode="on-drag"
         maintainVisibleContentPosition={{
@@ -199,7 +205,13 @@ function App() {
           const height = event.contentSize.height;
           const viewport = event.size.height;
           const away = !isScrollToBottomButtonHidden(offset, height, viewport);
-          const inView = isMessageListLiveTailInView(offset, height, viewport, 0, tailVisible);
+          const inView = isMessageListLiveTailInView(
+            offset,
+            height,
+            viewport,
+            insets().bottom,
+            tailVisible,
+          );
           const changed = reading !== away || tailVisible !== inView;
           reading = away;
           tailVisible = inView;

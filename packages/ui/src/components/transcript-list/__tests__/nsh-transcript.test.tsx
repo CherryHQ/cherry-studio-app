@@ -39,6 +39,7 @@ function show(
     <NshTranscript
       ref={ref}
       messages={messages}
+      initialMessageId={messages[0]?.branchKey ? messages[0].id : undefined}
       keyExtractor={(item) => item.branchKey ?? item.id}
       renderRow={(item) => item.text}
       scrollToBottom="Latest"
@@ -90,7 +91,7 @@ const button = () => renderer!.root.findByType('ScrollButton' as never).props;
 
 test('sends keys only and keeps streaming, standard menus and card state in the same React row', () => {
   show(question, answer('First'));
-  expect(packet()).toEqual({ sequence: 1, order: ['q', 'a'] });
+  expect(packet()).toEqual({ sequence: 1, order: ['q', 'a'], insets: { top: 80, bottom: 16 } });
   expect(children()).toHaveLength(0);
   emit({ kind: 'mounted', ids: ['a', 'unknown', 'a'] });
   const original = children()[0];
@@ -98,7 +99,7 @@ test('sends keys only and keeps streaming, standard menus and card state in the 
   expect(original.props.children.props.children).toBe('First');
   emit({ kind: 'applied', sequence: 1 });
   show(question, answer('First part done'));
-  expect(packet()).toEqual({ sequence: 1, order: ['q', 'a'] });
+  expect(packet()).toEqual({ sequence: 1, order: ['q', 'a'], insets: { top: 80, bottom: 16 } });
   expect(children()[0]).toBe(original);
   expect(original.props.children.props.children).toBe('First part done');
   emit({ kind: 'mounted', ids: ['a', 2] });
@@ -135,12 +136,15 @@ test('ignores removed IDs, reports the live position and uses the existing retur
 
 test('uses the same stable branch key for the row, its current answer and a jump', async () => {
   show({ ...answer('First'), branchKey: 'group' });
+  expect(packet().initialMessageId).toBe('group');
   emit({ kind: 'mounted', ids: ['group'] });
   const original = children()[0];
   emit({ kind: 'applied', sequence: 1 });
   show({ ...answer('Second'), id: 'b', branchKey: 'group' });
   expect(children()[0]).toBe(original);
   expect(original.props.children.props.children).toBe('Second');
+  emit({ kind: 'position', id: 'group', offset: 28, progress: 0.3, tailVisible: true });
+  expect(onPosition).toHaveBeenCalledWith('b', 28);
   expect(await ref.current!.scrollToMessage('a')).toBe(false);
   let jump!: Promise<boolean>;
   act(() => {
@@ -181,7 +185,7 @@ test('settles jumps when a chat unmounts and ignores late events from its native
   expect(await jump).toBe(false);
   expect(await handle.scrollToMessage('q')).toBe(false);
   act(() => {
-    onTranscript(event({ kind: 'position', id: 'q', progress: 0, offset: 0 }));
+    onTranscript(event({ kind: 'position', id: 'q', progress: 0, offset: 0, tailVisible: false }));
     fail();
   });
   expect(onPosition).not.toHaveBeenCalled();
