@@ -41,9 +41,28 @@ export type {
 } from './avatar';
 export { BackgroundPressArea, BackgroundPressExclusion } from './background-press';
 export type { BackgroundPressAreaProps } from './background-press';
-export { BarChart, type BarChartPoint, type BarChartProps } from './bar-chart';
+export {
+  AreaChart,
+  BarChart,
+  ChartFrame,
+  DonutChart,
+  LineChart,
+  RankingBarChart,
+  SparklineChart,
+  type AreaChartPoint,
+  type AreaChartProps,
+  type BarChartPoint,
+  type BarChartProps,
+  type ChartFrameProps,
+  type DonutChartItem,
+  type DonutChartProps,
+  type LineChartProps,
+  type LineSample,
+  type RankingBarChartItem,
+  type RankingBarChartProps,
+  type SparklineChartProps,
+} from '../charts';
 export { Drawing, type DrawingProps } from './drawing';
-export { LineChart, type LineChartProps } from './line-chart';
 export { BottomSheet, BottomSheetBoundsProvider, BottomSheetProvider } from './bottom-sheet';
 export type {
   BottomSheetBackAction,

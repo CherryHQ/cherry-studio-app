@@ -1734,20 +1734,26 @@ the reference amount. `ProgressTrack` can show an accessible download or a decor
 comparison next to its text equivalent. `Section separators={false}` groups rows cleanly when card rows
 need no hairline dividers.
 
-`BarChart` displays nonnegative values on a zero baseline. Provide a stable key, label and value
-for each point. Use `null` for a gap, and optional `segments` for stacked bars in top-to-bottom
-order. Colors index the five chart tokens. The caller owns `selectedIndex`, tick formatting and
-accessible descriptions. Multiple charts can share one selection. Taps, horizontal drags and
-accessibility adjustments call `onSelectIndex`. Cancelling a drag restores the previous selection.
-An empty data set or `isEmpty` shows a noninteractive placeholder. With `onPreviewIndex`,
-scrubbing goes to that callback. Cancellation clears the preview and successful release calls
-`onSelectIndex` once. Use this when the final selection persists or drives other content.
+All data-visualization charts live under `packages/ui/src/charts/` and export from
+`@cherrystudio/ui/charts` (also re-exported from `@cherrystudio/ui/components`). Every chart in this
+module is **strictly pure display** — zero gestures, zero animations, direct key-point value labels,
+consistent left Y-axis when shown, and clean empty/edge states.
 
-`LineChart` reads one ordered set of keyed points and one to three series on a shared scale.
-Give it stable keys, a display label, and one value per series at each point. A null breaks just
-that series. Supply increasing `at` timestamps for elapsed-time spacing or omit them for categories.
-The host owns the selected key, formatting and units. The plot previews horizontal movement,
-commits on release, and leaves vertical movement to the transcript.
+- `ChartFrame`: lightweight conclusion-first header wrapper (`title`, `value`, `subtitle`, `legend`).
+- `BarChart`: single, signed zero-baseline, and stacked `segments` vertical bars capped at `24pt`
+  width with peak emphasis and direct value labels (omits redundant Y-axis when values are shown).
+- `LineChart`: one to three series on a shared scale with solid/dashed/dotted strokes, gap breaking
+  at `null`, and global key-point value labels across all series.
+- `AreaChart`: single-series area chart with a 20%→0% vertical gradient fade to zero, gap breaking,
+  and key-point value labels.
+- `DonutChart`: 144pt donut with center total, clockwise proportional arcs, chromatic categorical
+  palette, legend reflow, and read-only `ValueRow` fallback for zero/negative/missing values.
+- `RankingBarChart`: read-only horizontal bars scaled to the largest positive value, with exact
+  right-aligned tabular amounts.
+- `SparklineChart`: inline trend line beside start and end values, centered flat for constant
+  series, stacking below values at large font sizes.
+
+Progress rings used by loading/import screens remain in `components/ring-chart` as `RingChart`.
 
 `InteractionCard.Inline` inherits its background and gutters from the message. Its busy state
 indicates unfinished content. The caller decides which controls are ready. Use `AdaptiveGrid`
