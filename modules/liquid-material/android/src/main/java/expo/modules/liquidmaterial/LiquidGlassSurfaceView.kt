@@ -57,6 +57,7 @@ class LiquidGlassSurfaceView(
   private var effectsDirty = true
 
   private var lastRecordedGen = -1L
+  private var isWaitingForBackdrop = false
   private var lastDx = Float.NaN
   private var lastDy = Float.NaN
   private var lastW = -1
@@ -216,6 +217,7 @@ class LiquidGlassSurfaceView(
 
   private fun invalidateSampleCache() {
     lastRecordedGen = -1L
+    isWaitingForBackdrop = false
   }
 
   private fun computeSampleScale(w: Int, h: Int): Float {
@@ -303,7 +305,8 @@ class LiquidGlassSurfaceView(
 
   override fun isConsumerVisibleOnScreen(): Boolean {
     if (!effectEnabled || !isAttachedToWindow || !isShown || width <= 0 || height <= 0) return false
-    if (!LiquidBackdropRegistry.hasVisibleAlpha(this)) return false
+    // Only a surface that actually requested its first frame can bypass alpha culling.
+    if (!isWaitingForBackdrop && !LiquidBackdropRegistry.hasVisibleAlpha(this)) return false
     return getGlobalVisibleRect(visibleRect) && !visibleRect.isEmpty
   }
 
@@ -353,6 +356,13 @@ class LiquidGlassSurfaceView(
 
   override fun onBackdropContentDirty() {
     if (isConsumerVisibleOnScreen()) {
+      if (
+        isWaitingForBackdrop &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        hostRef?.contentNode?.hasDisplayList() == true
+      ) {
+        isWaitingForBackdrop = false
+      }
       invalidate()
     }
   }
@@ -363,18 +373,23 @@ class LiquidGlassSurfaceView(
   }
 
   private fun drawGlassBackdrop(canvas: Canvas) {
-    if (!isConsumerVisibleOnScreen()) return
+    // Visibility gates updates, not the contents of a display list being recorded.
+    // An ancestor's opacity can change without another dispatchDraw on this view.
+    if (!effectEnabled || width <= 0 || height <= 0) return
 
     val host = hostRef ?: return
-    if (host.isRecordingBackdrop) return
+    if (!host.hostEnabled || host.isRecordingBackdrop) return
     val sourceNode = host.contentNode ?: return
-    if (
-      Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-      !canvas.isHardwareAccelerated ||
-      !sourceNode.hasDisplayList()
-    ) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !canvas.isHardwareAccelerated) return
+    if (!sourceNode.hasDisplayList()) {
+      // A separate menu window can draw before its host has seen a laid-out consumer.
+      if (!isWaitingForBackdrop) {
+        isWaitingForBackdrop = true
+        host.postInvalidateOnAnimation()
+      }
       return
     }
+    isWaitingForBackdrop = false
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && LiquidMaterialShaders.isAgslSupported) {
       if (drawAgslGlass(canvas, host, sourceNode)) {

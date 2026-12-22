@@ -146,7 +146,9 @@ function ProgressiveBlurTarget({
   const scopedBackdropId = useLiquidScopeBackdropId();
   return (
     <ProgressiveBlurTargetFrame {...props} backdropId={backdropIdProp ?? scopedBackdropId}>
-      <LiquidBackdropTargetBoundary>{children}</LiquidBackdropTargetBoundary>
+      <LiquidBackdropTargetBoundary backdropId={backdropIdProp}>
+        {children}
+      </LiquidBackdropTargetBoundary>
     </ProgressiveBlurTargetFrame>
   );
 }
