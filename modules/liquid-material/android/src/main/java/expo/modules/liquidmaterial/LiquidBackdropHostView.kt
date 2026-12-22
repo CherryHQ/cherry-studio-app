@@ -51,6 +51,15 @@ internal object LiquidBackdropRegistry {
   }
 
   private fun pruneAndResolveActiveHost(): LiquidBackdropHostView? {
+    val explicitRoot = hosts[ACTIVE_BACKDROP_ID]?.get()
+    if (explicitRoot != null && explicitRoot.hostEnabled && explicitRoot.isActuallyVisibleOnScreen()) {
+      if (cachedActiveHost?.get() !== explicitRoot) {
+        cachedActiveHost = WeakReference(explicitRoot)
+      }
+      cachedActiveAtMs = SystemClock.uptimeMillis()
+      return explicitRoot
+    }
+
     var active: LiquidBackdropHostView? = null
     var i = hostStack.lastIndex
     while (i >= 0) {
@@ -83,7 +92,9 @@ internal object LiquidBackdropRegistry {
   fun registerHost(id: String, host: LiquidBackdropHostView) {
     hosts[id] = WeakReference(host)
     hostStack.removeAll { it.get() == null || it.get() === host }
-    hostStack.add(WeakReference(host))
+    if (id != ACTIVE_BACKDROP_ID) {
+      hostStack.add(WeakReference(host))
+    }
     cachedActiveAtMs = 0L
     forEachConsumer(id) { it.onBackdropHostChanged(host) }
     refreshActiveConsumers()
@@ -449,6 +460,14 @@ class LiquidBackdropHostView(
 
   internal fun onConsumerCountChanged() {
     updateScrollObserver()
+    val id = registeredId
+    if (
+      id != null &&
+      !LiquidBackdropRegistry.hasConsumersForHost(id, this) &&
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    ) {
+      contentNode?.discardDisplayList()
+    }
     contentDirty = true
     invalidate()
   }
