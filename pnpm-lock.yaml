@@ -167,7 +167,7 @@ patchedDependencies:
   react-native-drawer-layout@4.2.12: c5c3c4b94e6abe35af72f38da1693cef3afcf072d557826764c3300bbb36173b
   react-native-enriched-markdown@1.2.0: c097b00d855ffd77de129bc8a533c44154335d342b60c0136fa9112c283623b7
   react-native-gesture-handler@3.3.0: a996e0318e1a0767b6330c4825ad26356c28bad74b249dd11d949ae068bd6983
-  react-native-keyboard-controller@1.23.1: fcefd856c7edcf8595c96f35f13fea7ba2abf3ab6d88ad68161b81f5492da5a4
+  react-native-keyboard-controller@1.23.1: 5877f7179f2c4054975d4db04619f0eb4a3ebc3077145616c396ca9bf57ef104
   react-native-nitro-modules@0.36.4: 1183e2143742971fbebe791e96c438bcbe4ee0d331149ab8dbe39a17070c0421
   react-native-quick-crypto@1.1.8: 1872ab78a4540bc874214d7134cbd51417d33acc0a316049dc73d28516b33bee
   react-native-reanimated@4.7.1: 3c2dff311c8f3f482f98169829798437b3ec53d58888938956d428322017f8e6
@@ -577,7 +577,7 @@ importers:
         version: 3.3.0(patch_hash=a996e0318e1a0767b6330c4825ad26356c28bad74b249dd11d949ae068bd6983)(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
       react-native-keyboard-controller:
         specifier: 1.23.1
-        version: 1.23.1(patch_hash=fcefd856c7edcf8595c96f35f13fea7ba2abf3ab6d88ad68161b81f5492da5a4)(3a28407c9b61c0717de10d80800b1eb3)
+        version: 1.23.1(patch_hash=5877f7179f2c4054975d4db04619f0eb4a3ebc3077145616c396ca9bf57ef104)(3a28407c9b61c0717de10d80800b1eb3)
       react-native-mmkv:
         specifier: 4.3.2
         version: 4.3.2(react-native-nitro-modules@0.36.4(patch_hash=1183e2143742971fbebe791e96c438bcbe4ee0d331149ab8dbe39a17070c0421)(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
@@ -1027,7 +1027,7 @@ importers:
         version: 3.3.0(patch_hash=a996e0318e1a0767b6330c4825ad26356c28bad74b249dd11d949ae068bd6983)(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
       react-native-keyboard-controller:
         specifier: '*'
-        version: 1.23.1(patch_hash=fcefd856c7edcf8595c96f35f13fea7ba2abf3ab6d88ad68161b81f5492da5a4)(3a28407c9b61c0717de10d80800b1eb3)
+        version: 1.23.1(patch_hash=5877f7179f2c4054975d4db04619f0eb4a3ebc3077145616c396ca9bf57ef104)(3a28407c9b61c0717de10d80800b1eb3)
       react-native-nitro-modules:
         specifier: '*'
         version: 0.36.4(patch_hash=1183e2143742971fbebe791e96c438bcbe4ee0d331149ab8dbe39a17070c0421)(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
@@ -21297,7 +21297,7 @@ snapshots:
       react: 19.3.0
       react-native: 0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1)
 
-  react-native-keyboard-controller@1.23.1(patch_hash=fcefd856c7edcf8595c96f35f13fea7ba2abf3ab6d88ad68161b81f5492da5a4)(3a28407c9b61c0717de10d80800b1eb3):
+  react-native-keyboard-controller@1.23.1(patch_hash=5877f7179f2c4054975d4db04619f0eb4a3ebc3077145616c396ca9bf57ef104)(3a28407c9b61c0717de10d80800b1eb3):
     dependencies:
       react: 19.3.0
       react-native: 0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1)

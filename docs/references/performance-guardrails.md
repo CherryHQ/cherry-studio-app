@@ -91,12 +91,18 @@ relayouts, or redundant GPU shader re-evaluations.
   resolution jumps and `RenderEffect` rebuilds on the composer.
 - **Edge blur scale**: `LiquidEdgeBlurView` samples its dual-pass nodes at `WEAK_SCALE` (`0.5f`) /
   `STRONG_SCALE` (`0.25f`) on API 33+ and `API31_SCALE` (`0.35f`) on API 31–32 to reduce VRAM.
-- **Registry caching & throttled scroll invalidation**: `LiquidBackdropRegistry` keeps
+- **Registry caching & shared throttled invalidation**: `LiquidBackdropRegistry` keeps
   `computeRelativeOffset`, `hasVisibleAlpha`, and zero-allocation reverse-scan active host
   resolution with an intra-frame cache window (`ACTIVE_HOST_CACHE_WINDOW_MS`).
-  `LiquidBackdropHostView.scrollChangedListener` applies a `2px` deadband, throttles notifications
-  by `SCROLL_NOTIFY_THROTTLE_MS` (`32ms`) with a debounced `scrollSettleRunnable` (`48ms`), and
-  notifies only consumers whose sampling bounds intersect the scrolled viewport.
+  `LiquidBackdropHostView` throttles both `scrollChangedListener` (with a `2px` deadband) and
+  `onDescendantInvalidated` through a shared `BACKDROP_NOTIFY_THROTTLE_MS` (`48ms`) cooldown and
+  debounced `backdropSettleRunnable` (`64ms`), notifying only consumers whose sampling bounds
+  intersect the dirty region while keeping first-frame recording (`!hasDisplayList()`) unthrottled.
+- **Platform-split `ScrollViewWithBottomPadding` `animatedProps`**:
+  `patches/react-native-keyboard-controller@1.23.1.patch` targets `animatedProps` exclusively to
+  `ReanimatedClippingScrollView` on Android (returning only `{ contentInsetBottom, contentInsetTop }`)
+  and to `ScrollViewComponent` on iOS, eliminating redundant per-frame Android Fabric scroll prop
+  commits during keyboard animation.
 
 ## 4. Automated Enforcement (CI & Mandatory Oxlint)
 

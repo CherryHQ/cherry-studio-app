@@ -449,3 +449,136 @@ index 78fe7cf..40f9875 100644
          return;
        }
  
+diff --git a/lib/commonjs/components/ScrollViewWithBottomPadding/index.js b/lib/commonjs/components/ScrollViewWithBottomPadding/index.js
+--- a/lib/commonjs/components/ScrollViewWithBottomPadding/index.js
++++ b/lib/commonjs/components/ScrollViewWithBottomPadding/index.js
+@@ -68,6 +68,12 @@
+       dynamic,
+       effective
+     } = insets.value;
++    if (OS === "android") {
++      return {
++        contentInsetBottom: dynamic.bottom,
++        contentInsetTop: dynamic.top
++      };
++    }
+     const indicatorPadding = scrollIndicatorPadding ?? bottomPadding;
+     const indicatorTop = (inverted ? indicatorPadding.value : 0) + ((scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.top) || 0);
+     const indicatorBottom = (!inverted ? indicatorPadding.value : 0) + ((scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.bottom) || 0);
+@@ -79,10 +85,7 @@
+         top: indicatorTop,
+         right: scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.right,
+         left: scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.left
+-      },
+-      // Android prop
+-      contentInsetBottom: dynamic.bottom,
+-      contentInsetTop: dynamic.top
++      }
+     };
+     if (contentOffsetY) {
+       const y = contentOffsetY.value;
+@@ -100,12 +103,12 @@
+     return result;
+   }, [scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.bottom, scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.top, scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.right, scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.left, inverted, contentOffsetY, contentOffset === null || contentOffset === void 0 ? void 0 : contentOffset.x]);
+   return /*#__PURE__*/_react.default.createElement(ReanimatedClippingScrollView, {
+-    animatedProps: animatedProps,
++    animatedProps: OS === "android" ? animatedProps : undefined,
+     applyWorkaroundForContentInsetHitTestBug: applyWorkaroundForContentInsetHitTestBug,
+     style: _styles.default.container
+   }, /*#__PURE__*/_react.default.createElement(ScrollViewComponent, _extends({
+     ref: ref,
+-    animatedProps: animatedProps
++    animatedProps: OS === "android" ? undefined : animatedProps
+   }, rest), children));
+ });
+ var _default = exports.default = ScrollViewWithBottomPadding;
+diff --git a/lib/module/components/ScrollViewWithBottomPadding/index.js b/lib/module/components/ScrollViewWithBottomPadding/index.js
+--- a/lib/module/components/ScrollViewWithBottomPadding/index.js
++++ b/lib/module/components/ScrollViewWithBottomPadding/index.js
+@@ -60,6 +60,12 @@
+       dynamic,
+       effective
+     } = insets.value;
++    if (OS === "android") {
++      return {
++        contentInsetBottom: dynamic.bottom,
++        contentInsetTop: dynamic.top
++      };
++    }
+     const indicatorPadding = scrollIndicatorPadding ?? bottomPadding;
+     const indicatorTop = (inverted ? indicatorPadding.value : 0) + ((scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.top) || 0);
+     const indicatorBottom = (!inverted ? indicatorPadding.value : 0) + ((scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.bottom) || 0);
+@@ -71,10 +77,7 @@
+         top: indicatorTop,
+         right: scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.right,
+         left: scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.left
+-      },
+-      // Android prop
+-      contentInsetBottom: dynamic.bottom,
+-      contentInsetTop: dynamic.top
++      }
+     };
+     if (contentOffsetY) {
+       const y = contentOffsetY.value;
+@@ -92,12 +95,12 @@
+     return result;
+   }, [scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.bottom, scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.top, scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.right, scrollIndicatorInsets === null || scrollIndicatorInsets === void 0 ? void 0 : scrollIndicatorInsets.left, inverted, contentOffsetY, contentOffset === null || contentOffset === void 0 ? void 0 : contentOffset.x]);
+   return /*#__PURE__*/React.createElement(ReanimatedClippingScrollView, {
+-    animatedProps: animatedProps,
++    animatedProps: OS === "android" ? animatedProps : undefined,
+     applyWorkaroundForContentInsetHitTestBug: applyWorkaroundForContentInsetHitTestBug,
+     style: styles.container
+   }, /*#__PURE__*/React.createElement(ScrollViewComponent, _extends({
+     ref: ref,
+-    animatedProps: animatedProps
++    animatedProps: OS === "android" ? undefined : animatedProps
+   }, rest), children));
+ });
+ export default ScrollViewWithBottomPadding;
+diff --git a/src/components/ScrollViewWithBottomPadding/index.tsx b/src/components/ScrollViewWithBottomPadding/index.tsx
+--- a/src/components/ScrollViewWithBottomPadding/index.tsx
++++ b/src/components/ScrollViewWithBottomPadding/index.tsx
+@@ -130,6 +130,13 @@
+     const animatedProps = useAnimatedProps(() => {
+       const { dynamic, effective } = insets.value;
+ 
++      if (OS === "android") {
++        return {
++          contentInsetBottom: dynamic.bottom,
++          contentInsetTop: dynamic.top,
++        };
++      }
++
+       const indicatorPadding = scrollIndicatorPadding ?? bottomPadding;
+       const indicatorTop =
+         (inverted ? indicatorPadding.value : 0) +
+@@ -147,9 +154,6 @@
+           right: scrollIndicatorInsets?.right,
+           left: scrollIndicatorInsets?.left,
+         },
+-        // Android prop
+-        contentInsetBottom: dynamic.bottom,
+-        contentInsetTop: dynamic.top,
+       };
+ 
+       if (contentOffsetY) {
+@@ -176,13 +180,17 @@
+ 
+     return (
+       <ReanimatedClippingScrollView
+-        animatedProps={animatedProps}
++        animatedProps={OS === "android" ? animatedProps : undefined}
+         applyWorkaroundForContentInsetHitTestBug={
+           applyWorkaroundForContentInsetHitTestBug
+         }
+         style={styles.container}
+       >
+-        <ScrollViewComponent ref={ref} animatedProps={animatedProps} {...rest}>
++        <ScrollViewComponent
++          ref={ref}
++          animatedProps={OS === "android" ? undefined : animatedProps}
++          {...rest}
++        >
+           {children}
+         </ScrollViewComponent>
+       </ReanimatedClippingScrollView>

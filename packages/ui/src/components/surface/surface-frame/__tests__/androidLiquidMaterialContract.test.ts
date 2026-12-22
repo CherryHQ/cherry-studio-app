@@ -97,21 +97,56 @@ describe('Android LiquidMaterial GPU performance contract', () => {
     expect(api31).toContain('canvas.drawRenderNode(node)');
   });
 
-  test('LiquidBackdropHostView uses intra-frame zero-allocation active host caching, scroll throttling, and intersection culling', () => {
+  test('LiquidBackdropHostView uses intra-frame zero-allocation active host caching, shared backdrop throttling, intersection culling, and first-frame wake', () => {
     const source = readKotlin('LiquidBackdropHostView.kt');
     expect(source).toContain('computeRelativeOffset');
     expect(source).toContain('hasVisibleAlpha');
     expect(source).toContain('ACTIVE_HOST_CACHE_WINDOW_MS');
     expect(source).toContain('hostStack.removeAt(i)');
     expect(source).not.toContain('val snapshot = ArrayList<LiquidBackdropHostView>');
-    expect(source).toContain('SCROLL_NOTIFY_THROTTLE_MS');
-    expect(source).toContain('scrollSettleRunnable');
+    expect(source).toContain('BACKDROP_NOTIFY_THROTTLE_MS');
+    expect(source).toContain('BACKDROP_SETTLE_DELAY_MS');
+    expect(source).toContain('backdropSettleRunnable');
     expect(source).toContain('notifyIntersectingConsumersForHost');
 
     const scrollListener = sliceBetween(source, 'private val scrollChangedListener =', 'init {');
     expect(scrollListener).toContain('abs(sx - lastScrollX) + abs(sy - lastScrollY) < 2');
-    expect(scrollListener).toContain('SCROLL_NOTIFY_THROTTLE_MS');
-    expect(scrollListener).toContain('scrollSettleRunnable');
+    expect(scrollListener).toContain('BACKDROP_NOTIFY_THROTTLE_MS');
+    expect(scrollListener).toContain('scheduleBackdropSettle()');
     expect(scrollListener).not.toContain('notifyVisibleConsumersForHost');
+
+    const descendantInvalidated = sliceBetween(
+      source,
+      'override fun onDescendantInvalidated(child: View, target: View)',
+      'override fun draw(canvas: Canvas)',
+    );
+    expect(descendantInvalidated).toContain('BACKDROP_NOTIFY_THROTTLE_MS');
+    expect(descendantInvalidated).toContain('scheduleBackdropSettle()');
+    expect(descendantInvalidated).toContain('notifyIntersectingConsumersForHost');
+    expect(descendantInvalidated).toContain('cancelBackdropSettle()');
+
+    const onDetached = sliceBetween(
+      source,
+      'override fun onDetachedFromWindow()',
+      'super.onDetachedFromWindow()',
+    );
+    expect(onDetached).toContain('cancelBackdropSettle()');
+
+    const detachScroll = sliceBetween(
+      source,
+      'private fun detachScrollObserver()',
+      'private fun resolveTrackedScrollable()',
+    );
+    expect(detachScroll).toContain('cancelBackdropSettle()');
+
+    const drawStart = source.indexOf('override fun draw(canvas: Canvas)');
+    expect(drawStart).toBeGreaterThanOrEqual(0);
+    expect(source.slice(drawStart)).toContain('val isFirstRecording = !node.hasDisplayList()');
+    expect(source.slice(drawStart)).toContain(
+      'if (isFirstRecording) LiquidBackdropRegistry.notifyVisibleConsumersForHost(id, this)',
+    );
+
+    const glassSource = readKotlin('LiquidGlassSurfaceView.kt');
+    expect(glassSource).toContain('isWaitingForBackdrop');
   });
 });

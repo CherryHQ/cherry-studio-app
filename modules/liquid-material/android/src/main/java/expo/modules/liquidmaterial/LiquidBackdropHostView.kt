@@ -292,16 +292,16 @@ class LiquidBackdropHostView(
   appContext: AppContext,
 ) : ExpoView(context, appContext) {
   companion object {
-    private const val SCROLL_NOTIFY_THROTTLE_MS = 32L
-    private const val SCROLL_SETTLE_DELAY_MS = 48L
+    private const val BACKDROP_NOTIFY_THROTTLE_MS = 48L
+    private const val BACKDROP_SETTLE_DELAY_MS = 64L
   }
 
   private var registeredId: String? = null
   private var contentDirty = true
   private var isRecording = false
   private var scrollObserverAttached = false
-  private var lastScrollNotifyMs = 0L
-  private var scrollSettlePending = false
+  private var lastBackdropNotifyMs = 0L
+  private var backdropSettlePending = false
 
   private var trackedScrollView: WeakReference<View>? = null
   private var lastScrollX = Int.MIN_VALUE
@@ -313,14 +313,15 @@ class LiquidBackdropHostView(
   private val targetLoc = IntArray(2)
   private val bfsQueue = ArrayDeque<View>(16)
 
-  private val scrollSettleRunnable = Runnable {
-    scrollSettlePending = false
+  private val backdropSettleRunnable = Runnable {
+    backdropSettlePending = false
     val id = registeredId ?: return@Runnable
     if (!isAttachedToWindow || !hostEnabled || !isActuallyVisibleOnScreen()) return@Runnable
-    val scrollable = resolveTrackedScrollable() ?: return@Runnable
-    if (notifyScrollIfIntersecting(id, scrollable)) {
-      lastScrollNotifyMs = SystemClock.uptimeMillis()
-    }
+    if (!LiquidBackdropRegistry.hasVisibleConsumersForHost(id, this)) return@Runnable
+    lastBackdropNotifyMs = SystemClock.uptimeMillis()
+    contentDirty = true
+    invalidate()
+    LiquidBackdropRegistry.notifyVisibleConsumersForHost(id, this)
   }
 
   internal val isRecordingBackdrop: Boolean
@@ -350,10 +351,16 @@ class LiquidBackdropHostView(
     return intersects
   }
 
-  private fun cancelScrollSettle() {
-    if (scrollSettlePending) {
-      removeCallbacks(scrollSettleRunnable)
-      scrollSettlePending = false
+  private fun scheduleBackdropSettle() {
+    removeCallbacks(backdropSettleRunnable)
+    backdropSettlePending = true
+    postDelayed(backdropSettleRunnable, BACKDROP_SETTLE_DELAY_MS)
+  }
+
+  private fun cancelBackdropSettle() {
+    if (backdropSettlePending) {
+      removeCallbacks(backdropSettleRunnable)
+      backdropSettlePending = false
     }
   }
 
@@ -377,14 +384,14 @@ class LiquidBackdropHostView(
     lastScrollX = sx
     lastScrollY = sy
     val now = SystemClock.uptimeMillis()
-    if (now - lastScrollNotifyMs < SCROLL_NOTIFY_THROTTLE_MS) {
-      removeCallbacks(scrollSettleRunnable)
-      scrollSettlePending = true
-      postDelayed(scrollSettleRunnable, SCROLL_SETTLE_DELAY_MS)
+    val hasDisplayList =
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && contentNode?.hasDisplayList() == true
+    if (hasDisplayList && now - lastBackdropNotifyMs < BACKDROP_NOTIFY_THROTTLE_MS) {
+      scheduleBackdropSettle()
       return@OnScrollChangedListener
     }
-    cancelScrollSettle()
-    lastScrollNotifyMs = now
+    cancelBackdropSettle()
+    lastBackdropNotifyMs = now
     notifyScrollIfIntersecting(id, scrollable)
   }
 
@@ -464,7 +471,7 @@ class LiquidBackdropHostView(
   }
 
   override fun onDetachedFromWindow() {
-    cancelScrollSettle()
+    cancelBackdropSettle()
     detachScrollObserver()
     trackedScrollView = null
     lastScrollX = Int.MIN_VALUE
@@ -513,7 +520,7 @@ class LiquidBackdropHostView(
   }
 
   private fun detachScrollObserver() {
-    cancelScrollSettle()
+    cancelBackdropSettle()
     if (!scrollObserverAttached) return
     val vto = viewTreeObserver
     if (vto.isAlive) {
@@ -587,6 +594,14 @@ class LiquidBackdropHostView(
     if (!hostEnabled || !isActuallyVisibleOnScreen()) return
     if (!LiquidBackdropRegistry.hasVisibleConsumersForHost(id, this)) return
 
+    val hasDisplayList =
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && contentNode?.hasDisplayList() == true
+    val now = SystemClock.uptimeMillis()
+    if (hasDisplayList && now - lastBackdropNotifyMs < BACKDROP_NOTIFY_THROTTLE_MS) {
+      scheduleBackdropSettle()
+      return
+    }
+
     // Only wake GPU blur / glass overlays if the invalidated descendant actually overlaps a
     // visible consumer's sample area (prevents bottom composer cursor blinks or bottom streaming
     // text tokens from triggering full-header GPU re-blurs every frame). Convert to screen coords
@@ -605,6 +620,8 @@ class LiquidBackdropHostView(
       }
 
     if (intersects) {
+      cancelBackdropSettle()
+      lastBackdropNotifyMs = now
       contentDirty = true
       invalidate()
     }
