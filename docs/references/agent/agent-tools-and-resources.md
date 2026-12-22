@@ -783,9 +783,16 @@ extensions return `unsupported_file_format` before storage. Text source files an
 
 Creating an occupied workspace path fails. For `append` or `overwrite`, supply both
 `base_file_entry_id` and `base_revision` from the same read or saved result. Keep any directory
-prefix when reusing the saved filename. Without a workspace the root permits duplicate names.
-Only `append` to a text draft granted in this turn is allowed there after creation, even when
-the first write was empty. It checks the id, filename, root membership and revision.
+prefix when reusing the saved filename. Repeating a create write to the same filename in a single
+turn updates that turn's draft in place (`draft_updated`) instead of creating duplicates. Without a
+workspace, creating a file whose name matches an active root file already available in the
+conversation advances a new version on that logical file instead of creating a duplicate root entry.
+Set `save_to_library: false` for intermediate or scratch source files (such as MiniApp sources
+before `mini_app_pack`) to create a conversation-only entry (`library_file_id = null`) that stays
+accessible to `read_file`, `edit_file`, same-turn `append`, and packing tools without appearing in
+the File Library. Only `append` to a text draft granted in this turn is allowed at root after
+creation, even when the first write was empty. It checks the id, filename, root membership and
+revision.
 
 For a new CSV or TSV created in one call, set `line_ending` to `lf` or `crlf` only when a
 specific record separator is requested. Omitting it preserves all bytes. Conversion keeps breaks

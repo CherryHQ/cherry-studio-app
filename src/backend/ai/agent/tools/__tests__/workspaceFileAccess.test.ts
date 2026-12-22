@@ -389,4 +389,228 @@ describe('turn workspace file access', () => {
     await expect(access.write({ ...input, path: 'Reports/Notes.md' }, signal)).rejects.toThrow();
     await expect(access.resolveRead({ path: 'Notes.md' })).rejects.toThrow();
   });
+
+  it('rewrites same-turn repeated root writes in place instead of creating duplicates', async () => {
+    const { access, content } = setup(null);
+    const tool = createWriteFileTool(content, access);
+    const first = await tool.execute({
+      input: { filename: 'Report.md', content: 'v1' },
+      signal,
+      turnId: 'turn',
+      toolCallId: 'w1',
+    });
+    const second = await tool.execute({
+      input: { filename: 'report.md', content: 'v2' },
+      signal,
+      turnId: 'turn',
+      toolCallId: 'w2',
+    });
+
+    expect(first.value).toMatchObject({ effect: 'file_created' });
+    expect(first.artifacts).toHaveLength(1);
+    expect(second.value).toMatchObject({ effect: 'draft_updated', filename: 'Notes.md' });
+    expect(second.artifacts).toEqual([]);
+    expect(content.createTextEntry).toHaveBeenCalledTimes(1);
+    expect(content.rewriteTextEntry).toHaveBeenCalledTimes(1);
+    expect(content.rewriteTextEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: id(2),
+        data: 'v2',
+        workspaceFolderId: null,
+        folderId: null,
+        expectedName: 'Notes.md',
+        aiOperation: 'generate',
+      }),
+      signal,
+    );
+  });
+
+  it('rewrites same-turn repeated workspace writes in place without conflicting', async () => {
+    const { access, content, library } = setup();
+    library.resolvePath.mockResolvedValueOnce({
+      folderId,
+      name: 'Fresh.md',
+      file: null as unknown as { currentEntryId: string; name: string },
+    });
+    const first = await access.write(
+      { name: 'Fresh.md', path: 'docs/Fresh.md', data: 'v1', mediaType: 'text/markdown' },
+      signal,
+    );
+    const second = await access.write(
+      { name: 'Fresh.md', path: 'docs/fresh.md', data: 'v2', mediaType: 'text/markdown' },
+      signal,
+    );
+
+    expect(first.effect).toBe('file_created');
+    expect(second.effect).toBe('draft_updated');
+    expect(content.createTextEntry).toHaveBeenCalledTimes(1);
+    expect(content.rewriteTextEntry).toHaveBeenCalledTimes(1);
+    expect(content.rewriteTextEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: id(2),
+        data: 'v2',
+        workspaceFolderId: folderId,
+        folderId,
+        aiOperation: 'generate',
+      }),
+      signal,
+    );
+  });
+
+  it('advances a new version on cross-turn root writes matching an available root file', async () => {
+    const { access, content, resources } = setup(null);
+    (resources.availableFiles as Map<string, unknown>).set(sourceId, {
+      fileEntryId: sourceId as FileEntryId,
+      name: 'Notes.md',
+      size: 3,
+      mediaType: 'text/markdown',
+      revision: 1,
+    });
+
+    const first = await access.write(
+      { name: 'notes.md', data: 'v2', mediaType: 'text/markdown' },
+      signal,
+    );
+    const second = await access.write(
+      { name: 'notes.md', data: 'v3', mediaType: 'text/markdown' },
+      signal,
+    );
+
+    expect(first.effect).toBe('version_created');
+    expect(content.createTextEntry).toHaveBeenCalledTimes(1);
+    expect(content.createTextEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Notes.md',
+        folderId: null,
+        baseFileEntryId: sourceId,
+        expectedName: 'Notes.md',
+        aiOperation: 'edit',
+      }),
+      signal,
+    );
+    expect(second.effect).toBe('draft_updated');
+    expect(content.rewriteTextEntry).toHaveBeenCalledTimes(1);
+  });
+
+  it('supports conversation-only writes, same-turn rewrite, append, and edit_file lifecycle', async () => {
+    const { access, content, library, resources } = setup(folderId);
+    library.fileForEntry.mockResolvedValue(
+      null as unknown as Awaited<ReturnType<typeof library.fileForEntry>>,
+    );
+    const convEntry = FileEntrySchema.parse({
+      id: sourceId,
+      filename: 'index.html',
+      mediaType: 'text/html',
+      size: 5,
+      provenance: 'generated',
+      isConversationOnly: true,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    content.createTextEntry.mockResolvedValueOnce(convEntry);
+
+    await expect(
+      access.write(
+        {
+          name: 'index.html',
+          path: 'sub/index.html',
+          data: '<p>a</p>',
+          mediaType: 'text/html',
+          saveToLibrary: false,
+        },
+        signal,
+      ),
+    ).rejects.toMatchObject({ code: 'INVALID_OPERATION' });
+
+    const created = await access.write(
+      { name: 'index.html', data: '<p>a</p>', mediaType: 'text/html', saveToLibrary: false },
+      signal,
+    );
+    expect(created.effect).toBe('file_created');
+    expect(content.createTextEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'index.html',
+        mediaType: 'text/html',
+        provenance: 'generated',
+        aiOperation: 'generate',
+        saveToLibrary: false,
+      }),
+      signal,
+    );
+    expect(content.createTextEntry.mock.calls[0]?.[0]).not.toHaveProperty('folderId');
+    expect(content.createTextEntry.mock.calls[0]?.[0]).not.toHaveProperty('workspaceFolderId');
+
+    const rewritten = await access.write(
+      { name: 'INDEX.HTML', data: '<p>b</p>', mediaType: 'text/html', saveToLibrary: false },
+      signal,
+    );
+    expect(rewritten.effect).toBe('draft_updated');
+    expect(content.rewriteTextEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: sourceId,
+        data: '<p>b</p>',
+        expectedName: 'index.html',
+        aiOperation: 'generate',
+      }),
+      signal,
+    );
+    expect(content.rewriteTextEntry.mock.calls[0]?.[0]).not.toHaveProperty('folderId');
+    expect(content.rewriteTextEntry.mock.calls[0]?.[0]).not.toHaveProperty('workspaceFolderId');
+
+    (resources.draftFileEntryIds as Set<string>).add(sourceId);
+    const appended = await access.write(
+      {
+        name: 'Notes.md',
+        data: ' + more',
+        mediaType: 'text/markdown',
+        mode: 'append',
+        baseFileEntryId: sourceId,
+        baseUpdatedAt: 1,
+        saveToLibrary: false,
+      },
+      signal,
+    );
+    expect(appended.effect).toBe('draft_updated');
+    expect(content.rewriteTextEntry).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        id: sourceId,
+        data: 'old + more',
+        baseUpdatedAt: 1,
+        expectedName: 'Notes.md',
+        aiOperation: 'edit',
+      }),
+      signal,
+    );
+    expect(content.rewriteTextEntry.mock.calls[1]?.[0]).not.toHaveProperty('workspaceFolderId');
+
+    const editedRewrite = await access.rewrite(
+      { id: sourceId as FileEntryId, data: 'edited', baseUpdatedAt: 1 },
+      signal,
+    );
+    expect(editedRewrite.effect).toBe('draft_updated');
+    expect(content.rewriteTextEntry.mock.calls[2]?.[0]).not.toHaveProperty('folderId');
+    expect(content.rewriteTextEntry.mock.calls[2]?.[0]).not.toHaveProperty('workspaceFolderId');
+
+    content.createTextEntry.mockResolvedValueOnce(convEntry);
+    const editedVersion = await access.createVersion(
+      sourceId as FileEntryId,
+      { name: 'Notes.md', data: 'v2', mediaType: 'text/markdown', baseUpdatedAt: 1 },
+      signal,
+    );
+    expect(editedVersion.effect).toBe('version_created');
+    expect(content.createTextEntry).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        name: 'Notes.md',
+        data: 'v2',
+        mediaType: 'text/markdown',
+        provenance: 'generated',
+        aiOperation: 'edit',
+        saveToLibrary: false,
+      }),
+      signal,
+    );
+    expect(content.createTextEntry.mock.calls[1]?.[0]).not.toHaveProperty('baseUpdatedAt');
+    expect(content.createTextEntry.mock.calls[1]?.[0]).not.toHaveProperty('folderId');
+    expect(content.createTextEntry.mock.calls[1]?.[0]).not.toHaveProperty('workspaceFolderId');
+  });
 });

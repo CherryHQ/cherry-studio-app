@@ -55,7 +55,8 @@ changes.
   - Agent tools `mini_app_pack` (`src/backend/ai/agent/tools/miniAppPackTool.ts`) and
     `mini_app_read` (`src/backend/ai/agent/tools/miniAppReadTool.ts`) for conversational creation
     and in-place iteration. `mini_app_pack` accepts either inline `{ path, content }` or authorized
-    `{ path, file_entry_id }` references (for large multi-file apps written via `write_file`), writes
+    `{ path, file_entry_id }` references (for large multi-file apps written via `write_file` with
+    `save_to_library: false` so intermediate sources stay conversation-only), writes
     canonical `<slug>.miniapp` archives, refreshes icon SHA-256 hashes (auto-wiring `icon.svg` when
     omitted), and publishes a new version of the logical `.miniapp` file verified by `manifest.id`
     (the library lists only the latest version while preserving older `fileEntryId` versions for

@@ -19,7 +19,7 @@ import {
   MediaTypeSchema,
   SafeNameSchema,
 } from '@/shared/data/types/file';
-import type { FileVersionGuard } from '@/shared/data/types/fileLibrary';
+import { fileNameKey, type FileVersionGuard } from '@/shared/data/types/fileLibrary';
 
 import {
   assertLibraryLocation,
@@ -214,15 +214,23 @@ export class FileEntryService {
     const [row] = await tx
       .select({ file: libraryFileTable, entry: fileEntryTable })
       .from(fileEntryTable)
-      .innerJoin(libraryFileTable, eq(fileEntryTable.libraryFileId, libraryFileTable.id))
-      .where(
-        and(
-          eq(fileEntryTable.id, id),
-          isNull(fileEntryTable.deletedAt),
-          isNull(libraryFileTable.deletedAt),
-        ),
-      );
+      .leftJoin(libraryFileTable, eq(fileEntryTable.libraryFileId, libraryFileTable.id))
+      .where(and(eq(fileEntryTable.id, id), isNull(fileEntryTable.deletedAt)));
     if (!row) throw DataApiErrorFactory.notFound('FileEntry', id);
+    if (row.entry.libraryFileId === null) {
+      if (placement.baseUpdatedAt !== undefined && row.entry.updatedAt !== placement.baseUpdatedAt)
+        throw DataApiErrorFactory.conflict('The draft changed. Read it again before editing.');
+      if (
+        placement.expectedName !== undefined &&
+        fileNameKey(row.entry.filename) !== fileNameKey(placement.expectedName)
+      )
+        throw DataApiErrorFactory.conflict(
+          'The file was moved or renamed. Read it again before editing.',
+        );
+      return;
+    }
+    if (!row.file || row.file.deletedAt !== null)
+      throw DataApiErrorFactory.notFound('FileEntry', id);
     if (row.file.currentEntryId !== id)
       throw DataApiErrorFactory.conflict(
         'The file has a newer version. Read it again before editing.',

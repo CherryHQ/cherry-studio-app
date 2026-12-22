@@ -374,10 +374,67 @@ describe('writeFileTool', () => {
         line_ending: expect.objectContaining({ enum: ['lf', 'crlf'] }),
         filename: expect.objectContaining({ type: 'string' }),
         exact_filename: expect.objectContaining({ type: 'boolean' }),
+        save_to_library: expect.objectContaining({ type: 'boolean' }),
       },
       required: expect.arrayContaining(['content', 'filename']),
       additionalProperties: false,
     });
+  });
+
+  test('supports save_to_library=false and forwards it while still granting the created artifact', async () => {
+    const files = createFilesPort();
+    const tool = createWriteFileTool(files);
+
+    const output = await execute(tool, {
+      content: '<html></html>',
+      filename: 'index.html',
+      save_to_library: false,
+    });
+
+    expect(files.createTextEntry).toHaveBeenCalledWith(
+      {
+        data: '<html></html>',
+        mediaType: 'text/html',
+        name: 'index.html',
+        provenance: 'generated',
+        aiOperation: 'generate',
+        saveToLibrary: false,
+        onPreparedText: expect.any(Function),
+      },
+      expect.any(AbortSignal),
+    );
+    expect(output.value).toMatchObject({
+      status: 'created',
+      operation: 'create',
+      effect: 'file_created',
+      savedToLibrary: false,
+      filename: 'index.html',
+    });
+    expect(output.artifacts).toHaveLength(1);
+    expect(output.artifacts[0]).toMatchObject({
+      ref: { kind: 'managed-file', fileEntryId: '00000000-0000-7000-8000-000000000001' },
+      name: 'index.html',
+    });
+
+    const access = { folderId: 'workspace-1', write: jest.fn() } as unknown as WorkspaceFileAccess;
+    const workspaceTool = createWriteFileTool(files, access);
+    const badPath = await execute(workspaceTool, {
+      content: '<html></html>',
+      filename: 'nested/index.html',
+      save_to_library: false,
+    });
+    expect(badPath.value).toMatchObject({ status: 'error', code: 'invalid_filename' });
+
+    const badOverwrite = await execute(workspaceTool, {
+      content: '<html></html>',
+      filename: 'index.html',
+      mode: 'overwrite',
+      base_file_entry_id: '00000000-0000-7000-8000-000000000001',
+      base_revision: 1,
+      save_to_library: false,
+    });
+    expect(badOverwrite.value).toMatchObject({ status: 'error', code: 'invalid_tool_input' });
+    expect(access.write).not.toHaveBeenCalled();
   });
 });
 

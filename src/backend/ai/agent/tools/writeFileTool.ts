@@ -96,6 +96,12 @@ const createSchema = z.strictObject({
     .describe(
       'Keep a literal extensionless name. Notes default to .txt except dotfiles and project names like Dockerfile.',
     ),
+  save_to_library: z
+    .boolean()
+    .optional()
+    .describe(
+      'Defaults to true (saves to the file library or workspace). Set false for intermediate or scratch source files (such as MiniApp sources before mini_app_pack) so they stay conversation-only without appearing in the file library.',
+    ),
 });
 
 const rootSchema = createSchema.extend({
@@ -152,6 +158,7 @@ export type WriteFileFiles = {
       name: string;
       provenance: FileEntryProvenance;
       aiOperation?: 'generate' | 'edit';
+      saveToLibrary?: boolean;
       onPreparedText?: (text: string) => void;
     },
     signal: AbortSignal,
@@ -180,6 +187,7 @@ export function createWriteFileTool(
     description:
       'Create a UTF-8 text or code file. Office, PDF and binary files require dedicated tools. ' +
       destination +
+      ' Repeated writes to the same filename in a turn update the current draft in place instead of creating duplicates. Set save_to_library=false to keep intermediate source files conversation-only.' +
       (segmentedWrites
         ? ' For long files, send complete sections with part, then finish once to publish. Use status to resume or discard to cancel.' +
           (access?.folderId ? ' For a segmented overwrite supply base fields only on finish.' : '')
@@ -201,7 +209,9 @@ export function createWriteFileTool(
         );
       }
 
-      const { mode, part, base_file_entry_id, base_revision, content } = parsed.data;
+      const { mode, part, base_file_entry_id, base_revision, content, save_to_library } =
+        parsed.data;
+      const saveToLibrary = save_to_library !== false;
       const hasBase = base_file_entry_id !== undefined || base_revision !== undefined;
       const segmented =
         mode === 'part' || mode === 'finish' || mode === 'status' || mode === 'discard';
@@ -228,16 +238,20 @@ export function createWriteFileTool(
           'invalid_tool_input',
           'Overwrite and append require both base_file_entry_id and base_revision from the same file result.',
         );
-      if (operation === 'overwrite' && !access?.folderId)
+      if (operation === 'overwrite' && (!access?.folderId || !saveToLibrary))
         return invalid(
           'invalid_tool_input',
-          'Overwrite requires a workspace. Use edit_file for replacements or append for a same-turn draft.',
+          saveToLibrary
+            ? 'Overwrite requires a workspace. Use edit_file for replacements or append for a same-turn draft.'
+            : 'Conversation-only files do not support overwrite. Repeat write_file to replace a same-turn draft or use edit_file.',
         );
       const target = resolveWriteFilePath(parsed.data.filename, parsed.data);
-      if (!target || (!access?.folderId && target.path !== target.filename)) {
+      if (!target || ((!access?.folderId || !saveToLibrary) && target.path !== target.filename)) {
         return invalid(
           'invalid_filename',
-          'Invalid filename. Use a plain name such as report.md, or a relative path inside the selected workspace.',
+          saveToLibrary
+            ? 'Invalid filename. Use a plain name such as report.md, or a relative path inside the selected workspace.'
+            : 'Invalid filename. Conversation-only files require a plain name such as index.html.',
         );
       }
       const { path, filename } = target;
@@ -280,13 +294,14 @@ export function createWriteFileTool(
         mode: operation,
         baseFileEntryId: base_file_entry_id,
         baseUpdatedAt: base_revision,
+        ...(saveToLibrary ? {} : { saveToLibrary: false }),
       } as const;
       if (segmented && writePart && access) {
         const result = await writePart({ mode, path, part, content }, signal, (file) =>
           access.write({ ...targetFile, data: file }, signal),
         );
         return 'entry' in result
-          ? savedResult(result, operation, base_file_entry_id, base_revision)
+          ? savedResult(result, operation, base_file_entry_id, base_revision, saveToLibrary)
           : result;
       }
 
@@ -333,13 +348,14 @@ export function createWriteFileTool(
             name: filename,
             provenance: 'generated',
             aiOperation: 'generate',
+            ...(saveToLibrary ? {} : { saveToLibrary: false }),
             onPreparedText: assertPreparedTextSize,
           },
           signal,
         );
         saved = { entry, filename: entry.filename, effect: 'file_created' };
       }
-      return savedResult(saved, operation, base_file_entry_id, base_revision);
+      return savedResult(saved, operation, base_file_entry_id, base_revision, saveToLibrary);
     },
   };
 }
@@ -377,6 +393,7 @@ function savedResult(
   operation: 'create' | 'append' | 'overwrite',
   baseFileEntryId?: string,
   baseRevision?: number,
+  saveToLibrary = true,
 ): RuntimeToolResult {
   const { entry, filename: savedName, effect } = saved;
   return {
@@ -384,6 +401,7 @@ function savedResult(
       status: 'created',
       operation,
       effect,
+      ...(saveToLibrary ? {} : { savedToLibrary: false }),
       ...(baseFileEntryId && baseRevision !== undefined
         ? { sourceFileEntryId: baseFileEntryId, previousRevision: baseRevision }
         : {}),

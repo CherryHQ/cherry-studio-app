@@ -238,4 +238,55 @@ describe('FileEntryService integration', () => {
       }),
     ).rejects.toMatchObject({ code: 'INVALID_OPERATION' });
   });
+
+  it('validates assertCurrentTx on conversation-only entries for in-place draft rewrites', async () => {
+    const entry = await service.create({
+      filename: 'index.html',
+      id: id(30),
+      mediaType: 'text/html',
+      provenance: 'generated',
+      saveToLibrary: false,
+      size: 12,
+    });
+
+    await expect(
+      testDatabase.dbService.withWriteTx((tx) =>
+        service.assertCurrentTx(tx, entry.id, {
+          baseUpdatedAt: entry.updatedAt,
+          expectedName: 'INDEX.HTML',
+        }),
+      ),
+    ).resolves.toBeUndefined();
+
+    await expect(
+      testDatabase.dbService.withWriteTx((tx) =>
+        service.assertCurrentTx(tx, entry.id, {
+          baseUpdatedAt: entry.updatedAt - 1,
+          expectedName: 'index.html',
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+
+    await expect(
+      testDatabase.dbService.withWriteTx((tx) =>
+        service.assertCurrentTx(tx, entry.id, {
+          baseUpdatedAt: entry.updatedAt,
+          expectedName: 'other.html',
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+
+    testDatabase.sqlite
+      .prepare('UPDATE file_entry SET deleted_at = ? WHERE id = ?')
+      .run(now + HOUR, entry.id);
+
+    await expect(
+      testDatabase.dbService.withWriteTx((tx) =>
+        service.assertCurrentTx(tx, entry.id, {
+          baseUpdatedAt: entry.updatedAt,
+          expectedName: 'index.html',
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
 });
