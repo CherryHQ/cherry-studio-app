@@ -77,9 +77,13 @@ class AgentBrowserModule : Module() {
   private val encoder = Executors.newSingleThreadExecutor()
   private var picker: Pair<Tab, ValueCallback<Array<Uri>>>? = null
   private var swept = false
+  private var backgrounded = false
 
   override fun definition() = ModuleDefinition {
     Name("AgentBrowser")
+
+    OnActivityEntersForeground { backgrounded = false }
+    OnActivityEntersBackground { backgrounded = true }
 
     View(BrowserSurface::class) {
       Prop("tabId") { view: BrowserSurface, id: String -> view.present(tabs[id]?.page) }
@@ -201,7 +205,7 @@ class AgentBrowserModule : Module() {
 
   private fun available(id: String): Tab {
     val tab = checkNotNull(tabs[id])
-    check(!tab.manual && !tab.failed && appContext.reactContext?.lifecycleState == com.facebook.react.common.LifecycleState.RESUMED)
+    check(!tab.manual && !tab.failed && !backgrounded && appContext.currentActivity != null)
     tab.page.url?.let { check(tab.allows(Uri.parse(it))) }
     return tab
   }
