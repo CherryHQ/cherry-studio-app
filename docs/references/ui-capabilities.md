@@ -96,7 +96,7 @@ fills narrower screens. Use a class map when an existing view already owns align
 | --- | --- |
 | Pair a timing curve and duration or settle with physics | `easing`, `duration`, `spring` |
 | Entrances, exits and row reflow respecting Reduce Motion | `fadeEnter`, `fadeFastEnter`, `fadeExit`, `rowLayoutTransition` |
-| Gesture momentum, press feedback and continuous activity | `gestureMotion`, `pressMotion`, `ambientMotion` |
+| Gesture momentum, press feedback, glass transitions and continuous activity | `gestureMotion`, `pressMotion`, `glassMotion`, `ambientMotion` |
 | Mount or unmount content, swap by key, or reveal in place | `Presence`, `MorphSlot`, `AnchoredDrawer` |
 | Directional digits, drag confirmation or theme transitions | `RollingNumber`, `SlideToConfirm`, `useThemeTransition` |
 

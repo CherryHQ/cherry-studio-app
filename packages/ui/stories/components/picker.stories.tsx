@@ -7,15 +7,15 @@ import {
   IndexRail,
   IndexedPicker,
   Picker,
+  ProgressiveBlur,
   SearchField,
   useOverlayPickerSheet,
   useSearchablePickerSheet,
 } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
-import { BlurTargetView } from '@cherrystudio/ui/materials';
 import type { Meta, StoryObj } from '@storybook/react-native';
-import { useRef, useState } from 'react';
-import { Text, View, type ViewInstance } from 'react-native';
+import { useState } from 'react';
+import { Text } from 'react-native';
 import { fn } from 'storybook/test';
 
 const meta = { title: 'Components/Picker' } satisfies Meta;
@@ -108,23 +108,21 @@ function PickerDemo() {
 
 function RailDemo() {
   const [activeIndex, setActiveIndex] = useState(0);
-  const target = useRef<ViewInstance>(null);
   return (
-    <View className="flex-1">
-      <BlurTargetView ref={target} className="flex-1">
+    <ProgressiveBlur.Scope>
+      <ProgressiveBlur.Target className="flex-1">
         <Button onPress={() => setActiveIndex(0)}>{options[activeIndex]?.label}</Button>
-      </BlurTargetView>
+      </ProgressiveBlur.Target>
       <IndexRail
         accessibilityLabel="Groups"
         accessibilityHint="Move between groups"
         accessibilityValueText={({ label }) => label}
         activeIndex={activeIndex}
         anchors={options}
-        blurTarget={target}
         onNavigate={setActiveIndex}
         renderIcon={({ label }) => <Text>{label[0]}</Text>}
       />
-    </View>
+    </ProgressiveBlur.Scope>
   );
 }
 

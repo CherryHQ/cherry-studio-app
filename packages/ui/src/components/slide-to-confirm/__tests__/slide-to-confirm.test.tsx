@@ -11,6 +11,7 @@ type Pan = {
   onStart: () => void;
   onUpdate: (event: { translationX: number }) => void;
   onEnd: (event: { velocityX: number }, success: boolean) => void;
+  onFinalize: () => void;
 };
 
 let mockReducedMotion = false;
@@ -74,6 +75,10 @@ jest.mock('react-native-gesture-handler', () => ({
           handlers.onEnd = callback;
           return this;
         },
+        onFinalize(callback: Pan['onFinalize']) {
+          handlers.onFinalize = callback;
+          return this;
+        },
       };
     },
   },
@@ -82,12 +87,14 @@ jest.mock('react-native-reanimated', () => ({
   __esModule: true,
   default: { View: jest.requireActual('react-native').View },
   Easing: { bezier: () => 'bezier', linear: 'linear' },
+  LayoutAnimationConfig: ({ children }: { children: ReactNode }) => children,
   ReduceMotion: { Never: 'never' },
   cancelAnimation: jest.fn(),
   clamp: (value: number, min: number, max: number) => Math.max(min, Math.min(value, max)),
   useAnimatedStyle: (readStyle: () => object) => readStyle,
   useDerivedValue: (readValue: () => number) => ({ get: readValue }),
   useReducedMotion: () => mockReducedMotion,
+  withTiming: (target: number) => target,
   useSharedValue: (initial: unknown) =>
     jest.requireActual('react').useRef({
       value: initial,
@@ -150,16 +157,17 @@ describe('SlideToConfirm', () => {
     await renderSlider();
     startDrag();
     act(() => pan().onUpdate({ translationX: 159 }));
-    expect(thumb().props.style().transform).toEqual([{ translateX: 159 }]);
+    expect(thumb().props.style().transform[0]).toEqual({ translateX: 159 });
     expect(onConfirm).not.toHaveBeenCalled();
     expect(mockMedium).not.toHaveBeenCalled();
 
     act(() => pan().onUpdate({ translationX: 160 }));
-    expect(thumb().props.style().transform).toEqual([{ translateX: 200 }]);
+    expect(thumb().props.style().transform[0]).toEqual({ translateX: 200 });
     expect(onConfirm).toHaveBeenCalledTimes(1);
     act(() => {
       pan().onUpdate({ translationX: 190 });
       pan().onEnd({ velocityX: 250 }, true);
+      pan().onFinalize();
     });
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(mockMedium).toHaveBeenCalledTimes(1);
@@ -172,6 +180,7 @@ describe('SlideToConfirm', () => {
     act(() => {
       pan().onUpdate({ translationX: 160 });
       pan().onEnd({ velocityX: 0 }, true);
+      pan().onFinalize();
     });
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(thumb().props.style().transform).toEqual([{ translateX: 155 }]);
@@ -181,7 +190,7 @@ describe('SlideToConfirm', () => {
       pan().onUpdate({ translationX: 10 });
     });
     expect(onConfirm).toHaveBeenCalledTimes(1);
-    expect(thumb().props.style().transform).toEqual([{ translateX: 10 }]);
+    expect(thumb().props.style().transform[0]).toEqual({ translateX: 10 });
     act(() => pan().onUpdate({ translationX: 160 }));
     expect(onConfirm).toHaveBeenCalledTimes(2);
   });
@@ -192,6 +201,7 @@ describe('SlideToConfirm', () => {
     act(() => {
       pan().onUpdate({ translationX: 120 });
       pan().onEnd({ velocityX: -220 }, true);
+      pan().onFinalize();
     });
     expect(mockWithSpring).toHaveBeenCalledWith(0, {
       ...spring.settle,

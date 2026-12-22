@@ -15,6 +15,7 @@ jest.mock('../surface-frame/surface-frame', () => {
 
 jest.mock('uniwind', () => ({
   useResolveClassNames: jest.fn(),
+  withUniwind: (Component: unknown) => Component,
 }));
 
 describe('Surface', () => {
@@ -62,10 +63,20 @@ describe('Surface', () => {
       'bg-popover',
       'dark:bg-secondary',
       { borderCurve: 'continuous' },
+      'tinted',
     ],
   ] as const)(
     'maps %s and %s to one fallback and glass specification',
-    (shape, tone, className, cornerRadius, tintClassName, fallbackOverlayClassName, style) => {
+    (
+      shape,
+      tone,
+      className,
+      cornerRadius,
+      tintClassName,
+      fallbackOverlayClassName,
+      style,
+      expectedMaterial: 'frosted' | 'tinted' = 'frosted',
+    ) => {
       act(() => {
         renderer = create(
           <Surface interactive shape={shape} testID="surface" tone={tone}>
@@ -79,6 +90,7 @@ describe('Surface', () => {
         cornerRadius,
         fallbackOverlayClassName,
         interactive: true,
+        material: expectedMaterial,
         style,
         testID: 'surface',
         tintClassName,
@@ -115,8 +127,29 @@ describe('Surface', () => {
     expect(renderer!.root.findByType('SurfaceFrame').props).toMatchObject({
       className: 'bg-card rounded-2xl border-continuous',
       cornerRadius: 14.4,
+      material: 'frosted',
       style: { borderCurve: 'continuous' },
       tintClassName: 'bg-card',
+    });
+  });
+
+  it('resolves tinted popover fallback to bg-popover and clears tint for material="clear"', () => {
+    act(() => {
+      renderer = create(<Surface material="tinted" shape="card" tone="popover" />);
+    });
+
+    expect(renderer!.root.findByType('SurfaceFrame').props).toMatchObject({
+      material: 'tinted',
+      tintClassName: 'bg-popover',
+    });
+
+    act(() => {
+      renderer!.update(<Surface material="clear" shape="pill" tone="popover-tinted" />);
+    });
+
+    expect(renderer!.root.findByType('SurfaceFrame').props).toMatchObject({
+      material: 'clear',
+      tintClassName: undefined,
     });
   });
 });

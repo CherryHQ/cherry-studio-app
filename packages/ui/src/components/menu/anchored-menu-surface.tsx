@@ -1,6 +1,5 @@
-import { type ReactNode, useEffect, useState } from 'react';
-import { Platform, useWindowDimensions } from 'react-native';
-import { KeyboardEvents } from 'react-native-keyboard-controller';
+import { type ReactNode, useState } from 'react';
+import { useWindowDimensions } from 'react-native';
 import Animated, { interpolate, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -9,6 +8,7 @@ import type { MenuInteractionValue } from './menu-interaction';
 import { MenuOverlay } from './menu-overlay';
 import { MenuPanel } from './menu-panel';
 import type { MenuAnchor } from './menu.types';
+import { useAndroidMenuKeyboardDismiss } from './use-android-menu-keyboard-dismiss';
 import { useMenuMotion } from './use-menu-motion';
 
 type AnchoredMenuSurfaceProps = {
@@ -45,14 +45,7 @@ export function AnchoredMenuSurface({
   const [panelHeight, setPanelHeight] = useState(0);
   const { progress, isVisible } = useMenuMotion(isOpen, panelHeight > 0);
 
-  useEffect(() => {
-    if (Platform.OS !== 'android' || !isOpen) return;
-    // The keyboard can move the trigger without changing the window dimensions.
-    const subscriptions = (['keyboardWillShow', 'keyboardWillHide'] as const).map((event) =>
-      KeyboardEvents.addListener(event, () => onClose()),
-    );
-    return () => subscriptions.forEach((subscription) => subscription.remove());
-  }, [isOpen, onClose]);
+  useAndroidMenuKeyboardDismiss(isOpen, onClose);
 
   const {
     left,

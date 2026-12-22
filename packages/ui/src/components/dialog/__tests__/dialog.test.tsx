@@ -20,6 +20,7 @@ jest.mock('react-native-reanimated', () => {
     ReduceMotion: { Never: 'never' },
     useAnimatedStyle: (factory: () => object) => factory(),
     useSharedValue: (initial: number) => ({ get: () => initial, set: jest.fn() }),
+    withSpring: jest.fn((target: number) => target),
     withTiming: jest.fn((target: number) => target),
   };
 });

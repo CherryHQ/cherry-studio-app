@@ -91,6 +91,7 @@ function ButtonGroupRoot({
     <ButtonGroupContext value={contextValue}>
       <Surface
         className="self-start shadow-sm shadow-constant-black/10 dark:shadow-constant-black/40"
+        interactive
         shape={shape}
         testID={testID}
         tone="chrome"

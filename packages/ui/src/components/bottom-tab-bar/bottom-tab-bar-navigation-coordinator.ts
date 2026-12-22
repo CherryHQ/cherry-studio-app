@@ -1,6 +1,9 @@
 const RAPID_TAP_WINDOW_MS = 260;
 const RAPID_TAP_COALESCE_MS = 96;
 const DEFAULT_RECONCILE_MS = 320;
+const TOUCH_TAP_DEDUP_WINDOW_MS = 120;
+
+export type TabCommitSource = 'touch' | 'press';
 
 export type ScheduleNavigationOptions = {
   immediate: boolean;
@@ -34,6 +37,9 @@ export function createTabBarNavigationCoordinator<TValue extends string>(
   let reconcileTimeout: ReturnType<typeof setTimeout> | null = null;
   let transitionPending = false;
   let deferredReconcileTarget: TValue | undefined;
+  let lastCommitValue: TValue | undefined;
+  let lastCommitSource: TabCommitSource | null = null;
+  let lastCommitAt = 0;
 
   const reconcileMs = coordinatorOptions.reconcileMs ?? DEFAULT_RECONCILE_MS;
   let onReconcile = coordinatorOptions.onReconcile;
@@ -55,6 +61,12 @@ export function createTabBarNavigationCoordinator<TValue extends string>(
       reconcileTimeout = null;
     }
     deferredReconcileTarget = undefined;
+  };
+
+  const clearCommitDedup = () => {
+    lastCommitValue = undefined;
+    lastCommitSource = null;
+    lastCommitAt = 0;
   };
 
   const cancel = () => {
@@ -91,6 +103,7 @@ export function createTabBarNavigationCoordinator<TValue extends string>(
   return {
     beginScrub: () => {
       cancel();
+      clearCommitDedup();
       if (dispatchedTargetValue !== undefined) {
         supersededValues.add(dispatchedTargetValue);
       }
@@ -99,11 +112,26 @@ export function createTabBarNavigationCoordinator<TValue extends string>(
       scrubActive = true;
     },
     cancel,
+    clearCommitDedup,
+    consumeOppositeCommitSource: (value: TValue, source: TabCommitSource) => {
+      const matched =
+        lastCommitValue === value &&
+        lastCommitSource !== null &&
+        lastCommitSource !== source &&
+        Date.now() - lastCommitAt <= TOUCH_TAP_DEDUP_WINDOW_MS;
+      if (matched) clearCommitDedup();
+      return matched;
+    },
     getEffectiveValue: () => pendingTargetValue ?? currentValue,
     getLastAnimatedIndex: () => lastAnimatedIndex,
     getValue: () => currentValue,
     isScrubActive: () => scrubActive,
     isStaleCommit: () => staleCommit,
+    recordCommitSource: (value: TValue, source: TabCommitSource) => {
+      lastCommitValue = value;
+      lastCommitSource = source;
+      lastCommitAt = Date.now();
+    },
     scheduleNavigation: (
       nextValue: TValue,
       run: () => void,
