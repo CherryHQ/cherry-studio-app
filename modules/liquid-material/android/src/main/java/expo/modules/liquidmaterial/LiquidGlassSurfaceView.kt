@@ -27,29 +27,33 @@ import kotlin.math.ceil
  * composers, dialogs, and popovers.
  *
  * Samples the shared [LiquidBackdropHostView] hardware [RenderNode] using screen coordinates
- * (supporting both sibling scopes and separate Modal / OverKeyboardView windows), automatically
- * downsamples large surfaces to `0.5x` to protect GPU fill bandwidth, caches by
- * `(backdropGeneration, dx, dy)` so idle surfaces reuse HWUI's blurred texture, and provides
- * optional non-consuming interactive highlight/refraction response when pressed.
+ * (supporting both sibling scopes and separate Modal / OverKeyboardView windows), consistently
+ * downsamples blurred surfaces to `0.5x` to protect GPU fill bandwidth, caches the post-effect
+ * output in a hardware compositing layer keyed by `(backdropGeneration, dx, dy)` so settled
+ * surfaces blit as a single GPU quad with zero shader execution, and provides optional
+ * non-consuming interactive highlight/refraction response when pressed.
  */
 class LiquidGlassSurfaceView(
   context: Context,
   appContext: AppContext,
 ) : ExpoView(context, appContext), LiquidBackdropConsumer {
   companion object {
-    private const val LARGE_SURFACE_SCALE = 0.5f
-    private const val LARGE_SURFACE_DP_AREA = 200f * 100f
+    private const val DOWNSAMPLED_SCALE = 0.5f
+    private const val MIN_DOWNSAMPLE_BLUR_DP = 4f
+    private const val MIN_DOWNSAMPLE_DIM_DP = 24f
     private const val PRESS_IN_DURATION_MS = 110L
     private const val PRESS_OUT_DURATION_MS = 220L
   }
 
   private val density = resources.displayMetrics.density
-  private val largeSurfacePxArea = LARGE_SURFACE_DP_AREA * density * density
   private var registeredId: String? = null
   private var hostRef: LiquidBackdropHostView? = null
 
   private val glassNode: RenderNode? =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) RenderNode("LiquidGlassSurface") else null
+  private val cachedLayerNode: RenderNode? =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) RenderNode("LiquidGlassLayer") else null
+  private var compositingLayerEnabled = false
 
   private var glassShader: RuntimeShader? = null
   private var cachedBlurVibrancyEffect: RenderEffect? = null
@@ -199,6 +203,11 @@ class LiquidGlassSurfaceView(
     set(value) {
       if (field == value) return
       field = value
+      if (!value && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        ensureCachedLayer(false)
+        cachedLayerNode?.discardDisplayList()
+        glassNode?.discardDisplayList()
+      }
       invalidateSampleCache()
       invalidate()
     }
@@ -218,8 +227,22 @@ class LiquidGlassSurfaceView(
     lastRecordedGen = -1L
   }
 
+  @RequiresApi(Build.VERSION_CODES.S)
+  private fun ensureCachedLayer(enable: Boolean) {
+    if (compositingLayerEnabled == enable) return
+    cachedLayerNode?.setUseCompositingLayer(enable, null)
+    compositingLayerEnabled = enable
+  }
+
   private fun computeSampleScale(w: Int, h: Int): Float {
-    return if (w.toFloat() * h.toFloat() > largeSurfacePxArea) LARGE_SURFACE_SCALE else 1f
+    return if (
+      blurRadiusDp >= MIN_DOWNSAMPLE_BLUR_DP &&
+      minOf(w, h) >= MIN_DOWNSAMPLE_DIM_DP * density
+    ) {
+      DOWNSAMPLED_SCALE
+    } else {
+      1f
+    }
   }
 
   private fun cancelPressAnimation() {
@@ -333,6 +356,8 @@ class LiquidGlassSurfaceView(
     hostRef = null
     invalidateSampleCache()
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      ensureCachedLayer(false)
+      cachedLayerNode?.discardDisplayList()
       glassNode?.discardDisplayList()
     }
     super.onDetachedFromWindow()
@@ -391,6 +416,7 @@ class LiquidGlassSurfaceView(
     sourceNode: RenderNode,
   ): Boolean {
     val node = glassNode ?: return false
+    val layer = cachedLayerNode ?: return false
     if (glassShader == null) glassShader = LiquidMaterialShaders.createGlassSurfaceShader()
     val shader = glassShader ?: return false
 
@@ -410,7 +436,8 @@ class LiquidGlassSurfaceView(
     val sh = ceil(h * sampleScale).toInt().coerceAtLeast(1)
     val sMargin = ceil(margin * sampleScale).toInt().coerceAtLeast(2)
 
-    if (effectsDirty || blurDirty || sampleScale != lastScale) {
+    val effectsWereDirty = effectsDirty || blurDirty || sampleScale != lastScale
+    if (effectsWereDirty) {
       val opaqueTint = LiquidMaterialShaders.opaqueColorInt(tintColor)
       val opaqueSpec = LiquidMaterialShaders.opaqueColorInt(specularColor)
       val effectiveTintOpacity = if (Color.alpha(tintColor) == 0) 0f else tintOpacity
@@ -463,17 +490,18 @@ class LiquidGlassSurfaceView(
     val dy = relOffset[1]
     val gen = host.backdropGeneration
 
-    if (
+    val needsSampleRecord =
       gen != lastRecordedGen ||
-      lastDx.isNaN() ||
-      lastDy.isNaN() ||
-      abs(dx - lastDx) > 0.5f ||
-      abs(dy - lastDy) > 0.5f ||
-      w != lastW ||
-      h != lastH ||
-      sampleScale != lastScale ||
-      !node.hasDisplayList()
-    ) {
+        lastDx.isNaN() ||
+        lastDy.isNaN() ||
+        abs(dx - lastDx) > 0.5f ||
+        abs(dy - lastDy) > 0.5f ||
+        w != lastW ||
+        h != lastH ||
+        sampleScale != lastScale ||
+        !node.hasDisplayList()
+
+    if (needsSampleRecord) {
       node.setPosition(-sMargin, -sMargin, sw + sMargin, sh + sMargin)
       val rec = node.beginRecording(sw + sMargin * 2, sh + sMargin * 2)
       try {
@@ -494,11 +522,23 @@ class LiquidGlassSurfaceView(
       lastScale = sampleScale
     }
 
+    val layerNeedsRecord = needsSampleRecord || effectsWereDirty || !layer.hasDisplayList()
+    if (layerNeedsRecord) {
+      ensureCachedLayer(true)
+      layer.setPosition(0, 0, sw, sh)
+      val lrec = layer.beginRecording(sw, sh)
+      try {
+        lrec.drawRenderNode(node)
+      } finally {
+        layer.endRecording()
+      }
+    }
+
     val save = canvas.save()
     if (sampleScale != 1f) {
       canvas.scale(1f / sampleScale, 1f / sampleScale)
     }
-    canvas.drawRenderNode(node)
+    canvas.drawRenderNode(layer)
     canvas.restoreToCount(save)
     return true
   }
@@ -510,6 +550,7 @@ class LiquidGlassSurfaceView(
     sourceNode: RenderNode,
   ) {
     val node = glassNode ?: return
+    val layer = cachedLayerNode ?: return
     val w = width
     val h = height
     val sampleScale = computeSampleScale(w, h)
@@ -520,7 +561,8 @@ class LiquidGlassSurfaceView(
     val sh = ceil(h * sampleScale).toInt().coerceAtLeast(1)
     val sMargin = ceil(margin * sampleScale).toInt().coerceAtLeast(2)
 
-    if (effectsDirty || sampleScale != lastScale) {
+    val effectsWereDirty = effectsDirty || sampleScale != lastScale
+    if (effectsWereDirty) {
       val blurEffect = RenderEffect.createBlurEffect(scaledBlurPx, scaledBlurPx, Shader.TileMode.CLAMP)
       val vibrancy = LiquidMaterialShaders.createVibrancyEffect(if (isDark) 1.1f else 1.15f, blurEffect)
       node.setRenderEffect(vibrancy)
@@ -532,17 +574,18 @@ class LiquidGlassSurfaceView(
     val dy = relOffset[1]
     val gen = host.backdropGeneration
 
-    if (
+    val needsSampleRecord =
       gen != lastRecordedGen ||
-      lastDx.isNaN() ||
-      lastDy.isNaN() ||
-      abs(dx - lastDx) > 0.5f ||
-      abs(dy - lastDy) > 0.5f ||
-      w != lastW ||
-      h != lastH ||
-      sampleScale != lastScale ||
-      !node.hasDisplayList()
-    ) {
+        lastDx.isNaN() ||
+        lastDy.isNaN() ||
+        abs(dx - lastDx) > 0.5f ||
+        abs(dy - lastDy) > 0.5f ||
+        w != lastW ||
+        h != lastH ||
+        sampleScale != lastScale ||
+        !node.hasDisplayList()
+
+    if (needsSampleRecord) {
       node.setPosition(-sMargin, -sMargin, sw + sMargin, sh + sMargin)
       val rec = node.beginRecording(sw + sMargin * 2, sh + sMargin * 2)
       try {
@@ -562,11 +605,23 @@ class LiquidGlassSurfaceView(
       lastScale = sampleScale
     }
 
+    val layerNeedsRecord = needsSampleRecord || effectsWereDirty || !layer.hasDisplayList()
+    if (layerNeedsRecord) {
+      ensureCachedLayer(true)
+      layer.setPosition(0, 0, sw, sh)
+      val lrec = layer.beginRecording(sw, sh)
+      try {
+        lrec.drawRenderNode(node)
+      } finally {
+        layer.endRecording()
+      }
+    }
+
     val save = canvas.save()
     if (sampleScale != 1f) {
       canvas.scale(1f / sampleScale, 1f / sampleScale)
     }
-    canvas.drawRenderNode(node)
+    canvas.drawRenderNode(layer)
     canvas.restoreToCount(save)
 
     if (tintOpacity > 0.001f && Color.alpha(tintColor) > 0) {

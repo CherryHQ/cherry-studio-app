@@ -123,7 +123,63 @@ const layoutProperties = new Set([
   'gap',
   'rowGap',
   'columnGap',
+  'display',
+  'position',
+  'flex',
+  'flexGrow',
+  'flexShrink',
 ]);
+const keyboardLayoutSignals = new Set([
+  'keyboardHeight',
+  'keyboardProgress',
+  'dockLift',
+  'bottomClearance',
+  'bottomY',
+  'maxY',
+  'drawerProgress',
+  'liveDockHeight',
+  'sheetOffset',
+]);
+function visitAnimatedStyleLayoutProperties(sourceCode, node, seen, onMatch, getContext) {
+  const imported = importedBinding(sourceCode, node.callee);
+  if (imported && imported.source !== 'react-native-reanimated') return;
+  if ((imported?.name ?? node.callee.name) !== 'useAnimatedStyle') return;
+  const callback = localValue(sourceCode, node.arguments[0]);
+  if (!functionTypes.has(callback?.type)) return;
+  const ctx = getContext ? getContext(callback.body) : true;
+  if (!ctx) return;
+  function inspectStyle(expression) {
+    const style = localValue(sourceCode, expression);
+    if (!style || seen.has(style)) return;
+    seen.add(style);
+    if (style.type === 'ConditionalExpression') {
+      inspectStyle(style.consequent);
+      inspectStyle(style.alternate);
+    } else if (style.type === 'LogicalExpression') {
+      inspectStyle(style.left);
+      inspectStyle(style.right);
+    } else if (style.type === 'ObjectExpression') {
+      for (const property of style.properties) {
+        if (property.type === 'SpreadElement') inspectStyle(property.argument);
+        const prop = propertyName(property);
+        if (
+          layoutProperties.has(prop) &&
+          !isStaticLiteral(localValue(sourceCode, property.value))
+        ) {
+          onMatch(property, prop, ctx);
+        }
+      }
+    }
+  }
+  if (callback.body.type !== 'BlockStatement') {
+    inspectStyle(callback.body);
+    return;
+  }
+  someInBody(sourceCode, callback.body, (child) => {
+    if (child.type === 'ReturnStatement') inspectStyle(child.argument);
+    return false;
+  });
+}
 const functionTypes = new Set([
   'ArrowFunctionExpression',
   'FunctionExpression',
@@ -1709,44 +1765,65 @@ module.exports = {
       create(context) {
         const { sourceCode } = context;
         const seen = new Set();
-        function inspectStyle(expression) {
-          const style = localValue(sourceCode, expression);
-          if (!style || seen.has(style)) return;
-          seen.add(style);
-          if (style.type === 'ConditionalExpression') {
-            inspectStyle(style.consequent);
-            inspectStyle(style.alternate);
-          } else if (style.type === 'LogicalExpression') {
-            inspectStyle(style.left);
-            inspectStyle(style.right);
-          } else if (style.type === 'ObjectExpression') {
-            for (const property of style.properties) {
-              if (property.type === 'SpreadElement') inspectStyle(property.argument);
-              const prop = propertyName(property);
-              if (
-                layoutProperties.has(prop) &&
-                !isStaticLiteral(localValue(sourceCode, property.value))
-              ) {
-                context.report({ node: property, messageId: 'layout', data: { prop } });
-              }
+        return {
+          CallExpression(node) {
+            visitAnimatedStyleLayoutProperties(sourceCode, node, seen, (property, prop) => {
+              context.report({ node: property, messageId: 'layout', data: { prop } });
+            });
+          },
+        };
+      },
+    },
+    'no-keyboard-layout-animated-style': {
+      meta: {
+        schema: [],
+        messages: {
+          keyboardLayout:
+            '[cherry-motion] Animating layout property "{{prop}}" with high-frequency signal "{{signal}}" in useAnimatedStyle triggers synchronous Fabric Yoga commits every frame -> Split static layout from GPU-only transform/opacity -> See docs/references/performance-guardrails.md.',
+        },
+      },
+      create(context) {
+        const { sourceCode } = context;
+        const seen = new Set();
+        function findSignal(body) {
+          let found;
+          someInBody(sourceCode, body, (child) => {
+            if (
+              child.type === 'Identifier' &&
+              keyboardLayoutSignals.has(child.name) &&
+              !(
+                child.parent?.type === 'Property' &&
+                !child.parent.computed &&
+                child.parent.key === child
+              ) &&
+              !(
+                child.parent?.type === 'MemberExpression' &&
+                !child.parent.computed &&
+                child.parent.property === child
+              )
+            ) {
+              found = child.name;
+              return true;
             }
-          }
+            return false;
+          });
+          return found;
         }
         return {
           CallExpression(node) {
-            const imported = importedBinding(sourceCode, node.callee);
-            if (imported && imported.source !== 'react-native-reanimated') return;
-            if ((imported?.name ?? node.callee.name) !== 'useAnimatedStyle') return;
-            const callback = localValue(sourceCode, node.arguments[0]);
-            if (!functionTypes.has(callback?.type)) return;
-            if (callback.body.type !== 'BlockStatement') {
-              inspectStyle(callback.body);
-              return;
-            }
-            someInBody(sourceCode, callback.body, (child) => {
-              if (child.type === 'ReturnStatement') inspectStyle(child.argument);
-              return false;
-            });
+            visitAnimatedStyleLayoutProperties(
+              sourceCode,
+              node,
+              seen,
+              (property, prop, signal) => {
+                context.report({
+                  node: property,
+                  messageId: 'keyboardLayout',
+                  data: { prop, signal },
+                });
+              },
+              findSignal,
+            );
           },
         };
       },

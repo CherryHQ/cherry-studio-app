@@ -12,6 +12,7 @@ import android.widget.ScrollView
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.views.ExpoView
 import java.lang.ref.WeakReference
+import kotlin.math.abs
 
 internal interface LiquidBackdropConsumer {
   fun onBackdropHostChanged(host: LiquidBackdropHostView?)
@@ -33,6 +34,20 @@ internal object LiquidBackdropRegistry {
   private val hosts = HashMap<String, WeakReference<LiquidBackdropHostView>>()
   private val hostStack = ArrayList<WeakReference<LiquidBackdropHostView>>(8)
   private val consumers = HashMap<String, MutableList<WeakReference<LiquidBackdropConsumer>>>()
+  private var cachedActiveHost: WeakReference<LiquidBackdropHostView>? = null
+
+  private fun getOrResolveActiveHost(): LiquidBackdropHostView? {
+    val cached = cachedActiveHost?.get()
+    if (
+      cached != null &&
+      hostStack.lastOrNull()?.get() === cached &&
+      cached.hostEnabled &&
+      cached.isActuallyVisibleOnScreen()
+    ) {
+      return cached
+    }
+    return pruneAndResolveActiveHost()
+  }
 
   private fun pruneAndResolveActiveHost(): LiquidBackdropHostView? {
     var active: LiquidBackdropHostView? = null
@@ -53,6 +68,7 @@ internal object LiquidBackdropRegistry {
         break
       }
     }
+    cachedActiveHost = active?.let { WeakReference(it) }
     return active
   }
 
@@ -63,7 +79,7 @@ internal object LiquidBackdropRegistry {
   }
 
   fun isActiveHost(host: LiquidBackdropHostView): Boolean {
-    return pruneAndResolveActiveHost() === host
+    return getOrResolveActiveHost() === host
   }
 
   fun registerHost(id: String, host: LiquidBackdropHostView) {
@@ -309,6 +325,9 @@ class LiquidBackdropHostView(
     val sx = scrollable.scrollX
     val sy = scrollable.scrollY
     if (sx == lastScrollX && sy == lastScrollY) {
+      return@OnScrollChangedListener
+    }
+    if (lastScrollY != Int.MIN_VALUE && abs(sx - lastScrollX) + abs(sy - lastScrollY) < 2) {
       return@OnScrollChangedListener
     }
     lastScrollX = sx

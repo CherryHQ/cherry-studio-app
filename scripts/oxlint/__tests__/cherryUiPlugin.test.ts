@@ -150,6 +150,23 @@ const flattenableRoundedViewAllowed = [
   'function Row({ View }) { return <View className={cn("rounded-xl", pressed && "bg-secondary")} />; }',
 ];
 
+const layoutAnimatedStyleBlocked = [
+  "import { useAnimatedStyle } from 'react-native-reanimated'; useAnimatedStyle(() => ({ display: visible.get() ? 'flex' : 'none' }));",
+  "import { useAnimatedStyle } from 'react-native-reanimated'; useAnimatedStyle(() => ({ position: pinned.get() ? 'absolute' : 'relative' }));",
+];
+
+const keyboardLayoutBlocked = [
+  "import { useAnimatedStyle } from 'react-native-reanimated'; useAnimatedStyle(() => ({ paddingBottom: dockLift.get() }));",
+  "import { useAnimatedStyle } from 'react-native-reanimated'; useAnimatedStyle(() => ({ display: bottomY.get() > 0 ? 'flex' : 'none', transform: [{ translateY: 0 }] }));",
+  "import { useAnimatedStyle } from 'react-native-reanimated'; useAnimatedStyle(() => { return { height: Math.max(0, keyboardHeight.get()) }; });",
+];
+
+const keyboardLayoutAllowed = [
+  "import { useAnimatedStyle } from 'react-native-reanimated'; useAnimatedStyle(() => ({ paddingBottom: contentBottomInset + composerInset.get() }));",
+  "import { useAnimatedStyle } from 'react-native-reanimated'; useAnimatedStyle(() => ({ opacity: bottomY.get() > 0 ? 1 : 0, transform: [{ translateY: -dockLift.get() }] }));",
+  "import { useAnimatedStyle } from 'react-native-reanimated'; useAnimatedStyle(() => ({ transform: [{ translateY: -keyboardHeight.get() * keyboardProgress.get() }] }));",
+];
+
 const caseKey = (filePath: string, source: string) => `${filePath}\0${source}`;
 let cached = new Map<string, LintDiagnostic[]>();
 
@@ -178,6 +195,9 @@ beforeAll(() => {
   for (const code of squarePressAllowed) add(uiFile, code);
   for (const code of flattenableRoundedViewBlocked) add(uiFile, code);
   for (const code of flattenableRoundedViewAllowed) add(uiFile, code);
+  for (const code of layoutAnimatedStyleBlocked) add(uiFile, code);
+  for (const code of keyboardLayoutBlocked) add(uiFile, code);
+  for (const code of keyboardLayoutAllowed) add(uiFile, code);
 
   cached = lintFilesInWaves([...unique.values()]);
 });
@@ -275,6 +295,42 @@ describe('cherry-ui/no-flattenable-rounded-view', () => {
 
   it.each(flattenableRoundedViewAllowed)(
     'allows non-flattenable or non-transitioning rounded views in %s',
+    (code) => {
+      expect(violations(code, rule, uiFile)).toHaveLength(0);
+    },
+  );
+});
+
+describe('cherry-motion/no-layout-animated-style', () => {
+  const rule = 'cherry-motion/no-layout-animated-style';
+
+  it.each(layoutAnimatedStyleBlocked)('blocks dynamic layout properties in %s', (code) => {
+    expect(violations(code, rule, uiFile)).toMatchObject([
+      {
+        severity: 'error',
+        message: expect.stringContaining('Animating layout property'),
+      },
+    ]);
+  });
+});
+
+describe('cherry-motion/no-keyboard-layout-animated-style', () => {
+  const rule = 'cherry-motion/no-keyboard-layout-animated-style';
+
+  it.each(keyboardLayoutBlocked)(
+    'blocks layout animation driven by keyboard/dock signals in %s',
+    (code) => {
+      expect(violations(code, rule, uiFile)).toMatchObject([
+        {
+          severity: 'error',
+          message: expect.stringContaining('synchronous Fabric Yoga commits'),
+        },
+      ]);
+    },
+  );
+
+  it.each(keyboardLayoutAllowed)(
+    'allows split static layout and GPU-only animated styles in %s',
     (code) => {
       expect(violations(code, rule, uiFile)).toHaveLength(0);
     },

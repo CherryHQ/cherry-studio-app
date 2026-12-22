@@ -11,7 +11,7 @@ import {
   useMemo,
   useRef,
 } from 'react';
-import { type LayoutChangeEvent, Pressable, View } from 'react-native';
+import { type LayoutChangeEvent, Platform, Pressable, View } from 'react-native';
 import Animated, {
   Extrapolation,
   interpolate,
@@ -48,6 +48,11 @@ const expandedAccessoriesRowStyle = {
   paddingRight: composerExpansionAccessorySlot,
 } as const;
 const expandedFooterMaskStyle = { height: 1200, top: -activeToolbarGap } as const;
+const expandedFieldFrameStyle = {
+  bottom: restingInputHeight + activeToolbarGap,
+  left: 0,
+  right: 0,
+} as const;
 // Shorter than the keyboard on purpose: the editor finishes its shape early in the keyboard's
 // travel, so the transcript reads one motion with a small early growth instead of two
 // overlapping ones. Interruptions reverse it; Reduce Motion lands directly.
@@ -200,13 +205,17 @@ export function ComposerEditor({
     [publishFieldFocusRect],
   );
 
+  const isAndroid = Platform.OS === 'android';
   const morphFrameStyle = useAnimatedStyle(() => ({
     height:
-      naturalFieldHeight.get() + activeProgress.get() * (restingInputHeight + activeToolbarGap),
+      naturalFieldHeight.get() +
+      (isAndroid ? (editingTarget.get() ? 1 : 0) : activeProgress.get()) *
+        (restingInputHeight + activeToolbarGap),
   }));
   const fieldFrameStyle = useAnimatedStyle(() => ({
-    bottom: activeProgress.get() * (restingInputHeight + activeToolbarGap),
-    // A width change rewraps the native field. Commit its target width once and clip the morph.
+    // Pin height to the measured draft instead of animating `bottom`, avoiding per-frame
+    // Fabric Yoga commits during keyboard open/close while keeping target width snapped.
+    height: naturalFieldHeight.get(),
     left: editingTarget.get() ? 0 : restingActionSlotWidth * (hasCompactAccessory ? 2 : 1),
     right: editingTarget.get() ? 0 : restingActionSlotWidth * restingTrailingActionCount,
   }));
@@ -250,7 +259,7 @@ export function ComposerEditor({
           collapsable={false}
           className={isPresented ? 'absolute top-0' : 'absolute top-0 overflow-hidden'}
           pointerEvents="box-none"
-          style={fieldFrameStyle}
+          style={isPresented ? expandedFieldFrameStyle : fieldFrameStyle}
         >
           <Animated.View
             className={

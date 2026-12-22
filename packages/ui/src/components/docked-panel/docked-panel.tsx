@@ -5,7 +5,9 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, {
   cancelAnimation,
+  type DerivedValue,
   type SharedValue,
+  useAnimatedReaction,
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
@@ -58,6 +60,82 @@ export type DockedPanelProps = {
 
 const HANDLE_SIZE = { width: HANDLE_WIDTH, height: HANDLE_HEIGHT };
 const BAR_WIDTH = 4.5;
+
+function DockedPanelPopover({
+  bottomY,
+  children,
+  close,
+  dockY,
+  edgeProgress,
+  idPrefix,
+  isOpen,
+  minY,
+  panelProgress,
+  popoverHeight,
+  setPopoverHeight,
+  width,
+}: {
+  bottomY: DerivedValue<number>;
+  children: ReactNode;
+  close: () => void;
+  dockY: DerivedValue<number>;
+  edgeProgress: SharedValue<number>;
+  idPrefix: string;
+  isOpen: boolean;
+  minY: number;
+  panelProgress: SharedValue<number>;
+  popoverHeight: number;
+  setPopoverHeight: (height: number) => void;
+  width: number;
+}) {
+  const backdropStyle = useAnimatedStyle(() => ({ opacity: 0.12 * panelProgress.get() }));
+  const panelPosition = usePanelClip({
+    edgeProgress,
+    panelProgress,
+    dockY,
+    width,
+    minY,
+    bottomY,
+    popoverHeight,
+  });
+
+  return (
+    <>
+      <Animated.View
+        className="absolute inset-0 bg-scrim"
+        pointerEvents="none"
+        style={backdropStyle}
+      />
+      {isOpen ? (
+        <BackgroundPressExclusion className="absolute inset-0">
+          <Pressable
+            accessible={false}
+            className="absolute inset-0"
+            onPress={close}
+            testID={`${idPrefix}-backdrop`}
+          />
+        </BackgroundPressExclusion>
+      ) : null}
+      <Animated.View
+        accessibilityElementsHidden={!isOpen}
+        accessibilityViewIsModal={isOpen}
+        className={cn(
+          'absolute top-0 left-0 max-w-full shadow-md',
+          pressSurface.panel.outerRadiusClassName,
+        )}
+        importantForAccessibility={isOpen ? 'auto' : 'no-hide-descendants'}
+        onLayout={(event) => setPopoverHeight(event.nativeEvent.layout.height)}
+        pointerEvents={isOpen ? 'auto' : 'none'}
+        style={[{ width: resolvePopoverWidth(width) }, panelPosition]}
+        testID={`${idPrefix}-popover`}
+      >
+        <Surface shape="card" tone="popover" className="border border-border-subtle bg-popover">
+          {children}
+        </Surface>
+      </Animated.View>
+    </>
+  );
+}
 
 function Frame({
   children,
@@ -131,12 +209,21 @@ function Frame({
       : y;
   });
 
+  const [handleFits, setHandleFits] = useState(true);
+  useAnimatedReaction(
+    () => bottomY.get() - minY >= HANDLE_HEIGHT,
+    (fits, previous) => {
+      if (fits !== previous) {
+        scheduleOnRN(setHandleFits, fits);
+      }
+    },
+  );
   const handlePosition = useAnimatedStyle(() => ({
+    opacity: bottomY.get() - minY >= HANDLE_HEIGHT ? 1 : 0,
     transform: [
       { translateX: clampHandleY(dockX.get() + panOffsetX.get(), 0, maxX) },
       { translateY: clampHandleY(dockY.get() + panOffsetY.get(), minY, maxY.get()) },
     ],
-    display: bottomY.get() - minY >= HANDLE_HEIGHT ? 'flex' : 'none',
   }));
   const barStyle = useAnimatedStyle(() => ({
     opacity: (1 - wakeProgress.get()) * breath.get(),
@@ -146,17 +233,6 @@ function Frame({
     opacity: wakeProgress.get(),
     transform: [{ scale: 0.9 + 0.1 * wakeProgress.get() }],
   }));
-  const backdropStyle = useAnimatedStyle(() => ({ opacity: 0.12 * panelProgress.get() }));
-
-  const panelPosition = usePanelClip({
-    edgeProgress,
-    panelProgress,
-    dockY,
-    width,
-    minY,
-    bottomY,
-    popoverHeight,
-  });
   const gesture = useMemo(() => {
     const pan = Gesture.Pan()
       .minDistance(6)
@@ -247,43 +323,30 @@ function Frame({
       pointerEvents="box-none"
     >
       {isVisible ? (
-        <>
-          <Animated.View
-            className="absolute inset-0 bg-scrim"
-            pointerEvents="none"
-            style={backdropStyle}
-          />
-          {isOpen ? (
-            <BackgroundPressExclusion className="absolute inset-0">
-              <Pressable
-                accessible={false}
-                className="absolute inset-0"
-                onPress={close}
-                testID={`${idPrefix}-backdrop`}
-              />
-            </BackgroundPressExclusion>
-          ) : null}
-          <Animated.View
-            accessibilityElementsHidden={!isOpen}
-            accessibilityViewIsModal={isOpen}
-            className={cn(
-              'absolute top-0 left-0 max-w-full shadow-md',
-              pressSurface.panel.outerRadiusClassName,
-            )}
-            importantForAccessibility={isOpen ? 'auto' : 'no-hide-descendants'}
-            onLayout={(event) => setPopoverHeight(event.nativeEvent.layout.height)}
-            pointerEvents={isOpen ? 'auto' : 'none'}
-            style={[{ width: resolvePopoverWidth(width) }, panelPosition]}
-            testID={`${idPrefix}-popover`}
-          >
-            <Surface shape="card" tone="popover" className="border border-border-subtle bg-popover">
-              {children}
-            </Surface>
-          </Animated.View>
-        </>
+        <DockedPanelPopover
+          bottomY={bottomY}
+          close={close}
+          dockY={dockY}
+          edgeProgress={edgeProgress}
+          idPrefix={idPrefix}
+          isOpen={isOpen}
+          minY={minY}
+          panelProgress={panelProgress}
+          popoverHeight={popoverHeight}
+          setPopoverHeight={setPopoverHeight}
+          width={width}
+        >
+          {children}
+        </DockedPanelPopover>
       ) : null}
       {!isOpen && width > 0 ? (
-        <Animated.View className="absolute top-0 left-0" style={[HANDLE_SIZE, handlePosition]}>
+        <Animated.View
+          accessibilityElementsHidden={!handleFits}
+          className="absolute top-0 left-0"
+          importantForAccessibility={handleFits ? 'auto' : 'no-hide-descendants'}
+          pointerEvents={handleFits ? 'auto' : 'none'}
+          style={[HANDLE_SIZE, handlePosition]}
+        >
           <BackgroundPressExclusion>
             <GestureDetector gesture={gesture}>
               <View

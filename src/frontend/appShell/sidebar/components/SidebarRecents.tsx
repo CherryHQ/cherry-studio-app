@@ -7,7 +7,7 @@ import {
   Typography,
 } from '@cherrystudio/ui/components';
 import { useLoadingFeedback } from '@cherrystudio/ui/utils';
-import { type ReactNode, useCallback, useMemo } from 'react';
+import { memo, type ReactNode, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ConversationSourceBoundary } from '@/frontend/appShell/conversation';
@@ -40,7 +40,7 @@ function SidebarTeamCatalogOverlay({
   );
 }
 
-export function SidebarRecents({
+export const SidebarRecents = memo(function SidebarRecents({
   navigationRow,
   registerEndReachedHandler,
   renderViewport,
@@ -83,28 +83,31 @@ export function SidebarRecents({
     [handleModeChange, isSessionMode, t],
   );
 
-  const header = (
-    <Drawer.Mode
-      label={modeLabel}
-      items={menuItems}
-      disabled={isSelecting || isDeleting}
-      accessibilityLabel={t('navigation.chooseSidebarView')}
-      testID="sidebar-recents-mode-toggle"
-    />
+  const header = useMemo(
+    () => (
+      <Drawer.Mode
+        label={modeLabel}
+        items={menuItems}
+        disabled={isSelecting || isDeleting}
+        accessibilityLabel={t('navigation.chooseSidebarView')}
+        testID="sidebar-recents-mode-toggle"
+      />
+    ),
+    [isDeleting, isSelecting, menuItems, modeLabel, t],
   );
-  const content = (recentsHeader: ReactNode) => (
-    <SidebarConversationList
-      mode={mode}
-      showLoading={showLoading}
-      registerEndReachedHandler={registerEndReachedHandler}
-      header={
-        <>
-          {navigationRow}
-          {recentsHeader}
-        </>
-      }
-      renderViewport={renderViewport}
-    />
+  // The whole break below the navigation rows, which add no trailing space of their own.
+  const recentsHeader = useMemo(
+    () => <Drawer.Heading>{isSelecting ? <SidebarSelectionHeader /> : header}</Drawer.Heading>,
+    [header, isSelecting],
+  );
+  const localListHeader = useMemo(
+    () => (
+      <>
+        {navigationRow}
+        {recentsHeader}
+      </>
+    ),
+    [navigationRow, recentsHeader],
   );
   if (source === 'remote')
     return (
@@ -114,14 +117,23 @@ export function SidebarRecents({
         renderViewport={renderViewport}
         showLoading={showLoading}
       >
-        {content}
+        {(remoteRecentsHeader: ReactNode) => (
+          <SidebarConversationList
+            mode={mode}
+            showLoading={showLoading}
+            registerEndReachedHandler={registerEndReachedHandler}
+            header={
+              <>
+                {navigationRow}
+                {remoteRecentsHeader}
+              </>
+            }
+            renderViewport={renderViewport}
+          />
+        )}
       </SidebarDesktopSource>
     );
 
-  // The whole break below the navigation rows, which add no trailing space of their own.
-  const recentsHeader = (
-    <Drawer.Heading>{isSelecting ? <SidebarSelectionHeader /> : header}</Drawer.Heading>
-  );
   return (
     <ConversationSourceBoundary
       source={{ kind: 'local' }}
@@ -145,11 +157,17 @@ export function SidebarRecents({
       }
     >
       <SidebarTeamCatalogOverlay loadSessions={mode === 'sessions'}>
-        {content(recentsHeader)}
+        <SidebarConversationList
+          mode={mode}
+          showLoading={showLoading}
+          registerEndReachedHandler={registerEndReachedHandler}
+          header={localListHeader}
+          renderViewport={renderViewport}
+        />
       </SidebarTeamCatalogOverlay>
     </ConversationSourceBoundary>
   );
-}
+});
 
 function SidebarSelectionHeader() {
   const { t } = useTranslation();

@@ -401,22 +401,38 @@ export function ComposerClearance({
   const liveDockHeight = composer?.compactDockHeight;
   const { height: keyboardHeight, progress: keyboardProgress } = useReanimatedKeyboardAnimation();
   const keyboardOffset = getComposerKeyboardStickyOffset(useSafeAreaInsets().bottom);
-  // Match the live dock top while holding layout padding steady through the editor morph.
-  const style = useAnimatedStyle(() => {
+  // Split static resting padding from per-frame GPU translation so keyboard frames never
+  // trigger Fabric layout commits.
+  const paddingStyle = useAnimatedStyle(() => ({
+    paddingBottom: contentBottomInset + (composerInset?.get() ?? 0),
+  }));
+  const translateStyle = useAnimatedStyle(() => {
     const settledHeight = composerInset?.get() ?? 0;
     const lift =
       dockLift?.get() ??
       Math.max(0, -keyboardHeight.get() - keyboardProgress.get() * keyboardOffset);
     const heightDelta = (liveDockHeight?.get() ?? settledHeight) - settledHeight;
     return {
-      paddingBottom: contentBottomInset + settledHeight,
       transform: [{ translateY: -(lift + heightDelta) / 2 }],
     };
   });
 
+  // Shrink-wrap centered states so translating them during keyboard motion does not invalidate
+  // the full-screen LiquidBackdropHostView bounds and wake top header blur layers.
   return (
-    <Animated.View className={clearanceClasses[layout]} style={style}>
-      {children}
+    <Animated.View className={clearanceClasses[layout]} style={paddingStyle}>
+      <Animated.View
+        className={
+          layout === 'fill'
+            ? 'flex-1'
+            : layout === 'notice'
+              ? 'w-full gap-3'
+              : 'w-full items-center'
+        }
+        style={translateStyle}
+      >
+        {children}
+      </Animated.View>
     </Animated.View>
   );
 }
