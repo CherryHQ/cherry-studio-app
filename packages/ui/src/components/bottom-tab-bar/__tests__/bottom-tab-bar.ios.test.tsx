@@ -1196,7 +1196,7 @@ describe('BottomTabBar.ios', () => {
     );
   });
 
-  it('moves and blooms the loupe on inactive tab touch-down and commits navigation only on release', async () => {
+  it('moves and blooms the loupe on inactive tab touch-down, commits directly on release, and dedups trailing onPress', async () => {
     const onValueChange = jest.fn();
     act(() => {
       renderer = create(
@@ -1226,7 +1226,8 @@ describe('BottomTabBar.ios', () => {
     expect((uniforms.get().uTouch as [number, number, number])[2]).toBe(0.8);
     expect((getPillX() as [{ translateX: number }])[0].translateX).toBeCloseTo(targetMoreX);
 
-    // Finger release commits navigation without double-triggering triggerTapLoupe or reading shared values on JS thread.
+    // onTouchesUp commits 'more' directly even without onPress; trailing onPress is deduplicated
+    // with zero double-bounce and zero JS-thread SharedValue reads.
     reanimated.withSequence.mockClear();
     const moreTab = renderer!.root.findByProps({ testID: 'tab-more' });
     act(() => {
@@ -1244,7 +1245,39 @@ describe('BottomTabBar.ios', () => {
     expect(onValueChange).toHaveBeenCalledWith('more');
   });
 
-  it('snaps the loupe back to the active tab on cancel, off-strip release, or unpressed timeout without navigating', async () => {
+  it('commits on release even when Pressable.onPress never fires', async () => {
+    const onValueChange = jest.fn();
+    act(() => {
+      renderer = create(
+        <BottomTabBar
+          items={makeItems()}
+          onValueChange={onValueChange}
+          testID="dock"
+          value="chat"
+        />,
+      );
+    });
+    measureStrip();
+    await flushCaptureFrames();
+
+    const handlers = getScrubHandlers();
+    const slotWidth = 354 / 3;
+    const moreTouchX = 2 * slotWidth + slotWidth / 2;
+
+    act(() => {
+      handlers.onTouchesDown({ changedTouches: [{ x: moreTouchX, y: 24 }] });
+      handlers.onTouchesUp({ changedTouches: [{ x: moreTouchX, y: 24 }] });
+    });
+
+    await flushAnimationFrame();
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(onValueChange).toHaveBeenCalledWith('more');
+    expect((getPillX() as [{ translateX: number }])[0].translateX).toBeCloseTo(
+      2 * slotWidth + (slotWidth - BOTTOM_TAB_BAR_PILL_WIDTH) / 2,
+    );
+  });
+
+  it('snaps the loupe back to the active tab on cancel or off-strip release without navigating', async () => {
     const onValueChange = jest.fn();
     act(() => {
       renderer = create(
@@ -1289,21 +1322,9 @@ describe('BottomTabBar.ios', () => {
     expect((getPillX() as [{ translateX: number }])[0].translateX).toBeCloseTo(chatX);
     expect(uniforms.get().uLensProgress).toBe(0);
     expect(onValueChange).not.toHaveBeenCalled();
-
-    // Case 3: release inside strip without a subsequent onPress expires cleanly back to chat
-    act(() => {
-      handlers.onTouchesDown({ changedTouches: [{ x: moreTouchX, y: 24 }] });
-      handlers.onTouchesUp({ changedTouches: [{ x: moreTouchX, y: 24 }] });
-    });
-    expect((getPillX() as [{ translateX: number }])[0].translateX).toBeCloseTo(moreX);
-    await act(async () => {
-      await new Promise((resolve) => globalThis.setTimeout(resolve, 160));
-    });
-    expect((getPillX() as [{ translateX: number }])[0].translateX).toBeCloseTo(chatX);
-    expect(onValueChange).not.toHaveBeenCalled();
   });
 
-  it('ignores touches outside the strip or on disabled/preview slots without blooming GlassLens or moving pillX', async () => {
+  it('ignores touches outside [0, rowHeight] or on disabled/preview slots without blooming GlassLens or moving pillX', async () => {
     const items = makeItems({ agents: { disabled: true } });
     act(() => {
       renderer = create(
@@ -1318,12 +1339,14 @@ describe('BottomTabBar.ios', () => {
     const startPillX = (getPillX() as [{ translateX: number }])[0].translateX;
     const slotWidth = 354 / 3;
 
-    act(() => {
-      handlers.onTouchesDown({ changedTouches: [{ x: 100, y: -40 }] });
-    });
-    expect(uniforms.get().uLensProgress).toBe(0);
-    expect(uniforms.get().uTouch).toEqual([0, 0, 0]);
-    expect((getPillX() as [{ translateX: number }])[0].translateX).toBeCloseTo(startPillX);
+    for (const y of [-4, 54]) {
+      act(() => {
+        handlers.onTouchesDown({ changedTouches: [{ x: 100, y }] });
+      });
+      expect(uniforms.get().uLensProgress).toBe(0);
+      expect(uniforms.get().uTouch).toEqual([0, 0, 0]);
+      expect((getPillX() as [{ translateX: number }])[0].translateX).toBeCloseTo(startPillX);
+    }
 
     act(() => {
       handlers.onTouchesDown({ changedTouches: [{ x: slotWidth + slotWidth / 2, y: 24 }] });

@@ -160,35 +160,37 @@ describe('createTabBarNavigationCoordinator', () => {
     coordinator.cancel();
   });
 
-  it('tracks touch-preview release reconciliation, matching consumption, expiration, and clearing', () => {
+  it('deduplicates opposite commit sources within the window without blocking same-source, expired, or cleared commits', () => {
     const coordinator = createTabBarNavigationCoordinator<'chat' | 'agents' | 'more'>('chat');
-    const onExpire = jest.fn();
 
-    coordinator.markTouchPreviewRelease(2, onExpire, 120);
-    expect(coordinator.consumeTouchPreviewRelease(1)).toBe(false);
-    expect(coordinator.consumeTouchPreviewRelease(2)).toBe(false);
-    jest.advanceTimersByTime(200);
-    expect(onExpire).not.toHaveBeenCalled();
+    // Opposite source within 120ms deduplicates once.
+    coordinator.recordCommitSource('more', 'touch');
+    expect(coordinator.consumeOppositeCommitSource('more', 'touch')).toBe(false);
+    expect(coordinator.consumeOppositeCommitSource('agents', 'press')).toBe(false);
+    expect(coordinator.consumeOppositeCommitSource('more', 'press')).toBe(true);
+    expect(coordinator.consumeOppositeCommitSource('more', 'press')).toBe(false);
 
-    coordinator.markTouchPreviewRelease(2, onExpire, 120);
-    expect(coordinator.consumeTouchPreviewRelease(2)).toBe(true);
-    jest.advanceTimersByTime(200);
-    expect(onExpire).not.toHaveBeenCalled();
+    // Reverse direction (press -> touch) also deduplicates once.
+    coordinator.recordCommitSource('agents', 'press');
+    expect(coordinator.consumeOppositeCommitSource('agents', 'touch')).toBe(true);
 
-    coordinator.markTouchPreviewRelease(2, onExpire, 120);
-    jest.advanceTimersByTime(119);
-    expect(onExpire).not.toHaveBeenCalled();
-    jest.advanceTimersByTime(1);
-    expect(onExpire).toHaveBeenCalledTimes(1);
+    // Expired (>120ms) does not deduplicate.
+    coordinator.recordCommitSource('more', 'touch');
+    jest.advanceTimersByTime(121);
+    expect(coordinator.consumeOppositeCommitSource('more', 'press')).toBe(false);
 
-    coordinator.markTouchPreviewRelease(2, onExpire, 120);
+    // scheduleNavigation's internal cancel() preserves commit dedup until the opposite event or explicit clear.
+    coordinator.recordCommitSource('more', 'touch');
+    coordinator.scheduleNavigation('more', jest.fn(), { immediate: false, isTabSwitch: true });
+    expect(coordinator.consumeOppositeCommitSource('more', 'press')).toBe(true);
+
+    // clearCommitDedup() and beginScrub() clear recorded source.
+    coordinator.recordCommitSource('more', 'touch');
+    coordinator.clearCommitDedup();
+    expect(coordinator.consumeOppositeCommitSource('more', 'press')).toBe(false);
+
+    coordinator.recordCommitSource('more', 'touch');
     coordinator.beginScrub();
-    jest.advanceTimersByTime(200);
-    expect(onExpire).toHaveBeenCalledTimes(1);
-
-    coordinator.markTouchPreviewRelease(2, onExpire, 120);
-    coordinator.cancel();
-    jest.advanceTimersByTime(200);
-    expect(onExpire).toHaveBeenCalledTimes(1);
+    expect(coordinator.consumeOppositeCommitSource('more', 'press')).toBe(false);
   });
 });

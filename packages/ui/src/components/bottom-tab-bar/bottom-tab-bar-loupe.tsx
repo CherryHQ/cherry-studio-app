@@ -272,16 +272,17 @@ const BottomTabBarSlot = memo(function BottomTabBarSlot<TValue extends string>({
  * Custom mobile liquid-edge wave & touch-rolling motion contract:
  * - Purpose: align with native iOS 26 UITabBar Liquid Glass touch semantics — touching any
  *   non-disabled tab immediately moves and blooms the loupe to that tab as a preview without
- *   navigating; tab navigation commits only on finger release, while cancel or off-strip release
- *   snaps the loupe back to the active tab. Adds an out-of-phase liquid edge ripple and rolling
- *   specular rim glow under direct touch while keeping single-tap Skia sampling.
+ *   navigating; releasing inside the strip commits that tab directly via `onTouchesUp` (deduped
+ *   against the trailing `Pressable.onPress`), while cancel or off-strip release snaps the loupe
+ *   back to the active tab. Adds an out-of-phase liquid edge ripple and rolling specular rim glow
+ *   under direct touch while keeping single-tap Skia sampling.
  * - Trigger: passive `onTouchesDown` / `onTouchesMove` / `onTouchesUp` / `onTouchesCancelled` on
  *   the strip drive `pillX`, asymmetric wave springs (`gelWaveX` omega=16/zeta=0.30 vs `gelWaveY`
  *   omega=11/zeta=0.26), and `uTouch`; crossing the 3px horizontal pan threshold hands off
  *   seamlessly to tab scrubbing with velocity-driven `1 / sqrt(1 + stretch)` elasticity and damped
  *   vertical pull.
  * - Owner: `BottomTabBarLoupe` UI-thread shared values (`pillX`, `settledPillX`, `gelWaveX`,
- *   `gelWaveY`, `gelRelease`) and `navCoordinator` for release-to-press reconciliation.
+ *   `gelWaveY`, `gelRelease`) and `navCoordinator` for commit-source deduplication.
  * - Interruption: new touches, scrub start, or tab taps immediately retarget live springs.
  * - Reduced motion / transparency: resets wave/touch/pull state and omits the Skia lens canvas.
  */
@@ -512,7 +513,7 @@ export function BottomTabBarLoupe<TValue extends string>({
     velocityX.set(0);
     scrubActive.set(false);
     scrubLastSlot.set(-1);
-    navCoordinator.clearTouchPreviewRelease();
+    navCoordinator.clearCommitDedup();
     navCoordinator.endScrub(false);
   }, [
     gelX,
@@ -536,7 +537,7 @@ export function BottomTabBarLoupe<TValue extends string>({
     if (suppressIndicator || !interactive) {
       touchActive.set(false);
       touchOriginSlot.set(-1);
-      navCoordinator.clearTouchPreviewRelease();
+      navCoordinator.clearCommitDedup();
     }
   }, [interactive, navCoordinator, suppressIndicator, touchActive, touchOriginSlot]);
 
@@ -628,21 +629,30 @@ export function BottomTabBarLoupe<TValue extends string>({
     visibleItems,
   ]);
 
-  const scheduleTouchReleaseReconcile = useCallback(
-    (originSlot: number) => {
-      navCoordinator.markTouchPreviewRelease(originSlot, () => {
-        if (navCoordinator.isScrubActive()) return;
-        const effective = navCoordinator.getEffectiveValue();
-        const targetIndex = visibleItems.findIndex((item) => item.value === effective);
-        if (targetIndex >= 0 && rowWidth > 0) {
-          const targetX = computeSlotPillX(targetIndex, slotCount, rowWidth, pillWidth, isRTL);
+  const commitTouchTap = useCallback(
+    (logicalIndex: number) => {
+      const target = visibleItems[logicalIndex];
+      if (!target || target.disabled || target.isPreview) return;
+      if (navCoordinator.consumeOppositeCommitSource(target.value, 'touch')) return;
+      navCoordinator.recordCommitSource(target.value, 'touch');
+
+      const isTabSwitch = target.value !== navCoordinator.getEffectiveValue();
+      if (isTabSwitch) {
+        haptics.selection();
+        if (rowWidth > 0) {
+          const targetX = computeSlotPillX(logicalIndex, slotCount, rowWidth, pillWidth, isRTL);
           settledPillX.set(targetX);
           pillX.set(reducedMotion ? targetX : withSpring(targetX, PILL_SLIDE_SPRING));
-          navCoordinator.setLastAnimatedIndex(targetIndex);
+          navCoordinator.setLastAnimatedIndex(logicalIndex);
         }
+      }
+      commitTabChange(target.value, {
+        immediate: !isTabSwitch || reducedMotion,
+        isTabSwitch,
       });
     },
     [
+      commitTabChange,
       isRTL,
       navCoordinator,
       pillWidth,
@@ -657,9 +667,11 @@ export function BottomTabBarLoupe<TValue extends string>({
 
   const handleSelectItem = useCallback(
     (nextValue: TValue) => {
+      if (navCoordinator.consumeOppositeCommitSource(nextValue, 'press')) return;
+      navCoordinator.recordCommitSource(nextValue, 'press');
+
       const isTabSwitch = nextValue !== navCoordinator.getEffectiveValue();
       const nextIndex = visibleItems.findIndex((item) => item.value === nextValue);
-      const wasTouchPreviewed = navCoordinator.consumeTouchPreviewRelease(nextIndex);
       if (isTabSwitch) {
         haptics.selection();
         if (nextIndex >= 0 && rowWidth > 0) {
@@ -671,7 +683,7 @@ export function BottomTabBarLoupe<TValue extends string>({
           settledPillX.set(targetX);
           pillX.set(reducedMotion ? targetX : withSpring(targetX, PILL_SLIDE_SPRING));
           navCoordinator.setLastAnimatedIndex(nextIndex);
-          if (!wasTouchPreviewed && interactive && !reducedMotion && !suppressIndicator) {
+          if (interactive && !reducedMotion && !suppressIndicator) {
             triggerTapLoupe(direction);
           }
         }
@@ -717,7 +729,7 @@ export function BottomTabBarLoupe<TValue extends string>({
     (commit: boolean, logicalIndex: number) => {
       touchActive.set(false);
       touchOriginSlot.set(-1);
-      navCoordinator.clearTouchPreviewRelease();
+      navCoordinator.clearCommitDedup();
       pressLens.set(0);
       gelX.set(reducedMotion ? 0 : withSpring(0, GEL_WAVE_X_SPRING));
       gelY.set(reducedMotion ? 0 : withSpring(0, GEL_WAVE_Y_SPRING));
@@ -786,7 +798,7 @@ export function BottomTabBarLoupe<TValue extends string>({
           interactive && !suppressIndicator && slotCount > 1 && rowWidth > 0 && !reducedMotion,
         )
         .activeOffsetX([-3, 3])
-        .failOffsetY([-16, 16])
+        .failOffsetY([-28, 28])
         .onTouchesDown((event) => {
           'worklet';
           if (scrubActive.get() || !event.changedTouches?.length) return;
@@ -795,7 +807,8 @@ export function BottomTabBarLoupe<TValue extends string>({
           if (
             touch.x < 0 ||
             touch.x > rowWidth ||
-            Math.abs(touch.y - pillCenterY) > BOTTOM_TAB_BAR_ROW_HEIGHT * 0.75
+            touch.y < 0 ||
+            touch.y > BOTTOM_TAB_BAR_ROW_HEIGHT
           ) {
             return;
           }
@@ -865,12 +878,12 @@ export function BottomTabBarLoupe<TValue extends string>({
           touchOriginSlot.set(-1);
           if (scrubActive.get()) return;
           const touch = event.changedTouches?.[0];
-          const pillCenterY = BOTTOM_TAB_BAR_ROW_HEIGHT / 2;
           const insideStrip =
             !touch ||
             (touch.x >= 0 &&
               touch.x <= rowWidth &&
-              Math.abs(touch.y - pillCenterY) <= BOTTOM_TAB_BAR_ROW_HEIGHT * 0.75);
+              touch.y >= -12 &&
+              touch.y <= BOTTOM_TAB_BAR_ROW_HEIGHT + 12);
           gelX.set(withSpring(0, GEL_WAVE_X_SPRING));
           gelY.set(withSpring(0, GEL_WAVE_Y_SPRING));
           touchOffsetX.set(withSpring(0, GEL_RELEASE_SPRING));
@@ -885,7 +898,7 @@ export function BottomTabBarLoupe<TValue extends string>({
             withDelay(duration.base, withTiming(0, LOUPE_SETTLE_TIMING), ReduceMotion.Never),
           );
           if (originSlot >= 0) {
-            scheduleOnRN(scheduleTouchReleaseReconcile, originSlot);
+            scheduleOnRN(commitTouchTap, originSlot);
           }
         })
         .onTouchesCancelled(() => {
@@ -967,6 +980,7 @@ export function BottomTabBarLoupe<TValue extends string>({
           scheduleOnRN(finishScrub, false, -1);
         }),
     [
+      commitTouchTap,
       finishScrub,
       gelX,
       gelY,
@@ -980,7 +994,6 @@ export function BottomTabBarLoupe<TValue extends string>({
       pullY,
       reducedMotion,
       rowWidth,
-      scheduleTouchReleaseReconcile,
       scrubActive,
       scrubLastSlot,
       settledPillX,

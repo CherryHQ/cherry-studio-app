@@ -1,7 +1,9 @@
 const RAPID_TAP_WINDOW_MS = 260;
 const RAPID_TAP_COALESCE_MS = 96;
 const DEFAULT_RECONCILE_MS = 320;
-const TOUCH_PREVIEW_RECONCILE_MS = 120;
+const TOUCH_TAP_DEDUP_WINDOW_MS = 120;
+
+export type TabCommitSource = 'touch' | 'press';
 
 export type ScheduleNavigationOptions = {
   immediate: boolean;
@@ -35,8 +37,9 @@ export function createTabBarNavigationCoordinator<TValue extends string>(
   let reconcileTimeout: ReturnType<typeof setTimeout> | null = null;
   let transitionPending = false;
   let deferredReconcileTarget: TValue | undefined;
-  let releasedPreviewSlot = -1;
-  let touchPreviewTimeout: ReturnType<typeof setTimeout> | null = null;
+  let lastCommitValue: TValue | undefined;
+  let lastCommitSource: TabCommitSource | null = null;
+  let lastCommitAt = 0;
 
   const reconcileMs = coordinatorOptions.reconcileMs ?? DEFAULT_RECONCILE_MS;
   let onReconcile = coordinatorOptions.onReconcile;
@@ -60,18 +63,15 @@ export function createTabBarNavigationCoordinator<TValue extends string>(
     deferredReconcileTarget = undefined;
   };
 
-  const clearTouchPreviewRelease = () => {
-    if (touchPreviewTimeout !== null) {
-      clearTimeout(touchPreviewTimeout);
-      touchPreviewTimeout = null;
-    }
-    releasedPreviewSlot = -1;
+  const clearCommitDedup = () => {
+    lastCommitValue = undefined;
+    lastCommitSource = null;
+    lastCommitAt = 0;
   };
 
   const cancel = () => {
     cancelScheduledDispatch();
     clearReconcile();
-    clearTouchPreviewRelease();
   };
 
   const runReconcile = (targetValue: TValue) => {
@@ -103,6 +103,7 @@ export function createTabBarNavigationCoordinator<TValue extends string>(
   return {
     beginScrub: () => {
       cancel();
+      clearCommitDedup();
       if (dispatchedTargetValue !== undefined) {
         supersededValues.add(dispatchedTargetValue);
       }
@@ -111,10 +112,14 @@ export function createTabBarNavigationCoordinator<TValue extends string>(
       scrubActive = true;
     },
     cancel,
-    clearTouchPreviewRelease,
-    consumeTouchPreviewRelease: (slotIndex: number) => {
-      const matched = releasedPreviewSlot === slotIndex;
-      clearTouchPreviewRelease();
+    clearCommitDedup,
+    consumeOppositeCommitSource: (value: TValue, source: TabCommitSource) => {
+      const matched =
+        lastCommitValue === value &&
+        lastCommitSource !== null &&
+        lastCommitSource !== source &&
+        Date.now() - lastCommitAt <= TOUCH_TAP_DEDUP_WINDOW_MS;
+      if (matched) clearCommitDedup();
       return matched;
     },
     getEffectiveValue: () => pendingTargetValue ?? currentValue,
@@ -122,18 +127,10 @@ export function createTabBarNavigationCoordinator<TValue extends string>(
     getValue: () => currentValue,
     isScrubActive: () => scrubActive,
     isStaleCommit: () => staleCommit,
-    markTouchPreviewRelease: (
-      slotIndex: number,
-      onExpire: () => void,
-      timeoutMs = TOUCH_PREVIEW_RECONCILE_MS,
-    ) => {
-      clearTouchPreviewRelease();
-      releasedPreviewSlot = slotIndex;
-      touchPreviewTimeout = setTimeout(() => {
-        touchPreviewTimeout = null;
-        releasedPreviewSlot = -1;
-        onExpire();
-      }, timeoutMs);
+    recordCommitSource: (value: TValue, source: TabCommitSource) => {
+      lastCommitValue = value;
+      lastCommitSource = source;
+      lastCommitAt = Date.now();
     },
     scheduleNavigation: (
       nextValue: TValue,
