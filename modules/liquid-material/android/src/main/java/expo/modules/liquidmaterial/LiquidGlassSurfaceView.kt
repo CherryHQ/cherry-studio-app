@@ -23,7 +23,7 @@ import kotlin.math.ceil
 
 /**
  * Reusable Android GPU Liquid Glass surface container for floating pills, buttons, docks,
- * composers, dialogs, toasts, and popovers.
+ * composers, dialogs, and popovers.
  *
  * Samples the shared [LiquidBackdropHostView] hardware [RenderNode] using screen coordinates
  * (supporting both sibling scopes and separate Modal / OverKeyboardView windows), automatically

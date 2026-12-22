@@ -736,13 +736,10 @@ const { toast } = useToast();
 toast.show({ label: 'Saved', variant: 'success' });
 ```
 
-Toasts appear at the top center (or bottom with `placement="bottom"`) and size to their content.
-Multiple notices stack up to three per edge, deduplicate identical rapid messages, and support
-swipe-to-dismiss toward the anchored edge plus tap-to-expand when stacked. The viewport is capped at
-`max-w-sm` within the screen's safe-area gutters; longer messages wrap instead of overflowing. The
-gateway preserves the current four-second default duration and exposes `default`, `success`,
-`warning`, and `danger` variants. On iOS 26+, the outer toast wrapper keeps full opacity so UIKit
-retains `UIGlassEffect` during entrance and stacking, fading inner content instead.
+Toasts appear at the top center and size to their content. The viewport is capped at `max-w-sm`
+within the screen's safe-area gutters; longer messages wrap instead of overflowing. The gateway
+preserves the current four-second default duration and exposes `default`, `success`, `warning`,
+and `danger` variants.
 
 `Avatar` composes an image or fallback inside a clipped face while keeping badges outside that
 clipping boundary. It accepts numeric sizes so product avatars can follow their surrounding layout,
@@ -1976,9 +1973,8 @@ translateX.set(withTiming(next, { duration: duration.base, easing: easing.settle
 - **Springs (`spring`)**: `tactile` (fast soft-landing press/icon recovery, zeta ~0.91), `morph`
   (warm, gently lively in-place state transitions, zeta ~0.73), `settle` (critically damped snap
   targets with zero overshoot), and `gentle` (unhurried spatial entrance).
-- **Glass transitions (`glassMotion`)**: shared `lensStretchMax`, `popupEnter`, `toastEnter`,
-  `toastSwipeThreshold`, and `swapLift` tokens consumed by `GlassLens` controls, `ModalOverlay`,
-  `Toast`, and `glass-swap` transitions.
+- **Glass transitions (`glassMotion`)**: shared `lensStretchMax`, `popupEnter`, and `swapLift`
+  tokens consumed by `GlassLens` controls, `ModalOverlay`, and `glass-swap` transitions.
 - **Durations (`duration`)**: `instant` (120ms tactile feedback), `fast` (200ms cross-fades),
   `base` (250ms size/position changes), and `slow` (350ms overshoot arrivals).
 - **Tier presets**: `pressMotion` (`scale`, `subtleScale`, `pressIn`, `pressOut`) and

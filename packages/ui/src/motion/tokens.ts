@@ -108,7 +108,5 @@ export const shimmerTextMotion = {
 export const glassMotion = {
   lensStretchMax: 0.18,
   popupEnter: spring.morph,
-  toastEnter: spring.morph,
-  toastSwipeThreshold: 44,
   swapLift: 4,
 } as const;
