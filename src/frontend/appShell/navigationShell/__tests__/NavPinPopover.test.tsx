@@ -13,23 +13,105 @@ const mockReorderMiddleTab = jest.fn();
 const mockUnpinTabFromDock = jest.fn();
 let mockPinnedTabs: NavigationPinTabId[];
 let mockPopover: NavPinPopoverState | null = { id: 'drawings', source: 'more', x: 100, y: 200 };
-const mockUseThemeColor = jest.fn(() => ['#111111', '#666666']);
+const mockUseResolveClassNames = jest.fn(() => ({ borderRadius: 32 }));
 
 jest.mock('@cherrystudio/app-icons/icons/chevron-left', () => 'ChevronLeftIcon');
 jest.mock('@cherrystudio/app-icons/icons/chevron-right', () => 'ChevronRightIcon');
 jest.mock('@cherrystudio/app-icons/icons/pin', () => 'PinIcon');
 jest.mock('@cherrystudio/app-icons/icons/pin-off', () => 'PinOffIcon');
 
-jest.mock('@test/cherry-ui/surface', () => ({
-  Surface: ({ children }: { children?: ReactNode }) => children,
+jest.mock('react-native-worklets', () => ({
+  scheduleOnRN: (callback: (...args: unknown[]) => void, ...args: unknown[]) => callback(...args),
 }));
+
+jest.mock('react-native-reanimated', () => {
+  const React = jest.requireActual('react');
+  const { View } = jest.requireActual('react-native');
+  return {
+    __esModule: true,
+    default: { View },
+    cancelAnimation: jest.fn(),
+    Easing: { bezier: () => 'bezier' },
+    interpolate: (value: number, _input: number[], output: number[]) =>
+      output[0] + (output[1] - output[0]) * value,
+    useAnimatedStyle: (factory: () => object) => factory(),
+    useReducedMotion: () => false,
+    useSharedValue: (initial: number) => {
+      const ref = React.useRef({
+        value: initial,
+        set(next: number) {
+          this.value = next;
+        },
+      });
+      return ref.current;
+    },
+    withTiming: (value: number, _config?: unknown, callback?: (finished?: boolean) => void) => {
+      callback?.(true);
+      return value;
+    },
+  };
+});
+
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ bottom: 24, left: 0, right: 0, top: 24 }),
+}));
+
+jest.mock('@test/cherry-ui/menu-overlay', () => {
+  const React = jest.requireActual<typeof import('react')>('react');
+  const { Pressable, View } = jest.requireActual<typeof import('react-native')>('react-native');
+  const { MenuInteraction } = jest.requireActual(
+    '../../../../../packages/ui/src/components/menu/menu-interaction',
+  );
+
+  return {
+    MenuOverlay: ({
+      children,
+      isOpen,
+      onClose,
+      onClosed,
+      testID,
+    }: {
+      children: ReactNode;
+      isOpen: boolean;
+      onClose: (action?: () => void) => void;
+      onClosed: () => void;
+      testID?: string;
+    }) => {
+      React.useEffect(() => {
+        if (!isOpen) onClosed();
+      }, [isOpen, onClosed]);
+
+      return React.createElement(
+        MenuInteraction,
+        {
+          value: {
+            isOpen,
+            close: onClose,
+            shouldUseNativePresses: false,
+          },
+        },
+        React.createElement(
+          View,
+          null,
+          React.createElement(Pressable, {
+            onPress: () => {
+              if (isOpen) onClose();
+            },
+            testID: testID ? `${testID}-backdrop` : undefined,
+          }),
+          children,
+        ),
+      );
+    },
+  };
+});
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
 jest.mock('uniwind', () => ({
-  useCSSVariable: () => mockUseThemeColor(),
+  useResolveClassNames: () => mockUseResolveClassNames(),
 }));
 
 jest.mock('../state', () => ({
@@ -53,7 +135,7 @@ test('skips popover hooks when closed', () => {
   });
 
   expect(renderer!.toJSON()).toBeNull();
-  expect(mockUseThemeColor).not.toHaveBeenCalled();
+  expect(mockUseResolveClassNames).not.toHaveBeenCalled();
   act(() => renderer?.unmount());
 });
 
