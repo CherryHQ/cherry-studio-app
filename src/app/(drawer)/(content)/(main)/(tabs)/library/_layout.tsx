@@ -1,4 +1,4 @@
-import { useStackAppearance } from '@cherrystudio/ui/layout';
+import { routeOptions, useStackAppearance } from '@cherrystudio/ui/layout';
 import { Stack } from 'expo-router';
 
 import {
@@ -19,7 +19,7 @@ export default function LibraryStackLayout() {
         screenOptions={withCrossTabStackOptions(appearance.moduleStack)}
         UNSTABLE_router={mainModuleStackRouterOverride}
       >
-        <Stack.Screen name="index" options={{ headerShown: !isWideRail }} />
+        <Stack.Screen name="index" options={routeOptions.headerVisibility(!isWideRail)} />
       </Stack>
     </NavRouteHeaderScope>
   );

@@ -1,4 +1,4 @@
-import { ReadingFrame, useStackAppearance, routeOptions } from '@cherrystudio/ui/layout';
+import { ReadingFrame, useStackAppearance } from '@cherrystudio/ui/layout';
 import { Stack } from 'expo-router';
 
 export default function HomeStackLayout() {
@@ -6,11 +6,8 @@ export default function HomeStackLayout() {
 
   return (
     <Stack screenLayout={ReadingFrame} screenOptions={appearance.home}>
-      <Stack.Screen name="ai-usage" options={routeOptions.fullScreenGesture} />
-      <Stack.Screen
-        name="ai-usage-records"
-        options={{ ...appearance.form, ...routeOptions.fullScreenGesture }}
-      />
+      <Stack.Screen name="ai-usage" />
+      <Stack.Screen name="ai-usage-records" options={appearance.form} />
     </Stack>
   );
 }

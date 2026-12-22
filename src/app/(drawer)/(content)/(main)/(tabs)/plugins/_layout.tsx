@@ -1,4 +1,4 @@
-import { ReadingFrame, useStackAppearance, routeOptions } from '@cherrystudio/ui/layout';
+import { ReadingFrame, useStackAppearance } from '@cherrystudio/ui/layout';
 import { Stack } from 'expo-router';
 
 import {
@@ -17,8 +17,8 @@ export default function PluginsStackLayout() {
         UNSTABLE_router={mainModuleStackRouterOverride}
       >
         <Stack.Screen name="index" options={appearance.moduleStack} />
-        <Stack.Screen name="mcp/oauth-callback" options={routeOptions.instant} />
-        <Stack.Screen name="[pluginId]/callback" options={routeOptions.instant} />
+        <Stack.Screen name="mcp/oauth-callback" options={appearance.instant} />
+        <Stack.Screen name="[pluginId]/callback" options={appearance.instant} />
       </Stack>
     </NavRouteHeaderScope>
   );

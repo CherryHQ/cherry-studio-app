@@ -171,14 +171,17 @@ jest.mock('expo-router', () => ({
               mockRoutes.map(({ key }) => [key, { render: mockDescriptorRenderFactory!(key) }]),
             )
           : mockDescriptors;
+        const clonedRoutes = mockDescriptorRenderFactory
+          ? mockRoutes.map((route) => ({ ...route }))
+          : mockRoutes;
         return (
           <Content
             actions={{ back: mockBack, navigate: jest.fn() }}
             descriptors={descriptors}
             routerHistory={derived.routerHistory}
             state={{
-              index: mockRoutes.findIndex(({ key }) => key === mockFocusedTab),
-              routes: mockRoutes,
+              index: clonedRoutes.findIndex(({ key }) => key === mockFocusedTab),
+              routes: clonedRoutes,
             }}
           />
         );

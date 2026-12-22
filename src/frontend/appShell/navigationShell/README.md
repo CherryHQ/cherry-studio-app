@@ -9,12 +9,12 @@ owns the chrome, gestures and clearance geometry.
 - `@/frontend/appShell/navigationShell` exports the navigation shell provider, UI surfaces
   (`MainTabsNavigator`, `FloatingNavDock`, `FloatingDragOverlay`, `VerticalNavRail`, `WideNavRail`,
   `NavPinPopover`, `NavIcon`, `NavCardBadge`, `NavRouteHeaderScope`, `BackgroundKeyboardDismissBridge`), navigator registration
-  helpers, and the public state hooks and layout constants. Raw React context objects stay omitted from the barrel.
+  helpers, `CHAT_ROOT_ROUTE_NAMES`, and the public state hooks and layout constants. Raw React context objects stay omitted from the barrel.
 - [`mainTabsRouter.ts`](./mainTabsRouter.ts) owns tab history and cross-tab return behavior for
   both navigator variants.
 - `@/frontend/appShell/navigationShell/state` is the pure/hook sub-entry for features, shared
   components, sibling App Shell modules, and tests that read shell mode, route specs
-  (`NAV_ROUTE_MANIFEST`, `SidebarNavDestination`), dock clearance hooks, focused local edge-back
+  (`NAV_ROUTE_MANIFEST`, `CHAT_ROOT_ROUTE_NAMES`, `SidebarNavDestination`), dock clearance hooks, focused local edge-back
   hooks (`useLocalEdgeBack`, `useHasLocalEdgeBack`), or context providers without loading the dock
   and rail UI components.
 - Internal helpers (`dockTabs`, `navRouteManifest`, `shellMode`, `useNavigationDock`) remain private to
@@ -23,9 +23,14 @@ owns the chrome, gestures and clearance geometry.
 ## Platform Navigator
 
 - [MainTabsNavigator](./MainTabsNavigator/MainTabsNavigator.tsx) uses Expo Router's JS tabs with a
-  hidden tab bar across iOS, Android, and Web so visited module stacks stay mounted inside
-  `RNSScreenContainer` while `FloatingNavDock`, `VerticalNavRail`, and `WideNavRail` drive
-  navigation.
+  hidden tab bar and `appearance.tabs` (`peer`, `animation: 'none'`) on Android and Web so visited
+  module stacks stay mounted inside `RNSScreenContainer` while `FloatingNavDock`, `VerticalNavRail`,
+  and `WideNavRail` drive navigation without intercepting Android system edge-back.
+- [MainTabsNavigator.ios](./MainTabsNavigator/MainTabsNavigator.ios.tsx) renders CherryUI's
+  `IosTabDeck` with static `ScreenContainer` child order (`[...moreRoutes, ...otherRoutes]`) and
+  preserves leading-edge swipe-back for unpinned modules over More, cross-tab pushed screens, and
+  focused local back layers. `CHAT_ROOT_ROUTE_NAMES` (`index`, `remote`, `team`) stay excluded from
+  cold non-root tab edge-back.
 - Compact iOS windows render CherryUI's borderless `BottomTabBar` inside `FloatingNavDock` (flat
   `76×44pt` capsule pill with `24pt` icons at rest and a GPU SkSL Liquid Glass loupe with
   Snell refraction and chromatic dispersion during switching and scrubbing). Android and Web render

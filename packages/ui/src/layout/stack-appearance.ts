@@ -3,13 +3,26 @@ import { Platform } from 'react-native';
 import { useUniwind } from 'uniwind';
 
 import { supportsLiquidGlass } from '../materials/glass-capability';
+import { useLiveReducedMotion } from '../motion-preferences';
 import { useThemeColor } from '../utils/use-theme-color';
 import { routeOptions } from './route-options';
+import { resolveRouteTransition } from './route-transitions';
 import { useScreenOrientation } from './screen-orientation';
 
 const glass = supportsLiquidGlass();
 const softEdge = glass ? ({ top: 'soft' } as const) : undefined;
 const transparent = { backgroundColor: 'transparent' };
+
+const instant = resolveRouteTransition('instant', { os: 'default', reducedMotion: false });
+const lockedInstant = resolveRouteTransition('instant', {
+  locked: true,
+  os: 'default',
+  reducedMotion: false,
+});
+const hostOverlay = resolveRouteTransition('hostOverlay', {
+  os: 'default',
+  reducedMotion: false,
+});
 
 /** iOS controls its native header background. Android paints the scene and header separately. */
 export function useStackAppearance() {
@@ -20,14 +33,28 @@ export function useStackAppearance() {
     'foreground',
     'chat-background',
   ]);
+  const reducedMotion = useLiveReducedMotion({ pendingValue: 'native' });
   return useMemo(() => {
+    const os = Platform.OS;
+    const android = os === 'android';
     const contentStyle = { backgroundColor };
-    const headerStyle = Platform.OS === 'ios' ? undefined : contentStyle;
+    const headerStyle = os === 'ios' ? undefined : contentStyle;
     const header = { ...routeOptions.header, headerTintColor };
-    const home = { ...header, headerTransparent: glass, orientation: defaultOrientation };
-    const page = { ...home, contentStyle, scrollEdgeEffects: softEdge };
-    const moduleStack = { ...page, headerStyle };
+    const drill = resolveRouteTransition('drill', { os, reducedMotion });
+    const peer = resolveRouteTransition('peer', { os, reducedMotion });
+    const step = resolveRouteTransition('step', { os, reducedMotion });
+    const searchTransition = resolveRouteTransition('search', { os, reducedMotion });
+    const panelWide = resolveRouteTransition('adaptivePanel', { os, reducedMotion, wide: true });
+    const panelCompact = resolveRouteTransition('adaptivePanel', {
+      os,
+      reducedMotion,
+      wide: false,
+    });
+    const homeBase = { ...header, headerTransparent: glass, orientation: defaultOrientation };
+    const page = { ...homeBase, contentStyle, scrollEdgeEffects: softEdge };
+    const moduleStack = { ...drill, ...page, headerStyle };
     const form = {
+      ...drill,
       ...header,
       headerStyle,
       contentStyle,
@@ -36,14 +63,13 @@ export function useStackAppearance() {
     };
     const conversation = {
       contentStyle: { backgroundColor: conversationBackground },
-      headerStyle: Platform.OS === 'ios' ? undefined : transparent,
+      headerStyle: os === 'ios' ? undefined : transparent,
       orientation: defaultOrientation,
     };
-    const android = Platform.OS === 'android';
     return {
-      root: { ...home, headerStyle },
-      main: { ...home, headerStyle, contentStyle },
-      home,
+      root: { ...drill, ...homeBase, headerStyle },
+      main: { ...drill, ...homeBase, headerStyle, contentStyle },
+      home: { ...drill, ...homeBase },
       moduleStack,
       // A constrained reading column owns a regular search row below its native header.
       constrained: {
@@ -52,33 +78,62 @@ export function useStackAppearance() {
       },
       form,
       viewer: {
+        ...drill,
         ...routeOptions.opaqueHeader,
         contentStyle,
         headerStyle: contentStyle,
         headerTintColor,
         orientation: landscapeOrientation,
       },
-      hidden: { ...header, ...routeOptions.hidden, orientation: defaultOrientation },
-      canvas: { ...routeOptions.hidden, contentStyle, orientation: defaultOrientation },
+      hidden: { ...drill, ...header, ...routeOptions.hidden, orientation: defaultOrientation },
+      canvas: { ...drill, ...routeOptions.hidden, contentStyle, orientation: defaultOrientation },
       stage: {
+        ...drill,
         contentStyle,
         headerStyle: transparent,
         headerTransparent: true,
         orientation: defaultOrientation,
+        title: '',
       },
-      detail: { ...header, headerStyle, contentStyle, orientation: defaultOrientation },
-      conversation,
-      conversationRoot: { ...conversation, headerTintColor, scrollEdgeEffects: softEdge },
-      tabs: { ...routeOptions.instant, lazy: true, sceneStyle: contentStyle },
+      detail: {
+        ...drill,
+        ...header,
+        headerStyle,
+        contentStyle,
+        orientation: defaultOrientation,
+      },
+      conversation: { ...drill, ...conversation },
+      conversationRoot: {
+        ...peer,
+        ...conversation,
+        headerTintColor,
+        scrollEdgeEffects: softEdge,
+      },
+      conversationPushed: {
+        ...drill,
+        ...conversation,
+        headerTintColor,
+        scrollEdgeEffects: softEdge,
+      },
+      onboarding: {
+        ...step,
+        ...header,
+        ...routeOptions.hidden,
+        contentStyle,
+        orientation: defaultOrientation,
+      },
+      tabs: { ...peer, ...routeOptions.hidden, lazy: true, sceneStyle: contentStyle },
       // Keep the Android source fragment attached during the search round trip.
       search: {
+        ...searchTransition,
         ...routeOptions.hidden,
-        animation: 'fade_from_bottom',
-        animationDuration: routeOptions.searchDuration,
         contentStyle: android ? contentStyle : undefined,
         orientation: defaultOrientation,
-        presentation: android ? 'transparentModal' : 'card',
       },
+      instant,
+      lockedInstant,
+      hostOverlay,
+      panel: (wide: boolean) => (wide ? panelWide : panelCompact),
     } as const;
   }, [
     backgroundColor,
@@ -86,6 +141,7 @@ export function useStackAppearance() {
     defaultOrientation,
     headerTintColor,
     landscapeOrientation,
+    reducedMotion,
   ]);
 }
 

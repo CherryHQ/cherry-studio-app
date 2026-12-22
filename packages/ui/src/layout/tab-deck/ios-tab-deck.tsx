@@ -48,7 +48,13 @@ const edgeBackSpring = {
 } as const;
 
 type AnimatedViewStyle = ComponentProps<typeof Animated.View>['style'];
-type IosTabRoute = { key: string };
+type IosTabRoute = {
+  key: string;
+  name?: string;
+  params?: unknown;
+  path?: string;
+  state?: unknown;
+};
 
 type IosTabScreenProps = {
   activityState: 0 | 1 | 2;
@@ -74,7 +80,14 @@ function areIosTabScreenPropsEqual(prev: IosTabScreenProps, next: IosTabScreenPr
     return false;
   }
 
-  if (prev.activityState === 0 && next.activityState === 0 && prev.route === next.route) {
+  if (
+    prev.activityState === 0 &&
+    next.activityState === 0 &&
+    prev.route.key === next.route.key &&
+    prev.route.state === next.route.state &&
+    prev.route.params === next.route.params &&
+    prev.route.path === next.route.path
+  ) {
     return true;
   }
 
@@ -270,7 +283,7 @@ export function IosTabDeck({
   const [backgroundColor, scrimColor] = useThemeColor(['background', 'constant-black']);
   const { width: windowWidth } = useWindowDimensions();
   const safeWidth = Math.max(1, windowWidth);
-  const reducedMotion = useLiveReducedMotion();
+  const reducedMotion = useLiveReducedMotion({ pendingValue: 'native' });
 
   const isRTL = I18nManager.isRTL;
   const rtlSign = isRTL ? -1 : 1;

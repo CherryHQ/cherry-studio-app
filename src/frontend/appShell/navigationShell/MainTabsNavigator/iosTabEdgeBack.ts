@@ -1,4 +1,7 @@
+import { CHAT_ROOT_ROUTE_NAMES } from '../navRouteManifest';
 import type { NavigationShellMode } from '../state';
+
+const CHAT_ROOT_ROUTE_SET: ReadonlySet<string> = new Set(CHAT_ROOT_ROUTE_NAMES);
 
 export type IosTabEdgeBackMode =
   | { kind: 'disabled' }
@@ -71,7 +74,7 @@ export function resolveIosTabEdgeBack({
     nestedIndex === 0 &&
     nestedTopRoute != null &&
     nestedTopRoute.name !== 'index' &&
-    !(focusedRoute.name === '(chat)' && nestedTopRoute.name === 'remote');
+    !(focusedRoute.name === '(chat)' && CHAT_ROOT_ROUTE_SET.has(nestedTopRoute.name ?? ''));
 
   const routeHistory = (history ?? []).filter(
     (item): item is { key: string; type: 'route' } =>

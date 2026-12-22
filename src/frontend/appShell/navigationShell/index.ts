@@ -16,6 +16,7 @@ export { NavRouteHeaderScope, resolveRouteHeaderRootAction } from './NavRouteHea
 export {
   canPinTab,
   canUnpinTab,
+  CHAT_ROOT_ROUTE_NAMES,
   DEFAULT_FLOATING_DOCK_ROW_HEIGHT,
   DEFAULT_IOS_FLOATING_DOCK_ROW_HEIGHT,
   DEFAULT_PINNED_TABS,

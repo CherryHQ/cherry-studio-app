@@ -176,6 +176,29 @@ describe('resolveIosTabEdgeBack', () => {
       visitedKeys: new Set(['chat-key']),
     });
     expect(coldRemoteChat).toEqual({ kind: 'disabled' });
+
+    const coldTeamChat = resolveIosTabEdgeBack({
+      dockStackRoutes,
+      focusedRoute: {
+        key: 'chat-key',
+        name: '(chat)',
+        state: {
+          index: 0,
+          routes: [{ key: 'chat-team', name: 'team' }],
+          type: 'stack',
+        },
+      },
+      hasLocalEdgeBack: false,
+      history: [
+        { key: 'agents-key', type: 'route' },
+        { key: 'chat-key', type: 'route' },
+      ],
+      isShellNavVisible: true,
+      routes: baseRoutes,
+      shellMode: 'compact-dock',
+      visitedKeys: new Set(['agents-key', 'chat-key']),
+    });
+    expect(coldTeamChat).toEqual({ kind: 'disabled' });
   });
 
   it('prioritizes focused local-handler over tab-back and keeps wide-rail tab-back disabled', () => {
