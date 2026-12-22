@@ -82,6 +82,10 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
     this.notify();
   }
 
+  private recordStep(task: Task, step: BrowserStep) {
+    this.update(task, { step, history: [...task.state.history.slice(-19), step] });
+  }
+
   private interrupt(task: Task, control: BrowserActivity['control']) {
     task.epoch++;
     task.revision = undefined;
@@ -171,6 +175,19 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
     this.validate(scope);
     if (this.tasks.get(scope.sessionId) !== task || scope.turnId !== task.state.turnId)
       throw new Error('Browser closed.');
+    const epoch = task.epoch;
+    return () => {
+      this.validate(scope);
+      if (
+        epoch !== task.epoch ||
+        task.state.control !== 'agent' ||
+        this.tasks.get(scope.sessionId) !== task
+      ) {
+        throw new Error(
+          'Control changed. Outcome unknown. Read again; do not repeat the last action.',
+        );
+      }
+    };
   }
 
   private async run<T>(
@@ -185,22 +202,9 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
     const cancel = () => this.finish(scope.sessionId, scope.turnId);
     scope.signal.addEventListener('abort', cancel, { once: true });
     try {
-      await this.ready(scope, task);
-      const epoch = task.epoch;
-      const check = () => {
-        this.validate(scope);
-        if (
-          epoch !== task.epoch ||
-          task.state.control !== 'agent' ||
-          this.tasks.get(scope.sessionId) !== task
-        ) {
-          throw new Error(
-            'Control changed. Outcome unknown. Read again; do not repeat the last action.',
-          );
-        }
-      };
+      const check = await this.ready(scope, task);
       check();
-      this.update(task, { step, history: [...task.state.history.slice(-19), step] });
+      this.recordStep(task, step);
       return await raceAbort(execute(task, check), task.lifetime.signal);
     } finally {
       task.busy = false;
@@ -284,8 +288,15 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
       if (result.kind !== 'manual') return result;
     }
     this.interrupt(task, 'waiting');
-    await this.ready(scope, task);
-    return { kind: 'resumed' as const };
+    // The old guard was revoked at takeover. Read under the new grant only, and
+    // never reuse pre-handoff content or start a second handover for a private page.
+    const afterHandback = await this.ready(scope, task);
+    afterHandback();
+    this.recordStep(task, 'read');
+    const page = await this.inspect(task, { action: 'read' }, afterHandback);
+    afterHandback();
+    if (page.kind !== 'page') throw new Error('No shareable page after handback.');
+    return { ...page, handover: 'completed' as const };
   }
 
   private async inspect(task: Task, command: BrowserAction, check: () => void) {

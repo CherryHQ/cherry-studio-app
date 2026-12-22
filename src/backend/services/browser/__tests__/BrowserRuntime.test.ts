@@ -1,8 +1,10 @@
+import { runInNewContext } from 'node:vm';
+
 import { AppState } from 'react-native';
 
 import { BrowserRuntime } from '../BrowserRuntime';
 import { getBrowserDriver } from '../native';
-import { browserAction } from '../page';
+import { browserAction, pageScript } from '../page';
 
 jest.mock('../native', () => ({ getBrowserDriver: jest.fn() }));
 jest.mock('expo-crypto', () => ({ randomUUID: () => require('node:crypto').randomUUID() }));
@@ -125,3 +127,115 @@ test('a backgrounded task cannot run and abortion releases manual control', asyn
   Object.defineProperty(AppState, 'currentState', { value: 'background', configurable: true });
   await expect(open()).rejects.toThrow('paused');
 });
+
+test('handback supplies the new viewport only after native control has returned', async () => {
+  const { driver, runtime, open, control, use } = fixture();
+  await open();
+  const pending = use('handover');
+  await flush();
+  await control('take');
+  let release!: () => void;
+  driver.manual.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+  );
+  const resume = control('resume');
+  await flush();
+  expect(driver.evaluate).toHaveBeenCalledTimes(1);
+  driver.evaluate.mockResolvedValueOnce(
+    JSON.stringify({ ...JSON.parse(page), text: 'New section' }),
+  );
+  release();
+  await resume;
+  await expect(pending).resolves.toMatchObject({
+    kind: 'page',
+    handover: 'completed',
+    text: 'New section',
+  });
+  expect(driver.evaluate).toHaveBeenCalledTimes(2);
+  expect(runtime.activity('session')?.step).toBe('read');
+});
+
+test('a second takeover invalidates a pending handback read', async () => {
+  const { driver, open, control, use } = fixture();
+  await open();
+  const pending = use('handover');
+  await flush();
+  await control('take');
+  let resolveRead!: (value: string) => void;
+  driver.evaluate.mockImplementationOnce(
+    () =>
+      new Promise<string>((resolve) => {
+        resolveRead = resolve;
+      }),
+  );
+  await control('resume');
+  await flush();
+  await control('take');
+  resolveRead(page);
+  await expect(pending).rejects.toThrow('Control changed');
+});
+
+test('a still-private page cannot send content or loop back to another handover', async () => {
+  const { driver, open, control, use } = fixture();
+  await open();
+  driver.evaluate.mockResolvedValue('{"kind":"manual"}');
+  const pending = use('read');
+  await flush();
+  await control('take');
+  await control('resume');
+  await expect(pending).rejects.toThrow('No shareable page');
+  expect(driver.evaluate).toHaveBeenCalledTimes(3);
+});
+
+test.each([false, true])(
+  'scroll reads the new viewport in one script and guards sensitive content (%s)',
+  (sensitive) => {
+    let moved = false;
+    const scrollBy = jest.fn(() => {
+      moved = true;
+    });
+    const node = {
+      getBoundingClientRect: () => ({
+        height: 10,
+        width: 20,
+        top: 5,
+        bottom: 15,
+        left: 1,
+        right: 21,
+      }),
+      closest: () => null,
+    };
+    const nextNode = jest
+      .fn()
+      .mockImplementationOnce(() => ({ parentElement: node, textContent: moved ? 'New' : 'Old' }));
+    const result = runInNewContext(
+      pageScript(site, { action: 'scroll', direction: 'down' }, 'after'),
+      {
+        document: {
+          body: {},
+          title: 'Example',
+          querySelectorAll: (selector: string) =>
+            moved && sensitive && selector.includes('password') ? [node] : [],
+          createTreeWalker: () => ({ nextNode }),
+        },
+        window: { scrollBy },
+        location: { origin: site, href: site },
+        NodeFilter: { SHOW_TEXT: 4 },
+        innerWidth: 320,
+        innerHeight: 600,
+        getComputedStyle: () => ({ visibility: 'visible' }),
+      },
+    );
+    expect(scrollBy).toHaveBeenCalledTimes(1);
+    expect(scrollBy).toHaveBeenCalledWith({ top: 480, behavior: 'instant' });
+    if (sensitive) {
+      expect(result).toEqual({ kind: 'manual' });
+      expect(nextNode).not.toHaveBeenCalled();
+    } else {
+      expect(result).toMatchObject({ kind: 'page', text: 'New', revision: 'after' });
+    }
+  },
+);

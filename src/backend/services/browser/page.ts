@@ -71,9 +71,18 @@ export function pageScript(origin: string, command: BrowserAction, revision: str
       return box.height>0 && box.width>0 && box.bottom>0 && box.top<innerHeight &&
         box.left<innerWidth && box.right>0 && getComputedStyle(el).visibility==='visible';
     };
-    if ([...document.querySelectorAll('input[type=password],input[autocomplete=one-time-code],input[autocomplete^=cc-]')].some(visible)) return {kind:'manual'};
+    const privateFieldsVisible = () => [...document.querySelectorAll('input[type=password],input[autocomplete=one-time-code],input[autocomplete^=cc-]')].some(visible);
+    if (privateFieldsVisible()) return {kind:'manual'};
+    if(command.action==='scroll'){
+      window.scrollBy({top:innerHeight*(command.direction==='up'?-0.8:0.8),behavior:'instant'});
+      if(privateFieldsVisible())return {kind:'manual'};
+    }
     const label = el => (el.getAttribute('aria-label')||el.placeholder||el.innerText||el.title||'').trim().slice(0,120);
-    const nodes = [...document.querySelectorAll('a[href],button,input,summary,[role=button]')].filter(visible).slice(0,64);
+    const nodes=[];
+    for(const el of document.querySelectorAll('a[href],button,input,summary,[role=button]')){
+      if(visible(el))nodes.push(el);
+      if(nodes.length===64)break;
+    }
     const elements=nodes.map((el,ref)=>{
       const link=el.tagName==='A' && el.protocol==='https:' && !el.search && !el.hash && !el.username && !el.password;
       return {ref,label:label(el),role:(el.getAttribute('role')||el.type||el.localName).slice(0,30),
@@ -82,7 +91,7 @@ export function pageScript(origin: string, command: BrowserAction, revision: str
     const key='__cherryBrowserPage';
     const prev=window[key];
     delete window[key];
-    if(command.action==='read'){
+    if(command.action==='read'||command.action==='scroll'){
       window[key]={revision,nodes,elements,url:location.href,targets:nodes.map(el=>el.href)};
       const lines=[];
       const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
@@ -96,8 +105,7 @@ export function pageScript(origin: string, command: BrowserAction, revision: str
       }
       return {kind:'page',revision,elements,title:document.title.slice(0,160),text:lines.join(' ').slice(0,6000)};
     }
-    if(command.action==='scroll')window.scrollBy(0,innerHeight*(command.direction==='up'?-0.8:0.8));
-    else if(command.action==='back')history.back();
+    if(command.action==='back')history.back();
     else {
       const i=command.ref, el=nodes[i];
       if(!el || !prev || prev.revision!==command.revision || prev.url!==location.href ||
