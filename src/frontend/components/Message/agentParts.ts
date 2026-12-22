@@ -117,8 +117,21 @@ function toToolPart(
         errorText: part.error?.message ?? '',
         state: 'output-error',
       } satisfies ToolMessagePart;
-      // Keep the app's error receipt alongside the SDK's output-error state.
-      if (deferred) Object.assign(failedPart, { output: { ...deferred.summary } });
+      // Keep the app's error receipt or structured call details alongside the SDK's output-error state.
+      if (deferred) {
+        Object.assign(failedPart, { output: { ...deferred.summary } });
+      } else {
+        const unwrapped = unwrapToolOutput(part.output, result);
+        if (
+          unwrapped !== null &&
+          typeof unwrapped === 'object' &&
+          !Array.isArray(unwrapped) &&
+          'details' in unwrapped &&
+          unwrapped.details !== undefined
+        ) {
+          Object.assign(failedPart, { output: unwrapped });
+        }
+      }
       return failedPart;
     }
     case 'interrupted':
