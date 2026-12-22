@@ -15,6 +15,7 @@ import {
   StateRegion,
   toolbarMetrics,
   useHeaderInset,
+  useScreenOrientation,
 } from '@cherrystudio/ui/layout';
 import * as Clipboard from 'expo-clipboard';
 import { Stack, useIsFocused } from 'expo-router';
@@ -273,6 +274,9 @@ function PaintingBoardContent({
     !isSelectingImages &&
     !(boardId && board.loadError && !board.board) &&
     (Boolean(shownImage) || isGenerating || Boolean(focusedNode));
+  const screenOrientation = useScreenOrientation(
+    isImmersiveFocus && !isEditorPresented ? 'allow-landscape' : 'default',
+  );
 
   const focusedPaintingId = focusedNode?.kind === 'painting' ? focusedNode.paintingId : undefined;
   const updateBoard = usePaintingBoardUpdate(boardId, board.board ? focusedPaintingId : undefined);
@@ -782,7 +786,12 @@ function PaintingBoardContent({
           )
         ) : null}
         {/* iOS toolbar composition forces the native header visible while mounted. */}
-        <Stack.Screen options={{ headerShown: isSelectingImages || !isImmersiveFocus }} />
+        <Stack.Screen
+          options={{
+            headerShown: isSelectingImages || !isImmersiveFocus,
+            orientation: screenOrientation,
+          }}
+        />
         {isSelectingImages ? (
           <PaintingImageSelection
             fileIds={imageIds}

@@ -21,10 +21,11 @@ export function ToolProgress({ progress }: { progress: AgentToolProgress }) {
     <ContentStack gap="section">
       {progress.calls.map((call) => {
         const display = getBuiltInToolDisplay(call.name);
+        const baseTitle = display ? t(display.titleKey) : (call.title ?? call.name);
         return (
           <ContentStack key={call.id} gap="item">
             <TaskCard.Progress
-              title={display ? t(display.titleKey) : (call.title ?? call.name)}
+              title={call.subject ? `${baseTitle} · ${call.subject}` : baseTitle}
               status={labels[call.status]}
               failed={call.status === 'error'}
             />

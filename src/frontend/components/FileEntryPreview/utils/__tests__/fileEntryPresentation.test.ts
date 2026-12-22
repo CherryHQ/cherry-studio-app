@@ -1,4 +1,8 @@
-import { canPreviewDocument, fileEntryPreviewKind } from '../fileEntryPresentation';
+import {
+  canPreviewDocument,
+  fileEntryExtensionLabel,
+  fileEntryPreviewKind,
+} from '../fileEntryPresentation';
 
 describe('fileEntryPreviewKind', () => {
   it.each([
@@ -41,13 +45,23 @@ describe('canPreviewDocument', () => {
     'application/vnd.openxmlformats-officedocument.presentationml.presentation',
     'APPLICATION/VND.OPENXMLFORMATS-OFFICEDOCUMENT.SPREADSHEETML.SHEET; charset=binary',
   ])('opens %s in the app', (mediaType) => {
-    expect(canPreviewDocument({ mediaType })).toBe(true);
+    expect(canPreviewDocument({ filename: 'file', mediaType })).toBe(true);
   });
 
   it.each(['application/msword', 'application/vnd.ms-excel', 'application/zip', 'image/png'])(
     'leaves %s to the system',
     (mediaType) => {
-      expect(canPreviewDocument({ mediaType })).toBe(false);
+      expect(canPreviewDocument({ filename: 'file', mediaType })).toBe(false);
     },
   );
+});
+
+describe('fileEntryExtensionLabel', () => {
+  it('preserves the full MINIAPP extension label without truncating to MINIA', () => {
+    expect(fileEntryExtensionLabel({ filename: 'sky-raiders.miniapp' })).toBe('MINIAPP');
+  });
+
+  it('keeps the 5-character cap for other extensions', () => {
+    expect(fileEntryExtensionLabel({ filename: 'archive.markdown' })).toBe('MARKD');
+  });
 });

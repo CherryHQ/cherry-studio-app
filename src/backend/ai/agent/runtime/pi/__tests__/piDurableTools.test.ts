@@ -47,7 +47,7 @@ import { PI_CODEMODE_STORE_CHARACTERS, retainPiCodemodeOutput } from '../piCodem
 import { PiCodemodeMcpResultEntry } from '../piCodemodeResults';
 import { PI_CODEMODE_VM_SOURCE } from '../piCodemodeSandbox';
 import { piToolBlueprint, projectPiTurn } from '../piDurableProjection';
-import { createPiDurableToolExtension } from '../piDurableTools';
+import { createPiDurableToolExtension, extractPiToolSubject } from '../piDurableTools';
 import {
   PiCodemodeDeadlineDoc,
   PiPendingApprovalsDoc,
@@ -5019,5 +5019,191 @@ test('accepts finite workbook width adjustments at the provider boundary without
         spec: { ...args.spec, sheets: [{ ...args.spec.sheets[0], column_widths: [width] }] },
       }).success,
     ).toBe(false);
+  }
+});
+
+test('forwards scriptOnlyHint when a model directly calls a deferred tool while codemode is offered', async () => {
+  const sandbox = createTestSandbox();
+  const deferredTool = capability({
+    ref: {
+      source: 'mcp',
+      serverId: 'srv-1',
+      rawToolName: 'search_docs',
+    },
+    providerName: 'srv_1__search_docs',
+    displayName: 'search_docs',
+    deferred: true,
+    approval: 'auto',
+    execute: async () => ({ value: { ok: true }, artifacts: [] }),
+  });
+  const extension = createPiDurableToolExtension({
+    name: 'cherry.script-hint',
+    tools: [scriptCapability(), deferredTool],
+    codemode: createCodemodeExtension({ sandbox, models: false }),
+    resolve: async (tool) => ({ tool, turnId: 'turn-1' }),
+  });
+  const harness = await open(new MemoryStorage(), extension);
+  try {
+    const conversation = await harness.createConversation(
+      { ownership: { kind: 'ownerless' }, agent: { extensions: [extension] } },
+      BACKGROUND_CONTEXT,
+    );
+    await harness.waitForTask(
+      await toolTask(conversation, 'srv_1__search_docs', {}),
+      BACKGROUND_CONTEXT,
+    );
+    const message = (await conversation.context(BACKGROUND_CONTEXT)).messages.at(-1);
+    const text =
+      message?.role === 'toolResult'
+        ? message.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n')
+        : '';
+    expect(text).toContain('call it from a codemode script');
+    expect(text).toContain('await tools.srv_1__search_docs(args)');
+  } finally {
+    await harness.close(BACKGROUND_CONTEXT);
+    await sandbox.close();
+  }
+});
+
+test('preserves nested call subjects for large arguments and outcome artifacts', async () => {
+  const sandbox = createTestSandbox();
+  const writeTool = capability({
+    ref: { source: 'builtin', capabilityId: 'write_file' },
+    providerName: 'write_file',
+    displayName: 'write_file',
+    approval: 'auto',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string' },
+        content: { type: 'string' },
+      },
+      required: ['path', 'content'],
+    },
+    execute: async () => ({ value: { saved: true }, artifacts: [] }),
+  });
+  const artifactTool = capability({
+    ref: { source: 'builtin', capabilityId: 'make_report' },
+    providerName: 'make_report',
+    displayName: 'make_report',
+    approval: 'auto',
+    inputSchema: { type: 'object', properties: { prompt: { type: 'string' } } },
+    execute: async () => ({
+      value: { ok: true },
+      artifacts: [
+        {
+          ref: { kind: 'managed-file', fileEntryId: 'file-report-1' },
+          mediaType: 'text/plain',
+          name: 'quarterly-report.txt',
+          kind: 'created',
+        },
+      ],
+    }),
+  });
+  const extension = createPiDurableToolExtension({
+    name: 'cherry.subjects',
+    tools: [scriptCapability(), writeTool, artifactTool],
+    codemode: createCodemodeExtension({ sandbox, models: false }),
+    resolve: async (tool) => ({ tool, turnId: 'turn-1' }),
+  });
+  const harness = await open(new MemoryStorage(), extension);
+  try {
+    const conversation = await harness.createConversation(
+      { ownership: { kind: 'ownerless' }, agent: { extensions: [extension] } },
+      BACKGROUND_CONTEXT,
+    );
+    await harness.waitForTask(
+      await toolTask(conversation, 'codemode', {
+        code: `
+          await tools.write_file({ content: 'a'.repeat(1200), path: 'notes/deep/summary.md' });
+          await tools.make_report({ prompt: 'summarize' });
+          return 'ok';
+        `,
+      }),
+      BACKGROUND_CONTEXT,
+    );
+    const entries = (
+      await conversation.entries({ order: 'descending' }, 10, undefined, BACKGROUND_CONTEXT)
+    ).items;
+    const result = entries.find(ToolResultEntry.is);
+    const modelMessage = result?.model?.[0];
+    const details =
+      modelMessage?.role === 'toolResult'
+        ? (modelMessage.details as {
+            output?: {
+              value?: {
+                details?: { calls?: { name: string; subject?: Record<string, unknown> }[] };
+              };
+            };
+          })
+        : undefined;
+    expect(details?.output?.value?.details?.calls).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: 'write_file',
+          subject: { path: 'notes/deep/summary.md' },
+        }),
+        expect.objectContaining({
+          name: 'make_report',
+          subject: { artifact: 'quarterly-report.txt' },
+        }),
+      ]),
+    );
+  } finally {
+    await harness.close(BACKGROUND_CONTEXT);
+    await sandbox.close();
+  }
+});
+
+test('extractPiToolSubject enforces the 1024-char JSON limit and avoids splitting surrogate pairs', () => {
+  const controlSubject = extractPiToolSubject({ path: '\u0001'.repeat(200), title: 'second' });
+  expect(JSON.stringify(controlSubject).length).toBeLessThanOrEqual(1024);
+  expect(controlSubject).toHaveProperty('path');
+  const emojiPath = `${'a'.repeat(179)}😀tail`;
+  const emojiSubject = extractPiToolSubject({ path: emojiPath });
+  expect(emojiSubject.path).toBe('a'.repeat(179));
+});
+
+test('evaluates CodemodeToolOptions.maxOutputTokens getter per script start', async () => {
+  const sandbox = createTestSandbox();
+  let currentBudget = 200;
+  const extension = createCodemodeExtension({
+    sandbox,
+    models: false,
+    get maxOutputTokens() {
+      return currentBudget;
+    },
+  });
+  const harness = await open(new MemoryStorage(), extension);
+  try {
+    const conversation = await harness.createConversation(
+      { ownership: { kind: 'ownerless' }, agent: { extensions: [extension] } },
+      BACKGROUND_CONTEXT,
+    );
+    await harness.waitForTask(
+      await toolTask(conversation, 'codemode', { code: `return 'x'.repeat(2000);` }, 'call-1'),
+      BACKGROUND_CONTEXT,
+    );
+    const first = (await conversation.context(BACKGROUND_CONTEXT)).messages.at(-1);
+    const firstText =
+      first?.role === 'toolResult'
+        ? first.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n')
+        : '';
+    expect(firstText).toContain('truncated');
+
+    currentBudget = 10_000;
+    await harness.waitForTask(
+      await toolTask(conversation, 'codemode', { code: `return 'y'.repeat(2000);` }, 'call-2'),
+      BACKGROUND_CONTEXT,
+    );
+    const second = (await conversation.context(BACKGROUND_CONTEXT)).messages.at(-1);
+    const secondText =
+      second?.role === 'toolResult'
+        ? second.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n')
+        : '';
+    expect(secondText).toContain('y'.repeat(2000));
+  } finally {
+    await harness.close(BACKGROUND_CONTEXT);
+    await sandbox.close();
   }
 });

@@ -8,6 +8,22 @@ import { CodemodeStoreDoc, type CodemodeToolOptions } from '@earendil-works/pi-d
 const MAX_OUTPUT_JSON_CHARACTERS = 256 * 1024;
 export const PI_CODEMODE_STORE_CHARACTERS = 4 * MAX_OUTPUT_JSON_CHARACTERS;
 const MAX_OUTPUT_STORE_CHARACTERS = PI_CODEMODE_STORE_CHARACTERS - MAX_OUTPUT_JSON_CHARACTERS;
+const DEFAULT_CODEMODE_MAX_OUTPUT_TOKENS = 10_000;
+const MIN_CODEMODE_MAX_OUTPUT_TOKENS = 1_000;
+const SMALL_CONTEXT_WINDOW_THRESHOLD = DEFAULT_CODEMODE_MAX_OUTPUT_TOKENS * 8;
+
+/** Cap default script output for smaller context windows; larger/unknown keep Pi's 10k default. */
+export function resolvePiCodemodeMaxOutputTokens(contextWindow?: number): number {
+  if (
+    contextWindow === undefined ||
+    !Number.isFinite(contextWindow) ||
+    contextWindow <= 0 ||
+    contextWindow >= SMALL_CONTEXT_WINDOW_THRESHOLD
+  ) {
+    return DEFAULT_CODEMODE_MAX_OUTPUT_TOKENS;
+  }
+  return Math.max(MIN_CODEMODE_MAX_OUTPUT_TOKENS, Math.floor(contextWindow / 8));
+}
 
 /** Console overflow is private working data, not a file-library artifact. */
 export async function retainPiCodemodeOutput(

@@ -457,6 +457,33 @@ describe('buildAgentSystemPrompt', () => {
       buildAgentSystemPrompt({ agentInstructions: '', appLanguage: 'en-US', tools: [] }),
     ).not.toContain('## Reading Attachments');
   });
+
+  test('instructs asking the user to choose between MiniApp and standalone HTML only when mini_app_pack is offered', () => {
+    const withAsk = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [tool('mini_app_pack'), tool('ask_user_question')],
+    });
+    expect(withAsk).toContain('## MiniApps');
+    expect(withAsk).toContain('`ask_user_question`');
+    expect(withAsk).toContain('standalone single-page HTML');
+
+    const withoutAsk = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [tool('mini_app_pack')],
+    });
+    expect(withoutAsk).toContain('## MiniApps');
+    expect(withoutAsk).toContain('Ask the user briefly in text');
+    expect(withoutAsk).not.toContain('ask_user_question');
+
+    const withoutPack = buildAgentSystemPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [tool('ask_user_question')],
+    });
+    expect(withoutPack).not.toContain('## MiniApps');
+  });
 });
 
 test('local standard language replies advertise the native catalog even without tools', () => {

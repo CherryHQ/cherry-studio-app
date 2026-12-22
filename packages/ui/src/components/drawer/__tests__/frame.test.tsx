@@ -32,6 +32,7 @@ jest.mock('react-native-reanimated', () => {
       View: ({ children, ...props }: { children?: ReactNode }) =>
         React.createElement(NativeView, props, children),
     },
+    Easing: { bezier: () => 'bezier', linear: 'linear' },
     useAnimatedStyle: (factory: () => object) => factory(),
   };
 });
@@ -176,5 +177,35 @@ describe('Drawer frame optical scroll edge', () => {
       measuredRow.props.onLayout({ nativeEvent: { layout: { height: 48 } } });
     });
     expect(onDockHeightChange).toHaveBeenCalledWith(48);
+  });
+
+  test('DrawerFooter unmounts selection controls while inactive and mounts them when selecting', () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    const renderFooter = (isSelecting: boolean) => (
+      <DrawerFooter
+        dockHeight={44}
+        isSelecting={isSelecting}
+        isWideRail={false}
+        onDockHeightChange={jest.fn()}
+        progress={{ get: () => (isSelecting ? 1 : 0) } as never}
+        selection={<Text testID="dock-cancel">Cancel</Text>}
+      >
+        <Text testID="dock-settings">Settings</Text>
+      </DrawerFooter>
+    );
+
+    act(() => {
+      renderer = create(renderFooter(false));
+    });
+    expect(
+      renderer!.root.findAll((node) => node.type === Text && node.props.testID === 'dock-cancel'),
+    ).toHaveLength(0);
+
+    act(() => {
+      renderer!.update(renderFooter(true));
+    });
+    expect(
+      renderer!.root.findAll((node) => node.type === Text && node.props.testID === 'dock-cancel'),
+    ).toHaveLength(1);
   });
 });

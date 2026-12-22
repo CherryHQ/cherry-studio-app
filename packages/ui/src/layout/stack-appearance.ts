@@ -5,6 +5,7 @@ import { useUniwind } from 'uniwind';
 import { supportsLiquidGlass } from '../materials/glass-capability';
 import { useThemeColor } from '../utils/use-theme-color';
 import { routeOptions } from './route-options';
+import { useScreenOrientation } from './screen-orientation';
 
 const glass = supportsLiquidGlass();
 const softEdge = glass ? ({ top: 'soft' } as const) : undefined;
@@ -12,6 +13,8 @@ const transparent = { backgroundColor: 'transparent' };
 
 /** iOS controls its native header background. Android paints the scene and header separately. */
 export function useStackAppearance() {
+  const defaultOrientation = useScreenOrientation('default');
+  const landscapeOrientation = useScreenOrientation('allow-landscape');
   const [backgroundColor, headerTintColor, conversationBackground] = useThemeColor([
     'background',
     'foreground',
@@ -21,13 +24,20 @@ export function useStackAppearance() {
     const contentStyle = { backgroundColor };
     const headerStyle = Platform.OS === 'ios' ? undefined : contentStyle;
     const header = { ...routeOptions.header, headerTintColor };
-    const home = { ...header, headerTransparent: glass };
+    const home = { ...header, headerTransparent: glass, orientation: defaultOrientation };
     const page = { ...home, contentStyle, scrollEdgeEffects: softEdge };
     const moduleStack = { ...page, headerStyle };
-    const form = { ...header, headerStyle, contentStyle, ...routeOptions.opaqueHeader };
+    const form = {
+      ...header,
+      headerStyle,
+      contentStyle,
+      orientation: defaultOrientation,
+      ...routeOptions.opaqueHeader,
+    };
     const conversation = {
       contentStyle: { backgroundColor: conversationBackground },
       headerStyle: Platform.OS === 'ios' ? undefined : transparent,
+      orientation: defaultOrientation,
     };
     const android = Platform.OS === 'android';
     return {
@@ -46,11 +56,17 @@ export function useStackAppearance() {
         contentStyle,
         headerStyle: contentStyle,
         headerTintColor,
+        orientation: landscapeOrientation,
       },
-      hidden: { ...header, ...routeOptions.hidden },
-      canvas: { ...routeOptions.hidden, contentStyle },
-      stage: { contentStyle, headerStyle: transparent, headerTransparent: true },
-      detail: { ...header, headerStyle, contentStyle },
+      hidden: { ...header, ...routeOptions.hidden, orientation: defaultOrientation },
+      canvas: { ...routeOptions.hidden, contentStyle, orientation: defaultOrientation },
+      stage: {
+        contentStyle,
+        headerStyle: transparent,
+        headerTransparent: true,
+        orientation: defaultOrientation,
+      },
+      detail: { ...header, headerStyle, contentStyle, orientation: defaultOrientation },
       conversation,
       conversationRoot: { ...conversation, headerTintColor, scrollEdgeEffects: softEdge },
       tabs: { ...routeOptions.instant, lazy: true, sceneStyle: contentStyle },
@@ -60,10 +76,17 @@ export function useStackAppearance() {
         animation: 'fade_from_bottom',
         animationDuration: routeOptions.searchDuration,
         contentStyle: android ? contentStyle : undefined,
+        orientation: defaultOrientation,
         presentation: android ? 'transparentModal' : 'card',
       },
     } as const;
-  }, [backgroundColor, conversationBackground, headerTintColor]);
+  }, [
+    backgroundColor,
+    conversationBackground,
+    defaultOrientation,
+    headerTintColor,
+    landscapeOrientation,
+  ]);
 }
 
 /** Keep the router's fonts and other defaults, applying only the app's semantic palette. */

@@ -10,6 +10,7 @@ export { useResolvedFile } from './hooks/useResolvedFile';
 export {
   canPreviewDocument,
   fileEntryPreviewKind,
+  isMiniAppFileEntry,
   resolveFilePresentation,
   type FileEntryKind,
   type FileEntryPresentation,

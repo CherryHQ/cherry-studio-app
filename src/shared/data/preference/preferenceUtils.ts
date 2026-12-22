@@ -1,10 +1,13 @@
-import type {
-  ModelWebToolsPreference,
-  NavigationPinTabId,
-  PreferenceKeyType,
-  PreferenceSchema,
+import {
+  NAVIGATION_PINNABLE_TAB_IDS,
+  parseMiniAppDockTabId,
+  PreferenceDefaults,
+  type ModelWebToolsPreference,
+  type NavigationDockPinId,
+  type NavigationPinTabId,
+  type PreferenceKeyType,
+  type PreferenceSchema,
 } from './preferenceSchema';
-import { NAVIGATION_PINNABLE_TAB_IDS, PreferenceDefaults } from './preferenceSchema';
 
 export const MAX_NAVIGATION_PINNED_TABS = 3;
 
@@ -36,23 +39,23 @@ export function resolveModelWebToolsPreference(value: unknown): ModelWebToolsPre
   return value === 'preferred' || value === 'fallback' || value === 'disabled' ? value : 'disabled';
 }
 
-/** Sanitizes persisted middle tabs: migrates legacy IDs, keeps valid unique IDs with `agents`, capped at 3. */
-export function normalizeNavigationPinnedTabs(raw: unknown): NavigationPinTabId[] {
-  const unique: NavigationPinTabId[] = [];
+/** Sanitizes persisted middle tabs: migrates legacy IDs, keeps valid unique module or `miniApp:<id>` pins with `agents` first, capped at 3. */
+export function normalizeNavigationPinnedTabs(raw: unknown): NavigationDockPinId[] {
+  const unique: NavigationDockPinId[] = [];
   if (Array.isArray(raw)) {
     for (const item of raw) {
       if (typeof item !== 'string') continue;
       const migrated = Object.hasOwn(LEGACY_PINNED_TAB_MIGRATION, item)
         ? LEGACY_PINNED_TAB_MIGRATION[item]
         : item;
-      if (PINNABLE_TAB_SET.has(migrated)) {
-        const typed = migrated as NavigationPinTabId;
+      if (PINNABLE_TAB_SET.has(migrated) || parseMiniAppDockTabId(migrated) !== null) {
+        const typed = migrated as NavigationDockPinId;
         if (!unique.includes(typed)) unique.push(typed);
       }
     }
   }
   if (!unique.includes('agents')) {
-    return (['agents', ...unique] as NavigationPinTabId[]).slice(0, MAX_NAVIGATION_PINNED_TABS);
+    return (['agents', ...unique] as NavigationDockPinId[]).slice(0, MAX_NAVIGATION_PINNED_TABS);
   }
   if (unique.indexOf('agents') >= MAX_NAVIGATION_PINNED_TABS) {
     return [...unique.slice(0, MAX_NAVIGATION_PINNED_TABS - 1), 'agents'];

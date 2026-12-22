@@ -1,4 +1,4 @@
-import { Fragment, type ReactElement, type ReactNode, useMemo } from 'react';
+import { Fragment, type ReactElement, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,6 +9,7 @@ import {
   type ConversationPhotoSource,
 } from '../../materials/conversation-photo';
 import { EdgeGuard } from '../../materials/edge-guard';
+import { duration } from '../../motion/tokens';
 import { GestureTouchBarrier } from '../../utils/gesture-touch-barrier';
 import { ProgressiveBlur } from '../progressive-blur';
 import { ScrollInteractionBoundary } from '../scroll-interaction';
@@ -153,6 +154,15 @@ export function DrawerFooter({
   selection: ReactNode;
 }) {
   const { bottomPadding, insetEnd, insetStart } = useDockMetrics();
+  const [selectionMounted, setSelectionMounted] = useState(isSelecting);
+  if (isSelecting && !selectionMounted) {
+    setSelectionMounted(true);
+  }
+  useEffect(() => {
+    if (isSelecting || !selectionMounted) return;
+    const timer = setTimeout(() => setSelectionMounted(false), duration.selectionExit);
+    return () => clearTimeout(timer);
+  }, [isSelecting, selectionMounted]);
   const fadeHeight = drawerMetrics.headerGapY * 2;
   const backgroundHeight = bottomPadding + dockHeight + fadeHeight;
   const normalStyle = useAnimatedStyle(() => ({
@@ -213,15 +223,17 @@ export function DrawerFooter({
                 {children}
               </View>
             </Animated.View>
-            <Animated.View
-              accessibilityElementsHidden={!isSelecting}
-              className="absolute inset-0 flex-row items-center justify-between gap-2"
-              importantForAccessibility={isSelecting ? 'auto' : 'no-hide-descendants'}
-              pointerEvents={isSelecting ? 'auto' : 'none'}
-              style={selectionStyle}
-            >
-              {selection}
-            </Animated.View>
+            {selectionMounted ? (
+              <Animated.View
+                accessibilityElementsHidden={!isSelecting}
+                className="absolute inset-0 flex-row items-center justify-between gap-2"
+                importantForAccessibility={isSelecting ? 'auto' : 'no-hide-descendants'}
+                pointerEvents={isSelecting ? 'auto' : 'none'}
+                style={selectionStyle}
+              >
+                {selection}
+              </Animated.View>
+            ) : null}
           </View>
         </View>
       </GestureTouchBarrier>

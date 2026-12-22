@@ -39,6 +39,8 @@ import { createFileLibraryTools, createSearchFileContentTool } from './fileLibra
 import { createFilePartHandler } from './fileWriteParts';
 import { createHttpRequestTool } from './httpRequestTool';
 import { createMcpManagementTools } from './mcpManagementTools';
+import { createMiniAppPackTool } from './miniAppPackTool';
+import { createMiniAppReadTool } from './miniAppReadTool';
 import { officeFiles } from './officeFiles';
 import { createOfficeTools } from './officeTools';
 import { createGenerateImageTool } from './painting';
@@ -176,6 +178,17 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
         ),
       ];
     },
+  },
+  {
+    id: 'miniApp',
+    capabilities: ['mini_app_pack', 'mini_app_read'],
+    create: (ctx) => [
+      createMiniAppPackTool(undefined, ctx.fileAccess.folderId, undefined, {
+        access: ctx.fileAccess,
+        resolver: managedFileResolver,
+      }),
+      createMiniAppReadTool(),
+    ],
   },
   {
     id: 'transcribeAudio',

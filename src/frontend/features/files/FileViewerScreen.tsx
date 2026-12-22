@@ -12,12 +12,17 @@ import {
   type ChatTarget,
   useLocalChat,
 } from '@/frontend/appShell/navigation/chat';
-import { resolveFilePresentation, useResolvedFile } from '@/frontend/components/FileEntryPreview';
+import {
+  isMiniAppFileEntry,
+  resolveFilePresentation,
+  useResolvedFile,
+} from '@/frontend/components/FileEntryPreview';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import { type FileEntryId, FileEntryIdSchema } from '@/shared/data/types/file';
 
 import { FileDocumentViewer } from './components/FileDocumentViewer';
 import { FileImageViewer } from './components/FileImageViewer';
+import { FileMiniAppViewer } from './components/FileMiniAppViewer';
 import { FileTextViewer } from './components/FileTextViewer';
 import type { FileViewerSource } from './fileViewerSource';
 
@@ -155,6 +160,9 @@ function FileViewerContent({
   imageEditRequestId?: string;
   sourceChat?: ChatTarget;
 }) {
+  if (isMiniAppFileEntry(file.entry)) {
+    return <FileMiniAppViewer file={file} key={file.entry.id} />;
+  }
   const { kind, viewer } = resolveFilePresentation(file.entry);
   return viewer === 'image' ? (
     <FileImageViewer

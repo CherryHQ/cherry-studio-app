@@ -1916,6 +1916,16 @@ describe('Skill turn preparation', () => {
     expect(h.enabled).not.toHaveBeenCalled();
   });
 
+  test('offers cherry-miniapp when mini_app_pack is present without keyword matching', async () => {
+    const h = suggestionHarness('cherry-miniapp');
+    h.getSystemTools.mockResolvedValue([tool('mini_app_pack', 'auto')]);
+    const plan = await h.prepare('帮我做一个番茄钟');
+    expect(h.getBuiltInOffer).toHaveBeenCalledWith(AGENT_ID, 'cherry-miniapp');
+    expect(plan.tools.find((item) => item.providerName === 'mini_app_pack')?.description).toContain(
+      'Consider the optional Cherry MiniApp Skill only',
+    );
+  });
+
   test('an Office answer cannot authorize HTML', async () => {
     const h = suggestionHarness('cherry-html');
     h.getSystemTools.mockResolvedValue([tool('write_file', 'auto')]);

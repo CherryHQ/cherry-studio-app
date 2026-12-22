@@ -10,6 +10,7 @@ import { useCanDockSidebar } from '@/frontend/appShell/layout';
 import { useIsChatFocused } from '@/frontend/appShell/navigation/chat';
 import {
   useOptionalNavigationShellLayout,
+  useOptionalNavigationShellRoute,
   useReportMiddleColumnWidth,
 } from '@/frontend/appShell/navigationShell/state';
 import { usePreference } from '@/frontend/data';
@@ -29,9 +30,20 @@ const logger = loggerService.withContext('SidebarColumn');
 
 const SidebarColumnContext = createContext<SidebarColumnState | null>(null);
 
-/** Owns what the left column shows, for both the drawer that sizes it and the sidebar inside it. */
-export function SidebarColumnProvider({ children }: PropsWithChildren) {
-  const canDock = useCanDockSidebar();
+type SidebarColumnBodyProps = PropsWithChildren<{
+  active: boolean;
+  canDock: boolean;
+  canOpenCompactDrawer: boolean;
+  hasRail: boolean;
+}>;
+
+function SidebarColumnBody({
+  active,
+  canDock,
+  canOpenCompactDrawer,
+  children,
+  hasRail,
+}: SidebarColumnBodyProps) {
   const [content, setContent] = useState<SidebarColumnContent>('sidebar');
   // Kept across launches and window changes; only a wide window reads it.
   const [isCollapsed, setCollapsedPreference] = usePreference('ui.sidebar.collapsed');
@@ -46,13 +58,11 @@ export function SidebarColumnProvider({ children }: PropsWithChildren) {
   );
   // Search sits in the column only while there is one; a compact window searches on its own page.
   if (!canDock && content === 'search') setContent('sidebar');
-  const isChatFocused = useIsChatFocused();
-  const layout = useOptionalNavigationShellLayout();
   const { column, action, reservedWidth } = useSidebarLayout({
-    active: isChatFocused || (layout?.isSettingsRoute ?? false),
-    canOpenCompactDrawer: layout?.isDrawerOverlayEligible ?? isChatFocused,
+    active,
+    canOpenCompactDrawer,
     content,
-    hasRail: layout?.shellMode === 'wide-rail',
+    hasRail,
     isCollapsed,
     isWide: canDock,
   });
@@ -62,6 +72,70 @@ export function SidebarColumnProvider({ children }: PropsWithChildren) {
   );
 
   return <SidebarColumnContext value={value}>{children}</SidebarColumnContext>;
+}
+
+function FocusedSidebarColumnProvider({
+  canDock,
+  children,
+  hasRail,
+  isDrawerOverlayEligible,
+  isSettingsRoute,
+}: PropsWithChildren<{
+  canDock: boolean;
+  hasRail: boolean;
+  isDrawerOverlayEligible?: boolean;
+  isSettingsRoute: boolean;
+}>) {
+  const isChatFocused = useIsChatFocused();
+  return (
+    <SidebarColumnBody
+      active={isChatFocused || isSettingsRoute}
+      canDock={canDock}
+      canOpenCompactDrawer={isDrawerOverlayEligible ?? isChatFocused}
+      hasRail={hasRail}
+    >
+      {children}
+    </SidebarColumnBody>
+  );
+}
+
+/** Owns what the left column shows, for both the drawer that sizes it and the sidebar inside it. */
+export function SidebarColumnProvider({ children }: PropsWithChildren) {
+  const canDock = useCanDockSidebar();
+  const layout = useOptionalNavigationShellLayout();
+  const route = useOptionalNavigationShellRoute();
+  const hasRail = layout?.shellMode === 'wide-rail';
+
+  // On compact phones inside NavigationShellProvider, drawer eligibility comes strictly from
+  // route state so root tab switches do not subscribe SidebarColumnProvider to ChatFocusContext.
+  if (!canDock && route !== null) {
+    return (
+      <SidebarColumnBody
+        active={route.isSettingsRoute}
+        canDock={false}
+        canOpenCompactDrawer={route.isDrawerOverlayEligible}
+        hasRail={hasRail}
+      >
+        {children}
+      </SidebarColumnBody>
+    );
+  }
+
+  return (
+    <FocusedSidebarColumnProvider
+      canDock={canDock}
+      hasRail={hasRail}
+      isDrawerOverlayEligible={route?.isDrawerOverlayEligible}
+      isSettingsRoute={route?.isSettingsRoute ?? false}
+    >
+      {children}
+    </FocusedSidebarColumnProvider>
+  );
+}
+
+/** The left column for the current window, focused destination and fold, if mounted. */
+export function useOptionalSidebarColumn() {
+  return use(SidebarColumnContext);
 }
 
 /** The left column for the current window, focused destination and fold. */

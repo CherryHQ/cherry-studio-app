@@ -148,3 +148,104 @@ index e217b24..27c3a3c 100644
      [subview updateShadowStateInContextOfAncestorView:navigationBar];
    }
  }
+diff --git a/ios/RNSScreen.mm b/ios/RNSScreen.mm
+index 049fd22..13afc78 100644
+--- a/ios/RNSScreen.mm
++++ b/ios/RNSScreen.mm
+@@ -1872,7 +1872,13 @@ - (void)notifyTransitionProgress:(double)progress closing:(BOOL)closing goingFor
+ // so if it was asked by parent, it will fallback to parent's option, or use default option if it is the top Screen
+ - (UIViewController *)findChildVCForConfigAndTrait:(RNSWindowTrait)trait includingModals:(BOOL)includingModals
+ {
+-  UIViewController *lastViewController = [[self childViewControllers] lastObject];
++  UIViewController *lastViewController = nil;
++  for (UIViewController *childVC in [self.childViewControllers reverseObjectEnumerator]) {
++    if ([childVC conformsToProtocol:@protocol(RNSViewControllerDelegate)]) {
++      lastViewController = childVC;
++      break;
++    }
++  }
+   if ([self.presentedViewController isKindOfClass:[RNSScreen class]]) {
+     lastViewController = self.presentedViewController;
+ 
+@@ -2079,12 +2085,23 @@ - (void)presentViewController:(UIViewController *)viewControllerToPresent
+ 
+ - (RNSOrientation)evaluateOrientation
+ {
+-  if ([self.childViewControllers.lastObject respondsToSelector:@selector(evaluateOrientation)]) {
+-    id<RNSOrientationProviding> child = static_cast<id<RNSOrientationProviding>>(self.childViewControllers.lastObject);
+-    RNSOrientation childOrientation = [child evaluateOrientation];
++  if ([self.presentedViewController respondsToSelector:@selector(evaluateOrientation)]) {
++    id<RNSOrientationProviding> presented =
++        static_cast<id<RNSOrientationProviding>>(self.presentedViewController);
++    RNSOrientation presentedOrientation = [presented evaluateOrientation];
++    if (presentedOrientation != RNSOrientationInherit) {
++      return presentedOrientation;
++    }
++  }
+ 
+-    if (childOrientation != RNSOrientationInherit) {
+-      return childOrientation;
++  for (UIViewController *childVC in [self.childViewControllers reverseObjectEnumerator]) {
++    if ([childVC respondsToSelector:@selector(evaluateOrientation)]) {
++      id<RNSOrientationProviding> child = static_cast<id<RNSOrientationProviding>>(childVC);
++      RNSOrientation childOrientation = [child evaluateOrientation];
++      if (childOrientation != RNSOrientationInherit) {
++        return childOrientation;
++      }
++      break;
+     }
+   }
+ 
+diff --git a/ios/UIViewController+RNScreens.mm b/ios/UIViewController+RNScreens.mm
+index 52850a9..b798bdc 100644
+--- a/ios/UIViewController+RNScreens.mm
++++ b/ios/UIViewController+RNScreens.mm
+@@ -52,18 +52,42 @@ - (UIViewController *)reactNativeScreensChildViewControllerForHomeIndicatorAutoH
+ 
+ - (id<RNSOrientationProviding>)findChildRNSOrientationProvidingViewController
+ {
+-  UIViewController *lastViewController = [[self childViewControllers] lastObject];
+-  if ([lastViewController respondsToSelector:@selector(evaluateOrientation)]) {
+-    return static_cast<id<RNSOrientationProviding>>(lastViewController);
++  const BOOL requireWindowPasses[2] = {YES, NO};
++  for (int i = 0; i < 2; i++) {
++    BOOL requireWindow = requireWindowPasses[i];
++    for (UIViewController *child in [self.childViewControllers reverseObjectEnumerator]) {
++      if (requireWindow && child.viewIfLoaded.window == nil) {
++        continue;
++      }
++      if ([child respondsToSelector:@selector(evaluateOrientation)]) {
++        return static_cast<id<RNSOrientationProviding>>(child);
++      }
++      id<RNSOrientationProviding> nested = [child findChildRNSOrientationProvidingViewController];
++      if (nested != nil) {
++        return nested;
++      }
++    }
+   }
+   return nil;
+ }
+ 
+ - (UIViewController *)findChildRNSScreensViewController
+ {
+-  UIViewController *lastViewController = [[self childViewControllers] lastObject];
+-  if ([lastViewController conformsToProtocol:@protocol(RNSViewControllerDelegate)]) {
+-    return lastViewController;
++  const BOOL requireWindowPasses[2] = {YES, NO};
++  for (int i = 0; i < 2; i++) {
++    BOOL requireWindow = requireWindowPasses[i];
++    for (UIViewController *child in [self.childViewControllers reverseObjectEnumerator]) {
++      if (requireWindow && child.viewIfLoaded.window == nil) {
++        continue;
++      }
++      if ([child conformsToProtocol:@protocol(RNSViewControllerDelegate)]) {
++        return child;
++      }
++      UIViewController *nested = [child findChildRNSScreensViewController];
++      if (nested != nil) {
++        return nested;
++      }
++    }
+   }
+   return nil;
+ }

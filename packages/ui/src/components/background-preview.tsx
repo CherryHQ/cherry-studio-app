@@ -3,6 +3,7 @@ import { Modal, Platform, StyleSheet, useWindowDimensions, View } from 'react-na
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { ScopedTheme } from 'uniwind';
 
+import { useModalSupportedOrientations } from '../layout/screen-orientation';
 import { ProgressiveBlur } from './progressive-blur';
 import { SurfaceStatusBar } from './surface-status-bar';
 import { TactilePressable } from './tactile-pressable';
@@ -27,6 +28,7 @@ export function BackgroundPreview<Scene extends string>({
   children: (scene: Scene, close?: () => void) => ReactNode;
 }) {
   const { height } = useWindowDimensions();
+  const supportedOrientations = useModalSupportedOrientations('portrait-only-on-phone');
   const [scene, setScene] = useState<Scene>();
   const [available, setAvailable] = useState(0);
   const scale = Math.min(Math.max(0, available - 16) / (2 * frameWidth), 360 / height, 0.41);
@@ -67,7 +69,7 @@ export function BackgroundPreview<Scene extends string>({
           onRequestClose={close}
           presentationStyle="fullScreen"
           statusBarTranslucent
-          supportedOrientations={['portrait', 'landscape']}
+          supportedOrientations={supportedOrientations}
         >
           <GestureHandlerRootView style={styles.fill}>
             <ScopedTheme theme={themeFor(scene)}>
