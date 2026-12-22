@@ -13,6 +13,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.*
 import androidx.webkit.ProfileStore
+import androidx.webkit.WebStorageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import expo.modules.kotlin.AppContext
@@ -76,6 +77,9 @@ class AgentBrowserModule : Module() {
   private val tabs = mutableMapOf<String, Tab>()
   private val encoder = Executors.newSingleThreadExecutor()
   private var picker: Pair<Tab, ValueCallback<Array<Uri>>>? = null
+  private val retired by lazy {
+    checkNotNull(appContext.reactContext).getSharedPreferences("cherry-browser-retired", Context.MODE_PRIVATE)
+  }
   private var swept = false
   private var backgrounded = false
 
@@ -90,16 +94,26 @@ class AgentBrowserModule : Module() {
     }
 
     AsyncFunction("open") { id: String, address: String, profile: String, remember: Boolean ->
-      check(WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) { "Isolated browsing unavailable" }
+      check(WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) &&
+        WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) { "Isolated browsing unavailable" }
       val manager = ProfileStore.getInstance()
       if (!swept) {
         // A killed process can leave an unreferenced profile on disk.
-        manager.allProfileNames.filter { it.startsWith(TEMPORARY) }.forEach { manager.deleteProfile(it) }
+        val names = manager.allProfileNames.filter { it.startsWith(TEMPORARY) } + retired.all.keys
+        for (old in names) {
+          try {
+            manager.deleteProfile(old)
+            retired.edit().remove(old).apply()
+          } catch (_: IllegalStateException) {
+            // A JS reload may still share this process with a retiring profile.
+          }
+        }
         swept = true
       }
       val uri = Uri.parse(address)
       require(uri.scheme == "https" && uri.host != null && uri.userInfo == null && id !in tabs)
       val name = (if (remember) SAVED else TEMPORARY) + profile
+      check(!retired.contains(name))
       val activity = checkNotNull(appContext.currentActivity)
       val page = WebView(activity)
       WebViewCompat.setProfile(page, name)
@@ -188,16 +202,16 @@ class AgentBrowserModule : Module() {
       }
     }.runOnQueue(Queues.MAIN)
 
-    AsyncFunction("close") { id: String -> close(id) }.runOnQueue(Queues.MAIN)
-    AsyncFunction("forget") { profile: String ->
+    AsyncFunction("close") { id: String, promise: Promise -> close(id) { promise.resolve(null) } }.runOnQueue(Queues.MAIN)
+    AsyncFunction("forget") { profile: String, promise: Promise ->
       val name = SAVED + profile
       check(tabs.values.none { it.profile == name })
-      ProfileStore.getInstance().deleteProfile(name)
+      purge(name) { promise.resolve(null) }
     }.runOnQueue(Queues.MAIN)
 
     OnDestroy {
       Handler(Looper.getMainLooper()).post {
-        tabs.keys.toList().forEach(::close)
+        tabs.keys.toList().forEach { close(it) {} }
         encoder.shutdown()
       }
     }
@@ -210,8 +224,8 @@ class AgentBrowserModule : Module() {
     return tab
   }
 
-  private fun close(id: String) {
-    val tab = tabs.remove(id) ?: return
+  private fun close(id: String, done: () -> Unit) {
+    val tab = tabs.remove(id) ?: return done()
     if (picker?.first === tab) {
       picker?.second?.onReceiveValue(null)
       picker = null
@@ -219,7 +233,25 @@ class AgentBrowserModule : Module() {
     (tab.page.parent as? ViewGroup)?.removeView(tab.page)
     tab.page.destroy()
     if (tab.profile.startsWith(TEMPORARY) && tabs.values.none { it.profile == tab.profile }) {
-      ProfileStore.getInstance().deleteProfile(tab.profile)
+      purge(tab.profile, done)
+    } else {
+      done()
     }
+  }
+
+  // Some WebView releases pin a profile until process exit even after destroy().
+  // Erase the isolated store now. Reclaim its name next launch without ever reusing it.
+  private fun purge(name: String, done: () -> Unit) {
+    val manager = ProfileStore.getInstance()
+    if (name.startsWith(SAVED)) retired.edit().putBoolean(name, true).apply()
+    try {
+      manager.deleteProfile(name)
+      retired.edit().remove(name).apply()
+    } catch (_: IllegalStateException) {
+      val store = checkNotNull(manager.getProfile(name)).webStorage
+      WebStorageCompat.deleteBrowsingData(store) { done() }
+      return
+    }
+    done()
   }
 }
