@@ -62,7 +62,7 @@ jest.mock('@cherrystudio/ui/components', () => ({
       </MockCard>
     ),
   },
-  SelectField: Object.assign(() => null, {
+  SelectField: Object.assign(({ children }: React.PropsWithChildren) => <>{children}</>, {
     Label: 'Label',
     Value: 'Value',
     ValueText: 'ValueText',
@@ -1342,11 +1342,13 @@ test('toggling a Select control notifies the message list disclosure hook', () =
       <GenerativeUI scope="select-disclosure" source={source} fallback={<>Original</>} />,
     );
   });
+  expect(renderer.root.findByType('ValueText').props.children).toBe('Low');
   expect(mockPreserveReadingPosition).not.toHaveBeenCalled();
   act(() => renderer.root.findByProps({ accessibilityLabel: 'Tier' }).props.onPress());
   expect(mockPreserveReadingPosition).toHaveBeenCalledTimes(1);
   act(() => renderer.root.findAllByType('Option')[1].props.onPress());
   expect(mockPreserveReadingPosition).toHaveBeenCalledTimes(2);
+  expect(renderer.root.findByType('ValueText').props.children).toBe('High');
 });
 
 test('one selected key drives the plot, amount and explicit follow-up without sending other drafts', async () => {

@@ -25,86 +25,9 @@ import {
   WEB_SEARCH_TOOL_NAME,
 } from './builtInToolNames';
 
-export const BUILT_IN_TOOL_CAPABILITY_IDS = [
-  'agent_set_avatar',
-  'agent_list_mcp_servers',
-  'agent_set_mcp_binding',
-  'agent_create',
-  'agent_get',
-  'agent_list',
-  'agent_update',
-  'list_installed_skills',
-  'ask_user_question',
-  'calendar_create_event',
-  'calendar_delete_event',
-  'calendar_list_collections',
-  'calendar_list_events',
-  'calendar_update_event',
-  'create_document',
-  'create_presentation',
-  'create_workbook',
-  'edit_document',
-  'edit_file',
-  'edit_presentation',
-  'edit_workbook',
-  'list_workspace',
-  'find_workspace_files',
-  'create_workspace_folder',
-  'library_search_files',
-  'library_read_file',
-  'library_list_folders',
-  'library_create_folder',
-  'library_move_item',
-  'library_rename_item',
-  'library_trash_item',
-  'library_list_trash',
-  'library_restore_item',
-  GENERATE_IMAGE_TOOL_NAME,
-  'download_file',
-  'health_get_summary',
-  'health_list_workouts',
-  'health_list_data_types',
-  'health_query_data',
-  'health_get_record',
-  'http_request',
-  'inspect_office_file',
-  'location_get_current',
-  'read_file',
-  'search_file_content',
-  'read_office_content',
-  'run_office_script',
-  'reminder_create_item',
-  'reminder_delete_item',
-  'reminder_list_collections',
-  'reminder_list_items',
-  'reminder_update_item',
-  'run_js',
-  'transcribe_audio',
-  'ssh_list_connections',
-  'ssh_execute',
-  'ssh_list_files',
-  'ssh_read_file',
-  'ssh_write_file',
-  'ssh_download_file',
-  'ssh_upload_file',
-  'desktop_list_devices',
-  'desktop_list_agents',
-  'desktop_list_workspaces',
-  'desktop_dispatch_task',
-  'desktop_read_session',
-  WEB_FETCH_TOOL_NAME,
-  WEB_SEARCH_TOOL_NAME,
-  'write_file',
-  'mcp_list_servers',
-  'mcp_get_server',
-  'mcp_create_server',
-  'mcp_update_server',
-] as const;
+export type BuiltInToolPromptRole = 'citableWeb' | 'office' | 'managedFile';
 
-export type BuiltInToolCapabilityId = (typeof BUILT_IN_TOOL_CAPABILITY_IDS)[number];
-
-export type BuiltInToolDescriptor = {
-  capabilityId: BuiltInToolCapabilityId;
+type BuiltInToolSpec = {
   /** Application-owned approval policy shared by every Agent. */
   defaultApproval: AgentToolApproval;
   /**
@@ -130,6 +53,8 @@ export type BuiltInToolDescriptor = {
    * delegatable.
    */
   delegatable?: boolean;
+  /** Host system prompt groups derived from this tool's presence in the active snapshot. */
+  promptRoles?: readonly BuiltInToolPromptRole[];
 };
 
 const DEFAULTS = {
@@ -139,12 +64,11 @@ const DEFAULTS = {
   requiresPaintingModel: false,
 } as const;
 
-function describe(
-  capabilityId: BuiltInToolCapabilityId,
+function spec(
   defaultApproval: AgentToolApproval,
-  overrides: Partial<Omit<BuiltInToolDescriptor, 'capabilityId' | 'defaultApproval'>> = {},
-): BuiltInToolDescriptor {
-  return { ...DEFAULTS, capabilityId, defaultApproval, ...overrides };
+  overrides: Partial<Omit<BuiltInToolSpec, 'defaultApproval'>> = {},
+): BuiltInToolSpec {
+  return { ...DEFAULTS, defaultApproval, ...overrides };
 }
 
 /**
@@ -153,169 +77,213 @@ function describe(
  * spends provider quota, and stays `ask` even under the Agent's global auto
  * mode.
  */
-export const BUILT_IN_TOOL_DESCRIPTORS: readonly BuiltInToolDescriptor[] = [
-  describe('ssh_list_connections', 'auto', {
+export const BUILT_IN_TOOL_CATALOG = {
+  ssh_list_connections: spec('auto', {
     effect: 'read',
     platforms: ['ios', 'android'],
     delegatable: false,
   }),
-  describe('ssh_execute', 'auto', {
+  ssh_execute: spec('auto', {
     autoApprovalEligible: false,
     platforms: ['ios', 'android'],
     delegatable: false,
   }),
-  describe('ssh_list_files', 'auto', {
-    effect: 'read',
-    autoApprovalEligible: false,
-    platforms: ['ios', 'android'],
-    delegatable: false,
-  }),
-  describe('ssh_read_file', 'auto', {
+  ssh_list_files: spec('auto', {
     effect: 'read',
     autoApprovalEligible: false,
     platforms: ['ios', 'android'],
     delegatable: false,
   }),
-  describe('ssh_write_file', 'auto', {
+  ssh_read_file: spec('auto', {
+    effect: 'read',
     autoApprovalEligible: false,
     platforms: ['ios', 'android'],
     delegatable: false,
   }),
-  describe('ssh_download_file', 'auto', {
+  ssh_write_file: spec('auto', {
     autoApprovalEligible: false,
     platforms: ['ios', 'android'],
     delegatable: false,
   }),
-  describe('ssh_upload_file', 'auto', {
+  ssh_download_file: spec('auto', {
     autoApprovalEligible: false,
     platforms: ['ios', 'android'],
     delegatable: false,
   }),
-  describe('desktop_list_devices', 'auto', { effect: 'read', delegatable: false }),
-  describe('desktop_list_agents', 'auto', { effect: 'read', delegatable: false }),
-  describe('desktop_list_workspaces', 'auto', { effect: 'read', delegatable: false }),
-  describe('desktop_dispatch_task', 'ask', { autoApprovalEligible: false, delegatable: false }),
-  describe('desktop_read_session', 'auto', { effect: 'read', delegatable: false }),
-  describe('agent_set_avatar', 'ask', { delegatable: false }),
-  describe('agent_list_mcp_servers', 'auto', { effect: 'read', delegatable: false }),
-  describe('agent_set_mcp_binding', 'ask', { autoApprovalEligible: false, delegatable: false }),
-  describe('agent_create', 'ask', { delegatable: false }),
-  describe('agent_get', 'auto', { effect: 'read', delegatable: false }),
-  describe('agent_list', 'auto', { effect: 'read', delegatable: false }),
-  describe('agent_update', 'ask', { delegatable: false }),
-  describe('list_installed_skills', 'auto', { effect: 'read', delegatable: false }),
-  describe('ask_user_question', 'auto', { delegatable: false }),
-  describe('calendar_list_collections', 'auto', {
+  ssh_upload_file: spec('auto', {
+    autoApprovalEligible: false,
+    platforms: ['ios', 'android'],
+    delegatable: false,
+  }),
+  desktop_list_devices: spec('auto', { effect: 'read', delegatable: false }),
+  desktop_list_agents: spec('auto', { effect: 'read', delegatable: false }),
+  desktop_list_workspaces: spec('auto', { effect: 'read', delegatable: false }),
+  desktop_dispatch_task: spec('ask', { autoApprovalEligible: false, delegatable: false }),
+  desktop_read_session: spec('auto', { effect: 'read', delegatable: false }),
+  agent_set_avatar: spec('ask', { delegatable: false }),
+  agent_list_mcp_servers: spec('auto', { effect: 'read', delegatable: false }),
+  agent_set_mcp_binding: spec('ask', { autoApprovalEligible: false, delegatable: false }),
+  agent_create: spec('ask', { delegatable: false }),
+  agent_get: spec('auto', { effect: 'read', delegatable: false }),
+  agent_list: spec('auto', { effect: 'read', delegatable: false }),
+  agent_update: spec('ask', { delegatable: false }),
+  list_installed_skills: spec('auto', { effect: 'read', delegatable: false }),
+  ask_user_question: spec('auto', { delegatable: false }),
+  calendar_list_collections: spec('auto', {
     permissionScopes: ['calendar.read'],
     effect: 'read',
   }),
-  describe('calendar_list_events', 'auto', {
+  calendar_list_events: spec('auto', {
     permissionScopes: ['calendar.read'],
     effect: 'read',
   }),
-  describe('calendar_create_event', 'ask', {
+  calendar_create_event: spec('ask', {
     permissionScopes: ['calendar.write'],
   }),
-  describe('calendar_update_event', 'ask', {
+  calendar_update_event: spec('ask', {
     permissionScopes: ['calendar.read', 'calendar.write'],
   }),
-  describe('calendar_delete_event', 'ask', {
+  calendar_delete_event: spec('ask', {
     permissionScopes: ['calendar.read', 'calendar.write'],
   }),
-  describe('reminder_list_collections', 'auto', {
+  reminder_list_collections: spec('auto', {
     permissionScopes: ['reminders.read'],
     platforms: ['ios'],
     effect: 'read',
   }),
-  describe('reminder_list_items', 'auto', {
+  reminder_list_items: spec('auto', {
     permissionScopes: ['reminders.read'],
     platforms: ['ios'],
     effect: 'read',
   }),
-  describe('reminder_create_item', 'ask', {
+  reminder_create_item: spec('ask', {
     permissionScopes: ['reminders.write'],
     platforms: ['ios'],
   }),
-  describe('reminder_update_item', 'ask', {
+  reminder_update_item: spec('ask', {
     permissionScopes: ['reminders.read', 'reminders.write'],
     platforms: ['ios'],
   }),
-  describe('reminder_delete_item', 'ask', {
+  reminder_delete_item: spec('ask', {
     permissionScopes: ['reminders.read', 'reminders.write'],
     platforms: ['ios'],
   }),
-  describe('health_get_summary', 'ask', {
+  health_get_summary: spec('ask', {
     autoApprovalEligible: false,
     permissionScopes: HEALTH_SUMMARY_METRICS.map(healthPermissionScope),
     permissionMatch: 'any',
     platforms: ['ios'],
   }),
-  describe('health_list_workouts', 'ask', {
+  health_list_workouts: spec('ask', {
     autoApprovalEligible: false,
     permissionScopes: ['health.workouts.read'],
     platforms: ['ios'],
   }),
-  describe('health_list_data_types', 'auto', {
+  health_list_data_types: spec('auto', {
     platforms: ['ios'],
   }),
-  ...(['health_query_data', 'health_get_record'] as const).map((id) =>
-    describe(id, 'ask', {
-      autoApprovalEligible: false,
-      permissionScopes: HEALTH_PERMISSION_SCOPES,
-      permissionMatch: 'any',
-      platforms: ['ios'],
-    }),
-  ),
-  describe('location_get_current', 'auto', {
+  health_query_data: spec('ask', {
+    autoApprovalEligible: false,
+    permissionScopes: HEALTH_PERMISSION_SCOPES,
+    permissionMatch: 'any',
+    platforms: ['ios'],
+  }),
+  health_get_record: spec('ask', {
+    autoApprovalEligible: false,
+    permissionScopes: HEALTH_PERMISSION_SCOPES,
+    permissionMatch: 'any',
+    platforms: ['ios'],
+  }),
+  location_get_current: spec('auto', {
     permissionScopes: ['location.read'],
     effect: 'read',
   }),
-  describe(WEB_SEARCH_TOOL_NAME, 'auto', {
+  [WEB_SEARCH_TOOL_NAME]: spec('auto', {
     requiresWebSearchCapability: 'searchKeywords',
     effect: 'read',
+    promptRoles: ['citableWeb'],
   }),
-  describe(WEB_FETCH_TOOL_NAME, 'auto', {
+  [WEB_FETCH_TOOL_NAME]: spec('auto', {
     requiresWebSearchCapability: 'fetchUrls',
     effect: 'read',
+    promptRoles: ['citableWeb'],
   }),
-  describe('http_request', 'ask'),
-  describe('download_file', 'auto'),
-  describe(GENERATE_IMAGE_TOOL_NAME, 'ask', {
+  http_request: spec('ask'),
+  download_file: spec('auto'),
+  [GENERATE_IMAGE_TOOL_NAME]: spec('ask', {
     autoApprovalEligible: false,
     requiresPaintingModel: true,
   }),
-  describe('edit_file', 'auto'),
-  describe('inspect_office_file', 'auto', { effect: 'read' }),
-  describe('read_office_content', 'auto', { effect: 'read' }),
-  describe('edit_document', 'auto'),
-  describe('edit_workbook', 'auto'),
-  describe('edit_presentation', 'auto'),
-  describe('create_document', 'auto'),
-  describe('create_workbook', 'auto'),
-  describe('create_presentation', 'auto'),
-  describe('run_office_script', 'auto'),
-  describe('list_workspace', 'auto', { effect: 'read' }),
-  describe('find_workspace_files', 'auto', { effect: 'read' }),
-  describe('create_workspace_folder', 'auto'),
-  describe('library_search_files', 'auto', { effect: 'read' }),
-  describe('library_read_file', 'auto', { effect: 'read' }),
-  describe('library_list_folders', 'auto', { effect: 'read' }),
-  describe('library_create_folder', 'ask', { delegatable: false }),
-  describe('library_move_item', 'ask', { delegatable: false }),
-  describe('library_rename_item', 'ask', { delegatable: false }),
-  describe('library_trash_item', 'ask', { delegatable: false }),
-  describe('library_list_trash', 'auto', { effect: 'read' }),
-  describe('library_restore_item', 'ask', { delegatable: false }),
-  describe('read_file', 'auto', { effect: 'read' }),
-  describe('search_file_content', 'auto', { effect: 'read' }),
-  describe('transcribe_audio', 'auto', { platforms: ['android', 'ios'] }),
-  describe('write_file', 'auto'),
-  describe('run_js', 'auto'),
-  describe('mcp_list_servers', 'auto', { effect: 'read', delegatable: false }),
-  describe('mcp_get_server', 'auto', { effect: 'read', delegatable: false }),
-  describe('mcp_create_server', 'ask', { autoApprovalEligible: false, delegatable: false }),
-  describe('mcp_update_server', 'ask', { autoApprovalEligible: false, delegatable: false }),
-];
+  edit_file: spec('auto', { promptRoles: ['managedFile'] }),
+  inspect_office_file: spec('auto', { effect: 'read', promptRoles: ['office', 'managedFile'] }),
+  read_office_content: spec('auto', { effect: 'read', promptRoles: ['office', 'managedFile'] }),
+  edit_document: spec('auto', { promptRoles: ['office', 'managedFile'] }),
+  edit_workbook: spec('auto', { promptRoles: ['office', 'managedFile'] }),
+  edit_presentation: spec('auto', { promptRoles: ['office', 'managedFile'] }),
+  create_document: spec('auto', { promptRoles: ['office', 'managedFile'] }),
+  create_workbook: spec('auto', { promptRoles: ['office', 'managedFile'] }),
+  create_presentation: spec('auto', { promptRoles: ['office', 'managedFile'] }),
+  run_office_script: spec('auto', { promptRoles: ['office', 'managedFile'] }),
+  list_workspace: spec('auto', { effect: 'read' }),
+  find_workspace_files: spec('auto', { effect: 'read' }),
+  create_workspace_folder: spec('auto'),
+  library_search_files: spec('auto', { effect: 'read' }),
+  library_read_file: spec('auto', { effect: 'read' }),
+  library_list_folders: spec('auto', { effect: 'read' }),
+  library_create_folder: spec('ask', { delegatable: false }),
+  library_move_item: spec('ask', { delegatable: false }),
+  library_rename_item: spec('ask', { delegatable: false }),
+  library_trash_item: spec('ask', { delegatable: false }),
+  library_list_trash: spec('auto', { effect: 'read' }),
+  library_restore_item: spec('ask', { delegatable: false }),
+  read_file: spec('auto', { effect: 'read' }),
+  search_file_content: spec('auto', { effect: 'read' }),
+  transcribe_audio: spec('auto', { platforms: ['android', 'ios'] }),
+  write_file: spec('auto', { promptRoles: ['managedFile'] }),
+  run_js: spec('auto'),
+  mcp_list_servers: spec('auto', { effect: 'read', delegatable: false }),
+  mcp_get_server: spec('auto', { effect: 'read', delegatable: false }),
+  mcp_create_server: spec('ask', { autoApprovalEligible: false, delegatable: false }),
+  mcp_update_server: spec('ask', { autoApprovalEligible: false, delegatable: false }),
+} as const satisfies Record<string, BuiltInToolSpec>;
+
+export type BuiltInToolCapabilityId = keyof typeof BUILT_IN_TOOL_CATALOG;
+
+export type BuiltInToolDescriptor = BuiltInToolSpec & {
+  capabilityId: BuiltInToolCapabilityId;
+};
+
+export const BUILT_IN_TOOL_CAPABILITY_IDS = Object.keys(
+  BUILT_IN_TOOL_CATALOG,
+) as readonly BuiltInToolCapabilityId[];
+
+export const BUILT_IN_TOOL_DESCRIPTORS: readonly BuiltInToolDescriptor[] =
+  BUILT_IN_TOOL_CAPABILITY_IDS.map((capabilityId) => ({
+    capabilityId,
+    ...BUILT_IN_TOOL_CATALOG[capabilityId],
+  }));
+
+const PROMPT_ROLE_TOOL_IDS: Readonly<Record<BuiltInToolPromptRole, ReadonlySet<string>>> = {
+  citableWeb: new Set(
+    BUILT_IN_TOOL_DESCRIPTORS.flatMap((descriptor) =>
+      descriptor.promptRoles?.includes('citableWeb') ? [descriptor.capabilityId] : [],
+    ),
+  ),
+  office: new Set(
+    BUILT_IN_TOOL_DESCRIPTORS.flatMap((descriptor) =>
+      descriptor.promptRoles?.includes('office') ? [descriptor.capabilityId] : [],
+    ),
+  ),
+  managedFile: new Set(
+    BUILT_IN_TOOL_DESCRIPTORS.flatMap((descriptor) =>
+      descriptor.promptRoles?.includes('managedFile') ? [descriptor.capabilityId] : [],
+    ),
+  ),
+};
+
+export function builtInToolsWithPromptRole(role: BuiltInToolPromptRole): ReadonlySet<string> {
+  return PROMPT_ROLE_TOOL_IDS[role];
+}
 
 const NON_DELEGATABLE_TOOL_IDS = new Set<string>(
   BUILT_IN_TOOL_DESCRIPTORS.flatMap((descriptor) =>

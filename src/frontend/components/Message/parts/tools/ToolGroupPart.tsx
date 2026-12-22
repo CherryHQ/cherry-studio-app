@@ -11,6 +11,7 @@ import { getBuiltInToolDisplay } from './builtInTool/builtInToolDisplay';
 import { getToolActivityTitle } from './toolActivityTitle';
 import {
   deriveToolGroupSummary,
+  getBuiltInToolLookupName,
   getPreparationStatusKey,
   getToolDisplayState,
   getToolName,
@@ -81,7 +82,11 @@ export const ToolGroupPart = memo(
             ? titles[0]
             : t('chat.toolGroup.activity');
     }
-    const toolName = nested?.name ?? (visibleTool ? getToolName(visibleTool) : undefined);
+    const toolName =
+      nested?.name ??
+      (visibleTool
+        ? (getBuiltInToolLookupName(visibleTool) ?? getToolName(visibleTool))
+        : undefined);
     const preparationKey =
       activeTool && !showThinking && !nested ? getPreparationStatusKey(activeTool) : undefined;
     const liveStatusText = summary.approvalCount

@@ -3,29 +3,62 @@ import { useTranslation } from 'react-i18next';
 
 import type { Availability } from '@/frontend/appShell/conversation';
 
-const CONNECTION_MESSAGES: Partial<
-  Record<Extract<Availability, { state: 'disabled' }>['reason'], string>
-> = {
-  'no-location': 'settings.desktopConnection.error.no-location',
-  'discovery-unavailable': 'settings.desktopConnection.error.discovery-unavailable',
-  unreachable: 'settings.desktopConnection.error.unreachable',
-  'relay-sign-in-required': 'settings.desktopConnection.error.relay-sign-in-required',
-  'relay-entitlement-required': 'settings.desktopConnection.error.relay-entitlement-required',
-  'relay-region-mismatch': 'settings.desktopConnection.error.relay-region-mismatch',
-  'relay-unavailable': 'settings.desktopConnection.error.relay-unavailable',
+type DisabledReason = Extract<Availability, { state: 'disabled' }>['reason'];
+
+type DisabledReasonSpec = {
+  readonly messageKey: string;
+  readonly allowDeviceSettings?: true;
+  readonly allowReconnect?: true;
+  readonly allowRepair?: true;
 };
 
-const REPAIR_REASONS = new Set<Extract<Availability, { state: 'disabled' }>['reason']>([
-  'retired',
-  'needs-repair',
-  'not-authorized',
-]);
+const DISABLED_REASON_PRESENTATION: Readonly<Partial<Record<DisabledReason, DisabledReasonSpec>>> =
+  {
+    'no-location': {
+      messageKey: 'settings.desktopConnection.error.no-location',
+      allowDeviceSettings: true,
+    },
+    'discovery-unavailable': {
+      messageKey: 'settings.desktopConnection.error.discovery-unavailable',
+      allowDeviceSettings: true,
+    },
+    unreachable: {
+      messageKey: 'settings.desktopConnection.error.unreachable',
+      allowDeviceSettings: true,
+      allowReconnect: true,
+    },
+    'relay-sign-in-required': {
+      messageKey: 'settings.desktopConnection.error.relay-sign-in-required',
+      allowDeviceSettings: true,
+    },
+    'relay-entitlement-required': {
+      messageKey: 'settings.desktopConnection.error.relay-entitlement-required',
+      allowDeviceSettings: true,
+    },
+    'relay-region-mismatch': {
+      messageKey: 'settings.desktopConnection.error.relay-region-mismatch',
+      allowDeviceSettings: true,
+    },
+    'relay-unavailable': {
+      messageKey: 'settings.desktopConnection.error.relay-unavailable',
+      allowDeviceSettings: true,
+    },
+    retired: { messageKey: 'remoteAgent.pairAgain', allowRepair: true },
+    'needs-repair': { messageKey: 'remoteAgent.pairAgain', allowRepair: true },
+    'not-authorized': { messageKey: 'remoteAgent.pairAgain', allowRepair: true },
+    disconnected: { messageKey: 'remoteAgent.disconnected', allowReconnect: true },
+    offline: {
+      messageKey: 'remoteAgent.disconnected',
+      allowDeviceSettings: true,
+      allowReconnect: true,
+    },
+    'upgrade-required': { messageKey: 'remoteAgent.upgradeRequired' },
+    synchronizing: { messageKey: 'remoteAgent.connecting' },
+  };
 
-const RECONNECT_REASONS = new Set<Extract<Availability, { state: 'disabled' }>['reason']>([
-  'disconnected',
-  'offline',
-  'unreachable',
-]);
+function getDisabledReasonSpec(reason: DisabledReason): DisabledReasonSpec {
+  return DISABLED_REASON_PRESENTATION[reason] ?? { messageKey: 'remoteAgent.disconnected' };
+}
 
 export function resolveConversationStatusActions(
   availability: Availability,
@@ -38,13 +71,11 @@ export function resolveConversationStatusActions(
   if (availability.state === 'enabled') {
     return { showOpenDeviceSettings: false, showReconnect: false, showRepair: false };
   }
-  const connectionMessage = CONNECTION_MESSAGES[availability.reason];
+  const spec = getDisabledReasonSpec(availability.reason);
   return {
-    showOpenDeviceSettings: Boolean(
-      callbacks.hasOpenDeviceSettings && (connectionMessage || availability.reason === 'offline'),
-    ),
-    showReconnect: callbacks.hasReconnect && RECONNECT_REASONS.has(availability.reason),
-    showRepair: REPAIR_REASONS.has(availability.reason),
+    showOpenDeviceSettings: Boolean(callbacks.hasOpenDeviceSettings && spec.allowDeviceSettings),
+    showReconnect: Boolean(callbacks.hasReconnect && spec.allowReconnect),
+    showRepair: Boolean(spec.allowRepair),
   };
 }
 
@@ -64,7 +95,7 @@ export function ConversationStatus({
 }) {
   const { t } = useTranslation();
   if (availability.state === 'enabled') return null;
-  const connectionMessage = CONNECTION_MESSAGES[availability.reason];
+  const spec = getDisabledReasonSpec(availability.reason);
   const { showOpenDeviceSettings, showReconnect, showRepair } = resolveConversationStatusActions(
     availability,
     {
@@ -77,16 +108,7 @@ export function ConversationStatus({
     <RecoveryNotice
       variant="actions"
       placement={placement}
-      message={t(
-        connectionMessage ??
-          (showRepair
-            ? 'remoteAgent.pairAgain'
-            : availability.reason === 'upgrade-required'
-              ? 'remoteAgent.upgradeRequired'
-              : availability.reason === 'synchronizing'
-                ? 'remoteAgent.connecting'
-                : 'remoteAgent.disconnected'),
-      )}
+      message={t(spec.messageKey)}
       actions={
         hasActions ? (
           <>

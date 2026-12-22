@@ -28,8 +28,8 @@ import type { OffsetPaginationResponse } from '@/shared/data/api/types';
 import { agentPolicy } from '@/shared/data/managedPolicy';
 import {
   type Agent,
-  CHERRY_AGENT_AVATAR,
   DEFAULT_AGENT_TOOL_APPROVAL_MODE,
+  DEFAULT_INITIAL_AGENT_AVATAR,
 } from '@/shared/data/types/agent';
 import type { UniqueModelId } from '@/shared/data/types/model';
 import { deepEqual } from '@/shared/utils/deepEqual';
@@ -264,7 +264,7 @@ export class AgentService {
 
     const row = await this.dbService.withWriteTx(async (tx) => {
       if (await this.hasLocalAgentTx(tx)) return null;
-      return this.createTx(tx, { ...dto, avatar: CHERRY_AGENT_AVATAR });
+      return this.createTx(tx, { ...dto, avatar: DEFAULT_INITIAL_AGENT_AVATAR });
     });
 
     if (!row) return null;

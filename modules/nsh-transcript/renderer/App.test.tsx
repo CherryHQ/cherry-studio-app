@@ -23,6 +23,14 @@ function patch(app: App, packet: TranscriptPacket) {
   return app.host.send('patch', JSON.stringify(packet));
 }
 
+// Recycling can span frames. The scroll command may return before the old bindings are released.
+function waitForInlineWindow(app: App, target: string, previous: string) {
+  return app.waitUntil(() => {
+    const ids = events(app).findLast((event) => event.kind === 'inline')?.ids ?? [];
+    return ids.includes(target) && !ids.includes(previous);
+  });
+}
+
 test('confirms layout, appends streamed text and shows the toolbar only once a reply settles', async () => {
   const app = await reader({ ...answer('Hello'), meta: { model: 'Test model', canRetry: true } });
   expect(events(app).filter((e) => e.kind === 'applied')).toEqual([
@@ -68,13 +76,16 @@ test('rebinds the RN message when the list recycles a distant cell', async () =>
   const rows = Array.from({ length: 100 }, (_, index) => ({ ...question, id: 'q' + index }));
   const app = await reader(first, ...rows, last);
   const current = () => events(app).findLast((e) => e.kind === 'inline');
+  await waitForInlineWindow(app, 'last', 'first');
   expect(current()).toEqual({ kind: 'inline', ids: ['last'] });
   const slot = 'id:nsh-inline-message';
   await app.nativeEvent(slot, 'sizeChange', { messageId: 'last', height: 270 });
   expect(app.layout(slot)?.height).toBe(270);
   await patch(app, { sequence: 2, changes: [], scrollTo: 'first' });
+  await waitForInlineWindow(app, 'first', 'last');
   expect(current()).toEqual({ kind: 'inline', ids: ['first'] });
   await patch(app, { sequence: 3, changes: [], scrollTo: 'last' });
+  await waitForInlineWindow(app, 'last', 'first');
   expect(current()).toEqual({ kind: 'inline', ids: ['last'] });
   expect(app.layout(slot)?.height).toBe(270);
 });
@@ -111,14 +122,11 @@ test('a long all-card conversation only requests rows around the current viewpor
   }));
   const app = await reader(...rows);
   const current = () => events(app).findLast((e) => e.kind === 'inline')?.ids ?? [];
-  expect(current().includes('card499')).toBe(true);
-  expect(current().includes('card0')).toBe(false);
+  await waitForInlineWindow(app, 'card499', 'card0');
   await patch(app, { sequence: 2, changes: [], scrollTo: 'card0' });
-  expect(current().includes('card499')).toBe(false);
-  expect(current().includes('card0')).toBe(true);
+  await waitForInlineWindow(app, 'card0', 'card499');
   await patch(app, { sequence: 3, changes: [], scrollTo: 'card250' });
-  expect(current().includes('card0')).toBe(false);
-  expect(current().includes('card250')).toBe(true);
+  await waitForInlineWindow(app, 'card250', 'card0');
   // One report per mount would cost far more than a batched update at each jump.
   const reports = events(app).filter((event) => event.kind === 'inline');
   expect(reports.length < current().length).toBe(true);

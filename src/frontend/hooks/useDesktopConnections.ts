@@ -2,6 +2,10 @@ import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 
 import { useBackendModule, useQuery } from '@/frontend/data';
+import {
+  invalidateDesktopConnectionQueries,
+  invalidateDesktopImportQueries,
+} from '@/frontend/data/providers/enableProvider';
 import { type AsyncActionContext, useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import type { DesktopImportSelectionsDto } from '@/shared/data/api/schemas/desktopConnections';
 import type { DesktopConnection } from '@/shared/data/types/desktopConnection';
@@ -44,17 +48,11 @@ function withQueryInvalidation<T>(
     } finally {
       // Authorization failures also change connection status. Import may have
       // committed immediately before unmount, so always invalidate affected reads.
-      const roots =
-        kind === 'import'
-          ? ['/desktop-connections', '/providers', '/models']
-          : ['/desktop-connections'];
-      await queryClient.invalidateQueries({
-        predicate: ({ queryKey }) =>
-          typeof queryKey[0] === 'string' &&
-          roots.some(
-            (root) => queryKey[0] === root || (queryKey[0] as string).startsWith(root + '/'),
-          ),
-      });
+      if (kind === 'import') {
+        await invalidateDesktopImportQueries(queryClient);
+      } else {
+        await invalidateDesktopConnectionQueries(queryClient);
+      }
     }
   };
 }

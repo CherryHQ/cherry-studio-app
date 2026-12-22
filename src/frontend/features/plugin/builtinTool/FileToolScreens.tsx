@@ -4,7 +4,12 @@ import { useTranslation } from 'react-i18next';
 
 import { ProviderCredentialsLink } from '@/frontend/components/ProviderCredentialsLink';
 import { usePreference } from '@/frontend/data';
-import type { OcrEngine } from '@/shared/contracts/fileAttachment';
+import {
+  normalizeOcrEngine,
+  OCR_ENGINE_DEFINITIONS,
+  OCR_ENGINES,
+  type OcrEngine,
+} from '@/shared/contracts/fileAttachment';
 
 import { BuiltinToolPage } from './components/BuiltinToolPage';
 import { DocumentParserSetting } from './components/DocumentParserSetting';
@@ -24,18 +29,19 @@ export function OcrToolScreen() {
   const { toast } = useToast();
   const [engine, setEngine] = usePreference('file.ocr.engine');
   const [open, setOpen] = useState(false);
-  const options = [
-    {
-      value: 'local' as const,
+  const optionMetadata: Record<OcrEngine, { label: string; description: string }> = {
+    local: {
       label: t('plugins.builtinTools.ocr.local'),
       description: t('plugins.builtinTools.ocr.localDescription'),
     },
-    {
-      value: 'deepseek' as const,
+    deepseek: {
       label: 'DeepSeek',
       description: t('plugins.builtinTools.ocr.deepseekDescription'),
     },
-  ];
+  };
+  const options = OCR_ENGINES.map((value) => ({ value, ...optionMetadata[value] }));
+  const normalizedEngine = normalizeOcrEngine(engine);
+  const engineDefinition = OCR_ENGINE_DEFINITIONS[normalizedEngine];
   return (
     <BuiltinToolPage toolId="ocr">
       <Section>
@@ -43,9 +49,9 @@ export function OcrToolScreen() {
           label={t('plugins.builtinTools.ocr.engine')}
           onPress={() => setOpen(true)}
           testID="settings-ocr-engine"
-          value={options.find((option) => option.value === engine)?.label}
+          value={options.find((option) => option.value === normalizedEngine)?.label}
         />
-        {engine === 'deepseek' ? (
+        {'providerId' in engineDefinition && engineDefinition.providerId === 'deepseek' ? (
           <ProviderCredentialsLink providerId="deepseek" providerName="DeepSeek" />
         ) : null}
       </Section>
@@ -58,7 +64,7 @@ export function OcrToolScreen() {
         }}
         open={open}
         options={options}
-        selectedValue={engine}
+        selectedValue={normalizedEngine}
         size="compact"
         title={t('plugins.builtinTools.ocr.engine')}
       />

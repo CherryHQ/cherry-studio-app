@@ -6,6 +6,7 @@ import { aiFailureReasonTitleKey } from '@/frontend/components/AiFailure/aiFailu
 import type { MessageListItem } from '@/frontend/components/Message';
 import {
   findLatestActivityPart,
+  getBuiltInToolLookupName,
   getToolActivityStatusKey,
   getToolActivityTitle,
   getToolDisplayState,
@@ -145,7 +146,8 @@ function stepLabel(
     ? titleKey
       ? t(titleKey)
       : (nested.title ?? nested.name)
-    : (getToolActivityTitle(part, t) ?? getConversationToolTitle(getToolName(part), t));
+    : (getToolActivityTitle(part, t) ??
+      getConversationToolTitle(getBuiltInToolLookupName(part) ?? getToolName(part), t));
   return { index, label, status: t(getToolActivityStatusKey(part, pending)) };
 }
 

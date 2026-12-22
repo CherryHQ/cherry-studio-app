@@ -78,7 +78,26 @@ export type FileAttachmentReport = z.infer<typeof FileAttachmentReportSchema>;
 export type DocumentParserMode = 'anydoc' | 'builtin' | 'deepseek';
 export const DEFAULT_DOCUMENT_PARSER_MODE: DocumentParserMode = 'anydoc';
 
-export type OcrEngine = 'local' | 'deepseek';
+export const OCR_ENGINES = ['local', 'deepseek'] as const;
+export type OcrEngine = (typeof OCR_ENGINES)[number];
+
+export type OcrEngineDefinition = {
+  readonly execution: 'local' | 'cloud';
+  readonly providerId?: 'deepseek';
+};
+
+export const OCR_ENGINE_DEFINITIONS = {
+  local: { execution: 'local' },
+  deepseek: { execution: 'cloud', providerId: 'deepseek' },
+} as const satisfies Record<OcrEngine, OcrEngineDefinition>;
+
+export function normalizeOcrEngine(value: unknown): OcrEngine {
+  return OCR_ENGINES.find((engine) => engine === value) ?? 'local';
+}
+
+export function isCloudOcrEngine(engine: unknown): boolean {
+  return OCR_ENGINE_DEFINITIONS[normalizeOcrEngine(engine)].execution === 'cloud';
+}
 
 /** Opaque JSON, not a schema for a particular community IR version. */
 export type DocumentJsonValue =

@@ -412,7 +412,7 @@ export function TranscriptList<T extends TranscriptItem>({
                   getItemType={getItemType}
                   itemsAreEqual={itemsAreEqual}
                   keyExtractor={keyExtractor}
-                  keyboardDismissMode="none"
+                  keyboardDismissMode="on-drag"
                   keyboardLiftBehavior={isFollowing ? 'persistent' : 'never'}
                   keyboardOffset={keyboardOffset}
                   keyboardShouldPersistTaps={keyboardShouldPersistTaps}

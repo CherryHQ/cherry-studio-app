@@ -25,6 +25,7 @@ export function selectAssistantBodyTextParts(parts: readonly CherryMessagePart[]
 export { getToolActivityTitle } from './parts/tools/toolActivityTitle';
 export { findLatestActivityPart } from './parts/partitionMessageParts';
 export {
+  getBuiltInToolLookupName,
   getToolActivityStatusKey,
   getToolDisplayState,
   getToolName,

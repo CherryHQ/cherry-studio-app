@@ -1,5 +1,6 @@
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import {
+  automaticVoiceEnginesForCapability,
   isSameSpeechSource,
   VOICE_ENGINE_PREFERENCE,
   VOICE_ENGINES,
@@ -260,7 +261,7 @@ export function createVoiceRuntime({
       VOICE_ENGINES.find((engine) => engine === stored) ??
       (capability === 'transcription' ? 'sensevoice' : undefined);
     if (capability === 'dictation' && !selected) return null;
-    for (const id of selected ? [selected] : VOICE_ENGINES.filter((id) => id !== 'deepseek')) {
+    for (const id of selected ? [selected] : automaticVoiceEnginesForCapability(capability)) {
       const status = (await registry(capability)[id]?.status(signal)) ?? 'unsupported';
       signal.throwIfAborted();
       if (status !== 'unsupported' || selected) return { id, status };

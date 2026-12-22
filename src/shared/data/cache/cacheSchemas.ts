@@ -15,6 +15,10 @@ import type { ReasoningEffortOption } from '@cherrystudio/universal/types/aiSdk'
 import type { DiagnosticFeedbackRecord } from '@/shared/contracts/diagnostics';
 import type { RemoteModelOption } from '@/shared/contracts/remoteAgent';
 import type { MessageTranslations } from '@/shared/data/types/messageTranslation';
+import {
+  DEFAULT_FEATURE_GUIDE_STATE,
+  type FeatureGuidePersistedState,
+} from '@/shared/featureGuide';
 
 // ============================================================================
 // Template Key Type Utilities
@@ -125,6 +129,8 @@ export type PersistCacheSchema = {
   'chat.interrupted_session_id': string | null;
   // Last composer effort per Agent; clearing the cache restores model defaults.
   'chat.reasoning_efforts': Record<string, ReasoningEffortOption>;
+  // Reconciled formal-release feature guide progress and queued multi-version guides.
+  'feature_guide.state': FeatureGuidePersistedState;
   // Persist-layer self-test key: exercises the typed persist API and round-trip
   // tests for the generic mechanism, independent of any real consumer.
   'internal.persist_probe': number;
@@ -144,6 +150,7 @@ export const DefaultPersistCache: PersistCacheSchema = {
   'chat.last_agent_id': null,
   'chat.interrupted_session_id': null,
   'chat.reasoning_efforts': {},
+  'feature_guide.state': DEFAULT_FEATURE_GUIDE_STATE,
   'internal.persist_probe': 0,
 };
 

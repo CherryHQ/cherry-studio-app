@@ -256,6 +256,26 @@ test('attaches only the visible managed thumbnail and withdraws it without leaki
   expect(project(message).meta?.files?.[0].thumbnail).toBeUndefined();
 });
 
+test('uses the built-in capability for the title and preparation status of an aliased tool', () => {
+  const tool = {
+    type: 'dynamic-tool' as const,
+    toolCallId: 'call',
+    toolName: 'write_file_alias',
+    toolRef: { source: 'builtin' as const, capabilityId: 'write_file' as const },
+    state: 'input-streaming' as const,
+    input: {},
+  };
+  const row = project({
+    id: 'a',
+    role: 'assistant',
+    status: 'pending',
+    data: { parts: [tool] },
+  });
+  expect(row.meta?.process).toEqual([
+    { index: 0, label: 'chat.builtinTool.file.write', status: 'chat.builtinTool.file.generating' },
+  ]);
+});
+
 test('shows the active nested call but keeps arguments and raw results in the app', () => {
   const tool = {
     type: 'dynamic-tool' as const,

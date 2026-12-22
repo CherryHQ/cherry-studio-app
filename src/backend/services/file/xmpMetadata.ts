@@ -1,6 +1,7 @@
 import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
 
 import { AiContentLabelSchema, type AiContentLabel } from '@/shared/data/types/aiContent';
+import { safeParseJson } from '@/shared/utils/safeParseJson';
 
 export const AI_CONTENT_XMP_NAMESPACE = 'http://www.tc260.org.cn/ns/AIGC/1.0/'; // NOSONAR XML namespace identifier, not a network request
 export const MAX_AI_METADATA_BYTES = 256 * 1024;
@@ -17,7 +18,15 @@ function parseXmp(text: string) {
   }).parseFromString(text, 'application/xml');
 }
 
-export function readAiContentXmp(text: string): AiContentLabel | null {
+export function parseAiContentLabel(value: unknown): AiContentLabel | null {
+  const parsed = AiContentLabelSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
+export function inspectAiContentXmp(text: string): {
+  label: AiContentLabel | null;
+  hasInvalid: boolean;
+} {
   const document = parseXmp(text);
   const values: string[] = [];
   for (const element of Array.from(document.getElementsByTagName('*'))) {
@@ -28,10 +37,21 @@ export function readAiContentXmp(text: string): AiContentLabel | null {
         values.push(attribute.value);
     }
   }
-  const labels = values.map((value) => AiContentLabelSchema.parse(JSON.parse(value)));
+  let hasInvalid = false;
+  const labels: AiContentLabel[] = [];
+  for (const value of values) {
+    const json = safeParseJson(value);
+    const parsed = json.ok ? parseAiContentLabel(json.value) : null;
+    if (parsed) labels.push(parsed);
+    else hasInvalid = true;
+  }
   if (labels.some((label) => JSON.stringify(label) !== JSON.stringify(labels[0])))
     throw new Error('Conflicting AIGC XMP metadata');
-  return labels[0] ?? null;
+  return { label: labels[0] ?? null, hasInvalid };
+}
+
+export function readAiContentXmp(text: string): AiContentLabel | null {
+  return inspectAiContentXmp(text).label;
 }
 
 /** Update only this namespace's AIGC property, retaining all unrelated XMP properties. */

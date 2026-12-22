@@ -10,10 +10,10 @@ import { MessageDetailValue } from '@/frontend/components/MessageDetail';
 import {
   DESKTOP_DISPATCH_MAX_TEXT_LENGTH,
   type DesktopDispatchApprovalInput,
-  DesktopDispatchApprovalInputSchema,
 } from '@/shared/data/types/desktopDispatchTool';
-import { CreateSkillInputSchema } from '@/shared/data/types/skill';
 import { readableDesktopTargetName } from '@/shared/utils/desktopTaskPipModel';
+
+import { parseLocalApprovalPresentation } from './localApprovalPresentation';
 
 const DESKTOP_BRIEF_PREVIEW_LENGTH = 800;
 
@@ -31,48 +31,46 @@ export type ToolApprovalRespondInput = {
 
 export function ToolApprovalContent({ approval }: { approval: PendingToolApproval }) {
   const { t } = useTranslation();
-  if (approval.toolName === 'desktop_dispatch_task') {
-    const dispatch = DesktopDispatchApprovalInputSchema.safeParse(approval.input);
-    if (dispatch.success) return <DesktopDispatchApproval input={dispatch.data} />;
-    return (
-      <Typography.Description>{t('remoteAgent.interactionUnavailable')}</Typography.Description>
-    );
-  }
-  if (approval.toolName === 'create_skill') {
-    const skill = CreateSkillInputSchema.safeParse(approval.input);
-    if (skill.success)
+  const presentation = parseLocalApprovalPresentation(approval);
+  switch (presentation.kind) {
+    case 'desktopDispatch':
+      return <DesktopDispatchApproval input={presentation.input} />;
+    case 'invalidDesktopDispatch':
+      return (
+        <Typography.Description>{t('remoteAgent.interactionUnavailable')}</Typography.Description>
+      );
+    case 'createSkill':
       return (
         <>
           <Typography.Description>{t('skills.approval.createDescription')}</Typography.Description>
           <ContentStack gap="tight">
             <Typography.Body emphasis="medium" selectable>
-              {skill.data.name}
+              {presentation.input.name}
             </Typography.Body>
-            <Typography.Description selectable>{skill.data.description}</Typography.Description>
-            {skill.data.compatibility ? (
-              <Typography.Description selectable>{skill.data.compatibility}</Typography.Description>
+            <Typography.Description selectable>
+              {presentation.input.description}
+            </Typography.Description>
+            {presentation.input.compatibility ? (
+              <Typography.Description selectable>
+                {presentation.input.compatibility}
+              </Typography.Description>
             ) : null}
           </ContentStack>
-          <MarkdownText markdown={skill.data.instructions} />
+          <MarkdownText markdown={presentation.input.instructions} />
           <ToolApprovalArguments value={approval.input} />
         </>
       );
+    case 'installSkill':
+      return (
+        <>
+          <Typography.Body>{t('skills.approval.installDescription')}</Typography.Body>
+          <Typography.Description selectable>{presentation.url}</Typography.Description>
+          <ToolApprovalArguments value={approval.input} />
+        </>
+      );
+    case 'generic':
+      return <MessageDetailValue title={t('chat.tool.arguments')} value={presentation.input} />;
   }
-  if (
-    approval.toolName === 'install_skill' &&
-    typeof approval.input === 'object' &&
-    approval.input !== null &&
-    'url' in approval.input &&
-    typeof approval.input.url === 'string'
-  )
-    return (
-      <>
-        <Typography.Body>{t('skills.approval.installDescription')}</Typography.Body>
-        <Typography.Description selectable>{approval.input.url}</Typography.Description>
-        <ToolApprovalArguments value={approval.input} />
-      </>
-    );
-  return <MessageDetailValue title={t('chat.tool.arguments')} value={approval.input} />;
 }
 
 function DesktopDispatchApproval({ input }: { input: DesktopDispatchApprovalInput }) {

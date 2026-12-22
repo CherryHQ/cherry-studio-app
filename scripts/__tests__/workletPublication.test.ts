@@ -1,0 +1,59 @@
+import fs from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+const { transformSync } = require('@babel/core');
+const plugin = require('react-native-worklets/plugin');
+
+function emit(filename: string) {
+  transformSync("const step = 1; const set = tag => { 'worklet'; return tag + step; };", {
+    filename,
+    envName: 'production',
+    babelrc: false,
+    configFile: false,
+    plugins: [[plugin, { bundleMode: true }]],
+  });
+}
+
+test.each(['succeeds', 'fails'])(
+  'a published worklet stays readable when a duplicate write %s',
+  (outcome) => {
+    const dir = fs.mkdtempSync(path.join(tmpdir(), 'worklet-publication-'));
+    const { resolve } = path;
+    const { writeFileSync } = fs;
+    try {
+      // Isolate the plugin's output from any live Metro workers.
+      jest
+        .spyOn(path, 'resolve')
+        .mockImplementation((...parts) => (parts.at(-1) === '.worklets' ? dir : resolve(...parts)));
+      emit('legacy/gestureStateManager.js');
+      const [file] = fs.readdirSync(dir);
+      const read = () => fs.readFileSync(path.join(dir, file), 'utf8');
+      const before = read();
+      expect(before).toContain('export default');
+
+      let during: string | undefined;
+      jest.spyOn(fs, 'writeFileSync').mockImplementationOnce((target, data, options) => {
+        // Read after the truncating open, before the first byte of the second copy.
+        const fd = fs.openSync(String(target), 'w');
+        try {
+          during = read();
+          if (outcome === 'fails') throw new Error('injected write failure');
+          writeFileSync(fd, data, options);
+        } finally {
+          fs.closeSync(fd);
+        }
+      });
+      const rewrite = () => emit('v3/gestureStateManager.js');
+      if (outcome === 'fails') expect(rewrite).toThrow('injected write failure');
+      else rewrite();
+
+      expect(during).toBe(before);
+      expect(read()).toBe(before);
+      expect(fs.readdirSync(dir)).toEqual([file]);
+    } finally {
+      jest.restoreAllMocks();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);

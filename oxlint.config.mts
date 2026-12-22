@@ -250,6 +250,17 @@ const frontendPublicSurfaceZones = [
     message:
       'Import navigation shell UI from @/frontend/appShell/navigationShell or state and layout contracts from @/frontend/appShell/navigationShell/state.',
   },
+  {
+    target: [
+      'src/app',
+      'src/bootstrap/runtime',
+      'src/frontend/!(appShell)/**/*',
+      'src/frontend/appShell/!(featureGuide)/**/*',
+    ],
+    from: 'src/frontend/appShell/featureGuide',
+    except: ['./index.ts'],
+    message: 'Import the feature guide public API from @/frontend/appShell/featureGuide.',
+  },
 ];
 
 const backendPublicSurfaceZones = [
@@ -941,7 +952,9 @@ export function createOxlintConfig(options?: {
       },
       restrictedImports(['src/shared/**/*.{ts,tsx}'], [sharedLayer]),
       restrictedImports(
-        ['src/shared/{backgroundActivity,contracts,core,data,notifications,utils}/**/*.{ts,tsx}'],
+        [
+          'src/shared/{backgroundActivity,contracts,core,data,featureGuide,notifications,utils}/**/*.{ts,tsx}',
+        ],
         [sharedLayer, sharedPlatformIndependence],
       ),
       restrictedImports(

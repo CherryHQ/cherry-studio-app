@@ -6,6 +6,7 @@ import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
+import { FeatureGuideTarget, useRecordGuideAction } from '@/frontend/appShell/featureGuide';
 import {
   type ChatRouteParamsInput,
   createChatComposerHandoff,
@@ -83,32 +84,41 @@ export function MainHeaderAgentLabel({
 }) {
   const { t } = useTranslation();
   const isFocused = useIsFocused();
+  const recordGuideAction = useRecordGuideAction();
+  const handlePress = onPress
+    ? () => {
+        recordGuideAction('chat.agent_header_opened');
+        onPress();
+      }
+    : undefined;
   const label = agent.isCloud ? `${agent.name}, ${t('teamAgent.cloudExecution')}` : agent.name;
   return (
-    <AvatarNamePill.Stack
-      avatar={
-        <AgentAvatar
+    <FeatureGuideTarget targetId="chat.agent_header">
+      <AvatarNamePill.Stack
+        avatar={
+          <AgentAvatar
+            accessibilityLabel={label}
+            animated={isFocused}
+            avatar={agent.avatar}
+            badge={agent.isCloud ? <CloudMark /> : undefined}
+            cherryState={agentActivity}
+            emoji={agent.emoji}
+            name={agent.name}
+            onPress={handlePress}
+            testID="current-agent-label"
+            uri={agent.avatarUri}
+            variant="mirror"
+          />
+        }
+        pressed={pressed}
+      >
+        <AvatarNamePill
           accessibilityLabel={label}
-          animated={isFocused}
-          avatar={agent.avatar}
-          badge={agent.isCloud ? <CloudMark /> : undefined}
-          cherryState={agentActivity}
-          emoji={agent.emoji}
           name={agent.name}
-          onPress={onPress}
-          testID="current-agent-label"
-          uri={agent.avatarUri}
-          variant="mirror"
+          onPress={handlePress}
+          testID="current-agent-name-pill"
         />
-      }
-      pressed={pressed}
-    >
-      <AvatarNamePill
-        accessibilityLabel={label}
-        name={agent.name}
-        onPress={onPress}
-        testID="current-agent-name-pill"
-      />
-    </AvatarNamePill.Stack>
+      </AvatarNamePill.Stack>
+    </FeatureGuideTarget>
   );
 }

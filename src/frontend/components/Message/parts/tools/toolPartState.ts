@@ -12,6 +12,8 @@ import {
 import type { CherryMessagePart } from '@/shared/data/types/message';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
 
+import { getBuiltInToolPresentation } from './builtInTool/definitions';
+
 export type ToolMessagePart = Extract<
   CherryMessagePart,
   { type: 'dynamic-tool' | `tool-${string}` }
@@ -54,7 +56,7 @@ export function getToolName(part: ToolMessagePart) {
 }
 
 export function getPreparationStatusKey(part: ToolMessagePart) {
-  const name = getToolName(part);
+  const name = getBuiltInToolLookupName(part) ?? getToolName(part);
   if (part.state === 'input-streaming') {
     if (name === 'write_file') return 'chat.builtinTool.file.generating';
     return ['codemode', 'run_js', 'run_office_script'].includes(name)
@@ -146,18 +148,44 @@ export function subagentProgress(part: ToolMessagePart) {
   } as const;
 }
 
+export type ToolPartPlacement = 'invisible' | 'dispatches' | 'body' | 'process';
+
+/** Canonical built-in capability name for presentation and placement lookups. */
+export function getBuiltInToolLookupName(part: ToolMessagePart): string | undefined {
+  if (part.toolRef) {
+    return part.toolRef.source === 'builtin' ? part.toolRef.capabilityId : undefined;
+  }
+  return getToolName(part);
+}
+
+/** Resolves where a tool part renders in the transcript using the shared presentation registry. */
+export function resolveToolPartPlacement(part: ToolMessagePart): ToolPartPlacement {
+  if (isProviderWebSearchToolPart(part)) {
+    return 'invisible';
+  }
+  const lookupName = getBuiltInToolLookupName(part);
+  const presentation = lookupName ? getBuiltInToolPresentation(lookupName) : undefined;
+  switch (presentation?.placement) {
+    case 'dispatchesOnOutput':
+      return isDesktopDispatchToolPart(part) && part.state === 'output-available'
+        ? 'dispatches'
+        : 'process';
+    case 'body':
+      return 'body';
+    case 'bodyOnOutput':
+      return part.state === 'output-available' ? 'body' : 'process';
+    case 'bodyWhileGenerating':
+      return isGeneratingImageToolPart(part) ? 'body' : 'process';
+    default:
+      return 'process';
+  }
+}
+
 export function isWebSearchToolPart(part: ToolMessagePart) {
-  return WEB_SEARCH_TOOL_NAMES.has(getToolName(part));
-}
-
-/** The Host's `ask_user_question` tool; its record renders inline, never as process. */
-export function isUserQuestionToolPart(part: ToolMessagePart) {
-  return getToolName(part) === 'ask_user_question';
-}
-
-/** Local edits must be visible even when the completed process disclosure is closed. */
-export function isSkillAdaptationToolPart(part: ToolMessagePart) {
-  return getToolName(part) === 'adapt_skill';
+  return (
+    WEB_SEARCH_TOOL_NAMES.has(getToolName(part)) ||
+    (part.toolRef?.source === 'builtin' && WEB_SEARCH_TOOL_NAMES.has(part.toolRef.capabilityId))
+  );
 }
 
 export function isDesktopDispatchToolPart(part: ToolMessagePart): boolean {
@@ -175,16 +203,10 @@ export function isDesktopDispatchToolPart(part: ToolMessagePart): boolean {
  */
 export function isGeneratingImageToolPart(part: ToolMessagePart) {
   return (
-    getToolName(part) === GENERATE_IMAGE_TOOL_NAME &&
+    getBuiltInToolLookupName(part) === GENERATE_IMAGE_TOOL_NAME &&
     (part.state === 'input-available' ||
       (part.state === 'approval-responded' && part.approval.approved))
   );
-}
-
-/** A built-in Agent write whose saved definition is a result worth showing inline. */
-export function isAgentMutationToolPart(part: ToolMessagePart) {
-  const name = getToolName(part);
-  return name === 'agent_create' || name === 'agent_update';
 }
 
 /** A provider-executed web search; its renderer suppresses it entirely. */
@@ -212,10 +234,10 @@ export type ToolGroupSummary = {
 /** An attempted write can be rejected even though the tool call and the reply completed. */
 export function hasFileWriteIssue(parts: readonly ToolMessagePart[]) {
   return parts.some((part) => {
-    const name = getToolName(part);
+    const name = getBuiltInToolLookupName(part);
     if (name !== 'write_file' && name !== 'edit_file') return false;
     const builtin = part.toolRef
-      ? part.toolRef.source === 'builtin' && part.toolRef.capabilityId === name
+      ? part.toolRef.source === 'builtin'
       : getCherryToolType(part) === 'builtin';
     return (
       builtin &&
