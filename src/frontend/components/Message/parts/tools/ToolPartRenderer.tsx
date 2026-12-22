@@ -8,6 +8,7 @@ import { imageParamsAspectRatio } from '@/shared/utils/imageGenerationParams';
 
 import { PendingImagePart } from '../PendingImagePart';
 import { AgentManagementToolPart } from './AgentManagementToolPart';
+import { BrowserToolPart } from './BrowserToolPart';
 import { getBuiltInToolPresentation } from './builtInTool/definitions';
 import { DesktopTaskPipPart } from './DesktopTaskPipPart';
 import { EditFileToolPart } from './EditFileToolPart';
@@ -96,6 +97,8 @@ export function ToolPartRenderer({
       return <TranscribeAudioToolPart part={part} />;
     case 'runJs':
       return <RunJsToolPart {...detailProps} />;
+    case 'browser':
+      return <BrowserToolPart {...detailProps} />;
     case 'sshExecute':
       return <SshToolPart {...detailProps} />;
     case 'generateImage':

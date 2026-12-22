@@ -162,7 +162,7 @@ export function createBrowserTools(
       'Ask to send the current visible page as an image to the model. It may be retained in context. Only use when text is insufficient and no sensitive information is visible.',
       capture,
       async (_, scope) => ({
-        value: { status: 'captured' },
+        value: { status: 'captured', site: browser.activity(sessionId)?.site ?? '' },
         modelImages: [{ data: await browser.capture(scope), mediaType: 'image/jpeg' }],
         artifacts: [],
       }),
