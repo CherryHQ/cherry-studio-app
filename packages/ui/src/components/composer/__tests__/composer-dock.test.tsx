@@ -4,7 +4,7 @@ import type { SharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ConversationFrame } from '../../../layout/conversation-frame';
-import { ComposerDock } from '../components/composer-dock';
+import { ComposerClearance, ComposerDock } from '../components/composer-dock';
 import type { useComposerExpansion } from '../components/composer-expansion';
 import { useComposerDockLayout } from '../hooks/use-composer-dock-layout';
 
@@ -587,6 +587,95 @@ describe('Composer.Dock', () => {
     act(() => renderer!.update(renderExtraDock()));
     expect(compactDockHeight.get()).toBe(222);
     expect(contentInset.get()).toBe(222);
+  });
+
+  it('absorbs subpixel and 1-dp compact dock jitter while committing genuine height changes', () => {
+    const compactDockHeight = cell(0);
+    const contentInset = cell(0);
+    mockExpansion = compactExpansion(cell(0), {
+      compactDockHeight,
+      contentInset,
+    });
+    const onHeightChange = jest.fn();
+
+    act(() => {
+      renderer = create(
+        <ComposerDock
+          layoutMode="expandable-overlay"
+          onHeightChange={onHeightChange}
+          surface="conversation"
+        >
+          <View />
+        </ComposerDock>,
+      );
+    });
+
+    const layoutDock = (height: number) =>
+      act(() => {
+        renderer!.root
+          .findAllByProps({ pointerEvents: 'box-none' })
+          .find((node) => typeof node.props.onLayout === 'function')
+          ?.props.onLayout({ nativeEvent: { layout: { height } } });
+        mockReactions.forEach((reaction) => reaction());
+      });
+
+    layoutDock(148.01);
+    expect(compactDockHeight.get()).toBe(149);
+    expect(contentInset.get()).toBe(149);
+
+    layoutDock(147.99);
+    expect(compactDockHeight.get()).toBe(149);
+    expect(contentInset.get()).toBe(149);
+
+    layoutDock(147.0);
+    expect(compactDockHeight.get()).toBe(149);
+    expect(contentInset.get()).toBe(149);
+
+    layoutDock(150.5);
+    expect(compactDockHeight.get()).toBe(151);
+    expect(contentInset.get()).toBe(151);
+  });
+
+  it('keeps ComposerClearance paddingBottom static and translates via GPU from live dock height', () => {
+    const compactDockHeight = cell(148);
+    const contentInset = cell(100);
+    const dockLift = cell(200);
+    mockExpansion = compactExpansion(cell(0), {
+      compactDockHeight,
+      contentInset,
+      dockLift,
+    });
+
+    const renderClearance = (contentBottomInset = 12) => (
+      <ComposerClearance contentBottomInset={contentBottomInset} layout="greeting">
+        <View />
+      </ComposerClearance>
+    );
+
+    act(() => {
+      renderer = create(renderClearance(12));
+    });
+
+    const clearance = () => renderer!.root.findByType(View);
+    expect(clearance().props.style).toEqual([
+      { paddingBottom: 12 },
+      { transform: [{ translateY: -(200 + 148) / 2 }] },
+    ]);
+
+    // Updating compactDockHeight updates translateY immediately without waiting on contentInset
+    // or mutating paddingBottom.
+    compactDockHeight.set(172);
+    act(() => renderer!.update(renderClearance(12)));
+    expect(clearance().props.style).toEqual([
+      { paddingBottom: 12 },
+      { transform: [{ translateY: -(200 + 172) / 2 }] },
+    ]);
+
+    act(() => renderer!.update(renderClearance(0)));
+    expect(clearance().props.style).toEqual([
+      undefined,
+      { transform: [{ translateY: -(200 + 172) / 2 }] },
+    ]);
   });
 
   it('keeps floatingAccessory mounted with zero re-renders and zero background/inset pollution across composer expansion', () => {

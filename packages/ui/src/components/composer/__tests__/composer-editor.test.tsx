@@ -117,6 +117,31 @@ describe('Composer.Editor', () => {
     expect(editorHeight()).toBe(32);
   });
 
+  it('absorbs subpixel and 1-dp field jitter while preserving genuine changes and clamps', () => {
+    const measure = (height: number) => {
+      const field = renderer.root.findAllByType(View).find((view) => view.props.onLayout);
+      act(() => field!.props.onLayout({ nativeEvent: { layout: { height } } }));
+    };
+    measure(50.01);
+    expect(editorHeight()).toBe(51);
+
+    // Subpixel and 1-dp oscillations within the jitter tolerance leave the height steady.
+    measure(49.99);
+    expect(editorHeight()).toBe(51);
+    measure(49.01);
+    expect(editorHeight()).toBe(51);
+    measure(51.4);
+    expect(editorHeight()).toBe(51);
+
+    // Genuine multi-dp growth and exact min/max bounds still apply immediately.
+    measure(72.2);
+    expect(editorHeight()).toBe(73);
+    measure(20);
+    expect(editorHeight()).toBe(32);
+    measure(200);
+    expect(editorHeight()).toBe(132);
+  });
+
   it('holds static expanded layout and applies GPU translateY offsets throughout presentation', () => {
     const cell = <T,>(initial: T) => {
       let current = initial;

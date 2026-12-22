@@ -1553,8 +1553,7 @@ Use `RadioGroup.Segments` for a short mutually exclusive choice, including an un
 question. Set `allowDeselect` for an optional choice. A switch represents a known boolean value.
 Keep validation, the interpretation of cleared values and submission in the caller.
 
-`Composer.Clearance` reserves the settled dock inset and translates content with the keyboard
-and expansion. `getComposerExtraBottomOffset` accounts for any resting navigation clearance beyond
+`Composer.Clearance` applies its static bottom inset and translates content above the dock and keyboard on the GPU. `getComposerExtraBottomOffset` accounts for any resting navigation clearance beyond
 the dock’s own bottom padding.
 
 ### Effort picker
