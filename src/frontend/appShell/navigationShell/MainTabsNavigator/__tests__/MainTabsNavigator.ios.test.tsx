@@ -1,5 +1,5 @@
 import type { ComponentType, ReactNode } from 'react';
-import { AccessibilityInfo, View } from 'react-native';
+import { AccessibilityInfo, StyleSheet, View } from 'react-native';
 import { withSpring } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -189,11 +189,6 @@ jest.mock('expo-router', () => ({
     ),
 }));
 
-jest.mock('react-native-screens', () => ({
-  ScreenContainer: 'ScreenContainer',
-  Screen: 'Screen',
-}));
-
 jest.mock('../../state', () => ({
   useHasLocalEdgeBack: () => mockHasLocalEdgeBack,
   useNavigationShellActions: () => ({
@@ -224,11 +219,29 @@ describe('MainTabsNavigator on iOS', () => {
   };
 
   function container() {
-    return renderer.root.findByType('ScreenContainer' as never);
+    return renderer.root.findByProps({ testID: 'ios-tab-deck' });
   }
 
   function screens() {
-    return container().findAllByType('Screen' as never);
+    return container().findAll(
+      (node) =>
+        typeof node.type === 'string' &&
+        typeof node.props.testID === 'string' &&
+        node.props.testID.startsWith('ios-tab-screen-'),
+    );
+  }
+
+  function countRoute(key: string) {
+    return renderer.root.findAll(
+      (node) => typeof node.type === 'string' && node.props.testID === `route-${key}`,
+    ).length;
+  }
+
+  function screenStyle(node: { props: { style?: unknown } }) {
+    return StyleSheet.flatten(node.props.style as never) as {
+      opacity?: number;
+      zIndex?: number;
+    };
   }
 
   function detectorGesture(): GestureMock {
@@ -284,10 +297,59 @@ describe('MainTabsNavigator on iOS', () => {
       }),
     );
     expect(screens()).toHaveLength(1);
-    expect(screens()[0].props.activityState).toBe(2);
+    expect(screenStyle(screens()[0])).toMatchObject({ opacity: 1, zIndex: 2 });
+    expect(screens()[0].props.pointerEvents).toBe('auto');
+    expect(screens()[0].props.accessibilityElementsHidden).toBe(false);
+    expect(screens()[0].props.importantForAccessibility).toBe('auto');
     expect(renderer.root.findAllByProps({ testID: 'route-chat' })).not.toHaveLength(0);
     expect(renderer.root.findAllByProps({ testID: 'route-agents' })).toHaveLength(0);
     expect(renderer.root.findAllByProps({ testID: 'route-more' })).toHaveLength(0);
+  });
+
+  test('pre-warms unvisited pinned dock tabs after idle delay without mounting unpinned modules', async () => {
+    jest.useFakeTimers();
+    const originalRequestIdle = globalThis.requestIdleCallback;
+    const originalCancelIdle = globalThis.cancelIdleCallback;
+    const idleCallbacks: IdleRequestCallback[] = [];
+    globalThis.requestIdleCallback = jest.fn((cb: IdleRequestCallback) => {
+      idleCallbacks.push(cb);
+      return idleCallbacks.length;
+    });
+    globalThis.cancelIdleCallback = jest.fn();
+
+    try {
+      // Re-mount cleanly so the mock captures the initial pre-warm task.
+      act(() => renderer.unmount());
+      await act(async () => {
+        renderer = create(<MainTabsNavigator />);
+      });
+      expect(countRoute('chat')).toBe(1);
+      expect(countRoute('agents')).toBe(0);
+      expect(countRoute('more')).toBe(0);
+
+      // Advance first idle task -> mounts `agents` (inactive behind `chat`).
+      act(() => {
+        jest.advanceTimersByTime(350);
+        idleCallbacks.shift()?.({ didTimeout: false, timeRemaining: () => 16 });
+      });
+      expect(countRoute('agents')).toBe(1);
+      expect(countRoute('more')).toBe(0);
+      expect(countRoute('plugins')).toBe(0);
+
+      // Advance second idle task -> mounts `more`.
+      act(() => {
+        jest.advanceTimersByTime(350);
+        idleCallbacks.shift()?.({ didTimeout: false, timeRemaining: () => 16 });
+      });
+      expect(countRoute('more')).toBe(1);
+      // Unpinned modules stay lazy until explicitly visited.
+      expect(countRoute('plugins')).toBe(0);
+      expect(countRoute('skills')).toBe(0);
+    } finally {
+      globalThis.requestIdleCallback = originalRequestIdle;
+      globalThis.cancelIdleCallback = originalCancelIdle;
+      jest.useRealTimers();
+    }
   });
 
   test('retains visited screens with More ordered underneath unpinned modules across switches and pin updates', () => {
@@ -301,16 +363,20 @@ describe('MainTabsNavigator on iOS', () => {
     mockFocusedTab = 'plugins';
     update();
 
-    // More is ordered first inside ScreenContainer so it sits underneath unpinned module screens.
+    // More is ordered first inside the tab deck so it sits underneath unpinned module screens.
     const renderedScreens = screens();
-    expect(renderedScreens.map((node) => node.findAllByType(View)[0].props.testID)).toEqual([
-      'route-more',
-      'route-chat',
-      'route-agents',
-      'route-plugins',
+    expect(renderedScreens.map((node) => node.props.testID)).toEqual([
+      'ios-tab-screen-more',
+      'ios-tab-screen-chat',
+      'ios-tab-screen-agents',
+      'ios-tab-screen-plugins',
     ]);
-    expect(renderedScreens[0].props.activityState).toBe(0);
-    expect(renderedScreens[3].props.activityState).toBe(2);
+    expect(screenStyle(renderedScreens[0])).toMatchObject({ opacity: 0, zIndex: 0 });
+    expect(renderedScreens[0].props.pointerEvents).toBe('none');
+    expect(renderedScreens[0].props.accessibilityElementsHidden).toBe(true);
+    expect(renderedScreens[0].props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(screenStyle(renderedScreens[3])).toMatchObject({ opacity: 1, zIndex: 2 });
+    expect(renderedScreens[3].props.pointerEvents).toBe('auto');
 
     mockPinnedTabs = ['agents', 'devices'];
     update();
@@ -357,13 +423,13 @@ describe('MainTabsNavigator on iOS', () => {
     expect(detectorGesture().config.hitSlop).toEqual({ left: 0, width: 32 });
     expect(detectorGesture().handlers.onFinalize).toBeUndefined();
 
-    expect(screens()[0].props.activityState).toBe(0);
+    expect(screenStyle(screens()[0])).toMatchObject({ opacity: 0, zIndex: 0 });
 
     // Cancelled drag preserves release velocity in a single spring and hides More again.
     act(() => {
       detectorGesture().handlers.onStart?.();
     });
-    expect(screens()[0].props.activityState).toBe(1);
+    expect(screenStyle(screens()[0])).toMatchObject({ opacity: 1, zIndex: 1 });
     jest.mocked(withSpring).mockClear();
     act(() => {
       detectorGesture().handlers.onUpdate?.({ translationX: 40 });
@@ -375,13 +441,13 @@ describe('MainTabsNavigator on iOS', () => {
       expect.objectContaining({ velocity: -120, reduceMotion: 'never' }),
       expect.any(Function),
     );
-    expect(screens()[0].props.activityState).toBe(0);
+    expect(screenStyle(screens()[0])).toMatchObject({ opacity: 0, zIndex: 0 });
     expect(mockBack).not.toHaveBeenCalled();
 
     act(() => {
       detectorGesture().handlers.onStart?.();
     });
-    expect(screens()[0].props.activityState).toBe(1);
+    expect(screenStyle(screens()[0])).toMatchObject({ opacity: 1, zIndex: 1 });
 
     act(() => {
       detectorGesture().handlers.onUpdate?.({ translationX: 160 });
@@ -447,7 +513,7 @@ describe('MainTabsNavigator on iOS', () => {
     act(() => {
       detectorGesture().handlers.onStart?.();
     });
-    expect(moreScreenAtRoot().props.activityState).toBe(1);
+    expect(screenStyle(moreScreenAtRoot())).toMatchObject({ opacity: 1, zIndex: 1 });
 
     act(() => {
       detectorGesture().handlers.onUpdate?.({ translationX: 160 });
@@ -469,7 +535,7 @@ describe('MainTabsNavigator on iOS', () => {
       { key: 'plugins', type: 'route' },
     ];
     update();
-    expect(moreScreenAtRoot().props.activityState).toBe(0);
+    expect(screenStyle(moreScreenAtRoot())).toMatchObject({ opacity: 0, zIndex: 0 });
 
     // A stale queued commit callback from an earlier gesture must bail out after switching tabs.
     mockBack.mockClear();

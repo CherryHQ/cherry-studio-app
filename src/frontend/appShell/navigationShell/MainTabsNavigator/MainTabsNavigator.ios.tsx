@@ -1,7 +1,15 @@
 import { IosTabDeck } from '@cherrystudio/ui/layout';
 import { createStandardRouterNavigator, type NavigatorContentProps, TabRouter } from 'expo-router';
 import type { ParamListBase, TabNavigationState } from 'expo-router/react-navigation';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  startTransition,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import { resolveDockTabs } from '../dockTabs';
 import { mainTabsRouterOverride } from '../mainTabsRouter';
@@ -43,6 +51,41 @@ function IosMainTabsContent({
   if (!visitedKeys.has(focusedRoute.key)) {
     setVisitedKeys(new Set(visitedKeys).add(focusedRoute.key));
   }
+
+  const { routes } = state;
+  useEffect(() => {
+    const nextPrewarmRoute = routes.find(
+      (route) => dockStackRoutes.has(route.name) && !visitedKeys.has(route.key),
+    );
+    if (!nextPrewarmRoute) return;
+
+    let cancelled = false;
+    let idleHandle: number | undefined;
+    const timer = setTimeout(() => {
+      if (cancelled) return;
+      const runPrewarm = () => {
+        if (cancelled) return;
+        startTransition(() => {
+          setVisitedKeys((prev) =>
+            prev.has(nextPrewarmRoute.key) ? prev : new Set(prev).add(nextPrewarmRoute.key),
+          );
+        });
+      };
+      if (typeof requestIdleCallback === 'function') {
+        idleHandle = requestIdleCallback(runPrewarm, { timeout: 600 });
+      } else {
+        runPrewarm();
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      if (idleHandle !== undefined && typeof cancelIdleCallback === 'function') {
+        cancelIdleCallback(idleHandle);
+      }
+    };
+  }, [dockStackRoutes, routes, visitedKeys]);
 
   const edgeBack = useMemo(
     () =>
@@ -100,7 +143,6 @@ function IosMainTabsContent({
   }, [actions, edgeBack.kind, focusedRoute.key, invokeLocalBackHandler, routerHistory]);
 
   const moreStackRoute = getNavStackRoute('more');
-  const { routes } = state;
   const orderedVisitedRoutes = useMemo(() => {
     const moreRoutes: typeof routes = [];
     const otherRoutes: typeof routes = [];
@@ -135,7 +177,9 @@ const IosMainTabs = createStandardRouterNavigator(IosMainTabsContent, TabRouter,
 });
 
 /**
- * Borderless iOS keep-alive tab navigator using React Native Screens without a system `UITabBar`.
+ * Borderless iOS keep-alive tab navigator backed by `IosTabDeck` without a system `UITabBar`.
+ * Keeps visited tabs attached in UIKit and pre-warms remaining pinned dock tabs while idle so
+ * switching avoids `UIViewController` teardown/rebuild and cold-mount spikes.
  * Floating navigation is rendered externally by `FloatingNavDock` (`BottomTabBar`), while
  * `IosTabEdgeBackSurface` preserves leading-edge swipe-back for secondary views and unpinned modules.
  */
