@@ -5,6 +5,7 @@ import { withUniwind } from 'uniwind';
 
 import { useProductColorScheme } from '../../utils/use-theme-color';
 import { DiagramPreview } from './diagram-preview';
+import { WebActivity, WebStage } from './web-activity';
 
 const NativeSurface = withUniwind(WebView);
 type NativeProps = Omit<
@@ -132,6 +133,8 @@ function Capture({
 }
 
 export const WebSurface = Object.assign(Page, {
+  Activity: WebActivity,
+  Stage: WebStage,
   Capture,
   Renderer,
   Fragment,
