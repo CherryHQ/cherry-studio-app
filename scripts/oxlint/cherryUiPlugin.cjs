@@ -169,10 +169,10 @@ function visitAnimatedStyleLayoutProperties(sourceCode, node, seen, onMatch, get
   if (!functionTypes.has(callback?.type)) return;
   const ctx = getContext ? getContext(callback.body) : true;
   if (!ctx) return;
-  function inspectObject(style, sameStaticKeys, forceDynamic) {
+  function inspectObject(style, sameStaticKeys, forceDynamic, reportedProps) {
     for (const property of style.properties) {
       if (property.type === 'SpreadElement') {
-        inspectStyle(property.argument, sameStaticKeys, forceDynamic);
+        inspectStyle(property.argument, sameStaticKeys, forceDynamic, reportedProps);
         continue;
       }
       const prop = propertyName(property);
@@ -180,11 +180,18 @@ function visitAnimatedStyleLayoutProperties(sourceCode, node, seen, onMatch, get
       const val = localValue(sourceCode, property.value);
       const isSameAcrossBranches = sameStaticKeys?.has(prop) && isStaticLiteral(val);
       if ((forceDynamic && !isSameAcrossBranches) || !isStaticLiteral(val)) {
+        if (reportedProps?.has(prop)) continue;
+        reportedProps?.add(prop);
         onMatch(property, prop, ctx);
       }
     }
   }
-  function inspectStyle(expression, sameStaticKeys = null, forceDynamic = false) {
+  function inspectStyle(
+    expression,
+    sameStaticKeys = null,
+    forceDynamic = false,
+    reportedProps = null,
+  ) {
     const style = localValue(sourceCode, expression);
     if (!style) return;
     const visitKey = forceDynamic ? `${style.start}:${style.end}:d` : style;
@@ -205,22 +212,24 @@ function visitAnimatedStyleLayoutProperties(sourceCode, node, seen, onMatch, get
             }
           }
         }
-        inspectStyle(style.consequent, shared, true);
-        inspectStyle(style.alternate, shared, true);
+        const branchReported = reportedProps ?? new Set();
+        inspectStyle(style.consequent, shared, true, branchReported);
+        inspectStyle(style.alternate, shared, true, branchReported);
       } else {
-        inspectStyle(style.consequent, sameStaticKeys, forceDynamic);
-        inspectStyle(style.alternate, sameStaticKeys, forceDynamic);
+        inspectStyle(style.consequent, sameStaticKeys, forceDynamic, reportedProps);
+        inspectStyle(style.alternate, sameStaticKeys, forceDynamic, reportedProps);
       }
     } else if (style.type === 'LogicalExpression') {
       const dynamicBranch = !isStaticLiteral(localValue(sourceCode, style.left));
-      inspectStyle(style.left, sameStaticKeys, forceDynamic);
+      inspectStyle(style.left, sameStaticKeys, forceDynamic, reportedProps);
       inspectStyle(
         style.right,
         dynamicBranch ? new Set() : sameStaticKeys,
         forceDynamic || dynamicBranch,
+        reportedProps,
       );
     } else if (style.type === 'ObjectExpression') {
-      inspectObject(style, sameStaticKeys, forceDynamic);
+      inspectObject(style, sameStaticKeys, forceDynamic, reportedProps);
     }
   }
   if (callback.body.type !== 'BlockStatement') {
