@@ -73,6 +73,12 @@ export interface PreferenceSchema {
   /** Device-local opt-in to foreground shake detection and feedback screenshots. */
   'app.feedback.shake_enabled': boolean;
   'app.feedback.shake_hint_decision': 'unseen' | 'accepted' | 'ignored';
+  /**
+   * Keep the screen awake while a generation or task is running. On by default: the OS
+   * suspends the app once the screen auto-locks, which reads to the user as a task that
+   * silently died. The lease is dropped as soon as no run is active, or the run is waiting
+   * for an approval, so idle auto-lock and battery behaviour are unchanged.
+   */
   'app.keep_screen_on.enabled': boolean;
   /** A prompt was reserved in this local profile. Only Agent bindings grant Skill access. */
   'app.skills.suggestions_seen': string[];
@@ -171,7 +177,7 @@ export interface PreferenceSchema {
 export const PreferenceDefaults = {
   'app.feedback.shake_enabled': false,
   'app.feedback.shake_hint_decision': 'unseen',
-  'app.keep_screen_on.enabled': false,
+  'app.keep_screen_on.enabled': true,
   'app.skills.suggestions_seen': [],
   'app.language': null,
   'app.onboarding.status': 'unseen',
