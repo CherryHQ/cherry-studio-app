@@ -110,6 +110,17 @@ const copy: Record<AppLanguage, BuiltInSkillQuestionCopy> = {
     accept: 'Activer et utiliser',
     decline: 'Non, ne plus demander',
   },
+  'it-IT': {
+    question: 'Attivare {{name}} per questo agente?',
+    descriptions: {
+      'cherry-office':
+        'Questa competenza integrata ti aiuta a creare presentazioni, documenti e fogli di calcolo modificabili. Verrà usata subito e resterà attiva solo per questo agente.',
+      'cherry-html':
+        'Questa competenza integrata ti aiuta a creare pagine HTML autonome. Verrà usata subito e resterà attiva solo per questo agente.',
+    },
+    accept: 'Attiva e usa',
+    decline: 'No, non chiederlo più',
+  },
   'pt-PT': {
     question: 'Ativar o {{name}} para este agente?',
     descriptions: {
