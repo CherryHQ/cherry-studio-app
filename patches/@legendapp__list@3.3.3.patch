@@ -1,8 +1,79 @@
 diff --git a/react-native.js b/react-native.js
-index 229f09a..de60f7e 100644
 --- a/react-native.js
 +++ b/react-native.js
-@@ -6556,6 +6556,41 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+@@ -1198,7 +1198,7 @@
+   const itemType = (_b = resolved == null ? void 0 : resolved.itemType) != null ? _b : getItemType ? (_a3 = getItemType(data, index)) != null ? _a3 : "" : "";
+   if (useAverageSize && !scrollingTo) {
+     const averageSizeForType = (_c = averageSizes[itemType]) == null ? void 0 : _c.avg;
+-    if (averageSizeForType !== void 0) {
++    if (averageSizeForType !== void 0 && averageSizeForType > 0) {
+       size = roundSize(averageSizeForType);
+     }
+   }
+@@ -1207,7 +1207,7 @@
+   }
+   if (size === void 0 && useAverageSize && scrollingTo) {
+     const averageSizeForType = (_d = scrollingTo.averageSizeSnapshot) == null ? void 0 : _d[itemType];
+-    if (averageSizeForType !== void 0) {
++    if (averageSizeForType !== void 0 && averageSizeForType > 0) {
+       size = roundSize(averageSizeForType);
+     }
+   }
+@@ -3414,7 +3414,8 @@
+   const layoutConfig = overrideItemLayout ? { span: 1 } : void 0;
+   const lastScrollDelta = state.lastScrollDelta;
+   const velocity = scrollVelocity != null ? scrollVelocity : getScrollVelocity(state);
+-  const shouldOptimize = !forceFullUpdate && !dataChanged && (optimizeForVisibleWindow || Math.abs(velocity) > 0 || Platform.OS === "web" && state.scrollLength > 0 && lastScrollDelta > state.scrollLength);
++  // Preserve the flat prefix-sum invariant (positions[] monotonicity and totalSize) across all readers.
++  const shouldOptimize = false;
+   const maxVisibleArea = scrollBottomBuffered + 1e3;
+   const useAverageSize = true;
+   const preferCachedSize = !doMVCP || dataChanged || state.scrollAdjustHandler.getAdjust() !== 0 || ((_b = peek$(ctx, "scrollAdjustPending")) != null ? _b : 0) !== 0;
+@@ -4879,6 +4880,19 @@
+   sizesKnown.set(itemKey, size);
+   if (fixedItemSize === void 0 && size > 0) {
+     itemType != null ? itemType : itemType = getItemType ? (_b = getItemType(itemData, index)) != null ? _b : "" : "";
++    const averageEntries = state.averageSizeEntries || (state.averageSizeEntries = /* @__PURE__ */ new Map());
++    const prevAverageEntry = averageEntries.get(itemKey);
++    if (prevAverageEntry && prevAverageEntry.type !== itemType) {
++      const prevAverages = averageSizes[prevAverageEntry.type];
++      if (prevAverages) {
++        if (prevAverages.num <= 1) {
++          delete averageSizes[prevAverageEntry.type];
++        } else {
++          prevAverages.avg = Math.max(0, (prevAverages.avg * prevAverages.num - prevAverageEntry.size) / (prevAverages.num - 1));
++          prevAverages.num--;
++        }
++      }
++    }
+     let averages = averageSizes[itemType];
+     if (!averages) {
+       averages = averageSizes[itemType] = { avg: 0, num: 0 };
+@@ -4886,12 +4900,13 @@
+     if (averages.num === 0) {
+       averages.avg = size;
+       averages.num++;
+-    } else if (prevSizeKnown !== void 0 && prevSizeKnown > 0) {
+-      averages.avg += (size - prevSizeKnown) / averages.num;
++    } else if (prevAverageEntry && prevAverageEntry.type === itemType) {
++      averages.avg = Math.max(0, averages.avg + (size - prevAverageEntry.size) / averages.num);
+     } else {
+       averages.avg = (averages.avg * averages.num + size) / (averages.num + 1);
+       averages.num++;
+     }
++    averageEntries.set(itemKey, { size, type: itemType });
+   }
+   if (!prevSize || Math.abs(prevSize - size) > 0.1) {
+     setSize(ctx, itemKey, size);
+@@ -6059,6 +6074,7 @@
+     for (const key in state.averageSizes) {
+       delete state.averageSizes[key];
+     }
++    state.averageSizeEntries && state.averageSizeEntries.clear();
+     state.minIndexSizeChanged = 0;
+     state.scrollForNextCalculateItemsInView = void 0;
+   }
+@@ -6556,6 +6572,41 @@
      state.pendingScrollResolve = resolve;
      return token;
    };
@@ -44,7 +115,15 @@ index 229f09a..de60f7e 100644
    const runScrollWithPromise = (run, isReady = () => true) => new Promise((resolve) => {
      const token = startImperativeScroll(resolve);
      runScrollRequest(token, resolve, run, isReady);
-@@ -7525,7 +7560,8 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+@@ -6600,6 +6651,7 @@
+     for (const key in state.averageSizes) {
+       delete state.averageSizes[key];
+     }
++    state.averageSizeEntries && state.averageSizeEntries.clear();
+     state.minIndexSizeChanged = 0;
+     state.scrollForNextCalculateItemsInView = void 0;
+     state.pendingTotalSize = void 0;
+@@ -7525,7 +7577,8 @@
        },
        onScroll: (event) => onScroll(ctx, event),
        onScrollBeginDrag: (event) => {
@@ -55,10 +134,81 @@ index 229f09a..de60f7e 100644
          (_b2 = (_a4 = state.props).onScrollBeginDrag) == null ? void 0 : _b2.call(_a4, event);
        },
 diff --git a/react-native.mjs b/react-native.mjs
-index c2e0f38..fd7cea7 100644
 --- a/react-native.mjs
 +++ b/react-native.mjs
-@@ -6535,6 +6535,41 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+@@ -1177,7 +1177,7 @@
+   const itemType = (_b = resolved == null ? void 0 : resolved.itemType) != null ? _b : getItemType ? (_a3 = getItemType(data, index)) != null ? _a3 : "" : "";
+   if (useAverageSize && !scrollingTo) {
+     const averageSizeForType = (_c = averageSizes[itemType]) == null ? void 0 : _c.avg;
+-    if (averageSizeForType !== void 0) {
++    if (averageSizeForType !== void 0 && averageSizeForType > 0) {
+       size = roundSize(averageSizeForType);
+     }
+   }
+@@ -1186,7 +1186,7 @@
+   }
+   if (size === void 0 && useAverageSize && scrollingTo) {
+     const averageSizeForType = (_d = scrollingTo.averageSizeSnapshot) == null ? void 0 : _d[itemType];
+-    if (averageSizeForType !== void 0) {
++    if (averageSizeForType !== void 0 && averageSizeForType > 0) {
+       size = roundSize(averageSizeForType);
+     }
+   }
+@@ -3393,7 +3393,8 @@
+   const layoutConfig = overrideItemLayout ? { span: 1 } : void 0;
+   const lastScrollDelta = state.lastScrollDelta;
+   const velocity = scrollVelocity != null ? scrollVelocity : getScrollVelocity(state);
+-  const shouldOptimize = !forceFullUpdate && !dataChanged && (optimizeForVisibleWindow || Math.abs(velocity) > 0 || Platform.OS === "web" && state.scrollLength > 0 && lastScrollDelta > state.scrollLength);
++  // Preserve the flat prefix-sum invariant (positions[] monotonicity and totalSize) across all readers.
++  const shouldOptimize = false;
+   const maxVisibleArea = scrollBottomBuffered + 1e3;
+   const useAverageSize = true;
+   const preferCachedSize = !doMVCP || dataChanged || state.scrollAdjustHandler.getAdjust() !== 0 || ((_b = peek$(ctx, "scrollAdjustPending")) != null ? _b : 0) !== 0;
+@@ -4858,6 +4859,19 @@
+   sizesKnown.set(itemKey, size);
+   if (fixedItemSize === void 0 && size > 0) {
+     itemType != null ? itemType : itemType = getItemType ? (_b = getItemType(itemData, index)) != null ? _b : "" : "";
++    const averageEntries = state.averageSizeEntries || (state.averageSizeEntries = /* @__PURE__ */ new Map());
++    const prevAverageEntry = averageEntries.get(itemKey);
++    if (prevAverageEntry && prevAverageEntry.type !== itemType) {
++      const prevAverages = averageSizes[prevAverageEntry.type];
++      if (prevAverages) {
++        if (prevAverages.num <= 1) {
++          delete averageSizes[prevAverageEntry.type];
++        } else {
++          prevAverages.avg = Math.max(0, (prevAverages.avg * prevAverages.num - prevAverageEntry.size) / (prevAverages.num - 1));
++          prevAverages.num--;
++        }
++      }
++    }
+     let averages = averageSizes[itemType];
+     if (!averages) {
+       averages = averageSizes[itemType] = { avg: 0, num: 0 };
+@@ -4865,12 +4879,13 @@
+     if (averages.num === 0) {
+       averages.avg = size;
+       averages.num++;
+-    } else if (prevSizeKnown !== void 0 && prevSizeKnown > 0) {
+-      averages.avg += (size - prevSizeKnown) / averages.num;
++    } else if (prevAverageEntry && prevAverageEntry.type === itemType) {
++      averages.avg = Math.max(0, averages.avg + (size - prevAverageEntry.size) / averages.num);
+     } else {
+       averages.avg = (averages.avg * averages.num + size) / (averages.num + 1);
+       averages.num++;
+     }
++    averageEntries.set(itemKey, { size, type: itemType });
+   }
+   if (!prevSize || Math.abs(prevSize - size) > 0.1) {
+     setSize(ctx, itemKey, size);
+@@ -6038,6 +6053,7 @@
+     for (const key in state.averageSizes) {
+       delete state.averageSizes[key];
+     }
++    state.averageSizeEntries && state.averageSizeEntries.clear();
+     state.minIndexSizeChanged = 0;
+     state.scrollForNextCalculateItemsInView = void 0;
+   }
+@@ -6535,6 +6551,41 @@
      state.pendingScrollResolve = resolve;
      return token;
    };
@@ -100,7 +250,15 @@ index c2e0f38..fd7cea7 100644
    const runScrollWithPromise = (run, isReady = () => true) => new Promise((resolve) => {
      const token = startImperativeScroll(resolve);
      runScrollRequest(token, resolve, run, isReady);
-@@ -7504,7 +7539,8 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+@@ -6579,6 +6630,7 @@
+     for (const key in state.averageSizes) {
+       delete state.averageSizes[key];
+     }
++    state.averageSizeEntries && state.averageSizeEntries.clear();
+     state.minIndexSizeChanged = 0;
+     state.scrollForNextCalculateItemsInView = void 0;
+     state.pendingTotalSize = void 0;
+@@ -7504,7 +7556,8 @@
        },
        onScroll: (event) => onScroll(ctx, event),
        onScrollBeginDrag: (event) => {
@@ -111,10 +269,81 @@ index c2e0f38..fd7cea7 100644
          (_b2 = (_a4 = state.props).onScrollBeginDrag) == null ? void 0 : _b2.call(_a4, event);
        },
 diff --git a/react-native.web.js b/react-native.web.js
-index 544cca8..797f876 100644
 --- a/react-native.web.js
 +++ b/react-native.web.js
-@@ -7175,6 +7175,41 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+@@ -1167,7 +1167,7 @@
+   const itemType = (_b = resolved == null ? void 0 : resolved.itemType) != null ? _b : getItemType ? (_a3 = getItemType(data, index)) != null ? _a3 : "" : "";
+   if (useAverageSize && !scrollingTo) {
+     const averageSizeForType = (_c = averageSizes[itemType]) == null ? void 0 : _c.avg;
+-    if (averageSizeForType !== void 0) {
++    if (averageSizeForType !== void 0 && averageSizeForType > 0) {
+       size = roundSize(averageSizeForType);
+     }
+   }
+@@ -1176,7 +1176,7 @@
+   }
+   if (size === void 0 && useAverageSize && scrollingTo) {
+     const averageSizeForType = (_d = scrollingTo.averageSizeSnapshot) == null ? void 0 : _d[itemType];
+-    if (averageSizeForType !== void 0) {
++    if (averageSizeForType !== void 0 && averageSizeForType > 0) {
+       size = roundSize(averageSizeForType);
+     }
+   }
+@@ -3436,7 +3436,8 @@
+   const layoutConfig = overrideItemLayout ? { span: 1 } : void 0;
+   const lastScrollDelta = state.lastScrollDelta;
+   const velocity = scrollVelocity != null ? scrollVelocity : getScrollVelocity(state);
+-  const shouldOptimize = !forceFullUpdate && !dataChanged && (optimizeForVisibleWindow || Math.abs(velocity) > 0 || state.scrollLength > 0 && lastScrollDelta > state.scrollLength);
++  // Preserve the flat prefix-sum invariant (positions[] monotonicity and totalSize) across all readers.
++  const shouldOptimize = false;
+   const maxVisibleArea = scrollBottomBuffered + 1e3;
+   const useAverageSize = true;
+   const preferCachedSize = !doMVCP || dataChanged || state.scrollAdjustHandler.getAdjust() !== 0 || ((_b = peek$(ctx, "scrollAdjustPending")) != null ? _b : 0) !== 0;
+@@ -4885,6 +4886,19 @@
+   sizesKnown.set(itemKey, size);
+   if (fixedItemSize === void 0 && size > 0) {
+     itemType != null ? itemType : itemType = getItemType ? (_b = getItemType(itemData, index)) != null ? _b : "" : "";
++    const averageEntries = state.averageSizeEntries || (state.averageSizeEntries = /* @__PURE__ */ new Map());
++    const prevAverageEntry = averageEntries.get(itemKey);
++    if (prevAverageEntry && prevAverageEntry.type !== itemType) {
++      const prevAverages = averageSizes[prevAverageEntry.type];
++      if (prevAverages) {
++        if (prevAverages.num <= 1) {
++          delete averageSizes[prevAverageEntry.type];
++        } else {
++          prevAverages.avg = Math.max(0, (prevAverages.avg * prevAverages.num - prevAverageEntry.size) / (prevAverages.num - 1));
++          prevAverages.num--;
++        }
++      }
++    }
+     let averages = averageSizes[itemType];
+     if (!averages) {
+       averages = averageSizes[itemType] = { avg: 0, num: 0 };
+@@ -4892,12 +4906,13 @@
+     if (averages.num === 0) {
+       averages.avg = size;
+       averages.num++;
+-    } else if (prevSizeKnown !== void 0 && prevSizeKnown > 0) {
+-      averages.avg += (size - prevSizeKnown) / averages.num;
++    } else if (prevAverageEntry && prevAverageEntry.type === itemType) {
++      averages.avg = Math.max(0, averages.avg + (size - prevAverageEntry.size) / averages.num);
+     } else {
+       averages.avg = (averages.avg * averages.num + size) / (averages.num + 1);
+       averages.num++;
+     }
++    averageEntries.set(itemKey, { size, type: itemType });
+   }
+   if (!prevSize || Math.abs(prevSize - size) > 0.1) {
+     setSize(ctx, itemKey, size);
+@@ -6695,6 +6710,7 @@
+     for (const key in state.averageSizes) {
+       delete state.averageSizes[key];
+     }
++    state.averageSizeEntries && state.averageSizeEntries.clear();
+     state.minIndexSizeChanged = 0;
+     state.scrollForNextCalculateItemsInView = void 0;
+   }
+@@ -7175,6 +7191,41 @@
      state.pendingScrollResolve = resolve;
      return token;
    };
@@ -156,7 +385,15 @@ index 544cca8..797f876 100644
    const runScrollWithPromise = (run, isReady = () => true) => new Promise((resolve) => {
      const token = startImperativeScroll(resolve);
      runScrollRequest(token, resolve, run, isReady);
-@@ -8136,7 +8171,8 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+@@ -7219,6 +7270,7 @@
+     for (const key in state.averageSizes) {
+       delete state.averageSizes[key];
+     }
++    state.averageSizeEntries && state.averageSizeEntries.clear();
+     state.minIndexSizeChanged = 0;
+     state.scrollForNextCalculateItemsInView = void 0;
+     state.pendingTotalSize = void 0;
+@@ -8136,7 +8188,8 @@
        },
        onScroll: (event) => onScroll(ctx, event),
        onScrollBeginDrag: (event) => {
@@ -167,10 +404,81 @@ index 544cca8..797f876 100644
          (_b2 = (_a4 = state.props).onScrollBeginDrag) == null ? void 0 : _b2.call(_a4, event);
        },
 diff --git a/react-native.web.mjs b/react-native.web.mjs
-index 6b2d901..2abf725 100644
 --- a/react-native.web.mjs
 +++ b/react-native.web.mjs
-@@ -7154,6 +7154,41 @@ function createImperativeHandle(ctx, scheduleImperativeScrollCommit) {
+@@ -1146,7 +1146,7 @@
+   const itemType = (_b = resolved == null ? void 0 : resolved.itemType) != null ? _b : getItemType ? (_a3 = getItemType(data, index)) != null ? _a3 : "" : "";
+   if (useAverageSize && !scrollingTo) {
+     const averageSizeForType = (_c = averageSizes[itemType]) == null ? void 0 : _c.avg;
+-    if (averageSizeForType !== void 0) {
++    if (averageSizeForType !== void 0 && averageSizeForType > 0) {
+       size = roundSize(averageSizeForType);
+     }
+   }
+@@ -1155,7 +1155,7 @@
+   }
+   if (size === void 0 && useAverageSize && scrollingTo) {
+     const averageSizeForType = (_d = scrollingTo.averageSizeSnapshot) == null ? void 0 : _d[itemType];
+-    if (averageSizeForType !== void 0) {
++    if (averageSizeForType !== void 0 && averageSizeForType > 0) {
+       size = roundSize(averageSizeForType);
+     }
+   }
+@@ -3415,7 +3415,8 @@
+   const layoutConfig = overrideItemLayout ? { span: 1 } : void 0;
+   const lastScrollDelta = state.lastScrollDelta;
+   const velocity = scrollVelocity != null ? scrollVelocity : getScrollVelocity(state);
+-  const shouldOptimize = !forceFullUpdate && !dataChanged && (optimizeForVisibleWindow || Math.abs(velocity) > 0 || state.scrollLength > 0 && lastScrollDelta > state.scrollLength);
++  // Preserve the flat prefix-sum invariant (positions[] monotonicity and totalSize) across all readers.
++  const shouldOptimize = false;
+   const maxVisibleArea = scrollBottomBuffered + 1e3;
+   const useAverageSize = true;
+   const preferCachedSize = !doMVCP || dataChanged || state.scrollAdjustHandler.getAdjust() !== 0 || ((_b = peek$(ctx, "scrollAdjustPending")) != null ? _b : 0) !== 0;
+@@ -4864,6 +4865,19 @@
+   sizesKnown.set(itemKey, size);
+   if (fixedItemSize === void 0 && size > 0) {
+     itemType != null ? itemType : itemType = getItemType ? (_b = getItemType(itemData, index)) != null ? _b : "" : "";
++    const averageEntries = state.averageSizeEntries || (state.averageSizeEntries = /* @__PURE__ */ new Map());
++    const prevAverageEntry = averageEntries.get(itemKey);
++    if (prevAverageEntry && prevAverageEntry.type !== itemType) {
++      const prevAverages = averageSizes[prevAverageEntry.type];
++      if (prevAverages) {
++        if (prevAverages.num <= 1) {
++          delete averageSizes[prevAverageEntry.type];
++        } else {
++          prevAverages.avg = Math.max(0, (prevAverages.avg * prevAverages.num - prevAverageEntry.size) / (prevAverages.num - 1));
++          prevAverages.num--;
++        }
++      }
++    }
+     let averages = averageSizes[itemType];
+     if (!averages) {
+       averages = averageSizes[itemType] = { avg: 0, num: 0 };
+@@ -4871,12 +4885,13 @@
+     if (averages.num === 0) {
+       averages.avg = size;
+       averages.num++;
+-    } else if (prevSizeKnown !== void 0 && prevSizeKnown > 0) {
+-      averages.avg += (size - prevSizeKnown) / averages.num;
++    } else if (prevAverageEntry && prevAverageEntry.type === itemType) {
++      averages.avg = Math.max(0, averages.avg + (size - prevAverageEntry.size) / averages.num);
+     } else {
+       averages.avg = (averages.avg * averages.num + size) / (averages.num + 1);
+       averages.num++;
+     }
++    averageEntries.set(itemKey, { size, type: itemType });
+   }
+   if (!prevSize || Math.abs(prevSize - size) > 0.1) {
+     setSize(ctx, itemKey, size);
+@@ -6674,6 +6689,7 @@
+     for (const key in state.averageSizes) {
+       delete state.averageSizes[key];
+     }
++    state.averageSizeEntries && state.averageSizeEntries.clear();
+     state.minIndexSizeChanged = 0;
+     state.scrollForNextCalculateItemsInView = void 0;
+   }
+@@ -7154,6 +7170,41 @@
      state.pendingScrollResolve = resolve;
      return token;
    };
@@ -212,7 +520,15 @@ index 6b2d901..2abf725 100644
    const runScrollWithPromise = (run, isReady = () => true) => new Promise((resolve) => {
      const token = startImperativeScroll(resolve);
      runScrollRequest(token, resolve, run, isReady);
-@@ -8115,7 +8150,8 @@ var LegendListInner = typedForwardRef(function LegendListInner2(props, forwarded
+@@ -7198,6 +7249,7 @@
+     for (const key in state.averageSizes) {
+       delete state.averageSizes[key];
+     }
++    state.averageSizeEntries && state.averageSizeEntries.clear();
+     state.minIndexSizeChanged = 0;
+     state.scrollForNextCalculateItemsInView = void 0;
+     state.pendingTotalSize = void 0;
+@@ -8115,7 +8167,8 @@
        },
        onScroll: (event) => onScroll(ctx, event),
        onScrollBeginDrag: (event) => {

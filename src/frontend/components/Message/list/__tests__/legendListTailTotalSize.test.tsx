@@ -1,0 +1,507 @@
+import { LegendList, type LegendListRef } from '@legendapp/list/react-native';
+import {
+  createRef,
+  forwardRef,
+  useImperativeHandle,
+  useLayoutEffect,
+  type ComponentProps,
+} from 'react';
+import {
+  Animated,
+  Text,
+  View,
+  type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  type ScrollView,
+  type ScrollViewProps,
+} from 'react-native';
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+
+// Jest resolves package exports without the "react-native" condition and selects the DOM web
+// build; load the real React Native entry so this suite tests the mobile runtime directly.
+jest.mock('@legendapp/list/react-native', () =>
+  jest.requireActual('../../../../../../node_modules/@legendapp/list/react-native.js'),
+);
+
+type MockItem = {
+  id: string;
+  label: string;
+  type: 'user' | 'assistant' | 'assistant-empty';
+};
+
+type CapturedScrollProps = Pick<ScrollViewProps, 'onLayout' | 'onScroll' | 'onScrollBeginDrag'>;
+
+const VIEWPORT_HEIGHT = 600;
+const ESTIMATED_ITEM_SIZE = 300;
+const ITEM_COUNT = 18;
+
+const buildItems = (count: number): MockItem[] =>
+  Array.from({ length: count }, (_, index) => ({
+    id: `msg-${index}`,
+    label: `Message ${index}`,
+    type: index === count - 1 ? 'assistant-empty' : index % 2 === 0 ? 'assistant' : 'user',
+  }));
+
+const createScrollEvent = (
+  y: number,
+  contentHeight = 5400,
+): NativeSyntheticEvent<NativeScrollEvent> =>
+  ({
+    nativeEvent: {
+      contentInset: { bottom: 0, left: 0, right: 0, top: 0 },
+      contentOffset: { x: 0, y },
+      contentSize: { height: contentHeight, width: 400 },
+      layoutMeasurement: { height: VIEWPORT_HEIGHT, width: 400 },
+      zoomScale: 1,
+    },
+  }) as unknown as NativeSyntheticEvent<NativeScrollEvent>;
+
+const createLayoutEvent = (height: number, width = 400, y = 0): LayoutChangeEvent =>
+  ({
+    nativeEvent: {
+      layout: { height, width, x: 0, y },
+    },
+  }) as LayoutChangeEvent;
+
+function findContainerOnLayout(renderer: ReactTestRenderer, id: string) {
+  const leaf = renderer.root.findByProps({ testID: `item-${id}` });
+  let node: ReactTestInstance | null = leaf.parent;
+  while (node) {
+    if (typeof node.props.onLayout === 'function') {
+      return node.props.onLayout as (event: LayoutChangeEvent) => void;
+    }
+    node = node.parent;
+  }
+  throw new Error(`Could not find LegendList container onLayout for item ${id}`);
+}
+
+function findContainersLayerHeight(renderer: ReactTestRenderer): number {
+  const scrollView = renderer.root.findByProps({ testID: 'mock-scroll-view' });
+  const animatedViews = scrollView.findAllByType(Animated.View);
+  for (const view of animatedViews) {
+    const rawStyle = view.props.style;
+    const flat = Array.isArray(rawStyle)
+      ? Object.assign({}, ...rawStyle.filter(Boolean))
+      : rawStyle;
+    const height = flat?.height;
+    if (height && typeof height === 'object' && '__getValue' in height) {
+      return (height as Animated.Value & { __getValue: () => number }).__getValue();
+    }
+    if (typeof height === 'number') {
+      return height;
+    }
+  }
+  throw new Error('Could not find ContainersLayer Animated.View height');
+}
+
+describe('LegendList prefix-sum invariant (positions monotonicity and totalSize)', () => {
+  const cleanups: (() => void)[] = [];
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    while (cleanups.length > 0) {
+      cleanups.pop()?.();
+    }
+    jest.useRealTimers();
+  });
+
+  function mountList(itemCount = ITEM_COUNT) {
+    const listRef = createRef<LegendListRef>();
+    const scrollToSpy = jest.fn();
+    let latestScrollProps: CapturedScrollProps = {};
+
+    const MockScrollView = forwardRef<ScrollView, ScrollViewProps>(
+      function MockScrollView(scrollProps, forwardedRef) {
+        useLayoutEffect(() => {
+          latestScrollProps = {
+            onLayout: scrollProps.onLayout,
+            onScroll: scrollProps.onScroll,
+            onScrollBeginDrag: scrollProps.onScrollBeginDrag,
+          };
+        });
+        useImperativeHandle(
+          forwardedRef,
+          () =>
+            ({
+              flashScrollIndicators: jest.fn(),
+              getScrollResponder: jest.fn(),
+              getScrollableNode: jest.fn(),
+              measure: (cb: (x: number, y: number, width: number, height: number) => void) => {
+                cb(0, 0, 400, VIEWPORT_HEIGHT);
+              },
+              scrollTo: scrollToSpy,
+              scrollToEnd: jest.fn(),
+            }) as unknown as ScrollView,
+          [],
+        );
+        return <View testID="mock-scroll-view">{scrollProps.children}</View>;
+      },
+    );
+
+    const items = buildItems(itemCount);
+    const props: ComponentProps<typeof LegendList<MockItem>> = {
+      data: items,
+      drawDistance: 80,
+      estimatedItemSize: ESTIMATED_ITEM_SIZE,
+      getItemType: (item) => item.type,
+      keyExtractor: (item) => item.id,
+      maintainVisibleContentPosition: { data: true },
+      recycleItems: false,
+      renderItem: ({ item }) => <Text testID={`item-${item.id}`}>{item.label}</Text>,
+      renderScrollComponent: (scrollProps) => <MockScrollView {...scrollProps} />,
+    };
+
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(<LegendList<MockItem> ref={listRef} {...props} />);
+    });
+
+    act(() => {
+      latestScrollProps.onLayout?.(createLayoutEvent(VIEWPORT_HEIGHT));
+      jest.runOnlyPendingTimers();
+    });
+    scrollToSpy.mockClear();
+
+    const scroll = (y: number, advanceMs = 0) => {
+      act(() => {
+        if (advanceMs > 0) jest.advanceTimersByTime(advanceMs);
+        latestScrollProps.onScroll?.(
+          createScrollEvent(y, listRef.current!.getState().contentLength),
+        );
+      });
+    };
+
+    const layoutItem = (id: string, height: number) => {
+      act(() => {
+        findContainerOnLayout(renderer, id)(createLayoutEvent(height));
+      });
+    };
+
+    const hasMountedItem = (id: string) =>
+      renderer.root.findAllByProps({ testID: `item-${id}` }).length > 0;
+
+    let unmounted = false;
+    const unmount = () => {
+      if (unmounted) return;
+      unmounted = true;
+      act(() => {
+        renderer.unmount();
+      });
+    };
+    cleanups.push(unmount);
+
+    return {
+      listRef,
+      scrollToSpy,
+      renderer,
+      scroll,
+      layoutItem,
+      hasMountedItem,
+      getContainersLayerHeight: () => findContainersLayerHeight(renderer),
+      unmount,
+    };
+  }
+
+  function triggerDidBreakEarlyGrowthOnMsg2(
+    harness: ReturnType<typeof mountList>,
+    options?: { keepTailMounted?: boolean },
+  ) {
+    // Scroll near the bottom so the tail container (msg-17) is mounted and measured.
+    // Shortening several bottom rows expands the container pool (just like short user/status
+    // messages in a real chat), allowing msg-17 to stay mounted while scrolling up to msg-2.
+    // Measure the initial viewport so didContainersLayout becomes true, matching real native layout.
+    for (const id of ['msg-0', 'msg-1', 'msg-2', 'msg-3', 'msg-4']) {
+      if (harness.hasMountedItem(id)) {
+        harness.layoutItem(id, ESTIMATED_ITEM_SIZE);
+      }
+    }
+    const maxBottom = ITEM_COUNT * ESTIMATED_ITEM_SIZE - VIEWPORT_HEIGHT;
+    harness.scroll(maxBottom, 50);
+    expect(harness.hasMountedItem('msg-17')).toBe(true);
+    // Measure the visible rows at the bottom so LegendList marks didContainersLayout = true
+    // (on a real device every mounted container reports layout immediately).
+    if (options?.keepTailMounted) {
+      for (const id of ['msg-14', 'msg-15', 'msg-16', 'msg-17']) {
+        if (harness.hasMountedItem(id)) {
+          harness.layoutItem(id, 60);
+        }
+      }
+      harness.scroll(harness.listRef.current!.getState().contentLength - VIEWPORT_HEIGHT, 50);
+      for (const id of ['msg-12', 'msg-13', 'msg-14', 'msg-15', 'msg-16', 'msg-17']) {
+        if (harness.hasMountedItem(id)) {
+          harness.layoutItem(id, 60);
+        }
+      }
+    } else {
+      harness.layoutItem('msg-17', 120);
+    }
+
+    // Move upward with non-zero velocity so updateItemPositions enables shouldOptimize
+    // and breaks early once currentRowTop > scrollBottomBuffered + 1000.
+    harness.scroll(900, 50);
+    harness.scroll(600, 50);
+    expect(harness.hasMountedItem('msg-2')).toBe(true);
+
+    // Grow msg-2 drastically while velocity is non-zero.
+    // On unpatched LegendList, updateItemPositions breaks early around i=14 and skips
+    // updating positions[15..17] and totalSize, while calculateItemsInView clears minIndexSizeChanged.
+    harness.layoutItem('msg-2', 4000);
+  }
+
+  function assertPositionsMonotonic(state: ReturnType<LegendListRef['getState']>) {
+    for (let i = 0; i < ITEM_COUNT - 1; i += 1) {
+      expect(state.positionAtIndex(i + 1)).toBeGreaterThan(state.positionAtIndex(i));
+    }
+  }
+
+  test('growing a tall message during upward velocity keeps positions monotonic and tail non-overlapping', () => {
+    const harness = mountList();
+    triggerDidBreakEarlyGrowthOnMsg2(harness, { keepTailMounted: true });
+
+    const stateBeforeTail = harness.listRef.current!.getState();
+    const msg2Top = stateBeforeTail.positionAtIndex(2);
+    expect(harness.hasMountedItem('msg-17')).toBe(true);
+
+    // Even BEFORE msg-17 reports onLayout, positions[] must stay strictly monotonic
+    // and keep msg-17 positioned below msg-2 (no stale overlap or broken binary search).
+    assertPositionsMonotonic(stateBeforeTail);
+    expect(stateBeforeTail.positionAtIndex(17)).toBeGreaterThanOrEqual(msg2Top + 4000);
+    expect(harness.getContainersLayerHeight()).toBeCloseTo(stateBeforeTail.contentLength, 0);
+    expect(
+      stateBeforeTail.positionAtIndex(17) +
+        (stateBeforeTail.sizeAtIndex(17) ?? ESTIMATED_ITEM_SIZE),
+    ).toBeCloseTo(stateBeforeTail.contentLength, 0);
+
+    const expectedTotal = Array.from({ length: ITEM_COUNT }, (_, i) => {
+      if (i === 2) return 4000;
+      if (i === 17) return 140;
+      return stateBeforeTail.sizeAtIndex(i) ?? ESTIMATED_ITEM_SIZE;
+    }).reduce((sum, size) => sum + size, 0);
+
+    // Path B: trigger a live tail height update (simulating streaming desktop agent tool steps).
+    harness.layoutItem('msg-17', 140);
+
+    const stateAfterTail = harness.listRef.current!.getState();
+    assertPositionsMonotonic(stateAfterTail);
+    expect(stateAfterTail.contentLength).toBeGreaterThanOrEqual(msg2Top + 4000);
+    expect(stateAfterTail.contentLength).toBeCloseTo(expectedTotal, 0);
+    expect(stateAfterTail.positionAtIndex(17) + 140).toBeCloseTo(expectedTotal, 0);
+    expect(harness.getContainersLayerHeight()).toBeCloseTo(stateAfterTail.contentLength, 0);
+  });
+
+  test('scrollToEnd after upward-velocity growth targets the true bottom on the first dispatch', async () => {
+    const harness = mountList();
+    triggerDidBreakEarlyGrowthOnMsg2(harness);
+
+    const stateBefore = harness.listRef.current!.getState();
+    assertPositionsMonotonic(stateBefore);
+    const expectedTotal = Array.from({ length: ITEM_COUNT }, (_, i) => {
+      if (i === 2) return 4000;
+      return stateBefore.sizeAtIndex(i) ?? ESTIMATED_ITEM_SIZE;
+    }).reduce((sum, size) => sum + size, 0);
+
+    harness.scrollToSpy.mockClear();
+
+    let scrollPromise!: Promise<void>;
+    act(() => {
+      scrollPromise = harness.listRef.current!.scrollToEnd({ animated: false });
+    });
+    act(() => {
+      jest.advanceTimersByTime(1000);
+    });
+    const firstScrollCall = harness.scrollToSpy.mock.calls[0]?.[0] as { y?: number } | undefined;
+    const lastScrollCall = harness.scrollToSpy.mock.calls.at(-1)?.[0] as { y?: number } | undefined;
+    // Complete the mocked scroll gesture so the imperative promise resolves cleanly.
+    if (typeof lastScrollCall?.y === 'number') {
+      harness.scroll(lastScrollCall.y, 16);
+    }
+    await act(async () => {
+      jest.advanceTimersByTime(500);
+      await scrollPromise;
+    });
+
+    const stateAfter = harness.listRef.current!.getState();
+
+    assertPositionsMonotonic(stateAfter);
+    expect(stateAfter.positionAtIndex(17) + 120).toBeCloseTo(expectedTotal, 0);
+    expect(stateAfter.contentLength).toBeCloseTo(expectedTotal, 0);
+    expect(firstScrollCall?.y).toBeGreaterThanOrEqual(expectedTotal - VIEWPORT_HEIGHT - 1);
+    expect(lastScrollCall?.y).toBeGreaterThanOrEqual(expectedTotal - VIEWPORT_HEIGHT - 1);
+  });
+
+  test('ContainersLayer animated height and positions stay synced when averageSize grows during upward scroll', () => {
+    const harness = mountList();
+
+    // Path A: measure one tall item first so averageSize diverges from estimatedItemSize (300),
+    // ensuring unmeasured items touched during updateItemPositions stay synced with both
+    // positions[] and ContainersLayer's animated height even without a mounted tail row.
+    harness.layoutItem('msg-0', 900);
+    const maxBottom = harness.listRef.current!.getState().contentLength - VIEWPORT_HEIGHT;
+    harness.scroll(maxBottom, 50);
+    harness.scroll(500, 50);
+    harness.scroll(300, 50);
+    harness.layoutItem('msg-1', 1800);
+
+    const state = harness.listRef.current!.getState();
+    assertPositionsMonotonic(state);
+    expect(harness.getContainersLayerHeight()).toBeCloseTo(state.contentLength, 0);
+    expect(
+      state.positionAtIndex(ITEM_COUNT - 1) +
+        (state.sizeAtIndex(ITEM_COUNT - 1) ?? ESTIMATED_ITEM_SIZE),
+    ).toBeCloseTo(state.contentLength, 0);
+  });
+
+  test('changing itemType between assistant-empty and assistant never poisons averageSizes negative', () => {
+    const listRef = createRef<LegendListRef>();
+    const scrollToSpy = jest.fn();
+    let latestScrollProps: CapturedScrollProps = {};
+
+    const MockScrollView = forwardRef<ScrollView, ScrollViewProps>(
+      function MockScrollView(scrollProps, forwardedRef) {
+        useLayoutEffect(() => {
+          latestScrollProps = {
+            onLayout: scrollProps.onLayout,
+            onScroll: scrollProps.onScroll,
+            onScrollBeginDrag: scrollProps.onScrollBeginDrag,
+          };
+        });
+        useImperativeHandle(
+          forwardedRef,
+          () =>
+            ({
+              flashScrollIndicators: jest.fn(),
+              getScrollResponder: jest.fn(),
+              getScrollableNode: jest.fn(),
+              measure: (cb: (x: number, y: number, width: number, height: number) => void) => {
+                cb(0, 0, 400, VIEWPORT_HEIGHT);
+              },
+              scrollTo: scrollToSpy,
+              scrollToEnd: jest.fn(),
+            }) as unknown as ScrollView,
+          [],
+        );
+        return <View testID="mock-scroll-view">{scrollProps.children}</View>;
+      },
+    );
+
+    const renderList = (data: MockItem[]) => (
+      <LegendList<MockItem>
+        ref={listRef}
+        data={data}
+        drawDistance={80}
+        estimatedItemSize={ESTIMATED_ITEM_SIZE}
+        getItemType={(item) => item.type}
+        keyExtractor={(item) => item.id}
+        maintainVisibleContentPosition={{ data: true }}
+        recycleItems={false}
+        renderItem={({ item }) => <Text testID={`item-${item.id}`}>{item.label}</Text>}
+        renderScrollComponent={(scrollProps) => <MockScrollView {...scrollProps} />}
+      />
+    );
+
+    const baseItems: MockItem[] = [
+      { id: 'pending-empty', label: 'Empty', type: 'assistant-empty' },
+      { id: 'u-4', label: 'User 4', type: 'user' },
+      { id: 'turn-4', label: 'Turn 4', type: 'assistant-empty' },
+    ];
+
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(renderList(baseItems));
+    });
+    cleanups.push(() => {
+      act(() => {
+        renderer.unmount();
+      });
+    });
+
+    act(() => {
+      latestScrollProps.onLayout?.(createLayoutEvent(VIEWPORT_HEIGHT));
+      jest.runOnlyPendingTimers();
+    });
+
+    const layoutItem = (id: string, height: number) => {
+      act(() => {
+        findContainerOnLayout(renderer, id)(createLayoutEvent(height));
+      });
+    };
+
+    // 1. Both pending-empty and turn-4 start as assistant-empty (98px).
+    layoutItem('pending-empty', 98);
+    layoutItem('u-4', 284);
+    layoutItem('turn-4', 98);
+
+    // 2. turn-4 switches to assistant and streams to 16359px.
+    act(() => {
+      renderer.update(
+        renderList([
+          baseItems[0]!,
+          baseItems[1]!,
+          { id: 'turn-4', label: 'Turn 4 streaming', type: 'assistant' },
+        ]),
+      );
+    });
+    layoutItem('turn-4', 16359);
+
+    // 3. turn-4 briefly reverts to assistant-empty (98px) during completion transition.
+    act(() => {
+      renderer.update(
+        renderList([
+          baseItems[0]!,
+          baseItems[1]!,
+          { id: 'turn-4', label: 'Turn 4 collapsed', type: 'assistant-empty' },
+        ]),
+      );
+    });
+    layoutItem('turn-4', 98);
+
+    // 4. turn-4 returns to assistant and settles at 16473px.
+    act(() => {
+      renderer.update(
+        renderList([
+          baseItems[0]!,
+          baseItems[1]!,
+          { id: 'turn-4', label: 'Turn 4 settled', type: 'assistant' },
+        ]),
+      );
+    });
+    layoutItem('turn-4', 16473);
+
+    const averagesAfterTransition = listRef.current!.getState().getAverageItemSizes();
+    expect(averagesAfterTransition['assistant-empty']?.average).toBe(98);
+    expect(averagesAfterTransition['assistant']?.average).toBe(16473);
+
+    // 5. Append unmeasured Turn 5 (user + assistant-empty).
+    act(() => {
+      renderer.update(
+        renderList([
+          baseItems[0]!,
+          baseItems[1]!,
+          { id: 'turn-4', label: 'Turn 4 settled', type: 'assistant' },
+          { id: 'u-5', label: 'User 5', type: 'user' },
+          { id: 'turn-5', label: 'Turn 5', type: 'assistant-empty' },
+        ]),
+      );
+    });
+
+    const stateAfterAppend = listRef.current!.getState();
+    const lastIndex = 4;
+    const lastPosition = stateAfterAppend.positionAtIndex(lastIndex);
+    expect(stateAfterAppend.contentLength).toBeGreaterThanOrEqual(lastPosition + 98);
+    expect(findContainersLayerHeight(renderer)).toBeCloseTo(stateAfterAppend.contentLength, 0);
+
+    scrollToSpy.mockClear();
+    act(() => {
+      void listRef.current!.scrollToEnd({ animated: false });
+    });
+    act(() => {
+      jest.advanceTimersByTime(1000);
+    });
+    const scrollTarget = (scrollToSpy.mock.calls.at(-1)?.[0] as { y?: number } | undefined)?.y;
+    expect(scrollTarget).toBeGreaterThanOrEqual(lastPosition + 98 - VIEWPORT_HEIGHT - 1);
+  });
+});
