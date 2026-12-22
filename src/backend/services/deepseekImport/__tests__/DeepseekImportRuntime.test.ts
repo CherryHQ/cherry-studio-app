@@ -373,7 +373,9 @@ test('cancelling between conversations rolls back imported rows', async () => {
 });
 
 test.each([
-  ['https://example.com/data.zip', 'invalid-link'],
+  ['http://example.com/data.zip', 'invalid-link'],
+  ['https://user:pass@example.com/data.zip', 'invalid-link'],
+  ['https://chat.deepseek.com/', 'invalid-link'],
   ['https://chat.deepseek.com/share/example', 'share-link'],
   ['https://chat.deepseek.com/a/chat/s/example', 'share-link'],
 ])('rejected links never start a download or create an agent (%s)', async (link, code) => {

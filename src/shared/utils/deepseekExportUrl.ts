@@ -1,7 +1,7 @@
 import { DeepseekImportError } from '@/shared/contracts/deepseekImport';
 
-const URL_TOKEN_RE = /https?:\/\/[^\s<>'"`]+/i;
-const TRAILING_PUNCTUATION_RE = /[.,;!?，。；！？）】》」』"'<>]+$/;
+const URL_TOKEN_RE = /https?:\/\/[^\s<>'"`（）【】《》「」『』，。；！？、]+/i;
+const TRAILING_PUNCTUATION_RE = /[.,;!?）)】》」』"'<>]+$/;
 const SIGV4_DATE_RE = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/;
 const EXPORT_QUERY_KEYS = new Set([
   'signature',

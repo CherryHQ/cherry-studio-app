@@ -116,5 +116,5 @@ The settings page shows live client-side link checking, clipboard quick-paste wh
 export link is detected, explicit start/cancel/retry actions, a linear `ProgressBar`, a circular
 `ProgressRing`, a four-step `ProgressSteps` breakdown (`link`, `download`, `read`, `import`), an
 in-place completion view linking straight to the new `DeepSeek` agent, and a collapsible three-step
-export guide (which opens automatically when a chat or share link is pasted). All 13 locales are
+export guide (which opens automatically when a chat or share link is pasted). All 14 locales are
 included.
