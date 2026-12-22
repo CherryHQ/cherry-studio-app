@@ -90,6 +90,36 @@ async function prepare(platform) {
     else
       execFileSync('unzip', ['-q', sdk, platform === 'ios' ? `${member}/*` : member, '-d', stage]);
     const output = join(stage, `nsh-embed-${platform}`);
+    if (platform === 'ios' && process.env.EAS_BUILD_PROFILE === 'development-simulator') {
+      // Give Rust its own unwind table without disabling compact unwind in the app hosting Hermes.
+      const framework = join(output, 'NativeShell.framework');
+      renameSync(join(output, artifact, 'ios-arm64-simulator', 'NativeShell.framework'), framework);
+      const binary = join(framework, 'NativeShell');
+      const archivePath = join(stage, 'NativeShell.a');
+      renameSync(binary, archivePath);
+      execFileSync(
+        'xcrun',
+        [
+          '--sdk',
+          'iphonesimulator',
+          'swiftc',
+          '-emit-library',
+          '-target',
+          'arm64-apple-ios17.0-simulator',
+          '-Xlinker',
+          '-install_name',
+          '-Xlinker',
+          '@rpath/NativeShell.framework/NativeShell',
+          '-Xlinker',
+          '-all_load',
+          archivePath,
+          '-o',
+          binary,
+        ],
+        { stdio: 'inherit' },
+      );
+      rmSync(join(output, artifact), { recursive: true });
+    }
     const bundle = join(stage, 'bundle');
     execFileSync(join(stage, executable), ['build', 'App.tsx', '--out', bundle], {
       cwd: join(__dirname, 'renderer'),
