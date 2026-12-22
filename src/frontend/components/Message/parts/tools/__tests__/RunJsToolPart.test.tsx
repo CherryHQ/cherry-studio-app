@@ -191,6 +191,46 @@ describe('RunJsToolPart', () => {
       ['chat.tool.code', 'return { total: 42 }'],
     ]);
   });
+
+  it('shows recorded child calls with subject on a failed or timed-out script', () => {
+    const renderer = render(
+      toolPart({
+        toolName: 'codemode',
+        state: 'output-error',
+        errorText: 'Script timed out: its deadline passed while it was not running.',
+        output: {
+          status: 'error',
+          error: {
+            code: 'script_timeout',
+            message: 'Script timed out: its deadline passed while it was not running.',
+            retryable: false,
+          },
+          details: {
+            calls: [
+              {
+                id: 1,
+                name: 'write_file',
+                subject: { path: 'notes/a.md' },
+                args: '{"content":"..."}',
+                status: 'ok',
+              },
+            ],
+          },
+        },
+      }),
+    );
+
+    expect(renderer.root.findByType('Tool').props.statusTone).toBe('danger');
+    expect(renderer.root.findByType('ToolProgress').props.progress.calls).toEqual([
+      {
+        id: '1',
+        name: 'write_file',
+        subject: 'notes/a.md',
+        args: '{"content":"..."}',
+        status: 'ok',
+      },
+    ]);
+  });
 });
 
 function sections(renderer: ReactTestRenderer): [string, string][] {

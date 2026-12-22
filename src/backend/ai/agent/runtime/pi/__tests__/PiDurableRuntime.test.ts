@@ -240,9 +240,9 @@ describe('durable work and retirement on Pi SQLite', () => {
         { userMessageId: 'user-2', assistantMessageId: 'assistant-2' },
       );
       const aborted = await runtime.abort(sessionId);
-      expect(aborted).toEqual({
-        withdrawn: [{ submissionId: waiting.id, requestId: 'queued-follow-up' }],
-      });
+      expect(aborted.withdrawn).toMatchObject([
+        { id: waiting.id, conversationId: expect.any(Number) },
+      ]);
       expect(await runtime.inspect()).toMatchObject({ tasks: [], submissions: [] });
     } finally {
       await runtime.close();

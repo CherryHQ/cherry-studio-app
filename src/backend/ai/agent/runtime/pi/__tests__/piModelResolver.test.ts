@@ -1062,6 +1062,16 @@ describe('Pi model resolver', () => {
     },
   );
 
+  test('no longer inherits removed gpt-5 grammar-tool compat from api.openai.com', async () => {
+    const endpoint = ENDPOINT_TYPE.OPENAI_RESPONSES;
+    mockGetProviderById.mockResolvedValue(
+      makeProvider(endpoint, 'https://api.openai.com', 'openai'),
+    );
+    mockGetModelById.mockResolvedValue(makeModel(endpoint, { apiModelId: 'gpt-5' }));
+    const resolved = await resolve(resolver);
+    expect(resolved.model.compat).not.toHaveProperty('supportsOpenAIGrammarTools');
+  });
+
   test('translates with the OpenAI OAuth account and Codex transport when no API key exists', async () => {
     const oauthModel = Object.values(OPENAI_CODEX_MODELS)[0];
     jest.spyOn(piOAuthModels, 'resolveOAuthPiModel').mockResolvedValueOnce(oauthModel);

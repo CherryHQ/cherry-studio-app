@@ -68,6 +68,8 @@ type PiDurableToolOptions = {
   tools: readonly RuntimeTool[];
   acceptsImages?: boolean;
   codemode?: Extension;
+  /** Set false when the shared runtime Registry already installs Code Mode's deadline task once. */
+  registerCodemodeTasks?: boolean;
   previousFailures?(
     api: Pick<HookApi, 'conversationId' | 'snapshot'>,
     context: Context,
@@ -646,7 +648,9 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
 
   return defineExtension({
     name: options.name,
-    ...(codemode?.tasks?.length ? { tasks: [...codemode.tasks] } : {}),
+    ...(options.registerCodemodeTasks !== false && codemode?.tasks?.length
+      ? { tasks: [...codemode.tasks] }
+      : {}),
     tools: [
       ...tools,
       ...(codemode?.tools ?? []).map((tool) => ({
@@ -1109,8 +1113,49 @@ const SUBJECT_ARG_KEYS = [
   'document_id',
 ] as const;
 const MAX_SUBJECT_VALUE_CHARS = 180;
+const MAX_SUBJECT_JSON_CHARS = 1024;
+const MAX_SUBJECT_DISPLAY_CHARS = 255;
 
-function extractPiToolSubject(args: unknown, outcome?: ToolOutcome): JsonObject {
+function truncateUtf16Safe(value: string, maxUnits: number): string {
+  if (value.length <= maxUnits) return value;
+  let end = Math.max(0, maxUnits);
+  if (end > 0) {
+    const code = value.charCodeAt(end - 1);
+    if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+  }
+  return value.slice(0, end);
+}
+
+function fitSubjectToJsonLimit(subject: JsonObject): JsonObject {
+  if (JSON.stringify(subject).length <= MAX_SUBJECT_JSON_CHARS) return subject;
+  const keys = Object.keys(subject);
+  if (keys.length > 1) {
+    const firstKey = keys[0]!;
+    const narrowed: JsonObject = { [firstKey]: subject[firstKey] };
+    if (JSON.stringify(narrowed).length <= MAX_SUBJECT_JSON_CHARS) return narrowed;
+    subject = narrowed;
+  }
+  const key = Object.keys(subject)[0];
+  if (key === undefined) return {};
+  const raw = subject[key];
+  if (typeof raw !== 'string') return {};
+  let low = 0;
+  let high = raw.length;
+  let best = '';
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    const candidate = truncateUtf16Safe(raw, mid);
+    if (JSON.stringify({ [key]: candidate }).length <= MAX_SUBJECT_JSON_CHARS) {
+      best = candidate;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+  return best ? { [key]: best } : {};
+}
+
+export function extractPiToolSubject(args: unknown, outcome?: ToolOutcome): JsonObject {
   const subject: JsonObject = {};
   if (args !== null && typeof args === 'object' && !Array.isArray(args)) {
     const record = args as Record<string, unknown>;
@@ -1120,7 +1165,7 @@ function extractPiToolSubject(args: unknown, outcome?: ToolOutcome): JsonObject 
       if (typeof value !== 'string') continue;
       const trimmed = value.trim();
       if (!trimmed) continue;
-      subject[key] = trimmed.slice(0, MAX_SUBJECT_VALUE_CHARS);
+      subject[key] = truncateUtf16Safe(trimmed, MAX_SUBJECT_VALUE_CHARS);
       if (++count >= 2) break;
     }
   }
@@ -1145,11 +1190,28 @@ function extractPiToolSubject(args: unknown, outcome?: ToolOutcome): JsonObject 
             : typeof ref?.fileEntryId === 'string' && ref.fileEntryId.trim()
               ? ref.fileEntryId.trim()
               : undefined;
-        if (label) subject.artifact = label.slice(0, MAX_SUBJECT_VALUE_CHARS);
+        if (label) subject.artifact = truncateUtf16Safe(label, MAX_SUBJECT_VALUE_CHARS);
       }
     }
   }
-  return subject;
+  return fitSubjectToJsonLimit(subject);
+}
+
+export function formatPiToolSubject(subject: unknown): string | undefined {
+  if (subject === null || typeof subject !== 'object' || Array.isArray(subject)) return undefined;
+  const record = subject as Record<string, unknown>;
+  for (const key of [...SUBJECT_ARG_KEYS, 'artifact']) {
+    const value = record[key];
+    if (typeof value === 'string' && value.trim()) {
+      return truncateUtf16Safe(value.trim(), MAX_SUBJECT_DISPLAY_CHARS);
+    }
+  }
+  for (const value of Object.values(record)) {
+    if (typeof value === 'string' && value.trim()) {
+      return truncateUtf16Safe(value.trim(), MAX_SUBJECT_DISPLAY_CHARS);
+    }
+  }
+  return undefined;
 }
 
 function toolApprovalId(api: Pick<HookApi, 'taskId'>, callId: string) {

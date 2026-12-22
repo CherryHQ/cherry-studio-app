@@ -6,6 +6,7 @@ import {
   AgentDoc,
   CompactionTask,
   createRegistry,
+  defineExtension,
   GenerationTask,
   hook,
   LiveDoc,
@@ -401,6 +402,16 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       signal?.throwIfAborted();
       if (ports.imageProcessor)
         this.registry.install(createFitImagesExtension(ports.imageProcessor));
+      // Register Code Mode's deadline task once on the shared Registry so multiple lanes do not
+      // collide on `pi.codemode.deadline`, and deleting one lane never removes it for others.
+      const codemodeTasks = this.codemodeSandbox
+        ? createCodemodeExtension({ sandbox: this.codemodeSandbox, models: false }).tasks
+        : undefined;
+      if (codemodeTasks?.length && !this.registry.snapshot().extension('cherry.codemode.tasks')) {
+        this.registry.install(
+          defineExtension({ name: 'cherry.codemode.tasks', tasks: [...codemodeTasks] }),
+        );
+      }
       this.storageDatabase = database;
       this.runtimeFailed = false;
       this.runtime = await PiDurableRuntime.open(storage, {
@@ -1287,8 +1298,10 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         ref.source === 'mcp' ? [[providerName, ref.serverId] as const] : [],
       ),
     );
+    const models = this.models;
     const extension = createPiDurableToolExtension({
       name: `cherry.capabilities:${key}`,
+      registerCodemodeTasks: false,
       acceptsImages:
         this.models.getModel(configuration.model, configuration.kind)?.input.includes('image') ??
         false,
@@ -1299,9 +1312,11 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
               models: false,
               // Every inlined declaration repeats a direct tool's schema; scripts discover signatures instead.
               inlineBudget: 0,
-              maxOutputTokens: resolvePiCodemodeMaxOutputTokens(
-                this.models.getModel(configuration.model, configuration.kind)?.contextWindow,
-              ),
+              get maxOutputTokens() {
+                return resolvePiCodemodeMaxOutputTokens(
+                  models.getModel(configuration.model, configuration.kind)?.contextWindow,
+                );
+              },
               maxStoreCharacters: PI_CODEMODE_STORE_CHARACTERS,
               writeOutput: async (name, data, api, context, storeWrites) => {
                 const signal = requireSignal(context);

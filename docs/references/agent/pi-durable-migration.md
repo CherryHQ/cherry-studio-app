@@ -552,10 +552,13 @@ budgets / `writeOutput` / payload-overflow compaction / exact-name `tool_search`
 `waitForEntryPublication` in `pi-durable`). App-side custom Code Mode parking in
 [`piDurableTools.ts`](../../../src/backend/ai/agent/runtime/pi/piDurableTools.ts) was retired in
 favor of upstream native parking and `CodemodeDeadlineTask`; `ToolRegistration.subject()` feeds
-`details.calls` and `ToolProgress`, `CodemodeToolOptions.maxOutputTokens` caps small-context
-script output, `piModelResolver.ts` forwards catalog Google `compat` flags (`thinkingConfig`,
-`requiresToolCallId`, `supportsStrictMode`), and `PiDurableRuntime.abort()` returns the
-atomically withdrawn queued inputs from `Conversation.abort()`.
+`details.calls` and `ToolProgress` (including live progress and failed/timed-out scripts),
+`CodemodeToolOptions.maxOutputTokens` dynamically sets the default script output token budget via a
+getter (explicit script `// @options` `max_output_tokens` still takes precedence),
+`CodemodeDeadlineTask` (`pi.codemode.deadline`) is installed once on the shared `Registry` at
+runtime open, `piModelResolver.ts` forwards catalog Google `compat` flags (`thinkingConfig`,
+`requiresToolCallId`, `supportsStrictMode`), and `PiDurableRuntime.abort()` returns upstream's
+`ConversationAbortResult` (`{ withdrawn }`) directly.
 
 `Tx.waitForEntryPublication()` uses Pi's conversation creation and append gates without loading a
 transcript entry. Cold history reads only load bodies for the selected turns. `SqliteStorage` accepts

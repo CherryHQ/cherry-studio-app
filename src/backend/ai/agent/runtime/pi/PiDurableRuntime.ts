@@ -15,6 +15,7 @@ import {
   type AgentChange,
   type CompactionResult,
   type Conversation,
+  type ConversationAbortResult,
   type ConversationDocToken,
   type ConversationId,
   type ContextEdit,
@@ -1277,7 +1278,7 @@ export class PiDurableRuntime {
   async abort(
     sessionId: string,
     context: Context = BACKGROUND_CONTEXT,
-  ): Promise<{ withdrawn: readonly { submissionId: SubmissionId; requestId?: string }[] }> {
+  ): Promise<ConversationAbortResult> {
     const conversation = await this.requireSession(sessionId, context);
     // Explicit deletion and retirement also withdraw inputs persisted with the old keep flag.
     await conversation.commit(async (tx) => {
@@ -1285,23 +1286,9 @@ export class PiDurableRuntime {
       for (const item of inbox.items)
         if (item.mode !== 'write' && item.onAbort) delete item.onAbort;
     }, context);
-    const { withdrawn } = await conversation.abort(context, { background: true });
-    const resolved =
-      withdrawn.length > 0
-        ? await conversation.commit(async (tx) => {
-            const items: { submissionId: SubmissionId; requestId?: string }[] = [];
-            for (const item of withdrawn) {
-              const record = await tx.submission(item.id);
-              items.push({
-                submissionId: item.id,
-                ...(record?.requestId !== undefined ? { requestId: record.requestId } : {}),
-              });
-            }
-            return items;
-          }, context)
-        : [];
+    const result = await conversation.abort(context, { background: true });
     await this.reconcileStrandedWork(conversation.id, context);
-    return { withdrawn: resolved };
+    return result;
   }
 
   async compactContext(sessionId: string, signal: AbortSignal) {

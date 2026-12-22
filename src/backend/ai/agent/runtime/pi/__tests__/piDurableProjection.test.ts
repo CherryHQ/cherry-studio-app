@@ -2717,3 +2717,71 @@ describe('web policy persistence', () => {
       expect(() => PiConfigurationSchema.parse({ ...configuration, webTools })).toThrow();
   });
 });
+
+test('preserves call details and subject on a failed codemode tool result', () => {
+  const callMessage: AssistantMessage = {
+    ...call('', 2_000),
+    content: [
+      {
+        type: 'toolCall',
+        id: 'call-codemode-fail',
+        name: 'codemode',
+        arguments: { code: 'return 1;' },
+      },
+    ],
+  };
+  const failedCalls = [
+    { id: 1, name: 'write_file', subject: { path: 'notes/a.md' }, args: '{}', status: 'ok' },
+  ];
+  const entries = [
+    {
+      id: 2,
+      conversationId: 1,
+      kind: 'pi.assistant',
+      model: [callMessage],
+    } as unknown as EntryRecord,
+    {
+      id: 3,
+      conversationId: 1,
+      kind: ToolResultEntry.kind,
+      data: { diagnostics: [] },
+      model: [
+        {
+          role: 'toolResult',
+          toolCallId: 'call-codemode-fail',
+          toolName: 'codemode',
+          isError: true,
+          content: [{ type: 'text', text: 'Script timed out' }],
+          details: {
+            kind: 'cherry.tool-result',
+            ref: { source: 'builtin', capabilityId: 'run_js' },
+            providerName: 'codemode',
+            displayName: 'JavaScript',
+            output: {
+              value: { output: 'Script timed out', details: { calls: failedCalls } },
+              artifacts: [],
+            },
+          },
+        },
+      ],
+    } as unknown as EntryRecord,
+  ];
+  const projected = projectPiTurn({
+    lane: { sessionId: 'session', slot: 0 },
+    metadata,
+    active: false,
+    record: { id: 1, type: 'input', status: 'done', entry: 1, answer: 3 } as SubmissionRecord,
+    entries,
+  });
+  expect(projected.parts[0]).toMatchObject({
+    type: 'tool',
+    state: 'error',
+    output: {
+      value: {
+        status: 'error',
+        details: { calls: failedCalls },
+      },
+      artifacts: [],
+    },
+  });
+});

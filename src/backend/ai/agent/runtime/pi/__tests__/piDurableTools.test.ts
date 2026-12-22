@@ -47,7 +47,7 @@ import { PI_CODEMODE_STORE_CHARACTERS, retainPiCodemodeOutput } from '../piCodem
 import { PiCodemodeMcpResultEntry } from '../piCodemodeResults';
 import { PI_CODEMODE_VM_SOURCE } from '../piCodemodeSandbox';
 import { piToolBlueprint, projectPiTurn } from '../piDurableProjection';
-import { createPiDurableToolExtension } from '../piDurableTools';
+import { createPiDurableToolExtension, extractPiToolSubject } from '../piDurableTools';
 import {
   PiCodemodeDeadlineDoc,
   PiPendingApprovalsDoc,
@@ -5149,6 +5149,59 @@ test('preserves nested call subjects for large arguments and outcome artifacts',
         }),
       ]),
     );
+  } finally {
+    await harness.close(BACKGROUND_CONTEXT);
+    await sandbox.close();
+  }
+});
+
+test('extractPiToolSubject enforces the 1024-char JSON limit and avoids splitting surrogate pairs', () => {
+  const controlSubject = extractPiToolSubject({ path: '\u0001'.repeat(200), title: 'second' });
+  expect(JSON.stringify(controlSubject).length).toBeLessThanOrEqual(1024);
+  expect(controlSubject).toHaveProperty('path');
+  const emojiPath = `${'a'.repeat(179)}😀tail`;
+  const emojiSubject = extractPiToolSubject({ path: emojiPath });
+  expect(emojiSubject.path).toBe('a'.repeat(179));
+});
+
+test('evaluates CodemodeToolOptions.maxOutputTokens getter per script start', async () => {
+  const sandbox = createTestSandbox();
+  let currentBudget = 200;
+  const extension = createCodemodeExtension({
+    sandbox,
+    models: false,
+    get maxOutputTokens() {
+      return currentBudget;
+    },
+  });
+  const harness = await open(new MemoryStorage(), extension);
+  try {
+    const conversation = await harness.createConversation(
+      { ownership: { kind: 'ownerless' }, agent: { extensions: [extension] } },
+      BACKGROUND_CONTEXT,
+    );
+    await harness.waitForTask(
+      await toolTask(conversation, 'codemode', { code: `return 'x'.repeat(2000);` }, 'call-1'),
+      BACKGROUND_CONTEXT,
+    );
+    const first = (await conversation.context(BACKGROUND_CONTEXT)).messages.at(-1);
+    const firstText =
+      first?.role === 'toolResult'
+        ? first.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n')
+        : '';
+    expect(firstText).toContain('truncated');
+
+    currentBudget = 10_000;
+    await harness.waitForTask(
+      await toolTask(conversation, 'codemode', { code: `return 'y'.repeat(2000);` }, 'call-2'),
+      BACKGROUND_CONTEXT,
+    );
+    const second = (await conversation.context(BACKGROUND_CONTEXT)).messages.at(-1);
+    const secondText =
+      second?.role === 'toolResult'
+        ? second.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n')
+        : '';
+    expect(secondText).toContain('y'.repeat(2000));
   } finally {
     await harness.close(BACKGROUND_CONTEXT);
     await sandbox.close();
