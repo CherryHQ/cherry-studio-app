@@ -1,7 +1,7 @@
 import type { AgentToolInputPreview } from '@/shared/contracts/agent';
 import { filenameExtension } from '@/shared/data/types/file';
 
-import { getToolName, isRecord, type ToolMessagePart } from './toolPartState';
+import { getBuiltInToolLookupName, isRecord, type ToolMessagePart } from './toolPartState';
 
 /** Older transcripts have a status but no saved effect. */
 export function fileSaveStatusKey(status: 'created' | 'edited', effect: unknown) {
@@ -39,7 +39,7 @@ function formatDecimal(value: number): string {
 }
 
 export function getFileToolContent(part: ToolMessagePart, live?: AgentToolInputPreview) {
-  const toolName = getToolName(part);
+  const toolName = getBuiltInToolLookupName(part);
   if (toolName !== 'write_file' && toolName !== 'edit_file') return undefined;
   const input = isRecord(part.input) ? part.input : undefined;
   const output =

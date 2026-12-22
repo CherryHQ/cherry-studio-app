@@ -2,6 +2,8 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { CherryMessagePart } from '@/shared/data/types/message';
 
+import { toAgentMessageDisplayParts } from '../../../agentParts';
+import { partitionMessageParts } from '../../partitionMessageParts';
 import { ToolPartRenderer } from '../ToolPartRenderer';
 import type { ToolMessagePart } from '../toolPartState';
 
@@ -25,10 +27,7 @@ jest.mock('../ReadFileToolPart', () => ({
   ...mockCreateToolPart('ReadFileToolPart'),
   isReadFileToolPart: (part: ToolMessagePart) => mockGetToolName(part) === 'read_file',
 }));
-jest.mock('../RunJsToolPart', () => ({
-  ...mockCreateToolPart('RunJsToolPart'),
-  isRunJsToolPart: (part: ToolMessagePart) => mockGetToolName(part) === 'run_js',
-}));
+jest.mock('../RunJsToolPart', () => mockCreateToolPart('RunJsToolPart'));
 jest.mock('../SubagentToolPart', () => mockCreateToolPart('SubagentToolPart'));
 jest.mock('../SkillToolPart', () => mockCreateToolPart('SkillToolPart'));
 jest.mock('../SshToolPart', () => mockCreateToolPart('SshToolPart'));
@@ -95,6 +94,68 @@ describe('ToolPartRenderer', () => {
 
     expect(renderer?.root.findByType('DesktopTaskPipPart').props.part).toBe(part);
   });
+
+  it.each([
+    {
+      capabilityId: 'desktop_dispatch_task',
+      toolName: 'desktop_dispatch_alias',
+      state: 'output-available' as const,
+      expectedPlacement: 'dispatches' as const,
+      expectedType: 'DesktopTaskPipPart',
+    },
+    {
+      capabilityId: 'generate_image',
+      toolName: 'generate_image_alias',
+      state: 'input-available' as const,
+      expectedPlacement: 'body' as const,
+      expectedType: 'PendingImagePart',
+    },
+    {
+      capabilityId: 'agent_update',
+      toolName: 'agent_update_alias',
+      state: 'output-available' as const,
+      expectedPlacement: 'body' as const,
+      expectedType: 'AgentManagementToolPart',
+    },
+    {
+      capabilityId: 'run_office_script',
+      toolName: 'run_office_script_alias',
+      state: 'output-available' as const,
+      expectedPlacement: 'process' as const,
+      expectedType: 'RunJsToolPart',
+    },
+  ] as const)(
+    'routes projected and partitioned aliased built-in $capabilityId to $expectedPlacement/$expectedType',
+    ({ capabilityId, toolName, state, expectedPlacement, expectedType }) => {
+      const displayParts =
+        toAgentMessageDisplayParts([
+          {
+            id: 'tool-1',
+            type: 'dynamic-tool',
+            toolCallId: 'call-1',
+            toolName,
+            toolRef: { source: 'builtin', capabilityId },
+            title: toolName,
+            input: capabilityId === 'generate_image' ? { aspectRatio: '16:9', prompt: 'Cat' } : {},
+            state,
+            ...(state === 'output-available' ? { output: { value: {}, artifacts: [] } } : {}),
+          },
+        ]).parts ?? [];
+      const partition = partitionMessageParts(displayParts);
+      const projected = partition[expectedPlacement][0]?.part as ToolMessagePart;
+      expect(projected).toBeDefined();
+      expect(projected.toolRef).toEqual({ source: 'builtin', capabilityId });
+      let renderer: ReactTestRenderer | undefined;
+      act(() => {
+        renderer = create(<ToolPartRenderer part={projected} />);
+      });
+      if (expectedType === 'PendingImagePart') {
+        expect(renderer?.root.findByType('PendingImagePart').props.aspectRatio).toBeCloseTo(16 / 9);
+      } else {
+        expect(renderer?.root.findByType(expectedType).props.part).toBe(projected);
+      }
+    },
+  );
 
   it('holds a running image generation at the requested shape', () => {
     const part = {

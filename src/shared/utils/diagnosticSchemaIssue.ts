@@ -1,3 +1,5 @@
+import { TEXT_REFERENCE_FIELD_NAMES } from '@/shared/contracts/agent/textReferences';
+
 const OPAQUE_CONTAINERS = new Set([
   'input',
   'output',
@@ -127,10 +129,7 @@ const ALLOWED_SCHEMA_SEGMENTS = new Set([
   'author',
   'hasText',
   'truncated',
-  'pluginReferences',
-  'skillReferences',
-  'selectionReferences',
-  'sshReferences',
+  ...TEXT_REFERENCE_FIELD_NAMES,
   'skillSelections',
   'skillAction',
 ]);

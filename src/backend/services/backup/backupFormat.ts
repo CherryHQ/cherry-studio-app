@@ -1,6 +1,24 @@
 import * as z from 'zod';
 
+import {
+  BACKUP_FLAT_RESOURCE_DIRECTORIES,
+  DURABLE_STORAGE_RESOURCES,
+} from '@/backend/data/storage/storageResources';
 import { BackupError } from '@/shared/contracts/backup';
+
+const FLAT_RESOURCE_PREFIX_PATTERN = Object.keys(BACKUP_FLAT_RESOURCE_DIRECTORIES)
+  .map((prefix) => prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  .join('|');
+const SKILLS_PREFIX_PATTERN = DURABLE_STORAGE_RESOURCES.skills.backup.prefix.replace(
+  /[.*+?^${}()|[\]\\]/g,
+  '\\$&',
+);
+const SKILL_PATH_PATTERN = new RegExp(
+  `^${SKILLS_PREFIX_PATTERN}\\/[a-z0-9]+(?:-[a-z0-9]+)*\\/[0-9a-f]{64}\\/(?:[^/\\\\\\x00-\\x1f]+\\/)*[^/\\\\\\x00-\\x1f]+$`,
+);
+const FLAT_RESOURCE_PATH_PATTERN = new RegExp(
+  `^(?:${FLAT_RESOURCE_PREFIX_PATTERN})\\/[^/\\\\\\x00-\\x1f]+$`,
+);
 
 export const BACKUP_LIMITS = {
   archiveBytes: 1024 * 1024 * 1024,
@@ -42,10 +60,8 @@ export function assertBackupPath(path: string): void {
     path === 'manifest.json' ||
     path === 'database/cherry.db' ||
     path === 'ssh/profiles.json' ||
-    /^skills\/[a-z0-9]+(?:-[a-z0-9]+)*\/[0-9a-f]{64}\/(?:[^/\\\x00-\x1f]+\/)*[^/\\\x00-\x1f]+$/.test(
-      path,
-    ) ||
-    /^(?:files|avatars\/(?:user|agents|providers))\/[^/\\\x00-\x1f]+$/.test(path);
+    SKILL_PATH_PATTERN.test(path) ||
+    FLAT_RESOURCE_PATH_PATTERN.test(path);
   if (
     !allowed ||
     path.split('/').some((part) => part === '.') ||

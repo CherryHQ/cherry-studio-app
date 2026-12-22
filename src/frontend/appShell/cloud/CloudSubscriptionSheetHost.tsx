@@ -69,6 +69,8 @@ import { CloudStoreBillingBridge } from './CloudStoreBillingBridge';
 import { publishSubscriptionPage } from './CloudSubscriptionRoute';
 import { type CloudPlanSummary, selectCloudSubscriptionSummary } from './cloudSubscriptionSummary';
 import { isNativeStoreBillingAvailable } from './storeBillingClient';
+import type { SubscriptionH5StorePrice } from './subscriptionH5Bridge';
+import { resolveSubscriptionH5Url } from './subscriptionH5Config';
 import type { SubscriptionSheetActionProps } from './SubscriptionSheet';
 import {
   clearSubscriptionLoginReturn,
@@ -1264,17 +1266,39 @@ function CloudSubscriptionSheetContent({
 
   const publishPage = useEffectEvent(() => {
     const { request } = sheet;
-    publishSubscriptionPage(
-      sheet.open && canPresent && request && pathname === '/subscription'
-        ? {
-            actionProps: resolveActions(summary.isSubscribed ? summary.activePlan : selectedPlan),
-            onSelectPlan: (id) => setSelectedPlanState({ request, id }),
-            request,
-            selectedPlanId: selectedPlan?.id,
-            summary,
-          }
-        : undefined,
-    );
+    if (!(sheet.open && canPresent && request && pathname === '/subscription')) {
+      publishSubscriptionPage(undefined);
+      return;
+    }
+    const h5Url = resolveSubscriptionH5Url({
+      serverUrl: summary.subscriptionPageUrl,
+      isSubscribed: summary.isSubscribed,
+      trustedOrigin: cloudState.apiOrigin,
+      devOverrideUrl: __DEV__ ? process.env.EXPO_PUBLIC_SUBSCRIPTION_H5_URL : undefined,
+    });
+    const storePriceByPlanId: Record<string, SubscriptionH5StorePrice> | undefined =
+      h5Url && storeProducts
+        ? Object.fromEntries(
+            Object.entries(storeProducts.byPlanId).map(([planId, product]) => [
+              planId,
+              {
+                priceLabel: formatStoreBillingPeriod(product.billingPeriod, product.displayPrice, t)
+                  .combinedLabel,
+                ...(product.description ? { description: product.description } : {}),
+              },
+            ]),
+          )
+        : undefined;
+    publishSubscriptionPage({
+      actionProps: resolveActions(summary.isSubscribed ? summary.activePlan : selectedPlan),
+      ...(h5Url ? { h5Url } : {}),
+      isSignedIn,
+      onSelectPlan: (id) => setSelectedPlanState({ request, id }),
+      request,
+      selectedPlanId: selectedPlan?.id,
+      ...(storePriceByPlanId ? { storePriceByPlanId } : {}),
+      summary,
+    });
   });
   useLayoutEffect(() => {
     publishPage();

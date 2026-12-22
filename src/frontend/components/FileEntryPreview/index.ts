@@ -10,5 +10,7 @@ export { useResolvedFile } from './hooks/useResolvedFile';
 export {
   canPreviewDocument,
   fileEntryPreviewKind,
+  resolveFilePresentation,
   type FileEntryKind,
+  type FileEntryPresentation,
 } from './utils/fileEntryPresentation';

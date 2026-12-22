@@ -52,7 +52,6 @@ test.each<[number, string, string]>([
 test.each([
   ['cherry-office', '演示文稿'],
   ['cherry-html', 'HTML'],
-  ['cherry-avatar', '动态头像'],
 ])('localizes app-owned %s without relabeling user skills', (name, label) => {
   const skill = { name, description: 'Custom instructions' };
   const t = i18n.getFixedT('zh-CN');
@@ -68,12 +67,7 @@ test('matches only the current localized built-in descriptions for library queri
   expect(matchingBuiltInSkills(' 演示文稿 ', zh)).toEqual(['cherry-office']);
   expect(matchingBuiltInSkills('演示文稿', en)).toEqual([]);
   expect(matchingBuiltInSkills('网页文件', zh)).toEqual(['cherry-html']);
-  expect(matchingBuiltInSkills('动态头像', zh)).toEqual(['cherry-avatar']);
-  expect(matchingBuiltInSkills('官方内置', zh).sort()).toEqual([
-    'cherry-avatar',
-    'cherry-html',
-    'cherry-office',
-  ]);
+  expect(matchingBuiltInSkills('官方内置', zh).sort()).toEqual(['cherry-html', 'cherry-office']);
   expect(matchingBuiltInSkills('eXcEl', en)).toEqual(['cherry-office']);
   expect(matchingBuiltInSkills('   ', zh)).toEqual([]);
 });

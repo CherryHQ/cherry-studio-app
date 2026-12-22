@@ -178,6 +178,16 @@ ordering, cancellation, rearming, pressed feedback, and accessibility activation
 acceptance still owns native arbitration. `gestureHandlerPressablePatch.test.ts` and
 `patchReapplication.test.ts` guard installation and both published entry paths.
 
+### Worklets Bundle Mode Patch
+
+`patches/react-native-worklets@0.13.0.patch` makes the Babel plugin write each generated module
+to a unique temporary file in the same directory, then rename it into place. Identical worklets
+share a filename. When both Gesture Handler entry points emit the same function, a direct rewrite
+can leave Metro reading an empty module and the app calling a missing export at startup.
+
+Remove the patch when the Expo-compatible plugin no longer exposes partial modules to Metro.
+`workletPublication.test.ts` reads the published module during a duplicate write.
+
 ### LegendList User-Drag Scroll Cancellation Patch
 
 `patches/@legendapp__list@3.3.3.patch` cancels queued (`pendingScrollToEnd` / `runWhenReady`) and

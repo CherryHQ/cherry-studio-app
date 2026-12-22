@@ -8,7 +8,6 @@ and license.
 | --- | --- | --- |
 | Cherry Office | [SKILL.md](skills/cherry-office/SKILL.md) | Editable presentations, documents and spreadsheets |
 | Cherry HTML | [SKILL.md](skills/cherry-html/SKILL.md) | Explicit requests for standalone HTML files |
-| Cherry Avatar | [SKILL.md](skills/cherry-avatar/SKILL.md) | Custom transparent animated Agent avatars |
 
 ## Public entries
 

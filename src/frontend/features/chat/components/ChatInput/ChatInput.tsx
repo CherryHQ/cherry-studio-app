@@ -83,13 +83,11 @@ import { useChatInputSessionModelSelection } from './hooks/useChatInputSessionMo
 import { useChatSelectionHandoff } from './hooks/useChatSelectionHandoff';
 import { useSshTargetRestore } from './hooks/useSshTargetRestore';
 import { toAgentInputParts } from './utils/agentInputParts';
+import { finalizeComposerMentions, parseComposerPreSshMentions } from './utils/composerMentions';
 import { deriveContextUsage, resolveContextInputBudget } from './utils/contextUsage';
 import { buildEditUserMessageInput } from './utils/editSubmission';
-import { readPluginMentions } from './utils/pluginMentions';
-import { readSelectionMentions } from './utils/selectionMentions';
 import { getSendErrorLabelKey, ParallelSshSendError } from './utils/sendErrorLabel';
-import { readLastSkillAction, readSkillMentions, removeSkillMentions } from './utils/skillMentions';
-import { readSshMentions } from './utils/sshMentions';
+import { readLastSkillAction, removeSkillMentions } from './utils/skillMentions';
 
 type ChatInputProps = {
   agentId?: string;
@@ -620,19 +618,8 @@ const TextChatInput = memo(function TextChatInput({
         );
       const attempt = quoteActions?.capture(text);
       try {
-        const plugins =
-          mode === 'standard' ? readPluginMentions(text) : { pluginReferences: [], text };
-        // Skill parsing adjusts plugin offsets after removing the remaining link syntax.
-        const {
-          skills,
-          skillAction,
-          skillReferences,
-          pluginReferences,
-          text: prompt,
-        } = mode === 'standard'
-          ? readSkillMentions(plugins.text, plugins.pluginReferences)
-          : { skills: [], skillAction: undefined, skillReferences: [], pluginReferences: [], text };
-        const sshMentions = readSshMentions(prompt);
+        const preSsh = parseComposerPreSshMentions(text, mode);
+        const { skills, skillAction, sshMentions } = preSsh;
         if (isParallel && sshMentions.references.length > 0)
           throw new ParallelSshSendError('SSH requires a single reply model.');
         const sshPreparation = prepareSshTarget(sshMentions.references);
@@ -648,30 +635,11 @@ const TextChatInput = memo(function TextChatInput({
           )
         )
           throw new SshError('changed');
-        // Selection chips come from Office previews in any mode; their parsing shifts earlier offsets.
-        const selections = readSelectionMentions(sshMentions.text);
-        const quoted = readQuoteMentions(selections.text, attempt?.fields.quotes);
-        const shifted = <T extends { offset: number }>(references: T[]) =>
-          references.map((reference) => ({
-            ...reference,
-            offset: quoted.shift(selections.shift(sshMentions.shift(reference.offset))),
-          }));
+        const finalized = finalizeComposerMentions(preSsh, attempt?.fields.quotes);
         const parts = attachMessageQuote(
-          toAgentInputParts(
-            { attachments, text: quoted.text },
-            shifted(pluginReferences),
-            shifted(skillReferences),
-            selections.selectionReferences.map((reference) => ({
-              ...reference,
-              offset: quoted.shift(reference.offset),
-            })),
-            sshMentions.sshReferences.map((reference) => ({
-              ...reference,
-              offset: quoted.shift(selections.shift(reference.offset)),
-            })),
-          ),
-          quoted.quotes.length
-            ? { quotes: quoted.quotes, quoteAuthor: attempt?.fields.quoteAuthor }
+          toAgentInputParts({ attachments, text: finalized.text }, finalized.references),
+          finalized.quotes.length
+            ? { quotes: finalized.quotes, quoteAuthor: attempt?.fields.quoteAuthor }
             : {},
         );
         const appContexts = mode === 'standard' ? (mcpApps?.snapshot() ?? []) : [];

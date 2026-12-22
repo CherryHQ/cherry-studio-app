@@ -57,10 +57,6 @@ export const SetAgentAvatarSchema = z.union([
     color: CherryIpColorIdSchema.optional(),
   }),
   z.strictObject({
-    /** Local `.cavatar` motion avatar archive URI; the workflow validates and stores it. */
-    motionSourceUri: z.string().min(1),
-  }),
-  z.strictObject({
     /** Single emoji entered by the user. */
     emoji: AgentEmojiAvatarSchema,
   }),

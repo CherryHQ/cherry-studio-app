@@ -26,12 +26,10 @@ export { Avatar } from './avatar';
 export {
   AvatarMirror,
   AvatarNamePill,
-  MotionAvatar,
   type AvatarMirrorContentKind,
   type AvatarMirrorProps,
   type AvatarNamePillProps,
   type AvatarNamePillStackProps,
-  type MotionAvatarProps,
 } from './avatar';
 export type {
   AvatarBadgePlacement,

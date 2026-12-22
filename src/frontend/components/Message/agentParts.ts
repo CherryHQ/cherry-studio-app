@@ -2,7 +2,9 @@ import { readToolResult, unwrapToolOutput } from '@/frontend/utils/agentToolOutp
 import {
   type AgentErrorView,
   type AgentMessagePart,
+  collectTextReferences,
   type DeferredToolOutput,
+  hasTextReferences,
   isDeferredToolOutput,
 } from '@/shared/contracts/agent';
 import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@/shared/data/types/builtInToolNames';
@@ -49,7 +51,9 @@ function toToolPart(
 ): CherryMessagePart {
   const metadata = deferred ?? result;
   const base = {
-    ...(part.toolRef.source === 'meta' ? { toolRef: part.toolRef } : {}),
+    ...(part.toolRef.source === 'meta' || part.toolRef.source === 'builtin'
+      ? { toolRef: part.toolRef }
+      : {}),
     ...(part.toolRef.source === 'builtin'
       ? { toolMetadata: { cherry: { tool: { type: 'builtin' as const } } } }
       : {}),
@@ -145,10 +149,7 @@ function toDisplayPart(
     case 'data-scheduled-run-report':
       return part;
     case 'text':
-      return part.pluginReferences?.length ||
-        part.skillReferences?.length ||
-        part.selectionReferences?.length ||
-        part.sshReferences?.length ||
+      return hasTextReferences(part) ||
         part.skillSelections?.length ||
         part.skillAction ||
         part.quotes
@@ -157,10 +158,7 @@ function toDisplayPart(
             {
               ...(part.quotes ? { quotes: part.quotes, quoteAuthor: part.quoteAuthor } : {}),
               references: [
-                ...(part.pluginReferences ?? []),
-                ...(part.skillReferences ?? []),
-                ...(part.selectionReferences ?? []),
-                ...(part.sshReferences ?? []),
+                ...collectTextReferences(part),
                 ...(part.skillAction ? [{ type: 'skill-action', action: part.skillAction }] : []),
                 ...(part.skillSelections ?? []).map((activation) => ({
                   type: 'skill',

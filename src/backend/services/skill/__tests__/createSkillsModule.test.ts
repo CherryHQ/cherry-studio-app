@@ -612,7 +612,6 @@ describe('createSkillsModule', () => {
   it.each([
     ['cherry-office', 'cherry-html'],
     ['cherry-html', 'cherry-office'],
-    ['cherry-avatar', 'cherry-office'],
   ])('keeps a personal %s and still installs %s', async (name, other) => {
     const fakes = createFakes();
     const module = createModule(fakes, []);
@@ -622,29 +621,20 @@ describe('createSkillsModule', () => {
       instructions: 'Keep my instructions.',
     });
     await module.reconcileStorage();
-    expect(fakes.rows.size).toBe(3);
+    expect(fakes.rows.size).toBe(2);
     expect(fakes.rows.get(saved.id)).toEqual(saved);
     expect(await module.instructionReader.read(saved)).toBe('Keep my instructions.');
     expect(fakes.rows.get(other)).toMatchObject({ source: 'builtin' });
     expect(fakes.bound).toEqual([]);
   });
 
-  it('installs all app Skills offline, without bindings, and restores missing packages', async () => {
+  it('installs both app Skills offline, without bindings, and restores missing packages', async () => {
     const fakes = createFakes();
     const module = createModule(fakes, []);
     await module.reconcileStorage();
-    expect(fakes.published).toHaveLength(3);
+    expect(fakes.published).toHaveLength(2);
     const skill = fakes.rows.get('cherry-office')!;
     const html = fakes.rows.get('cherry-html')!;
-    const avatar = fakes.rows.get('cherry-avatar')!;
-    expect(avatar).toMatchObject({
-      name: 'cherry-avatar',
-      source: 'builtin',
-      author: 'Cherry Studio',
-      sourceUrl: null,
-      invocation: { modelInvocable: true, userInvocable: true },
-    });
-    expect(await module.instructionReader.read(avatar)).toContain('avatar_pack');
     expect(html).toMatchObject({
       name: 'cherry-html',
       source: 'builtin',

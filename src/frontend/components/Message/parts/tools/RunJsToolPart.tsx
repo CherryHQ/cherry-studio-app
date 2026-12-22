@@ -16,8 +16,6 @@ import {
 } from './toolPartState';
 import { ToolProgress } from './ToolProgress';
 
-/** The stored tool of clients before Code Mode. */
-const RUN_JS_TOOL_NAME = 'run_js';
 /** Pi's Code Mode, which executes the JavaScript capability and may call the Agent's tools. */
 const CODE_MODE_TOOL_NAME = 'codemode';
 
@@ -60,6 +58,8 @@ export function RunJsToolPart(detailProps: ToolPartDetailProps) {
 }
 
 function getRunStatus(part: ToolMessagePart) {
+  // capabilityId (`run_js`) selects RunJsToolPart, while runtime toolName (`codemode`)
+  // selects the Code Mode result envelope protocol.
   if (getToolName(part) === CODE_MODE_TOOL_NAME) {
     if (part.state === 'output-error')
       return part.errorText && readCherryMeta(part)?.settledByApp !== true ? 'error' : null;
@@ -114,11 +114,6 @@ function RunJsToolContent({ part }: { part: ToolMessagePart }) {
       ) : null}
     </>
   );
-}
-
-export function isRunJsToolPart(part: ToolMessagePart) {
-  const name = getToolName(part);
-  return name === RUN_JS_TOOL_NAME || name === CODE_MODE_TOOL_NAME || name === 'run_office_script';
 }
 
 type Run = { logs: string; calls?: AgentToolProgress['calls'] } & (
