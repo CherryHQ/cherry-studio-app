@@ -117,6 +117,24 @@ describe('Composer.Editor', () => {
     expect(editorHeight()).toBe(32);
   });
 
+  it('preserves pixel-grid-aligned fractional layout heights and ignores non-finite values', () => {
+    const measure = (height: number) => {
+      const field = renderer.root.findAllByType(View).find((view) => view.props.onLayout);
+      act(() => field!.props.onLayout({ nativeEvent: { layout: { height } } }));
+    };
+    const fractionalHeight = 48.29090881347656; // 166 px at dpr 3.4375
+    measure(fractionalHeight);
+    expect(editorHeight()).toBe(fractionalHeight);
+    measure(Number.NaN);
+    expect(editorHeight()).toBe(fractionalHeight);
+    measure(Number.POSITIVE_INFINITY);
+    expect(editorHeight()).toBe(fractionalHeight);
+    measure(20);
+    expect(editorHeight()).toBe(32);
+    measure(200);
+    expect(editorHeight()).toBe(132);
+  });
+
   it('holds static expanded layout and applies GPU translateY offsets throughout presentation', () => {
     const cell = <T,>(initial: T) => {
       let current = initial;
