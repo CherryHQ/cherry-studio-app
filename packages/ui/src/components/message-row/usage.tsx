@@ -116,7 +116,7 @@ export function MessageUsage({
       {candidates.length > 0 ? (
         <View
           accessibilityElementsHidden
-          className="absolute start-0 top-0 h-0 w-0 overflow-hidden opacity-0"
+          className="absolute inset-0 overflow-hidden opacity-0"
           collapsable={false}
           importantForAccessibility="no-hide-descendants"
           pointerEvents="none"

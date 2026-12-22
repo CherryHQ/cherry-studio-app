@@ -155,6 +155,15 @@ describe('MessageFooter and MessageFooter.Usage', () => {
           node.props.className.includes('items-end'),
       );
     expect(usageSlot).toBeTruthy();
+    // Fabric can skip layer updates for a recycled zero-size clipping view.
+    const measurement = renderer!.root
+      .findAllByType(View)
+      .find((node) => node.props.accessibilityElementsHidden);
+    expect(measurement?.props).toMatchObject({
+      pointerEvents: 'none',
+      importantForAccessibility: 'no-hide-descendants',
+      className: expect.stringContaining('absolute inset-0'),
+    });
   });
 
   test('steps down semantically as available width narrows and upgrades when width widens', () => {
