@@ -106,8 +106,9 @@ export function ChatTranscript({
   const [failedWindow, setFailedWindow] = useState<string>();
   if (failedWindow && failedWindow !== readerKey) setFailedWindow(undefined);
   const usingNsh = Boolean(readerKey && !failedWindow);
+  const renderGateKey = usingNsh ? `nsh:${list.dataKey}` : list.dataKey;
   const { isCoverVisible, markListLoaded } = useMessageListInitialRenderGate({
-    renderGateKey: usingNsh ? `nsh:${list.dataKey}` : list.dataKey,
+    renderGateKey,
     requiresInitialHistoryLayout: usingNsh || requiresInitialLayout,
   });
   const handleReady = () => {
@@ -144,7 +145,7 @@ export function ChatTranscript({
     >
       {usingNsh && readerKey && nsh ? (
         <ChatNshTranscript
-          key={readerKey}
+          key={renderGateKey}
           dataKey={readerKey}
           {...nsh}
           ref={nshRef}

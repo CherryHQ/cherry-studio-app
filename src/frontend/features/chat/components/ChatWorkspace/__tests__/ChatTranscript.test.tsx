@@ -245,6 +245,22 @@ describe('ChatTranscript', () => {
     expectStandard();
   });
 
+  test('the native reader and artifacts drawer have distinct keys for the same session', () => {
+    const errors = jest.spyOn(console, 'error');
+    try {
+      act(() => {
+        renderer = create(enabledTranscript({ dataKey: 's1', artifactsSessionId: 's1' }));
+      });
+      expect(reader().rows[0].id).toBe('u1');
+      expect(renderer!.root.findByProps({ testID: 'artifacts-drawer' })).toBeDefined();
+      expect(errors.mock.calls.flat().join(' ')).not.toContain(
+        'Encountered two children with the same key',
+      );
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
   test('renders only the live or finished interactive answer through the existing React row', () => {
     const answer = (text: string, status: 'pending' | 'success' = 'success'): MessageListItem => ({
       id: 'a',
