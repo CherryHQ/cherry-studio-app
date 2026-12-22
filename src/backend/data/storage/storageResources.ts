@@ -114,8 +114,8 @@ export const DURABLE_STORAGE_RESOURCES = {
     root: 'storage',
     segments: ['Data', 'MiniApps'],
     category: 'miniApps',
-    backup: { kind: 'excluded' },
-    legacyCleanup: false,
+    backup: { kind: 'tree', prefix: 'miniapps' },
+    legacyCleanup: true,
   },
   userAvatar: {
     kind: 'durable',

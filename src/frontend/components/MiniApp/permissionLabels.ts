@@ -4,6 +4,32 @@ import type { MiniAppInstallDisposition, MiniAppPermissionLeaf } from '@/shared/
 
 export function formatMiniAppPermissionLabel(leaf: MiniAppPermissionLeaf, t: TFunction): string {
   switch (leaf) {
+    case 'db.read':
+      return t('miniApps.permissions.dbRead');
+    case 'db.write':
+      return t('miniApps.permissions.dbWrite');
+    case 'media.pickImage':
+      return t('miniApps.permissions.mediaPickImage');
+    case 'media.takePhoto':
+      return t('miniApps.permissions.mediaTakePhoto');
+    case 'media.pickFile':
+      return t('miniApps.permissions.mediaPickFile');
+    case 'voice.speak':
+      return t('miniApps.permissions.voiceSpeak');
+    case 'voice.dictate':
+      return t('miniApps.permissions.voiceDictate');
+    case 'voice.transcribe':
+      return t('miniApps.permissions.voiceTranscribe');
+    case 'host.webSearch':
+      return t('miniApps.permissions.hostWebSearch');
+    case 'host.webFetch':
+      return t('miniApps.permissions.hostWebFetch');
+    case 'host.translate':
+      return t('miniApps.permissions.hostTranslate');
+    case 'host.generateImage':
+      return t('miniApps.permissions.hostGenerateImage');
+    case 'host.mcp':
+      return t('miniApps.permissions.hostMcp');
     case 'ai.chat':
       return t('miniApps.permissions.aiChat');
     case 'storage.get':

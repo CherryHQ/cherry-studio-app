@@ -26,5 +26,5 @@ export async function validateRestoringStorage(): Promise<void> {
       throw new BackupError('invalid');
   }
   await validateBackupDatabase(new File(root, 'database', 'cherry.db'), manifest);
-  await validateResourceReferences(root, manifest);
+  await validateResourceReferences(root, manifest, restoredFile);
 }

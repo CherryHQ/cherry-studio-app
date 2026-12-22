@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 
 import { Button, type ButtonVariant } from '../../../button';
 import { ModalOverlay } from '../../../dialog/modal-overlay';
@@ -34,8 +34,12 @@ export function Alert({
       open={isOpen}
       testID={testID}
     >
-      <View className="p-6">
-        <View className="gap-3">
+      <View className="shrink p-6">
+        <ScrollView
+          className="shrink grow-0"
+          contentContainerClassName="gap-3"
+          keyboardShouldPersistTaps="handled"
+        >
           <View className="gap-1.5">
             <Text accessibilityRole="header" className="font-semibold text-foreground text-lg">
               {title}
@@ -56,7 +60,7 @@ export function Alert({
               />
             </TextField>
           ) : null}
-        </View>
+        </ScrollView>
         <View className="mt-5 flex-row flex-wrap justify-end gap-2.5">
           {actions.map((action) => (
             <Button

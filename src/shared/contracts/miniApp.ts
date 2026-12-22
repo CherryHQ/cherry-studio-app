@@ -2,7 +2,6 @@ import type {
   MiniAppAiChatChunk,
   MiniAppCapabilityMethod,
   MiniAppModelSlots,
-  MiniAppPackageAsset,
   MiniAppPermissionLeaf,
   MiniAppPreview,
   MiniAppRecord,
@@ -11,13 +10,19 @@ import type {
 } from '@/shared/miniApp';
 
 export type MiniAppInstallOptions = {
+  reviewed: MiniAppPreview | { updateAppId: string };
   grantedOptionalPermissions?: readonly MiniAppPermissionLeaf[];
   clearExistingData?: boolean;
   signal?: AbortSignal;
 };
 
 export type MiniAppHostCallbacks = {
+  runtimeKey: string;
   isForegroundVisible(): boolean;
+  confirm?(permission: MiniAppPermissionLeaf, detail: string): Promise<boolean>;
+  pickMedia?(
+    method: 'media.pickImage' | 'media.pickFile' | 'media.takePhoto',
+  ): Promise<{ bytes: Uint8Array; extension: string; mediaType: string } | null>;
   onAiChunk?(callId: string, chunk: MiniAppAiChatChunk): void;
   readClipboard?(): Promise<string>;
   writeClipboard?(text: string): Promise<void>;
@@ -42,18 +47,19 @@ export interface MiniAppModule {
   }): Promise<MiniAppPreview>;
   installFromFile(
     input: { uri: string; filename?: string; fileEntryId?: string },
-    options?: MiniAppInstallOptions,
+    options: MiniAppInstallOptions,
   ): Promise<MiniAppRecord>;
-  installFromUrl(input: { url: string }, options?: MiniAppInstallOptions): Promise<MiniAppRecord>;
+  installFromUrl(input: { url: string }, options: MiniAppInstallOptions): Promise<MiniAppRecord>;
   installFromHtml(
     input: { html: string; title?: string; description?: string; id?: string },
-    options?: MiniAppInstallOptions,
+    options: MiniAppInstallOptions,
   ): Promise<MiniAppRecord>;
   uninstall(appId: string): Promise<void>;
   setPinned(appId: string, pinned: boolean): Promise<MiniAppRecord>;
-  updatePermissions(
+  setPermission(
     appId: string,
-    grantedOptionalPermissions: readonly MiniAppPermissionLeaf[],
+    permission: MiniAppPermissionLeaf,
+    enabled: boolean,
   ): Promise<MiniAppRecord>;
   updateModelSlots(appId: string, slots: MiniAppModelSlots): Promise<MiniAppRecord>;
   clearData(appId: string): Promise<void>;
@@ -64,7 +70,6 @@ export interface MiniAppModule {
     options: { colorScheme: 'light' | 'dark'; locale: string },
   ): Promise<MiniAppRuntimeDocument>;
   markOpened(appId: string): Promise<void>;
-  readPackageAsset(appId: string, relativePath: string): Promise<MiniAppPackageAsset>;
   invokeCapability(
     appId: string,
     method: MiniAppCapabilityMethod,

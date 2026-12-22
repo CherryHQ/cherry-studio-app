@@ -167,6 +167,29 @@ export function buildMiniAppBridgeScript(options: MiniAppBridgeInitOptions): str
         return invoke('ai.getCapabilities', options || {});
       },
     }),
+    db: Object.freeze({
+      insert: function(collection,data){ return invoke('db.insert',{collection:collection,data:data}); },
+      update: function(collection,id,data){ return invoke('db.update',{collection:collection,id:id,data:data}); },
+      delete: function(collection,id){ return invoke('db.delete',{collection:collection,id:id}); },
+      batch: function(changes){return invoke('db.batch',{changes:changes});},
+      query: function(collection,options){ return invoke('db.query',Object.assign({},options,{collection:collection})); },
+      count: function(collection,options){ return invoke('db.count',Object.assign({},options,{collection:collection})); },
+      aggregate: function(collection,options){ return invoke('db.aggregate',Object.assign({},options,{collection:collection})); },
+    }),
+    media: Object.freeze({
+      pickImage: function(){return invoke('media.pickImage');},
+      takePhoto: function(){return invoke('media.takePhoto');},
+      pickFile: function(){return invoke('media.pickFile');},
+    }),
+    voice: Object.freeze({
+      getCapabilities: function(){return invoke('voice.getCapabilities');},
+      listVoices: function(){return invoke('voice.listVoices');},
+      speak: function(text){return invoke('voice.speak',{text:text});},
+      stopSpeaking: function(){return invoke('voice.stopSpeaking');},
+      dictate: function(){return invoke('voice.dictate');},
+      stopDictation: function(){return invoke('voice.stopDictation');},
+      transcribe: function(name){return invoke('voice.transcribe',{name:name});},
+    }),
     storage: Object.freeze({
       get: function (key) {
         return invoke('storage.get', { key: key });

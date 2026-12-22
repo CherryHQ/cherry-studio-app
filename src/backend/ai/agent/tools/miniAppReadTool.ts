@@ -5,7 +5,7 @@
 
 import * as z from 'zod';
 
-import { getDefaultMiniAppStore, type FileMiniAppStore } from '@/backend/services/miniApp';
+import { getDefaultMiniAppStore, type MiniAppStore } from '@/backend/services/miniApp';
 import { mediaTypeForMiniAppAsset, resolveLocalizedText } from '@/shared/miniApp';
 
 import type { RuntimeJsonValue, RuntimeTool, RuntimeToolResult } from '../runtime';
@@ -45,7 +45,7 @@ function isTextAsset(path: string): boolean {
 const utf8Decoder = new TextDecoder('utf-8', { fatal: false });
 
 export type MiniAppReadStorePort = Pick<
-  FileMiniAppStore,
+  MiniAppStore,
   'listRecords' | 'getRecord' | 'readAllPackageFiles' | 'storageKeys'
 >;
 

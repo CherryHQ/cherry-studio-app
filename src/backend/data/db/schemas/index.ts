@@ -17,6 +17,13 @@ import { fileEntryTable } from './file';
 import { fileFolderTable, libraryFileTable } from './fileLibrary';
 import { jobTable } from './job';
 import { mcpServerTable } from './mcpServer';
+import {
+  miniAppTable,
+  miniAppInstallationTable,
+  miniAppGrantTable,
+  miniAppStorageTable,
+  miniAppRecordTable,
+} from './miniApp';
 import { pluginAuthorizationTable } from './pluginAuthorization';
 import { preferenceTable } from './preference';
 import { userModelTable } from './userModel';
@@ -95,7 +102,31 @@ export type {
 export { DEFAULT_PREFERENCE_SCOPE, preferenceTable } from './preference';
 export type { InsertPreferenceRow, PreferenceRow } from './preference';
 
+export {
+  miniAppTable,
+  miniAppInstallationTable,
+  miniAppGrantTable,
+  miniAppStorageTable,
+  miniAppRecordTable,
+} from './miniApp';
+export type {
+  MiniAppRow,
+  InsertMiniAppRow,
+  MiniAppInstallationRow,
+  InsertMiniAppInstallationRow,
+  MiniAppGrantRow,
+  InsertMiniAppGrantRow,
+  MiniAppStorageRow,
+  InsertMiniAppStorageRow,
+  MiniAppRecordRow,
+  InsertMiniAppRecordRow,
+} from './miniApp';
 export const schema = {
+  miniAppTable,
+  miniAppInstallationTable,
+  miniAppGrantTable,
+  miniAppStorageTable,
+  miniAppRecordTable,
   agentTable,
   agentGlobalSkillTable,
   agentSkillTable,

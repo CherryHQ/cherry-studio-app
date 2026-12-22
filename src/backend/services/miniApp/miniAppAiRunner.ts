@@ -12,6 +12,7 @@ import {
 import { isUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
 import {
   MINI_APP_LIMITS,
+  encodeBytesToBase64,
   MiniAppError,
   resolveLocalizedText,
   type MiniAppAiCapabilities,
@@ -21,6 +22,14 @@ import {
   type MiniAppModelSlot,
   type MiniAppRecord,
 } from '@/shared/miniApp';
+import {
+  imageMediaTypeFromHeader,
+  isAiSupportedImageMediaType,
+} from '@/shared/utils/imageFileTypes';
+
+type ResolvedMessage = Omit<MiniAppAiChatMessage, 'images'> & {
+  images?: { mimeType: string; data: string }[];
+};
 
 export type MiniAppAiTextGenerator = {
   generateText(
@@ -28,7 +37,7 @@ export type MiniAppAiTextGenerator = {
       model: { providerId: string; modelId: string };
       instructions: string;
       text: string;
-      messages?: readonly MiniAppAiChatMessage[];
+      messages?: readonly ResolvedMessage[];
       options: { reasoningEffort: 'auto' | 'none' };
     },
     options: {
@@ -41,6 +50,7 @@ export type MiniAppAiTextGenerator = {
 
 export type MiniAppAiRunnerDependencies = {
   ai: MiniAppAiTextGenerator;
+  loadImage?: (appId: string, name: string) => Promise<Uint8Array | null>;
   cloud: Pick<CloudModule, 'getState' | 'refresh'>;
   models: Pick<ModelService, 'getById'>;
   preference: {
@@ -116,6 +126,11 @@ export class MiniAppAiRunner {
         : null;
     return {
       available: true,
+      inputModalities:
+        resolved.configured.capabilities.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION) &&
+        app.grantedPermissions.includes('file.load')
+          ? ['text', 'image']
+          : ['text'],
       reasoning,
       contextWindow,
     };
@@ -129,7 +144,7 @@ export class MiniAppAiRunner {
     signal?: AbortSignal;
   }): Promise<{ ok: true }> {
     const { app, callId, request, onChunk, signal: callerSignal } = input;
-    const messages = validateMessages(request.messages);
+    const inputMessages = validateMessages(request.messages);
     const slot: MiniAppModelSlot = request.model === 'quick' ? 'quick' : 'default';
 
     this.enforceLimits(app.id, callId);
@@ -163,6 +178,32 @@ export class MiniAppAiRunner {
 
       lease = this.deps.screenAwake?.acquire(`miniapp-ai:${app.id}`);
 
+      const messages: ResolvedMessage[] = [];
+      let totalBytes = 0;
+      for (const { role, content, images } of inputMessages) {
+        const message: ResolvedMessage = { role, content };
+        if (images?.length) {
+          if (!app.grantedPermissions.includes('file.load'))
+            throw new MiniAppError('PermissionDenied', 'Image input requires file.load.');
+          if (!resolved.configured.capabilities.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION))
+            throw new MiniAppError('Unavailable', 'The selected model cannot read images.');
+          message.images = [];
+          for (const name of images) {
+            linked.signal.throwIfAborted();
+            const bytes = await this.deps.loadImage?.(app.id, name);
+            if (!bytes) throw new MiniAppError('Unavailable', 'Private image not found.');
+            totalBytes += bytes.length;
+            if (totalBytes > MINI_APP_LIMITS.fileMaxSingleBytes)
+              throw new MiniAppError('QuotaExceeded', 'Image input exceeds 10 MiB.');
+            const mimeType = imageMediaTypeFromHeader(bytes.subarray(0, 128));
+            if (!mimeType || !isAiSupportedImageMediaType(mimeType))
+              throw new MiniAppError('InvalidArgument', 'Unsupported image format.');
+            message.images.push({ mimeType, data: encodeBytesToBase64(bytes) });
+          }
+        }
+        messages.push(message);
+      }
+      linked.signal.throwIfAborted();
       let lastUser = '';
       for (let i = messages.length - 1; i >= 0; i--) {
         if (messages[i]?.role === 'user') {
@@ -244,6 +285,7 @@ export class MiniAppAiRunner {
       throw new MiniAppError('InvalidArgument', 'Invalid AI callId.');
     }
     const active = this.activeCalls.get(appId);
+    if (active?.has(callId)) throw new MiniAppError('InvalidArgument', 'Duplicate AI callId.');
     if (active && active.size >= MINI_APP_LIMITS.aiConcurrencyLimit) {
       throw new MiniAppError(
         'RateLimited',
@@ -275,6 +317,7 @@ function validateMessages(raw: unknown): MiniAppAiChatMessage[] {
     );
   }
   let totalChars = 0;
+  let imageCount = 0;
   const out: MiniAppAiChatMessage[] = [];
   for (const item of raw) {
     if (!item || typeof item !== 'object') {
@@ -294,7 +337,19 @@ function validateMessages(raw: unknown): MiniAppAiChatMessage[] {
         `Total prompt text exceeds ${MINI_APP_LIMITS.aiMaxTotalChars} characters.`,
       );
     }
-    out.push({ role: msg.role, content: msg.content });
+    const { images } = msg;
+    if (images !== undefined) {
+      if (
+        msg.role !== 'user' ||
+        !Array.isArray(images) ||
+        images.some((name) => typeof name !== 'string' || !name)
+      )
+        throw new MiniAppError('InvalidArgument', 'Only user messages accept private image names.');
+      imageCount += images.length;
+      if (imageCount > MINI_APP_LIMITS.fileCountLimit)
+        throw new MiniAppError('QuotaExceeded', 'Too many images.');
+    }
+    out.push({ role: msg.role, content: msg.content, ...(images ? { images } : {}) });
   }
   return out;
 }

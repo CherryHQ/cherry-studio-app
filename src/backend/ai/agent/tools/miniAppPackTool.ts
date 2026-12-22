@@ -14,7 +14,7 @@ import {
   inspectMiniAppFileUri,
   validateMiniAppFiles,
   writeMiniAppZipFile,
-  type FileMiniAppStore,
+  type MiniAppStore,
 } from '@/backend/services/miniApp';
 import {
   type FileEntry,
@@ -123,8 +123,8 @@ export type MiniAppPackFilesPort = {
   getUri?: (id: FileEntryId) => Promise<string | null | undefined>;
 };
 
-export type MiniAppPackStorePort = Pick<FileMiniAppStore, 'getRecord'> &
-  Partial<Pick<FileMiniAppStore, 'readAllPackageFiles'>>;
+export type MiniAppPackStorePort = Pick<MiniAppStore, 'getRecord'> &
+  Partial<Pick<MiniAppStore, 'readAllPackageFiles'>>;
 
 export type MiniAppPackSourceFilesPort = {
   access: Pick<WorkspaceFileAccess, 'resolveRead'>;
@@ -190,8 +190,13 @@ export function createMiniAppPackTool(
             'Incremental packaging is unavailable without an installed MiniApp store.',
           );
         }
-        const existingFiles = await miniAppStore.readAllPackageFiles(parsed.data.base_app_id);
-        if (existingFiles.size === 0) {
+        const existingFiles = await miniAppStore
+          .readAllPackageFiles(parsed.data.base_app_id)
+          .catch((error: unknown) => {
+            if (isMiniAppError(error) && error.code === 'Unavailable') return null;
+            throw error;
+          });
+        if (!existingFiles?.size) {
           return invalid(
             'not_found',
             `Base MiniApp "${parsed.data.base_app_id}" is not installed or has no package files.`,

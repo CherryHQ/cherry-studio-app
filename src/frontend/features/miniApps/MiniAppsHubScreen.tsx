@@ -153,6 +153,7 @@ export function MiniAppsHubScreen() {
           ? await miniApps.installFromFile(
               { uri: pendingSource.uri, filename: pendingSource.filename },
               {
+                reviewed: options.reviewed,
                 grantedOptionalPermissions: options.grantedOptionalPermissions,
                 clearExistingData: options.clearExistingData,
               },
@@ -160,6 +161,7 @@ export function MiniAppsHubScreen() {
           : await miniApps.installFromUrl(
               { url: pendingSource.url },
               {
+                reviewed: options.reviewed,
                 grantedOptionalPermissions: options.grantedOptionalPermissions,
                 clearExistingData: options.clearExistingData,
               },

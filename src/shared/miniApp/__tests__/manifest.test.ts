@@ -161,6 +161,7 @@ describe('miniApp manifest validation', () => {
       },
       requiredPermissions: ['storage.get' as const],
       optionalPermissions: [],
+      runtimeKey: 'test',
       grantedPermissions: ['storage.get' as const, 'storage.set' as const],
       networkHosts: ['api.github.com'],
       modelSlots: {},

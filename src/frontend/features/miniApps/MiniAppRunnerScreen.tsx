@@ -76,12 +76,7 @@ export function MiniAppRunnerScreen({ docked = false }: { docked?: boolean } = {
   useMarkMiniAppOpened(app?.id);
 
   const documentQuery = useTanStackQuery({
-    queryKey: [
-      'mini-apps-runtime',
-      appId,
-      app?.packageUpdatedAt ?? app?.installedAt ?? 0,
-      bridge.generation,
-    ],
+    queryKey: ['mini-apps-runtime', appId, app?.runtimeKey, bridge.generation],
     queryFn: () => miniApps.loadRuntimeDocument(appId!, { colorScheme, locale }),
     enabled: Boolean(appId && app),
     networkMode: 'always',
@@ -255,7 +250,7 @@ export function MiniAppRunnerScreen({ docked = false }: { docked?: boolean } = {
         ) : (
           <PageContainer flex gutter="none">
             <WebSurface
-              key={`${app.id}:${bridge.generation}`}
+              key={`${documentQuery.data.runtimeKey}:${bridge.generation}`}
               ref={bridge.webViewRef}
               allowFileAccess={false}
               allowFileAccessFromFileURLs={false}
@@ -265,7 +260,7 @@ export function MiniAppRunnerScreen({ docked = false }: { docked?: boolean } = {
               injectedJavaScriptBeforeContentLoaded={bridge.injectedBeforeContentLoaded}
               javaScriptCanOpenWindowsAutomatically={false}
               onContentProcessDidTerminate={bridge.reload}
-              onMessage={bridge.handleMessage}
+              onMessage={(event) => bridge.handleMessage(event, documentQuery.data!)}
               onRenderProcessGone={bridge.reload}
               onShouldStartLoadWithRequest={({ url }) => isAllowedMiniAppNavigation(url)}
               originWhitelist={ORIGIN_WHITELIST}
