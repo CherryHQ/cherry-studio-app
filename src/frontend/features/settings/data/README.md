@@ -3,8 +3,7 @@
 The route groups local storage management, backup, and conversation import.
 
 Local Storage shows the space measured by `Backend.storage.inspect()` with CherryUI
-`StorageBreakdownBar`. Conversations, Files and Voice Models open Trash, the File Library and
-Voice settings respectively. The Mini Apps and Browser Data rows appear when their directories
+`StorageBreakdownBar`. Category rows are single-line read-only rows without navigation. The Mini Apps and Browser Data rows appear when their directories
 exist. After confirmation, `Backend.storage.clearTempCache()` reports the space reclaimed, items
 in use and failures. The section refreshes after cleanup and when the page regains focus.
 See [Local Storage Management](../../../../../docs/references/data/storage-management.md).
