@@ -10,7 +10,6 @@ import {
   MINI_APP_LIMITS,
   MiniAppError,
   isMiniAppDataFilename,
-  normalizePackagePath,
   type MiniAppRecord,
   type MiniAppUsageSnapshot,
 } from '@/shared/miniApp';
@@ -30,6 +29,7 @@ const expoMiniAppFileSystem = {
   writePackage: (path: Path, files: ReadonlyMap<string, Uint8Array>) =>
     writeMiniAppZipFile(new File(...path), files),
   readPackage: async (path: Path) => (await inspectMiniAppFileUri(new File(...path).uri)).files,
+  copy: (from: Path, to: Path) => new File(...from).copy(new File(...to)),
   size: (path: Path) => new File(...path).size,
   exists: (path: Path) => new File(...path).exists,
   list: (path: Path) => {
@@ -43,12 +43,13 @@ const expoMiniAppFileSystem = {
   },
   mkdir: (path: Path) => new Directory(...path).create({ intermediates: true, idempotent: true }),
   read: (path: Path): Promise<Uint8Array> => new File(...path).bytes(),
-  write: async (path: Path, bytes: Uint8Array) => {
+  write: async (path: Path, bytes: Uint8Array, signal?: AbortSignal) => {
     const tempPath = [...path.slice(0, -2), 'staging', uuid()];
     const temp = new File(...tempPath);
     temp.parentDirectory.create({ idempotent: true, intermediates: true });
     try {
       await temp.write(bytes);
+      signal?.throwIfAborted();
       await temp.move(new File(...path), { overwrite: true });
     } finally {
       // A moved Expo File now points at the destination.
@@ -65,6 +66,11 @@ const expoMiniAppFileSystem = {
   uri: (path: Path) => new File(...path).uri,
 };
 export type MiniAppFileSystem = typeof expoMiniAppFileSystem;
+
+export type MiniAppWriteAccess = {
+  signal: AbortSignal;
+  authorize(current: MiniAppRecord): void;
+};
 
 export class MiniAppStore {
   private readonly writes = new Map<string, Promise<unknown>>();
@@ -98,6 +104,23 @@ export class MiniAppStore {
     } finally {
       if (this.writes.get(appId) === current) this.writes.delete(appId);
     }
+  }
+
+  private writeData<T>(
+    appId: string,
+    access: MiniAppWriteAccess | undefined,
+    operation: () => Promise<T>,
+  ) {
+    return this.write(appId, async () => {
+      // Recheck inside the same queue as installs, permission changes and resets.
+      if (access) {
+        access.signal.throwIfAborted();
+        const { record } = await this.data.requireInstallation(appId);
+        access.authorize(record);
+        access.signal.throwIfAborted();
+      }
+      return operation();
+    });
   }
 
   private packagePath(key: string) {
@@ -139,7 +162,8 @@ export class MiniAppStore {
   async commitPackageInstall(input: {
     appId: string;
     files: ReadonlyMap<string, Uint8Array>;
-    buildRecord: (existing: MiniAppRecord | null) => MiniAppRecord;
+    buildRecord: (existing: MiniAppRecord | null) => Omit<MiniAppRecord, 'runtimeKey'>;
+    oneTap?: boolean;
     clearExistingData?: boolean;
     expectedContentHash?: string;
   }) {
@@ -156,7 +180,7 @@ export class MiniAppStore {
         const { next, old } = await this.data.publish(
           input.appId,
           (current) => ({ ...input.buildRecord(current), packageSizeBytes: this.fs.size(path) }),
-          { packageKey, contentHash, dataKey: uuid(), clear },
+          { packageKey, contentHash, dataKey: uuid(), clear, oneTap: input.oneTap === true },
         );
         if (old) {
           this.discard(this.packagePath(old.packageKey));
@@ -179,12 +203,6 @@ export class MiniAppStore {
       throw new MiniAppError('InvalidArgument', 'Package contents changed.');
     return files;
   }
-  async readPackageFile(appId: string, path: string, expectedKey?: string) {
-    const normalized = normalizePackagePath(path);
-    return normalized
-      ? ((await this.readAllPackageFiles(appId, expectedKey)).get(normalized) ?? null)
-      : null;
-  }
   clearAppData(appId: string) {
     return this.write(appId, async () => {
       const current = await this.data.reset(appId, uuid());
@@ -201,11 +219,13 @@ export class MiniAppStore {
     });
   }
 
-  storageSet(appId: string, key: string, value: string) {
-    return this.write(appId, () => this.data.storageSet(appId, key, value));
+  storageSet(appId: string, key: string, value: string, access?: MiniAppWriteAccess) {
+    return this.writeData(appId, access, () =>
+      this.data.storageSet(appId, key, value, access?.signal),
+    );
   }
-  storageDelete(appId: string, key: string) {
-    return this.write(appId, () => this.data.storageDelete(appId, key));
+  storageDelete(appId: string, key: string, access?: MiniAppWriteAccess) {
+    return this.writeData(appId, access, () => this.data.storageDelete(appId, key, access?.signal));
   }
   storageGet(appId: string, key: string) {
     return this.data.storageGet(appId, key);
@@ -219,15 +239,17 @@ export class MiniAppStore {
   readRecords(appId: string, method: string, params: unknown) {
     return this.data.readRecords(appId, method, params);
   }
-  writeRecords(appId: string, method: string, params: unknown) {
-    return this.write(appId, () => this.data.writeRecords(appId, method, params));
+  writeRecords(appId: string, method: string, params: unknown, access?: MiniAppWriteAccess) {
+    return this.writeData(appId, access, () =>
+      this.data.writeRecords(appId, method, params, access?.signal),
+    );
   }
 
-  async fileSave(appId: string, name: string, bytes: Uint8Array) {
+  async fileSave(appId: string, name: string, bytes: Uint8Array, access?: MiniAppWriteAccess) {
     assertSafeAppDataFilename(name);
     if (bytes.length > MINI_APP_LIMITS.fileMaxSingleBytes)
       throw new MiniAppError('QuotaExceeded', 'Private file too large.');
-    return this.write(appId, async () => {
+    return this.writeData(appId, access, async () => {
       const dir = await this.directory(appId);
       const files = this.fs.list(dir).filter((n) => n !== name);
       if (files.some((n) => n.toLowerCase() === name.toLowerCase()))
@@ -236,7 +258,7 @@ export class MiniAppStore {
       if (files.length >= MINI_APP_LIMITS.fileCountLimit || total > MINI_APP_LIMITS.fileBytesLimit)
         throw new MiniAppError('QuotaExceeded', 'Private file quota exceeded.');
       this.fs.mkdir(dir);
-      await this.fs.write([...dir, name], bytes);
+      await this.fs.write([...dir, name], bytes, access?.signal);
       return { ok: true };
     });
   }
@@ -247,9 +269,11 @@ export class MiniAppStore {
   async fileList(appId: string) {
     return { names: this.fs.list(await this.directory(appId)) };
   }
-  fileDelete(appId: string, name: string) {
-    return this.write(appId, async () => {
-      this.fs.remove([...(await this.directory(appId)), assertSafeAppDataFilename(name)]);
+  fileDelete(appId: string, name: string, access?: MiniAppWriteAccess) {
+    return this.writeData(appId, access, async () => {
+      const dir = await this.directory(appId);
+      access?.signal.throwIfAborted();
+      this.fs.remove([...dir, assertSafeAppDataFilename(name)]);
       return { ok: true };
     });
   }
@@ -263,6 +287,35 @@ export class MiniAppStore {
       countLimit: MINI_APP_LIMITS.fileCountLimit,
     };
   }
+  async withFileSnapshot<T>(
+    record: MiniAppRecord,
+    name: string,
+    signal: AbortSignal,
+    transcribe: (uri: string) => Promise<T>,
+  ) {
+    // Native transcription opens the path again for each chunk. Only the
+    // snapshot creation needs to serialize with saves and deletes.
+    const dir = [...this.root(), 'data', 'staging', uuid()];
+    const snapshot = [...dir, assertSafeAppDataFilename(name)];
+    try {
+      await this.write(record.id, async () => {
+        const current = await this.data.requireInstallation(record.id);
+        signal.throwIfAborted();
+        if (current.record.runtimeKey !== record.runtimeKey)
+          throw new MiniAppError('Cancelled', 'The installed app changed. Reload it.');
+        const source = [...this.dataPath(current.dataKey), name];
+        if (!this.fs.exists(source))
+          throw new MiniAppError('Unavailable', 'Private audio file not found.');
+        this.fs.mkdir(dir);
+        await this.fs.copy(source, snapshot);
+      });
+      signal.throwIfAborted();
+      return await transcribe(this.fs.uri(snapshot));
+    } finally {
+      this.discard(dir);
+    }
+  }
+
   async getSavedFileUri(appId: string, name: string) {
     const path = [...(await this.directory(appId)), assertSafeAppDataFilename(name)];
     return this.fs.exists(path) ? this.fs.uri(path) : null;

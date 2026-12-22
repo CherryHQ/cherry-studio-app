@@ -115,6 +115,8 @@ export type MiniAppSource =
   | { kind: 'agent'; fileEntryId?: string };
 
 export type MiniAppRecord = {
+  /** Changes when either the program or its private data is replaced. */
+  runtimeKey: string;
   id: string;
   manifest: MiniAppManifest;
   requiredPermissions: readonly MiniAppPermissionLeaf[];
@@ -321,7 +323,8 @@ export type MiniAppBridgeOutgoingMessage =
     };
 
 export type MiniAppRuntimeDocument = {
-  packageKey: string;
+  runtimeKey: string;
+  readAsset(relativePath: string): Promise<MiniAppPackageAsset>;
   appId: string;
   version: string;
   html: string;

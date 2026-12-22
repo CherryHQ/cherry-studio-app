@@ -24,6 +24,7 @@ describe('miniAppArchive', () => {
     const zipBytes = zipSync({
       'six-hats-council/manifest.json': enc.encode(JSON.stringify(manifest)),
       'six-hats-council/index.html': enc.encode('<html><body>Hello</body></html>'),
+      'six-hats-council/__MACOSX/._index.html': enc.encode('metadata'),
       'six-hats-council/app.js': enc.encode('window.ready = true;'),
       'six-hats-council/icon.svg': iconBytes,
     });
@@ -32,6 +33,11 @@ describe('miniAppArchive', () => {
     expect(inspected.manifest.id).toBe('com.example.six-hats');
     expect(inspected.files.has('index.html')).toBe(true);
     expect(inspected.files.has('app.js')).toBe(true);
+    expect(inspected.files.has('__MACOSX/._index.html')).toBe(false);
+    const repacked = await inspectMiniAppBytes(zipSync(Object.fromEntries(inspected.files)));
+    expect(await miniAppContentHash(repacked.files)).toBe(
+      await miniAppContentHash(inspected.files),
+    );
     expect(inspected.iconDataUrl).toContain('data:image/svg+xml;base64,');
   });
 

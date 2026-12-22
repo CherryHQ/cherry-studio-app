@@ -17,6 +17,7 @@ import { AGENT_MANAGED_AVATAR_CODECS } from '@/shared/data/types/agentAvatar';
 import { FileEntryIdSchema, filenameExtension } from '@/shared/data/types/file';
 import { SkillManifestEntrySchema, skillContentHashHex } from '@/shared/data/types/skill';
 import { MINI_APP_LIMITS, parseMiniAppManifest } from '@/shared/miniApp';
+import { deepEqual } from '@/shared/utils/deepEqual';
 
 import { archiveFile } from './backupArchive';
 import {
@@ -76,8 +77,7 @@ async function validatePackage(app: BackupInstallation, file: File, signal?: Abo
     if (
       app.appId !== archive.manifest.id ||
       app.version !== archive.manifest.version ||
-      JSON.stringify(parseMiniAppManifest(JSON.parse(app.manifestJson)).manifest) !==
-        JSON.stringify(archive.manifest) ||
+      !deepEqual(parseMiniAppManifest(JSON.parse(app.manifestJson)).manifest, archive.manifest) ||
       app.contentHash !== (await miniAppContentHash(archive.files))
     )
       throw new BackupError('invalid');

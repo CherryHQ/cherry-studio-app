@@ -16,6 +16,7 @@ function makeRecord(overrides: Partial<MiniAppRecord> = {}): MiniAppRecord {
     },
     requiredPermissions: ['storage.get', 'storage.set'],
     optionalPermissions: [],
+    runtimeKey: 'test',
     grantedPermissions: ['storage.get', 'storage.set'],
     networkHosts: [],
     modelSlots: {},

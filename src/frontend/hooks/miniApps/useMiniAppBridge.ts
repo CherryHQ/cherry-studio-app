@@ -2,7 +2,11 @@ import { useToast, useAlert } from '@cherrystudio/ui/components';
 import * as Clipboard from 'expo-clipboard';
 import { getDocumentAsync } from 'expo-document-picker';
 import { File } from 'expo-file-system';
-import { launchCameraAsync, launchImageLibraryAsync } from 'expo-image-picker';
+import {
+  launchCameraAsync,
+  launchImageLibraryAsync,
+  UIImagePickerPreferredAssetRepresentationMode,
+} from 'expo-image-picker';
 import { useIsFocused } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -21,6 +25,7 @@ import {
   buildMiniAppBridgeScript,
   buildMiniAppReceiveScript,
   toMiniAppBridgeError,
+  type MiniAppRuntimeDocument,
   type MiniAppBridgeIncomingMessage,
   type MiniAppBridgeOutgoingMessage,
 } from '@/shared/miniApp';
@@ -93,6 +98,8 @@ export function useMiniAppBridge({
             : await (method === 'media.takePhoto' ? launchCameraAsync : launchImageLibraryAsync)({
                 mediaTypes: ['images'],
                 quality: 1,
+                preferredAssetRepresentationMode:
+                  UIImagePickerPreferredAssetRepresentationMode.Compatible,
               });
         if (result.canceled) return null;
         const asset = result.assets[0]!;
@@ -210,7 +217,7 @@ export function useMiniAppBridge({
   }, []);
 
   const handleMessage = useCallback(
-    (event: WebViewMessageEvent, packageKey: string) => {
+    (event: WebViewMessageEvent, document: MiniAppRuntimeDocument) => {
       const parsed = safeParseJson(event.nativeEvent.data);
       if (!parsed.ok || !parsed.value || typeof parsed.value !== 'object') return;
       const message = parsed.value as MiniAppBridgeIncomingMessage;
@@ -230,8 +237,8 @@ export function useMiniAppBridge({
       }
 
       if (message.type === 'cherry:asset') {
-        void miniApps
-          .readPackageAsset(appId, message.path, packageKey)
+        void document
+          .readAsset(message.path)
           .then((asset) => {
             reply({
               type: 'cherry:res',
@@ -256,7 +263,7 @@ export function useMiniAppBridge({
       if (message.type !== 'cherry:req') return;
 
       const host: MiniAppHostCallbacks = {
-        packageKey,
+        runtimeKey: document.runtimeKey,
         pickMedia,
         confirm: (permission, detail) =>
           new Promise<boolean>((resolve) => {
@@ -316,6 +323,7 @@ export function useMiniAppBridge({
           // Android pickers and mic prompts cover the activity. VoiceRuntime
           // distinguishes an actual background transition from its own prompt.
           message.method === 'voice.dictate' ||
+            message.method === 'voice.transcribe' ||
             (typeof message.method === 'string' && message.method.startsWith('media.'))
             ? routeController.current.signal
             : sessionControllerRef.current.signal,

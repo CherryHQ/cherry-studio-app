@@ -96,9 +96,6 @@ export function FileMiniAppViewer({ file }: { file: FileViewerSource }) {
     setInstalling(true);
     setInstallError(null);
     try {
-      const grantedOptionalPermissions = installed.optionalPermissions.filter((perm) =>
-        installed.grantedPermissions.includes(perm),
-      );
       const updated = await miniApps.installFromFile(
         {
           uri: file.uri,
@@ -107,8 +104,6 @@ export function FileMiniAppViewer({ file }: { file: FileViewerSource }) {
         },
         {
           reviewed: { updateAppId: installed.id },
-          grantedOptionalPermissions,
-          clearExistingData: false,
         },
       );
       toast.show({

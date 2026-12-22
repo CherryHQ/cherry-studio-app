@@ -40,6 +40,7 @@ describe('createMiniAppModule', () => {
       },
       fetchUrlJson: async () => ({
         ...manifest,
+        name: { 'zh-CN': '六顶思考帽', en: 'Six Hats' },
         package: {
           url: 'https://apps.example.com/council/council-1.1.0.miniapp',
           sha256: sha256Hex(archiveBytes),
@@ -77,15 +78,16 @@ describe('createMiniAppModule', () => {
     expect(onChange).toHaveBeenCalledTimes(1);
     expect((await module.get('com.example.council'))?.lastOpenedAt).not.toBeNull();
 
-    const asset = await module.readPackageAsset(
-      'com.example.council',
-      './data.json',
-      runtime.packageKey,
-    );
+    const readPackage = jest.spyOn(store, 'readAllPackageFiles');
+    const [asset] = await Promise.all([
+      runtime.readAsset('./data.json'),
+      runtime.readAsset('./app.js'),
+    ]);
+    expect(readPackage).not.toHaveBeenCalled();
     expect(asset.mediaType).toBe('application/json');
     expect(asset.size).toBe(17);
 
-    const host = { isForegroundVisible: () => true, packageKey: runtime.packageKey };
+    const host = { isForegroundVisible: () => true, runtimeKey: runtime.runtimeKey };
     await module.setPermission(installed.id, 'storage.set', false);
     await expect(
       module.invokeCapability(installed.id, 'storage.set', { key: 'k', value: 'v' }, host),
@@ -105,7 +107,7 @@ describe('createMiniAppModule', () => {
     ).rejects.toMatchObject({ code: 'Cancelled' });
   });
 
-  it('resolves dynamic readPackageAsset relative to nested manifest.entry directory', async () => {
+  it('resolves dynamic assets relative to nested manifest.entry directory', async () => {
     const manifest = {
       id: 'com.example.nested',
       name: 'Nested',
@@ -143,11 +145,11 @@ describe('createMiniAppModule', () => {
 
     const input = { url: 'https://apps.example.com/nested/manifest.json' };
     await module.installFromUrl(input, { reviewed: await module.previewFromUrl(input) });
-    const asset = await module.readPackageAsset(
-      'com.example.nested',
-      './data.json',
-      (await store.requireInstallation('com.example.nested')).packageKey,
-    );
+    const runtime = await module.loadRuntimeDocument('com.example.nested', {
+      colorScheme: 'light',
+      locale: 'en',
+    });
+    const asset = await runtime.readAsset('./data.json');
     expect(asset.path).toBe('pages/data.json');
   });
 
@@ -172,6 +174,25 @@ describe('createMiniAppModule', () => {
       reviewed: await module.previewFromHtml(input),
     });
     expect(record.id).toBe('local.cherry.unit-converter');
+    await module.setPermission(record.id, 'ai.chat', true);
+    const updatedApp = await module.installFromHtml(input, {
+      reviewed: { updateAppId: record.id },
+      grantedOptionalPermissions: ['clipboard.write'],
+    });
+    expect(updatedApp.grantedPermissions).toContain('ai.chat');
+    expect(updatedApp.grantedPermissions).not.toContain('clipboard.write');
+    const document = await module.loadRuntimeDocument(record.id, {
+      colorScheme: 'light',
+      locale: 'en',
+    });
+    const host = { isForegroundVisible: () => true, runtimeKey: document.runtimeKey };
+    await module.clearData(record.id);
+    expect((await module.get(record.id))?.runtimeKey).not.toBe(document.runtimeKey);
+    await expect(document.readAsset('./index.html')).rejects.toMatchObject({ code: 'Cancelled' });
+    await expect(
+      module.invokeCapability(record.id, 'storage.set', { key: 'stale', value: '1' }, host),
+    ).rejects.toMatchObject({ code: 'Cancelled' });
+    expect(await store.storageKeys(record.id)).toEqual({ keys: [] });
     const reviewed = await module.previewFromHtml(input);
     await expect(
       module.installFromHtml({ ...input, html: input.html.replace('Hi', 'Changed') }, { reviewed }),

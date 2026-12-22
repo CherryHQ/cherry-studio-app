@@ -25,7 +25,7 @@ import {
 
 import type { MiniAppAiRunner } from './miniAppAiRunner';
 import type { MiniAppHostCapabilityRunner } from './miniAppHostCapabilities';
-import type { MiniAppStore } from './MiniAppStore';
+import type { MiniAppStore, MiniAppWriteAccess } from './MiniAppStore';
 import { MiniAppVoice, type MiniAppVoicePort } from './miniAppVoice';
 
 const FORBIDDEN_REQUEST_HEADERS = new Set([
@@ -71,9 +71,26 @@ const hostPermissions = new Map<string, MiniAppPermissionLeaf>([
   ['generate_image', 'host.generateImage'],
 ]);
 
+// Local mutations observe cancellation before committing. A later abort must
+// never turn a successful commit into a retryable failure.
+const dataWrites = {
+  'db.insert': ['db.write'],
+  'db.update': ['db.write'],
+  'db.delete': ['db.write'],
+  'db.batch': ['db.write'],
+  'storage.set': ['storage.set'],
+  'storage.delete': ['storage.delete'],
+  'file.save': ['file.save'],
+  'file.delete': ['file.delete'],
+  'media.pickImage': ['media.pickImage'],
+  'media.takePhoto': ['media.takePhoto'],
+  'media.pickFile': ['media.pickFile'],
+} as const;
+
 // One policy for every bridge method. Empty lists are public, each other list
 // requires at least one grant. Parameter-dependent operations narrow this below.
 const permissions: Record<MiniAppCapabilityMethod, readonly MiniAppPermissionLeaf[]> = {
+  ...dataWrites,
   'app.getInfo': [],
   'app.getPermissions': [],
   'ai.chat': ['ai.chat'],
@@ -82,24 +99,13 @@ const permissions: Record<MiniAppCapabilityMethod, readonly MiniAppPermissionLea
   'db.query': ['db.read'],
   'db.count': ['db.read'],
   'db.aggregate': ['db.read'],
-  'db.insert': ['db.write'],
-  'db.update': ['db.write'],
-  'db.delete': ['db.write'],
-  'db.batch': ['db.write'],
   'storage.get': ['storage.get'],
-  'storage.set': ['storage.set'],
-  'storage.delete': ['storage.delete'],
   'storage.keys': ['storage.keys'],
   'storage.usage': ['storage.get', 'storage.set', 'storage.delete', 'storage.keys'],
-  'file.save': ['file.save'],
   'file.load': ['file.load'],
-  'file.delete': ['file.delete'],
   'file.list': ['file.list'],
   'file.export': ['file.export'],
   'file.usage': ['file.save', 'file.load', 'file.list', 'file.delete', 'file.export'],
-  'media.pickImage': ['media.pickImage'],
-  'media.takePhoto': ['media.takePhoto'],
-  'media.pickFile': ['media.pickFile'],
   'voice.speak': ['voice.speak'],
   'voice.stopSpeaking': ['voice.speak'],
   'voice.listVoices': ['voice.speak'],
@@ -153,7 +159,7 @@ export class MiniAppCapabilityDispatcher {
     try {
       linked.signal.throwIfAborted();
       const result = await this.dispatch(record, method, params, host, linked.signal);
-      linked.signal.throwIfAborted();
+      if (!Object.hasOwn(dataWrites, method)) linked.signal.throwIfAborted();
       return result;
     } catch (error) {
       if (linked.signal.aborted) throw new MiniAppError('Cancelled', 'Operation cancelled.');
@@ -177,6 +183,16 @@ export class MiniAppCapabilityDispatcher {
       throw new MiniAppError('PermissionDenied', 'Unknown MiniApp method.');
     const required = permissions[method];
     if (required.length) requireAnyPermission(granted, required);
+    const writeAccess: MiniAppWriteAccess = {
+      signal,
+      authorize(current) {
+        if (current.runtimeKey !== host.runtimeKey)
+          throw new MiniAppError('Cancelled', 'The installed app changed. Reload it.');
+        const active = new Set(current.grantedPermissions);
+        requireAnyPermission(active, required);
+        if (method.startsWith('media.')) requirePermission(active, 'file.save');
+      },
+    };
     const foreground = () => {
       signal.throwIfAborted();
       if (!host.isForegroundVisible())
@@ -210,7 +226,7 @@ export class MiniAppCapabilityDispatcher {
       case 'db.update':
       case 'db.delete':
       case 'db.batch':
-        return this.deps.store.writeRecords(record.id, method, params);
+        return this.deps.store.writeRecords(record.id, method, params, writeAccess);
       case 'voice.transcribe':
         requirePermission(granted, 'file.load');
         return this.voice.invoke(record, method, params, signal, confirm);
@@ -230,7 +246,7 @@ export class MiniAppCapabilityDispatcher {
         if (!selection) return null;
         foreground();
         const name = uuid() + '.' + selection.extension;
-        await this.deps.store.fileSave(record.id, name, selection.bytes);
+        await this.deps.store.fileSave(record.id, name, selection.bytes, writeAccess);
         return { name, mediaType: selection.mediaType, size: selection.bytes.length };
       }
       case 'app.getInfo':
@@ -283,10 +299,15 @@ export class MiniAppCapabilityDispatcher {
           record.id,
           requireStringParam(params.key, 'key'),
           requireStringParam(params.value, 'value'),
+          writeAccess,
         );
 
       case 'storage.delete':
-        return this.deps.store.storageDelete(record.id, requireStringParam(params.key, 'key'));
+        return this.deps.store.storageDelete(
+          record.id,
+          requireStringParam(params.key, 'key'),
+          writeAccess,
+        );
 
       case 'storage.keys':
         return this.deps.store.storageKeys(record.id);
@@ -301,7 +322,7 @@ export class MiniAppCapabilityDispatcher {
         if (!bytes) {
           throw new MiniAppError('InvalidArgument', 'file.save data must be valid base64.');
         }
-        return this.deps.store.fileSave(record.id, name, bytes);
+        return this.deps.store.fileSave(record.id, name, bytes, writeAccess);
       }
 
       case 'file.load': {
@@ -314,7 +335,11 @@ export class MiniAppCapabilityDispatcher {
         return this.deps.store.fileList(record.id);
 
       case 'file.delete':
-        return this.deps.store.fileDelete(record.id, requireStringParam(params.name, 'name'));
+        return this.deps.store.fileDelete(
+          record.id,
+          requireStringParam(params.name, 'name'),
+          writeAccess,
+        );
 
       case 'file.usage':
         return this.deps.store.fileUsage(record.id);

@@ -334,9 +334,10 @@ export function createVoiceRuntime({
       }
       if (!current.playbackSession && canSpeakInBackground()) return;
     }
-    // File work has no capture/playback session. Its caller owns cancellation; an Agent turn
-    // can keep working under the Host's existing background execution lease.
-    if (current?.activity.kind !== 'transcribing') current?.controller.abort();
+    // Managed file jobs can continue under their caller's background lease.
+    // A MiniApp's private transcription is bound to the visible app.
+    if (current?.activity.kind === 'transcribing' && current.activity.fileEntryId !== null) return;
+    current?.controller.abort();
   });
 
   const module: Omit<VoiceModule, 'localModel'> = {
@@ -601,6 +602,8 @@ export function createVoiceRuntime({
     module,
     async transcribePrivate(uri, expectedEngine, signal) {
       if (current) throw new VoiceError('busy', 'Another voice operation is running.');
+      signal.throwIfAborted();
+      if (isBackgrounded()) throw new VoiceError('failed', 'MiniApp is in the background.');
       const activity = claim({ kind: 'transcribing', fileEntryId: null }, signal);
       try {
         await activity.ready;

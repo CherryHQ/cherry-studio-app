@@ -6,6 +6,7 @@ import type { MiniAppRecord } from '@/shared/miniApp';
 import { MiniAppAiRunner } from '../miniAppAiRunner';
 import { MiniAppCapabilityDispatcher } from '../miniAppCapabilities';
 import { MiniAppHostCapabilityRunner } from '../miniAppHostCapabilities';
+import { MiniAppVoice } from '../miniAppVoice';
 import { createStore } from './miniAppTestStore';
 
 function makeRecord(overrides: Partial<MiniAppRecord> = {}): MiniAppRecord {
@@ -29,6 +30,7 @@ function makeRecord(overrides: Partial<MiniAppRecord> = {}): MiniAppRecord {
       'network.fetch',
     ],
     optionalPermissions: ['clipboard.read'],
+    runtimeKey: 'test',
     grantedPermissions: [
       'ai.chat',
       'storage.get',
@@ -93,7 +95,7 @@ describe('MiniAppCapabilityDispatcher & MiniAppAiRunner', () => {
     });
 
     const host: MiniAppHostCallbacks = {
-      packageKey: 'test',
+      runtimeKey: 'test',
       isForegroundVisible: () => true,
       onAiChunk: (_callId, chunk) => receivedChunks.push(chunk),
     };
@@ -182,7 +184,7 @@ describe('MiniAppCapabilityDispatcher & MiniAppAiRunner', () => {
 
     const record = makeRecord();
     const visibleHost: MiniAppHostCallbacks = {
-      packageKey: 'test',
+      runtimeKey: 'test',
       isForegroundVisible: () => true,
       readClipboard: async () => 'secret',
     };
@@ -202,7 +204,7 @@ describe('MiniAppCapabilityDispatcher & MiniAppAiRunner', () => {
         'clipboard.read',
         {},
         {
-          packageKey: 'test',
+          runtimeKey: 'test',
           isForegroundVisible: () => false,
           readClipboard: async () => 'secret',
         },
@@ -295,7 +297,7 @@ it('filters host discovery, refuses other tools and asks before invoking a grant
     locale: () => 'en',
   });
   const host = {
-    packageKey: 'test',
+    runtimeKey: 'test',
     isForegroundVisible: () => true,
     confirm: jest.fn(async () => false),
   };
@@ -315,8 +317,22 @@ it('filters host discovery, refuses other tools and asks before invoking a grant
 
 it('copies only the selected media into the calling installation and requires file.save', async () => {
   const { store } = createStore();
-  const app = makeRecord({ grantedPermissions: ['media.pickImage'] });
-  await store.commitPackageInstall({ appId: app.id, files: new Map(), buildRecord: () => app });
+  const record = makeRecord();
+  const app = await store.commitPackageInstall({
+    appId: record.id,
+    files: new Map(),
+    buildRecord: () => ({
+      ...record,
+      manifest: {
+        ...record.manifest,
+        permissions: ['media.pickImage', 'file.save'],
+        network: undefined,
+      },
+      requiredPermissions: ['media.pickImage', 'file.save'],
+      optionalPermissions: [],
+      grantedPermissions: ['media.pickImage', 'file.save'],
+    }),
+  });
   const dispatcher = new MiniAppCapabilityDispatcher({
     store,
     hostVersion: '1',
@@ -331,21 +347,116 @@ it('copies only the selected media into the calling installation and requires fi
   });
   const bytes = new Uint8Array([255, 216, 255]);
   const host = {
-    packageKey: 'test',
+    runtimeKey: app.runtimeKey,
     isForegroundVisible: () => true,
     pickMedia: jest.fn(async () => ({ bytes, extension: 'jpg', mediaType: 'image/jpeg' })),
   };
-  await expect(dispatcher.invoke(app, 'media.pickImage', {}, host)).rejects.toMatchObject({
+  await expect(
+    dispatcher.invoke(
+      { ...app, grantedPermissions: ['media.pickImage'] },
+      'media.pickImage',
+      {},
+      host,
+    ),
+  ).rejects.toMatchObject({
     code: 'PermissionDenied',
   });
   expect(host.pickMedia).not.toHaveBeenCalled();
-  const result = await dispatcher.invoke(
-    { ...app, grantedPermissions: ['media.pickImage', 'file.save'] },
-    'media.pickImage',
-    {},
-    host,
-  );
+  const result = await dispatcher.invoke(app, 'media.pickImage', {}, host);
   const { names } = await store.fileList(app.id);
   expect(result).toEqual({ name: names[0], mediaType: 'image/jpeg', size: 3 });
   expect(await store.fileLoad(app.id, names[0]!)).toEqual(bytes);
+});
+
+it('rechecks queued writes on revocation and returns committed IDs even after a late abort', async () => {
+  const { store } = createStore();
+  const base = makeRecord();
+  const record = await store.commitPackageInstall({
+    appId: base.id,
+    files: new Map(),
+    buildRecord: () => ({
+      ...base,
+      manifest: { ...base.manifest, permissions: ['db.*'], network: undefined },
+      requiredPermissions: ['db.read', 'db.write'],
+      optionalPermissions: [],
+      grantedPermissions: ['db.read', 'db.write'],
+    }),
+  });
+  const dispatcher = new MiniAppCapabilityDispatcher({
+    store,
+    hostVersion: '1',
+    locale: () => 'en',
+    aiRunner: new MiniAppAiRunner({
+      ai: { generateText: jest.fn() },
+      cloud: { getState: jest.fn(), refresh: jest.fn() },
+      models: { getById: jest.fn() },
+      preference: { get: jest.fn() },
+      locale: () => 'en',
+    }),
+  });
+  const host = { runtimeKey: record.runtimeKey, isForegroundVisible: () => true };
+  const collection = 'bills';
+  const params = { changes: [{ op: 'insert', collection, data: { amount: 4 } }] };
+  const revoke = store.updateRecord(record.id, (app) => ({
+    ...app,
+    grantedPermissions: ['db.read'],
+  }));
+  const queued = dispatcher.invoke(record, 'db.batch', params, host);
+  await revoke;
+  await expect(queued).rejects.toMatchObject({ code: 'PermissionDenied' });
+  expect(await store.readRecords(record.id, 'db.count', { collection })).toBe(0);
+  await store.updateRecord(record.id, () => record);
+  const controller = new AbortController();
+  const write = store.writeRecords.bind(store);
+  jest.spyOn(store, 'writeRecords').mockImplementationOnce(async (...args) => {
+    const result = await write(...args);
+    controller.abort();
+    return result;
+  });
+  const result = await dispatcher.invoke(record, 'db.batch', params, host, controller.signal);
+  const page = await store.readRecords(record.id, 'db.query', { collection });
+  if (!Array.isArray(page)) throw new Error('Expected records');
+  expect(page).toHaveLength(1);
+  expect(result).toEqual({ ids: [page[0]!.id] });
+});
+
+it('cancels dictation during startup and releases the microphone for the next request', async () => {
+  const { store } = createStore();
+  let starting!: () => void;
+  const started = new Promise<void>((resolve) => {
+    starting = resolve;
+  });
+  let firstRequest = true;
+  const startDictation = jest.fn(async ({ signal }: { signal: AbortSignal }) => {
+    if (!firstRequest) return { result: Promise.resolve('done'), stop: jest.fn() };
+    firstRequest = false;
+    starting();
+    return new Promise<never>((_, reject) =>
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+    );
+  });
+  const voice = new MiniAppVoice(store, () => ({
+    module: {
+      getActivity: () => ({ kind: 'idle' as const }),
+      getEffectiveEngine: async () => 'system' as const,
+      getEngineStatus: async () => 'ready' as const,
+      startDictation: (options) => startDictation({ signal: options!.signal! }),
+      speak: jest.fn(),
+      stopSpeaking: jest.fn(),
+      listVoices: jest.fn(),
+    },
+    transcribePrivate: jest.fn(),
+  }));
+  const record = makeRecord({ grantedPermissions: ['voice.dictate'] });
+  const signal = new AbortController().signal;
+  const confirm = jest.fn(async () => {});
+  const first = voice.invoke(record, 'voice.dictate', {}, signal, confirm);
+  await started;
+  await voice.invoke(record, 'voice.stopDictation', {}, signal, confirm);
+  await expect(first).rejects.toMatchObject({ code: 'Cancelled' });
+  expect(startDictation.mock.calls[0]![0].signal.aborted).toBe(true);
+  await expect(voice.invoke(record, 'voice.dictate', {}, signal, confirm)).resolves.toEqual({
+    text: 'done',
+  });
+  expect(startDictation).toHaveBeenCalledTimes(2);
 });

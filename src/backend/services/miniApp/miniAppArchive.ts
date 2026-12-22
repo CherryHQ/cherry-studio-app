@@ -90,6 +90,7 @@ function normalizeExtractedFileMap(rawFiles: Map<string, Uint8Array>): Map<strin
   for (const rawKey of keys) {
     const relative =
       stripPrefix && rawKey.startsWith(stripPrefix) ? rawKey.slice(stripPrefix.length) : rawKey;
+    if (isIgnoredArchiveNoise(relative)) continue;
     const safePath = normalizePackagePath(relative);
     if (!safePath) {
       throw new MiniAppError('InvalidArgument', `Unsafe or reserved package path: ${rawKey}`);

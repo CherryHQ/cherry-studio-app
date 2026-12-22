@@ -15,6 +15,9 @@ export function createStore() {
     mkdir: () => {},
     exists: (p) => files.has(key(p)),
     uri: key,
+    copy: async (from, to) => {
+      files.set(key(to), files.get(key(from))!.slice());
+    },
     size: (p) => files.get(key(p))!.length,
     read: async (p) => files.get(key(p))!,
     write: async (p, data) => {

@@ -2,7 +2,6 @@ import type {
   MiniAppAiChatChunk,
   MiniAppCapabilityMethod,
   MiniAppModelSlots,
-  MiniAppPackageAsset,
   MiniAppPermissionLeaf,
   MiniAppPreview,
   MiniAppRecord,
@@ -18,7 +17,7 @@ export type MiniAppInstallOptions = {
 };
 
 export type MiniAppHostCallbacks = {
-  packageKey: string;
+  runtimeKey: string;
   isForegroundVisible(): boolean;
   confirm?(permission: MiniAppPermissionLeaf, detail: string): Promise<boolean>;
   pickMedia?(
@@ -71,11 +70,6 @@ export interface MiniAppModule {
     options: { colorScheme: 'light' | 'dark'; locale: string },
   ): Promise<MiniAppRuntimeDocument>;
   markOpened(appId: string): Promise<void>;
-  readPackageAsset(
-    appId: string,
-    relativePath: string,
-    packageKey: string,
-  ): Promise<MiniAppPackageAsset>;
   invokeCapability(
     appId: string,
     method: MiniAppCapabilityMethod,

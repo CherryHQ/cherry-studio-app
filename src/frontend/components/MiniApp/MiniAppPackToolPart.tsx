@@ -154,15 +154,10 @@ export function MiniAppPackToolPart({ part }: { part: MiniAppPackToolPartInput }
         toast.show({ label: t('filePreview.unavailable'), variant: 'danger' });
         return;
       }
-      const grantedOptionalPermissions = installed.optionalPermissions.filter((perm) =>
-        installed.grantedPermissions.includes(perm),
-      );
       const updated = await miniApps.installFromFile(
         { uri, filename: packed.filename, fileEntryId: packed.fileEntryId },
         {
           reviewed: { updateAppId: installed.id },
-          grantedOptionalPermissions,
-          clearExistingData: false,
         },
       );
       toast.show({

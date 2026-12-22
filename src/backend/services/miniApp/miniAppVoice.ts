@@ -1,4 +1,5 @@
-import type { DictationSession, VoiceEngineId, VoiceModule } from '@/shared/contracts/voice';
+import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
+import type { VoiceEngineId, VoiceModule } from '@/shared/contracts/voice';
 import {
   MiniAppError,
   type MiniAppCapabilityMethod,
@@ -10,7 +11,16 @@ import { isAudioMediaType, resolveAudioImportMediaType } from '@/shared/utils/au
 import type { MiniAppStore } from './MiniAppStore';
 
 export type MiniAppVoicePort = {
-  module: VoiceModule;
+  module: Pick<
+    VoiceModule,
+    | 'getEffectiveEngine'
+    | 'getEngineStatus'
+    | 'getActivity'
+    | 'speak'
+    | 'stopSpeaking'
+    | 'startDictation'
+    | 'listVoices'
+  >;
   transcribePrivate(
     uri: string,
     engine: VoiceEngineId,
@@ -19,7 +29,7 @@ export type MiniAppVoicePort = {
 };
 
 export class MiniAppVoice {
-  private dictation?: { key: string; session: DictationSession };
+  private dictation?: { key: string; stop(): void };
 
   constructor(
     private readonly store: MiniAppStore,
@@ -41,12 +51,16 @@ export class MiniAppVoice {
       return { ok: true };
     }
     if (method === 'voice.stopDictation') {
-      if (this.dictation?.key === key) this.dictation.session.stop();
+      if (this.dictation?.key === key) this.dictation.stop();
       return { ok: true };
     }
-    const ready = async (capability: 'speech' | 'dictation' | 'transcription') => {
-      const engine = await voice.getEffectiveEngine(capability, { signal });
-      return engine && (await voice.getEngineStatus(capability, engine, { signal })) === 'ready'
+    const ready = async (
+      capability: 'speech' | 'dictation' | 'transcription',
+      operationSignal = signal,
+    ) => {
+      const engine = await voice.getEffectiveEngine(capability, { signal: operationSignal });
+      return engine &&
+        (await voice.getEngineStatus(capability, engine, { signal: operationSignal })) === 'ready'
         ? engine
         : null;
     };
@@ -60,13 +74,40 @@ export class MiniAppVoice {
           allowed('voice.transcribe') && allowed('file.load') && !!(await ready('transcription')),
       };
     }
-    const engine = await ready(
-      method === 'voice.dictate'
-        ? 'dictation'
-        : method === 'voice.transcribe'
-          ? 'transcription'
-          : 'speech',
-    );
+    if (method === 'voice.dictate') {
+      if (this.dictation) throw new MiniAppError('Unavailable', 'Dictation already in progress.');
+      const controller = new AbortController();
+      const linked = linkAbortSignals([signal, controller.signal]);
+      const pending = { key, stop: () => controller.abort() };
+      this.dictation = pending;
+      try {
+        const engine = await ready('dictation', linked.signal);
+        linked.signal.throwIfAborted();
+        if (!engine)
+          throw new MiniAppError('Unavailable', 'The selected voice engine is not ready.');
+        await confirm(method, engine === 'deepseek' ? 'DeepSeek' : engine);
+        linked.signal.throwIfAborted();
+        if (voice.getActivity().kind !== 'idle')
+          throw new MiniAppError('Unavailable', 'Another voice operation is running.');
+        const session = await voice.startDictation({
+          signal: linked.signal,
+          expectedEngine: engine,
+        });
+        pending.stop = () => session.stop();
+        return { text: await session.result };
+      } catch (error) {
+        if (error instanceof MiniAppError) throw error;
+        throw new MiniAppError(
+          linked.signal.aborted ? 'Cancelled' : 'Unavailable',
+          'Dictation failed.',
+          { cause: error },
+        );
+      } finally {
+        this.dictation = undefined;
+        linked.dispose();
+      }
+    }
+    const engine = await ready(method === 'voice.transcribe' ? 'transcription' : 'speech');
     if (!engine) throw new MiniAppError('Unavailable', 'The selected voice engine is not ready.');
     if (method === 'voice.listVoices') return voice.listVoices(engine, { signal });
     if (
@@ -80,8 +121,7 @@ export class MiniAppVoice {
         !isAudioMediaType(resolveAudioImportMediaType(params.name)))
     )
       throw new MiniAppError('InvalidArgument', 'Expected a private audio filename.');
-    if (method === 'voice.dictate' || engine === 'deepseek')
-      await confirm(method, engine === 'deepseek' ? 'DeepSeek' : engine);
+    if (engine === 'deepseek') await confirm(method, 'DeepSeek');
     signal.throwIfAborted();
     if (voice.getActivity().kind !== 'idle')
       throw new MiniAppError('Unavailable', 'Another voice operation is running.');
@@ -95,19 +135,9 @@ export class MiniAppVoice {
         });
         return { ok: true };
       }
-      if (method === 'voice.transcribe') {
-        const uri = await this.store.getSavedFileUri(app.id, params.name as string);
-        if (!uri) throw new MiniAppError('Unavailable', 'Private audio file not found.');
-        signal.throwIfAborted();
-        return await transcribePrivate(uri, engine, signal);
-      }
-      const session = await voice.startDictation({ signal, expectedEngine: engine });
-      this.dictation = { key, session };
-      try {
-        return { text: await session.result };
-      } finally {
-        if (this.dictation?.session === session) this.dictation = undefined;
-      }
+      return await this.store.withFileSnapshot(app, params.name as string, signal, (uri) =>
+        transcribePrivate(uri, engine, signal),
+      );
     } catch (error) {
       if (error instanceof MiniAppError) throw error;
       throw new MiniAppError(

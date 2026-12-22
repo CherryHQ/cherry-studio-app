@@ -1198,3 +1198,33 @@ test('private audio uses the selected recognizer without publishing a library tr
     await runtime.dispose();
   }
 });
+
+test('backgrounding aborts private transcription while the engine owns the file', async () => {
+  const started = deferred();
+  const runtime = setup({
+    selected: { transcription: 'system' },
+    systemTranscription: {
+      status: async () => 'ready',
+      run: jest.fn(),
+      transcribePrivate: async (_uri, { signal }) => {
+        started.resolve();
+        return new Promise<never>((_, reject) =>
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+        );
+      },
+    },
+  });
+  try {
+    const work = runtime.transcribePrivate(
+      'file:///notes.m4a',
+      'system',
+      new AbortController().signal,
+    );
+    await started.promise;
+    runtime.background();
+    await expect(work).rejects.toBeDefined();
+    expect(runtime.module.getActivity().kind).toBe('idle');
+  } finally {
+    await runtime.dispose();
+  }
+});

@@ -17,7 +17,6 @@ import {
   mediaTypeForMiniAppAsset,
   MINI_APP_LIMITS,
   MiniAppError,
-  normalizePackagePath,
   parseMiniAppDistributionManifest,
   resolveInstallDisposition,
   resolveLocalizedText,
@@ -26,12 +25,12 @@ import {
   type MiniAppCapabilityMethod,
   type MiniAppModelSlots,
   type MiniAppPackageAsset,
-  type MiniAppPermissionLeaf,
   type MiniAppPreview,
   type MiniAppRecord,
   type MiniAppRuntimeDocument,
   type MiniAppSource,
 } from '@/shared/miniApp';
+import { deepEqual } from '@/shared/utils/deepEqual';
 import { sha256Hex } from '@/shared/utils/sha256';
 
 import { MiniAppAiRunner, type MiniAppAiRunnerDependencies } from './miniAppAiRunner';
@@ -180,27 +179,21 @@ export function createMiniAppModule(
     const review = options.reviewed;
     if (
       'manifest' in review &&
-      JSON.stringify(parseMiniAppManifest(review.manifest).manifest) !==
-        JSON.stringify(inspected.manifest)
+      !deepEqual(parseMiniAppManifest(review.manifest).manifest, inspected.manifest)
     )
       throw new MiniAppError('PermissionDenied', 'The app changed since review. Review it again.');
-    const allowedOptional = new Set<MiniAppPermissionLeaf>(inspected.optionalPermissions);
-    const selectedOptional = (options.grantedOptionalPermissions ?? []).filter((leaf) =>
-      allowedOptional.has(leaf),
-    );
-    const grantedPermissions = [
-      ...new Set<MiniAppPermissionLeaf>([...inspected.requiredPermissions, ...selectedOptional]),
-    ];
+    const oneTap = 'updateAppId' in review;
 
     const timestamp = now();
     const record = await store.commitPackageInstall({
       appId: inspected.manifest.id,
       files: inspected.files,
       expectedContentHash: source.kind !== 'url' && 'digest' in review ? review.digest : undefined,
-      clearExistingData: options.clearExistingData,
+      oneTap,
+      clearExistingData: oneTap ? false : options.clearExistingData,
       buildRecord: (existing) => {
         options.signal?.throwIfAborted();
-        if ('updateAppId' in review) {
+        if (oneTap) {
           if (
             !existing ||
             review.updateAppId !== inspected.manifest.id ||
@@ -209,11 +202,15 @@ export function createMiniAppModule(
               incomingVersion: inspected.manifest.version,
               incomingRequiredPermissions: inspected.requiredPermissions,
               incomingNetworkHosts: inspected.networkHosts,
-            }).canOneTapUpdate ||
-            grantedPermissions.some((leaf) => !existing.grantedPermissions.includes(leaf))
+            }).canOneTapUpdate
           )
             throw new MiniAppError('PermissionDenied', 'This update requires review.');
         }
+        const selected = oneTap ? existing?.grantedPermissions : options.grantedOptionalPermissions;
+        const grantedPermissions = [
+          ...inspected.requiredPermissions,
+          ...inspected.optionalPermissions.filter((leaf) => selected?.includes(leaf)),
+        ];
         return {
           id: inspected.manifest.id,
           manifest: inspected.manifest,
@@ -267,10 +264,7 @@ export function createMiniAppModule(
       );
     }
     const archive = await inspectMiniAppBytes(bytes, signal);
-    if (
-      JSON.stringify(archive.manifest) !==
-      JSON.stringify(parseMiniAppManifest(parsed.manifest).manifest)
-    ) {
+    if (!deepEqual(archive.manifest, parseMiniAppManifest(parsed.manifest).manifest)) {
       throw new MiniAppError(
         'InvalidArgument',
         'Archive manifest.json does not match the distribution manifest.',
@@ -462,7 +456,22 @@ export function createMiniAppModule(
 
       return {
         appId: record.id,
-        packageKey,
+        runtimeKey: record.runtimeKey,
+        async readAsset(relativePath): Promise<MiniAppPackageAsset> {
+          const current = await store.requireInstallation(appId);
+          if (current.record.runtimeKey !== record.runtimeKey)
+            throw new MiniAppError('Cancelled', 'The installed app changed. Reload it.');
+          const path = resolveRelativePackagePath(record.manifest.entry, relativePath);
+          if (!path) throw new MiniAppError('InvalidArgument', 'Invalid package asset path.');
+          const bytes = files.get(path);
+          if (!bytes) throw new MiniAppError('Unavailable', 'Asset not found.');
+          return {
+            path,
+            mediaType: mediaTypeForMiniAppAsset(path),
+            base64: encodeBytesToBase64(bytes),
+            size: bytes.byteLength,
+          };
+        },
         version: record.manifest.version,
         title: resolveLocalizedText(record.manifest.name, locale) || record.id,
         html,
@@ -484,26 +493,6 @@ export function createMiniAppModule(
       changes.fire();
     },
 
-    async readPackageAsset(appId, relativePath, packageKey): Promise<MiniAppPackageAsset> {
-      const record = await store.getRecord(appId);
-      const normalized = record
-        ? resolveRelativePackagePath(record.manifest.entry, relativePath)
-        : normalizePackagePath(relativePath);
-      if (!normalized) {
-        throw new MiniAppError('InvalidArgument', 'Invalid package asset path.');
-      }
-      const bytes = await store.readPackageFile(appId, normalized, packageKey);
-      if (!bytes) {
-        throw new MiniAppError('Unavailable', `Asset "${normalized}" not found.`);
-      }
-      return {
-        path: normalized,
-        mediaType: mediaTypeForMiniAppAsset(normalized),
-        base64: encodeBytesToBase64(bytes),
-        size: bytes.byteLength,
-      };
-    },
-
     async invokeCapability(
       appId: string,
       method: MiniAppCapabilityMethod,
@@ -511,8 +500,8 @@ export function createMiniAppModule(
       host: MiniAppHostCallbacks,
       signal?: AbortSignal,
     ) {
-      const { record, packageKey } = await store.requireInstallation(appId);
-      if (packageKey !== host.packageKey)
+      const { record } = await store.requireInstallation(appId);
+      if (record.runtimeKey !== host.runtimeKey)
         throw new MiniAppError('Cancelled', 'The installed app changed. Reload it.');
       return dispatcher.invoke(record, method, params, host, signal);
     },

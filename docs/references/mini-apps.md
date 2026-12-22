@@ -84,8 +84,11 @@ rollback snapshots are outside the mobile model.
 The catalog stores a stable English name. Display names resolve from `manifest_json` at the
 current locale. The manifest declares permissions, while grant rows decide which declared leaves
 are active. New optional permissions start off. One-tap updates check the incoming package against
-current grants and network hosts inside the install transaction. Replacing the archive invalidates
-the old document's capability calls. Revoking a permission cancels pending calls for that app.
+current grants, confirmed declarations and network hosts inside the install transaction. Only
+granted optional capabilities carry forward automatically. A running document owns its verified
+package resources. Replacing the archive or clearing private data invalidates that document.
+Queued writes recheck the current grants and document identity before executing. Cancellation
+can roll back pending writes. A committed write returns its result even if the app loses focus.
 
 Program bytes live in `Data/MiniApps/packages/<package_key>.miniapp` and private files in
 `Data/MiniApps/data/<data_key>/`. Updates preserve user data by default. Clearing data deletes KV
@@ -103,7 +106,8 @@ belongs to one app and never maps to an SQL identifier. An app can store up to 5
 The system picker copies one user-selected item into private storage. AI user messages can include
 `images` containing private filenames, with a combined limit of 10 MiB. Both the model and the
 app's file-read grant must support the request. Speech uses Cherry's selected engines. Private
-audio transcription returns the text directly without creating documents in the user's library.
+audio transcription uses a temporary copy so overwrites cannot change the input between chunks.
+It returns the text directly without creating documents in the user's library.
 Dictation, cloud speech operations, image generation and each MCP execution require confirmation.
 See the [authoring guide](../../packages/mobile-skills/skills/cherry-miniapp/SKILL.md) for calls
 and permission names.

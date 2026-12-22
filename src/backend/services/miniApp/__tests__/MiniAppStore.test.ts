@@ -15,6 +15,7 @@ function sampleRecord(id = 'com.example.counter'): MiniAppRecord {
     },
     requiredPermissions: ['storage.get', 'storage.set', 'storage.delete', 'storage.keys'],
     optionalPermissions: [],
+    runtimeKey: 'test',
     grantedPermissions: ['storage.get', 'storage.set', 'storage.delete', 'storage.keys'],
     networkHosts: [],
     modelSlots: {},
@@ -45,7 +46,7 @@ describe('MiniAppStore', () => {
     db.failWriteTxCommit(new Error('commit failed'));
     await expect(install('v2')).rejects.toThrow('commit failed');
     expect(
-      new TextDecoder().decode((await store.readPackageFile(appId, 'index.html')) ?? undefined),
+      new TextDecoder().decode((await store.readAllPackageFiles(appId)).get('index.html')),
     ).toBe('v1');
     expect(await store.storageKeys(appId)).toEqual({ keys: ['score', 'theme'] });
   });
@@ -157,4 +158,40 @@ it('uses typed filters and checks collection ownership even for a known record I
   await expect(
     store.readRecords(appId, 'db.query', { collection, appId: 'com.example.other' }),
   ).rejects.toMatchObject({ code: 'InvalidArgument' });
+});
+
+it('rejects embedded nulls consistently without overwriting or deleting a prefix key', async () => {
+  const { store } = createStore();
+  const appId = sampleRecord().id;
+  await store.commitPackageInstall({ appId, files: new Map(), buildRecord: () => sampleRecord() });
+  await store.storageSet(appId, 'doc', 'keep');
+  const invalid = { code: 'InvalidArgument' };
+  await expect(store.storageSet(appId, 'doc\0a', 'overwrite')).rejects.toMatchObject(invalid);
+  await expect(store.storageSet(appId, 'doc', 'cut\0off')).rejects.toMatchObject(invalid);
+  await expect(store.storageGet(appId, 'doc\0b')).rejects.toMatchObject(invalid);
+  await expect(store.storageDelete(appId, 'doc\0b')).rejects.toMatchObject(invalid);
+  expect(await store.storageGet(appId, 'doc')).toEqual({ value: 'keep' });
+});
+
+it('keeps transcription input stable across overwrites and cleans up on failure', async () => {
+  const { store, files } = createStore();
+  const appId = sampleRecord().id;
+  const record = await store.commitPackageInstall({
+    appId,
+    files: new Map(),
+    buildRecord: () => sampleRecord(),
+  });
+  const name = 'current.m4a';
+  const original = new Uint8Array([1, 2]);
+  const replacement = new Uint8Array([3, 4]);
+  await store.fileSave(appId, name, original);
+  await expect(
+    store.withFileSnapshot(record, name, new AbortController().signal, async (uri) => {
+      await store.fileSave(appId, name, replacement);
+      expect(files.get(uri)).toEqual(original);
+      throw new Error('interrupted');
+    }),
+  ).rejects.toThrow('interrupted');
+  expect(await store.fileLoad(appId, name)).toEqual(replacement);
+  expect([...files.keys()].some((key) => key.includes('/staging/'))).toBe(false);
 });

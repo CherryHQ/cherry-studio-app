@@ -23,6 +23,16 @@ import {
 import { readRecords, writeRecords, recordUsage } from './miniAppRecords';
 import { generateOrderKeyBetween } from './utils/orderKey';
 
+function runtimeKey(installation: { packageKey: string; dataKey: string }) {
+  return installation.packageKey + ':' + installation.dataKey;
+}
+
+function checkStorageText(value: string) {
+  // Native SQLite text bindings truncate strings at a zero byte.
+  if (value.includes('\0'))
+    throw new MiniAppError('InvalidArgument', 'Storage text cannot contain a null character.');
+}
+
 function project(
   { app, installation: i }: { app: MiniAppRow; installation: MiniAppInstallationRow },
   permissions: MiniAppPermissionLeaf[],
@@ -31,6 +41,7 @@ function project(
   const granted = new Set(permissions);
   const record: MiniAppRecord = {
     id: app.appId,
+    runtimeKey: runtimeKey(i),
     ...parsed,
     grantedPermissions: [...parsed.requiredPermissions, ...parsed.optionalPermissions].filter((p) =>
       granted.has(p),
@@ -48,7 +59,13 @@ function project(
     packageUpdatedAt: i.packageUpdatedAt,
     lastOpenedAt: app.lastOpenedAt,
   };
-  return { record, packageKey: i.packageKey, dataKey: i.dataKey, contentHash: i.contentHash };
+  return {
+    record,
+    consented: i.consentedDeclaredJson,
+    packageKey: i.packageKey,
+    dataKey: i.dataKey,
+    contentHash: i.contentHash,
+  };
 }
 
 function installed(db: Database) {
@@ -128,12 +145,20 @@ export class MiniAppService {
 
   publish(
     appId: string,
-    build: (current: MiniAppRecord | null) => MiniAppRecord,
-    install?: { contentHash: string; packageKey: string; dataKey: string; clear: boolean },
+    build: (current: MiniAppRecord | null) => Omit<MiniAppRecord, 'runtimeKey'>,
+    install?: {
+      contentHash: string;
+      packageKey: string;
+      dataKey: string;
+      clear: boolean;
+      oneTap: boolean;
+    },
   ) {
     return this.database().withWriteTx(async (tx) => {
       const old = await load(tx, appId);
-      if (!old && !install) throw new MiniAppError('Unavailable', 'MiniApp is not installed.');
+      const active = install ?? old;
+      if (!active) throw new MiniAppError('Unavailable', 'MiniApp is not installed.');
+      const dataKey = old && !install?.clear ? old.dataKey : active.dataKey;
       const next = build(old?.record ?? null);
       if (next.id !== appId || next.manifest.id !== appId)
         throw new MiniAppError('InvalidArgument', 'MiniApp identity changed.');
@@ -163,16 +188,27 @@ export class MiniAppService {
         aiModelId: modelSlots.defaultModelId ?? null,
         aiQuickModelId: modelSlots.quickModelId ?? null,
       };
+      const previous = old?.record.grantedPermissions ?? [];
+      const revoked = previous.filter((p) => !next.grantedPermissions.includes(p));
+      const added = next.grantedPermissions.filter((p) => !previous.includes(p));
       if (install) {
+        if (
+          install.oneTap &&
+          (!old || next.requiredPermissions.some((leaf) => !old.consented.includes(leaf)))
+        )
+          throw new MiniAppError('PermissionDenied', 'This update requires review.');
+        const declared = [...next.requiredPermissions, ...next.optionalPermissions];
         const online = source.kind === 'url';
         const row = {
           appId,
           version: manifest.version,
           manifestJson: manifest,
-          consentedDeclaredJson: [...next.requiredPermissions, ...next.optionalPermissions],
+          consentedDeclaredJson: install.oneTap
+            ? declared.filter((p) => old?.consented.includes(p))
+            : declared,
           contentHash: install.contentHash,
           packageKey: install.packageKey,
-          dataKey: old && !install.clear ? old.dataKey : install.dataKey,
+          dataKey,
           source: online ? ('url' as const) : ('file' as const),
           sourceUrl: online ? source.manifestUrl : null,
           sourceOrigin: online ? new URL(manifest.update?.url ?? source.manifestUrl).origin : null,
@@ -189,12 +225,15 @@ export class MiniAppService {
           .values(row)
           .onConflictDoUpdate({ target: installs.appId, set: row });
         if (install.clear) await clearData(tx, appId);
-      } else if (old?.record.modelSlots !== modelSlots) {
-        await tx.update(installs).set(models).where(eq(installs.appId, appId));
+      } else if (old) {
+        if (old.record.modelSlots !== modelSlots)
+          await tx.update(installs).set(models).where(eq(installs.appId, appId));
+        if (added.some((p) => !old.consented.includes(p)))
+          await tx
+            .update(installs)
+            .set({ consentedDeclaredJson: [...new Set([...old.consented, ...added])] })
+            .where(eq(installs.appId, appId));
       }
-      const previous = old?.record.grantedPermissions ?? [];
-      const revoked = previous.filter((p) => !next.grantedPermissions.includes(p));
-      const added = next.grantedPermissions.filter((p) => !previous.includes(p));
       if (revoked.length)
         await tx
           .delete(grants)
@@ -205,7 +244,10 @@ export class MiniAppService {
           .values(
             added.map((permission) => ({ appId, permission, grantedVersion: manifest.version })),
           );
-      return { next, old };
+      return {
+        next: { ...next, runtimeKey: runtimeKey({ packageKey: active.packageKey, dataKey }) },
+        old,
+      };
     });
   }
 
@@ -223,7 +265,17 @@ export class MiniAppService {
     });
   }
 
-  storageGet(appId: string, key: string) {
+  private writeData<T>(signal: AbortSignal | undefined, operation: (tx: Database) => Promise<T>) {
+    return this.database().withWriteTx(async (tx) => {
+      signal?.throwIfAborted();
+      const result = await operation(tx);
+      signal?.throwIfAborted();
+      return result;
+    });
+  }
+
+  async storageGet(appId: string, key: string) {
+    checkStorageText(key);
     return this.database().withReadDb(async (db) => {
       const [row] = await db
         .select({ value: storage.value })
@@ -233,12 +285,14 @@ export class MiniAppService {
     });
   }
 
-  storageSet(appId: string, key: string, value: string) {
+  storageSet(appId: string, key: string, value: string, signal?: AbortSignal) {
+    checkStorageText(key);
+    checkStorageText(value);
     if (!key || new TextEncoder().encode(key).length > MINI_APP_LIMITS.storageKeyMaxLength)
       throw new MiniAppError('InvalidArgument', 'Invalid storage key.');
     if (new TextEncoder().encode(value).length > MINI_APP_LIMITS.storageValueMaxBytes)
       throw new MiniAppError('QuotaExceeded', 'Storage value exceeds 1 MiB.');
-    return this.database().withWriteTx(async (tx) => {
+    return this.writeData(signal, async (tx) => {
       await tx
         .insert(storage)
         .values({ appId, key, value })
@@ -250,8 +304,9 @@ export class MiniAppService {
     });
   }
 
-  storageDelete(appId: string, key: string) {
-    return this.database().withWriteTx(async (tx) => {
+  storageDelete(appId: string, key: string, signal?: AbortSignal) {
+    checkStorageText(key);
+    return this.writeData(signal, async (tx) => {
       await tx.delete(storage).where(and(eq(storage.appId, appId), eq(storage.key, key)));
       return { ok: true };
     });
@@ -277,7 +332,7 @@ export class MiniAppService {
   readRecords(appId: string, method: string, params: unknown) {
     return this.database().withReadDb((db) => readRecords(db, appId, method, params));
   }
-  writeRecords(appId: string, method: string, params: unknown) {
-    return this.database().withWriteTx((db) => writeRecords(db, appId, method, params));
+  writeRecords(appId: string, method: string, params: unknown, signal?: AbortSignal) {
+    return this.writeData(signal, (db) => writeRecords(db, appId, method, params));
   }
 }
