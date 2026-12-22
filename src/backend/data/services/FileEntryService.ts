@@ -218,6 +218,10 @@ export class FileEntryService {
       .where(and(eq(fileEntryTable.id, id), isNull(fileEntryTable.deletedAt)));
     if (!row) throw DataApiErrorFactory.notFound('FileEntry', id);
     if (row.entry.libraryFileId === null) {
+      if (placement.saveToLibrary === true)
+        throw DataApiErrorFactory.conflict(
+          'The file is conversation-only, not in the file library.',
+        );
       if (placement.baseUpdatedAt !== undefined && row.entry.updatedAt !== placement.baseUpdatedAt)
         throw DataApiErrorFactory.conflict('The draft changed. Read it again before editing.');
       if (
@@ -229,6 +233,8 @@ export class FileEntryService {
         );
       return;
     }
+    if (placement.saveToLibrary === false)
+      throw DataApiErrorFactory.conflict('The file is already saved to the file library.');
     if (!row.file || row.file.deletedAt !== null)
       throw DataApiErrorFactory.notFound('FileEntry', id);
     if (row.file.currentEntryId !== id)

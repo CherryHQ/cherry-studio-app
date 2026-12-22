@@ -176,7 +176,7 @@ export function createWriteFileTool(
   const schema = segmentedWrites ? stagedSchema : directSchema;
   const destination = access?.folderId
     ? 'Use a workspace path. For overwrite or append, supply both base fields from the last read.'
-    : 'Use a plain filename at the library root. Names can repeat.' +
+    : 'Use a plain filename at the library root. Rewriting a unique root file already available in this conversation advances a new version on it.' +
       (access
         ? ' Append only to a draft created this turn, using its saved name and both base fields.'
         : '');
@@ -211,7 +211,8 @@ export function createWriteFileTool(
 
       const { mode, part, base_file_entry_id, base_revision, content, save_to_library } =
         parsed.data;
-      const saveToLibrary = save_to_library !== false;
+      const requestedSaveToLibrary = save_to_library;
+      const saveToLibrary = requestedSaveToLibrary !== false;
       const hasBase = base_file_entry_id !== undefined || base_revision !== undefined;
       const segmented =
         mode === 'part' || mode === 'finish' || mode === 'status' || mode === 'discard';
@@ -294,14 +295,32 @@ export function createWriteFileTool(
         mode: operation,
         baseFileEntryId: base_file_entry_id,
         baseUpdatedAt: base_revision,
-        ...(saveToLibrary ? {} : { saveToLibrary: false }),
+        ...(requestedSaveToLibrary !== undefined ? { saveToLibrary: requestedSaveToLibrary } : {}),
       } as const;
       if (segmented && writePart && access) {
-        const result = await writePart({ mode, path, part, content }, signal, (file) =>
-          access.write({ ...targetFile, data: file }, signal),
+        const result = await writePart(
+          {
+            mode,
+            path,
+            part,
+            content,
+            ...(requestedSaveToLibrary !== undefined
+              ? { saveToLibrary: requestedSaveToLibrary }
+              : {}),
+          },
+          signal,
+          (file, resolvedSaveToLibrary) =>
+            access.write(
+              {
+                ...targetFile,
+                saveToLibrary: resolvedSaveToLibrary,
+                data: file,
+              },
+              signal,
+            ),
         );
         return 'entry' in result
-          ? savedResult(result, operation, base_file_entry_id, base_revision, saveToLibrary)
+          ? savedResult(result, operation, base_file_entry_id, base_revision)
           : result;
       }
 
@@ -355,7 +374,7 @@ export function createWriteFileTool(
         );
         saved = { entry, filename: entry.filename, effect: 'file_created' };
       }
-      return savedResult(saved, operation, base_file_entry_id, base_revision, saveToLibrary);
+      return savedResult(saved, operation, base_file_entry_id, base_revision);
     },
   };
 }
@@ -393,17 +412,18 @@ function savedResult(
   operation: 'create' | 'append' | 'overwrite',
   baseFileEntryId?: string,
   baseRevision?: number,
-  saveToLibrary = true,
 ): RuntimeToolResult {
   const { entry, filename: savedName, effect } = saved;
+  const sourceFileEntryId = saved.sourceFileEntryId ?? baseFileEntryId;
+  const previousRevision = saved.previousRevision ?? baseRevision;
   return {
     value: {
       status: 'created',
       operation,
       effect,
-      ...(saveToLibrary ? {} : { savedToLibrary: false }),
-      ...(baseFileEntryId && baseRevision !== undefined
-        ? { sourceFileEntryId: baseFileEntryId, previousRevision: baseRevision }
+      ...(entry.isConversationOnly ? { savedToLibrary: false } : {}),
+      ...(sourceFileEntryId && previousRevision !== undefined
+        ? { sourceFileEntryId, previousRevision }
         : {}),
       fileEntryId: entry.id,
       revision: entry.updatedAt,

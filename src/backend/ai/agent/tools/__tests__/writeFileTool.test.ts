@@ -435,6 +435,36 @@ describe('writeFileTool', () => {
     });
     expect(badOverwrite.value).toMatchObject({ status: 'error', code: 'invalid_tool_input' });
     expect(access.write).not.toHaveBeenCalled();
+
+    // Source metadata returned by automatic root version reuse is surfaced to callers.
+    const rootAccess = {
+      folderId: null,
+      write: jest.fn(async () => ({
+        entry: FileEntrySchema.parse({
+          createdAt: 1,
+          filename: 'report.md',
+          id: '00000000-0000-7000-8000-000000000002',
+          mediaType: 'text/markdown',
+          provenance: 'generated',
+          size: 4,
+          updatedAt: 2,
+        }),
+        filename: 'report.md',
+        effect: 'version_created' as const,
+        sourceFileEntryId: '00000000-0000-7000-8000-000000000001',
+        previousRevision: 1,
+      })),
+    } as unknown as WorkspaceFileAccess;
+    const reused = await execute(createWriteFileTool(files, rootAccess), {
+      content: 'next',
+      filename: 'report.md',
+    });
+    expect(reused.value).toMatchObject({
+      effect: 'version_created',
+      sourceFileEntryId: '00000000-0000-7000-8000-000000000001',
+      previousRevision: 1,
+    });
+    expect(reused.value).not.toHaveProperty('savedToLibrary');
   });
 });
 
@@ -445,6 +475,7 @@ function createFilesPort() {
       mediaType: string;
       name: string;
       provenance: FileEntryProvenance;
+      saveToLibrary?: boolean;
     }) =>
       FileEntrySchema.parse({
         createdAt: 1,
@@ -452,6 +483,7 @@ function createFilesPort() {
         id: '00000000-0000-7000-8000-000000000001',
         mediaType: input.mediaType,
         provenance: input.provenance,
+        ...(input.saveToLibrary === false ? { isConversationOnly: true } : {}),
         size: new TextEncoder().encode(input.data).length,
         updatedAt: 1,
       }),
