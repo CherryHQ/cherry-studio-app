@@ -1,9 +1,30 @@
 import type { DiagnosticFeedbackFeature } from '@/shared/contracts/diagnostics';
-import type { NavigationPinTabId } from '@/shared/data/preference/preferenceSchema';
+import {
+  parseMiniAppDockTabId,
+  toMiniAppDockTabId,
+  type NavigationDockPinId,
+  type NavigationPinTabId,
+} from '@/shared/data/preference/preferenceSchema';
 
-export type NavTabId = 'chat' | NavigationPinTabId | 'more';
+export type StaticNavTabId = 'chat' | NavigationPinTabId | 'more';
+export type StaticNavDestinationId = StaticNavTabId | 'settings';
+export type NavTabId = 'chat' | NavigationDockPinId | 'more';
 export type NavDestinationId = NavTabId | 'settings';
 export type MoreModuleId = Exclude<NavigationPinTabId, 'agents'>;
+
+export const MINI_APP_PINNED_PATH_PREFIX = '/mini-apps/pinned/';
+
+export function parsePinnedMiniAppPathname(pathname: string): string | null {
+  if (!pathname.startsWith(MINI_APP_PINNED_PATH_PREFIX)) return null;
+  const segment = pathname.slice(MINI_APP_PINNED_PATH_PREFIX.length);
+  if (!segment || segment.includes('/')) return null;
+  try {
+    const decoded = decodeURIComponent(segment);
+    return parseMiniAppDockTabId(toMiniAppDockTabId(decoded));
+  } catch {
+    return null;
+  }
+}
 
 export type SidebarNavDestination =
   | 'agentMarket'
@@ -12,6 +33,7 @@ export type SidebarNavDestination =
   | 'devices'
   | 'library'
   | 'mcp'
+  | 'miniApps'
   | 'more'
   | 'paintings'
   | 'plugins'
@@ -60,6 +82,14 @@ export const NAV_ROUTE_MANIFEST = {
     sidebarDestination: 'skills',
     stackRoute: 'skills',
     titleKey: 'skills.title',
+  },
+  miniApps: {
+    exactRootPathnames: ['/mini-apps'],
+    href: '/mini-apps',
+    pathPrefixes: ['/mini-apps'],
+    sidebarDestination: 'miniApps',
+    stackRoute: 'mini-apps',
+    titleKey: 'miniApps.title',
   },
   agentMarket: {
     exactRootPathnames: ['/agent-market'],
@@ -154,18 +184,24 @@ export const NAV_ROUTE_MANIFEST = {
     stackRoute: 'settings',
     titleKey: 'navigation.settings',
   },
-} as const satisfies Record<NavDestinationId, NavRouteSpec>;
+} as const satisfies Record<StaticNavDestinationId, NavRouteSpec>;
 
-export const NAV_DESTINATION_IDS = Object.keys(NAV_ROUTE_MANIFEST) as readonly NavDestinationId[];
+export const NAV_DESTINATION_IDS = Object.keys(
+  NAV_ROUTE_MANIFEST,
+) as readonly StaticNavDestinationId[];
 
 export function getNavHref(id: NavDestinationId): string {
-  return NAV_ROUTE_MANIFEST[id].href;
+  const appId = parseMiniAppDockTabId(id);
+  if (appId) return `${MINI_APP_PINNED_PATH_PREFIX}${encodeURIComponent(appId)}`;
+  return NAV_ROUTE_MANIFEST[id as StaticNavDestinationId].href;
 }
 
 export function getNavTitleKey(id: NavDestinationId): string {
-  return NAV_ROUTE_MANIFEST[id].titleKey;
+  if (parseMiniAppDockTabId(id)) return 'miniApps.title';
+  return NAV_ROUTE_MANIFEST[id as StaticNavDestinationId].titleKey;
 }
 
 export function getNavStackRoute(id: NavDestinationId): string {
-  return NAV_ROUTE_MANIFEST[id].stackRoute;
+  if (parseMiniAppDockTabId(id)) return 'mini-apps';
+  return NAV_ROUTE_MANIFEST[id as StaticNavDestinationId].stackRoute;
 }

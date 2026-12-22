@@ -16,8 +16,12 @@ import { Keyboard } from 'react-native';
 
 import { useFoldRegionLayout, useWindowClass } from '@/frontend/appShell/layout';
 import { useFirstUseAdmission } from '@/frontend/appShell/navigation';
+import { useOptionalBackendModule } from '@/frontend/data';
 import { usePreference } from '@/frontend/data/hooks/usePreference';
-import type { NavigationPinTabId } from '@/shared/data/preference/preferenceSchema';
+import {
+  parseMiniAppDockTabId,
+  type NavigationDockPinId,
+} from '@/shared/data/preference/preferenceSchema';
 
 import {
   canPinTab,
@@ -60,6 +64,7 @@ import {
 
 export function NavigationShellProvider({ children }: PropsWithChildren) {
   const [rawPinnedTabs, setRawPinnedTabs] = usePreference('ui.navigation.pinned_tabs');
+  const miniApps = useOptionalBackendModule('miniApps');
   const pathname = usePathname();
   const router = useRouter();
   const windowClass = useWindowClass();
@@ -81,7 +86,7 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
   const nextLocalBackIdRef = useRef(0);
   const [isFileListCollapsed, setFileListCollapsed] = useState(false);
   const [storedPopover, setStoredPopover] = useState<{
-    pinnedTabs: readonly NavigationPinTabId[];
+    pinnedTabs: readonly NavigationDockPinId[];
     popover: NavPinPopoverState;
   } | null>(null);
   const [dragState, setDragState] = useState<NavDragState | null>(null);
@@ -136,6 +141,37 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
       setDragState(null);
     }
   }, [isAtRoot, shellMode]);
+
+  const hasPinnedMiniApp = pinnedTabs.some((id) => parseMiniAppDockTabId(id) !== null);
+  useEffect(() => {
+    if (!miniApps || !hasPinnedMiniApp) return;
+    let cancelled = false;
+    const reconcile = () => {
+      void miniApps.list().then(
+        (items) => {
+          if (cancelled) return;
+          const installedIds = new Set(items.map((item) => item.id));
+          const current = pinnedTabsRef.current;
+          const next = current.filter((tabId) => {
+            const appId = parseMiniAppDockTabId(tabId);
+            return appId === null || installedIds.has(appId);
+          });
+          if (next.length !== current.length) {
+            void setRawPinnedTabsRef.current(next);
+          }
+        },
+        () => {
+          /* Non-fatal: keep existing dock pins when the MiniApp store cannot be read. */
+        },
+      );
+    };
+    reconcile();
+    const unsubscribe = miniApps.subscribe(reconcile);
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [hasPinnedMiniApp, miniApps]);
 
   useEffect(() => {
     if (!dragState) return;
@@ -194,7 +230,7 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
     setStoredPopover(null);
   }, []);
 
-  const pinTabToDock = useCallback((id: NavigationPinTabId, insertIndex?: number): boolean => {
+  const pinTabToDock = useCallback((id: NavigationDockPinId, insertIndex?: number): boolean => {
     const currentPinned = pinnedTabsRef.current;
     if (currentPinned.includes(id)) return false;
     if (!canPinTab(currentPinned, id)) {
@@ -208,7 +244,7 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
     return true;
   }, []);
 
-  const unpinTabFromDock = useCallback((id: NavigationPinTabId): boolean => {
+  const unpinTabFromDock = useCallback((id: NavigationDockPinId): boolean => {
     const currentPinned = pinnedTabsRef.current;
     if (!canUnpinTab(currentPinned, id)) {
       haptics.warning();
@@ -221,7 +257,7 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
     return true;
   }, []);
 
-  const reorderMiddleTab = useCallback((id: NavigationPinTabId, targetIndex: number) => {
+  const reorderMiddleTab = useCallback((id: NavigationDockPinId, targetIndex: number) => {
     const currentPinned = pinnedTabsRef.current;
     const next = reorderPinnedTab(currentPinned, id, targetIndex);
     if (
@@ -235,7 +271,7 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
   }, []);
 
   const activateDrag = useCallback(
-    (id: NavigationPinTabId, source: 'dock' | 'more', metrics: NavDragMetrics) => {
+    (id: NavigationDockPinId, source: 'dock' | 'more', metrics: NavDragMetrics) => {
       setStoredPopover(null);
       haptics.medium();
       const next = { id, source, ...metrics };
@@ -293,6 +329,14 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
 
       if (options?.push) {
         currentRouter.push(href);
+        return;
+      }
+      if (parseMiniAppDockTabId(id)) {
+        if (resolveNavDestination(pathnameRef.current) === 'settings') {
+          currentRouter.dismissTo(href);
+        } else {
+          currentRouter.navigate(href);
+        }
         return;
       }
       if (mainNavigatorRef.current?.(id, currentRouter, href)) {

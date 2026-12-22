@@ -1,4 +1,4 @@
-import { withPlugins, type ExportedConfig } from 'expo/config-plugins';
+import { withPlugins, type ExportedConfig, type InfoPlist } from 'expo/config-plugins';
 
 import appConfig from '../../../app.json';
 
@@ -71,7 +71,7 @@ test('voice plugins retain microphone purposes and the app-owned audio/processin
     ...config,
     modRawConfig: config,
     modRequest: { ...request, platform: 'ios', modName: 'infoPlist' },
-    modResults: { ...appConfig.expo.ios.infoPlist },
+    modResults: { ...appConfig.expo.ios.infoPlist } as InfoPlist,
   });
   expect(result.modResults.NSMicrophoneUsageDescription).toContain('voice input');
   expect(staticInfoPlist.NSSpeechRecognitionUsageDescription).toContain('voice input');

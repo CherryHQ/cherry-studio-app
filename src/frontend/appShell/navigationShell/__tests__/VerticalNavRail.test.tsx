@@ -100,6 +100,7 @@ jest.mock('react-i18next', () => ({
 
 jest.mock('uniwind', () => ({
   useCSSVariable: (tokens: string[]) => tokens.map((name) => name.replace('--color-', '')),
+  withUniwind: (component: unknown) => component,
 }));
 
 jest.mock('../NavIcon', () => {

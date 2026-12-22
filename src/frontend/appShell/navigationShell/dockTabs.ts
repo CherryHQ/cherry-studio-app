@@ -1,6 +1,9 @@
 import {
+  isMiniAppDockTabId,
   MAX_NAVIGATION_PINNED_TABS,
   normalizeNavigationPinnedTabs as normalizePinnedTabs,
+  toMiniAppDockTabId,
+  type NavigationDockPinId,
   type NavigationPinTabId,
 } from '@/shared/data/preference';
 
@@ -14,6 +17,8 @@ import {
   type NavDestinationId,
   type NavRouteSpec,
   type NavTabId,
+  parsePinnedMiniAppPathname,
+  type StaticNavDestinationId,
 } from './navRouteManifest';
 
 export {
@@ -26,11 +31,13 @@ export {
   type NavDestinationId,
   type NavRouteSpec,
   type NavTabId,
+  parsePinnedMiniAppPathname,
+  type StaticNavDestinationId,
 };
 
 export type DockDragPreviewInput = {
   draggingOut: boolean;
-  id: NavigationPinTabId;
+  id: NavigationDockPinId;
   insertIndex: number;
   overDock: boolean;
   source: 'dock' | 'more';
@@ -39,7 +46,7 @@ export type DockDragPreviewInput = {
 export type DockDragPreviewState = {
   canDrop: boolean;
   isFull: boolean;
-  previewTabId: NavigationPinTabId | null;
+  previewTabId: NavigationDockPinId | null;
   tabs: NavTabId[];
 };
 
@@ -50,6 +57,7 @@ export { normalizePinnedTabs };
 
 export const MORE_MODULE_IDS: readonly MoreModuleId[] = [
   'skills',
+  'miniApps',
   'drawings',
   'files',
   'mcp',
@@ -66,28 +74,31 @@ export const WIDE_RAIL_DESTINATIONS: readonly ('chat' | NavigationPinTabId)[] = 
   ...MORE_MODULE_IDS,
 ] as const;
 
-const REQUIRED_MIDDLE_TABS = new Set<NavigationPinTabId>(['agents']);
+const REQUIRED_MIDDLE_TABS = new Set<NavigationDockPinId>(['agents']);
 
-const ROOT_PATHNAME_TO_DEST: readonly [string, NavDestinationId][] = NAV_DESTINATION_IDS.flatMap(
-  (id) =>
-    NAV_ROUTE_MANIFEST[id].pathPrefixes.map((prefix): [string, NavDestinationId] => [prefix, id]),
-);
+const ROOT_PATHNAME_TO_DEST: readonly [string, StaticNavDestinationId][] =
+  NAV_DESTINATION_IDS.flatMap((id) =>
+    NAV_ROUTE_MANIFEST[id].pathPrefixes.map((prefix): [string, StaticNavDestinationId] => [
+      prefix,
+      id,
+    ]),
+  );
 
 const EXACT_ROOT_PATHNAMES = new Set<string>(
   NAV_DESTINATION_IDS.flatMap((id) => NAV_ROUTE_MANIFEST[id].exactRootPathnames),
 );
 
 export function canPinTab(
-  pinnedTabs: readonly NavigationPinTabId[],
-  id: NavigationPinTabId,
+  pinnedTabs: readonly NavigationDockPinId[],
+  id: NavigationDockPinId,
 ): boolean {
   const normalized = normalizePinnedTabs(pinnedTabs);
   return !normalized.includes(id) && normalized.length < MAX_MIDDLE_TABS;
 }
 
 export function canUnpinTab(
-  pinnedTabs: readonly NavigationPinTabId[],
-  id: NavigationPinTabId,
+  pinnedTabs: readonly NavigationDockPinId[],
+  id: NavigationDockPinId,
 ): boolean {
   const normalized = normalizePinnedTabs(pinnedTabs);
   return !REQUIRED_MIDDLE_TABS.has(id) && normalized.includes(id);
@@ -101,8 +112,8 @@ export type DockPopoverActions = {
 };
 
 export function resolveDockPopoverActions(
-  pinnedTabs: readonly NavigationPinTabId[],
-  id: NavigationPinTabId,
+  pinnedTabs: readonly NavigationDockPinId[],
+  id: NavigationDockPinId,
 ): DockPopoverActions {
   const normalized = normalizePinnedTabs(pinnedTabs);
   const currentIndex = normalized.indexOf(id);
@@ -115,18 +126,18 @@ export function resolveDockPopoverActions(
 }
 
 export function hasDockPopoverActions(
-  pinnedTabs: readonly NavigationPinTabId[],
-  id: NavigationPinTabId,
+  pinnedTabs: readonly NavigationDockPinId[],
+  id: NavigationDockPinId,
 ): boolean {
   const { canMoveLeft, canMoveRight, canUnpin } = resolveDockPopoverActions(pinnedTabs, id);
   return canMoveLeft || canMoveRight || canUnpin;
 }
 
 export function pinTab(
-  pinnedTabs: readonly NavigationPinTabId[],
-  id: NavigationPinTabId,
+  pinnedTabs: readonly NavigationDockPinId[],
+  id: NavigationDockPinId,
   insertIndex?: number,
-): NavigationPinTabId[] {
+): NavigationDockPinId[] {
   const normalized = normalizePinnedTabs(pinnedTabs);
   if (normalized.includes(id) || normalized.length >= MAX_MIDDLE_TABS) return normalized;
   const boundedIndex =
@@ -139,19 +150,19 @@ export function pinTab(
 }
 
 export function unpinTab(
-  pinnedTabs: readonly NavigationPinTabId[],
-  id: NavigationPinTabId,
-): NavigationPinTabId[] {
+  pinnedTabs: readonly NavigationDockPinId[],
+  id: NavigationDockPinId,
+): NavigationDockPinId[] {
   const normalized = normalizePinnedTabs(pinnedTabs);
   if (!canUnpinTab(normalized, id)) return normalized;
   return normalized.filter((item) => item !== id);
 }
 
 export function reorderPinnedTab(
-  pinnedTabs: readonly NavigationPinTabId[],
-  id: NavigationPinTabId,
+  pinnedTabs: readonly NavigationDockPinId[],
+  id: NavigationDockPinId,
   targetIndex: number,
-): NavigationPinTabId[] {
+): NavigationDockPinId[] {
   const normalized = normalizePinnedTabs(pinnedTabs);
   const from = normalized.indexOf(id);
   if (from < 0) return normalized;
@@ -164,13 +175,13 @@ export function reorderPinnedTab(
 }
 
 /** Resolves the 3–5 bottom/vertical dock tabs with locked `chat` and `more` bookends. */
-export function resolveDockTabs(pinnedTabs: readonly NavigationPinTabId[]): NavTabId[] {
+export function resolveDockTabs(pinnedTabs: readonly NavigationDockPinId[]): NavTabId[] {
   return ['chat', ...normalizePinnedTabs(pinnedTabs), 'more'];
 }
 
 /** Computes the live post-drop dock layout shown while dragging a module or dock tab. */
 export function resolveDockDragPreview(
-  pinnedTabs: readonly NavigationPinTabId[],
+  pinnedTabs: readonly NavigationDockPinId[],
   drag: DockDragPreviewInput | null,
 ): DockDragPreviewState {
   const normalized = normalizePinnedTabs(pinnedTabs);
@@ -233,13 +244,15 @@ export function resolveDockDragPreview(
 }
 
 /** Modules shown inside 「更多」 remain mutually exclusive with pinned dock tabs. */
-export function resolveMoreModules(pinnedTabs: readonly NavigationPinTabId[]): MoreModuleId[] {
-  const pinned = new Set(normalizePinnedTabs(pinnedTabs));
+export function resolveMoreModules(pinnedTabs: readonly NavigationDockPinId[]): MoreModuleId[] {
+  const pinned = new Set<string>(normalizePinnedTabs(pinnedTabs));
   return MORE_MODULE_IDS.filter((id) => !pinned.has(id));
 }
 
 /** Maps a drawer-shell pathname to its top-level navigation destination, if any. */
 export function resolveNavDestination(pathname: string): NavDestinationId | undefined {
+  const pinnedMiniAppId = parsePinnedMiniAppPathname(pathname);
+  if (pinnedMiniAppId) return toMiniAppDockTabId(pinnedMiniAppId);
   return ROOT_PATHNAME_TO_DEST.find(
     ([root]) => pathname === root || (root !== '/' && pathname.startsWith(`${root}/`)),
   )?.[1];
@@ -247,22 +260,24 @@ export function resolveNavDestination(pathname: string): NavDestinationId | unde
 
 /** True only when at a first-level destination root where compact floating dock stays visible. */
 export function isRootNavPathname(pathname: string): boolean {
-  return EXACT_ROOT_PATHNAMES.has(pathname);
+  return EXACT_ROOT_PATHNAMES.has(pathname) || parsePinnedMiniAppPathname(pathname) !== null;
 }
 
 /** Compact dock highlights the matching pinned tab, or falls back to `more` for unpinned modules. */
 export function resolveActiveDockTab(
   destination: NavDestinationId | undefined,
-  pinnedTabs: readonly NavigationPinTabId[],
+  pinnedTabs: readonly NavigationDockPinId[],
 ): NavTabId | undefined {
   if (!destination || destination === 'settings') return undefined;
   const tabs = new Set<NavTabId>(resolveDockTabs(pinnedTabs));
-  return tabs.has(destination) ? destination : 'more';
+  if (tabs.has(destination)) return destination;
+  if (isMiniAppDockTabId(destination)) return tabs.has('miniApps') ? 'miniApps' : 'more';
+  return 'more';
 }
 
 export function isUnpinnedModuleRoot(
   pathname: string,
-  pinnedTabs: readonly NavigationPinTabId[],
+  pinnedTabs: readonly NavigationDockPinId[],
 ): boolean {
   if (!isRootNavPathname(pathname)) return false;
   const dest = resolveNavDestination(pathname);
@@ -277,7 +292,7 @@ export function isUnpinnedModuleRoot(
  */
 export function resolveCompactLeadingAction(
   pathname: string,
-  pinnedTabs: readonly NavigationPinTabId[],
+  pinnedTabs: readonly NavigationDockPinId[],
 ): 'drawer' | 'back' {
   if (!isRootNavPathname(pathname)) return 'back';
   return isUnpinnedModuleRoot(pathname, pinnedTabs) ? 'back' : 'drawer';

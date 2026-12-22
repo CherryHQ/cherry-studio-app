@@ -593,6 +593,11 @@ export type { ActionEditorItem, ActionEditorProps } from './message-row/action-e
 export { FormPage } from './form-page/form-page';
 export { SheetContent } from './bottom-sheet/sheet-content';
 export { WebSurface } from './web-surface/web-surface';
+export {
+  FloatingWebBanner,
+  FloatingWebChrome,
+  type FloatingWebChromeAction,
+} from './web-surface/floating-chrome';
 export { ImagePages } from './image-viewport/image-pages';
 export type { ImagePage } from './image-viewport/image-pages';
 export { Citation } from './message-part/components/citation';

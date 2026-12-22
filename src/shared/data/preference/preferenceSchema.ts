@@ -47,6 +47,7 @@ export type FontSizeStep = (typeof FONT_SIZE_STEPS)[number];
 export const NAVIGATION_PINNABLE_TAB_IDS = [
   'agents',
   'skills',
+  'miniApps',
   'drawings',
   'files',
   'mcp',
@@ -57,6 +58,34 @@ export const NAVIGATION_PINNABLE_TAB_IDS = [
   'agentMarket',
 ] as const;
 export type NavigationPinTabId = (typeof NAVIGATION_PINNABLE_TAB_IDS)[number];
+
+export const MINI_APP_DOCK_TAB_PREFIX = 'miniApp:';
+export type MiniAppDockTabId = `${typeof MINI_APP_DOCK_TAB_PREFIX}${string}`;
+export type NavigationDockPinId = NavigationPinTabId | MiniAppDockTabId;
+
+const VALID_MINI_APP_DOCK_APP_ID = /^[a-z0-9.-]+$/;
+
+export function toMiniAppDockTabId(appId: string): MiniAppDockTabId {
+  return `${MINI_APP_DOCK_TAB_PREFIX}${appId}`;
+}
+
+export function parseMiniAppDockTabId(id: string): string | null {
+  if (!id.startsWith(MINI_APP_DOCK_TAB_PREFIX)) return null;
+  const appId = id.slice(MINI_APP_DOCK_TAB_PREFIX.length);
+  if (
+    !appId ||
+    appId.length > 120 ||
+    appId.includes('..') ||
+    !VALID_MINI_APP_DOCK_APP_ID.test(appId)
+  ) {
+    return null;
+  }
+  return appId;
+}
+
+export function isMiniAppDockTabId(id: string): id is MiniAppDockTabId {
+  return parseMiniAppDockTabId(id) !== null;
+}
 
 /** These defaults are delivered by the organization in enterprise profiles. */
 export const ENTERPRISE_DEFAULT_MODEL_KEYS = [
@@ -165,7 +194,7 @@ export interface PreferenceSchema {
   'ui.chat.background': ChatBackground | null;
   'ui.font_size_step': FontSizeStep;
   'ui.haptics.enabled': boolean;
-  'ui.navigation.pinned_tabs': NavigationPinTabId[];
+  'ui.navigation.pinned_tabs': NavigationDockPinId[];
   'ui.sidebar.background': SidebarBackground;
   /** The user hid the sidebar a wide window would otherwise keep beside the content. */
   'ui.sidebar.collapsed': boolean;

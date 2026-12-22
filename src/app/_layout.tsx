@@ -1,4 +1,4 @@
-import { useStackAppearance, routeOptions } from '@cherrystudio/ui/layout';
+import { useScreenOrientation, useStackAppearance, routeOptions } from '@cherrystudio/ui/layout';
 import {
   Alert,
   BottomSheetProvider,
@@ -245,6 +245,7 @@ function PostSplashOverlays() {
 
 function RootStack() {
   const appearance = useStackAppearance();
+  const landscapeOrientation = useScreenOrientation('allow-landscape');
 
   return (
     <Stack screenOptions={appearance.root}>
@@ -276,10 +277,13 @@ function RootStack() {
           return imageEditRequestId ? `${fileEntryId}:${imageEditRequestId}` : fileEntryId;
         }}
         name="files/[fileEntryId]"
-        options={routeOptions.opaqueHeader}
+        options={{ ...routeOptions.opaqueHeader, orientation: landscapeOrientation }}
       />
       <Stack.Screen name="share-destination" options={routeOptions.opaqueHeader} />
-      <Stack.Screen name="mermaid-diagram" options={routeOptions.opaqueHeader} />
+      <Stack.Screen
+        name="mermaid-diagram"
+        options={{ ...routeOptions.opaqueHeader, orientation: landscapeOrientation }}
+      />
       <Stack.Screen name="edit-reply" options={routeOptions.opaqueHeader} />
       <Stack.Screen name="uu-remote/callback" options={routeOptions.instant} />
       <Stack.Screen name="share" options={routeOptions.fixedOverlay} />

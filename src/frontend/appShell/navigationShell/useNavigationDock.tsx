@@ -4,11 +4,15 @@ import { memo, type ReactNode, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { FeatureGuideTarget } from '@/frontend/appShell/featureGuide';
-import type { NavigationPinTabId } from '@/shared/data/preference/preferenceSchema';
+import {
+  parseMiniAppDockTabId,
+  type NavigationDockPinId,
+} from '@/shared/data/preference/preferenceSchema';
 
 import { createDockItem } from './dockItem';
 import { type DockDragPreviewState, type NavTabId, resolveDockDragPreview } from './dockTabs';
 import { type NavDragState, type useNavigationShell, useNavigationShellInteraction } from './state';
+import { useMiniAppDockMetaMap } from './useMiniAppDockMetaMap';
 import { usePinDragGesture } from './usePinDragGesture';
 
 const DockMiddleTabGestureWrapper = memo(function DockMiddleTabGestureWrapper({
@@ -16,7 +20,7 @@ const DockMiddleTabGestureWrapper = memo(function DockMiddleTabGestureWrapper({
   tabId,
 }: {
   children: ReactNode;
-  tabId: NavigationPinTabId;
+  tabId: NavigationDockPinId;
 }) {
   const panGesture = usePinDragGesture(tabId, 'dock');
   return <NavigationDock.DragHandle gesture={panGesture}>{children}</NavigationDock.DragHandle>;
@@ -68,14 +72,24 @@ export function useNavigationDock(
   shell: ReturnType<typeof useNavigationShell>,
   visible: boolean,
 ): NavigationDockProps<NavTabId> {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const locale = i18n?.resolvedLanguage ?? i18n?.language ?? 'en';
   const { dragState } = useNavigationShellInteraction();
   const { pinnedTabs, activeDockTab, isAtRoot, navigateToDestination, registerDockRect } = shell;
+  const metaIds = useMemo(
+    () => (dragState ? [...pinnedTabs, dragState.id] : pinnedTabs),
+    [dragState, pinnedTabs],
+  );
+  const miniAppMetaMap = useMiniAppDockMetaMap(metaIds, locale);
   const preview = useMemo(
     () => resolveDockDragPreview(pinnedTabs, dragState),
     [pinnedTabs, dragState],
   );
   const items = useMemo(() => {
+    const getMeta = (id: NavTabId) => {
+      const appId = parseMiniAppDockTabId(id);
+      return appId ? miniAppMetaMap.get(appId) : undefined;
+    };
     const result = preview.tabs.map((id) =>
       createDockItem(
         id,
@@ -85,6 +99,7 @@ export function useNavigationDock(
           : dragState?.source === 'dock' && dragState.id === id && !dragState.draggingOut
             ? 'move'
             : undefined,
+        getMeta(id),
       ),
     );
     // A pending removal must keep its original gesture target alive until release or cancellation.
@@ -94,10 +109,14 @@ export function useNavigationDock(
       !preview.tabs.includes(dragState.id)
     ) {
       const insertAt = Math.min(result.length, Math.max(1, pinnedTabs.indexOf(dragState.id) + 1));
-      result.splice(insertAt, 0, createDockItem(dragState.id, t, 'detached'));
+      result.splice(
+        insertAt,
+        0,
+        createDockItem(dragState.id, t, 'detached', getMeta(dragState.id)),
+      );
     }
     return result;
-  }, [dragState, pinnedTabs, preview, t]);
+  }, [dragState, miniAppMetaMap, pinnedTabs, preview, t]);
 
   return {
     visible,

@@ -36,6 +36,7 @@ describe('dockTabs', () => {
     expect(resolveDockTabs(DEFAULT_PINNED_TABS)).toEqual(['chat', 'agents', 'more']);
     expect(resolveMoreModules(DEFAULT_PINNED_TABS)).toEqual([
       'skills',
+      'miniApps',
       'drawings',
       'files',
       'mcp',
@@ -51,6 +52,7 @@ describe('dockTabs', () => {
     expect(resolveDockTabs(five)).toEqual(['chat', 'agents', 'drawings', 'files', 'more']);
     expect(resolveMoreModules(five)).toEqual([
       'skills',
+      'miniApps',
       'mcp',
       'plugins',
       'builtinTools',
@@ -263,6 +265,21 @@ describe('dockTabs', () => {
       previewTabId: 'agents',
       tabs: ['chat', 'agents', 'drawings', 'more'],
     });
+  });
+
+  it('supports pinning individual MiniApps to the bottom dock and resolving pinned routes', () => {
+    const miniAppPin = 'miniApp:local.cherry.trip' as const;
+    expect(normalizePinnedTabs(['agents', miniAppPin, 'miniApp:../bad'])).toEqual([
+      'agents',
+      miniAppPin,
+    ]);
+    expect(pinTab(['agents'], miniAppPin)).toEqual(['agents', miniAppPin]);
+    expect(unpinTab(['agents', miniAppPin], miniAppPin)).toEqual(['agents']);
+    expect(resolveNavDestination('/mini-apps/pinned/local.cherry.trip')).toBe(miniAppPin);
+    expect(isRootNavPathname('/mini-apps/pinned/local.cherry.trip')).toBe(true);
+    expect(resolveActiveDockTab(miniAppPin, ['agents', miniAppPin])).toBe(miniAppPin);
+    expect(resolveActiveDockTab(miniAppPin, ['agents', 'miniApps'])).toBe('miniApps');
+    expect(resolveActiveDockTab(miniAppPin, ['agents'])).toBe('more');
   });
 
   test('normalizes malformed and over-long pinned tab lists while preserving agents', () => {
