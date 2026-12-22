@@ -158,26 +158,6 @@ describe('MessagePart', () => {
     expect(renderer!.root.findAllByProps({ testID: 'search-detail' })).toHaveLength(0);
   });
 
-  it('reuses the result in an external detail while preserving nested tool controls', () => {
-    act(() => {
-      renderer = create(
-        <MessagePart.ToolContent>
-          <MessagePart.Tool state="complete" testID="summary" title="Search">
-            <Text>Direct result</Text>
-            <MessagePart.Tool state="complete" testID="related" title="More">
-              <Text>Nested result</Text>
-            </MessagePart.Tool>
-          </MessagePart.Tool>
-        </MessagePart.ToolContent>,
-      );
-    });
-    expect(renderer!.root.findAllByProps({ testID: 'summary-trigger' })).toHaveLength(0);
-    expect(renderer!.root.findByProps({ children: 'Direct result' })).toBeDefined();
-    expect(renderer!.root.findAllByProps({ testID: 'related-detail' })).toHaveLength(0);
-    act(() => renderer!.root.findByProps({ testID: 'related-trigger' }).props.onPress());
-    expect(renderer!.root.findByProps({ children: 'Nested result' })).toBeDefined();
-  });
-
   it('opens running reasoning in the shared sheet without an inline disclosure', () => {
     act(() => {
       renderer = create(

@@ -25,7 +25,6 @@ import { ChatMessageRowProvider } from '../../context/ChatMessageRowContext';
 import { copyAssistantMessageText } from '../../utils/copyAssistantMessageText';
 import * as speechAssistantModule from '../../utils/speechAssistantMessageText';
 import { AssistantMessageToolbar } from '../AssistantMessageToolbar';
-import { ChatNshActions, type BindToolbar } from '../ChatNshActions';
 import { UserMessageToolbar } from '../UserMessageToolbar';
 
 jest.mock('@cherrystudio/ui/motion', () => ({
@@ -106,11 +105,6 @@ jest.mock('@cherrystudio/app-icons/icons/trash-2', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
-    BottomSheet: (props: object) => createElement('BottomSheet', props),
-    SheetContent: ({ children }: { children: unknown }) => children,
-    Section: Object.assign(({ children }: { children: unknown }) => children, {
-      Item: (props: object) => createElement('SectionItem', props),
-    }),
     MessageActions: jest.requireActual('@cherrystudio/ui/components').MessageActions,
 
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
@@ -125,11 +119,6 @@ jest.mock('@cherrystudio/ui/components', () => {
     useToast: () => mockToast,
   };
 });
-
-jest.mock('../MessageUsageDetail', () => ({
-  LocalMessageUsageDetail: (props: object) =>
-    jest.requireActual('react').createElement('UsageDetail', props),
-}));
 
 const mockQuote = jest.fn();
 jest.mock('@/frontend/components/Message', () => ({
@@ -719,114 +708,10 @@ describe('AssistantMessageToolbar', () => {
     ).find((item) => item.id === id);
   }
 
-  function nativeToolbar(message: MessageListItem, retryable = true) {
-    let binding: Parameters<BindToolbar>[1];
-    renderToolbar(message, retryable, undefined, (_id, next) => {
-      binding = next;
-    });
-    return {
-      read: () => binding!.toolbar,
-      press: (id: string) => act(() => binding!.press(id)),
-      choose: (label: string) => act(() => renderer!.root.findByProps({ label }).props.onPress()),
-    };
-  }
-
-  test('native toolbar shares pinned order, speech, sharing and destructive confirmation', async () => {
-    const actions = nativeToolbar({ ...createMessage('success', 'Answer'), turnId: 'turn-1' });
-    expect(actions.read().buttons.map((button) => button.id)).toEqual([
-      'copy',
-      'readAloud',
-      'retry',
-      'answerWith',
-      'fork',
-      'more',
-    ]);
-    expect(actions.read().buttons.every((button) => !('onPress' in button))).toBe(true);
-    actions.press('readAloud');
-    expect(mockToggleSpeech).toHaveBeenCalledTimes(1);
-    actions.press('share');
-    actions.press('delete');
-    expect(mockShare).not.toHaveBeenCalled();
-    expect(mockAlertConfirm).not.toHaveBeenCalled();
-    actions.press('more');
-    expect(renderer!.root.findAllByProps({ label: 'common.copy' })).toHaveLength(0);
-    expect(renderer!.root.findByProps({ label: 'chat.messageActions.manage' })).toBeTruthy();
-    actions.choose('chat.messageActions.share');
-    expect(mockShare).toHaveBeenCalledWith('assistant-1', undefined);
-    actions.press('more');
-    actions.choose('common.delete');
-    expect(mockDeleteTurn).not.toHaveBeenCalled();
-    await act(async () => {
-      mockAlertConfirm.mock.lastCall![0].onConfirm();
-      await Promise.resolve();
-    });
-    expect(mockDeleteTurn).toHaveBeenCalledWith({ sessionId: 'session-1', turnId: 'turn-1' });
-  });
-
-  test('native toolbar respects moved actions, availability and busy state', () => {
-    mockToolbarConfig = {
-      pinned: ['share', 'retry', 'readAloud'],
-      overflow: ['copy', 'answerWith', 'fork', 'edit', 'translate', 'delete'],
-    };
-    mockSpeechPhase = 'preparing';
-    mockIsSessionBusy = true;
-    const actions = nativeToolbar(createMessage('success', 'Answer'));
-    expect(actions.read().buttons.map((button) => button.id)).toEqual([
-      'share',
-      'retry',
-      'readAloud',
-      'more',
-    ]);
-    expect(actions.read().buttons[1].disabled).toBe(true);
-    expect(actions.read().buttons[2]).toMatchObject({
-      icon: 'spinner',
-      busy: true,
-      label: 'voice.speech.stop',
-    });
-    actions.press('retry');
-    expect(mockRetryMessage).not.toHaveBeenCalled();
-    actions.press('more');
-    expect(renderer!.root.findByProps({ label: 'common.copy' })).toBeTruthy();
-    expect(
-      renderer!.root.findByProps({ label: 'chat.messageActions.answerWith' }).props.disabled,
-    ).toBe(true);
-    const noRetry = nativeToolbar(createMessage('success', 'New answer'), false);
-    expect(noRetry.read().buttons.map((button) => button.id)).not.toContain('retry');
-  });
-
-  test('native toolbar opens the local usage details only on demand', () => {
-    const message = createMessage('success', 'Answer');
-    const actions = nativeToolbar(message);
-    expect(actions.read().usage).toBeDefined();
-    expect(renderer!.root.findAllByType('UsageDetail' as never)).toHaveLength(0);
-    actions.press('usage');
-    const panel = renderer!.root.findByType('UsageDetail' as never);
-    expect(panel.props.message).toBe(message);
-    act(() => panel.props.onClose());
-    expect(renderer!.root.findAllByType('UsageDetail' as never)).toHaveLength(0);
-  });
-
-  test('native toolbar starts translation with the shared picker and binds visible content', () => {
-    const source = { messageId: 'assistant-1' };
-    mockMessageTranslation = {
-      state: { status: 'idle', visible: false },
-      source,
-      store: { start: mockTranslationStart, toggle: mockTranslationToggle },
-    };
-    const actions = nativeToolbar(createMessage('success', 'Answer'));
-    actions.press('more');
-    actions.choose('chat.translation.translate');
-    act(() => renderer!.root.findByType('OptionPickerBottomSheet').props.onValueChange('fr-fr'));
-    expect(mockTranslationStart).toHaveBeenCalledWith(source, 'fr-fr');
-    mockMessageTranslation.state = { status: 'success', visible: true };
-    expect(nativeToolbar(createMessage('success', 'Answer')).read().translation).toBe(true);
-  });
-
   function renderToolbar(
     message: MessageListItem,
     retryable = true,
     allowedModelIds?: UniqueModelId[],
-    bind?: BindToolbar,
   ) {
     act(() => {
       const messages: ConversationMessage[] = [
@@ -901,11 +786,7 @@ describe('AssistantMessageToolbar', () => {
           messages={messages}
         >
           <ChatMessageRowProvider messages={messages} timestampMessageIds={new Set()}>
-            {bind ? (
-              <ChatNshActions message={message} bind={bind} showUsage />
-            ) : (
-              <AssistantMessageToolbar message={message} />
-            )}
+            <AssistantMessageToolbar message={message} />
           </ChatMessageRowProvider>
         </AssistantMessageActionsProvider>
       );

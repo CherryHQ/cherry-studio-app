@@ -186,8 +186,6 @@ function reconcileRows(
 
 type ChatMessageRowSource = Readonly<{
   get: (messageId: string) => ChatMessageRowState;
-  getRows: () => ChatMessageRows;
-  subscribeAll: (listener: () => void) => () => void;
   /** Records rows for descendants rendering in the same pass. */
   record: (
     messages: readonly ConversationMessage[],
@@ -207,15 +205,9 @@ type ChatMessageRowSource = Readonly<{
 function createChatMessageRowSource(): ChatMessageRowSource {
   let rows: ChatMessageRows = new Map();
   let publishedRows = rows;
-  const all = new Set<() => void>();
   const listenersById = new Map<string, Set<() => void>>();
   return {
     get: (messageId) => rows.get(messageId) ?? EMPTY_ROW,
-    getRows: () => rows,
-    subscribeAll: (listener) => {
-      all.add(listener);
-      return () => all.delete(listener);
-    },
     record: (
       messages,
       timestampMessageIds,
@@ -242,7 +234,6 @@ function createChatMessageRowSource(): ChatMessageRowSource {
       if (publishedRows === rows) return;
       const previousRows = publishedRows;
       publishedRows = rows;
-      for (const listener of all) listener();
       for (const [messageId, listeners] of listenersById) {
         if (previousRows.get(messageId) === rows.get(messageId)) continue;
         for (const listener of listeners) listener();
@@ -314,18 +305,6 @@ export function ChatMessageRowProvider({
   ]);
 
   return <ChatMessageRowContext value={source}>{children}</ChatMessageRowContext>;
-}
-
-const emptyRows = (): undefined => undefined;
-const subscribeNothing = () => unsubscribeNothing;
-
-/** The embedded reader has one view for the window, hence one subscription instead of one per row. */
-export function useChatMessageRows() {
-  const source = use(ChatMessageRowContext);
-  return useSyncExternalStore<ChatMessageRows | undefined>(
-    source?.subscribeAll ?? subscribeNothing,
-    source?.getRows ?? emptyRows,
-  );
 }
 
 export function useChatMessageRow(messageId: string) {

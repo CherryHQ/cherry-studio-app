@@ -7,7 +7,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import type { AgentReadReasoningInput } from '@/shared/contracts/agent';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 
-import { ReasoningDetailProvider, ReasoningPart, useReasoningPreviews } from '../ReasoningPart';
+import { ReasoningDetailProvider, ReasoningPart } from '../ReasoningPart';
 
 const mockReadReasoning = jest.fn();
 jest.mock('@/frontend/data', () => ({
@@ -173,51 +173,6 @@ describe('ReasoningPart', () => {
     render(longReasoning + 'Final thought');
     openDetail();
     expect(shown()).toBe(longReasoning + 'Final thought');
-  });
-
-  test('an embedded preview reads visible phases by part key, truncates text and stops polling on collapse', async () => {
-    let previews: Record<string, Record<number, string>> = {};
-    function Probe({ visible }: { visible: string[] }) {
-      previews = useReasoningPreviews(
-        [
-          {
-            id: source.messageId,
-            agentSessionId: source.sessionId,
-            role: 'assistant',
-            status: 'pending',
-            data: {
-              partKeys: ['before', source.partId],
-              parts: [
-                { type: 'text', text: 'Start' },
-                {
-                  type: 'reasoning',
-                  text: '',
-                  state: 'streaming',
-                  providerMetadata: { cherry: { hasText: true } },
-                },
-              ],
-            },
-          },
-        ],
-        visible,
-      );
-      return null;
-    }
-    mockReadReasoning.mockResolvedValue({ text: longReasoning, state: 'streaming' });
-    mount(<Probe visible={[]} />);
-    await flush();
-    expect(mockReadReasoning).not.toHaveBeenCalled();
-    mount(<Probe visible={['message']} />);
-    await flush();
-    expect(mockReadReasoning).toHaveBeenCalledWith(source);
-    expect(previews.message[1]).toBe(longReasoning.slice(0, 280) + '…');
-    mount(<Probe visible={[]} />);
-    const calls = mockReadReasoning.mock.calls.length;
-    await act(async () => {
-      await jest.advanceTimersByTimeAsync(2200);
-    });
-    expect(previews).toEqual({});
-    expect(mockReadReasoning).toHaveBeenCalledTimes(calls);
   });
 
   test('reads local text only while expanded and stops polling after collapse', async () => {

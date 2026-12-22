@@ -20,19 +20,16 @@ placement. The virtualized list and message rendering live in `@/frontend/compon
 ## Organization
 
 - The [high-performance message list](../../../../../../modules/nsh-transcript/README.md) is a beta
-  option in General settings. `ChatScreen` reads the saved preference and `ChatTranscript` selects
-  the reader for the current window. Both readers use the same reconciled messages and scroll
-  memory. The embedded list receives changed display rows and returns typed actions to Cherry.
-  Details open above it. Interactive OpenUI replies use the existing React Native message row
-  within the embedded list. Editing, share selection, approvals and exact history targets use
-  the standard list while preserving the setting, composer and current generation.
+  option in General settings. Both lists use the same message renderer, row components and scroll
+  memory. The embedded list receives the ordered row keys and mounts the original React Native
+  rows in its render window. The conversation owns all content and actions.
+
 - `components/` contains loading, cover, and the message action toolbars (`UserMessageToolbar` and
   `AssistantMessageToolbar`). `ChatScreen` mounts the composer session directly because it owns whether the
   input exists and must keep that session outside its session/empty-state branch.
 - `context/` owns message copy/share/edit actions and toolbar state/actions. Dynamic
-  copied/busy/enabled state is consumed by toolbar leaves in the standard list. The embedded reader
-  subscribes to busy state, row policies and translation updates for its current window, then
-  sends only changed presentation values. Action handlers read the
+  copied/busy/enabled state is consumed only by toolbar leaves,
+  and the virtualized list and expensive message body do not subscribe. Action handlers read the
   latest transcript and snapshot when invoked, so their identities change only when an action's
   availability does, not on every streamed update.
 - `context/` also owns each row's conversation state beyond its list item: tool calls, attachments,

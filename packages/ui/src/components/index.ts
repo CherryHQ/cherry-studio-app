@@ -546,11 +546,7 @@ export { TranscriptList } from './transcript-list/transcript-list';
 export {
   NshTranscript,
   isNshTranscriptAvailable,
-  type NshTranscriptRow,
-  type NshTranscriptToolbar,
-  type NshTranscriptAction,
   type NshTranscriptHandle,
-  type NshTranscriptLabels,
 } from './transcript-list/nsh-transcript';
 export type {
   TranscriptItem,

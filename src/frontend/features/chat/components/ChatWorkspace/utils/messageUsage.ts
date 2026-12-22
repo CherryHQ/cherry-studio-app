@@ -102,13 +102,6 @@ export function buildMessageUsageSummaryDisplay({
   return { accessibilityLabel, candidates };
 }
 
-export function localMessageUsage(stats: MessageStats | undefined) {
-  return {
-    totalTokens: getMessageTokenUsage(stats).totalTokens,
-    durationMs: getMessageDurationMs(stats),
-  };
-}
-
 export function getMessageTokenUsage(stats: MessageStats | undefined) {
   return {
     inputTokens: knownCount(stats?.inputTokens),

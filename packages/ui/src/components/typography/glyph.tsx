@@ -4,8 +4,6 @@ import type { ComponentType } from 'react';
 import { cn } from '../../utils/cn';
 import { tones } from './tones';
 
-export const MESSAGE_GLYPH_SIZE = 15;
-
 const sizes = {
   indicator: 'size-3',
   caption: 'size-3.5',
@@ -53,7 +51,7 @@ export function Glyph({
         fixed && 'shrink-0',
         tone ? tones[tone] : !inSlot && tones.default,
       )}
-      size={message ? MESSAGE_GLYPH_SIZE : undefined}
+      size={message ? 15 : undefined}
     />
   );
 }

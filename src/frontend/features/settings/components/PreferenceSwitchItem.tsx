@@ -56,7 +56,7 @@ export function PreferenceSwitchItem({
     <Section.SwitchItem
       {...pressProps}
       disabled={isSaving}
-      accessibilityLabel={badge ? [label, badge].join(', ') : label}
+      {...(badge ? { accessibilityLabel: [label, badge].join(', ') } : {})}
       label={
         badge ? (
           <Inline gap="compact" size="bounded">

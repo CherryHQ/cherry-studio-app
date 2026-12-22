@@ -1,62 +1,74 @@
-import { batch, effect, host, List, type ListRef, mount, signal, type Signal, View } from 'nsh';
+import {
+  effect,
+  host,
+  List,
+  type ListRef,
+  mount,
+  nativeComponent,
+  signal,
+  type Signal,
+  View,
+} from 'nsh';
 
-import type {
-  TranscriptAppearance,
-  TranscriptEvent,
-  TranscriptPacket,
-  TranscriptRow,
-} from '../protocol';
-import { Icon } from './icons';
-import { type Cell, messageRow, processExpanded, InlineMessage } from './messageRow';
+import {
+  getMessageListScrollProgress,
+  isMessageListLiveTailInView,
+  isScrollToBottomButtonHidden,
+  SCROLL_TO_BOTTOM_VISIBILITY_THRESHOLD,
+} from '../../../packages/ui/src/components/transcript-list/list-metrics';
+import type { TranscriptEvent, TranscriptPacket } from '../protocol';
 
 function post(event: TranscriptEvent) {
   host.post('transcript', JSON.stringify(event));
 }
 
-function sameIds(left: string[], right: string[]) {
-  return left.length === right.length && left.every((id, index) => id === right[index]);
-}
-
 const ESTIMATED_ROW_HEIGHT = 180;
-function MessageCell(props: {
-  cell: Cell;
-  bind: (id: string) => () => void;
-  theme: Signal<TranscriptAppearance>;
-  onDisclosure: () => void;
-}) {
+type Cell = { id: string; height: Signal<number> };
+const MessageSlot = nativeComponent<
+  { messageId: string },
+  { sizeChange: { messageId: string; height: number } }
+>('cherry.message', {
+  props: ['messageId'],
+  events: ['sizeChange'],
+});
+
+function MessageCell(props: { cell: Cell; bind: (id: string) => () => void }) {
   effect(() => props.bind(props.cell.id));
   return (
-    <If
-      when={props.cell.row().meta?.inline}
-      else={messageRow(() => props.cell, props.theme, post, props.onDisclosure)}
-    >
-      <InlineMessage cell={props.cell} part="row" estimate={ESTIMATED_ROW_HEIGHT} />
-    </If>
+    <MessageSlot
+      testID={'nsh-message-' + props.cell.id}
+      class="w-full"
+      style={{ height: props.cell.height() }}
+      messageId={props.cell.id}
+      onSizeChange={({ messageId, height }) => {
+        if (messageId === props.cell.id && Number.isFinite(height) && height > 0) {
+          props.cell.height.set(height);
+        }
+      }}
+    />
   );
 }
 
 function App() {
   const initial: TranscriptPacket = JSON.parse(String(host.params.initial));
-  if (!initial.appearance || !initial.order) throw new Error('Missing initial transcript');
-  const theme = signal(initial.appearance);
+  if (!initial.order) throw new Error('Missing initial transcript');
   const cells = signal<Cell[]>([]);
   let byId = new Map<string, Cell>();
   let sequence = 0;
   let list: ListRef | undefined;
   let ready = false;
   const start = initial.initialMessageId ? initial.order.indexOf(initial.initialMessageId) : -1;
-  const reading = signal(start >= 0);
+  let reading = start >= 0;
+  let tailVisible = !reading;
   let dragging = false;
   let progress = start < 0 ? 1 : 0;
   let lastProgress = -1;
   let measurement = 0;
   let visible = new Set<string>();
-  let imageRows: string[] = [];
-  let reasoningRows: string[] = [];
 
-  // Include the list's overscan so a card can be measured before it becomes visible.
+  // Include the list's overscan so a row can be measured before it becomes visible.
   // A jump can recycle many cells at once. Send their final bindings together so React
-  // never mounts intermediate assignments or drops a card that only changed position.
+  // never mounts intermediate assignments or drops a row that only changed position.
   const mounted = new Set<string>();
   let reportScheduled = false;
   function reportMounted() {
@@ -76,40 +88,23 @@ function App() {
     };
   }
 
-  // Only the visible portion of history can request thumbnails and expanded previews.
-  // A stream can change a row's parts without changing its key or the viewport.
-  function reportVisibleContent() {
-    const images: string[] = [];
-    const reasoning: string[] = [];
-    for (const id of visible) {
-      const cell = byId.get(id);
-      const meta = cell?.row().meta;
-      if (meta?.files?.some((file) => file.image)) images.push(id);
-      if (cell && meta?.process?.some((step) => step.reasoning) && processExpanded(cell))
-        reasoning.push(id);
-    }
-    if (sameIds(images, imageRows) && sameIds(reasoning, reasoningRows)) return;
-    imageRows = images;
-    reasoningRows = reasoning;
-    post({ kind: 'visible', images, reasoning });
-  }
-
   // A prepend can race an asynchronous measurement. Interpret the index in its original order.
   async function reportPosition(force = false) {
     if (!ready || !list || (!force && progress === lastProgress)) return;
     const request = ++measurement;
     const order = cells();
-    const position = reading() ? await list.measureScrollPosition() : null;
-    if (request !== measurement || order !== cells() || (reading() && !position)) return;
+    const position = reading ? await list.measureScrollPosition() : null;
+    if (request !== measurement || order !== cells() || (reading && !position)) return;
     const id = position ? order[position.index]?.id : '';
     if (id === undefined) return;
     lastProgress = progress;
-    post({ kind: 'position', id, offset: position?.offset ?? 0, progress });
+    post({ kind: 'position', id, offset: position?.offset ?? 0, progress, tailVisible });
   }
 
   function followLatest() {
     list?.scrollToEnd({ animated: false });
-    reading.set(false);
+    reading = false;
+    tailVisible = true;
     progress = 1;
     void reportPosition(true);
   }
@@ -117,7 +112,7 @@ function App() {
   function acknowledge(scrollTo?: string) {
     const index = scrollTo ? cells().findIndex((cell) => cell.id === scrollTo) : -1;
     if (scrollTo && list && index >= 0) {
-      reading.set(true);
+      reading = true;
       list.scrollToIndex({ index, animated: false });
       // Confirm a jump only after the native list has reported the target. Otherwise Cherry
       // resolves an exact history window using the normal conversation navigator.
@@ -135,43 +130,16 @@ function App() {
   function apply(packet: TranscriptPacket) {
     if (packet.sequence === sequence) return;
     if (packet.sequence !== sequence + 1) throw new Error('Out-of-order transcript');
-    batch(() => {
-      if (packet.appearance) theme.set(packet.appearance);
-      for (const { append, keepMeta, ...row } of packet.changes) {
-        const cell = byId.get(row.id);
-        if (cell) {
-          const previous = cell.row();
-          const meta = keepMeta ? previous.meta : row.meta;
-          if (meta?.inline !== previous.meta?.inline) cell.heights = {};
-          if (!row.toolbar?.translation) delete cell.heights.translation;
-          cell.row.set({
-            ...row,
-            text: append ? previous.text + row.text : row.text,
-            meta,
-          });
-        } else {
-          if (append || keepMeta) throw new Error('Missing transcript row');
-          byId.set(row.id, {
-            id: row.id,
-            heights: {},
-            row: signal<TranscriptRow>(row),
-            expanded: signal<boolean | undefined>(undefined),
-          });
-        }
-      }
-      if (packet.order) {
-        const ordered = packet.order.map((id) => {
-          const cell = byId.get(id);
-          if (!cell) throw new Error('Missing transcript row');
-          return cell;
-        });
-        byId = new Map(ordered.map((cell) => [cell.id, cell]));
-        cells.set(ordered);
-      }
-    });
+    if (packet.order) {
+      // Keep the measurement with the logical row across a prepend or a recycled slot.
+      const ordered = packet.order.map(
+        (id) => byId.get(id) ?? { id, height: signal(ESTIMATED_ROW_HEIGHT) },
+      );
+      byId = new Map(ordered.map((cell) => [cell.id, cell]));
+      cells.set(ordered);
+    }
     sequence = packet.sequence;
-    reportVisibleContent();
-    if (packet.followSend) followLatest();
+    if (packet.followEnd) followLatest();
     if (ready) acknowledge(packet.scrollTo);
   }
 
@@ -193,11 +161,13 @@ function App() {
         contentClass="py-3"
         estimatedItemSize={ESTIMATED_ROW_HEIGHT}
         keyboardDismissMode="on-drag"
-        maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 40 }}
+        maintainVisibleContentPosition={{
+          autoscrollToBottomThreshold: SCROLL_TO_BOTTOM_VISIBILITY_THRESHOLD,
+        }}
         onLayout={({ bounds }) => {
           if (bounds.size.height <= 0 || bounds.size.width <= 0) return;
           if (ready) {
-            if (!reading() && !dragging) list?.scrollToEnd({ animated: false });
+            if (!reading && !dragging) list?.scrollToEnd({ animated: false });
             return;
           }
           ready = true;
@@ -214,7 +184,6 @@ function App() {
         loadMoreAtStartThreshold={0.3}
         onViewableItemsChange={({ viewableItems }) => {
           visible = new Set(viewableItems.map((item) => item.key));
-          reportVisibleContent();
         }}
         onScrollDragStart={() => {
           dragging = true;
@@ -226,36 +195,20 @@ function App() {
           void reportPosition(true);
         }}
         onScroll={(event) => {
-          const max = event.contentSize.height - event.size.height;
-          const away = max - event.offset.y > 40;
-          const changed = reading() !== away;
-          reading.set(away);
-          progress =
-            max > 0 ? Math.round(Math.min(1, Math.max(0, event.offset.y / max)) * 100) / 100 : 1;
+          const offset = event.offset.y;
+          const height = event.contentSize.height;
+          const viewport = event.size.height;
+          const away = !isScrollToBottomButtonHidden(offset, height, viewport);
+          const inView = isMessageListLiveTailInView(offset, height, viewport, 0, tailVisible);
+          const changed = reading !== away || tailVisible !== inView;
+          reading = away;
+          tailVisible = inView;
+          progress = Math.round(getMessageListScrollProgress(offset, height, viewport) * 100) / 100;
           void reportPosition(changed);
         }}
       >
-        {(cell) => (
-          <MessageCell
-            cell={cell()}
-            theme={theme}
-            bind={bindMessage}
-            onDisclosure={reportVisibleContent}
-          />
-        )}
+        {(cell) => <MessageCell cell={cell()} bind={bindMessage} />}
       </List>
-      <If when={reading()}>
-        <View
-          class="absolute self-center bottom-3 rounded-full items-center justify-center size-12"
-          style={{ backgroundColor: theme().foreground }}
-          activeStyle={{ opacity: 0.75 }}
-          role="button"
-          accessibilityLabel={theme().scrollToBottom}
-          onPress={followLatest}
-        >
-          <Icon name="bottom" color={theme().background} />
-        </View>
-      </If>
     </View>
   );
 }

@@ -5,12 +5,13 @@ import { useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
+
 import { getBuiltInToolDisplay } from './builtInTool/builtInToolDisplay';
-import { getToolActivityTitle, nestedToolActivity } from './toolActivityTitle';
+import { getToolActivityTitle } from './toolActivityTitle';
 import {
   deriveToolGroupSummary,
   getBuiltInToolLookupName,
-  getPreparationStatusKey,
   getToolDisplayState,
   getToolName,
   hasFileWriteIssue,
@@ -29,6 +30,19 @@ type ToolGroupPartProps = {
   onExpandedChange: (expanded: boolean) => void;
   tools: readonly ToolMessagePart[];
 };
+
+function getPreparationStatusKey(part: ToolMessagePart) {
+  const name = getBuiltInToolLookupName(part) ?? getToolName(part);
+  if (part.state === 'input-streaming') {
+    if (name === 'write_file') return 'chat.builtinTool.file.generating';
+    return ['codemode', 'run_js', 'run_office_script'].includes(name)
+      ? 'chat.tool.preparingScript'
+      : 'chat.tool.preparingInput';
+  }
+  if (part.executionState === 'pending') return 'chat.tool.inputReady';
+  if (name === 'write_file') return 'chat.builtinTool.file.writing';
+  return undefined;
+}
 
 /** Keep the lightweight summary visible; tool detail readers only mount after a press. */
 export const ToolGroupPart = memo(
@@ -56,13 +70,17 @@ export const ToolGroupPart = memo(
       isRunning && isThinking && !awaitingTool && !ocrStatus && !transcriptionStatus;
     const visibleTool =
       awaitingTool ?? (isRunning ? (showThinking ? undefined : activeTool) : tools.at(-1));
-    const nested = !showThinking ? nestedToolActivity(activeTool, t) : undefined;
+    const nested =
+      activeTool && !showThinking && activeTool.state !== 'input-streaming'
+        ? activeTool.progress?.calls.findLast((call) => call.status === 'running')
+        : undefined;
     const thinkingTitle = t('chat.reasoningStatus.thinking');
     let activity: string;
     if (showThinking) {
       activity = thinkingTitle;
     } else if (nested) {
-      activity = nested.title;
+      const titleKey = getBuiltInToolTitleKey(nested.name);
+      activity = titleKey ? t(titleKey) : (nested.title ?? nested.name);
     } else if (visibleTool && (awaitingTool || isRunning || tools.length === 1)) {
       activity = getToolActivityTitle(visibleTool, t) ?? getTitle(visibleTool);
     } else if (isRunning) {

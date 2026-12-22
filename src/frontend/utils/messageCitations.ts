@@ -163,7 +163,7 @@ function replaceCitationMarkers(
 export function resolveMessageCitations(
   parts: readonly CherryMessagePart[],
   additionalSources: readonly CitationSource[] = [],
-  format: 'display' | 'export' | 'reference' = 'display',
+  format: 'display' | 'export' = 'display',
   preferredNumbers?: ReadonlyMap<string, number>,
   isStreaming = false,
 ): ResolvedMessageCitations {
@@ -252,8 +252,6 @@ export function resolveMessageCitations(
         numbersById.set(id, number);
         const marker = CIRCLED_CITATION_MARKERS[number - 1] ?? String(number);
         if (!source.url) return marker;
-        // Embedded readers can request the source card by number without receiving its target URL.
-        if (format === 'reference') return `[${marker}](#cherry-source-${number})`;
         if (format === 'export') return `[${number}](<${new URL(source.url).href}>)`;
         // encodeURIComponent leaves parentheses unescaped; Markdown treats them as delimiters.
         const target = encodeURIComponent(source.url).replace(/[()]/g, (character) =>

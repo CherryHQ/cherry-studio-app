@@ -1,13 +1,26 @@
+import AtSignIcon from '@cherrystudio/app-icons/icons/at-sign';
+import CheckIcon from '@cherrystudio/app-icons/icons/check';
+import CopyIcon from '@cherrystudio/app-icons/icons/copy';
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
+import LanguagesIcon from '@cherrystudio/app-icons/icons/languages';
+import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
+import RotateCcwIcon from '@cherrystudio/app-icons/icons/rotate-ccw';
+import ShareIcon from '@cherrystudio/app-icons/icons/share';
+import SplitIcon from '@cherrystudio/app-icons/icons/split';
+import SquareIcon from '@cherrystudio/app-icons/icons/square';
+import Volume2Icon from '@cherrystudio/app-icons/icons/volume-2';
 import {
   ActionMenu,
   Button,
-  Glyph,
   OptionPickerBottomSheet,
+  Spinner,
   useToast,
   type MenuItem,
+  Glyph,
   MessageActions,
+  type ButtonProps,
 } from '@cherrystudio/ui/components';
+import { MorphSlot } from '@cherrystudio/ui/motion';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
@@ -38,18 +51,25 @@ import {
   hasSpeakableAssistantMessageText,
   speechAssistantMessageText,
 } from '../utils/speechAssistantMessageText';
-import { MessageToolbarButton, type MessageToolbarAction } from './MessageToolbarButton';
 
 type AssistantMessageToolbarProps = {
   message: MessageListItem;
 };
 
-/** Shared policy and handlers for the inline toolbar and the embedded list's action sheet. */
-function useAssistantToolbarActions(message: MessageListItem, chooseLanguage: () => void) {
+/**
+ * The shared preference chooses placement; each message still owns action availability.
+ */
+export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
+  message,
+}: AssistantMessageToolbarProps) {
   const { t, i18n } = useTranslation();
-  const busy = useMessageActionsBusy();
   const selection = useMessageSelectionAction();
   const { toast } = useToast();
+  const [languagePicker, setLanguagePicker] = useState<{ messageId: string; open: boolean } | null>(
+    null,
+  );
+  if (languagePicker && languagePicker.messageId !== message.id) setLanguagePicker(null);
+  const hasOpenedLanguagePicker = languagePicker?.messageId === message.id;
   const { isAssistantToolbarEnabled, speechSource, toolbarConfig } =
     useAssistantMessageActionsState();
   const { canRetry, canAnswerWith, canEditAnswer, isEditAnswerUnavailable } = useChatMessageRow(
@@ -123,15 +143,21 @@ function useAssistantToolbarActions(message: MessageListItem, chooseLanguage: ()
     });
 
   const hasTranslation = translation ? translation.state.status !== 'idle' : false;
-  const actions: Partial<Record<AssistantMessageActionId, AssistantAction>> = {
+  const actions: Partial<Record<AssistantMessageActionId, AssistantToolbarAction>> = {
     ...(canCopy
       ? {
           copy: {
             id: 'copy',
             label: t(isCopied ? 'chat.messageActions.copied' : 'common.copy'),
-            icon: isCopied ? 'check' : 'copy',
-            tone: isCopied ? 'success' : 'muted',
-            transition: isCopied ? 'copied' : 'copy',
+            icon: (
+              <MorphSlot centered slotKey={isCopied ? 'copied' : 'copy'} key={message.id}>
+                {isCopied ? (
+                  <Glyph icon={CheckIcon} size="message" tone="success" />
+                ) : (
+                  <Glyph icon={CopyIcon} size="message" tone="muted" />
+                )}
+              </MorphSlot>
+            ),
             onPress: () => copy(),
             testID: 'assistant-message-copy',
           },
@@ -148,10 +174,27 @@ function useAssistantToolbarActions(message: MessageListItem, chooseLanguage: ()
                   ? 'voice.speech.stop'
                   : 'voice.speech.start',
             ),
-            icon: isSpeechPreparing ? 'spinner' : speech.isSpeaking ? 'stop' : 'volume',
-            tone: speech.phase === 'playing' ? 'primary' : speech.isSpeaking ? 'default' : 'muted',
-            transition: speech.phase,
-            busy: isSpeechPreparing,
+            icon: (
+              <MorphSlot centered slotKey={speech.phase} key={message.id}>
+                {isSpeechPreparing ? (
+                  <Spinner
+                    accessibilityElementsHidden
+                    accessible={false}
+                    color="foreground"
+                    importantForAccessibility="no-hide-descendants"
+                    size="sm"
+                  />
+                ) : speech.isSpeaking ? (
+                  <Glyph
+                    icon={SquareIcon}
+                    size="message"
+                    tone={speech.phase === 'playing' ? 'primary' : 'default'}
+                  />
+                ) : (
+                  <Glyph icon={Volume2Icon} size="message" tone="muted" />
+                )}
+              </MorphSlot>
+            ),
             onPress: speech.toggle,
             testID: 'assistant-message-read-aloud',
           },
@@ -161,11 +204,10 @@ function useAssistantToolbarActions(message: MessageListItem, chooseLanguage: ()
       ? {
           retry: {
             id: 'retry',
-            disabled: busy,
             label: t(
               message.status === 'success' ? 'chat.messageActions.regenerate' : 'common.retry',
             ),
-            icon: 'retry',
+            icon: <Glyph icon={RotateCcwIcon} size="message" tone="muted" />,
             onPress: () => retryAssistantMessage({ messageId: message.id }),
             testID: 'assistant-message-retry',
           },
@@ -175,9 +217,8 @@ function useAssistantToolbarActions(message: MessageListItem, chooseLanguage: ()
       ? {
           answerWith: {
             id: 'answerWith',
-            disabled: busy,
             label: t('chat.messageActions.answerWith'),
-            icon: 'at',
+            icon: <Glyph icon={AtSignIcon} size="message" tone="muted" />,
             onPress: () => answerWithModel({ messageId: message.id }),
             testID: 'assistant-message-answer-with',
           },
@@ -188,7 +229,7 @@ function useAssistantToolbarActions(message: MessageListItem, chooseLanguage: ()
           fork: {
             id: 'fork',
             label: t('chat.messageActions.fork'),
-            icon: 'fork',
+            icon: <Glyph icon={SplitIcon} size="message" tone="muted" />,
             onPress: () => forkFromAssistantMessage({ messageId: message.id }),
             testID: 'assistant-message-fork',
           },
@@ -199,8 +240,8 @@ function useAssistantToolbarActions(message: MessageListItem, chooseLanguage: ()
           edit: {
             id: 'edit',
             label: t('chat.messageActions.editAnswerAction'),
-            disabled: busy || isEditAnswerUnavailable,
-            icon: 'edit',
+            disabled: isEditAnswerUnavailable,
+            icon: <Glyph icon={PencilIcon} size="message" tone="muted" />,
             onPress: () => editAnswer({ messageId: message.id }),
             testID: 'assistant-message-edit',
           },
@@ -217,14 +258,19 @@ function useAssistantToolbarActions(message: MessageListItem, chooseLanguage: ()
                   : 'chat.translation.show'
                 : 'chat.translation.translate',
             ),
-            icon: 'translate',
-            tone: hasTranslation && translation.state.visible ? 'default' : 'muted',
+            icon: (
+              <Glyph
+                icon={LanguagesIcon}
+                size="message"
+                tone={hasTranslation && translation.state.visible ? 'default' : 'muted'}
+              />
+            ),
             onPress: () => {
               if (hasTranslation) {
                 translation.store.toggle(translation.source);
               } else {
                 Keyboard.dismiss();
-                chooseLanguage();
+                setLanguagePicker({ messageId: message.id, open: true });
               }
             },
             testID: 'assistant-message-translate',
@@ -234,7 +280,7 @@ function useAssistantToolbarActions(message: MessageListItem, chooseLanguage: ()
     share: {
       id: 'share',
       label: t('chat.messageActions.share'),
-      icon: 'share',
+      icon: <Glyph icon={ShareIcon} size="message" tone="muted" />,
       onPress: () => shareAssistantMessage({ messageId: message.id }),
       testID: 'assistant-message-share',
     },
@@ -243,52 +289,37 @@ function useAssistantToolbarActions(message: MessageListItem, chooseLanguage: ()
           delete: {
             id: 'delete',
             destructive: true,
-            disabled: busy,
+            disabled: false,
             label: t('common.delete'),
             onPress: () => deleteMessageTurn({ turnId, messageId: message.id }),
           },
         }
       : {}),
   };
-  const quoteResult: MenuItem | undefined =
-    canQuote && selection
-      ? {
-          id: 'quote-result',
-          group: 'actions',
-          label: t('chat.interactive.quote'),
-          onPress: () => {
-            const text = current()?.quote;
-            if (text) selection.onPress({ messageId: message.id, text });
-            else toast.show({ label: t('chat.interactive.incomplete') });
-          },
-        }
-      : undefined;
-  const pinned = toolbarConfig.pinned.flatMap((id): MessageToolbarAction[] => {
-    const action = actions[id];
-    if (!action?.icon) return [];
-    return [
-      {
-        ...action,
-        icon: action.icon,
-        label: action.busy ? t('voice.speech.stop') : action.label,
-      },
-    ];
-  });
   const menuItems: MenuItem[] = toolbarConfig.overflow.flatMap((id) => {
     const action = actions[id];
     if (!action) return [];
+    const { icon: _icon, testID: _testID, ...item } = action;
     return [
       {
-        id,
-        label: action.label,
-        disabled: action.disabled,
-        destructive: action.destructive,
+        ...item,
         group: 'actions',
-        onPress: id === 'copy' ? () => copy(true) : action.onPress,
+        onPress: id === 'copy' ? () => copy(true) : item.onPress,
       },
     ];
   });
-  if (quoteResult) menuItems.unshift(quoteResult);
+  if (canQuote && selection) {
+    menuItems.unshift({
+      id: 'quote-result',
+      group: 'actions',
+      label: t('chat.interactive.quote'),
+      onPress: () => {
+        const text = current()?.quote;
+        if (text) selection.onPress({ messageId: message.id, text });
+        else toast.show({ label: t('chat.interactive.incomplete') });
+      },
+    });
+  }
   if (openToolbarManager) {
     menuItems.push({
       group: 'manage',
@@ -298,76 +329,96 @@ function useAssistantToolbarActions(message: MessageListItem, chooseLanguage: ()
     });
   }
 
-  const more = {
-    id: 'more',
-    icon: 'more' as const,
-    label: t('common.more'),
-    testID: 'assistant-message-more',
-  };
-  return { pinned, more, menuItems, translation };
-}
-
-type AssistantAction = Omit<MenuItem, 'icon'> & Partial<MessageToolbarAction>;
-
-/** Both renderers share placement, disabled states, menu entries and the language picker. */
-export function useAssistantToolbar(message: MessageListItem) {
-  const { t } = useTranslation();
-  const [languagePicker, setLanguagePicker] = useState<{ messageId: string; open: boolean } | null>(
-    null,
-  );
-  if (languagePicker && languagePicker.messageId !== message.id) setLanguagePicker(null);
-  const toolbar = useAssistantToolbarActions(message, () =>
-    setLanguagePicker({ messageId: message.id, open: true }),
-  );
-  if (!toolbar) return null;
-  const { translation } = toolbar;
-  const picker =
-    translation && languagePicker?.messageId === message.id ? (
-      <OptionPickerBottomSheet<AppLanguage | ''>
-        onClose={() =>
-          setLanguagePicker((current) =>
-            current?.messageId === message.id ? { ...current, open: false } : current,
-          )
-        }
-        onClosed={() =>
-          setLanguagePicker((current) =>
-            current && !current.open && current.messageId === message.id ? null : current,
-          )
-        }
-        onValueChange={(language) => {
-          if (language) void translation.store.start(translation.source, language);
-        }}
-        open={languagePicker.open}
-        options={APP_LANGUAGES}
-        selectedValue=""
-        size="large"
-        testID="message-translation-language-picker"
-        title={t('chat.translation.translate')}
-      />
-    ) : null;
-  return { ...toolbar, picker };
-}
-
-export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
-  message,
-}: AssistantMessageToolbarProps) {
-  const toolbar = useAssistantToolbar(message);
-  if (!toolbar) return null;
   return (
     <MessageActions testID="assistant-message-toolbar">
-      {toolbar.pinned.map((action) => (
-        <MessageToolbarButton key={action.id} action={action} messageId={message.id} />
-      ))}
-      <ActionMenu items={toolbar.menuItems}>
-        <Button
-          accessibilityLabel={toolbar.more.label}
-          icon={<Glyph icon={EllipsisIcon} size="message" tone="muted" />}
-          size="xs"
-          testID={toolbar.more.testID}
-          variant="ghost"
+      {toolbarConfig.pinned.map((id) => {
+        const action = actions[id];
+        return action ? (
+          <PinnedAssistantAction
+            key={id}
+            action={action}
+            isBusyConstrained={isBusyConstrained(id)}
+            preparingLabel={
+              id === 'readAloud' && isSpeechPreparing ? t('voice.speech.stop') : undefined
+            }
+          />
+        ) : null;
+      })}
+      <AssistantOverflowMenu items={menuItems} label={t('common.more')} />
+      {translation && hasOpenedLanguagePicker ? (
+        <OptionPickerBottomSheet<AppLanguage | ''>
+          onClose={() =>
+            setLanguagePicker((current) =>
+              current?.messageId === message.id ? { ...current, open: false } : current,
+            )
+          }
+          onClosed={() =>
+            setLanguagePicker((current) =>
+              current && !current.open && current.messageId === message.id ? null : current,
+            )
+          }
+          onValueChange={(language) => {
+            if (language) void translation.store.start(translation.source, language);
+          }}
+          open={languagePicker.open}
+          options={APP_LANGUAGES}
+          selectedValue=""
+          size="large"
+          testID="message-translation-language-picker"
+          title={t('chat.translation.translate')}
         />
-      </ActionMenu>
-      {toolbar.picker}
+      ) : null}
     </MessageActions>
   );
 });
+
+type AssistantToolbarAction = Omit<MenuItem, 'icon'> & {
+  icon?: ButtonProps['icon'];
+  testID?: string;
+};
+
+function isBusyConstrained(id: string) {
+  return id === 'retry' || id === 'answerWith' || id === 'edit' || id === 'delete';
+}
+
+function PinnedAssistantAction({
+  action,
+  isBusyConstrained,
+  preparingLabel,
+}: {
+  action: AssistantToolbarAction;
+  isBusyConstrained: boolean;
+  preparingLabel?: string;
+}) {
+  const busy = useMessageActionsBusy(isBusyConstrained);
+  return (
+    <Button
+      accessibilityLabel={preparingLabel ?? action.label}
+      accessibilityState={preparingLabel ? { busy: true } : undefined}
+      disabled={busy || action.disabled}
+      icon={action.icon}
+      onPress={action.onPress}
+      size="xs"
+      testID={action.testID}
+      variant="ghost"
+    />
+  );
+}
+
+function AssistantOverflowMenu({ items, label }: { items: MenuItem[]; label: string }) {
+  const busy = useMessageActionsBusy(items.some(({ id }) => isBusyConstrained(id)));
+  const visibleItems = busy
+    ? items.map((item) => (isBusyConstrained(item.id) ? { ...item, disabled: true } : item))
+    : items;
+  return (
+    <ActionMenu items={visibleItems}>
+      <Button
+        accessibilityLabel={label}
+        icon={<Glyph icon={EllipsisIcon} size="message" tone="muted" />}
+        size="xs"
+        testID="assistant-message-more"
+        variant="ghost"
+      />
+    </ActionMenu>
+  );
+}

@@ -23,7 +23,6 @@ import { useChatShareFooterHeight, useIsChatShareSelecting } from '../../share/c
 import type { ChatTurnNavigator } from './chatTurns';
 import { ChatArtifactsDrawer } from './components/ChatArtifactsDrawer';
 import { ChatHistoryErrorBanner } from './components/ChatHistoryErrorBanner';
-import type { AssistantMessagePresentation } from './components/ChatMessage';
 import { ChatNshTranscript } from './components/ChatNshTranscript';
 import { ChatTurnDirectory, MAX_TRIGGER_TICKS } from './components/ChatTurnDirectory';
 import { useMessageListInitialRenderGate } from './hooks/useMessageListInitialRenderGate';
@@ -40,7 +39,7 @@ type ChatTranscriptProps = Omit<
   historyErrorTitle?: string;
   isLoadingMore: boolean;
   isRetryingHistory?: boolean;
-  nsh?: { assistant: AssistantMessagePresentation; showUsage: boolean };
+  nsh?: boolean;
   onRetryHistory?: () => void;
   requiresInitialLayout: boolean;
   surface?: 'default' | 'sheet';
@@ -143,11 +142,11 @@ export function ChatTranscript({
         ) : null
       }
     >
-      {usingNsh && readerKey && nsh ? (
+      {usingNsh && readerKey ? (
         <ChatNshTranscript
           key={renderGateKey}
           dataKey={readerKey}
-          {...nsh}
+          extraData={list.extraData}
           ref={nshRef}
           scrollProgress={scrollProgress}
           renderMessage={list.renderMessage}

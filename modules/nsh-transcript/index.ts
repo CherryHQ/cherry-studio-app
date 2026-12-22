@@ -5,14 +5,6 @@ import type { NativeSyntheticEvent, StyleProp, ViewStyle } from 'react-native';
 
 export { createTranscriptChannel } from './channel';
 export { parseTranscriptEvent } from './protocol';
-export type {
-  TranscriptAppearance,
-  TranscriptRow,
-  TranscriptToolbar,
-  TranscriptAction,
-  TranscriptLabels,
-} from './protocol';
-
 type NativeTranscriptProps = {
   children?: ReactNode;
   packet: string;

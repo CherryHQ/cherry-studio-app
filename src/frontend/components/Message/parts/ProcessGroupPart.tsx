@@ -5,10 +5,10 @@ import { useTranslation } from 'react-i18next';
 
 import { usePreference } from '@/frontend/data/hooks';
 import type { ResolvedCitationText } from '@/frontend/utils/messageCitations';
-import { getProcessDuration } from '@/frontend/utils/messageProcessDuration';
+import { getMessageProcessDurationMs } from '@/frontend/utils/messageProcessDuration';
 import type { CherryMessagePart } from '@/shared/data/types/message';
+import { readCherryMeta } from '@/shared/data/types/uiParts';
 
-import { processPresentation } from '../body';
 import type { MessageListItem } from '../types';
 import { MessagePartRenderer } from './MessagePartRenderer';
 import type { MessagePartRenderMode } from './MessageParts';
@@ -37,6 +37,15 @@ type ProcessGroupPartProps = {
   messageParts: readonly CherryMessagePart[];
   renderMode: MessagePartRenderMode;
 };
+
+function getProcessDuration(stats: MessageListItem['stats'], parts: readonly CherryMessagePart[]) {
+  const reasoningDurations = parts.flatMap((part) => {
+    if (part.type !== 'reasoning') return [];
+    const thinkingMs = readCherryMeta(part)?.thinkingMs;
+    return thinkingMs === undefined ? [] : [thinkingMs];
+  });
+  return getMessageProcessDurationMs(stats, reasoningDurations);
+}
 
 /** The reply editor describes its restored process by duration. */
 export function useMessageProcessTitle(
@@ -88,18 +97,29 @@ export const ProcessGroupPart = memo(
       />
     );
 
-    const {
-      title,
-      startedAt,
-      elapsed,
-      expanded: defaultExpanded,
-    } = processPresentation(message, items, tools.length, isAutoCollapseEnabled, t);
-    const statusText =
-      startedAt !== undefined && Number.isFinite(startedAt) ? (
-        <ProcessElapsedLabel startedAt={startedAt} />
-      ) : (
-        elapsed
+    let title: string;
+    let statusText: ReactNode;
+    if (isStreaming) {
+      const startedAt =
+        message.stats?.runtimeTiming?.startedAt ??
+        (message.createdAt ? Date.parse(message.createdAt) : undefined);
+      title = t('chat.process.processing');
+      if (startedAt !== undefined && Number.isFinite(startedAt)) {
+        statusText = <ProcessElapsedLabel startedAt={startedAt} />;
+      }
+    } else {
+      const count = tools.length;
+      const durationMs = getProcessDuration(
+        message.stats,
+        items.map(({ part }) => part),
       );
+      title = count > 0 ? t('chat.process.toolCalls', { count }) : t('chat.process.processed');
+      if (durationMs !== undefined) {
+        statusText = t('chat.process.elapsed', {
+          seconds: Math.max(1, Math.round(durationMs / 1000)),
+        });
+      }
+    }
 
     const onGroupExpandedChange = useCallback((key: string, expanded: boolean) => {
       setExpandedGroups((current) => ({ ...current, [key]: expanded }));
@@ -132,7 +152,8 @@ export const ProcessGroupPart = memo(
           {() => items.map(renderItem)}
         </SubagentProcess>
       );
-    const expanded = isStreaming || (userExpanded ?? defaultExpanded);
+    const expanded =
+      isStreaming || (userExpanded ?? (message.status !== 'success' || !isAutoCollapseEnabled));
     const showWriteIssue =
       !expanded &&
       !tools.some((part) => part.state === 'approval-requested') &&

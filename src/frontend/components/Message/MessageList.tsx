@@ -41,7 +41,7 @@ function areMessageListItemsEqual(previous: MessageListItem, next: MessageListIt
   );
 }
 
-function MessageContent({ children }: PropsWithChildren) {
+export function MessageContent({ children }: PropsWithChildren) {
   return (
     <MarkdownStyleProvider>
       <MarkdownTextConfigProvider>{children}</MarkdownTextConfigProvider>

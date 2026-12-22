@@ -20,8 +20,8 @@ import {
   UserMessage,
   useMessageListDisclosureToggle,
 } from '@/frontend/components/Message';
-import { messageQuoteFields } from '@/frontend/components/Message/body';
 import { getScheduledRunReportOnlyPart } from '@/shared/data/types/scheduledRunReport';
+import { readCherryMeta } from '@/shared/data/types/uiParts';
 
 import { MessageQuoteHighlight } from '../../../quotes/MessageQuoteHighlight';
 import { MessageQuotePreview } from '../../../quotes/MessageQuotePreview';
@@ -29,7 +29,6 @@ import { ChatShareSelectionRow } from '../../../share/ChatShareControls';
 import { useIsChatShareSelecting } from '../../../share/chatShareSelection';
 import { useAssistantMessageActions } from '../context/AssistantMessageActionsProvider';
 import type { ChatSubscriptionPrompt } from '../context/ChatMessageRowContext';
-import { formatMessageCreatedAt } from '../messageTimestamps';
 import { MessageTranslationContent } from '../translation/MessageTranslation';
 import { AssistantMessageToolbar } from './AssistantMessageToolbar';
 import { MessageAnswerGroup } from './MessageAnswerGroup';
@@ -57,15 +56,17 @@ type ChatMessageProps = {
   renderUsage?: (message: MessageListItem) => ReactNode;
 };
 
-export const AssistantMessageHeader = memo(function AssistantMessageHeader({
-  model,
+function AssistantMessageHeader({
+  message,
   presentation,
 }: {
-  model: MessageListItem['model'];
+  message: MessageListItem;
   presentation: AssistantMessagePresentation;
 }) {
   const { t } = useTranslation();
   const isSelecting = useIsChatShareSelecting();
+  // Several answers name their models on their own cards instead.
+  const model = message.branch ? undefined : message.model;
 
   return (
     <MessageAuthor
@@ -97,7 +98,7 @@ export const AssistantMessageHeader = memo(function AssistantMessageHeader({
       }
     />
   );
-});
+}
 
 /**
  * An answer with its header and actions. Grouped answers use the preferred presentation;
@@ -123,12 +124,7 @@ function AssistantChatMessage({
   const { selectBranch } = useAssistantMessageActions();
   const isSelecting = useIsChatShareSelecting();
   const isGrouped = Boolean(message.branch && selectBranch && !isSelecting);
-  const header = (
-    <AssistantMessageHeader
-      model={message.branch ? undefined : message.model}
-      presentation={presentation}
-    />
-  );
+  const header = <AssistantMessageHeader message={message} presentation={presentation} />;
   const extras = (
     <>
       {attachments ? (
@@ -258,6 +254,24 @@ function UserMessageFooter({
   );
 }
 
+function formatMessageCreatedAt(createdAt: string | undefined): string | undefined {
+  if (!createdAt) {
+    return undefined;
+  }
+
+  const date = new Date(createdAt);
+  if (Number.isNaN(date.getTime())) {
+    return undefined;
+  }
+
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  const hour = String(date.getHours()).padStart(2, '0');
+  const minute = String(date.getMinutes()).padStart(2, '0');
+
+  return `${month}/${day} ${hour}:${minute}`;
+}
+
 export const ChatMessage = memo(function ChatMessage({
   assistantPresentation,
   isMessageActionsEnabled,
@@ -273,7 +287,10 @@ export const ChatMessage = memo(function ChatMessage({
 }: ChatMessageProps) {
   const { t } = useTranslation();
   const isSelecting = useIsChatShareSelecting();
-  const quoteFields = messageQuoteFields(message);
+  const quotePart = message.data.parts?.find(
+    (part) => part.type === 'text' && readCherryMeta(part)?.quotes,
+  );
+  const quoteFields = quotePart?.type === 'text' ? readCherryMeta(quotePart) : undefined;
   const scheduledRunReport = getScheduledRunReportOnlyPart(message.role, message.data.parts);
   const createdAt = shouldShowTimestamp ? formatMessageCreatedAt(message.createdAt) : undefined;
   if (scheduledRunReport) {

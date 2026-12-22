@@ -10,7 +10,6 @@ import {
   WEB_SEARCH_TOOL_NAME,
 } from '@/shared/data/types/builtInToolNames';
 import type { CherryMessagePart } from '@/shared/data/types/message';
-import { readCherryMeta } from '@/shared/data/types/uiParts';
 
 import { getBuiltInToolPresentation } from './builtInTool/definitions';
 
@@ -55,49 +54,12 @@ export function getToolName(part: ToolMessagePart) {
   return part.type === 'dynamic-tool' ? part.toolName : part.type.slice('tool-'.length);
 }
 
-export function getPreparationStatusKey(part: ToolMessagePart) {
-  const name = getBuiltInToolLookupName(part) ?? getToolName(part);
-  if (part.state === 'input-streaming') {
-    if (name === 'write_file') return 'chat.builtinTool.file.generating';
-    return ['codemode', 'run_js', 'run_office_script'].includes(name)
-      ? 'chat.tool.preparingScript'
-      : 'chat.tool.preparingInput';
-  }
-  if (part.executionState === 'pending') return 'chat.tool.inputReady';
-  if (name === 'write_file') return 'chat.builtinTool.file.writing';
-  return undefined;
-}
-
 export function getToolDisplayState(part: ToolMessagePart): 'complete' | 'running' {
   return part.state === 'input-streaming' ||
     part.state === 'input-available' ||
     (part.state === 'approval-responded' && part.approval.approved)
     ? 'running'
     : 'complete';
-}
-
-/** Inline status for a call whose full renderer is mounted only in a detail sheet. */
-export function getToolActivityStatusKey(part: ToolMessagePart, pending: boolean) {
-  if (part.state === 'approval-requested') return 'chat.tool.approvalRequested';
-  if (
-    part.state === 'output-denied' ||
-    (part.state === 'approval-responded' && !part.approval.approved)
-  )
-    return 'chat.tool.runDenied';
-  const saved = isSubagentToolPart(part) ? incompleteSubagentState(part) : undefined;
-  if (saved === 'stopped') return 'chat.message.stopped';
-  if (saved === 'interrupted' || readCherryMeta(part)?.settledByApp) return 'chat.tool.unfinished';
-  if (
-    saved === 'failed' ||
-    part.state === 'output-error' ||
-    (part.state === 'output-available' &&
-      isRecord(part.output) &&
-      (part.output.status === 'error' || part.output.isError === true))
-  )
-    return 'chat.tool.callError';
-  if (getToolDisplayState(part) !== 'running') return 'backgroundActivity.completed';
-  if (!pending) return 'chat.tool.unfinished';
-  return getPreparationStatusKey(part) ?? 'chat.tool.running';
 }
 
 export function getToolStatusTone(

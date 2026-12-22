@@ -1,66 +1,11 @@
-import { deepEqual } from '@/shared/utils/deepEqual';
+import type { TranscriptPacket, TranscriptSnapshot } from './protocol';
 
-import type { TranscriptPacket, TranscriptRow, TranscriptSnapshot } from './protocol';
-
-function changeSet(
-  previous: TranscriptSnapshot | undefined,
-  current: TranscriptSnapshot,
-  followSend?: true,
-  scrollTo?: string,
-) {
-  const changes: TranscriptPacket['changes'] = [];
-  let reordered = previous?.rows.length !== current.rows.length;
-  let prior: Map<string, TranscriptRow> | undefined;
-  for (const [index, row] of current.rows.entries()) {
-    let old = previous?.rows[index];
-    if (previous && old?.id !== row.id) {
-      reordered = true;
-      prior ??= new Map(previous.rows.map((item) => [item.id, item]));
-      old = prior.get(row.id);
-    }
-    if (old === row) continue;
-    // A growing reply should not re-send its already finished process, sources and attachments.
-    const sameMeta = deepEqual(old?.meta, row.meta);
-    if (
-      old &&
-      sameMeta &&
-      old.text === row.text &&
-      old.status === row.status &&
-      old.role === row.role &&
-      old.pending === row.pending &&
-      old.details === row.details &&
-      old.footer === row.footer &&
-      deepEqual(old.toolbar, row.toolbar)
-    )
-      continue;
-    // Streaming often changes only the tail. Edits, retries and replaced drafts need full text.
-    const change =
-      sameMeta && old?.meta ? { ...row, meta: undefined, keepMeta: true as const } : row;
-    changes.push(
-      old?.text && row.text.startsWith(old.text)
-        ? { ...change, append: true, text: row.text.slice(old.text.length) }
-        : change,
-    );
-  }
-  const order = reordered ? current.rows.map((row) => row.id) : undefined;
-  const appearance = deepEqual(previous?.appearance, current.appearance)
-    ? undefined
-    : current.appearance;
-  const initialMessageId = previous ? undefined : current.initialMessageId;
-  const initialOffset = initialMessageId ? current.initialOffset : undefined;
-  if (order || appearance || changes.length || followSend || scrollTo) {
-    return { order, appearance, changes, initialMessageId, initialOffset, followSend, scrollTo };
-  }
-}
-
-/**
- * Keep just one in-flight packet. React may coalesce props, so never compute a suffix against a
- * snapshot the view hasn't applied. While the engine is busy, only the latest source window matters.
- */
+/** Queue only the latest order while the view is applying its previous update. */
 export function createTranscriptChannel(publish: (packet: string) => void) {
   let sent: TranscriptSnapshot | undefined;
   let latest: TranscriptSnapshot | undefined;
   let pendingSend: string | undefined;
+  let returnToEnd = false;
   let sequence = 0;
   let waiting = false;
   let jump: { id: string; sequence?: number; resolve: (reached: boolean) => void } | undefined;
@@ -71,14 +16,28 @@ export function createTranscriptChannel(publish: (packet: string) => void) {
   }
 
   function flush() {
-    if (waiting || !latest || (sent === latest && !jump)) return;
-    if (jump && !latest.rows.some((row) => row.id === jump?.id)) cancelJump();
-    const followSend =
-      pendingSend && latest.rows.some((row) => row.id === pendingSend && row.role === 'user');
-    if (followSend || !latest.enteringMessageId) pendingSend = undefined;
-    const patch = changeSet(sent, latest, followSend && !jump ? true : undefined, jump?.id);
+    if (waiting || !latest || (latest === sent && !jump && !returnToEnd)) return;
+    const current = latest.order;
+    if (jump && !current.includes(jump.id)) cancelJump();
+    const followEnd = returnToEnd || (pendingSend && current.includes(pendingSend));
+    if (followEnd || !latest.enteringMessageId) pendingSend = undefined;
+    returnToEnd = false;
+    const previous = sent?.order;
+    const order =
+      previous?.length === current.length && previous.every((id, index) => id === current[index])
+        ? undefined
+        : current;
+    const initialMessageId = sent ? undefined : latest.initialMessageId;
+    const initialOffset = initialMessageId ? latest.initialOffset : undefined;
     sent = latest;
-    if (!patch) return;
+    if (!order && !followEnd && !jump) return;
+    const patch = {
+      order,
+      initialMessageId,
+      initialOffset,
+      followEnd: followEnd && !jump ? (true as const) : undefined,
+      scrollTo: jump?.id,
+    };
     waiting = true;
     if (jump) jump.sequence = sequence + 1;
     publish(JSON.stringify({ ...patch, sequence: ++sequence } satisfies TranscriptPacket));
@@ -97,9 +56,15 @@ export function createTranscriptChannel(publish: (packet: string) => void) {
       flush();
     },
     cancelJump,
+    scrollToEnd() {
+      cancelJump();
+      returnToEnd = true;
+      flush();
+    },
     scrollToMessage(id: string) {
       cancelJump();
-      if (!latest?.rows.some((row) => row.id === id)) return Promise.resolve(false);
+      returnToEnd = false;
+      if (!latest?.order.includes(id)) return Promise.resolve(false);
       return new Promise<boolean>((resolve) => {
         jump = { id, resolve };
         flush();
@@ -108,9 +73,7 @@ export function createTranscriptChannel(publish: (packet: string) => void) {
     acknowledge(received: number, reached?: string) {
       if (!waiting || received !== sequence) return false;
       if (jump?.sequence === received) {
-        jump.resolve(
-          reached === jump.id && Boolean(latest?.rows.some((row) => row.id === reached)),
-        );
+        jump.resolve(reached === jump.id && Boolean(latest?.order.includes(reached)));
         jump = undefined;
       }
       waiting = false;
