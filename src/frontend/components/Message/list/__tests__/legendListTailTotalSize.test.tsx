@@ -252,13 +252,31 @@ describe('LegendList prefix-sum invariant (positions monotonicity and totalSize)
     harness.layoutItem('msg-2', 4000);
   }
 
-  function assertPositionsMonotonic(state: ReturnType<LegendListRef['getState']>) {
-    for (let i = 0; i < ITEM_COUNT - 1; i += 1) {
-      expect(state.positionAtIndex(i + 1)).toBeGreaterThan(state.positionAtIndex(i));
+  function assertExactPrefixSums(state: ReturnType<LegendListRef['getState']>, count = ITEM_COUNT) {
+    // getState().sizes exposes sizesKnown (not the internal estimated cache), so for
+    // unmeasured rows compare the exact gap against the cached estimate or current type average.
+    const averages = state.getAverageItemSizes();
+    expect(state.positionAtIndex(0)).toBe(0);
+    for (let i = 0; i < count - 1; i += 1) {
+      const gap = state.positionAtIndex(i + 1) - state.positionAtIndex(i);
+      const known = state.sizeAtIndex(i);
+      if (known !== undefined) {
+        expect(gap).toBeCloseTo(known, 0);
+      } else {
+        const type = i === count - 1 ? 'assistant-empty' : i % 2 === 0 ? 'assistant' : 'user';
+        const roundedAverage =
+          averages[type]?.average !== undefined ? Math.floor(averages[type].average * 8) / 8 : null;
+        expect([ESTIMATED_ITEM_SIZE, roundedAverage]).toContain(gap);
+      }
+    }
+    const lastKnown = state.sizeAtIndex(count - 1);
+    const lastExpected = lastKnown ?? ESTIMATED_ITEM_SIZE;
+    if (lastKnown !== undefined) {
+      expect(state.positionAtIndex(count - 1) + lastExpected).toBeCloseTo(state.contentLength, 0);
     }
   }
 
-  test('growing a tall message during upward velocity keeps positions monotonic and tail non-overlapping', () => {
+  test('growing a tall message during upward velocity keeps positions exact and tail non-overlapping', () => {
     const harness = mountList();
     triggerDidBreakEarlyGrowthOnMsg2(harness, { keepTailMounted: true });
 
@@ -266,9 +284,9 @@ describe('LegendList prefix-sum invariant (positions monotonicity and totalSize)
     const msg2Top = stateBeforeTail.positionAtIndex(2);
     expect(harness.hasMountedItem('msg-17')).toBe(true);
 
-    // Even BEFORE msg-17 reports onLayout, positions[] must stay strictly monotonic
+    // Even BEFORE msg-17 reports onLayout, positions[] must satisfy exact prefix sums
     // and keep msg-17 positioned below msg-2 (no stale overlap or broken binary search).
-    assertPositionsMonotonic(stateBeforeTail);
+    assertExactPrefixSums(stateBeforeTail);
     expect(stateBeforeTail.positionAtIndex(17)).toBeGreaterThanOrEqual(msg2Top + 4000);
     expect(harness.getContainersLayerHeight()).toBeCloseTo(stateBeforeTail.contentLength, 0);
     expect(
@@ -286,7 +304,7 @@ describe('LegendList prefix-sum invariant (positions monotonicity and totalSize)
     harness.layoutItem('msg-17', 140);
 
     const stateAfterTail = harness.listRef.current!.getState();
-    assertPositionsMonotonic(stateAfterTail);
+    assertExactPrefixSums(stateAfterTail);
     expect(stateAfterTail.contentLength).toBeGreaterThanOrEqual(msg2Top + 4000);
     expect(stateAfterTail.contentLength).toBeCloseTo(expectedTotal, 0);
     expect(stateAfterTail.positionAtIndex(17) + 140).toBeCloseTo(expectedTotal, 0);
@@ -298,7 +316,7 @@ describe('LegendList prefix-sum invariant (positions monotonicity and totalSize)
     triggerDidBreakEarlyGrowthOnMsg2(harness);
 
     const stateBefore = harness.listRef.current!.getState();
-    assertPositionsMonotonic(stateBefore);
+    assertExactPrefixSums(stateBefore);
     const expectedTotal = Array.from({ length: ITEM_COUNT }, (_, i) => {
       if (i === 2) return 4000;
       return stateBefore.sizeAtIndex(i) ?? ESTIMATED_ITEM_SIZE;
@@ -326,7 +344,7 @@ describe('LegendList prefix-sum invariant (positions monotonicity and totalSize)
 
     const stateAfter = harness.listRef.current!.getState();
 
-    assertPositionsMonotonic(stateAfter);
+    assertExactPrefixSums(stateAfter);
     expect(stateAfter.positionAtIndex(17) + 120).toBeCloseTo(expectedTotal, 0);
     expect(stateAfter.contentLength).toBeCloseTo(expectedTotal, 0);
     expect(firstScrollCall?.y).toBeGreaterThanOrEqual(expectedTotal - VIEWPORT_HEIGHT - 1);
@@ -347,7 +365,7 @@ describe('LegendList prefix-sum invariant (positions monotonicity and totalSize)
     harness.layoutItem('msg-1', 1800);
 
     const state = harness.listRef.current!.getState();
-    assertPositionsMonotonic(state);
+    assertExactPrefixSums(state);
     expect(harness.getContainersLayerHeight()).toBeCloseTo(state.contentLength, 0);
     expect(
       state.positionAtIndex(ITEM_COUNT - 1) +
@@ -472,8 +490,8 @@ describe('LegendList prefix-sum invariant (positions monotonicity and totalSize)
     layoutItem('turn-4', 16473);
 
     const averagesAfterTransition = listRef.current!.getState().getAverageItemSizes();
-    expect(averagesAfterTransition['assistant-empty']?.average).toBe(98);
-    expect(averagesAfterTransition['assistant']?.average).toBe(16473);
+    expect(averagesAfterTransition['assistant-empty']).toEqual({ average: 98, count: 1 });
+    expect(averagesAfterTransition['assistant']).toEqual({ average: 16473, count: 1 });
 
     // 5. Append unmeasured Turn 5 (user + assistant-empty).
     act(() => {
@@ -491,7 +509,8 @@ describe('LegendList prefix-sum invariant (positions monotonicity and totalSize)
     const stateAfterAppend = listRef.current!.getState();
     const lastIndex = 4;
     const lastPosition = stateAfterAppend.positionAtIndex(lastIndex);
-    expect(stateAfterAppend.contentLength).toBeGreaterThanOrEqual(lastPosition + 98);
+    // Exact check ensures turn-5 uses the migrated 98px average rather than negative or 300px fallback.
+    expect(stateAfterAppend.contentLength).toBe(lastPosition + 98);
     expect(findContainersLayerHeight(renderer)).toBeCloseTo(stateAfterAppend.contentLength, 0);
 
     scrollToSpy.mockClear();
@@ -502,6 +521,145 @@ describe('LegendList prefix-sum invariant (positions monotonicity and totalSize)
       jest.advanceTimersByTime(1000);
     });
     const scrollTarget = (scrollToSpy.mock.calls.at(-1)?.[0] as { y?: number } | undefined)?.y;
-    expect(scrollTarget).toBeGreaterThanOrEqual(lastPosition + 98 - VIEWPORT_HEIGHT - 1);
+    expect(scrollTarget).toBeCloseTo(lastPosition + 98 - VIEWPORT_HEIGHT, 0);
+  });
+
+  test('migrates averageSizes on equal-height switches and removes entries on zero, fixed, and clearCaches', () => {
+    const listRef = createRef<LegendListRef>();
+    let latestScrollProps: CapturedScrollProps = {};
+    let fixedSizes: Record<string, number> = {};
+
+    const MockScrollView = forwardRef<ScrollView, ScrollViewProps>(
+      function MockScrollView(scrollProps, forwardedRef) {
+        useLayoutEffect(() => {
+          latestScrollProps = {
+            onLayout: scrollProps.onLayout,
+            onScroll: scrollProps.onScroll,
+            onScrollBeginDrag: scrollProps.onScrollBeginDrag,
+          };
+        });
+        useImperativeHandle(
+          forwardedRef,
+          () =>
+            ({
+              flashScrollIndicators: jest.fn(),
+              getScrollResponder: jest.fn(),
+              getScrollableNode: jest.fn(),
+              measure: (cb: (x: number, y: number, width: number, height: number) => void) => {
+                cb(0, 0, 400, VIEWPORT_HEIGHT);
+              },
+              scrollTo: jest.fn(),
+              scrollToEnd: jest.fn(),
+            }) as unknown as ScrollView,
+          [],
+        );
+        return <View testID="mock-scroll-view">{scrollProps.children}</View>;
+      },
+    );
+
+    const renderList = (data: MockItem[]) => (
+      <LegendList<MockItem>
+        ref={listRef}
+        data={data}
+        drawDistance={80}
+        estimatedItemSize={ESTIMATED_ITEM_SIZE}
+        getFixedItemSize={(item) => fixedSizes[item.id]}
+        getItemType={(item) => item.type}
+        keyExtractor={(item) => item.id}
+        maintainVisibleContentPosition={{ data: true }}
+        recycleItems={false}
+        renderItem={({ item }) => <Text testID={`item-${item.id}`}>{item.label}</Text>}
+        renderScrollComponent={(scrollProps) => <MockScrollView {...scrollProps} />}
+      />
+    );
+
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(
+        renderList([
+          { id: 'a-1', label: 'Assistant 1', type: 'assistant' },
+          { id: 'a-2', label: 'Empty 2', type: 'assistant-empty' },
+        ]),
+      );
+    });
+    cleanups.push(() => {
+      act(() => {
+        renderer.unmount();
+      });
+    });
+
+    act(() => {
+      latestScrollProps.onLayout?.(createLayoutEvent(VIEWPORT_HEIGHT));
+      jest.runOnlyPendingTimers();
+    });
+
+    const layoutItem = (id: string, height: number) => {
+      act(() => {
+        findContainerOnLayout(renderer, id)(createLayoutEvent(height));
+      });
+    };
+
+    layoutItem('a-1', 400);
+    layoutItem('a-2', 98);
+    expect(listRef.current!.getState().getAverageItemSizes()).toEqual({
+      assistant: { average: 400, count: 1 },
+      'assistant-empty': { average: 98, count: 1 },
+    });
+
+    // Equal-height switch (filtered by isNativeLayoutNoise on native): 98px migrates cleanly.
+    act(() => {
+      renderer.update(
+        renderList([
+          { id: 'a-1', label: 'Assistant 1', type: 'assistant' },
+          { id: 'a-2', label: 'Assistant 2', type: 'assistant' },
+        ]),
+      );
+    });
+    layoutItem('a-2', 98);
+    expect(listRef.current!.getState().getAverageItemSizes()).toEqual({
+      assistant: { average: 249, count: 2 },
+    });
+
+    // Zero-height measurement removes a-2's variable average contribution.
+    layoutItem('a-2', 0);
+    expect(listRef.current!.getState().getAverageItemSizes()).toEqual({
+      assistant: { average: 400, count: 1 },
+    });
+
+    // Switching a-1 to a fixed size matching its known height removes its contribution on early return.
+    fixedSizes = { 'a-1': 400 };
+    act(() => {
+      renderer.update(
+        renderList([
+          { id: 'a-1', label: 'Assistant 1', type: 'assistant' },
+          { id: 'a-2', label: 'Assistant 2', type: 'assistant' },
+        ]),
+      );
+    });
+    layoutItem('a-1', 400);
+    expect(listRef.current!.getState().getAverageItemSizes()).toEqual({});
+
+    // Re-populate and verify clearCaches resets both averageSizes and averageSizeEntries.
+    fixedSizes = {};
+    act(() => {
+      renderer.update(
+        renderList([
+          { id: 'a-1', label: 'Assistant 1', type: 'assistant' },
+          { id: 'a-2', label: 'Assistant 2', type: 'assistant' },
+        ]),
+      );
+    });
+    layoutItem('a-1', 500);
+    expect(listRef.current!.getState().getAverageItemSizes()).toEqual({
+      assistant: { average: 500, count: 1 },
+    });
+    act(() => {
+      listRef.current!.clearCaches();
+    });
+    expect(listRef.current!.getState().getAverageItemSizes()).toEqual({});
+    layoutItem('a-1', 120);
+    expect(listRef.current!.getState().getAverageItemSizes()).toEqual({
+      assistant: { average: 120, count: 1 },
+    });
   });
 });

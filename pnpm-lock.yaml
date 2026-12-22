@@ -140,7 +140,7 @@ patchedDependencies:
   '@earendil-works/pi-codemode@1.11.0': cd27ae172291aadd12019d204ba3f7185c366c0c7590f55e8be37448a6a11054
   '@earendil-works/pi-durable@1.11.0': 44264e589930983e1685197cc696d71c5b962b53b3cb626b840957172466debf
   '@google/genai@3.6.1': 01f53f791cd1740bbc6b980f081a668e28f3264b4e0db70c0d2e3dff96c0837a
-  '@legendapp/list@3.3.3': 5a405f8c64fa5cf643e17826af6d5db531f3bbf69ed35239313329c410856e0e
+  '@legendapp/list@3.3.3': ce1a4884ef6b24fe2a13bb7390e62ab2c709ef49667aefad82d28ca40b754f85
   '@magrinj/expo-quick-look@0.3.1': 35520d77ed4612922b6a4ec70813738d976812225a1f806b1a40329e8adf6277
   '@noble/hashes@1.8.0': d01f7c80279d99c93f2d4879f21c72760af853ca4f15bb965324af52c5de60f9
   '@openrouter/ai-sdk-provider@2.10.0': 2c35b3db284d8b886568aa45c9c46d1a47397087392670bdac93f88a9e1aebf8
@@ -319,7 +319,7 @@ importers:
         version: 58.0.26(@babel/core@7.29.7(supports-color@8.1.1))(expo@58.0.22)(react-dom@19.3.0(react@19.3.0))(react-native-worklets@0.13.0(patch_hash=d4a330eaeb3128a65f6b9ed87968aeeb950a2ac5c580199f6032fd0ab490e517)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1))(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
       '@legendapp/list':
         specifier: 3.3.3
-        version: 3.3.3(patch_hash=5a405f8c64fa5cf643e17826af6d5db531f3bbf69ed35239313329c410856e0e)(react-dom@19.3.0(react@19.3.0))(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
+        version: 3.3.3(patch_hash=ce1a4884ef6b24fe2a13bb7390e62ab2c709ef49667aefad82d28ca40b754f85)(react-dom@19.3.0(react@19.3.0))(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
       '@libp2p/interface':
         specifier: 3.3.0
         version: 3.3.0
@@ -961,7 +961,7 @@ importers:
         version: 58.0.26(@babel/core@7.29.7(supports-color@8.1.1))(expo@58.0.22)(react-dom@19.3.0(react@19.3.0))(react-native-worklets@0.13.0(patch_hash=d4a330eaeb3128a65f6b9ed87968aeeb950a2ac5c580199f6032fd0ab490e517)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1))(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
       '@legendapp/list':
         specifier: '*'
-        version: 3.3.3(patch_hash=5a405f8c64fa5cf643e17826af6d5db531f3bbf69ed35239313329c410856e0e)(react-dom@19.3.0(react@19.3.0))(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
+        version: 3.3.3(patch_hash=ce1a4884ef6b24fe2a13bb7390e62ab2c709ef49667aefad82d28ca40b754f85)(react-dom@19.3.0(react@19.3.0))(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
       '@magrinj/expo-quick-look':
         specifier: '*'
         version: 0.3.1(patch_hash=35520d77ed4612922b6a4ec70813738d976812225a1f806b1a40329e8adf6277)(expo@58.0.22)(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
@@ -14431,7 +14431,7 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@legendapp/list@3.3.3(patch_hash=5a405f8c64fa5cf643e17826af6d5db531f3bbf69ed35239313329c410856e0e)(react-dom@19.3.0(react@19.3.0))(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)':
+  '@legendapp/list@3.3.3(patch_hash=ce1a4884ef6b24fe2a13bb7390e62ab2c709ef49667aefad82d28ca40b754f85)(react-dom@19.3.0(react@19.3.0))(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)':
     dependencies:
       react: 19.3.0
       use-sync-external-store: 1.6.0(react@19.3.0)
