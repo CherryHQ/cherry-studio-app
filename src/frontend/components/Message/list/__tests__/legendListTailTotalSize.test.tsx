@@ -1010,9 +1010,7 @@ describe('LegendList prefix-sum invariant (positions monotonicity and totalSize)
     const row2PosBefore = listRef.current!.getState().positionAtIndex(4);
     expect(row2PosBefore).toBe(600);
 
-    // Scroll upward with non-zero velocity to y = 700 so startBuffered lands on row 2 (index 4..5),
-    // exercising prepareColumnStartState -> calculateRowMaxSize on row 1 (containing unmeasured mc-2).
-    // With preferCachedSize forwarded during shouldOptimize, mc-2 keeps its cached 300px height (not 900px).
+    // Scroll upward with non-zero velocity to y = 700 so startBuffered lands on row 2 (index 4..5).
     act(() => {
       jest.advanceTimersByTime(50);
       latestScrollProps.onScroll?.(
@@ -1020,9 +1018,21 @@ describe('LegendList prefix-sum invariant (positions monotonicity and totalSize)
       );
     });
 
+    const stateAtRow2 = listRef.current!.getState();
+    expect(stateAtRow2.startBuffered).toBeGreaterThanOrEqual(4);
+    expect(stateAtRow2.startBuffered).toBeLessThanOrEqual(5);
+
+    // calculateItemsInView reads the PREVIOUS startBuffered (14 during the jump from 2400 -> 700),
+    // so trigger a second upward scroll now that startBuffered is 4..5 to enter
+    // prepareColumnStartState -> calculateRowMaxSize on row 1 (containing unmeasured mc-2)
+    // with preferCachedSize = true and shouldOptimize = true.
+    act(() => {
+      jest.advanceTimersByTime(50);
+      latestScrollProps.onScroll?.(createScrollEvent(680, stateAtRow2.contentLength));
+    });
+
     const stateAfter = listRef.current!.getState();
-    expect(stateAfter.startBuffered).toBeGreaterThanOrEqual(4);
-    expect(stateAfter.startBuffered).toBeLessThanOrEqual(5);
+    // With preferCachedSize forwarded, mc-2 keeps its cached 300px height (600, not 1200).
     expect(stateAfter.positionAtIndex(4)).toBe(row2PosBefore);
     for (let row = 0; row < MULTI_COUNT / 2 - 1; row += 1) {
       expect(stateAfter.positionAtIndex((row + 1) * 2)).toBeGreaterThan(
