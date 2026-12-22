@@ -1,6 +1,7 @@
 const RAPID_TAP_WINDOW_MS = 260;
 const RAPID_TAP_COALESCE_MS = 96;
 const DEFAULT_RECONCILE_MS = 320;
+const TOUCH_PREVIEW_RECONCILE_MS = 120;
 
 export type ScheduleNavigationOptions = {
   immediate: boolean;
@@ -34,6 +35,8 @@ export function createTabBarNavigationCoordinator<TValue extends string>(
   let reconcileTimeout: ReturnType<typeof setTimeout> | null = null;
   let transitionPending = false;
   let deferredReconcileTarget: TValue | undefined;
+  let releasedPreviewSlot = -1;
+  let touchPreviewTimeout: ReturnType<typeof setTimeout> | null = null;
 
   const reconcileMs = coordinatorOptions.reconcileMs ?? DEFAULT_RECONCILE_MS;
   let onReconcile = coordinatorOptions.onReconcile;
@@ -57,9 +60,18 @@ export function createTabBarNavigationCoordinator<TValue extends string>(
     deferredReconcileTarget = undefined;
   };
 
+  const clearTouchPreviewRelease = () => {
+    if (touchPreviewTimeout !== null) {
+      clearTimeout(touchPreviewTimeout);
+      touchPreviewTimeout = null;
+    }
+    releasedPreviewSlot = -1;
+  };
+
   const cancel = () => {
     cancelScheduledDispatch();
     clearReconcile();
+    clearTouchPreviewRelease();
   };
 
   const runReconcile = (targetValue: TValue) => {
@@ -99,11 +111,30 @@ export function createTabBarNavigationCoordinator<TValue extends string>(
       scrubActive = true;
     },
     cancel,
+    clearTouchPreviewRelease,
+    consumeTouchPreviewRelease: (slotIndex: number) => {
+      const matched = releasedPreviewSlot === slotIndex;
+      clearTouchPreviewRelease();
+      return matched;
+    },
     getEffectiveValue: () => pendingTargetValue ?? currentValue,
     getLastAnimatedIndex: () => lastAnimatedIndex,
     getValue: () => currentValue,
     isScrubActive: () => scrubActive,
     isStaleCommit: () => staleCommit,
+    markTouchPreviewRelease: (
+      slotIndex: number,
+      onExpire: () => void,
+      timeoutMs = TOUCH_PREVIEW_RECONCILE_MS,
+    ) => {
+      clearTouchPreviewRelease();
+      releasedPreviewSlot = slotIndex;
+      touchPreviewTimeout = setTimeout(() => {
+        touchPreviewTimeout = null;
+        releasedPreviewSlot = -1;
+        onExpire();
+      }, timeoutMs);
+    },
     scheduleNavigation: (
       nextValue: TValue,
       run: () => void,

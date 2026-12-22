@@ -159,4 +159,36 @@ describe('createTabBarNavigationCoordinator', () => {
     expect(coordinator.getEffectiveValue()).toBe('more');
     coordinator.cancel();
   });
+
+  it('tracks touch-preview release reconciliation, matching consumption, expiration, and clearing', () => {
+    const coordinator = createTabBarNavigationCoordinator<'chat' | 'agents' | 'more'>('chat');
+    const onExpire = jest.fn();
+
+    coordinator.markTouchPreviewRelease(2, onExpire, 120);
+    expect(coordinator.consumeTouchPreviewRelease(1)).toBe(false);
+    expect(coordinator.consumeTouchPreviewRelease(2)).toBe(false);
+    jest.advanceTimersByTime(200);
+    expect(onExpire).not.toHaveBeenCalled();
+
+    coordinator.markTouchPreviewRelease(2, onExpire, 120);
+    expect(coordinator.consumeTouchPreviewRelease(2)).toBe(true);
+    jest.advanceTimersByTime(200);
+    expect(onExpire).not.toHaveBeenCalled();
+
+    coordinator.markTouchPreviewRelease(2, onExpire, 120);
+    jest.advanceTimersByTime(119);
+    expect(onExpire).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1);
+    expect(onExpire).toHaveBeenCalledTimes(1);
+
+    coordinator.markTouchPreviewRelease(2, onExpire, 120);
+    coordinator.beginScrub();
+    jest.advanceTimersByTime(200);
+    expect(onExpire).toHaveBeenCalledTimes(1);
+
+    coordinator.markTouchPreviewRelease(2, onExpire, 120);
+    coordinator.cancel();
+    jest.advanceTimersByTime(200);
+    expect(onExpire).toHaveBeenCalledTimes(1);
+  });
 });
