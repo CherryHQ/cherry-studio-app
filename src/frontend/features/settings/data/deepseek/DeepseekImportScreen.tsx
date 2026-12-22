@@ -73,6 +73,13 @@ const PHASE_ORDER: Record<ImportPhase, number> = {
   importing: 3,
 };
 
+const STEP_LABEL_KEYS = {
+  link: 'settings.data.deepseek.step.link',
+  downloading: 'settings.data.deepseek.step.download',
+  reading: 'settings.data.deepseek.step.read',
+  importing: 'settings.data.deepseek.step.import',
+} as const satisfies Record<ImportPhase, string>;
+
 function inspectLink(raw: string): LinkInspection {
   if (!raw.trim()) return { status: 'empty' };
   try {
@@ -117,6 +124,13 @@ function resolveErrorPhase(code: DeepseekImportErrorCode, lastPhase: ImportPhase
   if (code === 'invalid-link' || code === 'share-link' || code === 'expired-link') return 'link';
   if (code === 'download') return 'downloading';
   return lastPhase;
+}
+
+function computeFailedPercent(phase: ImportPhase, lastPercent: number | null): number {
+  if (phase === 'link') return 0;
+  if (phase === 'downloading') return 5;
+  if (phase === 'reading') return 50;
+  return Math.max(75, lastPercent ?? 75);
 }
 
 export function DeepseekImportScreen() {
@@ -212,7 +226,7 @@ function ImportAction() {
           code,
           reasonCode,
           phase: failedPhase,
-          percent: lastPercent ?? 0,
+          percent: computeFailedPercent(failedPhase, lastPercent),
         });
       } finally {
         if (isCurrent()) setProgress(undefined);
@@ -291,7 +305,7 @@ function ImportAction() {
     );
   } else if (outcome?.kind === 'error') {
     ringTone = 'error';
-    activeLabel = t(errorMessageKey(outcome.code, outcome.reasonCode));
+    activeLabel = t(STEP_LABEL_KEYS[outcome.phase]);
   }
 
   const currentPhase: ImportPhase = busy
@@ -346,24 +360,24 @@ function ImportAction() {
   const steps: ProgressStepItem[] = [
     {
       id: 'link',
-      label: t('settings.data.deepseek.step.link'),
+      label: t(STEP_LABEL_KEYS.link),
       status: stepStatus('link'),
     },
     {
       id: 'download',
-      label: t('settings.data.deepseek.step.download'),
+      label: t(STEP_LABEL_KEYS.downloading),
       detail: downloadStepDetail,
       status: stepStatus('downloading'),
     },
     {
       id: 'reading',
-      label: t('settings.data.deepseek.step.read'),
+      label: t(STEP_LABEL_KEYS.reading),
       detail: readingStepDetail,
       status: stepStatus('reading'),
     },
     {
       id: 'importing',
-      label: t('settings.data.deepseek.step.import'),
+      label: t(STEP_LABEL_KEYS.importing),
       detail: importingStepDetail,
       status: stepStatus('importing'),
     },
@@ -437,7 +451,7 @@ function ImportAction() {
 
       {showProgressPanel ? (
         <ContentStack gap="group">
-          <ProgressBar label={activeLabel} percent={activePercent} />
+          {busy || isSuccess ? <ProgressBar label={activeLabel} percent={activePercent} /> : null}
           <ProgressRing
             detail={activeDetail}
             label={activeLabel}
