@@ -62,18 +62,27 @@ export type DeepseekArchiveConversation = {
   updatedAt?: number;
 };
 
-const CONVERSATION_FILE = /^chat_sessions\/([^/]+)\.json$/;
+const CONVERSATION_FILE = /^(?:([^/]+)\/)?chat_sessions\/([^/]+)\.json$/;
+const LEGACY_CONVERSATIONS_FILE = /^(?:([^/]+)\/)?conversations\.json$/;
+
+export type DeepseekArchiveResult = {
+  conversations: DeepseekArchiveConversation[];
+  files: Map<string, string>;
+  archivePrefix: string;
+  legacyConversationsUri?: string;
+};
 
 /**
  * Extract entries under app-owned names. The ZIP directory identifies conversation candidates;
- * only entries that passed extraction can be read. The index enriches timestamps when available.
+ * only entries that passed extraction can be read. Supports an optional single top-level folder
+ * prefix and falls back to legacy `conversations.json` when no v3 `chat_sessions/*.json` exist.
  */
 export async function unpackDeepseekArchive(
   input: File,
   root: Directory,
   signal: AbortSignal,
   onProgress: (completed: number, total: number) => void,
-): Promise<{ conversations: DeepseekArchiveConversation[]; files: Map<string, string> }> {
+): Promise<DeepseekArchiveResult> {
   if (!input.exists || input.size <= 0) throw new DeepseekImportError('invalid');
   const size = input.size;
   if (size > DEEPSEEK_IMPORT_LIMITS.archiveBytes) throw new DeepseekImportError('too-large');
@@ -91,11 +100,20 @@ export async function unpackDeepseekArchive(
     maxNameBytes: 1024,
   };
   const files = new Map<string, string>();
-  const candidateIds = new Set<string>();
+  const candidatesByPrefix = new Map<string, Set<string>>();
   let skippedEntries = 0;
   const addCandidate = (name: string) => {
-    const id = CONVERSATION_FILE.exec(name)?.[1];
-    if (id) candidateIds.add(id);
+    const match = CONVERSATION_FILE.exec(name);
+    if (!match) return;
+    const prefix = match[1] ? `${match[1]}/` : '';
+    const id = match[2];
+    if (!id) return;
+    let ids = candidatesByPrefix.get(prefix);
+    if (!ids) {
+      ids = new Set<string>();
+      candidatesByPrefix.set(prefix, ids);
+    }
+    ids.add(id);
   };
   try {
     const source = {
@@ -166,9 +184,27 @@ export async function unpackDeepseekArchive(
     handle.close();
   }
   signal.throwIfAborted();
+  let archivePrefix = '';
+  let candidateIds = new Set<string>();
+  if (candidatesByPrefix.has('')) {
+    archivePrefix = '';
+    candidateIds = candidatesByPrefix.get('')!;
+  } else if (candidatesByPrefix.size === 1) {
+    const [onlyPrefix, ids] = candidatesByPrefix.entries().next().value!;
+    archivePrefix = onlyPrefix;
+    candidateIds = ids;
+  } else if (candidatesByPrefix.size > 1) {
+    // Prefer the prefix with the most candidate sessions if nested folders differ unexpectedly.
+    for (const [prefix, ids] of candidatesByPrefix) {
+      if (ids.size > candidateIds.size) {
+        archivePrefix = prefix;
+        candidateIds = ids;
+      }
+    }
+  }
   const conversations = new Map<string, DeepseekArchiveConversation>();
-  const indexUri = files.get('chat_session_index.json');
-  if (indexUri !== undefined) {
+  const indexUri = files.get(`${archivePrefix}chat_session_index.json`);
+  if (indexUri !== undefined && candidateIds.size > 0) {
     try {
       const index = deepseekIndexSchema.parse(await readDeepseekJson(new File(indexUri)));
       for (const item of index)
@@ -185,8 +221,31 @@ export async function unpackDeepseekArchive(
     }
   }
   for (const id of candidateIds) if (!conversations.has(id)) conversations.set(id, { id });
+  let legacyConversationsUri: string | undefined;
+  if (conversations.size === 0) {
+    if (files.has('conversations.json')) {
+      archivePrefix = '';
+      legacyConversationsUri = files.get('conversations.json');
+    } else {
+      for (const [name, uri] of files) {
+        const match = LEGACY_CONVERSATIONS_FILE.exec(name);
+        if (match) {
+          archivePrefix = match[1] ? `${match[1]}/` : '';
+          legacyConversationsUri = uri;
+          break;
+        }
+      }
+    }
+  }
   if (skippedEntries > 0)
     logger.warn('DeepSeek import skipped archive entries', { phase: 'archive', skippedEntries });
-  if (conversations.size === 0) throw new DeepseekImportError('unsupported');
-  return { conversations: [...conversations.values()], files };
+  if (conversations.size === 0 && legacyConversationsUri === undefined) {
+    throw new DeepseekImportError('unsupported');
+  }
+  return {
+    conversations: [...conversations.values()],
+    files,
+    archivePrefix,
+    ...(legacyConversationsUri !== undefined ? { legacyConversationsUri } : {}),
+  };
 }

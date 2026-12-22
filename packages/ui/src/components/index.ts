@@ -429,6 +429,8 @@ export { Typography } from './typography';
 export type { TypographyProps } from './typography';
 export { ProgressBar } from './progress/progress-bar';
 export type { ProgressBarProps } from './progress/progress-bar';
+export { RingChart } from './ring-chart';
+export type { RingChartProps, RingChartSegment, RingChartTone } from './ring-chart';
 export { PlaybackWaveform } from './progress/playback-waveform';
 export type { PlaybackWaveformProps } from './progress/playback-waveform';
 export { ActivityDot } from './progress/activity-dot';

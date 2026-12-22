@@ -12,9 +12,9 @@ jest.mock('../../../motion-preferences', () => ({
 jest.mock('../../loading/spinner/spinner-control/spinner-control', () => ({
   SpinnerControl: (props: object) => jest.requireActual('react').createElement('Activity', props),
 }));
-const mockReadColor = jest.fn(() => 'foreground-test');
+const mockReadColor = jest.fn((token: string) => `${token}-test`);
 jest.mock('../../../utils/use-theme-color', () => ({
-  useThemeColor: () => mockReadColor(),
+  useThemeColor: (token: string) => mockReadColor(token),
 }));
 
 it('mounts a foreground color subscription only when requested', () => {

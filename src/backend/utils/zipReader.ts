@@ -93,6 +93,14 @@ function readExact(source: ZipSource, offset: number, length: number, invalid: (
   return bytes;
 }
 
+function readUint64Safe(view: DataView, offset: number, invalid: () => Error): number {
+  const low = view.getUint32(offset, true);
+  const high = view.getUint32(offset + 4, true);
+  const value = high * 0x100000000 + low;
+  if (!Number.isSafeInteger(value)) throw invalid();
+  return value;
+}
+
 export function readZipDirectory(source: ZipSource, options: ZipDirectoryOptions): ZipDirectory {
   const invalid = () => options.invalid('malformed');
   const skipInvalid = (name?: string) => {
@@ -115,15 +123,41 @@ export function readZipDirectory(source: ZipSource, options: ZipDirectoryOptions
     }
   }
   if (end < 0) throw options.invalid('missing-directory');
-  const count = view.getUint16(end + 10, true);
-  const size = view.getUint32(end + 12, true);
-  const start = view.getUint32(end + 16, true);
-  // The end record closes the archive and the directory ends exactly where that record starts.
-  const directoryEnd = source.size - tail.length + end;
+  let count = view.getUint16(end + 10, true);
+  let size = view.getUint32(end + 12, true);
+  let start = view.getUint32(end + 16, true);
+  // The end record closes the archive and the directory ends where that record (or ZIP64 records) starts.
+  const eocdOffset = source.size - tail.length + end;
+  let directoryEnd = eocdOffset;
   if (
     view.getUint16(end + 4, true) !== 0 ||
     view.getUint16(end + 6, true) !== 0 ||
-    view.getUint16(end + 8, true) !== count ||
+    view.getUint16(end + 8, true) !== count
+  )
+    throw invalid();
+  if (start + size !== directoryEnd && eocdOffset >= 20) {
+    const locator = viewOf(readExact(source, eocdOffset - 20, 20, invalid));
+    if (locator.getUint32(0, true) === 0x07064b50) {
+      if (locator.getUint32(4, true) !== 0 || locator.getUint32(16, true) !== 1) throw invalid();
+      const eocd64Offset = readUint64Safe(locator, 8, invalid);
+      if (eocd64Offset + 56 > eocdOffset - 20) throw invalid();
+      const eocd64 = viewOf(readExact(source, eocd64Offset, 56, invalid));
+      if (
+        eocd64.getUint32(0, true) !== 0x06064b50 ||
+        eocd64.getUint32(16, true) !== 0 ||
+        eocd64.getUint32(20, true) !== 0
+      )
+        throw invalid();
+      const totalEntries = readUint64Safe(eocd64, 32, invalid);
+      const diskEntries = readUint64Safe(eocd64, 24, invalid);
+      if (diskEntries !== totalEntries) throw invalid();
+      count = totalEntries;
+      size = readUint64Safe(eocd64, 40, invalid);
+      start = readUint64Safe(eocd64, 48, invalid);
+      directoryEnd = eocd64Offset;
+    }
+  }
+  if (
     count === 0 ||
     count > options.maxRecords ||
     start + size !== directoryEnd ||
