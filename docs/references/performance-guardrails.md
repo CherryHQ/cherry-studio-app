@@ -65,34 +65,38 @@ relayouts, or redundant GPU shader re-evaluations.
 
 ## 3. Android `LiquidMaterial` GPU Contract
 
-- **Double-node HWUI hardware layer caching (API 31+)**: Both `LiquidGlassSurfaceView` and
-  `LiquidEdgeBlurView` render their `RenderEffect`/AGSL `RenderNode` into a dedicated
-  `cachedLayerNode` with `setUseCompositingLayer(true, null)`. Re-record `cachedLayerNode` only
-  when `needsSampleRecord`, `effectsWereDirty`, scale/mode changes, or `!layer.hasDisplayList()`.
-  - On settled frames and shared-ancestor horizontal drawer slides (where relative offsets remain
-    unchanged and `backdropGeneration` does not advance), HWUI can reuse the cached layer without
-    re-recording the blur/AGSL nodes.
-  - During active vertical scrolling behind glass, underlying backdrop pixels change; cost is bounded
-    by consistent `0.5x` downsampling, `2px` scroll deadband, and screen-space intersection
-    filtering — not guaranteed zero-rerecord during continuous scroll.
+- **Single-node HWUI rendering (no double-FBO compositing layers)**: On Android 17 (API 37, Skia
+  Vulkan), wrapping a `RenderEffect`/`RuntimeShader` `RenderNode` inside a second
+  `setUseCompositingLayer(true, null)` `RenderNode` creates a double offscreen layer pass on every
+  dirty frame and causes GPU/swap stalls (`build-370` measured `+10ms` GPU and `8–17ms`
+  `queueBuffer` waits on `M610BB`). Both `LiquidGlassSurfaceView` and `LiquidEdgeBlurView` must
+  draw their effect `RenderNode` directly onto the canvas.
+- **Motion/scroll resampling throttle with debounced settle refresh**: Separate hard re-records
+  (size, scale, effect changes, missing DisplayList) from soft re-records (`backdropGeneration`,
+  `dx`, `dy`). Throttle soft re-records to `RESAMPLE_THROTTLE_MS` (`48ms`) and schedule a debounced
+  settle refresh (`SETTLE_REFRESH_DELAY_MS = 64ms`) so high-frequency 120Hz scroll/keyboard frames
+  reuse the previous DisplayList while settled frames snap crisp.
+- **Zero chromatic dispersion on frosted/tinted surfaces**: `LiquidGlassSurfaceView` enables
+  multi-tap chromatic `dispersion` only for `materialVariant == "clear"` (`0f` for `frosted`/`tinted`).
 - **Draw-mode invalidation on AGSL fallback**: Both `LiquidGlassSurfaceView` and
   `LiquidEdgeBlurView` track `lastDrawMode` (`0 = none`, `1 = agsl`, `2 = api31`) and invalidate
-  effects, sample cache, and `cachedLayerNode` whenever the active draw mode changes (e.g., if a
-  process-wide AGSL shader compile failure triggers API 31 fallback mid-session).
-- **Lifecycle cleanup**: Disable `setUseCompositingLayer(false, null)`, call `discardDisplayList()`
-  on `cachedLayerNode` and effect nodes, and reset `lastDrawMode = 0` in **both**
-  `onDetachedFromWindow()` and when `effectEnabled` becomes `false`.
+  effects and sample caches whenever the active draw mode changes (e.g., if a process-wide AGSL
+  shader compile failure triggers API 31 fallback mid-session).
+- **Lifecycle cleanup**: Call `cancelSettleRefresh()`, call `discardDisplayList()` on effect
+  nodes, and reset `lastDrawMode = 0` in **both** `onDetachedFromWindow()` and when `effectEnabled`
+  becomes `false`.
 - **Consistent `0.5x` downsampling**: `LiquidGlassSurfaceView` must downsample blurred surfaces
   (`blurRadiusDp >= 4f && minOf(w, h) >= 24f * density`) consistently to `0.5f`. Do not gate
   downsampling on an area threshold such as `200f * 100f` that causes mid-animation `1.0x <-> 0.5x`
   resolution jumps and `RenderEffect` rebuilds on the composer.
-- **Edge blur layer size**: `LiquidEdgeBlurView` caches its composited dual-pass layer at
-  `WEAK_SCALE` (`0.5f`) on API 33+ and `API31_SCALE` (`0.35f`) on API 31–32 to reduce VRAM.
-- **Registry caching & intersection-filtered scroll invalidation**: `LiquidBackdropRegistry` keeps
+- **Edge blur scale**: `LiquidEdgeBlurView` samples its dual-pass nodes at `WEAK_SCALE` (`0.5f`) /
+  `STRONG_SCALE` (`0.25f`) on API 33+ and `API31_SCALE` (`0.35f`) on API 31–32 to reduce VRAM.
+- **Registry caching & throttled scroll invalidation**: `LiquidBackdropRegistry` keeps
   `computeRelativeOffset`, `hasVisibleAlpha`, and zero-allocation reverse-scan active host
   resolution with an intra-frame cache window (`ACTIVE_HOST_CACHE_WINDOW_MS`).
-  `LiquidBackdropHostView.scrollChangedListener` applies a `2px` deadband and notifies only
-  consumers whose sampling bounds intersect the scrolled viewport.
+  `LiquidBackdropHostView.scrollChangedListener` applies a `2px` deadband, throttles notifications
+  by `SCROLL_NOTIFY_THROTTLE_MS` (`32ms`) with a debounced `scrollSettleRunnable` (`48ms`), and
+  notifies only consumers whose sampling bounds intersect the scrolled viewport.
 
 ## 4. Automated Enforcement (CI & Mandatory Oxlint)
 
@@ -106,7 +110,7 @@ owning JS/TS or Kotlin sources change.
 | Layout properties paired with keyboard/drawer/dock signals (direct, member access, or derived local alias) in `useAnimatedStyle` | `cherry-motion/no-keyboard-layout-animated-style` | `error`, cannot be suppressed; only 4 explicit sheet/clip primitives exempted |
 | `ComposerClearance` padding isolation, shrink-wrapped motion & `-0` normalization; `ComposerEditor` single animated style & Android snap; `ComposerExpansion` settled `extraHeight` | `composer-dock.test.tsx`, `composer-editor.test.tsx`, `composer-expansion.test.tsx` | Jest unit tests wired in `APP_CONTRACT_RULES` |
 | `DockedPanel` GPU handle opacity, reaction-synced touch/a11y & conditional `usePanelClip` | `packages/ui/src/components/docked-panel/__tests__/docked-panel.test.tsx` | Jest unit test wired in `APP_CONTRACT_RULES` |
-| Android `LiquidMaterial` per-method lifecycle cleanup, all 4 draw-path caches, `lastDrawMode`, `0.5x` scale, zero-alloc host cache, scroll intersection culling | `packages/ui/src/components/surface/surface-frame/__tests__/androidLiquidMaterialContract.test.ts` | Jest contract test wired in `APP_CONTRACT_RULES` |
+| Android `LiquidMaterial` single-node rendering, resample/scroll throttling, frosted dispersion off, per-method lifecycle cleanup, `lastDrawMode`, `0.5x` scale, zero-alloc host cache, scroll intersection culling | `packages/ui/src/components/surface/surface-frame/__tests__/androidLiquidMaterialContract.test.ts` | Jest contract test wired in `APP_CONTRACT_RULES` |
 | Tab/drawer keep-alive (JSX prop check, comment-stripped) & local/remote sidebar memoization | `src/frontend/appShell/sidebar/__tests__/sidebarKeepAliveContract.test.ts`, `drawerNativePatch.test.ts` | Jest contract tests wired in `APP_CONTRACT_RULES` |
 
 ## 5. Real-Device Verification Thresholds (120Hz)

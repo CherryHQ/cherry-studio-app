@@ -14,6 +14,7 @@ import android.graphics.RenderNode
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
+import android.os.SystemClock
 import androidx.annotation.RequiresApi
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.views.ExpoView
@@ -40,6 +41,8 @@ class LiquidEdgeBlurView(
     private const val WEAK_SCALE = 0.5f
     private const val STRONG_SCALE = 0.25f
     private const val API31_SCALE = 0.35f
+    private const val RESAMPLE_THROTTLE_MS = 48L
+    private const val SETTLE_REFRESH_DELAY_MS = 64L
   }
 
   private val density = resources.displayMetrics.density
@@ -50,11 +53,16 @@ class LiquidEdgeBlurView(
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) RenderNode("LiquidEdgeWeak") else null
   private val strongNode: RenderNode? =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) RenderNode("LiquidEdgeStrong") else null
-  private val cachedLayerNode: RenderNode? =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) RenderNode("LiquidEdgeBlurLayer") else null
-  private var compositingLayerEnabled = false
-  private var lastLayerScale = -1f
   private var lastDrawMode = 0
+  private var lastRecordTimeMs = 0L
+  private var settlePending = false
+  private val settleRefreshRunnable = Runnable {
+    settlePending = false
+    if (isAttachedToWindow && effectEnabled) {
+      invalidateSampleCache()
+      invalidate()
+    }
+  }
 
   private var weakShader: RuntimeShader? = null
   private var strongShader: RuntimeShader? = null
@@ -147,13 +155,12 @@ class LiquidEdgeBlurView(
     set(value) {
       if (field == value) return
       field = value
-      if (!value && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        ensureCachedLayer(false)
-        cachedLayerNode?.discardDisplayList()
-        weakNode?.discardDisplayList()
-        strongNode?.discardDisplayList()
-      }
       if (!value) {
+        cancelSettleRefresh()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+          weakNode?.discardDisplayList()
+          strongNode?.discardDisplayList()
+        }
         lastDrawMode = 0
       }
       invalidateSampleCache()
@@ -166,11 +173,17 @@ class LiquidEdgeBlurView(
     isFocusable = false
   }
 
-  @RequiresApi(Build.VERSION_CODES.S)
-  private fun ensureCachedLayer(enable: Boolean) {
-    if (compositingLayerEnabled == enable) return
-    cachedLayerNode?.setUseCompositingLayer(enable, null)
-    compositingLayerEnabled = enable
+  private fun scheduleSettleRefresh() {
+    removeCallbacks(settleRefreshRunnable)
+    settlePending = true
+    postDelayed(settleRefreshRunnable, SETTLE_REFRESH_DELAY_MS)
+  }
+
+  private fun cancelSettleRefresh() {
+    if (settlePending) {
+      removeCallbacks(settleRefreshRunnable)
+      settlePending = false
+    }
   }
 
   private fun invalidateSampleCache() {
@@ -207,13 +220,12 @@ class LiquidEdgeBlurView(
   }
 
   override fun onDetachedFromWindow() {
+    cancelSettleRefresh()
     registeredId?.let { LiquidBackdropRegistry.unregisterConsumer(it, this) }
     registeredId = null
     hostRef = null
     invalidateSampleCache()
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-      ensureCachedLayer(false)
-      cachedLayerNode?.discardDisplayList()
       weakNode?.discardDisplayList()
       strongNode?.discardDisplayList()
     }
@@ -279,7 +291,6 @@ class LiquidEdgeBlurView(
   ): Boolean {
     val weak = weakNode ?: return false
     val strong = strongNode ?: return false
-    val layer = cachedLayerNode ?: return false
     if (lastDrawMode != 1) {
       effectsDirty = true
       invalidateSampleCache()
@@ -344,18 +355,24 @@ class LiquidEdgeBlurView(
     val dy = relOffset[1]
     val gen = host.backdropGeneration
 
-    val needsRecord =
-      gen != lastRecordedGen ||
+    val hardRecordNeeded =
+      effectsWereDirty ||
         lastDx.isNaN() ||
         lastDy.isNaN() ||
-        abs(dx - lastDx) > 0.5f ||
-        abs(dy - lastDy) > 0.5f ||
         w != lastW ||
         h != lastH ||
         !weak.hasDisplayList() ||
         !strong.hasDisplayList()
+    val softRecordNeeded =
+      gen != lastRecordedGen ||
+        abs(dx - lastDx) > 0.5f ||
+        abs(dy - lastDy) > 0.5f
+    val now = SystemClock.uptimeMillis()
+    val shouldRecord =
+      hardRecordNeeded || (softRecordNeeded && now - lastRecordTimeMs >= RESAMPLE_THROTTLE_MS)
 
-    if (needsRecord) {
+    if (shouldRecord) {
+      cancelSettleRefresh()
       recordSampleNodeScaled(weak, sourceNode, w, h, padTop, padBottom, dx, dy, WEAK_SCALE)
       recordSampleNodeScaled(strong, sourceNode, w, h, padTop, padBottom, dx, dy, STRONG_SCALE)
       lastRecordedGen = gen
@@ -363,33 +380,24 @@ class LiquidEdgeBlurView(
       lastDy = dy
       lastW = w
       lastH = h
-    }
-
-    val lw = ceil(w * WEAK_SCALE).toInt().coerceAtLeast(1)
-    val lh = ceil(h * WEAK_SCALE).toInt().coerceAtLeast(1)
-    val layerNeedsRecord =
-      needsRecord || effectsWereDirty || lastLayerScale != WEAK_SCALE || !layer.hasDisplayList()
-    if (layerNeedsRecord) {
-      ensureCachedLayer(true)
-      layer.setPosition(0, 0, lw, lh)
-      val lrec = layer.beginRecording(lw, lh)
-      try {
-        lrec.clipRect(0, 0, lw, lh)
-        lrec.drawRenderNode(weak)
-        val strongSave = lrec.save()
-        lrec.scale(WEAK_SCALE / STRONG_SCALE, WEAK_SCALE / STRONG_SCALE)
-        lrec.drawRenderNode(strong)
-        lrec.restoreToCount(strongSave)
-      } finally {
-        layer.endRecording()
-      }
-      lastLayerScale = WEAK_SCALE
+      lastRecordTimeMs = now
+    } else if (softRecordNeeded) {
+      scheduleSettleRefresh()
     }
 
     val outerSave = canvas.save()
     canvas.clipRect(0, 0, w, h)
+
+    val weakSave = canvas.save()
     canvas.scale(1f / WEAK_SCALE, 1f / WEAK_SCALE)
-    canvas.drawRenderNode(layer)
+    canvas.drawRenderNode(weak)
+    canvas.restoreToCount(weakSave)
+
+    val strongSave = canvas.save()
+    canvas.scale(1f / STRONG_SCALE, 1f / STRONG_SCALE)
+    canvas.drawRenderNode(strong)
+    canvas.restoreToCount(strongSave)
+
     canvas.restoreToCount(outerSave)
     return true
   }
@@ -402,7 +410,6 @@ class LiquidEdgeBlurView(
     maxRadiusPx: Float,
   ): Boolean {
     val node = strongNode ?: return false
-    val layer = cachedLayerNode ?: return false
     if (lastDrawMode != 2) {
       effectsDirty = true
       invalidateSampleCache()
@@ -445,52 +452,42 @@ class LiquidEdgeBlurView(
     val padBottom = if (isTop) margin else 0
     val gen = host.backdropGeneration
 
-    val needsRecord =
-      gen != lastRecordedGen ||
+    val hardRecordNeeded =
+      effectsWereDirty ||
         lastDx.isNaN() ||
         lastDy.isNaN() ||
-        abs(dx - lastDx) > 0.5f ||
-        abs(dy - lastDy) > 0.5f ||
         w != lastW ||
         h != lastH ||
         !node.hasDisplayList()
+    val softRecordNeeded =
+      gen != lastRecordedGen ||
+        abs(dx - lastDx) > 0.5f ||
+        abs(dy - lastDy) > 0.5f
+    val now = SystemClock.uptimeMillis()
+    val shouldRecord =
+      hardRecordNeeded || (softRecordNeeded && now - lastRecordTimeMs >= RESAMPLE_THROTTLE_MS)
 
-    if (needsRecord) {
+    if (shouldRecord) {
+      cancelSettleRefresh()
       recordSampleNodeScaled(node, sourceNode, w, h, padTop, padBottom, dx, dy, API31_SCALE)
       lastRecordedGen = gen
       lastDx = dx
       lastDy = dy
       lastW = w
       lastH = h
+      lastRecordTimeMs = now
+    } else if (softRecordNeeded) {
+      scheduleSettleRefresh()
     }
 
-    val lw = ceil(w * API31_SCALE).toInt().coerceAtLeast(1)
-    val lh = ceil(h * API31_SCALE).toInt().coerceAtLeast(1)
-    val layerNeedsRecord =
-      needsRecord || effectsWereDirty || lastLayerScale != API31_SCALE || !layer.hasDisplayList()
-    if (layerNeedsRecord) {
-      ensureCachedLayer(true)
-      layer.setPosition(0, 0, lw, lh)
-      val lrec = layer.beginRecording(lw, lh)
-      try {
-        lrec.clipRect(0, 0, lw, lh)
-        boundsRect.set(0f, 0f, lw.toFloat(), lh.toFloat())
-        val save = lrec.saveLayer(boundsRect, null)
-        lrec.drawRenderNode(node)
-        lrec.scale(API31_SCALE, API31_SCALE)
-        lrec.drawRect(0f, 0f, w.toFloat(), h.toFloat(), api31MaskPaint)
-        lrec.restoreToCount(save)
-      } finally {
-        layer.endRecording()
-      }
-      lastLayerScale = API31_SCALE
-    }
-
-    val outerSave = canvas.save()
-    canvas.clipRect(0, 0, w, h)
+    boundsRect.set(0f, 0f, w.toFloat(), h.toFloat())
+    val save = canvas.saveLayer(boundsRect, null)
+    val scaleSave = canvas.save()
     canvas.scale(1f / API31_SCALE, 1f / API31_SCALE)
-    canvas.drawRenderNode(layer)
-    canvas.restoreToCount(outerSave)
+    canvas.drawRenderNode(node)
+    canvas.restoreToCount(scaleSave)
+    canvas.drawRect(boundsRect, api31MaskPaint)
+    canvas.restoreToCount(save)
     return true
   }
 

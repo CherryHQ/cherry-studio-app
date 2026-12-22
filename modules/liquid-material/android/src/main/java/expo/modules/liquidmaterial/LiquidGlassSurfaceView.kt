@@ -12,6 +12,7 @@ import android.graphics.RenderNode
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewOutlineProvider
@@ -28,10 +29,10 @@ import kotlin.math.ceil
  *
  * Samples the shared [LiquidBackdropHostView] hardware [RenderNode] using screen coordinates
  * (supporting both sibling scopes and separate Modal / OverKeyboardView windows), consistently
- * downsamples blurred surfaces to `0.5x` to protect GPU fill bandwidth, caches the post-effect
- * output in a hardware compositing layer keyed by `(backdropGeneration, dx, dy)` so settled
- * surfaces blit as a single GPU quad with zero shader execution, and provides optional
- * non-consuming interactive highlight/refraction response when pressed.
+ * downsamples blurred surfaces to `0.5x` to protect GPU fill bandwidth, caches directly on a
+ * single [RenderNode] keyed by `(backdropGeneration, dx, dy)` with motion/scroll resampling
+ * throttling and debounced settle refresh (avoiding double-FBO compositing layers on HWUI), and
+ * provides optional non-consuming interactive highlight/refraction response when pressed.
  */
 class LiquidGlassSurfaceView(
   context: Context,
@@ -41,6 +42,8 @@ class LiquidGlassSurfaceView(
     private const val DOWNSAMPLED_SCALE = 0.5f
     private const val MIN_DOWNSAMPLE_BLUR_DP = 4f
     private const val MIN_DOWNSAMPLE_DIM_DP = 24f
+    private const val RESAMPLE_THROTTLE_MS = 48L
+    private const val SETTLE_REFRESH_DELAY_MS = 64L
     private const val PRESS_IN_DURATION_MS = 110L
     private const val PRESS_OUT_DURATION_MS = 220L
   }
@@ -51,10 +54,16 @@ class LiquidGlassSurfaceView(
 
   private val glassNode: RenderNode? =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) RenderNode("LiquidGlassSurface") else null
-  private val cachedLayerNode: RenderNode? =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) RenderNode("LiquidGlassLayer") else null
-  private var compositingLayerEnabled = false
   private var lastDrawMode = 0
+  private var lastRecordTimeMs = 0L
+  private var settlePending = false
+  private val settleRefreshRunnable = Runnable {
+    settlePending = false
+    if (isAttachedToWindow && effectEnabled) {
+      invalidateSampleCache()
+      invalidate()
+    }
+  }
 
   private var glassShader: RuntimeShader? = null
   private var cachedBlurVibrancyEffect: RenderEffect? = null
@@ -204,12 +213,11 @@ class LiquidGlassSurfaceView(
     set(value) {
       if (field == value) return
       field = value
-      if (!value && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        ensureCachedLayer(false)
-        cachedLayerNode?.discardDisplayList()
-        glassNode?.discardDisplayList()
-      }
       if (!value) {
+        cancelSettleRefresh()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+          glassNode?.discardDisplayList()
+        }
         lastDrawMode = 0
       }
       invalidateSampleCache()
@@ -231,11 +239,17 @@ class LiquidGlassSurfaceView(
     lastRecordedGen = -1L
   }
 
-  @RequiresApi(Build.VERSION_CODES.S)
-  private fun ensureCachedLayer(enable: Boolean) {
-    if (compositingLayerEnabled == enable) return
-    cachedLayerNode?.setUseCompositingLayer(enable, null)
-    compositingLayerEnabled = enable
+  private fun scheduleSettleRefresh() {
+    removeCallbacks(settleRefreshRunnable)
+    settlePending = true
+    postDelayed(settleRefreshRunnable, SETTLE_REFRESH_DELAY_MS)
+  }
+
+  private fun cancelSettleRefresh() {
+    if (settlePending) {
+      removeCallbacks(settleRefreshRunnable)
+      settlePending = false
+    }
   }
 
   private fun computeSampleScale(w: Int, h: Int): Float {
@@ -355,13 +369,12 @@ class LiquidGlassSurfaceView(
 
   override fun onDetachedFromWindow() {
     cancelPressAnimation()
+    cancelSettleRefresh()
     registeredId?.let { LiquidBackdropRegistry.unregisterConsumer(it, this) }
     registeredId = null
     hostRef = null
     invalidateSampleCache()
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-      ensureCachedLayer(false)
-      cachedLayerNode?.discardDisplayList()
       glassNode?.discardDisplayList()
     }
     lastDrawMode = 0
@@ -421,7 +434,6 @@ class LiquidGlassSurfaceView(
     sourceNode: RenderNode,
   ): Boolean {
     val node = glassNode ?: return false
-    val layer = cachedLayerNode ?: return false
     if (lastDrawMode != 1) {
       effectsDirty = true
       blurDirty = true
@@ -471,7 +483,10 @@ class LiquidGlassSurfaceView(
       shader.setFloatUniform("refractionHeight", refrHeight * sampleScale)
       shader.setFloatUniform("refractionBand", refrBand * sampleScale)
       shader.setFloatUniform("refractionAmount", refrAmount * sampleScale)
-      shader.setFloatUniform("dispersion", refractionStrength * (if (materialVariant == "clear") 0.22f else 0.14f))
+      shader.setFloatUniform(
+        "dispersion",
+        if (materialVariant == "clear") refractionStrength * 0.22f else 0f,
+      )
       shader.setFloatUniform("frostWeight", frostWeight)
       shader.setFloatUniform("bevelStrength", bevelStrength)
       shader.setFloatUniform("pressIntensity", pressIntensity)
@@ -501,18 +516,24 @@ class LiquidGlassSurfaceView(
     val dy = relOffset[1]
     val gen = host.backdropGeneration
 
-    val needsSampleRecord =
-      gen != lastRecordedGen ||
+    val hardRecordNeeded =
+      effectsWereDirty ||
         lastDx.isNaN() ||
         lastDy.isNaN() ||
-        abs(dx - lastDx) > 0.5f ||
-        abs(dy - lastDy) > 0.5f ||
         w != lastW ||
         h != lastH ||
         sampleScale != lastScale ||
         !node.hasDisplayList()
+    val softRecordNeeded =
+      gen != lastRecordedGen ||
+        abs(dx - lastDx) > 0.5f ||
+        abs(dy - lastDy) > 0.5f
+    val now = SystemClock.uptimeMillis()
+    val shouldRecord =
+      hardRecordNeeded || (softRecordNeeded && now - lastRecordTimeMs >= RESAMPLE_THROTTLE_MS)
 
-    if (needsSampleRecord) {
+    if (shouldRecord) {
+      cancelSettleRefresh()
       node.setPosition(-sMargin, -sMargin, sw + sMargin, sh + sMargin)
       val rec = node.beginRecording(sw + sMargin * 2, sh + sMargin * 2)
       try {
@@ -531,25 +552,16 @@ class LiquidGlassSurfaceView(
       lastW = w
       lastH = h
       lastScale = sampleScale
-    }
-
-    val layerNeedsRecord = needsSampleRecord || effectsWereDirty || !layer.hasDisplayList()
-    if (layerNeedsRecord) {
-      ensureCachedLayer(true)
-      layer.setPosition(0, 0, sw, sh)
-      val lrec = layer.beginRecording(sw, sh)
-      try {
-        lrec.drawRenderNode(node)
-      } finally {
-        layer.endRecording()
-      }
+      lastRecordTimeMs = now
+    } else if (softRecordNeeded) {
+      scheduleSettleRefresh()
     }
 
     val save = canvas.save()
     if (sampleScale != 1f) {
       canvas.scale(1f / sampleScale, 1f / sampleScale)
     }
-    canvas.drawRenderNode(layer)
+    canvas.drawRenderNode(node)
     canvas.restoreToCount(save)
     return true
   }
@@ -561,7 +573,6 @@ class LiquidGlassSurfaceView(
     sourceNode: RenderNode,
   ) {
     val node = glassNode ?: return
-    val layer = cachedLayerNode ?: return
     if (lastDrawMode != 2) {
       effectsDirty = true
       blurDirty = true
@@ -591,18 +602,24 @@ class LiquidGlassSurfaceView(
     val dy = relOffset[1]
     val gen = host.backdropGeneration
 
-    val needsSampleRecord =
-      gen != lastRecordedGen ||
+    val hardRecordNeeded =
+      effectsWereDirty ||
         lastDx.isNaN() ||
         lastDy.isNaN() ||
-        abs(dx - lastDx) > 0.5f ||
-        abs(dy - lastDy) > 0.5f ||
         w != lastW ||
         h != lastH ||
         sampleScale != lastScale ||
         !node.hasDisplayList()
+    val softRecordNeeded =
+      gen != lastRecordedGen ||
+        abs(dx - lastDx) > 0.5f ||
+        abs(dy - lastDy) > 0.5f
+    val now = SystemClock.uptimeMillis()
+    val shouldRecord =
+      hardRecordNeeded || (softRecordNeeded && now - lastRecordTimeMs >= RESAMPLE_THROTTLE_MS)
 
-    if (needsSampleRecord) {
+    if (shouldRecord) {
+      cancelSettleRefresh()
       node.setPosition(-sMargin, -sMargin, sw + sMargin, sh + sMargin)
       val rec = node.beginRecording(sw + sMargin * 2, sh + sMargin * 2)
       try {
@@ -620,25 +637,16 @@ class LiquidGlassSurfaceView(
       lastW = w
       lastH = h
       lastScale = sampleScale
-    }
-
-    val layerNeedsRecord = needsSampleRecord || effectsWereDirty || !layer.hasDisplayList()
-    if (layerNeedsRecord) {
-      ensureCachedLayer(true)
-      layer.setPosition(0, 0, sw, sh)
-      val lrec = layer.beginRecording(sw, sh)
-      try {
-        lrec.drawRenderNode(node)
-      } finally {
-        layer.endRecording()
-      }
+      lastRecordTimeMs = now
+    } else if (softRecordNeeded) {
+      scheduleSettleRefresh()
     }
 
     val save = canvas.save()
     if (sampleScale != 1f) {
       canvas.scale(1f / sampleScale, 1f / sampleScale)
     }
-    canvas.drawRenderNode(layer)
+    canvas.drawRenderNode(node)
     canvas.restoreToCount(save)
 
     if (tintOpacity > 0.001f && Color.alpha(tintColor) > 0) {

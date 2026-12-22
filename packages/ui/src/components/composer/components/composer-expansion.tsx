@@ -121,6 +121,7 @@ export function ComposerExpansion({ children, topInset }: ComposerExpansionProps
   // per-frame Yoga relayouts while the keyboard is animating.
   useAnimatedReaction(
     () => {
+      if (!isPresentedSignal.get()) return null;
       const prog = keyboardProgress.get();
       if (prog > 0 && prog < 1 && keyboardTrackingEnabled.get()) return null;
       return getCompactStickyTranslation(

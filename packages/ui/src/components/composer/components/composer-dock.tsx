@@ -418,22 +418,27 @@ export function ComposerClearance({
     };
   });
 
-  // Shrink-wrap centered states so translating them during keyboard motion does not invalidate
-  // the full-screen LiquidBackdropHostView bounds and wake top header blur layers.
+  // Shrink-wrap centered states inside a non-collapsing boundary so translating them during
+  // keyboard motion does not invalidate the full-screen LiquidBackdropHostView bounds.
   return (
     <Animated.View className={clearanceClasses[layout]} style={paddingStyle}>
-      <Animated.View
-        className={
-          layout === 'fill'
-            ? 'flex-1'
-            : layout === 'notice'
-              ? 'w-full gap-3'
-              : 'w-full items-center'
-        }
-        style={translateStyle}
-      >
-        {children}
-      </Animated.View>
+      {layout === 'fill' ? (
+        <Animated.View className="flex-1" style={translateStyle}>
+          {children}
+        </Animated.View>
+      ) : (
+        <View
+          collapsable={false}
+          className={layout === 'notice' ? 'w-full' : 'w-full items-center'}
+        >
+          <Animated.View
+            className={layout === 'notice' ? 'w-full gap-3' : 'w-full items-center'}
+            style={translateStyle}
+          >
+            {children}
+          </Animated.View>
+        </View>
+      )}
     </Animated.View>
   );
 }

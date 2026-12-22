@@ -20,12 +20,17 @@ function sliceBetween(source: string, startMarker: string, endMarker: string) {
 
 describe('Android LiquidMaterial GPU performance contract', () => {
   test.each(['LiquidGlassSurfaceView.kt', 'LiquidEdgeBlurView.kt'])(
-    '%s releases cached layer and resets draw mode on both disable and detach',
+    '%s uses single-node rendering (no double-FBO setUseCompositingLayer) and cleans up on disable and detach',
     (filename) => {
       const source = readKotlin(filename);
+      expect(source).not.toContain('setUseCompositingLayer');
+      expect(source).not.toContain('cachedLayerNode');
+      expect(source).toContain('RESAMPLE_THROTTLE_MS');
+      expect(source).toContain('SETTLE_REFRESH_DELAY_MS');
+
       const effectSetter = sliceBetween(source, 'var effectEnabled: Boolean = true', 'init {');
-      expect(effectSetter).toContain('ensureCachedLayer(false)');
-      expect(effectSetter).toContain('cachedLayerNode?.discardDisplayList()');
+      expect(effectSetter).toContain('cancelSettleRefresh()');
+      expect(effectSetter).toContain('discardDisplayList()');
       expect(effectSetter).toContain('lastDrawMode = 0');
 
       const onDetached = sliceBetween(
@@ -33,13 +38,13 @@ describe('Android LiquidMaterial GPU performance contract', () => {
         'override fun onDetachedFromWindow()',
         'super.onDetachedFromWindow()',
       );
-      expect(onDetached).toContain('ensureCachedLayer(false)');
-      expect(onDetached).toContain('cachedLayerNode?.discardDisplayList()');
+      expect(onDetached).toContain('cancelSettleRefresh()');
+      expect(onDetached).toContain('discardDisplayList()');
       expect(onDetached).toContain('lastDrawMode = 0');
     },
   );
 
-  test('LiquidGlassSurfaceView caches both AGSL and API 31 draw paths with mode invalidation and consistent 0.5x scaling', () => {
+  test('LiquidGlassSurfaceView throttles both AGSL and API 31 draw paths, disables frosted/tinted dispersion, and downsamples consistently', () => {
     const source = readKotlin('LiquidGlassSurfaceView.kt');
     expect(source).not.toContain('200f * 100f');
     expect(source).not.toContain('LARGE_SURFACE_DP_AREA');
@@ -50,19 +55,22 @@ describe('Android LiquidMaterial GPU performance contract', () => {
     const agsl = sliceBetween(source, 'private fun drawAgslGlass(', 'private fun drawApi31Glass(');
     expect(agsl).toContain('if (lastDrawMode != 1)');
     expect(agsl).toContain('lastDrawMode = 1');
-    expect(agsl).toContain('ensureCachedLayer(true)');
-    expect(agsl).toContain('canvas.drawRenderNode(layer)');
+    expect(agsl).toContain('RESAMPLE_THROTTLE_MS');
+    expect(agsl).toContain('scheduleSettleRefresh()');
+    expect(agsl).toContain('if (materialVariant == "clear") refractionStrength * 0.22f else 0f');
+    expect(agsl).toContain('canvas.drawRenderNode(node)');
 
     const api31Start = source.indexOf('private fun drawApi31Glass(');
     expect(api31Start).toBeGreaterThanOrEqual(0);
     const api31 = source.slice(api31Start);
     expect(api31).toContain('if (lastDrawMode != 2)');
     expect(api31).toContain('lastDrawMode = 2');
-    expect(api31).toContain('ensureCachedLayer(true)');
-    expect(api31).toContain('canvas.drawRenderNode(layer)');
+    expect(api31).toContain('RESAMPLE_THROTTLE_MS');
+    expect(api31).toContain('scheduleSettleRefresh()');
+    expect(api31).toContain('canvas.drawRenderNode(node)');
   });
 
-  test('LiquidEdgeBlurView caches both AGSL and API 31 draw paths with mode invalidation', () => {
+  test('LiquidEdgeBlurView throttles both AGSL and API 31 draw paths with mode invalidation', () => {
     const source = readKotlin('LiquidEdgeBlurView.kt');
 
     const agsl = sliceBetween(
@@ -72,8 +80,10 @@ describe('Android LiquidMaterial GPU performance contract', () => {
     );
     expect(agsl).toContain('if (lastDrawMode != 1)');
     expect(agsl).toContain('lastDrawMode = 1');
-    expect(agsl).toContain('ensureCachedLayer(true)');
-    expect(agsl).toContain('canvas.drawRenderNode(layer)');
+    expect(agsl).toContain('RESAMPLE_THROTTLE_MS');
+    expect(agsl).toContain('scheduleSettleRefresh()');
+    expect(agsl).toContain('canvas.drawRenderNode(weak)');
+    expect(agsl).toContain('canvas.drawRenderNode(strong)');
 
     const api31 = sliceBetween(
       source,
@@ -82,21 +92,26 @@ describe('Android LiquidMaterial GPU performance contract', () => {
     );
     expect(api31).toContain('if (lastDrawMode != 2)');
     expect(api31).toContain('lastDrawMode = 2');
-    expect(api31).toContain('ensureCachedLayer(true)');
-    expect(api31).toContain('canvas.drawRenderNode(layer)');
+    expect(api31).toContain('RESAMPLE_THROTTLE_MS');
+    expect(api31).toContain('scheduleSettleRefresh()');
+    expect(api31).toContain('canvas.drawRenderNode(node)');
   });
 
-  test('LiquidBackdropHostView uses intra-frame zero-allocation active host caching and intersection-filtered scroll invalidation', () => {
+  test('LiquidBackdropHostView uses intra-frame zero-allocation active host caching, scroll throttling, and intersection culling', () => {
     const source = readKotlin('LiquidBackdropHostView.kt');
     expect(source).toContain('computeRelativeOffset');
     expect(source).toContain('hasVisibleAlpha');
     expect(source).toContain('ACTIVE_HOST_CACHE_WINDOW_MS');
     expect(source).toContain('hostStack.removeAt(i)');
     expect(source).not.toContain('val snapshot = ArrayList<LiquidBackdropHostView>');
+    expect(source).toContain('SCROLL_NOTIFY_THROTTLE_MS');
+    expect(source).toContain('scrollSettleRunnable');
+    expect(source).toContain('notifyIntersectingConsumersForHost');
 
     const scrollListener = sliceBetween(source, 'private val scrollChangedListener =', 'init {');
     expect(scrollListener).toContain('abs(sx - lastScrollX) + abs(sy - lastScrollY) < 2');
-    expect(scrollListener).toContain('notifyIntersectingConsumersForHost');
+    expect(scrollListener).toContain('SCROLL_NOTIFY_THROTTLE_MS');
+    expect(scrollListener).toContain('scrollSettleRunnable');
     expect(scrollListener).not.toContain('notifyVisibleConsumersForHost');
   });
 });

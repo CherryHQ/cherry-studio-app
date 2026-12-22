@@ -291,10 +291,17 @@ class LiquidBackdropHostView(
   context: Context,
   appContext: AppContext,
 ) : ExpoView(context, appContext) {
+  companion object {
+    private const val SCROLL_NOTIFY_THROTTLE_MS = 32L
+    private const val SCROLL_SETTLE_DELAY_MS = 48L
+  }
+
   private var registeredId: String? = null
   private var contentDirty = true
   private var isRecording = false
   private var scrollObserverAttached = false
+  private var lastScrollNotifyMs = 0L
+  private var scrollSettlePending = false
 
   private var trackedScrollView: WeakReference<View>? = null
   private var lastScrollX = Int.MIN_VALUE
@@ -306,12 +313,49 @@ class LiquidBackdropHostView(
   private val targetLoc = IntArray(2)
   private val bfsQueue = ArrayDeque<View>(16)
 
+  private val scrollSettleRunnable = Runnable {
+    scrollSettlePending = false
+    val id = registeredId ?: return@Runnable
+    if (!isAttachedToWindow || !hostEnabled || !isActuallyVisibleOnScreen()) return@Runnable
+    val scrollable = resolveTrackedScrollable() ?: return@Runnable
+    if (notifyScrollIfIntersecting(id, scrollable)) {
+      lastScrollNotifyMs = SystemClock.uptimeMillis()
+    }
+  }
+
   internal val isRecordingBackdrop: Boolean
     get() = isRecording
 
   /** Monotonically incremented each time [contentNode] records fresh drawing commands. */
   internal var backdropGeneration: Long = 0L
     private set
+
+  private fun notifyScrollIfIntersecting(id: String, scrollable: View): Boolean {
+    val intersects =
+      if (scrollable.getGlobalVisibleRect(dirtyRect) && !dirtyRect.isEmpty) {
+        scrollable.getLocationOnScreen(targetLoc)
+        val w = scrollable.width
+        val h = scrollable.height
+        if (w > 0 && h > 0) {
+          dirtyRect.set(targetLoc[0], targetLoc[1], targetLoc[0] + w, targetLoc[1] + h)
+        }
+        LiquidBackdropRegistry.notifyIntersectingConsumersForHost(id, this, dirtyRect, consumerRect)
+      } else {
+        false
+      }
+    if (intersects) {
+      contentDirty = true
+      invalidate()
+    }
+    return intersects
+  }
+
+  private fun cancelScrollSettle() {
+    if (scrollSettlePending) {
+      removeCallbacks(scrollSettleRunnable)
+      scrollSettlePending = false
+    }
+  }
 
   private val scrollChangedListener = ViewTreeObserver.OnScrollChangedListener {
     val id = registeredId ?: return@OnScrollChangedListener
@@ -332,22 +376,16 @@ class LiquidBackdropHostView(
     }
     lastScrollX = sx
     lastScrollY = sy
-    val intersects =
-      if (scrollable.getGlobalVisibleRect(dirtyRect) && !dirtyRect.isEmpty) {
-        scrollable.getLocationOnScreen(targetLoc)
-        val w = scrollable.width
-        val h = scrollable.height
-        if (w > 0 && h > 0) {
-          dirtyRect.set(targetLoc[0], targetLoc[1], targetLoc[0] + w, targetLoc[1] + h)
-        }
-        LiquidBackdropRegistry.notifyIntersectingConsumersForHost(id, this, dirtyRect, consumerRect)
-      } else {
-        false
-      }
-    if (intersects) {
-      contentDirty = true
-      invalidate()
+    val now = SystemClock.uptimeMillis()
+    if (now - lastScrollNotifyMs < SCROLL_NOTIFY_THROTTLE_MS) {
+      removeCallbacks(scrollSettleRunnable)
+      scrollSettlePending = true
+      postDelayed(scrollSettleRunnable, SCROLL_SETTLE_DELAY_MS)
+      return@OnScrollChangedListener
     }
+    cancelScrollSettle()
+    lastScrollNotifyMs = now
+    notifyScrollIfIntersecting(id, scrollable)
   }
 
   init {
@@ -426,6 +464,7 @@ class LiquidBackdropHostView(
   }
 
   override fun onDetachedFromWindow() {
+    cancelScrollSettle()
     detachScrollObserver()
     trackedScrollView = null
     lastScrollX = Int.MIN_VALUE
@@ -474,6 +513,7 @@ class LiquidBackdropHostView(
   }
 
   private fun detachScrollObserver() {
+    cancelScrollSettle()
     if (!scrollObserverAttached) return
     val vto = viewTreeObserver
     if (vto.isAlive) {

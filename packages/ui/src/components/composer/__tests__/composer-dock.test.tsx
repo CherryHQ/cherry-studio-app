@@ -692,10 +692,13 @@ describe('Composer.Dock', () => {
 
     const animatedViews = () => renderer!.root.findAllByType(View);
     const outerView = () => animatedViews()[0]!;
-    const innerView = () => animatedViews()[1]!;
+    const boundaryView = () => animatedViews()[1]!;
+    const innerView = () => animatedViews()[2]!;
 
     expect(outerView().props.style).toEqual({ paddingBottom: 120 });
     expect(outerView().props.style).not.toHaveProperty('transform');
+    expect(boundaryView().props.collapsable).toBe(false);
+    expect(boundaryView().props.className).toBe('w-full items-center');
     expect(innerView().props.className).toBe('w-full items-center');
     expect(innerView().props.style).toEqual({ transform: [{ translateY: 0 }] });
 
