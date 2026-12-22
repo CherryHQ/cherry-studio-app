@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { I18nManager, Pressable, StyleSheet, View, type ViewInstance } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
   ReduceMotion,
@@ -11,15 +10,17 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
 
 import {
   GLASS_LENS_BLEED_X,
   GLASS_LENS_BLEED_Y,
   GlassLens,
+  LENS_BLOOM_TIMING,
+  LENS_SETTLE_TIMING,
+  useGlassLensPhase,
   useGlassLensSnapshot,
 } from '../../../materials/glass-lens';
-import { duration, easing, spring } from '../../../motion';
+import { spring } from '../../../motion';
 import { useLiveReducedMotion } from '../../../motion-preferences';
 import { cn } from '../../../utils';
 import type { SwitchSize } from '../switch.types';
@@ -63,19 +64,10 @@ const sizeStyles: Record<
 };
 
 const THUMB_SLIDE_SPRING = { ...spring.tactile, reduceMotion: ReduceMotion.Never } as const;
-const LENS_BLOOM_TIMING = {
-  duration: duration.loupeBloom,
-  easing: easing.settle,
-  reduceMotion: ReduceMotion.Never,
-} as const;
-const LENS_SETTLE_TIMING = {
-  duration: duration.loupeSettle,
-  easing: easing.settle,
-  reduceMotion: ReduceMotion.Never,
-} as const;
 
-// Android and Web use Cherry-owned geometry and colors with an interactive glass-lens thumb
-// that blooms during horizontal drag or controlled toggles and unmounts its Skia canvas at rest.
+// Android and Web use Cherry-owned geometry and colors. Product `Switch` and `Section.SwitchItem`
+// own press + haptics and render this control presentationally via `SwitchIndicator`; controlled
+// value toggles bloom a transient Skia glass-lens thumb that unmounts completely at rest.
 export function SwitchControl({
   accessibilityElementsHidden,
   accessibilityLabel,
@@ -94,39 +86,30 @@ export function SwitchControl({
   const target = value ? thumbTravel * direction : 0;
   const reduced = useLiveReducedMotion();
   const trackBgRef = useRef<ViewInstance>(null);
-  const [lensPhase, setLensPhase] = useState<'idle' | 'active' | 'settling'>('idle');
-  const lensActive = !reduced && !disabled && lensPhase !== 'idle';
+
+  const { canUseLens, lensActive, lensProgress, setLensPhase } = useGlassLensPhase({
+    enabled: !disabled,
+    reducedMotion: reduced,
+  });
+
+  const [prevControlState, setPrevControlState] = useState({ recyclingKey, value });
+  if (prevControlState.value !== value || prevControlState.recyclingKey !== recyclingKey) {
+    const isRecycled = prevControlState.recyclingKey !== recyclingKey;
+    const valueChanged = prevControlState.value !== value;
+    setPrevControlState({ recyclingKey, value });
+    if (!isRecycled && valueChanged && canUseLens) {
+      setLensPhase('settling');
+    }
+  }
 
   const position = useSharedValue(target);
-  const lensProgress = useSharedValue(0);
-  const velocityX = useSharedValue(0);
-  const dragStartPos = useSharedValue(0);
-  const isDragging = useSharedValue(false);
   const previousRef = useRef({ recyclingKey, target });
-
-  const commitValue = useCallback(
-    (next: boolean) => {
-      if (!disabled && onValueChange && next !== value) {
-        onValueChange(next);
-      }
-    },
-    [disabled, onValueChange, value],
-  );
-
-  useEffect(() => {
-    if (lensPhase !== 'settling') return;
-    const timer = setTimeout(
-      () => setLensPhase('idle'),
-      duration.loupeBloom + duration.loupeSettle + 40,
-    );
-    return () => clearTimeout(timer);
-  }, [lensPhase]);
 
   useEffect(() => {
     return () => {
-      cancelAnimation(lensProgress);
+      cancelAnimation(position);
     };
-  }, [lensProgress]);
+  }, [position]);
 
   useLayoutEffect(() => {
     const isRecycled = previousRef.current.recyclingKey !== recyclingKey;
@@ -139,70 +122,19 @@ export function SwitchControl({
       lensProgress.set(0);
     } else if (hasTargetChanged) {
       position.set(withSpring(target, THUMB_SLIDE_SPRING));
-      if (!isDragging.get()) {
+      if (canUseLens) {
         lensProgress.set(
           withSequence(withTiming(1, LENS_BLOOM_TIMING), withTiming(0, LENS_SETTLE_TIMING)),
         );
       }
     }
-  }, [isDragging, lensProgress, position, recyclingKey, reduced, target]);
-
-  const panGesture = useMemo(
-    () =>
-      Gesture.Pan()
-        .enabled(!disabled && !reduced && Boolean(onValueChange))
-        .activeOffsetX([-6, 6])
-        .failOffsetY([-8, 8])
-        .onStart(() => {
-          'worklet';
-          isDragging.set(true);
-          dragStartPos.set(position.get());
-          lensProgress.set(withTiming(1, LENS_BLOOM_TIMING));
-          scheduleOnRN(setLensPhase, 'active');
-        })
-        .onUpdate((event) => {
-          'worklet';
-          velocityX.set(event.velocityX);
-          const raw = dragStartPos.get() + event.translationX;
-          const minX = direction === 1 ? 0 : -thumbTravel;
-          const maxX = direction === 1 ? thumbTravel : 0;
-          position.set(Math.min(maxX, Math.max(minX, raw)));
-        })
-        .onEnd(() => {
-          'worklet';
-          const progress = (position.get() * direction) / thumbTravel;
-          const nextValue = progress >= 0.5;
-          const nextTarget = nextValue ? thumbTravel * direction : 0;
-          position.set(withSpring(nextTarget, THUMB_SLIDE_SPRING));
-          velocityX.set(0);
-          scheduleOnRN(commitValue, nextValue);
-        })
-        .onFinalize(() => {
-          'worklet';
-          isDragging.set(false);
-          velocityX.set(0);
-          lensProgress.set(withTiming(0, LENS_SETTLE_TIMING));
-          scheduleOnRN(setLensPhase, 'settling');
-        }),
-    [
-      commitValue,
-      direction,
-      disabled,
-      dragStartPos,
-      isDragging,
-      lensProgress,
-      onValueChange,
-      position,
-      reduced,
-      thumbTravel,
-      velocityX,
-    ],
-  );
+  }, [canUseLens, lensProgress, position, recyclingKey, reduced, target]);
 
   const lensSnapshot = useGlassLensSnapshot(trackBgRef, {
     active: lensActive,
-    cacheKey: `${size}-${recyclingKey ?? ''}`,
-    enabled: !reduced && !disabled,
+    cacheKey: `${size}-${value ? 1 : 0}-${recyclingKey ?? ''}`,
+    enabled: canUseLens,
+    keepPrevious: true,
   });
 
   const lensCenterX = useDerivedValue(() => {
@@ -227,69 +159,57 @@ export function SwitchControl({
   });
 
   return (
-    <GestureDetector gesture={panGesture}>
-      <Pressable
-        accessibilityElementsHidden={accessibilityElementsHidden}
-        accessibilityLabel={accessibilityLabel}
-        accessibilityRole="switch"
-        accessibilityState={{ checked: value, disabled }}
-        className={cn(
-          'items-start justify-center rounded-full p-0.5',
-          root,
-          disabled && 'opacity-40',
-        )}
-        disabled={disabled}
-        hitSlop={8}
-        importantForAccessibility={importantForAccessibility}
-        onPress={
-          onValueChange
-            ? () => {
-                if (!reduced) {
-                  setLensPhase('settling');
-                }
-                onValueChange(!value);
-              }
-            : undefined
-        }
-        pointerEvents={pointerEvents}
-        style={style}
-        testID={testID}
+    <Pressable
+      accessibilityElementsHidden={accessibilityElementsHidden}
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: value, disabled }}
+      className={cn(
+        'items-start justify-center rounded-full p-0.5',
+        root,
+        disabled && 'opacity-40',
+      )}
+      disabled={disabled}
+      hitSlop={8}
+      importantForAccessibility={importantForAccessibility}
+      onPress={onValueChange ? () => onValueChange(!value) : undefined}
+      pointerEvents={pointerEvents}
+      style={style}
+      testID={testID}
+    >
+      <View
+        className={cn('rounded-full', value ? 'bg-control-active' : 'bg-border-selected')}
+        collapsable={false}
+        pointerEvents="none"
+        ref={trackBgRef}
+        style={StyleSheet.absoluteFill}
+      />
+      <Animated.View
+        className={cn('rounded-full bg-constant-black/30 p-px', thumb)}
+        style={thumbStyle}
       >
-        <View
-          className={cn('rounded-full', value ? 'bg-control-active' : 'bg-border-selected')}
-          collapsable={false}
-          pointerEvents="none"
-          ref={trackBgRef}
-          style={StyleSheet.absoluteFill}
+        <View className="flex-1 rounded-full bg-constant-white" />
+      </Animated.View>
+      {lensActive && lensSnapshot ? (
+        <GlassLens
+          bleedX={GLASS_LENS_BLEED_X}
+          bleedY={GLASS_LENS_BLEED_Y}
+          centerX={lensCenterX}
+          centerY={lensCenterY}
+          contentHeight={trackHeight}
+          contentWidth={trackWidth}
+          cornerRadius={9999}
+          dispersion={1.1}
+          enabled={lensActive}
+          halfHeight={lensHalfHeight}
+          halfWidth={lensHalfWidth}
+          lensProgress={lensProgress}
+          magnify={0.1}
+          refract={5}
+          snapshot={lensSnapshot}
+          testID={testID ? `${testID}-lens` : undefined}
         />
-        <Animated.View
-          className={cn('rounded-full bg-constant-black/30 p-px', thumb)}
-          style={thumbStyle}
-        >
-          <View className="flex-1 rounded-full bg-constant-white" />
-        </Animated.View>
-        {lensActive && lensSnapshot ? (
-          <GlassLens
-            bleedX={GLASS_LENS_BLEED_X}
-            bleedY={GLASS_LENS_BLEED_Y}
-            centerX={lensCenterX}
-            centerY={lensCenterY}
-            contentHeight={trackHeight}
-            contentWidth={trackWidth}
-            cornerRadius={9999}
-            dispersion={1.1}
-            enabled={lensActive && !reduced}
-            halfHeight={lensHalfHeight}
-            halfWidth={lensHalfWidth}
-            lensProgress={lensProgress}
-            magnify={0.1}
-            refract={5}
-            snapshot={lensSnapshot}
-            testID={testID ? `${testID}-lens` : undefined}
-            velocityX={velocityX}
-          />
-        ) : null}
-      </Pressable>
-    </GestureDetector>
+      ) : null}
+    </Pressable>
   );
 }

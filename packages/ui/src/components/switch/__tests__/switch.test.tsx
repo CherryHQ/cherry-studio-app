@@ -11,28 +11,28 @@ jest.mock('../../../haptics', () => ({
 }));
 
 let mockReducedMotion = false;
+let mockReducedTransparency = false;
 
 jest.mock('../../../motion-preferences', () => ({
   useLiveReducedMotion: () => mockReducedMotion,
 }));
 
-jest.mock('react-native-worklets', () => ({
-  scheduleOnRN: (fn: (...args: unknown[]) => unknown, ...args: unknown[]) => fn(...args),
+jest.mock('../../../transparency-preferences', () => ({
+  useLiveReducedTransparency: () => mockReducedTransparency,
 }));
 
-jest.mock('react-native-gesture-handler', () => {
-  const chain = () => {
-    const gesture: object = new Proxy(
-      {},
-      {
-        get: () => () => gesture,
-      },
-    );
-    return gesture;
-  };
+jest.mock('../../../materials/glass-lens', () => {
+  const React = jest.requireActual('react');
   return {
-    Gesture: { Pan: chain },
-    GestureDetector: ({ children }: { children: unknown }) => children,
+    GLASS_LENS_BLEED_X: 24,
+    GLASS_LENS_BLEED_Y: 20,
+    GlassLens: (props: object) => React.createElement('GlassLens', props),
+    LENS_BLOOM_TIMING: { duration: 130, easing: 'settle', reduceMotion: 'never' },
+    LENS_SETTLE_TIMING: { duration: 180, easing: 'settle', reduceMotion: 'never' },
+    useGlassLensPhase: jest.requireActual('../../../materials/glass-lens/use-glass-lens-phase')
+      .useGlassLensPhase,
+    useGlassLensSnapshot: (_ref: unknown, options: { active: boolean; enabled: boolean }) =>
+      options.active && options.enabled ? ({} as object) : null,
   };
 });
 
@@ -83,6 +83,7 @@ describe('Switch', () => {
     act(() => renderer?.unmount());
     renderer = undefined;
     mockReducedMotion = false;
+    mockReducedTransparency = false;
     jest.clearAllMocks();
     jest.restoreAllMocks();
   });
@@ -244,5 +245,34 @@ describe('Switch', () => {
     expect(stopPropagation).toHaveBeenCalledTimes(1);
     expect(haptics.selection).toHaveBeenCalledTimes(1);
     expect(onValueChange).toHaveBeenCalledWith(false);
+  });
+
+  test('pulses the glass lens on controlled value toggle and disables it under reduced transparency or recycling', () => {
+    act(() => {
+      renderer = create(<FallbackSwitchControl testID="lens-switch" value={false} />);
+    });
+    expect(renderer!.root.findAllByType('GlassLens' as never)).toHaveLength(0);
+
+    // Controlled toggle activates the lens pulse even when rendered presentationally without onValueChange.
+    act(() => renderer!.update(<FallbackSwitchControl testID="lens-switch" value />));
+    expect(renderer!.root.findAllByType('GlassLens' as never)).toHaveLength(1);
+
+    // Recycling key change resets without keeping a lens mounted.
+    act(() =>
+      renderer!.update(
+        <FallbackSwitchControl recyclingKey="row-a" testID="lens-switch" value={false} />,
+      ),
+    );
+    act(() =>
+      renderer!.update(<FallbackSwitchControl recyclingKey="row-b" testID="lens-switch" value />),
+    );
+
+    mockReducedTransparency = true;
+    act(() =>
+      renderer!.update(
+        <FallbackSwitchControl recyclingKey="row-b" testID="lens-switch" value={false} />,
+      ),
+    );
+    expect(renderer!.root.findAllByType('GlassLens' as never)).toHaveLength(0);
   });
 });

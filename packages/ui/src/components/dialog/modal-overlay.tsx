@@ -136,11 +136,10 @@ export function ModalOverlay({
           >
             <Surface
               backdropSampling="active"
-              className="max-h-full rounded-3xl border-continuous"
-              material="tinted"
+              className="max-h-full rounded-3xl border-continuous shadow-none"
               shape="card"
               style={MODAL_SURFACE_STYLE}
-              tone="popover"
+              tone="popover-tinted"
             >
               <Animated.View className="max-h-full shrink" style={innerContentStyle}>
                 {children}

@@ -1,9 +1,20 @@
 import { type ReactNode, useLayoutEffect } from 'react';
-import { Text } from 'react-native';
+import { Platform, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { Portal } from '../../portal';
 import { ToastProvider, useToast } from '../toast';
+
+let mockReducedMotion = true;
+let mockReducedTransparency = false;
+let mockSupportsLiquidGlass = false;
+
+jest.mock('../../../materials/glass-capability', () => ({
+  supportsLiquidGlass: () => mockSupportsLiquidGlass,
+}));
+jest.mock('../../../transparency-preferences', () => ({
+  useLiveReducedTransparency: () => mockReducedTransparency,
+}));
 
 jest.mock('../../button', () => ({
   Button: (props: object) => jest.requireActual('react').createElement('Action', props),
@@ -53,7 +64,9 @@ jest.mock('react-native-gesture-handler', () => {
     GestureDetector: ({ children }: { children: unknown }) => children,
   };
 });
-jest.mock('../../../motion-preferences', () => ({ useLiveReducedMotion: () => true }));
+jest.mock('../../../motion-preferences', () => ({
+  useLiveReducedMotion: () => mockReducedMotion,
+}));
 
 let toast: ReturnType<typeof useToast>['toast'];
 
@@ -71,6 +84,9 @@ describe('Toast', () => {
   });
 
   afterEach(() => {
+    mockReducedMotion = true;
+    mockReducedTransparency = false;
+    mockSupportsLiquidGlass = false;
     jest.useRealTimers();
   });
 
@@ -192,6 +208,76 @@ describe('Toast', () => {
     // Newest top toast renders last inside the top stack so it paints on top.
     const topOrder = labels.filter((l) => l !== 'BottomMsg');
     expect(topOrder[topOrder.length - 1]).toBe('Four');
+
+    act(() => tree.unmount());
+  });
+
+  test('keeps outer toast wrapper opaque on iOS 26+ Liquid Glass while opening', () => {
+    const originalOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
+    mockReducedMotion = false;
+    mockReducedTransparency = false;
+    mockSupportsLiquidGlass = true;
+    try {
+      let tree!: ReactTestRenderer;
+      act(() => {
+        tree = create(
+          <Portal.Provider>
+            <ToastProvider>
+              <Probe />
+            </ToastProvider>
+          </Portal.Provider>,
+        );
+      });
+
+      act(() => {
+        toast.show({ label: 'Glass toast' });
+      });
+
+      const liveRegion = tree.root.findByProps({ accessibilityLiveRegion: 'polite' });
+      expect(liveRegion.props.style.opacity).toBe(1);
+      act(() => tree.unmount());
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS });
+    }
+  });
+
+  test('exposes accessible stack toggle without nesting dismiss or action buttons', () => {
+    let tree!: ReactTestRenderer;
+    act(() => {
+      tree = create(
+        <Portal.Provider>
+          <ToastProvider>
+            <Probe />
+          </ToastProvider>
+        </Portal.Provider>,
+      );
+    });
+
+    act(() => {
+      toast.show({ label: 'Older' });
+      toast.show({
+        actions: [{ label: 'Retry', onPress: jest.fn() }],
+        dismissLabel: 'Dismiss',
+        label: 'Newest',
+      });
+    });
+
+    const toggle = tree.root.findByProps({
+      accessibilityLabel: 'Newest',
+      accessibilityRole: 'button',
+    });
+    expect(toggle.props.accessibilityState).toEqual({ expanded: false });
+    expect(toggle.findAllByProps({ accessibilityLabel: 'Dismiss' })).toHaveLength(0);
+    expect(toggle.findAllByType('Action' as never)).toHaveLength(0);
+
+    act(() => {
+      toggle.props.onPress();
+    });
+    expect(
+      tree.root.findByProps({ accessibilityLabel: 'Newest', accessibilityRole: 'button' }).props
+        .accessibilityState,
+    ).toEqual({ expanded: true });
 
     act(() => tree.unmount());
   });

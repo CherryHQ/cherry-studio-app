@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   type AccessibilityActionEvent,
   I18nManager,
@@ -10,8 +10,6 @@ import {
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
-  cancelAnimation,
-  ReduceMotion,
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
@@ -23,9 +21,12 @@ import {
   GLASS_LENS_BLEED_X,
   GLASS_LENS_BLEED_Y,
   GlassLens,
+  LENS_BLOOM_TIMING,
+  LENS_SETTLE_TIMING,
+  useGlassLensPhase,
   useGlassLensSnapshot,
 } from '../../../materials/glass-lens';
-import { duration, easing, glassMotion } from '../../../motion';
+import { glassMotion } from '../../../motion';
 import { useLiveReducedMotion } from '../../../motion-preferences';
 import { cn, useCommittedCallback } from '../../../utils';
 import type { SliderControlProps } from './slider-control.types';
@@ -37,16 +38,6 @@ const DEFAULT_TRACK_HEIGHT = 48;
 // dominant axis so horizontal-leaning drags claim the scrub while vertical-leaning
 // drags fail immediately and yield to parent scroll views.
 const PAN_SLOP = 8;
-const LENS_BLOOM_TIMING = {
-  duration: duration.loupeBloom,
-  easing: easing.settle,
-  reduceMotion: ReduceMotion.Never,
-} as const;
-const LENS_SETTLE_TIMING = {
-  duration: duration.loupeSettle,
-  easing: easing.settle,
-  reduceMotion: ReduceMotion.Never,
-} as const;
 
 function clamp(value: number, min: number, max: number) {
   'worklet';
@@ -99,13 +90,15 @@ export function SliderControl({
 }: SliderControlProps) {
   const [trackWidth, setTrackWidth] = useState(0);
   const [trackHeight, setTrackHeight] = useState(DEFAULT_TRACK_HEIGHT);
-  const [lensPhase, setLensPhase] = useState<'idle' | 'active' | 'settling'>('idle');
   const reducedMotion = useLiveReducedMotion();
   const isWeb = Platform.OS === 'web';
   const isRTL = I18nManager.isRTL;
   const direction = isRTL ? -1 : 1;
   const cleanTrackRef = useRef<ViewInstance>(null);
-  const lensActive = !reducedMotion && !disabled && !isWeb && lensPhase !== 'idle';
+  const { canUseLens, endLens, lensActive, lensProgress, startLens } = useGlassLensPhase({
+    enabled: !disabled && !isWeb && trackWidth > 0,
+    reducedMotion,
+  });
   const lastEmittedRef = useRef(value);
   const dragOrigin = useSharedValue<{ x: number; y: number } | null>(null);
   const panResolved = useSharedValue(false);
@@ -114,25 +107,13 @@ export function SliderControl({
   const liftX = useSharedValue<number | null>(null);
   // Stored in logical leading offset `[0, effectiveTrackWidth]` to match `thumbOffset` in LTR & RTL.
   const visualThumbOffset = useSharedValue(0);
-  const lensProgress = useSharedValue(0);
   const velocityX = useSharedValue(0);
 
   const percent = max > min ? clamp((value - min) / (max - min), 0, 1) : 0;
   const percentNow = Math.round(percent * 100);
+  const fillBucket = Math.round(percent * 10);
   const effectiveTrackWidth = Math.max(0, trackWidth - THUMB_SIZE);
   const thumbOffset = percent * effectiveTrackWidth;
-
-  useEffect(() => {
-    if (lensPhase !== 'settling') return;
-    const timer = setTimeout(() => setLensPhase('idle'), duration.loupeSettle + 30);
-    return () => clearTimeout(timer);
-  }, [lensPhase]);
-
-  useEffect(() => {
-    return () => {
-      cancelAnimation(lensProgress);
-    };
-  }, [lensProgress]);
 
   useLayoutEffect(() => {
     lastEmittedRef.current = value;
@@ -259,9 +240,9 @@ export function SliderControl({
         const maxOffset = Math.max(0, trackWidth - THUMB_SIZE);
         const leading = isRTL ? trackWidth - x - THUMB_SIZE / 2 : x - THUMB_SIZE / 2;
         visualThumbOffset.set(clamp(leading, 0, maxOffset));
-        if (!reducedMotion && !isWeb) {
+        if (canUseLens) {
           lensProgress.set(withTiming(1, LENS_BLOOM_TIMING));
-          scheduleOnRN(setLensPhase, 'active');
+          scheduleOnRN(startLens);
         }
         scheduleOnRN(emitFromX, x);
       })
@@ -287,9 +268,9 @@ export function SliderControl({
         activationX.set(null);
         liftX.set(null);
         velocityX.set(0);
-        if (!reducedMotion && !isWeb) {
+        if (canUseLens) {
           lensProgress.set(withTiming(0, LENS_SETTLE_TIMING));
-          scheduleOnRN(setLensPhase, 'settling');
+          scheduleOnRN(endLens);
         }
         scheduleOnRN(resetLastEmitted);
       });
@@ -319,17 +300,19 @@ export function SliderControl({
     return Gesture.Race(pan, tap);
   }, [
     activationX,
+    canUseLens,
     disabled,
     dragOrigin,
     emitFromX,
+    endLens,
     isRTL,
     isWeb,
     lensProgress,
     liftX,
     panActive,
     panResolved,
-    reducedMotion,
     resetLastEmitted,
+    startLens,
     trackWidth,
     velocityX,
     visualThumbOffset,
@@ -337,8 +320,9 @@ export function SliderControl({
 
   const lensSnapshot = useGlassLensSnapshot(cleanTrackRef, {
     active: lensActive,
-    cacheKey: `${trackWidth}-${trackHeight}`,
-    enabled: !reducedMotion && !disabled && !isWeb && trackWidth > 0,
+    cacheKey: `${trackWidth}-${trackHeight}-${fillBucket}`,
+    enabled: canUseLens,
+    keepPrevious: true,
   });
 
   const lensCenterX = useDerivedValue(() => {
@@ -431,7 +415,7 @@ export function SliderControl({
             contentWidth={trackWidth}
             cornerRadius={9999}
             dispersion={1.4}
-            enabled={lensActive && !reducedMotion}
+            enabled={lensActive}
             halfHeight={lensHalfHeight}
             halfWidth={lensHalfWidth}
             lensProgress={lensProgress}

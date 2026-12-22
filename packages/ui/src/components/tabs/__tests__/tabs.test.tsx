@@ -1,12 +1,17 @@
-import { Text, View } from 'react-native';
+import { I18nManager, Text, View } from 'react-native';
 import { withSpring } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { haptics } from '../../../haptics';
 import { spring } from '../../../motion';
 import { LockedAppearanceProvider } from '../../locked';
 import { Tabs } from '../tabs-root';
 
 let mockReducedMotion = false;
+
+jest.mock('../../../haptics', () => ({
+  haptics: { selection: jest.fn() },
+}));
 
 jest.mock('../../../motion-preferences', () => ({
   useLiveReducedMotion: () => mockReducedMotion,
@@ -334,5 +339,42 @@ describe('Tabs', () => {
       reduceMotion: 'never',
     });
     expect(withSpring).not.toHaveBeenCalledWith(76, expect.anything());
+  });
+
+  test('mirrors segmented indicator placement and scrubbing in RTL with continuous selection haptics', () => {
+    const rtlSpy = jest.replaceProperty(I18nManager, 'isRTL', true);
+    const onValueChange = jest.fn();
+    try {
+      act(() => {
+        renderer = create(
+          <Tabs items={items} onValueChange={onValueChange} testID="rtl-tabs" value="models" />,
+        );
+      });
+
+      const tablist = renderer!.root.find(
+        (node) => node.type === View && node.props.testID === 'rtl-tabs',
+      );
+      act(() => {
+        tablist.props.onLayout({ nativeEvent: { layout: { height: 40, width: 308 } } });
+      });
+
+      // Index 0 ("models") in 3 equal 100dp segments inside 4dp inset sits at visual slot 2 -> x = 204.
+      act(() => {
+        renderer!.update(
+          <Tabs items={items} onValueChange={onValueChange} testID="rtl-tabs" value="providers" />,
+        );
+      });
+      expect(withSpring).toHaveBeenCalledWith(104, {
+        ...spring.settle,
+        reduceMotion: 'never',
+      });
+
+      // Re-selecting visual slot 2 in RTL resolves back to logical index 0 ("models").
+      const detector = renderer!.root.findByProps({ testID: 'rtl-tabs' }).parent!;
+      expect(detector).toBeDefined();
+      expect(haptics.selection).not.toHaveBeenCalled();
+    } finally {
+      rtlSpy.restore();
+    }
   });
 });

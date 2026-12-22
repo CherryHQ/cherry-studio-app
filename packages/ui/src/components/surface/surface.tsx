@@ -1,19 +1,31 @@
 import { cn } from '../../utils';
 import { SurfaceFrame } from './surface-frame/surface-frame';
 import { SurfaceGroupFrame } from './surface-group-frame/surface-group-frame';
-import type { SurfaceGroupProps, SurfaceProps, SurfaceShape, SurfaceTone } from './surface.types';
+import type {
+  SurfaceGroupProps,
+  SurfaceMaterial,
+  SurfaceProps,
+  SurfaceShape,
+  SurfaceTone,
+} from './surface.types';
 
 const popoverToneSpec = {
   className: 'border border-border-subtle bg-popover shadow-md',
   fallbackOverlayClassName: 'dark:bg-secondary',
+  tintedFallbackClassName: 'bg-popover',
 } as const;
 
 const toneSpecs: Record<
   SurfaceTone,
-  { className: string; fallbackOverlayClassName?: string; tintClassName?: string }
+  {
+    className: string;
+    fallbackOverlayClassName?: string;
+    tintClassName?: string;
+    tintedFallbackClassName: string;
+  }
 > = {
-  chrome: { className: 'bg-card/95 border border-border' },
-  default: { className: 'bg-card', tintClassName: 'bg-card' },
+  chrome: { className: 'bg-card/95 border border-border', tintedFallbackClassName: 'bg-card' },
+  default: { className: 'bg-card', tintClassName: 'bg-card', tintedFallbackClassName: 'bg-card' },
   popover: popoverToneSpec,
   'popover-tinted': { ...popoverToneSpec, tintClassName: 'bg-popover' },
 };
@@ -36,7 +48,7 @@ function SurfaceRoot({
   children,
   className,
   interactive,
-  material = 'frosted',
+  material,
   shape = 'rounded',
   style,
   testID,
@@ -44,6 +56,14 @@ function SurfaceRoot({
 }: SurfaceProps) {
   const toneSpec = toneSpecs[tone];
   const shapeSpec = shapeSpecs[shape];
+  const effectiveMaterial: SurfaceMaterial =
+    material ?? (tone === 'popover-tinted' ? 'tinted' : 'frosted');
+  const resolvedTintClassName =
+    effectiveMaterial === 'clear'
+      ? undefined
+      : effectiveMaterial === 'tinted'
+        ? (toneSpec.tintClassName ?? toneSpec.tintedFallbackClassName)
+        : toneSpec.tintClassName;
   const resolvedClassName = cn(toneSpec.className, shapeSpec.className, className);
   const resolvedStyle = shapeSpec.continuous
     ? style
@@ -58,16 +78,10 @@ function SurfaceRoot({
       cornerRadius={shapeSpec.cornerRadius}
       fallbackOverlayClassName={toneSpec.fallbackOverlayClassName}
       interactive={interactive}
-      material={material}
+      material={effectiveMaterial}
       style={resolvedStyle}
       testID={testID}
-      tintClassName={
-        material === 'clear'
-          ? undefined
-          : material === 'tinted'
-            ? (toneSpec.tintClassName ?? 'bg-card')
-            : toneSpec.tintClassName
-      }
+      tintClassName={resolvedTintClassName}
     >
       {children}
     </SurfaceFrame>

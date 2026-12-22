@@ -648,12 +648,17 @@ or cancellation removes it immediately. Backgrounding and Reduce Motion remove t
 leave static dots; the surrounding status row retains its text-line height.
 
 `Surface` is the semantic material boundary for shared product chrome. Callers choose a token-backed
-`tone` and a `shape`, then size and align the content inside it. CherryUI maps that specification to
-the complete non-glass fallback and, where supported, regular Liquid Glass with the app's light or
-dark appearance. The `default` and `popover` tones supply neutral card and elevated popover
-treatments (with `dark:bg-secondary` lifted interior contrast for `popover`), while `tone="chrome"`
-marks floating navigation controls using untinted Liquid Glass on supported iOS versions and a 95%
-opaque card fill with a border elsewhere.
+`tone`, a `shape`, and optional `material` (`'frosted' | 'clear' | 'tinted'`, defaulting to `'tinted'`
+for `tone="popover-tinted"` and `'frosted'` otherwise) or `backdropSampling` (`'scoped' | 'active'`
+for cross-window Portal/Modal overlays on Android API 31+). CherryUI maps that specification to the
+complete non-glass fallback and, where supported, native Liquid Glass (`GlassView` on iOS 26+,
+`LiquidGlassSurfaceView` on Android API 31+) with the app's light or dark appearance. `Surface.Group`
+wraps sibling floating surfaces in UIKit's `GlassContainer` on iOS 26+ so adjacent pills blend
+smoothly. The `default`, `popover`, and `popover-tinted` tones supply neutral card and elevated
+popover treatments (with `bg-popover` tint on `popover-tinted` and `dark:bg-secondary` lifted
+interior contrast on non-glass fallbacks), while `tone="chrome"` marks floating navigation controls
+using untinted Liquid Glass on supported iOS versions and a 95% opaque card fill with a border
+elsewhere.
 
 ```tsx
 <Surface interactive shape="pill" tone="chrome">
@@ -731,10 +736,13 @@ const { toast } = useToast();
 toast.show({ label: 'Saved', variant: 'success' });
 ```
 
-Toasts appear at the top center and size to their content. The viewport is capped at `max-w-sm`
-within the screen's safe-area gutters; longer messages wrap instead of overflowing. The gateway
-preserves the current four-second default duration and exposes `default`, `success`, `warning`,
-and `danger` variants.
+Toasts appear at the top center (or bottom with `placement="bottom"`) and size to their content.
+Multiple notices stack up to three per edge, deduplicate identical rapid messages, and support
+swipe-to-dismiss toward the anchored edge plus tap-to-expand when stacked. The viewport is capped at
+`max-w-sm` within the screen's safe-area gutters; longer messages wrap instead of overflowing. The
+gateway preserves the current four-second default duration and exposes `default`, `success`,
+`warning`, and `danger` variants. On iOS 26+, the outer toast wrapper keeps full opacity so UIKit
+retains `UIGlassEffect` during entrance and stacking, fading inner content instead.
 
 `Avatar` composes an image or fallback inside a clipped face while keeping badges outside that
 clipping boundary. It accepts numeric sizes so product avatars can follow their surrounding layout,
@@ -781,8 +789,10 @@ uses `pressed` to provide its own feedback. `useTactilePress` and `useTactilePre
 are available from the component entry point for controls that own their press target.
 
 `MorphSlot` cross-fades and scales an in-place state swap when the caller changes `slotKey`.
-`className` and `style` apply to the persistent slot container. Pass `animated={false}` for
-instant swaps. The slot also swaps instantly when system Reduce Motion is enabled.
+Pass `variant="glass-swap"` for subtle lifted liquid-glass transitions (used by `Button.Status` and
+`SlideToConfirm`). `className` and `style` apply to the persistent slot container. Pass
+`animated={false}` for instant swaps. The slot also swaps instantly when system Reduce Motion is
+enabled.
 
 ```tsx
 <TactilePressable
@@ -797,7 +807,9 @@ instant swaps. The slot also swaps instantly when system Reduce Motion is enable
 ```
 
 `Picker.Search` places a controlled `SearchField` in the page, a sheet, an embedded slot or a
-toolbar (with an optional trailing action). `Picker.List` fits a
+toolbar (with an optional trailing action). `SearchField` also supports `variant="glass"` for
+floating optical capsules over scrolling surfaces alongside its default `surface` and `subtle`
+variants. `Picker.List` fits a
 sheet with regular body insets. `Picker.InsetList` takes ownership of the bottom safe area
 inside a sheet with `bodyInset="none"`. Choose `Picker.Option` for an overlay with first-row
 focus, `Picker.Choice` for a simple selection and `Picker.Group` with `Picker.Result` for
@@ -1942,8 +1954,9 @@ export. Use `fadeEnter` or `fadeFastEnter` for `entering`, `fadeExit` for `exiti
 Pass them directly to the animated view. Chaining modifiers mutates the shared builders.
 
 `Presence` mounts its children when `visible` is true (the default) and removes them when false.
-Choose `fade` (default) or `fade-scale`. Both skip transitions while the system setting is pending
-or Reduce Motion is on. For keyed replacements in a stable slot, use `MorphSlot`.
+Choose `fade` (default), `fade-scale`, or `glass-swap`. All skip transitions while the system
+setting is pending or Reduce Motion is on. For keyed replacements in a stable slot, use
+`MorphSlot`.
 
 `useBreathingOpacity({ active, minOpacity, maxOpacity, restingOpacity, durationMs })` returns a
 shared opacity value. It pulses only during active foreground work with motion enabled. Defaults
@@ -1963,6 +1976,9 @@ translateX.set(withTiming(next, { duration: duration.base, easing: easing.settle
 - **Springs (`spring`)**: `tactile` (fast soft-landing press/icon recovery, zeta ~0.91), `morph`
   (warm, gently lively in-place state transitions, zeta ~0.73), `settle` (critically damped snap
   targets with zero overshoot), and `gentle` (unhurried spatial entrance).
+- **Glass transitions (`glassMotion`)**: shared `lensStretchMax`, `popupEnter`, `toastEnter`,
+  `toastSwipeThreshold`, and `swapLift` tokens consumed by `GlassLens` controls, `ModalOverlay`,
+  `Toast`, and `glass-swap` transitions.
 - **Durations (`duration`)**: `instant` (120ms tactile feedback), `fast` (200ms cross-fades),
   `base` (250ms size/position changes), and `slow` (350ms overshoot arrivals).
 - **Tier presets**: `pressMotion` (`scale`, `subtleScale`, `pressIn`, `pressOut`) and

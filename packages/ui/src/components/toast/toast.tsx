@@ -3,7 +3,7 @@ import CircleCheckIcon from '@cherrystudio/app-icons/icons/circle-check';
 import TriangleAlertIcon from '@cherrystudio/app-icons/icons/triangle-alert';
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { type LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
+import { type LayoutChangeEvent, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { KeyboardStickyView } from 'react-native-keyboard-controller';
 import Animated, {
@@ -16,8 +16,10 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { supportsLiquidGlass } from '../../materials/glass-capability';
 import { duration, easing, glassMotion } from '../../motion';
 import { useLiveReducedMotion } from '../../motion-preferences';
+import { useLiveReducedTransparency } from '../../transparency-preferences';
 import { cn } from '../../utils';
 import { Button } from '../button';
 import { Portal } from '../portal';
@@ -92,6 +94,9 @@ function ToastItem({
   const { id, options } = activeToast;
   const { actions, dismissLabel, label, variant = 'default' } = options;
   const reducedMotion = useLiveReducedMotion();
+  const reducedTransparency = useLiveReducedTransparency();
+  const usesNativeLiquidGlass =
+    Platform.OS === 'ios' && supportsLiquidGlass() && !reducedTransparency;
   const progress = useSharedValue(reducedMotion ? 1 : 0);
   const stackOffset = useSharedValue(0);
   const stackScale = useSharedValue(1);
@@ -172,15 +177,24 @@ function ToastItem({
     [dismiss, dragY, isTop, progress, reducedMotion],
   );
 
+  // UIKit drops UIGlassEffect when an ancestor mounts with low opacity; keep GlassView opaque on iOS 26+.
   const animatedStyle = useAnimatedStyle(() => {
     const value = progress.get();
     const depthOpacity = expanded ? 1 : Math.max(0.45, 1 - stackIndex * STACK_OPACITY_STEP);
     return {
-      opacity: value * depthOpacity,
+      opacity: usesNativeLiquidGlass ? 1 : value * depthOpacity,
       transform: [
         { translateY: enterDirection * (1 - value) + stackOffset.get() + dragY.get() },
         { scale: (0.94 + 0.06 * value) * stackScale.get() },
       ],
+    };
+  });
+
+  const innerContentStyle = useAnimatedStyle(() => {
+    const value = progress.get();
+    const depthOpacity = expanded ? 1 : Math.max(0.45, 1 - stackIndex * STACK_OPACITY_STEP);
+    return {
+      opacity: usesNativeLiquidGlass ? value * depthOpacity : 1,
     };
   });
 
@@ -189,18 +203,39 @@ function ToastItem({
   const isPill = !hasActions && !hasTrailing;
   const canToggleStack = stackCount > 1 && stackIndex === 0;
 
+  const messageContent = (
+    <>
+      <ToastVariantIcon variant={variant} />
+      <Text
+        className={cn(
+          'text-sm font-medium text-foreground',
+          hasActions || hasTrailing ? 'flex-1' : 'text-center',
+        )}
+      >
+        {label}
+      </Text>
+    </>
+  );
+
   const surfaceContent = (
-    <View className={cn('gap-2', isPill ? 'px-4 py-2.5' : 'px-4 py-3')}>
+    <Animated.View
+      className={cn('gap-2', isPill ? 'px-4 py-2.5' : 'px-4 py-3')}
+      style={usesNativeLiquidGlass ? innerContentStyle : undefined}
+    >
       <View className="flex-row items-center gap-2">
-        <ToastVariantIcon variant={variant} />
-        <Text
-          className={cn(
-            'text-sm font-medium text-foreground',
-            hasActions || hasTrailing ? 'flex-1' : 'text-center',
-          )}
-        >
-          {label}
-        </Text>
+        {canToggleStack ? (
+          <Pressable
+            accessibilityLabel={label}
+            accessibilityRole="button"
+            accessibilityState={{ expanded }}
+            className={cn('flex-row items-center gap-2', (hasActions || hasTrailing) && 'flex-1')}
+            onPress={onToggleExpand}
+          >
+            {messageContent}
+          </Pressable>
+        ) : (
+          messageContent
+        )}
         {dismissLabel ? (
           <Pressable
             accessibilityLabel={dismissLabel}
@@ -232,7 +267,7 @@ function ToastItem({
           ))}
         </View>
       ) : null}
-    </View>
+    </Animated.View>
   );
 
   return (
@@ -257,18 +292,12 @@ function ToastItem({
         >
           <Surface
             backdropSampling="active"
-            className={isPill ? 'max-w-full rounded-full' : 'w-full rounded-2xl'}
+            className={cn(isPill ? 'max-w-full rounded-full' : 'w-full rounded-2xl', 'shadow-none')}
             shape={isPill ? 'pill' : 'rounded'}
             style={isPill ? undefined : FULL_WIDTH_STYLE}
             tone="popover"
           >
-            {canToggleStack ? (
-              <Pressable accessibilityRole="button" onPress={onToggleExpand}>
-                {surfaceContent}
-              </Pressable>
-            ) : (
-              surfaceContent
-            )}
+            {surfaceContent}
           </Surface>
         </Animated.View>
       </GestureDetector>

@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, Text, View, type ViewInstance } from 'react-native';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { I18nManager, Pressable, Text, View, type ViewInstance } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
-  cancelAnimation,
   ReduceMotion,
   useAnimatedStyle,
   useDerivedValue,
@@ -13,39 +12,39 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { haptics } from '../../haptics';
 import {
   GLASS_LENS_BLEED_X,
   GLASS_LENS_BLEED_Y,
   GlassLens,
+  LENS_BLOOM_TIMING,
+  LENS_SETTLE_TIMING,
+  useGlassLensPhase,
   useGlassLensSnapshot,
 } from '../../materials/glass-lens';
-import { duration, easing, glassMotion, spring } from '../../motion';
+import { glassMotion, spring } from '../../motion';
 import { useLiveReducedMotion } from '../../motion-preferences';
 import { cn } from '../../utils';
 import type { TabsProps } from './tabs.types';
 
 const TRACK_INSET = 4;
 const TAB_SLIDE_SPRING = { ...spring.settle, reduceMotion: ReduceMotion.Never } as const;
-const LENS_BLOOM_TIMING = {
-  duration: duration.loupeBloom,
-  easing: easing.settle,
-  reduceMotion: ReduceMotion.Never,
-} as const;
-const LENS_SETTLE_TIMING = {
-  duration: duration.loupeSettle,
-  easing: easing.settle,
-  reduceMotion: ReduceMotion.Never,
-} as const;
 
 type Segment = { width: number; x: number };
 
-function evenSegment(width: number, count: number, index: number): Segment | undefined {
+function evenSegment(
+  width: number,
+  count: number,
+  index: number,
+  isRTL: boolean,
+): Segment | undefined {
   if (width <= 0 || count <= 0) {
     return undefined;
   }
   const innerWidth = Math.max(0, width - TRACK_INSET * 2);
   const segmentWidth = innerWidth / count;
-  return { width: segmentWidth, x: TRACK_INSET + segmentWidth * index };
+  const visualIndex = isRTL ? count - 1 - index : index;
+  return { width: segmentWidth, x: TRACK_INSET + segmentWidth * visualIndex };
 }
 
 function SegmentedTabs<TValue extends string>({
@@ -60,9 +59,20 @@ function SegmentedTabs<TValue extends string>({
   const [measuredWidth, setMeasuredWidth] = useState(0);
   const [measuredHeight, setMeasuredHeight] = useState(0);
   const [hugSegments, setHugSegments] = useState<Record<string, Segment>>({});
+  const isRTL = I18nManager.isRTL;
   const reducedMotion = useLiveReducedMotion();
-  const [lensPhase, setLensPhase] = useState<'idle' | 'active' | 'settling'>('idle');
-  const lensActive = !reducedMotion && lensPhase !== 'idle';
+  const { canUseLens, endLens, lensActive, lensProgress, setLensPhase, startLens } =
+    useGlassLensPhase({
+      enabled: measuredWidth > 0 && measuredHeight > 0,
+      reducedMotion,
+    });
+  const [prevValue, setPrevValue] = useState(value);
+  if (prevValue !== value) {
+    setPrevValue(value);
+    if (canUseLens) {
+      setLensPhase('settling');
+    }
+  }
   const hasPositionedRef = useRef(false);
   const previousValueRef = useRef(value);
   const rowRef = useRef<ViewInstance>(null);
@@ -70,7 +80,6 @@ function SegmentedTabs<TValue extends string>({
   const visualLeft = useSharedValue(TRACK_INSET);
   const visualWidth = useSharedValue(0);
   const layoutWidth = useSharedValue(0);
-  const lensProgress = useSharedValue(0);
   const velocityX = useSharedValue(0);
   const isScrubbing = useSharedValue(false);
 
@@ -79,25 +88,12 @@ function SegmentedTabs<TValue extends string>({
     items.findIndex((item) => item.value === value),
   );
   const segment =
-    layout === 'hug' ? hugSegments[value] : evenSegment(measuredWidth, items.length, selectedIndex);
+    layout === 'hug'
+      ? hugSegments[value]
+      : evenSegment(measuredWidth, items.length, selectedIndex, isRTL);
   const hasSegment = segment !== undefined;
   const indicatorWidth = segment ? segment.width : 0;
   const indicatorX = segment ? segment.x : TRACK_INSET;
-
-  useEffect(() => {
-    if (lensPhase !== 'settling') return;
-    const timer = setTimeout(
-      () => setLensPhase('idle'),
-      duration.loupeBloom + duration.loupeSettle + 40,
-    );
-    return () => clearTimeout(timer);
-  }, [lensPhase]);
-
-  useEffect(() => {
-    return () => {
-      cancelAnimation(lensProgress);
-    };
-  }, [lensProgress]);
 
   useLayoutEffect(() => {
     if (!hasSegment || indicatorWidth <= 0) {
@@ -119,7 +115,7 @@ function SegmentedTabs<TValue extends string>({
       return;
     }
 
-    if (valueChanged) {
+    if (valueChanged && canUseLens) {
       lensProgress.set(
         withSequence(withTiming(1, LENS_BLOOM_TIMING), withTiming(0, LENS_SETTLE_TIMING)),
       );
@@ -129,6 +125,7 @@ function SegmentedTabs<TValue extends string>({
     visualLeft.set(withSpring(indicatorX, TAB_SLIDE_SPRING));
     visualWidth.set(withSpring(indicatorWidth, TAB_SLIDE_SPRING));
   }, [
+    canUseLens,
     hasSegment,
     indicatorWidth,
     indicatorX,
@@ -148,6 +145,7 @@ function SegmentedTabs<TValue extends string>({
           return seg && x >= seg.x && x <= seg.x + seg.width;
         });
         if (hit && !hit.disabled && hit.value !== value) {
+          haptics.selection({ continuous: true });
           onValueChange(hit.value);
         }
         return;
@@ -155,13 +153,15 @@ function SegmentedTabs<TValue extends string>({
       if (measuredWidth <= 0 || items.length === 0) return;
       const innerWidth = Math.max(1, measuredWidth - TRACK_INSET * 2);
       const rawIndex = Math.floor(((x - TRACK_INSET) / innerWidth) * items.length);
-      const clampedIndex = Math.max(0, Math.min(items.length - 1, rawIndex));
-      const candidate = items[clampedIndex];
+      const visualIndex = Math.max(0, Math.min(items.length - 1, rawIndex));
+      const logicalIndex = isRTL ? items.length - 1 - visualIndex : visualIndex;
+      const candidate = items[logicalIndex];
       if (candidate && !candidate.disabled && candidate.value !== value) {
+        haptics.selection({ continuous: true });
         onValueChange(candidate.value);
       }
     },
-    [hugSegments, items, layout, measuredWidth, onValueChange, value],
+    [hugSegments, isRTL, items, layout, measuredWidth, onValueChange, value],
   );
 
   const scrubGesture = useMemo(
@@ -174,8 +174,10 @@ function SegmentedTabs<TValue extends string>({
           'worklet';
           isScrubbing.set(true);
           velocityX.set(0);
-          scheduleOnRN(setLensPhase, 'active');
-          lensProgress.set(withTiming(1, LENS_BLOOM_TIMING));
+          if (canUseLens) {
+            scheduleOnRN(startLens);
+            lensProgress.set(withTiming(1, LENS_BLOOM_TIMING));
+          }
           scheduleOnRN(pickTabAtX, event.x);
         })
         .onUpdate((event) => {
@@ -192,10 +194,14 @@ function SegmentedTabs<TValue extends string>({
           isScrubbing.set(false);
           velocityX.set(0);
           visualLeft.set(withSpring(indicatorX, TAB_SLIDE_SPRING));
-          lensProgress.set(withTiming(0, LENS_SETTLE_TIMING));
-          scheduleOnRN(setLensPhase, 'settling');
+          if (canUseLens) {
+            lensProgress.set(withTiming(0, LENS_SETTLE_TIMING));
+            scheduleOnRN(endLens);
+          }
         }),
     [
+      canUseLens,
+      endLens,
       indicatorWidth,
       indicatorX,
       isScrubbing,
@@ -204,6 +210,7 @@ function SegmentedTabs<TValue extends string>({
       measuredWidth,
       pickTabAtX,
       reducedMotion,
+      startLens,
       velocityX,
       visualLeft,
       visualWidth,
@@ -213,7 +220,7 @@ function SegmentedTabs<TValue extends string>({
   const lensSnapshot = useGlassLensSnapshot(rowRef, {
     active: lensActive,
     cacheKey: `${items.map((item) => item.label ?? item.value).join('|')}-${measuredWidth}-${measuredHeight}`,
-    enabled: !reducedMotion && measuredWidth > 0 && measuredHeight > 0,
+    enabled: canUseLens,
   });
 
   const lensCenterX = useDerivedValue(() => visualLeft.get() + visualWidth.get() / 2);
@@ -315,7 +322,7 @@ function SegmentedTabs<TValue extends string>({
                     : undefined
                 }
                 onPress={() => {
-                  if (!reducedMotion && item.value !== value) {
+                  if (canUseLens && item.value !== value) {
                     setLensPhase('settling');
                   }
                   onValueChange(item.value);
@@ -354,7 +361,7 @@ function SegmentedTabs<TValue extends string>({
             contentHeight={measuredHeight}
             contentWidth={measuredWidth}
             cornerRadius={9999}
-            enabled={lensActive && !reducedMotion}
+            enabled={lensActive}
             halfHeight={lensHalfHeight}
             halfWidth={lensHalfWidth}
             lensProgress={lensProgress}

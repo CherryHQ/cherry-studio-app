@@ -1,7 +1,7 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { I18nManager, Pressable, Text, View, type ViewInstance } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -21,10 +21,13 @@ import {
   GLASS_LENS_BLEED_X,
   GLASS_LENS_BLEED_Y,
   GlassLens,
+  LENS_BLOOM_TIMING,
+  LENS_SETTLE_TIMING,
+  useGlassLensPhase,
   useGlassLensSnapshot,
 } from '../../materials/glass-lens';
 import { useLiveReducedMotion } from '../../motion-preferences';
-import { duration, easing, glassMotion, spring } from '../../motion/tokens';
+import { glassMotion, spring } from '../../motion/tokens';
 import { cn } from '../../utils';
 import { Spinner } from '../loading/spinner';
 import { MorphSlot } from '../morph-slot';
@@ -67,16 +70,6 @@ const RETURN_SPRING = {
   overshootClamping: true,
   reduceMotion: ReduceMotion.Never,
 };
-const LENS_BLOOM_TIMING = {
-  duration: duration.loupeBloom,
-  easing: easing.settle,
-  reduceMotion: ReduceMotion.Never,
-} as const;
-const LENS_SETTLE_TIMING = {
-  duration: duration.loupeSettle,
-  easing: easing.settle,
-  reduceMotion: ReduceMotion.Never,
-} as const;
 const TRACK_CLASSES = 'min-h-14 justify-center rounded-full px-12 py-2';
 const THUMB_CLASSES =
   'absolute inset-y-0 start-0 w-12 items-center justify-center rounded-full border-4 border-secondary';
@@ -108,33 +101,22 @@ export function SlideToConfirm({
   const cleanContentRef = useRef<ViewInstance>(null);
   const [measuredTrackWidth, setMeasuredTrackWidth] = useState(0);
   const [measuredTrackHeight, setMeasuredTrackHeight] = useState(DEFAULT_TRACK_HEIGHT);
-  const [lensPhase, setLensPhase] = useState<'idle' | 'active' | 'settling'>('idle');
-  const lensActive = canSlide && lensPhase !== 'idle';
+  const { canUseLens, endLens, lensActive, lensProgress, startLens } = useGlassLensPhase({
+    enabled: canSlide && measuredTrackWidth > 0,
+    reducedMotion,
+  });
 
   const trackWidth = useSharedValue(0);
   const trackHeight = useSharedValue(DEFAULT_TRACK_HEIGHT);
   const thumbWidth = useSharedValue(0);
   const position = useSharedValue(0);
   const isDragging = useSharedValue(false);
-  const lensProgress = useSharedValue(0);
   const velocityX = useSharedValue(0);
   const returningAfterConfirm = useSharedValue(false);
   const drag = useSharedValue({ start: 0, confirmed: false });
   const travel = useDerivedValue(() =>
     thumbWidth.get() > 0 ? Math.max(0, trackWidth.get() - thumbWidth.get()) : 0,
   );
-
-  useEffect(() => {
-    if (lensPhase !== 'settling') return;
-    const timer = setTimeout(() => setLensPhase('idle'), duration.loupeSettle + 30);
-    return () => clearTimeout(timer);
-  }, [lensPhase]);
-
-  useEffect(() => {
-    return () => {
-      cancelAnimation(lensProgress);
-    };
-  }, [lensProgress]);
 
   useLayoutEffect(() => {
     if (!canSlide) {
@@ -160,8 +142,10 @@ export function SlideToConfirm({
           'worklet';
           cancelAnimation(position);
           isDragging.set(true);
-          lensProgress.set(withTiming(1, LENS_BLOOM_TIMING));
-          scheduleOnRN(setLensPhase, 'active');
+          if (canUseLens) {
+            lensProgress.set(withTiming(1, LENS_BLOOM_TIMING));
+            scheduleOnRN(startLens);
+          }
           if (returningAfterConfirm.get()) {
             position.set(0);
             returningAfterConfirm.set(false);
@@ -203,18 +187,23 @@ export function SlideToConfirm({
           'worklet';
           isDragging.set(false);
           velocityX.set(0);
-          lensProgress.set(withTiming(0, LENS_SETTLE_TIMING));
-          scheduleOnRN(setLensPhase, 'settling');
+          if (canUseLens) {
+            lensProgress.set(withTiming(0, LENS_SETTLE_TIMING));
+            scheduleOnRN(endLens);
+          }
         }),
     [
       canSlide,
+      canUseLens,
       confirm,
       direction,
       drag,
+      endLens,
       isDragging,
       lensProgress,
       position,
       returningAfterConfirm,
+      startLens,
       travel,
       velocityX,
     ],
@@ -223,7 +212,7 @@ export function SlideToConfirm({
   const lensSnapshot = useGlassLensSnapshot(cleanContentRef, {
     active: lensActive,
     cacheKey: `${measuredTrackWidth}-${measuredTrackHeight}-${state}-${tone}`,
-    enabled: canSlide && measuredTrackWidth > 0,
+    enabled: canUseLens,
   });
 
   const lensCenterX = useDerivedValue(() => {
@@ -361,7 +350,7 @@ export function SlideToConfirm({
             contentWidth={measuredTrackWidth}
             cornerRadius={9999}
             dispersion={1.3}
-            enabled={lensActive && canSlide}
+            enabled={lensActive}
             halfHeight={lensHalfHeight}
             halfWidth={lensHalfWidth}
             lensProgress={lensProgress}
