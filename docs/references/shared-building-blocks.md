@@ -6,7 +6,8 @@ A second implementation needs a reason stated in its PR. When a capability gains
 moves, update this index in the same change.
 
 [Code Organization](./code-organization.md) decides where new code lives; this page answers whether
-it already exists.
+it already exists. For a user action that crosses layers, start with
+[Request Routing](./architecture-overview.md#request-routing).
 
 ## Backend And Shared
 
@@ -18,9 +19,10 @@ it already exists.
 | Numeric release version parsing and comparison | `src/shared/utils/releaseVersion.ts` (`parseReleaseVersion`, `compareReleaseVersions`, `tryParseReleaseVersion`), re-exported by `src/backend/services/appUpdate/releaseVersion.ts` |
 | Egress region for provider discovery, recommendations and distribution | `RegionService` in `src/backend/services/region`; Config Service `POST /v1/resolve` lookup independent of data-collection consent, session-pinned once detected (with backoff retries after cold-start failures), and explicit unknown-region result |
 | Provider discovery and catalog edition | `getProviderCatalogEdition` in `src/backend/services/providers/providerCatalogEdition.ts`; all distributions prefer detected egress region, then device region, retaining the domestic default only when both are unavailable. Recommended presets are catalog entries and are imported on demand. |
-| Non-streaming HTTP requests | `createHttpClient` in `src/backend/services/http`, the only transport; its README lists the streaming exceptions |
+| Non-streaming HTTP requests | [`createHttpClient`](../../src/backend/services/http/README.md) from `@/backend/services/http`. See [native response owners](../../src/backend/services/http/README.md#native-response-owners) for exceptions. |
 | Remote file downloads | `downloadFile` in `src/backend/services/download`; bounded native transfer, progress and cancellation; mandatory SHA-256 for APK/models and explicit caller validation for private archives |
-| Fetch-shaped adapter for a protocol SDK | `createFetchBridge` in `src/backend/services/http` |
+| Fetch-shaped adapter for a protocol SDK | [`createFetchBridge`](../../src/backend/services/http/createFetchBridge.ts) from `@/backend/services/http` for bounded GET/POST text responses |
+| Single-call text, chat checks, model discovery and image generation | [AI entry points](../../src/backend/ai/README.md) and [shared Provider connection facts](./ai/provider-serving-boundaries.md) |
 | Remote web-search provider protocols and metadata | `@cherrystudio/web-search`; mobile transport and policy adapters in `src/backend/services/webSearch` |
 | Identifying outbound headers | `defaultAppHeaders` in `src/backend/utils/defaultAppHeaders.ts` |
 | Combining abort signals | `linkAbortSignals` in `src/backend/utils/linkAbortSignals.ts` |

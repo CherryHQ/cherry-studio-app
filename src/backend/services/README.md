@@ -50,8 +50,10 @@ suffix.
   `DesktopConnectionRuntime` implements the shared workflow contract directly, serializes
   credential operations, and cancels/drains requests before its host's database closes.
   Bootstrap injects a persistence service bound to that same database; list/detail reads remain
-  in Data API. Its private Expo transport rejects redirects and keeps the deadline active through
-  response-body consumption.
+  in Data API. Pairing uses a temporary [DesktopSession](./desktopConnections/DesktopSession.ts).
+  After pairing, [DesktopConnectionManager](./desktopConnections/DesktopConnectionManager.ts)
+  shares the desktop connection across configuration sync and remote conversations.
+  See [Remote Access](../../../docs/references/remote-access/README.md).
 - `ssh` owns native SSH command admission, host identity trust, device-only credentials, temporary
   conversation target selection and cleanup. Profile reads remain in Data API. See
   [SSH connections](../../../docs/references/ssh.md) for boundaries and limits.
@@ -67,7 +69,7 @@ suffix.
   message channel the Agent's Code Mode drives.
 - `src/backend/ai` remains reserved for the Pi Agent Host, non-conversation AI SDK generation,
   provider adaptation, and MCP connection behavior.
-- `http` owns non-streaming HTTP(S) request/response infrastructure for external services. It
+- [`http`](./http/README.md) owns non-streaming HTTP(S) request/response infrastructure for external services. It
   exposes an app-owned `HttpClient` contract over one shared Axios transport. Each client carries
   an immutable route whose base URL, defaults, and interceptors are selected only for that client's
   requests. The module does not own device discovery, authentication protocols, retries, response
