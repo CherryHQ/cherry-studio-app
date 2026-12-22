@@ -14,13 +14,12 @@
 
 ## Plugins
 
-Built-in integrations live across split navigation destinations for what Agents can reach: App
-Connections (`/plugins`), MCP (`/mcp`, which lists user-added servers, each opening its editor at
-`/mcp/[serverId]`, and ends with a **Custom** entry that creates one), and built-in tools
-(`/tools`). Web search and URL fetch are built-in tools with their own pages under `/tools/*`, laid
-out like a plugin's page. Grouping changes no availability rule. App Connections manages plugin
-connected accounts and authorization. Connecting a plugin makes its permitted tools available to
-every Agent without further configuration. To explicitly
+The chat drawer's **Plugins** page (`/plugins`) groups App Connections, MCP (which lists user-added
+servers, each opening its editor at `/plugins/mcp/[serverId]`, and ends with a **Custom** entry that
+creates one), and SSH connections (`/plugins/ssh/*`). Built-in tools remain at `/tools`, with web
+search and URL fetch under `/tools/*`, laid out like a plugin's page. Grouping changes no
+availability rule. App Connections manages plugin connected accounts and authorization. Connecting a
+plugin makes its permitted tools available to every Agent without further configuration. To explicitly
 request a plugin for one message, choose **+ > Plugins** in the composer. The add menu closes before
 a compact plugin list appears above the input, keeping the keyboard and draft available. The list
 has no title, search field, or

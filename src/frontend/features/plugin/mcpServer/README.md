@@ -1,9 +1,9 @@
 # MCP Server
 
-This page branch owns `/mcp` (`McpServerListScreen`) and `/mcp/[serverId]` (`McpServerScreen`),
-which creates a user-added MCP server (`new`) or edits an existing one. The Custom row creates, and
-each server row edits. A created server returns to `/mcp`. External OAuth callbacks land on
-`/plugins/mcp/oauth-callback` and redirect to `/mcp`.
+This page branch owns `/plugins/mcp/[serverId]`, which creates a user-added MCP server (`new`) or
+edits an existing one. The Plugins page's MCP group is its entry: the Custom row creates, and each
+server row edits. A created server returns to that list. External OAuth callbacks land on
+`/plugins/mcp/oauth-callback` and redirect to `/plugins`.
 
 ## Organization
 

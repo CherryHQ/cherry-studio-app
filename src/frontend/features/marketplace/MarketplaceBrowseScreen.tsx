@@ -29,28 +29,26 @@ import {
 } from './templates/templateCategories';
 import { useTemplateEntries } from './templates/useTemplateEntries';
 
-/** Full list for a Skill discovery source. */
-export function SkillSourceBrowseScreen() {
+/** Everything in one section of the Marketplace: a Skill source's results or an Agent category. */
+export function MarketplaceBrowseScreen() {
   const params = useLocalSearchParams<{
     id?: string | string[];
+    kind?: string | string[];
     query?: string | string[];
   }>();
   const id = getSingleRouteParam(params.id) ?? '';
+  const kind = getSingleRouteParam(params.kind);
   const initialQuery = getSingleRouteParam(params.query) ?? '';
-  const source: SkillDiscoverySource = id === 'skills-sh' ? 'skills-sh' : 'cherryin';
-  return (
-    <SkillSourceList
-      initialQuery={initialQuery}
-      key={`${source}:${initialQuery}`}
-      source={source}
-    />
-  );
-}
-
-/** Full list for an Agent template category. */
-export function AgentTemplateBrowseScreen() {
-  const params = useLocalSearchParams<{ id?: string | string[] }>();
-  const id = getSingleRouteParam(params.id) ?? '';
+  if (kind === 'skills' || (!kind && !Object.hasOwn(TEMPLATE_COLLECTION_TITLE_KEYS, id))) {
+    const source: SkillDiscoverySource = id === 'skills-sh' ? 'skills-sh' : 'cherryin';
+    return (
+      <SkillSourceList
+        initialQuery={initialQuery}
+        key={`${source}:${initialQuery}`}
+        source={source}
+      />
+    );
+  }
   const category: TemplateCollectionId = Object.hasOwn(TEMPLATE_COLLECTION_TITLE_KEYS, id)
     ? (id as TemplateCollectionId)
     : 'other';

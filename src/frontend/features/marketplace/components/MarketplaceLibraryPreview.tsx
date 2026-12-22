@@ -1,8 +1,12 @@
 import ToolCaseIcon from '@cherrystudio/app-icons/icons/tool-case';
-import { Catalog, ContentState, EmptyIllustration } from '@cherrystudio/ui/components';
+import { ContentState, Catalog, EmptyIllustration } from '@cherrystudio/ui/components';
+import { avatarMetrics } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { AgentAvatar } from '@/frontend/components/Avatar';
+import { useAgentsApi } from '@/frontend/hooks/agent';
 import { useSkillsApi } from '@/frontend/hooks/skill';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
@@ -18,7 +22,12 @@ export function MarketplaceSkillLibraryPreview() {
   const library = useSkillsApi({ scope: 'library', limit: PREVIEW_SIZE });
 
   return (
-    <Catalog.Library
+    <LibraryPreview
+      copy={{
+        empty: t('skills.installedEmpty'),
+        failed: t('skills.loadFailed'),
+        loading: t('skills.loading'),
+      }}
       items={library.skills.slice(0, PREVIEW_SIZE).map((skill) => (
         <Catalog.LibraryItem
           key={skill.id}
@@ -40,24 +49,89 @@ export function MarketplaceSkillLibraryPreview() {
           },
         })
       }
+      state={library}
+      testID="marketplace-my-skills"
+      title={t('skills.library')}
+    />
+  );
+}
+
+export function MarketplaceAgentLibraryPreview() {
+  const { t } = useTranslation();
+  const router = useRouter();
+  const library = useAgentsApi();
+
+  return (
+    <LibraryPreview
+      copy={{
+        empty: t('agent.list.emptyTitle'),
+        failed: t('agent.list.loadFailed'),
+        loading: t('agent.list.loading'),
+      }}
+      items={library.agents.slice(0, PREVIEW_SIZE).map((agent) => (
+        <Catalog.LibraryItem
+          key={agent.id}
+          name={agent.name}
+          onPress={() =>
+            router.push({ pathname: '/agents/[agentId]/edit', params: { agentId: agent.id } })
+          }
+          testID={`marketplace-owned-agent-${agent.id}`}
+        >
+          <AgentAvatar
+            avatar={agent.avatar}
+            name={agent.name}
+            size={avatarMetrics.featured}
+            uri={agent.avatarUri}
+          />
+        </Catalog.LibraryItem>
+      ))}
+      onOpen={() => router.push({ pathname: '/agents', params: { tab: 'local' } })}
+      state={library}
+      testID="marketplace-my-agents"
+      title={t('marketplace.myAgents')}
+    />
+  );
+}
+
+function LibraryPreview({
+  copy,
+  items,
+  onOpen,
+  state,
+  testID,
+  title,
+}: {
+  copy: { empty: string; failed: string; loading: string };
+  items: readonly ReactElement[];
+  onOpen(): void;
+  state: { error: unknown; isLoading: boolean; refetch(): unknown };
+  testID: string;
+  title: string;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <Catalog.Library
+      items={items}
+      onOpen={onOpen}
       state={
-        library.isLoading ? (
-          <ContentState.Loading layout="row" title={t('skills.loading')} />
-        ) : library.error ? (
+        state.isLoading ? (
+          <ContentState.Loading layout="row" title={copy.loading} />
+        ) : state.error ? (
           <ContentState.Error
             layout="leading"
-            primaryAction={{ children: t('common.retry'), onPress: () => void library.refetch() }}
-            title={t('skills.loadFailed')}
+            primaryAction={{ children: t('common.retry'), onPress: () => void state.refetch() }}
+            title={copy.failed}
           />
         ) : (
           <ContentState.Empty
             icon={<EmptyIllustration scene="collection" size="panel" />}
-            title={t('skills.installedEmpty')}
+            title={copy.empty}
           />
         )
       }
-      testID="marketplace-my-skills"
-      title={t('skills.library')}
+      testID={testID}
+      title={title}
     />
   );
 }

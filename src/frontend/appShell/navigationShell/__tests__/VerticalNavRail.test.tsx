@@ -225,7 +225,7 @@ describe('VerticalNavRail', () => {
   it('shows monochrome live drop preview and status pill when dragging over the vertical capsule', () => {
     mockShellState.dragState = {
       draggingOut: false,
-      id: 'skills',
+      id: 'marketplace',
       insertIndex: 0,
       overDock: true,
       source: 'more',
@@ -237,13 +237,13 @@ describe('VerticalNavRail', () => {
 
     expect(renderedRailOrder(renderer!)).toEqual([
       'vertical-rail-tab-chat',
-      'vertical-rail-preview-skills',
+      'vertical-rail-preview-marketplace',
       'vertical-rail-tab-agents',
       'vertical-rail-tab-more',
     ]);
     expect(renderer!.root.findByProps({ testID: 'vertical-rail-status-pill' })).toBeTruthy();
 
-    const preview = renderer!.root.findByProps({ testID: 'vertical-rail-preview-skills' });
+    const preview = renderer!.root.findByProps({ testID: 'vertical-rail-preview-marketplace' });
     const previewMotion = preview.props.entering({});
     expect(previewMotion.initialValues).toEqual({
       opacity: 0,

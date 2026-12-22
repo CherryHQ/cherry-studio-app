@@ -706,13 +706,17 @@ describe('writeInTx and optimistic set concurrency', () => {
     const db = createFakeDbService([
       {
         key: 'ui.navigation.pinned_tabs',
-        value: ['__proto__', 'marketplace', 'files', 'mcp', 'agents'],
+        value: ['__proto__', 'skills', 'files', 'mcp', 'agents'],
       },
     ]);
     const service = new PreferenceService(db);
     await service._doInit();
 
-    expect(service.readCached('ui.navigation.pinned_tabs')).toEqual(['skills', 'files', 'agents']);
+    expect(service.readCached('ui.navigation.pinned_tabs')).toEqual([
+      'marketplace',
+      'files',
+      'agents',
+    ]);
     expect(db.writeCount).toBe(0);
 
     const nonArrayDb = createFakeDbService([{ key: 'ui.navigation.pinned_tabs', value: 123 }]);

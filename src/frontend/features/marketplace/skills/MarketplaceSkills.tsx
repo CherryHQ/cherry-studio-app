@@ -1,6 +1,6 @@
 import { ContentState, Catalog, EmptyIllustration } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
-import type { ReactNode } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ScrollViewProps } from 'react-native';
 
@@ -28,11 +28,13 @@ export function MarketplaceSkills({
   browseHeader,
   contentInsetAdjustmentBehavior = 'never',
   query,
+  topHeader,
 }: {
   alwaysBounceVertical?: boolean;
   browseHeader: ReactNode;
   contentInsetAdjustmentBehavior?: ScrollViewProps['contentInsetAdjustmentBehavior'];
   query: string;
+  topHeader?: ReactElement | null;
 }) {
   const router = useRouter();
   const dockClearance = useRootNavigationDockClearance();
@@ -51,6 +53,7 @@ export function MarketplaceSkills({
         contentInsetAdjustmentBehavior={contentInsetAdjustmentBehavior}
         empty={<SkillDiscoveryState discovery={discoveries.cherryin} isSettling={isSettling} />}
         entries={isSettling ? [] : discoveries.cherryin.entries}
+        header={topHeader}
         testID="marketplace-skills"
       />
     );
@@ -60,7 +63,12 @@ export function MarketplaceSkills({
       alwaysBounceVertical={alwaysBounceVertical}
       bottomClearance={dockClearance}
       contentInsetAdjustmentBehavior={contentInsetAdjustmentBehavior}
-      header={browseHeader}
+      header={
+        <>
+          {topHeader}
+          {browseHeader}
+        </>
+      }
       testID="marketplace-skills"
     >
       {(Object.keys(SKILL_SOURCE_TITLES) as SkillDiscoverySource[]).map((source) => (
@@ -72,7 +80,7 @@ export function MarketplaceSkills({
           onOpen={() =>
             router.push({
               pathname: '/skills/browse',
-              params: { id: source, query: search },
+              params: { kind: 'skills', id: source, query: search },
             })
           }
           state={<SkillDiscoveryState discovery={discoveries[source]} isSettling={isSettling} />}
