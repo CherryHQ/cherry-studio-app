@@ -11,6 +11,7 @@ import {
   type MiniAppPermissionLeaf,
   type MiniAppPermissionToken,
   type MiniAppPermissionWildcard,
+  type MiniAppRecord,
 } from './types';
 
 const REVERSE_DNS_ID_PATTERN = /^[a-z0-9][a-z0-9-]*(?:\.[a-z0-9][a-z0-9-]*)+$/;
@@ -412,10 +413,14 @@ export function parseMiniAppManifest(raw: unknown): ParsedMiniAppManifest {
           `manifest.network contains an invalid hostname: ${String(host)}`,
         );
       }
-      if (!unique.has(host)) {
-        unique.add(host);
-        networkHosts.push(host);
+      if (unique.has(host)) {
+        throw new MiniAppError(
+          'InvalidArgument',
+          `manifest.network contains duplicate hostname: ${host}`,
+        );
       }
+      unique.add(host);
+      networkHosts.push(host);
     }
     if (networkHosts.length > MINI_APP_LIMITS.maxNetworkHosts) {
       throw new MiniAppError(
@@ -423,6 +428,21 @@ export function parseMiniAppManifest(raw: unknown): ParsedMiniAppManifest {
         `manifest.network exceeds ${MINI_APP_LIMITS.maxNetworkHosts} hosts.`,
       );
     }
+  }
+
+  const hasNetworkFetch =
+    requiredSet.has('network.fetch') || optionalLeaves.includes('network.fetch');
+  if (networkHosts.length > 0 && !hasNetworkFetch) {
+    throw new MiniAppError(
+      'InvalidArgument',
+      'manifest.network requires network.fetch permission.',
+    );
+  }
+  if (hasNetworkFetch && networkHosts.length === 0) {
+    throw new MiniAppError(
+      'InvalidArgument',
+      'network.fetch permission requires at least one hostname in manifest.network.',
+    );
   }
 
   let update: MiniAppManifest['update'];
@@ -459,6 +479,43 @@ export function parseMiniAppManifest(raw: unknown): ParsedMiniAppManifest {
     optionalPermissions: optionalLeaves,
     networkHosts,
   };
+}
+
+export function evaluateMiniAppUpdateEligibility(input: {
+  installed: MiniAppRecord | null;
+  incomingVersion: string;
+  incomingRequiredPermissions: readonly MiniAppPermissionLeaf[];
+  incomingNetworkHosts: readonly string[];
+  incomingFileEntryId?: string;
+}): {
+  isAlreadyApplied: boolean;
+  canOneTapUpdate: boolean;
+  disposition: MiniAppInstallDisposition;
+} {
+  const {
+    installed,
+    incomingVersion,
+    incomingRequiredPermissions,
+    incomingNetworkHosts,
+    incomingFileEntryId,
+  } = input;
+  const isAlreadyApplied = Boolean(
+    installed &&
+    incomingFileEntryId &&
+    installed.source.kind === 'agent' &&
+    installed.source.fileEntryId === incomingFileEntryId,
+  );
+  const disposition: MiniAppInstallDisposition = installed
+    ? resolveInstallDisposition(installed.manifest.version, incomingVersion)
+    : 'install';
+  const canOneTapUpdate = Boolean(
+    installed &&
+    !isAlreadyApplied &&
+    disposition !== 'downgrade' &&
+    incomingRequiredPermissions.every((perm) => installed.grantedPermissions.includes(perm)) &&
+    incomingNetworkHosts.every((host) => installed.networkHosts.includes(host)),
+  );
+  return { isAlreadyApplied, canOneTapUpdate, disposition };
 }
 
 export function parseMiniAppDistributionManifest(

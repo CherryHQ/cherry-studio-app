@@ -7,12 +7,14 @@ export {
   encodeBytesToBase64,
   extractHtmlTitle,
   mediaTypeForMiniAppAsset,
+  resolveRelativePackagePath,
   wrapSingleHtmlAsMiniApp,
 } from './htmlAssembler';
 export type { AssembleMiniAppHtmlInput } from './htmlAssembler';
 export {
   MiniAppError,
   compareSemver,
+  evaluateMiniAppUpdateEligibility,
   expandPermissions,
   isMiniAppError,
   isPermissionToken,

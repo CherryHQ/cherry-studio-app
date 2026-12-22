@@ -4,6 +4,7 @@ export {
   expoMiniAppFileSystem,
   expoMiniAppStorageRoots,
   FileMiniAppStore,
+  getDefaultMiniAppStore,
   type MiniAppFileSystem,
   type MiniAppStorageRoots,
 } from './FileMiniAppStore';
@@ -29,5 +30,6 @@ export {
 export {
   MiniAppHostCapabilityRunner,
   redactMiniAppSecrets,
+  sanitizeMiniAppHostValue,
   type MiniAppHostCapabilityExecutor,
 } from './miniAppHostCapabilities';

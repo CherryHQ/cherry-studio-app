@@ -67,8 +67,8 @@ Every method returns a Promise (except `cherry.on`, which returns an unsubscribe
 
 - `cherry.app.getInfo()` -> `{ appId, version, hostVersion, locale }`
 - `cherry.app.getPermissions()` -> `Record<string, boolean>`
-- `cherry.ai.getCapabilities({ model?: 'default' | 'quick' })` -> `{ available: false } | { available: true, reasoning, contextWindow }`
-- `cherry.ai.chat({ messages: [{ role, content }], reasoning?, model?: 'default' | 'quick' }, { onChunk, callId? })` -> streams `{ delta?, reasoningDelta? }` to `onChunk`, resolves `{ ok: true }`. Never ask the user for API keys or model IDs — Cherry routes slots securely.
+- `cherry.ai.getCapabilities({ model?: 'default' | 'quick' })` -> `{ available: false } | { available: true, reasoning, contextWindow }` (`contextWindow` is `number | null`)
+- `cherry.ai.chat({ messages: [{ role, content }], reasoning?: 'on' | 'off', model?: 'default' | 'quick' }, { onChunk: (text) => ..., onReasoningChunk?: (text) => ..., callId? })` -> streams plain text deltas to `onChunk` (Desktop-compatible) and optional reasoning deltas to `onReasoningChunk`, resolves `{ ok: true }`. Never ask the user for API keys or model IDs — Cherry routes slots securely.
 - `cherry.ai.cancel(callId)` -> cancels an active AI stream.
 - `cherry.storage`: `get(key)` -> `{ value }`, `set(key, value)`, `delete(key)`, `keys()` -> `{ keys }`, `usage()`.
 - `cherry.file`: `save(name, base64)`, `load(name)` -> `{ data }`, `list()` -> `{ names }`, `delete(name)`, `usage()`, `export(name, { suggestedName? })`.
@@ -81,7 +81,7 @@ Every method returns a Promise (except `cherry.on`, which returns an unsubscribe
 
 On Cherry Mobile, MiniApps can also call existing app capabilities safely without ever seeing API keys, OAuth tokens, or raw provider credentials (Desktop simply lacks `window.cherry.host`, so feature-detect `window.cherry.host` when cross-platform compatibility matters):
 
-- `cherry.host.getCapabilities()` -> lists available built-in tools (`calendar_*`, `reminder_*` on iOS, `health_*` on iOS, `location_get_current`, `web_search`, `web_fetch`, `translate`, `generate_image`, read-only `library_search_files` / `library_list_folders` / `library_read_file`) with their JSON schemas.
+- `cherry.host.getCapabilities()` -> lists available built-in tools (`web_search`, `web_fetch`, `translate`, `generate_image`) with their JSON schemas. Device capabilities and file-library access are intentionally not exposed to MiniApps.
 - `cherry.host.invoke(capabilityId, args)` -> executes an allowed built-in tool.
 - Shorthands: `cherry.host.webSearch(args)`, `cherry.host.webFetch(args)`, `cherry.host.translate({ text, language? })`, `cherry.host.generateImage(args)`.
 - `cherry.host.listMcpTools()` -> lists enabled MCP servers and built-in plugins (Feishu, Notion, GitHub, Amap, DingTalk, WeCom, etc.) with credential fields stripped.
@@ -99,4 +99,4 @@ On Cherry Mobile, MiniApps can also call existing app capabilities safely withou
 
 When updating an installed MiniApp, call `mini_app_read` first (with `appId`, or omit `appId` to list installed apps) to inspect its current files, `manifest.id`, and `storageKeys`. Keep the same `manifest.id`, bump `version`, and preserve existing `cherry.storage` key schemas so user data survives upgrades.
 
-Once the files are ready, call `mini_app_pack` with the complete `files` array (`manifest.json`, `index.html`, `./icon.svg`, and any local `./` assets). For small MiniApps, pass inline `{ path, content }` entries directly. For large multi-file MiniApps (such as 3D games), author/edit files via `write_file` / `edit_file` and pass `{ path, file_entry_id }` references to `mini_app_pack` so large source files are packed instantly without re-emitting them inline. The tool validates the manifest and static SVG icon, auto-overwrites the latest `.miniapp` archive for that app in the file library, and renders an install / one-tap update card directly in chat.
+Once the files are ready, call `mini_app_pack` with the `files` array (`manifest.json`, `index.html`, `./icon.svg`, and any local `./` assets). When updating an installed MiniApp, prefer passing `base_app_id` (plus only the changed `files` and optional `remove_paths`) so untouched binary/text assets are preserved automatically. For small MiniApps, pass inline `{ path, content }` entries directly. For large multi-file MiniApps (such as 3D games), author/edit files via `write_file` / `edit_file` and pass `{ path, file_entry_id }` references to `mini_app_pack` so large source files are packed instantly without re-emitting them inline. The tool validates the manifest and static SVG icon, publishes a new version of the logical `.miniapp` file for the same `manifest.id` (the library lists only the latest version while keeping history for earlier chat references), and renders an install / one-tap update card directly in chat.

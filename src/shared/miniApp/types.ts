@@ -111,6 +111,7 @@ export type MiniAppRecord = {
   packageSizeBytes: number;
   installedAt: number;
   updatedAt: number;
+  packageUpdatedAt?: number;
   lastOpenedAt: number | null;
 };
 
@@ -150,7 +151,7 @@ export type MiniAppAiChatMessage = {
 
 export type MiniAppAiChatRequest = {
   messages: readonly MiniAppAiChatMessage[];
-  reasoning?: boolean;
+  reasoning?: 'on' | 'off' | boolean;
   model?: MiniAppModelSlot;
 };
 
@@ -161,7 +162,7 @@ export type MiniAppAiChatChunk = {
 
 export type MiniAppAiCapabilities =
   | { available: false }
-  | { available: true; reasoning: boolean; contextWindow: number };
+  | { available: true; reasoning: boolean; contextWindow: number | null };
 
 export type MiniAppNetworkFetchRequest = {
   url: string;
@@ -176,7 +177,7 @@ export type MiniAppNetworkFetchResponse = {
   body: string;
 };
 
-export type MiniAppHostCapabilityCategory = 'device' | 'web' | 'ai' | 'library';
+export type MiniAppHostCapabilityCategory = 'web' | 'ai';
 
 export type MiniAppHostCapabilitySummary = {
   id: string;

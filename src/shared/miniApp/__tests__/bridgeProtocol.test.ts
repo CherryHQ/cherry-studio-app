@@ -20,4 +20,12 @@ describe('miniApp bridgeProtocol', () => {
     expect(script).not.toContain('</script>');
     expect(script).toContain('\\u003c/script>');
   });
+
+  it('delivers plain text strings to onChunk and reasoning deltas to onReasoningChunk', () => {
+    const script = buildMiniAppBridgeScript({ generation: 1, colorScheme: 'light' });
+    expect(script).toContain('aiReasoningHandlers');
+    expect(script).toContain('options.onReasoningChunk');
+    expect(script).toContain('handler(textDelta)');
+    expect(script).toContain('reasoningHandler(reasoningDelta)');
+  });
 });

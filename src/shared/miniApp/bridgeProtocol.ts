@@ -35,6 +35,7 @@ export function buildMiniAppBridgeScript(options: MiniAppBridgeInitOptions): str
   var callSeq = 0;
   var pending = new Map();
   var aiChunkHandlers = new Map();
+  var aiReasoningHandlers = new Map();
   var eventListeners = new Map();
 
   function post(payload) {
@@ -73,11 +74,27 @@ export function buildMiniAppBridgeScript(options: MiniAppBridgeInitOptions): str
       return;
     }
     if (msg.type === 'cherry:chunk') {
-      var handler = aiChunkHandlers.get(msg.callId);
-      if (typeof handler === 'function') {
-        try {
-          handler(msg.chunk);
-        } catch (_err) {}
+      var textDelta = typeof msg.chunk === 'string'
+        ? msg.chunk
+        : (msg.chunk && typeof msg.chunk.delta === 'string' ? msg.chunk.delta : '');
+      var reasoningDelta = msg.chunk && typeof msg.chunk === 'object' && typeof msg.chunk.reasoningDelta === 'string'
+        ? msg.chunk.reasoningDelta
+        : '';
+      if (textDelta) {
+        var handler = aiChunkHandlers.get(msg.callId);
+        if (typeof handler === 'function') {
+          try {
+            handler(textDelta);
+          } catch (_err) {}
+        }
+      }
+      if (reasoningDelta) {
+        var reasoningHandler = aiReasoningHandlers.get(msg.callId);
+        if (typeof reasoningHandler === 'function') {
+          try {
+            reasoningHandler(reasoningDelta);
+          } catch (_err) {}
+        }
       }
       return;
     }
@@ -133,12 +150,17 @@ export function buildMiniAppBridgeScript(options: MiniAppBridgeInitOptions): str
         if (typeof options.onChunk === 'function') {
           aiChunkHandlers.set(callId, options.onChunk);
         }
+        if (typeof options.onReasoningChunk === 'function') {
+          aiReasoningHandlers.set(callId, options.onReasoningChunk);
+        }
         return invoke('ai.chat', { request: request, callId: callId }).finally(function () {
           aiChunkHandlers.delete(callId);
+          aiReasoningHandlers.delete(callId);
         });
       },
       cancel: function (callId) {
         aiChunkHandlers.delete(callId);
+        aiReasoningHandlers.delete(callId);
         return invoke('ai.cancel', { callId: callId });
       },
       getCapabilities: function (options) {

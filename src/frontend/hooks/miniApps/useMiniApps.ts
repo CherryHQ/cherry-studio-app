@@ -1,7 +1,18 @@
 import { useQuery as useTanStackQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { queryKeys, useBackendModule } from '@/frontend/data';
+
+export function useMarkMiniAppOpened(appId: string | undefined): void {
+  const miniApps = useBackendModule('miniApps');
+  const markedIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!appId || markedIdRef.current === appId) return;
+    markedIdRef.current = appId;
+    void miniApps.markOpened(appId);
+  }, [appId, miniApps]);
+}
 
 export function useMiniAppsSubscription(): void {
   const miniApps = useBackendModule('miniApps');

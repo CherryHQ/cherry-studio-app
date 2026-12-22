@@ -35,6 +35,14 @@ function createMemoryFs(): MiniAppFileSystem {
         dirs.add(acc);
       }
     },
+    move: (from, to) => {
+      const src = key(from);
+      const dst = key(to);
+      if (files.has(src)) {
+        files.set(dst, files.get(src)!);
+        files.delete(src);
+      }
+    },
     remove: (path) => {
       const target = key(path);
       files.delete(target);
@@ -94,10 +102,12 @@ describe('MiniAppCapabilityDispatcher & MiniAppAiRunner', () => {
     const receivedChunks: unknown[] = [];
     const seenSources: unknown[] = [];
 
+    const seenEfforts: string[] = [];
     const aiRunner = new MiniAppAiRunner({
       ai: {
         async generateText(req, opts) {
           seenSources.push(opts.source);
+          seenEfforts.push(req.options.reasoningEffort);
           expect(req.messages).toEqual([{ role: 'user', content: 'Hello' }]);
           opts.onChunk?.({ reasoningDelta: 'thinking...' });
           opts.onChunk?.({ delta: 'Hi there!' });
@@ -113,7 +123,7 @@ describe('MiniAppCapabilityDispatcher & MiniAppAiRunner', () => {
           ({
             id: 'openai::gpt-4o',
             capabilities: [MODEL_CAPABILITY.REASONING],
-            contextWindow: 128_000,
+            contextWindow: undefined,
           }) as never,
       },
       preference: {
@@ -136,7 +146,7 @@ describe('MiniAppCapabilityDispatcher & MiniAppAiRunner', () => {
 
     const record = makeRecord();
     const caps = await dispatcher.invoke(record, 'ai.getCapabilities', {}, host);
-    expect(caps).toEqual({ available: true, reasoning: true, contextWindow: 128_000 });
+    expect(caps).toEqual({ available: true, reasoning: true, contextWindow: null });
     expect(JSON.stringify(caps)).not.toContain('gpt-4o');
     expect(JSON.stringify(caps)).not.toContain('openai');
 
@@ -145,15 +155,54 @@ describe('MiniAppCapabilityDispatcher & MiniAppAiRunner', () => {
       'ai.chat',
       {
         callId: 'c1',
-        request: { messages: [{ role: 'user', content: 'Hello' }], reasoning: true },
+        request: { messages: [{ role: 'user', content: 'Hello' }], reasoning: 'on' },
       },
       host,
     );
     expect(chatRes).toEqual({ ok: true });
+    expect(seenEfforts).toEqual(['auto']);
     expect(receivedChunks).toEqual([{ reasoningDelta: 'thinking...' }, { delta: 'Hi there!' }]);
     expect(seenSources).toEqual([
       { type: 'mini-app', id: 'com.example.council', name: 'Council', icon: null },
     ]);
+
+    await dispatcher.invoke(
+      record,
+      'ai.chat',
+      {
+        callId: 'c2',
+        request: { messages: [{ role: 'user', content: 'Hello' }], reasoning: 'off' },
+      },
+      host,
+    );
+    expect(seenEfforts).toEqual(['auto', 'none']);
+  });
+
+  it('aborts ai.chat during async model resolution when caller signal aborts', async () => {
+    const controller = new AbortController();
+    const generateText = jest.fn();
+    const aiRunner = new MiniAppAiRunner({
+      ai: { generateText },
+      cloud: { getState: () => ({ phase: 'idle' }) as never, refresh: jest.fn() },
+      models: {
+        getById: async () => {
+          controller.abort();
+          return { id: 'openai::gpt-4o', capabilities: [] } as never;
+        },
+      },
+      preference: { get: async () => 'openai::gpt-4o' },
+      locale: () => 'en-US',
+    });
+
+    await expect(
+      aiRunner.chat({
+        app: makeRecord(),
+        callId: 'abort-during-resolve',
+        request: { messages: [{ role: 'user', content: 'hi' }] },
+        signal: controller.signal,
+      }),
+    ).rejects.toMatchObject({ code: 'Cancelled' });
+    expect(generateText).not.toHaveBeenCalled();
   });
 
   it('rejects ungranted permissions, undeclared network hosts, forbidden headers, and background clipboard', async () => {

@@ -4,7 +4,7 @@ jest.mock('expo-file-system', () => {
   const store = new Map<string, Uint8Array>();
   class MockDirectory {
     uri: string;
-    constructor(...parts: Array<string | { uri: string }>) {
+    constructor(...parts: (string | { uri: string })[]) {
       this.uri = parts.map((p) => (typeof p === 'string' ? p : p.uri)).join('/');
     }
     get exists() {
@@ -14,7 +14,7 @@ jest.mock('expo-file-system', () => {
   }
   class MockFile {
     uri: string;
-    constructor(...parts: Array<string | { uri: string }>) {
+    constructor(...parts: (string | { uri: string })[]) {
       this.uri = parts.map((p) => (typeof p === 'string' ? p : p.uri)).join('/');
     }
     get exists() {
@@ -123,7 +123,7 @@ describe('mini_app_pack tool', () => {
     });
   });
 
-  it('auto-wires icon.svg, recomputes stale hashes, overwrites previous version, and prunes superseded entries', async () => {
+  it('auto-wires icon.svg, recomputes stale hashes, and publishes a new version without deleting history', async () => {
     const oldEntryId = '22222222-2222-4222-8222-222222222222';
     const newEntryId = '33333333-3333-4333-8333-333333333333';
     const legacyEntryId = '44444444-4444-4444-8444-444444444444';
@@ -143,7 +143,6 @@ describe('mini_app_pack tool', () => {
     const getFolderIdForEntry = jest.fn(async (id: string) =>
       id === legacyEntryId ? null : 'other-folder',
     );
-    const del = jest.fn(async () => {});
     const miniAppStore = {
       getRecord: jest.fn(async () => ({
         source: { kind: 'agent', fileEntryId: legacyEntryId },
@@ -151,7 +150,7 @@ describe('mini_app_pack tool', () => {
     };
 
     const tool = createMiniAppPackTool(
-      { createFileEntry, findActiveByName, getFolderIdForEntry, delete: del } as never,
+      { createFileEntry, findActiveByName, getFolderIdForEntry } as never,
       null,
       miniAppStore as never,
     );
@@ -185,14 +184,12 @@ describe('mini_app_pack tool', () => {
 
     expect(createFileEntry).toHaveBeenCalledWith(
       expect.objectContaining({
-        baseFileEntryId: oldEntryId,
+        baseFileEntryId: legacyEntryId,
         name: 'habits.miniapp',
         aiOperation: 'edit',
       }),
       expect.any(AbortSignal),
     );
-    expect(del).toHaveBeenCalledWith(oldEntryId);
-    expect(del).toHaveBeenCalledWith(legacyEntryId);
     expect(result.value).toMatchObject({
       status: 'packed',
       replaced: true,
@@ -200,6 +197,55 @@ describe('mini_app_pack tool', () => {
       iconDataUrl: expect.stringContaining('data:image/svg+xml;base64,'),
     });
     expect(result.artifacts[0]?.kind).toBe('derived');
+  });
+
+  it('supports base_app_id incremental packing while preserving untouched assets and removing requested paths', async () => {
+    const enc = new TextEncoder();
+    const createFileEntry = jest.fn(async (input) => ({
+      id: '99999999-9999-4999-8999-999999999999',
+      filename: input.name,
+      mediaType: input.mediaType,
+      size: 2048,
+      provenance: input.provenance,
+      createdAt: 2,
+      updatedAt: 2,
+    }));
+    const existingFiles = new Map<string, Uint8Array>([
+      [
+        'manifest.json',
+        enc.encode(
+          JSON.stringify({
+            id: 'local.cherry.inc',
+            name: 'Inc',
+            description: 'Incremental test',
+            version: '1.0.0',
+            entry: 'index.html',
+          }),
+        ),
+      ],
+      ['index.html', enc.encode('<html><body>v1</body></html>')],
+      ['asset.bin', new Uint8Array([1, 2, 3, 4])],
+      ['old.css', enc.encode('body{color:red}')],
+    ]);
+    const tool = createMiniAppPackTool({ createFileEntry } as never, null, {
+      getRecord: jest.fn(async () => null),
+      readAllPackageFiles: jest.fn(async () => existingFiles),
+    });
+
+    const result = await tool.execute({
+      toolCallId: 'call-inc',
+      turnId: 'turn-inc',
+      signal: new AbortController().signal,
+      input: {
+        base_app_id: 'local.cherry.inc',
+        remove_paths: ['old.css'],
+        files: [{ path: 'index.html', content: '<html><body>v2</body></html>' }],
+      },
+    });
+    expect(result.value).toMatchObject({
+      status: 'packed',
+      fileCount: 3, // manifest.json + index.html + asset.bin (old.css removed)
+    });
   });
 
   it('refreshes stale icon sha256 when editing an existing icon', async () => {

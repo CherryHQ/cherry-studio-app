@@ -26,7 +26,7 @@ import {
 } from '@/frontend/components/MiniApp';
 import { useBackendModule } from '@/frontend/data';
 import { useMiniApp } from '@/frontend/hooks/miniApps';
-import { resolveLocalizedText } from '@/shared/miniApp';
+import { evaluateMiniAppUpdateEligibility, resolveLocalizedText } from '@/shared/miniApp';
 
 import type { FileViewerSource } from '../fileViewerSource';
 import { FileViewerHeader } from './FileViewerHeader';
@@ -52,20 +52,13 @@ export function FileMiniAppViewer({ file }: { file: FileViewerSource }) {
   const preview = previewQuery.data ?? null;
   const installedQuery = useMiniApp(preview?.manifest.id);
   const installed = installedQuery.data ?? null;
-  const isAlreadyApplied = Boolean(
-    installed &&
-    file.kind === 'managed' &&
-    installed.source.kind === 'agent' &&
-    installed.source.fileEntryId === file.entry.id,
-  );
-  const canOneTapUpdate = Boolean(
-    preview?.existing &&
-    !isAlreadyApplied &&
-    preview.existing.disposition !== 'downgrade' &&
-    installed &&
-    preview.requiredPermissions.every((perm) => installed.grantedPermissions.includes(perm)) &&
-    preview.networkHosts.every((host) => installed.networkHosts.includes(host)),
-  );
+  const { isAlreadyApplied, canOneTapUpdate } = evaluateMiniAppUpdateEligibility({
+    installed,
+    incomingVersion: preview?.manifest.version ?? '0.0.0',
+    incomingRequiredPermissions: preview?.requiredPermissions ?? [],
+    incomingNetworkHosts: preview?.networkHosts ?? [],
+    incomingFileEntryId: file.kind === 'managed' ? file.entry.id : undefined,
+  });
   const title = preview
     ? resolveLocalizedText(preview.manifest.name, locale) || preview.manifest.id
     : '';

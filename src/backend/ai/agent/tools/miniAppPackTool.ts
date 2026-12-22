@@ -9,8 +9,13 @@ import * as z from 'zod';
 
 import { fileLibraryService } from '@/backend/data/services/FileLibraryService';
 import { fileContent } from '@/backend/services/file/fileContent';
-import { validateMiniAppFiles, writeMiniAppZipFile } from '@/backend/services/miniApp';
-import { FileMiniAppStore } from '@/backend/services/miniApp/FileMiniAppStore';
+import {
+  getDefaultMiniAppStore,
+  inspectMiniAppFileUri,
+  validateMiniAppFiles,
+  writeMiniAppZipFile,
+  type FileMiniAppStore,
+} from '@/backend/services/miniApp';
 import {
   type FileEntry,
   type FileEntryId,
@@ -63,20 +68,39 @@ const fileEntrySchema = z
     'Provide exactly one of content or file_entry_id for each package file.',
   );
 
-export const miniAppPackInputSchema = z.strictObject({
-  files: z
-    .array(fileEntrySchema)
-    .min(2)
-    .max(MAX_PACK_FILES)
-    .describe('Complete set of package files including manifest.json and the HTML entry file.'),
-  filename: z
-    .string()
-    .trim()
-    .min(1)
-    .max(120)
-    .optional()
-    .describe('Optional output archive filename ending in .miniapp.'),
-});
+export const miniAppPackInputSchema = z
+  .strictObject({
+    base_app_id: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .optional()
+      .describe(
+        'Optional installed MiniApp ID to update incrementally. Existing package files are preserved unless replaced in files or removed via remove_paths.',
+      ),
+    remove_paths: z
+      .array(z.string().trim().min(1).max(256))
+      .max(MAX_PACK_FILES)
+      .optional()
+      .describe('Relative POSIX paths to delete from base_app_id before overlaying files.'),
+    files: z
+      .array(fileEntrySchema)
+      .min(1)
+      .max(MAX_PACK_FILES)
+      .describe('Package files to write or overlay (manifest.json + entry HTML when creating).'),
+    filename: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .optional()
+      .describe('Optional output archive filename ending in .miniapp.'),
+  })
+  .refine(
+    (data) => Boolean(data.base_app_id) || data.files.length >= 2,
+    'Provide at least 2 files (manifest.json and entry HTML) when not specifying base_app_id.',
+  );
 
 export type MiniAppPackFilesPort = {
   createFileEntry(
@@ -96,10 +120,11 @@ export type MiniAppPackFilesPort = {
     name: string,
   ) => Promise<{ currentEntryId: FileEntryId; mediaType: string } | null>;
   getFolderIdForEntry?: (id: FileEntryId) => Promise<string | null | undefined>;
-  delete?: (id: FileEntryId) => Promise<unknown>;
+  getUri?: (id: FileEntryId) => Promise<string | null | undefined>;
 };
 
-export type MiniAppPackStorePort = Pick<FileMiniAppStore, 'getRecord'>;
+export type MiniAppPackStorePort = Pick<FileMiniAppStore, 'getRecord'> &
+  Partial<Pick<FileMiniAppStore, 'readAllPackageFiles'>>;
 
 export type MiniAppPackSourceFilesPort = {
   access: Pick<WorkspaceFileAccess, 'resolveRead'>;
@@ -110,7 +135,7 @@ const defaultFilesPort: MiniAppPackFilesPort = {
   createFileEntry: (input, signal) => fileContent.createFileEntry(input, signal),
   findActiveByName: (folderId, name) => fileLibraryService.findActiveFileByName(folderId, name),
   getFolderIdForEntry: async (id) => (await fileLibraryService.fileForEntry(id))?.folderId,
-  delete: (id) => fileContent.delete(id),
+  getUri: (id) => fileContent.getUri(id),
 };
 
 const utf8Encoder = new TextEncoder();
@@ -130,10 +155,15 @@ function buildOutputFilename(appId: string, requested?: string): string {
   return `${slug}.miniapp`;
 }
 
+function buildQualifiedFilename(appId: string): string {
+  const safe = appId.replace(/[^A-Za-z0-9._-]/g, '-').replace(/^\.+/, '') || 'miniapp';
+  return safe.toLowerCase().endsWith('.miniapp') ? safe : `${safe}.miniapp`;
+}
+
 export function createMiniAppPackTool(
   filesPort: MiniAppPackFilesPort = defaultFilesPort,
   workspaceFolderId?: string | null,
-  miniAppStore: MiniAppPackStorePort | undefined = new FileMiniAppStore(),
+  miniAppStore: MiniAppPackStorePort | undefined = getDefaultMiniAppStore(),
   sourceFiles?: MiniAppPackSourceFilesPort,
 ): RuntimeTool {
   return {
@@ -152,14 +182,45 @@ export function createMiniAppPackTool(
 
       const fileMap = new Map<string, Uint8Array>();
       let totalBytes = 0;
+
+      if (parsed.data.base_app_id) {
+        if (!miniAppStore?.readAllPackageFiles) {
+          return invalid(
+            'unavailable',
+            'Incremental packaging is unavailable without an installed MiniApp store.',
+          );
+        }
+        const existingFiles = await miniAppStore.readAllPackageFiles(parsed.data.base_app_id);
+        if (existingFiles.size === 0) {
+          return invalid(
+            'not_found',
+            `Base MiniApp "${parsed.data.base_app_id}" is not installed or has no package files.`,
+          );
+        }
+        for (const [existingPath, existingBytes] of existingFiles) {
+          const safeExisting = normalizePackagePath(existingPath);
+          if (!safeExisting) continue;
+          fileMap.set(safeExisting, existingBytes);
+        }
+        for (const removePath of parsed.data.remove_paths ?? []) {
+          const safeRemove = normalizePackagePath(removePath);
+          if (safeRemove) fileMap.delete(safeRemove);
+        }
+        for (const existingBytes of fileMap.values()) {
+          totalBytes += existingBytes.byteLength;
+        }
+      }
+
+      const overlaidPaths = new Set<string>();
       for (const item of parsed.data.files) {
         const safePath = normalizePackagePath(item.path);
         if (!safePath) {
           return invalid('invalid_path', `Unsafe or reserved package path: ${item.path}`);
         }
-        if (fileMap.has(safePath)) {
+        if (overlaidPaths.has(safePath)) {
           return invalid('duplicate_path', `Duplicate package file path: ${safePath}`);
         }
+        overlaidPaths.add(safePath);
 
         let bytes: Uint8Array;
         if (item.file_entry_id !== undefined) {
@@ -215,7 +276,8 @@ export function createMiniAppPackTool(
             );
           }
         }
-        totalBytes += bytes.byteLength;
+        const previousBytes = fileMap.get(safePath);
+        totalBytes = totalBytes - (previousBytes?.byteLength ?? 0) + bytes.byteLength;
         if (totalBytes > MINI_APP_LIMITS.maxExtractedBytes) {
           return invalid('package_too_large', 'Total MiniApp package size exceeds the limit.');
         }
@@ -277,9 +339,7 @@ export function createMiniAppPackTool(
 
       signal.throwIfAborted();
       const targetFolderId = workspaceFolderId ?? null;
-      const filename = buildOutputFilename(validated.manifest.id, parsed.data.filename);
-      const foundByName = await filesPort.findActiveByName?.(targetFolderId, filename);
-      const existingByName = foundByName?.mediaType === MINI_APP_MEDIA_TYPE ? foundByName : null;
+      let filename = buildOutputFilename(validated.manifest.id, parsed.data.filename);
 
       let previousInstalledEntryId: FileEntryId | null = null;
       if (miniAppStore) {
@@ -296,6 +356,48 @@ export function createMiniAppPackTool(
         }
       }
 
+      const matchesAppId = async (entryId: FileEntryId): Promise<boolean> => {
+        if (!filesPort.getUri) return true;
+        try {
+          const uri = await filesPort.getUri(entryId);
+          if (!uri) return false;
+          const inspected = await inspectMiniAppFileUri(uri, signal);
+          return inspected.manifest.id === validated.manifest.id;
+        } catch {
+          return false;
+        }
+      };
+
+      let baseFileEntryId: FileEntryId | undefined;
+      if (previousInstalledEntryId) {
+        try {
+          const previousFolderId = await filesPort.getFolderIdForEntry?.(previousInstalledEntryId);
+          if (previousFolderId === targetFolderId) {
+            baseFileEntryId = previousInstalledEntryId;
+          }
+        } catch {
+          // Ignore stale installed entry references.
+        }
+      }
+
+      if (!baseFileEntryId) {
+        const foundByName = await filesPort.findActiveByName?.(targetFolderId, filename);
+        const existingByName = foundByName?.mediaType === MINI_APP_MEDIA_TYPE ? foundByName : null;
+        if (existingByName) {
+          if (await matchesAppId(existingByName.currentEntryId)) {
+            baseFileEntryId = existingByName.currentEntryId;
+          } else {
+            filename = buildQualifiedFilename(validated.manifest.id);
+            const qualifiedFound = await filesPort.findActiveByName?.(targetFolderId, filename);
+            const qualifiedExisting =
+              qualifiedFound?.mediaType === MINI_APP_MEDIA_TYPE ? qualifiedFound : null;
+            if (qualifiedExisting && (await matchesAppId(qualifiedExisting.currentEntryId))) {
+              baseFileEntryId = qualifiedExisting.currentEntryId;
+            }
+          }
+        }
+      }
+
       const tempDir = new Directory(Paths.cache, 'MiniAppPackTemp');
       if (!tempDir.exists) tempDir.create({ intermediates: true, idempotent: true });
       const tempFile = new File(
@@ -307,10 +409,10 @@ export function createMiniAppPackTool(
         await writeMiniAppZipFile(tempFile, validated.files, signal);
         signal.throwIfAborted();
         const entry = await filesPort.createFileEntry(
-          existingByName
+          baseFileEntryId
             ? {
                 folderId: targetFolderId,
-                baseFileEntryId: existingByName.currentEntryId,
+                baseFileEntryId,
                 uri: tempFile.uri,
                 mediaType: MINI_APP_MEDIA_TYPE,
                 name: filename,
@@ -328,32 +430,7 @@ export function createMiniAppPackTool(
           signal,
         );
 
-        let prunedLegacy = false;
-        if (existingByName && existingByName.currentEntryId !== entry.id) {
-          try {
-            await filesPort.delete?.(existingByName.currentEntryId);
-          } catch {
-            // Best-effort cleanup of superseded archive version.
-          }
-        }
-        if (
-          previousInstalledEntryId &&
-          previousInstalledEntryId !== entry.id &&
-          previousInstalledEntryId !== existingByName?.currentEntryId
-        ) {
-          try {
-            const previousFolderId =
-              await filesPort.getFolderIdForEntry?.(previousInstalledEntryId);
-            if (previousFolderId === targetFolderId) {
-              await filesPort.delete?.(previousInstalledEntryId);
-              prunedLegacy = true;
-            }
-          } catch {
-            // Best-effort cleanup of legacy versioned archive filename.
-          }
-        }
-
-        const replaced = Boolean(existingByName || prunedLegacy);
+        const replaced = Boolean(baseFileEntryId);
 
         const value: RuntimeJsonValue = {
           status: 'packed',

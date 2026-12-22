@@ -63,6 +63,7 @@ export interface MiniAppModule {
     appId: string,
     options: { colorScheme: 'light' | 'dark'; locale: string },
   ): Promise<MiniAppRuntimeDocument>;
+  markOpened(appId: string): Promise<void>;
   readPackageAsset(appId: string, relativePath: string): Promise<MiniAppPackageAsset>;
   invokeCapability(
     appId: string,

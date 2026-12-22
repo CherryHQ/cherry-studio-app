@@ -1,5 +1,6 @@
 import { useToast } from '@cherrystudio/ui/components';
 import * as Clipboard from 'expo-clipboard';
+import { useIsFocused } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -40,14 +41,23 @@ export function useMiniAppBridge({
   const { t } = useTranslation();
 
   const webViewRef = useRef<WebView>(null);
+  const isFocused = useIsFocused();
+  const [appActive, setAppActive] = useState(AppState.currentState === 'active');
   const [generation, setGeneration] = useState(1);
   const generationRef = useRef(generation);
-  const visibleRef = useRef(AppState.currentState === 'active');
+  const sessionControllerRef = useRef<AbortController>(new AbortController());
+  const isVisible = appActive && isFocused;
+  const visibleRef = useRef(isVisible);
   const [runtimeError, setRuntimeError] = useState<MiniAppRuntimeError | null>(null);
 
   useEffect(() => {
     generationRef.current = generation;
   }, [generation]);
+
+  const abortSessionCalls = useCallback(() => {
+    sessionControllerRef.current.abort();
+    sessionControllerRef.current = new AbortController();
+  }, []);
 
   const sendToWebView = useCallback((message: MiniAppBridgeOutgoingMessage) => {
     if (message.generation !== generationRef.current) return;
@@ -94,36 +104,46 @@ export function useMiniAppBridge({
     });
   }, [dockInset, sendToWebView]);
 
-  // Mobile single-foreground lifecycle: backgrounding or leaving aborts in-flight AI/network calls.
+  // Track app foreground state separately so keep-alive tab blur and backgrounding both pause the session.
   useEffect(() => {
-    visibleRef.current = AppState.currentState === 'active';
     const sub = AppState.addEventListener('change', (state) => {
-      const nextVisible = state === 'active';
-      if (nextVisible === visibleRef.current) return;
-      visibleRef.current = nextVisible;
+      setAppActive(state === 'active');
+    });
+    return () => {
+      sub.remove();
+    };
+  }, []);
+
+  // Session visibility lifecycle: losing focus or backgrounding aborts only this session's in-flight calls.
+  useEffect(() => {
+    const previous = visibleRef.current;
+    visibleRef.current = isVisible;
+    if (previous !== isVisible) {
       sendToWebView({
         type: 'cherry:event',
         generation: generationRef.current,
         event: 'app.visibilityChange',
-        payload: { visible: nextVisible },
+        payload: { visible: isVisible },
       });
-      if (!nextVisible) {
-        miniApps.cancelAppCalls(appId);
+      if (!isVisible) {
+        abortSessionCalls();
       }
-    });
+    }
+  }, [abortSessionCalls, isVisible, sendToWebView]);
+
+  useEffect(() => {
     return () => {
-      sub.remove();
       visibleRef.current = false;
-      miniApps.cancelAppCalls(appId);
+      abortSessionCalls();
     };
-  }, [appId, miniApps, sendToWebView]);
+  }, [abortSessionCalls, appId]);
 
   const reload = useCallback(() => {
-    miniApps.cancelAppCalls(appId);
+    abortSessionCalls();
     setRuntimeError(null);
     setReloadInsets({ top: topInset, dock: dockInset });
     setGeneration((current) => current + 1);
-  }, [appId, dockInset, miniApps, topInset]);
+  }, [abortSessionCalls, dockInset, topInset]);
 
   const clearRuntimeError = useCallback(() => {
     setRuntimeError(null);
@@ -200,7 +220,13 @@ export function useMiniAppBridge({
       };
 
       void miniApps
-        .invokeCapability(appId, message.method, message.params ?? {}, host)
+        .invokeCapability(
+          appId,
+          message.method,
+          message.params ?? {},
+          host,
+          sessionControllerRef.current.signal,
+        )
         .then((result) => {
           sendToWebView({
             type: 'cherry:res',

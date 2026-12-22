@@ -641,7 +641,6 @@ export function createBackend(
     const locale = () => appLanguage(services.preference.readCached('app.language'));
     const hostCapabilities = new MiniAppHostCapabilityRunner(
       createMiniAppHostCapabilityExecutor({
-        devicePermissions: services.devicePermissions,
         webSearch: services.webSearch,
         translation: () => getTranslation(),
         painting: {

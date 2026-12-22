@@ -5,7 +5,7 @@
 
 import * as z from 'zod';
 
-import { FileMiniAppStore } from '@/backend/services/miniApp/FileMiniAppStore';
+import { getDefaultMiniAppStore, type FileMiniAppStore } from '@/backend/services/miniApp';
 import { mediaTypeForMiniAppAsset, resolveLocalizedText } from '@/shared/miniApp';
 
 import type { RuntimeJsonValue, RuntimeTool, RuntimeToolResult } from '../runtime';
@@ -50,7 +50,7 @@ export type MiniAppReadStorePort = Pick<
 >;
 
 export function createMiniAppReadTool(
-  store: MiniAppReadStorePort = new FileMiniAppStore(),
+  store: MiniAppReadStorePort = getDefaultMiniAppStore(),
 ): RuntimeTool {
   return {
     ref: { source: 'builtin', capabilityId: MINI_APP_READ_TOOL_NAME },

@@ -3,6 +3,7 @@ import {
   assembleMiniAppHtml,
   decodeBase64ToBytes,
   encodeBytesToBase64,
+  resolveRelativePackagePath,
   wrapSingleHtmlAsMiniApp,
 } from '../htmlAssembler';
 
@@ -57,5 +58,28 @@ describe('miniApp htmlAssembler', () => {
     expect(wrapped.manifest.entry).toBe('index.html');
     expect(wrapped.files.has('manifest.json')).toBe(true);
     expect(wrapped.files.has('index.html')).toBe(true);
+  });
+
+  it('produces distinct deterministic IDs for non-ASCII HTML titles and resolves nested paths', () => {
+    const first = wrapSingleHtmlAsMiniApp({
+      html: '<html><head><title>番茄时钟</title></head><body>1</body></html>',
+    });
+    const second = wrapSingleHtmlAsMiniApp({
+      html: '<html><head><title>每日记账</title></head><body>2</body></html>',
+    });
+    expect(first.manifest.id).not.toBe(second.manifest.id);
+    expect(first.manifest.id).toMatch(/^local\.cherry\.app-[0-9a-f]{8}$/);
+    expect(second.manifest.id).toMatch(/^local\.cherry\.app-[0-9a-f]{8}$/);
+    expect(first.manifest.id).toBe(
+      wrapSingleHtmlAsMiniApp({
+        html: '<html><head><title>番茄时钟</title></head><body>again</body></html>',
+      }).manifest.id,
+    );
+
+    expect(resolveRelativePackagePath('pages/index.html', './data.json')).toBe('pages/data.json');
+    expect(resolveRelativePackagePath('pages/index.html', '../shared/app.js')).toBe(
+      'shared/app.js',
+    );
+    expect(resolveRelativePackagePath('pages/index.html', '../../etc/passwd')).toBeNull();
   });
 });

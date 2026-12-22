@@ -2,6 +2,7 @@ import { MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
 
 import type { ModelService } from '@/backend/data/services/ModelService';
 import type { ScreenAwakePort } from '@/backend/services/screenAwake';
+import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import { raceAbort } from '@/backend/utils/raceAbort';
 import {
   CLOUD_PROVIDER_ID,
@@ -50,7 +51,6 @@ export type MiniAppAiRunnerDependencies = {
   now?: () => number;
 };
 
-const DEFAULT_CONTEXT_WINDOW = 128_000;
 const RATE_WINDOW_MS = 60_000;
 
 export class MiniAppAiRunner {
@@ -113,7 +113,7 @@ export class MiniAppAiRunner {
     const contextWindow =
       typeof resolved.configured.contextWindow === 'number' && resolved.configured.contextWindow > 0
         ? resolved.configured.contextWindow
-        : DEFAULT_CONTEXT_WINDOW;
+        : null;
     return {
       available: true,
       reasoning,
@@ -134,24 +134,16 @@ export class MiniAppAiRunner {
 
     this.enforceLimits(app.id, callId);
 
-    const resolved = await this.resolveSlotModel(app, slot, callerSignal);
-    if (!resolved) {
-      throw new MiniAppError(
-        'Unavailable',
-        'No AI model is configured for this MiniApp model slot.',
-      );
-    }
-
     const controller = new AbortController();
     const appCalls = this.activeCalls.get(app.id) ?? new Map<string, AbortController>();
     appCalls.set(callId, controller);
     this.activeCalls.set(app.id, appCalls);
 
-    const onCallerAbort = () => controller.abort();
-    callerSignal?.addEventListener('abort', onCallerAbort, { once: true });
-    if (callerSignal?.aborted) controller.abort();
+    const linked = linkAbortSignals(
+      callerSignal ? [controller.signal, callerSignal] : [controller.signal],
+    );
 
-    let lease = this.deps.screenAwake?.acquire(`miniapp-ai:${app.id}`);
+    let lease: ReturnType<ScreenAwakePort['acquire']> | undefined;
     const releaseLease = () => {
       const active = lease;
       lease = undefined;
@@ -159,7 +151,18 @@ export class MiniAppAiRunner {
     };
 
     try {
-      controller.signal.throwIfAborted();
+      linked.signal.throwIfAborted();
+      const resolved = await this.resolveSlotModel(app, slot, linked.signal);
+      linked.signal.throwIfAborted();
+      if (!resolved) {
+        throw new MiniAppError(
+          'Unavailable',
+          'No AI model is configured for this MiniApp model slot.',
+        );
+      }
+
+      lease = this.deps.screenAwake?.acquire(`miniapp-ai:${app.id}`);
+
       let lastUser = '';
       for (let i = messages.length - 1; i >= 0; i--) {
         if (messages[i]?.role === 'user') {
@@ -172,6 +175,8 @@ export class MiniAppAiRunner {
         .map((m) => m.content)
         .join('\n\n');
 
+      const enableReasoning = request.reasoning === 'on' || request.reasoning === true;
+
       await this.deps.ai.generateText(
         {
           model: resolved.parsed,
@@ -179,13 +184,13 @@ export class MiniAppAiRunner {
           text: lastUser,
           messages,
           options: {
-            reasoningEffort: request.reasoning ? 'auto' : 'none',
+            reasoningEffort: enableReasoning ? 'auto' : 'none',
           },
         },
         {
-          signal: controller.signal,
+          signal: linked.signal,
           onChunk: (chunk) => {
-            if (!controller.signal.aborted) {
+            if (!linked.signal.aborted) {
               onChunk?.(chunk);
             }
           },
@@ -199,7 +204,7 @@ export class MiniAppAiRunner {
       );
       return { ok: true };
     } catch (error) {
-      if (controller.signal.aborted) {
+      if (linked.signal.aborted) {
         throw new MiniAppError('Cancelled', 'AI request was cancelled.');
       }
       if (error instanceof MiniAppError) throw error;
@@ -209,7 +214,7 @@ export class MiniAppAiRunner {
         { cause: error },
       );
     } finally {
-      callerSignal?.removeEventListener('abort', onCallerAbort);
+      linked.dispose();
       releaseLease();
       const current = this.activeCalls.get(app.id);
       if (current?.get(callId) === controller) {

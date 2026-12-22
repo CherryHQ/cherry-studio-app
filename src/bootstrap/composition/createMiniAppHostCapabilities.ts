@@ -1,29 +1,17 @@
 /**
- * Bootstrap adapter wiring existing mobile AI, device, web, file-library, and MCP
- * capabilities into `MiniAppHostCapabilityRunner` without coupling `backend/services`
- * to concrete `backend/ai` implementations.
+ * Bootstrap adapter wiring existing mobile AI, web, and MCP/plugin capabilities into
+ * `MiniAppHostCapabilityRunner` without coupling `backend/services` to concrete `backend/ai`
+ * implementations. Device and file-library tools are intentionally excluded from MiniApps.
  */
 
-import { Platform } from 'react-native';
-
 import type { TurnToolResources } from '@/backend/ai/agent/resources/managedFileResolver';
-import { managedFileResolver } from '@/backend/ai/agent/resources/managedFileResolver';
 import type { RuntimeTool } from '@/backend/ai/agent/runtime';
-import {
-  createCalendarTools,
-  createHealthTools,
-  createLocationTools,
-  createReminderTools,
-  type DevicePermissionReader,
-} from '@/backend/ai/agent/tools/device';
-import { createFileLibraryTools } from '@/backend/ai/agent/tools/fileLibraryTools';
 import {
   createGenerateImageTool,
   resolveConfiguredPaintingModel,
   type PaintingToolDependencies,
 } from '@/backend/ai/agent/tools/painting';
 import { createWebTools, type WebSearchToolDependencies } from '@/backend/ai/agent/tools/web';
-import { WorkspaceFileAccess } from '@/backend/ai/agent/tools/workspaceFileAccess';
 import type { McpExecutableToolDescriptor, McpRuntimeToolSelection } from '@/backend/ai/mcp';
 import type { MiniAppHostCapabilityExecutor } from '@/backend/services/miniApp';
 import type { TranslationModule } from '@/shared/contracts/translation';
@@ -36,12 +24,6 @@ import {
   type MiniAppHostMcpToolSummary,
 } from '@/shared/miniApp';
 import type { AppLanguage } from '@/shared/utils/languages';
-
-const READ_ONLY_LIBRARY_TOOL_IDS = new Set([
-  'library_search_files',
-  'library_list_folders',
-  'library_read_file',
-]);
 
 function createEphemeralResources(): TurnToolResources {
   const fileEntryIds = new Set<string>();
@@ -57,15 +39,10 @@ function createEphemeralResources(): TurnToolResources {
 }
 
 function categoryForToolId(id: string): MiniAppHostCapabilityCategory {
-  if (id === 'web_search' || id === 'web_fetch') return 'web';
-  if (id === 'translate' || id === 'generate_image') return 'ai';
-  if (id.startsWith('library_')) return 'library';
-  return 'device';
+  return id === 'web_search' || id === 'web_fetch' ? 'web' : 'ai';
 }
 
 export type CreateMiniAppHostCapabilityExecutorDeps = {
-  platform?: string;
-  devicePermissions: DevicePermissionReader;
   webSearch: WebSearchToolDependencies['webSearch'];
   translation?: () => Pick<TranslationModule, 'translate'>;
   painting?: PaintingToolDependencies;
@@ -84,26 +61,12 @@ export type CreateMiniAppHostCapabilityExecutorDeps = {
 export function createMiniAppHostCapabilityExecutor(
   deps: CreateMiniAppHostCapabilityExecutorDeps,
 ): MiniAppHostCapabilityExecutor {
-  const platform = deps.platform ?? Platform.OS;
-
   function buildAllowedBuiltInTools(
     resources: TurnToolResources,
     paintingModel: Awaited<ReturnType<typeof resolveConfiguredPaintingModel>> | null,
   ): Map<string, RuntimeTool> {
-    const deviceDeps = { devicePermissions: deps.devicePermissions };
-    const isIos = platform === 'ios';
-    const fileAccess = new WorkspaceFileAccess(null, resources);
-
     const tools: RuntimeTool[] = [
-      ...createCalendarTools(deviceDeps),
-      ...createLocationTools(deviceDeps),
-      ...(isIos ? createReminderTools(deviceDeps) : []),
-      ...(isIos ? createHealthTools(deviceDeps) : []),
       ...createWebTools({ webSearch: deps.webSearch }),
-      ...createFileLibraryTools(fileAccess, managedFileResolver, 'builtin').filter(
-        (tool) =>
-          tool.ref.source === 'builtin' && READ_ONLY_LIBRARY_TOOL_IDS.has(tool.ref.capabilityId),
-      ),
       ...(deps.painting && paintingModel
         ? [createGenerateImageTool(deps.painting, paintingModel, resources)]
         : []),

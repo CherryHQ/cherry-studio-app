@@ -12,7 +12,12 @@ import { useBackendModule } from '@/frontend/data';
 import { useMiniApp } from '@/frontend/hooks/miniApps';
 import { toMiniAppDockTabId } from '@/shared/data/preference/preferenceSchema';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
-import { compareSemver, type MiniAppPermissionLeaf, type MiniAppPreview } from '@/shared/miniApp';
+import {
+  evaluateMiniAppUpdateEligibility,
+  expandPermissions,
+  isPermissionToken,
+  type MiniAppPreview,
+} from '@/shared/miniApp';
 
 import { MiniAppIcon } from './MiniAppIcon';
 import { MiniAppInstallSheet, type MiniAppInstallConfirmOptions } from './MiniAppInstallSheet';
@@ -95,34 +100,15 @@ export function MiniAppPackToolPart({ part }: { part: MiniAppPackToolPartInput }
   const installed = installedQuery.data ?? null;
   const dockTabId = packed ? toMiniAppDockTabId(packed.manifest.id) : null;
   const isPinnedToDock = dockTabId ? pinnedTabs.includes(dockTabId) : false;
-  const isAlreadyApplied = Boolean(
-    packed &&
-    installed &&
-    installed.source.kind === 'agent' &&
-    installed.source.fileEntryId === packed.fileEntryId,
-  );
-  const hasEscalatedPermissions = Boolean(
-    packed &&
-    installed &&
-    packed.manifest.permissions.some(
-      (perm) => !installed.grantedPermissions.includes(perm as MiniAppPermissionLeaf),
-    ),
-  );
-  const hasNewNetworkHosts = Boolean(
-    packed &&
-    installed &&
-    packed.manifest.network.some((host) => !installed.networkHosts.includes(host)),
-  );
-  const isDowngrade = Boolean(
-    packed && installed && compareSemver(installed.manifest.version, packed.manifest.version) > 0,
-  );
-  const canOneTapUpdate = Boolean(
-    installed &&
-    !isAlreadyApplied &&
-    !hasEscalatedPermissions &&
-    !hasNewNetworkHosts &&
-    !isDowngrade,
-  );
+  const { isAlreadyApplied, canOneTapUpdate } = evaluateMiniAppUpdateEligibility({
+    installed,
+    incomingVersion: packed?.manifest.version ?? '0.0.0',
+    incomingRequiredPermissions: packed
+      ? expandPermissions(packed.manifest.permissions.filter(isPermissionToken))
+      : [],
+    incomingNetworkHosts: packed?.manifest.network ?? [],
+    incomingFileEntryId: packed?.fileEntryId,
+  });
   const errorMessage =
     part.errorText ??
     (isRecord(part.output) &&

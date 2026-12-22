@@ -36,6 +36,33 @@ function createMemoryFs(): { fs: MiniAppFileSystem; files: Map<string, Uint8Arra
         dirs.add(current);
       }
     },
+    move: (from, to) => {
+      const src = key(from);
+      const dst = key(to);
+      if (files.has(src)) {
+        files.set(dst, files.get(src)!);
+        files.delete(src);
+        return;
+      }
+      if (dirs.has(src)) {
+        fs.remove(to);
+        dirs.delete(src);
+        dirs.add(dst);
+        const prefix = `${src}/`;
+        for (const k of [...files.keys()]) {
+          if (k.startsWith(prefix)) {
+            files.set(`${dst}/${k.slice(prefix.length)}`, files.get(k)!);
+            files.delete(k);
+          }
+        }
+        for (const d of [...dirs.values()]) {
+          if (d.startsWith(prefix)) {
+            dirs.add(`${dst}/${d.slice(prefix.length)}`);
+            dirs.delete(d);
+          }
+        }
+      }
+    },
     remove: (path) => {
       const target = key(path);
       files.delete(target);
@@ -98,12 +125,63 @@ describe('FileMiniAppStore', () => {
     const recovered = await store.listRecords();
     expect(recovered.map((r) => r.id)).toEqual(['com.example.one']);
 
+    // Saving while primary is corrupt must NOT overwrite the valid .bak copy.
+    await store.saveRecord(sampleRecord('com.example.three'));
+    const backupText = new TextDecoder().decode(
+      files.get('file:///persistent/Data/MiniApps/registry.json.bak'),
+    );
+    expect(backupText).toContain('com.example.one');
+
     // Corrupt both primary and backup; must throw rather than silently resetting.
+    files.set(
+      'file:///persistent/Data/MiniApps/registry.json',
+      new TextEncoder().encode('{broken'),
+    );
     files.set(
       'file:///persistent/Data/MiniApps/registry.json.bak',
       new TextEncoder().encode('{also-broken'),
     );
     await expect(store.listRecords()).rejects.toThrow(/corrupted/i);
+  });
+
+  it('serializes concurrent storage writes and rolls back failed package installs', async () => {
+    const { fs, files } = createMemoryFs();
+    const store = new FileMiniAppStore(fs, {
+      persistent: () => ['file:///persistent'],
+      cache: () => ['file:///cache'],
+    });
+
+    await store.saveRecord(sampleRecord('com.example.counter'));
+    await Promise.all([
+      store.storageSet('com.example.counter', 'theme', 'dark'),
+      store.storageSet('com.example.counter', 'score', '100'),
+    ]);
+    expect(await store.storageKeys('com.example.counter')).toEqual({
+      keys: ['score', 'theme'],
+    });
+
+    const enc = new TextEncoder();
+    await store.commitPackageInstall({
+      appId: 'com.example.counter',
+      files: new Map([['index.html', enc.encode('v1')]]),
+      buildRecord: () => sampleRecord('com.example.counter'),
+    });
+
+    await expect(
+      store.commitPackageInstall({
+        appId: 'com.example.counter',
+        files: new Map([['index.html', enc.encode('v2')]]),
+        buildRecord: () => {
+          throw new Error('registry write failed');
+        },
+      }),
+    ).rejects.toThrow('registry write failed');
+
+    expect(
+      new TextDecoder().decode(
+        files.get('file:///persistent/Data/MiniApps/apps/com.example.counter/index.html'),
+      ),
+    ).toBe('v1');
   });
 
   it('persists per-app KV storage and binary files and cleans up on clearData/removeApp', async () => {

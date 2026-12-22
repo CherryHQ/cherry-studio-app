@@ -39,6 +39,7 @@ export interface MiniAppFileSystem {
   readBytes(path: readonly string[]): Promise<Uint8Array>;
   writeBytes(path: readonly string[], bytes: Uint8Array): Promise<void>;
   createDirectory(path: readonly string[]): void;
+  move(from: readonly string[], to: readonly string[]): Promise<void> | void;
   remove(path: readonly string[]): void;
   toUri(path: readonly string[]): string;
 }
@@ -120,11 +121,30 @@ function isStorageDocument(value: unknown): value is StorageDocument {
   );
 }
 
+function randomNonce(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 export class FileMiniAppStore {
+  private readonly locks = new Map<string, Promise<unknown>>();
+
   constructor(
     private readonly fs: MiniAppFileSystem = expoMiniAppFileSystem,
     private readonly roots: MiniAppStorageRoots = expoMiniAppStorageRoots,
   ) {}
+
+  private async withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const previous = this.locks.get(key) ?? Promise.resolve();
+    const current = previous.catch(() => undefined).then(fn);
+    this.locks.set(key, current);
+    try {
+      return await current;
+    } finally {
+      if (this.locks.get(key) === current) {
+        this.locks.delete(key);
+      }
+    }
+  }
 
   private rootPath(): readonly string[] {
     return [...this.roots.persistent(), ...MINI_APPS_DIRECTORY];
@@ -184,19 +204,43 @@ export class FileMiniAppStore {
     );
   }
 
-  private async writeJsonAtomically(path: readonly string[], payload: unknown): Promise<void> {
+  private async writeJsonAtomically<T>(
+    path: readonly string[],
+    payload: T,
+    guard: (value: unknown) => value is T,
+  ): Promise<void> {
     const dir = path.slice(0, -1);
     const filename = path[path.length - 1]!;
     const backupPath = [...dir, `${filename}${BACKUP_SUFFIX}`];
+    const tempPath = [...dir, `${filename}.tmp-${randomNonce()}`];
     this.fs.createDirectory(dir);
 
-    if (this.fs.exists(path)) {
-      const previousBytes = await this.fs.readBytes(path);
-      await this.fs.writeBytes(backupPath, previousBytes);
-    }
-
     const encoded = utf8Encoder.encode(`${JSON.stringify(payload, null, 2)}\n`);
-    await this.fs.writeBytes(path, encoded);
+    await this.fs.writeBytes(tempPath, encoded);
+
+    try {
+      if (this.fs.exists(path)) {
+        try {
+          const previousBytes = await this.fs.readBytes(path);
+          const parsedPrevious = safeParseJson(utf8Decoder.decode(previousBytes));
+          if (parsedPrevious.ok && guard(parsedPrevious.value)) {
+            await this.fs.writeBytes(backupPath, previousBytes);
+          }
+        } catch {
+          // Never overwrite a last-known-good backup with unreadable primary data.
+        }
+      }
+      await this.fs.move(tempPath, path);
+    } catch (error) {
+      if (this.fs.exists(tempPath)) {
+        try {
+          this.fs.remove(tempPath);
+        } catch {
+          // Best-effort cleanup of temp write.
+        }
+      }
+      throw error;
+    }
   }
 
   async readRegistry(): Promise<RegistryDocument> {
@@ -224,28 +268,131 @@ export class FileMiniAppStore {
   }
 
   async saveRecord(record: MiniAppRecord): Promise<void> {
-    const registry = await this.readRegistry();
-    await this.writeJsonAtomically(this.registryPath(), {
-      version: 1,
-      apps: { ...registry.apps, [record.id]: record },
-    } satisfies RegistryDocument);
+    return this.withLock('__registry__', async () => {
+      const registry = await this.readRegistry();
+      await this.writeJsonAtomically(
+        this.registryPath(),
+        {
+          version: 1,
+          apps: { ...registry.apps, [record.id]: record },
+        } satisfies RegistryDocument,
+        isRegistryDocument,
+      );
+    });
   }
 
-  async writePackageFiles(appId: string, files: ReadonlyMap<string, Uint8Array>): Promise<void> {
-    const targetDir = this.appFilesRoot(appId);
-    if (this.fs.exists(targetDir)) {
-      this.fs.remove(targetDir);
-    }
-    this.fs.createDirectory(targetDir);
-    for (const [relativePath, bytes] of files) {
-      const safe = normalizePackagePath(relativePath);
-      if (!safe) {
-        throw new MiniAppError('InvalidArgument', `Unsafe package file path: ${relativePath}`);
+  async updateRecord(
+    appId: string,
+    updater: (record: MiniAppRecord) => MiniAppRecord,
+  ): Promise<MiniAppRecord> {
+    return this.withLock('__registry__', async () => {
+      const registry = await this.readRegistry();
+      const existing = registry.apps[appId];
+      if (!existing) {
+        throw new MiniAppError('Unavailable', `MiniApp "${appId}" is not installed.`);
       }
-      const segments = safe.split('/');
-      this.fs.createDirectory([...targetDir, ...segments.slice(0, -1)]);
-      await this.fs.writeBytes([...targetDir, ...segments], bytes);
+      const next = updater(existing);
+      await this.writeJsonAtomically(
+        this.registryPath(),
+        {
+          version: 1,
+          apps: { ...registry.apps, [appId]: next },
+        } satisfies RegistryDocument,
+        isRegistryDocument,
+      );
+      return next;
+    });
+  }
+
+  async commitPackageInstall(input: {
+    appId: string;
+    files: ReadonlyMap<string, Uint8Array>;
+    buildRecord: (existing: MiniAppRecord | null) => MiniAppRecord;
+    clearExistingData?: boolean;
+  }): Promise<MiniAppRecord> {
+    const safeDir = safeAppDirectoryName(input.appId);
+    const appsRoot = [...this.rootPath(), 'apps'];
+    const targetDir = [...appsRoot, safeDir];
+    const nonce = randomNonce();
+    const stagingDir = [...appsRoot, `${safeDir}.staging-${nonce}`];
+    const prevDir = [...appsRoot, `${safeDir}.prev-${nonce}`];
+
+    const record = await this.withLock('__registry__', async () => {
+      const registry = await this.readRegistry();
+      const existing = registry.apps[input.appId] ?? null;
+
+      this.fs.createDirectory(appsRoot);
+      if (this.fs.exists(stagingDir)) this.fs.remove(stagingDir);
+      this.fs.createDirectory(stagingDir);
+
+      let movedPrev = false;
+      let movedStaging = false;
+      try {
+        for (const [relativePath, bytes] of input.files) {
+          const safe = normalizePackagePath(relativePath);
+          if (!safe) {
+            throw new MiniAppError('InvalidArgument', `Unsafe package file path: ${relativePath}`);
+          }
+          const segments = safe.split('/');
+          this.fs.createDirectory([...stagingDir, ...segments.slice(0, -1)]);
+          await this.fs.writeBytes([...stagingDir, ...segments], bytes);
+        }
+
+        if (this.fs.exists(targetDir)) {
+          await this.fs.move(targetDir, prevDir);
+          movedPrev = true;
+        }
+        await this.fs.move(stagingDir, targetDir);
+        movedStaging = true;
+
+        const nextRecord = input.buildRecord(existing);
+        await this.writeJsonAtomically(
+          this.registryPath(),
+          {
+            version: 1,
+            apps: { ...registry.apps, [input.appId]: nextRecord },
+          } satisfies RegistryDocument,
+          isRegistryDocument,
+        );
+        return { nextRecord, hadExisting: Boolean(existing) };
+      } catch (error) {
+        if (movedStaging) {
+          try {
+            if (this.fs.exists(targetDir)) this.fs.remove(targetDir);
+          } catch {
+            // Best-effort rollback cleanup.
+          }
+        }
+        if (movedPrev) {
+          try {
+            if (this.fs.exists(prevDir) && !this.fs.exists(targetDir)) {
+              await this.fs.move(prevDir, targetDir);
+            }
+          } catch {
+            // Best-effort restore of previous package directory.
+          }
+        }
+        try {
+          if (this.fs.exists(stagingDir)) this.fs.remove(stagingDir);
+        } catch {
+          // Best-effort staging cleanup.
+        }
+        throw error;
+      } finally {
+        if (movedPrev && this.fs.exists(prevDir) && this.fs.exists(targetDir)) {
+          try {
+            this.fs.remove(prevDir);
+          } catch {
+            // Best-effort cleanup of replaced package directory.
+          }
+        }
+      }
+    });
+
+    if (record.hadExisting && input.clearExistingData) {
+      await this.clearAppData(input.appId);
     }
+    return record.nextRecord;
   }
 
   async readPackageFile(appId: string, relativePath: string): Promise<Uint8Array | null> {
@@ -279,26 +426,38 @@ export class FileMiniAppStore {
   }
 
   async clearAppData(appId: string): Promise<void> {
-    const dataRoot = this.appDataRoot(appId);
-    if (this.fs.exists(dataRoot)) {
-      this.fs.remove(dataRoot);
-    }
+    const lockKey = `data:${safeAppDirectoryName(appId)}`;
+    return this.withLock(lockKey, async () => {
+      const dataRoot = this.appDataRoot(appId);
+      if (this.fs.exists(dataRoot)) {
+        this.fs.remove(dataRoot);
+      }
+    });
   }
 
   async removeApp(appId: string): Promise<void> {
-    const registry = await this.readRegistry();
-    if (Object.hasOwn(registry.apps, appId)) {
-      const nextApps = { ...registry.apps };
-      delete nextApps[appId];
-      await this.writeJsonAtomically(this.registryPath(), {
-        version: 1,
-        apps: nextApps,
-      } satisfies RegistryDocument);
-    }
-    const pkgDir = this.appFilesRoot(appId);
-    if (this.fs.exists(pkgDir)) this.fs.remove(pkgDir);
-    const dataDir = this.appDataRoot(appId);
-    if (this.fs.exists(dataDir)) this.fs.remove(dataDir);
+    const safeDir = safeAppDirectoryName(appId);
+    await this.withLock('__registry__', async () => {
+      await this.withLock(`data:${safeDir}`, async () => {
+        const registry = await this.readRegistry();
+        if (Object.hasOwn(registry.apps, appId)) {
+          const nextApps = { ...registry.apps };
+          delete nextApps[appId];
+          await this.writeJsonAtomically(
+            this.registryPath(),
+            {
+              version: 1,
+              apps: nextApps,
+            } satisfies RegistryDocument,
+            isRegistryDocument,
+          );
+        }
+        const pkgDir = this.appFilesRoot(appId);
+        if (this.fs.exists(pkgDir)) this.fs.remove(pkgDir);
+        const dataDir = this.appDataRoot(appId);
+        if (this.fs.exists(dataDir)) this.fs.remove(dataDir);
+      });
+    });
   }
 
   // --- Per-app KV Storage ---
@@ -335,36 +494,50 @@ export class FileMiniAppStore {
     if (byteLength(value) > MINI_APP_LIMITS.storageValueMaxBytes) {
       throw new MiniAppError('QuotaExceeded', 'Storage value exceeds 1 MiB limit.');
     }
-    const doc = await this.readStorage(appId);
-    const nextValues = { ...doc.values, [key]: value };
-    const count = Object.keys(nextValues).length;
-    if (count > MINI_APP_LIMITS.storageCountLimit) {
-      throw new MiniAppError(
-        'QuotaExceeded',
-        `Storage key limit (${MINI_APP_LIMITS.storageCountLimit}) exceeded.`,
+    const lockKey = `data:${safeAppDirectoryName(appId)}`;
+    return this.withLock(lockKey, async () => {
+      const doc = await this.readStorage(appId);
+      const nextValues = { ...doc.values, [key]: value };
+      const count = Object.keys(nextValues).length;
+      if (count > MINI_APP_LIMITS.storageCountLimit) {
+        throw new MiniAppError(
+          'QuotaExceeded',
+          `Storage key limit (${MINI_APP_LIMITS.storageCountLimit}) exceeded.`,
+        );
+      }
+      const bytes = this.computeStorageBytes(nextValues);
+      if (bytes > MINI_APP_LIMITS.storageBytesLimit) {
+        throw new MiniAppError('QuotaExceeded', 'Storage quota (5 MiB) exceeded.');
+      }
+      await this.writeJsonAtomically(
+        this.appStoragePath(appId),
+        {
+          version: 1,
+          values: nextValues,
+        } satisfies StorageDocument,
+        isStorageDocument,
       );
-    }
-    const bytes = this.computeStorageBytes(nextValues);
-    if (bytes > MINI_APP_LIMITS.storageBytesLimit) {
-      throw new MiniAppError('QuotaExceeded', 'Storage quota (5 MiB) exceeded.');
-    }
-    await this.writeJsonAtomically(this.appStoragePath(appId), {
-      version: 1,
-      values: nextValues,
-    } satisfies StorageDocument);
-    return { ok: true };
+      return { ok: true };
+    });
   }
 
   async storageDelete(appId: string, key: string): Promise<{ ok: true }> {
-    const doc = await this.readStorage(appId);
-    if (!Object.hasOwn(doc.values, key)) return { ok: true };
-    const nextValues = { ...doc.values };
-    delete nextValues[key];
-    await this.writeJsonAtomically(this.appStoragePath(appId), {
-      version: 1,
-      values: nextValues,
-    } satisfies StorageDocument);
-    return { ok: true };
+    const lockKey = `data:${safeAppDirectoryName(appId)}`;
+    return this.withLock(lockKey, async () => {
+      const doc = await this.readStorage(appId);
+      if (!Object.hasOwn(doc.values, key)) return { ok: true };
+      const nextValues = { ...doc.values };
+      delete nextValues[key];
+      await this.writeJsonAtomically(
+        this.appStoragePath(appId),
+        {
+          version: 1,
+          values: nextValues,
+        } satisfies StorageDocument,
+        isStorageDocument,
+      );
+      return { ok: true };
+    });
   }
 
   async storageKeys(appId: string): Promise<{ keys: string[] }> {
@@ -394,21 +567,24 @@ export class FileMiniAppStore {
     if (bytes.byteLength > MINI_APP_LIMITS.fileMaxSingleBytes) {
       throw new MiniAppError('QuotaExceeded', 'File exceeds the 10 MiB per-file limit.');
     }
-    const usage = await this.fileUsage(appId);
-    const targetPath = [...this.appSavedFilesRoot(appId), safeName];
-    const existingSize = this.fs.exists(targetPath)
-      ? (await this.fs.readBytes(targetPath)).byteLength
-      : 0;
-    const isNewFile = !this.fs.exists(targetPath);
-    if (isNewFile && usage.count + 1 > MINI_APP_LIMITS.fileCountLimit) {
-      throw new MiniAppError('QuotaExceeded', 'File count limit (200) exceeded.');
-    }
-    if (usage.bytes - existingSize + bytes.byteLength > MINI_APP_LIMITS.fileBytesLimit) {
-      throw new MiniAppError('QuotaExceeded', 'File storage quota (50 MiB) exceeded.');
-    }
-    this.fs.createDirectory(this.appSavedFilesRoot(appId));
-    await this.fs.writeBytes(targetPath, bytes);
-    return { ok: true };
+    const lockKey = `data:${safeAppDirectoryName(appId)}`;
+    return this.withLock(lockKey, async () => {
+      const usage = await this.fileUsage(appId);
+      const targetPath = [...this.appSavedFilesRoot(appId), safeName];
+      const existingSize = this.fs.exists(targetPath)
+        ? (await this.fs.readBytes(targetPath)).byteLength
+        : 0;
+      const isNewFile = !this.fs.exists(targetPath);
+      if (isNewFile && usage.count + 1 > MINI_APP_LIMITS.fileCountLimit) {
+        throw new MiniAppError('QuotaExceeded', 'File count limit (200) exceeded.');
+      }
+      if (usage.bytes - existingSize + bytes.byteLength > MINI_APP_LIMITS.fileBytesLimit) {
+        throw new MiniAppError('QuotaExceeded', 'File storage quota (50 MiB) exceeded.');
+      }
+      this.fs.createDirectory(this.appSavedFilesRoot(appId));
+      await this.fs.writeBytes(targetPath, bytes);
+      return { ok: true };
+    });
   }
 
   async fileLoad(appId: string, name: string): Promise<Uint8Array | null> {
@@ -430,11 +606,14 @@ export class FileMiniAppStore {
 
   async fileDelete(appId: string, name: string): Promise<{ ok: true }> {
     const safeName = assertSafeAppDataFilename(name);
-    const targetPath = [...this.appSavedFilesRoot(appId), safeName];
-    if (this.fs.exists(targetPath)) {
-      this.fs.remove(targetPath);
-    }
-    return { ok: true };
+    const lockKey = `data:${safeAppDirectoryName(appId)}`;
+    return this.withLock(lockKey, async () => {
+      const targetPath = [...this.appSavedFilesRoot(appId), safeName];
+      if (this.fs.exists(targetPath)) {
+        this.fs.remove(targetPath);
+      }
+      return { ok: true };
+    });
   }
 
   async fileUsage(appId: string): Promise<{
@@ -503,6 +682,14 @@ export const expoMiniAppFileSystem: MiniAppFileSystem = {
     const dir = new Directory(...path);
     if (!dir.exists) dir.create({ intermediates: true, idempotent: true });
   },
+  move: async (from, to) => {
+    const dir = new Directory(...from);
+    if (dir.exists) {
+      dir.move(new Directory(...to));
+      return;
+    }
+    await new File(...from).move(new File(...to), { overwrite: true });
+  },
   remove: (path) => {
     const dir = new Directory(...path);
     if (dir.exists) dir.delete();
@@ -518,3 +705,9 @@ export const expoMiniAppStorageRoots: MiniAppStorageRoots = {
   persistent: () => [storageDirectory().uri],
   cache: () => [Paths.cache.uri],
 };
+
+let defaultMiniAppStoreInstance: FileMiniAppStore | undefined;
+
+export function getDefaultMiniAppStore(): FileMiniAppStore {
+  return (defaultMiniAppStoreInstance ??= new FileMiniAppStore());
+}

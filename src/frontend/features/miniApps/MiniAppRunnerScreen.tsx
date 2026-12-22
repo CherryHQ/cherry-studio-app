@@ -23,7 +23,7 @@ import { useRouteHeaderLeadingAction } from '@/frontend/appShell/header';
 import { chatHref, createChatComposerHandoff } from '@/frontend/appShell/navigation/chat';
 import { useRootNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
 import { useApiClient, useBackendModule } from '@/frontend/data';
-import { useMiniApp, useMiniAppBridge } from '@/frontend/hooks/miniApps';
+import { useMarkMiniAppOpened, useMiniApp, useMiniAppBridge } from '@/frontend/hooks/miniApps';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import { resolveLocalizedText } from '@/shared/miniApp';
 
@@ -73,8 +73,15 @@ export function MiniAppRunnerScreen({ docked = false }: { docked?: boolean } = {
     dockInset: docked ? dockClearance : 0,
   });
 
+  useMarkMiniAppOpened(app?.id);
+
   const documentQuery = useTanStackQuery({
-    queryKey: ['mini-apps', 'runtime-document', appId, app?.updatedAt ?? 0, bridge.generation],
+    queryKey: [
+      'mini-apps-runtime',
+      appId,
+      app?.packageUpdatedAt ?? app?.installedAt ?? 0,
+      bridge.generation,
+    ],
     queryFn: () => miniApps.loadRuntimeDocument(appId!, { colorScheme, locale }),
     enabled: Boolean(appId && app),
     networkMode: 'always',
@@ -223,13 +230,17 @@ export function MiniAppRunnerScreen({ docked = false }: { docked?: boolean } = {
     <>
       <SurfaceStatusBar hidden={isCompactLandscape} />
       <PageContainer flex gutter="none" surface="background">
-        {appQuery.isPending || documentQuery.isPending ? (
+        {appQuery.isPending ? (
           <StateRegion placement="center" spacing="panel">
             <ContentState.Loading title={t('miniApps.runner.loading')} />
           </StateRegion>
         ) : !app ? (
           <StateRegion placement="center" spacing="panel">
             <ContentState.Error title={t('miniApps.error.notFound')} />
+          </StateRegion>
+        ) : documentQuery.isPending ? (
+          <StateRegion placement="center" spacing="panel">
+            <ContentState.Loading title={t('miniApps.runner.loading')} />
           </StateRegion>
         ) : documentQuery.isError || !documentQuery.data ? (
           <StateRegion placement="center" spacing="panel">

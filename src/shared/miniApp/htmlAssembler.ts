@@ -1,3 +1,5 @@
+import { sha256Hex } from '@/shared/utils/sha256';
+
 import { normalizePackagePath } from './manifest';
 import { buildMiniAppThemeCss } from './themeCss';
 import { MINI_APP_LIMITS, type MiniAppManifest } from './types';
@@ -69,7 +71,7 @@ export function decodeBase64ToBytes(base64: string): Uint8Array | null {
   return out;
 }
 
-function resolveRelativeAssetPath(entryPath: string, href: string): string | null {
+export function resolveRelativePackagePath(entryPath: string, href: string): string | null {
   const trimmed = href.trim();
   if (
     !trimmed ||
@@ -162,7 +164,7 @@ export function assembleMiniAppHtml({
         themeInjected = true;
         return `<style data-cherry-theme="1">${themeCss}</style>`;
       }
-      const assetPath = resolveRelativeAssetPath(entryPath, href);
+      const assetPath = resolveRelativePackagePath(entryPath, href);
       if (assetPath) {
         const bytes = readAsset(assetPath);
         if (bytes) {
@@ -173,7 +175,7 @@ export function assembleMiniAppHtml({
     }
 
     if (rel.includes('icon')) {
-      const assetPath = resolveRelativeAssetPath(entryPath, href);
+      const assetPath = resolveRelativePackagePath(entryPath, href);
       if (assetPath) {
         const bytes = readAsset(assetPath);
         if (bytes && bytes.byteLength <= MINI_APP_LIMITS.maxInlineImageBytes) {
@@ -190,7 +192,7 @@ export function assembleMiniAppHtml({
   html = html.replace(/<script\b([^>]*)>\s*<\/script>/gi, (full, attrs: string) => {
     const src = readAttr(`<script ${attrs}>`, 'src');
     if (!src) return full;
-    const assetPath = resolveRelativeAssetPath(entryPath, src);
+    const assetPath = resolveRelativePackagePath(entryPath, src);
     if (!assetPath) return '';
     const bytes = readAsset(assetPath);
     if (!bytes) return '';
@@ -203,7 +205,7 @@ export function assembleMiniAppHtml({
   html = html.replace(/<img\b[^>]*>/gi, (tag) => {
     const src = readAttr(tag, 'src');
     if (!src) return tag;
-    const assetPath = resolveRelativeAssetPath(entryPath, src);
+    const assetPath = resolveRelativePackagePath(entryPath, src);
     if (!assetPath) return tag;
     const bytes = readAsset(assetPath);
     if (!bytes || bytes.byteLength > MINI_APP_LIMITS.maxInlineImageBytes) return tag;
@@ -254,12 +256,17 @@ function ensureDarkClassOnHtmlTag(html: string): string {
 }
 
 function slugifyMiniAppIdSegment(raw: string): string {
-  const cleaned = raw
+  const rawCleaned = raw
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 32);
-  return cleaned || 'app';
+  const hasNonAscii = /[^\x00-\x7F]/.test(raw);
+  if (hasNonAscii || !rawCleaned) {
+    const hash = sha256Hex(new TextEncoder().encode(raw)).slice(0, 8);
+    return rawCleaned ? `${rawCleaned.slice(0, 23)}-${hash}` : `app-${hash}`;
+  }
+  return rawCleaned;
 }
 
 export function extractHtmlTitle(html: string): string | null {

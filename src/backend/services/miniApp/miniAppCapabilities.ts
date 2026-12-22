@@ -4,6 +4,7 @@ import {
   isPublicWebUrl,
   type HttpMethod,
 } from '@/backend/services/http';
+import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import type { MiniAppHostCallbacks } from '@/shared/contracts/miniApp';
 import {
   decodeBase64ToBytes,
@@ -442,9 +443,9 @@ export class MiniAppCapabilityDispatcher {
     appControllers.add(controller);
     this.activeNetworkControllers.set(record.id, appControllers);
 
-    const onCallerAbort = () => controller.abort();
-    callerSignal?.addEventListener('abort', onCallerAbort, { once: true });
-    if (callerSignal?.aborted) controller.abort();
+    const linked = linkAbortSignals(
+      callerSignal ? [controller.signal, callerSignal] : [controller.signal],
+    );
 
     try {
       const client = createHttpClient({
@@ -462,7 +463,7 @@ export class MiniAppCapabilityDispatcher {
         responseType: 'arraybuffer' as const,
         maxResponseBytes: MINI_APP_LIMITS.networkResponseMaxBytes,
         timeoutMs: MINI_APP_LIMITS.networkTimeoutMs,
-        signal: controller.signal,
+        signal: linked.signal,
       };
       const response =
         method === 'GET' || method === 'HEAD'
@@ -480,7 +481,7 @@ export class MiniAppCapabilityDispatcher {
         body: encodeBytesToBase64(responseBytes),
       };
     } catch (error) {
-      if (controller.signal.aborted) {
+      if (linked.signal.aborted) {
         throw new MiniAppError('Cancelled', 'Network request was cancelled.');
       }
       if (isHttpError(error) && error.status !== undefined) {
@@ -498,7 +499,7 @@ export class MiniAppCapabilityDispatcher {
         { cause: error },
       );
     } finally {
-      callerSignal?.removeEventListener('abort', onCallerAbort);
+      linked.dispose();
       appControllers.delete(controller);
       if (appControllers.size === 0) this.activeNetworkControllers.delete(record.id);
     }

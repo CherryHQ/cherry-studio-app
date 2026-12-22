@@ -31,11 +31,11 @@ changes.
     and attributes usage with `source.type = 'mini-app'`.
   - `miniAppCapabilities.ts`: Host-side permission, quota, rate-limit, foreground-visibility, and
     HTTPS SSRF enforcement (`isPublicWebUrl` + `manifest.network` allowlist).
-  - `miniAppHostCapabilities.ts`: Exposes existing mobile app capabilities via
-    `window.cherry.host.*` (device calendar/reminders/location/health, web search/fetch, translation,
-    image generation, read-only file library, and enabled MCP/built-in plugins) while stripping
-    internal endpoint URLs/connection keys and redacting secrets from returned errors so API keys
-    and credentials never reach MiniApp JS.
+  - `miniAppHostCapabilities.ts`: Exposes selected mobile app capabilities via
+    `window.cherry.host.*` (web search/fetch, translation, image generation, and enabled
+    MCP/built-in plugins; device and file-library tools are intentionally excluded) while stripping
+    internal endpoint URLs/connection keys and redacting secrets from returned errors and values so
+    API keys and credentials never reach MiniApp JS.
   - `createMiniAppModule.ts`: Exposed as `Backend.miniApps` via `createBackend.ts`.
 - **Bottom-Bar Pinning & Authoring / UI**:
   - `ui.navigation.pinned_tabs` accepts both static module IDs and `miniApp:<appId>` dock pins
@@ -57,8 +57,9 @@ changes.
     and in-place iteration. `mini_app_pack` accepts either inline `{ path, content }` or authorized
     `{ path, file_entry_id }` references (for large multi-file apps written via `write_file`), writes
     canonical `<slug>.miniapp` archives, refreshes icon SHA-256 hashes (auto-wiring `icon.svg` when
-    omitted), and automatically overwrites and prunes previous versions in the same folder so only
-    the latest version is retained.
+    omitted), and publishes a new version of the logical `.miniapp` file verified by `manifest.id`
+    (the library lists only the latest version while preserving older `fileEntryId` versions for
+    earlier chat messages). Supports incremental updates via `base_app_id` + `remove_paths`.
   - Shared `MiniAppIcon`, install sheet, and chat tool card (with one-tap **Update** when no new
     permissions, network hosts, or downgrade are introduced) in `src/frontend/components/MiniApp/`.
   - Hub, Detail sheet, and fullscreen/docked `<WebSurface>` runner (with permanent `Edit with AI`

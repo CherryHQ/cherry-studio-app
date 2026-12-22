@@ -190,7 +190,7 @@ export function FileTextViewer({
           setMiniAppError(null);
           void miniApps
             .installFromHtml(
-              { html: content.text, title },
+              { html: content.text, title, id: miniAppPreview?.manifest.id },
               {
                 grantedOptionalPermissions: options.grantedOptionalPermissions,
                 clearExistingData: options.clearExistingData,

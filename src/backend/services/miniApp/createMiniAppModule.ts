@@ -17,6 +17,7 @@ import {
   parseMiniAppDistributionManifest,
   resolveInstallDisposition,
   resolveLocalizedText,
+  resolveRelativePackagePath,
   wrapSingleHtmlAsMiniApp,
   type MiniAppCapabilityMethod,
   type MiniAppModelSlots,
@@ -29,7 +30,7 @@ import {
 } from '@/shared/miniApp';
 import { sha256Hex } from '@/shared/utils/sha256';
 
-import { FileMiniAppStore } from './FileMiniAppStore';
+import { FileMiniAppStore, getDefaultMiniAppStore } from './FileMiniAppStore';
 import { MiniAppAiRunner, type MiniAppAiRunnerDependencies } from './miniAppAiRunner';
 import {
   inspectMiniAppBytes,
@@ -111,7 +112,7 @@ async function defaultFetchBytes(
 }
 
 export function createMiniAppModule(deps: MiniAppModuleDependencies): MiniAppModule {
-  const store = deps.store ?? new FileMiniAppStore();
+  const store = deps.store ?? getDefaultMiniAppStore();
   const aiRunner = new MiniAppAiRunner(deps.ai);
   const dispatcher = new MiniAppCapabilityDispatcher({
     store,
@@ -161,7 +162,6 @@ export function createMiniAppModule(deps: MiniAppModuleDependencies): MiniAppMod
     options?: MiniAppInstallOptions,
   ): Promise<MiniAppRecord> {
     options?.signal?.throwIfAborted();
-    const existing = await store.getRecord(inspected.manifest.id);
     const allowedOptional = new Set<MiniAppPermissionLeaf>(inspected.optionalPermissions);
     const selectedOptional = (options?.grantedOptionalPermissions ?? []).filter((leaf) =>
       allowedOptional.has(leaf),
@@ -170,31 +170,30 @@ export function createMiniAppModule(deps: MiniAppModuleDependencies): MiniAppMod
       ...new Set<MiniAppPermissionLeaf>([...inspected.requiredPermissions, ...selectedOptional]),
     ];
 
-    if (existing && options?.clearExistingData) {
-      await store.clearAppData(existing.id);
-    }
-
-    await store.writePackageFiles(inspected.manifest.id, inspected.files);
-
     const timestamp = now();
-    const record: MiniAppRecord = {
-      id: inspected.manifest.id,
-      manifest: inspected.manifest,
-      requiredPermissions: inspected.requiredPermissions,
-      optionalPermissions: inspected.optionalPermissions,
-      grantedPermissions,
-      networkHosts: inspected.networkHosts,
-      modelSlots: existing?.modelSlots ?? {},
-      pinned: existing?.pinned ?? false,
-      iconDataUrl: inspected.iconDataUrl,
-      source,
-      packageSizeBytes: inspected.packageSizeBytes,
-      installedAt: existing?.installedAt ?? timestamp,
-      updatedAt: timestamp,
-      lastOpenedAt: existing?.lastOpenedAt ?? null,
-    };
+    const record = await store.commitPackageInstall({
+      appId: inspected.manifest.id,
+      files: inspected.files,
+      clearExistingData: options?.clearExistingData,
+      buildRecord: (existing) => ({
+        id: inspected.manifest.id,
+        manifest: inspected.manifest,
+        requiredPermissions: inspected.requiredPermissions,
+        optionalPermissions: inspected.optionalPermissions,
+        grantedPermissions,
+        networkHosts: inspected.networkHosts,
+        modelSlots: existing?.modelSlots ?? {},
+        pinned: existing?.pinned ?? false,
+        iconDataUrl: inspected.iconDataUrl,
+        source,
+        packageSizeBytes: inspected.packageSizeBytes,
+        installedAt: existing?.installedAt ?? timestamp,
+        updatedAt: timestamp,
+        packageUpdatedAt: timestamp,
+        lastOpenedAt: existing?.lastOpenedAt ?? null,
+      }),
+    });
 
-    await store.saveRecord(record);
     changes.fire();
     return record;
   }
@@ -317,43 +316,40 @@ export function createMiniAppModule(deps: MiniAppModuleDependencies): MiniAppMod
     },
 
     async setPinned(appId, pinned) {
-      const record = await store.getRecord(appId);
-      if (!record) throw new MiniAppError('Unavailable', `MiniApp "${appId}" is not installed.`);
-      const next: MiniAppRecord = { ...record, pinned, updatedAt: now() };
-      await store.saveRecord(next);
+      const next = await store.updateRecord(appId, (record) => ({
+        ...record,
+        pinned,
+        updatedAt: now(),
+      }));
       changes.fire();
       return next;
     },
 
     async updatePermissions(appId, grantedOptionalPermissions) {
-      const record = await store.getRecord(appId);
-      if (!record) throw new MiniAppError('Unavailable', `MiniApp "${appId}" is not installed.`);
-      const allowedOptional = new Set<MiniAppPermissionLeaf>(record.optionalPermissions);
-      const filtered = grantedOptionalPermissions.filter((leaf) => allowedOptional.has(leaf));
-      const next: MiniAppRecord = {
-        ...record,
-        grantedPermissions: [
-          ...new Set<MiniAppPermissionLeaf>([...record.requiredPermissions, ...filtered]),
-        ],
-        updatedAt: now(),
-      };
-      await store.saveRecord(next);
+      const next = await store.updateRecord(appId, (record) => {
+        const allowedOptional = new Set<MiniAppPermissionLeaf>(record.optionalPermissions);
+        const filtered = grantedOptionalPermissions.filter((leaf) => allowedOptional.has(leaf));
+        return {
+          ...record,
+          grantedPermissions: [
+            ...new Set<MiniAppPermissionLeaf>([...record.requiredPermissions, ...filtered]),
+          ],
+          updatedAt: now(),
+        };
+      });
       changes.fire();
       return next;
     },
 
     async updateModelSlots(appId, slots: MiniAppModelSlots) {
-      const record = await store.getRecord(appId);
-      if (!record) throw new MiniAppError('Unavailable', `MiniApp "${appId}" is not installed.`);
-      const next: MiniAppRecord = {
+      const next = await store.updateRecord(appId, (record) => ({
         ...record,
         modelSlots: {
           ...record.modelSlots,
           ...slots,
         },
         updatedAt: now(),
-      };
-      await store.saveRecord(next);
+      }));
       changes.fire();
       return next;
     },
@@ -400,10 +396,6 @@ export function createMiniAppModule(deps: MiniAppModuleDependencies): MiniAppMod
         readAsset: (path) => files.get(path) ?? null,
       });
 
-      const updated: MiniAppRecord = { ...record, lastOpenedAt: now() };
-      await store.saveRecord(updated);
-      changes.fire();
-
       return {
         appId: record.id,
         version: record.manifest.version,
@@ -412,8 +404,26 @@ export function createMiniAppModule(deps: MiniAppModuleDependencies): MiniAppMod
       };
     },
 
+    async markOpened(appId) {
+      try {
+        await store.updateRecord(appId, (record) => ({
+          ...record,
+          lastOpenedAt: now(),
+        }));
+      } catch (error) {
+        if (error instanceof MiniAppError && error.code === 'Unavailable') {
+          return;
+        }
+        throw error;
+      }
+      changes.fire();
+    },
+
     async readPackageAsset(appId, relativePath): Promise<MiniAppPackageAsset> {
-      const normalized = normalizePackagePath(relativePath);
+      const record = await store.getRecord(appId);
+      const normalized = record
+        ? resolveRelativePackagePath(record.manifest.entry, relativePath)
+        : normalizePackagePath(relativePath);
       if (!normalized) {
         throw new MiniAppError('InvalidArgument', 'Invalid package asset path.');
       }

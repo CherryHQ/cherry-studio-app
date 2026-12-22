@@ -3,11 +3,16 @@
  * leaves the host boundary. Concrete AI/device/MCP tool assembly lives in bootstrap.
  */
 
+import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import {
   MiniAppError,
   type MiniAppHostCapabilitySummary,
   type MiniAppHostMcpToolSummary,
 } from '@/shared/miniApp';
+
+const SECRET_KEY_PATTERN =
+  /^(?:api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|client[_-]?secret|authorization|x-api-key|password|secret|cookie|set-cookie)$/i;
+const MAX_SANITIZE_DEPTH = 24;
 
 const SECRET_PATTERNS: readonly RegExp[] = [
   /Bearer\s+[A-Za-z0-9._~+/=-]+/gi,
@@ -27,6 +32,37 @@ export function redactMiniAppSecrets(text: string): string {
     );
   }
   return out;
+}
+
+export function sanitizeMiniAppHostValue(
+  value: unknown,
+  depth = 0,
+  seen: WeakSet<object> = new WeakSet(),
+): unknown {
+  if (typeof value === 'string') return redactMiniAppSecrets(value);
+  if (value === null || typeof value !== 'object') return value;
+  if (depth >= MAX_SANITIZE_DEPTH || seen.has(value)) return undefined;
+  seen.add(value);
+  try {
+    if (Array.isArray(value)) {
+      return value.map((item) => sanitizeMiniAppHostValue(item, depth + 1, seen));
+    }
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) {
+      return value;
+    }
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value)) {
+      if (SECRET_KEY_PATTERN.test(key)) {
+        out[key] = '[REDACTED]';
+      } else {
+        out[key] = sanitizeMiniAppHostValue(entry, depth + 1, seen);
+      }
+    }
+    return out;
+  } finally {
+    seen.delete(value);
+  }
 }
 
 function toSafeErrorMessage(error: unknown, fallback: string): string {
@@ -71,13 +107,13 @@ export class MiniAppHostCapabilityRunner {
     const set = this.activeControllers.get(appId) ?? new Set<AbortController>();
     set.add(controller);
     this.activeControllers.set(appId, set);
-    const onAbort = () => controller.abort();
-    callerSignal?.addEventListener('abort', onAbort, { once: true });
-    if (callerSignal?.aborted) controller.abort();
+    const linked = linkAbortSignals(
+      callerSignal ? [controller.signal, callerSignal] : [controller.signal],
+    );
     try {
-      return await fn(controller.signal);
+      return await fn(linked.signal);
     } finally {
-      callerSignal?.removeEventListener('abort', onAbort);
+      linked.dispose();
       set.delete(controller);
       if (set.size === 0) this.activeControllers.delete(appId);
     }
@@ -98,7 +134,7 @@ export class MiniAppHostCapabilityRunner {
     }
     return this.withAppSignal(appId, callerSignal, async (signal) => {
       try {
-        return await this.executor.invoke(capabilityId, args, signal);
+        return sanitizeMiniAppHostValue(await this.executor.invoke(capabilityId, args, signal));
       } catch (error) {
         if (signal.aborted) {
           throw new MiniAppError('Cancelled', `Capability "${capabilityId}" was cancelled.`);
@@ -141,7 +177,7 @@ export class MiniAppHostCapabilityRunner {
     }
     return this.withAppSignal(appId, callerSignal, async (signal) => {
       try {
-        return await this.executor.callMcpTool(input, signal);
+        return sanitizeMiniAppHostValue(await this.executor.callMcpTool(input, signal));
       } catch (error) {
         if (signal.aborted) throw new MiniAppError('Cancelled', 'MCP tool call was cancelled.');
         if (error instanceof MiniAppError) throw error;

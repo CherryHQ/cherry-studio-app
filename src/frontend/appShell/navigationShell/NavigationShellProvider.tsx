@@ -16,6 +16,7 @@ import { Keyboard } from 'react-native';
 
 import { useFoldRegionLayout, useWindowClass } from '@/frontend/appShell/layout';
 import { useFirstUseAdmission } from '@/frontend/appShell/navigation';
+import { useOptionalBackendModule } from '@/frontend/data';
 import { usePreference } from '@/frontend/data/hooks/usePreference';
 import {
   parseMiniAppDockTabId,
@@ -61,6 +62,7 @@ import {
 
 export function NavigationShellProvider({ children }: PropsWithChildren) {
   const [rawPinnedTabs, setRawPinnedTabs] = usePreference('ui.navigation.pinned_tabs');
+  const miniApps = useOptionalBackendModule('miniApps');
   const pathname = usePathname();
   const router = useRouter();
   const windowClass = useWindowClass();
@@ -137,6 +139,37 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
       setDragState(null);
     }
   }, [isAtRoot, shellMode]);
+
+  const hasPinnedMiniApp = pinnedTabs.some((id) => parseMiniAppDockTabId(id) !== null);
+  useEffect(() => {
+    if (!miniApps || !hasPinnedMiniApp) return;
+    let cancelled = false;
+    const reconcile = () => {
+      void miniApps.list().then(
+        (items) => {
+          if (cancelled) return;
+          const installedIds = new Set(items.map((item) => item.id));
+          const current = pinnedTabsRef.current;
+          const next = current.filter((tabId) => {
+            const appId = parseMiniAppDockTabId(tabId);
+            return appId === null || installedIds.has(appId);
+          });
+          if (next.length !== current.length) {
+            void setRawPinnedTabsRef.current(next);
+          }
+        },
+        () => {
+          /* Non-fatal: keep existing dock pins when the MiniApp store cannot be read. */
+        },
+      );
+    };
+    reconcile();
+    const unsubscribe = miniApps.subscribe(reconcile);
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [hasPinnedMiniApp, miniApps]);
 
   useEffect(() => {
     if (!dragState) return;

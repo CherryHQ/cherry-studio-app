@@ -1,5 +1,6 @@
 import {
   compareSemver,
+  evaluateMiniAppUpdateEligibility,
   expandPermissions,
   isValidMiniAppId,
   isValidNetworkHost,
@@ -110,5 +111,117 @@ describe('miniApp manifest validation', () => {
         'https://apps.example.com/council/manifest.json',
       ),
     ).toThrow(/same origin/i);
+  });
+
+  it('rejects duplicate network hosts and enforces network <-> network.fetch consistency', () => {
+    expect(() =>
+      parseMiniAppManifest({
+        id: 'com.example.net',
+        name: 'Net',
+        description: 'Duplicate hosts',
+        version: '1.0.0',
+        entry: 'index.html',
+        permissions: ['network.fetch'],
+        network: ['api.github.com', 'api.github.com'],
+      }),
+    ).toThrow(/duplicate hostname/i);
+
+    expect(() =>
+      parseMiniAppManifest({
+        id: 'com.example.net',
+        name: 'Net',
+        description: 'Missing perm',
+        version: '1.0.0',
+        entry: 'index.html',
+        network: ['api.github.com'],
+      }),
+    ).toThrow(/network\.fetch permission/i);
+
+    expect(() =>
+      parseMiniAppManifest({
+        id: 'com.example.net',
+        name: 'Net',
+        description: 'Missing hosts',
+        version: '1.0.0',
+        entry: 'index.html',
+        permissions: ['network.fetch'],
+      }),
+    ).toThrow(/at least one hostname/i);
+  });
+
+  it('evaluates one-tap update eligibility consistently', () => {
+    const installed = {
+      id: 'com.example.habits',
+      manifest: {
+        id: 'com.example.habits',
+        name: 'Habits',
+        description: 'Habits',
+        version: '1.0.0',
+        entry: 'index.html',
+      },
+      requiredPermissions: ['storage.get' as const],
+      optionalPermissions: [],
+      grantedPermissions: ['storage.get' as const, 'storage.set' as const],
+      networkHosts: ['api.github.com'],
+      modelSlots: {},
+      pinned: false,
+      source: { kind: 'agent' as const, fileEntryId: 'entry-1' },
+      packageSizeBytes: 100,
+      installedAt: 1,
+      updatedAt: 1,
+      lastOpenedAt: null,
+    };
+
+    expect(
+      evaluateMiniAppUpdateEligibility({
+        installed,
+        incomingVersion: '1.1.0',
+        incomingRequiredPermissions: ['storage.get'],
+        incomingNetworkHosts: ['api.github.com'],
+        incomingFileEntryId: 'entry-2',
+      }),
+    ).toEqual({
+      isAlreadyApplied: false,
+      canOneTapUpdate: true,
+      disposition: 'upgrade',
+    });
+
+    expect(
+      evaluateMiniAppUpdateEligibility({
+        installed,
+        incomingVersion: '1.0.0',
+        incomingRequiredPermissions: ['storage.get'],
+        incomingNetworkHosts: [],
+        incomingFileEntryId: 'entry-1',
+      }),
+    ).toEqual({
+      isAlreadyApplied: true,
+      canOneTapUpdate: false,
+      disposition: 'reinstall',
+    });
+
+    expect(
+      evaluateMiniAppUpdateEligibility({
+        installed,
+        incomingVersion: '1.2.0',
+        incomingRequiredPermissions: ['clipboard.read'],
+        incomingNetworkHosts: [],
+        incomingFileEntryId: 'entry-2',
+      }).canOneTapUpdate,
+    ).toBe(false);
+
+    expect(
+      evaluateMiniAppUpdateEligibility({
+        installed,
+        incomingVersion: '0.9.0',
+        incomingRequiredPermissions: ['storage.get'],
+        incomingNetworkHosts: [],
+        incomingFileEntryId: 'entry-2',
+      }),
+    ).toEqual({
+      isAlreadyApplied: false,
+      canOneTapUpdate: false,
+      disposition: 'downgrade',
+    });
   });
 });

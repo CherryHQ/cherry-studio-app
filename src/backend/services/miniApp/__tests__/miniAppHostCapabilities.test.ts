@@ -111,4 +111,23 @@ describe('MiniAppHostCapabilityRunner', () => {
       message: 'Not configured',
     });
   });
+
+  it('recursively redacts secret keys and token strings from invoke and MCP results', async () => {
+    const runner = new MiniAppHostCapabilityRunner(
+      makeExecutor({
+        invoke: jest.fn().mockResolvedValueOnce({
+          ok: true,
+          api_key: 'top-secret',
+          nested: { authorization: 'Bearer abcdef123456', note: 'used sk-1234567890abcdef' },
+        }),
+      }),
+    );
+
+    const value = await runner.invoke('local.cherry.demo', 'web_search', {});
+    expect(value).toEqual({
+      ok: true,
+      api_key: '[REDACTED]',
+      nested: { authorization: '[REDACTED]', note: 'used [REDACTED]' },
+    });
+  });
 });

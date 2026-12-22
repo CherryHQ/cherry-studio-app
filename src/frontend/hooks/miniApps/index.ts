@@ -1,5 +1,6 @@
 export { useMiniAppBridge, type MiniAppRuntimeError } from './useMiniAppBridge';
 export {
+  useMarkMiniAppOpened,
   useMiniApp,
   useMiniAppsList,
   useMiniAppsSubscription,
