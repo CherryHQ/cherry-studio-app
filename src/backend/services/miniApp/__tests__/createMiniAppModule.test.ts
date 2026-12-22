@@ -3,7 +3,7 @@ import { zipSync } from 'fflate';
 import { sha256Hex } from '@/shared/utils/sha256';
 
 import { createMiniAppModule } from '../createMiniAppModule';
-import { createStore } from './miniAppTestStore';
+import { createStore } from './_miniAppTestStore';
 
 const enc = new TextEncoder();
 

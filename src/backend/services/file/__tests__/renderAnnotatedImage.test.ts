@@ -36,7 +36,7 @@ const createdSurfaces: {
   height: number;
   dispose: jest.Mock;
   flush: jest.Mock;
-  getCanvas: () => typeof mainCanvas;
+  getCanvas: () => typeof mockCanvas;
   makeImageSnapshot: () => {
     width: () => number;
     height: () => number;
@@ -46,7 +46,7 @@ const createdSurfaces: {
   snapshots: { dispose: jest.Mock; encodeToBytes: jest.Mock }[];
 }[] = [];
 
-const mainCanvas = {
+const mockCanvas = {
   save: jest.fn(),
   restore: jest.fn(),
   translate: jest.fn(),
@@ -86,7 +86,7 @@ jest.mock('@shopify/react-native-skia', () => ({
           height,
           dispose: jest.fn(),
           flush: jest.fn(),
-          getCanvas: () => mainCanvas,
+          getCanvas: () => mockCanvas,
           makeImageSnapshot: () => {
             const snap = {
               width: () => width,
@@ -243,32 +243,32 @@ test('bakes freehand, arrow, rect, pixelated & solid mosaic, and text annotation
   expect(createdSurfaces[1]).toMatchObject({ width: 27, height: 20 });
 
   // Pixelated mosaic draws use FilterMode.Nearest to produce crisp redaction blocks.
-  const nearestDraws = mainCanvas.drawImageRectOptions.mock.calls.filter(
+  const nearestDraws = mockCanvas.drawImageRectOptions.mock.calls.filter(
     (call) => call[3] === FilterMode.Nearest,
   );
   expect(nearestDraws).toHaveLength(2);
-  expect(mainCanvas.clipRect).toHaveBeenCalledTimes(1);
-  expect(mainCanvas.clipPath).toHaveBeenCalledTimes(1);
-  expect(mainCanvas.drawLine).toHaveBeenCalledTimes(1);
-  expect(mainCanvas.drawRect).toHaveBeenCalledTimes(2);
-  expect(mainCanvas.drawRect.mock.calls[0][0]).toEqual(mainCanvas.clipRect.mock.calls[0][0]);
-  expect(mainCanvas.drawRect.mock.invocationCallOrder[0]).toBeLessThan(
-    mainCanvas.clipRect.mock.invocationCallOrder[0],
+  expect(mockCanvas.clipRect).toHaveBeenCalledTimes(1);
+  expect(mockCanvas.clipPath).toHaveBeenCalledTimes(1);
+  expect(mockCanvas.drawLine).toHaveBeenCalledTimes(1);
+  expect(mockCanvas.drawRect).toHaveBeenCalledTimes(2);
+  expect(mockCanvas.drawRect.mock.calls[0][0]).toEqual(mockCanvas.clipRect.mock.calls[0][0]);
+  expect(mockCanvas.drawRect.mock.invocationCallOrder[0]).toBeLessThan(
+    mockCanvas.clipRect.mock.invocationCallOrder[0],
   );
-  expect(mainCanvas.drawPath).toHaveBeenLastCalledWith(
+  expect(mockCanvas.drawPath).toHaveBeenLastCalledWith(
     mockStroke.mock.calls[0][0],
     createdPaints[0],
   );
-  expect(mainCanvas.drawPath.mock.invocationCallOrder.at(-1)).toBeLessThan(
-    mainCanvas.clipPath.mock.invocationCallOrder[0],
+  expect(mockCanvas.drawPath.mock.invocationCallOrder.at(-1)).toBeLessThan(
+    mockCanvas.clipPath.mock.invocationCallOrder[0],
   );
   expect(createdSurfaces[0].snapshots[0].dispose.mock.invocationCallOrder[0]).toBeLessThan(
-    mainCanvas.drawPath.mock.invocationCallOrder[0],
+    mockCanvas.drawPath.mock.invocationCallOrder[0],
   );
-  expect(mainCanvas.drawRRect).toHaveBeenCalledTimes(3); // 1 rect + text pill fill + text pill border
+  expect(mockCanvas.drawRRect).toHaveBeenCalledTimes(3); // 1 rect + text pill fill + text pill border
   expect(createdParagraphs[0].paint).toHaveBeenCalledTimes(1);
   expect(createdParagraphs[0].paint.mock.invocationCallOrder[0]).toBeGreaterThan(
-    mainCanvas.drawRect.mock.invocationCallOrder[1],
+    mockCanvas.drawRect.mock.invocationCallOrder[1],
   );
   expect(createdSurfaces[0].snapshots.at(-1)!.encodeToBytes).toHaveBeenCalledWith(
     ImageFormat.PNG,
@@ -325,14 +325,14 @@ test.each(['contour', 'bitmap'])(
     }
     const result = await exportBrush('pixelate');
     expect(Skia.Path.MakeFromSVGString).toHaveBeenCalledWith('M 240 240 L 480 240');
-    expect(mainCanvas.drawCircle).not.toHaveBeenCalled();
-    expect(mainCanvas.drawPath).toHaveBeenCalledWith(createdPaths[0], createdPaints[0]);
+    expect(mockCanvas.drawCircle).not.toHaveBeenCalled();
+    expect(mockCanvas.drawPath).toHaveBeenCalledWith(createdPaths[0], createdPaints[0]);
     expect(createdPaints[0].setColor).toHaveBeenCalledWith(MOSAIC_FALLBACK_FILL);
     expect(createdPaints[0].setStyle).toHaveBeenCalledWith(PaintStyle.Stroke);
     expect(createdPaints[0].setStrokeWidth).toHaveBeenCalledWith(48);
     expect(createdPaints[0].setAlphaf).toHaveBeenCalledWith(1);
     expect(createdPaints[0].setAntiAlias).toHaveBeenNthCalledWith(1, false);
-    expect(mainCanvas.clipPath).not.toHaveBeenCalled();
+    expect(mockCanvas.clipPath).not.toHaveBeenCalled();
     expect(mockWrite).toHaveBeenCalledTimes(1);
     result.release();
   },

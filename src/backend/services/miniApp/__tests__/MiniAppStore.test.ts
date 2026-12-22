@@ -1,6 +1,6 @@
 import type { MiniAppRecord } from '@/shared/miniApp';
 
-import { createStore } from './miniAppTestStore';
+import { createStore } from './_miniAppTestStore';
 
 function sampleRecord(id = 'com.example.counter'): MiniAppRecord {
   return {

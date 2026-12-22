@@ -4,6 +4,10 @@ import { FeatureGuideOverlay } from '../feature-guide-overlay';
 import { GuideTarget } from '../guide-target';
 import { SpotlightOverlay } from '../spotlight-overlay';
 
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ bottom: 24, left: 0, right: 0, top: 24 }),
+}));
+
 describe('FeatureGuide CherryUI primitives', () => {
   let renderer: ReactTestRenderer | undefined;
 
