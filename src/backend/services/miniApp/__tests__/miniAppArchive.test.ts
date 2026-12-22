@@ -2,7 +2,7 @@ import { zipSync } from 'fflate';
 
 import { sha256Hex } from '@/shared/utils/sha256';
 
-import { inspectMiniAppBytes } from '../miniAppArchive';
+import { inspectMiniAppBytes, miniAppContentHash } from '../miniAppArchive';
 
 const enc = new TextEncoder();
 
@@ -108,4 +108,14 @@ describe('miniAppArchive', () => {
     });
     await expect(inspectMiniAppBytes(noXmlnsZip)).rejects.toThrow(/static SVG/i);
   });
+});
+
+it('hashes the normalized tree with desktop directory and byte framing', async () => {
+  const files = new Map([
+    ['a.txt', enc.encode('one')],
+    ['a/b/c', enc.encode('中')],
+    ['a/d', enc.encode('!')],
+  ]);
+  const framed = 'd:a\nd:a/b\nf:a/b/c:3\n中f:a/d:1\n!f:a.txt:3\none';
+  expect(await miniAppContentHash(files)).toBe('sha256:' + sha256Hex(enc.encode(framed)));
 });

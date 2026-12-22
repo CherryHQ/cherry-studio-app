@@ -20,6 +20,7 @@ import { MiniAppIcon } from './MiniAppIcon';
 import { formatMiniAppDisposition, formatMiniAppPermissionLabel } from './permissionLabels';
 
 export type MiniAppInstallConfirmOptions = {
+  reviewed: MiniAppPreview;
   grantedOptionalPermissions: MiniAppPermissionLeaf[];
   clearExistingData: boolean;
   openAfterInstall: boolean;
@@ -38,7 +39,7 @@ function initialOptionalPermissions(preview: MiniAppPreview): Set<MiniAppPermiss
   const existingSet = new Set(preview.existing?.grantedPermissions ?? []);
   const initial = new Set<MiniAppPermissionLeaf>();
   for (const perm of preview.optionalPermissions) {
-    if (!preview.existing || existingSet.has(perm)) {
+    if (existingSet.has(perm)) {
       initial.add(perm);
     }
   }
@@ -115,6 +116,7 @@ function MiniAppInstallSheetContent({
             loading={installing}
             onPress={() =>
               onConfirm({
+                reviewed: preview,
                 grantedOptionalPermissions: [...selectedOptional],
                 clearExistingData,
                 openAfterInstall: true,
@@ -129,6 +131,7 @@ function MiniAppInstallSheetContent({
             disabled={installing}
             onPress={() =>
               onConfirm({
+                reviewed: preview,
                 grantedOptionalPermissions: [...selectedOptional],
                 clearExistingData,
                 openAfterInstall: false,

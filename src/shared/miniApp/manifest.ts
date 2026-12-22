@@ -29,6 +29,10 @@ const WILDCARD_EXPANSION: Readonly<
   Record<MiniAppPermissionWildcard, readonly MiniAppPermissionLeaf[]>
 > = {
   'ai.*': ['ai.chat'],
+  'db.*': ['db.read', 'db.write'],
+  'voice.*': ['voice.speak', 'voice.dictate', 'voice.transcribe'],
+  'media.*': ['media.pickImage', 'media.takePhoto', 'media.pickFile'],
+
   'storage.*': ['storage.get', 'storage.set', 'storage.delete', 'storage.keys'],
   'file.*': ['file.save', 'file.load', 'file.list', 'file.delete', 'file.export'],
   'notification.*': ['notification.show'],
@@ -583,4 +587,13 @@ export function parseMiniAppDistributionManifest(
       },
     },
   };
+}
+
+export function isMiniAppDataFilename(name: string) {
+  return (
+    /^[A-Za-z0-9._ -]{1,255}$/.test(name) &&
+    name.trim() === name &&
+    name !== '.' &&
+    !name.includes('..')
+  );
 }

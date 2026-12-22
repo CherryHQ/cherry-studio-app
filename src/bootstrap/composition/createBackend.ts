@@ -662,6 +662,8 @@ export function createBackend(
       }),
     );
     return createMiniAppModule({
+      database: () => dbService,
+      voice: getVoice,
       hostVersion: Constants.expoConfig?.version ?? '0.0.0',
       hostCapabilities,
       ai: {
@@ -791,6 +793,14 @@ export function createBackend(
       dispose: {
         kind: 'beforeHost',
         run: () => getSystemEntry.peek()?.dispose() ?? Promise.resolve(),
+      },
+    },
+    {
+      id: 'miniApps',
+      backup: { kind: 'tracked', busy: () => getMiniApps.peek()?.busy() ?? false },
+      dispose: {
+        kind: 'beforeHost',
+        run: () => getMiniApps.peek()?.dispose() ?? Promise.resolve(),
       },
     },
     {

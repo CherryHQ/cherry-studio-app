@@ -160,6 +160,7 @@ export function MiniAppPackToolPart({ part }: { part: MiniAppPackToolPartInput }
       const updated = await miniApps.installFromFile(
         { uri, filename: packed.filename, fileEntryId: packed.fileEntryId },
         {
+          reviewed: { updateAppId: installed.id },
           grantedOptionalPermissions,
           clearExistingData: false,
         },
@@ -186,6 +187,7 @@ export function MiniAppPackToolPart({ part }: { part: MiniAppPackToolPartInput }
       const installed = await miniApps.installFromFile(
         { uri: resolvedUri, filename: packed.filename, fileEntryId: packed.fileEntryId },
         {
+          reviewed: options.reviewed,
           grantedOptionalPermissions: options.grantedOptionalPermissions,
           clearExistingData: options.clearExistingData,
         },

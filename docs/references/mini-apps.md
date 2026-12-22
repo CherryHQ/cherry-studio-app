@@ -2,8 +2,8 @@
 
 Cherry Mobile supports installing, authoring, running, and exporting portable `.miniapp` packages
 aligned with Cherry Studio Desktop's `.miniapp` specification and `window.cherry` capability
-contract, using a pure-TypeScript runtime without native custom-scheme modules or SQLite schema
-changes.
+contract. A MiniApp runs independently of any Agent. The user can create or edit one with the
+authoring tools. Each running document can only use the grants held by its installation.
 
 ## Architecture
 
@@ -15,7 +15,7 @@ changes.
   - `htmlAssembler.ts`: Pure-TS static loader that replaces `/__cherry/theme.css`, inlines relative
     `./` stylesheets, scripts, and small images, injects strict CSP + viewport metadata, and wraps
     standalone HTML files into standard `.miniapp` packages.
-  - `bridgeProtocol.ts`: Frozen `window.cherry` injection script (`app`, `ai`, `storage`, `file`,
+  - `bridgeProtocol.ts`: Frozen `window.cherry` injection script (`app`, `ai`, `storage`, `db`, `voice`, `media`, `host`, `file`,
     `network`, `clipboard`, `notification`, `on`), package-relative `fetch('./...')` bridge shim,
     reload generation guards, and runtime error forwarding.
 - **Backend workflow** (`src/backend/services/miniApp/`):
@@ -23,9 +23,9 @@ changes.
     `isStaticDownloadedSvg` to enforce Desktop archive limits, single wrapper-folder descent, icon
     SHA-256 verification, and static SVG icon safety (`xmlns="http://www.w3.org/2000/svg"`, no
     scripts or external references).
-  - `FileMiniAppStore.ts`: Persists installed apps and per-app KV/file data under
-    `storageDirectory()/Data/MiniApps/` (profile-isolated and measured by `Backend.storage`), using
-    `.bak` last-known-good backups and corrupt-JSON refusal.
+  - `MiniAppStore.ts` serializes changes for each app and publishes packages through
+    `MiniAppService`. A new archive is written under a fresh key before the database transaction.
+    The previous archive is removed after commit. A failed commit leaves the previous app usable.
   - `miniAppAiRunner.ts`: Resolves `default` / `quick` model slots without exposing provider IDs,
     model IDs, or credentials to MiniApps; streams deltas via `RuntimeTextGenerator.generateText`
     and attributes usage with `source.type = 'mini-app'`.
@@ -33,7 +33,7 @@ changes.
     HTTPS SSRF enforcement (`isPublicWebUrl` + `manifest.network` allowlist).
   - `miniAppHostCapabilities.ts`: Exposes selected mobile app capabilities via
     `window.cherry.host.*` (web search/fetch, translation, image generation, and enabled
-    MCP/built-in plugins; device and file-library tools are intentionally excluded) while stripping
+    MCP/built-in plugins) while stripping
     internal endpoint URLs/connection keys and redacting secrets from returned errors and values so
     API keys and credentials never reach MiniApp JS.
   - `createMiniAppModule.ts`: Exposed as `Backend.miniApps` via `createBackend.ts`.
@@ -65,3 +65,45 @@ changes.
     permissions, network hosts, or downgrade are introduced) in `src/frontend/components/MiniApp/`.
   - Hub, Detail sheet, and fullscreen/docked `<WebSurface>` runner (with permanent `Edit with AI`
     action) in `src/frontend/features/miniApps/`.
+
+
+## Data ownership
+
+The active profile's `cherry.db` owns the following tables. The first three follow the desktop
+catalog, installation and grant names. Mobile supports packaged apps. Desktop preset sites and
+rollback snapshots are outside the mobile model.
+
+| Table | Key | Owned data |
+| --- | --- | --- |
+| `mini_app` | `app_id` | Catalog name, entry URL, kind, status, order key and last open time |
+| `mini_app_installation` | `app_id` | Version, desktop tree digest, source origins, manifest, expanded declarations, AI slots and mobile resource keys |
+| `mini_app_grant` | `id`, unique `(app_id, permission)` | Individual grants and the version at which the user granted each one |
+| `mini_app_storage` | `(app_id, key)` | String values for `cherry.storage` |
+| `mini_app_record` | `(app_id, collection, id)` | JSON objects, creation and update times for `cherry.db` |
+
+The catalog stores a stable English name. Display names resolve from `manifest_json` at the
+current locale. The manifest declares permissions, while grant rows decide which declared leaves
+are active. New optional permissions start off. One-tap updates check the incoming package against
+current grants and network hosts inside the install transaction. Replacing the archive invalidates
+the old document's capability calls. Revoking a permission cancels pending calls for that app.
+
+Program bytes live in `Data/MiniApps/packages/<package_key>.miniapp` and private files in
+`Data/MiniApps/data/<data_key>/`. Updates preserve user data by default. Clearing data deletes KV
+and record rows and rotates the private file key. Uninstall cascades to all child rows. Exporting a
+package shares only the program. Full backup v4 includes the database, current packages and private
+files. Restore keeps app-private grants and requires new consent for external access.
+
+## Mobile capabilities
+
+The native bridge chooses the app identity. Record queries accept equality filters on scalar
+top-level fields, ordering and pagination. Each write batch runs in one transaction. A collection
+belongs to one app and never maps to an SQL identifier. An app can store up to 50,000 records and
+50 MiB of record data, separate from 5 MiB of KV storage and 50 MiB of private files.
+
+The system picker copies one user-selected item into private storage. AI user messages can include
+`images` containing private filenames, with a combined limit of 10 MiB. Both the model and the
+app's file-read grant must support the request. Speech uses Cherry's selected engines. Private
+audio transcription returns the text directly without creating documents in the user's library.
+Dictation, cloud speech operations, image generation and each MCP execution require confirmation.
+See the [authoring guide](../../packages/mobile-skills/skills/cherry-miniapp/SKILL.md) for calls
+and permission names.

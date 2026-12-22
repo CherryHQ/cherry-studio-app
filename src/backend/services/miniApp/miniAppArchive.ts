@@ -14,7 +14,7 @@ import {
   type MiniAppPermissionLeaf,
 } from '@/shared/miniApp';
 import { safeParseJson } from '@/shared/utils/safeParseJson';
-import { sha256Hex } from '@/shared/utils/sha256';
+import { sha256Hex, sha256HexChunks } from '@/shared/utils/sha256';
 
 export type InspectedMiniAppArchive = {
   manifest: MiniAppManifest;
@@ -319,4 +319,29 @@ export async function writeMiniAppZipFile(
       error: () => new MiniAppError('QuotaExceeded', 'Packed .miniapp archive exceeds 50 MiB.'),
     },
   });
+}
+
+// Same sorted depth-first directory and file framing as Desktop's hashTree.
+// The archive's compression, timestamps and entry order are immaterial.
+export async function miniAppContentHash(files: ReadonlyMap<string, Uint8Array>) {
+  const encoder = new TextEncoder();
+  function* chunks() {
+    const dirs = new Set<string>();
+    for (const key of [...files.keys()].map((path) => path.replaceAll('/', '\0')).sort()) {
+      const parts = key.split('\0');
+      const path = parts.join('/');
+      let parent = '';
+      for (const name of parts.slice(0, -1)) {
+        parent = parent ? parent + '/' + name : name;
+        if (!dirs.has(parent)) {
+          dirs.add(parent);
+          yield encoder.encode('d:' + parent + '\n');
+        }
+      }
+      const bytes = files.get(path)!;
+      yield encoder.encode('f:' + path + ':' + bytes.length + '\n');
+      yield bytes;
+    }
+  }
+  return 'sha256:' + (await sha256HexChunks(chunks()));
 }

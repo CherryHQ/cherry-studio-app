@@ -73,6 +73,18 @@ export async function generatePiText(
               timestamp,
             };
           }
+          if (message.role === 'user' && message.images?.length) {
+            if (!resolved.model.input.includes('image'))
+              throw new Error('The selected model does not support images.');
+            return {
+              role: 'user' as const,
+              content: [
+                ...(message.content ? [{ type: 'text' as const, text: message.content }] : []),
+                ...message.images.map((image) => ({ type: 'image' as const, ...image })),
+              ],
+              timestamp,
+            };
+          }
           return { role: message.role, content: message.content, timestamp };
         })
       : [

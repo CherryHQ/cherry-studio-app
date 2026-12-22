@@ -3,54 +3,10 @@ import { MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
 import type { MiniAppHostCallbacks } from '@/shared/contracts/miniApp';
 import type { MiniAppRecord } from '@/shared/miniApp';
 
-import { FileMiniAppStore, type MiniAppFileSystem } from '../FileMiniAppStore';
 import { MiniAppAiRunner } from '../miniAppAiRunner';
 import { MiniAppCapabilityDispatcher } from '../miniAppCapabilities';
-
-function createMemoryFs(): MiniAppFileSystem {
-  const files = new Map<string, Uint8Array>();
-  const dirs = new Set<string>(['file:///p', 'file:///c']);
-  const key = (path: readonly string[]) => path.join('/');
-  return {
-    exists: (path) => files.has(key(path)) || dirs.has(key(path)),
-    isDirectory: (path) => dirs.has(key(path)),
-    list: (path) => {
-      const prefix = `${key(path)}/`;
-      const names = new Set<string>();
-      for (const k of [...files.keys(), ...dirs.values()]) {
-        if (!k.startsWith(prefix)) continue;
-        const seg = k.slice(prefix.length).split('/')[0];
-        if (seg) names.add(seg);
-      }
-      return [...names];
-    },
-    readBytes: async (path) => files.get(key(path))!.slice(),
-    writeBytes: async (path, bytes) => {
-      files.set(key(path), bytes.slice());
-    },
-    createDirectory: (path) => {
-      let acc = '';
-      for (const s of path) {
-        acc = acc ? `${acc}/${s}` : s;
-        dirs.add(acc);
-      }
-    },
-    move: (from, to) => {
-      const src = key(from);
-      const dst = key(to);
-      if (files.has(src)) {
-        files.set(dst, files.get(src)!);
-        files.delete(src);
-      }
-    },
-    remove: (path) => {
-      const target = key(path);
-      files.delete(target);
-      dirs.delete(target);
-    },
-    toUri: (path) => key(path),
-  };
-}
+import { MiniAppHostCapabilityRunner } from '../miniAppHostCapabilities';
+import { createStore } from './miniAppTestStore';
 
 function makeRecord(overrides: Partial<MiniAppRecord> = {}): MiniAppRecord {
   return {
@@ -95,10 +51,7 @@ function makeRecord(overrides: Partial<MiniAppRecord> = {}): MiniAppRecord {
 
 describe('MiniAppCapabilityDispatcher & MiniAppAiRunner', () => {
   it('streams AI chunks with mini-app usage attribution and hides model identity from capabilities', async () => {
-    const store = new FileMiniAppStore(createMemoryFs(), {
-      persistent: () => ['file:///p'],
-      cache: () => ['file:///c'],
-    });
+    const { store } = createStore();
     const receivedChunks: unknown[] = [];
     const seenSources: unknown[] = [];
 
@@ -140,13 +93,19 @@ describe('MiniAppCapabilityDispatcher & MiniAppAiRunner', () => {
     });
 
     const host: MiniAppHostCallbacks = {
+      packageKey: 'test',
       isForegroundVisible: () => true,
       onAiChunk: (_callId, chunk) => receivedChunks.push(chunk),
     };
 
     const record = makeRecord();
     const caps = await dispatcher.invoke(record, 'ai.getCapabilities', {}, host);
-    expect(caps).toEqual({ available: true, reasoning: true, contextWindow: null });
+    expect(caps).toEqual({
+      available: true,
+      inputModalities: ['text'],
+      reasoning: true,
+      contextWindow: null,
+    });
     expect(JSON.stringify(caps)).not.toContain('gpt-4o');
     expect(JSON.stringify(caps)).not.toContain('openai');
 
@@ -206,10 +165,7 @@ describe('MiniAppCapabilityDispatcher & MiniAppAiRunner', () => {
   });
 
   it('rejects ungranted permissions, undeclared network hosts, forbidden headers, and background clipboard', async () => {
-    const store = new FileMiniAppStore(createMemoryFs(), {
-      persistent: () => ['file:///p'],
-      cache: () => ['file:///c'],
-    });
+    const { store } = createStore();
     const aiRunner = new MiniAppAiRunner({
       ai: { generateText: jest.fn() },
       cloud: { getState: () => ({ phase: 'idle' }) as never, refresh: jest.fn() },
@@ -226,6 +182,7 @@ describe('MiniAppCapabilityDispatcher & MiniAppAiRunner', () => {
 
     const record = makeRecord();
     const visibleHost: MiniAppHostCallbacks = {
+      packageKey: 'test',
       isForegroundVisible: () => true,
       readClipboard: async () => 'secret',
     };
@@ -245,6 +202,7 @@ describe('MiniAppCapabilityDispatcher & MiniAppAiRunner', () => {
         'clipboard.read',
         {},
         {
+          packageKey: 'test',
           isForegroundVisible: () => false,
           readClipboard: async () => 'secret',
         },
@@ -276,4 +234,118 @@ describe('MiniAppCapabilityDispatcher & MiniAppAiRunner', () => {
       ),
     ).rejects.toMatchObject({ code: 'PermissionDenied' });
   });
+});
+
+it('sends only recognized private images to a vision model and requires a separate read grant', async () => {
+  const loadImage = jest.fn(async () => new Uint8Array([255, 216, 255]));
+  const generateText = jest.fn().mockResolvedValue({ finishReason: 'stop', text: 'photo' });
+  const runner = new MiniAppAiRunner({
+    ai: { generateText },
+    loadImage,
+    cloud: { getState: jest.fn(), refresh: jest.fn() },
+    models: {
+      getById: async () => ({ capabilities: [MODEL_CAPABILITY.IMAGE_RECOGNITION] }) as never,
+    },
+    preference: { get: async () => 'openai::gpt-4o' },
+    locale: () => 'en',
+  });
+  const request = {
+    messages: [{ role: 'user' as const, content: 'What?', images: ['photo.jpg'] }],
+  };
+  await expect(runner.chat({ app: makeRecord(), request, callId: '1' })).rejects.toMatchObject({
+    code: 'PermissionDenied',
+  });
+  expect(loadImage).not.toHaveBeenCalled();
+  const app = makeRecord({ grantedPermissions: ['file.load', 'ai.chat'] });
+  await runner.chat({ app, request, callId: '2' });
+  expect(loadImage).toHaveBeenCalledWith(app.id, 'photo.jpg');
+  expect(generateText).toHaveBeenCalledWith(
+    expect.objectContaining({
+      messages: [
+        { role: 'user', content: 'What?', images: [{ mimeType: 'image/jpeg', data: '/9j/' }] },
+      ],
+    }),
+    expect.anything(),
+  );
+});
+
+it('filters host discovery, refuses other tools and asks before invoking a granted image tool', async () => {
+  const { store } = createStore();
+  const invoke = jest.fn();
+  const hostCapabilities = new MiniAppHostCapabilityRunner({
+    getCapabilities: async () => [
+      { id: 'generate_image', category: 'ai', description: 'Generate' },
+      { id: 'translate', category: 'ai', description: 'Translate' },
+    ],
+    invoke,
+    listMcpTools: jest.fn(),
+    callMcpTool: jest.fn(),
+  });
+  const dispatcher = new MiniAppCapabilityDispatcher({
+    store,
+    hostCapabilities,
+    aiRunner: new MiniAppAiRunner({
+      ai: { generateText: jest.fn() },
+      cloud: { getState: jest.fn(), refresh: jest.fn() },
+      models: { getById: jest.fn() },
+      preference: { get: jest.fn() },
+      locale: () => 'en',
+    }),
+    hostVersion: '1',
+    locale: () => 'en',
+  });
+  const host = {
+    packageKey: 'test',
+    isForegroundVisible: () => true,
+    confirm: jest.fn(async () => false),
+  };
+  const app = makeRecord({ grantedPermissions: ['host.generateImage'] });
+  expect(await dispatcher.invoke(app, 'host.getCapabilities', {}, host)).toEqual([
+    expect.objectContaining({ id: 'generate_image' }),
+  ]);
+  await expect(
+    dispatcher.invoke(app, 'host.invoke', { capabilityId: 'translate' }, host),
+  ).rejects.toMatchObject({ code: 'PermissionDenied' });
+  await expect(
+    dispatcher.invoke(app, 'host.invoke', { capabilityId: 'generate_image' }, host),
+  ).rejects.toMatchObject({ code: 'PermissionDenied' });
+  expect(host.confirm).toHaveBeenCalledTimes(1);
+  expect(invoke).not.toHaveBeenCalled();
+});
+
+it('copies only the selected media into the calling installation and requires file.save', async () => {
+  const { store } = createStore();
+  const app = makeRecord({ grantedPermissions: ['media.pickImage'] });
+  await store.commitPackageInstall({ appId: app.id, files: new Map(), buildRecord: () => app });
+  const dispatcher = new MiniAppCapabilityDispatcher({
+    store,
+    hostVersion: '1',
+    locale: () => 'en',
+    aiRunner: new MiniAppAiRunner({
+      ai: { generateText: jest.fn() },
+      cloud: { getState: jest.fn(), refresh: jest.fn() },
+      models: { getById: jest.fn() },
+      preference: { get: jest.fn() },
+      locale: () => 'en',
+    }),
+  });
+  const bytes = new Uint8Array([255, 216, 255]);
+  const host = {
+    packageKey: 'test',
+    isForegroundVisible: () => true,
+    pickMedia: jest.fn(async () => ({ bytes, extension: 'jpg', mediaType: 'image/jpeg' })),
+  };
+  await expect(dispatcher.invoke(app, 'media.pickImage', {}, host)).rejects.toMatchObject({
+    code: 'PermissionDenied',
+  });
+  expect(host.pickMedia).not.toHaveBeenCalled();
+  const result = await dispatcher.invoke(
+    { ...app, grantedPermissions: ['media.pickImage', 'file.save'] },
+    'media.pickImage',
+    {},
+    host,
+  );
+  const { names } = await store.fileList(app.id);
+  expect(result).toEqual({ name: names[0], mediaType: 'image/jpeg', size: 3 });
+  expect(await store.fileLoad(app.id, names[0]!)).toEqual(bytes);
 });

@@ -444,6 +444,11 @@ export async function restoreDeviceState(
     await db.runAsync(
       'UPDATE agent SET default_workspace_folder_id = NULL WHERE default_workspace_folder_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM file_folder WHERE id = agent.default_workspace_folder_id)',
     );
+    // Device, network and paid capabilities need fresh consent on the destination.
+    await db.runAsync(`DELETE FROM mini_app_grant WHERE permission NOT IN (
+      'storage.get','storage.set','storage.delete','storage.keys','db.read','db.write',
+      'file.save','file.load','file.list','file.delete'
+    )`);
     await db.runAsync('DELETE FROM desktop_connection');
     await db.runAsync('DELETE FROM app_state WHERE key = ?', BACKUP_PROFILE_KEY);
     await db.runAsync(

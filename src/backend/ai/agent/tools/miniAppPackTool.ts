@@ -14,7 +14,7 @@ import {
   inspectMiniAppFileUri,
   validateMiniAppFiles,
   writeMiniAppZipFile,
-  type FileMiniAppStore,
+  type MiniAppStore,
 } from '@/backend/services/miniApp';
 import {
   type FileEntry,
@@ -123,8 +123,8 @@ export type MiniAppPackFilesPort = {
   getUri?: (id: FileEntryId) => Promise<string | null | undefined>;
 };
 
-export type MiniAppPackStorePort = Pick<FileMiniAppStore, 'getRecord'> &
-  Partial<Pick<FileMiniAppStore, 'readAllPackageFiles'>>;
+export type MiniAppPackStorePort = Pick<MiniAppStore, 'getRecord'> &
+  Partial<Pick<MiniAppStore, 'readAllPackageFiles'>>;
 
 export type MiniAppPackSourceFilesPort = {
   access: Pick<WorkspaceFileAccess, 'resolveRead'>;

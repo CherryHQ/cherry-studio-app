@@ -74,6 +74,7 @@ export function FileMiniAppViewer({ file }: { file: FileViewerSource }) {
           fileEntryId: file.kind === 'managed' ? file.entry.id : undefined,
         },
         {
+          reviewed: options.reviewed,
           grantedOptionalPermissions: options.grantedOptionalPermissions,
           clearExistingData: options.clearExistingData,
         },
@@ -105,6 +106,7 @@ export function FileMiniAppViewer({ file }: { file: FileViewerSource }) {
           fileEntryId: file.kind === 'managed' ? file.entry.id : undefined,
         },
         {
+          reviewed: { updateAppId: installed.id },
           grantedOptionalPermissions,
           clearExistingData: false,
         },

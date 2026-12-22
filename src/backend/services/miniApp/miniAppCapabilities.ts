@@ -1,3 +1,5 @@
+import { v4 as uuid } from 'uuid';
+
 import {
   createHttpClient,
   isHttpError,
@@ -21,9 +23,10 @@ import {
   type MiniAppRecord,
 } from '@/shared/miniApp';
 
-import type { FileMiniAppStore } from './FileMiniAppStore';
 import type { MiniAppAiRunner } from './miniAppAiRunner';
 import type { MiniAppHostCapabilityRunner } from './miniAppHostCapabilities';
+import type { MiniAppStore } from './MiniAppStore';
+import { MiniAppVoice, type MiniAppVoicePort } from './miniAppVoice';
 
 const FORBIDDEN_REQUEST_HEADERS = new Set([
   'host',
@@ -52,7 +55,8 @@ const ALLOWED_FETCH_METHODS = new Set<HttpMethod>([
 const NETWORK_RATE_WINDOW_MS = 60_000;
 
 export type MiniAppCapabilityDispatcherDeps = {
-  store: FileMiniAppStore;
+  store: MiniAppStore;
+  voice?: () => MiniAppVoicePort;
   aiRunner: MiniAppAiRunner;
   hostCapabilities?: MiniAppHostCapabilityRunner;
   hostVersion: string;
@@ -60,24 +64,80 @@ export type MiniAppCapabilityDispatcherDeps = {
   now?: () => number;
 };
 
+const hostPermissions = new Map<string, MiniAppPermissionLeaf>([
+  ['web_search', 'host.webSearch'],
+  ['web_fetch', 'host.webFetch'],
+  ['translate', 'host.translate'],
+  ['generate_image', 'host.generateImage'],
+]);
+
+// One policy for every bridge method. Empty lists are public, each other list
+// requires at least one grant. Parameter-dependent operations narrow this below.
+const permissions: Record<MiniAppCapabilityMethod, readonly MiniAppPermissionLeaf[]> = {
+  'app.getInfo': [],
+  'app.getPermissions': [],
+  'ai.chat': ['ai.chat'],
+  'ai.cancel': ['ai.chat'],
+  'ai.getCapabilities': ['ai.chat'],
+  'db.query': ['db.read'],
+  'db.count': ['db.read'],
+  'db.aggregate': ['db.read'],
+  'db.insert': ['db.write'],
+  'db.update': ['db.write'],
+  'db.delete': ['db.write'],
+  'db.batch': ['db.write'],
+  'storage.get': ['storage.get'],
+  'storage.set': ['storage.set'],
+  'storage.delete': ['storage.delete'],
+  'storage.keys': ['storage.keys'],
+  'storage.usage': ['storage.get', 'storage.set', 'storage.delete', 'storage.keys'],
+  'file.save': ['file.save'],
+  'file.load': ['file.load'],
+  'file.delete': ['file.delete'],
+  'file.list': ['file.list'],
+  'file.export': ['file.export'],
+  'file.usage': ['file.save', 'file.load', 'file.list', 'file.delete', 'file.export'],
+  'media.pickImage': ['media.pickImage'],
+  'media.takePhoto': ['media.takePhoto'],
+  'media.pickFile': ['media.pickFile'],
+  'voice.speak': ['voice.speak'],
+  'voice.stopSpeaking': ['voice.speak'],
+  'voice.listVoices': ['voice.speak'],
+  'voice.dictate': ['voice.dictate'],
+  'voice.stopDictation': ['voice.dictate'],
+  'voice.transcribe': ['voice.transcribe'],
+  'voice.getCapabilities': ['voice.speak', 'voice.dictate', 'voice.transcribe'],
+  'network.fetch': ['network.fetch'],
+  'notification.show': ['notification.show'],
+  'clipboard.read': ['clipboard.read'],
+  'clipboard.write': ['clipboard.write'],
+  'host.getCapabilities': [],
+  'host.invoke': [...hostPermissions.values()],
+  'host.listMcpTools': ['host.mcp'],
+  'host.callMcpTool': ['host.mcp'],
+};
+
 export class MiniAppCapabilityDispatcher {
+  private readonly voice: MiniAppVoice;
+  private readonly calls = new Map<string, AbortController>();
+  private readonly prompting = new Set<string>();
   private readonly networkTimestamps = new Map<string, number[]>();
-  private readonly activeNetworkControllers = new Map<string, Set<AbortController>>();
   private readonly now: () => number;
 
   constructor(private readonly deps: MiniAppCapabilityDispatcherDeps) {
+    this.voice = new MiniAppVoice(deps.store, deps.voice);
     this.now = deps.now ?? Date.now;
   }
 
   cancelAppCalls(appId: string): void {
+    this.calls.get(appId)?.abort();
+    this.calls.delete(appId);
     this.deps.aiRunner.cancelAppCalls(appId);
     this.deps.hostCapabilities?.cancelAppCalls(appId);
-    const active = this.activeNetworkControllers.get(appId);
-    if (!active) return;
-    for (const controller of active) {
-      controller.abort();
-    }
-    this.activeNetworkControllers.delete(appId);
+  }
+
+  dispose() {
+    for (const appId of this.calls.keys()) this.cancelAppCalls(appId);
   }
 
   async invoke(
@@ -85,11 +145,94 @@ export class MiniAppCapabilityDispatcher {
     method: MiniAppCapabilityMethod,
     params: Record<string, unknown>,
     host: MiniAppHostCallbacks,
-    signal?: AbortSignal,
+    caller?: AbortSignal,
+  ) {
+    const controller = this.calls.get(record.id) ?? new AbortController();
+    this.calls.set(record.id, controller);
+    const linked = linkAbortSignals(caller ? [controller.signal, caller] : [controller.signal]);
+    try {
+      linked.signal.throwIfAborted();
+      const result = await this.dispatch(record, method, params, host, linked.signal);
+      linked.signal.throwIfAborted();
+      return result;
+    } catch (error) {
+      if (linked.signal.aborted) throw new MiniAppError('Cancelled', 'Operation cancelled.');
+      if (error instanceof MiniAppError) throw error;
+      throw new MiniAppError('Internal', 'MiniApp operation failed.', { cause: error });
+    } finally {
+      linked.dispose();
+    }
+  }
+
+  private async dispatch(
+    record: MiniAppRecord,
+    method: MiniAppCapabilityMethod,
+    params: Record<string, unknown>,
+    host: MiniAppHostCallbacks,
+    signal: AbortSignal,
   ): Promise<unknown> {
     const granted = new Set<MiniAppPermissionLeaf>(record.grantedPermissions);
 
+    if (typeof method !== 'string' || !Object.hasOwn(permissions, method))
+      throw new MiniAppError('PermissionDenied', 'Unknown MiniApp method.');
+    const required = permissions[method];
+    if (required.length) requireAnyPermission(granted, required);
+    const foreground = () => {
+      signal.throwIfAborted();
+      if (!host.isForegroundVisible())
+        throw new MiniAppError('PermissionDenied', 'This operation requires a visible MiniApp.');
+    };
+    if (
+      !/^(app|storage|db)\./.test(method) &&
+      (!method.startsWith('file.') || method === 'file.export')
+    )
+      foreground();
+    const confirm = async (permission: MiniAppPermissionLeaf, detail: string) => {
+      foreground();
+      if (this.prompting.has(record.id))
+        throw new MiniAppError('RateLimited', 'Confirmation in progress.');
+      this.prompting.add(record.id);
+      try {
+        if (!(await host.confirm?.(permission, detail)))
+          throw new MiniAppError('PermissionDenied', 'Operation declined.');
+        foreground();
+      } finally {
+        this.prompting.delete(record.id);
+      }
+    };
+
     switch (method) {
+      case 'db.query':
+      case 'db.count':
+      case 'db.aggregate':
+        return this.deps.store.readRecords(record.id, method, params);
+      case 'db.insert':
+      case 'db.update':
+      case 'db.delete':
+      case 'db.batch':
+        return this.deps.store.writeRecords(record.id, method, params);
+      case 'voice.transcribe':
+        requirePermission(granted, 'file.load');
+        return this.voice.invoke(record, method, params, signal, confirm);
+      case 'voice.getCapabilities':
+      case 'voice.listVoices':
+      case 'voice.speak':
+      case 'voice.stopSpeaking':
+      case 'voice.dictate':
+      case 'voice.stopDictation':
+        return this.voice.invoke(record, method, params, signal, confirm);
+      case 'media.pickImage':
+      case 'media.takePhoto':
+      case 'media.pickFile': {
+        requirePermission(granted, 'file.save');
+        if (!host.pickMedia) throw new MiniAppError('Unavailable', 'Picker unavailable.');
+        const selection = await host.pickMedia(method);
+        if (!selection) return null;
+        foreground();
+        const name = uuid() + '.' + selection.extension;
+        await this.deps.store.fileSave(record.id, name, selection.bytes);
+        return { name, mediaType: selection.mediaType, size: selection.bytes.length };
+      }
       case 'app.getInfo':
         return {
           appId: record.id,
@@ -107,19 +250,11 @@ export class MiniAppCapabilityDispatcher {
       }
 
       case 'ai.getCapabilities': {
-        requirePermission(granted, 'ai.chat');
         const slot = params.model === 'quick' ? 'quick' : 'default';
         return this.deps.aiRunner.getCapabilities(record, slot as MiniAppModelSlot, signal);
       }
 
       case 'ai.chat': {
-        requirePermission(granted, 'ai.chat');
-        if (!host.isForegroundVisible()) {
-          throw new MiniAppError(
-            'PermissionDenied',
-            'MiniApp AI requests require the MiniApp to be visible in the foreground.',
-          );
-        }
         const callId = typeof params.callId === 'string' ? params.callId : '';
         const request = params.request as MiniAppAiChatRequest | undefined;
         if (!request || typeof request !== 'object') {
@@ -141,11 +276,9 @@ export class MiniAppCapabilityDispatcher {
       }
 
       case 'storage.get':
-        requirePermission(granted, 'storage.get');
         return this.deps.store.storageGet(record.id, requireStringParam(params.key, 'key'));
 
       case 'storage.set':
-        requirePermission(granted, 'storage.set');
         return this.deps.store.storageSet(
           record.id,
           requireStringParam(params.key, 'key'),
@@ -153,24 +286,15 @@ export class MiniAppCapabilityDispatcher {
         );
 
       case 'storage.delete':
-        requirePermission(granted, 'storage.delete');
         return this.deps.store.storageDelete(record.id, requireStringParam(params.key, 'key'));
 
       case 'storage.keys':
-        requirePermission(granted, 'storage.keys');
         return this.deps.store.storageKeys(record.id);
 
       case 'storage.usage':
-        requireAnyPermission(granted, [
-          'storage.get',
-          'storage.set',
-          'storage.delete',
-          'storage.keys',
-        ]);
         return this.deps.store.storageUsage(record.id);
 
       case 'file.save': {
-        requirePermission(granted, 'file.save');
         const name = requireStringParam(params.name, 'name');
         const data = requireStringParam(params.data, 'data');
         const bytes = decodeBase64ToBytes(data);
@@ -181,34 +305,23 @@ export class MiniAppCapabilityDispatcher {
       }
 
       case 'file.load': {
-        requirePermission(granted, 'file.load');
         const name = requireStringParam(params.name, 'name');
         const bytes = await this.deps.store.fileLoad(record.id, name);
         return { data: bytes ? encodeBytesToBase64(bytes) : null };
       }
 
       case 'file.list':
-        requirePermission(granted, 'file.list');
         return this.deps.store.fileList(record.id);
 
       case 'file.delete':
-        requirePermission(granted, 'file.delete');
         return this.deps.store.fileDelete(record.id, requireStringParam(params.name, 'name'));
 
       case 'file.usage':
-        requireAnyPermission(granted, [
-          'file.save',
-          'file.load',
-          'file.list',
-          'file.delete',
-          'file.export',
-        ]);
         return this.deps.store.fileUsage(record.id);
 
       case 'file.export': {
-        requirePermission(granted, 'file.export');
         const name = requireStringParam(params.name, 'name');
-        const uri = this.deps.store.getSavedFileUri(record.id, name);
+        const uri = await this.deps.store.getSavedFileUri(record.id, name);
         if (!uri) {
           throw new MiniAppError('Unavailable', `File "${name}" was not found.`);
         }
@@ -223,17 +336,11 @@ export class MiniAppCapabilityDispatcher {
           typeof options.suggestedName === 'string' && options.suggestedName.trim()
             ? options.suggestedName.trim()
             : name;
+        foreground();
         return host.exportFile({ uri, suggestedName });
       }
 
       case 'network.fetch': {
-        requirePermission(granted, 'network.fetch');
-        if (!host.isForegroundVisible()) {
-          throw new MiniAppError(
-            'PermissionDenied',
-            'Network requests require the MiniApp to be visible in the foreground.',
-          );
-        }
         const request = params.request as MiniAppNetworkFetchRequest | undefined;
         if (!request || typeof request !== 'object') {
           throw new MiniAppError('InvalidArgument', 'network.fetch requires a request object.');
@@ -242,13 +349,6 @@ export class MiniAppCapabilityDispatcher {
       }
 
       case 'clipboard.read': {
-        requirePermission(granted, 'clipboard.read');
-        if (!host.isForegroundVisible()) {
-          throw new MiniAppError(
-            'PermissionDenied',
-            'Clipboard access requires the MiniApp to be active in the foreground.',
-          );
-        }
         if (!host.readClipboard) {
           throw new MiniAppError('Unavailable', 'Clipboard access is unavailable.');
         }
@@ -257,13 +357,6 @@ export class MiniAppCapabilityDispatcher {
       }
 
       case 'clipboard.write': {
-        requirePermission(granted, 'clipboard.write');
-        if (!host.isForegroundVisible()) {
-          throw new MiniAppError(
-            'PermissionDenied',
-            'Clipboard access requires the MiniApp to be active in the foreground.',
-          );
-        }
         if (!host.writeClipboard) {
           throw new MiniAppError('Unavailable', 'Clipboard access is unavailable.');
         }
@@ -273,13 +366,6 @@ export class MiniAppCapabilityDispatcher {
       }
 
       case 'notification.show': {
-        requirePermission(granted, 'notification.show');
-        if (!host.isForegroundVisible()) {
-          throw new MiniAppError(
-            'PermissionDenied',
-            'Notifications require the MiniApp to be visible in the foreground.',
-          );
-        }
         const title = requireStringParam(params.title, 'title').trim();
         if (!title) throw new MiniAppError('InvalidArgument', 'notification.show requires title.');
         const body = typeof params.body === 'string' ? params.body.trim() : undefined;
@@ -292,16 +378,14 @@ export class MiniAppCapabilityDispatcher {
 
       case 'host.getCapabilities': {
         if (!this.deps.hostCapabilities) return [];
-        return this.deps.hostCapabilities.getCapabilities();
+        if (![...hostPermissions.values()].some((leaf) => granted.has(leaf))) return [];
+        return (await this.deps.hostCapabilities.getCapabilities()).filter((item) => {
+          const leaf = hostPermissions.get(item.id);
+          return leaf && granted.has(leaf);
+        });
       }
 
       case 'host.invoke': {
-        if (!host.isForegroundVisible()) {
-          throw new MiniAppError(
-            'PermissionDenied',
-            'Host capability calls require the MiniApp to be visible in the foreground.',
-          );
-        }
         if (!this.deps.hostCapabilities) {
           throw new MiniAppError('Unavailable', 'Host capabilities are unavailable.');
         }
@@ -310,6 +394,10 @@ export class MiniAppCapabilityDispatcher {
           params.args && typeof params.args === 'object' && !Array.isArray(params.args)
             ? (params.args as Record<string, unknown>)
             : {};
+        const permission = hostPermissions.get(capabilityId);
+        if (!permission) throw new MiniAppError('PermissionDenied', 'Unknown host capability.');
+        requirePermission(granted, permission);
+        if (permission === 'host.generateImage') await confirm(permission, JSON.stringify(args));
         return this.deps.hostCapabilities.invoke(record.id, capabilityId, args, signal);
       }
 
@@ -319,12 +407,6 @@ export class MiniAppCapabilityDispatcher {
       }
 
       case 'host.callMcpTool': {
-        if (!host.isForegroundVisible()) {
-          throw new MiniAppError(
-            'PermissionDenied',
-            'MCP tool calls require the MiniApp to be visible in the foreground.',
-          );
-        }
         if (!this.deps.hostCapabilities) {
           throw new MiniAppError('Unavailable', 'MCP runtime is unavailable.');
         }
@@ -334,6 +416,13 @@ export class MiniAppCapabilityDispatcher {
           params.args && typeof params.args === 'object' && !Array.isArray(params.args)
             ? (params.args as Record<string, unknown>)
             : undefined;
+        const tools = await this.deps.hostCapabilities.listMcpTools(record.id, signal);
+        const tool = tools.find((item) => item.serverId === serverId && item.toolName === toolName);
+        if (!tool) throw new MiniAppError('Unavailable', 'Tool unavailable.');
+        await confirm(
+          'host.mcp',
+          [tool.serverName, serverId, tool.toolName, JSON.stringify(args ?? {})].join('\n'),
+        );
         return this.deps.hostCapabilities.callMcpTool(
           record.id,
           { serverId, toolName, ...(args ? { args } : {}) },
@@ -346,7 +435,7 @@ export class MiniAppCapabilityDispatcher {
   private async executeNetworkFetch(
     record: MiniAppRecord,
     request: MiniAppNetworkFetchRequest,
-    callerSignal?: AbortSignal,
+    signal: AbortSignal,
   ): Promise<MiniAppNetworkFetchResponse> {
     if (typeof request.url !== 'string' || !request.url.trim()) {
       throw new MiniAppError('InvalidArgument', 'network.fetch requires a URL string.');
@@ -437,16 +526,6 @@ export class MiniAppCapabilityDispatcher {
     recent.push(now);
     this.networkTimestamps.set(record.id, recent);
 
-    const controller = new AbortController();
-    const appControllers =
-      this.activeNetworkControllers.get(record.id) ?? new Set<AbortController>();
-    appControllers.add(controller);
-    this.activeNetworkControllers.set(record.id, appControllers);
-
-    const linked = linkAbortSignals(
-      callerSignal ? [controller.signal, callerSignal] : [controller.signal],
-    );
-
     try {
       const client = createHttpClient({
         baseUrl: parsed.origin,
@@ -463,7 +542,7 @@ export class MiniAppCapabilityDispatcher {
         responseType: 'arraybuffer' as const,
         maxResponseBytes: MINI_APP_LIMITS.networkResponseMaxBytes,
         timeoutMs: MINI_APP_LIMITS.networkTimeoutMs,
-        signal: linked.signal,
+        signal,
       };
       const response =
         method === 'GET' || method === 'HEAD'
@@ -481,7 +560,7 @@ export class MiniAppCapabilityDispatcher {
         body: encodeBytesToBase64(responseBytes),
       };
     } catch (error) {
-      if (linked.signal.aborted) {
+      if (signal.aborted) {
         throw new MiniAppError('Cancelled', 'Network request was cancelled.');
       }
       if (isHttpError(error) && error.status !== undefined) {
@@ -498,10 +577,6 @@ export class MiniAppCapabilityDispatcher {
         error instanceof Error && error.message ? error.message : 'Network request failed.',
         { cause: error },
       );
-    } finally {
-      linked.dispose();
-      appControllers.delete(controller);
-      if (appControllers.size === 0) this.activeNetworkControllers.delete(record.id);
     }
   }
 }

@@ -135,6 +135,7 @@ export type AudioTranscriptionOptions = VoiceRequestOptions & {
 export type AudioTranscriptionResult = { entry: FileEntry; durationSeconds: number };
 
 export type DictationOptions = VoiceRequestOptions & {
+  expectedEngine?: VoiceEngineId;
   /** The whole transcript so far; engines without live results call it once with the final text. */
   onText?: (text: string) => void;
   /** Input level from 0 to 1 while capturing. */
@@ -182,6 +183,7 @@ export type SpeakSystemLabels = {
 };
 
 export type SpeakOptions = VoiceRequestOptions & {
+  expectedEngine?: VoiceEngineId;
   /** Caller identity of the text being read, for example a message id. */
   key?: string;
   /** Defaults to Markdown. Use plainText for prose that has already been extracted. */
@@ -212,7 +214,7 @@ export type VoiceActivity =
   | { kind: 'dictating' }
   | {
       kind: 'transcribing';
-      fileEntryId: FileEntryId;
+      fileEntryId: FileEntryId | null;
       key?: string;
       progress?: AudioTranscriptionProgress;
     }

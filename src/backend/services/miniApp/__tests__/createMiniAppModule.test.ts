@@ -3,72 +3,9 @@ import { zipSync } from 'fflate';
 import { sha256Hex } from '@/shared/utils/sha256';
 
 import { createMiniAppModule } from '../createMiniAppModule';
-import { FileMiniAppStore, type MiniAppFileSystem } from '../FileMiniAppStore';
+import { createStore } from './miniAppTestStore';
 
 const enc = new TextEncoder();
-
-function createMemoryFs(): MiniAppFileSystem {
-  const files = new Map<string, Uint8Array>();
-  const dirs = new Set<string>(['file:///p', 'file:///c']);
-  const key = (path: readonly string[]) => path.join('/');
-  return {
-    exists: (path) => files.has(key(path)) || dirs.has(key(path)),
-    isDirectory: (path) => dirs.has(key(path)),
-    list: (path) => {
-      const prefix = `${key(path)}/`;
-      const names = new Set<string>();
-      for (const k of [...files.keys(), ...dirs.values()]) {
-        if (!k.startsWith(prefix)) continue;
-        const seg = k.slice(prefix.length).split('/')[0];
-        if (seg) names.add(seg);
-      }
-      return [...names];
-    },
-    readBytes: async (path) => files.get(key(path))!.slice(),
-    writeBytes: async (path, bytes) => {
-      files.set(key(path), bytes.slice());
-    },
-    createDirectory: (path) => {
-      let acc = '';
-      for (const s of path) {
-        acc = acc ? `${acc}/${s}` : s;
-        dirs.add(acc);
-      }
-    },
-    move: (from, to) => {
-      const src = key(from);
-      const dst = key(to);
-      if (files.has(src)) {
-        files.set(dst, files.get(src)!);
-        files.delete(src);
-        return;
-      }
-      if (dirs.has(src)) {
-        dirs.delete(src);
-        dirs.add(dst);
-        const prefix = `${src}/`;
-        for (const k of [...files.keys()]) {
-          if (k.startsWith(prefix)) {
-            files.set(`${dst}/${k.slice(prefix.length)}`, files.get(k)!);
-            files.delete(k);
-          }
-        }
-        for (const d of [...dirs.values()]) {
-          if (d.startsWith(prefix)) {
-            dirs.add(`${dst}/${d.slice(prefix.length)}`);
-            dirs.delete(d);
-          }
-        }
-      }
-    },
-    remove: (path) => {
-      const target = key(path);
-      files.delete(target);
-      dirs.delete(target);
-    },
-    toUri: (path) => key(path),
-  };
-}
 
 describe('createMiniAppModule', () => {
   it('installs from a verified Desktop HTTPS distribution manifest and loads assembled runtime HTML', async () => {
@@ -90,10 +27,7 @@ describe('createMiniAppModule', () => {
       'data.json': enc.encode('{"items":[1,2,3]}'),
     });
 
-    const store = new FileMiniAppStore(createMemoryFs(), {
-      persistent: () => ['file:///p'],
-      cache: () => ['file:///c'],
-    });
+    const { store } = createStore();
     const module = createMiniAppModule({
       hostVersion: '0.9.0',
       store,
@@ -123,7 +57,7 @@ describe('createMiniAppModule', () => {
 
     const installed = await module.installFromUrl(
       { url: 'https://apps.example.com/council/manifest.json' },
-      { grantedOptionalPermissions: ['ai.chat'] },
+      { reviewed: preview, grantedOptionalPermissions: ['ai.chat'] },
     );
     expect(installed.grantedPermissions).toContain('ai.chat');
 
@@ -143,9 +77,32 @@ describe('createMiniAppModule', () => {
     expect(onChange).toHaveBeenCalledTimes(1);
     expect((await module.get('com.example.council'))?.lastOpenedAt).not.toBeNull();
 
-    const asset = await module.readPackageAsset('com.example.council', './data.json');
+    const asset = await module.readPackageAsset(
+      'com.example.council',
+      './data.json',
+      runtime.packageKey,
+    );
     expect(asset.mediaType).toBe('application/json');
     expect(asset.size).toBe(17);
+
+    const host = { isForegroundVisible: () => true, packageKey: runtime.packageKey };
+    await module.setPermission(installed.id, 'storage.set', false);
+    await expect(
+      module.invokeCapability(installed.id, 'storage.set', { key: 'k', value: 'v' }, host),
+    ).rejects.toMatchObject({ code: 'PermissionDenied' });
+    await expect(
+      module.installFromUrl(
+        { url: 'https://apps.example.com/council/manifest.json' },
+        { reviewed: { ...preview, digest: '0'.repeat(64) } },
+      ),
+    ).rejects.toMatchObject({ code: 'PermissionDenied' });
+    await module.installFromUrl(
+      { url: 'https://apps.example.com/council/manifest.json' },
+      { reviewed: preview },
+    );
+    await expect(
+      module.invokeCapability(installed.id, 'storage.keys', {}, host),
+    ).rejects.toMatchObject({ code: 'Cancelled' });
   });
 
   it('resolves dynamic readPackageAsset relative to nested manifest.entry directory', async () => {
@@ -162,10 +119,7 @@ describe('createMiniAppModule', () => {
       'pages/index.html': enc.encode('<html><body>Hi</body></html>'),
       'pages/data.json': enc.encode('{"nested":true}'),
     });
-    const store = new FileMiniAppStore(createMemoryFs(), {
-      persistent: () => ['file:///p'],
-      cache: () => ['file:///c'],
-    });
+    const { store } = createStore();
     const module = createMiniAppModule({
       hostVersion: '0.9.0',
       store,
@@ -187,16 +141,18 @@ describe('createMiniAppModule', () => {
       fetchUrlBytes: async () => archiveBytes,
     });
 
-    await module.installFromUrl({ url: 'https://apps.example.com/nested/manifest.json' });
-    const asset = await module.readPackageAsset('com.example.nested', './data.json');
+    const input = { url: 'https://apps.example.com/nested/manifest.json' };
+    await module.installFromUrl(input, { reviewed: await module.previewFromUrl(input) });
+    const asset = await module.readPackageAsset(
+      'com.example.nested',
+      './data.json',
+      (await store.requireInstallation('com.example.nested')).packageKey,
+    );
     expect(asset.path).toBe('pages/data.json');
   });
 
   it('installs standalone HTML via wrapSingleHtmlAsMiniApp and updates model slots cleanly', async () => {
-    const store = new FileMiniAppStore(createMemoryFs(), {
-      persistent: () => ['file:///p'],
-      cache: () => ['file:///c'],
-    });
+    const { store } = createStore();
     const module = createMiniAppModule({
       hostVersion: '0.9.0',
       store,
@@ -209,10 +165,21 @@ describe('createMiniAppModule', () => {
       },
     });
 
-    const record = await module.installFromHtml({
+    const input = {
       html: '<html><head><title>Unit Converter</title></head><body>Hi</body></html>',
+    };
+    const record = await module.installFromHtml(input, {
+      reviewed: await module.previewFromHtml(input),
     });
     expect(record.id).toBe('local.cherry.unit-converter');
+    const reviewed = await module.previewFromHtml(input);
+    await expect(
+      module.installFromHtml({ ...input, html: input.html.replace('Hi', 'Changed') }, { reviewed }),
+    ).rejects.toMatchObject({ code: 'PermissionDenied' });
+    await module.setPermission(record.id, 'storage.get', false);
+    await expect(
+      module.installFromHtml(input, { reviewed: { updateAppId: record.id } }),
+    ).rejects.toMatchObject({ code: 'PermissionDenied' });
 
     const updated = await module.updateModelSlots(record.id, {
       defaultModelId: 'openai:gpt-4o',

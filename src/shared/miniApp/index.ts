@@ -16,6 +16,7 @@ export {
   compareSemver,
   evaluateMiniAppUpdateEligibility,
   expandPermissions,
+  isMiniAppDataFilename,
   isMiniAppError,
   isPermissionToken,
   isValidMiniAppId,

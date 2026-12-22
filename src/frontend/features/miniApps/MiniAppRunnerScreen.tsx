@@ -255,7 +255,7 @@ export function MiniAppRunnerScreen({ docked = false }: { docked?: boolean } = {
         ) : (
           <PageContainer flex gutter="none">
             <WebSurface
-              key={`${app.id}:${bridge.generation}`}
+              key={`${documentQuery.data.packageKey}:${bridge.generation}`}
               ref={bridge.webViewRef}
               allowFileAccess={false}
               allowFileAccessFromFileURLs={false}
@@ -265,7 +265,7 @@ export function MiniAppRunnerScreen({ docked = false }: { docked?: boolean } = {
               injectedJavaScriptBeforeContentLoaded={bridge.injectedBeforeContentLoaded}
               javaScriptCanOpenWindowsAutomatically={false}
               onContentProcessDidTerminate={bridge.reload}
-              onMessage={bridge.handleMessage}
+              onMessage={(event) => bridge.handleMessage(event, documentQuery.data!.packageKey)}
               onRenderProcessGone={bridge.reload}
               onShouldStartLoadWithRequest={({ url }) => isAllowedMiniAppNavigation(url)}
               originWhitelist={ORIGIN_WHITELIST}

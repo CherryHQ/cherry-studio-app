@@ -1175,3 +1175,26 @@ test('the chosen system engine runs without a downloaded SenseVoice model', asyn
   expect(localRun).not.toHaveBeenCalled();
   await runtime.dispose();
 });
+
+test('private audio uses the selected recognizer without publishing a library transcript', async () => {
+  const run = jest.fn();
+  const transcribePrivate = jest.fn(async () => ({ text: 'private', durationSeconds: 2 }));
+  const runtime = setup({
+    selected: { transcription: 'sensevoice' },
+    transcription: { status: async () => 'ready', run, transcribePrivate },
+  });
+  try {
+    const signal = new AbortController().signal;
+    await expect(
+      runtime.transcribePrivate('file:///notes.m4a', 'deepseek', signal),
+    ).rejects.toMatchObject({ code: 'failed' });
+    expect(transcribePrivate).not.toHaveBeenCalled();
+    await expect(
+      runtime.transcribePrivate('file:///notes.m4a', 'sensevoice', signal),
+    ).resolves.toEqual({ text: 'private', durationSeconds: 2 });
+    expect(run).not.toHaveBeenCalled();
+    expect(runtime.module.getActivity()).toEqual({ kind: 'idle' });
+  } finally {
+    await runtime.dispose();
+  }
+});

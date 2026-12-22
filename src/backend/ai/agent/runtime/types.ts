@@ -69,11 +69,12 @@ export interface AgentRuntimeSession {
 }
 
 export type RuntimeTextMessage = {
+  images?: readonly { data: string; mimeType: string }[];
   role: 'system' | 'user' | 'assistant';
   content: string;
 };
 
-/** One text-only provider invocation, without conversation storage, history, or tools. */
+/** One text-generation provider invocation, without conversation storage, history, or tools. */
 export interface RuntimeTextGenerator {
   generateText(
     request: {

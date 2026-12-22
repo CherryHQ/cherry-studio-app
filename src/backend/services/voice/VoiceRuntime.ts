@@ -100,6 +100,11 @@ export function createVoiceRuntime({
   canSpeakInBackground = () => false,
   beginBackgroundPlayback,
 }: VoiceRuntimeDependencies): {
+  transcribePrivate(
+    uri: string,
+    expectedEngine: VoiceEngineId,
+    signal: AbortSignal,
+  ): Promise<{ text: string; durationSeconds: number }>;
   module: Omit<VoiceModule, 'localModel'>;
   revokeBackgroundPlayback(): void;
   dispose(): Promise<void>;
@@ -396,7 +401,9 @@ export function createVoiceRuntime({
       try {
         await activity.ready;
         activity.signal.throwIfAborted();
-        const engine = await track(resolve<DictationEngine>('dictation', activity.signal));
+        const engine = await track(
+          resolve<DictationEngine>('dictation', activity.signal, options?.expectedEngine),
+        );
         const session = await track(
           engine.start({
             language: dictationLanguage(),
@@ -488,7 +495,11 @@ export function createVoiceRuntime({
           }
         }
         const engine = await track(
-          resolve<SpeechEngine>('speech', activity.signal, preview?.engine),
+          resolve<SpeechEngine>(
+            'speech',
+            activity.signal,
+            preview?.engine ?? options?.expectedEngine,
+          ),
         );
         await track(
           engine.speak({
@@ -588,6 +599,24 @@ export function createVoiceRuntime({
 
   return {
     module,
+    async transcribePrivate(uri, expectedEngine, signal) {
+      if (current) throw new VoiceError('busy', 'Another voice operation is running.');
+      const activity = claim({ kind: 'transcribing', fileEntryId: null }, signal);
+      try {
+        await activity.ready;
+        const engine = await track(
+          resolve<TranscriptionEngine>('transcription', activity.signal, expectedEngine),
+        );
+        activity.signal.throwIfAborted();
+        if (!engine.transcribePrivate)
+          throw new VoiceError('unsupported', 'Private transcription is unavailable.');
+        return await track(
+          engine.transcribePrivate(uri, { signal: activity.signal, expectedEngine }),
+        );
+      } finally {
+        activity.release();
+      }
+    },
     revokeBackgroundPlayback,
     dispose() {
       disposal ??= (async () => {

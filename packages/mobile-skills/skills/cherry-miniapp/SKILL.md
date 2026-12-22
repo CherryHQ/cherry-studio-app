@@ -77,15 +77,31 @@ Every method returns a Promise (except `cherry.on`, which returns an unsubscribe
 - `cherry.notification.show({ title, body? })`.
 - `cherry.on('app.visibilityChange', ({ visible }) => ...)` / `cherry.on('app.localeChange', ({ locale }) => ...)` / `cherry.on('app.topInsetChange', ({ topInset }) => ...)` / `cherry.on('app.dockInsetChange', ({ dockInset }) => ...)`.
 
+### Mobile records, voice and media
+
+Mobile-only permissions require a mobile manifest. For a portable package, stick to the common
+permission list above. A MiniApp can run independently of an Agent. Only ask for capabilities the
+user needs. Check `await cherry.app.getPermissions()` at the point of use. A user can disable any
+grant, including after restore. Offer a manual alternative when appropriate.
+
+- Use `storage` for preferences. For structured data, declare `db.read` and/or `db.write` (`db.*` for both). The host supplies the app identity. Never pass SQL or an app ID.
+- `await cherry.db.insert('expenses', { amount: 20, category: 'food' })` returns `{ id }`. Use `update(collection, id, completeData)` to replace the object or `delete(collection, id)` to remove it.
+- `await cherry.db.query('expenses', { where: { category: 'food' }, orderBy: { field: 'amount', direction: 'desc' }, limit: 50, offset: 0 })` returns an array of `{ id, data, createdAt, updatedAt }`. Options are optional. Filters match top-level scalar fields by equality. The default page has 50 records and the maximum is 500.
+- `count(collection, { where })` returns a number. `aggregate(collection, { where, op: 'sum', field: 'amount' })` accepts `sum`, `avg`, `min`, or `max` on numeric fields and returns a number or null.
+- `batch([{ op: 'insert', collection: 'expenses', data: { amount: 20 } }])` commits up to 500 insert, update or delete operations together and returns `{ ids }`. Updates and deletes need an `id`.
+- Declare the matching `media.pickImage`, `media.takePhoto` or `media.pickFile` permission plus `file.save`. Each method opens the system chooser or camera and returns `{ name, size, mediaType }` for the private copy, or null on cancellation. Start it on an explicit user action.
+- With `file.load` and `ai.chat`, check `inputModalities` from `ai.getCapabilities()` for `image`. A user message can carry `{ role: 'user', content: 'Describe this', images: [photo.name] }`. Supply private filenames for JPEG, PNG, GIF or WebP images, up to 10 MiB in total.
+- Declare `voice.speak` for `cherry.voice.speak(text)`, `stopSpeaking()` and `listVoices()`. Declare `voice.dictate` for `dictate()` and `stopDictation()`. The pending dictation resolves to `{ text }` after capture ends. With `voice.transcribe` and `file.load`, `transcribe(name)` returns `{ text, durationSeconds }` for a private audio file. Check `cherry.voice.getCapabilities()` for `speak`, `dictate` and `transcribe` availability. Voice and media namespaces also accept `voice.*` and `media.*`.
+
 ### Existing App Capabilities (`window.cherry.host.*`) — Mobile Extension
 
 On Cherry Mobile, MiniApps can also call existing app capabilities safely without ever seeing API keys, OAuth tokens, or raw provider credentials (Desktop simply lacks `window.cherry.host`, so feature-detect `window.cherry.host` when cross-platform compatibility matters):
 
-- `cherry.host.getCapabilities()` -> lists available built-in tools (`web_search`, `web_fetch`, `translate`, `generate_image`) with their JSON schemas. Device capabilities and file-library access are intentionally not exposed to MiniApps.
+- `cherry.host.getCapabilities()` -> lists available built-in tools (`web_search`, `web_fetch`, `translate`, `generate_image`) with their JSON schemas. Declare the matching permission for each tool, respectively `host.webSearch`, `host.webFetch`, `host.translate` and `host.generateImage`. Only granted tools are listed.
 - `cherry.host.invoke(capabilityId, args)` -> executes an allowed built-in tool.
 - Shorthands: `cherry.host.webSearch(args)`, `cherry.host.webFetch(args)`, `cherry.host.translate({ text, language? })`, `cherry.host.generateImage(args)`.
-- `cherry.host.listMcpTools()` -> lists enabled MCP servers and built-in plugins (Feishu, Notion, GitHub, Amap, DingTalk, WeCom, etc.) with credential fields stripped.
-- `cherry.host.callMcpTool({ serverId, toolName, args })` -> invokes an enabled MCP/plugin tool through the native host runtime.
+- `cherry.host.listMcpTools()` -> requires `host.mcp` and lists enabled MCP servers and built-in plugins (Feishu, Notion, GitHub, Amap, DingTalk, WeCom, etc.) with credential fields stripped.
+- `cherry.host.callMcpTool({ serverId, toolName, args })` -> requires `host.mcp` and per-call user confirmation. Image generation also requires per-call confirmation.
 
 ## Theming & Mobile Ergonomics
 
