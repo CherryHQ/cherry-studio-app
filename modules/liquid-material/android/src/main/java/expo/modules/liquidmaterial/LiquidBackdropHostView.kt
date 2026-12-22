@@ -574,6 +574,10 @@ class LiquidBackdropHostView(
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
     super.onSizeChanged(w, h, oldw, oldh)
     contentDirty = true
+    // Registration can precede layout, when this host has no visible bounds yet.
+    if (LiquidBackdropRegistry.hasConsumers(LiquidBackdropRegistry.ACTIVE_BACKDROP_ID)) {
+      LiquidBackdropRegistry.refreshActiveConsumers()
+    }
     registeredId?.let { LiquidBackdropRegistry.notifyVisibleConsumersForHost(it, this) }
   }
 
@@ -621,12 +625,13 @@ class LiquidBackdropHostView(
         isActuallyVisibleOnScreen() &&
         LiquidBackdropRegistry.hasVisibleConsumersForHost(id, this)
 
-    if (!shouldRecord || node == null) {
+    if (!shouldRecord || node == null || id == null) {
       super.draw(canvas)
       return
     }
 
-    if (contentDirty || !node.hasDisplayList()) {
+    val isFirstRecording = !node.hasDisplayList()
+    if (contentDirty || isFirstRecording) {
       node.setPosition(0, 0, width, height)
       isRecording = true
       val recordingCanvas = node.beginRecording(width, height)
@@ -638,6 +643,8 @@ class LiquidBackdropHostView(
       }
       contentDirty = false
       backdropGeneration += 1L
+      // Wake overlays that already painted their fallback before this window's first frame.
+      if (isFirstRecording) LiquidBackdropRegistry.notifyVisibleConsumersForHost(id, this)
     }
 
     canvas.drawRenderNode(node)

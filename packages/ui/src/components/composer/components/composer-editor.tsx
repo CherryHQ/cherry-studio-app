@@ -238,9 +238,15 @@ export function ComposerEditor({
   });
   const handleFieldLayout = useCallback(
     (event: LayoutChangeEvent) => {
+      const measuredHeight = event.nativeEvent.layout.height;
+      if (!Number.isFinite(measuredHeight)) return;
+      // Preserve Yoga's pixel-grid-aligned height instead of rounding up to whole dp:
+      // on non-integer-density Android displays, shifting a bottom-anchored composer by
+      // an off-grid integer dp shifts Yoga's absolute-top rounding phase and can oscillate
+      // between adjacent physical pixel heights across an integer dp boundary.
       const nextHeight = Math.max(
         restingInputHeight,
-        Math.min(COMPOSER_MAX_TEXT_HEIGHT, Math.ceil(event.nativeEvent.layout.height)),
+        Math.min(COMPOSER_MAX_TEXT_HEIGHT, measuredHeight),
       );
       const previousHeight = lastMeasuredHeight.current;
       if (previousHeight === nextHeight) return;

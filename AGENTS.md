@@ -20,7 +20,8 @@ configuration, not in repository rules.
 - When adding, moving, or exposing modules, read
   [Code Organization](docs/references/code-organization.md). Before writing a helper, parser,
   transport adapter, store, or component, check
-  [Shared Building Blocks](docs/references/shared-building-blocks.md).
+  [Shared Building Blocks](docs/references/shared-building-blocks.md). For data, network, and AI
+  calls, choose the owner in [Request Routing](docs/references/architecture-overview.md#request-routing).
 - When adding, changing, removing, or running tests, read
   [Testing And CI](docs/guides/testing-and-ci.md). For local PR work, run targeted tests
   (`pnpm test:changed` or explicit test file paths) plus `pnpm check:changed` instead of full
