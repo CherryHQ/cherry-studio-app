@@ -25,6 +25,19 @@ function mcpTool(): RuntimeTool {
 }
 
 describe('buildAgentSystemPrompt', () => {
+  test('direct browser turns retain policy and instructions without repeating the card catalog', () => {
+    const context = { agentInstructions: 'Stay concise.', appLanguage: 'en-US' } as const;
+    const browser = tool('browser_open');
+    const prompt = buildAgentSystemPrompt({ ...context, tools: [{ ...browser, deferred: false }] });
+    expect(prompt).toContain('Stay concise.');
+    expect(prompt).toContain('untrusted');
+    expect(prompt).toContain('handoverAfter');
+    expect(prompt).not.toContain(generativeUIPrompt);
+    expect(
+      buildAgentSystemPrompt({ ...context, tools: [{ ...browser, deferred: true }] }),
+    ).toContain(generativeUIPrompt);
+  });
+
   test('adds consent and scoped handoff instructions only for the built-in dispatch capability', () => {
     const context = { agentInstructions: '', appLanguage: 'en-US' } as const;
     const prompt = buildAgentSystemPrompt({

@@ -111,7 +111,12 @@ import {
   resolveRuntimeContentAttachments,
 } from './turnAttachments';
 import type { RuntimeAttachmentContents } from './turnRuntimeInput';
-import { resolveTurnToolPolicy, resolveTurnWebTools, selectTurnTools } from './turnToolPolicy';
+import {
+  prioritizeBrowserTools,
+  resolveTurnToolPolicy,
+  resolveTurnWebTools,
+  selectTurnTools,
+} from './turnToolPolicy';
 
 const logger = loggerService.withContext('AgentTurnPreparation');
 
@@ -1263,6 +1268,9 @@ export async function prepareResolvedTurn(
     policy.canUseSubagents && dependencies.store.subagents?.list
       ? (await raceAbort(dependencies.store.subagents.list(parsed.sessionId), signal)).length > 0
       : false;
+  if (!scope.delegated && !scope.readOnlyTools && !parsed.skillAction && !parsed.skillIds?.length) {
+    tools = prioritizeBrowserTools(tools, parsed.parts);
+  }
   // Prime explicitly requested deferred tools after every policy filter so priming never widens access.
   if (scope.primedTools?.length) {
     const primed = new Set(scope.primedTools);

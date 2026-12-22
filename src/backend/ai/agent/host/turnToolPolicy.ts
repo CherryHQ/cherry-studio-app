@@ -1,3 +1,4 @@
+import type { AgentInputPart } from '@/shared/contracts/agent';
 import type { AgentMode, AgentToolApprovalMode } from '@/shared/data/types/agent';
 import { isDelegatableBuiltInCapability } from '@/shared/data/types/builtInTool';
 import { applyToolApprovalMode } from '@/shared/utils/agentToolApproval';
@@ -85,4 +86,34 @@ export function resolveTurnWebTools(mode: AgentMode, webTools: RuntimeWebTools |
     clientSearchAvailable: false,
     clientFetchAvailable: false,
   };
+}
+
+// Explicit browser requests can use the existing on-demand catalog in reverse:
+// offer the browser immediately and discover unrelated tools only if needed.
+export function prioritizeBrowserTools(
+  tools: ToolCatalog['tools'],
+  parts: readonly AgentInputPart[],
+) {
+  if (
+    !tools.some(
+      ({ ref, approval }) =>
+        ref.source === 'builtin' && ref.capabilityId === 'browser_open' && approval !== 'deny',
+    )
+  )
+    return tools;
+  if (!parts.every((part) => part.type === 'text')) return tools;
+  const requested = parts.some((part) =>
+    /\bbrowser_(?:open|use|capture)\b/.test(
+      part.text.replace(/```[\s\S]*?(?:```|$)|https?:\/\/\S+/gi, ' '),
+    ),
+  );
+  if (!requested) return tools;
+  return tools.map((tool) => {
+    if (tool.ref.source !== 'builtin' || tool.approval === 'deny') return tool;
+    const name = tool.ref.capabilityId;
+    if (name === ASK_USER_QUESTION_TOOL_NAME || name === RUN_JS_TOOL_NAME) return tool;
+    const deferred =
+      name !== 'browser_open' && name !== 'browser_use' && name !== 'browser_capture';
+    return tool.deferred === deferred ? tool : { ...tool, deferred };
+  });
 }

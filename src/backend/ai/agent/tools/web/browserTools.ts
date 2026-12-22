@@ -31,7 +31,15 @@ const open = z.strictObject({
     .boolean()
     .describe('Persist or reuse website data in this chat. False unless explicitly requested.'),
 });
-const usePage = z.strictObject({ command: browserAction });
+const usePage = z.strictObject({
+  command: browserAction,
+  handoverAfter: z
+    .boolean()
+    .optional()
+    .describe(
+      'When an action is followed by user takeover, set true to wait and return the page after handback in this call.',
+    ),
+});
 const capture = z.strictObject({ purpose: z.string().trim().min(1).max(160) });
 
 function failure(message: string) {
@@ -113,15 +121,17 @@ export function createBrowserTools(
     tool(
       'browser_use',
       'Use website',
-      'Operate the approved live page. Read for current revision and numeric refs. Click same-site links and disclosure controls, fill only public search fields, scroll, go back or switch tabs (1-based). Changes include a fresh page when ready. If navigation is still pending, read again instead of repeating an action. Handover waits for the user to handle a private or consequential step. Never enter secrets, submit, pay, or send.',
+      'Operate the approved live page. Read for current revision and numeric refs. Click same-site links and disclosure controls, fill only public search fields, scroll, go back or switch tabs (1-based). Changes include a fresh page when ready. If navigation is still pending, read again instead of repeating an action. Handover waits for user input. On completion use the returned viewport immediately. Never enter secrets, submit, pay, or send.',
       usePage,
-      async ({ command }, scope) => {
-        const result = await browser.use(scope, command);
+      async ({ command, handoverAfter }, scope) => {
+        let result = await browser.use(scope, command);
         // A successful action can supply the next set of refs in the same model round trip.
         // Never retry the action, even when navigation interrupts the follow-up read.
-        if (result.kind !== 'changed') return receipt(result);
-        const next = await browser.use(scope, { action: 'read' });
-        return receipt(next);
+        if (result.kind === 'changed') result = await browser.use(scope, { action: 'read' });
+        if (handoverAfter && result.kind === 'page' && !('handover' in result)) {
+          result = await browser.use(scope, { action: 'handover' });
+        }
+        return receipt(result);
       },
     ),
   ];
