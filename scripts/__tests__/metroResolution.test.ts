@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { realpathSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join, relative, sep } from 'node:path';
 
 jest.mock('@sentry/react-native/metro', () => ({
   getSentryExpoConfig: () => ({
@@ -19,6 +20,7 @@ jest.mock('uniwind/metro', () => ({ withUniwindConfig: (config: unknown) => conf
 
 type Context = {
   originModulePath: string;
+  isESMImport?: boolean;
   resolveRequest: (
     context: Context,
     moduleName: string,
@@ -131,5 +133,107 @@ it.each(['ios', 'android'])(
     expect(resolveRequest).not.toHaveBeenCalled();
     const { GoogleAuth } = jest.requireActual<{ GoogleAuth: new () => unknown }>(result.filePath);
     expect(() => new GoogleAuth()).toThrow('host-provided authClient');
+  },
+);
+
+const expoRequire = createRequire(require.resolve('expo/package.json'));
+const metroRequire = createRequire(expoRequire.resolve('@expo/metro-config/package.json'));
+const { resolve: metroResolve } = jest.requireActual<{
+  resolve: (
+    context: Record<string, unknown>,
+    moduleName: string,
+    platform: string,
+  ) => { type: string; filePath?: string };
+}>(metroRequire.resolve('metro-resolver'));
+
+it.each(['ios', 'android', 'web'])(
+  'forces ESM condition for @earendil-works imports when inlineRequires drops isESMImport on %s',
+  (platform) => {
+    const resolveRequest = jest.fn(() => ({ type: 'sourceFile' as const, filePath: '/esm.js' }));
+    const cjsContext: Context = {
+      originModulePath: join(process.cwd(), 'src/backend/ai/agent/runtime/pi/piModelResolver.ts'),
+      isESMImport: false,
+      resolveRequest,
+    };
+    const moduleName = '@earendil-works/pi-ai/providers/google-vertex.models';
+    config.resolver.resolveRequest(cjsContext, moduleName, platform);
+    expect(resolveRequest).toHaveBeenCalledWith(
+      { ...cjsContext, isESMImport: true },
+      moduleName,
+      platform,
+    );
+
+    resolveRequest.mockClear();
+    const esmContext: Context = { ...cjsContext, isESMImport: true };
+    config.resolver.resolveRequest(esmContext, moduleName, platform);
+    expect(resolveRequest).toHaveBeenCalledWith(esmContext, moduleName, platform);
+  },
+);
+
+it.each(['android', 'ios', 'web'])(
+  'resolves @earendil-works/pi-ai provider model exports without fallback warnings on %s when isESMImport is false',
+  (platform) => {
+    const piAiRoot = realpathSync('node_modules/@earendil-works/pi-ai');
+    const packageJson: { name: string; exports: Record<string, unknown> } = JSON.parse(
+      readFileSync(join(piAiRoot, 'package.json'), 'utf8'),
+    );
+    const warnings: string[] = [];
+    const baseResolverContext = {
+      originModulePath: join(process.cwd(), 'src/backend/ai/agent/runtime/pi/piModelResolver.ts'),
+      allowHaste: false,
+      assetExts: new Set<string>(),
+      customResolverOptions: {},
+      disableHierarchicalLookup: true,
+      extraNodeModules: { '@earendil-works/pi-ai': piAiRoot },
+      isESMImport: false,
+      nodeModulesPaths: [],
+      dev: false,
+      mainFields: ['react-native', 'browser', 'main'],
+      preferNativePlatform: true,
+      sourceExts: ['js', 'json', 'ts', 'tsx'],
+      unstable_conditionNames: ['react-native'],
+      unstable_conditionsByPlatform: { web: ['browser'] },
+      unstable_enablePackageExports: true,
+      unstable_incrementalResolution: false,
+      unstable_logWarning: (message: string) => warnings.push(message),
+      doesFileExist: (path: string) => statSync(path, { throwIfNoEntry: false })?.isFile() ?? false,
+      fileSystemLookup: (path: string) => {
+        const stat = statSync(path, { throwIfNoEntry: false });
+        return stat
+          ? { exists: true, type: stat.isDirectory() ? 'd' : 'f', realPath: realpathSync(path) }
+          : { exists: false };
+      },
+      getPackage: (path: string) => (path === join(piAiRoot, 'package.json') ? packageJson : null),
+      getPackageForModule: (path: string) =>
+        path.startsWith(`${piAiRoot}${sep}`)
+          ? { rootPath: piAiRoot, packageJson, packageRelativePath: relative(piAiRoot, path) }
+          : null,
+      resolveAsset: () => null,
+      resolveHasteModule: () => null,
+      resolveHastePackage: () => null,
+    };
+    const context: Context = {
+      ...baseResolverContext,
+      resolveRequest: (resolvedContext, moduleName, targetPlatform) =>
+        metroResolve(
+          resolvedContext as unknown as Record<string, unknown>,
+          moduleName,
+          targetPlatform,
+        ) as { type: 'sourceFile'; filePath: string },
+    };
+
+    for (const [specifier, target] of [
+      [
+        '@earendil-works/pi-ai/providers/google-vertex.models',
+        'dist/providers/google-vertex.models.js',
+      ],
+      ['@earendil-works/pi-ai/providers/google.models', 'dist/providers/google.models.js'],
+    ] as const) {
+      expect(config.resolver.resolveRequest(context, specifier, platform)).toEqual({
+        type: 'sourceFile',
+        filePath: realpathSync(join(piAiRoot, target)),
+      });
+    }
+    expect(warnings).toEqual([]);
   },
 );
