@@ -56,11 +56,9 @@ export function RankingBarChart({
             value !== null && Number.isFinite(value) && value > 0 && maxPositive > 0
               ? Math.min(100, (value / maxPositive) * 100)
               : 0;
-          const colorIndex = stableTokenAt(
-            item.colorKey ?? item.key,
-            index,
-            CHART_RING_BG_CLASSES.length,
-          );
+          const colorIndex = item.colorKey
+            ? stableTokenAt(item.colorKey, index, CHART_RING_BG_CLASSES.length)
+            : index % CHART_RING_BG_CLASSES.length;
           const barClass = CHART_RING_BG_CLASSES[colorIndex];
           return (
             <ContentStack key={item.key} gap="tight">

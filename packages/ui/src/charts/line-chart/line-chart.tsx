@@ -320,28 +320,45 @@ function StaticLineChart({
                     </Fragment>
                   ))}
                 </Svg>
-                {keyLabels.map((item) => (
-                  <View
-                    key={`val-${points[item.index].key}`}
-                    pointerEvents="none"
-                    className="absolute"
-                    style={{
-                      left: item.left,
-                      width: item.width,
-                      top: Math.max(0, y(item.value) - lineHeight - 6),
-                    }}
-                  >
-                    <Typography.Caption
-                      align="center"
-                      tone="default"
-                      emphasis="medium"
-                      numberOfLines={1}
-                      format="numeric"
+                {keyLabels.map((item) => {
+                  const hasHigherSeries = series.some((_, sIdx) => {
+                    if (sIdx === 0) return false;
+                    const other = points[item.index].values[sIdx];
+                    return (
+                      other !== null &&
+                      other !== undefined &&
+                      Number.isFinite(other) &&
+                      other > item.value
+                    );
+                  });
+                  const belowTop = y(item.value) + 6;
+                  const placeBelow =
+                    hasHigherSeries && belowTop + lineHeight <= topPad + height + lineHeight / 2;
+                  return (
+                    <View
+                      key={`val-${points[item.index].key}`}
+                      pointerEvents="none"
+                      className="absolute items-center"
+                      style={{
+                        left: item.left,
+                        width: item.width,
+                        top: placeBelow ? belowTop : Math.max(0, y(item.value) - lineHeight - 6),
+                      }}
                     >
-                      {item.text}
-                    </Typography.Caption>
-                  </View>
-                ))}
+                      <View className="rounded bg-card px-1">
+                        <Typography.Caption
+                          align="center"
+                          tone="default"
+                          emphasis="medium"
+                          numberOfLines={1}
+                          format="numeric"
+                        >
+                          {item.text}
+                        </Typography.Caption>
+                      </View>
+                    </View>
+                  );
+                })}
                 {axis.ticks.map(({ index: i, left, width: tickWidth }) => (
                   <View
                     key={points[i].key}

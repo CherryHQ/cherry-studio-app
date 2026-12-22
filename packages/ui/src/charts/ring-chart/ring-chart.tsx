@@ -139,7 +139,9 @@ function RingBreakdown({
   const slices = items.map((item, index) => {
     const rawValue = item.value ?? 0;
     const ratio = rawValue / sum;
-    const colorIndex = stableTokenAt(item.colorKey ?? item.key, index, sliceColors.length);
+    const colorIndex = item.colorKey
+      ? stableTokenAt(item.colorKey, index, sliceColors.length)
+      : index % sliceColors.length;
     const arcLength = circumference * ratio;
     // Omit visual gap when a slice is too small so tiny segments remain true to proportion.
     const applyGap = positiveCount > 1 && arcLength > BREAKDOWN_SLICE_GAP * 3;

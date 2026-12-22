@@ -76,15 +76,17 @@ export function sharedScale(
 
   const min = Math.min(0, rawMin);
   const max = Math.max(0, rawMax);
-  // Divide before subtracting to keep opposite finite extremes representable.
+  // Round each side by its own order of magnitude so a small negative bar is not squashed
+  // against a much larger positive maximum, while keeping extreme finite values safe.
   const scale = Math.max(-min, max) || 1;
-  const step = 10 ** Math.floor(Math.log10(scale)) || scale;
-  const round = (n: number) => {
+  const roundMagnitude = (n: number) => {
+    if (n === 0) return 0;
+    const step = 10 ** Math.floor(Math.log10(n)) || n;
     const rounded = Math.ceil(n / step) * step;
     return Number.isFinite(rounded) ? rounded : n;
   };
-  const lowNorm = -round(-min) / scale;
-  const highNorm = !min && !max ? 1 : round(max) / scale;
+  const lowNorm = -roundMagnitude(-min) / scale;
+  const highNorm = !min && !max ? 1 : roundMagnitude(max) / scale;
   const ratio = (n: number) => (highNorm - n / scale) / (highNorm - lowNorm);
   const ticks: [number, number, number] = [
     highNorm * scale || 0,

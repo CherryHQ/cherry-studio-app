@@ -35,6 +35,12 @@ test.each([
   expect([...ticks, ratio(a), ratio(b)].every(Number.isFinite)).toBe(true);
 });
 
+test('rounds positive and negative sides by their own magnitude', () => {
+  const { ticks, ratio } = sharedScale([100, 30, -10]);
+  expect(ticks).toEqual([100, 45, -10]);
+  expect(ratio(0)).toBeCloseTo(100 / 110);
+});
+
 test('constant series without zero baseline centers vertically at 0.5', () => {
   const { ratio } = sharedScale([42, 42, 42], { includeZero: false });
   expect(ratio(42)).toBe(0.5);

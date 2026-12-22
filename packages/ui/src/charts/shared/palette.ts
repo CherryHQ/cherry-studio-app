@@ -21,7 +21,6 @@ export const CHART_RING_TOKENS = [
   'tag-amber-foreground',
   'chart-1',
   'chart-2',
-  'chart-5',
 ] as const;
 
 export const CHART_RING_BG_CLASSES = [
@@ -30,7 +29,6 @@ export const CHART_RING_BG_CLASSES = [
   'bg-warning',
   'bg-chart-1',
   'bg-chart-2',
-  'bg-chart-5',
 ] as const;
 
 export type ChartRingToken = (typeof CHART_RING_TOKENS)[number];
