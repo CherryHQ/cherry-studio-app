@@ -410,6 +410,23 @@ describe('Provider detail credential and tool surfaces', () => {
     expect(mockHaptic).toHaveBeenCalledTimes(1);
   });
 
+  test('releases the initial setup lock when sign-in configures the provider before completion', async () => {
+    const value = configValue();
+    const login = Promise.withResolvers<void>();
+    jest.mocked(accounts.signIn).mockReturnValueOnce(login.promise);
+    queryClient.setQueryData(queryKeys.providers.account(provider.id), signedOut);
+    mount(renderPanel({ value }));
+    act(() => findControl('SectionItem', 'provider-account-login').props.onPress());
+    expect(value.account!.onBusyChange).toHaveBeenCalledWith(true);
+
+    accountStatus = { ...signedOut, signedIn: true };
+    act(() => renderer.update(wrap(renderPanel({ value, isConfigured: true }))));
+    await act(async () => login.resolve());
+
+    expect(value.account!.onBusyChange).toHaveBeenLastCalledWith(false);
+    expect(renderer.root.findAllByType('KeySwitch' as never)).toHaveLength(0);
+  });
+
   test('commits Vertex setup only after the service account is complete', async () => {
     const vertexProvider: Provider = {
       ...provider,

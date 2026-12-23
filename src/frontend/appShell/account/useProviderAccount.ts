@@ -27,14 +27,6 @@ export async function refreshAccountProvider(
     queryKeys.providers.account(providerId),
     await accounts.getStatus(providerId),
   );
-  await Promise.all(
-    [
-      queryKeys.providers.apiKeys(providerId),
-      queryKeys.providers.detail(providerId),
-      queryKeys.providers.list(),
-      queryKeys.providers.page(),
-    ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
-  );
 }
 
 export function useProviderAccount(
@@ -58,11 +50,13 @@ export function useProviderAccount(
   const promptAnswer = useRef<((value: string) => void) | null>(null);
   const [loginEvent, setLoginEvent] = useState<ProviderSignInEvent | null>(null);
   const [loginPrompt, setLoginPrompt] = useState<ProviderSignInPrompt | null>(null);
-  const reportBusy = useEffectEvent(onBusyChange);
+  const beginBusy = useEffectEvent(() => {
+    // The initiating editor owns both transitions, even if sign-in reconfigures it.
+    onBusyChange(true);
+    return () => onBusyChange(false);
+  });
   useEffect(() => {
-    if (!busy) return;
-    reportBusy(true);
-    return () => reportBusy(false);
+    if (busy) return beginBusy();
   }, [busy, providerId]);
   const status = useQuery({
     queryKey: queryKeys.providers.account(providerId),
@@ -104,7 +98,7 @@ export function useProviderAccount(
       Keyboard.dismiss();
       try {
         await action(signal);
-        if (!isCurrent()) return;
+        // Account state is shared. Only the editor callback is scoped to this run.
         await refreshAccountProvider(queryClient, accounts, providerId);
         if (isCurrent()) await onKeysChanged();
       } catch (error) {

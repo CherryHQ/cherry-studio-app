@@ -207,6 +207,24 @@ describe('provider account interactions', () => {
     expect(account.error).toBeNull();
   });
 
+  it('synchronizes the account after logout finishes offscreen without calling the old editor', async () => {
+    const logout = Promise.withResolvers<void>();
+    const key = queryKeys.providers.account('copilot');
+    mockAccounts.logout.mockReturnValueOnce(logout.promise);
+    let pending!: Promise<void>;
+    await act(async () => {
+      queryClient.setQueryData(key, { ...signedOut, signedIn: true });
+      pending = account.logout();
+    });
+    expect(mockAccounts.logout).toHaveBeenCalled();
+    act(() => renderer.unmount());
+    logout.resolve();
+    await pending;
+    expect(queryClient.getQueryData(key)).toEqual(signedOut);
+    expect(onKeysChanged).not.toHaveBeenCalled();
+    expect(onBusyChange.mock.calls).toEqual([[true], [false]]);
+  });
+
   it('does not start a focus refresh while logout is clearing the account', async () => {
     let finishLogout!: () => void;
     mockAccounts.logout.mockImplementationOnce(
