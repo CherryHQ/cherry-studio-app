@@ -9,11 +9,8 @@ import { CODEMODE_TOOL_NAME } from '@earendil-works/pi-durable/codemode';
 import { TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search';
 import { z } from 'zod';
 
-import { CLOUD_AUTO_MODEL_ID, CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
-import type { AutoModelTurnPlan } from '@/shared/contracts/cloudAutoRouter';
 import { McpAppReferenceSchema } from '@/shared/contracts/mcpApp';
 import { McpModelContentSchema, McpResultSourceSchema } from '@/shared/contracts/mcpContent';
-import { createUniqueModelId } from '@/shared/data/types/model';
 import { deepEqual } from '@/shared/utils/deepEqual';
 import { createTextPreview } from '@/shared/utils/textPreview';
 
@@ -41,14 +38,17 @@ import {
   type RuntimeToolProgress,
   type RuntimeUsage,
 } from '../types';
+import { recoverResolvedAutoModel } from './PiAutoModelCoordinator';
 import { PiCodemodeArtifactsEntry } from './piCodemodeFiles';
 import { PiCodemodeMcpResultEntry } from './piCodemodeResults';
 import { readPiCompactionFailure } from './piCompaction';
 import { readPiTerminalError } from './piModelError';
 import { applyPiReplyEdits, PI_REPLY_EDIT_KIND } from './piReplyEditing';
-import { hasResponseContent } from './piStreamEvents';
+import { piDurableUsage } from './piStreamEvents';
 import { readPiWebResult } from './PiWebResponse';
 import { PI_WEB_FAILURE_GROUP } from './piWebTools';
+
+export { piDurableUsage } from './piStreamEvents';
 
 /** The JavaScript capability. Code Mode is its only executor and inherits its approval setting. */
 export const PI_SCRIPT_CAPABILITY_NAME = 'run_js';
@@ -260,20 +260,6 @@ export function failedPiToolGroups(entries: readonly EntryRecord[]): string[] {
       }
     }
   return [...groups];
-}
-
-/** Native tokens include cached input in total input; keep the existing analytics convention. */
-export function piDurableUsage(usage: Usage): RuntimeUsage {
-  const inputTokens = usage.input + usage.cacheRead + usage.cacheWrite;
-  return {
-    inputTokens,
-    outputTokens: usage.output,
-    totalTokens: usage.totalTokens || inputTokens + usage.output,
-    noCacheTokens: usage.input,
-    cacheReadTokens: usage.cacheRead,
-    cacheWriteTokens: usage.cacheWrite,
-    ...(usage.reasoning !== undefined ? { reasoningTokens: usage.reasoning } : {}),
-  };
 }
 
 const ContinuationUsageSchema = z.object({
@@ -528,36 +514,6 @@ function committedToolResult(entry: EntryRecord, message: ToolResultMessage) {
     results.set(message, result);
   }
   return result;
-}
-
-export function findAnsweredAutoModelId(entries: readonly EntryRecord[]): string | undefined {
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const messages = entries[i]?.model;
-    if (!messages) continue;
-    for (let j = messages.length - 1; j >= 0; j--) {
-      const message = messages[j];
-      if (
-        message &&
-        message.role === 'assistant' &&
-        hasResponseContent(message) &&
-        typeof message.model === 'string' &&
-        message.model.length > 0 &&
-        message.model !== CLOUD_AUTO_MODEL_ID
-      ) {
-        return message.model;
-      }
-    }
-  }
-  return undefined;
-}
-
-export function piAutoModelSnapshot(modelId: string, name = modelId) {
-  return {
-    uniqueModelId: createUniqueModelId(CLOUD_PROVIDER_ID, modelId),
-    providerId: CLOUD_PROVIDER_ID,
-    modelId,
-    name,
-  };
 }
 
 export function projectPiTurn(options: {
@@ -1040,17 +996,9 @@ export function projectPiTurn(options: {
       }
     }
   // Both observer updates and cold reads can arrive without the in-memory lock.
-  const plan = stored.metadata.autoModelPlan as unknown as AutoModelTurnPlan | undefined;
-  const answered = plan && findAnsweredAutoModelId(options.entries);
+  const resolvedAutoModel = recoverResolvedAutoModel(stored.metadata, options.entries);
   return {
-    ...(answered
-      ? {
-          resolvedAutoModel: piAutoModelSnapshot(
-            answered,
-            plan.attempts.find((attempt) => attempt.modelId === answered)?.displayName,
-          ),
-        }
-      : {}),
+    ...(resolvedAutoModel ? { resolvedAutoModel } : {}),
     identity: { ...options.lane, turnId: stored.turnId, requestId: stored.requestId },
     userMessageId: stored.userMessageId,
     assistantMessageId: stored.assistantMessageId,

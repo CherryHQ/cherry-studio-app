@@ -424,7 +424,9 @@ describe('durable Cloud Auto execution', () => {
     for (const id of ['auto', 'small', 'large'])
       harness.seedModel(createUniqueModelId(CLOUD_PROVIDER_ID, id));
     const calls: string[] = [];
-    const pending: ReturnType<typeof deferred<{ finish: (tokens?: number) => void }>>[] = [];
+    const pending: ReturnType<
+      typeof deferred<{ emitText: (text: string) => void; finish: (tokens?: number) => void }>
+    >[] = [];
     const original = state.dependencies.resolveModel;
     let failSmall = false;
     let unconfirmed = false;
@@ -451,6 +453,10 @@ describe('durable Cloud Auto execution', () => {
             return stream;
           }
           next.resolve({
+            emitText: (text: string) => {
+              message.content = [{ type: 'text', text }];
+              stream.push({ type: 'text_delta', contentIndex: 0, delta: text, partial: message });
+            },
             finish: (tokens = 10) => {
               message.usage.input = tokens;
               message.usage.totalTokens = tokens;
@@ -463,7 +469,10 @@ describe('durable Cloud Auto execution', () => {
       };
     };
     const submit = async (first = false, text = 'Continue') => {
-      const start = deferred<{ finish: (tokens?: number) => void }>();
+      const start = deferred<{
+        emitText: (text: string) => void;
+        finish: (tokens?: number) => void;
+      }>();
       pending.push(start);
       const assistantMessageId = uuid();
       const done = deferred<void>();
@@ -610,10 +619,11 @@ describe('durable Cloud Auto execution', () => {
         await next.done;
         const target = runtimeLane(f.sessionId);
         const key = laneKey(target);
-        const cache = f.runtime['lastLockedAutoModelByLane'];
+        const coordinator = f.runtime['autoCoordinator'];
+        const cache = coordinator['lastLockedByLane'];
         for (let i = 0; i < 200; i++)
-          f.runtime['rememberLockedAutoModel']('lane-' + i, 'account-a', 1, 'small');
-        f.runtime['rememberLockedAutoModel'](key, 'account-a', 1, 'large');
+          coordinator.rememberLocked('lane-' + i, 'account-a', 1, 'small');
+        coordinator.rememberLocked(key, 'account-a', 1, 'large');
         expect(cache.size).toBe(200);
         expect(cache.has('lane-0')).toBe(false);
         if (scenario === 'disabled')
@@ -676,6 +686,131 @@ describe('durable Cloud Auto execution', () => {
       }
     },
   );
+  test('replaces the pending Auto placeholder message with the winning model on live stream lock', async () => {
+    const f = autoHost();
+    try {
+      await f.host.initialize();
+      const first = await f.submit(true);
+      const streamedModel = deferred<string>();
+      const obs = await f.host.observeSession(f.sessionId, (event) => {
+        if (
+          event.type === 'message.created' &&
+          event.message.id === first.assistantMessageId &&
+          event.message.modelId === createUniqueModelId(CLOUD_PROVIDER_ID, 'small')
+        ) {
+          streamedModel.resolve(event.message.modelId);
+        }
+      });
+      try {
+        const started = await first.start;
+        started.emitText('Hi');
+        expect(await streamedModel.promise).toBe(createUniqueModelId(CLOUD_PROVIDER_ID, 'small'));
+        started.finish();
+        await first.done;
+      } finally {
+        obs.unsubscribe();
+      }
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  test('executes legacy #2517 queued metadata without false signed_out and persists stickiness', async () => {
+    const f = autoHost();
+    try {
+      await f.host.initialize();
+      const coordinator = f.runtime['autoCoordinator'];
+      const saved: unknown[] = [];
+      const result = await coordinator.resolveTurn({
+        owner: runtimeLane(f.sessionId),
+        key: laneKey(runtimeLane(f.sessionId)),
+        requestId: uuid(),
+        metadata: {
+          autoModelIdentityKey: 'account-a',
+          autoModelEpoch: 1,
+          autoModelPlan: {
+            version: 'global//1',
+            stickiness: { mode: 'upgrade_only', reset_on_policy_revision_change: false },
+            attempts: [
+              { modelId: 'small', displayName: 'Small' },
+              { modelId: 'large', displayName: 'Large' },
+            ],
+          },
+          autoModelRequirements: { sendsFiles: false, reasoningPreference: '' },
+        },
+        entries: async () => [],
+        requirements: {
+          actionKind: 'agent',
+          estimatedInputTokens: 100,
+          sendsImages: false,
+          sendsFiles: false,
+          hasTools: false,
+          reasoningPreference: '',
+        },
+        saveDecision: async (decision) => {
+          saved.push(decision);
+        },
+        emit: () => {},
+      });
+      expect(result.plan?.attempts.map((a) => a.modelId)).toEqual(['small', 'large']);
+      expect(saved).toHaveLength(1);
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  test('tool recovery reuses resolvedAutoModel instead of re-checking virtual Auto policy', async () => {
+    const f = autoHost();
+    try {
+      await f.host.initialize();
+      const first = await f.submit(true);
+      (await first.start).finish();
+      await first.done;
+      const originalLoad = f.host['loadOwningTurn'].bind(f.host);
+      jest
+        .spyOn(f.host as unknown as { loadOwningTurn: typeof originalLoad }, 'loadOwningTurn')
+        .mockImplementation(async (...args) => {
+          const turn = await originalLoad(...args);
+          const snapshot = turn.metadata.inferenceSnapshot as Record<string, unknown>;
+          return {
+            ...turn,
+            resolvedAutoModel: {
+              uniqueModelId: createUniqueModelId(CLOUD_PROVIDER_ID, 'small'),
+              providerId: CLOUD_PROVIDER_ID,
+              modelId: 'small',
+              name: 'Small',
+            },
+            metadata: {
+              ...turn.metadata,
+              inferenceSnapshot: {
+                ...snapshot,
+                model: {
+                  uniqueModelId: createUniqueModelId(CLOUD_PROVIDER_ID, CLOUD_AUTO_MODEL_ID),
+                  providerId: CLOUD_PROVIDER_ID,
+                  modelId: CLOUD_AUTO_MODEL_ID,
+                  name: 'Auto',
+                },
+              },
+            },
+          };
+        });
+      f.cloud.getState.mockReturnValue({
+        ...f.cloudState,
+        autoPolicy: parseCloudAutoModelPolicy({ enabled: false }),
+      });
+      const target = runtimeLane(f.sessionId);
+      const savedTurn = (await f.runtime.history(target, { limit: 1 })).turns[0];
+      expect(savedTurn?.identity).toBeTruthy();
+      const prepared = await f.host['prepareExecution'](
+        savedTurn!.identity,
+        new AbortController().signal,
+      );
+      expect(prepared.plan.inferenceSnapshot.model.modelId).toBe('small');
+    } finally {
+      await f.cleanup();
+    }
+  });
+
   test('rejects a queued turn after account change before resolving another model', async () => {
     const f = autoHost();
     try {

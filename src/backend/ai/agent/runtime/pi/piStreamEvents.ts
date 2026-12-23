@@ -5,10 +5,24 @@ import type {
   JsonObject,
   JsonValue,
   Model,
+  Usage,
 } from '@earendil-works/pi-ai';
 
-import type { RuntimeUsageReport } from '../types';
-import { piDurableUsage } from './piDurableProjection';
+import type { RuntimeUsage, RuntimeUsageReport } from '../types';
+
+/** Native tokens include cached input in total input; keep the existing analytics convention. */
+export function piDurableUsage(usage: Usage): RuntimeUsage {
+  const inputTokens = usage.input + usage.cacheRead + usage.cacheWrite;
+  return {
+    inputTokens,
+    outputTokens: usage.output,
+    totalTokens: usage.totalTokens || inputTokens + usage.output,
+    noCacheTokens: usage.input,
+    cacheReadTokens: usage.cacheRead,
+    cacheWriteTokens: usage.cacheWrite,
+    ...(usage.reasoning !== undefined ? { reasoningTokens: usage.reasoning } : {}),
+  };
+}
 
 export type PiStreamErrorEvent = Extract<AssistantMessageEvent, { type: 'error' }>;
 

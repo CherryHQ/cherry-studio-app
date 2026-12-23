@@ -115,7 +115,13 @@ const SessionBinding = defineDocFamily<PiSessionBinding, number>({
  * `editBoundary` extends a latest answer through a reply edit appended after it.
  */
 const SubmissionMetadata = defineDocFamily<
-  { value: JsonObject; editBoundary?: number; executedAutoModelPlan?: JsonObject },
+  {
+    value: JsonObject;
+    editBoundary?: number;
+    metadataOverlay?: JsonObject;
+    // Read-only compatibility for in-flight #2517 submissions written before metadataOverlay.
+    executedAutoModelPlan?: JsonObject;
+  },
   JsonObject
 >({
   kind: 'cherry.submission',
@@ -573,16 +579,15 @@ export class PiDurableRuntime {
     }, context);
   }
 
-  /** Keep admission metadata immutable for request replay. The execution plan can change
-   * before the first answer, including after overflow compaction or queue promotion. */
-  async saveAutoModelPlan(record: SubmissionRecord, plan: JsonObject) {
+  /** Keep admission metadata immutable for request replay while letting execution record overlays. */
+  async patchSubmissionMetadata(record: SubmissionRecord, patch: JsonObject) {
     const { conversationId, requestId } = record;
-    if (!requestId) throw new Error('An Auto turn requires a durable request.');
+    if (!requestId) throw new Error('Patching submission metadata requires a durable request.');
     await this.harness.commit(async (tx) => {
       const document = await tx.doc(SubmissionMetadata, metadataKey(conversationId, requestId), {});
       if (document.value.requestId !== requestId)
-        throw new Error('The Auto submission is missing.');
-      document.executedAutoModelPlan = plan;
+        throw new Error('The durable submission is missing.');
+      document.metadataOverlay = { ...document.metadataOverlay, ...patch };
     }, BACKGROUND_CONTEXT);
   }
 
@@ -593,12 +598,15 @@ export class PiDurableRuntime {
       metadataKey(record.conversationId, record.requestId),
       context,
     );
-    if (!document?.executedAutoModelPlan) return document?.value;
+    if (!document?.metadataOverlay && !document?.executedAutoModelPlan) return document?.value;
     return {
       ...document.value,
       metadata: {
         ...(document.value.metadata as JsonObject),
-        autoModelPlan: document.executedAutoModelPlan,
+        ...(document.executedAutoModelPlan
+          ? { autoModelPlan: document.executedAutoModelPlan }
+          : {}),
+        ...document.metadataOverlay,
       },
     } as JsonObject;
   }

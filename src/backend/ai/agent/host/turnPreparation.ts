@@ -13,8 +13,8 @@ import { BUILT_IN_SKILL_NAMES, type BuiltInSkillName } from '@cherrystudio/mobil
 import type { AiUsageAttribution, AiUsageAttributionResolver } from '@/backend/ai/AiService';
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
 import {
-  buildAutoModelTurnPlan,
   estimateAutoTextTokens,
+  hasEligibleAutoModelCandidate,
   mapReasoningEffortToAutoPreference,
 } from '@/backend/services/cloud/autoModelRouter';
 import type { AgentSkillWorkflow, BuiltInSkillOffer } from '@/backend/services/skill';
@@ -29,7 +29,7 @@ import {
   type AgentSubmitMessageInput,
 } from '@/shared/contracts/agent';
 import { CLOUD_AUTO_MODEL_ID, CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
-import type { AutoModelSubmission } from '@/shared/contracts/cloudAutoRouter';
+import type { AutoModelRoutingInput } from '@/shared/contracts/cloudAutoRouter';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@/shared/data/types/builtInToolNames';
@@ -164,11 +164,10 @@ export type TurnPreparationDependencies = {
   webTools?(): Promise<RuntimeWebTools>;
 };
 
-type TurnAutoMetadata = AutoModelSubmission | { autoModelPlan?: never };
-
 /** Everything the Host needs to reserve and execute a turn, frozen before the first write. */
-export type TurnPlan = TurnAutoMetadata & {
+export type TurnPlan = {
   agent: AgentDefinition;
+  autoRouting?: AutoModelRoutingInput;
   /** Captured before tools resolve; subsequent Session switches do not alter this turn. */
   workspaceFolderId?: string;
   documentParserMode: DocumentParserMode;
@@ -809,9 +808,8 @@ export async function prepareQueuedTurn(
     agent.mode,
   );
   const { tools, webTools } = activeConfiguration;
-  const { model: inferenceModel, ...autoSubmission } = await resolveTurnInferenceAndAutoPlan({
+  const { model: inferenceModel, autoRouting } = await resolveTurnInferenceAndAutoRouting({
     dependencies,
-    sessionId: parsed.sessionId,
     agent,
     history,
     inputParts: parts,
@@ -826,7 +824,7 @@ export async function prepareQueuedTurn(
   });
   return {
     ...basePlan,
-    ...autoSubmission,
+    ...(autoRouting ? { autoRouting } : {}),
     ...(scope.delegated ? { delegated: true } : {}),
     ...(scope.readOnlyTools ? { readOnlyTools: true } : {}),
     ...(grantedFiles.length ? { authorizedFileEntryIds: grantedFiles } : {}),
@@ -1280,9 +1278,8 @@ export async function prepareResolvedTurn(
     agent.mode,
   );
 
-  const { model: inferenceModel, ...autoSubmission } = await resolveTurnInferenceAndAutoPlan({
+  const { model: inferenceModel, autoRouting } = await resolveTurnInferenceAndAutoRouting({
     dependencies,
-    sessionId: 'sessionId' in parsed ? parsed.sessionId : undefined,
     agent,
     history: storedTurnContext.history,
     inputParts: parts,
@@ -1305,7 +1302,7 @@ export async function prepareResolvedTurn(
 
   return {
     agent,
-    ...autoSubmission,
+    ...(autoRouting ? { autoRouting } : {}),
     ...(session.workspaceFolderId ? { workspaceFolderId: session.workspaceFolderId } : {}),
     documentParserMode,
     hasMessages: storedTurnContext.hasMessages,
@@ -1400,9 +1397,8 @@ function resolveTurnManagedInput(
   return resolveManagedInput(dependencies.files, parts, history, signal);
 }
 
-async function resolveTurnInferenceAndAutoPlan({
+async function resolveTurnInferenceAndAutoRouting({
   dependencies,
-  sessionId,
   agent,
   history,
   inputParts,
@@ -1411,18 +1407,16 @@ async function resolveTurnInferenceAndAutoPlan({
   signal,
 }: {
   dependencies: TurnPreparationDependencies;
-  sessionId?: string;
   agent: AgentDefinition;
   history: readonly AgentMessageView[];
   inputParts: readonly AgentInputPart[];
   runtimeContentAttachments: RuntimeAttachmentContents;
   tools: readonly RuntimeTool[];
   signal: AbortSignal;
-}): Promise<
-  TurnAutoMetadata & {
-    model: Awaited<ReturnType<AgentInferenceModelResolver>>;
-  }
-> {
+}): Promise<{
+  model: Awaited<ReturnType<AgentInferenceModelResolver>>;
+  autoRouting?: AutoModelRoutingInput;
+}> {
   if (agent.model.providerId !== CLOUD_PROVIDER_ID || agent.model.modelId !== CLOUD_AUTO_MODEL_ID) {
     return { model: await resolveTurnInferenceModel(dependencies, agent.model, signal) };
   }
@@ -1438,14 +1432,8 @@ async function resolveTurnInferenceAndAutoPlan({
     fail('EXECUTION_UNAVAILABLE', 'Cherry Cloud auto model is currently unavailable.');
   }
   const identityKey = cloud.getAutoIdentityKey?.() ?? 'guest';
-  const autoModelEpoch = cloud.getAutoModelEpoch?.() ?? 0;
+  const epoch = cloud.getAutoModelEpoch?.() ?? 0;
 
-  const stickyChoice = sessionId
-    ? await raceAbort(
-        dependencies.store.getSessionAutoModelChoice?.(sessionId) ?? Promise.resolve(null),
-        signal,
-      )
-    : null;
   const sendsImages =
     [...runtimeContentAttachments.values()].some(
       (part) =>
@@ -1462,95 +1450,53 @@ async function resolveTurnInferenceAndAutoPlan({
   const sendsFiles = [...runtimeContentAttachments.values()].some(
     (part) => part.type === 'text-attachment' && part.inlinePdf === true,
   );
-  const autoModelRequirements = {
+  const autoRouting: AutoModelRoutingInput = {
+    identityKey,
+    epoch,
     sendsFiles,
     reasoningPreference: mapReasoningEffortToAutoPreference(agent.options.reasoningEffort),
     ...(agent.options.maxOutputTokens !== undefined
       ? { maxOutputTokens: agent.options.maxOutputTokens }
       : {}),
   };
-  const autoModelPlan = buildAutoModelTurnPlan({
+  // Early-exit pre-submit gate protects drafts using immediate input size; Pi routes once with real history.
+  const eligible = hasEligibleAutoModelCandidate({
     policy: cloudState.autoPolicy,
     cloudState,
-    stickyChoice,
-    identityKey,
     requirements: {
       actionKind: 'agent',
-      estimatedInputTokens: estimateAutoTurnInputTokens(
-        agent.instructions,
-        history,
-        inputParts,
-        runtimeContentAttachments,
-        tools,
-      ),
-      ...autoModelRequirements,
+      estimatedInputTokens: estimateImmediateInputTokens(inputParts, runtimeContentAttachments),
+      sendsFiles: autoRouting.sendsFiles,
+      reasoningPreference: autoRouting.reasoningPreference,
+      ...(autoRouting.maxOutputTokens !== undefined
+        ? { maxOutputTokens: autoRouting.maxOutputTokens }
+        : {}),
       sendsImages,
       hasTools: tools.length > 0,
     },
   });
-  const firstAttempt = autoModelPlan.attempts[0];
-  if (!firstAttempt) {
+  if (!eligible) {
     fail(
       'CAPABILITY_UNSUPPORTED',
       'No Cherry Cloud auto model candidate satisfies the requirements of this turn.',
     );
   }
-  const targetModel: RuntimeModel = {
-    providerId: CLOUD_PROVIDER_ID,
-    modelId: firstAttempt.modelId,
-  };
-  let modelSnapshot: Awaited<ReturnType<AgentInferenceModelResolver>>;
-  try {
-    modelSnapshot = await raceAbort(dependencies.inferenceModel(targetModel), signal);
-  } catch {
-    signal.throwIfAborted();
-    modelSnapshot = {
-      uniqueModelId: createUniqueModelId(CLOUD_PROVIDER_ID, firstAttempt.modelId),
-      providerId: CLOUD_PROVIDER_ID,
-      modelId: firstAttempt.modelId,
-      name: firstAttempt.displayName,
-    };
-  }
   return {
-    model: modelSnapshot,
-    autoModelPlan,
-    autoModelIdentityKey: identityKey,
-    autoModelEpoch,
-    autoModelStickyChoice: stickyChoice,
-    autoModelRequirements,
+    model: {
+      uniqueModelId: createUniqueModelId(CLOUD_PROVIDER_ID, CLOUD_AUTO_MODEL_ID),
+      providerId: CLOUD_PROVIDER_ID,
+      modelId: CLOUD_AUTO_MODEL_ID,
+      name: cloudState.autoPolicy.auto_model.display_name,
+    },
+    autoRouting,
   };
 }
 
-function estimateAutoTurnInputTokens(
-  instructions: string,
-  history: readonly AgentMessageView[],
+function estimateImmediateInputTokens(
   inputParts: readonly AgentInputPart[],
   runtimeContentAttachments: RuntimeAttachmentContents,
-  tools: readonly RuntimeTool[],
 ): number {
-  let tokens = estimateAutoTextTokens(instructions);
-  for (const tool of tools) {
-    tokens +=
-      estimateAutoTextTokens(`${tool.providerName}:${tool.description}`) +
-      estimateAutoTextTokens(JSON.stringify(tool.inputSchema ?? {}) ?? '');
-  }
-  for (const message of history) {
-    for (const part of message.parts) {
-      if (part.type === 'text' || part.type === 'reasoning') {
-        tokens += estimateAutoTextTokens(part.text);
-      } else if (part.type === 'file' && isAiSupportedImageMediaType(part.mediaType)) {
-        tokens += 512;
-      } else if (part.type === 'dynamic-tool') {
-        const input = 'input' in part ? part.input : undefined;
-        const output = 'output' in part ? part.output : undefined;
-        tokens +=
-          estimateAutoTextTokens(part.toolName) +
-          estimateAutoTextTokens(JSON.stringify(input) ?? '') +
-          estimateAutoTextTokens(JSON.stringify(output) ?? '') +
-          32;
-      }
-    }
-  }
+  let tokens = 0;
   for (const part of inputParts) {
     if (part.type === 'text') {
       tokens += estimateAutoTextTokens(part.text);
