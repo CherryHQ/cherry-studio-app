@@ -134,33 +134,143 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-function renderH5(overrides: Partial<Parameters<typeof SubscriptionH5Sheet>[0]> = {}) {
+type H5Props = Parameters<typeof SubscriptionH5Sheet>[0];
+
+function renderH5(overrides: Partial<H5Props> = {}) {
   const onClose = jest.fn();
   const onSelectPlan = jest.fn();
+  const props: H5Props = {
+    h5Url: 'https://cloud.example/app/subscription',
+    isSignedIn: true,
+    onClose,
+    onSelectPlan,
+    request: { source: 'settings' },
+    summary: baseSummary,
+    ...overrides,
+  };
+  const sheet = (changes?: Partial<H5Props>) => (
+    <I18nextProvider i18n={i18n}>
+      <SubscriptionH5Sheet {...props} {...changes} />
+    </I18nextProvider>
+  );
   act(() => {
-    renderer = create(
-      <I18nextProvider i18n={i18n}>
-        <SubscriptionH5Sheet
-          h5Url="https://cloud.example/app/subscription"
-          isSignedIn
-          onClose={onClose}
-          onSelectPlan={onSelectPlan}
-          request={{ source: 'settings' }}
-          summary={baseSummary}
-          {...overrides}
-        />
-      </I18nextProvider>,
-    );
+    renderer = create(sheet());
   });
-  return { root: renderer.root, onClose, onSelectPlan };
+  const update = (changes: Partial<H5Props>) => act(() => renderer.update(sheet(changes)));
+  return { root: renderer.root, onClose, onSelectPlan, update };
 }
 
-function post(root: ReactTestRenderer['root'], payload: object) {
+function post(root: ReactTestRenderer['root'], payload: object, url?: string) {
   const webView = root.findByType('MockWebSurface' as never);
   act(() => {
-    webView.props.onMessage({ nativeEvent: { data: JSON.stringify(payload) } });
+    webView.props.onMessage({
+      nativeEvent: { data: JSON.stringify(payload), url: url ?? webView.props.source.uri },
+    });
   });
 }
+
+test('keeps custom schemes inside the navigation policy and ignores untrusted messages', () => {
+  const { root, onClose } = renderH5();
+  const webView = root.findByType('MockWebSurface' as never);
+  expect(webView.props.originWhitelist).toEqual(['*']);
+  for (const url of [
+    'cherrystudio://settings',
+    'alipays://pay',
+    'intent://pay',
+    'tel:123',
+    'https://cloud.example.evil.test/pay',
+    'blob:https://cloud.example/id',
+  ]) {
+    expect(webView.props.onShouldStartLoadWithRequest({ url })).toBe(false);
+    post(root, { type: 'close' }, url);
+  }
+  post(root, { type: 'close' }, 'about:blank');
+  post(root, { type: 'close' }, '');
+  act(() => webView.props.onMessage({ nativeEvent: { data: '{"type":"close"}' } }));
+  expect(onClose).not.toHaveBeenCalled();
+  post(root, { type: 'close' }, 'https://cloud.example/another-path');
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+test('waits for the requested plan and its billing actions and submits only once', () => {
+  const plusAction = jest.fn();
+  const proAction = jest.fn();
+  const { root, update, onSelectPlan } = renderH5({
+    selectedPlanId: 'plus',
+    actionProps: { onPrimaryAction: plusAction },
+  });
+  post(root, { type: 'subscribe', planId: 'unknown', agreed: true });
+  expect(onSelectPlan).not.toHaveBeenCalled();
+  post(root, { type: 'subscribe', planId: 'pro', agreed: true });
+  expect(onSelectPlan).toHaveBeenCalledWith('pro');
+  expect(plusAction).not.toHaveBeenCalled();
+  update({
+    selectedPlanId: 'pro',
+    actionProps: { onPrimaryAction: proAction, isBillingLoading: true },
+  });
+  expect(proAction).not.toHaveBeenCalled();
+  update({ selectedPlanId: 'pro', actionProps: { onPrimaryAction: proAction } });
+  update({ selectedPlanId: 'pro', actionProps: { onPrimaryAction: proAction } });
+  expect(proAction).toHaveBeenCalledTimes(1);
+  expect(proAction).toHaveBeenCalledWith(proPlan);
+});
+
+test.each([
+  { isPrimaryDisabled: true, agreed: true },
+  { isPrimaryDisabled: false, agreed: false },
+])('does not replay a blocked plan change (%o)', ({ isPrimaryDisabled, agreed }) => {
+  const onPrimaryAction = jest.fn();
+  const { root, update, onSelectPlan } = renderH5({
+    actionProps: (plan) => ({
+      onPrimaryAction,
+      canResumePendingOrder: plan?.id === 'plus',
+      isPrimaryDisabled: plan?.id === 'pro' && isPrimaryDisabled,
+    }),
+  });
+  post(root, { type: 'subscribe', planId: 'pro', agreed });
+  expect(onSelectPlan).toHaveBeenCalledWith('pro');
+  update({ actionProps: { onPrimaryAction, canResumePendingOrder: true } });
+  expect(onPrimaryAction).not.toHaveBeenCalled();
+});
+
+test.each(['select_plan', 'sign_in', 'close'])('cancels pending subscribe on %s', (type) => {
+  const onPrimaryAction = jest.fn();
+  const { root, update } = renderH5({
+    selectedPlanId: 'plus',
+    actionProps: { onPrimaryAction },
+  });
+  post(root, { type: 'subscribe', planId: 'pro', agreed: true });
+  post(root, type === 'select_plan' ? { type, planId: 'plus' } : { type });
+  update({ selectedPlanId: 'pro' });
+  expect(onPrimaryAction).not.toHaveBeenCalled();
+});
+
+test.each(['request', 'url', 'checkout'])('drops pending subscribe on a new %s', (change) => {
+  const onPrimaryAction = jest.fn();
+  const { root, update } = renderH5({
+    selectedPlanId: 'plus',
+    actionProps: { onPrimaryAction },
+  });
+  post(root, { type: 'subscribe', planId: 'pro', agreed: true });
+  if (change === 'checkout') {
+    update({
+      actionProps: {
+        onPrimaryAction,
+        checkoutPanel: { title: 'Alipay', onDismiss: jest.fn(), body: null },
+      },
+    });
+    update({ selectedPlanId: 'pro' });
+    act(() => root.findByType('MockOrderSheet' as never).props.onClosed());
+  } else {
+    update({
+      selectedPlanId: 'pro',
+      ...(change === 'request'
+        ? { request: { source: 'settings' as const } }
+        : { h5Url: 'https://cloud.example/another-page' }),
+    });
+  }
+  expect(onPrimaryAction).not.toHaveBeenCalled();
+});
 
 test('completes ready handshake, dispatches state, enforces agreement, and handles bridge commands', () => {
   const onPrimaryAction = jest.fn();
@@ -227,7 +337,7 @@ test('completes ready handshake, dispatches state, enforces agreement, and handl
 test('routes sign_in, retry_store, manage, and start_chat commands with selected plan preservation', () => {
   const onSignIn = jest.fn();
   const onStartChat = jest.fn();
-  const { root, onSelectPlan } = renderH5({
+  const { root, onSelectPlan, update } = renderH5({
     isSignedIn: false,
     actionProps: { onPrimaryAction: onSignIn },
     onStartChat,
@@ -244,39 +354,22 @@ test('routes sign_in, retry_store, manage, and start_chat commands with selected
   expect(onStartChat).toHaveBeenCalledTimes(1);
 
   const onRetry = jest.fn();
-  act(() => {
-    renderer.update(
-      <I18nextProvider i18n={i18n}>
-        <SubscriptionH5Sheet
-          actionProps={{ canRetryStoreProducts: true, onPrimaryAction: onRetry }}
-          h5Url="https://cloud.example/app/subscription"
-          isSignedIn
-          onClose={jest.fn()}
-          request={{ source: 'settings' }}
-          summary={baseSummary}
-        />
-      </I18nextProvider>,
-    );
+  update({
+    actionProps: { canRetryStoreProducts: true, onPrimaryAction: onRetry },
+    isSignedIn: true,
+    request: { source: 'settings' },
   });
   post(root, { type: 'retry_store' });
   expect(onRetry).toHaveBeenCalledTimes(1);
 
   const onManage = jest.fn();
-  act(() => {
-    renderer.update(
-      <I18nextProvider i18n={i18n}>
-        <SubscriptionH5Sheet
-          actionProps={{ onPrimaryAction: onManage }}
-          h5Url="https://cloud.example/app/subscription"
-          isSignedIn
-          justSubscribed
-          adoptedModelName="Auto"
-          onClose={jest.fn()}
-          request={{ source: 'settings' }}
-          summary={{ ...baseSummary, isSubscribed: true, activePlan: plusPlan }}
-        />
-      </I18nextProvider>,
-    );
+  update({
+    actionProps: { onPrimaryAction: onManage },
+    isSignedIn: true,
+    justSubscribed: true,
+    adoptedModelName: 'Auto',
+    request: { source: 'settings' },
+    summary: { ...baseSummary, isSubscribed: true, activePlan: plusPlan },
   });
   post(root, { type: 'manage' });
   expect(onManage).toHaveBeenCalledTimes(1);

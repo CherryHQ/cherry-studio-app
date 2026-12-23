@@ -6,7 +6,7 @@ import {
   useEmbeddedViewport,
 } from '@cherrystudio/ui/layout';
 import { loggerService } from '@logger';
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,7 +23,10 @@ import {
   SUBSCRIPTION_H5_READY_TIMEOUT_MS,
   type SubscriptionH5StorePrice,
 } from './subscriptionH5Bridge';
-import { isSameSubscriptionH5Origin } from './subscriptionH5Config';
+import {
+  isSameSubscriptionH5MessageOrigin,
+  isSameSubscriptionH5Origin,
+} from './subscriptionH5Config';
 import {
   SubscriptionCheckoutSheet,
   SubscriptionSheet,
@@ -32,6 +35,8 @@ import {
 } from './SubscriptionSheet';
 
 const logger = loggerService.withContext('SubscriptionH5Sheet');
+// WebView otherwise sends schemes outside the whitelist directly to the OS before our origin check.
+const ORIGIN_WHITELIST = ['*'];
 
 export type SubscriptionH5SheetProps = SubscriptionSheetProps & {
   h5Url: string;
@@ -67,6 +72,7 @@ export function SubscriptionH5Sheet({
   const { theme } = useEmbeddedViewport();
   const insets = useSafeAreaInsets();
   const webViewRef = useRef<WebView>(null);
+  const pendingSubscribe = useRef<{ planId: string; agreed: boolean } | null>(null);
 
   const [entry, setEntry] = useState({ request, planId: request?.planId });
   if (entry.request !== request) {
@@ -164,6 +170,61 @@ export function SubscriptionH5Sheet({
     webViewRef.current?.injectJavaScript(createSubscriptionH5DispatchScript(bridgeState));
   }, [bridgeState, phase]);
 
+  const actionsBusy = Boolean(actionProps?.isPrimaryBusy || actionProps?.isRestoreBusy);
+  const subscribe = useCallback(
+    (agreed: boolean) => {
+      if (
+        !selectedPlan ||
+        isCheckoutPresented ||
+        actionsBusy ||
+        actionProps?.isBillingLoading ||
+        actionProps?.isPrimaryDisabled ||
+        bridgeState.primaryActionMode !== 'subscribe' ||
+        !actionProps?.onPrimaryAction ||
+        (bridgeState.requiresAgreement && !agreed)
+      ) {
+        return;
+      }
+      actionProps.onPrimaryAction(selectedPlan);
+    },
+    [
+      actionProps,
+      actionsBusy,
+      bridgeState.primaryActionMode,
+      bridgeState.requiresAgreement,
+      isCheckoutPresented,
+      selectedPlan,
+    ],
+  );
+
+  useEffect(() => {
+    pendingSubscribe.current = null;
+  }, [h5Url, request]);
+
+  // The host publishes the selected plan and its billing actions together.
+  useEffect(() => {
+    const pending = pendingSubscribe.current;
+    if (!pending) return;
+    if (
+      isCheckoutPresented ||
+      phase === 'fallback' ||
+      !availablePaidPlans.some((plan) => plan.id === pending.planId)
+    ) {
+      pendingSubscribe.current = null;
+      return;
+    }
+    if (selectedPlan?.id !== pending.planId || actionProps?.isBillingLoading) return;
+    pendingSubscribe.current = null;
+    subscribe(pending.agreed);
+  }, [
+    actionProps?.isBillingLoading,
+    availablePaidPlans,
+    isCheckoutPresented,
+    phase,
+    selectedPlan,
+    subscribe,
+  ]);
+
   if (phase === 'fallback') {
     return <SubscriptionSheet {...sheetProps} />;
   }
@@ -179,11 +240,17 @@ export function SubscriptionH5Sheet({
     language,
   };
 
+  const selectPlan = (planId: string) => {
+    if (controlledPlanId === undefined) setEntry({ ...entry, planId });
+    onSelectPlan?.(planId);
+  };
+
   const handleMessage = (event: WebViewMessageEvent) => {
+    if (!isSameSubscriptionH5MessageOrigin(event.nativeEvent.url, h5Url)) return;
     const command = parseSubscriptionH5Command(event.nativeEvent.data);
     if (!command) return;
 
-    const actionsBusy = Boolean(actionProps?.isPrimaryBusy || actionProps?.isRestoreBusy);
+    if (command.type !== 'ready' && command.type !== 'subscribe') pendingSubscribe.current = null;
     switch (command.type) {
       case 'ready':
         if (phase === 'ready') {
@@ -195,8 +262,7 @@ export function SubscriptionH5Sheet({
       case 'select_plan':
         if (isCheckoutPresented) return;
         if (!availablePaidPlans.some((plan) => plan.id === command.planId)) return;
-        if (controlledPlanId === undefined) setEntry({ ...entry, planId: command.planId });
-        onSelectPlan?.(command.planId);
+        selectPlan(command.planId);
         break;
       case 'sign_in': {
         if (
@@ -211,29 +277,23 @@ export function SubscriptionH5Sheet({
         const requestedPlan = command.planId
           ? availablePaidPlans.find((plan) => plan.id === command.planId)
           : undefined;
-        if (requestedPlan) {
-          if (controlledPlanId === undefined) setEntry({ ...entry, planId: requestedPlan.id });
-          onSelectPlan?.(requestedPlan.id);
-        }
+        if (requestedPlan) selectPlan(requestedPlan.id);
         actionProps.onPrimaryAction(requestedPlan ?? selectedPlan);
         break;
       }
       case 'subscribe': {
-        if (
-          isCheckoutPresented ||
-          actionsBusy ||
-          actionProps?.isBillingLoading ||
-          actionProps?.isPrimaryDisabled ||
-          bridgeState.primaryActionMode !== 'subscribe' ||
-          !actionProps?.onPrimaryAction
-        ) {
-          return;
-        }
-        if (bridgeState.requiresAgreement && !command.agreed) return;
+        if (isCheckoutPresented || actionsBusy) return;
         const requestedPlan = command.planId
           ? availablePaidPlans.find((plan) => plan.id === command.planId)
-          : undefined;
-        actionProps.onPrimaryAction(requestedPlan ?? selectedPlan);
+          : selectedPlan;
+        if (!requestedPlan) return;
+        if (requestedPlan.id !== selectedPlan?.id) {
+          pendingSubscribe.current = { planId: requestedPlan.id, agreed: command.agreed };
+          selectPlan(requestedPlan.id);
+          return;
+        }
+        pendingSubscribe.current = null;
+        subscribe(command.agreed);
         break;
       }
       case 'retry_store':
@@ -301,7 +361,7 @@ export function SubscriptionH5Sheet({
           onShouldStartLoadWithRequest={(navRequest) =>
             isSameSubscriptionH5Origin(navRequest.url, h5Url)
           }
-          originWhitelist={['https://*', 'http://*']}
+          originWhitelist={ORIGIN_WHITELIST}
           ref={webViewRef}
           setSupportMultipleWindows={false}
           source={{ uri: h5Url }}
