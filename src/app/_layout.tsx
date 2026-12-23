@@ -249,25 +249,22 @@ function RootStack() {
 
   return (
     <Stack screenOptions={appearance.root}>
-      <Stack.Screen name="(drawer)" options={{ headerShown: false }} />
-      <Stack.Screen name="onboarding" options={{ headerShown: false }} />
-      <Stack.Screen
-        name="subscription"
-        getId={() => 'subscription'}
-        options={{ headerShown: false }}
-      />
+      <Stack.Screen name="(drawer)" options={appearance.hidden} />
+      <Stack.Screen name="onboarding" options={appearance.onboarding} />
+      <Stack.Screen name="subscription" getId={() => 'subscription'} options={appearance.hidden} />
       <Stack.Screen
         name="login"
         getId={() => 'login'}
         options={({ route }) =>
           (route.params as { purpose?: string } | undefined)?.purpose === 'expired'
-            ? routeOptions.instant
-            : routeOptions.hidden
+            ? appearance.lockedInstant
+            : appearance.hidden
         }
       />
-      <Stack.Screen name="auth/callback" options={{ headerShown: false }} />
-      <Stack.Screen name="auth/private-callback/[state]" options={{ headerShown: false }} />
-      <Stack.Screen name="home" options={{ headerShown: false }} />
+      <Stack.Screen name="auth/callback" options={appearance.instant} />
+      <Stack.Screen name="auth/private-callback/[state]" options={appearance.instant} />
+      <Stack.Screen name="oauth/callback" options={appearance.instant} />
+      <Stack.Screen name="home" options={appearance.hidden} />
       <Stack.Screen name="search" options={appearance.search} />
       <Stack.Screen
         // Reopening the file already on top reuses it, so a repeated tap cannot stack a copy.
@@ -285,8 +282,8 @@ function RootStack() {
         options={{ ...routeOptions.opaqueHeader, orientation: landscapeOrientation }}
       />
       <Stack.Screen name="edit-reply" options={routeOptions.opaqueHeader} />
-      <Stack.Screen name="uu-remote/callback" options={routeOptions.instant} />
-      <Stack.Screen name="share" options={routeOptions.fixedOverlay} />
+      <Stack.Screen name="uu-remote/callback" options={appearance.instant} />
+      <Stack.Screen name="share" options={appearance.hostOverlay} />
     </Stack>
   );
 }

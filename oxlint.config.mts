@@ -525,6 +525,7 @@ export function createOxlintConfig(options?: {
       { name: 'cherry-boundaries', specifier: path.join(pluginDir, 'cherry-boundaries.cjs') },
       { name: 'cherry-haptics', specifier: path.join(pluginDir, 'cherry-haptics.cjs') },
       { name: 'cherry-motion', specifier: path.join(pluginDir, 'cherry-motion.cjs') },
+      { name: 'cherry-navigation', specifier: path.join(pluginDir, 'cherry-navigation.cjs') },
       { name: 'cherry-page', specifier: path.join(pluginDir, 'cherry-page.cjs') },
       { name: 'cherry-reanimated', specifier: path.join(pluginDir, 'cherry-reanimated.cjs') },
       { name: 'cherry-ui', specifier: path.join(pluginDir, 'cherry-ui.cjs') },
@@ -969,6 +970,23 @@ export function createOxlintConfig(options?: {
         [frontendLayer, frontendImplementationPackages],
         frontendPageZones,
       ),
+      {
+        files: ['src/app/**/*.{ts,tsx}', 'src/frontend/**/*.{ts,tsx}'],
+        excludeFiles: ['**/__tests__/**/*.{ts,tsx}', '**/*.test.{ts,tsx}'],
+        rules: {
+          'cherry-navigation/no-raw-route-transition': 'error',
+        },
+      },
+      {
+        files: [
+          'src/app/**/_layout.tsx',
+          'src/frontend/appShell/navigationShell/MainTabsNavigator/MainTabsNavigator.tsx',
+        ],
+        excludeFiles: ['**/__tests__/**/*.{ts,tsx}', '**/*.test.{ts,tsx}'],
+        rules: {
+          'cherry-navigation/require-layout-appearance': 'error',
+        },
+      },
       {
         files: ['src/app/**/*.{ts,tsx}', 'src/frontend/features/**/*.{ts,tsx}'],
         excludeFiles: ['**/__tests__/**/*.{ts,tsx}', '**/*.test.{ts,tsx}'],

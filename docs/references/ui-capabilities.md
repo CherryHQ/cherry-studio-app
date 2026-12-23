@@ -99,7 +99,7 @@ keep hit testing on the outer target and scale the content. Keep gesture-specifi
 | Protect the transcript and composer from headers and the keyboard | `ConversationFrame`, `useTranscriptInsets`, `useComposerPresentation` |
 | Keep mounted content out of touch and accessibility, or constrain side insets | `ScreenCover`, `OverlayLayer`, `SideSafeFrame` |
 | Adapt a pane to drawer motion and window folds | `useSidebarLayout`, `useDrawerDismissal`, `useFoldRegionLayout` |
-| Share navigation appearance and header insets with native routes | `routeOptions`, `useStackAppearance`, `useHeaderInset` |
+| Share navigation appearance, unified route transitions, screen orientation, and header insets with native routes | `routeOptions`, `useStackAppearance`, `useScreenOrientation`, `IosTabDeck`, `useHeaderInset` |
 
 Give the owning layout the safe area once. Use `PageContainer`'s `maxWidth` for a column that
 fills narrower screens. Use a class map when an existing view already owns alignment.

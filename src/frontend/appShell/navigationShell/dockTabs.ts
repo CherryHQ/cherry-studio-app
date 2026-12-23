@@ -8,6 +8,7 @@ import {
 } from '@/shared/data/preference';
 
 import {
+  CHAT_ROOT_ROUTE_NAMES,
   getNavHref,
   getNavStackRoute,
   getNavTitleKey,
@@ -22,6 +23,7 @@ import {
 } from './navRouteManifest';
 
 export {
+  CHAT_ROOT_ROUTE_NAMES,
   getNavHref,
   getNavStackRoute,
   getNavTitleKey,

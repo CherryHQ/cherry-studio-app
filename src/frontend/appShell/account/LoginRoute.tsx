@@ -1,3 +1,4 @@
+import { routeOptions } from '@cherrystudio/ui/layout';
 import {
   Stack,
   type Href,
@@ -59,7 +60,7 @@ export function LoginRoute() {
     void account.signOut().catch((error: unknown) => reportError(error, 'account.signOut'));
   return (
     <>
-      <Stack.Screen options={{ gestureEnabled: purpose !== 'expired' }} />
+      <Stack.Screen options={routeOptions.authLock(purpose === 'expired')} />
       <LoginScreen
         key={purpose}
         onLeave={

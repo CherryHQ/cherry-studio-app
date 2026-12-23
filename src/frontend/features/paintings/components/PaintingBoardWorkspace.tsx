@@ -12,6 +12,7 @@ import { haptics } from '@cherrystudio/ui/haptics';
 import {
   ContentStack,
   Inline,
+  routeOptions,
   StateRegion,
   toolbarMetrics,
   useHeaderInset,
@@ -788,7 +789,7 @@ function PaintingBoardContent({
         {/* iOS toolbar composition forces the native header visible while mounted. */}
         <Stack.Screen
           options={{
-            headerShown: isSelectingImages || !isImmersiveFocus,
+            ...routeOptions.headerVisibility(isSelectingImages || !isImmersiveFocus),
             orientation: screenOrientation,
           }}
         />

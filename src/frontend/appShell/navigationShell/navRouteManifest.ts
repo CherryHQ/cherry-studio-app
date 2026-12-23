@@ -154,6 +154,8 @@ export const NAV_ROUTE_MANIFEST = {
   },
 } as const satisfies Record<StaticNavDestinationId, NavRouteSpec>;
 
+export const CHAT_ROOT_ROUTE_NAMES = ['index', 'remote', 'team'] as const;
+
 export const NAV_DESTINATION_IDS = Object.keys(
   NAV_ROUTE_MANIFEST,
 ) as readonly StaticNavDestinationId[];
