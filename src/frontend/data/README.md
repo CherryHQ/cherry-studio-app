@@ -40,7 +40,8 @@ explicitly publish the affected Session paths. Composer, painting and Agent call
 their operations; they do not own refresh, and unmounting a feature does not remove the subscription.
 
 Model and provider writes publish concrete resource paths after commit. The provider applies
-catalog changes immediately. A deletion also identifies the Agent and Session rows touched by
+provider and model row changes immediately. A standalone model collection notification stays in
+the client-scoped queue until the batch is due. A deletion also identifies the Agent and Session rows touched by
 the database before its foreign keys clear, so their cached details are refreshed even when
 inactive. Catalog commands wait for pending refreshes in their own Query client. Pages use
 the resource mutations or the provider and model actions without listing dependent queries.

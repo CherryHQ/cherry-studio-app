@@ -38,7 +38,11 @@ export function DataApiProvider({ children, dataApi, skills }: DataApiProviderPr
     });
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsubscribe = dataApi.subscribeChanges?.((changedPaths) => {
-      const catalog = changedPaths.includes('/models') || changedPaths.includes('/providers');
+      // A collection-only model notification can come from a background projection.
+      // Leave it in the client-scoped queue. Model writes identify their actual rows.
+      const catalog =
+        changedPaths.includes('/providers') ||
+        changedPaths.some((path) => path.startsWith('/models/'));
       const catalogPaths: string[] = [];
       for (const path of changedPaths) {
         if (
