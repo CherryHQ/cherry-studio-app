@@ -1054,7 +1054,6 @@
   "cloud.amd.title": "AMD 免费模型",
   "cloud.amd.verify": "重新验证 AMD 账号",
   "cloud.amd.viewUsage": "查看 AMD 用量",
-  "cloud.autoModel.name": "默认",
   "cloud.billing.channelAlipayApp": "支付宝客户端",
   "cloud.billing.checkoutFailed": "无法打开结账页面，请重试。",
   "cloud.billing.errorMethodUnavailable": "此支付方式不可用，正在重新检查购买选项。",

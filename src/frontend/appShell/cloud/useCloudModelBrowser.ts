@@ -6,7 +6,6 @@ import { Platform } from 'react-native';
 
 import { accountSignInHref, rememberCloudModelTap, useAccount } from '@/frontend/appShell/account';
 import { useCloud } from '@/frontend/hooks/useCloud';
-import { getCloudModelDisplayName } from '@/frontend/utils/modelDisplayName';
 import { CLOUD_PROVIDER_NAME, type CloudModelUse } from '@/shared/contracts/cloud';
 
 import { canShowCloudUpgradeEntries } from './billingChannel';
@@ -91,7 +90,7 @@ export function useCloudModelBrowser(
         openSubscriptionSheet({
           source: source ?? 'model_picker',
           modelId: id,
-          modelName: getCloudModelDisplayName(offer.model, t),
+          modelName: offer.model.display_name,
         });
         return;
       }
@@ -102,7 +101,7 @@ export function useCloudModelBrowser(
       const notice = offer?.reason === 'signed_out' ? undefined : getCloudModelTapNotice(offer);
       if (notice) {
         alert.show({
-          title: offer ? getCloudModelDisplayName(offer.model, t) : CLOUD_PROVIDER_NAME,
+          title: offer?.model.display_name ?? CLOUD_PROVIDER_NAME,
           description: t(notice),
         });
       }

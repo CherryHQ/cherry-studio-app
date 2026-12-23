@@ -1084,7 +1084,6 @@
   "cloud.amd.title": "Бесплатные модели AMD",
   "cloud.amd.verify": "Повторно подтвердить аккаунт AMD",
   "cloud.amd.viewUsage": "Посмотреть расход AMD",
-  "cloud.autoModel.name": "По умолчанию",
   "cloud.billing.channelAlipayApp": "Приложение Alipay",
   "cloud.billing.checkoutFailed": "Не удалось открыть страницу оплаты. Попробуйте ещё раз.",
   "cloud.billing.errorMethodUnavailable": "Этот способ оплаты недоступен. Повторно проверяем варианты покупки.",

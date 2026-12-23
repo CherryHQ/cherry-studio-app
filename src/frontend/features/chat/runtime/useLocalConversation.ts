@@ -1,5 +1,4 @@
 import { useCallback, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import {
   type ConversationHistoryView,
@@ -58,8 +57,6 @@ export function useLocalConversation(input: {
   contextUsages?: readonly AgentContextUsage[];
 } {
   const { sessionId, title, navigation } = input;
-  const { i18n } = useTranslation();
-  const language = i18n.resolvedLanguage ?? i18n.language;
   const apiClient = useApiClient();
   const { client, onSessionChanged } = useAgentChatClient();
   const state = useAgentSessionState(sessionId);
@@ -75,17 +72,16 @@ export function useLocalConversation(input: {
   const [owned, setOwned] = useState(() => ({
     sessionId,
     client,
-    language,
     projector: sessionId
       ? createLocalConversationProjector({ client, sessionId, onSessionChanged })
       : undefined,
   }));
   let projector = owned.projector;
-  if (owned.sessionId !== sessionId || owned.client !== client || owned.language !== language) {
+  if (owned.sessionId !== sessionId || owned.client !== client) {
     projector = sessionId
       ? createLocalConversationProjector({ client, sessionId, onSessionChanged })
       : undefined;
-    setOwned({ sessionId, client, language, projector });
+    setOwned({ sessionId, client, projector });
   }
   const { messages: history } = window;
   const reconciliationSignal = useMemo(

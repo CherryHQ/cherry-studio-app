@@ -3,8 +3,6 @@ import {
   type AgentPartProjection,
   toAgentMessageDisplayParts,
 } from '@/frontend/components/Message/agentParts';
-import i18n from '@/frontend/i18n';
-import { isCloudAutoModel } from '@/frontend/utils/modelDisplayName';
 import type {
   AgentMessagePart,
   AgentMessageView,
@@ -57,20 +55,11 @@ export function resolveMessageModel(message: AgentMessageView): MessageListItem[
   }
 
   const snapshot = message.inferenceSnapshot.snapshot.model;
-  const rawName = snapshot.name.trim();
+  const name = snapshot.name.trim();
 
-  if (!rawName) {
+  if (!name) {
     return undefined;
   }
-
-  const name =
-    isCloudAutoModel({
-      id: snapshot.uniqueModelId,
-      modelId: snapshot.modelId,
-      providerId: snapshot.providerId,
-    }) && i18n.isInitialized
-      ? i18n.t('cloud.autoModel.name')
-      : rawName;
 
   return {
     id: snapshot.uniqueModelId,

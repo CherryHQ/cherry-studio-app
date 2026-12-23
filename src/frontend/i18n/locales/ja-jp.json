@@ -1054,7 +1054,6 @@
   "cloud.amd.title": "AMD 無料モデル",
   "cloud.amd.verify": "AMD アカウントを再認証する",
   "cloud.amd.viewUsage": "AMD の使用量を確認する",
-  "cloud.autoModel.name": "デフォルト",
   "cloud.billing.channelAlipayApp": "Alipay アプリ",
   "cloud.billing.checkoutFailed": "決済ページを開けませんでした。もう一度お試しください。",
   "cloud.billing.errorMethodUnavailable": "この支払い方法は利用できません。購入オプションを再確認しています。",

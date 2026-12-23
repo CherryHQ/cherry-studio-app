@@ -35,9 +35,6 @@ jest.mock('../ChatProvider', () => ({
 jest.mock('../useAgentMessageHistoryWindow', () => ({
   useAgentMessageHistoryWindow: () => mockWindow,
 }));
-jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ i18n: { language: 'en-US', resolvedLanguage: 'en-US' } }),
-}));
 
 const message = (id: string, status: AgentMessageView['status'] = 'success'): AgentMessageView => ({
   id,

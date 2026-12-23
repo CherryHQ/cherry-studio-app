@@ -1064,7 +1064,6 @@
   "cloud.amd.title": "Ücretsiz AMD modelleri",
   "cloud.amd.verify": "AMD hesabını yeniden doğrula",
   "cloud.amd.viewUsage": "AMD kullanımını görüntüle",
-  "cloud.autoModel.name": "Varsayılan",
   "cloud.billing.channelAlipayApp": "Alipay uygulaması",
   "cloud.billing.checkoutFailed": "Ödeme sayfası açılamadı. Tekrar deneyin.",
   "cloud.billing.errorMethodUnavailable": "Bu ödeme yöntemi kullanılamıyor. Satın alma seçenekleri yeniden kontrol ediliyor.",

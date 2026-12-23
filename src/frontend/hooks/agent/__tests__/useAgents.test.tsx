@@ -8,12 +8,6 @@ import type { Agent } from '@/shared/data/types/agent';
 
 import { useAgentMutations, useAgentsApi } from '../useAgents';
 
-jest.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string) => (key === 'cloud.autoModel.name' ? 'Default' : key),
-  }),
-}));
-
 let actions: ReturnType<typeof useAgentMutations> | undefined;
 let queryClient: QueryClient;
 let renderer: ReactTestRenderer | undefined;

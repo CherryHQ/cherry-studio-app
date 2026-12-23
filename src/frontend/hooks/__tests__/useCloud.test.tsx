@@ -1,31 +1,16 @@
-import { useEffect } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import {
-  CLOUD_AUTO_MODEL_ID,
-  type CloudState,
-  parseCloudAutoModelPolicy,
-} from '@/shared/contracts/cloud';
-
-import { useCloud, useCloudForegroundRefresh } from '../useCloud';
+import { useCloudForegroundRefresh } from '../useCloud';
 
 const mockRefresh = jest.fn().mockResolvedValue(undefined);
-const mockGetState = jest.fn<CloudState, []>();
-const mockCloudModule = {
-  getState: mockGetState,
-  refresh: mockRefresh,
-  subscribe: () => () => {},
-};
-
-jest.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string) => (key === 'cloud.autoModel.name' ? 'Default' : key),
-  }),
-}));
 
 jest.mock('@/frontend/data', () => ({
-  useBackendModule: () => mockCloudModule,
+  useBackendModule: () => ({
+    getState: jest.fn(),
+    refresh: mockRefresh,
+    subscribe: () => () => {},
+  }),
 }));
 
 function Harness({ active }: { active: boolean }) {
@@ -87,63 +72,6 @@ describe('useCloudForegroundRefresh', () => {
     expect(mockRefresh).toHaveBeenCalledTimes(1);
     expect(mockRefresh).toHaveBeenCalledWith('if-stale');
 
-    act(() => renderer.unmount());
-  });
-});
-
-describe('useCloud', () => {
-  it('localizes the Cherry Cloud auto model name and preserves the cloud module identity', () => {
-    const autoPolicy = parseCloudAutoModelPolicy({
-      schema_version: 1,
-      enabled: true,
-      router_mode: 'policy',
-      scope: 'plan',
-      auto_model: {
-        id: CLOUD_AUTO_MODEL_ID,
-        display_name: '默认',
-        is_default: true,
-        is_free: true,
-        capabilities: ['function-call'],
-        available_features: ['agent', 'chat'],
-        context_window: 128_000,
-        max_output_tokens: 8_192,
-      },
-      default_profile: 'agent',
-      session_stickiness: { mode: 'none', reset_on_policy_revision_change: false },
-      fallback: { max_attempts: 1, retry_on_errors: [], only_before_first_token: true },
-      profiles: {
-        agent: {
-          candidates: [],
-          fallback_model_ids: ['cand-1'],
-        },
-      },
-    });
-    mockGetState.mockReturnValue({
-      phase: 'ready',
-      isRefreshing: false,
-      account: null,
-      plans: null,
-      autoPolicy,
-      models: [],
-    });
-
-    let value: ReturnType<typeof useCloud> | undefined;
-    function CloudProbe() {
-      const next = useCloud();
-      useEffect(() => {
-        value = next;
-      }, [next]);
-      return null;
-    }
-
-    let renderer!: ReactTestRenderer;
-    act(() => {
-      renderer = create(<CloudProbe />);
-    });
-    expect(value?.cloud).toBe(mockCloudModule);
-    expect(value?.state.autoPolicy?.enabled && value.state.autoPolicy.auto_model.display_name).toBe(
-      'Default',
-    );
     act(() => renderer.unmount());
   });
 });
