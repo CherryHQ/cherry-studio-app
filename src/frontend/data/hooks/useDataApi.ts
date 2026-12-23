@@ -220,6 +220,7 @@ export function useInfiniteQuery<TPath extends ApiPath>(
   options?: ParamsOption<TPath, 'GET'> & {
     enabled?: boolean;
     gcTime?: number;
+    keepPreviousData?: boolean;
     limit?: number;
     query?: Omit<QueryParamsForPath<TPath, 'GET'>, 'cursor' | 'limit'>;
     refetchOnMount?: boolean | 'always';
@@ -247,6 +248,7 @@ export function useInfiniteQuery<TPath extends ApiPath>(
     enabled,
     getNextPageParam: (lastPage) => (lastPage as CursorPaginationResponse<unknown>).nextCursor,
     initialPageParam: undefined,
+    placeholderData: options?.keepPreviousData ? keepPreviousData : undefined,
     queryFn: ({ pageParam }) =>
       dataApi.get(resolvedPath as ConcreteApiPaths, {
         query: {
@@ -279,6 +281,7 @@ export function useInfiniteQuery<TPath extends ApiPath>(
     hasNext: Boolean(result.hasNextPage),
     isLoading: result.isLoading,
     isLoadingMore: result.isFetchingNextPage,
+    isPlaceholderData: result.isPlaceholderData,
     isRefreshing: result.isFetching && !result.isLoading,
     loadNext,
     pages,

@@ -58,6 +58,7 @@ export function useFileEntries(
     error: query.error,
     isLoading: query.isLoading,
     isLoadingMore: query.isLoadingMore,
+    isPlaceholderData: query.isPlaceholderData,
     loadMore,
     refresh: query.refresh,
   };
