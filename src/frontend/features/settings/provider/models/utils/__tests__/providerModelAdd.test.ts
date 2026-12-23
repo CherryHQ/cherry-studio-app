@@ -700,6 +700,17 @@ describe('provider model add helpers', () => {
         true,
       ),
     ).toBe('edit');
+
+    // Catalog models with declared generate modes (e.g. gpt-image-2) must still accept reference
+    // images on OPENAI_IMAGE_EDIT even when inputModalities is ['text'].
+    const generateModesBaseline = catalogModel('gpt-image-2', {
+      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+      endpointTypes: [ENDPOINT_TYPE.OPENAI_IMAGE_EDIT],
+      imageGeneration: { modes: { generate: {} } } as Model['imageGeneration'],
+      inputModalities: [MODALITY.TEXT],
+    });
+    expect(resolvePaintingGenerationMode(generateModesBaseline, true)).toBe('generate');
+    expect(supportsChatImageInput(generateModesBaseline)).toBe(false);
   });
 
   test('keeps a text-only model free of chat vision across text -> image-edit -> text', () => {
