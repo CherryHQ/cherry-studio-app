@@ -99,11 +99,12 @@ export function FileLibraryList({
   const pendingDeletionIds = usePendingDeletionIds(fileLibrarySelectionScope);
   const { toggleId } = useSelectionActions();
   const { isEditing, selectedIds } = useSelectionState();
-  const { entries, error, isLoading, isLoadingMore, loadMore, refresh } = useFileEntries(filter, {
-    enabled: !isSearchPending,
-    folderId,
-    search: searchQuery || undefined,
-  });
+  const { entries, error, isLoading, isLoadingMore, isPlaceholderData, loadMore, refresh } =
+    useFileEntries(filter, {
+      enabled: !isSearchPending,
+      folderId,
+      search: searchQuery || undefined,
+    });
   const displayedEntries = useMemo(() => {
     if (isSearchPending || isLoading) return [];
     return pendingDeletionIds.size === 0
@@ -164,7 +165,11 @@ export function FileLibraryList({
   );
   const listScopeKey = JSON.stringify([Boolean(directory), folderId ?? null, filter, searchQuery]);
   const menuDismissKey = JSON.stringify([isEditing, listScopeKey]);
-  useAutoSelectMasterFile(visibleFileIds, isSearchPending || isLoading, listScopeKey);
+  useAutoSelectMasterFile(
+    visibleFileIds,
+    isSearchPending || isLoading || isPlaceholderData,
+    listScopeKey,
+  );
   const activeFileId = masterDetail?.isMasterDetail ? masterDetail.selectedFileId : null;
 
   const folders = directory?.folders;
