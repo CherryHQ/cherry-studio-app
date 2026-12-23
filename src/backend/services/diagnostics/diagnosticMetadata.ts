@@ -5,6 +5,8 @@ import {
   readModelLimitSource,
   readOutputBudgetSource,
   readPiCompactionDecision,
+  readProviderAccountErrorDetail,
+  readProviderAccountErrorReason,
   readTraceByteCount,
   traceErrorAttributes,
 } from '@/backend/utils/diagnosticTrace';
@@ -34,6 +36,7 @@ const LOG_MESSAGES = new Set([
   'Promise rejection handled',
   'HTTP request failed.',
   'HTTP transport failed unexpectedly.',
+  'Provider account HTTP request failed',
   'Failed to save image to Photos',
   'Alipay checkout failed',
   'APK update transfer failed',
@@ -166,6 +169,8 @@ const TRACE_FIELDS = new Set([
   'http.status_code',
   'plugin.error.reason',
   'plugin.error.code',
+  'provider_account.error.reason',
+  'provider_account.error.detail',
   'plugin.id',
   'plugin.auth.method',
   'plugin.stage',
@@ -216,6 +221,8 @@ function metadataValue(key: string, value: unknown): string | number | boolean |
   if (key === 'gen_ai.request.model_omitted') return value === true ? true : undefined;
   if (key === 'gen_ai.response.raw_finish_reason') return readKnownAiFinishReason(value);
   if (key === 'pi.compaction.decision') return readPiCompactionDecision(value);
+  if (key === 'provider_account.error.reason') return readProviderAccountErrorReason(value);
+  if (key === 'provider_account.error.detail') return readProviderAccountErrorDetail(value);
   if (key === 'gen_ai.request.payload_bytes' || key === 'pi.compaction.keep_recent_bytes')
     return readTraceByteCount(value);
   if (TRACE_NUMBER_FIELDS.has(key))

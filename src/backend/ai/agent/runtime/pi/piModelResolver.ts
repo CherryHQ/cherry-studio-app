@@ -54,6 +54,7 @@ import { createUniqueModelId, type Model } from '@/shared/data/types/model';
 import { resolveEndpointDialect } from '@/shared/data/types/provider';
 import type { Provider } from '@/shared/data/types/provider';
 import { DEV_MOCK_PROVIDER_ID, isDevMockProviderEnabled } from '@/shared/utils/devMockProvider';
+import { supportsChatImageInput } from '@/shared/utils/modelCapabilities';
 import {
   DEFAULT_MODEL_CONTEXT_WINDOW,
   DEFAULT_MODEL_MAX_OUTPUT_TOKENS,
@@ -249,7 +250,7 @@ export function createPiModelResolver(
         provider.authMethods?.includes('oauth') &&
         !provider.authMethods.includes('api-key')
       ) {
-        throw new ProviderAccountError('authorization');
+        throw new ProviderAccountError('authorization', { detail: 'not_signed_in' });
       }
       const adapter = oauthModel
         ? resolvePiApiAdapter(
@@ -1006,9 +1007,7 @@ export function toPiModelPreflight(model: Model, api?: SupportedPiApi): RuntimeM
   return {
     contextWindow,
     ...(configuredContextWindow !== undefined ? { configuredContextWindow } : {}),
-    inputModalities: model.capabilities.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION)
-      ? ['text', 'image']
-      : ['text'],
+    inputModalities: supportsChatImageInput(model) ? ['text', 'image'] : ['text'],
     maxInputTokens,
     maxOutputTokens,
     ...(configuredMaxOutputTokens !== undefined ? { configuredMaxOutputTokens } : {}),

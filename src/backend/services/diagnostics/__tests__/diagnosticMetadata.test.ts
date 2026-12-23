@@ -3,6 +3,7 @@ import { sanitizeTraceAttributes, traceErrorAttributes } from '@/backend/utils/d
 import { AgentProtocolError } from '@/shared/contracts/agent';
 import { DiagnosticLogsSchema } from '@/shared/contracts/diagnosticSession';
 import { PluginError } from '@/shared/contracts/plugins';
+import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
 import { createLogRecord } from '@/shared/core/logger/LoggerService';
 import type { TraceSpanRecord } from '@/shared/data/types/trace';
 import { summarizeResponsesRequestParameters } from '@/shared/utils/providerDiagnostics';
@@ -918,6 +919,44 @@ test('projects value-free error.schema.issue facts through trace and log boundar
       },
     })?.attributes,
   ).toEqual({ 'error.type': 'RuntimeCorruptLaneError' });
+});
+
+test('records allowlisted ProviderAccountError reason, detail, and statusCode while dropping private values', () => {
+  const error = new ProviderAccountError('configuration', {
+    detail: 'model_not_in_account',
+    statusCode: 403,
+  });
+  const attrs = traceErrorAttributes(error);
+  expect(attrs).toEqual({
+    'error.type': 'ProviderAccountError',
+    'provider_account.error.reason': 'configuration',
+    'provider_account.error.detail': 'model_not_in_account',
+    'http.status_code': 403,
+  });
+  expect(projectDiagnosticTrace({ ...trace, attributes: attrs })?.attributes).toEqual(attrs);
+  const log = projectDiagnosticLog(
+    createLogRecord('error', 'Agent operation failed', 'DurableAgentHost', {}, [
+      { error, operation: 'ai.resolve' },
+    ]),
+  );
+  expect(log?.facts).toMatchObject(attrs);
+
+  expect(
+    sanitizeTraceAttributes({
+      'provider_account.error.reason': 'Bearer secret',
+      'provider_account.error.detail': 'user@example.com',
+    }),
+  ).toEqual({});
+  expect(
+    projectDiagnosticTrace({
+      ...trace,
+      attributes: {
+        'error.type': 'ProviderAccountError',
+        'provider_account.error.reason': 'unknown-reason',
+        'provider_account.error.detail': 'private-detail',
+      },
+    })?.attributes,
+  ).toEqual({ 'error.type': 'ProviderAccountError' });
 });
 
 test.each([

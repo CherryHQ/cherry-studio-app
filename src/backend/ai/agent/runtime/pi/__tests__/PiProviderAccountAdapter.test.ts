@@ -10,7 +10,10 @@ import {
   providerAccountStorage,
   type StoredPiAccount,
 } from '@/backend/services/providers/account/providerAccountStorage';
-import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
+import {
+  ProviderAccountError,
+  readProviderAccountErrorDiagnostic,
+} from '@/shared/contracts/providerAccounts';
 
 import { PiProviderAccountAdapter } from '../PiProviderAccountAdapter';
 
@@ -204,6 +207,46 @@ it('retains the previous grant when a replacement login is rejected', async () =
   );
   await expect(login('first')).rejects.toEqual(new ProviderAccountError('request'));
   expect(accounts.get('first')?.credential.access).toBe('access-fixture');
+});
+
+it('attaches closed diagnostic metadata without changing ProviderAccountError equality', async () => {
+  await login('first');
+  accounts.get('first')!.credential.expires = 0;
+  jest.mocked(xaiOAuth.refresh).mockRejectedValueOnce(
+    new Error('SDK wrapper', {
+      cause: new HttpError('secret-server-response', { kind: 'http', status: 502 }),
+    }),
+  );
+  const refreshError = await adapter.refresh('first').catch((error: unknown) => error);
+  expect(refreshError).toEqual(new ProviderAccountError('network'));
+  expect(readProviderAccountErrorDiagnostic(refreshError)).toEqual({
+    detail: 'http_error',
+    statusCode: 502,
+  });
+
+  jest.mocked(xaiOAuth.login).mockRejectedValueOnce(
+    new HttpError('Authorization code rejected.', {
+      kind: 'http',
+      status: 400,
+      code: 'invalid_grant',
+    }),
+  );
+  const signInError = await login('first').catch((error: unknown) => error);
+  expect(signInError).toEqual(new ProviderAccountError('request'));
+  expect(readProviderAccountErrorDiagnostic(signInError)).toEqual({
+    detail: 'sign_in_rejected',
+    statusCode: 400,
+  });
+
+  accounts.get('first')!.credential.expires = 0;
+  jest
+    .mocked(xaiOAuth.refresh)
+    .mockRejectedValueOnce(new HttpError('timeout', { kind: 'timeout' }));
+  const timeoutError = await adapter.refresh('first').catch((error: unknown) => error);
+  expect(timeoutError).toEqual(new ProviderAccountError('network'));
+  expect(readProviderAccountErrorDiagnostic(timeoutError)).toEqual({
+    detail: 'http_timeout',
+  });
 });
 
 it('does not report an expired session when a fresh login is rejected without any stored grant', async () => {

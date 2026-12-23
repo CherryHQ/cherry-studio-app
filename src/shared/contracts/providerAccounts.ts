@@ -26,21 +26,70 @@ export type ProviderSignInInteraction = {
   prompt(prompt: ProviderSignInPrompt): Promise<string>;
 };
 
-export type ProviderAccountErrorReason =
-  | 'unsupported'
-  | 'cancelled'
-  | 'configuration'
-  | 'authorization'
-  | 'callback'
-  | 'network'
-  | 'request'
-  | 'storage'
-  | 'no-keys';
+export const PROVIDER_ACCOUNT_ERROR_REASONS = [
+  'unsupported',
+  'cancelled',
+  'configuration',
+  'authorization',
+  'callback',
+  'network',
+  'request',
+  'storage',
+  'no-keys',
+] as const;
+
+export type ProviderAccountErrorReason = (typeof PROVIDER_ACCOUNT_ERROR_REASONS)[number];
+
+export const PROVIDER_ACCOUNT_ERROR_DETAILS = [
+  'aborted',
+  'auth_storage',
+  'http_cancelled',
+  'http_error',
+  'http_internal',
+  'http_network',
+  'http_timeout',
+  'invalid_auth_url',
+  'invalid_credential_type',
+  'invalid_token_response',
+  'missing_refresh_token',
+  'model_not_in_account',
+  'model_not_in_catalog',
+  'not_signed_in',
+  'oauth_invalid_client',
+  'oauth_invalid_grant',
+  'oauth_unauthorized_client',
+  'provider_mismatch',
+  'provider_not_found',
+  'sign_in_rejected',
+  'stopped',
+  'type_error',
+  'untrusted_endpoint',
+] as const;
+
+export type ProviderAccountErrorDetail = (typeof PROVIDER_ACCOUNT_ERROR_DETAILS)[number];
+
+export type ProviderAccountErrorDiagnostic = {
+  detail?: ProviderAccountErrorDetail;
+  statusCode?: number;
+};
+
+// Keep diagnostic metadata off own properties so equality checks and serialization stay unchanged.
+const accountErrorDiagnostics = new WeakMap<ProviderAccountError, ProviderAccountErrorDiagnostic>();
+
+export function readProviderAccountErrorDiagnostic(
+  error: unknown,
+): ProviderAccountErrorDiagnostic | undefined {
+  return error instanceof ProviderAccountError ? accountErrorDiagnostics.get(error) : undefined;
+}
 
 export class ProviderAccountError extends Error {
-  constructor(readonly reason: ProviderAccountErrorReason) {
+  constructor(
+    readonly reason: ProviderAccountErrorReason,
+    diagnostic?: ProviderAccountErrorDiagnostic,
+  ) {
     super(`Provider account operation failed: ${reason}`);
     this.name = 'ProviderAccountError';
+    if (diagnostic) accountErrorDiagnostics.set(this, diagnostic);
   }
 }
 

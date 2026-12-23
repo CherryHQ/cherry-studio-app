@@ -26,6 +26,7 @@ import {
   imageMediaTypeFromHeader,
   isAiSupportedImageMediaType,
 } from '@/shared/utils/imageFileTypes';
+import { supportsChatImageInput } from '@/shared/utils/modelCapabilities';
 
 type ResolvedMessage = Omit<MiniAppAiChatMessage, 'images'> & {
   images?: { mimeType: string; data: string }[];
@@ -127,8 +128,7 @@ export class MiniAppAiRunner {
     return {
       available: true,
       inputModalities:
-        resolved.configured.capabilities.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION) &&
-        app.grantedPermissions.includes('file.load')
+        supportsChatImageInput(resolved.configured) && app.grantedPermissions.includes('file.load')
           ? ['text', 'image']
           : ['text'],
       reasoning,
@@ -185,7 +185,7 @@ export class MiniAppAiRunner {
         if (images?.length) {
           if (!app.grantedPermissions.includes('file.load'))
             throw new MiniAppError('PermissionDenied', 'Image input requires file.load.');
-          if (!resolved.configured.capabilities.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION))
+          if (!supportsChatImageInput(resolved.configured))
             throw new MiniAppError('Unavailable', 'The selected model cannot read images.');
           message.images = [];
           for (const name of images) {

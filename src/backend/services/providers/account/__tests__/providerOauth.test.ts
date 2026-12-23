@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import { HttpError } from '@/backend/services/http/HttpError';
+import { readProviderAccountErrorDiagnostic } from '@/shared/contracts/providerAccounts';
 
 import { createProviderOauthClient } from '../providerOauth';
 
@@ -94,4 +95,22 @@ it('retains an unchanged refresh token and reports grant failures without upstre
   await expect(oauth.exchange(application, 'code', 'verifier', signal)).rejects.toMatchObject({
     reason: 'configuration',
   });
+
+  mockRequest.mockRejectedValueOnce(
+    new HttpError('private-token', { kind: 'http', status: 401, code: 'invalid_grant' }),
+  );
+  const grantError = await oauth
+    .exchange(application, 'code', 'verifier', signal)
+    .catch((err: unknown) => err);
+  expect(readProviderAccountErrorDiagnostic(grantError)).toEqual({
+    detail: 'oauth_invalid_grant',
+    statusCode: 401,
+  });
+
+  mockRequest.mockRejectedValueOnce(new Error('local storage failure'));
+  const unknownError = await oauth
+    .exchange(application, 'code', 'verifier', signal)
+    .catch((err: unknown) => err);
+  expect(unknownError).toMatchObject({ reason: 'request' });
+  expect(readProviderAccountErrorDiagnostic(unknownError)).toBeUndefined();
 });
