@@ -108,6 +108,10 @@ jest.mock('@cherrystudio/app-icons/icons/chevron-left', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/lock', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/refresh-cw', () => () => null);
 jest.mock('@/frontend/components/Avatar', () => ({ ModelAvatar: () => null }));
+jest.mock('../subscriptionH5Config', () => ({
+  ...jest.requireActual('../subscriptionH5Config'),
+  resolveSubscriptionH5Url: jest.fn(() => undefined),
+}));
 jest.mock('@test/cherry-ui/bottom-sheet', () =>
   jest.requireActual('@test/cherry-ui').forward('BottomSheet'),
 );

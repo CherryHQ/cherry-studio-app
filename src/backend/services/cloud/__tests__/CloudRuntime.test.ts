@@ -3716,6 +3716,7 @@ test('keeps only same-origin subscription_page_url for guest and signed-in plans
   const guestSetup = await setup(null);
   try {
     await guestSetup.runtime.refresh();
+    expect(guestSetup.runtime.getState().apiOrigin).toBe(service.apiOrigin);
     expect(guestSetup.runtime.getState().plans?.subscription_page_url).toBe(
       `${service.apiOrigin}/app/subscription`,
     );

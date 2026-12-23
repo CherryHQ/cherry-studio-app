@@ -883,6 +883,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
       const { data: models } = CloudModelCatalogSchema.parse(catalogResult.value.data);
       const next: CloudState = {
         ...this.emptyState(),
+        apiOrigin: origin,
         guestCatalog: 'ready',
         models,
         plans: resolvedPlans,
