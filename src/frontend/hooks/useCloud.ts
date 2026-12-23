@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { AppState } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data';
+import { getAppState, observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import type { CloudState } from '@/shared/contracts/cloud';
 
 const IDLE_CLOUD_STATE: CloudState = {
@@ -36,14 +36,10 @@ export function useCloudForegroundRefresh(active: boolean) {
     const refreshIfStale = () => {
       void cloud.refresh('if-stale').catch(() => {});
     };
-    if (AppState.currentState === 'active') {
+    if (getAppState() === 'active') {
       refreshIfStale();
     }
-    const subscription = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'active') {
-        refreshIfStale();
-      }
-    });
+    const subscription = observeAppLifecycle({ onActive: refreshIfStale });
     return () => subscription.remove();
   }, [active, cloud]);
 }

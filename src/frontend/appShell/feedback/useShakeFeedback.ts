@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef } from 'react';
-import { AppState } from 'react-native';
+
+import { getAppState, observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 
 import { observeDiagnosticMotion } from '../../../../modules/diagnostics';
 import {
@@ -56,15 +57,14 @@ export function useShakeFeedback({
     };
 
     async function capture() {
-      if (pending || disposed || !isEnabled() || AppState.currentState !== 'active' || !canBegin())
-        return;
+      if (pending || disposed || !isEnabled() || getAppState() !== 'active' || !canBegin()) return;
       pending = true;
       const started = generation;
       const controller = new AbortController();
       handoff = controller;
       const finishCapture = captureStarted();
       const isCurrent = () =>
-        !disposed && generation === started && isEnabled() && AppState.currentState === 'active';
+        !disposed && generation === started && isEnabled() && getAppState() === 'active';
       let screenshot: FeedbackScreenshot | undefined;
       try {
         try {
@@ -101,14 +101,14 @@ export function useShakeFeedback({
       subscription?.remove();
       subscription = undefined;
       detect = createShakeDetector();
-      if (AppState.currentState === 'active') {
+      if (getAppState() === 'active') {
         subscription = observeDiagnosticMotion((sample) => {
           if (detect(sample)) void capture();
         });
       }
     }
     updateSubscription();
-    const appState = AppState.addEventListener('change', updateSubscription);
+    const appState = observeAppLifecycle({ onChange: updateSubscription });
     return () => {
       disposed = true;
       resetRoute.current = undefined;

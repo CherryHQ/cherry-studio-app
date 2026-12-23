@@ -7,16 +7,15 @@ import {
   launchImageLibraryAsync,
   UIImagePickerPreferredAssetRepresentationMode,
 } from 'expo-image-picker';
-import { useIsFocused } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState } from 'react-native';
 import type { WebView, WebViewMessageEvent } from 'react-native-webview';
 
 import { formatMiniAppPermissionLabel } from '@/frontend/components/MiniApp/permissionLabels';
 import { useBackendModule } from '@/frontend/data';
 import { useCameraAccess } from '@/frontend/hooks/useCameraAccess';
+import { usePageVisibility } from '@/frontend/hooks/usePageVisibility';
 import type { MiniAppHostCallbacks } from '@/shared/contracts/miniApp';
 import { filenameExtension } from '@/shared/data/types/file';
 import {
@@ -61,12 +60,10 @@ export function useMiniAppBridge({
   const { t } = useTranslation();
 
   const webViewRef = useRef<WebView>(null);
-  const isFocused = useIsFocused();
-  const [appActive, setAppActive] = useState(AppState.currentState === 'active');
+  const { isFocused, isVisible } = usePageVisibility();
   const [generation, setGeneration] = useState(1);
   const generationRef = useRef(generation);
   const sessionControllerRef = useRef<AbortController>(new AbortController());
-  const isVisible = appActive && isFocused;
   const visibleRef = useRef(isVisible);
   const [runtimeError, setRuntimeError] = useState<MiniAppRuntimeError | null>(null);
 
@@ -169,16 +166,6 @@ export function useMiniAppBridge({
       payload: { dockInset },
     });
   }, [dockInset, sendToWebView]);
-
-  // Track app foreground state separately so keep-alive tab blur and backgrounding both pause the session.
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => {
-      setAppActive(state === 'active');
-    });
-    return () => {
-      sub.remove();
-    };
-  }, []);
 
   // Session visibility lifecycle: losing focus or backgrounding aborts only this session's in-flight calls.
   useEffect(() => {

@@ -1,8 +1,8 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
-import { AppState } from 'react-native';
 
 import { usePersistCache } from '@/frontend/data';
 import { cacheService } from '@/frontend/data/CacheService';
+import { getAppState, observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import { createDebouncedAction } from '@/frontend/utils/scheduling';
 import type { RemoteModelOption } from '@/shared/contracts/remoteAgent';
 import type { PersistCacheSchema } from '@/shared/data/cache/cacheSchemas';
@@ -120,7 +120,7 @@ function createDraftWriter(key: string) {
       options = nextOptions;
       if (text === latestText) return;
       latestText = text;
-      if (AppState.currentState !== 'active') {
+      if (getAppState() !== 'active') {
         persist(text);
       } else {
         pendingWrites.get(key)?.cancel();
@@ -156,9 +156,7 @@ export function useRemoteDraftPersistence(
     writer.current.update(text, options);
   }, [key, text, options]);
   useLayoutEffect(() => {
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') writer.current?.flushLatest();
-    });
+    const subscription = observeAppLifecycle({ onInactive: () => writer.current?.flushLatest() });
     return () => {
       subscription.remove();
       writer.current?.flushLatest();

@@ -2,10 +2,10 @@ import { useToast } from '@cherrystudio/ui/shell';
 import { usePathname, useRootNavigationState, useRouter } from 'expo-router';
 import { useEffect, useEffectEvent, useRef, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState } from 'react-native';
 
 import { useAccount } from '@/frontend/appShell/account';
 import { useCloud } from '@/frontend/hooks/useCloud';
+import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 
 import { cloudAmdReturn } from './nativeIntent';
 
@@ -69,10 +69,12 @@ export function CloudAmdReturnBridge() {
   }, [cloudReady, isSignedIn]);
 
   useEffect(() => {
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state !== 'active' || cloudAmdReturn.getSnapshot()) return;
-      const visit = cloudAmdReturn.consumeBrowserOpen();
-      if (visit) refresh(visit.activating ? visit.accountId : undefined);
+    const subscription = observeAppLifecycle({
+      onChange: (state) => {
+        if (state !== 'active' || cloudAmdReturn.getSnapshot()) return;
+        const visit = cloudAmdReturn.consumeBrowserOpen();
+        if (visit) refresh(visit.activating ? visit.accountId : undefined);
+      },
     });
     return () => subscription.remove();
   }, []);

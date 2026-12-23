@@ -4,10 +4,11 @@ import { clearInitialURL } from 'expo-linking';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Keyboard } from 'react-native';
+import { Keyboard } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
+import { getAppState, observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import { openAuthBrowserSession, openInAppBrowser } from '@/frontend/utils/openExternalUrl';
 import {
   getPluginErrorDiagnostic,
@@ -140,10 +141,10 @@ export function useInteractiveConnect(entry: PluginCatalogEntry, method: PluginI
         detach?.();
         detach = null;
       };
-      if (AppState.currentState === 'active') attach();
-      const listener = AppState.addEventListener('change', (status) =>
-        status === 'active' ? attach() : release(),
-      );
+      if (getAppState() === 'active') attach();
+      const listener = observeAppLifecycle({
+        onChange: (status) => (status === 'active' ? attach() : release()),
+      });
       return () => {
         if (focus.current === focusController) focus.current = null;
         focusController.abort();

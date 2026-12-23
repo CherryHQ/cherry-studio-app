@@ -1,8 +1,8 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { AppState } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data';
+import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import type { DevicePermissionScope, PermissionStatuses } from '@/shared/contracts';
 
 /**
@@ -37,11 +37,7 @@ export function useDevicePermissionStatuses(scopes: readonly DevicePermissionSco
     useCallback(() => {
       void refresh();
 
-      const subscription = AppState.addEventListener('change', (state) => {
-        if (state === 'active') {
-          void refresh();
-        }
-      });
+      const subscription = observeAppLifecycle({ onActive: () => void refresh() });
 
       return () => {
         refreshVersion.current++;
