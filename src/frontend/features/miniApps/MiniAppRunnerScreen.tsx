@@ -259,7 +259,6 @@ export function MiniAppRunnerScreen({ docked = false }: { docked?: boolean } = {
               allowUniversalAccessFromFileURLs={false}
               cacheEnabled={false}
               contentMode="mobile"
-              domStorageEnabled={false}
               incognito={Platform.OS === 'ios'}
               injectedJavaScriptBeforeContentLoaded={bridge.injectedBeforeContentLoaded}
               javaScriptCanOpenWindowsAutomatically={false}

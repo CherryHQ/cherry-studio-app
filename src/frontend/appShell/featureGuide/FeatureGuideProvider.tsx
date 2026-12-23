@@ -5,6 +5,7 @@ import {
   type PropsWithChildren,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
@@ -101,7 +102,7 @@ export function FeatureGuideProvider({
     [getPersistedState, storage],
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     machineRef.current = machine;
   }, [machine]);
 
