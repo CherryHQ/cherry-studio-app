@@ -24,7 +24,22 @@ const hostOverlay = resolveRouteTransition('hostOverlay', {
   reducedMotion: false,
 });
 
-/** iOS controls its native header background. Android paints the scene and header separately. */
+/**
+ * Unified native header, scene surface, and route transition presets (iOS controls its native
+ * header background; Android paints the scene and header separately).
+ *
+ * Preset selection by `RouteTransitionRole`:
+ * - `drill`: `root`, `main`, `home`, `moduleStack`, `form`, `constrained`, `detail`, `viewer`,
+ *   `hidden`, `canvas`, `stage`, `conversation`, `conversationPushed`
+ * - `peer`: `tabs`, `conversationRoot`
+ * - `step`: `onboarding`
+ * - `search`: `search`
+ * - `hostOverlay`: `hostOverlay`
+ * - `instant`: `instant`, `lockedInstant`
+ * - `adaptivePanel`: `panel(wide)`
+ *
+ * See `docs/references/navigation-and-insets.md` for the full role matrix and platform behavior.
+ */
 export function useStackAppearance() {
   const defaultOrientation = useScreenOrientation('default');
   const landscapeOrientation = useScreenOrientation('allow-landscape');
@@ -34,22 +49,23 @@ export function useStackAppearance() {
     'chat-background',
   ]);
   const reducedMotion = useLiveReducedMotion({ pendingValue: 'native' });
-  return useMemo(() => {
+  const transitions = useMemo(() => {
     const os = Platform.OS;
-    const android = os === 'android';
+    return {
+      drill: resolveRouteTransition('drill', { os, reducedMotion }),
+      peer: resolveRouteTransition('peer', { os, reducedMotion }),
+      step: resolveRouteTransition('step', { os, reducedMotion }),
+      searchTransition: resolveRouteTransition('search', { os, reducedMotion }),
+      panelWide: resolveRouteTransition('adaptivePanel', { os, reducedMotion, wide: true }),
+      panelCompact: resolveRouteTransition('adaptivePanel', { os, reducedMotion, wide: false }),
+    };
+  }, [reducedMotion]);
+  return useMemo(() => {
+    const android = Platform.OS === 'android';
     const contentStyle = { backgroundColor };
-    const headerStyle = os === 'ios' ? undefined : contentStyle;
+    const headerStyle = Platform.OS === 'ios' ? undefined : contentStyle;
     const header = { ...routeOptions.header, headerTintColor };
-    const drill = resolveRouteTransition('drill', { os, reducedMotion });
-    const peer = resolveRouteTransition('peer', { os, reducedMotion });
-    const step = resolveRouteTransition('step', { os, reducedMotion });
-    const searchTransition = resolveRouteTransition('search', { os, reducedMotion });
-    const panelWide = resolveRouteTransition('adaptivePanel', { os, reducedMotion, wide: true });
-    const panelCompact = resolveRouteTransition('adaptivePanel', {
-      os,
-      reducedMotion,
-      wide: false,
-    });
+    const { drill, panelCompact, panelWide, peer, searchTransition, step } = transitions;
     const homeBase = { ...header, headerTransparent: glass, orientation: defaultOrientation };
     const page = { ...homeBase, contentStyle, scrollEdgeEffects: softEdge };
     const moduleStack = { ...drill, ...page, headerStyle };
@@ -63,7 +79,7 @@ export function useStackAppearance() {
     };
     const conversation = {
       contentStyle: { backgroundColor: conversationBackground },
-      headerStyle: os === 'ios' ? undefined : transparent,
+      headerStyle: Platform.OS === 'ios' ? undefined : transparent,
       orientation: defaultOrientation,
     };
     return {
@@ -141,7 +157,7 @@ export function useStackAppearance() {
     defaultOrientation,
     headerTintColor,
     landscapeOrientation,
-    reducedMotion,
+    transitions,
   ]);
 }
 

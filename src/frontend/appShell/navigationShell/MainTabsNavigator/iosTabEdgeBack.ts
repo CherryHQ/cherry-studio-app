@@ -1,5 +1,9 @@
+import type { IosTabTransitionMode } from '@cherrystudio/ui/layout';
+
 import { CHAT_ROOT_ROUTE_NAMES } from '../navRouteManifest';
 import type { NavigationShellMode } from '../state';
+
+export type { IosTabTransitionMode };
 
 const CHAT_ROOT_ROUTE_SET: ReadonlySet<string> = new Set(CHAT_ROOT_ROUTE_NAMES);
 
@@ -138,8 +142,6 @@ export function resolveIosTabEdgeBack({
 
   return { kind: 'disabled' };
 }
-
-export type IosTabTransitionMode = 'fade' | 'push' | 'pop' | 'instant';
 
 export type ResolveIosTabTransitionModeInput = {
   dockStackRoutes: ReadonlySet<string>;

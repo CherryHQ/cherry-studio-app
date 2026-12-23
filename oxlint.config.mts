@@ -978,7 +978,10 @@ export function createOxlintConfig(options?: {
         },
       },
       {
-        files: ['src/app/**/_layout.tsx'],
+        files: [
+          'src/app/**/_layout.tsx',
+          'src/frontend/appShell/navigationShell/MainTabsNavigator/MainTabsNavigator.tsx',
+        ],
         excludeFiles: ['**/__tests__/**/*.{ts,tsx}', '**/*.test.{ts,tsx}'],
         rules: {
           'cherry-navigation/require-layout-appearance': 'error',

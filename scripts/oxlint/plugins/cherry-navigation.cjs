@@ -22,7 +22,17 @@ const FORBIDDEN_ROUTE_TRANSITION_KEYS = new Set([
   'swipeEnabled',
 ]);
 
-const NAVIGATOR_IMPORT_SOURCES = new Set(['expo-router', 'expo-router/drawer']);
+const NAVIGATOR_IMPORT_SOURCES = new Set([
+  'expo-router',
+  'expo-router/drawer',
+  'expo-router/stack',
+  'expo-router/tabs',
+]);
+const DEFAULT_NAVIGATOR_BY_SOURCE = new Map([
+  ['expo-router/drawer', 'Drawer'],
+  ['expo-router/stack', 'Stack'],
+  ['expo-router/tabs', 'Tabs'],
+]);
 const NAVIGATOR_IMPORT_NAMES = new Set(['Stack', 'Tabs', 'Drawer']);
 const USE_NAVIGATION_IMPORT_SOURCES = new Set([
   'expo-router',
@@ -90,6 +100,51 @@ function resolveLocalInit(sourceCode, identifierNode) {
   return { variable, init: undefined };
 }
 
+function collectReturnStatements(node, out = []) {
+  if (!node || typeof node !== 'object') return out;
+  if (
+    node.type === 'FunctionDeclaration' ||
+    node.type === 'FunctionExpression' ||
+    node.type === 'ArrowFunctionExpression'
+  ) {
+    return out;
+  }
+  if (node.type === 'ReturnStatement') {
+    if (node.argument) out.push(node);
+    return out;
+  }
+  switch (node.type) {
+    case 'BlockStatement':
+      for (const stmt of node.body ?? []) collectReturnStatements(stmt, out);
+      break;
+    case 'IfStatement':
+      collectReturnStatements(node.consequent, out);
+      collectReturnStatements(node.alternate, out);
+      break;
+    case 'SwitchStatement':
+      for (const switchCase of node.cases ?? []) collectReturnStatements(switchCase, out);
+      break;
+    case 'SwitchCase':
+      for (const stmt of node.consequent ?? []) collectReturnStatements(stmt, out);
+      break;
+    case 'TryStatement':
+      collectReturnStatements(node.block, out);
+      collectReturnStatements(node.handler, out);
+      collectReturnStatements(node.finalizer, out);
+      break;
+    case 'CatchClause':
+    case 'LabeledStatement':
+    case 'ForStatement':
+    case 'ForInStatement':
+    case 'ForOfStatement':
+    case 'WhileStatement':
+    case 'DoWhileStatement':
+      collectReturnStatements(node.body, out);
+      break;
+  }
+  return out;
+}
+
 function collectOptionObjects(
   sourceCode,
   node,
@@ -138,10 +193,8 @@ function collectOptionObjects(
 
   if (current.type === 'ArrowFunctionExpression' || current.type === 'FunctionExpression') {
     if (current.body?.type === 'BlockStatement') {
-      for (const stmt of current.body.body) {
-        if (stmt.type === 'ReturnStatement' && stmt.argument) {
-          collectOptionObjects(sourceCode, stmt.argument, out, seenVars, seenObjs);
-        }
+      for (const stmt of collectReturnStatements(current.body)) {
+        collectOptionObjects(sourceCode, stmt.argument, out, seenVars, seenObjs);
       }
     } else {
       collectOptionObjects(sourceCode, current.body, out, seenVars, seenObjs);
@@ -162,6 +215,135 @@ function collectOptionObjects(
   }
 
   return out;
+}
+
+function collectEffectiveAttrExprsFromSpread(sourceCode, node, attrName, seenVars = new Set()) {
+  const current = unwrap(node);
+  if (!current) return { exprs: [], alwaysPresent: false };
+
+  if (current.type === 'Identifier') {
+    const { variable, init } = resolveLocalInit(sourceCode, current);
+    if (!variable || seenVars.has(variable) || !init) {
+      return { exprs: [], alwaysPresent: false };
+    }
+    seenVars.add(variable);
+    try {
+      return collectEffectiveAttrExprsFromSpread(sourceCode, init, attrName, seenVars);
+    } finally {
+      seenVars.delete(variable);
+    }
+  }
+
+  if (current.type === 'ObjectExpression') {
+    let exprs = [];
+    let alwaysPresent = false;
+    for (const prop of current.properties) {
+      if (prop.type === 'SpreadElement') {
+        const nested = collectEffectiveAttrExprsFromSpread(
+          sourceCode,
+          prop.argument,
+          attrName,
+          seenVars,
+        );
+        if (nested.alwaysPresent) {
+          exprs = nested.exprs;
+          alwaysPresent = true;
+        } else if (nested.exprs.length > 0) {
+          exprs = [...exprs, ...nested.exprs];
+        }
+        continue;
+      }
+      if (keyName(prop) === attrName) {
+        exprs = [prop.value];
+        alwaysPresent = true;
+      }
+    }
+    return { exprs, alwaysPresent };
+  }
+
+  if (current.type === 'ConditionalExpression') {
+    const cons = collectEffectiveAttrExprsFromSpread(
+      sourceCode,
+      current.consequent,
+      attrName,
+      seenVars,
+    );
+    const alt = collectEffectiveAttrExprsFromSpread(
+      sourceCode,
+      current.alternate,
+      attrName,
+      seenVars,
+    );
+    return {
+      exprs: [...cons.exprs, ...alt.exprs],
+      alwaysPresent: cons.alwaysPresent && alt.alwaysPresent,
+    };
+  }
+
+  if (current.type === 'LogicalExpression') {
+    const right = collectEffectiveAttrExprsFromSpread(
+      sourceCode,
+      current.right,
+      attrName,
+      seenVars,
+    );
+    return { exprs: right.exprs, alwaysPresent: false };
+  }
+
+  return { exprs: [], alwaysPresent: false };
+}
+
+function resolveEffectiveJsxAttr(sourceCode, openingElement, attrName) {
+  let effective = { node: openingElement, exprs: [], found: false };
+  for (const attr of openingElement.attributes ?? []) {
+    if (attr.type === 'JSXAttribute' && attr.name?.name === attrName) {
+      const expr =
+        attr.value?.type === 'JSXExpressionContainer' ? attr.value.expression : undefined;
+      effective = { node: attr, exprs: expr ? [expr] : [], found: Boolean(expr) };
+      continue;
+    }
+    if (attr.type === 'JSXSpreadAttribute') {
+      const spread = collectEffectiveAttrExprsFromSpread(sourceCode, attr.argument, attrName);
+      if (spread.alwaysPresent) {
+        effective = { node: attr, exprs: spread.exprs, found: spread.exprs.length > 0 };
+      } else if (spread.exprs.length > 0) {
+        effective = {
+          node: attr,
+          exprs: [...effective.exprs, ...spread.exprs],
+          found: true,
+        };
+      }
+    }
+  }
+  return effective.found ? effective : undefined;
+}
+
+function resolveObjectPropOverride(sourceCode, node, propName, seenVars = new Set()) {
+  const current = unwrap(node);
+  if (!current || !propName) return { overridden: false };
+
+  if (current.type === 'Identifier') {
+    const { variable, init } = resolveLocalInit(sourceCode, current);
+    if (!variable || seenVars.has(variable) || !init) return { overridden: false };
+    seenVars.add(variable);
+    try {
+      return resolveObjectPropOverride(sourceCode, init, propName, seenVars);
+    } finally {
+      seenVars.delete(variable);
+    }
+  }
+
+  if (current.type !== 'ObjectExpression') return { overridden: false };
+
+  let result = { overridden: false };
+  for (const prop of current.properties) {
+    if (prop.type === 'SpreadElement') {
+      result = { overridden: false };
+    } else if (keyName(prop) === propName) {
+      result = { overridden: true, value: prop.value };
+    }
+  }
+  return result;
 }
 
 function collectSpreadTargetOptions(sourceCode, openingElement, targetAttr) {
@@ -192,13 +374,8 @@ function checkObjectForForbiddenKeys(context, objectNode, message) {
   }
 }
 
-function isCallTo(node, name) {
-  return (
-    node?.type === 'CallExpression' &&
-    node.callee?.type === 'Identifier' &&
-    node.callee.name === name
-  );
-}
+const STACK_APPEARANCE_HOOKS = new Set(['useStackAppearance']);
+const DRAWER_APPEARANCE_HOOKS = new Set(['useDrawerAppearance', 'useSidebarDrawerScreenOptions']);
 
 function isCallToAny(node, names) {
   return (
@@ -210,15 +387,23 @@ function isCallToAny(node, names) {
 
 function getImportedBindings(program) {
   const navigators = new Map();
+  const nonNavigatorImports = new Set();
   const useNavigationNames = new Set(['useNavigation']);
   for (const stmt of program.body) {
     if (stmt.type !== 'ImportDeclaration') continue;
     const source = stmt.source?.value;
     if (NAVIGATOR_IMPORT_SOURCES.has(source)) {
+      const defaultKind = DEFAULT_NAVIGATOR_BY_SOURCE.get(source);
       for (const spec of stmt.specifiers ?? []) {
         if (spec.type === 'ImportSpecifier' && NAVIGATOR_IMPORT_NAMES.has(spec.imported?.name)) {
           navigators.set(spec.local.name, spec.imported.name);
+        } else if (spec.type === 'ImportDefaultSpecifier' && defaultKind) {
+          navigators.set(spec.local.name, defaultKind);
         }
+      }
+    } else {
+      for (const spec of stmt.specifiers ?? []) {
+        if (spec.local?.name) nonNavigatorImports.add(spec.local.name);
       }
     }
     if (USE_NAVIGATION_IMPORT_SOURCES.has(source)) {
@@ -229,7 +414,7 @@ function getImportedBindings(program) {
       }
     }
   }
-  return { navigators, useNavigationNames };
+  return { navigators, nonNavigatorImports, useNavigationNames };
 }
 
 function isNavigationReceiver(sourceCode, receiverNode, useNavigationNames, seenVars = new Set()) {
@@ -260,32 +445,55 @@ function isNavigationReceiver(sourceCode, receiverNode, useNavigationNames, seen
   return isCallToAny(receiver, useNavigationNames);
 }
 
-function resolveNavigatorTargetAttr(name, importedNavigators) {
+function resolveLayoutNavigatorKind(name, importedNavigators, nonNavigatorImports) {
   if (!name) return undefined;
-  if (NAVIGATOR_IMPORT_NAMES.has(name) || importedNavigators.has(name)) {
+  if (importedNavigators.has(name)) return importedNavigators.get(name);
+  if (nonNavigatorImports.has(name)) return undefined;
+  return NAVIGATOR_IMPORT_NAMES.has(name) ? name : undefined;
+}
+
+function resolveNavigatorTargetAttr(name, importedNavigators, nonNavigatorImports) {
+  if (!name) return undefined;
+  if (resolveLayoutNavigatorKind(name, importedNavigators, nonNavigatorImports)) {
     return 'screenOptions';
   }
   if (name.endsWith('.Screen')) {
-    return 'options';
+    const owner = name.slice(0, -'.Screen'.length);
+    return owner && !nonNavigatorImports.has(owner) ? 'options' : undefined;
   }
   return undefined;
 }
 
-function isStackElement(name, importedNavigators) {
-  return name === 'Stack' || importedNavigators.get(name) === 'Stack';
-}
-
-function isStackScreenElement(name, importedNavigators) {
-  if (!name?.endsWith('.Screen')) return false;
+function resolveLayoutScreenOwnerKind(name, importedNavigators, nonNavigatorImports) {
+  if (!name?.endsWith('.Screen')) return undefined;
   const owner = name.slice(0, -'.Screen'.length);
-  return owner === 'Stack' || importedNavigators.get(owner) === 'Stack';
+  return resolveLayoutNavigatorKind(owner, importedNavigators, nonNavigatorImports);
 }
 
-function tracesToStackAppearance(sourceCode, node, seenVars = new Set()) {
+function findDestructuredPropertyKey(pattern, localName) {
+  if (pattern?.type !== 'ObjectPattern') return undefined;
+  for (const prop of pattern.properties ?? []) {
+    if (prop.type !== 'Property') continue;
+    const target = prop.value?.type === 'AssignmentPattern' ? prop.value.left : prop.value;
+    if (target?.type === 'Identifier' && target.name === localName) {
+      return keyName(prop);
+    }
+  }
+  return undefined;
+}
+
+function tracesToAppearance(
+  sourceCode,
+  node,
+  allowedHooks,
+  allowCrossTabWrapper,
+  requiredProp = null,
+  seenVars = new Set(),
+) {
   const current = unwrap(node);
   if (!current) return false;
 
-  if (isCallTo(current, 'useStackAppearance')) return true;
+  if (isCallToAny(current, allowedHooks)) return requiredProp === null;
 
   if (current.type === 'Identifier') {
     const variable = findVariable(sourceCode, current);
@@ -294,58 +502,197 @@ function tracesToStackAppearance(sourceCode, node, seenVars = new Set()) {
     if (def?.type !== 'Variable' || !def.node?.init) return false;
     seenVars.add(variable);
     try {
-      return tracesToStackAppearance(sourceCode, def.node.init, seenVars);
+      if (def.node.id?.type === 'ObjectPattern') {
+        const destructuredKey = findDestructuredPropertyKey(def.node.id, current.name);
+        if (!destructuredKey) return false;
+        if (requiredProp !== null && destructuredKey !== requiredProp) return false;
+        const override = resolveObjectPropOverride(sourceCode, def.node.init, destructuredKey);
+        if (override.overridden) {
+          return tracesToAppearance(
+            sourceCode,
+            override.value,
+            allowedHooks,
+            allowCrossTabWrapper,
+            null,
+            seenVars,
+          );
+        }
+        return tracesToAppearance(
+          sourceCode,
+          def.node.init,
+          allowedHooks,
+          allowCrossTabWrapper,
+          null,
+          seenVars,
+        );
+      }
+      return tracesToAppearance(
+        sourceCode,
+        def.node.init,
+        allowedHooks,
+        allowCrossTabWrapper,
+        requiredProp,
+        seenVars,
+      );
     } finally {
       seenVars.delete(variable);
     }
   }
 
   if (current.type === 'MemberExpression') {
-    return tracesToStackAppearance(sourceCode, current.object, seenVars);
+    const propName = !current.computed
+      ? current.property?.name
+      : current.property?.type === 'Literal'
+        ? String(current.property.value)
+        : undefined;
+    const override = resolveObjectPropOverride(sourceCode, current.object, propName);
+    if (requiredProp !== null) {
+      if (propName !== requiredProp) return false;
+      if (override.overridden) {
+        return tracesToAppearance(
+          sourceCode,
+          override.value,
+          allowedHooks,
+          allowCrossTabWrapper,
+          null,
+          seenVars,
+        );
+      }
+      return tracesToAppearance(
+        sourceCode,
+        current.object,
+        allowedHooks,
+        allowCrossTabWrapper,
+        null,
+        seenVars,
+      );
+    }
+    if (override.overridden) {
+      return tracesToAppearance(
+        sourceCode,
+        override.value,
+        allowedHooks,
+        allowCrossTabWrapper,
+        null,
+        seenVars,
+      );
+    }
+    return tracesToAppearance(
+      sourceCode,
+      current.object,
+      allowedHooks,
+      allowCrossTabWrapper,
+      null,
+      seenVars,
+    );
   }
 
   if (current.type === 'ObjectExpression') {
+    if (requiredProp !== null) return false;
     return current.properties.some(
       (prop) =>
         prop.type === 'SpreadElement' &&
-        tracesToStackAppearance(sourceCode, prop.argument, seenVars),
+        tracesToAppearance(
+          sourceCode,
+          prop.argument,
+          allowedHooks,
+          allowCrossTabWrapper,
+          null,
+          seenVars,
+        ),
     );
   }
 
   if (current.type === 'ConditionalExpression') {
     return (
-      tracesToStackAppearance(sourceCode, current.consequent, seenVars) &&
-      tracesToStackAppearance(sourceCode, current.alternate, seenVars)
+      tracesToAppearance(
+        sourceCode,
+        current.consequent,
+        allowedHooks,
+        allowCrossTabWrapper,
+        requiredProp,
+        seenVars,
+      ) &&
+      tracesToAppearance(
+        sourceCode,
+        current.alternate,
+        allowedHooks,
+        allowCrossTabWrapper,
+        requiredProp,
+        seenVars,
+      )
     );
   }
 
   if (current.type === 'CallExpression') {
     const calleeName = current.callee?.type === 'Identifier' ? current.callee.name : undefined;
-    if (calleeName === 'useMemo' && current.arguments[0]) {
-      return tracesToStackAppearance(sourceCode, current.arguments[0], seenVars);
+    if (MEMO_HOOK_NAMES.has(calleeName) && current.arguments[0]) {
+      return tracesToAppearance(
+        sourceCode,
+        current.arguments[0],
+        allowedHooks,
+        allowCrossTabWrapper,
+        requiredProp,
+        seenVars,
+      );
     }
-    if (calleeName === 'withCrossTabStackOptions' && current.arguments[0]) {
-      return tracesToStackAppearance(sourceCode, current.arguments[0], seenVars);
+    if (allowCrossTabWrapper && calleeName === 'withCrossTabStackOptions' && current.arguments[0]) {
+      return tracesToAppearance(
+        sourceCode,
+        current.arguments[0],
+        allowedHooks,
+        allowCrossTabWrapper,
+        requiredProp,
+        seenVars,
+      );
     }
     if (current.callee?.type === 'MemberExpression') {
-      return tracesToStackAppearance(sourceCode, current.callee.object, seenVars);
+      return tracesToAppearance(
+        sourceCode,
+        current.callee.object,
+        allowedHooks,
+        allowCrossTabWrapper,
+        requiredProp,
+        seenVars,
+      );
     }
     if (calleeName) {
-      return tracesToStackAppearance(sourceCode, current.callee, seenVars);
+      return tracesToAppearance(
+        sourceCode,
+        current.callee,
+        allowedHooks,
+        allowCrossTabWrapper,
+        requiredProp,
+        seenVars,
+      );
     }
   }
 
   if (current.type === 'ArrowFunctionExpression' || current.type === 'FunctionExpression') {
     if (current.body?.type === 'BlockStatement') {
-      const returns = current.body.body.filter(
-        (stmt) => stmt.type === 'ReturnStatement' && stmt.argument,
-      );
+      const returns = collectReturnStatements(current.body);
       return (
         returns.length > 0 &&
-        returns.every((stmt) => tracesToStackAppearance(sourceCode, stmt.argument, seenVars))
+        returns.every((stmt) =>
+          tracesToAppearance(
+            sourceCode,
+            stmt.argument,
+            allowedHooks,
+            allowCrossTabWrapper,
+            requiredProp,
+            seenVars,
+          ),
+        )
       );
     }
-    return tracesToStackAppearance(sourceCode, current.body, seenVars);
+    return tracesToAppearance(
+      sourceCode,
+      current.body,
+      allowedHooks,
+      allowCrossTabWrapper,
+      requiredProp,
+      seenVars,
+    );
   }
 
   return false;
@@ -358,12 +705,14 @@ module.exports = {
       meta: { schema: [] },
       create(context) {
         const { sourceCode } = context;
-        const { navigators: importedNavigators, useNavigationNames } = getImportedBindings(
-          sourceCode.ast,
-        );
+        const {
+          navigators: importedNavigators,
+          nonNavigatorImports,
+          useNavigationNames,
+        } = getImportedBindings(sourceCode.ast);
         const reportedNodes = new Set();
         const message =
-          "[cherry-navigation] Do not set raw route option '{{key}}' directly. Use useStackAppearance() or routeOptions from '@cherrystudio/ui/layout' so transitions, gestures, and Reduce Motion stay unified.";
+          "[cherry-navigation] Do not set raw route option '{{key}}' directly. Use useStackAppearance() (e.g. appearance.moduleStack, appearance.detail, appearance.hidden, appearance.instant) or routeOptions (authLock, mediaViewerMode, headerVisibility) from '@cherrystudio/ui/layout' — see docs/references/navigation-and-insets.md.";
 
         const reportObjects = (expr) => {
           for (const obj of collectOptionObjects(sourceCode, expr)) {
@@ -376,7 +725,11 @@ module.exports = {
         return {
           JSXOpeningElement(node) {
             const name = jsxElementName(node.name);
-            const targetAttr = resolveNavigatorTargetAttr(name, importedNavigators);
+            const targetAttr = resolveNavigatorTargetAttr(
+              name,
+              importedNavigators,
+              nonNavigatorImports,
+            );
             if (!targetAttr) return;
             const attr = getJsxAttribute(node, targetAttr);
             if (attr?.value?.type === 'JSXExpressionContainer') {
@@ -405,30 +758,55 @@ module.exports = {
       meta: { schema: [] },
       create(context) {
         const { sourceCode } = context;
-        const { navigators: importedNavigators } = getImportedBindings(sourceCode.ast);
+        const { navigators: importedNavigators, nonNavigatorImports } = getImportedBindings(
+          sourceCode.ast,
+        );
         return {
           JSXOpeningElement(node) {
             const name = jsxElementName(node.name);
-            if (isStackElement(name, importedNavigators)) {
-              const screenOptions = getJsxAttribute(node, 'screenOptions');
-              if (!screenOptions || screenOptions.value?.type !== 'JSXExpressionContainer') {
+            const navigatorKind = resolveLayoutNavigatorKind(
+              name,
+              importedNavigators,
+              nonNavigatorImports,
+            );
+            if (navigatorKind) {
+              const allowedHooks =
+                navigatorKind === 'Drawer' ? DRAWER_APPEARANCE_HOOKS : STACK_APPEARANCE_HOOKS;
+              const allowCrossTabWrapper = navigatorKind === 'Stack';
+              const requiredProp = navigatorKind === 'Tabs' ? 'tabs' : null;
+              const expectedSource =
+                navigatorKind === 'Drawer'
+                  ? 'useDrawerAppearance() or useSidebarDrawerScreenOptions()'
+                  : navigatorKind === 'Tabs'
+                    ? 'useStackAppearance().tabs'
+                    : 'useStackAppearance() (or withCrossTabStackOptions(appearance.*))';
+              const screenOptions = resolveEffectiveJsxAttr(sourceCode, node, 'screenOptions');
+              if (!screenOptions?.found || screenOptions.exprs.length === 0) {
                 context.report({
                   node,
-                  message:
-                    '[cherry-navigation] Every <Stack> in _layout.tsx must pass screenOptions from useStackAppearance() (or withCrossTabStackOptions(appearance.*)).',
+                  message: `[cherry-navigation] Every <${navigatorKind}> in _layout.tsx must pass screenOptions from ${expectedSource} — see docs/references/navigation-and-insets.md.`,
                 });
                 return;
               }
-              if (!tracesToStackAppearance(sourceCode, screenOptions.value.expression)) {
+              if (
+                !screenOptions.exprs.every((expr) =>
+                  tracesToAppearance(
+                    sourceCode,
+                    expr,
+                    allowedHooks,
+                    allowCrossTabWrapper,
+                    requiredProp,
+                  ),
+                )
+              ) {
                 context.report({
-                  node: screenOptions,
-                  message:
-                    "[cherry-navigation] <Stack screenOptions> in _layout.tsx must derive from useStackAppearance() in '@cherrystudio/ui/layout'.",
+                  node: screenOptions.node,
+                  message: `[cherry-navigation] <${navigatorKind} screenOptions> in _layout.tsx must derive from ${expectedSource} — see docs/references/navigation-and-insets.md.`,
                 });
               }
               return;
             }
-            if (isStackScreenElement(name, importedNavigators)) {
+            if (resolveLayoutScreenOwnerKind(name, importedNavigators, nonNavigatorImports)) {
               const exprs = [];
               const optionsAttr = getJsxAttribute(node, 'options');
               if (optionsAttr?.value?.type === 'JSXExpressionContainer') {
@@ -443,7 +821,7 @@ module.exports = {
                       context.report({
                         node: prop,
                         message:
-                          "[cherry-navigation] Do not set raw 'headerShown' in _layout.tsx. Use appearance.hidden, appearance.instant, or routeOptions.headerVisibility(...) from '@cherrystudio/ui/layout'.",
+                          "[cherry-navigation] Do not set raw 'headerShown' in _layout.tsx. Use appearance.hidden, appearance.instant, or routeOptions.headerVisibility(...) from '@cherrystudio/ui/layout' — see docs/references/navigation-and-insets.md.",
                       });
                     }
                   }

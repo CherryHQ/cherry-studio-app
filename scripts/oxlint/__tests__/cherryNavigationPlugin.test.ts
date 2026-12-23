@@ -29,6 +29,10 @@ const rawTransitionBlocked: ReadonlyArray<readonly [string, number]> = [
     "import { Stack as AppStack } from 'expo-router'; <AppStack screenOptions={{ animation: 'none' }} />;",
     1,
   ],
+  [
+    "import AppStack from 'expo-router/stack'; <AppStack screenOptions={appearance.root}><AppStack.Screen name=\"a\" options={{ animation: 'fade' }} /></AppStack>;",
+    1,
+  ],
   ['<CustomTabs.Screen name="a" options={{ animation: "fade" }} />;', 1],
   ['<Drawer screenOptions={{ swipeEnabled: false }} />;', 1],
   ['<Tabs screenOptions={{ animation: "shift" }} />;', 1],
@@ -58,6 +62,21 @@ const layoutAppearanceBlocked = [
   'const custom = { headerShadowVisible: false }; <Stack screenOptions={custom} />;',
   'const opts = { headerShown: false }; <Stack screenOptions={appearance.root}><Stack.Screen name="index" options={opts} /></Stack>;',
   '<Stack screenOptions={appearance.root}><Stack.Screen name="index" options={{ headerShown: false }} /></Stack>;',
+  '<Tabs />;',
+  '<Tabs screenOptions={{ headerShown: false }} />;',
+  '<Drawer />;',
+  '<Drawer screenOptions={{ headerShown: false }} />;',
+  'const appearance = useStackAppearance(); <Tabs screenOptions={appearance.tabs}><Tabs.Screen name="index" options={{ headerShown: false }} /></Tabs>;',
+  'const screenOptions = useSidebarDrawerScreenOptions(); <Drawer screenOptions={screenOptions}><Drawer.Screen name="(main)" options={{ headerShown: false }} /></Drawer>;',
+  'const appearance = useStackAppearance(); <Tabs screenOptions={appearance.instant} />;',
+  'const { instant } = useStackAppearance(); <Tabs screenOptions={instant} />;',
+  "import AppTabs from 'expo-router/tabs'; <AppTabs />;",
+  'const appearance = useStackAppearance(); <Stack screenOptions={appearance.root} {...{ screenOptions: { headerShown: false } }} />;',
+  'const appearance = useStackAppearance(); <Stack screenOptions={appearance.root}><Stack.Screen name="index" options={({ route }) => { if (route.params) { return { headerShown: false }; } return appearance.hidden; }} /></Stack>;',
+  'const appearance = useStackAppearance(); <Stack screenOptions={({ route }) => { if (route.params) { return { headerShown: false }; } return appearance.root; }} />;',
+  "import AppStack from 'expo-router/stack'; <AppStack />;",
+  'const appearance = useStackAppearance(); <Tabs {...(ok ? { screenOptions: appearance.tabs } : { screenOptions: appearance.instant })} />;',
+  'const a = { ...useStackAppearance(), tabs: { lazy: true } }; <Tabs screenOptions={a.tabs} />;',
 ];
 
 const layoutAppearanceAllowed = [
@@ -65,6 +84,13 @@ const layoutAppearanceAllowed = [
   'const appearance = useStackAppearance(); <Stack screenOptions={withCrossTabStackOptions(appearance.form)}><Stack.Screen name="index" options={appearance.moduleStack} /></Stack>;',
   'const appearance = useStackAppearance(); <Stack screenOptions={appearance.moduleStack}><Stack.Screen name="index" options={routeOptions.headerVisibility(false)} /></Stack>;',
   'const appearance = useStackAppearance(); const rootOpts = useMemo(() => ({ ...appearance.conversationRoot }), [appearance]); const pushedOpts = useMemo(() => ({ ...appearance.conversationPushed }), [appearance]); const a = useMemo(() => withCrossTabStackOptions(rootOpts), [rootOpts]); const b = useMemo(() => withCrossTabStackOptions(pushedOpts), [pushedOpts]); <Stack screenOptions={(ctx) => (ctx.route.key ? b(ctx) : a(ctx))} />;',
+  'const { tabs } = useStackAppearance(); <Tabs screenOptions={tabs} />;',
+  'const screenOptions = useSidebarDrawerScreenOptions(); <Drawer screenOptions={screenOptions}><Drawer.Screen name="(main)" /></Drawer>;',
+  'const screenOptions = useDrawerAppearance(opts); <Drawer screenOptions={screenOptions} />;',
+  'import { Tabs } from \'@cherrystudio/ui/components\'; <Tabs value="a" onValueChange={fn} />;',
+  "import AppTabs from 'expo-router/tabs'; const { tabs: screenOptions } = useStackAppearance(); <AppTabs screenOptions={screenOptions} />;",
+  'const screenOptions = useSidebarDrawerScreenOptions(); <Drawer {...{ screenOptions }}><Drawer.Screen name="(main)" /></Drawer>;',
+  'const appearance = useStackAppearance(); const getOptions = useCallback(() => appearance.tabs, [appearance]); <Tabs screenOptions={getOptions} />;',
 ];
 
 const caseKey = (filePath: string, source: string) => `${filePath}\0${source}`;
