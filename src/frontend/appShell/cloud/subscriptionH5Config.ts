@@ -81,9 +81,16 @@ export function resolveSubscriptionH5Url({
 }
 
 export function isSameSubscriptionH5Origin(targetUrl: string, allowedUrl: string): boolean {
-  if (targetUrl === 'about:blank') return true;
+  return targetUrl === 'about:blank' || isSameSubscriptionH5MessageOrigin(targetUrl, allowedUrl);
+}
+
+export function isSameSubscriptionH5MessageOrigin(targetUrl: string, allowedUrl: string): boolean {
   try {
-    return new URL(targetUrl).origin === new URL(allowedUrl).origin;
+    const target = new URL(targetUrl);
+    return (
+      (target.protocol === 'https:' || target.protocol === 'http:') &&
+      target.origin === new URL(allowedUrl).origin
+    );
   } catch {
     return false;
   }

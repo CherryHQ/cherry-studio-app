@@ -1,5 +1,12 @@
 import { useEffect } from 'react';
-import { AccessibilityInfo, Dimensions, StyleSheet, View } from 'react-native';
+import {
+  AccessibilityInfo,
+  BackHandler,
+  Dimensions,
+  Platform,
+  StyleSheet,
+  View,
+} from 'react-native';
 
 import { useFoldRegionLayout } from '../../layout/fold-region';
 import { useNavigationOverlay } from '../portal/overlay-navigation';
@@ -71,6 +78,15 @@ export function FeatureGuideOverlay({
   const foldLayout = useFoldRegionLayout('window');
 
   useNavigationOverlay(isPresented, onDismiss, isPresented);
+
+  useEffect(() => {
+    if (!isPresented || Platform.OS !== 'android') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      onDismiss();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [isPresented, onDismiss]);
 
   useEffect(() => {
     if (!isPresented) return;

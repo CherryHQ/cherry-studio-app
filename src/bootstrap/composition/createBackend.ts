@@ -461,6 +461,11 @@ export function createBackend(
     );
     return createSkillsModule({
       marketplace: createLazyServicePort(getSkillMarketplace),
+      withStorageWrite(write) {
+        storageMutationGate.assertWritable();
+        if (skillsStopped) throw new Error('Skill storage has stopped');
+        return trackStorageWrite(skillStorageWrites, Promise.resolve().then(write));
+      },
       db: {
         async withWriteTx(fn) {
           storageMutationGate.assertWritable();

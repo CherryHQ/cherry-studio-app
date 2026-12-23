@@ -124,19 +124,32 @@ export function FeatureGuideProvider({
     setEvaluationTick((tick) => tick + 1);
   }, []);
 
-  const registerScope = useCallback((scope: GuideScopeId) => {
-    activeScopesRef.current = [...activeScopesRef.current, scope];
-    setActiveScope(scope);
-    return () => {
-      const next = activeScopesRef.current;
-      const idx = next.lastIndexOf(scope);
-      if (idx !== -1) {
-        activeScopesRef.current = [...next.slice(0, idx), ...next.slice(idx + 1)];
-      }
-      const fallback = activeScopesRef.current[activeScopesRef.current.length - 1] ?? null;
-      setActiveScope(fallback);
-    };
+  const syncActiveScope = useCallback((nextScope: GuideScopeId | null) => {
+    setActiveScope(nextScope);
+    if (machineRef.current.status !== 'idle' && machineRef.current.session.scope !== nextScope) {
+      // Leaving the owning screen cancels measurement without recording a user dismissal.
+      measurementRunRef.current++;
+      setAnchor(null);
+      dispatch({ type: 'DISMISS' });
+    }
   }, []);
+
+  const registerScope = useCallback(
+    (scope: GuideScopeId) => {
+      activeScopesRef.current = [...activeScopesRef.current, scope];
+      syncActiveScope(scope);
+      return () => {
+        const next = activeScopesRef.current;
+        const idx = next.lastIndexOf(scope);
+        if (idx !== -1) {
+          activeScopesRef.current = [...next.slice(0, idx), ...next.slice(idx + 1)];
+        }
+        const fallback = activeScopesRef.current[activeScopesRef.current.length - 1] ?? null;
+        syncActiveScope(fallback);
+      };
+    },
+    [syncActiveScope],
+  );
 
   const recordAction = useCallback(
     (actionId: GuideActionId) => {
@@ -233,7 +246,9 @@ export function FeatureGuideProvider({
 
   // Measure the active target with bounded retries; skip missing/hidden targets cleanly.
   const activeStepEntry =
-    machine.status === 'idle' ? undefined : machine.session.steps[machine.stepIndex];
+    machine.status === 'idle' || machine.session.scope !== activeScope
+      ? undefined
+      : machine.session.steps[machine.stepIndex];
 
   const measureActiveTarget = useCallback(async () => {
     const current = machineRef.current;

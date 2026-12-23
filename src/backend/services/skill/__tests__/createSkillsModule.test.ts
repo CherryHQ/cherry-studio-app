@@ -132,6 +132,7 @@ function createFakes() {
     bound: [] as string[],
     skills,
     storage,
+    withStorageWrite: <T>(write: () => Promise<T>) => write(),
     db: {
       withWriteTx: async <T>(fn: (tx: never) => Promise<T>) => fn(undefined as never),
     },
@@ -161,7 +162,7 @@ function suggestionHistory(): SkillsModuleDependencies['suggestions'] {
 }
 
 function createModule(
-  fakes: Pick<SkillsModuleDependencies, 'db' | 'skills' | 'storage'> &
+  fakes: Pick<SkillsModuleDependencies, 'db' | 'skills' | 'storage' | 'withStorageWrite'> &
     Partial<Pick<SkillsModuleDependencies, 'suggestions'>>,
   packages: TestPackage[],
   cherryin?: ReturnType<typeof createCherryinSkillSource>,
@@ -188,6 +189,7 @@ function createModule(
     db: fakes.db,
     skills: fakes.skills,
     storage: fakes.storage,
+    withStorageWrite: fakes.withStorageWrite,
     sources: {
       cherryin,
       github: {
@@ -542,6 +544,45 @@ describe('createSkillsModule', () => {
     expect(fakes.rows.size).toBe(3);
   });
 
+  it.each([false, true])('protects staging through publish or discard (%s)', async (fail) => {
+    const fakes = createFakes();
+    let busy = false;
+    fakes.withStorageWrite = async (write) => {
+      busy = true;
+      try {
+        return await write();
+      } finally {
+        busy = false;
+      }
+    };
+    const { stage, publish, discardStaging } = fakes.storage;
+    const transaction = jest.spyOn(fakes.db, 'withWriteTx');
+    fakes.storage.stage = async (files) => {
+      expect(busy).toBe(true);
+      expect(transaction).not.toHaveBeenCalled();
+      const handle = await stage(files);
+      expect(busy).toBe(true);
+      return handle;
+    };
+    fakes.storage.publish = async (handle, ref) => {
+      expect(busy).toBe(true);
+      if (fail) throw new Error('publish failed');
+      await publish(handle, ref);
+      expect(busy).toBe(true);
+    };
+    fakes.storage.discardStaging = (handle) => {
+      expect(busy).toBe(true);
+      discardStaging(handle);
+    };
+    const module = createModule(fakes, [reviewed]);
+    const [notes] = await module.resolve('https://github.com/owner/repo');
+    const install = module.install({ candidateId: notes!.candidateId });
+    if (fail) await expect(install).rejects.toThrow('publish failed');
+    else await expect(install).resolves.toMatchObject({ name: 'notes' });
+    expect(fakes.staged.size).toBe(0);
+    expect(busy).toBe(false);
+  });
+
   it('keeps the installation when a record commit fails and cleans staging', async () => {
     const fakes = createFakes();
     const module = createModule(fakes, [reviewed]);
@@ -679,7 +720,7 @@ describe('createSkillsModule', () => {
     });
     try {
       const skills = new AgentGlobalSkillService();
-      const { storage } = createFakes();
+      const { storage, withStorageWrite } = createFakes();
       const open = async () => {
         const preferences = new PreferenceService(dbService);
         await preferences._doInit();
@@ -689,7 +730,10 @@ describe('createSkillsModule', () => {
             preferences.set('app.skills.suggestions_seen', names, { optimistic: false }),
         };
         return {
-          module: createModule({ skills, storage, db: dbService, suggestions }, []),
+          module: createModule(
+            { skills, storage, withStorageWrite, db: dbService, suggestions },
+            [],
+          ),
           suggestions,
         };
       };
@@ -737,8 +781,8 @@ describe('createSkillsModule', () => {
     });
     try {
       const skills = new AgentGlobalSkillService();
-      const { storage } = createFakes();
-      const module = createModule({ skills, storage, db: dbService }, []);
+      const { storage, withStorageWrite } = createFakes();
+      const module = createModule({ skills, storage, withStorageWrite, db: dbService }, []);
       await module.reconcileStorage();
       const a = await agentService.create({ name: 'A' });
       const b = await agentService.create({ name: 'B' });
@@ -818,6 +862,7 @@ describe('createSkillsModule', () => {
       db: fakes.db,
       skills: fakes.skills,
       storage: fakes.storage,
+      withStorageWrite: fakes.withStorageWrite,
       sources: {
         github: {
           registry: 'github',

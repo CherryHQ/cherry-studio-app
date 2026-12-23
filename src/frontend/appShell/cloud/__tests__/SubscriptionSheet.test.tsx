@@ -1346,6 +1346,22 @@ test.each([
   },
 );
 
+test('binds the Play purchase to the plan that supplied its offer token', async () => {
+  setupHost('google_play');
+  mockStore.native.getProducts.mockResolvedValueOnce([
+    { ...localPrice, basePlanId: 'monthly', offerToken: 'plus-offer' },
+  ]);
+  const root = await renderHost();
+  const { actionProps, selectedPlanId } = root.findByType(SubscriptionSheet).props;
+  expect(selectedPlanId).toBe('plus');
+  await act(async () => {
+    actionProps.onPrimaryAction(proPlan);
+  });
+  expect(mockStore.native.purchase).toHaveBeenCalledWith(
+    expect.objectContaining({ productId: 'store-plus', offerToken: 'plus-offer' }),
+  );
+});
+
 test('uses the mapped Play base plan and dynamic store metadata when multiple offers share a product ID', async () => {
   setupHost('google_play');
   mockStore.native.getProducts.mockResolvedValueOnce([

@@ -1389,11 +1389,11 @@ function CloudSubscriptionSheetContent({
         : isPrimaryDisabled
           ? undefined
           : primaryMethod === 'alipay_app'
-            ? beginAlipay
-            : (selectedPlan) => {
+            ? () => beginAlipay(plan)
+            : () => {
                 void runBillingAction('submitting', () =>
                   createCheckoutAdapter().startPurchase({
-                    planId: selectedPlan?.id,
+                    planId: plan?.id,
                     resolution,
                     billingState,
                     storeProduct,

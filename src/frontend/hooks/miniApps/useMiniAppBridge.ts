@@ -24,6 +24,8 @@ import {
   MiniAppError,
   buildMiniAppBridgeScript,
   buildMiniAppReceiveScript,
+  getMiniAppBaseUrl,
+  isMiniAppOrigin,
   toMiniAppBridgeError,
   type MiniAppRuntimeDocument,
   type MiniAppBridgeIncomingMessage,
@@ -218,6 +220,7 @@ export function useMiniAppBridge({
 
   const handleMessage = useCallback(
     (event: WebViewMessageEvent, document: MiniAppRuntimeDocument) => {
+      if (!isMiniAppOrigin(event.nativeEvent.url, getMiniAppBaseUrl(document.runtimeKey))) return;
       const parsed = safeParseJson(event.nativeEvent.data);
       if (!parsed.ok || !parsed.value || typeof parsed.value !== 'object') return;
       const message = parsed.value as MiniAppBridgeIncomingMessage;

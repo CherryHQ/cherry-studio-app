@@ -1,3 +1,4 @@
+import { BackHandler, Platform } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { FeatureGuideOverlay } from '../feature-guide-overlay';
@@ -16,6 +17,42 @@ describe('FeatureGuide CherryUI primitives', () => {
       renderer?.unmount();
     });
     renderer = undefined;
+    jest.restoreAllMocks();
+  });
+
+  it('handles Android back while presented and unsubscribes on hide and unmount', () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    const onDismiss = jest.fn();
+    const remove = jest.fn();
+    const listen = jest.spyOn(BackHandler, 'addEventListener').mockReturnValue({ remove });
+    const overlay = (visible: boolean) => (
+      <FeatureGuideOverlay
+        anchor={{ height: 40, width: 100, x: 16, y: 120 }}
+        body="Tap here to switch models."
+        isLastStep
+        labels={{ done: 'Done', next: 'Next' }}
+        mode="spotlight"
+        onDismiss={onDismiss}
+        onPrimaryPress={jest.fn()}
+        title="Model Picker"
+        visible={visible}
+      />
+    );
+    act(() => {
+      renderer = create(overlay(false));
+    });
+    expect(listen).not.toHaveBeenCalled();
+    act(() => renderer!.update(overlay(true)));
+    expect(listen).toHaveBeenCalledWith('hardwareBackPress', expect.any(Function));
+    const back = listen.mock.calls[0]![1];
+    expect(back({ type: 'hardwareBackPress', timeStamp: 1 })).toBe(true);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    act(() => renderer!.update(overlay(false)));
+    expect(remove).toHaveBeenCalledTimes(1);
+    act(() => renderer!.update(overlay(true)));
+    act(() => renderer!.unmount());
+    renderer = undefined;
+    expect(remove).toHaveBeenCalledTimes(2);
   });
 
   it('registers and unregisters GuideTarget measurement callbacks', () => {
