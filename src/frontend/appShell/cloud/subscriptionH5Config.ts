@@ -2,6 +2,17 @@ import { parseHttpsUrl, resolveOriginBoundHttpsUrl } from '@/shared/contracts/cl
 
 const MAX_DEV_URL_LENGTH = 2048;
 
+export const DEFAULT_SUBSCRIPTION_H5_PATH = '/app/subscription';
+
+export function buildDefaultSubscriptionH5Url(
+  trustedOrigin: string | undefined,
+): string | undefined {
+  if (!trustedOrigin) return undefined;
+  const parsed = parseHttpsUrl(trustedOrigin);
+  if (!parsed) return undefined;
+  return `${parsed.origin}${DEFAULT_SUBSCRIPTION_H5_PATH}`;
+}
+
 function isDevHttpHost(hostname: string): boolean {
   const normalized = hostname.toLowerCase();
   if (normalized === 'localhost' || normalized === '127.0.0.1' || normalized === '10.0.2.2') {
@@ -48,6 +59,7 @@ export function isAllowedSubscriptionH5Url(
 
 /**
  * Resolves the active H5 subscription page URL for unsubscribed sheets.
+ * Prefers an explicit same-origin server URL and otherwise derives `${trustedOrigin}/app/subscription`.
  * Active subscriptions always stay on the native management surface.
  */
 export function resolveSubscriptionH5Url({
@@ -65,10 +77,12 @@ export function resolveSubscriptionH5Url({
   if (devOverrideUrl && isAllowedSubscriptionH5Url(devOverrideUrl, { allowDevHosts: true })) {
     return devOverrideUrl.trim();
   }
-  if (serverUrl && isAllowedSubscriptionH5Url(serverUrl, { trustedOrigin, allowDevHosts: false })) {
-    return serverUrl.trim();
+  if (serverUrl !== undefined && serverUrl.trim().length > 0) {
+    return isAllowedSubscriptionH5Url(serverUrl, { trustedOrigin, allowDevHosts: false })
+      ? serverUrl.trim()
+      : undefined;
   }
-  return undefined;
+  return buildDefaultSubscriptionH5Url(trustedOrigin);
 }
 
 export function isSameSubscriptionH5Origin(targetUrl: string, allowedUrl: string): boolean {

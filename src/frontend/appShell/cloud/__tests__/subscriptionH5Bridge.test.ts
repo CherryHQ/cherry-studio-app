@@ -11,6 +11,8 @@ import {
   SUBSCRIPTION_H5_BRIDGE_VERSION,
 } from '../subscriptionH5Bridge';
 import {
+  buildDefaultSubscriptionH5Url,
+  DEFAULT_SUBSCRIPTION_H5_PATH,
   isAllowedSubscriptionH5Url,
   isSameSubscriptionH5Origin,
   resolveSubscriptionH5Url,
@@ -78,7 +80,35 @@ describe('subscriptionH5Config', () => {
 
     expect(
       resolveSubscriptionH5Url({
-        serverUrl: 'https://cloud.example/app/subscription',
+        serverUrl: 'https://cloud.example/app/subscription?v=2',
+        trustedOrigin: 'https://cloud.example',
+        isSubscribed: false,
+      }),
+    ).toBe('https://cloud.example/app/subscription?v=2');
+
+    expect(
+      resolveSubscriptionH5Url({
+        serverUrl: 'https://untrusted.example/sub',
+        trustedOrigin: 'https://cloud.example',
+        isSubscribed: false,
+      }),
+    ).toBeUndefined();
+  });
+
+  test('derives default subscription H5 URL from valid HTTPS trustedOrigin when serverUrl is omitted', () => {
+    expect(DEFAULT_SUBSCRIPTION_H5_PATH).toBe('/app/subscription');
+    expect(buildDefaultSubscriptionH5Url('https://cloud.example')).toBe(
+      'https://cloud.example/app/subscription',
+    );
+    expect(buildDefaultSubscriptionH5Url('https://cloud.example/')).toBe(
+      'https://cloud.example/app/subscription',
+    );
+    expect(buildDefaultSubscriptionH5Url(undefined)).toBeUndefined();
+    expect(buildDefaultSubscriptionH5Url('http://cloud.example')).toBeUndefined();
+    expect(buildDefaultSubscriptionH5Url('https://user:pass@cloud.example')).toBeUndefined();
+
+    expect(
+      resolveSubscriptionH5Url({
         trustedOrigin: 'https://cloud.example',
         isSubscribed: false,
       }),
@@ -86,8 +116,29 @@ describe('subscriptionH5Config', () => {
 
     expect(
       resolveSubscriptionH5Url({
-        serverUrl: 'https://untrusted.example/sub',
+        serverUrl: '   ',
+        trustedOrigin: 'https://cloud.example/',
+        isSubscribed: false,
+      }),
+    ).toBe('https://cloud.example/app/subscription');
+
+    expect(
+      resolveSubscriptionH5Url({
         trustedOrigin: 'https://cloud.example',
+        isSubscribed: true,
+      }),
+    ).toBeUndefined();
+
+    expect(
+      resolveSubscriptionH5Url({
+        trustedOrigin: 'https://cloud.example',
+        devOverrideUrl: 'http://127.0.0.1:5173/',
+        isSubscribed: false,
+      }),
+    ).toBe('http://127.0.0.1:5173/');
+
+    expect(
+      resolveSubscriptionH5Url({
         isSubscribed: false,
       }),
     ).toBeUndefined();
