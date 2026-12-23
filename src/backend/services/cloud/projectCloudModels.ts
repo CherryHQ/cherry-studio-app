@@ -39,6 +39,7 @@ export async function projectCloudModels(
   models: readonly CloudModel[],
   assertCurrent: () => void,
   hiddenModels: readonly CloudModel[] = [],
+  enableProvider = false,
 ): Promise<string[]> {
   assertCurrent();
   const providerWhere = eq(userProviderTable.providerId, CLOUD_PROVIDER_ID);
@@ -56,6 +57,7 @@ export async function projectCloudModels(
       defaultChatEndpoint: CLOUD_DEFAULT_CHAT_ENDPOINT,
       apiKeys: [],
       authConfig: { type: 'api-key' },
+      ...(enableProvider ? { isEnabled: true } : {}),
     } satisfies Partial<InsertUserProviderRow>;
     if (provider && hasProjectionChanges(provider, values)) {
       await tx.update(userProviderTable).set(values).where(providerWhere);

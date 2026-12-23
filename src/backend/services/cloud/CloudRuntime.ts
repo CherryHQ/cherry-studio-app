@@ -19,6 +19,7 @@ import { createHttpClient, isHttpError } from '@/backend/services/http';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import { raceAbort } from '@/backend/utils/raceAbort';
 import {
+  CLOUD_AUTO_MODEL_ID,
   CLOUD_PROVIDER_ID,
   CloudAccessError,
   CloudAccountSchema,
@@ -44,7 +45,6 @@ import {
   isCloudAmdModel,
   isEffectiveEntitlement,
   resolveCloudDefaultModelId,
-  resolveOriginBoundHttpsUrl,
   supportsCloudModelUse,
   type CloudDefaultModelSwitch,
   type CloudDistributionChannel,
@@ -122,17 +122,6 @@ const CloudServiceConfigSchema = z.object({
 });
 type CloudServiceConfig = z.infer<typeof CloudServiceConfigSchema>;
 
-function bindPlansSubscriptionPageUrl(
-  plans: CloudPlans,
-  apiOrigin: string | undefined,
-): CloudPlans {
-  if (plans.subscription_page_url === undefined) return plans;
-  const boundUrl = resolveOriginBoundHttpsUrl(plans.subscription_page_url, apiOrigin);
-  if (boundUrl) return { ...plans, subscription_page_url: boundUrl };
-  const { subscription_page_url: _untrusted, ...rest } = plans;
-  return rest;
-}
-
 @Injectable('CloudRuntime')
 @ServicePhase(Phase.PostReady)
 @AppStatePolicy('continue')
@@ -151,6 +140,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
   private pendingDefaultAdoption = false;
   private pendingPlanActivationAdoption = false;
   private hadActivePaidEntitlement: boolean | undefined;
+  private hadFreeAutoPolicy = false;
   private lifetime = new AbortController();
   private session: CloudSession | undefined;
   private device: Promise<CloudDevice> | undefined;
@@ -275,6 +265,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
     this.pendingDefaultAdoption = Boolean(identity?.justSignedIn);
     this.pendingPlanActivationAdoption = false;
     this.hadActivePaidEntitlement = undefined;
+    this.hadFreeAutoPolicy = false;
     this.pendingBillingRefresh = Boolean(
       identity?.justSignedIn || this.distributionChannel === 'production-google-play',
     );
@@ -730,6 +721,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
         isRefreshing: this.snapshot.isRefreshing,
       });
     let resolvedPlans: CloudPlans | null = this.snapshot.plans;
+    let resolvedOrigin: string | undefined = this.snapshot.apiOrigin;
     try {
       if (this.guestRetryUntil > Date.now())
         throw new CloudGatewayRequestError(429, 'RATE_LIMITED');
@@ -738,6 +730,14 @@ export class CloudRuntime extends BaseService implements CloudModule {
       const config = CloudServiceConfigSchema.safeParse({ apiOrigin });
       if (!config.success) throw new CloudAccessError('unavailable');
       const origin = config.data.apiOrigin;
+      resolvedOrigin = origin;
+      if (this.snapshot.apiOrigin !== origin) {
+        this.publish({
+          ...this.snapshot,
+          apiOrigin: origin,
+          guestCatalog: this.snapshot.guestCatalog === 'ready' ? 'ready' : 'loading',
+        });
+      }
       const path = MODEL_CATALOG_PATH;
       let headers: Record<string, string> | undefined;
       try {
@@ -779,9 +779,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
         plansResult.status === 'fulfilled'
           ? CloudPublicPlansSchema.safeParse(plansResult.value.data)
           : undefined;
-      resolvedPlans = parsedPlans?.success
-        ? bindPlansSubscriptionPageUrl(parsedPlans.data, origin)
-        : this.snapshot.plans;
+      resolvedPlans = parsedPlans?.success ? parsedPlans.data : this.snapshot.plans;
       if (catalogResult.status === 'rejected') throw catalogResult.reason;
       const { data: models } = CloudModelCatalogSchema.parse(catalogResult.value.data);
       const next: CloudState = {
@@ -817,7 +815,12 @@ export class CloudRuntime extends BaseService implements CloudModule {
       this.guestOrigin = undefined;
       this.modelRefreshedAt = 0;
       this.autoPolicy.invalidate();
-      this.publish({ ...this.emptyState(), guestCatalog: 'error', plans: resolvedPlans });
+      this.publish({
+        ...this.emptyState(),
+        ...(resolvedOrigin ? { apiOrigin: resolvedOrigin } : {}),
+        guestCatalog: 'error',
+        plans: resolvedPlans,
+      });
       await this.project([], signal);
       throw error;
     }
@@ -923,6 +926,21 @@ export class CloudRuntime extends BaseService implements CloudModule {
     return work;
   }
 
+  private buildFreeModelIds(models: readonly CloudModel[]): Set<UniqueModelId> {
+    const freeModelIds = new Set(
+      models
+        .filter((model) => model.is_free)
+        .map((model) => createUniqueModelId(CLOUD_PROVIDER_ID, model.id)),
+    );
+    if (
+      this.hadFreeAutoPolicy ||
+      (this.snapshot.autoPolicy?.enabled && this.snapshot.autoPolicy.auto_model.is_free)
+    ) {
+      freeModelIds.add(createUniqueModelId(CLOUD_PROVIDER_ID, CLOUD_AUTO_MODEL_ID));
+    }
+    return freeModelIds;
+  }
+
   private async adoptPendingCloudDefault(signal: AbortSignal): Promise<void> {
     if (!this.identityKey || this.snapshot.phase !== 'ready') return;
     const shouldAdoptActivation = this.pendingPlanActivationAdoption;
@@ -954,7 +972,12 @@ export class CloudRuntime extends BaseService implements CloudModule {
       return;
     }
     if (defaultModel) {
-      await this.adoptDefaultModel(defaultModel.id, signal);
+      const hasPaidEntitlement = getActiveCloudEntitlements(state, adoptionTime).length > 0;
+      const freeModelIds =
+        hasPaidEntitlement && !defaultModel.is_free
+          ? this.buildFreeModelIds(state.models)
+          : undefined;
+      await this.adoptDefaultModel(defaultModel.id, signal, freeModelIds);
       signal.throwIfAborted();
     }
   }
@@ -966,11 +989,8 @@ export class CloudRuntime extends BaseService implements CloudModule {
     signal: AbortSignal,
   ): Promise<CloudDefaultModelSwitch | undefined> {
     this.pendingPlanActivationAdoption = false;
-    const freeModelIds = new Set(
-      models
-        .filter((model) => model.is_free)
-        .map((model) => createUniqueModelId(CLOUD_PROVIDER_ID, model.id)),
-    );
+    const freeModelIds = this.buildFreeModelIds(models);
+    this.hadFreeAutoPolicy = false;
     const adopted = await this.adoptDefaultModel(modelId, signal, freeModelIds);
     signal.throwIfAborted();
     return adopted ? { modelId, modelName } : undefined;
@@ -1144,7 +1164,22 @@ export class CloudRuntime extends BaseService implements CloudModule {
     let projectedPolicy = this.snapshot.autoPolicy;
     let next = buildNextState(projectedPolicy);
     let projected = collectProjectedModels(next, true);
-    await this.project(projected.visible, signal, configuration.apiOrigin, projected.hidden);
+    const initialHasPaidEntitlement = getActiveCloudEntitlements(next, checkedAt).length > 0;
+    if (!initialHasPaidEntitlement) {
+      this.hadFreeAutoPolicy = Boolean(
+        this.snapshot.autoPolicy?.enabled && this.snapshot.autoPolicy.auto_model.is_free,
+      );
+    }
+    const shouldEnableProvider =
+      initialHasPaidEntitlement &&
+      (this.hadActivePaidEntitlement === false || this.pendingDefaultAdoption);
+    await this.project(
+      projected.visible,
+      signal,
+      configuration.apiOrigin,
+      projected.hidden,
+      shouldEnableProvider,
+    );
     signal.throwIfAborted();
     while (!isSameAutoPolicy(projectedPolicy, this.snapshot.autoPolicy)) {
       projectedPolicy = this.snapshot.autoPolicy;
@@ -1157,6 +1192,9 @@ export class CloudRuntime extends BaseService implements CloudModule {
     const hasActivePaidEntitlement = getActiveCloudEntitlements(next, adoptionTime).length > 0;
     if (!hasActivePaidEntitlement) {
       this.pendingPlanActivationAdoption = false;
+      this.hadFreeAutoPolicy = Boolean(
+        this.snapshot.autoPolicy?.enabled && this.snapshot.autoPolicy.auto_model.is_free,
+      );
     } else if (this.hadActivePaidEntitlement === false) {
       this.pendingPlanActivationAdoption = true;
     }
@@ -1187,11 +1225,10 @@ export class CloudRuntime extends BaseService implements CloudModule {
   /** Plan descriptions and sidebar metadata can load after account and model admission. */
   private refreshPlans(session: CloudSession, signal: AbortSignal): void {
     if (this.loadingPlans) return;
-    const apiOrigin = this.configuration?.apiOrigin;
     const attempt = session
       .get('/api/v1/account/plans')
       .then((data) => {
-        const plans = bindPlansSubscriptionPageUrl(CloudPlansSchema.parse(data), apiOrigin);
+        const plans = CloudPlansSchema.parse(data);
         signal.throwIfAborted();
         this.publish({ ...this.snapshot, plans });
       })
@@ -1465,6 +1502,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
     signal: AbortSignal,
     origin = this.configuration?.apiOrigin ?? null,
     hiddenModels: CloudState['models'] = [],
+    enableProvider = false,
   ): Promise<void> {
     const catalog = JSON.stringify([origin, models, hiddenModels]);
     const assertWritable = () => {
@@ -1475,14 +1513,14 @@ export class CloudRuntime extends BaseService implements CloudModule {
       .catch(() => {})
       .then(async () => {
         signal.throwIfAborted();
-        if (this.projectedCatalog === catalog) return;
+        if (!enableProvider && this.projectedCatalog === catalog) return;
         while (storageMutationGate.isFrozen) await storageMutationGate.waitUntilWritable(signal);
         signal.throwIfAborted();
         this.writingCatalog = true;
         try {
           const ids = await this.db.withWriteTx((tx) =>
-            hiddenModels.length > 0
-              ? projectCloudModels(tx, origin, models, assertWritable, hiddenModels)
+            hiddenModels.length > 0 || enableProvider
+              ? projectCloudModels(tx, origin, models, assertWritable, hiddenModels, enableProvider)
               : projectCloudModels(tx, origin, models, assertWritable),
           );
           signal.throwIfAborted();
@@ -1563,6 +1601,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
     this.lifetime.abort();
     this.session = undefined;
     this.pendingBillingRefresh = false;
+    this.hadFreeAutoPolicy = false;
     this.legacyReentered = false;
     this.billingRefreshedAt = 0;
     const pendingAutoPolicy = this.autoPolicy.stop();

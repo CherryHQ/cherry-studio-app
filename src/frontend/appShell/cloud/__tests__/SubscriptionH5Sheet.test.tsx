@@ -224,6 +224,64 @@ test('completes ready handshake, dispatches state, enforces agreement, and handl
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
+test('routes sign_in, retry_store, manage, and start_chat commands with selected plan preservation', () => {
+  const onSignIn = jest.fn();
+  const onStartChat = jest.fn();
+  const { root, onSelectPlan } = renderH5({
+    isSignedIn: false,
+    actionProps: { onPrimaryAction: onSignIn },
+    onStartChat,
+  });
+
+  post(root, { type: 'subscribe', planId: 'pro', agreed: true });
+  expect(onSignIn).not.toHaveBeenCalled();
+
+  post(root, { type: 'sign_in', planId: 'pro' });
+  expect(onSelectPlan).toHaveBeenCalledWith('pro');
+  expect(onSignIn).toHaveBeenCalledWith(proPlan);
+
+  post(root, { type: 'start_chat' });
+  expect(onStartChat).toHaveBeenCalledTimes(1);
+
+  const onRetry = jest.fn();
+  act(() => {
+    renderer.update(
+      <I18nextProvider i18n={i18n}>
+        <SubscriptionH5Sheet
+          actionProps={{ canRetryStoreProducts: true, onPrimaryAction: onRetry }}
+          h5Url="https://cloud.example/app/subscription"
+          isSignedIn
+          onClose={jest.fn()}
+          request={{ source: 'settings' }}
+          summary={baseSummary}
+        />
+      </I18nextProvider>,
+    );
+  });
+  post(root, { type: 'retry_store' });
+  expect(onRetry).toHaveBeenCalledTimes(1);
+
+  const onManage = jest.fn();
+  act(() => {
+    renderer.update(
+      <I18nextProvider i18n={i18n}>
+        <SubscriptionH5Sheet
+          actionProps={{ onPrimaryAction: onManage }}
+          h5Url="https://cloud.example/app/subscription"
+          isSignedIn
+          justSubscribed
+          adoptedModelName="Auto"
+          onClose={jest.fn()}
+          request={{ source: 'settings' }}
+          summary={{ ...baseSummary, isSubscribed: true, activePlan: plusPlan }}
+        />
+      </I18nextProvider>,
+    );
+  });
+  post(root, { type: 'manage' });
+  expect(onManage).toHaveBeenCalledTimes(1);
+});
+
 test('falls back to native SubscriptionSheet on ready timeout', () => {
   const { root } = renderH5({ readyTimeoutMs: 500 });
   expect(root.findByType('MockWebSurface' as never)).toBeTruthy();

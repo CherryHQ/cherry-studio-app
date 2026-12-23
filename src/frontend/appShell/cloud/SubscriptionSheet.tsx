@@ -156,10 +156,10 @@ export function SubscriptionSheet({
   const [entry, setEntry] = useState({
     request,
     planId: request?.planId,
-    agreed: Boolean(request?.agreed),
+    agreed: false,
   });
   if (entry.request !== request) {
-    setEntry({ request, planId: request?.planId, agreed: Boolean(request?.agreed) });
+    setEntry({ request, planId: request?.planId, agreed: false });
   }
 
   const { activePlan, availablePaidPlans, featuredAvailablePlan, isSubscribed } = summary;

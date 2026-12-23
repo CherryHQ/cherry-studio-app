@@ -84,6 +84,13 @@ test('a legacy empty catalog starts enabled and a later opt-out survives sync an
   expect(await db.database.select().from(userProviderTable).where(cloud)).toMatchObject([
     { isEnabled: false },
   ]);
+
+  await db.dbService.withWriteTx((tx) =>
+    projectCloudModels(tx, 'https://cloud.example', cloudSnapshot().models, () => {}, [], true),
+  );
+  expect(await db.database.select().from(userProviderTable).where(cloud)).toMatchObject([
+    { isEnabled: true },
+  ]);
 });
 
 test('an empty catalog revokes only available Cloud rows through one conditional update', async () => {
