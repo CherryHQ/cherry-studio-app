@@ -29,7 +29,6 @@ let mockGlassCapabilities = {
   supportsAndroidGpuMaterial: false,
   supportsLiquidGlass: false,
 };
-let mockBackdropId: string | undefined;
 let mockTimingReturnValue: number | undefined;
 let mockDeferHide = false;
 let mockPendingHideCallback: ((finished: boolean) => void) | undefined;
@@ -39,9 +38,6 @@ jest.mock('../index-backdrop', () => ({
 }));
 jest.mock('../../../materials/use-glass-capabilities', () => ({
   useGlassCapabilities: () => mockGlassCapabilities,
-}));
-jest.mock('../../../utils/liquid-backdrop-context', () => ({
-  useLiquidBackdropId: () => mockBackdropId,
 }));
 jest.mock('../../../haptics', () => ({ haptics: { selection: jest.fn() } }));
 jest.mock('react-native-gesture-handler', () => {
@@ -173,7 +169,6 @@ describe('IndexRail interactions', () => {
       supportsAndroidGpuMaterial: false,
       supportsLiquidGlass: false,
     };
-    mockBackdropId = undefined;
     mockTimingReturnValue = undefined;
     mockDeferHide = false;
     mockPendingHideCallback = undefined;
@@ -352,7 +347,7 @@ describe('IndexRail interactions', () => {
     expect(preview()).toHaveLength(0);
   });
 
-  test('omits artificial outer borders on rail and preview and skips Android shadow for GPU glass', () => {
+  test('omits artificial outer borders and preserves elevation shadows on both iOS and Android', () => {
     beginTap(80);
     const defaultRailBackdrop = renderer.root.find(
       (node) =>
@@ -379,7 +374,6 @@ describe('IndexRail interactions', () => {
       supportsAndroidGpuMaterial: true,
       supportsLiquidGlass: false,
     };
-    mockBackdropId = 'picker-scope';
     mountRail();
     beginTap(80);
 
@@ -397,7 +391,7 @@ describe('IndexRail interactions', () => {
     );
     expect(String(androidRailBackdrop.props.className).split(/\s+/)).not.toContain('border');
     expect(String(androidPreviewCard.props.className).split(/\s+/)).not.toContain('border');
-    expect(androidRailBackdrop.props.className).not.toContain('shadow-sm');
-    expect(androidPreviewCard.props.className).not.toContain('shadow-md');
+    expect(androidRailBackdrop.props.className).toContain('shadow-sm');
+    expect(androidPreviewCard.props.className).toContain('shadow-md');
   });
 });

@@ -30,8 +30,6 @@ import { haptics } from '../../haptics';
 import { useGlassCapabilities } from '../../materials/use-glass-capabilities';
 import { duration } from '../../motion';
 import { useLiveReducedMotion } from '../../motion-preferences';
-import { cn } from '../../utils/cn';
-import { useLiquidBackdropId } from '../../utils/liquid-backdrop-context';
 import { IndexBackdrop } from './index-backdrop';
 import { indexAtPosition } from './index-geometry';
 
@@ -93,15 +91,8 @@ function Rail<T extends RailAnchor>({
   );
   const [previewHeight, setPreviewHeight] = useState(ESTIMATED_PREVIEW_HEIGHT);
   const reducedMotion = useLiveReducedMotion();
-  const {
-    reducedTransparency,
-    supportsAndroidGpuMaterial,
-    supportsLiquidGlass: hasLiquidGlass,
-  } = useGlassCapabilities();
-  const backdropId = useLiquidBackdropId();
+  const { reducedTransparency, supportsLiquidGlass: hasLiquidGlass } = useGlassCapabilities();
   const usesNativeLiquidGlass = Platform.OS === 'ios' && hasLiquidGlass && !reducedTransparency;
-  const usesAndroidGpuSurface =
-    Platform.OS === 'android' && backdropId !== undefined && supportsAndroidGpuMaterial;
   if (pressPreview && retainedPreview !== pressPreview) {
     setRetainedPreview(pressPreview);
   } else if (!pressPreview && retainedPreview && reducedMotion) {
@@ -360,11 +351,7 @@ function Rail<T extends RailAnchor>({
         testID={testID}
       >
         <View
-          className={cn(
-            'absolute inset-y-0 w-9 rounded-full',
-            !usesAndroidGpuSurface &&
-              'shadow-sm shadow-constant-black/10 dark:shadow-constant-black/20',
-          )}
+          className="absolute inset-y-0 w-9 rounded-full shadow-sm shadow-constant-black/10 dark:shadow-constant-black/25"
           collapsable={false}
           pointerEvents="none"
         >
@@ -411,11 +398,7 @@ function Rail<T extends RailAnchor>({
             testID={previewTestID}
           >
             <View
-              className={cn(
-                'w-38 rounded-3xl border-continuous',
-                !usesAndroidGpuSurface &&
-                  'shadow-md shadow-constant-black/10 dark:shadow-constant-black/25',
-              )}
+              className="w-38 rounded-3xl border-continuous shadow-md shadow-constant-black/10 dark:shadow-constant-black/30"
               collapsable={false}
             >
               <IndexBackdrop variant="preview">
