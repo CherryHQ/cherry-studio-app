@@ -5,6 +5,7 @@ import { useResolveClassNames } from 'uniwind';
 
 import { CONTENT_WIDTH_CLASSES } from '../../layout/content-width';
 import { layoutSpacing } from '../../layout/spacing';
+import { ScrollInteractionBoundary } from '../scroll-interaction/scroll-interaction-boundary';
 import { FileCollectionMenuContext } from './file-collection-menu-context';
 
 export type FileListProps<T> = Pick<
@@ -72,22 +73,26 @@ export function CollectionList<T>({
     [menuHost, onScrollBeginDrag],
   );
   return (
-    <LegendList
-      {...props}
-      alwaysBounceVertical={false}
-      contentContainerStyle={contentContainerStyle}
-      contentInsetAdjustmentBehavior="never"
-      estimatedItemSize={rowEstimates.attachments}
-      ItemSeparatorComponent={Separator}
-      keyboardDismissMode="on-drag"
-      keyboardShouldPersistTaps="handled"
-      maintainVisibleContentPosition={false}
-      onEndReachedThreshold={0.7}
-      onScrollBeginDrag={menuHost || onScrollBeginDrag ? handleScrollBeginDrag : undefined}
-      recycleItems
-      showsVerticalScrollIndicator={false}
-      style={listStyle}
-    />
+    <ScrollInteractionBoundary onScrollBeginDrag={handleScrollBeginDrag}>
+      {(scrollHandlers) => (
+        <LegendList
+          {...props}
+          {...scrollHandlers}
+          alwaysBounceVertical={false}
+          contentContainerStyle={contentContainerStyle}
+          contentInsetAdjustmentBehavior="never"
+          estimatedItemSize={rowEstimates.attachments}
+          ItemSeparatorComponent={Separator}
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
+          maintainVisibleContentPosition={false}
+          onEndReachedThreshold={0.7}
+          recycleItems
+          showsVerticalScrollIndicator={false}
+          style={listStyle}
+        />
+      )}
+    </ScrollInteractionBoundary>
   );
 }
 

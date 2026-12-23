@@ -34,6 +34,7 @@ import {
 import { CollectionList } from './file-lists';
 
 const EMPTY_MENU_ITEMS: readonly MenuItem[] = [];
+const EMPTY_ACCESSIBILITY_ACTIONS: readonly AccessibilityActionInfo[] = [];
 
 function Frame({
   children,
@@ -164,12 +165,13 @@ function HostedAndroidEntry({
   }, [menuHost, menuTargetKey]);
 
   const mergedAccessibilityActions = useMemo(() => {
+    const baseActions = accessibilityActions ?? EMPTY_ACCESSIBILITY_ACTIONS;
     if (!canOpenMenu || !menuAccessibilityActions?.length) {
-      return accessibilityActions;
+      return baseActions;
     }
     const menuActionNames = new Set(menuAccessibilityActions.map((action) => action.name));
     return [
-      ...(accessibilityActions?.filter((action) => !menuActionNames.has(action.name)) ?? []),
+      ...baseActions.filter((action) => !menuActionNames.has(action.name)),
       ...menuAccessibilityActions,
     ];
   }, [accessibilityActions, canOpenMenu, menuAccessibilityActions]);

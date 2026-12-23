@@ -6,12 +6,15 @@ import {
   View,
   type ViewInstance,
 } from 'react-native';
-import type { LongPressGestureConfig, LongPressGestureEvent } from 'react-native-gesture-handler';
+import type {
+  GestureTouchEvent,
+  LongPressGestureConfig,
+  LongPressGestureEvent,
+} from 'react-native-gesture-handler';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { MenuItem } from '../../menu/menu.types';
 import type { NativeCherryMenuRef } from '../../menu/use-native-menu';
-import { ScrollInteractionBoundary } from '../../scroll-interaction/scroll-interaction-boundary';
 import { FileCollection } from '../file-collection';
 
 const mockContextMenu = jest.fn(({ children }: { children?: ReactNode }) => children);
@@ -98,17 +101,38 @@ jest.mock('@legendapp/list/react-native', () => {
     LegendList: ({
       data,
       renderItem,
+      onMomentumScrollBegin,
+      onMomentumScrollEnd,
       onScrollBeginDrag,
+      onScrollEndDrag,
+      onTouchCancel,
+      onTouchEnd,
+      onTouchStart,
       testID,
     }: {
       data: readonly { id: string }[];
       renderItem: (info: { item: { id: string }; index: number }) => ReactNode;
+      onMomentumScrollBegin?: (event: object) => void;
+      onMomentumScrollEnd?: (event: object) => void;
       onScrollBeginDrag?: (event: object) => void;
+      onScrollEndDrag?: (event: object) => void;
+      onTouchCancel?: (event: object) => void;
+      onTouchEnd?: (event: object) => void;
+      onTouchStart?: (event: object) => void;
       testID?: string;
     }) =>
       React.createElement(
         RNView,
-        { onScrollBeginDrag, testID },
+        {
+          onMomentumScrollBegin,
+          onMomentumScrollEnd,
+          onScrollBeginDrag,
+          onScrollEndDrag,
+          onTouchCancel,
+          onTouchEnd,
+          onTouchStart,
+          testID,
+        },
         data.map((item, index) =>
           React.createElement(React.Fragment, { key: item.id }, renderItem({ item, index })),
         ),
@@ -186,33 +210,31 @@ describe('FileCollection.MenuHost on Android', () => {
       { id: 'b', name: 'Beta.pdf' },
     ];
 
-    const renderTree = (dismissKey: string, resolver: typeof resolveItems = resolveItems) => (
-      <ScrollInteractionBoundary>
-        {(scrollHandlers) => (
-          <View {...scrollHandlers} testID="scroll-owner">
-            <FileCollection.MenuHost dismissKey={dismissKey} resolveItems={resolver}>
-              <FileCollection.List
-                bottomInset={0}
-                data={rows}
-                keyExtractor={(item) => item.id}
-                renderItem={({ item }) => (
-                  <FileCollection.Entry
-                    hasMenu
-                    manageLabel={`Manage ${item.name}`}
-                    manageTestID={`manage-${item.id}`}
-                    menuAccessibilityActions={a11yActions}
-                    menuTargetKey={`file:${item.id}`}
-                    name={item.name}
-                    preview={<Text>icon</Text>}
-                    testID={`row-${item.id}`}
-                  />
-                )}
-                testID="collection-list"
-              />
-            </FileCollection.MenuHost>
-          </View>
-        )}
-      </ScrollInteractionBoundary>
+    const renderTree = (
+      dismissKey: string,
+      resolver: typeof resolveItems = resolveItems,
+      hasMenu = true,
+    ) => (
+      <FileCollection.MenuHost dismissKey={dismissKey} resolveItems={resolver}>
+        <FileCollection.List
+          bottomInset={0}
+          data={rows}
+          keyExtractor={(item) => item.id}
+          renderItem={({ item }) => (
+            <FileCollection.Entry
+              hasMenu={hasMenu}
+              manageLabel={`Manage ${item.name}`}
+              manageTestID={`manage-${item.id}`}
+              menuAccessibilityActions={a11yActions}
+              menuTargetKey={`file:${item.id}`}
+              name={item.name}
+              preview={<Text>icon</Text>}
+              testID={`row-${item.id}`}
+            />
+          )}
+          testID="collection-list"
+        />
+      </FileCollection.MenuHost>
     );
 
     act(() => {
@@ -277,9 +299,11 @@ describe('FileCollection.MenuHost on Android', () => {
     });
     const staleOnClosed = findMenuContent().props.onClosed as () => void;
     act(() => {
-      renderer!.root
-        .find((node) => node.type === View && node.props.testID === 'collection-list')
-        .props.onScrollBeginDrag({});
+      const list = renderer!.root.find(
+        (node) => node.type === View && node.props.testID === 'collection-list',
+      );
+      list.props.onScrollBeginDrag({});
+      list.props.onScrollEndDrag({});
     });
     expect(findMenuContent().props.isOpen).toBe(false);
 
@@ -312,5 +336,65 @@ describe('FileCollection.MenuHost on Android', () => {
       );
     });
     expect(renderer!.root.findAllByProps({ testID: 'hosted-menu-content' })).toHaveLength(0);
+
+    // CollectionList owns ScrollInteractionBoundary: momentum scroll fails pending long press
+    // and blocks activation until momentum ends and a fresh touch starts.
+    const listView = renderer!.root.find(
+      (node) => node.type === View && node.props.testID === 'collection-list',
+    );
+    const gestureA = findRowGesture(0);
+    const touchEvent = {
+      allTouches: [],
+      changedTouches: [],
+      eventType: 1,
+      handlerTag: gestureA.handlerTag,
+      numberOfTouches: 1,
+      pointerType: 0,
+      state: 2,
+    } as unknown as GestureTouchEvent;
+    mockFailGesture.mockClear();
+    act(() => {
+      listView.props.onMomentumScrollBegin({});
+      gestureA.config.onTouchesDown?.(touchEvent);
+      listView.props.onTouchStart({});
+      listView.props.onMomentumScrollEnd({});
+      gestureA.config.onActivate?.(longPressEvent(120, 260));
+    });
+    expect(mockFailGesture).toHaveBeenCalledTimes(1);
+    expect(mockFailGesture).toHaveBeenCalledWith(gestureA.handlerTag);
+    expect(renderer!.root.findAllByProps({ testID: 'hosted-menu-content' })).toHaveLength(0);
+
+    // Fresh touch after momentum ends rearms long press cleanly.
+    itemsByKey = {
+      'file:a': [{ disabled: false, id: 'rename', label: 'Rename', onPress: onRenameA }],
+    };
+    act(() => {
+      renderer!.update(
+        renderTree(
+          'scope-1',
+          jest.fn((key: string) => itemsByKey[key] ?? []),
+        ),
+      );
+    });
+    act(() => {
+      listView.props.onTouchStart({});
+      findRowGesture(0).config.onActivate?.(longPressEvent(120, 260));
+    });
+    expect(findMenuContent().props.isOpen).toBe(true);
+
+    // Entering multi-select (hasMenu: false) passes explicit [] to clear native Android TalkBack actions.
+    act(() => {
+      renderer!.update(
+        renderTree(
+          'scope-2',
+          jest.fn((key: string) => itemsByKey[key] ?? []),
+          false,
+        ),
+      );
+    });
+    const rowAEditing = renderer!.root.find(
+      (node) => node.props.testID === 'row-a' && Array.isArray(node.props.accessibilityActions),
+    );
+    expect(rowAEditing.props.accessibilityActions).toEqual([]);
   });
 });
