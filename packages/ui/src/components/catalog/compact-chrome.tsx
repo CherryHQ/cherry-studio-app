@@ -1,13 +1,11 @@
 import TriangleAlertIcon from '@cherrystudio/app-icons/icons/triangle-alert';
-import { type ReactNode, useState } from 'react';
+import type { ReactNode } from 'react';
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { ContentStack, Inline } from '../../layout/content-stack';
 import { PageContainer } from '../../layout/page-container';
 import { fadeFastEnter } from '../../motion/presets';
-import { Button } from '../button';
-import { DisclosureContent } from '../disclosure/disclosure-content';
 import { LockedGroupSlice } from '../locked/locked-group';
 import { Sortable } from '../sortable';
 import { Typography } from '../typography';
@@ -96,57 +94,41 @@ export function GroupLabel({
 
 export function Warning({
   action,
-  children,
-  disabled,
-  expandLabel,
-  collapseLabel,
+  description,
   message,
   testID,
-  toggleTestID,
-}: Children & {
-  action: ReactNode;
-  disabled?: boolean;
-  expandLabel: string;
-  collapseLabel: string;
+}: {
+  action?: ReactNode;
+  description?: string;
   message: string;
   testID?: string;
-  toggleTestID?: string;
 }) {
-  const [isExpanded, setIsExpanded] = useState(false);
   return (
     <View
+      accessibilityRole="alert"
       className="mx-4 mb-2 rounded-2xl border border-warning-border bg-warning-subtle px-3.5 py-2.5"
       testID={testID}
     >
       <Inline gap="compact">
-        <Glyph icon={TriangleAlertIcon} tone="warningContrast" fixed />
-        <Typography.Compact
-          emphasis="medium"
-          fit="remaining"
-          tone="warningContrast"
-          numberOfLines={1}
-        >
-          {message}
-        </Typography.Compact>
-        <Button
-          disabled={disabled}
-          onPress={() => setIsExpanded((current) => !current)}
-          size="xs"
-          testID={toggleTestID}
-          variant="ghost"
-        >
-          {isExpanded ? collapseLabel : expandLabel}
-        </Button>
+        <Inline align={description ? 'start' : 'center'} gap="compact" size="remaining">
+          <Glyph
+            accessible={false}
+            className={description ? 'mt-0.5' : undefined}
+            fixed
+            icon={TriangleAlertIcon}
+            tone="warningContrast"
+          />
+          <ContentStack gap="detail" size="remaining">
+            <Typography.Compact emphasis="medium" numberOfLines={2} tone="warningContrast">
+              {message}
+            </Typography.Compact>
+            {description ? (
+              <Typography.Caption tone="warningContrast">{description}</Typography.Caption>
+            ) : null}
+          </ContentStack>
+        </Inline>
+        {action ? <ContentStack size="fixed">{action}</ContentStack> : null}
       </Inline>
-
-      <DisclosureContent animateOnMount={false}>
-        {isExpanded ? (
-          <View className="mt-2 gap-2">
-            <View className="-mx-3.5">{children}</View>
-            {action}
-          </View>
-        ) : null}
-      </DisclosureContent>
     </View>
   );
 }

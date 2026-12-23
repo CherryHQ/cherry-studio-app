@@ -23,22 +23,12 @@ export const SelectionAndReview: StoryObj<typeof meta> = {
         />
         <CompactList.Warning
           message="One removed item"
-          expandLabel="Review"
-          collapseLabel="Hide"
           action={
-            <Button variant="destructive" disabled>
+            <Button size="xs" variant="ghost">
               Remove
             </Button>
           }
-        >
-          <CompactList.Row
-            accessibilityLabel="Archived, vendor/archived-model-20250514"
-            avatar={<IdentityAvatar initial="A" accessibilityLabel="Archived" size={24} />}
-            identifier="vendor/archived-model-20250514"
-            label="Archived"
-            struck
-          />
-        </CompactList.Warning>
+        />
       </ContentStack>
     );
   },
