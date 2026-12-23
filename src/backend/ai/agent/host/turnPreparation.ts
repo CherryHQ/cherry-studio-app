@@ -76,13 +76,16 @@ import {
 } from '../tools/skill';
 import {
   createLoadWorkflowTool,
+  getOpenUIWorkflow,
   getPluginWorkflows,
   requireLoadedWorkflows,
   restoreLoadedWorkflows,
+  type PluginWorkflow,
 } from '../tools/workflowTool';
 import type { AgentDefinition, AgentDefinitionSource } from './agentDefinitions';
 import type { CloudAutoPolicyPort } from './agentHostTypes';
 import type { AgentImageGenerationPlan, AgentImageGenerationPort } from './agentImageGeneration';
+import { isSkillCatalogTruncated } from './agentSystemPrompt';
 import {
   canSuggestBuiltInSkill,
   matchesBuiltInSkillInput,
@@ -147,7 +150,7 @@ export type TurnPreparationDependencies = {
         'loadDispatchedDesktopSessions' | 'getMessage' | 'getSessionAutoModelChoice'
       >
     > & {
-      subagents?: Pick<SubagentStore, 'parentId'>;
+      subagents?: Pick<SubagentStore, 'parentId'> & Partial<Pick<SubagentStore, 'list'>>;
     };
   inheritedTask?(id: string):
     | {
@@ -190,6 +193,8 @@ export type TurnPlan = {
   inheritedFileEntryIds?: readonly string[];
   sharedFiles?: readonly ManagedFileFact[];
   subagents?: boolean;
+  /** True when the Session already has delegated subagent history. */
+  hasSubagentHistory?: boolean;
   imageGeneration?: AgentImageGenerationPlan;
   resources: TurnResourceLedger;
   runtimeContextCheckpoint: RuntimeContextCheckpoint | null;
@@ -1145,6 +1150,13 @@ export async function prepareResolvedTurn(
       const language = dependencies.appLanguage?.() ?? 'en-US';
       skillTools = createSkillTools(skills.scope, {
         budget,
+        exposure: {
+          hasDiscoverableSkills:
+            skills.scope.entries.some((entry) => entry.invocation.modelInvocable) ||
+            offers.length > 0,
+          catalogTruncated: isSkillCatalogTruncated(skills.scope.entries),
+          hasActiveSkills: loaded.length > 0,
+        },
         explicitSkillIds: [
           ...skills.selected.map(({ entry }) => entry.id),
           ...receipts
@@ -1221,9 +1233,12 @@ export async function prepareResolvedTurn(
     agent.toolApprovalMode,
     scope,
   );
+  const workflows: PluginWorkflow[] = [
+    ...(policy.canUseStandardTools && !scope.delegated ? [getOpenUIWorkflow()] : []),
+    ...getPluginWorkflows(pluginGuides),
+  ];
   let workflowInstructions: TurnPlan['workflowInstructions'] = [];
-  if (pluginGuides.length > 0) {
-    const workflows = getPluginWorkflows(pluginGuides);
+  if (workflows.length > 0) {
     tools = [...requireLoadedWorkflows(tools, workflows), createLoadWorkflowTool(workflows)];
     const [inheritedLoads, ownLoads] = await Promise.all([
       forkOrigin
@@ -1244,6 +1259,10 @@ export async function prepareResolvedTurn(
       ...new Set([...inheritedLoads, ...inheritedWorkflowIds, ...ownLoads]),
     ]);
   }
+  const hasSubagentHistory =
+    policy.canUseSubagents && dependencies.store.subagents?.list
+      ? (await raceAbort(dependencies.store.subagents.list(parsed.sessionId), signal)).length > 0
+      : false;
   // Prime explicitly requested deferred tools after every policy filter so priming never widens access.
   if (scope.primedTools?.length) {
     const primed = new Set(scope.primedTools);
@@ -1316,6 +1335,7 @@ export async function prepareResolvedTurn(
     ...(inheritedForkFiles.length ? { inheritedFileEntryIds: inheritedForkFiles } : {}),
     ...(sharedFiles.length ? { sharedFiles } : {}),
     ...(policy.canUseSubagents ? { subagents: true } : {}),
+    ...(hasSubagentHistory ? { hasSubagentHistory: true } : {}),
     resources,
     runtimeContextCheckpoint,
     ...(contextTokensStale ? { contextTokensStale: true } : {}),

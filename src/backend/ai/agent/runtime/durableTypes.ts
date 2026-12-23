@@ -36,6 +36,14 @@ import type {
 export const DURABLE_IMAGE_TOOL_NAME = 'cherry_generate_image';
 /** Built-in user-question capability whose pause/resume lifecycle Pi can persist durably. */
 export const DURABLE_QUESTION_TOOL_NAME = 'ask_user_question';
+/** Meta-tools for delegating and coordinating subagents. */
+export const DURABLE_SUBAGENT_TOOL_NAMES = [
+  'subagent',
+  'list_subagents',
+  'message_subagent',
+  'stop_subagent',
+  'retry_subagent',
+] as const;
 
 /** Durable lane payload or configuration failed schema validation and must be isolated. */
 export class RuntimeCorruptLaneError extends Error {
@@ -286,6 +294,8 @@ export type RuntimeConversationConfiguration = {
   options: RuntimeOptions;
   /** Only standard, single-answer turns may delegate tasks. */
   subagents?: boolean;
+  /** Expose subagent meta-tools eagerly (for example when the Session already has subagent history). */
+  subagentsEager?: boolean;
   /** The current offered schema/catalog; execution resolves the owning durable run through ports. */
   tools: readonly RuntimeTool[];
   mcpNamespaces?: readonly RuntimeMcpNamespace[];

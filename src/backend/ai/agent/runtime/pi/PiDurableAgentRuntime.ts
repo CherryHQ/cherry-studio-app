@@ -28,6 +28,10 @@ import {
 import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode';
 import { createFitImagesExtension } from '@earendil-works/pi-durable/images/fit';
 import { SqliteStorage } from '@earendil-works/pi-durable/storage/sqlite';
+import {
+  createToolSearchTool,
+  TOOL_SEARCH_TOOL_NAME,
+} from '@earendil-works/pi-durable/tool-search';
 import { v7 as uuid } from 'uuid';
 import { ZodError } from 'zod';
 
@@ -724,6 +728,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       initialInstructions: stored.initialInstructions,
       options: { ...stored.options },
       ...(stored.subagents ? { subagents: true } : {}),
+      ...(stored.subagentsEager ? { subagentsEager: true } : {}),
       tools: stored.tools.map((tool) => this.toolTemplate(tool)),
       ...(stored.mcpNamespaces
         ? { mcpNamespaces: stored.mcpNamespaces.map((namespace) => ({ ...namespace })) }
@@ -1499,80 +1504,89 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     this.replaceMcpExtensions(key, mcpExtensions);
     if (configuration.subagents && this.requirePorts().subagent) {
       capabilityTools.push(
-        ...createPiSubagentTools(async (command, api, context) => {
-          const signal = requireSignal(context);
-          const identity = await this.taskIdentity(lane, api, context);
-          const ports = this.requirePorts();
-          await ports.assertExecutionAllowed(identity, signal);
-          // A replay can land on either side of the Cherry message reservation.
-          // The memo belongs to this Pi task, even if a provider reuses a tool call ID,
-          // and freezes fork-time parent instructions and file grants at delegation time.
-          const inherited =
-            command.action === 'start' && command.fork
-              ? await (async () => {
-                  const [instructionsDoc, resourceDoc] = await Promise.all([
-                    api.snapshot(ToolInstructions, api.conversationId, context),
-                    api.snapshot(ResourceScope, api.conversationId, context),
-                  ]);
-                  const sections = instructionsDoc?.sections ?? [];
-                  const inheritedSkillIds = sections.flatMap(({ key }) =>
-                    key.startsWith('skill:') ? [key.slice('skill:'.length)] : [],
-                  );
-                  const inheritedWorkflowIds = sections.flatMap(({ key }) =>
-                    key.startsWith('workflow:') ? [key.slice('workflow:'.length)] : [],
-                  );
-                  const inheritedFileEntryIds = resourceDoc?.fileEntryIds ?? [];
-                  return {
-                    ...(inheritedFileEntryIds.length ? { inheritedFileEntryIds } : {}),
-                    ...(inheritedSkillIds.length ? { inheritedSkillIds } : {}),
-                    ...(inheritedWorkflowIds.length ? { inheritedWorkflowIds } : {}),
-                  };
-                })()
-              : undefined;
-          const ids = await api.memo(
-            'cherry.subagent',
-            {
-              sessionId: 'id' in command ? command.id : uuid(),
-              userId: uuid(),
-              answerId: uuid(),
-              ...inherited,
-            },
-            context,
-          );
-          const result = await ports.subagent!(
-            identity,
-            { ...ids, taskId: api.taskId, callId: api.callId },
-            command,
-            signal,
-          );
-          const artifacts =
-            !Array.isArray(result) &&
-            command.action !== 'stop' &&
-            result.runs.at(-1)?.state === 'completed'
-              ? result.files.flatMap((file) =>
-                  file.filename
-                    ? [
-                        {
-                          ref: { kind: 'managed-file' as const, fileEntryId: file.fileEntryId },
-                          name: file.filename,
-                          mediaType: file.mediaType,
-                          kind: 'created' as const,
-                        },
-                      ]
-                    : [],
-                )
-              : [];
-          if (artifacts.length) {
-            await ports.admitArtifacts(identity, artifacts, signal);
-            await this.requireRuntime().grantFiles(
-              key,
-              artifacts.map((item) => item.ref.fileEntryId),
+        ...createPiSubagentTools(
+          async (command, api, context) => {
+            const signal = requireSignal(context);
+            const identity = await this.taskIdentity(lane, api, context);
+            const ports = this.requirePorts();
+            await ports.assertExecutionAllowed(identity, signal);
+            // A replay can land on either side of the Cherry message reservation.
+            // The memo belongs to this Pi task, even if a provider reuses a tool call ID,
+            // and freezes fork-time parent instructions and file grants at delegation time.
+            const inherited =
+              command.action === 'start' && command.fork
+                ? await (async () => {
+                    const [instructionsDoc, resourceDoc] = await Promise.all([
+                      api.snapshot(ToolInstructions, api.conversationId, context),
+                      api.snapshot(ResourceScope, api.conversationId, context),
+                    ]);
+                    const sections = instructionsDoc?.sections ?? [];
+                    const inheritedSkillIds = sections.flatMap(({ key }) =>
+                      key.startsWith('skill:') ? [key.slice('skill:'.length)] : [],
+                    );
+                    const inheritedWorkflowIds = sections.flatMap(({ key }) =>
+                      key.startsWith('workflow:') ? [key.slice('workflow:'.length)] : [],
+                    );
+                    const inheritedFileEntryIds = resourceDoc?.fileEntryIds ?? [];
+                    return {
+                      ...(inheritedFileEntryIds.length ? { inheritedFileEntryIds } : {}),
+                      ...(inheritedSkillIds.length ? { inheritedSkillIds } : {}),
+                      ...(inheritedWorkflowIds.length ? { inheritedWorkflowIds } : {}),
+                    };
+                  })()
+                : undefined;
+            const ids = await api.memo(
+              'cherry.subagent',
+              {
+                sessionId: 'id' in command ? command.id : uuid(),
+                userId: uuid(),
+                answerId: uuid(),
+                ...inherited,
+              },
               context,
             );
-          }
-          return { result, artifacts };
-        }),
+            const result = await ports.subagent!(
+              identity,
+              { ...ids, taskId: api.taskId, callId: api.callId },
+              command,
+              signal,
+            );
+            const artifacts =
+              !Array.isArray(result) &&
+              command.action !== 'stop' &&
+              result.runs.at(-1)?.state === 'completed'
+                ? result.files.flatMap((file) =>
+                    file.filename
+                      ? [
+                          {
+                            ref: { kind: 'managed-file' as const, fileEntryId: file.fileEntryId },
+                            name: file.filename,
+                            mediaType: file.mediaType,
+                            kind: 'created' as const,
+                          },
+                        ]
+                      : [],
+                  )
+                : [];
+            if (artifacts.length) {
+              await ports.admitArtifacts(identity, artifacts, signal);
+              await this.requireRuntime().grantFiles(
+                key,
+                artifacts.map((item) => item.ref.fileEntryId),
+                context,
+              );
+            }
+            return { result, artifacts };
+          },
+          { eager: Boolean(configuration.subagentsEager) },
+        ),
       );
+    }
+    if (
+      capabilityTools.some((tool) => tool.deferred) &&
+      !capabilityTools.some((tool) => tool.name === TOOL_SEARCH_TOOL_NAME)
+    ) {
+      capabilityTools.push(createToolSearchTool());
     }
     const isRawPrompt = configuration.promptMode === 'raw';
     const modelId = configuration.model.modelId.trim();
@@ -1817,7 +1831,9 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       version: 2,
       tools: input.tools.map(piToolBlueprint),
       ...(webRoutes ? { webRoutes } : {}),
-      ...(input.subagents && (input.kind === 'image' || nativeOnly) ? { subagents: false } : {}),
+      ...(input.subagents && (input.kind === 'image' || nativeOnly)
+        ? { subagents: false, subagentsEager: false }
+        : {}),
     });
   }
 

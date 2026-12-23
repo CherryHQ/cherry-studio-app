@@ -74,6 +74,17 @@ import { WorkspaceFileAccess } from './workspaceFileAccess';
 
 const logger = loggerService.withContext('BuiltInToolSource');
 
+/**
+ * Core file tools load eagerly when the turn already has a workspace or managed-file context,
+ * and stay deferred on plain-chat turns so pure conversations avoid carrying file schemas.
+ */
+const RESOURCE_GATED_FILE_TOOL_IDS = new Set<string>([
+  'read_file',
+  'write_file',
+  'edit_file',
+  'search_file_content',
+]);
+
 export type DeviceAccess = Readonly<PermissionStatuses>;
 
 type WebSearchAvailability = Readonly<Record<WebSearchCapability, boolean>>;
@@ -224,11 +235,20 @@ export function createSystemCapabilitySource(
         delegated: Boolean(delegated),
         dispatchedDesktopSessions: dispatchedDesktopSessions ?? [],
       });
-      return BUILT_IN_TOOL_DESCRIPTORS.flatMap((descriptor) =>
-        delegated && descriptor.delegatable === false
-          ? []
-          : bindBuiltInTool(descriptor, catalog.get(descriptor.capabilityId), scope, resources),
-      );
+      const hasFileContext = Boolean(workspaceFolderId) || resources.fileEntryIds.size > 0;
+      return BUILT_IN_TOOL_DESCRIPTORS.flatMap((descriptor) => {
+        if (delegated && descriptor.delegatable === false) return [];
+        const bound = bindBuiltInTool(
+          descriptor,
+          catalog.get(descriptor.capabilityId),
+          scope,
+          resources,
+        );
+        if (!hasFileContext && RESOURCE_GATED_FILE_TOOL_IDS.has(descriptor.capabilityId)) {
+          return bound.map((item) => ({ ...item, deferred: true }));
+        }
+        return bound;
+      });
     },
   };
 }

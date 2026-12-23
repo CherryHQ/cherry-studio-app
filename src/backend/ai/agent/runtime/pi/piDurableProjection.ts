@@ -97,6 +97,7 @@ export const PiConfigurationSchema = z
       .default([]),
     options: RuntimeOptionsSchema,
     subagents: z.boolean().optional(),
+    subagentsEager: z.boolean().optional(),
     tools: z.array(PiToolBlueprintSchema),
     mcpNamespaces: z
       .array(

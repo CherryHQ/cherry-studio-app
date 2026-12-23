@@ -170,6 +170,7 @@ export function createMiniAppPackTool(
     ref: { source: 'builtin', capabilityId: MINI_APP_PACK_TOOL_NAME },
     providerName: MINI_APP_PACK_TOOL_NAME,
     displayName: 'Pack MiniApp',
+    deferred: true,
     description:
       'Validate and package a Cherry Studio MiniApp (manifest.json, index.html, static icon.svg with xmlns="http://www.w3.org/2000/svg" and viewBox="0 0 64 64", and optional relative CSS/JS assets) into a standard installable .miniapp archive. Each file accepts either inline content or an authorized file_entry_id from write_file (preferred for large multi-file apps). Automatically overwrites the previous archive for the same app so only the latest version is kept.',
     inputSchema: toRuntimeInputSchema(miniAppPackInputSchema),

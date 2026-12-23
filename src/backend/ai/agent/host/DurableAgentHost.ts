@@ -78,6 +78,7 @@ import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
 
 import type { ManagedFileResolver } from '../resources/managedFileResolver';
 import {
+  DURABLE_SUBAGENT_TOOL_NAMES,
   LANES_PER_SESSION,
   RuntimeCompactionError,
   RuntimeCorruptLaneError,
@@ -2402,6 +2403,9 @@ export class DurableAgentHost implements AgentProtocol {
 
   private configuration(plan: TurnPlan): RuntimeConversationSeed['configuration'] {
     const kind = plan.imageGeneration ? 'image' : 'language';
+    const subagentsEnabled = Boolean(
+      plan.subagents && this.subagents && this.ports.subagentsEnabled?.(),
+    );
     return {
       kind,
       ...(plan.agent.mode === 'pure' ? { promptMode: 'raw' as const } : {}),
@@ -2411,8 +2415,8 @@ export class DurableAgentHost implements AgentProtocol {
         ? [createImageRequestTool(plan.imageGeneration, plan.usageAttribution.resolve)]
         : plan.tools,
       mcpNamespaces: plan.mcpNamespaces,
-      ...(plan.subagents && this.subagents && this.ports.subagentsEnabled?.()
-        ? { subagents: true }
+      ...(subagentsEnabled
+        ? { subagents: true, ...(plan.hasSubagentHistory ? { subagentsEager: true } : {}) }
         : {}),
       ...(plan.webTools && !plan.imageGeneration ? { webTools: plan.webTools } : {}),
       initialInstructions:
@@ -2431,6 +2435,9 @@ export class DurableAgentHost implements AgentProtocol {
         pluginGuides: plan.pluginGuides,
         skills: plan.skills,
         toolDiscoveryWarnings: plan.toolDiscoveryWarnings,
+        ...(subagentsEnabled && !plan.hasSubagentHistory
+          ? { deferredMetaTools: DURABLE_SUBAGENT_TOOL_NAMES }
+          : {}),
       }),
     };
   }

@@ -66,6 +66,7 @@ describe('mini_app_pack tool', () => {
     }));
 
     const tool = createMiniAppPackTool({ createFileEntry } as never, null);
+    expect(tool.deferred).toBe(true);
     const result = await tool.execute({
       toolCallId: 'call-1',
       turnId: 'turn-1',
@@ -259,6 +260,7 @@ describe('mini_app_pack tool', () => {
       updatedAt: 1,
     }));
     const tool = createMiniAppPackTool({ createFileEntry } as never, null);
+    expect(tool.deferred).toBe(true);
     const result = await tool.execute({
       toolCallId: 'call-4',
       turnId: 'turn-3',

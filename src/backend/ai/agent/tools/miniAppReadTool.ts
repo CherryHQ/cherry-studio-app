@@ -56,7 +56,7 @@ export function createMiniAppReadTool(
     ref: { source: 'builtin', capabilityId: MINI_APP_READ_TOOL_NAME },
     providerName: MINI_APP_READ_TOOL_NAME,
     displayName: 'Read MiniApp',
-    deferred: false,
+    deferred: true,
     approval: 'auto',
     description:
       'List installed Cherry Studio MiniApps or read the source files and storage key names of a specific installed MiniApp so you can update it via mini_app_pack while keeping the same manifest.id.',

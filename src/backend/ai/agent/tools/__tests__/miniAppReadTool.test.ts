@@ -43,6 +43,7 @@ describe('createMiniAppReadTool', () => {
     };
 
     const tool = createMiniAppReadTool(store);
+    expect(tool.deferred).toBe(true);
     const result = await tool.execute({
       toolCallId: 'c1',
       turnId: 't1',
@@ -77,6 +78,7 @@ describe('createMiniAppReadTool', () => {
     };
 
     const tool = createMiniAppReadTool(store);
+    expect(tool.deferred).toBe(true);
     const result = await tool.execute({
       toolCallId: 'c2',
       turnId: 't1',

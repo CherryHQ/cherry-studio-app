@@ -18,7 +18,6 @@ function isEnabledBuiltInTool(tool: RuntimeTool): tool is BuiltInRuntimeTool {
 
 type BuiltInSkillOfferRule = {
   readonly suggestOn: (tool: BuiltInRuntimeTool) => boolean;
-  readonly advertiseOn?: (tool: BuiltInRuntimeTool) => boolean;
   readonly matchesInput?: (parts: readonly AgentInputPart[]) => boolean;
   readonly purpose: string;
 };
@@ -48,8 +47,8 @@ const BUILT_IN_SKILL_OFFERS = {
       'an explicitly requested standalone HTML file. Skip chat cards, code examples and explanations, or HTML used only as input.',
   },
   'cherry-miniapp': {
-    suggestOn: (tool) => tool.ref.capabilityId === MINI_APP_PACK_TOOL_NAME,
-    advertiseOn: (tool) => tool.ref.capabilityId === WRITE_FILE_TOOL_NAME,
+    suggestOn: (tool) =>
+      Boolean(tool.deferred && tool.ref.capabilityId === MINI_APP_PACK_TOOL_NAME),
     purpose:
       'an installable Cherry Studio MiniApp (.miniapp) package after the user explicitly asks for or chooses a MiniApp.',
   },
@@ -76,9 +75,9 @@ export function withBuiltInSkillOffer(
     ? ' Check list_installed_skills with include_descriptions first. Respect manual, disabled and unbound choices.'
     : '';
   const guidance = `Consider the optional ${BUILT_IN_SKILLS[offer.name].title} Skill only when creating or substantially redesigning ${rule.purpose} Prefer matching personal Skills.${personal} Only if none fits, load_skill with skill_id "${offer.id}" can offer it once. Do not ask separately. Skip reads, small edits and declined offers.`;
-  return tools.map((tool) => {
-    if (!isEnabledBuiltInTool(tool)) return tool;
-    const canAdvertise = rule.suggestOn(tool) || (rule.advertiseOn?.(tool) ?? false);
-    return canAdvertise ? { ...tool, description: `${tool.description} ${guidance}` } : tool;
-  });
+  return tools.map((tool) =>
+    isEnabledBuiltInTool(tool) && rule.suggestOn(tool)
+      ? { ...tool, description: `${tool.description} ${guidance}` }
+      : tool,
+  );
 }
