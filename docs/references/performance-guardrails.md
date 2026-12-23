@@ -45,9 +45,11 @@ relayouts, or redundant GPU shader re-evaluations.
 
 ## 2. Page & Component Keep-Alive Contract
 
-- **Visited root tabs stay mounted**: `MainTabsNavigator` must keep
-  `detachInactiveScreens={false}` alongside lazy mounting so switching between visited tabs never
-  detaches/re-attaches native Fragments or re-uploads textures.
+- **Visited root tabs preserve JS state and detach native Android Fragments**: `MainTabsNavigator`
+  must set `detachInactiveScreens={Platform.OS === 'android'}` alongside lazy mounting so Android
+  detaches inactive tab Fragments from `ViewRootImpl` instead of keeping them attached as
+  `View.INVISIBLE` (which inflates `dispatchWindowInsetsAnimationProgress` and focus scans), while
+  Expo Router keeps visited React trees and state alive.
 - **Overlay sidebar warms up once and stays mounted**: `Sidebar` uses `DeferredOverlaySidebar` to
   mount after startup cover dismissal and keeps the tree alive across open/close transitions.
 - **No clipping teardown on overlay drawer**: The `react-native-drawer-layout` patch must keep

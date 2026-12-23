@@ -1,10 +1,12 @@
 import { LegendList, type LegendListProps, type LegendListRef } from '@legendapp/list/react-native';
-import { type Ref, useMemo } from 'react';
+import { type Ref, use, useCallback, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useResolveClassNames } from 'uniwind';
 
 import { CONTENT_WIDTH_CLASSES } from '../../layout/content-width';
 import { layoutSpacing } from '../../layout/spacing';
+import { ScrollInteractionBoundary } from '../scroll-interaction/scroll-interaction-boundary';
+import { FileCollectionMenuContext } from './file-collection-menu-context';
 
 export type FileListProps<T> = Pick<
   LegendListProps<T>,
@@ -14,6 +16,7 @@ export type FileListProps<T> = Pick<
   | 'ListEmptyComponent'
   | 'ListFooterComponent'
   | 'onEndReached'
+  | 'onScrollBeginDrag'
   | 'testID'
 > & {
   data: readonly T[];
@@ -50,8 +53,10 @@ function Separator() {
 
 export function CollectionList<T>({
   bottomInset,
+  onScrollBeginDrag,
   ...props
 }: FileListProps<T> & { bottomInset: number }) {
+  const menuHost = use(FileCollectionMenuContext);
   const listStyle = useResolveClassNames(`${CONTENT_WIDTH_CLASSES.wide} flex-1 self-center`);
   const contentContainerStyle = useMemo(
     () => ({
@@ -60,22 +65,34 @@ export function CollectionList<T>({
     }),
     [bottomInset],
   );
+  const handleScrollBeginDrag = useCallback<NonNullable<FileListProps<T>['onScrollBeginDrag']>>(
+    (event) => {
+      menuHost?.close();
+      onScrollBeginDrag?.(event);
+    },
+    [menuHost, onScrollBeginDrag],
+  );
   return (
-    <LegendList
-      {...props}
-      alwaysBounceVertical={false}
-      contentContainerStyle={contentContainerStyle}
-      contentInsetAdjustmentBehavior="never"
-      estimatedItemSize={rowEstimates.attachments}
-      ItemSeparatorComponent={Separator}
-      keyboardDismissMode="on-drag"
-      keyboardShouldPersistTaps="handled"
-      maintainVisibleContentPosition={false}
-      onEndReachedThreshold={0.7}
-      recycleItems
-      showsVerticalScrollIndicator={false}
-      style={listStyle}
-    />
+    <ScrollInteractionBoundary onScrollBeginDrag={handleScrollBeginDrag}>
+      {(scrollHandlers) => (
+        <LegendList
+          {...props}
+          {...scrollHandlers}
+          alwaysBounceVertical={false}
+          contentContainerStyle={contentContainerStyle}
+          contentInsetAdjustmentBehavior="never"
+          estimatedItemSize={rowEstimates.attachments}
+          ItemSeparatorComponent={Separator}
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
+          maintainVisibleContentPosition={false}
+          onEndReachedThreshold={0.7}
+          recycleItems
+          showsVerticalScrollIndicator={false}
+          style={listStyle}
+        />
+      )}
+    </ScrollInteractionBoundary>
   );
 }
 
