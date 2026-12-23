@@ -179,16 +179,34 @@ describe('ChatMessage', () => {
   });
 
   test('fades in the toolbar and disclaimer when this streaming message settles', () => {
-    act(() => {
-      renderer = create(renderMessage(createMessage('pending'), true, true));
+    const frames: FrameRequestCallback[] = [];
+    const rafSpy = jest.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((cb) => {
+      frames.push(cb);
+      return frames.length;
     });
-    expect(mockEntrance).not.toHaveBeenCalled();
+    const cancelRafSpy = jest
+      .spyOn(globalThis, 'cancelAnimationFrame')
+      .mockImplementation(() => {});
+    try {
+      act(() => {
+        renderer = create(renderMessage(createMessage('pending'), true, true));
+      });
+      expect(mockEntrance).not.toHaveBeenCalled();
 
-    act(() => renderer!.update(renderMessage(createMessage('success'), true, true)));
-    expect(mockEntrance.mock.calls).toEqual([[expect.any(FadeIn)], [expect.any(FadeIn)]]);
+      act(() => renderer!.update(renderMessage(createMessage('success'), true, true)));
+      // Disclaimer mounts on frame 0; toolbar/usage defer by one frame and enter with FadeIn.
+      expect(mockEntrance.mock.calls).toEqual([[expect.any(FadeIn)]]);
+      expect(frames).toHaveLength(1);
 
-    act(() => renderer!.update(renderMessage(createMessage('success'), true, true)));
-    expect(mockEntrance).toHaveBeenCalledTimes(2);
+      act(() => frames.shift()!(16));
+      expect(mockEntrance.mock.calls).toEqual([[expect.any(FadeIn)], [expect.any(FadeIn)]]);
+
+      act(() => renderer!.update(renderMessage(createMessage('success'), true, true)));
+      expect(mockEntrance).toHaveBeenCalledTimes(2);
+    } finally {
+      rafSpy.mockRestore();
+      cancelRafSpy.mockRestore();
+    }
   });
 
   test('mounts already settled history with no entrance', () => {
@@ -199,14 +217,28 @@ describe('ChatMessage', () => {
   });
 
   test('does not fade in a disclaimer enabled after the message has settled', () => {
-    act(() => {
-      renderer = create(renderMessage(createMessage('pending')));
+    const frames: FrameRequestCallback[] = [];
+    const rafSpy = jest.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((cb) => {
+      frames.push(cb);
+      return frames.length;
     });
-    act(() => renderer!.update(renderMessage(createMessage('success'))));
-    expect(mockEntrance).toHaveBeenCalledWith(expect.any(FadeIn));
+    const cancelRafSpy = jest
+      .spyOn(globalThis, 'cancelAnimationFrame')
+      .mockImplementation(() => {});
+    try {
+      act(() => {
+        renderer = create(renderMessage(createMessage('pending')));
+      });
+      act(() => renderer!.update(renderMessage(createMessage('success'))));
+      act(() => frames.shift()!(16));
+      expect(mockEntrance).toHaveBeenCalledWith(expect.any(FadeIn));
 
-    act(() => renderer!.update(renderMessage(createMessage('success'), true, true)));
-    expect(mockEntrance.mock.calls).toEqual([[expect.any(FadeIn)], [undefined]]);
+      act(() => renderer!.update(renderMessage(createMessage('success'), true, true)));
+      expect(mockEntrance.mock.calls).toEqual([[expect.any(FadeIn)], [undefined]]);
+    } finally {
+      rafSpy.mockRestore();
+      cancelRafSpy.mockRestore();
+    }
   });
 
   test('does not fade a settled message that replaces a pending one in a recycled row', () => {

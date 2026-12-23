@@ -531,9 +531,61 @@ export class AgentSessionChatClient {
     }
   }
 
+  private async cancelFromSnapshot(
+    sessionId: string,
+    snapshot: AgentSessionSnapshot,
+    messageId?: string,
+  ): Promise<void> {
+    const turn = snapshot.activeTurn;
+    if (messageId) {
+      const candidates = [
+        ...(snapshot.streamingMessage ? [snapshot.streamingMessage] : []),
+        ...(snapshot.additionalMessages ?? []),
+      ];
+      const message = candidates.find((candidate) => candidate.id === messageId);
+      if (message) {
+        if (!message.turnId || isTerminalMessage(message)) return;
+        await this.protocol.cancelTurn({ sessionId, turnId: message.turnId, messageId });
+        return;
+      }
+      if (turn?.assistantMessageId !== messageId) return;
+    }
+    if (turn && !TERMINAL_TURN_STATUSES.has(turn.status)) {
+      await this.protocol.cancelTurn({
+        sessionId,
+        turnId: turn.id,
+        ...(messageId ? { messageId } : {}),
+      });
+    }
+  }
+
   /** Stops the active turn, or the named live answer on its own turn. */
   async cancelTurn(sessionId: string, messageId?: string): Promise<void> {
-    const entry = this.sessions.get(sessionId);
+    let entry = this.sessions.get(sessionId);
+    if (!entry && !messageId) return;
+    const needsSnapshotResolution =
+      !entry?.submission &&
+      !entry?.state.activeTurn &&
+      (Boolean(entry?.observationPromise) ||
+        entry?.state.status === 'observing' ||
+        (Boolean(messageId) && !entry?.state.snapshot));
+    if (needsSnapshotResolution) {
+      if (entry?.observationPromise) {
+        await entry.observationPromise;
+      }
+      entry = this.sessions.get(sessionId);
+      if (!entry?.state.snapshot) {
+        // Screen unmounted (session switch), observation paused (backgrounding), or
+        // observe() had not started yet: read one detached snapshot to complete Stop.
+        const observation = await this.protocol.observeSession(sessionId, () => undefined);
+        try {
+          await this.cancelFromSnapshot(sessionId, observation.snapshot, messageId);
+        } finally {
+          observation.unsubscribe();
+        }
+        return;
+      }
+    }
     if (!entry) return;
     const turn = entry.state.activeTurn;
     if (messageId) {

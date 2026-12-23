@@ -174,6 +174,34 @@ internal object LiquidBackdropRegistry {
     }
   }
 
+  fun hasIntersectingConsumers(id: String, dirtyRectInWindow: Rect, scratch: Rect): Boolean {
+    var hit = false
+    forEachConsumer(id) { consumer ->
+      if (
+        !hit &&
+        consumer.getConsumerSampleBoundsInWindow(scratch) &&
+        Rect.intersects(scratch, dirtyRectInWindow)
+      ) {
+        hit = true
+      }
+    }
+    return hit
+  }
+
+  fun hasIntersectingConsumersForHost(
+    id: String,
+    host: LiquidBackdropHostView,
+    dirtyRectInScreen: Rect,
+    scratch: Rect,
+  ): Boolean {
+    if (hasIntersectingConsumers(id, dirtyRectInScreen, scratch)) return true
+    return (
+      hasConsumers(ACTIVE_BACKDROP_ID) &&
+      isActiveHost(host) &&
+      hasIntersectingConsumers(ACTIVE_BACKDROP_ID, dirtyRectInScreen, scratch)
+    )
+  }
+
   /**
    * Notifies only visible consumers whose blur/sampling bounds intersect [dirtyRectInWindow].
    * Returns `true` if at least one visible consumer was affected.
@@ -320,19 +348,28 @@ class LiquidBackdropHostView(
 
   private val visibleRect = Rect()
   private val dirtyRect = Rect()
+  private val pendingSettleRect = Rect()
+  private val settleDirtyRect = Rect()
   private val consumerRect = Rect()
   private val targetLoc = IntArray(2)
   private val bfsQueue = ArrayDeque<View>(16)
+  private var hasPendingSettleRect = false
 
   private val backdropSettleRunnable = Runnable {
     backdropSettlePending = false
+    val hadRect = hasPendingSettleRect
+    if (hadRect) {
+      settleDirtyRect.set(pendingSettleRect)
+      hasPendingSettleRect = false
+    }
     val id = registeredId ?: return@Runnable
-    if (!isAttachedToWindow || !hostEnabled || !isActuallyVisibleOnScreen()) return@Runnable
+    if (!hadRect || !isAttachedToWindow || !hostEnabled || !isActuallyVisibleOnScreen()) return@Runnable
     if (!LiquidBackdropRegistry.hasVisibleConsumersForHost(id, this)) return@Runnable
-    lastBackdropNotifyMs = SystemClock.uptimeMillis()
-    contentDirty = true
-    invalidate()
-    LiquidBackdropRegistry.notifyVisibleConsumersForHost(id, this)
+    if (LiquidBackdropRegistry.notifyIntersectingConsumersForHost(id, this, settleDirtyRect, consumerRect)) {
+      lastBackdropNotifyMs = SystemClock.uptimeMillis()
+      contentDirty = true
+      invalidate()
+    }
   }
 
   internal val isRecordingBackdrop: Boolean
@@ -342,24 +379,24 @@ class LiquidBackdropHostView(
   internal var backdropGeneration: Long = 0L
     private set
 
-  private fun notifyScrollIfIntersecting(id: String, scrollable: View): Boolean {
-    val intersects =
-      if (scrollable.getGlobalVisibleRect(dirtyRect) && !dirtyRect.isEmpty) {
-        scrollable.getLocationOnScreen(targetLoc)
-        val w = scrollable.width
-        val h = scrollable.height
-        if (w > 0 && h > 0) {
-          dirtyRect.set(targetLoc[0], targetLoc[1], targetLoc[0] + w, targetLoc[1] + h)
-        }
-        LiquidBackdropRegistry.notifyIntersectingConsumersForHost(id, this, dirtyRect, consumerRect)
-      } else {
-        false
-      }
-    if (intersects) {
-      contentDirty = true
-      invalidate()
+  private fun computeTargetScreenRect(target: View, out: Rect): Boolean {
+    if (!target.getGlobalVisibleRect(out) || out.isEmpty) return false
+    target.getLocationOnScreen(targetLoc)
+    val w = target.width
+    val h = target.height
+    if (w > 0 && h > 0) {
+      out.set(targetLoc[0], targetLoc[1], targetLoc[0] + w, targetLoc[1] + h)
     }
-    return intersects
+    return true
+  }
+
+  private fun recordPendingSettleRect(rect: Rect) {
+    if (hasPendingSettleRect) {
+      pendingSettleRect.union(rect)
+    } else {
+      pendingSettleRect.set(rect)
+      hasPendingSettleRect = true
+    }
   }
 
   private fun scheduleBackdropSettle() {
@@ -369,6 +406,7 @@ class LiquidBackdropHostView(
   }
 
   private fun cancelBackdropSettle() {
+    hasPendingSettleRect = false
     if (backdropSettlePending) {
       removeCallbacks(backdropSettleRunnable)
       backdropSettlePending = false
@@ -398,12 +436,31 @@ class LiquidBackdropHostView(
     val hasDisplayList =
       Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && contentNode?.hasDisplayList() == true
     if (hasDisplayList && now - lastBackdropNotifyMs < BACKDROP_NOTIFY_THROTTLE_MS) {
-      scheduleBackdropSettle()
+      if (
+        computeTargetScreenRect(scrollable, dirtyRect) &&
+        LiquidBackdropRegistry.hasIntersectingConsumersForHost(id, this, dirtyRect, consumerRect)
+      ) {
+        recordPendingSettleRect(dirtyRect)
+        scheduleBackdropSettle()
+      }
       return@OnScrollChangedListener
     }
-    cancelBackdropSettle()
-    lastBackdropNotifyMs = now
-    notifyScrollIfIntersecting(id, scrollable)
+    val hasScrollRect = computeTargetScreenRect(scrollable, dirtyRect)
+    if (hasPendingSettleRect) {
+      if (hasScrollRect) dirtyRect.union(pendingSettleRect) else dirtyRect.set(pendingSettleRect)
+    } else if (!hasScrollRect) {
+      return@OnScrollChangedListener
+    }
+    val intersects =
+      LiquidBackdropRegistry.notifyIntersectingConsumersForHost(id, this, dirtyRect, consumerRect)
+    if (intersects) {
+      cancelBackdropSettle()
+      lastBackdropNotifyMs = now
+      contentDirty = true
+      invalidate()
+    } else if (hasPendingSettleRect) {
+      cancelBackdropSettle()
+    }
   }
 
   init {
@@ -613,36 +670,37 @@ class LiquidBackdropHostView(
     if (!hostEnabled || !isActuallyVisibleOnScreen()) return
     if (!LiquidBackdropRegistry.hasVisibleConsumersForHost(id, this)) return
 
+    // Only wake GPU blur / glass overlays if the invalidated descendant actually overlaps a
+    // visible consumer's sample area (prevents bottom composer cursor blinks or mid-screen
+    // streaming/shimmer/pending updates from triggering full-header GPU re-blurs or scheduling
+    // self-sustaining settle loops). Convert to screen coords so overlays living in separate
+    // Modal / OverKeyboardView windows compare accurately.
+    if (!computeTargetScreenRect(target, dirtyRect)) return
+
     val hasDisplayList =
       Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && contentNode?.hasDisplayList() == true
     val now = SystemClock.uptimeMillis()
     if (hasDisplayList && now - lastBackdropNotifyMs < BACKDROP_NOTIFY_THROTTLE_MS) {
-      scheduleBackdropSettle()
+      if (LiquidBackdropRegistry.hasIntersectingConsumersForHost(id, this, dirtyRect, consumerRect)) {
+        recordPendingSettleRect(dirtyRect)
+        scheduleBackdropSettle()
+      }
       return
     }
 
-    // Only wake GPU blur / glass overlays if the invalidated descendant actually overlaps a
-    // visible consumer's sample area (prevents bottom composer cursor blinks or bottom streaming
-    // text tokens from triggering full-header GPU re-blurs every frame). Convert to screen coords
-    // so overlays living in separate Modal / OverKeyboardView windows compare accurately.
+    if (hasPendingSettleRect) {
+      dirtyRect.union(pendingSettleRect)
+    }
     val intersects =
-      if (target.getGlobalVisibleRect(dirtyRect) && !dirtyRect.isEmpty) {
-        target.getLocationOnScreen(targetLoc)
-        val w = target.width
-        val h = target.height
-        if (w > 0 && h > 0) {
-          dirtyRect.set(targetLoc[0], targetLoc[1], targetLoc[0] + w, targetLoc[1] + h)
-        }
-        LiquidBackdropRegistry.notifyIntersectingConsumersForHost(id, this, dirtyRect, consumerRect)
-      } else {
-        false
-      }
+      LiquidBackdropRegistry.notifyIntersectingConsumersForHost(id, this, dirtyRect, consumerRect)
 
     if (intersects) {
       cancelBackdropSettle()
       lastBackdropNotifyMs = now
       contentDirty = true
       invalidate()
+    } else if (hasPendingSettleRect) {
+      cancelBackdropSettle()
     }
   }
 

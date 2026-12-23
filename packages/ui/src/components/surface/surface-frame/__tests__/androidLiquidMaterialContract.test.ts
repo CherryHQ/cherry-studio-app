@@ -109,10 +109,34 @@ describe('Android LiquidMaterial GPU performance contract', () => {
     expect(source).toContain('backdropSettleRunnable');
     expect(source).toContain('notifyIntersectingConsumersForHost');
 
+    const settleRunnable = sliceBetween(
+      source,
+      'private val backdropSettleRunnable = Runnable {',
+      'internal val isRecordingBackdrop:',
+    );
+    expect(settleRunnable).toContain('notifyIntersectingConsumersForHost');
+    expect(settleRunnable).not.toContain('notifyVisibleConsumersForHost');
+
+    const cancelSettle = sliceBetween(
+      source,
+      'private fun cancelBackdropSettle()',
+      'private val scrollChangedListener =',
+    );
+    expect(cancelSettle).toContain('hasPendingSettleRect = false');
+
     const scrollListener = sliceBetween(source, 'private val scrollChangedListener =', 'init {');
     expect(scrollListener).toContain('abs(sx - lastScrollX) + abs(sy - lastScrollY) < 2');
     expect(scrollListener).toContain('BACKDROP_NOTIFY_THROTTLE_MS');
+    expect(scrollListener).toContain('hasIntersectingConsumersForHost');
+    expect(scrollListener).toContain('recordPendingSettleRect(dirtyRect)');
     expect(scrollListener).toContain('scheduleBackdropSettle()');
+    expect(scrollListener).toContain('dirtyRect.union(pendingSettleRect)');
+    expect(scrollListener.indexOf('hasIntersectingConsumersForHost')).toBeLessThan(
+      scrollListener.indexOf('scheduleBackdropSettle()'),
+    );
+    expect(scrollListener.indexOf('notifyIntersectingConsumersForHost')).toBeLessThan(
+      scrollListener.indexOf('lastBackdropNotifyMs = now'),
+    );
     expect(scrollListener).not.toContain('notifyVisibleConsumersForHost');
 
     const descendantInvalidated = sliceBetween(
@@ -121,7 +145,13 @@ describe('Android LiquidMaterial GPU performance contract', () => {
       'override fun draw(canvas: Canvas)',
     );
     expect(descendantInvalidated).toContain('BACKDROP_NOTIFY_THROTTLE_MS');
+    expect(descendantInvalidated).toContain('hasIntersectingConsumersForHost');
+    expect(descendantInvalidated).toContain('recordPendingSettleRect(dirtyRect)');
     expect(descendantInvalidated).toContain('scheduleBackdropSettle()');
+    expect(descendantInvalidated).toContain('dirtyRect.union(pendingSettleRect)');
+    expect(descendantInvalidated.indexOf('hasIntersectingConsumersForHost')).toBeLessThan(
+      descendantInvalidated.indexOf('scheduleBackdropSettle()'),
+    );
     expect(descendantInvalidated).toContain('notifyIntersectingConsumersForHost');
     expect(descendantInvalidated).toContain('cancelBackdropSettle()');
 
