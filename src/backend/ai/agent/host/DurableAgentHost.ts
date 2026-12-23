@@ -7,7 +7,10 @@ import type {
   BackgroundReplyLifecycle,
   BackgroundReplyTurn,
 } from '@/backend/services/backgroundReply';
-import { computeNextAutoModelChoice } from '@/backend/services/cloud/autoModelRouter';
+import {
+  computeNextAutoModelChoice,
+  readAutoModelMetadata,
+} from '@/backend/services/cloud/autoModelRouter';
 import type { KeepAliveLease } from '@/backend/services/keepAlive/KeepAliveCoordinator';
 import type { AgentSkillWorkflow } from '@/backend/services/skill';
 import { traceErrorAttributes } from '@/backend/utils/diagnosticTrace';
@@ -3562,7 +3565,7 @@ export class DurableAgentHost implements AgentProtocol {
             assistantMessageId: turn.assistantMessageId,
             parts: userInput(facts.userParts),
             ...submittedSkills(facts.userParts),
-            modelId: facts.inferenceSnapshot.model.uniqueModelId,
+            modelId: (turn.resolvedAutoModel ?? facts.inferenceSnapshot.model).uniqueModelId,
             ...submittedEffort(configuration.options.reasoningEffort),
             ...(facts.inferenceSnapshot.imageGeneration
               ? { imageGeneration: facts.inferenceSnapshot.imageGeneration }
@@ -4187,20 +4190,22 @@ export class DurableAgentHost implements AgentProtocol {
           startedAt: liveTurn.createdAt,
           spans: [],
         };
-        const metadata = DurableTurnMetadataSchema.parse(liveTurn.metadata);
+        const { routing: autoRouting, decision: autoDecision } = readAutoModelMetadata(
+          liveTurn.metadata as Record<string, unknown>,
+        );
         const cloud = this.ports.cloud;
         const autoModelChoice =
           status === 'completed' &&
           liveTurn.resolvedAutoModel &&
-          metadata.autoRouting &&
-          metadata.autoDecision &&
+          autoRouting &&
+          autoDecision &&
           cloud?.getState().autoPolicy?.enabled &&
-          metadata.autoRouting.identityKey === cloud.getAutoIdentityKey?.() &&
-          metadata.autoRouting.epoch === (cloud.getAutoModelEpoch?.() ?? 0)
+          autoRouting.identityKey === cloud.getAutoIdentityKey?.() &&
+          autoRouting.epoch === (cloud.getAutoModelEpoch?.() ?? 0)
             ? computeNextAutoModelChoice(
-                metadata.autoDecision,
+                autoDecision,
                 liveTurn.resolvedAutoModel.modelId,
-                metadata.autoRouting.identityKey,
+                autoRouting.identityKey,
               )
             : undefined;
         await this.store.finalizeAssistantMessage({
@@ -5136,6 +5141,8 @@ export class DurableAgentHost implements AgentProtocol {
     else if (
       !previous ||
       previous.id !== assistant.id ||
+      previous.modelId !== assistant.modelId ||
+      !sameJsonValue(previous.inferenceSnapshot, assistant.inferenceSnapshot) ||
       previous.parts.some((part, index) => assistant.parts[index]?.id !== part.id)
     )
       this.publish(sessionId, {

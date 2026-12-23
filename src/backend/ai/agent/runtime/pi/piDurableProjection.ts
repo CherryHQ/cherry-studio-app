@@ -44,8 +44,11 @@ import { PiCodemodeMcpResultEntry } from './piCodemodeResults';
 import { readPiCompactionFailure } from './piCompaction';
 import { readPiTerminalError } from './piModelError';
 import { applyPiReplyEdits, PI_REPLY_EDIT_KIND } from './piReplyEditing';
+import { piDurableUsage } from './piStreamEvents';
 import { readPiWebResult } from './PiWebResponse';
 import { PI_WEB_FAILURE_GROUP } from './piWebTools';
+
+export { piDurableUsage } from './piStreamEvents';
 
 /** The JavaScript capability. Code Mode is its only executor and inherits its approval setting. */
 export const PI_SCRIPT_CAPABILITY_NAME = 'run_js';
@@ -257,20 +260,6 @@ export function failedPiToolGroups(entries: readonly EntryRecord[]): string[] {
       }
     }
   return [...groups];
-}
-
-/** Native tokens include cached input in total input; keep the existing analytics convention. */
-export function piDurableUsage(usage: Usage): RuntimeUsage {
-  const inputTokens = usage.input + usage.cacheRead + usage.cacheWrite;
-  return {
-    inputTokens,
-    outputTokens: usage.output,
-    totalTokens: usage.totalTokens || inputTokens + usage.output,
-    noCacheTokens: usage.input,
-    cacheReadTokens: usage.cacheRead,
-    cacheWriteTokens: usage.cacheWrite,
-    ...(usage.reasoning !== undefined ? { reasoningTokens: usage.reasoning } : {}),
-  };
 }
 
 const ContinuationUsageSchema = z.object({

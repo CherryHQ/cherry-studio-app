@@ -13,7 +13,8 @@ import { BUILT_IN_SKILL_NAMES, type BuiltInSkillName } from '@cherrystudio/mobil
 import type { AiUsageAttribution, AiUsageAttributionResolver } from '@/backend/ai/AiService';
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
 import {
-  buildAutoModelTurnPlan,
+  estimateAutoTextTokens,
+  hasEligibleAutoModelCandidate,
   mapReasoningEffortToAutoPreference,
 } from '@/backend/services/cloud/autoModelRouter';
 import type { AgentSkillWorkflow, BuiltInSkillOffer } from '@/backend/services/skill';
@@ -811,6 +812,7 @@ export async function prepareQueuedTurn(
     dependencies,
     agent,
     history,
+    inputParts: parts,
     runtimeContentAttachments,
     tools,
     signal,
@@ -1280,6 +1282,7 @@ export async function prepareResolvedTurn(
     dependencies,
     agent,
     history: storedTurnContext.history,
+    inputParts: parts,
     runtimeContentAttachments,
     tools,
     signal,
@@ -1398,6 +1401,7 @@ async function resolveTurnInferenceAndAutoRouting({
   dependencies,
   agent,
   history,
+  inputParts,
   runtimeContentAttachments,
   tools,
   signal,
@@ -1405,6 +1409,7 @@ async function resolveTurnInferenceAndAutoRouting({
   dependencies: TurnPreparationDependencies;
   agent: AgentDefinition;
   history: readonly AgentMessageView[];
+  inputParts: readonly AgentInputPart[];
   runtimeContentAttachments: RuntimeAttachmentContents;
   tools: readonly RuntimeTool[];
   signal: AbortSignal;
@@ -1454,14 +1459,13 @@ async function resolveTurnInferenceAndAutoRouting({
       ? { maxOutputTokens: agent.options.maxOutputTokens }
       : {}),
   };
-  // Lightweight pre-submit gate protects drafts; Pi routes once from real context.messages.
-  const eligibility = buildAutoModelTurnPlan({
+  // Early-exit pre-submit gate protects drafts using immediate input size; Pi routes once with real history.
+  const eligible = hasEligibleAutoModelCandidate({
     policy: cloudState.autoPolicy,
     cloudState,
-    identityKey,
     requirements: {
       actionKind: 'agent',
-      estimatedInputTokens: 0,
+      estimatedInputTokens: estimateImmediateInputTokens(inputParts, runtimeContentAttachments),
       sendsFiles: autoRouting.sendsFiles,
       reasoningPreference: autoRouting.reasoningPreference,
       ...(autoRouting.maxOutputTokens !== undefined
@@ -1471,7 +1475,7 @@ async function resolveTurnInferenceAndAutoRouting({
       hasTools: tools.length > 0,
     },
   });
-  if (eligibility.attempts.length === 0) {
+  if (!eligible) {
     fail(
       'CAPABILITY_UNSUPPORTED',
       'No Cherry Cloud auto model candidate satisfies the requirements of this turn.',
@@ -1486,6 +1490,30 @@ async function resolveTurnInferenceAndAutoRouting({
     },
     autoRouting,
   };
+}
+
+function estimateImmediateInputTokens(
+  inputParts: readonly AgentInputPart[],
+  runtimeContentAttachments: RuntimeAttachmentContents,
+): number {
+  let tokens = 0;
+  for (const part of inputParts) {
+    if (part.type === 'text') {
+      tokens += estimateAutoTextTokens(part.text);
+    } else {
+      const attachment = runtimeContentAttachments.get(part.fileEntryId);
+      if (attachment?.type === 'text-attachment') {
+        tokens += estimateAutoTextTokens(attachment.text);
+      } else if (attachment?.type === 'document-attachment') {
+        tokens +=
+          estimateAutoTextTokens(JSON.stringify({ ...attachment, images: undefined }) ?? '') +
+          attachment.images.length * 512;
+      } else if (attachment?.type === 'file') {
+        tokens += 512;
+      }
+    }
+  }
+  return tokens;
 }
 
 async function resolveTurnInferenceModel(

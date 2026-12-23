@@ -2960,6 +2960,27 @@ describe('Auto model routing', () => {
     });
   });
 
+  test('rejects oversized immediate input before reservation when no candidate window fits', async () => {
+    const harness = createHarness();
+    const autoAgent: AgentDefinition = {
+      ...AGENT,
+      model: { providerId: CLOUD_PROVIDER_ID, modelId: CLOUD_AUTO_MODEL_ID },
+      options: {},
+    };
+    harness.getAgent.mockResolvedValue(autoAgent);
+    const enabledState = autoCloudState(true, 8_192);
+    await expect(
+      prepareTurn(
+        {
+          ...harness.dependencies,
+          cloud: { getState: () => enabledState, getAutoIdentityKey: () => 'guest' },
+        },
+        { ...textInput(), parts: [{ type: 'text', text: 'a'.repeat(30_000) }] },
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+  });
+
   test('rejects before reservation when Auto policy is disabled or no candidate fits', async () => {
     const harness = createHarness();
     const autoAgent: AgentDefinition = {

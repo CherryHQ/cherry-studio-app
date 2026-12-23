@@ -10,9 +10,9 @@ import {
 } from '@/shared/contracts/cloud';
 import {
   buildAutoModelTurnPlan,
+  readAutoModelMetadata,
   toAutoModelExecutionDecision,
   type AutoModelExecutionDecision,
-  type AutoModelRoutingInput,
   type AutoModelTurnRequirements,
 } from '@/shared/contracts/cloudAutoRouter';
 import { createUniqueModelId } from '@/shared/data/types/model';
@@ -66,12 +66,11 @@ export function recoverResolvedAutoModel(
   submissionMetadata: JsonObject,
   entries: readonly EntryRecord[],
 ): AgentInferenceSnapshotV1['model'] | undefined {
-  const autoRouting = submissionMetadata.autoRouting;
-  const autoDecision = submissionMetadata.autoDecision as AutoModelExecutionDecision | undefined;
-  if (!autoRouting && !autoDecision) return undefined;
+  const { routing, decision } = readAutoModelMetadata(submissionMetadata);
+  if (!routing && !decision) return undefined;
   const answered = findAnsweredAutoModelId(entries);
   if (!answered) return undefined;
-  return piAutoModelSnapshot(answered, autoDecision?.modelNames?.[answered]);
+  return piAutoModelSnapshot(answered, decision?.modelNames?.[answered]);
 }
 
 function setBounded<T>(map: Map<string, T>, key: string, value: T): void {
@@ -160,8 +159,11 @@ export class PiAutoModelCoordinator {
     emit: (event: RuntimeConversationEvent) => void;
   }) {
     const cloud = this.cloud;
-    const autoRouting = metadata.autoRouting as unknown as AutoModelRoutingInput | undefined;
-    const existingDecision = metadata.autoDecision as AutoModelExecutionDecision | undefined;
+    const {
+      routing: autoRouting,
+      decision: existingDecision,
+      legacyStickyChoice,
+    } = readAutoModelMetadata(metadata);
     const identityKey = autoRouting?.identityKey;
     const assertIdentity = () => {
       if (cloud && identityKey !== cloud.getAutoIdentityKey?.()) {
@@ -178,7 +180,9 @@ export class PiAutoModelCoordinator {
       return { lockedModelId, assertIdentity };
     }
 
-    const stickyChoice = getSessionChoice ? await getSessionChoice(owner.sessionId) : null;
+    const stickyChoice = getSessionChoice
+      ? await getSessionChoice(owner.sessionId)
+      : (legacyStickyChoice ?? null);
     assertIdentity();
     const cloudState = cloud?.getState();
     const epoch = cloud?.getAutoModelEpoch?.() ?? 0;

@@ -115,7 +115,13 @@ const SessionBinding = defineDocFamily<PiSessionBinding, number>({
  * `editBoundary` extends a latest answer through a reply edit appended after it.
  */
 const SubmissionMetadata = defineDocFamily<
-  { value: JsonObject; editBoundary?: number; metadataOverlay?: JsonObject },
+  {
+    value: JsonObject;
+    editBoundary?: number;
+    metadataOverlay?: JsonObject;
+    // Read-only compatibility for in-flight #2517 submissions written before metadataOverlay.
+    executedAutoModelPlan?: JsonObject;
+  },
   JsonObject
 >({
   kind: 'cherry.submission',
@@ -592,11 +598,14 @@ export class PiDurableRuntime {
       metadataKey(record.conversationId, record.requestId),
       context,
     );
-    if (!document?.metadataOverlay) return document?.value;
+    if (!document?.metadataOverlay && !document?.executedAutoModelPlan) return document?.value;
     return {
       ...document.value,
       metadata: {
         ...(document.value.metadata as JsonObject),
+        ...(document.executedAutoModelPlan
+          ? { autoModelPlan: document.executedAutoModelPlan }
+          : {}),
         ...document.metadataOverlay,
       },
     } as JsonObject;

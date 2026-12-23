@@ -139,6 +139,135 @@ function toAttempt(
   };
 }
 
+export function readAutoModelMetadata(metadata: Record<string, unknown>): {
+  routing?: AutoModelRoutingInput;
+  decision?: AutoModelExecutionDecision;
+  legacyStickyChoice?: CloudAutoModelStickyChoice | null;
+} {
+  const routing = metadata.autoRouting as AutoModelRoutingInput | undefined;
+  const decision = metadata.autoDecision as AutoModelExecutionDecision | undefined;
+  if (routing || decision) {
+    return {
+      ...(routing ? { routing } : {}),
+      ...(decision ? { decision } : {}),
+    };
+  }
+  const legacyPlan = metadata.autoModelPlan as AutoModelTurnPlan | undefined;
+  const legacyIdentityKey =
+    typeof metadata.autoModelIdentityKey === 'string' ? metadata.autoModelIdentityKey : undefined;
+  const legacyEpoch = typeof metadata.autoModelEpoch === 'number' ? metadata.autoModelEpoch : 0;
+  const legacyReq = metadata.autoModelRequirements as
+    | Pick<AutoModelTurnRequirements, 'sendsFiles' | 'maxOutputTokens' | 'reasoningPreference'>
+    | undefined;
+  const legacyStickyChoice =
+    (metadata.autoModelStickyChoice as CloudAutoModelStickyChoice | null | undefined) ?? null;
+  if (!legacyPlan && !legacyIdentityKey) return {};
+  return {
+    ...(legacyIdentityKey
+      ? {
+          routing: {
+            identityKey: legacyIdentityKey,
+            epoch: legacyEpoch,
+            sendsFiles: Boolean(legacyReq?.sendsFiles),
+            reasoningPreference: legacyReq?.reasoningPreference ?? '',
+            ...(legacyReq?.maxOutputTokens !== undefined
+              ? { maxOutputTokens: legacyReq.maxOutputTokens }
+              : {}),
+          },
+        }
+      : {}),
+    ...(legacyPlan ? { decision: toAutoModelExecutionDecision(legacyPlan) } : {}),
+    legacyStickyChoice,
+  };
+}
+
+function createHardCandidateMatcher(
+  cloudState: CloudState,
+  requirements: AutoModelTurnRequirements,
+  now: number,
+) {
+  const requiredCapabilities = new Set<string>();
+  if (requirements.sendsImages) requiredCapabilities.add('image-recognition');
+  if (requirements.sendsFiles) requiredCapabilities.add('file-input');
+  if (requirements.hasTools) requiredCapabilities.add('function-call');
+  if (requirements.reasoningPreference === 'required') requiredCapabilities.add('reasoning');
+
+  const inputTokens = Math.max(0, requirements.estimatedInputTokens);
+  const requestedOutputTokens =
+    typeof requirements.maxOutputTokens === 'number' &&
+    Number.isFinite(requirements.maxOutputTokens) &&
+    requirements.maxOutputTokens > 0
+      ? requirements.maxOutputTokens
+      : undefined;
+  const cloudUse = cloudModelUseForAutoAction(requirements.actionKind);
+
+  const hardMatch = (candidate: CloudAutoModelCandidate): boolean => {
+    if (!supportsLocalAutoEndpoint(candidate.endpoint_type)) return false;
+    if (cloudModelUnavailable(cloudState, candidate.model_id, cloudUse, now) !== undefined) {
+      return false;
+    }
+    if (requestedOutputTokens !== undefined) {
+      if (requestedOutputTokens > candidate.max_output_tokens) return false;
+      if (inputTokens + requestedOutputTokens > candidate.context_window) return false;
+    } else {
+      const reservedOutputTokens = Math.min(
+        candidate.max_output_tokens,
+        DEFAULT_AUTO_MODEL_MAX_OUTPUT_TOKENS,
+        Math.max(1, Math.floor(candidate.context_window / 4)),
+      );
+      if (inputTokens + reservedOutputTokens > candidate.context_window) return false;
+    }
+    for (const capability of requiredCapabilities) {
+      if (!candidate.capabilities.includes(capability)) return false;
+    }
+    return true;
+  };
+
+  return { inputTokens, hardMatch };
+}
+
+function resolveFallbackCandidate(
+  catalogById: ReadonlyMap<string, CloudState['models'][number]>,
+  modelId: string,
+): CloudAutoModelCandidate | undefined {
+  const model = catalogById.get(modelId);
+  if (!model) return undefined;
+  return {
+    model_id: model.id,
+    display_name: model.display_name,
+    endpoint_type: model.endpoint_type,
+    health: 'healthy',
+    is_free: model.is_free,
+    capabilities: model.capabilities,
+    context_window: model.context_window ?? DEFAULT_AUTO_MODEL_CONTEXT_WINDOW,
+    max_output_tokens: model.max_output_tokens ?? DEFAULT_AUTO_MODEL_MAX_OUTPUT_TOKENS,
+  };
+}
+
+/** Fast early-exit eligibility check for pre-submit draft protection without full sorting. */
+export function hasEligibleAutoModelCandidate({
+  policy,
+  cloudState,
+  requirements,
+  now = Date.now(),
+}: {
+  policy: CloudEnabledAutoModelPolicy;
+  cloudState: CloudState;
+  requirements: AutoModelTurnRequirements;
+  now?: number;
+}): boolean {
+  const profile = resolveAutoPolicyProfile(policy, profileForAutoAction(requirements.actionKind));
+  if (!profile) return false;
+  const { hardMatch } = createHardCandidateMatcher(cloudState, requirements, now);
+  if (profile.candidates.some(hardMatch)) return true;
+  if (profile.fallback_model_ids.length === 0) return false;
+  const catalogById = new Map(cloudState.models.map((model) => [model.id, model]));
+  return profile.fallback_model_ids.some((id) => {
+    const candidate = resolveFallbackCandidate(catalogById, id);
+    return candidate !== undefined && hardMatch(candidate);
+  });
+}
+
 export function buildAutoModelTurnPlan({
   policy,
   cloudState,
@@ -168,44 +297,8 @@ export function buildAutoModelTurnPlan({
     return { ...base, attempts: [], sticky: undefined };
   }
 
-  const requiredCapabilities = new Set<string>();
-  if (requirements.sendsImages) requiredCapabilities.add('image-recognition');
-  if (requirements.sendsFiles) requiredCapabilities.add('file-input');
-  if (requirements.hasTools) requiredCapabilities.add('function-call');
-  if (requirements.reasoningPreference === 'required') requiredCapabilities.add('reasoning');
-
-  const inputTokens = Math.max(0, requirements.estimatedInputTokens);
-  const requestedOutputTokens =
-    typeof requirements.maxOutputTokens === 'number' &&
-    Number.isFinite(requirements.maxOutputTokens) &&
-    requirements.maxOutputTokens > 0
-      ? requirements.maxOutputTokens
-      : undefined;
-
+  const { inputTokens, hardMatch } = createHardCandidateMatcher(cloudState, requirements, now);
   const catalogById = new Map(cloudState.models.map((model) => [model.id, model]));
-  const cloudUse = cloudModelUseForAutoAction(requirements.actionKind);
-
-  const hardMatch = (candidate: CloudAutoModelCandidate): boolean => {
-    if (!supportsLocalAutoEndpoint(candidate.endpoint_type)) return false;
-    if (cloudModelUnavailable(cloudState, candidate.model_id, cloudUse, now) !== undefined) {
-      return false;
-    }
-    if (requestedOutputTokens !== undefined) {
-      if (requestedOutputTokens > candidate.max_output_tokens) return false;
-      if (inputTokens + requestedOutputTokens > candidate.context_window) return false;
-    } else {
-      const reservedOutputTokens = Math.min(
-        candidate.max_output_tokens,
-        DEFAULT_AUTO_MODEL_MAX_OUTPUT_TOKENS,
-        Math.max(1, Math.floor(candidate.context_window / 4)),
-      );
-      if (inputTokens + reservedOutputTokens > candidate.context_window) return false;
-    }
-    for (const capability of requiredCapabilities) {
-      if (!candidate.capabilities.includes(capability)) return false;
-    }
-    return true;
-  };
 
   const ruleMatch = (candidate: CloudAutoModelCandidate): boolean => {
     if (inputTokens < (candidate.min_context_tokens ?? 0)) return false;
@@ -222,25 +315,10 @@ export function buildAutoModelTurnPlan({
     return true;
   };
 
-  const resolveFallback = (modelId: string): CloudAutoModelCandidate | undefined => {
-    const model = catalogById.get(modelId);
-    if (!model) return undefined;
-    return {
-      model_id: model.id,
-      display_name: model.display_name,
-      endpoint_type: model.endpoint_type,
-      health: 'healthy',
-      is_free: model.is_free,
-      capabilities: model.capabilities,
-      context_window: model.context_window ?? DEFAULT_AUTO_MODEL_CONTEXT_WINDOW,
-      max_output_tokens: model.max_output_tokens ?? DEFAULT_AUTO_MODEL_MAX_OUTPUT_TOKENS,
-    };
-  };
-
   const callable = profile.candidates.filter(hardMatch);
   const strict = callable.filter(ruleMatch);
   const reserve = profile.fallback_model_ids.flatMap((id) => {
-    const candidate = resolveFallback(id);
+    const candidate = resolveFallbackCandidate(catalogById, id);
     return candidate && hardMatch(candidate) ? [candidate] : [];
   });
 
