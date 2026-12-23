@@ -48,7 +48,7 @@ export function RemoteTaskListScreen() {
 
 function TaskList({ connectionId }: { connectionId: string }) {
   const focused = useIsFocused();
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
 
   const { availability } = useConversationSourceState();
   const source = useConversationSource();
@@ -66,16 +66,15 @@ function TaskList({ connectionId }: { connectionId: string }) {
     progress: agents.data,
     fetchNextPage: agents.fetchNextPage,
   });
-  const language = locale;
   const dates = useMemo(
     () =>
-      new Intl.DateTimeFormat(language, {
+      format.dateFormatter({
         month: 'short',
         day: 'numeric',
         hour: '2-digit',
         minute: '2-digit',
       }),
-    [language],
+    [format],
   );
   return (
     <>
@@ -122,7 +121,7 @@ function TaskList({ connectionId }: { connectionId: string }) {
                 agents.items.find((agent) => agent.id === task.agentId)?.name ??
                 t('remoteTasks.agent')
               }
-              schedule={taskSchedule(task.trigger, language, t)}
+              schedule={taskSchedule(task.trigger, format, t)}
               dates={dates}
               focused={focused}
               selected={selected?.taskId === task.id ? selected : undefined}

@@ -36,7 +36,7 @@ import { SettingsScrollPage } from './components/SettingsScrollPage';
 import { useProviderListNavigation } from './provider';
 
 export default function SettingsScreen() {
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const router = useRouter();
   const [userName] = usePreference('app.user.name');
   const { state: account } = useAccount();
@@ -93,10 +93,10 @@ export default function SettingsScreen() {
     const planLabel = planName?.trim() || t('cloud.subscribed');
     if (quotaRatio === undefined) return planLabel;
     const remaining = t('cloud.remainingPercent', {
-      percent: formatQuotaPercent(quotaRatio, locale),
+      percent: formatQuotaPercent(quotaRatio, format),
     });
     return `${planLabel} · ${remaining}`;
-  }, [isSubscribed, planName, quotaRatio, locale, t]);
+  }, [isSubscribed, planName, quotaRatio, format, t]);
 
   return (
     <ContentStack size="fill">

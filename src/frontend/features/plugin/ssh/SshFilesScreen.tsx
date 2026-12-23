@@ -67,7 +67,7 @@ export function SshFilesScreen() {
 }
 
 function RemoteFiles({ profile }: { profile: SshProfile }) {
-  const { t, locale } = useI18n();
+  const { t, locale, format } = useI18n();
   const contentTopInset = useHeaderInset(useHeaderHeight());
 
   const { alert } = useAlert();
@@ -81,8 +81,8 @@ function RemoteFiles({ profile }: { profile: SshProfile }) {
   const [error, setError] = useState<unknown>();
   const [progress, setProgress] = useState<SshTransferProgress | null>(null);
   const [pickUpload, setPickUpload] = useState(false);
-  const number = new Intl.NumberFormat(locale);
-  const dateFormatter = new Intl.DateTimeFormat(locale, {
+  const number = format.numberFormatter();
+  const dateFormatter = format.dateFormatter({
     day: 'numeric',
     month: 'short',
     year: 'numeric',
@@ -365,9 +365,9 @@ function SshUploadPicker({
   onClose: () => void;
   onSelect: (entry: FileEntry, name: string) => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const files = useFileEntryPages({ enabled: true });
-  const dateFormatter = new Intl.DateTimeFormat(locale, {
+  const dateFormatter = format.dateFormatter({
     day: 'numeric',
     month: 'short',
     year: 'numeric',

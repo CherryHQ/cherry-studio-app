@@ -31,12 +31,12 @@ export function PaintingGenerationInfoSheet({
   onUsePrompt?: (prompt: string) => void;
   painting: Painting;
 }) {
-  const { locale, t } = useI18n();
+  const { t, format } = useI18n();
   const copyToClipboard = useClipboard();
   const copiedFeedback = useTransientValue<boolean>(feedbackDuration.copied, painting.id);
   const copied = copiedFeedback.value === true;
 
-  const createdAt = new Date(painting.createdAt).toLocaleString(locale, {
+  const createdAt = format.date(new Date(painting.createdAt), {
     dateStyle: 'medium',
     timeStyle: 'short',
   });

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { resolveAppLanguage } from '@/shared/utils/languages';
 
+import { formatForLocale } from './format';
 import { loadLocaleCatalog } from './resources';
 import type { Translate } from './translation';
 
@@ -22,5 +23,5 @@ export function useI18n() {
     },
     [locale, t],
   );
-  return { t: translate, locale, ready };
+  return { t: translate, locale, ready, format: formatForLocale(locale) };
 }

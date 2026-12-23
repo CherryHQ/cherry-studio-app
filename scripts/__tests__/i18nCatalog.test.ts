@@ -120,18 +120,39 @@ describe('translation catalog checks', () => {
     ]);
   });
 
-  test.each(['react-i18next', 'i18next', '@/frontend/i18n/resources', '@/frontend/i18n/runtime'])(
-    'rejects the private translation entry %s in features',
-    (source) => {
-      expect(
-        checkSourceKeys(
-          'src/frontend/features/Example.tsx',
-          `import * as library from '${source}';`,
-          base,
-        ),
-      ).toEqual([expect.stringContaining('use @/frontend/i18n')]);
-    },
-  );
+  test.each([
+    'react-i18next',
+    'i18next',
+    '@/frontend/i18n/resources',
+    '@/frontend/i18n/runtime',
+    '@/frontend/i18n/format',
+  ])('rejects the private translation entry %s in features', (source) => {
+    expect(
+      checkSourceKeys(
+        'src/frontend/features/Example.tsx',
+        `import * as library from '${source}';`,
+        base,
+      ),
+    ).toEqual([expect.stringContaining('use @/frontend/i18n')]);
+  });
+
+  test.each([
+    'new Intl.NumberFormat(language)',
+    'Intl.DateTimeFormat()',
+    'count.toLocaleString()',
+    'date.toLocaleDateString(language)',
+    'date.toLocaleTimeString()',
+  ])('rejects direct UI formatting without any translation imports in %s', (code) => {
+    expect(checkSourceKeys('src/frontend/features/Example.tsx', code, base)).toEqual([
+      expect.stringContaining('use format from useI18n()'),
+    ]);
+    expect(checkSourceKeys('src/backend/example.ts', code, base)).toEqual([]);
+  });
+
+  test('permits formatting types and the app formatter in UI code', () => {
+    const source = 'const numbers: Intl.NumberFormat = format.numberFormatter()';
+    expect(checkSourceKeys('src/app/example.tsx', source, base)).toEqual([]);
+  });
 
   test('source checks catch missing literal and conditional keys but accept plural stems', () => {
     const errors = checkSourceKeys(

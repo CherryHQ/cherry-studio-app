@@ -31,7 +31,7 @@ export function CherryinSkillScreen() {
 }
 
 function CherryinSkill({ id }: { id: string }) {
-  const { t, locale } = useI18n();
+  const { t, locale, format } = useI18n();
   const language = locale;
   const router = useRouter();
   const skills = useBackendModule('skills');
@@ -74,7 +74,7 @@ function CherryinSkill({ id }: { id: string }) {
   );
 
   if (!data) {
-    const message = formatSkillError(toSkillErrorSummary(detail.error), t, language);
+    const message = formatSkillError(toSkillErrorSummary(detail.error), t, format);
     return (
       <SkillPage headerProps={{ title: t('skills.candidate.title') }}>
         {detail.isLoading ? (
@@ -95,7 +95,7 @@ function CherryinSkill({ id }: { id: string }) {
   const body = marketplaceText(data.longDescription, language);
   const singleInstalled =
     !isCollection && data.installed.length === 1 ? data.installed[0]!.skillId : null;
-  const operationMessage = operationError ? formatSkillError(operationError, t, language) : null;
+  const operationMessage = operationError ? formatSkillError(operationError, t, format) : null;
 
   return (
     <SkillPage
@@ -160,7 +160,7 @@ function CherryinSkill({ id }: { id: string }) {
             label={t('skills.marketplace.packageSize')}
             trailing={
               <Typography.Description>
-                {formatByteSize(data.packageSize, language)}
+                {formatByteSize(data.packageSize, format)}
               </Typography.Description>
             }
           />
@@ -176,7 +176,7 @@ function CherryinSkill({ id }: { id: string }) {
             const { candidateId } = item;
             const installedId = installedIdFor(item);
             const failure = installedId ? undefined : failures[candidateId];
-            const message = failure ? formatSkillError(failure, t, language) : null;
+            const message = failure ? formatSkillError(failure, t, format) : null;
             const rejected = failure?.code === 'package-invalid';
             return (
               <Section.Item

@@ -36,7 +36,7 @@ export function OfflineModelSetting() {
   const model = voice.localModel;
   const state = useVoiceModel(model);
   const queryClient = useQueryClient();
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const { alert } = useAlert();
   const { toast } = useToast();
   const status = useQuery({
@@ -57,9 +57,9 @@ export function OfflineModelSetting() {
     : state.status === 'failed'
       ? t(FAILURE_KEYS[state.failure ?? 'storage'])
       : state.status === 'downloading'
-        ? (percent / 100).toLocaleString(locale, { style: 'percent' })
+        ? format.percent(percent / 100)
         : state.status === 'not-downloaded' || state.status === 'ready'
-          ? t('settings.voice.model.size', { size: size.toLocaleString(locale) })
+          ? t('settings.voice.model.size', { size: format.number(size) })
           : t(STATUS_KEYS[state.status]);
   const run = (operation: Promise<void>) => {
     void operation

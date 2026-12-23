@@ -4,7 +4,7 @@ import {
   isBuiltInSkillName,
 } from '@cherrystudio/mobile-skills';
 
-import type { Translate } from '@/frontend/i18n';
+import type { Translate, LocaleFormat } from '@/frontend/i18n';
 import { isSkillsError, type SkillsError } from '@/shared/contracts/skills';
 import type { Skill, SkillPackageIssue, SkillSizeDetails } from '@/shared/data/types/skill';
 
@@ -45,7 +45,7 @@ const byteUnits = [
 
 export function formatByteSize(
   bytes: number,
-  language: string,
+  format: LocaleFormat,
   { rounding = 'nearest' }: { rounding?: 'nearest' | 'ceil' } = {},
 ): string {
   const { unit, divisor } = byteUnits.find(({ divisor }) => bytes >= divisor) ?? {
@@ -57,7 +57,7 @@ export function formatByteSize(
   // Round the remainder in integer hundredths, so exact multiples stay exact.
   const value =
     rounding === 'ceil' ? whole + Math.ceil((remainder * 100) / divisor) / 100 : bytes / divisor;
-  return `${value.toLocaleString(language, { maximumFractionDigits: 2 })} ${unit}`;
+  return `${format.number(value, { maximumFractionDigits: 2 })} ${unit}`;
 }
 
 export function toSkillErrorSummary(error: unknown): SkillErrorSummary {
@@ -68,27 +68,27 @@ export function toSkillErrorSummary(error: unknown): SkillErrorSummary {
   return { code: 'operation-failed' };
 }
 
-function formatSize(size: SkillSizeDetails, t: Translate, language: string): string {
-  function format(count: number, rounding: 'nearest' | 'ceil') {
+function formatSize(size: SkillSizeDetails, t: Translate, format: LocaleFormat): string {
+  function formatAmount(count: number, rounding: 'nearest' | 'ceil') {
     switch (size.unit) {
       case 'bytes':
-        return formatByteSize(count, language, { rounding });
+        return formatByteSize(count, format, { rounding });
       case 'chars':
-        return t('skills.size.chars', { count, value: count.toLocaleString(language) });
+        return t('skills.size.chars', { count, value: format.number(count) });
       case 'files':
-        return t('skills.size.files', { count, value: count.toLocaleString(language) });
+        return t('skills.size.files', { count, value: format.number(count) });
     }
   }
-  const limit = format(size.limit, 'nearest');
+  const limit = formatAmount(size.limit, 'nearest');
   return size.actual === undefined
     ? t('skills.size.limit', { limit })
-    : t('skills.size.actualAndLimit', { actual: format(size.actual, 'ceil'), limit });
+    : t('skills.size.actualAndLimit', { actual: formatAmount(size.actual, 'ceil'), limit });
 }
 
 export function formatSkillIssue(
   issue: SkillPackageIssue,
   t: Translate,
-  language: string,
+  format: LocaleFormat,
 ): SkillIssueMessage {
   const { code, size } = issue;
   return {
@@ -101,44 +101,44 @@ export function formatSkillIssue(
       code === 'entry-missing' || code === 'frontmatter-invalid'
         ? undefined
         : (issue.subject ?? undefined),
-    description: size ? formatSize(size, t, language) : undefined,
+    description: size ? formatSize(size, t, format) : undefined,
   };
 }
 
 function formatPrimaryError(
   { code, details, issues }: SkillErrorSummary,
   t: Translate,
-  language: string,
+  format: LocaleFormat,
 ): SkillFeedbackMessage {
   const issue = issues?.[0];
   if (issue) {
-    const { title, subject, description } = formatSkillIssue(issue, t, language);
+    const { title, subject, description } = formatSkillIssue(issue, t, format);
     return { title, description: [subject, description].filter(Boolean).join(' · ') || undefined };
   }
   if (details?.subject) {
     return {
       title: t('skills.issue.file-too-large'),
-      description: `${details.subject} · ${formatSize(details, t, language)}`,
+      description: `${details.subject} · ${formatSize(details, t, format)}`,
     };
   }
   return {
     title: details?.archive ? t('skills.error.archive-too-large') : t(`skills.error.${code}`),
-    description: details ? formatSize(details, t, language) : undefined,
+    description: details ? formatSize(details, t, format) : undefined,
   };
 }
 
 export function formatSkillError(
   error: SkillErrorSummary,
   t: Translate,
-  language: string,
+  format: LocaleFormat,
 ): SkillFeedbackMessage {
-  const message = formatPrimaryError(error, t, language);
+  const message = formatPrimaryError(error, t, format);
   const additionalCount = (error.issues?.length ?? 0) - 1;
   if (additionalCount <= 0) return message;
 
   const additional = t('skills.issue.additional', {
     count: additionalCount,
-    value: additionalCount.toLocaleString(language),
+    value: format.number(additionalCount),
   });
   return {
     title: message.title,
@@ -149,9 +149,9 @@ export function formatSkillError(
 export function formatSkillErrorToast(
   error: SkillErrorSummary,
   t: Translate,
-  language: string,
+  format: LocaleFormat,
 ): string {
-  const { title, description } = formatPrimaryError(error, t, language);
+  const { title, description } = formatPrimaryError(error, t, format);
   return description
     ? `${title.replace(/[.。]$/, '')} · ${description.replace(/[\r\n]+/g, ' ')}`
     : title;

@@ -34,10 +34,10 @@ export function SpeechPlaybackBar({
   onSelectPlaybackRate,
   onStop,
 }: SpeechPlaybackBarProps) {
-  const { locale, t } = useI18n();
+  const { t, format } = useI18n();
   const rateLabel = t('voice.speech.playbackRate', {
     rate: t('voice.speech.playbackRateValue', {
-      rate: new Intl.NumberFormat(locale).format(playbackRate),
+      rate: format.number(playbackRate),
     }),
   });
 

@@ -57,8 +57,7 @@ export function SkillDetailScreen() {
 }
 
 function SkillDetailView({ skill }: { skill: SkillListItem }) {
-  const { t, locale } = useI18n();
-  const language = locale;
+  const { t, format } = useI18n();
   const router = useRouter();
   const { alert } = useAlert();
   const { toast } = useToast();
@@ -82,7 +81,7 @@ function SkillDetailView({ skill }: { skill: SkillListItem }) {
       });
     } catch (error) {
       toast.show({
-        label: formatSkillErrorToast(toSkillErrorSummary(error), t, language),
+        label: formatSkillErrorToast(toSkillErrorSummary(error), t, format),
         variant: 'danger',
       });
     } finally {

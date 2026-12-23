@@ -1,6 +1,6 @@
 import { splitMarkdownBlocks } from '@cherrystudio/ui/markdown';
 
-import type { Translate } from '@/frontend/i18n';
+import type { Translate, LocaleFormat } from '@/frontend/i18n';
 import type { AgentMessagePart } from '@/shared/contracts/agent';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 import { escapeMarkdown } from '@/shared/utils/documentExportMarkdown';
@@ -10,7 +10,7 @@ import { omitGeneratedImageReferences } from '../parts/omitGeneratedImageReferen
 import { partitionMessageParts } from '../parts/partitionMessageParts';
 
 export type AnswerLabels = {
-  locale: string;
+  format: LocaleFormat;
   missing: string;
   on: string;
   off: string;
@@ -18,9 +18,9 @@ export type AnswerLabels = {
 };
 export type AnswerContext = { sessionId: string; labels: AnswerLabels };
 
-export function answerLabels(t: Translate, locale: string): AnswerLabels {
+export function answerLabels(t: Translate, format: LocaleFormat): AnswerLabels {
   return {
-    locale,
+    format,
     missing: t('chat.interactive.missing'),
     on: t('chat.interactive.on'),
     off: t('chat.interactive.off'),

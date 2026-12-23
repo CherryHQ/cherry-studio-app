@@ -1,13 +1,15 @@
-import type { Translate } from '@/frontend/i18n';
+import type { Translate, LocaleFormat } from '@/frontend/i18n';
 import type { RemoteTaskTrigger } from '@/shared/contracts/remoteAgent';
 
 /** Common calendar rules are readable; other valid cron rules retain their configured expression. */
-export function taskSchedule(trigger: RemoteTaskTrigger, language: string, t: Translate): string {
+export function taskSchedule(
+  trigger: RemoteTaskTrigger,
+  format: LocaleFormat,
+  t: Translate,
+): string {
   if (trigger.kind === 'once') {
     if (!Number.isFinite(new Date(trigger.at).getTime())) return t('remoteTasks.schedule.once');
-    return new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' }).format(
-      trigger.at,
-    );
+    return format.date(trigger.at, { dateStyle: 'medium', timeStyle: 'short' });
   }
   if (trigger.kind === 'interval') {
     const units = [
@@ -18,9 +20,9 @@ export function taskSchedule(trigger: RemoteTaskTrigger, language: string, t: Tr
     const [divisor, unit] =
       units.find(([divisor]) => trigger.ms % divisor === 0) ??
       ([1000, 'remoteTasks.schedule.unit.second'] as const);
-    const value = new Intl.NumberFormat(language, {
+    const value = format.number(trigger.ms / divisor, {
       maximumFractionDigits: 3,
-    }).format(trigger.ms / divisor);
+    });
     const interval = t(unit, { value });
     return t('remoteTasks.schedule.interval', { interval });
   }
@@ -36,17 +38,18 @@ export function taskSchedule(trigger: RemoteTaskTrigger, language: string, t: Tr
     day === '*' &&
     month === '*'
   ) {
-    const time = new Intl.DateTimeFormat(language, {
+    const time = format.date(Date.UTC(2023, 0, 1, Number(hour), Number(minute)), {
       hour: '2-digit',
       minute: '2-digit',
       hourCycle: 'h23',
       timeZone: 'UTC',
-    }).format(Date.UTC(2023, 0, 1, Number(hour), Number(minute)));
+    });
     if (weekday === '*') schedule = t('remoteTasks.schedule.daily', { time });
     else if (/^[0-7]$/.test(weekday!)) {
-      const day = new Intl.DateTimeFormat(language, { weekday: 'long', timeZone: 'UTC' }).format(
-        Date.UTC(2023, 0, 1 + (Number(weekday) % 7)),
-      );
+      const day = format.date(Date.UTC(2023, 0, 1 + (Number(weekday) % 7)), {
+        weekday: 'long',
+        timeZone: 'UTC',
+      });
       schedule = t('remoteTasks.schedule.weekly', { day, time });
     }
   }

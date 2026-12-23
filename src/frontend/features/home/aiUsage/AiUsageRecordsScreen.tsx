@@ -15,7 +15,7 @@ import {
 const AI_USAGE_SEARCH_MAX_LENGTH = 200;
 
 export function AiUsageRecordsScreen() {
-  const { locale, t } = useI18n();
+  const { format, t } = useI18n();
   const {
     costCurrency: rawCostCurrency,
     filters: rawFilters,
@@ -77,7 +77,7 @@ export function AiUsageRecordsScreen() {
         <AiUsageRecords
           costCurrency={costCurrency}
           filters={activeFilters}
-          locale={locale}
+          format={format}
           range={range}
           scopeLabel={scopeLabel}
         />

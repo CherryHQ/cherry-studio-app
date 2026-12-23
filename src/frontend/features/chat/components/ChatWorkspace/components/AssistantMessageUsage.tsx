@@ -62,14 +62,14 @@ function MessageUsageButton({
   durationMs?: number;
   renderDetail: (onClose: () => void) => ReactNode;
 }) {
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const [openMessageId, setOpenMessageId] = useState<string | null>(null);
   if (openMessageId && openMessageId !== messageId) setOpenMessageId(null);
   const isOpen = openMessageId === messageId;
   const { accessibilityLabel, candidates } = buildMessageUsageSummaryDisplay({
     totalTokens,
     durationMs,
-    locale,
+    format,
     t,
   });
 

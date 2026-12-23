@@ -9,12 +9,11 @@ import {
 } from '../utils/contextUsage';
 
 export function ContextUsageProgress({ usage }: { usage: ContextUsage }) {
-  const { t, locale } = useI18n();
-  const language = locale;
+  const { t, format } = useI18n();
   const percent =
     usage.ratio === undefined
       ? '—'
-      : formatContextUsagePercent(usage.ratio, language, usage.estimated);
+      : formatContextUsagePercent(usage.ratio, format, usage.estimated);
   return (
     <CapacityMeter
       label={percent}
@@ -22,7 +21,7 @@ export function ContextUsageProgress({ usage }: { usage: ContextUsage }) {
       severity={usage.severity}
       unavailableLabel={t('chat.messageUsage.unavailable')}
       caption={t('chat.contextUsage.capacityShort', {
-        value: formatContextCapacity(usage.capacity, language),
+        value: formatContextCapacity(usage.capacity, format),
       })}
       trackTestID="chat-context-usage-progress"
     />

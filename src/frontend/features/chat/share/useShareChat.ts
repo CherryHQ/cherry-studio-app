@@ -15,7 +15,7 @@ import { toChatExportDocument, type ChatExportOptions } from './toChatExportDocu
 
 export function useShareChat(target: ChatShareTarget | undefined) {
   const { open } = useDocumentExport();
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const { toast } = useToast();
   const {
     isRunning: isSharing,
@@ -41,7 +41,7 @@ export function useShareChat(target: ChatShareTarget | undefined) {
                 target.ref.source.kind === 'local'
                   ? {
                       sessionId: target.ref.sessionId,
-                      labels: answerLabels(t, locale),
+                      labels: answerLabels(t, format),
                     }
                   : undefined,
               title: data.title?.trim() || t('chat.share.documentTitle'),
@@ -98,7 +98,7 @@ export function useShareChat(target: ChatShareTarget | undefined) {
         }
       })();
     },
-    [open, run, target, t, toast, locale],
+    [open, run, target, t, toast, format],
   );
   const cancelShare = useCallback(() => {
     const current = getState();

@@ -47,15 +47,15 @@ export function AssistantToolbarManageSheet({
   onClosed,
   open,
 }: AssistantToolbarManageSheetProps) {
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const movableOverflowIds = config.overflow.filter((id) => !isLockedOverflowAction(id));
   const isPinnedFull = config.pinned.length >= ASSISTANT_TOOLBAR_MAX_PINNED;
   const counter = `${config.pinned.length}/${ASSISTANT_TOOLBAR_MAX_PINNED}`;
-  const previewDuration = new Intl.NumberFormat(locale, {
+  const previewDuration = format.number(2.1, {
     style: 'unit',
     unit: 'second',
     maximumFractionDigits: 1,
-  }).format(2.1);
+  });
 
   function action(id: AssistantMessageActionId, isPinned: boolean): ActionEditorItem {
     const { Icon, label } = ACTION_PRESENTATION[id];

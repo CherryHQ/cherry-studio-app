@@ -25,7 +25,7 @@ export function ProviderAccountSection({
   providerId: string;
   providerName: string;
 }) {
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const interactive = account.capabilities.flow === 'interactive';
   const state = useProviderAccount(providerId, onStatusChange, account.onBusyChange, interactive);
   const status = state.status.data;
@@ -53,10 +53,10 @@ export function ProviderAccountSection({
                   <Typography.Body format="numeric" tone="muted">
                     {status.balance === null
                       ? '—'
-                      : new Intl.NumberFormat(locale, {
+                      : format.number(status.balance.amount, {
                           currency: status.balance.currency,
                           style: 'currency',
-                        }).format(status.balance.amount)}
+                        })}
                   </Typography.Body>
                   <Button
                     accessibilityLabel={t('settings.provider.account.refresh')}

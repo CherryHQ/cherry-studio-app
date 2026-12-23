@@ -1,3 +1,5 @@
+import { formatForLocale } from '@/frontend/i18n/format';
+
 import { inputState } from '../inputState';
 import { formatMeasurement } from '../measurement';
 import { readProgram } from '../program';
@@ -5,7 +7,7 @@ import { summarizeCard } from '../summary';
 import { cardScope, hasInteractiveAnswer, projectAnswer, projectTranscriptParts } from '../text';
 
 const labels = {
-  locale: 'en-US',
+  format: formatForLocale('en-US'),
   missing: 'Missing',
   on: 'On',
   off: 'Off',
@@ -96,9 +98,14 @@ test('a truncated answer stays readable, with no raw program or implicit follow-
 
 test('currency, units and periods come from the answer while separators follow the current locale', () => {
   expect(
-    formatMeasurement({ amount: 1234.56, currency: 'EUR', precision: 1, period: 'year' }, 'en-US'),
+    formatMeasurement(
+      { amount: 1234.56, currency: 'EUR', precision: 1, period: 'year' },
+      formatForLocale('en-US'),
+    ),
   ).toBe('€1,234.6\u00a0/\u00a0year');
-  expect(formatMeasurement({ amount: 0, precision: 2, unit: 'kg' }, 'de-DE')).toBe('0,00\u00a0kg');
-  expect(formatMeasurement({ amount: null, unit: 'kg' }, 'en-US')).toBe('—');
-  expect(formatMeasurement('€12.40 / day', 'de-DE')).toBe('€12.40 / day');
+  expect(formatMeasurement({ amount: 0, precision: 2, unit: 'kg' }, formatForLocale('de-DE'))).toBe(
+    '0,00\u00a0kg',
+  );
+  expect(formatMeasurement({ amount: null, unit: 'kg' }, formatForLocale('en-US'))).toBe('—');
+  expect(formatMeasurement('€12.40 / day', formatForLocale('de-DE'))).toBe('€12.40 / day');
 });

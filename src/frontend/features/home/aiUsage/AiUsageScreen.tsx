@@ -55,7 +55,7 @@ const PERIOD_LABELS = {
 } as const;
 
 export function AiUsageScreen() {
-  const { locale, t } = useI18n();
+  const { format, t } = useI18n();
   const router = useRouter();
   const contentTopInset = useHeaderInset(useHeaderHeight());
 
@@ -106,7 +106,7 @@ export function AiUsageScreen() {
       to: addCalendarDays(new Date(range.to + 1), span * direction).getTime() - 1,
     });
   const rangeStart = range.period === 'all' ? (data?.firstRecordAt ?? range.to) : range.from;
-  const dateFormatter = new Intl.DateTimeFormat(locale, {
+  const dateFormatter = format.dateFormatter({
     month: '2-digit',
     day: '2-digit',
     ...(new Date(rangeStart).getFullYear() !== new Date(range.to).getFullYear() ||
@@ -184,7 +184,7 @@ export function AiUsageScreen() {
                   <AiUsagePerformance
                     performance={data.performance}
                     models={data.performanceByModel ?? []}
-                    locale={locale}
+                    format={format}
                     onSelect={(model) =>
                       openRecords({
                         range,
@@ -207,7 +207,7 @@ export function AiUsageScreen() {
                       range={range}
                       onMetricChange={setMetric}
                       metric={metric}
-                      locale={locale}
+                      format={format}
                       onOpenRecords={(point) =>
                         openRecords({
                           range: point
@@ -219,14 +219,14 @@ export function AiUsageScreen() {
                     />
                   ) : (
                     <>
-                      <AiUsageComposition data={data} locale={locale} />
+                      <AiUsageComposition data={data} format={format} />
                       <AiUsageBreakdown
                         data={data}
                         groupBy={groupBy}
                         metric={rankingMetric}
                         range={range}
                         filters={filters}
-                        locale={locale}
+                        format={format}
                         onGroupChange={setGroupBy}
                         onMetricChange={setRankingMetric}
                         onSelect={(bucket) =>
@@ -244,7 +244,7 @@ export function AiUsageScreen() {
                       {data.composition.imageCount !== null ? (
                         <Analytics.FooterValue
                           label={t('aiUsage.images')}
-                          value={data.composition.imageCount.toLocaleString(locale)}
+                          value={format.number(data.composition.imageCount)}
                         />
                       ) : null}
                     </>
@@ -279,7 +279,7 @@ function AiUsageDateRange({
   onApply: (range: UsageRange) => void;
   onClose: () => void;
 }) {
-  const { locale, t } = useI18n();
+  const { format, t, locale } = useI18n();
   const [draft, setDraft] = useState<DateRangeValue>(() => ({
     startDate: new Date(range.from === 0 ? range.to : range.from),
     endDate: new Date(range.to),
@@ -288,7 +288,7 @@ function AiUsageDateRange({
     draft.startDate && draft.endDate
       ? customUsageRange(toLocalDateKey(draft.startDate), toLocalDateKey(draft.endDate))
       : null;
-  const dateFormatter = new Intl.DateTimeFormat(locale, {
+  const dateFormatter = format.dateFormatter({
     year: 'numeric',
     month: 'short',
     day: 'numeric',

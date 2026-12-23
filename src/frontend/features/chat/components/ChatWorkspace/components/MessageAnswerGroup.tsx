@@ -41,7 +41,7 @@ export function MessageAnswerGroup({
 }
 
 function AnswerNavigation({ message }: { message: MessageListItem }) {
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const { selectBranch } = useAssistantMessageActions();
   const preserveReadingPosition = useMessageListDisclosureToggle();
   const { models, names, siblings, pageLabel } = useAnswerGroup(message);
@@ -69,7 +69,7 @@ function AnswerNavigation({ message }: { message: MessageListItem }) {
         ) : null
       }
       pageLabel={pageLabel(index)}
-      countLabel={`${(index + 1).toLocaleString(locale)} / ${siblings.length.toLocaleString(locale)}`}
+      countLabel={`${format.number(index + 1)} / ${format.number(siblings.length)}`}
       previousLabel={t('chat.branch.previous')}
       nextLabel={t('chat.branch.next')}
       onPrevious={selectBranch && index > 0 ? () => show(index - 1) : undefined}

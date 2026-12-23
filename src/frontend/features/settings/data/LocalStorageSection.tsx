@@ -79,7 +79,7 @@ export function LocalStorageSection({
   disabled: boolean;
   onClearingChange: (clearing: boolean) => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const { alert } = useAlert();
   const { toast } = useToast();
   const storage = useBackendModule('storage');
@@ -121,8 +121,7 @@ export function LocalStorageSection({
     );
   }
 
-  const language = locale;
-  const formatBytes = (bytes: number) => formatLocalStorageSize(bytes, t, language);
+  const formatBytes = (bytes: number) => formatLocalStorageSize(bytes, t, format);
   const byCategory = new Map<StorageCategoryId, StorageCategoryBreakdown>(
     breakdown?.categories.map((category) => [category.id, category]),
   );

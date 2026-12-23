@@ -1,6 +1,6 @@
 import * as z from 'zod';
 
-import type { Translate } from '@/frontend/i18n';
+import type { Translate, LocaleFormat } from '@/frontend/i18n';
 import { safeParseJson } from '@/shared/utils/safeParseJson';
 
 import { formatSubscriptionPrice } from './cloudQuotaFormatting';
@@ -142,6 +142,7 @@ export function buildSubscriptionH5State({
   selectedPlan,
   request,
   language,
+  format,
   t,
   theme,
   platform,
@@ -156,6 +157,7 @@ export function buildSubscriptionH5State({
   selectedPlan?: CloudPlanSummary;
   request: SubscriptionSheetRequest | null;
   language: string;
+  format: LocaleFormat;
   t: Translate;
   theme: 'light' | 'dark';
   platform: 'ios' | 'android';
@@ -175,7 +177,7 @@ export function buildSubscriptionH5State({
         : undefined;
     const fallbackPrice =
       allowPlanFallback && plan.subscription_price
-        ? formatSubscriptionPrice(plan.subscription_price, language, t).combinedLabel
+        ? formatSubscriptionPrice(plan.subscription_price, format, t).combinedLabel
         : undefined;
     const priceLabel = isSelected
       ? actionProps?.isBillingLoading

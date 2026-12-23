@@ -206,7 +206,7 @@ function AssistantMessageFooter({
 
 /** The versions of an edited question, also available during generation. */
 function UserQuestionBranch({ message }: { message: MessageListItem }) {
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const { selectBranch } = useAssistantMessageActions();
   const preserveReadingPosition = useMessageListDisclosureToggle();
   const siblings = message.questionBranch?.siblings;
@@ -223,7 +223,7 @@ function UserQuestionBranch({ message }: { message: MessageListItem }) {
     <PageControls
       previousLabel={t('chat.branch.previousQuestion')}
       nextLabel={t('chat.branch.nextQuestion')}
-      countLabel={`${(index + 1).toLocaleString(locale)}/${siblings.length.toLocaleString(locale)}`}
+      countLabel={`${format.number(index + 1)}/${format.number(siblings.length)}`}
       pageLabel={t('chat.branch.questionPage', { index: index + 1, total: siblings.length })}
       onPrevious={previous ? () => show(previous) : undefined}
       onNext={next ? () => show(next) : undefined}

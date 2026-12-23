@@ -69,7 +69,7 @@ export function SubscriptionH5Sheet({
     onSelectPlan,
     actionProps: providedActions,
   } = sheetProps;
-  const { t, locale } = useI18n();
+  const { t, locale, format } = useI18n();
   const { theme } = useEmbeddedViewport();
   const insets = useSafeAreaInsets();
   const webViewRef = useRef<WebView>(null);
@@ -127,6 +127,7 @@ export function SubscriptionH5Sheet({
         selectedPlan,
         request,
         language,
+        format,
         t,
         theme,
         platform: Platform.OS === 'ios' ? 'ios' : 'android',
@@ -141,6 +142,7 @@ export function SubscriptionH5Sheet({
       adoptedModelName,
       isSignedIn,
       justSubscribed,
+      format,
       language,
       request,
       safeArea,

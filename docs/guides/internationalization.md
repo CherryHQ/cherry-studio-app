@@ -44,7 +44,7 @@ converted Simplified Chinese text with terminology adjustments. This describes t
 catalogs' provenance, not an ongoing translation service. Passing checks establishes structural
 coverage, not semantic accuracy.
 
-Business UI imports `useI18n` and `Trans` from `@/frontend/i18n`. Read `{ t, locale }` from
+Business UI imports `useI18n` and `Trans` from `@/frontend/i18n`. Read `{ t, locale, format }` from
 `useI18n()`. Pass `t` as `Translate` to pure presentation helpers. Use `Trans` for embedded
 components. The bootstrap entry `@/frontend/i18n/runtime` is reserved for initialization and
 preference observation. Recovery pages use the hook's `ready` flag for startup fallback copy.
@@ -79,9 +79,12 @@ The runtime loads `intl-pluralrules` before initializing i18next because Hermes 
 `Intl.PluralRules`. Keep this compatibility layer when changing the translation initialization;
 otherwise counted text can silently select English plural categories.
 
-Pass the resolved app language to date and number formatters. Preserve deliberate product formats
-such as the compact chat token count. Device region, currency, and timezone are separate preferences
-and must not be changed merely because the UI language changed.
+Use `format.number(value)`, `format.percent(ratio)` (0.25 means 25%), `format.date(value, options)`
+and `format.dateTime(date)` for display. Pass `format` as `LocaleFormat` to pure helpers. For a
+list or chart, reuse `format.numberFormatter(options)` or `format.dateFormatter(options)`.
+Only the i18n module constructs these formatters. It uses the same resolved language as the text.
+Features still choose precision, compact units, currency and time zone. Changing the UI language
+must preserve those choices and the device region.
 
 Painting template names and prompts have a separate catalog under
 [`assets/paintings/templates`](../../assets/paintings/templates/README.md). Its current explicit

@@ -32,6 +32,7 @@ test('binds copy and locale to the provider while previewing another language in
   try {
     expect(current.ready).toBe(true);
     expect(current.locale).toBe('en-US');
+    const original = current.format;
     expect(current.t('cloud.remainingPercent', { percent: '25%' })).toBe('25% remaining');
     expect(current.t('settings.voice.preview.sample', { locale: 'zh-Hant' })).toBe(
       loadLocaleCatalog('zh-TW')['settings.voice.preview.sample'],
@@ -41,6 +42,9 @@ test('binds copy and locale to the provider while previewing another language in
       await runtime.changeLanguage('zh-CN');
     });
     expect(current.locale).toBe('zh-CN');
+    expect(current.format).not.toBe(original);
+    const date = new Date('2026-01-02T00:00:00Z');
+    expect(current.format.dateTime(date)).toBe(date.toLocaleString('zh-CN'));
     expect(current.t('chat.sources.count', { count: 2 })).toContain('2 个来源');
     expect(current.t('settings.voice.preview.sample', { locale: 'unknown' })).toBe(
       loadLocaleCatalog('zh-CN')['settings.voice.preview.sample'],

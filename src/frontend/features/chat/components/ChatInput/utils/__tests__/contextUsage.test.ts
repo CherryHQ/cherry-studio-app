@@ -1,3 +1,5 @@
+import { formatForLocale } from '@/frontend/i18n/format';
+
 import {
   deriveContextUsage,
   formatContextCapacity,
@@ -28,7 +30,7 @@ describe('context usage', () => {
       ratio: 0.796,
       severity: 'primary',
     });
-    expect(formatContextUsagePercent(0.796, 'en-US')).toBe('80%');
+    expect(formatContextUsagePercent(0.796, formatForLocale('en-US'))).toBe('80%');
     expect(deriveContextUsage(1000, 800)?.severity).toBe('warning');
     expect(deriveContextUsage(1000, 950)?.severity).toBe('error');
     expect(deriveContextUsage(1000, 1100)).toMatchObject({
@@ -47,17 +49,17 @@ describe('context usage', () => {
   });
   it('marks reconstructed occupancy as an estimate', () => {
     expect(deriveContextUsage(1000, 120, true)?.estimated).toBe(true);
-    expect(formatContextUsagePercent(0.12, 'en-US', true)).toBe('≈12%');
+    expect(formatContextUsagePercent(0.12, formatForLocale('en-US'), true)).toBe('≈12%');
   });
   it('limits percentages to whole numbers without truncating floating-point errors', () => {
-    expect(formatContextUsagePercent(58_000 / 200_000, 'en-US')).toBe('29%');
-    expect(formatContextUsagePercent(116_000 / 200_000, 'en-US')).toBe('58%');
-    expect(formatContextUsagePercent(0.123456789, 'en-US')).toBe('12%');
+    expect(formatContextUsagePercent(58_000 / 200_000, formatForLocale('en-US'))).toBe('29%');
+    expect(formatContextUsagePercent(116_000 / 200_000, formatForLocale('en-US'))).toBe('58%');
+    expect(formatContextUsagePercent(0.123456789, formatForLocale('en-US'))).toBe('12%');
   });
   it('keeps capacities in thousands with language-aware decimals', () => {
-    expect(formatContextCapacity(200_000, 'en-US')).toBe('200');
-    expect(formatContextCapacity(8_192, 'en-US')).toBe('8.2');
-    expect(formatContextCapacity(8_192, 'de-DE')).toBe('8,2');
-    expect(formatContextCapacity(1_000_000, 'en-US')).toBe('1,000');
+    expect(formatContextCapacity(200_000, formatForLocale('en-US'))).toBe('200');
+    expect(formatContextCapacity(8_192, formatForLocale('en-US'))).toBe('8.2');
+    expect(formatContextCapacity(8_192, formatForLocale('de-DE'))).toBe('8,2');
+    expect(formatContextCapacity(1_000_000, formatForLocale('en-US'))).toBe('1,000');
   });
 });

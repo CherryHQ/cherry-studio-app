@@ -87,7 +87,7 @@ function FeedbackStatusDetail({ reportId, language }: { reportId: string; langua
 }
 
 function FeedbackDescription({ record }: { record: DiagnosticFeedbackRecord }) {
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const [isOpen, setOpen] = useState(false);
   return (
     <>
@@ -120,10 +120,10 @@ function FeedbackDescription({ record }: { record: DiagnosticFeedbackRecord }) {
             {record.lastCheckedAt && (
               <Typography.Caption>
                 {t('settings.about.feedback.history.checkedAt', {
-                  time: new Intl.DateTimeFormat(locale, {
+                  time: format.date(new Date(record.lastCheckedAt), {
                     dateStyle: 'medium',
                     timeStyle: 'short',
-                  }).format(new Date(record.lastCheckedAt)),
+                  }),
                 })}
               </Typography.Caption>
             )}

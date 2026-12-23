@@ -20,17 +20,6 @@ import { ContextUsageProgress } from './ContextUsageProgress';
 
 type CompactContext = () => Promise<'compacted' | 'unchanged' | 'unavailable'>;
 
-const capacityFormatters = new Map<string, Intl.NumberFormat>();
-
-function getCapacityFormatter(language: string): Intl.NumberFormat {
-  let formatter = capacityFormatters.get(language);
-  if (!formatter) {
-    formatter = new Intl.NumberFormat(language);
-    capacityFormatters.set(language, formatter);
-  }
-  return formatter;
-}
-
 export function ContextUsageRing({
   usage,
   testID,
@@ -45,12 +34,11 @@ export function ContextUsageRing({
   compactDisabled?: boolean;
 }) {
   const { ratio } = usage;
-  const { t, locale } = useI18n();
-  const language = locale;
+  const { t, format } = useI18n();
   const percent =
     ratio === undefined
       ? t('chat.messageUsage.unavailable')
-      : formatContextUsagePercent(ratio, language, usage.estimated);
+      : formatContextUsagePercent(ratio, format, usage.estimated);
   const usageLabel =
     ratio === undefined
       ? t('chat.contextUsage.accessibilityUnavailable')
@@ -95,7 +83,7 @@ export function ContextUsageRing({
         placement="above"
         text={t('chat.contextUsage.summary', {
           percent,
-          capacity: getCapacityFormatter(language).format(usage.capacity),
+          capacity: format.number(usage.capacity),
         })}
         testID="chat-context-usage-popover"
         width="compact"

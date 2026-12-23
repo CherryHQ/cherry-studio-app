@@ -35,7 +35,7 @@ const STATUS_KEYS = {
 } as const satisfies Record<DiagnosticProcessingStatus, string>;
 
 export function FeedbackHistoryScreen() {
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const { alert } = useAlert();
   const { toast } = useToast();
   const router = useRouter();
@@ -57,7 +57,7 @@ export function FeedbackHistoryScreen() {
   const hasRefreshFailure = queries.some(
     (query) => query.isError || query.data?.status === 'failed',
   );
-  const dateFormatter = new Intl.DateTimeFormat(locale, {
+  const dateFormatter = format.dateFormatter({
     dateStyle: 'medium',
     timeStyle: 'short',
   });

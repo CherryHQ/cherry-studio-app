@@ -24,11 +24,11 @@ export function DiagnosticEvidenceDetail({
   evidence: DiagnosticEvidence;
   target: DiagnosticReport['target'];
 }) {
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const copy = useCopyDetailText();
   const [isExpanded, setIsExpanded] = useState(false);
   const title = t(`diagnosis.tool.${evidence.tool}`);
-  const numbers = new Intl.NumberFormat(locale);
+  const numbers = format.numberFormatter();
   const facts: { label: string; value: string }[] = [];
   let summary = t('diagnosis.evidenceUnavailable');
   let isEndpointReachable = false;

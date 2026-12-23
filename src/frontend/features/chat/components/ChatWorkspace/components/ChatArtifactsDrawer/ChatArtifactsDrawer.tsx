@@ -127,17 +127,17 @@ function DrawerSections({
   onClose(): void;
   sessions: readonly DesktopTaskPipViewModel[];
 }) {
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const openSheet = use(OpenRemoteSessionSheetContext);
   const { openFileEntry } = useOpenFileEntry();
   const dateFormatter = useMemo(
     () =>
-      new Intl.DateTimeFormat(locale, {
+      format.dateFormatter({
         day: 'numeric',
         month: 'short',
         year: 'numeric',
       }),
-    [locale],
+    [format],
   );
 
   return (

@@ -42,7 +42,7 @@ export function TrashScreen({
   applyHorizontalInsets?: boolean;
   headerTransparent?: boolean;
 } = {}) {
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const focused = useIsFocused();
   const [filter, setFilter] = useState<TrashFilter>('all');
   const [now, setNow] = useState(Date.now);
@@ -71,9 +71,9 @@ export function TrashScreen({
       })),
     [t],
   );
-  const size = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(
-    (summary.data?.fileBytes ?? 0) / 1_000_000,
-  );
+  const size = format.number((summary.data?.fileBytes ?? 0) / 1_000_000, {
+    maximumFractionDigits: 1,
+  });
   const refresh = () => Promise.all([list.refresh(), summary.refetch()]);
   const error = list.error ?? summary.error;
   const rightActions: HeaderToolbarAction[] = [

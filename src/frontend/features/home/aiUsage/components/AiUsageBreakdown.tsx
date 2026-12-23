@@ -13,7 +13,7 @@ import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 
 import { useQuery } from '@/frontend/data';
-import { useI18n, type Translate } from '@/frontend/i18n';
+import { useI18n, type Translate, type LocaleFormat } from '@/frontend/i18n';
 import { formatCompactNumber } from '@/frontend/utils/compactNumber';
 import type {
   AiUsageRecordAnalyticsResponse,
@@ -65,7 +65,7 @@ export function AiUsageBreakdown({
   metric,
   range,
   filters,
-  locale,
+  format,
   onGroupChange,
   onMetricChange,
   onSelect,
@@ -75,7 +75,7 @@ export function AiUsageBreakdown({
   metric: AiUsageRecordMetric;
   range: UsageRange;
   filters: AiUsageRecordFilters;
-  locale: string;
+  format: LocaleFormat;
   onGroupChange: (group: AiUsageRecordGroupBy) => void;
   onMetricChange: (metric: AiUsageRecordMetric) => void;
   onSelect: (bucket: AiUsageRecordStatsBucket) => void;
@@ -102,12 +102,12 @@ export function AiUsageBreakdown({
             filters={filters}
             groupBy={groupBy}
             currency={currency}
-            locale={locale}
+            format={format}
             onSelect={onSelect}
           />
         ))
       ) : (
-        <AiUsageRanking data={data} metric={metric} locale={locale} onSelect={onSelect} />
+        <AiUsageRanking data={data} metric={metric} format={format} onSelect={onSelect} />
       )}
       {groupOpen ? (
         <OptionPickerBottomSheet
@@ -132,14 +132,14 @@ function AiUsageCurrencyBreakdown({
   filters,
   groupBy,
   currency,
-  locale,
+  format,
   onSelect,
 }: {
   range: UsageRange;
   filters: AiUsageRecordFilters;
   groupBy: AiUsageRecordGroupBy;
   currency: Currency;
-  locale: string;
+  format: LocaleFormat;
   onSelect: (bucket: AiUsageRecordStatsBucket) => void;
 }) {
   const { t } = useI18n();
@@ -169,7 +169,7 @@ function AiUsageCurrencyBreakdown({
           data={query.data}
           metric="cost"
           currency={currency}
-          locale={locale}
+          format={format}
           onSelect={onSelect}
         />
       ) : null}
@@ -181,22 +181,22 @@ function AiUsageRanking({
   data,
   metric,
   currency,
-  locale,
+  format,
   onSelect,
 }: {
   data: AiUsageRecordAnalyticsResponse;
   metric: AiUsageRecordMetric;
   currency?: Currency;
-  locale: string;
+  format: LocaleFormat;
   onSelect: (bucket: AiUsageRecordStatsBucket) => void;
 }) {
   const { t } = useI18n();
   const total = usageMetricValue(data.stats.totals, metric);
-  const format = (value: number | null) =>
+  const formatMetric = (value: number | null) =>
     value === null
       ? '—'
       : currency
-        ? formatUsageCost(value, currency, locale, 'narrowSymbol')
+        ? formatUsageCost(value, currency, format, 'narrowSymbol')
         : formatCompactNumber(value);
   const buckets = data.stats.buckets.filter(
     (bucket) => metric !== 'cost' || bucket.costRecordCount > 0,
@@ -204,11 +204,7 @@ function AiUsageRanking({
   const share = (value: number | null) =>
     total > 0 && value !== null ? Math.min(1, value / total) : 0;
   const percent = (value: number | null) =>
-    value === null
-      ? '—'
-      : new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 }).format(
-          share(value),
-        );
+    value === null ? '—' : format.percent(share(value), { maximumFractionDigits: 1 });
   const other = usageKnownMetricValue(data.stats.other, metric);
   return (
     <Analytics.Ranking
@@ -217,7 +213,7 @@ function AiUsageRanking({
         const value = usageKnownMetricValue(bucket, metric);
         const label = usageGroupLabel(bucket, t);
         const percentage = percent(value);
-        const amount = format(value);
+        const amount = formatMetric(value);
         const action = t('aiUsage.viewRecords');
         return {
           id: usageGroupKey(bucket),
@@ -230,13 +226,13 @@ function AiUsageRanking({
               ? bucket.providerName
               : undefined,
           accessibilityLabel: `${label}, ${amount}, ${action}`,
-          columnAccessibilityLabel: `${label}, ${formatUsageNumber(value, locale, currency ? 4 : 0)}, ${percentage}, ${action}`,
+          columnAccessibilityLabel: `${label}, ${formatUsageNumber(value, format, currency ? 4 : 0)}, ${percentage}, ${action}`,
           onPress: () => onSelect(bucket),
         };
       })}
     >
       {(metric === 'cost' ? data.stats.other.costRecordCount : data.stats.other.recordCount) > 0 ? (
-        <ValueRow variant="overview" label={t('aiUsage.other')} value={format(other)} />
+        <ValueRow variant="overview" label={t('aiUsage.other')} value={formatMetric(other)} />
       ) : null}
     </Analytics.Ranking>
   );
@@ -278,16 +274,16 @@ export function AiUsageMetricSelect({
 
 export function AiUsageComposition({
   data,
-  locale,
+  format,
 }: {
   data: AiUsageRecordAnalyticsResponse;
-  locale: string;
+  format: LocaleFormat;
 }) {
   const { t } = useI18n();
   const c = data.composition;
   const isEmpty = data.stats.totals.recordCount === 0;
   const parts = usageTokenParts(c.totalTokens, c.inputTokens ?? 0, c.outputTokens ?? 0);
-  const format = (value: number | null) =>
+  const formatMetric = (value: number | null) =>
     isEmpty ? '0' : value === null ? '—' : formatCompactNumber(value);
   const groups = [
     {
@@ -321,12 +317,12 @@ export function AiUsageComposition({
       groups={groups.map((group) => ({
         label: group.label,
         series: group.series,
-        value: format(group.total),
-        accessibilityLabel: formatUsageNumber(isEmpty ? 0 : group.total, locale),
+        value: formatMetric(group.total),
+        accessibilityLabel: formatUsageNumber(isEmpty ? 0 : group.total, format),
         rows: group.children.map(([label, value]) => ({
           label,
-          value: format(value),
-          accessibilityLabel: formatUsageNumber(isEmpty ? 0 : value, locale),
+          value: formatMetric(value),
+          accessibilityLabel: formatUsageNumber(isEmpty ? 0 : value, format),
         })),
       }))}
       shares={[
@@ -339,7 +335,7 @@ export function AiUsageComposition({
         <ValueRow
           variant="overview"
           label={t('aiUsage.unclassifiedTokens')}
-          value={format(parts.unclassified)}
+          value={formatMetric(parts.unclassified)}
         />
       ) : null}
     </Analytics.Composition>

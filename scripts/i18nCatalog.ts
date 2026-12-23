@@ -173,7 +173,10 @@ export function checkSourceKeys(
   base: TranslationCatalog,
 ): string[] {
   const errors: string[] = [];
-  if (!text.includes('i18n')) return errors;
+  const usesTranslations = text.includes('i18n');
+  const isUI = filename.startsWith('src/frontend/') || filename.startsWith('src/app/');
+  if (!usesTranslations && !(isUI && /\bIntl\b|\btoLocale(?:Date|Time)?String\b/.test(text)))
+    return errors;
   const program = parseStrict(filename, text);
   const lineOf = (offset: number) => text.slice(0, offset).split(LINE_BREAK_RE).length;
   const check = (node: Expression | JSXAttributeValue) => {
@@ -218,7 +221,20 @@ export function checkSourceKeys(
     ImportExpression(node) {
       checkImport(node.source);
     },
+    MemberExpression(node) {
+      if (!isUI || node.computed || node.property.type !== 'Identifier') return;
+      const name = node.property.name;
+      if (
+        (node.object.type === 'Identifier' &&
+          node.object.name === 'Intl' &&
+          (name === 'NumberFormat' || name === 'DateTimeFormat')) ||
+        /^toLocale(?:Date|Time)?String$/.test(name)
+      ) {
+        errors.push(`${filename}:${lineOf(node.start)}: use format from useI18n() for display`);
+      }
+    },
     CallExpression(node) {
+      if (!usesTranslations) return;
       const firstArg = node.arguments[0];
       if (!firstArg || firstArg.type === 'SpreadElement') return;
       if (node.callee.type === 'Identifier' && node.callee.name === 'require') {

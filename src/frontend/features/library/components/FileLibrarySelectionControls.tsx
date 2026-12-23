@@ -25,14 +25,14 @@ export function FileLibrarySelectionControls({
   refresh: () => Promise<unknown>;
   fileOrder?: readonly string[];
 }) {
-  const { t, locale } = useI18n();
+  const { t, format } = useI18n();
   const { toast } = useToast();
   const { selectedIds } = useSelectionState();
   const { exitEditing, selectIds } = useSelectionActions();
   const [movingIds, setMovingIds] = useState<readonly string[] | null>(null);
   const { move, progress } = useMoveLibraryFiles();
   const sharing = useFileActions({ allowConversion: false });
-  const formatter = new Intl.NumberFormat(locale);
+  const formatter = format.numberFormatter();
 
   async function moveSelected(folderId: string | null) {
     if (!movingIds) return;
