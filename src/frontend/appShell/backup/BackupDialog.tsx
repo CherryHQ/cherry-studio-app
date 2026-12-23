@@ -6,7 +6,7 @@ import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useBackendModule } from '@/frontend/data';
+import { useDeviceAccess } from '@/frontend/hooks/devicePermission/useDeviceAccess';
 import { useBackupState } from '@/frontend/hooks/useBackupState';
 import type { BackupExport, BackupPreview, BackupState } from '@/shared/contracts/backup';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
@@ -40,7 +40,7 @@ export function BackupDialog() {
   const { toast } = useToast();
   const report = useBackupErrorReporter();
   const { backup, state } = useBackupState();
-  const permissions = useBackendModule('permissions');
+  const permissions = useDeviceAccess();
   const [pendingAction, setPendingAction] = useState<ExportAction>();
   const runningTitle = RUNNING_PHASE_TITLES[state.phase];
   const exported = state.phase === 'exported' ? state.exported : undefined;

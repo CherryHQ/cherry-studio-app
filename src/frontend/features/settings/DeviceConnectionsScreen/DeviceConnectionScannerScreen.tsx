@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useDesktopPairingInput } from '@/frontend/appShell/devicePairing';
 import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { DesktopScanner } from '@/frontend/components/DesktopPairing';
-import { useBackendModule } from '@/frontend/data';
+import { useOpenPermissionSettings } from '@/frontend/hooks/devicePermission/useOpenPermissionSettings';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
@@ -17,9 +17,9 @@ export function DeviceConnectionScannerScreen() {
   const params = useLocalSearchParams<{ connectionId?: string | string[] }>();
   const connectionId = getSingleRouteParam(params.connectionId);
   const { t } = useTranslation();
+  const openSettings = useOpenPermissionSettings(t('settings.permissions.actionFailed'));
   const router = useRouter();
   const { toast } = useToast();
-  const permissions = useBackendModule('permissions');
   const { camera, isPreparing, isActive, canSubmit, prepare } = useScannerPermissions();
 
   const { setInput } = useDesktopPairingInput();
@@ -43,9 +43,7 @@ export function DeviceConnectionScannerScreen() {
   const isReady = isActive && !isPreparing;
 
   const openSystemSettings = () => {
-    void permissions.openSystemSettings().catch(() => {
-      toast.show({ label: t('settings.permissions.actionFailed'), variant: 'danger' });
-    });
+    void openSettings();
   };
 
   return (
