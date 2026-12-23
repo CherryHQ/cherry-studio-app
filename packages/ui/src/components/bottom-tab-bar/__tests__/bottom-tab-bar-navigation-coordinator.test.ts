@@ -193,4 +193,16 @@ describe('createTabBarNavigationCoordinator', () => {
     coordinator.beginScrub();
     expect(coordinator.consumeOppositeCommitSource('more', 'press')).toBe(false);
   });
+
+  it('preserves A trailing press dedup when rapid A -> B touch commits overlap within 120ms', () => {
+    const coordinator = createTabBarNavigationCoordinator<'chat' | 'agents' | 'more'>('chat');
+
+    coordinator.recordCommitSource('agents', 'touch');
+    jest.advanceTimersByTime(30);
+    coordinator.recordCommitSource('more', 'touch');
+
+    expect(coordinator.consumeOppositeCommitSource('agents', 'press')).toBe(true);
+    expect(coordinator.consumeOppositeCommitSource('agents', 'press')).toBe(false);
+    expect(coordinator.consumeOppositeCommitSource('more', 'press')).toBe(true);
+  });
 });

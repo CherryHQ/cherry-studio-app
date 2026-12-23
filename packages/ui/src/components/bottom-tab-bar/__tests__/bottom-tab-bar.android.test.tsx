@@ -12,6 +12,10 @@ const mockMakeImageFromView = jest.fn();
 const mockRuntimeMake = jest.fn(() => ({ tag: 'android-loupe-effect' }));
 let mockReducedMotion = false;
 const mockAnimatedStyles = new WeakMap<object, () => Record<string, unknown>>();
+let mockPanHandlers: {
+  onTouchesDown?: (event: { changedTouches: { x: number; y: number }[] }) => void;
+  onTouchesUp?: (event: { changedTouches: { x: number; y: number }[] }) => void;
+} = {};
 
 jest.mock('../../../motion-preferences', () => ({
   useLiveReducedMotion: () => mockReducedMotion,
@@ -80,9 +84,15 @@ jest.mock('react-native-gesture-handler', () => {
           onFinalize: () => gesture,
           onStart: () => gesture,
           onTouchesCancelled: () => gesture,
-          onTouchesDown: () => gesture,
+          onTouchesDown: (handler: typeof mockPanHandlers.onTouchesDown) => {
+            mockPanHandlers.onTouchesDown = handler;
+            return gesture;
+          },
           onTouchesMove: () => gesture,
-          onTouchesUp: () => gesture,
+          onTouchesUp: (handler: typeof mockPanHandlers.onTouchesUp) => {
+            mockPanHandlers.onTouchesUp = handler;
+            return gesture;
+          },
           onUpdate: () => gesture,
         };
         return gesture;
@@ -180,6 +190,7 @@ describe('BottomTabBar.android', () => {
 
   beforeEach(() => {
     mockReducedMotion = false;
+    mockPanHandlers = {};
     AccessibilityInfo.isReduceMotionEnabled = jest.fn(async () => mockReducedMotion);
     mockMakeImageFromView.mockResolvedValue({ dispose: mockDisposeSnapshot });
   });
@@ -334,5 +345,39 @@ describe('BottomTabBar.android', () => {
       );
     });
     expect(renderer!.root.findAllByType('Canvas' as never)).toHaveLength(0);
+  });
+
+  it('ignores an overlapping second onTouchesDown while a touch is already active', async () => {
+    const onValueChange = jest.fn();
+    await act(async () => {
+      renderer = create(
+        <BottomTabBar
+          items={items}
+          onValueChange={onValueChange}
+          testID="android-dock"
+          value="chat"
+        />,
+      );
+    });
+
+    await act(async () => {
+      renderer!.root.findByProps({ testID: 'android-dock-strip' }).props.onLayout({
+        nativeEvent: { layout: { width: 354 } },
+      });
+    });
+
+    act(() => {
+      // Touch slot 1 (agents: x=177), then overlapping second touch on slot 2 (more: x=310).
+      mockPanHandlers.onTouchesDown?.({ changedTouches: [{ x: 177, y: 24 }] });
+      mockPanHandlers.onTouchesDown?.({ changedTouches: [{ x: 310, y: 24 }] });
+      mockPanHandlers.onTouchesUp?.({ changedTouches: [{ x: 177, y: 24 }] });
+    });
+
+    await act(async () => {
+      await new Promise((resolve) => globalThis.setTimeout(resolve, 60));
+    });
+
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(onValueChange).toHaveBeenCalledWith('agents');
   });
 });

@@ -1,6 +1,13 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
-import type { ReactNode } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { type ReactNode, use, useCallback, useRef } from 'react';
+import {
+  type GestureResponderEvent,
+  Platform,
+  ScrollView,
+  Text,
+  View,
+  type ViewInstance,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ContentStack, Inline } from '../../layout/content-stack';
@@ -11,7 +18,10 @@ import { Chip } from '../chip';
 import { FilePlaceholder } from '../file-preview/components/file-placeholder';
 import { ActionMenu, ContextMenu, type MenuItem } from '../menu';
 import { FileBrowserRow, type FileBrowserRowProps } from './file-browser-row';
+import { FileCollectionMenuContext, FileCollectionMenuHost } from './file-collection-menu-context';
 import { CollectionList } from './file-lists';
+
+const EMPTY_MENU_ITEMS: readonly MenuItem[] = [];
 
 function Frame({
   children,
@@ -80,7 +90,9 @@ function Filters<T extends string>({
 }
 
 export type FileCollectionEntryProps = FileBrowserRowProps & {
-  menuItems: readonly MenuItem[];
+  menuItems?: readonly MenuItem[];
+  getMenuItems?: () => readonly MenuItem[];
+  hasMenu?: boolean;
   manageLabel: string;
   manageTestID?: string;
   /** Only files opened alongside the collection own a persistent highlight. */
@@ -89,31 +101,73 @@ export type FileCollectionEntryProps = FileBrowserRowProps & {
 
 function Entry({
   active,
+  getMenuItems,
+  hasMenu,
   manageLabel,
   manageTestID,
   menuItems,
   ...props
 }: FileCollectionEntryProps) {
-  const row = <FileBrowserRow {...props} />;
+  const menuHost = use(FileCollectionMenuContext);
+  const manageRef = useRef<ViewInstance | null>(null);
+  const useHostedMenu = Platform.OS === 'android' && menuHost !== null;
+  const canOpenMenu = hasMenu ?? (menuItems ? menuItems.length > 0 : false);
+  const resolveMenuItems = useCallback(
+    () => menuItems ?? getMenuItems?.() ?? EMPTY_MENU_ITEMS,
+    [getMenuItems, menuItems],
+  );
+  const handleLongPress = useCallback(
+    (event: GestureResponderEvent) => {
+      if (!menuHost) return;
+      const { pageX, pageY } = event.nativeEvent;
+      menuHost.open(resolveMenuItems, { height: 0, pageX, pageY, width: 0 });
+    },
+    [menuHost, resolveMenuItems],
+  );
+  const handleManagePress = useCallback(() => {
+    if (!menuHost) return;
+    manageRef.current?.measureInWindow((pageX, pageY, width, height) => {
+      menuHost.open(resolveMenuItems, { height, pageX, pageY, width }, manageRef.current);
+    });
+  }, [menuHost, resolveMenuItems]);
+
+  if (useHostedMenu) {
+    return (
+      <Inline gap="compact">
+        <ContentStack size="remaining">
+          <FileBrowserRow
+            {...props}
+            active={active}
+            delayLongPress={400}
+            onLongPress={canOpenMenu ? handleLongPress : undefined}
+          />
+        </ContentStack>
+        {canOpenMenu ? (
+          <Button
+            accessibilityLabel={manageLabel}
+            hitSlop={6}
+            icon={<EllipsisIcon />}
+            onPress={handleManagePress}
+            ref={manageRef}
+            size="sm"
+            testID={manageTestID}
+            variant="ghost"
+          />
+        ) : null}
+      </Inline>
+    );
+  }
+
+  const resolvedItems = menuItems ?? (hasMenu && getMenuItems ? getMenuItems() : EMPTY_MENU_ITEMS);
   return (
     <Inline gap="compact">
       <ContentStack size="remaining">
-        <ContextMenu items={menuItems}>
-          {active === undefined ? (
-            row
-          ) : (
-            <View
-              className={
-                active ? 'bg-secondary-active -mx-2 rounded-2xl border-continuous px-2' : undefined
-              }
-            >
-              {row}
-            </View>
-          )}
+        <ContextMenu items={resolvedItems}>
+          <FileBrowserRow {...props} active={active} />
         </ContextMenu>
       </ContentStack>
-      {menuItems.length > 0 ? (
-        <ActionMenu items={menuItems}>
+      {resolvedItems.length > 0 ? (
+        <ActionMenu items={resolvedItems}>
           <Button
             accessibilityLabel={manageLabel}
             hitSlop={6}
@@ -192,6 +246,7 @@ export const FileCollection = Object.assign(Frame, {
   Header,
   Filters,
   List: CollectionList,
+  MenuHost: FileCollectionMenuHost,
   Entry,
   Feedback,
   Loading,

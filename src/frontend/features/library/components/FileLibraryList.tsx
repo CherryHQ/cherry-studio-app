@@ -150,6 +150,7 @@ export function FileLibraryList({
     [displayedEntries],
   );
   const listScopeKey = JSON.stringify([Boolean(directory), folderId ?? null, filter, searchQuery]);
+  const menuDismissKey = JSON.stringify([isEditing, listScopeKey]);
   useAutoSelectMasterFile(visibleFileIds, isSearchPending || isLoading, listScopeKey);
   const activeFileId = masterDetail?.isMasterDetail ? masterDetail.selectedFileId : null;
 
@@ -221,25 +222,27 @@ export function FileLibraryList({
 
   return (
     <>
-      <FileCollection.List
-        bottomInset={bottomInset}
-        ref={listRef}
-        data={listItems}
-        extraData={listExtraData}
-        keyExtractor={libraryItemKeyExtractor}
-        getItemType={libraryItemType}
-        ListEmptyComponent={listEmpty}
-        ListFooterComponent={
-          directory?.folders.length && displayedEntries.length === 0
-            ? error || isLoading || isLoadingMore
-              ? listEmpty
-              : null
-            : listFooter
-        }
-        onEndReached={loadMore}
-        renderItem={renderLibraryItem}
-        testID="file-library-list"
-      />
+      <FileCollection.MenuHost dismissKey={menuDismissKey}>
+        <FileCollection.List
+          bottomInset={bottomInset}
+          ref={listRef}
+          data={listItems}
+          extraData={listExtraData}
+          keyExtractor={libraryItemKeyExtractor}
+          getItemType={libraryItemType}
+          ListEmptyComponent={listEmpty}
+          ListFooterComponent={
+            directory?.folders.length && displayedEntries.length === 0
+              ? error || isLoading || isLoadingMore
+                ? listEmpty
+                : null
+              : listFooter
+          }
+          onEndReached={loadMore}
+          renderItem={renderLibraryItem}
+          testID="file-library-list"
+        />
+      </FileCollection.MenuHost>
       <FileLibrarySelectionControls
         refresh={refresh}
         fileOrder={displayedEntries.map((file) => file.entry.id)}
@@ -263,7 +266,7 @@ function renderLibraryItem({ extraData, item }: LegendListRenderItemProps<FileLi
       <FileLibraryFolderItem
         disabled={data.isEditing}
         folder={item.folder}
-        menuItems={data.isEditing ? [] : data.getMenuItems({ kind: 'folder', folder: item.folder })}
+        getMenuItems={data.getMenuItems}
         modifiedDate={data.dateFormatter.format(item.folder.updatedAt)}
         onOpen={data.directory.onOpen}
       />
@@ -277,18 +280,14 @@ function FileItem({ item, data }: { item: FileLibraryEntry; data: FileLibraryLis
   const location = item.libraryFile?.folderId
     ? data.folderPaths?.get(item.libraryFile.folderId)
     : undefined;
-  const menuItems =
-    !data.isEditing && item.libraryFile
-      ? data.getMenuItems({ kind: 'file', file: item.libraryFile })
-      : [];
   return (
     <FileLibraryRow
+      getMenuItems={data.getMenuItems}
       isActive={data.activeFileId === item.entry.id}
       isEditing={data.isEditing}
       isSelected={data.selectedIds.has(item.entry.id)}
       item={item}
       location={location}
-      menuItems={menuItems}
       modifiedDate={data.dateFormatter.format(item.entry.updatedAt)}
       onOpen={data.onOpen}
       onToggle={data.onToggle}

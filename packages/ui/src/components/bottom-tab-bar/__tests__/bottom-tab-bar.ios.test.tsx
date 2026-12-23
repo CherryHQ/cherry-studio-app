@@ -2,7 +2,10 @@ import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { GLASS_LENS_BLEED_X } from '../../../materials/glass-lens/glass-lens-shader';
+import {
+  GLASS_LENS_BLEED_X,
+  GLASS_LENS_BLEED_Y,
+} from '../../../materials/glass-lens/glass-lens-shader';
 import { BottomTabBar } from '../bottom-tab-bar.ios';
 import {
   BOTTOM_TAB_BAR_PILL_HEIGHT,
@@ -1139,8 +1142,8 @@ describe('BottomTabBar.ios', () => {
     const handlers = getScrubHandlers();
     const startPillX = (getPillX() as [{ translateX: number }])[0].translateX;
     const pillCenterX = startPillX + BOTTOM_TAB_BAR_PILL_WIDTH / 2;
-    const baseCenterX = (uniforms.get().uCenter as [number, number])[0];
-    const baseCenterY = (uniforms.get().uCenter as [number, number])[1];
+    const baseCenterX = GLASS_LENS_BLEED_X + pillCenterX;
+    const baseCenterY = GLASS_LENS_BLEED_Y + BOTTOM_TAB_BAR_ROW_HEIGHT / 2;
 
     reanimated.withSpring.mockClear();
     act(() => {
@@ -1182,10 +1185,8 @@ describe('BottomTabBar.ios', () => {
     const settled = uniforms.get();
     expect(settled.uLensProgress).toBe(0);
     expect(settled.uTouch).toEqual([0, 0, 0]);
-    expect((settled.uHalfSize as [number, number])[0]).toBeCloseTo(BOTTOM_TAB_BAR_PILL_WIDTH / 2);
-    expect((settled.uHalfSize as [number, number])[1]).toBeCloseTo(BOTTOM_TAB_BAR_PILL_HEIGHT / 2);
-    expect((settled.uCenter as [number, number])[0]).toBeCloseTo(baseCenterX);
-    expect((settled.uCenter as [number, number])[1]).toBeCloseTo(baseCenterY);
+    expect(settled.uHalfSize).toEqual([0, 0]);
+    expect(settled.uCenter).toEqual([GLASS_LENS_BLEED_X, GLASS_LENS_BLEED_Y]);
     expect(reanimated.withSpring).toHaveBeenCalledWith(
       0,
       expect.objectContaining({ damping: 9.6, stiffness: 256, reduceMotion: 'never' }),
@@ -1390,7 +1391,8 @@ describe('BottomTabBar.ios', () => {
 
     act(() => handlers.onEnd(dragEvent, false));
     expect(uniforms.get().uLensProgress).toBe(0);
-    expect((uniforms.get().uCenter as [number, number])[1]).toBeCloseTo(baseCenterY);
+    expect(uniforms.get().uHalfSize).toEqual([0, 0]);
+    expect(uniforms.get().uCenter).toEqual([GLASS_LENS_BLEED_X, GLASS_LENS_BLEED_Y]);
   });
 
   it('suppresses lens canvas under Reduce Transparency and resets touch pull under Reduce Motion', async () => {

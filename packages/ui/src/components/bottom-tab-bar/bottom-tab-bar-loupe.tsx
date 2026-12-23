@@ -68,9 +68,21 @@ const LOUPE_SETTLE_TIMING = {
 } as const;
 const PILL_SLIDE_SPRING = { ...spring.tactile, reduceMotion: ReduceMotion.Never } as const;
 const LOUPE_SCRUB_SPRING = { ...spring.tactile, reduceMotion: ReduceMotion.Never } as const;
-const GEL_WAVE_X_SPRING = { ...glassMotion.gelWaveX, reduceMotion: ReduceMotion.Never } as const;
-const GEL_WAVE_Y_SPRING = { ...glassMotion.gelWaveY, reduceMotion: ReduceMotion.Never } as const;
-const GEL_RELEASE_SPRING = { ...glassMotion.gelRelease, reduceMotion: ReduceMotion.Never } as const;
+const GEL_WAVE_X_SPRING = {
+  ...glassMotion.gelWaveX,
+  energyThreshold: 1e-2,
+  reduceMotion: ReduceMotion.Never,
+} as const;
+const GEL_WAVE_Y_SPRING = {
+  ...glassMotion.gelWaveY,
+  energyThreshold: 1e-2,
+  reduceMotion: ReduceMotion.Never,
+} as const;
+const GEL_RELEASE_SPRING = {
+  ...glassMotion.gelRelease,
+  energyThreshold: 1e-2,
+  reduceMotion: ReduceMotion.Never,
+} as const;
 const PRESS_IN_CONFIG = { ...pressMotion.pressIn, reduceMotion: ReduceMotion.Never } as const;
 const PRESS_OUT_CONFIG = { ...pressMotion.pressOut, reduceMotion: ReduceMotion.Never } as const;
 const GEL_GROW_X_PX = 5;
@@ -801,7 +813,7 @@ export function BottomTabBarLoupe<TValue extends string>({
         .failOffsetY([-28, 28])
         .onTouchesDown((event) => {
           'worklet';
-          if (scrubActive.get() || !event.changedTouches?.length) return;
+          if (scrubActive.get() || touchActive.get() || !event.changedTouches?.length) return;
           const touch = event.changedTouches[0];
           const pillCenterY = BOTTOM_TAB_BAR_ROW_HEIGHT / 2;
           if (

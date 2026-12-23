@@ -12,11 +12,11 @@ function stripComments(source: string) {
 }
 
 describe('app keep-alive and sidebar render isolation contract', () => {
-  test('MainTabsNavigator keeps visited root tabs attached via JSX prop', () => {
+  test('MainTabsNavigator detaches inactive root tabs on Android while preserving JS state', () => {
     const source = stripComments(
       readRepoFile('src/frontend/appShell/navigationShell/MainTabsNavigator/MainTabsNavigator.tsx'),
     );
-    expect(source).toMatch(/<Tabs\b[^>]*\bdetachInactiveScreens=\{false\}/s);
+    expect(source).toMatch(/<Tabs\b[^>]*\bdetachInactiveScreens=\{Platform\.OS === 'android'\}/s);
   });
 
   test('Sidebar keeps the overlay mounted after initial warmup', () => {
