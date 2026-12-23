@@ -180,7 +180,7 @@ export type RuntimeToolResult = {
   /** Preserve an already committed effect's receipt if its system instruction update fails. */
   instructionsFailureValue?: RuntimeJsonValue;
   /** Trusted built-in control hint to expose deferred tools on the next model call. */
-  addTools?: readonly string[];
+  addTools?: string[];
   /** Trusted callback metadata; never inferred from the JSON inside value. */
   failure?: {
     error: RuntimeError;

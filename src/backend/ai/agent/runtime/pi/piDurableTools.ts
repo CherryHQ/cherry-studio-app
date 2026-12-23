@@ -130,6 +130,17 @@ const TOOL_SETTINGS_CHANGED_MESSAGE =
   'Tool settings changed since it was offered. Start a new turn to retry.';
 const TOOL_DISCOVERY_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000] as const;
 const SCRIPT_TIMEOUT_SETTLE_GRACE_MS = 20;
+/**
+ * Built-in context loaders mutate system instructions and/or model tool offers (`control.addTools`)
+ * and rely on top-level branch receipts for cross-turn restoration, so they must run directly
+ * from the model rather than as nested Code Mode calls.
+ */
+const MODEL_ONLY_BUILTIN_TOOLS = new Set([
+  'load_workflow',
+  'load_skill',
+  'install_skill',
+  'adapt_skill',
+]);
 
 /**
  * Adapt existing capabilities to Pi's task boundary. Side effects are unsafe to replay after intent.
@@ -612,10 +623,13 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
         interactions &&
         tool.ref.source === 'builtin' &&
         tool.ref.capabilityId === DURABLE_QUESTION_TOOL_NAME;
+      const modelOnly =
+        tool.ref.source === 'builtin' && MODEL_ONLY_BUILTIN_TOOLS.has(tool.ref.capabilityId);
       return defineTool({
         name: tool.providerName,
         description: tool.description,
         parameters: toolParameters(tool),
+        ...(modelOnly ? { callers: ['model'] as const } : {}),
         structuredOutputSchema: {
           type: 'object',
           properties: {

@@ -728,7 +728,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       initialInstructions: stored.initialInstructions,
       options: { ...stored.options },
       ...(stored.subagents ? { subagents: true } : {}),
-      ...(stored.subagentsEager ? { subagentsEager: true } : {}),
+      ...(stored.subagentsEager !== undefined ? { subagentsEager: stored.subagentsEager } : {}),
       tools: stored.tools.map((tool) => this.toolTemplate(tool)),
       ...(stored.mcpNamespaces
         ? { mcpNamespaces: stored.mcpNamespaces.map((namespace) => ({ ...namespace })) }
@@ -1578,7 +1578,9 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
             }
             return { result, artifacts };
           },
-          { eager: Boolean(configuration.subagentsEager) },
+          // Legacy persisted configs with `subagents: true` and no `subagentsEager` field
+          // offered subagent tools eagerly; preserve that on upgrade so in-flight tasks recover.
+          { eager: configuration.subagentsEager !== false },
         ),
       );
     }
@@ -1831,8 +1833,10 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       version: 2,
       tools: input.tools.map(piToolBlueprint),
       ...(webRoutes ? { webRoutes } : {}),
-      ...(input.subagents && (input.kind === 'image' || nativeOnly)
-        ? { subagents: false, subagentsEager: false }
+      ...(input.subagents
+        ? input.kind === 'image' || nativeOnly
+          ? { subagents: false, subagentsEager: false }
+          : { subagentsEager: input.subagentsEager ?? false }
         : {}),
     });
   }

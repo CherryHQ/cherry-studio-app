@@ -2416,7 +2416,7 @@ export class DurableAgentHost implements AgentProtocol {
         : plan.tools,
       mcpNamespaces: plan.mcpNamespaces,
       ...(subagentsEnabled
-        ? { subagents: true, ...(plan.hasSubagentHistory ? { subagentsEager: true } : {}) }
+        ? { subagents: true, subagentsEager: Boolean(plan.hasSubagentHistory) }
         : {}),
       ...(plan.webTools && !plan.imageGeneration ? { webTools: plan.webTools } : {}),
       initialInstructions:

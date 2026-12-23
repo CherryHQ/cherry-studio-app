@@ -2827,6 +2827,48 @@ describe('Subagent tools', () => {
     }
   });
 
+  test('reopening a legacy persisted subagent lane without subagentsEager preserves eager subagent tools', async () => {
+    const state = fixture();
+    scriptedToolRequests(state, [[]]);
+    state.ports.subagent = jest.fn();
+    const opened = jest.spyOn(PiDurableRuntime, 'open');
+    const firstRuntime = state.create();
+    try {
+      await firstRuntime.initialize(state.database, state.ports);
+      await firstRuntime.ensureConversation({
+        ...seed,
+        configuration: { ...seed.configuration, subagents: true },
+      });
+      const engine = await opened.mock.results[0]!.value;
+      const key = lane.sessionId;
+      const stored = { ...(await engine.configuration(key)) };
+      delete stored.subagentsEager;
+      await engine.restoreConfiguration(key, stored, {});
+      await firstRuntime.close();
+
+      const restoredRuntime = state.create();
+      jest.spyOn(restoredRuntime, 'unfinishedLanes').mockResolvedValueOnce([lane]);
+      await restoredRuntime.initialize(state.database, state.ports);
+      try {
+        await submitAndWait(restoredRuntime, input('legacy-subagent-upgrade'));
+        const offered = getCurrentTools(state.requests[0]!.messages).map((tool) => tool.name);
+        expect(offered).toEqual(
+          expect.arrayContaining([
+            'subagent',
+            'list_subagents',
+            'message_subagent',
+            'stop_subagent',
+            'retry_subagent',
+          ]),
+        );
+      } finally {
+        await restoredRuntime.close();
+      }
+    } finally {
+      opened.mockRestore();
+    }
+  });
+
   test('a child can finish after 25 tool rounds without gaining delegation tools', async () => {
     const chat = delegatedChat([
       [searchSubagent],

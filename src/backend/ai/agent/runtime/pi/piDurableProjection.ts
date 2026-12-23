@@ -45,6 +45,7 @@ import { readPiCompactionFailure } from './piCompaction';
 import { readPiTerminalError } from './piModelError';
 import { applyPiReplyEdits, PI_REPLY_EDIT_KIND } from './piReplyEditing';
 import { piDurableUsage } from './piStreamEvents';
+import { MAX_TOOL_INSTRUCTION_SECTIONS } from './piToolInstructions';
 import { readPiWebResult } from './PiWebResponse';
 import { PI_WEB_FAILURE_GROUP } from './piWebTools';
 
@@ -93,7 +94,7 @@ export const PiConfigurationSchema = z
     instructions: z.string(),
     initialInstructions: z
       .array(z.object({ key: z.string().min(1).max(256), text: z.string().min(1).max(128_000) }))
-      .max(64)
+      .max(MAX_TOOL_INSTRUCTION_SECTIONS)
       .default([]),
     options: RuntimeOptionsSchema,
     subagents: z.boolean().optional(),
