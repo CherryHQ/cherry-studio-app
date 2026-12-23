@@ -17,7 +17,7 @@ import {
   UniqueModelIdSchema,
 } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
-import { isImageGenerationModel } from '@/shared/utils/modelPurpose';
+import { isImageGenerationModel, isTextGenerationModel } from '@/shared/utils/modelPurpose';
 import { CHAT_ENDPOINT_TYPES } from '@/shared/utils/providerEndpoints';
 
 import { buildModelPricing, type ModelPricingDraft } from './providerModelPricing';
@@ -169,26 +169,58 @@ export function getProviderModelAddEndpointOptions(provider: Provider) {
   });
 }
 
+function isConvertingNonTextToText(
+  form: ProviderModelAddFormState,
+  drawing: boolean,
+  baseline?: Model,
+): boolean {
+  return (
+    !drawing &&
+    Boolean(baseline && !isTextGenerationModel(baseline)) &&
+    (form.primaryType === 'text' ||
+      form.capabilities.drawing === false ||
+      form.capabilities.embedding === false ||
+      form.capabilities.rerank === false)
+  );
+}
+
 export function getProviderModelAddCapabilities(form: ProviderModelAddFormState, baseline?: Model) {
+  const drawing = Boolean(
+    isProviderModelImageEndpoint(form.endpointType) ||
+    (form.endpointType === 'auto' && baseline?.endpointTypes?.some(isProviderModelImageEndpoint)) ||
+    (form.capabilities.drawing ?? (baseline ? isImageGenerationModel(baseline) : false)),
+  );
   const capabilities = Object.fromEntries(
-    Object.entries(providerModelCapabilityValues).map(([key, value]) => [
-      key,
-      form.capabilities[key as ProviderModelAddCapability] ??
-        (baseline?.capabilities.includes(value) ||
-          (key === 'vision' && baseline?.inputModalities?.includes(MODALITY.IMAGE)) ||
-          (key === 'audio' && baseline?.inputModalities?.includes(MODALITY.AUDIO)) ||
-          (key === 'video' && baseline?.inputModalities?.includes(MODALITY.VIDEO)) ||
-          false),
-    ]),
+    Object.entries(providerModelCapabilityValues).map(([key, value]) => {
+      if (key === 'vision') {
+        const inheritedVision = isConvertingNonTextToText(form, drawing, baseline)
+          ? Boolean(
+              (baseline?.capabilities.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION) &&
+                (!baseline.inputModalities?.length ||
+                  baseline.inputModalities.includes(MODALITY.IMAGE))) ||
+              (baseline?.outputModalities?.includes(MODALITY.TEXT) &&
+                baseline.inputModalities?.includes(MODALITY.IMAGE)),
+            )
+          : Boolean(
+              baseline?.inputModalities?.length
+                ? baseline.inputModalities.includes(MODALITY.IMAGE)
+                : baseline?.capabilities.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION),
+            );
+        return [key, form.capabilities.vision ?? inheritedVision];
+      }
+      return [
+        key,
+        form.capabilities[key as ProviderModelAddCapability] ??
+          (baseline?.capabilities.includes(value) ||
+            (key === 'audio' && baseline?.inputModalities?.includes(MODALITY.AUDIO)) ||
+            (key === 'video' && baseline?.inputModalities?.includes(MODALITY.VIDEO)) ||
+            false),
+      ];
+    }),
   ) as ProviderModelCapabilities;
   return {
     ...capabilities,
-    drawing: Boolean(
-      isProviderModelImageEndpoint(form.endpointType) ||
-      (form.endpointType === 'auto' &&
-        baseline?.endpointTypes?.some(isProviderModelImageEndpoint)) ||
-      (form.capabilities.drawing ?? (baseline ? isImageGenerationModel(baseline) : false)),
-    ),
+    drawing,
   };
 }
 
@@ -450,8 +482,13 @@ export function buildProviderModelCapabilityFields(
   const needsImageInput =
     vision || (fields.endpointTypes ?? endpoints)?.includes(ENDPOINT_TYPE.OPENAI_IMAGE_EDIT);
   const inheritedInputModalities = new Set(baseline?.inputModalities ?? [MODALITY.TEXT]);
+  if (
+    !baseline?.inputModalities?.length &&
+    baseline?.capabilities.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION)
+  ) {
+    inheritedInputModalities.add(MODALITY.IMAGE);
+  }
   for (const [key, modality] of [
-    ['vision', MODALITY.IMAGE],
     ['audio', MODALITY.AUDIO],
     ['video', MODALITY.VIDEO],
   ] as const) {
@@ -461,6 +498,7 @@ export function buildProviderModelCapabilityFields(
   if (
     visionOverride !== undefined ||
     drawingOverride === false ||
+    isConvertingNonTextToText(form, drawing, baseline) ||
     fields.endpointTypes?.includes(ENDPOINT_TYPE.OPENAI_IMAGE_EDIT) ||
     saveVertexImageMetadata
   ) {
@@ -481,6 +519,14 @@ export function buildProviderModelCapabilityFields(
     if (modalities.size === 0) modalities.add(MODALITY.TEXT);
     fields.outputModalities = [...modalities];
   }
+  const nextOutputModalities = fields.outputModalities ?? baseline?.outputModalities;
+  if (
+    isConvertingNonTextToText(form, drawing, baseline) &&
+    nextOutputModalities?.length &&
+    !nextOutputModalities.includes(MODALITY.TEXT)
+  ) {
+    fields.outputModalities = [MODALITY.TEXT];
+  }
   for (const [key, modality] of [
     ['audio', MODALITY.AUDIO],
     ['video', MODALITY.VIDEO],
@@ -490,6 +536,7 @@ export function buildProviderModelCapabilityFields(
     const modalities = new Set(fields.inputModalities ?? inheritedInputModalities);
     if (override) modalities.add(modality);
     else modalities.delete(modality);
+    if (modalities.size === 0) modalities.add(MODALITY.TEXT);
     fields.inputModalities = [...modalities];
   }
   if (

@@ -2,6 +2,7 @@ import { ENDPOINT_TYPE, MODALITY } from '@cherrystudio/provider-registry';
 
 import { createUniqueModelId, MODEL_CAPABILITY, type Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
+import { supportsChatImageInput } from '@/shared/utils/modelCapabilities';
 import { isImageGenerationModel } from '@/shared/utils/modelPurpose';
 
 import {
@@ -206,6 +207,281 @@ describe('provider model add helpers', () => {
       inputModalities: [MODALITY.TEXT, MODALITY.AUDIO, MODALITY.VIDEO],
     });
     expect(result.input).not.toHaveProperty('pricing');
+  });
+
+  test('shows inherited chat image input and writes inputModalities without freezing capabilities', () => {
+    const baseline = catalogModel('custom-model', {
+      capabilities: [MODEL_CAPABILITY.FUNCTION_CALL],
+      inputModalities: [MODALITY.TEXT, MODALITY.IMAGE],
+    });
+    const settings = createModelEditSettings(baseline);
+    expect(getProviderModelAddCapabilities(settings, baseline).vision).toBe(true);
+    const disabledPatch = buildModelEditSettingsPatch(baseline, openaiProvider, {
+      ...settings,
+      capabilities: { vision: false },
+    }).patch;
+    expect(disabledPatch).toMatchObject({ inputModalities: [MODALITY.TEXT] });
+    expect(disabledPatch).not.toHaveProperty('capabilities');
+    expect(
+      getProviderModelAddCapabilities(settings, { ...baseline, inputModalities: [MODALITY.TEXT] })
+        .vision,
+    ).toBe(false);
+  });
+
+  test('does not re-add image modality from stale IMAGE_RECOGNITION when toggling audio or clearing the last video modality', () => {
+    const baseline = catalogModel('legacy-model', {
+      capabilities: [MODEL_CAPABILITY.IMAGE_RECOGNITION],
+      inputModalities: [MODALITY.TEXT],
+    });
+    const settings = createModelEditSettings(baseline);
+    expect(getProviderModelAddCapabilities(settings, baseline).vision).toBe(false);
+    expect(
+      buildModelEditSettingsPatch(baseline, openaiProvider, {
+        ...settings,
+        capabilities: { audio: true },
+      }).patch,
+    ).toMatchObject({
+      inputModalities: [MODALITY.TEXT, MODALITY.AUDIO],
+    });
+
+    const videoOnly = catalogModel('legacy-video-model', {
+      capabilities: [MODEL_CAPABILITY.IMAGE_RECOGNITION, MODEL_CAPABILITY.VIDEO_RECOGNITION],
+      inputModalities: [MODALITY.VIDEO],
+      outputModalities: [MODALITY.TEXT],
+    });
+    const videoSettings = createModelEditSettings(videoOnly);
+    expect(getProviderModelAddCapabilities(videoSettings, videoOnly).vision).toBe(false);
+    const patch = buildModelEditSettingsPatch(videoOnly, openaiProvider, {
+      ...videoSettings,
+      capabilities: { video: false },
+    }).patch;
+    expect(patch?.inputModalities).toEqual([MODALITY.TEXT]);
+    expect(supportsChatImageInput({ ...videoOnly, ...patch })).toBe(false);
+  });
+
+  test('keeps non-chat model image input editable in settings while excluding it from chat vision', () => {
+    const baseline = catalogModel('gemini-embedding-2', {
+      capabilities: [MODEL_CAPABILITY.EMBEDDING, MODEL_CAPABILITY.IMAGE_RECOGNITION],
+      inputModalities: [MODALITY.TEXT, MODALITY.IMAGE],
+      outputModalities: [MODALITY.VECTOR],
+    });
+    const settings = createModelEditSettings(baseline);
+    expect(supportsChatImageInput(baseline)).toBe(false);
+    expect(getProviderModelAddCapabilities(settings, baseline).vision).toBe(true);
+
+    const offPatch = buildModelEditSettingsPatch(baseline, openaiProvider, {
+      ...settings,
+      capabilities: { vision: false },
+    }).patch;
+    expect(offPatch).toMatchObject({
+      capabilities: [MODEL_CAPABILITY.EMBEDDING],
+      inputModalities: [MODALITY.TEXT],
+    });
+    const disabled: Model = {
+      ...baseline,
+      capabilities: offPatch?.capabilities ?? baseline.capabilities,
+      inputModalities: offPatch?.inputModalities ?? baseline.inputModalities,
+    };
+    expect(
+      getProviderModelAddCapabilities(createModelEditSettings(disabled), disabled).vision,
+    ).toBe(false);
+    expect(supportsChatImageInput(disabled)).toBe(false);
+
+    const onPatch = buildModelEditSettingsPatch(disabled, openaiProvider, {
+      ...createModelEditSettings(disabled),
+      capabilities: { vision: true },
+    }).patch;
+    expect(onPatch).toMatchObject({
+      capabilities: [MODEL_CAPABILITY.EMBEDDING, MODEL_CAPABILITY.IMAGE_RECOGNITION],
+      inputModalities: [MODALITY.TEXT, MODALITY.IMAGE],
+    });
+    const reenabled: Model = {
+      ...disabled,
+      capabilities: onPatch?.capabilities ?? disabled.capabilities,
+      inputModalities: onPatch?.inputModalities ?? disabled.inputModalities,
+    };
+    expect(
+      getProviderModelAddCapabilities(createModelEditSettings(reenabled), reenabled).vision,
+    ).toBe(true);
+    expect(supportsChatImageInput(reenabled)).toBe(false);
+  });
+
+  test('keeps image-only output models without IMAGE_GENERATION editable in settings while excluding them from chat vision', () => {
+    const baseline = catalogModel('ernie-irag-edit', {
+      capabilities: [],
+      inputModalities: [MODALITY.TEXT, MODALITY.IMAGE],
+      outputModalities: [MODALITY.IMAGE],
+    });
+    const settings = createModelEditSettings(baseline);
+    expect(supportsChatImageInput(baseline)).toBe(false);
+    expect(getProviderModelAddCapabilities(settings, baseline).vision).toBe(true);
+
+    const offPatch = buildModelEditSettingsPatch(baseline, openaiProvider, {
+      ...settings,
+      capabilities: { vision: false },
+    }).patch;
+    const disabled: Model = {
+      ...baseline,
+      capabilities: offPatch?.capabilities ?? baseline.capabilities,
+      inputModalities: offPatch?.inputModalities ?? baseline.inputModalities,
+    };
+    expect(
+      getProviderModelAddCapabilities(createModelEditSettings(disabled), disabled).vision,
+    ).toBe(false);
+
+    const onPatch = buildModelEditSettingsPatch(disabled, openaiProvider, {
+      ...createModelEditSettings(disabled),
+      capabilities: { vision: true },
+    }).patch;
+    const reenabled: Model = {
+      ...disabled,
+      capabilities: onPatch?.capabilities ?? disabled.capabilities,
+      inputModalities: onPatch?.inputModalities ?? disabled.inputModalities,
+    };
+    expect(
+      getProviderModelAddCapabilities(createModelEditSettings(reenabled), reenabled).vision,
+    ).toBe(true);
+    expect(supportsChatImageInput(reenabled)).toBe(false);
+  });
+
+  test('normalizes outputModalities to text when converting an embedding model to text after a drawing round-trip', () => {
+    const baseline = catalogModel('gemini-embedding-2', {
+      capabilities: [MODEL_CAPABILITY.IMAGE_RECOGNITION, MODEL_CAPABILITY.IMAGE_GENERATION],
+      inputModalities: [MODALITY.TEXT, MODALITY.IMAGE],
+      outputModalities: [MODALITY.VECTOR, MODALITY.IMAGE],
+    });
+    const textForm = {
+      ...createInitialProviderModelAddFormState(),
+      modelId: 'gemini-embedding-2',
+      capabilities: { drawing: false },
+      endpointType: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+    };
+    const saved = build(textForm, baseline).input;
+    expect(saved?.outputModalities).toEqual([MODALITY.TEXT]);
+    expect(
+      supportsChatImageInput({
+        ...baseline,
+        capabilities: saved?.capabilities ?? baseline.capabilities,
+        inputModalities: saved?.inputModalities ?? baseline.inputModalities,
+        outputModalities: saved?.outputModalities ?? baseline.outputModalities,
+      }),
+    ).toBe(true);
+  });
+
+  test('preserves chat image input across chat -> drawing -> text for modality-only models like qwen3-8-max', () => {
+    const chatBaseline = catalogModel('qwen3-8-max', {
+      capabilities: [MODEL_CAPABILITY.REASONING, MODEL_CAPABILITY.FUNCTION_CALL],
+      inputModalities: [MODALITY.TEXT, MODALITY.IMAGE, MODALITY.VIDEO],
+      outputModalities: [MODALITY.TEXT],
+    });
+    const toDrawing = buildModelEditSettingsPatch(chatBaseline, openaiProvider, {
+      ...createModelEditSettings(chatBaseline),
+      capabilities: { drawing: true },
+    }).patch;
+    const drawingBaseline: Model = {
+      ...chatBaseline,
+      capabilities: toDrawing?.capabilities ?? chatBaseline.capabilities,
+      outputModalities: toDrawing?.outputModalities ?? chatBaseline.outputModalities,
+    };
+    expect(drawingBaseline.outputModalities).toEqual([MODALITY.TEXT, MODALITY.IMAGE]);
+
+    const toTextSettings = {
+      ...createModelEditSettings(drawingBaseline),
+      capabilities: { drawing: false },
+    };
+    expect(getProviderModelAddCapabilities(toTextSettings, drawingBaseline).vision).toBe(true);
+    const backToText = buildModelEditSettingsPatch(
+      drawingBaseline,
+      openaiProvider,
+      toTextSettings,
+    ).patch;
+    expect(backToText?.inputModalities).toEqual([MODALITY.TEXT, MODALITY.IMAGE, MODALITY.VIDEO]);
+    expect(
+      supportsChatImageInput({
+        ...drawingBaseline,
+        capabilities: backToText?.capabilities ?? drawingBaseline.capabilities,
+        inputModalities: backToText?.inputModalities ?? drawingBaseline.inputModalities,
+        outputModalities: backToText?.outputModalities ?? drawingBaseline.outputModalities,
+      }),
+    ).toBe(true);
+
+    const noInputModalitiesDrawing = catalogModel('unknown-drawing', {
+      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+      inputModalities: undefined,
+      outputModalities: [MODALITY.TEXT, MODALITY.IMAGE],
+    });
+    expect(
+      getProviderModelAddCapabilities(
+        { ...createModelEditSettings(noInputModalitiesDrawing), capabilities: { drawing: false } },
+        noInputModalitiesDrawing,
+      ).vision,
+    ).toBe(false);
+  });
+
+  test('keeps UI and saved image input aligned when switching a multimodal embedding model to text', () => {
+    const baseline = catalogModel('jina-clip-v1', {
+      capabilities: [MODEL_CAPABILITY.EMBEDDING],
+      inputModalities: [MODALITY.TEXT, MODALITY.IMAGE],
+      outputModalities: [MODALITY.VECTOR],
+    });
+    const textForm = changeProviderModelPrimaryType(
+      { ...createInitialProviderModelAddFormState(), modelId: 'jina-clip-v1' },
+      'text',
+      openaiProvider,
+      baseline,
+    );
+    expect(getProviderModelAddCapabilities(textForm, baseline)).toMatchObject({
+      embedding: false,
+      vision: false,
+    });
+    const saved = build(textForm, baseline).input;
+    expect(saved?.capabilities).not.toContain(MODEL_CAPABILITY.EMBEDDING);
+    expect(saved?.inputModalities).toEqual([MODALITY.TEXT]);
+    expect(saved?.outputModalities).toEqual([MODALITY.TEXT]);
+    expect(supportsChatImageInput({ ...baseline, ...saved })).toBe(false);
+
+    const savedWithVision = build(
+      { ...textForm, capabilities: { ...textForm.capabilities, vision: true } },
+      baseline,
+    ).input;
+    expect(savedWithVision).toMatchObject({
+      capabilities: [MODEL_CAPABILITY.IMAGE_RECOGNITION],
+      inputModalities: [MODALITY.TEXT, MODALITY.IMAGE],
+      outputModalities: [MODALITY.TEXT],
+    });
+    expect(supportsChatImageInput({ ...baseline, ...savedWithVision })).toBe(true);
+  });
+
+  test('keeps UI and saved image input aligned when switching an image model to text', () => {
+    const baseline = catalogModel('MiniMax-H3-Image', {
+      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+      inputModalities: [MODALITY.TEXT, MODALITY.IMAGE],
+      outputModalities: [MODALITY.IMAGE],
+    });
+    const drawingForm = {
+      ...createInitialProviderModelAddFormState(),
+      modelId: 'MiniMax-H3-Image',
+    };
+    expect(getProviderModelAddCapabilities(drawingForm, baseline)).toMatchObject({
+      drawing: true,
+      vision: true,
+    });
+    const textForm = {
+      ...drawingForm,
+      capabilities: { drawing: false },
+      endpointType: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+    };
+    expect(getProviderModelAddCapabilities(textForm, baseline)).toMatchObject({
+      drawing: false,
+      vision: false,
+    });
+    expect(build(textForm, baseline).input?.inputModalities).toEqual([MODALITY.TEXT]);
+    expect(
+      build({ ...textForm, capabilities: { drawing: false, vision: true } }, baseline).input,
+    ).toMatchObject({
+      capabilities: [MODEL_CAPABILITY.IMAGE_RECOGNITION],
+      inputModalities: [MODALITY.TEXT, MODALITY.IMAGE],
+    });
   });
 
   test('adds vision without erasing reasoning, tools or other modalities', () => {

@@ -3,7 +3,13 @@ import type { DbService } from '@/backend/data/db/DbService';
 import { agentSessionTable, agentTable } from '@/backend/data/db/schemas';
 import { userModelTable, type UserModelRow } from '@/backend/data/db/schemas/userModel';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
-import { ENDPOINT_TYPE, MODEL_CAPABILITY, REASONING_EFFORT } from '@/shared/data/types/model';
+import {
+  ENDPOINT_TYPE,
+  MODALITY,
+  MODEL_CAPABILITY,
+  REASONING_EFFORT,
+} from '@/shared/data/types/model';
+import { supportsChatImageInput } from '@/shared/utils/modelCapabilities';
 
 import type { PreferenceService } from '../../PreferenceService';
 import { ModelService } from '../ModelService';
@@ -938,6 +944,86 @@ describe('ModelService', () => {
       REASONING_EFFORT.MEDIUM,
       REASONING_EFFORT.HIGH,
     ]);
+  });
+
+  test('enforces provider vision restriction after overlaying stored inputModalities unless user explicitly enabled IMAGE_RECOGNITION', async () => {
+    const baseRow: UserModelRow = {
+      capabilities: [MODEL_CAPABILITY.FUNCTION_CALL],
+      capabilitiesExplicit: true,
+      contextWindow: null,
+      createdAt: 0,
+      description: null,
+      endpointTypes: [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS],
+      group: null,
+      id: 'radeon-cloud::qwen3-8-flash-next',
+      inputModalities: [MODALITY.TEXT, MODALITY.IMAGE],
+      inputModalitiesExplicit: true,
+      isDeprecated: false,
+      isEnabled: true,
+      isHidden: false,
+      maxInputTokens: null,
+      maxOutputTokens: null,
+      modelId: 'qwen3-8-flash-next',
+      name: 'Qwen3.8 Flash Next',
+      notes: null,
+      orderKey: 'a0',
+      outputModalities: [MODALITY.TEXT],
+      parameters: null,
+      presetModelId: 'qwen3-8-flash-next',
+      pricing: null,
+      providerId: 'radeon-cloud',
+      reasoning: null,
+      supportsStreaming: true,
+      updatedAt: 0,
+    };
+    const lookupSpy = jest.spyOn(providerRegistryService, 'lookupModel').mockReturnValue({
+      presetModel: {
+        id: 'qwen3-8-flash-next',
+        name: 'Qwen3.8 Flash Next',
+        metadata: {},
+        capabilities: [MODEL_CAPABILITY.FUNCTION_CALL, MODEL_CAPABILITY.IMAGE_RECOGNITION],
+        inputModalities: [MODALITY.TEXT, MODALITY.IMAGE],
+        outputModalities: [MODALITY.TEXT],
+      },
+      registryOverride: {
+        providerId: 'radeon-cloud',
+        modelId: 'qwen3-8-flash-next',
+        capabilities: { remove: [MODEL_CAPABILITY.IMAGE_RECOGNITION] },
+        inputModalities: [MODALITY.TEXT],
+      },
+      reasoningProfile: { format: 'openai-chat', wire: {} as never },
+    });
+    let activeRow = baseRow;
+    const db = {
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            limit: async () => [activeRow],
+          }),
+        }),
+      }),
+    };
+    const service = await createService({
+      withRead: async () => [],
+      withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
+      withWriteTx: jest.fn(),
+    } as unknown as DbService);
+
+    try {
+      const restricted = await service.getById('radeon-cloud::qwen3-8-flash-next');
+      expect(restricted?.inputModalities).toEqual([MODALITY.TEXT]);
+      expect(supportsChatImageInput(restricted)).toBe(false);
+
+      activeRow = {
+        ...baseRow,
+        capabilities: [MODEL_CAPABILITY.FUNCTION_CALL, MODEL_CAPABILITY.IMAGE_RECOGNITION],
+      };
+      const explicitlyEnabled = await service.getById('radeon-cloud::qwen3-8-flash-next');
+      expect(explicitlyEnabled?.inputModalities).toEqual([MODALITY.TEXT, MODALITY.IMAGE]);
+      expect(supportsChatImageInput(explicitlyEnabled)).toBe(true);
+    } finally {
+      lookupSpy.mockRestore();
+    }
   });
 });
 
