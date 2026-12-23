@@ -481,6 +481,8 @@
   "browser.failed": "Thao tác thất bại. Hãy thử lại.",
   "browser.fill": "Đang nhập tìm kiếm",
   "browser.forget": "Dừng và xóa dữ liệu trang",
+  "browser.moveToBottom": "Di chuyển thanh điều khiển trình duyệt xuống dưới cùng",
+  "browser.moveToTop": "Di chuyển thanh điều khiển trình duyệt lên trên cùng",
   "browser.open": "Mở trang web",
   "browser.pause": "Tạm dừng",
   "browser.paused": "Đã tạm dừng duyệt web",

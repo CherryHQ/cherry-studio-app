@@ -1,4 +1,4 @@
-import { BottomSheet, Button, Typography, useToast, WebSurface } from '@cherrystudio/ui/components';
+import { BottomSheet, Button, useToast, WebSurface } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useState, useSyncExternalStore } from 'react';
 import { Keyboard } from 'react-native';
@@ -70,6 +70,37 @@ function BrowserControls({
     setOpen(false);
     setConfirmClear(false);
   }
+  const actions = [];
+  if (confirmClear) {
+    actions.push({
+      label: t('browser.forget'),
+      testID: 'browser-forget',
+      destructive: true,
+      onPress: () => command('forget'),
+    });
+  } else {
+    if (control !== 'user')
+      actions.push({
+        label: t('browser.take'),
+        disabled: !tabId,
+        testID: 'browser-take',
+        onPress: () => command('take'),
+      });
+    if (control === 'user' || control === 'paused')
+      actions.push({
+        label: t('browser.resume'),
+        testID: 'browser-resume',
+        onPress: () => command('resume'),
+      });
+    actions.push({
+      label: t('chat.subagent.stop'),
+      testID: 'browser-panel-stop',
+      destructive: true,
+      onPress: () => command('stop'),
+    });
+  }
+
+  const recent = history.slice(-3).map((entry) => t(steps[entry]));
   return (
     <>
       <Inline justify="center" gap="tight" pointerEvents="box-none">
@@ -104,68 +135,38 @@ function BrowserControls({
         title={location + position}
         closeAction={{ accessibilityLabel: t('common.close') }}
         testID="browser-panel"
-        footer={
-          <ContentStack gap="compact">
-            <Inline justify="between" gap="compact">
-              <ContentStack size="remaining">
-                <Typography.Body emphasis="medium" numberOfLines={1}>
-                  {status}
-                </Typography.Body>
-                {control === 'user' ? (
-                  <Typography.Caption tone="muted">{t('browser.private')}</Typography.Caption>
-                ) : (
-                  <Typography.Caption tone="muted" numberOfLines={2} ellipsizeMode="tail">
-                    {history.length === 1 && control === 'agent'
-                      ? t('browser.active')
-                      : history
-                          .slice(-3)
-                          .map((entry) => t(steps[entry]))
-                          .join('  ›  ')}
-                  </Typography.Caption>
-                )}
-              </ContentStack>
-              {activity.remembered ? (
-                <Button size="sm" variant="ghost" onPress={() => setConfirmClear(!confirmClear)}>
-                  {t('common.clear')}
-                </Button>
-              ) : null}
-            </Inline>
-            {confirmClear ? (
-              <Button variant="destructive" onPress={() => command('forget')}>
-                {t('browser.forget')}
-              </Button>
-            ) : (
-              <Inline gap="compact" wrap>
-                <Button
-                  variant="secondary"
-                  testID="browser-panel-stop"
-                  onPress={() => command('stop')}
-                >
-                  {t('chat.subagent.stop')}
-                </Button>
-                {control !== 'user' ? (
-                  <Button
-                    disabled={!tabId}
-                    testID="browser-take"
-                    variant={control === 'paused' ? 'secondary' : 'default'}
-                    onPress={() => command('take')}
-                  >
-                    {t('browser.take')}
-                  </Button>
-                ) : null}
-                {control === 'user' || control === 'paused' ? (
-                  <Button testID="browser-resume" onPress={() => command('resume')}>
-                    {t('browser.resume')}
-                  </Button>
-                ) : null}
-              </Inline>
-            )}
-          </ContentStack>
+        headerAction={
+          activity.remembered ? (
+            <Button size="sm" variant="ghost" onPress={() => setConfirmClear(!confirmClear)}>
+              {t('common.clear')}
+            </Button>
+          ) : null
         }
       >
-        <WebSurface.Stage control={control}>
-          {open && tabId ? <BrowserSurface tabId={tabId} /> : null}
-        </WebSurface.Stage>
+        {open ? (
+          <WebSurface.Stage
+            control={control}
+            toolbar={{
+              status,
+              detail:
+                control === 'agent'
+                  ? t('chat.tool.running')
+                  : control === 'user'
+                    ? undefined
+                    : recent.at(-1),
+              hint:
+                control === 'agent' && history.length === 1
+                  ? t('browser.active')
+                  : recent.join('  ›  '),
+              notice: control === 'user' ? t('browser.private') : undefined,
+              moveUpLabel: t('browser.moveToTop'),
+              moveDownLabel: t('browser.moveToBottom'),
+              actions,
+            }}
+          >
+            {tabId ? <BrowserSurface tabId={tabId} /> : null}
+          </WebSurface.Stage>
+        ) : null}
       </BottomSheet>
     </>
   );

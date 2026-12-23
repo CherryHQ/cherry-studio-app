@@ -481,6 +481,8 @@
   "browser.failed": "Browser action failed. Try again.",
   "browser.fill": "Filling search field",
   "browser.forget": "Stop and clear site data",
+  "browser.moveToBottom": "Move browser controls to the bottom",
+  "browser.moveToTop": "Move browser controls to the top",
   "browser.open": "Open website",
   "browser.pause": "Pause",
   "browser.paused": "Browsing paused",

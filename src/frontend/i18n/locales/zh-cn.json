@@ -481,6 +481,8 @@
   "browser.failed": "无法完成浏览器操作，请重试。",
   "browser.fill": "正在填写搜索框",
   "browser.forget": "停止并清除此网站数据",
+  "browser.moveToBottom": "将浏览器操作栏移到底部",
+  "browser.moveToTop": "将浏览器操作栏移到顶部",
   "browser.open": "打开网页",
   "browser.pause": "暂停",
   "browser.paused": "浏览已暂停",

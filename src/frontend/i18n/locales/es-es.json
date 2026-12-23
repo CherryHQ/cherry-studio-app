@@ -481,6 +481,8 @@
   "browser.failed": "Error del navegador. Inténtalo de nuevo.",
   "browser.fill": "Rellenando la búsqueda",
   "browser.forget": "Detener y borrar datos del sitio",
+  "browser.moveToBottom": "Mover los controles del navegador a la parte inferior",
+  "browser.moveToTop": "Mover los controles del navegador a la parte superior",
   "browser.open": "Abrir sitio web",
   "browser.pause": "Pausa",
   "browser.paused": "Navegación en pausa",

@@ -481,6 +481,8 @@
   "browser.failed": "Tarayıcı işlemi başarısız oldu. Tekrar dene.",
   "browser.fill": "Arama alanı dolduruluyor",
   "browser.forget": "Durdur ve site verilerini sil",
+  "browser.moveToBottom": "Tarayıcı denetimlerini en alta taşı",
+  "browser.moveToTop": "Tarayıcı denetimlerini en üste taşı",
   "browser.open": "Siteyi aç",
   "browser.pause": "Duraklat",
   "browser.paused": "Gezinme duraklatıldı",

@@ -481,6 +481,8 @@
   "browser.failed": "Browseraktion fehlgeschlagen. Versuche es erneut.",
   "browser.fill": "Suche wird ausgefüllt",
   "browser.forget": "Anhalten und Websitedaten löschen",
+  "browser.moveToBottom": "Browserleiste nach unten verschieben",
+  "browser.moveToTop": "Browserleiste nach oben verschieben",
   "browser.open": "Website öffnen",
   "browser.pause": "Pause",
   "browser.paused": "Browser pausiert",

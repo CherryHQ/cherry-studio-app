@@ -481,6 +481,8 @@
   "browser.failed": "A ação falhou. Tente novamente.",
   "browser.fill": "A preencher a pesquisa",
   "browser.forget": "Parar e limpar dados do site",
+  "browser.moveToBottom": "Mover os controlos do navegador para o fundo",
+  "browser.moveToTop": "Mover os controlos do navegador para o topo",
   "browser.open": "Abrir site",
   "browser.pause": "Pausa",
   "browser.paused": "Navegação em pausa",

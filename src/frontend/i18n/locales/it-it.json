@@ -481,6 +481,8 @@
   "browser.failed": "Azione del browser non riuscita. Riprova.",
   "browser.fill": "Inserimento ricerca",
   "browser.forget": "Ferma e cancella dati del sito",
+  "browser.moveToBottom": "Sposta i controlli del browser in basso",
+  "browser.moveToTop": "Sposta i controlli del browser in alto",
   "browser.open": "Apri sito",
   "browser.pause": "Pausa",
   "browser.paused": "Navigazione in pausa",

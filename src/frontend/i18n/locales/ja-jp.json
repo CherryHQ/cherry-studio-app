@@ -481,6 +481,8 @@
   "browser.failed": "ブラウザの操作に失敗しました。もう一度お試しください。",
   "browser.fill": "検索欄に入力中",
   "browser.forget": "停止してサイトデータを消去",
+  "browser.moveToBottom": "ブラウザの操作バーを下部に移動",
+  "browser.moveToTop": "ブラウザの操作バーを上部に移動",
   "browser.open": "サイトを開く",
   "browser.pause": "一時停止",
   "browser.paused": "閲覧を一時停止中",

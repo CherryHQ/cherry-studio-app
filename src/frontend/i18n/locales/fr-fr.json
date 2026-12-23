@@ -481,6 +481,8 @@
   "browser.failed": "Échec de l’action. Réessayez.",
   "browser.fill": "Saisie de la recherche",
   "browser.forget": "Arrêter et effacer les données du site",
+  "browser.moveToBottom": "Placer les commandes du navigateur en bas",
+  "browser.moveToTop": "Placer les commandes du navigateur en haut",
   "browser.open": "Ouvrir le site",
   "browser.pause": "Pause",
   "browser.paused": "Navigation en pause",

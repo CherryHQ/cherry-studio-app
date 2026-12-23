@@ -53,7 +53,8 @@ translates messages, and responds to agent tool/user-question sheets.
 
 - After approving a browser task in chat, keep typing a draft. The page must stay hidden until
   you tap `testID:browser-activity`. Pause with `testID:browser-pause` or stop with `testID:browser-stop`.
-- In `testID:browser-panel` the blue edge follows agent control. Tap `testID:browser-take` to
+- In `testID:browser-panel` the blue frame glows during agent control and stays still during manual control.
+  Tap the status on the floating toolbar to move it away from a link. Tap `testID:browser-take` to
   interact privately. Hide and reopen the sheet. It must retain the same page and manual control.
   Tap `testID:browser-resume` to hand back or `testID:browser-panel-stop` to end browsing.
 - Check backgrounding, switching conversations and returning. No automatic handback, duplicate

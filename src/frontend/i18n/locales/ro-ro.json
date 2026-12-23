@@ -481,6 +481,8 @@
   "browser.failed": "Acțiunea a eșuat. Încearcă din nou.",
   "browser.fill": "Se completează căutarea",
   "browser.forget": "Oprește și șterge datele site-ului",
+  "browser.moveToBottom": "Mută comenzile browserului în partea de jos",
+  "browser.moveToTop": "Mută comenzile browserului în partea de sus",
   "browser.open": "Deschide site-ul",
   "browser.pause": "Pauză",
   "browser.paused": "Navigare suspendată",

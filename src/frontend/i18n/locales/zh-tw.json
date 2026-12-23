@@ -481,6 +481,8 @@
   "browser.failed": "無法完成瀏覽器操作，請重試。",
   "browser.fill": "正在填寫搜尋欄",
   "browser.forget": "停止並清除此網站資料",
+  "browser.moveToBottom": "將瀏覽器工具列移至底部",
+  "browser.moveToTop": "將瀏覽器工具列移至頂端",
   "browser.open": "開啟網頁",
   "browser.pause": "暫停",
   "browser.paused": "瀏覽已暫停",

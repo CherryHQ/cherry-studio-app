@@ -481,6 +481,8 @@
   "browser.failed": "Ошибка браузера. Повторите попытку.",
   "browser.fill": "Ввод запроса",
   "browser.forget": "Остановить и очистить данные сайта",
+  "browser.moveToBottom": "Переместить панель браузера вниз",
+  "browser.moveToTop": "Переместить панель браузера наверх",
   "browser.open": "Открыть сайт",
   "browser.pause": "Пауза",
   "browser.paused": "Просмотр приостановлен",
