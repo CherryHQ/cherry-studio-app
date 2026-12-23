@@ -54,6 +54,7 @@ import { SHEET_GEOMETRY, SHEET_SURFACE_STYLE } from '../../layout/sheet-geometry
 import { cn } from '../../utils';
 import { focusMenuTarget } from '../menu/menu-focus';
 import { useNavigationOverlay } from '../portal/overlay-navigation';
+import { InsideBottomSheetContext, SheetPresentationContext } from './sheet-presentation-context';
 
 const CLOSED_INDEX = 0;
 const OPEN_INDEX = 1;
@@ -74,12 +75,6 @@ export type BottomSheetBackAction = {
   accessibilityLabel: string;
   onPress: () => void;
 };
-
-const SheetPresentationContext = createContext<{
-  height: number;
-  registerChild: () => () => void;
-  returnFocusRef: RefObject<ViewInstance | null>;
-} | null>(null);
 
 const BottomSheetBoundsContext = createContext<{ insetLeft: number; insetRight: number }>({
   insetLeft: 0,
@@ -595,19 +590,21 @@ export function BottomSheet(props: BottomSheetProps) {
               : { paddingBottom: insets.bottom }
         }
       >
-        <SheetPresentationContext value={childPresentation}>
-          {size === 'content' ? (
-            <ScrollView
-              keyboardShouldPersistTaps="handled"
-              onContentSizeChange={(_, nextHeight) => setContentHeight(nextHeight)}
-              showsVerticalScrollIndicator={false}
-            >
-              {children}
-            </ScrollView>
-          ) : (
-            children
-          )}
-        </SheetPresentationContext>
+        <InsideBottomSheetContext value={true}>
+          <SheetPresentationContext value={childPresentation}>
+            {size === 'content' ? (
+              <ScrollView
+                keyboardShouldPersistTaps="handled"
+                onContentSizeChange={(_, nextHeight) => setContentHeight(nextHeight)}
+                showsVerticalScrollIndicator={false}
+              >
+                {children}
+              </ScrollView>
+            ) : (
+              children
+            )}
+          </SheetPresentationContext>
+        </InsideBottomSheetContext>
       </View>
       {hasFooter && !isResizable ? (
         <View

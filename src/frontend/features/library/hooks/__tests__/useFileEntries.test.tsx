@@ -97,17 +97,14 @@ function Providers({ children }: { children: ReactNode }) {
   );
 }
 
-function Probe({
-  enabled,
-  filter = 'all',
-  folderId = null,
-  search,
-}: {
+function Probe(props: {
   enabled: boolean;
   filter?: FileLibraryFilter;
   folderId?: string | null;
   search?: string;
 }) {
+  const { enabled, filter = 'all', search } = props;
+  const folderId = 'folderId' in props ? props.folderId : null;
   const result = useFileEntries(filter, { enabled, folderId, search });
 
   useEffect(() => {
@@ -639,6 +636,51 @@ describe('useFileEntries', () => {
     expect(dataApi.get).toHaveBeenCalledWith('/files/library', {
       query: { cursor: undefined, limit: 30, search: 'notes' },
     });
+    expect(latestResult?.entries.map((item) => item.entry.id)).toEqual([documentEntry.id]);
+  });
+
+  test('keeps previous entries visible while switching from Recents to an uncached Folders root', async () => {
+    let resolveFoldersPage: ((value: unknown) => void) | undefined;
+    dataApi.get.mockResolvedValueOnce({ items: [entry].map(libraryFile) }).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFoldersPage = resolve;
+        }) as ReturnType<ApiClient['get']>,
+    );
+
+    await act(async () => {
+      renderer = create(
+        <Providers>
+          <Probe enabled folderId={undefined} />
+        </Providers>,
+      );
+    });
+    await flushQueryNotifications();
+    await flushQueryNotifications();
+    expect(latestResult?.entries.map((item) => item.entry.id)).toEqual([entry.id]);
+    expect(latestResult?.isPlaceholderData).toBe(false);
+
+    await act(async () => {
+      renderer!.update(
+        <Providers>
+          <Probe enabled folderId={null} />
+        </Providers>,
+      );
+    });
+    await flushQueryNotifications();
+
+    expect(latestResult?.isLoading).toBe(false);
+    expect(latestResult?.isPlaceholderData).toBe(true);
+    expect(latestResult?.entries.map((item) => item.entry.id)).toEqual([entry.id]);
+
+    await act(async () => {
+      resolveFoldersPage?.({ items: [documentEntry].map(libraryFile) });
+    });
+    await flushQueryNotifications();
+    await flushQueryNotifications();
+
+    expect(latestResult?.isLoading).toBe(false);
+    expect(latestResult?.isPlaceholderData).toBe(false);
     expect(latestResult?.entries.map((item) => item.entry.id)).toEqual([documentEntry.id]);
   });
 });

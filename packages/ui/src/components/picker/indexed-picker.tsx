@@ -5,6 +5,7 @@ import { StyleSheet, View } from 'react-native';
 import { ContentStack } from '../../layout/content-stack';
 import { layoutSpacing } from '../../layout/spacing';
 import { cn } from '../../utils/cn';
+import { useIsInsideBottomSheet } from '../bottom-sheet/sheet-presentation-context';
 import { IndexRail, type IndexRailProps } from '../index-rail/index-rail';
 import { ProgressiveBlur } from '../progressive-blur';
 import { SelectionIndicator } from '../selection-indicator';
@@ -48,6 +49,7 @@ function List<T, A extends Target>({
   ...props
 }: IndexedProps<T, A>) {
   const { anchors, anchorIndexByListIndex, itemCount, ...railProps } = rail;
+  const isInsideBottomSheet = useIsInsideBottomSheet();
   const showIndex = itemCount >= minimumRailItems && anchors.length > 1;
   const listRef = useRef<LegendListRef>(null);
   const navigationFrameRef = useRef<number | null>(null);
@@ -142,7 +144,13 @@ function List<T, A extends Target>({
     <ContentStack size="fill" testID={testID}>
       <ProgressiveBlur.Scope>
         <PickerInset value={showIndex ? IndexRail.width + layoutSpacing.compactGap : undefined}>
-          <ProgressiveBlur.Target style={styles.list}>
+          <ProgressiveBlur.Target
+            className={isInsideBottomSheet ? 'bg-background dark:bg-popover' : 'bg-background'}
+            style={styles.list}
+          >
+            {isInsideBottomSheet ? (
+              <View className="absolute inset-0 dark:bg-secondary" pointerEvents="none" />
+            ) : null}
             <LegendList<T>
               {...props}
               ref={listRef}

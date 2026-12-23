@@ -43,6 +43,7 @@ export function useFileEntryPages({
   const trimmedSearch = search?.trim() || undefined;
   const query = useInfiniteQuery('/files/library', {
     enabled,
+    keepPreviousData: true,
     query: trimmedSearch ? { search: trimmedSearch } : { folderId },
     limit: FILE_ENTRY_PAGE_SIZE,
   });
@@ -160,6 +161,7 @@ export function useFileEntryPages({
     hasNext: query.hasNext,
     isLoading: entries.length === 0 && (!enabled || query.isLoading || uriPages.isPending),
     isLoadingMore: query.isLoadingMore,
+    isPlaceholderData: query.isPlaceholderData,
     loadNext: query.loadNext,
     refresh,
   };
