@@ -710,4 +710,32 @@ describe('Composer.Dock', () => {
     expect(outerView().props.style).not.toHaveProperty('transform');
     expect(innerView().props.style).toEqual({ transform: [{ translateY: -100 }] });
   });
+
+  it('keeps the expandable collapse backdrop transparent without bg-scrim and collapses on press', () => {
+    const collapse = jest.fn();
+    mockExpansion = compactExpansion(cell(1));
+    mockExpansion.actions.collapse = collapse;
+    mockExpansion.state = { isExpanded: true, isPresented: true };
+
+    act(() => {
+      renderer = create(
+        <ComposerDock collapseLabel="Collapse editor" layoutMode="expandable-overlay">
+          <View testID="editor" />
+        </ComposerDock>,
+      );
+    });
+
+    const backdrop = renderer!.root.find(
+      (node) => typeof node.type === 'string' && node.props.className === 'absolute inset-0',
+    );
+    expect(backdrop.props.className).not.toContain('bg-scrim');
+    expect(backdrop.props.pointerEvents).toBe('auto');
+
+    const collapseButton = backdrop.findByProps({
+      accessibilityLabel: 'Collapse editor',
+      accessibilityRole: 'button',
+    });
+    act(() => collapseButton.props.onPress());
+    expect(collapse).toHaveBeenCalledTimes(1);
+  });
 });
