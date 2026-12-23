@@ -383,7 +383,6 @@ function ProviderDetailSettings({
                 <ProviderStaleModelsBanner
                   isCleaning={autoSync.isCleaningStale}
                   onCleanup={autoSync.cleanupStaleModels}
-                  provider={provider}
                   staleModels={autoSync.staleModels}
                 />
               ) : null}
