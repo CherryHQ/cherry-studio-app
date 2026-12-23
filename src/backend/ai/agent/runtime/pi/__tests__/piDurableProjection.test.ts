@@ -189,15 +189,14 @@ describe('Pi turn projection', () => {
     });
   }
 
-  test('recovers a committed tool call from the nested Auto plan during live observation', () => {
+  test('recovers a committed tool call from the nested Auto execution decision during live observation', () => {
     const stored = readPiSubmission({
       ...metadata,
       metadata: {
-        autoModelPlan: {
-          attempts: [
-            { modelId: 'a', displayName: 'A' },
-            { modelId: 'b', displayName: 'B' },
-          ],
+        autoDecision: {
+          version: 'plan/p1/1',
+          stickiness: { mode: 'upgrade_only', reset_on_policy_revision_change: false },
+          modelNames: { a: 'A', b: 'B' },
         },
       },
     });

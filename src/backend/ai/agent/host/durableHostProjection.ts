@@ -1,6 +1,5 @@
 import { ZodError, z } from 'zod';
 
-import type { AutoModelTurnPlan } from '@/backend/services/cloud/autoModelRouter';
 import {
   AgentInferenceSnapshotV1Schema,
   AgentMessagePartSchema,
@@ -11,6 +10,10 @@ import {
   type AgentMessageView,
   type AgentTurnView,
 } from '@/shared/contracts/agent';
+import type {
+  AutoModelExecutionDecision,
+  AutoModelRoutingInput,
+} from '@/shared/contracts/cloudAutoRouter';
 import type { MessageRuntimeSpan, MessageRuntimeTiming } from '@/shared/data/types/message';
 
 import {
@@ -38,9 +41,8 @@ export const DurableTurnMetadataSchema = z.object({
   parentMessageId: z.string().nullable().optional(),
   /** The question's original creation time, preserved when retrying or adding sibling answers. */
   userCreatedAt: z.string().optional(),
-  autoModelPlan: z.custom<AutoModelTurnPlan>().optional(),
-  autoModelIdentityKey: z.string().optional(),
-  autoModelEpoch: z.number().int().nonnegative().optional(),
+  autoRouting: z.custom<AutoModelRoutingInput>().optional(),
+  autoDecision: z.custom<AutoModelExecutionDecision>().optional(),
 });
 
 // The metadata and part boundaries validate these two fields before assembly. safeExtend

@@ -2243,14 +2243,8 @@ export class DurableAgentHost implements AgentProtocol {
               hasHistoryBeforeActiveTurn: plan.hasMessages,
               parentMessageId: reserved.userMessage.parentId ?? null,
               userCreatedAt: reserved.userMessage.createdAt,
-              ...(plan.autoModelPlan
-                ? {
-                    autoModelPlan: plan.autoModelPlan as unknown as RuntimeJsonValue,
-                    autoModelIdentityKey: plan.autoModelIdentityKey,
-                    autoModelEpoch: plan.autoModelEpoch,
-                    autoModelStickyChoice: plan.autoModelStickyChoice,
-                    autoModelRequirements: plan.autoModelRequirements,
-                  }
+              ...(plan.autoRouting
+                ? { autoRouting: plan.autoRouting as unknown as RuntimeJsonValue }
                 : {}),
               ...(plan.delegated ? { delegated: true } : {}),
               ...(targets.length > 1 || plan.readOnlyTools ? { readOnlyTools: true } : {}),
@@ -4198,15 +4192,15 @@ export class DurableAgentHost implements AgentProtocol {
         const autoModelChoice =
           status === 'completed' &&
           liveTurn.resolvedAutoModel &&
-          metadata.autoModelPlan &&
-          metadata.autoModelIdentityKey &&
+          metadata.autoRouting &&
+          metadata.autoDecision &&
           cloud?.getState().autoPolicy?.enabled &&
-          metadata.autoModelIdentityKey === cloud.getAutoIdentityKey?.() &&
-          metadata.autoModelEpoch === (cloud.getAutoModelEpoch?.() ?? 0)
+          metadata.autoRouting.identityKey === cloud.getAutoIdentityKey?.() &&
+          metadata.autoRouting.epoch === (cloud.getAutoModelEpoch?.() ?? 0)
             ? computeNextAutoModelChoice(
-                metadata.autoModelPlan,
+                metadata.autoDecision,
                 liveTurn.resolvedAutoModel.modelId,
-                metadata.autoModelIdentityKey,
+                metadata.autoRouting.identityKey,
               )
             : undefined;
         await this.store.finalizeAssistantMessage({

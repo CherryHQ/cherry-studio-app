@@ -610,10 +610,11 @@ describe('durable Cloud Auto execution', () => {
         await next.done;
         const target = runtimeLane(f.sessionId);
         const key = laneKey(target);
-        const cache = f.runtime['lastLockedAutoModelByLane'];
+        const coordinator = f.runtime['autoCoordinator'];
+        const cache = coordinator['lastLockedByLane'];
         for (let i = 0; i < 200; i++)
-          f.runtime['rememberLockedAutoModel']('lane-' + i, 'account-a', 1, 'small');
-        f.runtime['rememberLockedAutoModel'](key, 'account-a', 1, 'large');
+          coordinator.rememberLocked('lane-' + i, 'account-a', 1, 'small');
+        coordinator.rememberLocked(key, 'account-a', 1, 'large');
         expect(cache.size).toBe(200);
         expect(cache.has('lane-0')).toBe(false);
         if (scenario === 'disabled')

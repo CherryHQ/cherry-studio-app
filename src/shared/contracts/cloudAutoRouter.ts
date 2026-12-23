@@ -28,16 +28,31 @@ export type AutoModelTurnRequirements = Readonly<{
   reasoningPreference: AutoModelReasoningPreference;
 }>;
 
-export type AutoModelSubmission = {
-  autoModelPlan: AutoModelTurnPlan;
-  autoModelIdentityKey: string;
-  autoModelEpoch: number;
-  autoModelStickyChoice: CloudAutoModelStickyChoice | null;
-  autoModelRequirements: Pick<
-    AutoModelTurnRequirements,
-    'sendsFiles' | 'maxOutputTokens' | 'reasoningPreference'
-  >;
-};
+export type AutoModelRoutingInput = Readonly<{
+  identityKey: string;
+  epoch: number;
+  sendsFiles: boolean;
+  reasoningPreference: AutoModelReasoningPreference;
+  maxOutputTokens?: number;
+}>;
+
+export type AutoModelExecutionDecision = Readonly<{
+  version: string;
+  stickiness: CloudAutoModelStickiness;
+  stickyModelId?: string;
+  modelNames?: Readonly<Record<string, string>>;
+}>;
+
+export function toAutoModelExecutionDecision(plan: AutoModelTurnPlan): AutoModelExecutionDecision {
+  const modelNames: Record<string, string> = {};
+  for (const attempt of plan.attempts) modelNames[attempt.modelId] = attempt.displayName;
+  return {
+    version: plan.version,
+    stickiness: plan.stickiness,
+    ...(plan.sticky ? { stickyModelId: plan.sticky.modelId } : {}),
+    ...(Object.keys(modelNames).length > 0 ? { modelNames } : {}),
+  };
+}
 
 export type AutoModelStickyChoice = CloudAutoModelStickyChoice;
 
@@ -265,12 +280,20 @@ export function buildAutoModelTurnPlan({
 }
 
 export function computeNextAutoModelChoice(
-  plan: AutoModelTurnPlan,
+  plan:
+    | AutoModelTurnPlan
+    | Pick<AutoModelExecutionDecision, 'version' | 'stickiness' | 'stickyModelId'>,
   actualModelId: string,
   identityKey: string,
 ): AutoModelStickyChoice | null {
   if (plan.stickiness.mode === 'none') return null;
-  if (plan.stickiness.mode === 'conversation' || !plan.sticky) {
+  const stickyModelId =
+    'sticky' in plan
+      ? plan.sticky?.modelId
+      : 'stickyModelId' in plan
+        ? plan.stickyModelId
+        : undefined;
+  if (plan.stickiness.mode === 'conversation' || !stickyModelId) {
     return {
       identityKey,
       modelId: actualModelId,
@@ -280,7 +303,7 @@ export function computeNextAutoModelChoice(
   // upgrade_only retains the prior sticky model across transient fallback failures.
   return {
     identityKey,
-    modelId: plan.sticky.modelId,
+    modelId: stickyModelId,
     version: plan.version,
   };
 }
