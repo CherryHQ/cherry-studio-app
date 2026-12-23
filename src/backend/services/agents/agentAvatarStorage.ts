@@ -2,20 +2,16 @@ import { loggerService } from '@logger';
 
 import {
   createUserContentImageStorage,
-  STORED_NAME_UUID_FRAGMENT,
   type UserContentImageStorage,
   type UserContentImageStorageConfig,
 } from '@/backend/services/file/userContentImageStorage';
+import {
+  AGENT_AVATAR_FILE_PREFIX,
+  AGENT_AVATAR_IMAGE_STORED_NAME_PATTERN,
+  tagAgentAvatarImage,
+} from '@/shared/data/types/agentAvatar';
 
 const logger = loggerService.withContext('AgentAvatarStorage');
-/**
- * Column-value prefix for a managed avatar image, matching the user-avatar
- * convention: deliberately not `file:`, which collides with the `file://` URL
- * scheme. The column never holds an absolute path — iOS relocates the app
- * container between launches, so a stored absolute path stops resolving.
- */
-const STORED_AVATAR_PREFIX = 'agent-avatar-file:';
-
 /**
  * One file per Agent, so the stored name carries the owner: `{agentId}.{uuid}.webp`.
  * The uuid rotates on every replace because the uri doubles as the image cache
@@ -23,18 +19,15 @@ const STORED_AVATAR_PREFIX = 'agent-avatar-file:';
  */
 export const AGENT_AVATAR_IMAGE_CONFIG: UserContentImageStorageConfig = {
   directoryName: 'agent-avatars',
-  storedNamePattern: new RegExp(
-    `^${STORED_NAME_UUID_FRAGMENT}\\.${STORED_NAME_UUID_FRAGMENT}\\.webp$`,
-    'i',
-  ),
+  storedNamePattern: AGENT_AVATAR_IMAGE_STORED_NAME_PATTERN,
 };
 
 /** Production instance. Tests inject their own storage into the functions below. */
 export const agentAvatarImages = createUserContentImageStorage(AGENT_AVATAR_IMAGE_CONFIG);
 
 function storedAvatarName(avatar: string): string | undefined {
-  return avatar.startsWith(STORED_AVATAR_PREFIX)
-    ? avatar.slice(STORED_AVATAR_PREFIX.length)
+  return avatar.startsWith(AGENT_AVATAR_FILE_PREFIX)
+    ? avatar.slice(AGENT_AVATAR_FILE_PREFIX.length)
     : undefined;
 }
 
@@ -91,7 +84,7 @@ export async function replaceAgentAvatar<TPersisted>(
   let persisted: TPersisted;
 
   try {
-    persisted = await persistAvatar(`${STORED_AVATAR_PREFIX}${nextName}`);
+    persisted = await persistAvatar(tagAgentAvatarImage(nextName));
   } catch (error) {
     try {
       await images.remove(nextName);
@@ -106,6 +99,5 @@ export async function replaceAgentAvatar<TPersisted>(
   }
 
   await removeAgentAvatar(images, previousAvatar, agentId);
-
   return persisted;
 }

@@ -1,17 +1,15 @@
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
 import type { LanguageVarious } from '@/shared/data/preference';
 import { type AgentMode, DEFAULT_AGENT_MODE } from '@/shared/data/types/agent';
-import {
-  OFFICE_AUTHORING_TOOL_NAMES,
-  WEB_FETCH_TOOL_NAME,
-  WEB_SEARCH_TOOL_NAME,
-} from '@/shared/data/types/builtInToolNames';
+import { builtInToolsWithPromptRole } from '@/shared/data/types/builtInTool';
 
 import type { ManagedFileFact } from '../resources/managedFileResolver';
 import type { RuntimeTool } from '../runtime';
+import { ASK_USER_QUESTION_TOOL_NAME } from '../tools/askUserQuestionTool';
 import { EDIT_FILE_TOOL_NAME } from '../tools/editFileTool';
 import { LIST_WORKSPACE_TOOL_NAME, SEARCH_FILE_CONTENT_TOOL_NAME } from '../tools/fileLibraryTools';
 import { WRITE_FILE_MAX_PART_BYTES } from '../tools/fileWriteParts';
+import { MINI_APP_PACK_TOOL_NAME } from '../tools/miniAppPackTool';
 import { READ_FILE_TOOL_NAME } from '../tools/readFileTool';
 import { RUN_JS_TOOL_NAME } from '../tools/runJsTool';
 import { LOAD_SKILL_TOOL_NAME, LIST_LOCAL_SKILLS_TOOL_NAME } from '../tools/skill';
@@ -37,20 +35,9 @@ You operate inside Cherry Studio Mobile. Runtime and application capability rule
 - Follow tool descriptions and input schemas. Report failures and partial results honestly; never invent actions, results, citations, files, links or device state.
 - Lead with the result; keep responses easy to read on a phone.`;
 
-const CITABLE_WEB_TOOL_NAMES = new Set([WEB_SEARCH_TOOL_NAME, WEB_FETCH_TOOL_NAME]);
-const OFFICE_TOOL_NAMES = new Set([
-  ...OFFICE_AUTHORING_TOOL_NAMES,
-  'inspect_office_file',
-  'read_office_content',
-  'edit_document',
-  'edit_workbook',
-  'edit_presentation',
-]);
-const MANAGED_FILE_TOOL_NAMES = new Set([
-  WRITE_FILE_TOOL_NAME,
-  EDIT_FILE_TOOL_NAME,
-  ...OFFICE_TOOL_NAMES,
-]);
+const CITABLE_WEB_TOOL_NAMES = builtInToolsWithPromptRole('citableWeb');
+const OFFICE_TOOL_NAMES = builtInToolsWithPromptRole('office');
+const MANAGED_FILE_TOOL_NAMES = builtInToolsWithPromptRole('managedFile');
 
 const MINIMAL_CHAT_RULES = `# Cherry Studio Mobile Runtime
 
@@ -199,6 +186,22 @@ ${JSON.stringify(toolDiscoveryWarnings.slice(0, 20).map((warning) => warning.sli
       tool.approval !== 'deny',
   );
   if (fileTools.length) sections.push(buildManagedFilesSection(fileTools, canCompute));
+  if (
+    tools.some(
+      (tool) =>
+        tool.ref.source === 'builtin' &&
+        tool.ref.capabilityId === MINI_APP_PACK_TOOL_NAME &&
+        tool.approval !== 'deny',
+    )
+  ) {
+    const canAskUser = tools.some(
+      (tool) =>
+        tool.ref.source === 'builtin' &&
+        tool.ref.capabilityId === ASK_USER_QUESTION_TOOL_NAME &&
+        tool.approval !== 'deny',
+    );
+    sections.push(buildMiniAppsSection(canAskUser));
+  }
   // Only a conversation with a workspace receives the workspace tools.
   if (
     tools.some(
@@ -403,6 +406,17 @@ function buildCitationsSection(toolNames: readonly string[]): string {
   return `## Web Citations
 
 Results from ${tools} carry an \`id\` for each source. When a factual statement relies on one of those results, append \`[cite:ID]\` immediately after that statement using the exact returned id. Chain multiple markers when needed. Never invent or renumber ids, and do not add a separate Sources or References section because Cherry Studio renders the inline markers.`;
+}
+
+function buildMiniAppsSection(canAskUser: boolean): string {
+  const askInstruction = canAskUser
+    ? `Call \`${ASK_USER_QUESTION_TOOL_NAME}\` with a single-choice two-option question before building.`
+    : 'Ask the user briefly in text before building.';
+  return `## MiniApps
+
+- Do not rely on keyword guessing to decide whether to build a MiniApp.
+- When the user asks for a single-page HTML file or page, or an interactive custom tool, app, dashboard, or widget — and has not already explicitly locked in either "MiniApp" or "standalone HTML only", and is not editing an existing installed MiniApp — explicitly ask the user to choose between two options: (1) an installable Cherry MiniApp (\`.miniapp\`, reusable, pinnable to the bottom dock, with persistent storage, app/AI capabilities, and a custom SVG icon) or (2) a standalone single-page HTML file (\`.html\`, lightweight one-off page). ${askInstruction}
+- Once the user chooses MiniApp (or already explicitly requested creating or editing a MiniApp), follow \`cherry-miniapp\` if available, read existing installed apps with \`mini_app_read\` before editing, include a clean static \`./icon.svg\` (\`xmlns="http://www.w3.org/2000/svg"\`, \`viewBox="0 0 64 64"\`), and package with \`${MINI_APP_PACK_TOOL_NAME}\` (which automatically overwrites the previous archive for the same app so only the latest version is kept).`;
 }
 
 function buildManagedFilesSection(tools: readonly RuntimeTool[], canCompute: boolean): string {

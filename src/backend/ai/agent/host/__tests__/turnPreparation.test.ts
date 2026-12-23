@@ -1,13 +1,21 @@
+import type { FileLibraryService } from '@/backend/data/services/FileLibraryService';
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
+import { callableCloudModels } from '@/backend/services/cloud/__tests__/_cloudFixtures';
 import { parseAnydocDocument } from '@/backend/services/file/anydocParser';
 import type {
   AgentMessageView,
   AgentSessionView,
   AgentSubmitMessageInput,
 } from '@/shared/contracts/agent';
+import {
+  CLOUD_AUTO_MODEL_ID,
+  CLOUD_PROVIDER_ID,
+  type CloudState,
+  parseCloudAutoModelPolicy,
+} from '@/shared/contracts/cloud';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispatchTool';
-import { FileEntryIdSchema, type FileEntryId } from '@/shared/data/types/file';
+import { FileEntryIdSchema, FileEntrySchema, type FileEntryId } from '@/shared/data/types/file';
 import { createUniqueModelId } from '@/shared/data/types/model';
 
 import type { ManagedFileFact, ManagedFileResolver } from '../../resources/managedFileResolver';
@@ -26,6 +34,7 @@ import type {
 } from '../../sessionStore/AgentSessionStore';
 import type { SystemCapabilitySource } from '../../tools/builtInToolSource';
 import { createReadFileTool } from '../../tools/readFileTool';
+import { WorkspaceFileAccess } from '../../tools/workspaceFileAccess';
 import type { AgentDefinition } from '../agentDefinitions';
 import type { AgentImageGenerationPlan } from '../agentImageGeneration';
 import { buildAgentSystemPrompt } from '../agentSystemPrompt';
@@ -1916,6 +1925,16 @@ describe('Skill turn preparation', () => {
     expect(h.enabled).not.toHaveBeenCalled();
   });
 
+  test('offers cherry-miniapp when mini_app_pack is present without keyword matching', async () => {
+    const h = suggestionHarness('cherry-miniapp');
+    h.getSystemTools.mockResolvedValue([tool('mini_app_pack', 'auto')]);
+    const plan = await h.prepare('帮我做一个番茄钟');
+    expect(h.getBuiltInOffer).toHaveBeenCalledWith(AGENT_ID, 'cherry-miniapp');
+    expect(plan.tools.find((item) => item.providerName === 'mini_app_pack')?.description).toContain(
+      'Consider the optional Cherry MiniApp Skill only',
+    );
+  });
+
   test('an Office answer cannot authorize HTML', async () => {
     const h = suggestionHarness('cherry-html');
     h.getSystemTools.mockResolvedValue([tool('write_file', 'auto')]);
@@ -2826,3 +2845,256 @@ function textMessage(id: string, turnId: string): AgentMessageView {
     updatedAt: NOW,
   };
 }
+
+describe('Auto model routing', () => {
+  function autoCloudState(enabled = true, maxContext = 16_000): CloudState {
+    return {
+      phase: 'ready',
+      account: {
+        measured_at: NOW,
+        account: { id: 'u1', status: 'active' },
+        device: { id: 'd1' },
+        entitlements: [],
+        quota_pools: [],
+      },
+      plans: null,
+      isRefreshing: false,
+      models: callableCloudModels('auto-primary', 'auto-backup', 'small-window', 'large-window'),
+      autoPolicy: parseCloudAutoModelPolicy({
+        schema_version: 1,
+        enabled,
+        router_mode: 'policy',
+        scope: 'plan',
+        plan_id: 'p1',
+        revision: 2,
+        auto_model: {
+          id: CLOUD_AUTO_MODEL_ID,
+          display_name: '默认',
+          description: '',
+          is_default: true,
+          is_free: false,
+          capabilities: ['function-call'],
+          available_features: ['agent'],
+          context_window: maxContext,
+          max_output_tokens: 4_096,
+        },
+        default_profile: 'agent',
+        session_stickiness: { mode: 'upgrade_only', reset_on_policy_revision_change: false },
+        fallback: { max_attempts: 2, retry_on_errors: ['timeout'], only_before_first_token: true },
+        profiles: {
+          agent: {
+            candidates: [
+              {
+                model_id: 'auto-primary',
+                display_name: 'Auto Primary',
+                endpoint_type: 'anthropic-messages',
+                health: 'healthy',
+                is_free: false,
+                capabilities: ['function-call', 'reasoning'],
+                context_window: maxContext,
+                max_output_tokens: 4_096,
+              },
+              {
+                model_id: 'auto-backup',
+                display_name: 'Auto Backup',
+                endpoint_type: 'openai-chat-completions',
+                health: 'healthy',
+                is_free: false,
+                capabilities: ['function-call', 'reasoning'],
+                context_window: maxContext,
+                max_output_tokens: 4_096,
+              },
+            ],
+            fallback_model_ids: [],
+          },
+        },
+      }),
+    };
+  }
+
+  test('validates Auto eligibility pre-submit, sets virtual auto placeholder, and attaches compact autoRouting', async () => {
+    const harness = createHarness();
+    const autoAgent: AgentDefinition = {
+      ...AGENT,
+      model: { providerId: CLOUD_PROVIDER_ID, modelId: CLOUD_AUTO_MODEL_ID },
+      options: { reasoningEffort: 'high', maxOutputTokens: 2_048 },
+    };
+    harness.getAgent.mockResolvedValue(autoAgent);
+    const getSessionAutoModelChoice = jest.fn(async () => ({
+      identityKey: 'account:u1',
+      modelId: 'auto-backup',
+      version: 'plan/p1/2',
+    }));
+    const refreshAutoPolicy = jest.fn(async () => {});
+    const cloudState = autoCloudState(true);
+    const deps: TurnPreparationDependencies = {
+      ...harness.dependencies,
+      cloud: {
+        getState: () => cloudState,
+        refreshAutoPolicy,
+        getAutoIdentityKey: () => 'account:u1',
+        getAutoModelEpoch: () => 3,
+      },
+      store: {
+        ...harness.dependencies.store,
+        getSessionAutoModelChoice,
+      },
+    };
+
+    const plan = await prepareTurn(deps, textInput(), new AbortController().signal);
+    expect(refreshAutoPolicy).toHaveBeenCalledWith('if-stale');
+    // Sticky lookup and full context routing run once in Pi with real context.messages.
+    expect(getSessionAutoModelChoice).not.toHaveBeenCalled();
+    expect(plan.autoRouting).toEqual({
+      identityKey: 'account:u1',
+      epoch: 3,
+      sendsFiles: false,
+      reasoningPreference: 'required',
+      maxOutputTokens: 2_048,
+    });
+    expect(plan.inferenceSnapshot.model).toMatchObject({
+      providerId: CLOUD_PROVIDER_ID,
+      modelId: CLOUD_AUTO_MODEL_ID,
+      uniqueModelId: `${CLOUD_PROVIDER_ID}::${CLOUD_AUTO_MODEL_ID}`,
+      name: '默认',
+    });
+  });
+
+  test('rejects oversized immediate input before reservation when no candidate window fits', async () => {
+    const harness = createHarness();
+    const autoAgent: AgentDefinition = {
+      ...AGENT,
+      model: { providerId: CLOUD_PROVIDER_ID, modelId: CLOUD_AUTO_MODEL_ID },
+      options: {},
+    };
+    harness.getAgent.mockResolvedValue(autoAgent);
+    const enabledState = autoCloudState(true, 8_192);
+    await expect(
+      prepareTurn(
+        {
+          ...harness.dependencies,
+          cloud: { getState: () => enabledState, getAutoIdentityKey: () => 'guest' },
+        },
+        { ...textInput(), parts: [{ type: 'text', text: 'a'.repeat(30_000) }] },
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+  });
+
+  test('rejects before reservation when Auto policy is disabled or no candidate fits', async () => {
+    const harness = createHarness();
+    const autoAgent: AgentDefinition = {
+      ...AGENT,
+      model: { providerId: CLOUD_PROVIDER_ID, modelId: CLOUD_AUTO_MODEL_ID },
+      options: { maxOutputTokens: 100_000 },
+    };
+    harness.getAgent.mockResolvedValue(autoAgent);
+
+    const disabledState = autoCloudState(false);
+    await expect(
+      prepareTurn(
+        {
+          ...harness.dependencies,
+          cloud: { getState: () => disabledState, getAutoIdentityKey: () => 'guest' },
+        },
+        textInput(),
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({ view: { code: 'EXECUTION_UNAVAILABLE' } });
+
+    const enabledState = autoCloudState(true);
+    await expect(
+      prepareTurn(
+        {
+          ...harness.dependencies,
+          cloud: { getState: () => enabledState, getAutoIdentityKey: () => 'guest' },
+        },
+        textInput(),
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+  });
+});
+
+describe('cross-turn root write_file reuse through prepareDurableTurn', () => {
+  test('reuses a historical authorized root file even when availableFiles is empty', async () => {
+    const harness = createHarness();
+    const plan = await prepareDurableTurn(
+      harness.dependencies,
+      textInput(),
+      [FILE_ENTRY_ID],
+      new AbortController().signal,
+    );
+    expect(plan.resources.fileEntryIds.has(FILE_ENTRY_ID)).toBe(true);
+    expect(plan.resources.availableFiles.has(FILE_ENTRY_ID)).toBe(false);
+
+    const library = {
+      contains: jest.fn(async () => false),
+      fileForEntry: jest.fn(async () => ({
+        id: FILE_ENTRY_ID,
+        name: 'report.md',
+        nameKey: 'report.md',
+        folderId: null,
+        currentEntryId: FILE_ENTRY_ID,
+      })),
+      resolvePath: jest.fn(),
+    };
+    const nextEntry = FileEntrySchema.parse({
+      id: '00000000-0000-7000-8000-000000000099',
+      filename: 'report.md',
+      mediaType: 'text/markdown',
+      size: 2,
+      provenance: 'generated',
+      createdAt: 2,
+      updatedAt: 2,
+    });
+    const content = {
+      createFileEntry: jest.fn(),
+      createTextEntry: jest.fn(async () => nextEntry),
+      rewriteTextEntry: jest.fn(),
+    };
+    const resolver = {
+      readAsBytes: jest.fn(),
+      resolveAvailable: jest.fn(
+        async () =>
+          new Map([
+            [
+              FILE_ENTRY_ID,
+              {
+                fileEntryId: FILE_ENTRY_ID,
+                name: 'report.md',
+                size: 2,
+                mediaType: 'text/markdown',
+                revision: 7,
+              },
+            ],
+          ]),
+      ),
+    };
+    const access = new WorkspaceFileAccess(
+      null,
+      plan.resources,
+      library as unknown as FileLibraryService,
+      content,
+      resolver,
+    );
+    const result = await access.write(
+      { name: 'report.md', data: 'v2', mediaType: 'text/markdown' },
+      new AbortController().signal,
+    );
+    expect(result).toMatchObject({
+      effect: 'version_created',
+      sourceFileEntryId: FILE_ENTRY_ID,
+      previousRevision: 7,
+    });
+    expect(content.createTextEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        baseFileEntryId: FILE_ENTRY_ID,
+        baseUpdatedAt: 7,
+        folderId: null,
+        expectedName: 'report.md',
+      }),
+      expect.any(AbortSignal),
+    );
+  });
+});

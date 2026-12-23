@@ -1,4 +1,5 @@
 import type { KeepAliveLease } from '@/backend/services/keepAlive/KeepAliveCoordinator';
+import type { CloudAutoPolicyPort } from '@/shared/contracts/cloud';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import type { LanguageVarious } from '@/shared/data/preference';
 
@@ -21,6 +22,8 @@ import type { AgentSessionNaming } from './AgentSessionNaming';
 import type { AgentSessionUsageRecorder } from './AgentSessionUsageRecorder';
 import type { AgentInferenceModelResolver } from './inferenceSnapshot';
 import type { SkillScopeSource } from './skillScope';
+
+export type { CloudAutoPolicyPort };
 
 export type MobileAgentHostNaming = Pick<
   AgentSessionNaming,
@@ -88,6 +91,7 @@ export type MobileAgentHostPorts = {
   usage: Pick<AgentSessionUsageRecorder, 'drain' | 'record'>;
   tools: SystemCapabilitySource;
   webTools?(): Promise<RuntimeWebTools>;
+  cloud?: CloudAutoPolicyPort;
   onSessionDeleted?(sessionId: string): Promise<void> | void;
   traces?: TraceRecorder;
 };

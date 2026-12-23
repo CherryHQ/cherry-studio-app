@@ -9,6 +9,10 @@ import type { Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
 import { getProviderModelBadges, type ProviderModelBadge } from '../utils/providerModelBadges';
+import {
+  type ProviderModelIdDisplay,
+  resolveDisplayedProviderModelId,
+} from '../utils/providerModelIdentifier';
 import { ProviderModelBadge as ProviderModelBadgeChip } from './ProviderModelBadge';
 
 export type ProviderModelRowVariant = 'management' | 'synchronization';
@@ -22,6 +26,7 @@ const providerModelBadgeLabelKeys = {
 export function ProviderModelRow({
   children,
   model,
+  modelIdDisplay = 'hidden',
   isCloudFree,
   endMark,
   onPress,
@@ -38,6 +43,8 @@ export function ProviderModelRow({
   /** The row's trailing action. */
   children?: ReactNode;
   model: ModelBadgeSource & Pick<Model, 'id'>;
+  /** Controls whether the technical model ID appears on the second line. Defaults to `hidden`. */
+  modelIdDisplay?: ProviderModelIdDisplay;
   isCloudFree?: boolean;
   /** Inert mark inside the row's press target. */
   endMark?: { content: ReactNode; label?: string };
@@ -66,8 +73,15 @@ export function ProviderModelRow({
   const badges = getProviderModelBadges(model, isCloudFree).filter(
     (badge) => variant === 'management' || badge === 'free',
   );
+  const displayedModelId = resolveDisplayedProviderModelId(model, modelIdDisplay);
   const accessibilityDetails = badges.map((badge) => t(providerModelBadgeLabelKeys[badge]));
-  const accessibilityLabel = [model.name, statusLabel, ...accessibilityDetails, endMark?.label]
+  const accessibilityLabel = [
+    model.name,
+    displayedModelId,
+    statusLabel,
+    ...accessibilityDetails,
+    endMark?.label,
+  ]
     .filter(Boolean)
     .join(', ');
   return (
@@ -85,6 +99,7 @@ export function ProviderModelRow({
       }
       disabled={disabled}
       endMark={endMark?.content}
+      identifier={displayedModelId}
       label={model.name}
       onAccessibilityAction={onAccessibilityAction}
       onPress={onPress}

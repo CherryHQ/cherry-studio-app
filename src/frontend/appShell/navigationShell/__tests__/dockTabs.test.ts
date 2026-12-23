@@ -26,37 +26,40 @@ describe('dockTabs', () => {
       'agents',
     ]);
     expect(
-      normalizePinnedTabs(['drawings', 'agents', 'drawings', 'files', 'plugins', 'skills']),
+      normalizePinnedTabs(['drawings', 'agents', 'drawings', 'files', 'plugins', 'marketplace']),
     ).toEqual(['drawings', 'agents', 'files']);
-    expect(normalizePinnedTabs(['marketplace'])).toEqual(['agents', 'skills']);
-    expect(normalizePinnedTabs(['agents', 'skills', 'marketplace'])).toEqual(['agents', 'skills']);
+    expect(normalizePinnedTabs(['skills'])).toEqual(['agents', 'marketplace']);
+    expect(normalizePinnedTabs(['agentMarket'])).toEqual(['agents', 'marketplace']);
+    expect(normalizePinnedTabs(['agents', 'skills', 'agentMarket'])).toEqual([
+      'agents',
+      'marketplace',
+    ]);
+    expect(normalizePinnedTabs(['mcp'])).toEqual(['agents', 'plugins']);
+    expect(normalizePinnedTabs(['ssh'])).toEqual(['agents', 'plugins']);
+    expect(normalizePinnedTabs(['agents', 'mcp', 'ssh'])).toEqual(['agents', 'plugins']);
   });
 
   test('resolves 3 to 5 dock tabs and mutually exclusive More modules', () => {
     expect(resolveDockTabs(DEFAULT_PINNED_TABS)).toEqual(['chat', 'agents', 'more']);
     expect(resolveMoreModules(DEFAULT_PINNED_TABS)).toEqual([
-      'skills',
+      'marketplace',
+      'miniApps',
       'drawings',
       'files',
-      'mcp',
       'plugins',
       'builtinTools',
       'devices',
-      'ssh',
-      'agentMarket',
     ]);
 
     const five = pinTab(pinTab(DEFAULT_PINNED_TABS, 'drawings'), 'files');
     expect(five).toEqual(['agents', 'drawings', 'files']);
     expect(resolveDockTabs(five)).toEqual(['chat', 'agents', 'drawings', 'files', 'more']);
     expect(resolveMoreModules(five)).toEqual([
-      'skills',
-      'mcp',
+      'marketplace',
+      'miniApps',
       'plugins',
       'builtinTools',
       'devices',
-      'ssh',
-      'agentMarket',
     ]);
     expect(canPinTab(five, 'plugins')).toBe(false);
     expect(pinTab(five, 'plugins')).toEqual(five);
@@ -114,11 +117,11 @@ describe('dockTabs', () => {
     expect(resolveNavDestination('/')).toBe('chat');
     expect(resolveNavDestination('/remote')).toBe('chat');
     expect(resolveNavDestination('/team')).toBe('chat');
-    expect(resolveNavDestination('/skills/abc')).toBe('skills');
-    expect(resolveNavDestination('/agent-market/foo')).toBe('agentMarket');
-    expect(resolveNavDestination('/mcp/1')).toBe('mcp');
+    expect(resolveNavDestination('/skills/abc')).toBe('marketplace');
+    expect(resolveNavDestination('/skills/templates/foo')).toBe('marketplace');
+    expect(resolveNavDestination('/plugins/mcp/1')).toBe('plugins');
+    expect(resolveNavDestination('/plugins/ssh/1')).toBe('plugins');
     expect(resolveNavDestination('/tools/ocr')).toBe('builtinTools');
-    expect(resolveNavDestination('/ssh/1')).toBe('ssh');
     expect(resolveNavDestination('/paintings/123')).toBe('drawings');
     expect(resolveNavDestination('/devices/pc-1')).toBe('devices');
     expect(resolveNavDestination('/more')).toBe('more');
@@ -263,5 +266,36 @@ describe('dockTabs', () => {
       previewTabId: 'agents',
       tabs: ['chat', 'agents', 'drawings', 'more'],
     });
+  });
+
+  it('supports pinning individual MiniApps to the bottom dock and resolving pinned routes', () => {
+    const miniAppPin = 'miniApp:local.cherry.trip' as const;
+    expect(normalizePinnedTabs(['agents', miniAppPin, 'miniApp:../bad'])).toEqual([
+      'agents',
+      miniAppPin,
+    ]);
+    expect(pinTab(['agents'], miniAppPin)).toEqual(['agents', miniAppPin]);
+    expect(unpinTab(['agents', miniAppPin], miniAppPin)).toEqual(['agents']);
+    expect(resolveNavDestination('/mini-apps/pinned/local.cherry.trip')).toBe(miniAppPin);
+    expect(isRootNavPathname('/mini-apps/pinned/local.cherry.trip')).toBe(true);
+    expect(resolveActiveDockTab(miniAppPin, ['agents', miniAppPin])).toBe(miniAppPin);
+    expect(resolveActiveDockTab(miniAppPin, ['agents', 'miniApps'])).toBe('miniApps');
+    expect(resolveActiveDockTab(miniAppPin, ['agents'])).toBe('more');
+  });
+
+  test('normalizes malformed and over-long pinned tab lists while preserving agents', () => {
+    for (const invalid of [null, 123, {}, 'skills']) {
+      expect(normalizePinnedTabs(invalid)).toEqual(['agents']);
+    }
+    expect(normalizePinnedTabs(['__proto__', 42, 'skills', 'files'])).toEqual([
+      'agents',
+      'marketplace',
+      'files',
+    ]);
+    expect(normalizePinnedTabs(['marketplace', 'files', 'mcp', 'agents'])).toEqual([
+      'marketplace',
+      'files',
+      'agents',
+    ]);
   });
 });

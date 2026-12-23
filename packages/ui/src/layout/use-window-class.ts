@@ -6,13 +6,14 @@ import { resolveWindowClass, type WindowClass, windowRegionBodyTextSize } from '
 
 /** Resolves the window class from the window, its safe area, and the rendered body text size. */
 export function useWindowClass(): WindowClass {
-  const { fontScale, width } = useWindowDimensions();
+  const { fontScale, height, width } = useWindowDimensions();
   const { left, right } = useSafeAreaInsets();
   // The app's text-size setting rewrites this variable; the system text size scales it again.
   const bodyTextSize = Number.parseFloat(String(useCSSVariable('--ui-text-base')));
   const appTextScale = Number.isFinite(bodyTextSize) ? bodyTextSize / windowRegionBodyTextSize : 1;
 
   return resolveWindowClass({
+    height,
     insetLeft: left,
     insetRight: right,
     textScale: appTextScale * fontScale,

@@ -2,11 +2,13 @@ import { ENDPOINT_TYPE } from '@cherrystudio/provider-registry';
 import type { Api, AssistantMessage, Message, Model, Models } from '@earendil-works/pi-ai';
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream';
 
+import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
+
 import { createTraceRecorder } from '../../../../observability/__tests__/_traceRecorder';
 import { toAgentErrorView } from '../../../host/runtimeProjection';
 import type { RuntimeModelPreflight, RuntimeOptions } from '../../types';
 import { bindPiStream, resolvePiApiAdapter } from '../piApiAdapters';
-import { summarizePiCompaction } from '../piCompaction';
+import { extractTruncatedCompactionSummary, summarizePiCompaction } from '../piCompaction';
 import { createPiDurableModels, measuredStream } from '../piDurableModels';
 import { readPiTerminalError } from '../piModelError';
 import type { PiModelResolution } from '../piModelTypes';
@@ -802,6 +804,115 @@ describe('Pi durable model bridge', () => {
     }
   });
 
+  test('accepts truncated <summary> output when stopReason is length', async () => {
+    const completeSimple = jest
+      .fn<Promise<AssistantMessage>, Parameters<Models['completeSimple']>>()
+      .mockResolvedValueOnce({
+        ...emptyAssistantMessage(wire),
+        stopReason: 'length',
+        content: [
+          {
+            type: 'text',
+            text: '<analysis>internal scratchpad</analysis>\n<summary>Preserved key context',
+          },
+        ],
+      });
+    const summary = await summarizePiCompaction(
+      [{ role: 'user', content: 'Remember this', timestamp: 1 }],
+      { completeSimple },
+      wire,
+      { limits: preflight, sessionId: 'session', signal: new AbortController().signal },
+    );
+    expect(summary).toBe('Preserved key context');
+    expect(completeSimple).toHaveBeenCalledTimes(1);
+  });
+
+  test('retries concisely without <analysis> when output budget is exhausted before <summary>', async () => {
+    const completeSimple = jest
+      .fn<Promise<AssistantMessage>, Parameters<Models['completeSimple']>>()
+      .mockResolvedValueOnce({
+        ...emptyAssistantMessage(wire),
+        stopReason: 'length',
+        content: [
+          {
+            type: 'text',
+            text: 'Sure, here is the summary:\n<analysis>long scratchpad cut off before summary',
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        ...emptyAssistantMessage(wire),
+        stopReason: 'stop',
+        content: [{ type: 'text', text: '<summary>Recovered summary</summary>' }],
+      });
+    expect(extractTruncatedCompactionSummary('Sure, here is the summary:\n<analysis>cut off')).toBe(
+      '',
+    );
+    const summary = await summarizePiCompaction(
+      [{ role: 'user', content: 'Remember this', timestamp: 1 }],
+      { completeSimple },
+      wire,
+      { limits: preflight, sessionId: 'session', signal: new AbortController().signal },
+    );
+    expect(summary).toBe('Recovered summary');
+    expect(completeSimple).toHaveBeenCalledTimes(2);
+    const retryPrompt = String(completeSimple.mock.calls[1]![1].messages[1]!.content);
+    expect(retryPrompt).toContain('Output only the <summary>...</summary> block.');
+    expect(retryPrompt).not.toContain('In your <analysis>');
+  });
+
+  test('preserves literal <analysis> text inside a completed <summary>', async () => {
+    const completeSimple = jest
+      .fn<Promise<AssistantMessage>, Parameters<Models['completeSimple']>>()
+      .mockResolvedValueOnce({
+        ...emptyAssistantMessage(wire),
+        stopReason: 'stop',
+        content: [
+          {
+            type: 'text',
+            text: '<summary>Preserve literal <analysis> tags inside prompt docs.</summary>',
+          },
+        ],
+      });
+    const summary = await summarizePiCompaction(
+      [{ role: 'user', content: 'Keep format note', timestamp: 1 }],
+      { completeSimple },
+      wire,
+      { limits: preflight, sessionId: 'session', signal: new AbortController().signal },
+    );
+    expect(summary).toBe('Preserve literal <analysis> tags inside prompt docs.');
+  });
+
+  test('throws structured PiCompactionError when truncated compaction produces no summary after retry', async () => {
+    const completeSimple = jest
+      .fn<Promise<AssistantMessage>, Parameters<Models['completeSimple']>>()
+      .mockResolvedValue({
+        ...emptyAssistantMessage(wire),
+        stopReason: 'length',
+        content: [{ type: 'text', text: '<analysis>still no summary' }],
+      });
+    await expect(
+      summarizePiCompaction(
+        [{ role: 'user', content: 'Remember this', timestamp: 1 }],
+        { completeSimple },
+        wire,
+        { limits: preflight, sessionId: 'session', signal: new AbortController().signal },
+      ),
+    ).rejects.toMatchObject({
+      name: 'PiCompactionError',
+      runtimeError: {
+        code: 'output_length_limit',
+        origin: 'provider',
+        context: {
+          providerId: wire.provider,
+          modelId: wire.id,
+          finishReason: 'length',
+        },
+      },
+    });
+    expect(completeSimple).toHaveBeenCalledTimes(2);
+  });
+
   test('records configuration failures that happen before resolving the provider transport', async () => {
     const { traces, records } = createTraceRecorder();
     const bridge = setup(async () => traces.startTrace('pi.generate_content'));
@@ -1078,6 +1189,36 @@ describe('Pi durable request diagnostics', () => {
       status: 'error',
       attributes: { 'error.stage': 'model_resolution', 'error.code': 'MODEL_UNAVAILABLE' },
     });
+  });
+
+  test.each([
+    [
+      new ProviderAccountError('authorization', { detail: 'not_signed_in' }),
+      {
+        'error.type': 'ProviderAccountError',
+        'error.stage': 'model_resolution',
+        'provider_account.error.reason': 'authorization',
+        'provider_account.error.detail': 'not_signed_in',
+      },
+    ],
+    [
+      new ProviderAccountError('request', { detail: 'http_error', statusCode: 403 }),
+      {
+        'error.type': 'ProviderAccountError',
+        'error.stage': 'model_resolution',
+        'provider_account.error.reason': 'request',
+        'provider_account.error.detail': 'http_error',
+        'http.status_code': 403,
+      },
+    ],
+  ])('records ProviderAccountError trace facts during model_resolution', async (err, expected) => {
+    const { traces, records } = createTraceRecorder();
+    const bridge = setup(async () => traces.startTrace('pi.generate_content'));
+    bridge.resolveModel.mockRejectedValueOnce(err);
+    await bridge.registerModel(reference);
+    await bridge.models.completeSimple(bridge.getModel(reference)!, { messages: [] });
+    expect(bridge.streamFn).not.toHaveBeenCalled();
+    expect(records.at(-1)).toMatchObject({ status: 'error', attributes: expected });
   });
 
   test('records no failure facts when the request is cancelled before a stream exists', async () => {

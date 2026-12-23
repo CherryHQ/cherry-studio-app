@@ -1114,6 +1114,11 @@ describe('bundled SQLite migrations', () => {
         'job',
         'library_file',
         'mcp_server',
+        'mini_app',
+        'mini_app_grant',
+        'mini_app_installation',
+        'mini_app_record',
+        'mini_app_storage',
         'plugin_authorization',
         'preference',
         'user_model',
@@ -1257,6 +1262,7 @@ describe('bundled SQLite migrations', () => {
         'spawn_tool_call_id',
         'deleted_at',
         'trashed_with',
+        'auto_model_choice',
       ]);
       expect(columnNames(database, 'agent_session_message')).toEqual([
         'id',

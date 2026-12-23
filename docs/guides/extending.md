@@ -63,7 +63,33 @@ Define new Agent message parts in [uiParts.ts](../../src/shared/data/types/uiPar
 selects the renderer. Adding a JSON part needs no table migration. Agent Session search indexes
 only searchable text parts.
 
+## Add An External Request
+
+1. Find the [owner of the user action](../references/architecture-overview.md#request-routing).
+   Extend its backend client. A new route at the same service can reuse that client when its
+   credentials and defaults apply. Keep separate origins or authentication policies on separate
+   clients. The [public HTTP entry](../../src/backend/services/http/index.ts) is `@/backend/services/http`.
+2. For finite JSON, text or bytes, use `createHttpClient`. Pass a relative path, forward the
+   caller's signal and validate the response in the domain. See the
+   [web search adapter](../../src/backend/services/webSearch/transport.ts) for an SDK that
+   interprets every HTTP status and redacts the request path.
+3. If an SDK requires a fetch function for GET/POST text, use `createFetchBridge`. Supply the
+   destination check, response bound and unsupported-method error. See
+   [region resolution](../../src/backend/services/region/configServiceResolve.ts).
+   For live events or native transfer progress, use the matching
+   [response owner](../../src/backend/services/http/README.md#native-response-owners).
+4. Keep retries with the owner that knows whether the operation took effect. For example,
+   [painting recovery](../references/job-runtime.md#production-handler-paintinggenerate)
+   leaves an interrupted receipt for explicit retry because the provider might already have
+   charged for generation. Persist confirmed results before publishing changes.
+
 ## Add AI Or Backend Service Behavior
+
+Choose the [AI entry point](../../src/backend/ai/README.md) first. Declare only the operations
+the workflow needs and inject them in [createBackend](../../src/bootstrap/composition/createBackend.ts).
+For example, [translation](../../src/backend/services/translation/createTranslationModule.ts)
+selects the model from preferences and receives a text generator. Pi resolves its credentials.
+For a new Provider, follow the [compatibility rules](../references/ai/provider-serving-boundaries.md#compatibility-rules).
 
 Pi conversation adaptation and AI SDK provider/service adapters live under `src/backend/ai`. Device
 and third-party capabilities live in their owning domain under `src/backend/services`, such as

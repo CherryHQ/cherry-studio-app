@@ -19,7 +19,7 @@ export class ProviderAccountService {
         .where(eq(userProviderTable.providerId, providerId))
         .limit(1),
     );
-    if (!row) throw new ProviderAccountError('configuration');
+    if (!row) throw new ProviderAccountError('configuration', { detail: 'provider_not_found' });
     return {
       id: row.providerId,
       presetProviderId: row.presetProviderId ?? undefined,

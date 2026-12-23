@@ -465,6 +465,142 @@ test('falls back to device entry when refresh returns SESSION_EXPIRED', async ()
   ]);
 });
 
+test.each([
+  [
+    '409 REQUEST_REPLAYED',
+    Object.assign(new Error('REQUEST_REPLAYED'), {
+      name: 'HttpError',
+      kind: 'http',
+      status: 409,
+      code: 'REQUEST_REPLAYED',
+    }),
+  ],
+  [
+    '503 http error',
+    Object.assign(new Error('Unavailable'), {
+      name: 'HttpError',
+      kind: 'http',
+      status: 503,
+    }),
+  ],
+  [
+    'network error',
+    Object.assign(new Error('Network down'), {
+      name: 'HttpError',
+      kind: 'network',
+    }),
+  ],
+  [
+    'timeout error',
+    Object.assign(new Error('Timed out'), {
+      name: 'HttpError',
+      kind: 'timeout',
+    }),
+  ],
+])(
+  'retries refresh after %s with the same refresh token and a new signature',
+  async (_label, failure) => {
+    jest.useFakeTimers();
+    try {
+      const { session } = setup();
+      mockRequest
+        .mockResolvedValueOnce(entry(1))
+        .mockRejectedValueOnce(failure)
+        .mockResolvedValueOnce({
+          data: { token_set: { ...entry(3600).data.token_set, access_token: 'recovered-access' } },
+        });
+
+      await session.headers('GET', '/api/v1/account');
+      const pending = session.headers('GET', '/api/v1/account');
+      await jest.runAllTimersAsync();
+      await expect(pending).resolves.toMatchObject({
+        authorization: 'Bearer recovered-access',
+      });
+
+      const refreshes = mockRequest.mock.calls
+        .slice(1)
+        .map(([request]) => request)
+        .filter((request) => request.path === '/api/v1/product-sessions/refresh');
+      expect(refreshes).toHaveLength(2);
+      expect(refreshes.map((request) => JSON.parse(request.body).refresh_token)).toEqual([
+        'cloud-refresh',
+        'cloud-refresh',
+      ]);
+      expect(refreshes[0].headers['Cherry-Request-ID']).not.toBe(
+        refreshes[1].headers['Cherry-Request-ID'],
+      );
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  },
+);
+
+test('stops retrying refresh before the 45-second window expires with no leaked timers', async () => {
+  jest.useFakeTimers();
+  try {
+    const { session } = setup();
+    const failure = Object.assign(new Error('Unavailable'), {
+      name: 'HttpError',
+      kind: 'http',
+      status: 503,
+    });
+    mockRequest.mockResolvedValueOnce(entry(1)).mockRejectedValue(failure);
+
+    await session.headers('GET', '/api/v1/account');
+    const pending = session.headers('GET', '/api/v1/account');
+    const expectation = expect(pending).rejects.toBe(failure);
+    await jest.runAllTimersAsync();
+    await expectation;
+
+    const refreshes = mockRequest.mock.calls.filter(
+      ([request]) => request.path === '/api/v1/product-sessions/refresh',
+    );
+    expect(refreshes.length).toBeGreaterThan(1);
+    expect(refreshes.length).toBeLessThanOrEqual(6);
+    expect(jest.getTimerCount()).toBe(0);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('does not retry refresh on 403 or when aborted during backoff', async () => {
+  jest.useFakeTimers();
+  try {
+    const { session } = setup();
+    const forbidden = Object.assign(new Error('Forbidden'), {
+      name: 'HttpError',
+      kind: 'http',
+      status: 403,
+    });
+    mockRequest.mockResolvedValueOnce(entry(1)).mockRejectedValueOnce(forbidden);
+    await session.headers('GET', '/api/v1/account');
+    await expect(session.headers('GET', '/api/v1/account')).rejects.toBe(forbidden);
+    expect(
+      mockRequest.mock.calls.filter(
+        ([request]) => request.path === '/api/v1/product-sessions/refresh',
+      ),
+    ).toHaveLength(1);
+
+    const { session: abortedSession, controller } = setup();
+    const replay = Object.assign(new Error('REQUEST_REPLAYED'), {
+      name: 'HttpError',
+      kind: 'http',
+      status: 409,
+      code: 'REQUEST_REPLAYED',
+    });
+    mockRequest.mockResolvedValueOnce(entry(1)).mockRejectedValueOnce(replay);
+    await abortedSession.headers('GET', '/api/v1/account');
+    const pending = abortedSession.headers('GET', '/api/v1/account');
+    await Promise.resolve();
+    controller.abort(new Error('cancelled'));
+    await expect(pending).rejects.toThrow();
+    expect(jest.getTimerCount()).toBe(0);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 test.each(['ACCOUNT_DISABLED', 'ACCOUNT_CLOSED'])(
   'stops the signed request when refresh returns %s',
   async (code) => {

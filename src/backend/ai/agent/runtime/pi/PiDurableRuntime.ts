@@ -15,6 +15,7 @@ import {
   type AgentChange,
   type CompactionResult,
   type Conversation,
+  type ConversationAbortResult,
   type ConversationDocToken,
   type ConversationId,
   type ContextEdit,
@@ -114,7 +115,13 @@ const SessionBinding = defineDocFamily<PiSessionBinding, number>({
  * `editBoundary` extends a latest answer through a reply edit appended after it.
  */
 const SubmissionMetadata = defineDocFamily<
-  { value: JsonObject; editBoundary?: number },
+  {
+    value: JsonObject;
+    editBoundary?: number;
+    metadataOverlay?: JsonObject;
+    // Read-only compatibility for in-flight #2517 submissions written before metadataOverlay.
+    executedAutoModelPlan?: JsonObject;
+  },
   JsonObject
 >({
   kind: 'cherry.submission',
@@ -572,15 +579,36 @@ export class PiDurableRuntime {
     }, context);
   }
 
+  /** Keep admission metadata immutable for request replay while letting execution record overlays. */
+  async patchSubmissionMetadata(record: SubmissionRecord, patch: JsonObject) {
+    const { conversationId, requestId } = record;
+    if (!requestId) throw new Error('Patching submission metadata requires a durable request.');
+    await this.harness.commit(async (tx) => {
+      const document = await tx.doc(SubmissionMetadata, metadataKey(conversationId, requestId), {});
+      if (document.value.requestId !== requestId)
+        throw new Error('The durable submission is missing.');
+      document.metadataOverlay = { ...document.metadataOverlay, ...patch };
+    }, BACKGROUND_CONTEXT);
+  }
+
   async submissionMetadata(record: SubmissionRecord, context: Context = BACKGROUND_CONTEXT) {
     if (record.requestId === undefined) return undefined;
-    return (
-      await this.harness.snapshot(
-        SubmissionMetadata,
-        metadataKey(record.conversationId, record.requestId),
-        context,
-      )
-    )?.value;
+    const document = await this.harness.snapshot(
+      SubmissionMetadata,
+      metadataKey(record.conversationId, record.requestId),
+      context,
+    );
+    if (!document?.metadataOverlay && !document?.executedAutoModelPlan) return document?.value;
+    return {
+      ...document.value,
+      metadata: {
+        ...(document.value.metadata as JsonObject),
+        ...(document.executedAutoModelPlan
+          ? { autoModelPlan: document.executedAutoModelPlan }
+          : {}),
+        ...document.metadataOverlay,
+      },
+    } as JsonObject;
   }
 
   /** A fork before an edit retains the original answer; later forks include its override entry. */
@@ -1274,7 +1302,10 @@ export class PiDurableRuntime {
     }
   }
 
-  async abort(sessionId: string, context: Context = BACKGROUND_CONTEXT) {
+  async abort(
+    sessionId: string,
+    context: Context = BACKGROUND_CONTEXT,
+  ): Promise<ConversationAbortResult> {
     const conversation = await this.requireSession(sessionId, context);
     // Explicit deletion and retirement also withdraw inputs persisted with the old keep flag.
     await conversation.commit(async (tx) => {
@@ -1282,8 +1313,9 @@ export class PiDurableRuntime {
       for (const item of inbox.items)
         if (item.mode !== 'write' && item.onAbort) delete item.onAbort;
     }, context);
-    await conversation.abort(context, { background: true });
+    const result = await conversation.abort(context, { background: true });
     await this.reconcileStrandedWork(conversation.id, context);
+    return result;
   }
 
   async compactContext(sessionId: string, signal: AbortSignal) {

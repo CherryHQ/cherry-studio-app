@@ -70,6 +70,7 @@ export function SkillsScreen() {
             params: {
               agentId: getSingleRouteParam(params.agentId),
               sessionId: getSingleRouteParam(params.sessionId),
+              tab: 'skills',
             },
           })
         }

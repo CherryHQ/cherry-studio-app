@@ -6,6 +6,10 @@ import { Accordion } from '../accordion';
 
 const mockSelectionHaptic = jest.fn();
 
+jest.mock('../../../motion-preferences', () => ({
+  useLiveReducedMotion: () => false,
+}));
+
 jest.mock('../../../haptics', () => ({
   haptics: {
     selection: () => mockSelectionHaptic(),
@@ -239,6 +243,17 @@ describe('Accordion', () => {
     expect(itemA.findAll((node) => node.props.tone === 'chrome')).toHaveLength(0);
     expect(itemA.props.className).toContain('bg-card');
     expect(itemA.props.className).toContain('rounded-2xl');
+    expect(itemA.props.className).toContain('shadow-xs');
+    expect(itemA.props.className).not.toContain('overflow-hidden');
+    expect(
+      itemA.findAll(
+        (node) =>
+          node.type === View &&
+          node !== itemA &&
+          typeof node.props.className === 'string' &&
+          node.props.className.includes('overflow-hidden'),
+      ),
+    ).toHaveLength(1);
 
     const collapsedHighlight = triggerA().props.children({ pressed: true });
     expect(triggerA().props.className).toContain('p-1.5');

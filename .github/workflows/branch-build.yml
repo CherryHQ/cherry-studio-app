@@ -16,6 +16,7 @@ on:
         options:
           - android-dev
           - ios-dev
+          - ios-simulator
           - android-production
 
 permissions:
@@ -69,6 +70,11 @@ jobs:
               platform=ios
               profile=development
               extension=ipa
+              ;;
+            ios-simulator)
+              platform=ios
+              profile=development-simulator
+              extension=tar.gz
               ;;
             android-production)
               platform=android

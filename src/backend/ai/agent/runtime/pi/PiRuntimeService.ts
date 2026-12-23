@@ -1,5 +1,7 @@
 import type { LanguageServingSupport } from '@/backend/ai/provider/systemModelSupport';
+import { application } from '@/backend/core/application/Application';
 import { BaseService, DependsOn, Injectable, Phase, ServicePhase } from '@/backend/core/lifecycle';
+import type { CloudRefreshMode } from '@/shared/contracts/cloud';
 import type { Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
@@ -47,8 +49,20 @@ export class PiRuntimeService
     }));
   }
 
+  private get cloudAutoPort() {
+    return {
+      getState: () => application.get('CloudRuntime').getState(),
+      refreshAutoPolicy: (mode?: CloudRefreshMode) =>
+        application.get('CloudRuntime').refreshAutoPolicy(mode),
+      getAutoIdentityKey: () => application.get('CloudRuntime').getAutoIdentityKey(),
+      getAutoModelEpoch: () => application.get('CloudRuntime').getAutoModelEpoch(),
+    };
+  }
+
   get conversations(): PiDurableAgentRuntime {
-    return (this.durableRuntime ??= new PiDurableAgentRuntime(this.dependencies));
+    return (this.durableRuntime ??= new PiDurableAgentRuntime(this.dependencies, undefined, {
+      cloud: this.cloudAutoPort,
+    }));
   }
 
   get providerAccounts(): PiProviderAccountAdapter {
@@ -61,7 +75,7 @@ export class PiRuntimeService
   }
 
   generateText(...args: Parameters<RuntimeTextGenerator['generateText']>) {
-    return generatePiText(this.dependencies, ...args);
+    return generatePiText(this.dependencies, args[0], args[1], this.cloudAutoPort);
   }
 
   get descriptor(): RuntimeDescriptor {

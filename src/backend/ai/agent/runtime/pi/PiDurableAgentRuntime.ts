@@ -6,6 +6,7 @@ import {
   AgentDoc,
   CompactionTask,
   createRegistry,
+  defineExtension,
   GenerationTask,
   hook,
   LiveDoc,
@@ -31,6 +32,7 @@ import { v7 as uuid } from 'uuid';
 import { ZodError } from 'zod';
 
 import type { AgentUserAnswers } from '@/shared/contracts/agent';
+import type { CloudAutoPolicyPort } from '@/shared/contracts/cloud';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import {
@@ -63,8 +65,13 @@ import type {
 } from '../types';
 import { isFailureGroupBlocked, isWebFailureGroup, WEB_FAILURE_GROUP } from '../webFailureGroup';
 import { estimatePiContextUsage, toPiConversation } from './modelMessages';
+import { PiAutoModelCoordinator } from './PiAutoModelCoordinator';
 import { PiCodemodeFiles, retainPiCodemodeArtifacts } from './piCodemodeFiles';
-import { PI_CODEMODE_STORE_CHARACTERS, retainPiCodemodeOutput } from './piCodemodeOutput';
+import {
+  PI_CODEMODE_STORE_CHARACTERS,
+  resolvePiCodemodeMaxOutputTokens,
+  retainPiCodemodeOutput,
+} from './piCodemodeOutput';
 import { createPiCodemodeSandbox } from './piCodemodeSandbox';
 import {
   DEFAULT_MAX_REQUEST_PAYLOAD_BYTES,
@@ -314,6 +321,11 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
   private readonly requestPayloadBudgets = new WeakMap<AbortSignal, PiStreamPayloadBudget>();
   private readonly maxRequestPayloadBytes: number;
   private readonly observers = new Set<PiDurableObserver>();
+  private readonly observerListeners = new Set<{
+    lane: RuntimeLane;
+    listener: (event: RuntimeConversationEvent) => void;
+  }>();
+  private readonly autoCoordinator: PiAutoModelCoordinator;
   private delivery: Promise<void> = Promise.resolve();
   private readonly models: ReturnType<typeof createPiDurableModels>;
   private codemodeSandbox: CodemodeSandboxBase | undefined;
@@ -323,10 +335,14 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     private readonly createStorage: (
       database: RuntimeSqlDatabase,
     ) => Promise<Storage> = SqliteStorage.open,
-    options?: { readonly maxRequestPayloadBytes?: number },
+    options?: {
+      readonly maxRequestPayloadBytes?: number;
+      readonly cloud?: CloudAutoPolicyPort;
+    },
   ) {
     this.maxRequestPayloadBytes =
       options?.maxRequestPayloadBytes ?? DEFAULT_MAX_REQUEST_PAYLOAD_BYTES;
+    this.autoCoordinator = new PiAutoModelCoordinator(options?.cloud);
     this.models = createPiDurableModels(
       dependencies,
       async (providerId, signal) => {
@@ -362,6 +378,32 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       (signal) => (signal ? this.webRequests.get(signal) : undefined),
       this.maxRequestPayloadBytes,
       (signal) => (signal ? this.requestPayloadBudgets.get(signal) : undefined),
+      async (providerId, signal, requirements) => {
+        const owner = this.executionOwner(providerId, signal);
+        const key = laneKey(owner);
+        const { requestId } = owner;
+        if (!requestId) return this.autoCoordinator.resolveCompaction(key, requirements);
+        const runtime = this.requireRuntime();
+        const record = await runtime.inputRecord(key, requestId);
+        if (!record) return {};
+        const stored = readPiSubmission(await runtime.submissionMetadata(record));
+        return this.autoCoordinator.resolveTurn({
+          owner,
+          key,
+          requestId,
+          metadata: stored.metadata,
+          entries: () => runtime.turnEntries(key, record),
+          requirements,
+          getSessionChoice: this.requirePorts().getSessionAutoModelChoice,
+          saveDecision: (decision) =>
+            runtime.patchSubmissionMetadata(record, { autoDecision: detachedJson(decision) }),
+          emit: (event) => {
+            for (const entry of this.observerListeners) {
+              if (sameLane(entry.lane, owner)) entry.listener(event);
+            }
+          },
+        });
+      },
     );
   }
 
@@ -397,6 +439,16 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       signal?.throwIfAborted();
       if (ports.imageProcessor)
         this.registry.install(createFitImagesExtension(ports.imageProcessor));
+      // Register Code Mode's deadline task once on the shared Registry so multiple lanes do not
+      // collide on `pi.codemode.deadline`, and deleting one lane never removes it for others.
+      const codemodeTasks = this.codemodeSandbox
+        ? createCodemodeExtension({ sandbox: this.codemodeSandbox, models: false }).tasks
+        : undefined;
+      if (codemodeTasks?.length && !this.registry.snapshot().extension('cherry.codemode.tasks')) {
+        this.registry.install(
+          defineExtension({ name: 'cherry.codemode.tasks', tasks: [...codemodeTasks] }),
+        );
+      }
       this.storageDatabase = database;
       this.runtimeFailed = false;
       this.runtime = await PiDurableRuntime.open(storage, {
@@ -535,6 +587,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       this.providerOwners.clear();
       this.slots.clear();
       this.taskPayloadLimits.clear();
+      this.autoCoordinator.clear();
       this.observers.clear();
       for (const extension of this.registry.snapshot().installed())
         this.registry.uninstall(extension);
@@ -831,11 +884,14 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       await this.configuration(lane);
       const observer = new PiDurableObserver(runtime, lane, listener);
       const snapshot = await observer.start();
+      const listenerEntry = { lane, listener };
       this.observers.add(observer);
+      this.observerListeners.add(listenerEntry);
       return {
         snapshot,
         unsubscribe: async () => {
           this.observers.delete(observer);
+          this.observerListeners.delete(listenerEntry);
           await observer.stop();
         },
       };
@@ -1118,6 +1174,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     });
     await this.rebinding(lane, () => runtime.retireSession(key));
     this.taskPayloadLimits.delete(key);
+    this.autoCoordinator.deleteLane(key);
     this.configurations.delete(key);
     for (const [providerId, owner] of this.providerOwners)
       if (sameLane(owner, lane)) this.providerOwners.delete(providerId);
@@ -1187,19 +1244,24 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
           record.status === 'done' &&
           next.record.entry! <= record.answer));
     const active = !next && record.conversationId === conversation.id && record.status === 'placed';
-    return projectPiTurn({
+    const entries =
+      options?.summaryWhenUnsettled && active && !continued
+        ? []
+        : await runtime.turnEntries(laneKey(lane), record);
+    const turn = projectPiTurn({
       lane,
       record,
       metadata,
-      entries:
-        options?.summaryWhenUnsettled && active && !continued
-          ? []
-          : await runtime.turnEntries(laneKey(lane), record),
+      entries,
       active,
       continued,
       fullReasoning: options?.fullReasoning,
       inherited: record.conversationId !== conversation.id,
     });
+    const autoState = record.requestId
+      ? this.autoCoordinator.getTurnState(record.requestId)
+      : undefined;
+    return autoState ? { ...turn, ...autoState } : turn;
   }
 
   private async restoreLane(lane: RuntimeLane, signal?: AbortSignal) {
@@ -1283,8 +1345,10 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         ref.source === 'mcp' ? [[providerName, ref.serverId] as const] : [],
       ),
     );
+    const models = this.models;
     const extension = createPiDurableToolExtension({
       name: `cherry.capabilities:${key}`,
+      registerCodemodeTasks: false,
       acceptsImages:
         this.models.getModel(configuration.model, configuration.kind)?.input.includes('image') ??
         false,
@@ -1295,6 +1359,11 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
               models: false,
               // Every inlined declaration repeats a direct tool's schema; scripts discover signatures instead.
               inlineBudget: 0,
+              get maxOutputTokens() {
+                return resolvePiCodemodeMaxOutputTokens(
+                  models.getModel(configuration.model, configuration.kind)?.contextWindow,
+                );
+              },
               maxStoreCharacters: PI_CODEMODE_STORE_CHARACTERS,
               writeOutput: async (name, data, api, context, storeWrites) => {
                 const signal = requireSignal(context);

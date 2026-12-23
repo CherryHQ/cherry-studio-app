@@ -137,7 +137,8 @@ describe('ChatScreenFrame', () => {
     act(() => {
       renderer = create(<ChatScreenFrame header={MockHeader} />);
     });
-    expect(mockExpansionProps.at(-1)).toEqual({ topInset: 100 });
+    // Clears the hanging mirror avatar + name pill below the 44pt top safe area (44 + 84 = 128).
+    expect(mockExpansionProps.at(-1)).toEqual({ topInset: 128 });
     expect(mockHeaderCalls.at(-1)?.hidden).toBe(false);
     expect(mockUseHideFloatingDock).toHaveBeenLastCalledWith(false);
 

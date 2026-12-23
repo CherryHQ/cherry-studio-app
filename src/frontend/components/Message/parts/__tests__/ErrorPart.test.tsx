@@ -10,6 +10,11 @@ import { MessageFailureReportProvider } from '../MessageFailureReportContext';
 jest.mock('@/frontend/data', () => ({
   useQuery: () => ({ data: [{ id: 'deepseek', name: 'DeepSeek' }] }),
 }));
+jest.mock('@/frontend/hooks/useCloud', () => ({
+  useCloud: () => ({
+    state: { phase: 'loading', account: null, models: [], plans: null, isRefreshing: false },
+  }),
+}));
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({

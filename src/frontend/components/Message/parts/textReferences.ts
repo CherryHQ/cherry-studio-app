@@ -1,21 +1,13 @@
-import { MessageQuoteSchema, type MessageQuote } from '@/shared/contracts/agent';
-import { PluginTextReferenceSchema, type PluginTextReference } from '@/shared/data/types/plugin';
 import {
-  SelectionTextReferenceSchema,
-  type SelectionTextReference,
-} from '@/shared/data/types/selectionReference';
-import {
-  SkillActivationSchema,
-  SkillTextReferenceSchema,
-  type SkillTextReference,
-} from '@/shared/data/types/skill';
-import { SshTextReferenceSchema, type SshTextReference } from '@/shared/data/types/ssh';
+  MessageQuoteSchema,
+  parseTextReferenceValue,
+  type MessageQuote,
+  type TextReferenceValue,
+} from '@/shared/contracts/agent';
+import { SkillActivationSchema } from '@/shared/data/types/skill';
 
 type TextReference =
-  | PluginTextReference
-  | SkillTextReference
-  | SelectionTextReference
-  | SshTextReference
+  | TextReferenceValue
   | {
       type: 'quote';
       quote: MessageQuote;
@@ -42,20 +34,8 @@ export function splitTextReferences(
       });
   }
   for (const value of values) {
-    const parsed = PluginTextReferenceSchema.safeParse(value);
-    if (parsed.success) references.push(parsed.data);
-    else {
-      const skill = SkillTextReferenceSchema.safeParse(value);
-      if (skill.success) references.push(skill.data);
-      else {
-        const selection = SelectionTextReferenceSchema.safeParse(value);
-        if (selection.success) references.push(selection.data);
-        else {
-          const ssh = SshTextReferenceSchema.safeParse(value);
-          if (ssh.success) references.push(ssh.data);
-        }
-      }
-    }
+    const parsed = parseTextReferenceValue(value);
+    if (parsed) references.push(parsed);
   }
 
   // Older messages stored a selection receipt but no display range. Recover

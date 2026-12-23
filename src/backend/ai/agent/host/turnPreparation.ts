@@ -8,16 +8,15 @@
  * and the stage is testable without a Host instance.
  */
 
-import {
-  BUILT_IN_HTML_SKILL_NAME,
-  BUILT_IN_OFFICE_SKILL_NAME,
-  BUILT_IN_SKILL_NAMES,
-  BUILT_IN_SKILL_TITLES,
-  type BuiltInSkillName,
-} from '@cherrystudio/mobile-skills';
+import { BUILT_IN_SKILL_NAMES, type BuiltInSkillName } from '@cherrystudio/mobile-skills';
 
 import type { AiUsageAttribution, AiUsageAttributionResolver } from '@/backend/ai/AiService';
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
+import {
+  estimateAutoTextTokens,
+  hasEligibleAutoModelCandidate,
+  mapReasoningEffortToAutoPreference,
+} from '@/backend/services/cloud/autoModelRouter';
 import type { AgentSkillWorkflow, BuiltInSkillOffer } from '@/backend/services/skill';
 import {
   AgentProtocolError,
@@ -29,13 +28,11 @@ import {
   type AgentStartSessionInput,
   type AgentSubmitMessageInput,
 } from '@/shared/contracts/agent';
+import { CLOUD_AUTO_MODEL_ID, CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
+import type { AutoModelRoutingInput } from '@/shared/contracts/cloudAutoRouter';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import { loggerService } from '@/shared/core/logger/LoggerService';
-import {
-  OFFICE_AUTHORING_TOOL_NAMES,
-  WEB_FETCH_TOOL_NAME,
-  WEB_SEARCH_TOOL_NAME,
-} from '@/shared/data/types/builtInToolNames';
+import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@/shared/data/types/builtInToolNames';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 import { createUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
 import {
@@ -43,6 +40,7 @@ import {
   SKILL_ACTIVE_MAX_ENTRIES,
   type SkillActivation,
 } from '@/shared/data/types/skill';
+import { isAiSupportedImageMediaType } from '@/shared/utils/imageFileTypes';
 import type { AppLanguage } from '@/shared/utils/languages';
 
 import {
@@ -82,9 +80,14 @@ import {
   requireLoadedWorkflows,
   restoreLoadedWorkflows,
 } from '../tools/workflowTool';
-import { WRITE_FILE_TOOL_NAME } from '../tools/writeFileTool';
 import type { AgentDefinition, AgentDefinitionSource } from './agentDefinitions';
+import type { CloudAutoPolicyPort } from './agentHostTypes';
 import type { AgentImageGenerationPlan, AgentImageGenerationPort } from './agentImageGeneration';
+import {
+  canSuggestBuiltInSkill,
+  matchesBuiltInSkillInput,
+  withBuiltInSkillOffer,
+} from './builtInSkillOffers';
 import { validateRuntimeContextCheckpointCandidate } from './contextCheckpoints';
 import {
   createAgentInferenceSnapshot,
@@ -118,6 +121,7 @@ export type TurnPreparationDependencies = {
   /** The Host's `ask_user_question` response channel; calls correlate by turn id. */
   askUser: AskUserQuestion;
   appLanguage?(): AppLanguage;
+  cloud?: CloudAutoPolicyPort;
   documentParserMode(): DocumentParserMode;
   files: ManagedFileResolver;
   inferenceModel: AgentInferenceModelResolver;
@@ -137,7 +141,12 @@ export type TurnPreparationDependencies = {
     | 'loadSkillActivations'
     | 'loadWorkflowLoads'
   > &
-    Partial<Pick<AgentSessionStore, 'loadDispatchedDesktopSessions' | 'getMessage'>> & {
+    Partial<
+      Pick<
+        AgentSessionStore,
+        'loadDispatchedDesktopSessions' | 'getMessage' | 'getSessionAutoModelChoice'
+      >
+    > & {
       subagents?: Pick<SubagentStore, 'parentId'>;
     };
   inheritedTask?(id: string):
@@ -158,6 +167,7 @@ export type TurnPreparationDependencies = {
 /** Everything the Host needs to reserve and execute a turn, frozen before the first write. */
 export type TurnPlan = {
   agent: AgentDefinition;
+  autoRouting?: AutoModelRoutingInput;
   /** Captured before tools resolve; subsequent Session switches do not alter this turn. */
   workspaceFolderId?: string;
   documentParserMode: DocumentParserMode;
@@ -798,13 +808,23 @@ export async function prepareQueuedTurn(
     agent.mode,
   );
   const { tools, webTools } = activeConfiguration;
+  const { model: inferenceModel, autoRouting } = await resolveTurnInferenceAndAutoRouting({
+    dependencies,
+    agent,
+    history,
+    inputParts: parts,
+    runtimeContentAttachments,
+    tools,
+    signal,
+  });
   const inferenceSnapshot = createAgentInferenceSnapshot({
-    model: await resolveTurnInferenceModel(dependencies, model, signal),
+    model: inferenceModel,
     options,
     tools,
   });
   return {
     ...basePlan,
+    ...(autoRouting ? { autoRouting } : {}),
     ...(scope.delegated ? { delegated: true } : {}),
     ...(scope.readOnlyTools ? { readOnlyTools: true } : {}),
     ...(grantedFiles.length ? { authorizedFileEntryIds: grantedFiles } : {}),
@@ -1085,14 +1105,14 @@ export async function prepareResolvedTurn(
               (name) =>
                 (!scope.recovering || live?.offers.some((offer) => offer.name === name)) &&
                 !skills.scope.entries.some((entry) => entry.name === name) &&
-                systemTools.some((tool) => canSuggestSkill(tool, name)) &&
-                (name !== BUILT_IN_HTML_SKILL_NAME || mentionsHtml(parsed.parts)),
+                systemTools.some((tool) => canSuggestBuiltInSkill(tool, name)) &&
+                matchesBuiltInSkillInput(name, parsed.parts),
             ),
             signal,
             live?.offers,
           )
         : [];
-    for (const offer of offers) systemTools = withBuiltInOffer(systemTools, offer);
+    for (const offer of offers) systemTools = withBuiltInSkillOffer(systemTools, offer);
     const expanding = createExpandingSkillScope(skills.scope);
     skills = {
       ...skills,
@@ -1237,11 +1257,6 @@ export async function prepareResolvedTurn(
     ? await raceAbort(Promise.resolve(dependencies.webTools?.()), signal)
     : undefined;
   const webTools = resolveTurnWebTools(agent.mode, resolvedWebTools);
-  const inferenceSnapshot = createAgentInferenceSnapshot({
-    model: await resolveTurnInferenceModel(dependencies, agent.model, signal),
-    options: agent.options,
-    tools,
-  });
 
   assertAttachmentRequestSupported(
     runtime,
@@ -1263,6 +1278,21 @@ export async function prepareResolvedTurn(
     agent.mode,
   );
 
+  const { model: inferenceModel, autoRouting } = await resolveTurnInferenceAndAutoRouting({
+    dependencies,
+    agent,
+    history: storedTurnContext.history,
+    inputParts: parts,
+    runtimeContentAttachments,
+    tools,
+    signal,
+  });
+  const inferenceSnapshot = createAgentInferenceSnapshot({
+    model: inferenceModel,
+    options: agent.options,
+    tools,
+  });
+
   const userParts = buildTurnUserParts(
     parts,
     runtimeContentAttachments,
@@ -1272,6 +1302,7 @@ export async function prepareResolvedTurn(
 
   return {
     agent,
+    ...(autoRouting ? { autoRouting } : {}),
     ...(session.workspaceFolderId ? { workspaceFolderId: session.workspaceFolderId } : {}),
     documentParserMode,
     hasMessages: storedTurnContext.hasMessages,
@@ -1364,6 +1395,125 @@ function resolveTurnManagedInput(
     });
   }
   return resolveManagedInput(dependencies.files, parts, history, signal);
+}
+
+async function resolveTurnInferenceAndAutoRouting({
+  dependencies,
+  agent,
+  history,
+  inputParts,
+  runtimeContentAttachments,
+  tools,
+  signal,
+}: {
+  dependencies: TurnPreparationDependencies;
+  agent: AgentDefinition;
+  history: readonly AgentMessageView[];
+  inputParts: readonly AgentInputPart[];
+  runtimeContentAttachments: RuntimeAttachmentContents;
+  tools: readonly RuntimeTool[];
+  signal: AbortSignal;
+}): Promise<{
+  model: Awaited<ReturnType<AgentInferenceModelResolver>>;
+  autoRouting?: AutoModelRoutingInput;
+}> {
+  if (agent.model.providerId !== CLOUD_PROVIDER_ID || agent.model.modelId !== CLOUD_AUTO_MODEL_ID) {
+    return { model: await resolveTurnInferenceModel(dependencies, agent.model, signal) };
+  }
+  const cloud = dependencies.cloud;
+  if (!cloud) {
+    fail('EXECUTION_UNAVAILABLE', 'Cherry Cloud auto model policy is unavailable.');
+  }
+  if (cloud.refreshAutoPolicy) {
+    await raceAbort(cloud.refreshAutoPolicy('if-stale'), signal);
+  }
+  const cloudState = cloud.getState();
+  if (!cloudState.autoPolicy?.enabled) {
+    fail('EXECUTION_UNAVAILABLE', 'Cherry Cloud auto model is currently unavailable.');
+  }
+  const identityKey = cloud.getAutoIdentityKey?.() ?? 'guest';
+  const epoch = cloud.getAutoModelEpoch?.() ?? 0;
+
+  const sendsImages =
+    [...runtimeContentAttachments.values()].some(
+      (part) =>
+        part.type === 'file' || (part.type === 'document-attachment' && part.images.length > 0),
+    ) ||
+    history.some((message) =>
+      message.parts.some(
+        (part) =>
+          part.type === 'file' &&
+          part.purpose === 'input-attachment' &&
+          isAiSupportedImageMediaType(part.mediaType),
+      ),
+    );
+  const sendsFiles = [...runtimeContentAttachments.values()].some(
+    (part) => part.type === 'text-attachment' && part.inlinePdf === true,
+  );
+  const autoRouting: AutoModelRoutingInput = {
+    identityKey,
+    epoch,
+    sendsFiles,
+    reasoningPreference: mapReasoningEffortToAutoPreference(agent.options.reasoningEffort),
+    ...(agent.options.maxOutputTokens !== undefined
+      ? { maxOutputTokens: agent.options.maxOutputTokens }
+      : {}),
+  };
+  // Early-exit pre-submit gate protects drafts using immediate input size; Pi routes once with real history.
+  const eligible = hasEligibleAutoModelCandidate({
+    policy: cloudState.autoPolicy,
+    cloudState,
+    requirements: {
+      actionKind: 'agent',
+      estimatedInputTokens: estimateImmediateInputTokens(inputParts, runtimeContentAttachments),
+      sendsFiles: autoRouting.sendsFiles,
+      reasoningPreference: autoRouting.reasoningPreference,
+      ...(autoRouting.maxOutputTokens !== undefined
+        ? { maxOutputTokens: autoRouting.maxOutputTokens }
+        : {}),
+      sendsImages,
+      hasTools: tools.length > 0,
+    },
+  });
+  if (!eligible) {
+    fail(
+      'CAPABILITY_UNSUPPORTED',
+      'No Cherry Cloud auto model candidate satisfies the requirements of this turn.',
+    );
+  }
+  return {
+    model: {
+      uniqueModelId: createUniqueModelId(CLOUD_PROVIDER_ID, CLOUD_AUTO_MODEL_ID),
+      providerId: CLOUD_PROVIDER_ID,
+      modelId: CLOUD_AUTO_MODEL_ID,
+      name: cloudState.autoPolicy.auto_model.display_name,
+    },
+    autoRouting,
+  };
+}
+
+function estimateImmediateInputTokens(
+  inputParts: readonly AgentInputPart[],
+  runtimeContentAttachments: RuntimeAttachmentContents,
+): number {
+  let tokens = 0;
+  for (const part of inputParts) {
+    if (part.type === 'text') {
+      tokens += estimateAutoTextTokens(part.text);
+    } else {
+      const attachment = runtimeContentAttachments.get(part.fileEntryId);
+      if (attachment?.type === 'text-attachment') {
+        tokens += estimateAutoTextTokens(attachment.text);
+      } else if (attachment?.type === 'document-attachment') {
+        tokens +=
+          estimateAutoTextTokens(JSON.stringify({ ...attachment, images: undefined }) ?? '') +
+          attachment.images.length * 512;
+      } else if (attachment?.type === 'file') {
+        tokens += 512;
+      }
+    }
+  }
+  return tokens;
 }
 
 async function resolveTurnInferenceModel(
@@ -1508,44 +1658,6 @@ function buildTurnUserParts(
       };
   }
   return userParts;
-}
-
-// write_file is always visible. A format mention in this request only makes an
-// optional suggestion discoverable. The model still has to check the deliverable.
-function mentionsHtml(parts: readonly AgentInputPart[]) {
-  return parts.some(
-    (part) =>
-      part.type === 'text' &&
-      /(?:^|[^a-z0-9</])html5?(?![a-z0-9])|\.htm(?![a-z0-9])/i.test(
-        part.text.replace(/```[\s\S]*?(?:```|$)|https?:\/\/\S+/gi, ' '),
-      ),
-  );
-}
-
-function canSuggestSkill(tool: RuntimeTool, name: BuiltInSkillName) {
-  if (tool.ref.source !== 'builtin' || tool.approval === 'deny') return false;
-  if (name === BUILT_IN_HTML_SKILL_NAME) return tool.ref.capabilityId === WRITE_FILE_TOOL_NAME;
-  return (
-    name === BUILT_IN_OFFICE_SKILL_NAME &&
-    tool.deferred &&
-    OFFICE_AUTHORING_TOOL_NAMES.has(tool.ref.capabilityId)
-  );
-}
-
-function withBuiltInOffer(tools: readonly RuntimeTool[], offer: BuiltInSkillOffer) {
-  const purpose =
-    offer.name === BUILT_IN_HTML_SKILL_NAME
-      ? 'an explicitly requested standalone HTML file. Skip chat cards, code examples and explanations, or HTML used only as input.'
-      : 'an Office file.';
-  const personal = offer.checkLibrary
-    ? ' Check list_installed_skills with include_descriptions first. Respect manual, disabled and unbound choices.'
-    : '';
-  const guidance = `Consider the optional ${BUILT_IN_SKILL_TITLES[offer.name]} Skill only when creating or substantially redesigning ${purpose} Prefer matching personal Skills.${personal} Only if none fits, load_skill with skill_id "${offer.id}" can offer it once. Do not ask separately. Skip reads, small edits and declined offers.`;
-  return tools.map((tool) =>
-    canSuggestSkill(tool, offer.name)
-      ? { ...tool, description: `${tool.description} ${guidance}` }
-      : tool,
-  );
 }
 
 async function resolveBuiltInOffers(

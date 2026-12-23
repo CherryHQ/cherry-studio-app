@@ -5,7 +5,7 @@ import {
   CHERRY_IP_VIEWBOX,
 } from '@cherrystudio/cherry-avatar';
 import { CherryIpAvatar } from '@cherrystudio/ui/components';
-import { AccessibilityInfo, AppState } from 'react-native';
+import { AccessibilityInfo, AppState, Platform } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 let mockTheme: 'light' | 'dark' = 'light';
@@ -16,6 +16,7 @@ let appStateListener: ((state: string) => void) | undefined;
 
 const mockCancelAnimation = jest.fn();
 const mockWithRepeat = jest.fn((value: number) => value);
+const mockWithSequence = jest.fn((...values: number[]) => values.at(-1) ?? 0);
 const mockWithTiming = jest.fn((value: number) => value);
 
 jest.mock('react-native-reanimated', () => {
@@ -54,6 +55,7 @@ jest.mock('react-native-reanimated', () => {
       return ref.current;
     },
     withRepeat: (...args: unknown[]) => mockWithRepeat(...(args as [number])),
+    withSequence: (...args: unknown[]) => mockWithSequence(...(args as number[])),
     withTiming: (...args: unknown[]) => mockWithTiming(...(args as [number])),
   };
 });
@@ -102,6 +104,7 @@ describe('CherryIpAvatar', () => {
   beforeEach(() => {
     mockCancelAnimation.mockClear();
     mockWithRepeat.mockClear();
+    mockWithSequence.mockClear();
     mockWithTiming.mockClear();
     mockTheme = 'light';
     mockThemeListeners.clear();
@@ -185,32 +188,18 @@ describe('CherryIpAvatar', () => {
     expect(darkPaths.some((node) => node.props.fill === CHERRY_IP_COLORS.ink.darkBody)).toBe(true);
   });
 
-  it('breathes idle avatars on the UI thread without scheduling JS rAF and cancels on reduce motion or background', async () => {
+  it('keeps idle avatars static at 0fps even when animated is enabled without scheduling rAF or repeat loops', async () => {
+    const reduceMotionSpy = jest.spyOn(AccessibilityInfo, 'addEventListener');
+    const appStateSpy = jest.spyOn(AppState, 'addEventListener');
+
     await act(async () => {
       tree = create(<CherryIpAvatar animated outfit="sprout" size={64} state="idle" />);
     });
+
     expect(rafSpy).not.toHaveBeenCalled();
-    expect(mockWithRepeat).toHaveBeenCalledTimes(1);
-
-    const cancelsBeforeReduceMotion = mockCancelAnimation.mock.calls.length;
-    await act(async () => {
-      reduceMotionListener?.(true);
-    });
-    expect(mockCancelAnimation.mock.calls.length).toBeGreaterThan(cancelsBeforeReduceMotion);
-
-    const repeatsBeforeResume = mockWithRepeat.mock.calls.length;
-    await act(async () => {
-      reduceMotionListener?.(false);
-    });
-    expect(mockWithRepeat.mock.calls.length).toBeGreaterThan(repeatsBeforeResume);
-
-    const cancelsBeforeBackground = mockCancelAnimation.mock.calls.length;
-    act(() => {
-      AppState.currentState = 'background';
-      appStateListener?.('background');
-    });
-    expect(mockCancelAnimation.mock.calls.length).toBeGreaterThan(cancelsBeforeBackground);
-    expect(rafSpy).not.toHaveBeenCalled();
+    expect(mockWithRepeat).not.toHaveBeenCalled();
+    expect(reduceMotionSpy).not.toHaveBeenCalled();
+    expect(appStateSpy).not.toHaveBeenCalled();
   });
 
   it('initializes animated expressive states from t=0 rather than the mid-cycle static showcase frame', async () => {
@@ -276,5 +265,86 @@ describe('CherryIpAvatar', () => {
     }
 
     expect(queued.length).toBe(0);
+  });
+
+  it('uses GPU-only Reanimated transforms without 30fps rAF on Android for expressive states', async () => {
+    const originalOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+    try {
+      await act(async () => {
+        tree = create(
+          <CherryIpAvatar
+            animated
+            outfit="sprout"
+            reactionTrigger={0}
+            size={52}
+            state="thinking"
+          />,
+        );
+      });
+
+      expect(rafSpy).not.toHaveBeenCalled();
+      expect(mockWithRepeat).toHaveBeenCalledTimes(3);
+      expect(mockWithSequence).toHaveBeenCalledTimes(3);
+      expect(mockWithTiming).toHaveBeenCalled();
+
+      mockWithSequence.mockClear();
+      await act(async () => {
+        tree.update(
+          <CherryIpAvatar
+            animated
+            outfit="sprout"
+            reactionTrigger={1}
+            size={52}
+            state="thinking"
+          />,
+        );
+      });
+      expect(rafSpy).not.toHaveBeenCalled();
+      expect(mockWithSequence).toHaveBeenCalledTimes(1);
+
+      // Switching active state while a tap reaction is playing must not cancel reactionY mid-hop.
+      mockCancelAnimation.mockClear();
+      await act(async () => {
+        tree.update(
+          <CherryIpAvatar animated outfit="sprout" reactionTrigger={1} size={52} state="running" />,
+        );
+      });
+      // Only translateY, rotationDeg, and scale are cancelled on cleanup + re-run (not reactionY).
+      expect(mockCancelAnimation).toHaveBeenCalledTimes(6);
+
+      mockCancelAnimation.mockClear();
+      await act(async () => {
+        reduceMotionListener?.(true);
+      });
+      expect(mockCancelAnimation).toHaveBeenCalled();
+
+      await act(async () => {
+        reduceMotionListener?.(false);
+      });
+      mockWithRepeat.mockClear();
+      mockWithSequence.mockClear();
+
+      await act(async () => {
+        tree.update(
+          <CherryIpAvatar animated outfit="sprout" reactionTrigger={1} size={52} state="success" />,
+        );
+      });
+      expect(rafSpy).not.toHaveBeenCalled();
+      expect(mockWithRepeat).not.toHaveBeenCalled();
+      expect(mockWithSequence).toHaveBeenCalledTimes(2);
+
+      mockWithSequence.mockClear();
+      await act(async () => {
+        tree.update(
+          <CherryIpAvatar animated outfit="sprout" reactionTrigger={1} size={52} state="error" />,
+        );
+      });
+      expect(rafSpy).not.toHaveBeenCalled();
+      expect(mockWithRepeat).not.toHaveBeenCalled();
+      expect(mockWithSequence).toHaveBeenCalledTimes(1);
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS });
+    }
   });
 });

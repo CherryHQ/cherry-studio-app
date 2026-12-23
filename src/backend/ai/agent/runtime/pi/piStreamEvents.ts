@@ -5,7 +5,24 @@ import type {
   JsonObject,
   JsonValue,
   Model,
+  Usage,
 } from '@earendil-works/pi-ai';
+
+import type { RuntimeUsage, RuntimeUsageReport } from '../types';
+
+/** Native tokens include cached input in total input; keep the existing analytics convention. */
+export function piDurableUsage(usage: Usage): RuntimeUsage {
+  const inputTokens = usage.input + usage.cacheRead + usage.cacheWrite;
+  return {
+    inputTokens,
+    outputTokens: usage.output,
+    totalTokens: usage.totalTokens || inputTokens + usage.output,
+    noCacheTokens: usage.input,
+    cacheReadTokens: usage.cacheRead,
+    cacheWriteTokens: usage.cacheWrite,
+    ...(usage.reasoning !== undefined ? { reasoningTokens: usage.reasoning } : {}),
+  };
+}
 
 export type PiStreamErrorEvent = Extract<AssistantMessageEvent, { type: 'error' }>;
 
@@ -117,9 +134,75 @@ export function providerErrorEvent(
             status: record?.statusCode ?? record?.status,
             body: record?.error ?? record?.body,
             retryable: record?.retryable,
+            ...(record?.isUpstreamRateLimit === true ? { isUpstreamRateLimit: true } : {}),
           }),
         },
       ],
     },
   };
+}
+
+// Pi checks context overflow separately, then uses the last provider diagnostic for retries.
+// Auto has already spent its retry budget or committed output when an error reaches Pi.
+export function terminalAutoError(event: PiStreamErrorEvent): PiStreamErrorEvent {
+  const diagnostics = [...(event.error.diagnostics ?? [])];
+  const index = diagnostics.findLastIndex((entry) => entry.type === 'provider_response_failure');
+  if (index < 0) {
+    diagnostics.push({
+      type: 'provider_response_failure',
+      timestamp: Date.now(),
+      details: { retryable: false },
+    });
+  } else {
+    const failure = diagnostics[index]!;
+    diagnostics[index] = { ...failure, details: { ...failure.details, retryable: false } };
+  }
+  return { ...event, error: { ...event.error, diagnostics } };
+}
+
+export async function* measuredStream(
+  source: AsyncIterable<AssistantMessageEvent>,
+  startedAt: number,
+  report: (
+    usage: RuntimeUsageReport['usage'],
+    metrics: RuntimeUsageReport['metrics'],
+  ) => Promise<void>,
+): AsyncIterable<AssistantMessageEvent> {
+  let firstTokenAt: number | undefined;
+  let thinkingAt: number | undefined;
+  let thinkingMs = 0;
+  for await (const event of source) {
+    const now = Date.now();
+    if (
+      ((event.type === 'text_delta' || event.type === 'thinking_delta') &&
+        !isEmptyContentEvent(event)) ||
+      event.type === 'toolcall_delta'
+    )
+      firstTokenAt ??= now;
+    if (event.type === 'thinking_start') thinkingAt ??= now;
+    if (event.type === 'thinking_end' && thinkingAt !== undefined) {
+      thinkingMs += now - thinkingAt;
+      thinkingAt = undefined;
+    }
+    if (event.type === 'done' || event.type === 'error') {
+      const message = event.type === 'done' ? event.message : event.error;
+      const usage = piDurableUsage(message.usage);
+      if ((usage.totalTokens ?? 0) > 0)
+        await report(usage, {
+          timeCompletionMs: Math.max(0, now - startedAt),
+          ...(firstTokenAt !== undefined
+            ? { timeFirstTokenMs: Math.max(0, firstTokenAt - startedAt) }
+            : {}),
+          ...(thinkingMs || thinkingAt !== undefined
+            ? {
+                timeThinkingMs: Math.max(
+                  0,
+                  thinkingMs + (thinkingAt !== undefined ? now - thinkingAt : 0),
+                ),
+              }
+            : {}),
+        });
+    }
+    yield event;
+  }
 }

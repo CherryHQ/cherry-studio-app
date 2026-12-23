@@ -10,13 +10,14 @@ import {
   NavRouteHeaderScope,
   withCrossTabStackOptions,
 } from '@/frontend/appShell/navigationShell';
+import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 export default function SkillsStackLayout() {
   const appearance = useStackAppearance();
   const isReadingWidthConstrained = useReadingWidthConstrained();
 
   return (
-    <NavRouteHeaderScope destination="skills">
+    <NavRouteHeaderScope destination="marketplace">
       <Stack
         screenLayout={ReadingFrame}
         screenOptions={withCrossTabStackOptions(appearance.form)}
@@ -25,6 +26,12 @@ export default function SkillsStackLayout() {
         <Stack.Screen
           name="index"
           options={isReadingWidthConstrained ? appearance.constrained : appearance.moduleStack}
+        />
+        <Stack.Screen
+          name="templates/[templateId]"
+          getId={({ params }) =>
+            `${getSingleRouteParam(params?.templateId)}:${getSingleRouteParam(params?.templateLanguage)}`
+          }
         />
       </Stack>
     </NavRouteHeaderScope>

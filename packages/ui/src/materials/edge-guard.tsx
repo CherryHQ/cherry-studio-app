@@ -88,7 +88,7 @@ function Sidebar({
 
 function Media({ topInset, bottomInset }: { topInset: number; bottomInset: number }) {
   const { backgroundColor: topScrimColor } = useResolveClassNames('bg-constant-black/55');
-  const { backgroundColor: bottomScrimColor } = useResolveClassNames('bg-constant-black/65');
+  const { backgroundColor: bottomScrimColor } = useResolveClassNames('bg-constant-black/30');
   const { backgroundColor: clearScrimColor } = useResolveClassNames('bg-constant-black/0');
   return (
     <>
@@ -100,7 +100,7 @@ function Media({ topInset, bottomInset }: { topInset: number; bottomInset: numbe
       <EdgeScrim
         colors={[clearScrimColor ?? 'transparent', bottomScrimColor ?? 'transparent']}
         pointerEvents="none"
-        style={[styles.bottomEdgeScrim, { height: Math.max(bottomInset, 16) + 168 }]}
+        style={[styles.bottomEdgeScrim, { height: Math.max(bottomInset, 16) + 120 }]}
       />
     </>
   );

@@ -1,12 +1,13 @@
 import { LegendList, type LegendListProps, type LegendListRef } from '@legendapp/list/react-native';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, View, type ViewInstance } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { ContentStack } from '../../layout/content-stack';
 import { layoutSpacing } from '../../layout/spacing';
-import { BlurTargetView } from '../../materials/blur-backdrop';
 import { cn } from '../../utils/cn';
+import { useIsInsideBottomSheet } from '../bottom-sheet/sheet-presentation-context';
 import { IndexRail, type IndexRailProps } from '../index-rail/index-rail';
+import { ProgressiveBlur } from '../progressive-blur';
 import { SelectionIndicator } from '../selection-indicator';
 import { PickerInset } from './picker-inset';
 
@@ -14,7 +15,7 @@ type Target = { key: string; label: string; listIndex: number };
 
 type Rail<A extends Target> = Omit<
   IndexRailProps<A>,
-  'activeIndex' | 'blurTarget' | 'bottomInset' | 'onNavigate'
+  'activeIndex' | 'bottomInset' | 'onNavigate'
 > & {
   anchorIndexByListIndex: readonly number[];
   itemCount: number;
@@ -48,9 +49,9 @@ function List<T, A extends Target>({
   ...props
 }: IndexedProps<T, A>) {
   const { anchors, anchorIndexByListIndex, itemCount, ...railProps } = rail;
+  const isInsideBottomSheet = useIsInsideBottomSheet();
   const showIndex = itemCount >= minimumRailItems && anchors.length > 1;
   const listRef = useRef<LegendListRef>(null);
-  const blurTarget = useRef<ViewInstance>(null);
   const navigationFrameRef = useRef<number | null>(null);
   const pendingNavigationIndexRef = useRef<number | null>(null);
   const hasScrolledToSelectedRef = useRef(false);
@@ -141,35 +142,42 @@ function List<T, A extends Target>({
   if (!props.data.length) return empty;
   return (
     <ContentStack size="fill" testID={testID}>
-      <PickerInset value={showIndex ? IndexRail.width + layoutSpacing.compactGap : undefined}>
-        <BlurTargetView ref={blurTarget} style={styles.list}>
-          <LegendList<T>
-            {...props}
-            ref={listRef}
-            contentContainerStyle={listContentContainerStyle}
-            drawDistance={320}
-            estimatedItemSize={density === 'compact' ? 44 : 60}
-            keyboardDismissMode="on-drag"
-            keyboardShouldPersistTaps="handled"
-            maintainVisibleContentPosition={false}
-            nestedScrollEnabled
-            onFirstVisibleItemChanged={showIndex ? handleFirstVisibleItemChanged : undefined}
-            recycleItems
-            showsVerticalScrollIndicator={false}
+      <ProgressiveBlur.Scope>
+        <PickerInset value={showIndex ? IndexRail.width + layoutSpacing.compactGap : undefined}>
+          <ProgressiveBlur.Target
+            className={isInsideBottomSheet ? 'bg-background dark:bg-popover' : 'bg-background'}
             style={styles.list}
+          >
+            {isInsideBottomSheet ? (
+              <View className="absolute inset-0 dark:bg-secondary" pointerEvents="none" />
+            ) : null}
+            <LegendList<T>
+              {...props}
+              ref={listRef}
+              contentContainerStyle={listContentContainerStyle}
+              drawDistance={320}
+              estimatedItemSize={density === 'compact' ? 44 : 60}
+              keyboardDismissMode="on-drag"
+              keyboardShouldPersistTaps="handled"
+              maintainVisibleContentPosition={false}
+              nestedScrollEnabled
+              onFirstVisibleItemChanged={showIndex ? handleFirstVisibleItemChanged : undefined}
+              recycleItems
+              showsVerticalScrollIndicator={false}
+              style={styles.list}
+            />
+          </ProgressiveBlur.Target>
+        </PickerInset>
+        {showIndex ? (
+          <IndexRail
+            {...railProps}
+            activeIndex={activeIndex}
+            anchors={anchors}
+            bottomInset={bottomInset}
+            onNavigate={handleFastScrollNavigate}
           />
-        </BlurTargetView>
-      </PickerInset>
-      {showIndex ? (
-        <IndexRail
-          {...railProps}
-          activeIndex={activeIndex}
-          anchors={anchors}
-          blurTarget={blurTarget}
-          bottomInset={bottomInset}
-          onNavigate={handleFastScrollNavigate}
-        />
-      ) : null}
+        ) : null}
+      </ProgressiveBlur.Scope>
     </ContentStack>
   );
 }

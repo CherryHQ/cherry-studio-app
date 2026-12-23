@@ -17,7 +17,7 @@ import {
   useRef,
 } from 'react';
 
-import type { NavigationPinTabId } from '@/shared/data/preference/preferenceSchema';
+import type { NavigationDockPinId } from '@/shared/data/preference/preferenceSchema';
 
 import type { NavDestinationId, NavTabId } from './dockTabs';
 import type { NavigationShellMode } from './shellMode';
@@ -25,6 +25,7 @@ import type { NavigationShellMode } from './shellMode';
 export {
   canPinTab,
   canUnpinTab,
+  CHAT_ROOT_ROUTE_NAMES,
   DEFAULT_PINNED_TABS,
   getNavHref,
   getNavStackRoute,
@@ -72,7 +73,7 @@ export {
 export type { SidebarNavDestination } from './navRouteManifest';
 
 export type NavPinPopoverState = {
-  id: NavigationPinTabId;
+  id: NavigationDockPinId;
   source: 'dock' | 'more';
   x: number;
   y: number;
@@ -80,12 +81,12 @@ export type NavPinPopoverState = {
 
 /** Discrete drag metadata kept in React state; continuous coordinates live in SharedValues. */
 export type NavDragState = NavDragMetrics & {
-  id: NavigationPinTabId;
+  id: NavigationDockPinId;
   source: 'dock' | 'more';
 };
 
-export type NavDragLayout = DockDragLayout<NavigationPinTabId>;
-type NavigationShellDragController = DockDragController<NavigationPinTabId>;
+export type NavDragLayout = DockDragLayout<NavigationDockPinId>;
+type NavigationShellDragController = DockDragController<NavigationDockPinId>;
 export const NavigationShellDragContext = createContext<NavigationShellDragController | null>(null);
 
 export type NavigationNavigateOptions = {
@@ -108,16 +109,19 @@ export type MainNavigatorHandler = (
 ) => boolean;
 
 export type NavigationShellLayoutState = {
-  isCompactDrawerLeading: boolean;
-  isDrawerOverlayEligible: boolean;
   isFileListCollapsed: boolean;
   isOnboardingBlocking: boolean;
-  isSettingsRoute: boolean;
   middleColumnWidth: number;
-  pinnedTabs: NavigationPinTabId[];
+  pinnedTabs: NavigationDockPinId[];
   restingDockClearance: number;
   restingDockHeight: number;
   shellMode: NavigationShellMode;
+};
+
+export type NavigationShellRouteState = {
+  isCompactDrawerLeading: boolean;
+  isDrawerOverlayEligible: boolean;
+  isSettingsRoute: boolean;
 };
 
 export type NavigationShellVisibilityState = {
@@ -128,6 +132,7 @@ export type NavigationShellVisibilityState = {
 };
 
 export type NavigationShellState = NavigationShellLayoutState &
+  NavigationShellRouteState &
   NavigationShellVisibilityState & {
     activeDestination: NavDestinationId | undefined;
     activeDockTab: NavTabId | undefined;
@@ -141,17 +146,17 @@ export type NavigationShellActions = {
   invokeLocalBackHandler: () => boolean;
   navigateToDestination: (id: NavDestinationId, options?: NavigationNavigateOptions) => void;
   openPinPopover: (popover: NavPinPopoverState) => void;
-  pinTabToDock: (id: NavigationPinTabId, insertIndex?: number) => boolean;
+  pinTabToDock: (id: NavigationDockPinId, insertIndex?: number) => boolean;
   registerDockRect: (rect: DockRect | null) => void;
   registerHideDock: () => () => void;
   registerLocalBackHandler: (handler: () => void) => () => void;
   registerMainNavigator: (handler: MainNavigatorHandler | null) => void;
-  reorderMiddleTab: (id: NavigationPinTabId, targetIndex: number) => void;
+  reorderMiddleTab: (id: NavigationDockPinId, targetIndex: number) => void;
   reportDockHeight: (height: number) => void;
   reportMiddleColumnWidth: (source: MiddleColumnSource, width: number) => void;
   setFileListCollapsed: (collapsed: boolean) => void;
   toggleFileListCollapsed: () => void;
-  unpinTabFromDock: (id: NavigationPinTabId) => boolean;
+  unpinTabFromDock: (id: NavigationDockPinId) => boolean;
 };
 
 export type NavigationShellInteraction = {
@@ -164,6 +169,7 @@ export type NavigationShellContextValue = NavigationShellState & NavigationShell
 
 export const NavigationShellContext = createContext<NavigationShellState | null>(null);
 export const NavigationShellLayoutContext = createContext<NavigationShellLayoutState | null>(null);
+export const NavigationShellRouteContext = createContext<NavigationShellRouteState | null>(null);
 export const NavigationShellVisibilityContext =
   createContext<NavigationShellVisibilityState | null>(null);
 export const NavigationShellActionsContext = createContext<NavigationShellActions | null>(null);
@@ -186,11 +192,8 @@ export function useOptionalNavigationShellLayout(): NavigationShellLayoutState |
   const shell = use(NavigationShellContext);
   if (!shell) return null;
   return {
-    isCompactDrawerLeading: shell.isCompactDrawerLeading,
-    isDrawerOverlayEligible: shell.isDrawerOverlayEligible,
     isFileListCollapsed: shell.isFileListCollapsed,
     isOnboardingBlocking: shell.isOnboardingBlocking,
-    isSettingsRoute: shell.isSettingsRoute,
     middleColumnWidth: shell.middleColumnWidth,
     pinnedTabs: shell.pinnedTabs,
     restingDockClearance: shell.restingDockClearance,
@@ -205,6 +208,30 @@ export function useNavigationShellLayout(): NavigationShellLayoutState {
     throw new Error('useNavigationShellLayout must be used inside NavigationShellProvider');
   }
   return layout;
+}
+
+/**
+ * Subscribes only to route-derived drawer/settings flags so layout-only consumers stay idle
+ * across secondary pushes, unpinned module visits, and settings navigation.
+ */
+export function useOptionalNavigationShellRoute(): NavigationShellRouteState | null {
+  const route = use(NavigationShellRouteContext);
+  if (route) return route;
+  const shell = use(NavigationShellContext);
+  if (!shell) return null;
+  return {
+    isCompactDrawerLeading: shell.isCompactDrawerLeading,
+    isDrawerOverlayEligible: shell.isDrawerOverlayEligible,
+    isSettingsRoute: shell.isSettingsRoute,
+  };
+}
+
+export function useNavigationShellRoute(): NavigationShellRouteState {
+  const route = useOptionalNavigationShellRoute();
+  if (!route) {
+    throw new Error('useNavigationShellRoute must be used inside NavigationShellProvider');
+  }
+  return route;
 }
 
 export function useOptionalNavigationShellVisibility(): NavigationShellVisibilityState | null {

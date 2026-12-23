@@ -111,6 +111,59 @@ export const WEB_SEARCH_PROVIDER_PRESET_MAP: Record<
 const PRESETS_WEB_SEARCH_PROVIDERS: readonly WebSearchProviderPreset[] =
   WEB_SEARCH_PROVIDER_IDS.map((id) => ({ id, ...WEB_SEARCH_PROVIDER_PRESET_MAP[id] }));
 
+export type WebSearchCredentialPolicy =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'apiKeys' }
+  | { readonly kind: 'providerKeys'; readonly providerId: 'zhipu' }
+  | { readonly kind: 'basicAuth' };
+
+const WEB_SEARCH_CREDENTIAL_POLICY_OVERRIDES: Partial<
+  Record<WebSearchProviderId, WebSearchCredentialPolicy>
+> = {
+  // Zhipu search authenticates with the Zhipu model provider's key.
+  zhipu: { kind: 'providerKeys', providerId: 'zhipu' },
+  searxng: { kind: 'basicAuth' },
+  fetch: { kind: 'none' },
+};
+
+export function getWebSearchCredentialPolicy(
+  providerId: WebSearchProviderId,
+): WebSearchCredentialPolicy {
+  const override = WEB_SEARCH_CREDENTIAL_POLICY_OVERRIDES[providerId];
+  if (override) return override;
+  return WEB_SEARCH_PROVIDER_PRESET_MAP[providerId].type === 'api'
+    ? { kind: 'apiKeys' }
+    : { kind: 'none' };
+}
+
+export const WEB_SEARCH_CREDENTIAL_POLICIES = Object.fromEntries(
+  WEB_SEARCH_PROVIDER_IDS.map((id) => [id, getWebSearchCredentialPolicy(id)] as const),
+) as Readonly<Record<WebSearchProviderId, WebSearchCredentialPolicy>>;
+
+export const WEB_SEARCH_DEFAULT_PROVIDER_PREFERENCE_KEYS = {
+  searchKeywords: 'chat.web_search.default_search_keywords_provider',
+  fetchUrls: 'chat.web_search.default_fetch_urls_provider',
+} as const satisfies Record<
+  WebSearchCapability,
+  'chat.web_search.default_search_keywords_provider' | 'chat.web_search.default_fetch_urls_provider'
+>;
+
+export function isWebSearchProviderId(value: unknown): value is WebSearchProviderId {
+  return typeof value === 'string' && Object.hasOwn(WEB_SEARCH_PROVIDER_PRESET_MAP, value);
+}
+
+export function isWebSearchProviderValidForCapability(
+  providerId: unknown,
+  capability: WebSearchCapability,
+): providerId is WebSearchProviderId {
+  return (
+    isWebSearchProviderId(providerId) &&
+    WEB_SEARCH_PROVIDER_PRESET_MAP[providerId].capabilities.some(
+      (item) => item.feature === capability,
+    )
+  );
+}
+
 export function getWebSearchProviderPresetsByCapability(capability: WebSearchCapability) {
   return PRESETS_WEB_SEARCH_PROVIDERS.filter((provider) =>
     provider.capabilities.some((item) => item.feature === capability),

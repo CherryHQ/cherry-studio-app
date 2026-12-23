@@ -38,6 +38,12 @@
       "import": "./src/components/index.ts",
       "default": "./src/components/index.ts"
     },
+    "./charts": {
+      "types": "./src/charts/index.ts",
+      "react-native": "./src/charts/index.ts",
+      "import": "./src/charts/index.ts",
+      "default": "./src/charts/index.ts"
+    },
     "./materials": {
       "types": "./src/materials/index.ts",
       "react-native": "./src/materials/index.ts",

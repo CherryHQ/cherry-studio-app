@@ -3,6 +3,7 @@ import { sanitizeTraceAttributes, traceErrorAttributes } from '@/backend/utils/d
 import { AgentProtocolError } from '@/shared/contracts/agent';
 import { DiagnosticLogsSchema } from '@/shared/contracts/diagnosticSession';
 import { PluginError } from '@/shared/contracts/plugins';
+import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
 import { createLogRecord } from '@/shared/core/logger/LoggerService';
 import type { TraceSpanRecord } from '@/shared/data/types/trace';
 import { summarizeResponsesRequestParameters } from '@/shared/utils/providerDiagnostics';
@@ -388,6 +389,7 @@ test('preserves request budgets and failure facts together through capture and a
     'runtime.name': 'pi-durable',
     'gen_ai.request.model': 'test-model',
     'cherry.gateway.request_id': '0123456789abcdef0123456789abcdef',
+    'cherry.usage.request_id': '12345678-1234-4abc-8def-123456789012',
     'error.provider.type': 'invalid_request_error',
     'error.provider.code': 'unsupported_parameter',
     'error.provider.param': 'max_tokens',
@@ -420,6 +422,7 @@ test('preserves request budgets and failure facts together through capture and a
     'gen_ai.request.estimated_input_tokens': 100,
     'gen_ai.request.max_tokens': 4096,
     'cherry.gateway.request_id': '0123456789abcdef0123456789abcdef',
+    'cherry.usage.request_id': '12345678-1234-4abc-8def-123456789012',
     'error.provider.code': 'unsupported_parameter',
     'http.status_code': 400,
     'error.retry_scope': 'automatic',
@@ -438,6 +441,7 @@ test('exports only numeric budgets and closed product reasons and retry scopes',
       'gen_ai.request.message_roles': 'user|private',
       'error.provider.param': 'private_field',
       'cherry.gateway.request_id': 'client-request-1',
+      'cherry.usage.request_id': 'private-value',
       'error.retry_scope': 'user',
       'gen_ai.request.estimated_input_tokens': 'private-value',
       'gen_ai.request.max_tokens': -1,
@@ -953,6 +957,44 @@ test('projects value-free error.schema.issue facts through trace and log boundar
       },
     })?.attributes,
   ).toEqual({ 'error.type': 'RuntimeCorruptLaneError' });
+});
+
+test('records allowlisted ProviderAccountError reason, detail, and statusCode while dropping private values', () => {
+  const error = new ProviderAccountError('configuration', {
+    detail: 'model_not_in_account',
+    statusCode: 403,
+  });
+  const attrs = traceErrorAttributes(error);
+  expect(attrs).toEqual({
+    'error.type': 'ProviderAccountError',
+    'provider_account.error.reason': 'configuration',
+    'provider_account.error.detail': 'model_not_in_account',
+    'http.status_code': 403,
+  });
+  expect(projectDiagnosticTrace({ ...trace, attributes: attrs })?.attributes).toEqual(attrs);
+  const log = projectDiagnosticLog(
+    createLogRecord('error', 'Agent operation failed', 'DurableAgentHost', {}, [
+      { error, operation: 'ai.resolve' },
+    ]),
+  );
+  expect(log?.facts).toMatchObject(attrs);
+
+  expect(
+    sanitizeTraceAttributes({
+      'provider_account.error.reason': 'Bearer secret',
+      'provider_account.error.detail': 'user@example.com',
+    }),
+  ).toEqual({});
+  expect(
+    projectDiagnosticTrace({
+      ...trace,
+      attributes: {
+        'error.type': 'ProviderAccountError',
+        'provider_account.error.reason': 'unknown-reason',
+        'provider_account.error.detail': 'private-detail',
+      },
+    })?.attributes,
+  ).toEqual({ 'error.type': 'ProviderAccountError' });
 });
 
 test.each([

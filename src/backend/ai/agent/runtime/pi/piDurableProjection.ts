@@ -38,13 +38,17 @@ import {
   type RuntimeToolProgress,
   type RuntimeUsage,
 } from '../types';
+import { recoverResolvedAutoModel } from './PiAutoModelCoordinator';
 import { PiCodemodeArtifactsEntry } from './piCodemodeFiles';
 import { PiCodemodeMcpResultEntry } from './piCodemodeResults';
 import { readPiCompactionFailure } from './piCompaction';
 import { readPiTerminalError } from './piModelError';
 import { applyPiReplyEdits, PI_REPLY_EDIT_KIND } from './piReplyEditing';
+import { piDurableUsage } from './piStreamEvents';
 import { readPiWebResult } from './PiWebResponse';
 import { PI_WEB_FAILURE_GROUP } from './piWebTools';
+
+export { piDurableUsage } from './piStreamEvents';
 
 /** The JavaScript capability. Code Mode is its only executor and inherits its approval setting. */
 export const PI_SCRIPT_CAPABILITY_NAME = 'run_js';
@@ -256,20 +260,6 @@ export function failedPiToolGroups(entries: readonly EntryRecord[]): string[] {
       }
     }
   return [...groups];
-}
-
-/** Native tokens include cached input in total input; keep the existing analytics convention. */
-export function piDurableUsage(usage: Usage): RuntimeUsage {
-  const inputTokens = usage.input + usage.cacheRead + usage.cacheWrite;
-  return {
-    inputTokens,
-    outputTokens: usage.output,
-    totalTokens: usage.totalTokens || inputTokens + usage.output,
-    noCacheTokens: usage.input,
-    cacheReadTokens: usage.cacheRead,
-    cacheWriteTokens: usage.cacheWrite,
-    ...(usage.reasoning !== undefined ? { reasoningTokens: usage.reasoning } : {}),
-  };
 }
 
 const ContinuationUsageSchema = z.object({
@@ -824,8 +814,16 @@ export function projectPiTurn(options: {
         };
         part.state = 'error';
         part.error = failure;
-        // Keep the failure envelope when present, otherwise project only the error.
-        part.output = output?.failure ? output : createErrorToolResult(failure);
+        // Keep the failure envelope when present, otherwise project the error and any call details.
+        const errorDetails =
+          output?.value !== null &&
+          typeof output?.value === 'object' &&
+          !Array.isArray(output?.value) &&
+          'details' in output.value &&
+          output.value.details !== undefined
+            ? output.value.details
+            : undefined;
+        part.output = output?.failure ? output : createErrorToolResult(failure, errorDetails);
       } else {
         part.state = 'output-available';
         part.output = output ?? { value: fallbackValue(providerName), artifacts: [] };
@@ -997,7 +995,10 @@ export function projectPiTurn(options: {
         );
       }
     }
+  // Both observer updates and cold reads can arrive without the in-memory lock.
+  const resolvedAutoModel = recoverResolvedAutoModel(stored.metadata, options.entries);
   return {
+    ...(resolvedAutoModel ? { resolvedAutoModel } : {}),
     identity: { ...options.lane, turnId: stored.turnId, requestId: stored.requestId },
     userMessageId: stored.userMessageId,
     assistantMessageId: stored.assistantMessageId,

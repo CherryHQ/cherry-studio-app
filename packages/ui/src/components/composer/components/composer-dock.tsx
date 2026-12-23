@@ -1,4 +1,3 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import {
   type PropsWithChildren,
   type ReactNode,
@@ -31,7 +30,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 
 import { ConversationEdgeContext } from '../../../materials/conversation-edge';
+import { EdgeScrim } from '../../../materials/edge-scrim';
 import { supportsLiquidGlass } from '../../../materials/glass-capability';
+import { useLiveReducedTransparency } from '../../../transparency-preferences';
 import { ProgressiveBlur } from '../../progressive-blur';
 import {
   composerHorizontalScreenInset,
@@ -108,8 +109,9 @@ export function ComposerDock({
 }: ComposerDockProps) {
   const { bottom } = useSafeAreaInsets();
   const edge = use(ConversationEdgeContext);
+  const reducedTransparency = useLiveReducedTransparency();
   const backgroundClassName =
-    !surface || edge || supportsLiquidGlass()
+    !surface || edge || (supportsLiquidGlass() && !reducedTransparency)
       ? undefined
       : surface === 'conversation'
         ? 'bg-chat-background'
@@ -233,8 +235,8 @@ export function ComposerDock({
   const layoutHandler =
     (isExpandable && !isPresented) || onHeightChange || onLayout ? handleLayout : undefined;
 
-  // Move the dock boundary with its content: Android BlurTargetView clips
-  // children to their own bounds, so a stationary wrapper hides the lifted input.
+  // Move the dock boundary with its content so elevated Android surfaces and keyboard
+  // accessories stay aligned with the lifted input during keyboard animations.
   // Keep `floatingAccessory` inside the animated dock bounds (for native touch hit-testing and
   // shared GPU transform) yet outside the inner composer surface so it never paints a horizontal
   // background bar or changes the measured composer height / transcript contentInset.
@@ -284,7 +286,7 @@ export function ComposerDock({
             />
           ) : null}
           <View
-            className="absolute inset-0 rounded-t-4xl bg-popover"
+            className="absolute inset-0 rounded-t-4xl border-t border-border bg-popover"
             pointerEvents="none"
             style={isPresented ? undefined : HIDDEN_POPOVER_STYLE}
           />
@@ -306,7 +308,7 @@ export function ComposerDock({
     <>
       {reservesSpace ? <View style={{ height: compactHeight }} /> : null}
       <Animated.View
-        className="absolute inset-0 bg-scrim"
+        className="absolute inset-0"
         pointerEvents={isPresented ? 'auto' : 'none'}
         style={backdropStyle}
       >
@@ -355,7 +357,7 @@ function ComposerDockFade({
       testID="composer-dock-fade"
     >
       {fadeColors ? (
-        <LinearGradient
+        <EdgeScrim
           colors={fadeColors}
           end={FADE_END}
           locations={FADE_LOCATIONS}
@@ -399,22 +401,44 @@ export function ComposerClearance({
   const liveDockHeight = composer?.compactDockHeight;
   const { height: keyboardHeight, progress: keyboardProgress } = useReanimatedKeyboardAnimation();
   const keyboardOffset = getComposerKeyboardStickyOffset(useSafeAreaInsets().bottom);
-  // Match the live dock top while holding layout padding steady through the editor morph.
-  const style = useAnimatedStyle(() => {
+  // Split static resting padding from per-frame GPU translation so keyboard frames never
+  // trigger Fabric layout commits.
+  const paddingStyle = useAnimatedStyle(() => ({
+    paddingBottom: contentBottomInset + (composerInset?.get() ?? 0),
+  }));
+  const translateStyle = useAnimatedStyle(() => {
     const settledHeight = composerInset?.get() ?? 0;
     const lift =
       dockLift?.get() ??
       Math.max(0, -keyboardHeight.get() - keyboardProgress.get() * keyboardOffset);
     const heightDelta = (liveDockHeight?.get() ?? settledHeight) - settledHeight;
+    const translateY = -(lift + heightDelta) / 2;
     return {
-      paddingBottom: contentBottomInset + settledHeight,
-      transform: [{ translateY: -(lift + heightDelta) / 2 }],
+      transform: [{ translateY: translateY === 0 ? 0 : translateY }],
     };
   });
 
+  // Shrink-wrap centered states inside a non-collapsing boundary so translating them during
+  // keyboard motion does not invalidate the full-screen LiquidBackdropHostView bounds.
   return (
-    <Animated.View className={clearanceClasses[layout]} style={style}>
-      {children}
+    <Animated.View className={clearanceClasses[layout]} style={paddingStyle}>
+      {layout === 'fill' ? (
+        <Animated.View className="flex-1" style={translateStyle}>
+          {children}
+        </Animated.View>
+      ) : (
+        <View
+          collapsable={false}
+          className={layout === 'notice' ? 'w-full' : 'w-full items-center'}
+        >
+          <Animated.View
+            className={layout === 'notice' ? 'w-full gap-3' : 'w-full items-center'}
+            style={translateStyle}
+          >
+            {children}
+          </Animated.View>
+        </View>
+      )}
     </Animated.View>
   );
 }

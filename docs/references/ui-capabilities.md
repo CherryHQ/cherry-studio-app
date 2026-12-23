@@ -21,6 +21,7 @@ exports. See the [package manifest](../../packages/ui/package.json) for other en
 | Reorder by drag or edit toolbar actions accessibly | `Sortable`, `useSortableScrollController`, `ActionEditor` |
 | Sheet, scrolling sheet content, or page form with fixed actions | `BottomSheet`, `SheetContent`, `FormPage` |
 | Blocking decision, confirmation prompt or anchored explanation | `Dialog`, `useAlert`, `InfoPopover` |
+| Interactive spotlight tour or non-blocking contextual feature guide | `FeatureGuideOverlay`, `GuideTarget` |
 | Tap menu, popover or long-press menu | `ActionMenu`, `PopoverMenu`, `ContextMenu` |
 | Keep the subtree mounted while closed, toggle accordion sections, or release closed content | `Accordion`, `AnchoredDrawer`, `DisclosureContent` |
 | Empty screen, recoverable inline problem or transient undo | `ContentState`, `RecoveryNotice`, `useToast` |
@@ -39,7 +40,24 @@ exports. See the [package manifest](../../packages/ui/package.json) for other en
 | Inline answer (`InteractionCard.Inline`) or vector illustration | `InteractionCard`, `Drawing` |
 | Media grid, lineage or focused editing | `Gallery`, `MediaBoard`, `MediaWorkspace`, `MediaToolbar` |
 | First launch, sign-in, verification and startup | `FirstUse`, `SignInPage`, `Verification`, `ProgressPage` |
-| Usage trends, composition or a single limit | `Analytics`, `BarChart`, `LineChart`, `CapacityMeter`, `StorageBreakdownBar` |
+| Usage trends, composition or a single limit | `Analytics`, `RingChart`, `CapacityMeter`, `StorageBreakdownBar` |
+
+## Charts
+
+[`@cherrystudio/ui/charts`](../../packages/ui/src/charts/index.ts)
+
+Pure-display mobile chart primitives (no gestures, no animations):
+
+| Use case | Public exports |
+| --- | --- |
+| Conclusion-first header wrapper | `ChartFrame` |
+| Vertical bars (single, signed, stacked segments) with peak emphasis | `BarChart` |
+| Single or multi-series trend lines on a shared scale with global peak labels | `LineChart` |
+| Single-series area trend with gradient fill and gap breaking | `AreaChart` |
+| Donut breakdown with center total and legend shares | `DonutChart` |
+| Read-only horizontal ranking bars scaled to the largest value | `RankingBarChart` |
+| Compact inline sparkline beside start and end values | `SparklineChart` |
+| Shared empty state, single-value state, palette and scale helpers | `ChartEmpty`, `ChartSingleValue`, `sharedScale`, `measureAxis`, `pickBarLabelIndices`, `pickMultiSeriesKeyPoints` |
 
 Use `size="lg"` for a standalone primary button. It defaults to a pill. Smaller buttons default to
 rounded corners for compact layouts and forms. Use `variant="destructive"` for destructive actions.
@@ -81,7 +99,7 @@ keep hit testing on the outer target and scale the content. Keep gesture-specifi
 | Protect the transcript and composer from headers and the keyboard | `ConversationFrame`, `useTranscriptInsets`, `useComposerPresentation` |
 | Keep mounted content out of touch and accessibility, or constrain side insets | `ScreenCover`, `OverlayLayer`, `SideSafeFrame` |
 | Adapt a pane to drawer motion and window folds | `useSidebarLayout`, `useDrawerDismissal`, `useFoldRegionLayout` |
-| Share navigation appearance and header insets with native routes | `routeOptions`, `useStackAppearance`, `useHeaderInset` |
+| Share navigation appearance, unified route transitions, screen orientation, and header insets with native routes | `routeOptions`, `useStackAppearance`, `useScreenOrientation`, `IosTabDeck`, `useHeaderInset` |
 
 Give the owning layout the safe area once. Use `PageContainer`'s `maxWidth` for a column that
 fills narrower screens. Use a class map when an existing view already owns alignment.
@@ -94,7 +112,7 @@ fills narrower screens. Use a class map when an existing view already owns align
 | --- | --- |
 | Pair a timing curve and duration or settle with physics | `easing`, `duration`, `spring` |
 | Entrances, exits and row reflow respecting Reduce Motion | `fadeEnter`, `fadeFastEnter`, `fadeExit`, `rowLayoutTransition` |
-| Gesture momentum, press feedback and continuous activity | `gestureMotion`, `pressMotion`, `ambientMotion` |
+| Gesture momentum, press feedback, glass transitions and continuous activity | `gestureMotion`, `pressMotion`, `glassMotion`, `ambientMotion` |
 | Mount or unmount content, swap by key, or reveal in place | `Presence`, `MorphSlot`, `AnchoredDrawer` |
 | Directional digits, drag confirmation or theme transitions | `RollingNumber`, `SlideToConfirm`, `useThemeTransition` |
 

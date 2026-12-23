@@ -33,12 +33,9 @@ fault isolation or protection from blocking the JavaScript thread. Contract valu
 | `src/types` | Truly global or generated declarations only |
 | `packages/universal` | [Contracts and helpers](./universal-package.md) still used by `packages/ai-runtime` |
 
-Only `bootstrap` may import both frontend and backend. Frontend resource data uses typed Data API
-hooks and `@/shared/data/api`; imperative resource work and custom Query lifetimes may use the public
-`useApiClient` from `@/frontend/data`. Preferences use the separate
-`@/shared/data/preference` client; workflows use `useBackendModule(key)` and
-`@/shared/contracts`. Frontend never imports SQLite, Drizzle, AI SDK, or concrete device and
-persistence implementations. Oxlint enforces these directions.
+Only `bootstrap` may import both frontend and backend. Frontend consumes the interfaces below.
+Oxlint restricts direct access to backend implementations, database and model SDKs, and HTTP
+transports. See [Automated dependency boundaries](./code-organization.md#automated-dependency-boundaries).
 
 Inside backend, static imports flow from `ai` to `services` or `data`, and from `services` to `data`;
 `data` imports neither general services nor AI. A workflow module or runtime that needs AI receives
@@ -69,6 +66,35 @@ workflow and lifecycle code is named by ownership as `Module`, `Runtime`, `Sessi
 and results describe what happened; frontend owners perform navigation, cache invalidation,
 translation, and user feedback. Concrete backend classes never enter frontend state, and there is no
 compatibility adapter or generic frontend selector for persistence services.
+
+## Request Routing
+
+Status: as-built.
+
+Mobile has no local HTTP gateway. For a page, start with the user action and import hooks from
+[`@/frontend/data`](../../src/frontend/data/index.ts). Inside a workflow, choose the owner
+that knows when the operation succeeded and whether repeating it is safe.
+[Bootstrap](../../src/bootstrap/composition/README.md) wires these dependencies.
+
+| Task | Start here | What decides the result |
+| --- | --- | --- |
+| Read or change a saved resource | [Data API](./data/README.md) via `useQuery`, `useInfiniteQuery` or `useMutation` | Backend handlers read and commit local records. Frontend queries cache the projection. |
+| Change a setting | [`usePreference` or `useMultiplePreferences`](../../src/frontend/data/hooks/usePreference.ts) | [PreferenceService](../../src/backend/data/PreferenceService.ts) persists changes and notifies subscribers, including rollback on failed optimistic writes. |
+| Coordinate a user action across services | `useBackendModule(key)` with a [workflow key](../../src/shared/contracts/backend.ts) | The [owning module](../../src/shared/contracts/README.md) validates current state and returns a result, event or session. |
+| Call a remote API or integrate a fetch-based SDK | [HTTP transport](../../src/backend/services/http/README.md) | The service owns destination, authorization, response validation and retry. Use `createHttpClient` or `createFetchBridge` for finite responses. |
+| Transfer a file with progress | [Native download](../../src/backend/services/download/README.md) | The transfer owner handles cancellation and integrity checks before publishing the file. |
+| Send a local chat turn or run tools | [Agent Host](./agent/README.md) | Cherry persists the transcript. Pi handles unfinished execution. Leaving the page releases observation. |
+| Generate text once, check a model, discover models or generate images | [AI entry points](../../src/backend/ai/README.md#choose-an-entry-point) | The caller selects the capability. The bound executor resolves the connection and credentials needed for the request. |
+| Continue work across page changes | [JobRuntime](./job-runtime.md) | The SQLite job ledger tracks execution. The handler decides recovery. The domain record holds the product result. |
+| Pair a desktop, sync configuration or open remote chat | [Remote access](./remote-access/README.md) | The desktop owns its conversations. The connection manager shares authenticated sessions after pairing. |
+| Show local, desktop or Team conversations together | [Conversation sources](../../src/frontend/appShell/conversation/README.md) | Each source retains its own commands and persistence. The shared projection supplies display values and available actions. |
+
+For example, [pulling models](../../src/backend/services/models/createModelsModule.ts) produces
+a preview. A registry update can arrive while it is visible. On confirmation, `reconcile` resolves
+defaults again before writing and the [frontend](../../src/frontend/data/providers/useProviderModelPull.ts)
+refreshes affected queries. A transport retry cannot perform that reconciliation.
+
+For a new integration, follow [Extending Cherry Mobile](../guides/extending.md#add-an-external-request).
 
 ## Topic Documents
 
@@ -109,10 +135,9 @@ compatibility adapter or generic frontend selector for persistence services.
 - Agent chat uses one app-owned `MobileAgentHost`; the route provider observes Session state through
   `Backend.agent` and combines it with Data API transcript reads.
 - Pi is the only local Agent Runtime. Conversation turns use the durable Host/Harness path.
-  Translation, session naming and chat model checks use its bound `RuntimeTextGenerator` for one
-  text-only invocation without conversation storage or tools. `AiService` owns AI SDK model
-  discovery/probes and image generation for painting/capability calls. See
-  [Provider Integration](./ai/provider-integration.md); no parallel Topic/Chat runtime remains.
+  Translation and naming use `RuntimeTextGenerator`. Chat checks open isolated probe sessions.
+  [Provider Integration](./ai/provider-integration.md) describes account-aware model discovery
+  and the separate image generation path.
 - The Agent Host resolves immutable per-turn `RuntimeTool` snapshots from persisted bindings and
   live application capability adapters. [Agent Tools And Controlled Resources](./agent/agent-tools-and-resources.md)
   owns the current capability inventory and permission rules.

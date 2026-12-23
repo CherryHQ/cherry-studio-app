@@ -7,6 +7,10 @@ import type {
   BackgroundReplyLifecycle,
   BackgroundReplyTurn,
 } from '@/backend/services/backgroundReply';
+import {
+  computeNextAutoModelChoice,
+  readAutoModelMetadata,
+} from '@/backend/services/cloud/autoModelRouter';
 import type { KeepAliveLease } from '@/backend/services/keepAlive/KeepAliveCoordinator';
 import type { AgentSkillWorkflow } from '@/backend/services/skill';
 import { traceErrorAttributes } from '@/backend/utils/diagnosticTrace';
@@ -37,6 +41,8 @@ import {
   AgentSubmitMessageInputSchema,
   AgentToolResultSchema,
   AgentUserAnswersSchema,
+  pickTextReferenceFields,
+  remapEditedTextReferences,
   validateUserAnswers,
   type SubagentTask,
   type SubagentRun,
@@ -57,8 +63,6 @@ import {
   type AgentStartSessionInput,
   type AgentSubmitMessageInput,
   type AgentTurnView,
-  type MessageQuote,
-  type QuoteAuthor,
 } from '@/shared/contracts/agent';
 import { BackupError } from '@/shared/contracts/backup';
 import { loggerService } from '@/shared/core/logger/LoggerService';
@@ -66,10 +70,6 @@ import { isHealthToolRef } from '@/shared/data/types/builtInTool';
 import { FileEntryIdSchema, type FileEntryId, filenameExtension } from '@/shared/data/types/file';
 import { fileNameKey, workspacePathSegments } from '@/shared/data/types/fileLibrary';
 import { parseUniqueModelId, type UniqueModelId } from '@/shared/data/types/model';
-import type { PluginTextReference } from '@/shared/data/types/plugin';
-import type { SelectionTextReference } from '@/shared/data/types/selectionReference';
-import type { SkillTextReference } from '@/shared/data/types/skill';
-import type { SshTextReference } from '@/shared/data/types/ssh';
 import type { TraceContext } from '@/shared/data/types/trace';
 import { projectAgentMessageDisplay } from '@/shared/utils/agentMessageDisplay';
 import { applyReplyEdits } from '@/shared/utils/assistantReply';
@@ -225,6 +225,13 @@ type LiveSession = {
     }
   >;
   durableQuestion: AgentPendingQuestion | null;
+  autoTurnStates: Map<
+    string,
+    {
+      switchingModelName: string | null;
+      resolvedAutoModel?: RuntimeDurableTurn['resolvedAutoModel'];
+    }
+  >;
 };
 
 function pendingApprovals(state: LiveSession): AgentApprovalView[] {
@@ -736,6 +743,7 @@ export class DurableAgentHost implements AgentProtocol {
           { 'runtime.name': this.conversations.descriptor.id },
         );
       },
+      getSessionAutoModelChoice: this.store.getSessionAutoModelChoice?.bind(this.store),
       assertExecutionAllowed: async (identity, signal) => {
         signal.throwIfAborted();
         this.assertSessionRecovered(identity.sessionId);
@@ -2238,6 +2246,9 @@ export class DurableAgentHost implements AgentProtocol {
               hasHistoryBeforeActiveTurn: plan.hasMessages,
               parentMessageId: reserved.userMessage.parentId ?? null,
               userCreatedAt: reserved.userMessage.createdAt,
+              ...(plan.autoRouting
+                ? { autoRouting: plan.autoRouting as unknown as RuntimeJsonValue }
+                : {}),
               ...(plan.delegated ? { delegated: true } : {}),
               ...(targets.length > 1 || plan.readOnlyTools ? { readOnlyTools: true } : {}),
             },
@@ -3457,6 +3468,7 @@ export class DurableAgentHost implements AgentProtocol {
       inheritedTask: (id) => this.subagents?.get(id),
       systemCapabilities: this.ports.tools,
       webTools: this.ports.webTools ? () => this.ports.webTools!() : undefined,
+      ...(this.ports.cloud ? { cloud: this.ports.cloud } : {}),
       ...(this.ports.skills ? { skills: this.ports.skills } : {}),
       ...(this.skillWorkflow ? { skillWorkflow: this.skillWorkflow } : {}),
     };
@@ -3553,7 +3565,7 @@ export class DurableAgentHost implements AgentProtocol {
             assistantMessageId: turn.assistantMessageId,
             parts: userInput(facts.userParts),
             ...submittedSkills(facts.userParts),
-            modelId: facts.inferenceSnapshot.model.uniqueModelId,
+            modelId: (turn.resolvedAutoModel ?? facts.inferenceSnapshot.model).uniqueModelId,
             ...submittedEffort(configuration.options.reasoningEffort),
             ...(facts.inferenceSnapshot.imageGeneration
               ? { imageGeneration: facts.inferenceSnapshot.imageGeneration }
@@ -4150,40 +4162,75 @@ export class DurableAgentHost implements AgentProtocol {
       this.clearPrepared(key);
       return;
     }
-    const { assistant, turn: view } = projectDurableHostTurn(turn);
-    const status = turn.status;
+    const liveTurn = this.timed(turn, this.live.get(laneKey(turn.identity)));
+    const { assistant, turn: view } = projectDurableHostTurn(liveTurn);
+    const status = liveTurn.status;
     if (!assistant || status === 'running' || status === 'queued') return;
     await this.traceOperation(
       'ai.settlement',
-      { ...turn.identity, messageId: assistant.id },
+      { ...liveTurn.identity, messageId: assistant.id },
       async () => {
         const persistNonSuccessCheckpoint =
-          status !== 'completed' && canAnchorCurrentContextCheckpoint(turn);
+          status !== 'completed' && canAnchorCurrentContextCheckpoint(liveTurn);
         const artifacts =
           status === 'completed'
-            ? await this.conversations.exportTurn(turn.identity, turn.identity.requestId)
+            ? await this.conversations.exportTurn(liveTurn.identity, liveTurn.identity.requestId)
             : persistNonSuccessCheckpoint
-              ? await this.conversations.exportTurn(turn.identity, turn.identity.requestId, {
-                  includeUnanswered: true,
-                })
+              ? await this.conversations.exportTurn(
+                  liveTurn.identity,
+                  liveTurn.identity.requestId,
+                  {
+                    includeUnanswered: true,
+                  },
+                )
               : { contextCheckpoint: null };
         signal?.throwIfAborted();
-        this.assertSessionRecovered(turn.identity.sessionId);
-        const timing = durableRuntimeTiming(turn) ?? { startedAt: turn.createdAt, spans: [] };
+        this.assertSessionRecovered(liveTurn.identity.sessionId);
+        const timing = durableRuntimeTiming(liveTurn) ?? {
+          startedAt: liveTurn.createdAt,
+          spans: [],
+        };
+        const { routing: autoRouting, decision: autoDecision } = readAutoModelMetadata(
+          liveTurn.metadata as Record<string, unknown>,
+        );
+        const cloud = this.ports.cloud;
+        const autoModelChoice =
+          status === 'completed' &&
+          liveTurn.resolvedAutoModel &&
+          autoRouting &&
+          autoDecision &&
+          cloud?.getState().autoPolicy?.enabled &&
+          autoRouting.identityKey === cloud.getAutoIdentityKey?.() &&
+          autoRouting.epoch === (cloud.getAutoModelEpoch?.() ?? 0)
+            ? computeNextAutoModelChoice(
+                autoDecision,
+                liveTurn.resolvedAutoModel.modelId,
+                autoRouting.identityKey,
+              )
+            : undefined;
         await this.store.finalizeAssistantMessage({
           assistantMessageId: assistant.id,
-          turnId: turn.identity.turnId,
+          turnId: liveTurn.identity.turnId,
+          ...(autoModelChoice !== undefined ? { autoModelChoice } : {}),
           status: status === 'completed' ? 'success' : status === 'failed' ? 'error' : status,
           parts: assistant.parts,
-          usage: turn.usage,
+          usage: liveTurn.usage,
           error: view.error,
           ...artifacts,
           ...(persistNonSuccessCheckpoint ? { persistNonSuccessCheckpoint: true } : {}),
+          ...(liveTurn.resolvedAutoModel && assistant.inferenceSnapshot?.status === 'supported'
+            ? {
+                modelId: liveTurn.resolvedAutoModel.uniqueModelId,
+                inferenceSnapshot: assistant.inferenceSnapshot.snapshot,
+              }
+            : {}),
           runtimeStats: {
-            ...(turn.contextTokens !== undefined ? { contextTokens: turn.contextTokens } : {}),
+            ...(liveTurn.contextTokens !== undefined
+              ? { contextTokens: liveTurn.contextTokens }
+              : {}),
             runtimeTiming: {
               ...timing,
-              completedAt: Math.max(timing.startedAt, timing.completedAt ?? turn.updatedAt),
+              completedAt: Math.max(timing.startedAt, timing.completedAt ?? liveTurn.updatedAt),
             },
           },
         });
@@ -4270,6 +4317,7 @@ export class DurableAgentHost implements AgentProtocol {
       } finally {
         this.completedPartWrites.delete(key);
         this.clearPrepared(key);
+        this.live.get(laneKey(turn.identity))?.autoTurnStates.delete(requestId);
         if (state?.backgroundRequestId === requestId)
           await this.passBackground(state, turn, false).catch((error: unknown) =>
             logger.warn('Could not retire Agent background reply', error as Error, { sessionId }),
@@ -4383,6 +4431,7 @@ export class DurableAgentHost implements AgentProtocol {
           durableApprovalWaits: new Map(),
           durableApprovalResponses: new Map(),
           durableQuestion: null,
+          autoTurnStates: new Map(),
         };
         // The engine's exact watch is acquired before scheduling. App route listeners are independent.
         let installed = false;
@@ -4516,7 +4565,7 @@ export class DurableAgentHost implements AgentProtocol {
     const previousRequestId = state.active?.identity.requestId;
     try {
       if (event.type === 'snapshot') {
-        state.active = event.snapshot.activeTurn && this.timed(event.snapshot.activeTurn);
+        state.active = event.snapshot.activeTurn && this.timed(event.snapshot.activeTurn, state);
         this.updateDurableInteractions(
           state,
           event.snapshot.pendingApprovals ?? [],
@@ -4528,6 +4577,24 @@ export class DurableAgentHost implements AgentProtocol {
         this.publish(sessionId, { type: 'context.updated', status: state.contextStatus });
         this.publishContextUsages(sessionId);
         if (state.active) this.present(state.active, state);
+      } else if (event.type === 'auto.model.updated') {
+        const previous = state.autoTurnStates.get(event.requestId);
+        const resolvedAutoModel = event.resolvedModel ?? previous?.resolvedAutoModel;
+        state.autoTurnStates.set(event.requestId, {
+          switchingModelName: event.switchingModelName,
+          ...(resolvedAutoModel ? { resolvedAutoModel } : {}),
+        });
+        if (state.active?.identity.requestId === event.requestId) {
+          state.active = this.timed(
+            {
+              ...state.active,
+              switchingModelName: event.switchingModelName,
+              ...(resolvedAutoModel ? { resolvedAutoModel } : {}),
+            },
+            state,
+          );
+          this.present(state.active, state);
+        }
       } else if (event.type === 'context.updated') {
         state.contextStatus = event.status;
         this.publish(sessionId, event);
@@ -4544,7 +4611,7 @@ export class DurableAgentHost implements AgentProtocol {
       } else if (event.type === 'question.updated') {
         this.updateDurableInteractions(state, undefined, event.question);
       } else {
-        const turn = this.timed(event.turn);
+        const turn = this.timed(event.turn, state);
         if (turn.status !== 'queued' && state.admittingNonQueued.has(turn.identity.requestId))
           state.admittingNonQueued.set(turn.identity.requestId, true);
         if (
@@ -4682,12 +4749,29 @@ export class DurableAgentHost implements AgentProtocol {
     this.publishCurrentStatus(sessionId, state);
   }
 
-  private timed(turn: RuntimeDurableTurn): RuntimeDurableTurn {
+  private timed(turn: RuntimeDurableTurn, state?: LiveSession): RuntimeDurableTurn {
     const approvals = this.approvalWaits.get(executionKey(turn.identity, turn.identity.requestId));
-    if (!approvals?.length || !turn.timing) return turn;
+    const autoState = state?.autoTurnStates.get(turn.identity.requestId);
+    const hasTiming = Boolean(approvals?.length && turn.timing);
+    const switchingModelName =
+      turn.switchingModelName !== undefined
+        ? turn.switchingModelName
+        : autoState?.switchingModelName;
+    const resolvedAutoModel = turn.resolvedAutoModel ?? autoState?.resolvedAutoModel;
+    if (
+      !hasTiming &&
+      switchingModelName === turn.switchingModelName &&
+      resolvedAutoModel === turn.resolvedAutoModel
+    ) {
+      return turn;
+    }
     return {
       ...turn,
-      timing: { ...turn.timing, approvals: approvals.map((wait) => ({ ...wait })) },
+      ...(switchingModelName !== undefined ? { switchingModelName } : {}),
+      ...(resolvedAutoModel !== undefined ? { resolvedAutoModel } : {}),
+      ...(hasTiming && turn.timing
+        ? { timing: { ...turn.timing, approvals: approvals!.map((wait) => ({ ...wait })) } }
+        : {}),
     };
   }
 
@@ -5057,6 +5141,8 @@ export class DurableAgentHost implements AgentProtocol {
     else if (
       !previous ||
       previous.id !== assistant.id ||
+      previous.modelId !== assistant.modelId ||
+      !sameJsonValue(previous.inferenceSnapshot, assistant.inferenceSnapshot) ||
       previous.parts.some((part, index) => assistant.parts[index]?.id !== part.id)
     )
       this.publish(sessionId, {
@@ -5853,10 +5939,7 @@ function userInput(parts: AgentMessageView['parts']): AgentInputPart[] {
           type: part.type,
           text: part.text,
           ...(part.quotes ? { quotes: part.quotes, quoteAuthor: part.quoteAuthor } : {}),
-          ...(part.pluginReferences ? { pluginReferences: part.pluginReferences } : {}),
-          ...(part.skillReferences ? { skillReferences: part.skillReferences } : {}),
-          ...(part.selectionReferences ? { selectionReferences: part.selectionReferences } : {}),
-          ...(part.sshReferences ? { sshReferences: part.sshReferences } : {}),
+          ...pickTextReferenceFields(part),
         }),
       ];
     if (part.type === 'file')
@@ -5872,19 +5955,6 @@ function userInput(parts: AgentMessageView['parts']): AgentInputPart[] {
   });
 }
 
-/** Every stored reference kind an edit may carry onto the replacement text. */
-type InlineReferenceEntry =
-  | { kind: 'plugin'; reference: PluginTextReference }
-  | { kind: 'skill'; reference: SkillTextReference }
-  | { kind: 'selection'; reference: SelectionTextReference }
-  | { kind: 'ssh'; reference: SshTextReference }
-  | {
-      kind: 'quote';
-      quote: MessageQuote;
-      reference: NonNullable<MessageQuote['reference']>;
-      author?: QuoteAuthor;
-    };
-
 /**
  * The replacement input of an edited question: its text collapses into one text
  * part and the original file parts stay attached. Inline
@@ -5895,114 +5965,16 @@ type InlineReferenceEntry =
  */
 function editedUserInput(parts: AgentMessageView['parts'], text: string): AgentInputPart[] {
   const texts = parts.flatMap((part) => (part.type === 'text' ? [part] : []));
-  const pluginEntries: InlineReferenceEntry[] = texts.flatMap((part) =>
-    (part.pluginReferences ?? []).map(
-      (reference): InlineReferenceEntry => ({ kind: 'plugin', reference }),
-    ),
-  );
-  const skillEntries: InlineReferenceEntry[] = texts.flatMap((part) =>
-    (part.skillReferences ?? []).map(
-      (reference): InlineReferenceEntry => ({ kind: 'skill', reference }),
-    ),
-  );
-  const selectionEntries: InlineReferenceEntry[] = texts.flatMap((part) =>
-    (part.selectionReferences ?? []).map(
-      (reference): InlineReferenceEntry => ({ kind: 'selection', reference }),
-    ),
-  );
-  const sshEntries: InlineReferenceEntry[] = texts.flatMap((part) =>
-    (part.sshReferences ?? []).map(
-      (reference): InlineReferenceEntry => ({ kind: 'ssh', reference }),
-    ),
-  );
-  // A quote's inline label is a truncated excerpt; the stored quote carries
-  // the full selected text, so surviving labels must remap the whole quote.
-  const quoteEntries: InlineReferenceEntry[] = texts.flatMap((part) =>
-    (part.quotes ?? []).flatMap((quote): InlineReferenceEntry[] =>
-      quote.reference
-        ? [{ kind: 'quote', quote, reference: quote.reference, author: part.quoteAuthor }]
-        : [],
-    ),
-  );
-  // Quotes without an inline reference lead the request as a whole; the edit
-  // buffer never shows them as mentions, so they carry over unchanged.
-  const floatingQuotes = texts.flatMap((part) =>
-    (part.quotes ?? [])
-      .filter((quote) => !quote.reference)
-      .map((quote) => ({ quote, author: part.quoteAuthor })),
-  );
-  const ordered = [
-    ...pluginEntries,
-    ...skillEntries,
-    ...selectionEntries,
-    ...sshEntries,
-    ...quoteEntries,
-  ].sort((left, right) => left.reference.offset - right.reference.offset);
-  const kept: InlineReferenceEntry[] = [];
-  const ranges: { start: number; end: number }[] = [];
-  for (const entry of ordered) {
-    const label = entry.reference.label;
-    if (!label.length) continue;
-    let offset = text.indexOf(label);
-    while (
-      offset >= 0 &&
-      ranges.some((range) => offset < range.end && offset + label.length > range.start)
-    )
-      offset = text.indexOf(label, offset + 1);
-    if (offset < 0) continue;
-    ranges.push({ start: offset, end: offset + label.length });
-    switch (entry.kind) {
-      case 'plugin':
-        kept.push({ kind: 'plugin', reference: { ...entry.reference, offset } });
-        break;
-      case 'skill':
-        kept.push({ kind: 'skill', reference: { ...entry.reference, offset } });
-        break;
-      case 'selection':
-        kept.push({ kind: 'selection', reference: { ...entry.reference, offset } });
-        break;
-      case 'ssh':
-        kept.push({ kind: 'ssh', reference: { ...entry.reference, offset } });
-        break;
-      case 'quote':
-        kept.push({
-          kind: 'quote',
-          quote: entry.quote,
-          reference: { ...entry.reference, offset },
-          author: entry.author,
-        });
-        break;
-    }
-  }
-  kept.sort((left, right) => left.reference.offset - right.reference.offset);
-  const pluginReferences = kept.flatMap((entry) =>
-    entry.kind === 'plugin' ? [entry.reference] : [],
-  );
-  const skillReferences = kept.flatMap((entry) =>
-    entry.kind === 'skill' ? [entry.reference] : [],
-  );
-  const selectionReferences = kept.flatMap((entry) =>
-    entry.kind === 'selection' ? [entry.reference] : [],
-  );
-  const sshReferences = kept.flatMap((entry) => (entry.kind === 'ssh' ? [entry.reference] : []));
-  const quotes = [
-    ...kept.flatMap((entry) =>
-      entry.kind === 'quote' ? [{ ...entry.quote, reference: entry.reference }] : [],
-    ),
-    ...floatingQuotes.map((entry) => entry.quote),
-  ];
-  const quoteAuthor =
-    kept.find((entry) => entry.kind === 'quote')?.author ?? floatingQuotes[0]?.author;
+  const remapped = remapEditedTextReferences(texts, text);
   return [
     AgentInputPartSchema.parse({
       type: 'text',
       text,
       // Quotes and their author are stored as a pair; never emit one alone.
-      ...(quotes.length && quoteAuthor ? { quotes, quoteAuthor } : {}),
-      ...(pluginReferences.length ? { pluginReferences } : {}),
-      ...(skillReferences.length ? { skillReferences } : {}),
-      ...(selectionReferences.length ? { selectionReferences } : {}),
-      ...(sshReferences.length ? { sshReferences } : {}),
+      ...(remapped.quotes.length && remapped.quoteAuthor
+        ? { quotes: remapped.quotes, quoteAuthor: remapped.quoteAuthor }
+        : {}),
+      ...pickTextReferenceFields(remapped, { omitEmpty: true }),
     }),
     ...parts.flatMap((part) =>
       part.type === 'file'

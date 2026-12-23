@@ -36,8 +36,9 @@ export function FileEntryIcon({
   return item.isPreviewLoading ? (
     <FilePlaceholder size={size} variant="icon" />
   ) : (
-    <LoadedFileEntryPreview
+    <EntryPreview
       entry={item.entry}
+      entryId={item.entry.id}
       previewUri={item.previewUri}
       size={size}
       uri={item.uri}
@@ -187,7 +188,7 @@ function EntryPreview({
   uri: string | undefined;
   variant?: FilePreviewVariant;
   transfer?: FilePreviewTransfer;
-  onOpen: (file: ResolvedFile) => void;
+  onOpen?: (file: ResolvedFile) => void;
 }) {
   const { handleError, t } = useFileEntryPreviewError(entryId);
   const file = entry && uri ? toFilePreviewFile(entry, uri, previewUri) : null;
@@ -201,9 +202,13 @@ function EntryPreview({
         unavailable: t('filePreview.unavailable'),
       }}
       onError={handleError}
-      onPress={() => {
-        if (entry && uri) onOpen({ entry, uri });
-      }}
+      onPress={
+        onOpen
+          ? () => {
+              if (entry && uri) onOpen({ entry, uri });
+            }
+          : undefined
+      }
       size={size}
       iconSize={iconSize}
       variant={variant}

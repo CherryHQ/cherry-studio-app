@@ -24,6 +24,9 @@ const timestamp = z
   })
   .optional();
 const idText = z.union([z.string().min(1), z.number()]).transform(String);
+const nonNegativeInt = z
+  .union([z.number().int().nonnegative(), z.string().regex(/^\d+$/).transform(Number)])
+  .pipe(z.number().int().nonnegative());
 const optionalText = z.string().nullable().optional().catch(null);
 const file = z.object({
   id: idText.catch(''),
@@ -57,8 +60,8 @@ const fragment = z.discriminatedUnion('type', [
 ]);
 
 const message = z.object({
-  id: z.number().int().nonnegative(),
-  parent_id: z.number().int().nonnegative().nullable().catch(null),
+  id: nonNegativeInt,
+  parent_id: nonNegativeInt.nullable().catch(null),
   role: z
     .string()
     .transform((value) => value.toUpperCase())
@@ -77,7 +80,7 @@ export const deepseekIndexSchema = list(
 export const deepseekConversationSchema = z.object({
   title: optionalText,
   inserted_at: timestamp,
-  current_message_id: z.number().int().nullable().optional().catch(null),
+  current_message_id: nonNegativeInt.nullable().optional().catch(null),
   messages: z.array(z.unknown()).transform((items, context) => {
     const parsed = validItems(items, message);
     if (items.length > 0 && parsed.length === 0) {
@@ -91,6 +94,168 @@ export const deepseekConversationSchema = z.object({
 export type DeepseekConversation = z.infer<typeof deepseekConversationSchema>;
 export type DeepseekMessage = DeepseekConversation['messages'][number];
 export type DeepseekFile = z.infer<typeof file>;
+
+export type LegacyDeepseekConversation = {
+  id: string;
+  conversation: DeepseekConversation;
+  insertedAt?: number;
+  updatedAt?: number;
+};
+
+function parseTimestampValue(value: unknown): number | undefined {
+  const parsed = timestamp.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function parseLegacyFragments(
+  role: 'USER' | 'ASSISTANT',
+  rawMessage: Record<string, unknown>,
+): DeepseekMessage['fragments'] {
+  if (Array.isArray(rawMessage.fragments)) {
+    return validItems(rawMessage.fragments, fragment);
+  }
+  const fragments: DeepseekMessage['fragments'] = [];
+  if (typeof rawMessage.reasoning_content === 'string' && rawMessage.reasoning_content) {
+    fragments.push({ type: 'THINK', content: rawMessage.reasoning_content });
+  }
+  const content =
+    typeof rawMessage.content === 'string'
+      ? rawMessage.content
+      : typeof rawMessage.text === 'string'
+        ? rawMessage.text
+        : '';
+  if (content) {
+    fragments.push({
+      type: role === 'USER' ? 'REQUEST' : 'RESPONSE',
+      content,
+    });
+  }
+  return fragments;
+}
+
+function parseLegacyMapping(mapping: Record<string, unknown>): {
+  messages: DeepseekMessage[];
+  currentMessageId: number | null;
+} {
+  const idMap = new Map<string, number>();
+  let nextId = 1;
+  const rawNodes: {
+    nodeKey: string;
+    parentKey: string | null;
+    message: Record<string, unknown>;
+  }[] = [];
+  for (const [nodeKey, value] of Object.entries(mapping)) {
+    const node = asRecord(value);
+    if (!node) continue;
+    const msg = asRecord(node.message);
+    if (!msg) continue;
+    const key = typeof node.id === 'string' && node.id ? node.id : nodeKey;
+    const parentKey =
+      typeof node.parent === 'string' && node.parent
+        ? node.parent
+        : typeof node.parent_id === 'string' && node.parent_id
+          ? node.parent_id
+          : null;
+    rawNodes.push({ nodeKey: key, parentKey, message: msg });
+  }
+
+  // Assign numeric IDs in topological (parent-before-child) order so repairDeepseekTree keeps branches intact.
+  const nodeByKey = new Map(rawNodes.map((entry) => [entry.nodeKey, entry]));
+  const visiting = new Set<string>();
+  const assignId = (key: string): number => {
+    const existing = idMap.get(key);
+    if (existing !== undefined) return existing;
+    if (visiting.has(key)) return 0;
+    visiting.add(key);
+    const entry = nodeByKey.get(key);
+    if (entry?.parentKey && nodeByKey.has(entry.parentKey)) {
+      assignId(entry.parentKey);
+    }
+    visiting.delete(key);
+    const assigned = nextId++;
+    idMap.set(key, assigned);
+    return assigned;
+  };
+  for (const entry of rawNodes) assignId(entry.nodeKey);
+
+  const messages: DeepseekMessage[] = [];
+  for (const entry of rawNodes) {
+    const rawRole = typeof entry.message.role === 'string' ? entry.message.role.toUpperCase() : '';
+    if (rawRole !== 'USER' && rawRole !== 'ASSISTANT') continue;
+    const numericId = idMap.get(entry.nodeKey);
+    if (numericId === undefined) continue;
+    const parentId =
+      entry.parentKey !== null && idMap.has(entry.parentKey)
+        ? (idMap.get(entry.parentKey) ?? null)
+        : null;
+    const status = typeof entry.message.status === 'string' ? entry.message.status : 'FINISHED';
+    messages.push({
+      id: numericId,
+      parent_id: parentId === numericId ? null : parentId,
+      role: rawRole,
+      status,
+      inserted_at: parseTimestampValue(entry.message.inserted_at ?? entry.message.create_time),
+      fragments: parseLegacyFragments(rawRole, entry.message),
+    });
+  }
+  const currentMessageId =
+    messages.length > 0 ? Math.max(...messages.map((item) => item.id)) : null;
+  return { messages, currentMessageId };
+}
+
+/**
+ * Parses legacy root-level `conversations.json` arrays (either `messages` or `mapping` nodes)
+ * into the canonical `DeepseekConversation` structure used by the shared converter.
+ */
+export function parseLegacyDeepseekConversations(raw: unknown): LegacyDeepseekConversation[] {
+  if (!Array.isArray(raw)) return [];
+  const results: LegacyDeepseekConversation[] = [];
+  for (const [index, entry] of raw.entries()) {
+    const record = asRecord(entry);
+    if (!record) continue;
+    const id =
+      typeof record.id === 'string' && record.id
+        ? record.id
+        : typeof record.conversation_id === 'string' && record.conversation_id
+          ? record.conversation_id
+          : `legacy-${index + 1}`;
+    const title = typeof record.title === 'string' ? record.title : null;
+    const insertedAt = parseTimestampValue(record.inserted_at ?? record.create_time);
+    const updatedAt = parseTimestampValue(record.updated_at ?? record.update_time);
+    if (Array.isArray(record.messages)) {
+      const parsed = deepseekConversationSchema.safeParse({
+        title,
+        inserted_at: insertedAt,
+        current_message_id: record.current_message_id,
+        messages: record.messages,
+      });
+      if (!parsed.success) continue;
+      results.push({ id, conversation: parsed.data, insertedAt, updatedAt });
+      continue;
+    }
+    const mapping = asRecord(record.mapping);
+    if (!mapping) continue;
+    const { messages, currentMessageId } = parseLegacyMapping(mapping);
+    results.push({
+      id,
+      conversation: {
+        title,
+        inserted_at: insertedAt,
+        current_message_id: currentMessageId,
+        messages,
+      },
+      insertedAt,
+      updatedAt,
+    });
+  }
+  return results;
+}
 
 /**
  * Repairs the tree into the alternating question/answer shape the transcript requires. Parents

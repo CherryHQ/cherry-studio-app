@@ -3,6 +3,7 @@ export {
   duration,
   easing,
   gestureMotion,
+  glassMotion,
   pressMotion,
   shimmerTextMotion,
   spring,

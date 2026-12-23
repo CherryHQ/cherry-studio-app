@@ -2,7 +2,9 @@ import { readToolResult, unwrapToolOutput } from '@/frontend/utils/agentToolOutp
 import {
   type AgentErrorView,
   type AgentMessagePart,
+  collectTextReferences,
   type DeferredToolOutput,
+  hasTextReferences,
   isDeferredToolOutput,
 } from '@/shared/contracts/agent';
 import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@/shared/data/types/builtInToolNames';
@@ -49,7 +51,9 @@ function toToolPart(
 ): CherryMessagePart {
   const metadata = deferred ?? result;
   const base = {
-    ...(part.toolRef.source === 'meta' ? { toolRef: part.toolRef } : {}),
+    ...(part.toolRef.source === 'meta' || part.toolRef.source === 'builtin'
+      ? { toolRef: part.toolRef }
+      : {}),
     ...(part.toolRef.source === 'builtin'
       ? { toolMetadata: { cherry: { tool: { type: 'builtin' as const } } } }
       : {}),
@@ -113,8 +117,21 @@ function toToolPart(
         errorText: part.error?.message ?? '',
         state: 'output-error',
       } satisfies ToolMessagePart;
-      // Keep the app's error receipt alongside the SDK's output-error state.
-      if (deferred) Object.assign(failedPart, { output: { ...deferred.summary } });
+      // Keep the app's error receipt or structured call details alongside the SDK's output-error state.
+      if (deferred) {
+        Object.assign(failedPart, { output: { ...deferred.summary } });
+      } else {
+        const unwrapped = unwrapToolOutput(part.output, result);
+        if (
+          unwrapped !== null &&
+          typeof unwrapped === 'object' &&
+          !Array.isArray(unwrapped) &&
+          'details' in unwrapped &&
+          unwrapped.details !== undefined
+        ) {
+          Object.assign(failedPart, { output: unwrapped });
+        }
+      }
       return failedPart;
     }
     case 'interrupted':
@@ -145,10 +162,7 @@ function toDisplayPart(
     case 'data-scheduled-run-report':
       return part;
     case 'text':
-      return part.pluginReferences?.length ||
-        part.skillReferences?.length ||
-        part.selectionReferences?.length ||
-        part.sshReferences?.length ||
+      return hasTextReferences(part) ||
         part.skillSelections?.length ||
         part.skillAction ||
         part.quotes
@@ -157,10 +171,7 @@ function toDisplayPart(
             {
               ...(part.quotes ? { quotes: part.quotes, quoteAuthor: part.quoteAuthor } : {}),
               references: [
-                ...(part.pluginReferences ?? []),
-                ...(part.skillReferences ?? []),
-                ...(part.selectionReferences ?? []),
-                ...(part.sshReferences ?? []),
+                ...collectTextReferences(part),
                 ...(part.skillAction ? [{ type: 'skill-action', action: part.skillAction }] : []),
                 ...(part.skillSelections ?? []).map((activation) => ({
                   type: 'skill',

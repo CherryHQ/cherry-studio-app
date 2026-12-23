@@ -43,6 +43,10 @@ import { ZodError } from 'zod';
 
 import type { PreferenceService } from '@/backend/data/PreferenceService';
 import type { BackgroundReplyTurnInput } from '@/backend/services/backgroundReply';
+import {
+  callableCloudModels,
+  cloudSnapshot,
+} from '@/backend/services/cloud/__tests__/_cloudFixtures';
 import { HttpError } from '@/backend/services/http';
 import { mapAxiosError } from '@/backend/services/http/mapAxiosError';
 import { downloadWebPage } from '@/backend/services/webSearch/http/downloadWebPage';
@@ -55,7 +59,12 @@ import {
   type AgentUserAnswers,
   type AgentUserQuestions,
 } from '@/shared/contracts/agent';
-import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
+import {
+  CLOUD_PROVIDER_ID,
+  CLOUD_AUTO_MODEL_ID,
+  type CloudState,
+  parseCloudAutoModelPolicy,
+} from '@/shared/contracts/cloud';
 import {
   PreferenceDefaults,
   type PreferenceKeyType,
@@ -353,6 +362,475 @@ async function submitAndWait(
     await observation.unsubscribe();
   }
 }
+
+describe('durable Cloud Auto execution', () => {
+  function autoHost(mode: 'upgrade_only' | 'conversation' = 'upgrade_only') {
+    const state = fixture();
+    const model = { providerId: CLOUD_PROVIDER_ID, modelId: CLOUD_AUTO_MODEL_ID };
+    const candidates = ['small', 'large'].map((id, index) => ({
+      model_id: id,
+      display_name: id,
+      endpoint_type: 'openai-chat-completions',
+      health: 'healthy',
+      is_free: true,
+      capabilities: ['function-call', 'reasoning'],
+      context_window: index ? 64_000 : 8192,
+      max_output_tokens: 4096,
+    }));
+    const policy = parseCloudAutoModelPolicy({
+      schema_version: 1,
+      enabled: true,
+      scope: 'global',
+      revision: 1,
+      router_mode: 'policy',
+      auto_model: {
+        id: 'auto',
+        display_name: 'Auto',
+        is_default: true,
+        is_free: true,
+        capabilities: ['function-call'],
+        available_features: ['agent'],
+        context_window: 64000,
+        max_output_tokens: 4096,
+      },
+      session_stickiness: { mode, reset_on_policy_revision_change: false },
+      default_profile: 'agent',
+      profiles: { agent: { candidates, fallback_model_ids: [] } },
+      fallback: { max_attempts: 2, retry_on_errors: ['timeout'], only_before_first_token: true },
+    });
+    if (!policy.enabled) throw new Error('Invalid Auto fixture');
+    const cloudState: CloudState = {
+      ...cloudSnapshot(),
+      models: callableCloudModels('small', 'large'),
+      autoPolicy: policy,
+    };
+    const cloud = {
+      getState: jest.fn(() => cloudState),
+      getAutoIdentityKey: jest.fn(() => 'account-a'),
+      getAutoModelEpoch: jest.fn(() => 1),
+    };
+    state.create = () =>
+      new PiDurableAgentRuntime(state.dependencies, async () => state.storage, { cloud });
+    const current = durableHostFixture(state, {
+      resolve: async () => ({ tools: [], pluginGuides: [] }),
+    });
+    const { ports, harness, host, sessionId, agentId, background } = current;
+    ports.cloud = cloud;
+    const getAgent = ports.agents.getAgent;
+    ports.agents.getAgent = async (id) => {
+      const agent = await getAgent(id);
+      return agent ? { ...agent, model } : null;
+    };
+    for (const id of ['auto', 'small', 'large'])
+      harness.seedModel(createUniqueModelId(CLOUD_PROVIDER_ID, id));
+    const calls: string[] = [];
+    const pending: ReturnType<
+      typeof deferred<{ emitText: (text: string) => void; finish: (tokens?: number) => void }>
+    >[] = [];
+    const original = state.dependencies.resolveModel;
+    let failSmall = false;
+    let unconfirmed = false;
+    state.dependencies.resolveModel = async (...args) => {
+      const id = args[0].modelId;
+      const actual = { ...wire, id, provider: CLOUD_PROVIDER_ID };
+      return {
+        ...(await original(...args)),
+        model: actual,
+        streamFn: (_model, context) => {
+          calls.push(id);
+          state.requests.push(context);
+          const stream = new AssistantMessageEventStream();
+          const message = emptyAssistantMessage(actual);
+          if (unconfirmed) message.model = CLOUD_AUTO_MODEL_ID;
+          if (failSmall && id === 'small') {
+            stream.push(providerErrorEvent(message, new Error('timeout')));
+            return stream;
+          }
+          const next = pending.shift();
+          if (!next) {
+            message.content = [{ type: 'text', text: 'Summary' }];
+            stream.push({ type: 'done', reason: 'stop', message });
+            return stream;
+          }
+          next.resolve({
+            emitText: (text: string) => {
+              message.content = [{ type: 'text', text }];
+              stream.push({ type: 'text_delta', contentIndex: 0, delta: text, partial: message });
+            },
+            finish: (tokens = 10) => {
+              message.usage.input = tokens;
+              message.usage.totalTokens = tokens;
+              message.content = [{ type: 'text', text: 'Confirmed answer' }];
+              stream.push({ type: 'done', reason: 'stop', message });
+            },
+          });
+          return stream;
+        },
+      };
+    };
+    const submit = async (first = false, text = 'Continue') => {
+      const start = deferred<{
+        emitText: (text: string) => void;
+        finish: (tokens?: number) => void;
+      }>();
+      pending.push(start);
+      const assistantMessageId = uuid();
+      const done = deferred<void>();
+      const args = {
+        sessionId,
+        userMessageId: uuid(),
+        assistantMessageId,
+        parts: [{ type: 'text' as const, text }],
+      };
+      if (first) await host.startSession({ ...args, agentId });
+      else await host.submitMessage(args);
+      const observation = await host.observeSession(sessionId, (event) => {
+        if (event.type === 'message.finalized' && event.message.id === assistantMessageId)
+          done.resolve();
+      });
+      return {
+        assistantMessageId,
+        start: start.promise,
+        done: done.promise.finally(() => observation.unsubscribe()),
+      };
+    };
+    return {
+      ...current,
+      calls,
+      submit,
+      cloud,
+      policy,
+      cloudState,
+      failSmall: () => {
+        failSmall = true;
+      },
+      unconfirmed: () => {
+        unconfirmed = true;
+      },
+      reopen: () => new DurableAgentHost(harness.store, ports, background, state.create()),
+      cleanup: async () => {
+        await host.close();
+        harness.cleanup();
+      },
+    };
+  }
+
+  test.each([false, true])(
+    'routes from 20K native context at execution (queued: %s)',
+    async (queued) => {
+      const f = autoHost();
+      try {
+        await f.host.initialize();
+        const first = await f.submit(true);
+        const started = await first.start;
+        const waiting = queued ? await f.submit() : undefined;
+        if (queued)
+          f.cloud.getState.mockReturnValue({
+            ...f.cloudState,
+            autoPolicy: { ...f.policy, revision: 2 },
+          });
+        started.finish(20_000);
+        await first.done;
+        const next = waiting ?? (await f.submit());
+        (await next.start).finish();
+        await next.done;
+        expect(f.calls).toEqual(['small', 'large']);
+        expect(await f.harness.store.getSessionAutoModelChoice(f.sessionId)).toMatchObject({
+          modelId: 'large',
+          version: queued ? 'global//2' : 'global//1',
+        });
+        expect(
+          await f.harness.store.getMessage(f.sessionId, next.assistantMessageId),
+        ).toMatchObject({ modelId: createUniqueModelId(CLOUD_PROVIDER_ID, 'large') });
+      } finally {
+        await f.cleanup();
+      }
+    },
+  );
+
+  test.each(['transient', 'hard', 'conversation', 'unconfirmed'])(
+    'recovers the executed plan after Pi commits before Cherry (%s)',
+    async (scenario) => {
+      const hard = scenario === 'hard';
+      const f = autoHost(scenario === 'conversation' ? 'conversation' : 'upgrade_only');
+      let recovered: DurableAgentHost | undefined;
+      try {
+        await f.host.initialize();
+        if (scenario === 'unconfirmed') f.unconfirmed();
+        else {
+          const first = await f.submit(true);
+          (await first.start).finish(hard ? 20_000 : 10);
+          await first.done;
+          expect(await f.harness.store.getSessionAutoModelChoice(f.sessionId)).toMatchObject({
+            modelId: 'small',
+          });
+        }
+        const interrupted = deferred<void>();
+        const persist = jest
+          .spyOn(f.harness.store, 'finalizeAssistantMessage')
+          .mockImplementation(async () => {
+            interrupted.resolve();
+            throw new Error('Simulated storage interruption');
+          });
+        if (!hard) f.failSmall();
+        const next = await f.submit(scenario === 'unconfirmed');
+        (await next.start).finish();
+        await interrupted.promise;
+        await f.host.close();
+        persist.mockRestore();
+        recovered = f.reopen();
+        await recovered.initialize();
+        if (scenario === 'unconfirmed') {
+          expect(await f.harness.store.getSessionAutoModelChoice(f.sessionId)).toBeNull();
+          expect(
+            await f.harness.store.getMessage(f.sessionId, next.assistantMessageId),
+          ).toMatchObject({ status: 'success' });
+          return;
+        }
+        expect(f.calls).toEqual(hard ? ['small', 'large'] : ['small', 'small', 'large']);
+        expect(
+          await f.harness.store.getMessage(f.sessionId, next.assistantMessageId),
+        ).toMatchObject({
+          modelId: createUniqueModelId(CLOUD_PROVIDER_ID, 'large'),
+          inferenceSnapshot: { snapshot: { model: { modelId: 'large' } } },
+          status: 'success',
+        });
+        expect(await f.harness.store.getSessionAutoModelChoice(f.sessionId)).toMatchObject({
+          modelId: scenario === 'transient' ? 'small' : 'large',
+        });
+      } finally {
+        await recovered?.close();
+        await f.cleanup();
+      }
+    },
+  );
+
+  test.each(['current', 'disabled', 'other-account', 'revoked', 'withdrawn'])(
+    'checks the cached Auto model for compaction (%s)',
+    async (scenario) => {
+      const f = autoHost();
+      try {
+        await f.host.initialize();
+        const first = await f.submit(true);
+        (await first.start).finish();
+        await first.done;
+        const next = await f.submit(false, 'recent material '.repeat(2000));
+        (await next.start).finish();
+        await next.done;
+        const target = runtimeLane(f.sessionId);
+        const key = laneKey(target);
+        const coordinator = f.runtime['autoCoordinator'];
+        const cache = coordinator['lastLockedByLane'];
+        for (let i = 0; i < 200; i++)
+          coordinator.rememberLocked('lane-' + i, 'account-a', 1, 'small');
+        coordinator.rememberLocked(key, 'account-a', 1, 'large');
+        expect(cache.size).toBe(200);
+        expect(cache.has('lane-0')).toBe(false);
+        if (scenario === 'disabled')
+          f.cloud.getState.mockReturnValue({
+            ...f.cloudState,
+            autoPolicy: parseCloudAutoModelPolicy({ enabled: false }),
+          });
+        if (scenario === 'other-account') f.cloud.getAutoIdentityKey.mockReturnValue('account-b');
+        if (scenario === 'revoked')
+          f.cloud.getState.mockReturnValue({
+            ...f.cloudState,
+            models: callableCloudModels('small'),
+          });
+        if (scenario === 'withdrawn') f.cloud.getAutoModelEpoch.mockReturnValue(2);
+        const before = f.calls.length;
+        const compact = f.runtime.compactContext(target, new AbortController().signal);
+        if (scenario === 'disabled') {
+          await expect(compact).rejects.toThrow();
+          expect(f.calls).toHaveLength(before);
+        } else {
+          await expect(compact).resolves.toBe('compacted');
+          expect(f.calls.slice(before)).toEqual([scenario === 'current' ? 'large' : 'small']);
+        }
+        await f.runtime.discardConversation(target);
+        expect(cache.has(key)).toBe(false);
+      } finally {
+        await f.cleanup();
+      }
+    },
+  );
+  test.each(['withdrawn', 'reenabled', 'changed-account', 'hash-only'])(
+    'settles an active turn across %s',
+    async (change) => {
+      const f = autoHost();
+      try {
+        await f.host.initialize();
+        const first = await f.submit(true);
+        const started = await first.start;
+        if (change === 'withdrawn')
+          f.cloud.getState.mockReturnValue({
+            ...f.cloudState,
+            autoPolicy: parseCloudAutoModelPolicy({ enabled: false }),
+          });
+        if (change === 'reenabled') f.cloud.getAutoModelEpoch.mockReturnValue(2);
+        if (change === 'changed-account') f.cloud.getAutoIdentityKey.mockReturnValue('account-b');
+        if (change === 'hash-only')
+          f.cloud.getState.mockReturnValue({
+            ...f.cloudState,
+            autoPolicy: { ...f.policy, policy_hash: 'changed' },
+          });
+        started.finish();
+        await first.done;
+        expect(
+          await f.harness.store.getMessage(f.sessionId, first.assistantMessageId),
+        ).toMatchObject({ status: 'success' });
+        const choice = await f.harness.store.getSessionAutoModelChoice(f.sessionId);
+        expect(choice?.modelId ?? null).toBe(change === 'hash-only' ? 'small' : null);
+      } finally {
+        await f.cleanup();
+      }
+    },
+  );
+  test('replaces the pending Auto placeholder message with the winning model on live stream lock', async () => {
+    const f = autoHost();
+    try {
+      await f.host.initialize();
+      const first = await f.submit(true);
+      const streamedModel = deferred<string>();
+      const obs = await f.host.observeSession(f.sessionId, (event) => {
+        if (
+          event.type === 'message.created' &&
+          event.message.id === first.assistantMessageId &&
+          event.message.modelId === createUniqueModelId(CLOUD_PROVIDER_ID, 'small')
+        ) {
+          streamedModel.resolve(event.message.modelId);
+        }
+      });
+      try {
+        const started = await first.start;
+        started.emitText('Hi');
+        expect(await streamedModel.promise).toBe(createUniqueModelId(CLOUD_PROVIDER_ID, 'small'));
+        started.finish();
+        await first.done;
+      } finally {
+        obs.unsubscribe();
+      }
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  test('executes legacy #2517 queued metadata without false signed_out and persists stickiness', async () => {
+    const f = autoHost();
+    try {
+      await f.host.initialize();
+      const coordinator = f.runtime['autoCoordinator'];
+      const saved: unknown[] = [];
+      const result = await coordinator.resolveTurn({
+        owner: runtimeLane(f.sessionId),
+        key: laneKey(runtimeLane(f.sessionId)),
+        requestId: uuid(),
+        metadata: {
+          autoModelIdentityKey: 'account-a',
+          autoModelEpoch: 1,
+          autoModelPlan: {
+            version: 'global//1',
+            stickiness: { mode: 'upgrade_only', reset_on_policy_revision_change: false },
+            attempts: [
+              { modelId: 'small', displayName: 'Small' },
+              { modelId: 'large', displayName: 'Large' },
+            ],
+          },
+          autoModelRequirements: { sendsFiles: false, reasoningPreference: '' },
+        },
+        entries: async () => [],
+        requirements: {
+          actionKind: 'agent',
+          estimatedInputTokens: 100,
+          sendsImages: false,
+          sendsFiles: false,
+          hasTools: false,
+          reasoningPreference: '',
+        },
+        saveDecision: async (decision) => {
+          saved.push(decision);
+        },
+        emit: () => {},
+      });
+      expect(result.plan?.attempts.map((a) => a.modelId)).toEqual(['small', 'large']);
+      expect(saved).toHaveLength(1);
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  test('tool recovery reuses resolvedAutoModel instead of re-checking virtual Auto policy', async () => {
+    const f = autoHost();
+    try {
+      await f.host.initialize();
+      const first = await f.submit(true);
+      (await first.start).finish();
+      await first.done;
+      const originalLoad = f.host['loadOwningTurn'].bind(f.host);
+      jest
+        .spyOn(f.host as unknown as { loadOwningTurn: typeof originalLoad }, 'loadOwningTurn')
+        .mockImplementation(async (...args) => {
+          const turn = await originalLoad(...args);
+          const snapshot = turn.metadata.inferenceSnapshot as Record<string, unknown>;
+          return {
+            ...turn,
+            resolvedAutoModel: {
+              uniqueModelId: createUniqueModelId(CLOUD_PROVIDER_ID, 'small'),
+              providerId: CLOUD_PROVIDER_ID,
+              modelId: 'small',
+              name: 'Small',
+            },
+            metadata: {
+              ...turn.metadata,
+              inferenceSnapshot: {
+                ...snapshot,
+                model: {
+                  uniqueModelId: createUniqueModelId(CLOUD_PROVIDER_ID, CLOUD_AUTO_MODEL_ID),
+                  providerId: CLOUD_PROVIDER_ID,
+                  modelId: CLOUD_AUTO_MODEL_ID,
+                  name: 'Auto',
+                },
+              },
+            },
+          };
+        });
+      f.cloud.getState.mockReturnValue({
+        ...f.cloudState,
+        autoPolicy: parseCloudAutoModelPolicy({ enabled: false }),
+      });
+      const target = runtimeLane(f.sessionId);
+      const savedTurn = (await f.runtime.history(target, { limit: 1 })).turns[0];
+      expect(savedTurn?.identity).toBeTruthy();
+      const prepared = await f.host['prepareExecution'](
+        savedTurn!.identity,
+        new AbortController().signal,
+      );
+      expect(prepared.plan.inferenceSnapshot.model.modelId).toBe('small');
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  test('rejects a queued turn after account change before resolving another model', async () => {
+    const f = autoHost();
+    try {
+      await f.host.initialize();
+      const first = await f.submit(true);
+      const started = await first.start;
+      const next = await f.submit();
+      f.cloud.getAutoIdentityKey.mockReturnValue('account-b');
+      started.finish();
+      await next.done;
+      expect(f.calls).toEqual(['small']);
+      expect(await f.harness.store.getMessage(f.sessionId, next.assistantMessageId)).toMatchObject({
+        status: 'error',
+      });
+      expect(await f.harness.store.getSessionAutoModelChoice(f.sessionId)).toBeNull();
+    } finally {
+      await f.cleanup();
+    }
+  });
+});
 
 describe('SQLite unfinished work recovery', () => {
   const parallel = runtimeLane(lane.sessionId, 2);
@@ -2926,7 +3404,7 @@ describe('Persistent Agent facade', () => {
       };
       state.dependencies.preflightModel = async () => ({
         contextWindow: model.contextWindow,
-        maxInputTokens: 1024,
+        maxInputTokens: 1536,
         maxOutputTokens: model.maxTokens,
         inputModalities: ['text'],
         supportsTools: true,
@@ -2960,7 +3438,7 @@ describe('Persistent Agent facade', () => {
               {
                 turnId: 'past',
                 messages: [
-                  { role: 'user', parts: [{ type: 'text', text: 'Old context '.repeat(400) }] },
+                  { role: 'user', parts: [{ type: 'text', text: 'Old context '.repeat(600) }] },
                   { role: 'assistant', parts: [{ type: 'text', text: 'Previous answer' }] },
                 ],
               },
@@ -8943,6 +9421,45 @@ describe('Native web tools', () => {
         expect.objectContaining({ type: 'text', text: 'Cherries are red.' }),
         expect.objectContaining({ type: 'source-url', url: 'https://example.com/cherry' }),
       ]);
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  test('enables Code Mode on multiple sessions and retains pi.codemode.deadline after discarding the first', async () => {
+    const state = fixture();
+    state.ports.scriptSandbox = testScriptSandbox();
+    const runtime = state.create();
+    const laneA = runtimeLane('codemode-session-a');
+    const laneB = runtimeLane('codemode-session-b');
+    const config = { ...configuration, tools: [createRunJsTool()] };
+    await runtime.initialize(state.database, state.ports);
+    try {
+      await runtime.ensureConversation({
+        lane: laneA,
+        revision: 0,
+        configuration: config,
+      });
+      await runtime.ensureConversation({
+        lane: laneB,
+        revision: 0,
+        configuration: config,
+      });
+      await runtime.discardConversation(laneA);
+      // Opening another Code Mode lane after discarding lane A must keep the shared deadline task.
+      const laneC = runtimeLane('codemode-session-c');
+      await runtime.ensureConversation({
+        lane: laneC,
+        revision: 0,
+        configuration: config,
+      });
+      expect(
+        (
+          runtime as unknown as { registry: { snapshot(): { task(name: string): unknown } } }
+        ).registry
+          .snapshot()
+          .task('pi.codemode.deadline'),
+      ).toBeDefined();
     } finally {
       await runtime.close();
     }

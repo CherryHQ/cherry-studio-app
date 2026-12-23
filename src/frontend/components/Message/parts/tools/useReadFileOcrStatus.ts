@@ -2,15 +2,20 @@ import { useTranslation } from 'react-i18next';
 
 import { useFileOcrState } from '@/frontend/hooks/file';
 
-import { getToolDisplayState, getToolName, type ToolMessagePart } from './toolPartState';
+import {
+  getBuiltInToolLookupName,
+  getToolDisplayState,
+  type ToolMessagePart,
+} from './toolPartState';
 
 /** Recognition progress of the file a running read_file call is reading, by ID or path. */
 export function useReadFileOcrStatus(part: ToolMessagePart | undefined): string | undefined {
   const { t } = useTranslation();
+  const builtInName = part ? getBuiltInToolLookupName(part) : undefined;
   const toolCallId =
     part &&
     getToolDisplayState(part) === 'running' &&
-    ['read_file', 'library_read_file'].includes(getToolName(part))
+    (builtInName === 'read_file' || builtInName === 'library_read_file')
       ? part.toolCallId
       : undefined;
   const state = useFileOcrState(toolCallId);

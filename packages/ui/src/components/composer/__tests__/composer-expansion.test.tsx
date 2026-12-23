@@ -6,6 +6,7 @@ import { ComposerExpansion, useComposerExpansion } from '../components/composer-
 
 const mockDismissKeyboard = jest.fn();
 const mockTransitions: { complete?: (finished: boolean) => void; target: number }[] = [];
+const mockReactions: (() => void)[] = [];
 let mockKeyboardVisible = false;
 let mockKeyboardHeight = 0;
 let mockKeyboardProgress = 0;
@@ -45,6 +46,18 @@ jest.mock('react-native-reanimated', () => {
           this.current = typeof next === 'function' ? next(this.current) : next;
         },
       }).current,
+    useAnimatedReaction: <T,>(prepare: () => T, react: (value: T, previous: T | null) => void) => {
+      const index = React.useRef<number | undefined>(undefined);
+      const previous = React.useRef<T | null>(null);
+      if (index.current === undefined) index.current = mockReactions.length;
+      const evaluate = () => {
+        const next = prepare();
+        react(next, previous.current);
+        previous.current = next;
+      };
+      mockReactions[index.current] = evaluate;
+      evaluate();
+    },
     useDerivedValue: (factory: () => number) => ({ get: factory }),
     withTiming: (target: number, _config: unknown, complete?: (finished: boolean) => void) => {
       mockTransitions.push({ target, complete });
@@ -66,6 +79,7 @@ describe('Composer expansion', () => {
 
   beforeEach(() => {
     mockTransitions.length = 0;
+    mockReactions.length = 0;
     mockKeyboardVisible = false;
     mockKeyboardHeight = 0;
     mockKeyboardProgress = 0;
@@ -145,7 +159,25 @@ describe('Composer expansion', () => {
     mockKeyboardHeight = -300;
     mockKeyboardProgress = 1;
     expansion.meta.keyboardTrackingEnabled.set(true);
+    mockReactions.forEach((run) => run());
     // stickyTranslation = (-300 + 26) + min(30, 274) = -244 -> availableHeight = 732 - 244 = 488 -> extra = 308.
+    expect(expansion.meta.extraHeight.get()).toBe(308);
+
+    // Mid-flight keyboard dismissal holds the last settled extraHeight instead of relayouting every frame.
+    mockKeyboardHeight = -150;
+    mockKeyboardProgress = 0.5;
+    mockReactions.forEach((run) => run());
+    expect(expansion.meta.extraHeight.get()).toBe(308);
+
+    // Settled closed keyboard commits the final expanded height once.
+    mockKeyboardHeight = 0;
+    mockKeyboardProgress = 0;
+    mockReactions.forEach((run) => run());
+    expect(expansion.meta.extraHeight.get()).toBe(552);
+
+    mockKeyboardHeight = -300;
+    mockKeyboardProgress = 1;
+    mockReactions.forEach((run) => run());
     expect(expansion.meta.extraHeight.get()).toBe(308);
 
     expansion.meta.keyboardTrackingEnabled.set(false);

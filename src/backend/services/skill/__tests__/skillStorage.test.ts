@@ -169,6 +169,24 @@ describe('createSkillStorage', () => {
     });
   });
 
+  it('rejects a staging directory whose files were evicted before publication', async () => {
+    const { fs } = createFakeFileSystem();
+    const storage = createSkillStorage(fs, {
+      persistent: () => ['store'],
+      cache: () => ['cache'],
+    });
+    const handle = await storage.stage(files);
+    const source = ['cache', 'SkillStaging', handle];
+    fs.remove([...source, 'SKILL.md']);
+    fs.remove([...source, 'references']);
+    expect(fs.isDirectory(source)).toBe(true);
+    const ref = { folderName: 'brief', contentHash: 'abc' };
+    await expect(storage.publish(handle, ref)).rejects.toMatchObject({
+      code: 'storage-unavailable',
+    });
+    expect(fs.exists(['store', 'Data', 'Skills', 'brief', 'abc'])).toBe(false);
+  });
+
   it('keeps accepted revisions through reconciliation and removes orphans and staging', async () => {
     const { fs, snapshot } = createFakeFileSystem();
     fs.createDirectory(['store']);

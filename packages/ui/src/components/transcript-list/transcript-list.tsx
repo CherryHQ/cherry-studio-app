@@ -155,6 +155,23 @@ export function TranscriptList<T extends TranscriptItem>({
     [shouldRestorePosition],
   );
   const listRef = useRef<LegendListRef | null>(null);
+  const { height: keyboardHeight, progress: keyboardProgress } = useReanimatedKeyboardAnimation();
+  const freezeKeyboardLayout = useSharedValue(true);
+  const keyboardLift = useDerivedValue(() =>
+    keyboardOffset === undefined
+      ? 0
+      : Math.max(0, -keyboardHeight.get() - keyboardProgress.get() * keyboardOffset),
+  );
+  const scrollButtonBottom = useDerivedValue(
+    () =>
+      visualBottomAccessoryHeight?.get() ??
+      (bottomAccessoryHeight?.get() ?? 0) + keyboardLift.get(),
+  );
+  // Coalesce native size events on the producer side, before the UI thread
+  // consumes them. Reading back the shared value can see the previous batch.
+  const lastContentSize = useRef({ dataKey, height: 0 });
+  const contentHeight = useSharedValue({ dataKey, height: 0 });
+  const viewportHeight = useSharedValue(0);
   const {
     handleContentSizeChange,
     handleDisclosureToggle,
@@ -174,6 +191,8 @@ export function TranscriptList<T extends TranscriptItem>({
     scrollToMessage,
   } = useTranscriptScroll({
     memory,
+    bottomAccessoryHeight,
+    contentHeight,
     contentTopInset,
     dataKey,
     enteringMessageId,
@@ -181,11 +200,13 @@ export function TranscriptList<T extends TranscriptItem>({
     initialScrollTarget,
     hasNewerMessages,
     isKeyboardDismissPending,
+    keyboardLift,
     listRef,
     messages,
     onReady,
     onTargetRestored,
     onReturnToLatest,
+    viewportHeight,
   });
   const attachList = useCallback(
     (list: LegendListRef | null) => {
@@ -196,23 +217,6 @@ export function TranscriptList<T extends TranscriptItem>({
     },
     [saveFinalScrollAnchor],
   );
-  const { height: keyboardHeight, progress: keyboardProgress } = useReanimatedKeyboardAnimation();
-  const freezeKeyboardLayout = useSharedValue(true);
-  const keyboardLift = useDerivedValue(() =>
-    keyboardOffset === undefined
-      ? 0
-      : Math.max(0, -keyboardHeight.get() - keyboardProgress.get() * keyboardOffset),
-  );
-  const scrollButtonBottom = useDerivedValue(
-    () =>
-      visualBottomAccessoryHeight?.get() ??
-      (bottomAccessoryHeight?.get() ?? 0) + keyboardLift.get(),
-  );
-  // Coalesce native size events on the producer side, before the UI thread
-  // consumes them. Reading back the shared value can see the previous batch.
-  const lastContentSize = useRef({ dataKey, height: 0 });
-  const contentHeight = useSharedValue({ dataKey, height: 0 });
-  const viewportHeight = useSharedValue(0);
   const getVisibleRowSnapshot = useCommittedCallback(() => {
     const state = listRef.current?.getState();
     if (!state) return null;
@@ -412,7 +416,7 @@ export function TranscriptList<T extends TranscriptItem>({
                   getItemType={getItemType}
                   itemsAreEqual={itemsAreEqual}
                   keyExtractor={keyExtractor}
-                  keyboardDismissMode="none"
+                  keyboardDismissMode="on-drag"
                   keyboardLiftBehavior={isFollowing ? 'persistent' : 'never'}
                   keyboardOffset={keyboardOffset}
                   keyboardShouldPersistTaps={keyboardShouldPersistTaps}

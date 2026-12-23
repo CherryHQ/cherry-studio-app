@@ -8,8 +8,11 @@ import {
   type ViewStyle,
 } from 'react-native';
 
+export const ACTIVE_LIQUID_BACKDROP_ID = '__active__';
+
 export type LiquidScrollEdge = 'top' | 'bottom';
 export type LiquidScrollEdgeStyle = 'soft' | 'hard' | 'automatic' | 'none';
+export type LiquidGlassMaterialVariant = 'frosted' | 'clear' | 'tinted';
 
 export type LiquidMaterialCapabilities = {
   /** True on iOS 26+ when UIKit `UIScrollEdgeEffect` and `UIScrollEdgeElementContainerInteraction` are available. */
@@ -86,6 +89,8 @@ export type LiquidGlassSurfaceViewProps = PropsWithChildren<{
   /** Specular rim highlight strength in `[0, 1]`. Defaults to `0.36`. */
   specularOpacity?: number;
   isDark?: boolean;
+  materialVariant?: LiquidGlassMaterialVariant;
+  interactive?: boolean;
   enabled?: boolean;
   style?: StyleProp<ViewStyle>;
   testID?: string;

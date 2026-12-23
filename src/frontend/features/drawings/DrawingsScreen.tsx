@@ -91,7 +91,7 @@ function DrawingsScreenBody() {
       <SideSafeFrame>
         <PaintingBoardList bottomInset={dockHeight} />
         <OverlayLayer hidden={isEditing}>
-          <ComposerDock layoutMode="expandable" onHeightChange={measureDock}>
+          <ComposerDock layoutMode="expandable-overlay" onHeightChange={measureDock} surface="page">
             <PageContainer gutter="none" maxWidth={isExpanded ? 'full' : 'reading'}>
               <PaintingWorkspaceInput
                 onCancel={noop}

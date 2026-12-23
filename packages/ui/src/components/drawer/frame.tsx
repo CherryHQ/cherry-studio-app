@@ -1,4 +1,4 @@
-import { Fragment, type ReactElement, type ReactNode, useMemo } from 'react';
+import { Fragment, type ReactElement, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,6 +9,7 @@ import {
   type ConversationPhotoSource,
 } from '../../materials/conversation-photo';
 import { EdgeGuard } from '../../materials/edge-guard';
+import { duration } from '../../motion/tokens';
 import { GestureTouchBarrier } from '../../utils/gesture-touch-barrier';
 import { ProgressiveBlur } from '../progressive-blur';
 import { ScrollInteractionBoundary } from '../scroll-interaction';
@@ -29,26 +30,33 @@ function useHeader(headerHeight: number) {
 
 export function DrawerHeader({
   headerHeight,
+  overPhoto = false,
   children,
 }: {
   headerHeight: number;
+  overPhoto?: boolean;
   children: ReactNode;
 }) {
   const { rowTop, left, headerInset } = useHeader(headerHeight);
   const rowBottom = rowTop + drawerMetrics.headerRowHeight;
   const backdropHeight = headerInset + DRAWER_HEADER_FADE_TAIL;
+  const fadeHeight = DRAWER_HEADER_FADE_TAIL + drawerMetrics.headerGapY;
   const solidFraction =
     backdropHeight > 0 ? Math.min(0.72, Math.max(0.46, (rowBottom - 4) / backdropHeight)) : 0.62;
   return (
     <View className="absolute top-0 right-0 left-0" pointerEvents="box-none">
       <View pointerEvents="none" style={{ height: backdropHeight }}>
-        <ProgressiveBlur
-          edge="top"
-          solidFraction={solidFraction}
-          surface="sidebar"
-          testID="sidebar-header-blur"
-          tintStrength="regular"
-        />
+        {overPhoto ? (
+          <ProgressiveBlur
+            edge="top"
+            solidFraction={solidFraction}
+            surface="sidebar"
+            testID="sidebar-header-blur"
+            tintStrength="regular"
+          />
+        ) : (
+          <EdgeGuard.Sidebar edge="top" fadeHeight={fadeHeight} height={backdropHeight} />
+        )}
       </View>
       <ProgressiveBlur.EdgeContainer
         edge="top"
@@ -153,6 +161,15 @@ export function DrawerFooter({
   selection: ReactNode;
 }) {
   const { bottomPadding, insetEnd, insetStart } = useDockMetrics();
+  const [selectionMounted, setSelectionMounted] = useState(isSelecting);
+  if (isSelecting && !selectionMounted) {
+    setSelectionMounted(true);
+  }
+  useEffect(() => {
+    if (isSelecting || !selectionMounted) return;
+    const timer = setTimeout(() => setSelectionMounted(false), duration.selectionExit);
+    return () => clearTimeout(timer);
+  }, [isSelecting, selectionMounted]);
   const fadeHeight = drawerMetrics.headerGapY * 2;
   const backgroundHeight = bottomPadding + dockHeight + fadeHeight;
   const normalStyle = useAnimatedStyle(() => ({
@@ -213,15 +230,17 @@ export function DrawerFooter({
                 {children}
               </View>
             </Animated.View>
-            <Animated.View
-              accessibilityElementsHidden={!isSelecting}
-              className="absolute inset-0 flex-row items-center justify-between gap-2"
-              importantForAccessibility={isSelecting ? 'auto' : 'no-hide-descendants'}
-              pointerEvents={isSelecting ? 'auto' : 'none'}
-              style={selectionStyle}
-            >
-              {selection}
-            </Animated.View>
+            {selectionMounted ? (
+              <Animated.View
+                accessibilityElementsHidden={!isSelecting}
+                className="absolute inset-0 flex-row items-center justify-between gap-2"
+                importantForAccessibility={isSelecting ? 'auto' : 'no-hide-descendants'}
+                pointerEvents={isSelecting ? 'auto' : 'none'}
+                style={selectionStyle}
+              >
+                {selection}
+              </Animated.View>
+            ) : null}
           </View>
         </View>
       </GestureTouchBarrier>

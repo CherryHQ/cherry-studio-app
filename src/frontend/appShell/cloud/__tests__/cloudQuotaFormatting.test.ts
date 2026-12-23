@@ -47,9 +47,13 @@ test.each([
   ).toBe(expected);
 });
 
-test('formats and rounds a whole percent with locale-specific spacing', () => {
-  expect(formatQuotaPercent(0.256, 'en-US')).toBe('26%');
-  expect(formatQuotaPercent(0.256, 'fr-FR')).toBe('26\u00a0%');
+test('floors remaining quota percentage with locale-specific spacing', () => {
+  expect(formatQuotaPercent(0.256, 'en-US')).toBe('25%');
+  expect(formatQuotaPercent(0.256, 'fr-FR')).toBe('25\u00a0%');
+  expect(formatQuotaPercent(0.9989, 'en-US')).toBe('99%');
+  expect(formatQuotaPercent(0.29, 'en-US')).toBe('29%');
+  expect(formatQuotaPercent(1, 'en-US')).toBe('100%');
+  expect(formatQuotaPercent(0, 'en-US')).toBe('0%');
 });
 
 test('formats a medium date in the current timezone after the device timezone changes', () => {

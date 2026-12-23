@@ -9,12 +9,14 @@ import type {
   AgentReadToolOutputInput,
   AgentSessionView,
 } from '@/shared/contracts/agent';
+import type { CloudAutoModelStickyChoice } from '@/shared/contracts/cloud';
 import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispatchTool';
 import type {
   MessageRuntimeStatsInput,
   MessageRuntimeTiming,
   MessageStats,
 } from '@/shared/data/types/message';
+import type { UniqueModelId } from '@/shared/data/types/model';
 import type { SkillActivation } from '@/shared/data/types/skill';
 
 import type { RuntimeContextCheckpoint } from '../runtime';
@@ -175,6 +177,11 @@ export type FinalizeAssistantMessageInput = {
   runtimeStats: MessageRuntimeStatsInput & {
     runtimeTiming: MessageRuntimeTiming & { completedAt: number };
   };
+  /** Omit to preserve the session choice, pass null to clear it. */
+  autoModelChoice?: CloudAutoModelStickyChoice | null;
+  /** When Auto routing resolves to a candidate model, persist the actual winning model. */
+  modelId?: UniqueModelId;
+  inferenceSnapshot?: AgentInferenceSnapshotV1;
 };
 
 export interface SubagentStore {
@@ -411,4 +418,6 @@ export interface AgentSessionStore {
    * events publish (protocol invariant 5).
    */
   finalizeAssistantMessage(input: FinalizeAssistantMessageInput): Promise<AgentMessageView>;
+
+  getSessionAutoModelChoice?(sessionId: string): Promise<CloudAutoModelStickyChoice | null>;
 }

@@ -57,7 +57,7 @@ async function read<T>(key: string, schema: z.ZodType<T>): Promise<T | null> {
     const value = await SecureStore.getItemAsync(key, OPTIONS);
     return value ? schema.parse(JSON.parse(value)) : null;
   } catch {
-    throw new ProviderAccountError('storage');
+    throw new ProviderAccountError('storage', { detail: 'auth_storage' });
   }
 }
 
@@ -66,7 +66,7 @@ async function write(key: string, value: unknown) {
     if (value === null) await SecureStore.deleteItemAsync(key, OPTIONS);
     else await SecureStore.setItemAsync(key, JSON.stringify(value), OPTIONS);
   } catch {
-    throw new ProviderAccountError('storage');
+    throw new ProviderAccountError('storage', { detail: 'auth_storage' });
   }
 }
 

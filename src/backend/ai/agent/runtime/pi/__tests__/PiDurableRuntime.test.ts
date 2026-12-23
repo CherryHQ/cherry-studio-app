@@ -212,11 +212,38 @@ describe('durable work and retirement on Pi SQLite', () => {
       expect(await runtime.reconcileStrandedWork()).toBe(0);
       expect(await runtime.withdrawInput(sessionId, 'next')).toBe('aborted');
       await prepare('other');
-      await runtime.abort('other');
+      const aborted = await runtime.abort('other');
+      expect(aborted).toEqual({ withdrawn: [] });
       expect((await runtime.inspect()).submissions).toMatchObject([{ id: writeId }]);
       expect(await runtime.reconcileStrandedWork()).toBe(1);
       expect(await runtime.reconcileStrandedWork()).toBe(0);
       expect((await runtime.inspect()).submissions).toEqual([]);
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  test('abort returns withdrawn queued inputs with their request IDs', async () => {
+    const { runtime, queueSummary } = await openCompactionFixture(
+      await SqliteStorage.open(openSqlite(':memory:')),
+    );
+    try {
+      await queueSummary(sessionId);
+      const waiting = await runtime.submit(
+        sessionId,
+        {
+          type: 'input',
+          requestId: 'queued-follow-up',
+          content: 'Wait here',
+          whenBusy: 'followUp',
+        },
+        { userMessageId: 'user-2', assistantMessageId: 'assistant-2' },
+      );
+      const aborted = await runtime.abort(sessionId);
+      expect(aborted.withdrawn).toMatchObject([
+        { id: waiting.id, conversationId: expect.any(Number) },
+      ]);
+      expect(await runtime.inspect()).toMatchObject({ tasks: [], submissions: [] });
     } finally {
       await runtime.close();
     }

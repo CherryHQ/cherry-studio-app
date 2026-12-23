@@ -4,7 +4,7 @@ import type { SharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ConversationFrame } from '../../../layout/conversation-frame';
-import { ComposerDock } from '../components/composer-dock';
+import { ComposerClearance, ComposerDock } from '../components/composer-dock';
 import type { useComposerExpansion } from '../components/composer-expansion';
 import { useComposerDockLayout } from '../hooks/use-composer-dock-layout';
 
@@ -667,5 +667,75 @@ describe('Composer.Dock', () => {
     expect(floatingWrap().props.pointerEvents).toBe('box-none');
     expect(StyleSheet.flatten(floatingWrap().props.style)).toMatchObject({ opacity: 1 });
     expect(onFloatingRender).not.toHaveBeenCalled();
+  });
+
+  it('isolates ComposerClearance paddingBottom from keyboard dockLift and shrinks centered motion bounds', () => {
+    const contentInset = cell(120);
+    const dockLift = cell(0);
+    const compactDockHeight = cell(120);
+    mockExpansion = compactExpansion(cell(0), {
+      compactDockHeight,
+      contentInset,
+      dockLift,
+    });
+    mockKeyboardProgress = 0;
+
+    const renderClearance = () => (
+      <ComposerClearance layout="greeting">
+        <View testID="greeting-content" />
+      </ComposerClearance>
+    );
+
+    act(() => {
+      renderer = create(renderClearance());
+    });
+
+    const animatedViews = () => renderer!.root.findAllByType(View);
+    const outerView = () => animatedViews()[0]!;
+    const boundaryView = () => animatedViews()[1]!;
+    const innerView = () => animatedViews()[2]!;
+
+    expect(outerView().props.style).toEqual({ paddingBottom: 120 });
+    expect(outerView().props.style).not.toHaveProperty('transform');
+    expect(boundaryView().props.collapsable).toBe(false);
+    expect(boundaryView().props.className).toBe('w-full items-center');
+    expect(innerView().props.className).toBe('w-full items-center');
+    expect(innerView().props.style).toEqual({ transform: [{ translateY: 0 }] });
+
+    dockLift.set(200);
+    mockKeyboardProgress = 1;
+    act(() => renderer!.update(renderClearance()));
+
+    expect(outerView().props.style).toEqual({ paddingBottom: 120 });
+    expect(outerView().props.style).not.toHaveProperty('transform');
+    expect(innerView().props.style).toEqual({ transform: [{ translateY: -100 }] });
+  });
+
+  it('keeps the expandable collapse backdrop transparent without bg-scrim and collapses on press', () => {
+    const collapse = jest.fn();
+    mockExpansion = compactExpansion(cell(1));
+    mockExpansion.actions.collapse = collapse;
+    mockExpansion.state = { isExpanded: true, isPresented: true };
+
+    act(() => {
+      renderer = create(
+        <ComposerDock collapseLabel="Collapse editor" layoutMode="expandable-overlay">
+          <View testID="editor" />
+        </ComposerDock>,
+      );
+    });
+
+    const backdrop = renderer!.root.find(
+      (node) => typeof node.type === 'string' && node.props.className === 'absolute inset-0',
+    );
+    expect(backdrop.props.className).not.toContain('bg-scrim');
+    expect(backdrop.props.pointerEvents).toBe('auto');
+
+    const collapseButton = backdrop.findByProps({
+      accessibilityLabel: 'Collapse editor',
+      accessibilityRole: 'button',
+    });
+    act(() => collapseButton.props.onPress());
+    expect(collapse).toHaveBeenCalledTimes(1);
   });
 });

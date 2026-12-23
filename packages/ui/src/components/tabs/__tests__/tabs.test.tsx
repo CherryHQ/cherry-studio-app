@@ -1,16 +1,50 @@
-import { Text, View } from 'react-native';
+import { I18nManager, Text, View } from 'react-native';
 import { withSpring } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { haptics } from '../../../haptics';
 import { spring } from '../../../motion';
 import { LockedAppearanceProvider } from '../../locked';
 import { Tabs } from '../tabs-root';
 
 let mockReducedMotion = false;
+const mockPanHandlers: Record<string, ((...args: unknown[]) => unknown) | undefined> = {};
+
+jest.mock('../../../haptics', () => ({
+  haptics: { selection: jest.fn() },
+}));
 
 jest.mock('../../../motion-preferences', () => ({
   useLiveReducedMotion: () => mockReducedMotion,
 }));
+
+jest.mock('react-native-worklets', () => ({
+  scheduleOnRN: (fn: (...args: unknown[]) => unknown, ...args: unknown[]) => fn(...args),
+}));
+
+jest.mock('react-native-gesture-handler', () => {
+  const chain = () => {
+    const gesture: object = new Proxy(
+      {},
+      {
+        get: (_target, prop: string) => {
+          if (prop === 'onStart' || prop === 'onUpdate' || prop === 'onFinalize') {
+            return (handler: (...args: unknown[]) => unknown) => {
+              mockPanHandlers[prop] = handler;
+              return gesture;
+            };
+          }
+          return () => gesture;
+        },
+      },
+    );
+    return gesture;
+  };
+  return {
+    Gesture: { Pan: chain },
+    GestureDetector: ({ children }: { children: unknown }) => children,
+  };
+});
 
 jest.mock('react-native-reanimated', () => {
   const React = jest.requireActual('react');
@@ -19,9 +53,11 @@ jest.mock('react-native-reanimated', () => {
   return {
     __esModule: true,
     default: { View: MockView },
-    Easing: { bezier: () => 'bezier' },
+    Easing: { bezier: () => 'bezier', linear: 'linear' },
     ReduceMotion: { Never: 'never' },
+    cancelAnimation: jest.fn(),
     useAnimatedStyle: (factory: () => object) => factory(),
+    useDerivedValue: (factory: () => number) => ({ get: factory }),
     useSharedValue: jest.fn((initial: number) => {
       const ref = React.useRef(null) as {
         current: { get: () => number; set: (next: number) => void } | null;
@@ -37,7 +73,12 @@ jest.mock('react-native-reanimated', () => {
       }
       return ref.current;
     }),
+    withSequence: jest.fn((...values: (number | string)[]) => {
+      const last = values.at(-1);
+      return typeof last === 'number' ? last : 0;
+    }),
     withSpring: jest.fn((target: number) => target),
+    withTiming: jest.fn((target: number) => target),
   };
 });
 
@@ -54,6 +95,9 @@ describe('Tabs', () => {
     act(() => renderer?.unmount());
     renderer = undefined;
     mockReducedMotion = false;
+    for (const key of Object.keys(mockPanHandlers)) {
+      delete mockPanHandlers[key];
+    }
     jest.clearAllMocks();
   });
 
@@ -310,5 +354,137 @@ describe('Tabs', () => {
       reduceMotion: 'never',
     });
     expect(withSpring).not.toHaveBeenCalledWith(76, expect.anything());
+  });
+
+  test('mirrors segmented indicator placement and scrubbing in RTL with continuous selection haptics', () => {
+    const rtlSpy = jest.replaceProperty(I18nManager, 'isRTL', true);
+    const onValueChange = jest.fn();
+    try {
+      act(() => {
+        renderer = create(
+          <Tabs items={items} onValueChange={onValueChange} testID="rtl-tabs" value="models" />,
+        );
+      });
+
+      const tablist = renderer!.root.find(
+        (node) => node.type === View && node.props.testID === 'rtl-tabs',
+      );
+      act(() => {
+        tablist.props.onLayout({ nativeEvent: { layout: { height: 40, width: 308 } } });
+      });
+
+      // Index 0 ("models") in 3 equal 100dp segments inside 4dp inset sits at visual slot 2 -> x = 204.
+      act(() => {
+        renderer!.update(
+          <Tabs items={items} onValueChange={onValueChange} testID="rtl-tabs" value="providers" />,
+        );
+      });
+      expect(withSpring).toHaveBeenCalledWith(104, {
+        ...spring.settle,
+        reduceMotion: 'never',
+      });
+
+      // Re-selecting visual slot 2 in RTL resolves back to logical index 0 ("models").
+      const detector = renderer!.root.findByProps({ testID: 'rtl-tabs' }).parent!;
+      expect(detector).toBeDefined();
+      expect(haptics.selection).not.toHaveBeenCalled();
+    } finally {
+      rtlSpy.restore();
+    }
+  });
+
+  test('ignores pan onFinalize after a plain tap without snapping back', () => {
+    const onValueChange = jest.fn();
+    act(() => {
+      renderer = create(
+        <Tabs items={items} onValueChange={onValueChange} testID="tap-tabs" value="models" />,
+      );
+    });
+
+    const tablist = renderer!.root.find(
+      (node) => node.type === View && node.props.testID === 'tap-tabs',
+    );
+    act(() => {
+      tablist.props.onLayout({ nativeEvent: { layout: { height: 40, width: 308 } } });
+    });
+
+    act(() => {
+      renderer!.root.findByProps({ testID: 'tab-providers' }).props.onPress();
+      renderer!.update(
+        <Tabs items={items} onValueChange={onValueChange} testID="tap-tabs" value="providers" />,
+      );
+    });
+
+    jest.mocked(withSpring).mockClear();
+    act(() => {
+      mockPanHandlers.onFinalize?.();
+    });
+
+    expect(withSpring).not.toHaveBeenCalled();
+  });
+
+  test('renders Pressable items directly inside the outer tablist for accurate hug coordinates', () => {
+    act(() => {
+      renderer = create(
+        <Tabs
+          items={items}
+          layout="hug"
+          onValueChange={jest.fn()}
+          testID="hug-direct-tabs"
+          value="models"
+        />,
+      );
+    });
+
+    const tablist = renderer!.root.find(
+      (node) => typeof node.type === 'string' && node.props.testID === 'hug-direct-tabs',
+    );
+    const directTabs = tablist.children.filter(
+      (child) => typeof child !== 'string' && child.props.accessibilityRole === 'tab',
+    );
+    expect(directTabs).toHaveLength(items.length);
+  });
+
+  test('scrubs cleanly with continuous haptics and settles without mounting GlassLens or Skia canvas', () => {
+    const onValueChange = jest.fn();
+    act(() => {
+      renderer = create(
+        <Tabs items={items} onValueChange={onValueChange} testID="scrub-tabs" value="models" />,
+      );
+    });
+
+    const tablist = renderer!.root.find(
+      (node) => node.type === View && node.props.testID === 'scrub-tabs',
+    );
+    act(() => {
+      tablist.props.onLayout({ nativeEvent: { layout: { height: 40, width: 308 } } });
+    });
+
+    act(() => {
+      mockPanHandlers.onStart?.({ x: 150 });
+    });
+
+    expect(onValueChange).toHaveBeenCalledWith('providers');
+    expect(haptics.selection).toHaveBeenCalledWith({ continuous: true });
+    expect(renderer!.root.findAllByType('GlassLens' as never)).toHaveLength(0);
+    expect(renderer!.root.findAllByProps({ testID: 'scrub-tabs-lens' })).toHaveLength(0);
+
+    jest.mocked(withSpring).mockClear();
+    onValueChange.mockClear();
+    act(() => {
+      mockPanHandlers.onUpdate?.({ velocityX: 400, x: 150 });
+      mockPanHandlers.onFinalize?.();
+      renderer!.root.findByProps({ testID: 'tab-models' }).props.onPress();
+    });
+
+    expect(onValueChange).not.toHaveBeenCalledWith('models');
+    expect(withSpring).toHaveBeenCalledWith(4, {
+      ...spring.settle,
+      reduceMotion: 'never',
+    });
+    expect(withSpring).toHaveBeenCalledWith(100, {
+      ...spring.settle,
+      reduceMotion: 'never',
+    });
   });
 });

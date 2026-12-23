@@ -7,7 +7,8 @@ import { haptics } from '../../haptics';
 import { resolveDragMetrics, sameDragMetrics } from './drag-metrics';
 import type { DockDragController, NavDragMetrics } from './types';
 
-const LONG_PRESS_DURATION_MS = 350;
+const DOCK_LONG_PRESS_DURATION_MS = 500;
+const MORE_LONG_PRESS_DURATION_MS = 350;
 const DRAG_MOVE_THRESHOLD = 8;
 
 type DockDragOptions<Id extends string> = {
@@ -67,7 +68,9 @@ export function useDockDragGesture<Id extends string>({
   return useMemo(
     () =>
       Gesture.Pan()
-        .activateAfterLongPress(LONG_PRESS_DURATION_MS)
+        .activateAfterLongPress(
+          source === 'dock' ? DOCK_LONG_PRESS_DURATION_MS : MORE_LONG_PRESS_DURATION_MS,
+        )
         .shouldCancelWhenOutside(false)
         .onStart(() => {
           'worklet';

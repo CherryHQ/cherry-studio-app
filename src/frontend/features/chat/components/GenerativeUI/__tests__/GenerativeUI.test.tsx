@@ -29,13 +29,17 @@ jest.mock('@cherrystudio/ui/components', () => ({
   Analytics: { Columns: 'Columns', Value: 'Value', Table: 'Table' },
   CapacityMeter: { Arc: 'Arc' },
   ProgressBar: 'ProgressBar',
+  RingChart: 'RingChart',
   ValueRow: 'ValueRow',
   Tabs: 'Tabs',
   PageControls: 'PageControls',
   Stepper: 'Stepper',
   Button: 'Button',
+  AreaChart: 'AreaChart',
   BarChart: 'BarChart',
+  DonutChart: 'DonutChart',
   LineChart: 'LineChart',
+  SparklineChart: 'SparklineChart',
   Input: 'Input',
   Slider: 'Slider',
   Switch: 'Switch',
@@ -62,7 +66,7 @@ jest.mock('@cherrystudio/ui/components', () => ({
       </MockCard>
     ),
   },
-  SelectField: Object.assign(() => null, {
+  SelectField: Object.assign(({ children }: React.PropsWithChildren) => <>{children}</>, {
     Label: 'Label',
     Value: 'Value',
     ValueText: 'ValueText',
@@ -294,10 +298,10 @@ test('the dinner example keeps shares proportional while the guest count changes
   expect(root.findByType('Result').props.children).toBe(30);
   act(() => root.findByType('Stepper').props.onValueChange(5));
   expect(root.findByType('Result').props.children).toBe(24);
-  expect(root.findAllByType('Arc').map((arc) => arc.props.ratio)).toEqual([
-    82 / 120,
-    18 / 120,
-    20 / 120,
+  expect(root.findByType('DonutChart').props.items).toEqual([
+    { key: 'Food-0', label: 'Food', value: 82 },
+    { key: 'Drinks-0', label: 'Drinks', value: 18 },
+    { key: 'Tip-0', label: 'Tip', value: 20 },
   ]);
   expect(root.findAllByType('Button')).toHaveLength(0);
 });
@@ -310,10 +314,15 @@ parts = Breakdown("Shares", ["A","B"], [$amount, 0])
 used = Progress("Used", $amount * 80)`);
   const setAmount = (value: number) =>
     act(() => root.findByType('Stepper').props.onValueChange(value));
-  expect(root.findAllByType('Arc')).toHaveLength(0);
-  expect(root.findAllByType('ValueRow').map((row) => row.props.value)).toEqual(['0', '0']);
+  expect(root.findByType('DonutChart').props.items).toEqual([
+    { key: 'A-0', label: 'A', value: 0 },
+    { key: 'B-0', label: 'B', value: 0 },
+  ]);
   setAmount(2);
-  expect(root.findAllByType('Arc').map((arc) => arc.props.ratio)).toEqual([1, 0]);
+  expect(root.findByType('DonutChart').props.items).toEqual([
+    { key: 'A-0', label: 'A', value: 2 },
+    { key: 'B-0', label: 'B', value: 0 },
+  ]);
   expect(root.findAllByType('ProgressBar')).toHaveLength(0);
   expect(root.findAllByType('ValueRow').at(-1)?.props.value).toBe('160%');
   setAmount(1);
@@ -937,7 +946,6 @@ test('a chart can start empty, refresh and shrink after the last bar was selecte
     'root = Card("Usage", [days,chart])\n$days = 3\ndays = Slider("Days",$days,1,3)\ndata = Query("usage",{limit:$days},{totals:[]})\nchart = BarChart("Totals",data.totals,data.totals)',
   );
   expect(root.findByType('BarChart').props.points).toHaveLength(3);
-  act(() => root.findByType('BarChart').props.onSelectIndex(2));
   await act(async () => root.findByType('Slider').props.onValueChange(2));
   expect(root.findByType('BarChart').props.points).toHaveLength(2);
   await act(async () => root.findByType('Slider').props.onValueChange(1));
@@ -1342,16 +1350,18 @@ test('toggling a Select control notifies the message list disclosure hook', () =
       <GenerativeUI scope="select-disclosure" source={source} fallback={<>Original</>} />,
     );
   });
+  expect(renderer.root.findByType('ValueText').props.children).toBe('Low');
   expect(mockPreserveReadingPosition).not.toHaveBeenCalled();
   act(() => renderer.root.findByProps({ accessibilityLabel: 'Tier' }).props.onPress());
   expect(mockPreserveReadingPosition).toHaveBeenCalledTimes(1);
   act(() => renderer.root.findAllByType('Option')[1].props.onPress());
   expect(mockPreserveReadingPosition).toHaveBeenCalledTimes(2);
+  expect(renderer.root.findByType('ValueText').props.children).toBe('High');
 });
 
-test('one selected key drives the plot, amount and explicit follow-up without sending other drafts', async () => {
+test('pure-display trend binds initial key to linked amount and explicit follow-up without sending drafts', async () => {
   const { root, press } = await interactive(`root = Card("",[plot, fare, note])
-$month = "Apr"
+$month = "May"
 $note = ""
 months = ["Apr","May","Jun"]
 bus = [0,12,null]
@@ -1359,16 +1369,8 @@ plot = Trend("Transit",$month,months,["Bus","Train"],[bus,[6,8,9]],{unit:"trips"
 fare = Metric("Bus trips",{amount:@At(months,bus,$month),unit:"trips"})
 note = TextField("Draft",$note)`);
   const chart = () => root.findByType('LineChart').props;
-  expect(chart().selectedIndex).toBe(0);
-  expect(chart().points[0].values).toEqual([0, 6]);
+  expect(chart().points[1].values).toEqual([12, 8]);
   act(() => root.findByType('Input').props.onChangeText('private'));
-  act(() => chart().onSelectIndex(2));
-  expect(chart().points[2].values).toEqual([null, 9]);
-  expect(root.findByType('Button').props.disabled).toBe(true);
-  await press('Explain fares');
-  expect(send).not.toHaveBeenCalled();
-  act(() => chart().onSelectIndex(1));
-  expect(root.findByType('Button').props.disabled).toBe(false);
   expect(root.findByType('Result').props.children).toBe('12\u00a0trips');
   expect(send).not.toHaveBeenCalled();
   await press('Explain fares');
@@ -1380,23 +1382,19 @@ note = TextField("Draft",$note)`);
   expect(message).not.toMatch(/Draft|private|Apr|Jun/);
 });
 
-test('bar previews stay local and a committed key updates the linked record', async () => {
+test('bar trend renders pure-display values alongside the linked metric', async () => {
   const { root } = await interactive(`root = Card("",[plot, detail])
 $week = "B"
 weeks = ["A", "B", "C"]
 costs = [0, 40, null]
 plot = Trend("Weekly spend",$week,weeks,["Total"],[costs],{mode:"bar",currency:"GBP",precision:0})
 detail = Metric("Current",{amount:@At(weeks,costs,$week),currency:"GBP",precision:0})`);
-  const chart = () => root.findByType('BarChart').props;
-  const detail = () => root.findByType('Result').props.children;
-  expect(chart().accessibilityValueText).toContain('£40');
-  act(() => chart().onPreviewIndex(2));
-  expect(chart().accessibilityValueText).toContain('chat.interactive.missing');
-  expect(detail()).toBe('£40');
-  act(() => chart().onPreviewIndex(undefined));
-  expect(chart().selectedIndex).toBe(1);
-  act(() => chart().onSelectIndex(0));
-  expect(detail()).toBe('£0');
+  expect(root.findByType('BarChart').props.points).toEqual([
+    { key: 'A', label: 'A', value: 0 },
+    { key: 'B', label: 'B', value: 40 },
+    { key: 'C', label: 'C', value: null },
+  ]);
+  expect(root.findByType('Result').props.children).toBe('£40');
   expect(send).not.toHaveBeenCalled();
 });
 
@@ -1415,23 +1413,14 @@ usage = Trend("Usage",$day,["Yesterday","Today"],["Cost"],[[0,@Sum(data.totals)]
   expect(send).not.toHaveBeenCalled();
 });
 
-test('an inspection window preserves absolute keys when paged, selected, and reset', async () => {
+test('30-day trend renders all observations directly without zoom chrome', async () => {
   const values = Array.from({ length: 30 }, (_, i) => i + 1);
   const keys = values.map((value) => 'Day ' + value);
-  const { root, press } = await interactive(`root = Card("",[plot])
+  const { root } = await interactive(`root = Card("",[plot])
 $day = "Day 15"
 plot = Trend("Guests",$day,${JSON.stringify(keys)},["Visitors"],[${JSON.stringify(values)}])`);
-  const chart = () => root.findByType('LineChart').props;
-  expect(chart().points).toHaveLength(30);
-  await press('chat.interactive.zoom');
-  expect(chart().points).toHaveLength(7);
-  expect(chart().points[chart().selectedIndex].key).toBe('Day 15');
-  act(() => root.findByType('PageControls').props.onNext());
-  act(() => chart().onSelectIndex(0));
-  expect(chart().points[0].key).toBe('Day 19');
-  await press('chat.interactive.fullRange');
-  expect(chart().selectedIndex).toBe(18);
-  expect(chart().points).toHaveLength(30);
+  expect(root.findByType('LineChart').props.points).toHaveLength(30);
+  expect(root.findAllByType('PageControls')).toHaveLength(0);
   expect(send).not.toHaveBeenCalled();
 });
 

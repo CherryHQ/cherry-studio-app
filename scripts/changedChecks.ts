@@ -45,6 +45,7 @@ export type ChangedChecksPlan = {
   specialized: {
     actionlint: boolean;
     organization: boolean;
+    registries: boolean;
     migrations: boolean;
     i18n: boolean;
     uiBoundaries: boolean;
@@ -303,6 +304,55 @@ const APP_CONTRACT_RULES: readonly NonImportMappingRule[] = [
       /^src\/backend\/ai\/agent\/runtime\/(?:runtimeSchemas|types|toolResults)\.ts$/.test(file),
     tests: ['src/backend/ai/agent/runtime/__tests__/runtimeContracts.test.ts'],
   },
+  {
+    description: 'BackgroundPressView native gesture mode contract',
+    matches: (file) =>
+      file === 'packages/ui/ios/background-press-view.swift' ||
+      file ===
+        'packages/ui/android/src/main/java/com/margelo/nitro/cherrystudio/ui/background-press-view.kt',
+    tests: ['packages/ui/src/components/background-press/__tests__/background-press.test.tsx'],
+  },
+  {
+    description: 'Composer layout and keyboard motion contract',
+    matches: (file) =>
+      [
+        'packages/ui/src/components/composer/components/composer-dock.tsx',
+        'packages/ui/src/components/composer/components/composer-editor.tsx',
+        'packages/ui/src/components/composer/components/composer-expansion.tsx',
+      ].includes(file),
+    tests: [
+      'packages/ui/src/components/composer/__tests__/composer-dock.test.tsx',
+      'packages/ui/src/components/composer/__tests__/composer-editor.test.tsx',
+      'packages/ui/src/components/composer/__tests__/composer-expansion.test.tsx',
+    ],
+  },
+  {
+    description: 'DockedPanel GPU handle and lazy popover clip contract',
+    matches: (file) => file === 'packages/ui/src/components/docked-panel/docked-panel.tsx',
+    tests: ['packages/ui/src/components/docked-panel/__tests__/docked-panel.test.tsx'],
+  },
+  {
+    description: 'Android LiquidMaterial GPU layer cache contract',
+    matches: (file) =>
+      /^modules\/liquid-material\/android\/src\/main\/java\/expo\/modules\/liquidmaterial\/(?:LiquidBackdropHostView|LiquidEdgeBlurView|LiquidGlassSurfaceView|LiquidMaterialShaders)\.kt$/.test(
+        file,
+      ),
+    tests: [
+      'packages/ui/src/components/surface/surface-frame/__tests__/androidLiquidMaterialContract.test.ts',
+    ],
+  },
+  {
+    description: 'App tab and sidebar keep-alive contract',
+    matches: (file) =>
+      [
+        'src/frontend/appShell/navigationShell/MainTabsNavigator/MainTabsNavigator.tsx',
+        'src/frontend/appShell/sidebar/components/Sidebar.tsx',
+        'src/frontend/appShell/sidebar/components/SidebarRecents.tsx',
+        'src/frontend/appShell/sidebar/components/SidebarDesktopSource.tsx',
+        'src/frontend/appShell/sidebar/components/SidebarConversationList.tsx',
+      ].includes(file),
+    tests: ['src/frontend/appShell/sidebar/__tests__/sidebarKeepAliveContract.test.ts'],
+  },
 ];
 
 export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
@@ -417,6 +467,7 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
   ),
   patchRule(['react-native-quick-crypto'], ['scripts/__tests__/nativeDownloadCache.test.ts']),
   patchRule(['react-native-webrtc'], ['scripts/__tests__/webRtcAndroidPackage.test.ts']),
+  patchRule(['react-native-worklets'], ['scripts/__tests__/workletPublication.test.ts']),
   patchRule(
     ['react-native-enriched-markdown'],
     [
@@ -1191,6 +1242,32 @@ export function planChangedChecks(
           p === 'tsconfig.json' ||
           (p.startsWith('packages/universal/src/') && TSX_OR_TS_RE.test(p) && !isTestPath(p)),
       ),
+    registries:
+      forcedFull ||
+      paths.some(
+        (p) =>
+          p === 'scripts/checkRegistries.ts' ||
+          p.startsWith('packages/mobile-skills/') ||
+          p === 'src/frontend/i18n/locales/en-us.json' ||
+          p === 'src/shared/data/types/builtInTool.ts' ||
+          p === 'src/shared/data/types/builtInToolNames.ts' ||
+          p === 'src/shared/data/types/builtInToolTitles.ts' ||
+          p === 'src/shared/data/preference/preferenceSchema.ts' ||
+          p === 'src/shared/data/preference/preferenceNormalizers.ts' ||
+          p === 'src/shared/data/types/agentAvatar.ts' ||
+          p === 'src/shared/contracts/agent/textReferences.ts' ||
+          p === 'src/backend/ai/agent/host/builtInSkillOffers.ts' ||
+          p === 'src/backend/ai/agent/tools/builtInToolRegistry.ts' ||
+          p === 'src/backend/data/storage/storageResources.ts' ||
+          p === 'src/shared/contracts/diagnostics.ts' ||
+          p === 'src/backend/services/backup/backupResources.ts' ||
+          p === 'src/backend/services/backup/backupFormat.ts' ||
+          p === 'src/frontend/components/Message/parts/artifactRegistry.tsx' ||
+          p === 'src/frontend/components/Message/parts/tools/builtInTool/definitions.ts' ||
+          p === 'src/frontend/components/FileEntryPreview/utils/fileEntryPresentation.ts' ||
+          p.startsWith('src/frontend/appShell/navigationShell/') ||
+          p.startsWith('src/frontend/features/'),
+      ),
     migrations:
       forcedFull || paths.some((p) => isMigrationInput(p) || p === 'scripts/checkMigrations.ts'),
     i18n: needsSourceCheck(i18nScope),
@@ -1466,6 +1543,13 @@ export function buildExecutionCommands(
       label: 'Code organization check',
       command: 'node',
       args: ['scripts/checkCodeOrganization.ts'],
+    });
+  }
+  if (specialized.registries) {
+    lintCommands.push({
+      label: 'Registry integrity check',
+      command: 'node',
+      args: ['scripts/checkRegistries.ts'],
     });
   }
   if (specialized.migrations) {

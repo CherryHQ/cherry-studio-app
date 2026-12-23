@@ -144,7 +144,7 @@ function SidebarSample({
           </Surface>
         </View>
       </View>
-      <DrawerHeader headerHeight={headerHeight}>
+      <DrawerHeader headerHeight={headerHeight} overPhoto={Boolean(photo)}>
         <DrawerTitle name={labels.brand} active={false} />
         {close ? (
           <Button onPress={close} shape="pill" testID="sidebar-background-preview-done">

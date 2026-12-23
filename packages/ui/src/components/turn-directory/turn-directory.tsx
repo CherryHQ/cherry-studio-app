@@ -11,7 +11,6 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { edgePanelInsets } from '../../layout/edge-panel';
-import { useLayoutWidth } from '../../layout/use-layout-width';
 import { supportsLiquidGlass } from '../../materials/glass-capability';
 import { BackgroundPressExclusion } from '../background-press';
 import { DirectoryList } from './directory-list';
@@ -146,10 +145,8 @@ function Frame({
 }: TurnDirectoryProps) {
   const { open, close, isOpen, hasExited, motion, scrollProgress } = controller;
   const tickCount = resolveTurnDirectoryTickCount(turnCount);
-  const { onLayout, width: containerWidth } = useLayoutWidth();
   const { height, progress } = useReanimatedKeyboardAnimation();
   const { triggerRightInset, panelRightInset, top, bottom } = edgePanelInsets(
-    containerWidth,
     contentTopInset,
     contentBottomInset,
   );
@@ -170,7 +167,7 @@ function Frame({
     transform: [{ translateX: interpolate(motion.get(), [0, 1], [0, 8], Extrapolation.CLAMP) }],
   }));
   return (
-    <View className="absolute inset-0" onLayout={onLayout} pointerEvents="box-none">
+    <View className="absolute inset-0" pointerEvents="box-none">
       {isOpen ? (
         <BackgroundPressExclusion className="absolute inset-0">
           <Pressable

@@ -11,7 +11,7 @@ import {
   useMemo,
   useRef,
 } from 'react';
-import { type LayoutChangeEvent, Pressable, View } from 'react-native';
+import { type LayoutChangeEvent, Platform, Pressable, View } from 'react-native';
 import Animated, {
   Extrapolation,
   interpolate,
@@ -200,16 +200,30 @@ export function ComposerEditor({
     [publishFieldFocusRect],
   );
 
+  const isAndroid = Platform.OS === 'android';
   const morphFrameStyle = useAnimatedStyle(() => ({
     height:
-      naturalFieldHeight.get() + activeProgress.get() * (restingInputHeight + activeToolbarGap),
+      naturalFieldHeight.get() +
+      (isAndroid ? (editingTarget.get() ? 1 : 0) : activeProgress.get()) *
+        (restingInputHeight + activeToolbarGap),
   }));
-  const fieldFrameStyle = useAnimatedStyle(() => ({
-    bottom: activeProgress.get() * (restingInputHeight + activeToolbarGap),
-    // A width change rewraps the native field. Commit its target width once and clip the morph.
-    left: editingTarget.get() ? 0 : restingActionSlotWidth * (hasCompactAccessory ? 2 : 1),
-    right: editingTarget.get() ? 0 : restingActionSlotWidth * restingTrailingActionCount,
-  }));
+  const fieldFrameStyle = useAnimatedStyle(() =>
+    isPresented
+      ? {
+          bottom: restingInputHeight + activeToolbarGap,
+          height: undefined,
+          left: 0,
+          right: 0,
+        }
+      : {
+          // Pin height to the measured draft instead of animating `bottom`, avoiding per-frame
+          // Fabric Yoga commits during keyboard open/close while keeping target width snapped.
+          bottom: undefined,
+          height: naturalFieldHeight.get(),
+          left: editingTarget.get() ? 0 : restingActionSlotWidth * (hasCompactAccessory ? 2 : 1),
+          right: editingTarget.get() ? 0 : restingActionSlotWidth * restingTrailingActionCount,
+        },
+  );
   const compactAccessoryStyle = useAnimatedStyle(() => ({ opacity: 1 - activeProgress.get() }));
   const accessoryLift = expansion?.meta.accessoryLift;
   const sheetOffset = expansion?.meta.sheetOffset;
@@ -224,9 +238,15 @@ export function ComposerEditor({
   });
   const handleFieldLayout = useCallback(
     (event: LayoutChangeEvent) => {
+      const measuredHeight = event.nativeEvent.layout.height;
+      if (!Number.isFinite(measuredHeight)) return;
+      // Preserve Yoga's pixel-grid-aligned height instead of rounding up to whole dp:
+      // on non-integer-density Android displays, shifting a bottom-anchored composer by
+      // an off-grid integer dp shifts Yoga's absolute-top rounding phase and can oscillate
+      // between adjacent physical pixel heights across an integer dp boundary.
       const nextHeight = Math.max(
         restingInputHeight,
-        Math.min(COMPOSER_MAX_TEXT_HEIGHT, Math.ceil(event.nativeEvent.layout.height)),
+        Math.min(COMPOSER_MAX_TEXT_HEIGHT, measuredHeight),
       );
       const previousHeight = lastMeasuredHeight.current;
       if (previousHeight === nextHeight) return;

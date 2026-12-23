@@ -8,7 +8,10 @@ export function fileEntryDisplayName(entry: Pick<FileEntry, 'filename'>): string
 }
 
 export function fileEntryExtensionLabel(entry: Pick<FileEntry, 'filename'>): string {
-  return filenameExtension(entry.filename)?.slice(0, 5).toUpperCase() ?? '';
+  const ext = filenameExtension(entry.filename);
+  if (!ext) return '';
+  if (ext.toLowerCase() === 'miniapp') return 'MINIAPP';
+  return ext.slice(0, 5).toUpperCase();
 }
 
 export type FileEntryKind = 'audio' | 'document' | 'html' | 'image' | 'markdown' | 'text';
@@ -44,14 +47,46 @@ const inAppDocumentMediaTypes = new Set([
   'application/pdf',
   'application/rtf',
   'text/rtf',
+  'application/vnd.cherry-studio.miniapp+zip',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 ]);
 
-/** PDF, RTF and Office Open XML documents open in the app; other documents open with the system. */
-export function canPreviewDocument(entry: Pick<FileEntry, 'mediaType'>): boolean {
-  return inAppDocumentMediaTypes.has(entry.mediaType.split(';')[0]?.trim().toLowerCase() ?? '');
+export function isMiniAppFileEntry(entry: Pick<FileEntry, 'filename' | 'mediaType'>): boolean {
+  const mediaType = entry.mediaType.split(';')[0]?.trim().toLowerCase() ?? '';
+  return (
+    mediaType === 'application/vnd.cherry-studio.miniapp+zip' ||
+    entry.filename.toLowerCase().endsWith('.miniapp')
+  );
+}
+
+/** PDF, RTF, MiniApp and Office Open XML documents open in the app; other documents open with the system. */
+export function canPreviewDocument(entry: Pick<FileEntry, 'filename' | 'mediaType'>): boolean {
+  return (
+    isMiniAppFileEntry(entry) ||
+    inAppDocumentMediaTypes.has(entry.mediaType.split(';')[0]?.trim().toLowerCase() ?? '')
+  );
+}
+
+export type FileEntryPresentation = {
+  readonly kind: FileEntryKind;
+  readonly open: 'inApp' | 'system';
+  readonly viewer: 'image' | 'document' | 'text';
+  readonly inline: 'image' | 'attachment';
+};
+
+/** Unified classification, opening mode, viewer route, and inline representation for a file entry. */
+export function resolveFilePresentation(
+  entry: Pick<FileEntry, 'filename' | 'mediaType'>,
+): FileEntryPresentation {
+  const kind = fileEntryPreviewKind(entry);
+  const open =
+    kind === 'audio' || (kind === 'document' && !canPreviewDocument(entry)) ? 'system' : 'inApp';
+  const viewer =
+    kind === 'image' ? 'image' : kind === 'document' || kind === 'audio' ? 'document' : 'text';
+  const inline = kind === 'image' ? 'image' : 'attachment';
+  return { kind, open, viewer, inline };
 }
 
 /**

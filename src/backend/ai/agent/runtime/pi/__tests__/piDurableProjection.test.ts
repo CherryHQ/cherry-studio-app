@@ -189,6 +189,49 @@ describe('Pi turn projection', () => {
     });
   }
 
+  test('recovers a committed tool call from a legacy #2517 autoModelPlan during live observation', () => {
+    const stored = readPiSubmission({
+      ...metadata,
+      metadata: {
+        autoModelPlan: {
+          version: 'plan/p1/1',
+          stickiness: { mode: 'upgrade_only', reset_on_policy_revision_change: false },
+          attempts: [
+            { modelId: 'a', displayName: 'A' },
+            { modelId: 'b', displayName: 'B' },
+          ],
+        },
+        autoModelIdentityKey: 'account:u1',
+      },
+    });
+    const message = { ...call('notes', 2_000), model: 'b' };
+    const active = { active: true, stored };
+    expect(projectTerminal(message, active).resolvedAutoModel).toMatchObject({
+      modelId: 'b',
+      name: 'B',
+    });
+  });
+
+  test('recovers a committed tool call from the nested Auto execution decision during live observation', () => {
+    const stored = readPiSubmission({
+      ...metadata,
+      metadata: {
+        autoDecision: {
+          version: 'plan/p1/1',
+          stickiness: { mode: 'upgrade_only', reset_on_policy_revision_change: false },
+          modelNames: { a: 'A', b: 'B' },
+        },
+      },
+    });
+    const message = { ...call('notes', 2_000), model: 'b' };
+    const active = { active: true, stored };
+    expect(projectTerminal(message, active).resolvedAutoModel).toMatchObject({
+      modelId: 'b',
+      name: 'B',
+    });
+    expect(projectTerminal({ ...message, content: [] }, active).resolvedAutoModel).toBeUndefined();
+  });
+
   test.each<{ content: AssistantMessage['content'] }>([
     { content: [] },
     { content: [{ type: 'text', text: ' \n\t' }] },
@@ -2715,5 +2758,73 @@ describe('web policy persistence', () => {
       { ...readiness, clientFetchAvailable: 1 },
     ])
       expect(() => PiConfigurationSchema.parse({ ...configuration, webTools })).toThrow();
+  });
+});
+
+test('preserves call details and subject on a failed codemode tool result', () => {
+  const callMessage: AssistantMessage = {
+    ...call('', 2_000),
+    content: [
+      {
+        type: 'toolCall',
+        id: 'call-codemode-fail',
+        name: 'codemode',
+        arguments: { code: 'return 1;' },
+      },
+    ],
+  };
+  const failedCalls = [
+    { id: 1, name: 'write_file', subject: { path: 'notes/a.md' }, args: '{}', status: 'ok' },
+  ];
+  const entries = [
+    {
+      id: 2,
+      conversationId: 1,
+      kind: 'pi.assistant',
+      model: [callMessage],
+    } as unknown as EntryRecord,
+    {
+      id: 3,
+      conversationId: 1,
+      kind: ToolResultEntry.kind,
+      data: { diagnostics: [] },
+      model: [
+        {
+          role: 'toolResult',
+          toolCallId: 'call-codemode-fail',
+          toolName: 'codemode',
+          isError: true,
+          content: [{ type: 'text', text: 'Script timed out' }],
+          details: {
+            kind: 'cherry.tool-result',
+            ref: { source: 'builtin', capabilityId: 'run_js' },
+            providerName: 'codemode',
+            displayName: 'JavaScript',
+            output: {
+              value: { output: 'Script timed out', details: { calls: failedCalls } },
+              artifacts: [],
+            },
+          },
+        },
+      ],
+    } as unknown as EntryRecord,
+  ];
+  const projected = projectPiTurn({
+    lane: { sessionId: 'session', slot: 0 },
+    metadata,
+    active: false,
+    record: { id: 1, type: 'input', status: 'done', entry: 1, answer: 3 } as SubmissionRecord,
+    entries,
+  });
+  expect(projected.parts[0]).toMatchObject({
+    type: 'tool',
+    state: 'error',
+    output: {
+      value: {
+        status: 'error',
+        details: { calls: failedCalls },
+      },
+      artifacts: [],
+    },
   });
 });
