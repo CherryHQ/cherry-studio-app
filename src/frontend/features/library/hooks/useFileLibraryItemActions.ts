@@ -2,9 +2,10 @@ import { type MenuItem, useAlert, useToast } from '@cherrystudio/ui/components';
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useShareFiles } from '@/frontend/appShell/sharing';
+import { useFileActions } from '@/frontend/appShell/sharing';
 import { useSelectionActions, useSelectionState } from '@/frontend/components/Selection';
 import { useBackendModule, useMutation } from '@/frontend/data';
+import { useConfirmRemoval } from '@/frontend/hooks/useConfirmRemoval';
 import { ErrorCode, isDataApiError } from '@/shared/data/api/errors';
 import type { FileFolder, LibraryFile } from '@/shared/data/types/fileLibrary';
 import { isAudioMediaType } from '@/shared/utils/audioFileTypes';
@@ -17,9 +18,10 @@ export type LibrarySelection =
 export function useFileLibraryItemActions(onTranscribe: (file: LibraryFile) => void) {
   const { t } = useTranslation();
   const { toast } = useToast();
+  const { confirmRemoval } = useConfirmRemoval();
   const { alert } = useAlert();
   const files = useBackendModule('file');
-  const sharing = useShareFiles({ allowConversion: false });
+  const sharing = useFileActions({ allowConversion: false });
   const { enterEditing, selectIds } = useSelectionActions();
   const { isDeletionPending } = useSelectionState();
   const editFolder = useMutation('PATCH', '/files/folders/:id');
@@ -85,20 +87,19 @@ export function useFileLibraryItemActions(onTranscribe: (file: LibraryFile) => v
 
   const trash = useCallback(
     (selection: LibrarySelection) => {
-      alert.confirm({
+      confirmRemoval({
         title: t('library.trash.title'),
         description: t('library.trash.description'),
         confirmLabel: t('common.delete'),
-        role: 'destructive',
         onConfirm: () =>
-          void perform(() =>
+          perform(() =>
             selection.kind === 'folder'
               ? deleteFolder.trigger({ params: { id: selection.folder.id } })
               : files.moveToTrash(selection.file.entry.id),
           ),
       });
     },
-    [alert, deleteFolder, files, perform, t],
+    [confirmRemoval, deleteFolder, files, perform, t],
   );
 
   const move = useCallback(

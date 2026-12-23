@@ -61,8 +61,7 @@ jest.mock('@/frontend/appShell/layout', () => ({
   usePaneChrome: () => null,
 }));
 jest.mock('@/frontend/appShell/sharing', () => ({
-  useShareFile: () => ({ isSharing: false, share: jest.fn() }),
-  useShareFiles: () => ({ isSharing: false, share: jest.fn() }),
+  useFileActions: () => ({ isSharing: false, saveToPhotos: jest.fn(), share: jest.fn() }),
 }));
 jest.mock('@/frontend/components/FileEntryPreview', () => ({
   useResolvedFile: () => ({ data: { id: 'file-1' } }),

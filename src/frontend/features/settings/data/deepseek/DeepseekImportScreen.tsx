@@ -21,7 +21,6 @@ import {
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { CardContainer, ContentStack, Inline } from '@cherrystudio/ui/layout';
-import * as Clipboard from 'expo-clipboard';
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -34,6 +33,7 @@ import { AgentAvatar } from '@/frontend/components/Avatar';
 import { useBackendModule } from '@/frontend/data/BackendProvider';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { useBackupState } from '@/frontend/hooks/useBackupState';
+import { readClipboard } from '@/frontend/hooks/useClipboard';
 import {
   DeepseekImportError,
   type DeepseekImportErrorCode,
@@ -174,7 +174,7 @@ export function DeepseekImportScreen() {
   const handlePasteLink = useCallback(() => {
     if (busy || isBackupBusy) return;
     haptics.selection();
-    void Clipboard.getStringAsync()
+    void readClipboard()
       .then((text) => {
         const value = detectDeepseekExportUrlCandidate(text) ?? text.trim();
         if (value) {

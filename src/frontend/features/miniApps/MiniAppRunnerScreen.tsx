@@ -14,7 +14,6 @@ import {
 import { Inline, PageContainer, StateRegion, useLandscapeViewport } from '@cherrystudio/ui/layout';
 import { useProductColorScheme } from '@cherrystudio/ui/utils';
 import { useQuery as useTanStackQuery } from '@tanstack/react-query';
-import * as Clipboard from 'expo-clipboard';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -25,6 +24,7 @@ import { chatHref, createChatComposerHandoff } from '@/frontend/appShell/navigat
 import { useRootNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
 import { useApiClient, useBackendModule } from '@/frontend/data';
 import { useMarkMiniAppOpened, useMiniApp, useMiniAppBridge } from '@/frontend/hooks/miniApps';
+import { useClipboard } from '@/frontend/hooks/useClipboard';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import {
   getMiniAppBaseUrl,
@@ -44,6 +44,7 @@ export function MiniAppRunnerScreen({ docked = false }: { docked?: boolean } = {
   const colorScheme = useProductColorScheme();
   const viewport = useLandscapeViewport();
   const router = useRouter();
+  const copyToClipboard = useClipboard();
   const { toast } = useToast();
   const api = useApiClient();
   const miniApps = useBackendModule('miniApps');
@@ -297,9 +298,10 @@ export function MiniAppRunnerScreen({ docked = false }: { docked?: boolean } = {
                       const text = [bridge.runtimeError?.message, bridge.runtimeError?.stack]
                         .filter(Boolean)
                         .join('\n');
-                      void Clipboard.setStringAsync(text).then(() =>
-                        toast.show({ label: t('miniApps.runner.copied'), variant: 'success' }),
-                      );
+                      void copyToClipboard(text, {
+                        success: t('miniApps.runner.copied'),
+                        failure: t('fileViewer.copyFailed'),
+                      });
                     }}
                     size="sm"
                     variant="ghost"

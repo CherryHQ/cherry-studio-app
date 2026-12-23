@@ -1,6 +1,4 @@
-import { useToast } from '@cherrystudio/ui/components';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { setStringAsync } from 'expo-clipboard';
 import { clearInitialURL } from 'expo-linking';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
@@ -9,6 +7,7 @@ import { Keyboard, Linking } from 'react-native';
 
 import { queryKeys, useBackendModule } from '@/frontend/data';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { useClipboard } from '@/frontend/hooks/useClipboard';
 import { openAuthBrowserSession, openInAppBrowser } from '@/frontend/utils/openExternalUrl';
 import {
   ProviderAccountError,
@@ -36,7 +35,7 @@ export function useProviderAccount(
   interactive = false,
 ) {
   const { t } = useTranslation();
-  const { toast } = useToast();
+  const copyToClipboard = useClipboard();
   const accounts = useBackendModule('providers').accounts;
   const queryClient = useQueryClient();
   const [error, setError] = useState<ProviderAccountErrorReason | null>(null);
@@ -188,15 +187,10 @@ export function useProviderAccount(
     answerPrompt: (value: string) => promptAnswer.current?.(value),
     copyLoginCode: async () => {
       if (loginEvent?.type !== 'device-code') return;
-      try {
-        await setStringAsync(loginEvent.code);
-        toast.show({ label: t('settings.provider.account.deviceCodeCopied'), variant: 'success' });
-      } catch {
-        toast.show({
-          label: t('settings.provider.account.deviceCodeCopyFailed'),
-          variant: 'danger',
-        });
-      }
+      await copyToClipboard(loginEvent.code, {
+        success: t('settings.provider.account.deviceCodeCopied'),
+        failure: t('settings.provider.account.deviceCodeCopyFailed'),
+      });
     },
     openLoginBrowser: async () => {
       if (loginEvent?.type !== 'device-code' && loginEvent?.type !== 'browser') return;

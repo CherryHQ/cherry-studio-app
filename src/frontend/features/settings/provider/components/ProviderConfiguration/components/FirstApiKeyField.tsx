@@ -1,9 +1,9 @@
 import { Button, Input, Typography } from '@cherrystudio/ui/components';
 import { ContentStack, Inline } from '@cherrystudio/ui/layout';
-import * as Clipboard from 'expo-clipboard';
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { readClipboard } from '@/frontend/hooks/useClipboard';
 import type { ApiKeyEntry } from '@/shared/data/types/provider';
 
 import {
@@ -58,7 +58,7 @@ export function FirstApiKeyField({
 
   const handleFocus = useCallback(() => {
     if (trimmedKey) return;
-    void Clipboard.getStringAsync()
+    void readClipboard()
       .then((text) => {
         setClipboardCandidate(detectClipboardApiKeyCandidate(text));
       })

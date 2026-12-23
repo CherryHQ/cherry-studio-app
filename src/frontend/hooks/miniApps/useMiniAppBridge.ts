@@ -1,5 +1,4 @@
 import { useToast, useAlert } from '@cherrystudio/ui/components';
-import * as Clipboard from 'expo-clipboard';
 import { getDocumentAsync } from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import {
@@ -15,6 +14,7 @@ import type { WebView, WebViewMessageEvent } from 'react-native-webview';
 import { formatMiniAppPermissionLabel } from '@/frontend/components/MiniApp/permissionLabels';
 import { useBackendModule } from '@/frontend/data';
 import { useCameraAccess } from '@/frontend/hooks/useCameraAccess';
+import { readClipboard, useClipboard } from '@/frontend/hooks/useClipboard';
 import { usePageVisibility } from '@/frontend/hooks/usePageVisibility';
 import type { MiniAppHostCallbacks } from '@/shared/contracts/miniApp';
 import { filenameExtension } from '@/shared/data/types/file';
@@ -52,6 +52,7 @@ export function useMiniAppBridge({
   dockInset?: number;
 }) {
   const miniApps = useBackendModule('miniApps');
+  const copyToClipboard = useClipboard();
   const { toast } = useToast();
   const { alert } = useAlert();
   const cameraAccess = useCameraAccess();
@@ -286,9 +287,10 @@ export function useMiniAppBridge({
             chunk,
           });
         },
-        readClipboard: () => Clipboard.getStringAsync(),
+        readClipboard,
         writeClipboard: async (text) => {
-          await Clipboard.setStringAsync(text);
+          const result = await copyToClipboard(text);
+          if (result.status === 'failed') throw result.error;
         },
         showNotification: async ({ title, body }) => {
           toast.show({
@@ -337,7 +339,7 @@ export function useMiniAppBridge({
           });
         });
     },
-    [appId, miniApps, sendToWebView, t, toast, alert, pickMedia],
+    [appId, copyToClipboard, miniApps, sendToWebView, t, toast, alert, pickMedia],
   );
 
   const [reloadInsets, setReloadInsets] = useState(() => ({ top: topInset, dock: dockInset }));
