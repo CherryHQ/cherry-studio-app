@@ -221,17 +221,9 @@ export function resolveOriginBoundHttpsUrl(
   return rawUrl.trim();
 }
 
-const SubscriptionPageUrlSchema = z
-  .string()
-  .trim()
-  .refine((value) => parseHttpsUrl(value) !== undefined)
-  .optional()
-  .catch(undefined);
-
 export const CloudPlansSchema = z.object({
   measured_at: z.iso.datetime(),
   available_plans: z.array(PlanSchema),
-  subscription_page_url: SubscriptionPageUrlSchema,
   entitlements: z.array(
     z.object({
       id: z.string().min(1),
@@ -247,11 +239,9 @@ export const CloudPublicPlansSchema = z
   .object({
     measured_at: z.iso.datetime(),
     plans: z.array(PlanSchema),
-    subscription_page_url: SubscriptionPageUrlSchema,
   })
-  .transform(({ measured_at, plans, subscription_page_url }) => ({
+  .transform(({ measured_at, plans }) => ({
     measured_at,
-    ...(subscription_page_url ? { subscription_page_url } : {}),
     entitlements: [] as z.output<typeof CloudPlansSchema>['entitlements'],
     available_plans: plans.map(
       ({ intro_offer: _introOffer, pending_purchase_id: _pendingPurchaseId, ...plan }) => ({

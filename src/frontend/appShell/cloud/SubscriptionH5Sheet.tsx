@@ -36,6 +36,9 @@ const logger = loggerService.withContext('SubscriptionH5Sheet');
 export type SubscriptionH5SheetProps = SubscriptionSheetProps & {
   h5Url: string;
   isSignedIn: boolean;
+  justSubscribed?: boolean;
+  adoptedModelName?: string;
+  onStartChat?: () => void;
   storePriceByPlanId?: Readonly<Record<string, SubscriptionH5StorePrice>>;
   readyTimeoutMs?: number;
 };
@@ -45,6 +48,9 @@ type H5Phase = 'loading' | 'ready' | 'fallback';
 export function SubscriptionH5Sheet({
   h5Url,
   isSignedIn,
+  justSubscribed,
+  adoptedModelName,
+  onStartChat,
   storePriceByPlanId,
   readyTimeoutMs = SUBSCRIPTION_H5_READY_TIMEOUT_MS,
   ...sheetProps
@@ -112,11 +118,15 @@ export function SubscriptionH5Sheet({
         platform: Platform.OS === 'ios' ? 'ios' : 'android',
         safeArea,
         isSignedIn,
+        justSubscribed,
+        adoptedModelName,
         storePriceByPlanId,
       }),
     [
       actionProps,
+      adoptedModelName,
       isSignedIn,
+      justSubscribed,
       language,
       request,
       safeArea,
@@ -188,12 +198,33 @@ export function SubscriptionH5Sheet({
         if (controlledPlanId === undefined) setEntry({ ...entry, planId: command.planId });
         onSelectPlan?.(command.planId);
         break;
+      case 'sign_in': {
+        if (
+          isCheckoutPresented ||
+          actionsBusy ||
+          actionProps?.isBillingLoading ||
+          bridgeState.primaryActionMode !== 'sign_in' ||
+          !actionProps?.onPrimaryAction
+        ) {
+          return;
+        }
+        const requestedPlan = command.planId
+          ? availablePaidPlans.find((plan) => plan.id === command.planId)
+          : undefined;
+        if (requestedPlan) {
+          if (controlledPlanId === undefined) setEntry({ ...entry, planId: requestedPlan.id });
+          onSelectPlan?.(requestedPlan.id);
+        }
+        actionProps.onPrimaryAction(requestedPlan ?? selectedPlan);
+        break;
+      }
       case 'subscribe': {
         if (
           isCheckoutPresented ||
           actionsBusy ||
           actionProps?.isBillingLoading ||
           actionProps?.isPrimaryDisabled ||
+          bridgeState.primaryActionMode !== 'subscribe' ||
           !actionProps?.onPrimaryAction
         ) {
           return;
@@ -205,6 +236,29 @@ export function SubscriptionH5Sheet({
         actionProps.onPrimaryAction(requestedPlan ?? selectedPlan);
         break;
       }
+      case 'retry_store':
+        if (
+          isCheckoutPresented ||
+          actionsBusy ||
+          bridgeState.primaryActionMode !== 'retry_store' ||
+          !actionProps?.onPrimaryAction
+        ) {
+          return;
+        }
+        actionProps.onPrimaryAction(selectedPlan);
+        break;
+      case 'manage':
+        if (
+          isCheckoutPresented ||
+          actionsBusy ||
+          actionProps?.isPrimaryDisabled ||
+          bridgeState.primaryActionMode !== 'manage' ||
+          !actionProps?.onPrimaryAction
+        ) {
+          return;
+        }
+        actionProps.onPrimaryAction(selectedPlan);
+        break;
       case 'restore':
         if (isCheckoutPresented || actionsBusy || !actionProps?.onRestore) return;
         actionProps.onRestore();
@@ -218,6 +272,9 @@ export function SubscriptionH5Sheet({
         void openExternalUrl(getLegalLinkUrl(key, legalContext));
         break;
       }
+      case 'start_chat':
+        (onStartChat ?? onClose)();
+        break;
       case 'close':
         onClose();
         break;

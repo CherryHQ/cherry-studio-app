@@ -1,6 +1,8 @@
 import { PageContainer } from '@cherrystudio/ui/layout';
-import { useFocusEffect, useNavigation, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useCallback, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+
+import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 import type { SubscriptionH5StorePrice } from './subscriptionH5Bridge';
 import { SubscriptionH5Sheet } from './SubscriptionH5Sheet';
@@ -8,6 +10,8 @@ import { SubscriptionSheet, type SubscriptionSheetProps } from './SubscriptionSh
 import {
   closeSubscriptionSheet,
   getSubscriptionSheetState,
+  matchesSubscriptionLoginReturn,
+  SUBSCRIPTION_ROUTE_PATH,
   type SubscriptionSheetRequest,
   useSubscriptionSheetState,
 } from './subscriptionSheetStore';
@@ -15,6 +19,8 @@ import {
 type SubscriptionPage = Omit<SubscriptionSheetProps, 'onClose' | 'request'> & {
   request: SubscriptionSheetRequest;
   isSignedIn?: boolean;
+  justSubscribed?: boolean;
+  adoptedModelName?: string;
   h5Url?: string;
   storePriceByPlanId?: Readonly<Record<string, SubscriptionH5StorePrice>>;
 };
@@ -46,10 +52,15 @@ function getPage() {
 export function CloudSubscriptionRoute() {
   const router = useRouter();
   const navigation = useNavigation<SubscriptionNavigation>();
+  const params = useLocalSearchParams<{ subscriptionReturn?: string | string[] }>();
   const { request } = useSubscriptionSheetState();
   const currentPage = useSyncExternalStore(subscribe, getPage, getPage);
   const ownedRequest = useRef<SubscriptionSheetRequest | null>(null);
   const leaving = useRef(false);
+  const hasPendingLoginReturn = matchesSubscriptionLoginReturn(
+    SUBSCRIPTION_ROUTE_PATH,
+    getSingleRouteParam(params.subscriptionReturn),
+  );
 
   useLayoutEffect(() => {
     if (!leaving.current) ownedRequest.current = request;
@@ -78,19 +89,30 @@ export function CloudSubscriptionRoute() {
     else router.replace('/');
   }, [closeRequest, navigation, router]);
 
+  const startChat = useCallback(() => {
+    if (leaving.current || !navigation.isFocused()) return;
+    leaving.current = true;
+    closeRequest();
+    if (typeof router.dismissTo === 'function') router.dismissTo('/');
+    else router.replace('/');
+  }, [closeRequest, navigation, router]);
+
   useFocusEffect(
     useCallback(() => {
-      if (!request) goBack();
-    }, [goBack, request]),
+      if (!request && !hasPendingLoginReturn) goBack();
+    }, [goBack, hasPendingLoginReturn, request]),
   );
 
   return request && currentPage?.request === request ? (
     currentPage.h5Url ? (
       <SubscriptionH5Sheet
         {...currentPage}
+        adoptedModelName={currentPage.adoptedModelName}
         h5Url={currentPage.h5Url}
         isSignedIn={Boolean(currentPage.isSignedIn)}
+        justSubscribed={Boolean(currentPage.justSubscribed)}
         onClose={goBack}
+        onStartChat={startChat}
       />
     ) : (
       <SubscriptionSheet {...currentPage} onClose={goBack} />

@@ -3693,67 +3693,149 @@ describe('auto model policy', () => {
   });
 });
 
-test('keeps only same-origin subscription_page_url for guest and signed-in plans', async () => {
+test('preserves guest apiOrigin when catalog fails so H5 URL can still resolve', async () => {
   mockClientSignatureHeaders.mockResolvedValue({
     'X-Client-ID': 'cherry-studio',
     'X-Timestamp': '123',
     'X-Signature': 'signed',
   });
-  let publicPageUrl = `${service.apiOrigin}/app/subscription`;
   mockPublicRequest.mockImplementation(async (options: { path: string }) => {
     if (options.path === '/api/v1/public/plans') {
       return {
         data: {
           measured_at: '2026-12-21T00:00:00Z',
-          subscription_page_url: publicPageUrl,
           plans: [],
         },
       };
     }
-    return { data: { data: [] } };
+    throw new HttpError('rate limited', { kind: 'http', status: 429 });
   });
 
   const guestSetup = await setup(null);
   try {
-    await guestSetup.runtime.refresh();
+    await expect(guestSetup.runtime.refresh()).rejects.toThrow();
+    expect(guestSetup.runtime.getState().guestCatalog).toBe('error');
     expect(guestSetup.runtime.getState().apiOrigin).toBe(service.apiOrigin);
-    expect(guestSetup.runtime.getState().plans?.subscription_page_url).toBe(
-      `${service.apiOrigin}/app/subscription`,
-    );
-
-    publicPageUrl = 'https://other.example/app/subscription';
-    await guestSetup.runtime.refresh('manual');
-    expect(guestSetup.runtime.getState().plans?.subscription_page_url).toBeUndefined();
+    expect(guestSetup.runtime.getState().plans).toMatchObject({
+      measured_at: '2026-12-21T00:00:00Z',
+      available_plans: [],
+    });
   } finally {
     await guestSetup.runtime._doStop();
   }
+});
 
-  let accountPageUrl = `${service.apiOrigin}/app/subscription`;
+test('re-enables provider and includes free auto model when activating a paid plan', async () => {
+  let paid = false;
+  const paidModel = { ...cloudSnapshot().models[0]!, is_default: true };
   mockGet.mockImplementation(async (account: string, path: string) => {
-    if (path === '/api/v1/account/plans') {
+    if (path === '/v1/auto-model/policy') {
       return {
-        measured_at: '2026-12-21T00:00:00Z',
-        subscription_page_url: accountPageUrl,
-        available_plans: [],
-        entitlements: [],
+        schema_version: 1,
+        enabled: true,
+        scope: 'global',
+        revision: 1,
+        generated_at: '2026-12-15T12:00:00Z',
+        refresh_interval_seconds: 300,
+        router_mode: 'policy',
+        auto_model: {
+          id: 'auto',
+          display_name: 'Auto',
+          is_default: !paid,
+          is_free: !paid,
+          capabilities: [],
+          available_features: ['agent', 'chat'],
+          context_window: 128000,
+          max_output_tokens: 8192,
+        },
+        default_profile: 'agent',
+        profiles: {
+          agent: {
+            candidates: [
+              {
+                model_id: 'deepseek-free',
+                display_name: 'DeepSeek Free',
+                endpoint_type: 'anthropic-messages',
+                health: 'healthy',
+                is_free: true,
+                capabilities: [],
+                context_window: 128000,
+                max_output_tokens: 8192,
+              },
+            ],
+            fallback_model_ids: [],
+          },
+        },
       };
+    }
+    if (path === '/v1/models?limit=1000&catalog=full') {
+      return { data: [paidModel] };
+    }
+    if (path === '/api/v1/account') {
+      const state = cloudSnapshot(account).account!;
+      return { ...state, entitlements: paid ? state.entitlements : [] };
     }
     return reply(account, path);
   });
 
-  const signedInSetup = await setup(service);
+  const { runtime } = await setup(service);
   try {
-    await signedInSetup.runtime.refresh();
+    await runtime.refresh();
     await jest.advanceTimersByTimeAsync(0);
-    expect(signedInSetup.runtime.getState().plans?.subscription_page_url).toBe(
-      `${service.apiOrigin}/app/subscription`,
-    );
+    expect(mockProject).toHaveBeenCalled();
 
-    accountPageUrl = 'https://other.example/app/subscription';
-    await signedInSetup.runtime.refresh('manual');
+    mockProject.mockClear();
+    mockAdoptDefaultModel.mockClear();
+    paid = true;
+    await runtime.refresh('manual');
     await jest.advanceTimersByTimeAsync(0);
-    expect(signedInSetup.runtime.getState().plans?.subscription_page_url).toBeUndefined();
+
+    expect(mockProject).toHaveBeenCalledWith(
+      expect.anything(),
+      service.apiOrigin,
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      true,
+    );
+    expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+    expect(mockAdoptDefaultModel.mock.calls[0]?.[3]).toContain('cherryai-subscription::auto');
   } finally {
-    await signedInSetup.runtime._doStop();
+    await runtime._doStop();
+  }
+});
+
+test('passes free model ids when signing directly into a subscribed account', async () => {
+  const paidModel = { ...cloudSnapshot().models[0]!, is_default: true };
+  const freeModel: CloudModel = {
+    ...cloudSnapshot().models[0]!,
+    id: 'deepseek-free',
+    display_name: 'DeepSeek Free',
+    is_free: true,
+    is_default: false,
+    requires_plan: false,
+    requires_login: false,
+  };
+  mockGet.mockImplementation(async (account: string, path: string) => {
+    if (path === '/v1/models?limit=1000&catalog=full') return { data: [freeModel, paidModel] };
+    return reply(account, path);
+  });
+
+  const { runtime } = await setup({ ...service, justSignedIn: true });
+  const switched = jest.fn();
+  const unsubscribe = runtime.subscribeDefaultModelSwitch(switched);
+  try {
+    await runtime.refresh();
+    await jest.advanceTimersByTimeAsync(0);
+
+    expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+    expect(mockAdoptDefaultModel.mock.calls[0]?.[1]).toBe(paidModel.id);
+    expect(mockAdoptDefaultModel.mock.calls[0]?.[3]).toEqual(
+      new Set(['cherryai-subscription::deepseek-free']),
+    );
+    expect(switched).not.toHaveBeenCalled();
+  } finally {
+    unsubscribe();
+    await runtime._doStop();
   }
 });

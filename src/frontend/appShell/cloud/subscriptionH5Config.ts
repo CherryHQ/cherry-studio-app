@@ -58,29 +58,24 @@ export function isAllowedSubscriptionH5Url(
 }
 
 /**
- * Resolves the active H5 subscription page URL for unsubscribed sheets.
- * Prefers an explicit same-origin server URL and otherwise derives `${trustedOrigin}/app/subscription`.
- * Active subscriptions always stay on the native management surface.
+ * Resolves the active H5 subscription page URL from `${trustedOrigin}/app/subscription`
+ * (or a dev override URL). Subscribed users stay on native management unless the caller
+ * is keeping an active H5 purchase session mounted to show its completion state.
  */
 export function resolveSubscriptionH5Url({
-  serverUrl,
   isSubscribed,
+  allowSubscribedH5 = false,
   trustedOrigin,
   devOverrideUrl,
 }: {
-  serverUrl?: string;
   isSubscribed: boolean;
+  allowSubscribedH5?: boolean;
   trustedOrigin?: string;
   devOverrideUrl?: string;
 }): string | undefined {
-  if (isSubscribed) return undefined;
+  if (isSubscribed && !allowSubscribedH5) return undefined;
   if (devOverrideUrl && isAllowedSubscriptionH5Url(devOverrideUrl, { allowDevHosts: true })) {
     return devOverrideUrl.trim();
-  }
-  if (serverUrl !== undefined && serverUrl.trim().length > 0) {
-    return isAllowedSubscriptionH5Url(serverUrl, { trustedOrigin, allowDevHosts: false })
-      ? serverUrl.trim()
-      : undefined;
   }
   return buildDefaultSubscriptionH5Url(trustedOrigin);
 }

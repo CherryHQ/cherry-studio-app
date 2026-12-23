@@ -59,10 +59,9 @@ describe('subscriptionH5Config', () => {
     );
   });
 
-  test('always returns undefined for subscribed users and prefers valid dev override', () => {
+  test('keeps subscribed users on native unless allowSubscribedH5 is enabled, and prefers dev override', () => {
     expect(
       resolveSubscriptionH5Url({
-        serverUrl: 'https://cloud.example/app/subscription',
         trustedOrigin: 'https://cloud.example',
         devOverrideUrl: 'http://127.0.0.1:5173/',
         isSubscribed: true,
@@ -71,31 +70,20 @@ describe('subscriptionH5Config', () => {
 
     expect(
       resolveSubscriptionH5Url({
-        serverUrl: 'https://cloud.example/app/subscription',
+        trustedOrigin: 'https://cloud.example',
+        isSubscribed: true,
+        allowSubscribedH5: true,
+      }),
+    ).toBe('https://cloud.example/app/subscription');
+
+    expect(
+      resolveSubscriptionH5Url({
         trustedOrigin: 'https://cloud.example',
         devOverrideUrl: 'http://127.0.0.1:5173/',
         isSubscribed: false,
       }),
     ).toBe('http://127.0.0.1:5173/');
 
-    expect(
-      resolveSubscriptionH5Url({
-        serverUrl: 'https://cloud.example/app/subscription?v=2',
-        trustedOrigin: 'https://cloud.example',
-        isSubscribed: false,
-      }),
-    ).toBe('https://cloud.example/app/subscription?v=2');
-
-    expect(
-      resolveSubscriptionH5Url({
-        serverUrl: 'https://untrusted.example/sub',
-        trustedOrigin: 'https://cloud.example',
-        isSubscribed: false,
-      }),
-    ).toBeUndefined();
-  });
-
-  test('derives default subscription H5 URL from valid HTTPS trustedOrigin when serverUrl is omitted', () => {
     expect(DEFAULT_SUBSCRIPTION_H5_PATH).toBe('/app/subscription');
     expect(buildDefaultSubscriptionH5Url('https://cloud.example')).toBe(
       'https://cloud.example/app/subscription',
@@ -113,29 +101,6 @@ describe('subscriptionH5Config', () => {
         isSubscribed: false,
       }),
     ).toBe('https://cloud.example/app/subscription');
-
-    expect(
-      resolveSubscriptionH5Url({
-        serverUrl: '   ',
-        trustedOrigin: 'https://cloud.example/',
-        isSubscribed: false,
-      }),
-    ).toBe('https://cloud.example/app/subscription');
-
-    expect(
-      resolveSubscriptionH5Url({
-        trustedOrigin: 'https://cloud.example',
-        isSubscribed: true,
-      }),
-    ).toBeUndefined();
-
-    expect(
-      resolveSubscriptionH5Url({
-        trustedOrigin: 'https://cloud.example',
-        devOverrideUrl: 'http://127.0.0.1:5173/',
-        isSubscribed: false,
-      }),
-    ).toBe('http://127.0.0.1:5173/');
 
     expect(
       resolveSubscriptionH5Url({
@@ -162,6 +127,13 @@ describe('subscriptionH5Bridge', () => {
       type: 'select_plan',
       planId: 'plus',
     });
+    expect(parseSubscriptionH5Command('{"type":"sign_in","planId":"pro"}')).toEqual({
+      type: 'sign_in',
+      planId: 'pro',
+    });
+    expect(parseSubscriptionH5Command('{"type":"retry_store"}')).toEqual({ type: 'retry_store' });
+    expect(parseSubscriptionH5Command('{"type":"manage"}')).toEqual({ type: 'manage' });
+    expect(parseSubscriptionH5Command('{"type":"start_chat"}')).toEqual({ type: 'start_chat' });
     expect(
       parseSubscriptionH5Command('{"type":"subscribe","planId":"plus","agreed":true}'),
     ).toEqual({
@@ -185,25 +157,41 @@ describe('subscriptionH5Bridge', () => {
   test('resolves primary action mode across sign-in, retry, manage, disabled, and subscribe', () => {
     expect(
       resolveSubscriptionH5PrimaryActionMode({
+        isSignedIn: false,
+        isSubscribed: false,
+        actionProps: { onPrimaryAction: jest.fn() },
+      }),
+    ).toBe('sign_in');
+    expect(
+      resolveSubscriptionH5PrimaryActionMode({
+        isSignedIn: true,
         isSubscribed: false,
         actionProps: { requiresSignIn: true },
       }),
     ).toBe('sign_in');
     expect(
       resolveSubscriptionH5PrimaryActionMode({
+        isSignedIn: true,
         isSubscribed: false,
         actionProps: { canRetryStoreProducts: true },
       }),
     ).toBe('retry_store');
-    expect(resolveSubscriptionH5PrimaryActionMode({ isSubscribed: true })).toBe('manage');
     expect(
       resolveSubscriptionH5PrimaryActionMode({
+        isSignedIn: true,
+        isSubscribed: true,
+      }),
+    ).toBe('manage');
+    expect(
+      resolveSubscriptionH5PrimaryActionMode({
+        isSignedIn: true,
         isSubscribed: false,
         actionProps: { isPrimaryDisabled: true, onPrimaryAction: jest.fn() },
       }),
     ).toBe('disabled');
     expect(
       resolveSubscriptionH5PrimaryActionMode({
+        isSignedIn: true,
         isSubscribed: false,
         actionProps: { onPrimaryAction: jest.fn() },
       }),
@@ -241,7 +229,7 @@ describe('subscriptionH5Bridge', () => {
     const state = buildSubscriptionH5State({
       summary,
       selectedPlan: plusPlan,
-      request: { source: 'usage', modelName: 'Model <X>', agreed: true },
+      request: { source: 'usage', modelName: 'Model <X>' },
       actionProps: {
         region: 'global',
         storeChannel: 'app_store',
@@ -257,6 +245,8 @@ describe('subscriptionH5Bridge', () => {
       platform: 'ios',
       safeArea: { top: 59, right: 0, bottom: 34, left: 0 },
       isSignedIn: true,
+      justSubscribed: true,
+      adoptedModelName: 'Auto',
       storePriceByPlanId: {
         pro: { priceLabel: '$19.99/mo', description: 'Pro description' },
       },
@@ -268,7 +258,8 @@ describe('subscriptionH5Bridge', () => {
       platform: 'ios',
       region: 'global',
       isSignedIn: true,
-      initialAgreed: true,
+      justSubscribed: true,
+      adoptedModelName: 'Auto',
       requiresAgreement: true,
       supportsRestore: true,
       supportsWebCheckout: false,
@@ -339,10 +330,49 @@ describe('subscriptionH5Bridge', () => {
     });
 
     expect(state.primaryActionMode).toBe('subscribe');
+    expect(state.requiresAgreement).toBe(false);
     expect(state.canResumePendingOrder).toBe(true);
     expect(state.plans.map((p) => ({ id: p.id, canPurchase: p.canPurchase }))).toEqual([
       { id: 'plus', canPurchase: true },
       { id: 'pro', canPurchase: false },
     ]);
+  });
+
+  test('emits sign_in mode without agreement requirement when signed out', () => {
+    const plusPlan = {
+      id: 'plus',
+      display_name: 'Cherry Plus',
+      is_free: false,
+    };
+    const summary: CloudSubscriptionSummary = {
+      isEligible: true,
+      isSubscribed: false,
+      availablePaidPlans: [plusPlan],
+      featuredAvailablePlan: plusPlan,
+      activeQuotaWindows: [],
+      includedModels: [],
+      planAllowanceGroups: [],
+      freeModels: [],
+    };
+    const state = buildSubscriptionH5State({
+      summary,
+      selectedPlan: plusPlan,
+      request: { source: 'settings' },
+      actionProps: {
+        onPrimaryAction: jest.fn(),
+      },
+      language: 'zh-CN',
+      t: i18n.t,
+      theme: 'light',
+      platform: 'ios',
+      safeArea: { top: 0, right: 0, bottom: 0, left: 0 },
+      isSignedIn: false,
+    });
+
+    expect(state.primaryActionMode).toBe('sign_in');
+    expect(state.requiresAgreement).toBe(false);
+    expect(state.justSubscribed).toBe(false);
+    expect(state).not.toHaveProperty('requiresSignIn');
+    expect(state).not.toHaveProperty('initialAgreed');
   });
 });

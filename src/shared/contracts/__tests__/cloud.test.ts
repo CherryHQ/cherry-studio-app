@@ -204,38 +204,21 @@ describe('active cloud subscriptions', () => {
     expect(parsed.available_plans[0]).not.toHaveProperty('pending_purchase_id');
   });
 
-  test('parses valid https subscription_page_url and drops malformed or credentialed values', () => {
+  test('ignores server subscription_page_url in account and public plan payloads', () => {
     const valid = CloudPlansSchema.parse({
       measured_at: '2026-12-21T00:00:00Z',
       available_plans: [],
       entitlements: [],
       subscription_page_url: 'https://cloud.example/app/subscription',
     });
-    expect(valid.subscription_page_url).toBe('https://cloud.example/app/subscription');
+    expect(valid).not.toHaveProperty('subscription_page_url');
 
     const validPublic = CloudPublicPlansSchema.parse({
       measured_at: '2026-12-21T00:00:00Z',
       plans: [],
       subscription_page_url: 'https://cloud.example/app/subscription',
     });
-    expect(validPublic.subscription_page_url).toBe('https://cloud.example/app/subscription');
-
-    expect(
-      CloudPlansSchema.parse({
-        measured_at: '2026-12-21T00:00:00Z',
-        available_plans: [],
-        entitlements: [],
-        subscription_page_url: 'http://insecure.example/sub',
-      }).subscription_page_url,
-    ).toBeUndefined();
-    expect(
-      CloudPlansSchema.parse({
-        measured_at: '2026-12-21T00:00:00Z',
-        available_plans: [],
-        entitlements: [],
-        subscription_page_url: 'https://user:pass@cloud.example/app/subscription',
-      }).subscription_page_url,
-    ).toBeUndefined();
+    expect(validPublic).not.toHaveProperty('subscription_page_url');
   });
 
   test('resolveOriginBoundHttpsUrl allows only same-origin HTTPS URLs without credentials', () => {
