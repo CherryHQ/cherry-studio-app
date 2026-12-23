@@ -151,6 +151,7 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
     getState: () => application.get('CloudRuntime').getState(),
     refreshAutoPolicy: (mode) => application.get('CloudRuntime').refreshAutoPolicy(mode),
     getAutoIdentityKey: () => application.get('CloudRuntime').getAutoIdentityKey(),
+    getAutoModelEpoch: () => application.get('CloudRuntime').getAutoModelEpoch(),
   };
   readonly runtimeTools;
   readonly skills;

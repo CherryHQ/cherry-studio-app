@@ -7,6 +7,7 @@ import type {
   AgentUserQuestions,
 } from '@/shared/contracts/agent';
 import { MAX_PARALLEL_ANSWERS } from '@/shared/contracts/agent/inputs';
+import type { CloudAutoModelStickyChoice } from '@/shared/contracts/cloud';
 import { summarizeDiagnosticZodIssues } from '@/shared/utils/diagnosticSchemaIssue';
 
 import type { TraceSpan } from '../../observability';
@@ -196,6 +197,8 @@ export type RuntimeSubagentCall = {
 
 /** Callbacks are reconstructed for the current process; never serialized with a conversation. */
 export type RuntimeExecutionPorts = {
+  /** A queued turn can start after its predecessor has changed the session choice. */
+  getSessionAutoModelChoice?(sessionId: string): Promise<CloudAutoModelStickyChoice | null>;
   subagent?(
     identity: RuntimeExecutionIdentity,
     call: RuntimeSubagentCall,

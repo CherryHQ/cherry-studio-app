@@ -1,6 +1,10 @@
-import * as z from 'zod';
-
-import { CloudAccessError, type CloudAutoModelFallbackError } from '@/shared/contracts/cloud';
+import {
+  CloudAccessError,
+  CloudGatewayCodeSchema,
+  readCloudGatewayCode,
+  type CloudAutoModelFallbackError,
+} from '@/shared/contracts/cloud';
+import { safeParseJson } from '@/shared/utils/safeParseJson';
 
 export type AutoFallbackErrorClassification = Readonly<{
   category: CloudAutoModelFallbackError | null;
@@ -16,52 +20,6 @@ const NO_FALLBACK: AutoFallbackErrorClassification = {
 };
 
 const TERMINAL_HTTP_STATUSES = new Set([400, 401, 403, 409, 426]);
-const TERMINAL_CHERRY_CODES = new Set([
-  'AUTH_REQUIRED',
-  'SESSION_EXPIRED',
-  'REAUTH_REQUIRED',
-  'ACCOUNT_DISABLED',
-  'REQUEST_REPLAYED',
-  'IDEMPOTENCY_CONFLICT',
-  'IDEMPOTENCY_IN_PROGRESS',
-  'IDEMPOTENCY_RESULT_UNKNOWN',
-  'AMD_ACTIVATION_REQUIRED',
-  'AMD_CREDENTIAL_INVALID',
-  'AMD_ACCESS_DENIED',
-  'ENTITLEMENT_INACTIVE',
-  'CLIENT_UPGRADE_REQUIRED',
-  'INVALID_REQUEST',
-]);
-
-const gatewayCodeSchema = z.enum([
-  'ACCOUNT_DISABLED',
-  'ENTITLEMENT_INACTIVE',
-  'CONCURRENCY_LIMITED',
-  'QUOTA_EXHAUSTED',
-  'UPSTREAM_UNAVAILABLE',
-  'CLOUD_SERVICE_UNAVAILABLE',
-  'AUTH_REQUIRED',
-  'SESSION_EXPIRED',
-  'REAUTH_REQUIRED',
-  'REQUEST_REPLAYED',
-  'AMD_ACTIVATION_REQUIRED',
-  'AMD_CREDENTIAL_INVALID',
-  'AMD_ACCESS_DENIED',
-  'MODEL_UNAVAILABLE',
-  'RATE_LIMITED',
-]);
-
-const gatewayErrorSchema = z.object({
-  code: gatewayCodeSchema.optional().catch(undefined),
-  error: z.object({ code: gatewayCodeSchema.optional() }).optional().catch(undefined),
-});
-
-function readCloudGatewayCode(body: unknown) {
-  const data = gatewayErrorSchema.safeParse(body);
-  if (!data.success) return undefined;
-  return data.data.error?.code ?? data.data.code;
-}
-
 type ExtractedErrorFacts = {
   aborted: boolean;
   code?: string;
@@ -130,19 +88,15 @@ function extractFacts(input: unknown): ExtractedErrorFacts {
   }
 
   if (facts.body !== undefined) {
-    const parsedBody =
+    const body =
       typeof facts.body === 'string'
-        ? (() => {
-            try {
-              return JSON.parse(facts.body) as unknown;
-            } catch {
-              return undefined;
-            }
-          })()
-        : facts.body;
-    const gatewayCode = readCloudGatewayCode(parsedBody);
-    // Explicit Cherry Gateway codes inside response bodies take precedence over wrapper codes like runtime_error.
-    if (gatewayCode) facts.code = gatewayCode;
+        ? safeParseJson(facts.body)
+        : ({ ok: true, value: facts.body } as const);
+    const gatewayCode = body.ok ? readCloudGatewayCode(body.value) : undefined;
+    if (gatewayCode && facts.name !== 'CloudGatewayRequestError') {
+      facts.code = gatewayCode;
+      facts.name = 'CloudGatewayRequestError';
+    }
   }
 
   return facts;
@@ -164,10 +118,6 @@ export function classifyAutoFallbackError(
   if (status !== undefined && TERMINAL_HTTP_STATUSES.has(status)) {
     return NO_FALLBACK;
   }
-  if (normalizedCode && TERMINAL_CHERRY_CODES.has(normalizedCode)) {
-    return NO_FALLBACK;
-  }
-
   if (normalizedCode) {
     switch (normalizedCode) {
       case 'UPSTREAM_UNAVAILABLE':
@@ -214,6 +164,11 @@ export function classifyAutoFallbackError(
           shouldRefreshPolicy: true,
         };
       default:
+        if (
+          facts.name === 'CloudGatewayRequestError' ||
+          CloudGatewayCodeSchema.safeParse(normalizedCode).success
+        )
+          return NO_FALLBACK;
         break;
     }
   }

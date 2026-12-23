@@ -64,11 +64,8 @@ export function createTranslationModule({
           signal?.throwIfAborted();
         }
         const cloudState = cloud.getState();
-        cloudModelUnavailable = isCloudModelDefinitelyUnavailable(
-          cloudState,
-          model.modelId,
-          'general',
-        );
+        const use = model.modelId === CLOUD_AUTO_MODEL_ID ? 'translate' : 'general';
+        cloudModelUnavailable = isCloudModelDefinitelyUnavailable(cloudState, model.modelId, use);
         if (cloudModelUnavailable && cloudState.phase === 'ready' && !cloudState.accountIssue) {
           signal?.throwIfAborted();
           try {
@@ -81,7 +78,7 @@ export function createTranslationModule({
           cloudModelUnavailable = isCloudModelDefinitelyUnavailable(
             cloud.getState(),
             model.modelId,
-            'general',
+            use,
           );
         }
       }

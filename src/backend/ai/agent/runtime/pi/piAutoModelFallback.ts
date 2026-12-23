@@ -2,7 +2,7 @@ import type { Api, AssistantMessageEvent, Model, SimpleStreamOptions } from '@ea
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream';
 
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
-import { CloudAccessError, type CloudAccount } from '@/shared/contracts/cloud';
+import type { CloudAccount } from '@/shared/contracts/cloud';
 import { classifyAutoFallbackError } from '@/shared/contracts/cloudAutoErrorClassifier';
 import {
   type AutoModelAttempt,
@@ -11,7 +11,6 @@ import {
 } from '@/shared/contracts/cloudAutoRouter';
 
 import type { RuntimeUsageReport } from '../types';
-import { protectPiDurableStream } from './piDurableStream';
 import type { PiModelResolution } from './piModelTypes';
 import {
   emptyAssistantMessage,
@@ -20,6 +19,7 @@ import {
   measuredStream,
   type PiStreamErrorEvent,
   providerErrorEvent,
+  terminalAutoError,
 } from './piStreamEvents';
 
 export type AutoFallbackCallbacks = {
@@ -40,13 +40,15 @@ export type AutoModelAttemptStarter = (
   onNativeWebActivity: () => void,
 ) => Promise<{
   resolution: PiModelResolution;
+  startedAt?: number;
   stream: AsyncIterable<AssistantMessageEvent>;
 }>;
 
-const ACCOUNT_TERMINAL_CLOUD_ACCESS_REASONS = new Set([
-  'signed_out',
-  'reauth_required',
-  'account_disabled',
+const CANDIDATE_ACCESS_ERRORS = new Set([
+  'cloud_unavailable',
+  'cloud_not_entitled',
+  'cloud_subscription_required',
+  'cloud_activation_required',
 ]);
 
 export function createAutoModelFallbackStream({
@@ -77,7 +79,7 @@ export function createAutoModelFallbackStream({
     }
     for (const pending of buffered) output.push(pending);
     buffered.length = 0;
-    output.push(event);
+    output.push(event.type === 'error' ? terminalAutoError(event) : event);
   };
 
   void (async () => {
@@ -103,10 +105,7 @@ export function createAutoModelFallbackStream({
         const linked = linkAbortSignals(
           signal ? [signal, attemptController.signal] : [attemptController.signal],
         );
-        const attemptStartedAt = Date.now();
         let failure: PiStreamErrorEvent | undefined;
-        let candidateAccessSkipped = false;
-        let shouldRefreshForAccess = false;
         let resolved: PiModelResolution | undefined;
         let capturedUsage:
           | { usage: RuntimeUsageReport['usage']; metrics: RuntimeUsageReport['metrics'] }
@@ -121,16 +120,13 @@ export function createAutoModelFallbackStream({
         try {
           const startedAttempt = await startAttempt(attempt, linked.signal, lockAttempt);
           resolved = startedAttempt.resolution;
+          // A native web event can commit the attempt before the starter returns its resolution.
+          if (committed) callbacks?.onLocked?.(attempt, resolved);
           linked.signal.throwIfAborted();
           partial = emptyAssistantMessage(resolved.model);
           const events = measuredStream(
-            protectPiDurableStream(
-              startedAttempt.stream,
-              resolved.model,
-              resolved.redactionValues,
-              linked.signal,
-            ),
-            attemptStartedAt,
+            startedAttempt.stream,
+            startedAttempt.startedAt ?? Date.now(),
             async (usage, metrics) => {
               capturedUsage = { usage, metrics };
             },
@@ -192,15 +188,6 @@ export function createAutoModelFallbackStream({
             );
           }
         } catch (error) {
-          if (
-            !committed &&
-            !signal?.aborted &&
-            error instanceof CloudAccessError &&
-            !ACCOUNT_TERMINAL_CLOUD_ACCESS_REASONS.has(error.reason)
-          ) {
-            candidateAccessSkipped = true;
-            shouldRefreshForAccess = error.reason === 'unavailable';
-          }
           failure = providerErrorEvent(partial, error, signal?.aborted);
           if (committed) {
             emit(failure);
@@ -224,8 +211,14 @@ export function createAutoModelFallbackStream({
               !triedModelIds.has(candidate.modelId) && !skippedModelIds.has(candidate.modelId),
           );
 
-        if (candidateAccessSkipped) {
-          if (shouldRefreshForAccess) callbacks?.onModelUnavailable?.();
+        const access = failure.error.diagnostics?.findLast(
+          (entry) => entry.type === 'provider_response_failure',
+        )?.error;
+        if (
+          access?.name === 'CloudAccessError' &&
+          CANDIDATE_ACCESS_ERRORS.has(String(access.code))
+        ) {
+          if (access.code === 'cloud_unavailable') callbacks?.onModelUnavailable?.();
           if (hasRemainingAttempt) {
             buffered.length = 0;
             continue;

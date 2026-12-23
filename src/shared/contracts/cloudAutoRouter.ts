@@ -28,6 +28,17 @@ export type AutoModelTurnRequirements = Readonly<{
   reasoningPreference: AutoModelReasoningPreference;
 }>;
 
+export type AutoModelSubmission = {
+  autoModelPlan: AutoModelTurnPlan;
+  autoModelIdentityKey: string;
+  autoModelEpoch: number;
+  autoModelStickyChoice: CloudAutoModelStickyChoice | null;
+  autoModelRequirements: Pick<
+    AutoModelTurnRequirements,
+    'sendsFiles' | 'maxOutputTokens' | 'reasoningPreference'
+  >;
+};
+
 export type AutoModelStickyChoice = CloudAutoModelStickyChoice;
 
 export type AutoModelAttemptSource = 'sticky' | 'strict' | 'relaxed' | 'fallback';
@@ -72,7 +83,7 @@ export function profileForAutoAction(actionKind: AutoModelActionKind): CloudAuto
 }
 
 export function cloudModelUseForAutoAction(actionKind: AutoModelActionKind): CloudModelUse {
-  return actionKind === 'translation' ? 'general' : 'agent';
+  return actionKind === 'translation' ? 'translate' : 'agent';
 }
 
 export function estimateAutoTextTokens(text: string): number {
@@ -161,10 +172,7 @@ export function buildAutoModelTurnPlan({
 
   const hardMatch = (candidate: CloudAutoModelCandidate): boolean => {
     if (!supportsLocalAutoEndpoint(candidate.endpoint_type)) return false;
-    if (
-      catalogById.has(candidate.model_id) &&
-      cloudModelUnavailable(cloudState, candidate.model_id, cloudUse, now) !== undefined
-    ) {
+    if (cloudModelUnavailable(cloudState, candidate.model_id, cloudUse, now) !== undefined) {
       return false;
     }
     if (requestedOutputTokens !== undefined) {
@@ -202,7 +210,6 @@ export function buildAutoModelTurnPlan({
   const resolveFallback = (modelId: string): CloudAutoModelCandidate | undefined => {
     const model = catalogById.get(modelId);
     if (!model) return undefined;
-    if (cloudModelUnavailable(cloudState, modelId, cloudUse, now) !== undefined) return undefined;
     return {
       model_id: model.id,
       display_name: model.display_name,
@@ -297,11 +304,6 @@ export function getExhaustedQuotaPoolModelIds(
       .filter((pool) => pool.windows.some((window) => window.used_units >= window.limit_units))
       .map((pool) => pool.allocation_id),
   );
-  // If the gateway returned QUOTA_EXHAUSTED before settled window counters caught up,
-  // treat single-pool membership for the failed model as exhausted as well.
-  if (exhaustedAllocationIds.size === 0 && poolsForFailed.length === 1) {
-    exhaustedAllocationIds.add(poolsForFailed[0]!.allocation_id);
-  }
   if (exhaustedAllocationIds.size === 0) return new Set();
 
   const candidateIds = new Set<string>();

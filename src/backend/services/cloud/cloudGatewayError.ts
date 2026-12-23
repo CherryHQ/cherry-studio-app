@@ -4,34 +4,7 @@ import type { HttpErrorDecoder } from '@/backend/services/http';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
 import { readProviderErrorDiagnostics } from '@/shared/utils/providerDiagnostics';
 
-const gatewayCodeSchema = z.enum([
-  'ACCOUNT_CLOSED',
-  'ACCOUNT_DISABLED',
-  'ENTITLEMENT_INACTIVE',
-  'CONCURRENCY_LIMITED',
-  'QUOTA_EXHAUSTED',
-  'UPSTREAM_UNAVAILABLE',
-  'CLOUD_SERVICE_UNAVAILABLE',
-  'AUTH_REQUIRED',
-  'SESSION_EXPIRED',
-  'REAUTH_REQUIRED',
-  'REQUEST_REPLAYED',
-  'AMD_ACTIVATION_REQUIRED',
-  'AMD_CREDENTIAL_INVALID',
-  'AMD_ACCESS_DENIED',
-  'MODEL_UNAVAILABLE',
-  'RATE_LIMITED',
-]);
-const gatewayErrorSchema = z.object({
-  code: gatewayCodeSchema.optional().catch(undefined),
-  error: z.object({ code: gatewayCodeSchema.optional() }).optional().catch(undefined),
-});
-
-export function readCloudGatewayCode(body: unknown) {
-  const data = gatewayErrorSchema.safeParse(body);
-  if (!data.success) return undefined;
-  return data.data.error?.code ?? data.data.code;
-}
+export { readCloudGatewayCode } from '@/shared/contracts/cloud';
 
 const controlPlaneFields = {
   code: z.string().optional().catch(undefined),

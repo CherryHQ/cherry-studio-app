@@ -16,6 +16,7 @@ import type {
   CloudState,
 } from '@/shared/contracts/cloud';
 
+import { classifyAutoFallbackError } from '../autoModelErrorClassifier';
 import { CloudGatewayRequestError, decodeCloudControlPlaneError } from '../cloudGatewayError';
 import { CloudRuntime } from '../CloudRuntime';
 import type { CloudIdentity } from '../CloudSession';
@@ -3032,6 +3033,174 @@ describe('auto model policy', () => {
     };
   }
 
+  test('uses stable account identity across session revisions and retries a failed withdrawal clear', async () => {
+    let policy: unknown = enabledAutoPolicy();
+    mockGet.mockImplementation(async (account: string, path: string) =>
+      path === '/v1/auto-model/policy' ? policy : reply(account, path),
+    );
+    const first = await setup(null, false);
+    first.change({
+      ...service,
+      profileId: 'account-a',
+      key: 'account-a:1',
+      region: 'CN',
+      justSignedIn: true,
+    });
+    await first.runtime._doAllReady();
+    await first.runtime.refresh();
+    const key = first.runtime.getAutoIdentityKey();
+    await first.runtime._doStop();
+    const { runtime, change } = await setup({ ...service, region: 'CN' });
+    try {
+      change({ ...service, profileId: 'account-a', key: 'account-a:0', region: 'CN' });
+      await runtime.refresh();
+      expect(runtime.getAutoIdentityKey()).toBe(key);
+      const epoch = runtime.getAutoModelEpoch();
+      policy = enabledAutoPolicy({ policy_hash: 'new-hash' });
+      await runtime.refreshAutoPolicy();
+      expect(runtime.getAutoModelEpoch()).toBe(epoch);
+      mockClearAutoModelChoices.mockClear().mockRejectedValueOnce(new Error('database busy'));
+      policy = { enabled: false };
+      await runtime.refreshAutoPolicy();
+      expect(runtime.getAutoModelEpoch()).toBeGreaterThan(epoch);
+      expect(mockClearAutoModelChoices).toHaveBeenCalledTimes(1);
+      await runtime.refreshAutoPolicy();
+      expect(mockClearAutoModelChoices.mock.calls.map((call) => call[1])).toEqual([key, key]);
+      change({ ...service, profileId: 'account-b', key: 'b', region: 'CN' });
+      expect(runtime.getAutoIdentityKey()).not.toBe(key);
+    } finally {
+      await runtime._doStop();
+    }
+  });
+
+  test.each(['RATE_LIMITED', 'CONCURRENCY_LIMITED', 'upstream'])(
+    'keeps signed-in %s cooldown scoped to the original limit',
+    async (code) => {
+      const upstream = code === 'upstream';
+      mockInference.mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { code: upstream ? 'insufficient_quota' : code } }), {
+          status: 429,
+          headers: { 'retry-after': '60' },
+        }),
+      );
+      const { runtime, change } = await setup();
+      try {
+        await runtime.refresh();
+        const send = (modelId: string) =>
+          runtime.createModelFetch(modelId, 'agent')('https://cloud.example/v1/messages', {
+            method: 'POST',
+            body: JSON.stringify({ model: modelId }),
+          });
+        for (const id of ['cloud-model', upstream ? 'cloud-model' : 'another']) {
+          const error = await send(id).catch((error: unknown) => error);
+          expect(error).toMatchObject({
+            code: upstream ? 'RATE_LIMITED' : code,
+            isUpstreamRateLimit: upstream,
+          });
+          expect(classifyAutoFallbackError(error)).toMatchObject({
+            category: 'rate_limited',
+            isGlobalRateLimit: !upstream,
+          });
+        }
+        if (upstream)
+          await expect(send('another')).rejects.toMatchObject({ code: 'cloud_unavailable' });
+        expect(mockInference).toHaveBeenCalledTimes(1);
+        change({ ...service, key: 'b', profileId: 'account-b' });
+        await runtime.refresh();
+        mockInference.mockResolvedValueOnce(new Response(null, { status: 200 }));
+        await expect(send('cloud-model')).resolves.toMatchObject({ status: 200 });
+      } finally {
+        await runtime._doStop();
+      }
+    },
+  );
+  test.each(['INTERNAL_ERROR', 'FUTURE_CHERRY_ERROR'])(
+    'prefers Cherry-Error-Code %s over an upstream-looking response',
+    async (code) => {
+      const { runtime } = await setup();
+      try {
+        await runtime.refresh();
+        mockInference.mockResolvedValueOnce(
+          new Response(JSON.stringify({ error: { code: 'UPSTREAM_UNAVAILABLE' } }), {
+            status: 500,
+            headers: { 'Cherry-Error-Code': code },
+          }),
+        );
+        const error = await runtime
+          .createModelFetch('cloud-model', 'agent')('https://cloud.example/v1/messages', {
+            method: 'POST',
+            body: JSON.stringify({ model: 'cloud-model' }),
+          })
+          .catch((err: unknown) => err);
+        expect(error).toMatchObject({ statusCode: 500, code });
+        expect(classifyAutoFallbackError(error).category).toBeNull();
+      } finally {
+        await runtime._doStop();
+      }
+    },
+  );
+  test('revalidates a fresh policy when request admission observes a plan swap and expiry', async () => {
+    let plan = 'p1';
+    const expiry = Date.now() + 70_000;
+    const reads: string[] = [];
+    mockGet.mockImplementation(async (account: string, path: string) => {
+      if (path === '/v1/auto-model/policy') {
+        reads.push(plan);
+        if (Date.now() >= expiry) throw new Error('not available');
+        return enabledAutoPolicy({ plan_id: plan, policy_hash: plan });
+      }
+      if (path === '/api/v1/account') {
+        const state = cloudSnapshot(account).account!;
+        return {
+          ...state,
+          entitlements: [
+            {
+              ...state.entitlements[0]!,
+              plan_id: plan,
+              expires_at: new Date(expiry).toISOString(),
+            },
+          ],
+        };
+      }
+      return reply(account, path);
+    });
+    const { runtime } = await setup();
+    try {
+      await jest.advanceTimersByTimeAsync(0);
+      const send = () =>
+        runtime.createModelFetch('cloud-model', 'agent')('https://cloud.example/v1/messages', {
+          method: 'POST',
+          body: JSON.stringify({ model: 'cloud-model' }),
+        });
+      expect(runtime.getState().autoPolicy).toMatchObject({ plan_id: 'p1' });
+      let finishOld!: (value: unknown) => void;
+      mockGet.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishOld = resolve;
+          }),
+      );
+      const oldRefresh = runtime.refreshAutoPolicy('manual');
+      await jest.advanceTimersByTimeAsync(0);
+      plan = 'p2';
+      await jest.advanceTimersByTimeAsync(31_000);
+      mockInference.mockResolvedValueOnce(new Response(null, { status: 200 }));
+      await send();
+      await jest.advanceTimersByTimeAsync(0);
+      expect(runtime.getState().autoPolicy).toMatchObject({ plan_id: 'p2' });
+      finishOld(enabledAutoPolicy({ plan_id: 'p1', policy_hash: 'p1' }));
+      await oldRefresh;
+      expect(runtime.getState().autoPolicy).toMatchObject({ plan_id: 'p2' });
+      await jest.advanceTimersByTimeAsync(40_000);
+      await expect(send()).rejects.toMatchObject({ code: 'cloud_subscription_required' });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(reads).toEqual(['p1', 'p2', 'p2']);
+      expect(runtime.getState().autoPolicy).toBeUndefined();
+    } finally {
+      await runtime._doStop();
+    }
+  });
+
   test('loads signed-in auto policy, projects virtual auto model, adopts auto default, and deduplicates by policy_hash', async () => {
     let currentPolicy = enabledAutoPolicy();
     mockGet.mockImplementation(async (account: string, path: string) =>
@@ -3086,7 +3255,7 @@ describe('auto model policy', () => {
       return { data: { data: [] } };
     });
 
-    const { runtime } = await setup(null);
+    const { runtime, change } = await setup(null);
     try {
       await jest.advanceTimersByTimeAsync(0);
       expect(runtime.getState().guestCatalog).toBe('ready');
@@ -3097,6 +3266,10 @@ describe('auto model policy', () => {
       });
       expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
       expect(mockClientSignatureHeaders).toHaveBeenCalledWith('GET', '/v1/auto-model/policy', '');
+      const guest = runtime.getAutoIdentityKey();
+      expect(JSON.parse(guest)).toEqual(['guest', expect.any(String)]);
+      change({ ...service, key: 'a', profileId: 'account-a' });
+      expect(runtime.getAutoIdentityKey()).not.toBe(guest);
     } finally {
       await runtime._doStop();
     }

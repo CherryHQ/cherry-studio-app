@@ -177,6 +177,8 @@ export type FinalizeAssistantMessageInput = {
   runtimeStats: MessageRuntimeStatsInput & {
     runtimeTiming: MessageRuntimeTiming & { completedAt: number };
   };
+  /** Omit to preserve the session choice, pass null to clear it. */
+  autoModelChoice?: CloudAutoModelStickyChoice | null;
   /** When Auto routing resolves to a candidate model, persist the actual winning model. */
   modelId?: UniqueModelId;
   inferenceSnapshot?: AgentInferenceSnapshotV1;
@@ -418,8 +420,4 @@ export interface AgentSessionStore {
   finalizeAssistantMessage(input: FinalizeAssistantMessageInput): Promise<AgentMessageView>;
 
   getSessionAutoModelChoice?(sessionId: string): Promise<CloudAutoModelStickyChoice | null>;
-  setSessionAutoModelChoice?(
-    sessionId: string,
-    choice: CloudAutoModelStickyChoice | null,
-  ): Promise<void>;
 }

@@ -6,7 +6,9 @@ import type {
   TranscriptContext,
 } from '@earendil-works/pi-ai';
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream';
+import { isRetryableAssistantError } from '@earendil-works/pi-ai/utils/retry';
 
+import { callableCloudModels } from '@/backend/services/cloud/__tests__/_cloudFixtures';
 import type { AutoModelAttempt, AutoModelTurnPlan } from '@/backend/services/cloud/autoModelRouter';
 import { CloudGatewayRequestError } from '@/backend/services/cloud/cloudGatewayError';
 import {
@@ -18,10 +20,13 @@ import {
   parseCloudAutoModelPolicy,
 } from '@/shared/contracts/cloud';
 
+import { createTraceRecorder } from '../../../../observability/__tests__/_traceRecorder';
 import { generatePiText } from '../generatePiText';
 import { createAutoModelFallbackStream } from '../piAutoModelFallback';
+import { createPiDurableModels } from '../piDurableModels';
 import { protectPiDurableStream } from '../piDurableStream';
 import type { PiModelResolution, PiRuntimeDependencies } from '../piModelTypes';
+import { providerErrorEvent } from '../piStreamEvents';
 import { withPiStreamIdleTimeout } from '../piStreamIdleTimeout';
 
 function makeModel(id: string, api: Api = 'openai-completions'): Model<Api> {
@@ -178,6 +183,155 @@ async function drain(
   return events;
 }
 
+describe('Auto model bridge', () => {
+  const reference = { providerId: CLOUD_PROVIDER_ID, modelId: CLOUD_AUTO_MODEL_ID };
+  const preflight: PiRuntimeDependencies['preflightModel'] = async () => ({
+    contextWindow: 64000,
+    maxInputTokens: 60000,
+    maxOutputTokens: 4096,
+    inputModalities: ['text', 'image'],
+    supportsTools: true,
+  });
+  test.each([false, true])(
+    'prevents outer retry on the locked model, including setup failures (throws: %s)',
+    async (throws) => {
+      const bridge = createPiDurableModels(
+        {
+          preflightModel: preflight,
+          resolveModel: async () => {
+            if (throws) throw Object.assign(new Error('timeout'), { retryable: true });
+            const resolved = makeResolution('locked');
+            resolved.streamFn = () => {
+              const error = assistantFailure(resolved.model, { message: 'timeout' });
+              delete error.diagnostics;
+              return emitStream([{ type: 'error', reason: 'error', error }]);
+            };
+            return resolved;
+          },
+        },
+        async () => ({}),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        async () => ({ lockedModelId: 'locked' }),
+      );
+      await bridge.registerModel(reference);
+      const error = await bridge.models.completeSimple(bridge.getModel(reference)!, {
+        messages: [],
+      });
+      expect(error.stopReason).toBe('error');
+      expect(error.diagnostics?.at(-1)).toMatchObject({
+        type: 'provider_response_failure',
+        details: { retryable: false },
+      });
+      expect(isRetryableAssistantError(error)).toBe(false);
+    },
+  );
+
+  test('uses normalized images, tools and options, preserves caller lookups and measures from stream start', async () => {
+    const { signal } = new AbortController();
+    const budget = { targetPayloadBytes: 1024 };
+    const payloadBudget = jest.fn((owner) => (owner === signal ? budget : undefined));
+    const webRoutes = jest.fn((owner) =>
+      owner === signal ? { search: 'none' as const, fetch: 'none' as const } : undefined,
+    );
+    const { traces, records } = createTraceRecorder();
+    const onUsage = jest.fn(async (_report: { requestId: string }) => {});
+    const route = jest.fn(async () => ({ plan: makePlan([makeAttempt('a')]) }));
+    let time = 100;
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => time);
+    let attemptSignal: AbortSignal | undefined;
+    let receivedBudget: unknown;
+    try {
+      const bridge = createPiDurableModels(
+        {
+          preflightModel: preflight,
+          resolveModel: async () => {
+            time += 300;
+            const resolved = makeResolution('a');
+            resolved.streamFn = (model, _context, options) => {
+              attemptSignal = options?.signal;
+              receivedBudget = options?.payloadBudget;
+              options?.trace?.setAttributes({
+                'cherry.gateway.request_id': '0123456789abcdef0123456789abcdef',
+              });
+              const source = new AssistantMessageEventStream();
+              source[Symbol.asyncIterator] = async function* () {
+                const empty = assistantResult(model, [], 0);
+                time += 10;
+                yield { type: 'text_delta', contentIndex: 0, delta: '', partial: empty };
+                time += 15;
+                yield { type: 'thinking_delta', contentIndex: 0, delta: '', partial: empty };
+                const done = assistantResult(model);
+                time += 25;
+                yield { type: 'text_delta', contentIndex: 0, delta: 'ok', partial: done };
+                time += 20;
+                yield { type: 'done', reason: 'stop', message: done };
+              };
+              return source;
+            };
+            return resolved;
+          },
+        },
+        async () => ({ reasoningEffort: 'high', maxOutputTokens: 2048 }),
+        async () => onUsage,
+        async () => traces.startTrace('pi.generate_content'),
+        webRoutes,
+        undefined,
+        payloadBudget,
+        route,
+      );
+      await bridge.registerModel(reference);
+      const result = await bridge.models.completeSimple(
+        bridge.getModel(reference)!,
+        {
+          messages: [
+            {
+              role: 'system',
+              timestamp: 1,
+              content: 'Help',
+              toolsAdded: [{ name: 'tool', description: 'test', parameters: {} }],
+            },
+            {
+              role: 'user',
+              timestamp: 2,
+              content: [{ type: 'image', data: 'AA==', mimeType: 'image/png' }],
+            },
+          ],
+        },
+        { signal, maxTokens: 1024 },
+      );
+      expect(result.stopReason).toBe('stop');
+      expect(route).toHaveBeenCalledWith(
+        undefined,
+        signal,
+        expect.objectContaining({
+          sendsImages: true,
+          hasTools: true,
+          maxOutputTokens: 1024,
+          reasoningPreference: 'required',
+        }),
+      );
+      expect(webRoutes.mock.calls[0]?.[0]).toBe(signal);
+      expect(receivedBudget).toBe(budget);
+      expect(attemptSignal).toBeDefined();
+      expect(attemptSignal).not.toBe(signal);
+      expect(records.at(-1)?.attributes).toMatchObject({
+        'cherry.gateway.request_id': '0123456789abcdef0123456789abcdef',
+        'cherry.usage.request_id': onUsage.mock.calls[0]![0].requestId,
+        'gen_ai.provider.api': 'openai-completions',
+      });
+      expect(onUsage).toHaveBeenCalledWith(
+        expect.objectContaining({ metrics: { timeFirstTokenMs: 50, timeCompletionMs: 70 } }),
+      );
+    } finally {
+      clock.mockRestore();
+    }
+  });
+});
+
 describe('createAutoModelFallbackStream', () => {
   test('switches across protocol endpoints before first token and attributes usage to winner', async () => {
     const attemptA = makeAttempt('claude-sonnet', 'anthropic-messages', 'Claude Sonnet');
@@ -234,6 +388,57 @@ describe('createAutoModelFallbackStream', () => {
     expect(events.at(-1)?.type).toBe('done');
   });
 
+  test.each([{ max_attempts: 1 }, { retry_on_errors: [] }])(
+    'prevents outer retries after timeout with %j',
+    async (fallback) => {
+      const tried: string[] = [];
+      const stream = createAutoModelFallbackStream({
+        plan: makePlan([makeAttempt('a'), makeAttempt('b')], fallback),
+        placeholderModel: makeModel('auto'),
+        startAttempt: async ({ modelId }) => {
+          tried.push(modelId);
+          throw Object.assign(new Error('timeout'), { retryable: true });
+        },
+      });
+      const failure = await stream.result();
+      expect(tried).toEqual(['a']);
+      expect(failure.errorMessage).toBe('timeout');
+      expect(isRetryableAssistantError(failure)).toBe(false);
+    },
+  );
+
+  test.each([
+    'unavailable',
+    'not_entitled',
+    'subscription_required',
+    'activation_required',
+    'signed_out',
+  ] as const)('handles late admission failure %s from a stream', async (reason) => {
+    const onModelUnavailable = jest.fn();
+    const stream = createAutoModelFallbackStream({
+      plan: makePlan([makeAttempt('a'), makeAttempt('b')]),
+      placeholderModel: makeModel('auto'),
+      callbacks: { onModelUnavailable },
+      startAttempt: async ({ modelId }, signal) => {
+        const model = makeModel(modelId);
+        const wrapped = await withPiStreamIdleTimeout((_model, _ctx, opts) => {
+          if (modelId === 'b')
+            return emitStream([{ type: 'done', reason: 'stop', message: assistantResult(model) }]);
+          opts?.reportFetchFailure?.(new CloudAccessError(reason));
+          return emitStream([
+            { type: 'error', reason: 'error', error: assistantFailure(model, {}) },
+          ]);
+        })(model, { messages: [] } as unknown as TranscriptContext, { signal });
+        return {
+          resolution: makeResolution(modelId),
+          stream: protectPiDurableStream(wrapped, model, [], signal),
+        };
+      },
+    });
+    expect((await stream.result()).model).toBe(reason === 'signed_out' ? 'a' : 'b');
+    expect(onModelUnavailable).toHaveBeenCalledTimes(reason === 'unavailable' ? 1 : 0);
+  });
+
   test('enforces strict pre-first-token lock even when policy sets only_before_first_token false', async () => {
     const attemptA = makeAttempt('model-a');
     const attemptB = makeAttempt('model-b');
@@ -263,6 +468,9 @@ describe('createAutoModelFallbackStream', () => {
     const events = await drain(stream);
     expect(tried).toEqual(['model-a']);
     expect(events.at(-1)?.type).toBe('error');
+    const failure = await stream.result();
+    expect(failure.content).toEqual([{ type: 'text', text: 'First' }]);
+    expect(isRetryableAssistantError(failure)).toBe(false);
   });
 
   test('ignores empty deltas before failure and locks on native web activity', async () => {
@@ -307,7 +515,9 @@ describe('createAutoModelFallbackStream', () => {
     expect(emptyEvents.at(-1)?.type).toBe('done');
 
     const triedWeb: string[] = [];
+    const onLocked = jest.fn();
     const webStream = createAutoModelFallbackStream({
+      callbacks: { onLocked },
       plan,
       placeholderModel: makeModel(CLOUD_AUTO_MODEL_ID),
       startAttempt: async (attempt, _signal, onNativeWebActivity) => {
@@ -326,6 +536,7 @@ describe('createAutoModelFallbackStream', () => {
     });
     await drain(webStream);
     expect(triedWeb).toEqual(['model-a']);
+    expect(onLocked).toHaveBeenCalledTimes(1);
   });
 
   test('does not switch on 400, 401, 403, 409, 426, CloudAccessError, or global rate limits', async () => {
@@ -388,86 +599,93 @@ describe('createAutoModelFallbackStream', () => {
     expect(globalRateTried).toEqual(['model-a']);
   });
 
-  test('skips shared exhausted quota pool siblings and triggers policy refresh on MODEL_UNAVAILABLE', async () => {
-    const account: CloudAccount = {
-      measured_at: '2026-12-16T00:00:00Z',
-      account: { id: 'u1', status: 'active' },
-      device: { id: 'd1' },
-      entitlements: [],
-      quota_pools: [
-        {
-          allocation_id: 'pool-a',
-          display_name: 'Pool A',
-          measurement_kind: 'requests',
-          model_ids: ['a-1', 'a-2'],
-          windows: [
-            {
-              window_type: 'rolling',
-              duration_seconds: 3600,
-              used_units: 100,
-              limit_units: 100,
-              active_reserved_units: 0,
-              remaining_units: 0,
-            },
-          ],
-        },
-        {
-          allocation_id: 'pool-b',
-          display_name: 'Pool B',
-          measurement_kind: 'requests',
-          model_ids: ['b-1'],
-          windows: [
-            {
-              window_type: 'rolling',
-              duration_seconds: 3600,
-              used_units: 0,
-              limit_units: 100,
-              active_reserved_units: 0,
-              remaining_units: 100,
-            },
-          ],
-        },
-      ],
-    };
-    const plan = makePlan([makeAttempt('a-1'), makeAttempt('a-2'), makeAttempt('b-1')]);
-    const tried: string[] = [];
-    const onModelUnavailable = jest.fn();
+  test.each([
+    { used: 99, next: 'a-2' },
+    { used: 100, next: 'b-1' },
+  ])(
+    'tries $next after QUOTA_EXHAUSTED with $used/100 shared units spent',
+    async ({ used, next }) => {
+      const account: CloudAccount = {
+        measured_at: '2026-12-16T00:00:00Z',
+        account: { id: 'u1', status: 'active' },
+        device: { id: 'd1' },
+        entitlements: [],
+        quota_pools: [
+          {
+            allocation_id: 'pool-a',
+            display_name: 'Pool A',
+            measurement_kind: 'requests',
+            model_ids: ['a-1', 'a-2'],
+            windows: [
+              {
+                window_type: 'rolling',
+                duration_seconds: 3600,
+                used_units: used,
+                limit_units: 100,
+                active_reserved_units: 0,
+                remaining_units: 100 - used,
+              },
+            ],
+          },
+          {
+            allocation_id: 'pool-b',
+            display_name: 'Pool B',
+            measurement_kind: 'requests',
+            model_ids: ['b-1'],
+            windows: [
+              {
+                window_type: 'rolling',
+                duration_seconds: 3600,
+                used_units: 0,
+                limit_units: 100,
+                active_reserved_units: 0,
+                remaining_units: 100,
+              },
+            ],
+          },
+        ],
+      };
+      const plan = makePlan([makeAttempt('a-1'), makeAttempt('a-2'), makeAttempt('b-1')]);
+      const tried: string[] = [];
 
-    const stream = createAutoModelFallbackStream({
-      plan,
-      placeholderModel: makeModel(CLOUD_AUTO_MODEL_ID),
-      account,
-      callbacks: { onModelUnavailable },
-      startAttempt: async (attempt) => {
-        tried.push(attempt.modelId);
-        const model = makeModel(attempt.modelId);
-        if (attempt.modelId === 'a-1') {
+      const stream = createAutoModelFallbackStream({
+        plan,
+        placeholderModel: makeModel(CLOUD_AUTO_MODEL_ID),
+        account,
+        startAttempt: async (attempt) => {
+          tried.push(attempt.modelId);
+          const model = makeModel(attempt.modelId);
+          if (attempt.modelId === 'a-1') {
+            return {
+              resolution: makeResolution(attempt.modelId),
+              stream: emitStream([
+                {
+                  type: 'error',
+                  reason: 'error',
+                  error: assistantFailure(model, {
+                    status: 429,
+                    body: { code: 'QUOTA_EXHAUSTED' },
+                  }),
+                },
+              ]),
+            };
+          }
+          const done = assistantResult(model);
           return {
             resolution: makeResolution(attempt.modelId),
-            stream: emitStream([
-              {
-                type: 'error',
-                reason: 'error',
-                error: assistantFailure(model, {
-                  status: 429,
-                  body: { code: 'QUOTA_EXHAUSTED' },
-                }),
-              },
-            ]),
+            stream: emitStream([{ type: 'done', reason: 'stop', message: done }]),
           };
-        }
-        const done = assistantResult(model, [{ type: 'text', text: 'Pool B' }]);
-        return {
-          resolution: makeResolution(attempt.modelId),
-          stream: emitStream([{ type: 'done', reason: 'stop', message: done }]),
-        };
-      },
-    });
+        },
+      });
 
-    const events = await drain(stream);
-    expect(tried).toEqual(['a-1', 'b-1']);
-    expect(events.at(-1)?.type).toBe('done');
+      const events = await drain(stream);
+      expect(tried).toEqual(['a-1', next]);
+      expect(events.at(-1)?.type).toBe('done');
+    },
+  );
 
+  test('triggers policy refresh on MODEL_UNAVAILABLE', async () => {
+    const onModelUnavailable = jest.fn();
     const unavailTried: string[] = [];
     const unavailEvents = await drain(
       createAutoModelFallbackStream({
@@ -500,116 +718,133 @@ describe('createAutoModelFallbackStream', () => {
 });
 
 describe('generatePiText with Auto model', () => {
-  test('routes translation via auto policy, falls back before first token, and emits usage', async () => {
-    const policy = parseCloudAutoModelPolicy({
-      schema_version: 1,
-      enabled: true,
-      router_mode: 'policy',
-      scope: 'plan',
-      plan_id: 'plan-1',
-      revision: 1,
-      auto_model: {
-        id: CLOUD_AUTO_MODEL_ID,
-        display_name: '默认',
-        description: '',
-        is_default: true,
-        is_free: false,
-        capabilities: [],
-        available_features: ['agent', 'translate'],
-        context_window: 128_000,
-        max_output_tokens: 4_096,
-      },
-      default_profile: 'agent',
-      session_stickiness: { mode: 'none', reset_on_policy_revision_change: false },
-      fallback: {
-        max_attempts: 2,
-        retry_on_errors: ['upstream_unavailable'],
-        only_before_first_token: true,
-      },
-      profiles: {
-        translate: {
-          candidates: [
-            {
-              model_id: 'trans-1',
-              display_name: 'Trans 1',
-              endpoint_type: 'openai-chat-completions',
-              health: 'healthy',
-              is_free: true,
-              capabilities: [],
-              context_window: 64_000,
-              max_output_tokens: 4_096,
-            },
-            {
-              model_id: 'trans-2',
-              display_name: 'Trans 2',
-              endpoint_type: 'openai-chat-completions',
-              health: 'healthy',
-              is_free: true,
-              capabilities: [],
-              context_window: 64_000,
-              max_output_tokens: 4_096,
-            },
-          ],
-          fallback_model_ids: [],
+  test.each(['upstream', 'unavailable'])(
+    'routes translation via auto policy and records the winner after %s failure',
+    async (reason) => {
+      const policy = parseCloudAutoModelPolicy({
+        schema_version: 1,
+        enabled: true,
+        router_mode: 'policy',
+        scope: 'plan',
+        plan_id: 'plan-1',
+        revision: 1,
+        auto_model: {
+          id: CLOUD_AUTO_MODEL_ID,
+          display_name: '默认',
+          description: '',
+          is_default: true,
+          is_free: false,
+          capabilities: [],
+          available_features: ['agent', 'translate'],
+          context_window: 128_000,
+          max_output_tokens: 4_096,
         },
-      },
-    });
-    const cloudState: CloudState = {
-      phase: 'signed_out',
-      guestCatalog: 'ready',
-      account: null,
-      plans: null,
-      isRefreshing: false,
-      models: [],
-      autoPolicy: policy,
-    };
-    const dependencies: PiRuntimeDependencies = {
-      preflightModel: jest.fn(),
-      resolveModel: jest.fn((model) => {
-        const res = makeResolution(model.modelId);
-        res.streamFn = () => {
-          const target = makeModel(model.modelId);
-          if (model.modelId === 'trans-1') {
+        default_profile: 'agent',
+        session_stickiness: { mode: 'none', reset_on_policy_revision_change: false },
+        fallback: {
+          max_attempts: 2,
+          retry_on_errors: ['upstream_unavailable'],
+          only_before_first_token: true,
+        },
+        profiles: {
+          translate: {
+            candidates: [
+              {
+                model_id: 'trans-1',
+                display_name: 'Trans 1',
+                endpoint_type: 'openai-chat-completions',
+                health: 'healthy',
+                is_free: true,
+                capabilities: [],
+                context_window: 64_000,
+                max_output_tokens: 4_096,
+              },
+              {
+                model_id: 'trans-2',
+                display_name: 'Trans 2',
+                endpoint_type: 'openai-chat-completions',
+                health: 'healthy',
+                is_free: true,
+                capabilities: [],
+                context_window: 64_000,
+                max_output_tokens: 4_096,
+              },
+            ],
+            fallback_model_ids: [],
+          },
+        },
+      });
+      const cloudState: CloudState = {
+        phase: 'signed_out',
+        guestCatalog: 'ready',
+        account: null,
+        plans: null,
+        isRefreshing: false,
+        models: callableCloudModels('trans-1', 'trans-2', 'chat-candidate').map((model) =>
+          model.id.startsWith('trans-') ? { ...model, available_features: ['translate'] } : model,
+        ),
+        autoPolicy: policy,
+      };
+      const dependencies: PiRuntimeDependencies = {
+        preflightModel: jest.fn(),
+        resolveModel: jest.fn((model) => {
+          const res = makeResolution(model.modelId);
+          res.streamFn = () => {
+            const target = makeModel(model.modelId);
+            if (model.modelId === 'trans-1') {
+              if (reason === 'unavailable')
+                return emitStream([
+                  providerErrorEvent(
+                    assistantResult(target, [], 0),
+                    new CloudAccessError('unavailable'),
+                  ),
+                ]);
+              return emitStream([
+                {
+                  type: 'error',
+                  reason: 'error',
+                  error: assistantFailure(target, { status: 503 }),
+                },
+              ]);
+            }
+            const done = assistantResult(target, [{ type: 'text', text: '你好' }], 18);
             return emitStream([
-              { type: 'error', reason: 'error', error: assistantFailure(target, { status: 503 }) },
+              { type: 'text_delta', contentIndex: 0, delta: '你好', partial: done },
+              { type: 'done', reason: 'stop', message: done },
             ]);
-          }
-          const done = assistantResult(target, [{ type: 'text', text: '你好' }], 18);
-          return emitStream([
-            { type: 'text_delta', contentIndex: 0, delta: '你好', partial: done },
-            { type: 'done', reason: 'stop', message: done },
-          ]);
-        };
-        return res;
-      }),
-    };
-    const onUsage = jest.fn(async () => {});
-    const refreshAutoPolicy = jest.fn(async () => {});
+          };
+          return res;
+        }),
+      };
+      const onUsage = jest.fn(async () => {});
+      const refreshAutoPolicy = jest.fn(async () => {});
 
-    const result = await generatePiText(
-      dependencies,
-      {
-        model: { providerId: CLOUD_PROVIDER_ID, modelId: CLOUD_AUTO_MODEL_ID },
-        instructions: 'Translate to Chinese.',
-        text: 'Hello',
-        options: { reasoningEffort: 'none' },
-        autoModelAction: 'translation',
-      },
-      { onUsage },
-      { getState: () => cloudState, refreshAutoPolicy, getAutoIdentityKey: () => 'guest' },
-    );
+      const result = await generatePiText(
+        dependencies,
+        {
+          model: { providerId: CLOUD_PROVIDER_ID, modelId: CLOUD_AUTO_MODEL_ID },
+          instructions: 'Translate to Chinese.',
+          text: 'Hello',
+          options: { reasoningEffort: 'none' },
+          autoModelAction: 'translation',
+        },
+        { onUsage },
+        { getState: () => cloudState, refreshAutoPolicy, getAutoIdentityKey: () => 'guest' },
+      );
 
-    expect(refreshAutoPolicy).toHaveBeenCalledWith('if-stale');
-    expect(result).toEqual({ finishReason: 'stop', text: '你好' });
-    expect(onUsage).toHaveBeenCalledWith(
-      expect.objectContaining({
-        context: expect.objectContaining({ modelName: 'trans-2' }),
-        usage: expect.objectContaining({ totalTokens: 18 }),
-      }),
-    );
-  });
+      expect(refreshAutoPolicy).toHaveBeenCalledWith('if-stale');
+      if (reason === 'unavailable') expect(refreshAutoPolicy).toHaveBeenCalledWith('manual');
+      expect(result).toEqual({ finishReason: 'stop', text: '你好' });
+      expect(onUsage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          context: expect.objectContaining({ modelName: 'trans-2' }),
+          usage: expect.objectContaining({ totalTokens: 18 }),
+        }),
+      );
+    },
+  );
 
-  test('passes agent cloudUse for quick_action and general for translation in generatePiText', async () => {
+  test('passes agent cloudUse for quick_action and translate for translation in generatePiText', async () => {
     const policy = parseCloudAutoModelPolicy({
       schema_version: 1,
       enabled: true,
@@ -659,7 +894,9 @@ describe('generatePiText with Auto model', () => {
       account: null,
       plans: null,
       isRefreshing: false,
-      models: [],
+      models: callableCloudModels('trans-1', 'trans-2', 'chat-candidate').map((model) =>
+        model.id.startsWith('trans-') ? { ...model, available_features: ['translate'] } : model,
+      ),
       autoPolicy: policy,
     };
     const resolveModel = jest.fn<
@@ -705,7 +942,7 @@ describe('generatePiText with Auto model', () => {
       undefined,
       { getState: () => cloudState, getAutoIdentityKey: () => 'guest' },
     );
-    expect(resolveModel.mock.calls[0]?.[5]).toBe('general');
+    expect(resolveModel.mock.calls[0]?.[5]).toBe('translate');
   });
 
   test('skips per-candidate CloudAccessError but halts on account-level CloudAccessError', async () => {

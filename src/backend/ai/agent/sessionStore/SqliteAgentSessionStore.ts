@@ -1853,6 +1853,9 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
       const [session] = await tx
         .update(agentSessionTable)
         .set({
+          ...(input.autoModelChoice !== undefined
+            ? { autoModelChoice: input.autoModelChoice }
+            : {}),
           lastActivityAt: sql`max(
             ${agentSessionTable.lastActivityAt},
             ${input.runtimeStats.runtimeTiming.completedAt}
@@ -1899,21 +1902,6 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
     } catch {
       return null;
     }
-  }
-
-  async setSessionAutoModelChoice(
-    sessionId: string,
-    choice: CloudAutoModelStickyChoice | null,
-  ): Promise<void> {
-    await this.dbService.withWriteTx((tx) =>
-      tx
-        .update(agentSessionTable)
-        .set({
-          autoModelChoice: choice,
-          updatedAt: sql`${agentSessionTable.updatedAt}`,
-        })
-        .where(eq(agentSessionTable.id, sessionId)),
-    );
   }
 }
 

@@ -740,6 +740,7 @@ export class DurableAgentHost implements AgentProtocol {
           { 'runtime.name': this.conversations.descriptor.id },
         );
       },
+      getSessionAutoModelChoice: this.store.getSessionAutoModelChoice?.bind(this.store),
       assertExecutionAllowed: async (identity, signal) => {
         signal.throwIfAborted();
         this.assertSessionRecovered(identity.sessionId);
@@ -2243,10 +2244,13 @@ export class DurableAgentHost implements AgentProtocol {
               parentMessageId: reserved.userMessage.parentId ?? null,
               userCreatedAt: reserved.userMessage.createdAt,
               ...(plan.autoModelPlan
-                ? { autoModelPlan: plan.autoModelPlan as unknown as RuntimeJsonValue }
-                : {}),
-              ...(plan.autoModelIdentityKey
-                ? { autoModelIdentityKey: plan.autoModelIdentityKey }
+                ? {
+                    autoModelPlan: plan.autoModelPlan as unknown as RuntimeJsonValue,
+                    autoModelIdentityKey: plan.autoModelIdentityKey,
+                    autoModelEpoch: plan.autoModelEpoch,
+                    autoModelStickyChoice: plan.autoModelStickyChoice,
+                    autoModelRequirements: plan.autoModelRequirements,
+                  }
                 : {}),
               ...(plan.delegated ? { delegated: true } : {}),
               ...(targets.length > 1 || plan.readOnlyTools ? { readOnlyTools: true } : {}),
@@ -4189,9 +4193,26 @@ export class DurableAgentHost implements AgentProtocol {
           startedAt: liveTurn.createdAt,
           spans: [],
         };
+        const metadata = DurableTurnMetadataSchema.parse(liveTurn.metadata);
+        const cloud = this.ports.cloud;
+        const autoModelChoice =
+          status === 'completed' &&
+          liveTurn.resolvedAutoModel &&
+          metadata.autoModelPlan &&
+          metadata.autoModelIdentityKey &&
+          cloud?.getState().autoPolicy?.enabled &&
+          metadata.autoModelIdentityKey === cloud.getAutoIdentityKey?.() &&
+          metadata.autoModelEpoch === (cloud.getAutoModelEpoch?.() ?? 0)
+            ? computeNextAutoModelChoice(
+                metadata.autoModelPlan,
+                liveTurn.resolvedAutoModel.modelId,
+                metadata.autoModelIdentityKey,
+              )
+            : undefined;
         await this.store.finalizeAssistantMessage({
           assistantMessageId: assistant.id,
           turnId: liveTurn.identity.turnId,
+          ...(autoModelChoice !== undefined ? { autoModelChoice } : {}),
           status: status === 'completed' ? 'success' : status === 'failed' ? 'error' : status,
           parts: assistant.parts,
           usage: liveTurn.usage,
@@ -4215,22 +4236,6 @@ export class DurableAgentHost implements AgentProtocol {
           },
         });
         markCommitted();
-        const metadata = DurableTurnMetadataSchema.safeParse(liveTurn.metadata);
-        if (
-          status === 'completed' &&
-          metadata.success &&
-          metadata.data.autoModelPlan &&
-          metadata.data.autoModelIdentityKey
-        ) {
-          const actualModelId =
-            liveTurn.resolvedAutoModel?.modelId ?? metadata.data.inferenceSnapshot.model.modelId;
-          const nextChoice = computeNextAutoModelChoice(
-            metadata.data.autoModelPlan,
-            actualModelId,
-            metadata.data.autoModelIdentityKey,
-          );
-          await this.store.setSessionAutoModelChoice?.(liveTurn.identity.sessionId, nextChoice);
-        }
         signal?.throwIfAborted();
         try {
           this.ports.durableStorage?.notifyTranscript(turn.identity.sessionId);

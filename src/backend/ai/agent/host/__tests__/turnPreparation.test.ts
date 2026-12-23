@@ -1,5 +1,6 @@
 import type { FileLibraryService } from '@/backend/data/services/FileLibraryService';
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
+import { callableCloudModels } from '@/backend/services/cloud/__tests__/_cloudFixtures';
 import { parseAnydocDocument } from '@/backend/services/file/anydocParser';
 import type {
   AgentMessageView,
@@ -2858,7 +2859,7 @@ describe('Auto model routing', () => {
       },
       plans: null,
       isRefreshing: false,
-      models: [],
+      models: callableCloudModels('auto-primary', 'auto-backup', 'small-window', 'large-window'),
       autoPolicy: parseCloudAutoModelPolicy({
         schema_version: 1,
         enabled,

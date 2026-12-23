@@ -6,8 +6,7 @@ import { raceAbort } from '@/backend/utils/raceAbort';
 import {
   CLOUD_AUTO_MODEL_ID,
   CLOUD_PROVIDER_ID,
-  type CloudRefreshMode,
-  type CloudState,
+  type CloudAutoPolicyPort,
 } from '@/shared/contracts/cloud';
 import {
   buildAutoModelTurnPlan,
@@ -29,12 +28,6 @@ import {
 import type { PiModelResolution, PiRuntimeDependencies } from './piModelTypes';
 import { positiveTokenCount } from './piOutputReservation';
 import { emptyAssistantMessage } from './piStreamEvents';
-
-type CloudAutoPolicyPort = {
-  getState(): CloudState;
-  refreshAutoPolicy?(mode?: CloudRefreshMode): Promise<void>;
-  getAutoIdentityKey?(): string;
-};
 
 const logger = loggerService.withContext('PiTextGeneration');
 
@@ -200,6 +193,7 @@ export async function generatePiText(
           );
           secrets = [...new Set([...secrets, ...resolved.redactionValues])];
           activeModel = candidateModel;
+          const startedAt = Date.now();
           const stream = await raceAbort(
             resolved.streamFn(resolved.model, buildGeneratePiContext(request, resolved.model), {
               signal: attemptSignal,
@@ -210,9 +204,21 @@ export async function generatePiText(
             }),
             attemptSignal,
           );
-          return { resolution: resolved, stream };
+          return {
+            resolution: resolved,
+            startedAt,
+            stream: protectPiDurableStream(
+              stream,
+              resolved.model,
+              resolved.redactionValues,
+              attemptSignal,
+            ),
+          };
         },
         callbacks: {
+          onModelUnavailable: () => {
+            void cloud.refreshAutoPolicy?.('manual').catch(() => {});
+          },
           onLocked: (attempt, resolved) => {
             activeResolution = resolved;
             activeModel = { providerId: CLOUD_PROVIDER_ID, modelId: attempt.modelId };

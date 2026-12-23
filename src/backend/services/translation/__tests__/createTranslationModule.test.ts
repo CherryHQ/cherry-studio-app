@@ -448,7 +448,7 @@ test('refreshes auto policy and routes translation action when Cherry Cloud auto
         is_default: true,
         is_free: false,
         capabilities: [],
-        available_features: ['chat', 'translate'],
+        available_features: ['translate'],
         context_window: 64_000,
         max_output_tokens: 4_096,
       },

@@ -128,6 +128,24 @@ export function providerErrorEvent(
   };
 }
 
+// Pi checks context overflow separately, then uses the last provider diagnostic for retries.
+// Auto has already spent its retry budget or committed output when an error reaches Pi.
+export function terminalAutoError(event: PiStreamErrorEvent): PiStreamErrorEvent {
+  const diagnostics = [...(event.error.diagnostics ?? [])];
+  const index = diagnostics.findLastIndex((entry) => entry.type === 'provider_response_failure');
+  if (index < 0) {
+    diagnostics.push({
+      type: 'provider_response_failure',
+      timestamp: Date.now(),
+      details: { retryable: false },
+    });
+  } else {
+    const failure = diagnostics[index]!;
+    diagnostics[index] = { ...failure, details: { ...failure.details, retryable: false } };
+  }
+  return { ...event, error: { ...event.error, diagnostics } };
+}
+
 export async function* measuredStream(
   source: AsyncIterable<AssistantMessageEvent>,
   startedAt: number,
@@ -142,8 +160,8 @@ export async function* measuredStream(
   for await (const event of source) {
     const now = Date.now();
     if (
-      event.type === 'text_delta' ||
-      event.type === 'thinking_delta' ||
+      ((event.type === 'text_delta' || event.type === 'thinking_delta') &&
+        !isEmptyContentEvent(event)) ||
       event.type === 'toolcall_delta'
     )
       firstTokenAt ??= now;

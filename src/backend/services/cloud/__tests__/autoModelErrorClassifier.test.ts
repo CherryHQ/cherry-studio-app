@@ -5,6 +5,27 @@ import { classifyAutoFallbackError } from '../autoModelErrorClassifier';
 import { CloudGatewayRequestError } from '../cloudGatewayError';
 
 describe('autoModelErrorClassifier', () => {
+  test.each([
+    'IDEMPOTENCY_KEY_CONFLICT',
+    'REQUEST_ALREADY_COMPLETED',
+    'REQUEST_CANCELLED',
+    'REQUEST_OUTCOME_UNKNOWN',
+    'REQUEST_IN_PROGRESS',
+    'INTERNAL_ERROR',
+    'INVALID_REQUEST',
+    'CLIENT_UPGRADE_REQUIRED',
+    'FUTURE_GATEWAY_FAILURE',
+  ])('does not treat Cherry %s as upstream failure', (code) => {
+    expect(classifyAutoFallbackError(new CloudGatewayRequestError(500, code)).category).toBeNull();
+    expect(
+      classifyAutoFallbackError({
+        status: 500,
+        code: 'runtime_error',
+        body: JSON.stringify({ type: 'error', error: { code }, request_id: 'req-1' }),
+      }).category,
+    ).toBeNull();
+  });
+
   test('classifies Cherry gateway error codes before HTTP status', () => {
     expect(
       classifyAutoFallbackError(new CloudGatewayRequestError(502, 'UPSTREAM_UNAVAILABLE')),

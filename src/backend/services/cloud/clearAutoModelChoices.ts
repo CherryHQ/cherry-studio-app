@@ -1,29 +1,17 @@
-import { inArray, isNotNull, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 
 import type { Database } from '@/backend/data/db/DbService';
 import { agentSessionTable } from '@/backend/data/db/schemas';
 
 /**
- * Deletes persisted Auto model stickiness rows for an identity key without bumping
+ * Clears persisted Auto model choices for an identity key without bumping
  * `agent_session.updatedAt`.
  */
 export async function clearAutoModelChoicesForIdentity(
   tx: Database,
   identityKey: string,
   assertWritable?: () => void,
-): Promise<number> {
-  assertWritable?.();
-  const rows = await tx
-    .select({
-      id: agentSessionTable.id,
-      autoModelChoice: agentSessionTable.autoModelChoice,
-    })
-    .from(agentSessionTable)
-    .where(isNotNull(agentSessionTable.autoModelChoice));
-  const matchingIds = rows
-    .filter((row) => row.autoModelChoice?.identityKey === identityKey)
-    .map((row) => row.id);
-  if (matchingIds.length === 0) return 0;
+): Promise<void> {
   assertWritable?.();
   await tx
     .update(agentSessionTable)
@@ -31,6 +19,7 @@ export async function clearAutoModelChoicesForIdentity(
       autoModelChoice: null,
       updatedAt: sql`${agentSessionTable.updatedAt}`,
     })
-    .where(inArray(agentSessionTable.id, matchingIds));
-  return matchingIds.length;
+    .where(
+      sql`json_extract(${agentSessionTable.autoModelChoice}, '$.identityKey') = ${identityKey}`,
+    );
 }

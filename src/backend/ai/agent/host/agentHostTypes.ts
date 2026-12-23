@@ -1,5 +1,5 @@
 import type { KeepAliveLease } from '@/backend/services/keepAlive/KeepAliveCoordinator';
-import type { CloudRefreshMode, CloudState } from '@/shared/contracts/cloud';
+import type { CloudAutoPolicyPort } from '@/shared/contracts/cloud';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import type { LanguageVarious } from '@/shared/data/preference';
 
@@ -23,11 +23,7 @@ import type { AgentSessionUsageRecorder } from './AgentSessionUsageRecorder';
 import type { AgentInferenceModelResolver } from './inferenceSnapshot';
 import type { SkillScopeSource } from './skillScope';
 
-export type CloudAutoPolicyPort = {
-  getState(): CloudState;
-  refreshAutoPolicy?(mode?: CloudRefreshMode): Promise<void>;
-  getAutoIdentityKey?(): string;
-};
+export type { CloudAutoPolicyPort };
 
 export type MobileAgentHostNaming = Pick<
   AgentSessionNaming,

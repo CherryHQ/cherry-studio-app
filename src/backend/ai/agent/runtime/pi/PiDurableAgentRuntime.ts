@@ -15,7 +15,6 @@ import {
   type AgentChange,
   type Cursor,
   type EntryId,
-  type EntryRecord,
   type Extension,
   type HarnessInspection,
   type HookApi,
@@ -34,14 +33,16 @@ import { ZodError } from 'zod';
 
 import type { AgentInferenceSnapshotV1, AgentUserAnswers } from '@/shared/contracts/agent';
 import {
-  CLOUD_AUTO_MODEL_ID,
-  CLOUD_PROVIDER_ID,
-  type CloudRefreshMode,
-  type CloudState,
+  type CloudAutoPolicyPort,
+  CloudAccessError,
+  cloudModelUnavailable,
 } from '@/shared/contracts/cloud';
-import { buildAutoModelTurnPlan, type AutoModelTurnPlan } from '@/shared/contracts/cloudAutoRouter';
+import {
+  buildAutoModelTurnPlan,
+  type AutoModelSubmission,
+} from '@/shared/contracts/cloudAutoRouter';
 import { loggerService } from '@/shared/core/logger/LoggerService';
-import { createUniqueModelId } from '@/shared/data/types/model';
+import { deepEqual } from '@/shared/utils/deepEqual';
 
 import {
   LANES_PER_SESSION,
@@ -93,6 +94,8 @@ import { PiDurableObserver } from './PiDurableObserver';
 import {
   detachedJson,
   failedPiToolGroups,
+  findAnsweredAutoModelId,
+  piAutoModelSnapshot,
   PiConfigurationSchema,
   serializePiConfiguration,
   piSubmissionMetadata,
@@ -116,7 +119,6 @@ import {
 import type { PiProviderDocument } from './piProviderDocument';
 import { createPiReplyEdits } from './piReplyEditing';
 import { isPiResponsesFileRejection } from './piResponsesFiles';
-import { hasResponseContent } from './piStreamEvents';
 import { createPiSubagentTools } from './piSubagent';
 import { PiToolBudget } from './piToolBudget';
 import { ToolInstructions } from './piToolInstructions';
@@ -333,18 +335,15 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     lane: RuntimeLane;
     listener: (event: RuntimeConversationEvent) => void;
   }>();
-  private readonly lockedAutoModelByRequestId = new Map<string, string>();
-  private readonly lastLockedAutoModelByLane = new Map<string, string>();
+  private readonly lastLockedAutoModelByLane = new Map<
+    string,
+    { modelId: string; identityKey: string; epoch: number }
+  >();
   private readonly autoTurnStateByRequestId = new Map<
     string,
     { switchingModelName: string | null; resolvedAutoModel?: AgentInferenceSnapshotV1['model'] }
   >();
-  private readonly cloud:
-    | {
-        getState(): CloudState;
-        refreshAutoPolicy?(mode?: CloudRefreshMode): Promise<void>;
-      }
-    | undefined;
+  private readonly cloud?: CloudAutoPolicyPort;
   private delivery: Promise<void> = Promise.resolve();
   private readonly models: ReturnType<typeof createPiDurableModels>;
   private codemodeSandbox: CodemodeSandboxBase | undefined;
@@ -356,10 +355,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     ) => Promise<Storage> = SqliteStorage.open,
     options?: {
       readonly maxRequestPayloadBytes?: number;
-      readonly cloud?: {
-        getState(): CloudState;
-        refreshAutoPolicy?(mode?: CloudRefreshMode): Promise<void>;
-      };
+      readonly cloud?: CloudAutoPolicyPort;
     },
   ) {
     this.maxRequestPayloadBytes =
@@ -400,64 +396,101 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       (signal) => (signal ? this.webRequests.get(signal) : undefined),
       this.maxRequestPayloadBytes,
       (signal) => (signal ? this.requestPayloadBudgets.get(signal) : undefined),
-      async (providerId, signal, estimatedInputTokens) => {
+      async (providerId, signal, requirements) => {
         const owner = this.executionOwner(providerId, signal);
-        const cloudState = this.cloud?.getState();
-        if (!owner.requestId) {
-          const lockedModelId = this.lastLockedAutoModelByLane.get(laneKey(owner));
-          if (lockedModelId) {
-            return {
-              lockedModelId,
-              account: cloudState?.account ?? null,
-            };
+        const key = laneKey(owner);
+        const { requestId } = owner;
+        const cloud = this.cloud;
+        if (!requestId) {
+          const state = cloud?.getState();
+          const identityKey = cloud?.getAutoIdentityKey?.() ?? 'guest';
+          const cached = this.lastLockedAutoModelByLane.get(key);
+          this.lastLockedAutoModelByLane.delete(key);
+          if (!state?.autoPolicy?.enabled) return {};
+          if (
+            cached &&
+            cached.identityKey === identityKey &&
+            cached.epoch === (cloud?.getAutoModelEpoch?.() ?? 0) &&
+            !cloudModelUnavailable(state, cached.modelId, 'agent')
+          ) {
+            this.lastLockedAutoModelByLane.set(key, cached);
+            return { lockedModelId: cached.modelId };
           }
-          if (cloudState?.autoPolicy?.enabled) {
-            return {
-              plan: buildAutoModelTurnPlan({
-                policy: cloudState.autoPolicy,
-                cloudState,
-                requirements: {
-                  actionKind: 'agent',
-                  estimatedInputTokens: estimatedInputTokens ?? 0,
-                  sendsImages: false,
-                  sendsFiles: false,
-                  hasTools: false,
-                  reasoningPreference: '',
-                },
-                identityKey: 'compaction',
-              }),
-              account: cloudState.account ?? null,
-            };
-          }
-          return { account: cloudState?.account ?? null };
+          return {
+            plan: buildAutoModelTurnPlan({
+              policy: state.autoPolicy,
+              cloudState: state,
+              requirements,
+              identityKey,
+            }),
+            account: state.account,
+          };
         }
-        const lockedModelId = this.lockedAutoModelByRequestId.get(owner.requestId);
-        if (lockedModelId) {
-          return { lockedModelId, account: cloudState?.account ?? null };
-        }
-        const record = await this.requireRuntime().inputRecord(laneKey(owner), owner.requestId);
+        const runtime = this.requireRuntime();
+        const record = await runtime.inputRecord(key, requestId);
         if (!record) return {};
-        const stored = readPiSubmission(await this.requireRuntime().submissionMetadata(record));
-        const plan = stored.metadata.autoModelPlan as unknown as AutoModelTurnPlan | undefined;
-        const entries = await this.requireRuntime().turnEntries(laneKey(owner), record);
-        const answeredModelId = findAnsweredAutoModelId(entries);
-        if (answeredModelId) {
-          this.rememberLockedAutoModel(owner, owner.requestId, answeredModelId);
-          return { lockedModelId: answeredModelId, account: cloudState?.account ?? null };
+        const stored = readPiSubmission(await runtime.submissionMetadata(record));
+        const {
+          autoModelPlan: baseline,
+          autoModelIdentityKey: identityKey,
+          autoModelRequirements: submitted,
+          autoModelStickyChoice,
+          autoModelEpoch,
+        } = stored.metadata as unknown as Partial<AutoModelSubmission>;
+        const assertIdentity = () => {
+          if (cloud && identityKey !== cloud.getAutoIdentityKey?.())
+            throw new CloudAccessError('signed_out');
+        };
+        assertIdentity();
+        const lockedModelId =
+          this.autoTurnStateByRequestId.get(requestId)?.resolvedAutoModel?.modelId ??
+          findAnsweredAutoModelId(await runtime.turnEntries(key, record));
+        if (lockedModelId) {
+          assertIdentity();
+          return { lockedModelId, assertIdentity };
+        }
+
+        const getChoice = this.requirePorts().getSessionAutoModelChoice;
+        const stickyChoice = getChoice ? await getChoice(owner.sessionId) : autoModelStickyChoice;
+        assertIdentity();
+        const cloudState = cloud?.getState();
+        const epoch = cloud?.getAutoModelEpoch?.() ?? 0;
+        let plan = baseline;
+        if (cloudState) {
+          if (!cloudState.autoPolicy?.enabled || !identityKey)
+            throw new CloudAccessError('unavailable');
+          plan = buildAutoModelTurnPlan({
+            policy: cloudState.autoPolicy,
+            cloudState,
+            identityKey,
+            stickyChoice:
+              autoModelEpoch === undefined || autoModelEpoch === epoch ? stickyChoice : null,
+            requirements: {
+              ...requirements,
+              sendsFiles: requirements.sendsFiles || !!submitted?.sendsFiles,
+              reasoningPreference:
+                requirements.reasoningPreference || submitted?.reasoningPreference || '',
+              maxOutputTokens: requirements.maxOutputTokens ?? submitted?.maxOutputTokens,
+            },
+          });
+          if (!deepEqual(plan, baseline)) {
+            await runtime.saveAutoModelPlan(record, detachedJson(plan));
+            assertIdentity();
+          }
         }
         return {
           plan,
-          account: this.cloud?.getState().account ?? null,
-          onSwitching: (displayName) =>
-            this.publishAutoModelUpdate(owner, owner.requestId!, displayName),
+          assertIdentity,
+          account: cloudState?.account,
+          onSwitching: (displayName) => this.publishAutoModelUpdate(owner, requestId, displayName),
           onLocked: (attempt) => {
-            this.rememberLockedAutoModel(owner, owner.requestId!, attempt.modelId);
-            this.publishAutoModelUpdate(owner, owner.requestId!, null, {
-              uniqueModelId: createUniqueModelId(CLOUD_PROVIDER_ID, attempt.modelId),
-              providerId: CLOUD_PROVIDER_ID,
-              modelId: attempt.modelId,
-              name: attempt.displayName,
-            });
+            if (identityKey) this.rememberLockedAutoModel(key, identityKey, epoch, attempt.modelId);
+            this.publishAutoModelUpdate(
+              owner,
+              requestId,
+              null,
+              piAutoModelSnapshot(attempt.modelId, attempt.displayName),
+            );
           },
           onModelUnavailable: () => {
             void this.cloud?.refreshAutoPolicy?.('manual').catch(() => {});
@@ -647,6 +680,8 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       this.providerOwners.clear();
       this.slots.clear();
       this.taskPayloadLimits.clear();
+      this.lastLockedAutoModelByLane.clear();
+      this.autoTurnStateByRequestId.clear();
       this.observers.clear();
       for (const extension of this.registry.snapshot().installed())
         this.registry.uninstall(extension);
@@ -1233,6 +1268,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     });
     await this.rebinding(lane, () => runtime.retireSession(key));
     this.taskPayloadLimits.delete(key);
+    this.lastLockedAutoModelByLane.delete(key);
     this.configurations.delete(key);
     for (const [providerId, owner] of this.providerOwners)
       if (sameLane(owner, lane)) this.providerOwners.delete(providerId);
@@ -1319,33 +1355,21 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     const autoState = record.requestId
       ? this.autoTurnStateByRequestId.get(record.requestId)
       : undefined;
-    if (autoState?.resolvedAutoModel) return { ...turn, ...autoState };
-    const autoPlan = metadata?.autoModelPlan as unknown as AutoModelTurnPlan | undefined;
-    if (autoPlan) {
-      const answeredModelId = findAnsweredAutoModelId(entries);
-      if (answeredModelId) {
-        const displayName =
-          autoPlan.attempts.find((attempt) => attempt.modelId === answeredModelId)?.displayName ??
-          answeredModelId;
-        const resolvedAutoModel: AgentInferenceSnapshotV1['model'] = {
-          uniqueModelId: createUniqueModelId(CLOUD_PROVIDER_ID, answeredModelId),
-          providerId: CLOUD_PROVIDER_ID,
-          modelId: answeredModelId,
-          name: displayName,
-        };
-        return { ...turn, ...autoState, resolvedAutoModel };
-      }
-    }
     return autoState ? { ...turn, ...autoState } : turn;
   }
 
-  private rememberLockedAutoModel(owner: RuntimeLane, requestId: string, modelId: string): void {
-    if (this.lockedAutoModelByRequestId.size >= 200) {
-      const oldest = this.lockedAutoModelByRequestId.keys().next().value;
-      if (oldest) this.lockedAutoModelByRequestId.delete(oldest);
+  private rememberLockedAutoModel(
+    key: string,
+    identityKey: string,
+    epoch: number,
+    modelId: string,
+  ): void {
+    this.lastLockedAutoModelByLane.delete(key);
+    this.lastLockedAutoModelByLane.set(key, { identityKey, epoch, modelId });
+    if (this.lastLockedAutoModelByLane.size > 200) {
+      const oldest = this.lastLockedAutoModelByLane.keys().next().value;
+      if (oldest) this.lastLockedAutoModelByLane.delete(oldest);
     }
-    this.lockedAutoModelByRequestId.set(requestId, modelId);
-    this.lastLockedAutoModelByLane.set(laneKey(owner), modelId);
   }
 
   private publishAutoModelUpdate(
@@ -2094,25 +2118,4 @@ function parseBoundary(value: string): EntryId {
 function requireSignal(context: Context) {
   if (!context.abortSignal) throw new Error('The durable invocation has no cancellation owner.');
   return context.abortSignal;
-}
-
-function findAnsweredAutoModelId(entries: readonly EntryRecord[]): string | undefined {
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const messages = entries[i]?.model;
-    if (!messages) continue;
-    for (let j = messages.length - 1; j >= 0; j--) {
-      const message = messages[j];
-      if (
-        message &&
-        message.role === 'assistant' &&
-        hasResponseContent(message) &&
-        typeof message.model === 'string' &&
-        message.model.length > 0 &&
-        message.model !== CLOUD_AUTO_MODEL_ID
-      ) {
-        return message.model;
-      }
-    }
-  }
-  return undefined;
 }

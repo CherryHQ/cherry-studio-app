@@ -1,5 +1,7 @@
 import * as z from 'zod';
 
+import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
+
 import type { CloudDistributionChannel } from './cloudDistributionChannel';
 
 export type { CloudDistributionChannel } from './cloudDistributionChannel';
@@ -10,10 +12,55 @@ export const CLOUD_DEFAULT_CHAT_ENDPOINT = 'anthropic-messages' as const;
 export const CLOUD_AUTO_MODEL_ID = 'auto';
 export const DEFAULT_AUTO_MODEL_CONTEXT_WINDOW = 128_000;
 export const DEFAULT_AUTO_MODEL_MAX_OUTPUT_TOKENS = 8_192;
-export type CloudModelUse = 'agent' | 'general';
+export type CloudModelUse = 'agent' | 'general' | 'translate';
 
 export function isCloudAutoModelId(modelId: string): boolean {
   return modelId === CLOUD_AUTO_MODEL_ID;
+}
+
+// Unmarked upstream responses can have their own error.code. Only a Cherry header or
+// a gateway envelope identifies a previously unknown code as a gateway failure.
+export const CloudGatewayCodeSchema = z.enum([
+  'ACCOUNT_CLOSED',
+  'ACCOUNT_DISABLED',
+  'ENTITLEMENT_INACTIVE',
+  'CONCURRENCY_LIMITED',
+  'QUOTA_EXHAUSTED',
+  'UPSTREAM_UNAVAILABLE',
+  'CLOUD_SERVICE_UNAVAILABLE',
+  'AUTH_REQUIRED',
+  'SESSION_EXPIRED',
+  'REAUTH_REQUIRED',
+  'REQUEST_REPLAYED',
+  'AMD_ACTIVATION_REQUIRED',
+  'AMD_CREDENTIAL_INVALID',
+  'AMD_ACCESS_DENIED',
+  'MODEL_UNAVAILABLE',
+  'RATE_LIMITED',
+  'IDEMPOTENCY_KEY_CONFLICT',
+  'REQUEST_ALREADY_COMPLETED',
+  'REQUEST_CANCELLED',
+  'REQUEST_OUTCOME_UNKNOWN',
+  'REQUEST_IN_PROGRESS',
+  'INTERNAL_ERROR',
+  'INVALID_REQUEST',
+  'CLIENT_UPGRADE_REQUIRED',
+]);
+
+const gatewayErrorSchema = z.object({
+  type: z.string().optional().catch(undefined),
+  request_id: z.string().optional().catch(undefined),
+  code: z.string().optional().catch(undefined),
+  error: z.object({ code: z.string().optional() }).optional().catch(undefined),
+});
+
+export function readCloudGatewayCode(body: unknown, header?: string | null): string | undefined {
+  const explicit = diagnosticIdentifier(header?.trim());
+  if (explicit) return explicit;
+  const data = gatewayErrorSchema.safeParse(body).data;
+  const code = data?.error?.code ?? data?.code;
+  if (data?.type === 'error' && data.request_id !== undefined) return diagnosticIdentifier(code);
+  return CloudGatewayCodeSchema.safeParse(code).data;
 }
 
 const UnitsSchema = z.number().int().nonnegative();
@@ -689,6 +736,11 @@ export type CloudState = Readonly<{
 export type CloudRefreshMode = 'manual' | 'background' | 'if-stale';
 export type CloudDefaultModelSwitch = Readonly<{ modelId: string; modelName: string }>;
 
+export type CloudAutoPolicyPort = Pick<CloudModule, 'getState' | 'refreshAutoPolicy'> & {
+  getAutoIdentityKey?(): string;
+  getAutoModelEpoch?(): number;
+};
+
 export interface CloudModule {
   getState(): CloudState;
   subscribe(listener: () => void): () => void;
@@ -716,7 +768,10 @@ export function isCloudAmdModel(model: CloudModel): boolean {
   return model.provider === 'amd' && model.endpoint_type === 'openai-chat-completions';
 }
 
-function isEffectiveEntitlement(entry: CloudAccount['entitlements'][number], now: number): boolean {
+export function isEffectiveEntitlement(
+  entry: CloudAccount['entitlements'][number],
+  now: number,
+): boolean {
   return (
     entry.status === 'active' &&
     (!entry.starts_at || Date.parse(entry.starts_at) <= now) &&
@@ -726,6 +781,7 @@ function isEffectiveEntitlement(entry: CloudAccount['entitlements'][number], now
 
 export function supportsCloudModelUse(model: CloudModel, use: CloudModelUse): boolean {
   const features = model.available_features;
+  if (use === 'translate') return features.includes('translate');
   return use === 'agent'
     ? features.includes('agent') || features.includes('chat')
     : features.includes('chat') && features.includes('translate');

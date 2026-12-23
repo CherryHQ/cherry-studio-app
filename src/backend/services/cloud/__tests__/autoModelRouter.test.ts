@@ -13,7 +13,7 @@ import {
   mapReasoningEffortToAutoPreference,
   profileForAutoAction,
 } from '../autoModelRouter';
-import { cloudSnapshot } from './_cloudFixtures';
+import { callableCloudModels, cloudSnapshot } from './_cloudFixtures';
 
 function makePolicy(overrides: Record<string, unknown> = {}): CloudEnabledAutoModelPolicy {
   const parsed = parseCloudAutoModelPolicy({
@@ -80,7 +80,43 @@ function makePolicy(overrides: Record<string, unknown> = {}): CloudEnabledAutoMo
   return parsed;
 }
 
+function routingState(): CloudState {
+  const state = cloudSnapshot();
+  return {
+    ...state,
+    models: [
+      ...state.models,
+      ...callableCloudModels(
+        'flash-chat',
+        'reason-chat',
+        'long-chat',
+        'unsupported-proto',
+        'translator-fast',
+        'small-64k',
+        'window-sized-64k',
+        'large-128k',
+      ),
+    ],
+  };
+}
+
 describe('autoModelRouter', () => {
+  test('does not grant access to missing candidates from the policy alone', () => {
+    const plan = buildAutoModelTurnPlan({
+      policy: makePolicy(),
+      cloudState: cloudSnapshot(),
+      identityKey: 'id-a',
+      requirements: {
+        actionKind: 'agent',
+        estimatedInputTokens: 100,
+        sendsImages: false,
+        sendsFiles: false,
+        hasTools: false,
+        reasoningPreference: '',
+      },
+    });
+    expect(plan.attempts.map((item) => item.modelId)).toEqual(['cloud-model']);
+  });
   test('maps actions and reasoning efforts to protocol profiles and preferences', () => {
     expect(profileForAutoAction('agent')).toBe('agent');
     expect(profileForAutoAction('translation')).toBe('translate');
@@ -96,7 +132,7 @@ describe('autoModelRouter', () => {
   });
 
   test('falls back from missing agent/translate/quick profiles to chat or default_profile', () => {
-    const state = cloudSnapshot();
+    const state = routingState();
     const policy = makePolicy();
     const agentPlan = buildAutoModelTurnPlan({
       policy,
@@ -156,7 +192,7 @@ describe('autoModelRouter', () => {
   });
 
   test('orders strict matches ahead of relaxed hard-matches and entitled fallback_model_ids', () => {
-    const state = cloudSnapshot();
+    const state = routingState();
     const policy = makePolicy({
       profiles: {
         agent: {
@@ -224,7 +260,7 @@ describe('autoModelRouter', () => {
   });
 
   test('enforces file-input, image-recognition, reasoning, and window hard constraints', () => {
-    const state = cloudSnapshot();
+    const state = routingState();
     const policy = makePolicy();
     const plan = buildAutoModelTurnPlan({
       policy,
@@ -244,7 +280,7 @@ describe('autoModelRouter', () => {
   });
 
   test('handles upgrade_only, conversation, none stickiness and identity/revision resets', () => {
-    const state = cloudSnapshot();
+    const state = routingState();
     const policy = makePolicy();
     const requirements = {
       actionKind: 'agent' as const,
@@ -289,6 +325,19 @@ describe('autoModelRouter', () => {
       version: 'plan/plan-1/4',
     });
 
+    const noStickiness = buildAutoModelTurnPlan({
+      policy: makePolicy({
+        session_stickiness: { mode: 'none', reset_on_policy_revision_change: false },
+      }),
+      cloudState: state,
+      requirements,
+      stickyChoice: { identityKey: 'id-a', modelId: 'reason-chat', version: 'plan/plan-1/4' },
+      identityKey: 'id-a',
+    });
+    expect(noStickiness.sticky).toBeUndefined();
+    expect(noStickiness.attempts[0]?.modelId).toBe('flash-chat');
+    expect(computeNextAutoModelChoice(noStickiness, 'flash-chat', 'id-a')).toBeNull();
+
     // Different identity or changed revision when reset=true clears sticky priority.
     const mismatchIdentity = buildAutoModelTurnPlan({
       policy,
@@ -313,7 +362,7 @@ describe('autoModelRouter', () => {
   });
 
   test('identifies sibling models sharing only exhausted quota pools', () => {
-    const state = cloudSnapshot();
+    const state = routingState();
     const basePool = state.account!.quota_pools[0]!;
     state.account!.quota_pools = [
       {
@@ -342,7 +391,7 @@ describe('autoModelRouter', () => {
   });
 
   test('reserves realistic default output headroom when maxOutputTokens is omitted without rejecting window-sized models', () => {
-    const state = cloudSnapshot();
+    const state = routingState();
     const policy = makePolicy({
       profiles: {
         agent: {
@@ -444,7 +493,7 @@ describe('autoModelRouter', () => {
   test('unifies actionKind to CloudModelUse, filters unavailable catalog candidates, and estimates CJK conservatively', () => {
     expect(cloudModelUseForAutoAction('agent')).toBe('agent');
     expect(cloudModelUseForAutoAction('quick_action')).toBe('agent');
-    expect(cloudModelUseForAutoAction('translation')).toBe('general');
+    expect(cloudModelUseForAutoAction('translation')).toBe('translate');
 
     const chinese = '你好世界这是一个中文测试提示词';
     expect(estimateAutoTextTokens(chinese)).toBeGreaterThan(chinese.length);
@@ -462,7 +511,7 @@ describe('autoModelRouter', () => {
         {
           ...baseState.models[0]!,
           id: 'trans-ok',
-          available_features: ['chat', 'translate'],
+          available_features: ['translate'],
         },
       ],
       account: {

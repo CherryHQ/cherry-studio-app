@@ -55,6 +55,7 @@ export class PiRuntimeService
       refreshAutoPolicy: (mode?: CloudRefreshMode) =>
         application.get('CloudRuntime').refreshAutoPolicy(mode),
       getAutoIdentityKey: () => application.get('CloudRuntime').getAutoIdentityKey(),
+      getAutoModelEpoch: () => application.get('CloudRuntime').getAutoModelEpoch(),
     };
   }
 

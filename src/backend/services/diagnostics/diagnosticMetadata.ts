@@ -1,3 +1,5 @@
+import * as z from 'zod';
+
 import { projectDiagnosticContext } from '@/backend/utils/diagnosticContext';
 import {
   readModelLimitSource,
@@ -142,6 +144,7 @@ const TRACE_NUMBER_FIELDS = new Set([
   'agent.recovery.queued_write_count',
   'agent.recovery.placed_input_count',
 ]);
+const UsageRequestIdSchema = z.uuidv4();
 const TRACE_FIELDS = new Set([
   ...TRACE_NUMBER_FIELDS,
   ...RESPONSES_REQUEST_OPTION_ATTRIBUTES,
@@ -153,6 +156,7 @@ const TRACE_FIELDS = new Set([
   'error.provider.param',
   'error.schema.issue',
   'cherry.gateway.request_id',
+  'cherry.usage.request_id',
   'error.product_reason',
   'error.origin',
   'error.retryable',
@@ -206,6 +210,7 @@ function metadataValue(key: string, value: unknown): string | number | boolean |
   if (key === 'error.provider.param') return diagnosticRequestParameter(value);
   if (RESPONSES_REQUEST_OPTION_ATTRIBUTES.has(key))
     return diagnosticResponsesRequestOption(key, value);
+  if (key === 'cherry.usage.request_id') return UsageRequestIdSchema.safeParse(value).data;
   if (key === 'cherry.gateway.request_id') return diagnosticGatewayRequestId(value);
   if (key === 'gen_ai.request.message_roles') return diagnosticMessageRoles(value);
   if (key === 'gen_ai.request.model_omitted') return value === true ? true : undefined;

@@ -16,7 +16,6 @@ import {
   buildAutoModelTurnPlan,
   estimateAutoTextTokens,
   mapReasoningEffortToAutoPreference,
-  type AutoModelTurnPlan,
 } from '@/backend/services/cloud/autoModelRouter';
 import type { AgentSkillWorkflow, BuiltInSkillOffer } from '@/backend/services/skill';
 import {
@@ -30,6 +29,7 @@ import {
   type AgentSubmitMessageInput,
 } from '@/shared/contracts/agent';
 import { CLOUD_AUTO_MODEL_ID, CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
+import type { AutoModelSubmission } from '@/shared/contracts/cloudAutoRouter';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@/shared/data/types/builtInToolNames';
@@ -164,11 +164,11 @@ export type TurnPreparationDependencies = {
   webTools?(): Promise<RuntimeWebTools>;
 };
 
+type TurnAutoMetadata = AutoModelSubmission | { autoModelPlan?: never };
+
 /** Everything the Host needs to reserve and execute a turn, frozen before the first write. */
-export type TurnPlan = {
+export type TurnPlan = TurnAutoMetadata & {
   agent: AgentDefinition;
-  autoModelPlan?: AutoModelTurnPlan;
-  autoModelIdentityKey?: string;
   /** Captured before tools resolve; subsequent Session switches do not alter this turn. */
   workspaceFolderId?: string;
   documentParserMode: DocumentParserMode;
@@ -809,7 +809,7 @@ export async function prepareQueuedTurn(
     agent.mode,
   );
   const { tools, webTools } = activeConfiguration;
-  const resolvedInference = await resolveTurnInferenceAndAutoPlan({
+  const { model: inferenceModel, ...autoSubmission } = await resolveTurnInferenceAndAutoPlan({
     dependencies,
     sessionId: parsed.sessionId,
     agent,
@@ -820,16 +820,13 @@ export async function prepareQueuedTurn(
     signal,
   });
   const inferenceSnapshot = createAgentInferenceSnapshot({
-    model: resolvedInference.model,
+    model: inferenceModel,
     options,
     tools,
   });
   return {
     ...basePlan,
-    ...(resolvedInference.autoModelPlan ? { autoModelPlan: resolvedInference.autoModelPlan } : {}),
-    ...(resolvedInference.autoModelIdentityKey
-      ? { autoModelIdentityKey: resolvedInference.autoModelIdentityKey }
-      : {}),
+    ...autoSubmission,
     ...(scope.delegated ? { delegated: true } : {}),
     ...(scope.readOnlyTools ? { readOnlyTools: true } : {}),
     ...(grantedFiles.length ? { authorizedFileEntryIds: grantedFiles } : {}),
@@ -1283,7 +1280,7 @@ export async function prepareResolvedTurn(
     agent.mode,
   );
 
-  const resolvedInference = await resolveTurnInferenceAndAutoPlan({
+  const { model: inferenceModel, ...autoSubmission } = await resolveTurnInferenceAndAutoPlan({
     dependencies,
     sessionId: 'sessionId' in parsed ? parsed.sessionId : undefined,
     agent,
@@ -1294,7 +1291,7 @@ export async function prepareResolvedTurn(
     signal,
   });
   const inferenceSnapshot = createAgentInferenceSnapshot({
-    model: resolvedInference.model,
+    model: inferenceModel,
     options: agent.options,
     tools,
   });
@@ -1308,10 +1305,7 @@ export async function prepareResolvedTurn(
 
   return {
     agent,
-    ...(resolvedInference.autoModelPlan ? { autoModelPlan: resolvedInference.autoModelPlan } : {}),
-    ...(resolvedInference.autoModelIdentityKey
-      ? { autoModelIdentityKey: resolvedInference.autoModelIdentityKey }
-      : {}),
+    ...autoSubmission,
     ...(session.workspaceFolderId ? { workspaceFolderId: session.workspaceFolderId } : {}),
     documentParserMode,
     hasMessages: storedTurnContext.hasMessages,
@@ -1424,11 +1418,11 @@ async function resolveTurnInferenceAndAutoPlan({
   runtimeContentAttachments: RuntimeAttachmentContents;
   tools: readonly RuntimeTool[];
   signal: AbortSignal;
-}): Promise<{
-  model: Awaited<ReturnType<AgentInferenceModelResolver>>;
-  autoModelPlan?: AutoModelTurnPlan;
-  autoModelIdentityKey?: string;
-}> {
+}): Promise<
+  TurnAutoMetadata & {
+    model: Awaited<ReturnType<AgentInferenceModelResolver>>;
+  }
+> {
   if (agent.model.providerId !== CLOUD_PROVIDER_ID || agent.model.modelId !== CLOUD_AUTO_MODEL_ID) {
     return { model: await resolveTurnInferenceModel(dependencies, agent.model, signal) };
   }
@@ -1444,6 +1438,7 @@ async function resolveTurnInferenceAndAutoPlan({
     fail('EXECUTION_UNAVAILABLE', 'Cherry Cloud auto model is currently unavailable.');
   }
   const identityKey = cloud.getAutoIdentityKey?.() ?? 'guest';
+  const autoModelEpoch = cloud.getAutoModelEpoch?.() ?? 0;
 
   const stickyChoice = sessionId
     ? await raceAbort(
@@ -1467,6 +1462,13 @@ async function resolveTurnInferenceAndAutoPlan({
   const sendsFiles = [...runtimeContentAttachments.values()].some(
     (part) => part.type === 'text-attachment' && part.inlinePdf === true,
   );
+  const autoModelRequirements = {
+    sendsFiles,
+    reasoningPreference: mapReasoningEffortToAutoPreference(agent.options.reasoningEffort),
+    ...(agent.options.maxOutputTokens !== undefined
+      ? { maxOutputTokens: agent.options.maxOutputTokens }
+      : {}),
+  };
   const autoModelPlan = buildAutoModelTurnPlan({
     policy: cloudState.autoPolicy,
     cloudState,
@@ -1481,13 +1483,9 @@ async function resolveTurnInferenceAndAutoPlan({
         runtimeContentAttachments,
         tools,
       ),
-      ...(agent.options.maxOutputTokens !== undefined
-        ? { maxOutputTokens: agent.options.maxOutputTokens }
-        : {}),
+      ...autoModelRequirements,
       sendsImages,
-      sendsFiles,
       hasTools: tools.length > 0,
-      reasoningPreference: mapReasoningEffortToAutoPreference(agent.options.reasoningEffort),
     },
   });
   const firstAttempt = autoModelPlan.attempts[0];
@@ -1517,6 +1515,9 @@ async function resolveTurnInferenceAndAutoPlan({
     model: modelSnapshot,
     autoModelPlan,
     autoModelIdentityKey: identityKey,
+    autoModelEpoch,
+    autoModelStickyChoice: stickyChoice,
+    autoModelRequirements,
   };
 }
 

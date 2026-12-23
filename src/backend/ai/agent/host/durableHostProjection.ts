@@ -40,6 +40,7 @@ export const DurableTurnMetadataSchema = z.object({
   userCreatedAt: z.string().optional(),
   autoModelPlan: z.custom<AutoModelTurnPlan>().optional(),
   autoModelIdentityKey: z.string().optional(),
+  autoModelEpoch: z.number().int().nonnegative().optional(),
 });
 
 // The metadata and part boundaries validate these two fields before assembly. safeExtend

@@ -4059,25 +4059,7 @@ describe('SqliteAgentSessionStore message tree', () => {
 
     expect(await store.getSessionAutoModelChoice?.(sessionId)).toBeNull();
 
-    const readUpdatedAt = () =>
-      (
-        harness.raw
-          .prepare('SELECT updated_at AS updatedAt FROM agent_session WHERE id = ?')
-          .get(sessionId) as { updatedAt: number } | undefined
-      )?.updatedAt;
-
-    const beforeChoice = readUpdatedAt();
-    await store.setSessionAutoModelChoice?.(sessionId, {
-      identityKey: 'account-a',
-      modelId: 'resolved-model',
-      version: 'plan/p1/4',
-    });
-    expect(readUpdatedAt()).toEqual(beforeChoice);
-    expect(await store.getSessionAutoModelChoice?.(sessionId)).toEqual({
-      identityKey: 'account-a',
-      modelId: 'resolved-model',
-      version: 'plan/p1/4',
-    });
+    const choice = { identityKey: 'account-a', modelId: 'resolved-model', version: 'plan/p1/4' };
 
     const reserved = await store.reserveSubmission({
       ...messageIds(),
@@ -4095,7 +4077,7 @@ describe('SqliteAgentSessionStore message tree', () => {
         name: 'Resolved Model',
       },
     };
-    const finalized = await store.finalizeAssistantMessage({
+    const completion: FinalizeAssistantMessageInput = {
       assistantMessageId: reserved.assistantMessage.id,
       turnId: reserved.turnId,
       status: 'success',
@@ -4106,13 +4088,36 @@ describe('SqliteAgentSessionStore message tree', () => {
       runtimeStats: { runtimeTiming: terminalTiming() },
       modelId: resolvedModelId,
       inferenceSnapshot: updatedSnapshot,
+    };
+    harness.raw
+      .exec(`CREATE TRIGGER reject_choice BEFORE UPDATE OF auto_model_choice ON agent_session
+      BEGIN SELECT RAISE(ABORT, 'cannot set choice'); END;`);
+    await expect(
+      store.finalizeAssistantMessage({ ...completion, autoModelChoice: choice }),
+    ).rejects.toThrow();
+    expect(await store.getSessionAutoModelChoice?.(sessionId)).toBeNull();
+    expect(await store.getMessage(sessionId, reserved.assistantMessage.id)).not.toMatchObject({
+      status: 'success',
     });
+    harness.raw.exec('DROP TRIGGER reject_choice');
+    const finalized = await store.finalizeAssistantMessage({
+      ...completion,
+      autoModelChoice: choice,
+    });
+    expect(await store.getSessionAutoModelChoice?.(sessionId)).toEqual(choice);
     expect(finalized.modelId).toBe(resolvedModelId);
     expect(finalized.inferenceSnapshot).toEqual({
       status: 'supported',
       snapshot: updatedSnapshot,
     });
 
+    await store.finalizeAssistantMessage(completion);
+    expect(await store.getSessionAutoModelChoice?.(sessionId)).toEqual(choice);
+    await store.finalizeAssistantMessage({ ...completion, autoModelChoice: null });
+    expect(await store.getSessionAutoModelChoice?.(sessionId)).toBeNull();
+  });
+
+  test('clears only the withdrawn identity without changing session activity', async () => {
     // Verify shared clearAutoModelChoicesForIdentity helper directly against a migrated database.
     const helperSqlite = new DatabaseSync(':memory:');
     try {
@@ -4128,10 +4133,8 @@ describe('SqliteAgentSessionStore message tree', () => {
         INSERT INTO agent_session (id, agent_id, name, auto_model_choice, last_activity_at, created_at, updated_at)
         VALUES ('s1', 'a1', 'Session', '${JSON.stringify({ identityKey: 'account-a', modelId: 'resolved-model', version: 'plan/p1/4' })}', ${now}, ${now}, ${now});
       `);
-      const nonMatchingCleared = await dbService.withWriteTx((tx) =>
-        clearAutoModelChoicesForIdentity(tx, 'account-b'),
-      );
-      expect(nonMatchingCleared).toBe(0);
+      await dbService.withWriteTx((tx) => clearAutoModelChoicesForIdentity(tx, 'account-b'));
+
       const preservedRow = helperSqlite
         .prepare(
           'SELECT auto_model_choice AS choice, updated_at AS updatedAt FROM agent_session WHERE id = ?',
@@ -4140,10 +4143,7 @@ describe('SqliteAgentSessionStore message tree', () => {
       expect(preservedRow.choice).not.toBeNull();
       expect(preservedRow.updatedAt).toBe(now);
 
-      const cleared = await dbService.withWriteTx((tx) =>
-        clearAutoModelChoicesForIdentity(tx, 'account-a'),
-      );
-      expect(cleared).toBe(1);
+      await dbService.withWriteTx((tx) => clearAutoModelChoicesForIdentity(tx, 'account-a'));
       const row = helperSqlite
         .prepare(
           'SELECT auto_model_choice AS choice, updated_at AS updatedAt FROM agent_session WHERE id = ?',

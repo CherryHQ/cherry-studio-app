@@ -11,6 +11,7 @@ import type {
 } from '@earendil-works/pi-ai';
 import { lazyStream } from '@earendil-works/pi-ai/api/lazy';
 import { createModels, createProvider } from '@earendil-works/pi-ai/models';
+import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import type { CompactionPolicy } from '@earendil-works/pi-durable';
 
 import { defaultAppHeaders } from '@/backend/utils/defaultAppHeaders';
@@ -19,7 +20,12 @@ import {
   CLOUD_PROVIDER_ID,
   type CloudAccount,
 } from '@/shared/contracts/cloud';
-import { type AutoModelAttempt, type AutoModelTurnPlan } from '@/shared/contracts/cloudAutoRouter';
+import {
+  mapReasoningEffortToAutoPreference,
+  type AutoModelTurnRequirements,
+  type AutoModelAttempt,
+  type AutoModelTurnPlan,
+} from '@/shared/contracts/cloudAutoRouter';
 import { readKnownAiFinishReason } from '@/shared/utils/aiFailure';
 
 import type { TraceSpan } from '../../../observability';
@@ -42,7 +48,12 @@ import type {
   PiStreamPayloadBudget,
 } from './piModelTypes';
 import { positiveTokenCount, resolvePiOutputPolicy } from './piOutputReservation';
-import { hasResponseContent, measuredStream, providerErrorEvent } from './piStreamEvents';
+import {
+  hasResponseContent,
+  measuredStream,
+  providerErrorEvent,
+  terminalAutoError,
+} from './piStreamEvents';
 import { applyPiWebReplay, PiWebResponse } from './PiWebResponse';
 import {
   isPiNativeWebActivity,
@@ -89,10 +100,11 @@ export function createPiDurableModels(
   autoRouting?: (
     providerSessionId: string | undefined,
     signal: AbortSignal | undefined,
-    estimatedInputTokens?: number,
+    requirements: AutoModelTurnRequirements,
   ) => Promise<{
     plan?: AutoModelTurnPlan;
     lockedModelId?: string;
+    assertIdentity?: () => void;
     account?: CloudAccount | null;
     onSwitching?: (displayName: string, modelId: string) => void;
     onLocked?: (attempt: AutoModelAttempt) => void;
@@ -147,6 +159,7 @@ export function createPiDurableModels(
       options?: SimpleStreamOptions,
     ) =>
       lazyStream(model, async () => {
+        const isAuto = model.provider === CLOUD_PROVIDER_ID && model.id === CLOUD_AUTO_MODEL_ID;
         let secrets: readonly string[] = [];
         let trace: TraceSpan | undefined;
         let failureStage: PiModelFailureStage = 'configuration';
@@ -163,6 +176,30 @@ export function createPiDurableModels(
           if (model.api === 'cherry-image') return imageModelStream(model, context);
           const reportUsage = await captureUsage?.(options?.sessionId, options?.signal);
           options?.signal?.throwIfAborted();
+          const callerMaxTokens = positiveTokenCount(options?.maxTokens);
+          const selectedMaxTokens = positiveTokenCount(selected.maxOutputTokens);
+          const requestedMaxTokens =
+            callerMaxTokens === undefined
+              ? selectedMaxTokens
+              : selectedMaxTokens === undefined
+                ? callerMaxTokens
+                : Math.min(callerMaxTokens, selectedMaxTokens);
+          const recordUsage = async (
+            resolved: PiModelResolution,
+            usage: RuntimeUsageReport['usage'],
+            metrics: RuntimeUsageReport['metrics'],
+          ) => {
+            if (!reportUsage) return;
+            const requestId = globalThis.crypto.randomUUID();
+            if (isAuto) trace?.setAttributes({ 'cherry.usage.request_id': requestId });
+            await reportUsage({
+              requestId,
+              usage,
+              context: resolved.usageContext,
+              completedAt: Date.now(),
+              metrics,
+            });
+          };
           const buildCandidateStream = async (
             resolved: PiModelResolution,
             candidateModelId: string,
@@ -191,7 +228,7 @@ export function createPiDurableModels(
                   : effort;
             const onPayload = options?.onPayload;
             // The stored route is intersected with the credentials this request actually resolved.
-            const configured = webRoutes?.(attemptSignal);
+            const configured = webRoutes?.(options?.signal);
             const native = resolved.nativeWebTools;
             const nativeDrifted =
               configured?.nativeFailureGroup !== undefined &&
@@ -222,26 +259,18 @@ export function createPiDurableModels(
                   )
                 : undefined;
             const createStream = async (continuedContent?: JsonObject[]) => {
-              const requestStartedAt = Date.now();
-              const callerMaxTokens = positiveTokenCount(options?.maxTokens);
-              const selectedMaxTokens = positiveTokenCount(selected.maxOutputTokens);
-              const requestedMaxTokens =
-                callerMaxTokens === undefined
-                  ? selectedMaxTokens
-                  : selectedMaxTokens === undefined
-                    ? callerMaxTokens
-                    : Math.min(callerMaxTokens, selectedMaxTokens);
               const outputPolicy = resolveDurableOutputPolicy(resolved, requestedMaxTokens);
               const maxTokens = outputPolicy.mode === 'limit' ? outputPolicy.maxTokens : undefined;
               trace?.setAttributes(
                 piModelRequestAttributes(resolved, requestContext, outputPolicy),
               );
+              const requestStartedAt = Date.now();
               const stream = await resolved.streamFn(resolved.model, requestContext, {
                 ...options,
                 signal: attemptSignal,
                 trace,
                 maxPayloadBytes,
-                payloadBudget: payloadBudget?.(attemptSignal),
+                payloadBudget: payloadBudget?.(options?.signal),
                 onPayload: async (payload: unknown, wire: Model<Api>) => {
                   // A credential retry sends the request again; its metadata starts over.
                   if (!continuedContent) web?.reset();
@@ -296,24 +325,21 @@ export function createPiDurableModels(
                 secrets,
                 attemptSignal,
               );
-              if (!measurePerStepUsage) return guarded;
-              return measuredStream(guarded, requestStartedAt, async (usage, metrics) => {
-                await reportUsage?.({
-                  requestId: globalThis.crypto.randomUUID(),
-                  usage,
-                  context: resolved.usageContext,
-                  completedAt: Date.now(),
-                  metrics,
-                });
-              });
+              const events = measurePerStepUsage
+                ? measuredStream(guarded, requestStartedAt, (usage, metrics) =>
+                    recordUsage(resolved, usage, metrics),
+                  )
+                : guarded;
+              return { events, startedAt: requestStartedAt };
             };
             // Redaction rewrites diagnostic strings, so web facts join the message after it.
-            return webStream(
-              await createStream(),
+            const initial = await createStream();
+            const events = webStream(
+              initial.events,
               web,
               async (content) => {
                 try {
-                  return await createStream(content);
+                  return (await createStream(content)).events;
                 } catch (error) {
                   return piDurableSetupError(
                     resolved.model,
@@ -327,19 +353,31 @@ export function createPiDurableModels(
               resolved.configuredContextWindow,
               attemptSignal,
             );
+            return { stream: events, startedAt: initial.startedAt };
           };
 
           failureStage = 'model_resolution';
-          if (model.provider === CLOUD_PROVIDER_ID && model.id === CLOUD_AUTO_MODEL_ID) {
+          if (isAuto) {
             if (!autoRouting) {
               throw new Error('Cherry Cloud auto model plan is unavailable.');
             }
-            const estimatedInputTokens = estimatePiContextUsage(context.messages).tokens;
-            const auto = await autoRouting(
-              options?.sessionId,
-              options?.signal,
-              estimatedInputTokens,
-            );
+            const auto = await autoRouting(options?.sessionId, options?.signal, {
+              actionKind: 'agent',
+              estimatedInputTokens: estimatePiContextUsage(context.messages).tokens,
+              sendsImages: context.messages.some(
+                (message) =>
+                  Array.isArray(message.content) &&
+                  message.content.some((part) => part.type === 'image'),
+              ),
+              sendsFiles: context.messages.some(
+                (message) =>
+                  Array.isArray(message.content) &&
+                  message.content.some((part) => 'cherryProviderDocument' in part),
+              ),
+              hasTools: getCurrentTools(context.messages).length > 0,
+              reasoningPreference: mapReasoningEffortToAutoPreference(selected.reasoningEffort),
+              maxOutputTokens: requestedMaxTokens,
+            });
             if (auto.lockedModelId) {
               const resolved = await dependencies.resolveModel(
                 { providerId: CLOUD_PROVIDER_ID, modelId: auto.lockedModelId },
@@ -349,13 +387,14 @@ export function createPiDurableModels(
                 options?.signal,
               );
               failureStage = 'stream';
-              const stream = await buildCandidateStream(
+              auto.assertIdentity?.();
+              const { stream } = await buildCandidateStream(
                 resolved,
                 auto.lockedModelId,
                 options?.signal,
                 true,
               );
-              return tracedStream(stream, trace, options?.signal);
+              return tracedStream(terminalAutoStream(stream), trace, options?.signal);
             }
             if (auto.plan) {
               failureStage = 'stream';
@@ -367,18 +406,12 @@ export function createPiDurableModels(
                 callbacks: {
                   onSwitching: auto.onSwitching,
                   onLocked: (attempt) => auto.onLocked?.(attempt),
-                  onUsage: async (_attempt, resolved, usage, metrics) => {
-                    await reportUsage?.({
-                      requestId: globalThis.crypto.randomUUID(),
-                      usage,
-                      context: resolved.usageContext,
-                      completedAt: Date.now(),
-                      metrics,
-                    });
-                  },
+                  onUsage: (_attempt, resolved, usage, metrics) =>
+                    recordUsage(resolved, usage, metrics),
                   onModelUnavailable: auto.onModelUnavailable,
                 },
                 startAttempt: async (attempt, attemptSignal, onNativeWebActivity) => {
+                  auto.assertIdentity?.();
                   const resolved = await dependencies.resolveModel(
                     { providerId: CLOUD_PROVIDER_ID, modelId: attempt.modelId },
                     selected,
@@ -386,14 +419,15 @@ export function createPiDurableModels(
                     undefined,
                     attemptSignal,
                   );
-                  const stream = await buildCandidateStream(
+                  auto.assertIdentity?.();
+                  const { stream, startedAt } = await buildCandidateStream(
                     resolved,
                     attempt.modelId,
                     attemptSignal,
                     false,
                     onNativeWebActivity,
                   );
-                  return { resolution: resolved, stream };
+                  return { resolution: resolved, stream, startedAt };
                 },
               });
               return tracedStream(fallbackStream, trace, options?.signal);
@@ -409,7 +443,7 @@ export function createPiDurableModels(
             options?.signal,
           );
           failureStage = 'stream';
-          const protectedStream = await buildCandidateStream(
+          const { stream: protectedStream } = await buildCandidateStream(
             resolved,
             model.id,
             options?.signal,
@@ -421,7 +455,8 @@ export function createPiDurableModels(
             options?.signal?.aborted ? 'cancelled' : 'error',
             options?.signal?.aborted ? undefined : piModelErrorAttributes(error, failureStage),
           );
-          return piDurableSetupError(model, error, secrets, options?.signal?.aborted);
+          const failure = piDurableSetupError(model, error, secrets, options?.signal?.aborted);
+          return isAuto ? terminalAutoStream(failure) : failure;
         }
       });
 
@@ -601,6 +636,10 @@ function joinResponses(
     diagnostics: [...(previous.diagnostics ?? []), ...(current.diagnostics ?? [])],
     usage,
   };
+}
+
+async function* terminalAutoStream(source: AsyncIterable<AssistantMessageEvent>) {
+  for await (const event of source) yield event.type === 'error' ? terminalAutoError(event) : event;
 }
 
 async function* tracedStream(
