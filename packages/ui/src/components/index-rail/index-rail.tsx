@@ -10,6 +10,7 @@ import {
 import {
   type AccessibilityActionEvent,
   type LayoutChangeEvent,
+  Platform,
   type ScrollViewInstance,
   StyleSheet,
   Text,
@@ -26,8 +27,11 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { haptics } from '../../haptics';
+import { useGlassCapabilities } from '../../materials/use-glass-capabilities';
 import { duration } from '../../motion';
 import { useLiveReducedMotion } from '../../motion-preferences';
+import { cn } from '../../utils/cn';
+import { useLiquidBackdropId } from '../../utils/liquid-backdrop-context';
 import { IndexBackdrop } from './index-backdrop';
 import { indexAtPosition } from './index-geometry';
 
@@ -89,6 +93,15 @@ function Rail<T extends RailAnchor>({
   );
   const [previewHeight, setPreviewHeight] = useState(ESTIMATED_PREVIEW_HEIGHT);
   const reducedMotion = useLiveReducedMotion();
+  const {
+    reducedTransparency,
+    supportsAndroidGpuMaterial,
+    supportsLiquidGlass: hasLiquidGlass,
+  } = useGlassCapabilities();
+  const backdropId = useLiquidBackdropId();
+  const usesNativeLiquidGlass = Platform.OS === 'ios' && hasLiquidGlass && !reducedTransparency;
+  const usesAndroidGpuSurface =
+    Platform.OS === 'android' && backdropId !== undefined && supportsAndroidGpuMaterial;
   if (pressPreview && retainedPreview !== pressPreview) {
     setRetainedPreview(pressPreview);
   } else if (!pressPreview && retainedPreview && reducedMotion) {
@@ -124,7 +137,13 @@ function Rail<T extends RailAnchor>({
     };
   }, [hasRetainedPreview, hasVisiblePreview, previewOpacity, reducedMotion]);
 
-  const previewStyle = useAnimatedStyle(() => ({ opacity: previewOpacity.get() }));
+  // UIKit drops UIGlassEffect when an ancestor mounts with low opacity; keep GlassView opaque while opening.
+  const previewContainerStyle = useAnimatedStyle(() => ({
+    opacity: usesNativeLiquidGlass && hasVisiblePreview ? 1 : previewOpacity.get(),
+  }));
+  const previewContentStyle = useAnimatedStyle(() => ({
+    opacity: usesNativeLiquidGlass && hasVisiblePreview ? previewOpacity.get() : 1,
+  }));
 
   const navigate = useCallback(
     (index: number) => {
@@ -341,12 +360,15 @@ function Rail<T extends RailAnchor>({
         testID={testID}
       >
         <View
-          className="absolute inset-y-0 w-9 rounded-full border border-constant-white/65 shadow-sm shadow-constant-black/10 dark:border-border dark:shadow-constant-black/20"
+          className={cn(
+            'absolute inset-y-0 w-9 rounded-full',
+            !usesAndroidGpuSurface &&
+              'shadow-sm shadow-constant-black/10 dark:shadow-constant-black/20',
+          )}
+          collapsable={false}
           pointerEvents="none"
         >
-          <View className="absolute inset-0 overflow-hidden rounded-full">
-            <IndexBackdrop variant="rail" />
-          </View>
+          <IndexBackdrop variant="rail" />
         </View>
         <GestureDetector gesture={gesture}>
           <View className="w-full flex-1 overflow-hidden rounded-full" collapsable={false}>
@@ -385,25 +407,34 @@ function Rail<T extends RailAnchor>({
             importantForAccessibility="no-hide-descendants"
             onLayout={handlePreviewLayout}
             pointerEvents="none"
-            style={[{ top: previewTop }, previewStyle]}
+            style={[{ top: previewTop }, previewContainerStyle]}
             testID={previewTestID}
           >
-            <View className="w-38 rounded-3xl border border-constant-white/65 border-continuous shadow-md shadow-constant-black/10 dark:border-border dark:shadow-constant-black/25">
-              <View className="absolute inset-0 overflow-hidden rounded-3xl border-continuous">
-                <IndexBackdrop variant="preview" />
-              </View>
-              <View className="min-h-36 items-center justify-center gap-3 px-4 py-5">
-                <View className="size-12 overflow-hidden rounded-xl border-continuous">
-                  {renderIcon(displayedAnchor, 48)}
-                </View>
-                <Text
-                  className="w-full text-center font-semibold text-foreground text-lg"
-                  ellipsizeMode="middle"
-                  numberOfLines={2}
+            <View
+              className={cn(
+                'w-38 rounded-3xl border-continuous',
+                !usesAndroidGpuSurface &&
+                  'shadow-md shadow-constant-black/10 dark:shadow-constant-black/25',
+              )}
+              collapsable={false}
+            >
+              <IndexBackdrop variant="preview">
+                <Animated.View
+                  className="min-h-36 items-center justify-center gap-3 px-4 py-5"
+                  style={previewContentStyle}
                 >
-                  {displayedAnchor.label}
-                </Text>
-              </View>
+                  <View className="size-12 overflow-hidden rounded-xl border-continuous">
+                    {renderIcon(displayedAnchor, 48)}
+                  </View>
+                  <Text
+                    className="w-full text-center font-semibold text-foreground text-lg"
+                    ellipsizeMode="middle"
+                    numberOfLines={2}
+                  >
+                    {displayedAnchor.label}
+                  </Text>
+                </Animated.View>
+              </IndexBackdrop>
             </View>
           </Animated.View>
         ) : null}

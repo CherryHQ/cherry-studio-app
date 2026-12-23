@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { InsideBottomSheetContext } from '../../bottom-sheet/sheet-presentation-context';
 import { IndexedPicker } from '../indexed-picker';
 
 const mockScrollToIndex = jest.fn();
@@ -133,5 +134,55 @@ describe('IndexedPicker', () => {
       index: 4,
       viewPosition: 0.35,
     });
+  });
+
+  test('paints the enclosing page or bottom sheet surface inside ProgressiveBlur.Target', () => {
+    renderPicker({ isOpen: true, selectedIndex: 0 });
+    const pageTarget = renderer!.root.find(
+      (node) => node.type === View && node.props.className === 'bg-background',
+    );
+    expect(pageTarget).toBeDefined();
+    expect(
+      pageTarget.findAll((node) => node.props.className === 'absolute inset-0 dark:bg-secondary'),
+    ).toHaveLength(0);
+
+    act(() => {
+      renderer!.update(
+        <InsideBottomSheetContext value={true}>
+          <IndexedPicker
+            bottomInset={0}
+            data={rows}
+            density="default"
+            empty={<View />}
+            isOpen
+            keyExtractor={(item) => item}
+            rail={{
+              accessibilityHint: 'Jump',
+              accessibilityLabel: 'Index',
+              accessibilityValueText: (anchor) => anchor.label,
+              anchorIndexByListIndex: rows.map(() => 0),
+              anchors: [{ key: 'a', label: 'A', listIndex: 0 }],
+              itemCount: rows.length,
+              renderIcon: () => null,
+            }}
+            renderItem={({ item }) => <Text>{item}</Text>}
+            selectedIndex={0}
+          />
+        </InsideBottomSheetContext>,
+      );
+    });
+
+    const sheetTarget = renderer!.root.find(
+      (node) => node.type === View && node.props.className === 'bg-background dark:bg-popover',
+    );
+    expect(sheetTarget).toBeDefined();
+    expect(
+      sheetTarget.findAll(
+        (node) =>
+          node.type === View &&
+          node.props.className === 'absolute inset-0 dark:bg-secondary' &&
+          node.props.pointerEvents === 'none',
+      ),
+    ).toHaveLength(1);
   });
 });
