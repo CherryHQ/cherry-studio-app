@@ -1054,6 +1054,7 @@
   "cloud.amd.title": "AMD 免費模型",
   "cloud.amd.verify": "重新驗證 AMD 帳號",
   "cloud.amd.viewUsage": "查看 AMD 用量",
+  "cloud.autoModel.name": "預設",
   "cloud.billing.channelAlipayApp": "支付寶 App",
   "cloud.billing.checkoutFailed": "無法開啟結帳頁面，請再試一次。",
   "cloud.billing.errorMethodUnavailable": "此付款方式無法使用，正在重新檢查購買選項。",

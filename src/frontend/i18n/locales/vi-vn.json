@@ -1054,6 +1054,7 @@
   "cloud.amd.title": "Mô hình AMD miễn phí",
   "cloud.amd.verify": "Xác minh lại tài khoản AMD",
   "cloud.amd.viewUsage": "Xem mức sử dụng AMD",
+  "cloud.autoModel.name": "Mặc định",
   "cloud.billing.channelAlipayApp": "Ứng dụng Alipay",
   "cloud.billing.checkoutFailed": "Không thể mở trang thanh toán. Vui lòng thử lại.",
   "cloud.billing.errorMethodUnavailable": "Phương thức thanh toán này không khả dụng. Đang kiểm tra lại các tùy chọn mua.",

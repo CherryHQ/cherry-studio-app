@@ -1064,6 +1064,7 @@
   "cloud.amd.title": "Δωρεάν μοντέλα AMD",
   "cloud.amd.verify": "Νέα επαλήθευση λογαριασμού AMD",
   "cloud.amd.viewUsage": "Προβολή χρήσης AMD",
+  "cloud.autoModel.name": "Προεπιλογή",
   "cloud.billing.channelAlipayApp": "Εφαρμογή Alipay",
   "cloud.billing.checkoutFailed": "Δεν ήταν δυνατό να ανοίξει η σελίδα πληρωμής. Δοκιμάστε ξανά.",
   "cloud.billing.errorMethodUnavailable": "Αυτός ο τρόπος πληρωμής δεν είναι διαθέσιμος. Γίνεται νέος έλεγχος των επιλογών αγοράς.",

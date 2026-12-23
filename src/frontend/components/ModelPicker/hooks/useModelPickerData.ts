@@ -114,9 +114,6 @@ export function useModelPickerData({
               if (item.model.modelId === CLOUD_AUTO_MODEL_ID) {
                 return {
                   ...item,
-                  model: autoMeta?.description
-                    ? { ...item.model, description: autoMeta.description }
-                    : item.model,
                   isCloudFree: autoMeta?.is_free ?? false,
                 };
               }

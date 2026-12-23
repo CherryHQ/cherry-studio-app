@@ -25,6 +25,7 @@ import {
 } from '@/frontend/appShell/account';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { useCloud } from '@/frontend/hooks/useCloud';
+import { getCloudModelDisplayName } from '@/frontend/utils/modelDisplayName';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import {
   type CloudDefaultModelSwitch,
@@ -291,14 +292,15 @@ function CloudSubscriptionBillingBridgeHost({
   const { toast } = useToast();
   const { t } = useTranslation();
   const accountId = state.account?.account.id;
-  const onDefaultModelSwitch = useEffectEvent(({ modelName }: CloudDefaultModelSwitch) => {
-    toast.show({ label: t('cloud.subscription.defaultModelSwitched', { model: modelName }) });
+  const onDefaultModelSwitch = useEffectEvent(({ modelId, modelName }: CloudDefaultModelSwitch) => {
+    const displayName = getCloudModelDisplayName({ id: modelId, display_name: modelName }, t);
+    toast.show({ label: t('cloud.subscription.defaultModelSwitched', { model: displayName }) });
     const sheetState = getSubscriptionSheetState();
     if (sheetState.open) {
       onDefaultModelAdopted({
         accountId,
         request: sheetState.request,
-        name: modelName,
+        name: displayName,
       });
     }
   });

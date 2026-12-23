@@ -1,5 +1,6 @@
 import { useQueryClient, type UseQueryOptions } from '@tanstack/react-query';
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { useMutation, useQuery } from '@/frontend/data';
 import {
@@ -8,6 +9,7 @@ import {
   restoreQuerySnapshot,
   updateQueriesOptimistically,
 } from '@/frontend/data/utils/optimisticQueryUpdate';
+import { localizeAgentAutoModelName } from '@/frontend/utils/modelDisplayName';
 import type {
   CreateAgentDto,
   DeleteAgentResult,
@@ -22,13 +24,26 @@ const EMPTY_AGENTS: readonly Agent[] = Object.freeze([]);
 type AgentListData = OffsetPaginationResponse<Agent>;
 
 export function useAgentsApi(options: { enabled?: boolean } = {}) {
+  const { t } = useTranslation();
+  const autoModelName = t('cloud.autoModel.name');
   const query = useQuery('/agents', {
     enabled: options.enabled,
     query: { limit: AGENTS_MAX_LIMIT },
   });
+  const agents = useMemo(() => {
+    const items = query.data?.items;
+    if (!items) return EMPTY_AGENTS;
+    let changed = false;
+    const localized = items.map((agent) => {
+      const next = localizeAgentAutoModelName(agent, autoModelName);
+      if (next !== agent) changed = true;
+      return next;
+    });
+    return changed ? localized : items;
+  }, [autoModelName, query.data?.items]);
 
   return {
-    agents: query.data?.items ?? EMPTY_AGENTS,
+    agents,
     total: query.data?.total ?? 0,
     isLoading: query.isLoading,
     error: query.error,
@@ -38,15 +53,21 @@ export function useAgentsApi(options: { enabled?: boolean } = {}) {
 }
 
 export function useAgentApiById(id: string | undefined, options?: Pick<UseQueryOptions, 'retry'>) {
+  const { t } = useTranslation();
+  const autoModelName = t('cloud.autoModel.name');
   const enabled = Boolean(id);
   const query = useQuery('/agents/:id', {
     enabled,
     params: { id: id ?? '' },
     retry: options?.retry,
   });
+  const agent = useMemo(
+    () => (query.data ? localizeAgentAutoModelName(query.data, autoModelName) : undefined),
+    [autoModelName, query.data],
+  );
 
   return {
-    agent: query.data,
+    agent,
     isLoading: query.isLoading,
     error: query.error,
     refetch: query.refetch,

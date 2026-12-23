@@ -1074,6 +1074,7 @@
   "cloud.amd.title": "Modèles AMD gratuits",
   "cloud.amd.verify": "Vérifier à nouveau le compte AMD",
   "cloud.amd.viewUsage": "Voir l’utilisation AMD",
+  "cloud.autoModel.name": "Par défaut",
   "cloud.billing.channelAlipayApp": "Application Alipay",
   "cloud.billing.checkoutFailed": "Impossible d’ouvrir la page de paiement. Réessayez.",
   "cloud.billing.errorMethodUnavailable": "Ce mode de paiement est indisponible. Vérification des options d’achat en cours.",
