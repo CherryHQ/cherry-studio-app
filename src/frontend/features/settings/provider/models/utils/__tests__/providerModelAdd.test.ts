@@ -416,9 +416,46 @@ describe('provider model add helpers', () => {
         noInputModalitiesDrawing,
       ).vision,
     ).toBe(false);
+
+    const desktopChatBaseline = catalogModel('desktop-custom-vision', {
+      capabilities: [],
+      inputModalities: [MODALITY.TEXT, MODALITY.IMAGE],
+      outputModalities: undefined,
+    });
+    const desktopToDrawing = buildModelEditSettingsPatch(desktopChatBaseline, openaiProvider, {
+      ...createModelEditSettings(desktopChatBaseline),
+      capabilities: { drawing: true },
+    }).patch;
+    const desktopDrawingBaseline: Model = {
+      ...desktopChatBaseline,
+      capabilities: desktopToDrawing?.capabilities ?? desktopChatBaseline.capabilities,
+      outputModalities: desktopToDrawing?.outputModalities ?? desktopChatBaseline.outputModalities,
+    };
+    expect(desktopDrawingBaseline.outputModalities).toEqual([MODALITY.IMAGE]);
+    const desktopBackToText = buildModelEditSettingsPatch(desktopDrawingBaseline, openaiProvider, {
+      ...createModelEditSettings(desktopDrawingBaseline),
+      capabilities: { drawing: false },
+    }).patch;
+    expect(
+      getProviderModelAddCapabilities(
+        { ...createModelEditSettings(desktopDrawingBaseline), capabilities: { drawing: false } },
+        desktopDrawingBaseline,
+      ).vision,
+    ).toBe(true);
+    expect(desktopBackToText?.inputModalities).toEqual([MODALITY.TEXT, MODALITY.IMAGE]);
+    expect(
+      supportsChatImageInput({
+        ...desktopDrawingBaseline,
+        capabilities: desktopBackToText?.capabilities ?? desktopDrawingBaseline.capabilities,
+        inputModalities:
+          desktopBackToText?.inputModalities ?? desktopDrawingBaseline.inputModalities,
+        outputModalities:
+          desktopBackToText?.outputModalities ?? desktopDrawingBaseline.outputModalities,
+      }),
+    ).toBe(true);
   });
 
-  test('keeps UI and saved image input aligned when switching a multimodal embedding model to text', () => {
+  test('keeps UI, saved state, and runtime aligned when switching a multimodal embedding model to text', () => {
     const baseline = catalogModel('jina-clip-v1', {
       capabilities: [MODEL_CAPABILITY.EMBEDDING],
       inputModalities: [MODALITY.TEXT, MODALITY.IMAGE],
@@ -432,27 +469,39 @@ describe('provider model add helpers', () => {
     );
     expect(getProviderModelAddCapabilities(textForm, baseline)).toMatchObject({
       embedding: false,
-      vision: false,
+      vision: true,
     });
     const saved = build(textForm, baseline).input;
     expect(saved?.capabilities).not.toContain(MODEL_CAPABILITY.EMBEDDING);
-    expect(saved?.inputModalities).toEqual([MODALITY.TEXT]);
     expect(saved?.outputModalities).toEqual([MODALITY.TEXT]);
-    expect(supportsChatImageInput({ ...baseline, ...saved })).toBe(false);
+    expect(
+      supportsChatImageInput({
+        ...baseline,
+        capabilities: saved?.capabilities ?? baseline.capabilities,
+        inputModalities: saved?.inputModalities ?? baseline.inputModalities,
+        outputModalities: saved?.outputModalities ?? baseline.outputModalities,
+      }),
+    ).toBe(true);
 
-    const savedWithVision = build(
-      { ...textForm, capabilities: { ...textForm.capabilities, vision: true } },
+    const savedWithoutVision = build(
+      { ...textForm, capabilities: { ...textForm.capabilities, vision: false } },
       baseline,
     ).input;
-    expect(savedWithVision).toMatchObject({
-      capabilities: [MODEL_CAPABILITY.IMAGE_RECOGNITION],
-      inputModalities: [MODALITY.TEXT, MODALITY.IMAGE],
+    expect(savedWithoutVision).toMatchObject({
+      inputModalities: [MODALITY.TEXT],
       outputModalities: [MODALITY.TEXT],
     });
-    expect(supportsChatImageInput({ ...baseline, ...savedWithVision })).toBe(true);
+    expect(
+      supportsChatImageInput({
+        ...baseline,
+        capabilities: savedWithoutVision?.capabilities ?? baseline.capabilities,
+        inputModalities: savedWithoutVision?.inputModalities ?? baseline.inputModalities,
+        outputModalities: savedWithoutVision?.outputModalities ?? baseline.outputModalities,
+      }),
+    ).toBe(false);
   });
 
-  test('keeps UI and saved image input aligned when switching an image model to text', () => {
+  test('keeps UI, saved state, and runtime aligned when switching an image model to text', () => {
     const baseline = catalogModel('MiniMax-H3-Image', {
       capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
       inputModalities: [MODALITY.TEXT, MODALITY.IMAGE],
@@ -473,15 +522,33 @@ describe('provider model add helpers', () => {
     };
     expect(getProviderModelAddCapabilities(textForm, baseline)).toMatchObject({
       drawing: false,
-      vision: false,
+      vision: true,
     });
-    expect(build(textForm, baseline).input?.inputModalities).toEqual([MODALITY.TEXT]);
+    const saved = build(textForm, baseline).input;
+    expect(saved?.inputModalities).toEqual([MODALITY.TEXT, MODALITY.IMAGE]);
+    expect(saved?.outputModalities).toEqual([MODALITY.TEXT]);
     expect(
-      build({ ...textForm, capabilities: { drawing: false, vision: true } }, baseline).input,
-    ).toMatchObject({
-      capabilities: [MODEL_CAPABILITY.IMAGE_RECOGNITION],
-      inputModalities: [MODALITY.TEXT, MODALITY.IMAGE],
-    });
+      supportsChatImageInput({
+        ...baseline,
+        capabilities: saved?.capabilities ?? baseline.capabilities,
+        inputModalities: saved?.inputModalities ?? baseline.inputModalities,
+        outputModalities: saved?.outputModalities ?? baseline.outputModalities,
+      }),
+    ).toBe(true);
+
+    const savedWithoutVision = build(
+      { ...textForm, capabilities: { drawing: false, vision: false } },
+      baseline,
+    ).input;
+    expect(savedWithoutVision?.inputModalities).toEqual([MODALITY.TEXT]);
+    expect(
+      supportsChatImageInput({
+        ...baseline,
+        capabilities: savedWithoutVision?.capabilities ?? baseline.capabilities,
+        inputModalities: savedWithoutVision?.inputModalities ?? baseline.inputModalities,
+        outputModalities: savedWithoutVision?.outputModalities ?? baseline.outputModalities,
+      }),
+    ).toBe(false);
   });
 
   test('adds vision without erasing reasoning, tools or other modalities', () => {

@@ -193,19 +193,11 @@ export function getProviderModelAddCapabilities(form: ProviderModelAddFormState,
   const capabilities = Object.fromEntries(
     Object.entries(providerModelCapabilityValues).map(([key, value]) => {
       if (key === 'vision') {
-        const inheritedVision = isConvertingNonTextToText(form, drawing, baseline)
-          ? Boolean(
-              (baseline?.capabilities.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION) &&
-                (!baseline.inputModalities?.length ||
-                  baseline.inputModalities.includes(MODALITY.IMAGE))) ||
-              (baseline?.outputModalities?.includes(MODALITY.TEXT) &&
-                baseline.inputModalities?.includes(MODALITY.IMAGE)),
-            )
-          : Boolean(
-              baseline?.inputModalities?.length
-                ? baseline.inputModalities.includes(MODALITY.IMAGE)
-                : baseline?.capabilities.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION),
-            );
+        const inheritedVision = Boolean(
+          baseline?.inputModalities?.length
+            ? baseline.inputModalities.includes(MODALITY.IMAGE)
+            : baseline?.capabilities.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION),
+        );
         return [key, form.capabilities.vision ?? inheritedVision];
       }
       return [
@@ -498,7 +490,6 @@ export function buildProviderModelCapabilityFields(
   if (
     visionOverride !== undefined ||
     drawingOverride === false ||
-    isConvertingNonTextToText(form, drawing, baseline) ||
     fields.endpointTypes?.includes(ENDPOINT_TYPE.OPENAI_IMAGE_EDIT) ||
     saveVertexImageMetadata
   ) {

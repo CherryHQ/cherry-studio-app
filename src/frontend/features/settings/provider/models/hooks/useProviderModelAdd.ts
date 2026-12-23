@@ -109,18 +109,7 @@ export function useProviderModelAdd({ provider }: { provider: Provider }) {
     setFormState((current) => {
       const overrides = { ...current.capabilities };
       const inherited = getProviderModelAddCapabilities(
-        capability === 'vision'
-          ? {
-              ...createInitialProviderModelAddFormState(),
-              capabilities: {
-                drawing: current.capabilities.drawing,
-                embedding: current.capabilities.embedding,
-                rerank: current.capabilities.rerank,
-              },
-              endpointType: current.endpointType,
-              primaryType: current.primaryType,
-            }
-          : createInitialProviderModelAddFormState(),
+        createInitialProviderModelAddFormState(),
         baseline,
       )[capability];
       if (selected === inherited) delete overrides[capability];
