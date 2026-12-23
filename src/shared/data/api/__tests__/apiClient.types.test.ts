@@ -35,6 +35,21 @@ function compileTimeContract(client: ApiClient, sessionId: string) {
     '/providers/provider/models/org/model/image-generation-support',
   );
 
+  void client.get('/mcp-servers');
+  void client.delete('/mcp-servers/server-1');
+  void client.patch('/mcp-servers/server-1', { body: { name: 'Renamed' } });
+  // @ts-expect-error a direct request needs a concrete server ID
+  void client.get('/mcp-servers/:id');
+  // @ts-expect-error server updates require a body
+  void client.patch('/mcp-servers/server-1', {});
+  // @ts-expect-error list endpoints do not accept a server patch
+  void client.patch('/mcp-servers', { body: { name: 'Renamed' } });
+  // @ts-expect-error the history request requires its lineage ID
+  void client.get('/files/history');
+  // @ts-expect-error a model batch delete requires a query
+  void client.delete('/models');
+  // @ts-expect-error a nested resource cannot inherit its parent endpoint's method
+  void client.delete('/agents/agent-1/avatar');
   // @ts-expect-error sessions only accepts its declared query fields
   void client.get('/agent-sessions', { query: { page: 1 } });
   // @ts-expect-error message pages do not accept the session-list agent filter

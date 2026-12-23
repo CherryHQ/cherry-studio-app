@@ -1,10 +1,10 @@
 import { ContentState, useToast } from '@cherrystudio/ui/components';
-import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
 import { useAuthorizationReturn } from '@/frontend/appShell/navigation';
-import { queryKeys, useBackendModule } from '@/frontend/data';
+import { useBackendModule } from '@/frontend/data';
+import { useApplyMcpOAuthChange } from '@/frontend/hooks/mcp/useMcpServers';
 import { McpAuthorizationError } from '@/shared/contracts/mcp';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
@@ -16,7 +16,7 @@ const logger = loggerService.withContext('McpOAuthCallbackScreen');
 export function McpOAuthCallbackScreen() {
   const mcp = useBackendModule('mcp');
   const router = useRouter();
-  const queryClient = useQueryClient();
+  const applyOAuthChange = useApplyMcpOAuthChange();
   const { toast } = useToast();
   const { t } = useTranslation();
   useAuthorizationReturn(
@@ -27,9 +27,7 @@ export function McpOAuthCallbackScreen() {
         .receiveOAuthCallback(url)
         .then(async (server) => {
           if (!server) return;
-          queryClient.setQueryData(queryKeys.mcpServers.detail(server.id), server);
-          await queryClient.invalidateQueries({ queryKey: queryKeys.mcpServers.all() });
-          await queryClient.invalidateQueries({ queryKey: queryKeys.mcpServers.tools(server.id) });
+          await applyOAuthChange(server);
         })
         .catch((error: unknown) => {
           if (error instanceof McpAuthorizationError && error.code === 'cancelled') return;

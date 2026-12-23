@@ -11,7 +11,6 @@ import {
   Section,
 } from '@cherrystudio/ui/components';
 import { Inline, ContentStack, StateRegion } from '@cherrystudio/ui/layout';
-import { useQueryClient } from '@tanstack/react-query';
 import { clearInitialURL } from 'expo-linking';
 import {
   Redirect,
@@ -27,9 +26,10 @@ import { Keyboard } from 'react-native';
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
 import { PluginIcon } from '@/frontend/components/PluginIcon';
 import { PolicyEditable, PolicyGroup, PolicyScope } from '@/frontend/components/Policy';
-import { queryKeys, useBackendModule } from '@/frontend/data';
+import { useBackendModule } from '@/frontend/data';
 import { useMcpIcon } from '@/frontend/hooks/mcp/useMcpIcon';
 import {
+  useApplyMcpOAuthChange,
   useMcpServerApiById,
   useMcpServerMutations,
   useMcpServerRuntimeSummaries,
@@ -233,7 +233,7 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
   const router = useRouter();
   const { toast } = useToast();
   const mcp = useBackendModule('mcp');
-  const queryClient = useQueryClient();
+  const applyOAuthChange = useApplyMcpOAuthChange();
   const { alert } = useAlert();
   const mcpIcon = useMcpIcon();
 
@@ -332,11 +332,7 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
             }
             clearInitialURL();
             const connected = await mcp.completeOAuth(attempt.attemptId, result.url);
-            queryClient.setQueryData(queryKeys.mcpServers.detail(connected.id), connected);
-            await queryClient.invalidateQueries({ queryKey: queryKeys.mcpServers.all() });
-            await queryClient.invalidateQueries({
-              queryKey: queryKeys.mcpServers.tools(connected.id),
-            });
+            await applyOAuthChange(connected);
             if (isFocused.current) {
               if (isCreating) {
                 setLeaving(true);
@@ -395,7 +391,7 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
       form,
       isCreating,
       mcp,
-      queryClient,
+      applyOAuthChange,
       router,
       savedForm,
       server,
@@ -410,9 +406,7 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
     setIsSaving(true);
     try {
       const disconnected = await mcp.disconnectOAuth(serverId);
-      queryClient.setQueryData(queryKeys.mcpServers.detail(serverId), disconnected);
-      await queryClient.invalidateQueries({ queryKey: queryKeys.mcpServers.all() });
-      await queryClient.invalidateQueries({ queryKey: queryKeys.mcpServers.tools(serverId) });
+      await applyOAuthChange(disconnected);
       setForm(createFormState(disconnected));
     } catch {
       toast.show({ label: t('settings.mcp.toast.saveFailed'), variant: 'danger' });

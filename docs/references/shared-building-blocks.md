@@ -34,6 +34,7 @@ it already exists. For a user action that crosses layers, start with
 | Built-in browser plugin authorization and grant renewal | `BrowserPluginAuthorizationRuntime` in `src/backend/services/builtInMcp/authorization` |
 | Built-in authorization attempt and renewal cancellation | `createPluginAuthorizationLifetime` in `src/backend/services/builtInMcp/authorization/pluginAuthorization.ts`; each provider owns its pending state and grant cleanup |
 | Official cloud sign-in, its region and the region's product addresses | Accounts Portal SDK `createCherryAccount`, composed in `bootstrap/profile/installationAccount` and exposed through `AccountRuntime` |
+| Remote MCP edits from settings and Agent tools | `createMcpServerMutations` in `src/backend/services/mcp/mcpServerMutations.ts` coordinates persistence and connection cleanup. OAuth and edits use `publishMcpServerChange` with `mcpServerPaths` from `src/shared/data/api/mcpServerPaths.ts`. |
 | OAuth discovery, registration, code exchange, refresh | MCP SDK functions over `createFetchBridge`, as in `src/backend/services/mcp/McpOAuthRuntime.ts` |
 | Google Cloud service-account signing and token exchange | `VertexAuthClient` in `src/backend/services/providers/vertex`, shared by model discovery and the pi-durable model resolver |
 | Vertex service-account field validation | `VertexAuthFieldsSchema` in `src/shared/utils/vertexAuth.ts`, shared by provider settings and backend configuration checks |

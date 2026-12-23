@@ -247,7 +247,12 @@ it.each([false, true])(
   },
 );
 
-it('coalesces transcript invalidations with immediate turn-settle refreshes', async () => {
+it.each([
+  '/agent-sessions/session/messages',
+  '/mcp-servers',
+  '/mcp-servers/server-1',
+  '/mcp-servers/server-1/tools',
+])('coalesces %s invalidations with immediate caller refreshes', async (path) => {
   jest.useFakeTimers();
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
@@ -260,7 +265,6 @@ it('coalesces transcript invalidations with immediate turn-settle refreshes', as
       return () => {};
     },
   };
-  const path = '/agent-sessions/session/messages';
   const active = [path, { limit: 12 }];
   const completed = [path, { limit: 50 }];
   const inactive = [path, { limit: 30 }];
@@ -291,7 +295,7 @@ it('coalesces transcript invalidations with immediate turn-settle refreshes', as
       );
     });
     changed([path, otherPath]);
-    // ChatProvider already refreshed both active windows for this session.
+    // The initiating caller already refreshed both active queries.
     const refresh = client.invalidateQueries({ queryKey: [path], type: 'active' });
     await act(async () => {
       await jest.advanceTimersByTimeAsync(300);
@@ -306,7 +310,7 @@ it('coalesces transcript invalidations with immediate turn-settle refreshes', as
     await refresh;
     expect(client.getQueryData(active)).toEqual(['persisted']);
 
-    // Another committed change without a live observer callback still refreshes active history.
+    // Another committed change without a live observer callback still refreshes active queries.
     changed([path]);
     await act(async () => {
       await jest.advanceTimersByTimeAsync(300);

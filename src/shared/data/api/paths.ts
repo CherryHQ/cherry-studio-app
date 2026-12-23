@@ -52,7 +52,7 @@ export type MatchApiPath<Path extends string> = [
   ? MatchInKeys<Path, TrailingBareSplatApiPaths>
   : MatchInKeys<Path, NonTrailingBareSplatApiPaths>;
 
-type SchemaKeyForPath<Path extends string> = Path extends TemplateApiPaths
+export type SchemaKeyForPath<Path extends string> = Path extends TemplateApiPaths
   ? Path
   : MatchApiPath<Path>;
 
@@ -86,3 +86,21 @@ export type ResponseForPath<Path extends string, Method extends string> =
       ? R
       : never
     : never;
+
+export function resolveTemplate<Path extends string>(
+  path: Path,
+  params?: Record<string, string | number>,
+): ResolvedPath<Path>;
+export function resolveTemplate(path: string, params?: Record<string, string | number>): string {
+  if (!path.includes(':')) {
+    return path;
+  }
+
+  return path.replace(/(?<=\/):([a-zA-Z][a-zA-Z0-9]*)\*?/g, (_match, key: string) => {
+    const value = params?.[key];
+    if (value === undefined) {
+      throw new Error(`Missing param "${key}" for path "${path}"`);
+    }
+    return String(value);
+  });
+}

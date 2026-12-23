@@ -14,6 +14,7 @@ import {
 import { DataApiErrorFactory, ErrorCode } from '@/shared/data/api/errors';
 import {
   type CreateMcpServerDto,
+  type McpUpdateServerResult,
   CreateMcpServerSchema,
   type UpdateMcpServerDto,
   UpdateMcpServerSchema,
@@ -29,6 +30,16 @@ import {
 
 import { denyUnless, guardMethods, managedRowPolicy } from './managedResources';
 import { timestampToISO } from './utils/rowMappers';
+
+export type McpServerMutations = {
+  createServer(input: CreateMcpServerDto): Promise<McpServer>;
+  removeServer(id: string): Promise<void>;
+  updateServer(
+    id: string,
+    input: UpdateMcpServerDto,
+    options?: { expectedUpdatedAt?: string },
+  ): Promise<McpUpdateServerResult>;
+};
 
 export type ListMcpServersQuery = {
   id?: string;

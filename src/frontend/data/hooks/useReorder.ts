@@ -136,12 +136,12 @@ export function useReorder<TItem>(options: UseReorderOptions<TItem>) {
             const id = encodeURIComponent(move.id);
             const path =
               currentOptions.resource === '/models'
-                ? `/model-orders/${id}`
-                : `${currentOptions.resource}/${id}/order`;
-            await dataApi.patch(path as never, { body: move.anchor as never });
+                ? (`/model-orders/${id}` as const)
+                : (`${currentOptions.resource}/${id}/order` as const);
+            await dataApi.patch(path, { body: move.anchor });
           } else {
-            const path = `${currentOptions.resource}/order:batch`;
-            await dataApi.patch(path as never, { body: { moves } as never });
+            const path = `${currentOptions.resource}/order:batch` as const;
+            await dataApi.patch(path, { body: { moves } });
           }
 
           if (currentOptions.resource !== '/agents') {
