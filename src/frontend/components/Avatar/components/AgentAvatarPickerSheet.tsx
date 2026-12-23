@@ -38,6 +38,11 @@ export type AgentAvatarPickerSheetProps = {
   open: boolean;
 };
 
+function pickRandomCherryIpColor(current: CherryIpColorId): CherryIpColorId {
+  const pool = CHERRY_IP_COLOR_IDS.filter((id) => id !== current);
+  return pool[Math.floor(Math.random() * pool.length)] ?? current;
+}
+
 /**
  * BottomSheet picker for Agent avatars: live Cherry IP character preview,
  * 11 minimal-flat shapes, 8 studio color palettes, random roll, native keyboard
@@ -193,7 +198,10 @@ export function AgentAvatarPickerSheet({
       onClose={onClose}
       onRandom={() => {
         dismissEmojiInput();
-        onSelectPreset(pickRandomCherryIpOutfit(selectedOutfit), selectedColor);
+        onSelectPreset(
+          pickRandomCherryIpOutfit(selectedOutfit),
+          pickRandomCherryIpColor(selectedColor),
+        );
       }}
       onSelectCamera={() => {
         dismissEmojiInput();
