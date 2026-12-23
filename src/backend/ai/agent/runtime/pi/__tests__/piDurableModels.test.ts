@@ -2,6 +2,8 @@ import { ENDPOINT_TYPE } from '@cherrystudio/provider-registry';
 import type { Api, AssistantMessage, Message, Model, Models } from '@earendil-works/pi-ai';
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream';
 
+import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
+
 import { createTraceRecorder } from '../../../../observability/__tests__/_traceRecorder';
 import { toAgentErrorView } from '../../../host/runtimeProjection';
 import type { RuntimeModelPreflight, RuntimeOptions } from '../../types';
@@ -1187,6 +1189,36 @@ describe('Pi durable request diagnostics', () => {
       status: 'error',
       attributes: { 'error.stage': 'model_resolution', 'error.code': 'MODEL_UNAVAILABLE' },
     });
+  });
+
+  test.each([
+    [
+      new ProviderAccountError('authorization', { detail: 'not_signed_in' }),
+      {
+        'error.type': 'ProviderAccountError',
+        'error.stage': 'model_resolution',
+        'provider_account.error.reason': 'authorization',
+        'provider_account.error.detail': 'not_signed_in',
+      },
+    ],
+    [
+      new ProviderAccountError('request', { detail: 'http_error', statusCode: 403 }),
+      {
+        'error.type': 'ProviderAccountError',
+        'error.stage': 'model_resolution',
+        'provider_account.error.reason': 'request',
+        'provider_account.error.detail': 'http_error',
+        'http.status_code': 403,
+      },
+    ],
+  ])('records ProviderAccountError trace facts during model_resolution', async (err, expected) => {
+    const { traces, records } = createTraceRecorder();
+    const bridge = setup(async () => traces.startTrace('pi.generate_content'));
+    bridge.resolveModel.mockRejectedValueOnce(err);
+    await bridge.registerModel(reference);
+    await bridge.models.completeSimple(bridge.getModel(reference)!, { messages: [] });
+    expect(bridge.streamFn).not.toHaveBeenCalled();
+    expect(records.at(-1)).toMatchObject({ status: 'error', attributes: expected });
   });
 
   test('records no failure facts when the request is cancelled before a stream exists', async () => {
