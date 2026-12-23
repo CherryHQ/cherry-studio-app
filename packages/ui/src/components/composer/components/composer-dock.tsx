@@ -21,6 +21,8 @@ import {
 } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, {
+  Extrapolation,
+  interpolate,
   type SharedValue,
   useAnimatedReaction,
   useAnimatedStyle,
@@ -61,7 +63,6 @@ const FADE_BAND_STYLE = {
   height: COMPOSER_DOCK_FADE_HEIGHT + COMPOSER_DOCK_FADE_OVERLAP,
   marginBottom: -COMPOSER_DOCK_FADE_OVERLAP,
 } as const;
-const HIDDEN_POPOVER_STYLE = { opacity: 0 } as const;
 
 // Static literal pairs so Uniwind / Tailwind v4 always compiles both the solid and 0-alpha utilities.
 const DOCK_FADE_SURFACES = {
@@ -127,6 +128,7 @@ export function ComposerDock({
   const reservesSpace = layoutMode === 'expandable';
   const isExpandable = (reservesSpace || layoutMode === 'expandable-overlay') && expansion !== null;
   const isPresented = isExpandable && expansion.state.isPresented;
+  const isPresentedSignal = expansion?.meta.isPresentedSignal;
   const tracking = expansion?.meta.keyboardTrackingEnabled;
   const progress = expansion?.meta.progress;
   const compactDockHeight = expansion?.meta.compactDockHeight;
@@ -134,7 +136,9 @@ export function ComposerDock({
   const contentInset = expansion?.meta.contentInset;
   const dockLift = expansion?.meta.dockLift;
   const editorMorphing = expansion?.meta.editorMorphing;
+  const editorMorphShift = expansion?.meta.editorMorphShift;
   const sheetOffset = expansion?.meta.sheetOffset;
+  const keyboardFlightDelta = expansion?.meta.keyboardFlightDelta;
 
   const recordCompactHeight = useCallback(
     (height: number) => {
@@ -192,12 +196,25 @@ export function ComposerDock({
     () => (isExpandable ? Math.max(0, -compactStickyTranslation.get()) : 0),
     (lift) => dockLift?.set(lift),
   );
-  const stickyStyle = useAnimatedStyle(() => ({
-    transform: [
-      {
-        translateY: compactStickyTranslation.get() + (isPresented ? (sheetOffset?.get() ?? 0) : 0),
-      },
-    ],
+  const stickyStyle = useAnimatedStyle(() => {
+    const expansionOffset =
+      isExpandable && (isPresentedSignal?.get() ?? false)
+        ? (sheetOffset?.get() ?? 0) - (progress?.get() ?? 0) * (keyboardFlightDelta?.get() ?? 0)
+        : 0;
+    return {
+      transform: [
+        {
+          translateY: compactStickyTranslation.get() + expansionOffset,
+        },
+      ],
+    };
+  });
+
+  const expandedSurfaceStyle = useAnimatedStyle(() => ({
+    opacity:
+      (isPresentedSignal?.get() ?? false)
+        ? interpolate(progress?.get() ?? 0, [0, 0.35], [0, 1], Extrapolation.CLAMP)
+        : 0,
   }));
 
   const backdropStyle = useAnimatedStyle(() => ({
@@ -206,6 +223,13 @@ export function ComposerDock({
   const restingBackgroundStyle = useAnimatedStyle(() => ({
     opacity: 1 - (progress?.get() ?? 0),
   }));
+  const floatingAccessoryStyle = useAnimatedStyle(() => {
+    const shift = !(isPresentedSignal?.get() ?? false) ? (editorMorphShift?.get() ?? 0) : 0;
+    return {
+      opacity: isExpandable ? 1 - (progress?.get() ?? 0) : 1,
+      transform: [{ translateY: shift === 0 ? 0 : shift }],
+    };
+  });
   const floorHeightStyle = useMemo(
     () => ({
       height: bottomPadding + restingExtraOffset,
@@ -255,7 +279,7 @@ export function ComposerDock({
           accessibilityElementsHidden={isPresented}
           importantForAccessibility={isPresented ? 'no-hide-descendants' : 'auto'}
           pointerEvents={isPresented ? 'none' : 'box-none'}
-          style={isExpandable ? restingBackgroundStyle : undefined}
+          style={isExpandable ? floatingAccessoryStyle : undefined}
           testID="composer-dock-floating-accessory"
         >
           {floatingAccessory}
@@ -285,10 +309,10 @@ export function ComposerDock({
               restingBackgroundStyle={restingBackgroundStyle}
             />
           ) : null}
-          <View
+          <Animated.View
             className="absolute inset-0 rounded-t-4xl border-t border-border bg-popover"
             pointerEvents="none"
-            style={isPresented ? undefined : HIDDEN_POPOVER_STYLE}
+            style={expandedSurfaceStyle}
           />
           {children}
         </View>

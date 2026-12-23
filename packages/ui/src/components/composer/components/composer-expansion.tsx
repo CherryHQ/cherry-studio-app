@@ -14,10 +14,13 @@ import {
   KeyboardController,
   useReanimatedKeyboardAnimation,
 } from 'react-native-keyboard-controller';
-import {
+import Animated, {
+  Extrapolation,
+  interpolate,
   ReduceMotion,
   type SharedValue,
   useAnimatedReaction,
+  useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
   withTiming,
@@ -45,6 +48,7 @@ type ComposerExpansionContextValue = {
     resizeContent: (delta: number) => void;
   };
   meta: {
+    isPresentedSignal: SharedValue<boolean>;
     progress: SharedValue<number>;
     extraHeight: SharedValue<number>;
     /** Live height with the dock compact, including the editor morph. */
@@ -54,6 +58,8 @@ type ComposerExpansionContextValue = {
     /** Upward translation of the compact dock from its resting position. */
     dockLift: SharedValue<number>;
     editorMorphing: SharedValue<boolean>;
+    /** Unrevealed GPU height offset while Android holds a snapped editing footprint. */
+    editorMorphShift: SharedValue<number>;
     /** Space reserved for the compact dock, held steady during manual expansion. */
     contentInset: SharedValue<number>;
     keyboardTrackingEnabled: SharedValue<boolean>;
@@ -65,6 +71,8 @@ type ComposerExpansionContextValue = {
     accessoriesLiveHeight: SharedValue<number>;
     /** GPU downward translateY for the expanded dock container (toolbar counters with -sheetOffset). */
     sheetOffset: SharedValue<number>;
+    /** Live GPU keyboard offset delta (`liveSticky - settledSticky`) while keyboard animates in expanded mode. */
+    keyboardFlightDelta: SharedValue<number>;
     /** GPU upward translateY aligning the text field with its compact start position at progress = 0. */
     accessoryLift: SharedValue<number>;
   };
@@ -97,11 +105,13 @@ export function ComposerExpansion({ children, topInset }: ComposerExpansionProps
   const contentInset = useSharedValue(0);
   const dockLift = useSharedValue(0);
   const editorMorphing = useSharedValue(false);
+  const editorMorphShift = useSharedValue(0);
   const keyboardTrackingEnabled = useSharedValue(false);
   const hasAccessoriesRow = useSharedValue(false);
   const accessoriesCompactHeight = useSharedValue(0);
   const accessoriesLiveHeight = useSharedValue(0);
   const isPresentedSignal = useSharedValue(false);
+  const isExpandedSignal = useSharedValue(false);
   const expandedContentDelta = useSharedValue(0);
   const progress = useSharedValue(0);
   const { height: keyboardHeight, progress: keyboardProgress } = useReanimatedKeyboardAnimation();
@@ -117,20 +127,27 @@ export function ComposerExpansion({ children, topInset }: ComposerExpansionProps
     keyboardOffsetSignal.set(keyboardOffset);
   }, [keyboardOffset, keyboardOffsetSignal, resolvedTopBoundary, topBoundary]);
 
-  // Commit spacer height only at settled keyboard endpoints so expanded mode never drives
-  // per-frame Yoga relayouts while the keyboard is animating.
+  // Commit spacer height only at settled keyboard endpoints (or once at keyboard dismissal start
+  // while staying expanded) so expanded mode never drives per-frame Yoga relayouts while the
+  // keyboard is animating, yet keeps the sheet top edge pinned via GPU `keyboardFlightDelta`.
   useAnimatedReaction(
     () => {
       if (!isPresentedSignal.get()) return null;
       const prog = keyboardProgress.get();
-      if (prog > 0 && prog < 1 && keyboardTrackingEnabled.get()) return null;
-      return getCompactStickyTranslation(
-        keyboardTrackingEnabled.get(),
-        keyboardHeight.get(),
-        prog,
-        keyboardOffsetSignal.get(),
-        extraBottomOffset.get(),
-      );
+      const tracking = keyboardTrackingEnabled.get();
+      if (!tracking || prog <= 0 || prog >= 1) {
+        return getCompactStickyTranslation(
+          tracking,
+          keyboardHeight.get(),
+          prog,
+          keyboardOffsetSignal.get(),
+          extraBottomOffset.get(),
+        );
+      }
+      if (isExpandedSignal.get() && settledStickyTranslation.get() < 0) {
+        return 0;
+      }
+      return null;
     },
     (settled) => {
       if (settled !== null) settledStickyTranslation.set(settled);
@@ -147,10 +164,11 @@ export function ComposerExpansion({ children, topInset }: ComposerExpansionProps
   const extraHeight = useDerivedValue(() => {
     if (!isPresentedSignal.get()) return 0;
     const prog = keyboardProgress.get();
+    const tracking = keyboardTrackingEnabled.get();
     const stickyTranslation =
-      prog <= 0 || prog >= 1 || !keyboardTrackingEnabled.get()
+      !tracking || prog <= 0 || prog >= 1
         ? getCompactStickyTranslation(
-            keyboardTrackingEnabled.get(),
+            tracking,
             keyboardHeight.get(),
             prog,
             keyboardOffsetSignal.get(),
@@ -168,6 +186,22 @@ export function ComposerExpansion({ children, topInset }: ComposerExpansionProps
         accessoriesDelta.get() -
         expandedContentDelta.get(),
     );
+  });
+
+  const keyboardFlightDelta = useDerivedValue(() => {
+    if (!isPresentedSignal.get()) return 0;
+    const prog = keyboardProgress.get();
+    const tracking = keyboardTrackingEnabled.get();
+    if (!tracking || prog <= 0 || prog >= 1) return 0;
+    const liveSticky = getCompactStickyTranslation(
+      tracking,
+      keyboardHeight.get(),
+      prog,
+      keyboardOffsetSignal.get(),
+      extraBottomOffset.get(),
+    );
+    const delta = liveSticky - settledStickyTranslation.get();
+    return delta === 0 ? 0 : delta;
   });
 
   const sheetOffset = useDerivedValue(() => {
@@ -188,25 +222,25 @@ export function ComposerExpansion({ children, topInset }: ComposerExpansionProps
 
   const expand = useCallback(() => {
     expandedTarget.current = true;
-    if (!isPresentedSignal.get()) {
-      expandedContentDelta.set(0);
-      isPresentedSignal.set(true);
-    }
+    isExpandedSignal.set(true);
     setIsPresented(true);
     setIsExpanded(true);
-  }, [expandedContentDelta, isPresentedSignal]);
+  }, [isExpandedSignal]);
 
   const collapse = useCallback(() => {
     expandedTarget.current = false;
+    isExpandedSignal.set(false);
     setIsExpanded(false);
-  }, []);
+  }, [isExpandedSignal]);
 
   const finishCollapse = useCallback(() => {
     if (expandedTarget.current) return;
+    isExpandedSignal.set(false);
     isPresentedSignal.set(false);
+    settledStickyTranslation.set(0);
     expandedContentDelta.set(0);
     setIsPresented(false);
-  }, [expandedContentDelta, isPresentedSignal]);
+  }, [expandedContentDelta, isExpandedSignal, isPresentedSignal, settledStickyTranslation]);
 
   const resizeContent = useCallback(
     (delta: number) => {
@@ -216,20 +250,48 @@ export function ComposerExpansion({ children, topInset }: ComposerExpansionProps
     [expandedContentDelta, isPresentedSignal],
   );
 
-  // A second action reverses the current motion. Keep the screen isolated until
-  // the close lands; reduced motion lands directly on the complete compact UI.
-  useEffect(() => {
+  // Start synchronously on the presentation layout commit so there is no frozen first frame.
+  // Flip `isPresentedSignal` on this layout commit (after `overflow-hidden` is cleared) on expand,
+  // and clear it on the UI thread upon collapse completion before React commits `setIsPresented(false)`
+  // so spacer height, accessories minHeight, and GPU sheet/toolbar offsets transition together with
+  // zero 1-frame vanish or clipping.
+  // Expand unfolds with a full-sheet cadence (`duration.slow` + `easing.sheet`), while collapse
+  // glides smoothly to the landing handoff without a long asymptotic tail (`duration.base` +
+  // `easing.inOut`). A second action reverses mid-flight and Reduce Motion lands directly.
+  useLayoutEffect(() => {
     if (!isPresented) return;
+    if (isExpanded && !isPresentedSignal.get()) {
+      expandedContentDelta.set(0);
+      isPresentedSignal.set(true);
+    }
     progress.set(
       withTiming(
         isExpanded ? 1 : 0,
-        { duration: duration.base, easing: easing.sheet, reduceMotion: ReduceMotion.System },
+        {
+          duration: isExpanded ? duration.slow : duration.base,
+          easing: isExpanded ? easing.sheet : easing.inOut,
+          reduceMotion: ReduceMotion.System,
+        },
         (finished) => {
-          if (finished && !isExpanded) scheduleOnRN(finishCollapse);
+          if (finished && !isExpandedSignal.get()) {
+            isPresentedSignal.set(false);
+            settledStickyTranslation.set(0);
+            expandedContentDelta.set(0);
+            scheduleOnRN(finishCollapse);
+          }
         },
       ),
     );
-  }, [finishCollapse, isExpanded, isPresented, progress]);
+  }, [
+    expandedContentDelta,
+    finishCollapse,
+    isExpanded,
+    isExpandedSignal,
+    isPresented,
+    isPresentedSignal,
+    progress,
+    settledStickyTranslation,
+  ]);
 
   useEffect(() => {
     if (!isExpanded) return;
@@ -246,6 +308,7 @@ export function ComposerExpansion({ children, topInset }: ComposerExpansionProps
       state: { isExpanded, isPresented },
       actions: { expand, collapse, resizeContent },
       meta: {
+        isPresentedSignal,
         progress,
         extraHeight,
         compactDockHeight,
@@ -253,11 +316,13 @@ export function ComposerExpansion({ children, topInset }: ComposerExpansionProps
         contentInset,
         dockLift,
         editorMorphing,
+        editorMorphShift,
         keyboardTrackingEnabled,
         hasAccessoriesRow,
         accessoriesCompactHeight,
         accessoriesLiveHeight,
         sheetOffset,
+        keyboardFlightDelta,
         accessoryLift,
       },
     }),
@@ -267,6 +332,7 @@ export function ComposerExpansion({ children, topInset }: ComposerExpansionProps
       expand,
       collapse,
       resizeContent,
+      isPresentedSignal,
       progress,
       extraHeight,
       compactDockHeight,
@@ -274,11 +340,13 @@ export function ComposerExpansion({ children, topInset }: ComposerExpansionProps
       contentInset,
       dockLift,
       editorMorphing,
+      editorMorphShift,
       keyboardTrackingEnabled,
       hasAccessoriesRow,
       accessoriesCompactHeight,
       accessoriesLiveHeight,
       sheetOffset,
+      keyboardFlightDelta,
       accessoryLift,
     ],
   );
@@ -322,9 +390,22 @@ export function ComposerExpansionMeasure({ children }: PropsWithChildren) {
   return <View onLayout={handleLayout}>{children}</View>;
 }
 
-/** Keep only the opaque surface solid while presented; never fade ancestors of native glass controls. */
+function ExpansionBackgroundLayer({ progress }: { progress: SharedValue<number> }) {
+  const style = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.get(), [0, 0.35], [0, 1], Extrapolation.CLAMP),
+  }));
+  return (
+    <Animated.View
+      className="absolute inset-0 rounded-t-4xl bg-popover"
+      pointerEvents="none"
+      style={style}
+    />
+  );
+}
+
+/** Crossfade only the opaque sheet fill over SurfaceFrame; never fade ancestors of native glass controls. */
 export function ComposerExpansionBackground() {
   const expansion = useComposerExpansion();
   if (!expansion?.state.isPresented) return null;
-  return <View className="absolute inset-0 rounded-t-4xl bg-popover" pointerEvents="none" />;
+  return <ExpansionBackgroundLayer progress={expansion.meta.progress} />;
 }
