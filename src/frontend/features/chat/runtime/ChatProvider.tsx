@@ -40,6 +40,7 @@ import {
   type AgentEditUserMessageInput,
   type AgentSubmitMessageInput,
 } from '@/shared/contracts/agent';
+import type { AgentSessionEntity } from '@/shared/data/api/schemas/agentSessions';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
 import { latestAgentImageResult, latestConversationImageResult } from './agentImageResult';
@@ -217,6 +218,19 @@ export function ChatProvider({ children }: PropsWithChildren) {
           agentId,
           ...(sessionModelId ? { sessionModelId } : {}),
         });
+        if (session?.id && session.agentId) {
+          queryClient.setQueryData<AgentSessionEntity>(
+            queryKeys.agentSessions.detail(session.id),
+            (existing) =>
+              existing
+                ? undefined
+                : {
+                    ...session,
+                    lastActivityAt: session.updatedAt ?? session.createdAt,
+                  },
+            { updatedAt: 0 },
+          );
+        }
         if (isCurrent()) {
           cacheService.setPersist('chat.last_agent_id', agentId);
           cacheService.setPersist('chat.interrupted_session_id', session.id);
@@ -437,11 +451,20 @@ export function useAgentChatControls(
     const state = client.getState(cancellationSessionId);
     const messageId = selectRunningAnswerId(state);
     if (messageId) return client.cancelTurn(cancellationSessionId, messageId);
+    const awaitingAnswerId =
+      !isAdmitting &&
+      !isSubmitting &&
+      pendingSend?.isNewSession &&
+      cancellationSessionId === pendingSend.sessionId &&
+      (state.status === 'idle' || state.status === 'observing')
+        ? pendingSend.messages[1]?.id
+        : undefined;
+    if (awaitingAnswerId) return client.cancelTurn(cancellationSessionId, awaitingAnswerId);
     // A settled or historical branch must not stop another model's background reply.
     return isAgentSessionExecuting(state)
       ? Promise.resolve()
       : client.cancelTurn(cancellationSessionId);
-  }, [client, cancellationSessionId]);
+  }, [cancellationSessionId, client, isAdmitting, isSubmitting, pendingSend]);
   const send = useCallback(
     async ({
       additionalModelIds,
@@ -604,6 +627,11 @@ export function useAgentChatControls(
         : Promise.resolve('unavailable' as const),
     [client, sessionId],
   );
+  const isAwaitingNewSessionObservation = Boolean(
+    pendingSend?.isNewSession &&
+    sessionId === pendingSend.sessionId &&
+    (observationStatus === 'idle' || observationStatus === 'observing'),
+  );
   const canSend =
     !isHostAccepting ||
     isAdmitting ||
@@ -614,7 +642,7 @@ export function useAgentChatControls(
       : undefined;
   const isApprovalPending =
     activeTurnStatus === 'awaiting-approval' || activeTurnStatus === 'awaiting-input';
-  const isBusy = isAdmitting || isComposerBusy || isSubmitting;
+  const isBusy = isAdmitting || isComposerBusy || isSubmitting || isAwaitingNewSessionObservation;
   const enteringUserMessageId = currentSubmission?.userMessageId;
   return useMemo(
     () => ({

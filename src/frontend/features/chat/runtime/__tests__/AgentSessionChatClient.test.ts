@@ -2003,4 +2003,124 @@ describe('AgentSessionChatClient', () => {
     });
     expect(client['sessions'].size).toBe(0);
   });
+
+  test('cancelTurn awaits an in-flight observation and targets the requested answer messageId', async () => {
+    const observation = deferred<AgentSessionObservation>();
+    const protocol = protocolWithObservation(() => observation.promise);
+    const client = new AgentSessionChatClient(protocol);
+    const release = client.subscribe('session-1', () => undefined);
+
+    try {
+      const observing = client.observe('session-1');
+      expect(client.getState('session-1').status).toBe('observing');
+      expect(client.getState('session-1').activeTurn).toBeNull();
+
+      const cancelling = client.cancelTurn('session-1', 'assistant-1');
+      expect(protocol.cancelTurn).not.toHaveBeenCalled();
+
+      const primary = { ...assistantMessage(), id: 'assistant-1', turnId: 'turn-1' };
+      const sibling = { ...assistantMessage(), id: 'assistant-2', turnId: 'turn-2' };
+      const activeTurn: AgentTurnView = {
+        assistantMessageId: primary.id,
+        endedAt: null,
+        error: null,
+        id: 'turn-1',
+        sessionId: 'session-1',
+        startedAt: '2026-08-25T00:00:00.000Z',
+        status: 'running',
+      };
+      observation.resolve({
+        snapshot: {
+          ...snapshot(),
+          activeTurn,
+          streamingMessage: primary,
+          additionalMessages: [sibling],
+        },
+        unsubscribe: jest.fn(),
+      });
+
+      await Promise.all([observing, cancelling]);
+
+      expect(protocol.cancelTurn).toHaveBeenCalledTimes(1);
+      expect(protocol.cancelTurn).toHaveBeenCalledWith({
+        sessionId: 'session-1',
+        turnId: 'turn-1',
+        messageId: 'assistant-1',
+      });
+    } finally {
+      release();
+      client.dispose();
+    }
+  });
+
+  test.each(['switch-session', 'background'] as const)(
+    'cancelTurn completes via a detached snapshot read when %s interrupts observation',
+    async (interruption) => {
+      const initialObservation = deferred<AgentSessionObservation>();
+      const detachedUnsubscribe = jest.fn();
+      const activeTurn: AgentTurnView = {
+        assistantMessageId: 'assistant-1',
+        endedAt: null,
+        error: null,
+        id: 'turn-1',
+        sessionId: 'session-1',
+        startedAt: '2026-08-25T00:00:00.000Z',
+        status: 'running',
+      };
+      let callCount = 0;
+      const protocol = protocolWithObservation(() => {
+        callCount += 1;
+        if (callCount === 1) return initialObservation.promise;
+        return Promise.resolve({
+          snapshot: {
+            ...snapshot(),
+            activeTurn,
+            streamingMessage: { ...assistantMessage(), id: 'assistant-1', turnId: 'turn-1' },
+          },
+          unsubscribe: detachedUnsubscribe,
+        });
+      });
+      const client = new AgentSessionChatClient(protocol);
+      const release = client.subscribe('session-1', () => undefined);
+
+      try {
+        const cancelling = client.cancelTurn('session-1', 'assistant-1');
+        if (interruption === 'switch-session') {
+          release();
+        } else {
+          client.pauseObservedSessions();
+        }
+        initialObservation.resolve({ snapshot: snapshot(), unsubscribe: jest.fn() });
+        await cancelling;
+
+        expect(protocol.cancelTurn).toHaveBeenCalledTimes(1);
+        expect(protocol.cancelTurn).toHaveBeenCalledWith({
+          sessionId: 'session-1',
+          turnId: 'turn-1',
+          messageId: 'assistant-1',
+        });
+        expect(detachedUnsubscribe).toHaveBeenCalledTimes(1);
+      } finally {
+        release();
+        client.dispose();
+      }
+    },
+  );
+
+  test('cancelTurn propagates observation errors instead of silently dropping Stop', async () => {
+    const protocol = protocolWithObservation(async () => {
+      throw new Error('host unreachable');
+    });
+    const client = new AgentSessionChatClient(protocol);
+    const release = client.subscribe('session-1', () => undefined);
+    try {
+      await expect(client.cancelTurn('session-1', 'assistant-1')).rejects.toThrow(
+        'host unreachable',
+      );
+      expect(protocol.cancelTurn).not.toHaveBeenCalled();
+    } finally {
+      release();
+      client.dispose();
+    }
+  });
 });

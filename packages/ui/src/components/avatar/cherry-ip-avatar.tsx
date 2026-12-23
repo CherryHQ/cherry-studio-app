@@ -24,11 +24,21 @@ import {
   setCherryIpRigState,
 } from '@cherrystudio/cherry-avatar';
 import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 import Svg, { Circle, Ellipse, G, Line, Path, Rect } from 'react-native-svg';
 import { useUniwind } from 'uniwind';
 
 import { useAmbientMotion } from '../../motion-preferences';
+import { duration, easing } from '../../motion/tokens';
 
 const FRAME_INTERVAL_MS = 33;
 const REACTION_GAZE_HOLD_MS = 1100;
@@ -532,10 +542,178 @@ function AnimatedCherryIpAvatar({
 }
 
 /**
+ * Android GPU-only animated wrapper around the static state-specific SVG.
+ * On Android, `react-native-svg` rasterizes the entire SVG into a CPU Bitmap on the UI thread
+ * and uploads a new Vulkan texture whenever any path/transform prop changes. Driving continuous
+ * motion via native GPU `transform` preserves state expressions and tap reactions at 0 SVG
+ * re-rasterizations/sec during active turns.
+ */
+function AndroidAnimatedCherryIpAvatar({
+  reactionTrigger,
+  safeColor,
+  safeOutfit,
+  size,
+  state,
+  testID,
+}: {
+  reactionTrigger: number;
+  safeColor: CherryIpColorId;
+  safeOutfit: CherryIpOutfitId;
+  size: number;
+  state: CherryIpState;
+  testID?: string;
+}) {
+  const { theme } = useUniwind();
+  const isDark = theme === 'dark';
+  const effectiveAnimated = useAmbientMotion(true);
+  const { frame, palette } = useMemo(
+    () => getStaticCherryIpEntry(safeOutfit, safeColor, state, size, isDark),
+    [safeOutfit, safeColor, state, size, isDark],
+  );
+  const translateY = useSharedValue(0);
+  const reactionY = useSharedValue(0);
+  const rotationDeg = useSharedValue(0);
+  const scale = useSharedValue(1);
+  const lastReactionTriggerRef = useRef(reactionTrigger);
+
+  useEffect(() => {
+    cancelAnimation(translateY);
+    cancelAnimation(rotationDeg);
+    cancelAnimation(scale);
+
+    if (!effectiveAnimated) {
+      translateY.set(0);
+      rotationDeg.set(0);
+      scale.set(1);
+      return;
+    }
+
+    const ease = easing.inOut;
+    if (state === 'thinking' || state === 'searching' || state === 'running') {
+      const bob = Math.max(1.5, size * 0.04);
+      const tilt = state === 'searching' ? 5 : 3;
+      const period = state === 'running' ? 520 : 880;
+      translateY.set(
+        withRepeat(
+          withSequence(
+            withTiming(-bob, { duration: period, easing: ease }),
+            withTiming(bob * 0.35, { duration: period, easing: ease }),
+          ),
+          -1,
+          true,
+          undefined,
+          ReduceMotion.Never,
+        ),
+      );
+      rotationDeg.set(
+        withRepeat(
+          withSequence(
+            withTiming(-tilt, { duration: period * 1.15, easing: ease }),
+            withTiming(tilt, { duration: period * 1.15, easing: ease }),
+          ),
+          -1,
+          true,
+          undefined,
+          ReduceMotion.Never,
+        ),
+      );
+      scale.set(
+        withRepeat(
+          withSequence(
+            withTiming(1.03, { duration: period, easing: ease }),
+            withTiming(0.985, { duration: period, easing: ease }),
+          ),
+          -1,
+          true,
+          undefined,
+          ReduceMotion.Never,
+        ),
+      );
+    } else if (state === 'success') {
+      const hop = Math.max(2.5, size * 0.07);
+      rotationDeg.set(0);
+      translateY.set(
+        withSequence(
+          withTiming(-hop, { duration: duration.selectionExit, easing: easing.settle }),
+          withTiming(0, { duration: duration.fast, easing: ease }),
+        ),
+      );
+      scale.set(
+        withSequence(
+          withTiming(1.06, { duration: duration.selectionExit, easing: easing.settle }),
+          withTiming(1, { duration: duration.fast, easing: ease }),
+        ),
+      );
+    } else if (state === 'error') {
+      translateY.set(0);
+      scale.set(1);
+      rotationDeg.set(
+        withSequence(
+          withTiming(-6, { duration: duration.micro, easing: ease }),
+          withTiming(6, { duration: duration.instant, easing: ease }),
+          withTiming(-4, { duration: duration.micro, easing: ease }),
+          withTiming(0, { duration: duration.micro, easing: ease }),
+        ),
+      );
+    } else {
+      translateY.set(0);
+      rotationDeg.set(0);
+      scale.set(1);
+    }
+
+    return () => {
+      cancelAnimation(translateY);
+      cancelAnimation(rotationDeg);
+      cancelAnimation(scale);
+    };
+  }, [effectiveAnimated, rotationDeg, scale, size, state, translateY]);
+
+  useEffect(() => {
+    if (!effectiveAnimated) {
+      cancelAnimation(reactionY);
+      reactionY.set(0);
+    }
+  }, [effectiveAnimated, reactionY]);
+
+  useEffect(() => {
+    return () => {
+      cancelAnimation(reactionY);
+      reactionY.set(0);
+    };
+  }, [reactionY]);
+
+  useEffect(() => {
+    if (reactionTrigger === lastReactionTriggerRef.current) return;
+    lastReactionTriggerRef.current = reactionTrigger;
+    if (!effectiveAnimated) return;
+    const hop = Math.max(2, size * 0.055);
+    reactionY.set(
+      withSequence(
+        withTiming(-hop, { duration: duration.instant, easing: easing.settle }),
+        withTiming(0, { duration: duration.selectionEnter, easing: easing.inOut }),
+      ),
+    );
+  }, [effectiveAnimated, reactionTrigger, reactionY, size]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateY: translateY.get() + reactionY.get() },
+      { rotate: `${rotationDeg.get()}deg` },
+      { scale: scale.get() },
+    ],
+  }));
+
+  return (
+    <Animated.View style={animatedStyle}>
+      <CherryIpSvg frame={frame} palette={palette} size={size} testID={testID} />
+    </Animated.View>
+  );
+}
+
+/**
  * React Native SVG renderer for platform-independent Cherry IP avatars.
  * Static by default (`animated = false`) and while `state === 'idle'` (0fps at rest);
- * expressive states run a 30fps rAF rig that pauses on backgrounding, respects OS Reduce Motion,
- * and stops once settled.
+ * expressive states pause on backgrounding, respect OS Reduce Motion, and stop once settled.
  */
 export const CherryIpAvatar = memo(function CherryIpAvatar({
   outfit,
@@ -552,6 +730,19 @@ export const CherryIpAvatar = memo(function CherryIpAvatar({
   if (!animated || state === 'idle') {
     return (
       <StaticCherryIpAvatar
+        safeColor={safeColor}
+        safeOutfit={safeOutfit}
+        size={size}
+        state={state}
+        testID={testID}
+      />
+    );
+  }
+
+  if (Platform.OS === 'android') {
+    return (
+      <AndroidAnimatedCherryIpAvatar
+        reactionTrigger={reactionTrigger}
         safeColor={safeColor}
         safeOutfit={safeOutfit}
         size={size}
