@@ -1,7 +1,7 @@
 import type { ComponentType, ReactNode } from 'react';
 import { AccessibilityInfo, View } from 'react-native';
-import { withSpring } from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
+import { withSpring, withTiming } from 'react-native-reanimated';
+import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { mainTabsRouterOverride } from '../../mainTabsRouter';
@@ -41,7 +41,11 @@ let mockReducedMotion = false;
 let mockDescriptorRenderFactory: ((key: string) => () => ReactNode) | undefined;
 
 jest.mock('react-native-worklets', () => ({
+  // Clone arrays like Worklets' SerializableArray so tests catch accidental reference checks.
   scheduleOnRN: jest.fn((callback: (...args: unknown[]) => void, ...args: unknown[]) =>
+    callback(...args.map((arg) => (Array.isArray(arg) ? [...arg] : arg))),
+  ),
+  scheduleOnUI: jest.fn((callback: (...args: unknown[]) => void, ...args: unknown[]) =>
     callback(...args),
   ),
 }));
@@ -138,6 +142,12 @@ jest.mock('react-native-reanimated', () => {
       return ref.current;
     },
     withSpring: jest.fn(
+      (toValue: number, _config: unknown, callback?: (finished: boolean) => void) => {
+        callback?.(true);
+        return toValue;
+      },
+    ),
+    withTiming: jest.fn(
       (toValue: number, _config: unknown, callback?: (finished: boolean) => void) => {
         callback?.(true);
         return toValue;
@@ -321,9 +331,12 @@ describe('MainTabsNavigator on iOS', () => {
 
   test('supports leading-edge swipe-back on unpinned modules over More, cross-tab pushes, and local back handlers', () => {
     // Top-level pinned/root tabs keep edge-back disabled so drawer swipe stays intact,
-    // and skip attaching an extra AnimatedView transform until edge-back is eligible.
+    // and every screen keeps its single permanent animated style mounted.
     expect(detectorGesture().config.enabled).toBe(false);
-    expect(screens()[0].findByType('AnimatedView' as never).props.style[1]).toBeUndefined();
+    expect(screens()[0].findByType('AnimatedView' as never).props.style[1]).toEqual({
+      opacity: 1,
+      transform: [{ translateX: 0 }],
+    });
 
     mockFocusedTab = 'agents';
     mockRouterHistory = [
@@ -332,7 +345,10 @@ describe('MainTabsNavigator on iOS', () => {
     ];
     update();
     expect(detectorGesture().config.enabled).toBe(false);
-    expect(screens()[1].findByType('AnimatedView' as never).props.style[1]).toBeUndefined();
+    expect(screens()[1].findByType('AnimatedView' as never).props.style[1]).toEqual({
+      opacity: 1,
+      transform: [{ translateX: 0 }],
+    });
 
     // Unpinned module opened from More enables edge-back, attaches foreground transform,
     // reveals More underneath with underlay transform on drag, and pops on commit.
@@ -353,6 +369,7 @@ describe('MainTabsNavigator on iOS', () => {
     update();
     expect(detectorGesture().config.enabled).toBe(true);
     expect(screens()[3].findByType('AnimatedView' as never).props.style[1]).toEqual({
+      opacity: 1,
       transform: [{ translateX: 0 }],
     });
     expect(detectorGesture().config.hitSlop).toEqual({ left: 0, width: 32 });
@@ -557,5 +574,221 @@ describe('MainTabsNavigator on iOS', () => {
     mockFocusedTab = 'chat';
     update();
     expect(renderCalls.chat).toBe(chatCallsAfterBlur + 1);
+  });
+
+  test('runs peer fade on dock switches, horizontal slides on More <-> unpinned, skips replay after edge-back, and snaps fade under Reduce Motion', () => {
+    const manualTimingCallbacks: ((finished: boolean) => void)[] = [];
+    jest.mocked(withTiming).mockImplementation(((
+      toValue: unknown,
+      _config: unknown,
+      callback?: (finished: boolean) => void,
+    ) => {
+      if (callback) manualTimingCallbacks.push(callback);
+      return callback ? `IN_FLIGHT_TO_${String(toValue)}` : toValue;
+    }) as typeof withTiming);
+
+    // Peer fade: chat -> agents keeps chat attached at activityState=1 until fade completes.
+    mockFocusedTab = 'agents';
+    update();
+    expect(screens().map((node) => node.props.activityState)).toEqual([1, 2]);
+    act(() => {
+      manualTimingCallbacks.splice(0).forEach((cb) => cb(true));
+    });
+    expect(screens().map((node) => node.props.activityState)).toEqual([0, 2]);
+
+    // More -> Plugins plays horizontal push slide (More stays at activityState=1 with scrim).
+    mockFocusedTab = 'more';
+    mockRouterHistory = [
+      { key: 'chat', type: 'route' },
+      { key: 'more', type: 'route' },
+    ];
+    update();
+    act(() => {
+      manualTimingCallbacks.splice(0).forEach((cb) => cb(true));
+    });
+
+    jest.mocked(withTiming).mockClear();
+    mockFocusedTab = 'plugins';
+    mockRouterHistory = [
+      { key: 'chat', type: 'route' },
+      { key: 'more', type: 'route' },
+      { key: 'plugins', type: 'route' },
+    ];
+    update();
+    expect(screens()[0].props.activityState).toBe(1);
+    expect(screens()[3].props.activityState).toBe(2);
+    // Exiting More underlay must disable pointer events while Plugins is focused on top.
+    expect(screens()[0].props.pointerEvents).toBe('none');
+    expect(screens()[3].props.pointerEvents).toBe('auto');
+    // P1-1: During programmatic push-in, Plugins must read translateX (not dragOffset=0).
+    update();
+    expect(
+      screens()[3].findByType('AnimatedView' as never).props.style[1].transform[0].translateX,
+    ).toBe('IN_FLIGHT_TO_0');
+    expect(withTiming).toHaveBeenCalledWith(
+      0,
+      expect.objectContaining({ duration: 250, reduceMotion: 'never' }),
+      expect.any(Function),
+    );
+    act(() => {
+      manualTimingCallbacks.splice(0).forEach((cb) => cb(true));
+    });
+    expect(screens()[0].props.activityState).toBe(0);
+
+    // Programmatic Plugins -> More back plays horizontal pop slide.
+    jest.mocked(withTiming).mockClear();
+    mockFocusedTab = 'more';
+    mockRouterHistory = [
+      { key: 'chat', type: 'route' },
+      { key: 'more', type: 'route' },
+    ];
+    update();
+    expect(screens()[0].props.activityState).toBe(2);
+    expect(screens()[3].props.activityState).toBe(1);
+    expect(screens()[0].props.pointerEvents).toBe('auto');
+    expect(screens()[3].props.pointerEvents).toBe('none');
+    expect(withTiming).toHaveBeenCalledWith(
+      expect.any(Number),
+      expect.objectContaining({ duration: 250, reduceMotion: 'never' }),
+      expect.any(Function),
+    );
+    act(() => {
+      manualTimingCallbacks.splice(0).forEach((cb) => cb(true));
+    });
+    expect(screens()[3].props.activityState).toBe(0);
+
+    // Interactive edge-back commit skips programmatic pop replay.
+    mockFocusedTab = 'plugins';
+    mockRouterHistory = [
+      { key: 'chat', type: 'route' },
+      { key: 'more', type: 'route' },
+      { key: 'plugins', type: 'route' },
+    ];
+    update();
+    act(() => {
+      manualTimingCallbacks.splice(0).forEach((cb) => cb(true));
+    });
+    act(() => {
+      detectorGesture().handlers.onStart?.();
+      detectorGesture().handlers.onUpdate?.({ translationX: 160 });
+      detectorGesture().handlers.onEnd?.({ translationX: 180, velocityX: 600 }, true);
+    });
+    jest.mocked(withTiming).mockClear();
+    mockFocusedTab = 'more';
+    mockRouterHistory = [
+      { key: 'chat', type: 'route' },
+      { key: 'more', type: 'route' },
+    ];
+    update();
+    expect(withTiming).not.toHaveBeenCalled();
+    expect(screens()[3].props.activityState).toBe(0);
+
+    // P2-4: Local-handler edge-back must NOT suppress the next peer fade transition.
+    mockHasLocalEdgeBack = true;
+    update();
+    act(() => {
+      detectorGesture().handlers.onStart?.();
+      detectorGesture().handlers.onEnd?.({ translationX: 140, velocityX: 0 }, true);
+    });
+    expect(mockInvokeLocalBackHandler).toHaveBeenCalledTimes(1);
+    mockHasLocalEdgeBack = false;
+    jest.mocked(withTiming).mockClear();
+    mockFocusedTab = 'agents';
+    mockRouterHistory = [
+      { key: 'chat', type: 'route' },
+      { key: 'agents', type: 'route' },
+    ];
+    update();
+    expect(withTiming).toHaveBeenCalled();
+    act(() => {
+      manualTimingCallbacks.splice(0).forEach((cb) => cb(true));
+    });
+
+    // P2-7: Mutating exiting tab's nested stack on switch drops it to activityState=0 immediately.
+    mockRoutes = mockRoutes.map((route) =>
+      route.key === 'agents'
+        ? {
+            ...route,
+            state: {
+              index: 1,
+              routes: [
+                { key: 'a-i', name: 'index' },
+                { key: 'a-n', name: 'new' },
+              ],
+              type: 'stack',
+            },
+          }
+        : route,
+    );
+    update();
+    jest.mocked(withTiming).mockClear();
+    jest.mocked(scheduleOnUI).mockClear();
+    mockRoutes = mockRoutes.map((route) =>
+      route.key === 'agents'
+        ? { ...route, state: { index: 0, routes: [{ key: 'a-i', name: 'index' }], type: 'stack' } }
+        : route,
+    );
+    mockFocusedTab = 'chat';
+    mockRouterHistory = [{ key: 'chat', type: 'route' }];
+    update();
+    expect(screens()[1].props.activityState).toBe(2);
+    expect(screens()[2].props.activityState).toBe(0);
+    expect(withTiming).not.toHaveBeenCalled();
+    expect(scheduleOnUI).toHaveBeenCalledWith(
+      expect.any(Function),
+      'settled-visible',
+      0,
+      false,
+      false,
+      false,
+      expect.any(Number),
+      1,
+      expect.any(Object),
+      expect.any(Object),
+      expect.any(Object),
+      expect.any(Function),
+    );
+
+    // P2-5: Reduce Motion keeps cached hidden screens at opacity 1 and snaps peer switches.
+    act(() => {
+      reduceMotionListener?.(true);
+    });
+    jest.mocked(withTiming).mockClear();
+    mockFocusedTab = 'agents';
+    mockRouterHistory = [
+      { key: 'chat', type: 'route' },
+      { key: 'agents', type: 'route' },
+    ];
+    update();
+    expect(withTiming).not.toHaveBeenCalled();
+    expect(screens()[1].props.activityState).toBe(0);
+    expect(screens()[2].props.activityState).toBe(2);
+    expect(screens()[1].findByType('AnimatedView' as never).props.style[1].opacity).toBe(1);
+    expect(screens()[2].findByType('AnimatedView' as never).props.style[1].opacity).toBe(1);
+
+    // P2-5: Revisiting cached Plugins under Reduce Motion still plays 200ms drill-fade (starts from 0).
+    jest.mocked(withTiming).mockClear();
+    mockFocusedTab = 'more';
+    mockRouterHistory = [
+      { key: 'chat', type: 'route' },
+      { key: 'more', type: 'route' },
+    ];
+    update();
+    jest.mocked(withTiming).mockClear();
+    mockFocusedTab = 'plugins';
+    mockRouterHistory = [
+      { key: 'chat', type: 'route' },
+      { key: 'more', type: 'route' },
+      { key: 'plugins', type: 'route' },
+    ];
+    update();
+    expect(withTiming).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({ duration: 200, reduceMotion: 'never' }),
+      expect.any(Function),
+    );
+    act(() => {
+      manualTimingCallbacks.splice(0).forEach((cb) => cb(true));
+    });
   });
 });

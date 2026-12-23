@@ -32,6 +32,7 @@ export type RouteTransitionContext = {
 
 export const ROUTE_TRANSITION_DURATION_MS = duration.base;
 export const ROUTE_TRANSITION_FAST_DURATION_MS = duration.fast;
+export const ROUTE_TRANSITION_PEER_DURATION_MS = duration.selectionExit;
 export const ROUTE_TRANSITION_SETTLE_DELAY_MS = duration.base + 16;
 
 export type DrillRouteTransition = {
@@ -41,7 +42,8 @@ export type DrillRouteTransition = {
 };
 
 export type PeerRouteTransition = {
-  readonly animation: 'none';
+  readonly animation: 'fade' | 'none';
+  readonly animationDuration?: number;
   readonly animationTypeForReplace: 'push';
   readonly gestureEnabled: false;
 };
@@ -135,6 +137,8 @@ export function resolveRouteTransition(
   context: RouteTransitionContext,
 ): ResolvedRouteTransition {
   const { locked = false, os, reducedMotion, wide = false } = context;
+  const iosPeerDuration =
+    os === 'ios' ? { animationDuration: ROUTE_TRANSITION_PEER_DURATION_MS } : undefined;
   const iosFastDuration =
     os === 'ios' ? { animationDuration: ROUTE_TRANSITION_FAST_DURATION_MS } : undefined;
   const iosBaseDuration =
@@ -155,8 +159,16 @@ export function resolveRouteTransition(
       };
 
     case 'peer':
+      if (reducedMotion) {
+        return {
+          animation: 'none',
+          animationTypeForReplace: 'push',
+          gestureEnabled: false,
+        };
+      }
       return {
-        animation: 'none',
+        animation: 'fade',
+        ...iosPeerDuration,
         animationTypeForReplace: 'push',
         gestureEnabled: false,
       };

@@ -23,11 +23,13 @@ owns the chrome, gestures and clearance geometry.
 ## Platform Navigator
 
 - [MainTabsNavigator](./MainTabsNavigator/MainTabsNavigator.tsx) uses Expo Router's JS tabs with a
-  hidden tab bar and `appearance.tabs` (`peer`, `animation: 'none'`) on Android and Web so visited
+  hidden tab bar, `detachInactiveScreens={false}`, and `appearance.tabs` (`peer`, `animation: 'fade'`) on Android and Web so visited
   module stacks stay mounted inside `RNSScreenContainer` while `FloatingNavDock`, `VerticalNavRail`,
   and `WideNavRail` drive navigation without intercepting Android system edge-back.
 - [MainTabsNavigator.ios](./MainTabsNavigator/MainTabsNavigator.ios.tsx) renders CherryUI's
-  `IosTabDeck` with static `ScreenContainer` child order (`[...moreRoutes, ...otherRoutes]`) and
+  `IosTabDeck` with static `ScreenContainer` child order (`[...moreRoutes, ...otherRoutes]`),
+  `resolveIosTabTransitionMode` (`fade` for peer switches and `wide-rail` or mutated exiting stacks;
+  `push`/`pop` horizontal slides for `More` ↔ unpinned modules), and
   preserves leading-edge swipe-back for unpinned modules over More, cross-tab pushed screens, and
   focused local back layers. `CHAT_ROOT_ROUTE_NAMES` (`index`, `remote`, `team`) stay excluded from
   cold non-root tab edge-back.

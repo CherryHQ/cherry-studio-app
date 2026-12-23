@@ -286,19 +286,19 @@ describe('all 10 main tab stack layouts', () => {
         expect(crossTabOptions.gestureEnabled).toBe(false);
       }
 
-      // Chat root uses peer (no-slide) transitions across local / remote / team sources,
+      // Chat root uses peer (cross-fade) transitions across local / remote / team sources,
       // while pushed chat screens above index 0 use drill transitions.
       const chatStack = renderStackLayout('(chat)', { glass, os });
       expect(resolveScreenOptions(chatStack, 'index')).toMatchObject({
-        animation: 'none',
+        animation: 'fade',
         gestureEnabled: false,
       });
       expect(resolveScreenOptions(chatStack, 'remote')).toMatchObject({
-        animation: 'none',
+        animation: 'fade',
         gestureEnabled: false,
       });
       expect(resolveScreenOptions(chatStack, 'team')).toMatchObject({
-        animation: 'none',
+        animation: 'fade',
         gestureEnabled: false,
       });
       expect(resolveScreenOptions(chatStack, 'remote', { routeIndex: 1 }).animation).toBe(
@@ -308,6 +308,11 @@ describe('all 10 main tab stack layouts', () => {
       expect(
         resolveScreenOptions(chatStack, 'uncommitted-route', { routeIndex: -1 }),
       ).toMatchObject({
+        animation: 'fade',
+        gestureEnabled: false,
+      });
+      const reducedChatStack = renderStackLayout('(chat)', { glass, os, reducedMotion: true });
+      expect(resolveScreenOptions(reducedChatStack, 'index')).toMatchObject({
         animation: 'none',
         gestureEnabled: false,
       });

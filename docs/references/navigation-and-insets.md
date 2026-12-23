@@ -138,7 +138,7 @@ files and callback routes, plus the 7 known legacy pure redirect routes.
 | Role | Usage | Normal (iOS / Android) | Reduce Motion | Gesture |
 | --- | --- | --- | --- | --- |
 | `drill` | Hierarchical push (settings children, details, editors, file viewer, AI usage, pushed chat, `/subscription`, non-expired `/login`) | iOS `default` / Android `slide_from_right` | `fade` (iOS `200ms`, Android `150ms` XML) | Inherits stack default (omits `gestureEnabled` so locks are never clobbered) |
-| `peer` | Dock/rail `(tabs)` switches, chat root source switches (`/`, `/remote`, `/team`) | `none` | `none` | `gestureEnabled: false` |
+| `peer` | Dock/rail `(tabs)` switches, chat root source switches (`/`, `/remote`, `/team`) | Cross-fade (iOS `140ms` / Android `Tabs` `150ms`) | `none` | `gestureEnabled: false` |
 | `step` | Linear wizard entry & replacement (`onboarding` root & steps) | `fade` (iOS `200ms`, Android `150ms` XML) | `none` | `gestureEnabled: false` |
 | `search` | `/search` root route | `fade_from_bottom` (iOS `250ms`, Android XML `350ms` in / `250ms` out; Android `transparentModal`) | `fade` (iOS `200ms`, Android `150ms` XML) | `gestureEnabled: true` |
 | `hostOverlay` | Child-owned dismissal surfaces (`/share`, `/drawings/templates`) | `transparentModal` + `none` | Owned by child | `gestureEnabled: false` |
@@ -154,12 +154,21 @@ and uses its built-in XML resources. `/search` prefers native `transitionEnd` an
 gesture policy (note: iOS 26 enables full-screen pop by default natively in `react-native-screens`,
 while earlier iOS versions use leading-edge pop).
 
-Inside `(tabs)`, Android/Web keep Expo Router `<Tabs detachInactiveScreens>` with `appearance.tabs`
-(`peer`), while iOS keeps `IosTabDeck` with static `ScreenContainer` child order and
+Inside `(tabs)`, Android/Web keep Expo Router `<Tabs detachInactiveScreens={false}>` with
+`appearance.tabs` (`peer`, 150ms native-driver cross-fade; note upstream Expo Router 58.0.29
+`useAnimatedHashMap` initializes first-ever lazy tab route keys at progress `0`, so the initial
+visit snaps opaque while subsequent switches cross-fade), while iOS keeps `IosTabDeck` with
+static `ScreenContainer` child order (`[...moreRoutes, ...otherRoutes]`) and
 `CHAT_ROOT_ROUTE_NAMES` (`index`, `remote`, `team`) shared with `(chat)/_layout.tsx` (which uses
-`conversationRoot` at index 0 and `conversationPushed` above index 0). Keeping `(tabs)` switches as
-`peer` avoids misclassifying dock `GO_BACK` history cleanup as a pop slide, avoids animating a
-restored nested stack as the departing foreground, and avoids dynamic `ScreenContainer` reordering.
+`conversationRoot` at index 0 and `conversationPushed` above index 0). On iOS compact/vertical-rail
+postures, `resolveIosTabTransitionMode` plays a horizontal push/pop slide (`250ms`, `easing.sheet`)
+for `More` ↔ unpinned module transitions (distinguishing the Mini Apps Hub `index` from pinned
+`pinned/[appId]` runners, skipping replay after an interactive edge-back commit, and returning
+`'instant'` to snap cleanly and detach exiting tabs immediately when their nested stack was
+synchronously mutated),
+and a `140ms` DOM-ordered cross-fade for all peer switches. Under Reduce Motion, `peer` snaps
+immediately (keeping cached hidden screens at `opacity: 1` to avoid blank first frames) and
+`More` ↔ unpinned module transitions degrade to `200ms` fade.
 
 ## Window Sizes
 

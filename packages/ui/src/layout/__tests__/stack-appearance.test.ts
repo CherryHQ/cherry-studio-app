@@ -6,6 +6,7 @@ import { routeOptions } from '../route-options';
 import {
   ROUTE_TRANSITION_DURATION_MS,
   ROUTE_TRANSITION_FAST_DURATION_MS,
+  ROUTE_TRANSITION_PEER_DURATION_MS,
   resolveRouteTransition,
 } from '../route-transitions';
 
@@ -85,6 +86,12 @@ describe('resolveRouteTransition', () => {
       os: 'ios',
       reducedMotion: false,
       expectedDrill: { animation: 'default', animationTypeForReplace: 'push' },
+      expectedPeer: {
+        animation: 'fade',
+        animationDuration: ROUTE_TRANSITION_PEER_DURATION_MS,
+        animationTypeForReplace: 'push',
+        gestureEnabled: false,
+      },
       expectedStep: {
         animation: 'fade',
         animationDuration: ROUTE_TRANSITION_FAST_DURATION_MS,
@@ -103,6 +110,11 @@ describe('resolveRouteTransition', () => {
       os: 'android',
       reducedMotion: false,
       expectedDrill: { animation: 'slide_from_right', animationTypeForReplace: 'push' },
+      expectedPeer: {
+        animation: 'fade',
+        animationTypeForReplace: 'push',
+        gestureEnabled: false,
+      },
       expectedStep: {
         animation: 'fade',
         animationTypeForReplace: 'push',
@@ -123,6 +135,11 @@ describe('resolveRouteTransition', () => {
         animationDuration: ROUTE_TRANSITION_FAST_DURATION_MS,
         animationTypeForReplace: 'push',
       },
+      expectedPeer: {
+        animation: 'none',
+        animationTypeForReplace: 'push',
+        gestureEnabled: false,
+      },
       expectedStep: { animation: 'none', animationTypeForReplace: 'push', gestureEnabled: false },
       expectedSearch: {
         animation: 'fade',
@@ -136,6 +153,11 @@ describe('resolveRouteTransition', () => {
       os: 'android',
       reducedMotion: true,
       expectedDrill: { animation: 'fade', animationTypeForReplace: 'push' },
+      expectedPeer: {
+        animation: 'none',
+        animationTypeForReplace: 'push',
+        gestureEnabled: false,
+      },
       expectedStep: { animation: 'none', animationTypeForReplace: 'push', gestureEnabled: false },
       expectedSearch: {
         animation: 'fade',
@@ -145,15 +167,11 @@ describe('resolveRouteTransition', () => {
     },
   ])(
     'resolves all semantic roles consistently on $name',
-    ({ expectedDrill, expectedSearch, expectedStep, os, reducedMotion }) => {
+    ({ expectedDrill, expectedPeer, expectedSearch, expectedStep, os, reducedMotion }) => {
       const ctx = { os, reducedMotion };
       expect(resolveRouteTransition('drill', ctx)).toEqual(expectedDrill);
       expect(resolveRouteTransition('drill', ctx)).not.toHaveProperty('gestureEnabled');
-      expect(resolveRouteTransition('peer', ctx)).toEqual({
-        animation: 'none',
-        animationTypeForReplace: 'push',
-        gestureEnabled: false,
-      });
+      expect(resolveRouteTransition('peer', ctx)).toEqual(expectedPeer);
       expect(resolveRouteTransition('step', ctx)).toEqual(expectedStep);
       expect(resolveRouteTransition('search', ctx)).toEqual(expectedSearch);
       expect(resolveRouteTransition('hostOverlay', ctx)).toEqual({
@@ -173,9 +191,7 @@ describe('resolveRouteTransition', () => {
         headerShown: false,
       });
       expect(resolveRouteTransition('adaptivePanel', { ...ctx, wide: true })).toEqual({
-        animation: 'none',
-        animationTypeForReplace: 'push',
-        gestureEnabled: false,
+        ...expectedPeer,
         headerShown: false,
       });
       expect(resolveRouteTransition('adaptivePanel', { ...ctx, wide: false })).toEqual({
@@ -308,7 +324,7 @@ describe('useStackAppearance', () => {
       });
       expect(appearance.viewer.orientation).toBe('default');
       expect(appearance.conversationRoot).toMatchObject({
-        animation: 'none',
+        animation: 'fade',
         gestureEnabled: false,
       });
       expect(appearance.conversationPushed.animation).toBe(expectedAnimation);
@@ -318,7 +334,7 @@ describe('useStackAppearance', () => {
         headerShown: false,
       });
       expect(appearance.tabs).toMatchObject({
-        animation: 'none',
+        animation: 'fade',
         gestureEnabled: false,
         headerShown: false,
         lazy: true,
@@ -326,7 +342,7 @@ describe('useStackAppearance', () => {
       expect(appearance.panel(true)).toBe(appearance.panel(true));
       expect(appearance.panel(false)).toBe(appearance.panel(false));
       expect(appearance.panel(true)).toMatchObject({
-        animation: 'none',
+        animation: 'fade',
         gestureEnabled: false,
         headerShown: false,
       });
@@ -358,7 +374,10 @@ describe('useStackAppearance', () => {
     const appearance = renderAppearance({ glass: true, os: 'ios', reducedMotion: true });
     expect(appearance.root.animation).toBe('fade');
     expect(appearance.form.animation).toBe('fade');
+    expect(appearance.conversationRoot.animation).toBe('none');
     expect(appearance.conversationPushed.animation).toBe('fade');
+    expect(appearance.tabs.animation).toBe('none');
+    expect(appearance.panel(true).animation).toBe('none');
     expect(appearance.onboarding.animation).toBe('none');
     expect(appearance.search.animation).toBe('fade');
   });
