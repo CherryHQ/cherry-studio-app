@@ -63,10 +63,7 @@ type PaintingJobsPort = {
     input: PaintingGenerateJobInput,
     opts: { idempotencyKey: string },
   ): Promise<{ id: string }>;
-  findActiveForPaintingTx(
-    tx: Database,
-    paintingId: string,
-  ): Promise<{ id: string; input: unknown } | null>;
+  listActiveGenerateTx(tx: Database): Promise<readonly { input: unknown }[]>;
   findActiveGenerateTx(
     tx: Database,
     idempotencyKey: string,
@@ -148,11 +145,8 @@ async function startGeneration(
         };
       }
       if (input.paintingId) {
-        const activeForPainting = await dependencies.jobs.findActiveForPaintingTx(
-          tx,
-          input.paintingId,
-        );
-        if (activeForPainting) {
+        const active = await dependencies.jobs.listActiveGenerateTx(tx);
+        if (active.some((job) => readPaintingId(job.input) === input.paintingId)) {
           throw DataApiErrorFactory.conflict(
             'Painting already has an active generation job',
             'Painting',
@@ -222,8 +216,12 @@ async function resolveFileEntries(files: PaintingFileRepository, ids: readonly F
  * `painting.generate` always has one, so a missing id means the ledger row was
  * written by something other than {@link startGeneration}.
  */
+function readPaintingId(jobInput: unknown): unknown {
+  return (jobInput as Partial<PaintingGenerateJobInput> | null)?.paintingId;
+}
+
 function activeJobPaintingId(jobInput: unknown): string {
-  const paintingId = (jobInput as Partial<PaintingGenerateJobInput> | null)?.paintingId;
+  const paintingId = readPaintingId(jobInput);
   if (typeof paintingId !== 'string' || paintingId.length === 0) {
     throw new Error('Active painting.generate job has no paintingId in its input');
   }

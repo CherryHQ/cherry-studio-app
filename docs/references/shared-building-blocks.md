@@ -42,6 +42,7 @@ it already exists. For a user action that crosses layers, start with
 | SHA-256 of bytes or text | `sha256Hex`, `sha256HexOfText` in `src/shared/utils/sha256.ts`; `sha256HexChunks` incrementally hashes package bytes while yielding to the runtime |
 | Model and request failure reasons | `classifyAiFailureReason` in `src/shared/utils/aiFailure.ts` |
 | Provider failure facts | `normalizeAiError` in `src/backend/ai/normalizeAiError.ts`; `piModelError.ts` adapts Pi terminal messages for turn projection and diagnostics |
+| One-shot text generation and language usage outside a conversation | `createWorkflowLanguage` in `src/backend/ai/createWorkflowLanguage.ts` binds the runtime lazily. Use its text generator for workflow calls and its usage callbacks for model checks and diagnostics. |
 | AI invocation usage attribution and credential snapshot | `AiUsageCaptureContext` in the shared AI usage-record types |
 | Provider diagnostic metadata for traces and feedback | `src/shared/utils/providerDiagnostics.ts` projects bounded protocol fields, message roles and Cherry Cloud request IDs |
 | Inline bytes of MCP content blocks | `readMcpBinaryBlock` in `src/shared/contracts/mcpContent.ts` |
