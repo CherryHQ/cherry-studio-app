@@ -23,6 +23,8 @@ jest.mock('@tanstack/react-query', () => ({
 }));
 jest.mock('@/frontend/data', () => ({
   queryKeys: { models: { detail: (id: string) => [`/models/${id}`] } },
+}));
+jest.mock('@/frontend/data/hooks/useDataApi', () => ({
   useMutation: () => ({ trigger: mockTrigger }),
 }));
 

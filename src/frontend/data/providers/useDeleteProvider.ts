@@ -1,4 +1,5 @@
 import { type InfiniteData, useQueryClient } from '@tanstack/react-query';
+import { useCallback } from 'react';
 
 import type { CursorPaginationResponse } from '@/shared/data/api/types';
 import type { Provider } from '@/shared/data/types/provider';
@@ -15,7 +16,7 @@ type ProviderListData = InfiniteData<CursorPaginationResponse<Provider>, string 
 
 export function useDeleteProvider() {
   const queryClient = useQueryClient();
-  return useMutation('DELETE', '/providers/:id', {
+  const { trigger, isLoading } = useMutation('DELETE', '/providers/:id', {
     onMutate: async (variables) => {
       const providerIdToDelete = variables?.params.id;
       const providers = await updateQueriesOptimistically<Provider[]>(
@@ -54,4 +55,6 @@ export function useDeleteProvider() {
       }
     },
   });
+  const deleteProvider = useCallback((id: string) => trigger({ params: { id } }), [trigger]);
+  return { deleteProvider, isDeleting: isLoading };
 }

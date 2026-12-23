@@ -24,7 +24,7 @@ export function useProviderDeletion({
   const router = useRouter();
   const { alert } = useAlert();
   const { toast } = useToast();
-  const { trigger: deleteProvider, isLoading: isDeleting } = useDeleteProvider();
+  const { deleteProvider, isDeleting } = useDeleteProvider();
   const requestDelete = useCallback(
     (provider: Provider) => {
       alert.confirm({
@@ -33,7 +33,7 @@ export function useProviderDeletion({
         onConfirm: () => {
           // Left before the request resolves: the list has already dropped the
           // row optimistically, so staying would be sitting on a dead record.
-          const deletion = deleteProvider({ params: { id: provider.id } });
+          const deletion = deleteProvider(provider.id);
           if (dismissOnDeleteRequest) {
             onBeforeDismiss?.();
             router.dismissTo('/settings/provider');

@@ -8,7 +8,7 @@ import { useProviderModelEndpointUpdate } from '../useProviderModelEndpointUpdat
 
 type ModelEndpointUpdate = ReturnType<typeof useProviderModelEndpointUpdate>;
 
-const mockQueryClient = {};
+const mockQueryClient = { setQueryData: jest.fn() };
 const mockUpdateModel = jest.fn();
 const mockToastShow = jest.fn();
 
@@ -24,7 +24,7 @@ jest.mock('@cherrystudio/ui/components', () => ({
   useToast: () => ({ toast: { show: mockToastShow } }),
 }));
 
-jest.mock('@/frontend/data', () => ({
+jest.mock('@/frontend/data/hooks/useDataApi', () => ({
   useMutation: () => ({ trigger: mockUpdateModel }),
 }));
 

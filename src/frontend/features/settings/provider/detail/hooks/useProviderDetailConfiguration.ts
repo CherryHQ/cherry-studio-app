@@ -2,8 +2,9 @@ import { useToast } from '@cherrystudio/ui/components';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useBackendModule, useMutation } from '@/frontend/data';
+import { useBackendModule } from '@/frontend/data';
 import { useProviderActions } from '@/frontend/data/providers/useCatalogActions';
+import { useUpdateProvider } from '@/frontend/data/providers/useCatalogMutations';
 import type {
   ProviderAddress,
   ProviderConfigurationValue,
@@ -39,7 +40,7 @@ export function useProviderDetailConfiguration({
   const { importPreset } = useProviderActions();
   const providersModule = useBackendModule('providers');
   const saved = useSavedProviderConfiguration(providerId);
-  const patchProviderMutation = useMutation('PATCH', '/providers/:id');
+  const updateProvider = useUpdateProvider();
   const [isImporting, setIsImporting] = useState(false);
   const [importedProvider, setImportedProvider] = useState<Provider | null>(null);
   const importPromiseRef = useRef<Promise<Provider> | null>(null);
@@ -88,7 +89,7 @@ export function useProviderDetailConfiguration({
           toast.show({ label: t('settings.provider.apiService.saveFailed'), variant: 'danger' });
           return false;
         }
-        await patchProviderMutation.trigger({ body: updates, params: { id: created.id } });
+        await updateProvider(created.id, updates);
         return true;
       } catch {
         toast.show({ label: t('settings.provider.apiService.saveFailed'), variant: 'danger' });
@@ -97,7 +98,7 @@ export function useProviderDetailConfiguration({
         setIsImporting(false);
       }
     },
-    [ensurePresetImported, patchProviderMutation, t, toast],
+    [ensurePresetImported, updateProvider, t, toast],
   );
 
   const virtualValue = useMemo<ProviderConfigurationValue | undefined>(() => {

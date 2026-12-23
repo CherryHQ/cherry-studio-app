@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 
-import { useMutation, useQuery } from '@/frontend/data';
+import { useQuery } from '@/frontend/data';
+import { useUpdateProvider } from '@/frontend/data/providers/useCatalogMutations';
 import type { UpdateProviderInput } from '@/shared/data/api/schemas/providers';
 
 export function useProviderApiServiceQueries(providerId: string) {
@@ -19,12 +20,10 @@ export function useProviderApiServiceQueries(providerId: string) {
     params: { id: providerId },
     retry: false,
   });
-  const saveMutation = useMutation('PATCH', '/providers/:id');
-  const saveProviderRequest = saveMutation.trigger;
+  const updateProvider = useUpdateProvider();
   const saveProvider = useCallback(
-    (updates: UpdateProviderInput) =>
-      saveProviderRequest({ body: updates, params: { id: providerId } }),
-    [providerId, saveProviderRequest],
+    (updates: UpdateProviderInput) => updateProvider(providerId, updates),
+    [providerId, updateProvider],
   );
   return { apiKeysQuery, authConfigQuery, providerQuery, saveProvider };
 }

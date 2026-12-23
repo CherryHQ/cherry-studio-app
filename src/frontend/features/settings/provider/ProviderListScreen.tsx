@@ -17,7 +17,8 @@ import { type AccessibilityProps, type ViewProps } from 'react-native';
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
 import { InlineSearch } from '@/frontend/components/InlineSearch';
 import { withPolicy, withResourcePolicy } from '@/frontend/components/Policy';
-import { queryKeys, useBackendModule, useMutation, useQuery, useReorder } from '@/frontend/data';
+import { queryKeys, useBackendModule, useQuery, useReorder } from '@/frontend/data';
+import { useUpdateProvider } from '@/frontend/data/providers/useCatalogMutations';
 import { reorderLocally } from '@/frontend/data/utils/reorder';
 import { toSearchKeywords } from '@/frontend/utils/search';
 import type { ProviderCatalogEntry } from '@/shared/contracts';
@@ -143,8 +144,7 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
     resource: '/providers',
   });
 
-  const updateProviderEnabledMutation = useMutation('PATCH', '/providers/:id');
-  const updateProviderEnabled = updateProviderEnabledMutation.trigger;
+  const updateProvider = useUpdateProvider();
   const toggleProviderEnabled = useCallback(
     (provider: Provider, isEnabled: boolean) => {
       const needsSetup = isEnabled && provider.id !== CLOUD_PROVIDER_ID;
@@ -161,10 +161,7 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
 
       const update = needsSetup
         ? openSetup(provider.id, '/settings/provider')
-        : updateProviderEnabled({
-            body: { isEnabled },
-            params: { id: provider.id },
-          }).catch(() => {
+        : updateProvider(provider.id, { isEnabled }).catch(() => {
             toast.show({ label: t('settings.provider.toast.toggleFailed'), variant: 'danger' });
           });
 
@@ -177,7 +174,7 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
         });
       });
     },
-    [isPreparing, openSetup, t, toast, updateProviderEnabled],
+    [isPreparing, openSetup, t, toast, updateProvider],
   );
 
   const allProvidersQuery = useQuery('/providers', {

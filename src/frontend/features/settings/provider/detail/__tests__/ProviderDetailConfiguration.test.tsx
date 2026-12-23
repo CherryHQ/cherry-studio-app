@@ -127,6 +127,8 @@ jest.mock('@/frontend/appShell/account', () =>
 jest.mock('@/frontend/data', () => ({
   ...jest.requireActual('@/frontend/data/BackendProvider'),
   ...jest.requireActual('@/frontend/data/queryKeys'),
+}));
+jest.mock('@/frontend/data/hooks/useDataApi', () => ({
   useMutation: () => ({ trigger: mockPatch }),
 }));
 jest.mock('../../components/ProviderConfiguration', () => ({
