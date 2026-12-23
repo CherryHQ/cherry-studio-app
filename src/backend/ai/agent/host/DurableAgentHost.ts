@@ -118,6 +118,7 @@ import { createImageRequestTool } from './agentImageGeneration';
 import {
   answerRetryInstructions,
   buildInitialSkillInstructions,
+  prepareAgentPrompt,
   buildAgentSystemPrompt,
 } from './agentSystemPrompt';
 import {
@@ -2406,6 +2407,22 @@ export class DurableAgentHost implements AgentProtocol {
     const subagentsEnabled = Boolean(
       plan.subagents && this.subagents && this.ports.subagentsEnabled?.(),
     );
+    const prompt = prepareAgentPrompt({
+      kind,
+      agentInstructions: plan.agent.instructions,
+      mode: plan.agent.mode,
+      delegated: plan.delegated,
+      readOnly: plan.readOnlyTools,
+      sharedFiles: plan.sharedFiles,
+      appLanguage: this.ports.appLanguage(),
+      tools: plan.tools,
+      pluginGuides: plan.pluginGuides,
+      skills: plan.skills,
+      toolDiscoveryWarnings: plan.toolDiscoveryWarnings,
+      ...(subagentsEnabled && !plan.hasSubagentHistory
+        ? { deferredMetaTools: DURABLE_SUBAGENT_TOOL_NAMES }
+        : {}),
+    });
     return {
       kind,
       ...(plan.agent.mode === 'pure' ? { promptMode: 'raw' as const } : {}),
@@ -2421,24 +2438,13 @@ export class DurableAgentHost implements AgentProtocol {
       ...(plan.webTools && !plan.imageGeneration ? { webTools: plan.webTools } : {}),
       initialInstructions:
         plan.agent.mode === 'standard'
-          ? [...buildInitialSkillInstructions(plan.skills), ...plan.workflowInstructions]
+          ? [
+              ...prompt.initialInstructions,
+              ...buildInitialSkillInstructions(plan.skills),
+              ...plan.workflowInstructions,
+            ]
           : [],
-      instructions: buildAgentSystemPrompt({
-        kind,
-        agentInstructions: plan.agent.instructions,
-        mode: plan.agent.mode,
-        delegated: plan.delegated,
-        readOnly: plan.readOnlyTools,
-        sharedFiles: plan.sharedFiles,
-        appLanguage: this.ports.appLanguage(),
-        tools: plan.tools,
-        pluginGuides: plan.pluginGuides,
-        skills: plan.skills,
-        toolDiscoveryWarnings: plan.toolDiscoveryWarnings,
-        ...(subagentsEnabled && !plan.hasSubagentHistory
-          ? { deferredMetaTools: DURABLE_SUBAGENT_TOOL_NAMES }
-          : {}),
-      }),
+      instructions: prompt.instructions,
     };
   }
 

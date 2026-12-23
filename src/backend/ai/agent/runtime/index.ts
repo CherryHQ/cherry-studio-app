@@ -1,6 +1,7 @@
 export type {
   DurableAgentRuntime,
   RuntimeConversationConfiguration,
+  RuntimePromptSection,
   RuntimeConversationEvent,
   RuntimeConversationSeed,
   RuntimeConversationSnapshot,

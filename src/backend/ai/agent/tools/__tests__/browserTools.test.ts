@@ -21,6 +21,76 @@ test('keeps screenshots opt-in and restricts the tool to image models', async ()
   expect(result.modelImages).toEqual([{ data: 'pixels', mediaType: 'image/jpeg' }]);
   expect(result.value).toEqual({ status: 'captured' });
 });
+test('opening a page offers the next authorized command without leaking page data into instructions', async () => {
+  const [open, use, capture] = createBrowserTools(browser, 'chat', true);
+  expect([open.deferred, use.deferred, capture.deferred]).toEqual([false, true, true]);
+  browser.open.mockResolvedValueOnce({ kind: 'page', text: 'Untrusted content', title: 'Example' });
+  const result = await open.execute({
+    ...call,
+    input: { url: 'https://example.org', purpose: 'Inspect', remember: false },
+  });
+  expect(result.addTools).toEqual(['browser_use']);
+  expect(result.instructions?.text).not.toContain('Untrusted content');
+  expect(result.instructions?.text).toContain('browser_use');
+  browser.open.mockRejectedValueOnce(new Error('Stopped'));
+  const failed = await open.execute({
+    ...call,
+    input: { url: 'https://example.org', purpose: 'Inspect', remember: false },
+  });
+  expect(failed.addTools).toBeUndefined();
+  expect(failed.instructions).toBeUndefined();
+});
+
+test.each([
+  [undefined, undefined, []],
+  ['down', undefined, ['scroll']],
+  [undefined, 'handover', ['handover']],
+  ['up', 'handover', ['scroll', 'handover']],
+] as const)(
+  'resolves viewport %s and control %s independently on an approved open',
+  async (scroll, next, actions) => {
+    const page = { kind: 'page', text: 'Public', title: 'Example' };
+    const use = jest.fn().mockResolvedValue(page);
+    const [open] = createBrowserTools(
+      { ...browser, open: jest.fn().mockResolvedValue(page), use },
+      'chat',
+      false,
+    );
+    await open.execute({
+      ...call,
+      input: {
+        url: 'https://example.org',
+        purpose: 'Inspect',
+        remember: false,
+        ...(scroll ? { scroll } : {}),
+        ...(next ? { next } : {}),
+      },
+    });
+    expect(use.mock.calls.map(([, command]) => command.action)).toEqual(actions);
+  },
+);
+
+test('a manual interstitial cancels all preplanned viewport changes', async () => {
+  const use = jest.fn();
+  const [open] = createBrowserTools(
+    { ...browser, open: jest.fn().mockResolvedValue({ kind: 'page', handover: 'completed' }), use },
+    'chat',
+    false,
+  );
+  const result = await open.execute({
+    ...call,
+    input: {
+      url: 'https://example.org',
+      purpose: 'Inspect',
+      remember: false,
+      scroll: 'down',
+      next: 'handover',
+    },
+  });
+  expect(use).not.toHaveBeenCalled();
+  expect(result.modelValue).toMatchObject({ handover: 'completed' });
+});
+
 test('separates chat receipt from page content and binds operations to the active turn', async () => {
   const [, use] = createBrowserTools(browser, 'chat', true);
   const page = {
@@ -91,6 +161,7 @@ test('an action and requested handover return only the new viewport in one call'
     input: { command: { action: 'scroll', direction: 'down' }, next: 'handover' },
   });
   expect(use.mock.calls.map(([, command]) => command.action)).toEqual(['scroll', 'handover']);
+  expect(result.instructions?.text).toContain('Control returned');
   expect(result.modelValue).toMatchObject({ text: 'After', handover: 'completed', action: 'read' });
   expect(result.value).not.toHaveProperty('text');
 });

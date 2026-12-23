@@ -1092,39 +1092,25 @@ describe('turn preparation', () => {
     expect(plan.tools.map((tool) => tool.approval)).toEqual(['ask', 'deny', 'auto']);
   });
 
-  test('a direct browser request skips discovery without widening the approved catalog', async () => {
+  test('tool availability is independent of the spelling or language of a request', async () => {
     const harness = createHarness();
-    const browser = { ...tool('browser_open', 'ask'), deferred: true, autoApprovalEligible: false };
-    harness.getSystemTools.mockResolvedValue([
-      browser,
+    const catalog = [
+      { ...tool('browser_open', 'ask'), deferred: false, autoApprovalEligible: false },
       { ...tool('browser_use', 'auto'), deferred: true },
       { ...tool('browser_capture', 'deny'), deferred: true },
       tool('read_file', 'auto'),
-    ]);
-    const prepare = (text: string) =>
-      prepareTurn(
+    ];
+    harness.getSystemTools.mockResolvedValue(catalog);
+    for (const text of ['请帮我浏览这个页面', 'Explain browser_open', 'Read a document']) {
+      const plan = await prepareTurn(
         harness.dependencies,
         { ...textInput(), parts: [{ type: 'text', text }] },
         new AbortController().signal,
       );
-    const plan = await prepare('请用 browser_open 查看此网页');
-    expect(plan.tools).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ providerName: 'browser_open', approval: 'ask', deferred: false }),
-        expect.objectContaining({ providerName: 'browser_use', deferred: false }),
-        expect.objectContaining({
-          providerName: 'browser_capture',
-          approval: 'deny',
-          deferred: true,
-        }),
-        expect.objectContaining({ providerName: 'read_file', deferred: true }),
-      ]),
-    );
-    const ordinary = await prepare(
-      'Explain https://example.org/browser_open and ```browser_use```',
-    );
-    expect(ordinary.tools.find((t) => t.providerName === 'browser_open')?.deferred).toBe(true);
-    expect(ordinary.tools.find((t) => t.providerName === 'read_file')?.deferred).toBeUndefined();
+      expect(plan.tools).toEqual(
+        expect.arrayContaining([...catalog.slice(0, 3), { ...catalog[3], deferred: true }]),
+      );
+    }
   });
 
   test('withholds ask_user_question only under the auto approval mode', async () => {

@@ -93,7 +93,13 @@ export const PiConfigurationSchema = z
     model: z.object({ providerId: z.string().min(1), modelId: z.string().min(1) }),
     instructions: z.string(),
     initialInstructions: z
-      .array(z.object({ key: z.string().min(1).max(256), text: z.string().min(1).max(128_000) }))
+      .array(
+        z.object({
+          key: z.string().min(1).max(256),
+          text: z.string().min(1).max(128_000),
+          whenOffered: z.array(z.string().min(1)).optional(),
+        }),
+      )
       .max(MAX_TOOL_INSTRUCTION_SECTIONS)
       .default([]),
     options: RuntimeOptionsSchema,
