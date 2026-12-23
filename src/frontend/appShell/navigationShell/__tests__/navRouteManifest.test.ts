@@ -4,13 +4,15 @@ import path from 'node:path';
 import enUS from '@/frontend/i18n/locales/en-us.json';
 import { NAVIGATION_PINNABLE_TAB_IDS } from '@/shared/data/preference/preferenceSchema';
 
-import { MORE_MODULE_IDS } from '../dockTabs';
 import {
   getNavHref,
   getNavStackRoute,
   getNavTitleKey,
+  MORE_MODULE_IDS,
+  WIDE_RAIL_DESTINATIONS,
   NAV_DESTINATION_IDS,
-} from '../navRouteManifest';
+} from '../dockTabs';
+import { MAIN_TAB_ROUTES } from '../navRouteManifest';
 
 const repoRoot = path.resolve(__dirname, '../../../../..');
 const shellRouteDir = path.join(repoRoot, 'src/app/(drawer)');
@@ -46,13 +48,12 @@ describe('NAV_ROUTE_MANIFEST contract', () => {
     const tabs = fs.readFileSync(path.join(mainTabsRouteDir, '_layout.tsx'), 'utf8');
     expect(shell).toContain('NAV_ROUTE_MANIFEST.settings.stackRoute');
     expect(tabs).toContain('<MainTabsNavigator />');
-    const source = fs.readFileSync(
-      path.join(__dirname, '../MainTabsNavigator/MainTabsNavigator.tsx'),
-      'utf8',
+    const screens = NAV_DESTINATION_IDS.filter((id) => id !== 'settings');
+    expect(MAIN_TAB_ROUTES).toEqual(screens.map(getNavStackRoute));
+    expect(WIDE_RAIL_DESTINATIONS).toEqual(screens.filter((id) => id !== 'more'));
+    expect(MORE_MODULE_IDS).toEqual(
+      screens.filter((id) => !['chat', 'agents', 'more'].includes(id)),
     );
-    for (const id of NAV_DESTINATION_IDS.filter((destination) => destination !== 'settings')) {
-      expect(source).toContain(`NAV_ROUTE_MANIFEST.${id}.stackRoute`);
-    }
   });
 
   it('anchors Settings over the existing Drawer content', () => {

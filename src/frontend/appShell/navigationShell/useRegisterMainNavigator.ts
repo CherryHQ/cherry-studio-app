@@ -9,7 +9,7 @@ import {
 } from 'expo-router/react-navigation';
 import { useEffect } from 'react';
 
-import { getNavStackRoute, type NavDestinationId } from './navRouteManifest';
+import { getNavStackRoute, type NavDestinationId } from './dockTabs';
 import { type MainNavigatorHandler, useOptionalNavigationShellActions } from './state';
 
 export type MainStackNavigationLike = {

@@ -3,6 +3,12 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
 import { BUILT_IN_SKILL_NAMES, BUILT_IN_SKILLS } from '../packages/mobile-skills/src/catalog.ts';
+import {
+  MAIN_TAB_ROUTES,
+  NAV_ROUTE_MANIFEST,
+  MORE_MODULE_IDS,
+  WIDE_RAIL_DESTINATIONS,
+} from '../src/frontend/appShell/navigationShell/navRouteManifest.ts';
 import { BUILT_IN_TOOL_TITLE_KEYS } from '../src/shared/data/types/builtInToolTitles.ts';
 
 const ROOT = process.cwd();
@@ -203,48 +209,34 @@ function checkBuiltInTools(): void {
   );
 }
 
-function extractNavigatorScreens(repoPath: string, tagName: string): string[] {
-  const source = readText(repoPath);
-  const re = new RegExp(
-    `<${tagName}\\.Screen\\s+name=\\{NAV_ROUTE_MANIFEST\\.([a-zA-Z0-9_]+)\\.stackRoute\\}`,
-    'g',
-  );
-  const screens = [...source.matchAll(re)].map((match) => match[1]);
-  assert(screens.length > 0, `No <${tagName}.Screen> entries found in ${repoPath}`);
-  assertUnique(screens, repoPath);
-  return screens;
-}
-
 function checkNavigationScreens(): void {
-  const defaultScreens = extractNavigatorScreens(
-    'src/frontend/appShell/navigationShell/MainTabsNavigator/MainTabsNavigator.tsx',
-    'Tabs',
-  );
-  const iosScreens = extractNavigatorScreens(
-    'src/frontend/appShell/navigationShell/MainTabsNavigator/MainTabsNavigator.ios.tsx',
-    'IosMainTabs',
-  );
+  const tabs = Object.entries(NAV_ROUTE_MANIFEST).filter(([id]) => id !== 'settings');
+  const routes = tabs.map(([, spec]) => spec.stackRoute);
+  assertUnique(routes, 'Main tab routes');
+  assert.deepEqual(MAIN_TAB_ROUTES, routes, 'Main tabs must follow manifest order');
+  const rail = tabs.map(([id]) => id).filter((id) => id !== 'more');
+  assert.deepEqual(WIDE_RAIL_DESTINATIONS, rail);
   assert.deepEqual(
-    iosScreens,
-    defaultScreens,
-    'MainTabsNavigator.ios.tsx screens and order must match MainTabsNavigator.tsx',
+    MORE_MODULE_IDS,
+    rail.filter((id) => id !== 'chat' && id !== 'agents'),
   );
-  const manifestSource = readText('src/frontend/appShell/navigationShell/navRouteManifest.ts');
-  const start = manifestSource.indexOf('export const NAV_ROUTE_MANIFEST = {');
-  const end = manifestSource.indexOf(
-    '} as const satisfies Record<StaticNavDestinationId, NavRouteSpec>;',
-    start,
-  );
-  assert(start >= 0 && end > start, 'Could not locate NAV_ROUTE_MANIFEST');
-  const manifestTabs = [...manifestSource.slice(start, end).matchAll(/^  ([a-zA-Z0-9_]+):\s*\{/gm)]
-    .map((match) => match[1])
-    .filter((id) => id !== 'settings');
-  assertUnique(manifestTabs, 'NAV_ROUTE_MANIFEST');
-  assert.deepEqual(
-    [...defaultScreens].sort(),
-    [...manifestTabs].sort(),
-    'MainTabsNavigator screens must match all non-settings entries in NAV_ROUTE_MANIFEST',
-  );
+
+  // Both platform navigators must register the complete ordered list directly.
+  const directory = 'src/frontend/appShell/navigationShell/MainTabsNavigator';
+  for (const [file, tag] of [
+    ['MainTabsNavigator.tsx', 'Tabs'],
+    ['MainTabsNavigator.ios.tsx', 'IosMainTabs'],
+  ] as const) {
+    const source = readText(`${directory}/${file}`);
+    const children = source.match(new RegExp(`<${tag}\\s[^>]*>([\\s\\S]*?)</${tag}>`))?.[1];
+    assert(children, `Missing ${tag} in ${file}`);
+    const expected = `{MAIN_TAB_ROUTES.map((name) => (<${tag}.Screen key={name} name={name} />))}`;
+    assert.equal(
+      children.replace(/\s/g, ''),
+      expected.replace(/\s/g, ''),
+      `${file} must render MAIN_TAB_ROUTES in order without additional screens`,
+    );
+  }
 }
 
 function checkFeatureAvatarPrefixes(): void {
