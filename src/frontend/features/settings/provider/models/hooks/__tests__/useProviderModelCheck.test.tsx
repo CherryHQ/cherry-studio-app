@@ -159,6 +159,28 @@ describe('useProviderModelCheck', () => {
     expect(modelCheck?.selectedApiKey?.id).toBe('a');
   });
 
+  test('aborts a pending probe when the selected model changes', async () => {
+    let finish!: (value: unknown) => void;
+    mockCheckHealth.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    let pending!: Promise<void>;
+    act(() => {
+      pending = modelCheck!.startCheck();
+    });
+    const signal = mockCheckHealth.mock.calls[0][0].signal;
+    act(() => renderer?.update(<Probe selectedModelId={otherModel.id} />));
+    expect(signal.aborted).toBe(true);
+    await act(async () => {
+      finish([{ model, status: 'failed' }]);
+      await pending;
+    });
+    expect(modelCheck?.isChecking).toBe(false);
+    expect(modelCheck?.modelStatus?.model.id).toBe(otherModel.id);
+  });
   test('ignores rapid synchronous double-taps while a check is already running', async () => {
     let finish!: (value: unknown) => void;
     mockCheckHealth.mockImplementationOnce(

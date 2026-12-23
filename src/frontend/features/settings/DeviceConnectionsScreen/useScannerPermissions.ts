@@ -2,6 +2,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 
 import { useBackendModule } from '@/frontend/data';
+import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { getAppState, observeAppLifecycle } from '@/frontend/utils/appLifecycle';
 import { canRequestDevicePermission, type DevicePermissionStatus } from '@/shared/contracts';
 
@@ -15,18 +16,19 @@ export function useScannerPermissions() {
   const permissions = useBackendModule('permissions');
   const [statuses, setStatuses] = useState<ScannerPermissions>({ isPreparing: true });
   const [isActive, setIsActive] = useState(false);
-  const focused = useRef(false);
   const ready = useRef(false);
-  const preparation = useRef<AbortController | null>(null);
+  const {
+    run,
+    activate,
+    deactivate,
+    isActive: isFocused,
+  } = useAsyncAction({ autoActivate: false });
 
   const prepare = useCallback(
     async (requestCamera = false) => {
-      if (!focused.current || preparation.current) return;
-      const controller = new AbortController();
-      preparation.current = controller;
-      ready.current = false;
-      setStatuses({ isPreparing: true });
-      try {
+      const outcome = await run(async (controller) => {
+        ready.current = false;
+        setStatuses({ isPreparing: true });
         await permissions.requestLocalNetworkAccess(controller.signal);
         controller.signal.throwIfAborted();
         let camera = (await permissions.getStatuses(CAMERA_PERMISSION_SCOPES))['camera.read'];
@@ -40,27 +42,22 @@ export function useScannerPermissions() {
           ];
         }
         controller.signal.throwIfAborted();
-        setStatuses({ camera, isPreparing: false });
-      } catch {
-        if (!controller.signal.aborted) {
-          setStatuses({
-            camera: { state: 'error', canAskAgain: false },
-            isPreparing: false,
-          });
-        }
-      } finally {
-        if (preparation.current === controller) {
-          preparation.current = null;
-          ready.current = !controller.signal.aborted;
-        }
-      }
+        return camera;
+      });
+      if (outcome.status === 'cancelled' || outcome.status === 'ignored') return;
+      ready.current = true;
+      setStatuses({
+        camera:
+          outcome.status === 'completed' ? outcome.value : { state: 'error', canAskAgain: false },
+        isPreparing: false,
+      });
     },
-    [permissions],
+    [permissions, run],
   );
 
   useFocusEffect(
     useCallback(() => {
-      focused.current = true;
+      activate();
       setIsActive(getAppState() === 'active');
       void prepare();
       const subscription = observeAppLifecycle({
@@ -68,17 +65,15 @@ export function useScannerPermissions() {
         onResume: () => void prepare(),
       });
       return () => {
-        focused.current = false;
         ready.current = false;
+        deactivate();
         setIsActive(false);
-        preparation.current?.abort();
-        preparation.current = null;
         subscription.remove();
       };
-    }, [prepare]),
+    }, [activate, deactivate, prepare]),
   );
 
-  const canSubmit = () => focused.current && getAppState() === 'active' && ready.current;
+  const canSubmit = () => isFocused() && getAppState() === 'active' && ready.current;
 
   return { ...statuses, canSubmit, isActive, prepare };
 }

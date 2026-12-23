@@ -3,11 +3,12 @@ import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-quer
 import { setStringAsync } from 'expo-clipboard';
 import { clearInitialURL } from 'expo-linking';
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, Linking } from 'react-native';
 
 import { queryKeys, useBackendModule } from '@/frontend/data';
+import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { openAuthBrowserSession, openInAppBrowser } from '@/frontend/utils/openExternalUrl';
 import {
   ProviderAccountError,
@@ -47,21 +48,22 @@ export function useProviderAccount(
   const accounts = useBackendModule('providers').accounts;
   const queryClient = useQueryClient();
   const [error, setError] = useState<ProviderAccountErrorReason | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const acting = useRef(false);
-  const refreshGeneration = useRef(0);
-  const loginController = useRef<AbortController | null>(null);
+  const {
+    run: runRefresh,
+    cancel: cancelRefresh,
+    isRunning: refreshing,
+  } = useAsyncAction({ mode: 'replace', resetKey: providerId });
+  const { run, abort, getState, isRunning: busy } = useAsyncAction({ resetKey: providerId });
+  const { run: openBrowser, cancel: closeBrowser } = useAsyncAction({ resetKey: providerId });
   const promptAnswer = useRef<((value: string) => void) | null>(null);
   const [loginEvent, setLoginEvent] = useState<ProviderSignInEvent | null>(null);
   const [loginPrompt, setLoginPrompt] = useState<ProviderSignInPrompt | null>(null);
-  useEffect(
-    () => () => {
-      refreshGeneration.current += 1;
-      loginController.current?.abort();
-    },
-    [providerId],
-  );
+  const reportBusy = useEffectEvent(onBusyChange);
+  useEffect(() => {
+    if (!busy) return;
+    reportBusy(true);
+    return () => reportBusy(false);
+  }, [busy, providerId]);
   const status = useQuery({
     queryKey: queryKeys.providers.account(providerId),
     queryFn: () => accounts.getStatus(providerId),
@@ -69,73 +71,65 @@ export function useProviderAccount(
     staleTime: Infinity,
   });
   const refresh = useCallback(async () => {
-    const generation = ++refreshGeneration.current;
-    setRefreshing(true);
-    try {
-      const next = await accounts.refresh(providerId);
-      if (generation !== refreshGeneration.current) return;
-      queryClient.setQueryData(queryKeys.providers.account(providerId), next);
-      setError(null);
-    } catch (error) {
-      if (generation !== refreshGeneration.current) return;
-      setError(error instanceof ProviderAccountError ? error.reason : 'request');
-      // An expired/revoked grant changes the stored status even when the request failed.
-      await accounts
-        .getStatus(providerId)
-        .then((next) => {
-          if (generation === refreshGeneration.current)
-            queryClient.setQueryData(queryKeys.providers.account(providerId), next);
-        })
-        .catch(() => undefined);
-    } finally {
-      if (generation === refreshGeneration.current) setRefreshing(false);
-    }
-  }, [accounts, providerId, queryClient]);
+    await runRefresh(async ({ isCurrent }) => {
+      try {
+        const next = await accounts.refresh(providerId);
+        if (!isCurrent()) return;
+        queryClient.setQueryData(queryKeys.providers.account(providerId), next);
+        setError(null);
+      } catch (error) {
+        if (!isCurrent()) return;
+        setError(error instanceof ProviderAccountError ? error.reason : 'request');
+        // An expired/revoked grant changes the stored status even when the request failed.
+        await accounts
+          .getStatus(providerId)
+          .then((next) => {
+            if (isCurrent())
+              queryClient.setQueryData(queryKeys.providers.account(providerId), next);
+          })
+          .catch(() => undefined);
+      }
+    });
+  }, [accounts, providerId, queryClient, runRefresh]);
 
   useFocusEffect(
     useCallback(() => {
-      if (!acting.current) void refresh();
-    }, [refresh]),
+      if (getState().status === 'idle') void refresh();
+    }, [refresh, getState]),
   );
-  async function act(action: () => Promise<void>) {
-    if (acting.current) return;
-    acting.current = true;
-    // Login/logout owns the next account state; older refreshes must not restore it.
-    refreshGeneration.current += 1;
-    setRefreshing(false);
-    setBusy(true);
-    onBusyChange(true);
-    setError(null);
-    Keyboard.dismiss();
-    try {
-      await action();
-      await refreshAccountProvider(queryClient, accounts, providerId);
-      await onKeysChanged();
-    } catch (error) {
-      const reason = error instanceof ProviderAccountError ? error.reason : 'request';
-      if (reason !== 'cancelled') setError(reason);
-    } finally {
-      acting.current = false;
-      setBusy(false);
-      onBusyChange(false);
-    }
+  async function act(action: (signal: AbortSignal) => Promise<void>) {
+    await run(async ({ signal, isCurrent }) => {
+      cancelRefresh();
+      setError(null);
+      Keyboard.dismiss();
+      try {
+        await action(signal);
+        if (!isCurrent()) return;
+        await refreshAccountProvider(queryClient, accounts, providerId);
+        if (isCurrent()) await onKeysChanged();
+      } catch (error) {
+        const reason = error instanceof ProviderAccountError ? error.reason : 'request';
+        if (isCurrent() && reason !== 'cancelled') setError(reason);
+      }
+    });
   }
 
   const login = (mode: 'default' | 'enterprise' = 'default') =>
-    act(async () => {
+    act(async (loginSignal) => {
       if (interactive) {
-        const controller = new AbortController();
-        loginController.current = controller;
+        const attempt = getState();
         setLoginEvent({ type: 'progress' });
         try {
           await accounts.signIn(providerId, {
-            signal: controller.signal,
-            notify: setLoginEvent,
+            signal: loginSignal,
+            notify: (event) => {
+              if (!loginSignal.aborted) setLoginEvent(event);
+            },
             prompt: async (prompt) => {
               // Ordinary Copilot accounts use github.com without an extra input step.
               if (prompt.type === 'enterprise-domain' && mode === 'default') return '';
               return new Promise<string>((resolve, reject) => {
-                const signal = prompt.signal ?? controller.signal;
+                const signal = prompt.signal ?? loginSignal;
                 const clear = () => {
                   signal.removeEventListener('abort', abort);
                   promptAnswer.current = null;
@@ -159,16 +153,18 @@ export function useProviderAccount(
             },
           });
         } finally {
-          controller.abort();
-          loginController.current = null;
-          promptAnswer.current = null;
-          setLoginPrompt(null);
-          setLoginEvent(null);
+          if (getState() === attempt) {
+            closeBrowser();
+            promptAnswer.current = null;
+            setLoginPrompt(null);
+            setLoginEvent(null);
+          }
         }
         return;
       }
       const attempt = await accounts.begin(providerId);
       try {
+        loginSignal.throwIfAborted();
         const result = await openAuthBrowserSession(attempt.authorizationUrl, attempt.redirectUrl);
         if (result.type === 'success') {
           clearInitialURL();
@@ -177,7 +173,7 @@ export function useProviderAccount(
       } finally {
         await accounts.cancel(attempt.attemptId);
       }
-      await refresh();
+      if (!loginSignal.aborted) await refresh();
     });
   const logout = () =>
     act(async () => {
@@ -191,7 +187,10 @@ export function useProviderAccount(
     login,
     loginEvent,
     loginPrompt,
-    cancelLogin: () => loginController.current?.abort(),
+    cancelLogin: () => {
+      closeBrowser();
+      abort();
+    },
     answerPrompt: (value: string) => promptAnswer.current?.(value),
     copyLoginCode: async () => {
       if (loginEvent?.type !== 'device-code') return;
@@ -207,20 +206,19 @@ export function useProviderAccount(
     },
     openLoginBrowser: async () => {
       if (loginEvent?.type !== 'device-code' && loginEvent?.type !== 'browser') return;
-      try {
+      const outcome = await openBrowser(async ({ signal }) => {
         if (loginEvent.type === 'browser') {
-          // Manual-code flows (e.g., OpenRouter) require the system browser's editable address bar on iOS.
+          // Manual-code flows need the system browser's editable address bar on iOS.
           await Linking.openURL(loginEvent.url);
-        } else {
-          const signal = loginController.current?.signal;
-          const result = await openInAppBrowser(loginEvent.url, { signal });
-          if (result?.type === 'locked' && !signal?.aborted) {
-            setError('request');
-          }
+          return;
         }
-      } catch {
+        return openInAppBrowser(loginEvent.url, { signal });
+      });
+      if (
+        outcome.status === 'failed' ||
+        (outcome.status === 'completed' && outcome.value?.type === 'locked')
+      )
         setError('request');
-      }
     },
     logout,
     refresh,

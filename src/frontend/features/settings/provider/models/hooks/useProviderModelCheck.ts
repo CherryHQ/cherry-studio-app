@@ -39,7 +39,6 @@ export function useProviderModelCheck({
   const { t } = useTranslation();
   const { alert } = useAlert();
   const modelsBackend = useBackendModule('models');
-  const { isRunning: isChecking, run } = useAsyncAction({ resetKey: providerId });
   const [resultState, setResultState] = useState<ProviderModelCheckResultState | null>(null);
   const selectedModel = useMemo(
     () => resolveProviderModelCheckModel(models, selectedModelId),
@@ -52,10 +51,15 @@ export function useProviderModelCheck({
     [apiKeys, selectedApiKeyId],
   );
   const selectionKey = createProviderModelCheckSelectionKey({ selectedApiKey, selectedModel });
+  const { isRunning: isChecking, run } = useAsyncAction({
+    resetKey: JSON.stringify([providerId, selectionKey]),
+    cancelOnBackground: true,
+  });
   // A result belongs to the model and key it ran with. Changing either means
   // the answer on screen is no longer the current question.
   const modelStatus =
     resultState &&
+    (isChecking || resultState.modelStatus?.status !== 'checking') &&
     resultState.providerId === providerId &&
     resultState.selectionKey === selectionKey
       ? resultState.modelStatus

@@ -2,6 +2,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 
 import { useBackendModule } from '@/frontend/data';
+import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import type { DesktopPairingProgress } from '@/shared/contracts';
 import type { PairDesktopConnectionDto } from '@/shared/data/api/schemas/desktopConnections';
 import type { DesktopConnection } from '@/shared/data/types/desktopConnection';
@@ -20,6 +21,7 @@ function isSameInvitation(
 }
 
 export function useDesktopPairing(input: PairDesktopConnectionDto | null) {
+  const { run, cancel } = useAsyncAction({ mode: 'replace' });
   const connections = useBackendModule('desktopConnections');
   const [progress, setProgress] = useState<DesktopPairingProgress[]>([]);
   const [connection, setConnection] = useState<DesktopConnection>();
@@ -29,25 +31,24 @@ export function useDesktopPairing(input: PairDesktopConnectionDto | null) {
   useFocusEffect(
     useCallback(() => {
       if (!input || isSameInvitation(completedInputRef.current, input)) return;
-      const controller = new AbortController();
       setProgress([]);
       setConnection(undefined);
       setError(undefined);
-      void (async () => {
+      void run(async ({ signal, isCurrent }) => {
         try {
-          const result = await connections.pair(input, controller.signal, (next) => {
-            if (!controller.signal.aborted) setProgress((previous) => [...previous, next]);
+          const result = await connections.pair(input, signal, (next) => {
+            if (isCurrent()) setProgress((previous) => [...previous, next]);
           });
-          if (!controller.signal.aborted) {
+          if (isCurrent()) {
             completedInputRef.current = input;
             setConnection(result);
           }
         } catch (failure) {
-          if (!controller.signal.aborted) setError(failure);
+          if (isCurrent()) setError(failure);
         }
-      })();
-      return () => controller.abort();
-    }, [connections, input]),
+      });
+      return cancel;
+    }, [connections, input, run, cancel]),
   );
 
   const repairConnectionId = isMissingPairingConnection(error) ? undefined : input?.connectionId;
