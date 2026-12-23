@@ -1,6 +1,12 @@
 import type { useTranslation } from 'react-i18next';
 
-import { getToolName, isRecord, isSubagentToolPart, type ToolMessagePart } from './toolPartState';
+import {
+  getBuiltInToolLookupName,
+  getToolName,
+  isRecord,
+  isSubagentToolPart,
+  type ToolMessagePart,
+} from './toolPartState';
 
 const PROJECT_CONFIG_FILES = new Set([
   'package.json',
@@ -36,7 +42,7 @@ export function getToolActivityTitle(
         return readLabel(part.input.description);
     }
   }
-  switch (getToolName(part)) {
+  switch (getBuiltInToolLookupName(part)) {
     case 'read_file': {
       const target = readFilename(part.input.path);
       if (!target) return undefined;

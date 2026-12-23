@@ -1,6 +1,25 @@
 import * as z from 'zod';
 
+import {
+  BACKUP_FLAT_RESOURCE_DIRECTORIES,
+  DURABLE_STORAGE_RESOURCES,
+} from '@/backend/data/storage/storageResources';
 import { BackupError } from '@/shared/contracts/backup';
+import { isMiniAppDataFilename } from '@/shared/miniApp';
+
+const FLAT_RESOURCE_PREFIX_PATTERN = Object.keys(BACKUP_FLAT_RESOURCE_DIRECTORIES)
+  .map((prefix) => prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  .join('|');
+const SKILLS_PREFIX_PATTERN = DURABLE_STORAGE_RESOURCES.skills.backup.prefix.replace(
+  /[.*+?^${}()|[\]\\]/g,
+  '\\$&',
+);
+const SKILL_PATH_PATTERN = new RegExp(
+  `^${SKILLS_PREFIX_PATTERN}\\/[a-z0-9]+(?:-[a-z0-9]+)*\\/[0-9a-f]{64}\\/(?:[^/\\\\\\x00-\\x1f]+\\/)*[^/\\\\\\x00-\\x1f]+$`,
+);
+const FLAT_RESOURCE_PATH_PATTERN = new RegExp(
+  `^(?:${FLAT_RESOURCE_PREFIX_PATTERN})\\/[^/\\\\\\x00-\\x1f]+$`,
+);
 
 export const BACKUP_LIMITS = {
   archiveBytes: 1024 * 1024 * 1024,
@@ -12,10 +31,10 @@ export const BACKUP_LIMITS = {
 const HashSchema = z.string().regex(/^[0-9a-f]{64}$/);
 const CountSchema = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 // v2 was an experimental paired-database format and must remain unsupported.
-export const BACKUP_FORMAT_VERSION = 3;
+export const BACKUP_FORMAT_VERSION = 4;
 export const BackupManifestSchema = z.strictObject({
   product: z.literal('cherry-mobile'),
-  formatVersion: z.union([z.literal(1), z.literal(BACKUP_FORMAT_VERSION)]),
+  formatVersion: z.union([z.literal(1), z.literal(3), z.literal(BACKUP_FORMAT_VERSION)]),
   id: z.string().uuid(),
   createdAt: z.string().datetime(),
   appVersion: z.string().min(1).max(100),
@@ -37,15 +56,34 @@ export const BackupManifestSchema = z.strictObject({
 });
 export type BackupManifest = z.infer<typeof BackupManifestSchema>;
 
+export const MINI_APP_PREFIX = DURABLE_STORAGE_RESOURCES.miniApps.backup.prefix;
+const keySchema = z.uuidv4().lowercase();
+
+function isMiniAppPath(path: string) {
+  const [prefix, kind, key, name, ...rest] = path.split('/');
+  if (prefix !== MINI_APP_PREFIX || !key || rest.length) return false;
+  if (kind === 'packages')
+    return (
+      name === undefined &&
+      key.endsWith('.miniapp') &&
+      keySchema.safeParse(key.slice(0, -8)).success
+    );
+  return (
+    kind === 'data' &&
+    keySchema.safeParse(key).success &&
+    name !== undefined &&
+    isMiniAppDataFilename(name)
+  );
+}
+
 export function assertBackupPath(path: string): void {
   const allowed =
     path === 'manifest.json' ||
     path === 'database/cherry.db' ||
     path === 'ssh/profiles.json' ||
-    /^skills\/[a-z0-9]+(?:-[a-z0-9]+)*\/[0-9a-f]{64}\/(?:[^/\\\x00-\x1f]+\/)*[^/\\\x00-\x1f]+$/.test(
-      path,
-    ) ||
-    /^(?:files|avatars\/(?:user|agents|providers))\/[^/\\\x00-\x1f]+$/.test(path);
+    SKILL_PATH_PATTERN.test(path) ||
+    isMiniAppPath(path) ||
+    FLAT_RESOURCE_PATH_PATTERN.test(path);
   if (
     !allowed ||
     path.split('/').some((part) => part === '.') ||
@@ -64,6 +102,7 @@ export function validateManifest(value: unknown): BackupManifest {
     (('product' in value && value.product !== 'cherry-mobile') ||
       ('formatVersion' in value &&
         value.formatVersion !== 1 &&
+        value.formatVersion !== 3 &&
         value.formatVersion !== BACKUP_FORMAT_VERSION))
   ) {
     throw new BackupError('incompatible');
@@ -75,6 +114,8 @@ export function validateManifest(value: unknown): BackupManifest {
   let size = 0;
   for (const entry of manifest.entries) {
     assertBackupPath(entry.path);
+    if (manifest.formatVersion < 4 && entry.path.startsWith(MINI_APP_PREFIX + '/'))
+      throw new BackupError('invalid');
     const key = entry.path.toLowerCase();
     if (key === 'manifest.json' || paths.has(key)) throw new BackupError('invalid');
     paths.add(key);

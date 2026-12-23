@@ -350,6 +350,7 @@ export async function rewriteInternalTextEntry(
         folderId: input.folderId,
         expectedName: input.expectedName,
         baseUpdatedAt: input.baseUpdatedAt ?? entry.updatedAt,
+        ...(input.saveToLibrary !== undefined ? { saveToLibrary: input.saveToLibrary } : {}),
       });
       signal?.throwIfAborted();
       // Once bytes change, complete bookkeeping even if the caller cancels.

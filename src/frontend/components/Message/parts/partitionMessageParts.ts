@@ -2,13 +2,8 @@ import type { CherryMessagePart } from '@/shared/data/types/message';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
 
 import {
-  isAgentMutationToolPart,
-  isDesktopDispatchToolPart,
-  isGeneratingImageToolPart,
-  isProviderWebSearchToolPart,
   isToolMessagePart,
-  isUserQuestionToolPart,
-  isSkillAdaptationToolPart,
+  resolveToolPartPlacement,
   type ToolMessagePart,
 } from './tools/toolPartState';
 
@@ -140,26 +135,17 @@ export function partitionMessageParts(
       return;
     }
 
-    // Completed desktop dispatches live in the message footer alongside files so a long reply never pushes them out of view.
-    if (
-      isToolMessagePart(part) &&
-      isDesktopDispatchToolPart(part) &&
-      part.state === 'output-available'
-    ) {
-      dispatches.push({ index, kind: 'part', part });
-      return;
-    }
-
-    // Keep questions, image progress, and actionable outcomes in the transcript.
-    if (
-      isToolMessagePart(part) &&
-      (isUserQuestionToolPart(part) ||
-        isGeneratingImageToolPart(part) ||
-        ((isAgentMutationToolPart(part) || isSkillAdaptationToolPart(part)) &&
-          part.state === 'output-available'))
-    ) {
-      body.push({ index, kind: 'part', part });
-      return;
+    // Keep questions, image progress, and actionable outcomes in the transcript; completed desktop dispatches live in the footer.
+    if (isToolMessagePart(part)) {
+      const placement = resolveToolPartPlacement(part);
+      if (placement === 'dispatches') {
+        dispatches.push({ index, kind: 'part', part });
+        return;
+      }
+      if (placement === 'body') {
+        body.push({ index, kind: 'part', part });
+        return;
+      }
     }
 
     if (
@@ -213,6 +199,6 @@ function isInvisiblePart(part: CherryMessagePart) {
     part.type === 'source-document' ||
     part.type === 'data-video' ||
     (part.type === 'data-compaction-anchor' && part.data.status === 'skipped') ||
-    (isToolMessagePart(part) && isProviderWebSearchToolPart(part))
+    (isToolMessagePart(part) && resolveToolPartPlacement(part) === 'invisible')
   );
 }

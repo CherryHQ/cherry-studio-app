@@ -1,3 +1,4 @@
+import type { FileLibraryService } from '@/backend/data/services/FileLibraryService';
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
 import { parseAnydocDocument } from '@/backend/services/file/anydocParser';
 import type {
@@ -13,7 +14,7 @@ import {
 } from '@/shared/contracts/cloud';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispatchTool';
-import { FileEntryIdSchema, type FileEntryId } from '@/shared/data/types/file';
+import { FileEntryIdSchema, FileEntrySchema, type FileEntryId } from '@/shared/data/types/file';
 import { createUniqueModelId } from '@/shared/data/types/model';
 
 import type { ManagedFileFact, ManagedFileResolver } from '../../resources/managedFileResolver';
@@ -32,6 +33,7 @@ import type {
 } from '../../sessionStore/AgentSessionStore';
 import type { SystemCapabilitySource } from '../../tools/builtInToolSource';
 import { createReadFileTool } from '../../tools/readFileTool';
+import { WorkspaceFileAccess } from '../../tools/workspaceFileAccess';
 import type { AgentDefinition } from '../agentDefinitions';
 import type { AgentImageGenerationPlan } from '../agentImageGeneration';
 import { buildAgentSystemPrompt } from '../agentSystemPrompt';
@@ -1922,6 +1924,16 @@ describe('Skill turn preparation', () => {
     expect(h.enabled).not.toHaveBeenCalled();
   });
 
+  test('offers cherry-miniapp when mini_app_pack is present without keyword matching', async () => {
+    const h = suggestionHarness('cherry-miniapp');
+    h.getSystemTools.mockResolvedValue([tool('mini_app_pack', 'auto')]);
+    const plan = await h.prepare('帮我做一个番茄钟');
+    expect(h.getBuiltInOffer).toHaveBeenCalledWith(AGENT_ID, 'cherry-miniapp');
+    expect(plan.tools.find((item) => item.providerName === 'mini_app_pack')?.description).toContain(
+      'Consider the optional Cherry MiniApp Skill only',
+    );
+  });
+
   test('an Office answer cannot authorize HTML', async () => {
     const h = suggestionHarness('cherry-html');
     h.getSystemTools.mockResolvedValue([tool('write_file', 'auto')]);
@@ -3118,5 +3130,88 @@ describe('Auto model routing', () => {
         new AbortController().signal,
       ),
     ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
+  });
+});
+
+describe('cross-turn root write_file reuse through prepareDurableTurn', () => {
+  test('reuses a historical authorized root file even when availableFiles is empty', async () => {
+    const harness = createHarness();
+    const plan = await prepareDurableTurn(
+      harness.dependencies,
+      textInput(),
+      [FILE_ENTRY_ID],
+      new AbortController().signal,
+    );
+    expect(plan.resources.fileEntryIds.has(FILE_ENTRY_ID)).toBe(true);
+    expect(plan.resources.availableFiles.has(FILE_ENTRY_ID)).toBe(false);
+
+    const library = {
+      contains: jest.fn(async () => false),
+      fileForEntry: jest.fn(async () => ({
+        id: FILE_ENTRY_ID,
+        name: 'report.md',
+        nameKey: 'report.md',
+        folderId: null,
+        currentEntryId: FILE_ENTRY_ID,
+      })),
+      resolvePath: jest.fn(),
+    };
+    const nextEntry = FileEntrySchema.parse({
+      id: '00000000-0000-7000-8000-000000000099',
+      filename: 'report.md',
+      mediaType: 'text/markdown',
+      size: 2,
+      provenance: 'generated',
+      createdAt: 2,
+      updatedAt: 2,
+    });
+    const content = {
+      createFileEntry: jest.fn(),
+      createTextEntry: jest.fn(async () => nextEntry),
+      rewriteTextEntry: jest.fn(),
+    };
+    const resolver = {
+      readAsBytes: jest.fn(),
+      resolveAvailable: jest.fn(
+        async () =>
+          new Map([
+            [
+              FILE_ENTRY_ID,
+              {
+                fileEntryId: FILE_ENTRY_ID,
+                name: 'report.md',
+                size: 2,
+                mediaType: 'text/markdown',
+                revision: 7,
+              },
+            ],
+          ]),
+      ),
+    };
+    const access = new WorkspaceFileAccess(
+      null,
+      plan.resources,
+      library as unknown as FileLibraryService,
+      content,
+      resolver,
+    );
+    const result = await access.write(
+      { name: 'report.md', data: 'v2', mediaType: 'text/markdown' },
+      new AbortController().signal,
+    );
+    expect(result).toMatchObject({
+      effect: 'version_created',
+      sourceFileEntryId: FILE_ENTRY_ID,
+      previousRevision: 7,
+    });
+    expect(content.createTextEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        baseFileEntryId: FILE_ENTRY_ID,
+        baseUpdatedAt: 7,
+        folderId: null,
+        expectedName: 'report.md',
+      }),
+      expect.any(AbortSignal),
+    );
   });
 });

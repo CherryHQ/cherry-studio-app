@@ -663,4 +663,67 @@ describe('writeInTx and optimistic set concurrency', () => {
     expect(db.rows.get(key)?.value).toBeNull();
     expect(service.readCached(key)).toBeNull();
   });
+
+  test('normalizes malformed persisted enum preferences on load without rewriting storage', async () => {
+    const db = createFakeDbService([
+      { key: 'file.ocr.engine', value: ['deepseek'] },
+      { key: 'file.document_parser.mode', value: 'broken' },
+      { key: 'ui.font_size_step', value: 99 },
+      { key: 'ui.theme_mode', value: 'neon' },
+      { key: 'ui.sidebar.recent_view_mode', value: 'unknown' },
+      { key: 'feature.voice.deepseek_voice', value: 'other' },
+      { key: 'app.feedback.shake_hint_decision', value: 'maybe' },
+      { key: 'chat.web_search.compression.method', value: 'gzip' },
+    ]);
+    const service = new PreferenceService(db);
+    await service._doInit();
+
+    expect(service.getCachedValue('file.ocr.engine')).toBe('local');
+    expect(service.readCached('file.document_parser.mode')).toBe('anydoc');
+    await expect(service.get('ui.font_size_step')).resolves.toBe(0);
+    expect(service.getAll()['ui.theme_mode']).toBe('system');
+    expect(service.readCached('ui.sidebar.recent_view_mode')).toBe('sessions');
+    expect(service.readCached('feature.voice.deepseek_voice')).toBe('stella');
+    expect(service.readCached('app.feedback.shake_hint_decision')).toBe('unseen');
+    expect(service.readCached('chat.web_search.compression.method')).toBe('cutoff');
+    expect(db.writeCount).toBe(0);
+  });
+
+  test('ignores prototype-chain preference keys during load without crashing', async () => {
+    const db = createFakeDbService([
+      { key: '__proto__', value: 'polluted' },
+      { key: 'toString', value: 'polluted' },
+      { key: 'constructor', value: 'polluted' },
+      { key: 'ui.theme_mode', value: 'dark' },
+    ]);
+    const service = new PreferenceService(db);
+    await expect(service._doInit()).resolves.toBeUndefined();
+    expect(service.readCached('ui.theme_mode')).toBe('dark');
+    expect(db.writeCount).toBe(0);
+  });
+
+  test('normalizes malformed and legacy ui.navigation.pinned_tabs using shared rules without rewriting storage', async () => {
+    const db = createFakeDbService([
+      {
+        key: 'ui.navigation.pinned_tabs',
+        value: ['__proto__', 'skills', 'files', 'mcp', 'agents'],
+      },
+    ]);
+    const service = new PreferenceService(db);
+    await service._doInit();
+
+    expect(service.readCached('ui.navigation.pinned_tabs')).toEqual([
+      'marketplace',
+      'files',
+      'agents',
+    ]);
+    expect(db.writeCount).toBe(0);
+
+    const nonArrayDb = createFakeDbService([{ key: 'ui.navigation.pinned_tabs', value: 123 }]);
+    const nonArrayService = new PreferenceService(nonArrayDb);
+    await nonArrayService._doInit();
+
+    expect(nonArrayService.readCached('ui.navigation.pinned_tabs')).toEqual(['agents']);
+    expect(nonArrayDb.writeCount).toBe(0);
+  });
 });

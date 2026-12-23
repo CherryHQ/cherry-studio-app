@@ -7,12 +7,18 @@ type Route = 'chat' | 'more' | 'secondary';
 const mockRoute = createContext<Route>('chat');
 const mockSetCollapsed = jest.fn();
 
+const mockUseIsChatFocused = jest.fn(
+  () => jest.requireActual('react').useContext(mockRoute) === 'chat',
+);
+
 jest.mock('@/frontend/appShell/navigation/chat', () => ({
-  useIsChatFocused: () => jest.requireActual('react').useContext(mockRoute) === 'chat',
+  useIsChatFocused: () => mockUseIsChatFocused(),
 }));
 jest.mock('@/frontend/appShell/navigationShell/state', () => ({
-  useOptionalNavigationShellLayout: () => ({
+  useOptionalNavigationShellLayout: () => ({ shellMode: 'compact-dock' }),
+  useOptionalNavigationShellRoute: () => ({
     isDrawerOverlayEligible: jest.requireActual('react').useContext(mockRoute) !== 'secondary',
+    isSettingsRoute: false,
   }),
 }));
 jest.mock('@/frontend/appShell/layout', () => ({
@@ -46,7 +52,10 @@ test('keeps drawer consumers stable across compact root tabs and updates them on
   act(() => {
     renderer = create(<Shell />);
   });
+  expect(mockUseIsChatFocused).not.toHaveBeenCalled();
+
   act(() => navigate('more'));
+  expect(mockUseIsChatFocused).not.toHaveBeenCalled();
   expect(readColumn.mock.calls).toEqual([[{ kind: 'overlay' }]]);
 
   act(() => navigate('secondary'));

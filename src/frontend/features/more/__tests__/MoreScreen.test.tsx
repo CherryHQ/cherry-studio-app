@@ -119,15 +119,13 @@ describe('MoreScreen tab customization', () => {
       )
       .map((node) => node.props.testID);
     expect(cardIds).toEqual([
-      'more-module-card-skills',
+      'more-module-card-marketplace',
+      'more-module-card-miniApps',
       'more-module-card-drawings',
       'more-module-card-files',
-      'more-module-card-mcp',
       'more-module-card-plugins',
       'more-module-card-builtinTools',
       'more-module-card-devices',
-      'more-module-card-ssh',
-      'more-module-card-agentMarket',
     ]);
 
     const labels = card.findAll((node: ReactTestInstance) => node.props.numberOfLines === 2);

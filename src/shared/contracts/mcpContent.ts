@@ -10,6 +10,9 @@ export const McpResultSourceSchema = z.strictObject({
 export type McpResultSource = z.infer<typeof McpResultSourceSchema>;
 export type McpResourceReference = { source: McpResultSource; uri: string };
 
+const MCP_IMAGE_MIME_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const;
+type McpImageMimeType = (typeof MCP_IMAGE_MIME_TYPES)[number];
+
 /** Explicit model channel; UI metadata never travels through this projection. */
 export const McpModelContentSchema = z.array(
   z.discriminatedUnion('type', [
@@ -17,7 +20,7 @@ export const McpModelContentSchema = z.array(
     z.strictObject({
       type: z.literal('image'),
       fileEntryId: z.uuid(),
-      mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif']),
+      mimeType: z.enum(MCP_IMAGE_MIME_TYPES),
     }),
   ]),
 );
@@ -28,13 +31,13 @@ export type McpModelOutputContent = (
   | {
       type: 'image';
       data: string;
-      mimeType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
+      mimeType: McpImageMimeType;
     }
 )[];
 const McpInlineImageSchema = z.object({
   type: z.literal('image'),
   data: z.string(),
-  mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif']),
+  mimeType: z.enum(MCP_IMAGE_MIME_TYPES),
 });
 
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;

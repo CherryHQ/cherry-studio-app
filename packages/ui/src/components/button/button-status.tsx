@@ -44,6 +44,10 @@ const ARROW_NUDGE_TIMING = {
   easing: easing.settle,
   reduceMotion: ReduceMotion.Never,
 } as const;
+const ARROW_RETURN_SPRING = {
+  ...spring.tactile,
+  reduceMotion: ReduceMotion.Never,
+} as const;
 
 export function ButtonStatus({
   accessibilityState,
@@ -95,7 +99,7 @@ export function ButtonStatus({
     if (reducedMotion || disabled || status !== 'idle') {
       arrowOffset.set(0);
     } else {
-      arrowOffset.set(withSpring(0, spring.tactile));
+      arrowOffset.set(withSpring(0, ARROW_RETURN_SPRING));
     }
     onPressOut?.(event);
   };
@@ -143,7 +147,7 @@ export function ButtonStatus({
       size={size}
       variant={variant}
     >
-      <MorphSlot slotKey={status}>
+      <MorphSlot slotKey={status} variant="glass-swap">
         <View className="flex-row items-center gap-1.5">
           {leadingIcon}
           <ButtonLabel numberOfLines={1}>{activeLabel}</ButtonLabel>

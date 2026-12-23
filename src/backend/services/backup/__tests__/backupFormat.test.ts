@@ -28,7 +28,8 @@ test('accepts the portable mobile snapshot contract without platform-specific ab
 test('admits both legacy portable backups and the explicit inline-quote format', () => {
   expect(
     validateManifest({ ...manifest(), formatVersion: BACKUP_FORMAT_VERSION }).formatVersion,
-  ).toBe(3);
+  ).toBe(4);
+  expect(validateManifest({ ...manifest(), formatVersion: 3 }).formatVersion).toBe(3);
   expect(validateManifest(manifest()).formatVersion).toBe(1);
 });
 
@@ -71,7 +72,7 @@ test('rejects another product or a future format instead of attempting replaceme
   expect(() => validateManifest({ ...manifest(), product: 'cherry-desktop' })).toThrow(
     'incompatible',
   );
-  expect(() => validateManifest({ ...manifest(), formatVersion: 4 })).toThrow('incompatible');
+  expect(() => validateManifest({ ...manifest(), formatVersion: 5 })).toThrow('incompatible');
 });
 
 test('rejects experimental paired backups and never accepts a Pi cache as user backup data', () => {
@@ -108,4 +109,24 @@ test('rejects inflated sizes and impossible numeric metadata before extracting c
   expect(() => validateManifest({ ...base, counts: { ...base.counts, files: -1 } })).toThrow(
     'invalid',
   );
+});
+
+test('admits private resources only at scoped paths in version 4', () => {
+  const base = manifest();
+  const key = base.id;
+  for (const path of [
+    'miniapps/packages/' + key + '.miniapp',
+    'miniapps/data/' + key + '/my file.png',
+  ]) {
+    const entries = [...base.entries, { path, size: 12, sha256 }];
+    expect(validateManifest({ ...base, formatVersion: 4, entries }).entries).toEqual(entries);
+    expect(() => validateManifest({ ...base, formatVersion: 3, entries })).toThrow('invalid');
+  }
+  for (const path of [
+    'miniapps/packages/fake.miniapp',
+    'miniapps/data/' + key + '/../a',
+    'miniapps/data/' + key + '/a/b',
+    'miniapps/staging/' + key,
+  ])
+    expect(() => assertBackupPath(path)).toThrow();
 });

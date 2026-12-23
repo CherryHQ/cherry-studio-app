@@ -11,6 +11,7 @@ let motionReadId = 0;
 
 const isForeground = () => AppState?.currentState === 'active';
 const getMotionPreference = () => motionPreference;
+const getConfirmedReducedMotion = () => motionPreference === true;
 
 function subscribeForeground(listener: () => void) {
   foregroundListeners.add(listener);
@@ -61,20 +62,28 @@ function subscribeMotion(listener: () => void) {
   };
 }
 
-/** Tracks the native setting while mounted, defaulting to reduced motion during the first read. */
-export function useLiveReducedMotion(options?: { pendingValue?: boolean }) {
+/**
+ * Tracks the native Reduce Motion setting while mounted.
+ * - `pendingValue: true` (default): treats the initial async read as reduced motion.
+ * - `pendingValue: false`: stays false until native explicitly confirms reduced motion.
+ * - `pendingValue: 'native'`: uses Reanimated's synchronous native snapshot until the async read
+ *   completes, avoiding a redundant cold-start re-render when the confirmed value matches.
+ */
+export function useLiveReducedMotion(options?: { pendingValue?: boolean | 'native' }) {
   const { pendingValue = true } = options ?? {};
-  const initialReducedMotion = useReducedMotion();
-  const preference = useSyncExternalStore(
-    subscribeMotion,
-    getMotionPreference,
-    getMotionPreference,
-  );
+  const initialReducedMotion = Boolean(useReducedMotion());
+  const getSnapshot =
+    pendingValue === false
+      ? getConfirmedReducedMotion
+      : pendingValue === 'native'
+        ? () => (motionPreference == null ? initialReducedMotion : motionPreference)
+        : getMotionPreference;
+  const preference = useSyncExternalStore(subscribeMotion, getSnapshot, getSnapshot);
   // A stale startup snapshot can guide visuals, but must never enable tap confirmation.
-  if (!pendingValue) return preference === true;
+  if (pendingValue === false || pendingValue === 'native') return Boolean(preference);
   const waitingForNativeRead =
     preference === undefined && typeof AccessibilityInfo?.isReduceMotionEnabled === 'function';
-  return preference ?? (waitingForNativeRead || Boolean(initialReducedMotion));
+  return preference ?? (waitingForNativeRead || initialReducedMotion);
 }
 
 /** Runs ambient motion only while its owner is active and the system allows it. */

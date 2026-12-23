@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react';
 import { ScrollView, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-screens/experimental';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { layoutSpacing } from '../../../layout/spacing';
+import { supportsLiquidGlass } from '../../../materials/glass-capability';
 import { Catalog } from '../catalog';
 import { CompactRow } from '../compact-row';
 import { IdentityList } from '../identity-list';
@@ -26,6 +28,12 @@ jest.mock('react-native', () => {
 
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 34, left: 0, right: 0, top: 59 }),
+}));
+
+jest.mock('react-native-screens/experimental', () => ({ SafeAreaView: 'ScreenSafeAreaView' }));
+
+jest.mock('../../../materials/glass-capability', () => ({
+  supportsLiquidGlass: jest.fn(() => false),
 }));
 
 jest.mock('uniwind', () => ({
@@ -71,6 +79,7 @@ describe('Catalog', () => {
   beforeEach(() => {
     mockPlatformOS = 'ios';
     mockWide = false;
+    jest.mocked(supportsLiquidGlass).mockReturnValue(false);
   });
 
   afterEach(() => {
@@ -148,6 +157,33 @@ describe('Catalog', () => {
       34 + 68 + layoutSpacing.listBottomPadding,
     );
   });
+
+  it.each([
+    { glass: true, wide: false, inset: true },
+    { glass: true, wide: true, inset: false },
+    { glass: false, wide: false, inset: false },
+  ])(
+    'reserves the top inset for fixed tabs only under a transparent header (glass=$glass, wide=$wide)',
+    ({ glass, wide, inset }) => {
+      mockWide = wide;
+      jest.mocked(supportsLiquidGlass).mockReturnValue(glass);
+      act(() => {
+        renderer = create(
+          <IdentityList.Controls>
+            <View testID="tabs" />
+          </IdentityList.Controls>,
+        );
+      });
+
+      const areas = renderer!.root.findAllByType(SafeAreaView);
+      expect(areas).toHaveLength(inset ? 1 : 0);
+      expect((areas[0] ?? renderer!.root).findByProps({ testID: 'tabs' })).toBeDefined();
+      if (inset) {
+        expect(areas[0].props.edges).toEqual({ top: true });
+        expect(areas[0].props.style.flex).toBe(0);
+      }
+    },
+  );
 
   it('uses concentric rounded press surfaces on IdentityList.Row and CompactRow selection rows', () => {
     const Icon = () => null;

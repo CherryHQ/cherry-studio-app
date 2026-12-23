@@ -7,29 +7,46 @@ import {
   SSH_PROFILE_SNAPSHOT_MAX_BYTES,
   sshProfileService,
 } from '@/backend/data/services/SshProfileService';
+import {
+  BACKUP_FLAT_RESOURCE_DIRECTORIES,
+  BACKUP_SCANNED_FLAT_PREFIXES,
+  DURABLE_STORAGE_RESOURCES,
+} from '@/backend/data/storage/storageResources';
 import { BackupError } from '@/shared/contracts/backup';
+import { AGENT_MANAGED_AVATAR_CODECS } from '@/shared/data/types/agentAvatar';
 import { FileEntryIdSchema, filenameExtension } from '@/shared/data/types/file';
 import { SkillManifestEntrySchema, skillContentHashHex } from '@/shared/data/types/skill';
+import { MINI_APP_LIMITS, parseMiniAppManifest } from '@/shared/miniApp';
+import { deepEqual } from '@/shared/utils/deepEqual';
 
 import { archiveFile } from './backupArchive';
-import { assertBackupPath, BACKUP_LIMITS, type BackupManifest } from './backupFormat';
+import {
+  assertBackupPath,
+  MINI_APP_PREFIX,
+  BACKUP_LIMITS,
+  type BackupManifest,
+} from './backupFormat';
 
-const RESOURCE_DIRECTORIES = {
-  files: ['Data', 'Files'],
-  'avatars/user': ['user-avatar'],
-  'avatars/agents': ['agent-avatars'],
-  'avatars/providers': ['provider-avatars'],
-} as const;
+const MANAGED_AGENT_AVATAR_CODECS = Object.values(AGENT_MANAGED_AVATAR_CODECS);
+const MANAGED_AGENT_AVATAR_SQL_FILTER = MANAGED_AGENT_AVATAR_CODECS.map(
+  (codec) => `avatar LIKE '${codec.prefix}%'`,
+).join(' OR ');
+const SCANNED_FLAT_PREFIX_SET = new Set(BACKUP_SCANNED_FLAT_PREFIXES);
 
 export function restoredFile(root: Directory, path: string): File {
   assertBackupPath(path);
   if (path === 'database/cherry.db' || path === SSH_PROFILE_BACKUP_PATH)
     return new File(root, ...path.split('/'));
-  if (path.startsWith('skills/'))
-    return new File(root, 'Data', 'Skills', ...path.slice(7).split('/'));
+  for (const resource of [DURABLE_STORAGE_RESOURCES.skills, DURABLE_STORAGE_RESOURCES.miniApps]) {
+    const prefix = resource.backup.prefix + '/';
+    if (path.startsWith(prefix))
+      return new File(root, ...resource.segments, ...path.slice(prefix.length).split('/'));
+  }
   const slash = path.lastIndexOf('/');
-  const prefix = path.slice(0, slash) as keyof typeof RESOURCE_DIRECTORIES;
-  const directory = RESOURCE_DIRECTORIES[prefix];
+  const prefix = path.slice(0, slash);
+  const directory = Object.hasOwn(BACKUP_FLAT_RESOURCE_DIRECTORIES, prefix)
+    ? BACKUP_FLAT_RESOURCE_DIRECTORIES[prefix]
+    : undefined;
   if (!directory) throw new BackupError('invalid');
   return new File(root, ...directory, path.slice(slash + 1));
 }
@@ -39,8 +56,40 @@ export function requireDiskSpace(bytes: number): void {
   if (Paths.availableDiskSpace < bytes + 32 * 1024 * 1024) throw new BackupError('disk-space');
 }
 
+type BackupInstallation = {
+  appId: string;
+  version: string;
+  packageKey: string;
+  dataKey: string;
+  manifestJson: string;
+  packageSizeBytes: number;
+  contentHash: string;
+};
+function packagePath(app: BackupInstallation) {
+  return MINI_APP_PREFIX + '/packages/' + app.packageKey + '.miniapp';
+}
+
+async function validatePackage(app: BackupInstallation, file: File, signal?: AbortSignal) {
+  if (file.size !== app.packageSizeBytes) throw new BackupError('invalid');
+  const { inspectMiniAppFileUri, miniAppContentHash } = await import('@/backend/services/miniApp');
+  try {
+    const archive = await inspectMiniAppFileUri(file.uri, signal);
+    if (
+      app.appId !== archive.manifest.id ||
+      app.version !== archive.manifest.version ||
+      !deepEqual(parseMiniAppManifest(JSON.parse(app.manifestJson)).manifest, archive.manifest) ||
+      app.contentHash !== (await miniAppContentHash(archive.files))
+    )
+      throw new BackupError('invalid');
+  } catch {
+    signal?.throwIfAborted();
+    throw new BackupError('invalid');
+  }
+}
+
 export async function describeDatabase(database: File): Promise<{
   requiredPaths: string[];
+  miniApps: BackupInstallation[];
   counts: BackupManifest['counts'];
 }> {
   return withBackupDatabase(database, async (db) => {
@@ -62,15 +111,16 @@ export async function describeDatabase(database: File): Promise<{
       return `files/${id}${ext ? `.${ext}` : ''}`;
     });
     const agents = await db.getAllAsync<{ avatar: string }>(
-      "SELECT avatar FROM agent WHERE avatar LIKE 'agent-avatar-file:%' OR avatar LIKE 'agent-avatar-motion:%' LIMIT ?",
+      `SELECT avatar FROM agent WHERE ${MANAGED_AGENT_AVATAR_SQL_FILTER} LIMIT ?`,
       BACKUP_LIMITS.entries + 1,
     );
     if (agents.length > BACKUP_LIMITS.entries) throw new BackupError('too-large');
     for (const agent of agents) {
-      const storedName = agent.avatar.startsWith('agent-avatar-motion:')
-        ? agent.avatar.slice('agent-avatar-motion:'.length)
-        : agent.avatar.slice('agent-avatar-file:'.length);
-      requiredPaths.push(`avatars/agents/${storedName}`);
+      const codec = MANAGED_AGENT_AVATAR_CODECS.find((entry) =>
+        agent.avatar.startsWith(entry.prefix),
+      );
+      if (!codec) continue;
+      requiredPaths.push(`avatars/agents/${agent.avatar.slice(codec.prefix.length)}`);
     }
     const userAvatar = await db.getFirstAsync<{ value: string }>(
       "SELECT value FROM preference WHERE scope = 'default' AND key = 'app.user.avatar'",
@@ -101,8 +151,24 @@ export async function describeDatabase(database: File): Promise<{
         if (requiredPaths.length + 1 > BACKUP_LIMITS.entries) throw new BackupError('too-large');
       }
     }
+    const hasMiniApps = await db.getFirstAsync(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='mini_app_installation'",
+    );
+    const miniApps = hasMiniApps
+      ? await db.getAllAsync<BackupInstallation>(
+          'SELECT app_id AS appId,version,package_key AS packageKey,data_key AS dataKey,manifest_json AS manifestJson,package_size_bytes AS packageSizeBytes,content_hash AS contentHash FROM mini_app_installation LIMIT ?',
+          BACKUP_LIMITS.entries + 1,
+        )
+      : [];
+    if (miniApps.length > BACKUP_LIMITS.entries) throw new BackupError('too-large');
+    if (hasMiniApps && (await count('mini_app')) !== miniApps.length)
+      throw new BackupError('invalid');
+    for (const app of miniApps) {
+      requiredPaths.push(packagePath(app));
+      assertBackupPath(MINI_APP_PREFIX + '/data/' + app.dataKey + '/file');
+    }
     for (const path of requiredPaths) assertBackupPath(path);
-    return { requiredPaths: [...new Set(requiredPaths)], counts };
+    return { requiredPaths: [...new Set(requiredPaths)], counts, miniApps };
   });
 }
 
@@ -116,8 +182,24 @@ export async function captureResources(
 }> {
   const description = await describeDatabase(archiveFile(target, 'database/cherry.db'));
   const paths = new Set(description.requiredPaths);
-  for (const [prefix, directory] of Object.entries(RESOURCE_DIRECTORIES)) {
-    if (prefix === 'files') continue;
+  for (const app of description.miniApps) {
+    signal.throwIfAborted();
+    const dir = new Directory(
+      source,
+      ...DURABLE_STORAGE_RESOURCES.miniApps.segments,
+      'data',
+      app.dataKey,
+    );
+    if (!dir.exists) continue;
+    for (const file of dir.list()) {
+      if (!(file instanceof File)) throw new BackupError('invalid');
+      const path = MINI_APP_PREFIX + '/data/' + app.dataKey + '/' + file.name;
+      assertBackupPath(path);
+      paths.add(path);
+    }
+  }
+  for (const [prefix, directory] of Object.entries(BACKUP_FLAT_RESOURCE_DIRECTORIES)) {
+    if (!SCANNED_FLAT_PREFIX_SET.has(prefix)) continue;
     const root = new Directory(source, ...directory);
     if (!root.exists) continue;
     for (const entry of root.list()) {
@@ -163,9 +245,13 @@ export async function captureResources(
 
 export async function validateResourceReferences(
   root: Directory,
-  manifest: BackupManifest,
+  manifest: Pick<BackupManifest, 'counts' | 'entries'>,
+  resolveFile: typeof restoredFile = archiveFile,
+  signal?: AbortSignal,
 ): Promise<void> {
-  const { requiredPaths, counts } = await describeDatabase(archiveFile(root, 'database/cherry.db'));
+  const { requiredPaths, counts, miniApps } = await describeDatabase(
+    archiveFile(root, 'database/cherry.db'),
+  );
   if (
     Object.keys(counts).some(
       (key) => counts[key as keyof typeof counts] !== manifest.counts[key as keyof typeof counts],
@@ -185,9 +271,28 @@ export async function validateResourceReferences(
   }
   const required = new Set(requiredPaths);
   for (const path of required) if (!available.has(path)) throw new BackupError('invalid');
+  const owners = new Map(miniApps.map((app) => [app.dataKey, { count: 0, bytes: 0 }]));
+  for (const app of miniApps) {
+    signal?.throwIfAborted();
+    await validatePackage(app, resolveFile(root, packagePath(app)), signal);
+  }
   for (const entry of manifest.entries) {
+    if (entry.path.startsWith(MINI_APP_PREFIX + '/data/')) {
+      const usage = owners.get(entry.path.split('/')[2]!);
+      if (!usage) throw new BackupError('invalid');
+      usage.count++;
+      usage.bytes += entry.size;
+      if (
+        entry.size > MINI_APP_LIMITS.fileMaxSingleBytes ||
+        usage.bytes > MINI_APP_LIMITS.fileBytesLimit ||
+        usage.count > MINI_APP_LIMITS.fileCountLimit
+      )
+        throw new BackupError('too-large');
+    }
     if (
-      (entry.path.startsWith('files/') || entry.path.startsWith('skills/')) &&
+      (entry.path.startsWith('files/') ||
+        entry.path.startsWith('skills/') ||
+        entry.path.startsWith(MINI_APP_PREFIX + '/packages/')) &&
       !required.has(entry.path)
     )
       throw new BackupError('invalid');

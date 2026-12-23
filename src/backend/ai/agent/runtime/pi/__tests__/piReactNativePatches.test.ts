@@ -108,6 +108,8 @@ describe('Pi React Native patches', () => {
       '@earendil-works/pi-ai/api/openai-responses',
       '@earendil-works/pi-ai/api/simple-options',
       '@earendil-works/pi-ai/models',
+      '@earendil-works/pi-ai/providers/google-vertex.models',
+      '@earendil-works/pi-ai/providers/google.models',
       '@earendil-works/pi-ai/utils/estimate',
       '@earendil-works/pi-ai/utils/event-stream',
       '@earendil-works/pi-ai/utils/transcript',

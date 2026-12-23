@@ -103,3 +103,19 @@ export const shimmerTextMotion = {
   duration: ambientMotion.shimmerDuration,
   easing: easing.linear,
 } as const;
+
+/** Shared liquid-glass spring, lens, and swap tokens across controls and floating overlays. */
+export const glassMotion = {
+  lensStretchMax: 0.18,
+  popupEnter: spring.morph,
+  /**
+   * Asymmetric liquid-edge wave springs (omega=16/zeta=0.30 X vs omega=11/zeta=0.26 Y):
+   * horizontal edges peak and recoil while vertical edges are still climbing.
+   */
+  gelWaveX: { damping: 9.6, mass: 1, stiffness: 256 },
+  gelWaveY: { damping: 5.7, mass: 1, stiffness: 121 },
+  /** Crisp liquid rebound spring (zeta ~0.57) for drag stretch and release recovery. */
+  gelRelease: { damping: 18, mass: 0.7, stiffness: 360 },
+  pullReachY: 2.5,
+  swapLift: 4,
+} as const;

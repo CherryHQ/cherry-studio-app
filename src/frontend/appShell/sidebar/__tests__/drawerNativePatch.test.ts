@@ -15,14 +15,14 @@ describe('drawer native content patch', () => {
     [
       'src/views/Drawer.native.tsx',
       /<Animated\.View\s+collapsable=\{false\}\s+animatedProps=\{contentAnimatedProps\}/,
-      /stiffness:\s*360,\s*damping:\s*38,\s*mass:\s*1,\s*overshootClamping:\s*true,\s*reduceMotion:\s*ReduceMotion\.System/,
+      /stiffness:\s*500,\s*damping:\s*45,\s*mass:\s*1,\s*overshootClamping:\s*true,\s*reduceMotion:\s*ReduceMotion\.System/,
       /startOffsetX\.value = event\.translationX/,
       /removeClippedSubviews=\{false\}/,
     ],
     [
       'lib/module/views/Drawer.native.js',
       /_jsx\(Animated\.View, \{\s+collapsable: false,\s+animatedProps: contentAnimatedProps/,
-      /stiffness:\s*360,\s*damping:\s*38,\s*mass:\s*1,\s*overshootClamping:\s*true,\s*reduceMotion:\s*ReduceMotion\.System/,
+      /stiffness:\s*500,\s*damping:\s*45,\s*mass:\s*1,\s*overshootClamping:\s*true,\s*reduceMotion:\s*ReduceMotion\.System/,
       /startOffsetX\.value = event\.translationX/,
       /removeClippedSubviews: false/,
     ],

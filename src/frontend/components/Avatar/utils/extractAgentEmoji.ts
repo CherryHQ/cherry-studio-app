@@ -7,33 +7,24 @@ const EMOJI_CLUSTER_PATTERN =
  * Extracts a single valid emoji from native keyboard text input.
  *
  * Uses a Unicode regex instead of `Intl.Segmenter` so it behaves consistently on
- * Hermes. When an existing emoji is present, ignores plain text typed around it
- * (for example IME pinyin composition) while replacing it when a new emoji is
- * appended or prepended.
+ * Hermes. The entire input must consist strictly of valid emoji clusters; plain
+ * text, whitespace, mixed strings, and kaomoji (including kaomoji containing
+ * pictographic symbols such as `♥` or `✨`) are rejected.
  */
 export function extractAgentEmoji(text: string, currentEmoji?: string): string | undefined {
   const candidates = text.match(EMOJI_CLUSTER_PATTERN);
-  if (!candidates) return undefined;
+  if (!candidates || candidates.join('') !== text) return undefined;
 
-  const valid = candidates.filter(
-    (candidate) => AgentEmojiAvatarSchema.safeParse(candidate).success,
-  );
-  if (valid.length === 0) return undefined;
-
-  if (valid.length === 1) {
-    const only = valid[0];
-    if (currentEmoji && only === currentEmoji && text !== currentEmoji) {
-      return undefined;
-    }
-    return only;
+  if (!candidates.every((candidate) => AgentEmojiAvatarSchema.safeParse(candidate).success)) {
+    return undefined;
   }
 
   if (currentEmoji) {
-    for (let index = valid.length - 1; index >= 0; index -= 1) {
-      const candidate = valid[index];
+    for (let index = candidates.length - 1; index >= 0; index -= 1) {
+      const candidate = candidates[index];
       if (candidate !== currentEmoji) return candidate;
     }
   }
 
-  return valid.at(-1);
+  return candidates.at(-1);
 }

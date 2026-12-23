@@ -18,6 +18,11 @@ jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) =>
 jest.mock('react-native', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    AccessibilityInfo: {
+      addEventListener: () => ({ remove: () => {} }),
+      isReduceTransparencyEnabled: async () => false,
+    },
+    Platform: { OS: 'ios' },
     Pressable: (props: object) => createElement('Pressable', props),
     Text: (props: object) => createElement('Text', props),
     View: (props: object) => createElement('View', props),

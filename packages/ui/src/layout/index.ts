@@ -75,8 +75,21 @@ export { useCanDockSidebar, useWindowClass } from './use-window-class';
 export { MasterDetail } from './master-detail';
 export type { MasterDetailProps } from './master-detail';
 export { IosTabDeck } from './tab-deck/ios-tab-deck';
-export type { IosTabDeckProps } from './tab-deck/ios-tab-deck';
+export type { IosTabDeckProps, IosTabTransitionMode } from './tab-deck/ios-tab-deck';
 export { routeOptions } from './route-options';
+export {
+  isPhonePortraitPolicyDevice,
+  resolveModalSupportedOrientations,
+  resolveScreenOrientation,
+  useLandscapeViewport,
+  useModalSupportedOrientations,
+  useScreenOrientation,
+} from './screen-orientation';
+export type {
+  ModalOrientationMode,
+  ScreenOrientationOption,
+  ScreenOrientationPolicy,
+} from './screen-orientation';
 export {
   useStackAppearance,
   useNavigationTheme,

@@ -198,8 +198,8 @@ export function ChatInputMenu({
                     pathname: '/skills',
                     params:
                       target?.kind === 'session'
-                        ? { sessionId: target.sessionId }
-                        : { agentId: skillAgentId },
+                        ? { sessionId: target.sessionId, tab: 'skills' }
+                        : { agentId: skillAgentId, tab: 'skills' },
                   }),
                 )
               }
@@ -228,7 +228,7 @@ export function ChatInputMenu({
               contextId={sshContextId}
               onClose={menu.closePanel}
               onClosed={menu.onPanelClosed}
-              onManage={() => menu.closeMenu(() => router.push('/ssh'))}
+              onManage={() => menu.closeMenu(() => router.push('/plugins/ssh/new'))}
               onSelect={menu.completeSelection}
               open={menu.open}
               returnFocusRef={sshRef}

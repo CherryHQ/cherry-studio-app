@@ -14,9 +14,11 @@ import android.graphics.RenderNode
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
+import android.os.SystemClock
 import androidx.annotation.RequiresApi
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.views.ExpoView
+import kotlin.math.abs
 import kotlin.math.ceil
 
 /**
@@ -39,6 +41,8 @@ class LiquidEdgeBlurView(
     private const val WEAK_SCALE = 0.5f
     private const val STRONG_SCALE = 0.25f
     private const val API31_SCALE = 0.35f
+    private const val RESAMPLE_THROTTLE_MS = 48L
+    private const val SETTLE_REFRESH_DELAY_MS = 64L
   }
 
   private val density = resources.displayMetrics.density
@@ -49,6 +53,16 @@ class LiquidEdgeBlurView(
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) RenderNode("LiquidEdgeWeak") else null
   private val strongNode: RenderNode? =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) RenderNode("LiquidEdgeStrong") else null
+  private var lastDrawMode = 0
+  private var lastRecordTimeMs = 0L
+  private var settlePending = false
+  private val settleRefreshRunnable = Runnable {
+    settlePending = false
+    if (isAttachedToWindow && effectEnabled) {
+      invalidateSampleCache()
+      invalidate()
+    }
+  }
 
   private var weakShader: RuntimeShader? = null
   private var strongShader: RuntimeShader? = null
@@ -63,6 +77,7 @@ class LiquidEdgeBlurView(
 
   private val myLoc = IntArray(2)
   private val hostLoc = IntArray(2)
+  private val relOffset = FloatArray(2)
   private val visibleRect = Rect()
   private val boundsRect = RectF()
   private val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -140,6 +155,14 @@ class LiquidEdgeBlurView(
     set(value) {
       if (field == value) return
       field = value
+      if (!value) {
+        cancelSettleRefresh()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+          weakNode?.discardDisplayList()
+          strongNode?.discardDisplayList()
+        }
+        lastDrawMode = 0
+      }
       invalidateSampleCache()
       invalidate()
     }
@@ -150,18 +173,34 @@ class LiquidEdgeBlurView(
     isFocusable = false
   }
 
+  private fun scheduleSettleRefresh() {
+    removeCallbacks(settleRefreshRunnable)
+    settlePending = true
+    postDelayed(settleRefreshRunnable, SETTLE_REFRESH_DELAY_MS)
+  }
+
+  private fun cancelSettleRefresh() {
+    if (settlePending) {
+      removeCallbacks(settleRefreshRunnable)
+      settlePending = false
+    }
+  }
+
   private fun invalidateSampleCache() {
     lastRecordedGen = -1L
   }
 
   override fun isConsumerVisibleOnScreen(): Boolean {
     if (!effectEnabled || !isAttachedToWindow || !isShown || width <= 0 || height <= 0) return false
+    if (!LiquidBackdropRegistry.hasVisibleAlpha(this)) return false
     return getGlobalVisibleRect(visibleRect) && !visibleRect.isEmpty
   }
 
   override fun getConsumerSampleBoundsInWindow(out: Rect): Boolean {
     if (!effectEnabled || !isAttachedToWindow || !isShown || width <= 0 || height <= 0) return false
     if (!getGlobalVisibleRect(out) || out.isEmpty) return false
+    getLocationOnScreen(myLoc)
+    out.set(myLoc[0], myLoc[1], myLoc[0] + width, myLoc[1] + height)
     val margin = ceil(blurRadiusDp * density).toInt().coerceIn(4, 96)
     if (edge == "top") {
       out.bottom += margin
@@ -181,6 +220,7 @@ class LiquidEdgeBlurView(
   }
 
   override fun onDetachedFromWindow() {
+    cancelSettleRefresh()
     registeredId?.let { LiquidBackdropRegistry.unregisterConsumer(it, this) }
     registeredId = null
     hostRef = null
@@ -189,6 +229,7 @@ class LiquidEdgeBlurView(
       weakNode?.discardDisplayList()
       strongNode?.discardDisplayList()
     }
+    lastDrawMode = 0
     super.onDetachedFromWindow()
   }
 
@@ -250,6 +291,11 @@ class LiquidEdgeBlurView(
   ): Boolean {
     val weak = weakNode ?: return false
     val strong = strongNode ?: return false
+    if (lastDrawMode != 1) {
+      effectsDirty = true
+      invalidateSampleCache()
+      lastDrawMode = 1
+    }
 
     if (weakShader == null) weakShader = LiquidMaterialShaders.createEdgeMaskShader()
     if (strongShader == null) strongShader = LiquidMaterialShaders.createEdgeMaskShader()
@@ -266,7 +312,8 @@ class LiquidEdgeBlurView(
     val weakPadTop = ceil(padTop * WEAK_SCALE).toInt()
     val strongPadTop = ceil(padTop * STRONG_SCALE).toInt()
 
-    if (effectsDirty) {
+    val effectsWereDirty = effectsDirty
+    if (effectsWereDirty) {
       val weakRadius = (maxRadiusPx * 0.36f * WEAK_SCALE).coerceAtLeast(1f)
       val strongRadius = (maxRadiusPx * STRONG_SCALE).coerceAtLeast(1f)
       val opaqueTint = LiquidMaterialShaders.opaqueColorInt(tintColor)
@@ -303,22 +350,29 @@ class LiquidEdgeBlurView(
       effectsDirty = false
     }
 
-    getLocationInWindow(myLoc)
-    host.getLocationInWindow(hostLoc)
-    val dx = (myLoc[0] - hostLoc[0]).toFloat()
-    val dy = (myLoc[1] - hostLoc[1]).toFloat()
+    LiquidBackdropRegistry.computeRelativeOffset(this, host, relOffset, myLoc, hostLoc)
+    val dx = relOffset[0]
+    val dy = relOffset[1]
     val gen = host.backdropGeneration
 
-    val needsRecord =
-      gen != lastRecordedGen ||
-        dx != lastDx ||
-        dy != lastDy ||
+    val hardRecordNeeded =
+      effectsWereDirty ||
+        lastDx.isNaN() ||
+        lastDy.isNaN() ||
         w != lastW ||
         h != lastH ||
         !weak.hasDisplayList() ||
         !strong.hasDisplayList()
+    val softRecordNeeded =
+      gen != lastRecordedGen ||
+        abs(dx - lastDx) > 0.5f ||
+        abs(dy - lastDy) > 0.5f
+    val now = SystemClock.uptimeMillis()
+    val shouldRecord =
+      hardRecordNeeded || (softRecordNeeded && now - lastRecordTimeMs >= RESAMPLE_THROTTLE_MS)
 
-    if (needsRecord) {
+    if (shouldRecord) {
+      cancelSettleRefresh()
       recordSampleNodeScaled(weak, sourceNode, w, h, padTop, padBottom, dx, dy, WEAK_SCALE)
       recordSampleNodeScaled(strong, sourceNode, w, h, padTop, padBottom, dx, dy, STRONG_SCALE)
       lastRecordedGen = gen
@@ -326,6 +380,9 @@ class LiquidEdgeBlurView(
       lastDy = dy
       lastW = w
       lastH = h
+      lastRecordTimeMs = now
+    } else if (softRecordNeeded) {
+      scheduleSettleRefresh()
     }
 
     val outerSave = canvas.save()
@@ -353,12 +410,18 @@ class LiquidEdgeBlurView(
     maxRadiusPx: Float,
   ): Boolean {
     val node = strongNode ?: return false
+    if (lastDrawMode != 2) {
+      effectsDirty = true
+      invalidateSampleCache()
+      lastDrawMode = 2
+    }
     val w = width
     val h = height
     val isTop = edge == "top"
     val margin = ceil(maxRadiusPx).toInt().coerceIn(4, 96)
 
-    if (effectsDirty) {
+    val effectsWereDirty = effectsDirty
+    if (effectsWereDirty) {
       val scaledRadius = (maxRadiusPx * API31_SCALE).coerceAtLeast(1f)
       val blur = RenderEffect.createBlurEffect(scaledRadius, scaledRadius, Shader.TileMode.CLAMP)
       node.setRenderEffect(blur)
@@ -382,28 +445,39 @@ class LiquidEdgeBlurView(
       effectsDirty = false
     }
 
-    getLocationInWindow(myLoc)
-    host.getLocationInWindow(hostLoc)
-    val dx = (myLoc[0] - hostLoc[0]).toFloat()
-    val dy = (myLoc[1] - hostLoc[1]).toFloat()
+    LiquidBackdropRegistry.computeRelativeOffset(this, host, relOffset, myLoc, hostLoc)
+    val dx = relOffset[0]
+    val dy = relOffset[1]
     val padTop = if (isTop) 0 else margin
     val padBottom = if (isTop) margin else 0
     val gen = host.backdropGeneration
 
-    if (
+    val hardRecordNeeded =
+      effectsWereDirty ||
+        lastDx.isNaN() ||
+        lastDy.isNaN() ||
+        w != lastW ||
+        h != lastH ||
+        !node.hasDisplayList()
+    val softRecordNeeded =
       gen != lastRecordedGen ||
-      dx != lastDx ||
-      dy != lastDy ||
-      w != lastW ||
-      h != lastH ||
-      !node.hasDisplayList()
-    ) {
+        abs(dx - lastDx) > 0.5f ||
+        abs(dy - lastDy) > 0.5f
+    val now = SystemClock.uptimeMillis()
+    val shouldRecord =
+      hardRecordNeeded || (softRecordNeeded && now - lastRecordTimeMs >= RESAMPLE_THROTTLE_MS)
+
+    if (shouldRecord) {
+      cancelSettleRefresh()
       recordSampleNodeScaled(node, sourceNode, w, h, padTop, padBottom, dx, dy, API31_SCALE)
       lastRecordedGen = gen
       lastDx = dx
       lastDy = dy
       lastW = w
       lastH = h
+      lastRecordTimeMs = now
+    } else if (softRecordNeeded) {
+      scheduleSettleRefresh()
     }
 
     boundsRect.set(0f, 0f, w.toFloat(), h.toFloat())

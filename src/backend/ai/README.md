@@ -1,28 +1,36 @@
 # Mobile AI Adapters
 
-Two execution paths live here: the conversation turn, which runs on the Agent Runtime contract with
-Pi as its implementation, and AI SDK generation behind `AiService`. Translation and session naming
-use the bound `RuntimeTextGenerator` to share chat's provider and OAuth support in one invocation without
-conversation storage or tools. Vendor adaptation for the AI SDK path lives in the private source package
-`@cherrystudio/ai-runtime`; this directory owns the mobile platform and application-service
-boundaries around it.
+Status: as-built.
+
+## Choose an entry point
+
+Start from the operation. [Bootstrap](../../bootstrap/composition/createBackend.ts) supplies
+the narrow dependency a service needs. Frontend callers use [workflow contracts](../../shared/contracts/README.md).
+
+| Operation | Entry point | Scope and result |
+| --- | --- | --- |
+| Chat and tools | [MobileAgentHost](./agent/host/MobileAgentHost.ts) through `Backend.agent` | Cherry owns the complete transcript. Pi maintains the resumable working copy and tool loop. |
+| Translate, name a Session, auto-configure an Agent or stream MiniApp text | [RuntimeTextGenerator.generateText](./agent/runtime/types.ts) → [generatePiText](./agent/runtime/pi/generatePiText.ts) | One language invocation with the bound provider and account. No stored conversation or tools. The caller handles output and usage. |
+| Check a chat model | [Backend.models](../services/models/createModelsModule.ts) → [checkChatModel](./agent/modelCheck/checkChatModel.ts) | `checkHealth` and `checkChat` open an isolated probe through `AgentRuntime.open()`. An explicit test key disables key switching. |
+| Discover models | [ModelsModule.pull](../services/models/createModelsModule.ts) | Bootstrap first asks [the bound runtime](./agent/runtime/pi/PiRuntimeService.ts) for an authenticated catalog. Otherwise [AiService.listModels](./AiService.ts) uses the provider ID to select registry or remote discovery. |
+| Generate or edit images | [AiService.generateImage](./AiService.ts) | Accepts an explicit model ID. The [painting job](../services/paintings/tasks/paintingGenerateJobHandler.ts) or calling capability owns output import and recovery. |
+
+For an endpoint or adapter change, start with [Provider Integration](../../../docs/references/ai/provider-integration.md).
+The [vendor package](../../../packages/ai-runtime/README.md) supplies portable connection,
+image and discovery adapters. [CloudRuntime](../services/cloud/README.md#session-and-transport)
+owns managed Cloud admission and inference requests.
 
 ## Backend Ownership
 
-- `AiService.ts` owns model listing, SDK-only text/protocol probes and image generation.
-  Its explicit-model text API remains an AI SDK boundary; translation, session naming and chat
-  connection checks use the bound Runtime text generator instead.
-  Callers supply an explicit `uniqueModelId`; it does not resolve Agent state or stream chat turns.
 - `generation/` is the private implementation of `AiService`: AI SDK request assembly, provider
-  configuration, model listing, Vertex authentication, execution, and mobile usage capture. Nothing
-  outside `AiService.ts` imports it (Oxlint-enforced). It owns no persisted turn state.
+  configuration, model listing, execution, and mobile usage capture. [VertexAuthClient](../services/providers/vertex/README.md)
+  supplies tokens for discovery and Pi. Keep generation internals behind `AiService`.
 - `agent/runtime/` owns the independent Agent Runtime contract, its FakeRuntime test double, and the
-  Pi Runtime implementation (`docs/references/agent/agent-runtime.md`). Its independent
-  `RuntimeTextGenerator` capability reuses provider resolution for text-only generation and keeps
-  terminal reasons, cancellation, and invocation usage without opening a conversation. This boundary must not
-  import application protocol types, persistence, React, or Expo modules (Oxlint-enforced). The one
-  exception is `runtime/pi/piModelResolver.ts`, the single bridge that turns Provider and Model
-  records into a Pi model; lint and the conformance harness draw that line at the same file.
+  Pi Runtime implementation. The portable contract stays independent of persistence and mobile
+  services. [piModelResolver](./agent/runtime/pi/piModelResolver.ts) binds saved configuration
+  and native transport. [PiProviderAccountAdapter](./agent/runtime/pi/PiProviderAccountAdapter.ts)
+  binds account storage and OAuth flows. These two production adapters have explicit import
+  exceptions in [Oxlint](../../../oxlint.config.mts).
 - `agent/host/` owns the Mobile Agent Host, the only adapter between the Agent Protocol
   (`@/shared/contracts/agent`) and the Runtime contract, plus Agent definition and protocol
   projection policy. The concrete Runtime enters through the composition root's `AgentRuntime`
@@ -59,7 +67,5 @@ Pure provider implementations, request types, and parameter policies must not be
 Current execution and tool boundaries live in
 [Agent Architecture](../../../docs/references/agent/README.md) and
 [Agent Tools And Controlled Resources](../../../docs/references/agent/agent-tools-and-resources.md).
-The approved target structure and migration status for this directory live in
-[Backend AI Target Architecture](../../../docs/references/ai/target-architecture.md).
-
-Settings and onboarding chat checks use `agent/modelCheck` with the bound AgentRuntime.
+For recovery and working-copy ownership see [Pi Durable Migration](../../../docs/references/agent/pi-durable-migration.md).
+[Backend AI Target Architecture](../../../docs/references/ai/target-architecture.md) records the earlier migration.

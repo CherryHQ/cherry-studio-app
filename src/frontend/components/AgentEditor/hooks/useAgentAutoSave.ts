@@ -9,7 +9,7 @@ import { useAgentMutations, useAgentToolBindingMutations } from '@/frontend/hook
 import { useSkillMutations } from '@/frontend/hooks/skill';
 import type { WriteAgentToolBinding } from '@/shared/data/api/schemas/agentToolBindings';
 import type { AgentSkillUpdate } from '@/shared/data/api/schemas/skills';
-import { AgentEmojiAvatarSchema } from '@/shared/data/types/agent';
+import { parseAgentAvatar } from '@/shared/data/types/agentAvatar';
 
 import type { AgentFormState } from '../utils/agentForm';
 
@@ -132,13 +132,16 @@ export function useAgentAutoSave(agentId: string | undefined, isFocused: boolean
         }
       } else if (key === 'avatar') {
         if (typeof value === 'string') {
-          const spec = parseCherryIpAvatarSpec(value);
-          if (spec) {
-            schedule(key, () =>
-              setAgentAvatar(agentId, { preset: spec.outfit, color: spec.color }),
-            );
-          } else if (AgentEmojiAvatarSchema.safeParse(value).success) {
-            schedule(key, () => setAgentAvatar(agentId, { emoji: value }));
+          const parsed = parseAgentAvatar(value);
+          if (parsed.kind === 'cherryIp') {
+            const spec = parseCherryIpAvatarSpec(parsed.value);
+            if (spec) {
+              schedule(key, () =>
+                setAgentAvatar(agentId, { preset: spec.outfit, color: spec.color }),
+              );
+            }
+          } else if (parsed.kind === 'emoji') {
+            schedule(key, () => setAgentAvatar(agentId, { emoji: parsed.value }));
           }
         }
       } else if (key === 'name' && typeof value === 'string') {

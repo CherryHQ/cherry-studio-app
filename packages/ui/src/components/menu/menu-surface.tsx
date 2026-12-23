@@ -6,6 +6,7 @@ import { cn } from '../../utils';
 import { GestureTouchBarrier } from '../../utils/gesture-touch-barrier';
 import { pressSurface } from '../../utils/press-surface';
 import { SurfaceFrame } from '../surface/surface-frame/surface-frame';
+import type { SurfaceMaterial } from '../surface/surface.types';
 
 const elevatedContentStyle = {
   borderCurve: 'continuous',
@@ -23,6 +24,7 @@ export function MenuSurface({
   className = 'bg-popover',
   contentStyle,
   elevated = true,
+  material = 'tinted',
   style,
   tintClassName,
 }: {
@@ -30,6 +32,7 @@ export function MenuSurface({
   className?: string;
   contentStyle?: ComponentProps<typeof View>['style'];
   elevated?: boolean;
+  material?: SurfaceMaterial;
   style?: ComponentProps<typeof View>['style'];
   tintClassName?: string;
 }) {
@@ -69,11 +72,13 @@ export function MenuSurface({
         style={style}
       >
         <SurfaceFrame
+          backdropSampling="active"
           className={
             cn('max-h-full shrink', pressSurface.menu.outerRadiusClassName, className) ?? ''
           }
           cornerRadius={cornerRadius}
           fallbackOverlayClassName="dark:bg-secondary"
+          material={material}
           style={resolvedContentStyle}
           tintClassName={tintClassName}
           tintColor={undefined}

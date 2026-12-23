@@ -124,6 +124,7 @@ Declare private surfaces and exceptions in the config. Keep the frontend data cl
 through `@/frontend/data` and the ModelPicker badge entry independent of its full UI.
 `backend/core/application/serviceRegistry.ts` may name service implementations.
 `piModelResolver.ts` connects runtime-neutral requests to persisted configuration and native transport.
+`PiProviderAccountAdapter.ts` connects Pi account flows to the app's account and OAuth dependencies.
 
 [Cross-file checks](../../scripts/checkCodeOrganization.ts) compare Jest aliases with TypeScript
 and enforce the [universal inventory](./universal-package.md). These run in the static PR checks.
@@ -132,3 +133,19 @@ and full CI.
 
 Enterprise implementation lives under `backend/services/enterprise`. Common backend modules cannot
 import it; bootstrap and `serviceRegistry.ts` assemble it. See [Enterprise Edition](./enterprise.md).
+
+### Request boundaries
+
+When Oxlint reports a request boundary, start with [Request Routing](./architecture-overview.md#request-routing).
+
+| Diagnostic | Fix |
+| --- | --- |
+| `cherry-boundaries/no-direct-http` in a route or frontend module | Use a resource hook or `useBackendModule`. Move external I/O to the backend workflow. |
+| `no-direct-http` in shared, data or lifecycle core | Have the owning service fetch and validate the result, then pass it in. |
+| `no-direct-http` in the Agent runtime | Use the injected transport. See the [Pi bindings](../../src/backend/ai/README.md#backend-ownership) for model and account requests. |
+| `no-direct-http` in a service | Replace Axios, raw fetch or XMLHttpRequest with the [public HTTP client or SDK bridge](../guides/extending.md#add-an-external-request). Check [native response owners](../../src/backend/services/http/README.md#native-response-owners) for live protocols. |
+| `cherry-boundaries/no-restricted-paths` for HTTP internals | Import the named exports from `@/backend/services/http`. |
+| `no-restricted-paths` for a model SDK in services or data | Put execution behind [backend AI](../../src/backend/ai/README.md). Bootstrap supplies the operation to the workflow. Persistence receives the result. |
+
+These checks cover source dependencies and direct global access. The domain still decides how
+to validate an endpoint, handle cancellation, and recover after an uncertain outcome.

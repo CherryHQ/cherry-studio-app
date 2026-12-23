@@ -1,0 +1,20 @@
+diff --git a/plugin/index.js b/plugin/index.js
+--- a/plugin/index.js
++++ b/plugin/index.js
+@@ -1439,7 +1439,15 @@
+       const dedicatedFilePath = (0, path_1.resolve)(filesDirPath, `${workletHash}.js`);
+       const output = process.env.WORKLETS_WRITE_ORIGIN ? `// __workletOrigin: ${(_b = state.file.opts.filename) !== null && _b !== void 0 ? _b : "unknown"}
+ ${transformedProg}` : transformedProg;
+-      (0, fs_1.writeFileSync)(dedicatedFilePath, output);
++      // Metro can already be reading this hash when another worker emits it.
++      const tempPath = `${dedicatedFilePath}.${require("node:crypto").randomUUID()}.tmp`;
++      try {
++        (0, fs_1.writeFileSync)(tempPath, output);
++        (0, fs_1.renameSync)(tempPath, dedicatedFilePath);
++      } catch (error) {
++        (0, fs_1.rmSync)(tempPath, { force: true });
++        throw error;
++      }
+     }
+     function resolvePresetTypescript() {
+       try {

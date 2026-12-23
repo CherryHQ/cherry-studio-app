@@ -1,3 +1,4 @@
+import { isAssistantMessageWaiting } from '@/frontend/hooks/useCherryIpMessageState';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 
 import { deriveCherryIpStateFromMessage } from '../utils/deriveCherryIpState';
@@ -43,6 +44,22 @@ describe('deriveCherryIpStateFromMessage', () => {
     expect(
       deriveCherryIpStateFromMessage(
         'pending',
+        [
+          {
+            type: 'dynamic-tool',
+            toolName: 'search_docs',
+            toolRef: { source: 'builtin', capabilityId: 'web_search' },
+            state: 'input-available',
+          },
+        ] as unknown as CherryMessagePart[],
+        false,
+        true,
+      ),
+    ).toBe('searching');
+
+    expect(
+      deriveCherryIpStateFromMessage(
+        'pending',
         [{ type: 'tool-bash', state: 'input-available' }] as unknown as CherryMessagePart[],
         false,
         true,
@@ -75,5 +92,144 @@ describe('deriveCherryIpStateFromMessage', () => {
         true,
       ),
     ).toBe('error');
+
+    expect(
+      deriveCherryIpStateFromMessage(
+        'pending',
+        [
+          {
+            type: 'dynamic-tool',
+            toolName: 'ask_user_question',
+            toolCallId: 'q-1',
+            state: 'input-available',
+          },
+        ] as unknown as CherryMessagePart[],
+        false,
+        true,
+        true,
+      ),
+    ).toBe('paused');
+  });
+});
+
+describe('isAssistantMessageWaiting', () => {
+  const questionPart = {
+    type: 'dynamic-tool',
+    toolName: 'ask_user_question',
+    toolCallId: 'q-1',
+    state: 'input-available',
+  } as unknown as CherryMessagePart;
+
+  it('pauses when a matching pending interaction targets a tool call on the message', () => {
+    expect(
+      isAssistantMessageWaiting(
+        { id: 'm-1', status: 'pending', parts: [questionPart] },
+        {
+          executions: [{ id: 't-1', state: 'running' }],
+          interactions: [
+            {
+              id: 'q-1',
+              kind: 'question',
+              title: 'Choose',
+              state: 'pending',
+              input: { kind: 'inline', value: { kind: 'text', text: '', complete: true } },
+            },
+          ],
+          liveMessages: [],
+        },
+      ),
+    ).toBe(true);
+  });
+
+  it('does not pause historic messages or a running parallel branch', () => {
+    expect(
+      isAssistantMessageWaiting(
+        { id: 'm-historic', status: 'success', parts: [questionPart] },
+        {
+          executions: [{ id: 't-1', state: 'awaiting-input' }],
+          interactions: [
+            {
+              id: 'q-1',
+              kind: 'question',
+              title: 'Choose',
+              state: 'pending',
+              input: { kind: 'inline', value: { kind: 'text', text: '', complete: true } },
+            },
+          ],
+          liveMessages: [],
+        },
+      ),
+    ).toBe(false);
+
+    expect(
+      isAssistantMessageWaiting(
+        { id: 'm-parallel', status: 'pending', parts: [] },
+        {
+          executions: [
+            { id: 't-1', state: 'awaiting-input' },
+            { id: 't-2', state: 'running' },
+          ],
+          interactions: [],
+          liveMessages: [
+            { display: { id: 'm-parallel', role: 'assistant' } } as unknown as {
+              display: { id: string; role: 'assistant' };
+            } as never,
+          ],
+        },
+      ),
+    ).toBe(false);
+
+    const parallelMessages = [
+      { display: { id: 'm-model-a', role: 'assistant' } },
+      { display: { id: 'm-model-b', role: 'assistant' } },
+    ] as unknown as Parameters<typeof isAssistantMessageWaiting>[1]['liveMessages'];
+
+    expect(
+      isAssistantMessageWaiting(
+        { id: 'm-model-a', status: 'pending', parts: [] },
+        {
+          executions: [{ id: 't-1', assistantMessageId: 'm-model-a', state: 'awaiting-approval' }],
+          interactions: [],
+          liveMessages: parallelMessages,
+        },
+      ),
+    ).toBe(true);
+
+    expect(
+      isAssistantMessageWaiting(
+        { id: 'm-model-b', status: 'pending', parts: [] },
+        {
+          executions: [{ id: 't-1', assistantMessageId: 'm-model-a', state: 'awaiting-approval' }],
+          interactions: [],
+          liveMessages: parallelMessages,
+        },
+      ),
+    ).toBe(false);
+
+    expect(
+      isAssistantMessageWaiting(
+        { id: 'm-model-b', status: 'pending', parts: [] },
+        {
+          executions: [{ id: 't-1', state: 'awaiting-approval' }],
+          interactions: [],
+          liveMessages: parallelMessages,
+        },
+      ),
+    ).toBe(false);
+
+    expect(
+      isAssistantMessageWaiting(
+        { id: 'm-live', status: 'pending', parts: [] },
+        {
+          executions: [{ id: 't-1', state: 'awaiting-approval' }],
+          interactions: [],
+          liveMessages: [
+            { display: { id: 'm-live', role: 'assistant' } } as unknown as {
+              display: { id: string; role: 'assistant' };
+            } as never,
+          ],
+        },
+      ),
+    ).toBe(true);
   });
 });

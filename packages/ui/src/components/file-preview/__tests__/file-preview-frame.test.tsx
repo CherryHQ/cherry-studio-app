@@ -3,10 +3,16 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { FilePreviewFrame } from '../components/file-preview-frame';
 
+const mockUseCSSVariable = jest.fn(() => ['#2288aa', '#cc3344']);
+
 jest.mock('uniwind', () => ({
   ...jest.requireActual('uniwind'),
-  useCSSVariable: () => ['#2288aa', '#cc3344'],
+  useCSSVariable: (...args: unknown[]) => mockUseCSSVariable(...(args as [])),
 }));
+
+beforeEach(() => {
+  mockUseCSSVariable.mockClear();
+});
 
 it('announces acknowledged upload progress and removes the busy state when the file is ready', () => {
   let renderer: ReactTestRenderer;
@@ -75,6 +81,27 @@ describe('FilePreviewFrame', () => {
         className: `size-full overflow-hidden ${cornerClassName}`,
         style: { borderCurve: 'continuous' },
       });
+      act(() => renderer?.unmount());
     },
   );
+
+  it('renders a plain non-pressable View and skips useCSSVariable when onPress and transfer are omitted', () => {
+    let renderer: ReactTestRenderer | undefined;
+
+    act(() => {
+      renderer = create(
+        <FilePreviewFrame accessibilityLabel="report.pdf" size={40} variant="icon">
+          {null}
+        </FilePreviewFrame>,
+      );
+    });
+
+    expect(renderer!.root.findAllByProps({ accessibilityRole: 'button' })).toHaveLength(0);
+    expect(mockUseCSSVariable).not.toHaveBeenCalled();
+    expect(renderer!.toJSON()).toMatchObject({
+      type: 'View',
+      props: { style: { height: 40, width: 40 } },
+    });
+    act(() => renderer?.unmount());
+  });
 });

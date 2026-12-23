@@ -161,6 +161,8 @@ describe('createSystemCapabilitySource', () => {
       'read_file',
       'search_file_content',
       'write_file',
+      'mini_app_pack',
+      'mini_app_read',
     ]);
     expect(tools.find((tool) => tool.providerName === 'http_request')).toMatchObject({
       approval: 'ask',
@@ -527,6 +529,8 @@ describe('createSystemCapabilitySource', () => {
       'read_file',
       'search_file_content',
       'write_file',
+      'mini_app_pack',
+      'mini_app_read',
     ]);
 
     const writable = await resolve({
@@ -629,6 +633,70 @@ describe('createSystemCapabilitySource', () => {
     expect(capabilityIds(searchOnly)).toContain('web_search');
     expect(capabilityIds(searchOnly)).not.toContain('web_fetch');
     expect(approvalOf(searchOnly, 'web_search')).toBe('auto');
+  });
+
+  test('omits web tools when the persisted provider is unknown or unsupported for that capability', async () => {
+    const deps = dependencies({});
+    const source = createSystemCapabilitySource(SERVICES, {
+      ...deps,
+      preference: {
+        get: jest.fn(async (key: string) => {
+          if (key === 'chat.web_search.default_search_keywords_provider') {
+            return 'removed-provider';
+          }
+          if (key === 'chat.web_search.default_fetch_urls_provider') {
+            return 'tavily';
+          }
+          return null;
+        }),
+      } as unknown as SystemCapabilitySourceDependencies['preference'],
+    });
+    const tools = await source.getTools({
+      sessionId: 'session-1',
+      agentId: 'agent-1',
+      askUser: noAskUser,
+      documentParserMode: 'anydoc',
+      model: MODEL,
+      acceptsImages: true,
+      resources: TURN_RESOURCES,
+    });
+    expect(capabilityIds(tools)).not.toContain('web_search');
+    expect(capabilityIds(tools)).not.toContain('web_fetch');
+  });
+
+  test('keeps unrelated built-in tools when fetchUrls provider is a malformed array and resolveServiceIdentity runs', async () => {
+    const preferences: PreferenceSchema = {
+      ...PreferenceDefaults,
+      'chat.web_search.default_fetch_urls_provider': [
+        'jina',
+      ] as unknown as PreferenceSchema['chat.web_search.default_fetch_urls_provider'],
+    };
+    const preferenceReader = {
+      get: jest.fn(async (key: PreferenceKeyType) => preferences[key]),
+    } as unknown as PreferenceService;
+    const service = new WebSearchService(preferenceReader);
+    const deps = dependencies({});
+    const source = createSystemCapabilitySource(SERVICES, {
+      ...deps,
+      preference: preferenceReader,
+      webSearch: {
+        fetchUrls: jest.fn(),
+        searchKeywords: jest.fn(),
+        resolveServiceIdentity: service.resolveServiceIdentity.bind(service),
+      },
+    });
+    const tools = await source.getTools({
+      sessionId: 'session-1',
+      agentId: 'agent-1',
+      askUser: noAskUser,
+      documentParserMode: 'anydoc',
+      model: MODEL,
+      acceptsImages: true,
+      resources: TURN_RESOURCES,
+    });
+    expect(capabilityIds(tools)).not.toContain('web_fetch');
+    expect(capabilityIds(tools)).toContain('read_file');
+    expect(capabilityIds(tools)).toContain('write_file');
   });
 
   test('omits main-conversation capabilities for delegated subagents without querying SSH or desktop backends', async () => {
@@ -1364,6 +1432,7 @@ describe('createSystemCapabilitySource', () => {
         expectedName: 'notes.txt',
         baseUpdatedAt: undefined,
         workspaceFolderId: null,
+        saveToLibrary: true,
       },
       expect.any(AbortSignal),
     );
@@ -1499,7 +1568,24 @@ describe('createSystemCapabilitySource', () => {
             'reminders.write': 'granted',
           },
           jsSandbox: { run: jest.fn(), files: true, startBridge: jest.fn() },
-          paintingModel: paintingModel(),
+          paintingModel: (() => {
+            const basePainting = paintingModel();
+            return {
+              ...basePainting,
+              model: {
+                ...basePainting.model,
+                imageGeneration: {
+                  modes: {
+                    generate: {
+                      supports: {
+                        background: { type: 'enum', options: ['auto', 'transparent', 'opaque'] },
+                      },
+                    },
+                  },
+                },
+              },
+            };
+          })(),
           voice: {
             getReadyTranscriptionEngine: async () => 'sensevoice',
             transcribeAudio: jest.fn(),
@@ -1621,7 +1707,7 @@ function dependencies(scenario: Scenario): Partial<SystemCapabilitySourceDepende
           return scenario.webSearchProviders?.searchKeywords ? 'tavily' : null;
         }
         if (key === 'chat.web_search.default_fetch_urls_provider') {
-          return scenario.webSearchProviders?.fetchUrls ? 'tavily' : null;
+          return scenario.webSearchProviders?.fetchUrls ? 'jina' : null;
         }
         return null;
       }),

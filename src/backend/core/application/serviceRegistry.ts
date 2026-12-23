@@ -1,41 +1,24 @@
 import { Platform } from 'react-native';
 
-import type { AgentHostDependencies } from '@/backend/ai/agent/host/AgentHostDependencies';
-import type { MobileAgentHost } from '@/backend/ai/agent/host/MobileAgentHost';
-import type { PiRuntimeService } from '@/backend/ai/agent/runtime/pi/PiRuntimeService';
-import type { SqliteAgentSessionStore } from '@/backend/ai/agent/sessionStore/SqliteAgentSessionStore';
-import type { AiService } from '@/backend/ai/AiService';
-import type { McpRuntimeService } from '@/backend/ai/mcp';
-import type { TraceStorageService } from '@/backend/ai/observability/TraceStorageService';
 import { CacheService } from '@/backend/data/CacheService';
 import { DbService } from '@/backend/data/db/DbService';
 import { PreferenceService } from '@/backend/data/PreferenceService';
-import type { AnalyticsService } from '@/backend/services/analytics';
 import { BackgroundActivityEnvironment } from '@/backend/services/backgroundActivity/BackgroundActivityEnvironment';
 import { BackgroundActivityManager } from '@/backend/services/backgroundActivity/BackgroundActivityManager';
 import { BackgroundReplyRuntime } from '@/backend/services/backgroundReply';
 import { BackupRuntime } from '@/backend/services/backup/BackupRuntime';
-import type { CloudRuntime } from '@/backend/services/cloud';
 import {
   DesktopConnectionManager,
   DesktopConnectionRuntime,
   RemoteConnectionNotificationRuntime,
 } from '@/backend/services/desktopConnections';
-import type { DiagnosticBundleService } from '@/backend/services/diagnostics';
 import { DocumentExportRuntime } from '@/backend/services/documentExport';
-import type { EnterpriseSyncService } from '@/backend/services/enterprise';
-import type { JobHandlerRegistry } from '@/backend/services/jobs/JobHandlerRegistry';
-import type { JobRuntime } from '@/backend/services/jobs/JobRuntime';
 import { KeepAliveCoordinator } from '@/backend/services/keepAlive/KeepAliveCoordinator';
 import { ProviderAccountRuntime } from '@/backend/services/providers/account';
 import { ProviderCatalogRuntime } from '@/backend/services/providers/ProviderCatalogRuntime';
-import type { ProviderRegistryUpdaterService } from '@/backend/services/providers/ProviderRegistryUpdaterService';
 import { VertexAuthClient } from '@/backend/services/providers/vertex';
 import { RegionService } from '@/backend/services/region';
 import { RemoteAgentRuntime } from '@/backend/services/remoteAgent';
-import type { ScreenAwakeRuntime } from '@/backend/services/screenAwake';
-import type { SshRuntime } from '@/backend/services/ssh';
-import type { TrashRuntime } from '@/backend/services/trash';
 import { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
 import type { Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
@@ -180,55 +163,37 @@ const loadJobRuntime = () =>
   ).JobRuntime;
 /* eslint-enable @typescript-eslint/no-require-imports */
 
-type ServiceConstructors = {
-  ResourceScopeCoordinator: typeof ResourceScopeCoordinator;
-  CacheService: typeof CacheService;
-  DbService: typeof DbService;
-  BackupRuntime: typeof BackupRuntime;
-  TrashRuntime: typeof TrashRuntime;
-  DesktopConnectionManager: typeof DesktopConnectionManager;
-  DesktopConnectionRuntime: typeof DesktopConnectionRuntime;
-  ProviderAccountRuntime: typeof ProviderAccountRuntime;
-  VertexAuthClient: typeof VertexAuthClient;
-  RemoteAgentRuntime: typeof RemoteAgentRuntime;
-  DocumentExportRuntime: typeof DocumentExportRuntime;
-  PreferenceService: typeof PreferenceService;
-  ScreenAwakeRuntime: typeof ScreenAwakeRuntime;
-  AnalyticsService: typeof AnalyticsService;
-  BackgroundActivityEnvironment: typeof BackgroundActivityEnvironment;
-  AndroidBackgroundActivityRuntime: typeof AndroidBackgroundActivityRuntime;
-  IosBackgroundExecutionSource: typeof IosBackgroundExecutionSource;
-  KeepAliveCoordinator: typeof KeepAliveCoordinator;
-  SshRuntime: typeof SshRuntime;
-  RemoteConnectionNotificationRuntime: typeof RemoteConnectionNotificationRuntime;
-  BackgroundActivityManager: typeof BackgroundActivityManager;
-  BackgroundReplyRuntime: typeof BackgroundReplyRuntime;
-  WebSearchService: typeof WebSearchService;
-  RegionService: typeof RegionService;
-  ProviderCatalogRuntime: typeof ProviderCatalogRuntime;
-  ProviderRegistryUpdaterService: typeof ProviderRegistryUpdaterService;
-  TraceStorageService: typeof TraceStorageService;
-  DiagnosticBundleService: typeof DiagnosticBundleService;
-  McpRuntimeService: typeof McpRuntimeService;
-  EnterpriseSyncService: typeof EnterpriseSyncService;
-  CloudRuntime: typeof CloudRuntime;
-  AiService: typeof AiService;
-  AgentSessionStore: typeof SqliteAgentSessionStore;
-  AgentRuntime: typeof PiRuntimeService;
-  AgentHostDependencies: typeof AgentHostDependencies;
-  MobileAgentHost: typeof MobileAgentHost;
-  JobHandlerRegistry: typeof JobHandlerRegistry;
-  JobRuntime: typeof JobRuntime;
+type GateServiceDefinition<T extends ServiceConstructor = ServiceConstructor> = {
+  readonly phase: typeof Phase.Gate;
+  readonly ctor: T;
 };
+
+type PostReadyServiceDefinition<T extends ServiceConstructor = ServiceConstructor> = {
+  readonly phase: typeof Phase.PostReady;
+  readonly load: () => T;
+};
+
+type ServiceDefinition = GateServiceDefinition | PostReadyServiceDefinition;
+
+function gateService<T extends ServiceConstructor>(ctor: T): GateServiceDefinition<T> {
+  return { phase: Phase.Gate, ctor };
+}
+
+function postReadyService<T extends ServiceConstructor>(
+  load: () => T,
+): PostReadyServiceDefinition<T> {
+  return { phase: Phase.PostReady, load };
+}
 
 /**
  * The central service registry.
  *
- * Adding a service is one import plus one entry here; the `ServiceRegistry`
- * type and therefore the `application.get()` keys follow automatically. The
- * name a class passes to `@Injectable` must match its key in this object.
+ * Adding a service is one import plus one entry in `SERVICE_DEFINITIONS`; the
+ * `ServiceConstructors`, `ServiceRegistry`, lazy `services` view, and
+ * `serviceList` registrations all follow in declaration order. The name a class
+ * passes to `@Injectable` must match its key here.
  *
- * `PostReady` services are exposed through lazy getters here and registered via
+ * `PostReady` entries expose lazy getters on `services` and register via
  * `lazyPostReady()` in `serviceList` so their module subtrees stay unevaluated
  * during `Phase.Gate` startup.
  *
@@ -236,82 +201,81 @@ type ServiceConstructors = {
  * `backend/services`, and `backend/data`: registration is assembly, so the layer
  * rule is relaxed here and nowhere else.
  */
-export const services: ServiceConstructors = {
-  ResourceScopeCoordinator,
-  CacheService,
-  DbService,
-  BackupRuntime,
-  get TrashRuntime() {
-    return loadTrashRuntime();
-  },
-  DesktopConnectionManager,
-  DesktopConnectionRuntime,
-  ProviderAccountRuntime,
-  VertexAuthClient,
-  RemoteAgentRuntime,
-  DocumentExportRuntime,
-  PreferenceService,
-  get ScreenAwakeRuntime() {
-    return loadScreenAwakeRuntime();
-  },
-  get AnalyticsService() {
-    return loadAnalyticsService();
-  },
-  BackgroundActivityEnvironment,
-  AndroidBackgroundActivityRuntime,
-  IosBackgroundExecutionSource,
-  KeepAliveCoordinator,
-  get SshRuntime() {
-    return loadSshRuntime();
-  },
-  RemoteConnectionNotificationRuntime,
-  BackgroundActivityManager,
-  BackgroundReplyRuntime,
-  WebSearchService,
-  RegionService,
-  ProviderCatalogRuntime,
-  get ProviderRegistryUpdaterService() {
-    return loadProviderRegistryUpdaterService();
-  },
-  get TraceStorageService() {
-    return loadTraceStorageService();
-  },
-  get DiagnosticBundleService() {
-    return loadDiagnosticBundleService();
-  },
-  get McpRuntimeService() {
-    return loadMcpRuntimeService();
-  },
-  get EnterpriseSyncService() {
-    return loadEnterpriseSyncService();
-  },
-  get CloudRuntime() {
-    return loadCloudRuntime();
-  },
-  get AiService() {
-    return loadAiService();
-  },
-  get AgentSessionStore() {
-    return loadSqliteAgentSessionStore();
-  },
-  get AgentRuntime() {
-    return loadPiRuntimeService();
-  },
-  get AgentHostDependencies() {
-    return loadAgentHostDependencies();
-  },
-  get MobileAgentHost() {
-    return loadMobileAgentHost();
-  },
-  get JobHandlerRegistry() {
-    return loadJobHandlerRegistry();
-  },
-  get JobRuntime() {
-    return loadJobRuntime();
-  },
+const SERVICE_DEFINITIONS = {
+  ResourceScopeCoordinator: gateService(ResourceScopeCoordinator),
+  CacheService: gateService(CacheService),
+  DbService: gateService(DbService),
+  BackupRuntime: gateService(BackupRuntime),
+  TrashRuntime: postReadyService(loadTrashRuntime),
+  DesktopConnectionManager: gateService(DesktopConnectionManager),
+  DesktopConnectionRuntime: gateService(DesktopConnectionRuntime),
+  ProviderAccountRuntime: gateService(ProviderAccountRuntime),
+  VertexAuthClient: gateService(VertexAuthClient),
+  RemoteAgentRuntime: gateService(RemoteAgentRuntime),
+  DocumentExportRuntime: gateService(DocumentExportRuntime),
+  PreferenceService: gateService(PreferenceService),
+  ScreenAwakeRuntime: postReadyService(loadScreenAwakeRuntime),
+  AnalyticsService: postReadyService(loadAnalyticsService),
+  BackgroundActivityEnvironment: gateService(BackgroundActivityEnvironment),
+  AndroidBackgroundActivityRuntime: gateService(AndroidBackgroundActivityRuntime),
+  IosBackgroundExecutionSource: gateService(IosBackgroundExecutionSource),
+  KeepAliveCoordinator: gateService(KeepAliveCoordinator),
+  SshRuntime: postReadyService(loadSshRuntime),
+  RemoteConnectionNotificationRuntime: gateService(RemoteConnectionNotificationRuntime),
+  BackgroundActivityManager: gateService(BackgroundActivityManager),
+  BackgroundReplyRuntime: gateService(BackgroundReplyRuntime),
+  WebSearchService: gateService(WebSearchService),
+  RegionService: gateService(RegionService),
+  ProviderCatalogRuntime: gateService(ProviderCatalogRuntime),
+  ProviderRegistryUpdaterService: postReadyService(loadProviderRegistryUpdaterService),
+  TraceStorageService: postReadyService(loadTraceStorageService),
+  DiagnosticBundleService: postReadyService(loadDiagnosticBundleService),
+  McpRuntimeService: postReadyService(loadMcpRuntimeService),
+  EnterpriseSyncService: postReadyService(loadEnterpriseSyncService),
+  CloudRuntime: postReadyService(loadCloudRuntime),
+  AiService: postReadyService(loadAiService),
+  AgentSessionStore: postReadyService(loadSqliteAgentSessionStore),
+  AgentRuntime: postReadyService(loadPiRuntimeService),
+  AgentHostDependencies: postReadyService(loadAgentHostDependencies),
+  MobileAgentHost: postReadyService(loadMobileAgentHost),
+  JobHandlerRegistry: postReadyService(loadJobHandlerRegistry),
+  JobRuntime: postReadyService(loadJobRuntime),
+} as const satisfies Record<string, ServiceDefinition>;
+
+type ServiceConstructorOf<D> =
+  D extends GateServiceDefinition<infer T>
+    ? T
+    : D extends PostReadyServiceDefinition<infer T>
+      ? T
+      : never;
+
+type ServiceConstructors = {
+  [K in keyof typeof SERVICE_DEFINITIONS]: ServiceConstructorOf<(typeof SERVICE_DEFINITIONS)[K]>;
 };
 
-/** Service name to instance type, derived from `services`. */
+const servicesObject = {} as ServiceConstructors;
+for (const [name, definition] of Object.entries(SERVICE_DEFINITIONS) as [
+  keyof typeof SERVICE_DEFINITIONS,
+  ServiceDefinition,
+][]) {
+  if (definition.phase === Phase.Gate) {
+    Object.defineProperty(servicesObject, name, {
+      enumerable: true,
+      configurable: false,
+      value: definition.ctor,
+    });
+  } else {
+    Object.defineProperty(servicesObject, name, {
+      enumerable: true,
+      configurable: false,
+      get: () => definition.load(),
+    });
+  }
+}
+
+export const services: ServiceConstructors = servicesObject;
+
+/** Service name to instance type, derived from `SERVICE_DEFINITIONS`. */
 export type ServiceRegistry = {
   [K in keyof ServiceConstructors]: InstanceType<ServiceConstructors[K]>;
 };
@@ -331,43 +295,8 @@ export function supportsBoundRuntimeLanguageModel(provider: Provider, model: Mod
 }
 
 /** Registrations to pass to a host, in declaration order. */
-export const serviceList: readonly ServiceRegistration[] = [
-  ResourceScopeCoordinator,
-  CacheService,
-  DbService,
-  BackupRuntime,
-  lazyPostReady('TrashRuntime', loadTrashRuntime),
-  DesktopConnectionManager,
-  DesktopConnectionRuntime,
-  ProviderAccountRuntime,
-  VertexAuthClient,
-  RemoteAgentRuntime,
-  DocumentExportRuntime,
-  PreferenceService,
-  lazyPostReady('ScreenAwakeRuntime', loadScreenAwakeRuntime),
-  lazyPostReady('AnalyticsService', loadAnalyticsService),
-  BackgroundActivityEnvironment,
-  AndroidBackgroundActivityRuntime,
-  IosBackgroundExecutionSource,
-  KeepAliveCoordinator,
-  lazyPostReady('SshRuntime', loadSshRuntime),
-  RemoteConnectionNotificationRuntime,
-  BackgroundActivityManager,
-  BackgroundReplyRuntime,
-  WebSearchService,
-  RegionService,
-  ProviderCatalogRuntime,
-  lazyPostReady('ProviderRegistryUpdaterService', loadProviderRegistryUpdaterService),
-  lazyPostReady('TraceStorageService', loadTraceStorageService),
-  lazyPostReady('DiagnosticBundleService', loadDiagnosticBundleService),
-  lazyPostReady('McpRuntimeService', loadMcpRuntimeService),
-  lazyPostReady('EnterpriseSyncService', loadEnterpriseSyncService),
-  lazyPostReady('CloudRuntime', loadCloudRuntime),
-  lazyPostReady('AiService', loadAiService),
-  lazyPostReady('AgentSessionStore', loadSqliteAgentSessionStore),
-  lazyPostReady('AgentRuntime', loadPiRuntimeService),
-  lazyPostReady('AgentHostDependencies', loadAgentHostDependencies),
-  lazyPostReady('MobileAgentHost', loadMobileAgentHost),
-  lazyPostReady('JobHandlerRegistry', loadJobHandlerRegistry),
-  lazyPostReady('JobRuntime', loadJobRuntime),
-];
+export const serviceList: readonly ServiceRegistration[] = (
+  Object.entries(SERVICE_DEFINITIONS) as [string, ServiceDefinition][]
+).map(([name, definition]) =>
+  definition.phase === Phase.Gate ? definition.ctor : lazyPostReady(name, definition.load),
+);

@@ -9,7 +9,7 @@ import {
   useNavigationShellInteraction,
 } from './state';
 
-/** Floating capsule action bar shown after a 350ms long-press on 「更多」 cards or dock middle tabs. */
+/** Anchored action menu shown after a 350ms long-press on 「更多」 cards or dock middle tabs. */
 export function NavPinPopover() {
   const { popover } = useNavigationShellInteraction();
   if (!popover) return null;

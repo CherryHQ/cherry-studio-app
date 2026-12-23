@@ -1,18 +1,17 @@
-import { AVATAR_MOTION_MEDIA_TYPE } from '@cherrystudio/avatar-motion/schema';
 import { BackgroundPressExclusion } from '@cherrystudio/ui/components';
 import { memo } from 'react';
 
 import {
   FileEntryAttachment,
-  fileEntryPreviewKind,
+  resolveFilePresentation,
   useResolvedFile,
 } from '@/frontend/components/FileEntryPreview';
 import type { FileEntryId } from '@/shared/data/types/file';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
 
+import { renderGeneratedArtifact } from './artifactRegistry';
 import { useMessageFileRenderer } from './MessageFileRendererContext';
-import { MotionAvatarArtifactCard } from './MotionAvatarArtifactCard';
 
 type MessageFilePart = Extract<CherryMessagePart, { type: 'file' }>;
 
@@ -63,14 +62,13 @@ function GeneratedFile({
 }) {
   // Shares the attachment's queries. An existing image entry can show an inline error.
   const { data, entry, isLoading } = useResolvedFile(entryId);
-  if (entry?.mediaType === AVATAR_MOTION_MEDIA_TYPE && data?.uri) {
-    return (
-      <BackgroundPressExclusion fullWidth>
-        <MotionAvatarArtifactCard name={entry.filename} uri={data.uri} />
-      </BackgroundPressExclusion>
-    );
+  const artifact = entry && data?.uri ? renderGeneratedArtifact(entry, data.uri) : null;
+  if (artifact) {
+    return <BackgroundPressExclusion fullWidth>{artifact}</BackgroundPressExclusion>;
   }
-  if (!isLoading && !data && !(entry && fileEntryPreviewKind(entry) === 'image')) return null;
+  if (!isLoading && !data && !(entry && resolveFilePresentation(entry).inline === 'image')) {
+    return null;
+  }
 
   return (
     <BackgroundPressExclusion fullWidth>

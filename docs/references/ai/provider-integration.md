@@ -5,9 +5,9 @@
 This reference defines the mobile AI provider/model request architecture. Terms follow
 [Domain Language](../domain-language.md).
 
-The target ownership and staged migration for shared Provider connection facts are defined in
-[Provider Serving Boundaries](./provider-serving-boundaries.md). This document continues to describe
-the currently implemented runtime paths until each migration phase lands.
+Choose an operation in [AI entry points](../../../src/backend/ai/README.md#choose-an-entry-point).
+[Provider Serving Boundaries](./provider-serving-boundaries.md) defines shared connection facts
+and which executor owns each decision.
 
 ## Runtime Paths
 
@@ -98,16 +98,17 @@ cancellation, output import, and cleanup. See
 
 `AiService` remains a private, desktop-aligned backend adapter for non-conversation operations:
 
-- `listModels()` for provider discovery;
+- `listModels()` for registry or remote discovery by `providerId`, when the bound runtime
+  returns no authenticated catalog to [bootstrap](../../../src/bootstrap/composition/createBackend.ts);
 - `generateImage()` for painting jobs and the Agent image tool.
 
 It has no text-generation path; every language request goes through Pi.
 
-Settings and onboarding chat checks use the bound AgentRuntime through `Backend.models`.
-Translation and automatic session naming use its separate `RuntimeTextGenerator` capability,
-sharing chat's OAuth and protocol adapters without creating conversation history or tools.
-`AiService` is not exposed through `Backend` or frontend context. Every request supplies an explicit
-`uniqueModelId`; `AiService` does not resolve an Assistant, Topic, or default-model fallback.
+Settings and onboarding chat checks use [an isolated probe](../../../src/backend/ai/agent/modelCheck/checkChatModel.ts)
+through `Backend.models`. Translation, automatic session naming, Agent auto-configuration and
+MiniApp text use `RuntimeTextGenerator`, sharing chat's OAuth and protocol adapters without
+creating conversation history or tools. The caller selects the model. Image requests supply an
+explicit `uniqueModelId` to `AiService`, which stays private to the backend.
 
 ### Invocation Usage And Context Occupancy
 
@@ -157,10 +158,9 @@ the form offers a base-URL correction instead. URL validation rejects query para
 and nonempty fragments because these cannot safely receive an appended request path.
 
 For language models, Pi consumes the resolved connection through `resolvePiLanguageBinding()` and
-requires a typed compatibility result before selecting a credential. AI SDK configuration consumes
-the same connection facts directly while retaining its broader Provider and IAM projections. The
-shared language transport policy is composed by both bindings where applicable. Image models
-bypass the Pi binding.
+requires a typed compatibility result before selecting a credential. AI SDK image configuration
+consumes the same connection facts directly and applies its own Provider and IAM projections.
+The two bindings share the [managed Cloud inference boundary](./provider-serving-boundaries.md#managed-cloud-inference).
 
 [`resolveAiSdkServing()`](../../../src/backend/ai/generation/providerConfig.ts) resolves the
 connection and calls `resolveProviderAiSdkConfig()` to prepare the settings used by
@@ -186,8 +186,11 @@ controls developer-role behavior. Provider-level actual-cost reporting is projec
 persisted `apiFeatures` shape only when the registry declares it, so absent catalog facts do not
 overwrite a newer persisted value with a generated default.
 
-Service-tier controls are materialized on Model records from the catalog, but no request path sends
-them.
+[Pi model resolution](../../../src/backend/ai/agent/runtime/pi/piModelResolver.ts) maps the
+Provider's service-tier selection through the current registry control for the model and endpoint.
+Supported protocols can also use the Provider feature flag when no registry control is present.
+[Pi request parameters](../../../src/backend/ai/agent/runtime/pi/piRequestParameters.ts)
+apply the resulting wire key and value.
 
 Mobile sends application instructions with the `system` role on OpenAI Chat Completions and OpenAI
 Responses endpoints. The Pi bridge disables its URL/model-based developer-role inference. This is
@@ -195,12 +198,11 @@ a runtime-wide compatibility policy rather than a provider or model capability.
 
 ## Special Providers
 
-CherryAI:
-
-- resolves to `openai-compatible`;
-- signs `/chat/completions` requests through the shared `ProviderLanguageTransportPolicy` consumed
-  by Pi and AI SDK bindings;
-- adds `X-Client-ID`, `X-Timestamp`, and `X-Signature`.
+The managed CherryAI subscription provider is selected by [`CLOUD_PROVIDER_ID`](../../../src/shared/contracts/cloud.ts).
+[CloudRuntime](../../../src/backend/services/cloud/README.md#session-and-transport) checks model
+access and signs the final request for the current guest or member session. The selected model
+determines the Chat Completions or Anthropic Messages route. A provider's display name or
+preset lineage cannot select this transport.
 
 CherryIN uses the normal endpoint configuration and API-key path.
 
@@ -297,7 +299,7 @@ semantics.
 - Pi and AI SDK request construction consume the same `ResolvedProviderConnection` facts before
   applying their client-specific URL formatting and credential materialization.
 - Generic AI SDK provider configs rely on runtime/provider-package fetch behavior.
-- CherryAI adds its shared signing transport policy over the selected client fetch.
+- For managed Cloud inference both bindings select `CloudRuntime.createModelFetch`.
 - Painting image-edit requests inject Expo fetch for local image inputs.
 
 ## Reopen When

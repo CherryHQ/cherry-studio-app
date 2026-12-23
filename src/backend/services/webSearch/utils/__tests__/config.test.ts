@@ -252,6 +252,26 @@ describe('web search config', () => {
       ),
     ).rejects.toThrow('does not support capability');
   });
+
+  test('rejects non-string array provider IDs as provider_unknown instead of coercing to keys', async () => {
+    const malformedId = ['jina'] as unknown as Parameters<typeof getProviderById>[0];
+    await expect(getProviderById(malformedId, createPreferenceReader())).rejects.toMatchObject({
+      name: 'WebSearchConfigError',
+      code: 'provider_unknown',
+    });
+    await expect(
+      getProviderForCapability(
+        undefined,
+        'fetchUrls',
+        createPreferenceReader({
+          'chat.web_search.default_fetch_urls_provider': malformedId,
+        }),
+      ),
+    ).rejects.toMatchObject({
+      name: 'WebSearchConfigError',
+      code: 'provider_unknown',
+    });
+  });
 });
 
 function createPreferenceReader(values: PreferenceMap = {}) {

@@ -6,6 +6,10 @@ import {
   profileRoot,
   storageDirectory,
 } from '@/backend/data/storage/storagePaths';
+import {
+  cacheResourcesForCategory,
+  durableResourcesForCategory,
+} from '@/backend/data/storage/storageResources';
 import { getActiveDownloadDestinations } from '@/backend/services/download';
 import { SENSE_VOICE_DIRECTORY } from '@/backend/services/voice/senseVoiceAssets';
 import { getActiveDiagnosticTemporaryRootUri } from '@/backend/utils/diagnosticTemporaryFiles';
@@ -45,13 +49,6 @@ import { TEMP_CACHE_DIRECTORY_SPECS, TEMP_CACHE_ROOT_ENTRY_SPECS } from './tempC
 const logger = loggerService.withContext('StorageModule');
 
 const CHERRY_DATABASE_FILES = ['cherry.db', 'cherry.db-wal', 'cherry.db-shm'] as const;
-const CONVERSATION_STORAGE_SUBDIRS = [
-  ['user-avatar'],
-  ['agent-avatars'],
-  ['provider-avatars'],
-] as const;
-const CHAT_BACKGROUND_SUBDIR = 'chat-backgrounds';
-const MANAGED_FILES_SUBDIR = ['Data', 'Files'] as const;
 const DELETE_YIELD_EVERY = 32;
 
 export type StoragePathsConfig = {
@@ -207,13 +204,17 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
     }
 
     const storageDirUri = paths.getStorageDirectoryUri();
+    const profileDirUri = paths.getProfileRootUri();
+    const cacheDirUri = paths.getCacheRootUri();
     const dirs = await sumDirectories(
       [
-        ...CONVERSATION_STORAGE_SUBDIRS.map((segments) => joinFileUri(storageDirUri, ...segments)),
-        joinFileUri(paths.getProfileRootUri(), CHAT_BACKGROUND_SUBDIR),
-        joinFileUri(paths.getCacheRootUri(), 'FilePreviewImages'),
-        joinFileUri(paths.getCacheRootUri(), 'FilePreview'),
-        joinFileUri(paths.getCacheRootUri(), 'RemoteAgentAvatars'),
+        ...durableResourcesForCategory('conversations').map((resource) =>
+          joinFileUri(
+            resource.root === 'storage' ? storageDirUri : profileDirUri,
+            ...resource.segments,
+          ),
+        ),
+        ...cacheResourcesForCategory('conversations').map((name) => joinFileUri(cacheDirUri, name)),
       ],
       signal,
     );
@@ -230,16 +231,46 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
   async function measureFiles(signal?: AbortSignal): Promise<StorageCategoryBreakdown> {
     signal?.throwIfAborted();
     const storageDirUri = paths.getStorageDirectoryUri();
+    const profileDirUri = paths.getProfileRootUri();
+    const cacheDirUri = paths.getCacheRootUri();
     const totals = await sumDirectories(
       [
-        joinFileUri(storageDirUri, ...MANAGED_FILES_SUBDIR),
-        joinFileUri(storageDirUri, 'Data', 'Skills'),
-        joinFileUri(paths.getCacheRootUri(), 'RemoteAttachments'),
-        joinFileUri(paths.getCacheRootUri(), 'SshPreviews'),
+        ...durableResourcesForCategory('files').map((resource) =>
+          joinFileUri(
+            resource.root === 'storage' ? storageDirUri : profileDirUri,
+            ...resource.segments,
+          ),
+        ),
+        ...cacheResourcesForCategory('files').map((name) => joinFileUri(cacheDirUri, name)),
       ],
       signal,
     );
     return { id: 'files', ...totals, available: true, clearable: false };
+  }
+
+  async function measureReadOnlyDirectories(
+    id: 'voiceModels' | 'miniApps' | 'browserData',
+    uris: readonly (string | null)[],
+    signal?: AbortSignal,
+  ): Promise<StorageCategoryBreakdown> {
+    let bytes = 0;
+    let itemCount = 0;
+    let available = false;
+    for (const uri of uris) {
+      signal?.throwIfAborted();
+      if (!uri) continue;
+      const measured = await measureDirectoryTree(fs, uri, { signal });
+      bytes += measured.bytes;
+      itemCount += measured.itemCount;
+      available ||= measured.exists;
+    }
+    return {
+      id,
+      bytes,
+      itemCount,
+      available,
+      clearable: false,
+    };
   }
 
   async function measureReadOnlyDirectory(
@@ -247,14 +278,7 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
     uri: string | null,
     signal?: AbortSignal,
   ): Promise<StorageCategoryBreakdown> {
-    const measured = uri ? await measureDirectoryTree(fs, uri, { signal }) : null;
-    return {
-      id,
-      bytes: measured?.bytes ?? 0,
-      itemCount: measured?.itemCount ?? 0,
-      available: measured?.exists ?? false,
-      clearable: false,
-    };
+    return measureReadOnlyDirectories(id, [uri], signal);
   }
 
   async function measureVoiceModels(signal?: AbortSignal): Promise<StorageCategoryBreakdown> {
@@ -315,18 +339,30 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
     measureConversations,
     measureFiles,
     measureVoiceModels,
-    (signal?: AbortSignal) =>
-      measureReadOnlyDirectory(
+    (signal?: AbortSignal) => {
+      const storageDirUri = paths.getStorageDirectoryUri();
+      const profileDirUri = paths.getProfileRootUri();
+      return measureReadOnlyDirectories(
         'miniApps',
-        joinFileUri(paths.getStorageDirectoryUri(), 'Data', 'MiniApps'),
+        durableResourcesForCategory('miniApps').map((resource) =>
+          joinFileUri(
+            resource.root === 'storage' ? storageDirUri : profileDirUri,
+            ...resource.segments,
+          ),
+        ),
         signal,
-      ),
-    (signal?: AbortSignal) =>
-      measureReadOnlyDirectory(
+      );
+    },
+    (signal?: AbortSignal) => {
+      const cacheDirUri = paths.getCacheRootUri();
+      return measureReadOnlyDirectories(
         'browserData',
-        joinFileUri(paths.getCacheRootUri(), 'AgentBrowserCache'),
+        cacheResourcesForCategory('browserData').map((cacheName) =>
+          joinFileUri(cacheDirUri, cacheName),
+        ),
         signal,
-      ),
+      );
+    },
     measureTempCache,
   ] as const;
 

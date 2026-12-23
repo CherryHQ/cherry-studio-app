@@ -6,7 +6,8 @@ A second implementation needs a reason stated in its PR. When a capability gains
 moves, update this index in the same change.
 
 [Code Organization](./code-organization.md) decides where new code lives; this page answers whether
-it already exists.
+it already exists. For a user action that crosses layers, start with
+[Request Routing](./architecture-overview.md#request-routing).
 
 ## Backend And Shared
 
@@ -15,11 +16,13 @@ it already exists.
 | Pure within-array reordering | `reorderLocally` in `src/shared/utils/reorder.ts`; the frontend `data/utils/reorder.ts` entry re-exports it alongside query-cache ordering helpers |
 | Parse JSON with an explicit success or error result | `safeParseJson` in `src/shared/utils/safeParseJson.ts`; callers own schema validation and domain errors |
 | Installed-package updates | `appUpdate` in `src/backend/services/appUpdate`; app-shell `appUpdate` owns the update dialog, cold-start offer and entry state |
+| Numeric release version parsing and comparison | `src/shared/utils/releaseVersion.ts` (`parseReleaseVersion`, `compareReleaseVersions`, `tryParseReleaseVersion`), re-exported by `src/backend/services/appUpdate/releaseVersion.ts` |
 | Egress region for provider discovery, recommendations and distribution | `RegionService` in `src/backend/services/region`; Config Service `POST /v1/resolve` lookup independent of data-collection consent, session-pinned once detected (with backoff retries after cold-start failures), and explicit unknown-region result |
 | Provider discovery and catalog edition | `getProviderCatalogEdition` in `src/backend/services/providers/providerCatalogEdition.ts`; all distributions prefer detected egress region, then device region, retaining the domestic default only when both are unavailable. Recommended presets are catalog entries and are imported on demand. |
-| Non-streaming HTTP requests | `createHttpClient` in `src/backend/services/http`, the only transport; its README lists the streaming exceptions |
+| Non-streaming HTTP requests | [`createHttpClient`](../../src/backend/services/http/README.md) from `@/backend/services/http`. See [native response owners](../../src/backend/services/http/README.md#native-response-owners) for exceptions. |
 | Remote file downloads | `downloadFile` in `src/backend/services/download`; bounded native transfer, progress and cancellation; mandatory SHA-256 for APK/models and explicit caller validation for private archives |
-| Fetch-shaped adapter for a protocol SDK | `createFetchBridge` in `src/backend/services/http` |
+| Fetch-shaped adapter for a protocol SDK | [`createFetchBridge`](../../src/backend/services/http/createFetchBridge.ts) from `@/backend/services/http` for bounded GET/POST text responses |
+| Single-call text, chat checks, model discovery and image generation | [AI entry points](../../src/backend/ai/README.md) and [shared Provider connection facts](./ai/provider-serving-boundaries.md) |
 | Remote web-search provider protocols and metadata | `@cherrystudio/web-search`; mobile transport and policy adapters in `src/backend/services/webSearch` |
 | Identifying outbound headers | `defaultAppHeaders` in `src/backend/utils/defaultAppHeaders.ts` |
 | Combining abort signals | `linkAbortSignals` in `src/backend/utils/linkAbortSignals.ts` |
@@ -145,12 +148,14 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | Where a foldable display divides a layout | `FoldRegionProvider`, `WindowFoldRegion`, and their hooks in `@cherrystudio/ui/layout`, over `react-native-reserved-regions` |
 | Header actions in the iOS native toolbar | `HeaderToolbarAction.nativeIcon` (a template image of the existing glyph) and `renderHeaderToolbarItem` in `src/frontend/appShell/header` |
 | Android back for a layer inside a route | `useFocusedBackPress` in `src/frontend/appShell/navigation`, held only while the route is focused |
+| Unified route transitions, Reduce Motion degradation, and native stack appearance | `useStackAppearance` and semantic `routeOptions` helpers in `@cherrystudio/ui/layout`; package-internal `route-transitions.ts` maps all 7 `RouteTransitionRole` presets and Oxlint `cherry-navigation/*` blocks raw transition/gesture options |
 | Inline pane headers/toolbars and Files Master-Detail layout | `PaneChromeProvider` in `src/frontend/appShell/layout`; `LibraryMasterDetailHost` and `useLibraryMasterDetail` in `src/frontend/appShell/pane` |
 | Mermaid diagrams in Markdown | `MermaidBlock`, `MermaidSvgView`, and the shared hidden renderer in `src/frontend/components/MermaidDiagram`; the offline page is `packages/mermaid-webview` |
 | Readable message detail content and full-text copy | `MessageDetail` in `src/frontend/components/MessageDetail`, composing CherryUI `MessagePart.TextBody` and the full-source `CodeBlock` |
 | Message and individual-call usage details | `AiUsageDetail` in `src/frontend/components/AiUsageDetail`; callers own measurement/query semantics, and `src/frontend/utils/aiUsage` owns precise cost formatting |
 | Bounded plain-text reader blocks | `splitTextBlocks` from `@cherrystudio/ui/utils`, shared by message details and the file reader |
 | Anchored informational text | `InfoPopover` for a measured trigger, `AnchoredInfoPopover` for caller-measured text ranges, from `@cherrystudio/ui/components` |
+| Decoupled in-app feature guides and cross-version upgrade tours | CherryUI `FeatureGuideOverlay` and `GuideTarget`, pure headless engine in `src/shared/featureGuide`, and app-shell adapter in `src/frontend/appShell/featureGuide`; see [Feature Guide System](./feature-guide-design.md) |
 | Backend module access | `useBackendModule` in `src/frontend/data/BackendProvider.tsx` |
 | Team draft after late confirmation | [`stripRestoredTeamDraft`](../../src/shared/contracts/teamAgent.ts) removes the confirmed input from a recovered draft. The backend owns the in-memory draft. The composer applies the same rule only if it has not received the update. |
 | Server-owned Team Agent sessions | `Backend.teamAgent`, `appShell/conversation/team` and the shared chat workspace; inject protocol/identity differences through backend Team adapters; see [Team Agent](./team-agent.md) |

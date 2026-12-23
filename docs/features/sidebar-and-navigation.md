@@ -29,19 +29,19 @@ caller-preserving sign-in/setup return flows.
 - Android and Web compact windows use `testID:floating-nav-dock` with the same tab identifiers.
   The foldable trailing rail (`testID:vertical-nav-rail`) uses `vertical-rail-tab-<id>`.
   Both surfaces support drag-to-pin, reorder, and unpin.
-- More hub module cards include `testID:more-module-card-skills`,
-  `testID:more-module-card-drawings`, `testID:more-module-card-files`,
-  `testID:more-module-card-mcp`, `testID:more-module-card-plugins`,
-  `testID:more-module-card-builtinTools`, `testID:more-module-card-devices`,
-  `testID:more-module-card-ssh`, and `testID:more-module-card-agentMarket`. The settings shortcut
+- More hub module cards include `testID:more-module-card-marketplace`,
+  `testID:more-module-card-miniApps`, `testID:more-module-card-drawings`,
+  `testID:more-module-card-files`, `testID:more-module-card-plugins`,
+  `testID:more-module-card-builtinTools`, and `testID:more-module-card-devices`. The settings shortcut
   renders as a native `Stack.Toolbar.Button` addressed by its accessibility label on iOS 26+ and
   keeps `testID:more-settings-button` on earlier iOS versions and Android; the pin popover uses
   `testID:nav-pin-popover`.
 - Wide icon rail (`testID:wide-nav-rail`): `testID:wide-rail-tab-chat`,
-  `testID:wide-rail-tab-agents`, `testID:wide-rail-tab-skills`, `testID:wide-rail-tab-drawings`,
-  `testID:wide-rail-tab-files`, `testID:wide-rail-tab-mcp`, `testID:wide-rail-tab-plugins`,
-  `testID:wide-rail-tab-builtinTools`, `testID:wide-rail-tab-devices`, `testID:wide-rail-tab-ssh`,
-  `testID:wide-rail-tab-agentMarket`, `testID:wide-rail-subscription`, `testID:wide-rail-settings`,
+  `testID:wide-rail-tab-agents`, `testID:wide-rail-tab-marketplace`,
+  `testID:wide-rail-tab-miniApps`, `testID:wide-rail-tab-drawings`,
+  `testID:wide-rail-tab-files`, `testID:wide-rail-tab-plugins`,
+  `testID:wide-rail-tab-builtinTools`, `testID:wide-rail-tab-devices`,
+  `testID:wide-rail-subscription`, `testID:wide-rail-settings`,
   and `testID:wide-rail-account-menu`.
 - Recents list controls: `testID:sidebar-recents-mode-toggle`, `testID:sidebar-select-all`.
 

@@ -28,6 +28,7 @@ import {
 } from './piModelDiagnostics';
 import type { PiModelResolution, PiRuntimeDependencies } from './piModelTypes';
 import { positiveTokenCount } from './piOutputReservation';
+import { emptyAssistantMessage } from './piStreamEvents';
 
 type CloudAutoPolicyPort = {
   getState(): CloudState;
@@ -50,6 +51,42 @@ function resolveReasoningLevel(
       : effort;
 }
 
+function buildGeneratePiContext(
+  request: Parameters<RuntimeTextGenerator['generateText']>[0],
+  model: Model<Api>,
+) {
+  const now = Date.now();
+  const contextMessages = request.messages?.length
+    ? request.messages.map((message, index) => {
+        const timestamp = now + index;
+        if (message.role === 'assistant') {
+          return {
+            ...emptyAssistantMessage(model),
+            content: [{ type: 'text' as const, text: message.content }],
+            timestamp,
+          };
+        }
+        if (message.role === 'user' && message.images?.length) {
+          if (!model.input.includes('image'))
+            throw new Error('The selected model does not support images.');
+          return {
+            role: 'user' as const,
+            content: [
+              ...(message.content ? [{ type: 'text' as const, text: message.content }] : []),
+              ...message.images.map((image) => ({ type: 'image' as const, ...image })),
+            ],
+            timestamp,
+          };
+        }
+        return { role: message.role, content: message.content, timestamp };
+      })
+    : [
+        { role: 'system' as const, content: request.instructions, timestamp: now },
+        { role: 'user' as const, content: request.text, timestamp: now + 1 },
+      ];
+  return normalizeContext({ messages: contextMessages });
+}
+
 /** Reuse the bound provider's auth and transport without opening a conversation or model loop. */
 export async function generatePiText(
   dependencies: PiRuntimeDependencies,
@@ -57,6 +94,7 @@ export async function generatePiText(
   {
     signal: callerSignal,
     onText,
+    onChunk,
     onUsage,
   }: Parameters<RuntimeTextGenerator['generateText']>[1] = {},
   cloud?: CloudAutoPolicyPort,
@@ -75,12 +113,6 @@ export async function generatePiText(
     const isAuto =
       request.model.providerId === CLOUD_PROVIDER_ID &&
       request.model.modelId === CLOUD_AUTO_MODEL_ID;
-    const normalizedMessages = normalizeContext({
-      messages: [
-        { role: 'system', content: request.instructions, timestamp: Date.now() },
-        { role: 'user', content: request.text, timestamp: Date.now() },
-      ],
-    });
 
     let activeResolution: PiModelResolution | undefined;
     let events: AsyncIterable<AssistantMessageEvent>;
@@ -98,18 +130,29 @@ export async function generatePiText(
       }
       const actionKind = request.autoModelAction ?? 'quick_action';
       const cloudUse = cloudModelUseForAutoAction(actionKind);
+      const sendsImages = Boolean(
+        request.messages?.some((m) => m.role === 'user' && Boolean(m.images?.length)),
+      );
+      const estimatedInputTokens = request.messages?.length
+        ? request.messages.reduce(
+            (sum, m) =>
+              sum +
+              estimateAutoTextTokens(m.content) +
+              (m.role === 'user' ? (m.images?.length ?? 0) * 512 : 0),
+            0,
+          )
+        : estimateAutoTextTokens(request.instructions) + estimateAutoTextTokens(request.text);
       const plan = buildAutoModelTurnPlan({
         policy: cloudState.autoPolicy,
         cloudState,
         identityKey: cloud.getAutoIdentityKey?.() ?? 'guest',
         requirements: {
           actionKind,
-          estimatedInputTokens:
-            estimateAutoTextTokens(request.instructions) + estimateAutoTextTokens(request.text),
+          estimatedInputTokens,
           ...(request.options.maxOutputTokens !== undefined
             ? { maxOutputTokens: request.options.maxOutputTokens }
             : {}),
-          sendsImages: false,
+          sendsImages,
           sendsFiles: false,
           hasTools: false,
           reasoningPreference: mapReasoningEffortToAutoPreference(request.options.reasoningEffort),
@@ -158,7 +201,7 @@ export async function generatePiText(
           secrets = [...new Set([...secrets, ...resolved.redactionValues])];
           activeModel = candidateModel;
           const stream = await raceAbort(
-            resolved.streamFn(resolved.model, normalizedMessages, {
+            resolved.streamFn(resolved.model, buildGeneratePiContext(request, resolved.model), {
               signal: attemptSignal,
               sessionId: requestId,
               reasoning: resolveReasoningLevel(resolved, request.options.reasoningEffort),
@@ -202,7 +245,7 @@ export async function generatePiText(
       failureStage = 'stream';
       const requestedMaxTokens = positiveTokenCount(request.options.maxOutputTokens);
       const source = await raceAbort(
-        resolved.streamFn(resolved.model, normalizedMessages, {
+        resolved.streamFn(resolved.model, buildGeneratePiContext(request, resolved.model), {
           signal,
           sessionId: requestId,
           reasoning: resolveReasoningLevel(resolved, request.options.reasoningEffort),
@@ -227,12 +270,17 @@ export async function generatePiText(
     }
 
     let text = '';
+    let reasoningText = '';
     for await (const event of events) {
       signal.throwIfAborted();
       const shouldStream = activeResolution?.shouldStream !== false;
       if (event.type === 'text_delta' && shouldStream) {
         text += event.delta;
         onText?.(text);
+        if (event.delta) onChunk?.({ delta: event.delta });
+      } else if (event.type === 'thinking_delta' && shouldStream) {
+        reasoningText += event.delta;
+        if (event.delta) onChunk?.({ reasoningDelta: event.delta });
       }
       signal.throwIfAborted();
       if (event.type !== 'done' && event.type !== 'error') continue;
@@ -241,9 +289,22 @@ export async function generatePiText(
         .filter((part) => part.type === 'text')
         .map((part) => part.text)
         .join('');
+      const thinking = message.content
+        .filter((part) => part.type === 'thinking')
+        .map((part) => part.thinking)
+        .join('');
+      if (event.type === 'done' && thinking && (!shouldStream || !reasoningText)) {
+        reasoningText = thinking;
+        onChunk?.({ reasoningDelta: thinking });
+      }
       if (shouldStream === false ? event.type === 'done' : content !== text) {
+        const previous = text;
         text = content;
         onText?.(text);
+        if (event.type === 'done') {
+          const suffix = content.startsWith(previous) ? content.slice(previous.length) : content;
+          if (suffix) onChunk?.({ delta: suffix });
+        }
       }
       signal.throwIfAborted();
       if (event.type === 'error') {

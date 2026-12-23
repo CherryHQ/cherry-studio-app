@@ -92,6 +92,8 @@ const LOG_NUMBER_FIELDS = new Set([
   'skippedEntries',
   'importedConversations',
   'skippedConversations',
+  'candidateConversations',
+  'extractedConversations',
   'missingAttachments',
   'durationMs',
   'totalTokens',

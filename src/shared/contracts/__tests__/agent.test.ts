@@ -622,9 +622,25 @@ describe('Agent tool and managed-file contracts', () => {
       toolName: 'codemode',
       title: 'JavaScript',
       state: 'running',
-      progress: { calls: [{ id: 'parent/c1', name: 'read_file', args: '{}', status: 'running' }] },
+      progress: {
+        calls: [
+          {
+            id: 'parent/c1',
+            name: 'read_file',
+            subject: 'notes/todo.md',
+            args: '{}',
+            status: 'running',
+          },
+        ],
+      },
     };
     expect(AgentMessagePartSchema.parse(roundTrip(part))).toEqual(part);
+    expect(
+      AgentMessagePartSchema.safeParse({
+        ...part,
+        progress: { calls: [{ ...part.progress.calls[0], subject: 'x'.repeat(256) }] },
+      }).success,
+    ).toBe(false);
     expect(
       AgentMessagePartSchema.safeParse({
         ...part,

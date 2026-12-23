@@ -1,16 +1,12 @@
-import type { AvatarFrameStyle } from '@cherrystudio/avatar-motion/schema';
-
 import type { CreateAgentDto } from '@/shared/data/api/schemas/agents';
 import {
   type Agent,
-  AgentCherryIpAvatarSchema,
-  AgentEmojiAvatarSchema,
   type AgentMode,
-  DEEPSEEK_AGENT_AVATAR,
   DEFAULT_AGENT_MODE,
   DEFAULT_AGENT_TOOL_APPROVAL_MODE,
   type AgentToolApprovalMode,
 } from '@/shared/data/types/agent';
+import { isCreateAgentAvatarLiteral } from '@/shared/data/types/agentAvatar';
 import type { AgentTemplate } from '@/shared/data/types/agentTemplate';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
@@ -23,10 +19,6 @@ export type AgentFormState = {
    * Never part of the DTO: the avatar has its own endpoint.
    */
   avatarUri: string | null;
-  /** Projected `.cavatar` motion avatar archive URI (read-only in form; updated via chat). */
-  avatarMotionUri: string | null;
-  /** Frame style projected from the `.cavatar` manifest for flicker-free previews. */
-  avatarMotionFrameStyle: AvatarFrameStyle | null;
   defaultSshProfileId: string | null;
   defaultWorkspaceFolderId: string | null;
   instructions: string;
@@ -41,15 +33,6 @@ type BuildAgentDtoOptions = {
   inheritDefaultModel?: boolean;
 };
 
-function isCreateAvatarLiteral(value: string | null): value is string {
-  if (!value) return false;
-  return (
-    value === DEEPSEEK_AGENT_AVATAR ||
-    AgentCherryIpAvatarSchema.safeParse(value).success ||
-    AgentEmojiAvatarSchema.safeParse(value).success
-  );
-}
-
 export type AgentFormInitialDraft = Partial<
   Pick<AgentFormState, 'avatar' | 'avatarUri' | 'instructions' | 'model' | 'name'>
 >;
@@ -62,8 +45,6 @@ export function createAgentFormState(
   return {
     avatar: agent?.avatar ?? template?.emoji ?? initialDraft?.avatar ?? null,
     avatarUri: agent?.avatarUri ?? initialDraft?.avatarUri ?? null,
-    avatarMotionUri: agent?.avatarMotionUri ?? null,
-    avatarMotionFrameStyle: agent?.avatarMotionFrameStyle ?? null,
     defaultSshProfileId: agent?.defaultSshProfileId ?? null,
     defaultWorkspaceFolderId: agent?.defaultWorkspaceFolderId ?? null,
     instructions: agent?.instructions ?? template?.prompt ?? initialDraft?.instructions ?? '',
@@ -87,7 +68,7 @@ export function buildAgentDto(
   return {
     ok: true,
     value: {
-      ...(isCreateAvatarLiteral(form.avatar) ? { avatar: form.avatar } : {}),
+      ...(isCreateAgentAvatarLiteral(form.avatar) ? { avatar: form.avatar } : {}),
       ...(form.mode === 'standard' && form.defaultSshProfileId
         ? { defaultSshProfileId: form.defaultSshProfileId }
         : {}),

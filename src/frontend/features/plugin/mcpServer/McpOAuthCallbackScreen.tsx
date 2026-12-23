@@ -22,7 +22,7 @@ export function McpOAuthCallbackScreen() {
   useAuthorizationReturn(
     (url) => {
       if (!url) return;
-      router.replace('/mcp');
+      router.dismissTo('/plugins');
       void mcp
         .receiveOAuthCallback(url)
         .then(async (server) => {

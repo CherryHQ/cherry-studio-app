@@ -62,6 +62,12 @@ const forbiddenDependencyCases: ReadonlyArray<readonly [string, string]> = [
     "import '@/frontend/appShell/navigationShell/navRouteManifest';",
   ],
   ['src/shared/utils/probe.ts', "import '../../frontend/data';"],
+  ['src/shared/featureGuide/probe.ts', "import 'react';"],
+  ['src/shared/featureGuide/probe.ts', "import 'react-native';"],
+  [
+    'src/frontend/features/chat/probe.ts',
+    "import '@/frontend/appShell/featureGuide/guideTargetRegistry';",
+  ],
   ['src/shared/data/probe.ts', "import 'react-native';"],
   ['src/shared/utils/probe.ts', "import 'expo-file-system';"],
   ['src/frontend/utils/probe.ts', "import 'ai';"],
@@ -94,6 +100,13 @@ const packageBoundaryTargets: ReadonlyArray<readonly [string, string]> = [
   ['src/shared/notifications/probe.ts', 'expo-notifications'],
   ['src/shared/utils/probe.ts', 'expo/fetch'],
   ['src/backend/services/models/probe.ts', '@earendil-works/pi-ai'],
+  ['src/backend/services/models/executor.ts', 'ai'],
+  ['src/backend/services/enterprise/executor.ts', '@ai-sdk/openai'],
+  ['src/backend/data/services/executor.ts', '@cherrystudio/ai-core'],
+  ['src/backend/services/models/client.ts', '../http/createHttpClient'],
+  ['src/backend/services/client.ts', './http/HttpClient'],
+  ['src/backend/ai/mcp/client.ts', '@/backend/services/http/HttpError'],
+  ['src/bootstrap/composition/client.ts', '@/backend/services/http/mapAxiosError'],
   ['src/backend/ai/agent/runtime/probe.ts', 'react'],
   ['src/backend/ai/agent/runtime/pi/probe.ts', 'expo-file-system'],
   ['packages/universal/src/utils/probe.ts', '@expo/vector-icons'],
@@ -108,6 +121,22 @@ const packageLoadForms = (moduleId: string): string[] => [
 ];
 
 const permittedDependencyCases: ReadonlyArray<readonly [string, string]> = [
+  [
+    'src/backend/services/models/client.ts',
+    "import { createHttpClient } from '@/backend/services/http';",
+  ],
+  [
+    'src/backend/services/models/client.ts',
+    "import type { ModelListResult } from '@cherrystudio/ai-runtime/provider';",
+  ],
+  [
+    'src/backend/services/http/createFetchBridge.ts',
+    "import { createHttpClient } from './createHttpClient';",
+  ],
+  [
+    'src/backend/services/models/__tests__/client.test.ts',
+    "import { HttpError } from '../../http/HttpError';",
+  ],
   [
     'src/frontend/utils/probe.ts',
     "import { formatApiHost } from '@cherrystudio/universal/utils/url';",
@@ -184,6 +213,56 @@ const permittedDependencyCases: ReadonlyArray<readonly [string, string]> = [
   ['src/backend/ai/agent/runtime/pi/piModelResolver.ts', "void import('expo/fetch');"],
   ['src/bootstrap/profile/probe.ts', "import '../runtime/diagnosticContext';"],
 ];
+
+// The suggested replacement depends on where the request originates.
+const httpCases = [
+  ['src/app/probe.tsx', 'fetch(url)', 'useBackendModule'],
+  ['src/frontend/features/chat/network.ts', 'const send = window["fetch"];', 'useBackendModule'],
+  ['src/frontend/hooks/remote.ts', 'const { fetch: send } = globalThis;', 'useBackendModule'],
+  ['src/shared/utils/remote.ts', 'new XMLHttpRequest()', 'owning backend service'],
+  ['src/backend/data/services/remote.ts', 'global.fetch(url)', 'owning backend service'],
+  ['src/backend/ai/agent/runtime/pi/remote.ts', 'fetch(url)', 'injected transport'],
+  ['src/backend/services/cloud/client.ts', 'globalThis.fetch(url)', 'createHttpClient'],
+  [
+    'src/backend/services/cloud/client.ts',
+    "import { fetch as send } from 'expo/fetch';",
+    'createFetchBridge',
+  ],
+  ['src/backend/services/cloud/CloudRuntime.ts', "import axios from 'axios';", 'createHttpClient'],
+  [
+    'src/backend/services/cloud/CloudRuntime.ts',
+    "import { fetch as send } from 'expo/fetch';",
+    null,
+  ],
+  [
+    'src/backend/ai/generation/providerConfig.ts',
+    'const send = runtime.fetch ?? globalThis.fetch;',
+    null,
+  ],
+  ['src/backend/ai/generation/providerConfig.ts', "void import('expo/fetch')", 'createHttpClient'],
+  ['src/backend/services/http/httpFetch.ts', "import 'expo/fetch'; import 'axios';", null],
+  ['src/backend/services/providers/__tests__/http.test.ts', "import 'axios'; fetch(url);", null],
+  [
+    'src/backend/services/models/client.ts',
+    'type Send = typeof globalThis.fetch; function run(fetch: Send) { return fetch(url); }',
+    null,
+  ],
+  [
+    'src/frontend/hooks/remote.ts',
+    'function load(window: Client) { return window.fetch(url); }',
+    null,
+  ],
+  [
+    'src/backend/services/models/client.ts',
+    "export { default } from 'axios/unsafe/core/Axios.js';",
+    'createHttpClient',
+  ],
+  ...['axios', 'expo/fetch'].flatMap((id) =>
+    packageLoadForms(id).map(
+      (source) => ['src/backend/services/models/transport.ts', source, 'createHttpClient'] as const,
+    ),
+  ),
+] as const;
 
 const generationPrivacyCases: ReadonlyArray<readonly [string, string]> = [
   ['src/backend/ai/agent/runtime/probe.ts', "import '@/backend/ai/generation/providerConfig';"],
@@ -382,6 +461,11 @@ const starReExportCase: readonly [string, string] = [
 ];
 
 const mandatoryDirectiveCases = [
+  {
+    file: 'src/backend/services/disableHttp.ts',
+    source: '// oxlint-disable-next-line cherry-boundaries/no-direct-http -- bypass\nfetch(url);',
+    blocked: ['cherry-boundaries/no-direct-http'],
+  },
   {
     file: 'modules/backup-storage/disablePrompt.ts',
     source:
@@ -753,6 +837,7 @@ beforeAll(() => {
     for (const s of packageLoadForms(m)) register(f, s);
   }
   for (const [f, s] of permittedDependencyCases) register(f, s);
+  for (const [f, s] of httpCases) register(f, s);
   for (const [f, s] of generationPrivacyCases) register(f, s);
   for (const [f, m] of enterpriseForbiddenTargets) {
     for (const s of enterpriseLoadForms(m)) register(f, s);
@@ -789,6 +874,7 @@ function boundaryErrors(filePath: string, source: string): LintDiagnostic[] {
   return lintMessages(filePath, source).filter((message) =>
     [
       'cherry-boundaries/no-restricted-paths',
+      'cherry-boundaries/no-direct-http',
       'cherry-boundaries/no-export-all',
       'cherry-boundaries/no-parent-relative-assets',
       'no-restricted-imports',
@@ -826,6 +912,20 @@ describe('resolved architecture boundaries', () => {
       expect(boundaryErrors(filePath, source)).toEqual([]);
     },
   );
+
+  it.each(httpCases)('checks HTTP access in %s with %s', (file, source, suggestion) => {
+    const diagnostics = boundaryErrors(file, source);
+    if (suggestion === null) {
+      expect(diagnostics).toEqual([]);
+      return;
+    }
+    expect(diagnostics).toContainEqual(
+      expect.objectContaining({
+        ruleId: 'cherry-boundaries/no-direct-http',
+        message: expect.stringContaining(suggestion),
+      }),
+    );
+  });
 
   it.each(generationPrivacyCases)('preserves generation privacy in %s', (filePath, source) => {
     const messages = boundaryErrors(filePath, source);

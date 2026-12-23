@@ -208,17 +208,25 @@ type RemoteChatSessionProps = { opened: ReturnType<typeof useConversation> } & (
   | { target: RemoteChatTarget & { sessionId: string }; navigation?: never }
 );
 
-export function RemoteChatSession({ target, opened, navigation }: RemoteChatSessionProps) {
+function RemoteChatNotificationObserver({
+  connectionId,
+  sessionId,
+}: {
+  connectionId?: string;
+  sessionId?: string;
+}) {
   const sidebarPresence = useSidebarPresence();
+  useBackgroundTaskNotifications(
+    connectionId && sessionId ? { kind: 'remote-chat', connectionId, sessionId } : undefined,
+    sidebarPresence !== 'open',
+  );
+  return null;
+}
+
+export function RemoteChatSession({ target, opened, navigation }: RemoteChatSessionProps) {
   const source = useRemoteConversationSource();
   const connectionId = source.ref.connectionId;
   const conversation = useRemoteConversation(opened);
-  useBackgroundTaskNotifications(
-    connectionId && target.sessionId
-      ? { kind: 'remote-chat', connectionId, sessionId: target.sessionId }
-      : undefined,
-    sidebarPresence !== 'open',
-  );
   const { agent, agents } = useResolvedConversationAgent(
     conversation.snapshot.agentId ?? target.agentId,
     !target.sessionId,
@@ -256,6 +264,7 @@ export function RemoteChatSession({ target, opened, navigation }: RemoteChatSess
   );
   return (
     <HeaderContext value={header}>
+      <RemoteChatNotificationObserver connectionId={connectionId} sessionId={target.sessionId} />
       <RemoteConversationBody
         {...conversation}
         source={source}

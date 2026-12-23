@@ -414,6 +414,7 @@ export function createLocalConversationProjector(input: {
           ? [
               {
                 id: turn.id,
+                assistantMessageId: turn.assistantMessageId,
                 state: turn.status === 'cancelling' ? 'finalizing' : turn.status,
                 ...(isAgentSessionExecuting(state) || state.isSubmitting
                   ? {

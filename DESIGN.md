@@ -192,9 +192,13 @@ transcripts and exports keep their own backgrounds. Use a single native sampling
 scrolling content, with header and composer outside it. Keep a solid fallback and respect reduced
 transparency without changing the saved photo.
 
-#### Optical Material Constitution
+#### Optical Material Contract
 
-Scope animated optical material strictly to four bounded focal slots (`Composer` during interaction, `Voice` during capture/playback, `Active Thinking` while pending/reasoning, `Attention Frame` on the active perimeter). Light uses multiply blending and restrained refraction to avoid white clipping; Dark uses controlled emission preserving reading contrast. **Zero-Cost Default & Reduce Motion:** mount zero Skia canvases on settled rows, in default rendering, or under Reduce Motion. **Active Energy Signal:** `Composer → Voice → Thinking → Settled quiet prose` — each stage yields as the next takes over.
+Floating chrome and overlays use platform-native optical `Surface` (`GlassView` / `GlassContainer` on iOS 26+, hardware `RenderNode` + AGSL `LiquidGlassSurfaceView` on Android API 31+, and semantic opaque fallbacks elsewhere). Transient interactive GPU lenses (`GlassLens` on `BottomTabBar`, `Tabs`, `Switch`, `Slider`, and `SlideToConfirm`) and active AI focal slots (`Composer`, `Voice`, `Active Thinking`, `Attention Frame`) follow:
+
+- **Theme parity.** Light uses restrained refraction and multiply-safe highlights to avoid white clipping; Dark uses controlled emission preserving **4.5:1** text (**3:1** graphics) contrast.
+- **Zero-Cost Default & Accessibility Degradation.** Mount zero Skia canvases on settled rows, at rest, or under `Reduce Motion` / `Reduce Transparency`, with zero idle redraw loops.
+- **Active Energy Signal.** `Composer → Voice → Thinking → Settled quiet prose` — each stage yields as the next takes over.
 
 ### Floating Chrome And Capsule Affordances
 

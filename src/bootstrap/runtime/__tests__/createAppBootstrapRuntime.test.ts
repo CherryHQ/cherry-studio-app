@@ -147,21 +147,33 @@ const mockCreateBackend = jest.fn((_services: unknown, _dependencies: object) =>
   backend: mockBackend,
   resolveAgent: () => (mockCreateBackendServices.mock.lastCall?.[0] as BackendInfrastructure).agent,
   initializeSkills: mockInitializeSkills,
-  hasPendingSkillStorageWork: () => false,
-  hasPendingPaintingStorageWork: () => false,
-  hasPendingSystemShareImport: () => false,
-  hasPendingDeepseekImport: mockHasPendingDeepseekImport,
-  disposeDeepseekImport: mockDisposeDeepseekImport,
+  moduleLifecycles: [],
+  hasPendingStorageWork: () => mockHasPendingDeepseekImport(),
+  disposeModules: async () => {
+    await Promise.all([
+      mockDisposeSystemEntry(),
+      mockDisposeSkills(),
+      mockDisposeVoice(),
+      mockDisposeAppUpdate(),
+      mockDisposeAgentTemplates(),
+      mockDisposeUuRemote(),
+      mockDisposeDiagnostics(),
+      mockDisposeDeepseekImport(),
+    ]);
+  },
   dataApiDependencies: mockDataApiDependencies,
-  disposeSystemEntry: mockDisposeSystemEntry,
-  disposeSkills: mockDisposeSkills,
-  disposeVoice: mockDisposeVoice,
-  disposeAppUpdate: mockDisposeAppUpdate,
-  disposeAgentTemplates: mockDisposeAgentTemplates,
-  disposeUuRemote: mockDisposeUuRemote,
-  disposeDiagnostics: mockDisposeDiagnostics,
 }));
 
+const mockDeepseekImportConstructor = jest.fn(() => ({
+  hasPendingStorageWork: () => mockHasPendingDeepseekImport(),
+  dispose: () => mockDisposeDeepseekImport(),
+  importFromUrl: jest.fn(),
+}));
+jest.mock('@/backend/services/deepseekImport', () => ({
+  DeepseekImportRuntime: function DeepseekImportRuntime(...args: unknown[]) {
+    return (mockDeepseekImportConstructor as (...a: unknown[]) => unknown)(...args);
+  },
+}));
 jest.mock('@/backend/data/DataApiService', () => ({
   DataApiService: jest.fn(() => mockDataApi),
 }));
@@ -345,6 +357,94 @@ describe('createAppBootstrapRuntime', () => {
     );
     return createRuntime();
   }
+
+  test('real backend composition registers moduleLifecycles lazily without instantiating unused modules', async () => {
+    const realServices = jest.requireActual<
+      typeof import('@/bootstrap/composition/createBackendServices')
+    >('@/bootstrap/composition/createBackendServices');
+    const realBackend = jest.requireActual<typeof import('@/bootstrap/composition/createBackend')>(
+      '@/bootstrap/composition/createBackend',
+    );
+    const get = jest.spyOn(ServiceContainer.prototype, 'get');
+    let composition!: ReturnType<typeof realBackend.createBackend>;
+    mockCreateBackendServices.mockImplementationOnce(
+      (infra) =>
+        realServices.createBackendServices(
+          infra as BackendInfrastructure,
+        ) as unknown as typeof mockServices,
+    );
+    mockCreateBackend.mockImplementationOnce((services, infra) => {
+      composition = realBackend.createBackend(
+        services as Parameters<typeof realBackend.createBackend>[0],
+        infra as Parameters<typeof realBackend.createBackend>[1],
+      );
+      return composition as unknown as ReturnType<typeof mockCreateBackend>;
+    });
+    const runtime = createRuntime();
+    try {
+      expect(
+        composition.moduleLifecycles.map((entry) => ({
+          id: entry.id,
+          backup: entry.backup.kind,
+          dispose: entry.dispose.kind,
+        })),
+      ).toEqual([
+        { id: 'systemEntry', backup: 'tracked', dispose: 'beforeHost' },
+        { id: 'miniApps', backup: 'tracked', dispose: 'beforeHost' },
+        { id: 'skills', backup: 'tracked', dispose: 'beforeHost' },
+        { id: 'painting', backup: 'tracked', dispose: 'none' },
+        { id: 'voice', backup: 'none', dispose: 'beforeHost' },
+        { id: 'appUpdate', backup: 'none', dispose: 'beforeHost' },
+        { id: 'agentTemplates', backup: 'none', dispose: 'beforeHost' },
+        { id: 'uuRemote', backup: 'none', dispose: 'beforeHost' },
+        { id: 'diagnostics', backup: 'none', dispose: 'beforeHost' },
+        { id: 'deepseekImport', backup: 'tracked', dispose: 'beforeHost' },
+      ]);
+      expect(composition.hasPendingStorageWork()).toBe(false);
+      expect(mockDeepseekImportConstructor).not.toHaveBeenCalled();
+      for (const name of postReadyServices) expect(get).not.toHaveBeenCalledWith(name);
+    } finally {
+      await runtime.dispose();
+    }
+    expect(mockDeepseekImportConstructor).not.toHaveBeenCalled();
+    expect(mockDisposeDeepseekImport).not.toHaveBeenCalled();
+  });
+
+  test('real backend composition blocks backup on tracked module work and drains dispose before uninstall', async () => {
+    let finishDispose: (() => void) | undefined;
+    mockDisposeDeepseekImport.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishDispose = resolve;
+        }),
+    );
+    const runtime = createRuntimeWithRealComposition();
+    const uninstall = jest.spyOn(application, 'uninstall');
+    try {
+      void runtime.backend.deepseekImport.importFromUrl('https://example.com/export', {
+        signal: new AbortController().signal,
+        onProgress: jest.fn(),
+      });
+      expect(mockDeepseekImportConstructor).toHaveBeenCalledTimes(1);
+
+      const hasActiveWork = mockBackup.configure.mock.calls.at(-1)![0] as () => boolean;
+      expect(hasActiveWork()).toBe(false);
+      mockHasPendingDeepseekImport.mockReturnValue(true);
+      expect(hasActiveWork()).toBe(true);
+
+      const disposing = runtime.dispose();
+      await Promise.resolve();
+      expect(mockDisposeDeepseekImport).toHaveBeenCalledTimes(1);
+      expect(uninstall).not.toHaveBeenCalled();
+      finishDispose?.();
+      await disposing;
+      expect(uninstall).toHaveBeenCalled();
+    } finally {
+      mockHasPendingDeepseekImport.mockReturnValue(false);
+      finishDispose?.();
+      await runtime.dispose();
+    }
+  });
 
   test('real backend composition resolves a workflow service only when the workflow needs it', async () => {
     const get = jest.spyOn(ServiceContainer.prototype, 'get');

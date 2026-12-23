@@ -198,6 +198,7 @@ export type {
   McpServerRuntimeSummary,
   McpToolSummary,
 } from './mcp';
+export type { MiniAppHostCallbacks, MiniAppInstallOptions, MiniAppModule } from './miniApp';
 export { ModelPullError, ModelPullTimeoutError, isModelPullTimeoutError } from './models';
 export type {
   ChatModelCheckFailure,

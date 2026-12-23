@@ -34,9 +34,15 @@ jest.mock('@legendapp/list/react-native', () => {
   };
 });
 
-jest.mock('../../../materials/blur-backdrop', () => ({
-  BlurTargetView: jest.requireActual('react-native').View,
-}));
+jest.mock('../../progressive-blur', () => {
+  const { View: MockView } = jest.requireActual('react-native');
+  return {
+    ProgressiveBlur: {
+      Scope: ({ children }: { children: ReactNode }) => children,
+      Target: MockView,
+    },
+  };
+});
 
 jest.mock('../../index-rail/index-rail', () => ({
   IndexRail: Object.assign(() => null, { width: 48 }),

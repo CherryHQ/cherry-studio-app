@@ -49,6 +49,7 @@ import {
   isCloudModelListed,
   parseCloudAutoModelPolicy,
   resolveCloudDefaultModelId,
+  resolveOriginBoundHttpsUrl,
   supportsCloudModelUse,
   toCloudAutoCatalogModel,
   type CloudDefaultModelSwitch,
@@ -201,6 +202,17 @@ const CloudServiceConfigSchema = z.object({
   }),
 });
 type CloudServiceConfig = z.infer<typeof CloudServiceConfigSchema>;
+
+function bindPlansSubscriptionPageUrl(
+  plans: CloudPlans,
+  apiOrigin: string | undefined,
+): CloudPlans {
+  if (plans.subscription_page_url === undefined) return plans;
+  const boundUrl = resolveOriginBoundHttpsUrl(plans.subscription_page_url, apiOrigin);
+  if (boundUrl) return { ...plans, subscription_page_url: boundUrl };
+  const { subscription_page_url: _untrusted, ...rest } = plans;
+  return rest;
+}
 
 @Injectable('CloudRuntime')
 @ServicePhase(Phase.PostReady)
@@ -848,7 +860,9 @@ export class CloudRuntime extends BaseService implements CloudModule {
         plansResult.status === 'fulfilled'
           ? CloudPublicPlansSchema.safeParse(plansResult.value.data)
           : undefined;
-      resolvedPlans = parsedPlans?.success ? parsedPlans.data : this.snapshot.plans;
+      resolvedPlans = parsedPlans?.success
+        ? bindPlansSubscriptionPageUrl(parsedPlans.data, origin)
+        : this.snapshot.plans;
       if (catalogResult.status === 'rejected') throw catalogResult.reason;
       const { data: models } = CloudModelCatalogSchema.parse(catalogResult.value.data);
       const next: CloudState = {
@@ -1415,10 +1429,11 @@ export class CloudRuntime extends BaseService implements CloudModule {
   /** Plan descriptions and sidebar metadata can load after account and model admission. */
   private refreshPlans(session: CloudSession, signal: AbortSignal): void {
     if (this.loadingPlans) return;
+    const apiOrigin = this.configuration?.apiOrigin;
     const attempt = session
       .get('/api/v1/account/plans')
       .then((data) => {
-        const plans = CloudPlansSchema.parse(data);
+        const plans = bindPlansSubscriptionPageUrl(CloudPlansSchema.parse(data), apiOrigin);
         signal.throwIfAborted();
         this.publish({ ...this.snapshot, plans });
       })

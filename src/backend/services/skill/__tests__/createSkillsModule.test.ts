@@ -612,7 +612,6 @@ describe('createSkillsModule', () => {
   it.each([
     ['cherry-office', 'cherry-html'],
     ['cherry-html', 'cherry-office'],
-    ['cherry-avatar', 'cherry-office'],
   ])('keeps a personal %s and still installs %s', async (name, other) => {
     const fakes = createFakes();
     const module = createModule(fakes, []);
@@ -636,15 +635,15 @@ describe('createSkillsModule', () => {
     expect(fakes.published).toHaveLength(3);
     const skill = fakes.rows.get('cherry-office')!;
     const html = fakes.rows.get('cherry-html')!;
-    const avatar = fakes.rows.get('cherry-avatar')!;
-    expect(avatar).toMatchObject({
-      name: 'cherry-avatar',
+    const miniApp = fakes.rows.get('cherry-miniapp')!;
+    expect(miniApp).toMatchObject({
+      name: 'cherry-miniapp',
       source: 'builtin',
       author: 'Cherry Studio',
       sourceUrl: null,
       invocation: { modelInvocable: true, userInvocable: true },
     });
-    expect(await module.instructionReader.read(avatar)).toContain('avatar_pack');
+    expect(await module.instructionReader.read(miniApp)).toContain('mini_app_pack');
     expect(html).toMatchObject({
       name: 'cherry-html',
       source: 'builtin',

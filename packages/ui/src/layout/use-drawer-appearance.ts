@@ -60,8 +60,12 @@ export function useDrawerAppearance({
       configureGestureHandler: configureDrawerGesture,
       drawerStyle: {
         backgroundColor: theme === 'dark' ? sidebarColor : backgroundColor,
-        borderEndColor: sidebarBorderColor,
-        borderEndWidth: StyleSheet.hairlineWidth,
+        ...(drawerType === 'permanent'
+          ? {
+              borderEndColor: sidebarBorderColor,
+              borderEndWidth: StyleSheet.hairlineWidth,
+            }
+          : undefined),
         ...drawerStyle,
       },
       drawerType,

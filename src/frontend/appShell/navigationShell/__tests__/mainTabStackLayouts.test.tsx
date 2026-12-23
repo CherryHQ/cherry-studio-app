@@ -15,6 +15,10 @@ type CapturedStack = {
 
 /* oxlint-disable cherry-boundaries/no-restricted-paths -- This navigation-shell test renders the top-level (tabs) route layouts directly. */
 const LAYOUT_LOADERS = {
+  '(chat)': () =>
+    jest.requireActual<typeof import('@/app/(drawer)/(content)/(main)/(tabs)/(chat)/_layout')>(
+      '@/app/(drawer)/(content)/(main)/(tabs)/(chat)/_layout',
+    ).default,
   agents: () =>
     jest.requireActual<typeof import('@/app/(drawer)/(content)/(main)/(tabs)/agents/_layout')>(
       '@/app/(drawer)/(content)/(main)/(tabs)/agents/_layout',
@@ -31,6 +35,10 @@ const LAYOUT_LOADERS = {
     jest.requireActual<typeof import('@/app/(drawer)/(content)/(main)/(tabs)/library/_layout')>(
       '@/app/(drawer)/(content)/(main)/(tabs)/library/_layout',
     ).default,
+  miniApps: () =>
+    jest.requireActual<typeof import('@/app/(drawer)/(content)/(main)/(tabs)/mini-apps/_layout')>(
+      '@/app/(drawer)/(content)/(main)/(tabs)/mini-apps/_layout',
+    ).default,
   more: () =>
     jest.requireActual<typeof import('@/app/(drawer)/(content)/(main)/(tabs)/more/_layout')>(
       '@/app/(drawer)/(content)/(main)/(tabs)/more/_layout',
@@ -43,6 +51,10 @@ const LAYOUT_LOADERS = {
     jest.requireActual<typeof import('@/app/(drawer)/(content)/(main)/(tabs)/skills/_layout')>(
       '@/app/(drawer)/(content)/(main)/(tabs)/skills/_layout',
     ).default,
+  tools: () =>
+    jest.requireActual<typeof import('@/app/(drawer)/(content)/(main)/(tabs)/tools/_layout')>(
+      '@/app/(drawer)/(content)/(main)/(tabs)/tools/_layout',
+    ).default,
 } satisfies Record<string, () => ComponentType>;
 /* oxlint-enable cherry-boundaries/no-restricted-paths */
 
@@ -54,11 +66,13 @@ function renderStackLayout(
     glass,
     isReadingWidthConstrained = false,
     os,
+    reducedMotion = false,
     shellMode = 'compact-dock',
   }: {
     glass: boolean;
     isReadingWidthConstrained?: boolean;
     os: 'ios' | 'android';
+    reducedMotion?: boolean;
     shellMode?: 'compact-dock' | 'vertical-rail' | 'wide-rail';
   },
 ): CapturedStack {
@@ -70,16 +84,25 @@ function renderStackLayout(
 
     jest.doMock('react-native', () => {
       const actual = jest.requireActual('react-native');
-      return Object.defineProperty(Object.create(actual), 'Platform', {
-        value: Object.defineProperties(Object.create(actual.Platform), {
-          OS: { get: () => os },
-          select: {
-            value: <T,>(spec: Partial<Record<'ios' | 'android' | 'default', T>>) =>
-              spec[os] ?? spec.default,
-          },
-        }),
+      return Object.defineProperties(Object.create(actual), {
+        Platform: {
+          value: Object.defineProperties(Object.create(actual.Platform), {
+            OS: { get: () => os },
+            isPad: { get: () => false },
+            select: {
+              value: <T,>(spec: Partial<Record<'ios' | 'android' | 'default', T>>) =>
+                spec[os] ?? spec.default,
+            },
+          }),
+        },
+        useWindowDimensions: {
+          value: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
+        },
       });
     });
+    jest.doMock('react-native-safe-area-context', () => ({
+      useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+    }));
     jest.doMock('uniwind', () => ({
       useUniwind: () => ({ theme: 'light' }),
     }));
@@ -107,6 +130,9 @@ function renderStackLayout(
     jest.doMock('../../../../../packages/ui/src/materials/glass-capability', () => ({
       supportsLiquidGlass: () => glass,
     }));
+    jest.doMock('../../../../../packages/ui/src/motion-preferences', () => ({
+      useLiveReducedMotion: () => reducedMotion,
+    }));
     jest.doMock('@test/cherry-ui/use-theme-color', () => ({
       useThemeColor: () => ['#ffffff', '#111111', '#f5f5f5'],
     }));
@@ -130,10 +156,15 @@ function renderStackLayout(
     jest.doMock('expo-router', () => ({
       Stack: MockStack,
     }));
+    jest.doMock('@/frontend/appShell/header', () => ({
+      RouteHeaderProvider: ({ children }: PropsWithChildren) => children,
+      mainHeaderScreenOptions: { headerBackVisible: false, headerShadowVisible: false },
+    }));
     jest.doMock('@/frontend/appShell/navigationShell', () => {
       const { withCrossTabStackOptions } =
         jest.requireActual<typeof import('../mainTabsRouter')>('../mainTabsRouter');
       return {
+        CHAT_ROOT_ROUTE_NAMES: ['index', 'remote', 'team'],
         NavRouteHeaderScope: ({ children }: PropsWithChildren) => children,
         mainModuleStackRouterOverride: { getStateForAction: jest.fn() },
         withCrossTabStackOptions,
@@ -170,16 +201,30 @@ function renderStackLayout(
 function resolveScreenOptions(
   stack: CapturedStack,
   screenName: string,
-  { crossTabEntry = false }: { crossTabEntry?: boolean } = {},
+  { crossTabEntry = false, routeIndex = 0 }: { crossTabEntry?: boolean; routeIndex?: number } = {},
 ) {
   const fn = stack.screenOptions as (ctx: {
-    navigation: { getState: () => { crossTabReturnEntries?: { key: string }[] } | undefined };
+    navigation: {
+      getState: () =>
+        | { crossTabReturnEntries?: { key: string }[]; index?: number; routes?: { key: string }[] }
+        | undefined;
+    };
     route: { key: string };
   }) => Record<string, unknown>;
   const routeKey = `${screenName}-key`;
+  const routes =
+    routeIndex > 0
+      ? [...Array.from({ length: routeIndex }, (_, i) => ({ key: `prev-${i}` })), { key: routeKey }]
+      : routeIndex === -1
+        ? [{ key: 'existing-root' }]
+        : [{ key: routeKey }];
   const base = fn({
     navigation: {
-      getState: () => (crossTabEntry ? { crossTabReturnEntries: [{ key: routeKey }] } : undefined),
+      getState: () => ({
+        ...(crossTabEntry ? { crossTabReturnEntries: [{ key: routeKey }] } : undefined),
+        index: routeIndex === -1 ? 0 : routeIndex,
+        routes,
+      }),
     },
     route: { key: routeKey },
   });
@@ -187,33 +232,49 @@ function resolveScreenOptions(
   return { ...base, ...screen?.options };
 }
 
-describe('titled main tab stack layouts', () => {
+describe('all 10 main tab stack layouts', () => {
   test.each([
-    { glass: true, os: 'ios' as const, transparentIndex: true, headerBg: undefined },
-    { glass: false, os: 'ios' as const, transparentIndex: false, headerBg: undefined },
+    {
+      glass: true,
+      os: 'ios' as const,
+      expectedAnimation: 'default',
+      transparentIndex: true,
+      headerBg: undefined,
+    },
+    {
+      glass: false,
+      os: 'ios' as const,
+      expectedAnimation: 'default',
+      transparentIndex: false,
+      headerBg: undefined,
+    },
     {
       glass: false,
       os: 'android' as const,
+      expectedAnimation: 'slide_from_right',
       transparentIndex: false,
       headerBg: { backgroundColor: '#ffffff' },
     },
   ])(
-    'merges transparent index and opaque child routes consistently on $os (glass=$glass)',
-    ({ glass, headerBg, os, transparentIndex }) => {
+    'merges unified transitions, transparent index, and opaque child routes on $os (glass=$glass)',
+    ({ expectedAnimation, glass, headerBg, os, transparentIndex }) => {
       for (const tab of [
         'agents',
-        'plugins',
-        'skills',
+        'devices',
         'drawings',
         'library',
-        'devices',
+        'miniApps',
         'more',
+        'plugins',
+        'skills',
+        'tools',
       ] as const) {
         const stack = renderStackLayout(tab, { glass, os });
         expect(typeof stack.screenOptions).toBe('function');
 
         const indexOptions = resolveScreenOptions(stack, 'index');
         expect(indexOptions).toMatchObject({
+          animation: expectedAnimation,
           contentStyle: { backgroundColor: '#ffffff' },
           headerBackVisible: false,
           headerShadowVisible: false,
@@ -221,26 +282,56 @@ describe('titled main tab stack layouts', () => {
           headerTransparent: transparentIndex,
         });
 
-        // Cross-tab entry disables the native stack swipe-back gesture on any route.
         const crossTabOptions = resolveScreenOptions(stack, 'index', { crossTabEntry: true });
         expect(crossTabOptions.gestureEnabled).toBe(false);
       }
 
-      // Multi-screen module stacks keep child routes opaque while root `index` stays transparent under Liquid Glass.
+      // Chat root uses peer (cross-fade) transitions across local / remote / team sources,
+      // while pushed chat screens above index 0 use drill transitions.
+      const chatStack = renderStackLayout('(chat)', { glass, os });
+      expect(resolveScreenOptions(chatStack, 'index')).toMatchObject({
+        animation: 'fade',
+        gestureEnabled: false,
+      });
+      expect(resolveScreenOptions(chatStack, 'remote')).toMatchObject({
+        animation: 'fade',
+        gestureEnabled: false,
+      });
+      expect(resolveScreenOptions(chatStack, 'team')).toMatchObject({
+        animation: 'fade',
+        gestureEnabled: false,
+      });
+      expect(resolveScreenOptions(chatStack, 'remote', { routeIndex: 1 }).animation).toBe(
+        expectedAnimation,
+      );
+      // Uncommitted route snapshots (findIndex === -1) safely fall back to root peer options.
+      expect(
+        resolveScreenOptions(chatStack, 'uncommitted-route', { routeIndex: -1 }),
+      ).toMatchObject({
+        animation: 'fade',
+        gestureEnabled: false,
+      });
+      const reducedChatStack = renderStackLayout('(chat)', { glass, os, reducedMotion: true });
+      expect(resolveScreenOptions(reducedChatStack, 'index')).toMatchObject({
+        animation: 'none',
+        gestureEnabled: false,
+      });
+
       for (const [tab, childRoute] of [
         ['agents', '[agentId]/edit'],
         ['agents', 'new'],
+        ['devices', '[connectionId]'],
+        ['plugins', '[pluginId]/index'],
         ['plugins', 'mcp/[serverId]'],
         ['plugins', 'ssh/[profileId]'],
-        ['skills', 'templates/[templateId]'],
         ['skills', 'browse'],
-        ['devices', 'scan'],
-        ['devices', 'pair'],
-        ['devices', '[connectionId]'],
+        ['skills', 'templates/[templateId]'],
+        ['tools', 'web-search'],
       ] as const) {
         const stack = renderStackLayout(tab, { glass, os });
         const childOptions = resolveScreenOptions(stack, childRoute);
         expect(childOptions).toMatchObject({
+          animation: expectedAnimation,
           contentStyle: { backgroundColor: '#ffffff' },
           headerStyle: headerBg,
           headerTransparent: false,
@@ -254,6 +345,15 @@ describe('titled main tab stack layouts', () => {
           headerShown: false,
         });
       }
+
+      const drawingsStack = renderStackLayout('drawings', { glass, os });
+      expect(resolveScreenOptions(drawingsStack, 'templates')).toMatchObject({
+        animation: 'none',
+        contentStyle: { backgroundColor: 'transparent' },
+        gestureEnabled: false,
+        headerShown: false,
+        presentation: 'transparentModal',
+      });
     },
   );
 
