@@ -767,7 +767,8 @@ describe('ModelPickerDrawer', () => {
       accessibilityLabel: 'modelPicker.multiSelect.label',
       accessibilityState: { selected: false },
       shape: 'pill',
-      size: 'default',
+      size: 'sm',
+      touchTarget: 'control',
       variant: 'secondary',
     });
     act(() => toggle().props.onPress());
@@ -781,7 +782,8 @@ describe('ModelPickerDrawer', () => {
       accessibilityLabel: 'modelPicker.multiSelect.title',
       accessibilityState: { selected: true },
       shape: 'pill',
-      size: 'default',
+      size: 'sm',
+      touchTarget: 'control',
       variant: 'default',
     });
     act(() => toggle().props.onPress());

@@ -298,7 +298,7 @@ describe('useModelPickerData', () => {
     expect(result?.isLoading).toBe(false);
   });
 
-  test('pins Cherry Cloud Auto model first with policy description and isCloudFree badge', () => {
+  test('pins Cherry Cloud Auto model first without policy description override and with isCloudFree badge', () => {
     const autoPolicy = parseCloudAutoModelPolicy({
       schema_version: 1,
       enabled: true,
@@ -383,8 +383,8 @@ describe('useModelPickerData', () => {
     ]);
     expect(cloudGroup?.items[0]).toMatchObject({
       isCloudFree: true,
-      model: { description: 'Smart model selection' },
     });
+    expect(cloudGroup?.items[0]?.model.description).toBeUndefined();
   });
 });
 

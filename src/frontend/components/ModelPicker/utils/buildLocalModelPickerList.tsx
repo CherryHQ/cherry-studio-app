@@ -6,7 +6,7 @@ import {
   CloudModelTag,
   getCloudModelLockLabelKey,
 } from '@/frontend/components/CloudModelLock';
-import { CLOUD_AUTO_MODEL_ID, CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
+import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 
 import { getModelPickerBadges } from './modelPickerBadges';
 import type { LocalModelPickerGroup } from './modelPickerCloudOffers';
@@ -38,12 +38,6 @@ export function buildLocalModelPickerList(
       content: group.provider.id === CLOUD_PROVIDER_ID ? cloudHeader : undefined,
       items: items.map((item) => {
         byKey.set(item.key, item);
-        const autoDescription =
-          item.model.providerId === CLOUD_PROVIDER_ID &&
-          item.model.modelId === CLOUD_AUTO_MODEL_ID &&
-          item.model.description
-            ? item.model.description
-            : undefined;
         const display = {
           key: item.key,
           name: item.model.name,
@@ -53,7 +47,6 @@ export function buildLocalModelPickerList(
             : item.isCloudFree
               ? (['free'] as const)
               : undefined,
-          ...(autoDescription ? { description: autoDescription } : {}),
         };
         if ('offer' in item) {
           const { offer } = item;
