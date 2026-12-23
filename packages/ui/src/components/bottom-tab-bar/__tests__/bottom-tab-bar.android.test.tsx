@@ -13,8 +13,8 @@ const mockRuntimeMake = jest.fn(() => ({ tag: 'android-loupe-effect' }));
 let mockReducedMotion = false;
 const mockAnimatedStyles = new WeakMap<object, () => Record<string, unknown>>();
 let mockPanHandlers: {
-  onTouchesDown?: (event: { changedTouches: { x: number; y: number }[] }) => void;
-  onTouchesUp?: (event: { changedTouches: { x: number; y: number }[] }) => void;
+  onTouchesDown?: (event: { changedTouches: { id?: number; x: number; y: number }[] }) => void;
+  onTouchesUp?: (event: { changedTouches: { id?: number; x: number; y: number }[] }) => void;
 } = {};
 
 jest.mock('../../../motion-preferences', () => ({
@@ -347,7 +347,7 @@ describe('BottomTabBar.android', () => {
     expect(renderer!.root.findAllByType('Canvas' as never)).toHaveLength(0);
   });
 
-  it('ignores an overlapping second onTouchesDown while a touch is already active', async () => {
+  it('tracks the initiating pointer id so lifting a second finger cannot commit or cancel the active touch', async () => {
     const onValueChange = jest.fn();
     await act(async () => {
       renderer = create(
@@ -366,11 +366,21 @@ describe('BottomTabBar.android', () => {
       });
     });
 
+    // Finger A (id: 1) holds agents, Finger B (id: 2) presses more and lifts first -> must NOT commit.
     act(() => {
-      // Touch slot 1 (agents: x=177), then overlapping second touch on slot 2 (more: x=310).
-      mockPanHandlers.onTouchesDown?.({ changedTouches: [{ x: 177, y: 24 }] });
-      mockPanHandlers.onTouchesDown?.({ changedTouches: [{ x: 310, y: 24 }] });
-      mockPanHandlers.onTouchesUp?.({ changedTouches: [{ x: 177, y: 24 }] });
+      mockPanHandlers.onTouchesDown?.({ changedTouches: [{ id: 1, x: 177, y: 24 }] });
+      mockPanHandlers.onTouchesDown?.({ changedTouches: [{ id: 2, x: 310, y: 24 }] });
+      mockPanHandlers.onTouchesUp?.({ changedTouches: [{ id: 2, x: 310, y: 24 }] });
+    });
+
+    await act(async () => {
+      await new Promise((resolve) => globalThis.setTimeout(resolve, 60));
+    });
+    expect(onValueChange).not.toHaveBeenCalled();
+
+    // Finger A lifts inside strip -> commits agents once.
+    act(() => {
+      mockPanHandlers.onTouchesUp?.({ changedTouches: [{ id: 1, x: 177, y: 24 }] });
     });
 
     await act(async () => {
@@ -379,5 +389,19 @@ describe('BottomTabBar.android', () => {
 
     expect(onValueChange).toHaveBeenCalledTimes(1);
     expect(onValueChange).toHaveBeenCalledWith('agents');
+
+    // Finger B lifting first followed by Finger A lifting outside strip cancels cleanly.
+    onValueChange.mockClear();
+    act(() => {
+      mockPanHandlers.onTouchesDown?.({ changedTouches: [{ id: 10, x: 310, y: 24 }] });
+      mockPanHandlers.onTouchesDown?.({ changedTouches: [{ id: 11, x: 177, y: 24 }] });
+      mockPanHandlers.onTouchesUp?.({ changedTouches: [{ id: 11, x: 177, y: 24 }] });
+      mockPanHandlers.onTouchesUp?.({ changedTouches: [{ id: 10, x: 310, y: -40 }] });
+    });
+
+    await act(async () => {
+      await new Promise((resolve) => globalThis.setTimeout(resolve, 60));
+    });
+    expect(onValueChange).not.toHaveBeenCalled();
   });
 });

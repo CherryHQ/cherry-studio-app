@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { Pressable, Text, View, type PressableProps } from 'react-native';
+import type { ReactNode, Ref } from 'react';
+import { Pressable, Text, View, type PressableProps, type ViewInstance } from 'react-native';
 
 import { cn } from '../../utils';
 
@@ -16,6 +16,7 @@ export type FileBrowserRowProps = Pick<
   | 'accessibilityActions'
   | 'accessibilityRole'
   | 'accessibilityState'
+  | 'collapsable'
   | 'delayLongPress'
   | 'disabled'
   | 'onLongPress'
@@ -25,6 +26,7 @@ export type FileBrowserRowProps = Pick<
 > &
   FileBrowserRowBodyProps & {
     active?: boolean;
+    ref?: Ref<ViewInstance>;
   };
 
 /** Non-pressable file/folder row layout for callers whose outer surface owns touch handling. */

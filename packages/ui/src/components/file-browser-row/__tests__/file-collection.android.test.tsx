@@ -1,7 +1,17 @@
 import type { ReactNode } from 'react';
-import { Platform, Text, View } from 'react-native';
+import {
+  type AccessibilityActionEvent,
+  Platform,
+  Text,
+  View,
+  type ViewInstance,
+} from 'react-native';
+import type { LongPressGestureConfig, LongPressGestureEvent } from 'react-native-gesture-handler';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import type { MenuItem } from '../../menu/menu.types';
+import type { NativeCherryMenuRef } from '../../menu/use-native-menu';
+import { ScrollInteractionBoundary } from '../../scroll-interaction/scroll-interaction-boundary';
 import { FileCollection } from '../file-collection';
 
 const mockContextMenu = jest.fn(({ children }: { children?: ReactNode }) => children);
@@ -9,15 +19,77 @@ const mockActionMenu = jest.fn(({ children }: { children?: ReactNode }) => child
 const mockMenuContent = jest.fn((props: Record<string, unknown>) => (
   <View {...props} testID="hosted-menu-content" />
 ));
+const mockFocusMenuTarget = jest.fn();
+const mockFailGesture = jest.fn();
+const mockGetLongPressMaxDistance = jest.fn(() => 16);
+const mockGetLongPressMinDuration = jest.fn(() => 625);
+const mockNativeMenuRef = {
+  getLongPressMaxDistance: mockGetLongPressMaxDistance,
+  getLongPressMinDuration: mockGetLongPressMinDuration,
+} as unknown as NativeCherryMenuRef;
 
-jest.mock('../../menu', () => ({
-  ActionMenu: (props: { children?: ReactNode }) => mockActionMenu(props),
-  ContextMenu: (props: { children?: ReactNode }) => mockContextMenu(props),
-}));
+let mockLongPressGestures: { config: LongPressGestureConfig; handlerTag: number }[] = [];
+let mockNextHandlerTag = 1;
+let mockNativeMenuMountCount = 0;
+
+jest.mock('../../menu', () => {
+  const actual = jest.requireActual('../../menu/context-menu/long-press-config-probe');
+  return {
+    ActionMenu: (props: { children?: ReactNode }) => mockActionMenu(props),
+    AndroidLongPressConfigProbe: actual.AndroidLongPressConfigProbe,
+    ContextMenu: (props: { children?: ReactNode }) => mockContextMenu(props),
+  };
+});
 
 jest.mock('../../menu/menu-content', () => ({
   MenuContent: (props: Record<string, unknown>) => mockMenuContent(props),
 }));
+
+jest.mock('../../menu/menu-focus', () => ({
+  focusMenuTarget: (target: ViewInstance | null) => mockFocusMenuTarget(target),
+}));
+
+jest.mock('react-native-gesture-handler', () => ({
+  useLongPressGesture: (config: LongPressGestureConfig) => {
+    const React = jest.requireActual('react');
+    const [handlerTag] = React.useState(() => mockNextHandlerTag++);
+    const gesture = { config, handlerTag };
+    mockLongPressGestures.push(gesture);
+    return gesture;
+  },
+  GestureDetector: ({ children }: { children?: ReactNode }) => children,
+  GestureStateManager: { fail: (handlerTag: number) => mockFailGesture(handlerTag) },
+}));
+
+jest.mock('react-native-nitro-modules', () => {
+  const React = jest.requireActual('react');
+  const { View: NativeView } = jest.requireActual('react-native');
+
+  return {
+    callback: (value: unknown) => value,
+    getHostComponent:
+      () =>
+      ({
+        children,
+        hybridRef,
+        ...props
+      }: {
+        children?: ReactNode;
+        hybridRef?: (view: NativeCherryMenuRef) => void;
+      }) => {
+        React.useEffect(() => {
+          mockNativeMenuMountCount += 1;
+          hybridRef?.(mockNativeMenuRef);
+        }, [hybridRef]);
+
+        return React.createElement(
+          NativeView,
+          { ...props, mockComponent: 'native-menu-probe' },
+          children,
+        );
+      },
+  };
+});
 
 jest.mock('@legendapp/list/react-native', () => {
   const React = jest.requireActual('react');
@@ -44,6 +116,19 @@ jest.mock('@legendapp/list/react-native', () => {
   };
 });
 
+function longPressEvent(absoluteX = 120, absoluteY = 260): LongPressGestureEvent {
+  return {
+    absoluteX,
+    absoluteY,
+    duration: 625,
+    handlerTag: 1,
+    numberOfPointers: 1,
+    pointerType: 0,
+    x: 12,
+    y: 24,
+  };
+}
+
 describe('FileCollection.MenuHost on Android', () => {
   let renderer: ReactTestRenderer | undefined;
   const originalOS = Platform.OS;
@@ -59,7 +144,13 @@ describe('FileCollection.MenuHost on Android', () => {
     mockContextMenu.mockClear();
     mockActionMenu.mockClear();
     mockMenuContent.mockClear();
+    mockFocusMenuTarget.mockClear();
+    mockFailGesture.mockClear();
     mockMeasureInWindow.mockClear();
+    mockGetLongPressMaxDistance.mockClear();
+    mockGetLongPressMinDuration.mockClear();
+    mockLongPressGestures = [];
+    mockNativeMenuMountCount = 0;
   });
 
   afterEach(() => {
@@ -69,79 +160,129 @@ describe('FileCollection.MenuHost on Android', () => {
     viewPrototype.measureInWindow = originalMeasureInWindow;
   });
 
-  it('skips per-row menu wrappers, resolves items lazily, and closes on scroll or dismissKey change', () => {
-    const getItemsA = jest.fn(() => [{ id: 'rename', label: 'Rename', onPress: jest.fn() }]);
-    const getItemsB = jest.fn(() => [{ id: 'delete', label: 'Delete', onPress: jest.fn() }]);
+  function findMenuContent() {
+    return renderer!.root.find(
+      (node) => node.type === View && node.props.testID === 'hosted-menu-content',
+    );
+  }
+
+  function findRowGesture(index: number) {
+    const start = mockLongPressGestures.length - 2;
+    return mockLongPressGestures[start + index];
+  }
+
+  it('mounts one native probe, forwards afterClose callbacks, resolves live items, and preserves TalkBack actions', () => {
+    const onRenameA = jest.fn();
+    const onDeleteB = jest.fn();
+    const a11yActions = [{ label: 'Rename', name: 'rename' }];
+
+    let itemsByKey: Record<string, MenuItem[]> = {
+      'file:a': [{ disabled: true, id: 'rename', label: 'Rename', onPress: onRenameA }],
+      'file:b': [{ id: 'delete', label: 'Delete', onPress: onDeleteB }],
+    };
+    const resolveItems = jest.fn((targetKey: string) => itemsByKey[targetKey] ?? []);
     const rows = [
-      { getMenuItems: getItemsA, id: 'a', name: 'Alpha.pdf' },
-      { getMenuItems: getItemsB, id: 'b', name: 'Beta.pdf' },
+      { id: 'a', name: 'Alpha.pdf' },
+      { id: 'b', name: 'Beta.pdf' },
     ];
 
-    const renderTree = (dismissKey: string) => (
-      <FileCollection.MenuHost dismissKey={dismissKey}>
-        <FileCollection.List
-          bottomInset={0}
-          data={rows}
-          keyExtractor={(item) => item.id}
-          renderItem={({ item }) => (
-            <FileCollection.Entry
-              getMenuItems={item.getMenuItems}
-              hasMenu
-              manageLabel={`Manage ${item.name}`}
-              manageTestID={`manage-${item.id}`}
-              name={item.name}
-              preview={<Text>icon</Text>}
-              testID={`row-${item.id}`}
-            />
-          )}
-          testID="collection-list"
-        />
-      </FileCollection.MenuHost>
+    const renderTree = (dismissKey: string, resolver: typeof resolveItems = resolveItems) => (
+      <ScrollInteractionBoundary>
+        {(scrollHandlers) => (
+          <View {...scrollHandlers} testID="scroll-owner">
+            <FileCollection.MenuHost dismissKey={dismissKey} resolveItems={resolver}>
+              <FileCollection.List
+                bottomInset={0}
+                data={rows}
+                keyExtractor={(item) => item.id}
+                renderItem={({ item }) => (
+                  <FileCollection.Entry
+                    hasMenu
+                    manageLabel={`Manage ${item.name}`}
+                    manageTestID={`manage-${item.id}`}
+                    menuAccessibilityActions={a11yActions}
+                    menuTargetKey={`file:${item.id}`}
+                    name={item.name}
+                    preview={<Text>icon</Text>}
+                    testID={`row-${item.id}`}
+                  />
+                )}
+                testID="collection-list"
+              />
+            </FileCollection.MenuHost>
+          </View>
+        )}
+      </ScrollInteractionBoundary>
     );
 
     act(() => {
       renderer = create(renderTree('scope-1'));
     });
 
+    // Single hidden native probe supplies Android ViewConfiguration to all rows without ContextMenu/ActionMenu wrappers.
     expect(mockContextMenu).not.toHaveBeenCalled();
     expect(mockActionMenu).not.toHaveBeenCalled();
-    expect(getItemsA).not.toHaveBeenCalled();
-    expect(getItemsB).not.toHaveBeenCalled();
-    expect(renderer!.root.findAllByProps({ testID: 'hosted-menu-content' })).toHaveLength(0);
+    expect(mockNativeMenuMountCount).toBe(1);
+    expect(resolveItems).not.toHaveBeenCalled();
+    expect(findRowGesture(0).config.minDuration).toBe(625);
+    expect(findRowGesture(0).config.maxDistance).toBe(16);
+    expect(findRowGesture(0).config.enabled).toBe(true);
 
-    // Long press resolves row A's items lazily and opens a single hosted menu.
-    const rowA = renderer!.root.find(
-      (node) => node.props.testID === 'row-a' && typeof node.props.onLongPress === 'function',
-    );
+    // Long press opens row A using live resolver.
     act(() => {
-      rowA.props.onLongPress({ nativeEvent: { pageX: 120, pageY: 260 } });
+      findRowGesture(0).config.onActivate?.(longPressEvent(120, 260));
     });
-    expect(getItemsA).toHaveBeenCalled();
-    expect(getItemsB).not.toHaveBeenCalled();
-    const menus = renderer!.root.findAll(
-      (node) => node.type === View && node.props.testID === 'hosted-menu-content',
-    );
-    expect(menus).toHaveLength(1);
-    expect(menus[0].props.isOpen).toBe(true);
-    expect(menus[0].props.anchor).toEqual({ height: 0, pageX: 120, pageY: 260, width: 0 });
+    expect(findMenuContent().props.isOpen).toBe(true);
+    expect(findMenuContent().props.anchor).toEqual({ height: 0, pageX: 120, pageY: 260, width: 0 });
+    expect(findMenuContent().props.items[0].disabled).toBe(true);
 
-    // Scrolling closes the hosted menu. Capture its trailing onClosed callback.
-    const staleOnClosed = renderer!.root.find(
-      (node) => node.type === View && node.props.testID === 'hosted-menu-content',
-    ).props.onClosed as () => void;
+    // Live state change (e.g. deletion finishes) updates open menu items without reopening.
+    itemsByKey = {
+      'file:a': [{ disabled: false, id: 'rename', label: 'Rename', onPress: onRenameA }],
+      'file:b': [{ id: 'delete', label: 'Delete', onPress: onDeleteB }],
+    };
+    const nextResolveItems = jest.fn((targetKey: string) => itemsByKey[targetKey] ?? []);
+    act(() => {
+      renderer!.update(renderTree('scope-1', nextResolveItems));
+    });
+    expect(findMenuContent().props.items[0].disabled).toBe(false);
+
+    // Blocker #1: selecting a menu item passes afterClose callback through to useMenuState and executes after onClosed.
+    const menu = findMenuContent();
+    act(() => {
+      menu.props.onClose(menu.props.items[0].onPress);
+    });
+    expect(onRenameA).not.toHaveBeenCalled();
+    act(() => {
+      menu.props.onClosed();
+    });
+    expect(onRenameA).toHaveBeenCalledTimes(1);
+
+    // Blocker #4: TalkBack custom accessibility action dispatches the latest enabled menu action.
+    const rowA = renderer!.root.find(
+      (node) => node.props.testID === 'row-a' && Array.isArray(node.props.accessibilityActions),
+    );
+    expect(rowA.props.accessibilityActions).toEqual(a11yActions);
+    act(() => {
+      rowA.props.onAccessibilityAction({
+        nativeEvent: { actionName: 'rename' },
+      } as AccessibilityActionEvent);
+    });
+    expect(onRenameA).toHaveBeenCalledTimes(2);
+
+    // Reopen row A, capture stale onClosed, scroll to close, reopen row B via manage button,
+    // fire stale onClosed from row A, and verify row B stays open.
+    act(() => {
+      findRowGesture(0).config.onActivate?.(longPressEvent(100, 200));
+    });
+    const staleOnClosed = findMenuContent().props.onClosed as () => void;
     act(() => {
       renderer!.root
         .find((node) => node.type === View && node.props.testID === 'collection-list')
         .props.onScrollBeginDrag({});
     });
-    expect(
-      renderer!.root.find(
-        (node) => node.type === View && node.props.testID === 'hosted-menu-content',
-      ).props.isOpen,
-    ).toBe(false);
+    expect(findMenuContent().props.isOpen).toBe(false);
 
-    // Reopen via manage button (measureInWindow), fire stale onClosed from row A,
-    // verify row B stays open, and dismiss via dismissKey change.
     const manageB = renderer!.root.find(
       (node) => node.props.testID === 'manage-b' && typeof node.props.onPress === 'function',
     );
@@ -152,30 +293,24 @@ describe('FileCollection.MenuHost on Android', () => {
       staleOnClosed();
     });
     expect(mockMeasureInWindow).toHaveBeenCalledTimes(1);
-    expect(getItemsB).toHaveBeenCalled();
-    expect(
-      renderer!.root.find(
-        (node) => node.type === View && node.props.testID === 'hosted-menu-content',
-      ).props.anchor,
-    ).toEqual({
+    expect(findMenuContent().props.isOpen).toBe(true);
+    expect(findMenuContent().props.anchor).toEqual({
       height: 32,
       pageX: 300,
       pageY: 400,
       width: 32,
     });
-    expect(
-      renderer!.root.find(
-        (node) => node.type === View && node.props.testID === 'hosted-menu-content',
-      ).props.isOpen,
-    ).toBe(true);
 
+    // Deleting the open target closes and unmounts the menu cleanly.
+    itemsByKey = {};
     act(() => {
-      renderer!.update(renderTree('scope-2'));
+      renderer!.update(
+        renderTree(
+          'scope-1',
+          jest.fn((key: string) => itemsByKey[key] ?? []),
+        ),
+      );
     });
-    expect(
-      renderer!.root.find(
-        (node) => node.type === View && node.props.testID === 'hosted-menu-content',
-      ).props.isOpen,
-    ).toBe(false);
+    expect(renderer!.root.findAllByProps({ testID: 'hosted-menu-content' })).toHaveLength(0);
   });
 });

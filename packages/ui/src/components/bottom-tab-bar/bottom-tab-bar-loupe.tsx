@@ -111,6 +111,19 @@ function computeSlotPillX(
   return visualIndex * slotWidth + (slotWidth - pillWidth) / 2;
 }
 
+function findTouchById<T extends { id?: number }>(
+  touches: readonly T[] | undefined,
+  targetId: number,
+): T | undefined {
+  'worklet';
+  if (!touches) return undefined;
+  for (let i = 0; i < touches.length; i += 1) {
+    const touch = touches[i];
+    if ((touch.id ?? 0) === targetId) return touch;
+  }
+  return undefined;
+}
+
 type BottomTabBarSlotProps<TValue extends string> = {
   interactive: boolean;
   isActive: boolean;
@@ -369,6 +382,7 @@ export function BottomTabBarLoupe<TValue extends string>({
   const touchOffsetY = useSharedValue(0);
   const touchGlow = useSharedValue(0);
   const touchActive = useSharedValue(false);
+  const activeTouchId = useSharedValue(-1);
   const velocityStretch = useSharedValue(0);
   const velocityX = useSharedValue(0);
   const scrubActive = useSharedValue(false);
@@ -512,6 +526,7 @@ export function BottomTabBarLoupe<TValue extends string>({
 
   useLayoutEffect(() => {
     if (!reducedMotion) return;
+    activeTouchId.set(-1);
     touchActive.set(false);
     touchOriginSlot.set(-1);
     gelX.set(0);
@@ -528,6 +543,7 @@ export function BottomTabBarLoupe<TValue extends string>({
     navCoordinator.clearCommitDedup();
     navCoordinator.endScrub(false);
   }, [
+    activeTouchId,
     gelX,
     gelY,
     navCoordinator,
@@ -547,16 +563,18 @@ export function BottomTabBarLoupe<TValue extends string>({
 
   useLayoutEffect(() => {
     if (suppressIndicator || !interactive) {
+      activeTouchId.set(-1);
       touchActive.set(false);
       touchOriginSlot.set(-1);
       navCoordinator.clearCommitDedup();
     }
-  }, [interactive, navCoordinator, suppressIndicator, touchActive, touchOriginSlot]);
+  }, [activeTouchId, interactive, navCoordinator, suppressIndicator, touchActive, touchOriginSlot]);
 
   useLayoutEffect(() => {
     if (!showLoupeCanvas) {
       lensProgress.set(0);
       pressLens.set(0);
+      activeTouchId.set(-1);
       touchActive.set(false);
       touchGlow.set(0);
       touchOffsetX.set(0);
@@ -565,6 +583,7 @@ export function BottomTabBarLoupe<TValue extends string>({
       velocityX.set(0);
     }
   }, [
+    activeTouchId,
     lensProgress,
     pressLens,
     showLoupeCanvas,
@@ -739,6 +758,7 @@ export function BottomTabBarLoupe<TValue extends string>({
 
   const finishScrub = useCallback(
     (commit: boolean, logicalIndex: number) => {
+      activeTouchId.set(-1);
       touchActive.set(false);
       touchOriginSlot.set(-1);
       navCoordinator.clearCommitDedup();
@@ -778,6 +798,7 @@ export function BottomTabBarLoupe<TValue extends string>({
       }
     },
     [
+      activeTouchId,
       commitTabChange,
       gelX,
       gelY,
@@ -813,7 +834,9 @@ export function BottomTabBarLoupe<TValue extends string>({
         .failOffsetY([-28, 28])
         .onTouchesDown((event) => {
           'worklet';
-          if (scrubActive.get() || touchActive.get() || !event.changedTouches?.length) return;
+          if (scrubActive.get() || activeTouchId.get() !== -1 || !event.changedTouches?.length) {
+            return;
+          }
           const touch = event.changedTouches[0];
           const pillCenterY = BOTTOM_TAB_BAR_ROW_HEIGHT / 2;
           if (
@@ -834,6 +857,7 @@ export function BottomTabBarLoupe<TValue extends string>({
           const targetCenterX = targetX + pillWidth / 2;
           const currentX = pillX.get();
           const movingSlot = Math.abs(targetX - currentX) > 1;
+          activeTouchId.set(touch.id ?? 0);
           touchActive.set(true);
           touchOriginSlot.set(logicalIndex);
           if (movingSlot) {
@@ -867,8 +891,9 @@ export function BottomTabBarLoupe<TValue extends string>({
         })
         .onTouchesMove((event) => {
           'worklet';
-          if (!touchActive.get() || scrubActive.get() || !event.changedTouches?.length) return;
-          const touch = event.changedTouches[0];
+          if (!touchActive.get() || scrubActive.get()) return;
+          const touch = findTouchById(event.changedTouches, activeTouchId.get());
+          if (!touch) return;
           const originSlot = touchOriginSlot.get();
           const sw = rowWidth / slotCount;
           const visualSlot = isRTL ? slotCount - 1 - originSlot : originSlot;
@@ -885,11 +910,16 @@ export function BottomTabBarLoupe<TValue extends string>({
         .onTouchesUp((event) => {
           'worklet';
           if (!touchActive.get()) return;
+          const hasTouches = Boolean(event?.changedTouches?.length);
+          const touch = hasTouches
+            ? findTouchById(event.changedTouches, activeTouchId.get())
+            : undefined;
+          if (hasTouches && !touch) return;
           const originSlot = touchOriginSlot.get();
+          activeTouchId.set(-1);
           touchActive.set(false);
           touchOriginSlot.set(-1);
           if (scrubActive.get()) return;
-          const touch = event.changedTouches?.[0];
           const insideStrip =
             !touch ||
             (touch.x >= 0 &&
@@ -913,9 +943,15 @@ export function BottomTabBarLoupe<TValue extends string>({
             scheduleOnRN(commitTouchTap, originSlot);
           }
         })
-        .onTouchesCancelled(() => {
+        .onTouchesCancelled((event) => {
           'worklet';
           if (!touchActive.get()) return;
+          const hasTouches = Boolean(event?.changedTouches?.length);
+          const touch = hasTouches
+            ? findTouchById(event.changedTouches, activeTouchId.get())
+            : undefined;
+          if (hasTouches && !touch) return;
+          activeTouchId.set(-1);
           touchActive.set(false);
           touchOriginSlot.set(-1);
           if (scrubActive.get()) return;
@@ -929,6 +965,7 @@ export function BottomTabBarLoupe<TValue extends string>({
         })
         .onStart((event) => {
           'worklet';
+          activeTouchId.set(-1);
           touchActive.set(false);
           touchOriginSlot.set(-1);
           gelX.set(withSpring(1, GEL_WAVE_X_SPRING));
@@ -992,6 +1029,7 @@ export function BottomTabBarLoupe<TValue extends string>({
           scheduleOnRN(finishScrub, false, -1);
         }),
     [
+      activeTouchId,
       commitTouchTap,
       finishScrub,
       gelX,

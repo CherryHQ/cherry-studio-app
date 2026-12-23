@@ -1,13 +1,20 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
-import { type ReactNode, use, useCallback, useRef } from 'react';
+import { type ReactNode, use, useCallback, useMemo, useRef } from 'react';
 import {
-  type GestureResponderEvent,
+  type AccessibilityActionEvent,
+  type AccessibilityActionInfo,
   Platform,
   ScrollView,
   Text,
   View,
   type ViewInstance,
 } from 'react-native';
+import {
+  GestureDetector,
+  GestureStateManager,
+  type LongPressGestureEvent,
+  useLongPressGesture,
+} from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ContentStack, Inline } from '../../layout/content-stack';
@@ -17,8 +24,13 @@ import { Button } from '../button';
 import { Chip } from '../chip';
 import { FilePlaceholder } from '../file-preview/components/file-placeholder';
 import { ActionMenu, ContextMenu, type MenuItem } from '../menu';
+import { useScrollInteraction } from '../scroll-interaction/scroll-interaction-context';
 import { FileBrowserRow, type FileBrowserRowProps } from './file-browser-row';
-import { FileCollectionMenuContext, FileCollectionMenuHost } from './file-collection-menu-context';
+import {
+  FileCollectionMenuContext,
+  type FileCollectionMenuContextValue,
+  FileCollectionMenuHost,
+} from './file-collection-menu-context';
 import { CollectionList } from './file-lists';
 
 const EMPTY_MENU_ITEMS: readonly MenuItem[] = [];
@@ -93,11 +105,124 @@ export type FileCollectionEntryProps = FileBrowserRowProps & {
   menuItems?: readonly MenuItem[];
   getMenuItems?: () => readonly MenuItem[];
   hasMenu?: boolean;
+  menuTargetKey?: string;
+  menuAccessibilityActions?: readonly AccessibilityActionInfo[];
   manageLabel: string;
   manageTestID?: string;
   /** Only files opened alongside the collection own a persistent highlight. */
   active?: boolean;
 };
+
+function HostedAndroidEntry({
+  accessibilityActions,
+  active,
+  canOpenMenu,
+  manageLabel,
+  manageTestID,
+  menuAccessibilityActions,
+  menuHost,
+  menuTargetKey,
+  onAccessibilityAction,
+  ...props
+}: Omit<FileCollectionEntryProps, 'getMenuItems' | 'hasMenu' | 'menuItems' | 'menuTargetKey'> & {
+  canOpenMenu: boolean;
+  menuHost: FileCollectionMenuContextValue;
+  menuTargetKey: string;
+}) {
+  const rowRef = useRef<ViewInstance | null>(null);
+  const manageRef = useRef<ViewInstance | null>(null);
+  const scrollInteraction = useScrollInteraction();
+
+  const handleLongPress = useCallback(
+    ({ absoluteX, absoluteY }: LongPressGestureEvent) => {
+      if (!scrollInteraction?.isRecognitionBlocked()) {
+        menuHost.open(
+          menuTargetKey,
+          { height: 0, pageX: absoluteX, pageY: absoluteY, width: 0 },
+          rowRef.current,
+        );
+      }
+    },
+    [menuHost, menuTargetKey, scrollInteraction],
+  );
+
+  const longPress = useLongPressGesture({
+    disableReanimated: true,
+    enabled: canOpenMenu && menuHost.longPressConfig !== null,
+    maxDistance: menuHost.longPressConfig?.maxDistance,
+    minDuration: menuHost.longPressConfig?.minDuration,
+    onTouchesDown: ({ handlerTag }) => {
+      if (scrollInteraction?.isActive()) GestureStateManager.fail(handlerTag);
+    },
+    onActivate: handleLongPress,
+  });
+
+  const handleManagePress = useCallback(() => {
+    manageRef.current?.measureInWindow((pageX, pageY, width, height) => {
+      menuHost.open(menuTargetKey, { height, pageX, pageY, width }, manageRef.current);
+    });
+  }, [menuHost, menuTargetKey]);
+
+  const mergedAccessibilityActions = useMemo(() => {
+    if (!canOpenMenu || !menuAccessibilityActions?.length) {
+      return accessibilityActions;
+    }
+    const menuActionNames = new Set(menuAccessibilityActions.map((action) => action.name));
+    return [
+      ...(accessibilityActions?.filter((action) => !menuActionNames.has(action.name)) ?? []),
+      ...menuAccessibilityActions,
+    ];
+  }, [accessibilityActions, canOpenMenu, menuAccessibilityActions]);
+
+  const handleAccessibilityAction = useCallback(
+    (event: AccessibilityActionEvent) => {
+      const actionName = event.nativeEvent.actionName;
+      if (canOpenMenu) {
+        const matched = menuHost
+          .resolveItems(menuTargetKey)
+          .find((item) => !item.disabled && item.id === actionName);
+        if (matched) {
+          matched.onPress();
+          return;
+        }
+        if (menuAccessibilityActions?.some((action) => action.name === actionName)) {
+          return;
+        }
+      }
+      onAccessibilityAction?.(event);
+    },
+    [canOpenMenu, menuAccessibilityActions, menuHost, menuTargetKey, onAccessibilityAction],
+  );
+
+  return (
+    <Inline gap="compact">
+      <ContentStack size="remaining">
+        <GestureDetector gesture={longPress}>
+          <FileBrowserRow
+            {...props}
+            accessibilityActions={mergedAccessibilityActions}
+            active={active}
+            collapsable={false}
+            onAccessibilityAction={handleAccessibilityAction}
+            ref={rowRef}
+          />
+        </GestureDetector>
+      </ContentStack>
+      {canOpenMenu ? (
+        <Button
+          accessibilityLabel={manageLabel}
+          hitSlop={6}
+          icon={<EllipsisIcon />}
+          onPress={handleManagePress}
+          ref={manageRef}
+          size="sm"
+          testID={manageTestID}
+          variant="ghost"
+        />
+      ) : null}
+    </Inline>
+  );
+}
 
 function Entry({
   active,
@@ -105,56 +230,26 @@ function Entry({
   hasMenu,
   manageLabel,
   manageTestID,
+  menuAccessibilityActions,
   menuItems,
+  menuTargetKey,
   ...props
 }: FileCollectionEntryProps) {
   const menuHost = use(FileCollectionMenuContext);
-  const manageRef = useRef<ViewInstance | null>(null);
-  const useHostedMenu = Platform.OS === 'android' && menuHost !== null;
   const canOpenMenu = hasMenu ?? (menuItems ? menuItems.length > 0 : false);
-  const resolveMenuItems = useCallback(
-    () => menuItems ?? getMenuItems?.() ?? EMPTY_MENU_ITEMS,
-    [getMenuItems, menuItems],
-  );
-  const handleLongPress = useCallback(
-    (event: GestureResponderEvent) => {
-      if (!menuHost) return;
-      const { pageX, pageY } = event.nativeEvent;
-      menuHost.open(resolveMenuItems, { height: 0, pageX, pageY, width: 0 });
-    },
-    [menuHost, resolveMenuItems],
-  );
-  const handleManagePress = useCallback(() => {
-    if (!menuHost) return;
-    manageRef.current?.measureInWindow((pageX, pageY, width, height) => {
-      menuHost.open(resolveMenuItems, { height, pageX, pageY, width }, manageRef.current);
-    });
-  }, [menuHost, resolveMenuItems]);
 
-  if (useHostedMenu) {
+  if (Platform.OS === 'android' && menuHost !== null && menuTargetKey !== undefined) {
     return (
-      <Inline gap="compact">
-        <ContentStack size="remaining">
-          <FileBrowserRow
-            {...props}
-            active={active}
-            delayLongPress={400}
-            onLongPress={canOpenMenu ? handleLongPress : undefined}
-          />
-        </ContentStack>
-        {canOpenMenu ? (
-          <Button
-            accessibilityLabel={manageLabel}
-            hitSlop={6}
-            icon={<EllipsisIcon />}
-            onPress={handleManagePress}
-            ref={manageRef}
-            size="sm"
-            testID={manageTestID}
-            variant="ghost"
-          />
-        ) : null}
-      </Inline>
+      <HostedAndroidEntry
+        {...props}
+        active={active}
+        canOpenMenu={canOpenMenu}
+        manageLabel={manageLabel}
+        manageTestID={manageTestID}
+        menuAccessibilityActions={menuAccessibilityActions}
+        menuHost={menuHost}
+        menuTargetKey={menuTargetKey}
+      />
     );
   }
 

@@ -1,6 +1,7 @@
 import { type MenuItem, SelectionIndicator, FileCollection } from '@cherrystudio/ui/components';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import { type AccessibilityActionInfo } from 'react-native';
 
 import { FileEntryIcon } from '@/frontend/components/FileEntryPreview';
 import type { ResolvedFile } from '@/shared/contracts/file';
@@ -18,6 +19,7 @@ export const FileLibraryRow = memo(function FileLibraryRow({
   item,
   modifiedDate,
   location,
+  menuAccessibilityActions,
   onOpen,
   onToggle,
 }: {
@@ -28,6 +30,7 @@ export const FileLibraryRow = memo(function FileLibraryRow({
   item: FileLibraryEntry;
   modifiedDate: string;
   location?: string;
+  menuAccessibilityActions?: readonly AccessibilityActionInfo[];
   onOpen: (file: ResolvedFile) => void;
   onToggle: (fileEntryId: string) => void;
 }) {
@@ -39,6 +42,7 @@ export const FileLibraryRow = memo(function FileLibraryRow({
       ? t('library.locationAndDate', { location, date: modifiedDate })
       : t('library.modifiedAt', { date: modifiedDate });
   const hasMenu = !isEditing && Boolean(item.libraryFile);
+  const menuTargetKey = item.libraryFile ? `file:${item.libraryFile.id}` : undefined;
   const resolveMenuItems = useCallback(
     () =>
       !isEditing && item.libraryFile
@@ -63,6 +67,8 @@ export const FileLibraryRow = memo(function FileLibraryRow({
       hasMenu={hasMenu}
       manageLabel={t('library.manage', { name })}
       manageTestID={item.libraryFile ? `file-library-manage-${item.libraryFile.id}` : undefined}
+      menuAccessibilityActions={menuAccessibilityActions}
+      menuTargetKey={menuTargetKey}
       accessibilityRole={isEditing ? 'checkbox' : 'button'}
       accessibilityState={
         isEditing ? { checked: isSelected } : isActive ? { selected: true } : undefined

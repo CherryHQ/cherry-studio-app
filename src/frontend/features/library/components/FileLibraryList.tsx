@@ -6,8 +6,9 @@ import {
 } from '@cherrystudio/ui/components';
 import { useResetScrollOnChange } from '@cherrystudio/ui/utils';
 import { type LegendListRef, type LegendListRenderItemProps } from '@legendapp/list/react-native';
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { type AccessibilityActionInfo } from 'react-native';
 
 import { useLibraryMasterDetail } from '@/frontend/appShell/pane/state';
 import {
@@ -22,6 +23,7 @@ import { useBackendModule } from '@/frontend/data';
 import { useAutoSelectMasterFile } from '@/frontend/hooks/file';
 import type { ResolvedFile } from '@/shared/contracts/file';
 import type { FileFolder } from '@/shared/data/types/fileLibrary';
+import { isAudioMediaType } from '@/shared/utils/audioFileTypes';
 
 import {
   type FileLibraryEntry,
@@ -53,9 +55,20 @@ type FileLibraryListItem =
   | { kind: 'folder'; folder: FileFolder }
   | { kind: 'file'; file: FileLibraryEntry };
 
+const EMPTY_MENU_ITEMS: readonly MenuItem[] = [];
+
+function toAccessibilityActions(items: readonly MenuItem[]): AccessibilityActionInfo[] {
+  return items
+    .filter((item) => !item.disabled)
+    .map((item) => ({ label: item.label, name: item.id }));
+}
+
 type FileLibraryListExtraData = {
   activeFileId: string | null;
+  audioFileAccessibilityActions?: readonly AccessibilityActionInfo[];
   directory: FileLibraryListProps['directory'];
+  fileAccessibilityActions?: readonly AccessibilityActionInfo[];
+  folderAccessibilityActions?: readonly AccessibilityActionInfo[];
   folderPaths: FileLibraryListProps['folderPaths'];
   getMenuItems: (selection: LibrarySelection) => MenuItem[];
   dateFormatter: Intl.DateTimeFormat;
@@ -154,10 +167,73 @@ export function FileLibraryList({
   useAutoSelectMasterFile(visibleFileIds, isSearchPending || isLoading, listScopeKey);
   const activeFileId = masterDetail?.isMasterDetail ? masterDetail.selectedFileId : null;
 
+  const folders = directory?.folders;
+  const resolveHostedMenuItems = useCallback(
+    (targetKey: string): readonly MenuItem[] => {
+      if (isEditing) return EMPTY_MENU_ITEMS;
+      if (targetKey.startsWith('folder:')) {
+        const targetFolderId = targetKey.slice(7);
+        const folder = folders?.find((candidate) => candidate.id === targetFolderId);
+        return folder ? getMenuItems({ kind: 'folder', folder }) : EMPTY_MENU_ITEMS;
+      }
+      if (targetKey.startsWith('file:')) {
+        const targetFileId = targetKey.slice(5);
+        const entry = displayedEntries.find(
+          (candidate) => candidate.libraryFile?.id === targetFileId,
+        );
+        return entry?.libraryFile
+          ? getMenuItems({ kind: 'file', file: entry.libraryFile })
+          : EMPTY_MENU_ITEMS;
+      }
+      return EMPTY_MENU_ITEMS;
+    },
+    [displayedEntries, folders, getMenuItems, isEditing],
+  );
+
+  const sampleFolder = directory?.folders[0];
+  const sampleFile = useMemo(
+    () =>
+      displayedEntries.find(
+        (candidate) => candidate.libraryFile && !isAudioMediaType(candidate.entry.mediaType),
+      )?.libraryFile,
+    [displayedEntries],
+  );
+  const sampleAudioFile = useMemo(
+    () =>
+      displayedEntries.find(
+        (candidate) => candidate.libraryFile && isAudioMediaType(candidate.entry.mediaType),
+      )?.libraryFile,
+    [displayedEntries],
+  );
+  const folderAccessibilityActions = useMemo(
+    () =>
+      !isEditing && sampleFolder
+        ? toAccessibilityActions(getMenuItems({ kind: 'folder', folder: sampleFolder }))
+        : undefined,
+    [getMenuItems, isEditing, sampleFolder],
+  );
+  const fileAccessibilityActions = useMemo(
+    () =>
+      !isEditing && sampleFile
+        ? toAccessibilityActions(getMenuItems({ kind: 'file', file: sampleFile }))
+        : undefined,
+    [getMenuItems, isEditing, sampleFile],
+  );
+  const audioFileAccessibilityActions = useMemo(
+    () =>
+      !isEditing && sampleAudioFile
+        ? toAccessibilityActions(getMenuItems({ kind: 'file', file: sampleAudioFile }))
+        : undefined,
+    [getMenuItems, isEditing, sampleAudioFile],
+  );
+
   const listExtraData = useMemo<FileLibraryListExtraData>(
     () => ({
       activeFileId,
+      audioFileAccessibilityActions,
       directory,
+      fileAccessibilityActions,
+      folderAccessibilityActions,
       folderPaths,
       dateFormatter,
       getMenuItems,
@@ -168,7 +244,10 @@ export function FileLibraryList({
     }),
     [
       activeFileId,
+      audioFileAccessibilityActions,
       directory,
+      fileAccessibilityActions,
+      folderAccessibilityActions,
       folderPaths,
       dateFormatter,
       getMenuItems,
@@ -222,7 +301,7 @@ export function FileLibraryList({
 
   return (
     <>
-      <FileCollection.MenuHost dismissKey={menuDismissKey}>
+      <FileCollection.MenuHost dismissKey={menuDismissKey} resolveItems={resolveHostedMenuItems}>
         <FileCollection.List
           bottomInset={bottomInset}
           ref={listRef}
@@ -267,6 +346,7 @@ function renderLibraryItem({ extraData, item }: LegendListRenderItemProps<FileLi
         disabled={data.isEditing}
         folder={item.folder}
         getMenuItems={data.getMenuItems}
+        menuAccessibilityActions={data.folderAccessibilityActions}
         modifiedDate={data.dateFormatter.format(item.folder.updatedAt)}
         onOpen={data.directory.onOpen}
       />
@@ -280,6 +360,9 @@ function FileItem({ item, data }: { item: FileLibraryEntry; data: FileLibraryLis
   const location = item.libraryFile?.folderId
     ? data.folderPaths?.get(item.libraryFile.folderId)
     : undefined;
+  const menuAccessibilityActions = isAudioMediaType(item.entry.mediaType)
+    ? data.audioFileAccessibilityActions
+    : data.fileAccessibilityActions;
   return (
     <FileLibraryRow
       getMenuItems={data.getMenuItems}
@@ -288,6 +371,7 @@ function FileItem({ item, data }: { item: FileLibraryEntry; data: FileLibraryLis
       isSelected={data.selectedIds.has(item.entry.id)}
       item={item}
       location={location}
+      menuAccessibilityActions={menuAccessibilityActions}
       modifiedDate={data.dateFormatter.format(item.entry.updatedAt)}
       onOpen={data.onOpen}
       onToggle={data.onToggle}
