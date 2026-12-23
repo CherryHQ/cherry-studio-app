@@ -1925,7 +1925,7 @@ Use `DisclosurePanel.Title` for a centered toggle. Omit `onToggle` for a static 
 
 `Section.Note` explains a section outside its card. `Section.Fields` groups summaries or prompts while `SheetContent.Fields` uses editor insets in bottom sheets. The `settings` sheet layout coordinates nested scroll and keyboard dismissal. Reserve `Badge.Slot` for alignment when the parent already announces a row marker.
 
-Use `CompactList` for tall collections with small one-line identities. The list, sortable group and item share the same 44-point estimate. `.Preview` supports reviewing changes. `.Row` separates a trailing action while browsing and treats the whole row as one checkbox during selection. `.Warning` expands inline without deciding which entries are actionable. Keep keys, grouping, protected items and mutations with the caller.
+Use `CompactList` for tall collections with compact one- or two-line identities. The list, sortable group and item share the same 60-point estimate. `.Preview` supports reviewing changes. `.Row` supports an optional quiet monospace `identifier` on the second line (middle-truncated alongside `statusLabel`), separates a trailing action onto the second line while browsing so line 1 stays uncluttered, and treats the whole row as one checkbox during selection. `.Warning` expands inline without deciding which entries are actionable. Keep keys, grouping, protected items and mutations with the caller.
 
 `DirectoryList` renders ordered sections with a shared drag controller and suspends row transitions during drag or reduced motion. `.Catalog` browses non-sticky sections. Use `.Slice` for card boundaries or an organization-wide locked group. The caller supplies membership and allowed moves, never heights or animation parameters.
 
