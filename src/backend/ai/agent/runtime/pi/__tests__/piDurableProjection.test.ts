@@ -189,6 +189,27 @@ describe('Pi turn projection', () => {
     });
   }
 
+  test('recovers a committed tool call from the nested Auto plan during live observation', () => {
+    const stored = readPiSubmission({
+      ...metadata,
+      metadata: {
+        autoModelPlan: {
+          attempts: [
+            { modelId: 'a', displayName: 'A' },
+            { modelId: 'b', displayName: 'B' },
+          ],
+        },
+      },
+    });
+    const message = { ...call('notes', 2_000), model: 'b' };
+    const active = { active: true, stored };
+    expect(projectTerminal(message, active).resolvedAutoModel).toMatchObject({
+      modelId: 'b',
+      name: 'B',
+    });
+    expect(projectTerminal({ ...message, content: [] }, active).resolvedAutoModel).toBeUndefined();
+  });
+
   test.each<{ content: AssistantMessage['content'] }>([
     { content: [] },
     { content: [{ type: 'text', text: ' \n\t' }] },

@@ -746,6 +746,7 @@
   "chat.message.renderFailed": "無法顯示這則訊息。",
   "chat.message.scrollToBottom": "滾動到底部",
   "chat.message.stopped": "已停止",
+  "chat.message.switchingModel": "正在改用 {{name}}",
   "chat.message.unknownPart": "未知內容",
   "chat.message.waitingForResponse": "等待回復",
   "chat.messageActions.answerWith": "切換模型回答",

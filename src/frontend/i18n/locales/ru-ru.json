@@ -758,6 +758,7 @@
   "chat.message.renderFailed": "Не удаётся показать это сообщение.",
   "chat.message.scrollToBottom": "Прокрутите вниз",
   "chat.message.stopped": "Остановлено",
+  "chat.message.switchingModel": "Переключение на {{name}}",
   "chat.message.unknownPart": "Неизвестная часть",
   "chat.message.waitingForResponse": "Ожидание ответа",
   "chat.messageActions.answerWith": "Ответить другой моделью",

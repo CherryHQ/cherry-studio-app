@@ -754,6 +754,7 @@
   "chat.message.renderFailed": "Impossibile visualizzare il messaggio.",
   "chat.message.scrollToBottom": "Scorri in fondo",
   "chat.message.stopped": "Interrotto",
+  "chat.message.switchingModel": "Passaggio a {{name}}",
   "chat.message.unknownPart": "Parte sconosciuta",
   "chat.message.waitingForResponse": "In attesa di risposta",
   "chat.messageActions.answerWith": "Rispondi con un altro modello",

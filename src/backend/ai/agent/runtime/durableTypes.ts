@@ -1,4 +1,5 @@
 import type {
+  AgentInferenceSnapshotV1,
   SubagentCommand,
   SubagentSummary,
   AgentReplyPartEdit,
@@ -6,6 +7,7 @@ import type {
   AgentUserQuestions,
 } from '@/shared/contracts/agent';
 import { MAX_PARALLEL_ANSWERS } from '@/shared/contracts/agent/inputs';
+import type { CloudAutoModelStickyChoice } from '@/shared/contracts/cloud';
 import { summarizeDiagnosticZodIssues } from '@/shared/utils/diagnosticSchemaIssue';
 
 import type { TraceSpan } from '../../observability';
@@ -195,6 +197,8 @@ export type RuntimeSubagentCall = {
 
 /** Callbacks are reconstructed for the current process; never serialized with a conversation. */
 export type RuntimeExecutionPorts = {
+  /** A queued turn can start after its predecessor has changed the session choice. */
+  getSessionAutoModelChoice?(sessionId: string): Promise<CloudAutoModelStickyChoice | null>;
   subagent?(
     identity: RuntimeExecutionIdentity,
     call: RuntimeSubagentCall,
@@ -366,6 +370,10 @@ export type RuntimeDurableTurn = {
   retryAt?: number;
   /** Repeated process interruptions paused execution; the input is still durable. */
   isPaused?: boolean;
+  /** Pre-first-token Auto-model fallback display name currently being tried. */
+  switchingModelName?: string | null;
+  /** Actual Auto-model candidate that locked/resolved for this turn. */
+  resolvedAutoModel?: AgentInferenceSnapshotV1['model'];
 };
 
 export function canAnchorCurrentContextCheckpoint(turn: RuntimeDurableTurn): boolean {
@@ -427,6 +435,12 @@ export type RuntimeConversationEvent =
   | { type: 'snapshot'; snapshot: RuntimeConversationSnapshot }
   | { type: 'projection.failed'; error: unknown }
   | { type: 'turn.updated'; turn: RuntimeDurableTurn }
+  | {
+      type: 'auto.model.updated';
+      requestId: string;
+      switchingModelName: string | null;
+      resolvedModel?: AgentInferenceSnapshotV1['model'];
+    }
   | { type: 'context.updated'; status: 'compacting' | 'compaction-failed' | null }
   | { type: 'compaction.committed'; entryId: number }
   | { type: 'context.usage.updated'; usage: RuntimeContextUsage | null }

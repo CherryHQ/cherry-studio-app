@@ -204,6 +204,13 @@
       "when": 1797940148421,
       "tag": "0028_mini_apps",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1798003751408,
+      "tag": "0029_agent_session_auto_model_choice",
+      "breakpoints": true
     }
   ]
 }

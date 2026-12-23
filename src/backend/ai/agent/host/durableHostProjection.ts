@@ -1,5 +1,6 @@
 import { ZodError, z } from 'zod';
 
+import type { AutoModelTurnPlan } from '@/backend/services/cloud/autoModelRouter';
 import {
   AgentInferenceSnapshotV1Schema,
   AgentMessagePartSchema,
@@ -37,6 +38,9 @@ export const DurableTurnMetadataSchema = z.object({
   parentMessageId: z.string().nullable().optional(),
   /** The question's original creation time, preserved when retrying or adding sibling answers. */
   userCreatedAt: z.string().optional(),
+  autoModelPlan: z.custom<AutoModelTurnPlan>().optional(),
+  autoModelIdentityKey: z.string().optional(),
+  autoModelEpoch: z.number().int().nonnegative().optional(),
 });
 
 // The metadata and part boundaries validate these two fields before assembly. safeExtend
@@ -106,13 +110,17 @@ export function projectDurableHostTurn(turn: RuntimeDurableTurn): {
       turn.error && (turn.status === 'failed' || turn.status === 'interrupted')
         ? toAgentErrorView(turn.error)
         : null;
+    const resolvedModel = turn.resolvedAutoModel ?? metadata.inferenceSnapshot.model;
+    const resolvedInferenceSnapshot = turn.resolvedAutoModel
+      ? { ...metadata.inferenceSnapshot, model: turn.resolvedAutoModel }
+      : metadata.inferenceSnapshot;
     const common = {
       sessionId: turn.identity.sessionId,
       turnId: turn.identity.turnId,
       createdAt: new Date(turn.createdAt).toISOString(),
       updatedAt: new Date(turn.updatedAt).toISOString(),
-      modelId: metadata.inferenceSnapshot.model.uniqueModelId,
-      inferenceSnapshot: { status: 'supported' as const, snapshot: metadata.inferenceSnapshot },
+      modelId: resolvedModel.uniqueModelId,
+      inferenceSnapshot: { status: 'supported' as const, snapshot: resolvedInferenceSnapshot },
       stats: null,
     };
     const user = DurableMessageViewSchema.parse({
@@ -171,6 +179,7 @@ export function projectDurableHostTurn(turn: RuntimeDurableTurn): {
           ? new Date(turn.retryAt).toISOString()
           : null,
       isPaused: turn.isPaused === true,
+      switchingModelName: turn.switchingModelName ?? null,
       startedAt: common.createdAt,
       endedAt: terminal ? common.updatedAt : null,
     });

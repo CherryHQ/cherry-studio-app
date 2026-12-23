@@ -754,6 +754,7 @@
   "chat.message.renderFailed": "Acest mesaj nu poate fi afișat.",
   "chat.message.scrollToBottom": "Derulați în jos",
   "chat.message.stopped": "Oprit",
+  "chat.message.switchingModel": "Se comută la {{name}}",
   "chat.message.unknownPart": "Parte necunoscută",
   "chat.message.waitingForResponse": "Se așteaptă răspuns",
   "chat.messageActions.answerWith": "Răspunde cu alt model",

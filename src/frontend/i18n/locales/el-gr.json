@@ -750,6 +750,7 @@
   "chat.message.renderFailed": "Δεν είναι δυνατή η εμφάνιση αυτού του μηνύματος.",
   "chat.message.scrollToBottom": "Κάντε κύλιση προς τα κάτω",
   "chat.message.stopped": "Διακόπηκε",
+  "chat.message.switchingModel": "Εναλλαγή σε {{name}}",
   "chat.message.unknownPart": "Άγνωστο μέρος",
   "chat.message.waitingForResponse": "Αναμονή απάντησης",
   "chat.messageActions.answerWith": "Απάντηση με άλλο μοντέλο",

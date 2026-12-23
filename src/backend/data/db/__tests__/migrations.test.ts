@@ -1262,6 +1262,7 @@ describe('bundled SQLite migrations', () => {
         'spawn_tool_call_id',
         'deleted_at',
         'trashed_with',
+        'auto_model_choice',
       ]);
       expect(columnNames(database, 'agent_session_message')).toEqual([
         'id',

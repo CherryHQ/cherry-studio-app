@@ -5,6 +5,7 @@ import { createUniqueModelId } from '@/shared/data/types/model';
 export function toCloudModelPreview(model: CloudModel) {
   return {
     capabilities: model.capabilities,
+    ...(model.description ? { description: model.description } : {}),
     id: createUniqueModelId(CLOUD_PROVIDER_ID, model.id),
     modelId: model.id,
     name: model.display_name,

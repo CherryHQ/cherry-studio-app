@@ -754,6 +754,7 @@
   "chat.message.renderFailed": "No se puede mostrar este mensaje.",
   "chat.message.scrollToBottom": "Desplazarse hacia abajo",
   "chat.message.stopped": "Detenido",
+  "chat.message.switchingModel": "Cambiando a {{name}}",
   "chat.message.unknownPart": "Parte Desconocida",
   "chat.message.waitingForResponse": "Esperando respuesta",
   "chat.messageActions.answerWith": "Responder con otro modelo",

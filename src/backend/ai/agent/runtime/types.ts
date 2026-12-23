@@ -83,6 +83,7 @@ export interface RuntimeTextGenerator {
       text: string;
       messages?: readonly RuntimeTextMessage[];
       options: RuntimeOptions;
+      autoModelAction?: 'translation' | 'quick_action';
     },
     options?: {
       signal?: AbortSignal;

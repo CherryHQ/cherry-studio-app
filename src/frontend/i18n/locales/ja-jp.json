@@ -746,6 +746,7 @@
   "chat.message.renderFailed": "このメッセージを表示できません。",
   "chat.message.scrollToBottom": "一番下までスクロールします",
   "chat.message.stopped": "停止しました",
+  "chat.message.switchingModel": "{{name}} に切り替えています",
   "chat.message.unknownPart": "不明部分",
   "chat.message.waitingForResponse": "応答待ち",
   "chat.messageActions.answerWith": "別のモデルで回答",

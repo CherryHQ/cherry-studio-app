@@ -1,4 +1,10 @@
-import { CLOUD_PROVIDER_ID, CloudModelSchema, type CloudState } from '@/shared/contracts/cloud';
+import {
+  CLOUD_AUTO_MODEL_ID,
+  CLOUD_PROVIDER_ID,
+  CloudModelSchema,
+  type CloudState,
+  parseCloudAutoModelPolicy,
+} from '@/shared/contracts/cloud';
 import { TranslationError } from '@/shared/contracts/translation';
 
 import { createTranslationModule } from '../createTranslationModule';
@@ -415,4 +421,67 @@ test('forwards streamed text and prevents late chunks and results after cancella
   );
   expect(onText.mock.calls).toEqual([['使用']]);
   expect(ai.generateText.mock.calls[0][1].signal).toBe(controller.signal);
+});
+
+test('refreshes auto policy and routes translation action when Cherry Cloud auto model is selected', async () => {
+  const translationAutoId = `${CLOUD_PROVIDER_ID}::${CLOUD_AUTO_MODEL_ID}`;
+  const { ai, cloud, translator } = setup(translationAutoId, null);
+  const refreshAutoPolicy = jest.fn(async () => {});
+  (cloud as unknown as { refreshAutoPolicy: () => Promise<void> }).refreshAutoPolicy =
+    refreshAutoPolicy;
+  cloud.getState.mockReturnValue({
+    phase: 'signed_out',
+    guestCatalog: 'ready',
+    account: null,
+    plans: null,
+    isRefreshing: false,
+    models: [],
+    autoPolicy: parseCloudAutoModelPolicy({
+      schema_version: 1,
+      enabled: true,
+      router_mode: 'policy',
+      scope: 'plan',
+      auto_model: {
+        id: CLOUD_AUTO_MODEL_ID,
+        display_name: '默认',
+        description: '',
+        is_default: true,
+        is_free: false,
+        capabilities: [],
+        available_features: ['translate'],
+        context_window: 64_000,
+        max_output_tokens: 4_096,
+      },
+      default_profile: 'translate',
+      session_stickiness: { mode: 'none', reset_on_policy_revision_change: false },
+      fallback: { max_attempts: 2, retry_on_errors: ['timeout'], only_before_first_token: true },
+      profiles: {
+        translate: {
+          candidates: [
+            {
+              model_id: 'translator',
+              display_name: 'Translator',
+              endpoint_type: 'openai-chat-completions',
+              health: 'healthy',
+              is_free: true,
+              capabilities: [],
+              context_window: 64_000,
+              max_output_tokens: 4_096,
+            },
+          ],
+          fallback_model_ids: [],
+        },
+      },
+    }),
+  });
+
+  await expect(translator.translate(input)).resolves.toContain('使用方法');
+  expect(refreshAutoPolicy).toHaveBeenCalledWith('if-stale');
+  expect(ai.generateText).toHaveBeenCalledWith(
+    expect.objectContaining({
+      model: { providerId: CLOUD_PROVIDER_ID, modelId: CLOUD_AUTO_MODEL_ID },
+      autoModelAction: 'translation',
+    }),
+    expect.any(Object),
+  );
 });

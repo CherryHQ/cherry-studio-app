@@ -750,6 +750,7 @@
   "chat.message.renderFailed": "Bu mesaj görüntülenemiyor.",
   "chat.message.scrollToBottom": "Aşağıya doğru kaydır",
   "chat.message.stopped": "Durduruldu",
+  "chat.message.switchingModel": "{{name}} modeline geçiliyor",
   "chat.message.unknownPart": "Bilinmeyen Parça",
   "chat.message.waitingForResponse": "Yanıt bekleniyor",
   "chat.messageActions.answerWith": "Başka bir modelle yanıtla",
