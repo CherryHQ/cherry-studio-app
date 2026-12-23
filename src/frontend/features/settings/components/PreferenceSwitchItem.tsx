@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { usePreference } from '@/frontend/data/hooks';
+import type { TextKey } from '@/frontend/i18n';
 import type {
   PreferenceKeyType,
   PreferenceSchema,
@@ -23,8 +24,8 @@ export function PreferenceSwitchItem({
   ...pressProps
 }: SectionItemPressProps & {
   preferenceKey: BooleanPreferenceKey;
-  labelKey: string;
-  failedKey: string;
+  labelKey: TextKey;
+  failedKey: TextKey;
   options?: PreferenceUpdateOptions;
   testID?: string;
 }) {

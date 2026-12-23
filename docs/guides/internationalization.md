@@ -53,6 +53,12 @@ terms; preserve product and protocol names such as Cherry Studio, MCP, OpenAI, a
 terminology. Protected names are checked automatically; preferred terms guide translation and
 review rather than rejecting legitimate grammatical inflections.
 
+The English catalog also defines the public TypeScript key and parameter types in
+[`translation.ts`](../../src/frontend/i18n/translation.ts). Use `TextKey` for a label that needs
+no arguments. `pnpm i18n:sync` generates only the missing interpolation names from English,
+merging plural forms under their public stem. `pnpm i18n:check` rejects stale generated types.
+The declarations are type-only so the English catalog stays lazy at runtime.
+
 Use `{{name}}` interpolation instead of concatenating sentence fragments. Preserve interpolations,
 component tags, and `$t(...)` references in every translation. Finite dynamic states should use
 explicit key maps; a variable argument is not evidence that every possible key exists.
