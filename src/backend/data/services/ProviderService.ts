@@ -417,9 +417,10 @@ function toInsert(input: CreateProviderInput) {
   } satisfies Omit<InsertUserProviderRow, 'orderKey'>;
 }
 
-function publishProviderChange(id: string, input: UpdateProviderInput) {
+function publishProviderChange(id: string, input: 'created' | UpdateProviderInput) {
   const detail = `/providers/${id}`;
   const logoOnly =
+    input !== 'created' &&
     input.logoKey !== undefined &&
     Object.entries(input).every(([key, value]) => key === 'logoKey' || value === undefined);
   publishDataApiChanges([
@@ -427,7 +428,8 @@ function publishProviderChange(id: string, input: UpdateProviderInput) {
     '/providers/page',
     detail,
     ...(logoOnly ? [] : ['/models', `${detail}/auth`]),
-    ...(input.apiKeys === undefined ? [] : [`${detail}/api-keys`]),
+    // Creation changes a missing key list into a readable one, even for keyless presets.
+    ...(input === 'created' || input.apiKeys !== undefined ? [`${detail}/api-keys`] : []),
   ]);
 }
 
@@ -707,7 +709,7 @@ export class ProviderService {
       });
     })) as UserProviderRow;
 
-    publishProviderChange(row.providerId, input);
+    publishProviderChange(row.providerId, 'created');
     return rowToProvider(row);
   }
 
