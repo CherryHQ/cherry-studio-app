@@ -139,6 +139,31 @@ describe('MiniAppCapabilityDispatcher & MiniAppAiRunner', () => {
     expect(seenEfforts).toEqual(['auto', 'none']);
   });
 
+  it('reports image input capability from inputModalities when file.load is granted', async () => {
+    const aiRunner = new MiniAppAiRunner({
+      ai: { generateText: jest.fn() },
+      cloud: { getState: () => ({ phase: 'idle' }) as never, refresh: jest.fn() },
+      models: {
+        getById: async () =>
+          ({
+            id: 'relay::vision',
+            capabilities: [],
+            inputModalities: ['text', 'image'],
+            contextWindow: 128_000,
+          }) as never,
+      },
+      preference: { get: async () => 'relay::vision' },
+      locale: () => 'en-US',
+    });
+
+    await expect(
+      aiRunner.getCapabilities(makeRecord({ grantedPermissions: ['file.load'] }), 'default'),
+    ).resolves.toMatchObject({
+      available: true,
+      inputModalities: ['text', 'image'],
+    });
+  });
+
   it('aborts ai.chat during async model resolution when caller signal aborts', async () => {
     const controller = new AbortController();
     const generateText = jest.fn();

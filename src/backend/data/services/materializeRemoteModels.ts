@@ -1,4 +1,5 @@
 import {
+  enforceDisallowedChatImageInput,
   mergePresetModel,
   providerRegistryService,
 } from '@/backend/data/services/ProviderRegistryService';
@@ -82,30 +83,35 @@ function enrichFromRegistry(model: Model, provider: Provider): Model {
     presetId,
   );
 
-  return {
-    ...model,
-    capabilities:
-      preferRegistryArray(merged.capabilities, model.capabilities) ?? model.capabilities,
-    contextWindow: merged.contextWindow ?? model.contextWindow,
-    description: merged.description ?? model.description,
-    endpointTypes: providerDeclaresModelRoutes
-      ? preferRegistryArray(model.endpointTypes, merged.endpointTypes)
-      : preferRegistryArray(merged.endpointTypes, model.endpointTypes),
-    family: merged.family ?? model.family,
-    group: merged.group ?? model.group,
-    imageGeneration: merged.imageGeneration ?? model.imageGeneration,
-    inputModalities: preferRegistryArray(merged.inputModalities, model.inputModalities),
-    maxInputTokens: merged.maxInputTokens ?? model.maxInputTokens,
-    maxOutputTokens: merged.maxOutputTokens ?? model.maxOutputTokens,
-    name: merged.name,
-    outputModalities: preferRegistryArray(merged.outputModalities, model.outputModalities),
-    ownedBy: merged.ownedBy ?? model.ownedBy,
-    parameters: merged.parameters ?? model.parameters,
-    presetModelId: registryData.presetModel.id,
-    pricing: merged.pricing ?? model.pricing,
-    reasoning: merged.reasoning ?? model.reasoning,
-    replaceWith: merged.replaceWith ?? model.replaceWith,
-  };
+  return enforceDisallowedChatImageInput(
+    {
+      ...model,
+      capabilities:
+        registryData.registryOverride?.capabilities?.force !== undefined
+          ? merged.capabilities
+          : (preferRegistryArray(merged.capabilities, model.capabilities) ?? model.capabilities),
+      contextWindow: merged.contextWindow ?? model.contextWindow,
+      description: merged.description ?? model.description,
+      endpointTypes: providerDeclaresModelRoutes
+        ? preferRegistryArray(model.endpointTypes, merged.endpointTypes)
+        : preferRegistryArray(merged.endpointTypes, model.endpointTypes),
+      family: merged.family ?? model.family,
+      group: merged.group ?? model.group,
+      imageGeneration: merged.imageGeneration ?? model.imageGeneration,
+      inputModalities: preferRegistryArray(merged.inputModalities, model.inputModalities),
+      maxInputTokens: merged.maxInputTokens ?? model.maxInputTokens,
+      maxOutputTokens: merged.maxOutputTokens ?? model.maxOutputTokens,
+      name: merged.name,
+      outputModalities: preferRegistryArray(merged.outputModalities, model.outputModalities),
+      ownedBy: merged.ownedBy ?? model.ownedBy,
+      parameters: merged.parameters ?? model.parameters,
+      presetModelId: registryData.presetModel.id,
+      pricing: merged.pricing ?? model.pricing,
+      reasoning: merged.reasoning ?? model.reasoning,
+      replaceWith: merged.replaceWith ?? model.replaceWith,
+    },
+    registryData.registryOverride,
+  );
 }
 
 function preferRegistryArray<TItem>(

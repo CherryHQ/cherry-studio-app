@@ -109,6 +109,7 @@ let mockControls = {
   isBusy: false,
   sendMessage: mockSend,
 };
+let mockInputModalities: string[] | undefined;
 let mockModelCapabilities: string[] = [];
 const mockModelItem = { modelId: 'p::m', model: { id: 'p::m' } };
 const mockSshProfile = {
@@ -234,7 +235,13 @@ jest.mock('@/frontend/components/ModelPicker', () => ({
           ? {
               ...mockModelItem,
               modelId: id,
-              model: { id, capabilities: mockModelCapabilities },
+              model: {
+                id,
+                capabilities: mockModelCapabilities,
+                ...(mockInputModalities !== undefined
+                  ? { inputModalities: mockInputModalities }
+                  : {}),
+              },
             }
           : undefined,
     };
@@ -250,7 +257,13 @@ jest.mock('@/frontend/components/ModelPicker', () => ({
           ? {
               ...mockModelItem,
               modelId,
-              model: { id: modelId, capabilities: mockModelCapabilities },
+              model: {
+                id: modelId,
+                capabilities: mockModelCapabilities,
+                ...(mockInputModalities !== undefined
+                  ? { inputModalities: mockInputModalities }
+                  : {}),
+              },
             }
           : undefined,
     };
@@ -315,6 +328,7 @@ let renderer: ReactTestRenderer;
 beforeEach(() => {
   jest.clearAllMocks();
   mockImageMode = false;
+  mockInputModalities = undefined;
   mockModelCapabilities = [];
   mockAgentModel = undefined;
   mockAgentMode = 'standard';
@@ -566,11 +580,20 @@ test('pure mode hides attachments for text-only models and exposes image-only me
   expect(renderer.root.findByType('ModelPickerDrawer' as never).props.modelType).toBe('text');
 
   act(() => renderer.unmount());
-  mockModelCapabilities = [MODEL_CAPABILITY.IMAGE_RECOGNITION];
+  mockModelCapabilities = [MODEL_CAPABILITY.FUNCTION_CALL];
+  mockInputModalities = ['text', 'image'];
   await mount();
   surface = renderer.root.findByType('TextSurface' as never);
   expect(surface.props.attachmentMode).toBeUndefined();
   expect(surface.props.leadingAction?.props).toMatchObject({ media: 'images', mode: 'pure' });
+
+  act(() => renderer.unmount());
+  mockModelCapabilities = [MODEL_CAPABILITY.IMAGE_RECOGNITION];
+  mockInputModalities = ['text'];
+  await mount();
+  surface = renderer.root.findByType('TextSurface' as never);
+  expect(surface.props.attachmentMode).toBe('text-only');
+  expect(surface.props.leadingAction).toBeUndefined();
 });
 
 test('text send captures one attempt, sends the primary quote, and clears only after admission', async () => {
