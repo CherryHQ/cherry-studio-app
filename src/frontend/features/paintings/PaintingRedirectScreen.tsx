@@ -1,5 +1,6 @@
 import { Redirect, useLocalSearchParams } from 'expo-router';
 
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 /**
@@ -19,10 +20,7 @@ export function PaintingRedirectScreen() {
     <Redirect
       href={
         paintingId
-          ? {
-              pathname: '/paintings',
-              params: { paintingId, ...(fileEntryId ? { fileEntryId } : {}) },
-            }
+          ? destinations.painting({ paintingId, ...(fileEntryId ? { fileEntryId } : {}) })
           : { pathname: '/paintings' }
       }
     />

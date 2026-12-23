@@ -18,6 +18,7 @@ import { useTranslation } from 'react-i18next';
 import { type HeaderToolbarAction, RouteHeader } from '@/frontend/appShell/header';
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
 import { chatHref } from '@/frontend/appShell/navigation/chat';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { AgentEditor } from '@/frontend/components/AgentEditor';
 import { AgentAvatar, AgentAvatarPickerSheet } from '@/frontend/components/Avatar';
 import {
@@ -143,7 +144,7 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
 
   const isCelebrating = useCelebrationHold(view === 'result');
 
-  const returnTo = shouldStartChat ? '/agents/new?startChat=true' : pathname;
+  const returnTo = shouldStartChat ? destinations.agentCreationReturn() : pathname;
   const openProviderSetup = useOpenProviderSetup(returnTo);
 
   const selectedModel = modelPickerData.getModelItem(draft.model);
@@ -225,10 +226,7 @@ export function AgentCreateScreen({ shouldStartChat = false }: { shouldStartChat
 
   const handleCustomizeCreated = useCallback(() => {
     if (!createdSummary) return;
-    router.replace({
-      pathname: '/agents/[agentId]/edit',
-      params: { agentId: createdSummary.id },
-    });
+    router.replace(destinations.agentEditor({ agentId: createdSummary.id }));
   }, [createdSummary, router]);
 
   const entryActions = useMemo<HeaderToolbarAction[]>(

@@ -9,12 +9,12 @@ import {
   type ReplacePreviewImage,
 } from '@/frontend/appShell/imagePreview';
 import {
-  chatRouteParams,
   parseChatPreviewSource,
   parseChatRoute,
   type ChatRouteParamsInput,
   type ChatTarget,
 } from '@/frontend/appShell/navigation/chat';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useLibraryMasterDetail } from '@/frontend/appShell/pane/state';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import type { FilePreviewSource, ResolvedFile } from '@/shared/contracts/file';
@@ -88,14 +88,13 @@ export function useOpenFileEntry(options: FileExportOptions = {}) {
     }
     const sourceChat = resolveSourceChat(pathname, params);
     try {
-      router.push({
-        pathname: '/files/[fileEntryId]',
-        params: {
+      router.push(
+        destinations.file({
           fileEntryId: file.entry.id,
           ...(imageEditRequestId ? { imageEditRequestId } : {}),
-          ...(sourceChat ? { sourceChat: JSON.stringify(chatRouteParams(sourceChat)) } : {}),
-        },
-      });
+          sourceChat,
+        }),
+      );
     } catch (error) {
       if (imageEditRequestId) finishImagePreviewEditRequest(imageEditRequestId);
       throw error;

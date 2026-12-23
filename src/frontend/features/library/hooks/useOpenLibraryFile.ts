@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { isComposerImageMediaType } from '@/frontend/components/Composer/utils/composerAttachments';
 import { useOpenFileEntry } from '@/frontend/components/FileEntryPreview';
 import { useApiClient } from '@/frontend/data';
@@ -45,10 +46,7 @@ export function useOpenLibraryFile() {
           const painting = await api.get(`/paintings/by-output/${entry.id}`).catch(() => null);
           if (requestTokenRef.current !== token) return;
           if (painting) {
-            router.push({
-              pathname: '/paintings',
-              params: { fileEntryId: entry.id, paintingId: painting.id },
-            });
+            router.push(destinations.painting({ fileEntryId: entry.id, paintingId: painting.id }));
             return;
           }
         }

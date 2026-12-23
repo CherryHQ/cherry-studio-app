@@ -35,6 +35,7 @@ import type { HeaderToolbarAction } from '@/frontend/appShell/header';
 import { RouteHeader } from '@/frontend/appShell/header/RouteHeader';
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
 import { chatHref } from '@/frontend/appShell/navigation/chat';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { AgentAvatar, AgentAvatarPickerSheet } from '@/frontend/components/Avatar';
 import { FileWorkspaceFolderSheet } from '@/frontend/components/FileFolderPicker';
 import {
@@ -300,9 +301,9 @@ function AgentEditForm({
   } = useAgentAutoSave(agentId, isFocused);
   const modelPickerData = useModelPickerData({ modelType: 'all' });
   const createReturnTo = template
-    ? `/agents/new?startChat=true&templateId=${encodeURIComponent(template.content.id)}&templateLanguage=${encodeURIComponent(template.language)}`
+    ? destinations.agentCreationReturn({ id: template.content.id, language: template.language })
     : shouldStartChat
-      ? '/agents/new?startChat=true'
+      ? destinations.agentCreationReturn()
       : undefined;
   const openProviderSetup = useOpenProviderSetup(createReturnTo ?? loginReturnTo ?? pathname);
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);

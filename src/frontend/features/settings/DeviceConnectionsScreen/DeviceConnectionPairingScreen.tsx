@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
 import { usePendingDesktopInvitation } from '@/frontend/appShell/devicePairing';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { PairingSteps } from '@/frontend/components/DesktopPairing';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
@@ -24,17 +25,13 @@ export function DeviceConnectionPairingScreen() {
   });
 
   const scanAgain = () =>
-    router.replace({
-      pathname: `${baseRoute}/scan`,
-      params: repairConnectionId ? { connectionId: repairConnectionId } : {},
-    });
+    router.replace(
+      destinations.scan(repairConnectionId ? { connectionId: repairConnectionId } : {}, baseRoute),
+    );
 
   const finish = () => {
     if (!connection) return;
-    router.dismissTo({
-      pathname: `${baseRoute}/[connectionId]`,
-      params: { connectionId: connection.id },
-    });
+    router.dismissTo(destinations.device({ connectionId: connection.id }, baseRoute));
   };
 
   return (

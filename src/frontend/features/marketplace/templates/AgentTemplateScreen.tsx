@@ -12,6 +12,7 @@ import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import { useAgentTemplateCatalog } from '@/frontend/data/agentTemplates';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
@@ -68,10 +69,13 @@ function AgentTemplatePage({ language, template }: { language: string; template:
 
   function createFromTemplate() {
     if (!navigation.isFocused()) return;
-    router.push({
-      pathname: '/agents/new',
-      params: { templateId: template.id, templateLanguage: language, startChat: 'true' },
-    });
+    router.push(
+      destinations.createAgent({
+        templateId: template.id,
+        templateLanguage: language,
+        startChat: true,
+      }),
+    );
   }
 
   async function copyInstructions() {

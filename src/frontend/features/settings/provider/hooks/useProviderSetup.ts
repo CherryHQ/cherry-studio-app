@@ -2,6 +2,7 @@ import { useAlert, useToast } from '@cherrystudio/ui/components';
 import { type Href, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useBackendModule } from '@/frontend/data';
 import { useProviderActions } from '@/frontend/data/providers/useCatalogActions';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
@@ -57,46 +58,48 @@ export function useProviderSetup() {
       if (issue === 'unsupported-auth') {
         alert.show({ title: t('settings.provider.setup.issues.unsupported-auth') });
       } else if (issue && intent === 'enable') {
-        navigate({
-          pathname: '/settings/provider/[providerId]',
-          params: {
+        navigate(
+          destinations.provider.detail({
             providerId,
             providerName: status.provider.name,
-            autoEnable: 'true',
+            autoEnable: true,
             returnTo,
-          },
-        });
+          }),
+        );
       } else if (issue) {
-        navigate({
-          pathname: '/settings/provider/new',
-          params: { providerId, providerName: status.provider.name, returnTo, intent, issue },
-        });
+        navigate(
+          destinations.provider.configure({
+            providerId,
+            providerName: status.provider.name,
+            returnTo,
+            intent,
+            issue,
+          }),
+        );
       } else if (intent === 'enable' && status.hasModels) {
         if ((await completeSetup(providerId)) && isCurrent()) {
           router.dismissTo(returnTo as Href);
         }
       } else if (intent === 'enable' && returnTo === '/settings/provider') {
-        navigate({
-          pathname: '/settings/provider/[providerId]',
-          params: {
+        navigate(
+          destinations.provider.detail({
             providerId,
             providerName: status.provider.name,
-            autoEnable: 'true',
-            openSync: 'true',
+            autoEnable: true,
+            openSync: true,
             returnTo,
-          },
-        });
+          }),
+        );
       } else {
-        navigate({
-          pathname: '/settings/provider/[providerId]/model-add',
-          params: {
+        navigate(
+          destinations.provider.addModels({
             providerId,
             providerName: status.provider.name,
             mode: 'sync',
-            ...(intent === 'enable' ? { enableProvider: 'true' } : {}),
+            enableProvider: intent === 'enable',
             returnTo,
-          },
-        });
+          }),
+        );
       }
     });
     if (outcome.status === 'failed') {

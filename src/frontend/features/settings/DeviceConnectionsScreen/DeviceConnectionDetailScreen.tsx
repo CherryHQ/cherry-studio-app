@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 
 import { RouteHeader } from '@/frontend/appShell/header';
 import { remoteChatHref } from '@/frontend/appShell/navigation/chat';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useOptionalNavigationShell } from '@/frontend/appShell/navigationShell/state';
 import { useCloseCoveredSidebar } from '@/frontend/appShell/sidebar';
 import { useUuRemoteAction } from '@/frontend/appShell/uuRemote';
@@ -171,13 +172,12 @@ export function DeviceConnectionDetailScreen() {
               label={t('settings.deviceConnections.syncGuide.entry')}
               locked={isConfigurationLocked}
               onPress={() =>
-                router.push({
-                  params: {
+                router.push(
+                  destinations.provider.desktop({
                     connectionId: connection.id,
                     returnTo: `${baseRoute}/${encodeURIComponent(connection.id)}`,
-                  },
-                  pathname: '/settings/provider/desktop-sync',
-                })
+                  }),
+                )
               }
             />
           ) : null}
@@ -191,12 +191,7 @@ export function DeviceConnectionDetailScreen() {
       <Section>
         <Section.Item
           label={t('settings.deviceConnections.location.scan')}
-          onPress={() =>
-            router.push({
-              params: { connectionId: connection.id },
-              pathname: `${baseRoute}/scan`,
-            })
-          }
+          onPress={() => router.push(destinations.scan({ connectionId: connection.id }, baseRoute))}
         />
       </Section>
 

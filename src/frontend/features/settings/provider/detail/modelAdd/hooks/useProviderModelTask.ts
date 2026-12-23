@@ -1,6 +1,7 @@
 import { type Href, useRouter } from 'expo-router';
 import { useState } from 'react';
 
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 
 import { useProviderApiServiceSheetClose } from '../../../apiService';
@@ -52,32 +53,30 @@ export function useProviderModelTask({
     await completeFlow();
   }
 
-  const detailReturnTo = `/settings/provider/${encodeURIComponent(provider.id)}`;
+  const detailReturnTo = destinations.provider.returnTo(provider.id);
   function openConfiguration() {
     beforeNavigate?.();
     allowNavigation();
-    router.replace({
-      pathname: '/settings/provider/new',
-      params: {
+    router.replace(
+      destinations.provider.configure({
         providerId: provider.id,
         providerName: provider.name,
         intent: shouldEnableProvider ? 'enable' : 'sync',
         returnTo: returnTo ?? detailReturnTo,
-      },
-    });
+      }),
+    );
   }
   function openManualAdd() {
     beforeNavigate?.();
     allowNavigation();
-    router.replace({
-      pathname: '/settings/provider/[providerId]/model-add',
-      params: {
+    router.replace(
+      destinations.provider.addModels({
         providerId: provider.id,
         mode: 'manual',
         returnTo: returnTo ?? detailReturnTo,
-        ...(shouldEnableProvider ? { enableProvider: 'true' } : {}),
-      },
-    });
+        enableProvider: shouldEnableProvider,
+      }),
+    );
   }
 
   return {

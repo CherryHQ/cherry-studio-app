@@ -6,6 +6,7 @@ import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { queryKeys, useBackendModule } from '@/frontend/data';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
@@ -59,10 +60,12 @@ function OnboardingModelSelection({ providerId }: { providerId?: string }) {
 
   const editConnection = () => {
     cancel();
-    router.replace({
-      pathname: '/onboarding/connection',
-      params: { providerId: selectedModel?.providerId ?? providerId },
-    });
+    router.replace(
+      destinations.provider.configure(
+        { providerId: selectedModel?.providerId ?? providerId },
+        'chat',
+      ),
+    );
   };
   const start = () => {
     if (!canStart || isBusy || data.isLoading || data.error) return;

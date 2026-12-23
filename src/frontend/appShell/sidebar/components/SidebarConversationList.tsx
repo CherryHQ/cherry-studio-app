@@ -62,6 +62,7 @@ import {
   useConversationTarget,
   useOptionalChatSource,
 } from '@/frontend/appShell/navigation/chat';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useExportConversation } from '@/frontend/appShell/sharing';
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { CloudMark } from '@/frontend/components/CloudMark';
@@ -180,12 +181,7 @@ function SidebarDesktopConversationStatus({
       placement="drawer"
       onRepair={onRepair}
       onReconnect={() => void desktopConnections.reconnect(connectionId)}
-      onOpenDeviceSettings={() =>
-        router.push({
-          pathname: '/settings/device-connections/[connectionId]',
-          params: { connectionId },
-        })
-      }
+      onOpenDeviceSettings={() => router.push(destinations.device({ connectionId }))}
     />
   );
 }

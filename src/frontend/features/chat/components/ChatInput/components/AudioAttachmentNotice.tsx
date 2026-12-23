@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useComposerAttachments } from '@/frontend/components/Composer';
 import { queryKeys, useBackendModule, usePreference } from '@/frontend/data';
 import { isAudioMediaType } from '@/shared/utils/audioFileTypes';
@@ -57,10 +58,10 @@ function TranscriptionAvailability() {
             onPress={() =>
               router.push(
                 status.data === 'needs-service'
-                  ? {
-                      pathname: '/settings/provider/[providerId]',
-                      params: { providerId: 'deepseek', providerName: 'DeepSeek' },
-                    }
+                  ? destinations.provider.detail({
+                      providerId: 'deepseek',
+                      providerName: 'DeepSeek',
+                    })
                   : '/settings/voice',
               )
             }

@@ -7,6 +7,7 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { HeaderToolbarAction } from '@/frontend/appShell/header';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import {
   useOptionalNavigationShell,
   useRootNavigationDockClearance,
@@ -99,10 +100,7 @@ export function DeviceConnectionsScreen() {
                   )
                 }
                 onPress={() =>
-                  router.push({
-                    params: { connectionId: connection.id },
-                    pathname: `${baseRoute}/[connectionId]`,
-                  })
+                  router.push(destinations.device({ connectionId: connection.id }, baseRoute))
                 }
               />
             );

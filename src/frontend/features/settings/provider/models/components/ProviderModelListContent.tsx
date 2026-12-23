@@ -5,6 +5,7 @@ import { useRouter } from 'expo-router';
 import { type ReactElement, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useListBottomInset } from '@/frontend/components/Selection';
 import { reorderLocally } from '@/frontend/data/utils/reorder';
 import type { Model } from '@/shared/data/types/model';
@@ -295,10 +296,7 @@ function DetailModelRow({
 }
 
 function openModelDetails(router: ReturnType<typeof useRouter>, model: Model) {
-  router.push({
-    pathname: '/settings/provider/[providerId]/model',
-    params: { providerId: model.providerId, modelId: model.id },
-  });
+  router.push(destinations.provider.model({ providerId: model.providerId, modelId: model.id }));
 }
 
 function ManagedModelRow({

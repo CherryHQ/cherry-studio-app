@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { ProviderCredentialsLink } from '@/frontend/components/ProviderCredentialsLink';
 import type { WebSearchProviderPreset } from '@/shared/data/presets/webSearchProviders';
 import type {
@@ -52,13 +53,12 @@ export function WebSearchApiManagementSection({
   const linkedDeepseek = provider.id === 'deepseek';
 
   const openZhipuApiKeySettings = useCallback(() => {
-    router.push({
-      params: {
+    router.push(
+      destinations.provider.detail({
         providerId: 'zhipu',
         providerName: 'ZhiPu',
-      },
-      pathname: '/settings/provider/[providerId]',
-    });
+      }),
+    );
   }, [router]);
 
   if (!providerCapability) {
