@@ -229,4 +229,33 @@ describe('SurfaceFrame.android', () => {
 
     expect(renderer!.root.findAllByType('LiquidGlassSurfaceView' as never)).toHaveLength(0);
   });
+
+  it('uses the high-legibility tinted preset and defaults untinted menus to bg-popover', () => {
+    act(() => {
+      renderer = create(
+        <SurfaceFrame
+          backdropSampling="active"
+          className="bg-popover rounded-4xl"
+          cornerRadius={20.8}
+          material="tinted"
+          testID="menu-overlay"
+        />,
+      );
+    });
+
+    const glass = renderer!.root.findByType('LiquidGlassSurfaceView' as never);
+    expect(glass.props).toMatchObject({
+      backdropId: '__active__',
+      blurRadius: 20,
+      cornerRadius: 20.8,
+      isDark: true,
+      materialVariant: 'tinted',
+      refractionStrength: 0.16,
+      specularOpacity: 0.24,
+      testID: 'menu-overlay',
+      tintColor: 'resolved:bg-popover',
+      tintOpacity: 0.68,
+    });
+    expect(StyleSheet.flatten(glass.props.style).backgroundColor).toBe('resolved:bg-popover');
+  });
 });

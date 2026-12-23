@@ -149,4 +149,36 @@ describe('Android LiquidMaterial GPU performance contract', () => {
     const glassSource = readKotlin('LiquidGlassSurfaceView.kt');
     expect(glassSource).toContain('isWaitingForBackdrop');
   });
+
+  test('LiquidBackdropHostView prefers the explicit root host for ACTIVE_BACKDROP_ID and releases its DisplayList when consumers drain', () => {
+    const source = readKotlin('LiquidBackdropHostView.kt');
+
+    const resolveActive = sliceBetween(
+      source,
+      'private fun pruneAndResolveActiveHost():',
+      'internal fun refreshActiveConsumers()',
+    );
+    expect(resolveActive).toContain('val explicitRoot = hosts[ACTIVE_BACKDROP_ID]?.get()');
+    expect(resolveActive).toContain('return explicitRoot');
+    expect(resolveActive.indexOf('hosts[ACTIVE_BACKDROP_ID]')).toBeLessThan(
+      resolveActive.indexOf('hostStack.lastIndex'),
+    );
+
+    const registerHost = sliceBetween(
+      source,
+      'fun registerHost(id: String, host: LiquidBackdropHostView)',
+      'fun unregisterHost(id: String, host: LiquidBackdropHostView)',
+    );
+    expect(registerHost).toContain('if (id != ACTIVE_BACKDROP_ID)');
+
+    const onConsumerCountChanged = sliceBetween(
+      source,
+      'internal fun onConsumerCountChanged()',
+      'internal fun isActuallyVisibleOnScreen()',
+    );
+    expect(onConsumerCountChanged).toContain(
+      '!LiquidBackdropRegistry.hasConsumersForHost(id, this)',
+    );
+    expect(onConsumerCountChanged).toContain('contentNode?.discardDisplayList()');
+  });
 });
