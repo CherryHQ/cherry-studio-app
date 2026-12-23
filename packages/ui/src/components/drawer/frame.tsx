@@ -30,26 +30,33 @@ function useHeader(headerHeight: number) {
 
 export function DrawerHeader({
   headerHeight,
+  overPhoto = false,
   children,
 }: {
   headerHeight: number;
+  overPhoto?: boolean;
   children: ReactNode;
 }) {
   const { rowTop, left, headerInset } = useHeader(headerHeight);
   const rowBottom = rowTop + drawerMetrics.headerRowHeight;
   const backdropHeight = headerInset + DRAWER_HEADER_FADE_TAIL;
+  const fadeHeight = DRAWER_HEADER_FADE_TAIL + drawerMetrics.headerGapY;
   const solidFraction =
     backdropHeight > 0 ? Math.min(0.72, Math.max(0.46, (rowBottom - 4) / backdropHeight)) : 0.62;
   return (
     <View className="absolute top-0 right-0 left-0" pointerEvents="box-none">
       <View pointerEvents="none" style={{ height: backdropHeight }}>
-        <ProgressiveBlur
-          edge="top"
-          solidFraction={solidFraction}
-          surface="sidebar"
-          testID="sidebar-header-blur"
-          tintStrength="regular"
-        />
+        {overPhoto ? (
+          <ProgressiveBlur
+            edge="top"
+            solidFraction={solidFraction}
+            surface="sidebar"
+            testID="sidebar-header-blur"
+            tintStrength="regular"
+          />
+        ) : (
+          <EdgeGuard.Sidebar edge="top" fadeHeight={fadeHeight} height={backdropHeight} />
+        )}
       </View>
       <ProgressiveBlur.EdgeContainer
         edge="top"

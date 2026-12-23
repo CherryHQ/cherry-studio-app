@@ -6,6 +6,12 @@ import { avatarMetrics } from './avatar-metrics';
 
 const TOOLBAR_ROW_HEIGHT = 56;
 const IOS_NATIVE_BAR_HEIGHT = 44;
+const HANGING_CENTER_TOP_OFFSET = Math.max(
+  0,
+  Math.round((TOOLBAR_ROW_HEIGHT - avatarMetrics.mirror.height) / 2),
+);
+// pt-3 (12) + text-sm leading (20) + pb-2 (8) in AvatarNamePill.
+const HANGING_NAME_PILL_HEIGHT = Math.max(avatarMetrics.namePill.minHeight, 40);
 
 export const toolbarMetrics = {
   rowHeight: TOOLBAR_ROW_HEIGHT,
@@ -14,9 +20,13 @@ export const toolbarMetrics = {
   selectionHeight: 48,
   selectionGap: 8,
   hangingTitlePaddingTop: Math.max(0, avatarMetrics.mirror.height - IOS_NATIVE_BAR_HEIGHT),
-  hangingCenterTopOffset: Math.max(
-    0,
-    Math.round((TOOLBAR_ROW_HEIGHT - avatarMetrics.mirror.height) / 2),
+  hangingCenterTopOffset: HANGING_CENTER_TOP_OFFSET,
+  hangingRowHeight: Math.max(
+    TOOLBAR_ROW_HEIGHT,
+    HANGING_CENTER_TOP_OFFSET +
+      avatarMetrics.mirror.height -
+      avatarMetrics.namePill.mirrorOverlap +
+      HANGING_NAME_PILL_HEIGHT,
   ),
 } as const;
 

@@ -286,7 +286,7 @@ export function ComposerDock({
             />
           ) : null}
           <View
-            className="absolute inset-0 rounded-t-4xl bg-popover"
+            className="absolute inset-0 rounded-t-4xl border-t border-border bg-popover"
             pointerEvents="none"
             style={isPresented ? undefined : HIDDEN_POPOVER_STYLE}
           />
@@ -308,7 +308,7 @@ export function ComposerDock({
     <>
       {reservesSpace ? <View style={{ height: compactHeight }} /> : null}
       <Animated.View
-        className="absolute inset-0 bg-scrim"
+        className="absolute inset-0"
         pointerEvents={isPresented ? 'auto' : 'none'}
         style={backdropStyle}
       >

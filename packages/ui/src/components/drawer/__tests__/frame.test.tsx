@@ -72,10 +72,34 @@ describe('Drawer frame optical scroll edge', () => {
     jest.restoreAllMocks();
   });
 
-  test('DrawerHeader mounts progressive top blur and native soft edge container continuously', () => {
+  test('DrawerHeader renders opaque top edge guard by default without photo', () => {
     act(() => {
       renderer = create(
         <DrawerHeader headerHeight={100}>
+          <Text>Cherry Studio</Text>
+        </DrawerHeader>,
+      );
+    });
+
+    const guard = renderer!.root.findByType('EdgeGuardSidebar' as never);
+    expect(guard.props).toMatchObject({
+      edge: 'top',
+      fadeHeight: 30,
+      height: 122,
+    });
+    expect(renderer!.root.findAllByProps({ testID: 'sidebar-header-blur' })).toHaveLength(0);
+    expect(
+      renderer!.root.findByProps({ testID: 'sidebar-header-edge-container' }).props,
+    ).toMatchObject({
+      edge: 'top',
+      effectStyle: 'soft',
+    });
+  });
+
+  test('DrawerHeader mounts progressive top blur and native soft edge container over a photo', () => {
+    act(() => {
+      renderer = create(
+        <DrawerHeader headerHeight={100} overPhoto>
           <Text>Cherry Studio</Text>
         </DrawerHeader>,
       );
@@ -87,6 +111,7 @@ describe('Drawer frame optical scroll edge', () => {
       surface: 'sidebar',
       tintStrength: 'regular',
     });
+    expect(renderer!.root.findAllByType('EdgeGuardSidebar' as never)).toHaveLength(0);
     expect(
       renderer!.root.findByProps({ testID: 'sidebar-header-edge-container' }).props,
     ).toMatchObject({

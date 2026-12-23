@@ -11,7 +11,11 @@ jest.mock('../edge-scrim', () => ({ EdgeScrim: 'EdgeScrim' }));
 
 jest.mock('uniwind', () => ({
   useResolveClassNames: (className: string) => ({
-    backgroundColor: className === 'bg-card/70' ? 'rgba(30, 30, 30, 0.7)' : 'rgba(30, 30, 30, 0)',
+    backgroundColor: className.startsWith('bg-constant-black/')
+      ? className
+      : className === 'bg-card/70'
+        ? 'rgba(30, 30, 30, 0.7)'
+        : 'rgba(30, 30, 30, 0)',
   }),
   useUniwind: () => ({ theme: mockTheme }),
 }));
@@ -58,5 +62,20 @@ test('delegates preview controls guard to scoped bottom ProgressiveBlur matching
     surface: 'popover',
     tintStrength: 'subtle',
   });
+  act(() => renderer?.unmount());
+});
+
+test('lightens the EdgeGuard.Media bottom gradient to avoid a heavy dark mask behind focus chrome', () => {
+  let renderer: ReactTestRenderer | undefined;
+  act(() => {
+    renderer = create(<EdgeGuard.Media bottomInset={34} topInset={44} />);
+  });
+
+  const scrims = renderer!.root.findAllByType('EdgeScrim' as never);
+  expect(scrims).toHaveLength(2);
+  expect(scrims[1]!.props.colors).toEqual(['bg-constant-black/0', 'bg-constant-black/30']);
+  expect(scrims[1]!.props.style).toEqual(
+    expect.arrayContaining([expect.objectContaining({ height: 154 })]),
+  );
   act(() => renderer?.unmount());
 });
