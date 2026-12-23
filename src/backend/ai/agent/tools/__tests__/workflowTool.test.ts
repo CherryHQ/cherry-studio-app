@@ -1,10 +1,13 @@
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
 import { resolveBuiltInPluginGuides } from '@/backend/services/builtInMcp';
 
+import { generativeUIPrompt } from '../../host/generativeUIPrompt';
 import type { RuntimeTool } from '../../runtime';
 import {
   createLoadWorkflowTool,
+  getOpenUIWorkflow,
   getPluginWorkflows,
+  OPENUI_WORKFLOW_ID,
   requireLoadedWorkflows,
   restoreLoadedWorkflows,
 } from '../workflowTool';
@@ -127,3 +130,31 @@ test.each([
     expect(result.instructions?.text).toContain(guide.content);
   },
 );
+
+test('loads and restores the built-in OpenUI guide without gating MCP tools', async () => {
+  const openui = getOpenUIWorkflow();
+  expect(openui.id).toBe(OPENUI_WORKFLOW_ID);
+  expect(openui.serverId).toBeUndefined();
+
+  const [mcpTool] = requireLoadedWorkflows(
+    [tool({ source: 'mcp', serverId: 'custom', rawToolName: 'search' })],
+    [openui],
+  );
+  expect(mcpTool!.requiredInstructions).toBeUndefined();
+
+  const loader = createLoadWorkflowTool([openui]);
+  const result = await loader.execute(call(OPENUI_WORKFLOW_ID));
+  expect(result.instructions).toEqual({
+    key: `workflow:${OPENUI_WORKFLOW_ID}`,
+    text: generativeUIPrompt,
+  });
+  expect(result.value).toEqual({
+    status: 'ok',
+    workflow_id: OPENUI_WORKFLOW_ID,
+    instructionsInSystem: true,
+  });
+  expect(JSON.stringify(result.value)).not.toContain('### Components');
+  expect(restoreLoadedWorkflows([openui], [OPENUI_WORKFLOW_ID])).toEqual([
+    { key: `workflow:${OPENUI_WORKFLOW_ID}`, text: generativeUIPrompt },
+  ]);
+});

@@ -110,10 +110,9 @@ type PiDurableToolOptions = {
 const codemodeRulesSection = section(
   'cherry-codemode',
   () =>
-    `Use store/load for small values across scripts. Cache writes commit only on script success. For long source, save each chunk in a short successful call before fallible work, e.g. store("office.script", (load("office.script") ?? "") + chunk). Separate data from source. Interrupted text is unsaved. After a reset recreate only missing chunks.
-Pass load("office.script") directly to tools.run_office_script or locally parsed cached JSON to tools.create_workbook. Run only complete scripts. A cached script may never have run.
-Use the library only for requested files. After saving, store value.fileEntryId if needed later and return the receipt. Confirmed artifacts survive script errors. For uncertain writes, inspect prior results before retrying. Run required checks or edits separately. Do not read a file just to confirm a successful save.
-Read store:<key> via load(key). Print only needed slices. If you need managed-file:<id> content, use read_file with file_entry_id <id> and the smallest range. For full transfers join value.text by offset/max_characters via value.nextOffset until value.complete, or start_line/limit via value.lineCount until !value.truncated. For value.lineTruncated continue by offset from value.nextOffset. Never retype saved content into model arguments.`,
+    `Use store/load for small values across scripts (commits only on script success). For long source, cache each chunk in a short successful call before fallible work, e.g. store("office.script", (load("office.script") ?? "") + chunk); keep data separate and recreate only missing chunks after a reset. Pass cached scripts/JSON directly to tools.run_office_script or tools.create_workbook; run only complete scripts.
+Use the file library only for requested deliverables; store value.fileEntryId if needed later and return the receipt. Confirmed artifacts survive script errors; inspect prior results before retrying uncertain writes and do not re-read just to confirm a save.
+Read store:<key> via load(key) and print only needed slices. For managed-file:<id>, use read_file with the smallest range (follow its paging contract for full transfers); never retype saved content into arguments.`,
   { tag: false },
 );
 
@@ -131,6 +130,17 @@ const TOOL_SETTINGS_CHANGED_MESSAGE =
   'Tool settings changed since it was offered. Start a new turn to retry.';
 const TOOL_DISCOVERY_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000] as const;
 const SCRIPT_TIMEOUT_SETTLE_GRACE_MS = 20;
+/**
+ * Built-in context loaders mutate system instructions and/or model tool offers (`control.addTools`)
+ * and rely on top-level branch receipts for cross-turn restoration, so they must run directly
+ * from the model rather than as nested Code Mode calls.
+ */
+const MODEL_ONLY_BUILTIN_TOOLS = new Set([
+  'load_workflow',
+  'load_skill',
+  'install_skill',
+  'adapt_skill',
+]);
 
 /**
  * Adapt existing capabilities to Pi's task boundary. Side effects are unsafe to replay after intent.
@@ -401,8 +411,15 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
       } finally {
         cleanupGuards();
       }
-      // Only trusted application callbacks can contribute system instructions. MCP payloads cannot.
-      const { instructions, instructionsFailureValue, modelValue, modelImages, ...output } = result;
+      // Only trusted application callbacks can contribute system instructions or tool promotions. MCP payloads cannot.
+      const {
+        instructions,
+        instructionsFailureValue,
+        addTools,
+        modelValue,
+        modelImages,
+        ...output
+      } = result;
       // Callbacks cross into durable JSON here; reject invalid payloads before native persistence.
       let stored = RuntimeJsonValueSchema.parse(
         JSON.parse(
@@ -458,9 +475,17 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
         }
       }
       // Built-in vision output decides its own model support; MCP images follow the model's.
-      return modelImages && (tool.ref.source === 'builtin' || options.acceptsImages !== false)
-        ? { ...stored, modelImages }
-        : stored;
+      const promotedTools =
+        tool.ref.source === 'builtin' && !stored.failure && addTools?.length
+          ? [...new Set(addTools)]
+          : undefined;
+      return {
+        ...stored,
+        ...(modelImages && (tool.ref.source === 'builtin' || options.acceptsImages !== false)
+          ? { modelImages }
+          : {}),
+        ...(promotedTools ? { addTools: promotedTools } : {}),
+      };
     } catch (error) {
       signal.throwIfAborted();
       const failure = { ...normalizeAiError(error), origin: 'tool' as const };
@@ -598,10 +623,13 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
         interactions &&
         tool.ref.source === 'builtin' &&
         tool.ref.capabilityId === DURABLE_QUESTION_TOOL_NAME;
+      const modelOnly =
+        tool.ref.source === 'builtin' && MODEL_ONLY_BUILTIN_TOOLS.has(tool.ref.capabilityId);
       return defineTool({
         name: tool.providerName,
         description: tool.description,
         parameters: toolParameters(tool),
+        ...(modelOnly ? { callers: ['model'] as const } : {}),
         structuredOutputSchema: {
           type: 'object',
           properties: {
@@ -1253,7 +1281,7 @@ function requireSignal(context: Context): AbortSignal {
 }
 
 function resultWithDetails(tool: RuntimeTool, output: RuntimeToolResult): ToolExecutionResult {
-  const { modelImages, failure, ...stored } = output;
+  const { modelImages, addTools, failure, ...stored } = output;
   const effectiveFailureGroup =
     failure?.scope === 'tool' ? (failure.failureGroup ?? tool.failureGroup) : undefined;
   const storedGroup = effectiveFailureGroup ?? tool.failureGroup;
@@ -1311,6 +1339,9 @@ function resultWithDetails(tool: RuntimeTool, output: RuntimeToolResult): ToolEx
             },
           ],
         }
+      : {}),
+    ...(tool.ref.source === 'builtin' && !output.failure && addTools?.length
+      ? { control: { addTools: [...addTools] } }
       : {}),
     details: JSON.parse(JSON.stringify(details)) as JsonValue,
   };

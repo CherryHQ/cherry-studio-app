@@ -1941,6 +1941,10 @@ describe('durable human interactions', () => {
 });
 
 describe('Subagent tools', () => {
+  const searchSubagent = {
+    name: 'tool_search',
+    arguments: { query: 'subagent', limit: 1 },
+  };
   const delegate = {
     name: 'subagent',
     arguments: { description: 'Check notes', prompt: 'Check notes' },
@@ -2010,7 +2014,12 @@ describe('Subagent tools', () => {
   }
 
   test('new and continued child work uses the workspace captured by each parent answer', async () => {
-    const steps: { name: string; arguments: JsonObject }[][] = [[delegate], [], []];
+    const steps: { name: string; arguments: JsonObject }[][] = [
+      [searchSubagent],
+      [delegate],
+      [],
+      [],
+    ];
     const chat = delegatedChat(steps);
     const { host, ports, harness, sessionId } = chat;
     const original = harness.seedFolder();
@@ -2058,7 +2067,12 @@ describe('Subagent tools', () => {
   });
 
   test('a continued child recovers its own pending approval and stops with its new parent turn', async () => {
-    const steps: { name: string; arguments: JsonObject }[][] = [[delegate], [], []];
+    const steps: { name: string; arguments: JsonObject }[][] = [
+      [searchSubagent],
+      [delegate],
+      [],
+      [],
+    ];
     const chat = delegatedChat(steps);
     const { host, sessionId, harness, ports, background } = chat;
     ports.tools = {
@@ -2116,7 +2130,7 @@ describe('Subagent tools', () => {
   test.each(['cancel', 'reopen'])(
     '%s a parent while the child is still discovering tools',
     async (action) => {
-      const chat = delegatedChat([[delegate]]);
+      const chat = delegatedChat([[searchSubagent], [delegate]]);
       const { host, sessionId, ports } = chat;
       const discovery = deferred<AbortSignal>();
       const unblock = deferred<void>();
@@ -2150,7 +2164,7 @@ describe('Subagent tools', () => {
         }
         await host.cancelTurn({ sessionId, turnId: host.getSessionStatus(sessionId)!.turnId });
         expect(signal.aborted).toBe(true);
-        expect(chat.state.requests).toHaveLength(1);
+        expect(chat.state.requests).toHaveLength(2);
       } finally {
         unblock.resolve();
         await chat.close();
@@ -2165,7 +2179,11 @@ describe('Subagent tools', () => {
   ])(
     'the main chat shows %s and can finish after the user chooses to %s',
     async (status, action) => {
-      const chat = delegatedChat([[delegate], [{ name: 'write_file', arguments: {} }]]);
+      const chat = delegatedChat([
+        [searchSubagent],
+        [delegate],
+        [{ name: 'write_file', arguments: {} }],
+      ]);
       const { host, sessionId, ports, background } = chat;
       const asked = deferred<void>();
       let leases = 0;
@@ -2259,6 +2277,7 @@ describe('Subagent tools', () => {
     const sharedFileId = uuid();
     const unauthorizedFileId = uuid();
     const chat = delegatedChat([
+      [searchSubagent],
       [
         {
           name: 'subagent',
@@ -2415,7 +2434,7 @@ describe('Subagent tools', () => {
       expect(inspect).toHaveBeenCalledTimes(1);
       expect(readMcp).toHaveBeenCalledTimes(1);
       // Child request 1 ran with shared-file manifest, primed built-in & MCP tools, and without excluded tools/openui-lang.
-      const childRequest = chat.state.requests[1]!;
+      const childRequest = chat.state.requests[2]!;
       const childTools = getCurrentTools(childRequest.messages).map((tool) => tool.name);
       expect(childTools).toContain('inspect_office_file');
       expect(childTools).toContain('mcp_notes_read');
@@ -2442,6 +2461,7 @@ describe('Subagent tools', () => {
     const disallowedModel = createUniqueModelId('other-provider', 'blocked-model');
     const allowedModel = createUniqueModelId(reference.providerId, reference.modelId);
     const steps: { name: string; arguments: JsonObject }[][] = [
+      [searchSubagent],
       [
         {
           name: 'subagent',
@@ -2516,7 +2536,7 @@ describe('Subagent tools', () => {
       const tasks = await chat.harness.store.subagents.list(chat.sessionId);
       expect(tasks).toHaveLength(1);
       const childSessionId = tasks[0]!.id;
-      expect(JSON.stringify(chat.state.requests[2]!.messages)).toContain('allowed pool');
+      expect(JSON.stringify(chat.state.requests[3]!.messages)).toContain('allowed pool');
 
       // Public chat protocol mutations refuse private subagent sessions.
       const childMessages = await chat.harness.store.listMessages(childSessionId);
@@ -2576,6 +2596,7 @@ describe('Subagent tools', () => {
       [
         { name: 'load_skill', arguments: { skill_id: skillId } },
         { name: 'load_workflow', arguments: { workflow_id: 'plugin:feishu-1' } },
+        searchSubagent,
       ],
       [
         {
@@ -2678,7 +2699,7 @@ describe('Subagent tools', () => {
   });
 
   test('only the parent owns the public reply and background destination', async () => {
-    const chat = delegatedChat([[delegate]]);
+    const chat = delegatedChat([[searchSubagent], [delegate]]);
     const { host, harness, sessionId, background } = chat;
     try {
       await host.initialize();
@@ -2700,9 +2721,10 @@ describe('Subagent tools', () => {
     }
   });
 
-  test('uses the owning submission, projects only public results and preserves the configuration', async () => {
+  test('defers subagent tools until tool_search, auto-adds management tools on start, and preserves configuration', async () => {
     const state = fixture();
     scriptedToolRequests(state, [
+      [searchSubagent],
       [
         { name: 'subagent', arguments: { description: 'Compare notes', prompt: 'Review notes' } },
         { name: 'subagent', arguments: { description: 'Check dates', prompt: 'Review dates' } },
@@ -2733,7 +2755,7 @@ describe('Subagent tools', () => {
           state: 'completed' as const,
         },
       ],
-      report: callId === 'call-1-0' ? 'Found notes' : 'Checked dates',
+      report: callId === 'call-2-0' ? 'Found notes' : 'Checked dates',
       totalTokens: 10,
       costs: [],
       unpriced: false,
@@ -2747,24 +2769,109 @@ describe('Subagent tools', () => {
         configuration: { ...seed.configuration, subagents: true },
       });
       await submitAndWait(runtime, input('delegate'));
+      const firstRoundTools = getCurrentTools(state.requests[0]!.messages).map((tool) => tool.name);
+      expect(firstRoundTools).toContain('tool_search');
+      expect(firstRoundTools).not.toContain('subagent');
+      expect(firstRoundTools).not.toContain('list_subagents');
       expect(state.ports.subagent).toHaveBeenCalledWith(
         expect.objectContaining({ turnId: 'turn-delegate' }),
-        expect.objectContaining({ callId: 'call-1-0', taskId: expect.any(Number) }),
+        expect.objectContaining({ callId: 'call-2-0', taskId: expect.any(Number) }),
         expect.objectContaining({ action: 'start', fork: false }),
         expect.anything(),
       );
-      expect(state.requests).toHaveLength(2);
-      expect(JSON.stringify(state.requests[1]!.messages)).toContain('Found notes');
-      expect(JSON.stringify(state.requests[1]!.messages)).toContain('Checked dates');
-      expect(JSON.stringify(state.requests[1]!.messages)).not.toContain('Private prompt');
+      expect(state.requests).toHaveLength(3);
+      const afterStartTools = getCurrentTools(state.requests[2]!.messages).map((tool) => tool.name);
+      expect(afterStartTools).toEqual(
+        expect.arrayContaining([
+          'subagent',
+          'list_subagents',
+          'message_subagent',
+          'stop_subagent',
+          'retry_subagent',
+        ]),
+      );
+      expect(JSON.stringify(state.requests[2]!.messages)).toContain('Found notes');
+      expect(JSON.stringify(state.requests[2]!.messages)).toContain('Checked dates');
+      expect(JSON.stringify(state.requests[2]!.messages)).not.toContain('Private prompt');
       expect((await runtime.configuration(lane)).subagents).toBe(true);
     } finally {
       await runtime.close();
     }
   });
 
+  test('offers all subagent tools eagerly when subagentsEager is set', async () => {
+    const state = fixture();
+    scriptedToolRequests(state, [[]]);
+    state.ports.subagent = jest.fn();
+    const runtime = state.create();
+    await runtime.initialize(state.database, state.ports);
+    try {
+      await runtime.ensureConversation({
+        ...seed,
+        configuration: { ...seed.configuration, subagents: true, subagentsEager: true },
+      });
+      await submitAndWait(runtime, input('eager-subagents'));
+      const offered = getCurrentTools(state.requests[0]!.messages).map((tool) => tool.name);
+      expect(offered).toEqual(
+        expect.arrayContaining([
+          'subagent',
+          'list_subagents',
+          'message_subagent',
+          'stop_subagent',
+          'retry_subagent',
+        ]),
+      );
+      expect((await runtime.configuration(lane)).subagentsEager).toBe(true);
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  test('reopening a legacy persisted subagent lane without subagentsEager preserves eager subagent tools', async () => {
+    const state = fixture();
+    scriptedToolRequests(state, [[]]);
+    state.ports.subagent = jest.fn();
+    const opened = jest.spyOn(PiDurableRuntime, 'open');
+    const firstRuntime = state.create();
+    try {
+      await firstRuntime.initialize(state.database, state.ports);
+      await firstRuntime.ensureConversation({
+        ...seed,
+        configuration: { ...seed.configuration, subagents: true },
+      });
+      const engine = await opened.mock.results[0]!.value;
+      const key = lane.sessionId;
+      const stored = { ...(await engine.configuration(key)) };
+      delete stored.subagentsEager;
+      await engine.restoreConfiguration(key, stored, {});
+      await firstRuntime.close();
+
+      const restoredRuntime = state.create();
+      jest.spyOn(restoredRuntime, 'unfinishedLanes').mockResolvedValueOnce([lane]);
+      await restoredRuntime.initialize(state.database, state.ports);
+      try {
+        await submitAndWait(restoredRuntime, input('legacy-subagent-upgrade'));
+        const offered = getCurrentTools(state.requests[0]!.messages).map((tool) => tool.name);
+        expect(offered).toEqual(
+          expect.arrayContaining([
+            'subagent',
+            'list_subagents',
+            'message_subagent',
+            'stop_subagent',
+            'retry_subagent',
+          ]),
+        );
+      } finally {
+        await restoredRuntime.close();
+      }
+    } finally {
+      opened.mockRestore();
+    }
+  });
+
   test('a child can finish after 25 tool rounds without gaining delegation tools', async () => {
     const chat = delegatedChat([
+      [searchSubagent],
       [delegate],
       ...Array.from({ length: 25 }, () => [{ name: 'read_file', arguments: {} }]),
     ]);
@@ -2791,7 +2898,7 @@ describe('Subagent tools', () => {
         { state: 'completed' },
       ]);
       expect(read).toHaveBeenCalledTimes(25);
-      const tools = getCurrentTools(chat.state.requests[1]!.messages).map((tool) => tool.name);
+      const tools = getCurrentTools(chat.state.requests[2]!.messages).map((tool) => tool.name);
       expect(tools).toContain('read_file');
       expect(tools.filter((name) => name.includes('subagent'))).toEqual([]);
     } finally {

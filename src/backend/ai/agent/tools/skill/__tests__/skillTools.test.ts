@@ -387,6 +387,7 @@ describe('skill tools', () => {
       key: 'skill:a',
       text: expect.stringContaining('<skill_instructions>\n# a\n\nDo it.\n</skill_instructions>'),
     });
+    expect(result.addTools).toEqual(['list_skill_files', 'read_skill_file']);
     expect(
       await run(toolNamed(tools, 'read_skill_file'), {
         skill_id: 'a',
@@ -395,6 +396,62 @@ describe('skill tools', () => {
     ).toMatchObject({
       status: 'ok',
       text: 'line 1\nline 2\nline 3',
+    });
+  });
+
+  it('defers Skill tools progressively based on turn exposure flags', () => {
+    const deferredOf = (list: RuntimeTool[]) =>
+      Object.fromEntries(list.map((tool) => [tool.providerName, Boolean(tool.deferred)]));
+
+    expect(
+      deferredOf(
+        createSkillTools(createScope([]), {
+          exposure: {
+            hasDiscoverableSkills: false,
+            catalogTruncated: false,
+            hasActiveSkills: false,
+          },
+        }),
+      ),
+    ).toEqual({
+      list_local_skills: true,
+      load_skill: true,
+      list_skill_files: true,
+      read_skill_file: true,
+    });
+
+    expect(
+      deferredOf(
+        createSkillTools(scope, {
+          exposure: {
+            hasDiscoverableSkills: true,
+            catalogTruncated: false,
+            hasActiveSkills: false,
+          },
+        }),
+      ),
+    ).toEqual({
+      list_local_skills: true,
+      load_skill: false,
+      list_skill_files: true,
+      read_skill_file: true,
+    });
+
+    expect(
+      deferredOf(
+        createSkillTools(scope, {
+          exposure: {
+            hasDiscoverableSkills: true,
+            catalogTruncated: true,
+            hasActiveSkills: true,
+          },
+        }),
+      ),
+    ).toEqual({
+      list_local_skills: false,
+      load_skill: false,
+      list_skill_files: false,
+      read_skill_file: false,
     });
   });
 

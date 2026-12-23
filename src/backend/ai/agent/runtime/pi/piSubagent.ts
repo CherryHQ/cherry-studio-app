@@ -12,7 +12,12 @@ import {
   type SubagentSummary,
 } from '@/shared/contracts/agent';
 
+import { DURABLE_SUBAGENT_TOOL_NAMES } from '../durableTypes';
 import type { RuntimeArtifact } from '../types';
+
+const SUBAGENT_MANAGEMENT_TOOL_NAMES = DURABLE_SUBAGENT_TOOL_NAMES.filter(
+  (name) => name !== 'subagent',
+);
 
 type Execute = (
   command: SubagentCommand,
@@ -74,7 +79,11 @@ function delegationRecord(task: SubagentSummary) {
   };
 }
 
-export function createPiSubagentTools(execute: Execute): ToolRegistration[] {
+export function createPiSubagentTools(
+  execute: Execute,
+  options?: { eager?: boolean },
+): ToolRegistration[] {
+  const deferred = !options?.eager;
   return Object.entries(tools).map(([action, [schema, name, description]]): ToolRegistration => {
     const { $schema: _dialect, ...parameters } = z.toJSONSchema(schema, { io: 'input' });
     return {
@@ -84,6 +93,7 @@ export function createPiSubagentTools(execute: Execute): ToolRegistration[] {
       callers: ['model'],
       executionMode: 'parallel',
       replay: 'safe',
+      ...(deferred ? { deferred: true } : {}),
       async execute(args, api, context): Promise<ToolExecutionResult> {
         const command = SubagentCommandSchema.parse({ ...schema.parse(args), action });
         const { result, artifacts } = await execute(command, api, context);
@@ -94,6 +104,9 @@ export function createPiSubagentTools(execute: Execute): ToolRegistration[] {
             : modelValue;
         return {
           output: [{ type: 'text', text: JSON.stringify(modelValue) }],
+          ...(deferred && command.action === 'start'
+            ? { control: { addTools: [...SUBAGENT_MANAGEMENT_TOOL_NAMES] } }
+            : {}),
           details: {
             kind: 'cherry.meta-tool-result',
             providerName: name,

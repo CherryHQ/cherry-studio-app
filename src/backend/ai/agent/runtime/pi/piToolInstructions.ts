@@ -9,6 +9,9 @@ import { z } from 'zod';
 
 import type { RuntimeToolResult } from '../types';
 
+/** Shared cap covering active Skills plus built-in/plugin workflow instruction sections. */
+export const MAX_TOOL_INSTRUCTION_SECTIONS = 128;
+
 const instructionsSchema = z.strictObject({
   key: z.string().min(1).max(256),
   text: z.string().min(1).max(128_000),
@@ -49,7 +52,7 @@ export async function retainToolInstructions(
     sections.push(parsed);
     // Bounded independently of the compactable tool result, including concurrent tool loads.
     if (
-      sections.length > 64 ||
+      sections.length > MAX_TOOL_INSTRUCTION_SECTIONS ||
       sections.reduce((size, entry) => size + entry.text.length, 0) > 128_000
     )
       throw new Error('The retained tool instruction budget is full.');

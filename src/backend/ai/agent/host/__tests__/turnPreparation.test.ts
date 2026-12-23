@@ -803,6 +803,7 @@ describe('turn preparation', () => {
       expect(plan.tools.map((entry) => [entry.providerName, entry.approval])).toEqual([
         ['builtin_read', 'auto'],
         ['search', toolApprovalMode === 'auto' ? 'auto' : 'ask'],
+        ['load_workflow', 'auto'],
       ]);
     },
   );
@@ -1064,7 +1065,7 @@ describe('turn preparation', () => {
       truncated: false,
       trust: 'untrusted-user-content',
     });
-    expect(plan.tools.map((tool) => tool.approval)).toEqual(['auto', 'deny']);
+    expect(plan.tools.map((tool) => tool.approval)).toEqual(['auto', 'deny', 'auto']);
     expect(harness.systemTool.approval).toBe('ask');
     expect(harness.configuredTool.approval).toBe('deny');
     expect(plan.inferenceSnapshot).toMatchObject({
@@ -1073,7 +1074,7 @@ describe('turn preparation', () => {
         uniqueModelId: createUniqueModelId(OVERRIDE_MODEL.providerId, OVERRIDE_MODEL.modelId),
       },
       parameters: { maxOutputTokens: 512, temperature: 0.2 },
-      tools: [{ approval: 'auto' }, { approval: 'deny' }],
+      tools: [{ approval: 'auto' }, { approval: 'deny' }, { approval: 'auto' }],
     });
     expect(plan.hasMessages).toBe(false);
     expect(plan.runtimeContextCheckpoint).toBeNull();
@@ -1088,7 +1089,7 @@ describe('turn preparation', () => {
     const plan = await prepareTurn(harness.dependencies, textInput(), new AbortController().signal);
 
     // The Agent runs in auto mode, but a consent-bearing ask must survive it.
-    expect(plan.tools.map((tool) => tool.approval)).toEqual(['ask', 'deny']);
+    expect(plan.tools.map((tool) => tool.approval)).toEqual(['ask', 'deny', 'auto']);
   });
 
   test('withholds ask_user_question only under the auto approval mode', async () => {
@@ -1106,11 +1107,12 @@ describe('turn preparation', () => {
     };
 
     // Auto mode never blocks on the user, so missing decisions go into the reply.
-    expect(await prepare('auto')).toEqual(['system_tool', 'configured_tool']);
+    expect(await prepare('auto')).toEqual(['system_tool', 'configured_tool', 'load_workflow']);
     expect(await prepare('default')).toEqual([
       'ask_user_question',
       'system_tool',
       'configured_tool',
+      'load_workflow',
     ]);
   });
 
@@ -1142,9 +1144,14 @@ describe('turn preparation', () => {
         ],
       });
       const unselected = await prepare(textInput());
-      expect(selected.tools).toEqual([harness.configuredTool]);
-      expect(selected.inferenceSnapshot.tools).toHaveLength(1);
-      expect(unselected.tools).toEqual(selected.tools);
+      expect(selected.tools).toEqual([
+        harness.configuredTool,
+        expect.objectContaining({ providerName: 'load_workflow' }),
+      ]);
+      expect(selected.inferenceSnapshot.tools).toHaveLength(2);
+      expect(unselected.tools.map((t) => t.providerName)).toEqual(
+        selected.tools.map((t) => t.providerName),
+      );
       expect(unselected.inferenceSnapshot.tools).toEqual(selected.inferenceSnapshot.tools);
       expect(selected.agent).toEqual(AGENT);
       expect(selected.userParts).toEqual([
@@ -1493,7 +1500,10 @@ describe('turn preparation', () => {
     await started.promise;
     expect(harness.resolveRuntimeTools).toHaveBeenCalledTimes(1);
     system.reject(new Error('unavailable'));
-    expect((await plan).tools).toHaveLength(1);
+    expect((await plan).tools.map((t) => t.providerName)).toEqual([
+      'configured_tool',
+      'load_workflow',
+    ]);
   });
 
   test('fails closed when configured tool bindings cannot be resolved', async () => {
@@ -1520,7 +1530,7 @@ describe('turn preparation', () => {
       return { tools: [], pluginGuides: [] };
     });
     const plan = await prepareTurn(harness.dependencies, textInput(), new AbortController().signal);
-    expect(plan.tools).toHaveLength(1);
+    expect(plan.tools.map((t) => t.providerName)).toEqual(['system_tool', 'load_workflow']);
     expect(plan.toolDiscoveryWarnings).toEqual([
       'Feishu document tools could not be loaded (network).',
     ]);
@@ -1927,7 +1937,7 @@ describe('Skill turn preparation', () => {
 
   test('offers cherry-miniapp when mini_app_pack is present without keyword matching', async () => {
     const h = suggestionHarness('cherry-miniapp');
-    h.getSystemTools.mockResolvedValue([tool('mini_app_pack', 'auto')]);
+    h.getSystemTools.mockResolvedValue([{ ...tool('mini_app_pack', 'auto'), deferred: true }]);
     const plan = await h.prepare('帮我做一个番茄钟');
     expect(h.getBuiltInOffer).toHaveBeenCalledWith(AGENT_ID, 'cherry-miniapp');
     expect(plan.tools.find((item) => item.providerName === 'mini_app_pack')?.description).toContain(
@@ -2675,6 +2685,81 @@ describe('Skill turn preparation', () => {
     expect(rebuiltAfterCompaction.runtimeContextCheckpoint).toEqual(childCheckpoint);
     expect(rebuiltAfterCompaction.history).toEqual([]);
     expect(rebuiltAfterCompaction.resources.fileEntryIds.has(FILE_ENTRY_ID)).toBe(true);
+  });
+
+  test('exposes progressive OpenUI workflow loading on standard non-delegated turns and restores prior loads', async () => {
+    const harness = createHarness();
+    harness.loadWorkflowLoads.mockResolvedValueOnce(['builtin:openui']);
+    const plan = await prepareTurn(harness.dependencies, textInput(), new AbortController().signal);
+    expect(plan.tools.some((item) => item.providerName === 'load_workflow')).toBe(true);
+    expect(plan.workflowInstructions).toEqual([
+      {
+        key: 'workflow:builtin:openui',
+        text: expect.stringContaining('### Components'),
+      },
+    ]);
+
+    harness.loadWorkflowLoads.mockResolvedValueOnce(['builtin:openui']);
+    const delegated = await prepareTurn(
+      harness.dependencies,
+      textInput(),
+      new AbortController().signal,
+      undefined,
+      { delegated: true },
+    );
+    expect(delegated.tools.some((item) => item.providerName === 'load_workflow')).toBe(false);
+    expect(delegated.workflowInstructions).toEqual([]);
+  });
+
+  test('applies progressive Skill tool exposure tiers and detects existing subagent history', async () => {
+    const harness = createHarness();
+    const listSubagents = jest.fn(async () => [{ id: 'child-1', callId: 'call-1' }]);
+    harness.dependencies.store.subagents = {
+      parentId: async () => null,
+      list: listSubagents,
+    };
+    const makeEntry = (id: string): SkillTurnEntry => ({
+      id,
+      name: id,
+      description: `${id} workflow`,
+      contentHash: 'hash-1',
+      folderName: id,
+      invocation: { modelInvocable: true, userInvocable: true },
+      files: ['SKILL.md'],
+      limitations: { scripts: [], unavailableTools: [] },
+    });
+    const fewEntries = [makeEntry('skill-a')];
+    harness.dependencies.skills = {
+      resolve: async () => ({
+        entries: fewEntries,
+        readInstructions: async () => 'Skill body',
+        readFile: async () => null,
+      }),
+    };
+
+    const plan = await prepareTurn(harness.dependencies, textInput(), new AbortController().signal);
+    const deferredOf = (name: string) =>
+      plan.tools.find((item) => item.providerName === name)?.deferred;
+    expect(deferredOf('load_skill')).toBe(false);
+    expect(deferredOf('list_local_skills')).toBe(true);
+    expect(deferredOf('list_skill_files')).toBe(true);
+    expect(deferredOf('read_skill_file')).toBe(true);
+    expect(plan.hasSubagentHistory).toBe(true);
+    expect(listSubagents).toHaveBeenCalledWith(SESSION_ID);
+
+    listSubagents.mockResolvedValueOnce([]);
+    const activePlan = await prepareTurn(
+      harness.dependencies,
+      { ...textInput(), skillIds: ['skill-a'] },
+      new AbortController().signal,
+    );
+    expect(
+      activePlan.tools.find((item) => item.providerName === 'list_skill_files')?.deferred,
+    ).toBe(false);
+    expect(activePlan.tools.find((item) => item.providerName === 'read_skill_file')?.deferred).toBe(
+      false,
+    );
+    expect(activePlan.hasSubagentHistory).toBeUndefined();
   });
 });
 

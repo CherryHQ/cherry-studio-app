@@ -1,5 +1,9 @@
 import { createSkillTools } from '../../tools/skill/skillTools';
-import { buildAgentSystemPrompt, buildInitialSkillInstructions } from '../agentSystemPrompt';
+import {
+  buildAgentSystemPrompt,
+  buildInitialSkillInstructions,
+  isSkillCatalogTruncated,
+} from '../agentSystemPrompt';
 import { EMPTY_SKILL_SCOPE, type SkillTurnEntry } from '../skillScope';
 import { EMPTY_TURN_SKILL_PLAN } from '../turnPreparation';
 
@@ -135,5 +139,27 @@ describe('agent system prompt Skills section', () => {
     expect(sections[1]?.text).toContain(
       '<skill_instructions>\nActive body.\n</skill_instructions>',
     );
+  });
+
+  it('notes tool_search discovery when skill reader tools are deferred and detects catalog truncation', () => {
+    const deferredTools = createSkillTools(EMPTY_SKILL_SCOPE, {
+      exposure: {
+        hasDiscoverableSkills: false,
+        catalogTruncated: false,
+        hasActiveSkills: false,
+      },
+    });
+    const emptyPrompt = buildAgentSystemPrompt({
+      ...base,
+      tools: deferredTools,
+      skills: EMPTY_TURN_SKILL_PLAN,
+    });
+    expect(emptyPrompt).toContain('(discover via `tool_search` if not offered)');
+    expect(emptyPrompt).not.toContain('offered directly; do not search for them');
+
+    const few = [entry('a'), entry('b')];
+    const many = Array.from({ length: 45 }, (_, index) => entry(`skill-${index}`));
+    expect(isSkillCatalogTruncated(few)).toBe(false);
+    expect(isSkillCatalogTruncated(many)).toBe(true);
   });
 });

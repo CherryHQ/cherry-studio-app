@@ -5,6 +5,7 @@ import { SkillsError, type SkillsModule } from '@/shared/contracts/skills';
 import type { SkillScopeSource, SkillTurnScope } from '../../host/skillScope';
 import type { RuntimeTool, RuntimeToolResult } from '../../runtime';
 import { toRuntimeInputSchema } from '../runtimeToolSchema';
+import { LOAD_SKILL_TOOL_NAME } from './skillTools';
 
 const findSchema = z.object({ query: z.string().trim().min(1).max(2000) });
 const installSchema = z.object({ url: z.string().trim().min(1).max(2000) });
@@ -120,6 +121,7 @@ export function createSkillManagementTools(options: {
               ? 'Call load_skill to read the instructions, then check whether the actual tools support the requested steps.'
               : 'Installed and enabled for this Agent, but instructions are not available for automatic loading in this turn.',
           },
+          ...(available ? { addTools: [LOAD_SKILL_TOOL_NAME] } : {}),
           artifacts: [],
         };
       }),
